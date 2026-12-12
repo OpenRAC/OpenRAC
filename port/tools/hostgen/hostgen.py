@@ -48,6 +48,7 @@ import release  # noqa: E402
 import variant_check  # noqa: E402
 import ctype  # noqa: E402
 import prep  # noqa: E402
+import unit_protos  # noqa: E402
 from lower import LEVEL_SHORT_MISS, Unit, UnitReport  # noqa: E402
 from program import Function, Program, Signature, callers_of_unprototyped, users_of_unresolved_derived, users_of_vu0_assembly, vu0_moves, _vu0_op, canon, cname, index_unit, prototype, inherit_results, uninherit_void_results, unbacked_results, merge, read_call_copies, read_level_twins, read_places, read_split_places, read_symbols, read_catalogue, params_from_declarations, widen_forwarded, widen_returns  # noqa: E402
 import program as program_module  # noqa: E402  (its NAME_PREFIX)
@@ -110,6 +111,7 @@ _DEFINED = re.compile(
 def _init(state: dict) -> None:
     _STATE.update(state)
     program_module.set_name_prefix(state.get("prefix", ""))
+    program_module.LEVEL_UNIT_DIRS = tuple(state.get("level_unit_dirs", ("levels/",)))
 
 
 def _index_one(rel: str):
@@ -147,7 +149,7 @@ def _lower_one(rel: str):
                     " * Its functions are stubs (stubs.c) until it reads. */\n")
         return report
     report.fixes = unit.fixes
-    text = Unit(s["program"], rel, unit.ast, report).emit()
+    text = unit_protos.localize(out, Unit(s["program"], rel, unit.ast, report).emit())
     out.parent.mkdir(parents=True, exist_ok=True)
     if not out.exists() or out.read_text() != text:
         out.write_text(text)
@@ -835,6 +837,7 @@ def write_game_info(program: Program, out: Path, cfg: dict) -> None:
 
 
 def _write(path: Path, text: str) -> None:
+    text = unit_protos.localize(path, text)
     if not path.exists() or path.read_text() != text:
         path.write_text(text)
 
@@ -917,6 +920,9 @@ def write_report(out: Path, reports: list[UnitReport], program: Program, extra: 
         "c_argument_reads": dict(sorted(getattr(stage, "c_reads", {}).items())),
         # asm.params_from_code: the definitions given the parameters their code reads (asmc.params_from_code).
         "params_from_code": sorted(getattr(stage, "params_from_code", [])),
+        # asm.void_value_definitions: C defined void whose retail code returns a value its callers read,
+        # left to its assembly with that result (asmc.void_value_definitions).
+        "void_value_definitions": dict(sorted(getattr(stage, "void_values", {}).items())),
         "without_c_or_assembly": sorted(stage.without_asm),
         "shadows": {**{k: "translated" for k in stage.shadows}, **stage.shadow_why},
         # Each function with no C or with C from its assembly: where it sits, and the spelling with
@@ -1248,6 +1254,7 @@ def inputs_digest(source: Path, config: Path, cfg: dict, options: list[str], cac
     if a:
         h.update(json.dumps(a, sort_keys=True, default=str).encode())
         base = Path(a["source"]) if a.get("source") else source
+        asmc.make_level_dumps(a, base)
         stat_roots = [base / d for d in a.get("dirs", [])]
         # The disc's files are named relative to the decompilation (rac2's "baserom/SCUS_972.68"),
         # as asmc.retail_source reads them; relative to the build's own folder they were never
@@ -1347,6 +1354,12 @@ def add_derived_names(cfg: dict, args: argparse.Namespace, source: Path) -> Path
     return derived_table
 
 
+def output_c_names(source: Path, cfg: dict) -> list[str]:
+    """The C files a run writes (--list's), each of which gets its own prototypes (unit_protos.py)."""
+    return [n for n in [generated_name(u) for u in units_of(source, cfg)] + asmc.file_names(cfg) + PROGRAM_FILES
+            if n.endswith(".c")]
+
+
 def print_outputs(source: Path, cfg: dict) -> None:
     """--list: the files a run writes, for the build to depend on."""
     for u in units_of(source, cfg):
@@ -1355,12 +1368,15 @@ def print_outputs(source: Path, cfg: dict) -> None:
         print(name)
     for name in PROGRAM_FILES:
         print(name)
+    for name in unit_protos.listed(output_c_names(source, cfg)):
+        print(name)
 
 
 def is_up_to_date(out: Path, digest: str, source: Path, cfg: dict) -> bool:
     """Whether what a run reads is what the last one wrote from, and its files are all there."""
     stamp = out / "inputs.sha256"
     expected = [generated_name(u) for u in units_of(source, cfg)] + PROGRAM_FILES + ["report.json"]
+    expected += unit_protos.listed(output_c_names(source, cfg))
     return stamp.is_file() and stamp.read_text().strip() == digest and all((out / f).is_file() for f in expected)
 
 
@@ -1575,6 +1591,8 @@ def configure_program(program: Program, args: argparse.Namespace, cfg: dict, sou
     """The places, the host's functions and the hostgen.json lists the lowering reads, set on the
     program. Returns the signatures the port's own versions give (symbol -> text).
     Raises ValueError for a hook point libraries.tsv spells wrongly."""
+    if cfg.get("level_unit_dirs"):
+        program_module.LEVEL_UNIT_DIRS = tuple(cfg["level_unit_dirs"])
     if cfg.get("places"):
         program.place_kinds_as_levels = tuple(cfg.get("place_kinds_as_levels", ()))
         read_places(source / cfg["places"], program)
@@ -1687,9 +1705,17 @@ def configure_program(program: Program, args: argparse.Namespace, cfg: dict, sou
                 program.derived_code[name] = int(value, 0)
     if cfg.get("level_twins"):
         read_level_twins(args.game.parent / cfg["level_twins"], program)
+    # asm.quad_functions as a table's path (tables/quad_functions.tsv): its first column, the names.
+    quads = cfg.get("asm", {}).get("quad_functions")
+    if isinstance(quads, str):
+        rows = (args.game.parent / quads).read_text(encoding="utf-8").splitlines()
+        cfg["asm"]["quad_functions"] = [r.split("\t")[0] for r in rows if r and not r.startswith("#")]
     short_names = cfg.get("level_short_names")
     program.level_short_names = re.compile(short_names) if short_names else None
-    program.vu0_programs = {int(k, 0): v for k, v in cfg.get("asm", {}).get("vu0_programs", {}).items()}
+    program.vu0_programs = {
+        k if k in ("vcallmsr", "vi27", "vi_sync") else int(k, 0): v
+        for k, v in cfg.get("asm", {}).get("vu0_programs", {}).items()
+    }
     # Locals that receive a "returns_64" call's result but which the original keeps in a stack slot across calls,
     # where its 32-bit store and load leave the low half sign-extended (hostgen.json "spilled_locals": function ->
     # local names): lower.py keeps them 32-bit.
@@ -1973,6 +1999,9 @@ def write_outputs(out: Path, args: argparse.Namespace, cfg: dict, program: Progr
             verified = set((cfg.get("asm") or {}).get("signatures", {})) | set(
                 (cfg.get("asm") or {}).get("copy_signatures", {}))
             extra["result_unjudged"] = sorted(unbacked_results(program, verified))
+    # Each C file's own prototypes (unit_protos.py), now that game_protos.h and the C are written.
+    unit_protos.write_headers(out, [n for n in [generated_name(u) for u in units] + asm_files + PROGRAM_FILES
+                                    if n.endswith(".c")])
     (out / "units.txt").write_text("".join(generated_name(u) + "\n" for u in units)
                                    + "".join(f + "\n" for f in asm_files))
     return write_report(out, reports, program, extra, cfg.get("title", cfg.get("name", "")))
@@ -2292,7 +2321,8 @@ def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = Non
     headers = [(args.game.parent / cfg["headers"]).resolve()] if cfg.get("headers") else []
     flags = clangast.base_flags(headers + [Path(i) for i in cfg["includes"]] + [HERE / "include"], cfg["defines"])
     state = {"clang": clangast.clang_binary(), "root": root, "flags": flags, "out": out,
-             "names": cfg["names"], "groups": cfg["groups"], "prefix": cfg.get("prefix", "")}
+             "names": cfg["names"], "groups": cfg["groups"], "prefix": cfg.get("prefix", ""),
+             "level_unit_dirs": tuple(cfg.get("level_unit_dirs", ("levels/",)))}
 
     program = new_program(cfg, source)
     # The first translation writes every VU0 statement it can as C (vu0asm.py); those it cannot move

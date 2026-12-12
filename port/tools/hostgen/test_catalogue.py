@@ -13,6 +13,7 @@ import asm
 import asmc
 import assembler
 import ctype
+import unit_protos
 from program import Function, Program, Signature, read_catalogue, prototype
 
 
@@ -52,6 +53,7 @@ class CatalogueTests(unittest.TestCase):
             asmc.write_files(folder, {'asm': {'enabled': True, 'files': 1}}, results, 'test')
             (folder / 'game_protos.h').write_text('#include "openrac/guest.h"\n' +
                 '\n'.join(prototype(f) + ';' for f in p.functions.values()) + '\n')
+            unit_protos.write_headers(folder, ['asm_0.c'])
             (folder / 'main.c').write_text('''
                 #include "game_protos.h"
                 static uint8_t ram[4096];
@@ -230,6 +232,7 @@ class CatalogueTests(unittest.TestCase):
             asmc.write_files(folder, {'asm': {'enabled': True, 'files': 1}}, results, 'test')
             (folder / 'game_protos.h').write_text('#include "openrac/guest.h"\n'
                 'int func_00100000();\nint func_00100100();\n')
+            unit_protos.write_headers(folder, ['asm_0.c'])
             check = subprocess.run(['clang', '-std=gnu11', '-fsyntax-only',
                 '-I', str(HERE.parent.parent / 'runtime/include'),
                 str(folder / 'asm_0.c')], capture_output=True, text=True)
