@@ -48,7 +48,7 @@ class OutputTests(unittest.TestCase):
 
 
 class PortSelectionTests(unittest.TestCase):
-    def test_deadlocked_always_exports_front_end_once(self):
+    def test_deadlocked_always_exports_front_end_and_loading_scene_once(self):
         def write_level(iso, number, out, lod):
             directory = out / f"level_{number:02d}"
             directory.mkdir()
@@ -61,14 +61,19 @@ class PortSelectionTests(unittest.TestCase):
                 tempfile.TemporaryDirectory() as temp,
                 mock.patch.object(extract, "worker_pool", side_effect=ThreadPoolExecutor),
                 mock.patch.object(extract, "export_port_wad_level", side_effect=write_level) as export,
+                mock.patch.object(
+                    extract, "export_port_wad_loading",
+                    side_effect=lambda iso, out, lod: write_level(iso, 97, out, lod),
+                ) as loading,
                 mock.patch.object(sys, "stdout", io.StringIO()),
                 mock.patch.object(extract.progress_line, "say"),
             ):
                 out = Path(temp)
                 extract.port(Path("synthetic.iso"), {}, requested, 0, 1, out, "rac4")
                 self.assertEqual([call.args[1] for call in export.call_args_list], expected)
+                loading.assert_called_once_with(Path("synthetic.iso"), out, 0)
                 manifests = sorted(out.glob("level_*/manifest.json"))
-                self.assertEqual([json.loads(p.read_text(encoding="utf-8"))["level"] for p in manifests], expected)
+                self.assertEqual([json.loads(p.read_text(encoding="utf-8"))["level"] for p in manifests], [*expected, 97])
 
 
 class PoolTests(unittest.TestCase):
