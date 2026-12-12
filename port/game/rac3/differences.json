@@ -58,6 +58,17 @@
       "refs": ["port/game/rac3-pal/host/mp_fixes.c"]
     },
     {
+      "id": "mp-camera-profile",
+      "kind": "fix",
+      "group": "gameplay",
+      "name": "Camera profile",
+      "discs": ["pal", "ntsc"],
+      "original": "A new multiplayer profile starts in third-person mode with the camera's up/down and left/right movement inverted. A camera setting changed in a match's pause menu lasts that match only: the next match takes the profile's again, and only the profile editor changes those.",
+      "port": "A new profile, local or online, starts in lock-strafe mode with up/down and left/right movement normal in every mode. A camera setting changed in a match's pause menu (mode, movement, rotation speed) is written into the player's profile, so the next match keeps it; it reaches the memory card the next time the profile is saved. A guest player's changes last the match. Off, the game's defaults, and the pause menu's changes last the match.",
+      "setting": {"key": "fix_mp_camera_profile", "default": true},
+      "refs": ["port/game/rac3-pal/host/mp_fixes.c", "port/game/rac3-pal/host/mp_net.c"]
+    },
+    {
       "id": "wide-picture",
       "kind": "port",
       "name": "Wider pictures",

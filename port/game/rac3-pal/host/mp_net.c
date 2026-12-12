@@ -203,6 +203,7 @@ enum {
 int rac3_mp_ui_describe(const char* json, size_t size); /* mp_ui.c */
 void rac3_mp_ui_notice(const char* text);               /* mp_ui.c */
 int rac3_mp_ui_news(int n, char* out, size_t size);     /* mp_ui.c */
+void rac3_mp_profile_camera_defaults(gaddr record);     /* mp_fixes.c */
 #define FEATURE_SERVERS 64 /* the UDP offer's bit: a hub (log in, the game servers' list) */
 #define HUB_DEFAULT_HOST "hub.openrac.dev"
 #define HUB_DEFAULT_PORT "7177"
@@ -437,6 +438,7 @@ static int64_t host_ms(void) {
  * moves the offset by 1/CLOCK_SMOOTHING of its difference (the mod's 0.05). */
 #define CLOCK_SMOOTHING 20
 #define CLOCK_STEP_BACK_MS 1000 /* a smaller step back of the room's clock is held (dme_get_time) */
+
 static struct {
     int64_t offset;
     double smoothed; /* the offset before it is rounded to the millisecond */
@@ -4386,7 +4388,7 @@ static void net_profile_from_env(void) {
         *colon = 0;
         snprintf(password, sizeof password, "%s", colon + 1);
     }
-    memset(G(table), 0, 0x1F0);
+    /* The reset this follows cleared the record and gave it the game's defaults. */
     put_text((uint8_t*)G(table + 0x1D), name, 0x20);
     put_text((uint8_t*)G(table + 0x3D), password, 0x13);
     GREF(uint8_t, table + 0x50) = 1;
@@ -4417,9 +4419,13 @@ int mp_func_0018E628(int a0, int a1) {
 }
 
 /* The online profiles' reset to defaults (0x00195010), which the PROFILES screen runs every frame
- * while the memory card holds no multiplayer save: OPENRAC_RAC3_PROFILE's profile after it. */
+ * while the memory card holds no multiplayer save: each record's camera made the port's new
+ * profile's (host/mp_fixes.c), then OPENRAC_RAC3_PROFILE's profile. */
 int mp_func_00195010(void) {
     const int r = mp_func_00195010__game();
+    for (gaddr i = 0; i < 8; i++) {
+        rac3_mp_profile_camera_defaults(NET_PROFILES + 0x1F0u * i);
+    }
     net_profile_from_env();
     return r;
 }

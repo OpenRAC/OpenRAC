@@ -897,6 +897,18 @@
       "is": "00241278",
       "why": "the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree"
     },
+    "L39:001A5810": {
+      "is": "001A5990",
+      "why": "the camera settings: rac3-decomp's NTSC-U func_L39_005E87E0 (src/us/levels, the counterpart of func_L39_005EAD50) reads D_001A5990's a14, a44 and a74 where PAL's reads D_001A5810's"
+    },
+    "L39:0024C880": {
+      "is": "0024C980",
+      "why": "the pause menu's camera mode when its page opened: rac3-decomp's NTSC-U func_L39_005E70E8 (src/us/levels, the counterpart of func_L39_005E9658) sets D_L39_0024C980[pl] = D_L39_0024C990[pl] where PAL's sets D_L39_0024C880[pl] = D_L39_0024C890[pl]"
+    },
+    "L39:0024C890": {
+      "is": "0024C990",
+      "why": "the pause menu's camera mode chosen: rac3-decomp's NTSC-U func_L39_005E87E0 and func_L39_005E70E8 (src/us/levels) read and set D_L39_0024C990 where PAL's func_L39_005EAD50 and func_L39_005E9658 use D_L39_0024C890"
+    },
     "L39:0024CF40": {
       "is": "0024D040",
       "why": "the same instruction of the same code: func_L39_0066B7C8 (NTSC-U func_L39_00668EC0) +0x10, 1 of 1 places agree"
