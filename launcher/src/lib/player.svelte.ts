@@ -242,8 +242,9 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
   const build = action(v, "port-build");
   const levels = action(v, "port-levels");
   const check = action(v, "port-levels-check");
-  /** Android: the game's code still in assembly, translated from the disc and compiled on the
-   *  device (tools/asm_part.py), as a desktop's Build the game does with the whole game. */
+  /** A copy that carries the game built without the disc (an installer's Up Your Arsenal): its code
+   *  still in assembly, translated from the disc and compiled on this machine (tools/asm_part.py),
+   *  as a checkout's Build the game does with the whole game. */
   const part = action(v, "port-part");
   /** The disc's files the game reads (tools/extractor.py writes them and their sector map): a
    *  set-up made before the game read them has only the image. */

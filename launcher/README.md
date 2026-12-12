@@ -264,6 +264,14 @@ is whole, so every installer carries its three programs built as Ratchet &
 Clank's are: pick the disc, get the levels ready, Play. Nothing is built on
 your computer.
 
+Up Your Arsenal's (Europe's disc) is still partly in assembly. The Windows,
+Linux and macOS installers carry it built without that part, and **Build the
+game from your disc** builds the rest from your disc on your computer, with
+the Python and the Zig compiler the installer carries
+([tools/asm_part.py](../tools/asm_part.py)): some minutes and a few GB of
+memory, once for each update that changes the game. Nothing is downloaded.
+The Android app does not carry it yet.
+
 ## Develop
 
 With **developer tools** on (Settings → Launcher), the app also shows

@@ -46,6 +46,43 @@ the levels into `assets/port/rac3/pal` (`levels-20.json`), and *Play* runs
 `openrac-rac3-pal --data {data} --window --levels {root}/assets/port/rac3/pal` after a warning that
 the port is early. The game draws a level's world from them ([Drawing the levels](#drawing-the-levels)).
 
+### In an installed launcher
+
+An installer's copy (CI's `launcher.yml`, `tools/bundle_standalone.py`) carries both programs built
+without the disc, as Going Commando's once were: the functions the decompilation has only in
+assembly are called through slots (`asm_interface.json` and `mp/asm_interface.json`, hostgen's
+`asmext.py`). Once the game is set up from the disc, *Build the game from your disc*
+(`tools/asm_part.py build rac3-pal`) translates them from the player's disc with the copy's Python
+(`asmdev.py`, from the programs the build pickled) and compiles them with the Zig it carries
+(`tools/part-zig`: its Clang and lld) into one library for both programs,
+`<data>/asm-part/<tag>/libopenrac-rac3-pal-part.dll` (`.so` on Linux, `.dylib` on macOS). The tag
+names the kit and tools it was built from, so another launcher version builds its own; *Play*
+waits for it and passes it to the game (`--asm-part`). Nothing of the disc is in the installer.
+The part is compiled with the free headers in Zig's release and links no C library: its
+functions stay hidden, and it fills each program's slots by name through the one function the
+program exports for it (`<prefix>openrac_asm_fill`). On Windows a program exports only what its
+`asm_part_exports.def` names (a PE file holds at most 65,535 names: too few to export each slot
+of the multiplayer program and what its translations call). Android's APK does not carry Up Your
+Arsenal yet.
+
+After a sync that changes what the asm stage sees, or a change to hostgen.json's `"asm"`, write
+both interfaces again with the disc (each hostgen.json in turn, `mp/hostgen.json` with
+`mp/asm_interface.json`):
+
+```sh
+python3 port/tools/hostgen/hostgen.py --game port/game/rac3-pal/hostgen.json \
+    --source games/rac3/decomp --out <work> --retail-image <iso> \
+    --asm-interface-out port/game/rac3-pal/asm_interface.json
+```
+
+Each interface holds a fingerprint of the program it was written from and of the `"asm"`
+settings (`"program"`): a build without the disc stops when either is no longer that one, so CI
+says when they are stale. It also carries the parameters the asm stage gives a function with C
+(`"extra"`, read from the disc's code), so the build without the disc writes the same C.
+Then write the `asm_part_exports.def` files again from a Windows build without the disc:
+`tools/asm_part.py kit rac3-pal --build <build> --out <kit> --zig <zig>`, then
+`tools/asm_part.py exports rac3-pal --disc <iso> --kit <kit> --out <work>` (names only).
+
 `OPENRAC_RAC3_CHAINS=N` prints the VIF codes of the first N display lists and the front end's
 state words (mode, boot state, boot screen, the pad's held and pressed buttons) each frame.
 

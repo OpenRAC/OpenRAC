@@ -11,7 +11,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import asm_part
 import bundle_standalone as bundle
+from openrac_common import games
 
 
 def game_format(game: str) -> str:
@@ -213,6 +215,50 @@ class PlayerActions(unittest.TestCase):
         self.assertEqual(play["artifact"], "port/build/release/openrac-rac2-ntsc.exe")
         for game in ("openrac-rac2-ntsc", "openrac-rac2-pal", "openrac-rac2-ntsc2"):
             self.assertIn(game, bundle.GAMES)
+
+    def test_the_games_carried_are_the_manifests_shipped_ones(self):
+        # game.json "ship", one list for CI's builds, the APK's and this copy.
+        self.assertEqual(bundle.GAMES, tuple(f"openrac-{g}" for g in games.shipped()))
+        self.assertEqual(bundle.GAMES[0], "openrac-rac1-pal")
+        self.assertIn("openrac-rac3-pal", bundle.GAMES)
+        self.assertNotIn("rac3-pal", games.shipped("android"))
+
+    def test_up_your_arsenal_builds_its_part_from_the_disc_before_play(self):
+        system = asm_part.host_system()
+        actions = bundle.player_actions(parts={"rac3-pal": "0123456789abcdef"})["versions"]["rac3/pal"]
+        ids = [a["id"] for a in actions]
+        self.assertLess(ids.index("port-part"), ids.index("play"))
+        part = actions[ids.index("port-part")]
+        play = actions[ids.index("play")]
+        made = f"{{data}}/asm-part/0123456789abcdef/{asm_part.part_name('rac3-pal', system)}"
+        self.assertEqual(part["args"], ["tools/asm_part.py", "build", "rac3-pal", "--disc", "{disc}",
+                                        "--out", "{data}/asm-part/0123456789abcdef"])
+        self.assertEqual(part["makes"], made)
+        self.assertEqual(part["platforms"], [system])
+        self.assertEqual(part["requires"], ["disc", "python"])
+        self.assertEqual(play["args"][-2:], ["--asm-part", made])
+        self.assertIn(made, [n["path"] for n in play["needs"]])
+        # Nothing is built from the source on the player's computer, as for the other games.
+        self.assertNotIn("port-build", ids)
+        self.assertNotIn("port-rebuild", ids)
+        # A game with no kit in the copy has no such step.
+        self.assertNotIn("port-part", [a["id"] for a in bundle.player_actions()["versions"]["rac3/pal"]])
+
+    def test_the_copy_carries_zig_and_on_macos_what_its_linker_reads(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            zig, out = Path(tmp) / "zig", Path(tmp) / "out"
+            for rel in ("zig", "LICENSE", "lib/libcxx/LICENSE.TXT", "lib/std/std.zig", "lib/libc/darwin/libSystem.tbd",
+                        "lib/libc/glibc/LICENSES"):
+                (zig / rel).parent.mkdir(parents=True, exist_ok=True)
+                (zig / rel).write_text(rel)
+            self.assertEqual(bundle.copy_part_zig(zig, out, "macos"), ["Zig"])
+            self.assertTrue((out / "tools/part-zig/zig").is_file())
+            self.assertTrue((out / "tools/part-zig/lib/libc/darwin/libSystem.tbd").is_file())
+            self.assertTrue((out / "port/build/release/licenses/zig/LLVM-LICENSE.TXT").is_file())
+            linux = Path(tmp) / "linux"
+            bundle.copy_part_zig(zig, linux, "linux")
+            self.assertFalse((linux / "tools/part-zig/lib").exists())
+            self.assertTrue((linux / "port/build/release/licenses/zig/GLIBC-LICENSES").is_file())
 
     def test_android_plays_going_commando_with_no_part(self):
         actions = {a["id"]: a for a in bundle.player_actions(android=True)["versions"]["rac2/ntsc"]}

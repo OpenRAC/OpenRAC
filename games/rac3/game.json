@@ -96,6 +96,7 @@
     },
     "pal": {
       "region": "PAL (Europe)",
+      "ship": ["windows", "linux", "macos"],
       "serial": "SCES_524.56",
       "bytematch": "OpenRAC/rac3-decomp",
       "disc": {

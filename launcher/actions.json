@@ -4357,7 +4357,7 @@
         "state": "unverified",
         "warning": "Up Your Arsenal is an early port: its levels load and play, but parts are still missing or drawn wrong (some 2D effects, a few HUD pieces), and mods do not load into it yet. Keep a copy of your memory card folder somewhere else.",
         "docs": "port/game/rac3-pal/README.md",
-        "todo": "Run it from the desktop app. From a shell on macOS, openrac-rac3-pal --data <set-up folder> --window boots to the main menu, which takes the pad (port/game/rac3-pal/README.md); --levels is where it reads the levels it draws, as for Going Commando.",
+        "todo": "Run it from the desktop app. From a shell on macOS, openrac-rac3-pal --data <set-up folder> --window boots to the main menu, which takes the pad (port/game/rac3-pal/README.md); --levels is where it reads the levels it draws, as for Going Commando. An installer's copy carries it built without the disc, and port-part (tools/bundle_standalone.py with_part) builds the rest from the player's disc first.",
         "program": "{artifact}",
         "args": [
           "--data",
