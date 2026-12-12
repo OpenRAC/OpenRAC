@@ -14,3 +14,8 @@
 int func_00469C40(int source, int destination) {
     return openrac_wad_routine(source, destination, "Deadlocked");
 }
+
+/* The levels' copy (catalogue row "main", level 0's place first). */
+int func_L00_005DB000(int source, int destination) {
+    return func_00469C40(source, destination);
+}

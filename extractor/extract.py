@@ -308,7 +308,7 @@ def port(iso: Path, survey: dict, levels: list[int], lod: int, jobs: int, out: P
             if game == "rac2":
                 running += [pool.submit(export_port_wad_flight, iso, i, out, lod)
                             for i in range(wads.RAC2_NTSC.flight_count)]
-            elif game == "rac3":
+            elif game in ("rac3", "rac4"):
                 running.append(pool.submit(export_port_wad_loading, iso, out, lod))
         progress_line.say("read", 0, len(running))
         try:

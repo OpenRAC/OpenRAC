@@ -18,3 +18,8 @@ int func_004EEEB0(int sector, int bytes, int allocator, int channel, int display
     /* The last argument, 1, lets Start skip the movie (assumed: the retail player allows it). */
     return openrac_game_play_movie((uint32_t)sector, (uint32_t)bytes, channel, 1);
 }
+
+/* The levels' copy (catalogue row "main", level 0's place first). */
+int func_L00_00680FA8(int sector, int bytes, int allocator, int channel, int display_mode) {
+    return func_004EEEB0(sector, bytes, allocator, channel, display_mode);
+}

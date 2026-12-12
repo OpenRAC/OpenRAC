@@ -106,9 +106,15 @@ void push_pointer(const ScriptedInput& input, SDL_WindowID window) {
     last = ImVec2{input.x, input.y};
     s.script_pointer = ImVec2{input.x, input.y};
 
-    // SDL's own cursor goes there too: a pushed event leaves SDL_GetMouseState where it was.
+    // SDL's own cursor goes there too: a pushed event leaves SDL_GetMouseState where it was. Not in
+    // a hidden or unfocused run, where it would move the desktop's cursor under someone else.
     if (SDL_Window* w = SDL_GetWindowFromID(window)) {
-        SDL_WarpMouseInWindow(w, input.x, input.y);
+        const SDL_WindowFlags flags = SDL_GetWindowFlags(w);
+        const char* hidden = std::getenv("OPENRAC_HIDDEN");
+        if ((hidden == nullptr || hidden[0] == '\0') && (flags & SDL_WINDOW_HIDDEN) == 0
+            && (flags & SDL_WINDOW_INPUT_FOCUS) != 0) {
+            SDL_WarpMouseInWindow(w, input.x, input.y);
+        }
     }
 
     event.type = SDL_EVENT_MOUSE_MOTION;

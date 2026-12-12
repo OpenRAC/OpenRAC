@@ -261,8 +261,11 @@ bool store_image(
     int fy = 0;
     const renderer::FrameBuffer* source = world_source();
 
-    // Only 32-bit reads inside the draw buffer are answered; psm 0 is PSMCT32 (assumed).
-    if (source == nullptr || psm != 0 || !renderer::frame_pixel(base, width_units, x, y, fx, fy)) {
+    // Only 32-bit and 24-bit reads inside the draw buffer are answered; psm 0 is PSMCT32 (assumed)
+    // and 1 PSMCT24, three bytes a pixel (Deadlocked's pause menu reads its frame back once and
+    // puts it back in its draw buffer, under its darkening, every tick).
+    if (source == nullptr || (psm != 0 && psm != 1)
+        || !renderer::frame_pixel(base, width_units, x, y, fx, fy)) {
         return false;
     }
 
@@ -279,18 +282,20 @@ bool store_image(
     }
 
     // Each pixel asked for comes from the chip's copy, at the place frame_pixel maps it to.
+    const std::size_t pixel = psm == 1 ? 3 : 4;
+
     for (int r = 0; r < height; ++r) {
-        // The row's pixels, 4 bytes (RGBA) each.
+        // The row's pixels, 4 bytes (RGBA) or 3 (RGB) each.
         for (int c = 0; c < width; ++c) {
-            std::uint8_t* q = out.data() + (static_cast<std::size_t>(r) * width + c) * 4;
+            std::uint8_t* q = out.data() + (static_cast<std::size_t>(r) * width + c) * pixel;
 
             // A pixel outside the draw buffer reads as zero.
             if (renderer::frame_pixel(base, width_units, x + c, y + r, fx, fy)) {
                 std::memcpy(
-                    q, chip.data() + (static_cast<std::size_t>(fy) * kChipWidth + fx) * 4, 4
+                    q, chip.data() + (static_cast<std::size_t>(fy) * kChipWidth + fx) * 4, pixel
                 );
             } else {
-                std::memset(q, 0, 4);
+                std::memset(q, 0, pixel);
             }
         }
     }

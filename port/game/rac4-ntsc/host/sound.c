@@ -9,18 +9,32 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "openrac/game_host.h"
 #include "openrac/game_lib.h"
 #include "openrac/guest.h"
 #include "openrac/sound_engine.h"
 
 /* The 989snd command numbers this file answers itself (assumed: from the game's calls). */
+#define RAC4_SND_UNLOAD_BANK 0x6u       /* snd_UnloadBank(handle) */
+#define RAC4_SND_RESOLVE_BANKS 0x8u     /* no payload, after a bank change */
 #define RAC4_SND_SET_MASTER_VOLUME 0x9u
 #define RAC4_SND_SET_PLAYBACK_MODE 0xBu
+#define RAC4_SND_STOP_SOUND 0x15u       /* snd_StopSound(handle) */
+#define RAC4_SND_PAUSE_GROUPS 0x16u     /* snd_PauseAllSoundsInGroup(mask) (func_00158868) */
+#define RAC4_SND_CONTINUE_GROUPS 0x17u  /* snd_ContinueAllSoundsInGroup(mask) (func_00158898) */
 #define RAC4_SND_STOP_ALL_SOUNDS 0x18u
+#define RAC4_SND_STILL_PLAYING 0x19u    /* snd_SoundIsStillPlaying_CB(handle) */
+#define RAC4_SND_STREAM_START 0x2Cu     /* snd_PlayVAGStreamByLoc, 8 words */
+#define RAC4_SND_STREAM_PAUSE 0x2Du     /* snd_PauseSound(handle) */
+#define RAC4_SND_STREAM_CONTINUE 0x2Eu  /* snd_ContinueSound(handle) */
+#define RAC4_SND_STREAM_REMAINING 0x32u /* snd_GetVAGStreamTimeRemaining_CB(handle) (func_00159368) */
 #define RAC4_SND_CUSTOM_USER_CMD 0x4Cu
 #define RAC4_SND_SET_GROUP_VOICE_RANGE 0x4Eu
+#define RAC4_SND_STREAM_BUFFERED 0x4Fu  /* snd_IsVAGStreamBuffered_CB(handle) */
+#define RAC4_SND_PREALLOC_REVERB 0x51u  /* snd_PreAllocReverbWorkArea (func_00159638) */
 #define RAC4_SND_EFFECT_SETTINGS 0x60u
 #define RAC4_SND_VOICE_MODE 0x64u
+#define RAC4_SND_ASTRM_BLOCK 0x68u      /* Astrm's synchronous command with a data block (func_00159948) */
 
 /* The first word of an Astrm request: its IOP handler's id (seen in game code). */
 #define RAC4_ASTRM_HANDLER_ID 0xBFE87362u
@@ -34,6 +48,94 @@
 #define RAC4_WARN_SYNC_COMMAND_REJECTED 0x10000000u
 #define RAC4_WARN_ASYNC_COMMAND_REJECTED 0x20000000u
 #define RAC4_WARN_COMMAND_MASK 0xFFFFu
+
+/* The weapons' banks: Astrm's stream archive (its sector handed to the init, func_00439810) holds one
+ * bank per weapon. It starts with its directory, 0x248 bytes: {u32 first bank offset, u32 0} and 48
+ * entries {u32 tag, u32 offset, u32 size}, the tag a weapon's moby class (0x1094 the Dual Vipers, bank
+ * at 0x248, 0x3610 bytes), -1 past the last. The retail IOP returns that directory into the EE at
+ * 0x0020BA10, where func_00439D28 looks a weapon up: a class missing from it needs no bank, so with it
+ * empty the player's weapon code (func_L00_006B9DC8) never asks for one. The ask (func_00439B00) has
+ * the stream manager (func_00439B28) send subcommand 0xC; the bank's handle answers it, and the
+ * callback (func_004396F0) points the weapon's sounds at its stream slot and the handle into
+ * 0x001D2290. */
+#define RAC4_ASTRM_DIRECTORY 0x0020BA10u
+#define RAC4_ASTRM_DIRECTORY_BYTES 0x248u
+#define RAC4_ASTRM_DIRECTORY_ENTRIES 48u
+
+/* The archive's first sector, from the init; 0 until then. */
+static uint32_t rac4_astrm_sector;
+
+/* The weapons' banks loaded so far: the class and the bank's handle. */
+static struct {
+    uint32_t tag;
+    uint32_t handle;
+} rac4_weapon_banks[RAC4_ASTRM_DIRECTORY_ENTRIES];
+
+/* The command's `i`th word. */
+static uint32_t rac4_word(const void* data, int i) {
+    uint32_t w;
+
+    memcpy(&w, (const char*)data + 4 * i, sizeof w);
+    return w;
+}
+
+/* Reads the archive's directory from the disc into the EE, where the game looks its weapons up. */
+static void rac4_astrm_read_directory(void) {
+    uint8_t directory[RAC4_ASTRM_DIRECTORY_BYTES];
+
+    /* No archive yet, or an unreadable one, leaves the game's empty directory. */
+    if (rac4_astrm_sector == 0
+        || !openrac_disc_read((uint64_t)rac4_astrm_sector * 2048u, directory, sizeof directory)) {
+        return;
+    }
+
+    memcpy(G(RAC4_ASTRM_DIRECTORY), directory, sizeof directory);
+}
+
+/* Subcommand 0xC's bank: the directory's entry for the weapon class `tag`, loaded once and kept (the
+ * retail IOP streams it again into whichever of its three slots is free). 0 when the class has none. */
+static uint32_t rac4_astrm_weapon_bank(uint32_t tag) {
+    /* Before the init has named the archive there is no bank to give. */
+    if (rac4_astrm_sector == 0) {
+        return 0;
+    }
+
+    /* A bank loaded before answers again. */
+    for (uint32_t i = 0; i < RAC4_ASTRM_DIRECTORY_ENTRIES; i++) {
+        if (rac4_weapon_banks[i].tag == tag && rac4_weapon_banks[i].handle != 0) {
+            return rac4_weapon_banks[i].handle;
+        }
+    }
+
+    /* Else the directory's entry for the class, loaded from the archive and noted. */
+    for (uint32_t i = 0; i < RAC4_ASTRM_DIRECTORY_ENTRIES; i++) {
+        const gaddr entry = RAC4_ASTRM_DIRECTORY + 8u + i * 12u;
+        const uint32_t entry_tag = rac4_word(G(entry), 0);
+
+        if (entry_tag == 0xFFFFFFFFu) {
+            break;
+        }
+
+        if (entry_tag != tag) {
+            continue;
+        }
+
+        const uint32_t handle =
+            openrac_sound_load_bank_from_disc(rac4_astrm_sector, rac4_word(G(entry), 1));
+
+        for (uint32_t j = 0; j < RAC4_ASTRM_DIRECTORY_ENTRIES; j++) {
+            if (rac4_weapon_banks[j].handle == 0) {
+                rac4_weapon_banks[j].tag = tag;
+                rac4_weapon_banks[j].handle = handle;
+                break;
+            }
+        }
+
+        return handle;
+    }
+
+    return 0;
+}
 
 /* A command's callback, waiting for the next flush. */
 typedef struct Rac4PendingCallback {
@@ -128,8 +230,14 @@ static int rac4_handle_astrm(int bytes, const void* host_data, int is_sync, uint
 
     const unsigned int subcmd = (unsigned int)words[1];
 
-    /* The synchronous form answers only the idle poll and the teardown. */
+    /* The synchronous form answers the stream system's init, the idle poll and the teardown. */
     if (is_sync) {
+        /* The init (func_00439810): 1 enables the stream manager (0x20B9C0 bit 0). */
+        if (subcmd == 0xAu) {
+            *reply_out = 1;
+            return 1;
+        }
+
         /* Both answer 0 at once: no stream is ever busy. */
         if (subcmd == 5u || subcmd == 0xBu) { /* poll idle (0) or teardown */
             *reply_out = 0;
@@ -151,8 +259,10 @@ static int rac4_handle_astrm(int bytes, const void* host_data, int is_sync, uint
         case 9u: /* per-frame dual-channel poll -> 0 (idle) */
             *reply_out = 0;
             return 1;
+        case 0xCu: /* a weapon's bank into a stream slot (func_00439B28): class, slot; the handle answers */
+            *reply_out = rac4_astrm_weapon_bank(words[2] & 0xFFFFu);
+            return 1;
         case 8u: /* sync-waited transfer (func_004F2530): must answer callback to avoid *result == -1 hang */
-        case 0xCu: /* streamed bank slot request (func_00439B28): 0 resets slot state cleanly at flush */
             rac4_warn_once_key(
                 RAC4_WARN_ASYNC_ASTRM_STUBBED | (subcmd & RAC4_WARN_COMMAND_MASK),
                 "[warning] RAC4 Astrm subcommand %#x is stubbed without IOP; answering 0\n",
@@ -229,6 +339,152 @@ static int rac4_dispatch_command(
 
             *reply_out = 0;
             return 1;
+        case RAC4_SND_STREAM_START: {
+            /* A voice line (func_005B77C0 -> 00158C60(0x2C), callback func_005B7C48): 989snd's
+             * snd_PlayVAGStreamByLoc(loc1, loc2, vol<<16 | off1, pan<<16 | off2, group, queue_on,
+             * sub_group, flags), the locations a mono VAG file's disc sectors (loc2 0 for
+             * dialogue). The callback takes the reply as the stream's handle; 0 is its "could not
+             * start" path, which frees the dialogue slot. The dialogue then polls 0x4F (buffered)
+             * and 0x19 (still playing) and holds the tutorial until 0x19 answers 0: the line's real
+             * length. */
+            if (is_sync || bytes < 0x20) {
+                return 0;
+            }
+
+            const uint32_t loc1 = rac4_word(host_data, 0);
+            const uint32_t loc2 = rac4_word(host_data, 1);
+            const int32_t volume = (int32_t)(rac4_word(host_data, 2) >> 16);
+            const int32_t group = (int32_t)rac4_word(host_data, 4);
+            const uint32_t queue_on = rac4_word(host_data, 5);
+            const uint32_t flags = rac4_word(host_data, 7);
+
+            *reply_out =
+                loc1 != 0 ? openrac_stream_play_stereo(loc1, loc2, volume, group, queue_on, flags)
+                          : 0;
+            return 1;
+        }
+        case RAC4_SND_STREAM_BUFFERED:
+            /* Whether a stream has its first data in. */
+            if (bytes < 4) {
+                return 0;
+            }
+
+            *reply_out = (uint32_t)openrac_stream_buffered(rac4_word(host_data, 0));
+            return 1;
+        case RAC4_SND_STREAM_REMAINING:
+            /* The milliseconds left in a stream (func_004894D8): its callback func_00489E80 stores
+             * them and, for a flagged line, moves the state at 0x00206948 from 1 to 2 with that
+             * time. */
+            if (bytes < 4) {
+                return 0;
+            }
+
+            *reply_out = (uint32_t)openrac_stream_remaining_ms(rac4_word(host_data, 0));
+            return 1;
+        case RAC4_SND_PREALLOC_REVERB:
+            /* Two words, at a level's sound setup: the host's reverb needs no IOP memory. */
+            *reply_out = 0;
+            return 1;
+        case RAC4_SND_STREAM_CONTINUE:
+        case RAC4_SND_STREAM_PAUSE:
+            /* A stream's handle, paused or let go on. */
+            if (bytes < 4) {
+                return 0;
+            }
+
+            openrac_stream_pause(rac4_word(host_data, 0), command == RAC4_SND_STREAM_PAUSE);
+            *reply_out = 0;
+            return 1;
+        case RAC4_SND_STILL_PLAYING: {
+            /* The handle while it plays, 0 once it ended (the dialogue frees its slot on 0). */
+            if (bytes < 4) {
+                return 0;
+            }
+
+            const uint32_t handle = rac4_word(host_data, 0);
+            const int live = (handle & OPENRAC_STREAM_TAG) != 0 ? openrac_stream_live(handle)
+                                                                 : openrac_sound_playing(handle);
+
+            *reply_out = handle != 0 && live ? handle : 0;
+            return 1;
+        }
+        case RAC4_SND_STOP_SOUND: {
+            /* A sound's or a stream's handle, stopped. */
+            if (bytes < 4) {
+                return 0;
+            }
+
+            const uint32_t handle = rac4_word(host_data, 0);
+
+            if ((handle & OPENRAC_STREAM_TAG) != 0) {
+                openrac_stream_stop(handle);
+            } else if (handle != 0) {
+                openrac_sound_stop(handle);
+            }
+
+            *reply_out = 0;
+            return 1;
+        }
+        case RAC4_SND_PAUSE_GROUPS:
+        case RAC4_SND_CONTINUE_GROUPS:
+            /* A mask of volume groups: the game pauses the music (1) and continues the effects
+             * (0xCD) or the music around its menus; rejected, nothing was ever paused. */
+            if (bytes < 4) {
+                return 0;
+            }
+
+            if (command == RAC4_SND_PAUSE_GROUPS) {
+                openrac_lib_snd_PauseAllSoundsInGroup((int)rac4_word(host_data, 0));
+            } else {
+                openrac_lib_snd_ContinueAllSoundsInGroup((int)rac4_word(host_data, 0));
+            }
+
+            *reply_out = 0;
+            return 1;
+        case RAC4_SND_UNLOAD_BANK:
+            /* snd_UnloadBank(handle) (func_001585C8, with a callback): a level change unloads the
+             * front end's common bank (handle 1, the weapons' sounds) and loads it again into slot 0
+             * of 0x001D2290 once the unload has answered. Rejected, its callback never ran, the
+             * bank was never loaded again and the weapons fired without a sound. */
+            if (bytes < 4) {
+                return 0;
+            }
+
+            if (rac4_word(host_data, 0) != 0) {
+                openrac_sound_unload_bank(rac4_word(host_data, 0));
+            }
+
+            *reply_out = 0;
+            return 1;
+        case RAC4_SND_RESOLVE_BANKS:
+            /* No payload (func_00158568), after a bank change: nothing to resolve natively. */
+            *reply_out = 0;
+            return 1;
+        case RAC4_SND_ASTRM_BLOCK: {
+            /* Astrm's synchronous command with a data block: handler, subcommand, size, data. */
+            uint32_t head[3];
+
+            if (!is_sync || bytes < (int)sizeof head) {
+                return 0;
+            }
+
+            memcpy(head, host_data, sizeof head);
+
+            if (head[0] != RAC4_ASTRM_HANDLER_ID) {
+                return 0;
+            }
+
+            /* The stream system's init (func_00439810) names the weapons' archive: its directory is
+             * read, and 1 lets the game enable the slot manager (0x20B9C0 bit 0). */
+            if (head[1] == 0xAu) {
+                rac4_astrm_sector = rac4_word(host_data, 8);
+                rac4_astrm_read_directory();
+                *reply_out = 1;
+                return 1;
+            }
+
+            return 0;
+        }
         case RAC4_SND_CUSTOM_USER_CMD:
             return rac4_handle_astrm(bytes, host_data, is_sync, reply_out);
         default:
@@ -303,4 +559,19 @@ int func_00158C60(
 int func_00157F98(void) {
     rac4_drain_callbacks();
     return openrac_lib_snd_FlushSoundCommands();
+}
+
+/* The retail asynchronous bank load: 989snd's snd_BankLoadByLoc_CB(sector, offset, callback,
+ * userdata), the bank read from the disc at that sector (func_00488E18 adds two TOC words: sector
+ * 0x12D847 for Dreadzone Station's effects) by IOP RPC function 3 with no wait; the RPC's end hands
+ * the bank's handle to the callback. A level's load (func_004636C8 state 8, request type 1 at
+ * 0x00163A28) waits for that callback (0x00163960) to write the handle over -1 at 0x001D229C, and the
+ * loading screen stays up until it does. Read as an EE address, the sector found no bank ("a bad
+ * header") and the levels had music and voices but no sound effects. Load it from the disc, and give
+ * the callback its handle at the next command flush. */
+int func_001582A8(int sector, int offset, int callback_arg, long long userdata) {
+    const uint32_t handle = openrac_sound_load_bank_from_disc((uint32_t)sector, (uint32_t)offset);
+
+    rac4_queue_callback((gaddr)callback_arg, (int)handle, userdata);
+    return 1;
 }

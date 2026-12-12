@@ -4,7 +4,9 @@
 #include "platform/input.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdlib>
 #include <utility>
 
 #include <SDL3/SDL.h>
@@ -19,6 +21,18 @@ namespace {
 
 // The most codes typed and not taken (set_typing()) kept: more are dropped.
 constexpr std::size_t kTypedMax = 64;
+
+bool scripted_hidden() {
+    static const bool on = [] {
+        const char* h = std::getenv("OPENRAC_HIDDEN");
+        const char* k = std::getenv("OPENRAC_KEYS");
+        return h != nullptr && h[0] != '\0' && k != nullptr && k[0] != '\0';
+    }();
+    return on;
+}
+
+std::array<std::uint8_t, kKeyCount> s_scripted_keys{};
+std::uint32_t s_scripted_mouse = 0;
 
 // A button of the gamepad down, a stick or a trigger well out (a trigger only pressed in: some
 // rest below zero).
@@ -429,6 +443,9 @@ void Input::key_down(const SDL_Event& event) {
     // A key going down, not the key's repeat: noted for this frame and the device switch.
     if (!event.key.repeat && static_cast<std::size_t>(event.key.scancode) < kKeyCount) {
         m_went_down[static_cast<std::size_t>(event.key.scancode)] = 1;
+        if (scripted_hidden()) {
+            s_scripted_keys[static_cast<std::size_t>(event.key.scancode)] = 1;
+        }
         m_switch.key(static_cast<int>(event.key.scancode), event.key.timestamp);
     }
 
@@ -586,7 +603,11 @@ void Input::mouse_button_down(const SDL_Event& event) {
     // The mouse's five buttons, not a finger SDL reports as the mouse.
     if (event.button.which != SDL_TOUCH_MOUSEID && event.button.button >= 1
         && event.button.button <= 5) {
-        m_mouse_went_down |= 1u << (event.button.button - 1);
+        const std::uint32_t bit = 1u << (event.button.button - 1);
+        m_mouse_went_down |= bit;
+        if (scripted_hidden()) {
+            s_scripted_mouse |= bit;
+        }
         m_switch.mouse_button(event.button.timestamp);
     }
 }
@@ -647,6 +668,11 @@ void Input::handle_event(const SDL_Event& event) {
         case SDL_EVENT_TEXT_INPUT:
             text_input(event);
             break;
+        case SDL_EVENT_KEY_UP:
+            if (scripted_hidden() && static_cast<std::size_t>(event.key.scancode) < kKeyCount) {
+                s_scripted_keys[static_cast<std::size_t>(event.key.scancode)] = 0;
+            }
+            break;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
             gamepad_button_down(event);
             break;
@@ -657,6 +683,12 @@ void Input::handle_event(const SDL_Event& event) {
             break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
             mouse_button_down(event);
+            break;
+        case SDL_EVENT_MOUSE_BUTTON_UP:
+            if (scripted_hidden() && event.button.which != SDL_TOUCH_MOUSEID
+                && event.button.button >= 1 && event.button.button <= 5) {
+                s_scripted_mouse &= ~(1u << (event.button.button - 1));
+            }
             break;
         case SDL_EVENT_MOUSE_WHEEL:
             mouse_wheel(event);
@@ -1057,8 +1089,8 @@ void Input::update() {
     // The keyboard counts only while the window has it, and not while Cmd/Win is held: a system
     // shortcut (Cmd+Shift+4 takes a screenshot) is not the game's L1, and the key-up of a key held
     // when another window took the keyboard never comes.
-    const bool keyboard_ours =
-        SDL_GetKeyboardFocus() != nullptr && (SDL_GetModState() & SDL_KMOD_GUI) == 0;
+    const bool keyboard_ours = (SDL_GetKeyboardFocus() != nullptr || scripted_hidden())
+                               && (SDL_GetModState() & SDL_KMOD_GUI) == 0;
     const std::span<const bool> keys(
         state, state != nullptr && keyboard_ours ? static_cast<std::size_t>(key_count) : 0
     );
@@ -1071,7 +1103,9 @@ void Input::update() {
     // Each key: held now, and whether it went down since the last frame. A key held back
     // (hold_back_held) reads as let go until it is let go indeed.
     for (std::size_t k = 0; k < kKeyCount; ++k) {
-        const bool down = k < keys.size() && keys[k];
+        // A scripted key held in a hidden run counts as held too.
+        const bool down =
+            (k < keys.size() && keys[k]) || (scripted_hidden() && s_scripted_keys[k] != 0);
 
         m_mod_key_latch[k] = m_mod_key_latch[k] && down;
         const bool held = down && !m_mod_key_latch[k];
@@ -1084,10 +1118,13 @@ void Input::update() {
     float mx = 0.0f;
     float my = 0.0f;
     const SDL_MouseButtonFlags buttons = SDL_GetMouseState(&mx, &my);
-    const bool mouse_ours = SDL_GetMouseFocus() != nullptr || m_km.captured;
+    const bool mouse_ours =
+        SDL_GetMouseFocus() != nullptr || m_km.captured || scripted_hidden();
 
-    m_km.mouse_held =
-        keyboard_ours && mouse_ours ? static_cast<std::uint32_t>(buttons) & 0x1Fu : 0u;
+    m_km.mouse_held = keyboard_ours && mouse_ours
+                          ? ((static_cast<std::uint32_t>(buttons) & 0x1Fu)
+                             | (scripted_hidden() ? s_scripted_mouse : 0u))
+                          : 0u;
     m_km.mouse_pressed = keyboard_ours ? m_mouse_went_down & 0x1Fu : 0u;
     m_km.mouse_dx = keyboard_ours ? m_dx : 0.0f;
     m_km.mouse_dy = keyboard_ours ? m_dy : 0.0f;

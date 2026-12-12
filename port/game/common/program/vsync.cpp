@@ -203,6 +203,11 @@ void write_reach() {
 // old interpreter's --write, for getting somewhere directly (0x15EE84, the level being played, set
 // around a new game's transition loads that level). cFRAME counts the window's frames from control
 // instead, as OPENRAC_PRESS's c entries do (port/tools/regress: the same moment in every version).
+// A fifth field :h writes only a 16-bit halfword (:b a byte), so an aid can pin one field of a
+// packed struct: Deadlocked's weapon slot (0x44 bytes, Dual Vipers at 0x1D4A48) is the level
+// (halfword, -1 = not owned), the ammo (halfword at +2) and the experience (word at +4), so infinite
+// ammo is 800:1D4A4A:C8:400000:h; the whole word at 0x1D4A48 would also pin the level at 0 and the
+// weapon would replay its upgrade forever.
 void apply_writes() {
     static const std::optional<std::string> script = env_string(env::Var::Write);
 
@@ -222,19 +227,23 @@ void apply_writes() {
         unsigned long address = 0;
         unsigned long value = 0;
         unsigned long length = 1;
+        char size = 'w';
         const bool from_control = *at == 'c';
         // A c entry counts from control, which is -1 until control has begun.
         const std::int64_t now = from_control ? since : static_cast<std::int64_t>(g_frame);
 
         // An entry with at least FRAME, ADDRESS and VALUE writes while its frames last.
         if (std::sscanf(
-                at + (from_control ? 1 : 0), "%lu:%lx:%lx:%lu", &frame, &address, &value, &length
+                at + (from_control ? 1 : 0), "%lu:%lx:%lx:%lu:%c", &frame, &address, &value,
+                &length, &size
             ) >= 3
             && now >= 0 && now >= static_cast<std::int64_t>(frame)
             && now < static_cast<std::int64_t>(frame + length)) {
             const std::uint32_t word = static_cast<std::uint32_t>(value);
 
-            std::memcpy(G(static_cast<gaddr>(address)), &word, 4);
+            // Little-endian guest: the low bytes of the value are the halfword's or byte's.
+            const std::size_t bytes = size == 'h' ? 2 : size == 'b' ? 1 : 4;
+            std::memcpy(G(static_cast<gaddr>(address)), &word, bytes);
         }
 
         // The next entry follows a comma; with none, the script is done.

@@ -58,7 +58,9 @@ from pathlib import Path
 import asm
 import asmext
 import ctype
+import levels_dump
 import retail
+import unit_protos
 from lower import FnReport, Unit, UnitReport, Unsupported, _Fn, hexaddr, LEVEL_NAME
 from program import Function, Program, Signature, call_copy as program_call_copy, call_copy_expr, canon, cname, inherit_results, prototype
 
@@ -68,6 +70,7 @@ STACK_ARGS = 4                    # doublewords at 0($sp) up that a call through
 INT_TYPES = set(ctype.INT_NAMES) | {"gaddr"}
 WIDE = {"long long", "unsigned long long", "long", "unsigned long", "long long int", "long int",
         "unsigned long long int", "unsigned long int"}
+QUAD = {"__int128", "unsigned __int128"}
 # Called with (step, done, total) while functions are found ("find") and translated
 # ("translate"), for tools/asm_part.py's progress.
 PROGRESS = None
@@ -211,6 +214,9 @@ class Translator:
     # asm.result_flow in hostgen.json: a function declared nowhere that sets $f0 and uses $v0 only
     # as a scratch register returns a float (_v0_reaches_return), not an int.
     result_flow = False
+    # asm.void_table_results in hostgen.json: see _signature (a table-declared void function that
+    # returns a value).
+    void_table_results = False
     # asm.relay_results in hostgen.json: a function declared nowhere that writes neither $v0 nor $f0
     # and makes one call, straight on, hands back what that call leaves there: a float where its
     # callee returns one (_relayed_float), not an int.
@@ -222,6 +228,12 @@ class Translator:
     # asm.wide_call_results in hostgen.json: a call through a folded copy's own target keeps a
     # 64-bit result its callee's declaration gives (indirect's wide_result), not its low half.
     wide_call_results = False
+    # asm.quad_functions in hostgen.json: functions that take 128-bit vectors in $a0-$a3 and return
+    # one in $v0 (Deadlocked's quaternion nlerp func_004FE228 and its level copy func_L00_00695770).
+    # A direct call hands on the arguments' upper halves (openrac_guest_hi_args) and the callee
+    # leaves its whole $v0 in openrac_guest_quad_result, which the caller takes back: cut to
+    # `int`, the camera's rotation lost two lanes and turned NaN when gameplay began.
+    quad_functions: frozenset = frozenset()
     # asm.float_parameters_on_calls in hostgen.json: a call through a code address hands on the
     # float parameters the function came in with as well as the float registers it writes, since
     # on the EE they are still in $f12-$f19 when it does not touch them (NTSC-U's
@@ -270,7 +282,11 @@ class Translator:
         return -1
 
     def find(self, f: Function) -> tuple[int, int] | None:
-        return self.index.find([f.symbol], self.program.code_places(f.symbol), own=f.asm)
+        return self.index.find(
+            [f.symbol],
+            self.program.code_places(f.symbol),
+            own=f.asm or f.symbol in self.program.places,
+        )
 
     # ---- One function ----
 
@@ -309,6 +325,7 @@ class Translator:
         self.f = f
         self.home, self.entry_addr = found
         self._fregs = None
+        self._paired_lui: dict[int, int] | None = None
         flows = self._flows
         if flows is not None and (self.home, self.entry_addr) in flows:
             kept = flows[(self.home, self.entry_addr)]
@@ -596,6 +613,125 @@ class Translator:
     MEMORY_OPS = {"lb", "lbu", "lh", "lhu", "lw", "lwu", "ld", "lwl", "lwr", "ldl", "ldr", "lq", "lwc1", "lqc2",
                   "sb", "sh", "sw", "sd", "swl", "swr", "sdl", "sdr", "sq", "swc1", "sqc2"}
 
+    def _cfg_nodes(self) -> dict:
+        """Control-flow graph over reachable instructions: node -> (instruction address or None, successors)."""
+        nodes: dict = {}
+        for a in self.reach:
+            if a in self.delay_only:
+                continue
+            ins = self.at(a)
+            if not is_control(ins):
+                nodes[a] = (a, [a + 4])
+                continue
+            op = ins.op
+            after: list = []
+            skip: list = []
+            calls = op in ("jalr", *COND_CALLS) or (op == "jal" and a not in self.inline_calls)
+            if op in ("jal", *COND_CALLS) and a in self.inline_calls:
+                after = [ins.target]
+            elif calls:
+                nodes[("call", a)] = (None, [a + 8])
+                after = [("call", a)] + ([a + 8] if op in COND_CALLS else [])
+                if op in COND_CALLS and ins.likely:
+                    after, skip = [("call", a)], [a + 8]
+            elif op == "jr":
+                after = list(self.jtables.get(a, []))
+            elif op == "j":
+                after = [] if self._is_other_entry(ins.target) else [ins.target]
+            elif op in COP0_BRANCHES:
+                after = [ins.target if op.startswith("bc0t") else a + 8]
+            else:
+                uncond = op in ("beq", "beql") and ins.rs == ins.rt
+                if ins.likely and not uncond:
+                    after, skip = [ins.target], [a + 8]
+                else:
+                    after = [ins.target] if uncond else [ins.target, a + 8]
+            nodes[("delay", a)] = (a + 4, after)
+            nodes[a] = (a, [("delay", a)] + skip)
+        return nodes
+
+    def _paired_lui_addresses(self) -> dict[int, int]:
+        """For overlay functions whose .s lacks %hi/%lo relocations: maps each bare `lui` address
+        that forms a relocated data address (through register moves and addiu/ori/memory offsets)
+        to the representative address to relocate via _data()."""
+        if self._paired_lui is not None:
+            return self._paired_lui
+        if self.mode != "host" or self.home < 0:
+            self._paired_lui = {}
+            return self._paired_lui
+        low, high = getattr(self.program, "relocate", None) or (0x0015F000, 0x00400000)
+        if not any((i := self.at(a)) is not None and i.op == "lui"
+                   and not (i.reloc and i.reloc[0] == "hi")
+                   and ((i.word & 0xFFFF) << 16) + 0x7FFF >= low
+                   and ((i.word & 0xFFFF) << 16) - 0x8000 < high
+                   for a in self.reach):
+            self._paired_lui = {}
+            return self._paired_lui
+        nodes = self._cfg_nodes()
+        caller_saved = {2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 24, 25, 31}
+        formed: dict[int, set[int]] = {}
+
+        def step(ins: asm.Insn, env: dict[int, tuple[int, int]]) -> dict[int, tuple[int, int]]:
+            op = ins.op
+            if op in ("addiu", "daddiu", "addi") and ins.rs in env and not ins.reloc:
+                lui_addr, hi_val = env[ins.rs]
+                formed.setdefault(lui_addr, set()).add((hi_val + ins.imm) & 0xFFFFFFFF)
+            elif op == "ori" and ins.rs in env:
+                lui_addr, hi_val = env[ins.rs]
+                formed.setdefault(lui_addr, set()).add(hi_val | (ins.imm & 0xFFFF))
+            elif op in self.MEMORY_OPS and ins.rs != 28 and ins.rs in env:
+                lui_addr, hi_val = env[ins.rs]
+                formed.setdefault(lui_addr, set()).add((hi_val + ins.imm) & 0xFFFFFFFF)
+            out = dict(env)
+            for r in rw(ins)[1]:
+                out.pop(r, None)
+            if op == "lui" and not (ins.reloc and ins.reloc[0] == "hi"):
+                hi_val = (ins.word & 0xFFFF) << 16
+                if hi_val + 0x7FFF >= low and hi_val - 0x8000 < high:
+                    out[ins.rt] = (ins.addr, hi_val)
+            elif op in ("addu", "daddu", "or") and ins.rd != 0:
+                if ins.rt == 0 and ins.rs in env:
+                    out[ins.rd] = env[ins.rs]
+                elif ins.rs == 0 and ins.rt in env:
+                    out[ins.rd] = env[ins.rt]
+            return out
+
+        def meet(a: dict | None, b: dict) -> dict:
+            if a is None:
+                return dict(b)
+            return {k: v for k, v in a.items() if k in b and b[k] == v}
+
+        state: dict = {self.entry_addr: {}}
+        todo = [self.entry_addr]
+        while todo:
+            n = todo.pop()
+            if n not in nodes:
+                continue
+            at, succ = nodes[n]
+            env = state[n]
+            if isinstance(n, tuple) and n[0] == "call":
+                out = {k: v for k, v in env.items() if k not in caller_saved}
+            elif at is not None:
+                out = step(self.at(at), env)
+                if self.at(at).op in ("jal", "jalr", *COND_CALLS):
+                    out.pop(31, None)
+            else:
+                out = env
+            for s2 in succ:
+                new = meet(state.get(s2), out)
+                if state.get(s2) != new:
+                    state[s2] = new
+                    todo.append(s2)
+
+        result: dict[int, int] = {}
+        for lui_addr, addrs in formed.items():
+            if addrs and all(low <= a < high for a in addrs):
+                addr = min(addrs)
+                if self._data(f"D_{addr:08X}", addr) != hexaddr(addr):
+                    result[lui_addr] = addr
+        self._paired_lui = result
+        return result
+
     def _spr_registers(self) -> dict:
         """Each load and store of the function that reaches a scratchpad DMA channel's registers, by
         its address: (channel, field or None, the word stored when the code makes it a constant, the
@@ -637,39 +773,7 @@ class Translator:
                 return dict(b)
             return {k: v for k, v in a.items() if k in b and b[k] == v}
 
-        nodes: dict = {}   # node -> (instruction address or None, successors)
-        for a in self.reach:
-            if a in self.delay_only:
-                continue
-            ins = self.at(a)
-            if not is_control(ins):
-                nodes[a] = (a, [a + 4])
-                continue
-            op = ins.op
-            after: list = []
-            skip: list = []
-            calls = op in ("jalr", *COND_CALLS) or (op == "jal" and a not in self.inline_calls)
-            if op in ("jal", *COND_CALLS) and a in self.inline_calls:
-                after = [ins.target]
-            elif calls:
-                nodes[("call", a)] = (None, [a + 8])
-                after = [("call", a)] + ([a + 8] if op in COND_CALLS else [])
-                if op in COND_CALLS and ins.likely:
-                    after, skip = [("call", a)], [a + 8]
-            elif op == "jr":
-                after = list(self.jtables.get(a, []))
-            elif op == "j":
-                after = [] if self._is_other_entry(ins.target) else [ins.target]
-            elif op in COP0_BRANCHES:
-                after = [ins.target if op.startswith("bc0t") else a + 8]
-            else:
-                uncond = op in ("beq", "beql") and ins.rs == ins.rt
-                if ins.likely and not uncond:
-                    after, skip = [ins.target], [a + 8]
-                else:
-                    after = [ins.target] if uncond else [ins.target, a + 8]
-            nodes[("delay", a)] = (a + 4, after)
-            nodes[a] = (a, [("delay", a)] + skip)
+        nodes = self._cfg_nodes()
         state: dict = {self.entry_addr: {}}
         todo = [self.entry_addr]
         while todo:
@@ -798,14 +902,19 @@ class Translator:
                 return []
         else:
             return []
-        if base is None or not 0 < base - self.entry_addr < 0x10000 or self._is_other_entry(base):
+        roots = (self.entry_addr, *(self.at(c).target for c in self.inline_calls))
+        if base is None or not any(0 < base - r < 0x10000 for r in roots) or self._is_other_entry(base):
             return []
         # The run goes on past a conditional branch forward inside it (Up Your Arsenal's
         # func_003D37D8 enters a chain of compares, each skipping its two instructions: 0x003D3A4C
         # into 0x003D3A54 + 24 a vector); its delay slot is no entry. It ends at a jump.
+        # Also accept multi-arm switches whose arms jump unconditionally forward to one shared join.
         targets = []
         slot = False
+        join = None
         for t in range(base, base + 4 * 256, 4):
+            if join is not None and t >= join:
+                break
             i = self.at(t)
             if i is None:
                 return []
@@ -813,9 +922,17 @@ class Translator:
                 targets.append(t)
             slot = False
             if is_control(i):
-                if not (_conditional(i) and t < i.target <= t + 4 * 64):
+                uncond = (i.op in ("beq", "beql") and i.rs == i.rt) or i.op == "j"
+                if _conditional(i) and t < i.target <= t + 4 * 64:
+                    slot = True
+                elif uncond and t < i.target <= base + 4 * 256 and (join is None or i.target == join):
+                    if join is None:
+                        if not any((u := self.at(x)) is not None and ((u.op in ("beq", "beql") and u.rs == u.rt) or u.op == "j") and u.target == i.target for x in range(t + 8, i.target, 4)):
+                            break
+                        join = i.target
+                    slot = True
+                else:
                     break
-                slot = True
         return targets
 
     def _flow(self):
@@ -883,6 +1000,22 @@ class Translator:
 
     def _signature(self, f: Function) -> Signature:
         sig = f.sig
+        # asm.void_table_results: a function defined nowhere in C whose every declaration is the
+        # bare `extern void f(void)` a callback table's file writes (004E3F40's {win, lose} of the
+        # Battledome objective, 0x004E4500), and that a C table holds (data_refs), returns what
+        # its code leaves in $v0 (or else $f0) at its jr $ra: the caller's jalr reads it.
+        # f.unit is "<asm>" once a first round has translated it: the signature check's later rounds
+        # (asm.params_from_code) ask again, after fit_declarations put the void declaration back, and
+        # the rule must answer the same (since 9e4f49c69 the 10 callbacks turned void again - Valix's
+        # objective win/lose pair 004AE578 / 004AE5F8 - and no challenge there could be won).
+        if (self.void_table_results and f.unit in (None, "<asm>") and f.declared and f.symbol in self.program.data_refs
+                and canon(sig.ret, self.program.typedefs) == "void"
+                and all(canon(d.ret, self.program.typedefs) == "void" and not d.params and not d.variadic
+                        for d in f.declared)):
+            if self._reaches_return(2, False):
+                sig = Signature(ctype.Base("int"), sig.params, sig.variadic, sig.prototyped)
+            elif self._reaches_return(0, True):
+                sig = Signature(ctype.Base("float"), sig.params, sig.variadic, sig.prototyped)
         # Verified register-sized results (for example TEX0 descriptors) must
         # survive both the translated return and the call that consumes it.
         if f.symbol in getattr(self.program, "returns_64", ()) and canon(sig.ret, self.program.typedefs) in INT_TYPES:
@@ -968,6 +1101,14 @@ class Translator:
         fit routine of Up Your Arsenal's multiplayer menus, 0x005946B0) is not one, so such a routine
         that sets $f0 returns a float. Flow it cannot follow (a jump through a register, code
         outside the function, a write in a delay slot) counts as reaching."""
+        return self._reaches_return(2, False)
+
+    def _reaches_return(self, reg: int, fpr: bool) -> bool:
+        """_v0_reaches_return for $v0 (reg 2) or, with fpr, a float register ($f0: reg 0)."""
+        def regs(ins):
+            r = rw(ins)
+            return (r[2], r[3]) if fpr else (r[0], r[1])
+
         def walk(b: int, seen: set) -> bool:
             while True:
                 if b in seen:
@@ -976,18 +1117,18 @@ class Translator:
                 ins = self.at(b)
                 if ins is None or b not in self.reach:
                     return True
-                rg, wg, _, _ = rw(ins)
-                if 2 in rg:
+                rg, wg = regs(ins)
+                if reg in rg:
                     return False
                 if not is_control(ins):
-                    if 2 in wg:
+                    if reg in wg:
                         return False
                     b += 4
                     continue
                 delay = self.at(b + 4)
                 if delay is not None:
-                    drg, dwg, _, _ = rw(delay)
-                    if 2 in drg or 2 in dwg:
+                    drg, dwg = regs(delay)
+                    if reg in drg or reg in dwg:
                         return False
                 if ins.op in ("jal", "jalr") or ins.op in COND_CALLS:
                     return False  # the callee's result replaces it
@@ -1005,7 +1146,7 @@ class Translator:
                 if walk(a + 8, set()):  # the callee's result, handed on
                     return True
                 continue
-            if is_control(ins) or 2 not in rw(ins)[1]:
+            if is_control(ins) or reg not in regs(ins)[1]:
                 continue
             prev = self.at(a - 4)
             if prev is not None and (a - 4) in self.reach and is_control(prev):
@@ -1041,16 +1182,9 @@ class Translator:
             return True
         # The slot's address taken (`addiu rX, $sp, k` with the slot in the 16 bytes from k): the
         # argument is read through it, as libgcc's dp-bit routines hand their doubles, saved to the
-        # frame, to unpack_d by address (func_00128F90's dpmul). A move from $sp (`addu`, `daddu`
-        # or `or rX, $sp, $zero`) takes the address of the slots at 0 so: Up Your Arsenal's profile
-        # editor (level 39's 0x006B7DB0) saves its event, $a1, at 0($sp) and hands its handler
-        # $sp as the event's address, and the hero's rotate (0x006331D0) its three angles so.
-        return any(i is not None and (
-                   (i.op in ("addiu", "daddiu") and i.rs == 29 and i.rt != 29
-                    and i.imm <= save.imm < i.imm + 16)
-                   or (i.op in ("addu", "daddu", "or") and {i.rs, i.rt} == {29, 0}
-                       and i.rd not in (0, 29) and 0 <= save.imm < 16))
-                   for i in map(self.at, self.reach))
+        # frame, to unpack_d by address (func_00128F90's dpmul).
+        return any(i is not None and i.op in ("addiu", "daddiu") and i.rs == 29 and i.rt != 29
+                   and i.imm <= save.imm < i.imm + 16 for i in map(self.at, self.reach))
 
     def _entry_reads(self, frame_saves: bool = False):
         """The argument registers read before they are written, along the code from the entry up
@@ -1117,10 +1251,12 @@ class Translator:
     def microprogram(self, ins: asm.Insn) -> str | None:
         """The port's C for the VU0 microprogram a vcallms starts (hostgen.json asm.vu0_programs: the
         address in VU0's memory, as a string, to a function working on OPENRAC_VU0), or None."""
-        if ins.op != "vcallms":
-            return None
         programs = getattr(self.program, "vu0_programs", {})
-        return programs.get((ins.word >> 6 & 0x7FFF) * 8)
+        if ins.op == "vcallms":
+            return programs.get((ins.word >> 6 & 0x7FFF) * 8)
+        if ins.op == "vcallmsr" and ins.rd == 27:
+            return programs.get("vcallmsr")
+        return None
 
     def vf(self, n: int, c: int) -> str:
         if n == 0:
@@ -1336,6 +1472,15 @@ class Translator:
                 return lines + ["default: break;", "}", *self.leave()]
             if self._holds_return_address(ins.rs):
                 return delay + self.leave()
+            if self.returns and self._copies_return_address(ins.rs):
+                # A routine run in place that kept its $ra in a temporary and returns through it
+                # (Deadlocked's GIF image packer func_L00_005B4BF8: daddu $t8, $ra, $zero ... jr
+                # $t8 back to 0x005B4C70): to its call, as jr $ra.
+                # The register may hold something else elsewhere: a value that is none of the
+                # function's return sites still goes out as the jump it was.
+                lines = [f"{self._jt} = (openrac_u32){R(ins.rs)};", *delay, f"switch ({self._jt}) {{"]
+                lines += [f"case {hx(r)}: goto L_{r:08X};" for r in sorted(self.returns)]
+                return lines + ["default: break;", "}", *self.indirect(self._jt, a), *self.leave()]
             if a in self.jtables:
                 return [f"{self._jt} = (openrac_u32){R(ins.rs)};"] + delay + self.dispatch(self._jt, self.jtables[a])
             return [f"{self._jt} = (openrac_u32){R(ins.rs)};"] + delay + self.indirect(self._jt, a) + self.leave()
@@ -1356,6 +1501,11 @@ class Translator:
             return False
         first_call = min((a for a in self.reach if 31 in rw(self.at(a))[1]), default=None)
         return bool(writes) and (first_call is None or max(writes) < first_call)
+
+    def _copies_return_address(self, reg: int) -> bool:
+        """Whether some write of a register in the function is a move of $ra."""
+        return any(self.at(a).op in ("addu", "daddu", "or") and {self.at(a).rs, self.at(a).rt} == {31, 0}
+                   for a in self.reach if reg in rw(self.at(a))[1])
 
     @property
     def _jt(self) -> str:
@@ -1382,14 +1532,19 @@ class Translator:
 
     def _callee(self, target: int, name: str | None) -> str | None:
         p = self.program
+        def _canon(sym: str | None) -> str | None:
+            if sym is None:
+                return None
+            c = p.canonical(sym)
+            return c if c in p.functions else sym
         if name and (name in p.functions or any(pt.match(name) for pt in p.code_names)):
             sym = p.canonical(name)
             if sym in p.functions:
                 return sym
-        for place in ((self.home, target), (-1, target)):
-            sym = getattr(p, "by_place", {}).get(place)
-            if sym is not None:
-                return sym
+        by_place = getattr(p, "by_place", {})
+        sym = by_place.get((self.home, target))
+        if sym is not None:
+            return _canon(sym)
         # Every function's places, once a program: a level's code calls thousands of places no
         # name states (rac3-pal's levels), and asking each function for each call took hours.
         places = getattr(p, "_callee_places", None)
@@ -1400,7 +1555,26 @@ class Translator:
                     places.setdefault(tuple(place), sym)
             p._callee_places = places
             p._callee_places_count = len(p.functions)
-        return places.get((self.home, target))
+        sym = places.get((self.home, target))
+        if sym is None and self.home >= 0:
+            # Above the level's text base the executable's own functions are not there: the level's
+            # code overlays them, and its copy of a boot function sits at an address that another
+            # boot function has in the executable (Sarathos: a jal 0x544548 is set_state, the level's
+            # copy of func_00473A88, not the executable's 3796-byte func_00544548). The level's place
+            # counts before the executable's, which only the code below the overlay still has.
+            sym = by_place.get((-1, target))
+            if sym is not None:
+                return _canon(sym)
+        if sym is None:
+            # A jal to the nops that pad the end of the function before (a local label of its
+            # file, so no name): the function the catalogue starts after them. Deadlocked's func_L00_0058FCE0
+            # calls .L0058FCA0, two nops ahead of func_L00_0058FCA8; as a code address it was not
+            # relocated to the loaded level and called nothing ("no function of the port has").
+            for pad in (4, 8):
+                sym = places.get((self.home, target + pad))
+                if sym is not None:
+                    break
+        return _canon(sym)
 
     def call(self, target: int, name: str | None, at: int | None = None) -> list[str]:
         sym = self._callee(target, name)
@@ -1443,7 +1617,15 @@ class Translator:
             # A jal that differs between this function's places (call_copies.tsv): the running copy's.
             # Through the registers: the copy's own function may take more than the name's.
             self.unit.fn.uses_self = True
-            return self.indirect(call_copy_expr(call_copy), target if at is None else at,
+            expr = call_copy_expr(call_copy)
+            size = getattr(self.program, "sizes", {}).get(self.unit.fn.code)
+            if at is not None and self.home >= 0 and size and 0 <= at - self.entry_addr < size:
+                # This jal by its own place in the copy translated, not by the target the row's
+                # canonical copy calls: that copy may call it from several jals where the other
+                # copies call different functions (guest.h, openrac_call_at_copy).
+                expr = (f"openrac_call_at_copy({self.home}, {hx(self.entry_addr)}, {size}u, openrac_self_, "
+                        f"{at - self.entry_addr}u, {expr})")
+            return self.indirect(expr, target if at is None else at,
                                  wide_result=self.wide_call_results and ret in WIDE)
         elif (wrapped := self._folded_wrapper_call(target, sym)) is not None:
             # A wrapper the catalogue folded across the levels although its copies call different
@@ -1480,6 +1662,14 @@ class Translator:
             # definition with fewer integer parameters. Keep the original
             # unprototyped call contract even in that case (extra EE args).
             callee = f"(({fn_type}){callee})"
+        if sym in self.quad_functions:
+            # A 128-bit argument and result (asm.quad_functions): the halves the call itself drops.
+            his = " ".join(f"openrac_guest_hi_args[{k}] = {self.H(r)};" for k, r in enumerate(ARG_REGS[:4]))
+            los = " ".join(f"openrac_guest_quad_args[{k}] = {self.R(r)};" for k, r in enumerate(ARG_REGS[:4]))
+            return ([f"{his} openrac_guest_hi_pending = 1;", f"{los} openrac_guest_quad_pending = 1;"]
+                    + self._invoke(f"{callee}({', '.join(args)})", ret)
+                    + ["openrac_guest_hi_pending = 0; openrac_guest_quad_pending = 0;",
+                       "r2 = openrac_guest_quad_result[0]; h2 = openrac_guest_quad_result[1];"])
         return self._invoke(f"{callee}({', '.join(args)})", ret)
 
     def _folded_wrapper_call(self, target: int, sym: str | None = None) -> str | None:
@@ -1529,6 +1719,13 @@ class Translator:
                     raise AsmUnsupported(f"a call to {sym} with more than eight float arguments")
                 out.append(f"f{FARG_REGS[nf]}")
                 nf += 1
+            elif c in QUAD and ni < len(ARG_REGS):
+                # A whole 128-bit register: both halves. `(__int128)rN` alone kept the low doubleword, and
+                # past $a3 no openrac_guest_hi_args slot carries the upper one: Deadlocked's crate drop
+                # (func_L00_005A0360, the crate position in $t0) spawned its pickups with z = garbage, under the floor.
+                r = ARG_REGS[ni]
+                out.append(f"({c})(((unsigned __int128){self.H(r)} << 64) | (openrac_u64){self.R(r)})")
+                ni += 1
             elif c in INT_TYPES or c in WIDE or c == "double":
                 reg = (self.R(ARG_REGS[ni]) if ni < len(ARG_REGS)
                        else f"openrac_ee_ld((openrac_u32)r29 + {8 * (ni - len(ARG_REGS))}u)")
@@ -1548,6 +1745,12 @@ class Translator:
             return pre + [f"{call};"] + post
         if ret == "float":
             return pre + [f"f0 = {call};"] + post
+        if ret in QUAD:
+            # A C definition that returns a whole 128-bit vector (a decompiled getter: Deadlocked's L01_0045B2F8, a pod's
+            # muzzle position): both halves of $v0. The integer result below keeps 32 bits, the vector's x alone, so the pods'
+            # ballistic aim saw a target 850 units away and their shots flew straight up and never came down.
+            return pre + [f"{{ unsigned __int128 wq_ = (unsigned __int128)({call}); r2 = (openrac_u64)wq_; "
+                          f"h2 = (openrac_u64)(wq_ >> 64); }}"] + post
         if ret in WIDE:
             return pre + [f"r2 = (openrac_u64)({call});"] + post
         if ret == "double":
@@ -1564,7 +1767,8 @@ class Translator:
         GetEffectTex, func_L01_00404040, reached through a folded copy's own call: cut to 32 bits,
         its CLUT and height were lost and Annihilation Nation's mirror was drawn as stripes)."""
         floats = any(r in self._float_writes() or r in self._float_parameters() for r in FARG_REGS)
-        ret = "float" if float_result or self._reads_f0_after(at) else "unsigned long long" if wide_result else "int"
+        where = None if float_result else self._f0_after(at)
+        ret = "float" if float_result or where else "unsigned long long" if wide_result else "int"
         params = ["openrac_u64"] * 8 + (["float"] * 8 if floats else [])
         args = [self.R(r) for r in ARG_REGS] + ([f"f{r}" for r in FARG_REGS] if floats else [])
         # The integer arguments past the eighth, which the caller keeps at 0($sp), 8($sp)...: the
@@ -1584,7 +1788,11 @@ class Translator:
         ints = ", ".join(f"(openrac_u64){self.R(r)}" for r in ARG_REGS)
         fl = ", ".join(f"f{r}" if floats else "0.0f" for r in FARG_REGS)
         regs = f"{value}, (const openrac_u64[8]){{{ints}}}, (const float[8]){{{fl}}}, &fr_"
-        if ret == "float":
+        if ret == "float" and where == "return":
+            # Only the function's own float result reads $f0: the callee may return either kind,
+            # and many of these functions hand back their whole $v0 too (asm.quad_functions).
+            body = f"{{ float fr_; r2 = {S32(f'(int)openrac_guest_call_regs({regs}, 1)')}; f0 = fr_; }}"
+        elif ret == "float":
             body = f"{{ float fr_; (void)openrac_guest_call_regs({regs}, 1); f0 = fr_; }}"
         elif ret == "unsigned long long":
             body = f"{{ float fr_; r2 = (openrac_u64)openrac_guest_call_regs({regs}, 0); }}"
@@ -1615,22 +1823,68 @@ class Translator:
         return self._fregs
 
     def _reads_f0_after(self, at: int) -> bool:
-        """Whether the code after the call at `at` reads $f0 before it writes it (in a straight line)."""
-        for a in range(at + 8, at + 8 + 4 * 64, 4):
+        """Whether the code after the call at `at` reads $f0 before it writes it (_f0_after)."""
+        return self._f0_after(at) is not None
+
+    def _f0_after(self, at: int) -> str | None:
+        """Where the code after the call at `at` reads $f0 before it writes it, in a straight line:
+        "code", "return" (only as the result the function itself hands back) or None.
+
+        The line includes the delay slot of the branch that ends it (Deadlocked's vehicle check
+        func_0053EF90 reads its height getter's $f0 in the delay slot of the `b` after the call: no
+        "[Triangle] Take Over" on Kronos), and goes on through an unconditional branch to its target.
+        The `jr $ra` of a function whose own result is a float reads $f0 (it hands that result back:
+        func_L01_0056DF50 branches to its epilogue after a moby class's float getter, and Valix's
+        Power Up! orb markers waited for a hack progress of 1.0) - unless the code on the way read
+        $v0: then the callee returns an integer and the function hands back a $f0 it set itself
+        (func_L00_005DDF50 reads a matrix through the pointer its call returns; translated as a
+        float call, $v0 was lost: the Battledome's jet troopers stood still and its win never came).
+        A call found float only at the return keeps $v0 too (indirect)."""
+        a, steps, v0_read, v0_set = at + 8, 0, False, False
+        while steps < 64:
+            steps += 1
             ins = self.at(a)
             if ins is None or a not in self.reach:
-                return False
-            _, _, rf, wf = rw(ins)
+                return None
+            rg, wg, rf, wf = rw(ins)
             if 0 in rf:
-                return True
-            if 0 in wf or is_control(ins):
-                return False
-        return False
+                return "code"
+            v0_read = v0_read or (2 in rg and not v0_set)
+            v0_set = v0_set or 2 in wg
+            if 0 in wf:
+                return None
+            if not is_control(ins):
+                a += 4
+                continue
+            slot = self.at(a + 4)
+            if slot is not None and a + 4 in self.reach:
+                srg, swg, srf, swf = rw(slot)
+                if 0 in srf:
+                    return "code"
+                v0_read = v0_read or (2 in srg and not v0_set)
+                v0_set = v0_set or 2 in swg
+                if 0 in swf:
+                    return None
+            if ins.op == "jr" and ins.rs == 31:
+                sig = getattr(self, "sig", None)
+                float_fn = sig is not None and canon(sig.ret, self.program.typedefs) == "float"
+                return "return" if float_fn and not v0_read else None
+            if ins.op == "j" or (ins.op == "beq" and ins.rs == ins.rt):
+                a = ins.target
+                continue
+            return None
+        return None
 
     def _reads_after(self, at: int, reg: int, fpu: bool) -> bool:
         """Whether the code after the call at `at` reads `reg` ($f`reg` with fpu) before it writes it
-        or leaves the straight line (_reads_f0_after's walk, for either register file)."""
-        for a in range(at + 8, at + 8 + 4 * 64, 4):
+        (_reads_f0_after's walk, for either register file): on through an unconditional branch to its
+        target, and a `jr $ra` reads it when this function's own result is in it ($v0 for an integer,
+        $f0 for a float). Stopping at the first branch missed `jal getter; b epilogue; ... jr $ra`, the
+        shape 223d8e73e fixed for calls through a code address, where a direct call's callee with an
+        integer signature kept dropping a float result."""
+        a, steps = at + 8, 0
+        while steps < 64:
+            steps += 1
             ins = self.at(a)
             if ins is None or a not in self.reach:
                 return False
@@ -1638,8 +1892,30 @@ class Translator:
             reads, writes = (rf, wf) if fpu else (rg, wg)
             if reg in reads:
                 return True
-            if reg in writes or is_control(ins):
+            if reg in writes:
                 return False
+            if is_control(ins) and not fpu:
+                return False  # $v0 past a branch: the void-value family's (voidrule's) to judge, not this walk
+            if is_control(ins):
+                slot = self.at(a + 4)
+                if slot is not None:
+                    srg, swg, srf, swf = rw(slot)
+                    sreads, swrites = (srf, swf) if fpu else (srg, swg)
+                    if reg in sreads:
+                        return True
+                    if reg in swrites:
+                        return False
+                if ins.op == "jr" and ins.rs == 31:
+                    sig = getattr(self, "sig", None)
+                    if sig is None:
+                        return False
+                    own = canon(sig.ret, self.program.typedefs)
+                    return own == "float" if fpu else (reg == 2 and own not in ("void", "float"))
+                if ins.op == "j" or (ins.op == "beq" and ins.rs == ins.rt):
+                    a = ins.target
+                    continue
+                return False
+            a += 4
         return False
 
     def _check_result(self, target: int, name: str | None, at: int) -> None:
@@ -1886,6 +2162,12 @@ class Translator:
         return ["OPENRAC_ASM_LEAVE();", "OPENRAC_VU0_OUT();", self._return_text()]
 
     def _return_text(self) -> str:
+        if self.unit.fn.name in self.quad_functions:
+            # asm.quad_functions: the whole $v0, whatever the C result, for the direct caller.
+            return "openrac_guest_quad_result[0] = r2; openrac_guest_quad_result[1] = h2; " + self._result_text()
+        return self._result_text()
+
+    def _result_text(self) -> str:
         ret = canon(self.sig.ret, self.program.typedefs)
         if ret == "void":
             return "return;"
@@ -1961,6 +2243,11 @@ class Translator:
                 moved = self._symbol_address(ins)
                 if moved is not None:
                     return W(rt, S32(f"{hx(value)} + ({moved})"))
+            paired = self._paired_lui_addresses().get(ins.addr)
+            if paired is not None:
+                expr = self._data(f"D_{paired:08X}", paired)
+                if expr != hexaddr(paired):
+                    return W(rt, S32(f"{hx(value)} + ((openrac_u32)({expr}) - {hx(paired)})"))
             return W(rt, S32(hx(value)))
         if op == "slt":
             return W(rd, f"(openrac_s64){R(rs)} < (openrac_s64){R(rt)}")
@@ -2260,7 +2547,10 @@ class Translator:
             if n == 0:
                 return []
             if n < 16:
-                return [f"{V}vi[{n}] = (openrac_u32){self.R(ins.rt)} & 0xFFFFu;"]
+                lines = [f"{V}vi[{n}] = (openrac_u32){self.R(ins.rt)} & 0xFFFFu;"]
+                if n in (1, 2) and (sync := getattr(self.program, "vu0_programs", {}).get("vi_sync")):
+                    lines.append(f"{{ extern void {sync}(void); {sync}(); }}")
+                return lines
             if n in (20, 21, 22):
                 reg = {20: "r", 21: "i", 22: "q"}[n]
                 return [f"{V}{reg} = openrac_ee_f({self.R(ins.rt)});"]
@@ -2270,6 +2560,8 @@ class Translator:
                 return []  # MAC is read only
             if n == 18:
                 return [f"{V}clip = (openrac_u32){self.R(ins.rt)} & 0xFFFFFFu;"]
+            if n == 27 and (setter := getattr(self.program, "vu0_programs", {}).get("vi27")):
+                return [f"{{ extern void {setter}(openrac_u32); {setter}((openrac_u32){self.R(ins.rt)} & 0xFFFFu); }}"]
             if n in (27, 28, 31):
                 return []  # resets and microprogram starts: no microprograms run here
             raise AsmUnsupported(f"ctc2 to VU0 control register {n}")
@@ -2394,6 +2686,22 @@ class Translator:
                 o = {"viadd": "+", "visub": "-", "viand": "&", "vior": "|"}[op]
                 dst, value = fd, f"{vi(fs)} {o} {vi(ft)}"
             return [] if dst & 15 == 0 else [f"{V}vi[{dst & 15}] = ({value}) & 0xFFFFu;"]
+        if op in ("vrinit", "vrxor"):
+            # The random unit's R: 23 bits of mantissa under exponent 0x7F (a value in [1, 2)), set from
+            # field fsf of vf fs or XORed with it (PCSX2's VU RINIT / RXOR). Catacrom Four's spawner
+            # (func_L00_005E1E20) seeds it; without it the function stayed a stub and the Rise Up waves
+            # stopped at round 3 with the wave's zombies parked, never raised.
+            src = f"openrac_ee_bits({vf(fs, bc)})"
+            val = src if op == "vrinit" else f"(openrac_ee_bits({V}r) ^ {src})"
+            return [f"{V}r = openrac_ee_f(0x3F800000u | ({val} & 0x7FFFFFu));"]
+        if op in ("vrnext", "vrget"):
+            # vrnext steps R's linear feedback shift register (bit 0 takes bit 4 XOR bit 22) before
+            # handing it out; vrget hands it out as it is.
+            lines = []
+            if op == "vrnext":
+                lines.append(f"t_ = openrac_ee_bits({V}r); t_ = (t_ << 1) ^ (((t_ >> 4) ^ (t_ >> 22)) & 1u); "
+                             f"{V}r = openrac_ee_f(0x3F800000u | (t_ & 0x7FFFFFu));")
+            return lines + ([] if ft == 0 else [f"{vf(ft, c)} = {V}r;" for c in comps])
         raise AsmUnsupported(f"VU0 {op} at {ins.addr:08X}")
 
     # ---- The whole function ----
@@ -2468,6 +2776,18 @@ class Translator:
                 if nf < len(FARG_REGS) and f"f{FARG_REGS[nf]}" in [f"f{n}" for n in fprs]:
                     setup.append(f"    f{FARG_REGS[nf]} = a{k};")
                 nf += 1
+            elif c in QUAD and ni < len(ARG_REGS):
+                # A whole 128-bit register (a vector by value, Deadlocked's func_L00_005F1208 taking
+                # the player's position): both halves. Cut to its low word, the position lost y, z
+                # and w, and the arena's spawn trigger volume never held the player (no enemies).
+                # A call through a code address hands the upper half in openrac_guest_hi_args
+                # (taken above) and only the low one in the parameter.
+                r = ARG_REGS[ni]
+                if r in gprs:
+                    setup.append(f"    r{r} = (openrac_u64)a{k};")
+                if r in highs:
+                    setup.append(f"    if (h{r} == 0) h{r} = (openrac_u64)((unsigned __int128)a{k} >> 64);")
+                ni += 1
             elif c in INT_TYPES or c in WIDE or c == "double":
                 value = (f"openrac_ee_dbits(a{k})" if c == "double" else
                          f"(openrac_u64)a{k}" if c in WIDE else S32(f"(openrac_s32)a{k}"))
@@ -2479,6 +2799,13 @@ class Translator:
                 ni += 1
             else:
                 raise AsmUnsupported(f"a parameter of type {c}")
+        if f.symbol in self.quad_functions:
+            # asm.quad_functions: a direct caller's whole 64-bit low halves of $a0-$a3, which the
+            # `int` parameters above sign-extended from their low words (a quaternion's y lane).
+            taken = [f"r{r} = openrac_guest_quad_args[{k}];" for k, r in enumerate(ARG_REGS[:4]) if r in gprs]
+            if taken:
+                setup.append(f"    if (openrac_guest_quad_pending) {{ {' '.join(taken)} }}")
+            setup.append("    openrac_guest_quad_pending = 0;")
         if stacked:
             # A whole number of quadwords: $sp stays aligned, as the quadword stores under it need
             # (func_L00_0032A258's three took it to 8 mod 16, a movaps fault on x86-64).
@@ -2623,6 +2950,8 @@ class Stage:
     c_drops: dict = field(default_factory=dict)  # asm.signature_check over the C (c_argument_drops)
     c_reads: dict = field(default_factory=dict)  # name -> [integer, float] argument registers its code reads
     params_from_code: list = field(default_factory=list)  # asm.params_from_code's additions
+    # asm.void_value_definitions: name -> "int|float: callers at ..." (void_value_definitions)
+    void_values: dict = field(default_factory=dict)
 
 
 def parse_wide(table: dict | None) -> dict | None:
@@ -2665,6 +2994,21 @@ def asm_config(cfg: dict) -> dict | None:
     return a
 
 
+def make_level_dumps(a: dict, base: Path) -> None:
+    """"retail": {"make_dump": {"image": ISO, "version": "us", "levels": [2, 4, ...]}}: write the level dumps the decompilation
+    has none of (only "levels" when given: the ones the port plays) (levels_dump.py: from its level programs, read from the disc image if they are not there
+    yet). Done before hostgen's inputs are hashed, so the dump it makes is in the first build's hash."""
+    r = a.get("retail") or {}
+    if not r.get("make_dump") or not r.get("dump") or not r.get("exe") or not (base / r["exe"]).is_file():
+        return
+    made = r["make_dump"] if isinstance(r["make_dump"], dict) else {}
+    try:
+        levels_dump.ensure_levels_dump(base, base / r["dump"], (base / made["image"]) if made.get("image") else None,
+                                       made.get("version", "us"), made.get("levels"))
+    except (OSError, ValueError) as error:
+        print(f"hostgen: no level dumps made ({error}); the levels without one keep their stubs", file=sys.stderr)
+
+
 def retail_source(a: dict, program: Program, base: Path) -> "retail.Retail | None":
     """The retail program hostgen.json's "asm" names, when it is there: "retail": {"image": ISO}
     (the player's disc image) or {"exe": ELF, "dump": level dumps}, relative to the decompilation
@@ -2674,6 +3018,7 @@ def retail_source(a: dict, program: Program, base: Path) -> "retail.Retail | Non
     low = (getattr(program, "relocate", None) or [0x15F000])[0]
     path = lambda key: (base / r[key]) if r.get(key) else None
     image, exe, dump = path("image"), path("exe"), path("dump")
+    make_level_dumps(a, base)
     found = None
     if image is not None and image.is_file() and r.get("executable"):
         # "executable": another program of the disc than the one SYSTEM.CNF boots, read as the
@@ -2808,6 +3153,121 @@ def apply_signatures(program: Program, a: dict, discovered: bool, host_text: str
         f.sig = Signature.of(ctype.parse(text))
 
 
+def _straight_read(words: list[int], k: int, base: int, reg: int, fpu: bool) -> bool:
+    """Whether the code after the call at word k (its delay slot k + 1) reads `reg` ($f`reg` with
+    fpu) before it writes it or leaves the straight line: the call's result used (Translator.
+    _reads_after, over a program's raw words)."""
+    for j in range(k + 2, min(len(words), k + 2 + 64)):
+        ins = asm.decode(words[j], base + 4 * j)
+        if ins.op == "?":
+            return False
+        rg, wg, rf, wf = rw(ins)
+        reads, writes = (rf, wf) if fpu else (rg, wg)
+        if reg in reads:
+            return True
+        if reg in writes or is_control(ins):
+            return False
+    return False
+
+
+def result_readers(source_of: "retail.Retail", targets: set[tuple[int, int]]) -> dict:
+    """For each (program, address) of `targets`: the retail jal sites that call it, and which of them
+    read $v0 or $f0 after the call ({place: {"calls": n, "v0": [(program, site)], "f0": [...]}}). A
+    jal's target is the executable's below the levels' code (retail.Retail.called's convention)."""
+    import struct
+    out = {t: {"calls": 0, "v0": [], "f0": []} for t in targets}
+    homes = [-1] + sorted(source_of.levels)
+    for home in homes:
+        for p in source_of.code_parts(home):
+            n = len(p.data) // 4
+            words = list(struct.unpack_from(f"<{n}I", p.data))
+            for k, w in enumerate(words):
+                if w >> 26 != 3:
+                    continue
+                t = ((p.base + 4 * k) & 0xF0000000) | ((w & 0x3FFFFFF) << 2)
+                key = (home if t >= source_of.low else -1, t)
+                hit = out.get(key)
+                if hit is None:
+                    continue
+                hit["calls"] += 1
+                site = (home, p.base + 4 * k)
+                if _straight_read(words, k, p.base, 2, False):
+                    hit["v0"].append(site)
+                if _straight_read(words, k, p.base, 0, True):
+                    hit["f0"].append(site)
+    return out
+
+
+def void_value_definitions(tr: "Translator", program: Program, source_of: "retail.Retail | None",
+                           leave: set) -> dict[str, str]:
+    """asm.void_value_definitions in hostgen.json: a function whose C definition returns `void` while
+    the retail game returns a value in $v0 ($f0) that its callers use. The decompilation matches such
+    a function as void (the value is what its last call or load leaves in the register, which the
+    matching C need not name: Valix's func_L01_005A01A8 ends in `func_L00_005BD140(...);`, whose
+    colour its caller 005A0228 stores to moby+0x60), so the port's translation drops it and every
+    caller reads 0. asm.void_table_results covers the functions with no C; this covers those with C.
+    Strict, both from the retail code: some retail caller reads the register right after its jal
+    (before writing it, in a straight line: a compiler reads a call's $v0/$f0 only when the callee
+    returns it), and the function's own code leaves a value in it that reaches its jr $ra
+    (Translator._reaches_return). Such a definition is left to its assembly (as a "from_assembly"
+    row leaves it) with an `int` (or `float`) result, so the translation returns the register and
+    its callers, translated or C, get it. A declaration elsewhere with a result is noted, not
+    required. Not for the port's own host or wrapped functions, statics, variadics, or those left
+    as stubs on purpose ("leave"). Returns name -> what was found, for the report."""
+    if source_of is None:
+        return {}
+    cands: dict[str, Function] = {}
+    for sym, f in sorted(program.functions.items()):
+        if (f.unit is None or f.unit == "<asm>" or f.static or f.sig.variadic or sym in leave
+                or sym in program.host or sym in program.wrap or sym in program.from_assembly):
+            continue
+        if canon(f.sig.ret, program.typedefs) != "void" or not program.code_places(sym):
+            continue
+        cands[sym] = f
+    places = {sym: program.code_places(sym) for sym in cands}
+    readers = result_readers(source_of, {pl for ps in places.values() for pl in ps})
+    found: dict[str, str] = {}
+    for sym, f in cands.items():
+        v0 = [s for pl in places[sym] for s in readers[pl]["v0"]]
+        f0 = [s for pl in places[sym] for s in readers[pl]["f0"]]
+        if not v0 and not f0:
+            continue
+        # Its place is its own code (the decompilation's C stands for it there).
+        hit = tr.find(f) or next((p for p in places[sym] if tr.index.code.get(p) is not None), None)
+        if hit is None:
+            continue
+        try:
+            tr._load(f, hit)
+        except (AsmUnsupported, Unsupported):
+            continue
+        if v0 and tr._reaches_return(2, False):
+            ret, sites = ctype.Base("int"), v0
+        elif f0 and tr._reaches_return(0, True):
+            ret, sites = ctype.Base("float"), f0
+        else:
+            continue
+        sig = Signature(ret, f.sig.params, f.sig.variadic, f.sig.prototyped)
+        moved = Function(sym, sig, None, asm=True, declared=f.declared)
+        # Its assembly must translate, or the function would become a stub that does nothing: its C
+        # stays then.
+        try:
+            r = tr.translate(moved, hit)
+        except Exception:  # noqa: BLE001 - a trial: anything that stops it keeps the C
+            continue
+        if r.text is None:
+            continue
+        program.functions[sym] = moved
+        program.from_assembly.add(sym)
+        declared = sorted({d.ret.name if isinstance(d.ret, ctype.Base) else str(d.ret) for d in f.declared
+                           if canon(d.ret, program.typedefs) != "void"})
+        found[sym] = (f"{ret.name}: {len(sites)} caller(s) read it, first at "
+                      f"{'core' if sites[0][0] < 0 else 'L%02d' % sites[0][0]}:{sites[0][1]:08X}"
+                      + (f"; declared {', '.join(declared)} elsewhere" if declared else "")
+                      + f"; C was {f.unit}")
+    program.index_places()
+    return found
+
+
 def run(program: Program, cfg: dict, source: Path, host_text: str = "", jobs: int = 1) -> tuple[Stage, dict[str, Result]]:
     """Reads the assembly (when it is there), and translates every stub it has assembly for.
     The functions translated are given C (Function.unit "<asm>") and the signature their
@@ -2835,10 +3295,12 @@ def run(program: Program, cfg: dict, source: Path, host_text: str = "", jobs: in
     tr.vu_flush = bool(a.get("vu_flush"))
     tr.signature_check = bool(a.get("signature_check"))
     tr.result_flow = bool(a.get("result_flow"))
+    tr.void_table_results = bool(a.get("void_table_results"))
     tr.relay_results = bool(a.get("relay_results"))
     tr.live_arguments = bool(a.get("live_arguments"))
     tr.cop0_count = bool(a.get("cop0_count"))
     tr.wide_call_results = bool(a.get("wide_call_results"))
+    tr.quad_functions = frozenset(a.get("quad_functions", []))
     tr.float_parameters_on_calls = bool(a.get("float_parameters_on_calls"))
     tr.stack_arguments = bool(a.get("stack_arguments"))
     tr.wide = parse_wide(a.get("wide"))
@@ -2906,6 +3368,8 @@ def run(program: Program, cfg: dict, source: Path, host_text: str = "", jobs: in
     # missing from the catalogue. Register use alone cannot distinguish a
     # packed 64-bit descriptor from an integer.
     apply_signatures(program, a, discovered=True)
+    if a.get("void_value_definitions"):
+        stage.void_values = void_value_definitions(tr, program, source_of, set(a.get("leave", {})))
     # A stub whose place has C under another spelling (func_0020C828 for FUN_0020c828) is that C
     # already: calls to it go there (Program.canonical).
     # "leave": routines kept as their stubs on purpose, each with why (a fragment of another routine
@@ -3156,8 +3620,8 @@ def write_files(out: Path, cfg: dict, results: dict[str, Result], game: str,
                 " return openrac_ps2s_key(b) < openrac_ps2s_key(a) ? b : a; }"] if name == "asm_shadows.c" else []
         if not lead and any("openrac_ps2" in t for t in chunk):
             lead = ps2_lead
-        text = "\n".join(head[:2] + lead + head[2:] + chunk) + "\n"
         path = out / name
+        text = unit_protos.localize(path, "\n".join(head[:2] + lead + head[2:] + chunk) + "\n")
         if not path.exists() or path.read_text() != text:
             path.write_text(text)
     return names

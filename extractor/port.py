@@ -196,8 +196,10 @@ class PortLevelWriter(LevelWriter):
         # their own, and the games with no table go out unlit, their vertex colours left to the
         # renderer's defaults.
         lights = (light_bank(level.gameplay), self.normals) if self.normals is not None and fmt.lighting else None
+        # Deadlocked's terrain records are Going Commando's (its func_004E4000 lights them with
+        # pext5 and VU0, as PatchTfragVertexLighting does), its light sets in the art instances.
         terrain_lights = (lights if lights is not None or not fmt.world_lighting or self.normals is None
-                          else (light_bank(level.gameplay), self.normals))
+                          else (self.light_sets(), self.normals))
         # The terrain block (usually at the core's start, offset 0); the flight world has none.
         tfrags, = unpack("<I", level.index, 0x08)
         has_terrain = not getattr(level, "no_terrain", False)
@@ -243,14 +245,22 @@ class PortLevelWriter(LevelWriter):
             self.write_collision(level.block(collision), [block for _, _, block in level.chunks if block])
         return self.finish()
 
+    def light_sets(self) -> list[list[list[int]]]:
+        """The level's 16 directional light sets as the loader copies them: from the gameplay file,
+        or Deadlocked's art instances (games.Format.lights_in_art: their first block)."""
+        if self.fmt.lights_in_art and self.level.art is not None:
+            return light_bank(self.level.art, 0x00)
+        return light_bank(self.level.gameplay)
+
     def colour_tie_vertices(self, placements: list[dict], exported: set[int]) -> None:
         """Each instance's colour per vertex of its class (Going Commando): the gameplay file's
         colour entry lit by the instance's directional light set, as the game's vertex colour
         cache holds it (gc_tie_colours); a vertex's light slot is its place in that list."""
-        level = self.level
-        entries = gc_tie_colours.colour_entries(level.gameplay)
-        bank = [[list(struct.unpack("<4f", struct.pack("<4I", *v))) for v in s]
-                for s in light_bank(level.gameplay)]
+        level, fmt = self.level, self.fmt
+        # Deadlocked keeps the entries and the light sets in its art instances.
+        art = fmt.lights_in_art and level.art is not None
+        entries = gc_tie_colours.colour_entries(level.art if art else level.gameplay, fmt.tie_colours)
+        bank = [[list(struct.unpack("<4f", struct.pack("<4I", *v))) for v in s] for s in self.light_sets()]
         blobs = {}
         for entry in level.table(0x20, 32):
             start, class_id = unpack("<II", entry)
@@ -418,8 +428,10 @@ class PortLevelWriter(LevelWriter):
             # The 16 directional light sets the level loader copies from the gameplay file
             # (colour A with its back factor in w, direction A, colour B, direction B): what
             # the game lights its mobys with.
+            # Deadlocked keeps them in its art instances, as their first block (the level loader
+            # copies its 8 sets to the bank at 0x2672C0 in level 1).
             manifest["lights"] = [[list(struct.unpack("<4f", struct.pack("<4I", *v))) for v in s]
-                                  for s in light_bank(self.level.gameplay)]
+                                  for s in self.light_sets()]
         (self.dir / "placements.json").write_text(json.dumps(self.placements, indent=1, allow_nan=False) + "\n", encoding="utf-8", newline="\n")
         (self.dir / "manifest.json").write_text(json.dumps(manifest, indent=2, allow_nan=False) + "\n", encoding="utf-8", newline="\n")
         return self.stats

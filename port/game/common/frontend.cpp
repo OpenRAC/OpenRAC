@@ -556,6 +556,7 @@ void use_profile(const std::string& game_id) {
     g->render.profile = &host::game_profile(game_id);
     scene::set_moby_anim_fields(g->render.profile->moby_anim_fields());
     scene::set_moby_layer_records(g->render.profile->moby_layer_records());
+    scene::set_moby_joint_cache(g->render.profile->moby_joint_cache());
     const auto [inner, span] = g->render.profile->stick_dead_zone();
     g->input.set_stick_dead_zone({inner, span});
 }

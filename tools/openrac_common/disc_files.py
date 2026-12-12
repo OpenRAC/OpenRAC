@@ -278,5 +278,55 @@ def write_disc(image: Path, out: Path, game: str, boot: str | None = None,
         rows = plan(entries, Path(image).stat().st_size // SECTOR, toc_lumps(Path(image), log))
         rows = write_lumps(f, rows, out, {path for path, _, _ in entries}.__contains__, log)
     unpack_programs(game, out, log, boot=boot)
+    rows = unpack_boot_elf(game, out, rows, boot=boot, log=log)
     write_map(rows, out)
     return rows
+
+
+# Deadlocked's boot executable: a loader (entry 0x800008) with the whole game WAD-compressed in it.
+RAC4_LOADER_ENTRY = 0x800008
+RAW_SUFFIX = ".raw"
+
+
+def _rac4_tools() -> Path | None:
+    """games/rac4/decomp/tools of the checkout: unpack_wad.py (the loader's decompressor) and
+    split_image.py (the game image's sections as an ELF)."""
+    here = Path(__file__).resolve().parents[2] / "games" / "rac4" / "decomp" / "tools"
+    return here if (here / "unpack_wad.py").is_file() and (here / "split_image.py").is_file() else None
+
+
+def unpack_boot_elf(game: str, out: Path, rows: list[Piece], boot: str | None = None,
+                    log: Callable[[str], None] = print) -> list[Piece]:
+    """Deadlocked: OUT/BOOT becomes the game's own ELF, unpacked from the retail loader by the
+    decompilation's tools (unpack_wad.py, split_image.py), which is what openrac-rac4-ntsc loads;
+    the loader's bytes stay as BOOT.raw, and the map's row for its sectors names that file, so a
+    sector read still gets the disc's bytes. Without it the port starts the loader, whose game image
+    is never unpacked (game RAM stays zero and the boot stops before the first screen). The rows,
+    unchanged for any other game, a boot that is not the loader, or a checkout without the tools."""
+    if game != "rac4" or not boot or not (out / boot).is_file():
+        return rows
+    import struct  # noqa: PLC0415
+    data = (out / boot).read_bytes()
+    if data[:4] != b"\x7fELF" or struct.unpack_from("<I", data, 0x18)[0] != RAC4_LOADER_ENTRY:
+        return rows  # already the unpacked game
+    tools = _rac4_tools()
+    if tools is None:
+        log(f"  {boot}: left packed (no games/rac4/decomp/tools to unpack it with)")
+        return rows
+    import importlib.util  # noqa: PLC0415
+
+    def load(name: str):
+        spec = importlib.util.spec_from_file_location(f"_rac4_{name}", tools / f"{name}.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    unpack, split = load("unpack_wad"), load("split_image")
+    image = unpack.decompress(data, unpack.find_wad(data))
+    sections = split.parse(image)
+    elf = split.build_elf(sections, sections[0]["entry"])
+    (out / (boot + RAW_SUFFIX)).write_bytes(data)
+    (out / boot).write_bytes(elf)
+    log(f"  {boot}: the game's ELF ({len(sections)} sections, {len(elf)} bytes) unpacked from the loader, "
+        f"kept as {boot}{RAW_SUFFIX}")
+    return [Piece(r.first, r.sectors, r.bytes, boot + RAW_SUFFIX) if r.path == boot else r for r in rows]

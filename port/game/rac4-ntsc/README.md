@@ -37,6 +37,18 @@ A strict test run: `OPENRAC_STRICT=1 OPENRAC_UNCAPPED=1 OPENRAC_AUDIO_TICKED=1`,
   helper at `0x003D37A0` are rooted (52 methods), with `0x0050E2A8`, which the catalogue lacks.
 - Splash and card state: `0x0021E1F0`, its timer `0x0021E1F4`, the startup gate `0x0021E1EC`.
 
+## Level dumps (code that only a level loads)
+
+The decompilation's own C covers the executable and levels 0 and 1. Every other level's own functions
+(enemy and objective updates, camera and trigger code) have no C, and hostgen writes them from the retail
+bytes, which it reads from `baserom/levels_dump/level_NN` (a manifest and one `.bin` per loaded section).
+With no dump for a level, each of its functions with no C was a stub that does nothing: on Sarathos, 15
+of them, one an update function run 40000 times in 6800 frames (the log's "functions without C were called").
+`hostgen.json` `asm.retail.make_dump` has hostgen write the missing dumps (the levels listed there) before
+it reads them, with `tools/hostgen/levels_dump.py`, from the level programs `tools/levels.py dump` leaves in
+the decompilation's `baserom/us/levels` (read from the disc image named there first, if they are not there).
+Nothing of the disc is committed; with neither the programs nor the image, the build is as before.
+
 ## Register-forwarding wrappers
 
 The 35 skipped files are translated from their instructions, because their matching C drops a

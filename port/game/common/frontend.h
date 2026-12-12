@@ -396,6 +396,18 @@ void skip_after_mods(int port, std::uint16_t& buttons);
 // take pad 0 while they are open, leaving the game none of it. Called where skip_after_mods is.
 void menus_after_mods(int port, std::uint16_t& buttons);
 
+// OPENRAC_TRACE_INPUT's second line: the report the game reads once the mods and the port's own
+// filters are done with it (openrac_game_pad_after_mods), which pad()'s own line (logged before the
+// mods) does not show. A mod's keys and mouse show here.
+void trace_after_mods(int port, const std::uint8_t* report, int size);
+
+// OPENRAC_RECORD, OPENRAC_REPLAY and OPENRAC_WALK (record.cpp) on the report the mods and the port's
+// filters leave, for pad 0 when a mod is on the pad's reports (pad() does them itself without one):
+// the report is the one the game reads, so a recording holds the keyboard and mouse's output and a
+// replay overrides it whole. Buttons and sticks are changed in the report, and the pressures to
+// match, only when the scripted pad differs from it. Called before trace_after_mods.
+void scripted_pad_after_mods(int port, std::uint8_t* report, int size);
+
 // The keyboard and mouse for the mods (mod interface 1.2, platform/input.h's KeyboardMouse): as
 // the last frame read them; null without a window. `overlay` is set while the port's own overlay
 // or menu has the input.

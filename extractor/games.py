@@ -105,7 +105,7 @@ RAC1_TIE = TieHeader(packet_count=0x20, texture_count=0x23, ad_gifs=0x2c, normal
 GC_TIE = TieHeader(packet_count=0x0c, texture_count=0x0f, ad_gifs=0x1c, normals=0x34, light_slots=False,
                    vertex_colours=True)
 UYA_DL_TIE = TieHeader(packet_count=0x0c, texture_count=0x0f, ad_gifs=0x1c, normals=0x34, light_slots=False,
-                       winding_flag=True)
+                       winding_flag=True, vertex_colours=True)
 # Up Your Arsenal's ties take their colours per vertex as Going Commando's: its PatchTieVertexLighting
 # (Veldin's 0x004B6ED0) is 0x2F3E78's instructions, and the gameplay file's word 0x94 points at one
 # colour entry per tie instance there too.
@@ -138,6 +138,8 @@ class Format:
     # A class table entry's word +8 names the picture the game binds over all of the class's faces at
     # load (level.BOUND_SHIP, BOUND_CLANK): Up Your Arsenal's class loader (Veldin's func_L01_0042B4F8).
     bound_textures: bool = False
+    # Deadlocked binds a picture pack (level.BOUND_PACKS) over a class whose entry word +8 is 1, 2 or 3: its bots, turrets.
+    bot_skins: bool = False
     compact_vertex_table: bool = False  # moby packets' vertex table header: 8 u16 (else 8 u32)
     swizzled_textures: bool = False     # 8-bit textures stored in the GS's PSMT8 order (Deadlocked)
     skeleton_3x4: bool = False          # moby bind matrices are 3x4 (Deadlocked), not 4x4
@@ -147,6 +149,8 @@ class Format:
     moby_bangles: bool = False          # a class's bangles (header byte 0x2c) go out as classes of their own (Going Commando)
     moby_palettes: bool = False         # a class's other palettes (header byte 0xb) go out for the mobys that pick one (Up Your Arsenal)
     moby_lights: bool = False           # the gameplay file's light sets go out for the mobys (Going Commando)
+    lights_in_art: bool = False         # the light sets are the art instances' first block (Deadlocked)
+    tie_colours: int = 0x94             # the header word that points at the tie colour entries (Deadlocked's art: 0x20)
     moby_empty_slots: bool = False      # a face may use an empty texture slot: drawn untextured
     sky_short_shells: bool = False      # a sky shell's cluster count and flags are s16 (Up Your Arsenal, Deadlocked)
     # What only Ratchet & Clank has so far: its levels lit as the game lights them at load
@@ -233,8 +237,9 @@ RAC3 = Format("rac3", "Ratchet & Clank: Up Your Arsenal", ties=0x34, shrubs=0x40
               world_lighting=True, moby_glow_tail=True, moby_lights=True, moby_bangles=True,
               moby_palettes=True, bound_textures=True, level_names=LEVEL_NAMES["rac3"], **LATER)
 RAC4 = Format("rac4", "Ratchet: Deadlocked", ties=0x08, shrubs=0x14, mobys=0x30, moby=DL_MOBY,
-              tie_header=UYA_DL_TIE, ratchet_sequences=False, swizzled_textures=True, skeleton_3x4=True,
-              moby_animations=False, sky_short_shells=True, level_names=LEVEL_NAMES["rac4"], **LATER)
+              tie_header=UYA_DL_TIE, ratchet_sequences=False, swizzled_textures=True, skeleton_3x4=True, maps_in_textures=True, bot_skins=True,
+              moby_animations=False, sky_short_shells=True, moby_lights=True, lights_in_art=True, tie_colours=0x20, world_lighting=True, moby_bangles=True,
+              level_names=LEVEL_NAMES["rac4"], **LATER)
 FORMATS = {f.game: f for f in (RAC1, RAC2, RAC3, RAC4)}
 
 # The discs each game's levels are read from, as games/<game>/game.json lists its versions:

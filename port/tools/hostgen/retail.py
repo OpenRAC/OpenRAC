@@ -264,7 +264,10 @@ class Retail:
                             into = jumps
                     elif op == 0x0F:
                         hi[(w >> 16) & 31] = ((w & 0xFFFF) << 16, k)
-                    elif op in (0x09, 0x0D) and ((w >> 21) & 31) in hi and k - hi[(w >> 21) & 31][1] <= 8:
+                    # Within 32 instructions of the lui (or of the move that carried it): a register
+                    # any other instruction writes is forgotten (below), so the value is still the
+                    # lui's. The table builder above pairs lui $t1, 0x62 with its addiu 12 apart.
+                    elif op in (0x09, 0x0D) and ((w >> 21) & 31) in hi and k - hi[(w >> 21) & 31][1] <= 32:
                         value = hi[(w >> 21) & 31][0]
                         imm = w & 0xFFFF
                         t = (value | imm) if op == 0x0D else (value + (imm - 0x10000 if imm & 0x8000 else imm)) & 0xFFFFFFFF
@@ -273,6 +276,22 @@ class Retail:
                     if t is not None:
                         # Below `low` is the executable's code whatever program is loaded.
                         into.add((home if t >= self.low else -1, t))
+                    # A lui's value moved to another register (addu/or/daddu rd, rs, $zero) goes with
+                    # it: a table builder loads 0x005C0000 into $s0 once and forms each entry as
+                    # daddu $a2, $s0, $zero; addiu $a2, $a2, LO (Deadlocked's player state table,
+                    # func_L00_006088B8, whose entries were otherwise never found and stayed stubs).
+                    # Any other write to a register forgets what it held, so a moved value is
+                    # always the lui's.
+                    if op == 0 and (w & 0x3F) in (0x21, 0x25, 0x2D) and ((w >> 16) & 31) == 0:
+                        rs, rd = (w >> 21) & 31, (w >> 11) & 31
+                        if rs in hi:
+                            hi[rd] = (hi[rs][0], k)
+                        else:
+                            hi.pop(rd, None)
+                    elif op != 0x0F:
+                        dest = _written(w)
+                        if dest:
+                            hi.pop(dest, None)
         return {False: calls, True: calls | jumps}
 
     def word(self, level: int, addr: int) -> int | None:
@@ -280,6 +299,21 @@ class Retail:
             if p.holds(addr):
                 return p.word(addr)
         return None
+
+
+def _written(w: int) -> int:
+    """The general register an EE instruction word writes (0 when none, or one called() need not track)."""
+    op = w >> 26
+    if op in (0x00, 0x1C):  # SPECIAL and MMI write rd (mult/div and the moves to hi/lo write 0 or nothing here)
+        return (w >> 11) & 31
+    if op in (0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x18, 0x19, 0x1A, 0x1B, 0x1E,
+              0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x37):
+        return (w >> 16) & 31  # immediates and loads write rt
+    if op == 0x03:
+        return 31  # jal
+    if op == 0x11 and ((w >> 21) & 31) in (0x00, 0x01, 0x02):
+        return (w >> 16) & 31  # mfc1, dmfc1, cfc1
+    return 0
 
 
 def elf_parts(b: bytes) -> list[Part]:

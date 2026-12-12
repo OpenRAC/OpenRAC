@@ -419,7 +419,11 @@ class Program:
         # run time, openrac_relocate_level_data) and those other places, where no function is.
         taken = {(overlay, addr) for overlay, entries in tables.items() for addr, _ in entries}
         more = [(sym, (-1, addr)) for sym, addrs in sorted(self.boot_places.items()) for addr in addrs]
-        more += [(sym, place) for sym in spare for place in self.code_places(sym)]
+        # A translated spelling keeps its unclaimed places. A stub can use the canonical
+        # implementation at an unclaimed place, as with Deadlocked's level 13 call at 0x00556808.
+        for sym in spare:
+            target = sym if self.functions[sym].unit is not None else self.canonical(sym)
+            more.extend((target, place) for place in self.code_places(sym))
         for sym, place in more:
             f = self.functions.get(sym)
             if f is None or f.unit is None or prototype(f, self.typedefs) is None or place in taken:
@@ -1028,10 +1032,14 @@ def vu0_moves(program: Program, refused: frozenset[str] | set[str] | None) -> di
     return moved
 
 
+# hostgen.json "level_unit_dirs": the folders of the levels' units (Deadlocked's src/overlays/).
+LEVEL_UNIT_DIRS: tuple[str, ...] = ("levels/",)
+
+
 def level_unit(unit: str | None) -> bool:
     """A unit of a level's program (src/levels/...), whose names of another program's functions mean
     the level's own copies (Program.kind_renames)."""
-    return bool(unit) and "levels/" in unit
+    return bool(unit) and any(d in unit for d in LEVEL_UNIT_DIRS)
 
 
 def derived_resolves(program: Program, name: str, unit: str | None = None) -> bool:
@@ -1504,7 +1512,7 @@ def _misnamed_call_copy(program: Program, caller: str, callee: str):
         return None
     levels = {o for o, _ in program.code_places(caller)}
     callee_places = program.code_places(callee)
-    if not levels or levels & {o for o, _ in callee_places}:
+    if not levels or not callee_places or levels & {o for o, _ in callee_places}:
         return None
     if any(o < 0 for o, _ in callee_places):
         # A function of the executable (memset, in func_L01_004CDC38's two calls) is no other

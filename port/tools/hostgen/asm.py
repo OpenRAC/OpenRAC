@@ -383,7 +383,7 @@ def decode(word: int, addr: int, reloc=None) -> Insn:
             else:
                 i.op = _VU1.get(funct, "?")
             i.bc = funct & 3
-            if i.op in ("vdiv", "vsqrt", "vrsqrt", "vmtir"):
+            if i.op in ("vdiv", "vsqrt", "vrsqrt", "vmtir", "vrinit", "vrxor"):
                 i.bc = (word >> 21) & 3          # fsf
                 i.ftf = (word >> 23) & 3
             if i.op in ("viaddi",):

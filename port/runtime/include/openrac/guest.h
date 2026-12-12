@@ -531,6 +531,13 @@ extern OPENRAC_GUEST_GLOBAL gaddr openrac_guest_last_entry;
  * its entry when the flag is set, then clears it. */
 extern OPENRAC_GUEST_GLOBAL uint64_t openrac_guest_hi_args[4];
 extern OPENRAC_GUEST_GLOBAL int openrac_guest_hi_pending;
+/* The whole 128-bit $v0 a function of hostgen.json's asm.quad_functions returned (low, high): its
+ * C result is the low word only, so its direct callers take the rest from here. */
+extern OPENRAC_GUEST_GLOBAL uint64_t openrac_guest_quad_result[2];
+/* The whole low halves of $a0-$a3 for a direct call of one of those functions, whose C parameters
+ * are `int`; the callee takes them at its entry when the flag is set, then clears it. */
+extern OPENRAC_GUEST_GLOBAL uint64_t openrac_guest_quad_args[4];
+extern OPENRAC_GUEST_GLOBAL int openrac_guest_quad_pending;
 /* The host function the last call through a code address went to. */
 extern OPENRAC_GUEST_GLOBAL openrac_host_fn openrac_guest_last_fn;
 
@@ -570,6 +577,13 @@ gaddr openrac_data_in_copy(int from, gaddr canon, uint32_t size, gaddr self, gad
  * `target` (a small wrapper the catalogue folded, whose copies call different functions); `from`
  * -1 is the executable. Without a place, `target` (OPENRAC_CODE's or OPENRAC_LCODE's). */
 gaddr openrac_call_in_copy(int from, gaddr canon, uint32_t size, gaddr self, gaddr target);
+/* The same for one jal of a translated copy, by its place in the copy: the function the copy at
+ * `self` calls at byte `offset` from its start, where the copy at `canon` (the one translated) has
+ * that jal. A target the canonical copy calls from several jals is no guide to which one is meant
+ * when the other copies call different functions from them (Deadlocked's Battledome controller
+ * func_L01_003CB160: level 13's copy calls 0x0059B518 at four jals, level 1's calls the HUD-mode
+ * wrapper only at the fifth). `fallback` without a place or a jal there. */
+gaddr openrac_call_at_copy(int from, gaddr canon, uint32_t size, gaddr self, uint32_t offset, gaddr fallback);
 
 /* A call from the executable's own engine code to one of its empty hook stubs (stub.c: functions
  * that only return), which every level's program fills with a function of its own. The executable's

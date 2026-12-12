@@ -19,6 +19,7 @@
 #include <fstream>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <sstream>
 #include <string_view>
@@ -37,6 +38,7 @@
 #include "mod_play.h"
 #include "mod_scripts.h"
 #include "mod_touch.h"
+#include "openrac/ee.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "openrac/memory.h"
@@ -122,6 +124,10 @@ bool g_frame_callbacks = false;
 namespace detail {
 
 const Host* g_host = nullptr;
+
+// The host as the program gave it, kept when no mod loads (g_host is then null): the test save
+// states (debug_savestates) need its savestate calls whatever the mods do.
+const Host* g_savestate_host = nullptr;
 
 // A hook point's id from one of its names, through the game's binding (none: the name).
 const char* hook_id(const Host& host, const char* name) {
@@ -222,34 +228,34 @@ struct SnapshotHeader {
 constexpr char kSnapshotMagic[8] = {'O', 'R', 'A', 'C', 'S', 'T', '1', '\0'};
 constexpr std::uint32_t kSnapshotVersion = 5;
 
-// Returns the bytes of a snapshot of the running game; 0 where it has none.
-std::size_t snapshot_size() {
-    // Only rac1's PAL and NTSC discs have snapshots, and only with every host call to make one.
-    if (g_host == nullptr || g_host->game != "rac1"
-        || (g_host->version != "pal" && g_host->version != "ntsc")
-        || g_host->capture_savestate_runtime == nullptr
-        || g_host->restore_savestate_runtime == nullptr || g_host->savestate_extra_size == nullptr
-        || g_host->savestate_extra_save == nullptr || g_host->savestate_extra_load == nullptr
-        || g_host->prepare_cold_savestate == nullptr) {
+// Returns the bytes of a snapshot of `host`'s game (any game whose host fills the savestate calls);
+// 0 where it has none. The mods' calls (snapshot_size and the rest below) allow rac1 only; the test
+// save states (OPENRAC_SAVESTATE_SAVE / _LOAD, debug_savestates) use these for every game.
+std::size_t snapshot_size_of(const Host* host) {
+    // Only with every host call to make one.
+    if (host == nullptr || host->capture_savestate_runtime == nullptr
+        || host->restore_savestate_runtime == nullptr || host->savestate_extra_size == nullptr
+        || host->savestate_extra_save == nullptr || host->savestate_extra_load == nullptr
+        || host->prepare_cold_savestate == nullptr) {
         return 0;
     }
 
     return sizeof(SnapshotHeader) + runtime::Memory::snapshot_size()
-           + openrac_guest_snapshot_metadata_capacity() + g_host->savestate_extra_size();
+           + openrac_guest_snapshot_metadata_capacity() + host->savestate_extra_size();
 }
 
-// Writes a snapshot of the running game into `output` of `size` bytes. 0 when done, -1 when not.
-int snapshot_save(void* output, std::size_t size) {
-    // A snapshot is taken only from a tick boundary callback, into a buffer of the exact size.
-    if (!g_in_tick_boundary || g_tick_mod == nullptr || output == nullptr || snapshot_size() == 0
-        || size != snapshot_size() || g_host == nullptr || g_host->loaded_level == nullptr) {
+// Writes a snapshot of `host`'s game into `output` of `size` bytes. 0 when done, -1 when not.
+int snapshot_save_of(const Host* host, void* output, std::size_t size) {
+    // A snapshot goes into a buffer of the exact size.
+    if (output == nullptr || snapshot_size_of(host) == 0 || size != snapshot_size_of(host)
+        || host->loaded_level == nullptr) {
         return -1;
     }
 
     SavestateRuntime state{};
 
     // The program could not give its tick state.
-    if (!g_host->capture_savestate_runtime(&state)) {
+    if (!host->capture_savestate_runtime(&state)) {
         return -1;
     }
 
@@ -267,21 +273,21 @@ int snapshot_save(void* output, std::size_t size) {
     header.reports_draws = state.reports_draws;
     header.vsync_since_kick = state.vsync_since_kick;
     header.overlay = state.overlay;
-    std::snprintf(header.game, sizeof(header.game), "%s", g_host->game.c_str());
-    std::snprintf(header.disc, sizeof(header.disc), "%s", g_host->version.c_str());
+    std::snprintf(header.game, sizeof(header.game), "%s", host->game.c_str());
+    std::snprintf(header.disc, sizeof(header.disc), "%s", host->version.c_str());
     std::snprintf(header.build, sizeof(header.build), "%s", build_info::commit());
     auto* bytes = static_cast<std::uint8_t*>(output);
     const std::size_t memory_size = runtime::Memory::snapshot_size();
     std::size_t metadata_size = 0;
     const std::size_t allocation_capacity = openrac_guest_snapshot_metadata_capacity();
-    const std::size_t extra_size = g_host->savestate_extra_size();
+    const std::size_t extra_size = host->savestate_extra_size();
 
     // Memory, then allocation records, then the game's extra state; any failure spoils it.
     if (!runtime::Memory::get().save_snapshot(std::span(bytes + sizeof(header), memory_size))
         || openrac_guest_snapshot_metadata_save(
                bytes + sizeof(header) + memory_size, allocation_capacity, &metadata_size
            ) != 0
-        || g_host->savestate_extra_save(
+        || host->savestate_extra_save(
                bytes + sizeof(header) + memory_size + allocation_capacity, extra_size
            ) != 0) {
         return -1;
@@ -298,38 +304,37 @@ int snapshot_save(void* output, std::size_t size) {
     return 0;
 }
 
-// True when a snapshot may be loaded now: from a tick boundary callback, with every host call, and
-// `input` of a `size` a snapshot has.
-bool can_load_snapshot(const void* input, std::size_t size) {
-    // Loaded only from a tick boundary callback, with every host call, and a size a snapshot has.
-    if (!g_in_tick_boundary || g_tick_mod == nullptr || input == nullptr || snapshot_size() == 0
-        || g_host == nullptr || g_host->loaded_level == nullptr
-        || g_host->savestate_extra_size == nullptr || g_host->savestate_extra_load == nullptr
-        || g_host->prepare_cold_savestate == nullptr
+// True when a snapshot of `host`'s game may be loaded: with every host call, and `input` of a `size`
+// a snapshot has.
+bool can_load_snapshot(const Host* host, const void* input, std::size_t size) {
+    // Every host call, and a size a snapshot has.
+    if (input == nullptr || snapshot_size_of(host) == 0 || host->loaded_level == nullptr
+        || host->savestate_extra_size == nullptr || host->savestate_extra_load == nullptr
+        || host->prepare_cold_savestate == nullptr
         || size < sizeof(SnapshotHeader) + runtime::Memory::snapshot_size()
         || size > sizeof(SnapshotHeader) + runtime::Memory::snapshot_size()
-                      + openrac_guest_snapshot_metadata_capacity() + g_host->savestate_extra_size()
-        || g_host->restore_savestate_runtime == nullptr) {
+                      + openrac_guest_snapshot_metadata_capacity() + host->savestate_extra_size()
+        || host->restore_savestate_runtime == nullptr) {
         return false;
     }
 
     return true;
 }
 
-// True when `header` is of this layout, game, disc and build, its values can be restored, and the
+// True when `header` is of this layout, `host`'s game, disc and build, its values can be restored, and the
 // snapshot's `size` is the one it says.
-bool snapshot_header_fits(const SnapshotHeader& header, std::size_t size) {
+bool snapshot_header_fits(const Host* host, const SnapshotHeader& header, std::size_t size) {
     // Refuse another layout, game, disc or build, and a header whose values cannot be restored.
     if (std::memcmp(header.magic, kSnapshotMagic, sizeof(kSnapshotMagic)) != 0
         || header.version != kSnapshotVersion || header.header_size != sizeof(header)
-        || std::strncmp(header.game, g_host->game.c_str(), sizeof(header.game)) != 0
-        || std::strncmp(header.disc, g_host->version.c_str(), sizeof(header.disc)) != 0
+        || std::strncmp(header.game, host->game.c_str(), sizeof(header.game)) != 0
+        || std::strncmp(header.disc, host->version.c_str(), sizeof(header.disc)) != 0
         || std::strncmp(header.build, build_info::commit(), sizeof(header.build)) != 0
         || header.metadata_size < sizeof(std::uint32_t)
         || header.metadata_size > openrac_guest_snapshot_metadata_capacity()
         || size
                != sizeof(SnapshotHeader) + runtime::Memory::snapshot_size()
-                      + openrac_guest_snapshot_metadata_capacity() + g_host->savestate_extra_size()
+                      + openrac_guest_snapshot_metadata_capacity() + host->savestate_extra_size()
         || header.frame > static_cast<std::uint64_t>(std::numeric_limits<long>::max())
         || header.stack_pointer < GUEST_STACK_BOTTOM || header.stack_pointer > GUEST_STACK_TOP) {
         return false;
@@ -340,7 +345,9 @@ bool snapshot_header_fits(const SnapshotHeader& header, std::size_t size) {
 
 // Sets up the level programs of the overlay of `header`, a snapshot of another run, from its
 // allocation records at `allocation_metadata`; fills `header.allocations`. False when refused.
-bool prepare_cold_load(SnapshotHeader& header, const std::uint8_t* allocation_metadata) {
+bool prepare_cold_load(
+    const Host* host, SnapshotHeader& header, const std::uint8_t* allocation_metadata
+) {
     // Validate and install the target allocation maps before changing the
     // current overlay or guest memory. The loader rejects malformed
     // metadata without leaving the running game half-switched.
@@ -351,7 +358,7 @@ bool prepare_cold_load(SnapshotHeader& header, const std::uint8_t* allocation_me
         return false;
     }
 
-    g_host->prepare_cold_savestate(header.overlay);
+    host->prepare_cold_savestate(header.overlay);
 
     // A snapshot taken in a level needs that level's program loaded and restored.
     if (header.overlay >= 0 && !openrac_guest_prepare_level_program(header.overlay)) {
@@ -366,11 +373,11 @@ bool prepare_cold_load(SnapshotHeader& header, const std::uint8_t* allocation_me
     return true;
 }
 
-// Loads the snapshot `input` of `size` bytes into the running game. 0 when done, -1 when refused;
+// Loads the snapshot `input` of `size` bytes into `host`'s game. 0 when done, -1 when refused;
 // a cold load of another run may fail after it has changed the level programs.
-int snapshot_load(const void* input, std::size_t size) {
-    // Loaded only from a tick boundary callback, with every host call, and a size a snapshot has.
-    if (!can_load_snapshot(input, size)) {
+int snapshot_load_of(const Host* host, const void* input, std::size_t size) {
+    // Every host call, and a size a snapshot has.
+    if (!can_load_snapshot(host, input, size)) {
         return -1;
     }
 
@@ -379,7 +386,7 @@ int snapshot_load(const void* input, std::size_t size) {
     std::memcpy(&header, input, sizeof(header));
 
     // Refuse another layout, game, disc or build, and a header whose values cannot be restored.
-    if (!snapshot_header_fits(header, size)) {
+    if (!snapshot_header_fits(host, header, size)) {
         return -1;
     }
 
@@ -393,7 +400,7 @@ int snapshot_load(const void* input, std::size_t size) {
     // A snapshot of another run needs the level programs of its overlay set up first.
     if (cold) {
         // The overlay's level programs would not be set up or restored.
-        if (!prepare_cold_load(header, allocation_metadata)) {
+        if (!prepare_cold_load(host, header, allocation_metadata)) {
             return -1;
         }
     }
@@ -406,7 +413,7 @@ int snapshot_load(const void* input, std::size_t size) {
     }
 
     // The game refused its extra state.
-    if (g_host->savestate_extra_load(extra, g_host->savestate_extra_size()) != 0) {
+    if (host->savestate_extra_load(extra, host->savestate_extra_size()) != 0) {
         return -1;
     }
 
@@ -419,10 +426,48 @@ int snapshot_load(const void* input, std::size_t size) {
         header.vsync_since_kick,
         header.overlay,
     };
-    g_host->restore_savestate_runtime(&state);
-    g_state_restored = true;
+    host->restore_savestate_runtime(&state);
 
     return 0;
+}
+
+// Returns the bytes of a snapshot of the running game for the mods' calls (interface 1.6): rac1's PAL
+// and NTSC discs only; 0 elsewhere.
+std::size_t snapshot_size() {
+    // Only rac1's PAL and NTSC discs have snapshots for the mods.
+    if (g_host == nullptr || g_host->game != "rac1"
+        || (g_host->version != "pal" && g_host->version != "ntsc")) {
+        return 0;
+    }
+
+    return snapshot_size_of(g_host);
+}
+
+// A mod's snapshot of the running game into `output` of `size` bytes. 0 when done, -1 when not.
+int snapshot_save(void* output, std::size_t size) {
+    // Taken only from a tick boundary callback.
+    if (!g_in_tick_boundary || g_tick_mod == nullptr || snapshot_size() == 0) {
+        return -1;
+    }
+
+    return snapshot_save_of(g_host, output, size);
+}
+
+// A mod's load of the snapshot `input` of `size` bytes. 0 when done, -1 when refused.
+int snapshot_load(const void* input, std::size_t size) {
+    // Loaded only from a tick boundary callback.
+    if (!g_in_tick_boundary || g_tick_mod == nullptr || snapshot_size() == 0) {
+        return -1;
+    }
+
+    const int result = snapshot_load_of(g_host, input, size);
+
+    // The tick is then the restored one.
+    if (result == 0) {
+        g_state_restored = true;
+    }
+
+    return result;
 }
 
 // ---- The interface's functions ----
@@ -2651,6 +2696,7 @@ std::string load(const Host& host) {
 
     kept = host;
     g_host = &kept;
+    g_savestate_host = &kept;
     fill_api(kept);
     // The mods built into the program first, whatever the list says (BuiltIn).
     const std::vector<std::string> built_in = load_built_ins(host);
@@ -2979,7 +3025,258 @@ UiRequests take_ui_requests() {
     return std::exchange(g_ui_requests, UiRequests{});
 }
 
-void tick_boundary(std::uint32_t tick) {
+namespace {
+
+// ---- Test save states (OPENRAC_SAVESTATE_SAVE / OPENRAC_SAVESTATE_LOAD) ----
+// A file is a small header of its own, then the snapshot the mods' calls make (snapshot_save_of):
+// guest memory, the allocation maps, the IOP/interrupt/sound state and the tick state. For tests
+// and debugging (start at a bug's moment instead of replaying minutes of play), only for the exact
+// build that wrote it; nothing happens unless one of the two variables is set.
+
+struct DebugStateHeader {
+    char magic[8];
+    std::uint32_t version;
+    std::int32_t overlay;    // the level whose program was loaded
+    std::uint32_t boundary;  // which tick boundary: 0 sceGsSyncV's, 1 the one a VIF1 send makes
+    std::uint32_t vu0_size;  // sizeof(openrac_vu0_state): VU0's registers follow the header
+    std::uint64_t frame;     // the game's tick
+    std::uint64_t payload;   // the snapshot's bytes after this header
+};
+
+constexpr char kDebugStateMagic[8] = {'O', 'R', 'A', 'C', 'T', 'S', 'T', '1'};
+constexpr std::uint32_t kDebugStateVersion = 2;
+
+bool debug_save(
+    const Host* host, std::uint32_t tick, std::uint32_t boundary, const std::string& file
+) {
+    const auto started = std::chrono::steady_clock::now();
+    const std::size_t size = snapshot_size_of(host);
+    std::vector<std::uint8_t> bytes(size);
+    if (size == 0 || snapshot_save_of(host, bytes.data(), size) != 0) {
+        log::error("OPENRAC_SAVESTATE_SAVE: the snapshot at tick {} failed", tick);
+        return false;
+    }
+    DebugStateHeader header{};
+    std::memcpy(header.magic, kDebugStateMagic, sizeof(header.magic));
+    header.version = kDebugStateVersion;
+    header.overlay = host->loaded_level();
+    header.boundary = boundary;
+    header.frame = tick;
+    header.payload = size;
+    header.vu0_size = sizeof(openrac_vu0);
+    std::ofstream out(fs::path(file), std::ios::binary | std::ios::trunc);
+    out.write(reinterpret_cast<const char*>(&header), sizeof(header));
+    // VU0's registers are host state (ee.h), not guest memory, and the game's macro-mode code reads
+    // values a previous tick left in them.
+    out.write(reinterpret_cast<const char*>(&openrac_vu0), sizeof(openrac_vu0));
+    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(size));
+    out.close();
+    if (!out) {
+        log::error("OPENRAC_SAVESTATE_SAVE: cannot write {}", file);
+        return false;
+    }
+    // The saving run then restores what it saved, as a load does (sounds cut and rebuilt from the
+    // saved banks, the renderer rebuilt, VU0 as saved): sounds playing are not in the state, so
+    // without this the run that saved and the runs that load it would part at the first sound the
+    // game asks about. With it the saving run is the reference the loads repeat tick for tick.
+    if (snapshot_load_of(host, bytes.data(), size) != 0) {
+        log::error("OPENRAC_SAVESTATE_SAVE: the saving run could not restore its own state");
+    }
+    log::info(
+        "savestate: saved tick {} (level {}, boundary {}) to {} ({} MB, {:.0f} ms)",
+        tick,
+        header.overlay,
+        boundary,
+        file,
+        (size + sizeof(header)) >> 20,
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started)
+            .count()
+    );
+    return true;
+}
+
+// OPENRAC_SAVESTATE_HOTKEY_DIR: a press asks (the window's thread), the next tick boundary writes.
+std::atomic<bool> g_hotkey_save_wanted{false};
+std::mutex g_hotkey_result_lock;
+HotkeySavestateResult g_hotkey_result;
+
+std::optional<std::string> hotkey_dir() {
+    static const std::optional<std::string> dir = [] {
+        const std::optional<std::string_view> v = env::value(env::Var::SavestateHotkeyDir);
+        return v && !v->empty() ? std::optional<std::string>(std::string(*v)) : std::nullopt;
+    }();
+    return dir;
+}
+
+void hotkey_savestate(const Host* host, std::uint32_t tick, std::uint32_t boundary) {
+    const std::optional<std::string> dir = hotkey_dir();
+    if (!dir || !g_hotkey_save_wanted.exchange(false)) {
+        return;
+    }
+    std::error_code ec;
+    fs::create_directories(fs::path(*dir), ec);
+    const std::string file = (fs::path(*dir) / std::format("hotkey_f{}.state", tick)).string();
+    const bool ok = debug_save(host, tick, boundary, file);
+    if (ok) {
+        log::info(
+            "savestate saved: {} (F8 at frame {}, level {}; load: OPENRAC_SAVESTATE_LOAD={})",
+            file,
+            tick,
+            host->loaded_level(),
+            file
+        );
+    } else {
+        log::error("savestate: F8 at frame {} could not write {}", tick, file);
+    }
+    const std::lock_guard<std::mutex> lock(g_hotkey_result_lock);
+    g_hotkey_result = HotkeySavestateResult{.done = true, .ok = ok, .file = file};
+}
+
+// OPENRAC_SAVESTATE_SAVE=FRAME:FILE,...: the list, each entry written once.
+std::vector<std::pair<std::uint64_t, std::string>> debug_save_list() {
+    std::vector<std::pair<std::uint64_t, std::string>> list;
+    const std::optional<std::string_view> spec = env::value(env::Var::SavestateSave);
+    if (!spec) {
+        return list;
+    }
+    std::string_view rest = *spec;
+    while (!rest.empty()) {
+        const std::size_t comma = rest.find(',');
+        const std::string_view item = rest.substr(0, comma);
+        const std::size_t colon = item.find(':');
+        if (colon != std::string_view::npos && colon > 0 && colon + 1 < item.size()) {
+            list.emplace_back(
+                std::strtoull(std::string(item.substr(0, colon)).c_str(), nullptr, 10),
+                std::string(item.substr(colon + 1))
+            );
+        } else if (!item.empty()) {
+            log::warn("OPENRAC_SAVESTATE_SAVE: '{}' is not FRAME:FILE", item);
+        }
+        rest = comma == std::string_view::npos ? std::string_view{} : rest.substr(comma + 1);
+    }
+    return list;
+}
+
+void debug_savestates(std::uint32_t tick, std::uint32_t boundary) {
+    const Host* host = g_savestate_host;
+    if (host == nullptr || host->loaded_level == nullptr) {
+        return;
+    }
+    // Each save at the first boundary from its FRAME on.
+    static std::vector<std::pair<std::uint64_t, std::string>> saves = debug_save_list();
+    for (auto it = saves.begin(); it != saves.end();) {
+        if (tick >= it->first) {
+            debug_save(host, tick, boundary, it->second);
+            it = saves.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    hotkey_savestate(host, tick, boundary);
+
+    // OPENRAC_SAVESTATE_LOAD=FILE[@FRAME]: restored once. Without @FRAME, at the first boundary of
+    // the same kind where the same level's program runs and the player has control: the run booted
+    // to the level the state was saved in, so the loop on the host's stack is that level's.
+    static const std::optional<std::string_view> load_spec =
+        env::value(env::Var::SavestateLoad);
+    static bool load_done = !load_spec || load_spec->empty();
+    if (load_done) {
+        return;
+    }
+    static std::string load_file;
+    static long long load_at = -1;
+    static std::vector<std::uint8_t> state;
+    static DebugStateHeader header{};
+    static openrac_vu0_state vu0{};
+    static bool read = false;
+    if (!read) {
+        read = true;
+        load_file = std::string(*load_spec);
+        const std::size_t at = load_file.rfind('@');
+        if (at != std::string::npos && at + 1 < load_file.size()
+            && load_file.find_first_not_of("0123456789", at + 1) == std::string::npos) {
+            load_at = std::strtoll(load_file.c_str() + at + 1, nullptr, 10);
+            load_file.resize(at);
+        }
+        std::ifstream in(fs::path(load_file), std::ios::binary);
+        in.read(reinterpret_cast<char*>(&header), sizeof(header));
+        if (!in || std::memcmp(header.magic, kDebugStateMagic, sizeof(header.magic)) != 0
+            || header.version != kDebugStateVersion || header.payload != snapshot_size_of(host)
+            || header.vu0_size != sizeof(vu0)
+            || !in.read(reinterpret_cast<char*>(&vu0), sizeof(vu0))) {
+            log::error(
+                "OPENRAC_SAVESTATE_LOAD: {} is not a save state of this build ({} bytes wanted)",
+                load_file,
+                snapshot_size_of(host)
+            );
+            std::exit(5);
+        }
+        state.resize(header.payload);
+        in.read(reinterpret_cast<char*>(state.data()), static_cast<std::streamsize>(state.size()));
+        if (!in) {
+            log::error("OPENRAC_SAVESTATE_LOAD: {} is cut short", load_file);
+            std::exit(5);
+        }
+        log::info(
+            "savestate: {} holds tick {} of level {} (boundary {}); restored {}",
+            load_file,
+            header.frame,
+            header.overlay,
+            header.boundary,
+            load_at >= 0 ? std::format("at tick {}", load_at)
+                         : std::string("once that level has control")
+        );
+    }
+    if (load_at >= 0) {
+        if (static_cast<long long>(tick) < load_at) {
+            return;
+        }
+    } else {
+        const std::int64_t since = host->since_control != nullptr ? host->since_control() : -1;
+        if (host->loaded_level() != header.overlay || since < 0 || boundary != header.boundary) {
+            return;
+        }
+    }
+    load_done = true;
+    const auto started = std::chrono::steady_clock::now();
+    if (snapshot_load_of(host, state.data(), state.size()) != 0) {
+        log::error(
+            "OPENRAC_SAVESTATE_LOAD: {} was refused (another build, game or disc?)", load_file
+        );
+        std::exit(5);
+    }
+    openrac_vu0 = vu0;
+    log::info(
+        "savestate: restored tick {} of level {} at tick {} ({:.0f} ms)",
+        header.frame,
+        header.overlay,
+        tick,
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started)
+            .count()
+    );
+    std::vector<std::uint8_t>().swap(state);
+}
+
+}  // namespace
+
+bool hotkey_savestate_enabled() {
+    return hotkey_dir().has_value();
+}
+
+void request_hotkey_savestate() {
+    if (hotkey_savestate_enabled()) {
+        g_hotkey_save_wanted = true;
+    }
+}
+
+HotkeySavestateResult take_hotkey_savestate_result() {
+    const std::lock_guard<std::mutex> lock(g_hotkey_result_lock);
+    return std::exchange(g_hotkey_result, HotkeySavestateResult{});
+}
+
+void tick_boundary(std::uint32_t tick, std::uint32_t boundary) {
+    debug_savestates(tick, boundary);
+
     // No mod asked: the flags stay down.
     if (g_tick_boundaries.empty()) {
         return;

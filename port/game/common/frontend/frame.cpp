@@ -473,9 +473,10 @@ struct ListCapture {
             append(tag_at + 8, 8);  // the two VIF codes in the tag
             const std::uint32_t after = tag_at + 16;
 
-            // A chain that goes on in the scratchpad is followed only by its REF, REFS and REFE
-            // tags.
-            if (tag.from_spr && tag.id != 0 && tag.id != 3 && tag.id != 4) {
+            // A chain that goes on in the scratchpad is not followed. Only NEXT and CALL take the
+            // next tag from ADDR; CNT, RET and END ignore it, the scratchpad bit too, and send
+            // their payload inline from RAM.
+            if (tag.from_spr && (tag.id == 2 || tag.id == 5)) {
                 break;  // a chain continuing in the scratchpad: not followed
             }
 
@@ -627,6 +628,7 @@ struct ListDecoder {
     const std::uint8_t* strip_st = nullptr;    // Its texture coordinates, in `vif`.
     const std::uint8_t* strip_rgba = nullptr;  // Its colours, in `vif`.
     const std::uint8_t* strip_xyz = nullptr;   // Its positions, in `vif`.
+    std::uint32_t strip_xyz_stride = 12;       // Their step: V3-32, or V4-32 (16, w unused).
     std::uint32_t strip_count = 0;             // Its vertices, from its GIF tag.
     bool strip_tag = false;                    // A strip's GIF tag was unpacked.
     std::uint32_t surface = 0;                 // The water surface the next strips draw.
@@ -1301,9 +1303,12 @@ struct ListDecoder {
         } else if (strip_tag && address == 2 && vn == 3 && vl == 2 && count == strip_count) {
             // Its colours (V4-8 at 2).
             strip_rgba = data;
-        } else if (strip_tag && address == 3 && vn == 2 && vl == 0 && count == strip_count) {
-            // Its positions (V3-32 at 3).
+        } else if (strip_tag && address == 3 && (vn == 2 || vn == 3) && vl == 0
+                   && count == strip_count) {
+            // Its positions (V3-32 at 3, or V4-32: Deadlocked's primitive batches, func_0044D938,
+            // the Boot Camp pad's light column).
             strip_xyz = data;
+            strip_xyz_stride = vn == 3 ? 16 : 12;
         }
     }
 
@@ -1425,7 +1430,7 @@ struct ListDecoder {
         for (std::uint32_t k = 0; k < strip_count; ++k) {
             renderer::EffectVertex v;
 
-            std::memcpy(&v.x, strip_xyz + static_cast<std::size_t>(k) * 12, 12);
+            std::memcpy(&v.x, strip_xyz + static_cast<std::size_t>(k) * strip_xyz_stride, 12);
             std::memcpy(&v.s, strip_st + static_cast<std::size_t>(k) * 8, 8);
             std::memcpy(&v.rgba, strip_rgba + static_cast<std::size_t>(k) * 4, 4);
             decoded.strip_vertices.push_back(v);
@@ -3648,8 +3653,18 @@ TickMobys pose_mobys(
                 instance.lights = -1 - static_cast<int>(b[0x73]);
             }
 
-            // Mode bit 0x200 adds it.
-            if ((mode & 0x200) != 0) {
+            const unsigned hologram = g->render.profile->moby_hologram_mode();
+            const unsigned with = g->render.profile->moby_hologram_with();
+
+            if (hologram != 0 && (mode & hologram) != 0 && (mode & with) != with) {
+                // The hologram's pass without what makes it a hologram: drawn as it is.
+            } else if (hologram != 0 && (mode & hologram) != 0) {
+                // A hologram (GameProfile::moby_hologram_mode): added at half its alpha byte, so
+                // its pulse shows and the room shows through it.
+                instance.blend = 2;
+                instance.tint[3] = static_cast<float>(alpha) / 256.0f;
+            } else if ((mode & 0x200) != 0) {
+                // Mode bit 0x200 adds it.
                 instance.blend = 2;
                 instance.tint[3] = static_cast<float>(alpha) / 128.0f;
             } else if (fade < 0x80 || (mode & 8) != 0) {
@@ -3671,8 +3686,11 @@ TickMobys pose_mobys(
         }
 
         // Its light word (+0x38: set 0, set 1, the cross-fade) and ambient colour (+0x3C), as
-        // MobyProc reads them to light it.
-        if (!g->render.level.light_sets.empty() && m.address + 0x100 <= ram.size()) {
+        // MobyProc reads them to light it. The sets are the level's, or, for a game whose program
+        // keeps its own bank (GameProfile::light_bank, which light_scene copies each tick), that
+        // bank's: Deadlocked's levels export none.
+        if ((!g->render.level.light_sets.empty() || g->render.profile->light_bank() != 0)
+            && m.address + 0x100 <= ram.size()) {
             const std::uint8_t* b = ram.data() + m.address;
 
             instance.moby_light =

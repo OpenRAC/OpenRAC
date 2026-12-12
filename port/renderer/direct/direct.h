@@ -697,6 +697,10 @@ private:
     bool is_frame_clear(const GsVertex& a, const GsVertex& b) const;
     // Returns whether a sprite is a copy of the draw buffer the picture already is.
     bool is_frame_copy(const GsVertex& a, const GsVertex& b) const;
+    // Returns whether a sprite reads the depth buffer into the frame (a depth effect).
+    bool reads_depth_into_frame() const;
+    // Returns whether a sprite is a full-screen glow pass whose source the chip never drew.
+    bool is_unbacked_glow(const GsVertex& a, const GsVertex& b) const;
     // Moves a plain fill's corners `p`, `q` on to the screen's edge they reach.
     void fill_to_edge(const GsVertex& a, const GsVertex& b, DirectVertex& p, DirectVertex& q) const;
     // Returns whether the seven rectangles of `run` are a bevelled frame of `box` (x0, y0, x1, y1

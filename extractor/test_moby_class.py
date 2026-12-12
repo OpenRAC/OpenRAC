@@ -9,7 +9,8 @@ from formats import FormatError, Texture
 import games
 from gltf import Gltf
 from mesh import Mesh
-from level import CLANK_TEXTURE, SCENE_TEXTURES, SHIP_TEXTURE, scene_classes
+from level import (BOT_TEXTURES, BOUND_STRIDE, CLANK_TEXTURE, SCENE_TEXTURES, SHIP_TEXTURE, bot_skin, bound_slots,
+                   scene_classes)
 from moby_class import (BANGLE_CLASSES, HEADER_SIZE, UNTEXTURED, bangle_classes, bangles, class_palettes,
                         moby_class, moby_classes)
 from glb_check import attribute, read_glb
@@ -318,6 +319,43 @@ class MobySceneTests(unittest.TestCase):
         hero = moby_class(data, [1000 + i for i in range(16)], "moby_0", fmt=fmt, mesh_file=bytes(pack))
         self.assertEqual(moby_class(data, REMAP, "moby_0", fmt=fmt).mesh, None)
         self.assertEqual(set(hero.mesh.faces), {("moby", 1001)})
+
+
+class BoundPicturesTest(unittest.TestCase):
+    """Deadlocked binds a picture pack over a class by its entry's word +8 (level.BOUND_PACKS)."""
+
+    class Source:
+        def __init__(self, packs):
+            self.packs = packs
+
+        def bot_skin(self, number):
+            return self.packs.get(number)
+
+    @staticmethod
+    def pack(count):
+        """A picture table of COUNT 8 x 8 PSMT8 pictures, as level.pif_textures reads them."""
+        size = 0x420 + 64
+        head = struct.pack("<i", count) + b"".join(struct.pack("<i", 4 + count * 4 + i * size) for i in range(count))
+        return head + b"".join(b"2FIP" + struct.pack("<i", 0) + struct.pack("<3i", 8, 8, 0x13) + bytes(size - 20)
+                               for _ in range(count))
+
+    def test_a_group_gets_its_pictures_in_order_and_the_last_one_on(self):
+        level = type("Level", (), {"textures": {}, "problems": []})()
+        bot_skin(level, self.Source({0: self.pack(2), 12: self.pack(2), 20: self.pack(3)}))
+        self.assertEqual(level.problems, [])
+        self.assertEqual(bound_slots(level, 1), [BOT_TEXTURES, BOT_TEXTURES + 1] + [BOT_TEXTURES + 1] * 14)
+        self.assertEqual(bound_slots(level, 2), [BOT_TEXTURES + BOUND_STRIDE, BOT_TEXTURES + BOUND_STRIDE + 1]
+                         + [BOT_TEXTURES + BOUND_STRIDE + 1] * 14)
+        three = BOT_TEXTURES + 2 * BOUND_STRIDE
+        self.assertEqual(bound_slots(level, 3), [three, three + 1, three + 2] + [three + 2] * 13)
+
+    def test_no_pictures_for_an_unbound_class_or_a_missing_pack(self):
+        level = type("Level", (), {"textures": {}, "problems": []})()
+        bot_skin(level, self.Source({0: self.pack(2)}))
+        self.assertEqual(level.problems, [])
+        self.assertIsNone(bound_slots(level, 0))
+        self.assertIsNone(bound_slots(level, 4))
+        self.assertIsNone(bound_slots(level, 2))
 
 
 if __name__ == "__main__":

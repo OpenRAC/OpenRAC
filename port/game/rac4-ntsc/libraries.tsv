@@ -22,7 +22,10 @@ func_001385A0	graph	sceGsSetDefDispEnv	host	libgraph.a strict relocation-field c
 func_00138918	graph	sceGsPutDispEnv	host	NTSC function entry writes the five display-environment registers to GS privileged memory
 func_00138C88	graph	sceGsPutDrawEnv	host	NTSC function entry submits the drawing environment on GIF DMA channel 2
 func_00138D70	graph	sceGsSyncV	host	libgraph.a strict relocation-field comparison; native frame timing
+func_00138E08	graph	sceGsSetDefLoadImage	host	entry past 0xCDCDCDCD fill at 0x00138E04; libgraph.a same shape as rac3-pal 0x0012C9A0
+func_00138FF0	graph	sceGsSetDefStoreImage	host	entry past 0xCDCDCDCD fill at 0x00138FEC; libgraph.a same shape as rac3-pal 0x0012CB88
 func_00139130	graph	sceGsExecLoadImage	host	libgraph.a strict relocation-field comparison; upload pixels through native renderer
+func_001392B0	graph	sceGsExecStoreImage	host	entry past 0xCDCDCDCD fill at 0x001392AC; prevents retail DMA Ch.1 does not terminate loop
 func_00139940	graph	sceGsSyncVCallback	host	libgraph.a strict relocation-field comparison
 func_00139AE0	dma	sceDmaReset	host	libdma.a strict relocation-field comparison
 func_00139DA0	dma	rac4DmaSendNative	host	NTSC DMA hand-off; completes the VIF0/VIF1 title-frame pair synchronously	int (unsigned int, unsigned int)
@@ -123,6 +126,16 @@ func_001381B8	cdvd	sceCdMmode	host	one media argument, S-command 0x22; replace m
 func_00139EC8	mc	sceMcInit	host	no-argument card initialization; sceMc_sema_regs diagnostic and RPC 0x80000400
 func_0013A8C0	mc	sceMcGetInfo	host	retail RPC command 1; port/slot and three optional type/free/format outputs; native card query
 func_0013A7A0	mc	sceMcSync	host	retail pending-command/semaphore query with command and result outputs; native card completion
+func_0013A160	mc	sceMcOpen	host	retail RPC 2; native card service
+func_0013A288	mc	sceMcMkdir	host	retail wrapper calls sceMcOpen(..., 0x40); native card directory creation
+func_0013A2C0	mc	sceMcClose	host	retail RPC 3; native card service
+func_0013A380	mc	sceMcSeek	host	retail RPC 4; native card service
+func_0013A510	mc	sceMcRead	host	retail RPC 5; native card service
+func_0013A628	mc	sceMcWrite	host	retail RPC 6; native card service
+func_0013AA40	mc	sceMcGetDir	host	retail RPC 13; native card service
+func_0013AC68	mc	sceMcDelete	host	retail RPC 15; native card service
+func_0013AB98	mc	sceMcFormat	host	retail RPC 16; native card service
+func_0013AD98	mc	sceMcUnformat	host	retail RPC 17; native card service
 func_00453928	vu	rac4FastCos	host	VU0 entry 0xC78 adds pi/2 before shared sine polynomial	float (float)
 func_00453940	vu	rac4FastSin	host	VU0 entry 0xC88; coefficients read from retail patch	float (float)
 func_00127438	kernel	SyncDCache	host	interrupt-safe cache range wrapper; aligns endpoints and calls cache-op routine 0x00127390
@@ -157,3 +170,42 @@ func_0013C190	pad	rac4PadInfoPressMode	host	retail pressure capability query; na
 func_0013C210	pad	rac4PadEnterPressMode	host	libpad.a strict relocation-field identification; enable pressure bytes	int (int, int)
 func_0013C280	pad	rac4PadGetModVersion	host	libpad.a strict relocation-field identification; native API version	int (void)
 func_004EEEB0	mpeg	rac4PlayMovie	host	retail sector/byte-count entry, EE allocator, audio channel and display mode; native movie player and development skip option	int (int, int, int, int, int)
+func_001579A0	boot	load_next_program	wrap	copies the next program in (a level, or the front end) and returns its entry; the port then says which program is loaded (host/program.c)
+func_001582A8	989snd	rac4SndBankLoadFromEEAsync	host	asynchronous bank load (IOP RPC 3, callback at gp-0x7C87): loaded natively, the callback gets the handle at the next flush (host/sound.c)	int (int, int, int, long long)
+func_L00_00678CD0	dma	rac4Vif0SendChainLevel	host	the levels' copy of func_004E7450 (host/dma.c)	int (int)
+func_L00_005BCE00	vu	rac4FastCosLevel	host	the levels' copy of func_00453928	float (float)
+func_L00_005BCE18	vu	rac4FastSinLevel	host	the levels' copy of func_00453940	float (float)
+func_004FE178	vu	rac4RotateX4	host	X rotation, 4 rows: func_004FE148's sincos comes back in $f1/$f2 (host/trig.c)	int (int, float)
+func_004FE1B8	vu	rac4RotateX	host	X rotation, 3 rows (host/trig.c)	int (int, float)
+func_004FE1F0	vu	rac4RotateZ	host	Z rotation, 3 rows (host/trig.c)	int (int, float)
+func_L00_00695688	vu	rac4RotateX4Level	host	the levels' copy of func_004FE178	int (int, float)
+func_L00_006956C8	vu	rac4RotateXLevel	host	the levels' copy of func_004FE1B8	int (int, float)
+func_L00_00695700	vu	rac4RotateYLevel	host	the levels' Y rotation, 3 rows (host/trig.c)	int (int, float)
+func_L00_00695738	vu	rac4RotateZLevel	host	the levels' copy of func_004FE1F0	int (int, float)
+func_L01_00652110	vu	rac4RotateZ4Level1	host	level 1's Z rotation, 4 rows (host/trig.c)	int (int, float)
+func_L00_005DB000	wad	rac4WadDecompressLevel	host	the levels' copy of func_00469C40	int (int, int)
+func_L00_00680FA8	mpeg	rac4PlayMovieLevel	host	the levels' copy of func_004EEEB0	int (int, int, int, int, int)
+func_00470B38	vu	rac4DrawListPass	host	skipped: its VU0 microprograms (vcallms 0x0, 0xA40) are not translated (host/draw_skip.c)	void (int, int, int, int, int, int)
+func_L00_005E4560	vu	rac4DrawListPassLevel	host	the levels' copy of func_00470B38 (host/draw_skip.c)	void (int, int, int, int, int, int)
+func_L00_0066E638	render	rac4DrawTfrag	host	DrawTfrag, every level's copy: terrain drawn natively from extracted level (host/render.c)	int (void)
+func_L00_006703A0	render	rac4DrawTies	host	DrawTies: ties drawn natively (host/render.c)	void (void)
+func_L00_00666EF8	render	rac4DrawShrubs	host	DrawShrubs: shrubs drawn natively (host/render.c)	void (void)
+func_L00_00669BC8	render	rac4SkyDrawShell	host	SkyDrawShell: sky shell drawn natively with matrix at 0x0032ACE0 (host/render.c)	int (int)
+func_L00_005E4618	render	rac4MobyProc	host	MobyProc: sets drawn flags (+0x31) and draws mobys natively (host/render.c)	int (int, int, int, int)
+func_L00_00520F68	thunk	rac4Thunk520F68	host	8-byte tail-jump thunk to func_L00_004FAD28(gaddr) (host/render.c)	int (unsigned int)
+func_L00_005E4298	thunk	rac4Thunk5E4298	host	8-byte tail-jump thunk to func_L00_005E1090(int) (host/render.c)	int (int)
+func_L01_0058E0D8	thunk	rac4Thunk58E0D8	host	8-byte tail-jump thunk to func_L00_005E1090(int) in levels 01..41 (host/render.c)	int (int)
+func_L00_0066F768	render	rac4TfragLighting	host	DrawFrame terrain per-frame vertex lighting (rac3 func_L01_004B27B8): extracted level carries it (host/render.c)	int (int)
+func_L00_0066E598	render	rac4TfragGifs	host	DrawFrame terrain GIF texture packets (rac3 func_L01_004B1688): none to patch (host/render.c)	int (void)
+func_L00_00674160	render	rac4TieColours	host	DrawFrame tie per-frame colours (rac3 func_L01_004B6ED0): extracted level carries them (host/render.c)	int (void)
+func_L00_006702E0	render	rac4TieGifs	host	DrawFrame tie GIF texture packets (rac3 func_L01_004B3178): none to patch (host/render.c)	void (void)
+func_L00_00668B80	render	rac4ShrubLighting	host	DrawFrame shrub per-frame lighting (rac3 func_L01_004A75E0): extracted level carries it (host/render.c)	int (int)
+func_L00_00666DF0	render	rac4ShrubGifs	host	DrawFrame shrub GIF texture packets (rac3 func_L01_004A58F0): none to patch (host/render.c)	void (void)
+func_L00_005DE2A8	render	rac4MobyGifs	host	DrawFrame moby GIF texture packets (rac3 func_L01_0043AAC0): none to patch (host/render.c)	int (void)
+func_004E7E58	render	rac4DrawPicture	wrap	full-screen 32-bit RGBA picture upload into the draw buffer (host/picture.c)	int (int, int, int, int)
+func_L00_00679840	render	rac4DrawPictureLevel	wrap	the levels' copy of func_004E7E58 (host/picture.c)	int (int, int, int, int)
+func_004F24A8	boot	rac4LoadingPlanet	wrap	a level number to the loading screen's planet through a jump table into split-off 8-byte cases (host/program.c)	int (int)
+func_004F5C80	render	rac4LoadingFrame	wrap	the loading screen's frame (boot program): notes that it showed, for the loading world (host/render.c)	int (int)
+func_00470BF0	render	rac4MobyProcBoot	wrap	the boot program's MobyProc: over the loading screen its mobys are drawn natively from level 97 (host/render.c)	int (int, int, int, int)
+func_L01_0056B5B0	shared	rac4WaveIdle	wrap	an arena wave manager's idle check; OPENRAC_RAC4_SKIP_WAVES marks its waves done (host/program.c)	int (int)
+func_L00_005B2E70	boot	rac4FadeStep	wrap	TEMP: the screen-fade step (fade += step per player until step + 1.0); also done once every fade has reached 1.0, so the exit pad's fade-out ends (host/program.c)	int (float)

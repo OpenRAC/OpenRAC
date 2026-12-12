@@ -3425,6 +3425,9 @@ gaddr openrac_relocate_level_data(int from, gaddr address) {
 gaddr openrac_guest_last_entry = 0;
 uint64_t openrac_guest_hi_args[4] = {0, 0, 0, 0};
 int openrac_guest_hi_pending = 0;
+uint64_t openrac_guest_quad_result[2] = {0, 0};
+uint64_t openrac_guest_quad_args[4] = {0, 0, 0, 0};
+int openrac_guest_quad_pending = 0;
 openrac_host_fn openrac_guest_last_fn = nullptr;
 
 }  // extern "C"
@@ -4198,6 +4201,28 @@ gaddr openrac_call_in_copy(int from, gaddr canon, uint32_t size, gaddr self, gad
 
     return answers.remember({current_overlay(), from, canon, size, self, target}, [&] {
         return call_in_copy(CopyQuery{from, canon, size, self, target});
+    });
+}
+
+// NOLINTNEXTLINE(readability-function-size): guest.h's C API fixes its six parameters
+gaddr openrac_call_at_copy(
+    int from, gaddr canon, uint32_t size, gaddr self, uint32_t offset, gaddr fallback
+) {
+    thread_local AnswerCache<int, int, gaddr, std::uint32_t, gaddr, std::uint32_t> answers;
+
+    return answers.remember({current_overlay(), from, canon, size, self, offset}, [&] {
+        const int overlay = current_overlay();
+        CopyQuery q{from, canon, size, self, fallback};
+        q.self = place_of(q, overlay);
+
+        // No place, or past the copy: the fallback.
+        if (q.self == 0 || offset >= size) {
+            return fallback;
+        }
+
+        // The running copy's own jal at the translated one's place.
+        const std::uint32_t mine = code_word(q.self + offset);
+        return (mine >> 26) == 3 ? jal_target(q.self, mine) : fallback;
     });
 }
 

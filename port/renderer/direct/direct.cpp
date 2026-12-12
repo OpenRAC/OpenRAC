@@ -854,8 +854,10 @@ void GifInterpreter::image_data(std::span<const std::uint8_t> data) {
         // show the old target, blank.
         overwritten(m_upload.dbp, m_upload.dbw, m_upload.dpsm, m_upload.y, m_upload.height);
 
-        // A 32-bit upload into the draw buffer is drawn into the frame too.
-        if (m_upload.dpsm == gs::kPsmct32 && m_upload.dbp >= g_draw_buffer_block
+        // A 32-bit (or 24-bit: Deadlocked's pause menu puts its read-back frame back so every
+        // tick) upload into the draw buffer is drawn into the frame too.
+        if ((m_upload.dpsm == gs::kPsmct32 || m_upload.dpsm == gs::kPsmct24)
+            && m_upload.dbp >= g_draw_buffer_block
             && m_upload.dbp
                    < g_draw_buffer_block + kDrawBufferWidth * (g_draw_buffer_lines / 32) * 32) {
             draw_frame_upload(m_upload);
@@ -1448,7 +1450,7 @@ DirectState GifInterpreter::frame_upload_state(const ImageUpload& upload, bool s
 
         t.tbp0 = upload.dbp;
         t.tbw = std::max<std::uint32_t>(upload.dbw, 1);
-        t.psm = gs::kPsmct32;
+        t.psm = upload.dpsm;
         t.tw = static_cast<std::uint32_t>(
             std::bit_width(std::max<std::uint32_t>(upload.width, 1) - 1)
         );
@@ -3412,6 +3414,11 @@ void GifInterpreter::emit_sprite(const GsVertex& a, const GsVertex& b) {
         return;
     }
 
+    // Nor is a depth effect or a glow pass over the frame whose source the chip never drew.
+    if (reads_depth_into_frame() || is_unbacked_glow(a, b)) {
+        return;
+    }
+
     // A sprite is a rectangle from two corners; depth, colour and fog come
     // from the second vertex. Texture coordinates go to S/Q, T/Q per corner
     // (a sprite has no perspective).
@@ -3530,6 +3537,37 @@ bool GifInterpreter::is_frame_copy(const GsVertex& a, const GsVertex& b) const {
     return attributes().tme && context().tex0.tbp0 == g_draw_buffer_block
            && !m_textures.picture_at(context().tex0.tbp0)
            && (target == m_config.display_block || target == g_draw_buffer_block)
+           && std::llabs(static_cast<std::int64_t>(b.y) - static_cast<std::int64_t>(a.y)) / 16
+                  >= kFrameFillLines;
+}
+
+bool GifInterpreter::reads_depth_into_frame() const {
+    // A sprite reading the depth buffer as a texture into the draw buffer feeds a depth effect
+    // (Deadlocked's challenge-intro scenes put depth in the alpha in 8-pixel columns, then blend a
+    // copy of the frame by it). The world is drawn natively with its own depth, so the chip's depth
+    // buffer holds nothing of it: drawn, the columns laid red and grey stripes over the picture.
+    const std::uint32_t target = context().frame.fbp * 32;
+    const std::uint32_t psm = context().tex0.psm;
+
+    return attributes().tme
+           && (psm == gs::kPsmz32 || psm == gs::kPsmz24 || psm == gs::kPsmz16
+               || psm == gs::kPsmz16s)
+           && (target == m_config.display_block || target == g_draw_buffer_block);
+}
+
+bool GifInterpreter::is_unbacked_glow(const GsVertex& a, const GsVertex& b) const {
+    // A full-screen 32-bit additive glow pass over the frame whose source is no live offscreen
+    // target (Deadlocked's 0x3780 downsample pass, when the world is drawn natively or a texture
+    // upload has reused its memory) would add whatever other uploads overlap that memory.
+    const std::uint32_t target = context().frame.fbp * 32;
+    const std::uint32_t source = context().tex0.tbp0;
+    const gs::Alpha& al = context().alpha;
+
+    return attributes().tme && attributes().abe && context().tex0.psm == gs::kPsmct32
+           && al.a == 0 && al.b == 2 && al.d == 1
+           && (target == m_config.display_block || target == g_draw_buffer_block)
+           && source != m_config.display_block && source != g_draw_buffer_block
+           && !m_textures.picture_at(source) && sampled_target(source) == 0
            && std::llabs(static_cast<std::int64_t>(b.y) - static_cast<std::int64_t>(a.y)) / 16
                   >= kFrameFillLines;
 }

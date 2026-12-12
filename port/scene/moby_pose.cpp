@@ -45,6 +45,8 @@ struct PoseSetup {
     std::uint32_t anim_fields = 0x50;
     // Whether the pose layers keep records (set_moby_layer_records).
     bool layer_records = false;
+    // Where a moby keeps its live joint poses (set_moby_joint_cache); 0 for none.
+    std::uint32_t joint_cache = 0;
 };
 
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the free-function API
@@ -519,6 +521,10 @@ void set_moby_layer_records(bool records) {
     g_pose_setup.layer_records = records;
 }
 
+void set_moby_joint_cache(std::uint32_t offset) {
+    g_pose_setup.joint_cache = offset;
+}
+
 void set_moby_class_region(std::span<const std::uint8_t> bytes, std::uint32_t address) {
     g_pose_setup.region = bytes;
     g_pose_setup.region_at = address;
@@ -940,6 +946,98 @@ bool pose_finite(const std::vector<rac1::JointMatrix>& pose) {
     return true;
 }
 
+// Returns the joint matrices of the moby at `moby` from the poses its game keeps for it (the
+// pointer at +joint_cache, 0x40 bytes a joint, its joint count in the byte before): the palette when
+// `bind` (each pose times the class's 3x4 inverse bind matrix at +0x14), else the poses alone. Empty
+// when they cannot be read.
+std::vector<rac1::JointMatrix> cached_pose(
+    std::span<const std::uint8_t> ram, std::uint32_t moby, std::size_t joints,
+    std::uint32_t skeleton, bool bind
+) {
+    const std::uint32_t field = moby + g_pose_setup.joint_cache;
+    const std::size_t moby_joints = at<std::uint8_t>(ram, field - 1);
+    const auto cache = at<std::uint32_t>(ram, field);
+
+    // A moby with no poses, more than its class has, or unreadable ones is not posed.
+    if (moby_joints == 0 || moby_joints > joints || cache == 0
+        || !inside(ram, cache, 0x40 * moby_joints)
+        || (bind && !inside(ram, skeleton, 0x30 * moby_joints))) {
+        return {};
+    }
+
+    std::vector<rac1::JointMatrix> out(joints, rac1::kIdentityJoint);
+
+    for (std::size_t j = 0; j < moby_joints; ++j) {
+        rac1::JointMatrix p{};
+
+        // The joint's pose, four rows of four floats.
+        for (std::size_t r = 0; r < 4; ++r) {
+            for (std::size_t c = 0; c < 4; ++c) {
+                p[r][c] = at<float>(
+                    ram, cache + static_cast<std::uint32_t>(0x40 * j + 0x10 * r + 4 * c)
+                );
+
+                if (!std::isfinite(p[r][c])) {
+                    return {};
+                }
+            }
+        }
+
+        // A root with no turn at all is a pose not yet written.
+        if (j == 0) {
+            const float n0 = p[0][0] * p[0][0] + p[0][1] * p[0][1] + p[0][2] * p[0][2];
+
+            if (!(n0 > 1.0e-6f)) {
+                return {};
+            }
+        }
+
+        if (!bind) {
+            out[j] = p;
+            continue;
+        }
+
+        // The inverse bind matrix: 3 rows of 4 floats, the translation in column 3. The game's VU0
+        // program multiplies the pose's rows by its columns, so s[i][r] is row r, column i.
+        float s[4][3]{};
+
+        for (std::size_t r = 0; r < 3; ++r) {
+            const std::uint32_t row = skeleton + static_cast<std::uint32_t>(0x30 * j + 0x10 * r);
+
+            for (std::size_t i = 0; i < 4; ++i) {
+                s[i][r] = at<float>(ram, row + static_cast<std::uint32_t>(4 * i));
+            }
+        }
+
+        rac1::JointMatrix f{};
+
+        for (std::size_t i = 0; i < 3; ++i) {
+            for (std::size_t c = 0; c < 3; ++c) {
+                f[i][c] = p[0][c] * s[i][0] + p[1][c] * s[i][1] + p[2][c] * s[i][2];
+            }
+        }
+
+        for (std::size_t c = 0; c < 3; ++c) {
+            f[3][c] = p[0][c] * s[3][0] + p[1][c] * s[3][1] + p[2][c] * s[3][2] + p[3][c];
+        }
+
+        f[3][3] = 1.0f;
+
+        // A palette entry that is not finite poses nothing.
+        for (const auto& row : f) {
+            for (const float x : row) {
+                if (!std::isfinite(x)) {
+                    return {};
+                }
+            }
+        }
+
+        out[j] = f;
+    }
+
+    return out;
+}
+
 std::vector<rac1::JointMatrix> evaluate_moby(
     std::span<const std::uint8_t> ram, std::uint32_t moby, bool bind, const AnimKeys* keys
 ) {
@@ -952,6 +1050,16 @@ std::vector<rac1::JointMatrix> evaluate_moby(
 
     const std::size_t joints = at<std::uint8_t>(ram, cls + 0x08);
     const auto skeleton = at<std::uint32_t>(ram, cls + 0x14);
+
+    // A game that keeps each moby's poses itself (Deadlocked) is posed from them.
+    if (g_pose_setup.joint_cache != 0 && keys == nullptr) {
+        if (joints == 0 || joints > kMaxJoints) {
+            return {};
+        }
+
+        return cached_pose(ram, moby, joints, skeleton, bind);
+    }
+
     const auto common_trans = at<std::uint32_t>(ram, cls + 0x18);
 
     // A class with no joints, too many, or an unreadable skeleton or rest table is not posed.
