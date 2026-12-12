@@ -7,6 +7,7 @@
 #include <format>
 #include <optional>
 #include <stdexcept>
+#include <string>
 
 #include "common/profiler.h"
 #include "enhanced/tools/baker/pipeline/bake_json.h"
@@ -440,6 +441,30 @@ void refresh_global_probe_default(
     }
 }
 
+// Upgrade exports that still have the exact defaults from before radial placement.
+void refresh_radial_placement_default(
+    const std::filesystem::path& level, const std::filesystem::path& shipped_path
+) {
+    const auto name = shipped_path.parent_path().filename();
+    std::string previous;
+    if (name == "level_22") {
+        previous = R"({"version":1,"strategy":"scene"})";
+    } else if (name == "level_23") {
+        previous = R"({"version":1,"strategy":"scene","light_set":3})";
+    } else if (name == "level_26") {
+        previous = R"({"version":1,"light_set":2})";
+    } else {
+        return;
+    }
+
+    const auto path = level / "probe-bake.json";
+    if (std::filesystem::is_regular_file(shipped_path)
+        && (!std::filesystem::exists(path)
+            || bake_json::equivalent(bake_json::document(path, true), parsed(previous)))) {
+        save(path, bake_json::document(shipped_path));
+    }
+}
+
 // Bakes the level's water when its export declares water tables, and its coast when its ocean
 // profile surveys one.
 void prepare_level_water(const std::filesystem::path& level, bool water) {
@@ -484,7 +509,11 @@ void prepare_sources(
     const auto shared = identity == "rac2-pal" || identity == "rac2-ntsc2" ? "rac2-ntsc" : identity;
     const auto shared_directory = options.profiles / shared;
 
-    refresh_global_probe_default(level, shared_directory / name / "probe-bake.json");
+    const auto shipped_profile = shared_directory / name / "probe-bake.json";
+    if (shared == "rac2-ntsc") {
+        refresh_radial_placement_default(level, shipped_profile);
+    }
+    refresh_global_probe_default(level, shipped_profile);
 
     const auto profile = bake_json::optional_object(level / "probe-bake.json");
     const bool water = profile.contains("water_sources");

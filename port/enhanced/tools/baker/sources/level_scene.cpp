@@ -364,6 +364,7 @@ BakeSceneExport export_probe_scene(
     }
 
     BakeSceneExport out;
+    out.gravity_centre = level.gravity_centre;
 
     out.bounds_min.fill(std::numeric_limits<float>::max());
     out.bounds_max.fill(std::numeric_limits<float>::lowest());

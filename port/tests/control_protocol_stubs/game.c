@@ -19,6 +19,7 @@ static const char* const level_names[] = {"zero", "one", "two"};
 /* The front end the level checks read. */
 static const openrac_front_end front_end = {.levels = 3, .level_names = level_names};
 
+/* What program/control.cpp reads the front end through. */
 const openrac_front_end* openrac_game_front_end = &front_end;
 
 /* No named map runs. */

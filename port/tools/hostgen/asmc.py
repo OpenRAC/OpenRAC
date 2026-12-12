@@ -1442,10 +1442,13 @@ class Translator:
             callee = f"GFN({fn_type}, {hook})"
         elif (call_copy := program_call_copy(self.program, self.unit.fn.code, sym, target)) is not None:
             # A jal that differs between this function's places (call_copies.tsv): the running copy's.
-            # Through the registers: the copy's own function may take more than the name's.
+            # Through the registers: the copy's own function may take more than the name's. A float
+            # the name returns lands in $f0 whatever the code after shows (_reads_f0_after): Up Your
+            # Arsenal's func_L01_00516220 returns its callee's float, and func_L01_003F4E70 stores
+            # it in the next jal's delay slot, where that walk has stopped.
             self.unit.fn.uses_self = True
-            return self.indirect(call_copy_expr(call_copy), target if at is None else at,
-                                 wide_result=self.wide_call_results and ret in WIDE)
+            return self.indirect(call_copy_expr(call_copy), target if at is None else at, ret == "float",
+                                 self.wide_call_results and ret in WIDE)
         elif (wrapped := self._folded_wrapper_call(target, sym)) is not None:
             # A wrapper the catalogue folded across the levels although its copies call different
             # functions (hostgen.json "folded_wrappers"), as the caller or as the callee: what the

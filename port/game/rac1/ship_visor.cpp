@@ -8,6 +8,7 @@
 #include <array>
 #include <bit>
 #include <cstdint>
+#include <optional>
 
 #include "enhanced/renderer/reflection_material.h"
 #include "scene/level.h"
@@ -88,37 +89,98 @@ void append_pane(
     const std::array<std::array<scene::Vertex, Columns>, Rows>& pane
 ) {
     const auto vertex_start = static_cast<std::uint32_t>(level.vertices.size());
+
+    // One vertex per rib point, row by row, with a normal from its neighbours.
     for (std::size_t r = 0; r < pane.size(); ++r) {
+        // The points along one rib.
         for (std::size_t c = 0; c < Columns; ++c) {
             auto vertex = pane[r][c];
+
             const auto across =
                 difference(pane[r][std::min(c + 1, Columns - 1)], pane[r][c - (c > 0)]);
             const auto along =
                 difference(pane[std::min(r + 1, pane.size() - 1)][c], pane[r - (r > 0)][c]);
             const auto normal = renderer::normalize(renderer::cross(along, across));
+
             std::copy(normal.begin(), normal.end(), vertex.normal);
             level.vertices.push_back(vertex);
         }
     }
+
     scene::Primitive primitive;
+
     primitive.first_index = static_cast<std::uint32_t>(level.indices.size());
+
+    // Two triangles for each cell between neighbouring ribs and points.
     for (unsigned r = 0; r + 1 < pane.size(); ++r) {
+        // The cells along one pair of ribs.
         for (unsigned c = 0; c + 1 < Columns; ++c) {
             const auto a = vertex_start + r * unsigned(Columns) + c;
             const auto b = a + unsigned(Columns);
+
             level.indices.insert(level.indices.end(), {a, b, a + 1, a + 1, b, b + 1});
         }
     }
+
     primitive.index_count =
         static_cast<std::uint32_t>(level.indices.size()) - primitive.first_index;
     primitive.material = static_cast<int>(level.materials.size());
     scene::Material material;
+
     material.name = enhanced::kShipVisorMaterial;
     material.metal = true;
     // The pane follows the hull's one authored slot, independent of global material order.
     material.source_slot = 1;
     level.materials.push_back(std::move(material));
     model.primitives.push_back(primitive);
+}
+
+// Gathers into `pane` the hull's vertices the `ribs` offsets pick from the index run at `start`,
+// and returns the FNV-1a signature of their positions; nothing when one is out of range or not
+// wholly on the canopy joint of `layout`.
+template <std::size_t Rows, std::size_t Columns>
+std::optional<std::uint64_t> gather_anchors(
+    const scene::LevelData& level,
+    const ShipLayout& layout,
+    const std::array<std::array<int, Columns>, Rows>& ribs,
+    std::uint32_t start,
+    std::array<std::array<scene::Vertex, Columns>, Rows>& pane
+) {
+    // Fold FP32 words in row order with the 64-bit FNV offset and prime.
+    std::uint64_t signature = 14695981039346656037ull;
+    constexpr std::uint64_t kFnvPrime = 1099511628211ull;
+
+    // Each rib's anchors, in row order, as the signature folds them.
+    for (std::size_t r = 0; r < pane.size(); ++r) {
+        // The anchors along one rib.
+        for (std::size_t c = 0; c < Columns; ++c) {
+            const auto index = level.indices[start + unsigned(ribs[r][c])];
+
+            // An index past the vertices means a damaged export: no pane.
+            if (index >= level.vertices.size()) {
+                return std::nullopt;
+            }
+
+            const auto& anchor = level.vertices[index];
+
+            // All anchors must belong entirely to the moving canopy joint.
+            if (anchor.joints[0] != layout.joint || anchor.weights[0] != 1.f) {
+                return std::nullopt;
+            }
+
+            // The anchor's three coordinates go into the signature.
+            for (const float coordinate : anchor.position) {
+                // Treat signed zero equally across exporters and host transforms.
+                const auto bits = coordinate == 0 ? 0u : std::bit_cast<std::uint32_t>(coordinate);
+
+                signature = (signature ^ bits) * kFnvPrime;
+            }
+
+            pane[r][c] = anchor;
+        }
+    }
+
+    return signature;
 }
 
 // Fits a pane only when the selected offsets still describe the reviewed frame.
@@ -130,45 +192,33 @@ void fit_pane(
 ) {
     // Other regional exports and replacement models need their own verified fit.
     const auto ship = level.moby_classes.find(layout.class_id);
+
+    // The class must be present, the retail export's own, and point at a model that exists.
     if (ship == level.moby_classes.end() || ship->second.second
         || ship->second.first >= level.models.size()) {
         return;
     }
+
     auto& model = level.models[ship->second.first];
+
+    // A hull of other shape than the verified one is not the reviewed frame.
     if (model.primitives.size() != 1
         || model.primitives.front().index_count != layout.index_count) {
         return;
     }
+
     const auto start = model.primitives.front().first_index;
+
     // Replacement models may retain retail counts while carrying an incomplete index array.
     if (start > level.indices.size() || layout.index_count > level.indices.size() - start) {
         return;
     }
+
     std::array<std::array<scene::Vertex, Columns>, Rows> pane;
-    // Fold FP32 words in row order with the 64-bit FNV offset and prime.
-    std::uint64_t signature = 14695981039346656037ull;
-    constexpr std::uint64_t kFnvPrime = 1099511628211ull;
-    for (std::size_t r = 0; r < pane.size(); ++r) {
-        for (std::size_t c = 0; c < Columns; ++c) {
-            const auto index = level.indices[start + unsigned(ribs[r][c])];
-            if (index >= level.vertices.size()) {
-                return;
-            }
-            const auto& anchor = level.vertices[index];
-            // All anchors must belong entirely to the moving canopy joint.
-            if (anchor.joints[0] != layout.joint || anchor.weights[0] != 1.f) {
-                return;
-            }
-            for (const float coordinate : anchor.position) {
-                // Treat signed zero equally across exporters and host transforms.
-                const auto bits = coordinate == 0 ? 0u : std::bit_cast<std::uint32_t>(coordinate);
-                signature = (signature ^ bits) * kFnvPrime;
-            }
-            pane[r][c] = anchor;
-        }
-    }
+    const auto signature = gather_anchors(level, layout, ribs, start, pane);
+
     // Matching counts and skin weights alone do not establish the frame geometry.
-    if (signature != layout.signature) {
+    if (!signature || *signature != layout.signature) {
         return;
     }
 
@@ -181,6 +231,7 @@ void add_ship_visor(scene::LevelData& level) {
     if (level.game != "rac1") {
         return;
     }
+
     fit_pane(level, kVeldinShip, kVeldinRibs);
     fit_pane(level, kGreenShip, kGreenShipRails);
 }

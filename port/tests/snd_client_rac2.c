@@ -18,6 +18,8 @@ _Static_assert(
     "movie initialization returns an integer"
 );
 
+/* Calls the three movie wrappers and returns their results combined, so the test sees each is an
+ * integer the callers read. */
 int snd_test_rac2_movie_results(void) {
     return func_001337F0() | func_00133820() | func_00133850(0x400, 0x1000, 0x400, 0, 5, 3);
 }

@@ -124,6 +124,7 @@ struct PhotoState {
 
 // The first frame of free flight starts where the game's camera is, looking where it looks.
 void seed_flight(scene::FlyCamera& fly, const renderer::FrameInput& input) {
+    fly.use_world_up();
     fly.position = input.camera.position;
     const auto& view = input.camera.view;
 
@@ -132,31 +133,31 @@ void seed_flight(scene::FlyCamera& fly, const renderer::FrameInput& input) {
     fly.pitch = std::asin(std::clamp(-view[10], -1.0f, 1.0f));
 }
 
-// A placement for this level, not yet applied (`serial` is the last one applied), moves the
-// camera there once.
-void place_flight(
-    scene::FlyCamera& fly, const CameraDebugFrame& frame, int level, std::uint64_t& serial
-) {
-    // A placement for this level, not yet applied, moves the camera there once.
-    if (frame.placement && frame.placement->level == level && frame.placement->serial != serial) {
-        const auto& pose = *frame.placement;
-
-        fly.position = pose.position;
-        fly.yaw = std::atan2(pose.forward[1], pose.forward[0]);
-        fly.pitch = std::atan2(pose.forward[2], std::hypot(pose.forward[0], pose.forward[1]));
-        serial = pose.serial;
-    }
+void place_flight(scene::FlyCamera& fly, const CameraDebugPlacement& pose) {
+    fly.use_world_up();
+    fly.position = pose.position;
+    fly.yaw = std::atan2(pose.forward[1], pose.forward[0]);
+    fly.pitch = std::atan2(pose.forward[2], std::hypot(pose.forward[0], pose.forward[1]));
 }
 
 // The freecam flies `seconds` on the frame's controls and replaces `input`'s camera.
 void fly_freecam(
-    scene::FlyCamera& fly, renderer::FrameInput& input, const CameraDebugFrame& frame, float seconds
+    scene::FlyCamera& fly,
+    renderer::FrameInput& input,
+    const CameraDebugFrame& frame,
+    float seconds,
+    const scene::Vec3* gravity_centre
 ) {
     // A suspended window must not jump the free camera on resuming.
     auto controls = frame.controls;
 
     controls.normalise_movement = true;
-    fly.update(controls, seconds);
+    if (gravity_centre) {
+        fly.update_on_sphere(controls, seconds, *gravity_centre);
+    } else {
+        fly.use_world_up();
+        fly.update(controls, seconds);
+    }
     input.camera.view = fly.view();
     input.camera.position = fly.position;
 }
@@ -402,7 +403,12 @@ void face_hero(
 }
 
 // Changes only the submitted camera snapshot, keeping game memory and the UI thread untouched.
-void DebugCamera::apply(renderer::FrameInput& input, const CameraDebugFrame& frame, int level) {
+void DebugCamera::apply(
+    renderer::FrameInput& input,
+    const CameraDebugFrame& frame,
+    int level,
+    const std::optional<scene::Vec3>& gravity_centre
+) {
     // Level travel and explicit resets reseed free flight from the current game camera.
     if (level != m_level || frame.reset) {
         m_active = false;
@@ -430,14 +436,22 @@ void DebugCamera::apply(renderer::FrameInput& input, const CameraDebugFrame& fra
             seed_flight(m_fly, input);
         }
 
-        place_flight(m_fly, frame, level, m_placement_serial);
+        const auto* placement =
+            frame.placement && frame.placement->level == level ? &*frame.placement : nullptr;
+        if (placement && placement->serial != m_placement_serial) {
+            place_flight(m_fly, *placement);
+            m_placement_serial = placement->serial;
+        }
         m_fly.speed = settings.speed;
-
-        // Photo mode moves the pose its own way and changes the lens; the freecam only flies.
         if (frame.photo) {
+            m_fly.use_world_up();
             apply_photo(input, frame, seconds);
         } else {
-            fly_freecam(m_fly, input, frame, seconds);
+            const bool follow_gravity = settings.follow_local_gravity
+                                        && settings.mode == CameraDebugMode::FreeLook
+                                        && (!placement || placement->follow_local_gravity);
+            const auto* centre = follow_gravity && gravity_centre ? &*gravity_centre : nullptr;
+            fly_freecam(m_fly, input, frame, seconds, centre);
         }
 
         input.camera.target.reset();

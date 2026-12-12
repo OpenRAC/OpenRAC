@@ -6,9 +6,9 @@
 // the shared cases are written back to.
 //
 // The shared cases (sdk/tests/manifests/cases.json) pin today's verdicts of parse_manifest and
-// valid_id, which the launcher's and the SDK's checks are held to as well: where the three disagree,
-// the file records each one's verdict and why. They are characterisation tests, so a refactor of any of
-// the three cannot move a rule unseen.
+// valid_id, which the launcher's and the SDK's checks are held to as well: where the three
+// disagree, the file records each one's verdict and why. They are characterisation tests, so a
+// refactor of any of the three cannot move a rule unseen.
 
 #include <cmath>
 #include <cstdio>
@@ -44,6 +44,7 @@ std::string manifest(
            + extra + "}";
 }
 
+// Returns a list candidate made from the manifest `text`, listed under `id`, else the manifest's.
 Candidate candidate(const std::string& text, const std::string& id = "") {
     Candidate c;
     std::string error;
@@ -53,25 +54,35 @@ Candidate candidate(const std::string& text, const std::string& id = "") {
     return c;
 }
 
+// Returns rac1's PAL disc on this platform, at interface 1.0.
 Target rac1_pal() {
     return {"rac1", "pal", platform_key(), 1, 0};
 }
 
+// Returns the plan for `list` on `target`, with every mod's files there.
 std::vector<Decision> plan_all(
     const std::vector<Candidate>& list, const Target& target = rac1_pal()
 ) {
     return plan(list, target, [](const std::string&, const std::string&) { return true; });
 }
 
+// Returns `text` as a version; one that does not parse reads as the default version.
+Version version_of(std::string_view text) {
+    const auto parsed = parse_version(text);
+
+    return parsed ? *parsed : Version{};
+}
+
+// Versions parse and order as semantic versions do, and ids are lower case words joined by one -.
 void versions() {
     CHECK(parse_version("1.2.3").has_value());
     CHECK(!parse_version("1.2").has_value());
     CHECK(!parse_version("1.02.3").has_value());
     CHECK(!parse_version("1.2.3-").has_value());
-    CHECK(compare(*parse_version("1.2.3"), *parse_version("1.10.0")) < 0);
-    CHECK(compare(*parse_version("2.0.0"), *parse_version("1.99.99")) > 0);
-    CHECK(compare(*parse_version("1.0.0-beta"), *parse_version("1.0.0")) < 0);
-    CHECK(compare(*parse_version("1.0.0"), *parse_version("1.0.0")) == 0);
+    CHECK(compare(version_of("1.2.3"), version_of("1.10.0")) < 0);
+    CHECK(compare(version_of("2.0.0"), version_of("1.99.99")) > 0);
+    CHECK(compare(version_of("1.0.0-beta"), version_of("1.0.0")) < 0);
+    CHECK(compare(version_of("1.0.0"), version_of("1.0.0")) == 0);
     CHECK(valid_id("lock-strafe"));
     CHECK(!valid_id("Lock-Strafe"));
     CHECK(!valid_id("lock--strafe"));
@@ -79,7 +90,8 @@ void versions() {
     CHECK(!valid_id("../x"));
 }
 
-void manifests() {
+// A full manifest reads into its fields.
+void a_full_manifest_reads() {
     Manifest m;
     std::string error;
     CHECK(parse_manifest(
@@ -110,6 +122,12 @@ void manifests() {
     CHECK(m.requirements.size() == 1 && m.requirements[0].op == ">=");
     CHECK(m.conflicts.size() == 1 && m.conflicts[0].reason == "both take L2");
     CHECK(m.load_after.size() == 1);
+}
+
+// A manifest that breaks a rule is refused, with the reason where the player sees one.
+void bad_manifests_are_refused() {
+    Manifest m;
+    std::string error;
 
     // Refused: a data pack, a newer format, a bad id, a plugin without "api", a bad default, a
     // path out of the mod, an unknown platform, an http homepage.
@@ -165,6 +183,13 @@ void manifests() {
     CHECK(!parse_manifest(manifest("a", "1.0.0", "", "1"), m, error));
 }
 
+// A full manifest reads into its fields, and a manifest that breaks a rule is refused.
+void manifests() {
+    a_full_manifest_reads();
+    bad_manifests_are_refused();
+}
+
+// Each setting type reads with its range and default, and a missing value takes the default.
 void settings() {
     Manifest m;
     std::string error;
@@ -203,8 +228,8 @@ void settings() {
     CHECK(defaults.at("mode").s == "lock" && defaults.at("count").i == 3 && notes.empty());
 }
 
-// Key bindings (interface 1.2): names of openrac/keys.h, at most `binds` of them, none twice.
-void keybinds() {
+// A keybind's binds read as a list of names, with no repeat and no more than its count.
+void keybind_lists_read() {
     std::string out;
     CHECK(parse_binds("KeyW", 2, out) && out == "KeyW");
     CHECK(parse_binds("KeyW, ArrowUp", 2, out) && out == "KeyW,ArrowUp");
@@ -214,6 +239,11 @@ void keybinds() {
     CHECK(!parse_binds("KeyW,KeyA,KeyS", 2, out));  // three
     CHECK(!parse_binds("KeyW,KeyA", 1, out));       // over its "binds"
     CHECK(!parse_binds("W", 2, out));               // not a name of the table
+}
+
+// Keybind settings read with their binds, bad ones are refused, and a player's binds are
+// normalized or, when there are too many, replaced by the default.
+void keybind_settings_read() {
     Manifest m;
     std::string error;
     CHECK(parse_manifest(
@@ -267,6 +297,13 @@ void keybinds() {
     CHECK(notes.size() == 1);
 }
 
+// Key bindings (interface 1.2): names of openrac/keys.h, at most `binds` of them, none twice.
+void keybinds() {
+    keybind_lists_read();
+    keybind_settings_read();
+}
+
+// Presets read when each value is one its setting takes, and are refused otherwise.
 void presets() {
     // A preset fills settings of any type; each value must be one its setting takes.
     const std::string settings = R"(, "settings": [
@@ -321,6 +358,7 @@ void presets() {
     CHECK(!with(R"({"x": 1})"));
 }
 
+// A setting's section heading and description are read.
 void sections() {
     // A setting's heading and line under its name are kept; a heading that is not text is refused.
     Manifest m;
@@ -355,6 +393,44 @@ void sections() {
     ));
 }
 
+// Compares and writes the values of the speed, switch and keybind settings of preset_helpers'
+// manifest `m`: keybinds by their binds in order, numbers exactly, JSON escaped and read back.
+void preset_values_compare_and_write(const Manifest& m) {
+    const Setting& speed = m.settings[0];
+    const Setting& trace = m.settings[1];
+    const Setting& jump = m.settings[2];
+    std::string error;
+
+    // The same value: keybinds by their binds in order, numbers exactly.
+    SettingValue a = jump.fallback;
+    SettingValue b = jump.fallback;
+    b.s = "Space";
+    CHECK(same_value(jump, a, b));
+    b.s = "Space,KeyJ";
+    CHECK(!same_value(jump, a, b));
+    a.s = "KeyJ,Space";
+    CHECK(!same_value(jump, a, b));  // the order is the player's
+    const SettingValue x = speed.fallback;
+    SettingValue y = speed.fallback;
+    y.f = 0.5000001;
+    CHECK(!same_value(speed, x, y));
+    // As JSON: a switch, numbers, text escaped.
+    CHECK(setting_literal(trace, trace.fallback) == "false");
+    CHECK(setting_literal(speed, speed.fallback) == "0.5");
+    SettingValue weird = jump.fallback;
+    weird.s = "a\"b\\c\n";
+    CHECK(setting_literal(jump, weird) == R"("a\"b\\c\u000a")");
+    SettingValue nan = speed.fallback;
+    nan.f = std::nan("");
+    CHECK(setting_literal(speed, nan) == "0");
+    // Read back, a literal is the value it came from.
+    json::Value v;
+    SettingValue back_again;
+    CHECK(json::parse(setting_literal(speed, preset_value(speed, &m.presets[0])), v, error));
+    CHECK(setting_value(speed, v, back_again) && back_again.f == 1.0);
+}
+
+// The menu's preset helpers apply, compare, cover and write presets as the launcher does.
 void preset_helpers() {
     // The port's menu applies and lights the presets as the launcher does (lib/presets.ts).
     Manifest m;
@@ -384,42 +460,18 @@ void preset_helpers() {
     // A step and a group are read where they are what the launcher reads, else left out.
     CHECK(speed.step && *speed.step == 0.05 && !trace.step && jump.group == "play");
     CHECK(!back.step && back.group.empty());
-    // Covered: every keybind and each setting a preset names; a Trace switch no preset names is not.
+    // Covered: every keybind and each setting a preset names; a Trace switch no preset names is
+    // not.
     CHECK(preset_covers(speed, m.presets) && preset_covers(jump, m.presets));
     CHECK(!preset_covers(trace, m.presets));
     // A preset's own value, else the default; null is the defaults.
     CHECK(preset_value(speed, &m.presets[0]).f == 1.0);
     CHECK(preset_value(jump, &m.presets[0]).s == "Space");
     CHECK(preset_value(speed, nullptr).f == 0.5);
-    // The same value: keybinds by their binds in order, numbers exactly.
-    SettingValue a = jump.fallback;
-    SettingValue b = jump.fallback;
-    b.s = "Space";
-    CHECK(same_value(jump, a, b));
-    b.s = "Space,KeyJ";
-    CHECK(!same_value(jump, a, b));
-    a.s = "KeyJ,Space";
-    CHECK(!same_value(jump, a, b));  // the order is the player's
-    SettingValue x = speed.fallback;
-    SettingValue y = speed.fallback;
-    y.f = 0.5000001;
-    CHECK(!same_value(speed, x, y));
-    // As JSON: a switch, numbers, text escaped.
-    CHECK(setting_literal(trace, trace.fallback) == "false");
-    CHECK(setting_literal(speed, speed.fallback) == "0.5");
-    SettingValue weird = jump.fallback;
-    weird.s = "a\"b\\c\n";
-    CHECK(setting_literal(jump, weird) == R"("a\"b\\c\u000a")");
-    SettingValue nan = speed.fallback;
-    nan.f = std::nan("");
-    CHECK(setting_literal(speed, nan) == "0");
-    // Read back, a literal is the value it came from.
-    json::Value v;
-    SettingValue back_again;
-    CHECK(json::parse(setting_literal(speed, preset_value(speed, &m.presets[0])), v, error));
-    CHECK(setting_value(speed, v, back_again) && back_again.f == 1.0);
+    preset_values_compare_and_write(m);
 }
 
+// The launcher's list reads each mod once, the first entry counting, and refuses a bad list.
 void lists() {
     std::vector<ListEntry> list;
     std::string error;
@@ -434,114 +486,134 @@ void lists() {
     CHECK(!parse_list("not json", list, error));
 }
 
-void checks() {
+// A mod loads only on its game, disc, interface and platform, with its files and folder right.
+void checks_game_disc_interface_and_platform() {
     // Game, disc, interface version, platform.
-    {
-        auto d = plan_all({candidate(manifest("a"))});
-        CHECK(d.size() == 1 && d[0].load);
-        Target ntsc = rac1_pal();
-        ntsc.version = "ntsc";
-        CHECK(plan_all({candidate(manifest("a"))}, ntsc)[0].load);
-        Target other = rac1_pal();
-        other.version = "jp";
-        d = plan_all({candidate(manifest("a"))}, other);
-        CHECK(!d[0].load && d[0].reason.find("not for this disc") != std::string::npos);
-        Target rac2 = rac1_pal();
-        rac2.game = "rac2";
-        CHECK(!plan_all({candidate(manifest("a"))}, rac2)[0].load);
-        rac2.version = "ntsc";
-        const std::string rac2_native =
-            R"({"format": 2, "id": "callback", "name": "Callback", "version": "1.0.0", "api": "1.0", "games": {"rac2": ["ntsc"]}, "hooks": [], "plugin": {")"
-            + std::string(platform_key()) + R"(": "lib/callback"}})";
-        CHECK(
-            plan_all({candidate(rac2_native)}, rac2)[0].load
-        );  // native callbacks need no game hook catalogue or script binding
-        d = plan_all({candidate(manifest("a", "1.0.0", "", "2.0"))});
-        CHECK(!d[0].load && d[0].reason.find("needs interface 2.0") != std::string::npos);
-        d = plan_all({candidate(manifest("a", "1.0.0", "", "1.3"))});
-        CHECK(!d[0].load && d[0].reason.find("update OpenRAC") != std::string::npos);
-        Target newer = rac1_pal();
-        newer.api_minor = 4;
-        CHECK(plan_all({candidate(manifest("a", "1.0.0", "", "1.3"))}, newer)[0].load);
-        Target amiga = rac1_pal();
-        amiga.platform = "amiga-68k";
-        d = plan_all({candidate(manifest("a"))}, amiga);
-        CHECK(!d[0].load && d[0].reason.find("no library for this system") != std::string::npos);
-        d = plan(
-            {candidate(manifest("a"))}, rac1_pal(), [](const std::string&, const std::string&) {
-                return false;
-            }
-        );
-        CHECK(!d[0].load && d[0].reason.find("missing") != std::string::npos);
-        d = plan_all({candidate(manifest("a"), "b")});
-        CHECK(!d[0].load && d[0].reason.find("folder") != std::string::npos);
-        Candidate broken;
-        broken.entry.id = "c";
-        broken.manifest_error = "its openrac-mod.json: bad";
-        d = plan_all({broken});
-        CHECK(!d[0].load && d[0].reason == "its openrac-mod.json: bad");
-    }
-    // Requirements: on, earlier in the list, of a version that satisfies.
-    {
-        const auto base = candidate(manifest("base", "1.2.0"));
-        const auto user = candidate(
-            manifest("user", "1.0.0", R"(, "requires": [{"id": "base", "version": ">=1.1.0"}])")
-        );
-        auto d = plan_all({base, user});
-        CHECK(d[0].load && d[1].load);
-        d = plan_all({user, base});
-        CHECK(!d[0].load && d[0].reason.find("before it") != std::string::npos && d[1].load);
-        d = plan_all({user});
-        CHECK(!d[0].load && d[0].reason.find("needs mod base") != std::string::npos);
-        const auto old = candidate(manifest("base", "1.0.0"));
-        d = plan_all({old, user});
-        CHECK(!d[1].load && d[1].reason.find(">=1.1.0") != std::string::npos);
-        const auto exact = candidate(
-            manifest("user", "1.0.0", R"(, "requires": [{"id": "base", "version": "=1.2.0"}])")
-        );
-        CHECK(plan_all({base, exact})[1].load);
-        // A requirement refused for its own reasons takes its dependants with it.
-        auto refused = candidate(manifest("base", "1.2.0", "", "2.0"));
-        d = plan_all({refused, user});
-        CHECK(!d[0].load && !d[1].load);
-    }
-    // Conflicts, from either side; the later one is refused.
-    {
-        const auto a = candidate(
-            manifest("a", "1.0.0", R"(, "conflicts": [{"id": "b", "reason": "both take L2"}])")
-        );
-        const auto b = candidate(manifest("b"));
-        auto d = plan_all({a, b});
-        CHECK(d[0].load && !d[1].load && d[1].reason == "conflicts with mod a: both take L2");
-        d = plan_all({b, a});
-        CHECK(
-            d[0].load && !d[1].load && d[1].reason.find("conflicts with mod b") != std::string::npos
-        );
-        // A conflicting mod that is itself refused conflicts with nothing.
-        auto a_refused =
-            candidate(manifest("a", "1.0.0", R"(, "conflicts": [{"id": "b"}])", "9.0"));
-        d = plan_all({a_refused, b});
-        CHECK(!d[0].load && d[1].load);
-    }
-    // Load hints are warnings only.
-    {
-        const auto x = candidate(manifest("x", "1.0.0", R"(, "load": {"after": ["y"]})"));
-        const auto y = candidate(manifest("y"));
-        auto d = plan_all({x, y});
-        CHECK(d[0].load && d[0].warnings.size() == 1 && d[1].load);
-        d = plan_all({y, x});
-        CHECK(d[1].load && d[1].warnings.empty());
-    }
+    auto d = plan_all({candidate(manifest("a"))});
+    CHECK(d.size() == 1 && d[0].load);
+    Target ntsc = rac1_pal();
+    ntsc.version = "ntsc";
+    CHECK(plan_all({candidate(manifest("a"))}, ntsc)[0].load);
+    Target other = rac1_pal();
+    other.version = "jp";
+    d = plan_all({candidate(manifest("a"))}, other);
+    CHECK(!d[0].load && d[0].reason.find("not for this disc") != std::string::npos);
+    Target rac2 = rac1_pal();
+    rac2.game = "rac2";
+    CHECK(!plan_all({candidate(manifest("a"))}, rac2)[0].load);
+    rac2.version = "ntsc";
+    const std::string rac2_native =
+        R"({"format": 2, "id": "callback", "name": "Callback", "version": "1.0.0", "api": "1.0", "games": {"rac2": ["ntsc"]}, "hooks": [], "plugin": {")"
+        + std::string(platform_key()) + R"(": "lib/callback"}})";
+    CHECK(
+        plan_all({candidate(rac2_native)}, rac2)[0].load
+    );  // native callbacks need no game hook catalogue or script binding
+    d = plan_all({candidate(manifest("a", "1.0.0", "", "2.0"))});
+    CHECK(!d[0].load && d[0].reason.find("needs interface 2.0") != std::string::npos);
+    d = plan_all({candidate(manifest("a", "1.0.0", "", "1.3"))});
+    CHECK(!d[0].load && d[0].reason.find("update OpenRAC") != std::string::npos);
+    Target newer = rac1_pal();
+    newer.api_minor = 4;
+    CHECK(plan_all({candidate(manifest("a", "1.0.0", "", "1.3"))}, newer)[0].load);
+    Target amiga = rac1_pal();
+    amiga.platform = "amiga-68k";
+    d = plan_all({candidate(manifest("a"))}, amiga);
+    CHECK(!d[0].load && d[0].reason.find("no library for this system") != std::string::npos);
+    d = plan({candidate(manifest("a"))}, rac1_pal(), [](const std::string&, const std::string&) {
+        return false;
+    });
+    CHECK(!d[0].load && d[0].reason.find("missing") != std::string::npos);
+    d = plan_all({candidate(manifest("a"), "b")});
+    CHECK(!d[0].load && d[0].reason.find("folder") != std::string::npos);
+    Candidate broken;
+    broken.entry.id = "c";
+    broken.manifest_error = "its openrac-mod.json: bad";
+    d = plan_all({broken});
+    CHECK(!d[0].load && d[0].reason == "its openrac-mod.json: bad");
 }
 
-// Script mods (MODS.md, section 11): "type": "script", their "scripts", interface 1.1, no library.
-void scripts() {
-    auto script = [](const std::string& extra, const std::string& api = "1.1") {
-        return R"({"format": 2, "id": "s", "name": "S", "version": "1.0.0", "type": "script", "api": ")"
-               + api + R"(", "games": {"rac1": ["pal"]})" + extra + "}";
-    };
+// A mod loads only after the mods it requires, at a version that satisfies, and not without them.
+void checks_requirements() {
+    // Requirements: on, earlier in the list, of a version that satisfies.
+    const auto base = candidate(manifest("base", "1.2.0"));
+
+    const auto user = candidate(
+        manifest("user", "1.0.0", R"(, "requires": [{"id": "base", "version": ">=1.1.0"}])")
+    );
+    auto d = plan_all({base, user});
+
+    CHECK(d[0].load && d[1].load);
+    d = plan_all({user, base});
+    CHECK(!d[0].load && d[0].reason.find("before it") != std::string::npos && d[1].load);
+    d = plan_all({user});
+    CHECK(!d[0].load && d[0].reason.find("needs mod base") != std::string::npos);
+    const auto old = candidate(manifest("base", "1.0.0"));
+
+    d = plan_all({old, user});
+    CHECK(!d[1].load && d[1].reason.find(">=1.1.0") != std::string::npos);
+    const auto exact = candidate(
+        manifest("user", "1.0.0", R"(, "requires": [{"id": "base", "version": "=1.2.0"}])")
+    );
+    CHECK(plan_all({base, exact})[1].load);
+    // A requirement refused for its own reasons takes its dependants with it.
+    auto refused = candidate(manifest("base", "1.2.0", "", "2.0"));
+
+    d = plan_all({refused, user});
+    CHECK(!d[0].load && !d[1].load);
+}
+
+// Of two conflicting mods the later one is refused, unless the other is refused itself.
+void checks_conflicts() {
+    // Conflicts, from either side; the later one is refused.
+    const auto a = candidate(
+        manifest("a", "1.0.0", R"(, "conflicts": [{"id": "b", "reason": "both take L2"}])")
+    );
+    const auto b = candidate(manifest("b"));
+    auto d = plan_all({a, b});
+
+    CHECK(d[0].load && !d[1].load && d[1].reason == "conflicts with mod a: both take L2");
+    d = plan_all({b, a});
+    CHECK(d[0].load && !d[1].load && d[1].reason.find("conflicts with mod b") != std::string::npos);
+    // A conflicting mod that is itself refused conflicts with nothing.
+    auto a_refused = candidate(manifest("a", "1.0.0", R"(, "conflicts": [{"id": "b"}])", "9.0"));
+
+    d = plan_all({a_refused, b});
+    CHECK(!d[0].load && d[1].load);
+}
+
+// Load hints give warnings only; they refuse nothing.
+void checks_load_hints() {
+    // Load hints are warnings only.
+    const auto x = candidate(manifest("x", "1.0.0", R"(, "load": {"after": ["y"]})"));
+    const auto y = candidate(manifest("y"));
+    auto d = plan_all({x, y});
+
+    CHECK(d[0].load && d[0].warnings.size() == 1 && d[1].load);
+    d = plan_all({y, x});
+    CHECK(d[1].load && d[1].warnings.empty());
+}
+
+// The plan loads or refuses each mod by its game, disc, interface, platform, requirements and
+// conflicts.
+void checks() {
+    checks_game_disc_interface_and_platform();
+    checks_requirements();
+    checks_conflicts();
+    checks_load_hints();
+}
+
+// Returns a script mod's manifest for rac1's PAL disc at interface `api`; `extra` adds fields.
+std::string script(const std::string& extra, const std::string& api = "1.1") {
+    return R"({"format": 2, "id": "s", "name": "S", "version": "1.0.0", "type": "script", "api": ")"
+           + api + R"(", "games": {"rac1": ["pal"]})" + extra + "}";
+}
+
+// A script mod's manifest reads its scripts, and one with bad scripts, a library or the wrong
+// interface is refused; script paths stay inside the mod.
+void script_manifests_read() {
     Manifest m;
     std::string error;
+
     CHECK(parse_manifest(script(R"(, "scripts": ["main.luau", "more/other.luau"])"), m, error));
     CHECK(
         m.script && m.scripts.size() == 2 && m.scripts[1] == "more/other.luau" && m.plugin.empty()
@@ -577,13 +649,19 @@ void scripts() {
         !script_path("lib/./util.luau") && !script_path("lib//util.luau")
         && !script_path("c:/x.luau")
     );
+}
 
-    // The plan: a port with scripts loads it when its files are there; one without refuses it; a port
-    // of interface 1.0 refuses it for its version.
+// The plan: a port with scripts loads a script mod when its files are there, and refuses it
+// otherwise.
+void script_mods_are_planned() {
+    // The plan: a port with scripts loads it when its files are there; one without refuses it; a
+    // port of interface 1.0 refuses it for its version.
     Target with = rac1_pal();
+
     with.api_minor = 1;
     with.scripts = true;
     const Candidate c = candidate(script(R"(, "scripts": ["main.luau"])"));
+
     CHECK(c.has_manifest);
     auto d = plan({c}, with, [](const std::string&, const std::string& path) {
         return path == "main.luau";
@@ -592,15 +670,24 @@ void scripts() {
     d = plan({c}, with, [](const std::string&, const std::string&) { return false; });
     CHECK(!d[0].load && d[0].reason.find("main.luau is missing") != std::string::npos);
     Target without = with;
+
     without.scripts = false;
     d = plan_all({c}, without);
     CHECK(!d[0].load && d[0].reason.find("runs no scripts") != std::string::npos);
     Target old = with;
+
     old.api_minor = 0;
     d = plan_all({c}, old);
     CHECK(!d[0].load && d[0].reason.find("update OpenRAC") != std::string::npos);
 }
 
+// Script mods (MODS.md, section 11): "type": "script", their "scripts", interface 1.1, no library.
+void scripts() {
+    script_manifests_read();
+    script_mods_are_planned();
+}
+
+// This build's platform key is one of the keys a manifest can name.
 void platform() {
     const std::string p = platform_key();
 
@@ -622,10 +709,12 @@ std::filesystem::path shared_cases_path() {
 // Returns `text` as a JSON string: the quote, the backslash and the control characters escaped, the
 // other bytes as they are (UTF-8).
 std::string json_string(std::string_view text) {
-    // JSON's control characters are the bytes below a space, which a string may not hold (documented).
+    // JSON's control characters are the bytes below a space, which a string may not hold
+    // (documented).
     constexpr unsigned char kFirstPrintable = 0x20;
     std::string out = "\"";
 
+    // Each byte is copied, escaped where JSON asks for it.
     for (const char c : text) {
         const auto byte = static_cast<unsigned char>(c);
 
@@ -651,6 +740,7 @@ std::string json_text(const json::Value& v) {
     // A container's items and members are joined by commas, with no space.
     std::string out;
 
+    // Each JSON type has its own form.
     switch (v.type()) {
         case json::Value::Type::Null:  // the literal null
             return "null";
@@ -661,12 +751,14 @@ std::string json_text(const json::Value& v) {
         case json::Value::Type::String:  // quoted and escaped
             return json_string(v.string());
         case json::Value::Type::Array:  // each item in turn
+            // Each item after the first is joined by a comma.
             for (const json::Value& item : v.items()) {
                 out += (out.empty() ? "" : ",") + json_text(item);
             }
 
             return "[" + out + "]";
         case json::Value::Type::Object:  // each member in key order
+            // Each member after the first is joined by a comma.
             for (const auto& [key, member] : v.members()) {
                 out += (out.empty() ? "" : ",") + json_string(key) + ":" + json_text(member);
             }
@@ -708,6 +800,7 @@ void test_shared_ids_keep_their_verdicts() {
     // A list that is missing reads as empty and would check nothing.
     CHECK(!cases["ids"].items().empty());
 
+    // Each id case is checked against the port's verdict.
     for (const json::Value& c : cases["ids"].items()) {
         const bool valid = valid_id(c["id"].string());
 
@@ -732,6 +825,7 @@ void test_shared_manifests_keep_their_verdicts() {
     // A list that is missing reads as empty and would check nothing.
     CHECK(!cases["manifests"].items().empty());
 
+    // Each manifest case is written back to JSON and parsed by the port.
     for (const json::Value& c : cases["manifests"].items()) {
         Manifest m;
         std::string error;
@@ -766,6 +860,8 @@ void assets() {
     );
     CHECK(parse_manifest(manifest("a", "1.0.0", R"(, "assets": "data/levels")"), m, error));
 
+    // Each of these is empty, leaves the mod, is absolute, uses a backslash or a drive, has an
+    // empty part, or is not text, so each is refused.
     for (const char* bad :
          {R"("")", R"("../up")", R"("/abs")", R"("a\\b")", R"("c:/x")", R"("a//b")", "1"}) {
         CHECK(
@@ -775,38 +871,42 @@ void assets() {
     }
 }
 
-// What a mod and a setting are to a party (interface 1.14): gameplay and shared unless they say.
-void party() {
-    const auto of = [](const std::string& fields) {
-        return R"({"format": 2, "id": "a", "name": "A", "version": "1.0.0", "games": {"rac1": ["pal"]},)"
-               + fields + "}";
-    };
+// Returns a mod's manifest for rac1's PAL disc with `fields` after its own.
+std::string party_manifest(const std::string& fields) {
+    return R"({"format": 2, "id": "a", "name": "A", "version": "1.0.0", "games": {"rac1": ["pal"]},)"
+           + fields + "}";
+}
+
+// A mod is gameplay to a party unless it says input, cosmetic or solo; a setting is shared unless
+// it says own or host; another word is refused.
+void party_kinds_read() {
     Manifest m;
     std::string error;
     CHECK(
-        parse_manifest(of(R"("settings": [])"), m, error) && m.party == OPENRAC_PARTY_MOD_GAMEPLAY
+        parse_manifest(party_manifest(R"("settings": [])"), m, error)
+        && m.party == OPENRAC_PARTY_MOD_GAMEPLAY
     );
     Manifest input;
     CHECK(
-        parse_manifest(of(R"("multiplayer": "input")"), input, error)
+        parse_manifest(party_manifest(R"("multiplayer": "input")"), input, error)
         && input.party == OPENRAC_PARTY_MOD_INPUT
     );
     Manifest cosmetic;
     CHECK(
-        parse_manifest(of(R"("multiplayer": "cosmetic")"), cosmetic, error)
+        parse_manifest(party_manifest(R"("multiplayer": "cosmetic")"), cosmetic, error)
         && cosmetic.party == OPENRAC_PARTY_MOD_COSMETIC
     );
     Manifest solo;
     CHECK(
-        parse_manifest(of(R"("multiplayer": "solo")"), solo, error)
+        parse_manifest(party_manifest(R"("multiplayer": "solo")"), solo, error)
         && solo.party == OPENRAC_PARTY_MOD_SOLO
     );
     Manifest bad;
-    CHECK(!parse_manifest(of(R"("multiplayer": "party")"), bad, error));
+    CHECK(!parse_manifest(party_manifest(R"("multiplayer": "party")"), bad, error));
     CHECK(error.find("multiplayer") != std::string::npos);
     Manifest settings;
     CHECK(parse_manifest(
-        of(R"("settings": [
+        party_manifest(R"("settings": [
         {"key": "a", "name": "A", "type": "bool", "default": false},
         {"key": "b", "name": "B", "type": "string", "default": "", "multiplayer": "own"},
         {"key": "c", "name": "C", "type": "string", "default": "", "multiplayer": "host"}])"),
@@ -818,17 +918,22 @@ void party() {
     CHECK(settings.settings[2].party == OPENRAC_PARTY_SETTING_HOST);
     Manifest bad_setting;
     CHECK(!parse_manifest(
-        of(R"("settings": [
+        party_manifest(R"("settings": [
         {"key": "a", "name": "A", "type": "bool", "default": false, "multiplayer": "mine"}])"),
         bad_setting,
         error
     ));
+}
+
+// Keys and the player's name are each player's own unless the manifest says otherwise.
+void party_own_settings() {
+    std::string error;
 
     // A key and the player's name are each player's own unless the manifest says otherwise: a mod
     // code leaves them out, so a party must not compare them.
     Manifest own;
     CHECK(parse_manifest(
-        of(R"("settings": [
+        party_manifest(R"("settings": [
         {"key": "jump", "name": "Jump", "type": "keybind", "default": "KeyA"},
         {"key": "who", "name": "Who", "type": "string", "default": "${player_name}"},
         {"key": "pinned", "name": "Pinned", "type": "keybind", "default": "KeyA", "multiplayer": "host"},
@@ -840,6 +945,12 @@ void party() {
     CHECK(own.settings[1].party == OPENRAC_PARTY_SETTING_OWN);
     CHECK(own.settings[2].party == OPENRAC_PARTY_SETTING_HOST);
     CHECK(own.settings[3].party == OPENRAC_PARTY_SETTING_SHARED);
+}
+
+// What a mod and a setting are to a party (interface 1.14): gameplay and shared unless they say.
+void party() {
+    party_kinds_read();
+    party_own_settings();
 }
 
 // A mod for several games (openrac-mods docs/MULTI_GAME.md): it loads in each game it names, and a
@@ -896,8 +1007,8 @@ namespace {
 
 // One refusal: a document and the error it gets.
 struct Refusal {
-    std::string text;
-    std::string error;
+    std::string text;   // The document.
+    std::string error;  // The error it gets.
 };
 
 // Returns parse_manifest's error for `text`, or "accepted" when it reads.
@@ -982,28 +1093,28 @@ void test_top_level_refusals_keep_their_texts() {
 // A library map and its interface: the platform words, a path inside the mod, "api" as two plain
 // numbers, and "api" required by a library.
 void test_plugin_and_api_refusals_keep_their_texts() {
-    const std::string kPathError =
+    const std::string path_error =
         R"("plugin": linux-x86_64's library must be a path inside the mod, with /)";
-    const std::string kApiError = R"("api" is MAJOR.MINOR, as "1.0")";
+    const std::string api_error = R"("api" is MAJOR.MINOR, as "1.0")";
     check_refusals({
         {bare(R"(, "plugin": {})"), R"("plugin" must map platforms to libraries)"},
         {bare(R"(, "plugin": "a.so")"), R"("plugin" must map platforms to libraries)"},
         {bare(R"(, "plugin": {"amiga-68k": "a.so"})"), R"("plugin": unknown platform "amiga-68k")"},
-        {bare(R"(, "plugin": {"linux-x86_64": ""})"), kPathError},
-        {bare(R"(, "plugin": {"linux-x86_64": 3})"), kPathError},
-        {bare(R"(, "plugin": {"linux-x86_64": "/a.so"})"), kPathError},
-        {bare(R"(, "plugin": {"linux-x86_64": "lib\\a.so"})"), kPathError},
+        {bare(R"(, "plugin": {"linux-x86_64": ""})"), path_error},
+        {bare(R"(, "plugin": {"linux-x86_64": 3})"), path_error},
+        {bare(R"(, "plugin": {"linux-x86_64": "/a.so"})"), path_error},
+        {bare(R"(, "plugin": {"linux-x86_64": "lib\\a.so"})"), path_error},
         // Pinned as found: two dots anywhere in the path refuse it, inside a name too.
-        {bare(R"(, "plugin": {"linux-x86_64": "lib/a..b.so"})"), kPathError},
+        {bare(R"(, "plugin": {"linux-x86_64": "lib/a..b.so"})"), path_error},
         {bare(R"(, "plugin": {"linux-x86_64": "a.so"})"),
          R"(a mod with a "plugin" must say which "api" it was built for)"},
-        {bare(R"(, "api": "1")"), kApiError},
-        {bare(R"(, "api": 1.0)"), kApiError},
-        {bare(R"(, "api": "01.0")"), kApiError},
-        {bare(R"(, "api": "1.00")"), kApiError},
-        {bare(R"(, "api": "1.-1")"), kApiError},
-        {bare(R"(, "api": "1.0.0")"), kApiError},
-        {bare(R"(, "api": "1234567890.0")"), kApiError},  // ten digits: over the nine an int holds
+        {bare(R"(, "api": "1")"), api_error},
+        {bare(R"(, "api": 1.0)"), api_error},
+        {bare(R"(, "api": "01.0")"), api_error},
+        {bare(R"(, "api": "1.00")"), api_error},
+        {bare(R"(, "api": "1.-1")"), api_error},
+        {bare(R"(, "api": "1.0.0")"), api_error},
+        {bare(R"(, "api": "1234567890.0")"), api_error},  // ten digits: over the nine an int holds
         // A manifest with neither library nor scripts reads; the plan refuses it.
         {bare(R"(, "api": "1.0")"), "accepted"},
     });
@@ -1028,7 +1139,8 @@ void test_script_refusals_keep_their_texts() {
          R"("scripts": "" must be a .luau file inside the mod, with /)"},
         {bare(R"(, "type": "script", "api": "1.1", "scripts": ["../m.luau"])"),
          R"("scripts": "../m.luau" must be a .luau file inside the mod, with /)"},
-        // Pinned as found: the 1.1 floor is checked on major 1 only, so 2.0 reads (the plan refuses it).
+        // Pinned as found: the 1.1 floor is checked on major 1 only, so 2.0 reads (the plan refuses
+        // it).
         {bare(R"(, "type": "script", "api": "2.0", "scripts": ["m.luau"])"), "accepted"},
         // A library without "api" is refused before "type" is read.
         {bare(R"(, "type": "script", "plugin": {"linux-x86_64": "a.so"})"),
@@ -1107,7 +1219,7 @@ void test_vulkan_declarations_follow_the_interface() {
     const auto native = [](const std::string& api, const std::string& extra) {
         return manifest("a", "1.0.0", extra, api);
     };
-    const std::string kQueueError =
+    const std::string queue_error =
         R"("vulkan_queue" must be a boolean on a native mod targeting interface 1.20 )"
         "or later";
     Manifest m;
@@ -1130,9 +1242,9 @@ void test_vulkan_declarations_follow_the_interface() {
          R"("vulkan_device" requires "vulkan_queue": true from interface 1.20)"},
         {native("1.20", R"(, "vulkan_device": true, "vulkan_queue": false)"),
          R"("vulkan_device" requires "vulkan_queue": true from interface 1.20)"},
-        {native("1.19", R"(, "vulkan_queue": true)"), kQueueError},
-        {native("1.20", R"(, "vulkan_queue": 1)"), kQueueError},
-        {bare(R"(, "api": "1.20", "vulkan_queue": false)"), kQueueError},
+        {native("1.19", R"(, "vulkan_queue": true)"), queue_error},
+        {native("1.20", R"(, "vulkan_queue": 1)"), queue_error},
+        {bare(R"(, "api": "1.20", "vulkan_queue": false)"), queue_error},
     });
 }
 
@@ -1230,11 +1342,11 @@ void test_preset_refusals_keep_their_texts() {
     const auto with = [&](const std::string& presets) {
         return manifest("a", "1.0.0", settings + R"(, "presets": )" + presets, "1.2");
     };
-    const std::string kShape = R"(each preset is {"id", "name", "values": {...}})";
+    const std::string shape_error = R"(each preset is {"id", "name", "values": {...}})";
     check_refusals({
         {with("{}"), R"("presets" must be a list)"},
-        {with("[3]"), kShape},
-        {with(R"([{"id": "x", "name": "X"}])"), kShape},
+        {with("[3]"), shape_error},
+        {with(R"([{"id": "x", "name": "X"}])"), shape_error},
         {with(R"([{"name": "X", "values": {}}])"), R"("id" must be a non-empty string)"},
         {with(R"([{"id": "x", "values": {}}])"), R"("name" must be a non-empty string)"},
         {with(R"([{"id": "X", "name": "X", "values": {}}])"),
@@ -1569,6 +1681,7 @@ void test_same_value_compares_each_type() {
 
 }  // namespace
 
+// Runs every test.
 int main() {
     versions();
     party();

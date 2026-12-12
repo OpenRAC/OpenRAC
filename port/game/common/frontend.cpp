@@ -894,6 +894,18 @@ void mobys_drawn(std::span<const std::uint8_t> ram, std::uint32_t first, int cou
     }
 }
 
+void world_hidden(std::span<const std::uint32_t> mobys) {
+    // Without a window there is no world to leave them out of.
+    if (!g) {
+        return;
+    }
+
+    // Each view of a split screen draws the world: the mobys any of them found hidden, in order for
+    // the world's pose to look up.
+    g->world_hidden.insert(g->world_hidden.end(), mobys.begin(), mobys.end());
+    std::sort(g->world_hidden.begin(), g->world_hidden.end());
+}
+
 void world_under_menu() {
     // Without a window there is nothing to note.
     if (g) {

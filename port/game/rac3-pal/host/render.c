@@ -300,15 +300,55 @@ static void mark_drawn_mobys(const Copy* c, gaddr first, int count) {
     }
 }
 
+/* The mobys of the whole list from `first` that MobyProc does not draw for their mode (bits 0x81),
+ * as it finds them now: the window leaves them out of the frame's world. The frame's moby draw
+ * (func_003886B0, the levels' func_L01_00402D28) calls a level's hooks around this pass, and
+ * Aquatos's hide the Hacker Skidd holds (class 0x1ADF) for the pass alone (func_L08_00407680,
+ * func_L08_004076E0): read at the frame's end, it showed behind his double in his scenes. */
+static void world_hidden(gaddr first) {
+    /* At most the 4096 records of 0x100 bytes mark_drawn_mobys walks. */
+    enum {
+        MOST = 4096,
+        SIZE = 0x100
+    };
+
+    static gaddr hidden[MOST];
+    int n = 0;
+
+    /* No list in the console's 32 MiB: nothing to report. */
+    if (first == 0 || first >= 0x02000000u) {
+        return;
+    }
+
+    /* Each record up to the list's end (state -1); a dead one (another negative state) is no moby.
+     * Its mode is the 16 bits at 0x34. */
+    for (gaddr m = first; m - first < (gaddr)SIZE * MOST; m += SIZE) {
+        const uint8_t* b = G(m);
+        const int8_t state = (int8_t)b[0x20];
+
+        /* The list's end. */
+        if (state == -1) {
+            break;
+        }
+
+        /* A live moby its mode hides. */
+        if (state >= 0 && (*(const uint16_t*)(b + 0x34) & 0x81) != 0) {
+            hidden[n++] = m;
+        }
+    }
+
+    openrac_frame_world_hidden(hidden, n);
+}
+
 /* MobyProc (func_002A4E68, hand-written): the moby list `a0`, `a2` mobys of it (-1 the whole
  * list, the world's draw). */
 static void moby_proc(const Copy* c, gaddr list, int count) {
     mark_drawn_mobys(c, list, count);
     anchor(c);
 
-    /* The whole list's pass (-1) is the world's draw, which places the world's mobys in the
-     * list. */
+    /* The whole list, the world's pass: what it hides, then where its mobys go. */
     if (count < 0) {
+        world_hidden(list);
         openrac_frame_world_mobys();
     }
 

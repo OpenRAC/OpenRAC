@@ -169,8 +169,8 @@ phase 3 package owns keeps its layout and comment changes only.
 | C-10 | game/common: `port/game/common/` (split, each part after an announced freeze) | C-09 | done | Lynder063 | |
 | C-11 | game/<id>: `port/game/<id>/` (host C and C++) | C-10 | in progress | Lynder063 | |
 | C-12 | viewer: `port/viewer/` | C-11 | done | Lynder063 | |
-| C-13 | extract: `port/extract/` | C-12 | in progress | Lynder063 | |
-| C-14 | tests: `port/tests/` | C-13 | in progress | Lynder063 | |
+| C-13 | extract: `port/extract/` | C-12 | done | Lynder063 | |
+| C-14 | tests: `port/tests/` | C-13 | done | Lynder063 | |
 
 ---
 
