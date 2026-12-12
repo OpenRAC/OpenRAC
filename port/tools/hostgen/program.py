@@ -419,10 +419,11 @@ class Program:
         # run time, openrac_relocate_level_data) and those other places, where no function is.
         taken = {(overlay, addr) for overlay, entries in tables.items() for addr, _ in entries}
         more = [(sym, (-1, addr)) for sym, addrs in sorted(self.boot_places.items()) for addr in addrs]
-        # A stub's places go to the spelling with C (Program.canonical): func_L00_005E77D0, the levels'
-        # copy of func_00473A88 whose C is func_L01_00591BD8, has a place in every level, and a moby's
-        # call through level 13's (0x00556808) found no function and crashed.
-        more += [(self.canonical(sym), place) for sym in spare for place in self.code_places(sym)]
+        # A translated spelling keeps its unclaimed places. A stub can use the canonical
+        # implementation at an unclaimed place, as with Deadlocked's level 13 call at 0x00556808.
+        for sym in spare:
+            target = sym if self.functions[sym].unit is not None else self.canonical(sym)
+            more.extend((target, place) for place in self.code_places(sym))
         for sym, place in more:
             f = self.functions.get(sym)
             if f is None or f.unit is None or prototype(f, self.typedefs) is None or place in taken:
