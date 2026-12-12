@@ -84,38 +84,218 @@ render::SceneSize test_size() {
     return size;
 }
 
-// Draws a scenario and returns synchronous or batched frames; empty if scene setup fails.
-Frames draw_run(const RunSetup& setup, const render::Scenario& scenario, std::string& error) {
-    const auto& level = setup.level;
-    const auto& size = setup.size;
-    const bool enhanced = setup.enhanced;
-    std::optional<render::SceneRenderer> fresh;
-
-    // Baselines use fresh scenes; registry runs can share setup across their scenarios.
-    if (!setup.reusable) {
-        fresh.emplace();
-
-        // A scene that cannot open leaves its reason in `error` and gives no frames.
-        if (!fresh->open(level, {kWidth, kHeight, 1, enhanced}, error)) {
-            return {};
-        }
+// Returns the scene a run draws with: the one `setup` lends, or `fresh` opened for it. Null when a
+// fresh scene cannot open; `error` says why.
+render::SceneRenderer* scene_for(
+    const RunSetup& setup, std::optional<render::SceneRenderer>& fresh, std::string& error
+) {
+    // Registry runs can share setup across their scenarios.
+    if (setup.reusable) {
+        return setup.reusable;
     }
 
-    auto& scene = setup.reusable ? *setup.reusable : *fresh;
+    // Baselines use fresh scenes.
+    render::SceneRenderer& scene = fresh.emplace();
 
+    // A scene that cannot open leaves its reason in `error` and gives no frames.
+    if (!scene.open(setup.level, {kWidth, kHeight, 1, setup.enhanced}, error)) {
+        return nullptr;
+    }
+
+    return &scene;
+}
+
+// Returns picture `index` of `scenario` along `walk`: its camera and mobys, made from the scene's
+// size.
+openrac::test::FixtureFrame made_frame(
+    const RunSetup& setup,
+    const render::Scenario& scenario,
+    const render::Walk& walk,
+    std::uint64_t index
+) {
+    const auto aspect = static_cast<float>(kWidth) / static_cast<float>(kHeight);
+    const double ticks = static_cast<double>(kFrames) / static_cast<double>(scenario.between + 1);
+    const render::Picture shown = render::picture(index, scenario.between);
+    const double tick = static_cast<double>(shown.tick - 1) + shown.alpha;
+    openrac::test::FixtureFrame frame;
+
+    frame.mobys = render::mobys_at(setup.level, setup.size, shown);
+
+    // A churn scenario: mobys enter and leave at each tick (render_fixture.h, churned).
+    if (scenario.churn) {
+        frame.mobys = render::churned(std::move(frame.mobys), shown.tick);
+    }
+
+    frame.camera = render::camera_at(walk, scenario.camera, tick, ticks, aspect);
+
+    return frame;
+}
+
+// Draws picture `index` of a run into `scene`, first from another view at frame 4, with the
+// shadows at `quality`; an `enhanced` run reads the depth back after frame 3's depth pass.
+void draw_picture(
+    render::SceneRenderer& scene,
+    const openrac::test::FixtureFrame& frame,
+    std::uint64_t index,
+    openrac::renderer::ShadowQuality quality,
+    bool enhanced
+) {
+    // Another view in the same recording must not lend its visibility to this camera.
+    if (index == 4) {
+        auto other = frame.camera;
+
+        other.position[0] += 4000.0f;  // Outside the fixture's populated area.
+        other.view = openrac::renderer::look_along(other.position, {0, 0, -1}, {0, 1, 0});
+        scene.draw(other, frame.mobys, index, quality);
+    }
+
+    scene.draw(frame.camera, frame.mobys, index, quality, enhanced && index == 3);
+}
+
+// Returns the value of the first gauge called `name` in `measured`; none when it has no such gauge.
+std::optional<double> gauge_of(const openrac::stats::Frame& measured, std::string_view name) {
+    const auto found =
+        std::find_if(measured.gauges.begin(), measured.gauges.end(), [name](const auto& gauge) {
+            return gauge.first == name;
+        });
+
+    return found != measured.gauges.end() ? std::optional<double>(found->second) : std::nullopt;
+}
+
+// Checks one gauge of a frame: a shadow size gauge is its full size divided by `quality`'s
+// divisor; any other gauge passes.
+void check_shadow_size(
+    std::string_view name, double value, openrac::renderer::ShadowQuality quality
+) {
+    const int divisor = openrac::renderer::shadow_resolution_divisor(quality);
+    const int atlas_size = 3072 / divisor;  // The atlas's full size, 3072.
+    const int near_size = 2048 / divisor;   // The near sun cascade's full size, 2048.
+
+    // The atlas, the near sun cascade and the hero's shadow each have a full size.
+    if (name == "shadow atlas size") {
+        CHECK(value == atlas_size);
+    } else if (name == "sun shadow near size") {
+        CHECK(value == near_size);
+    } else if (name == "hero shadow size") {
+        CHECK(value == openrac::renderer::hero_shadow_resolution(quality));
+    }
+}
+
+// Checks that each shadow size gauge of `measured` is the full size divided by `quality`'s
+// divisor.
+void check_shadow_sizes(
+    const openrac::stats::Frame& measured, openrac::renderer::ShadowQuality quality
+) {
+    // Each gauge of the frame, in the order given.
+    for (const auto& gauge : measured.gauges) {
+        check_shadow_size(gauge.first, gauge.second, quality);
+    }
+}
+
+// Closes frame `index`'s stats record and checks its shadow gauges: the sizes for `quality`, and
+// the scroll active wherever the shared atlas is.
+void check_shadow_gauges(openrac::renderer::ShadowQuality quality, std::uint64_t index) {
+    openrac::stats::begin_frame(openrac::stats::FrameKind::Tick, index);
+    const auto* measured = openrac::stats::history(0);
+
+    CHECK(measured != nullptr);
+
+    // The gauges are read only when the frame has a stats record.
+    if (!measured) {
+        return;
+    }
+
+    const auto active = gauge_of(*measured, "shadow scroll active");
+    const auto atlas = gauge_of(*measured, "shadow atlas");
+
+    CHECK(atlas.has_value());
+    check_shadow_sizes(*measured, quality);
+
+    // The separate-target/CPU fallback deliberately bypasses the experiment.
+    if (atlas && *atlas == 1) {
+        CHECK(active && *active == 1);
+        const auto cascades = gauge_of(*measured, "shadow scroll active cascades");
+
+        CHECK(cascades && *cascades == 4);
+    } else {
+        CHECK(!active || *active == 0);
+    }
+}
+
+// Whether a run of `setup` checks the scrolling shadows: enhanced, with them switched on.
+bool checks_scroll(const RunSetup& setup) {
+    return setup.enhanced && openrac::env::flag(openrac::env::Var::ScrollingShadows);
+}
+
+// Returns the shadow quality picture `index` is drawn at. The scrolling fixture checks full-size
+// maps and both resize directions.
+openrac::renderer::ShadowQuality shadow_quality_of(bool check_scroll, std::uint64_t index) {
+    using openrac::renderer::ShadowQuality;
+
+    return check_scroll && (index == 0 || index == kFrames - 1) ? ShadowQuality::High
+                                                                : ShadowQuality::Medium;
+}
+
+// Returns picture `index` of `scenario`: the prepared one, or one made into `generated`.
+const openrac::test::FixtureFrame& frame_at(
+    const RunSetup& setup,
+    const render::Scenario& scenario,
+    const render::Walk& walk,
+    std::uint64_t index,
+    openrac::test::FixtureFrame& generated
+) {
+    // Prepared inputs hold every picture of every scenario.
+    if (setup.inputs) {
+        const auto scenario_index = static_cast<std::size_t>(
+            render::find_scenario(scenario.name) - render::kScenarios.data()
+        );
+
+        return (*setup.inputs)[scenario_index][index];
+    }
+
+    // Without prepared inputs the camera and mobys are made from the scene's size.
+    generated = made_frame(setup, scenario, walk, index);
+
+    return generated;
+}
+
+// Keeps picture `index` of a run: captured into `batch` on the GPU for a batched run, read back
+// into `frames` at once for a plain one. Then shows it.
+void keep_picture(
+    const RunSetup& setup,
+    render::SceneRenderer& scene,
+    openrac::test::RenderFrameBatch& batch,
+    Frames& frames,
+    std::uint64_t index
+) {
+    // A batched run captures on the GPU; a plain run reads each frame back at once.
+    if (setup.batched) {
+        CHECK(batch.capture(scene.framebuffer(), static_cast<int>(index)));
+    } else {
+        frames.push_back(scene.read_rgba());
+    }
+
+    openrac::vkgl::present();
+}
+
+// Draws a scenario and returns synchronous or batched frames; empty if scene setup fails.
+Frames draw_run(const RunSetup& setup, const render::Scenario& scenario, std::string& error) {
+    std::optional<render::SceneRenderer> fresh;
+
+    render::SceneRenderer* const scene = scene_for(setup, fresh, error);
     openrac::test::RenderFrameBatch local_batch;
     auto& batch = setup.snapshots ? *setup.snapshots : local_batch;
 
-    // A batched run needs room for every frame before the first is drawn.
-    if (setup.batched && !batch.create(kWidth, kHeight, static_cast<int>(kFrames), error)) {
+    // A scene that did not open gives no frames, and a batched run needs room for every frame
+    // before the first is drawn.
+    if (!scene
+        || (setup.batched && !batch.create(kWidth, kHeight, static_cast<int>(kFrames), error))) {
         return {};
     }
 
-    const render::Walk walk = render::walk_over(level);
-    const auto aspect = static_cast<float>(kWidth) / static_cast<float>(kHeight);
-    const double ticks = static_cast<double>(kFrames) / static_cast<double>(scenario.between + 1);
+    const render::Walk walk = render::walk_over(setup.level);
+    const bool check_scroll = checks_scroll(setup);
     Frames frames;
-    const bool check_scroll = enhanced && openrac::env::flag(openrac::env::Var::ScrollingShadows);
 
     // The scrolling-shadow check reads the frame's gauges, so stats are kept for the run.
     if (check_scroll) {
@@ -125,118 +305,25 @@ Frames draw_run(const RunSetup& setup, const render::Scenario& scenario, std::st
     // Each picture of the run, drawn, shown and read back.
     for (std::uint64_t index = 0; index < kFrames; ++index) {
         // Halfway, a level change.
-        if (scenario.reupload && index == kFrames / 2 && !scene.reupload(level, error)) {
+        if (scenario.reupload && index == kFrames / 2 && !scene->reupload(setup.level, error)) {
             return {};
         }
 
-        const render::Picture shown = render::picture(index, scenario.between);
-        const double tick = static_cast<double>(shown.tick - 1) + shown.alpha;
-
-        const auto scenario_index = static_cast<std::size_t>(
-            render::find_scenario(scenario.name) - render::kScenarios.data()
-        );
-        const openrac::test::FixtureFrame* prepared =
-            setup.inputs ? &(*setup.inputs)[scenario_index][index] : nullptr;
-        render::MobyFrame generated;
-
-        // Without prepared inputs the mobys are made from the scene's size.
-        if (!prepared) {
-            generated = render::mobys_at(level, size, shown);
-        }
-
-        // A churn scenario: mobys enter and leave at each tick (render_fixture.h, churned).
-        if (!prepared && scenario.churn) {
-            generated = render::churned(std::move(generated), shown.tick);
-        }
-
-        const auto& mobys = prepared ? prepared->mobys : generated;
+        openrac::test::FixtureFrame generated;
+        const auto& frame = frame_at(setup, scenario, walk, index, generated);
+        const auto shadow_quality = shadow_quality_of(check_scroll, index);
 
         // Each frame starts its own stats record for the gauges read after it.
         if (check_scroll) {
             openrac::stats::begin_frame(openrac::stats::FrameKind::Tick, index);
         }
 
-        // The scrolling fixture checks full-size maps and both resize directions.
-        using openrac::renderer::ShadowQuality;
-        const auto shadow_quality = check_scroll && (index == 0 || index == kFrames - 1)
-                                        ? ShadowQuality::High
-                                        : ShadowQuality::Medium;
-        const auto camera = prepared
-                                ? prepared->camera
-                                : render::camera_at(walk, scenario.camera, tick, ticks, aspect);
-
-        // Another view in the same recording must not lend its visibility to this camera.
-        if (index == 4) {
-            auto other = camera;
-
-            other.position[0] += 4000.0f;  // Outside the fixture's populated area.
-            other.view = openrac::renderer::look_along(other.position, {0, 0, -1}, {0, 1, 0});
-            scene.draw(other, mobys, index, shadow_quality);
-        }
-
-        scene.draw(camera, mobys, index, shadow_quality, enhanced && index == 3);
-
-        // A batched run captures on the GPU; a plain run reads each frame back at once.
-        if (setup.batched) {
-            CHECK(batch.capture(scene.framebuffer(), static_cast<int>(index)));
-        } else {
-            frames.push_back(scene.read_rgba());
-        }
-
-        openrac::vkgl::present();
+        draw_picture(*scene, frame, index, shadow_quality, setup.enhanced);
+        keep_picture(setup, *scene, batch, frames, index);
 
         // The shadow gauges of the frame shown must match the quality asked for.
         if (check_scroll) {
-            openrac::stats::begin_frame(openrac::stats::FrameKind::Tick, index);
-            const auto* measured = openrac::stats::history(0);
-
-            CHECK(measured != nullptr);
-
-            // The gauges are read only when the frame has a stats record.
-            if (measured) {
-                const auto active = std::find_if(
-                    measured->gauges.begin(), measured->gauges.end(), [](const auto& gauge) {
-                        return gauge.first == "shadow scroll active";
-                    }
-                );
-                const auto atlas = std::find_if(
-                    measured->gauges.begin(), measured->gauges.end(), [](const auto& gauge) {
-                        return gauge.first == "shadow atlas";
-                    }
-                );
-                CHECK(atlas != measured->gauges.end());
-
-                // Each shadow size gauge is the full size divided by the quality's divisor.
-                for (const auto& gauge : measured->gauges) {
-                    const int divisor =
-                        openrac::renderer::shadow_resolution_divisor(shadow_quality);
-
-                    // The atlas, the near sun cascade and the hero's shadow each have a full size.
-                    if (gauge.first == "shadow atlas size") {
-                        CHECK(gauge.second == 3072 / divisor);
-                    } else if (gauge.first == "sun shadow near size") {
-                        CHECK(gauge.second == 2048 / divisor);
-                    } else if (gauge.first == "hero shadow size") {
-                        CHECK(
-                            gauge.second
-                            == openrac::renderer::hero_shadow_resolution(shadow_quality)
-                        );
-                    }
-                }
-
-                // The separate-target/CPU fallback deliberately bypasses the experiment.
-                if (atlas != measured->gauges.end() && atlas->second == 1) {
-                    CHECK(active != measured->gauges.end() && active->second == 1);
-                    const auto cascades = std::find_if(
-                        measured->gauges.begin(), measured->gauges.end(), [](const auto& gauge) {
-                            return gauge.first == "shadow scroll active cascades";
-                        }
-                    );
-                    CHECK(cascades != measured->gauges.end() && cascades->second == 4);
-                } else {
-                    CHECK(active == measured->gauges.end() || active->second == 0);
-                }
-            }
+            check_shadow_gauges(shadow_quality, index);
         }
     }
 
@@ -400,6 +487,15 @@ bool test_the_driver_draws_alike_twice(
     return alike;
 }
 
+// Checks that every shader since `before` came from the package: hits, and no miss or compile.
+void check_packaged_shaders_only(const openrac::vkgl::SubmissionCounters& before) {
+    const auto after = openrac::vkgl::submission_counters();
+
+    CHECK(after.shader_package_hits > before.shader_package_hits);
+    CHECK(after.shader_package_misses == before.shader_package_misses);
+    CHECK(after.shader_compiles == before.shader_compiles);
+}
+
 // Reuses identical initialisation across scenarios, comparing each against fresh-scene defaults.
 void test_an_entry_changes_no_frame(
     const RunSetup& setup,
@@ -458,11 +554,7 @@ void test_an_entry_changes_no_frame(
 
     // Packaged variants bypass the writable SPIR-V cache in either option state.
     if (entry.opt == render_opt::Opt::SpirvDiskCache && baseline_on) {
-        const auto after = openrac::vkgl::submission_counters();
-
-        CHECK(after.shader_package_hits > before.shader_package_hits);
-        CHECK(after.shader_package_misses == before.shader_package_misses);
-        CHECK(after.shader_compiles == before.shader_compiles);
+        check_packaged_shaders_only(before);
     }
 
     scene.release();
@@ -614,7 +706,7 @@ std::vector<std::uint8_t> flatten(const Baselines& baselines, const std::vector<
     std::vector<std::uint8_t> bytes;
 
     // The frames in mode, scenario and frame order.
-    for (bool enhanced : modes) {
+    for (const bool enhanced : modes) {
         // Each scenario of the mode.
         for (const auto& frames : baselines[enhanced ? 1 : 0]) {
             // Each frame of the scenario.
@@ -651,7 +743,7 @@ bool load_baselines(
     auto at = bytes.begin();
 
     // The bytes back into frames, in the order flatten wrote them.
-    for (bool enhanced : modes) {
+    for (const bool enhanced : modes) {
         // Each scenario of the mode.
         for (auto& frames : out[enhanced ? 1 : 0]) {
             // Each frame of the scenario, kFrameBytes long.
@@ -679,7 +771,7 @@ void prepare_baselines(
     }
 
     // Each mode's scenarios drawn twice, then against poisoned discards.
-    for (bool enhanced : modes) {
+    for (const bool enhanced : modes) {
         use_enhanced(enhanced);
 
         // The first scenario of a mode makes its programs fresh; the rest borrow them.
@@ -966,29 +1058,9 @@ std::size_t worst_pixels_beyond(const Frames& a, const Frames& b, int channel) {
     return worst;
 }
 
-// --opengl-frames FILE writes the compatibility scenarios' frames as OpenGL draws them;
-// --against-opengl FILE compares them with frames drawn by this process's renderer. Each
-// process opens one API.
-int run_against_opengl(const std::filesystem::path& path, bool save, const char* executable_path) {
-    openrac::test::GlContext context;
-    std::string error;
-
-    // A machine with no window for this API skips the test.
-    if (!context.open(error, kWidth, kHeight)) {
-        std::printf("SKIP: no window: %s\n", error.c_str());
-        return openrac::test::kSkip;
-    }
-
-    const auto executable = openrac::test::baseline_executable_checksum(executable_path);
-
-    // The frames file is tied to this executable's checksum, so it must be readable.
-    if (!executable) {
-        std::fprintf(stderr, "cannot identify the equivalence executable\n");
-        return 1;
-    }
-
-    const std::string identity =
-        std::format("opengl-frames/{}/{}/{}/{}", *executable, kWidth, kHeight, kFrames);
+// Draws every compatibility scenario on a fresh scene; returns the frames in the compatibility
+// slot of the result.
+Baselines draw_compatibility(std::string& error) {
     const render::SceneSize size = test_size();
     const openrac::scene::LevelData level = render::make_level(size);
 
@@ -1005,27 +1077,12 @@ int run_against_opengl(const std::filesystem::path& path, bool save, const char*
     // A frame of the clear colour alone would match any API's.
     CHECK(!drawn[0][0].empty() && drawn_share(drawn[0][0].front()) > 0.05);
 
-    // The OpenGL run writes its frames for the other API's run and stops.
-    if (save) {
-        CHECK(openrac::test::write_render_baseline(path, identity, flatten(drawn, {false})));
-        return openrac::test::result();
-    }
+    return drawn;
+}
 
-    // Where OpenGL drew nothing (no window for it), there is nothing to compare with.
-    if (!std::filesystem::exists(path)) {
-        std::printf("SKIP: no OpenGL frames\n");
-        return openrac::test::kSkip;
-    }
-
-    const auto expected = flatten(drawn, {false});
-    const auto opengl = openrac::test::read_render_baseline(path, identity, expected.size());
-
-    // A missing or stale file means the OpenGL run did not run first with this build.
-    if (opengl.empty()) {
-        std::fprintf(stderr, "missing or stale OpenGL frames; run render_equivalence_opengl\n");
-        return 1;
-    }
-
+// Checks this renderer's `drawn` frames against `opengl`'s, the OpenGL run's file in scenario and
+// frame order: exact on Apple GPUs, close elsewhere.
+void compare_with_opengl(const Baselines& drawn, const std::vector<std::uint8_t>& opengl) {
     constexpr std::size_t kFrameBytes = std::size_t{kWidth} * kHeight * 4;
 
     // Compare exactly on Apple GPUs. The AMD R9 M370X OpenGL reference differed by up to
@@ -1059,6 +1116,55 @@ int run_against_opengl(const std::filesystem::path& path, bool save, const char*
                   : worst_pixels_beyond(drawn[0][index], theirs, 5) <= 2
         );
     }
+}
+
+// --opengl-frames FILE writes the compatibility scenarios' frames as OpenGL draws them;
+// --against-opengl FILE compares them with frames drawn by this process's renderer. Each
+// process opens one API.
+int run_against_opengl(const std::filesystem::path& path, bool save, const char* executable_path) {
+    openrac::test::GlContext context;
+    std::string error;
+
+    // A machine with no window for this API skips the test.
+    if (!context.open(error, kWidth, kHeight)) {
+        std::printf("SKIP: no window: %s\n", error.c_str());
+        return openrac::test::kSkip;
+    }
+
+    const auto executable = openrac::test::baseline_executable_checksum(executable_path);
+
+    // The frames file is tied to this executable's checksum, so it must be readable.
+    if (!executable) {
+        std::fprintf(stderr, "cannot identify the equivalence executable\n");
+        return 1;
+    }
+
+    const std::string identity =
+        std::format("opengl-frames/{}/{}/{}/{}", *executable, kWidth, kHeight, kFrames);
+    const Baselines drawn = draw_compatibility(error);
+
+    // The OpenGL run writes its frames for the other API's run and stops.
+    if (save) {
+        CHECK(openrac::test::write_render_baseline(path, identity, flatten(drawn, {false})));
+        return openrac::test::result();
+    }
+
+    // Where OpenGL drew nothing (no window for it), there is nothing to compare with.
+    if (!std::filesystem::exists(path)) {
+        std::printf("SKIP: no OpenGL frames\n");
+        return openrac::test::kSkip;
+    }
+
+    const auto expected = flatten(drawn, {false});
+    const auto opengl = openrac::test::read_render_baseline(path, identity, expected.size());
+
+    // A missing or stale file means the OpenGL run did not run first with this build.
+    if (opengl.empty()) {
+        std::fprintf(stderr, "missing or stale OpenGL frames; run render_equivalence_opengl\n");
+        return 1;
+    }
+
+    compare_with_opengl(drawn, opengl);
 
     return openrac::test::result();
 }
@@ -1066,6 +1172,7 @@ int run_against_opengl(const std::filesystem::path& path, bool save, const char*
 }  // namespace
 
 // Runs the OpenGL comparison or the registry comparison the arguments ask for; 1 on bad arguments.
+// NOLINTNEXTLINE(bugprone-exception-escape): a test; an exception ends it, and ctest counts a failure
 int main(int argc, char** argv) {
     // The OpenGL comparison has its own two flags and runs on its own.
     if (argc == 3

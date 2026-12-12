@@ -72,7 +72,7 @@ struct Colour {
     float r = 0, g = 0, b = 0;
 
     // Returns the Rec. 601 luminance of the colour.
-    float luminance() const { return 0.299f * r + 0.587f * g + 0.114f * b; }
+    [[nodiscard]] float luminance() const { return 0.299f * r + 0.587f * g + 0.114f * b; }
 };
 
 // The production mesh.frag, the coin's grey texture and a small frame to draw into.

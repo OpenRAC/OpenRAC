@@ -45,6 +45,7 @@ using namespace openrac;
 namespace {
 
 // The hook points, as hooks.c writes them.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): a slot the loader writes
 void* g_slot_add = nullptr;
 
 // The game's own Test_Add: one more than `x`.
@@ -63,6 +64,7 @@ int add(int x) {
 }
 
 // Test_Scale's slot.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): a slot the loader writes
 void* g_slot_scale = nullptr;
 
 // The game's own Test_Scale: `x` times `by`.
@@ -91,6 +93,7 @@ const mods::HookPoint kHooks[] = {
 };
 
 // The pad hook the loader installs; the test calls it as the game reads a pad.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): a slot the loader writes
 void (*g_pad_hook)(int, unsigned char*, int) = nullptr;
 
 // Writes `text` to `path`, making its folders.
@@ -101,7 +104,7 @@ void write(const fs::path& path, const std::string& text) {
 
 // Returns the whole of the file at `path`; empty when there is none.
 std::string read(const fs::path& path) {
-    std::ifstream in(path, std::ios::binary);
+    const std::ifstream in(path, std::ios::binary);
     std::stringstream s;
 
     s << in.rdbuf();
@@ -217,7 +220,7 @@ std::pair<std::string, std::string> status_of(const fs::path& plugins, const std
 
 // Returns the binding's counter field, the word at 0x00100000 of game memory.
 std::int32_t counter() {
-    std::int32_t v;
+    std::int32_t v = 0;
 
     std::memcpy(&v, G(0x00100000u), 4);
     return v;
@@ -392,7 +395,7 @@ end)
     mods::load(host(plugins));
     CHECK(add(4) == 5);
     CHECK(counter() == 4);
-    std::int32_t after;
+    std::int32_t after = 0;
 
     std::memcpy(&after, G(0x00100008u), 4);
     CHECK(after == 12);
@@ -408,10 +411,13 @@ end)
 }
 
 // The input state the host hands a script, filled in by the test.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): a C callback's state
 openrac_input g_input{};
 // The devices the scripts took, as bits.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): a C callback's state
 std::uint32_t g_taken = 0;
 // True once a script asked for the cursor.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): a C callback's state
 bool g_captured = false;
 
 // The keyboard and mouse (interface 1.2) from a script: binds by name, the mouse, the window, the
@@ -577,6 +583,7 @@ openrac.on_pad(function(port, report) buffer.writeu8(report, 1, heard) end)
 }
 
 // The motor settings the host was handed, as "pad small large" each.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): a C callback's state
 std::vector<std::string> g_script_motors;
 
 // The pads' motors and the port's menu options (interface 1.37) from a script: the values handed

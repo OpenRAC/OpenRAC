@@ -19,6 +19,7 @@
 
 // The functions of host/program.c under test, declared here as the game's C calls them.
 extern "C" {
+// NOLINTNEXTLINE(readability-identifier-naming): the decompilation's name of the game's function
 gaddr func_0013AFF8(void);
 std::uint32_t rac3_program_loads(void);
 void rac3_program_forget_levels(void);
@@ -78,7 +79,24 @@ struct Context {
 };
 
 // The mocked C runtime callbacks have no user pointer.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the C stubs' state
 Context* g_context = nullptr;
+
+// Returns the `T` at `at` in game memory.
+template <typename T>
+T peek(gaddr at) {
+    T value{};
+
+    std::memcpy(&value, G(at), sizeof value);
+
+    return value;
+}
+
+// Writes `value` at `at` in game memory.
+template <typename T>
+void poke(gaddr at, T value) {
+    std::memcpy(G(at), &value, sizeof value);
+}
 
 // Resets only the program wrapper's documented state before installing synthetic input.
 void use(Context& context) {
@@ -90,9 +108,9 @@ void use(Context& context) {
 
 // Gives the real wrapper a format-correct, one-word synthetic record followed by a different tag.
 void prepare(int level, gaddr entry) {
-    GREF(std::int32_t, kCurrentLevel) = level;
-    GREF(gaddr, kBufferWord) = kBuffer;
-    GREF(std::uint32_t, kBuffer) = kRecord - kBuffer;
+    poke<std::int32_t>(kCurrentLevel, level);
+    poke<gaddr>(kBufferWord, kBuffer);
+    poke<std::uint32_t>(kBuffer, kRecord - kBuffer);
     const std::array<std::uint32_t, 5> record{kDestination, sizeof(kValue), 1, entry, kValue};
 
     std::memcpy(G(kRecord), record.data(), sizeof(record));
@@ -104,7 +122,7 @@ void test_frontbin_return_selects_frontbin() {
 
     use(context);
     prepare(-1, kFrontbinEntry);
-    GREF(std::uint32_t, kPadState) = 99;  // Synthetic ready pad in retained core memory.
+    poke<std::uint32_t>(kPadState, 99);  // Synthetic ready pad in retained core memory.
     const std::uint32_t before = rac3_program_loads();
 
     CHECK(func_0013AFF8() == kFrontbinEntry);
@@ -113,12 +131,12 @@ void test_frontbin_return_selects_frontbin() {
     CHECK(context.order == "rgl" && context.kept == 0);
     CHECK(context.gp == kGp && context.low == kProgramLow && context.high == kProgramHigh);
     CHECK(rac3_program_loads() == before + 1);
-    CHECK(GREF(std::uint32_t, kDestination) == kValue);
-    CHECK(GREF(std::uint32_t, kPadState) == 99);
+    CHECK(peek<std::uint32_t>(kDestination) == kValue);
+    CHECK(peek<std::uint32_t>(kPadState) == 99);
     CHECK(
         rac3_start_level(2) == 1
     );  // A front-end request writes the game's words, not a level call.
-    CHECK(GREF(std::int32_t, kNextLevel) == 2 && GREF(std::int32_t, kExit) == 1);
+    CHECK(peek<std::int32_t>(kNextLevel) == 2 && peek<std::int32_t>(kExit) == 1);
     CHECK(context.calls == 0);
 }
 
@@ -153,9 +171,9 @@ void test_level_capture_precedes_load_and_uses_caller_state() {
     CHECK(context.order == "rgkl");
     CHECK(context.kept == 1 && context.kept_level == 1 && context.kept_value == kValue);
     CHECK(
-        GREF(std::uint32_t, kPayload) == 0
+        peek<std::uint32_t>(kPayload) == 0
     );  // The capture owns its word before the source changes.
-    CHECK(GREF(std::int32_t, kCurrentLevel) == -1);
+    CHECK(peek<std::int32_t>(kCurrentLevel) == -1);
     CHECK(openrac_game_loaded_overlay() == 1);
     CHECK(rac3_program_loads() == before + 1);
 }
@@ -241,23 +259,25 @@ std::uint8_t* openrac_guest_base = nullptr;
 int openrac_game_start_level = -1;
 
 // Simulates a record's returned entry and one-word copy after the production pre-load capture.
+// NOLINTNEXTLINE(bugprone-reserved-identifier,readability-identifier-naming): hostgen's name
 gaddr func_0013AFF8__game(void) {
     g_context->order += 'l';
     g_context->before_overlay = openrac_game_loaded_overlay();
-    const gaddr entry = GREF(gaddr, kRecord + 12u);  // Entry tag in the synthetic record contract.
+    const gaddr entry = peek<gaddr>(kRecord + 12u);  // Entry tag in the synthetic record contract.
 
-    GREF(std::uint32_t, kDestination) = GREF(std::uint32_t, kPayload);
-    GREF(std::uint32_t, kPayload) = 0;
+    poke<std::uint32_t>(kDestination, peek<std::uint32_t>(kPayload));
+    poke<std::uint32_t>(kPayload, 0);
 
     // This mutation stresses the wrapper's snapshot ordering; it is not copied retail behavior.
     if (g_context->change_level) {
-        GREF(std::int32_t, kCurrentLevel) = -1;
+        poke<std::int32_t>(kCurrentLevel, -1);
     }
 
     return entry;
 }
 
 // Records the relocation the wrapper sets; it sets no range, only the small-data base.
+// NOLINTNEXTLINE(readability-function-size): six parameters, the runtime's C contract (guest.h)
 void openrac_guest_set_relocation(
     gaddr low, gaddr high, gaddr gp, const std::uint8_t*, gaddr, std::uint32_t
 ) {

@@ -16,22 +16,22 @@ namespace openrac::mpui {
 namespace {
 
 // A character's width and a line's height in the test skin.
-constexpr float CHAR_WIDTH = 8.0f;
-constexpr float LINE = 16.0f;
+constexpr float kCharWidth = 8.0f;
+constexpr float kLine = 16.0f;
 
 // The test skin's panel colours, told apart by the recording.
-constexpr std::uint32_t FILL_COLOUR = 0x7C000000u;
-constexpr std::uint32_t EDGE_COLOUR = 0x8066CCFFu;
+constexpr std::uint32_t kFillColour = 0x7C000000u;
+constexpr std::uint32_t kEdgeColour = 0x8066CCFFu;
 
 // A skin that records what it is asked to draw and play.
 class RecordingSkin final : public Skin {
 public:
-    // Every line is LINE high.
-    float line_height() const override { return LINE; }
+    // Every line is kLine high.
+    [[nodiscard]] float line_height() const override { return kLine; }
 
-    // Every character is CHAR_WIDTH wide, whatever the style.
-    float text_width(std::string_view text, TextStyle /*style*/) const override {
-        return CHAR_WIDTH * static_cast<float>(text.size());
+    // Every character is kCharWidth wide, whatever the style.
+    [[nodiscard]] float text_width(std::string_view text, TextStyle /*style*/) const override {
+        return kCharWidth * static_cast<float>(text.size());
     }
 
     // Records the text, its style and its top.
@@ -49,7 +49,7 @@ public:
         rect_colours.push_back(rgba);
 
         // The panel's field is the one rectangle drawn in the fill colour.
-        if (rgba == FILL_COLOUR) {
+        if (rgba == kFillColour) {
             ++panels;
         }
     }
@@ -58,8 +58,8 @@ public:
     void sprite(const Rect& /*rect*/, int /*sprite*/) override {}
 
     // Returns the test's fill colour for the field and its edge colour for every other part.
-    std::uint32_t colour(PanelPart part) const override {
-        return part == PanelPart::FILL ? FILL_COLOUR : EDGE_COLOUR;
+    [[nodiscard]] std::uint32_t colour(PanelPart part) const override {
+        return part == PanelPart::FILL ? kFillColour : kEdgeColour;
     }
 
     // Records the sound.
@@ -111,7 +111,7 @@ void fill_players(Model& model, int count) {
 // A table fills what its area leaves: a 200-high area less a 24-high title and a 16-high heading
 // line fits 10 rows of 16.
 void test_a_table_shows_the_rows_that_fit() {
-    RecordingSkin skin;
+    const RecordingSkin skin;
     Model model;
 
     fill_players(model, 24);
@@ -120,12 +120,12 @@ void test_a_table_shows_the_rows_that_fit() {
 
     CHECK(placed.size() == 1);
     CHECK(placed[0].shown_rows == 10);
-    CHECK(placed[0].rect.y == LINE * 1.5f);
+    CHECK(placed[0].rect.y == kLine * 1.5f);
 }
 
 // The spec's rows win when fewer than fit.
 void test_the_spec_rows_cap_a_table() {
-    RecordingSkin skin;
+    const RecordingSkin skin;
     Model model;
 
     fill_players(model, 24);
@@ -242,7 +242,7 @@ void test_an_overlay_passes_unused_events_on() {
 // A choice steps with Left, Right and Cross, around its ends, and says its new value.
 void test_a_choice_steps_around() {
     RecordingSkin skin;
-    Model model;
+    const Model model;
     ScreenSpec spec;
 
     spec.id = "rules";
@@ -267,7 +267,7 @@ void test_a_choice_steps_around() {
 // The binding sets a choice's value (held to its choices) and a keyed text's words.
 void test_the_binding_sets_values_and_texts() {
     RecordingSkin skin;
-    Model model;
+    const Model model;
     ScreenSpec spec;
 
     spec.id = "player";
@@ -307,8 +307,8 @@ void test_drawing_a_long_list() {
     // thumb (the edge colour) follows it.
     CHECK(skin.panels == 1);
     CHECK(skin.rect_colours.size() == 2);
-    CHECK(skin.rect_colours.size() == 2 && skin.rect_colours[0] == FILL_COLOUR);
-    CHECK(skin.rect_colours.size() == 2 && skin.rect_colours[1] == EDGE_COLOUR);
+    CHECK(skin.rect_colours.size() == 2 && skin.rect_colours[0] == kFillColour);
+    CHECK(skin.rect_colours.size() == 2 && skin.rect_colours[1] == kEdgeColour);
     CHECK(skin.texts[0] == "STAGING");
     CHECK(skin.highlights.size() == 1);
     bool counted = false;
@@ -353,13 +353,13 @@ void test_long_cells_are_cut_to_their_column() {
 // cccc" at 8 a character in 96 wide (80 inside the 8-pixel margins) breaks after "aaaa bbbb" (72).
 void test_a_notice_wraps_and_goes_back() {
     RecordingSkin skin;
-    Model model;
+    const Model model;
     ScreenView view(notice_screen("aaaa bbbb cccc"), Rect{0.0f, 0.0f, 96.0f, 200.0f}, Mode::MODAL);
 
     view.draw(skin, model);
     CHECK(skin.panels == 1);
     CHECK(skin.texts.size() >= 3 && skin.texts[0] == "aaaa bbbb" && skin.texts[1] == "cccc");
-    CHECK(skin.text_y.size() >= 2 && skin.text_y[1] - skin.text_y[0] == LINE);
+    CHECK(skin.text_y.size() >= 2 && skin.text_y[1] - skin.text_y[0] == kLine);
     const Outcome ok = view.handle(Event::CROSS, model, skin);
 
     CHECK(ok.consumed && ok.action.kind == ActionKind::BACK);
@@ -381,7 +381,7 @@ void test_the_page_count_takes_a_row_without_headings() {
     CHECK(view.layout(skin, model)[0].shown_rows == 7);
     view.draw(skin, model);
     CHECK(!skin.texts.empty() && skin.texts[0] == "1-7 / 24");
-    CHECK(skin.text_y[0] == 7.0f * LINE);
+    CHECK(skin.text_y[0] == 7.0f * kLine);
 }
 
 // Over a game screen, a table with other items under it hands Up at its first row to the game; a

@@ -175,18 +175,44 @@ void test_nanotech_sparks_name_their_position_anchor() {
     CHECK(profile.particle_attachment({}) == 0);
 }
 
+// The vendor's moby record the bangle tests use: the ammo preview's class at +0xAA, scaled by 1.
+constexpr std::uint32_t kVendorMoby = 0x100;
+constexpr std::int16_t kAmmoPreview = 3291;
+
+// Adds the vendor's moby of `ram` with bangle word `word` and checks what `profile` draws of it:
+// the mesh and bangle 0 with bit 15 clear, bangle 0 alone with it set.
+void check_bangles(
+    const host::GameProfile& profile, std::vector<std::uint8_t>& ram, std::int16_t word
+) {
+    std::memcpy(ram.data() + kVendorMoby + 0x7C, &word, sizeof(word));
+    std::vector<host::LiveMoby> mobys;
+
+    profile.add_moby(ram, kVendorMoby, mobys);
+    // Bit 15 clear: the mesh and bangle 0; set: bangle 0 alone.
+    CHECK(mobys.size() == (word > 0 ? 2u : 1u));
+
+    // With no moby added the size check above has failed already.
+    if (mobys.empty()) {
+        return;
+    }
+
+    const host::LiveMoby& bangle = mobys.back();
+
+    CHECK(bangle.address == kVendorMoby);
+    CHECK(bangle.model_only);
+    CHECK(bangle.model_class == 100000 + kAmmoPreview * 16);
+}
+
 // A moby the vendor draws from its own pool, not the list, comes with its bangles: the ammo
 // preview (class 3291, bangle word 1) is drawn as its own mesh and bangle 0, the ammo box.
 void test_extra_moby_keeps_its_bangles() {
     std::vector<std::uint8_t> ram(0x200);
-    constexpr std::uint32_t kMoby = 0x100;
-    constexpr std::int16_t kAmmoPreview = 3291;
 
-    std::memcpy(ram.data() + kMoby + 0xAA, &kAmmoPreview, sizeof(kAmmoPreview));
-    put_float(ram, kMoby + 0x2C, 1.0f);
-    put_float(ram, kMoby + 0xC0, 1.0f);
-    put_float(ram, kMoby + 0xD4, 1.0f);
-    put_float(ram, kMoby + 0xE8, 1.0f);
+    std::memcpy(ram.data() + kVendorMoby + 0xAA, &kAmmoPreview, sizeof(kAmmoPreview));
+    put_float(ram, kVendorMoby + 0x2C, 1.0f);
+    put_float(ram, kVendorMoby + 0xC0, 1.0f);
+    put_float(ram, kVendorMoby + 0xD4, 1.0f);
+    put_float(ram, kVendorMoby + 0xE8, 1.0f);
 
     // Every release draws the vendor's moby the same way.
     for (const std::string_view game : {"rac2-ntsc", "rac2-ntsc2", "rac2-pal"}) {
@@ -194,24 +220,18 @@ void test_extra_moby_keeps_its_bangles() {
 
         // The bangle word with bit 15 clear, then set.
         for (const std::int16_t word : {std::int16_t{1}, std::int16_t(0x8001)}) {
-            std::memcpy(ram.data() + kMoby + 0x7C, &word, sizeof(word));
-            std::vector<host::LiveMoby> mobys;
-
-            profile.add_moby(ram, kMoby, mobys);
-            // Bit 15 clear: the mesh and bangle 0; set: bangle 0 alone.
-            CHECK(mobys.size() == (word > 0 ? 2u : 1u));
-
-            // With no moby added the size check above has failed already.
-            if (mobys.empty()) {
-                continue;
-            }
-
-            const host::LiveMoby& bangle = mobys.back();
-
-            CHECK(bangle.address == kMoby);
-            CHECK(bangle.model_only);
-            CHECK(bangle.model_class == 100000 + kAmmoPreview * 16);
+            check_bangles(profile, ram, word);
         }
+    }
+}
+
+// Checks that `wrench` was found and is drawn as class `drawn`.
+void check_wrench_form(const std::optional<host::LiveMoby>& wrench, int drawn) {
+    CHECK(wrench.has_value());
+
+    // The class is only read when the wrench was found.
+    if (wrench) {
+        CHECK(wrench->model_class == drawn);
     }
 }
 
@@ -236,14 +256,7 @@ void test_wrench_takes_its_loaded_form() {
     // Each pack word, with the class drawn for it (-1 for none).
     for (const auto& [pack, drawn] : forms) {
         put_word(ram, 0x001A72C0, pack);
-        const auto wrench = profile.read_moby(ram, kMoby);
-
-        CHECK(wrench.has_value());
-
-        // The class is only read when the wrench was found.
-        if (wrench) {
-            CHECK(wrench->model_class == drawn);
-        }
+        check_wrench_form(profile.read_moby(ram, kMoby), drawn);
     }
 }
 

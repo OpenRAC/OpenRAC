@@ -47,6 +47,8 @@ constexpr unsigned char kGrey = 110;
 constexpr std::size_t kTexels = 6;
 constexpr std::size_t kTexelGrey = 0, kTexelRed = 1, kTexelDarkRed = 2, kTexelTeal = 3,
                       kTexelPale = 4, kTexelBlack = 5;
+// An NG++ tier's colour: emerald (0x20FF40).
+constexpr std::array<float, 3> kEmerald = {32.0f / 255.0f, 1.0f, 64.0f / 255.0f};
 // A gold vertex colour, 0x80 = 1.0 as mesh.vert gives it.
 constexpr std::array<float, 4> kGold = {1.0f, 0.75f, 0.25f, 1.0f};
 
@@ -87,7 +89,7 @@ struct Colour {
     float r = 0, g = 0, b = 0;
 
     // Returns the Rec. 601 luminance of the colour.
-    float luminance() const { return 0.299f * r + 0.587f * g + 0.114f * b; }
+    [[nodiscard]] float luminance() const { return 0.299f * r + 0.587f * g + 0.114f * b; }
 };
 
 // The production mesh.frag, a texture for each test texel and a small frame to draw into.
@@ -225,8 +227,118 @@ std::array<float, 3> energy_tint(const std::array<float, 3>& rgb) {
 }
 
 // Prints `c` under `name`, so a failing run shows the colours it drew.
+// Returns `lit` with the gold light taken out: the surface is lit gold (kGold), so a colour's hue
+// is read after taking the light out.
+Colour unlit(const Colour& lit) {
+    return Colour{lit.r / kGold[0], lit.g / kGold[1], lit.b / kGold[2]};
+}
+
+// Whether `lit`, the light taken out, is cyan: green and blue well above red.
+bool cyan(const Colour& lit) {
+    const Colour c = unlit(lit);
+
+    return c.g > 2.0f * c.r && c.b > 2.0f * c.r;
+}
+
+// Whether `lit`, the light taken out, is magenta: red and blue well above green.
+bool magenta(const Colour& lit) {
+    const Colour c = unlit(lit);
+
+    return c.r > 2.0f * c.g && c.b > 1.5f * c.g;
+}
+
 void print(const char* name, const Colour& c) {
     std::printf("%-18s %.3f %.3f %.3f (luminance %.3f)\n", name, c.r, c.g, c.b, c.luminance());
+}
+
+// Checks that energy keeps the gold body with a little of the mod's colour, and glows in it.
+void test_energy(Fixture& fixture) {
+    const Colour surface = fixture.draw(kMaterialNone, 0);
+    const Colour glow = fixture.draw(kMaterialNone, 1);
+    const Colour charged = fixture.draw(kMaterialEnergy, 0, energy_tint(kEmerald));
+    const Colour charged_glow = fixture.draw(kMaterialEnergy, 1, energy_tint(kEmerald));
+
+    print("gold", surface);
+    print("gold glow", glow);
+    print("energy", charged);
+    print("energy glow", charged_glow);
+
+    // No material: the texel times its colour, surface and glow alike.
+    CHECK(gold(surface));
+    CHECK(gold(glow));
+    // Energy's body keeps most of its gold: still brighter red than blue, a little greener, and
+    // not much darker (no normal here, so no rim).
+    CHECK(charged.r > charged.b);
+    CHECK(charged.g / charged.r > surface.g / surface.r);
+    CHECK(charged.luminance() >= 0.6f * surface.luminance());
+    // Its glow packet is the mod's green, and brighter than the gold one's luminance.
+    CHECK(green(charged_glow));
+    CHECK(charged_glow.luminance() > glow.luminance());
+}
+
+// Checks that paint draws the gold-lit grey in the mod's colour, still lit, and glows in it.
+void test_paint(Fixture& fixture) {
+    // The gold surface the paint is measured against.
+    const Colour surface = fixture.draw(kMaterialNone, 0);
+
+    // Paint: an azure armour tier (0x40A0FF) over the gold-lit grey. The grey takes the colour:
+    // far bluer and greener against its red than the gold surface, still lit (not much darker
+    // than it), and its glow packet is the colour too.
+    const std::array<float, 3> azure = {64.0f / 255.0f, 160.0f / 255.0f, 1.0f};
+    const Colour painted = fixture.draw(kMaterialPaint, 0, azure);
+    const Colour painted_glow = fixture.draw(kMaterialPaint, 1, kEmerald);
+
+    print("paint", painted);
+    print("paint glow", painted_glow);
+    CHECK(painted.g / std::max(painted.r, 1e-3f) > surface.g / std::max(surface.r, 1e-3f));
+    CHECK(painted.b / std::max(painted.r, 1e-3f) > 2.0f * surface.b / std::max(surface.r, 1e-3f));
+    CHECK(painted.luminance() >= 0.5f * surface.luminance());
+    CHECK(green(painted_glow));
+}
+
+// Checks that a paint's accent takes saturated texels and leaves grey, pale and dark ones.
+void test_paint_with_an_accent(Fixture& fixture) {
+    // Paint with an accent: a magenta body (0xE040C0, the tint) and a cyan accent (0x40F0FF).
+    // Without the accent a red texel is the body's grey in the body's colour, as paint always was.
+    const std::array<float, 3> body = {224.0f / 255.0f, 64.0f / 255.0f, 192.0f / 255.0f};
+    const int plain = scene::paint_material(8);
+    const int accent = scene::paint_material(8, true, 0x40F0FF);
+
+    CHECK(accent > plain && accent < 8224);
+    const Colour grey_plain = fixture.draw(plain, 0, body, kTexelGrey);
+    const Colour red_plain = fixture.draw(plain, 0, body, kTexelRed);
+    const Colour grey_accent = fixture.draw(accent, 0, body, kTexelGrey);
+    const Colour red_accent = fixture.draw(accent, 0, body, kTexelRed);
+    const Colour dark_accent = fixture.draw(accent, 0, body, kTexelDarkRed);
+    const Colour teal_accent = fixture.draw(accent, 0, body, kTexelTeal);
+    const Colour pale_accent = fixture.draw(accent, 0, body, kTexelPale);
+    const Colour black_accent = fixture.draw(accent, 0, body, kTexelBlack);
+    const Colour accent_glow = fixture.draw(accent, 1, body, kTexelGrey);
+    const Colour plain_glow = fixture.draw(plain, 1, body, kTexelGrey);
+
+    print("body grey", grey_accent);
+    print("accent red", red_accent);
+    print("accent dark red", dark_accent);
+    print("accent teal", teal_accent);
+    // The body is the same with and without the accent, and is the body's colour.
+    CHECK(magenta(grey_plain));
+    CHECK(magenta(grey_accent));
+    CHECK(std::fabs(grey_plain.r - grey_accent.r) < 1.5f / 255.0f);
+    CHECK(std::fabs(grey_plain.g - grey_accent.g) < 1.5f / 255.0f);
+    // A saturated red texel keeps the body's colour without an accent (the old look) and takes
+    // the accent with it, a dark one too, and a teal one as well; and brighter than the body.
+    CHECK(magenta(red_plain));
+    CHECK(cyan(red_accent));
+    CHECK(cyan(dark_accent));
+    CHECK(cyan(teal_accent));
+    CHECK(red_accent.luminance() > grey_accent.luminance());
+    CHECK(red_accent.luminance() > dark_accent.luminance());
+    // A pale, weakly saturated texel stays the body's, a near black one dark, not the accent.
+    CHECK(magenta(pale_accent));
+    CHECK(!cyan(black_accent) && black_accent.luminance() < 0.05f);
+    // A glow packet is the body's colour as ever.
+    CHECK(std::fabs(accent_glow.r - plain_glow.r) < 1.5f / 255.0f);
+    CHECK(std::fabs(accent_glow.b - plain_glow.b) < 1.5f / 255.0f);
 }
 
 }  // namespace
@@ -250,97 +362,9 @@ int main() {
         return 1;
     }
 
-    // An NG++ tier's colour: emerald (0x20FF40).
-    const std::array<float, 3> emerald = {32.0f / 255.0f, 1.0f, 64.0f / 255.0f};
-    const Colour surface = fixture.draw(kMaterialNone, 0);
-    const Colour glow = fixture.draw(kMaterialNone, 1);
-    const Colour charged = fixture.draw(kMaterialEnergy, 0, energy_tint(emerald));
-    const Colour charged_glow = fixture.draw(kMaterialEnergy, 1, energy_tint(emerald));
-
-    print("gold", surface);
-    print("gold glow", glow);
-    print("energy", charged);
-    print("energy glow", charged_glow);
-
-    // No material: the texel times its colour, surface and glow alike.
-    CHECK(gold(surface));
-    CHECK(gold(glow));
-    // Energy's body keeps most of its gold: still brighter red than blue, a little greener, and
-    // not much darker (no normal here, so no rim).
-    CHECK(charged.r > charged.b);
-    CHECK(charged.g / charged.r > surface.g / surface.r);
-    CHECK(charged.luminance() >= 0.6f * surface.luminance());
-    // Its glow packet is the mod's green, and brighter than the gold one's luminance.
-    CHECK(green(charged_glow));
-    CHECK(charged_glow.luminance() > glow.luminance());
-
-    // Paint: an azure armour tier (0x40A0FF) over the gold-lit grey. The grey takes the colour:
-    // far bluer and greener against its red than the gold surface, still lit (not much darker
-    // than it), and its glow packet is the colour too.
-    const std::array<float, 3> azure = {64.0f / 255.0f, 160.0f / 255.0f, 1.0f};
-    const Colour painted = fixture.draw(kMaterialPaint, 0, azure);
-    const Colour painted_glow = fixture.draw(kMaterialPaint, 1, emerald);
-
-    print("paint", painted);
-    print("paint glow", painted_glow);
-    CHECK(painted.g / std::max(painted.r, 1e-3f) > surface.g / std::max(surface.r, 1e-3f));
-    CHECK(painted.b / std::max(painted.r, 1e-3f) > 2.0f * surface.b / std::max(surface.r, 1e-3f));
-    CHECK(painted.luminance() >= 0.5f * surface.luminance());
-    CHECK(green(painted_glow));
-
-    // Paint with an accent: a magenta body (0xE040C0, the tint) and a cyan accent (0x40F0FF).
-    // Without the accent a red texel is the body's grey in the body's colour, as paint always was.
-    const std::array<float, 3> body = {224.0f / 255.0f, 64.0f / 255.0f, 192.0f / 255.0f};
-    const int plain = scene::paint_material(8);
-    const int accent = scene::paint_material(8, true, 0x40F0FF);
-
-    CHECK(accent > plain && accent < 8224);
-    const Colour grey_plain = fixture.draw(plain, 0, body, kTexelGrey);
-    const Colour red_plain = fixture.draw(plain, 0, body, kTexelRed);
-    const Colour grey_accent = fixture.draw(accent, 0, body, kTexelGrey);
-    const Colour red_accent = fixture.draw(accent, 0, body, kTexelRed);
-    const Colour dark_accent = fixture.draw(accent, 0, body, kTexelDarkRed);
-    const Colour teal_accent = fixture.draw(accent, 0, body, kTexelTeal);
-    const Colour pale_accent = fixture.draw(accent, 0, body, kTexelPale);
-    const Colour black_accent = fixture.draw(accent, 0, body, kTexelBlack);
-    const Colour accent_glow = fixture.draw(accent, 1, body, kTexelGrey);
-    const Colour plain_glow = fixture.draw(plain, 1, body, kTexelGrey);
-
-    print("body grey", grey_accent);
-    print("accent red", red_accent);
-    print("accent dark red", dark_accent);
-    print("accent teal", teal_accent);
-    // The surface is lit gold (kGold), so a colour's hue is read after taking the light out.
-    const auto unlit = [](const Colour& c) {
-        return Colour{c.r / kGold[0], c.g / kGold[1], c.b / kGold[2]};
-    };
-    const auto cyan = [&](const Colour& lit) {
-        const Colour c = unlit(lit);
-        return c.g > 2.0f * c.r && c.b > 2.0f * c.r;
-    };
-    const auto magenta = [&](const Colour& lit) {
-        const Colour c = unlit(lit);
-        return c.r > 2.0f * c.g && c.b > 1.5f * c.g;
-    };
-    // The body is the same with and without the accent, and is the body's colour.
-    CHECK(magenta(grey_plain));
-    CHECK(magenta(grey_accent));
-    CHECK(std::fabs(grey_plain.r - grey_accent.r) < 1.5f / 255.0f);
-    CHECK(std::fabs(grey_plain.g - grey_accent.g) < 1.5f / 255.0f);
-    // A saturated red texel keeps the body's colour without an accent (the old look) and takes
-    // the accent with it, a dark one too, and a teal one as well; and brighter than the body.
-    CHECK(magenta(red_plain));
-    CHECK(cyan(red_accent));
-    CHECK(cyan(dark_accent));
-    CHECK(cyan(teal_accent));
-    CHECK(red_accent.luminance() > grey_accent.luminance());
-    CHECK(red_accent.luminance() > dark_accent.luminance());
-    // A pale, weakly saturated texel stays the body's, a near black one dark, not the accent.
-    CHECK(magenta(pale_accent));
-    CHECK(!cyan(black_accent) && black_accent.luminance() < 0.05f);
-    // A glow packet is the body's colour as ever.
-    CHECK(std::fabs(accent_glow.r - plain_glow.r) < 1.5f / 255.0f);
-    CHECK(std::fabs(accent_glow.b - plain_glow.b) < 1.5f / 255.0f);
+    test_energy(fixture);
+    test_paint(fixture);
+    test_paint_with_an_accent(fixture);
 
     return test::result();
 }

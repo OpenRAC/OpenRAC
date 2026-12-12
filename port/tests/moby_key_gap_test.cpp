@@ -40,7 +40,8 @@ void frame(
     std::int16_t x
 ) {
     // Two joints of 8 bytes of quaternion; at most one translation record of 8 bytes.
-    const std::uint16_t quat_bytes = 16, trans_count = moved ? 1 : 0;
+    const std::uint16_t quat_bytes = 16;
+    const std::uint16_t trans_count = moved ? 1 : 0;
 
     // The header: a frame time, the size in 16-byte units, the record offsets and their count.
     put<float>(ram, at, 0.25f);

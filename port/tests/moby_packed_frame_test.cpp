@@ -40,7 +40,7 @@ int rest_of(int x, int y, int z) {
     float rest = 1.0f;
 
     // Less each square.
-    for (int c : {x, y, z}) {
+    for (const int c : {x, y, z}) {
         const float f = static_cast<float>(c) / 32768.0f;
 
         rest -= f * f;
@@ -49,11 +49,9 @@ int rest_of(int x, int y, int z) {
     return std::min(static_cast<int>(std::sqrt(std::max(rest, 0.0f)) * 32768.0f), 0x7FFF);
 }
 
-}  // namespace
-
-// Lays out one packed frame of two joints and checks the plain key it unpacks to; returns 1
-// when a check failed.
-int main() {
+// Returns a test memory holding one packed frame of two joints: the sequence, its table and the
+// frame.
+std::vector<std::uint8_t> packed_sequence() {
     std::vector<std::uint8_t> ram(0x4000, 0);
 
     ram[kSequence + 0x10] = 1;  // one frame
@@ -88,6 +86,14 @@ int main() {
     ram[kFrame + 4 + 11] = 0x34;
     ram[kFrame + 4 + 12] = 0x12;
 
+    return ram;
+}
+
+}  // namespace
+
+// Unpacks the packed frame and checks the plain key it gives; returns 1 when a check failed.
+int main() {
+    const std::vector<std::uint8_t> ram = packed_sequence();
     const auto out = openrac::scene::sequence_frame(ram, kSequence, 0, 2);
 
     CHECK(out.size() == 0x30);

@@ -18,7 +18,7 @@ using openrac::mpui::parse_action;
 using openrac::mpui::parse_description;
 
 // A description using every block of the schema.
-constexpr const char* FULL = R"({
+constexpr const char* kFull = R"({
   "schema": 1, "name": "OpenRAC", "revision": 4,
   "limits": { "max_players": 24 },
   "text": { "motd": "Welcome", "announcements": ["Double XP", "New maps"] },
@@ -45,7 +45,7 @@ bool refused(const std::string& json) {
 
 // Every block of a full description is read as written.
 void test_a_full_description_is_read() {
-    auto description = parse_description(FULL);
+    auto description = parse_description(kFull);
 
     CHECK(description.has_value());
 
@@ -79,9 +79,13 @@ void test_a_full_description_is_read() {
 
 // The actions are the closed set and nothing else.
 void test_actions_are_a_closed_set() {
-    CHECK(parse_action("back")->kind == ActionKind::BACK);
-    CHECK(parse_action("open:rules")->kind == ActionKind::OPEN);
-    CHECK(parse_action("server:vote_map")->target == "vote_map");
+    const auto back = parse_action("back");
+    const auto open = parse_action("open:rules");
+    const auto server = parse_action("server:vote_map");
+
+    CHECK(back.has_value() && back->kind == ActionKind::BACK);
+    CHECK(open.has_value() && open->kind == ActionKind::OPEN);
+    CHECK(server.has_value() && server->target == "vote_map");
     CHECK(!parse_action("run:rm"));
     CHECK(!parse_action("open:"));
     CHECK(!parse_action("game:Join Now"));
@@ -128,6 +132,7 @@ void test_limits_are_enforced() {
 }  // namespace
 
 // Runs each case in turn.
+// NOLINTNEXTLINE(bugprone-exception-escape): a test; an exception ends it as a failure
 int main() {
     test_a_full_description_is_read();
     test_actions_are_a_closed_set();

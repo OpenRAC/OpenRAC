@@ -32,6 +32,8 @@ constexpr int kLevels = 10;
 constexpr gaddr kFirstMoby = 0x1000;
 constexpr gaddr kMobyStep = 0x100;
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): read and written by the play host's members, C function pointers that carry no user pointer (11.4)
+
 // What the test game is doing: its phase, level and level loads.
 int g_phase = OPENRAC_GAME_PHASE_PLAYING;
 std::int32_t g_level = 2;
@@ -40,6 +42,8 @@ std::uint32_t g_loads = 1;
 std::set<gaddr> g_alive;
 gaddr g_next = kFirstMoby;
 std::vector<std::string> g_calls;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // Returns the test game's play host, whose members read and record into the state above.
 openrac_game_play make_play() {
@@ -96,7 +100,8 @@ openrac_game_play make_play() {
 }
 
 // The test game's play host, and the interface the mods are handed.
-const openrac_game_play g_play_host = make_play();
+const openrac_game_play kPlayHost = make_play();
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the C interface main fills once and every test function calls through
 openrac_api g_api{};
 
 // Puts the test game in `phase` and the mods' play state back to none, with no calls recorded.
@@ -115,7 +120,9 @@ int filled(const openrac_api& api) {
     for (std::size_t at = 0; at + sizeof(void*) <= sizeof api; at += sizeof(void*)) {
         const void* word = nullptr;
 
-        std::memcpy(&word, reinterpret_cast<const char*>(&api) + at, sizeof word);
+        std::memcpy(
+            static_cast<void*>(&word), reinterpret_cast<const char*>(&api) + at, sizeof word
+        );
         n += word != nullptr ? 1 : 0;
     }
 
@@ -126,7 +133,7 @@ int filled(const openrac_api& api) {
 void test_the_fills_set_every_member() {
     openrac_api play_api{};
 
-    mods::fill_play_api(play_api, &g_play_host, {});
+    mods::fill_play_api(play_api, &kPlayHost, {});
     CHECK(filled(play_api) == 73);
     CHECK(play_api.figure_create != nullptr && play_api.hero_stand_in_read != nullptr);
     openrac_api motion_api{};
@@ -161,7 +168,7 @@ void test_drop_figures_takes_back_one_mods_figures() {
 void test_drop_figures_drops_only_its_mods_request() {
     start(OPENRAC_GAME_PHASE_PLAYING);
     openrac_mod a;
-    openrac_mod b;
+    const openrac_mod b;
 
     CHECK(g_api.play_travel(&a, 4) == OPENRAC_HOOK_OK);
     mods::drop_figures(&b);
@@ -178,7 +185,7 @@ void test_drop_figures_drops_only_its_mods_request() {
 void test_drop_figures_drops_panel_offsets_and_bypass() {
     start(OPENRAC_GAME_PHASE_PLAYING);
     openrac_mod a;
-    openrac_mod b;
+    const openrac_mod b;
     const int panel = 3;  // any panel handle
 
     CHECK(g_api.rac1_ammo_panel_offset(&a, panel, 10, -20) == OPENRAC_HOOK_OK);
@@ -251,9 +258,12 @@ void test_play_update_does_a_request_in_its_phase() {
 }
 
 // The hit the game posts, as the mod's watcher last saw it.
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): read and written by watch_hits, a C callback that is handed no user pointer here
 openrac_hit g_hit{};
 // What the watcher answers the game: nonzero takes the hit.
 int g_hit_answer = 0;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // A mod's hit watcher: keeps the hit and answers with g_hit_answer.
 int watch_hits(void*, const openrac_hit* hit) {
@@ -294,10 +304,10 @@ void test_game_moby_hit_reaches_the_watcher() {
 // Runs the tests in order; returns 1 when a check failed.
 int main() {
     runtime::Memory::create();
-    mods::fill_play_api(g_api, &g_play_host, {});
+    mods::fill_play_api(g_api, &kPlayHost, {});
     mods::fill_motion_api(g_api, mods::Host{});
     test_the_fills_set_every_member();
-    mods::fill_play_api(g_api, &g_play_host, {});
+    mods::fill_play_api(g_api, &kPlayHost, {});
     test_drop_figures_takes_back_one_mods_figures();
     test_drop_figures_drops_only_its_mods_request();
     test_drop_figures_drops_panel_offsets_and_bypass();

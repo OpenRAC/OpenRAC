@@ -99,7 +99,7 @@ std::vector<std::uint8_t> synthetic_ram() {
     // Entries 8-15 and 16-23 of each 32 trade places in the stored order (ui_item.h).
     for (std::uint32_t i = 0; i < kPaletteEntries; ++i) {
         const std::uint32_t stored = ((i >> 3) & 1) != ((i >> 4) & 1) ? i ^ 0x18 : i;
-        std::uint8_t* colour = ram.data() + kPalette + stored * 4;
+        std::uint8_t* colour = ram.data() + kPalette + std::size_t{stored} * 4;
 
         colour[0] = static_cast<std::uint8_t>(i);
         colour[1] = static_cast<std::uint8_t>(2 * i);
@@ -178,8 +178,8 @@ void test_the_fixed_blends_are_coefficients() {
 // Layers weighed by the alpha already in the target keep that weight: the GS's (A - B) C + D for
 // each, as the same native blend and through the same GL translation as the 2D path's.
 void test_destination_alpha_layers_keep_their_weight() {
-    constexpr auto dest = OPENRAC_MATERIAL_WEIGHT_DEST_ALPHA;
-    constexpr auto fixed = OPENRAC_MATERIAL_WEIGHT_CONSTANT;
+    constexpr auto kDest = OPENRAC_MATERIAL_WEIGHT_DEST_ALPHA;
+    constexpr auto kFixed = OPENRAC_MATERIAL_WEIGHT_CONSTANT;
 
     // One layer: its native blend terms and weight, and the GS ALPHA register it stands for.
     struct Layer {
@@ -189,10 +189,10 @@ void test_destination_alpha_layers_keep_their_weight() {
     };
 
     const std::array<Layer, 4> layers{{
-        {{1, 0, -1, 1}, dest, alpha_reg(kCs, kCd, kAd, kCd)},       // (Cs - Cd) Ad + Cd
-        {{1, 0, 0, 1}, dest, alpha_reg(kCs, kZero, kAd, kCd)},      // Cs Ad + Cd
-        {{-1, 0, 1, 1}, dest, alpha_reg(kCd, kCs, kAd, kCd)},       // (Cd - Cs) Ad + Cd
-        {{0, 0, 0, 1}, fixed, alpha_reg(kZero, kZero, kFix, kCd)},  // Cd: the target's kept
+        {{1, 0, -1, 1}, kDest, alpha_reg(kCs, kCd, kAd, kCd)},       // (Cs - Cd) Ad + Cd
+        {{1, 0, 0, 1}, kDest, alpha_reg(kCs, kZero, kAd, kCd)},      // Cs Ad + Cd
+        {{-1, 0, 1, 1}, kDest, alpha_reg(kCd, kCs, kAd, kCd)},       // (Cd - Cs) Ad + Cd
+        {{0, 0, 0, 1}, kFixed, alpha_reg(kZero, kZero, kFix, kCd)},  // Cd: the target's kept
     }};
 
     // Each layer's native terms are its GS blend's, to the GL factors.
@@ -204,17 +204,17 @@ void test_destination_alpha_layers_keep_their_weight() {
         CHECK(same_gl(translate_blend(native), translate_blend(gs)));
     }
 
-    const GlBlend over = translate_blend(blend_of(blended({1, 0, -1, 1}, dest)));
+    const GlBlend over = translate_blend(blend_of(blended({1, 0, -1, 1}, kDest)));
 
     CHECK(over.src == openrac::gl::GL_DST_ALPHA && over.dst == openrac::gl::GL_ONE_MINUS_DST_ALPHA);
-    const GlBlend added = translate_blend(blend_of(blended({1, 0, 0, 1}, dest)));
+    const GlBlend added = translate_blend(blend_of(blended({1, 0, 0, 1}, kDest)));
 
     CHECK(added.src == openrac::gl::GL_DST_ALPHA && added.dst == openrac::gl::GL_ONE);
     // Cd (Ad + 1) - Cs Ad has a term past GL's factors: drawn approximately, and said so.
-    CHECK(!translate_blend(blend_of(blended({-1, 0, 1, 1}, dest))).exact);
+    CHECK(!translate_blend(blend_of(blended({-1, 0, 1, 1}, kDest))).exact);
     // A blend by the source alpha's weight takes the medium's in-scattering; one by Ad does too.
-    CHECK(source_over(blend_of(blended({1, 0, -1, 1}, dest))));
-    CHECK(!source_over(blend_of(blended({1, 0, 0, 1}, dest))));
+    CHECK(source_over(blend_of(blended({1, 0, -1, 1}, kDest))));
+    CHECK(!source_over(blend_of(blended({1, 0, 0, 1}, kDest))));
 }
 
 // The draws of a batch under the list's TEST as EffectRenderer's draw_batch_with_alpha_test made

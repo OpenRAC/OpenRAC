@@ -35,7 +35,7 @@ namespace {
 
 // Returns the whole content of the file at `p`, or an empty string when it cannot be read.
 std::string read(const fs::path& p) {
-    std::ifstream in(p, std::ios::binary);
+    const std::ifstream in(p, std::ios::binary);
     std::stringstream s;
 
     s << in.rdbuf();
@@ -112,8 +112,9 @@ void times_and_names() {
     CHECK(std::string(t.c_str()) == "at 0x0015F6A8 frame -42");
 }
 
-// Checks that a crash report has each of its sections, with the game state, trails and log tail.
-void report_has_every_section(const fs::path& dir) {
+// Opens the report's session with more log lines than it keeps, and fills both breadcrumb trails
+// with the largest values and then the test's own entries.
+void fill_session_and_trails(const fs::path& dir) {
     CHECK(log::open_session(dir, "openrac-report", 5));
     log::header("==== OpenRAC session ====");
     log::header("game     rac1-pal");
@@ -152,7 +153,11 @@ void report_has_every_section(const fs::path& dir) {
     crash::breadcrumbs().record(
         crash::BreadcrumbThread::Main, "test game tick", 1236, 500, crash::BreadcrumbValue::Tick
     );
-    // A made-up game state that the report prints on its "Game:" line.
+}
+
+// Sets a made-up game state, which the report prints on its "Game:" line, and the moby being
+// updated. Returns the state, for the later reports that leave parts of it out.
+crash::GameState set_game_state() {
     crash::GameState s;
 
     s.frame = 1234;
@@ -179,31 +184,36 @@ void report_has_every_section(const fs::path& dir) {
         m.uid = 57;
         return true;
     });
-    // Writes a report of the current state to `name` in `dir` and returns its text.
-    const auto written_report = [&dir](const char* name) {
-        const fs::path out = dir / name;
-#if defined(_WIN32)
-        const int fd =
-            _open(out.string().c_str(), _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY, 0644);
-#else
-        const int fd = ::open(out.string().c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
-#endif
-        CHECK(fd >= 0);
-        crash::write_report(
-            fd,
-            "access at game address 0x7FFF0000, which is not mapped",
-            crash::Kind::Signal,
-            1792238602LL
-        );
-#if defined(_WIN32)
-        _close(fd);
-#else
-        ::close(fd);
-#endif
-        return read(out);
-    };
-    const std::string text = written_report("report.txt");
 
+    return s;
+}
+
+// Writes a report of the current state to `name` in `dir` and returns its text.
+std::string written_report(const fs::path& dir, const char* name) {
+    const fs::path out = dir / name;
+#if defined(_WIN32)
+    const int fd = _open(out.string().c_str(), _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY, 0644);
+#else
+    const int fd = ::open(out.string().c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+#endif
+    CHECK(fd >= 0);
+    crash::write_report(
+        fd,
+        "access at game address 0x7FFF0000, which is not mapped",
+        crash::Kind::Signal,
+        1792238602LL
+    );
+#if defined(_WIN32)
+    _close(fd);
+#else
+    ::close(fd);
+#endif
+
+    return read(out);
+}
+
+// Checks the report's reason, kind, game line, backtrace, trails and the last log line.
+void check_report_sections(const std::string& text) {
     CHECK(text.find("Reason:   access at game address 0x7FFF0000") != std::string::npos);
     CHECK(text.find("Kind:     fault") != std::string::npos);
     CHECK(
@@ -231,7 +241,7 @@ void report_has_every_section(const fs::path& dir) {
     const auto vulkan = text.find("Vulkan diagnostics", trail);
 
     CHECK(tail != std::string::npos);
-    CHECK(std::min(tail, vulkan) - trail < 16 * 1024);
+    CHECK(std::min(tail, vulkan) - trail < std::size_t{16} * 1024);
 #if defined(_WIN32)
     CHECK(text.find("Symbols:  ") != std::string::npos);
 
@@ -241,13 +251,17 @@ void report_has_every_section(const fs::path& dir) {
     }
 #endif
     CHECK(text.find("[info] line 249") != std::string::npos);
+}
+
+// Checks that a Vulkan note sits in its own section, before the log's last lines and not in them.
+void check_vulkan_note(const fs::path& dir) {
     const auto level = log::level();
 
     log::set_level(log::Level::Info);
     const auto detail = std::string("test Vulkan failure ") + std::string(400, 'x') + " end";
 
     crash::note_vulkan(detail);
-    const auto report = written_report("report_vulkan.txt");
+    const auto report = written_report(dir, "report_vulkan.txt");
     const auto diagnostics = report.find("Vulkan diagnostics");
     const auto recent = report.find("The log's last lines");
 
@@ -255,6 +269,11 @@ void report_has_every_section(const fs::path& dir) {
     CHECK(report.find(detail) < recent);
     CHECK(report.find(detail, recent) == std::string::npos);
     log::set_level(level);
+}
+
+// Checks that with no moby being updated (or no uid) and no camera, the game line says only what
+// is known. `s` is the state set_game_state set.
+void check_reports_without_moby_or_camera(const fs::path& dir, crash::GameState s) {
     // No moby being updated (or no uid), no camera: only what is known.
     crash::set_moby_source([](crash::Moby& m) {
         m.address = 0x00A1B300;
@@ -262,7 +281,7 @@ void report_has_every_section(const fs::path& dir) {
         return true;
     });
     CHECK(
-        written_report("report_no_uid.txt")
+        written_report(dir, "report_no_uid.txt")
             .find("33.00, updating moby class 7 at 0.00 0.00 0.00 (0x00A1B300), camera")
         != std::string::npos
     );
@@ -270,16 +289,23 @@ void report_has_every_section(const fs::path& dir) {
     s.has_camera = false;
     crash::set_state(s);
     CHECK(
-        written_report("report_plain.txt")
+        written_report(dir, "report_plain.txt")
             .find("Game:     level 3, game mode 2, frame 1234, hero at 101.25 -7.50 33.00\n")
         != std::string::npos
     );
     crash::set_moby_source(nullptr);
+}
+
+// Checks the first report's kept log lines, its session header and its end line.
+void check_report_tail(const std::string& text) {
     CHECK(text.find("[info] line 49\n") == std::string::npos);  // 200 lines kept: 50..249
     CHECK(text.find("game     rac1-pal") != std::string::npos);
     CHECK(text.find("OpenRAC ") != std::string::npos);
     CHECK(text.find("==== end of the report ====") != std::string::npos);
+}
 
+// Checks the real report: one file in crashes/, written once, and named in the session's log.
+void check_real_report(const fs::path& dir) {
     // The real thing: a file in crashes/, once.
     const char* written = crash::report("a test", crash::Kind::Trap);
 
@@ -302,6 +328,19 @@ void report_has_every_section(const fs::path& dir) {
             .find("us [render] test started frame=1234")
         != std::string::npos
     );
+}
+
+// Checks that a crash report has each of its sections, with the game state, trails and log tail.
+void report_has_every_section(const fs::path& dir) {
+    fill_session_and_trails(dir);
+    const crash::GameState s = set_game_state();
+    const std::string text = written_report(dir, "report.txt");
+
+    check_report_sections(text);
+    check_vulkan_note(dir);
+    check_reports_without_moby_or_camera(dir, s);
+    check_report_tail(text);
+    check_real_report(dir);
 }
 
 // Checks that a capped message is allowed the given number of times and then never again.

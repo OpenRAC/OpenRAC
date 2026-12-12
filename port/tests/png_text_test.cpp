@@ -46,6 +46,12 @@ void chunks_after_the_header() {
     const auto out = text::add(png, entries);
 
     CHECK(out.has_value());
+
+    // The rest of the checks need the file.
+    if (!out) {
+        return;
+    }
+
     const std::vector<std::uint8_t>& b = *out;
 
     // The first chunk, right after the 33 bytes of signature and header.

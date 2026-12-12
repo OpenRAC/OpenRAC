@@ -77,14 +77,17 @@ void main() {
 }
 )";
 
-// The share of the picture where the farther wall shows over the nearer one, at `distance`.
-double lost(
-    GLuint buffer,
-    const renderer::Shader& shader,
-    const renderer::FrameBuffer& frame,
-    const renderer::Mat4& projection,
-    bool precise,
-    float distance
+// What the walls are drawn with: the vertex buffer, the shader and the scene's projection.
+struct Walls {
+    GLuint buffer = 0;                         // The vertex buffer upload_wall fills.
+    const renderer::Shader* shader = nullptr;  // The flat-colour shader; owned by the caller.
+    renderer::Mat4 projection{};               // The scene's reversed projection.
+};
+
+// Draws the nearer wall in green and the farther in red into `frame`, `distance` along the view,
+// with precise depth or GL's own form.
+void draw_walls(
+    const Walls& walls, const renderer::FrameBuffer& frame, bool precise, float distance
 ) {
     glBindFramebuffer(GL_FRAMEBUFFER, frame.id());
     glViewport(0, 0, kSize, kSize);
@@ -100,25 +103,29 @@ double lost(
         glClipControl(GL_LOWER_LEFT, GL_ZERO_TO_ONE);
     }
 
-    shader.use();
+    walls.shader->use();
     const renderer::Mat4 drawn = renderer::multiply(
-        precise ? renderer::zero_to_one(projection) : projection,
+        precise ? renderer::zero_to_one(walls.projection) : walls.projection,
         renderer::look_along(kEye, kForward, kUp)
     );
-    glUniformMatrix4fv(shader.uniform("view_projection"), 1, GL_FALSE, drawn.data());
+    glUniformMatrix4fv(walls.shader->uniform("view_projection"), 1, GL_FALSE, drawn.data());
     // The nearer wall first (green), then the farther (red): a tie goes to the farther.
-    upload_wall(buffer, distance - kGap);
-    glUniform4f(shader.uniform("colour"), 0, 1, 0, 1);
+    upload_wall(walls.buffer, distance - kGap);
+    glUniform4f(walls.shader->uniform("colour"), 0, 1, 0, 1);
     openrac::test::graph_draw(glDrawArrays, GL_TRIANGLE_STRIP, 0, 4);
-    upload_wall(buffer, distance);
-    glUniform4f(shader.uniform("colour"), 1, 0, 0, 1);
+    upload_wall(walls.buffer, distance);
+    glUniform4f(walls.shader->uniform("colour"), 1, 0, 0, 1);
     openrac::test::graph_draw(glDrawArrays, GL_TRIANGLE_STRIP, 0, 4);
 
     // Puts back GL's own clip range for the next draw.
     if (precise) {
         glClipControl(GL_LOWER_LEFT, GL_NEGATIVE_ONE_TO_ONE);
     }
+}
 
+// Returns the share of `frame` the red (farther) wall covers, and checks that every pixel is one
+// wall or the other.
+double far_wall_share(const renderer::FrameBuffer& frame) {
     std::vector<std::uint8_t> pixels(static_cast<std::size_t>(kSize * kSize * 4));
 
     glBindFramebuffer(GL_READ_FRAMEBUFFER, frame.id());
@@ -136,6 +143,12 @@ double lost(
     CHECK(drawn_pixels == kSize * kSize);
 
     return static_cast<double>(red) / (kSize * kSize);
+}
+
+// The share of the picture where the farther wall shows over the nearer one, at `distance`.
+double lost(const Walls& walls, const renderer::FrameBuffer& frame, bool precise, float distance) {
+    draw_walls(walls, frame, precise, distance);
+    return far_wall_share(frame);
 }
 
 // Makes `frame` with a depth buffer and checks its depth and stencil sizes on OpenGL. False when it
@@ -169,7 +182,8 @@ bool create_depth_target(renderer::FrameBuffer& frame, GLint expected_depth_bits
     constexpr GLenum kStencilSize = 0x8217;  // GL_FRAMEBUFFER_ATTACHMENT_STENCIL_SIZE
 
     glBindFramebuffer(GL_FRAMEBUFFER, frame.id());
-    GLint depth_bits = 0, stencil_bits = 0;
+    GLint depth_bits = 0;
+    GLint stencil_bits = 0;
 
     get_attachment(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, kDepthSize, &depth_bits);
     get_attachment(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, kStencilSize, &stencil_bits);
@@ -178,6 +192,90 @@ bool create_depth_target(renderer::FrameBuffer& frame, GLint expected_depth_bits
     CHECK(stencil_bits == 8);
 
     return true;
+}
+
+// Makes the plain target with glClipControl hidden, so it gets GL's own 24-bit depth, and checks
+// that precise depth is off without it. False when the target cannot be made or checked.
+bool create_plain_target(renderer::FrameBuffer& plain) {
+    const auto clip_control = glClipControl;
+
+    glClipControl = nullptr;
+    CHECK(!renderer::precise_depth());
+    const bool normal_created = create_depth_target(plain, 24);
+
+    glClipControl = clip_control;
+
+    return normal_created;
+}
+
+// Draws the walls `distance` along the view in both forms and prints what each lost. Checks that
+// precise depth parts them, and GL's form too when near. Returns what GL's form lost when far, or
+// 0 when near.
+double far_loss_at(
+    const Walls& walls,
+    const renderer::FrameBuffer& plain,
+    const renderer::FrameBuffer& precise,
+    float distance
+) {
+    const double gl_form = lost(walls, plain, false, distance);
+    const double precise_form = lost(walls, precise, true, distance);
+
+    std::printf(
+        "walls 1 cm apart at %5.0f units: the far wall shows over %5.1f%% (GL's form), %5.1f%% "
+        "(precise)\n",
+        distance,
+        gl_form * 100.0,
+        precise_form * 100.0
+    );
+    // Precise depth parts them at every distance; GL's form only near. At 50 units the
+    // walls are 2e-7 apart in depth, and GL's z + w (the shader's, under Vulkan) rounds by
+    // up to 8e-8: whether they part there is the driver's rounding (llvmpipe in Mesa 26.0
+    // loses 87.7%, in 26.2 none).
+    CHECK(precise_form == 0.0);
+
+    // Near the camera both forms part the walls.
+    if (distance <= 10.0f) {
+        CHECK(gl_form == 0.0);
+        return 0.0;
+    }
+
+    return gl_form;
+}
+
+// Draws the two walls at each distance into `plain` with GL's form and into `precise` with precise
+// depth, and checks that precise depth always parts them and GL's form loses somewhere far.
+void compare_walls(
+    const renderer::FrameBuffer& plain,
+    const renderer::FrameBuffer& precise,
+    const renderer::Shader& shader
+) {
+    GLuint vao = 0;
+    GLuint vbo = 0;
+
+    glGenVertexArrays(1, &vao);
+    glBindVertexArray(vao);
+    glGenBuffers(1, &vbo);
+    upload_wall(vbo, 1.0f);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, nullptr);
+
+    // The scene's projection (scene_frame.cpp): near 0.05, far 2000; 90 degrees, so a wall of
+    // 2 x distance either way fills the view.
+    const Walls walls{
+        vbo, &shader, renderer::perspective_reversed(1.5707964f, 1.0f, 0.05f, 2000.0f)
+    };
+    double gl_lost_far = 0.0;
+
+    // Distances from near to well past where GL's form fails.
+    for (const float distance : {10.0f, 50.0f, 150.0f, 300.0f, 600.0f, 1500.0f}) {
+        gl_lost_far += far_loss_at(walls, plain, precise, distance);
+    }
+
+    // GL's form loses somewhere far: what the test is for (when it stops, it shows nothing).
+    CHECK(gl_lost_far > 0.0);
+
+    glDeleteBuffers(1, &vbo);
+    glDeleteVertexArrays(1, &vao);
 }
 
 }  // namespace
@@ -195,16 +293,9 @@ int main() {
     }
 
     renderer::FrameBuffer plain;
-    const auto clip_control = glClipControl;
-
-    glClipControl = nullptr;
-    CHECK(!renderer::precise_depth());
-    const bool normal_created = create_depth_target(plain, 24);
-
-    glClipControl = clip_control;
 
     // The plain target's sizes could not be checked.
-    if (!normal_created) {
+    if (!create_plain_target(plain)) {
         return 1;
     }
 
@@ -230,52 +321,7 @@ int main() {
         return 1;
     }
 
-    GLuint vao = 0, vbo = 0;
-
-    glGenVertexArrays(1, &vao);
-    glBindVertexArray(vao);
-    glGenBuffers(1, &vbo);
-    upload_wall(vbo, 1.0f);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, nullptr);
-
-    // The scene's projection (scene_frame.cpp): near 0.05, far 2000; 90 degrees, so a wall of
-    // 2 x distance either way fills the view.
-    const renderer::Mat4 projection =
-        renderer::perspective_reversed(1.5707964f, 1.0f, 0.05f, 2000.0f);
-    double gl_lost_far = 0.0;
-
-    // Distances from near to well past where GL's form fails.
-    for (const float distance : {10.0f, 50.0f, 150.0f, 300.0f, 600.0f, 1500.0f}) {
-        const double gl_form = lost(vbo, shader, plain, projection, false, distance);
-        const double precise_form = lost(vbo, shader, precise, projection, true, distance);
-
-        std::printf(
-            "walls 1 cm apart at %5.0f units: the far wall shows over %5.1f%% (GL's form), %5.1f%% "
-            "(precise)\n",
-            distance,
-            gl_form * 100.0,
-            precise_form * 100.0
-        );
-        // Precise depth parts them at every distance; GL's form only near. At 50 units the
-        // walls are 2e-7 apart in depth, and GL's z + w (the shader's, under Vulkan) rounds by
-        // up to 8e-8: whether they part there is the driver's rounding (llvmpipe in Mesa 26.0
-        // loses 87.7%, in 26.2 none).
-        CHECK(precise_form == 0.0);
-
-        // Near the camera both forms part the walls.
-        if (distance <= 10.0f) {
-            CHECK(gl_form == 0.0);
-        } else {
-            gl_lost_far += gl_form;
-        }
-    }
-
-    // GL's form loses somewhere far: what the test is for (when it stops, it shows nothing).
-    CHECK(gl_lost_far > 0.0);
-
-    glDeleteBuffers(1, &vbo);
-    glDeleteVertexArrays(1, &vao);
+    compare_walls(plain, precise, shader);
 
     return test::result();
 }

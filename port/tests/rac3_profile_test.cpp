@@ -13,11 +13,17 @@
 #include "game/common/profile.h"
 #include "tests/check.h"
 
-// The runtime's program and level-to-level tables, as the test sets them: the level loaded, and a
-// relocation that moves level 1's (and level 39's) globals by a known amount.
+namespace {
+
 // The level loaded, which a test sets before each read.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): read by the C entry points below, which carry no user pointer (11.4)
 int g_overlay = 0;
 
+}  // namespace
+
+// The runtime's program and level-to-level tables, as the test sets them: the level loaded, and a
+// relocation that moves level 1's (and level 39's) globals by a known amount.
+//
 // Returns the level the test loaded.
 extern "C" int openrac_guest_overlay(void) {
     return g_overlay;
@@ -123,47 +129,111 @@ void put_moby(std::vector<std::uint8_t>& ram, std::uint32_t m, std::int16_t ocla
     put_float(ram, m + 0xE8, 1.0f);
 }
 
+// Checks that program `p`'s eye, rows, view, fog and colours are read at its own offsets.
+void check_camera_and_view(const host::GameProfile& profile, const Program& p) {
+    const auto ram = memory(p);
+    const host::GameState s = profile.read_state(ram, p.level);
+
+    CHECK(s.camera_position == (renderer::Vec3{100.0f, 200.0f, 300.0f}));
+    CHECK(s.forward == (renderer::Vec3{1.0f, 0.0f, 0.0f}));
+    CHECK(s.left == (renderer::Vec3{0.0f, 1.0f, 0.0f}));
+    CHECK(s.up == (renderer::Vec3{0.0f, 0.0f, 1.0f}));
+    CHECK(s.tan_half_fov_x == 0.62f);
+    CHECK(s.tan_half_fov_y == 0.4805f);
+    CHECK(s.focal_x == 413.0f);
+    CHECK(s.focal_y == 433.0f);
+    CHECK(s.fog_near == 1000.0f);
+    CHECK(s.fog_far == 5000.0f);
+    CHECK(s.fog_near_f == 250.0f);
+    CHECK(s.fog_far_f == 40.0f);
+    CHECK(s.fog_colour[0] == 0x33 / 255.0f);
+    CHECK(s.fog_colour[1] == 0x66 / 255.0f);
+    CHECK(s.fog_colour[2] == 0x99 / 255.0f);
+    CHECK(s.background_colour.has_value());
+
+    // The colour's channels, when the check above passed.
+    if (s.background_colour) {
+        CHECK((*s.background_colour)[0] == 1.0f);
+        CHECK((*s.background_colour)[1] == 0.0f);
+        CHECK((*s.background_colour)[2] == 0x80 / 255.0f);
+    }
+
+    CHECK(s.moby_view.has_value() == (p.moby_cap != 0));
+
+    // The cap, the near plane and the depth axis, where the program's cap is known.
+    if (s.moby_view) {
+        CHECK(s.moby_view->draw_cap == 960);
+        CHECK(s.moby_view->near_plane == 0.1f * 1024.0f);
+        CHECK(s.moby_view->depth_axis == (std::array<float, 3>{1.0f, 0.0f, 0.0f}));
+    }
+}
+
 // Checks that each program's eye, rows, view, fog and colours are read at its own offsets.
 void reads_each_programs_camera_and_view() {
     const host::GameProfile& profile = host::game_profile("rac3-pal");
 
     // The same picture laid out in each program's globals reads the same.
     for (const Program& p : {kBoot, kFrontbin, kVeldin, kMultiplayerMenu}) {
-        const auto ram = memory(p);
-        const host::GameState s = profile.read_state(ram, p.level);
+        check_camera_and_view(profile, p);
+    }
+}
 
-        CHECK(s.camera_position == (renderer::Vec3{100.0f, 200.0f, 300.0f}));
-        CHECK(s.forward == (renderer::Vec3{1.0f, 0.0f, 0.0f}));
-        CHECK(s.left == (renderer::Vec3{0.0f, 1.0f, 0.0f}));
-        CHECK(s.up == (renderer::Vec3{0.0f, 0.0f, 1.0f}));
-        CHECK(s.tan_half_fov_x == 0.62f);
-        CHECK(s.tan_half_fov_y == 0.4805f);
-        CHECK(s.focal_x == 413.0f);
-        CHECK(s.focal_y == 433.0f);
-        CHECK(s.fog_near == 1000.0f);
-        CHECK(s.fog_far == 5000.0f);
-        CHECK(s.fog_near_f == 250.0f);
-        CHECK(s.fog_far_f == 40.0f);
-        CHECK(s.fog_colour[0] == 0x33 / 255.0f);
-        CHECK(s.fog_colour[1] == 0x66 / 255.0f);
-        CHECK(s.fog_colour[2] == 0x99 / 255.0f);
-        CHECK(s.background_colour.has_value());
+// Checks that program `p`'s moby table, the hero's look and the bangles are read at Going
+// Commando's offsets.
+void check_moby_table(const host::GameProfile& profile, const Program& p) {
+    auto ram = memory(p);
 
-        // The colour's channels, when the check above passed.
-        if (s.background_colour) {
-            CHECK((*s.background_colour)[0] == 1.0f);
-            CHECK((*s.background_colour)[1] == 0.0f);
-            CHECK((*s.background_colour)[2] == 0x80 / 255.0f);
-        }
+    put_moby(ram, kTable, 0, 10.0f);  // placed: the hero's class
+    put_moby(ram, kTable + 0x100, 7, 20.0f);
+    ram[kTable + 0x100 + 0x20] = 0xFE;           // deleted
+    put_moby(ram, kTable + 0x200, 4321, 30.0f);  // spawned
+    put_moby(ram, kTable + 0x300, 99, 40.0f);
+    put_float(ram, kTable + 0x300 + 0x2C, 0.0f);  // no scale: not placed yet
+    const host::GameState s = profile.read_state(ram, p.level);
 
-        CHECK(s.moby_view.has_value() == (p.moby_cap != 0));
+    CHECK(s.mobys.size() == 2u);
 
-        // The cap, the near plane and the depth axis, where the program's cap is known.
-        if (s.moby_view) {
-            CHECK(s.moby_view->draw_cap == 960);
-            CHECK(s.moby_view->near_plane == 0.1f * 1024.0f);
-            CHECK(s.moby_view->depth_axis == (std::array<float, 3>{1.0f, 0.0f, 0.0f}));
-        }
+    // The checks below index two mobys, so a wrong count ends this program's checks.
+    if (s.mobys.size() != 2u) {
+        return;
+    }
+
+    CHECK(s.mobys[0].address == kTable);
+    CHECK(s.mobys[0].class_id == 0);
+    CHECK(s.mobys[1].address == kTable + 0x200);
+    CHECK(s.mobys[1].class_id == 4321);
+    const host::LiveMoby& m = s.mobys[1];
+
+    CHECK(m.model_class == -1);
+    CHECK(m.occlusion == 0x1234);
+    CHECK(m.world_sphere == (std::array<float, 4>{30.0f, 0.0f, 0.0f, 2.0f}));
+    CHECK(m.matrix[0] == 2.0f);  // the rows times the scale
+    CHECK(m.matrix[5] == 2.0f);
+    CHECK(m.matrix[10] == 2.0f);
+    CHECK(m.matrix[12] == 30.0f);  // the position
+    CHECK(m.matrix[13] == 5.0f);
+    CHECK(m.matrix[14] == 6.0f);
+    const auto one = profile.read_moby(ram, kTable + 0x200);
+
+    CHECK(one.has_value() && one->matrix == m.matrix);
+    CHECK(s.mobys[0].model_class == -1);  // his first look: his own class
+    // His look: the armour (0x001D4B60), or the skin byte (0x001427AB) when it is set.
+    ram[0x001D4B60] = 3;
+    CHECK(profile.read_state(ram, p.level).mobys[0].model_class == 6003);
+    ram[0x001427AB] = 12;
+    CHECK(profile.read_state(ram, p.level).mobys[0].model_class == 6012);
+    // And a moby's bangles, by its bangle word (+0x7C): bit 15 set, those alone.
+    ram[kTable + 0x200 + 0x7C] = 0x06;
+    ram[kTable + 0x200 + 0x7D] = 0x80;
+    const host::GameState banged = profile.read_state(ram, p.level);
+
+    CHECK(banged.mobys.size() == 3u);
+
+    // The two bangles follow the moby, when the count above is right.
+    if (banged.mobys.size() == 3u) {
+        CHECK(banged.mobys[1].model_class == 100000 + 4321 * 16 + 1);
+        CHECK(banged.mobys[2].model_class == 100000 + 4321 * 16 + 2);
+        CHECK(banged.mobys[1].model_only);
     }
 }
 
@@ -173,60 +243,7 @@ void reads_the_moby_table() {
 
     // Each program with a moby table of its own.
     for (const Program& p : {kBoot, kVeldin, kMultiplayerMenu}) {
-        auto ram = memory(p);
-
-        put_moby(ram, kTable, 0, 10.0f);  // placed: the hero's class
-        put_moby(ram, kTable + 0x100, 7, 20.0f);
-        ram[kTable + 0x100 + 0x20] = 0xFE;           // deleted
-        put_moby(ram, kTable + 0x200, 4321, 30.0f);  // spawned
-        put_moby(ram, kTable + 0x300, 99, 40.0f);
-        put_float(ram, kTable + 0x300 + 0x2C, 0.0f);  // no scale: not placed yet
-        const host::GameState s = profile.read_state(ram, p.level);
-
-        CHECK(s.mobys.size() == 2u);
-
-        // The checks below index two mobys, so a wrong count ends this program's checks.
-        if (s.mobys.size() != 2u) {
-            continue;
-        }
-
-        CHECK(s.mobys[0].address == kTable);
-        CHECK(s.mobys[0].class_id == 0);
-        CHECK(s.mobys[1].address == kTable + 0x200);
-        CHECK(s.mobys[1].class_id == 4321);
-        const host::LiveMoby& m = s.mobys[1];
-
-        CHECK(m.model_class == -1);
-        CHECK(m.occlusion == 0x1234);
-        CHECK(m.world_sphere == (std::array<float, 4>{30.0f, 0.0f, 0.0f, 2.0f}));
-        CHECK(m.matrix[0] == 2.0f);  // the rows times the scale
-        CHECK(m.matrix[5] == 2.0f);
-        CHECK(m.matrix[10] == 2.0f);
-        CHECK(m.matrix[12] == 30.0f);  // the position
-        CHECK(m.matrix[13] == 5.0f);
-        CHECK(m.matrix[14] == 6.0f);
-        const auto one = profile.read_moby(ram, kTable + 0x200);
-
-        CHECK(one.has_value() && one->matrix == m.matrix);
-        CHECK(s.mobys[0].model_class == -1);  // his first look: his own class
-        // His look: the armour (0x001D4B60), or the skin byte (0x001427AB) when it is set.
-        ram[0x001D4B60] = 3;
-        CHECK(profile.read_state(ram, p.level).mobys[0].model_class == 6003);
-        ram[0x001427AB] = 12;
-        CHECK(profile.read_state(ram, p.level).mobys[0].model_class == 6012);
-        // And a moby's bangles, by its bangle word (+0x7C): bit 15 set, those alone.
-        ram[kTable + 0x200 + 0x7C] = 0x06;
-        ram[kTable + 0x200 + 0x7D] = 0x80;
-        const host::GameState banged = profile.read_state(ram, p.level);
-
-        CHECK(banged.mobys.size() == 3u);
-
-        // The two bangles follow the moby, when the count above is right.
-        if (banged.mobys.size() == 3u) {
-            CHECK(banged.mobys[1].model_class == 100000 + 4321 * 16 + 1);
-            CHECK(banged.mobys[2].model_class == 100000 + 4321 * 16 + 2);
-            CHECK(banged.mobys[1].model_only);
-        }
+        check_moby_table(profile, p);
     }
 }
 
@@ -379,7 +396,7 @@ void draws_inferno_mode_as_infernox() {
     put_word(ram, 0x00900100, 0x00A10000);  // Infernox's
     const std::int16_t inferno = 0x1F3A;
 
-    std::memcpy(ram.data() + kNumbers + 2 * kSlot, &inferno, sizeof(inferno));
+    std::memcpy(ram.data() + kNumbers + std::size_t{2} * kSlot, &inferno, sizeof(inferno));
     ram[kBySlot + 0x1F3A] = kSlot;
     ram[0x001D4B60] = 2;  // the armour he wears
     CHECK(profile.read_state(ram, 1).mobys[0].model_class == 6002);

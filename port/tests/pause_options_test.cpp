@@ -22,46 +22,51 @@ using openrac::frontend::pause_options::entries_with_video;
 using openrac::frontend::pause_options::options_list;
 using openrac::frontend::pause_options::options_stream;
 
-// The game's memory the test lays out: a word by address, 0 where nothing was put.
-std::map<std::uint32_t, std::uint32_t> memory;
+// Returns the game's memory the test lays out: a word by address, 0 where nothing was put.
+std::map<std::uint32_t, std::uint32_t>& memory() {
+    static std::map<std::uint32_t, std::uint32_t> words;
+
+    return words;
+}
 
 // Returns the word at `at`, or 0 when the test put none there; the reader handed to the header.
 std::uint32_t read_word(std::uint32_t at) {
-    const auto it = memory.find(at);
+    const auto it = memory().find(at);
 
-    return it != memory.end() ? it->second : 0;
+    return it != memory().end() ? it->second : 0;
 }
 
 // Lays out a pause menu page at `at`: its back link at +0x38, its state at +0x3C and its focus at
 // +0x40, the fields pause_options.h reads.
 void page(std::uint32_t at, std::uint32_t back, std::int32_t state, std::uint32_t focus) {
-    memory[at + 0x38] = back;
-    memory[at + 0x3C] = static_cast<std::uint32_t>(state);
-    memory[at + 0x40] = focus;
+    memory()[at + 0x38] = back;
+    memory()[at + 0x3C] = static_cast<std::uint32_t>(state);
+    memory()[at + 0x40] = focus;
 }
 
 // A picture stream screen at `screen` with its entries at `entries`, `count` of 7 sectors each
 // (a picture's few sectors, pause_options.h), flags 0x20 and a buffer, the only screen of `page`.
 void stream_page(std::uint32_t page, std::uint32_t screen, std::uint32_t entries, int count) {
-    memory.clear();
-    memory[page + 0x44] = screen;
-    memory[screen + 0x30] = entries;
-    memory[screen + 0x34] = 0x20;
+    memory().clear();
+    memory()[page + 0x44] = screen;
+    memory()[screen + 0x30] = entries;
+    memory()[screen + 0x34] = 0x20;
     // 0x3D0000: a buffer in game memory, as Rilgar's.
-    memory[screen + 0x48] = 0x3D0000;
+    memory()[screen + 0x48] = 0x3D0000;
 
     // Each entry {sector, 7 sectors}, the sectors from 0x1000 on.
     for (int i = 0; i < count; ++i) {
         const std::uint32_t at = entries + 8 * static_cast<std::uint32_t>(i);
 
-        memory[at] = 0x1000 + static_cast<std::uint32_t>(i);
-        memory[at + 4] = 7;
+        memory()[at] = 0x1000 + static_cast<std::uint32_t>(i);
+        memory()[at + 4] = 7;
     }
 }
 
 // The stream's entries table must be a word-aligned address from 1 MiB up to below 32 MiB.
 void test_the_stream_table_is_in_game_memory() {
-    constexpr std::uint32_t kPage = 0x1B50D0, kScreen = 0x1B5230;
+    constexpr std::uint32_t kPage = 0x1B50D0;
+    constexpr std::uint32_t kScreen = 0x1B5230;
 
     // 0x100000: 1 MiB, the lowest table taken; 0x1FFFFF8 the highest word below 32 MiB.
     stream_page(kPage, kScreen, 0x100000, 3);
@@ -80,16 +85,18 @@ void test_the_stream_table_is_in_game_memory() {
 // A screen with no buffer, a flag for another index, or an entry of no sector, no count or more
 // than 0x800 sectors is not the stream; the list itself is never taken for it.
 void test_a_stream_needs_a_buffer_and_plausible_entries() {
-    constexpr std::uint32_t kPage = 0x1B50D0, kScreen = 0x1B5230, kEntries = 0x138140;
+    constexpr std::uint32_t kPage = 0x1B50D0;
+    constexpr std::uint32_t kScreen = 0x1B5230;
+    constexpr std::uint32_t kEntries = 0x138140;
 
     stream_page(kPage, kScreen, kEntries, 3);
-    memory[kScreen + 0x48] = 0;
+    memory()[kScreen + 0x48] = 0;
     CHECK(options_stream(read_word, kPage, 0, 3) == 0);
 
     // Each flag that picks another index (kStreamOtherIndex's bits).
     for (const std::uint32_t flag : {0x1u, 0x2u, 0x4u, 0x8u, 0x100u, 0x400u, 0x1000u}) {
         stream_page(kPage, kScreen, kEntries, 3);
-        memory[kScreen + 0x34] = 0x20 | flag;
+        memory()[kScreen + 0x34] = 0x20 | flag;
         CHECK(options_stream(read_word, kPage, 0, 3) == 0);
     }
 
@@ -100,8 +107,8 @@ void test_a_stream_needs_a_buffer_and_plausible_entries() {
           std::tuple{0x1001u, 0x801u, false},
           std::tuple{0x1001u, 0x800u, true}}) {
         stream_page(kPage, kScreen, kEntries, 3);
-        memory[kEntries + 8] = sector;
-        memory[kEntries + 12] = count;
+        memory()[kEntries + 8] = sector;
+        memory()[kEntries + 12] = count;
         CHECK((options_stream(read_word, kPage, 0, 3) == kScreen) == found);
     }
 
@@ -113,14 +120,16 @@ void test_a_stream_needs_a_buffer_and_plausible_entries() {
 // Only the page's 14 screen slots (+0x44 to +0x78, MenuPage's screens[14]) are searched: a stream
 // in the last slot is found, one at +0x7C, past the array, is not.
 void test_the_stream_is_searched_in_the_screen_slots() {
-    constexpr std::uint32_t kPage = 0x1B50D0, kScreen = 0x1B5230, kEntries = 0x138140;
+    constexpr std::uint32_t kPage = 0x1B50D0;
+    constexpr std::uint32_t kScreen = 0x1B5230;
+    constexpr std::uint32_t kEntries = 0x138140;
 
     stream_page(kPage, kScreen, kEntries, 2);
-    memory.erase(kPage + 0x44);
-    memory[kPage + 0x78] = kScreen;
+    memory().erase(kPage + 0x44);
+    memory()[kPage + 0x78] = kScreen;
     CHECK(options_stream(read_word, kPage, 0, 2) == kScreen);
-    memory.erase(kPage + 0x78);
-    memory[kPage + 0x7C] = kScreen;
+    memory().erase(kPage + 0x78);
+    memory()[kPage + 0x7C] = kScreen;
     CHECK(options_stream(read_word, kPage, 0, 2) == 0);
 }
 
@@ -156,7 +165,9 @@ void test_the_empty_entries_place_is_clamped() {
 }
 
 // The game's pad bits for Cross, Right and Left (options_menu.h, row_press).
-constexpr std::uint32_t kCross = 0x0040, kRight = 0x2000, kLeft = 0x8000;
+constexpr std::uint32_t kCross = 0x0040;
+constexpr std::uint32_t kRight = 0x2000;
+constexpr std::uint32_t kLeft = 0x8000;
 
 // Cross only in the stick's word still wins; both d-pad directions give Right, as do both stick
 // directions; a stick leaning as far up as sideways gives nothing.
@@ -172,19 +183,31 @@ void test_row_press_ties() {
     CHECK(row_press(kLeft, kLeft, 0.0f, -1.0f) == RowPress::Left);
 }
 
-}  // namespace
+// The Options page's list items' picture entries on Rilgar (PAL): HelpDesk, Save, Load, Sound,
+// Camera, Subtitles, Quit Game; then the next table's words, which entries[7] read: 446 sectors
+// into a picture buffer.
+constexpr std::uint32_t kGameEntries[] =
+    {0x1359, 7, 0x1360, 7, 0x1367, 7, 0x136E, 6, 0x1374, 7, 0x137B, 8, 0x1383, 6, 0x1389, 0x1BE};
 
-// Pins which page is the Options page, its picture stream and its entries with Video's, then runs
-// the test_ functions.
-int main() {
-    // The pause pages' addresses on Novalis (PAL), as the file comment says; Video is the port's.
-    constexpr std::uint32_t kRoot = 0x1B2D08, kGrid = 0x1B3538, kOptions = 0x1B50D0,
-                            kVideo = 0xE0200210;
+// The pause pages' addresses on Novalis (PAL), as the file comment says; Video is the port's.
+constexpr std::uint32_t kRoot = 0x1B2D08;
+constexpr std::uint32_t kGrid = 0x1B3538;
+constexpr std::uint32_t kOptions = 0x1B50D0;
+constexpr std::uint32_t kVideo = 0xE0200210;
+
+// The Options page's screens as on Rilgar (PAL), and the picture entries' table.
+constexpr std::uint32_t kHint = 0x1B5368;
+constexpr std::uint32_t kStream = 0x1B5230;
+constexpr std::uint32_t kList = 0x1B52F8;
+constexpr std::uint32_t kOptionsEntries = 0x138140;
+
+// The Options page is the one whose state is the Options page's: not the grid, the root or Video.
+void test_the_options_page_is_found_by_its_state() {
     page(kRoot, 0, 2, 0x1B2E38);
     page(kGrid, kRoot, 3, 0x1B36D8);
-    memory[0x1B36D8 + 0x34] = 0x3DA3D70Au;  // the grid's margin, 0.08
+    memory()[0x1B36D8 + 0x34] = 0x3DA3D70Au;  // the grid's margin, 0.08
     page(kOptions, kRoot, 8, 0x1B5278);
-    memory[0x1B5278 + 0x34] = 0x1B5218u;
+    memory()[0x1B5278 + 0x34] = 0x1B5218u;
     page(kVideo, kOptions, 13, 0xE0200300);
 
     CHECK(options_list(read_word, kOptions) == 0x1B5278u);
@@ -194,45 +217,43 @@ int main() {
     CHECK(options_list(read_word, kRoot) == 0);   // the pause menu's own page
     CHECK(options_list(read_word, kVideo) == 0);  // the port's Video page is not the Options page
     CHECK(options_list(read_word, 0) == 0);       // no page
+}
 
+// The Options page's picture stream is found among its screens, and a grid's picture is not it.
+void test_the_options_stream_is_found_among_its_screens() {
     // The Options page's screens as on Rilgar (PAL): the hint box (+0x30 its flags 0x90), the picture
     // stream (+0x30 its entries, flags 0x20, two buffers) and the list (+0x30 its flags 0x1000).
-    constexpr std::uint32_t kHint = 0x1B5368, kStream = 0x1B5230, kList = 0x1B52F8,
-                            kEntries = 0x138140;
-    memory[kOptions + 0x44] = kHint;
-    memory[kOptions + 0x48] = kStream;
-    memory[kOptions + 0x4C] = kList;
-    memory[kHint + 0x30] = 0x90;
-    memory[kHint + 0x34] = 0x1B5348;
-    memory[kList + 0x30] = 0x1000;
-    memory[kList + 0x34] = 0x1B5298;
-    memory[kStream + 0x30] = kEntries;
-    memory[kStream + 0x34] = 0x20;
-    memory[kStream + 0x48] = 0x3D0000;
-    memory[kStream + 0x4C] = 0x3E1800;
-    // HelpDesk, Save, Load, Sound, Camera, Subtitles, Quit Game; then the next table's words, which
-    // entries[7] read: 446 sectors into a picture buffer.
-    const std::uint32_t game[] = {
-        0x1359, 7, 0x1360, 7, 0x1367, 7, 0x136E, 6, 0x1374, 7, 0x137B, 8, 0x1383, 6, 0x1389, 0x1BE
-    };
+    memory()[kOptions + 0x44] = kHint;
+    memory()[kOptions + 0x48] = kStream;
+    memory()[kOptions + 0x4C] = kList;
+    memory()[kHint + 0x30] = 0x90;
+    memory()[kHint + 0x34] = 0x1B5348;
+    memory()[kList + 0x30] = 0x1000;
+    memory()[kList + 0x34] = 0x1B5298;
+    memory()[kStream + 0x30] = kOptionsEntries;
+    memory()[kStream + 0x34] = 0x20;
+    memory()[kStream + 0x48] = 0x3D0000;
+    memory()[kStream + 0x4C] = 0x3E1800;
 
     // The game's entries into game memory, word by word.
     for (std::uint32_t i = 0; i < 16; ++i) {
-        memory[kEntries + 4 * i] = game[i];
+        memory()[kOptionsEntries + 4 * i] = kGameEntries[i];
     }
 
     CHECK(options_stream(read_word, kOptions, kList, 7) == kStream);
     CHECK(options_stream(read_word, kOptions, kList, 0) == 0);
     CHECK(options_stream(read_word, kGrid, 0x1B36D8, 7) == 0);
-    memory[kStream + 0x34] = 0x24;  // a grid cell's picture: not the list's index
+    memory()[kStream + 0x34] = 0x24;  // a grid cell's picture: not the list's index
     CHECK(options_stream(read_word, kOptions, kList, 7) == 0);
-    memory[kStream + 0x34] = 0x20;
+    memory()[kStream + 0x34] = 0x20;
+}
 
-    // Video after Sound (the list's fifth item): an empty entry there, Camera's picture at Camera's
-    // place, and Quit Game's the last of eight, none read past the table.
+// Video after Sound (the list's fifth item): an empty entry there, Camera's picture at Camera's
+// place, and Quit Game's the last of eight, none read past the table.
+void test_video_goes_after_sound() {
     std::uint32_t with[16] = {};
 
-    entries_with_video(game, 7, 4, with);
+    entries_with_video(kGameEntries, 7, 4, with);
     const std::uint32_t want[] =
         {0x1359, 7, 0x1360, 7, 0x1367, 7, 0x136E, 6, 0, 0, 0x1374, 7, 0x137B, 8, 0x1383, 6};
 
@@ -243,19 +264,23 @@ int main() {
 
     // The table made from is found no more: its fifth entry has no sectors.
     for (std::uint32_t i = 0; i < 16; ++i) {
-        memory[kEntries + 4 * i] = with[i];
+        memory()[kOptionsEntries + 4 * i] = with[i];
     }
 
     CHECK(options_stream(read_word, kOptions, kList, 7) == 0);
     // At the end: after every item.
     std::uint32_t last[16] = {};
 
-    entries_with_video(game, 7, 7, last);
+    entries_with_video(kGameEntries, 7, 7, last);
     CHECK(last[12] == 0x1383 && last[13] == 6 && last[14] == 0 && last[15] == 0);
+}
+
+// Video and the mods' items as several empty entries, and none at the end.
+void test_extra_entries_go_after_sound() {
     // Video and two mods' items after Sound: three empty entries there, the rest after them, ten in all.
     std::uint32_t three[20] = {};
 
-    entries_with_extra(game, 7, 4, 3, three);
+    entries_with_extra(kGameEntries, 7, 4, 3, three);
     const std::uint32_t want3[] = {0x1359, 7, 0x1360, 7, 0x1367, 7, 0x136E, 6, 0,      0,
                                    0,      0, 0,      0, 0x1374, 7, 0x137B, 8, 0x1383, 6};
 
@@ -267,13 +292,22 @@ int main() {
     // At the end, with no extra: the game's as they are.
     std::uint32_t none[14] = {};
 
-    entries_with_extra(game, 7, 7, 0, none);
+    entries_with_extra(kGameEntries, 7, 7, 0, none);
 
     // Word by word against the game's own table.
     for (int i = 0; i < 14; ++i) {
-        CHECK(none[i] == game[i]);
+        CHECK(none[i] == kGameEntries[i]);
     }
+}
 
+}  // namespace
+
+// Runs each case in turn; the first four share the game memory they lay out, in this order.
+int main() {
+    test_the_options_page_is_found_by_its_state();
+    test_the_options_stream_is_found_among_its_screens();
+    test_video_goes_after_sound();
+    test_extra_entries_go_after_sound();
     test_the_stream_table_is_in_game_memory();
     test_a_stream_needs_a_buffer_and_plausible_entries();
     test_the_stream_is_searched_in_the_screen_slots();

@@ -72,9 +72,9 @@ void test_put_together_at_larger_size() {
 
     CHECK(out.width == 4 && out.height == 4);
     CHECK(out.pixels[0] == 200);
-    CHECK(out.pixels[(1 * 4 + 1) * 4] == 200);
-    CHECK(out.pixels[(3 * 4 + 2) * 4] == 50);
-    CHECK(out.pixels[(0 * 4 + 3) * 4] == 50);
+    CHECK(out.pixels[std::size_t{1 * 4 + 1} * 4] == 200);
+    CHECK(out.pixels[std::size_t{3 * 4 + 2} * 4] == 50);
+    CHECK(out.pixels[std::size_t{0 * 4 + 3} * 4] == 50);
 }
 
 // A mask that does not cover the game's picture gives no picture.

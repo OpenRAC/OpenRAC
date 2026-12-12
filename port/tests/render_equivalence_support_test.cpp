@@ -281,7 +281,7 @@ void test_multisample_resolve() {
     std::vector<std::uint8_t> reference;
 
     // The resolve out of the pass first, as the reference, then the resolve in the pass.
-    for (bool in_pass : {false, true}) {
+    for (const bool in_pass : {false, true}) {
         renderer::render_opt::set(Opt::MsaaPassResolve, in_pass);
         renderer::FrameBuffer frame;
         renderer::Shader shader;

@@ -102,20 +102,23 @@ struct Simulated {
     }
 };
 
-// Checks that the hybrid wait is never early and late by at most a spin step once its margin is
-// learned.
-void test_hybrid_wait() {
-    // A deadline already past returns at once, without sleeping or spinning.
-    {
-        Simulated sim(0.001);
-        Margin m;
-        CHECK(sim.wait(sim.t - microseconds(5), m) == seconds(microseconds(5)));
-        CHECK(sim.relaxes == 0);
-    }
+// Checks that a deadline already past returns at once, without sleeping or spinning.
+void test_a_past_deadline_returns_at_once() {
+    Simulated sim(0.001);
+    Margin m;
 
-    // Linux-like (up to 100 us late) and Windows-like timers (up to 1 ms late): once the margin is
-    // learned, nearly every wait ends within one spin step of its deadline, the rest a fraction of
-    // the timer's lateness after it, and none before it.
+    CHECK(sim.wait(sim.t - microseconds(5), m) == seconds(microseconds(5)));
+    CHECK(sim.relaxes == 0);
+}
+
+// Checks that, once the margin is learned, a wait is never early and nearly always within one spin
+// step of its deadline.
+//
+// Linux-like (up to 100 us late) and Windows-like timers (up to 1 ms late): once the margin is
+// learned, nearly every wait ends within one spin step of its deadline, the rest a fraction of
+// the timer's lateness after it, and none before it.
+void test_a_learned_margin_wakes_on_time() {
+    // The two timers, each with its own clock and margin.
     for (const double late_most : {0.0001, 0.001}) {
         Simulated sim(late_most);
         Margin m;
@@ -141,19 +144,19 @@ void test_hybrid_wait() {
         // The spin stays short: the margin covers the timer's lateness, not much more.
         CHECK(m.seconds() <= late_most * 2.0 + Margin::kMin);
     }
+}
 
-    // A timer later than the most the margin spins: the wait is late, but by no more than the
-    // timer's lateness beyond that.
-    {
-        Simulated sim(0.010);
-        Margin m;
+// Checks that against a timer later than the most the margin spins, the wait is late by no more
+// than the timer's lateness beyond that.
+void test_a_late_timer_is_late_by_its_excess() {
+    Simulated sim(0.010);
+    Margin m;
 
-        // Waits of 20 ms, each against a timer up to 10 ms late.
-        for (int i = 0; i < 200; ++i) {
-            const double late = sim.wait(sim.t + span(0.020), m);
+    // Waits of 20 ms, each against a timer up to 10 ms late.
+    for (int i = 0; i < 200; ++i) {
+        const double late = sim.wait(sim.t + span(0.020), m);
 
-            CHECK(late >= 0.0 && late <= 0.010 - Margin::kMax + seconds(sim.step) + 1e-9);
-        }
+        CHECK(late >= 0.0 && late <= 0.010 - Margin::kMax + seconds(sim.step) + 1e-9);
     }
 }
 
@@ -216,7 +219,10 @@ void test_real_wait() {
 // Runs the three tests in order.
 int main() {
     test_margin();
-    test_hybrid_wait();
+    test_a_past_deadline_returns_at_once();
+    test_a_learned_margin_wakes_on_time();
+    test_a_late_timer_is_late_by_its_excess();
     test_real_wait();
+
     return openrac::test::result();
 }

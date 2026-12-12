@@ -164,11 +164,11 @@ void test_bad_icons_are_each_reported() {
     std::filesystem::remove_all(root);
 }
 
-}  // namespace
-
-// Runs the tests in order; returns 1 when a check failed.
-int main() {
+// Checks that a set and an icon are taken, what is not one is refused, and an unchanged snapshot
+// copies nothing.
+void test_a_set_and_an_icon() {
     std::string error;
+
     // A set and an icon; what is not one is refused and changes nothing.
     const unsigned start = touch::snapshot().generation;
 
@@ -186,31 +186,47 @@ int main() {
     // Asked again with nothing changed: no copies of the sets and icons.
     s = touch::snapshot(s.generation);
     CHECK(!s.files && s.sets.empty() && s.icons.empty());
+}
 
+// Checks that the last mod's pushed context shows and an empty one gives it back.
+void test_the_last_pushed_context_shows() {
     // The last mod's pushed context shows; "" gives it back.
     touch::push("a", "kart");
     touch::push("b", "plane");
     CHECK(touch::snapshot().context == "plane");
     touch::push("b", "");
     CHECK(touch::snapshot().context == "kart");
+}
 
+// Checks that every mod's hints show, each once, until taken back.
+void test_every_mods_hints_show_once() {
     // Hints: every mod's, once each.
     touch::hint("a", "near_kart", true);
     touch::hint("b", "near_kart", true);
     touch::hint("a", "ledge", true);
-    s = touch::snapshot();
+    const touch::Snapshot s = touch::snapshot();
+
     CHECK(s.hints.size() == 2);
     touch::hint("a", "ledge", false);
     CHECK(touch::snapshot().hints.size() == 1);
+}
 
+// Checks that forgetting a mod takes its sets, icons, context and hints, and clear takes all.
+void test_a_forgotten_mod_takes_its_things() {
     // A mod forgotten takes its sets, icons, context and hints with it.
     touch::forget("a");
-    s = touch::snapshot();
+    touch::Snapshot s = touch::snapshot();
+
     CHECK(s.sets.empty() && s.icons.empty() && s.context.empty());
     CHECK(s.hints.size() == 1 && s.hints[0] == "near_kart");
     touch::clear();
     s = touch::snapshot();
     CHECK(s.sets.empty() && s.icons.empty() && s.hints.empty());
+}
+
+// Checks a manifest's touch file: its icons taken, a missing one reported, bad paths refused.
+void test_a_manifests_touch_file() {
+    std::string error;
 
     // A manifest's touch file and the icons it names; one icon missing is reported, the rest taken.
     const std::filesystem::path root =
@@ -223,12 +239,24 @@ int main() {
     write(root / "touch/kart.svg", kSvg);
     CHECK(touch::load_file("kart", root, "touch/touch.json", error));
     CHECK(error.find("gone") != std::string::npos);
-    s = touch::snapshot();
+    const touch::Snapshot s = touch::snapshot();
+
     CHECK(s.sets.size() == 1 && s.icons.size() == 1 && s.icons[0].first == "kart");
     CHECK(!touch::load_file("kart", root, "../touch.json", error));
     CHECK(!touch::load_file("kart", root, "missing.json", error));
     touch::clear();
     std::filesystem::remove_all(root);
+}
+
+}  // namespace
+
+// Runs the tests in order; returns 1 when a check failed.
+int main() {
+    test_a_set_and_an_icon();
+    test_the_last_pushed_context_shows();
+    test_every_mods_hints_show_once();
+    test_a_forgotten_mod_takes_its_things();
+    test_a_manifests_touch_file();
     test_an_icon_replaces_another_mods_of_its_name();
     test_a_mods_second_set_is_added();
     test_the_generation_moves_only_with_sets_and_icons();

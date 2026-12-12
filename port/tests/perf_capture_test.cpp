@@ -217,7 +217,7 @@ void skips_paused_frames() {
 
 // A report with no frames says so.
 void empty_report() {
-    capture::Recorder r(20.0);
+    const capture::Recorder r(20.0);
 
     CHECK(has(r.report({}), "No frame was measured."));
 }

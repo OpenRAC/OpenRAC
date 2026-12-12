@@ -53,6 +53,7 @@ constexpr int kWidth = 512, kHeight448 = 448, kHeight416 = 416;
 
 struct Fixture;
 // The fixture now running, for the C functions below; null between tests.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): C callbacks get no context
 Fixture* g_fixture = nullptr;
 
 // Owns the game words, the recorder and the synthetic operation's bookkeeping.
@@ -318,7 +319,7 @@ void openrac_frame_anchor(gaddr list_cursor) {
 }
 
 // As recorder.cpp: the C values to the native command, recorded only with a window.
-int openrac_frame_fill_depth(
+int openrac_frame_fill_depth(  // NOLINT(readability-function-size): the C contract's parameters
     const float* rect,
     std::uint32_t rgba,
     int blend,

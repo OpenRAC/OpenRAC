@@ -24,8 +24,10 @@ constexpr int kHeight = 448;               // Its height.
 constexpr std::uint32_t kCursor = 0x1000;  // The cursor a synthetic view reaches.
 
 // The callbacks carry no user pointer; each synchronous test lends its recorder to the C helper.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): a C callback's state
 openrac::renderer::FrameRecorder* g_recorder = nullptr;
 // Whether openrac_frame_fill_depth draws (a window), for the helper's keep-the-packet answer.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): a C callback's state
 bool g_window = true;
 
 // The helper's test recorder, installed only for the lifetime of one test.
@@ -352,6 +354,7 @@ void openrac_frame_fill(const float* rect, std::uint32_t rgba, int blend) {
 }
 
 // Captures the depth fill through the production command builder, as recorder.cpp does.
+// NOLINTNEXTLINE(readability-function-size): the parameters of the C contract it stands in for
 int openrac_frame_fill_depth(
     const float* rect,
     std::uint32_t rgba,

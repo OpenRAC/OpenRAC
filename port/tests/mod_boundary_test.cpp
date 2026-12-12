@@ -44,6 +44,7 @@ constexpr std::string_view kThrown = "the hook point's call threw";
 constexpr std::string_view kReport = "openrac_script_dispatch: the hook point's call threw";
 
 // The hook point, as hostgen's hooks.c writes one: the game's function, and the slot a mod fills.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the C hook slot mods fill
 void* g_slot = nullptr;
 
 // The game's function the hook point stands for: returns `x` plus one.
@@ -72,6 +73,7 @@ const std::uint8_t kKinds[] = {OPENRAC_SV_I32};  // The one argument's kind.
 const char* const kNames[] = {"x"};              // The one argument's name.
 
 // The chain's links, which the script runtime fills as mods take the hook point.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): C links the runtime fills
 openrac_script_link g_links[OPENRAC_SCRIPT_LINKS];
 
 // The binding's openrac_script_call_fn: throws, as a hook point's call that fails might.

@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -43,6 +44,14 @@ constexpr std::string_view kUnknownInEnvironment = "no-such-optimisation";
 
 // ---- The table ----
 
+// Checks that entry `n` of `entries` is named unlike every entry after it.
+void check_named_unlike_the_later(std::span<const render_opt::Entry> entries, std::size_t n) {
+    // The names after this one, so each pair is compared once.
+    for (std::size_t other = n + 1; other < entries.size(); ++other) {
+        CHECK(entries[n].name != entries[other].name);
+    }
+}
+
 // Tests that every entry has a name of its own, at its Opt's place, and that find returns it.
 void test_each_entry_has_a_name_of_its_own() {
     const auto entries = render_opt::entries();
@@ -55,11 +64,7 @@ void test_each_entry_has_a_name_of_its_own() {
         CHECK(!entries[n].name.empty());
         CHECK(entries[n].name != "all");
         CHECK(render_opt::find(entries[n].name) == &entries[n]);
-
-        // The names after this one, so each pair is compared once.
-        for (std::size_t other = n + 1; other < entries.size(); ++other) {
-            CHECK(entries[n].name != entries[other].name);
-        }
+        check_named_unlike_the_later(entries, n);
     }
 
     CHECK(render_opt::find("") == nullptr);
@@ -298,7 +303,7 @@ int test_the_vulkan_counters_follow_the_draws() {
     draw_frames(context, shader);
     const vkgl::SubmissionCounters after = vkgl::submission_counters();
 
-    const auto draws = static_cast<std::uint64_t>(kDraws * kFrames);
+    const auto draws = static_cast<std::uint64_t>(kDraws) * static_cast<std::uint64_t>(kFrames);
     const auto frames = static_cast<std::uint64_t>(kFrames);
     const auto draw_kind = static_cast<std::size_t>(vkgl::Command::Draw);
 

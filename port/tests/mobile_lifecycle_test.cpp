@@ -14,12 +14,17 @@
 #include "tests/check.h"
 
 namespace {
-// How many times the background handler ran.
-int drains = 0;
+// Returns how many times the background handler ran; the handler is a plain function, so the count
+// lives here.
+int& drains() {
+    static int count = 0;
+
+    return count;
+}
 
 // Counts one drain; the pump calls it as the background handler.
 void drain() {
-    ++drains;
+    ++drains();
 }
 }  // namespace
 
@@ -31,9 +36,9 @@ int main() {
 
     event.type = SDL_EVENT_WILL_ENTER_BACKGROUND;
     CHECK(SDL_PushEvent(&event));
-    CHECK(drains == 1);  // UIKit's notification must not return before the GPU is drained.
+    CHECK(drains() == 1);  // UIKit's notification must not return before the GPU is drained.
     CHECK(SDL_PushEvent(&event));
-    CHECK(drains == 1);  // Duplicate app/scene notifications must not submit more GPU work.
+    CHECK(drains() == 1);  // Duplicate app/scene notifications must not submit more GPU work.
     std::atomic_bool resumed = false;
 
     // A thread brings the app back after 40 ms while the main thread waits in poll_event.
@@ -51,7 +56,7 @@ int main() {
     event.type = SDL_EVENT_WILL_ENTER_BACKGROUND;
     resumed = false;
     CHECK(SDL_PushEvent(&event));
-    CHECK(drains == 2);
+    CHECK(drains() == 2);
     // The same return to the foreground, this time while the main thread waits in pump_events.
     std::thread resume_during_pump([&] {
         std::this_thread::sleep_for(std::chrono::milliseconds(40));
@@ -66,7 +71,7 @@ int main() {
     openrac::platform::set_background_handler(nullptr);
     event.type = SDL_EVENT_WILL_ENTER_BACKGROUND;
     CHECK(SDL_PushEvent(&event));
-    CHECK(drains == 2);
+    CHECK(drains() == 2);
     openrac::platform::poll_event(event);
     SDL_Quit();
 

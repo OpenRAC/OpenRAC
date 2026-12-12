@@ -17,8 +17,8 @@ namespace {
 using namespace openrac;
 
 // Parses independent authored fixtures, reporting syntax failures before accessing their values.
-materials::Catalog catalog(std::string_view text, std::string source = "fixture.json") {
-    const auto parsed = materials::parse_catalog(text, std::move(source));
+materials::Catalog catalog(std::string_view text, const std::string& source = "fixture.json") {
+    const auto parsed = materials::parse_catalog(text, source);
 
     CHECK(parsed);
     return parsed ? *parsed : materials::Catalog{};
@@ -83,7 +83,7 @@ void test_validation() {
     CHECK(materials::parse_catalog(R"({"version":1})"));
 
     // Each of these catalogs breaks one rule, so each one fails to parse.
-    for (std::string_view text :
+    for (const std::string_view text :
          {R"({"version":2})",
           R"({"version":1,"typo":{}})",
           R"({"version":1,"presets":{"leaf":{},"leaf":{}}})",

@@ -102,6 +102,69 @@ void set_cache_folder(const std::filesystem::path& folder) {
 #endif
 }
 
+// Checks that a program is compiled and kept, then loaded from memory and from its file, drawing
+// the same pixels each time; returns the compiled program's pixels.
+std::vector<std::uint8_t> test_a_binary_is_kept_and_loaded() {
+    // Compiled, and kept.
+    const std::vector<std::uint8_t> compiled = build_and_draw();
+
+    CHECK(compiled.size() == std::size_t{16} * 16 * 4);
+    CHECK(program_cache::counts().compiled == 1 && program_cache::counts().loaded == 0);
+
+    // Built again in this run: from the binary in memory, drawing the same pixels.
+    CHECK(build_and_draw() == compiled);
+    CHECK(program_cache::counts().compiled == 1 && program_cache::counts().loaded == 1);
+
+    // A later run (nothing in memory): from the binary's file.
+    program_cache::reset();
+    CHECK(build_and_draw() == compiled);
+    CHECK(program_cache::counts().loaded == 1 && program_cache::counts().compiled == 0);
+
+    return compiled;
+}
+
+// Checks that other sources are another program, compiled and drawing other pixels than
+// `compiled`.
+void test_other_sources_are_compiled(const std::vector<std::uint8_t>& compiled) {
+    // Other sources are another program: compiled.
+    std::string other(kFragment);
+
+    other.replace(other.find("7.0"), 3, "5.0");
+    const std::vector<std::uint8_t> different = build_and_draw(other.c_str());
+
+    CHECK(different.size() == compiled.size() && different != compiled);
+    CHECK(program_cache::counts().compiled == 1);
+}
+
+// Checks that a damaged file in `folder` is compiled again and the file kept over it is whole.
+void test_a_damaged_file_is_compiled_again(
+    const std::filesystem::path& folder, const std::vector<std::uint8_t>& compiled
+) {
+    // A damaged file is not taken: compiled again, and the file kept over it is whole.
+    int damaged = 0;
+
+    // The last byte of every cached file is changed.
+    for (const auto& file : std::filesystem::recursive_directory_iterator(folder)) {
+        // Only files hold binaries; folders are passed over.
+        if (file.is_regular_file()) {
+            std::fstream f(file.path(), std::ios::in | std::ios::out | std::ios::binary);
+
+            f.seekp(-1, std::ios::end);
+            f.put('\x5A');
+            ++damaged;
+        }
+    }
+
+    CHECK(damaged == 2);
+    program_cache::reset();
+    CHECK(build_and_draw() == compiled);
+    CHECK(program_cache::counts().compiled == 1 && program_cache::counts().loaded == 0);
+    program_cache::reset();
+    CHECK(build_and_draw() == compiled);
+    CHECK(program_cache::counts().loaded == 1);
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
 }  // namespace
 
 // Runs the cache checks in order on an OpenGL context; skips without one or without binaries.
@@ -128,53 +191,10 @@ int main() {
         return openrac::test::kSkip;
     }
 
-    // Compiled, and kept.
-    const std::vector<std::uint8_t> compiled = build_and_draw();
+    const std::vector<std::uint8_t> compiled = test_a_binary_is_kept_and_loaded();
 
-    CHECK(compiled.size() == 16u * 16u * 4u);
-    CHECK(program_cache::counts().compiled == 1 && program_cache::counts().loaded == 0);
-
-    // Built again in this run: from the binary in memory, drawing the same pixels.
-    CHECK(build_and_draw() == compiled);
-    CHECK(program_cache::counts().compiled == 1 && program_cache::counts().loaded == 1);
-
-    // A later run (nothing in memory): from the binary's file.
-    program_cache::reset();
-    CHECK(build_and_draw() == compiled);
-    CHECK(program_cache::counts().loaded == 1 && program_cache::counts().compiled == 0);
-
-    // Other sources are another program: compiled.
-    std::string other(kFragment);
-
-    other.replace(other.find("7.0"), 3, "5.0");
-    const std::vector<std::uint8_t> different = build_and_draw(other.c_str());
-
-    CHECK(different.size() == compiled.size() && different != compiled);
-    CHECK(program_cache::counts().compiled == 1);
-
-    // A damaged file is not taken: compiled again, and the file kept over it is whole.
-    int damaged = 0;
-
-    // The last byte of every cached file is changed.
-    for (const auto& file : std::filesystem::recursive_directory_iterator(folder)) {
-        // Only files hold binaries; folders are passed over.
-        if (file.is_regular_file()) {
-            std::fstream f(file.path(), std::ios::in | std::ios::out | std::ios::binary);
-
-            f.seekp(-1, std::ios::end);
-            f.put('\x5A');
-            ++damaged;
-        }
-    }
-
-    CHECK(damaged == 2);
-    program_cache::reset();
-    CHECK(build_and_draw() == compiled);
-    CHECK(program_cache::counts().compiled == 1 && program_cache::counts().loaded == 0);
-    program_cache::reset();
-    CHECK(build_and_draw() == compiled);
-    CHECK(program_cache::counts().loaded == 1);
-    CHECK(glGetError() == GL_NO_ERROR);
+    test_other_sources_are_compiled(compiled);
+    test_a_damaged_file_is_compiled_again(folder, compiled);
 
     std::error_code ignored;
 

@@ -17,7 +17,7 @@
 namespace {
 
 // A description with a list whose button opens a rules screen, and the rules screen.
-constexpr const char* DESCRIPTION = R"({"schema": 1, "screens": [
+constexpr const char* kDescription = R"({"schema": 1, "screens": [
   {"id": "game_list", "items": [{"kind": "button", "label": "RULES", "action": "open:rules"},
                                 {"kind": "table", "key": "games", "action": "game:join"}],
    "columns": [{"field": "name", "width": 100}]},
@@ -37,6 +37,7 @@ float text_width(void* /*user*/, const char* /*text*/, std::size_t length, int /
 }
 
 // The skin's text: recorded.
+// NOLINTNEXTLINE(readability-function-size): six parameters, the text callback of mp_ui.h
 void text(
     void* user, float /*x*/, float /*y*/, const char* text, std::size_t length, int /*style*/
 ) {
@@ -47,12 +48,13 @@ void text(
 void highlight(void* /*user*/, float /*x*/, float /*y*/, float /*w*/, float /*h*/) {}
 
 // The panel's field colour, told apart from its edge's.
-constexpr std::uint32_t FILL_COLOUR = 0x7C000000u;
+constexpr std::uint32_t kFillColour = 0x7C000000u;
 
 // The skin's rectangles: the panel's fields counted.
+// NOLINTNEXTLINE(readability-function-size): six parameters, the rect callback of mp_ui.h
 void rect(void* user, float /*x*/, float /*y*/, float /*w*/, float /*h*/, std::uint32_t rgba) {
     // Only the field is drawn in the fill colour.
-    if (rgba == FILL_COLOUR) {
+    if (rgba == kFillColour) {
         ++static_cast<Record*>(user)->panels;
     }
 }
@@ -73,7 +75,7 @@ openrac_mp_ui_skin skin_of(Record& record) {
     return openrac_mp_ui_skin{
         &record,
         16.0f,
-        FILL_COLOUR,
+        kFillColour,
         0x8066CCFFu,
         text_width,
         text,
@@ -89,7 +91,7 @@ openrac_mp_ui_skin skin_of(Record& record) {
 openrac_mp_ui* open_list() {
     openrac_mp_ui* ui = openrac_mp_ui_create();
 
-    CHECK(openrac_mp_ui_describe(ui, DESCRIPTION, std::string(DESCRIPTION).size()) == 1);
+    CHECK(openrac_mp_ui_describe(ui, kDescription, std::string(kDescription).size()) == 1);
     CHECK(
         openrac_mp_ui_open(ui, "game_list", 0.0f, 0.0f, 400.0f, 300.0f, OPENRAC_MP_UI_OVERLAY) == 1
     );

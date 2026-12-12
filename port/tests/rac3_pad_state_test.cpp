@@ -19,6 +19,8 @@
 #include "openrac/guest.h"
 #include "rac3_version.h"
 
+// The game's pad functions under test, from the generated host code.
+// NOLINTBEGIN(readability-identifier-naming,bugprone-reserved-identifier): the game's functions keep the decompilation's names (8.1)
 extern "C" {
 void func_003A2FC0(void);
 void func_003A3B40(gaddr pad);
@@ -29,6 +31,8 @@ int func_L01_00460868(void);
 void func_003A3740__frontbin(gaddr pad);
 int func_L01_004613E8(int pad);
 }
+
+// NOLINTEND(readability-identifier-naming,bugprone-reserved-identifier)
 
 namespace {
 
@@ -94,7 +98,23 @@ struct Context {
 };
 
 // The mocked C input/game callbacks carry no context pointer.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the C callbacks below carry no context pointer (11.4)
 Context* g_context = nullptr;
+
+// Returns the `T` at game address `at`, in the host's byte order.
+template <typename T>
+T read_guest(gaddr at) {
+    T value{};
+
+    std::memcpy(&value, openrac_guest_base + at, sizeof value);
+    return value;
+}
+
+// Writes `value` at game address `at`, in the host's byte order.
+template <typename T>
+void write_guest(gaddr at, T value) {
+    std::memcpy(openrac_guest_base + at, &value, sizeof value);
+}
 
 // Installs the RAM owner before a real wrapper can read its globals.
 void use(Context& context) {
@@ -141,10 +161,10 @@ void read_report(Copy copy, gaddr pad, gaddr report, int bytes) {
 
     // Ready reports include status/id before the shared 18-byte payload.
     if (bytes == kReadyBytes) {
-        CHECK(GREF(std::uint8_t, report) == 0);
-        CHECK(GREF(std::uint8_t, report + 1) == 0x79);  // Analog report id with pressures.
-        CHECK(GREF(std::uint8_t, report + 4) == g_context->first_axis);
-        CHECK(GREF(std::uint8_t, report + 5) == g_context->second_axis);
+        CHECK(read_guest<std::uint8_t>(report) == 0);
+        CHECK(read_guest<std::uint8_t>(report + 1) == 0x79);  // Analog report id with pressures.
+        CHECK(read_guest<std::uint8_t>(report + 4) == g_context->first_axis);
+        CHECK(read_guest<std::uint8_t>(report + 5) == g_context->second_axis);
     }
 }
 
@@ -153,12 +173,12 @@ void test_ready_update_samples_and_modifies_once() {
     Context context;
 
     ready_pad(context);
-    GREF(gaddr, kPads + kCallback) = kCallbackAddress;
-    GREF(std::uint32_t, kPads + kCallbackArgument) = kCallbackArgumentValue;
-    GREF(std::uint32_t, kPads + kLatchedHeld) = 1;
-    GREF(std::uint32_t, kPads + kRawHeld) = 1;
-    GREF(std::uint8_t, kPads + kSmallMotor) = 1;
-    GREF(std::uint8_t, kPads + kLargeMotor) = 42;  // Synthetic large-motor intensity.
+    write_guest<gaddr>(kPads + kCallback, kCallbackAddress);
+    write_guest<std::uint32_t>(kPads + kCallbackArgument, kCallbackArgumentValue);
+    write_guest<std::uint32_t>(kPads + kLatchedHeld, 1);
+    write_guest<std::uint32_t>(kPads + kRawHeld, 1);
+    write_guest<std::uint8_t>(kPads + kSmallMotor, 1);
+    write_guest<std::uint8_t>(kPads + kLargeMotor, 42);  // Synthetic large-motor intensity.
     func_003A3B40(kPads);
 
     CHECK(context.polls == 1 && context.mods == 1 && context.after_mods == 1);
@@ -166,14 +186,17 @@ void test_ready_update_samples_and_modifies_once() {
     CHECK(context.order == "pmacrv");
     CHECK(context.reader_copy == Copy::Boot);
     CHECK(context.reader_address == kPads + kReport && context.reader_bytes == kReadyBytes);
-    CHECK(GREF(std::uint32_t, kPads + kPreviousHeld) == 1);
-    CHECK(GREF(std::uint32_t, kPads + kPreviousRawHeld) == 1);
-    CHECK(GREF(std::uint32_t, kPads + kHeld) == 0 && GREF(std::uint32_t, kPads + kRawHeld) == 0);
-    CHECK(GREF(std::uint8_t, kNotReady) == 0);
+    CHECK(read_guest<std::uint32_t>(kPads + kPreviousHeld) == 1);
+    CHECK(read_guest<std::uint32_t>(kPads + kPreviousRawHeld) == 1);
+    CHECK(
+        read_guest<std::uint32_t>(kPads + kHeld) == 0
+        && read_guest<std::uint32_t>(kPads + kRawHeld) == 0
+    );
+    CHECK(read_guest<std::uint8_t>(kNotReady) == 0);
     CHECK((context.motor_values == std::array<int, 3>{0, 1, 42}));
     CHECK(context.motors == 1);
-    CHECK(GREF(std::uint8_t, kPads + kSmallMotor) == 0);
-    CHECK(GREF(std::uint8_t, kPads + kLargeMotor) == 0);
+    CHECK(read_guest<std::uint8_t>(kPads + kSmallMotor) == 0);
+    CHECK(read_guest<std::uint8_t>(kPads + kLargeMotor) == 0);
 }
 
 // The connection/setup frame is quiet: no mod report, game callback, decoder or motor write.
@@ -189,14 +212,14 @@ void test_connection_setup_does_not_consume_a_mod_report() {
     CHECK(context.polls == 1 && context.mods == 0 && context.after_mods == 0);
     CHECK(context.readers == 0 && context.callbacks == 0 && context.motors == 0);
     CHECK(context.order == "p");
-    CHECK(GREF(std::int32_t, kPads + kState) == kReady);
-    CHECK(GREF(std::uint8_t, kNotReady) == 1);
-    CHECK(GREF(gaddr, kActive) == kPads);
+    CHECK(read_guest<std::int32_t>(kPads + kState) == kReady);
+    CHECK(read_guest<std::uint8_t>(kNotReady) == 1);
+    CHECK(read_guest<gaddr>(kActive) == kPads);
     // The second controller is the first slot after four records, not a multitap slot.
-    CHECK(GREF(std::uint8_t, kPads + kPort) == 0);
-    CHECK(GREF(std::uint8_t, kPads + 4 * kPadBytes + kPort) == 1);
-    CHECK(GREF(gaddr, kPortOne) == kPads + 4 * kPadBytes);
-    CHECK(GREF(gaddr, kPortOneToo) == kPads + 4 * kPadBytes);
+    CHECK(read_guest<std::uint8_t>(kPads + kPort) == 0);
+    CHECK(read_guest<std::uint8_t>(kPads + 4 * kPadBytes + kPort) == 1);
+    CHECK(read_guest<gaddr>(kPortOne) == kPads + 4 * kPadBytes);
+    CHECK(read_guest<gaddr>(kPortOneToo) == kPads + 4 * kPadBytes);
 }
 
 // Disconnect uses the game's empty report and readiness flag, without invoking report mods.
@@ -205,17 +228,17 @@ void test_disconnect_delivers_the_empty_report() {
 
     ready_pad(context);
     context.connected = false;
-    GREF(gaddr, kPads + kCallback) = kCallbackAddress;
-    GREF(std::uint32_t, kPads + kCallbackArgument) = kCallbackArgumentValue;
+    write_guest<gaddr>(kPads + kCallback, kCallbackAddress);
+    write_guest<std::uint32_t>(kPads + kCallbackArgument, kCallbackArgumentValue);
     func_003A3B40(kPads);
 
     CHECK(context.polls == 1 && context.mods == 0 && context.after_mods == 0);
     CHECK(context.callbacks == 1 && context.readers == 1 && context.motors == 0);
     CHECK(context.order == "pcr");
     CHECK(context.reader_address == kNone && context.reader_bytes == kEmptyBytes);
-    CHECK(GREF(std::int32_t, kPads + kState) == 0);
-    CHECK(GREF(std::int32_t, kPads + kLibraryState) == 0);
-    CHECK(GREF(std::uint8_t, kPads + kSeen) == 0 && GREF(std::uint8_t, kNotReady) == 1);
+    CHECK(read_guest<std::int32_t>(kPads + kState) == 0);
+    CHECK(read_guest<std::int32_t>(kPads + kLibraryState) == 0);
+    CHECK(read_guest<std::uint8_t>(kPads + kSeen) == 0 && read_guest<std::uint8_t>(kNotReady) == 1);
 }
 
 // A slot the port never opened does not poll platform input or consume mod state.
@@ -227,10 +250,10 @@ void test_unopened_slot_never_polls() {
     func_003A2FC0();
     func_003A3B40(kPads + kPadBytes);
 
-    CHECK(GREF(std::uint8_t, kPads + kPadBytes + kSlot) == 1);
+    CHECK(read_guest<std::uint8_t>(kPads + kPadBytes + kSlot) == 1);
     CHECK(context.polls == 0 && context.mods == 0 && context.after_mods == 0);
     CHECK(context.reader_address == kNone && context.reader_bytes == kEmptyBytes);
-    CHECK(GREF(std::int32_t, kPads + kPadBytes + kLibraryState) == 99);  // Unopened slot.
+    CHECK(read_guest<std::int32_t>(kPads + kPadBytes + kLibraryState) == 99);  // Unopened slot.
 }
 
 // A reconnect repeats the quiet setup frame before resuming one report per ready update.
@@ -244,14 +267,14 @@ void test_reconnect_keeps_the_quiet_frame() {
     reset_observations(context);
     func_003A3B40(kPads);
     CHECK(context.polls == 1 && context.mods == 0 && context.readers == 0);
-    CHECK(GREF(std::uint8_t, kNotReady) == 1);
+    CHECK(read_guest<std::uint8_t>(kNotReady) == 1);
 
     context.first_axis = kModAxis;
     reset_observations(context);
     func_003A3B40(kPads);
     CHECK(context.polls == 1 && context.mods == 1 && context.readers == 1);
     CHECK(context.order == "pmarv");
-    CHECK(GREF(std::uint8_t, kNotReady) == 0);
+    CHECK(read_guest<std::uint8_t>(kNotReady) == 0);
 }
 
 // Omitting report mods and the game callback does not omit or alter the game reader's input.
@@ -267,7 +290,7 @@ void test_ready_without_hooks_keeps_the_reader() {
     CHECK(context.readers == 1 && context.callbacks == 0);
     CHECK(context.order == "prv");
     CHECK(
-        GREF(std::uint8_t, kPads + kReport + 14) == 0xFF
+        read_guest<std::uint8_t>(kPads + kReport + 14) == 0xFF
     );  // Cross pressure in the 20-byte report.
 }
 
@@ -280,16 +303,16 @@ void test_program_copies_keep_their_readers() {
     openrac_game_pad_report_hook = modify_report;
     func_003A2BC0__frontbin();
     func_003A3740__frontbin(kPads);
-    GREF(gaddr, kPads + kCallback) = kCallbackAddress;
-    GREF(std::uint32_t, kPads + kCallbackArgument) = kCallbackArgumentValue;
+    write_guest<gaddr>(kPads + kCallback, kCallbackAddress);
+    write_guest<std::uint32_t>(kPads + kCallbackArgument, kCallbackArgumentValue);
     reset_observations(context);
     func_003A3740__frontbin(kPads);
     CHECK(context.reader_copy == Copy::Frontbin && context.readers == 1 && context.mods == 1);
 
     CHECK(func_L01_00460868() == 0);
     CHECK(func_L01_004613E8(static_cast<int>(kPads)) == 0);
-    GREF(gaddr, kPads + kCallback) = kCallbackAddress;
-    GREF(std::uint32_t, kPads + kCallbackArgument) = kCallbackArgumentValue;
+    write_guest<gaddr>(kPads + kCallback, kCallbackAddress);
+    write_guest<std::uint32_t>(kPads + kCallbackArgument, kCallbackArgumentValue);
     reset_observations(context);
     CHECK(func_L01_004613E8(static_cast<int>(kPads)) == 0);
     CHECK(context.reader_copy == Copy::Level && context.readers == 1 && context.mods == 1);
@@ -308,17 +331,19 @@ void replace_overlay(Context& context) {
         context.ram.begin() + kPads, context.ram.begin() + kPadEnd
     );
     const std::array<gaddr, 3> pointers{
-        GREF(gaddr, kActive), GREF(gaddr, kPortOne), GREF(gaddr, kPortOneToo)
+        read_guest<gaddr>(kActive), read_guest<gaddr>(kPortOne), read_guest<gaddr>(kPortOneToo)
     };
-    const std::uint8_t not_ready = GREF(std::uint8_t, kNotReady);
+    const std::uint8_t not_ready = read_guest<std::uint8_t>(kNotReady);
 
     std::fill(
         context.ram.begin() + kOverlayLow, context.ram.end(), 0xA5
     );  // Synthetic program data.
     CHECK(std::equal(saved.begin(), saved.end(), context.ram.begin() + kPads));
-    CHECK(GREF(gaddr, kActive) == pointers[0]);
-    CHECK(GREF(gaddr, kPortOne) == pointers[1] && GREF(gaddr, kPortOneToo) == pointers[2]);
-    CHECK(GREF(std::uint8_t, kNotReady) == not_ready);
+    CHECK(read_guest<gaddr>(kActive) == pointers[0]);
+    CHECK(
+        read_guest<gaddr>(kPortOne) == pointers[1] && read_guest<gaddr>(kPortOneToo) == pointers[2]
+    );
+    CHECK(read_guest<std::uint8_t>(kNotReady) == not_ready);
 }
 
 // NTSC initializes once at the real boot entry, then uses new readers on retained core records.
@@ -326,21 +351,21 @@ void test_ntsc_overlays_keep_boot_initialized_pads() {
     Context context;
 
     ready_pad(context);
-    GREF(gaddr, kPads + kCallback) = kCallbackAddress;
-    GREF(std::uint32_t, kPads + kCallbackArgument) = kCallbackArgumentValue;
+    write_guest<gaddr>(kPads + kCallback, kCallbackAddress);
+    write_guest<std::uint32_t>(kPads + kCallbackArgument, kCallbackArgumentValue);
     CHECK(context.clears == 8);  // The real boot wrapper cleared each record once.
     replace_overlay(context);
     func_003A3740__frontbin(kPads);
     CHECK(context.reader_copy == Copy::Frontbin && context.readers == 1);
     CHECK(context.polls == 1 && context.mods == 1 && context.order == "pmacrv");
-    CHECK(context.clears == 8 && GREF(std::uint8_t, kNotReady) == 0);
+    CHECK(context.clears == 8 && read_guest<std::uint8_t>(kNotReady) == 0);
 
     reset_observations(context);
     replace_overlay(context);
     CHECK(func_L01_004613E8(static_cast<int>(kPads)) == 0);
     CHECK(context.reader_copy == Copy::Level && context.readers == 1);
     CHECK(context.polls == 1 && context.mods == 1 && context.order == "pmacrv");
-    CHECK(context.clears == 8 && GREF(std::uint8_t, kNotReady) == 0);
+    CHECK(context.clears == 8 && read_guest<std::uint8_t>(kNotReady) == 0);
 }
 #endif
 
@@ -415,12 +440,14 @@ std::uint64_t openrac_guest_call_regs(
     if (ints[2] == kReadyBytes) {
         const gaddr report = static_cast<gaddr>(ints[1]);
 
-        CHECK(GREF(std::uint8_t, report + 4) == kModAxis);
-        GREF(std::uint8_t, report + 4) = kCallbackAxis;
+        CHECK(read_guest<std::uint8_t>(report + 4) == kModAxis);
+        write_guest<std::uint8_t>(report + 4, kCallbackAxis);
     }
 
     return 0;
 }
+
+// NOLINTBEGIN(readability-identifier-naming,bugprone-reserved-identifier): the game's functions keep the decompilation's names (8.1)
 
 // The boot copy of the game's report reader, recorded by read_report.
 void func_003A31C8(gaddr pad, gaddr report, int bytes) {
@@ -440,7 +467,7 @@ void func_L01_00460A70(int pad, int report, int bytes) {
 // The game's pad clear: counts the call and zeroes the pad record.
 void func_003A30D8(gaddr pad) {
     ++g_context->clears;
-    std::memset(G(pad), 0, kPadBytes);
+    std::memset(openrac_guest_base + pad, 0, kPadBytes);
 }
 
 #if defined(RAC3_PAL)
@@ -454,6 +481,8 @@ void func_L01_00460980(gaddr pad) {
     func_003A30D8(pad);
 }
 #endif
+
+// NOLINTEND(readability-identifier-naming,bugprone-reserved-identifier)
 
 }  // extern "C"
 

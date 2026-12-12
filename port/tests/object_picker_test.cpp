@@ -14,11 +14,11 @@
 #include "tests/check.h"
 using namespace openrac;
 
-// A chrome packet's replacement face is picked only in Enhanced, a material rule that restores it
-// picks the classic face again, and the classic pick does not change.
-static void check_chrome_replacement(
-    scene::LevelData level, const renderer::Camera& camera, scene::Instance moby
-) {
+namespace {
+
+// Adds a chrome packet to `level`'s model and prepares its chrome geometry; false when the
+// replacement face was not added (a failed check).
+bool add_chrome_packet(scene::LevelData& level) {
     // The chrome packet repeats the colour face with different indices and adds a face to its
     // right.
     const auto body = level.vertices;
@@ -44,12 +44,31 @@ static void check_chrome_replacement(
     scene::prepare_chrome_geometry(level);
     CHECK(primitives.size() == 4);
 
-    // Without the replacement face there is nothing more to check; the check above failed.
-    if (primitives.size() != 4) {
-        return;
-    }
+    return primitives.size() == 4;
+}
 
-    const auto& replacement = primitives.back();
+// Returns a catalog of one rule that gives the replacement face of `level`'s model, its last
+// primitive, the original material type.
+materials::Catalog restore_rule(const scene::LevelData& level) {
+    materials::Catalog catalog;
+    materials::Rule rule;
+
+    rule.id = "restore";
+    rule.match.model = level.models[0].name;
+    rule.match.material_slot = level.models[0].primitives.back().material;
+    rule.properties["type"] = std::string("original");
+    catalog.rules.emplace(rule.id, rule);
+
+    return catalog;
+}
+
+// Picks `moby` in `level` with a chrome packet added: the replacement face is picked only in
+// Enhanced, a material rule that restores it picks the classic face again, and the classic pick
+// does not change.
+void check_chrome_picks(
+    const scene::LevelData& level, const renderer::Camera& camera, scene::Instance moby
+) {
+    const auto& replacement = level.models[0].primitives.back();
 
     CHECK(replacement.enhanced_only && replacement.index_count == 3);
     CHECK(level.indices[replacement.first_index] == 6);
@@ -58,32 +77,24 @@ static void check_chrome_replacement(
         && level.materials[replacement.material].image == -1
     );
     scene::ObjectPicker picker;
-    constexpr auto mobys = 1u << unsigned(scene::Layer::Mobys);
+    constexpr auto kMobys = 1u << unsigned(scene::Layer::Mobys);
 
     moby.matrix = renderer::translation({0, 0, -5});
     const std::array live{moby};
-    const auto base = picker.cast(level, live, {}, camera, mobys, {}, true);
+    const auto base = picker.cast(level, live, {}, camera, kMobys, {}, true);
 
     CHECK(base && base->material == 0);
     const std::array ndc{2.f / (5.f * std::tan(.5f)), 0.f};
-    const auto classic = picker.cast(level, live, {}, camera, mobys, ndc);
+    const auto classic = picker.cast(level, live, {}, camera, kMobys, ndc);
 
     CHECK(classic && classic->material == 1);
-    const auto enhanced = picker.cast(level, live, {}, camera, mobys, ndc, true);
+    const auto enhanced = picker.cast(level, live, {}, camera, kMobys, ndc, true);
 
     CHECK(enhanced && enhanced->material == replacement.material);
     const auto assets = scene::identify_materials(level, {});
 
     CHECK(assets);
-    materials::Catalog catalog;
-    materials::Rule rule;
-
-    rule.id = "restore";
-    rule.match.model = level.models[0].name;
-    rule.match.material_slot = replacement.material;
-    rule.properties["type"] = std::string("original");
-    catalog.rules.emplace(rule.id, rule);
-    const auto bindings = scene::resolve_materials(*assets, catalog);
+    const auto bindings = scene::resolve_materials(*assets, restore_rule(level));
 
     CHECK(bindings);
 
@@ -92,11 +103,11 @@ static void check_chrome_replacement(
         return;
     }
 
-    const auto restored = picker.cast(level, live, {}, camera, mobys, ndc, true, bindings->get());
+    const auto restored = picker.cast(level, live, {}, camera, kMobys, ndc, true, bindings->get());
 
     CHECK(restored && restored->material == replacement.material);
     CHECK(restored && level.models[0].primitives[restored->primitive].material == 1);
-    const auto kept = picker.cast(level, live, {}, camera, mobys, {}, true, bindings->get());
+    const auto kept = picker.cast(level, live, {}, camera, kMobys, {}, true, bindings->get());
 
     CHECK(kept && level.models[0].primitives[kept->primitive].material == 0);
     CHECK(!scene::material_pass_visible(
@@ -109,22 +120,37 @@ static void check_chrome_replacement(
     );
     // The snapshot used for live picking must not change the classic selection.
     const auto still_classic =
-        picker.cast(level, live, {}, camera, mobys, ndc, false, bindings->get());
+        picker.cast(level, live, {}, camera, kMobys, ndc, false, bindings->get());
     CHECK(still_classic && still_classic->material == 1);
 }
 
-// Builds one triangle used as terrain and as a tie, then checks the picks: nearest layer, a miss,
-// one layer only, off centre, scaled and singular instances, posed mobys, refresh and the report,
-// many BVH leaves, and a cleared picker.
-int main() {
+// A chrome packet's replacement face is picked only in Enhanced, a material rule that restores it
+// picks the classic face again, and the classic pick does not change.
+void check_chrome_replacement(
+    scene::LevelData level, const renderer::Camera& camera, const scene::Instance& moby
+) {
+    // Without the replacement face there is nothing more to check; the check in the step failed.
+    if (!add_chrome_packet(level)) {
+        return;
+    }
+
+    check_chrome_picks(level, camera, moby);
+}
+
+// Returns a level of one triangle, used once as terrain 10 units ahead and once as a tie 5 units
+// ahead, with one moby class (42) drawn with its model.
+scene::LevelData triangle_level() {
+    // The triangle's corners: (-1, -1), (1, -1) and (0, 1).
+    constexpr float kCornerX[] = {-1.f, 1.f, 0.f};
+    constexpr float kCornerY[] = {-1.f, -1.f, 1.f};
     scene::LevelData level;
 
-    // The triangle's corners: (-1, -1), (1, -1) and (0, 1).
+    // One vertex per corner.
     for (unsigned i = 0; i < 3; ++i) {
         scene::Vertex v{};
 
-        v.position[0] = i == 0 ? -1.f : (i == 1 ? 1.f : 0.f);
-        v.position[1] = i == 2 ? 1.f : -1.f;
+        v.position[0] = kCornerX[i];
+        v.position[1] = kCornerY[i];
         level.vertices.push_back(v);
     }
 
@@ -144,12 +170,16 @@ int main() {
 
     tie.matrix = renderer::translation({0, 0, -5});
     level.instances[unsigned(scene::Layer::Ties)] = {tie};
-    renderer::Camera camera;
 
-    camera.view = renderer::identity();
-    camera.projection = renderer::perspective_reversed(1, 1, .05f, 2000);
-    check_chrome_replacement(level, camera, tie);
-    scene::ObjectPicker picker;
+    return level;
+}
+
+// The nearest layer is hit, a ray past the triangle misses, a layer mask picks one layer, an
+// off-centre ray hits a moved tie, a scaled tie keeps its distance, and a singular one is not hit.
+// Leaves `level`'s tie singular, as the steps after it expect.
+void test_layers_and_instances(
+    scene::LevelData& level, scene::ObjectPicker& picker, const renderer::Camera& camera
+) {
     auto hit = picker.cast(level, {}, {}, camera);
 
     CHECK(hit && hit->layer == scene::Layer::Ties && std::abs(hit->distance - 5) < 1e-5);
@@ -172,8 +202,52 @@ int main() {
     level.instances[unsigned(scene::Layer::Ties)][0].matrix[10] = 0;
     hit = picker.cast(level, {}, {}, camera);
     CHECK(hit && hit->layer == scene::Layer::Terrain);
+}
+
+// The live mobys of the posed-moby test and their joint matrices.
+struct Pose {
+    std::vector<scene::Instance> live;    // The one live moby.
+    std::vector<renderer::Mat4> palette;  // Its joint's matrix.
+};
+
+// Checks the refresh of the moby `hit` as the moby of `pose` moves and when its identity changes,
+// and the picker's JSON report of it.
+void check_refresh_and_report(
+    const scene::LevelData& level,
+    scene::ObjectPicker& picker,
+    const renderer::Camera& camera,
+    Pose& pose,
+    scene::PickHit& hit
+) {
+    pose.live[0].matrix[12] = 1;
+    CHECK(picker.refresh(level, pose.live, pose.palette, camera, hit));
+    CHECK(std::abs(hit.position[0] - 1) < 1e-5);
+    auto saved = hit;
+
+    pose.live[0].temporal_id = 7;
+    CHECK(!picker.refresh(level, pose.live, pose.palette, camera, hit));
+    const scene::PickResult result{true, 1, 77, saved};
+    auto report = scene::picker_report_json(result, true, "rac1\nntsc", "class\"42");
+    json::Value parsed;
+    std::string error;
+
+    CHECK(json::parse(report, parsed, error));
+    CHECK(parsed["hit"]["texture"].string() == level.image_paths[0]);
+    CHECK(parsed["hit"]["identity"].number() == 0x123456);
+    CHECK(parsed["level"].number() == 1);
+    CHECK(json::parse(scene::picker_report_json(result, false, "rac1"), parsed, error));
+    CHECK(parsed["hit"].is_null());
+}
+
+// Animated geometry is picked at its posed position, not its bind pose, and a moby hit refreshes
+// and reports as check_refresh_and_report says. Leaves `level`'s vertices weighted.
+void test_posed_mobys(
+    scene::LevelData& level, scene::ObjectPicker& picker, const renderer::Camera& camera
+) {
     // Animated geometry must be picked at its posed position, not its bind pose.
-    std::vector<scene::Instance> live(1);
+    Pose pose{std::vector<scene::Instance>(1), {renderer::translation({2, 0, 0})}};
+    auto& live = pose.live;
+    auto& palette = pose.palette;
 
     live[0].matrix = renderer::translation({0, 0, -3});
     live[0].palette = 0;
@@ -184,9 +258,8 @@ int main() {
         v.weights[0] = 1;
     }
 
-    std::vector<renderer::Mat4> palette{renderer::translation({2, 0, 0})};
+    auto hit = picker.cast(level, live, palette, camera);
 
-    hit = picker.cast(level, live, palette, camera);
     CHECK(hit && hit->layer == scene::Layer::Terrain);
     palette[0] = renderer::identity();
     hit = picker.cast(level, live, palette, camera);
@@ -196,27 +269,15 @@ int main() {
 
     // The refresh and report checks need the moby hit; the check above failed without it.
     if (hit) {
-        live[0].matrix[12] = 1;
-        CHECK(picker.refresh(level, live, palette, camera, *hit));
-        CHECK(std::abs(hit->position[0] - 1) < 1e-5);
-        auto saved = *hit;
-
-        live[0].temporal_id = 7;
-        CHECK(!picker.refresh(level, live, palette, camera, *hit));
-        scene::PickResult result{true, 1, 77, saved};
-        auto report = scene::picker_report_json(result, true, "rac1\nntsc", "class\"42");
-        json::Value parsed;
-        std::string error;
-
-        CHECK(json::parse(report, parsed, error));
-        CHECK(parsed["hit"]["texture"].string() == level.image_paths[0]);
-        CHECK(parsed["hit"]["identity"].number() == 0x123456);
-        CHECK(parsed["level"].number() == 1);
-        CHECK(json::parse(scene::picker_report_json(result, false, "rac1"), parsed, error));
-        CHECK(parsed["hit"].is_null());
+        check_refresh_and_report(level, picker, camera, pose, *hit);
     }
+}
 
-    // Multiple BVH leaves preserve source triangle IDs and camera translation.
+// Multiple BVH leaves preserve source triangle IDs and camera translation. Leaves `camera` as it
+// found it.
+void test_many_bvh_leaves(
+    const scene::LevelData& level, scene::ObjectPicker& picker, renderer::Camera& camera
+) {
     auto dense = level;
 
     // 20 more copies of the triangle, 4 units apart along x, so the BVH has many leaves.
@@ -235,10 +296,30 @@ int main() {
     picker.clear();
     camera.position = {80, 0, 0};
     camera.view = renderer::look_along(camera.position, {0, 0, -1}, {0, 1, 0});
-    hit = picker.cast(dense, {}, {}, camera);
+    const auto hit = picker.cast(dense, {}, {}, camera);
+
     CHECK(hit && hit->triangle == 20 && hit->layer == scene::Layer::Terrain);
     camera.position = {};
     camera.view = renderer::identity();
+}
+
+}  // namespace
+
+// Builds one triangle used as terrain and as a tie, then checks the picks: nearest layer, a miss,
+// one layer only, off centre, scaled and singular instances, posed mobys, refresh and the report,
+// many BVH leaves, and a cleared picker. The steps share one level and one picker, in this order.
+int main() {
+    scene::LevelData level = triangle_level();
+    renderer::Camera camera;
+
+    camera.view = renderer::identity();
+    camera.projection = renderer::perspective_reversed(1, 1, .05f, 2000);
+    check_chrome_replacement(level, camera, level.instances[unsigned(scene::Layer::Ties)][0]);
+    scene::ObjectPicker picker;
+
+    test_layers_and_instances(level, picker, camera);
+    test_posed_mobys(level, picker, camera);
+    test_many_bvh_leaves(level, picker, camera);
     // Geometry replacement invalidates the cached acceleration structure explicitly.
     picker.clear();
     level.instances[unsigned(scene::Layer::Terrain)].clear();

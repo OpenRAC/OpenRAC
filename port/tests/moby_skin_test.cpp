@@ -126,17 +126,9 @@ bool load(
     return read;
 }
 
-}  // namespace
-
-// Pins the read of a skins.json, the animation each sequence plays, the clock and the refusals.
-int main() {
-    const auto dir = std::filesystem::temp_directory_path() / "openrac_moby_skin_test";
-
-    std::filesystem::remove_all(dir);
-    write_model(dir);
-
+// Pins the read of a skins.json with two skins on one model, into `skins`.
+void test_the_skins_are_read(const std::filesystem::path& dir, scene::MobySkins& skins) {
     std::string error;
-    scene::MobySkins skins;
 
     CHECK(load(
         dir,
@@ -157,6 +149,12 @@ int main() {
 
     CHECK(skin.scale == 2.0f && skin.rig.animations.size() == 2);
     CHECK(skins.by_spawn_id[9].model == skin.model);  // one model for both
+}
+
+// Pins which animation plays for each of a class's sequences.
+void test_the_animation_of_each_sequence(scene::MobySkins& skins) {
+    const auto& skin = skins.by_spawn_id[7];
+
     // Sequence 0 plays the chosen 1; 1 (-1) its own number; 2 (5, not in the rig) and 3 (none,
     // past the rig's) the first.
     CHECK(scene::moby_skin_animation(skin, 0) == 1);
@@ -164,15 +162,20 @@ int main() {
     CHECK(scene::moby_skin_animation(skin, 2) == 0);
     CHECK(scene::moby_skin_animation(skin, 3) == 0);
     CHECK(scene::moby_skin_animation(skins.by_spawn_id[9], 1) == 1);
+}
 
-    // The clock: a tick a call, from 0 again when the sequence changes, by moby.
+// Pins the clock: a tick a call, from 0 again when the sequence changes, by moby.
+void test_the_clock_restarts_with_the_sequence(scene::MobySkins& skins) {
     CHECK(scene::moby_skin_seconds(skins, 0x1000, 4) == 0.0f);
     CHECK(scene::moby_skin_seconds(skins, 0x1000, 4) == 1.0f / 60.0f);
     CHECK(scene::moby_skin_seconds(skins, 0x2000, 4) == 0.0f);
     CHECK(scene::moby_skin_seconds(skins, 0x1000, 4) == 2.0f / 60.0f);
     CHECK(scene::moby_skin_seconds(skins, 0x1000, 5) == 0.0f);
+}
 
-    // A model outside the pack, a broken entry, a model that is not there: refused or left out.
+// Pins that a model outside the pack, a broken entry and a missing model are refused or left out.
+void test_bad_skins_are_refused_or_left_out(const std::filesystem::path& dir) {
+    std::string error;
     scene::MobySkins outside;
 
     CHECK(!load(
@@ -196,6 +199,23 @@ int main() {
         error
     ));
     CHECK(missing.empty());
+}
+
+}  // namespace
+
+// Pins the read of a skins.json, the animation each sequence plays, the clock and the refusals.
+int main() {
+    const auto dir = std::filesystem::temp_directory_path() / "openrac_moby_skin_test";
+
+    std::filesystem::remove_all(dir);
+    write_model(dir);
+
+    scene::MobySkins skins;
+
+    test_the_skins_are_read(dir, skins);
+    test_the_animation_of_each_sequence(skins);
+    test_the_clock_restarts_with_the_sequence(skins);
+    test_bad_skins_are_refused_or_left_out(dir);
     std::filesystem::remove_all(dir);
 
     return openrac::test::result();

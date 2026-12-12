@@ -165,7 +165,7 @@ void squared_sticks() {
 
 // Pins the keyboard table: Space, Enter, W and L held make Cross, Start, left up and right right.
 void keyboard() {
-    std::unique_ptr<bool[]> keys(new bool[SDL_SCANCODE_COUNT]());
+    const std::unique_ptr<bool[]> keys = std::make_unique<bool[]>(SDL_SCANCODE_COUNT);
 
     keys[SDL_SCANCODE_SPACE] = true;
     keys[SDL_SCANCODE_W] = true;
@@ -190,7 +190,7 @@ void pacer() {
     Nanoseconds now = 1'000'000;
     std::vector<Nanoseconds> sleeps;
 
-    FramePacer::Clock clock{
+    const FramePacer::Clock clock{
         [&] { return now; },
         [&](Nanoseconds d) {
             sleeps.push_back(d);
@@ -217,7 +217,7 @@ void pacer() {
     CHECK(pal.wait() == 1);
 
     // NTSC stays exact over a long run: 60000 fields are 1001 seconds.
-    FramePacer ntsc(field_rate(VideoStandard::Ntsc), clock);
+    const FramePacer ntsc(field_rate(VideoStandard::Ntsc), clock);
 
     CHECK(ntsc.deadline(60000) - ntsc.deadline(0) == 1001ull * 1'000'000'000ull);
     CHECK(ntsc.deadline(1) - ntsc.deadline(0) == 16'683'333ull);
@@ -227,7 +227,7 @@ void pacer() {
 void audio() {
     // The dummy driver (CTest sets SDL_AUDIO_DRIVER=dummy) plays nothing but
     // takes the stream like a device.
-    Platform sdl(kAudio);
+    const Platform sdl(kAudio);
 
     // Without an audio driver the checks cannot run.
     if (!sdl.ok()) {
@@ -245,7 +245,7 @@ void audio() {
     }
 
     out->pause(true);
-    std::vector<std::int16_t> samples(960 * 2, 1000);  // 20 ms of stereo
+    std::vector<std::int16_t> samples(std::size_t{960} * 2, 1000);  // 20 ms of stereo
 
     CHECK(out->queue(samples));
     CHECK(out->queued_frames() == 960);
@@ -260,6 +260,36 @@ void audio() {
     CHECK(pulled != nullptr);
 }
 
+// Writes three frames of counting samples into `ring`, then reads them back as two and one, the
+// read past the last frame silence; `next` and `expect` carry the count from round to round.
+void audio_ring_round(AudioRing& ring, std::int16_t& next, std::int16_t& expect) {
+    std::vector<std::int16_t> in(std::size_t{3} * 2);
+
+    // The samples count up, so the order they come out in is checked.
+    for (auto& v : in) {
+        v = next++;
+    }
+
+    CHECK(ring.write(in));
+    CHECK(!ring.write(in));  // 3 more do not fit beside 3
+    std::vector<std::int16_t> out(std::size_t{2} * 2, -1);
+
+    CHECK(ring.read(out) == 2);
+
+    // The two frames read come in the order they were written.
+    for (const std::int16_t v : out) {
+        CHECK(v == expect++);
+    }
+
+    out.assign(std::size_t{2} * 2, -1);
+    CHECK(ring.read(out) == 1);
+    const std::int16_t left = expect++;
+    const std::int16_t right = expect++;
+
+    CHECK(out[0] == left && out[1] == right);
+    CHECK(out[2] == 0 && out[3] == 0);
+}
+
 // The frames ahead come out in the order they went in, across the ring's end, and a read past the
 // last one is silence for the rest.
 void audio_ring() {
@@ -271,37 +301,16 @@ void audio_ring() {
 
     // Seven rounds of three frames in and three out carry the ring past its end several times.
     for (int round = 0; round < 7; ++round) {
-        std::vector<std::int16_t> in(3 * 2);
-
-        // The samples count up, so the order they come out in is checked.
-        for (auto& v : in) {
-            v = next++;
-        }
-
-        CHECK(ring.write(in));
-        CHECK(!ring.write(in));  // 3 more do not fit beside 3
-        std::vector<std::int16_t> out(2 * 2, -1);
-
-        CHECK(ring.read(out) == 2);
-
-        // The two frames read come in the order they were written.
-        for (const std::int16_t v : out) {
-            CHECK(v == expect++);
-        }
-
-        out.assign(2 * 2, -1);
-        CHECK(ring.read(out) == 1);
-        CHECK(out[0] == expect++ && out[1] == expect++);
-        CHECK(out[2] == 0 && out[3] == 0);
+        audio_ring_round(ring, next, expect);
     }
 
-    CHECK(ring.read_count() == 7 * 3);
+    CHECK(ring.read_count() == std::uint64_t{7} * 3);
 }
 
 // Mixed ahead: the callback runs on the output's mixer in chunks and keeps frames ready for the
 // device, which the output counts as not heard; closing stops the mixer.
 void audio_ahead() {
-    Platform sdl(kAudio);
+    const Platform sdl(kAudio);
 
     // Without an audio driver the checks cannot run.
     if (!sdl.ok()) {
@@ -317,7 +326,7 @@ void audio_ahead() {
         error,
         [&](std::span<std::int16_t> buffer) {
             ++calls;
-            chunks = chunks && buffer.size() == AudioOutput::kChunkFrames * 2;
+            chunks = chunks && buffer.size() == std::size_t{AudioOutput::kChunkFrames} * 2;
         },
         960
     );
@@ -347,7 +356,7 @@ void audio_ahead() {
 // A device that stops asking for sound is opened again without holding the caller up, however long
 // closing it takes (here for as long as the callback hangs).
 void audio_stall() {
-    Platform sdl(kAudio);
+    const Platform sdl(kAudio);
 
     // Without an audio driver the checks cannot run.
     if (!sdl.ok()) {
@@ -406,7 +415,7 @@ void audio_outlives_sdl() {
     std::unique_ptr<AudioOutput> out;
 
     {
-        Platform sdl(kAudio);
+        const Platform sdl(kAudio);
 
         // Without an audio driver the check cannot run.
         if (!sdl.ok()) {
@@ -426,69 +435,93 @@ void audio_outlives_sdl() {
     out.reset();
 }
 
-}  // namespace
+// Returns rac1's dead zone (process_pad_input: |byte - 0x7F| from 0x30, over 0x4C, per axis).
+StickDeadZone rac1_dead_zone() {
+    return StickDeadZone{0x30, 0x4C};
+}
+
+// Returns the axis value rac1's process_pad_input reads from a stick byte, -1 to 1.
+float game_axis(std::uint8_t byte) {
+    const int d = std::abs(static_cast<int>(byte) - 0x7F);
+    const float f = d >= 0x30 ? std::min(static_cast<float>(d - 0x30) / 76.0f, 1.0f) : 0.0f;
+
+    return byte < 0x7F ? -f : f;
+}
+
+// Returns what the game reads for a stick at `x`, `y` turned into bytes through `zone`.
+std::pair<float, float> game_read(float x, float y, const StickDeadZone& zone) {
+    std::uint8_t bx = 0;
+    std::uint8_t by = 0;
+
+    stick_pair_bytes(x, y, zone, bx, by);
+
+    return std::pair(game_axis(bx), game_axis(by));
+}
+
+// Checks a push of `length` at several angles against a straight push of that length.
+void check_a_push_at_angles(float length) {
+    const auto [ax, ay] = game_read(length, 0.0f, rac1_dead_zone());
+    const float straight = std::hypot(ax, ay);
+
+    // Angles in radians, a diagonal among them, in all four quarters.
+    for (const float angle : {0.3f, 0.7854f, 1.2f, 2.5f, -2.0f}) {
+        const float x = length * std::cos(angle);
+        const float y = length * std::sin(angle);
+
+        const auto [gx, gy] = game_read(x, y, rac1_dead_zone());
+        CHECK(std::abs(std::hypot(gx, gy) - straight) < 0.03f);
+        // The direction within the game's steps of 1/76 an axis.
+        CHECK(std::abs(std::atan2(gy, gx) - std::atan2(y, x)) < 0.6f / (76.0f * straight));
+        // Before, the cross-shaped dead zone took most of a diagonal.
+        const auto [ox, oy] = game_read(x, y, StickDeadZone{});
+        CHECK(std::hypot(gx, gy) + 1e-4f >= std::hypot(ox, oy));
+    }
+}
+
+// Returns how far from the centre a stick byte is.
+int from_centre(std::uint8_t v) {
+    return std::abs(static_cast<int>(v) - 0x7F);
+}
+
+// Returns whether a stick at `x`, `y` gives rac1's dead zone the bytes it gives none, or bytes at
+// most `further` steps further out.
+bool same_bytes(float x, float y, int further = 0) {
+    std::uint8_t a = 0;
+    std::uint8_t b = 0;
+    std::uint8_t c = 0;
+    std::uint8_t d = 0;
+
+    stick_pair_bytes(x, y, rac1_dead_zone(), a, b);
+    stick_pair_bytes(x, y, StickDeadZone{}, c, d);
+
+    return from_centre(a) - from_centre(c) >= 0 && from_centre(a) - from_centre(c) <= further
+           && from_centre(b) - from_centre(d) >= 0 && from_centre(b) - from_centre(d) <= further;
+}
 
 // Through rac1's dead zone (process_pad_input: |byte - 0x7F| from 0x30, over 0x4C, per axis) a
 // diagonal reads as long as a straight push of the same length, in the stick's own direction;
 // without a dead zone, and where the game reads nothing, the bytes are stick_byte()'s.
 void sticks_past_the_dead_zone() {
-    const StickDeadZone rac1{0x30, 0x4C};
-
-    const auto game = [](std::uint8_t byte) {
-        const int d = std::abs(static_cast<int>(byte) - 0x7F);
-        const float f = d >= 0x30 ? std::min(static_cast<float>(d - 0x30) / 76.0f, 1.0f) : 0.0f;
-        return byte < 0x7F ? -f : f;
-    };
-    const auto read = [&](float x, float y, const StickDeadZone& zone) {
-        std::uint8_t bx = 0;
-        std::uint8_t by = 0;
-        stick_pair_bytes(x, y, zone, bx, by);
-        return std::pair(game(bx), game(by));
-    };
-
     // Pushes from 0.45 to the rim, each at several angles, against a straight push of that length.
     for (float length = 0.45f; length <= 1.0f; length += 0.05f) {
-        const auto [ax, ay] = read(length, 0.0f, rac1);
-        const float straight = std::hypot(ax, ay);
-
-        // Angles in radians, a diagonal among them, in all four quarters.
-        for (const float angle : {0.3f, 0.7854f, 1.2f, 2.5f, -2.0f}) {
-            const float x = length * std::cos(angle);
-            const float y = length * std::sin(angle);
-
-            const auto [gx, gy] = read(x, y, rac1);
-            CHECK(std::abs(std::hypot(gx, gy) - straight) < 0.03f);
-            // The direction within the game's steps of 1/76 an axis.
-            CHECK(std::abs(std::atan2(gy, gx) - std::atan2(y, x)) < 0.6f / (76.0f * straight));
-            // Before, the cross-shaped dead zone took most of a diagonal.
-            const auto [ox, oy] = read(x, y, StickDeadZone{});
-            CHECK(std::hypot(gx, gy) + 1e-4f >= std::hypot(ox, oy));
-        }
+        check_a_push_at_angles(length);
     }
 
     // A diagonal at 0.7: was a crawl (each axis 0.49, a little past the dead zone), now a walk.
-    const auto [ox, oy] = read(0.495f, 0.495f, StickDeadZone{});
-    const auto [nx, ny] = read(0.495f, 0.495f, rac1);
+    const auto [ox, oy] = game_read(0.495f, 0.495f, StickDeadZone{});
+    const auto [nx, ny] = game_read(0.495f, 0.495f, rac1_dead_zone());
     CHECK(std::hypot(ox, oy) < 0.3f && std::hypot(nx, ny) > 0.5f);
     // The same bytes as before along an axis, inside the dead zone, and in the corner; left and
     // up a step or two further out, as far as right and down are.
-    const auto same = [&](float x, float y, int further = 0) {
-        std::uint8_t a = 0, b = 0, c = 0, d = 0;
-        stick_pair_bytes(x, y, rac1, a, b);
-        stick_pair_bytes(x, y, StickDeadZone{}, c, d);
-        const auto out = [](std::uint8_t v) {
-            return std::abs(static_cast<int>(v) - 0x7F);
-        };
-        return out(a) - out(c) >= 0 && out(a) - out(c) <= further && out(b) - out(d) >= 0
-               && out(b) - out(d) <= further;
-    };
-    CHECK(same(0.8f, 0.0f));
-    CHECK(same(0.0f, -0.6f, 2));
-    CHECK(same(-1.0f, 0.0f));
-    CHECK(same(0.2f, 0.2f));
-    CHECK(same(1.0f, -1.0f));
-    CHECK(same(0.0f, 0.0f));
+    CHECK(same_bytes(0.8f, 0.0f));
+    CHECK(same_bytes(0.0f, -0.6f, 2));
+    CHECK(same_bytes(-1.0f, 0.0f));
+    CHECK(same_bytes(0.2f, 0.2f));
+    CHECK(same_bytes(1.0f, -1.0f));
+    CHECK(same_bytes(0.0f, 0.0f));
 }
+
+}  // namespace
 
 // Runs each check of the platform layer in turn.
 int main() {

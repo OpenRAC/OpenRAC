@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -36,6 +37,19 @@ namespace {
 using openrac::runtime::ElfImage;
 using openrac::runtime::Memory;
 using openrac::runtime::read_elf;
+
+// Returns the word at game address `address`.
+std::uint32_t word(gaddr address) {
+    std::uint32_t value = 0;
+
+    std::memcpy(&value, openrac_guest_base + address, sizeof(value));
+    return value;
+}
+
+// Writes `value` to the word at game address `address`.
+void set_word(gaddr address, std::uint32_t value) {
+    std::memcpy(openrac_guest_base + address, &value, sizeof(value));
+}
 
 // ---- map_all ----
 
@@ -99,15 +113,15 @@ rlimit set_soft_limit(int resource, rlim_t soft) {
 // Checks what Memory::create leaves when main RAM could not be aliased: no aliases, main RAM and
 // the plain regions mapped, and the uncached view not. Returns the failed checks.
 int check_ram_without_aliases() {
-    Memory& memory = Memory::create();
+    const Memory& memory = Memory::create();
 
     CHECK(!memory.has_aliases());
     CHECK(memory.mapped(GUEST_RAM, GUEST_RAM_SIZE));
     CHECK(memory.mapped(GUEST_SCRATCHPAD, GUEST_SCRATCHPAD_SIZE));
     CHECK(memory.mapped(GUEST_PORT_WORLDS, GUEST_PORT_WORLDS_SIZE));
     CHECK(!memory.mapped(GUEST_RAM_UNCACHED, 4));
-    GREF(std::uint32_t, 0x0010'0000u) = 0x1234'5678u;
-    CHECK(GREF(std::uint32_t, 0x0010'0000u) == 0x1234'5678u);
+    set_word(0x0010'0000u, 0x1234'5678u);
+    CHECK(word(0x0010'0000u) == 0x1234'5678u);
 
     return openrac::test::failures();
 }
@@ -143,14 +157,12 @@ int create_without_sizing_the_ram_object() {
 // size now and 512 MB more. Ends the program with status 1 (log::fatal).
 int create_without_address_space() {
     long pages = 0;
-    FILE* statm = std::fopen("/proc/self/statm", "r");
+    std::ifstream statm("/proc/self/statm");
 
     // The first field of statm is the process's size in pages.
-    if (statm == nullptr || std::fscanf(statm, "%ld", &pages) != 1) {
+    if (!(statm >> pages)) {
         return 2;
     }
-
-    std::fclose(statm);
 
     const rlim_t size = static_cast<rlim_t>(pages) * static_cast<rlim_t>(sysconf(_SC_PAGESIZE));
 
@@ -196,7 +208,7 @@ openrac_guest_allocation_state allocation_state() {
 
 // Returns true when each of the `count` bytes at game address `address` is `value`.
 bool all_bytes(gaddr address, unsigned count, std::uint8_t value) {
-    const auto* p = static_cast<const std::uint8_t*>(G(address));
+    const auto* p = openrac_guest_base + address;
 
     // Byte by byte, so any one that differs shows.
     for (unsigned i = 0; i < count; i++) {
@@ -215,10 +227,10 @@ void test_restore_refuses_a_buffer_of_the_wrong_size() {
     const std::vector<std::uint8_t> small(Memory::snapshot_size() - 1, 0xEE);
     const std::vector<std::uint8_t> large(Memory::snapshot_size() + 1, 0xEE);
 
-    GREF(std::uint32_t, kRamWord) = 0x0BAD'F00Du;
+    set_word(kRamWord, 0x0BAD'F00Du);
     CHECK(!memory.restore_snapshot(small, allocation_state()));
     CHECK(!memory.restore_snapshot(large, allocation_state()));
-    CHECK(GREF(std::uint32_t, kRamWord) == 0x0BAD'F00Du);
+    CHECK(word(kRamWord) == 0x0BAD'F00Du);
 }
 
 // A snapshot's allocation state with an end outside its region, or statics past the static
@@ -234,14 +246,14 @@ void test_restore_refuses_a_bad_allocation_state() {
     bad[2].statics_end = GUEST_STATICS - 1;
     bad[3].statics_end = good.static_sites_begin + 16;
     bad[4].static_sites_begin = GUEST_STATICS + GUEST_STATICS_SIZE + 16;
-    GREF(std::uint32_t, kRamWord) = 0x0BAD'F00Du;
+    set_word(kRamWord, 0x0BAD'F00Du);
 
     // Each bad state on its own.
     for (const openrac_guest_allocation_state& state : bad) {
         CHECK(!memory.restore_snapshot(snapshot, state));
     }
 
-    CHECK(GREF(std::uint32_t, kRamWord) == 0x0BAD'F00Du);
+    CHECK(word(kRamWord) == 0x0BAD'F00Du);
 }
 
 // The strings and statics this process allocated since the snapshot keep their contents; the
@@ -251,9 +263,9 @@ void test_restore_keeps_allocations_newer_than_the_snapshot() {
     const openrac_guest_allocation_state saved = allocation_state();
     std::vector<std::uint8_t> snapshot(Memory::snapshot_size());
 
-    GREF(std::uint32_t, kRamWord) = 0xAABB'CCDDu;
+    set_word(kRamWord, 0xAABB'CCDDu);
     CHECK(memory.save_snapshot(snapshot));
-    GREF(std::uint32_t, kRamWord) = 0xDEAD'BEEFu;
+    set_word(kRamWord, 0xDEAD'BEEFu);
 
     // Newer than the snapshot: a string, a static and a static site, each filled.
     static constexpr char kText[] = "memory-elf-newer-string";
@@ -269,8 +281,8 @@ void test_restore_keeps_allocations_newer_than_the_snapshot() {
     const openrac_guest_allocation_state now = allocation_state();
 
     CHECK(memory.restore_snapshot(snapshot, saved));
-    CHECK(GREF(std::uint32_t, kRamWord) == 0xAABB'CCDDu);
-    CHECK(std::strcmp(static_cast<const char*>(G(string)), kText) == 0);
+    CHECK(word(kRamWord) == 0xAABB'CCDDu);
+    CHECK(std::strcmp(reinterpret_cast<const char*>(openrac_guest_base + string), kText) == 0);
     CHECK(all_bytes(block, 24, 0x5A));
     CHECK(all_bytes(now.static_sites_begin, saved.static_sites_begin - now.static_sites_begin, 0));
     CHECK(allocation_state().strings_end == now.strings_end);
@@ -291,21 +303,21 @@ void test_restore_takes_space_the_snapshot_allocated() {
     const gaddr spaces[] = {now.strings_end, now.statics_end, larger.static_sites_begin};
 
     // The snapshot's bytes in the three spaces.
-    for (gaddr at : spaces) {
+    for (const gaddr at : spaces) {
         std::memset(G(at), 0x3C, 32);
     }
 
     CHECK(memory.save_snapshot(snapshot));
 
     // Other bytes over the spaces, which the restore replaces.
-    for (gaddr at : spaces) {
+    for (const gaddr at : spaces) {
         std::memset(G(at), 0x99, 32);
     }
 
     CHECK(memory.restore_snapshot(snapshot, larger));
 
     // Each space holds the snapshot's bytes.
-    for (gaddr at : spaces) {
+    for (const gaddr at : spaces) {
         CHECK(all_bytes(at, 32, 0x3C));
     }
 }
@@ -356,7 +368,9 @@ std::vector<std::uint8_t> two_segment_elf() {
     put16(f, kPhnum, 3);
 
     // The headers: PT_LOAD (1), PT_NOTE (4), PT_LOAD, with flags R+X (5) and R+W (6).
-    const std::size_t first = kTable, note = kTable + kEntrySize, last = kTable + 2 * kEntrySize;
+    const std::size_t first = kTable;
+    const std::size_t note = kTable + kEntrySize;
+    const std::size_t last = kTable + 2 * kEntrySize;
 
     put32(f, first, 1);
     put32(f, first + kPhOffset, 0x80);

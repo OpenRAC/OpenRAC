@@ -82,7 +82,7 @@ struct Frame {
     void append(std::uint32_t bytes) { at += bytes; }
 
     // The material the capture proves for a DrawWorldQuad here with `words`, if it does.
-    std::optional<openrac_material> mask(const rac3_quad_words& words) const {
+    [[nodiscard]] std::optional<openrac_material> mask(const rac3_quad_words& words) const {
         openrac_material m{};
 
         // Not proven: the quad keeps its older path.
@@ -350,10 +350,11 @@ void test_the_record_blends_are_the_renderers() {
 // A quad whose state the capture does not prove keeps its older path (openrac_game_effect_quad
 // and its marker): an inherited TEST, one with something appended after it (a sprite, a prebuilt
 // packet by reference such as the one before each draw callback list, which sets TEST_1 itself),
-// a TEST that is not a mask's, and outside DrawFrame or on another list.
+// a TEST that is not a mask's, and outside DrawFrame or on another list. This part: a fresh frame,
+// an inherited TEST and DrawFrame's own TEST.
 void test_unproved_quads_stay_on_the_older_path() {
     // Nothing set yet in this frame: DrawFrame's first packets are data the capture does not read.
-    Frame fresh;
+    const Frame fresh;
 
     CHECK(!fresh.mask(mask_words()).has_value());
 
@@ -383,7 +384,11 @@ void test_unproved_quads_stay_on_the_older_path() {
 
     own.set(kTest1, kFrameTest);
     CHECK(!own.mask(mask_words()).has_value());
+}
 
+// The rest of the unproved quads: a destination alpha test, a closed DrawFrame, another list and
+// a CLAMP held to a region.
+void test_other_unproved_quads_stay_on_the_older_path() {
     // A destination alpha test has no native form.
     Frame date;
 
@@ -490,6 +495,7 @@ int main() {
     test_the_capture_reads_every_test_as_the_renderer();
     test_the_record_blends_are_the_renderers();
     test_unproved_quads_stay_on_the_older_path();
+    test_other_unproved_quads_stay_on_the_older_path();
     test_registers_the_capture_saw_keep_the_mask_proven();
     test_fba_and_frame_sets_shape_or_refuse_the_mask();
 

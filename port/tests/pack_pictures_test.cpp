@@ -25,6 +25,10 @@ namespace {
 // The folder of the test's pictures, which CMake names.
 const fs::path kData = PACK_PICTURES_DATA;
 
+// An SVG whose left half is red and whose right half is see-through.
+constexpr const char* kHalf =
+    R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="5" height="10" fill="#ff0000"/></svg>)";
+
 // Returns the bytes of `file`; none when it cannot be read.
 std::vector<std::uint8_t> read(const fs::path& file) {
     std::ifstream in(file, std::ios::binary);
@@ -101,8 +105,9 @@ std::vector<std::uint8_t> ktx2(
     return out;
 }
 
-// Checks KTX2 decoding: Basis and plain files, blocks for the GPU, and the files refused.
-void check_ktx2() {
+// Checks that Basis and plain KTX2 files decode to the test picture, with no blocks unless asked
+// for.
+void test_ktx2_pictures_decode() {
     std::string why;
 
     // Basis Universal, both kinds: UASTC is close to the source, ETC1S rougher.
@@ -127,32 +132,51 @@ void check_ktx2() {
     CHECK(plain && plain->image.width == 2 && plain->image.pixels == texels);
     // No blocks unless asked for.
     CHECK(uastc && !uastc->blocks && etc1s && !etc1s->blocks);
+}
 
+// Checks the blocks in `format` of both Basis kinds, a mip chain, and plain texels.
+void check_blocks_in(BlockFormat format) {
+    std::string why;
+    const std::vector<std::uint8_t> texels{1, 2, 3, 4, 5, 6, 7, 8};
+
+    // Both Basis kinds give the same one level of four blocks.
+    for (const char* name : {"quadrants-uastc.ktx2", "quadrants-etc1s.ktx2"}) {
+        const auto picture = pack_pictures::decode_ktx2(read(kData / name), format, why);
+
+        CHECK(
+            picture && quadrants(picture->image, 40) && picture->blocks
+            && picture->blocks->format == format && picture->blocks->width == 8
+            && picture->blocks->levels.size() == 1 && picture->blocks->bytes() == 64
+        );
+    }
+
+    // A chain made by basisu -mipmap: 8x8, 4x4, 2x2 and 1x1, a block each below 8x8.
+    const auto mips =
+        pack_pictures::decode_ktx2(read(kData / "quadrants-uastc-mips.ktx2"), format, why);
+    CHECK(
+        mips && quadrants(mips->image, 8) && mips->blocks && mips->blocks->levels.size() == 4
+        && mips->blocks->bytes() == 64 + 3 * 16
+    );
+    // Plain texels are never blocks, nor a picture whose sides are not whole blocks.
+    const auto texels_only = pack_pictures::decode_ktx2(ktx2(37, 2, 1, texels), format, why);
+
+    CHECK(texels_only && !texels_only->blocks);
+}
+
+// Checks that blocks for the GPU come beside the picture, one set a level, and never for plain
+// texels.
+void test_ktx2_blocks_for_the_gpu() {
     // Blocks for the GPU: each level of the file, 16 bytes a 4x4 block, beside the RGBA8 picture.
     for (const BlockFormat format : {BlockFormat::Bc7, BlockFormat::Astc4x4}) {
-        // Both Basis kinds give the same one level of four blocks.
-        for (const char* name : {"quadrants-uastc.ktx2", "quadrants-etc1s.ktx2"}) {
-            const auto picture = pack_pictures::decode_ktx2(read(kData / name), format, why);
-
-            CHECK(
-                picture && quadrants(picture->image, 40) && picture->blocks
-                && picture->blocks->format == format && picture->blocks->width == 8
-                && picture->blocks->levels.size() == 1 && picture->blocks->bytes() == 64
-            );
-        }
-
-        // A chain made by basisu -mipmap: 8x8, 4x4, 2x2 and 1x1, a block each below 8x8.
-        const auto mips =
-            pack_pictures::decode_ktx2(read(kData / "quadrants-uastc-mips.ktx2"), format, why);
-        CHECK(
-            mips && quadrants(mips->image, 8) && mips->blocks && mips->blocks->levels.size() == 4
-            && mips->blocks->bytes() == 64 + 3 * 16
-        );
-        // Plain texels are never blocks, nor a picture whose sides are not whole blocks.
-        const auto texels_only = pack_pictures::decode_ktx2(ktx2(37, 2, 1, texels), format, why);
-
-        CHECK(texels_only && !texels_only->blocks);
+        check_blocks_in(format);
     }
+}
+
+// Checks that formats only some GPUs read, a cube map, a short or damaged file, a size past the
+// caps and a file that is not KTX2 are refused.
+void test_bad_ktx2_files_are_refused() {
+    std::string why;
+    const std::vector<std::uint8_t> texels{1, 2, 3, 4, 5, 6, 7, 8};
 
     // Refused: formats only some GPUs read, a cube map, a short file, a size past the caps, a file
     // that is not KTX2.
@@ -172,8 +196,8 @@ void check_ktx2() {
     CHECK(!pack_pictures::decode_ktx2(damaged, BlockFormat::None, why));
 }
 
-// Checks SVG pictures: their size, alpha, groups, blurs, images, fonts, refusals and files.
-void check_svg() {
+// Checks an SVG's size, its stretch and top alpha, a group's opacity and a blur.
+void test_svg_size_alpha_groups_and_blurs() {
     // Four times the texture, the longest side at most 4096, never below the texture.
     CHECK((pack_pictures::svg_size(32, 16) == std::pair{128, 64}));
     CHECK((pack_pictures::svg_size(2048, 512) == std::pair{4096, 1024}));
@@ -181,16 +205,14 @@ void check_svg() {
 
     // Stretched to the size asked: the left half red, the right half see-through. Full opacity is
     // the game's opaque alpha, 128.
-    const std::string half =
-        R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="5" height="10" fill="#ff0000"/></svg>)";
     std::string why;
-    const auto image = pack_pictures::rasterize_svg(half, 40, 20, why);
+    const auto image = pack_pictures::rasterize_svg(kHalf, 40, 20, why);
 
     CHECK(image && image->width == 40 && image->height == 20);
     CHECK(image && near(at(*image, 5, 10), {255, 0, 0, 128}, 0) && at(*image, 30, 10)[3] == 0);
 
     // The <svg> tag may ask for another top alpha, up to 255.
-    CHECK(pack_pictures::svg_max_alpha(half) == 128);
+    CHECK(pack_pictures::svg_max_alpha(kHalf) == 128);
     CHECK(pack_pictures::svg_max_alpha(R"(<svg data-max-alpha="255">)") == 255);
     CHECK(pack_pictures::svg_max_alpha(R"(<svg data-max-alpha='64'>)") == 64);
     CHECK(pack_pictures::svg_max_alpha(R"(<svg data-max-alpha="999">)") == 255);
@@ -222,6 +244,11 @@ void check_svg() {
     CHECK(blurred && at(*blurred, 20, 20)[3] > 240);
     CHECK(blurred && at(*blurred, 10, 20)[3] > 64 && at(*blurred, 10, 20)[3] < 192);
     CHECK(blurred && at(*blurred, 6, 20)[3] > 0);
+}
+
+// Checks that a picture embedded in an SVG is drawn and a hidden one is not.
+void test_svg_embedded_pictures() {
+    std::string why;
 
     // A picture embedded in the file is drawn, one hidden (display:none) is not.
     const std::string blue_png =
@@ -238,6 +265,11 @@ void check_svg() {
     CHECK(
         pictured && near(at(*pictured, 1, 4), {0, 0, 255, 128}, 0) && at(*pictured, 6, 4)[3] == 0
     );
+}
+
+// Checks that SVG text is drawn with the fonts added, and a pack's own font by its file name.
+void test_svg_text_and_fonts() {
+    std::string why;
 
     // Text is drawn with the fonts added (the game adds its own); an unknown family uses the first.
     std::ifstream font_file(PACK_PICTURES_FONT, std::ios::binary);
@@ -281,13 +313,19 @@ void check_svg() {
     );
     CHECK(wide && text && wide->pixels != text->pixels);
     fs::remove_all(fonts);
+}
+
+// Checks that a text that is not an SVG, one with no size or too large, and a link to a file draw
+// nothing.
+void test_bad_svgs_and_links_draw_nothing() {
+    std::string why;
 
     // Not an SVG, no size, too large: nothing.
     CHECK(!pack_pictures::rasterize_svg("not an svg", 8, 8, why));
     CHECK(!pack_pictures::rasterize_svg(
         R"(<svg xmlns="http://www.w3.org/2000/svg"></svg>)", 8, 8, why
     ));
-    CHECK(!pack_pictures::rasterize_svg(half, 9000, 8, why));
+    CHECK(!pack_pictures::rasterize_svg(kHalf, 9000, 8, why));
     // A link to another file draws nothing from it: no file is read.
     const std::string linked =
         R"(<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="8" height="8"><image xlink:href=")"
@@ -295,12 +333,16 @@ void check_svg() {
     const auto linked_image = pack_pictures::rasterize_svg(linked, 8, 8, why);
 
     CHECK(!linked_image || at(*linked_image, 4, 4)[3] == 0);
+}
 
+// Checks SVG files: read at svg_size() of the texture, an editor's file drawn, and one past the cap
+// not read.
+void test_svg_files() {
     // From a file, at svg_size() of the texture; a file past the cap is not read.
     const fs::path folder = fs::temp_directory_path() / "openrac_pack_pictures_test";
 
     fs::create_directories(folder);
-    std::ofstream(folder / "half.svg") << half;
+    std::ofstream(folder / "half.svg") << kHalf;
     const auto loaded = pack_pictures::load_svg(folder / "half.svg", 8, 4);
 
     CHECK(loaded && loaded->width == 32 && loaded->height == 16);
@@ -313,7 +355,7 @@ void check_svg() {
     const auto editor = pack_pictures::load_svg(folder / "editor.svg", 8, 4);
 
     CHECK(editor && near(at(*editor, 4, 8), {255, 0, 0, 128}, 0));
-    std::ofstream(folder / "big.svg") << half << std::string(pack_pictures::kMaxSvgBytes, ' ');
+    std::ofstream(folder / "big.svg") << kHalf << std::string(pack_pictures::kMaxSvgBytes, ' ');
     CHECK(!pack_pictures::load_svg(folder / "big.svg", 8, 4));
     CHECK(!pack_pictures::load_ktx2(folder / "missing.ktx2", BlockFormat::None));
     fs::remove_all(folder);
@@ -323,7 +365,14 @@ void check_svg() {
 
 // Runs the tests in order; returns 1 when a check failed.
 int main() {
-    check_ktx2();
-    check_svg();
+    test_ktx2_pictures_decode();
+    test_ktx2_blocks_for_the_gpu();
+    test_bad_ktx2_files_are_refused();
+    test_svg_size_alpha_groups_and_blurs();
+    test_svg_embedded_pictures();
+    test_svg_text_and_fonts();
+    test_bad_svgs_and_links_draw_nothing();
+    test_svg_files();
+
     return test::result();
 }

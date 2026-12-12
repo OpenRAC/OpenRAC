@@ -74,7 +74,7 @@ struct Colour {
     float r = 0, g = 0, b = 0;
 
     // Returns the colour's luminance with the Rec. 601 weights.
-    float luminance() const { return 0.299f * r + 0.587f * g + 0.114f * b; }
+    [[nodiscard]] float luminance() const { return 0.299f * r + 0.587f * g + 0.114f * b; }
 };
 
 // The production mesh shader, a grey texture and a small frame to draw into.

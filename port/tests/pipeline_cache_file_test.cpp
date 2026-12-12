@@ -170,7 +170,7 @@ void test_a_damaged_file_is_dropped_and_replaced() {
 
     // An empty file, as a crash between creating and writing one leaves.
     {
-        std::ofstream out(file, std::ios::binary | std::ios::trunc);
+        const std::ofstream out(file, std::ios::binary | std::ios::trunc);
     }
     CHECK(read_pipeline_cache(file).state == SavedCacheState::Damaged);
 
@@ -293,7 +293,9 @@ ManifestEntry manifest_entry(int n) {
 
     // Each byte its entry and its index mixed, so two entries' keys differ.
     for (std::size_t at = 0; at < entry.key.size(); ++at) {
-        entry.key[at] = static_cast<char>(static_cast<unsigned char>(at * 13 + n * 5));
+        entry.key[at] = static_cast<char>(
+            static_cast<unsigned char>(at * 13 + static_cast<std::size_t>(n) * 5)
+        );
     }
 
     return entry;
