@@ -89,6 +89,10 @@ class Version:
     # Up Your Arsenal: each scene of a level's scene file loads the moby classes it plays with
     # (Version.scene_classes, the word of a scene's entry in the scene header that holds them).
     scene_classes: int = 0
+    # Deadlocked: where the table of contents keeps its copy of the armour WAD's header (0x228
+    # bytes: its size, its base sector, then (mesh sector, sectors, textures sector, sectors) per
+    # armour, sectors from the base), if it does.
+    armor_header: int = 0
 
 
 RAC2_NTSC = Version(game="rac2", key="ntsc", **util.disc_identity("rac2", "ntsc"), level_header=0x60,
@@ -133,9 +137,18 @@ RAC3_PAL = Version(game="rac3", key="pal", **util.disc_identity("rac3", "pal"), 
                    ship_bodies=0x1d60, ship_paints=0x1d78, ship_paint_count=32, flight_base=0x1284,
                    loading_packs=0x1288, loading_ship_pack=11, clank_skins=0x2238, clank_skin_count=2,
                    scene_classes=12)
-RAC4_NTSC = Version(game="rac4", key="ntsc", **util.disc_identity("rac4", "ntsc"), level_header=0xc68)
+# Deadlocked's player (class 9207) has no mesh in the level: the game loads armour 0's mesh and
+# textures from the armour WAD (global lump 4, header copy at +0x9A8) and points his class at
+# it (seen in Dreadzone Station's memory: moby 0x01CFFCC0's class data at 0x01E7B000, where the
+# CD read of the WAD's sectors 1..100 landed).
+# Its loading screens' packs: (sector, sector count) pairs at 0x948 of the table of contents, from
+# the sector at 0x944 (as Up Your Arsenal's). Pack 1 is the flight to Dreadzone Station that plays
+# while a level loads (the CD read of its 447 sectors at 0x00C18000, seen at the New Game load).
+RAC4_NTSC = Version(game="rac4", key="ntsc", **util.disc_identity("rac4", "ntsc"), level_header=0xc68,
+                    scene_classes=12, armor_header=0x9a8, loading_packs=0x948, loading_ship_pack=1)
 # Deadlocked's PAL disc (Ratchet: Gladiator): the same table of contents and level headers as NTSC-U's.
-RAC4_PAL = Version(game="rac4", key="pal", **util.disc_identity("rac4", "pal"), level_header=0xc68)
+RAC4_PAL = Version(game="rac4", key="pal", **util.disc_identity("rac4", "pal"), level_header=0xc68,
+                   scene_classes=12, armor_header=0x9a8, loading_packs=0x948, loading_ship_pack=1)
 VERSIONS = (RAC2_NTSC, RAC2_PAL, RAC2_NTSC2, RAC3_NTSC, RAC3_PAL, RAC4_NTSC, RAC4_PAL)
 
 
@@ -272,6 +285,33 @@ class WadDisc:
             "<4i", self.toc, self.version.hero_packs + 4 + pack * 16)
         return self.disc.sectors(base + mesh, mesh_sectors), self.disc.sectors(base + textures, texture_sectors)
 
+    def armor(self, number: int = 0) -> tuple[bytes, bytes] | None:
+        """Deadlocked's armour NUMBER: its mesh (a moby class, stored whole) and its pictures (a
+        count and each PIF's offset, as a mission class's), from the armour WAD's header copy at
+        Version.armor_header; None on a disc without one."""
+        at = self.version.armor_header
+        if not at or unpack("<i", self.toc, at)[0] != 0x228:
+            return None
+        if not 0 <= number < (0x228 - 8) // 16:
+            return None
+        base, = unpack("<i", self.toc, at + 4)
+        mesh, mesh_sectors, textures, texture_sectors = unpack("<4i", self.toc, at + 8 + number * 16)
+        if not mesh_sectors:
+            return None
+        return self.disc.sectors(base + mesh, mesh_sectors), self.disc.sectors(base + textures, texture_sectors)
+
+    def bot_skin(self, number: int = 0) -> bytes | None:
+        """Deadlocked's picture pack NUMBER, 0 to 24 (0 to 16 are the bot skins: two 128 x 128 pictures
+        of the bots' body; 20 to 24 hold three): a picture table from the armour WAD's header copy,
+        whose (sector, sector count) pairs follow its 20 armours, one per pack; None on a disc
+        without one, or for an empty pack."""
+        at = self.version.armor_header
+        if not at or unpack("<i", self.toc, at)[0] != 0x228 or not 0 <= number < 25:
+            return None
+        base, = unpack("<i", self.toc, at + 4)
+        sector, sectors = unpack("<2i", self.toc, at + 8 + 20 * 16 + number * 8)
+        return self.disc.sectors(base + sector, sectors) if sectors else None
+
     def item_banks(self) -> list[tuple[int, bytes, bytes]]:
         """(class, class WAD, texture WAD) of each item in the banks Ratchet's weapons and gadgets
         load from when he takes them out (func_00294988): ITEM_BANKS rows of (class, sector, sectors,
@@ -334,6 +374,28 @@ class WadDisc:
                 continue
             end = starts[starts.index(sector) + 1]
             lumps.append(self.disc.sectors(scene["lba"] + sector, end - sector))
+        return lumps
+
+    def mission_class_lumps(self, entry: dict) -> list[bytes]:
+        """Deadlocked's per-mission moby class WADs from the 0xc68 level header (+0x460, 128
+        (sector, count) pairs). Each non-empty mission lump has a 64-byte header (addr0, size0,
+        addr1, size1, ...); the mission's moby classes WAD starts at 0x40 + (addr1 - addr0)."""
+        part = entry.get(LEVEL)
+        if part is None or len(part["header"]) != 0xc68:
+            return []
+        header, base, limit = part["header"], part["lba"], part["sectors"]
+        lumps = []
+        for i in range(128):
+            sector, count = unpack("<2I", header, 0x460 + i * 8)
+            if not count or sector + count > limit:
+                continue
+            raw = self.disc.sectors(base + sector, count)
+            if len(raw) < 0x44:
+                continue
+            addr0, _, addr1, size1 = unpack("<4I", raw, 0)
+            off1 = 0x40 + (addr1 - addr0)
+            if addr1 > addr0 and size1 > 0 and off1 + size1 <= len(raw) and raw[off1:off1 + 3] == b"WAD":
+                lumps.append(raw[off1:off1 + size1])
         return lumps
 
     def ship_body(self, number: int = 0) -> bytes:

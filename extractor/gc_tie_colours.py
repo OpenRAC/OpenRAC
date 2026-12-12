@@ -48,9 +48,10 @@ _TRIG = [(struct.unpack("<f", struct.pack("<f", math.cos(k * 2 * math.pi / 256))
           struct.unpack("<f", struct.pack("<f", math.sin(k * 2 * math.pi / 256)))[0]) for k in range(256)]
 
 
-def colour_entries(gameplay: bytes) -> dict[int, bytes]:
-    """Instance index -> its colour entry (header word and slots), from header word 0x94."""
-    at, = struct.unpack_from("<I", gameplay, 0x94)
+def colour_entries(gameplay: bytes, pointer: int = 0x94) -> dict[int, bytes]:
+    """Instance index -> its colour entry (header word and slots), from header word POINTER
+    (0x94; Deadlocked keeps the same entries in its art instances, from word 0x20)."""
+    at, = struct.unpack_from("<I", gameplay, pointer)
     result = {}
     if not at:
         return result

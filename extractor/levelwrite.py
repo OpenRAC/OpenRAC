@@ -16,6 +16,9 @@ from gltf import Gltf
 from level import Level
 from mesh import Mesh
 from moby_class import GREY, METAL_CHROME, METAL_GLASS, UNTEXTURED, MobyClass
+from formats import Texture
+
+CLEAR = Texture(8, 8, bytes(64), bytes(1024))  # every texel palette entry 0: alpha 0
 from sky import panorama
 from terrain import terrain
 
@@ -154,9 +157,16 @@ class LevelWriter:
             texture = GREY
         elif not self.fmt.lenient or image in self.level.textures:
             texture = self.level.texture(*image)
+        elif image in (METAL_CHROME, METAL_GLASS):
+            # A chrome or glass map the level does not hold (Deadlocked's, not traced yet): clear, so
+            # the shine pass adds nothing. Grey, it covered the whole shiny part of a moby (Clank's
+            # head and body, the arena's robots) in flat grey over its own texture. Noted.
+            texture = CLEAR
+            if f"texture {name}: not in the level, drawn clear" not in self.level.problems:
+                self.level.problems.append(f"texture {name}: not in the level, drawn clear")
         else:
-            # A later game's face whose texture the level does not hold (a chrome map Going
-            # Commando keeps elsewhere, for one): grey, as the game's untextured faces, and noted.
+            # A later game's face whose texture the level does not hold: grey, as the game's
+            # untextured faces, and noted.
             texture = GREY
             if f"texture {name}: not in the level, drawn grey" not in self.level.problems:
                 self.level.problems.append(f"texture {name}: not in the level, drawn grey")
@@ -197,14 +207,25 @@ class LevelWriter:
         mesh = gltf.mesh(replace(moby.mesh, skins=skins), {key: self.material(gltf, key, 1) for key in moby.mesh.faces})
         first = len(gltf.doc["nodes"])
         post = {j: first + slot[j] for j in scaled}
+        sheared = [j for j, joint in enumerate(bones.joints) if joint.bind_tail is not None]
+        # glTF nodes store TRS. A pre-node supplies the first rotation and scale
+        # of a sheared bind pose without adding a joint or reindexing live weights.
+        pre = {j: first + count + len(post) + i for i, j in enumerate(sheared)}
         for j, joint in enumerate(bones.joints):
-            children = [first + c for c, other in enumerate(bones.joints) if other.parent == j]
+            children = [pre.get(c, first + c) for c, other in enumerate(bones.joints) if other.parent == j]
             children += [post[j]] if j in post else []
-            gltf.node(f"joint_{j:03}", root=joint.parent is None, translation=list(joint.translation),
-                      rotation=list(joint.rotation), scale=self.scale(joint.scale),
-                      **({"children": children} if children else {}))
+            fields = {"children": children} if children else {}
+            if j in pre:
+                gltf.node(f"joint_{j:03}", root=False, rotation=list(joint.bind_tail), **fields)
+            else:
+                gltf.node(f"joint_{j:03}", root=joint.parent is None, translation=list(joint.translation),
+                          rotation=list(joint.rotation), scale=self.scale(joint.scale), **fields)
         for j in post:
             gltf.node(f"joint_{j:03}_post", root=False)
+        for j in pre:
+            joint = bones.joints[j]
+            gltf.node(f"bind_{j:03}", root=joint.parent is None, translation=list(joint.translation),
+                      rotation=list(joint.rotation), scale=self.scale(joint.scale), children=[first + j])
         skin = gltf.skin(list(range(first, first + count + len(scaled))),
                          [joint.inverse_bind for joint in bones.joints] + [bones.joints[j].inverse_bind for j in scaled])
         gltf.node(moby.mesh.name, mesh, skin=skin)

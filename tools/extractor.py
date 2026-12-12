@@ -214,6 +214,7 @@ def extract(image: Path, game: str, proj: Path, minimum: int = MIN_IMAGE_SIZE, b
             rows = disc_files.write_lumps(f, rows, temp, written.__contains__)
         try:
             disc_files.unpack_programs(game, temp, boot=serial)
+            rows = disc_files.unpack_boot_elf(game, temp, rows, boot=serial)
         except ValueError as e:
             shutil.rmtree(temp)
             raise ExtractError(4012, str(e)) from e

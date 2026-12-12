@@ -6,7 +6,7 @@ core index and core data the four games share (games.py), the gameplay file, and
 """
 
 from bisect import bisect_right
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import struct
 
 from disc import LEVEL_HEADER_SIZE, SECTOR, Disc
@@ -43,6 +43,22 @@ SHIP_TEXTURE = 1300
 CLANK_TEXTURE = 1310
 # The pictures of the classes a level's scenes load (Up Your Arsenal), past all his looks'.
 SCENE_TEXTURES = 3000
+# The pictures of the classes a Deadlocked level's missions load, past scene textures.
+MISSION_TEXTURES = 4000
+# Deadlocked's player class, which the game gives armour 0's mesh at run time (wads.WadDisc.armor),
+# and the places of that armour's pictures.
+ARMOR_CLASS = 9207
+ARMOR_TEXTURES = 9000
+# The places of the pictures of Deadlocked's bot skin, which its bots (a class entry's word +8 = 1,
+# games.Format.bot_skins) wear (wads.WadDisc.bot_skin).
+BOT_TEXTURES = 9100
+# Deadlocked binds a picture pack of the armour WAD over a whole class at load, by the class entry's word +8
+# (a mission class's fourth word): 1 the bots' (9867), 2 the turrets' (10018, 10038 to 10040), 3 class 8284's.
+# The game puts each group's pictures in the GS at pages 0xA00, 0xC00 and 0xE00 (PSMT8H); the packs are
+# the armour header's pairs 0, 12 and 20, the same in the Battledome and in Catacrom (read from PCSX2's
+# memory in both). A group's pictures sit at BOUND_STRIDE places from BOT_TEXTURES on.
+BOUND_PACKS = {1: 0, 2: 12, 3: 20}
+BOUND_STRIDE = 4
 # What a moby class table entry's word +8 binds over all of the class's faces at load
 # (games.Format.bound_textures; Up Your Arsenal's class loader, Veldin's func_L01_0042B4F8): 1 his ship's
 # picture (the ship's parts 4308 to 4325 and hull 3412, as Going Commando's), 2 Clank's (601, 87).
@@ -209,11 +225,13 @@ def textures(level: Level, gs: bytes) -> dict[tuple[str, int], Texture]:
             if palette * 256 not in clut32:
                 raise FormatError(f"{group} texture {i} uses an unknown palette")
             if group == "moby" and i in stashed:
+                # The stash holds its pictures in row order: Deadlocked's held weapons (the Dual
+                # Vipers' texture 13, the Magma Cannon's 28 and 29) came out scrambled unswizzled.
                 data = span(gs, stash + pixels, width * height)
             else:
                 data = span(level.core, base + pixels, width * height)
-            if fmt.swizzled_textures:
-                data = unswizzle(data, width)
+                if fmt.swizzled_textures:
+                    data = unswizzle(data, width)
             result[(group, i)] = Texture(width, height, data, span(gs, palette * 256, 1024))
     # Ratchet & Clank's shrub billboards: a shrub class entry's last 16 bytes are its billboard's
     # width, height, mip count and the GS RAM blocks (256 bytes each) of its CLUT and pixels, keyed
@@ -235,6 +253,8 @@ def textures(level: Level, gs: bytes) -> dict[tuple[str, int], Texture]:
     # The game sends them to GS block 0xB00 and 0xC00 (PSMT8H, seen in level 0's and level 1's GS
     # memory, byte for byte the lump from the stash's address). Offset 0 of the texture data is
     # the first terrain texture, another picture. The CLUTs are the lump's first two, at 0 and 0x400.
+    # Deadlocked keeps them the same way, in row order like its other stashed pictures: cream
+    # pixels whose alpha is the picture (highlights with halos).
     for key, at, size in ((("metal", -2), 0x90, 128), (("metal", -3), 0x98, 64)):
         pixels, palette = unpack("<II", level.index, at)
         if fmt.maps_in_textures:
@@ -332,8 +352,14 @@ def load_wad_level(source, entry: dict) -> Level:
     level.textures = textures(level, sections["gs_ram"])
     if version.hero_packs:
         hero_files(level, source)
+    if games.of(level).bot_skins:  # before the mission classes, which bind them
+        bot_skin(level, source)
     if version.scene_classes:
         scene_classes(level, source.scene_class_lumps(entry))
+    if version.level_header == 0xc68:
+        mission_classes(level, source.mission_class_lumps(entry))
+    if version.armor_header and ARMOR_CLASS in {unpack("<i", e, 4)[0] for e in level.table(0x18, 32)}:
+        armor_class(level, source.armor(0))
     return level
 
 
@@ -396,6 +422,119 @@ def scene_classes(level: Level, lumps: list[bytes]) -> None:
                 level.problems.append(f"scene class {class_id}: pictures not read")
                 continue
             level.scene_classes[class_id] = (blob, keys + [keys[-1]] * (16 - len(keys)))
+
+
+def mission_classes(level: Level, lumps: list[bytes]) -> None:
+    """Deadlocked's missions load extra moby classes on top of the level's core table (level header
+    +0x460). Each unpacked WAD starts with a 16-byte header (count at +0), then count 16-byte
+    entries of (class_id, mesh_offset, pictures_offset, 0); pictures use the same PIF table as
+    scene_classes."""
+    own = {unpack("<i", entry, 4)[0] for entry in level.table(0x18, 32)}
+    place = MISSION_TEXTURES
+    for raw in lumps:
+        try:
+            lump = decoded(raw)
+        except FormatError as exc:
+            level.problems.append(f"mission classes: not unpacked ({exc})")
+            continue
+        if len(lump) < 16:
+            continue
+        count, = unpack("<I", lump, 0)
+        if count > 512 or 16 + count * 16 > len(lump):
+            continue
+        entries = []
+        for i in range(count):
+            class_id, start, pictures, bound = unpack("<4I", lump, 16 + i * 16)
+            if start and start < len(lump) and pictures < len(lump):
+                entries.append((class_id, start, pictures, bound))
+        bounds = sorted({len(lump)} | {start for _, start, _, _ in entries}
+                        | {pictures for _, _, pictures, _ in entries if pictures})
+        for class_id, start, pictures, bound in entries:
+            if class_id in own or class_id in level.scene_classes:
+                continue
+            blob = lump[start:bounds[bounds.index(start) + 1]]
+            if not pictures:
+                # The fourth word binds a picture pack over a class without pictures of its own (BOUND_PACKS).
+                level.scene_classes[class_id] = (blob, bound_slots(level, bound) or [255] * 16)
+                continue
+            keys = pif_textures(level, lump, pictures, place)
+            place += len(keys)
+            if not keys:
+                level.scene_classes[class_id] = (blob, [255] * 16)
+                continue
+            level.scene_classes[class_id] = (blob, keys + [keys[-1]] * (16 - len(keys)))
+
+
+
+def pif_textures(level: Level, lump: bytes, pictures: int, place: int) -> list[int]:
+    """A picture table at PICTURES (a count, then each PSMT8 PIF's offset from there) into the
+    level's moby textures from PLACE on: their places, none where the table does not read."""
+    if pictures < 0 or pictures + 4 > len(lump):
+        return []
+    count, = unpack("<i", lump, pictures)
+    if not 0 < count <= 16 or pictures + 4 + count * 4 > len(lump):
+        return []
+    keys = []
+    for offset in unpack(f"<{count}i", lump, pictures + 4):
+        pif = pictures + offset
+        if pif + PIF_PIXELS > len(lump):
+            break
+        width, height, fmt = unpack("<3i", lump, pif + PIF_SIZE)
+        if lump[pif:pif + 4] != b"2FIP" or fmt != 0x13:
+            break
+        level.textures[("moby", place)] = Texture(width, height, span(lump, pif + PIF_PIXELS, width * height),
+                                                  span(lump, pif + PIF_CLUT, 1024))
+        keys.append(place)
+        place += 1
+    return keys
+
+
+def armor_class(level: Level, armor: tuple[bytes, bytes] | None) -> None:
+    """Deadlocked's player (ARMOR_CLASS) is in the level's class table without a mesh: the game
+    loads armour 0 (wads.WadDisc.armor) and points his class at it. Its mesh is a moby class,
+    stored whole, and its pictures a table as a mission class's."""
+    if armor is None:
+        return
+    mesh, pictures = armor
+    keys = pif_textures(level, pictures, 0, ARMOR_TEXTURES)
+    if not keys:
+        level.problems.append(f"armour class {ARMOR_CLASS}: pictures not read")
+        keys = [255]
+    for key in keys:
+        armor_team_palette(level, mesh, key)
+    level.scene_classes[ARMOR_CLASS] = (mesh, keys + [keys[-1]] * (16 - len(keys)))
+
+
+def bot_skin(level: Level, source) -> None:
+    """Deadlocked's bots, turrets and the like wear pictures the game binds over the whole class at
+    load (BOUND_PACKS): each group's pack, a table as an armour's, from BOT_TEXTURES on. Pack 0 is
+    the dark navy and orange skin the story's bots wear."""
+    for group, pack in BOUND_PACKS.items():
+        pictures = source.bot_skin(pack)
+        if pictures is not None and not pif_textures(level, pictures, 0, BOT_TEXTURES + (group - 1) * BOUND_STRIDE):
+            level.problems.append(f"bound pictures {group} (pack {pack}): not read")
+
+
+def bound_slots(level: Level, group: int) -> list[int] | None:
+    """The 16 texture slots a class bound to GROUP (its entry's word +8) gets: the group's pictures
+    in order, the last one on past them; None where the group has none (or no pack)."""
+    first = BOT_TEXTURES + (group - 1) * BOUND_STRIDE
+    keys = [first + i for i in range(BOUND_STRIDE) if group in BOUND_PACKS and ("moby", first + i) in level.textures]
+    return keys + [keys[-1]] * (16 - len(keys)) if keys else None
+
+
+def armor_team_palette(level: Level, mesh: bytes, key: int) -> None:
+    """The armour's mesh ends with two palettes per picture: the picture's own (blue team 0's) and
+    then red team 1's. The story puts him on team 1 (word 0x0036BE74), and the game hands the GS
+    the second (seen in Boot Camp's memory: armour 0's at 0x01EABC70, its own at 0x01EAB870), so
+    his armour is red. Swap it in where the picture's palette is found with one after it."""
+    texture = level.textures.get(("moby", key))
+    if texture is None:
+        return
+    at = mesh.find(texture.palette)
+    if at < 0 or at % 16 or at + 2048 > len(mesh):
+        return
+    level.textures[("moby", key)] = replace(texture, palette=mesh[at + 1024:at + 2048])
 
 
 # The title world: the space flight behind the title and the main menu (the boot program's

@@ -22,7 +22,7 @@ import struct
 from formats import wad, FormatError, Texture, span, unpack
 import games
 from level import (BOUND_CLANK, BOUND_SHIP, CLANK_TEXTURE, HERO_TEXTURES, ITEM_TEXTURES, SHIP_TEXTURE,
-                   hero_look_texture)
+                   bound_slots, hero_look_texture)
 from mesh import Mesh, spherical_normal as normal
 from moby_anim import Skeleton, class_sequences, ratchet_sequences, skeleton
 
@@ -516,7 +516,7 @@ def moby_classes(level) -> dict[int, MobyClass | None]:
         # The hero pack's packets name its own textures, in order. The wrench's pack has one.
         painted = ("moby", SHIP_TEXTURE) in level.textures
         flight_ship = fmt.game == "rac2" and getattr(level, "flight_ship_textures", False)
-        bound = unpack("<i", entry, 8)[0] if fmt.bound_textures or flight_ship else 0
+        bound = unpack("<i", entry, 8)[0] if fmt.bound_textures or fmt.bot_skins or flight_ship else 0
         remap = ([HERO_TEXTURES + i for i in range(16)] if hero else [ITEM_TEXTURES] * 16 if wrench
                  else [SHIP_TEXTURE] * 16 if class_id == SHIP_CLASS and painted
                  # The transition loader (func_002EAB18, 0x002EAD70..0x002EADF4) binds every
@@ -533,6 +533,9 @@ def moby_classes(level) -> dict[int, MobyClass | None]:
                  # (func_00399810, Going Commando's tex_draw_batches).
                  else [SHIP_TEXTURE] * 16 if bound == BOUND_SHIP and painted
                  else [CLANK_TEXTURE] * 16 if bound == BOUND_CLANK and ("moby", CLANK_TEXTURE) in level.textures
+                 # Deadlocked binds a picture pack over a class whose word +8 is 1 (its bots, 9867), 2 (its
+                 # turrets) or 3: the packets' slots 0, 1 and 2 (level.bound_slots).
+                 else bound_slots(level, bound) if fmt.bot_skins and bound_slots(level, bound)
                  else entry[16:32])
         mesh_file = level.hero_mesh if hero else level.wrench_meshes[0] if wrench else None
         try:
@@ -564,9 +567,14 @@ def moby_classes(level) -> dict[int, MobyClass | None]:
         result[class_id] = lenient(level, blob, [ITEM_TEXTURES + place] * 16, class_id, fmt)
     # The classes Up Your Arsenal's scenes load while they play (level.scene_classes): Clank in a
     # scene is class 10, the gun the Ranger hands over on Veldin 7322; not in the level's table.
+    # Deadlocked's player (9207) is in it, but as a skeleton without packets: his armour's fills it.
     for class_id, (blob, remap) in level.scene_classes.items():
-        if class_id not in result:
+        if result.get(class_id) is None or result[class_id].mesh is None:
             result[class_id] = lenient(level, blob, remap, class_id, fmt)
+            # Deadlocked's armour keeps his head (and its other looks) in bangles: his bangle word
+            # (+0x74) picks them (0x1002 in Boot Camp: the collar, 1, and the helmeted head, 12).
+            if fmt.moby_bangles:
+                result.update(bangle_classes(blob, remap, class_id, fmt, level.problems))
     # His ship's hull is the disc's in every level, over any class 3412 of the level's own: the
     # game loads it over the class on each load (func_002925F0, from func_L00_002A3B88).
     for number, body in enumerate(level.ship_bodies):

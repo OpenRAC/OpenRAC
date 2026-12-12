@@ -50,6 +50,7 @@ class Joint:
     scale: Vec3
     inverse_bind: list[float]  # Column-major 4x4: model space to joint space.
     post_scale: bool = False   # Some key scales it after the chain.
+    bind_tail: Quat | None = None  # Extra rotation after scale for a sheared bind pose.
 
 
 @dataclass
@@ -131,8 +132,36 @@ def decompose(a, t) -> tuple[Vec3, Quat, Vec3]:
     return tuple(t), quaternion(rotation), tuple(scale)
 
 
+def split_bind_shear(a) -> tuple[Quat, Vec3, Quat]:
+    """Factor an invertible basis as rotation * signed scale * rotation using Jacobi sweeps."""
+    # Diagonalize A^T A. Its orthogonal eigenvectors are the columns of right.
+    transpose = [list(row) for row in zip(*a)]
+    gram = multiply(transpose, a)
+    right = [[float(r == c) for c in range(3)] for r in range(3)]
+    tolerance = max(gram[i][i] for i in range(3)) * 1e-12
+    for _ in range(24):
+        p, q = max(((0, 1), (0, 2), (1, 2)), key=lambda pair: abs(gram[pair[0]][pair[1]]))
+        if abs(gram[p][q]) <= tolerance:
+            break
+        angle = 0.5 * math.atan2(2 * gram[p][q], gram[q][q] - gram[p][p])
+        c, s = math.cos(angle), math.sin(angle)
+        turn = [[float(r == col) for col in range(3)] for r in range(3)]
+        turn[p][p] = turn[q][q] = c
+        turn[p][q], turn[q][p] = s, -s
+        gram = multiply(multiply(list(zip(*turn)), gram), turn)
+        right = multiply(right, turn)
+    product = multiply(a, right)
+    scales = [math.hypot(*(product[r][c] for r in range(3))) for c in range(3)]
+    if min(scales) < 1e-9:
+        raise FormatError("singular sheared moby joint")
+    if inverse3(a)[1] < 0:
+        scales[0] = -scales[0]
+    left = [[product[r][c] / scales[c] for c in range(3)] for r in range(3)]
+    return quaternion(left), tuple(scales), quaternion(list(zip(*right)))
+
+
 def bind_pose(data: bytes, joint_count: int, skeleton: int, common: int,
-              three_rows: bool = False) -> tuple[list[Joint], list[Vec3]]:
+              three_rows: bool = False, split_shear: bool = False) -> tuple[list[Joint], list[Vec3]]:
     """Joints in the bind pose the skeleton matrices invert, and each joint's
     rest translation from common_trans, in model units. THREE_ROWS: Deadlocked's matrices, three
     rows of four floats whose fourth column is the translation (Wrench's read_class)."""
@@ -169,8 +198,16 @@ def bind_pose(data: bytes, joint_count: int, skeleton: int, common: int,
         if parent is not None:  # ... relative to the parent: S_parent * P.
             sa, sb = matrices[parent]
             pose_a, pose_b = multiply(sa, pose_a), [v + w for v, w in zip(apply(sa, pose_b), sb)]
-        joints.append(Joint(parent, *decompose(pose_a, pose_b),
-                            [v for row in rows[:3] for v in (*row, 0.0)] + [*b, 1.0]))
+        inverse_bind = [v for row in rows[:3] for v in (*row, 0.0)] + [*b, 1.0]
+        try:
+            translation, rotation, scale = decompose(pose_a, pose_b)
+        except FormatError as exc:
+            if not split_shear or str(exc) != "moby joint matrix has shear":
+                raise
+            rotation, scale, tail = split_bind_shear(pose_a)
+            joints.append(Joint(parent, tuple(pose_b), rotation, scale, inverse_bind, bind_tail=tail))
+        else:
+            joints.append(Joint(parent, translation, rotation, scale, inverse_bind))
     return joints, rest
 
 
@@ -241,7 +278,8 @@ def skeleton(data: bytes, sequences: list[tuple[str, bytes, int]], three_rows: b
     matrices, common = unpack("<2i", data, 0x14)
     if not joint_count or not matrices or not common:
         return None
-    joints, rest = bind_pose(data, joint_count, matrices, common, three_rows)
+    joints, rest = bind_pose(data, joint_count, matrices, common, three_rows,
+                            split_shear=three_rows and not sequences)
     if not sequences:
         # No sequences of its own (Ratchet's come from ratchet_seq, or the game fills the slots at
         # run time): the skin still matters, the port poses it from the game's memory.
