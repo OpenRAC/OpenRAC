@@ -6,7 +6,8 @@
 // (c) 2026 ReRAC contributors.
 //
 // Textures (CLUT order, alpha, indexed decode), particle textures and VIF
-// code lists, on synthetic data.
+// code lists, on synthetic data. The expected values are worked out by hand
+// from the formats in the headers.
 
 #include "assets/geometry/particle_textures.h"
 #include "assets/geometry/texture.h"
@@ -18,8 +19,10 @@ using namespace openrac::assets::rac1;
 
 namespace {
 
+// Returns whether `f` throws an AssetError.
 template <typename F>
 bool throws(F&& f) {
+    // Only an AssetError counts; anything else fails the test by escaping.
     try {
         f();
     } catch (const AssetError&) {
@@ -29,9 +32,11 @@ bool throws(F&& f) {
     return false;
 }
 
+// Returns `ws` as little-endian bytes.
 std::vector<u8> words(std::initializer_list<u32> ws) {
     ByteWriter w;
 
+    // One word after the other.
     for (const u32 x : ws) {
         w.put(x);
     }
@@ -39,9 +44,11 @@ std::vector<u8> words(std::initializer_list<u32> ws) {
     return w.bytes();
 }
 
+// Returns `parts` joined in order.
 std::vector<u8> concat(std::initializer_list<std::vector<u8>> parts) {
     std::vector<u8> out;
 
+    // Each part after the last.
     for (const auto& p : parts) {
         out.insert(out.end(), p.begin(), p.end());
     }
@@ -49,11 +56,13 @@ std::vector<u8> concat(std::initializer_list<std::vector<u8>> parts) {
     return out;
 }
 
+// Checks the CLUT's CSM1 order and the alpha scale from the GS's 0..0x80 to 0..0xff.
 void clut_order_and_alpha() {
     // Within each 32-entry group the stored blocks 0, 1, 2, 3 are linear 0, 2, 1, 3.
     for (u32 g = 0; g < 8; ++g) {
         const u32 b = g * 32;
 
+        // Each entry of the group's four blocks of 8.
         for (u32 k = 0; k < 8; ++k) {
             CHECK(clut_index(b + k) == b + k);
             CHECK(clut_index(b + 8 + k) == b + 16 + k);
@@ -62,6 +71,7 @@ void clut_order_and_alpha() {
         }
     }
 
+    // The order is its own inverse.
     for (u32 i = 0; i < 256; ++i) {
         CHECK(clut_index(clut_index(i)) == i);
     }
@@ -75,10 +85,12 @@ void clut_order_and_alpha() {
     CHECK(scale_alpha(0xff) == 0xff);
 }
 
+// Checks an 8-bit indexed image through a CLUT, and the pixels or CLUT too short to read.
 void indexed_decode() {
     // Stored CLUT entry j = (j, j, j, 0x80 for even j, else 0x10).
     std::vector<u8> clut;
 
+    // One entry for each index.
     for (u32 j = 0; j < 256; ++j) {
         const auto v = static_cast<u8>(j);
 
@@ -96,6 +108,7 @@ void indexed_decode() {
     CHECK(throws([&] { decode_indexed8(std::vector<u8>(4), 2, 2, ByteView(clut.data(), 1020)); }));
 }
 
+// Checks the particle definitions: the frames of each type, and the index they are parsed from.
 void particle_defs() {
     // data offset 0x20; types: 0 null, 1 at blob 0 (3 frames), 2 at blob 3 (2 frames), 3 null.
     PartDefs d;
@@ -111,9 +124,11 @@ void particle_defs() {
     CHECK((d.frames(2) == std::vector<u8>{4, 3}));
     CHECK(!d.start(9));
 
+    // A header and two type offsets at 0x10 of the index, then the frame blob.
     std::vector<u8> index(0x10, 0);
     ByteWriter w;
 
+    // The four header words, then the two offsets.
     for (const s32 v : {2, 7, 0x18, 3, 0, 0x19}) {
         w.put(v);
     }
@@ -130,6 +145,7 @@ void particle_defs() {
     CHECK(throws([&] { parse_part_defs(index, 0); }));
 }
 
+// Checks a particle texture's two GS words, and the decode of a bank texture through its CLUT.
 void particle_words_and_bank() {
     const PartTextureEntry e{0x800, 0, 0xc00, 32};
 
@@ -137,6 +153,7 @@ void particle_words_and_bank() {
     CHECK(lo >> 4 == 0x0010'0800 && (lo & 0xf) == 0);
     CHECK(hi >> 4 == 0x0010'0c00 && (hi & 0xf) == 5);
 
+    // A 1024-byte CLUT of 256 entries, then the 2 x 2 pixels.
     std::vector<u8> bank(1024 + 4, 0);
 
     // Stored CLUT entry 8 is linear entry 16 (CSM1).
@@ -152,6 +169,8 @@ void particle_words_and_bank() {
     CHECK(throws([&] { decode_bank_texture(bank, 0, 1024, 4, 4); }));
 }
 
+// Checks the VIF code list: an UNPACK's fields, the data sizes of UNPACK shapes, the other
+// commands, and the lists refused.
 void vif_codes() {
     // UNPACK V4_16 USN, FLG, address 0x12, NUM 5, the interrupt bit set.
     const auto one = concat({words({0xed05'c012}), std::vector<u8>(40)});
@@ -159,6 +178,7 @@ void vif_codes() {
 
     CHECK(ps.size() == 1);
 
+    // The fields are read only when the code was found.
     if (ps.size() == 1) {
         const vif::Code& p = ps[0];
 
@@ -181,6 +201,7 @@ void vif_codes() {
 
     CHECK(s.size() == 3);
 
+    // The sizes are read only when all three codes were found.
     if (s.size() == 3) {
         CHECK(s[0].vn() == 2 && s[0].vl() == 1 && s[0].element_size() == 6 && !s[0].usn());
         CHECK(s[0].data.size() == 20);
@@ -193,6 +214,7 @@ void vif_codes() {
         );
     }
 
+    // STCYCL, STMOD, STROW, STMASK, MPG, DIRECT and MSCAL, with the data each carries.
     const auto others = concat(
         {words({0x0100'0102, 0x0500'0001}),
          words({0x3000'0000, 1, 2, 3, 4}),
@@ -207,6 +229,7 @@ void vif_codes() {
     std::vector<u8> cmds;
     std::vector<std::size_t> lengths;
 
+    // Each code's command and data size.
     for (const vif::Code& c : o) {
         cmds.push_back(c.cmd);
         lengths.push_back(c.data.size());
@@ -226,10 +249,12 @@ void vif_codes() {
     );
     CHECK((lengths == std::vector<std::size_t>{0, 0, 16, 4, 16, 16, 0}));
 
+    // STROW's data and STMOD's immediate are read only when every code was found.
     if (o.size() == 7) {
         CHECK(!o[2].is_unpack() && o[2].data.u32_at(4) == 2 && o[1].imm == 1);
     }
 
+    // A STROW with two of its four words is refused.
     CHECK(throws([&] { vif::parse(words({0x3000'0000, 1, 2})); }));
     // Fewer than four trailing bytes are not a code word.
     CHECK(vif::parse(std::vector<u8>(6)).size() == 1);
@@ -237,6 +262,7 @@ void vif_codes() {
 
 }  // namespace
 
+// Runs each check and reports the failures to CTest.
 int main() {
     clut_order_and_alpha();
     indexed_decode();

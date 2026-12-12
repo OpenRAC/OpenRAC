@@ -10,13 +10,16 @@
 
 namespace openrac::test {
 
+// Returns the count of failed checks so far, which CHECK adds to through the reference.
 inline int& failures() {
     static int count = 0;
 
     return count;
 }
 
+// Returns the test program's exit code: 0 when every check passed, 1 after printing the count.
 inline int result() {
+    // Any failed check fails the whole program, so CTest marks it failed.
     if (failures() != 0) {
         std::fprintf(stderr, "%d check(s) failed\n", failures());
         return 1;
@@ -27,6 +30,7 @@ inline int result() {
 
 }  // namespace openrac::test
 
+// Records a failure with its file, line and condition when `cond` is false, and carries on.
 #define CHECK(cond)                                                                                \
     do {                                                                                           \
         if (!(cond)) {                                                                             \

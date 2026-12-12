@@ -25,6 +25,7 @@ using assets::ByteWriter;
 
 namespace {
 
+// The grain types these tests write into their banks.
 constexpr std::uint32_t kTone = 1;
 constexpr std::uint32_t kStop = 24;
 constexpr std::uint32_t kRandPlay = 25;
@@ -35,9 +36,10 @@ constexpr std::uint32_t kOnStop = 43;
 constexpr SoundKey kSoundKey = 0x3d5f9cc75b576b92;
 constexpr SoundKey kStreamKey = 0xe9b65507686eaed0;
 
+// A grain: its type, its delay and, for a tone, the sample it plays.
 struct GrainSpec {
-    std::uint32_t type;
-    std::int32_t delay = 0;
+    std::uint32_t type;        // The grain's type number.
+    std::int32_t delay = 0;    // The ticks before the grain runs.
     std::uint8_t sample = 16;  // a tone's: 0 the first frame, 16 the second
 };
 
@@ -96,6 +98,7 @@ std::vector<std::uint8_t> make_bank(
     ByteWriter file;
     const auto block_size = static_cast<std::uint32_t>(block.size());
 
+    // The file header: its fields, then the block's size and where the samples start.
     for (const std::uint32_t word : {3u, 2u, 0x18u, block_size, 0x18u + block_size, 32u}) {
         file.put(word);
     }
@@ -106,6 +109,7 @@ std::vector<std::uint8_t> make_bank(
     return file.bytes();
 }
 
+// Returns one sector of a stream: a VAG header and its name, the rest silent.
 std::vector<std::uint8_t> stream_sector() {
     std::vector<std::uint8_t> sector(2048, 0);
 
@@ -119,10 +123,12 @@ std::vector<std::uint8_t> stream_sector() {
     return sector;
 }
 
+// Returns the key as the 16 hex digits pack files name it by.
 std::string hex(SoundKey key) {
     return std::format("{:016x}", key);
 }
 
+// Writes `text` to `path` as it is, replacing the file.
 void write_text(const std::filesystem::path& path, const std::string& text) {
     std::ofstream(path, std::ios::binary) << text;
 }
@@ -131,11 +137,14 @@ void write_text(const std::filesystem::path& path, const std::string& text) {
 void write_wav(const std::filesystem::path& path, std::size_t samples = 280) {
     std::string out = "RIFF    WAVEfmt ";
 
+    // Appends a 32-bit value to the file, low byte first.
     const auto put32 = [&](std::uint32_t x) {
+        // Four bytes, low byte first.
         for (int i = 0; i < 4; ++i) {
             out.push_back(static_cast<char>(x >> (8 * i)));
         }
     };
+    // Appends a 16-bit value to the file, low byte first.
     const auto put16 = [&](std::uint16_t x) {
         out.push_back(static_cast<char>(x));
         out.push_back(static_cast<char>(x >> 8));
@@ -175,6 +184,7 @@ int loudest(SoundPlayer& player, std::size_t frames) {
 
 }  // namespace
 
+// Runs each check; the exit code is 1 when any of them failed.
 int main() {
     // The keys: the same as the export's.
     const std::vector<std::uint8_t> bank_file = make_bank({{kTone}, {kStop, 3}});

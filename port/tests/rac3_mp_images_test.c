@@ -21,15 +21,18 @@
 #include "../game/rac3-pal/host/textures.c"
 #include "../game/rac3-pal/host/ui_adapter.c"
 
+/* The runtime's globals the host C links against: 32 MiB of game memory, no relocation. */
 uint8_t* openrac_guest_base;
 uint32_t openrac_guest_ram_size = 0x02000000u;
 gaddr openrac_relocate_low = 0, openrac_relocate_high = 0;
 gaddr openrac_guest_sp = 0x01F00000u;
 
+/* Returns the data address `a` unmoved: nothing is relocated here. */
 gaddr openrac_relocate_data(gaddr a) {
     return a;
 }
 
+/* Returns the level data address `a` unmoved. */
 gaddr openrac_relocate_level_data(int from, gaddr a) {
     (void)from;
     return a;
@@ -37,14 +40,18 @@ gaddr openrac_relocate_level_data(int from, gaddr a) {
 
 /* ---- What the host C calls ---- */
 
+/* The executable running now; each case sets it. */
 static int g_program = RAC3_EXEC_BOOT;
 
+/* Returns the executable running now. */
 int rac3_exec_program(void) {
     return g_program;
 }
 
+/* The adapter the host C installed. */
 static const openrac_ui_adapter* g_adapter;
 
+/* Records the adapter the host C installs. */
 void openrac_ui_set_adapter(const openrac_ui_adapter* adapter) {
     g_adapter = adapter;
 }
@@ -55,12 +62,14 @@ static uint32_t g_kept_bytes;
 static int g_keeps;
 static int g_forgets;
 
+/* Records an image the host C keeps. */
 void openrac_game_image_keep(gaddr data, uint32_t bytes) {
     g_kept_data = data;
     g_kept_bytes = bytes;
     ++g_keeps;
 }
 
+/* Counts a drop of every kept image. */
 void openrac_game_images_forget(void) {
     ++g_forgets;
 }
@@ -69,6 +78,7 @@ void openrac_game_images_forget(void) {
 static int g_sent_by;
 static int g_sent[6];
 
+/* Records that copy `copy` of the game's body ran with these arguments; returns 0x40 + `copy`. */
 static int game_sent(int copy, int a0, int a1, int a2, int a3, int a4, int a5) {
     const int args[6] = {a0, a1, a2, a3, a4, a5};
 
@@ -77,25 +87,31 @@ static int game_sent(int copy, int a0, int a1, int a2, int a3, int a4, int a5) {
     return 0x40 + copy;
 }
 
+/* The copies that are not a map's: the multiplayer core's and level 39's. */
 #define CORE 1
 #define MENUS 39
 
+/* The boot program's SendImage body. */
 void func_00397D60__game(int a0, int a1, int a2, int a3, int a4, int a5) {
     game_sent(0, a0, a1, a2, a3, a4, a5);
 }
 
+/* The front end's SendImage body. */
 void func_00397980__frontbin__game(int a0, int a1, int a2, int a3, int a4, int a5) {
     game_sent(0, a0, a1, a2, a3, a4, a5);
 }
 
+/* Level 1's SendImage body. */
 int func_L01_004215C0__game(int a0, int a1, int a2, int a3, int a4, int a5) {
     return game_sent(0, a0, a1, a2, a3, a4, a5);
 }
 
+/* The multiplayer core's SendImage body. */
 int mp_func_00285660__game(int a0, int a1, int a2, int a3, int a4, int a5) {
     return game_sent(CORE, a0, a1, a2, a3, a4, a5);
 }
 
+/* Level 39's SendImage body. */
 int mp_func_L39_0059D6B0__game(int a0, int a1, int a2, int a3, int a4, int a5) {
     return game_sent(MENUS, a0, a1, a2, a3, a4, a5);
 }
@@ -111,10 +127,12 @@ int mp_func_L39_0059D6B0__game(int a0, int a1, int a2, int a3, int a4, int a5) {
 #include "../game/rac3-pal/host/mp_maps.h"
 #undef MP_MAP_HUD
 
+/* A SendImage wrapper, as the host C defines them. */
 typedef int (*SendImage)(int, int, int, int, int, int);
 
 #define MP_MAP_HUD(m, sprite, gradient, tex0, send_image) {m, mp_func_L##m##_##send_image},
 
+/* Each map and its SendImage wrapper, from the generated header. */
 static const struct {
     int map;
     SendImage send;
@@ -128,45 +146,54 @@ static const struct {
 #define HUD_HANDLE                                                                                 \
     (0x2A40ull | (1ull << 14) | (0x13ull << 20) | (6ull << 26) | (5ull << 30) | (0x3FC0ull << 37))
 
+/* The boot program's texture getter: HUD texture 3's handle, none for the others. */
 unsigned long long func_00396E18__game(int n) {
     return n == 3 ? HUD_HANDLE : 0;
 }
 
+/* The front end's texture getter: no handle. */
 unsigned long long func_00396A38__frontbin__game(int n) {
     (void)n;
     return 0;
 }
 
+/* Level 1's texture getter: no handle. */
 unsigned long long func_L01_00420080__game(int n) {
     (void)n;
     return 0;
 }
 
+/* The boot program's other texture getter: no handle. */
 long long func_00389978__game(int n) {
     (void)n;
     return 0;
 }
 
+/* The front end's other texture getter: no handle. */
 long long func_00389598__frontbin__game(int n) {
     (void)n;
     return 0;
 }
 
+/* Level 1's other texture getter: no handle. */
 long long func_L01_00404040__game(int n) {
     (void)n;
     return 0;
 }
 
+/* The boot program's texture getter by header: no handle. */
 unsigned long long func_0039B088__game(int header) {
     (void)header;
     return 0;
 }
 
+/* The front end's texture getter by header: no handle. */
 long long func_0039ACA8__frontbin__game(gaddr header) {
     (void)header;
     return 0;
 }
 
+/* Level 1's texture getter by header: no handle. */
 unsigned long long func_L01_0042D898__game(int header) {
     (void)header;
     return 0;
@@ -174,10 +201,12 @@ unsigned long long func_L01_0042D898__game(int header) {
 
 /* ---- The game's memory ---- */
 
+/* Writes `v` at the game address `at`. */
 static void put_u32(gaddr at, uint32_t v) {
     memcpy(G(at), &v, sizeof v);
 }
 
+/* Writes `v` at the game address `at`. */
 static void put_u16(gaddr at, uint16_t v) {
     memcpy(G(at), &v, sizeof v);
 }
@@ -226,6 +255,7 @@ static void check_sent(
     CHECK(g_sent[3] == log2_w && g_sent[4] == log2_h && g_sent[5] == 1);
 }
 
+/* Checks the core's, level 39's and every map's SendImage, and the images not kept. */
 static void multiplayer_send_image(void) {
     g_program = RAC3_EXEC_MULTIPLAYER;
     /* The core's and level 39's: 8-bit indices, 4-bit indices, a 256-colour palette. */
@@ -237,6 +267,7 @@ static void multiplayer_send_image(void) {
 
     CHECK(maps >= 14);
 
+    /* Each map's copy, with a 256 x 256 image. */
     for (int i = 0; i < maps; ++i) {
         CHECK(kMapSends[i].map >= 40 && kMapSends[i].map <= 55);
         check_sent(kMapSends[i].send, kMapSends[i].map, 0x1B, 8, 8, 256u * 256u);
@@ -249,6 +280,7 @@ static void multiplayer_send_image(void) {
     CHECK(g_keeps == keeps);
 }
 
+/* Checks that the boot program's kept images and handles go when another executable starts. */
 static void another_executable_forgets(void) {
     g_program = RAC3_EXEC_BOOT;
     hud_bank(0x001D9EA8u, 0x00B00000u, 0x00B10000u);
@@ -282,6 +314,7 @@ static void multiplayer_hud_banks(void) {
     CHECK(image.pixels == 0x00D00000u && image.palette == 0x00D10000u && image.height == 32);
 }
 
+/* Checks the 2D screen, its offset and a view's corner in the boot program and split screens. */
 static void screens(void) {
     float w = 0.0f, h = 0.0f, x = -1.0f, y = -1.0f;
     int ox = 0, oy = 0;
@@ -328,6 +361,7 @@ static void screens(void) {
     CHECK(x == 320.0f && y == 0.0f);
 }
 
+/* Runs the image and screen checks on zeroed game memory. */
 int main(void) {
     openrac_guest_base = calloc(1, openrac_guest_ram_size);
     CHECK(openrac_guest_base != NULL);

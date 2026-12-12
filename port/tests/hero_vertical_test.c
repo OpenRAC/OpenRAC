@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (c) 2026 the OpenRAC contributors */
+/* func_L00_002147C0 (rac1 PAL's hero vertical motion, level_hero_vertical.c) with its callees
+ * stood in for: gravity and the terminal limit, the impulse ramp, the timed step sequence, the
+ * hover and helipack heights, and the axis it moves on. The expected values pin the function's
+ * results for these inputs. */
 #include <math.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -13,40 +18,54 @@
             exit(1);                                                                               \
         }                                                                                          \
     } while (0)
+/* The hero's float, int and short fields by byte offset. */
 #define HF(o) (*(float*)(D_0013F450 + (o)))
 #define HI(o) (*(int*)(D_0013F450 + (o)))
 #define HS(o) (*(short*)(D_0013F450 + (o)))
+/* The hero's record, and the record whose word at 0x2600 holds the input bits. */
 _Alignas(16) char D_0013F450[0x2400], D_0013A5E0[0x2700];
+/* The helipack flag. */
 unsigned char D_0013D5CA;
+/* Two game values the motion reads, set by reset. */
 float D_0015EE6C, D_0015EE70;
+/* A game value the hover state reads; 14 unless a case sets it. */
 int D_0015EE84;
+/* What the stand-ins answer and count, and the axis the vector stand-ins work on. */
 static int classification, classify_calls, transitions, sets, adds, subtracts, eases, axis;
+/* The last ease's goal and step. */
 static float ease_target, ease_amount;
+/* The timed sequence's steps. */
 static HeroVerticalStep steps[4];
 
+/* Fails the test unless `a` and `b` agree to within 0.00001. */
 static void near(float a, float b) {
     CHECK(fabsf(a - b) < 0.00001f);
 }
 
+/* The game's ground classification for mode 3: returns `classification`, counted. */
 int func_L00_0020DB30(int a) {
     CHECK(a == 3);
     ++classify_calls;
     return classification;
 }
 
+/* A game call that returns its argument. */
 int func_001F9850(int a) {
     return a;
 }
 
+/* The game's state transition, counted. */
 int func_L00_00217570(int a, int b) {
     CHECK(a == 1 && b == 0);
     ++transitions;
     return 0;
 }
 
+/* The game's vector difference; w comes from `a`. */
 void func_001F9BF0(void* o, void* a, void* b) {
     float *out = o, *x = a, *y = b;
 
+    /* x, y and z. */
     for (int i = 0; i < 3; ++i) {
         out[i] = x[i] - y[i];
     }
@@ -54,15 +73,18 @@ void func_001F9BF0(void* o, void* a, void* b) {
     out[3] = x[3];
 }
 
+/* Returns the component of `v` on the axis under test. */
 float func_L00_002342F8(float* v) {
     return v[axis];
 }
 
+/* The game's ease of `*v` toward `goal` by at most `step`; records its arguments. */
 float func_00214D28(float* v, float goal, float step) {
     ++eases;
     ease_target = goal;
     ease_amount = step;
 
+    /* Up or down toward the goal, never past it. */
     if (*v < goal) {
         *v = fminf(*v + step, goal);
     } else {
@@ -72,28 +94,34 @@ float func_00214D28(float* v, float goal, float step) {
     return *v;
 }
 
+/* Copies `in` with its component on the axis set to `z`, counted. */
 void func_L00_002343A0(float* out, float* in, float z) {
     ++sets;
     memmove(out, in, 16);
     out[axis] = z;
 }
 
+/* The game's square root. */
 float func_001F9B50(float x) {
     return sqrtf(x);
 }
 
+/* Copies `in` with `dz` added on the axis, counted. */
 void func_L00_00234090(float* out, float* in, float dz) {
     ++adds;
     memmove(out, in, 16);
     out[axis] += dz;
 }
 
+/* Copies `in` with `dz` taken off on the axis, counted. */
 void func_L00_00233D50(float* out, float* in, float dz) {
     ++subtracts;
     memmove(out, in, 16);
     out[axis] -= dz;
 }
 
+/* Clears the hero, the steps and the counts; sets the state, its ticks, a position of (3, 4, 2)
+ * and the values every case starts from. */
 static void reset(int state, int ticks) {
     memset(D_0013F450, 0, sizeof D_0013F450);
     memset(D_0013A5E0, 0, sizeof D_0013A5E0);
@@ -114,6 +142,7 @@ static void reset(int state, int ticks) {
     axis = 2;
 }
 
+/* Checks that only the position's z moved, to `z`. */
 static void result(float z) {
     near(HF(0xE0), 3);
     near(HF(0xE4), 4);
@@ -121,13 +150,16 @@ static void result(float z) {
     near(HF(0xEC), 123);
 }
 
+/* Returns the hero's timed sequence, at 0x3D0 of its record. */
 static HeroVerticalSequence* sequence(void) {
     return (HeroVerticalSequence*)(D_0013F450 + 0x3D0);
 }
 
+/* Runs the vertical motion in each case of the file comment. */
 int main(void) {
     _Static_assert(sizeof(HeroVerticalStep) == 12, "retail step stride");
 
+    /* The retail offsets hold only where a pointer is 4 bytes. */
     if (sizeof(void*) == 4) {
         CHECK(offsetof(HeroVerticalSequence, arr) == 0x14);
         CHECK(offsetof(HeroVerticalSequence, idx) == 0x18);
@@ -154,6 +186,7 @@ int main(void) {
     result(-0.48f);
     CHECK(sets == 1 && subtracts == 1);
 
+    /* States 0x1C and 0x4C wait 10 ticks before gravity starts. */
     for (int state = 0x1C; state <= 0x4C; state += 0x30) {
         reset(state, 9);
         HF(0x4A0) = 0.1f;
@@ -186,10 +219,12 @@ int main(void) {
         HF(0x428) = 0.25f;
         HF(0x42C) = 0.5f;
 
+        /* Gate 0: the input bit. */
         if (gate == 0) {
             *(int*)(D_0013A5E0 + 0x2600) = 0x40;
         }
 
+        /* Gate 1: an empty impulse. */
         if (gate == 1) {
             HF(0x428) = HF(0x42C) = 0;
         }
@@ -243,7 +278,9 @@ int main(void) {
     /* Hover/helipack state: thresholds and classification multiplier. */
     float heights[] = {1.7f, 1.8f, 2.1f, 2.2f, 2.7f, 2.8f};
 
+    /* On foot, then with the helipack. */
     for (int heli = 0; heli < 2; ++heli) {
+        /* Heights on both sides of each threshold. */
         for (int i = 0; i < 6; ++i) {
             reset(14, 0);
             D_0013D5CA = (unsigned char)heli;
@@ -251,6 +288,7 @@ int main(void) {
             HF(0x88) = heights[i];
             HF(0xE8) = 0;
             func_L00_002147C0();
+            /* The lift shrinks above each height threshold, which differ with the helipack. */
             float factor = heli ? (heights[i] > 2.7f   ? 0.47f
                                    : heights[i] > 2.1f ? 0.7f
                                                        : 1)

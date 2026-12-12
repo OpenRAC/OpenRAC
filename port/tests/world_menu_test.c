@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+/* Prints the line of a failed check and ends the test with 1. */
 #define CHECK(c)                                                                                   \
     do {                                                                                           \
         if (!(c)) {                                                                                \
@@ -27,10 +28,12 @@ enum {
     RAM = 0x400000
 };
 
+/* The runtime's guest memory and map, which world.c reads. */
 uint8_t* openrac_guest_base;
 uint32_t openrac_guest_ram_size = GUEST_RAM_SIZE; /* the console's 32 MiB arena */
 const struct openrac_map_config* openrac_game_map;
 
+/* Reserves the guest's address space and makes its first RAM bytes and the scratchpad usable. */
 static void map_guest(void) {
     const size_t span = GUEST_SCRATCHPAD + GUEST_SCRATCHPAD_SIZE;
 #ifdef _WIN32
@@ -52,18 +55,22 @@ static void map_guest(void) {
     openrac_guest_base = p;
 }
 
+/* No relocation, and a guest stack under the top of the mapped RAM. */
 gaddr openrac_relocate_low = 0, openrac_relocate_high = 0;
 uint32_t openrac_guest_sp = 0x3F0000u;
 
+/* Returns `a`: the test's data is at the addresses the game names. */
 gaddr openrac_relocate_data(gaddr a) {
     return a;
 }
 
+/* Returns `a`: the level's data is not moved either. */
 gaddr openrac_relocate_level_data(int from, gaddr a) {
     (void)from;
     return a;
 }
 
+/* Takes `size` bytes off the guest stack, kept 16-byte aligned as the EE's. */
 gaddr openrac_guest_frame(uint32_t size) {
     openrac_guest_sp -= (size + 15u) & ~15u;
     return openrac_guest_sp;
@@ -76,6 +83,7 @@ gaddr openrac_guest_frame(uint32_t size) {
 /* select_moby_context: the menu's array put in the level's pointers, the level's in the alt_
  * ones; and back. */
 void func_L00_00235FF8(int context) {
+    /* The context asked for is up already. */
     if (context == GREF(int, CONTEXT)) {
         return;
     }
@@ -100,6 +108,7 @@ int func_00215570(gaddr point, int volume) {
     return 0;
 }
 
+/* The zone trigger's polygon test: no point is inside here. */
 int func_L00_0025A778(gaddr point, gaddr polygon, int count) {
     (void)point;
     (void)polygon;
@@ -107,6 +116,7 @@ int func_L00_0025A778(gaddr point, gaddr polygon, int count) {
     return 0;
 }
 
+/* CreateMoby: notes the array it was made in and returns slot 300 of it, cleared, of `oclass`. */
 gaddr func_0020D348(int oclass) {
     const gaddr base = GREF(gaddr, MOBY_ARRAY);
 
@@ -121,8 +131,10 @@ gaddr func_0020D348(int oclass) {
     return m;
 }
 
+/* The array a moby was deleted in. */
 static gaddr deleted_in;
 
+/* DeleteMoby: notes the array it was deleted in and marks the moby deleted. */
 void func_0020D678__game(gaddr moby) {
     deleted_in = GREF(gaddr, MOBY_ARRAY);
     GREF(uint8_t, moby + MOBY_STATE) = STATE_DELETED;
@@ -138,6 +150,7 @@ static void put_menu_camera(void) {
 /* The menu's update: on its first tick (initialize_pause_menu) its camera, the collision queries
  * turned off (the stamp's bit 31), and its mobys. */
 void func_L00_00277A88__game(void) {
+    /* The first tick: the level's context is still up. */
     if (GREF(int, CONTEXT) == 0) {
         GREF(uint32_t, COLL_STAMP) |= COLL_OFF;
     }
@@ -146,6 +159,7 @@ void func_L00_00277A88__game(void) {
     func_L00_00235FF8(1);
 }
 
+/* The freeze dialog's update under the mods' hook (update_mode_freeze): nothing here. */
 void func_001FD3E8__hooked(void) {}
 
 /* The hero's held pieces shown again each tick (update_hero_item_moby_flags, wrapped by world.c):
@@ -156,12 +170,15 @@ void func_L00_00233950__game(void) {}
  * off (a creature finding no ground). */
 static int level_updates, queries_off;
 
+/* The draw list word the level's update found; -1 until it runs. */
 static int draw_list_seen = -1;
 
+/* The level's update: counts its runs, notes the draw list, and makes a query or finds them off. */
 void func_00213C78(void) {
     ++level_updates;
     draw_list_seen = GREF(int, OPENRAC_DATA(0x0015F564u));
 
+    /* Bit 31 of the stamp turns the queries off. */
     if ((int32_t)GREF(uint32_t, COLL_STAMP) < 0) {
         ++queries_off;
     } else {
@@ -169,15 +186,19 @@ void func_00213C78(void) {
     }
 }
 
+/* Two of the level's draws under the menu (world.c): nothing to draw here. */
 void func_00218B10(void) {}
 
+/* The second of those draws: nothing here either. */
 void func_002352C8(void) {}
 
+/* The game's record_moby_hit: no hit is recorded here. */
 void func_L00_0025AAC0__game(gaddr a0, gaddr a1) {
     (void)a0;
     (void)a1;
 }
 
+/* The game's PostHitMessage: no hit is posted here. */
 void func_L00_0025AC00__game(gaddr a0, float a1, int a2, int a3, gaddr a4, gaddr a5) {
     (void)a0;
     (void)a1;
@@ -187,12 +208,15 @@ void func_L00_0025AC00__game(gaddr a0, float a1, int a2, int a3, gaddr a4, gaddr
     (void)a5;
 }
 
+/* The renderer's draw of `layers`: nothing is drawn here. */
 void openrac_game_draw(unsigned layers) {
     (void)layers;
 }
 
+/* How often the world was drawn under the menu. */
 static int worlds_drawn;
 
+/* Counts a draw of the world under the menu. */
 void openrac_game_world_under_menu(void) {
     ++worlds_drawn;
 }
@@ -208,36 +232,44 @@ int (*openrac_game_moby_hit)(
     const float velocity[3]
 );
 
+/* Whether a stand-in's update is kept from this game's hero (hero_grab.c): never here. */
 int rac1_hero_guarded(void) {
     return 0;
 }
 
+/* Starts keeping the update from the hero: nothing to keep here. */
 void rac1_hero_guard_begin(void) {}
 
+/* Shows the update the other player's state: nothing to show here. */
 void rac1_hero_guard_show(int32_t state, int32_t health, uint32_t flags) {
     (void)state;
     (void)health;
     (void)flags;
 }
 
+/* Stops keeping the update from the hero: nothing to stop here. */
 void rac1_hero_guard_end(gaddr moby) {
     (void)moby;
 }
 
+/* Notes a co-op figure's hit that was dropped: none here. */
 void rac1_figure_hit_dropped(const char* what) {
     (void)what;
 }
 
+/* Returns whether `moby` is a co-op figure: none here. */
 int rac1_figure_owned(gaddr moby) {
     (void)moby;
     return 0;
 }
 
+/* Returns whether `moby` is a live co-op figure: none here. */
 int rac1_figure_alive(gaddr moby) {
     (void)moby;
     return 0;
 }
 
+/* Returns whether `moby` is a player's shot: none here. */
 int rac1_player_shot(gaddr moby) {
     (void)moby;
     return 0;
@@ -251,14 +283,17 @@ void rac1_metal_detect(gaddr moby) {
 /* The hero let go of a hold a stand-in's script put on him. */
 static int heroes_freed;
 
+/* Counts the hero let go. */
 void rac1_camera_script_free_hero(void) {
     ++heroes_freed;
 }
 
+/* A level runs throughout the test. */
 int rac1_level_running(void) {
     return 1;
 }
 
+/* No moby of slot `slot` runs a script here: no runs, the camera at 0, -1. */
 int rac1_moby_run(int32_t slot, uint32_t* runs, float camera[3]) {
     (void)slot;
     *runs = 0;
@@ -266,6 +301,7 @@ int rac1_moby_run(int32_t slot, uint32_t* runs, float camera[3]) {
     return -1;
 }
 
+/* One load of the level's program. */
 uint32_t rac1_program_loads(void) {
     return 1;
 }
@@ -275,15 +311,18 @@ uint32_t rac1_moby_generation(void) {
     return rac1_program_loads();
 }
 
+/* Returns whether `moby` is a scene's actor: none here. */
 int rac1_scene_actor(gaddr moby) {
     (void)moby;
     return 0;
 }
 
+/* No moby is updating. */
 gaddr rac1_updating_moby(void) {
     return 0;
 }
 
+/* Sets up the level's and the menu's arrays and camera, then runs the menu over the level. */
 int main(void) {
     map_guest();
     GREF(gaddr, MOBY_ARRAY) = LEVEL_ARRAY;

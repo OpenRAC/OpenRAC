@@ -4,7 +4,8 @@
 // The gameplay file of a small invented level: its section table, level
 // settings, moby instances and classes, and the pvar blocks with the
 // loader's moby links and shared data. The test_ functions pin today's behaviour for the
-// conventions refactor (characterisation tests).
+// conventions refactor (characterisation tests). The expected values are the ones the test writes
+// into its invented files.
 
 #include "assets/world/gameplay.h"
 
@@ -23,6 +24,7 @@ using Section = GameplaySection;
 // its header slot.
 class GameplayBuilder {
 public:
+    // Starts the file with its 0x100-byte header of section offsets, all 0.
     GameplayBuilder() { m_w.resize(0x100); }
 
     // Starts `section` here (16-aligned) and returns its offset.
@@ -34,17 +36,21 @@ public:
         return at;
     }
 
+    // Returns the writer, for the section's contents.
     ByteWriter& w() { return m_w; }
 
+    // Returns the file, padded to 16 bytes.
     std::vector<u8> bytes() {
         m_w.pad_to(16);
         return m_w.bytes();
     }
 
 private:
+    // The file so far.
     ByteWriter m_w;
 };
 
+// Writes one moby instance record of class `class_id`, pvar index `pvar`, ambient `colour` at x.
 void put_instance(ByteWriter& w, s32 class_id, s32 pvar, std::array<s32, 3> colour, f32 x) {
     const std::size_t r = w.size();
 
@@ -56,11 +62,13 @@ void put_instance(ByteWriter& w, s32 class_id, s32 pvar, std::array<s32, 3> colo
     w.put_at<s32>(r + 0x48, -1);
     w.put_at<s32>(r + 0x58, pvar);
 
+    // The ambient colour, one word a channel.
     for (std::size_t k = 0; k < 3; ++k) {
         w.put_at<s32>(r + 0x64 + 4 * k, colour[k]);
     }
 }
 
+// Returns the invented level: settings, two classes, three instances, pvars, shared data, a camera.
 std::vector<u8> invented_level() {
     GameplayBuilder g;
     // Level settings: a blue background, fog from 20 to 150, a ship at (100, 200, 30).
@@ -68,6 +76,7 @@ std::vector<u8> invented_level() {
 
     g.w().resize(s + 0x50);
 
+    // Background colour, fog colour and ship position, one channel or axis at a time.
     for (std::size_t k = 0; k < 3; ++k) {
         g.w().put_at<s32>(s + 4 * k, std::array<s32, 3>{10, 20, 200}[k]);
         g.w().put_at<s32>(s + 0x0c + 4 * k, std::array<s32, 3>{90, 90, 120}[k]);
@@ -98,18 +107,21 @@ std::vector<u8> invented_level() {
     // block 1's second word takes a shared-data offset.
     s = g.begin(Section::PvarTable);
 
+    // Two table entries: offset 0 size 8, offset 8 size 8.
     for (const s32 v : {0, 8, 8, 8}) {
         g.w().put(v);
     }
 
     s = g.begin(Section::PvarData);
 
+    // Block 0's two words, then block 1's.
     for (const s32 v : {2, 77, 1, 0}) {
         g.w().put(v);
     }
 
     s = g.begin(Section::PvarMobyLinks);
 
+    // One moby link at block 0's word 0, then the -1 that ends the list.
     for (const s32 v : {0, 0, -1, 0}) {
         g.w().put(v);
     }
@@ -129,6 +141,7 @@ std::vector<u8> invented_level() {
     g.w().resize(s + 0x10);
     g.w().put<s32>(3);
 
+    // Position, then rotation.
     for (const f32 v : {1.0f, 2.0f, 3.0f, 0.0f, 0.0f, 1.5f}) {
         g.w().put(v);
     }
@@ -138,6 +151,7 @@ std::vector<u8> invented_level() {
     return g.bytes();
 }
 
+// Checks the section table, a missing section and the refusal of a game whose layout is unknown.
 void sections() {
     const auto bytes = invented_level();
     const GameplayFile file(Game::Rac1, bytes);
@@ -145,6 +159,7 @@ void sections() {
 
     CHECK(ranges.size() == 8);
 
+    // Each section ends where the next starts.
     for (std::size_t k = 1; k < ranges.size(); ++k) {
         CHECK(ranges[k - 1].end == ranges[k].start);
     }
@@ -155,6 +170,7 @@ void sections() {
     CHECK(gameplay_section_name(Section::PvarTable) != gameplay_section_name(Section::PvarData));
     bool refused = false;
 
+    // Deadlocked's file is refused.
     try {
         GameplayFile other(Game::Rac4, bytes);
     } catch (const AssetError&) {
@@ -164,6 +180,7 @@ void sections() {
     CHECK(refused);  // Deadlocked's layout is not known yet
 }
 
+// Checks the level settings, the class lists and the moby instances read back.
 void settings_and_instances() {
     const auto bytes = invented_level();
     const GameplayFile file(Game::Rac1, bytes);
@@ -177,6 +194,7 @@ void settings_and_instances() {
     CHECK(read_class_list(file, Section::TieClasses).empty());
     bool refused = false;
 
+    // A section that is not a class list is refused.
     try {
         read_class_list(file, Section::Cameras);
     } catch (const AssetError&) {
@@ -194,6 +212,7 @@ void settings_and_instances() {
     CHECK((mobys[1].ambient_rgb() == std::array<u8, 3>{0, 1, 0}));
 }
 
+// Checks the pvar blocks, the fixups, the shared data and the links with some instances not made.
 void pvars() {
     const auto bytes = invented_level();
     const GameplayFile file(Game::Rac1, bytes);
@@ -211,6 +230,7 @@ void pvars() {
         && shared[0].data_offset == 8
     );
 
+    // Reads the word at `at` of a pvar block; called by the checks below.
     auto word = [](const std::vector<u8>& b, std::size_t at) {
         s32 v;
         std::memcpy(&v, b.data() + at, 4);
@@ -228,6 +248,7 @@ void pvars() {
     CHECK(word(*some[0], 0) == 1);
 }
 
+// Checks the camera, its pvar block and a region tweak block.
 void cameras() {
     const auto bytes = invented_level();
     const GameplayFile file(Game::Rac1, bytes);
@@ -266,13 +287,16 @@ void going_commando() {
     w.put<s32>(1);
     w.resize(transitions + 0x10);
 
+    // The circle's x, y, z and radius.
     for (const f32 v : {276.8f, 239.6f, 129.6f, 25.0f}) {
         w.put(v);  // the bounding circle
     }
 
     const std::size_t record = w.size();
 
+    // A 4 x 4 matrix with 0.5 on its diagonal.
     for (std::size_t k = 0; k < 16; ++k) {
+        // Every fifth float is on the diagonal.
         w.put<f32>(k % 5 == 0 ? 0.5f : 0.0f);  // the inverse, w = 0.5 here
     }
 
@@ -450,6 +474,7 @@ void test_a_table_entry_past_the_file_gives_an_empty_block() {
 
 }  // namespace
 
+// Runs each group of checks.
 int main() {
     sections();
     settings_and_instances();

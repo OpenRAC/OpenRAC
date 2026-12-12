@@ -27,8 +27,10 @@ using namespace openrac::assets::disc;
 
 namespace {
 
+// Returns whether `f` throws an AssetError.
 template <typename T>
 bool throws(T&& f) {
+    // Only an AssetError counts; anything else fails the test.
     try {
         f();
     } catch (const AssetError&) {
@@ -38,11 +40,13 @@ bool throws(T&& f) {
     return false;
 }
 
+// Checks a message table of three entries, two of one id, with control codes in the text.
 void messages() {
+    // One message to write into the table.
     struct E {
-        s32 id;
-        std::string text;
-        s32 audio;
+        s32 id;            // The message's id.
+        std::string text;  // Its text, written with a NUL after it.
+        s32 audio;         // Its voice line, -1 for none.
     };
 
     const std::vector<E> entries =
@@ -51,6 +55,7 @@ void messages() {
     std::string strings;
     const std::size_t base = 8 + 16 * entries.size();
 
+    // Each row: the text's offset, the id, the audio and a zero word, 16 bytes.
     for (const E& e : entries) {
         table.put<s32>(static_cast<s32>(base + strings.size()));
         table.put<s32>(e.id);
@@ -77,9 +82,11 @@ void messages() {
     CHECK(printable(m[0].text) == "Gadgetron \\x0cInfobots\\x08 give");
 }
 
+// Returns a volume shape centred on `c` with half-sizes `h`, and its inverse.
 Shape shape(Vec3 c, Vec3 h) {
     Shape s{};
 
+    // A scale on the diagonal, its inverse the reciprocals.
     for (std::size_t k = 0; k < 3; ++k) {
         s.matrix[k][k] = h[k];
         s.inverse[k][k] = 1.0f / h[k];
@@ -90,6 +97,7 @@ Shape shape(Vec3 c, Vec3 h) {
     return s;
 }
 
+// Checks the four volume lists, one of them empty, read through their offsets at 0x60 to 0x6c.
 void volumes() {
     ByteWriter g;
 
@@ -122,13 +130,16 @@ void volumes() {
     CHECK(shape_from_grid_type(6) == ShapeKind::Cylinder);
 }
 
+// Returns the save CRC of `data` worked out bit by bit, to check the table-driven one against.
 u16 reference_crc(std::span<const u8> data) {
     // The textbook MSB-first CRC-16 with init 0x8320, polynomial 0x1f45.
     u16 r = 0x8320;
 
+    // Each byte enters at the top of the register.
     for (const u8 b : data) {
         r = static_cast<u16>(r ^ (b << 8));
 
+        // One step per bit; the polynomial is added when the top bit falls out.
         for (int i = 0; i < 8; ++i) {
             r = static_cast<u16>((r & 0x8000) != 0 ? (r << 1) ^ 0x1f45 : r << 1);
         }
@@ -137,6 +148,8 @@ u16 reference_crc(std::span<const u8> data) {
     return r;
 }
 
+// Checks the save CRC, sections and chunks, the incremental write, parsing, and the card's
+// folder name from SYSTEM.CNF.
 void saves() {
     const std::string digits = "123456789";
     const std::span<const u8> msg(reinterpret_cast<const u8*>(digits.data()), digits.size());
@@ -149,6 +162,7 @@ void saves() {
     CHECK(save_crc16({&zero, 1}) == 0x05bc);
     std::vector<u8> v(0x1800);
 
+    // A pattern long enough to run through the CRC many times.
     for (std::size_t i = 0; i < v.size(); ++i) {
         v[i] = static_cast<u8>(i * 7 + 3);
     }
@@ -195,6 +209,7 @@ void saves() {
 
     file.global.chunks = {Chunk::make(0, {0, 0, 0, 0})};
 
+    // Each level's chunk holds its slot, so the slots can be told apart.
     for (std::size_t l = 0; l < kSaveLevelSlots; ++l) {
         file.levels[l].chunks = {Chunk::make(3001, {static_cast<u8>(l)})};
     }
@@ -205,6 +220,7 @@ void saves() {
 
     next.global.chunks = {Chunk::make(0, {1, 0, 0, 0})};
 
+    // Every level changes, so only what the write takes reaches the card.
     for (Section& l : next.levels) {
         l.chunks[0].data[0] = 0xaa;
     }
@@ -215,6 +231,7 @@ void saves() {
 
     CHECK(std::equal(card.begin(), card.begin() + 8, before.begin()));
 
+    // Each level's bytes on the card, after the 8-byte header and the global section.
     for (std::size_t slot = 0; slot < kSaveLevelSlots; ++slot) {
         const std::size_t at = 8 + gs + slot * ls;
 
@@ -261,6 +278,7 @@ std::vector<u8> synth_chunk(
     d.pad_to(16);
     const std::size_t camera_offset = d.size();
 
+    // One camera record per tick of this chunk.
     for (std::size_t r = 0; r < n_camera; ++r) {
         const f32 tick = static_cast<f32>(index * 96 + r);
         const bool cut = std::find(cuts.begin(), cuts.end(), static_cast<s32>(tick)) != cuts.end();
@@ -268,6 +286,7 @@ std::vector<u8> synth_chunk(
         d.put(CamRecord{{tick, 1, 2}, cut ? 1u : 0u, {0.1f, 0.2f, 0.3f}, 0.414f});
     }
 
+    // Each actor: its offset in the table, its header, then its frames' words and positions.
     for (std::size_t a = 0; a < actors; ++a) {
         const std::size_t at = d.size();
 
@@ -285,12 +304,14 @@ std::vector<u8> synth_chunk(
         d.put<u32>(0);
         d.put<f32>(0);
 
+        // One word per frame.
         for (u8 f = 0; f < frames; ++f) {
             d.put<u32>(0x100u + f);
         }
 
         d.put_at<s32>(at + 12, static_cast<s32>(d.size()));
 
+        // One position per frame, x the frame's scene tick times two.
         for (u8 f = 0; f < frames; ++f) {
             d.put(
                 std::array<f32, 4>{static_cast<f32>(index * 48 + f) * 2, static_cast<f32>(a), 0, 0}
@@ -300,10 +321,12 @@ std::vector<u8> synth_chunk(
 
     s32 subtitle_offset = 0;
 
+    // The subtitle sits no lower than its minimum offset.
     if (subtitle) {
         d.resize(std::max<std::size_t>(d.size(), kSubtitleMinOffset));
         subtitle_offset = static_cast<s32>(d.size());
 
+        // The subtitle line's fields, written as the test's reader expects them.
         for (const s16 v :
              {s16{100}, s16{150}, s16{32}, s16{32}, s16{32}, s16{32}, s16{32}, s16{0}, s16{-1}}) {
             d.put<s16>(v);
@@ -330,6 +353,8 @@ std::vector<u8> synth_chunk(
     return std::move(d.bytes());
 }
 
+// Checks scene chunks, a whole scene's camera, the region table, and a scene loaded from a region
+// file of compressed chunks.
 void scenes() {
     const SceneChunk c =
         parse_scene_chunk(synth_chunk(200, 1, 2, 49, {107}, true), 1, SceneRegion::Ntsc);
@@ -353,6 +378,7 @@ void scenes() {
 
     std::vector<SceneChunk> chunks;
 
+    // The scene's three chunks, in order.
     for (std::size_t i = 0; i < 3; ++i) {
         chunks.push_back(
             parse_scene_chunk(synth_chunk(200, i, 1, 49, {107}, false), i, SceneRegion::Ntsc)
@@ -366,6 +392,7 @@ void scenes() {
     CHECK((s.chunk_at(96) == std::pair<std::size_t, u32>{1, 0}));
     bool all = true;
 
+    // Each tick's camera eye has x equal to the tick.
     for (s32 t = 1; t < 200; ++t) {
         all = all && s.camera_at(t) && s.camera_at(t)->eye[0] == static_cast<f32>(t);
     }
@@ -390,6 +417,7 @@ void scenes() {
     std::vector<u8> region;
     std::vector<s32> list;
 
+    // Each chunk starts on a sector of its own, its sector in the list.
     for (std::size_t i = 0; i < 3; ++i) {
         list.push_back(static_cast<s32>(1000 + region.size() / 2048));
         std::vector<u8> w = wad_compress(synth_chunk(200, i, 1, 4, {}, false));
@@ -406,6 +434,8 @@ void scenes() {
     CHECK(loaded.chunks.size() == 3 && loaded.actor_classes() == std::vector<s32>{0});
 }
 
+// Checks that the overlay's code is masked of its addresses, their references are found, and two
+// overlays linked 0x1000 apart relocate onto each other.
 void overlay_masking() {
     // lui v0,0x17; addiu s1,v0,0x42c0; move s2,v0; addiu s1,s2,0x42c0;
     // lui at,0x3f80; lw t0,8(a0); lw t1,-0x10(gp)
@@ -431,15 +461,18 @@ void overlay_masking() {
 
     // Seven sections; .text holds a function that jals another. The second
     // overlay is the same code linked 0x1000 higher.
+    // Returns the overlay linked `shift` bytes higher; called for both overlays below.
     auto build = [](u32 shift) {
         ByteWriter o;
         const u32 text = 0x300000 + shift;
+        // Appends a section of `words` loaded at `dest`; called for each of the seven.
         auto section = [&](u32 dest, std::vector<u32> words) {
             o.put<u32>(dest);
             o.put<u32>(static_cast<u32>(words.size() * 4));
             o.put<u32>(1);
             o.put<u32>(0x200000);
 
+            // The section's words follow its header.
             for (const u32 v : words) {
                 o.put<u32>(v);
             }
@@ -485,6 +518,7 @@ void overlay_masking() {
     CHECK(Relocation(a, a).is_identity());
 }
 
+// Checks that the core index is cut into its blocks, and that the height grid reads its cells.
 void core_index() {
     ByteWriter idx;
 
@@ -505,6 +539,7 @@ void core_index() {
     CHECK(core.moby_classes.size() == 2);
     std::vector<std::string> names;
 
+    // Each block as name, offset and size, to compare in one check.
     for (const CoreBlock& b : core.blocks) {
         names.push_back(std::format("{}@{:x}+{:x}", b.name, b.offset, b.size));
     }
@@ -538,6 +573,7 @@ void core_index() {
     CHECK(core.block(data, "sky") && core.block(data, "sky")->size() == 0x100);
 }
 
+// Checks the transition lump's parts and the boot pictures' still.
 void lumps() {
     // A transition lump: header words, data at 0x100, then the parts.
     ByteWriter t;
@@ -548,6 +584,7 @@ void lumps() {
     t.put_at<u32>(4 * 0x12, 0x00);
     t.put_at<u32>(4 * 0x13, 0x20);
 
+    // Header words 0x14 to 0x18: five parts, 0x10 bytes apart.
     for (u32 v = 0; v < 5; ++v) {
         t.put_at<u32>(4 * (0x14 + v), 0x40 + 0x10 * v);
     }
@@ -637,7 +674,8 @@ void test_a_jump_is_masked_to_its_opcode() {
     CHECK((mask_code(w, kRac1NtscGp) == std::vector<u32>{0x08000000, 0x0c000000}));
 }
 
-// A lui into register 0, or of a value that is not an address, is kept whole and pairs with nothing.
+// A lui into register 0, or of a value that is not an address, is kept whole and pairs with
+// nothing.
 void test_a_lui_of_no_address_pairs_with_nothing() {
     const u32 w[] = {0x3c000017, 0x3c023f80};
 
@@ -657,7 +695,8 @@ void test_ori_zero_extends_and_addiu_sign_extends() {
     CHECK((refs({0x3c020017, 0x24518000}) == Refs{{1, 0x168000}}));
 }
 
-// The move forms of addu, daddu and or carry a high half with either operand zero; other SPECIAL writes clear it.
+// The move forms of addu, daddu and or carry a high half with either operand zero; other SPECIAL
+// writes clear it.
 void test_register_moves_carry_a_high_half() {
     using Refs = std::vector<std::pair<std::size_t, u32>>;
 
@@ -687,7 +726,8 @@ void test_coprocessor_and_mmi_writes_clear_their_register() {
     CHECK((refs({0x3c020017, 0x70000000, 0x245142c0}) == Refs{{2, 0x1742c0}}));
 }
 
-// A store through a tracked base is a reference and keeps the base; a load into $zero clears nothing.
+// A store through a tracked base is a reference and keeps the base; a load into $zero clears
+// nothing.
 void test_a_store_keeps_its_base_register() {
     using Refs = std::vector<std::pair<std::size_t, u32>>;
 
@@ -952,6 +992,7 @@ void test_subtitle_text_offsets() {
 
 }  // namespace
 
+// Runs the lump reader checks.
 int main() {
     messages();
     volumes();

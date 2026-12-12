@@ -14,21 +14,27 @@ using namespace openrac::assets;
 
 namespace {
 
+// Appends `x` as four little-endian bytes.
 void put32(std::vector<u8>& v, u32 x) {
+    // The lowest byte first, as RIFF stores it (documented).
     for (int i = 0; i < 4; ++i) {
         v.push_back(static_cast<u8>(x >> (8 * i)));
     }
 }
 
+// Appends `x` as two little-endian bytes.
 void put16(std::vector<u8>& v, u16 x) {
     v.push_back(static_cast<u8>(x));
     v.push_back(static_cast<u8>(x >> 8));
 }
 
+// Appends the four-character chunk id `text`.
 void tag(std::vector<u8>& v, const char* text) {
     v.insert(v.end(), text, text + 4);
 }
 
+// Returns a WAV file of `samples` with the given header fields, with an odd-sized chunk before
+// the format chunk when `extra`. The RIFF size is left 0.
 std::vector<u8> make_wav(
     u16 channels,
     u32 rate,
@@ -69,7 +75,9 @@ std::vector<u8> make_wav(
     return v;
 }
 
+// Returns whether parse_wav refuses `file` with an AssetError.
 bool refused(const std::vector<u8>& file) {
+    // Only an AssetError counts as a refusal.
     try {
         (void)parse_wav(file);
         return false;
@@ -80,6 +88,7 @@ bool refused(const std::vector<u8>& file) {
 
 }  // namespace
 
+// Checks parsing, the format alone, a cut file, the refusals and the mono conversion.
 int main() {
     const std::vector<s16> samples{100, -200, 300, -400};
     const WavAudio stereo = parse_wav(make_wav(2, 44100, samples));

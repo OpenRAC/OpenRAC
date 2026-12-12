@@ -433,6 +433,7 @@ struct Hook<Slot, R(OPENRAC_GLAPI*)(A...)> {
 }  // namespace gl_trace_detail
 
 // NOLINTBEGIN(bugprone-macro-parentheses): `params` is a parameter list, not an expression
+// The X-macro bodies that hook and unhook each function of the GL tables and the world's table.
 #define OPENRAC_GL_TRACE_INSTALL(ret, name, params)                                                \
     gl_trace_detail::Hook<&::openrac::gl::name>::install(#name);
 #define OPENRAC_GL_TRACE_REMOVE(ret, name, params)                                                 \

@@ -1,4 +1,10 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (c) 2026 the OpenRAC contributors
+ *
+ * The hero's animation step (rac1-pal/hand/level_hero_animation.c, func_L00_00232EF0): the blend
+ * steps, the change of sequence, restarts and the sound events. The expected values are worked out
+ * from the decompiled function by hand.
+ */
 #include <math.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -6,6 +12,7 @@
 #include <string.h>
 
 #include "../game/rac1-pal/hand/level_hero_animation.c"
+/* Stops the program with the line and the condition when the condition is false. */
 #define CHECK(c)                                                                                   \
     do {                                                                                           \
         if (!(c)) {                                                                                \
@@ -13,7 +20,9 @@
             exit(1);                                                                               \
         }                                                                                          \
     } while (0)
+/* Checks that two floats agree to within float rounding. */
 #define NEAR(a, b) CHECK(fabsf((a) - (b)) < 0.00001f)
+/* On a 32-bit build the structs must have the EE's layout, which the hand C relies on. */
 #if __SIZEOF_POINTER__ == 4
 _Static_assert(offsetof(HeroAnimObject, fraction) == 0x54, "EE blend field");
 _Static_assert(offsetof(HeroAnimObject, key_data) == 0x68, "EE key pointer");
@@ -21,41 +30,52 @@ _Static_assert(offsetof(HeroAnimObject, voice) == 0x7D, "EE voice field");
 _Static_assert(offsetof(HeroAnimClass, sequences) == 0x48, "EE sequence table");
 #endif
 
+/* The game's globals the hand C reads, defined here for the test. */
 unsigned char hero_anim_state[0x4000];
 float hero_anim_curves[50], hero_anim_restart_rate;
 int hero_anim_mode;
+/* The model, the animated object and a second object, with two sequences of four key rates each. */
 static HeroAnimClass model;
 static HeroAnimObject object, other;
 static unsigned char sequences[2][128];
 static float rates[2][4], new_position;
+/* Counts and arguments of the calls the hand C made. */
 static int ticks, restarts, rebinds, update_a, update_b, stopped, played, sound_ids[4],
     sound_flags[4];
+/* The hero's animation fields: hero_anim_state at 0xE1D (seen in game code: func_L00_00232EF0). */
 static unsigned char* g;
 
+/* Counts the hero's per-tick call. */
 void hero_anim_tick(void) {
     ++ticks;
 }
 
+/* Counts a sequence restart. */
 void hero_anim_restart(void) {
     ++restarts;
 }
 
+/* Counts a rebind of the sequence. */
 void hero_anim_rebind(void) {
     ++rebinds;
 }
 
+/* Counts the first update call. */
 void hero_anim_update_a(void) {
     ++update_a;
 }
 
+/* Counts the second update call. */
 void hero_anim_update_b(void) {
     ++update_b;
 }
 
+/* Truncates toward zero, as the EE's conversion does. */
 int hero_anim_truncate(float x) {
     return (int)x;
 }
 
+/* Notes the sound played and its flags, and returns voice 3. */
 int hero_anim_play(int id, int flags, void* obj) {
     CHECK(obj == &object && played < 4);
     sound_ids[played] = id;
@@ -63,16 +83,19 @@ int hero_anim_play(int id, int flags, void* obj) {
     return 3;
 }
 
+/* Counts a stopped sound; only voice 2 is ever stopped here. */
 void hero_anim_stop(int id) {
     CHECK(id == 2);
     ++stopped;
 }
 
+/* Returns the playback position the test set. */
 float hero_anim_position(void* obj) {
     CHECK(obj == &object);
     return new_position;
 }
 
+/* Clears the state and sets up one object on sequence 0, with every key rate 1. */
 static void reset(void) {
     int i, j;
     memset(hero_anim_state, 0, sizeof(hero_anim_state));
@@ -96,10 +119,12 @@ static void reset(void) {
     object.fraction = 0.25f;
     object.sound = object.voice = 255;
 
+    /* Both sequences: four keys, each with its rate. */
     for (i = 0; i < 2; ++i) {
         model.sequences[i] = sequences[i];
         sequences[i][0x10] = 4;
 
+        /* Each key points at its own rate. */
         for (j = 0; j < 4; ++j) {
             rates[i][j] = 1;
             ((float**)(sequences[i] + 0x1C))[j] = &rates[i][j];
@@ -110,11 +135,14 @@ static void reset(void) {
     object.next_key_data = &rates[0][1];
 }
 
+/* Runs the hand C once and checks it made each per-tick call once. */
 static void run(void) {
     func_L00_00232EF0();
     CHECK(ticks == 1 && update_a == 1 && update_b == 1);
 }
 
+/* Checks the blend steps: plain, by curve, by speed, the snap to zero and the move to the next
+ * key. */
 static void stepping(void) {
     reset();
     run();
@@ -169,6 +197,7 @@ static void stepping(void) {
     NEAR(*(float*)(g + 0xAAC), 3);
 }
 
+/* Checks the change to the next sequence, a restart and a jump to another key. */
 static void transitions(void) {
     reset();
     object.next_sequence = 1;
@@ -195,6 +224,7 @@ static void transitions(void) {
     NEAR(*(float*)(g + 0xA94), 1.0f / 3.0f);
 }
 
+/* Checks which sound events play, when a voice is let go, and the modes that play no sound. */
 static void sounds(void) {
     int* events;
     unsigned char* voice;
@@ -233,12 +263,14 @@ static void sounds(void) {
     run();
     CHECK(object.voice == 2 && stopped == 0 && played == 0);
 
+    /* Every animation mode the hand C knows. */
     for (mode = 0; mode <= 6; ++mode) {
         reset();
         object.sound = 9;
         hero_anim_mode = mode;
         run();
 
+        /* Modes 2 and 6 play no sound and let go of the voice. */
         if (mode == 2 || mode == 6) {
             CHECK(played == 0 && object.voice == 255);
         } else {
@@ -247,6 +279,7 @@ static void sounds(void) {
     }
 }
 
+/* Runs each check; a failed check stops the program. */
 int main(void) {
     stepping();
     transitions();

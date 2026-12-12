@@ -14,6 +14,8 @@
         }                                                                                          \
     } while (0)
 
+/* Checks the limit formed by the two instructions of each copy, and what forms none. The words are
+ * MIPS lui and addiu encodings worked out by hand (documented: the MIPS instruction set). */
 int main(void) {
     /* Aranos' and Barlow's copies (lui v1,0 then addiu s3,v1,300 or 600). */
     CHECK(rac2_bolt_limit_formed(0x3C030000u, 0x2473012Cu) == 300);

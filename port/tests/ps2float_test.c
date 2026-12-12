@@ -3,7 +3,8 @@
  *
  * openrac/ps2float.h, the EE FPU's arithmetic for C: saturation where the host has infinities and
  * NaNs, results cut toward zero, the adder's dropped bits, zeros for denormals, the divide's and
- * the reciprocal root's edges, and comparisons by sign and magnitude. */
+ * the reciprocal root's edges, and comparisons by sign and magnitude. The expected bits are worked
+ * out by hand from the EE's rules; the random runs check against the host's double arithmetic. */
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -11,7 +12,7 @@
 
 #include "openrac/ps2float.h"
 
-static int failures;
+static int failures; /* The checks that failed so far. */
 
 #define CHECK(c)                                                                                   \
     do {                                                                                           \
@@ -21,6 +22,7 @@ static int failures;
         }                                                                                          \
     } while (0)
 
+/* Returns the float whose bits are `bits`. */
 static float f(uint32_t bits) {
     float x;
 
@@ -28,6 +30,7 @@ static float f(uint32_t bits) {
     return x;
 }
 
+/* Returns the bits of `x`. */
 static uint32_t u(float x) {
     uint32_t bits;
 
@@ -38,6 +41,8 @@ static uint32_t u(float x) {
 /* A float of the console's: positive, exponent 1..254 (no zero or denormal, no host infinity). */
 static uint32_t state = 12345;
 
+/* Returns a float of the console's with an exponent from `low_exponent` to `high_exponent`, from a
+ * linear congruential generator. */
 static float some_float(int low_exponent, int high_exponent) {
     state = state * 1103515245u + 12345u;
     uint32_t mantissa = (state >> 4) & 0x7FFFFFu;
@@ -54,6 +59,7 @@ static double next_up(float x) {
     return (double)f(u(x) + 1);
 }
 
+/* Checks overflow, exponent 255 and underflow. */
 static void saturation(void) {
     const float big = f(0x7F000000u); /* 2^127 */
     /* An overflow is +-0x7FFFFFFF, the largest value with exponent 255, not an infinity. */
@@ -71,6 +77,7 @@ static void saturation(void) {
     CHECK(u(openrac_ps2_mul(f(0x8D800000u), f(0x0D800000u))) == 0x80000000u);
 }
 
+/* Checks that products, quotients and conversions are cut toward zero. */
 static void cut_toward_zero(void) {
     int i;
 
@@ -95,6 +102,7 @@ static void cut_toward_zero(void) {
     /* Every product and quotient of positive normal numbers lies at or below the exact value,
        less than one place under it (the multiplier's rare last-bit deviations are not modelled). */
 
+    /* Exponents 64 to 190 keep products and quotients normal. */
     for (i = 0; i < 20000; i++) {
         const float a = some_float(64, 190), b = some_float(64, 190);
         const double p = (double)a * (double)b, q = (double)a / (double)b;
@@ -105,6 +113,7 @@ static void cut_toward_zero(void) {
     }
 }
 
+/* Checks the adder's dropped bits, far exponents and the signs of zero sums. */
 static void adder(void) {
     const float small = f(0x33C00000u); /* 1.5 * 2^-24 */
     /* The adder drops the smaller operand's bits more than one place below the larger one's last
@@ -120,6 +129,7 @@ static void adder(void) {
     CHECK(u(openrac_ps2_add(-0.0f, -0.0f)) == 0x80000000u);
 }
 
+/* Checks that denormal operands count as zeros of their sign. */
 static void denormals_are_zero(void) {
     const float tiny = f(0x00000001u), negative_tiny = f(0x80400000u);
 
@@ -132,6 +142,7 @@ static void denormals_are_zero(void) {
     CHECK(!openrac_ps2_lt(negative_tiny, tiny));
 }
 
+/* Checks division by zero, zero over a number, the square root and the reciprocal root. */
 static void divide_and_roots(void) {
     int i;
 
@@ -162,6 +173,8 @@ static void divide_and_roots(void) {
     CHECK(u(openrac_ps2_sqrt(2.0f)) == 0x3FB504F3u);
     CHECK(u(openrac_ps2_rsqrt(1.0f, 2.0f)) == 0x3F3504F3u);
 
+    /* The cut root of any normal number is at or below the exact one, by less than a place, and the
+     * reciprocal root is 1 over it. */
     for (i = 0; i < 20000; i++) {
         const float x = some_float(1, 254);
         const float r = openrac_ps2_sqrt(x);
@@ -171,6 +184,7 @@ static void divide_and_roots(void) {
     }
 }
 
+/* Checks comparisons of saturated values, exponent 255, signed zeros and negative numbers. */
 static void comparisons(void) {
     const float q = openrac_ps2_div(1.0f, 0.0f); /* 0x7FFFFFFF, a NaN to the host */
     CHECK(openrac_ps2_lt(1.0f, q));
@@ -188,6 +202,7 @@ static void comparisons(void) {
     CHECK(!openrac_ps2_eq(1.0f, f(0x3F800001u)));
 }
 
+/* Runs each check; fails when any did. */
 int main(void) {
     saturation();
     cut_toward_zero();
@@ -196,6 +211,7 @@ int main(void) {
     divide_and_roots();
     comparisons();
 
+    /* The checks go on after a failure, so the count is reported at the end. */
     if (failures != 0) {
         fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

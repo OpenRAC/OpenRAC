@@ -65,11 +65,13 @@ std::vector<u8> disc_image(std::vector<u8>& elf) {
         {0x600, 0x123},
     };
 
+    // The eleven ranges of the level's data header, a start and a size each.
     for (std::size_t i = 0; i < 11; ++i) {
         put32(img, d + i * 8, ranges[i].first);
         put32(img, d + i * 8 + 4, ranges[i].second);
     }
 
+    // A pattern through the data, so a slice from the wrong place shows.
     for (std::size_t i = 0x80; i < 0x1000; ++i) {
         img[d + i] = static_cast<u8>(i * 13);
     }
@@ -82,6 +84,7 @@ std::vector<u8> disc_image(std::vector<u8>& elf) {
     return img;
 }
 
+// Returns `n` bytes of the image from `at`.
 std::vector<u8> slice(const std::vector<u8>& img, std::size_t at, std::size_t n) {
     return {
         img.begin() + static_cast<std::ptrdiff_t>(at),
@@ -89,12 +92,15 @@ std::vector<u8> slice(const std::vector<u8>& img, std::size_t at, std::size_t n)
     };
 }
 
+// Checks that rac1's layouts are known and no other game's is, and that the global fields fit the
+// table.
 void layouts() {
     const GameVersion* ntsc = find_version("rac1-ntsc");
     const GameVersion* pal = find_version("rac1-pal");
 
     CHECK(ntsc && pal);
 
+    // The rest reads both versions, so they must be there.
     if (ntsc && pal) {
         CHECK(disc_layout(*ntsc).known && disc_layout(*pal).known);
         CHECK(
@@ -102,6 +108,7 @@ void layouts() {
         );
     }
 
+    // Every version has a layout of its own game; only rac1's is known.
     for (const GameVersion& v : versions()) {
         const DiscLayout& l = disc_layout(v);
 
@@ -112,6 +119,7 @@ void layouts() {
     // The global fields lie inside the table, before the level table, in order.
     u32 end = 0;
 
+    // Each field's end, from its kind: four bytes a sector, eight a range.
     for (const GlobalField& f : rac1_layout().global_fields) {
         CHECK(f.offset >= end);
         end = f.offset + f.count * (f.kind == FieldKind::Sector ? 4 : 8);
@@ -120,6 +128,7 @@ void layouts() {
     CHECK(end <= 0x28c8);
 }
 
+// Checks the table of contents, the boot file, a level's lumps and its music, and a missing level.
 void reads_toc_boot_and_level_lumps() {
     std::vector<u8> elf;
     const std::vector<u8> img = disc_image(elf);
@@ -140,6 +149,7 @@ void reads_toc_boot_and_level_lumps() {
     CHECK(l.core_data == slice(img, d + 0x600, 0x123));
     CHECK(!l.sound_bank && !l.hud_header && !l.gameplay_pal && !l.occlusion);
 
+    // The level has no HUD banks.
     for (const auto& b : l.hud_banks) {
         CHECK(!b);
     }
@@ -147,6 +157,7 @@ void reads_toc_boot_and_level_lumps() {
     CHECK(l.gameplay_ntsc == slice(img, 1517 * kSs, kSs));
     std::vector<std::string> names;
 
+    // The names of the level's files, in order.
     for (const auto& [n, b] : l.files()) {
         names.push_back(n);
     }
@@ -170,6 +181,7 @@ void reads_toc_boot_and_level_lumps() {
     CHECK(disc.read_lump(streams[0]) == slice(img, 1518 * kSs, 0x50));
     bool threw = false;
 
+    // A level not on the disc is refused.
     try {
         (void)disc.level(4);
     } catch (const AssetError&) {
@@ -179,6 +191,8 @@ void reads_toc_boot_and_level_lumps() {
     CHECK(threw);
 }
 
+// Checks the global lumps, the plan of every file on the disc, and that its ranges match the
+// readers.
 void global_lumps_and_plan() {
     std::vector<u8> elf;
     std::vector<u8> img = disc_image(elf);
@@ -210,6 +224,7 @@ void global_lumps_and_plan() {
     const auto plan = disc.archive_files();
     std::vector<std::string> paths;
 
+    // The planned paths, in order.
     for (const DiscFile& f : plan) {
         paths.push_back(f.path);
     }
@@ -237,8 +252,11 @@ void global_lumps_and_plan() {
     // Every planned range reproduces what the member readers return.
     const LevelFiles l = disc.level(3);
 
+    // Each planned level file read through the plan matches the level's reader.
     for (const DiscFile& f : plan) {
+        // Only level 3's files.
         if (f.path.starts_with("levels/03/")) {
+            // A file the level has.
             if (const auto m = l.file(f.path.substr(10))) {
                 CHECK(disc.iso().read_bytes(f.offset, f.bytes) == m->to_vector());
             }
@@ -252,11 +270,13 @@ void global_lumps_and_plan() {
     CHECK(group.size() == 6 && group.front().path == "levels/03/level_header.bin");
 }
 
+// Checks the plan of a disc shaped as rac1's, with its scenes in both regions.
 void rac1_shaped_disc() {
     const std::vector<u8> img = rac1_disc("SCES_509.16", fake_elf("Ratchet & Clank"));
     const Disc disc(IsoImage(image_in_memory(img)), rac1_layout());
     std::vector<std::string> paths;
 
+    // The planned paths, in order.
     for (const DiscFile& f : disc.archive_files()) {
         paths.push_back(f.path);
     }
@@ -285,11 +305,13 @@ void rac1_shaped_disc() {
     CHECK(!disc.scene_speech(1, 0, 0));
 }
 
+// Checks that a disc of a game whose layout is not known is refused.
 void unknown_layouts_refuse() {
     const GameVersion* rac2 = find_version("rac2-ntsc");
 
     CHECK(rac2 != nullptr);
 
+    // Without rac2's version there is nothing more to check.
     if (!rac2) {
         return;
     }
@@ -297,6 +319,7 @@ void unknown_layouts_refuse() {
     std::vector<u8> elf;
     bool threw = false;
 
+    // Only an AssetError counts.
     try {
         Disc d(IsoImage(image_in_memory(disc_image(elf))), disc_layout(*rac2));
     } catch (const AssetError&) {
@@ -306,6 +329,7 @@ void unknown_layouts_refuse() {
     CHECK(threw);
 }
 
+// Checks the size probed for a lump: a sector when unknown, the WAD's own size when there is one.
 void probes() {
     CHECK(probe_lump_size(std::vector<u8>(64, 0)).bytes == 2048);
     CHECK(!probe_lump_size(std::vector<u8>(64, 0)).exact);
@@ -433,6 +457,7 @@ void test_global_lumps_with_a_negative_entry_throw() {
 
 }  // namespace
 
+// Runs each check; the exit code is 1 when any of them failed.
 int main() {
     layouts();
     reads_toc_boot_and_level_lumps();

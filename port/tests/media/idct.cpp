@@ -25,15 +25,21 @@ using namespace openrac::media;
 
 namespace {
 
+// The DCT's basis: T[k][n] for frequency k and sample n.
 using Table = std::array<std::array<double, 8>, 8>;
+// An 8 by 8 block, row by row.
 using Samples = std::array<double, 64>;
 
+// Returns the DCT basis, T[k][n] = c(k) / 2 * cos((2n + 1) k pi / 16) (documented).
 Table table() {
     Table t{};
 
+    // One row per frequency.
     for (int k = 0; k < 8; ++k) {
+        // The DC row is scaled by 1 / sqrt(2), so the transform is orthonormal.
         const double c = k == 0 ? 1.0 / std::numbers::sqrt2 : 1.0;
 
+        // One column per sample.
         for (int n = 0; n < 8; ++n) {
             t[k][n] = c / 2.0 * std::cos((2 * n + 1) * k * std::numbers::pi / 16.0);
         }
@@ -46,10 +52,13 @@ Table table() {
 Samples forward_dct(const Table& t, const Samples& f) {
     Samples rows{};
 
+    // First along each row: rows[y][u] = sum over x of f[y][x] T[u][x].
     for (int y = 0; y < 8; ++y) {
+        // Each frequency of the row.
         for (int u = 0; u < 8; ++u) {
             double s = 0;
 
+            // The row's samples.
             for (int x = 0; x < 8; ++x) {
                 s += f[y * 8 + x] * t[u][x];
             }
@@ -60,10 +69,13 @@ Samples forward_dct(const Table& t, const Samples& f) {
 
     Samples out{};
 
+    // Then down each column.
     for (int v = 0; v < 8; ++v) {
+        // Each column of row frequencies.
         for (int u = 0; u < 8; ++u) {
             double s = 0;
 
+            // The column's entries.
             for (int y = 0; y < 8; ++y) {
                 s += rows[y * 8 + u] * t[v][y];
             }
@@ -79,10 +91,13 @@ Samples forward_dct(const Table& t, const Samples& f) {
 Samples reference_idct(const Table& t, const Samples& big_f) {
     Samples rows{};
 
+    // First along each row of coefficients: rows[v][x] = sum over u of F[v][u] T[u][x].
     for (int v = 0; v < 8; ++v) {
+        // Each sample of the row.
         for (int x = 0; x < 8; ++x) {
             double s = 0;
 
+            // The row's coefficients.
             for (int u = 0; u < 8; ++u) {
                 s += big_f[v * 8 + u] * t[u][x];
             }
@@ -93,10 +108,13 @@ Samples reference_idct(const Table& t, const Samples& big_f) {
 
     Samples out{};
 
+    // Then down each column.
     for (int y = 0; y < 8; ++y) {
+        // Each sample of the output row.
         for (int x = 0; x < 8; ++x) {
             double s = 0;
 
+            // The column's entries.
             for (int v = 0; v < 8; ++v) {
                 s += rows[v * 8 + x] * t[v][y];
             }
@@ -110,8 +128,9 @@ Samples reference_idct(const Table& t, const Samples& big_f) {
 
 // The IEEE 1180 generator.
 struct Random {
-    std::int64_t state = 1;
+    std::int64_t state = 1;  // The generator's seed, then its last state.
 
+    // Returns the next value in [-low, high], by the standard's formula (documented).
     std::int64_t next(std::int64_t low, std::int64_t high) {
         state = (state * 1103515245 + 12345) & 0xffff'ffff;
         const std::int64_t i = state & 0x7fff'fffe;
@@ -121,6 +140,8 @@ struct Random {
     }
 };
 
+// Runs 10,000 random blocks in [-low, high] times `sign` through the transform and checks the
+// standard's error limits against the double precision reference.
 void run(std::int64_t low, std::int64_t high, std::int64_t sign) {
     Random rng;
     const Table t = table();
@@ -129,9 +150,11 @@ void run(std::int64_t low, std::int64_t high, std::int64_t sign) {
     std::array<std::int64_t, 64> sum_error{};
     std::array<std::int64_t, 64> sum_square{};
 
+    // Each block: random samples, their rounded coefficients, then both inverses.
     for (int n = 0; n < kBlocks; ++n) {
         Samples f{};
 
+        // The standard draws the 64 samples in order.
         for (double& v : f) {
             v = static_cast<double>(rng.next(low, high) * sign);
         }
@@ -140,6 +163,7 @@ void run(std::int64_t low, std::int64_t high, std::int64_t sign) {
         Samples rounded{};
         std::array<std::int32_t, 64> test{};
 
+        // Coefficients rounded and clipped to 12 bits, as the standard asks (documented).
         for (int k = 0; k < 64; ++k) {
             const auto c = std::clamp<std::int64_t>(std::llround(coefficients[k]), -2048, 2047);
 
@@ -151,6 +175,7 @@ void run(std::int64_t low, std::int64_t high, std::int64_t sign) {
 
         inverse_dct(test);
 
+        // Both outputs clipped to 9 bits before they are compared (documented).
         for (int k = 0; k < 64; ++k) {
             const auto ref = std::clamp<std::int64_t>(std::llround(reference[k]), -256, 255);
             const std::int64_t e = std::clamp<std::int64_t>(test[k], -256, 255) - ref;
@@ -166,6 +191,7 @@ void run(std::int64_t low, std::int64_t high, std::int64_t sign) {
     std::int64_t total_square = 0;
     std::int64_t total_error = 0;
 
+    // The worst pixel's errors, and the sums over all pixels.
     for (int k = 0; k < 64; ++k) {
         pmse = std::max(pmse, static_cast<double>(sum_square[k]) / kBlocks);
         pme = std::max(pme, std::abs(static_cast<double>(sum_error[k]) / kBlocks));
@@ -196,8 +222,11 @@ void run(std::int64_t low, std::int64_t high, std::int64_t sign) {
 
 }  // namespace
 
+// Runs the standard's three ranges with both signs, then zero and DC-only blocks.
 int main() {
+    // The standard's ranges: [-256, 255], [-5, 5] and [-300, 300] (documented).
     for (const auto& [low, high] : {std::pair{256, 255}, std::pair{5, 5}, std::pair{300, 300}}) {
+        // Each range is run as drawn and negated.
         for (const int sign : {1, -1}) {
             run(low, high, sign);
         }

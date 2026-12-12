@@ -1,5 +1,9 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Whether a moby is "drawn" for the game (+0x31) in a picture wider than 4:3 (moby_view.h). */
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (c) 2026 the OpenRAC contributors
+ *
+ * Whether a moby is "drawn" for the game (+0x31) in a picture wider than 4:3 (moby_view.h). The
+ * expected answers are worked out by hand from the view planes at the test's tangents.
+ */
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -15,6 +19,8 @@
 /* The camera looking along +z of its rows: forward z, side x, up y. */
 static const float rows[12] = {0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0};
 
+/* Checks points in the middle, at the sides, above, far and behind, at 4:3 and 16:9. The tangents
+ * of the half angles are 0.63 across and three quarters of that up. */
 int main(void) {
     const float tx = 0.63f, ty = 0.63f * 0.75f;
     const float wide = (16.0f / 9.0f) / (4.0f / 3.0f);

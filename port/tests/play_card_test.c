@@ -26,6 +26,7 @@
 #endif
 #include "../game/rac1/host/play.c"
 
+/* The runtime's globals play.c reads: guest memory, no relocation, no level or save chosen. */
 uint8_t* openrac_guest_base;
 uint32_t openrac_guest_ram_size = GUEST_RAM_SIZE;
 const struct openrac_map_config* openrac_game_map;
@@ -35,6 +36,8 @@ int openrac_game_start_level = -1;
 int openrac_game_save_in_use = -1;
 int32_t openrac_game_save_in_use_seconds = 0;
 
+/* The host's answers play.c asks for: no relocation, a fixed static block, no environment, the
+ * title loaded and every card allowed. */
 gaddr openrac_relocate_data(gaddr a) {
     return a;
 }
@@ -64,8 +67,9 @@ int openrac_game_card_filter(int mode, const char* folder) {
     return 1;
 }
 
-static int started = -1;
+static int started = -1; /* The level the start asked for; -1 for none. */
 
+/* Notes the level the game is started on. */
 void rac1_start_level(int level) {
     started = level;
 }
@@ -168,6 +172,8 @@ static int game_would_save(void) {
     return active != -1 && GREF(int, RAC1_CARD_STATE + active * 0xC0 + CARD_NUMBER) >= 0;
 }
 
+/* Leaves the card record as the title's Load does, starts a game from code, and checks the game's
+ * own save would not write. */
 int main(void) {
 #ifdef _WIN32
     openrac_guest_base =

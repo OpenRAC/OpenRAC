@@ -1,7 +1,7 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Copyright (c) 2026 the OpenRAC contributors */
-
-/* Tests the RAC2 hero shadow rig with synthetic body and equipment records. */
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (c) 2026 the OpenRAC contributors
+ *
+ * Tests the RAC2 hero shadow rig with synthetic body and equipment records. */
 #include <stdio.h>
 
 #include "hero_attachments.h"
@@ -45,6 +45,7 @@ int main(void) {
     /* A thrown weapon remains in its slot but casts independently until it returns. */
     ram[slots + 0x1Au] = 1;
 
+    /* With the weapon thrown, only the body and helmet are left to cast. */
     if (rac2_hero_attachments(ram, sizeof(ram), hero, casters, 2) != 2 || casters[0] != body
         || casters[1] != helmet) {
         return 1;
@@ -53,6 +54,7 @@ int main(void) {
     /* A missing body or truncated hero state must not promote equipment to the anchor. */
     write_address(ram, hero + 0x2290u, 0);
 
+    /* Neither call may return a caster. */
     if (rac2_hero_attachments(ram, sizeof(ram), hero, casters, 5) != 0
         || rac2_hero_attachments(ram, slots, hero, casters, 5) != 0) {
         return 1;

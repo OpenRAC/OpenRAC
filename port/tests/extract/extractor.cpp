@@ -30,17 +30,20 @@ using openrac::assets::Region;
 
 namespace {
 
+// What one run of the extractor gave.
 struct Run {
-    int status;
-    std::string output;  // stdout and stderr, in order
+    int status;          // The exit status run() returned.
+    std::string output;  // Its stdout and stderr, in order.
 };
 
+// Returns the whole file at `path`; empty when it cannot be read.
 std::string slurp(const fs::path& path) {
     std::ifstream in(path, std::ios::binary);
 
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
+// Runs the extractor with `options`, its report as JSON lines when `json`, and keeps its output.
 Run run_with(const Options& options, bool json) {
     std::FILE* out = std::tmpfile();
     Reporter report(json, out, out);
@@ -52,6 +55,7 @@ Run run_with(const Options& options, bool json) {
     char buffer[4096];
     std::size_t n;
 
+    // Read the temporary file back until it ends.
     while ((n = std::fread(buffer, 1, sizeof buffer, out)) != 0) {
         text.append(buffer, n);
     }
@@ -61,22 +65,27 @@ Run run_with(const Options& options, bool json) {
     return {status, text};
 }
 
+// A temporary folder of its own, removed with all it holds when the owner goes. Not copied.
 class Scratch {
 public:
+    // Makes a new folder under the system's temporary folder, its name random.
     Scratch() {
         m_dir = fs::temp_directory_path()
                 / ("openrac-extract-test-" + std::to_string(std::random_device{}()));
         fs::create_directories(m_dir);
     }
 
+    // Removes the folder and everything in it, ignoring errors.
     ~Scratch() {
         std::error_code ec;
 
         fs::remove_all(m_dir, ec);
     }
 
+    // Returns the folder.
     const fs::path& dir() const { return m_dir; }
 
+    // Writes `bytes` to the file `name` in the folder and returns its path.
     fs::path write(const std::string& name, const std::vector<assets::u8>& bytes) const {
         const fs::path p = m_dir / name;
         std::ofstream out(p, std::ios::binary);
@@ -89,9 +98,11 @@ public:
     }
 
 private:
+    // The folder, made by the constructor.
     fs::path m_dir;
 };
 
+// Returns a build of the table made for these tests: NTSC-U, its boot executable's SHA-1 `sha1`.
 GameVersion fake_version(
     std::string_view id,
     std::string_view key,
@@ -104,21 +115,25 @@ GameVersion fake_version(
     };
 }
 
+// Returns the code of the last error line of a JSON report; 0 when there is none.
 int last_error_code(const std::string& json) {
     const std::size_t at = json.rfind("\"type\":\"error\",\"code\":");
 
     return at == std::string::npos ? 0 : std::stoi(json.substr(at + 22));
 }
 
+// Checks that JSON strings escape quotes, backslashes, new lines and control characters.
 void json_strings() {
     CHECK(json_string("a\"b\\c\n") == "\"a\\\"b\\\\c\\n\"");
     CHECK(json_string(std::string_view("\x01", 1)) == "\"\\u0001\"");
 }
 
+// Checks that an image without the .iso name, or one under the minimum size, is refused.
 void image_checks() {
     Scratch s;
     const fs::path notiso = s.write("disc.bin", std::vector<assets::u8>(10));
 
+    // A .bin file is not taken as an image.
     try {
         check_image_file(notiso, 0);
         CHECK(false);
@@ -128,6 +143,7 @@ void image_checks() {
 
     const fs::path small = s.write("disc.iso", std::vector<assets::u8>(10));
 
+    // Ten bytes are under a minimum of 1000.
     try {
         check_image_file(small, 1000);
         CHECK(false);
@@ -136,6 +152,7 @@ void image_checks() {
     }
 }
 
+// Checks the extract step's files and report, then the decompile step's, on a synthetic rac1 disc.
 void extract_then_decompile() {
     Scratch s;
     const std::vector<assets::u8> elf = test::fake_elf("Ratchet & Clank");
@@ -205,6 +222,7 @@ void extract_then_decompile() {
     CHECK(last_error_code(all.output) == 4060);
 }
 
+// Checks the error codes for another build, another game, a non-game disc and a non-ISO file.
 void refusals() {
     Scratch s;
     const std::vector<assets::u8> elf = test::fake_elf("Ratchet & Clank");
@@ -252,6 +270,8 @@ void refusals() {
     CHECK(r.status == 1 && r.output.starts_with("error 4020:"));
 }
 
+// Checks that a known disc whose layout the decompile step does not know is extracted, not
+// decompiled.
 void unknown_layout_does_not_decompile() {
     Scratch s;
     const std::vector<assets::u8> elf = test::fake_elf("Going Commando");
@@ -281,6 +301,7 @@ void unknown_layout_does_not_decompile() {
 
 }  // namespace
 
+// Runs each check of the extractor.
 int main() {
     json_strings();
     image_checks();

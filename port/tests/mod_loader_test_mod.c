@@ -40,27 +40,30 @@
 
 #include "openrac/openrac_mod.h"
 
-static const openrac_api* s_api;
-static openrac_mod* s_mod;
-static int (*s_add)(int);
-static void (*s_record)(int);
-static int s_tag;
-static int s_frames;
-static int s_input;
-static int s_views;
-static int s_ended;
-static int s_menu;
-static int s_savestate;
-static int s_developer_menu;
-static int s_ui;
-static int s_ui_second = -1;
-static int s_play;
-static int s_world;
-static int s_motion;
-static int s_cutscene;
-static int s_prop = -1;
-static int s_model = -1;
-static int s_figure = -1;
+/* What the mod keeps between calls; the game's thread only. */
+static const openrac_api* s_api; /* The host's api. */
+static openrac_mod* s_mod;       /* This mod's handle. */
+static int (*s_add)(int);        /* The game's Test_Add, under the hook. */
+static void (*s_record)(int);    /* The test's Test_Record, or none. */
+static int s_tag;                /* The "tag" setting. */
+static int s_frames;             /* Frames since load. */
+static int s_input;              /* The input behaviour. */
+static int s_views;              /* The views behaviour. */
+
+static int s_ended;          /* Views ended so far. */
+static int s_menu;           /* The menu behaviour. */
+static int s_savestate;      /* The savestate behaviour. */
+static int s_developer_menu; /* The developer_menu behaviour. */
+static int s_ui;             /* The game_ui behaviour. */
+static int s_ui_second = -1; /* The second page's id. */
+static int s_play;           /* The play behaviour. */
+static int s_world;          /* The world behaviour. */
+
+static int s_motion;      /* The hoverboard behaviour. */
+static int s_cutscene;    /* The cutscene behaviour. */
+static int s_prop = -1;   /* The prop made, or -1. */
+static int s_model = -1;  /* The model loaded, or -1. */
+static int s_figure = -1; /* The figure made, or -1. */
 
 /* The menu page: a white rectangle and "HELLO" each frame; Cross closes it. */
 static int menu_page(void* user, const openrac_menu_frame* frame) {
@@ -80,6 +83,8 @@ static void ui_page(void* user, int page, const openrac_ui_event* event) {
     (void)user;
     s_record(5000 + 100 * page + 10 * (int)event->kind + event->item + 1);
 
+    /* A choice on item 0 opens the second page, on item 1 the first; the second page asks when
+     * shown. */
     if (event->kind == OPENRAC_UI_CHOOSE && event->item == 0) {
         s_record(5900 + -s_api->ui_open(s_mod, s_ui_second));
     } else if (event->kind == OPENRAC_UI_CHOOSE && event->item == 1) {
@@ -92,6 +97,7 @@ static void ui_page(void* user, int page, const openrac_ui_event* event) {
     }
 }
 
+/* Tells the loader the interface the mod is built for, its id and its version. */
 OPENRAC_MOD_EXPORT void openrac_mod_query(openrac_mod_info* info) {
     info->api_major = OPENRAC_MOD_API_MAJOR;
     info->api_minor = OPENRAC_MOD_TARGET_MINOR;
@@ -103,16 +109,18 @@ OPENRAC_MOD_EXPORT void openrac_mod_query(openrac_mod_info* info) {
  * plus the tag), and what a "service_user" finds of test-a's once every mod has loaded
  * (services_ready: 15100s to 15250s). */
 typedef struct test_adder {
-    uint32_t size;
-    int (*add)(int x);
+    uint32_t size;     /* The table's size, for the finder to check. */
+    int (*add)(int x); /* Returns `x` plus the offering mod's tag. */
 } test_adder;
 
+/* The service's add: `x` plus this mod's tag. */
 static int adder_add(int x) {
     return x + s_tag;
 }
 
 static const test_adder s_adder = {sizeof(test_adder), adder_add};
 
+/* Called once every mod has loaded: looks for test-a's service and reports what it finds. */
 static void services_ready(void* user) {
     openrac_service found;
 
@@ -120,6 +128,7 @@ static void services_ready(void* user) {
     memset(&found, 0, sizeof found);
     found.size = sizeof found;
 
+    /* Found, and of the size this mod knows: its add is called; otherwise 15199. */
     if (s_api->service_find(s_mod, "test-a/adder", 1, &found) == OPENRAC_OK
         && found.table_size == sizeof(test_adder)) {
         s_record(15100 + ((const test_adder*)found.table)->add(10));
@@ -137,6 +146,7 @@ static void services_ready(void* user) {
     s_record(15250 + -s_api->on_mods_loaded(s_mod, services_ready, NULL));
 }
 
+/* The hook on Test_Add: the game's result times 10, plus the tag. */
 static int add(int x) {
     return s_add(x) * 10 + s_tag;
 }
@@ -145,9 +155,12 @@ static int add(int x) {
 static void on_tick_boundary(void* user, uint32_t tick) {
     (void)user;
 
+    /* With the developer menu the boundary only reads the menu's actions; no snapshot is asked
+     * for. */
     if (s_developer_menu) {
         const uint32_t action = s_api->take_developer_menu_action(s_mod);
 
+        /* An action the player took in the menu since the last boundary. */
         if (action != 0) {
             s_record(9000 + (int)action);
             s_record(9100 + s_api->developer_menu_set_label(s_mod, action, "Saved: Veldin"));
@@ -187,6 +200,7 @@ static void play_frame(void) {
     memset(shots, 0, sizeof shots);
     s_record(7000 + 10 * -s_api->play_status(&status) + status.phase);
 
+    /* Frame 1: the front end. Frame 2: a level. Frame 3: after a new load. Frame 4: a travel. */
     if (s_frames == 1) {
         s_record(7100 + -s_api->figure_create(s_mod));
         s_record(7200 + 10 * s_api->save_slot(0, &info) + info.level);
@@ -197,6 +211,7 @@ static void play_frame(void) {
         s_record(7400 + -s_api->play_start(s_mod, 2, NULL, 0));
         s_record(7400 + -s_api->play_travel(s_mod, 2));
 
+        /* The save slot and data folder calls exist from interface 1.11. */
         if (s_api->api_minor >= 11) {
             /* 1.11: the slot the game saves into, and the mod's own folder (named for its id). */
             const char* dir = s_api->data_dir(s_mod);
@@ -227,6 +242,7 @@ static void play_frame(void) {
             + 2 * (s_api->level_name(99) == NULL)
         );
 
+        /* The game data folder call exists from interface 1.33. */
         if (s_api->api_minor >= 32) {
             /* Interface 1.33: a game the manifest does not declare is refused (-6), an id that is not a
              * game's is 0. */
@@ -253,6 +269,7 @@ static int world_gate(void* user, int slot, int phase) {
 
     (void)user;
 
+    /* After the update only the slot is reported. */
     if (phase == OPENRAC_MOBY_AFTER) {
         s_record(8720 + slot);
         return 0;
@@ -289,16 +306,19 @@ static void world_frame(void) {
 
     int i, n, frame = -1;
 
+    /* Each entry tells the call its size. */
     for (i = 0; i < 8; i++) {
         list[i].size = sizeof list[i];
     }
 
     pose.size = sizeof pose;
 
+    /* Frame 1 asks everything; frame 2, after the level loaded again, only the drives. */
     if (s_frames == 1) {
         n = s_api->moby_list(list, 8);
         s_record(8000 + n);
 
+        /* Each live moby's key and flags. */
         for (i = 0; i < n; i++) {
             s_record(8010 + list[i].key + 1);
             s_record(8020 + (int)list[i].flags);
@@ -401,6 +421,7 @@ static void motion_frame(void) {
     where.rotation[3] = 1.0f;
     where.scale = 2.0f;
 
+    /* Frame 1 sets the pose and makes the prop; later frames move and remove it. */
     if (s_frames == 1) {
         pose.position[0] = 5.0f;
         s_record(9500 + -s_api->hero_set_pose(s_mod, &pose));
@@ -482,6 +503,7 @@ static void motion_frame(void) {
             s_record(9670 + -s_api->camera_shake(s_mod, 0, 0.15f, 30));
         }
 
+        /* The culling bypass exists from interface 1.33. */
         if (s_api->api_minor >= 32) {
             /* Interface 1.33: the culling bypass. A value other than 0 or 1 is refused (-1), 1 is taken
              * in a level in play (0), 0 gives it back, and 1 again leaves it on for the host to read. */
@@ -491,6 +513,7 @@ static void motion_frame(void) {
             s_record(9820 + -s_api->camera_visibility_bypass(s_mod, 1));
         }
 
+        /* The item ID calls exist from interface 1.33. */
         if (s_api->api_minor >= 32) {
             /* Interface 1.33. The test game is not Ratchet & Clank, so reserving item IDs is unknown
              * (-1). An ammo panel offset past the range is refused (-1), one in range is taken (0) and
@@ -641,6 +664,7 @@ static void motion_frame(void) {
             mm.matrix[1] = 0.0f;
             s_record(9770 + -s_api->moby_model_at(s_mod, 0x3F00, NULL));
 
+            /* Hiding the native model exists from interface 1.33. */
             if (s_api->api_minor >= 32) {
                 mm.model = -1;
                 mm.flags = OPENRAC_MODEL_HIDE_NATIVE;
@@ -720,6 +744,7 @@ static void cutscene_frame(void) {
     int voice;
     openrac_air air;
 
+    /* The scene's calls run once, on the first frame. */
     if (s_frames != 1) {
         return;
     }
@@ -778,30 +803,37 @@ static void cutscene_frame(void) {
     s_record(9900 + -s_api->tie_hide(s_mod, 3, 1));
 }
 
+/* Called each frame on the game's thread: runs the behaviour's step. */
 static void on_frame(void* user) {
     (void)user;
     s_frames++;
 
+    /* Each behaviour that steps a frame at a time runs its own step and nothing else. */
     if (s_cutscene && s_record != NULL) {
         cutscene_frame();
         return;
     }
 
+    /* The world behaviour's step. */
     if (s_world && s_record != NULL) {
         world_frame();
         return;
     }
 
+    /* The play behaviour's step. */
     if (s_play && s_record != NULL) {
         play_frame();
         return;
     }
 
+    /* The hoverboard behaviour's step. */
     if (s_motion && s_record != NULL) {
         motion_frame();
         return;
     }
 
+    /* The other behaviours report their tag each frame, and on the first the calls refused after
+     * load. */
     if (s_record != NULL) {
         s_record(s_tag);
 
@@ -834,6 +866,7 @@ static void on_frame(void* user) {
                 s_record(1300 + -s_api->savestate_save(bytes, sizeof bytes));
             }
 
+            /* Interface 1.10: the developer menu's calls after load. */
             if (s_developer_menu) {
                 s_record(1600 + (s_api->take_developer_menu_action(s_mod) == 0));
                 s_record(
@@ -854,6 +887,7 @@ static void on_frame(void* user) {
 static int views_begin(void* user, openrac_view* views, int max) {
     (void)user;
 
+    /* No room for a view. */
     if (max < 1) {
         return 0;
     }
@@ -866,19 +900,23 @@ static int views_begin(void* user, openrac_view* views, int max) {
     return 1;
 }
 
+/* Counts the views ended and reports the total. */
 static void views_end(void* user, const openrac_view* views, int count) {
     (void)user;
     (void)views;
     s_ended += count;
 
+    /* The test reads the views ended through Test_Record, when it gave one. */
     if (s_record != NULL) {
         s_record(2000 + s_ended);
     }
 }
 
+/* Reports that the views are closing. */
 static void views_closing(void* user) {
     (void)user;
 
+    /* The test reads the closing through Test_Record, when it gave one. */
     if (s_record != NULL) {
         s_record(4000);
     }
@@ -895,13 +933,16 @@ static int32_t vk_create_instance(
     return -3; /* VK_ERROR_INITIALIZATION_FAILED */
 }
 
+/* Called with each pad's report before the game reads it. */
 static void on_pad(void* user, int port, uint8_t* report, int size) {
     (void)user;
 
+    /* Port 0's first byte carries the tag, so the test sees each mod's change. */
     if (port == 0 && size > 0) {
         report[0] = (uint8_t)(report[0] + s_tag);
     }
 
+    /* The input behaviour writes W and the mouse into the next two bytes. */
     if (s_input && size >= 3) {
         const openrac_input* in = s_api->input();
 
@@ -927,6 +968,7 @@ static void on_save_data(void* user) {
 
     (void)user;
 
+    /* The data is read only when there is some. */
     if (size > 0) {
         unsigned char bytes[16];
 
@@ -942,6 +984,7 @@ static void on_save_data(void* user) {
     s_record(13200 + first);
 }
 
+/* Reports the party's rules: their size and first letter, or 7000 when there are none. */
 static void on_party_rules(void* user, const void* data, uint32_t size) {
     (void)user;
     s_record(data == NULL ? 7000 : 7000 + (int)size * 10 + ((const char*)data)[0] - 'a');
@@ -950,11 +993,14 @@ static void on_party_rules(void* user, const void* data, uint32_t size) {
 /* Over the game: a rectangle where the middle of the level's camera is, with its user data seen. */
 static int overlay_user = 7;
 
+/* Draws the rectangle where the camera's middle is. */
 static void on_overlay(void* user, const openrac_overlay* overlay) {
     const float world[3] = {1.0f, 2.0f, 3.0f};
     float x = 0.0f;
     float y = 0.0f;
 
+    /* The rectangle is drawn only for this mod's user data, a new enough overlay, and a visible
+     * point. */
     if (user == &overlay_user && overlay->size >= sizeof(openrac_overlay)
         && overlay->project(overlay->context, world, &x, &y)) {
         overlay->rect(
@@ -968,6 +1014,7 @@ static void on_overlay(void* user, const openrac_overlay* overlay) {
     }
 }
 
+/* A camera script watcher that is never called: its mod failed to load. */
 static void failed_camera(void* user, int id, int started) {
     (void)user;
     (void)id;
@@ -975,6 +1022,7 @@ static void failed_camera(void* user, int id, int started) {
     s_record(9901);
 }
 
+/* A metal detector watcher that is never called: its mod failed to load. */
 static int failed_metal(void* user, int slot, int key) {
     (void)user;
     (void)slot;
@@ -984,6 +1032,8 @@ static int failed_metal(void* user, int slot, int key) {
     return 0;
 }
 
+/* Loads the mod with the behaviour its settings name; 0 when loaded, another number says where it
+ * stopped. */
 OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod) {
     s_api = api;
     s_frames = 0;
@@ -1004,15 +1054,18 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod
 
     api->log(mod, OPENRAC_LOG_INFO, behaviour);
 
+    /* "native_handles": reports whether the Vulkan handles came with the device (14000s). */
     if (strcmp(behaviour, "native_handles") == 0) {
         const openrac_graphics* graphics = api->graphics();
 
+        /* Not a Vulkan device: the load fails with 1. */
         if (graphics->backend != OPENRAC_GRAPHICS_VULKAN) {
             return 1;
         }
 
         const int has_handles = graphics->vk_device != NULL;
 
+        /* The queue and its index are given exactly when the device is. */
         if ((graphics->vk_queue != NULL) != has_handles
             || (graphics->vk_queue_index != 0) != has_handles) {
             return 2;
@@ -1022,8 +1075,9 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod
         return 0;
     }
 
-    if (strcmp(behaviour, "service_provider") == 0) { /* offers "<id>/adder" (1.42) */
-
+    /* "service_provider": offers "<id>/adder" (1.42). */
+    if (strcmp(behaviour, "service_provider") == 0) {
+        /* Services exist from interface 1.42, and the test's record function is needed. */
         if (api->api_minor < 42 || s_record == NULL) {
             return 23;
         }
@@ -1047,7 +1101,8 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod
         s_record(15020 + -api->service_provide(mod, TEST_MOD_ID "/two", 1, NULL, sizeof s_adder));
         s_record(15020 + -api->service_provide(mod, TEST_MOD_ID "/two", 1, &s_adder, 0));
 
-        if (s_tag == 99) { /* refuses after offering: its service goes with it */
+        /* A tag of 99 refuses after offering: its service goes with it. */
+        if (s_tag == 99) {
             api->fail(mod, "offers a service, then refuses");
             return 24;
         }
@@ -1055,12 +1110,14 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod
         return 0;
     }
 
-    if (strcmp(behaviour, "service_user") == 0) { /* looks for test-a's (1.42) */
+    /* "service_user": looks for test-a's (1.42). */
+    if (strcmp(behaviour, "service_user") == 0) {
         openrac_service found;
 
         memset(&found, 0, sizeof found);
         found.size = sizeof found;
 
+        /* Services exist from interface 1.42, and the test's record function is needed. */
         if (api->api_minor < 42 || s_record == NULL) {
             return 23;
         }
@@ -1069,25 +1126,29 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod
         found.size = 4;
         s_record(15310 + -api->service_find(mod, "test-a/adder", 1, &found));
 
+        /* The callback is taken once, during load. */
         if (api->on_mods_loaded(mod, services_ready, NULL) != OPENRAC_OK
             || api->on_mods_loaded(mod, NULL, NULL) != OPENRAC_E_TOO_LATE) {
             return 25;
         }
 
-        if (s_tag == 99) { /* refuses after asking: its callback is never called */
+        /* A tag of 99 refuses after asking: its callback is never called. */
+        if (s_tag == 99) {
             return 26;
         }
 
         return 0;
     }
 
-    if (behaviour[0] == 'z') { /* watchers registered before an exclusive gate refuses */
-
+    /* "z": watchers registered before an exclusive gate refuses. */
+    if (behaviour[0] == 'z') {
+        /* The watchers are taken before the gate. */
         if (api->on_camera_script(mod, failed_camera, NULL) != OPENRAC_HOOK_OK
             || api->on_metal_detect(mod, failed_metal, NULL) != OPENRAC_HOOK_OK) {
             return 20;
         }
 
+        /* The gate is another mod's already: the load fails, and the watchers go with it. */
         if (api->on_moby_update(mod, world_gate, NULL) == OPENRAC_HOOK_TAKEN) {
             api->fail(mod, "the world gate is already taken");
             return 21;
@@ -1096,19 +1157,22 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod
         return 22;
     }
 
-    if (behaviour[0] == 'f') { /* fail */
+    /* "fail": the load is refused. */
+    if (behaviour[0] == 'f') {
         api->fail(mod, "this mod refuses on purpose");
         return 1;
     }
 
-    if (behaviour[0] == 'u') { /* unknown_hook: carries on regardless; the loader does not */
+    /* "unknown_hook": carries on regardless; the loader does not. */
+    if (behaviour[0] == 'u') {
         void* original = NULL;
 
         api->hook(mod, "Test_Nothing", "void()", (void*)add, &original);
         return 0;
     }
 
-    if (behaviour[0] == 'b') { /* bad_signature */
+    /* "bad_signature": a hook with another signature, then one differing only in sign. */
+    if (behaviour[0] == 'b') {
         void* original = NULL;
         const int other = api->hook(mod, "Test_Add", "void(i32)", (void*)add, &original);
         /* Differing only in sign is the same signature. */
@@ -1117,9 +1181,11 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod
         return other == OPENRAC_HOOK_SIGNATURE && sign == OPENRAC_HOOK_OK ? 2 : 0;
     }
 
-    if (behaviour[0] == 'i') { /* input */
+    /* "input": takes the keyboard and the mouse. */
+    if (behaviour[0] == 'i') {
         s_input = 1;
 
+        /* The keyboard is taken from interface 1.2. */
         if (api->api_minor < 2 || api->take_input(mod, OPENRAC_INPUT_KEYBOARD) != 0) {
             return 4;
         }
@@ -1127,13 +1193,15 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod
         api->capture_mouse(mod, 1);
     }
 
-    if (behaviour[0] == 'v') { /* views */
+    /* "views": one view a frame and the Vulkan device. */
+    if (behaviour[0] == 'v') {
         const openrac_view_source source =
             {sizeof source, NULL, views_begin, views_end, views_closing};
         const openrac_vulkan_setup setup = {sizeof setup, NULL, vk_create_instance, NULL, NULL};
 
         s_views = 1;
 
+        /* Views exist from interface 1.4, and only with no graphics backend running. */
         if (api->api_minor < 4 || api->graphics()->backend != OPENRAC_GRAPHICS_NONE) {
             return 5;
         }
@@ -1143,14 +1211,17 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod
             return 6;
         }
 
+        /* The Vulkan setup is taken by another mod: refuse to load. */
         if (api->setup_vulkan(mod, &setup) != OPENRAC_HOOK_OK) {
             return 7;
         }
     }
 
-    if (behaviour[0] == 'm') { /* menu */
+    /* "menu": a front-end menu entry. */
+    if (behaviour[0] == 'm') {
         s_menu = 1;
 
+        /* The menu entry exists from interface 1.5. */
         if (api->api_minor < 5
             || api->menu_entry(mod, "Join the fun", menu_page, NULL) != OPENRAC_HOOK_OK) {
             return 8;
@@ -1163,9 +1234,9 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod
         }
     }
 
-    if (strcmp(behaviour, "keep")
-        == 0) { /* keep: sets its own settings, hears the launcher's (1.15) */
-
+    /* "keep": sets its own settings, hears the launcher's (1.15). */
+    if (strcmp(behaviour, "keep") == 0) {
+        /* Settings writes exist from interface 1.15; the callback is taken once, during load. */
         if (api->api_minor < 15 || s_record == NULL
             || api->on_settings(mod, on_settings, NULL) != OPENRAC_HOOK_OK
             || api->on_settings(mod, NULL, NULL) != OPENRAC_HOOK_TOO_LATE) {
@@ -1183,9 +1254,11 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod
         s_record(12200 + (strcmp(api->setting_string(mod, "jump"), "KeyW,ArrowUp") == 0));
     }
 
-    if (behaviour[0] == 'j') { /* journal: its data kept with the saves (1.16) */
+    /* "journal": its data kept with the saves (1.16). */
+    if (behaviour[0] == 'j') {
         static unsigned char big[OPENRAC_SAVE_DATA_MAX + 1u];
 
+        /* Save data exists from interface 1.16; the callback is taken once, during load. */
         if (api->api_minor < 16 || s_record == NULL
             || api->on_save_data(mod, on_save_data, NULL) != OPENRAC_HOOK_OK
             || api->on_save_data(mod, NULL, NULL) != OPENRAC_HOOK_TOO_LATE) {
@@ -1197,8 +1270,9 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod
         s_record(13020 + (int)api->save_data_get(mod, NULL, 0));
     }
 
-    if (behaviour[0] == 'r') { /* rules */
-
+    /* "rules": hears and publishes the party's rules. */
+    if (behaviour[0] == 'r') {
+        /* Party rules exist from interface 1.14; a rules text over the limit is refused. */
         if (api->api_minor < 14 || s_record == NULL
             || api->on_party_rules(mod, on_party_rules, NULL) != 0
             || api->party_rules_publish(mod, "abc", 3, "Bolts x2") != OPENRAC_HOOK_OK
@@ -1209,8 +1283,9 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod
         s_api = api;
     }
 
-    if (behaviour[0]
-        == 't') { /* twelve: with no game behind them, the calls of interface 1.14 answer unknown; with no stack, no packs */
+    /* "twelve": with no game behind them, the calls of interface 1.14 answer unknown; with no
+     * stack, no packs. */
+    if (behaviour[0] == 't') {
         float where[3] = {0, 0, 0};
         int blocked = 0;
         openrac_stand_in stand_in = {{0, 0, 0}, 0, 0, 0, 0};
@@ -1223,6 +1298,7 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod
         openrac_packs_info packs = {sizeof packs, 0, 0};
         openrac_pack_entry pack = {sizeof pack, NULL, NULL, 0, NULL};
 
+        /* Each call of interface 1.14 answers unknown without a game, and the packs are empty. */
         if (api->api_minor < 14
             || api->card_filter(mod, OPENRAC_CARD_PASS, "") != OPENRAC_HOOK_UNKNOWN
             || api->card_slot_hint(mod, 0) != OPENRAC_HOOK_UNKNOWN
@@ -1266,8 +1342,10 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod
         }
     }
 
-    if (strcmp(behaviour, "hud-menu") == 0) { /* draws over the level and its menus (1.31) */
-
+    /* "hud-menu": draws over the level and its menus (1.31). */
+    if (strcmp(behaviour, "hud-menu") == 0) {
+        /* Phase 0, the layer bit alone, or a second take are refused; the three phases are
+         * taken. */
         if (api->on_overlay_phases(mod, on_overlay, &overlay_user, 0) != OPENRAC_HOOK_UNKNOWN
             || api->on_overlay_phases(mod, on_overlay, &overlay_user, 0x80u) != OPENRAC_HOOK_UNKNOWN
             || api->on_overlay_phases(mod, NULL, NULL, OPENRAC_OVERLAY_MENU) != OPENRAC_HOOK_UNKNOWN
@@ -1284,6 +1362,7 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod
         }
     } else if (behaviour[0] == 'h') { /* hud: draws over the game */
 
+        /* The overlay is taken once, during load. */
         if (api->on_overlay(mod, NULL, NULL) != OPENRAC_HOOK_TOO_LATE
             || api->on_overlay(mod, on_overlay, &overlay_user) != OPENRAC_HOOK_OK
             || api->play_live_picture(mod, 0) != OPENRAC_HOOK_OK) {
@@ -1291,9 +1370,11 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod
         }
     }
 
-    if (behaviour[0] == 's') { /* savestate */
+    /* "savestate": the tick boundary and its snapshots. */
+    if (behaviour[0] == 's') {
         s_savestate = 1;
 
+        /* The tick boundary exists from interface 1.6. */
         if (api->api_minor < 6 || s_record == NULL
             || api->on_tick_boundary(mod, NULL, NULL) == OPENRAC_HOOK_OK
             || api->on_tick_boundary(mod, on_tick_boundary, NULL) != OPENRAC_HOOK_OK) {
@@ -1301,7 +1382,8 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod
         }
     }
 
-    if (behaviour[0] == 'd') { /* developer_menu */
+    /* "developer_menu": items, switches, choices and looks. */
+    if (behaviour[0] == 'd') {
         openrac_developer_menu_item items[] = {
             {"Empty", "Shift+Num0", 1, "Save"},
             {"Empty", "Ctrl+Num0", 2, "Load"},
@@ -1314,6 +1396,8 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod
 
         s_developer_menu = 1;
 
+        /* The developer menu exists from interface 1.10; bad items, keys and choices are
+         * refused. */
         if (api->api_minor < 10
             || api->developer_menu(mod, "Savestates", items, 4) != OPENRAC_HOOK_OK
             || api->developer_menu(mod, "Savestates", items, 4) != OPENRAC_HOOK_TAKEN
@@ -1348,6 +1432,7 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod
             look.icon = "trophy";
             short_look.size = 8;
 
+            /* The look exists from interface 1.28. */
             if (api->api_minor < 28 || api->developer_menu_look(mod, 2, &look) != OPENRAC_HOOK_OK
                 || api->developer_menu_look(mod, 1, &look) != OPENRAC_HOOK_OK
                 || api->developer_menu_look(mod, 1, NULL) != OPENRAC_HOOK_OK
@@ -1358,6 +1443,7 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod
 
             look.progress = NAN;
 
+            /* A NaN progress is refused. */
             if (api->developer_menu_look(mod, 1, &look) != OPENRAC_HOOK_UNKNOWN) {
                 return 24;
             }
@@ -1366,11 +1452,12 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod
         items[0].label = "Changed after registration";
     }
 
-    if (strcmp(behaviour, "kerwan")
-        == 0) { /* kerwan: a pack's files (pack_folder, "pack:" paths) and the language */
+    /* "kerwan": a pack's files (pack_folder, "pack:" paths) and the language. */
+    if (strcmp(behaviour, "kerwan") == 0) {
         char folder[512];
         char code[3];
 
+        /* Packs and the language exist from interface 1.14. */
         if (api->api_minor < 14 || s_record == NULL) {
             return 18;
         }
@@ -1386,35 +1473,43 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod
         s_record(9750 + api->game_language(code, 2));
     }
 
+    /* "cutscene": the scene's calls, a step a frame. */
     if (strcmp(behaviour, "cutscene") == 0) {
         s_cutscene = 1;
 
+        /* The scene's calls exist from interface 1.14, in an api table of their size. */
         if (api->api_minor < 14 || api->size < sizeof(openrac_api) || s_record == NULL) {
             return 19;
         }
     }
 
-    if (behaviour[0] == 'h') { /* hoverboard */
+    /* "hoverboard": the motion calls, a step a frame. */
+    if (behaviour[0] == 'h') {
         s_motion = 1;
 
+        /* The motion calls exist from interface 1.12. */
         if (api->api_minor < 12 || s_record == NULL) {
             return 17;
         }
     }
 
-    if (behaviour[0] == 'p') { /* play */
+    /* "play": the play calls, a step a frame. */
+    if (behaviour[0] == 'p') {
         s_play = 1;
 
+        /* The play calls exist from interface 1.8. */
         if (api->api_minor < 8 || s_record == NULL) {
             return 13;
         }
     }
 
-    if (behaviour[0] == 'w') { /* world */
+    /* "world": the gate, the watcher and the world calls, a step a frame. */
+    if (behaviour[0] == 'w') {
         const float where[3] = {0};
 
         s_world = 1;
 
+        /* The world calls exist from interface 1.9. */
         if (api->api_minor < 9 || s_record == NULL) {
             return 14;
         }
@@ -1431,7 +1526,9 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod
         }
     }
 
+    /* "callback_only": the tick boundary and nothing else. */
     if (strcmp(behaviour, "callback_only") == 0) {
+        /* The boundary is taken once, during load. */
         if (api->on_tick_boundary(mod, on_tick_boundary, NULL) != OPENRAC_HOOK_OK
             || api->on_pad(mod, on_pad, NULL) != OPENRAC_HOOK_OK) {
             return 18;
@@ -1440,7 +1537,8 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod
         return 0;
     }
 
-    if (behaviour[0] == 'g') { /* game_ui */
+    /* "game_ui": two pages of the game's own menus. */
+    if (behaviour[0] == 'g') {
         static const char* const letters[] = {"A", "B", "C"};
         const openrac_ui_item items[] = {
             {OPENRAC_UI_BUTTON, 0, "Find match", NULL, 0, 0},
@@ -1454,6 +1552,7 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod
 
         s_ui = 1;
 
+        /* The game's menus exist from interface 1.7. */
         if (api->api_minor < 7 || s_record == NULL) {
             return 11;
         }
@@ -1488,6 +1587,7 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod
         }
     }
 
+    /* Every behaviour that loads hooks Test_Add. */
     if (api->hook(mod, "Test_Add", "i32(i32)", (void*)add, (void**)&s_add) != OPENRAC_HOOK_OK) {
         return 3;
     }

@@ -15,6 +15,7 @@
 
 using namespace openrac::media;
 
+// Checks reads, peeks, overrun, skips and alignment, then the start-code search.
 int main() {
     // Most significant bit first, zeros past the end.
     const std::array<std::uint8_t, 4> d = {0b1011'0011, 0xff, 0x00, 0x80};
@@ -28,6 +29,7 @@ int main() {
     CHECK(!r.overrun());
     CHECK(r.read(32) == 0);
     CHECK(r.overrun());
+    // Alignment rounds the bit position up to the next byte.
     BitReader s(d, 1);
 
     s.skip(3);
@@ -45,6 +47,7 @@ int main() {
     l.skip(8);
     CHECK(l.at_start_code());
 
+    // Start codes (0, 0, 1) at bytes 1, 6 and 12; the search returns none past the last.
     const std::array<std::uint8_t, 15> codes = {0xff, 0, 0, 1, 0xb3, 0, 0, 0, 1, 0, 0, 2, 0, 0, 1};
 
     CHECK(next_start_code(codes, 0) == std::size_t{1});

@@ -26,6 +26,7 @@ inline std::vector<std::size_t> balanced_test_shards(
     std::vector<std::size_t> order(costs.size());
 
     std::iota(order.begin(), order.end(), 0);
+    // Orders case indexes by cost, highest first.
     std::stable_sort(order.begin(), order.end(), [&](auto a, auto b) {
         return costs[a] > costs[b];
     });

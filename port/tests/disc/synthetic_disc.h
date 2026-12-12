@@ -27,13 +27,16 @@ using assets::s32;
 using assets::u32;
 using assets::u8;
 
+// The bytes of user data in a sector (documented: ECMA-119).
 inline constexpr std::size_t kSs = 2048;
 
+// A file to put in a synthetic image.
 struct IsoFile {
-    std::string path;  // "SYSTEM.CNF" or "DATA/A.BIN" (one directory level)
-    std::vector<u8> bytes;
+    std::string path;       // Its path: "SYSTEM.CNF" or "DATA/A.BIN" (one directory level).
+    std::vector<u8> bytes;  // The file's contents.
 };
 
+// Writes `v` at `b` as ISO 9660's both-endian pair: little-endian, then big-endian (documented).
 inline void both_endian32(u8* b, u32 v) {
     std::memcpy(b, &v, 4);
     b[4] = static_cast<u8>(v >> 24);
@@ -42,6 +45,8 @@ inline void both_endian32(u8* b, u32 v) {
     b[7] = static_cast<u8>(v);
 }
 
+// Returns an ISO 9660 directory record for `name` at sector `lba`, of `size` bytes, flagged a
+// directory when `dir` (documented: ECMA-119's record layout).
 inline std::vector<u8> dir_record(u32 lba, u32 size, bool dir, std::string_view name) {
     const std::size_t len = (33 + name.size() + 1) & ~std::size_t{1};  // even length
     std::vector<u8> r(len, 0);
@@ -56,6 +61,7 @@ inline std::vector<u8> dir_record(u32 lba, u32 size, bool dir, std::string_view 
     return r;
 }
 
+// Writes `value` as a little-endian 32-bit word at byte `at` of `img`.
 template <typename T>
 inline void put32(std::vector<u8>& img, std::size_t at, T value) {
     const s32 v = static_cast<s32>(value);
@@ -73,19 +79,24 @@ inline std::vector<u8> make_iso(
 ) {
     std::vector<std::string> dirs;
 
+    // The directories the paths name, each once, in the order first seen.
     for (const IsoFile& f : files) {
+        // Only a path with a slash names a directory.
         if (const auto slash = f.path.find('/'); slash != std::string::npos) {
             const std::string d = f.path.substr(0, slash);
 
+            // A directory already listed is not added again.
             if (std::find(dirs.begin(), dirs.end(), d) == dirs.end()) {
                 dirs.push_back(d);
             }
         }
     }
 
+    // The files start after the root (sector 20) and one sector per subdirectory.
     std::size_t next = 21 + dirs.size();
     std::vector<std::size_t> lba;
 
+    // Each file takes whole sectors, an empty one still one.
     for (const IsoFile& f : files) {
         lba.push_back(next);
         next += std::max<std::size_t>(1, (f.bytes.size() + kSs - 1) / kSs);
@@ -93,6 +104,8 @@ inline std::vector<u8> make_iso(
 
     sectors = std::max(sectors, next);
     std::vector<u8> img(sectors * kSs, 0);
+    // The primary volume descriptor at sector 16: its type, id, version, system and volume ids,
+    // size and block size, then the root's record at 156 (documented: ECMA-119).
     u8* pvd = img.data() + 16 * kSs;
 
     pvd[0] = 1;
@@ -108,25 +121,31 @@ inline std::vector<u8> make_iso(
 
     std::memcpy(pvd + 156, root.data(), 34);
 
+    // Writes the directory `prefix` (the root when empty) at `sector`; called below for each.
     auto write_dir = [&](std::size_t sector, std::size_t parent, const std::string& prefix) {
         std::vector<u8> d;
+        // Appends the record `r` to the directory; called for each entry.
         auto add = [&](const std::vector<u8>& r) {
             d.insert(d.end(), r.begin(), r.end());
         };
         add(dir_record(static_cast<u32>(sector), kSs, true, std::string_view("\0", 1)));
         add(dir_record(static_cast<u32>(parent), kSs, true, std::string_view("\1", 1)));
 
+        // Only the root lists the subdirectories.
         if (prefix.empty()) {
+            // One record per subdirectory, at its sector.
             for (std::size_t i = 0; i < dirs.size(); ++i) {
                 add(dir_record(static_cast<u32>(21 + i), kSs, true, dirs[i]));
             }
         }
 
+        // The files whose directory this is.
         for (std::size_t i = 0; i < files.size(); ++i) {
             const std::string& p = files[i].path;
             const auto slash = p.find('/');
             const std::string dir = slash == std::string::npos ? "" : p.substr(0, slash);
 
+            // A file of another directory is listed there.
             if (dir != prefix) {
                 continue;
             }
@@ -142,10 +161,12 @@ inline std::vector<u8> make_iso(
     };
     write_dir(20, 20, "");
 
+    // Each subdirectory, its parent the root.
     for (std::size_t i = 0; i < dirs.size(); ++i) {
         write_dir(21 + i, 20, dirs[i]);
     }
 
+    // Each file's bytes at its first sector.
     for (std::size_t i = 0; i < files.size(); ++i) {
         std::copy(
             files[i].bytes.begin(),
@@ -159,10 +180,12 @@ inline std::vector<u8> make_iso(
 
 // Re-encodes a 2048-byte image as raw 2352-byte mode 2 form 1 sectors.
 inline std::vector<u8> to_raw(const std::vector<u8>& img) {
+    // The sync pattern that opens every raw sector (documented: ECMA-130).
     static constexpr u8 kSync[12] =
         {0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0};
     std::vector<u8> out;
 
+    // Sync, a zero address, mode 2, a zero subheader, then the 2048 bytes of data.
     for (std::size_t s = 0; s + kSs <= img.size(); s += kSs) {
         std::vector<u8> raw(2352, 0xaa);  // EDC/ECC stand-in: must never reach user data
 
@@ -177,10 +200,12 @@ inline std::vector<u8> to_raw(const std::vector<u8>& img) {
     return out;
 }
 
+// Returns the characters of `s` as bytes.
 inline std::vector<u8> bytes_of(std::string_view s) {
     return {s.begin(), s.end()};
 }
 
+// Returns `size` bytes that open with the ELF magic and `tag`, so two fakes can be told apart.
 inline std::vector<u8> fake_elf(std::string_view tag, std::size_t size = 5000) {
     std::vector<u8> e = bytes_of(
         "\x7f"
@@ -194,6 +219,7 @@ inline std::vector<u8> fake_elf(std::string_view tag, std::size_t size = 5000) {
     return e;
 }
 
+// Returns a SYSTEM.CNF that boots `serial` in the video mode `vmode`.
 inline std::vector<u8> system_cnf(std::string_view serial, std::string_view vmode = "NTSC") {
     return bytes_of(
         std::format("BOOT2 = cdrom0:\\{};1\r\nVER = 1.00\r\nVMODE = {}\r\n\r\n", serial, vmode)
@@ -209,10 +235,12 @@ inline std::vector<u8> rac1_disc(std::string_view serial, const std::vector<u8>&
     std::vector<u8> img =
         make_iso(1600, {{"SYSTEM.CNF", system_cnf(serial)}, {serial.data(), elf}});
 
+    // A pattern no two nearby sectors share, so a read from the wrong place shows.
     for (std::size_t i = 1500 * kSs; i < img.size(); ++i) {
         img[i] = static_cast<u8>(std::rotr(static_cast<u32>(i - 1500 * kSs) * 2654435761u, 13));
     }
 
+    // The table of contents and its entries, at the offsets ReRAC's synthetic disc uses.
     const std::size_t toc = 1500 * kSs;
 
     std::fill(
@@ -232,6 +260,7 @@ inline std::vector<u8> rac1_disc(std::string_view serial, const std::vector<u8>&
     put32(img, toc + 0x17f8 + 40 * 8 + 4, 500);
     put32(img, toc + 0x28c8, 1510);  // level table slot 0
     put32(img, toc + 0x28cc, 5);
+    // The level's header: its size, then the gameplay and scene ranges as sector and count.
     const std::size_t h = 1510 * kSs;
 
     std::fill(
@@ -254,10 +283,12 @@ inline std::vector<u8> rac1_disc(std::string_view serial, const std::vector<u8>&
         {0x2bc, 1523},  // scene 0 PAL
     };
 
+    // Each field of the header table above.
     for (const auto& [o, v] : header) {
         put32(img, h + o, v);
     }
 
+    // The gameplay data's own header: the overlay and core_data as offset and size.
     const std::size_t d = 1516 * kSs;
 
     std::fill(

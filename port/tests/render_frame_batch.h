@@ -38,6 +38,7 @@ public:
             return true;
         }
 
+        // An atlas that cannot be made leaves the error from the framebuffer.
         if (!m_atlas.create(width, height * count, error)) {
             return false;
         }
@@ -108,6 +109,7 @@ public:
             return frames;
         }
 
+        // Read top down, the stripes are the snapshots in capture order.
         for (int index = 0; index < m_count; ++index) {
             const auto first =
                 pixels.begin()

@@ -7,7 +7,8 @@
 //
 // Terrain (tfrag): ad-gif fields and GS registers, strips and texture
 // switches, texture spheres, level of detail; the PS2 float model and the
-// lighting pass.
+// lighting pass. The expected values are worked out by hand from the
+// formats in the headers, unless a test says otherwise.
 
 #include "assets/geometry/tfrag.h"
 
@@ -27,10 +28,12 @@ namespace ps2 = openrac::ps2;
 
 namespace {
 
+// Returns the bits of `x`, the form the game's records hold a float in.
 u32 fb(f32 x) {
     return ps2::bits(x);
 }
 
+// Returns one ad-gif record: two data words for the GS register at `address`.
 AdGif gif(s32 lo, s32 hi, u8 address) {
     AdGif g;
 
@@ -41,10 +44,13 @@ AdGif gif(s32 lo, s32 hi, u8 address) {
     return g;
 }
 
+// Returns the five ad-gifs of a tfrag texture: TEX0, TEX1, CLAMP, MIPTBP1 and MIPTBP2 (documented:
+// GS registers 0x06, 0x14, 0x08, 0x34, 0x36).
 TfragAdGifs adgifs(s32 tex, s32 k, s32 mmin, s32 wms, s32 wmt) {
     return {gif(tex, 0, 6), gif(k, mmin, 0x14), gif(wms, wmt, 8), gif(0, 0, 0x34), gif(0, 0, 0x36)};
 }
 
+// Checks the texture index, wraps, filters, LOD K and mip levels read from the ad-gifs.
 void ad_gif_fields() {
     const TfragAdGifs a = adgifs(17, 0xff77, 4, 1, 0);
 
@@ -59,6 +65,8 @@ void ad_gif_fields() {
     CHECK(b.mip_levels(CoreTextureEntry{0, 32, 32, 3, 0x40, 0x20, -1}) == 3);
 }
 
+// Checks the GS registers built for a texture: its blocks moved by the level's base, and the
+// buffer widths of a small texture.
 void gs_registers() {
     // 128 x 64, 4 levels, palette block 0x30, mips 2 and 3 at blocks 0x100 and
     // 0xf8, the level's GS base at block 0x1000.
@@ -94,13 +102,16 @@ void gs_registers() {
     CHECK(((s.tex1 >> 2) & 7) == 2);
 }
 
+// Returns a strip record of x, y and z, its pad zero.
 TfragStrip strip(s8 x, s8 y, s8 z) {
     return {x, y, z, 0};
 }
 
+// Returns the ad-gif of each triangle of the tfrag's LOD 0, in order.
 std::vector<u16> ad_gifs_of(const Tfrag& t) {
     std::vector<u16> out;
 
+    // One entry a triangle.
     for (const TfragTriangle& tri : tfrag_triangles(t, 0)) {
         out.push_back(tri.ad_gif);
     }
@@ -108,8 +119,10 @@ std::vector<u16> ad_gifs_of(const Tfrag& t) {
     return out;
 }
 
+// Returns whether `f` throws an AssetError.
 template <typename F>
 bool throws(F&& f) {
+    // Only an AssetError counts; anything else fails the test by escaping.
     try {
         f();
     } catch (const AssetError&) {
@@ -119,6 +132,7 @@ bool throws(F&& f) {
     return false;
 }
 
+// Checks which ad-gif each strip's triangles use as the strips load and kick textures.
 void strips_switch_textures() {
     Tfrag t;
 
@@ -133,6 +147,7 @@ void strips_switch_textures() {
          strip(-125, 0, 0),
          strip(0, 0, 0)};
 
+    // Five strips of 3 vertices, each vertex its own index.
     for (u8 i = 0; i < 15; ++i) {
         t.lod[0].indices.push_back(i);
     }
@@ -148,6 +163,7 @@ void strips_switch_textures() {
     CHECK(throws([&] { tfrag_triangles(t, 0); }));
 }
 
+// Checks that a texture sphere's w word packs its radius, paging distance and texture index.
 void texture_spheres() {
     Tfrag t;
 
@@ -158,6 +174,8 @@ void texture_spheres() {
     CHECK((s[0] == TfragTextureSphere{{1, 2, 3}, 0x0c00, 0xff, 0x2a}));
 }
 
+// Checks the LOD distances and thresholds of a block, the draw mode at each distance, and the
+// morph weights.
 void level_of_detail() {
     TfragBlockHeader bh;
 
@@ -171,6 +189,7 @@ void level_of_detail() {
     Tfrag t;
 
     t.header.bsphere = {0, 0, 0, 4096};
+    // Returns the draw mode at `d` units of 1024.
     auto mode = [&](f32 d) {
         return t.draw_mode(d * 1024.0f, th);
     };
@@ -194,9 +213,11 @@ void level_of_detail() {
     CHECK(tfrag_collapse_distance(TfragMorphTier::Lod0, d) == 48.0f);
 }
 
+// Checks the morph parents and LOD links of each vertex info.
 void lod_links() {
     // Positions 0..3 common, 3..5 LOD-01, 5 LOD-0. Vertex infos 0..3 common,
     // 3..5 LOD-01 morphing + 5 extra, 6 LOD-0 morphing + 7 extra.
+    // Returns a vertex info of second parent `p2` and own position `own`, both stored doubled.
     auto vi = [](s16 p2, s16 own) {
         return TfragVertexInfo{0, 0, static_cast<s16>(p2 * 2), static_cast<s16>(own * 2)};
     };
@@ -229,6 +250,8 @@ void lod_links() {
     CHECK(!t.lod_link(8));
 }
 
+// Checks the PS2 float model: the adder's dropped bits, truncated products, square root, division,
+// fixed point and the clamp at the largest float.
 void ps2_arithmetic() {
     CHECK(
         ps2::add(fb(65536.0f), fb(0.5f / 128.0f * 1.999f)) == fb(65536.0f)
@@ -249,15 +272,18 @@ void ps2_arithmetic() {
     CHECK(ps2::mul(fb(1e30f), fb(1e30f)) == ps2::kMax);
 }
 
+// Returns a normal table of 256 angles round the circle, exact at three quarter turns.
 NormalTable test_table() {
     NormalTable t;
 
+    // Entry i is the angle i / 256 of a turn.
     for (std::size_t i = 0; i < 256; ++i) {
         const double a = static_cast<double>(i) * 2 * std::numbers::pi / 256.0;
 
         t.entries[i] = {fb(static_cast<f32>(std::cos(a))), fb(static_cast<f32>(std::sin(a)))};
     }
 
+    // The quarter turns the tests use, exact.
     t.entries[0] = {fb(1.0f), 0};
     t.entries[64] = {0, fb(1.0f)};
     t.entries[192] = {0, fb(-1.0f)};
@@ -265,6 +291,7 @@ NormalTable test_table() {
     return t;
 }
 
+// Checks the stored normals of three directions and the unpack of a 5-bit colour.
 void normals() {
     const NormalTable t = test_table();
     // Elevation 64 = straight up: the stored normal is its negation.
@@ -280,6 +307,7 @@ void normals() {
     CHECK((pext5(0x8000 | 31 | 16 << 5 | 1 << 10) == std::array<u8, 4>{248, 128, 8, 128}));
 }
 
+// Checks a vertex lit by one light set: facing up, facing sideways, saturated, and cross-faded.
 void one_light() {
     const NormalTable t = test_table();
     LightBank bank;
@@ -306,6 +334,7 @@ void one_light() {
     CHECK((light_tfrag_vertex(bank, t, blend) == std::array<u8, 4>{104, 80, 72, 128}));
 }
 
+// Checks a point light within its radius and one out of reach.
 void point_light() {
     const PointLight pl{{1, 1, 1, 0}, {0, 0, 8, 16}};
     const ps2::V4 up = {0, 0, fb(-1.0f), 0};
@@ -750,6 +779,7 @@ void test_point_lights_refine_the_tfrag() {
 
 }  // namespace
 
+// Runs each check and reports the failures to CTest.
 int main() {
     ad_gif_fields();
     gs_registers();

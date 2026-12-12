@@ -1327,6 +1327,7 @@ void test_quantiser_matrices() {
 
 }  // namespace
 
+// Runs each pinned check of the MPEG-2 decoder.
 int main() {
     test_frame_rates();
     test_sequence_header_fields();

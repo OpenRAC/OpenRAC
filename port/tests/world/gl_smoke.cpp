@@ -21,10 +21,12 @@
 
 using namespace openrac::renderer;
 
+// Opens a GL context, loads empty tfrag and tie data, renders one frame and checks GL's error.
 int main() {
     openrac::test::GlContext context;
     std::string why;
 
+    // Without a context nothing can be drawn, so the test is skipped.
     if (!context.open(why)) {
         std::printf("skipped: %s\n", why.c_str());
         return openrac::test::kSkip;
@@ -32,6 +34,7 @@ int main() {
 
     std::string missing;
 
+    // A driver without the world's GL calls cannot run it, so the test is skipped.
     if (!world::gl::load(openrac::platform::Window::gl_loader(), missing)) {
         std::printf("skipped: world GL functions missing: %s\n", missing.c_str());
         return openrac::test::kSkip;
@@ -50,6 +53,7 @@ int main() {
     world::TfragRenderer tfrag(shared);
     world::TieRenderer tie(shared);
 
+    // Without the renderers there is nothing to draw, so the failure ends the test.
     if (!tfrag.init(state, error) || !tie.init(state, error)) {
         std::fprintf(stderr, "init: %s\n", error.c_str());
         CHECK(false);

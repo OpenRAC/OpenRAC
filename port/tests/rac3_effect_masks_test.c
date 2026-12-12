@@ -20,6 +20,7 @@
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 
+/* Prints the line of a failed check and ends the test with 1. */
 #define CHECK(c)                                                                                   \
     do {                                                                                           \
         if (!(c)) {                                                                                \
@@ -47,11 +48,14 @@
 #define MASK_ALPHA 0x800000004Aull
 #define LINEAR 0xFF9000000260ull
 
+/* The GS's TEST_1 register, and where the hand-built strip's positions, texture coordinates and
+ * colours sit. */
 #define TEST_1 0x47
 #define STRIP_POS 0x00220000u
 #define STRIP_ST 0x00221000u
 #define STRIP_COL 0x00222000u
 
+/* The test's guest memory, 4 MiB. */
 uint8_t* openrac_guest_base;
 
 /* What reached the window: native materials, older quads, their markers and anchors. */
@@ -69,38 +73,46 @@ static uint64_t s_test;
 static int s_quads_per_frame;
 static const char* s_skip_after_first;
 
+/* The draw callback running now, as render.c notes it. */
 gaddr rac3_draw_owner;
 gaddr rac3_draw_callback;
 unsigned rac3_draw_ordinal;
 
+/* Returns `address`: the level's data is not moved. */
 gaddr openrac_relocate_level_data(int from, gaddr address) {
     (void)from;
     return address;
 }
 
+/* Gives OPENRAC_UI_SKIP the value the test set, and no other variable. */
 const char* openrac_env_string(const char* name) {
     return strcmp(name, "OPENRAC_UI_SKIP") == 0 ? s_skip : NULL;
 }
 
+/* Keeps the native material quad and counts it. */
 int openrac_game_material_effect_quad(const openrac_game_material_quad* quad) {
     s_material = *quad;
     ++s_materials;
     return 1;
 }
 
+/* Keeps the older quad and counts it. */
 void openrac_game_effect_quad(const openrac_game_quad* quad) {
     s_quad = *quad;
     ++s_quads;
 }
 
+/* Returns the older quad's marker, 5. */
 uint32_t openrac_game_effect_quad_marker(void) {
     return 0x5u;
 }
 
+/* Keeps the list place a marker is anchored at. */
 void openrac_frame_anchor(gaddr list_cursor) {
     s_anchor = list_cursor;
 }
 
+/* Counts the markers of the older quads. */
 void openrac_frame_effect_quad(uint32_t marker) {
     s_marked += marker == 0x5u;
 }
@@ -135,6 +147,7 @@ static void draw_mask(int own_test) {
 
     memset(r, 0, 0x90);
 
+    /* The four corners of a unit square, grey and half bright. */
     for (int k = 0; k < 4; ++k) {
         float corner[4] = {(float)(k & 1), (float)(k >> 1), 0.0f, 1.0f};
 
@@ -149,6 +162,7 @@ static void draw_mask(int own_test) {
     memcpy(r + 0x80, &tex1, 8);
     memcpy(r + 0x88, &alpha, 8);
 
+    /* The first quad of a callback sets its own TEST_1. */
     if (own_test) {
         func_L01_004C5B90(TEST_1, s_test);
     }
@@ -162,18 +176,22 @@ void func_003A7EF8__game(gaddr a0) {
     (void)a0;
 }
 
+/* Another game body the host C reaches that the test does not run: nothing here. */
 void func_003A6B90__game(gaddr a0) {
     (void)a0;
 }
 
+/* Another game body the host C reaches that the test does not run: nothing here. */
 void func_L01_004AD768__game(gaddr a0) {
     (void)a0;
 }
 
+/* Another game body the host C reaches that the test does not run: nothing here. */
 void func_L01_004B04D8__game(gaddr a0) {
     (void)a0;
 }
 
+/* Another game body the host C reaches that the test does not run: nothing here. */
 void func_003D98C0__game(gaddr a0, int a1, int a2, int a3, float a4, float a5, float a6) {
     (void)a0;
     (void)a1;
@@ -184,6 +202,7 @@ void func_003D98C0__game(gaddr a0, int a1, int a2, int a3, float a4, float a5, f
     (void)a6;
 }
 
+/* The multiplayer maps' image upload body: nothing here. */
 int mp_func_00285660__game(
     int data, int address, int format, int log2_width, int log2_height, int now
 ) {
@@ -209,15 +228,19 @@ int mp_func_00285660__game(
 #include "../game/rac3-pal/host/mp_maps.h"
 #undef MP_MAP_HUD
 
+/* Map 39's SendImage body, which the generated header leaves out: nothing here. */
 int mp_func_L39_0059D6B0__game(int a0, int a1, int a2, int a3, int a4, int a5) {
     (void)a0, (void)a1, (void)a2, (void)a3, (void)a4, (void)a5;
     return 0;
 }
 
+/* The console's 32 MiB arena. */
 uint32_t openrac_guest_ram_size = 0x02000000u;
 
+/* Forgets the kept images: none here. */
 void openrac_game_images_forget(void) {}
 
+/* No load is running. */
 gaddr rac3_loading_state(void) {
     return 0;
 }
@@ -226,21 +249,26 @@ gaddr rac3_loading_state(void) {
 void func_L01_00408AAC(int count, int positions, int colours, int uvs, int flag);
 void func_L01_00407588(void);
 
+/* The game's strip routine: appends its 16 bytes and counts the run. */
 void func_L01_00408AAC__game(int count, int positions, int colours, int uvs, int flag) {
     (void)count, (void)positions, (void)colours, (void)uvs, (void)flag;
     GREF(gaddr, LIST_POINTER) += 16;
     ++s_game_strips;
 }
 
+/* The game's strip setup: appends its 32 bytes. */
 void func_L01_00407588__game(void) {
     GREF(gaddr, LIST_POINTER) += 32;
 }
 
+/* The window draws natively. */
 int openrac_frame_native(void) {
     return 1;
 }
 
+/* Keeps and counts the strip, unless the test has the window refuse it. */
 int openrac_frame_strip(const openrac_frame_strip_desc* strip) {
+    /* The test asks for the game's routine to run. */
     if (s_strip_refused) {
         return 0;
     }
@@ -261,6 +289,7 @@ static void draw_strip(void) {
     func_L01_004C5B90(0x47, 0x5360Bull);
     func_L01_00407588();
 
+    /* Four vertices along x, their texture coordinates along s. */
     for (int k = 0; k < 4; ++k) {
         const float pos[3] = {(float)k, 1.0f, 2.0f};
         const float st[2] = {0.25f * (float)k, 0.5f};
@@ -279,9 +308,11 @@ static void draw_strip(void) {
 static uint64_t s_flash_alpha;
 static int s_flash_gap, s_flash_blend;
 
+/* Draws the flash's callback with the test's ALPHA_1 and gap, and keeps the blend it gets. */
 static void draw_flash(void) {
     func_L01_004C5B90(0x42, s_flash_alpha);
 
+    /* Bytes the capture did not see. */
     if (s_flash_gap) {
         GREF(gaddr, LIST_POINTER) += 16;
     }
@@ -289,20 +320,24 @@ static void draw_flash(void) {
     s_flash_blend = rac3_flat_box_blend();
 }
 
+/* The game's DrawFrame (the test's): the frame's first packet, then the scene the test set. */
 void func_L01_00403440__game(int view) {
     (void)view;
     GREF(gaddr, LIST_POINTER) += 0x130;
 
+    /* A flash scene. */
     if (s_flash_alpha != 0) {
         draw_flash();
         return;
     }
 
+    /* A strip scene. */
     if (s_strip_scene) {
         draw_strip();
         return;
     }
 
+    /* Otherwise the masks, the first with its own TEST_1. */
     for (int i = 0; i < s_quads_per_frame; ++i) {
         draw_mask(i == 0);
 
@@ -315,22 +350,27 @@ void func_L01_00403440__game(int view) {
 
 /* What the host C reaches that this test does not run: the other renderers' window calls and the
  * other getters' game bodies. */
+/* Draws the world: nothing here. */
 void openrac_frame_world(unsigned layers) {
     (void)layers;
 }
 
+/* Draws the world's mobys: nothing here. */
 void openrac_frame_world_mobys(void) {}
 
+/* Draws a list of mobys: none drawn here. */
 int openrac_frame_mobys(gaddr list, int count) {
     (void)list;
     (void)count;
     return 0;
 }
 
+/* Draws the game's layers: nothing here. */
 void openrac_game_draw(unsigned layers) {
     (void)layers;
 }
 
+/* Every fix is off. */
 const unsigned char* openrac_game_fix(const char* key) {
     static const unsigned char off = 0;
 
@@ -338,16 +378,19 @@ const unsigned char* openrac_game_fix(const char* key) {
     return &off;
 }
 
+/* Keeps an image: nothing kept here. */
 void openrac_game_image_keep(gaddr data, uint32_t bytes) {
     (void)data;
     (void)bytes;
 }
 
+/* Notes a moby's chain: nothing here. */
 void openrac_game_moby_chain(gaddr moby, gaddr marks) {
     (void)moby;
     (void)marks;
 }
 
+/* Draws a particle: nothing here. */
 void openrac_game_particle(
     const uint8_t* record, uint32_t pixels, uint32_t clut, int log2_side, uint32_t id
 ) {
@@ -358,33 +401,40 @@ void openrac_game_particle(
     (void)id;
 }
 
+/* The picture is not widened. */
 float openrac_game_picture_wider(void) {
     return 1.0f;
 }
 
+/* Draws a sky shell: nothing here. */
 void openrac_game_sky_shell(int shell, const float* matrix) {
     (void)shell;
     (void)matrix;
 }
 
+/* The view is fully open. */
 float openrac_game_view_opened(void) {
     return 1.0f;
 }
 
+/* Sets the world's view: nothing here. */
 void openrac_game_world_view(void) {}
 
+/* One of the game's image uploads the host C wraps: nothing here. */
 void func_00397D60__game(
     int data, int address, int format, int log2_width, int log2_height, int now
 ) {
     (void)data, (void)address, (void)format, (void)log2_width, (void)log2_height, (void)now;
 }
 
+/* Another game body the host C reaches that the test does not run: nothing here. */
 void func_00397980__frontbin__game(
     int data, int address, int format, int log2_width, int log2_height, int now
 ) {
     (void)data, (void)address, (void)format, (void)log2_width, (void)log2_height, (void)now;
 }
 
+/* Another game body the host C reaches that the test does not run: nothing here. */
 int func_L01_004215C0__game(
     int data, int address, int format, int log2_width, int log2_height, int now
 ) {
@@ -392,34 +442,42 @@ int func_L01_004215C0__game(
     return 0;
 }
 
+/* The other getters' game bodies give back their argument. */
 unsigned long long func_00396E18__game(int n) {
     return (unsigned long long)n;
 }
 
+/* Another game body the host C reaches that the test does not run: nothing here. */
 unsigned long long func_00396A38__frontbin__game(int n) {
     return (unsigned long long)n;
 }
 
+/* Another game body the host C reaches that the test does not run: nothing here. */
 unsigned long long func_L01_00420080__game(int n) {
     return (unsigned long long)n;
 }
 
+/* Another game body the host C reaches that the test does not run: nothing here. */
 long long func_00389978__game(int n) {
     return n;
 }
 
+/* Another game body the host C reaches that the test does not run: nothing here. */
 long long func_00389598__frontbin__game(int n) {
     return n;
 }
 
+/* Another game body the host C reaches that the test does not run: nothing here. */
 unsigned long long func_0039B088__game(int header) {
     return (unsigned long long)header;
 }
 
+/* Another game body the host C reaches that the test does not run: nothing here. */
 long long func_0039ACA8__frontbin__game(gaddr header) {
     return (long long)header;
 }
 
+/* Another game body the host C reaches that the test does not run: nothing here. */
 unsigned long long func_L01_0042D898__game(int header) {
     return (unsigned long long)header;
 }
@@ -437,6 +495,7 @@ static void frame(uint64_t test, int quads, const char* skip, const char* later)
     func_L01_00403440(0);
 }
 
+/* Builds Veldin's effect table and runs DrawFrame with each switch, strip and flash. */
 int main(void) {
     openrac_guest_base = calloc(1, 0x00400000u);
     CHECK(openrac_guest_base != NULL);
@@ -532,8 +591,8 @@ int main(void) {
     s_strip_refused = 0;
 
     const struct {
-        uint64_t alpha;
-        int gap, blend;
+        uint64_t alpha; /* The flash's ALPHA_1. */
+        int gap, blend; /* Whether a gap is appended, and the blend expected. */
     } flashes[] = {
         {0x48, 0, OPENRAC_BLEND_ADD},
         {0x42, 0, OPENRAC_BLEND_SUBTRACT},
@@ -544,6 +603,7 @@ int main(void) {
         {0x48, 1, -1},
     };
 
+    /* Each flash in its own frame. */
     for (size_t i = 0; i < sizeof flashes / sizeof flashes[0]; ++i) {
         s_flash_alpha = flashes[i].alpha;
         s_flash_gap = flashes[i].gap;

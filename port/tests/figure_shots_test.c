@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+/* Stops the program with the line and the condition when the condition is false. */
 #define CHECK(c)                                                                                   \
     do {                                                                                           \
         if (!(c)) {                                                                                \
@@ -40,43 +41,55 @@ enum {
     TARGET_KEY = 21
 };
 
+/* The guest's memory, and its stack pointer for GFRAME. */
 uint8_t* openrac_guest_base;
 gaddr openrac_guest_sp = STACK;
+/* No relocation: the guest's addresses are the host's offsets. */
 gaddr openrac_relocate_low = 0, openrac_relocate_high = 0;
 
+/* Takes `size` bytes off the guest stack, kept 16-byte aligned, and returns their address. */
 gaddr openrac_guest_frame(uint32_t size) {
     openrac_guest_sp -= (size + 15u) & ~15u;
     return openrac_guest_sp;
 }
 
+/* Returns the address as it is, since nothing is relocated here. */
 gaddr openrac_relocate_data(gaddr a) {
     return a;
 }
 
+/* Returns the address as it is, for any level. */
 gaddr openrac_relocate_level_data(int from, gaddr a) {
     (void)from;
     return a;
 }
 
+/* The next moby make_moby hands out. */
 static gaddr next_moby;
+/* The stand-ins' answers, and counts of the game calls each one saw. */
 static int level_on = 1, class_ready = 1, game_calls, figure_gone, updating;
 static int flames, sparks, bursts, drops, track_mobys;
+/* What the last spawn was given, for the checks. */
 static gaddr last_owner, last_target;
 static float last_args[5];
 static float placed[3];
 
+/* Returns whether a level runs; a test turns it off. */
 int rac1_level_running(void) {
     return level_on;
 }
 
+/* Returns a fixed moby generation, so no shot looks stale. */
 uint32_t rac1_moby_generation(void) {
     return 5;
 }
 
+/* Returns 0: the items' debug log stays off. */
 int rac1_figure_items_debug(void) {
     return 0;
 }
 
+/* Returns whether `moby` is one of the two figures and they have not gone. */
 int rac1_figure_alive(gaddr moby) {
     return !figure_gone && (moby == FIGURE || moby == OTHER_FIGURE);
 }
@@ -86,27 +99,33 @@ void rac1_coll_line_also_ignore(gaddr moby) {
     (void)moby;
 }
 
+/* Returns the moby the test says is updating. */
 gaddr rac1_updating_moby(void) {
     return (gaddr)updating;
 }
 
+/* Returns the key of the one target moby, -1 for any other. */
 int32_t rac1_world_moby_key(gaddr moby) {
     return moby == TARGET ? TARGET_KEY : -1;
 }
 
+/* Returns the target's slot for its key, -1 for any other. */
 int32_t rac1_world_moby_slot(int32_t key) {
     return key == TARGET_KEY ? 7 : -1;
 }
 
+/* Returns the target moby for its slot, 0 for any other. */
 gaddr rac1_world_moby_at(int32_t slot) {
     return slot == 7 ? TARGET : 0;
 }
 
+/* Returns whether the class can be had, as the test sets it. */
 int rac1_figure_class_ready(int32_t oclass) {
     (void)oclass;
     return class_ready;
 }
 
+/* Makes the next moby of `oclass`, alive, with its pvars and the scale the game gives it. */
 static gaddr make_moby(int32_t oclass) {
     const gaddr m = next_moby;
 
@@ -119,17 +138,20 @@ static gaddr make_moby(int32_t oclass) {
     return m;
 }
 
+/* Makes a moby for a track and counts it. */
 gaddr rac1_figure_track_moby(gaddr figure, int32_t oclass) {
     (void)figure;
     ++track_mobys;
     return make_moby(oclass);
 }
 
+/* Notes where the track's moby was put. */
 void rac1_figure_track_moby_place(gaddr moby, const float* position) {
     (void)moby;
     memcpy(placed, position, sizeof placed);
 }
 
+/* Frees the track's moby and counts it. */
 void rac1_figure_track_moby_drop(gaddr moby, int32_t oclass) {
     (void)oclass;
     GREF(uint8_t, moby + MOBY_STATE) = 0xFE;
@@ -137,6 +159,7 @@ void rac1_figure_track_moby_drop(gaddr moby, int32_t oclass) {
 }
 
 /* The game's spawns: each a moby of its class, with its owner where the game puts it. */
+/* Makes a moby of `oclass` with `owner` at `at` in its pvars, where the game keeps it. */
 static gaddr spawned(int32_t oclass, gaddr owner, unsigned at) {
     const gaddr m = make_moby(oclass);
 
@@ -145,6 +168,7 @@ static gaddr spawned(int32_t oclass, gaddr owner, unsigned at) {
     return m;
 }
 
+/* The Blaster's spawn (spawn_homing_shot): counts the call and notes the target. */
 gaddr func_L00_002CC3C0__game(gaddr o, gaddr p, gaddr t, float a, float b, float c, float d) {
     (void)p, (void)a, (void)b, (void)c, (void)d;
     ++game_calls;
@@ -152,23 +176,27 @@ gaddr func_L00_002CC3C0__game(gaddr o, gaddr p, gaddr t, float a, float b, float
     return spawned(CLASS_HOMING_SHOT, o, 0x20u);
 }
 
+/* The Bomb Glove's spawn (spawn_bomb): counts the call. */
 gaddr func_L00_002AE110(int o, gaddr p) {
     (void)p;
     ++game_calls;
     return spawned(CLASS_BOMB, (gaddr)o, 0x50u);
 }
 
+/* The Bomb Glove's launch (launch_bomb): sets the bomb's velocity. */
 void func_L00_002AE278__game(gaddr pos, gaddr bomb, gaddr velocity) {
     /* launch_bomb adds this hero's motion. */
     const gaddr pvars = GREF(gaddr, bomb + MOBY_PVARS);
 
     (void)pos;
 
+    /* Each axis gets the hero's motion, here 100. */
     for (unsigned c = 0; c < 3; ++c) {
         GREF(float, pvars + 4u * c) = GREF(float, velocity + 4u * c) + 100.0f;
     }
 }
 
+/* The Devastator's spawn (spawn_devastator_missile): notes the target and the angles. */
 gaddr func_L00_002B0F58__game(
     gaddr o, gaddr p, gaddr t, float a, float b, float h, float c, float d
 ) {
@@ -180,6 +208,7 @@ gaddr func_L00_002B0F58__game(
     return spawned(CLASS_MISSILE, o, 0x10u);
 }
 
+/* The R.Y.N.O.'s spawn (spawn_ryno_rocket): notes the target and the angles. */
 gaddr func_L00_002CE390__game(int o, gaddr p, gaddr t, float h, float a, float b) {
     (void)p;
     ++game_calls;
@@ -189,57 +218,68 @@ gaddr func_L00_002CE390__game(int o, gaddr p, gaddr t, float h, float a, float b
     return spawned(CLASS_RYNO_ROCKET, (gaddr)o, 0x20u);
 }
 
+/* The Glove of Doom's release: counts the call. */
 void func_L00_002C96D0__game(gaddr pos, gaddr moby, gaddr velocity) {
     (void)pos, (void)moby, (void)velocity;
     ++game_calls;
 }
 
+/* The Mine Glove's release: counts the call. */
 void func_L00_002AB2A8__game(gaddr pos, gaddr moby, gaddr velocity) {
     (void)pos, (void)moby, (void)velocity;
     ++game_calls;
 }
 
+/* The Decoy Glove's release: counts the call. */
 void func_L00_002C4B90__game(gaddr pos, gaddr moby, gaddr velocity) {
     (void)pos, (void)moby, (void)velocity;
     ++game_calls;
 }
 
+/* The Glove of Doom's spawn: counts the call. */
 gaddr func_L00_002C9578(int o, gaddr p, gaddr v) {
     (void)p, (void)v;
     ++game_calls;
     return spawned(CLASS_DOOM_THROWN, (gaddr)o, 0x30u);
 }
 
+/* The Mine Glove's spawn: counts the call. */
 gaddr func_L00_002AB170(int o, gaddr p) {
     (void)p;
     ++game_calls;
     return spawned(CLASS_MINE, (gaddr)o, 0x30u);
 }
 
+/* The Decoy Glove's spawn: counts the call. */
 gaddr func_L00_002C48C8(int o, gaddr p, gaddr v) {
     (void)p, (void)v;
     ++game_calls;
     return spawned(CLASS_DECOY, (gaddr)o, 0x40u);
 }
 
+/* The Pyrocitor's flame particle: counts it. */
 gaddr func_L00_0026C0D0(gaddr p, gaddr v, unsigned char flags, float size) {
     (void)p, (void)v, (void)flags, (void)size;
     ++flames;
     return 0;
 }
 
+/* The Tesla Claw's spark: counts it. */
 void func_L00_0026E438(gaddr p, gaddr v, int flag) {
     (void)p, (void)v, (void)flag;
     ++sparks;
 }
 
+/* The Visibomb's burst: counts it. */
 void func_L00_002B6FF0(gaddr moby, int flag) {
     (void)moby, (void)flag;
     ++bursts;
 }
 
+/* How many radial messages were sent. */
 static int radial;
 
+/* The game's radial message (SendRadialMessageToMobys): counts it. */
 void func_L00_0025BA50__game(
     gaddr a, gaddr b, gaddr c, int d, gaddr e, int f, int g, int h, float i, float j, float k
 ) {
@@ -248,12 +288,14 @@ void func_L00_0025BA50__game(
     ++radial;
 }
 
+/* Writes three floats at `at` in guest memory. */
 static void set_vector(gaddr at, float x, float y, float z) {
     GREF(float, at) = x;
     GREF(float, at + 4u) = y;
     GREF(float, at + 8u) = z;
 }
 
+/* Clears the mobys, the shots and the counts, and sets up the hero, his hand and a free pool. */
 static void reset(void) {
     memset(openrac_guest_base + MOBYS, 0, RAM - MOBYS);
     memset(shots, 0, sizeof shots);
@@ -284,6 +326,7 @@ static void reset(void) {
     GREF(gaddr, MOBY_END) = SPAWNED;
     GREF(gaddr, MOBY_PERM_END) = SPAWNED + POOL * MOBY_STRIDE;
 
+    /* Every slot of the pool starts free. */
     for (uint32_t i = 0; i < POOL; ++i) {
         GREF(uint8_t, SPAWNED + i * MOBY_STRIDE + MOBY_STATE) = 0xFE;
     }
@@ -291,6 +334,7 @@ static void reset(void) {
     GREF(uint8_t, TARGET + MOBY_STATE) = 1;
 }
 
+/* Takes the one shot the hero has noted and checks there is exactly one. */
 static openrac_game_shot2 take_one(void) {
     openrac_game_shot2 s;
 
@@ -298,6 +342,8 @@ static openrac_game_shot2 take_one(void) {
     return s;
 }
 
+/* Checks that the hero's Devastator shot keeps its target, and a figure's is made by the same
+ * call. */
 static void test_the_hero_s_devastator_goes_with_its_target(void) {
     reset();
     GFRAME(v, 16);
@@ -324,6 +370,7 @@ static void test_the_hero_s_devastator_goes_with_its_target(void) {
     CHECK(GREF(float, v) == 1.0f); /* the caller's stack is not this frame */
 }
 
+/* Checks that a shot whose target has gone is made with no target. */
 static void test_a_target_gone_flies_on_its_heading(void) {
     reset();
     openrac_game_shot2 s;
@@ -335,6 +382,8 @@ static void test_a_target_gone_flies_on_its_heading(void) {
     CHECK(last_target == 0);
 }
 
+/* Checks that a Blaster shot homes on the target the shooter's did; the old interface's has
+ * none. */
 static void test_the_blaster_homes_as_the_shooter_s(void) {
     reset();
     GFRAME(v, 16);
@@ -355,6 +404,7 @@ static void test_the_blaster_homes_as_the_shooter_s(void) {
     CHECK(last_target == 0);
 }
 
+/* Checks that each glove's throw is made in the state past being held, where the hero's went. */
 static void test_a_glove_s_throw_is_past_its_held_state(void) {
     struct {
         int32_t item;
@@ -368,6 +418,7 @@ static void test_a_glove_s_throw_is_past_its_held_state(void) {
         {ITEM_DECOY_GLOVE, func_L00_002C4B90, CLASS_DECOY, DECOY_VELOCITY, 2},
     };
 
+    /* Each glove, from a clean start. */
     for (size_t i = 0; i < sizeof gloves / sizeof gloves[0]; ++i) {
         reset();
         /* What the hero's release left. */
@@ -393,6 +444,7 @@ static void test_a_glove_s_throw_is_past_its_held_state(void) {
 
         CHECK(GREF(float, made_pvars + gloves[i].velocity) == 0.5f);
 
+        /* Only the mine keeps its timer and full scale. */
         if (gloves[i].item == ITEM_MINE_GLOVE) {
             CHECK(GREF(int16_t, made_pvars + MINE_TIMER) == 120);
             CHECK(GREF(float, made + MOBY_SCALE) == 1.0f);
@@ -400,6 +452,7 @@ static void test_a_glove_s_throw_is_past_its_held_state(void) {
     }
 }
 
+/* Checks that a bomb starts where the shooter's started and with its velocity. */
 static void test_a_bomb_goes_as_the_shooter_s_went(void) {
     reset();
     openrac_game_shot2 s;
@@ -415,6 +468,8 @@ static void test_a_bomb_goes_as_the_shooter_s_went(void) {
     CHECK(shot_count == 0);
 }
 
+/* Checks that what a figure fires sends no radial message, and that the hero's own and other mobys
+ * do. */
 static void test_a_figure_s_shot_hits_nothing(void) {
     static const int items[] = {
         ITEM_BLASTER,
@@ -426,6 +481,7 @@ static void test_a_figure_s_shot_hits_nothing(void) {
         ITEM_DECOY_GLOVE,
     };
 
+    /* Each item a figure can fire. */
     for (size_t i = 0; i < sizeof items / sizeof items[0]; ++i) {
         reset();
         openrac_game_shot2 s;
@@ -459,6 +515,7 @@ static void test_a_figure_s_shot_hits_nothing(void) {
     CHECK(!rac1_figure_owned(crate));
 }
 
+/* Checks each reason a figure's shot is refused, and that nothing is made then. */
 static void test_refused_with_nothing_made(void) {
     openrac_game_shot2 s;
 
@@ -473,6 +530,7 @@ static void test_refused_with_nothing_made(void) {
     reset();
     clear_shot(&s, ITEM_DEVASTATOR);
 
+    /* Fill the pool until fewer slots than the game keeps spare are left. */
     for (uint32_t i = 0; i < POOL - (SPARE_LEFT - 1); ++i) {
         GREF(uint8_t, SPAWNED + i * MOBY_STRIDE + MOBY_STATE) = 1;
     }
@@ -507,6 +565,7 @@ static void test_refused_with_nothing_made(void) {
     CHECK(game_calls == 0 && flames == 0);
 }
 
+/* Checks the Pyrocitor's start, moves and stop, shown as flame from the figure's hand. */
 static void test_the_pyrocitor_is_a_track(void) {
     reset();
     openrac_game_shot2 out[4];
@@ -533,6 +592,7 @@ static void test_the_pyrocitor_is_a_track(void) {
     /* A MOVE each 6 ticks. */
     int moves = 0;
 
+    /* Twelve ticks, two moves. */
     for (int i = 0; i < 12; ++i) {
         moves += rac1_hero_shots2(out, 4);
     }
@@ -552,6 +612,7 @@ static void test_the_pyrocitor_is_a_track(void) {
     CHECK(rac1_hero_shots2(out, 4) == 0);
 }
 
+/* Checks that a track whose stop never comes ends after a quiet spell. */
 static void test_a_track_whose_stop_is_lost_ends(void) {
     reset();
     openrac_game_shot2 s;
@@ -561,6 +622,7 @@ static void test_a_track_whose_stop_is_lost_ends(void) {
     s.velocity[0] = 8.0f;
     CHECK(rac1_figure_shot2(FIGURE, &s));
 
+    /* As long as the quiet spell, the track lives on. */
     for (uint32_t i = 0; i < SHOT_TRACK_SILENCE; ++i) {
         rac1_figure_shots_tick();
     }
@@ -576,6 +638,7 @@ static void test_a_track_whose_stop_is_lost_ends(void) {
     CHECK(sparks == was);
 }
 
+/* Checks the Tesla Claw's line, from the hand to the tip. */
 static void test_the_tesla_claw_s_line(void) {
     reset();
     openrac_game_shot2 out[4];
@@ -590,6 +653,7 @@ static void test_the_tesla_claw_s_line(void) {
     );
 }
 
+/* Checks that the Morph-o-Ray is noted only while its timer runs. */
 static void test_the_morph_o_ray_while_its_timer_runs(void) {
     reset();
     openrac_game_shot2 out[4];
@@ -602,6 +666,7 @@ static void test_the_morph_o_ray_while_its_timer_runs(void) {
     CHECK(out[0].velocity[0] == BEAM_REACH);
 }
 
+/* Checks the Visibomb's start, move and burst, shown as a moby that follows it. */
 static void test_the_visibomb_in_flight(void) {
     reset();
     openrac_game_shot2 out[4];
@@ -626,6 +691,7 @@ static void test_the_visibomb_in_flight(void) {
     set_vector(missile + MOBY_POS, 56.0f, 60.0f, 70.0f);
     int n = 0;
 
+    /* Poll until the next word, at most six ticks. */
     for (int i = 0; i < 6 && n == 0; ++i) {
         n = rac1_hero_shots2(out, 4);
     }
@@ -647,6 +713,7 @@ static void test_the_visibomb_in_flight(void) {
     CHECK(bursts == 1 && drops == 1);
 }
 
+/* Checks that a track sits about its figure, and goes with it. */
 static void test_a_track_goes_with_its_figure(void) {
     reset();
     openrac_game_shot2 s;
@@ -664,6 +731,7 @@ static void test_a_track_goes_with_its_figure(void) {
     CHECK(drops == 1 && bursts == 0 && tracks[0].owner == 0);
 }
 
+/* Checks that the old interface keeps the shots it can show and drops the rest. */
 static void test_the_old_interface_takes_what_it_can_show(void) {
     reset();
     GFRAME(v, 16);
@@ -675,6 +743,7 @@ static void test_the_old_interface_takes_what_it_can_show(void) {
     CHECK(shot_count == 0);
 }
 
+/* Maps the guest's memory and runs each check; a failed check stops the program. */
 int main(void) {
 #ifdef _WIN32
     openrac_guest_base = VirtualAlloc(NULL, RAM, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);

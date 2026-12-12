@@ -16,8 +16,10 @@ using namespace openrac::assets;
 
 namespace {
 
+// Returns whether calling `f` throws an AssetError.
 template <typename F>
 bool throws(F&& f) {
+    // Other exceptions go on to fail the test.
     try {
         f();
     } catch (const AssetError&) {
@@ -47,6 +49,7 @@ std::vector<u8> pif(u32 side, u8 index, std::array<u8, 4> rgba, u32 format = kPi
     return w.bytes();
 }
 
+// Checks a PIF's size, pixels and alpha, and that a bad magic, format, side or game is refused.
 void pifs() {
     const auto bytes = pif(8, 9, {200, 100, 50, 0x40});
     const PifImage p = read_pif(Game::Rac1, bytes);
@@ -67,6 +70,7 @@ void pifs() {
 
 // A spaceships file: header, ship class, extra class, the two texture lists.
 std::vector<u8> spaceships(u32 ship_side, u32 extra_side) {
+    // Returns a texture list of one PIF of `side` pixels; called twice below.
     auto texture_list = [](u32 side) {
         ByteWriter w;
         w.put<u32>(1);
@@ -90,6 +94,7 @@ std::vector<u8> spaceships(u32 ship_side, u32 extra_side) {
     w.put(extra);
     w.put(extra_tex);
 
+    // The parts in the order of their offsets.
     for (const auto* part : {&ship_class, &extra_class, &ship_texture, &extra_texture}) {
         w.put_bytes(*part);
     }
@@ -97,6 +102,7 @@ std::vector<u8> spaceships(u32 ship_side, u32 extra_side) {
     return w.bytes();
 }
 
+// Checks the spaceships file's parts, and that a small ship texture or swapped offsets are refused.
 void spaceship_files() {
     const auto bytes = spaceships(256, 128);
     const SpaceshipFile f = read_spaceship_file(Game::Rac1, bytes);
@@ -118,10 +124,11 @@ void spaceship_files() {
 // Frame 0 is a 4x4 texture in bank 1 with its palette in bank 0; frame 1 an
 // 8x2 texture with both in bank 1.
 struct Hud {
-    std::vector<u8> header;
-    std::array<std::vector<u8>, kHudBanks> banks;
+    std::vector<u8> header;                        // The HUD header's file.
+    std::array<std::vector<u8>, kHudBanks> banks;  // The banks' files, by bank.
 };
 
+// Returns the HUD of two icons the comment above describes.
 Hud invented_hud() {
     ByteWriter h;
 
@@ -143,6 +150,7 @@ Hud invented_hud() {
     const std::array<u32, 5> texture_total = {0, 2, 2, 2, 2};
     const std::array<u32, 5> sizes = {0x400, 0x500, 0, 0, 0};
 
+    // The three tables of the five banks, a u32 per bank each.
     for (std::size_t b = 0; b < 5; ++b) {
         h.put_at(0x14 + 4 * b, palette_total[b]);
         h.put_at(0x34 + 4 * b, texture_total[b]);
@@ -191,12 +199,16 @@ Hud invented_hud() {
     return hud;
 }
 
+// Checks the HUD's icons, frames, banks and pictures, and that a missing terminator or a short
+// bank is refused.
 void hud_sets() {
     Hud h = invented_hud();
 
+    // Reads the HUD `h` holds now; called again after each change to it.
     auto read = [&] {
         std::array<ByteView, kHudBanks> banks;
 
+        // Every bank of the HUD.
         for (std::size_t b = 0; b < kHudBanks; ++b) {
             banks[b] = h.banks[b];
         }
@@ -255,6 +267,7 @@ void test_implausible_hud_counts_are_refused() {
 
 }  // namespace
 
+// Runs each check of the images outside the level data.
 int main() {
     pifs();
     spaceship_files();

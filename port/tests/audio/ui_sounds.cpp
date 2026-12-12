@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The menu's sounds: silence until one plays, a soft start (no click), a quiet peak, an end (with the
-// room it rings in) within 0.7 s, mixed over what is there; and a held arrow's fast repeats, or every sound
-// pressed at once again and again, never louder than a few tones together nor longer.
+// The menu's sounds: silence until one plays, a soft start (no click), a quiet peak, an end (with
+// the room it rings in) within 0.7 s, mixed over what is there; and a held arrow's fast repeats, or
+// every sound pressed at once again and again, never louder than a few tones together nor longer.
 
 #include "audio/ui_sounds.h"
 
@@ -20,9 +20,11 @@ namespace {
 // 10 ms blocks, as an output asks for them.
 constexpr std::size_t kBlock = ui_sounds::kRate / 100;
 
+// Returns the largest magnitude among `samples`.
 int peak(const std::vector<std::int16_t>& samples) {
     int p = 0;
 
+    // Every sample, both channels.
     for (const std::int16_t s : samples) {
         p = std::max(p, std::abs(static_cast<int>(s)));
     }
@@ -35,6 +37,7 @@ std::vector<std::int16_t> render(int blocks) {
     std::vector<std::int16_t> all;
     std::vector<std::int16_t> block(kBlock * 2);
 
+    // Each block starts silent, so only the menu's sounds are in it.
     for (int i = 0; i < blocks; ++i) {
         std::fill(block.begin(), block.end(), 0);
         ui_sounds::mix(block);
@@ -46,6 +49,7 @@ std::vector<std::int16_t> render(int blocks) {
 
 }  // namespace
 
+// Checks each menu sound alone, mixed over loud input, held, and all pressed together.
 int main() {
     using ui_sounds::Sound;
     const Sound all[] =
@@ -94,6 +98,7 @@ int main() {
     CHECK(peak(render(5)) == 0);
     CHECK(!ui_sounds::sounding());
 
+    // Each sound alone, from silence.
     for (const Sound s : all) {
         ui_sounds::reset();
         ui_sounds::play(s);
@@ -106,6 +111,7 @@ int main() {
         // A soft start: its first 0.2 ms is near silence (no click).
         int first = 0;
 
+        // The first 10 stereo frames.
         for (std::size_t i = 0; i < 10 * 2; ++i) {
             first = std::max(first, std::abs(static_cast<int>(out[i])));
         }
@@ -119,6 +125,7 @@ int main() {
     ui_sounds::play(Sound::Open);
     std::vector<std::int16_t> loud(kBlock * 2 * 10, 32000);
 
+    // One output block at a time, as an output asks.
     for (std::size_t at = 0; at < loud.size(); at += kBlock * 2) {
         ui_sounds::mix(std::span<std::int16_t>(loud.data() + at, kBlock * 2));
     }
@@ -134,6 +141,7 @@ int main() {
     ui_sounds::reset();
     std::vector<std::int16_t> held;
 
+    // Two seconds of frames at 60 a second, one block each.
     for (int frame = 0; frame < 120; ++frame) {
         ui_sounds::play(Sound::Cursor);
         const std::vector<std::int16_t> block = render(1);
@@ -147,7 +155,9 @@ int main() {
     ui_sounds::reset();
     std::vector<std::int16_t> storm;
 
+    // One second of frames, every sound asked for in each.
     for (int frame = 0; frame < 60; ++frame) {
+        // All seven sounds in the same frame.
         for (const Sound s : all) {
             ui_sounds::play(s);
         }

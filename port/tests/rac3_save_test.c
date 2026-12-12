@@ -18,8 +18,10 @@
         }                                                                                          \
     } while (0)
 
+/* The fixture's bytes, with room to see that the file is no longer than a save. */
 static uint8_t save[RAC3_SAVE_SIZE + 16];
 
+/* Writes `v` at `at`, little-endian as the save keeps it. */
 static void put_u32(uint8_t* at, uint32_t v) {
     memcpy(at, &v, sizeof v);
 }
@@ -29,6 +31,7 @@ static void sum_global(void) {
     put_u32(save + 12, rac3_save_crc16(save + 16, rac3_save_u32(save + 8)));
 }
 
+/* Reads the fixture, then checks the save read, and each way a broken save is refused. */
 int main(void) {
     FILE* f = fopen(RAC3_SAVE_FIXTURE, "rb");
 

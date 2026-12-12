@@ -26,6 +26,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
+// Writes `bytes` to `path`, making its folders.
 void write(const fs::path& path, std::span<const u8> bytes) {
     fs::create_directories(path.parent_path());
     std::ofstream(path, std::ios::binary)
@@ -34,6 +35,7 @@ void write(const fs::path& path, std::span<const u8> bytes) {
         );
 }
 
+// Returns a new folder under the system's temporary folder, named by the clock.
 fs::path scratch() {
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
 
@@ -49,6 +51,7 @@ fs::path scratch() {
 void folder_reads_as_image() {
     std::vector<u8> data(5000);
 
+    // A pattern that repeats only every 256 bytes, so a byte out of place shows.
     for (std::size_t i = 0; i < data.size(); ++i) {
         data[i] = static_cast<u8>(i * 13 + 1);
     }
@@ -65,6 +68,7 @@ void folder_reads_as_image() {
 
     CHECK(file != nullptr);
 
+    // The rest reads the file's record.
     if (file == nullptr) {
         return;
     }
@@ -73,6 +77,7 @@ void folder_reads_as_image() {
     const u32 first = file->lba, count = (file->size + kSectorSize - 1) / kSectorSize;
     const fs::path root = scratch();
 
+    // Returns `n` sectors of the image from sector `from`; called for each lump below.
     const auto bytes = [&](u32 from, u32 n) {
         return std::span<const u8>(image).subspan(from * kSectorSize, n * kSectorSize);
     };
@@ -112,6 +117,7 @@ void folder_reads_as_image() {
     CHECK(map.read_some(map.size() - kSectorSize, tail) == kSectorSize);
     bool threw = false;
 
+    // Reading three sectors from the last one runs past the end.
     try {
         map.read(map.size() - kSectorSize, tail);
     } catch (const IoError&) {
@@ -126,6 +132,7 @@ void folder_reads_as_image() {
 
     CHECK(again != nullptr);
 
+    // The file's bytes are read only when it is found.
     if (again != nullptr) {
         CHECK(from_files.read_file(*again) == data);
     }
@@ -139,9 +146,11 @@ void folder_reads_as_image() {
 void refused() {
     const fs::path root = scratch();
 
+    // Returns whether a map of `text` is refused; called for each case below.
     const auto refuses = [&](const std::string& text) {
         std::ofstream(root / "sectors.tsv") << text;
 
+        // Only an IoError counts as a refusal.
         try {
             (void)SectorMap::load(root);
         } catch (const IoError&) {
@@ -243,6 +252,7 @@ void test_a_map_past_the_last_sector_is_refused() {
 
 }  // namespace
 
+// Runs the sector map checks.
 int main() {
     folder_reads_as_image();
     refused();

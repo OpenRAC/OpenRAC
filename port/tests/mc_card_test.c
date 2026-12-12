@@ -30,6 +30,7 @@
 /* The game's memory: a small fixture at guest addresses 0 up. */
 static uint8_t memory[0x10000];
 
+/* Returns the host pointer of the game address `address`, inside the fixture. */
 static void* test_guest(gaddr address) {
     CHECK(address < sizeof memory);
     return memory + address;
@@ -45,14 +46,17 @@ static void* test_guest(gaddr address) {
 #define remove_dir(p) rmdir(p)
 #endif
 
+/* The host's settings the library reads: the scratch card folder set by main, and the rest
+ * left empty, with no mods, callbacks or play host. */
 const char* openrac_game_card_dir;
 const char* openrac_game_loaded_mods;
 void (*openrac_game_save_written)(const char* path, int players);
 void (*openrac_game_save_read)(const char* path, int slot);
 const openrac_game_play* openrac_game_play_host;
 int openrac_game_no_card;
-int openrac_game_active_destination = -1;  // the campaign, not an added planet
+int openrac_game_active_destination = -1; /* the campaign, not an added planet */
 
+/* Where the fixture keeps the file name, the command and its result, the listing and the data. */
 enum {
     NAME = 0x100,
     CMD = 0x200,
@@ -68,11 +72,13 @@ static int result(int expected_cmd) {
     return GREF(int, RESULT);
 }
 
+/* Puts `text` at NAME for a command to read; returns its address. */
 static gaddr name(const char* text) {
     snprintf((char*)G(NAME), 0x100, "%s", text);
     return NAME;
 }
 
+/* Opens `path` on the card, writes `size` bytes of `bytes`, and closes it when `close`. */
 static void write_file(const char* path, const uint8_t* bytes, int size, int close) {
     CHECK(openrac_lib_sceMcOpen(0, 0, name(path), 0x203) == 0);
     const int fd = result(MC_OPEN);
@@ -82,21 +88,26 @@ static void write_file(const char* path, const uint8_t* bytes, int size, int clo
     CHECK(openrac_lib_sceMcWrite(fd, DATA, size) == 0);
     CHECK(result(MC_WRITE) == size);
 
+    /* A writer that is killed never closes. */
     if (close) {
         CHECK(openrac_lib_sceMcClose(fd) == 0);
         CHECK(result(MC_CLOSE) == 0);
     }
 }
 
+/* Returns the size of the host file `path`, or -1 when it is not there. */
 static long file_size(const char* path) {
     struct stat st;
     return stat(path, &st) == 0 ? (long)st.st_size : -1;
 }
 
+/* Checks the save folder's listing past the clutter beside it, and a save whose writer is
+ * killed. */
 int main(void) {
     char card[512], path[700];
     const char* tmp = getenv("TMPDIR");
 #if defined(_WIN32)
+    /* Windows names its temporary folder in TEMP. */
     if (tmp == NULL) {
         tmp = getenv("TEMP");
     }
@@ -104,6 +115,7 @@ int main(void) {
     /* A folder no earlier run left behind. */
     struct stat st;
 
+    /* Ends at the first name not taken. */
     for (int n = 0;; n++) {
         snprintf(
             card,
@@ -114,6 +126,7 @@ int main(void) {
             n
         );
 
+        /* No such folder: the name is free. */
         if (stat(card, &st) != 0) {
             break;
         }
@@ -128,6 +141,7 @@ int main(void) {
     CHECK(result(MC_MKDIR) == 0);
     static uint8_t save[4096];
 
+    /* A pattern, so a byte out of place shows. */
     for (size_t i = 0; i < sizeof save; i++) {
         save[i] = (uint8_t)(i * 7 + 1);
     }
@@ -141,6 +155,7 @@ int main(void) {
          "save2.bin",
          "save3.bin"};
 
+    /* Each through the library, as the game writes them. */
     for (size_t i = 0; i < sizeof card_files / sizeof card_files[0]; i++) {
         snprintf(path, sizeof path, "/BASCUS-97268RATCHET/%s", card_files[i]);
         write_file(path, save, (int)sizeof save, 1);
@@ -157,6 +172,7 @@ int main(void) {
          "save0.bin.moddata",
          ".save1.bin.moddata.tmp"};
 
+    /* Each straight on the host, beside the card's files. */
     for (size_t i = 0; i < sizeof clutter / sizeof clutter[0]; i++) {
         snprintf(path, sizeof path, "%s/BASCUS-97268RATCHET/%s", card, clutter[i]);
         FILE* f = fopen(path, "wb");
@@ -176,12 +192,14 @@ int main(void) {
     CHECK(count == 9);
     int seen_files = 0;
 
+    /* Every entry must be the card's; its files are counted. */
     for (int i = 0; i < count; i++) {
         const mc_entry* e = (const mc_entry*)G(TABLE + (gaddr)i * sizeof(mc_entry));
 
         CHECK(e->name[0] != '.' || strcmp(e->name, ".") == 0 || strcmp(e->name, "..") == 0);
         CHECK(strcmp(e->name, "Thumbs.db") != 0 && strcmp(e->name, "DESKTOP.INI") != 0);
 
+        /* "." and ".." are folders; each file must be a whole save written above. */
         if (e->attributes == MC_ATTR_FILE) {
             CHECK(e->size == sizeof save);
             seen_files++;
@@ -194,6 +212,7 @@ int main(void) {
     /* A save written by a program that is then killed before it closes the file: on disk whole. */
     static uint8_t later[4096];
 
+    /* A pattern unlike the first save's, so the new bytes show. */
     for (size_t i = 0; i < sizeof later; i++) {
         later[i] = (uint8_t)(255 - i);
     }
@@ -202,6 +221,7 @@ int main(void) {
 
     CHECK(child >= 0);
 
+    /* The child writes and dies; the parent waits, then reads. */
     if (child == 0) {
         write_file("/BASCUS-97268RATCHET/save2.bin", later, (int)sizeof later, 0);
         _exit(0); /* no close, no exit handlers: as a kill would leave it */
@@ -234,6 +254,7 @@ int main(void) {
         remove(path);
     }
 
+    /* And the clutter. */
     for (size_t i = 0; i < sizeof clutter / sizeof clutter[0]; i++) {
         snprintf(path, sizeof path, "%s/BASCUS-97268RATCHET/%s", card, clutter[i]);
         remove(path);

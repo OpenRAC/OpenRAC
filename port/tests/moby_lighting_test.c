@@ -1,10 +1,17 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (c) 2026 the OpenRAC contributors
+ *
+ * The moby lighting queries (rac1-pal/hand/level_moby_lighting.c): the region a moby is in, the
+ * point light that reaches it, and the colour it gets. The expected values are worked out from the
+ * game's code by hand.
+ */
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "../game/rac1-pal/hand/level_moby_lighting.c"
+/* Stops the program with the line and the condition when the condition is false. */
 #define CHECK(c)                                                                                   \
     do {                                                                                           \
         if (!(c)) {                                                                                \
@@ -12,6 +19,7 @@
             exit(1);                                                                               \
         }                                                                                          \
     } while (0)
+/* The structs must have the EE's layout, which the hand C relies on. */
 _Static_assert(sizeof(MobyLightRegion) == 128, "region stride");
 _Static_assert(offsetof(MobyLightRegion, colors) == 0x40, "region colors");
 _Static_assert(offsetof(MobyLightRegion, flags) == 0x50, "region flags");
@@ -20,6 +28,7 @@ _Static_assert(offsetof(MobyLightObject, position) == 0x10, "moby position");
 _Static_assert(offsetof(MobyLightObject, lights) == 0x38, "moby lights");
 _Static_assert(offsetof(MobyLightObject, color) == 0x3C, "moby color");
 _Static_assert(offsetof(MobyLightObject, ambient) == 0x80, "moby ambient");
+/* The game's light regions, point lights and their grid, which the hand C reads. */
 int ml_last;
 float ml_bounds[4][4];
 MobyLightRegion ml_regions[4];
@@ -27,8 +36,10 @@ static unsigned int grid[4200];
 static MobyPointLight points[4];
 unsigned int* ml_grid = grid;
 MobyPointLight* ml_points = points;
+/* The moby being lit. */
 static MobyLightObject object;
 
+/* Clears the lights and fills the moby with a pattern, so stray writes show. */
 static void reset(void) {
     memset(ml_bounds, 0, sizeof(ml_bounds));
     memset(ml_regions, 0, sizeof(ml_regions));
@@ -43,6 +54,8 @@ static void reset(void) {
     object.lights = 0x12345678;
 }
 
+/* Makes region `i` a unit box inside a broad radius of 100, white on both sides, with lights 3 and
+ * 7. */
 static void region(int i) {
     ml_bounds[i][3] = 100;
     ml_regions[i].matrix[0] = ml_regions[i].matrix[5] = ml_regions[i].matrix[10] = 1;
@@ -52,6 +65,7 @@ static void region(int i) {
     ml_regions[i].lights[1] = 7;
 }
 
+/* Makes `cell` of the grid point at a list of `count` point lights: `a`, then `b`. */
 static void list(int cell, int count, int a, int b) {
     grid[cell] = 4096 * 4;
     grid[4096] = (unsigned int)count;
@@ -59,6 +73,7 @@ static void list(int cell, int count, int a, int b) {
     grid[4098] = (unsigned int)b;
 }
 
+/* Checks which region holds a point, its blend across the box, and the box's edges. */
 static void regions(void) {
     float blend = 123;
     int index = 99;
@@ -76,13 +91,16 @@ static void regions(void) {
     CHECK(func_L00_00257E18(object.position, &blend, &index));
     CHECK(index == 2);
 
+    /* Each face of the unit box: a hair inside is a hit, a hair outside is not. */
     for (int axis = 0; axis < 3; ++axis) {
+        /* The negative face, then the positive one. */
         for (int side = -1; side <= 1; side += 2) {
             reset();
             region(0);
             object.position[axis] = (float)side;
             CHECK(func_L00_00257E18(object.position, &blend, &index));
 
+            /* Only the first axis sets the blend: 0 on one face, 1 on the other. */
             if (!axis) {
                 CHECK(blend == (side < 0 ? 0 : 1));
             }
@@ -121,6 +139,7 @@ static void regions(void) {
     CHECK(blend == 0.875f);
 }
 
+/* Checks which point light reaches a moby: in XY only, strictly inside, the first in the list. */
 static void point_queries(void) {
     float d = 123;
 
@@ -160,6 +179,7 @@ static void point_queries(void) {
     CHECK(func_L00_00257F4C(object.position, &d) == &points[0]); /* truncate before logical shift */
 }
 
+/* Checks the colours a moby gets from no light, from regions and from point lights. */
 static void colors(void) {
     unsigned char original[sizeof(object)];
 
@@ -170,7 +190,9 @@ static void colors(void) {
         object.color == 0x80402010 && object.ambient == 0x80402010 && object.lights == 0x12345678
     );
 
+    /* With no light, only the colour word may change. */
     for (unsigned int i = 0; i < sizeof(object); ++i) {
+        /* The colour word, at 0x3C. */
         if (!(i >= 0x3C && i < 0x40)) {
             CHECK(((unsigned char*)&object)[i] == original[i]);
         }
@@ -236,6 +258,7 @@ static void colors(void) {
     CHECK(object.ambient == 0xFDFDFDFD && object.color == 0xFDFEFFFF);
 }
 
+/* Runs each check; a failed check stops the program. */
 int main(void) {
     regions();
     point_queries();

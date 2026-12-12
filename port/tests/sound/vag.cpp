@@ -17,7 +17,9 @@ using namespace openrac::assets;
 
 namespace {
 
+// Appends `x` to `v` as four big-endian bytes, the VAG header's order.
 void put_be32(std::vector<u8>& v, u32 x) {
+    // The highest byte first.
     for (int s = 24; s >= 0; s -= 8) {
         v.push_back(static_cast<u8>(x >> s));
     }
@@ -25,7 +27,9 @@ void put_be32(std::vector<u8>& v, u32 x) {
 
 }  // namespace
 
+// Builds a VAG file and checks its header and body, then a short and a bad file.
 int main() {
+    // The magic, version, a reserved word, the data size, the rate, then 16 bytes of name at 0x20.
     std::vector<u8> v = {'V', 'A', 'G', 'p'};
 
     put_be32(v, 0x20);
@@ -53,6 +57,7 @@ int main() {
 
     bool threw = false;
 
+    // A file of only the header's first 0x20 bytes has no name and is refused.
     try {
         parse_vag(ByteView(v.data(), 0x20));
     } catch (const AssetError&) {
@@ -60,9 +65,11 @@ int main() {
     }
 
     CHECK(threw);
+
     v[0] = 'X';
     threw = false;
 
+    // A file without the VAGp magic is refused.
     try {
         parse_vag(ByteView(v));
     } catch (const AssetError&) {

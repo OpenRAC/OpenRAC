@@ -1,5 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (c) 2026 the OpenRAC contributors */
+/*
+ * Tests the NTSC water ripple kernel FUN_L01_00262038 (rac1-ntsc hand C): the threshold branch
+ * and the 1/16 damping. The expected values are worked out by hand from the kernel's formula.
+ */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,7 +12,10 @@
 /* The kernel names the table by its assembly name (__asm__), as the game's data defines it: a plain
  * C definition is _D_L01_001CAD00 in a Mach-O object, which the Mac's link did not find. */
 float D_L01_001CAD00[9] __asm__("D_L01_001CAD00");
+/* The ripple kernel: scratch buffer, grid index, buffer selector, tile (seen in game code). */
 void FUN_L01_00262038(char*, int, int, char*);
+
+/* Prints the line of a failed check and ends the test with 1. */
 #define CHECK(c)                                                                                   \
     do {                                                                                           \
         if (!(c)) {                                                                                \
@@ -17,18 +24,22 @@ void FUN_L01_00262038(char*, int, int, char*);
         }                                                                                          \
     } while (0)
 
+/* Runs the kernel on one tile and checks its writes. */
 int main(void) {
+    /* A tile's record and the kernel's scratch buffer, sized as the kernel reads them. */
     char *tile = calloc(1, 0x1190), *scratch = calloc(1, 0x800);
 
     CHECK(tile && scratch);
     memset(tile + 0xC, 0xFF, 8);  // No neighbouring tiles in this fixture.
     float* out = (float*)(tile + 0x50);
 
+    /* Element 7 of the table is the threshold the branch compares against. */
     D_L01_001CAD00[7] = .16f;
     /* Both retail write paths, including a value whose damped result crosses
      * below the threshold: the branch must test the undamped difference. */
     const float differences[] = {.35f, -.35f, .001f, -.001f, .16f, -.16f, .161f, -.161f};
 
+    /* Each difference goes through the kernel once, damped only at or above the threshold. */
     for (unsigned n = 0; n < sizeof(differences) / sizeof(differences[0]); ++n) {
         out[0] = -differences[n];
         FUN_L01_00262038(scratch, 0, 0, tile);
@@ -43,6 +54,7 @@ int main(void) {
     ((float*)(tile + 0x50))[0] = .35f;
     D_L01_001CAD00[7] = 0;
 
+    /* The two buffers take turns, so each gets 120 of the 240 ticks. */
     for (unsigned tick = 0; tick < 240; ++tick) {
         FUN_L01_00262038(scratch, 0, tick % 2, tile);
     }

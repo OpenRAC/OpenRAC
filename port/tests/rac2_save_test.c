@@ -1,6 +1,7 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Copyright (c) 2026 the OpenRAC contributors */
-/* Going Commando's save read without the game (rac2/host/save_format.h, the play calls' save_info
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (c) 2026 the OpenRAC contributors
+ *
+ * Going Commando's save read without the game (rac2/host/save_format.h, the play calls' save_info
  * and save_check), on a save the game wrote: the launcher's fixture (an Oozla save given 123,456
  * bolts, launcher/docs/RAC2_SAVE_FORMAT.md, e2), and the same save broken the ways a save from
  * elsewhere can be. */
@@ -10,6 +11,7 @@
 
 #include "save_format.h"
 
+/* Stops the test with the failed line and condition when `c` is false. */
 #define CHECK(c)                                                                                   \
     do {                                                                                           \
         if (!(c)) {                                                                                \
@@ -18,12 +20,15 @@
         }                                                                                          \
     } while (0)
 
+/* The fixture save, read with 16 bytes to spare so a longer file would show. */
 static uint8_t save[RAC2_SAVE_SIZE + 16];
 
+/* Writes `v` at `at` in the host's byte order, as rac2_save_u32 reads it back. */
 static void put_u32(uint8_t* at, uint32_t v) {
     memcpy(at, &v, sizeof v);
 }
 
+/* Reads the fixture save, checks what it reads from it, then breaks it in turn. */
 int main(void) {
     FILE* f = fopen(RAC2_SAVE_FIXTURE, "rb");
 

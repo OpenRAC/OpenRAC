@@ -11,7 +11,10 @@
 using namespace openrac::assets;
 using namespace openrac::renderer::world;
 
+// Checks RAC1's frame sizes and far cull in both regions, and that the later games have no
+// profile yet.
 int main() {
+    // PAL's frame is 448 lines high, NTSC's 416; the ratios and cull are the profile's values.
     const auto pal = world_profile(Game::Rac1, Region::Pal);
 
     CHECK(pal && pal->frame_height == 448.0f && pal->frame_y_ratio == 0.756f);
@@ -20,6 +23,7 @@ int main() {
 
     CHECK(ntsc && ntsc->frame_height == 416.0f && ntsc->frame_y_ratio == 0.775f);
 
+    // The later games' world constants are not known, so they report none.
     for (Game g : {Game::Rac2, Game::Rac3, Game::Rac4}) {
         CHECK(!world_profile(g, Region::NtscU));
     }

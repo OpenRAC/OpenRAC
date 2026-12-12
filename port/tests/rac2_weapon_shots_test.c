@@ -1,8 +1,9 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Copyright (c) 2026 the OpenRAC contributors */
-/* Going Commando's weapon shots for the mods (port/game/rac2/host/weapon_shots.c, interface 1.29) on
- * a level of the test's own: a shot turned by yaw and pitch; the hero's Minirocket Tube shot told
- * once, after the tick, with its item and serial, fired again from within the tell (the game's
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (c) 2026 the OpenRAC contributors
+ *
+ * Going Commando's weapon shots for the mods (port/game/rac2/host/weapon_shots.c, interface 1.29)
+ * on a level of the test's own: a shot turned by yaw and pitch; the hero's Minirocket Tube shot
+ * told once, after the tick, with its item and serial, fired again from within the tell (the game's
  * spawn called again with the first call's arguments, the copy's matrix turned, its gun kept) and
  * refused outside it; another moby's shot not told; the ends (an impact, a timer run out); a shot
  * made live, and one that goes off at once; a weapon with no shot moby told by its rounds; the moby
@@ -14,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Stops the test with the failed line and condition when `c` is false. */
 #define CHECK(c)                                                                                   \
     do {                                                                                           \
         if (!(c)) {                                                                                \
@@ -25,6 +27,7 @@
 #include "../game/rac2/host/weapon_shots.c"
 
 /* enemy_copies.c's: no copies in this test. */
+/* Takes a copy's slot and does nothing. */
 void rac2_copy_slot_taken(gaddr moby) {
     (void)moby;
 }
@@ -32,32 +35,40 @@ void rac2_copy_slot_taken(gaddr moby) {
 /* The moby loop's calls into enemy_copies.c and death_trace.c: counted, nothing else. */
 static int groups_tidied, gone_calls;
 
+/* Counts a tidy of the copy groups. */
 void rac2_copy_groups_tidy(void) {
     ++groups_tidied;
 }
 
+/* Counts a moby gone. */
 void rac2_copy_gone(gaddr moby) {
     (void)moby;
     ++gone_calls;
 }
 
+/* Does nothing: no death trace in this test. */
 void rac2_death_trace_tick(void) {}
 
+/* The guest's memory base and size, and the relocation window, which is empty. */
 uint8_t* openrac_guest_base;
 uint32_t openrac_guest_ram_size = 0x02000000u;
 gaddr openrac_relocate_low = 0, openrac_relocate_high = 0;
 
+/* Returns `a` as it is: this test relocates nothing. */
 gaddr openrac_relocate_data(gaddr a) {
     return a;
 }
 
+/* Returns `a` as it is, whatever level `from` names. */
 gaddr openrac_relocate_level_data(int from, gaddr a) {
     (void)from;
     return a;
 }
 
+/* The next free address for statics the host C asks for. */
 static gaddr statics = 0x01C00000u;
 
+/* Hands out `size` bytes of statics, rounded to 16. */
 gaddr openrac_guest_static(uint32_t size) {
     const gaddr at = statics;
 
@@ -65,20 +76,26 @@ gaddr openrac_guest_static(uint32_t size) {
     return at;
 }
 
+/* The overlay the game has loaded; 4 is a level, others the menus. */
 static int overlay = 4;
 
+/* Returns the overlay the test set. */
 int openrac_game_loaded_overlay(void) {
     return overlay;
 }
 
+/* The program loads so far; a change is a new level. */
 static uint32_t program_loads = 1;
 
+/* Returns the program loads the test set. */
 uint32_t rac2_program_loads(void) {
     return program_loads;
 }
 
+/* The free moby slots the pool reports. */
 static int32_t pool_free_slots = 300;
 
+/* Fills the pool's status; only the free slots count here. */
 int rac2_pool_status(int32_t out[5]) {
     memset(out, 0, 5 * sizeof *out);
     out[2] = pool_free_slots;
@@ -87,6 +104,7 @@ int rac2_pool_status(int32_t out[5]) {
 
 /* ---- The level: a moby table, the hero, his gun ---- */
 
+/* The moby table, its end, the pvars, the four test slots, and the two update functions. */
 #define BASE 0x00400000u
 #define SLOTS_IN 64u
 #define END (BASE + SLOTS_IN * 0x100u)
@@ -97,18 +115,22 @@ int rac2_pool_status(int32_t out[5]) {
 #define UPDATE_ENEMY 0x00900000u
 #define UPDATE_SHOT 0x00900100u
 
+/* Writes the 32-bit `v` at `a`. */
 static void put32(gaddr a, uint32_t v) {
     memcpy(G(a), &v, 4);
 }
 
+/* Writes the 16-bit `v` at `a`. */
 static void put16(gaddr a, uint16_t v) {
     memcpy(G(a), &v, 2);
 }
 
+/* Writes the float `v` at `a`. */
 static void putf(gaddr a, float v) {
     memcpy(G(a), &v, 4);
 }
 
+/* Reads the float at `a`. */
 static float getf(gaddr a) {
     float v;
 
@@ -116,13 +138,16 @@ static float getf(gaddr a) {
     return v;
 }
 
+/* Returns the address of moby slot `slot`. */
 static gaddr moby(uint32_t slot) {
     return BASE + slot * 0x100u;
 }
 
+/* Lays out the level: every slot free, the hero, his gun, an enemy, another gun and the globals. */
 static void level(void) {
     memset(G(BASE), 0, SLOTS_IN * 0x100u);
 
+    /* Every slot free, with its own pvars. */
     for (uint32_t s = 0; s < SLOTS_IN; ++s) {
         GREF(uint8_t, moby(s) + MOBY_STATE) = 0xFE;
         put32(moby(s) + MOBY_PVARS, PVARS_AT + s * 0x100u);
@@ -134,7 +159,8 @@ static void level(void) {
     put32(OPENRAC_DATA(RAC2_g_nGameState), 0);
     put32(LOOP_TABLE, BASE);
 
-    /* The hero's moby (slot 0), the gun in his hand (slot 1), an enemy (2), another moby's gun (3). */
+    /* The hero's moby (slot 0), the gun in his hand (slot 1), an enemy (2), another moby's
+     * gun (3). */
     for (uint32_t s = 0; s < 4; ++s) {
         GREF(uint8_t, moby(s) + MOBY_STATE) = 1;
         put16(moby(s) + MOBY_OCLASS, (uint16_t)(100 + s));
@@ -152,7 +178,9 @@ static void level(void) {
 
 /* CreateMoby: the first free slot past the test's four, of class `oclass`. */
 gaddr func_0029EFD0__game(int oclass) {
+    /* The slots past the test's four, until a free one. */
     for (uint32_t s = 4; s < SLOTS_IN; ++s) {
+        /* A free slot is cleared and made a live moby of `oclass`. */
         if (GREF(uint8_t, moby(s) + MOBY_STATE) == 0xFE) {
             const gaddr m = moby(s);
             const gaddr pvars = GREF(gaddr, m + MOBY_PVARS);
@@ -175,6 +203,7 @@ static int rocket_calls;
 static gaddr rocket_owner, rocket_target;
 static float rocket_pos[4], rocket_scale;
 
+/* Stands in for the Minirocket Tube's spawn: records its arguments and makes the shot. */
 gaddr func_L00_003AB9C0__game(
     gaddr owner, gaddr pos, gaddr target, gaddr arg, float scale, float lo, float hi, float unused
 ) {
@@ -186,6 +215,7 @@ gaddr func_L00_003AB9C0__game(
     memcpy(rocket_pos, G(pos), 16);
     const gaddr m = func_0029EFD0(1498);
 
+    /* With a moby made, it is set up as the game's shot. */
     if (m != 0) {
         memcpy(G(m + MOBY_POS), G(pos), 16);
         /* Along +x, level. */
@@ -208,13 +238,16 @@ gaddr func_L00_003AB9C0__game(
  * line from the gun meets a wall), it is put at the hero, here the origin. */
 static int ryno_ring, ryno_blocked;
 
+/* Stands in for the RYNO II's spawn: makes the rocket and starts its trail ring. */
 gaddr func_L00_00409E48__game(gaddr owner, gaddr pos, gaddr target, gaddr color, float height) {
     (void)owner, (void)target, (void)color;
     const gaddr m = func_0029EFD0(3799);
 
+    /* With a moby made, it is set up as the game's RYNO II rocket. */
     if (m != 0) {
         memcpy(G(m + MOBY_POS), G(pos), 16);
 
+        /* A blocked rocket starts at the hero. */
         if (ryno_blocked) {
             memset(G(m + MOBY_POS), 0, 12);
         }
@@ -249,9 +282,11 @@ static gaddr trail_of(gaddr m) {
 static int trail_at(gaddr m, float x, float y, float z) {
     const gaddr ring = trail_of(m);
 
+    /* Each of the four points. */
     for (int i = 0; i < 4; ++i) {
         const gaddr p = ring + (gaddr)i * 16u;
 
+        /* A point off by more than float rounding fails. */
         if (fabsf(getf(p) - x) > 1e-5f || fabsf(getf(p + 4u) - y) > 1e-5f
             || fabsf(getf(p + 8u) - z) > 1e-5f) {
             return 0;
@@ -266,6 +301,7 @@ static int trail_at(gaddr m, float x, float y, float z) {
 gaddr func_002AB1F0(gaddr moby) {
     CHECK(moby >= BASE && moby < END);
 
+    /* A moby without the flag has no record. */
     if ((GREF(uint16_t, moby + MOBY_FLAGS) & 0x20u) == 0) {
         return 0;
     }
@@ -277,14 +313,17 @@ gaddr func_002AB1F0(gaddr moby) {
     return GREF(gaddr, pvars);
 }
 
+/* Stands in for a spawn the test does not use; returns no moby. */
 gaddr func_L00_003AA4C8__game(gaddr a0, gaddr a1, gaddr a2, gaddr a3) {
     (void)a0, (void)a1, (void)a2, (void)a3;
     return 0;
 }
 
+/* The hoverbomb spawns: their count, and the velocity and speed of the last. */
 static int hoverbomb_calls;
 static float hoverbomb_velocity[4], hoverbomb_speed;
 
+/* Stands in for the hoverbomb spawn: records its velocity and speed and makes a moby. */
 gaddr func_L00_003A98E8__game(
     gaddr pos, gaddr velocity, gaddr owner, float speed, float life, float scale, int mode
 ) {
@@ -294,6 +333,7 @@ gaddr func_L00_003A98E8__game(
     hoverbomb_speed = speed;
     const gaddr m = func_0029EFD0(1496);
 
+    /* With a moby made, it is put at the spawn's position. */
     if (m != 0) {
         memcpy(G(m + MOBY_POS), G(pos), 16);
     }
@@ -301,48 +341,59 @@ gaddr func_L00_003A98E8__game(
     return m;
 }
 
+/* Stands in for a spawn the test does not use; returns no moby. */
 gaddr func_L00_0038D530__game(gaddr a0, gaddr a1) {
     (void)a0, (void)a1;
     return 0;
 }
 
+/* Stands in for a spawn the test does not use; returns no moby. */
 gaddr func_L00_003EED10__game(int a0, gaddr a1, gaddr a2) {
     (void)a0, (void)a1, (void)a2;
     return 0;
 }
 
+/* Stands in for a call the test does not use; returns 0. */
 int func_L00_003FE2D0__game(int a0, int a1, int a2) {
     (void)a0, (void)a1, (void)a2;
     return 0;
 }
 
+/* Stands in for a spawn the test does not use; returns no moby. */
 gaddr func_L00_00398810__game(gaddr a0, gaddr a1) {
     (void)a0, (void)a1;
     return 0;
 }
 
+/* Stands in for a spawn the test does not use; returns no moby. */
 gaddr func_L00_00387CA8__game(gaddr a0, gaddr a1) {
     (void)a0, (void)a1;
     return 0;
 }
 
+/* The next particle record to hand out. */
 static uint32_t particle_next;
 
+/* Hands out particle records in turn from a ring of 2048. */
 gaddr func_002B9030__game(int tag) {
     (void)tag;
     return 0x00A00000u + 0x40u * (particle_next++ % 2048u);
 }
 
+/* Takes an object the game would free, and does nothing. */
 void func_002A05A8(gaddr object) {
     (void)object;
 }
 
+/* Takes an object the game would free, and does nothing. */
 void func_002A0F48(gaddr object) {
     (void)object;
 }
 
+/* The last hit posted: its victim and its request. */
 static gaddr hit_victim, hit_request;
 
+/* Records a hit as the game's poster would take it. */
 void func_002A8E20(gaddr victim, gaddr request) {
     hit_victim = victim;
     hit_request = request;
@@ -352,15 +403,18 @@ void func_002A8E20(gaddr victim, gaddr request) {
 static int enemy_runs;
 static int shot_dies, shot_blasts;
 
+/* Runs a guest update: counts the enemy's runs, and kills a shot when the test says so. */
 uint64_t openrac_guest_call_regs(
     gaddr address, const uint64_t* ints, const float* floats, float* result, int float_result
 ) {
     (void)floats, (void)result, (void)float_result;
     const gaddr object = (gaddr)ints[0];
 
+    /* Only the enemy's and the shot's updates are known. */
     if (address == UPDATE_ENEMY) {
         ++enemy_runs;
     } else if (address == UPDATE_SHOT && shot_dies) {
+        /* A blasting shot makes its blast moby before it dies. */
         if (shot_blasts) {
             func_0029EFD0(3301);
         }
@@ -374,33 +428,41 @@ uint64_t openrac_guest_call_regs(
 
 /* ---- The mods' side ---- */
 
+/* The mods' hooks, each set by the check that needs it. */
 void (*openrac_game_weapon_fired)(const openrac_game_weapon_shot* shot) = NULL;
 void (*openrac_game_shot_ended)(const openrac_game_shot_end* end) = NULL;
 int (*openrac_game_moby_look)(gaddr moby, int32_t item) = NULL;
 void (*openrac_game_particle_look)(gaddr record, int32_t item) = NULL;
 int (*openrac_game_moby_update)(int32_t slot, int phase) = NULL;
 
+/* The shots told to the mods, the first eight kept, and the refire asked for in the tell. */
 static openrac_game_weapon_shot told[8];
 static int told_count;
 static int refire_in_tell;
 static int32_t refired_slot = -1;
 
+/* Keeps the shot told and, when the test asks, fires it again from within the tell. */
 static void fired(const openrac_game_weapon_shot* shot) {
+    /* Only the first eight are kept; every one is counted. */
     if (told_count < 8) {
         told[told_count] = *shot;
     }
 
     ++told_count;
 
+    /* A refire is asked for only for a shot with a serial. */
     if (refire_in_tell && shot->serial != 0) {
         refired_slot = rac2_shot_refire(shot->serial, 3.14159265f / 2.0f, 0.0f);
     }
 }
 
+/* The ends told to the mods, the first eight kept. */
 static openrac_game_shot_end ends[8];
 static int end_count;
 
+/* Keeps the end told. */
 static void ended(const openrac_game_shot_end* end) {
+    /* Only the first eight are kept; every one is counted. */
     if (end_count < 8) {
         ends[end_count] = *end;
     }
@@ -408,10 +470,12 @@ static void ended(const openrac_game_shot_end* end) {
     ++end_count;
 }
 
+/* The mobys given a look: their count, the last, and its item. */
 static int looked_mobys;
 static gaddr looked_last;
 static int32_t looked_item;
 
+/* Gives `m` a look and records it. */
 static int moby_look(gaddr m, int32_t item) {
     ++looked_mobys;
     looked_last = m;
@@ -419,11 +483,14 @@ static int moby_look(gaddr m, int32_t item) {
     return 1;
 }
 
+/* The particles given a look, with an item and without. */
 static int tagged, untagged;
 
+/* Counts a particle's look by whether it has an item. */
 static void particle_look(gaddr record, int32_t item) {
     (void)record;
 
+    /* A particle with no item is one no shot made. */
     if (item >= 0) {
         ++tagged;
     } else {
@@ -431,9 +498,11 @@ static void particle_look(gaddr record, int32_t item) {
     }
 }
 
+/* The moby loop's gate: its calls and the slot it holds back. */
 static int gate_calls;
 static int32_t gate_skip = -1;
 
+/* Holds back slot `gate_skip` in the update phase. */
 static int gate(int32_t slot, int phase) {
     ++gate_calls;
     return phase == 0 && slot == gate_skip;
@@ -441,6 +510,7 @@ static int gate(int32_t slot, int phase) {
 
 /* ---- The checks ---- */
 
+/* Checks a shot's turn by yaw and pitch, straight up, and the kinds and classes of shots. */
 static void turns(void) {
     const float x[3] = {1.0f, 0.0f, 0.0f};
     float v[3] = {2.0f, 0.0f, 0.0f};
@@ -477,6 +547,7 @@ static gaddr fire(gaddr gun) {
     return m;
 }
 
+/* Checks that only the hero's shot is told, once after the tick, and its refire within the tell. */
 static void tells_and_refires(void) {
     level();
     openrac_game_weapon_fired = fired;
@@ -518,6 +589,7 @@ static void tells_and_refires(void) {
     refire_in_tell = 0;
 }
 
+/* Checks the ends told for an impact, a timer run out and a level left. */
 static void ends_told(void) {
     level();
     openrac_game_weapon_fired = fired;
@@ -567,6 +639,8 @@ static void ends_told(void) {
     CHECK(end_count == 1 && ends[0].reason == OPENRAC_SHOT_END_LEVEL);
 }
 
+/* Checks shots made live for a mod: a hoverbomb, a rocket that goes off at once, the RYNO II's,
+ * their trails, and the spawns refused. */
 static void live(void) {
     level();
     rac2_shots_frame();
@@ -634,12 +708,15 @@ static void live(void) {
     /* Past 32 alive, two rockets still never share one. */
     int32_t many[40];
 
+    /* Forty rockets made at once. */
     for (int i = 0; i < 40; ++i) {
         many[i] = rac2_shot_spawn_live(&loose);
         CHECK(many[i] >= 0);
     }
 
+    /* Every pair of the forty. */
     for (int i = 0; i < 40; ++i) {
+        /* Each of the later rockets against rocket i. */
         for (int j = i + 1; j < 40; ++j) {
             CHECK(trail_of(moby((uint32_t)many[i])) != trail_of(moby((uint32_t)many[j])));
         }
@@ -656,8 +733,8 @@ static void live(void) {
 
 /* Words that are no pointers of memory, or no play: a dead shot's pvars word a float (a new game
  * started from Yeedil, 0x4C58xxxx), a target whose pvars are a copy's in the port's memory or a
- * float, the hand a float; and a program's load (g_nGameState 6), when nothing is read or told. Every
- * address the port would follow past the test's RAM faults, as the game's did. */
+ * float, the hand a float; and a program's load (g_nGameState 6), when nothing is read or told.
+ * Every address the port would follow past the test's RAM faults, as the game's did. */
 static void unchecked_words(void) {
     level();
     openrac_game_weapon_fired = fired;
@@ -722,6 +799,7 @@ static void unchecked_words(void) {
     openrac_game_shot_ended = NULL;
 }
 
+/* Checks that a weapon with no shot moby is told by the rounds it fires. */
 static void rounds(void) {
     level();
     openrac_game_weapon_fired = fired;
@@ -746,6 +824,7 @@ static void hit_enemy(uint8_t index, float damage) {
     putf(entry + IMPACT_DAMAGE, damage);
 }
 
+/* Checks a frozen and a slowed moby's updates, the end of a status, and the mods' gate. */
 static void statuses_and_gate(void) {
     level();
     rac2_shots_frame();
@@ -782,6 +861,7 @@ static void statuses_and_gate(void) {
     CHECK(rac2_moby_status((int32_t)ENEMY_SLOT, OPENRAC_MOBY_STATUS_SLOW_HALF, 100) == 1);
     enemy_runs = 0;
 
+    /* Ten ticks at half speed. */
     for (int i = 0; i < 10; ++i) {
         func_L00_0032CF60();
     }
@@ -804,6 +884,7 @@ static void statuses_and_gate(void) {
     openrac_game_moby_update = NULL;
 }
 
+/* Checks the looks given to a shot, its blast and its particles. */
 static void looks(void) {
     level();
     rac2_shots_frame();
@@ -834,6 +915,7 @@ static void looks(void) {
     openrac_game_particle_look = NULL;
 }
 
+/* Checks a hit posted as the game posts one, and the weapon records looked up. */
 static void posts_hits(void) {
     level();
     const float at[3] = {1.0f, 2.0f, 3.0f};
@@ -860,6 +942,7 @@ static void posts_hits(void) {
     CHECK(rac2_weapon_record(64) == 0);
 }
 
+/* Runs each group of checks over a guest memory of the console's 32 MB. */
 int main(void) {
     openrac_guest_base = calloc(1, openrac_guest_ram_size);
     CHECK(openrac_guest_base != NULL);

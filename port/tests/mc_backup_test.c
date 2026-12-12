@@ -10,6 +10,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
+/* Each host has its own call to make a folder. */
 #if defined(_WIN32)
 #include <direct.h>
 #include <io.h>
@@ -23,7 +24,9 @@
 #include "openrac/game_host.h"
 #include "openrac/game_lib.h"
 
+/* The checks that failed; main returns 1 when there are any. */
 static int failures;
+/* Records a failure with its file, line and condition when `c` is false, and carries on. */
 #define CHECK(c)                                                                                   \
     do {                                                                                           \
         if (!(c)) {                                                                                \
@@ -49,6 +52,7 @@ const char* openrac_env_string(const char* name) {
     return NULL;
 }
 
+/* Reads a save as the host does: a save is SAVE_SIZE bytes that start with 'S'. */
 static int host_save_info(
     const uint8_t* save, uint32_t size, int32_t* level, int32_t* bolts, int32_t* gold, int32_t* secs
 ) {
@@ -56,6 +60,7 @@ static int host_save_info(
     return size == SAVE_SIZE && save[0] == 'S';
 }
 
+/* The host's save names, slot count and reader, which the library asks for. */
 static const openrac_game_play host =
     {.save_file = "save%d.bin", .save_slots = 4, .save_info = host_save_info};
 const openrac_game_play* openrac_game_play_host = &host;
@@ -66,8 +71,10 @@ uint8_t* openrac_guest_base = guest;
 #define NAME 0x100
 #define BUFFER 0x1000
 
+/* The card's folder and the game's folder inside it. */
 static char root[512], folder_path[600];
 
+/* Puts `name` in guest memory where the game's calls read it. */
 static void name_is(const char* name) {
     snprintf((char*)guest + NAME, 64, "%s", name);
 }
@@ -94,12 +101,14 @@ static void game_writes(const char* name, uint8_t value, int size) {
     CHECK(result() == 0);
 }
 
+/* The game deletes `name` from its folder. */
 static void game_deletes(const char* name) {
     name_is(name);
     openrac_lib_sceMcDelete(0, 0, NAME);
     CHECK(result() == 0);
 }
 
+/* Writes `name` in the game's folder: `first`, then `size` - 1 bytes of `value`. */
 static void write_file(const char* name, uint8_t first, uint8_t value, size_t size) {
     char path[700];
 
@@ -108,7 +117,9 @@ static void write_file(const char* name, uint8_t first, uint8_t value, size_t si
 
     CHECK(f != NULL);
 
+    /* One byte at a time, the first one different. */
     for (size_t i = 0; i < size; i++) {
+        /* The first byte marks a save or a blank. */
         fputc(i == 0 ? first : value, f);
     }
 
@@ -119,6 +130,7 @@ static void write_file(const char* name, uint8_t first, uint8_t value, size_t si
 static long file_size(const char* path, int* first) {
     FILE* f = fopen(path, "rb");
 
+    /* A missing file has no size. */
     if (f == NULL) {
         return -1;
     }
@@ -135,6 +147,7 @@ static long file_size(const char* path, int* first) {
 /* The name of the first `.backup_` folder in the card, "" for none. */
 static void find_backup(char* out, size_t size) {
     *out = '\0';
+/* Each host lists a folder its own way. */
 #if defined(_WIN32)
     char query[600];
 
@@ -142,6 +155,7 @@ static void find_backup(char* out, size_t size) {
     snprintf(query, sizeof query, "%s/.backup_*", root);
     intptr_t h = _findfirst(query, &found);
 
+    /* A match gives its name; no match leaves "". */
     if (h != -1) {
         snprintf(out, size, "%s", found.name);
         _findclose(h);
@@ -151,13 +165,16 @@ static void find_backup(char* out, size_t size) {
 
     struct dirent* ent;
 
+    /* The card's entries, until the first backup. */
     while (d != NULL && (ent = readdir(d)) != NULL) {
+        /* The first `.backup_` entry is the one. */
         if (strncmp(ent->d_name, ".backup_", 8) == 0) {
             snprintf(out, size, "%s", ent->d_name);
             break;
         }
     }
 
+    /* A folder that opened is closed. */
     if (d != NULL) {
         closedir(d);
     }
@@ -172,6 +189,7 @@ static long backed_up(const char* backup, const char* name, int* first) {
     return file_size(path, first);
 }
 
+/* Each host has its own call to remove a folder. */
 #if defined(_WIN32)
 #define remove_dir(p) _rmdir(p)
 #else
@@ -183,6 +201,7 @@ static void clean(void) {
     static const char* const names[] = {"icon.sys", "save0.bin", "save1.bin", "save2.bin"};
     char backup[256], path[1200];
 
+    /* Each of the test's files in the game's folder. */
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
         snprintf(path, sizeof path, "%s/%s", folder_path, names[i]);
         remove(path);
@@ -191,6 +210,7 @@ static void clean(void) {
     /* Each pass takes one backup away; the loop ends when none is left. */
     for (find_backup(backup, sizeof backup); backup[0] != '\0';
          find_backup(backup, sizeof backup)) {
+        /* Each of the test's files in the backup's game folder. */
         for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
             snprintf(path, sizeof path, "%s/%s/GAME/%s", root, backup, names[i]);
             remove(path);
@@ -200,6 +220,7 @@ static void clean(void) {
         remove_dir(path);
         snprintf(path, sizeof path, "%s/%s", root, backup);
 
+        /* A folder left behind would spoil the next run, so the test fails. */
         if (remove_dir(path) != 0) {
             CHECK(!"a backup folder could not be removed");
             return;
@@ -207,6 +228,7 @@ static void clean(void) {
     }
 }
 
+/* Makes the card in `argv[1]` or a folder of its own, then checks each save and delete case. */
 int main(int argc, char** argv) {
     snprintf(root, sizeof root, "%s", argc > 1 ? argv[1] : "mc_backup_card");
     make_dir(root);
@@ -258,6 +280,7 @@ int main(int argc, char** argv) {
 
     clean();
 
+    /* Any failed check fails the program, so CTest marks it failed. */
     if (failures != 0) {
         fprintf(stderr, "%d check(s) failed\n", failures);
     }

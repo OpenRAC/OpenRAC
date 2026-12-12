@@ -4,6 +4,9 @@
 // The native mixer (audio/mixer.h), the pitch as speeds (audio/pitch.h) and the output's limiter
 // (audio/limiter.h): samples decoded once with their loops, envelopes as rates and levels, the
 // resampler at a speed, the float sum, and a limiter that keeps the sum under full scale.
+//
+// The expected values are worked out from the console's envelope and pitch rules, which the
+// comments at each check give.
 
 #include "audio/mixer.h"
 
@@ -26,6 +29,7 @@ using namespace openrac::audio;
 std::vector<std::uint8_t> sine(std::size_t frames, double period, bool loop) {
     std::vector<std::int16_t> pcm(frames);
 
+    // One 16-bit frame of the sine at each step.
     for (std::size_t i = 0; i < frames; ++i) {
         pcm[i] = static_cast<std::int16_t>(
             16000.0 * std::sin(2.0 * 3.14159265358979 * static_cast<double>(i) / period)
@@ -35,6 +39,7 @@ std::vector<std::uint8_t> sine(std::size_t frames, double period, bool loop) {
     return openrac::assets::encode_adpcm(pcm, loop);
 }
 
+// Returns whether `a` is within `tolerance` of `b`.
 bool near(double a, double b, double tolerance) {
     return std::abs(a - b) <= tolerance;
 }
@@ -43,6 +48,7 @@ bool near(double a, double b, double tolerance) {
 constexpr std::uint16_t kAdsr1 = 0x000f;
 constexpr std::uint16_t kAdsr2 = 0x1fc0;
 
+// Checks that a sample decodes to frames in range, keeps its loop, and refuses bad data.
 void samples_decode_once() {
     const auto adpcm = sine(28 * 20, 56.0, false);
     const PcmData one = decode_sample(adpcm, 0);
@@ -59,6 +65,7 @@ void samples_decode_once() {
     CHECK(!decode_sample(std::vector<std::uint8_t>(32, 0), 0));
 }
 
+// Checks the attack's length, the sustain level, the exponential release and the voice's end.
 void envelopes_as_rates() {
     // A linear attack of shift 10, step 7 - 0: 7 * 2^1 = 14 steps of 32767 a frame, so full in
     // about 2340 frames.
@@ -70,6 +77,7 @@ void envelopes_as_rates() {
     e.attack(linear);
     int frames = 0;
 
+    // Counts the frames the attack takes, with a bound in case it never ends.
     while (e.phase() == EnvelopePhase::Attack && frames < 100000) {
         e.run();
         ++frames;
@@ -88,10 +96,12 @@ void envelopes_as_rates() {
 
     r.attack(fall);
 
+    // Runs the fastest attack to its end, for 100 frames at most.
     for (int i = 0; i < 100 && r.phase() == EnvelopePhase::Attack; ++i) {
         r.run();
     }
 
+    // Runs through the decay to the sustain, where the release starts.
     while (r.phase() == EnvelopePhase::Attack || r.phase() == EnvelopePhase::Decay) {
         r.run();
     }
@@ -115,6 +125,7 @@ void envelopes_as_rates() {
     CHECK(r.phase() == EnvelopePhase::Stopped);
 }
 
+// Checks note speeds at the console's rate and the PS1's, and the pitch bend's reach.
 void speeds() {
     // A sample at the console's rate (negative centre note) an octave up plays twice as fast.
     CHECK(near(ps1_note_speed(-60, 0, 72, 0), 2.0, 1e-9));
@@ -131,6 +142,7 @@ void speeds() {
     CHECK(tone_speed(tone, 0x7fff, 0) > 1.12f && tone_speed(tone, -0x8000, 0) < 0.9f);
 }
 
+// Checks a voice's length at each speed, its gain per side, a loop until key off, and no sample.
 void voices_play_at_speed() {
     const PcmData s = decode_sample(sine(28 * 40, 56.0, false), 0);
     Mixer m(4);
@@ -141,6 +153,7 @@ void voices_play_at_speed() {
     int frames = 0;
     std::array<float, 2> loudest{};
 
+    // Mixes until the one-shot ends, keeping the loudest frame of each side.
     while (v.active() && frames < 10000) {
         const std::array<float, 2> out = m.mix();
 
@@ -156,6 +169,7 @@ void voices_play_at_speed() {
     v.key_on(s, 2.0f, envelope_shape(kAdsr1, kAdsr2));
     frames = 0;
 
+    // Mixes until the faster one-shot ends.
     while (v.active() && frames < 10000) {
         m.mix();
         ++frames;
@@ -165,6 +179,7 @@ void voices_play_at_speed() {
     // A loop goes on until its key off has released it.
     v.key_on(decode_sample(sine(28 * 4, 28.0, true), 0), 1.0f, envelope_shape(kAdsr1, kAdsr2));
 
+    // A loop keeps the voice on for 5000 frames.
     for (int i = 0; i < 5000; ++i) {
         m.mix();
     }
@@ -172,6 +187,7 @@ void voices_play_at_speed() {
     CHECK(v.active() && m.active_voices() == 1);
     v.key_off();
 
+    // Mixes until the release has ended the loop.
     for (int i = 0; i < 100000 && v.active(); ++i) {
         m.mix();
     }
@@ -182,6 +198,7 @@ void voices_play_at_speed() {
     CHECK(!v.active());
 }
 
+// Checks that the limiter leaves a quiet sum alone, brings a loud one under, and recovers.
 void the_limiter() {
     // Below the ceiling nothing changes.
     std::vector<float> quiet{0.5f, -0.5f, 0.25f, 0.0f};
@@ -192,6 +209,7 @@ void the_limiter() {
     // Over it, the sum is brought under, both sides alike, and recovers after.
     std::vector<float> loud(2 * 4800);
 
+    // Left at 3, right at 1.5, so the ratio of the sides can be checked after.
     for (std::size_t i = 0; i < loud.size(); i += 2) {
         loud[i] = 3.0f;
         loud[i + 1] = 1.5f;
@@ -217,6 +235,7 @@ void the_limiter() {
 
 }  // namespace
 
+// Runs each group of checks.
 int main() {
     samples_decode_once();
     envelopes_as_rates();

@@ -1,6 +1,7 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Copyright (c) 2026 the OpenRAC contributors */
-/* Going Commando's enemy copies (port/game/rac2/host/enemy_copies.c) on a level of the test's own,
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (c) 2026 the OpenRAC contributors
+ *
+ * Going Commando's enemy copies (port/game/rac2/host/enemy_copies.c) on a level of the test's own,
  * laid out as LoadLevelData leaves one: which placed mobys may be copied (a free enemy; one of a
  * group, one the level names or that names another, one with a script slot; a spawner, a boss and
  * Tabora's crystal creatures of the port's table; a moby of another kind; one with no reward), the
@@ -8,12 +9,14 @@
  * their original, their pvars and the pointers into them, the moby cells and their squad's list),
  * moving platforms (a copy on its original's, a rider that has found its own not copied), the
  * pool's reserve, a stale file, a new load, and a copy's death, once, leaving the original's
- * record as it was. */
+ * record as it was.
+ */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+/* Stops the program with the line and the condition when the condition is false. */
 #define CHECK(c)                                                                                   \
     do {                                                                                           \
         if (!(c)) {                                                                                \
@@ -25,27 +28,33 @@
 #include "../game/rac2/host/enemy_copies.c"
 #include "../game/rac2/host/moby_pool.c"
 
+/* The guest's memory and stack, and no relocation: the guest's addresses are the host's offsets. */
 uint8_t* openrac_guest_base;
 uint32_t openrac_guest_ram_size = 0x02000000u;
 gaddr openrac_relocate_low = 0, openrac_relocate_high = 0;
 gaddr openrac_guest_sp = 0x01F00000u;
 
+/* Returns the address as it is, since nothing is relocated here. */
 gaddr openrac_relocate_data(gaddr a) {
     return a;
 }
 
+/* Returns the address as it is, for any level. */
 gaddr openrac_relocate_level_data(int from, gaddr a) {
     (void)from;
     return a;
 }
 
+/* Takes `size` bytes off the guest stack, kept 16-byte aligned, and returns their address. */
 gaddr openrac_guest_frame(uint32_t size) {
     openrac_guest_sp = (openrac_guest_sp - size) & ~0xFu;
     return openrac_guest_sp;
 }
 
+/* The next free address of the port's static guest memory. */
 static gaddr statics = 0x01C00000u;
 
+/* Hands out `size` bytes of the port's static guest memory, 16-byte aligned. */
 gaddr openrac_guest_static(uint32_t size) {
     const gaddr at = statics;
 
@@ -53,21 +62,27 @@ gaddr openrac_guest_static(uint32_t size) {
     return at;
 }
 
+/* The value of the pool variable the test sets. */
 static const char* pool_env;
 
+/* Returns the pool variable the test set, for any name. */
 const char* openrac_env_string(const char* name) {
     (void)name;
     return pool_env;
 }
 
+/* How many programs have loaded; each level of the test is a new one. */
 static uint32_t program_loads = 1;
 
+/* Returns how many programs have loaded. */
 uint32_t rac2_program_loads(void) {
     return program_loads;
 }
 
 /* ---- The level ---- */
 
+/* Where the level's file, mobys, classes, pvar blocks and slots' pvars sit, and the classes
+ * used. */
 #define FILE_AT 0x00800000u
 #define BASE 0x00400000u
 #define PLACED 12u
@@ -90,6 +105,7 @@ uint32_t rac2_program_loads(void) {
 
 /* The test's placed mobys, in slot order: their class. */
 static int16_t class_at(uint32_t i) {
+    /* Slots 3, 4, 10 and 11 are the spawner, the moby of another kind and Tabora's two crystals. */
     switch (i) {
         case 3:
             return SPAWNER;
@@ -104,27 +120,34 @@ static int16_t class_at(uint32_t i) {
     }
 }
 
+/* Writes a word to guest memory, which may be unaligned. */
 static void put32(gaddr a, uint32_t v) {
     memcpy(G(a), &v, 4);
 }
 
+/* Writes a halfword to guest memory, which may be unaligned. */
 static void put16(gaddr a, uint16_t v) {
     memcpy(G(a), &v, 2);
 }
 
+/* Writes a float to guest memory, which may be unaligned. */
 static void putf(gaddr a, float v) {
     memcpy(G(a), &v, 4);
 }
 
+/* Returns the address of pvar block `k`. */
 static gaddr blob_at(int k) {
     return BLOBS_AT + 0x400u * (uint32_t)k;
 }
 
+/* Returns the size of pvar block `k`: block 7 is larger than a slot's pvars. */
 static uint32_t blob_size(int k) {
     return k == 7 ? 0x200u : 0x40u;
 }
 
+/* Returns the class record of `oclass`, or 0 for a class the level does not have. */
 static gaddr class_of(int16_t oclass) {
+    /* The test's classes; the rider's claw shares the moby of another kind's record. */
     switch (oclass) {
         case ENEMY:
             return CLASS_ENEMY;
@@ -160,6 +183,7 @@ static void make_level(void) {
     /* The records and their mobys, one each in order. */
     put32(FILE_AT + 0x1000u, PLACED);
 
+    /* Each placed moby and its record: class, save id, pvar block and script slot. */
     for (uint32_t i = 0; i < PLACED; ++i) {
         const gaddr r = FILE_AT + 0x1010u + 0x88u * i;
         const int pv = i == 9 ? -1 : (int)i;
@@ -189,6 +213,7 @@ static void make_level(void) {
         put32(FILE_AT + 0x4000u + 8u * (uint32_t)k, blob_at(k));
         put32(FILE_AT + 0x4000u + 8u * (uint32_t)k + 4u, blob_size(k));
 
+        /* Each block's words hold a pattern of its number and offset. */
         for (uint32_t b = 0; b < blob_size(k); b += 4) {
             put32(blob_at(k) + b, 0xA0000000u + (uint32_t)k * 0x1000u + b);
         }
@@ -211,12 +236,14 @@ static void make_level(void) {
     put16(0x00880000u, 0x0000u);
     put16(0x00880002u, 0x8009u);
 
+    /* Records 0 and 9 are the squad's members; the rest are in no group. */
     for (uint32_t i = 0; i < PLACED; ++i) {
         GREF(uint8_t, BASE + 0x100u * i + 0x21u) = i == 0 || i == 9 ? 1u : 0xFFu;
     }
     /* Fields naming a moby: the camera's names moby 2, block 6 names moby 4, block 0's names none. */
     const uint32_t refs[] = {CAMERA_BLOB, 0x8, 6, 0x4, 0, 0xC, 0xFFFFFFFFu, 0};
 
+    /* The table of fields that name a moby: a block, then the field's offset. */
     for (unsigned i = 0; i < 8; ++i) {
         put32(FILE_AT + 0x3000u + 4u * i, refs[i]);
     }
@@ -237,8 +264,12 @@ static void make_level(void) {
 
 /* ---- The game's calls ---- */
 
+/* CreateMoby: takes the first free slot of the pool for `oclass`, with its own 0x80 bytes of
+ * pvars. */
 gaddr func_0029EFD0(int oclass) {
+    /* The pool past the placed mobys, in order. */
     for (gaddr m = DYNAMIC; m < END; m += 0x100u) {
+        /* A free slot: given back (0xFE) or never used (0xFF). */
         if (GREF(uint8_t, m + 0x20u) >= 0xFEu) {
             const uint32_t index = (m - DYNAMIC) / 0x100u;
 
@@ -263,6 +294,7 @@ gaddr func_0029EFD0(int oclass) {
     return 0;
 }
 
+/* Frees the moby's slot, as the game's delete does. */
 void func_0029F338(gaddr m) {
     GREF(uint8_t, m + 0x20u) = 0xFEu;
 }
@@ -279,6 +311,7 @@ float func_002A89A8(gaddr point, int mode, float over) {
 static gaddr platform;
 static float platform_box[4]; /* x from, x to, y from, y to */
 
+/* CollLine: hits the platform straight down within its box, and the wall at WALL_X. */
 int func_002761F8(gaddr from, gaddr to, int mask, gaddr ignore, gaddr out) {
     (void)mask;
     (void)ignore;
@@ -287,6 +320,7 @@ int func_002761F8(gaddr from, gaddr to, int mask, gaddr ignore, gaddr out) {
 
     GREF(gaddr, COLL_RESULT + COLL_HIT_MOBY) = 0;
 
+    /* A line straight down within the platform's box hits it. */
     if (platform != 0 && x == GREF(float, to) && y == GREF(float, to + 4u) && x >= platform_box[0]
         && x < platform_box[1] && y >= platform_box[2] && y < platform_box[3]) {
         GREF(gaddr, COLL_RESULT + COLL_HIT_MOBY) = platform;
@@ -312,6 +346,7 @@ static gaddr make_platform(float x0, float x1, float y0, float y1) {
     return platform;
 }
 
+/* Returns whether the moby stands within the platform's box. */
 static int on_platform(gaddr m) {
     const float x = GREF(float, m + 0x10u), y = GREF(float, m + 0x14u);
 
@@ -319,6 +354,7 @@ static int on_platform(gaddr m) {
            && y < platform_box[3];
 }
 
+/* Counts of the game's deaths and loads, and the last moby put in the cells. */
 static int deaths;
 static int gameplay_loads;
 static gaddr celled;
@@ -350,6 +386,7 @@ void func_002A6C58__hooked(gaddr moby, int flags, int arg) {
 /* death_trace.c's: SetDeathBits's line, counted. */
 static int traced_deaths;
 
+/* Counts a death the trace saw. */
 void rac2_death_trace_death(gaddr moby, int flags, int arg) {
     (void)moby;
     (void)flags;
@@ -359,12 +396,15 @@ void rac2_death_trace_death(gaddr moby, int flags, int arg) {
 
 /* ---- The checks ---- */
 
+/* The test's moby table: placed mobys, then the pool. */
 static const rac2_moby_table table = {BASE, DYNAMIC, END};
 
+/* Returns the address of placed moby `i`. */
 static gaddr placed(uint32_t i) {
     return BASE + 0x100u * i;
 }
 
+/* Checks the answer for each placed moby, and that the table lists each boss once. */
 static void answers(void) {
     make_level();
     CHECK(rac2_copy_check(&table, placed(0)) == RAC2_COPY_OK);
@@ -406,6 +446,7 @@ static void answers(void) {
          4623,
          4576};
 
+    /* Each boss NG++ names. */
     for (unsigned i = 0; i < sizeof bosses / sizeof bosses[0]; ++i) {
         CHECK(listed(bosses[i]));
     }
@@ -413,20 +454,25 @@ static void answers(void) {
     CHECK(listed(3927) && listed(4551));
     CHECK(listed(4304)); /* the yetis their spawner lets out */
 
+    /* Every entry of the table names what it is, and no class twice. */
     for (unsigned i = 0; i < rac2_copy_never_count; ++i) {
         CHECK(rac2_copy_never[i].what != NULL);
 
+        /* Each later entry. */
         for (unsigned j = i + 1; j < rac2_copy_never_count; ++j) {
             CHECK(rac2_copy_never[i].oclass != rac2_copy_never[j].oclass);
         }
     }
 }
 
+/* Checks three copies: their spots, their slot's fields, their pvars, the cells and the squad's
+ * list. */
 static void copies(void) {
     make_level();
     const gaddr orig = placed(0);
     gaddr made_copies[3];
 
+    /* Three copies of the first enemy. */
     for (int k = 0; k < 3; ++k) {
         made_copies[k] = rac2_copy_make(&table, orig, k);
         CHECK(made_copies[k] != 0);
@@ -440,6 +486,7 @@ static void copies(void) {
         CHECK(x < WALL_X);                             /* the wall's side it stands on */
         CHECK(z == 1.0f);                              /* its height over the floor */
 
+        /* Each copy before this one. */
         for (int j = 0; j < k; ++j) {
             const float dx = x - GREF(float, made_copies[j] + 0x10u);
             const float dy = y - GREF(float, made_copies[j] + 0x14u);
@@ -466,6 +513,7 @@ static void copies(void) {
         CHECK(list != 0x00880000u);
         CHECK(GREF(uint16_t, list) == 0x0000u && GREF(uint16_t, list + 2u) == 0x0009u);
 
+        /* The copies so far follow the members, the last one marked as the list's end. */
         for (int j = 0; j <= k; ++j) {
             const uint16_t want =
                 (uint16_t)((made_copies[j] - BASE) / 0x100u) | (j == k ? 0x8000u : 0u);
@@ -488,6 +536,7 @@ static void copies(void) {
 
     /* None of what may not be copied is. */
     for (uint32_t i = 1; i < PLACED; ++i) {
+        /* Each placed moby but the two that may be copied. */
         if (i != 7 && i != 9) {
             CHECK(rac2_copy_make(&table, placed(i), 0) == 0);
         }
@@ -496,6 +545,7 @@ static void copies(void) {
     CHECK(rac2_copy_make(&table, placed(9), 0) != 0);
 }
 
+/* Checks the spot of a copy: none without ground, farther out past a pack, close in a full one. */
 static void no_spot(void) {
     make_level();
     /* An original with no ground under it: no copy. */
@@ -504,6 +554,7 @@ static void no_spot(void) {
     /* A pack around it out to 4 units: a spot in a ring farther out. */
     make_level();
 
+    /* Forty enemies in a ring 3.25 units out. */
     for (uint32_t i = 0; i < 40; ++i) {
         const gaddr m = func_0029EFD0(ENEMY);
         const float a = 0.157f * (float)i;
@@ -522,7 +573,9 @@ static void no_spot(void) {
     /* A pack all around it, 2.5 units apart: a spot still, a unit from every one of them. */
     make_level();
 
+    /* A grid of enemies 2.5 units apart around the original. */
     for (float x = -7.5f; x <= 7.5f; x += 2.5f) {
+        /* Each row of the grid. */
         for (float y = -7.5f; y <= 7.5f; y += 2.5f) {
             const gaddr m = func_0029EFD0(ENEMY);
 
@@ -537,7 +590,9 @@ static void no_spot(void) {
 
     CHECK(close != 0);
 
+    /* Each live moby of the pool but the copy. */
     for (gaddr m = DYNAMIC; m < END; m += 0x100u) {
+        /* Free slots and the copy itself are not neighbours. */
         if (m == close || GREF(uint8_t, m + 0x20u) >= 0x80u) {
             continue;
         }
@@ -616,6 +671,7 @@ static void platforms(void) {
     make_level();
     make_platform(6.0f, 13.0f, 6.0f, 14.0f);
 
+    /* No copy may be made of an enemy on a platform. */
     for (int k = 0; k < 3; ++k) {
         CHECK(rac2_copy_make(&table, placed(0), k) == 0);
     }
@@ -625,6 +681,7 @@ static void platforms(void) {
     make_level();
     make_platform(0.0f, 13.0f, 11.5f, 30.0f);
 
+    /* Each copy is made off the platform. */
     for (int k = 0; k < 3; ++k) {
         const gaddr c = rac2_copy_make(&table, placed(0), k);
 
@@ -649,11 +706,13 @@ static void platforms(void) {
 static void cart_riders(void) {
     const int16_t riders[] = {3369, 3370};
 
+    /* The cart rider and the shooter. */
     for (unsigned r = 0; r < 2; ++r) {
         make_level();
         put16(placed(0) + 0xAAu, (uint16_t)riders[r]);
         const gaddr claws[2] = {func_0029EFD0(2722), func_0029EFD0(2722)};
 
+        /* Two claws of the rider's, live, named by its pvars. */
         for (int j = 0; j < 2; ++j) {
             CHECK(claws[j] != 0);
             GREF(uint8_t, claws[j] + 0x20u) = 1;
@@ -663,16 +722,19 @@ static void cart_riders(void) {
         CHECK(rac2_copy_check(&table, placed(0)) == RAC2_COPY_LISTED);
         int taken = 0;
 
+        /* The slots taken before any copy. */
         for (gaddr m = DYNAMIC; m < END; m += 0x100u) {
             taken += GREF(uint8_t, m + 0x20u) < 0xFEu;
         }
 
+        /* No copy is made. */
         for (int k = 0; k < 3; ++k) {
             CHECK(rac2_copy_make(&table, placed(0), k) == 0);
         }
 
         int taken_after = 0;
 
+        /* The slots taken after: no more. */
         for (gaddr m = DYNAMIC; m < END; m += 0x100u) {
             taken_after += GREF(uint8_t, m + 0x20u) < 0xFEu;
         }
@@ -690,6 +752,7 @@ static void cart_riders(void) {
     make_level();
     const gaddr claws[2] = {func_0029EFD0(2722), func_0029EFD0(2722)};
 
+    /* Two claws of the enemy's, live, named by its pvars. */
     for (int j = 0; j < 2; ++j) {
         GREF(uint8_t, claws[j] + 0x20u) = 1;
         put32(blob_at(0) + 0x30u + 4u * (uint32_t)j, claws[j]);
@@ -700,6 +763,7 @@ static void cart_riders(void) {
     CHECK(c != 0);
     const gaddr cv = GREF(gaddr, c + 0x68u);
 
+    /* Each claw of the copy is a new moby of the claw's class. */
     for (int j = 0; j < 2; ++j) {
         const gaddr mine = GREF(gaddr, cv + 0x30u + 4u * (uint32_t)j);
 
@@ -714,6 +778,7 @@ static void cart_riders(void) {
     CHECK(deaths == 1);
 }
 
+/* Checks that the pool keeps its reserve of free slots for the level's own spawns. */
 static void reserve(void) {
     make_level();
 
@@ -726,6 +791,7 @@ static void reserve(void) {
     /* The pool keeps RESERVE slots free for the level's own spawns. */
     const uint32_t take = DYNAMIC_SLOTS - RESERVE - 1u;
 
+    /* Take every slot but the reserve and one. */
     for (uint32_t i = 0; i < take; ++i) {
         CHECK(func_0029EFD0(THING) != 0);
     }
@@ -734,6 +800,7 @@ static void reserve(void) {
     CHECK(rac2_copy_make(&table, placed(0), 1) == 0);
 }
 
+/* Checks the copies after a new load, a file reused or stale, and no file at all. */
 static void stale_and_new_load(void) {
     make_level();
     const gaddr copy = rac2_copy_make(&table, placed(0), 0);
@@ -774,6 +841,8 @@ static void stale_and_new_load(void) {
     CHECK(rac2_copy_check(&table, placed(0)) == RAC2_COPY_UNKNOWN);
 }
 
+/* Checks a copy's death: the game's own once, with the save marks put back, and the original's
+ * kept. */
 static void death(void) {
     make_level();
     const gaddr copy = rac2_copy_make(&table, placed(0), 0);
@@ -970,12 +1039,14 @@ static void groups_tidy(void) {
                    ic = (uint16_t)((c - BASE) / 0x100u);
     const uint16_t all[] = {0x0000u, 0x0009u, ia, ib, (uint16_t)(ic | 0x8000u)};
 
+    /* The list as it was: the members, then the three copies. */
     for (unsigned i = 0; i < 5; ++i) {
         CHECK(GREF(uint16_t, list + 2u * i) == all[i]);
     }
     /* All alive: nothing taken off. */
     rac2_copy_groups_tidy();
 
+    /* The list is left as it was. */
     for (unsigned i = 0; i < 5; ++i) {
         CHECK(GREF(uint16_t, list + 2u * i) == all[i]);
     }
@@ -1021,6 +1092,7 @@ static void copy_pvars(void) {
     CHECK(rac2_copy_pvars(big, NULL) == 0);
 }
 
+/* Makes the guest's memory and runs each check; a failed check stops the program. */
 int main(void) {
     openrac_guest_base = calloc(1, openrac_guest_ram_size);
     CHECK(openrac_guest_base != NULL);

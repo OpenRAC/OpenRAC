@@ -2,7 +2,8 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // The fonts: glyph tables found through the printing wrappers' call sites in
-// a synthetic level program, and text widths.
+// a synthetic level program, and text widths. The program, its addresses and its glyphs are
+// made up here; only the instruction encodings are MIPS's (documented).
 
 #include "assets/world/font.h"
 
@@ -16,10 +17,12 @@ using namespace openrac::assets::rac1;
 
 namespace {
 
+// The synthetic program's entry point and where its code and data sections load.
 constexpr u32 kEntry = 0x0020'1000;
 constexpr u32 kText = 0x0020'0000;
 constexpr u32 kData = 0x0030'0000;
 
+// Appends a section of `data` loaded at `dest` to the program `w` writes.
 void section(ByteWriter& w, u32 dest, const std::vector<u8>& data) {
     w.put(dest);
     w.put(static_cast<u32>(data.size()));
@@ -45,6 +48,7 @@ void wrapper(std::vector<u32>& code, u32 face, u32 table) {
     );
 }
 
+// Returns the instruction words `code` as little-endian bytes.
 std::vector<u8> words_to_bytes(const std::vector<u32>& code) {
     std::vector<u8> b(code.size() * 4);
 
@@ -52,6 +56,7 @@ std::vector<u8> words_to_bytes(const std::vector<u32>& code) {
     return b;
 }
 
+// Returns a glyph table with 'A', 'b' and a colour code, 'A' advancing `advance_of_a`.
 GlyphTable table_with(u8 advance_of_a) {
     GlyphTable t{};
 
@@ -62,21 +67,27 @@ GlyphTable table_with(u8 advance_of_a) {
     return t;
 }
 
+// Returns a level program with one wrapper per face loading `tables`, and a second regular
+// wrapper loading `second_regular` when given. Each table inside the data section is filled.
 std::vector<u8> program(const std::array<u32, 3>& tables, std::optional<u32> second_regular = {}) {
     std::vector<u32> code(8, 0);
 
+    // The regular, small and large faces, FX textures 1 to 3, a gap word after each.
     for (u32 f = 0; f < 3; ++f) {
         wrapper(code, f + 1, tables[f]);
         code.push_back(0);
     }
 
+    // A second regular wrapper, for the checks of agreeing and clashing tables.
     if (second_regular) {
         wrapper(code, 1, *second_regular);
     }
 
     std::vector<u8> data(0x1'0000, 0);
 
+    // Face f's 'A' advances 10 + f, so the checks tell the tables apart.
     for (std::size_t f = 0; f < 3; ++f) {
+        // Only a table inside the data section can be filled.
         if (tables[f] < kData || tables[f] + sizeof(GlyphTable) > kData + data.size()) {
             continue;  // a table the test puts outside the program
         }
@@ -94,8 +105,10 @@ std::vector<u8> program(const std::array<u32, 3>& tables, std::optional<u32> sec
     return w.bytes();
 }
 
+// Returns whether `f` throws an AssetError.
 template <typename F>
 bool throws(F&& f) {
+    // Only an AssetError counts; anything else fails the test.
     try {
         f();
     } catch (const AssetError&) {
@@ -105,6 +118,7 @@ bool throws(F&& f) {
     return false;
 }
 
+// Checks that each face's table is found, with its glyphs and FX texture.
 void finds_tables() {
     // The large face's table needs the high half carried (low half 0xf000).
     const std::array<u32, 3> at = {kData + 0x100, kData + 0x800, kData + 0xf000};
@@ -118,6 +132,7 @@ void finds_tables() {
     CHECK(font_fx_texture(FontFace::Small) == 2);
 }
 
+// Checks that clashing tables, a table outside the program and no wrapper are refused.
 void refuses() {
     const std::array<u32, 3> at = {kData + 0x100, kData + 0x800, kData + 0x1000};
 
@@ -134,6 +149,7 @@ void refuses() {
     CHECK(throws([&] { read_level_fonts(w.bytes()); }));
 }
 
+// Checks text widths: the advances summed, colour codes, a limit, a NUL and a byte past the table.
 void widths() {
     const GlyphTable t = table_with(10);
 
@@ -149,6 +165,7 @@ void widths() {
 
 }  // namespace
 
+// Runs the font checks.
 int main() {
     finds_tables();
     refuses();

@@ -1,4 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (c) 2026 the OpenRAC contributors */
+/* func_L00_001FF5B0 (rac1 PAL's planar limit): the paths that write nothing, a limit equal to the
+ * length, the sign of the limit, outputs aliasing the input, and the lanes it copies bit for bit.
+ * The expected values are the x and y of (3, 4) scaled by hand. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,15 +17,19 @@
         }                                                                                          \
     } while (0)
 
+/* The host's square root the hand code calls; the C library's here. */
 float openrac_sqrt(float value) {
     return sqrtf(value);
 }
 
+/* Fails the test unless `a` and `b` agree to within float rounding. */
 static void near(float a, float b) {
     CHECK(fabsf(a - b) < 0.000001f);
 }
 
+/* Runs the checks in the order of the file comment. */
 int main(void) {
+    /* The z lane is negative zero and the w lane a NaN, so a lane not copied bit for bit shows. */
     float in[4] = {3, 4, 1000, 0}, out[4] = {91, 92, 93, 94}, saved[4];
     unsigned z = 0x80000000u, w = 0x7FC12345u;
 

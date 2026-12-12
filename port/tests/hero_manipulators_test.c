@@ -1,10 +1,17 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (c) 2026 the OpenRAC contributors
+ *
+ * The hero's two pose manipulators (rac1-pal/hand/level_hero_manipulators.c, func_L00_0020E3B8):
+ * making and fading them and their blend transitions. The expected values are worked out from the
+ * game's code by hand.
+ */
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "../game/rac1-pal/hand/level_hero_manipulators.c"
+/* Stops the program with the line and the condition when the condition is false. */
 #define CHECK(c)                                                                                   \
     do {                                                                                           \
         if (!(c)) {                                                                                \
@@ -12,6 +19,7 @@
             exit(1);                                                                               \
         }                                                                                          \
     } while (0)
+/* On a 32-bit build the structs must have the EE's layout, which the hand C relies on. */
 #if __SIZEOF_POINTER__ == 4
 _Static_assert(sizeof(HeroPoseNode) == 0x40, "EE node");
 _Static_assert(offsetof(HeroPoseNode, pose) == 0x18, "EE pose");
@@ -26,32 +34,41 @@ _Static_assert(offsetof(HeroPoseState, selector) == 0x20AB, "EE selector");
 _Static_assert(offsetof(HeroPoseState, force_fade) == 0x20AF, "EE force fade");
 _Static_assert(offsetof(HeroPoseMoby, sequence) == 0x52, "EE sequence");
 #endif
+/* The game's globals the hand C reads, defined here for the test. */
 unsigned char hp_state[0x5000], hp_pose_index[8], hp_buffers[0x1000];
 float hp_step, hp_scale, hp_pose_data[0x700 / 4];
 int hp_ids[2];
 void* hp_poses[8];
+/* The hero's pose state, the hero's moby and the two nodes the stand-ins hand out. */
 static HeroPoseState* g;
 static HeroPoseMoby hero;
 static HeroPoseNode nodes[2];
+/* Counts of the calls the hand C made, and the answers the stand-ins give. */
 static int created, removed, updated, trapped, fail_create, special_mode, ticks_called;
 static int category_calls, remaps;
 static float special_factor;
+/* The targets each ease was asked for, in order. */
 static float targets[20];
 static int approaches;
 
+/* Eases `v` toward `target` by `step` without passing it, noting the target. */
 float hp_approach(float* v, float target, float step) {
     CHECK(approaches < 20 && step == hp_step * 0.1f);
     targets[approaches++] = target;
 
+    /* Below the target: step up, stopping at it. */
     if (*v < target) {
         *v += step;
 
+        /* The step went past the target. */
         if (*v > target) {
             *v = target;
         }
     } else if (*v > target) {
+        /* Above the target: step down, stopping at it. */
         *v -= step;
 
+        /* The step went past the target. */
         if (*v < target) {
             *v = target;
         }
@@ -60,50 +77,59 @@ float hp_approach(float* v, float target, float step) {
     return *v;
 }
 
+/* Hands out the node for id 20 or 21, or none when the test makes creation fail. */
 HeroPoseNode* hp_create(void* p, int id) {
     CHECK(p == &hero && (id == 20 || id == 21));
     ++created;
     return fail_create ? NULL : &nodes[id - 20];
 }
 
+/* Counts a removed node and clears its slot. */
 void hp_remove(void* p, HeroPoseNode** slot) {
     CHECK(p == &hero && *slot);
     ++removed;
     *slot = NULL;
 }
 
+/* Counts a node update. */
 void hp_update(void* p, void* n) {
     CHECK(p == &hero && (n == &nodes[0] || n == &nodes[1]));
     ++updated;
 }
 
+/* Returns the id's category: its tens. */
 int hp_category(int id) {
     ++category_calls;
     return id / 10;
 }
 
+/* Returns the special mode and factor the test set for the hero's sequence. */
 int hp_special(int id, float* factor) {
     CHECK(id == hero.sequence[1]);
     *factor = special_factor;
     return special_mode;
 }
 
+/* Counts a remapped sequence and returns the next id. */
 int hp_sequence(void* p, int id) {
     CHECK(p == &hero);
     ++remaps;
     return id + 1;
 }
 
+/* Returns 12 ticks for the 15 the hand C asks for. */
 int hp_ticks(int n) {
     CHECK(n == 15);
     ++ticks_called;
     return 12;
 }
 
+/* Counts a call of the game's trap. */
 void hp_trap(void) {
     ++trapped;
 }
 
+/* Clears the state and sets up the hero on sequence 4, with two poses and their buffers. */
 static void reset(void) {
     memset(hp_state, 0, sizeof(hp_state));
     memset(nodes, 0, sizeof(nodes));
@@ -128,6 +154,7 @@ static void reset(void) {
     special_factor = 0;
 }
 
+/* Checks which nodes each selector makes, a failed creation, and the fades out. */
 static void allocation_and_fade(void) {
     int selector;
 
@@ -135,6 +162,7 @@ static void allocation_and_fade(void) {
     func_L00_0020E3B8();
     CHECK(created == 0 && updated == 0);
 
+    /* Selectors 1 to 3; only 2 makes both nodes. */
     for (selector = 1; selector <= 3; ++selector) {
         reset();
         g->selector = (unsigned char)selector;
@@ -145,6 +173,7 @@ static void allocation_and_fade(void) {
         CHECK(nodes[0].sequence[0] == 5 && nodes[0].sequence[1] == 5);
         CHECK(nodes[0].buffers[0] == hp_buffers && nodes[0].buffers[1] == hp_buffers + 0x400);
 
+        /* The second node gets the last buffer and its own pose. */
         if (selector == 2) {
             CHECK(nodes[1].buffers[1] == hp_buffers + 0xC00 && nodes[1].pose == hp_poses[4]);
         }
@@ -182,6 +211,7 @@ static void allocation_and_fade(void) {
     CHECK(targets[0] == 1);
 }
 
+/* Checks a plain change of sequence, and a change within the same category. */
 static void ordinary_transitions(void) {
     reset();
     g->selector = 1;
@@ -213,6 +243,7 @@ static void ordinary_transitions(void) {
     CHECK(nodes[0].transition == 1 && nodes[0].blend > 0.34f && nodes[0].blend < 0.36f);
 }
 
+/* Checks a special transition: its start, its tick, its release and its end. */
 static void special_transitions(void) {
     reset();
     g->selector = 1;
@@ -259,6 +290,7 @@ static void special_transitions(void) {
     CHECK(nodes[0].sequence[0] == 2 && nodes[0].frame[0] == 6);
 }
 
+/* Runs each check; a failed check stops the program. */
 int main(void) {
     allocation_and_fade();
     ordinary_transitions();

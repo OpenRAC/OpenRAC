@@ -21,12 +21,14 @@ using namespace openrac::assets;
 
 namespace {
 
+// Returns a 16-byte ADPCM frame: the shift and filter byte, the flags byte, then 28 nibbles.
 std::array<u8, 16> frame(u8 shift, u8 filter, u8 flags, const std::array<u8, 28>& nibbles) {
     std::array<u8, 16> f{};
 
     f[0] = static_cast<u8>(shift | filter << 4);
     f[1] = flags;
 
+    // Two nibbles to a byte, the low nibble first.
     for (std::size_t i = 0; i < 28; ++i) {
         f[2 + i / 2] = static_cast<u8>(f[2 + i / 2] | (nibbles[i] & 15) << ((i & 1) * 4));
     }
@@ -34,12 +36,14 @@ std::array<u8, 16> frame(u8 shift, u8 filter, u8 flags, const std::array<u8, 28>
     return f;
 }
 
+// Appends frame `f` to `out`.
 void append(std::vector<u8>& out, const std::array<u8, 16>& f) {
     out.insert(out.end(), f.begin(), f.end());
 }
 
 }  // namespace
 
+// Checks the decoder, its prediction and clamping, the sample walk, then the encoder.
 int main() {
     // A zero frame decodes to 28 zeros; the low nibble comes first.
     {
@@ -48,6 +52,7 @@ int main() {
         CHECK(pcm.size() == 28);
         bool all_zero = true;
 
+        // Every sample of the frame.
         for (const s16 v : pcm) {
             all_zero = all_zero && v == 0;
         }
@@ -84,6 +89,7 @@ int main() {
         // Filter 0 frames never read the history: both forms agree.
         std::array<u8, 28> n{};
 
+        // Nibbles that vary, so the two forms are compared on more than zeros.
         for (std::size_t i = 0; i < 28; ++i) {
             n[i] = static_cast<u8>((i * 7 + 3) & 15);
         }
@@ -108,6 +114,7 @@ int main() {
     {
         std::vector<u8> blob;
 
+        // One silent frame for each flag.
         for (const int flags : {0, 0, 1, 7, 6, 2, 3}) {
             append(blob, frame(0, 0, static_cast<u8>(flags), {}));
         }
@@ -123,6 +130,7 @@ int main() {
         CHECK(decode_extent(v, one).size() == 84);
         bool threw = false;
 
+        // A start that is not on a frame is refused.
         try {
             sample_extent(v, 5);
         } catch (const AssetError&) {
@@ -132,6 +140,7 @@ int main() {
         CHECK(threw);
         threw = false;
 
+        // A walk that runs off the data before an end flag is refused.
         try {
             sample_extent(v.sub(0, 32), 0);
         } catch (const AssetError&) {

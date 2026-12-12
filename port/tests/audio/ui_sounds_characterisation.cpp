@@ -5,13 +5,13 @@
 // split, so the split can be shown to change nothing. The expected values were taken from a run of
 // the code under test (section 24.2), not derived. A pin that fails prints the value found.
 //
-// Each scenario's 16-bit samples are reduced to a few numbers: the peak, the RMS of each quarter, the
-// first and last sample that is not zero, and the left channel's zero crossings. They are compared
-// with a small tolerance, because the samples come from sin, exp and pow, whose last bits differ
-// between C libraries (glibc and the MS CRT); a change to the order of mixing, an envelope or a
-// length moves them well past it. The air layers' noise is seeded from how many voices have started
-// since the program began, which reset() keeps, so the pins hold only for the tests in the order
-// main runs them.
+// Each scenario's 16-bit samples are reduced to a few numbers: the peak, the RMS of each quarter,
+// the first and last sample that is not zero, and the left channel's zero crossings. They are
+// compared with a small tolerance, because the samples come from sin, exp and pow, whose last bits
+// differ between C libraries (glibc and the MS CRT); a change to the order of mixing, an envelope
+// or a length moves them well past it. The air layers' noise is seeded from how many voices have
+// started since the program began, which reset() keeps, so the pins hold only for the tests in the
+// order main runs them.
 
 #include <algorithm>
 #include <array>
@@ -35,11 +35,11 @@ using Samples = std::vector<int>;
 
 // What a scenario's samples are reduced to (see the file comment).
 struct Stats {
-    int peak = 0;
-    std::array<int, 4> rms{};
-    int first = -1;
-    int last = -1;
-    int crossings = 0;
+    int peak = 0;              // The largest sample's size.
+    std::array<int, 4> rms{};  // The RMS of each quarter.
+    int first = -1;            // The first sample off zero, -1 for none.
+    int last = -1;             // The last sample off zero, -1 for none.
+    int crossings = 0;         // The left channel's zero crossings.
 };
 
 // Mixes `blocks` blocks into silence and adds every sample to `out`.
@@ -54,6 +54,7 @@ void mix_blocks(int blocks, Samples& out) {
     }
 }
 
+// Returns `blocks` blocks mixed into silence.
 Samples mix_blocks(int blocks) {
     Samples out;
 
@@ -70,11 +71,13 @@ int rms(const Samples& s, std::size_t from, std::size_t to) {
         sum += static_cast<double>(s[i]) * s[i];
     }
 
+    // An empty range has no RMS.
     return to > from
                ? static_cast<int>(std::lround(std::sqrt(sum / static_cast<double>(to - from))))
                : 0;
 }
 
+// Returns the peak, each quarter's RMS, the first and last sample off zero and the crossings.
 Stats stats(const Samples& s) {
     Stats st;
     int sign = 0;
@@ -89,6 +92,7 @@ Stats stats(const Samples& s) {
             st.last = static_cast<int>(i);
         }
 
+        // The sample's sign.
         const int now = s[i] > 0 ? 1 : s[i] < 0 ? -1 : 0;
 
         // A crossing is a left sample of the other sign from the last one off zero.
@@ -341,8 +345,8 @@ void test_pickup_clips() {
     CHECK(ui_sounds::play_pickup_audio(7));
     pin("pickup_alone", mix_blocks(12), {10'000, {5681, 5976, 4898, 0}, 0, 7999, 19});
 
-    // Pinned as found: 12 blocks in, the 8.3-block clip is over, yet the bus still counts as sounding
-    // for the room's tail, which a dry clip never feeds.
+    // Pinned as found: 12 blocks in, the 8.3-block clip is over, yet the bus still counts as
+    // sounding for the room's tail, which a dry clip never feeds.
     pin_exact("pickup_sounding", ui_sounds::sounding() ? 1 : 0, 1);
     ui_sounds::reset();
     CHECK(ui_sounds::play_pickup_audio(7));
@@ -387,6 +391,7 @@ void test_infobot_clip() {
 
 }  // namespace
 
+// Runs each scenario and returns the result of its checks.
 int main() {
     test_each_sound();
     test_sound_again();

@@ -56,6 +56,7 @@ inline auto equivalence_entry_costs() {
 
     costs.fill(kNewEntryCost);
 
+    // A measured entry replaces the median with its own cost.
     for (const auto& [opt, milliseconds] : kEquivalenceMeasuredCosts) {
         costs[static_cast<std::size_t>(opt)] = milliseconds;
     }

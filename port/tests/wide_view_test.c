@@ -1,10 +1,14 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
-/* When the bounding sphere test sees the picture's sides, and what it then sees (wide_view.h). */
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (c) 2026 the OpenRAC contributors
+ *
+ * When the bounding sphere test sees the picture's sides, and what it then sees (wide_view.h).
+ * The expected values are worked out by hand from the 4:3 and 16:9 picture widths. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 
 #include "../game/common/lib/wide_view.h"
+/* Stops the test with the failed line and condition when `c` is false. */
 #define CHECK(c)                                                                                   \
     do {                                                                                           \
         if (!(c)) {                                                                                \
@@ -18,6 +22,7 @@ static int culled(float x, float z, float r, float tan_x, float sec_x) {
     return fabsf(x) - sec_x * r > tan_x * z;
 }
 
+/* Checks when the view is opened, then culls an orb against the 4:3 and the opened sides. */
 int main(void) {
     const float wide = (16.0f / 9.0f) / (4.0f / 3.0f);
 

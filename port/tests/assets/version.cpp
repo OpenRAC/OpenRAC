@@ -2,6 +2,9 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // The table of game versions, and the byte reader.
+//
+// Checks the table's entries for each release, its lookups by name and by boot file, and the
+// byte reader and writer. The expected serials and rates are the table's own rows.
 
 #include "assets/version.h"
 
@@ -10,12 +13,14 @@
 
 using namespace openrac::assets;
 
+// Checks the version table, then writes values with ByteWriter and reads them back.
 int main() {
     CHECK(versions().size() == 11);
     const GameVersion* pal = find_version("rac1-pal");
 
     CHECK(pal != nullptr);
 
+    // The PAL entry's fields are read only when it was found.
     if (pal) {
         CHECK(pal->key == "rac1/pal");
         CHECK(pal->serial == "SCES_509.16");
@@ -30,6 +35,7 @@ int main() {
 
     CHECK(pal1 && jp);
 
+    // Both PAL releases and the Japanese one are compared only when all three were found.
     if (pal && pal1 && jp) {
         CHECK(pal1->serial == pal->serial && pal1->boot_sha1 != pal->boot_sha1);
         CHECK(find_version_by_boot(pal1->serial, pal1->boot_sha1) == pal1);
@@ -44,6 +50,7 @@ int main() {
 
     CHECK(gc && gc2 && gc_pal);
 
+    // The three releases are compared only when all three were found.
     if (gc && gc2 && gc_pal) {
         CHECK(gc->serial == gc2->serial && gc->boot_sha1 != gc2->boot_sha1);
         CHECK(find_version_by_boot(gc2->serial, gc2->boot_sha1) == gc2);
@@ -57,6 +64,7 @@ int main() {
 
     CHECK(uya_pal != nullptr);
 
+    // The PAL disc's fields are read only when it was found.
     if (uya_pal) {
         CHECK(uya_pal->game == Game::Rac3 && uya_pal->serial == "SCES_524.56");
         CHECK(uya_pal->region == Region::Pal && uya_pal->frame_rate == 50);
@@ -71,6 +79,7 @@ int main() {
 
     CHECK(gladiator != nullptr);
 
+    // The Gladiator disc's fields are read only when it was found.
     if (gladiator) {
         CHECK(gladiator->game == Game::Rac4 && gladiator->serial == "SCES_532.85");
         CHECK(gladiator->region == Region::Pal && gladiator->frame_rate == 50);
@@ -95,6 +104,7 @@ int main() {
     CHECK(v.string_at(6, 16) == "abc");
     bool threw = false;
 
+    // A four-byte read at 8 runs past the 10 bytes written, so it throws AssetError.
     try {
         (void)v.u32_at(8);
     } catch (const AssetError&) {

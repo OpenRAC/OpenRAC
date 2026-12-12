@@ -23,7 +23,9 @@ using openrac::assets::ByteWriter;
 
 namespace {
 
+// Checks BT.601 colour for black, white, grey and the colour bars, and a frame turned into RGBA.
 void colour() {
+    // Returns whether the three codes give the colour `want`.
     auto rgb =
         [](std::uint8_t y, std::uint8_t cb, std::uint8_t cr, std::array<std::uint8_t, 3> want) {
             return ycbcr_to_rgb(y, cb, cr) == want;
@@ -50,9 +52,11 @@ void colour() {
     CHECK(out[0] == 0 && out[3] == 255 && out[4] == 255 && out[8] == 128 && out[15] == 255);
 }
 
+// Checks that resampling to the same rate keeps the samples and to 48 kHz interpolates.
 void resampling() {
     std::vector<std::int16_t> pcm;
 
+    // A ramp of 441 stereo samples, the right side the left's negative.
     for (int i = 0; i < 441; ++i) {
         pcm.push_back(static_cast<std::int16_t>(i));
         pcm.push_back(static_cast<std::int16_t>(-i));
@@ -67,12 +71,14 @@ void resampling() {
     CHECK(r[200] == 91 && r[201] == -91);
 }
 
+// Appends an MPEG-2 pack header.
 void pack(std::vector<std::uint8_t>& out) {
     const std::uint8_t header[] = {0, 0, 1, 0xba, 0x44, 0, 4, 0, 4, 1, 0x01, 0x89, 0xc3, 0xf8};
 
     out.insert(out.end(), std::begin(header), std::end(header));
 }
 
+// Appends a PES packet of stream `id` around `payload`, with a header of three bytes.
 void pes(
     std::vector<std::uint8_t>& out, std::uint8_t id, const std::vector<std::uint8_t>& payload
 ) {
@@ -95,6 +101,7 @@ std::vector<std::uint8_t> audio_channel(
 
     h.put_bytes(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>("SShd"), 4));
 
+    // The SShd header's seven words after its tag, the rate among them.
     for (const std::uint32_t w : {0x18u, 0x10u, rate, 2u, 0x10u, ~0u, ~0u}) {
         h.put<std::uint32_t>(w);
     }
@@ -102,6 +109,7 @@ std::vector<std::uint8_t> audio_channel(
     h.put_bytes(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>("SSbd"), 4));
     h.put<std::uint32_t>(static_cast<std::uint32_t>(blocks * 32));
 
+    // One frame for each side of each block.
     for (std::size_t b = 0; b < blocks * 2; ++b) {
         std::vector<std::uint8_t> frame(16, static_cast<std::uint8_t>(nibble | nibble << 4));
 
@@ -117,6 +125,7 @@ std::vector<std::uint8_t> audio_channel(
     return payload;
 }
 
+// Returns a PSS: the synthetic video in two packets, two audio channels, then the end code.
 std::vector<std::uint8_t> synthetic_pss() {
     const std::vector<std::uint8_t> video = openrac::test::synthetic_ipb_stream();
     std::vector<std::uint8_t> f;
@@ -135,6 +144,8 @@ std::vector<std::uint8_t> synthetic_pss() {
     return f;
 }
 
+// Checks the audio channel picked by language, the frames shown against time, and reading the audio
+// out.
 void playback() {
     const std::vector<std::uint8_t> file = synthetic_pss();
     Movie french = Movie::open(file, 2);
@@ -176,6 +187,7 @@ void playback() {
 
 }  // namespace
 
+// Runs each check; the exit code is 1 when any of them failed.
 int main() {
     colour();
     resampling();

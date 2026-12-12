@@ -20,23 +20,25 @@ namespace {
 
 // A grain: type, delay, 32 bytes of parameters.
 struct GrainSpec {
-    std::uint32_t type;
-    std::int32_t delay = 0;
-    std::array<std::int16_t, 4> params{};
+    std::uint32_t type;                    // The grain's type number.
+    std::int32_t delay = 0;                // The ticks before the grain runs.
+    std::array<std::int16_t, 4> params{};  // The grain's first parameters; the rest stay zero.
 };
 
+// The grain types these tests write into their banks.
 constexpr std::uint32_t kTone = 1;
 constexpr std::uint32_t kStop = 24;
 constexpr std::uint32_t kSetRegister = 30;
 constexpr std::uint32_t kTestRegister = 34;
 constexpr std::uint32_t kKeyOff = 41;
 
+// A sound: its header fields and its grains.
 struct SoundSpec {
-    std::uint8_t volume = 127;
-    std::uint8_t group = 0;
-    std::uint8_t limit = 0;
-    std::uint16_t flags = 0;
-    std::vector<GrainSpec> grains;
+    std::uint8_t volume = 127;      // The sound's volume, 0 to 127.
+    std::uint8_t group = 0;         // The volume group it plays in.
+    std::uint8_t limit = 0;         // How many copies may play at once; 0 for no limit.
+    std::uint16_t flags = 0;        // The limit mode and other sound flags.
+    std::vector<GrainSpec> grains;  // The script the sound runs.
 };
 
 // A bank file: one looping sample (a single ADPCM frame of loud samples)
@@ -49,6 +51,7 @@ std::vector<std::uint8_t> make_bank(const std::vector<SoundSpec>& sounds) {
 
     std::size_t grain_total = 0;
 
+    // The block header counts the grains of every sound.
     for (const SoundSpec& s : sounds) {
         grain_total += s.grains.size();
     }
@@ -67,6 +70,7 @@ std::vector<std::uint8_t> make_bank(const std::vector<SoundSpec>& sounds) {
     block.resize(first_sound);
     std::uint32_t grain_offset = 0;
 
+    // One 12-byte header per sound, each pointing at its first grain.
     for (const SoundSpec& s : sounds) {
         block.put(s.volume);
         block.put(s.group);
@@ -78,13 +82,16 @@ std::vector<std::uint8_t> make_bank(const std::vector<SoundSpec>& sounds) {
         grain_offset += static_cast<std::uint32_t>(0x28 * s.grains.size());
     }
 
+    // Each grain takes 0x28 bytes, tones and the other types alike.
     for (const SoundSpec& s : sounds) {
+        // The sound's grains, in script order.
         for (const GrainSpec& g : s.grains) {
             const std::size_t at = block.size();
 
             block.put(g.type);
             block.put(g.delay);
 
+            // A tone names the sample and its envelope; other grains store their parameters.
             if (g.type == kTone) {
                 block.put<std::int8_t>(64);   // priority
                 block.put<std::int8_t>(127);  // volume
@@ -100,6 +107,7 @@ std::vector<std::uint8_t> make_bank(const std::vector<SoundSpec>& sounds) {
                 block.put<std::uint16_t>(0);
                 block.put<std::uint32_t>(0);  // the sample
             } else {
+                // The grain's parameters, in order.
                 for (const std::int16_t p : g.params) {
                     block.put(p);
                 }
@@ -112,6 +120,7 @@ std::vector<std::uint8_t> make_bank(const std::vector<SoundSpec>& sounds) {
     ByteWriter file;
     const auto size = static_cast<std::uint32_t>(block.size());
 
+    // The file header: its fields, then the block's size and where the sample starts.
     for (const std::uint32_t w : {3u, 2u, 0x18u, size, 0x18u + size, 16u}) {
         file.put(w);
     }
@@ -122,6 +131,7 @@ std::vector<std::uint8_t> make_bank(const std::vector<SoundSpec>& sounds) {
     return file.bytes();
 }
 
+// Returns how many of the mixer's voices are playing.
 std::size_t active_voices(SoundPlayer& p) {
     return p.mixer().active_voices();
 }
@@ -133,6 +143,7 @@ int render_ticks(SoundPlayer& p, int ticks) {
     p.render(out);
     float loudest = 0.0f;
 
+    // The loudest sample of either channel.
     for (const float s : out) {
         loudest = std::max(loudest, std::abs(s));
     }
@@ -140,6 +151,7 @@ int render_ticks(SoundPlayer& p, int ticks) {
     return static_cast<int>(std::lround(loudest * 32768.0f));
 }
 
+// Checks the volume of each side for a pan, and that group volume follows a square law.
 void volume_and_pan() {
     // Ahead: equal on both sides; 90 degrees: all right; 270: all left.
     const auto ahead = make_volume(127, 0, 127, 0, 127, 0);
@@ -159,6 +171,7 @@ void volume_and_pan() {
     CHECK(group_volume(-0x4000, kFullVolume) < 0);
 }
 
+// Checks that a tone sounds while played, stops when told, and that bad handles play nothing.
 void tone_on_and_off() {
     SoundPlayer p;
     const auto bytes = make_bank({{127, 0, 0, 0, {{kTone}}}});
@@ -177,6 +190,7 @@ void tone_on_and_off() {
     CHECK(p.play(bank + 1, 0) == 0);  // no such bank
 }
 
+// Checks the register grains that skip a tone, and a grain delayed by ticks.
 void registers_and_skips() {
     SoundPlayer p;
 
@@ -205,6 +219,7 @@ void registers_and_skips() {
     const auto b2 = q.load_bank(make_bank({{127, 0, 0, 0, {{kTone}, {kKeyOff, 10}}}}));
     const SoundHandle s = q.play(b2, 0);
 
+    // Nine ticks: one short of the key off.
     for (int i = 0; i < 9; ++i) {
         q.tick();
     }
@@ -216,12 +231,14 @@ void registers_and_skips() {
     CHECK(!q.playing(s));
 }
 
+// Checks that a timed Stop grain ends a looping tone each time the sound is played.
 void stop_grain_releases_looping_tones() {
     SoundPlayer p;
     // An explicitly timed Stop ends a looping tone even though the sample has no natural end.
     // Replaying the effect must not leave earlier instances sounding behind it.
     const auto bank = p.load_bank(make_bank({{127, 0, 0, 0, {{kTone}, {kStop, 24}}}}));
 
+    // Each round plays the sound again after the last copy ended.
     for (int play = 0; play < 4; ++play) {
         const auto sound = p.play(bank, 0);
 
@@ -234,6 +251,7 @@ void stop_grain_releases_looping_tones() {
     }
 }
 
+// Checks the instance limit with the mode where the oldest copy gives way and with neither mode.
 void instance_limits() {
     // Limit 1, the oldest gives way.
     SoundPlayer p;
@@ -254,6 +272,7 @@ void instance_limits() {
     CHECK(a != 0 && p.play(bank, 1) == 0);
 }
 
+// Checks that pausing a group and its master volume mute its voices, and that unloading stops them.
 void pausing_and_groups() {
     SoundPlayer p;
     const auto bank = p.load_bank(make_bank({{127, 3, 0, 0, {{kTone}}}}));
@@ -276,6 +295,7 @@ void pausing_and_groups() {
     CHECK(p.sounds_playing() == 0 && active_voices(p) == 0 && !p.bank(bank));
 }
 
+// Checks that a pause holds the envelope where it was, in the attack and in the release.
 void pausing_keeps_envelopes() {
     SoundPlayer p;
     SoundPlayer reference;
@@ -315,6 +335,7 @@ void pausing_keeps_envelopes() {
 
 }  // namespace
 
+// Runs each check; the exit code is 1 when any of them failed.
 int main() {
     volume_and_pan();
     tone_on_and_off();

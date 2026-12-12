@@ -18,6 +18,7 @@ using namespace openrac::assets;
 
 namespace {
 
+// Returns a sound def of index `index`, heard to `far`, at volume 0x400 near.
 SoundDef def_with_index(u16 index, f32 far = 24.0f) {
     SoundDef d;
 
@@ -28,6 +29,7 @@ SoundDef def_with_index(u16 index, f32 far = 24.0f) {
     return d;
 }
 
+// Checks the remap of level and class sound ids, the gadget blobs, and an index with no level data.
 void remap() {
     constexpr std::size_t base = 0x10;
     ByteWriter index;
@@ -43,6 +45,7 @@ void remap() {
     index.put_at<s16>(base + 14, 1);
     const u16 def_indices[] = {0, 1, 5, 0xffff};
 
+    // The four defs of the level.
     for (std::size_t k = 0; k < 4; ++k) {
         index.put_at<SoundDef>(base + 0x20 + 0x20 * k, def_with_index(def_indices[k]));
     }
@@ -97,6 +100,7 @@ void remap() {
     );
 }
 
+// Checks the lookup of sound ids and defs by level and class owner.
 void resolve() {
     LevelSounds s;
 
@@ -120,6 +124,7 @@ void resolve() {
     CHECK(find_sound_def(s, SoundOwner::of_class(688), 1) == nullptr);
 }
 
+// Checks the sound instances and the environment sample points of the gameplay file.
 void gameplay_sections() {
     ByteWriter g;
 
@@ -128,6 +133,7 @@ void gameplay_sections() {
     g.put_at<u32>(kEnvSamplePointsPointerRac1, 0x300);
     g.put_at<s32>(0x100, 2);
 
+    // Two sound instances of 0x90 bytes, each with its own sound and def.
     for (std::size_t i = 0; i < 2; ++i) {
         const std::size_t o = 0x110 + 0x90 * i;
 
@@ -241,6 +247,7 @@ void test_a_class_with_an_empty_blob_has_no_sounds() {
 
 }  // namespace
 
+// Runs each group of checks.
 int main() {
     remap();
     resolve();

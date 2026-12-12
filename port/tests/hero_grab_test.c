@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (c) 2026 the OpenRAC contributors */
 /* How a held hero goes to where he is held (hero_grab.h). */
 #include <math.h>
 #include <stdio.h>
@@ -13,6 +14,7 @@
         }                                                                                          \
     } while (0)
 
+/* Returns the distance between the points `a` and `b`. */
 static float distance(const float a[3], const float b[3]) {
     return sqrtf(
         (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1])
@@ -20,6 +22,7 @@ static float distance(const float a[3], const float b[3]) {
     );
 }
 
+/* Checks the blend toward a near hold, its settling, and the snap to a far one. */
 int main(void) {
     /* A few units off: a share of the way, no tick taking more than the share. */
     float at[3] = {0.0f, 0.0f, 0.0f};

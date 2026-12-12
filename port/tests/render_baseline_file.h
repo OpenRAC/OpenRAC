@@ -26,6 +26,7 @@ inline std::uint64_t baseline_checksum(
 ) {
     constexpr std::uint64_t kPrime = 1099511628211ull;
 
+    // FNV-1a, one byte at a time.
     for (auto byte : bytes) {
         hash = (hash ^ byte) * kPrime;
     }
@@ -39,6 +40,7 @@ inline std::optional<std::uint64_t> baseline_executable_checksum(
 ) {
     std::ifstream in(path, std::ios::binary);
 
+    // A file that cannot be opened has no identity.
     if (!in) {
         return std::nullopt;
     }
@@ -48,6 +50,7 @@ inline std::optional<std::uint64_t> baseline_executable_checksum(
     std::array<std::uint8_t, kChunk> bytes;
     auto hash = kBaselineHashSeed;
 
+    // Hash each chunk read, the last one short, until the file ends.
     while (in.read(reinterpret_cast<char*>(bytes.data()), kChunk) || in.gcount() > 0) {
         hash =
             baseline_checksum(std::span(bytes.data(), static_cast<std::size_t>(in.gcount())), hash);

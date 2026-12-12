@@ -368,6 +368,7 @@ inline MobyFrame moby_tick(const scene::LevelData& level, const SceneSize& size,
     // The class models in key order: an extracted level's class ids are not 0..N-1.
     std::vector<std::uint32_t> models;
 
+    // One model a class.
     for (const auto& [id, cls] : level.moby_classes) {
         models.push_back(cls.first);
     }

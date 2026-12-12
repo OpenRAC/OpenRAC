@@ -11,6 +11,7 @@
 
 #include "../game/rac1/host/sim_digest.h"
 
+/* Prints the line of a failed check and ends the test with 1. */
 #define CHECK(c)                                                                                   \
     do {                                                                                           \
         if (!(c)) {                                                                                \
@@ -19,6 +20,7 @@
         }                                                                                          \
     } while (0)
 
+/* A spawn record's size and the offsets of its fields, as sim_digest.h reads them. */
 enum {
     RECORD = 0x78,
     COUNT = 6,
@@ -34,14 +36,16 @@ enum {
     RZ = 0x44
 };
 
+/* Writes `word` at `offset` of record `record` of `table`. */
 static void put(uint8_t* table, int record, int offset, uint32_t word) {
     memcpy(table + record * RECORD + offset, &word, 4);
 }
 
-/* Six spawn points in the manner of Hoven's 561 to 566. */
+/* Fills `table` with six spawn points in the manner of Hoven's 561 to 566. */
 static void hoven(uint8_t* table, uint32_t update_distance) {
     memset(table, 0, COUNT * RECORD);
 
+    /* Each record starts with its size and differs from the next in spawn id and place. */
     for (int i = 0; i < COUNT; ++i) {
         put(table, i, 0, RECORD);
         put(table, i, SPAWN_ID, 561u + (uint32_t)i);
@@ -51,11 +55,12 @@ static void hoven(uint8_t* table, uint32_t update_distance) {
     }
 }
 
+/* Returns the digest of a table of COUNT records. */
 static uint32_t digest(const uint8_t* table) {
     return sim_digest_records(table, COUNT, COUNT * RECORD);
 }
 
-/* Each of `offset`'s changes in one record changes the digest. */
+/* Checks that a change at `offset` in one record changes the digest from `base`. */
 static void changes(uint32_t base, int offset) {
     uint8_t table[COUNT * RECORD];
 
@@ -64,7 +69,9 @@ static void changes(uint32_t base, int offset) {
     CHECK(digest(table) != base);
 }
 
+/* Checks what the digest counts, what it leaves out, and when it gives 0. */
 int main(void) {
+    /* The two discs' tables, which differ only in the update distance. */
     uint8_t pal[COUNT * RECORD], ntsc[COUNT * RECORD];
     hoven(pal, 255);
     hoven(ntsc, 64);

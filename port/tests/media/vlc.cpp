@@ -5,7 +5,9 @@
 // tests): ISC License, Copyright (c) 2026 ReRAC contributors.
 //
 // The MPEG-2 code tables: prefix codes (building them throws otherwise) with
-// the expected sizes and code spaces, and a few decodes by hand.
+// the expected sizes and code spaces, and a few decodes by hand. The expected
+// values come from the standard's tables B-1 to B-15 (documented: ISO/IEC
+// 13818-2).
 
 #include "media/vlc.h"
 
@@ -20,11 +22,15 @@ using namespace openrac::media;
 
 namespace {
 
+// Returns the (run, level) values `table` codes, with the long escape table's, sorted.
 std::vector<std::int16_t> run_levels(Mpeg2Codes table) {
     std::vector<std::int16_t> v;
 
+    // The table and the codes both DCT tables share.
     for (const Mpeg2Codes t : {table, Mpeg2Codes::DctLong}) {
+        // Each code of the table.
         for (const VlcCode& c : mpeg2_codes(t)) {
+            // Negative values are the end of block and the escape, not pairs.
             if (c.value >= 0) {
                 v.push_back(c.value);
             }
@@ -38,6 +44,7 @@ std::vector<std::int16_t> run_levels(Mpeg2Codes table) {
 
 }  // namespace
 
+// Checks the tables' code spaces, sizes and values, a few decodes, and an overlap refused.
 int main() {
     const Mpeg2VlcTables& t = mpeg2_vlc_tables();
 
@@ -63,6 +70,7 @@ int main() {
     // Every 6-bit coded_block_pattern appears once (0 only as the 4:2:2 code).
     std::vector<std::int16_t> cbps;
 
+    // Every pattern the table codes.
     for (const VlcCode& c : mpeg2_codes(Mpeg2Codes::CodedBlockPattern)) {
         cbps.push_back(c.value);
     }
@@ -70,6 +78,7 @@ int main() {
     std::sort(cbps.begin(), cbps.end());
     bool all = cbps.size() == 64;
 
+    // Sorted, the patterns are 0 to 63.
     for (std::size_t i = 0; all && i < 64; ++i) {
         all = cbps[i] == static_cast<std::int16_t>(i);
     }
@@ -100,6 +109,7 @@ int main() {
     const VlcCode overlap[] = {{"1", 1}, {"10", 2}};
     bool threw = false;
 
+    // Building the table is what refuses it.
     try {
         VlcTable bad(overlap);
     } catch (const std::logic_error&) {
