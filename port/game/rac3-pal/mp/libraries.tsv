@@ -105,7 +105,7 @@ func_00139638	graph	sceGsSetDefDispEnv	host	the instructions of the boot program
 func_001399B0	graph	sceGsPutDispEnv	host	the instructions of the boot program's func_0012C4B0
 func_00139B38	graph	sceGsSetDefDrawEnv	game	the instructions of the boot program's func_0012C638
 func_00139D20	graph	sceGsPutDrawEnv	host	the instructions of the boot program's func_0012C820
-func_00139E08	graph	sceGsSyncV	host	the instructions of the boot program's func_0012C908
+func_00139E08	graph	rac3MpGsSyncV	wrap	sceGsSyncV (the instructions of the boot program's func_0012C908), then timer 1's count of the time that passed (host/mp_net.c)	int (int)
 func_00139EA0	graph	sceGsSetDefLoadImage	host	the instructions of the boot program's func_0012C9A0
 func_0013A1C8	graph	sceGsExecLoadImage	host	the instructions of the boot program's func_0012CCC8
 func_0013A9D8	graph	sceGsSyncVCallback	host	the instructions of the boot program's func_0012D4D8

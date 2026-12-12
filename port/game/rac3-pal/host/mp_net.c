@@ -72,6 +72,7 @@ typedef int net_socket;
 #include "mp_protocol.h"
 #include "mp_room.h"
 #include "mp_wide.h"
+#include "openrac/game_lib.h"
 #include "openrac/guest.h"
 #include "openrac/host_env.h"
 #include "rac3_version.h"
@@ -4146,7 +4147,15 @@ int mp_func_0014B040(int status, int conn) {
  * programs read it each loop, add it to their frame clock (level 39's 0x00240200, which the match's
  * clock and time limit run on) and write 0 back. The port has no timer page, so it read 0 for ever and
  * a match's clock never ran (and its time limit never came). The count of the real time since the last
- * update goes into the register here, each net update, as a counter and no more. */
+ * feed goes into the register here, as a counter and no more.
+ *
+ * It is fed at the blank (mp_func_00139E08), after the tick's wait, where a console's count has the
+ * frame's wait in it when the loop's start reads it. A map's frame end reads the count again before
+ * its sceGsSyncV (map 50's 0x00454428): over one frame (11520 PAL, 9600 NTSC) and it takes the next
+ * frames without waiting for the blank, the catch-up of a frame that missed it. Fed at each net update
+ * instead, the count there held the whole last tick, its wait included, about one frame: the maps took
+ * that catch-up every few frames, without the port's tick that sceGsSyncV is, and a match played faster
+ * than real time. At the blank the frame end reads 0, as in a local match, where nothing feeds it. */
 #define T1_COUNT 0x10000800u
 
 static void timer1_feed(void) {
@@ -4173,9 +4182,15 @@ static void timer1_feed(void) {
     }
 }
 
+/* sceGsSyncV (the library's, game_lib.h): the port's tick, then timer 1's count of the time it took. */
+int mp_func_00139E08(int mode) {
+    const int field = openrac_lib_sceGsSyncV(mode);
+    timer1_feed();
+    return field;
+}
+
 /* dme_update: the server's packets, the session's callbacks and the room's messages. */
 int mp_func_0014B118(void) {
-    timer1_feed();
     vblank_count();
     if (dme.joined && rac3_mp_wide_slots() > 8) {
         /* The room's capacity (net + 0x134, which the room join request checks a join against):
