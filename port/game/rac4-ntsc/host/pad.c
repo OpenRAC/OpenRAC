@@ -9,11 +9,13 @@
  * SetActDirect byte to motor 0 (small, on/off) or 1 (large, speed).
  */
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "openrac/game_host.h"
 #include "openrac/game_lib.h"
 #include "openrac/guest.h"
+#include "openrac/host_env.h"
 
 /* Each controller port's libpad state, for ports 0 and 1. `open` is set by PortOpen, `analog` by
  * SetMainMode, `pressure` by SetButtonInfo. */
@@ -29,6 +31,19 @@ enum {
     ACT_COUNT = 2,
     ACT_NONE = 0xFF
 };
+
+/* OPENRAC_TRACE_INPUT: what the game's pad library calls see (the report after the mods, and whether
+ * the game put the pad in analog mode: a pad that is not in it reads its sticks as zero). */
+static int trace_input(void) {
+    static int on = -1;
+
+    if (on < 0) {
+        const char* v = openrac_env_string("OPENRAC_TRACE_INPUT");
+        on = v != NULL && v[0] != 0;
+    }
+
+    return on;
+}
 
 /* True when `port` is 0 or 1, `slot` is 0 and the port was opened. */
 static int opened(int port, int slot) {
@@ -108,6 +123,16 @@ int func_0013BA20(int port, int slot, int data) { /* scePadRead */
     } else if (!pads[port].pressure) {
         memset(out + 8, 0, 12);
     }
+    if (trace_input() && port == 0) {
+        static unsigned reads;
+        if (reads++ % 100 == 0) {
+            fprintf(stderr,
+                    "[info] rac4 scePadRead %u port %d: analog mode %d, pressure %d, buttons 0x%02x%02x, "
+                    "right %u %u, left %u %u\n",
+                    reads - 1, port, pads[port].analog, pads[port].pressure, out[3], out[2], out[4],
+                    out[5], out[6], out[7]);
+        }
+    }
 
     return 32;
 }
@@ -177,6 +202,10 @@ int func_0013BE88(int port, int slot, int mode, int lock) { /* scePadSetMainMode
 
     /* Only the two modes of the table exist. */
     if (!connected(port, slot) || (mode != 0 && mode != 1)) {
+        if (trace_input()) {
+            fprintf(stderr, "[info] rac4 scePadSetMainMode port %d: mode %d refused (connected %d)\n", port,
+                    mode, connected(port, slot));
+        }
         return 0;
     }
 
@@ -186,7 +215,9 @@ int func_0013BE88(int port, int slot, int mode, int lock) { /* scePadSetMainMode
     if (!mode) {
         pads[port].pressure = 0;
     }
-
+    if (trace_input()) {
+        fprintf(stderr, "[info] rac4 scePadSetMainMode port %d: mode %d\n", port, mode);
+    }
     return 1;
 }
 

@@ -1,0 +1,138 @@
+# Stubs (empty bodies in gen/stubs.c) that translated code calls, and why that is accepted for now.
+# stub<TAB>reason. Checked by port/tools/hostgen/stub_report.py (warn only; see work notes STUBS_CALLED.md).
+D_001294F0	no C and no assembly
+func_00000000	no C and no assembly
+func_00120004	it reads $2 at 00120004 before writing it: an input outside the argument registers
+func_001267E0	a system call at 001267E4
+func_00126B30	a system call at 00126B34
+func_00126C10	a system call at 00126C14
+func_00127968	a system call at 00127978
+func_00127A08	COP0 (mfc0) at 00127A1C
+func_0012D098	COP0 (mtc0) at 0012D0E8
+func_0012DB90	COP0 (mfc0) at 0012DB90
+func_0012DE28	COP0 (mfc0) at 0012DB90
+func_00130004	it reads $3 at 00130004 before writing it: an input outside the argument registers
+func_00140004	it reads $13 at 00140018 before writing it: an input outside the argument registers
+func_00140008	it reads $13 at 00140018 before writing it: an input outside the argument registers
+func_0014000C	it reads $13 at 00140018 before writing it: an input outside the argument registers
+func_00148348	VU0 vrinit at 0014837C
+func_003F1000	a jump in the delay slot at 003F4370
+func_003F1038	a jump in the delay slot at 003F115C
+func_003F1908	it reads $24 at 003F1908 before writing it: an input outside the argument registers
+func_003F1978	a jump in the delay slot at 003F1ADC
+func_003F1F14	it reads $24 at 003F1F18 before writing it: an input outside the argument registers
+func_003F1F90	it reads $24 at 003F1F98 before writing it: an input outside the argument registers
+func_003F1FA4	it reads $25 at 003F1FB4 before writing it: an input outside the argument registers
+func_003F3000	it goes on into code with no assembly here, at 003E28E8 (a fragment of a function with C, or a gap)
+func_003F3888	it reads $24 at 003F388C before writing it: an input outside the argument registers
+func_003F39F4	it goes on into code with no assembly here, at 003EBC58 (a fragment of a function with C, or a gap)
+func_003F3A40	it goes on into code with no assembly here, at 003EBCA4 (a fragment of a function with C, or a gap)
+func_003F3C04	a jump in the delay slot at 003F3C08
+func_003F3DD4	it goes on into code with no assembly here, at 003ED020 (a fragment of a function with C, or a gap)
+func_003F4064	it goes on into code with no assembly here, at 003ED5E8 (a fragment of a function with C, or a gap)
+func_003F428C	it goes on into code with no assembly here, at 003EDB08 (a fragment of a function with C, or a gap)
+func_003F43C8	it goes on into code with no assembly here, at 003EDF2C (a fragment of a function with C, or a gap)
+func_003F4410	a jump in the delay slot at 003F44B8
+func_003F44D8	it goes on into code with no assembly here, at 003EE32C (a fragment of a function with C, or a gap)
+func_003F4BF8	COP0 at 003F4BF8
+func_003F4D50	an instruction it does not know at 003F4D54
+func_003F4EC4	it reads $24, $25 at 003F4EC4 before writing it: an input outside the argument registers
+func_003F5068	it goes on into code with no assembly here, at 003EF994 (a fragment of a function with C, or a gap)
+func_003F52D4	it goes on into code with no assembly here, at 003EFF38 (a fragment of a function with C, or a gap)
+func_003F53FC	it goes on into code with no assembly here, at 003F0380 (a fragment of a function with C, or a gap)
+func_003F5440	a jump in the delay slot at 003F54E0
+func_003F55EC	it goes on into code with no assembly here, at 003F0A18 (a fragment of a function with C, or a gap)
+func_003F5FA4	COP0 at 003F17E0
+func_003F6124	COP0 at 003F1C6C
+func_003F8000	it reads $f0 at 003F8010 before writing it: an input outside the argument registers
+func_003F8CA8	it goes on into code with no assembly here, at 003E893C (a fragment of a function with C, or a gap)
+func_003F8E6C	it goes on into code with no assembly here, at 003E9400 (a fragment of a function with C, or a gap)
+func_003F9028	it goes on into code with no assembly here, at 003E98C4 (a fragment of a function with C, or a gap)
+func_003F9E38	it goes on into code with no assembly here, at 003DA794 (a fragment of a function with C, or a gap)
+func_003F9E4C	it reads $f11 at 003F9E60 before writing it: an input outside the argument registers
+func_003F9E5C	it reads $f11 at 003F9E60 before writing it: an input outside the argument registers
+func_003FA5F0	it goes on into code with no assembly here, at 003E3EEC (a fragment of a function with C, or a gap)
+func_003FB530	COP0 (mtc0) at 003FB5C4
+func_003FB868	a jump in the delay slot at 003FB904
+func_003FBA08	a jump in the delay slot at 003FBBA8
+func_003FE000	it reads $2 at 003FE000 before writing it: an input outside the argument registers
+func_00400800	it reads $13 at 00400800 before writing it: an input outside the argument registers
+func_00402010	it reads $25 at 00402010 before writing it: an input outside the argument registers
+func_00402080	it reads $25 at 00402080 before writing it: an input outside the argument registers
+func_00404000	COP0 at 00403C8C
+func_00404040	COP0 at 00403C8C
+func_00405E78	it reads $24 at 00405E7C before writing it: an input outside the argument registers
+func_00406328	a system call at 00406348
+func_00409BE4	a jump in the delay slot at 00409C54
+func_00410410	it reads $12 at 00410428 before writing it: an input outside the argument registers
+func_0044C760	it reads $13 at 0044C774 before writing it: an input outside the argument registers
+func_0044C79C	it reads $13 at 0044C79C before writing it: an input outside the argument registers
+func_0044C804	it reads $25 at 0044C818 before writing it: an input outside the argument registers
+func_0044C83C	it reads $25 at 0044C884 before writing it: an input outside the argument registers
+func_0046DDE8	it reads $15 at 0046DDE8 before writing it: an input outside the argument registers
+func_004C1FA0	no C and no assembly
+func_004C6C74	it reads $2 at 004C6C74 before writing it: an input outside the argument registers
+func_004D3398	no C and no assembly
+func_004DE528	it reads $1 at 004DE528 before writing it: an input outside the argument registers
+func_004DE688	it reads $1 at 004DE688 before writing it: an input outside the argument registers
+func_00547F20	no C and no assembly
+func_01EA9C98	COP0 (mfc0) at 01EA9CA4
+func_01EBECA0	its prototype has a type the port's prototypes cannot write
+func_01ED72A0	no C and no assembly
+func_01EED5B8	no C and no assembly
+func_01EEEDD0	no C and no assembly
+func_01EEF414	no C and no assembly
+func_01EF03CC	no C and no assembly
+func_01EF0430	no C and no assembly
+func_01F27658	it goes on into code with no assembly here, at 01F31330 (a fragment of a function with C, or a gap)
+func_L00_004EF710	COP0 at 004EF3D0
+func_L00_004EFF08	a jump in the delay slot at 004EFF84
+func_L00_004F0220	a jump in the delay slot at 004F029C
+func_L00_004F0320	an instruction it does not know at 004F0398
+func_L00_004F0500	a jump in the delay slot at 004F0590
+func_L00_004F08A0	an instruction it does not know at 004F0920
+func_L00_004F09A0	an instruction it does not know at 004F0A1C
+func_L00_004F0A88	a jump in the delay slot at 004F0B0C
+func_L00_004F0F18	an instruction it does not know at 004F0F98
+func_L00_004F11E8	a jump in the delay slot at 004F6B4C
+func_L00_004F1548	a jump in the delay slot at 004F15D0
+func_L00_004F1D68	an instruction it does not know at 004F1E64
+func_L00_004F2608	a jump in the delay slot at 004F26BC
+func_L00_004F3880	COP0 at 004F391C
+func_L00_00508C58	an instruction it does not know at 00508CD4
+func_L00_00508D68	a jump in the delay slot at 005090DC
+func_L00_00509438	an instruction it does not know at 005094EC
+func_L00_005096E8	a jump in the delay slot at 00509768
+func_L00_00509800	an instruction it does not know at 00509888
+func_L00_00509918	an instruction it does not know at 00509998
+func_L00_00509A00	a jump in the delay slot at 00509A7C
+func_L00_00509AF0	an instruction it does not know at 00509B6C
+func_L00_00509BD8	a jump in the delay slot at 00509C58
+func_L00_00509CC0	a jump in the delay slot at 00509D70
+func_L00_0050BD30	a jump in the delay slot at 0050BDC4
+func_L00_00512C78	a jump in the delay slot at 00512E4C
+func_L00_005131E0	an instruction it does not know at 0051326C
+func_L00_00514460	an instruction it does not know at 005144F8
+func_L00_005149C0	an instruction it does not know at 00514A38
+func_L00_00514AB0	a jump in the delay slot at 0050FA04
+func_L00_00514F68	an instruction it does not know at 00515024
+func_L00_00515130	a jump in the delay slot at 00515204
+func_L00_00530CB8	COP0 at 004F391C
+func_L00_00531AE8	COP0 at 004F391C
+func_L00_00531DA0	COP0 at 004F391C
+func_L00_00533220	COP0 at 004F391C
+func_L00_005333A0	a jump in the delay slot at 004F35EC
+func_L00_005333C0	a jump in the delay slot at 004F35EC
+func_L00_00533430	COP0 at 004F391C
+func_L00_005545E0	a jump in the delay slot at 00557A50
+func_L00_00554618	a jump in the delay slot at 0055473C
+func_L00_00554F58	a jump in the delay slot at 005550BC
+func_L00_00556ED8	a jump in the delay slot at 00560CB4
+func_L00_00557AF0	a jump in the delay slot at 00557B98
+func_L00_00558B20	a jump in the delay slot at 00558BC0
+func_L00_005591C8	an instruction it does not know at 00559274
+func_L00_00560B50	a jump in the delay slot at 00560CB4
+func_L00_005C54A8	expression BinaryConditionalOperator
+func_L00_005E1E20	VU0 vrinit at 005E1F10
+func_L00_005F3178	it reads $2 at 005F3178 before writing it: an input outside the argument registers
+func_L00_0077CBA8	the address of D_004C1D30, which has none
