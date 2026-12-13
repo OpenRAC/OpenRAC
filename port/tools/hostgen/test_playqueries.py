@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 the OpenRAC contributors
+"""playqueries.py: the gameplay query points on each disc's native copies.
+
+    python3 -m unittest discover -s port/tools/hostgen -p test_playqueries.py
+"""
 import json
 import re
 import unittest

@@ -23,6 +23,8 @@ is NAME__game), hidden in the part, so the translations call each other there; t
 its slots from them through one function of its own (fill_name), not through a symbol of its own
 for each slot: a Windows program exports at most 65535 names, and Up Your Arsenal's multiplayer
 game has some 60000 functions in assembly.
+
+Not run on its own: hostgen.py writes the interface with it, and asmdev.py builds the part.
 """
 
 from __future__ import annotations
@@ -42,6 +44,7 @@ EXTERNAL = "<asm-ext>"
 
 
 def type_json(t):
+    """A C type (ctype) as JSON, for the interface file."""
     if isinstance(t, ctype.Base):
         return {"b": t.name, "q": sorted(t.quals)}
     if isinstance(t, ctype.Ptr):
@@ -54,6 +57,7 @@ def type_json(t):
 
 
 def type_of(j):
+    """The C type (ctype) of its JSON form."""
     if "b" in j:
         return ctype.Base(j["b"], frozenset(j["q"]))
     if "p" in j:
@@ -64,10 +68,12 @@ def type_of(j):
 
 
 def sig_json(s: Signature):
+    """A signature as JSON, for the interface file."""
     return type_json(ctype.Func(s.ret, tuple(s.params), s.variadic, s.prototyped))
 
 
 def sig_of(j) -> Signature:
+    """The signature of its JSON form."""
     return Signature.of(type_of(j))
 
 
@@ -149,6 +155,7 @@ def write(path: Path, data: dict) -> None:
 
 
 def read(path: Path) -> dict:
+    """The interface file's JSON (ValueError when its format is not the one this hostgen reads)."""
     data = json.loads(path.read_text())
     if data.get("format") != FORMAT:
         raise ValueError(f"{path}: interface format {data.get('format')}, this hostgen reads {FORMAT}")
@@ -191,6 +198,7 @@ def differences(a: dict, b: dict) -> list[str]:
 
 
 def slot(sym: str) -> str:
+    """The C name of the pointer slot a symbol is called through."""
     return f"openrac_asmx_{cname(sym)}"
 
 

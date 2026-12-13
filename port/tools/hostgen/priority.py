@@ -65,6 +65,7 @@ TAG_HOPS = 2                            # a tag reaches this many calls below wh
 
 
 def read_json(path: Path):
+    """A JSON file's contents."""
     return json.loads(path.read_text())
 
 
@@ -84,10 +85,12 @@ def read_programs(functions_c: Path) -> dict[int, dict[int, str]]:
 
 
 def read_stubs(stubs_c: Path) -> set[str]:
+    """The names stubs.c gives to openrac_guest_missing."""
     return set(re.findall(r'openrac_guest_missing\("(\w+)"\)', stubs_c.read_text()))
 
 
 def read_table(path: Path) -> dict[str, str]:
+    """The name and file columns of a TSV table, when the file exists."""
     out = {}
     if path.is_file():
         for line in path.read_text().splitlines():
@@ -169,6 +172,7 @@ def skipped_names(source: Path, cfg: dict) -> set[str]:
 
 
 def read_readable(names_h: Path) -> dict[str, str]:
+    """The readable names of a names header and its names/ folder, by func_ symbol."""
     out = {}
     if names_h.is_file():
         parts = [names_h, *sorted((names_h.parent / "names").glob("*.h"))]
@@ -309,6 +313,7 @@ def bfs(roots: list[tuple[str, int, str]], graph) -> dict[str, tuple[int, str]]:
 
 def analyse(cfg: dict, gen: Path, source: Path, dump: Path | None, exe: Path | None,
             frame: str | None = None) -> dict:
+    """The weak functions gameplay reaches, ranked, and those no level reaches."""
     report = read_json(gen / "report.json")
     if "call_graph" not in report:
         raise SystemExit("priority: report.json has no call_graph; build again with this hostgen")
@@ -476,6 +481,7 @@ def analyse(cfg: dict, gen: Path, source: Path, dump: Path | None, exe: Path | N
 
 
 def levels_text(lv: list[int], title: bool, total: int) -> str:
+    """The levels a function is reached in, as table text ("all", "-" or a list)."""
     if lv and len(lv) == total:
         s = "all"
     elif not lv:
@@ -488,6 +494,7 @@ def levels_text(lv: list[int], title: bool, total: int) -> str:
 
 
 def why_text(r: dict) -> str:
+    """Why a row ranks where it does, as table text."""
     parts = []
     if r["readable"]:
         parts.append(r["readable"])
@@ -507,6 +514,7 @@ def why_text(r: dict) -> str:
 
 
 def markdown(result: dict, game: str, top: int | None = None) -> str:
+    """The ranking as a Markdown table (TOP rows when given)."""
     rows = result["rows"][:top] if top else result["rows"]
     out = [f"# What to backfill first: {game}", "",
            f"{len(result['rows'])} weak functions reached statically (of {result['weak']}); "
@@ -534,6 +542,7 @@ def markdown(result: dict, game: str, top: int | None = None) -> str:
 
 
 def main(argv=None) -> int:
+    """Rank the weak functions, write or print the table and return 0."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--game", type=Path, required=True, help="the game's hostgen.json")
     ap.add_argument("--gen", type=Path, required=True, help="hostgen's output (report.json, functions.c, stubs.c)")

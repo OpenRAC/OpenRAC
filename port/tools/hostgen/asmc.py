@@ -43,6 +43,9 @@ docs/port/HARDWARE_SEMANTICS.md.
 mode "console" writes the same C for the console's own compiler instead, calls and
 globals by retail address: the form rac1-decomp's tools/fcheck.py checks against
 retail (tests/asmc_console.h).
+
+Not run on its own: hostgen.py runs it as its assembly stage, and asmdev.py for a part built from
+the player's disc.
 """
 
 from __future__ import annotations
@@ -114,6 +117,7 @@ class AsmUnsupported(Exception):
 
 @dataclass
 class Result:
+    """One function's translation: its C, or the reason there is none."""
     name: str
     text: str | None = None          # the C, when translated
     reason: str = ""                 # why not, when not
@@ -122,10 +126,12 @@ class Result:
 
 
 def S32(x: str) -> str:
+    """X as a signed 32-bit EE value, in C."""
     return f"OPENRAC_EE_S32({x})"
 
 
 def hx(v: int) -> str:
+    """V as a C unsigned hexadecimal literal of eight digits."""
     return f"0x{v & 0xFFFFFFFF:08X}u"
 
 
@@ -134,6 +140,7 @@ def _comps(dest: int) -> list[int]:
 
 
 def is_control(i: asm.Insn) -> bool:
+    """Whether an instruction is a branch or jump."""
     return i.op in asm.BRANCHES
 
 
@@ -163,6 +170,7 @@ def ps2_float_named(program: Program, symbol: str) -> bool:
 
 
 class Translator:
+    """Translates one function's assembly to C (the class settings come from hostgen.json "asm")."""
     forward_unprototyped = False  # asm.forward_unprototyped in hostgen.json
     # asm.in_place in hostgen.json: hand-written routines called in their own register convention,
     # whose code a translation runs in place whatever C they have (rac1's collision cell lookup).
@@ -2670,6 +2678,7 @@ def parse_wide(table: dict | None) -> dict | None:
 
 
 def asm_config(cfg: dict) -> dict | None:
+    """hostgen.json's "asm" when it is enabled, else None."""
     a = cfg.get("asm")
     if not a or not a.get("enabled", False):
         return None
@@ -2737,6 +2746,8 @@ def retail_required(r: dict, named: Path | None, found: "retail.Retail | None", 
 
 
 def file_names(cfg: dict) -> list[str]:
+    """The C files the translations go to: asm_0.c and on, and asm_shadows.c when the game has
+    shadows."""
     a = asm_config(cfg)
     if not a:
         return []
@@ -3134,6 +3145,7 @@ PS2_LEAD = ["#include <string.h>", "#include \"openrac/ps2float.h\"",
 
 def write_files(out: Path, cfg: dict, results: dict[str, Result], game: str,
                 stage: Stage | None = None) -> list[str]:
+    """Write the translations into the asm files under OUT and return their names."""
     names = file_names(cfg)
     if not names:
         return []

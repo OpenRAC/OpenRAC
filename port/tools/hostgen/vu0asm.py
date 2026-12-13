@@ -28,6 +28,8 @@ each such statement becomes C (lower.py, Unit.asm_stmt):
 `lower_statement` returns the C, or raises Vu0Unsupported with the reason. NotVu0 means the
 statement has no vector-unit instruction (a barrier, `di`, an FPU move): lower.py keeps its
 own handling of it.
+
+Not run on its own: prep.py and lower.py import it.
 """
 
 from __future__ import annotations

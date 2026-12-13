@@ -40,6 +40,7 @@ FUNCTIONS_PER_FILE = 2000
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Translate the disc's assembly functions for the part and write it under --out."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--program", type=Path, required=True, help="hostgen --program-out's pickle")
     ap.add_argument("--game", type=Path, required=True, help="the game's hostgen.json (its \"asm\" and \"interface\")")

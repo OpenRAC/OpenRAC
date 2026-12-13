@@ -7,6 +7,8 @@ calling file declared (the decompilation's files often declare a callee
 differently from its definition: other argument types, another order of
 float and integer arguments, fewer arguments). So every unit is read once
 first, to know each definition (index_unit), before any is translated.
+
+Not run on its own: hostgen.py and its other modules import it.
 """
 
 from __future__ import annotations
@@ -52,6 +54,7 @@ NAME_PREFIX = ""
 
 
 def set_name_prefix(prefix: str) -> None:
+    """Set the prefix the generated C's names take (none by default)."""
     global NAME_PREFIX
     NAME_PREFIX = prefix or ""
 
@@ -74,6 +77,7 @@ _LEVEL_NAME = re.compile(r"(?:func|FUN)_L(\d\d)_")
 
 @dataclass
 class Signature:
+    """A function's type: its return, parameters, and whether it is variadic and prototyped."""
     ret: ctype.Type
     params: tuple
     variadic: bool = False
@@ -88,6 +92,8 @@ class Signature:
 
 @dataclass
 class Function:
+    """One function of the program: its symbol, signature, where it is defined and what hostgen knows
+    of it."""
     symbol: str                 # the linker name (asm label if any)
     sig: Signature
     unit: str | None = None     # where it is defined; None: not defined in C
@@ -127,6 +133,7 @@ _TWIN = re.compile(r"^(?:F[0-9a-f]+_)?FUN_")
 
 @dataclass
 class Program:
+    """The whole game program as hostgen sees it: its functions, places, sizes and types."""
     functions: dict[str, Function] = field(default_factory=dict)
     statics: dict[tuple[str, str], Function] = field(default_factory=dict)
     places: dict[str, list[tuple[int, int]]] = field(default_factory=dict)  # symbol -> (overlay, addr)
@@ -544,16 +551,19 @@ class Program:
 
 
 def parse_type(node: dict, desugared: bool = True) -> ctype.Type:
+    """The type of a Clang AST node (its desugared type unless DESUGARED is false)."""
     t = node["type"]
     text = t.get("desugaredQualType", t["qualType"]) if desugared else t["qualType"]
     return ctype.parse(text)
 
 
 def symbol_of(decl: dict) -> str:
+    """A declaration's linker name: its mangled name, else its name."""
     return decl.get("mangledName") or decl.get("name", "")
 
 
 def has_body(decl: dict) -> bool:
+    """Whether a function declaration has a body."""
     return any(c.get("kind") == "CompoundStmt" for c in decl.get("inner", ()))
 
 
