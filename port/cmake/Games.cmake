@@ -82,11 +82,8 @@ openrac_add_test(ui_core SOURCES tests/ui_core_test.cpp ui/ui.cpp
   INCLUDES . game/common/include runtime/include)
 
 # The VAG streams of the sound engine, on a disc image the test writes.
-add_executable(sound_engine_test "${CMAKE_CURRENT_LIST_DIR}/../tests/sound_engine_test.cpp")
-target_include_directories(sound_engine_test PRIVATE "${CMAKE_CURRENT_LIST_DIR}/..")
-target_link_libraries(sound_engine_test PRIVATE openrac_game_common)
-openrac_warnings(sound_engine_test)
-add_test(NAME sound_engine COMMAND sound_engine_test)
+openrac_add_test(sound_engine SOURCES "${CMAKE_CURRENT_LIST_DIR}/../tests/sound_engine_test.cpp"
+  INCLUDES "${CMAKE_CURRENT_LIST_DIR}/.." LIBS openrac_game_common)
 
 # The native sound client's answer/callback order, without a game or audio device.
 openrac_add_test(snd_client SOURCES tests/snd_client_test.cpp tests/snd_client_rac2.c
