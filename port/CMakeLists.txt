@@ -405,6 +405,7 @@ openrac_add_c_test(rac1_shared INCLUDES tests/rac1_shared_stub)
 # before the snapshot calls is.
 openrac_add_test(mod_loader LIBS openrac_mods openrac_sharp_cells openrac_overlay_images)
 foreach(which a b old current)
+  # No openrac_warnings yet: -Wextra warns on the C's {sizeof x} initialisers.
   add_library(mod_loader_test_${which} MODULE tests/mod_loader_test_mod.c)
   target_include_directories(mod_loader_test_${which} PRIVATE "${PROJECT_SOURCE_DIR}/../sdk/include")
   target_compile_definitions(mod_loader_test_${which} PRIVATE "TEST_MOD_ID=\"test-${which}\"")
