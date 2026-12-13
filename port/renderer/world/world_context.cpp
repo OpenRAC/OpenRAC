@@ -160,6 +160,7 @@ void WorldContext::bind_texture(
     const bool animated = pool.animated(handle);
     // Search for the exact frame id when animated, or the first entry for this handle.
     const Uploaded target{animated ? id : 0u, handle};
+
     const auto known = std::lower_bound(
         m_uploaded.begin(),
         m_uploaded.end(),
