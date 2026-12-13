@@ -579,9 +579,11 @@ void drop_menu_options(const openrac_mod* mod) {
 
 // openrac_api.vendor_paint_color_set. Since 1.43.
 int api_vendor_paint_color_set(openrac_mod* mod, int paint, std::uint32_t color) {
+    // Refused with no mod, or a game whose host has no Ship Shack list (only Going Commando's).
     if (mod == nullptr || g_play == nullptr || g_play->vendor_paint_color_set == nullptr) {
         return OPENRAC_E_UNKNOWN;
     }
+
     return g_play->vendor_paint_color_set(paint, color) != 0 ? OPENRAC_OK : OPENRAC_E_UNKNOWN;
 }
 
@@ -594,10 +596,13 @@ int api_vendor_row_add(
     int skill_points,
     const char* name
 ) {
+    // Refused with no mod or no name, or a game whose host has no Ship Shack list (only Going
+    // Commando's); the host checks the row itself.
     if (mod == nullptr || name == nullptr || g_play == nullptr
         || g_play->vendor_row_add == nullptr) {
         return OPENRAC_E_UNKNOWN;
     }
+
     return g_play->vendor_row_add(mask, value, price, skill_points, name) != 0 ? OPENRAC_OK
                                                                                : OPENRAC_E_UNKNOWN;
 }

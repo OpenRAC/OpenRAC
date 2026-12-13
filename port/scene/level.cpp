@@ -2081,9 +2081,11 @@ void start_level(
 void read_lighting_defaults(const json::Value& lighting, const fs::path& path, LevelData& out) {
     out.fill_light = lighting["fill_light"].boolean();
     out.ship_shadows = lighting["ship_shadows"].boolean(out.fill_light);
+
     if (const auto& cascades = lighting["shadow_cascades"]; !cascades.is_null()) {
         const double main = cascades["main"].number(-1);
         const double fill = cascades["fill"].number(-1);
+
         if (main >= 1 && fill >= 0 && main + fill <= renderer::kDirectionalCascadeSlots
             && std::floor(main) == main && std::floor(fill) == fill) {
             out.directional_shadow_cascades =
@@ -2092,6 +2094,7 @@ void read_lighting_defaults(const json::Value& lighting, const fs::path& path, L
             log::warn("{}: invalid shadow cascade allocation", path.string());
         }
     }
+
     constexpr std::array kNames{"main", "fill"};
 
     // The main light, then the fill light.
@@ -2143,13 +2146,16 @@ void read_gravity_centre(const fs::path& dir, LevelData& out) {
         override_of(dir / "bake-inputs/gameplay.bin", out, nullptr), std::ios::binary
     );
     std::uint32_t header = 0;
+
     if (!file.read(reinterpret_cast<char*>(&header), sizeof(header)) || header < 0xa0) {
         return;
     }
 
     constexpr std::streamoff kGravityOffset = 0x2c;
+
     file.seekg(static_cast<std::streamoff>(header) + kGravityOffset);
     std::array<std::uint32_t, 4> gravity{};
+
     if (!file.read(reinterpret_cast<char*>(gravity.data()), sizeof(gravity)) || gravity[0] == 0) {
         return;
     }
@@ -2159,6 +2165,7 @@ void read_gravity_centre(const fs::path& dir, LevelData& out) {
         std::bit_cast<float>(gravity[2]),
         std::bit_cast<float>(gravity[3])
     };
+
     if (std::ranges::all_of(centre, [](float axis) { return std::isfinite(axis); })) {
         out.gravity_centre = centre;
     }
@@ -2171,6 +2178,7 @@ bool read_destructible_scenery(LevelLoad& load) {
     }
 
     const auto path = load.dir / "bake-inputs/gameplay.bin";
+
     if (!fs::is_regular_file(path)) {
         load.error = std::format(
             "{}: missing gameplay data for destructible scenery; re-export the level before baking",
@@ -2181,12 +2189,14 @@ bool read_destructible_scenery(LevelLoad& load) {
 
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     const auto size = file.tellg();
+
     if (size < 0 || !file.seekg(0)) {
         load.error = std::format("{}: could not open gameplay data", path.string());
         return false;
     }
 
     std::vector<assets::u8> bytes(static_cast<std::size_t>(size));
+
     if (!file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(size))) {
         load.error = std::format("{}: could not read gameplay data", path.string());
         return false;
@@ -3143,6 +3153,7 @@ bool make_instance(
         const auto& buildings =
             family.layer == Layer::Ties ? load.dobbo_buildings.ties : load.dobbo_buildings.shrubs;
         const auto index = p["index"].number(-1);
+
         instance.exclude_from_bake = index >= 0 && index < static_cast<double>(buildings.size())
                                      && buildings[static_cast<std::size_t>(index)];
     }
@@ -3583,11 +3594,11 @@ void read_ship_paints(LevelLoad& load) {
         );
     }
 
-    // The port gives the paint number 8 bits (256 paints), and the disc fills fewer: a mod adds
-    // the next ones as textures/ship_paint_NN.png in its assets/level_NN/, in order, up to the
-    // first one no mod holds.
-    constexpr std::size_t kPaintsMax = 256;
+    constexpr std::size_t kPaintsMax = 256;  // the port gives the paint number 8 bits
 
+    // The disc fills fewer than kPaintsMax: a mod adds the next ones as
+    // textures/ship_paint_NN.png in its assets/level_NN/, in order, up to the first one no mod
+    // holds.
     for (std::size_t n = out.variant_images.size(); n < kPaintsMax; ++n) {
         const fs::path paint = load.dir / std::format("textures/ship_paint_{:02}.png", n);
         std::error_code ignored;
@@ -3786,6 +3797,7 @@ bool load_level(
 
     out.level = static_cast<int>(load.manifest["level"].number(-1));
     read_gravity_centre(dir, out);
+
     if (options.exclude_destructible_scenery && !read_destructible_scenery(load)) {
         return false;
     }

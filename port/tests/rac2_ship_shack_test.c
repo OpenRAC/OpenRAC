@@ -25,6 +25,7 @@ static gaddr statics = 0x4000u;
 
 gaddr openrac_guest_static(uint32_t size) {
     const gaddr at = statics;
+
     statics += (size + 15u) & ~15u;
     return at;
 }
@@ -38,12 +39,16 @@ static int32_t* word(gaddr at) {
 static void game_build(int count, int opening) {
     *word(STATE) = opening ? 2 : 0;
     *word(STATE + MODE_AT) = MODE_SHIP;
+
+    /* Each of the game's rows: a wing's mask, and a price that tells it apart. */
     for (int i = 0; i < count; ++i) {
         uint32_t* r = row_at(STATE, i);
+
         memset(r, 0, ROW_BYTES);
         r[PRICE] = (uint32_t)(1000 + i);
         r[MASK] = 0xCu;
     }
+
     *word(STATE + COUNT_AT) = count;
 }
 
@@ -69,11 +74,13 @@ int main(void) {
     /* Paints 18 to 117 (paint 200 still a row the ship has, so left out; 117 needs skill points). */
     for (int paint = 18; paint < 118; ++paint) {
         char name[32];
+
         snprintf(name, sizeof name, "Paint %d", paint);
         CHECK(rac2_ship_shack_row_add(
             PAINT_MASK, (uint32_t)paint << 16, 5, paint == 117 ? 9 : 0, name
         ));
     }
+
     CHECK(rac2_ship_shack_row_add(PAINT_MASK, 200u << 16, 5, 0, "Worn"));
     CHECK(rac2_ship_shack_text(TEXT_FIRST) != 0);
     CHECK(strcmp((const char*)G(rac2_ship_shack_text(TEXT_FIRST + 1)), "Paint 19") == 0);
@@ -98,29 +105,38 @@ int main(void) {
         );
     }
 
-    /* The cursor walks to the end: the window follows it, MARGIN rows ahead. */
     *word(STATE) = 0;
+
+    /* The cursor walks to the end (118 rows): the window follows it, MARGIN rows ahead. */
     for (int step = 0; step < 118; ++step) {
         game_openrac_rac2_ship_list_step(STATE, 1);
         int32_t* cursor = word(STATE + CURSOR_AT);
+
+        /* The game's cursor move: down one, but not past the last row shown. */
         if (*cursor < *word(STATE + COUNT_AT) - 1) {
             ++*cursor;
         }
+
         CHECK(base + *cursor == step + 1);
         CHECK(*cursor <= WINDOW - MARGIN || base + shown == row_count);
     }
+
     CHECK(base == row_count - WINDOW && *word(STATE + CURSOR_AT) == WINDOW - 1);
     CHECK(price_at(WINDOW - 1) == 5 && row_at(STATE, WINDOW - 1)[VALUE] == 116u << 16);
 
-    /* And back to the start. */
+    /* And back to the start, as the game moves the cursor before the step. */
     for (int step = 0; step < 118; ++step) {
         game_openrac_rac2_ship_list_step(STATE, -1);
         int32_t* cursor = word(STATE + CURSOR_AT);
+
+        /* The game's cursor move: up one, but not above the first row. */
         if (*cursor > 0) {
             --*cursor;
         }
+
         CHECK(*cursor >= MARGIN - 1 || base == 0);
     }
+
     CHECK(base == 0 && *word(STATE + CURSOR_AT) == 0 && price_at(0) == 1000);
 
     /* A purchase rebuilds the list with the menu open: the cursor stays on its row in the whole list
@@ -129,6 +145,7 @@ int main(void) {
         game_openrac_rac2_ship_list_step(STATE, 1);
         ++*word(STATE + CURSOR_AT);
     }
+
     CHECK(base + *word(STATE + CURSOR_AT) == 60);
     game_build(20, 0);
     game_openrac_rac2_ship_list_built(STATE, 9, 200u << 16);
@@ -163,5 +180,6 @@ int main(void) {
     CHECK(game_openrac_rac2_ship_row_color(STATE + ROWS_AT) == NO_COLOR);
 
     puts("rac2_ship_shack: ok");
+
     return 0;
 }

@@ -171,9 +171,9 @@ gaddr func_00288FB8(int id) {
         return (gaddr)label;
     }
 
-    /* A mod's row of the Ship Shack's list (openrac_api.vendor_row_add): its name. */
     const uint32_t row_name = rac2_ship_shack_text(id);
 
+    /* A mod's row of the Ship Shack's list (openrac_api.vendor_row_add): its name. */
     if (row_name != 0) {
         return (gaddr)row_name;
     }
