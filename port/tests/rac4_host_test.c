@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "openrac/frame.h"
 #include "openrac/game_lib.h"
 #include "openrac/guest.h"
 
@@ -29,9 +30,11 @@ int func_001574E8(void);
 float func_00453928(float angle);
 float func_00453940(float angle);
 
-/* Guest memory up to just past the DMA wait words at 0x002206E8 and 0x002206EC. */
-static uint8_t memory[0x00220800];
+/* Guest memory up to just past the display-list buffer words at 0x00221E18 and 0x00221E1C. */
+static uint8_t memory[0x00222000];
 uint8_t* openrac_guest_base = memory;
+/* The whole array is RAM, so every address the test uses is direct. */
+uint32_t openrac_guest_ram_size = sizeof memory;
 
 /* The guest words the files read and write, as dma.c, heap.c and entry.c name them. */
 #define WAIT_MASK 0x002206E8u
@@ -40,6 +43,8 @@ uint8_t* openrac_guest_base = memory;
 #define REENT 0x00163E74u
 #define ERRNO_AT 0x00100000u
 #define ARGUMENTS 0x001CD300u
+#define LIST_BUFFER0 0x00221E18u
+#define LIST_BUFFER1 0x00221E1Cu
 
 /* The heap's end: SetupHeap(0x01F38000, 0xC6500) in heap.c's file comment. */
 #define HEAP_END (0x01F38000u + 0x000C6500u)
@@ -77,6 +82,16 @@ void openrac_lib_sceDmaSend(gaddr channel, gaddr chain) {
     ++sends;
     sent_channel = channel;
     sent_chain = chain;
+}
+
+/* The display-list buffers dma.c began a recording for: how many, and the last root. */
+static int list_begins;
+static gaddr begun_root;
+
+/* Records the start of a display-list recording instead of opening one. */
+void openrac_frame_list_begin(gaddr root) {
+    ++list_begins;
+    begun_root = root;
 }
 
 /* The order entry.c ran the game's startup steps in, one letter a step, and their arguments. */
@@ -151,6 +166,29 @@ static void test_vif1_send(void) {
     set_word(WAIT_MASK, 0x7u);
     CHECK(func_00139DA0(0x1000A000u, 0x00300000u) == 0);
     CHECK(sends == 4 && sent_channel == 0x1000A000u && word(WAIT_MASK) == 0x7u);
+    CHECK(list_begins == 0);
+}
+
+/* A VIF1 send of one display-list buffer begins the recording of the other; a send on another
+ * channel, a chain that is neither buffer, and a shared buffer begin none. */
+static void test_list_flip(void) {
+    set_word(LIST_BUFFER0, 0x00300000u);
+    set_word(LIST_BUFFER1, 0x80310000u);
+
+    CHECK(func_00139DA0(0x10009000u, 0x00300000u) == 0);
+    CHECK(list_begins == 1 && begun_root == 0x00310000u);
+
+    /* Buffer 1, kept by its 0x80000000 segment address, is still buffer 1. */
+    CHECK(func_00139DA0(0x10009000u, 0x00310000u) == 0);
+    CHECK(list_begins == 2 && begun_root == 0x00300000u);
+
+    CHECK(func_00139DA0(0x1000A000u, 0x00300000u) == 0);
+    CHECK(func_00139DA0(0x10009000u, 0x00320000u) == 0);
+    CHECK(list_begins == 2);
+
+    set_word(LIST_BUFFER1, 0x00300000u);
+    CHECK(func_00139DA0(0x10009000u, 0x00300000u) == 0);
+    CHECK(list_begins == 2);
 }
 
 /* The break moves by the increment and returns the old break, up to the heap's end and no
@@ -211,6 +249,7 @@ static void test_sine(void) {
 int main(void) {
     test_vif0_send();
     test_vif1_send();
+    test_list_flip();
     test_program_break();
     test_startup();
     test_sine();

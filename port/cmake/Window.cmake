@@ -805,7 +805,7 @@ add_library(openrac_game_rac3_profile ALIAS openrac_game_rac3_pal_profile)
 # Deadlocked's profile (game/rac4-ntsc/profile.cpp), which openrac-rac4-ntsc compiles itself, built
 # into its test alone.
 openrac_add_test(rac4_profile SOURCES tests/rac4_profile_test.cpp game/rac4-ntsc/profile.cpp
-  LIBS openrac_scene_renderer)
+  INCLUDES runtime/include LIBS openrac_game_moby_proc)
 
 # Tests are registered through openrac_add_test (cmake/Tests.cmake), which makes the program
 # <subject>_test and the ctest test <subject>; a program that runs under more names gets them with
