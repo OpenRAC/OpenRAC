@@ -268,7 +268,10 @@ int main(int argc, char**) {
                 glDisable(GL_SCISSOR_TEST);
                 glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
                 glClearColor(
-                    input[n][0] / 255.f, input[n][1] / 255.f, input[n][2] / 255.f, 77 / 255.f
+                    float(input[n][0]) / 255.f,
+                    float(input[n][1]) / 255.f,
+                    float(input[n][2]) / 255.f,
+                    77 / 255.f
                 );
                 glClear(GL_COLOR_BUFFER_BIT);
                 agx.apply(target, float(ev));

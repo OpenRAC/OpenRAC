@@ -53,7 +53,7 @@ struct LevelScene::ShadowMapPass {
     // The cascade's caster volume, null when it has none (or is the hero's map).
     const SunCascades::CasterVolume* volume = nullptr;
     bool gpu = false;                  // The GPU-driven path culls the instances.
-    renderer::GpuCullView gpu_view;    // The GPU's culling view, by the sides or the volume.
+    renderer::GpuCullView gpu_view{};  // The GPU's culling view, by the sides or the volume.
     CascadeCulling* counts = nullptr;  // The culling report of a sun cascade, null otherwise.
     bool cached_draws = false;         // Static layers draw their prepared lists.
 };
@@ -517,7 +517,7 @@ void LevelScene::draw_shadow_layer(ShadowMapPass& pass, std::size_t layer) {
 
     // Each group of the layer is culled, then drawn or queued.
     for (const auto& group : m_groups[layer]) {
-        ShadowGroupDraw draw{group, layer, moby_layer, skinning, group.vao, group.count};
+        ShadowGroupDraw draw{group, layer, moby_layer, skinning, group.vao, group.count, {}};
 
         // A group this map takes, with instances left after culling, is drawn.
         if (shadow_group_wanted(pass, draw) && cull_shadow_group(pass, draw)) {

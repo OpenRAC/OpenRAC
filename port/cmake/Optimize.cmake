@@ -29,13 +29,26 @@ if(OPENRAC_PORT_LTO)
       set(CMAKE_RANLIB "${OPENRAC_LLVM_RANLIB}")
       add_compile_options(-flto=thin)
       add_link_options(-flto=thin)
+      # Each link's backend threads, so the links at once fit in the memory (BuildMemory.cmake):
+      # lld's option, or the LLVM plugin's (mold, gold).
+      include(CheckLinkerFlag)
+      get_directory_property(chosen_link_options LINK_OPTIONS)
+      list(JOIN chosen_link_options " " CMAKE_REQUIRED_FLAGS)
+      if(OPENRAC_LTO_JOBS GREATER 0)
+        check_linker_flag(CXX "-Wl,--thinlto-jobs=1" OPENRAC_HAS_THINLTO_JOBS)
+        check_linker_flag(CXX "-Wl,-plugin-opt=jobs=1" OPENRAC_HAS_LTO_PLUGIN_JOBS)
+        if(OPENRAC_HAS_THINLTO_JOBS)
+          add_link_options("-Wl,--thinlto-jobs=${OPENRAC_LTO_JOBS}")
+        elseif(OPENRAC_HAS_LTO_PLUGIN_JOBS)
+          add_link_options("-Wl,-plugin-opt=jobs=${OPENRAC_LTO_JOBS}")
+        endif()
+      endif()
+      unset(CMAKE_REQUIRED_FLAGS)
       # What the link optimises is kept, a module at a time, beside the build (CI keeps it
       # between runs): a link where little changed redoes only that, not minutes of the whole
       # game. lld's option, checked with the linker FastBuild.cmake chose (check_linker_flag
       # does not use it by itself); another linker builds as before.
-      include(CheckLinkerFlag)
       set(thinlto_cache "${CMAKE_BINARY_DIR}/thinlto-cache")
-      get_directory_property(chosen_link_options LINK_OPTIONS)
       list(JOIN chosen_link_options " " CMAKE_REQUIRED_FLAGS)
       check_linker_flag(CXX "-Wl,--thinlto-cache-dir=${thinlto_cache}" OPENRAC_HAS_THINLTO_CACHE)
       unset(CMAKE_REQUIRED_FLAGS)

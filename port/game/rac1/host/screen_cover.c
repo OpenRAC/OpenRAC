@@ -71,6 +71,7 @@ int rac1_cover_colour(int red, int green, int blue, int alpha, uint32_t* rgba) {
 
     /* Unsigned shifts keep all eight alpha bits, including over-full game values. */
     *rgba = (uint32_t)red | (uint32_t)green << 8 | (uint32_t)blue << 16 | (uint32_t)alpha << 24;
+
     return 1;
 }
 
@@ -105,8 +106,10 @@ static int prepare_cover(const rac1_cover_view* view, const int* rect, int blend
 
     /* NULL means the whole target, so a picture-only fill must keep its explicit rectangle. */
     const int whole = view->whole_target && whole_view(view, &bounds);
+
     out->rect = whole ? NULL : out->normalized;
     out->placement = view->whole_target && !whole ? OPENRAC_PICTURE_WHOLE : 0;
+
     return 1;
 }
 
@@ -121,6 +124,7 @@ int rac1_cover_fill(const rac1_cover_view* view, const int* rect, uint32_t rgba,
 
     openrac_frame_anchor(view->anchor);
     openrac_frame_fill(cover.rect, rgba, blend | cover.placement);
+
     return 1;
 }
 
@@ -145,6 +149,7 @@ int rac1_cover_fill_depth(
     /* Without a window (or with a value the recorder refuses) nothing is drawn: say so. */
     openrac_frame_anchor(view->anchor);
     const int placed = blend | cover.placement;
+
     return openrac_frame_fill_depth(cover.rect, rgba, placed, depth, depth_bits, depth_test, writes)
            != 0;
 }
@@ -158,6 +163,7 @@ static int letterbox_bar_depth(
     const rac1_cover_view* view, const int* rect, uint32_t depth, int depth_bits, int depth_test
 ) {
     const unsigned writes = OPENRAC_WRITE_COLOUR | OPENRAC_WRITE_DEPTH;
+
     return rac1_cover_fill_depth(
         view, rect, letterbox_black, OPENRAC_BLEND_OPAQUE, depth, depth_bits, depth_test, writes
     );
@@ -180,6 +186,7 @@ static int letterbox_rows(const rac1_cover_view* view, int height, int* top, int
 
     /* Clip before subtraction so malformed tiny native views cannot overflow integer arithmetic. */
     const int rows = height < view->height ? height : view->height;
+
     top[0] = 0;
     top[1] = 0;
     top[2] = view->width;
@@ -188,6 +195,7 @@ static int letterbox_rows(const rac1_cover_view* view, int height, int* top, int
     bottom[1] = view->height - rows;
     bottom[2] = view->width;
     bottom[3] = view->height;
+
     return 1;
 }
 
@@ -237,5 +245,6 @@ int rac1_cover_clear_depth(const rac1_cover_view* view) {
 
     openrac_frame_anchor(view->anchor);
     openrac_frame_clear(0, OPENRAC_CLEAR_DEPTH);
+
     return 1;
 }

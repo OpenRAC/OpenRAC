@@ -69,7 +69,7 @@ fs::path scratch(const std::string& name) {
 
 // Returns the whole file at `path`, or an empty string when it cannot be read.
 std::string read(const fs::path& path) {
-    std::ifstream in(path, std::ios::binary);
+    const std::ifstream in(path, std::ios::binary);
     std::ostringstream text;
 
     text << in.rdbuf();
@@ -212,7 +212,13 @@ std::string normalize(const std::string& text, std::string* when = nullptr) {
 std::string name_for(std::string when) {
     // The name has '_' between the date and the time, and '-' between the time's fields.
     for (char& c : when) {
-        c = c == ' ' ? '_' : c == ':' ? '-' : c;
+        // A space is the gap between the date and the time.
+        if (c == ' ') {
+            c = '_';
+        } else if (c == ':') {
+            // A colon is between two of the time's fields.
+            c = '-';
+        }
     }
 
     return "crash-" + when + ".txt";
@@ -604,6 +610,13 @@ int stop_where_names_are_taken(const fs::path& dir) {
     return crash::report("name taken", crash::Kind::Signal) != nullptr ? 0 : kUnexpected;
 }
 
+// Checks the numbered report `file`, named `name`, in `<dir>/crashes`: the name it took is there
+// too, and it holds the child's reason.
+void check_numbered_report(const fs::path& dir, const fs::path& file, const std::string& name) {
+    CHECK(fs::exists(dir / "crashes" / (name.substr(0, name.size() - 6) + ".txt")));
+    CHECK(read(file).find("Reason:   name taken\n") != std::string::npos);
+}
+
 // A report whose name is taken gets "-2" before ".txt".
 void test_a_taken_name_gets_a_number() {
     const fs::path dir = scratch("taken");
@@ -631,8 +644,7 @@ void test_a_taken_name_gets_a_number() {
         // Only the report has the number.
         if (name.size() > 6 && name.compare(name.size() - 6, 6, "-2.txt") == 0) {
             ++numbered;
-            CHECK(fs::exists(dir / "crashes" / (name.substr(0, name.size() - 6) + ".txt")));
-            CHECK(read(file).find("Reason:   name taken\n") != std::string::npos);
+            check_numbered_report(dir, file, name);
         }
     }
 
@@ -644,6 +656,7 @@ void test_a_taken_name_gets_a_number() {
 
 }  // namespace
 
+// NOLINTNEXTLINE(bugprone-exception-escape): a throw fails the test through std::terminate.
 int main() {
 #if !defined(_WIN32)
     // UTC, so every report's time ends in +0000.

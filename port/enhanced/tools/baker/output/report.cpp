@@ -463,6 +463,10 @@ std::string describe_level_bake_profile(const LevelBakeProfile& profile) {
 
     write_transport_settings(output, profile);
     write_playable_space(output, profile);
+    if (profile.dobbo_building_transport_version != 0) {
+        output << ",\"dobbo_building_transport_version\":"
+               << profile.dobbo_building_transport_version;
+    }
     output << "}\n";
 
     return output.str();

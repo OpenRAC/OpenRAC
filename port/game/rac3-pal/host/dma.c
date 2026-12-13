@@ -17,12 +17,15 @@ void rac3_program_probe(void);                    /* program.c */
 void rac3_picture_frame_sent(void);               /* picture.c */
 void rac3_view_frame_sent(void);                  /* view.c */
 
+/* Reads the DMA register at `at`. */
 static uint32_t reg(gaddr at) {
     uint32_t v;
+
     memcpy(&v, G(at), sizeof v);
     return v;
 }
 
+/* Writes `v` to the DMA register at `at`. */
 static void set_reg(gaddr at, uint32_t v) {
     memcpy(G(at), &v, sizeof v);
 }
@@ -34,24 +37,35 @@ static void set_reg(gaddr at, uint32_t v) {
  * end tag retires every stage of the frame's wait mask (0x001D8014, set by 0x003A9588 and waited
  * on by 0x003A96A8); another value retires one stage. */
 void func_0012D938(gaddr channel, gaddr tag) {
+    /* A chain in the scratchpad's 0x7... segment goes by its 0x8... alias, as libdma writes
+     * TADR. */
     if ((tag >> 28) == 7u) {
         tag = (tag & 0x0FFFFFFFu) | 0x80000000u; /* libdma's scratchpad form, as the shared one */
     }
+
+    /* An all-ones TADR is left as it is; any other takes the chain's start, as the shared one
+     * does. */
     if (reg(channel + 0x30u) != 0xFFFFFFFFu) {
         set_reg(channel + 0x30u, tag);
     }
+
     set_reg(channel + 0x20u, 0);
     set_reg(channel, (reg(channel) & ~0xCu) | 0x105u);
 
     rac3_chain_census(channel, tag);
+
+    /* The frame's display list goes out on VIF1; the boot program's frames drive the per-frame
+     * probes. */
     if (channel == 0x10009000u && rac3_exec_program() == RAC3_EXEC_BOOT) {
         rac3_program_probe();
         rac3_picture_frame_sent();
         rac3_view_frame_sent();
     }
+
     openrac_game_dma_send(channel, tag);
 
     const uint32_t done = (reg(channel) & ~0x100u & 0x0000FFFFu) | 0x70000000u;
+
     set_reg(channel, done);
     openrac_game_run_dmac_handlers((int)((channel >> 12) & 0xF) - 8);
 }
@@ -70,6 +84,7 @@ void func_003A8F90__frontbin(unsigned int chain) {
     func_003A9348(chain);
 }
 
+/* The levels' copy of KickVif0Chain, sent as the boot program's is. */
 void func_L01_004C5698(unsigned int chain) {
     func_003A9348(chain);
 }

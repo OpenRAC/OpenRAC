@@ -30,5 +30,6 @@ int main() {
     CHECK(ui_scale(1.0f, 1.0f, 1080, true, 60) == 0.6f);
     // Unknown values fall back to 1.
     CHECK(ui_scale(0.0f, 0.0f, 0, true) == 1.0f);
+
     return openrac::test::result();
 }

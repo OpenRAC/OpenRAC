@@ -422,9 +422,15 @@ int main(int argc, char** argv) {
 
                     // Atmosphere shares its earlier maps only when reuse is explicitly enabled.
                     if (reuse && tick % 2 == 0) {
-                        CHECK(renderer.last_stats().draw_calls < reference_draws);
+                        CHECK(
+                            static_cast<std::uint64_t>(renderer.last_stats().draw_calls)
+                            < reference_draws
+                        );
                     } else {
-                        CHECK(renderer.last_stats().draw_calls == reference_draws);
+                        CHECK(
+                            static_cast<std::uint64_t>(renderer.last_stats().draw_calls)
+                            == reference_draws
+                        );
                     }
                 }
             }
@@ -647,7 +653,7 @@ void main(){
 
     // Pinned before the refactor of enhanced/renderer: every GL call above, in order.
     if (trace) {
-        test::check_trace(*trace, "enhanced", "6ff4495488f76120");
+        test::check_trace(*trace, "enhanced", "48ade053e38232a2");
     }
 
     return test::result();

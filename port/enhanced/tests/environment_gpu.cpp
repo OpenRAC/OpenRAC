@@ -658,15 +658,15 @@ void main() {
         glClear(GL_COLOR_BUFFER_BIT);
         openrac::test::graph_draw(glDrawArraysInstanced, GL_TRIANGLES, 0, 24 * 16 * 6, 2);
         glReadPixels(0, 0, kWidth, kWidth, GL_RGBA, GL_UNSIGNED_BYTE, fixture.pixels.data());
-        bool red = false, blue = false;
+        bool saw_red = false, saw_blue = false;
 
         // Look for red pixels.
         for (unsigned i = 0; i < kCount; ++i) {
-            red |= fixture.pixels[i * 4] > 32 && fixture.pixels[i * 4 + 2] < 8;
-            blue |= fixture.pixels[i * 4 + 2] > 32 && fixture.pixels[i * 4] < 8;
+            saw_red |= fixture.pixels[i * 4] > 32 && fixture.pixels[i * 4 + 2] < 8;
+            saw_blue |= fixture.pixels[i * 4 + 2] > 32 && fixture.pixels[i * 4] < 8;
         }
 
-        CHECK(red && blue);
+        CHECK(saw_red && saw_blue);
         glBindVertexArray(static_cast<unsigned>(previous_vao));
         glDeleteBuffers(1, &buffer);
         glDeleteVertexArrays(1, &vao);

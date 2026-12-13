@@ -6,9 +6,9 @@
  * (libraries.tsv, port = wrap). What these pictures are and where they come from follows ReRAC's
  * notes (ISC License; rc-formats frontend.rs, BootPictures, and docs/plan/progression.md,
  * "Boot -> title"). */
-#include "rac1.h"
-
 #include <stdint.h>
+
+#include "rac1.h"
 
 /* The display list's write cursor, the PAL flag (448 lines, else 416) and the screen's height in
  * lines (the second word of the viewport at 0x13E600). */
@@ -28,9 +28,11 @@
  * can replace with one file.
  */
 static void draw_picture(gaddr image, int rows) {
+    /* No rows, or more than the frame buffer holds: nothing to record. */
     if (rows <= 0 || rows > 512) {
         return;
     }
+
     openrac_frame_anchor_at(OPENRAC_DATA(DISPLAY_LIST));
     const openrac_game_ui_image picture =
         {(uint32_t)image & 0x01FFFFFFu, 0, 512, (uint16_t)rows, 32, 0, {0, 0}};

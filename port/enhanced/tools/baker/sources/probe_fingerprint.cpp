@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "assets/world/gameplay.h"
 #include "common/json.h"
 #include "common/profiler.h"
 #include "enhanced/tools/baker/sources/level_scene.h"
@@ -555,6 +556,12 @@ std::uint64_t probe_scene_hash(
     Hash hash;
 
     hash.u32(0x53434e07);
+
+    const auto dobbo_version = assets::dobbo_building_transport_version(level.game, level.level);
+    if (dobbo_version != 0) {
+        hash.u32(0x444f4242u);
+        hash.u32(dobbo_version);
+    }
 
     // Liquid interpretation participates even when runtime activation skips its analysis.
     if (liquid_source) {

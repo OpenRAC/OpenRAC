@@ -18,6 +18,7 @@ using namespace openrac::assets::disc;
 
 namespace {
 
+// Returns a WAD stream of `packets` after a 16-byte header: "WAD", its total size, a name.
 std::vector<u8> wad(std::initializer_list<u8> packets) {
     std::vector<u8> v = {'W', 'A', 'D', 0, 0, 0, 0, 'T', 'E', 'S', 'T', 0, 0, 0, 0, 0};
 
@@ -29,11 +30,14 @@ std::vector<u8> wad(std::initializer_list<u8> packets) {
     return v;
 }
 
+// Returns the characters of `s` as bytes.
 std::vector<u8> text(std::string_view s) {
     return {s.begin(), s.end()};
 }
 
+// Returns whether the plain decoder refuses `stream` with an AssetError.
 bool throws(const std::vector<u8>& stream) {
+    // Only an AssetError counts as a refusal.
     try {
         wad_decompress(stream);
     } catch (const AssetError&) {
@@ -43,6 +47,8 @@ bool throws(const std::vector<u8>& stream) {
     return false;
 }
 
+// Checks literals, matches, the dummy and pad packets, and the malformed streams the plain decoder
+// refuses.
 void decoding() {
     CHECK(wad_decompress(wad({0x01, 'a', 'b', 'c', 'd', 0xc0, 0x00})) == text("abcdddddddd"));
     CHECK(
@@ -76,7 +82,9 @@ GameWadOutput as_game(
     return wad_decompress_as_game(stream, memory_before);
 }
 
+// Returns whether the game's routine traps on `stream`, seen as an AssetError.
 bool game_traps(const std::vector<u8>& stream) {
+    // Only an AssetError counts as a trap.
     try {
         as_game(stream);
     } catch (const AssetError&) {
@@ -86,6 +94,8 @@ bool game_traps(const std::vector<u8>& stream) {
     return false;
 }
 
+// Checks where the game's routine differs from the plain decoder: reads past the stream and
+// before the output, its traps, and its spare bytes.
 void game_routine() {
     // Clean streams: the same output, and the size is all of it.
     const GameWadOutput clean = as_game(wad({0x01, 'a', 'b', 'c', 'd', 0xc0, 0x00}));
@@ -118,6 +128,7 @@ void game_routine() {
     CHECK(spill.size == 8);
 }
 
+// Checks that `data` compresses and comes back the same through both decoders.
 void round_trip(const std::vector<u8>& data) {
     const std::vector<u8> packed = wad_compress(data);
 
@@ -125,6 +136,7 @@ void round_trip(const std::vector<u8>& data) {
     CHECK(wad_compressed_size(packed) == packed.size());
     std::vector<u8> back;
 
+    // A refusal prints the size, and the check after it fails.
     try {
         back = wad_decompress(packed);
     } catch (const AssetError& e) {
@@ -142,14 +154,17 @@ void round_trip(const std::vector<u8>& data) {
     CHECK(std::vector<u8>(game.bytes.begin(), game.bytes.begin() + game.size) == data);
 }
 
+// Checks round trips of empty, random, long, repeating and far-matching data, from a fixed seed.
 void compression() {
     std::mt19937 rng(1234);
 
     round_trip({});
 
+    // A spread of small sizes, and sizes in runs around 18 and 275 bytes.
     for (const std::size_t n : {1, 2, 3, 4, 5, 17, 18, 19, 272, 273, 274, 275, 276, 277, 600}) {
         std::vector<u8> random(n);
 
+        // Random bytes, which compress poorly.
         for (u8& b : random) {
             b = static_cast<u8>(rng());
         }
@@ -160,6 +175,7 @@ void compression() {
     // Long incompressible data: many literal packets, chunk padding.
     std::vector<u8> noise(100000);
 
+    // Random bytes, which compress poorly.
     for (u8& b : noise) {
         b = static_cast<u8>(rng());
     }
@@ -169,12 +185,15 @@ void compression() {
     round_trip(std::vector<u8>(70000, 0));
     std::vector<u8> mixed;
 
+    // Lines of text that repeat at many distances.
     for (int i = 0; i < 4000; ++i) {
         const std::string line =
             std::format("line {} of a level's text, value {}\n", i % 97, (i * 7919) % 1000);
         mixed.insert(mixed.end(), line.begin(), line.end());
 
+        // Every 50th line, 300 random bytes break the repeats.
         if (i % 50 == 0) {
+            // One random byte each.
             for (int k = 0; k < 300; ++k) {
                 mixed.push_back(static_cast<u8>(rng()));
             }
@@ -184,6 +203,7 @@ void compression() {
     round_trip(mixed);
     std::vector<u8> far(16384 + 9000);
 
+    // Random bytes, so the only match is the far repeat added below.
     for (u8& b : far) {
         b = static_cast<u8>(rng());
     }
@@ -244,6 +264,8 @@ void test_the_game_reads_far_matches_before_the_output() {
 
 }  // namespace
 
+// Runs the WAD checks.
+// NOLINTNEXTLINE(bugprone-exception-escape): a test; an exception ends it, and ctest counts a failure
 int main() {
     decoding();
     game_routine();

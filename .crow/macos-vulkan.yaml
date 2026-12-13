@@ -1,0 +1,25 @@
+# MoltenVK on macOS, by hand: the presentation test copies frames and presents
+# a window through MoltenVK. Its tools and MoltenVK come from pixi.
+# .crow/scripts/ci.sh macos-vulkan.
+labels:
+  platform: darwin/arm64
+  # A tart VM has Metal; a local agent running without a login session may not (keros-macos).
+  backend: tart
+
+when:
+  - event: manual
+    evaluate: '(STABLE_VERSION ?? "") == "" && (DEV_RELEASE ?? "false") != "true" && (SDK_RELEASE ?? "false") != "true" && ((ONLY ?? "") == "" || CI_WORKFLOW_NAME in split(ONLY, ",") || CI_WORKFLOW_NAME + "/" + (SYSTEM ?? "") + (PART ?? "") in split(ONLY, ","))'
+
+# Only OpenRAC: the job checks out the decomps itself, shallow and with LF endings.
+clone:
+  - name: clone
+    image: codefloe.com/crow-plugins/clone:1.2.3
+    settings:
+      recursive: false
+      lfs: false
+
+steps:
+  - name: moltenvk
+    image: bash
+    commands:
+      - bash .crow/scripts/ci.sh macos-vulkan

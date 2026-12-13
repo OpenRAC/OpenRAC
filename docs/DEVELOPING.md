@@ -50,9 +50,8 @@ cd port && cmake --preset release && cmake --build --preset release && ctest --p
 
 ## CI build caches
 
-The checks run on pull requests and on pushes to `develop` and `master`. A
-newer run cancels an older one on a pull request or `develop`; release
-checks on `master` always finish.
+The checks run on merge queue batches (`queue/develop`) and on pushes to
+`release/dev` and `master`, not on pull requests ([.crow/README.md](../.crow/README.md)).
 
 - Each native build has three caches: compiler objects (ccache), CMake
   preparation (dependency sources and configure results) and hostgen's

@@ -23,7 +23,7 @@
 
 namespace openrac::lighting::bake_detail {
 namespace {
-using Bin = std::array<int, 2>;
+using Bin = std::array<int, 3>;
 
 float distance(Float3 a, Float3 b) {
     const auto d = add(a, mul(b, -1));
@@ -298,13 +298,6 @@ std::vector<bool> reached_floors(std::span<const EnvironmentFloorSample> floors)
     return reached;
 }
 
-// The free interval above one floor.
-struct SpanHeights {
-    float bottom = 0;              // Above the floor.
-    float top = 0;                 // Below the ceiling or water.
-    std::optional<float> ceiling;  // The roof, if any.
-};
-
 // Builds the cells and links of a spatial watershed from floors.
 struct WatershedBuilder {
     // Builds over `floors` against `scene`.
@@ -379,9 +372,9 @@ struct WatershedBuilder {
 
             // One cell per layer.
             for (unsigned z = 0; z < count; ++z) {
-                auto p = span.floor;
-
-                p[2] = span.bottom + (span.top - span.bottom) * (float(z) + .5f) / float(count);
+                const auto p = span.point(
+                    span.bottom + (span.top - span.bottom) * (float(z) + .5f) / float(count)
+                );
                 pending_cells.push_back({p, 0, s});
 
                 // Publish full batches.
@@ -399,7 +392,8 @@ struct WatershedBuilder {
             for (auto i = start; i < end; ++i) {
                 auto& cell = pending_cells[i];
                 cell.lateral_clearance = std::min(
-                    options.maximum_clearance, room_wall_distance(scene, cell.position).distance
+                    options.maximum_clearance,
+                    room_wall_distance(scene, cell.position, 32, field.spans[cell.span].up).distance
                 );
             }
         });
@@ -461,12 +455,18 @@ struct WatershedBuilder {
     std::vector<SpatialLink> pending_links;          // Links awaiting checks.
 
 private:
+    [[nodiscard]] Float3 up_at(Float3 p) const {
+        return options.gravity_centre ? unit(add(p, mul(*options.gravity_centre, -1)))
+                                      : Float3{0, 0, 1};
+    }
+
     // The column of `p`.
     [[nodiscard]] Bin bin(Float3 p) const {
         Bin result{};
 
         // The column on each horizontal axis.
-        for (unsigned a = 0; a < 2; ++a) {
+        const unsigned axes = options.gravity_centre ? 3 : 2;
+        for (unsigned a = 0; a < axes; ++a) {
             const double v = std::floor(double(p[a]) / options.horizontal_step);
 
             // Columns are capped at ten million steps.
@@ -480,134 +480,89 @@ private:
         return result;
     }
 
-    // Adds floor `f` to an overlapping span of its column, or as a new span.
+    // Adds floor `f` to its planar span or starts a new span.
     void add_span(unsigned f) {
         const auto& source = floors[f];
         const auto key = bin(source.position);
-
-        // A floor's height must be finite.
         if (!std::isfinite(source.position[2])) {
             throw std::runtime_error("invalid spatial floor");
         }
 
-        const auto heights = span_heights(source);
-
-        // Floors without a usable interval are rejected.
-        if (!heights) {
+        SpatialSpan candidate;
+        candidate.floor = source.position;
+        candidate.underwater = source.underwater;
+        candidate.up = up_at(candidate.floor);
+        if (options.gravity_centre) {
+            candidate.height_offset = dot(*options.gravity_centre, candidate.up);
+        }
+        if (!set_span_heights(candidate, source.water_height)) {
             ++field.rejected_spans;
             return;
         }
 
-        const unsigned existing = overlapping_span(key, source, *heights);
-
-        // Merge into an overlapping span.
+        const unsigned existing = options.gravity_centre ? ~0u : overlapping_span(key, candidate);
         if (existing != ~0u) {
             auto& span = field.spans[existing];
-
-            span.bottom = std::min(span.bottom, heights->bottom);
-            span.top = std::max(span.top, heights->top);
-            span.floor[2] = std::min(span.floor[2], source.position[2]);
+            span.bottom = std::min(span.bottom, candidate.bottom);
+            span.top = std::max(span.top, candidate.top);
+            span.floor[2] = std::min(span.floor[2], candidate.floor[2]);
             span.sources.push_back(f);
-        } else {
-            new_span(key, f, *heights);
-        }
-    }
-
-    // The free interval above floor `source`, if it is thick enough.
-    [[nodiscard]] std::optional<SpanHeights> span_heights(
-        const EnvironmentFloorSample& source
-    ) const {
-        auto start = source.position;
-
-        start[2] += margin;
-        const auto roof = scene.trace(start, {0, 0, 1}, settings.ray_bias, options.maximum_height);
-        const bool hit = roof.hit.geomID != RTC_INVALID_GEOMETRY_ID;
-
-        float top =
-            source.position[2]
-            + std::min(
-                options.maximum_height, settings.traversal.player_height * options.air_height_scale
-            );
-
-        // Underwater floors need a water height.
-        if (source.underwater) {
-            // Without one the floor is rejected.
-            if (!source.water_height || !std::isfinite(*source.water_height)) {
-                return std::nullopt;
-            }
-
-            top = std::min(
-                *source.water_height - margin, source.position[2] + options.maximum_height
-            );
+            return;
         }
 
-        const auto ceiling = hit ? std::optional<float>(start[2] + roof.ray.tfar) : std::nullopt;
-
-        // A ceiling lowers the top.
-        if (ceiling) {
-            top = std::min(top, *ceiling - margin);
-        }
-
-        // A span too thin, or too low for the player above dry floor, is rejected.
-        if (top <= start[2] + margin
-            || (!source.underwater && ceiling
-                && *ceiling - source.position[2] + margin < settings.traversal.player_height)) {
-            return std::nullopt;
-        }
-
-        return SpanHeights{start[2], top, ceiling};
-    }
-
-    // Duplicate evidence at the same XY and overlapping free interval does not create duplicate
-    // volumes. A real intervening slab prevents overlap. Returns the span of column `key` that
-    // `source` overlaps, or ~0u.
-    [[nodiscard]] unsigned overlapping_span(
-        const Bin& key, const EnvironmentFloorSample& source, const SpanHeights& heights
-    ) {
-        const float bottom = heights.bottom;
-        const float top = heights.top;
-
-        const unsigned existing = ~0u;
-
-        // Look for a span it overlaps in the same column.
-        for (auto s : columns[key]) {
-            const auto& span = field.spans[s];
-
-            // Same water state, same floor point and overlapping heights.
-            if (span.underwater == source.underwater
-                && std::hypot(
-                       span.floor[0] - source.position[0], span.floor[1] - source.position[1]
-                   ) < .001f
-                && bottom <= span.top && top >= span.bottom) {
-                return s;
-            }
-        }
-
-        return existing;
-    }
-
-    // Adds floor `f` as a new span of column `key`.
-    void new_span(const Bin& key, unsigned f, const SpanHeights& heights) {
-        const auto& source = floors[f];
-        const auto ceiling = heights.ceiling;
-        const float top = heights.top;
-
-        // Spans are capped.
         if (field.spans.size() >= options.maximum_cells) {
             throw std::runtime_error("spatial watershed span budget exceeded");
         }
-
         columns[key].push_back(unsigned(field.spans.size()));
-        SpatialSpan span;
+        candidate.sources.push_back(f);
+        field.spans.push_back(std::move(candidate));
+    }
 
-        span.floor = source.position;
-        span.bottom = heights.bottom;
-        span.top = top;
-        span.ceiling = ceiling;
-        span.underwater = source.underwater;
-        span.capped = !ceiling || top < *ceiling - margin;
-        span.sources.push_back(f);
-        field.spans.push_back(std::move(span));
+    // Sets the free interval above the floor if it is thick enough to use.
+    bool set_span_heights(SpatialSpan& span, std::optional<float> water_height) const {
+        const float floor = span.height(span.floor);
+        span.bottom = floor + margin;
+        const auto start = span.point(span.bottom);
+        const auto roof = scene.trace(start, span.up, settings.ray_bias, options.maximum_height);
+
+        span.top =
+            floor
+            + std::min(
+                options.maximum_height, settings.traversal.player_height * options.air_height_scale
+            );
+        if (span.underwater) {
+            if (!water_height || !std::isfinite(*water_height)) {
+                return false;
+            }
+            span.top = std::min(*water_height - margin, span.floor[2] + options.maximum_height);
+        }
+        if (roof.hit.geomID != RTC_INVALID_GEOMETRY_ID) {
+            span.ceiling = span.bottom + roof.ray.tfar;
+            span.top = std::min(span.top, *span.ceiling - margin);
+        }
+        span.capped = !span.ceiling || span.top < *span.ceiling - margin;
+
+        // Dry spans must leave enough clearance for the player.
+        if (!span.underwater && span.ceiling
+            && *span.ceiling - floor + margin < settings.traversal.player_height) {
+            return false;
+        }
+        return !(span.top <= span.bottom + margin);
+    }
+
+    // Planar floors share a span only when their open intervals overlap at the same point.
+    [[nodiscard]] unsigned overlapping_span(const Bin& key, const SpatialSpan& candidate) {
+        for (auto s : columns[key]) {
+            const auto& span = field.spans[s];
+            if (span.underwater == candidate.underwater
+                && std::hypot(
+                       span.floor[0] - candidate.floor[0], span.floor[1] - candidate.floor[1]
+                   ) < .001f
+                && candidate.bottom <= span.top && candidate.top >= span.bottom) {
+                return s;
+            }
+        }
+        return ~0u;
     }
 
     // Runs `query` over `size` items in chunks.
@@ -637,7 +592,8 @@ private:
             return std::min(entry.distance, radius);
         }
 
-        const float distance = room_wall_distance(scene, midpoint, radius).distance;
+        const float distance =
+            room_wall_distance(scene, midpoint, radius, up_at(midpoint)).distance;
 
         entry = {key, radius, distance};
 
@@ -706,30 +662,35 @@ private:
         const auto& span = field.spans[a];
         const auto key = bin(span.floor);
 
-        // Each column on X, then Y.
-        for (int k = 0; k < 9; ++k) {
-            const int x = k / 3 - 1;
-            const int y = k % 3 - 1;
+        // Radial neighbours may straddle bins on any world axis.
+        const int reach = options.gravity_centre ? 2 : 1;
+        const int depth = options.gravity_centre ? reach : 0;
+        const int width = 2 * reach + 1;
+        for (int k = 0; k < width * width; ++k) {
+            const int x = k / width - reach;
+            const int y = k % width - reach;
+            for (int z = -depth; z <= depth; ++z) {
+                link_column(a, span, {key[0] + x, key[1] + y, key[2] + z});
+            }
+        }
+    }
 
-            const auto found = columns.find({key[0] + x, key[1] + y});
-
-            // Empty columns are skipped.
-            if (found == columns.end()) {
+    void link_column(unsigned a, const SpatialSpan& span, const Bin& key) {
+        const auto found = columns.find(key);
+        if (found == columns.end()) {
+            return;
+        }
+        for (auto b : found->second) {
+            const auto& other = field.spans[b];
+            if (b <= a || span.underwater != other.underwater
+                || std::max(span.bottom, other.bottom) >= std::min(span.top, other.top)) {
                 continue;
             }
-
-            // Each span of the column.
-            for (auto b : found->second) {
-                const auto& other = field.spans[b];
-
-                // Each pair once, same water state, adjacent, and overlapping in height.
-                if (b <= a || span.underwater != other.underwater
-                    || std::hypot(span.floor[0] - other.floor[0], span.floor[1] - other.floor[1])
-                           > options.horizontal_step * 1.415f
-                    || std::max(span.bottom, other.bottom) >= std::min(span.top, other.top)) {
-                    continue;
-                }
-
+            const auto gap =
+                options.gravity_centre
+                    ? distance(span.floor, other.floor)
+                    : std::hypot(span.floor[0] - other.floor[0], span.floor[1] - other.floor[1]);
+            if (gap <= options.horizontal_step * 1.415f) {
                 link_cells(span, other);
             }
         }
@@ -744,11 +705,12 @@ private:
 
         // Link each cell to the other span's cells near its height.
         for (auto i : span.cells) {
-            const float height = field.cells[i].position[2];
+            const float height = span.height(field.cells[i].position);
 
             // Skip cells more than a step below.
             while (first != other.cells.end()
-                   && field.cells[*first].position[2] - height < -options.vertical_step) {
+                   && other.height(field.cells[*first].position) - height
+                          < -options.vertical_step) {
                 ++first;
             }
 
@@ -756,7 +718,7 @@ private:
 
             // Stop past cells more than a step above.
             while (last != other.cells.end()
-                   && field.cells[*last].position[2] - height <= options.vertical_step) {
+                   && other.height(field.cells[*last].position) - height <= options.vertical_step) {
                 ++last;
             }
 

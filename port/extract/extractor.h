@@ -48,14 +48,17 @@ inline constexpr std::uint64_t kMinImageSize = 1'000'000'000;
 // Kept free beyond what a step writes.
 inline constexpr std::uint64_t kSpaceMargin = 64ull << 20;
 
+// What one run does: the image, the game, where the project is, and the steps asked for.
 struct Options {
-    std::filesystem::path image;
-    std::string game;  // "rac1"
-    std::filesystem::path proj = ".";
-    bool extract = false;
-    bool validate = false;
-    bool decompile = false;
-    bool compile = false;
+    std::filesystem::path image;       // The disc image (.iso).
+    std::string game;                  // The game asked for, such as "rac1".
+    std::filesystem::path proj = ".";  // The project folder; iso_data and decompiler_out go in it.
+    bool extract = false;              // True for --extract.
+    bool validate = false;             // True for --validate.
+    bool decompile = false;            // True for --decompile.
+    bool compile = false;              // True for --compile.
+
+    // The smallest image accepted, in bytes; tests pass a smaller one for their synthetic discs.
     std::uint64_t minimum_size = kMinImageSize;
     // The builds OpenRAC knows; tests pass their own.
     std::span<const assets::GameVersion> known = assets::versions();
@@ -63,14 +66,14 @@ struct Options {
 
 // What a disc is, from SYSTEM.CNF and its boot executable.
 struct Identity {
-    std::string serial;
-    std::string disc_version;  // SYSTEM.CNF's VER
-    std::string vmode;         // SYSTEM.CNF's VMODE
-    std::string volume;
-    std::uint64_t boot_size = 0;
-    std::string boot_sha1;                         // lower-case hex
-    std::optional<assets::Game> game;              // the series' game the serial belongs to
-    const assets::GameVersion* version = nullptr;  // the known build, if it is one
+    std::string serial;                            // The serial SYSTEM.CNF's BOOT2 line names.
+    std::string disc_version;                      // SYSTEM.CNF's VER.
+    std::string vmode;                             // SYSTEM.CNF's VMODE.
+    std::string volume;                            // The ISO 9660 volume name.
+    std::uint64_t boot_size = 0;                   // The boot executable's size in bytes.
+    std::string boot_sha1;                         // Its SHA-1, lower-case hex.
+    std::optional<assets::Game> game;              // The series' game the serial belongs to.
+    const assets::GameVersion* version = nullptr;  // The known build in the table, if it is one.
 };
 
 // Throws 4040 or 4041.
@@ -82,6 +85,8 @@ assets::disc::IsoImage open_image(const std::filesystem::path& image);
 // Reads SYSTEM.CNF and hashes the boot executable; throws 4000 or 4063.
 Identity identify(const assets::disc::IsoImage& iso, std::span<const assets::GameVersion> known);
 
+// Returns what `identity` is, as the "disc" line reports it; a build not in the table has no
+// version and is not supported.
 DiscReport disc_report(const Identity& identity);
 
 // The build `identity` is, when it is a version of `game`; throws 4001 or 4002.
@@ -91,13 +96,14 @@ const assets::GameVersion& validate(const Identity& identity, std::string_view g
 // tools/extractor.py computes it: SHA-256 of "path\0sha1\n" per file, sorted.
 std::string contents_hash(std::span<const std::pair<std::string, std::string>> file_sha1s);
 
+// What --extract wrote, as buildinfo.json records it.
 struct BuildInfo {
-    std::string serial;
-    std::string version;  // "rac1/pal"
-    std::string boot_sha1;
-    std::size_t files = 0;
-    std::string contents;
-    std::string image;  // the image's file name
+    std::string serial;     // The disc's serial.
+    std::string version;    // The build's key, such as "rac1/pal".
+    std::string boot_sha1;  // The boot executable's SHA-1, lower-case hex.
+    std::size_t files = 0;  // The number of files copied.
+    std::string contents;   // contents_hash() of the files copied.
+    std::string image;      // The image's file name.
 };
 
 // --extract (and --validate): PROJ/iso_data/GAME.

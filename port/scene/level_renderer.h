@@ -1476,6 +1476,8 @@ private:
     // The hero's (or the ship's hull's) shadow projection, and the hero's centre.
     renderer::Mat4 m_hero_matrix = renderer::identity();
     std::optional<renderer::Vec3> m_hero_centre;
+    std::optional<renderer::Vec3> m_gravity_centre;
+    renderer::Vec3 m_hero_shadow_up{0, 0, 1};
     // The ship's hull sphere among this frame's mobys, if any.
     std::optional<std::array<float, 4>> m_ship_shadow_sphere;
     // The hero's anchor instance this frame, which the wetness follows.

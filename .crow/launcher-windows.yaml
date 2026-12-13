@@ -1,0 +1,34 @@
+# The desktop launcher's Rust side on Windows, where paths
+# join with backslashes and files check out with CRLF. In a throwaway VM; the tools come from pixi
+# (pixi.toml). .crow/scripts/ci.sh launcher.
+labels:
+  platform: windows/amd64
+  backend: hyperv
+
+# Not on merge queue batches: a Windows agent may be asleep, and a batch must not wait for it.
+when:
+  - event: push
+    branch: release/dev
+  - event: manual
+    evaluate: '(STABLE_VERSION ?? "") == "" && (DEV_RELEASE ?? "false") != "true" && (SDK_RELEASE ?? "false") != "true" && ((ONLY ?? "") == "" || CI_WORKFLOW_NAME in split(ONLY, ",") || CI_WORKFLOW_NAME + "/" + (SYSTEM ?? "") + (PART ?? "") in split(ONLY, ","))'
+
+variables:
+  CCACHE_REMOTE:
+    description: ccache server; GATEWAY is the machine that runs the VM (empty for none)
+    default: http://GATEWAY:8780/cc
+
+# Only OpenRAC: the job checks out the decomps itself, shallow and with LF endings.
+clone:
+  - name: clone
+    image: codefloe.com/crow-plugins/clone:1.2.3
+    settings:
+      recursive: false
+      lfs: false
+
+steps:
+  - name: launcher
+    image: bash
+    environment:
+      CCACHE_REMOTE_STORAGE: "${CCACHE_REMOTE}"
+    commands:
+      - bash .crow/scripts/ci.sh launcher

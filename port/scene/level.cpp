@@ -29,6 +29,7 @@
 #include <thread>
 #include <vector>
 
+#include "assets/world/gameplay.h"
 #include "common/joining_thread.h"
 #include "common/json.h"
 #include "common/log.h"
@@ -2016,6 +2017,7 @@ struct LevelLoad {
     // probe-emission.json, and the moby classes it opts into the bake as static scenery.
     json::Value emission_edits;
     std::vector<int> emission_statics;
+    assets::DobboBuildingScenery dobbo_buildings;
     // The level's placements file and what it holds, then the mod's placements.
     std::string placements_file;
     json::Value placements;
@@ -2078,6 +2080,18 @@ void start_level(
 // directional-lighting.json at `path`; a light that does not read is logged and keeps the defaults.
 void read_lighting_defaults(const json::Value& lighting, const fs::path& path, LevelData& out) {
     out.fill_light = lighting["fill_light"].boolean();
+    out.ship_shadows = lighting["ship_shadows"].boolean(out.fill_light);
+    if (const auto& cascades = lighting["shadow_cascades"]; !cascades.is_null()) {
+        const double main = cascades["main"].number(-1);
+        const double fill = cascades["fill"].number(-1);
+        if (main >= 1 && fill >= 0 && main + fill <= renderer::kDirectionalCascadeSlots
+            && std::floor(main) == main && std::floor(fill) == fill) {
+            out.directional_shadow_cascades =
+                renderer::DirectionalShadowCascades{static_cast<int>(main), static_cast<int>(fill)};
+        } else {
+            log::warn("{}: invalid shadow cascade allocation", path.string());
+        }
+    }
     constexpr std::array kNames{"main", "fill"};
 
     // The main light, then the fill light.
@@ -2115,6 +2129,75 @@ void read_lighting(const fs::path& dir, LevelData& out) {
     } else {
         // A good file: the fill light switch, then the main and fill lights.
         read_lighting_defaults(lighting, lighting_path, out);
+    }
+}
+
+// Going Commando's gameplay loader reads radial gravity and its centre from the world header.
+// The first section pointer locates that header. Older exports may omit the gameplay file.
+void read_gravity_centre(const fs::path& dir, LevelData& out) {
+    if (out.game != "rac2") {
+        return;
+    }
+
+    std::ifstream file(
+        override_of(dir / "bake-inputs/gameplay.bin", out, nullptr), std::ios::binary
+    );
+    std::uint32_t header = 0;
+    if (!file.read(reinterpret_cast<char*>(&header), sizeof(header)) || header < 0xa0) {
+        return;
+    }
+
+    constexpr std::streamoff kGravityOffset = 0x2c;
+    file.seekg(static_cast<std::streamoff>(header) + kGravityOffset);
+    std::array<std::uint32_t, 4> gravity{};
+    if (!file.read(reinterpret_cast<char*>(gravity.data()), sizeof(gravity)) || gravity[0] == 0) {
+        return;
+    }
+
+    const Vec3 centre{
+        std::bit_cast<float>(gravity[1]),
+        std::bit_cast<float>(gravity[2]),
+        std::bit_cast<float>(gravity[3])
+    };
+    if (std::ranges::all_of(centre, [](float axis) { return std::isfinite(axis); })) {
+        out.gravity_centre = centre;
+    }
+}
+
+// Use the stock gameplay that the stock placement indices refer to.
+bool read_destructible_scenery(LevelLoad& load) {
+    if (assets::dobbo_building_transport_version(load.out.game, load.out.level) == 0) {
+        return true;
+    }
+
+    const auto path = load.dir / "bake-inputs/gameplay.bin";
+    if (!fs::is_regular_file(path)) {
+        load.error = std::format(
+            "{}: missing gameplay data for destructible scenery; re-export the level before baking",
+            path.string()
+        );
+        return false;
+    }
+
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    const auto size = file.tellg();
+    if (size < 0 || !file.seekg(0)) {
+        load.error = std::format("{}: could not open gameplay data", path.string());
+        return false;
+    }
+
+    std::vector<assets::u8> bytes(static_cast<std::size_t>(size));
+    if (!file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(size))) {
+        load.error = std::format("{}: could not read gameplay data", path.string());
+        return false;
+    }
+
+    try {
+        load.dobbo_buildings = assets::read_dobbo_building_scenery(bytes);
+        return true;
+    } catch (const assets::AssetError& error) {
+        load.error = std::format("{}: {}", path.string(), error.what());
+        return false;
     }
 }
 
@@ -3056,6 +3139,12 @@ bool make_instance(
     // Mobys pick whether the bake treats them as static scenery.
     if (family.layer == Layer::Mobys) {
         instance.bake_static = moby_bake_static(load, id, p);
+    } else if (!family.from_mod) {
+        const auto& buildings =
+            family.layer == Layer::Ties ? load.dobbo_buildings.ties : load.dobbo_buildings.shrubs;
+        const auto index = p["index"].number(-1);
+        instance.exclude_from_bake = index >= 0 && index < static_cast<double>(buildings.size())
+                                     && buildings[static_cast<std::size_t>(index)];
     }
 
     // A placement without a 4 x 4 matrix fails the load.
@@ -3512,6 +3601,91 @@ void read_ship_paints(LevelLoad& load) {
     }
 }
 
+// Reads the moby classes' other palettes (Up Your Arsenal, manifest "moby_palettes"; extractor/
+// moby_class.py, class_palettes): the game uploads one of a class's palettes over its textures'
+// CLUTs for a moby that picks it (+0x7E), as the multiplayer troopers pick their team's. Each
+// listed class's model is copied with that palette's images in place of its own, sharing its
+// geometry and keeping its name (so the material rules and light catalogues still find it), for
+// LevelData::palette_models.
+void read_moby_palettes(LevelLoad& load) {
+    LevelData& out = load.out;
+
+    // One entry per class and palette.
+    for (const json::Value& entry : load.manifest["moby_palettes"].items()) {
+        const double palette = entry["palette"].number(-1);
+
+        // Palette 0 is the class's own textures; a malformed number has no copy.
+        if (!(palette >= 1 && palette < 16)) {
+            continue;
+        }
+
+        // The images to swap: each texture's, read as the models' materials read it, for its
+        // picture with this palette.
+        std::map<int, int> swaps;
+
+        for (const auto& [from, to] : entry["textures"].members()) {
+            const int own = to.is_string() ? image_index(load.dir / from, out) : -1;
+            const int other = own >= 0 ? image_index(load.dir / to.string(), out) : -1;
+
+            // A texture no face uses, or a palette's picture that cannot be read, is left alone.
+            if (own >= 0 && other >= 0) {
+                swaps[own] = other;
+            }
+        }
+
+        // Nothing to swap: the copy would be the class's own model.
+        if (swaps.empty()) {
+            continue;
+        }
+
+        // The class and its bangles, each the class's own model or a mod's in its place.
+        for (const json::Value& item : entry["classes"].items()) {
+            if (!loaded_class(load, item)) {
+                continue;
+            }
+
+            const ClassModel cls = load.mobys.at(static_cast<int>(item.number(-1)));
+            const auto key = std::make_pair(cls.model, static_cast<int>(palette));
+
+            // The stand-in box has no textures; a model copied before is shared.
+            if (cls.box || cls.model >= out.models.size() || out.palette_models.contains(key)) {
+                continue;
+            }
+
+            Model copy = out.models[cls.model];
+            bool swapped = false;
+
+            // Each draw whose material wears a swapped image takes an equal material with the
+            // palette's image.
+            for (Primitive& primitive : copy.primitives) {
+                Material material = out.materials[static_cast<std::size_t>(primitive.material)];
+                const auto swap = swaps.find(material.image);
+
+                if (swap == swaps.end()) {
+                    continue;
+                }
+
+                material.image = swap->second;
+                int found = find_material(out, material);
+
+                if (found < 0) {
+                    out.materials.push_back(material);
+                    found = static_cast<int>(out.materials.size() - 1);
+                }
+
+                primitive.material = found;
+                swapped = true;
+            }
+
+            // A model none of whose draws wears the textures (a mod's mesh) keeps its own.
+            if (swapped) {
+                out.models.push_back(std::move(copy));
+                out.palette_models[key] = static_cast<std::uint32_t>(out.models.size() - 1);
+            }
+        }
+    }
+}
+
 // Reads the level's sky, terrain, classes, placements and their edits, in that order. False, with
 // the error set, at the first that cannot be read.
 bool read_level_parts(LevelLoad& load) {
@@ -3528,6 +3702,9 @@ bool read_level_parts(LevelLoad& load) {
     for (const auto& [id, cls] : load.mobys) {
         load.out.moby_classes[id] = {cls.model, cls.box};
     }
+
+    // Their models in their other palettes.
+    read_moby_palettes(load);
 
     // The emission edits, the placements, the mod's spinning scenery, the instances, then the bake
     // surfaces and the materials' emission.
@@ -3608,6 +3785,11 @@ bool load_level(
     }
 
     out.level = static_cast<int>(load.manifest["level"].number(-1));
+    read_gravity_centre(dir, out);
+    if (options.exclude_destructible_scenery && !read_destructible_scenery(load)) {
+        return false;
+    }
+
     read_pvs(load);
 
     // A part that cannot be read fails the load.

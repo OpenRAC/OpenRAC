@@ -36,8 +36,10 @@
 #include "textures.h"
 #include "trig.h"
 
+/* Registers the multiplayer executable's translated functions (its generated binding). */
 void mp_openrac_game_register_functions(void);
 void rac3_program_set_overlay(int overlay); /* program.c */
+/* Program tracking, documented in program.c. */
 void rac3_program_keep_level(int level, gaddr buffer_word);
 void rac3_program_forget_levels(void);
 void rac3_program_set_range(gaddr gp, gaddr low, gaddr high);
@@ -68,10 +70,13 @@ void rac3_sound_reset(void); /* sound.c */
 
 /* LoadExecPS2("cdrom0:\I5BOOTN.ELF;1", ...) came back to func_0013ADA8: the multiplayer
  * program's records copied over memory (exec.c), the images the boot program handed over let go
- * with its memory (textures.c), its functions in place of the boot program's, and its crt0 run. */
+ * with its memory (textures.c), the window's last frame of the campaign with them (the loading
+ * screens between the menus and a map showed it), its functions in place of the boot program's,
+ * and its crt0 run. */
 void rac3_mp_run(void) {
     memset(G(0x00100000u), 0, 0x02000000u - 0x00100000u);
     rac3_textures_forget();
+    openrac_game_program_replaced();
     openrac_guest_unregister_all();
     openrac_game_kernel_reset();
     rac3_sound_reset();
@@ -80,12 +85,15 @@ void rac3_mp_run(void) {
     mp_openrac_game_register_functions();
     rac3_program_set_overlay(OPENRAC_OVERLAY_EXE);
     const uint32_t entry = rac3_exec_load_program("I5BOOTN.ELF");
+
+    /* A multiplayer game that starts elsewhere is not this release's, so the port stops. */
     if (entry != RAC3_MADDR(0x00192D18u)) {
         fprintf(
             stderr, "rac3: I5BOOTN.ELF's game starts at 0x%08x, not this disc's 0x00192d18\n", entry
         );
         exit(1);
     }
+
     rac3_exec_write_arguments(MP_ARGUMENTS);
     mp_func_00192D18();
 }
@@ -93,6 +101,7 @@ void rac3_mp_run(void) {
 /* crt0's user-mode steps (the port owns the thread, the stack and the heap). */
 int mp_func_00192D18(void) {
     uint32_t argc;
+
     mp_func_0012CFD0();  /* _InitSys */
     mp_func_001264E0(0); /* FlushCache(0) */
     memcpy(&argc, G(MP_ARGUMENTS), sizeof argc);
@@ -113,12 +122,19 @@ void mp_func_0012D318(unsigned int path, int argc, unsigned int argv) {
  * mp_maps.c, render.c's level 39 copies). */
 unsigned int mp_func_00192F68(void) {
     const int level = GREF(int32_t, MP_LEVEL);
+
     rac3_program_set_range(MP_GP, MP_PROGRAMS_LOW, MP_PROGRAMS_HIGH);
+
+    /* Level 39's and the maps' programs are kept as read, so their copies of the engine pair. */
     if (level >= 39 && level <= MP_MAPS_LAST) {
         rac3_program_keep_level(level, MP_PROGRAM_BUFFER);
     }
+
     const unsigned int entry = mp_func_00192F68__game();
     int overlay = OPENRAC_OVERLAY_EXE;
+
+    /* The entry says which program is loaded: the menus, a map, or the executable's own front
+     * end. */
     if (entry == MP_MENU_ENTRY) {
         overlay = 39;
     } else if (level >= MP_MAPS_FIRST && level <= MP_MAPS_LAST
@@ -131,8 +147,10 @@ unsigned int mp_func_00192F68(void) {
             entry
         );
     }
+
     rac3_program_set_overlay(overlay);
     fprintf(stderr, "[info] rac3: multiplayer: next program %d, entry 0x%08x\n", overlay, entry);
+
     return entry;
 }
 
@@ -142,10 +160,12 @@ void mp_func_0012CEC0(void) {}
 /* sceDmaSend and KickVif0Chain: the boot program's (dma.c). */
 void func_0012D938(gaddr channel, gaddr tag);
 
+/* Sends a DMA chain through the boot program's sceDmaSend. */
 void mp_func_0013AE38(unsigned int channel, unsigned int tag) {
     func_0012D938(channel, tag);
 }
 
+/* Sends a VIF0 chain as the boot program's KickVif0Chain does. */
 void mp_func_00298D70(unsigned int chain) {
     func_0012D938(0x10008000u, (gaddr)chain & 0x0FFFFFFFu);
 }
@@ -153,6 +173,7 @@ void mp_func_00298D70(unsigned int chain) {
 /* sceVu0UnitMatrix (vu0.c). */
 void func_0012FF40(gaddr m);
 
+/* Sets `m` to the identity, as the boot program's sceVu0UnitMatrix does. */
 void mp_func_0013D5C0(gaddr m) {
     func_0012FF40(m);
 }
@@ -164,16 +185,19 @@ int mp_func_00193788(void) {
 
 int func_0013C348(int command, int bytes, int data);
 
+/* Forwards this program's snd_SendCommandSync to the boot program's answer. */
 int mp_func_00193F90(int command, int bytes, int data) {
     return func_0013C348(command, bytes, data);
 }
 
 int func_0013C578(int command, int bytes, int data, int callback, long long argument);
 
+/* Forwards this program's snd_QueueCommandToRing to the boot program's answer. */
 int mp_func_001941C0(int command, int bytes, int data, int callback, long long argument) {
     return func_0013C578(command, bytes, data, callback, argument);
 }
 
+/* The boot program's replaced client calls (sound.c), which this program's copies forward to. */
 int func_0013B3F8(int options);
 int func_0013CA30(int a, int b, int c, int d);
 int func_0013C200(int handle, int callback, long long argument);
@@ -189,58 +213,72 @@ int func_0013D120(int a, int b, int c, int d, int e);
 int func_0013D158(void);
 int rac3_snd_stop_request(int handle);
 
+/* Forwards snd_StartSoundSystem to the boot program's replacement. */
 int mp_func_00193368(int options) {
     return func_0013B3F8(options);
 }
 
+/* Forwards snd_InitVAGStreamingEx to the boot program's replacement. */
 int mp_func_00194678(int a, int b, int c, int d) {
     return func_0013CA30(a, b, c, d);
 }
 
+/* Forwards snd_SoundIsStillPlaying_CB to the boot program's replacement. */
 int mp_func_00193E80(int handle, int callback, long long argument) {
     return func_0013C200(handle, callback, argument);
 }
 
+/* Forwards the music tick's question of a stream's time left to the boot program's replacement. */
 int mp_func_001948B8(int handle, int callback, long long argument) {
     return func_0013CC70(handle, callback, argument);
 }
 
+/* Forwards snd_StopAllStreams to the boot program's replacement. */
 int mp_func_00194730(void) {
     return func_0013CAE8();
 }
 
+/* Takes snd_StopSound as a request, as the boot program's library does. */
 int mp_func_00193D98(int handle) {
     return rac3_snd_stop_request(handle);
 }
 
+/* Forwards the mixer's block of effect settings to the boot program's replacement. */
 int mp_func_00193BE8(int value, gaddr settings) {
     return func_0013BF68(value, settings);
 }
 
+/* Forwards the voice ranges to the boot program's replacement. */
 int mp_func_00193CA8(int a, int b, int c) {
     return func_0013C028(a, b, c);
 }
 
+/* Forwards the voice allocation mode to the boot program's replacement. */
 int mp_func_00193CE8(int mode) {
     return func_0013C068(mode);
 }
 
+/* Forwards snd_SetReverbEx to the boot program's replacement. */
 int mp_func_00194BC8(int a, int b, int c, int d, int e) {
     return func_0013CF80(a, b, c, d, e);
 }
 
+/* Forwards the movie's 0x0013D080 sound request to the boot program's replacement. */
 int mp_func_00194CC8(int a, int b, int c, int d, int e, int f) {
     return func_0013D080(a, b, c, d, e, f);
 }
 
+/* Forwards the movie's 0x0013D0F8 sound request to the boot program's replacement. */
 int mp_func_00194D40(void) {
     return func_0013D0F8();
 }
 
+/* Forwards the movie's 0x0013D120 sound request to the boot program's replacement. */
 int mp_func_00194D68(int a, int b, int c, int d, int e) {
     return func_0013D120(a, b, c, d, e);
 }
 
+/* Forwards the movie's 0x0013D158 sound request to the boot program's replacement. */
 int mp_func_00194DA0(void) {
     return func_0013D158();
 }
@@ -250,6 +288,7 @@ float mp_func_00280498(float angle) {
     return rac3_cos(angle);
 }
 
+/* Returns VU0's sine of `angle`. */
 float mp_func_002804B0(float angle) {
     return rac3_sin(angle);
 }
@@ -270,54 +309,67 @@ int rac3_mp_pad_set_act_align(int port, int slot, int data);
 int rac3_mp_pad_info_press_mode(int port, int slot);
 int rac3_mp_pad_enter_press_mode(int port, int slot);
 
+/* Forwards scePadInit to the executable's libpad (pad.c). */
 int mp_func_0013C268(int mode) {
     return rac3_mp_pad_init(mode);
 }
 
+/* Forwards scePadEnd to the boot program's. */
 int mp_func_0013C4E8(void) {
     return func_0012EF10();
 }
 
+/* Forwards scePadPortOpen to the executable's libpad. */
 int mp_func_0013C690(int port, int slot, int work) {
     return rac3_mp_pad_port_open(port, slot, work);
 }
 
+/* Forwards scePadRead to the executable's libpad. */
 int mp_func_0013CA88(int port, int slot, int data) {
     return rac3_mp_pad_read(port, slot, data);
 }
 
+/* Forwards scePadGetState to the executable's libpad. */
 int mp_func_0013CB00(int port, int slot) {
     return rac3_mp_pad_get_state(port, slot);
 }
 
+/* Forwards scePadGetReqState to the executable's libpad. */
 int mp_func_0013CC38(int port, int slot) {
     return rac3_mp_pad_get_req_state(port, slot);
 }
 
+/* Forwards scePadInfoAct to the executable's libpad. */
 int mp_func_0013CC98(int port, int slot, int actno, int term) {
     return rac3_mp_pad_info_act(port, slot, actno, term);
 }
 
+/* Forwards scePadInfoMode to the executable's libpad. */
 int mp_func_0013CDB8(int port, int slot, int term, int offs) {
     return rac3_mp_pad_info_mode(port, slot, term, offs);
 }
 
+/* Forwards scePadSetMainMode to the executable's libpad. */
 int mp_func_0013CEF0(int port, int slot, int offs, int lock) {
     return rac3_mp_pad_set_main_mode(port, slot, offs, lock);
 }
 
+/* Forwards scePadSetActDirect to the executable's libpad. */
 int mp_func_0013CFA8(int port, int slot, int data) {
     return rac3_mp_pad_set_act_direct(port, slot, data);
 }
 
+/* Forwards scePadSetActAlign to the executable's libpad. */
 int mp_func_0013D070(int port, int slot, int data) {
     return rac3_mp_pad_set_act_align(port, slot, data);
 }
 
+/* Forwards scePadInfoPressMode to the executable's libpad. */
 int mp_func_0013D2A8(int port, int slot) {
     return rac3_mp_pad_info_press_mode(port, slot);
 }
 
+/* Forwards scePadEnterPressMode to the executable's libpad. */
 int mp_func_0013D308(int port, int slot) {
     return rac3_mp_pad_enter_press_mode(port, slot);
 }
@@ -335,6 +387,7 @@ int mp_func_00120048(unsigned int buffer, unsigned int format, ...) {
     va_start(args, format);
     n = openrac_guest_vsprintf(buffer, (const char*)G(format), args);
     va_end(args);
+
     return n;
 }
 
@@ -353,6 +406,7 @@ int mp_func_0012C528(unsigned int path, int size, unsigned int args) {
  * 0x001FE0B0). */
 void func_0013BAB8(int sector, int offset, int callback, long long argument);
 
+/* Forwards snd_BankLoadAsync to the boot program's replacement. */
 void mp_func_00193888(int sector, int offset, int callback, long long argument) {
     func_0013BAB8(sector, offset, callback, argument);
 }
@@ -367,10 +421,12 @@ void mp_func_L39_005FCB98(unsigned int chain) {
 /* Level 39's coll_line (the catalogue's row func_003D3CB0), its gather bounded (coll_line.c). */
 int mp_func_L39_00580220__game(int from, int to, int flags, int moby, int x);
 
+/* Runs level 39's coll_line on a line the scratchpad can hold. */
 int mp_func_L39_00580220(int from, int to, int flags, int moby, int x) {
     return rac3_coll_line(mp_func_L39_00580220__game, from, to, flags, moby, x);
 }
 
+/* Unpacks a WAD stream for level 39's copy of the decompressor. */
 int mp_func_L39_005A9AA0(int source, int destination) {
     return openrac_wad_routine(source, destination, "Up Your Arsenal");
 }
@@ -382,14 +438,17 @@ int mp_func_L39_005A9AA0(int source, int destination) {
 static const Rac3Glow kMenusGlow =
     {RAC3_LADDR(39, 0x00245BB4u), RAC3_LADDR(39, 0x00245BD8u), RAC3_LADDR(39, 0x0024CAD0u)};
 
+/* Starts level 39's screen glow for the frame. */
 int mp_func_L39_0060DFC8(void) {
     return rac3_screen_glow(&kMenusGlow);
 }
 
+/* Ends level 39's screen glow for the frame. */
 int mp_func_L39_0060E048(void) {
     return rac3_screen_glow_end(&kMenusGlow);
 }
 
+/* Draws level 39's second screen effect. */
 int mp_func_L39_0060EC68(void) {
     return rac3_screen_soften(kMenusGlow.list);
 }

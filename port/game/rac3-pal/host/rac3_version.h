@@ -15,6 +15,7 @@
 #define RAC3_PRIMARY 1
 #define RAC3_PAL 1
 
+/* An address of the game's memory, written as PAL's value; NTSC-U's header maps it to its own. */
 #define RAC3_ADDR(a) (a)
 /* An address of level `level`'s own memory (its .lit, .bss, .data), PAL's in that level: NTSC-U's
  * comes from the same instruction of the same code (tools/hostgen/rac3_level_pairs.py). Write the

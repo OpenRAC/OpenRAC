@@ -281,6 +281,8 @@ def edge_table(rules, edges):
 
 
 def main(argv=None):
+    """Check the tree against its rules and return the exit code: 0 clean, 1 a violation, 2 bad
+    rules."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0].strip())
     parser.add_argument("--root", type=Path, default=DEFAULT_ROOT, help="the tree to check (port/)")
     parser.add_argument("--rules", type=Path, default=DEFAULT_RULES, help="its rules (rules.tsv here)")
