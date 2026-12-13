@@ -119,6 +119,16 @@ void test_airborne_and_projection() {
 
     CHECK(std::abs(vertical[0]) < 1e-5f && std::abs(vertical[1]) < 1e-5f);
 
+    const renderer::Vec3 planet{500, 200, 500};
+    const auto side = scene::hero_shadow_projection({532, 200, 500}, {-1, 0, -1}, 1.f, planet);
+    CHECK((side.direction == renderer::Vec3{-1, 0, 0}));
+    CHECK((side.receiver_up == renderer::Vec3{1, 0, 0}));
+    const auto radial = renderer::transform_point(side.matrix, {530, 200, 500});
+    CHECK(std::abs(radial[0]) < 1e-5f && std::abs(radial[1]) < 1e-5f);
+
+    const auto underside = scene::hero_shadow_projection({500, 200, 468}, {0, 0, -1}, .5f, planet);
+    CHECK((underside.direction == renderer::Vec3{0, 0, 1}));
+
     const renderer::Vec3 ship{100, 200, 300};
     const auto ship_fill = scene::ship_shadow_projection(ship, 12, {0, 0, 1});
     const auto hull = renderer::transform_point(ship_fill, {112, 200, 300});

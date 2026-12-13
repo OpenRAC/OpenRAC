@@ -24,6 +24,7 @@ namespace {
 
 namespace wad = openrac::wad;
 
+// A stream or its body, byte by byte.
 using Bytes = std::vector<std::uint8_t>;
 
 // Returns a stream: the 16-byte header ("WAD", then the stream's size at +3) and `body`.

@@ -17,7 +17,7 @@ from pathlib import Path
 PORT = Path(__file__).resolve().parents[2]
 GAMES = PORT / "game"
 
-# kbm_disc's fields after the version, in order: (name, kind). Kind "boot" is the executable's
+# KbmDisc's fields after the version, in order: (name, kind). Kind "boot" is the executable's
 # data, "level" level 0's program's, "function" a function's name.
 RAC1_FIELDS = [
     ("hero", "boot"),

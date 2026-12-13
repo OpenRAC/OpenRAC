@@ -45,6 +45,7 @@ def rounded(text, root):
     """`text` with `root` and the profiles named, timings blanked and every fraction at four digits."""
     for folder, name in ((root, '<ROOT>'), (PROFILES, '<PROFILES>')):
         text = text.replace(str(folder), name).replace(folder.as_posix(), name)
+        text = text.replace(json.dumps(str(folder), ensure_ascii=False)[1:-1], name)
     text = BUILD.sub(r'"\1":"B"', PROGRESS.sub('', DRIVER.sub('', TIMING.sub('T', text))))
     return FRACTION.sub(lambda match: f'{float(match.group()):.4g}', text)
 
@@ -245,7 +246,8 @@ class BakerPin(unittest.TestCase):
                        '--profiles-dir', PROFILES, '--no-lz4-assets', threaded=True)
             record.tree(cache)
             record.tree(exports/'level_03')
-            self.pin(record, '536bdca38d68cfac', '5e6211f5b9d33549')
+            # Radial placement changes the planner stamp and the watershed report schema.
+            self.pin(record, '54f3dddc526cbea4', 'd5930a1d99bd7c3b')
 
     def test_batch_preview_audit_and_reflection_refresh(self):
         """A batch bake with its preview page, then a support audit and a reflection refresh."""
@@ -280,7 +282,8 @@ class BakerPin(unittest.TestCase):
             record.run('--debug-preview-from', bake, '--level-dir', final)
             record.run('--debug-preview-from', bake, '--level-dir', final, '--no-prototypes')
             record.tree(bake)
-            self.pin(record, '2b66aaf54f5042e7', 'e9886c3ece85dd94')
+            # The preview now projects watershed columns along their local up vectors.
+            self.pin(record, '26ff092c7fab561b', '7148682cd266626f')
 
     def test_emission_commands(self):
         """Mesh emission measured and migrated, emission textures generated and fingerprinted."""

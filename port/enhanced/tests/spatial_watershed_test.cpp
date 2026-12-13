@@ -38,6 +38,29 @@ EnvironmentFloorSample source(float x, float y, float z) {
     return s;
 }
 
+void radial_layers() {
+    BakeScene geometry;
+    floor(geometry, -10);
+    floor(geometry, -16);
+    const std::array floors{source(0, 0, -10), source(2, 0, -10)};
+    SpatialWatershedSettings options;
+    options.gravity_centre = Float3{0, 0, 0};
+    options.refine_visibility = false;
+    const auto field = build_spatial_watershed(geometry, floors, {}, options);
+
+    CHECK(field.spans.size() == 2);
+    if (field.spans.size() != 2) {
+        return;
+    }
+    const auto& underside = field.spans.front();
+    CHECK(underside.up[2] == -1);
+    CHECK(underside.ceiling && std::abs(*underside.ceiling - 16) < .01f);
+    CHECK(field.components == 1);
+    for (auto cell : underside.cells) {
+        CHECK(field.cells[cell].position[2] < -10 && field.cells[cell].position[2] > -16);
+    }
+}
+
 void stacked_layers() {
     BakeScene geometry;
 
@@ -658,6 +681,7 @@ int main(int argc, char** argv) {
         return openrac::test::result();
     }
 
+    radial_layers();
     stacked_layers();
     blocked_wall();
     doorway();

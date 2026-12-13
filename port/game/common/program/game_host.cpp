@@ -200,6 +200,10 @@ void openrac_game_warn(const char* message) {
     c_boundary::call("openrac_game_warn", [&] { log::warn("{}", message); });
 }
 
+void openrac_game_note(const char* message) {
+    c_boundary::call("openrac_game_note", [&] { log::info("{}", message); });
+}
+
 void openrac_game_moby_colour(gaddr object, unsigned colour) {
     c_boundary::call("openrac_game_moby_colour", [&] {
 #ifdef OPENRAC_FRONTEND
@@ -1202,6 +1206,19 @@ void openrac_frame_world_mobys(void) {
     OPENRAC_RECORD("openrac_frame_world_mobys", world_mobys());
 }
 
+void openrac_frame_world_hidden(const gaddr* mobys, int count) {
+    c_boundary::call("openrac_frame_world_hidden", [&] {
+#ifdef OPENRAC_FRONTEND
+        // Only the window draws a world to leave them out of.
+        if (g_window && mobys != nullptr && count > 0) {
+            frontend::world_hidden(std::span<const gaddr>(mobys, static_cast<std::size_t>(count)));
+        }
+#endif
+        (void)mobys;
+        (void)count;
+    });
+}
+
 int openrac_frame_mobys(gaddr list, int count) {
     return c_boundary::call("openrac_frame_mobys", 0, [&]() -> int {
 #ifdef OPENRAC_FRONTEND
@@ -1383,6 +1400,14 @@ void openrac_game_images_forget(void) {
 #ifdef OPENRAC_FRONTEND
         // Let go with or without a window, as openrac_game_image_keep keeps them.
         frontend::game_image_sources().clear();
+#endif
+    });
+}
+
+void openrac_game_program_replaced(void) {
+    c_boundary::call("openrac_game_program_replaced", [] {
+#ifdef OPENRAC_FRONTEND
+        frontend::program_replaced(static_cast<std::uint64_t>(g_frame));
 #endif
     });
 }

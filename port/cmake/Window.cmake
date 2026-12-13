@@ -759,6 +759,8 @@ target_include_directories(openrac_game_rac1_profile PRIVATE runtime/include
 target_link_libraries(openrac_game_rac1_profile PUBLIC openrac_scene_renderer openrac_game_moby_proc)
 openrac_warnings(openrac_game_rac1_profile)
 openrac_add_test(camera_target LIBS openrac_game_rac1_profile)
+openrac_add_test(rac1_diagnostics LIBS openrac_game_rac1_profile)
+openrac_add_test(rac1_game_state LIBS openrac_game_rac1_profile)
 openrac_add_test(moby_fade LIBS openrac_game_rac1_profile openrac_ps2float)
 openrac_add_test(shrub_proc LIBS openrac_game_rac1_profile openrac_ps2float)
 openrac_add_test(water_interactions LIBS openrac_game_rac1_profile)
@@ -797,6 +799,7 @@ target_include_directories(openrac_game_rac3_pal_profile PRIVATE runtime/include
 target_link_libraries(openrac_game_rac3_pal_profile PUBLIC openrac_scene_renderer openrac_game_moby_proc)
 openrac_warnings(openrac_game_rac3_pal_profile)
 openrac_add_test(rac3_profile LIBS openrac_game_rac3_pal_profile)
+openrac_add_test(rac3_profile_state LIBS openrac_game_rac3_pal_profile)
 add_library(openrac_game_rac3_profile ALIAS openrac_game_rac3_pal_profile)
 
 # Deadlocked's profile (game/rac4-ntsc/profile.cpp), which openrac-rac4-ntsc compiles itself, built

@@ -24,7 +24,8 @@
 
 /* Whether this version leaves out a function of the shared C: `#if !RAC1_OMIT(func_...)` around it,
  * and RAC1_OMIT_func_... 1 in the version's table with the reason (its decompilation has C of its
- * own for the function, or its catalogue places something else there, or its game never calls it). */
+ * own for the function, or its catalogue places something else there, or its game never calls
+ * it). */
 #define RAC1_OMIT(f) RAC1_OMIT_##f
 
 /* A ship destination's label (destinations.c): the text of an added destination's id, else 0. */
@@ -58,10 +59,12 @@ void rac1_options_frame(void);
  * header's spare moby count raised while the level loader runs. */
 void rac1_wad_decompressed(gaddr to);
 /* The destination the planet texts and pictures are about now (destinations.c): the ship list's
- * row under the cursor, the one picked, else the planet Ratchet is on; -1 for an original planet. */
+ * row under the cursor, the one picked, else the planet Ratchet is on; -1 for an original
+ * planet. */
 int rac1_ship_destination_shown(void);
-/* flight_pictures.c: the flight's lump just decompressed to `to` (`made` bytes) gets an added
- * destination's picture and caption after its end; returns the bytes added (0 for any other WAD). */
+/* flight_pictures.c: the flight's lump decompressed to `to` (`made` bytes) gets an added
+ * destination's picture and caption after its end; returns the bytes added (0 for any other
+ * WAD). */
 int rac1_flight_pictures(gaddr to, uint32_t made);
 /* Copies the game's large font for those captions, before a WAD is decompressed over it. */
 void rac1_flight_font_capture(void);
@@ -81,6 +84,7 @@ uint32_t rac1_program_loads(void);
  * records killed before the last checkpoint. A record's slot can move and every spawned moby is
  * gone, so whatever names a slot or a moby holds for one generation only. */
 uint32_t rac1_moby_generation(void);
+/* Counts a rebuild of the level's mobys that came with no new program. */
 void rac1_mobys_rebuilt(void);
 /* The sim digest of `level` as its gameplay file was last loaded (sim_digest.h), 0 for another
  * level or none (moby_pool.c). */
@@ -97,27 +101,40 @@ int rac1_touch(const char** context, const char* hints[OPENRAC_TOUCH_HINTS_MAX])
 /* hero_place.c: the hero put somewhere by a mod, from the end of the tick's moby loop (asked by
  * play.c's table), and whether he stands where another could be put beside him. */
 int rac1_hero_place(const float position[3], float yaw, uint32_t flags);
+/* Puts the hero at the place asked, after the tick's moby loop. */
 void rac1_hero_place_tick(void);
+/* Whether the hero stands where another could be put beside him: on the level's ground, steady. */
 int rac1_hero_steady(void);
 /* hero_down.c: a dead hero kept down, brought back or sent to his checkpoint by a mod, from the end
  * of the tick's moby loop (asked by hero_revive). */
 int rac1_hero_revive(const float position[3], uint32_t flags);
+/* Carries out a revive asked for, after the tick's moby loop. */
 void rac1_hero_down_tick(void);
 /* hero_grab.c: what a moby's update does to the hero while another player stands in for him is kept
  * from this game's hero (begin and end with the stand-in, world.c; killed from Hero_OnKilled,
  * hero_down.c), what it sees of that player, and what it did; and the hero of this game held by a
  * mod, from the end of the tick's moby loop. */
 int rac1_hero_guarded(void);
+/* Notes that the stand-in's update called Hero_OnKilled. */
 void rac1_hero_guard_killed(void);
+/* Keeps this game's hero as he is before a stand-in's update. */
 void rac1_hero_guard_begin(void);
+/* Shows the update the stood-in player's `state`, `health` and airborne flag. */
 void rac1_hero_guard_show(int32_t state, int32_t health, uint32_t flags);
+/* What the stand-in's update did to the hero, for the mod: 1, or 0 with no update guarded. */
 int rac1_hero_guard_read(
     float position[3], float* yaw, int32_t* state, int32_t* health, uint32_t* flags
 );
+/* Puts this game's hero back after a stand-in's update by `moby`. */
 void rac1_hero_guard_end(gaddr moby);
+/* Asks for this game's hero held by a mod, in `animation` (-1 his own) with GRAB_* `flags`: 1
+ * asked, 0 with no level or hero. */
 int rac1_hero_grab(int animation, uint32_t flags);
+/* The place and yaw a held hero goes to: 1, or 0 with no hold asked. */
 int rac1_hero_hold_at(const float position[3], float yaw);
+/* Lets the held hero go: 1, or 0 with nothing held. */
 int rac1_hero_let_go(void);
+/* Takes, moves or lets go the held hero, after the tick's moby loop. */
 void rac1_hero_grab_tick(void);
 /* metal_detect.c: the metal detector's dig told to the mods, ahead of its update. */
 void rac1_metal_detect(gaddr moby);
@@ -129,27 +146,36 @@ extern const char* const rac1_level_names[];
 /* play.c: what the mods' play calls need of the game (game_host.h, interfaces 1.8 and 1.9), and a
  * moby put in a pose (a figure, or a moby of the world a mod drives). */
 extern const openrac_game_play rac1_play;
+/* Whether `level`'s landing plays now. */
 int rac1_landing(int level);
-/* particles.c: the game's own particle effect with its options (openrac_api.particle_spawn_ex). 1 made,
- * 0 the pool full, -1 not made (no level played, or a kind or version without it). */
+/* particles.c: the game's own particle effect with its options (openrac_api.particle_spawn_ex). 1
+ * made, 0 the pool full, -1 not made (no level played, or a kind or version without it). */
 struct openrac_game_particle_spawn;
 int rac1_particle_spawn_ex(const struct openrac_game_particle_spawn* spawn);
-/* particles.c: a mod's particle texture for the renderer (openrac_api.particle_texture_register): the id
- * (128 to 255), 0 when all are taken, -1 no level played. rac1_particle_texture_at gives the guest
- * addresses of an id's indices and palette (1 found, 0 not a registered id) for render_native.c. */
+/* particles.c: a mod's particle texture for the renderer (openrac_api.particle_texture_register):
+ * the id (128 to 255), 0 when all are taken, -1 no level played. rac1_particle_texture_at gives the
+ * guest addresses of an id's indices and palette (1 found, 0 not a registered id) for
+ * render_native.c. */
 /* The ids of a mod's particle textures (openrac_api.particle_texture_register, 1.33: the SDK's
  * OPENRAC_PARTICLE_TEXTURE_FIRST and _COUNT). */
 #define RAC1_PARTICLE_TEXTURE_FIRST 128u
 #define RAC1_PARTICLE_TEXTURE_COUNT 128
 int rac1_particle_texture_register(const uint8_t* indices, const uint8_t* clut);
+/* The guest addresses of particle texture `texture`'s indices and palette: 1, or 0 for an id not
+ * registered. */
 int rac1_particle_texture_at(uint8_t texture, uint32_t* pixels, uint32_t* clut);
 void rac1_pose_moby(gaddr moby, const openrac_game_pose* pose);
 
 /* shared.c: the progress a party shares. */
 int rac1_shared_read(int tag, void* out, uint32_t size);
+/* Merges a party's section `tag` into this game's, upward only: 1, or 0 for a size or tag not
+ * this game's. */
 int rac1_shared_give(int tag, const void* data, uint32_t size);
+/* Copies `level`'s 16 mission flags into `out`: 1, or 0 outside a level. */
 int rac1_mission_state_read(int level, uint8_t* out);
+/* Sets `level`'s mission flags that `in` has: 1, or 0 outside a level. */
 int rac1_mission_state_write(int level, const uint8_t* in);
+/* Clears `level`'s mission flags that `flags` names: 1, or 0 outside a level. */
 int rac1_mission_state_clear(int level, const uint8_t* flags);
 
 /* collision.c: the collision triangles in a box for the mods (interface 1.12, game_host.h's
@@ -159,10 +185,12 @@ int rac1_collision_triangles(const float lo[3], const float hi[3], void* out, in
  * or NULL to let it go; and the camera the game made itself before the last view build. 1, or 0
  * outside a level. */
 int rac1_camera_set(const float eye[3], const float rows[9]);
+/* The camera the game made itself at the last view build: 1, or 0 before one in this program. */
 int rac1_camera_view(float eye[3], float rows[9]);
 /* Whether a mod's or the debug camera replaces the game's camera in the view build: 1, or 0. */
 int rac1_camera_overridden(void);
-/* The game's camera shake on the level camera (openrac_api.camera_shake): 1, or 0 when not started. */
+/* The game's camera shake on the level camera (openrac_api.camera_shake): 1, or 0 when not
+ * started. */
 int rac1_camera_shake(int channel, float amplitude, int frames);
 
 /* world.c: the level's mobys for the mods (interface 1.9): a moby's slot in the array (-1 none),
@@ -275,10 +303,15 @@ void rac1_pickup_tick(void);
 /* camera_script.c: the game's camera scripts for the mods (interface 1.14; play.c's table), and
  * what ends or shows one at the end of the tick's moby loop. */
 void rac1_camera_script_tick(void);
+/* Frees the hero from a script's hold, back to moving on his own. */
 void rac1_camera_script_free_hero(void);
+/* The oldest script start or end the mods have not heard of: 1, or 0 with none. */
 int rac1_camera_script_next(int32_t* id, int32_t* started);
+/* The view and place of the script running, and whether it is a stand-in's: 1, or 0 for none. */
 int rac1_camera_script_view(float eye[3], float rotation[3], float where[3], int32_t* stand_in);
+/* Shows script `id` of another game here (a negative id ends it): 1 asked, 0 refused. */
 int rac1_camera_script_play(int32_t id);
+/* The view of the script shown here: 1, or 0 with none asked. */
 int rac1_camera_script_show(const float eye[3], const float rotation[3]);
 void rac1_scenes_loop_begin(void);
 void rac1_scenes_tick(void);

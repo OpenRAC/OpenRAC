@@ -9,7 +9,7 @@ from formats import FormatError, Texture
 import games
 from gltf import Gltf
 from mesh import Mesh
-from level import CLANK_TEXTURE, SCENE_TEXTURES, SHIP_TEXTURE, scene_classes
+from level import CLANK_TEXTURE, ITEM_TEXTURES, SCENE_TEXTURES, SHIP_TEXTURE, scene_classes
 from moby_class import (BANGLE_CLASSES, HEADER_SIZE, UNTEXTURED, bangle_classes, bangles, class_palettes,
                         moby_class, moby_classes)
 from glb_check import attribute, read_glb
@@ -243,6 +243,18 @@ class BoundTextureTests(unittest.TestCase):
         self.assertEqual(self.faces("rac3", 1), {("moby", SHIP_TEXTURE)})
         self.assertEqual(self.faces("rac3", 2), {("moby", CLANK_TEXTURE)})
         self.assertEqual(self.faces("rac3", 0), {UNTEXTURED})
+
+    def test_up_your_arsenal_items_keep_their_bangles(self):
+        # A class he holds (level.items, from the item banks) goes out with its bangles, as a level
+        # class's: the Shock Blaster (6243) draws bangle 1 from V2. Bangle 0 has no packets here.
+        data = fixture(compact=True)
+        data[0x2c] = 0x30
+        data[0x300:0x30c] = bytes((0, 1, 2, 0, 0, 0, 0, 0, 0, 1, 0, 0))
+        level = self.Level("rac3", [])
+        level.items = {6243: (bytes(data), 0)}
+        classes = moby_classes(level)
+        self.assertEqual(sorted(classes), [6243, BANGLE_CLASSES + 6243 * 16 + 1])
+        self.assertEqual(set(classes[BANGLE_CLASSES + 6243 * 16 + 1].mesh.faces), {("moby", ITEM_TEXTURES)})
 
     def test_going_commando_binds_an_empty_slot_to_the_ship(self):
         for bound in (0, 1, 2):

@@ -33,6 +33,7 @@
 #include <string.h>
 
 #include "mp/game_protos.h"
+#include "mp_log.h"
 #include "mp_room.h"
 #include "openrac/frame.h"
 #include "openrac/game_host.h"
@@ -262,26 +263,41 @@ static const char* skin_name(int skin) {
 static size_t build_vanilla(char* out, size_t size) {
     size_t n = (size_t)snprintf(out, size, "%s", VANILLA_HEAD);
     int count = 0;
+
+    /* Add each of the game's skins as a choice while the buffer has room for one more. */
     for (int skin = 0; skin < SKIN_CHOICES && n + 64 < size; skin++) {
         const char* name = skin_name(skin);
+
+        /* The skins end at the first one with no text. */
         if (name == NULL) {
             break;
         }
+
         out[n++] = count++ > 0 ? ',' : ' ';
         out[n++] = '"';
+
+        /* Copy the name, cut to 24 characters for the schema's labels. */
         for (int k = 0; name[k] != 0 && k < 24; k++) {
             const char c = name[k];
+
+            /* Quotes and backslashes are escaped for JSON. */
             if (c == '"' || c == '\\') {
                 out[n++] = '\\';
             }
+
             out[n++] = (unsigned char)c < 0x20 ? ' ' : c;
         }
+
         out[n++] = '"';
     }
+
+    /* The schema needs one choice at least, so a game with no skin names gets "1". */
     if (count == 0) {
         n += (size_t)snprintf(out + n, size - n, "\"1\"");
     }
+
     n += (size_t)snprintf(out + n, size - n, "%s", VANILLA_TAIL);
+
     return n < size ? n : size - 1;
 }
 
@@ -292,13 +308,16 @@ static uint32_t pulse_colour(void) {
     const uint32_t phase = g_frame % (2u * PULSE_FRAMES);
     const uint32_t step = phase < PULSE_FRAMES ? phase : 2u * PULSE_FRAMES - phase;
     uint32_t out = 0;
+
     /* Each of the four channels swings on its own. */
     for (int shift = 0; shift < 32; shift += 8) {
         const int from = (int)((COLOUR_NORMAL >> shift) & 0xFFu);
         const int to = (int)((COLOUR_PULSE >> shift) & 0xFFu);
         const int value = from + (to - from) * (int)step / (int)PULSE_FRAMES;
+
         out |= (uint32_t)value << shift;
     }
+
     return out;
 }
 
@@ -326,8 +345,10 @@ static int put_text(gaddr at, const char* text, size_t length) {
     if (length > TEXT_BYTES - 1) {
         length = TEXT_BYTES - 1;
     }
+
     memcpy(G(at), text, length);
     GREF(uint8_t, at + length) = 0;
+
     return (int)length;
 }
 
@@ -336,7 +357,9 @@ static float skin_text_width(void* user, const char* text, size_t length, int st
     (void)user, (void)style;
     GFRAME(buffer, TEXT_BYTES);
     const int n = put_text(buffer, text, length);
+
     mp_func_L39_00591BA0(GREF(int32_t, ELEMENT_FONT));
+
     return (float)mp_func_L39_00591F98((int)buffer, n, text_scale());
 }
 
@@ -346,9 +369,11 @@ static void skin_text(void* user, float x, float y, const char* text, size_t len
     if (!g_text_pass) {
         return;
     }
+
     GFRAME(buffer, TEXT_BYTES);
     const int n = put_text(buffer, text, length);
     const float scale = text_scale();
+
     mp_func_L39_00591BA0(GREF(int32_t, ELEMENT_FONT));
     /* The print centres its text on x (measured: a left edge given came out half a width left). */
     x += (float)mp_func_L39_00591F98((int)buffer, n, scale) * 0.5f;
@@ -374,6 +399,7 @@ static void skin_text(void* user, float x, float y, const char* text, size_t len
 /* The skin's highlight bar: the game's own bar element over the row. */
 static void skin_highlight(void* user, float x, float y, float w, float h) {
     (void)user;
+
     /* The bar is an element: placed in the pass before the elements draw, a modal screen's too. */
     if (g_text_pass) {
         return;
@@ -399,12 +425,16 @@ static void skin_highlight(void* user, float x, float y, float w, float h) {
  * the text go over the panel. */
 static void skin_rect(void* user, float x, float y, float w, float h, uint32_t rgba) {
     (void)user;
+
+    /* The panel draws in the bar pass only, so the text goes over it. */
     if (g_text_pass) {
         return;
     }
+
     const float rect[4] = {x, y, x + w, y + h};
     const uint32_t colours[4] = {rgba, rgba, rgba, rgba};
     const gaddr at = GREF(gaddr, rac3_ui2d_mp_level().cursor);
+
     rac3_ui_adapter_install();
     openrac_frame_anchor(at < 0x02000000u ? at : 0);
     openrac_ui_draw_rect(NULL, rect, NULL, colours, OPENRAC_UI_FLAT);
@@ -419,6 +449,7 @@ static void skin_sprite(void* user, float x, float y, float w, float h, int spri
 static void skin_sound(void* user, int sound) {
     (void)user;
     static const int MENU_SOUNDS[] = {SOUND_MOVE, SOUND_SELECT, SOUND_BACK, SOUND_DENIED};
+
     mp_func_L39_00688340(MENU_SOUNDS[sound & 3], 0, 0);
 }
 
@@ -442,6 +473,7 @@ static openrac_mp_ui_skin skin(void) {
          skin_highlight,
          skin_sound,
          skin_layer};
+
     return s;
 }
 
@@ -449,18 +481,23 @@ static openrac_mp_ui_skin skin(void) {
  * server. A file that cannot be read, or is refused, leaves the vanilla one (logged). */
 static void describe_from_file(void) {
     const char* path = openrac_env_string("OPENRAC_RAC3_MP_UI");
+
     /* Unset: the vanilla description stays. */
     if (path == NULL || path[0] == 0) {
         return;
     }
+
     FILE* file = fopen(path, "rb");
+
     /* A missing file is the developer's to fix; the game runs on with the game's screens. */
     if (file == NULL) {
-        fprintf(stderr, "[warning] rac3: lobby screens: cannot read %s\n", path);
+        rac3_mp_log("[warning] rac3: lobby screens: cannot read %s\n", path);
         return;
     }
+
     static char json[DESCRIPTION_BYTES];
     const size_t size = fread(json, 1, sizeof json, file);
+
     fclose(file);
     g_vanilla = !openrac_mp_ui_describe(g_ui, json, size) && g_vanilla;
 }
@@ -469,20 +506,25 @@ static void describe_from_file(void) {
 extern uint16_t (*rac3_pad_filter)(uint16_t word); /* pad.c */
 uint16_t rac3_mp_ui_pad_filter(uint16_t word);
 
+/* Returns 1 once the context exists and has a description, making both on the first call. */
 static int make_ui(void) {
     rac3_pad_filter = rac3_mp_ui_pad_filter;
+
     /* The context is made once, at the first lobby frame. */
     if (g_ui == NULL) {
         g_ui = openrac_mp_ui_create();
     }
+
     /* The vanilla description is the one in force until a server's arrives. */
     if (g_ui != NULL && !g_described) {
         static char vanilla[VANILLA_BYTES];
         const size_t length = build_vanilla(vanilla, sizeof vanilla);
+
         g_described = openrac_mp_ui_describe(g_ui, vanilla, length);
         openrac_mp_ui_set_modal_area(g_ui, MODAL_X, MODAL_Y, MODAL_W, MODAL_H);
         describe_from_file();
     }
+
     return g_ui != NULL && g_described;
 }
 
@@ -496,27 +538,34 @@ static gaddr widget(gaddr screen, int n) {
 /* The lobby record of world `world` in the group shown, or 0. */
 static gaddr game_record(int32_t world) {
     const gaddr context = GREF(gaddr, LOBBY_CONTEXT);
+
     /* No lobby context before the player logs in. */
     if (context == 0) {
         return 0;
     }
+
     const gaddr list = GREF(gaddr, context + LOBBY_GAME_LIST);
     const int32_t group = list != 0 ? GREF(int32_t, list + GAME_LIST_GROUP) : -1;
+
     /* No group: the list has not come back yet. */
     if (group < 0) {
         return 0;
     }
+
     const gaddr at = list + GAME_LIST_GROUPS + GROUP_BYTES * (gaddr)group;
     const int32_t count = GREF(int32_t, at + 4u);
     const gaddr records = GREF(gaddr, at + 8u);
+
     /* The group's records, in the server's order. */
     for (int32_t n = 0; n < count && records != 0; n++) {
         const gaddr record = GREF(gaddr, records + 4u * (gaddr)n);
+
         /* The one record of this world. */
         if (record != 0 && GREF(int32_t, record + RECORD_WORLD) == world) {
             return record;
         }
     }
+
     return 0;
 }
 
@@ -524,27 +573,34 @@ static gaddr game_record(int32_t world) {
 static void fill_games(gaddr screen) {
     const gaddr list = widget(screen, LIST_WIDGET);
     int32_t count = GREF(int32_t, screen + GAME_LIST_COUNT);
+
     /* Never past the rows the list widget holds. */
     if (count > GREF(int32_t, list + LIST_ROW_COUNT)) {
         count = GREF(int32_t, list + LIST_ROW_COUNT);
     }
+
     /* Never past the screen's own tables. */
     if (count > GAME_LIST_MAX) {
         count = GAME_LIST_MAX;
     }
+
     openrac_mp_ui_table_begin(g_ui, "games");
+
     /* One row a game the screen shows. */
     for (int32_t n = 0; n < count; n++) {
         const int32_t world = GREF(int32_t, screen + GAME_LIST_WORLDS + 4u * (gaddr)n);
         char text[LIST_ROW_BYTES];
+
         memcpy(text, G(list + LIST_ROW_TEXT + LIST_ROW_BYTES * (gaddr)n), sizeof text);
         text[sizeof text - 1] = 0;
         openrac_mp_ui_table_row(g_ui, (uint32_t)world, 1);
         openrac_mp_ui_table_cell(g_ui, "name", text);
         const gaddr record = game_record(world);
+
         /* A row the lobby has no record of has no player count yet. */
         if (record != 0) {
             char players[16];
+
             snprintf(
                 players,
                 sizeof players,
@@ -555,6 +611,7 @@ static void fill_games(gaddr screen) {
             openrac_mp_ui_table_cell(g_ui, "players", players);
         }
     }
+
     openrac_mp_ui_table_end(g_ui);
 }
 
@@ -563,14 +620,17 @@ static void fill_games(gaddr screen) {
 static void add_mock_players(void) {
     const char* value = openrac_env_string("OPENRAC_RAC3_MP_UI_MOCK");
     int count = value != NULL ? atoi(value) : 0;
+
     /* A count past the limit is cut to it. */
     if (count > MOCK_MAX) {
         count = MOCK_MAX;
     }
+
     /* One row a made-up player, alternating teams. */
     for (int n = 0; n < count; n++) {
         char name[16];
         char score[8];
+
         snprintf(name, sizeof name, "PLAYER %d", n + 2);
         snprintf(score, sizeof score, "%d", (count - n) * 3);
         openrac_mp_ui_table_row(g_ui, MOCK_KEY + (uint32_t)n, 1);
@@ -590,24 +650,32 @@ static int beats(const rac3_room_result* a, const rac3_room_result* b) {
     return a->score > b->score || (a->score == b->score && a->deaths < b->deaths);
 }
 
+/* Fills the "scores" table, a row a player, in the order `beats` gives. */
 static void fill_scores(void) {
     int order[RAC3_ROOM_MAX];
+
     rac3_room_capture_results();
     const int count = rac3_room_result_count();
+
     /* Best first: a stable insertion sort. */
     for (int n = 0; n < count; n++) {
         int k = n;
+
         /* Moves past every row this one beats. */
         while (k > 0 && beats(rac3_room_result_at(n), rac3_room_result_at(order[k - 1]))) {
             order[k] = order[k - 1];
             k--;
         }
+
         order[k] = n;
     }
+
     openrac_mp_ui_table_begin(g_ui, "scores");
+
     /* One row a player, in that order. */
     for (int n = 0; n < count; n++) {
         const rac3_room_result* r = rac3_room_result_at(order[n]);
+
         char number[4][12];
         snprintf(number[0], sizeof number[0], "%d", r->score);
         snprintf(number[1], sizeof number[1], "%d", r->kills);
@@ -620,6 +688,7 @@ static void fill_scores(void) {
         openrac_mp_ui_table_cell(g_ui, "deaths", number[2]);
         openrac_mp_ui_table_cell(g_ui, "team", number[3]);
     }
+
     add_mock_players();
     openrac_mp_ui_table_end(g_ui);
 }
@@ -630,18 +699,26 @@ static void fill_players(void) {
     openrac_mp_ui_table_begin(g_ui, "players");
     /* The room's player limit, so the list shows joined/MAX. */
     openrac_mp_ui_table_capacity(g_ui, rac3_room_width());
+
     /* The slots in order; an empty one has no row. */
     for (int slot = 0; slot < rac3_room_width(); slot++) {
         const int client = rac3_room_slot_client(slot);
         const rac3_room_player* p = rac3_room_player_of(client);
+
+        /* A slot with no client, or a client that has left, has no row. */
         if (client < 0 || p == NULL) {
             continue;
         }
+
         char team[8] = "";
+
+        /* The team column shows only in a team mode, numbered from 1. */
         if (rac3_room_team_play()) {
             snprintf(team, sizeof team, "%d", p->team + 1);
         }
+
         const char* skin = skin_name(p->skin);
+
         openrac_mp_ui_table_row(g_ui, (uint32_t)client, 1);
         openrac_mp_ui_table_cell(g_ui, "name", p->name);
         openrac_mp_ui_table_cell(g_ui, "clan", p->clan);
@@ -649,6 +726,7 @@ static void fill_players(void) {
         openrac_mp_ui_table_cell(g_ui, "skin", skin != NULL ? skin : "");
         openrac_mp_ui_table_cell(g_ui, "ready", p->ready ? "\x11" : "");
     }
+
     add_mock_players();
     openrac_mp_ui_table_end(g_ui);
 }
@@ -658,10 +736,13 @@ static void fill_players(void) {
 static void fill_status(void) {
     char text[48];
     const int countdown = rac3_room_countdown();
+
+    /* Once START is pressed the countdown replaces the READY count. */
     if (countdown >= 0) {
         snprintf(text, sizeof text, "STARTING IN %d", countdown);
     } else {
         const int ready = rac3_room_ready_count(), count = rac3_room_count();
+
         snprintf(
             text,
             sizeof text,
@@ -671,6 +752,7 @@ static void fill_status(void) {
             rac3_room_is_host() && ready == count ? "  PRESS START" : ""
         );
     }
+
     openrac_mp_ui_set_text(g_ui, "status", text);
 }
 
@@ -697,6 +779,7 @@ static void widget_area(gaddr screen, int n, float out[4]) {
     const gaddr w = widget(screen, n) + WIDGET_RECT;
     const float cx = GREF(float, w), cy = GREF(float, w + 4u);
     const float width = GREF(float, w + 8u), height = GREF(float, w + 12u);
+
     out[0] = (cx - width * 0.5f) * PICTURE_W;
     out[1] = (cy - height * 0.5f) * PICTURE_H;
     out[2] = width * PICTURE_W;
@@ -708,10 +791,12 @@ static void open_for(int id, gaddr screen) {
     openrac_mp_ui_close(g_ui);
     g_bound = -1;
     const char* name = bound_screen(id);
+
     /* A screen with no native screen keeps the game's own. */
     if (name == NULL) {
         return;
     }
+
     /* The staging room and the scoreboard are the port's room's (mp_room.c): without one (offline,
      * a disc whose tables stay 8) the game's own stay, as the staging rows come from the room alone
      * (a native staging screen with no room would hide the game's rows and show none). A server's
@@ -720,7 +805,9 @@ static void open_for(int id, gaddr screen) {
         && !rac3_room_active()) {
         return;
     }
+
     float area[4];
+
     /* The results screen's eight rows: 230 + 21r pixels down, header 208 (L39_006A69C0's tables). */
     if (id == SCREEN_RESULTS) {
         g_line = RESULTS_PITCH;
@@ -735,6 +822,7 @@ static void open_for(int id, gaddr screen) {
          * height of the game's eight; a longer list scrolls. */
         const int width = rac3_room_width();
         const int rows = width > 12 ? 12 : (width < 2 ? 2 : width);
+
         g_line = game_line * (float)GS_SLOTS / (float)(rows + 2);
         area[0] = 50.0f, area[2] = 412.0f;
         area[1] = (0.648f - 3.0f * 0.412f / 9.0f) * PICTURE_H - game_line * 0.5f;
@@ -742,9 +830,11 @@ static void open_for(int id, gaddr screen) {
     } else {
         const gaddr list = widget(screen, LIST_WIDGET);
         int32_t shown = GREF(int32_t, list + LIST_ROWS_SHOWN);
+
         widget_area(screen, LIST_WIDGET, area);
         g_line = shown > 0 ? area[3] / (float)shown : 20.0f;
     }
+
     /* The description may leave the screen out, which keeps the game's. */
     if (openrac_mp_ui_open(g_ui, name, area[0], area[1], area[2], area[3], OPENRAC_MP_UI_OVERLAY)) {
         g_bound = id;
@@ -756,14 +846,17 @@ static void open_for(int id, gaddr screen) {
  * game screen's focus. */
 static int native_focused(void) {
     const int32_t focus = GREF(int32_t, g_screen + SCREEN_FOCUS);
+
     /* The results screen's rows take no cursor in the game: the native table always has it. */
     if (g_bound == SCREEN_RESULTS) {
         return 1;
     }
+
     /* Staging: the name cells; the lists: the list widget. */
     if (g_bound == SCREEN_STAGING) {
         return focus >= STAGING_NAME_WIDGET && focus < STAGING_NAME_WIDGET + GS_SLOTS;
     }
+
     return focus == LIST_WIDGET;
 }
 
@@ -777,6 +870,7 @@ static int native_focused(void) {
  * the list. Returns how many were hidden; `saved` gets their modes. */
 static int hide_replaced(gaddr widgets[HIDDEN_MAX], int32_t saved[HIDDEN_MAX]) {
     int count = 0;
+
     /* Results: the rows' cells and colour bars; staging: every cell of the eight rows; the lists:
      * the list widget. */
     if (g_bound == SCREEN_RESULTS) {
@@ -794,16 +888,19 @@ static int hide_replaced(gaddr widgets[HIDDEN_MAX], int32_t saved[HIDDEN_MAX]) {
         }
     } else {
         const gaddr list = widget(g_screen, LIST_WIDGET);
+
         /* An empty list keeps the game's own line saying so. */
         if (GREF(int32_t, list + LIST_ROW_COUNT) > 0) {
             widgets[count++] = list;
         }
     }
+
     /* Each widget hidden, its mode kept for after the draw. */
     for (int n = 0; n < count; n++) {
         saved[n] = GREF(int32_t, widgets[n] + WIDGET_MODE);
         GREF(int32_t, widgets[n] + WIDGET_MODE) = 0;
     }
+
     return count;
 }
 
@@ -850,10 +947,13 @@ static int game_action(const openrac_mp_ui_outcome* out) {
         if (out->row >= GS_SLOTS) {
             return 0;
         }
+
         mp_func_L39_0068B2F8((int)g_screen, STAGING_NAME_WIDGET + out->row, 0);
         return GAME_CROSS;
     }
+
     mp_func_L39_00682028((int)widget(g_screen, LIST_WIDGET), out->row); /* the list's SetCursor */
+
     return GAME_CROSS;
 }
 
@@ -861,20 +961,27 @@ static int game_action(const openrac_mp_ui_outcome* out) {
  * them. Returns 0 when the description has none. */
 static int open_player_dialog(void) {
     const rac3_room_player* p = rac3_room_player_of(rac3_room_my_client());
+
+    /* No player in the room, or no player screen in the description, opens nothing. */
     if (p == NULL || !openrac_mp_ui_open_modal(g_ui, "player")) {
         return 0;
     }
+
     openrac_mp_ui_set_value(g_ui, "team", p->team);
     openrac_mp_ui_set_value(g_ui, "skin", p->skin);
+
     return 1;
 }
 
 /* The room's actions of the native screens (game:select on a staging row, game:team, game:skin,
  * game:ready). Returns 1 when `out` was one of them. */
 static int room_action(const openrac_mp_ui_outcome* out) {
+    /* Only the room's game actions are handled here. */
     if (!rac3_room_active() || out->action != OPENRAC_MP_UI_ACTION_GAME) {
         return 0;
     }
+
+    /* The dialog's choices and READY go to the room. */
     if (strcmp(out->target, "team") == 0) {
         rac3_room_set_team(out->value);
     } else if (strcmp(out->target, "skin") == 0) {
@@ -884,14 +991,18 @@ static int room_action(const openrac_mp_ui_outcome* out) {
     } else if (strcmp(out->target, "select") == 0 && g_bound == SCREEN_STAGING) {
         /* The player's own row opens its dialog; another's does nothing. */
         const int own = out->row_key == (uint32_t)rac3_room_my_client();
+
+        /* Another's row, or a dialog that does not open, gets a sound and no dialog. */
         if (!own || !open_player_dialog()) {
             mp_func_L39_00688340(own ? SOUND_SELECT : SOUND_DENIED, 0, 0);
             return own ? 0 : 1;
         }
+
         mp_func_L39_00688340(SOUND_SELECT, 0, 0);
     } else {
         return 0;
     }
+
     return 1;
 }
 
@@ -903,6 +1014,8 @@ static int room_action(const openrac_mp_ui_outcome* out) {
 uint16_t rac3_mp_ui_pad_filter(uint16_t word) {
     static int down, taken;
     const int circle = (word & 0x2000u) == 0;
+
+    /* A released Circle ends the press, so the next one is read anew. */
     if (!circle) {
         down = taken = 0;
     } else if (!down) {
@@ -910,6 +1023,7 @@ uint16_t rac3_mp_ui_pad_filter(uint16_t word) {
         taken = g_on_staging && (g_ui == NULL || !openrac_mp_ui_modal(g_ui))
                 && rac3_room_toggle_ready();
     }
+
     return taken ? (uint16_t)(word | 0x2000u) : word;
 }
 
@@ -922,34 +1036,50 @@ uint16_t rac3_mp_ui_pad_filter(uint16_t word) {
  * is then replaced by the one the game gets. */
 static int room_start(int mgr, int* event) {
     const int32_t current = GREF(int32_t, (gaddr)mgr + MGR_CURRENT);
+
+    /* START is the host's, on the staging screen, with no popup or modal over it. */
     if (!g_on_staging || current < 0 || !rac3_room_is_host() || g_hidden
         || (g_ui != NULL && openrac_mp_ui_modal(g_ui))) {
         return 0;
     }
+
     const gaddr screen = GREF(gaddr, (gaddr)mgr + MGR_SCREENS + 4u * (gaddr)current);
+
+    /* Without the current screen's object there is nothing to start. */
     if (screen == 0) {
         return 0;
     }
+
     const int32_t focus = GREF(int32_t, screen + SCREEN_FOCUS);
+
     const int up_from_top = *event == GAME_UP && g_ui != NULL && g_bound == SCREEN_STAGING
                             && focus == STAGING_NAME_WIDGET && openrac_mp_ui_cursor(g_ui) == 0;
     const int press =
         *event == GAME_START || (*event == GAME_CROSS && focus == STAGING_START_WIDGET);
+
+    /* Other events are the game's. */
     if (!press && !up_from_top) {
         return 0;
     }
+
     mp_func_L39_0068B2F8((int)screen, STAGING_START_WIDGET, 0);
+
+    /* Up from the first row only moves to START, with the move sound. */
     if (up_from_top) {
         mp_func_L39_00688340(SOUND_MOVE, 0, 0);
         *event = 0;
         return 1;
     }
+
+    /* The room refuses START while a joiner is not ready. */
     if (!rac3_room_start()) {
         mp_func_L39_00688340(SOUND_DENIED, 0, 0);
         *event = 0;
         return 1;
     }
+
     *event = GAME_CROSS;
+
     return 1;
 }
 
@@ -957,23 +1087,33 @@ static int room_start(int mgr, int* event) {
  * top popup, the current screen's index and its focused widget), to walk the lobby's menus. */
 static int screen_log_on(void) {
     static int on = -1;
+
+    /* Read once, on the first call. */
     if (on < 0) {
         const char* env = openrac_env_string("OPENRAC_RAC3_MP_SCREENS");
+
         on = env != NULL && *env != 0 && *env != '0';
     }
+
     return on;
 }
 
+/* Writes the screen stack of `mgr` to stderr when it changed, while the log is on. */
 static void screen_log(int mgr) {
     static char last[160];
+
+    /* The log off: nothing to write. */
     if (!screen_log_on()) {
         return;
     }
+
     const int32_t current = GREF(int32_t, (gaddr)mgr + MGR_CURRENT);
     const int32_t popup = GREF(int32_t, (gaddr)mgr + MGR_POPUP);
     const int32_t top = popup > current ? popup : current;
     char line[160];
     int n = snprintf(line, sizeof line, "current %d popup %d ids", current, popup);
+
+    /* The id of each screen up to the top one, sixteen at most, while the line has room. */
     for (int32_t i = 0; i <= top && i < 16 && n < (int)sizeof line - 8; i++) {
         n += snprintf(
             line + n,
@@ -982,34 +1122,47 @@ static void screen_log(int mgr) {
             GREF(int32_t, (gaddr)mgr + MGR_IDS + 4u * (gaddr)i)
         );
     }
+
+    /* The current screen's focused widget, while the line has room. */
     if (current >= 0 && n < (int)sizeof line - 16) {
         const gaddr screen = GREF(gaddr, (gaddr)mgr + MGR_SCREENS + 4u * (gaddr)current);
+
+        /* A current screen that is set. */
         if (screen != 0) {
             snprintf(
                 line + n, sizeof line - (size_t)n, " focus %d", GREF(int32_t, screen + SCREEN_FOCUS)
             );
         }
     }
+
+    /* Only a stack that changed is logged. */
     if (strcmp(line, last) != 0) {
         memcpy(last, line, sizeof last);
-        fprintf(stderr, "[info] rac3: mp screens: %s\n", line);
+        rac3_mp_log("[info] rac3: mp screens: %s\n", line);
     }
 }
 
 /* The menu event read (L39_00686138): the native screen's, while it has the cursor. */
 int mp_func_L39_00686138(int mgr, int pad) {
     int event = mp_func_L39_00686138__game(mgr, pad);
+
+    /* Each event the game read goes to the screen log while it is on. */
     if (event != 0 && screen_log_on()) {
-        fprintf(stderr, "[info] rac3: mp screens: event %d\n", event);
+        rac3_mp_log("[info] rac3: mp screens: event %d\n", event);
     }
+
+    /* The host's START, or Up to it, replaces the game's event. */
     if ((gaddr)pad == GREF(gaddr, ACTIVE_PAD) && room_start(mgr, &event)) {
         return event;
     }
+
     /* Circle on the staging screen is the room's READY (the pad filter takes it first; a press it
      * did not see, the game's own READY would read from the pad's pressed bits, pad +0x1C4). */
     if ((gaddr)pad == GREF(gaddr, ACTIVE_PAD) && (g_ui == NULL || !openrac_mp_ui_modal(g_ui))) {
         const int32_t current = GREF(int32_t, (gaddr)mgr + MGR_CURRENT);
         const gaddr pressed = (gaddr)pad + PAD_PRESSED;
+
+        /* A Circle on the staging screen that the room took is cleared from the pad. */
         if ((event == GAME_CIRCLE || (GREF(uint32_t, pressed) & PAD_CIRCLE) != 0) && current >= 0
             && GREF(int32_t, (gaddr)mgr + MGR_IDS + 4u * (gaddr)current) == SCREEN_STAGING
             && rac3_room_toggle_ready()) {
@@ -1017,11 +1170,14 @@ int mp_func_L39_00686138(int mgr, int pad) {
             return 0;
         }
     }
+
     /* The game's own events for another pad, under a game popup, or with no native screen up. */
     if (g_ui == NULL || g_hidden || (gaddr)pad != GREF(gaddr, ACTIVE_PAD)) {
         return event;
     }
+
     const int modal = openrac_mp_ui_modal(g_ui);
+
     /* Down from the staging room's START comes into the native player list, whose game widgets
      * are hidden: the game's cursor goes to the first name and the native one to its top row. */
     if (!modal && g_bound == SCREEN_STAGING && event == GAME_DOWN
@@ -1031,33 +1187,44 @@ int mp_func_L39_00686138(int mgr, int pad) {
         mp_func_L39_00688340(SOUND_MOVE, 0, 0);
         return 0;
     }
+
     /* A modal screen takes every event; else only a native screen with the cursor reads them. */
     if (!modal && (g_bound < 0 || !native_focused())) {
         return event;
     }
+
     const int mapped = native_event(event);
+
     /* An event the native screens do not read: the game's, unless a modal screen is up. */
     if (mapped == OPENRAC_MP_UI_NONE) {
         return modal ? 0 : event;
     }
+
     openrac_mp_ui_skin s = skin();
     openrac_mp_ui_outcome out;
+
     openrac_mp_ui_event(g_ui, &s, mapped, &out);
+
     /* An event the native screen did not use goes on to the game, never past a modal screen. */
     if (!out.consumed && !modal) {
         return event;
     }
+
     /* The room's own actions, then the game's: its cursor moved, then Cross for the game. */
     if (room_action(&out)) {
         return 0;
     }
+
+    /* Any other game action the native screen chose goes to the game's cursor. */
     if (out.action == OPENRAC_MP_UI_ACTION_GAME) {
         return game_action(&out);
     }
+
     /* A server's action goes to the server. */
     if (out.action == OPENRAC_MP_UI_ACTION_SERVER) {
         rac3_mp_net_ui_action(out.target, out.value);
     }
+
     return 0;
 }
 
@@ -1067,22 +1234,28 @@ int mp_func_L39_00686138(int mgr, int pad) {
  * room's: every joiner of every slot ready. */
 int mp_func_L39_006C30A0(int screen_object) {
     const int result = mp_func_L39_006C30A0__game(screen_object);
+
+    /* Only the host's room enables START; without a room the game's own check stands. */
     if (GREF(gaddr, GAME_SETTINGS) == 0 || !rac3_room_is_host()) {
         return result;
     }
+
     const int ready = rac3_room_ready_count(), count = rac3_room_count();
+
     GREF(uint8_t, (gaddr)screen_object + 0x2A8u) = ready == count;
     static int last = -1;
+
+    /* The count is logged only when it changes. */
     if (ready != last) {
         last = ready;
-        fprintf(
-            stderr,
+        rac3_mp_log(
             "[info] rac3: room: %d ready of %d players: START %s\n",
             ready,
             count,
             ready == count ? "enabled" : "greyed"
         );
     }
+
     return result;
 }
 
@@ -1094,32 +1267,46 @@ static void keyboard_typing(int mgr) {
     const int32_t current = GREF(int32_t, (gaddr)mgr + MGR_CURRENT);
     const int32_t popup = GREF(int32_t, (gaddr)mgr + MGR_POPUP);
     const int32_t top = popup > current ? popup : current;
+
     const int up =
         top >= 0 && GREF(int32_t, (gaddr)mgr + MGR_IDS + 4u * (gaddr)top) == SCREEN_KEYBOARD;
+
+    /* The keyboard is not the top screen: typing ends. */
     if (!up) {
+        /* Typing was on: the host's text input is turned off. */
         if (typing) {
             typing = 0;
             openrac_game_text_input(0);
         }
+
         return;
     }
+
     typing = 1;
     openrac_game_text_input(1);
     uint32_t codes[KEYBOARD_KEYS_MAX];
     int count = 0;
+
     /* Each code the on-screen keyboard reads; a character past Latin-1, or another control
      * character, it has no key for. */
     while (count < KEYBOARD_KEYS_MAX) {
         uint32_t code;
+
+        /* Nothing more typed this frame. */
         if (openrac_game_text_take(&code, 1) != 1) {
             break;
         }
+
+        /* Printable Latin-1, backspace, tab, return and escape: the keys the keyboard has. */
         if ((code >= 0x20u && code <= 0xFFu && code != 0x7Fu) || code == 8u || code == 9u
             || code == 10u || code == 0x1Bu) {
             codes[count++] = code;
         }
     }
+
     GREF(int32_t, KEYBOARD_KEYS) = count;
+
+    /* Each key word, the unused ones cleared. */
     for (int i = 0; i < KEYBOARD_KEYS_MAX; i++) {
         GREF(uint32_t, KEYBOARD_KEYS + 4u + 4u * (gaddr)i) = i < count ? codes[i] : 0u;
     }
@@ -1135,25 +1322,32 @@ int mp_func_L39_006862D0(int mgr) {
             now >= 0 && GREF(int32_t, (gaddr)mgr + MGR_IDS + 4u * (gaddr)now) == SCREEN_STAGING;
     }
     const int result = mp_func_L39_006862D0__game(mgr);
+
     screen_log(mgr);
+
     /* Without memory there are no native screens; the game's run as ever. */
     if (!make_ui()) {
         return result;
     }
+
     const int32_t current = GREF(int32_t, (gaddr)mgr + MGR_CURRENT);
     const int32_t popup = GREF(int32_t, (gaddr)mgr + MGR_POPUP);
     const int id = current >= 0 ? GREF(int32_t, (gaddr)mgr + MGR_IDS + 4u * (gaddr)current) : -1;
+
     const gaddr screen =
         current >= 0 ? GREF(gaddr, (gaddr)mgr + MGR_SCREENS + 4u * (gaddr)current) : 0;
     g_hidden = popup > current;
+
     /* The game changed screens: the native one follows. */
     if (id != g_bound || screen != g_screen) {
         open_for(id, screen);
     }
+
     /* No native screen over this one. */
     if (g_bound < 0) {
         return result;
     }
+
     /* Each bound screen reads its own rows. */
     if (g_bound == SCREEN_RESULTS) {
         fill_scores();
@@ -1163,6 +1357,7 @@ int mp_func_L39_006862D0(int mgr) {
     } else {
         fill_games(g_screen);
     }
+
     return result;
 }
 
@@ -1173,14 +1368,17 @@ int mp_func_L39_00686768(int mgr) {
     if (g_ui == NULL || g_bound < 0 || g_hidden) {
         return mp_func_L39_00686768__game(mgr);
     }
+
     gaddr widgets[HIDDEN_MAX];
     int32_t saved[HIDDEN_MAX];
     const int count = hide_replaced(widgets, saved);
     const int result = mp_func_L39_00686768__game(mgr);
+
     /* Their modes back, before the next update reads them. */
     for (int n = 0; n < count; n++) {
         GREF(int32_t, widgets[n] + WIDGET_MODE) = saved[n];
     }
+
     return result;
 }
 
@@ -1192,15 +1390,18 @@ int mp_func_L39_005D69C0(int a0) {
     if (g_ui != NULL && (g_bound >= 0 || openrac_mp_ui_modal(g_ui)) && !g_hidden
         && GREF(gaddr, SCREEN_MANAGER) != 0) {
         openrac_mp_ui_skin s = skin();
+
         openrac_mp_ui_set_active(g_ui, native_focused());
         g_text_pass = 0;
         openrac_mp_ui_draw(g_ui, &s);
         const int result = mp_func_L39_005D69C0__game(a0);
+
         g_text_pass = 1;
         openrac_mp_ui_draw(g_ui, &s);
         g_frame++;
         return result;
     }
+
     return mp_func_L39_005D69C0__game(a0);
 }
 
@@ -1211,32 +1412,42 @@ int mp_func_L39_005D69C0(int a0) {
  * list; with it, the staging room went back to the game's eight rows, without READY's status line
  * or the player's dialog). */
 int rac3_mp_ui_describe(const char* json, size_t size) {
+    /* No interface to describe into. */
     if (!make_ui()) {
         return 0;
     }
     /* Read alone first: a refused description keeps the one in force, and whether the server has
      * a scoreboard of its own is the server's description's alone. */
     openrac_mp_ui* alone = openrac_mp_ui_create();
+
+    /* A description that cannot be read is refused. */
     if (alone == NULL || !openrac_mp_ui_describe(alone, json, size)) {
         openrac_mp_ui_destroy(alone);
         return 0;
     }
+
     const int scores =
         openrac_mp_ui_open(alone, "scoreboard", 0.0f, 0.0f, 1.0f, 1.0f, OPENRAC_MP_UI_OVERLAY);
     openrac_mp_ui_destroy(alone);
+
     /* A new server's description replaces the last server's whole: the vanilla one comes back
      * under it. */
     if (!g_vanilla) {
         static char vanilla[VANILLA_BYTES];
         const size_t length = build_vanilla(vanilla, sizeof vanilla);
+
         g_vanilla = openrac_mp_ui_describe(g_ui, vanilla, length);
     }
+
+    /* A description the interface refuses over the vanilla one is refused. */
     if (!openrac_mp_ui_describe_over(g_ui, json, size)) {
         return 0;
     }
+
     g_server_scores = scores;
     g_bound = -1;
     g_vanilla = 0;
+
     return 1;
 }
 
@@ -1255,21 +1466,30 @@ static const char LATIN1_LETTERS[] =
 static void printable_text(const char* text, char* out, size_t size) {
     size_t n = 0;
     const unsigned char* p = (const unsigned char*)text;
+
+    /* Each byte of the text, while `out` has room. */
     while (*p != 0 && n + 1 < size) {
         const unsigned c = *p++;
+
+        /* ASCII: as it is, a control character a space. */
         if (c < 0x80) {
             out[n++] = (c >= 0x10 && c != 0x7F) ? (char)c : ' ';
             continue;
         }
+
         /* A sequence's lead byte: the character it starts. Its continuation bytes go with it. */
         if (c < 0xC0) {
             continue;
         }
+
         out[n++] = c == 0xC3 && (*p & 0xC0) == 0x80 ? LATIN1_LETTERS[*p & 0x3F] : '?';
+
+        /* The character's continuation bytes are passed over. */
         while ((*p & 0xC0) == 0x80) {
             p++;
         }
     }
+
     out[n] = 0;
 }
 
@@ -1277,10 +1497,14 @@ static void printable_text(const char* text, char* out, size_t size) {
  * what the game's font prints, into `out`. Returns 0 past the last; an empty one is "". */
 int rac3_mp_ui_news(int n, char* out, size_t size) {
     const char* text = g_ui != NULL && !g_vanilla ? openrac_mp_ui_text(g_ui, n) : NULL;
+
+    /* Past the last text, or the vanilla screens: no more texts. */
     if (text == NULL) {
         return 0;
     }
+
     printable_text(text, out, size);
+
     return 1;
 }
 
@@ -1289,6 +1513,7 @@ void rac3_mp_ui_notice(const char* text) {
     /* Without the context there are no native screens to show it on; the log has it. */
     if (make_ui()) {
         char printable[512];
+
         printable_text(text, printable, sizeof printable);
         openrac_mp_ui_notice(g_ui, printable);
     }

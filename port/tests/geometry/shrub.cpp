@@ -10,6 +10,7 @@
 
 #include "assets/geometry/shrub.h"
 
+#include <array>
 #include <cmath>
 #include <cstring>
 
@@ -21,8 +22,19 @@ using namespace openrac::assets::rac1;
 
 namespace {
 
+// Returns the bytes of `v`, padding included, to compare two records as memcmp does.
+template <typename T>
+std::array<u8, sizeof(T)> bytes_of(const T& v) {
+    std::array<u8, sizeof(T)> out{};
+
+    std::memcpy(out.data(), &v, sizeof(T));
+    return out;
+}
+
+// Returns whether `f` throws an AssetError.
 template <typename F>
 bool throws(F&& f) {
+    // Only an AssetError counts; anything else is a failure of the test itself.
     try {
         f();
     } catch (const AssetError&) {
@@ -32,6 +44,7 @@ bool throws(F&& f) {
     return false;
 }
 
+// Appends the bytes of `value` to `v`.
 template <typename T>
 void append(std::vector<u8>& v, const T& value) {
     const auto* p = reinterpret_cast<const u8*>(&value);
@@ -39,12 +52,15 @@ void append(std::vector<u8>& v, const T& value) {
     v.insert(v.end(), p, p + sizeof(T));
 }
 
+// Appends each of the words `ws` to `v`.
 void words(std::vector<u8>& v, std::initializer_list<u32> ws) {
+    // One four-byte word at a time.
     for (const u32 w : ws) {
         append(v, w);
     }
 }
 
+// Returns a GIF tag of `nloop` loops of primitive `prim`, its end bit `eop`, drawn at `slot`.
 ShrubGifTag tag(u32 nloop, bool eop, u64 prim, s32 slot) {
     return {
         u64{nloop} | u64{eop} << 15 | u64{1} << 46 | prim << 47 | u64{3} << 60,
@@ -53,6 +69,7 @@ ShrubGifTag tag(u32 nloop, bool eop, u64 prim, s32 slot) {
     };
 }
 
+// Returns an ad-gif block whose TEX1 carries `slot` and whose TEX0 carries texture `tex`.
 ShrubAdGifs adgif(s32 slot, s32 tex) {
     ShrubAdGifs a;
 
@@ -86,22 +103,26 @@ std::vector<u8> packet(
         }
     );
 
+    // The GIF tags, then the ad-gif blocks, after the header.
     for (const auto& t : tags) {
         append(v, t);
     }
 
+    // The ad-gif blocks.
     for (const auto& a : ads) {
         append(v, a);
     }
 
     words(v, {0x0500'0000, 0x6d00'8000 | n << 16 | static_cast<u32>(vo)});
 
+    // Part 1 of each vertex: its index, a fixed position and its slot.
     for (std::size_t i = 0; i < verts.size(); ++i) {
         append(v, ShrubVertexPart1{static_cast<s16>(i), 10, 20, verts[i].first});
     }
 
     words(v, {0x0500'0000, 0x6d00'8000 | n << 16 | (static_cast<u32>(vo) + n)});
 
+    // Part 2 of each vertex: fixed texture coordinates and its normal and stop bit.
     for (std::size_t i = 0; i < verts.size(); ++i) {
         append(
             v,
@@ -112,15 +133,18 @@ std::vector<u8> packet(
     return v;
 }
 
+// Returns a class with `packets` and, when `billboard` is set, a billboard block and 24 normals.
 std::vector<u8> class_blob(const std::vector<std::vector<u8>>& packets, bool billboard) {
     std::vector<ShrubPacketEntry> table;
     std::vector<u8> data;
     const std::size_t first = 0x40 + 8 * packets.size();
 
+    // Each packet goes in the table and the data, padded to 16 bytes.
     for (const auto& p : packets) {
         table.push_back({static_cast<s32>(first + data.size()), static_cast<s32>(p.size())});
         data.insert(data.end(), p.begin(), p.end());
 
+        // Zero bytes until the next packet starts on a quadword.
         while (data.size() % 16 != 0) {
             data.push_back(0);
         }
@@ -139,12 +163,14 @@ std::vector<u8> class_blob(const std::vector<std::vector<u8>>& packets, bool bil
 
     append(b, h);
 
+    // The packet table, after the header.
     for (const auto& e : table) {
         append(b, e);
     }
 
     b.insert(b.end(), data.begin(), data.end());
 
+    // A billboard class has its block between the packets and the normals.
     if (billboard) {
         ShrubBillboard bill;
 
@@ -155,6 +181,7 @@ std::vector<u8> class_blob(const std::vector<std::vector<u8>>& packets, bool bil
         append(b, bill);
     }
 
+    // 24 normals, the i-th with x = i.
     for (s16 i = 0; i < 24; ++i) {
         append(b, std::array<s16, 4>{i, 0, 0, 0});
     }
@@ -172,6 +199,7 @@ std::vector<u8> sample() {
     return packet({tag(3, false, 4, 5), tag(4, true, 4, 15)}, {adgif(0, 2)}, verts);
 }
 
+// Checks the normals, the billboard, the vertices, the draws and triangles of the sample.
 void walker() {
     const ShrubClass sc = parse_shrub_class(class_blob({sample()}, true));
 
@@ -193,13 +221,18 @@ void walker() {
     ));
 }
 
+// Checks which stop bits end the vertex loop, and the ones the walker refuses.
 void stop_bits() {
     std::vector<Vert> base;
 
+    base.reserve(6);
+
+    // Six vertices three slots apart.
     for (s16 i = 0; i < 6; ++i) {
         base.emplace_back(static_cast<s16>(6 + 3 * i), 0);
     }
 
+    // Reads one packet of the vertices `v` with no texture set; called by the checks below.
     auto run = [&](const std::vector<Vert>& v) {
         s32 texture = -1;
         return read_shrub_packet(
@@ -223,9 +256,13 @@ void stop_bits() {
     CHECK(throws([&] { run(v); }));
 }
 
+// Checks that a packet keeps the texture the one before it set, and needs one.
 void texture_state() {
     std::vector<Vert> verts;
 
+    verts.reserve(6);
+
+    // Six vertices, the stop bit on the third.
     for (s16 i = 0; i < 6; ++i) {
         verts.emplace_back(static_cast<s16>(1 + 3 * i), i == 2 ? 0x8000 : 0);
     }
@@ -240,6 +277,7 @@ void texture_state() {
     CHECK(throws([&] { parse_shrub_class(class_blob({p2}, false)); }));
 }
 
+// Checks the packets the reader refuses, and that tables at another address are fine.
 void malformed() {
     s32 texture = -1;
 
@@ -286,10 +324,11 @@ void malformed() {
     std::vector<u8> bad = sample();
     const s32 fifty = 50;
 
-    std::memcpy(bad.data() + 4 * 4 + 12, &fifty, 4);
+    std::memcpy(bad.data() + std::size_t{4} * 4 + 12, &fifty, 4);
     CHECK(throws([&] { read_shrub_packet(bad, ShrubPacketEntry{}, texture); }));
 }
 
+// Checks that a shrub's ad-gif gives the same GS registers as a tfrag's.
 void ad_gif_rule() {
     const CoreTextureEntry e{0x1000, 128, 64, 4, 231, 2879, 2878};
 
@@ -297,6 +336,7 @@ void ad_gif_rule() {
         {{-110, 4, 0, 0}, {-142, 4, 0, 1}, {-126, 2, 1, 1}}
     };
 
+    // Each LOD K, its high word and the clamp modes.
     for (const auto& [k, hi, wms, wmt] : cases) {
         ShrubAdGifs s;
 
@@ -320,6 +360,7 @@ void ad_gif_rule() {
     }
 }
 
+// Checks the billboard's GS registers, its size, its corners from two views, and a spill bit.
 void billboards() {
     const CoreBillboardInfo info{32, 32, 3, 3061, 3065, 3069, 3070, 0};
     ShrubBillboard b;
@@ -370,6 +411,7 @@ void billboards() {
     CHECK(packed_column_lengths(m) == 0x10000);
 }
 
+// Checks the fade between the shrub and its billboard at several distances.
 void fading() {
     CHECK((shrub_fade(10, 32, std::nullopt) == ShrubFade{0x80, std::nullopt}));
     CHECK((shrub_fade(28, 32, std::nullopt) == ShrubFade{64, std::nullopt}));
@@ -380,6 +422,7 @@ void fading() {
     CHECK((shrub_fade(1, 24, 0) == ShrubFade{std::nullopt, 0x80}));
 }
 
+// Checks the sway table, the wind's reach and its fall with distance.
 void sway() {
     // The table is a negated sine.
     CHECK(sway_table(0) == 0 && sway_table(20) == -59 && sway_table(64) == -127);
@@ -398,6 +441,7 @@ void sway() {
     CHECK(far && s && std::abs((*far)[0] - (*s)[0] * 0.5f) < 1e-4f);
 }
 
+// Checks an instance's matrix, colour, light sets, and the instances read from a gameplay file.
 void instances() {
     ShrubInstance inst;
 
@@ -423,7 +467,7 @@ void instances() {
     CHECK((parse_shrub_class_list(gp) == std::vector<s32>{3}));
     const auto got = parse_shrub_instances(gp);
 
-    CHECK(got.size() == 1 && std::memcmp(&got[0], &inst, sizeof inst) == 0);
+    CHECK(got.size() == 1 && bytes_of(got[0]) == bytes_of(inst));
 }
 
 // The tests below pin today's behaviour of the shrub VIF replay and read_shrub_packet before a
@@ -565,6 +609,7 @@ void test_a_partly_overwritten_vertex_is_refused() {
 
 }  // namespace
 
+// Runs each group of checks.
 int main() {
     walker();
     stop_bits();

@@ -160,6 +160,14 @@ openrac_add_test(mod_play_queries INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/i
 # The built-in editor runtime's sums (game/rac1/editor_runtime): cutscene timeline and behaviour presets.
 openrac_add_test(editor_runtime_timeline INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}/game/rac1/editor_runtime")
 openrac_add_test(editor_runtime_presets INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}/game/rac1/editor_runtime")
+# The built-in editor runtime's cutscene player and behaviours, loaded against a host table of the
+# test's own (pins their calls for the refactor).
+openrac_add_test(editor_runtime_cutscenes
+                 SOURCES tests/editor_runtime_cutscenes_test.cpp game/rac1/editor_runtime/cutscenes.cpp
+                         game/rac1/editor_runtime/behaviours.cpp
+                         game/rac1/editor_runtime/editor_runtime.cpp
+                 INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}/game/rac1/editor_runtime"
+                          "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/include")
 openrac_add_test(log LIBS openrac_common)
 if(WIN32 AND CMAKE_BUILD_TYPE MATCHES "^(Debug|RelWithDebInfo)$")
   openrac_add_test(crash_symbols LIBS openrac_common)
@@ -660,13 +668,17 @@ openrac_add_c_test(rac2_save INCLUDES game/rac2/host
 # Up Your Arsenal's saves as the play calls read them, on a slot the game wrote.
 openrac_add_c_test(rac3_save INCLUDES game/rac3-pal/host
   DEFINITIONS "RAC3_SAVE_FIXTURE=\"${PROJECT_SOURCE_DIR}/../launcher/core/tests/fixtures/rac3/save-empty.bin\"")
+# Up Your Arsenal's online lines in the port's log: whole lines, warnings apart, the long ones in
+# pieces.
+openrac_add_c_test(rac3_mp_log SOURCES tests/rac3_mp_log_test.c game/rac3-pal/host/mp_log.c
+  INCLUDES game/common/include runtime/include game/rac3-pal/host)
 # Up Your Arsenal's multiplayer images as each copy of SendImage hands them over, let go with the
 # executable, and its 2D screen from the frame block a split-screen view does not move.
 openrac_add_c_test(rac3_mp_images NO_STRICT_ALIASING
   INCLUDES game/common/include runtime/include game/rac3-pal/host)
 # Up Your Arsenal's alpha-fail masks through the levels' host C (render.c, textures.c,
 # effect_state.c) on a synthetic level: native, or the older call when OPENRAC_UI_SKIP names
-# rac3_effect_masks.
+# rac3_effect_masks. Also the mobys MobyProc's world pass finds hidden.
 openrac_add_c_test(rac3_effect_masks NO_STRICT_ALIASING MATH
   SOURCES tests/rac3_effect_masks_test.c game/rac3-pal/host/render.c game/rac3-pal/host/textures.c
           game/rac3-pal/host/effect_state.c

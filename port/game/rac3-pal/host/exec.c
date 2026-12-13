@@ -53,8 +53,10 @@ jmp_buf* rac3_exec_jump(void) {
     return &exec_jump;
 }
 
+/* Reads the 32-bit word at `p`, which may be unaligned. */
 static uint32_t word_at(const uint8_t* p) {
     uint32_t v;
+
     memcpy(&v, p, sizeof v);
     return v;
 }
@@ -66,29 +68,46 @@ static uint32_t word_at(const uint8_t* p) {
 uint32_t rac3_exec_load_program(const char* file) {
     char path[160];
     uint32_t entry = 0, at = 0;
+
     snprintf(path, sizeof path, "programs/%s.records", file);
     const uint64_t length = openrac_disc_file_size(path);
+
     uint8_t* image =
         length <= 0x02000000u ? (uint8_t*)malloc(length > 0 ? (size_t)length : 1) : NULL;
+
+    /* The records file comes from setting the game up; without it no program can start. */
     if (image == NULL || !openrac_disc_read_file(path, image, length)) {
         fprintf(stderr, "rac3: %s is not among the disc's files: set the game up again\n", path);
         free(image);
         return 0;
     }
+
     const uint32_t size = (uint32_t)length;
+
+    /* Each record is a 16-byte head and its bytes; the walk stops where a whole head no longer
+     * fits. */
     while (size >= 16u && at <= size - 16u) {
         const uint32_t address = word_at(image + at), bytes = word_at(image + at + 4),
                        kind = word_at(image + at + 8);
+
+        /* A record whose bytes run past the file's end is cut short, so the walk ends there. */
         if (bytes > size - at - 16) {
             break;
         }
+
         entry = word_at(image + at + 12);
+
+        /* Only code, data and zeros that fit in the 32 MB of main memory are copied; other kinds
+         * load nowhere. */
         if ((kind == 1u || kind == 8u) && address + bytes <= 0x02000000u) {
             memcpy(G(address), image + at + 16, bytes);
         }
+
         at += 16 + bytes;
     }
+
     free(image);
+
     return size >= 16u ? entry : 0;
 }
 
@@ -97,25 +116,38 @@ uint32_t rac3_exec_load_program(const char* file) {
 void rac3_exec_write_arguments(gaddr block) {
     const int argc = exec_path[0] != '\0' ? exec_argc + 1 : 0;
     gaddr strings = block + 4u + 4u * (gaddr)argc;
+
     memcpy(G(block), &argc, sizeof argc);
+
+    /* Each argv entry points at its string, which is copied after the pointers on a 4-byte
+     * boundary. */
     for (int k = 0; k < argc; ++k) {
         const char* s = k == 0 ? exec_path : exec_argv[k - 1];
         const size_t n = strlen(s) + 1;
+
         memcpy(G(block + 4u + 4u * (gaddr)k), &strings, sizeof strings);
         memcpy(G(strings), s, n);
         strings = (gaddr)((strings + n + 3u) & ~3u);
     }
 }
 
+/* Copies the game's string at `at` into `out`, cut to `size` and always ended; an address outside
+ * memory gives "". */
 static void copy_string(char* out, size_t size, gaddr at) {
     size_t k = 0;
+
+    /* A null or out-of-memory pointer gives an empty string rather than a read outside the game's
+     * memory. */
     if (at != 0 && at < 0x02000000u) {
         const char* s = (const char*)G(at);
+
+        /* The copy stops at the end of `out`, the end of main memory or the string's end. */
         while (k + 1 < size && at + k < 0x02000000u && s[k] != '\0') {
             out[k] = s[k];
             ++k;
         }
     }
+
     out[k] = '\0';
 }
 
@@ -124,23 +156,35 @@ static void copy_string(char* out, size_t size, gaddr at) {
 void rac3_load_exec(gaddr path, int argc, gaddr argv) {
     copy_string(exec_path, sizeof exec_path, path);
     exec_argc = argc < 0 ? 0 : argc > 8 ? 8 : argc;
+
+    /* Each argument is copied out now, as the program that passed them is about to be
+     * overwritten. */
     for (int k = 0; k < exec_argc; ++k) {
         gaddr arg;
+
         memcpy(&arg, G(argv + 4u * (gaddr)k), sizeof arg);
         copy_string(exec_argv[k], sizeof exec_argv[k], arg);
     }
+
     const char* name = exec_path;
+
+    /* The program's name is what follows the last device, folder or drive separator in its path. */
     for (const char* p = exec_path; *p != '\0'; ++p) {
+        /* Each separator moves the name's start past it. */
         if (*p == '\\' || *p == '/' || *p == ':') {
             name = p + 1;
         }
     }
+
     int next = -1;
+
+    /* Only the game's own two executables are started; the boot file is named by the release. */
     if (strncmp(name, "I5BOOTN.ELF", 11) == 0) {
         next = RAC3_EXEC_MULTIPLAYER;
     } else if (strncmp(name, RAC3_BOOT_FILE, 11) == 0) {
         next = RAC3_EXEC_BOOT;
     }
+
     fprintf(
         stderr,
         "[info] rac3: LoadExecPS2(\"%s\", %d)%s%s%s\n",
@@ -150,12 +194,15 @@ void rac3_load_exec(gaddr path, int argc, gaddr argv) {
         exec_argc > 0 ? exec_argv[exec_argc - 1] : "",
         exec_argc > 0 ? "\"" : ""
     );
+
+    /* A program the port does not run, or a jump with nothing armed, leaves the caller running. */
     if (next < 0 || !exec_armed) {
         /* Another program of the disc (the Sly 2 demo, the network settings): not part of the
          * port, which goes on in the program that asked (as before LoadExecPS2 was answered). */
         fprintf(stderr, "[info] rac3: %s is not one of the game's programs: not started\n", name);
         return;
     }
+
     running = next;
     longjmp(exec_jump, 1);
 }

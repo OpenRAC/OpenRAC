@@ -20,10 +20,15 @@
 /* One player of the room, by DME client index (the server's stable slot). */
 typedef struct {
     int present; /* in the party */
+    /* The member's session on the server. */
     int32_t session;
+    /* The player's name, as the game keeps it. */
     char name[RAC3_ROOM_NAME];
+    /* The player's clan tag. */
     char clan[RAC3_ROOM_CLAN];
+    /* The player's team (from 0) and skin, its own choices. */
     int16_t team, skin;
+    /* 1 while the player is READY. */
     uint8_t ready;
 } rac3_room_player;
 
@@ -38,7 +43,9 @@ enum {
 
 /* One row of the match's results, for the scoreboard. */
 typedef struct {
+    /* The player's name, at most 32 characters. */
     char name[33];
+    /* The team, the kills, deaths and suicides, and the score: kills less suicides. */
     int team, kills, deaths, suicides, score;
 } rac3_room_result;
 
@@ -59,6 +66,7 @@ void rac3_room_frame(void);
 int rac3_room_toggle_ready(void);
 /* This console's player's team and skin. */
 void rac3_room_set_team(int team);
+/* Asks the room for this console's player's skin. */
 void rac3_room_set_skin(int skin);
 /* The host's START: 1 when every joiner is ready (the settings are written for the match, the
  * game's own START runs next), 0 when it is refused. */
@@ -66,23 +74,31 @@ int rac3_room_start(void);
 
 /* ---- What the screens show (mp_ui.c) ---- */
 
+/* Returns the room's phase (RAC3_ROOM_NONE when there is no room). */
 int rac3_room_phase(void);
 /* The room's size, how many are in it, and how many of the joiners are ready (the host counted). */
 int rac3_room_width(void);
+/* Returns how many slots hold a player. */
 int rac3_room_count(void);
+/* Returns how many players are ready, the host counted. */
 int rac3_room_ready_count(void);
+/* Returns 1 when this console hosts the room. */
 int rac3_room_is_host(void);
+/* Returns 1 when the mode plays in teams. */
 int rac3_room_team_play(void);
 /* The seconds left of the START countdown, -1 when none runs. */
 int rac3_room_countdown(void);
 /* The DME client in slot `slot` (-1 empty), and the player of client `client` (NULL none). */
 int rac3_room_slot_client(int slot);
+/* Returns the player of client `client`, NULL when there is none. */
 const rac3_room_player* rac3_room_player_of(int client);
 /* This console's DME client, -1 outside a room. */
 int rac3_room_my_client(void);
 /* The results the map left, captured as the results screen opens: count, then each row. */
 void rac3_room_capture_results(void);
+/* Returns the count of captured result rows. */
 int rac3_room_result_count(void);
+/* Returns result row `n`, NULL past the last. */
 const rac3_room_result* rac3_room_result_at(int n);
 
 /* ---- The game's staging helpers, answered from the room (mp/libraries.tsv) ---- */

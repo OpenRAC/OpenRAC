@@ -30,10 +30,10 @@ typedef struct {
 
 /* The watch: the point and squared radius (0: off), and what queries saw since it was set. */
 typedef struct {
-    float point[3], rr;
-    uint32_t calls, hits; /* every query */
-    uint32_t count;       /* the notes kept, the first so many near the point */
-    OpenracCollNote notes[16];
+    float point[3], rr;        /* the watched point and its squared radius */
+    uint32_t calls, hits;      /* every query */
+    uint32_t count;            /* the notes kept, the first so many near the point */
+    OpenracCollNote notes[16]; /* the queries that started near the point */
 } OpenracCollWatch;
 
 #ifdef __cplusplus

@@ -14,15 +14,26 @@
       "refs": ["port/game/rac3-pal/host/render.c"]
     },
     {
+      "id": "wide-nanotech-orbs",
+      "kind": "fix",
+      "group": "widescreen",
+      "name": "Crate orbs",
+      "discs": ["pal", "ntsc"],
+      "original": "The glowing orb on a nanotech crate draws itself only while its centre is inside the game's 4:3 view.",
+      "port": "The orb's view test runs against the wider picture, as Going Commando's. Off, it runs against the 4:3 view, and orbs near the sides are missing.",
+      "setting": {"key": "fix_wide_nanotech_orbs", "default": true},
+      "refs": ["port/game/rac3-pal/host/wide_view.c"]
+    },
+    {
       "id": "wide-liquids",
       "kind": "fix",
       "group": "widescreen",
       "name": "Scenery at the sides",
       "discs": ["pal", "ntsc"],
-      "original": "The draw callbacks cull what they send against the 4:3 view.",
-      "port": "Each draw callback list runs with the view tests opened as far as the picture is wider. Off, they run against the 4:3 view, and what they draw is missing near the sides.",
+      "original": "The draw callbacks cull what they send against the 4:3 view, and the open water (Florana's rivers and eleven more levels) lays its grid across the 4:3 view only.",
+      "port": "Each draw callback list runs with the view tests opened as far as the picture is wider, and the open water's grid spans the wider picture. Off, they run against the 4:3 view: what they draw is missing near the sides, and the water ends in straight lines at the 4:3 edges.",
       "setting": {"key": "fix_wide_liquids", "default": true},
-      "refs": ["port/game/rac3-pal/host/wide_view.c"]
+      "refs": ["port/game/rac3-pal/host/wide_view.c", "port/game/rac3-pal/host/water_plane.c"]
     },
     {
       "id": "mp-input-delay",
@@ -45,6 +56,17 @@
       "port": "The camera takes steps three times as large, so a turn reaches the stick's speed in 5, 4 and 7 ticks; the speeds themselves and the stop are the game's. Off, the game's ease-in.",
       "setting": {"key": "fix_mp_camera_ease", "default": true},
       "refs": ["port/game/rac3-pal/host/mp_fixes.c"]
+    },
+    {
+      "id": "mp-camera-profile",
+      "kind": "fix",
+      "group": "gameplay",
+      "name": "Camera profile",
+      "discs": ["pal", "ntsc"],
+      "original": "A new multiplayer profile starts in third-person mode with the camera's up/down and left/right movement inverted. A camera setting changed in a match's pause menu lasts that match only: the next match takes the profile's again, and only the profile editor changes those.",
+      "port": "A new profile, local or online, starts in lock-strafe mode with up/down and left/right movement normal in every mode. A camera setting changed in a match's pause menu (mode, movement, rotation speed) is written into the player's profile, so the next match keeps it; it reaches the memory card the next time the profile is saved. A guest player's changes last the match. Off, the game's defaults, and the pause menu's changes last the match.",
+      "setting": {"key": "fix_mp_camera_profile", "default": true},
+      "refs": ["port/game/rac3-pal/host/mp_fixes.c", "port/game/rac3-pal/host/mp_net.c"]
     },
     {
       "id": "wide-picture",
