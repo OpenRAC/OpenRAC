@@ -64,6 +64,7 @@ enum class BakeStrategy {
 // Per-level transport and placement configuration, shared with runtime activation.
 struct LevelBakeProfile {
     BakeStrategy strategy = BakeStrategy::Gameplay;  // Gameplay analysis is the normal level path.
+    std::uint32_t dobbo_building_transport_version = 0;
     EnvironmentBakeSettings environment;             // Reflection settings.
     ProbeActivation activation = [] {  // Lighting inputs, with adaptive rays on by default.
         ProbeActivation result;
