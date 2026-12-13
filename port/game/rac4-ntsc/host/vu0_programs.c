@@ -60,7 +60,10 @@ static void vu_fmac(
     float result[4];
     uint32_t mac = 0;
 
+    /* Each of the four lanes (x, y, z, w) is computed on its own and adds its MAC flag bits to
+     * the result. */
     for (int lane = 0; lane < 4; ++lane) {
+        /* A lane the destination mask does not select computes nothing and adds no MAC bits. */
         if (!(mask & (X >> lane))) {
             continue;
         }
@@ -68,6 +71,8 @@ static void vu_fmac(
         const float a = left[lane];
         const float b = right[lane];
 
+        /* Pick the lane arithmetic: ADD, SUB and MUL combine the two inputs, MADD and MSUB add
+         * or subtract their product from ACC. */
         switch (op) {
             case VU_ADD:
                 result[lane] = openrac_ps2_add(a, b);
@@ -89,10 +94,14 @@ static void vu_fmac(
         mac |= openrac_vu0_mac(result[lane], lane);
     }
 
+    /* A destination of 0 means no register is written, so only the MAC flags are updated. */
     if (dest) {
         float* out = dest == ACC ? vu->acc : vu->vf[dest];
 
+        /* Write the result back one lane at a time. */
         for (int lane = 0; lane < 4; ++lane) {
+            /* Only a lane the mask selects is overwritten; the other lanes of the destination
+             * keep their value. */
             if (mask & (X >> lane)) {
                 out[lane] = result[lane];
             }
@@ -118,7 +127,9 @@ static void vu_broadcast(
 static void vu_rotate_lanes(openrac_vu0_state* vu, unsigned dest, unsigned mask, unsigned source) {
     const float* in = source ? vu->vf[source] : vf0;
 
+    /* Each of the four lanes in turn: lane n takes the value of lane n + 1, and w takes x. */
     for (unsigned lane = 0; lane < 4; ++lane) {
+        /* Only a lane the mask selects is written; the others keep their value. */
         if (mask & (X >> lane)) {
             memcpy(&vu->vf[dest][lane], &in[(lane + 1) & 3], sizeof(float));
         }
@@ -139,6 +150,8 @@ static void vu_b58_sincos(openrac_vu0_state* vu) {
     vu_broadcast(vu, ACC, XYZW, 0, vu->i, VU_SUB);
     vu_broadcast(vu, 17, XYZW, 15, 1.0f, VU_MSUB);
 
+    /* Each of the four lanes of vf15 is limited to the range between vf17 and vf16: the smaller
+     * of the angle and vf16, then the larger of that and vf17. */
     for (int lane = 0; lane < 4; ++lane) {
         const float angle = vu->vf[15][lane];
         const float high = vu->vf[16][lane];
@@ -167,6 +180,8 @@ static void vu_b58_sincos(openrac_vu0_state* vu) {
 
 /* 0xB10, shared by the Y and Z paths: left-multiply the three columns. */
 static void vu_b58_apply_columns(openrac_vu0_state* vu) {
+    /* Each of the three columns vf20..vf22 becomes the sum of vf24, vf25 and vf26 weighted by
+     * the column's own x, y and z. */
     for (unsigned column = 20; column <= 22; ++column) {
         vu_broadcast(vu, ACC, XYZW, 24, vu->vf[column][0], VU_MUL);
         vu_broadcast(vu, ACC, XYZW, 25, vu->vf[column][1], VU_MADD);
@@ -192,6 +207,8 @@ void rac4_vu0_object_vectors(void) {
     vu_broadcast(vu, 20, X, 0, 1.0f, VU_ADD);
     vu_broadcast(vu, 21, Y, 0, 1.0f, VU_ADD);
 
+    /* The X rotation runs only for a nonzero X angle. vi11 holds the zero flag of x from the
+     * first ADD. */
     if (!vu->vi[11]) {
         vu->vi[15] = 0xBA8 / 8;
         vu_b58_sincos(vu);
@@ -207,6 +224,8 @@ void rac4_vu0_object_vectors(void) {
     vu_fmac(vu, 25, XYZW, 0, vf0, VU_SUB);
     memset(vu->vf[24], 0, sizeof vu->vf[24]); /* MFIR.xyzw vf24, vi0 */
 
+    /* The Y rotation runs only for a nonzero Y angle. vi12 holds the zero flag of y from the
+     * first ADD. */
     if (!vu->vi[12]) {
         vu_fmac(vu, 26, XYZW, 0, vf0, VU_SUB);
         /* 0xBD8 BAL vi15, 0xC40 links 0xBE8/8; 0xBE0 runs in its delay slot. */
@@ -224,6 +243,8 @@ void rac4_vu0_object_vectors(void) {
     vu_broadcast(vu, 15, X, 0, vu->vf[29][2], VU_ADD);
     vu_rotate_lanes(vu, 26, XYZW, 0);
 
+    /* The Z rotation runs only for a nonzero Z angle. vi13 holds the zero flag of z from the
+     * first ADD. */
     if (!vu->vi[13]) {
         vu_broadcast(vu, 24, XYZW, 0, 0.0f, VU_MUL);
         vu_broadcast(vu, 25, XYZW, 0, 0.0f, VU_MUL);
@@ -259,6 +280,8 @@ void rac4_vu0_quaternion_basis(void) {
     /* OPMULA.xyz vf23, vf23 at D48. ACC.w is untouched. */
     uint32_t mac = 0;
 
+    /* Lane n of ACC is vf23 lane n + 1 times vf23 lane n + 2 (wrapping within x, y, z), and the
+     * MAC bits of each product are collected. */
     for (int lane = 0; lane < 3; ++lane) {
         vu->acc[lane] = openrac_ps2_mul(vu->vf[23][(lane + 1) % 3], vu->vf[23][(lane + 2) % 3]);
         mac |= openrac_vu0_mac(vu->acc[lane], lane);
@@ -313,6 +336,8 @@ void rac4_vu0_arcsine(void) {
     vu->i = openrac_ee_f(0x3FC90DA4u);
     vu->q = q;
 
+    /* vi1 is 0x80 for a negative input. A negative input gives -pi/2 plus vf15.x times the
+     * square root in q, a positive one pi/2 minus it. */
     if (vu->vi[1]) {
         vu_broadcast(vu, ACC, X, 0, vu->i, VU_SUB);
         vu_broadcast(vu, 15, X, 15, q, VU_MADD);
@@ -338,6 +363,8 @@ static int b58_test(void) {
         {0.35f, -0.6f, 0.8f},
     };
 
+    /* Each Euler angle triple is run through the VU0 routine and compared with the matrix built
+     * from sinf and cosf. */
     for (unsigned test = 0; test < sizeof angles / sizeof angles[0]; ++test) {
         const float* a = angles[test];
         const float sx = sinf(a[0]), sy = sinf(a[1]), sz = sinf(a[2]);
@@ -354,8 +381,12 @@ static int b58_test(void) {
         openrac_vu0.vf[29][3] = 9.0f;
         rac4_vu0_object_vectors();
 
+        /* Each column of the expected matrix in turn. */
         for (unsigned column = 0; column < 3; ++column) {
+            /* Each lane of the column, including w, which must be 0. */
             for (unsigned lane = 0; lane < 4; ++lane) {
+                /* The result must match to 0.00002; a NaN result fails too, because the
+                 * comparison is written as a negation. */
                 if (!(fabsf(openrac_vu0.vf[20 + column][lane] - expected[column][lane])
                       <= 0.00002f)) {
                     return 0;
@@ -363,6 +394,7 @@ static int b58_test(void) {
             }
         }
 
+        /* vf23 must end as (0, 0, 0, 1), and vf29 must keep the input angles with w still 9. */
         if (memcmp(openrac_vu0.vf[23], vf0, sizeof vf0)
             || memcmp(openrac_vu0.vf[29], a, sizeof angles[0]) || openrac_vu0.vf[29][3] != 9.0f) {
             return 0;
@@ -381,6 +413,8 @@ static int d28_test(void) {
         {0.5f, -0.5f, 0.5f, 0.5f},
     };
 
+    /* Each quaternion is run through the VU0 routine and compared with the standard rotation
+     * matrix. */
     for (unsigned test = 0; test < sizeof quaternions / sizeof quaternions[0]; ++test) {
         const float* q = quaternions[test];
         const float x = q[0], y = q[1], z = q[2], w = q[3];
@@ -395,14 +429,19 @@ static int d28_test(void) {
         openrac_vu0.vi[6] = 99;
         rac4_vu0_quaternion_basis();
 
+        /* Each row of the expected matrix in turn. */
         for (unsigned row = 0; row < 3; ++row) {
+            /* Each lane of the row, including w, which must be 0. */
             for (unsigned lane = 0; lane < 4; ++lane) {
+                /* The result must match to 0.000002; a NaN result fails too, because the
+                 * comparison is written as a negation. */
                 if (!(fabsf(openrac_vu0.vf[27 + row][lane] - expected[row][lane]) <= 0.000002f)) {
                     return 0;
                 }
             }
         }
 
+        /* The routine must leave the input quaternion in vf15 and vi6 untouched. */
         if (memcmp(openrac_vu0.vf[15], q, sizeof quaternions[0]) || openrac_vu0.vi[6] != 99) {
             return 0;
         }
@@ -414,6 +453,8 @@ static int d28_test(void) {
 static int da0_test(void) {
     static const float inputs[] = {-1, -0.75f, -0.5f, -0.1f, -0.0f, 0, 0.1f, 0.5f, 0.75f, 1};
 
+    /* Each input is run through the VU0 routine and compared with asinf, over both signs and the
+     * full range from -1 to 1. */
     for (unsigned test = 0; test < sizeof inputs / sizeof inputs[0]; ++test) {
         const float x = inputs[test];
 
@@ -423,6 +464,8 @@ static int da0_test(void) {
         openrac_vu0.vf[15][2] = -6.0f;
         rac4_vu0_arcsine();
 
+        /* The result must be within 0.00015 of asinf, the other lanes of vf15 must keep their
+         * input values, w must hold 1 - |x| and vi1 must hold the sign. */
         if (!(fabsf(openrac_vu0.vf[15][0] - asinf(x)) <= 0.00015f) || openrac_vu0.vf[15][1] != 4.0f
             || openrac_vu0.vf[15][2] != -6.0f
             || openrac_vu0.vf[15][3] != openrac_ps2_sub(1.0f, fabsf(x))
@@ -455,6 +498,7 @@ int main(void) {
 
     openrac_guest_base = VirtualAlloc(NULL, OPENRAC_VU0_DATA + 0x1000u, MEM_RESERVE, PAGE_NOACCESS);
 
+    /* Reserve the guest address range so G() addresses resolve, or stop the test. */
     if (!openrac_guest_base) {
         fputs("VU0 self-test could not reserve guest addresses\n", stderr);
         return 1;
@@ -462,12 +506,15 @@ int main(void) {
 
     void* data = VirtualAlloc(G(OPENRAC_VU0_DATA), 0x1000u, MEM_COMMIT, PAGE_READWRITE);
 
+    /* Commit the page that holds the VU0 data area, or stop the test. */
     if (!data) {
         VirtualFree(openrac_guest_base, 0, MEM_RELEASE);
         fputs("VU0 self-test could not commit the data page\n", stderr);
         return 1;
     }
 
+    /* Give each of the 32 registers four distinct bit patterns, including a NaN and a negative
+     * zero, offset by the register number so a swapped register or lane shows up. */
     for (unsigned reg = 0; reg < 32; ++reg) {
         saved[reg][0] = 0x7FC00000u | reg; /* NaN payload */
         saved[reg][1] = 0x80000000u | reg; /* negative zero and subnormals */

@@ -50,13 +50,17 @@ static uint32_t g_vu0_vi27 = 0u;
 static void vu_set_dest(
     openrac_vu0_state* vu, unsigned dest, unsigned mask, const float result[4]
 ) {
+    /* Register 0 is the constant vf0 and is never written, so a destination of 0 only updates
+     * the flags. */
     if (!dest) {
         return;
     }
 
     float* out = (dest == ACC) ? vu->acc : vu->vf[dest];
 
+    /* Write the result back one lane at a time. */
     for (int lane = 0; lane < 4; ++lane) {
+        /* Only a lane the mask selects is overwritten; the other lanes keep their value. */
         if (mask & (X >> lane)) {
             out[lane] = result[lane];
         }
@@ -75,7 +79,10 @@ static void vu_fmac(
     float result[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     uint32_t mac = 0;
 
+    /* Each of the four lanes (x, y, z, w) is computed on its own and adds its MAC flag bits to
+     * the result. */
     for (int lane = 0; lane < 4; ++lane) {
+        /* A lane the destination mask does not select computes nothing and adds no MAC bits. */
         if (!(mask & (X >> lane))) {
             continue;
         }
@@ -83,6 +90,8 @@ static void vu_fmac(
         const float a = left[lane];
         const float b = right[lane];
 
+        /* Pick the lane arithmetic: ADD, SUB and MUL combine the two inputs, MADD and MSUB add
+         * or subtract their product from ACC. */
         switch (op) {
             case VU_ADD:
                 result[lane] = openrac_ps2_add(a, b);
@@ -139,7 +148,10 @@ static void vu_max(openrac_vu0_state* vu, unsigned dest, unsigned mask, unsigned
     const float* right = ft ? vu->vf[ft] : vf0;
     float result[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 
+    /* Each lane takes the right input when the left one compares less, otherwise the left one:
+     * the larger of the two. */
     for (int lane = 0; lane < 4; ++lane) {
+        /* Only the lanes the mask selects are computed; vu_set_dest writes just those. */
         if (mask & (X >> lane)) {
             result[lane] = openrac_ps2_lt(left[lane], right[lane]) ? right[lane] : left[lane];
         }
@@ -154,7 +166,10 @@ static void vu_max_scalar(
     const float* left = fs ? vu->vf[fs] : vf0;
     float result[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 
+    /* Each lane takes the scalar when the lane compares less than it, otherwise keeps the lane:
+     * the larger of the two. */
     for (int lane = 0; lane < 4; ++lane) {
+        /* Only the lanes the mask selects are computed; vu_set_dest writes just those. */
         if (mask & (X >> lane)) {
             result[lane] = openrac_ps2_lt(left[lane], scalar) ? scalar : left[lane];
         }
@@ -169,7 +184,10 @@ static void vu_mini_scalar(
     const float* left = fs ? vu->vf[fs] : vf0;
     float result[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 
+    /* Each lane takes the scalar when the lane compares greater than it, otherwise keeps the
+     * lane: the smaller of the two. */
     for (int lane = 0; lane < 4; ++lane) {
+        /* Only the lanes the mask selects are computed; vu_set_dest writes just those. */
         if (mask & (X >> lane)) {
             result[lane] = openrac_ps2_gt(left[lane], scalar) ? scalar : left[lane];
         }
@@ -179,13 +197,17 @@ static void vu_mini_scalar(
 }
 
 static void vu_mfir(openrac_vu0_state* vu, unsigned ft, unsigned mask, unsigned vi_src) {
+    /* Register 0 is the constant vf0 and is never written. */
     if (!ft) {
         return;
     }
 
     const int32_t sval = (int32_t)(int16_t)(vu->vi[vi_src] & 0xFFFFu);
 
+    /* Each selected lane receives the integer register sign-extended from its low 16 bits, as a
+     * raw bit pattern. */
     for (int lane = 0; lane < 4; ++lane) {
+        /* Only a lane the mask selects is written. */
         if (mask & (X >> lane)) {
             memcpy(&vu->vf[ft][lane], &sval, sizeof(sval));
         }
@@ -199,13 +221,16 @@ static uint32_t vu_ilw_w(uint32_t slot) {
 }
 
 static void vu_move(openrac_vu0_state* vu, unsigned dest, unsigned mask, unsigned fs) {
+    /* Register 0 is the constant vf0 and is never written. */
     if (!dest) {
         return;
     }
 
     const float* src = fs ? vu->vf[fs] : vf0;
 
+    /* Each selected lane is copied bit for bit, with no float arithmetic on it. */
     for (int lane = 0; lane < 4; ++lane) {
+        /* Only a lane the mask selects is written. */
         if (mask & (X >> lane)) {
             memcpy(&vu->vf[dest][lane], &src[lane], sizeof(float));
         }
@@ -215,6 +240,7 @@ static void vu_move(openrac_vu0_state* vu, unsigned dest, unsigned mask, unsigne
 static void vu_itof(
     openrac_vu0_state* vu, unsigned dest, unsigned mask, unsigned fs, unsigned frac_bits
 ) {
+    /* Register 0 is the constant vf0 and is never written. */
     if (!dest) {
         return;
     }
@@ -222,7 +248,9 @@ static void vu_itof(
     const float* src = fs ? vu->vf[fs] : vf0;
     const float scale = frac_bits ? openrac_ee_f((127u - frac_bits) << 23) : 1.0f;
 
+    /* Each selected lane is converted from a 32 bit integer to a float. */
     for (int lane = 0; lane < 4; ++lane) {
+        /* A lane the mask does not select keeps its old value in the destination. */
         if (!(mask & (X >> lane))) {
             continue;
         }
@@ -232,6 +260,8 @@ static void vu_itof(
         memcpy(&bits, &src[lane], sizeof(bits));
         float f = openrac_ps2_itof(bits);
 
+        /* A nonzero frac_bits is the fixed point form: the converted value is scaled by
+         * 2^-frac_bits. */
         if (frac_bits) {
             f = openrac_ps2_mul(f, scale);
         }
@@ -243,6 +273,7 @@ static void vu_itof(
 static void vu_ftoi(
     openrac_vu0_state* vu, unsigned dest, unsigned mask, unsigned fs, unsigned frac_bits
 ) {
+    /* Register 0 is the constant vf0 and is never written. */
     if (!dest) {
         return;
     }
@@ -250,7 +281,10 @@ static void vu_ftoi(
     const float* src = fs ? vu->vf[fs] : vf0;
     const float scale = frac_bits ? openrac_ee_f((127u + frac_bits) << 23) : 1.0f;
 
+    /* Each selected lane is converted from a float to a 32 bit integer, scaled by 2^frac_bits
+     * first in the fixed point forms. */
     for (int lane = 0; lane < 4; ++lane) {
+        /* A lane the mask does not select keeps its old value in the destination. */
         if (!(mask & (X >> lane))) {
             continue;
         }
@@ -263,6 +297,7 @@ static void vu_ftoi(
 }
 
 static void vu_mtir(openrac_vu0_state* vu, unsigned vi_dst, unsigned fs, unsigned lane) {
+    /* Integer register 0 always reads as 0 and is never written. */
     if (!vi_dst) {
         return;
     }
@@ -275,13 +310,16 @@ static void vu_mtir(openrac_vu0_state* vu, unsigned vi_dst, unsigned fs, unsigne
 }
 
 static void vu_lq_slot(openrac_vu0_state* vu, unsigned ft, unsigned mask, uint32_t slot) {
+    /* Register 0 is the constant vf0 and is never written. */
     if (!ft) {
         return;
     }
 
     const float* src = (const float*)G(openrac_vu0_addr(slot));
 
+    /* Each selected lane is loaded from the same lane of the slot. */
     for (int lane = 0; lane < 4; ++lane) {
+        /* Only a lane the mask selects is written. */
         if (mask & (X >> lane)) {
             memcpy(&vu->vf[ft][lane], &src[lane], sizeof(float));
         }
@@ -292,7 +330,9 @@ static void vu_sq_slot(openrac_vu0_state* vu, unsigned fs, unsigned mask, uint32
     const float* src = fs ? vu->vf[fs] : vf0;
     float* dst = (float*)G(openrac_vu0_addr(slot));
 
+    /* Each selected lane is stored to the same lane of the slot. */
     for (int lane = 0; lane < 4; ++lane) {
+        /* Only a lane the mask selects is stored. */
         if (mask & (X >> lane)) {
             memcpy(&dst[lane], &src[lane], sizeof(float));
         }
@@ -300,6 +340,8 @@ static void vu_sq_slot(openrac_vu0_state* vu, unsigned fs, unsigned mask, uint32
 }
 
 static void vu_set_vi(openrac_vu0_state* vu, unsigned vi_dst, uint32_t val) {
+    /* Integer register 0 always reads as 0 and is never written; the others keep the low 16
+     * bits. */
     if (vi_dst) {
         vu->vi[vi_dst] = val & 0xFFFFu;
     }
@@ -321,6 +363,8 @@ static void vu_rsqrt(openrac_vu0_state* vu, float s, float t) {
  * ============================================================================ */
 
 static void vu_m43_basis(openrac_vu0_state* vu, unsigned left0, unsigned right0, unsigned out0) {
+    /* One output column per pass: the three right rows weighted by that column of the three left
+     * rows, a 3x3 matrix product. The translation column follows the loop. */
     for (unsigned col = 0; col < 3; ++col) {
         vu_broadcast(vu, ACC, XYZW, right0 + 0, vu->vf[left0 + 0][col], VU_MUL);
         vu_broadcast(vu, ACC, XYZW, right0 + 1, vu->vf[left0 + 1][col], VU_MADD);
@@ -353,10 +397,12 @@ void rac4_vu0_aa8_basis(void) {
 void rac4_vu0_1170d0_save_all(void) {
     openrac_vu0_state* vu = OPENRAC_VU0;
 
+    /* Registers vf16..vf23 go to slots 187..215, one slot every 4. */
     for (unsigned i = 0; i < 8; ++i) {
         vu_sq_slot(vu, 16u + i, XYZW, 187u + i * 4u);
     }
 
+    /* Registers vf1..vf14 go to slots 131..183, one slot every 4. */
     for (unsigned i = 0; i < 14; ++i) {
         vu_sq_slot(vu, 1u + i, XYZW, 131u + i * 4u);
     }
@@ -366,6 +412,7 @@ void rac4_vu0_1170d0_save_all(void) {
 void rac4_vu0_b0_restore_vf16_vf23(void) {
     openrac_vu0_state* vu = OPENRAC_VU0;
 
+    /* Registers vf16..vf23 come back from slots 187..215, one slot every 4. */
     for (unsigned i = 0; i < 8; ++i) {
         vu_lq_slot(vu, 16u + i, XYZW, 187u + i * 4u);
     }
@@ -375,6 +422,7 @@ void rac4_vu0_b0_restore_vf16_vf23(void) {
 void rac4_vu0_f0_restore_vf1_vf14(void) {
     openrac_vu0_state* vu = OPENRAC_VU0;
 
+    /* Registers vf1..vf14 come back from slots 131..183, one slot every 4. */
     for (unsigned i = 0; i < 14; ++i) {
         vu_lq_slot(vu, 1u + i, XYZW, 131u + i * 4u);
     }
@@ -409,18 +457,24 @@ static void vu_1170d0_quat_xform(
     vu_set_vi(vu, 2, vu->vi[2] + 1u);
     vu_broadcast(vu, ACC, XYZW, 26, vu->vf[sq_reg][1], VU_MADD);
 
+    /* When vi1 equals vi2, register 1 of the current bank is replaced by the same register of
+     * the alternate bank. */
     if (match) {
         vu_move(vu, cur_base + 1, XYZW, alt_base + 1);
     }
 
     vu_broadcast(vu, ACC, XYZW, 27, vu->vf[sq_reg][2], VU_MADD);
 
+    /* When vi1 equals vi2, register 2 of the current bank is replaced by the same register of
+     * the alternate bank. */
     if (match) {
         vu_move(vu, cur_base + 2, XYZW, alt_base + 2);
     }
 
     vu_broadcast(vu, den_reg, XYZW, 28, vu->vf[sq_reg][3], VU_MADD);
 
+    /* When vi1 equals vi2, register 0 of the current bank is replaced by the same register of
+     * the alternate bank. */
     if (match) {
         vu_move(vu, cur_base + 0, XYZW, alt_base + 0);
     }
@@ -428,6 +482,8 @@ static void vu_1170d0_quat_xform(
     vu_broadcast(vu, sq_reg, XYZ, s_reg, vu->vf[24][0], VU_MUL);
     vu_broadcast(vu, flag_reg, XYZ, t_reg, vu->vf[24][1], VU_MUL);
 
+    /* When vi1 equals vi2, register 3 of the current bank is replaced by the same register of
+     * the alternate bank. */
     if (match) {
         vu_move(vu, cur_base + 3, XYZW, alt_base + 3);
     }
@@ -515,6 +571,8 @@ static void vu_1170d0_unpack_slots(openrac_vu0_state* vu, unsigned r0, unsigned 
     vu_set_vi(vu, 9, vu->vi[9] & vu->vi[14]);
     const uint32_t base = vu->vi[9];
 
+    /* The registers vf1..vf4 are stored from slot 128 + base, one slot every 4, wrapping within
+     * the 256 slots of the data area. */
     for (unsigned i = 0; i < 4; ++i) {
         vu_sq_slot(vu, 1u + i, XYZW, (128u + base + i * 4u) & 0xFFu);
     }
@@ -524,6 +582,8 @@ static void vu_1170d0_unpack_slots(openrac_vu0_state* vu, unsigned r0, unsigned 
     vu_broadcast(vu, 3, XYZW, 30, vu->vf[6][2], VU_ADD);
     vu_broadcast(vu, 4, XYZW, 30, vu->vf[6][3], VU_ADD);
 
+    /* The registers vf1..vf4 are stored from slot 144 + base, one slot every 4, wrapping within
+     * the 256 slots of the data area. */
     for (unsigned i = 0; i < 4; ++i) {
         vu_sq_slot(vu, 1u + i, XYZW, (144u + base + i * 4u) & 0xFFu);
     }
@@ -552,10 +612,14 @@ static void vu_1170d0_160_bank(
     vu_broadcast(vu, ACC, XZ, 30, vu->vf[31][1], VU_ADD);
     vu_broadcast(vu, flag_reg, XZ, flag_reg, vu->vf[31][2], VU_MADD);
 
+    /* Lane l of the first output register is loaded from the slot that vi(1 + l) names, one slot
+     * per lane. */
     for (unsigned l = 0; l < 4; ++l) {
         vu_lq_slot(vu, dst_base + 0, X >> l, vu->vi[1 + l]);
     }
 
+    /* Lane l of the second output register is loaded from the slot that vi(5 + l) names, one
+     * slot per lane. */
     for (unsigned l = 0; l < 4; ++l) {
         vu_lq_slot(vu, dst_base + 1, X >> l, vu->vi[5 + l]);
     }
@@ -573,6 +637,8 @@ void rac4_vu0_160_anim(void) {
 
     vu_set_vi(vu, 13, (uint32_t)(-(int32_t)(int16_t)(vu->vi[13] & 0xFFFFu)));
 
+    /* A negative vi13 takes the bank B path and a nonnegative one the bank A path. vi13 was
+     * negated above, so it flips sign on every call. */
     if (neg) {
         rac4_vu0_250_anim_b();
     } else {
@@ -587,18 +653,24 @@ static void vu_1170d0_330_bank(openrac_vu0_state* vu, unsigned in_base, unsigned
     vu_1170d0_load_unpack_indices(vu, in_base + 0, in_base + 2);
     vu_1170d0_unpack_slots(vu, in_base + 0, in_base + 2);
 
+    /* Lane l of alt_base + 0 goes to the x lane of vf(5 + l), which transposes that register
+     * into the x lanes of vf5..vf8. */
     for (unsigned l = 0; l < 4; ++l) {
         vu_broadcast(vu, 5 + l, X, 0, vu->vf[alt_base + 0][l], VU_ADD);
     }
 
+    /* Lane l of alt_base + 1 goes to the y lane of vf(5 + l), which transposes that register
+     * into the y lanes of vf5..vf8. */
     for (unsigned l = 0; l < 4; ++l) {
         vu_broadcast(vu, 5 + l, Y, 0, vu->vf[alt_base + 1][l], VU_ADD);
     }
 
+    /* Lane l of vf1 is loaded from the slot that vi(1 + l) names, one slot per lane. */
     for (unsigned l = 0; l < 4; ++l) {
         vu_lq_slot(vu, 1, X >> l, vu->vi[1 + l]);
     }
 
+    /* Lane l of vf2 is loaded from the slot that vi(5 + l) names, one slot per lane. */
     for (unsigned l = 0; l < 4; ++l) {
         vu_lq_slot(vu, 2, X >> l, vu->vi[5 + l]);
     }
@@ -620,10 +692,16 @@ static void vu_1170d0_330_bank(openrac_vu0_state* vu, unsigned in_base, unsigned
     /* FSAND vi1, 0x002 executes in the IBNE vi10 branch delay slot. */
     vu_set_vi(vu, 1, dot1_neg);
 
+    /* The correction runs only when vi11 and vi12, the w words of the two slots at vi15, have no
+     * set bit in common (vi10 is their AND). */
     if (vu->vi[10] == 0u) {
+        /* A zero w word in the first slot scales alt_base + 0 by vf28.w, then adds or subtracts
+         * the vf1 term scaled by vf28.x. */
         if (vu->vi[11] == 0u) {
             vu_broadcast(vu, ACC, XYZW, alt_base + 0, vu->vf[28][3], VU_MUL);
 
+            /* The vf1 term is subtracted when the first dot product set bit 1 of the status
+             * register, and added otherwise. */
             if (vu->vi[1] == 0u) {
                 vu_broadcast(vu, alt_base + 0, XYZW, 1, vu->vf[28][0], VU_MADD);
             } else {
@@ -633,9 +711,13 @@ static void vu_1170d0_330_bank(openrac_vu0_state* vu, unsigned in_base, unsigned
 
         vu_set_vi(vu, 2, dot2_neg);
 
+        /* A zero w word in the second slot scales alt_base + 1 by vf28.w, then adds or subtracts
+         * the vf2 term scaled by vf28.x. */
         if (vu->vi[12] == 0u) {
             vu_broadcast(vu, ACC, XYZW, alt_base + 1, vu->vf[28][3], VU_MUL);
 
+            /* The vf2 term is subtracted when the second dot product set bit 1 of the status
+             * register, and added otherwise. */
             if (vu->vi[2] == 0u) {
                 vu_broadcast(vu, alt_base + 1, XYZW, 2, vu->vf[28][0], VU_MADD);
             } else {
@@ -657,6 +739,7 @@ void rac4_vu0_4b0_anim_b(void) {
 
 /* 0x0330 (block 0x001170D0): Unpacks Bank A if (int16)vi13 >= 0, else Bank B. */
 void rac4_vu0_330_anim(void) {
+    /* A negative vi13 takes the bank B path and a nonnegative one the bank A path. */
     if (((int16_t)(OPENRAC_VU0->vi[13] & 0xFFFFu)) < 0) {
         rac4_vu0_4b0_anim_b();
     } else {
@@ -735,6 +818,8 @@ void rac4_vu0_888_skin3(void) {
 
     vu_100080_common_prep(vu);
 
+    /* Each of the 4 output rows vf(18 + r) is the sum of the rows vf(10 + r), vf(14 + r) and
+     * vf(18 + r) weighted by vf9.x, y and z. */
     for (unsigned r = 0; r < 4; ++r) {
         vu_broadcast(vu, ACC, XYZW, 10 + r, vu->vf[9][0], VU_MUL);
         vu_broadcast(vu, ACC, XYZW, 14 + r, vu->vf[9][1], VU_MADD);
@@ -750,6 +835,8 @@ void rac4_vu0_908_skin2(void) {
 
     vu_100080_common_prep(vu);
 
+    /* Each of the 4 output rows vf(18 + r) is the sum of the rows vf(10 + r) and vf(14 + r)
+     * weighted by vf9.x and y. */
     for (unsigned r = 0; r < 4; ++r) {
         vu_broadcast(vu, ACC, XYZW, 10 + r, vu->vf[9][0], VU_MUL);
         vu_broadcast(vu, 18 + r, XYZW, 14 + r, vu->vf[9][1], VU_MADD);
@@ -819,6 +906,7 @@ static void vu_100080_common_a_half(
     vu_set_vi(vu, vi_done_flag, 1u);
     vu_broadcast(vu, 15, XYZW, 23, vu->vf[14][3], VU_MADD);
 
+    /* Only a real counter register (index above 0) is decremented, once per 1-weight vertex. */
     if (vi_counter_idx > 0) {
         vu_set_vi(vu, (unsigned)vi_counter_idx, vu->vi[vi_counter_idx] - 1u);
     }
@@ -904,6 +992,7 @@ static void vu_100080_blend2_half(
     vu_lq_slot(vu, 27, XYZW, 254u);
     vu_ftoi(vu, out_ftoi_reg, XYZW, 18, 0);
 
+    /* The counter stops at 0 and is not decremented below it. */
     if (vu->vi[vi_counter_idx] != 0u) {
         vu_set_vi(vu, (unsigned)vi_counter_idx, vu->vi[vi_counter_idx] - 1u);
     }
@@ -1027,7 +1116,10 @@ static void vu_100080_flush_half(
 /* Executes 0x00100080 @ 0x0 from `pc` until it either reaches [E] (returns 0)
  * or hits an EE handshake poll (returns the nonzero resume PC). */
 static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
+    /* Runs the program one basic block at a time. The loop ends by returning: 0 at the [E] end
+     * of the program, or the pc to resume from when the program stops at an EE poll. */
     for (;;) {
+        /* Each case is the basic block at that VU address, and it sets pc to the next block. */
         switch (pc) {
             case 0x0000u: {
                 vu_max_scalar(vu, 15, XYZW, 0, vf0[3]);
@@ -1039,6 +1131,9 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                 vu_max_scalar(vu, 20, XYZW, 0, vf0[3]);
                 vu_set_vi(vu, 11, 2u);
 
+                /* vi3 and vi4 count the 2-weight and 3-weight vertices still to do. A
+                 * nonnegative vi3 after its decrement takes the 2-weight path, a nonzero vi4 the
+                 * 3-weight path, and otherwise the 1-weight path runs. */
                 if ((int16_t)(vu->vi[3] & 0xFFFFu) >= 0) {
                     pc = 0x01E8u;
                 } else if (vu->vi[4] != 0u) {
@@ -1050,6 +1145,8 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                 break;
             }
             case 0x0038u:
+                /* vi5 counts the 1-weight vertices left. With none left, go to the flush half at
+                 * 0x06D8 instead of starting another vertex. */
                 if (vu->vi[5] == 0u) {
                     vu_broadcast(vu, ACC, XYZW, 23, vu->vf[13][3], VU_MADD);
                     vu_broadcast(vu, 17, XYZW, 24, vf0[3], VU_MADD);
@@ -1062,6 +1159,9 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                 pc = 0x00F0u;
                 break;
             case 0x00F0u:
+                /* The next half writes vf9 and vf10 and sets vi1 when done, so it waits for vi1
+                 * to be clear. The EE clears it; until then the run returns this pc and resumes
+                 * here. */
                 if (vu->vi[1] != 0u) {
                     return 0x00F0u;
                 }
@@ -1069,6 +1169,8 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                 pc = 0x0110u;
                 break;
             case 0x0110u:
+                /* With no 1-weight vertices left, go to 0x07B0, which flushes the vf9/vf10
+                 * buffer. */
                 if (vu->vi[5] == 0u) {
                     vu_broadcast(vu, ACC, XYZW, 23, vu->vf[13][3], VU_MADD);
                     vu_broadcast(vu, 17, XYZW, 24, vf0[3], VU_MADD);
@@ -1081,6 +1183,9 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                 pc = 0x01C8u;
                 break;
             case 0x01C8u:
+                /* The next half writes vf11 and vf12 and sets vi2 when done, so it waits for vi2
+                 * to be clear. The EE clears it; until then the run returns this pc and resumes
+                 * here. */
                 if (vu->vi[2] != 0u) {
                     return 0x01C8u;
                 }
@@ -1091,6 +1196,9 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                 const int b2_done = (vu->vi[3] == 0u);
                 vu_100080_blend2_half(vu, 11, 12, 11, 3, 2);
 
+                /* b2_done means vi3 was already 0, so that was the last 2-weight vertex: go on
+                 * to the 3-weight vertices at 0x0560 if vi4 counts any, else to the 1-weight
+                 * path at 0x00F0. Otherwise the 2-weight run continues at 0x02F0. */
                 if (b2_done) {
                     pc = (vu->vi[4] == 0u) ? 0x00F0u : 0x0560u;
                     break;
@@ -1100,6 +1208,9 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                 break;
             }
             case 0x02F0u:
+                /* The next half writes vf9 and vf10 and sets vi1 when done, so it waits for vi1
+                 * to be clear. The EE clears it; until then the run returns this pc and resumes
+                 * here. */
                 if (vu->vi[1] != 0u) {
                     return 0x02F0u;
                 }
@@ -1110,6 +1221,9 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                 const int b2_done = (vu->vi[3] == 0u);
                 vu_100080_blend2_half(vu, 9, 10, 9, 3, 1);
 
+                /* b2_done means vi3 was already 0, so that was the last 2-weight vertex: go on
+                 * to the 3-weight vertices at 0x06A8 if vi4 counts any, else to the 1-weight
+                 * path at 0x01C8. Otherwise the 2-weight run continues at 0x0418. */
                 if (b2_done) {
                     pc = (vu->vi[4] == 0u) ? 0x01C8u : 0x06A8u;
                     break;
@@ -1119,6 +1233,9 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                 break;
             }
             case 0x0418u:
+                /* The next half writes vf11 and vf12 and sets vi2 when done, so it waits for vi2
+                 * to be clear. The EE clears it; until then the run returns this pc and resumes
+                 * here. */
                 if (vu->vi[2] != 0u) {
                     return 0x0418u;
                 }
@@ -1128,6 +1245,9 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
             case 0x0438u:
                 vu_100080_blend3_half(vu, 11, 12, 11, 4, 2);
 
+                /* The 3-weight half has decremented vi4. At 0 there are no more 3-weight
+                 * vertices, so the 1-weight path at 0x00F0 runs; otherwise the other buffer's
+                 * 3-weight half at 0x0560 follows. */
                 if (vu->vi[4] == 0u) {
                     pc = 0x00F0u;
                     break;
@@ -1136,6 +1256,9 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                 pc = 0x0560u;
                 break;
             case 0x0560u:
+                /* The next half writes vf9 and vf10 and sets vi1 when done, so it waits for vi1
+                 * to be clear. The EE clears it; until then the run returns this pc and resumes
+                 * here. */
                 if (vu->vi[1] != 0u) {
                     return 0x0560u;
                 }
@@ -1145,6 +1268,9 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
             case 0x0580u:
                 vu_100080_blend3_half(vu, 9, 10, 9, 4, 1);
 
+                /* The 3-weight half has decremented vi4. At 0 there are no more 3-weight
+                 * vertices, so the 1-weight path at 0x01C8 runs; otherwise the other buffer's
+                 * 3-weight half at 0x06A8 follows. */
                 if (vu->vi[4] == 0u) {
                     pc = 0x01C8u;
                     break;
@@ -1153,6 +1279,9 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                 pc = 0x06A8u;
                 break;
             case 0x06A8u:
+                /* The next half writes vf11 and vf12 and sets vi2 when done, so it waits for vi2
+                 * to be clear. The EE clears it; until then the run returns this pc and resumes
+                 * here. */
                 if (vu->vi[2] != 0u) {
                     return 0x06A8u;
                 }
@@ -1160,6 +1289,8 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                 pc = 0x0438u;
                 break;
             case 0x06C8u:
+                /* vi11 starts at 2 and each flush half takes one off. At 0 both buffers are
+                 * flushed, so the program is done: it returns 0, as at 0x0878 [E]. */
                 if (vu->vi[11] == 0u) {
                     return 0u; /* Reaches 0x0878 [E] + 0x0880. */
                 }
@@ -1171,10 +1302,14 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                 pc = 0x0780u;
                 break;
             case 0x0780u:
+                /* The flush of the vf9/vf10 buffer waits for the EE to clear vi1. Until then the
+                 * run returns this pc and resumes here. */
                 if (vu->vi[1] != 0u) {
                     return 0x0780u;
                 }
 
+                /* vi11 starts at 2 and each flush half takes one off. At 0 both buffers are
+                 * flushed, so the program is done: it returns 0, as at 0x0878 [E]. */
                 if (vu->vi[11] == 0u) {
                     return 0u; /* 0x07A0 branches to 0x0878 [E] + 0x0880. */
                 }
@@ -1189,6 +1324,8 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                 pc = 0x0858u;
                 break;
             case 0x0858u:
+                /* The flush of the vf11/vf12 buffer waits for the EE to clear vi2. Until then
+                 * the run returns this pc and resumes here. */
                 if (vu->vi[2] != 0u) {
                     return 0x0858u;
                 }
@@ -1206,6 +1343,8 @@ void rac4_vu0_100080_start(void) {
 }
 
 uint32_t rac4_vu0_100080_resume(void) {
+    /* There is no suspended run when the program has finished or never started, so there is
+     * nothing to resume. */
     if (g_vu0_100080_wait_pc == 0u) {
         return 0u;
     }
@@ -1216,6 +1355,7 @@ uint32_t rac4_vu0_100080_resume(void) {
 }
 
 void rac4_vu0_set_vif0_block(uint32_t ee_block_addr) {
+    /* Only the four known microcode blocks can be made active; any other address is ignored. */
     if (ee_block_addr == RAC4_VU0_BLOCK_1170D0 || ee_block_addr == RAC4_VU0_BLOCK_100080
         || ee_block_addr == RAC4_VU0_BLOCK_100AE0 || ee_block_addr == RAC4_VU0_BLOCK_115B50) {
         g_active_vu0_block = ee_block_addr;
@@ -1231,24 +1371,31 @@ void rac4_vu0_set_vif0_block(uint32_t ee_block_addr) {
 static void vu_100ae0_itof15_pass(openrac_vu0_state* vu, unsigned in_base, unsigned out_base) {
     vu->i = openrac_ee_f(0x478000F3u);
 
+    /* Each of the four registers has its xyz converted from integers with 15 fraction bits. */
     for (unsigned r = 0; r < 4; ++r) {
         vu_itof(vu, in_base + r, XYZ, in_base + r, 15);
     }
 
+    /* Each register is transformed by the matrix rows vf24, vf25 and vf26, weighted by its x, y
+     * and z. */
     for (unsigned r = 0; r < 4; ++r) {
         vu_broadcast(vu, ACC, XYZW, 24, vu->vf[in_base + r][0], VU_MUL);
         vu_broadcast(vu, ACC, XYZW, 25, vu->vf[in_base + r][1], VU_MADD);
         vu_broadcast(vu, in_base + r, XYZW, 26, vu->vf[in_base + r][2], VU_MADD);
     }
 
+    /* Each register's xyz is scaled by vf30 into vf(17 + r). */
     for (unsigned r = 0; r < 4; ++r) {
         vu_fmac(vu, 17 + r, XYZ, in_base + r, vu->vf[30], VU_MUL);
     }
 
+    /* Each register's xyz becomes the larger of itself and its scaled copy in vf(17 + r). */
     for (unsigned r = 0; r < 4; ++r) {
         vu_max(vu, in_base + r, XYZ, in_base + r, 17 + r);
     }
 
+    /* Each register is transformed by vf27, vf28 and vf29, weighted by its x, y and z, and
+     * offset by vf31. The result goes to the output register vf(out_base + r). */
     for (unsigned r = 0; r < 4; ++r) {
         vu_broadcast(vu, ACC, XYZW, 31, vf0[3], VU_MUL);
         vu_broadcast(vu, ACC, XYZW, 27, vu->vf[in_base + r][0], VU_MADD);
@@ -1256,6 +1403,7 @@ static void vu_100ae0_itof15_pass(openrac_vu0_state* vu, unsigned in_base, unsig
         vu_broadcast(vu, out_base + r, XYZW, 29, vu->vf[in_base + r][2], VU_MADD);
     }
 
+    /* Each output's xyz is limited to the value held in I. */
     for (unsigned r = 0; r < 4; ++r) {
         vu_mini_scalar(vu, out_base + r, XYZ, out_base + r, vu->i);
     }
@@ -1274,24 +1422,31 @@ void rac4_vu0_100ae0_160(void) {
 static void vu_100ae0_mulz_pass(openrac_vu0_state* vu, unsigned in_base, unsigned bias_base) {
     vu->i = openrac_ee_f(0x478000F3u);
 
+    /* The x and y of each register are multiplied by its z. */
     for (unsigned r = 0; r < 4; ++r) {
         vu_broadcast(vu, in_base + r, XY, in_base + r, vu->vf[in_base + r][2], VU_MUL);
     }
 
+    /* Each register is transformed by the matrix rows vf24, vf25 and vf26, weighted by its x, y
+     * and w. */
     for (unsigned r = 0; r < 4; ++r) {
         vu_broadcast(vu, ACC, XYZW, 24, vu->vf[in_base + r][0], VU_MUL);
         vu_broadcast(vu, ACC, XYZW, 25, vu->vf[in_base + r][1], VU_MADD);
         vu_broadcast(vu, in_base + r, XYZW, 26, vu->vf[in_base + r][3], VU_MADD);
     }
 
+    /* Each register's xyz is scaled by vf30 into vf(17 + r). */
     for (unsigned r = 0; r < 4; ++r) {
         vu_fmac(vu, 17 + r, XYZ, in_base + r, vu->vf[30], VU_MUL);
     }
 
+    /* Each register's xyz becomes the larger of itself and its scaled copy in vf(17 + r). */
     for (unsigned r = 0; r < 4; ++r) {
         vu_max(vu, in_base + r, XYZ, in_base + r, 17 + r);
     }
 
+    /* Each register is transformed by vf27, vf28 and vf29, weighted by its x, y and z, and
+     * offset by the bias register vf(bias_base + r). */
     for (unsigned r = 0; r < 4; ++r) {
         vu_broadcast(vu, ACC, XYZW, bias_base + r, vf0[3], VU_MUL);
         vu_broadcast(vu, ACC, XYZW, 27, vu->vf[in_base + r][0], VU_MADD);
@@ -1299,6 +1454,7 @@ static void vu_100ae0_mulz_pass(openrac_vu0_state* vu, unsigned in_base, unsigne
         vu_broadcast(vu, in_base + r, XYZW, 29, vu->vf[in_base + r][2], VU_MADD);
     }
 
+    /* Each register's xyz is limited to the value held in I. */
     for (unsigned r = 0; r < 4; ++r) {
         vu_mini_scalar(vu, in_base + r, XYZ, in_base + r, vu->i);
     }
@@ -1358,37 +1514,45 @@ void rac4_vu0_100ae0_580(void) {
 static void vu_115b50_color_pass(openrac_vu0_state* vu, unsigned reg_base) {
     vu->i = openrac_ee_f(0x3E99999Au); /* 0.3f */
 
+    /* Each of the four registers is converted from integers with 12 fraction bits. */
     for (unsigned r = 0; r < 4; ++r) {
         vu_itof(vu, reg_base + r, XYZW, reg_base + r, 12);
     }
 
+    /* Each register is transformed by the matrix rows vf1, vf2 and vf3, weighted by its x, y and
+     * z. */
     for (unsigned r = 0; r < 4; ++r) {
         vu_broadcast(vu, ACC, XYZW, 1, vu->vf[reg_base + r][0], VU_MUL);
         vu_broadcast(vu, ACC, XYZW, 2, vu->vf[reg_base + r][1], VU_MADD);
         vu_broadcast(vu, reg_base + r, XYZW, 3, vu->vf[reg_base + r][2], VU_MADD);
     }
 
+    /* Each register is multiplied lane by lane with vf9 into vf(11 + r). */
     for (unsigned r = 0; r < 4; ++r) {
         vu_fmac(vu, 11 + r, XYZW, 9, vu->vf[reg_base + r], VU_MUL);
     }
 
+    /* The z of each product becomes its z plus its y plus its x scaled by vf31.z. */
     for (unsigned r = 0; r < 4; ++r) {
         vu_broadcast(vu, ACC, Z, 11 + r, vu->vf[11 + r][1], VU_ADD);
         vu_broadcast(vu, 11 + r, Z, 31, vu->vf[11 + r][0], VU_MADD);
     }
 
+    /* Each register is scaled by the z that the previous loop left in its product. */
     for (unsigned r = 0; r < 4; ++r) {
         vu_broadcast(vu, reg_base + r, XYZW, reg_base + r, vu->vf[11 + r][2], VU_MUL);
     }
 
     vu_fmac(vu, ACC, XYZW, 0, vu->vf[9], VU_ADD);
 
+    /* Each register becomes ACC (vf9 plus vf0) minus itself times vf31.w. */
     for (unsigned r = 0; r < 4; ++r) {
         vu_broadcast(vu, reg_base + r, XYZW, reg_base + r, vu->vf[31][3], VU_MSUB);
     }
 
     vu_broadcast(vu, ACC, XYZW, 0, vu->vf[29][0], VU_ADD);
 
+    /* Each register becomes ACC (vf0 plus vf29.x) plus itself times I, which holds 0.3. */
     for (unsigned r = 0; r < 4; ++r) {
         vu_broadcast(vu, reg_base + r, XYZW, reg_base + r, vu->i, VU_MADD);
     }
@@ -1407,10 +1571,12 @@ void rac4_vu0_115b50_150(void) {
 static void vu_115b50_norm_pass(openrac_vu0_state* vu, unsigned v_base, unsigned n_base) {
     vu->i = openrac_ee_f(0x3FC00000u); /* 1.5f */
 
+    /* Each of the three vector registers is converted from integers with 4 fraction bits. */
     for (unsigned r = 0; r < 3; ++r) {
         vu_itof(vu, v_base + r, XYZW, v_base + r, 4);
     }
 
+    /* Each vector register has the matching register vf(1 + r) subtracted from it. */
     for (unsigned r = 0; r < 3; ++r) {
         vu_fmac(vu, v_base + r, XYZW, v_base + r, vu->vf[1 + r], VU_SUB);
     }
@@ -1430,10 +1596,13 @@ static void vu_115b50_norm_pass(openrac_vu0_state* vu, unsigned v_base, unsigned
     vu_broadcast(vu, ACC, XYZW, 10, vu->i, VU_MUL);
     vu_fmac(vu, 10, XYZW, 11, vu->vf[12], VU_MSUB);
 
+    /* Each of the three normal registers is converted from integers with 12 fraction bits. */
     for (unsigned r = 0; r < 3; ++r) {
         vu_itof(vu, n_base + r, XYZW, n_base + r, 12);
     }
 
+    /* Each vector register is scaled by vf10, the inverse square root estimate from the steps
+     * above. */
     for (unsigned r = 0; r < 3; ++r) {
         vu_fmac(vu, v_base + r, XYZW, v_base + r, vu->vf[10], VU_MUL);
     }
@@ -1442,10 +1611,14 @@ static void vu_115b50_norm_pass(openrac_vu0_state* vu, unsigned v_base, unsigned
     vu_fmac(vu, ACC, XYZW, v_base + 1, vu->vf[n_base + 1], VU_MADD);
     vu_fmac(vu, 10, XYZW, v_base + 2, vu->vf[n_base + 2], VU_MADD);
 
+    /* Each normal register is scaled by vf10, which now holds the dot product of the vector and
+     * the normal. */
     for (unsigned r = 0; r < 3; ++r) {
         vu_fmac(vu, n_base + r, XYZW, n_base + r, vu->vf[10], VU_MUL);
     }
 
+    /* Each normal register becomes vf28 plus the matching vector register, minus itself times
+     * vf30.x. */
     for (unsigned r = 0; r < 3; ++r) {
         vu_fmac(vu, ACC, XYZW, 28, vu->vf[v_base + r], VU_ADD);
         vu_broadcast(vu, n_base + r, XYZW, n_base + r, vu->vf[30][0], VU_MSUB);
@@ -1495,6 +1668,8 @@ void rac4_vu0_115b50_4a0(void) {
  * ============================================================================ */
 
 void rac4_vu0_entry_0x0(void) {
+    /* Entry 0x0 is a different routine in each block. The block most recently uploaded through
+     * VIF0 picks it, and an unknown block falls back to the 0x001170D0 save routine. */
     switch (g_active_vu0_block) {
         case RAC4_VU0_BLOCK_100080:
             rac4_vu0_100080_start();
@@ -1513,6 +1688,8 @@ void rac4_vu0_entry_0x0(void) {
 }
 
 void rac4_vu0_entry_0x160(void) {
+    /* Entry 0x160 is the Bank-B ITOF15 pass in block 0x00100AE0 and the keyframe unpack in every
+     * other block. */
     if (g_active_vu0_block == RAC4_VU0_BLOCK_100AE0) {
         rac4_vu0_100ae0_160();
     } else {
@@ -1523,6 +1700,8 @@ void rac4_vu0_entry_0x160(void) {
 void rac4_vu0_call_vi27(uint32_t vi27) {
     const uint32_t addr = (vi27 & 0x7FFFu) * 8u;
 
+    /* The VU address that the EE wrote to CMSAR0 selects the routine. An address with no
+     * translation does nothing. */
     switch (addr) {
         case 0x0000u:
             rac4_vu0_entry_0x0();
@@ -1604,6 +1783,8 @@ void rac4_vu0_vcallmsr(void) {
 
 /* Resume the skinning coroutine when the EE changes its handshake registers. */
 void rac4_vu0_vi_sync(void) {
+    /* A skinning run left waiting at a poll is resumed here, because the EE may have just
+     * cleared vi1 or vi2. */
     if (g_vu0_100080_wait_pc != 0u) {
         rac4_vu0_100080_resume();
     }
@@ -1670,6 +1851,7 @@ static void anim_sq(uint32_t addr, openrac_ee_q q) {
 }
 
 static void anim_qmtc2(unsigned reg, openrac_ee_q q) {
+    /* Register 0 is the constant vf0 and is never written. */
     if (reg == 0) {
         return;
     }
@@ -1748,6 +1930,9 @@ static void anim_setup(rac4_anim_ctx* st, uint32_t vi27_bytes, float f12, float 
 static void anim_step(rac4_anim_ctx* st) {
     const openrac_ee_q zero = anim_q_zero();
 
+    /* Each pass decodes one keyframe entry (an op byte at t5 and 8 bytes at t6), counts it off
+     * in s1, and runs the VU0 routine on it. The loop repeats only while s5 is positive and s1
+     * is not 0; every other path returns. */
     for (;;) {
         const int8_t op = (int8_t)openrac_ee_lb(st->t5);
 
@@ -1761,6 +1946,9 @@ static void anim_step(rac4_anim_ctx* st) {
 
         openrac_ee_q q_v1, q_a0, q_at;
 
+        /* The op byte selects where the entry's data comes from: 0x00 reads the t7 table, 0x18
+         * the a3 tables, and any other op the packed a2 table, widened and added to the base at
+         * t7. */
         if (op == 0x00) {
             q_v1 = anim_lq(st->t7);
             st->t2 += 0x20u;
@@ -1800,9 +1988,12 @@ static void anim_step(rac4_anim_ctx* st) {
         anim_qmtc2(base_vf + 2u, openrac_ee_mmi(OPENRAC_MMI_PEXTUH, q_v1, q_v0, 0));
         anim_qmtc2(base_vf + 3u, openrac_ee_mmi(OPENRAC_MMI_PEXTUH, q_a0, zero, 0));
 
+        /* A positive s5 means the caller reads no results back from this call: it only runs the
+         * VU0 routine and moves on. */
         if (st->s5 > 0) {
             rac4_vu0_call_vi27(st->vi27);
 
+            /* Go on to the next entry until s1, the count of entries left, reaches 0. */
             if (st->s1 != 0) {
                 continue;
             }
@@ -1813,6 +2004,7 @@ static void anim_step(rac4_anim_ctx* st) {
          * only reading $v1 ($vf26/$vf16) is skipped when $s5 == 0. */
         rac4_vu0_call_vi27(st->vi27);
 
+        /* A second result (v1, from vf26 or vf16) is read back only when s5 is nonzero. */
         if (st->s5 != 0) {
             st->out_v1 = anim_qmfc2(neg ? 16u : 26u);
         }
@@ -1824,6 +2016,8 @@ static void anim_step(rac4_anim_ctx* st) {
 }
 
 static void anim_load_prev_and_step(rac4_anim_ctx* st) {
+    /* The sign of t8 picks the register bank: the previous pair goes into vf24 and vf25 when it
+     * is negative, otherwise into vf14 and vf15. */
     if (st->t8 < 0) {
         anim_lqc2(24u, st->t9 + 0x100u);
         anim_lqc2(25u, st->t9 + 0x140u);
@@ -1850,11 +2044,14 @@ int func_0046DC80(float f12) {
     st.s1 = (int32_t)openrac_ee_lbu(st.s4 + 0x2008u);
     anim_step(&st);
 
+    /* Store each result pair 0x80 bytes after the last one. The loop ends once anim_step has
+     * used the last entry (s1 is 0). */
     for (;;) {
         anim_sq(st.t9 + 0x80u, st.out_at);
         st.t9 += 0x80u;
         anim_sq(st.t9 + 0x40u, st.out_v0);
 
+        /* The count s1 is 0 after the last entry, so stop storing. */
         if (st.s1 == 0) {
             break;
         }
@@ -1864,12 +2061,16 @@ int func_0046DC80(float f12) {
 
     st.s1 = (int32_t)openrac_ee_lbu(st.s4 + 0x2009u);
 
+    /* This pass runs only when the count byte at 0x2009 is nonzero. */
     if (st.s1 != 0) {
+        /* Each entry is decoded and its result pair stored 0x10 past the two addresses in
+         * out_v1. The loop ends when s1 reaches 0. */
         for (;;) {
             anim_step(&st);
             anim_sq((uint32_t)st.out_v1.lo + 0x10u, st.out_at);
             anim_sq((uint32_t)st.out_v1.hi + 0x10u, st.out_v0);
 
+            /* The count s1 is 0 after the last entry, so stop. */
             if (st.s1 == 0) {
                 break;
             }
@@ -1878,12 +2079,16 @@ int func_0046DC80(float f12) {
 
     st.s1 = (int32_t)openrac_ee_lbu(st.s4 + 0x200Au);
 
+    /* This pass runs only when the count byte at 0x200A is nonzero. */
     if (st.s1 != 0) {
+        /* Each entry is decoded and its result pair stored 0x20 past the two addresses in
+         * out_v1. The loop ends when s1 reaches 0. */
         for (;;) {
             anim_step(&st);
             anim_sq((uint32_t)st.out_v1.lo + 0x20u, st.out_at);
             anim_sq((uint32_t)st.out_v1.hi + 0x20u, st.out_v0);
 
+            /* The count s1 is 0 after the last entry, so stop. */
             if (st.s1 == 0) {
                 break;
             }
@@ -1927,13 +2132,17 @@ int func_0046DEF8(float f12, float f13) {
     anim_load_prev_and_step(&st);
     st.t9 += 0x80u;
 
+    /* This pass runs only when the count byte at 0x2008 is nonzero. */
     if (st.s1 != 0) {
+        /* Each entry is stepped with its previous pair reloaded, and its result pair is stored
+         * 0x80 bytes after the last one. The loop ends when s1 reaches 0. */
         for (;;) {
             anim_load_prev_and_step(&st);
             anim_sq(st.t9 + 0x80u, st.out_at);
             st.t9 += 0x80u;
             anim_sq(st.t9 + 0x40u, st.out_v0);
 
+            /* The count s1 is 0 after the last entry, so stop. */
             if (st.s1 == 0) {
                 break;
             }
@@ -1949,6 +2158,7 @@ int func_0046DEF8(float f12, float f13) {
     st.s5 = 1;
     st.s1 = (int32_t)openrac_ee_lbu(st.s4 + 0x2009u);
 
+    /* This pass runs only when the count byte at 0x2009 is nonzero. */
     if (st.s1 != 0) {
         anim_step(&st);
     }
@@ -1957,6 +2167,7 @@ int func_0046DEF8(float f12, float f13) {
     uint32_t v0 = st.s6 - 0x40u;
     const uint32_t s7 = v0 + (n_joints << 6);
 
+    /* The loop below always runs its body once, so it is skipped when there are no joints. */
     if (n_joints != 0u) {
         vu->vi[2] = openrac_ee_lbu(st.s4 + 0x2006u);
         vu->vi[3] = vu->vi[2];
@@ -1964,6 +2175,8 @@ int func_0046DEF8(float f12, float f13) {
         vu_lq_slot(vu, 11u, XYZW, vu->vi[2]);
         vu->vi[2] = (vu->vi[2] + 1u) & 0xFFFFu;
 
+        /* One joint of 0x40 bytes per pass. The loop ends when v0 reaches s7, the end of the
+         * joint array. */
         do {
             vu_broadcast(vu, ACC, XYZW, 10u, vu->vf[28][3], VU_MUL);
             const int8_t flag = (int8_t)openrac_ee_lb(v0 + 0x7Du);
@@ -1975,6 +2188,8 @@ int func_0046DEF8(float f12, float f13) {
             vu_lq_slot(vu, 11u, XYZW, vu->vi[2]);
             vu->vi[2] = (vu->vi[2] + 1u) & 0xFFFFu;
 
+            /* A flag byte of 0 lets the blended result in vf12 be stored back to the joint
+             * entry. Otherwise the entry keeps its value. */
             if (flag == 0) {
                 anim_sqc2(12u, v0 + 0x10u);
             }
@@ -1986,10 +2201,12 @@ int func_0046DEF8(float f12, float f13) {
 
     st.s1 = (int32_t)openrac_ee_lbu(st.s4 + 0x200Au);
 
+    /* This pass runs only when the count byte at 0x200A is nonzero. */
     if (st.s1 != 0) {
         anim_step(&st);
     }
 
+    /* The loop below always runs its body once, so it is skipped when there are no joints. */
     if (n_joints != 0u) {
         vu->vi[2] = openrac_ee_lbu(st.s4 + 0x2006u);
         anim_lqc2(10u, st.s6 + 0x20u);
@@ -1999,11 +2216,15 @@ int func_0046DEF8(float f12, float f13) {
         vu_lq_slot(vu, 11u, XYZW, vu->vi[2]);
         vu->vi[2] = (vu->vi[2] + 1u) & 0xFFFFu;
 
+        /* One joint of 0x40 bytes per pass. The loop ends when v0 reaches s7, the end of the
+         * joint array. */
         do {
             vu_broadcast(vu, ACC, XYZW, 10u, vu->vf[28][3], VU_MUL);
             v0 += 0x40u;
             anim_lqc2(10u, v0 + 0xA0u);
 
+            /* A flag byte of 0 lets the blended result in vf12 be stored back to the joint
+             * entry. Otherwise the entry keeps its value. */
             if (at_flag == 0) {
                 anim_sqc2(12u, v0 + 0x20u);
             }
@@ -2060,11 +2281,16 @@ static int test_a40_aa8(void) {
     memcpy(openrac_vu0.vf[15], m2, sizeof m2);
     rac4_vu0_aa8_basis();
 
+    /* Each of the four output columns, in both the 0xA40 result (vf20..vf23) and the 0xAA8
+     * result (vf24..vf27). */
     for (unsigned col = 0; col < 4; ++col) {
+        /* Each of the four lanes of the column. */
         for (unsigned lane = 0; lane < 4; ++lane) {
             float exp = m2[0][lane] * m1[0][col] + m2[1][lane] * m1[1][col]
                         + m2[2][lane] * m1[2][col] + (col == 3 ? m2[3][lane] : 0.0f);
 
+            /* Both results must match the 3x3 product of the two matrices, plus the translation
+             * row for the last column. */
             if (!approx(openrac_vu0.vf[20 + col][lane], exp, 1e-4f)
                 || !approx(openrac_vu0.vf[24 + col][lane], exp, 1e-4f)) {
                 return 0;
@@ -2082,6 +2308,8 @@ static int test_1170d0_save_restore(void* data) {
 
     memset(&openrac_vu0, 0, sizeof openrac_vu0);
 
+    /* Give each of the 32 registers four distinct bit patterns, including a NaN and a negative
+     * zero, offset by the register number so a swapped register or lane shows up. */
     for (unsigned reg = 0; reg < 32; ++reg) {
         saved[reg][0] = 0x7FC00000u | reg;
         saved[reg][1] = 0x80000000u | reg;
@@ -2095,16 +2323,19 @@ static int test_1170d0_save_restore(void* data) {
     memset(data, 0x5A, 0x1000u);
     memcpy(expected_data, data, sizeof expected_data);
 
+    /* Registers vf16..vf23 are expected in slots 187..215, one slot every 4. */
     for (unsigned i = 0; i < 8; ++i) {
         memcpy(expected_data[187 + i * 4], saved[16 + i], sizeof saved[0]);
     }
 
+    /* Registers vf1..vf14 are expected in slots 131..183, one slot every 4. */
     for (unsigned i = 0; i < 14; ++i) {
         memcpy(expected_data[131 + i * 4], saved[1 + i], sizeof saved[0]);
     }
 
     rac4_vu0_1170d0_save_all();
 
+    /* The save must write exactly the expected slots and leave the VU0 state unchanged. */
     if (memcmp(data, expected_data, sizeof expected_data) != 0
         || memcmp(&openrac_vu0, &expected_vu, sizeof expected_vu) != 0) {
         return 0;
@@ -2115,6 +2346,7 @@ static int test_1170d0_save_restore(void* data) {
     memcpy(expected_vu.vf[16], saved[16], 8 * sizeof saved[0]);
     rac4_vu0_b0_restore_vf16_vf23();
 
+    /* The restore must reload vf16..vf23 from the saved slots and change nothing else. */
     if (memcmp(&openrac_vu0, &expected_vu, sizeof expected_vu) != 0) {
         return 0;
     }
@@ -2159,6 +2391,8 @@ static int test_738_858(void) {
 
     rac4_vu0_738_bone_a();
 
+    /* After the bank A transform, one entry of each of the three scaled basis rows must have its
+     * expected value, the pivot x must be in vf4, and vi2 must have counted up to 6. */
     if (!approx(openrac_vu0.vf[1][1], -2.0f, 1e-4f) || !approx(openrac_vu0.vf[2][0], 3.0f, 1e-4f)
         || !approx(openrac_vu0.vf[3][2], 4.0f, 1e-4f) || !approx(openrac_vu0.vf[4][0], 7.0f, 1e-4f)
         || openrac_vu0.vi[2] != 6u) {
@@ -2190,6 +2424,8 @@ static int test_738_858(void) {
 
     rac4_vu0_858_bone_b();
 
+    /* After the bank B transform, the scale must sit on the diagonal of vf16..vf18, vf15.y must
+     * be 2.0, and vi2 must have counted up to 6. */
     if (!approx(openrac_vu0.vf[16][0], 5.0f, 1e-5f) || !approx(openrac_vu0.vf[17][1], 6.0f, 1e-5f)
         || !approx(openrac_vu0.vf[18][2], 7.0f, 1e-5f)
         || !approx(openrac_vu0.vf[15][1], 2.0f, 1e-5f) || openrac_vu0.vi[2] != 6u) {
@@ -2225,6 +2461,8 @@ static int test_100080_skin_and_coro(void) {
 
     memcpy(out_i, openrac_vu0.vf[1], sizeof out_i);
 
+    /* The rigid transform must give the position plus the translation, truncated to integers:
+     * (11, 22, 33). */
     if (out_i[0] != 11 || out_i[1] != 22 || out_i[2] != 33) {
         return 0;
     }
@@ -2258,6 +2496,8 @@ static int test_100080_skin_and_coro(void) {
     rac4_vu0_set_vif0_block(RAC4_VU0_BLOCK_100080);
     rac4_vu0_entry_0x0();
 
+    /* With no vertices of any weight the run goes straight to the flush path and stops at the
+     * vi1 poll at 0x0780, with vi11 down to 1. */
     if (g_vu0_100080_wait_pc != 0x0780u || openrac_vu0.vi[11] != 1u
         || !approx(openrac_vu0.vf[15][0], 1.0f, 1e-5f)
         || !approx(openrac_vu0.vf[16][0], 3.0f, 1e-5f)) {
@@ -2266,12 +2506,14 @@ static int test_100080_skin_and_coro(void) {
 
     openrac_vu0.vi[1] = 0u;
 
+    /* With vi1 clear the run goes on to the vi2 poll at 0x0858, with vi11 down to 0. */
     if (rac4_vu0_100080_resume() != 0x0858u || openrac_vu0.vi[11] != 0u) {
         return 0;
     }
 
     openrac_vu0.vi[2] = 0u;
 
+    /* With vi2 clear the program runs to its end, so resume returns 0. */
     if (rac4_vu0_100080_resume() != 0u) {
         return 0;
     }
@@ -2285,36 +2527,42 @@ static int test_100080_skin_and_coro(void) {
     rac4_vu0_set_vif0_block(RAC4_VU0_BLOCK_100080);
     rac4_vu0_entry_0x0();
 
+    /* After the 2-weight vertex the run stops at the 0x0560 poll, with vi3 at 0 and vi4 still 1. */
     if (g_vu0_100080_wait_pc != 0x0560u || openrac_vu0.vi[3] != 0u || openrac_vu0.vi[4] != 1u) {
         return 0;
     }
 
     openrac_vu0.vi[1] = 0u; /* wakes into 0x580 (blend3 Bank B) -> vi4=0 -> 0x1C8 */
 
+    /* The 3-weight half has run: vi4 is 0, vi5 is still 1, and the run stops at the 0x01C8 poll. */
     if (rac4_vu0_100080_resume() != 0x01C8u || openrac_vu0.vi[4] != 0u || openrac_vu0.vi[5] != 1u) {
         return 0;
     }
 
     openrac_vu0.vi[2] = 0u; /* wakes into 0x038 (common_a Bank A) -> vi5=0 -> 0x0F0 */
 
+    /* The 1-weight half has run: vi5 is 0, and the run stops at the 0x00F0 poll. */
     if (rac4_vu0_100080_resume() != 0x00F0u || openrac_vu0.vi[5] != 0u) {
         return 0;
     }
 
     openrac_vu0.vi[1] = 0u; /* wakes into 0x110 (vi5==0 -> 0x7B0 flush) -> 0x858 */
 
+    /* The first flush half has run: vi11 is 1, and the run stops at the 0x0858 poll. */
     if (rac4_vu0_100080_resume() != 0x0858u || openrac_vu0.vi[11] != 1u) {
         return 0;
     }
 
     openrac_vu0.vi[2] = 0u; /* wakes -> 0x6C8 -> 0x6D8 -> 0x780 */
 
+    /* The second flush half has run: vi11 is 0, and the run stops at the 0x0780 poll. */
     if (rac4_vu0_100080_resume() != 0x0780u || openrac_vu0.vi[11] != 0u) {
         return 0;
     }
 
     openrac_vu0.vi[1] = 0u; /* wakes -> 0x7A0 (vi11==0) -> done */
 
+    /* With vi1 clear the program runs to its end, so resume returns 0. */
     if (rac4_vu0_100080_resume() != 0u) {
         return 0;
     }
@@ -2331,7 +2579,10 @@ static int test_1170d0_anim_entries(void* data) {
     /* Slot table at VU0 data slots 10..17 -> vf14/vf15 values. */
     float (*slots)[4] = (float (*)[4])data;
 
+    /* Fill the eight slots 10..17 with the values 1 to 32 in order, so that a gathered lane
+     * shows which slot it came from. */
     for (unsigned s = 0; s < 8; ++s) {
+        /* Each of the four lanes of the slot. */
         for (unsigned c = 0; c < 4; ++c) {
             slots[10 + s][c] = (float)(1 + s * 4 + c);
         }
@@ -2357,6 +2608,8 @@ static int test_1170d0_anim_entries(void* data) {
     openrac_vu0.vi[13] = 1u;
     rac4_vu0_entry_0x160();
 
+    /* After the bank A call, vi13 must have flipped to 0xFFFF and the gathered registers must
+     * hold the values from the slot table. */
     if (openrac_vu0.vi[13] != 0xFFFFu || !approx(openrac_vu0.vf[14][0], 1.0f, 1e-5f)
         || !approx(openrac_vu0.vf[14][1], 6.0f, 1e-5f)
         || !approx(openrac_vu0.vf[15][3], 32.0f, 1e-5f)
@@ -2368,6 +2621,8 @@ static int test_1170d0_anim_entries(void* data) {
     /* 0x160 -> 0x250 Bank B (vi13 = -1 -> <0, flipped to 1). */
     rac4_vu0_entry_0x160();
 
+    /* After the bank B call, vi13 must have flipped back to 1 and vf24 and vf25 must hold the
+     * gathered values. */
     if (openrac_vu0.vi[13] != 1u || !approx(openrac_vu0.vf[24][0], 1.0f, 1e-5f)
         || !approx(openrac_vu0.vf[25][3], 32.0f, 1e-5f)) {
         return 0;
@@ -2403,6 +2658,7 @@ static int test_1170d0_anim_entries(void* data) {
     openrac_vu0.vi[1] = 99u;
     rac4_vu0_330_anim();
 
+    /* vi1 must be 0 after the call. The FSAND in the branch delay slot replaces the stale 99. */
     if (openrac_vu0.vi[1] != 0u) {
         return 0;
     }
@@ -2441,6 +2697,7 @@ static int test_100ae0_and_115b50(void) {
     rac4_vu0_entry_0x0();   /* 0x0 in 100AE0 -> vf9.x = 1 + 1 = 2 */
     rac4_vu0_entry_0x160(); /* 0x160 in 100AE0 -> vf13.x = 2 + 1 = 3 */
 
+    /* The 0x0 and 0x160 entries of block 0x00100AE0 must leave 2 in vf9.x and 3 in vf13.x. */
     if (!approx(openrac_vu0.vf[9][0], 2.0f, 1e-5f) || !approx(openrac_vu0.vf[13][0], 3.0f, 1e-5f)) {
         return 0;
     }
@@ -2452,6 +2709,7 @@ static int test_100ae0_and_115b50(void) {
     openrac_vu0.vf[5][2] = 4.0f;
     rac4_vu0_call_vi27(0x420u / 8u);
 
+    /* After the 0x2C0 and 0x420 calls, vf1.x must be 8 and vf5.x must be 7. */
     if (!approx(openrac_vu0.vf[1][0], 8.0f, 1e-5f) || !approx(openrac_vu0.vf[5][0], 7.0f, 1e-5f)) {
         return 0;
     }
@@ -2466,6 +2724,7 @@ static int test_100ae0_and_115b50(void) {
     openrac_vu0.vf[8][0] = 7.0f;
     rac4_vu0_100ae0_580();
 
+    /* vf11.x must be 3, and the negative vf11.x must clamp vf13.x and vf2.x to 0. */
     if (!approx(openrac_vu0.vf[11][0], 3.0f, 1e-5f) || openrac_vu0.vf[13][0] != 0.0f
         || openrac_vu0.vf[2][0] != 0.0f) {
         return 0;
@@ -2485,6 +2744,7 @@ static int test_100ae0_and_115b50(void) {
     rac4_vu0_entry_0x0();
     rac4_vu0_call_vi27(0x150u / 8u);
 
+    /* Both banks' color passes must give 0.5 + (3 - 0) * 0.3 = 1.4 in x. */
     if (!approx(openrac_vu0.vf[5][0], 1.4f, 1e-5f) || !approx(openrac_vu0.vf[15][0], 1.4f, 1e-5f)) {
         return 0;
     }
@@ -2511,6 +2771,7 @@ static int test_100ae0_and_115b50(void) {
 int main(void) {
     openrac_guest_base = VirtualAlloc(NULL, OPENRAC_VU0_DATA + 0x1000u, MEM_RESERVE, PAGE_NOACCESS);
 
+    /* Without reserved guest addresses the test cannot run, so stop with an error. */
     if (!openrac_guest_base) {
         fputs("VU0 blocks2 self-test could not reserve guest addresses\n", stderr);
         return 1;
@@ -2518,6 +2779,8 @@ int main(void) {
 
     void* data = VirtualAlloc(G(OPENRAC_VU0_DATA), 0x1000u, MEM_COMMIT, PAGE_READWRITE);
 
+    /* Without a committed data page the test cannot run, so release the reservation and stop
+     * with an error. */
     if (!data) {
         VirtualFree(openrac_guest_base, 0, MEM_RELEASE);
         fputs("VU0 blocks2 self-test could not commit data page\n", stderr);
