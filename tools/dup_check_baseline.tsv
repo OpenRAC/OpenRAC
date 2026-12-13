@@ -1513,7 +1513,6 @@ port/game/rac3-pal/host/program.c	sdk/include/openrac/games/rac1_save.h	bd4076bf
 port/game/rac3-pal/host/program.c	sdk/include/openrac/games/rac1_save.h	eae625835f2041f78dc94232
 port/game/rac3-pal/host/render.c	port/game/rac4-ntsc/host/render.c	37d3ff3a0415999530a00fd6	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
 port/game/rac3-pal/host/render.c	port/game/rac4-ntsc/host/render.c	7be2a3979859de12a019e5b9	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
-port/game/rac3-pal/host/render.c	port/game/rac4-ntsc/host/render.c	dfec370effa632adb4a28f43	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
 port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	011e68e308d495fb1b775d98
 port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	01c2f00e120ab024c5c3f4c3	the boot program's and frontbin's copies of the same glyph function, each wrapping its own program's function
 port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	299f7e545fedabb281c45c29

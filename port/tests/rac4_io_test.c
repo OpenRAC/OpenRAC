@@ -11,6 +11,7 @@
 #include "openrac/game_host.h"
 #include "openrac/game_lib.h"
 #include "openrac/guest.h"
+#include "openrac/host_env.h"
 #include "openrac/sound_engine.h"
 
 /* The host's pad and sound wrappers for Deadlocked, at the game's function addresses. */
@@ -146,6 +147,101 @@ uint32_t openrac_sound_load_bank(const void* data, size_t size) {
     (void)data;
     (void)size;
     return 0;
+}
+
+/* The environment sets nothing, so the input trace stays off. */
+const char* openrac_env_string(const char* name) {
+    (void)name;
+    return NULL;
+}
+
+/* No disc: Astrm's directory is never read. */
+int openrac_disc_read(uint64_t offset, void* dst, uint64_t size) {
+    (void)offset;
+    (void)dst;
+    (void)size;
+    return 0;
+}
+
+/* Takes a weapon's bank from the disc and loads nothing. */
+uint32_t openrac_sound_load_bank_from_disc(uint32_t sector, uint32_t offset) {
+    (void)sector;
+    (void)offset;
+    return 0;
+}
+
+/* Unloads nothing. */
+void openrac_sound_unload_bank(uint32_t bank) {
+    (void)bank;
+}
+
+/* Stops nothing. */
+void openrac_sound_stop(uint32_t sound) {
+    (void)sound;
+}
+
+/* No sound plays. */
+int openrac_sound_playing(uint32_t sound) {
+    (void)sound;
+    return 0;
+}
+
+/* Pauses no group. */
+void openrac_lib_snd_PauseAllSoundsInGroup(int groups) {
+    (void)groups;
+}
+
+/* Continues no group. */
+void openrac_lib_snd_ContinueAllSoundsInGroup(int groups) {
+    (void)groups;
+}
+
+/* Starts no stream and answers no handle. */
+uint32_t openrac_stream_play_stereo(
+    uint32_t sector,
+    uint32_t left_sector,
+    int32_t volume,
+    int32_t group,
+    uint32_t queue_on,
+    uint32_t flags
+) {
+    (void)sector;
+    (void)left_sector;
+    (void)volume;
+    (void)group;
+    (void)queue_on;
+    (void)flags;
+
+    return 0;
+}
+
+/* No stream is live. */
+int openrac_stream_live(uint32_t stream) {
+    (void)stream;
+    return 0;
+}
+
+/* No stream has data buffered. */
+int openrac_stream_buffered(uint32_t stream) {
+    (void)stream;
+    return 0;
+}
+
+/* No stream has time left. */
+int32_t openrac_stream_remaining_ms(uint32_t stream) {
+    (void)stream;
+    return 0;
+}
+
+/* Stops no stream. */
+void openrac_stream_stop(uint32_t stream) {
+    (void)stream;
+}
+
+/* Pauses or continues no stream. */
+void openrac_stream_pause(uint32_t stream, int paused) {
+    (void)stream;
+    (void)paused;
 }
 
 /* Checks the pad calls, the pressure and motor packets, the sound transport and Astrm requests. */
