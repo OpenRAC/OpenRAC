@@ -1,0 +1,56 @@
+# A stable release, started by hand with STABLE_VERSION=X.Y.Z on any branch: no version commit
+# and no tag to push first. The same pipeline builds the launcher of the last dev release for each
+# system around that dev release's very games (dev-build-* with STABLE_VERSION), then this
+# publishes launcher-vX.Y.Z on GitHub, on the dev release's commit, as the latest release: stable
+# launchers update from it. DRY_RUN=true stops at the draft. .crow/scripts/ci.sh stable-release.
+labels:
+  platform: linux/amd64
+
+when:
+  - event: manual
+    evaluate: '(STABLE_VERSION ?? "") != ""'
+
+# The builds, when the pipeline has them. To publish a draft a dry run left, run only this
+# workflow (the draft must hold every system: fetch_signatures checks).
+depends_on:
+  - name: dev-build-linux
+    optional: true
+  - name: dev-build-android
+    optional: true
+  - name: dev-build-windows
+    optional: true
+  - name: dev-build-macos
+    optional: true
+
+variables:
+  STABLE_VERSION:
+    description: 'The new version, X.Y.Z (for example 1.3.0)'
+    default: ''
+  ALLOW_SKIP:
+    description: Allow a version that skips versions (for example 1.2.0 to 1.5.0)
+    options: ['false', 'true']
+    default: 'false'
+  DRY_RUN:
+    description: Stop at the draft release
+    options: ['false', 'true']
+    default: 'false'
+
+clone:
+  - name: clone
+    image: codefloe.com/crow-plugins/clone:1.2.3
+    settings:
+      recursive: false
+      lfs: false
+
+steps:
+  - name: release
+    image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+    environment:
+      FORGEJO_REPO_TOKEN:
+        from_secret: forgejo_repo_token
+      GITHUB_APP_ID:
+        from_secret: github_app_id
+      GITHUB_APP_KEY:
+        from_secret: github_app_key
+    commands:
+      - bash .crow/scripts/ci.sh stable-release

@@ -29,9 +29,52 @@ void PaletteHistory::release() {
     m_data.clear();
 }
 
-void PaletteHistory::update(std::span<const renderer::Mat4> palette) {
-    constexpr std::size_t kMatricesPerRow = 256;
+namespace {
+constexpr std::size_t kMatricesPerRow = 256;  // Joint matrices in one texture row.
+}  // namespace
 
+void PaletteHistory::upload(std::span<const renderer::Mat4> palette, std::size_t rows, bool reuse) {
+    // With reuse, the copy keeps its allocation and pads the last row with zero matrices.
+    if (reuse) {
+        m_data.resize(rows * kMatricesPerRow);
+        std::copy(palette.begin(), palette.end(), m_data.begin());
+        std::fill(m_data.begin() + palette.size(), m_data.end(), renderer::Mat4{});
+    } else {
+        // Keep the original allocation and copy path for byte-for-byte comparisons.
+        std::vector<renderer::Mat4> padded(rows * kMatricesPerRow);
+
+        std::copy(palette.begin(), palette.end(), padded.begin());
+        m_data.swap(padded);
+    }
+
+    // Keep logical height exact on shrink as well: out-of-range sampling must not
+    // acquire stale rows, and the final partial row must have the original zero padding.
+    if (!reuse || rows != m_rows) {
+        glTexImage2D(
+            GL_TEXTURE_2D,
+            0,
+            0x8814,
+            1024,
+            static_cast<int>(rows),
+            0,
+            GL_RGBA,
+            GL_FLOAT,
+            m_data.data()
+        );
+    } else {
+        glTexSubImage2D(
+            GL_TEXTURE_2D, 0, 0, 0, 1024, static_cast<int>(rows), GL_RGBA, GL_FLOAT, m_data.data()
+        );
+    }
+
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+    m_count = palette.size();
+    m_rows = rows;
+}
+
+void PaletteHistory::update(std::span<const renderer::Mat4> palette) {
     const std::size_t rows =
         std::max(std::size_t{1}, (palette.size() + kMatricesPerRow - 1) / kMatricesPerRow);
     const bool reuse = renderer::render_opt::enabled(renderer::render_opt::Opt::FsrPaletteReuse);
@@ -51,52 +94,7 @@ void PaletteHistory::update(std::span<const renderer::Mat4> palette) {
 
     // An unchanged palette keeps the texture as it is.
     if (!unchanged) {
-        // With reuse, the copy keeps its allocation and pads the last row with zero matrices.
-        if (reuse) {
-            m_data.resize(rows * kMatricesPerRow);
-            std::copy(palette.begin(), palette.end(), m_data.begin());
-            std::fill(m_data.begin() + palette.size(), m_data.end(), renderer::Mat4{});
-        } else {
-            // Keep the original allocation and copy path for byte-for-byte comparisons.
-            std::vector<renderer::Mat4> padded(rows * kMatricesPerRow);
-
-            std::copy(palette.begin(), palette.end(), padded.begin());
-            m_data.swap(padded);
-        }
-
-        // Keep logical height exact on shrink as well: out-of-range sampling must not
-        // acquire stale rows, and the final partial row must have the original zero padding.
-        if (!reuse || rows != m_rows) {
-            glTexImage2D(
-                GL_TEXTURE_2D,
-                0,
-                0x8814,
-                1024,
-                static_cast<int>(rows),
-                0,
-                GL_RGBA,
-                GL_FLOAT,
-                m_data.data()
-            );
-        } else {
-            glTexSubImage2D(
-                GL_TEXTURE_2D,
-                0,
-                0,
-                0,
-                1024,
-                static_cast<int>(rows),
-                GL_RGBA,
-                GL_FLOAT,
-                m_data.data()
-            );
-        }
-
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
-        m_count = palette.size();
-        m_rows = rows;
+        upload(palette, rows, reuse);
     }
 
     glActiveTexture(GL_TEXTURE0);

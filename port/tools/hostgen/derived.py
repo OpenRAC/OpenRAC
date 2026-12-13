@@ -86,6 +86,7 @@ def uncovered(source: Path, cfg: dict, table: dict) -> list[str]:
 
 
 def source_commit(source: Path) -> str | None:
+    """The decompilation checkout's HEAD commit, or None."""
     try:
         r = subprocess.run(["git", "rev-parse", "HEAD"], cwd=source, capture_output=True, text=True, timeout=15)
     except (OSError, subprocess.TimeoutExpired):
@@ -174,6 +175,7 @@ def make_table(source: Path, cfg: dict, build: dict, commit: str | None, built: 
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Write the derived names table again, or with --check only check it; return the exit code."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--game", type=Path, required=True, help="the game's hostgen.json")
     ap.add_argument("--source", type=Path, required=True, help="the decompilation (built, unless --check)")

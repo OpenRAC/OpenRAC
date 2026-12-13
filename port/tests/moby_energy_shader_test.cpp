@@ -32,7 +32,9 @@ using namespace openrac::gl;
 
 namespace {
 
+// The side of the square frame drawn into, in pixels.
 constexpr int kSize = 16;
+// The mod material values the vertex hands mesh.frag: none, and energy.
 constexpr int kMaterialNone = 0;
 constexpr int kMaterialEnergy = 4;
 // scene::kModMaterialPaint, at glow level 0 (no normal here, so no rim either way).
@@ -45,6 +47,8 @@ constexpr unsigned char kGrey = 110;
 constexpr std::size_t kTexels = 6;
 constexpr std::size_t kTexelGrey = 0, kTexelRed = 1, kTexelDarkRed = 2, kTexelTeal = 3,
                       kTexelPale = 4, kTexelBlack = 5;
+// An NG++ tier's colour: emerald (0x20FF40).
+constexpr std::array<float, 3> kEmerald = {32.0f / 255.0f, 1.0f, 64.0f / 255.0f};
 // A gold vertex colour, 0x80 = 1.0 as mesh.vert gives it.
 constexpr std::array<float, 4> kGold = {1.0f, 0.75f, 0.25f, 1.0f};
 
@@ -79,16 +83,24 @@ void main(){
  v_script_emission=vec3(0);v_probe_ambient=vec3(0);v_emission_colour=vec3(0);v_fog_w=vec2(0,1);
 })";
 
+// A pixel read back, each channel from 0 to 1.
 struct Colour {
+    // The red, green and blue channels.
     float r = 0, g = 0, b = 0;
 
-    float luminance() const { return 0.299f * r + 0.587f * g + 0.114f * b; }
+    // Returns the Rec. 601 luminance of the colour.
+    [[nodiscard]] float luminance() const { return 0.299f * r + 0.587f * g + 0.114f * b; }
 };
 
+// The production mesh.frag, a texture for each test texel and a small frame to draw into.
+//
+// Owns its GL objects; not copied or moved. Needs a current GL context.
 class Fixture {
 public:
+    // Makes an empty fixture; create() builds it.
     Fixture() = default;
 
+    // Deletes the vertex array; the other members free their own objects.
     ~Fixture() { glDeleteVertexArrays(1, &m_vao); }
 
     Fixture(const Fixture&) = delete;
@@ -96,12 +108,14 @@ public:
     Fixture(Fixture&&) = delete;
     Fixture& operator=(Fixture&&) = delete;
 
+    // Returns why create() failed.
     const std::string& error() const { return m_error; }
 
-    // Builds the production mesh.frag and a uniform grey texture.
+    // Builds the production mesh.frag, a texture for each test texel and the frame.
     bool create() {
         const std::string fragment = lighting::probe_mesh_fragment(scene::shaders::mesh_frag);
 
+        // A shader that does not build leaves its log in m_error.
         if (!m_shader.build("energy mesh", kVertex, fragment, m_error)) {
             return false;
         }
@@ -122,9 +136,11 @@ public:
              {8, 0, 0}}
         };
 
+        // One 8 x 8 texture of a single colour for each texel.
         for (std::size_t t = 0; t < kTexels; ++t) {
             renderer::Rgba8Image image(8, 8);
 
+            // Every texel of it in that colour, fully opaque.
             for (std::size_t i = 0; i < image.pixels.size(); i += 4) {
                 image.pixels[i] = colours[t][0];
                 image.pixels[i + 1] = colours[t][1];
@@ -168,16 +184,24 @@ public:
         test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
         const auto out = m_frame.read_rgba();
         const std::size_t at = (std::size_t{kSize / 2} * kSize + kSize / 2) * 4;
+
         return {out[at] / 255.0f, out[at + 1] / 255.0f, out[at + 2] / 255.0f};
     }
 
 private:
+    // The production mesh.frag with the test's vertex shader.
     renderer::Shader m_shader;
+    // The pool that holds the texel textures.
     renderer::TexturePool m_pool;
+    // The frame drawn into and read back.
     renderer::FrameBuffer m_frame;
+    // The pool's handle for each texel's texture.
     std::array<renderer::TextureHandle, kTexels> m_sources{};
+    // The GL texture of each texel.
     std::array<unsigned, kTexels> m_textures{};
+    // The empty vertex array the full-screen triangle is drawn with.
     unsigned m_vao = 0;
+    // Why create() failed.
     std::string m_error;
 };
 
@@ -185,6 +209,7 @@ private:
 bool gold(const Colour& c) {
     const float t = kGrey / 255.0f;
     const float step = 1.5f / 255.0f;
+
     return std::fabs(c.r - t * kGold[0]) <= step && std::fabs(c.g - t * kGold[1]) <= step
            && std::fabs(c.b - t * kGold[2]) <= step;
 }
@@ -201,34 +226,38 @@ std::array<float, 3> energy_tint(const std::array<float, 3>& rgb) {
     };
 }
 
+// Prints `c` under `name`, so a failing run shows the colours it drew.
+// Returns `lit` with the gold light taken out: the surface is lit gold (kGold), so a colour's hue
+// is read after taking the light out.
+Colour unlit(const Colour& lit) {
+    return Colour{lit.r / kGold[0], lit.g / kGold[1], lit.b / kGold[2]};
+}
+
+// Whether `lit`, the light taken out, is cyan: green and blue well above red.
+bool cyan(const Colour& lit) {
+    const Colour c = unlit(lit);
+
+    return c.g > 2.0f * c.r && c.b > 2.0f * c.r;
+}
+
+// Whether `lit`, the light taken out, is magenta: red and blue well above green.
+bool magenta(const Colour& lit) {
+    const Colour c = unlit(lit);
+
+    return c.r > 2.0f * c.g && c.b > 1.5f * c.g;
+}
+
 void print(const char* name, const Colour& c) {
     std::printf("%-18s %.3f %.3f %.3f (luminance %.3f)\n", name, c.r, c.g, c.b, c.luminance());
 }
 
-}  // namespace
-
-int main() {
-    test::GlContext context;
-    std::string error;
-
-    if (!context.open(error, 320, 240)) {
-        std::puts(error.c_str());
-        return test::kSkip;
-    }
-
-    Fixture fixture;
-
-    if (!fixture.create()) {
-        std::puts(fixture.error().c_str());
-        return 1;
-    }
-
-    // An NG++ tier's colour: emerald (0x20FF40).
-    const std::array<float, 3> emerald = {32.0f / 255.0f, 1.0f, 64.0f / 255.0f};
+// Checks that energy keeps the gold body with a little of the mod's colour, and glows in it.
+void test_energy(Fixture& fixture) {
     const Colour surface = fixture.draw(kMaterialNone, 0);
     const Colour glow = fixture.draw(kMaterialNone, 1);
-    const Colour charged = fixture.draw(kMaterialEnergy, 0, energy_tint(emerald));
-    const Colour charged_glow = fixture.draw(kMaterialEnergy, 1, energy_tint(emerald));
+    const Colour charged = fixture.draw(kMaterialEnergy, 0, energy_tint(kEmerald));
+    const Colour charged_glow = fixture.draw(kMaterialEnergy, 1, energy_tint(kEmerald));
+
     print("gold", surface);
     print("gold glow", glow);
     print("energy", charged);
@@ -245,25 +274,36 @@ int main() {
     // Its glow packet is the mod's green, and brighter than the gold one's luminance.
     CHECK(green(charged_glow));
     CHECK(charged_glow.luminance() > glow.luminance());
+}
+
+// Checks that paint draws the gold-lit grey in the mod's colour, still lit, and glows in it.
+void test_paint(Fixture& fixture) {
+    // The gold surface the paint is measured against.
+    const Colour surface = fixture.draw(kMaterialNone, 0);
 
     // Paint: an azure armour tier (0x40A0FF) over the gold-lit grey. The grey takes the colour:
     // far bluer and greener against its red than the gold surface, still lit (not much darker
     // than it), and its glow packet is the colour too.
     const std::array<float, 3> azure = {64.0f / 255.0f, 160.0f / 255.0f, 1.0f};
     const Colour painted = fixture.draw(kMaterialPaint, 0, azure);
-    const Colour painted_glow = fixture.draw(kMaterialPaint, 1, emerald);
+    const Colour painted_glow = fixture.draw(kMaterialPaint, 1, kEmerald);
+
     print("paint", painted);
     print("paint glow", painted_glow);
     CHECK(painted.g / std::max(painted.r, 1e-3f) > surface.g / std::max(surface.r, 1e-3f));
     CHECK(painted.b / std::max(painted.r, 1e-3f) > 2.0f * surface.b / std::max(surface.r, 1e-3f));
     CHECK(painted.luminance() >= 0.5f * surface.luminance());
     CHECK(green(painted_glow));
+}
 
+// Checks that a paint's accent takes saturated texels and leaves grey, pale and dark ones.
+void test_paint_with_an_accent(Fixture& fixture) {
     // Paint with an accent: a magenta body (0xE040C0, the tint) and a cyan accent (0x40F0FF).
     // Without the accent a red texel is the body's grey in the body's colour, as paint always was.
     const std::array<float, 3> body = {224.0f / 255.0f, 64.0f / 255.0f, 192.0f / 255.0f};
     const int plain = scene::paint_material(8);
     const int accent = scene::paint_material(8, true, 0x40F0FF);
+
     CHECK(accent > plain && accent < 8224);
     const Colour grey_plain = fixture.draw(plain, 0, body, kTexelGrey);
     const Colour red_plain = fixture.draw(plain, 0, body, kTexelRed);
@@ -275,22 +315,11 @@ int main() {
     const Colour black_accent = fixture.draw(accent, 0, body, kTexelBlack);
     const Colour accent_glow = fixture.draw(accent, 1, body, kTexelGrey);
     const Colour plain_glow = fixture.draw(plain, 1, body, kTexelGrey);
+
     print("body grey", grey_accent);
     print("accent red", red_accent);
     print("accent dark red", dark_accent);
     print("accent teal", teal_accent);
-    // The surface is lit gold (kGold), so a colour's hue is read after taking the light out.
-    const auto unlit = [](const Colour& c) {
-        return Colour{c.r / kGold[0], c.g / kGold[1], c.b / kGold[2]};
-    };
-    const auto cyan = [&](const Colour& lit) {
-        const Colour c = unlit(lit);
-        return c.g > 2.0f * c.r && c.b > 2.0f * c.r;
-    };
-    const auto magenta = [&](const Colour& lit) {
-        const Colour c = unlit(lit);
-        return c.r > 2.0f * c.g && c.b > 1.5f * c.g;
-    };
     // The body is the same with and without the accent, and is the body's colour.
     CHECK(magenta(grey_plain));
     CHECK(magenta(grey_accent));
@@ -310,5 +339,32 @@ int main() {
     // A glow packet is the body's colour as ever.
     CHECK(std::fabs(accent_glow.r - plain_glow.r) < 1.5f / 255.0f);
     CHECK(std::fabs(accent_glow.b - plain_glow.b) < 1.5f / 255.0f);
+}
+
+}  // namespace
+
+// Draws each material and texel and checks the colours; returns test::kSkip with no GL context.
+int main() {
+    test::GlContext context;
+    std::string error;
+
+    // A machine with no OpenGL skips the test.
+    if (!context.open(error, 320, 240)) {
+        std::puts(error.c_str());
+        return test::kSkip;
+    }
+
+    Fixture fixture;
+
+    // The production shader must build; a failure is a test failure.
+    if (!fixture.create()) {
+        std::puts(fixture.error().c_str());
+        return 1;
+    }
+
+    test_energy(fixture);
+    test_paint(fixture);
+    test_paint_with_an_accent(fixture);
+
     return test::result();
 }

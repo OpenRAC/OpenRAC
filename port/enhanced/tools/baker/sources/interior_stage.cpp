@@ -305,7 +305,7 @@ Result<void> infer_interior_file(
 ) {
     // A thrown error is returned as the result's error.
     try {
-        profiling::Zone zone("Bake interior inference");
+        const profiling::Zone zone("Bake interior inference");
 
         // Existing reports remain intact when preparation is retried in another staging folder.
         if (std::filesystem::exists(output)) {

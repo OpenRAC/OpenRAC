@@ -155,6 +155,8 @@ public:
     void release();  // Called with the owning render context current.
 
 private:
+    // Builds and uploads the coat and detail maps; a map that fails turns the fur off.
+    void create_maps(const scene::LevelData& level, const FurProfile& profile);
     std::optional<FurSurface> m_surface;  // The verified body; unset when the level has none.
     unsigned m_map = 0;                   // Fur map texture.
     unsigned m_detail = 0;                // Detail map texture.

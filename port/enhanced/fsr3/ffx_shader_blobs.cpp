@@ -26,6 +26,7 @@
 namespace {
 // AMD's shader-blob callback has no user pointer. ShaderLibrary::activate lends this owner
 // only while the graphics owner synchronously creates the SDK context.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): a C callback's one pointer (11.4)
 openrac::enhanced::fsr3_detail::ShaderLibrary* g_shader_library = nullptr;
 }  // namespace
 
@@ -65,7 +66,7 @@ struct Bindings {
     }
 
     // Narrows the small, bounded shader resource count to the SDK's public type.
-    std::uint32_t count() const { return static_cast<std::uint32_t>(slots.size()); }
+    [[nodiscard]] std::uint32_t count() const { return static_cast<std::uint32_t>(slots.size()); }
 };
 }  // namespace
 
@@ -175,31 +176,52 @@ std::string_view ShaderLibrary::source(std::string_view name) const {
     return found == m_sources.end() ? std::string_view{} : std::string_view(found->second);
 }
 
-bool ShaderLibrary::prepare(std::string& error, bool allow_float16) {
-    m_allow_float16 = allow_float16;
-    // Only LDR, unjittered render-resolution motion is exposed by this integration.
+namespace {
+// Appends to `missing` each supported permutation of `pass` in the `half` form that `compiled`
+// does not hold yet.
+void queue_missing(
+    unsigned pass,
+    unsigned half,
+    const auto& compiled,
+    std::vector<std::pair<unsigned, unsigned>>& missing
+) {
+    // Queue each supported permutation that is not compiled yet.
+    for (const unsigned permutation : kSupportedPermutations) {
+        const auto key = std::pair{pass, permutation | half};
+
+        // Changing quality or resolution reuses the already compiled permutations.
+        if (!compiled.contains(key)) {
+            missing.push_back(key);
+        }
+    }
+}
+}  // namespace
+
+std::vector<std::pair<unsigned, unsigned>> ShaderLibrary::missing_permutations(
+    bool allow_float16
+) const {
     std::vector<std::pair<unsigned, unsigned>> missing;
 
     // Find the permutations each pass needs that are not compiled yet.
     for (unsigned pass = 0; pass < kPassSources.size(); ++pass) {
         // Lanczos lookup and sharpening are independently selected by the SDK.
-        for (unsigned half : {0u, kHalf}) {
+        for (const unsigned half : {0u, kHalf}) {
             // The half-history form is only for passes that have one, on a device with FP16.
             if (half && (!allow_float16 || !half_history_pass(pass))) {
                 continue;
             }
 
-            // Queue each supported permutation that is not compiled yet.
-            for (unsigned permutation : kSupportedPermutations) {
-                const auto key = std::pair{pass, permutation | half};
-
-                // Changing quality or resolution reuses the already compiled permutations.
-                if (!m_shaders.contains(key)) {
-                    missing.push_back(key);
-                }
-            }
+            queue_missing(pass, half, m_shaders, missing);
         }
     }
+
+    return missing;
+}
+
+bool ShaderLibrary::prepare(std::string& error, bool allow_float16) {
+    m_allow_float16 = allow_float16;
+    // Only LDR, unjittered render-resolution motion is exposed by this integration.
+    const auto missing = missing_permutations(allow_float16);
 
     // The permutations are compiled side by side: one after another they held the first enhanced
     // frame back by about a second (several on slower machines), with the screen black meanwhile.

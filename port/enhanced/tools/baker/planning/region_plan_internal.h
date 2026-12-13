@@ -33,7 +33,7 @@ struct CellHash {
         std::uint64_t hash = 14'695'981'039'346'656'037ull;
 
         // Hash traversal has no influence on candidate or output order.
-        for (int coordinate : cell) {
+        for (const int coordinate : cell) {
             hash ^= static_cast<std::uint32_t>(coordinate);
             hash *= 1'099'511'628'211ull;
         }

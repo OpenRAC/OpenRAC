@@ -61,6 +61,7 @@ static int mp_screen(int* width, int* height) {
     if (rac3_exec_program() != RAC3_EXEC_MULTIPLAYER) {
         return 0;
     }
+
     *width = GREF(int16_t, rac3_ui_frame() + FRAME_WIDTH);
     *height = GREF(int16_t, rac3_ui_frame() + FRAME_HEIGHT);
     return *width >= SCREEN_MIN && *width <= SCREEN_MAX && *height >= SCREEN_MIN
@@ -69,6 +70,7 @@ static int mp_screen(int* width, int* height) {
 
 void rac3_ui_origin(int* x, int* y) {
     int width, height;
+
     /* The whole screen's offset as the core's screen set-ups write it (seen in game code:
      * 0x0027D190, 0x0027DA40): 2048 less half the screen, in sixteenths. */
     if (mp_screen(&width, &height)) {
@@ -76,6 +78,7 @@ void rac3_ui_origin(int* x, int* y) {
         *y = (CHIP_MIDDLE - (height >> 1)) << 4;
         return;
     }
+
     *x = GREF(int32_t, rac3_ui_offset());
     *y = GREF(int32_t, rac3_ui_offset() + 4u);
 }
@@ -103,8 +106,10 @@ int rac3_ui_font_index(void) {
     );
 }
 
+/* Gives the shared 2D layer the size, in pixels, of the screen the game's 2D spans. */
 static void screen(float* width, float* height) {
     int w, h;
+
     /* The multiplayer executable's views each draw part of the whole screen its 2D spans. */
     if (mp_screen(&w, &h)) {
         *width = (float)w;
@@ -114,8 +119,11 @@ static void screen(float* width, float* height) {
     /* The screen's left and top as the game offsets its 2D (to_screen_x(0) is that less 8). */
     const float ofx = (float)GREF(int32_t, rac3_ui_offset()) / 16.0f;
     const float ofy = (float)GREF(int32_t, rac3_ui_offset() + 4u) / 16.0f;
+
     *width = 2.0f * (2048.0f - ofx);
     *height = 2.0f * (2048.0f - ofy);
+
+    /* Before the game sets its offset up the size is out of range, so PAL's 512 x 448 stands in. */
     if (*width < 64.0f || *width > 1024.0f || *height < 64.0f || *height > 1024.0f) {
         *width = 512.0f;
         *height = 448.0f;
@@ -123,26 +131,37 @@ static void screen(float* width, float* height) {
 }
 
 int rac3_ui_font_page(int font, int page, openrac_game_ui_image* out) {
+    /* The game has two fonts of 16 glyph pages each. */
     if (font < 0 || font > 1 || page < 0 || page > 15) {
         return 0;
     }
+
     const gaddr table = font_headers();
     const gaddr header = table != 0 ? GREF(gaddr, table + 4u * (gaddr)font) : 0;
+
+    /* No header yet means the font is not loaded. */
     if (header == 0) {
         return 0;
     }
+
     const unsigned images = GREF(uint8_t, header + 1u);
     const unsigned palettes = GREF(uint8_t, header + 0u);
     const unsigned j = GREF(uint8_t, header + 0x10u + 2u * (gaddr)page);
     const unsigned k = GREF(uint8_t, header + 0x11u + 2u * (gaddr)page);
+
+    /* A page whose image or palette index is past the header's counts is not there. */
     if (j >= images || k >= palettes || j > 15 || k > 15) {
         return 0;
     }
+
     const int log2w = GREF(int16_t, header + 0x50u + 4u * j);
     const int log2h = GREF(int16_t, header + 0x52u + 4u * j);
+
+    /* A side above 1024 pixels, or a negative one, means a broken header. */
     if (log2w < 0 || log2w > 10 || log2h < 0 || log2h > 10) {
         return 0;
     }
+
     out->pixels = header + (gaddr)GREF(int32_t, header + 0xD0u + 4u * j);
     out->palette = header + (gaddr)GREF(int32_t, header + 0x90u + 4u * k);
     out->width = (uint16_t)(1u << log2w);
@@ -150,6 +169,7 @@ int rac3_ui_font_page(int font, int page, openrac_game_ui_image* out) {
     out->bits = GREF(uint8_t, header + 0x40u + j) == 0x14 ? 4 : 8;
     out->swizzled = GREF(uint8_t, header + 0x30u + k) == 0x14 ? 0 : 1;
     out->reserved[0] = out->reserved[1] = 0;
+
     return 1;
 }
 
@@ -161,30 +181,43 @@ int rac3_ui_font_page_of(
     gaddr images,
     gaddr palettes
 ) {
+    /* The game has two fonts. */
     if (font < 0 || font > 1) {
         return -1;
     }
+
     const gaddr table = font_headers();
     const gaddr header = table != 0 ? GREF(gaddr, table + 4u * (gaddr)font) : 0;
+
+    /* No header yet means the font is not loaded. */
     if (header == 0) {
         return -1;
     }
+
     const unsigned image_count = GREF(uint8_t, header + 1u);
     const unsigned palette_count = GREF(uint8_t, header + 0u);
+
+    /* Each of the font's 16 pages is tried against the handles. */
     for (int page = 0; page < 16; ++page) {
         const unsigned j = GREF(uint8_t, header + 0x10u + 2u * (gaddr)page);
         const unsigned k = GREF(uint8_t, header + 0x11u + 2u * (gaddr)page);
+
+        /* A page whose image or palette index is past the header's counts is skipped. */
         if (j >= image_count || k >= palette_count || j > 15 || k > 15) {
             continue;
         }
+
+        /* The page whose image and palette both match is the one the font's getter was given. */
         if ((GREF(uint32_t, images + 4u * j) & mask) == image_handle
             && (GREF(uint32_t, palettes + 4u * k) & mask) == palette_handle) {
             return page;
         }
     }
+
     return -1;
 }
 
+/* Hands the shared 2D layer a glyph page, as rac3_ui_font_page reads it. */
 static int font_page(int font, int page, openrac_game_ui_image* out) {
     return rac3_ui_font_page(font, page, out);
 }
@@ -193,6 +226,8 @@ static const openrac_ui_adapter kAdapter = {screen, font_page, NULL};
 
 void rac3_ui_adapter_install(void) {
     static int installed = 0;
+
+    /* The adapter is set once; later calls do nothing. */
     if (!installed) {
         installed = 1;
         openrac_ui_set_adapter(&kAdapter);

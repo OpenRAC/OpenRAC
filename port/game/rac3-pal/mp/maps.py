@@ -156,6 +156,7 @@ CARRIED_VU0 = [
     ("005AD450", "rac3MobyMatrixKeptMap", "the moby matrix on its own rows (func_003C8190)",
      "void (unsigned int)"),
     ("005ECB30", "rac3RingPointsMap", "the ring of points (func_003D1DD8)", "void (unsigned int)"),
+    ("005ECC78", "rac3ArcOutlineMap", "the outline about two circles (func_003D1F20)", "void (unsigned int)"),
     ("005ACFD0", "", "the moby grid's relink (func_003C7D10)", ""),
 ]
 

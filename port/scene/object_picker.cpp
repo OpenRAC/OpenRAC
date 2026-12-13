@@ -542,6 +542,7 @@ std::optional<PickHit> ObjectPicker::cast(
         .enhanced = enhanced,
         .materials = materials,
         .ray = *ray,
+        .result = {},
     };
 
     // Search each layer the caller asked for; layer 0, the sky, is never searched.
@@ -601,6 +602,7 @@ void ObjectPicker::cast_object(
         .origin = renderer::transform_point(inv, query.camera.position),
         .local_ray = direction(inv, query.ray),
         .skinned = instance.palette >= 0,
+        .posed = {},
         .bounds = mesh.nodes[0].bounds,
     };
 

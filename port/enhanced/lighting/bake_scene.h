@@ -119,12 +119,12 @@ struct Scene {
     void check_error() const;
 
     // Resolve a local Embree hit to its original material and geometry.
-    const BakeTriangle& triangle(const RTCHit& hit) const {
+    [[nodiscard]] const BakeTriangle& triangle(const RTCHit& hit) const {
         return input.triangles[triangle_ids[hit.geomID][hit.primID]];
     }
 
     // Return the nearest accepted two-sided surface hit.
-    RTCRayHit trace(Float3 origin, Float3 direction, float near, float far) const {
+    [[nodiscard]] RTCRayHit trace(Float3 origin, Float3 direction, float near, float far) const {
         RTCRayHit hit{};
 
         hit.ray = make_ray(origin, direction, near, far);
@@ -135,7 +135,7 @@ struct Scene {
     }
 
     // Test visibility without resolving the closest blocker or its material.
-    bool occluded(Float3 origin, Float3 direction, float near, float far) const {
+    [[nodiscard]] bool occluded(Float3 origin, Float3 direction, float near, float far) const {
         auto ray = make_ray(origin, direction, near, far);
 
         rtcOccluded1(handle, &ray);

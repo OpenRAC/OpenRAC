@@ -12,6 +12,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "enhanced/lighting/embree_device.h"
 #include "enhanced/lighting/interiors.h"
 
 #include <embree4/rtcore.h>
@@ -53,41 +54,10 @@ inline float length(Point a) {
 class Scene {
     std::vector<std::uint8_t> m_ignored_faces;  // Nonzero for faces that rays pass through.
 
-public:
-    // Embree device.
-    std::unique_ptr<std::remove_pointer_t<RTCDevice>, decltype(&rtcReleaseDevice)> device{
-        rtcNewDevice(nullptr), rtcReleaseDevice
-    };
-    // Collision acceleration structure.
-    std::unique_ptr<std::remove_pointer_t<RTCScene>, decltype(&rtcReleaseScene)> scene{
-        nullptr, rtcReleaseScene
-    };
-
-    // Builds one immutable collision scene while local geometry remains independently owned.
-    explicit Scene(const std::vector<Triangle>& triangles, std::vector<std::uint8_t> ignored = {})
-        : m_ignored_faces(std::move(ignored)) {
-        // The face mask must match the mesh.
-        if (!m_ignored_faces.empty() && m_ignored_faces.size() != triangles.size()) {
-            throw std::invalid_argument("collision face mask size does not match the mesh");
-        }
-
-        // Failed allocation leaves the remaining owners empty.
-        if (!device) {
-            throw std::runtime_error("Embree device unavailable");
-        }
-
-        scene.reset(rtcNewScene(device.get()));
-        std::unique_ptr<std::remove_pointer_t<RTCGeometry>, decltype(&rtcReleaseGeometry)> geometry{
-            rtcNewGeometry(device.get(), RTC_GEOMETRY_TYPE_TRIANGLE), rtcReleaseGeometry
-        };
-
-        // Buffer setup requires both valid acceleration objects.
-        if (!scene || !geometry) {
-            throw std::runtime_error("Embree collision allocation failed");
-        }
-
+    // Copies `triangles` into the vertex and index buffers of `geometry`.
+    static void fill_buffers(RTCGeometry geometry, const std::vector<Triangle>& triangles) {
         auto* vertices = static_cast<Point*>(rtcSetNewGeometryBuffer(
-            geometry.get(),
+            geometry,
             RTC_BUFFER_TYPE_VERTEX,
             0,
             RTC_FORMAT_FLOAT3,
@@ -95,7 +65,7 @@ public:
             triangles.size() * 3
         ));
         auto* indices = static_cast<std::array<unsigned, 3>*>(rtcSetNewGeometryBuffer(
-            geometry.get(),
+            geometry,
             RTC_BUFFER_TYPE_INDEX,
             0,
             RTC_FORMAT_UINT3,
@@ -117,24 +87,59 @@ public:
 
             indices[i] = {i * 3, i * 3 + 1, i * 3 + 2};
         }
+    }
+
+    // Drops hits on the faces the geometry's user data marks as ignored.
+    static void filter_ignored(const RTCFilterFunctionNArguments* args) {
+        const auto* ignored = static_cast<const std::uint8_t*>(args->geometryUserPtr);
+
+        // Each lane.
+        for (unsigned lane = 0; lane < args->N; ++lane) {
+            // Hits on ignored faces are dropped.
+            if (args->valid[lane] && ignored[RTCHitN_primID(args->hit, args->N, lane)]) {
+                args->valid[lane] = 0;
+            }
+        }
+    }
+
+public:
+    // Embree device.
+    std::unique_ptr<std::remove_pointer_t<RTCDevice>, decltype(&rtcReleaseDevice)> device{
+        new_embree_device({}), rtcReleaseDevice
+    };
+    // Collision acceleration structure.
+    std::unique_ptr<std::remove_pointer_t<RTCScene>, decltype(&rtcReleaseScene)> scene{
+        nullptr, rtcReleaseScene
+    };
+
+    // Builds one immutable collision scene while local geometry remains independently owned.
+    explicit Scene(const std::vector<Triangle>& triangles, std::vector<std::uint8_t> ignored = {})
+        : m_ignored_faces(std::move(ignored)) {
+        // The face mask must match the mesh.
+        if (!m_ignored_faces.empty() && m_ignored_faces.size() != triangles.size()) {
+            throw std::invalid_argument("collision face mask size does not match the mesh");
+        }
+
+        // Failed allocation leaves the remaining owners empty.
+        if (!device) {
+            throw std::runtime_error("Embree device unavailable");
+        }
+
+        scene.reset(rtcNewScene(device.get()));
+        const std::unique_ptr<std::remove_pointer_t<RTCGeometry>, decltype(&rtcReleaseGeometry)>
+            geometry{rtcNewGeometry(device.get(), RTC_GEOMETRY_TYPE_TRIANGLE), rtcReleaseGeometry};
+
+        // Buffer setup requires both valid acceleration objects.
+        if (!scene || !geometry) {
+            throw std::runtime_error("Embree collision allocation failed");
+        }
+
+        fill_buffers(geometry.get(), triangles);
 
         // Ignored faces need the mask.
         if (!m_ignored_faces.empty()) {
             rtcSetGeometryUserData(geometry.get(), m_ignored_faces.data());
-            rtcSetGeometryIntersectFilterFunction(
-                geometry.get(), [](const RTCFilterFunctionNArguments* args) {
-                    const auto* ignored = static_cast<const std::uint8_t*>(args->geometryUserPtr);
-
-                    // Each lane.
-                    for (unsigned lane = 0; lane < args->N; ++lane) {
-                        // Hits on ignored faces are dropped.
-                        if (args->valid[lane]
-                            && ignored[RTCHitN_primID(args->hit, args->N, lane)]) {
-                            args->valid[lane] = 0;
-                        }
-                    }
-                }
-            );
+            rtcSetGeometryIntersectFilterFunction(geometry.get(), filter_ignored);
         }
 
         rtcCommitGeometry(geometry.get());
@@ -148,12 +153,12 @@ public:
     }
 
     // Returns true when rays pass through face `index`.
-    bool ignores_face(unsigned index) const {
+    [[nodiscard]] bool ignores_face(unsigned index) const {
         return !m_ignored_faces.empty() && m_ignored_faces[index];
     }
 
     // Finds the nearest two-sided collision hit along a finite or unbounded ray.
-    RTCRayHit hit(Point p, Point d, float far, float near = 0.015f) const {
+    [[nodiscard]] RTCRayHit hit(Point p, Point d, float far, float near = 0.015f) const {
         RTCRayHit h{};
 
         h.ray.org_x = p[0];
@@ -172,7 +177,7 @@ public:
     }
 
     // Returns true when nothing solid lies between `a` and `b`.
-    bool clear(Point a, Point b) const {
+    [[nodiscard]] bool clear(Point a, Point b) const {
         auto d = sub(b, a);
         const float distance = length(d);
 

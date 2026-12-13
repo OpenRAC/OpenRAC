@@ -33,11 +33,13 @@ FALLBACK_CLASSES = (500, 1440)
 
 
 def placements(level: int, root: Path | None = None) -> list[dict]:
+    """The mobys of the level's placements.json (the checkout's PAL levels by default)."""
     root = root or runner.default_inputs("rac1-pal")[1]
     return json.loads((root / f"level_{level:02d}" / "placements.json").read_text())["mobys"]
 
 
 def position(m: dict) -> list[float]:
+    """A placement's position, from its matrix."""
     return [float(x) for x in m["matrix"][12:15]]
 
 
@@ -75,6 +77,7 @@ def level_points(level: int, root: Path | None = None, most: int = 10) -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Print the level's points as JSON."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("level", type=int)
     p.add_argument("--levels", help="the extracted levels (default: the checkout's PAL levels)")

@@ -60,6 +60,72 @@ void jump_segment(
 
     phase = std::fmod(phase + length, kDashPeriod);
 }
+
+// Appends the vertices of one `row` of the kind `name` (`width` values a row) to `vertices`, with
+// jump dashes continuing from `phase`. Returns why the row is bad, or nullptr.
+const char* append_row(
+    std::vector<DebugLineVertex>& vertices,
+    const json::Value& row,
+    std::string_view name,
+    unsigned width,
+    double& phase
+) {
+    // A row of the wrong width is a bad report.
+    if (!row.is_array() || row.items().size() != width) {
+        return "invalid medial axis point";
+    }
+
+    // Every value must be a finite coordinate in range.
+    for (const auto& v : row.items()) {
+        // A non-finite or huge value is a bad report.
+        if (!v.is_number() || !std::isfinite(v.number()) || std::abs(v.number()) > 1e7) {
+            return "invalid medial axis coordinate";
+        }
+    }
+
+    renderer::Vec3 p{float(row[0].number()), float(row[1].number()), float(row[2].number())};
+
+    // Six values are a segment; three are a point.
+    if (width == 6) {
+        const renderer::Vec3 end{
+            float(row[3].number()), float(row[4].number()), float(row[5].number())
+        };
+
+        // Airborne traversal is dashed; the supported medial axis remains continuous.
+        if (name == "jump_paths") {
+            const renderer::Vec3 delta{end[0] - p[0], end[1] - p[1], end[2] - p[2]};
+
+            // Report coordinates can be valid while a corrupt link spans the entire level.
+            if (renderer::dot(delta, delta)
+                > kMaximumJumpSegmentLength * kMaximumJumpSegmentLength) {
+                return "medial jump segment too long";
+            }
+
+            jump_segment(vertices, p, end, phase);
+        } else {
+            vertices.push_back({p, kAxisColour});
+            vertices.push_back({end, kAxisColour});
+        }
+
+        return nullptr;
+    }
+
+    const renderer::Vec3 colour =
+        name == "junctions" ? renderer::Vec3{1, .2f, .8f} : renderer::Vec3{1, 1, 1};
+
+    // A point is drawn as a cross along each axis.
+    for (unsigned axis = 0; axis < 3; ++axis) {
+        // One arm each way.
+        for (const float sign : {-1.f, 1.f}) {
+            auto q = p;
+
+            q[axis] += .4f * sign;
+            vertices.push_back({q, colour});
+        }
+    }
+
+    return nullptr;
+}
 }  // namespace
 
 Result<std::vector<DebugLineVertex>> medial_axis_debug_vertices(std::string_view report) {
@@ -92,59 +158,11 @@ Result<std::vector<DebugLineVertex>> medial_axis_debug_vertices(std::string_view
 
         // Every row must have the kind's width.
         for (const auto& row : rows.items()) {
-            // A row of the wrong width is a bad report.
-            if (!row.is_array() || row.items().size() != width) {
-                return unexpected(Error{"invalid medial axis point"});
-            }
+            const char* why = append_row(vertices, row, name, width, phase);
 
-            // Every value must be a finite coordinate in range.
-            for (const auto& v : row.items()) {
-                // A non-finite or huge value is a bad report.
-                if (!v.is_number() || !std::isfinite(v.number()) || std::abs(v.number()) > 1e7) {
-                    return unexpected(Error{"invalid medial axis coordinate"});
-                }
-            }
-
-            renderer::Vec3 p{
-                float(row[0].number()), float(row[1].number()), float(row[2].number())
-            };
-
-            // Six values are a segment; three are a point.
-            if (width == 6) {
-                const renderer::Vec3 end{
-                    float(row[3].number()), float(row[4].number()), float(row[5].number())
-                };
-
-                // Airborne traversal is dashed; the supported medial axis remains continuous.
-                if (jumps) {
-                    const renderer::Vec3 delta{end[0] - p[0], end[1] - p[1], end[2] - p[2]};
-
-                    // Report coordinates can be valid while a corrupt link spans the entire level.
-                    if (renderer::dot(delta, delta)
-                        > kMaximumJumpSegmentLength * kMaximumJumpSegmentLength) {
-                        return unexpected(Error{"medial jump segment too long"});
-                    }
-
-                    jump_segment(vertices, p, end, phase);
-                } else {
-                    vertices.push_back({p, kAxisColour});
-                    vertices.push_back({end, kAxisColour});
-                }
-            } else {
-                const renderer::Vec3 colour = std::string_view(name) == "junctions"
-                                                  ? renderer::Vec3{1, .2f, .8f}
-                                                  : renderer::Vec3{1, 1, 1};
-
-                // A point is drawn as a cross along each axis.
-                for (unsigned axis = 0; axis < 3; ++axis) {
-                    // One arm each way.
-                    for (float sign : {-1.f, 1.f}) {
-                        auto q = p;
-
-                        q[axis] += .4f * sign;
-                        vertices.push_back({q, colour});
-                    }
-                }
+            // A bad row is a bad report.
+            if (why != nullptr) {
+                return unexpected(Error{why});
             }
         }
     }
@@ -165,7 +183,7 @@ Result<std::size_t> MedialAxisOverlay::load(const std::filesystem::path& path) {
         const auto bytes = std::filesystem::file_size(path);
 
         // Reports are capped at 16 MiB.
-        if (bytes > 16 * 1024 * 1024) {
+        if (bytes > std::uintmax_t{16} * 1024 * 1024) {
             return unexpected(Error{"medial axis report too large"});
         }
 

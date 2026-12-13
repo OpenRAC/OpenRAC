@@ -629,29 +629,29 @@ int main() {
         std::filesystem::remove(root / "pvs.bin");
     }
     {
-        const auto profile = root / "ocean-profile.json";
-        std::ofstream(profile) << R"({"wind_heading":90})";
+        const auto file = root / "ocean-profile.json";
+        std::ofstream(file) << R"({"wind_heading":90})";
         CHECK(
             export_probe_scene(level, 0, expected.environment).scene_hash == volume.grid.scene_hash
         );
-        std::filesystem::remove(profile);
+        std::filesystem::remove(file);
     }
     {
-        const auto profile = root / "directional-lighting.json";
+        const auto file = root / "directional-lighting.json";
 
         // Both fill light states.
         for (const auto state : {"true", "false"}) {
-            std::ofstream(profile) << "{\"version\":1,\"fill_light\":" << state << '}';
+            std::ofstream(file) << "{\"version\":1,\"fill_light\":" << state << '}';
             CHECK(probe_activation_hash(level, 0, expected.environment) == volume.grid.scene_hash);
         }
 
-        std::filesystem::remove(profile);
+        std::filesystem::remove(file);
     }
     {
-        const auto profile = root / "atmosphere.json";
-        std::ofstream(profile) << R"({"version":1,"quality":"medium","haze":1.02})";
+        const auto file = root / "atmosphere.json";
+        std::ofstream(file) << R"({"version":1,"quality":"medium","haze":1.02})";
         CHECK(probe_activation_hash(level, 0, expected.environment) == volume.grid.scene_hash);
-        std::filesystem::remove(profile);
+        std::filesystem::remove(file);
     }
     const auto bytes = encode_probes(volume);
 
@@ -687,20 +687,20 @@ int main() {
     CHECK(previous_default_session.load(asset).grid.settings_hash == volume.grid.settings_hash);
     {
         auto old_adaptive = volume;
-        auto settings = adaptive_default.bake;
+        auto old_settings = adaptive_default.bake;
         const LegacyProbeSampling legacy{.split_visibility = false};
         old_adaptive.grid.settings_hash =
-            probe_bake_settings_hash(old_adaptive.grid, settings, &legacy);
+            probe_bake_settings_hash(old_adaptive.grid, old_settings, &legacy);
         const auto old_bytes = encode_probes(old_adaptive);
         {
             std::ofstream output(asset, std::ios::binary);
             output.write(reinterpret_cast<const char*>(old_bytes.data()), old_bytes.size());
         }
         ProbeAssetLoader session(level, adaptive_default);
-        LevelBakeProfile profile;
-        profile.legacy_sampling = legacy;
+        LevelBakeProfile old_profile;
+        old_profile.legacy_sampling = legacy;
         CHECK(
-            session.load_with_previous_defaults(asset, profile).grid.settings_hash
+            session.load_with_previous_defaults(asset, old_profile).grid.settings_hash
             == old_adaptive.grid.settings_hash
         );
         CHECK(session.load(asset).grid.settings_hash == old_adaptive.grid.settings_hash);
@@ -721,7 +721,7 @@ int main() {
 
         // Loading must throw.
         try {
-            session.load(asset);
+            (void)session.load(asset);
         } catch (const std::runtime_error&) {
             denied = true;
         }

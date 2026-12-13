@@ -316,6 +316,8 @@ export type { Hold, LastUpdate, Orphan, UpdateItem, UpdatePlan, UpdateRun };
 export interface AppInfo {
   capabilities?: Partial<Record<import("./capabilities").Capability, boolean>>;
   version: string;
+  /** A build of a branch: its commit's short hash, shown in place of the build number. */
+  commit: string | null;
   platform: Platform;
   /** Where launcher.json lives. */
   configFile: string | null;

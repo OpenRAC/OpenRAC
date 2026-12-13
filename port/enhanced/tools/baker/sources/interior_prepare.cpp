@@ -115,25 +115,8 @@ struct AuthoredFrame {
     interiors::Point up;  // Unit deck normal.
 };
 
-// Reads triangulated lighting-only polygons and enclosed-air mood sources.
-interiors::Settings read_authoring(const std::filesystem::path& path) {
-    interiors::Settings settings;
-
-    // Without the file the defaults are used.
-    if (!std::filesystem::exists(path)) {
-        return settings;
-    }
-
-    const auto data = read_json(path);
-
-    // The file is version 1 with barriers and sources.
-    if (data["version"].number() != 1 || !data["barriers"].is_array()
-        || !data["sources"].is_array()) {
-        throw std::runtime_error(
-            "lighting-environments.json requires version 1, barriers and sources"
-        );
-    }
-
+// Reads the named frames of the authoring `data`, each with its id and unit deck normal.
+std::map<std::string, AuthoredFrame> read_frames(const json::Value& data) {
     const auto& definitions = data["frames"];
 
     // Frames are an object when given.
@@ -160,6 +143,11 @@ interiors::Settings read_authoring(const std::filesystem::path& path) {
         frames.emplace(name, AuthoredFrame{id, {up[0] / length, up[1] / length, up[2] / length}});
     }
 
+    return frames;
+}
+
+// Adds the barrier triangles of the authoring `data` to `settings`.
+void read_barriers(const json::Value& data, interiors::Settings& settings) {
     unsigned barrier_index = 0;
 
     // Read each barrier triangle.
@@ -191,7 +179,42 @@ interiors::Settings read_authoring(const std::filesystem::path& path) {
         settings.lighting_barriers.push_back({{a, b, c}, false});
         ++barrier_index;
     }
+}
 
+// Returns the frame `source` names in `frames`, or the world frame when it names none.
+AuthoredFrame source_frame(
+    const json::Value& source, const std::map<std::string, AuthoredFrame>& frames
+) {
+    AuthoredFrame frame{0, {0, 0, 1}};
+
+    // A source's up vector belongs in a named frame.
+    if (!source["up"].is_null()) {
+        throw std::runtime_error("lighting-environments.json source up belongs in a named frame");
+    }
+
+    // A source may name its frame.
+    if (!source["frame"].is_null()) {
+        const auto found = frames.find(source["frame"].string());
+
+        // The frame must exist.
+        if (found == frames.end()) {
+            throw std::runtime_error(
+                "lighting-environments.json source refers to an unknown frame"
+            );
+        }
+
+        frame = found->second;
+    }
+
+    return frame;
+}
+
+// Adds the mood sources of the authoring `data`, placed in their `frames`, to `settings`.
+void read_sources(
+    const json::Value& data,
+    const std::map<std::string, AuthoredFrame>& frames,
+    interiors::Settings& settings
+) {
     // Read each source.
     for (const auto& source : data["sources"].items()) {
         const auto& ambient = source["ambient"];
@@ -201,28 +224,7 @@ interiors::Settings read_authoring(const std::filesystem::path& path) {
             throw std::runtime_error("lighting-environments.json ambient requires three RGB bytes");
         }
 
-        AuthoredFrame frame{0, {0, 0, 1}};
-
-        // A source's up vector belongs in a named frame.
-        if (!source["up"].is_null()) {
-            throw std::runtime_error(
-                "lighting-environments.json source up belongs in a named frame"
-            );
-        }
-
-        // A source may name its frame.
-        if (!source["frame"].is_null()) {
-            const auto found = frames.find(source["frame"].string());
-
-            // The frame must exist.
-            if (found == frames.end()) {
-                throw std::runtime_error(
-                    "lighting-environments.json source refers to an unknown frame"
-                );
-            }
-
-            frame = found->second;
-        }
+        const AuthoredFrame frame = source_frame(source, frames);
 
         settings.lighting_sources.push_back(
             {read_point(source["position"]),
@@ -234,6 +236,31 @@ interiors::Settings read_authoring(const std::filesystem::path& path) {
              frame.id}
         );
     }
+}
+
+// Reads triangulated lighting-only polygons and enclosed-air mood sources.
+interiors::Settings read_authoring(const std::filesystem::path& path) {
+    interiors::Settings settings;
+
+    // Without the file the defaults are used.
+    if (!std::filesystem::exists(path)) {
+        return settings;
+    }
+
+    const auto data = read_json(path);
+
+    // The file is version 1 with barriers and sources.
+    if (data["version"].number() != 1 || !data["barriers"].is_array()
+        || !data["sources"].is_array()) {
+        throw std::runtime_error(
+            "lighting-environments.json requires version 1, barriers and sources"
+        );
+    }
+
+    const auto frames = read_frames(data);
+
+    read_barriers(data, settings);
+    read_sources(data, frames, settings);
 
     return settings;
 }
@@ -384,6 +411,40 @@ void checked(Result<void> result) {
         throw std::runtime_error(result.error().message);
     }
 }
+
+// True when this tool writes the level's source plan: `generate_sources` is set, the `authored`
+// file is absent or generated, and the `previous` sidecar is absent or generated.
+bool owns_sources(const json::Value& authored, const json::Value& previous, bool generate_sources) {
+    const bool explicit_sources =
+        !authored.is_null() && authored["generator"].string() != "openrac-interiors-v1";
+
+    return generate_sources && !explicit_sources
+           && (previous.is_null() || previous["generator"].string() == "openrac-interiors-v1");
+}
+
+// Warns for each authored source of `result` that reached no enclosed air.
+void warn_unreached_sources(const interiors::Result& result) {
+    // Check each source.
+    for (std::size_t index = 0; index < result.source_labels.size(); ++index) {
+        // Warn for each source that reached no enclosed air.
+        if (result.source_labels[index] == ~0u) {
+            log::warn("lighting-environments.json source {} did not reach enclosed air", index);
+        }
+    }
+}
+
+// Writes the generated `plan` to `sidecar`; true when its bytes differ from the file there.
+bool publish_plan(const std::filesystem::path& sidecar, const std::string& plan) {
+    assets::disc::Sha256 digest;
+
+    digest.update(plan);
+    const bool changed = !std::filesystem::is_regular_file(sidecar)
+                         || bake_json::file_hash(sidecar) != assets::disc::to_hex(digest.finish());
+
+    checked(write_stage_file(sidecar, plan));
+
+    return changed;
+}
 }  // namespace
 
 Result<bool> prepare_level_interiors(
@@ -395,7 +456,7 @@ Result<bool> prepare_level_interiors(
 ) {
     // Any failure is returned as the preparation's error.
     try {
-        profiling::Zone zone("Prepare level interiors");
+        const profiling::Zone zone("Prepare level interiors");
         const auto source = interior_source_identity(level, gameplay, overrides);
 
         // The source must identify.
@@ -410,11 +471,7 @@ Result<bool> prepare_level_interiors(
         const auto previous = read_json(sidecar);
         const auto authored = read_json(original);
 
-        const bool explicit_sources =
-            !authored.is_null() && authored["generator"].string() != "openrac-interiors-v1";
-        const bool owned =
-            generate_sources && !explicit_sources
-            && (previous.is_null() || previous["generator"].string() == "openrac-interiors-v1");
+        const bool owned = owns_sources(authored, previous, generate_sources);
 
         // Explicit overrides remain authoritative; report reuse still requires current geometry.
         if (current_reports(output, generation)
@@ -434,13 +491,7 @@ Result<bool> prepare_level_interiors(
         const auto result = interiors::infer(input->triangles, input->transitions, settings);
 
         // Validate source selection before publishing any diagnostic or generated sidecar.
-        for (std::size_t index = 0; index < result.source_labels.size(); ++index) {
-            // Warn for each source that reached no enclosed air.
-            if (result.source_labels[index] == ~0u) {
-                log::warn("lighting-environments.json source {} did not reach enclosed air", index);
-            }
-        }
-
+        warn_unreached_sources(result);
         const auto plan = owned ? source_plan(*input, settings, result) : std::string{};
 
         checked(write_interior_input(output / "interior-input.json", *input));
@@ -453,12 +504,7 @@ Result<bool> prepare_level_interiors(
 
         // Only a plan this tool owns is written.
         if (owned) {
-            assets::disc::Sha256 digest;
-
-            digest.update(plan);
-            changed = !std::filesystem::is_regular_file(sidecar)
-                      || bake_json::file_hash(sidecar) != assets::disc::to_hex(digest.finish());
-            checked(write_stage_file(sidecar, plan));
+            changed = publish_plan(sidecar, plan);
         }
 
         return changed;

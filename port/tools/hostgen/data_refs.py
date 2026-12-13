@@ -36,6 +36,7 @@ COLUMNS = ["place", "name"]
 
 
 def place_text(level: int, addr: int) -> str:
+    """A place as text: "boot:ADDRESS" or "NN:ADDRESS"."""
     return f"{'boot' if level < 0 else f'{level:02d}'}:{addr:08X}"
 
 
@@ -73,6 +74,7 @@ def rows(memory: retail.Retail, progs: dict[int, dict[int, str]]) -> list[list[s
 
 
 def main(argv=None) -> int:
+    """Write the table of functions reached through data to --out and return the exit code."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--game", type=Path, required=True)
     ap.add_argument("--gen", type=Path, required=True, help="hostgen's output (its functions.c)")

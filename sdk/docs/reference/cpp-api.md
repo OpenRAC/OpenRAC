@@ -230,6 +230,9 @@ One of the mod's pages of the game's own menus (Mod::ui_page): set what it shows
 | `bool has_presentation() const` | Since 1.22: whether the port has moby_visuals(), guest_text(), sprite_tint() and pickup_animation(). |
 | `bool moby_visuals(const openrac_moby_visual* visuals, int count) const` | Since 1.22: the mod's render-only moby looks for this level load (`count` 0 clears them). False for bad input or a port without it. |
 | `gaddr guest_text(const char* text) const` | Since 1.22: a lasting copy of `text` (UTF-8) in game memory, for a text hook to return; 0 at the limit or on a port without it. |
+| `bool has_text_table() const` | Since 1.43: whether the port has text_table(). |
+| `bool text_table(const openrac_text* texts, int count) const` | Since 1.43: the game's texts as the mod gives them (openrac_text, in the game's own bytes): replaces the mod's table, an empty one clears it. False for bad input or a port without it. |
+| `static constexpr std::uint32_t text_line_key(std::string_view line)` | The key of a line the game has no id for (OPENRAC_TEXT_LINE): the 32-bit FNV-1a of its bytes, as the game has them in the disc's first language. |
 | `std::uint32_t sprite_tint(std::uint32_t rgb) const` | Since 1.22: tints the game's UI sprites `rgb` (0 to 128 a channel; UINT32_MAX: off) and returns the tint before, to set back before the draw hook returns. UINT32_MAX on a port without it. |
 | `int pickup_animation(int kind, int item) const` | Since 1.22: plays a pickup's presentation (openrac_mod.h says each `kind`); 1 while it plays, 0 for none or done, -1 busy. 0 on a port without it. |
 | `bool has_weapon_shots() const` | Since 1.29: whether the port has the weapon calls (on_weapon_fire(), weapon_refire(), on_shot_end(), moby_spawn_live(), weapon_look(), moby_status(), weapon_record()). |
@@ -371,6 +374,8 @@ One of the mod's pages of the game's own menus (Mod::ui_page): set what it shows
 | `bool figure_shot(int id, const openrac_shot& shot) const` | Since 1.9: has figure `id` fire `shot` (its size set here), hitting nothing in this game; false for a figure gone or a weapon the port cannot fire for one. |
 | `bool has_notice() const` | Since 1.9: whether the port offers play_notice(). |
 | `bool play_notice(const std::string& text) const` | Since 1.9: a line at the top of the game's picture until replaced or cleared (""); false for a port without it. |
+| `bool has_card() const` | Since 1.43: whether the port offers cards (play_card()). |
+| `bool play_card( const std::string& key, const std::string& title, const std::string& text =` | Since 1.43: shows the card `key` at the top of the screen, as the port's own messages, or updates it in place: `title`, a quieter `text` under it, an OPENRAC_CARD_* icon, `seconds` on screen (0: until changed or taken away) and a bar of `progress` (0 to 1; below 0, the time left). An empty title takes it away. False for a port without cards. |
 | `bool has_pause_items() const` | Since 1.9: whether the port offers items of the pause menu's Options page (ui_pause_item()). |
 | `void ui_pause_item(const char* label, const UiPage& page)` | Since 1.9: adds an item named `label` to the Options page of the pause menu in a level, opening `page`. Throws openrac::Error when refused. Only during load. |
 | `bool has_scenes() const` | Since 1.9: whether the port offers the level's scenes (scene_playing(), play_scene()). |

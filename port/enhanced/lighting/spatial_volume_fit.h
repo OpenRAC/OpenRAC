@@ -11,19 +11,21 @@
 namespace openrac::lighting::bake_detail {
 // What a fit is for: reflection boxes or GI grids.
 enum class SpatialVolumeKind {
-    reflection,
-    gi
+    Reflection,
+    Gi
 };
 
 // The limits of a volume fit.
 struct SpatialVolumeFitSettings {
-    SpatialVolumeKind kind = SpatialVolumeKind::reflection;  // What the boxes are for.
+    SpatialVolumeKind kind = SpatialVolumeKind::Reflection;  // What the boxes are for.
     // Probe spacing per axis.
     Float3 spacing{2.6666667f, 2.6666667f, 2.6666667f};
     // Margin around the cells, and the longest side.
-    float padding = .75f, maximum_extent = 48;
+    float padding = .75f;
+    float maximum_extent = 48;
     // Most probes per axis, and most boxes per basin.
-    unsigned maximum_dimension = 16, maximum_parts = 16;
+    unsigned maximum_dimension = 16;
+    unsigned maximum_parts = 16;
     // Zero uses the format's volume limit. GI can also use zero for maximum_parts
     // to let each basin use the level budget after reserving a grid per other basin.
     unsigned maximum_volumes = 0;
@@ -35,12 +37,17 @@ struct SpatialFittedVolume {
     unsigned basin = 0;  // Basin it belongs to.
     ProbeFrame frame;    // Orientation of the box.
     // Corner, size and a central point of the box.
-    Float3 origin{}, extent{}, representative{};
+    Float3 origin{};
+    Float3 extent{};
+    Float3 representative{};
     // Probes per axis.
     std::array<unsigned, 3> dimensions{};
     std::vector<unsigned> cells;  // Cells it covers.
     // Fit score, box volume, volume over other basins, and volume over open cells.
-    double score = 0, volume = 0, foreign_volume = 0, occupied_volume = 0;
+    double score = 0;
+    double volume = 0;
+    double foreign_volume = 0;
+    double occupied_volume = 0;
     bool feasible = false;      // True when it fits the limits.
     float coverage_growth = 1;  // Height scale from the coverage pass.
 };
@@ -50,9 +57,12 @@ struct SpatialVolumePlan {
     SpatialVolumeFitSettings settings;         // Settings used.
     std::vector<SpatialFittedVolume> volumes;  // Every box.
     // Cells covered, cells left out, and boxes over the limits.
-    unsigned covered = 0, uncovered = 0, over_budget = 0;
+    unsigned covered = 0;
+    unsigned uncovered = 0;
+    unsigned over_budget = 0;
     // One box per basin, and the fitted boxes, by volume.
-    double single_box_volume = 0, fitted_volume = 0;
+    double single_box_volume = 0;
+    double fitted_volume = 0;
     std::uint64_t estimated_probes = 0;  // Probes the boxes need.
     // True when there are more boxes than the format allows.
     bool volume_limit_exceeded = false;
@@ -66,10 +76,10 @@ public:
     explicit SpatialVolumeFitData(const SpatialWatershed& field);
 
     // Returns the field.
-    const SpatialWatershed& field() const { return m_field; }
+    [[nodiscard]] const SpatialWatershed& field() const { return m_field; }
 
     // Returns the cells linked to `cell`.
-    auto neighbours(unsigned cell) const {
+    [[nodiscard]] auto neighbours(unsigned cell) const {
         const bool direct = !m_neighbours.empty();
 
         const auto range = direct ? std::span<const unsigned>(m_neighbours)
@@ -84,15 +94,16 @@ public:
     }
 
     // Returns the cells in fitting order.
-    std::span<const unsigned> sorted_cells() const { return m_sorted; }
+    [[nodiscard]] std::span<const unsigned> sorted_cells() const { return m_sorted; }
 
     // Returns the weight of each cell.
-    std::span<const float> cell_weights() const { return m_weights; }
+    [[nodiscard]] std::span<const float> cell_weights() const { return m_weights; }
 
 private:
     const SpatialWatershed& m_field;  // The field; owned by the caller.
     // Neighbour list, when materialised, and the cell order.
-    std::vector<unsigned> m_neighbours, m_sorted;
+    std::vector<unsigned> m_neighbours;
+    std::vector<unsigned> m_sorted;
     std::vector<float> m_weights;  // Weight of each cell.
 };
 

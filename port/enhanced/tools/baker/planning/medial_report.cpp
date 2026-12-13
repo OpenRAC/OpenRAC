@@ -50,7 +50,8 @@ void paths(std::ostream& out, const bake_detail::RoomLayout& layout, bool jumps)
             continue;
         }
 
-        const auto a = layout.medial_points[link.from], b = layout.medial_points[link.to];
+        const auto a = layout.medial_points[link.from];
+        const auto b = layout.medial_points[link.to];
         const unsigned steps = link.kind == bake_detail::RoomLinkKind::Jump ? 16u : 1u;
 
         const auto point = [&](float t) {
@@ -102,24 +103,17 @@ void link_records(std::ostream& out, const bake_detail::RoomLayout& layout) {
     // Write each link.
     for (unsigned i = 0; i < layout.links.size(); ++i) {
         const auto& link = layout.links[i];
-        const auto a = layout.medial_points[link.from], b = layout.medial_points[link.to];
+        const auto a = layout.medial_points[link.from];
+        const auto b = layout.medial_points[link.to];
 
         out << (i ? "," : "") << '[' << a[0] << ',' << a[1] << ',' << a[2] << ',' << b[0] << ','
             << b[1] << ',' << b[2] << ',' << unsigned(link.kind) << ',' << link.apex << ']';
     }
 }
-}  // namespace
 
-void write_medial_axis_report(
-    const std::filesystem::path& directory,
-    const bake_detail::RoomLayout& layout,
-    std::span<const EnvironmentFloorSample> floors
-) {
-    std::ofstream out(directory / "medial-axis.json");
-
-    out << "{\"version\":1,\"method\":\"room-and-entrance-backbone\",\"field_cell_size\":"
-        << layout.medial_cell_size << ",\"field_samples\":" << layout.medial_points.size()
-        << ",\"ridge_samples\":" << layout.medial_ridge_samples << ",\"segments\":[";
+// Writes each medial edge and supported link once, as a segment with its two owners, and returns
+// how many segments meet at each point.
+std::vector<unsigned> segments(std::ostream& out, const bake_detail::RoomLayout& layout) {
     std::vector<unsigned> degree(layout.medial_points.size());
     std::set<std::array<unsigned, 2>> drawn;
     unsigned count = 0;
@@ -132,7 +126,8 @@ void write_medial_axis_report(
             return;
         }
 
-        const auto a = display_point(layout, from), b = display_point(layout, to);
+        const auto a = display_point(layout, from);
+        const auto b = display_point(layout, to);
         out << (count++ ? ",[" : "[") << a[0] << ',' << a[1] << ',' << a[2] << ',' << b[0] << ','
             << b[1] << ',' << b[2] << ',' << layout.medial_owners[from] << ','
             << layout.medial_owners[to] << ']';
@@ -156,7 +151,14 @@ void write_medial_axis_report(
         }
     }
 
-    out << "],\"markers\":[";
+    return degree;
+}
+
+// Writes the centres and every point that is not a plain path point, with its owner and
+// `degree`.
+void markers(
+    std::ostream& out, const bake_detail::RoomLayout& layout, const std::vector<unsigned>& degree
+) {
     bool comma = false;
     std::vector<bool> centre(layout.medial_points.size());
 
@@ -178,12 +180,14 @@ void write_medial_axis_report(
             << layout.medial_owners[i] << ',' << degree[i] << ',' << (centre[i] ? 1 : 0) << ']';
         comma = true;
     }
+}
 
-    out << "],\"entrances\":[";
-
+// Writes the midpoint and two owners of each entrance pair.
+void entrances(std::ostream& out, const bake_detail::RoomLayout& layout) {
     // Write each entrance pair.
     for (unsigned i = 0; i + 1 < layout.medial_entrances.size(); i += 2) {
-        const auto from = layout.medial_entrances[i], to = layout.medial_entrances[i + 1];
+        const auto from = layout.medial_entrances[i];
+        const auto to = layout.medial_entrances[i + 1];
 
         const auto p = bake_detail::mul(
             bake_detail::add(display_point(layout, from), display_point(layout, to)), .5f
@@ -191,7 +195,40 @@ void write_medial_axis_report(
         out << (i ? ",[" : "[") << p[0] << ',' << p[1] << ',' << p[2] << ','
             << layout.medial_owners[from] << ',' << layout.medial_owners[to] << ']';
     }
+}
 
+// Writes each floor's position with its height bounds.
+void columns(
+    std::ostream& out,
+    const bake_detail::RoomLayout& layout,
+    std::span<const EnvironmentFloorSample> floors
+) {
+    // Write each floor's column.
+    for (unsigned i = 0; i < floors.size(); ++i) {
+        const auto p = floors[i].position;
+
+        out << (i ? "," : "") << '[' << p[0] << ',' << p[1] << ',' << layout.height_bounds[i][0]
+            << ',' << layout.height_bounds[i][1] << ']';
+    }
+}
+}  // namespace
+
+void write_medial_axis_report(
+    const std::filesystem::path& directory,
+    const bake_detail::RoomLayout& layout,
+    std::span<const EnvironmentFloorSample> floors
+) {
+    std::ofstream out(directory / "medial-axis.json");
+
+    out << "{\"version\":1,\"method\":\"room-and-entrance-backbone\",\"field_cell_size\":"
+        << layout.medial_cell_size << ",\"field_samples\":" << layout.medial_points.size()
+        << ",\"ridge_samples\":" << layout.medial_ridge_samples << ",\"segments\":[";
+    const auto degree = segments(out, layout);
+
+    out << "],\"markers\":[";
+    markers(out, layout, degree);
+    out << "],\"entrances\":[";
+    entrances(out, layout);
     out << "],\"paths\":[";
     paths(out, layout, false);
     out << "],\"jump_paths\":[";
@@ -201,15 +238,7 @@ void write_medial_axis_report(
     out << "],\"centres\":[";
     key_points(out, layout, true);
     out << "],\"columns\":[";
-
-    // Write each floor's column.
-    for (unsigned i = 0; i < floors.size(); ++i) {
-        const auto p = floors[i].position;
-
-        out << (i ? "," : "") << '[' << p[0] << ',' << p[1] << ',' << layout.height_bounds[i][0]
-            << ',' << layout.height_bounds[i][1] << ']';
-    }
-
+    columns(out, layout, floors);
     out << "],\"traversal_links\":[";
     link_records(out, layout);
     out << "]}\n";

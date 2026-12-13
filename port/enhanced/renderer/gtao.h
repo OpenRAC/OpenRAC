@@ -15,6 +15,7 @@
 namespace openrac::renderer {
 struct FrameInput;
 struct RenderTarget;
+struct SurfaceDepthScratch;
 
 // Optional, spatial-only ground-truth ambient occlusion. The target supplies smooth normals
 // from the world prepass; depth is used for positions and horizons, never to derive normals.
@@ -52,6 +53,17 @@ private:
     static constexpr unsigned kProgramVariants = 4;
     // Records the depth hierarchy, horizon evaluation and optional filter with either synchronisation path.
     bool execute(const FrameInput&, const RenderTarget&, bool apply_to_colour, bool evaluate_only);
+    // Sets the pass's write state and picks the depth it samples: the target's own with
+    // `direct_depth`, else a copy.
+    void prepare_depth(
+        const RenderTarget& target, bool direct_depth, const SurfaceDepthScratch& scratch
+    );
+    // Copies the target's depth into the scratch copy, or the owned copy when there is none.
+    void copy_depth(const RenderTarget& target, const SurfaceDepthScratch& scratch);
+    // Sets the pass state and binds the sampled depth, the normals and the AO buffer.
+    void bind_inputs(const RenderTarget& target) const;
+    // Restores the shared render state and the target after the pass.
+    void restore_state(const RenderTarget& target);
     // Declares Vulkan consumers after the copied or resolved depth producer.
     bool execute_graph(
         const FrameInput&, const RenderTarget&, bool apply_to_colour, bool evaluate_only, bool hi_z
@@ -75,7 +87,8 @@ private:
     // Four bounded scale/normal variants plus the uniform-controlled reference.
     // Each quality kernel is built only on its own first use, sharing the composite.
     // Each quality has separate Hi-Z/no-Hi-Z variants; both share the full-resolution filter.
-    std::array<Shader, kProgramVariants * 2> m_evaluate, m_evaluate_performance;
+    std::array<Shader, static_cast<std::size_t>(kProgramVariants * 2)> m_evaluate,
+        m_evaluate_performance;
     // Composite shader per variant.
     std::array<Shader, kProgramVariants> m_composite;
     unsigned m_program = 0;  // Variant in use.

@@ -90,7 +90,7 @@ bool MotionBlur::apply(const BlurFrame& frame) {
 
     // Never record passes against incomplete or invalid render targets.
     if (rw <= 0 || rh <= 0
-        || !prepare(display.width, display.height, rw, rh, frame.tuning.quality, error)) {
+        || !prepare({display.width, display.height}, {rw, rh}, frame.tuning.quality, error)) {
         log::warn("Motion blur disabled: {}", error);
         m_failed = true;
         glBindFramebuffer(GL_FRAMEBUFFER, display.framebuffer);
@@ -98,14 +98,7 @@ bool MotionBlur::apply(const BlurFrame& frame) {
         return false;
     }
 
-    glBindVertexArray(m_vao);
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_STENCIL_TEST);
-    glDisable(GL_BLEND);
-    glDisable(GL_CULL_FACE);
-    glDisable(GL_SCISSOR_TEST);
-    glDepthMask(GL_FALSE);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    begin_passes();
 
     // Direct FSR output already owns a separate input; only the reference needs a snapshot.
     if (!frame.reconstructed_colour) {
@@ -132,11 +125,13 @@ void MotionBlur::extract_velocity(const Passes& passes) {
     const auto& camera_position = frame.camera_position;
     const auto& reference_delta = frame.reference_delta;
     const auto& jitter = frame.jitter;
-    const auto motion = frame.motion, depth = frame.depth;
+    const auto motion = frame.motion;
+    const auto depth = frame.depth;
     const auto max_radius = passes.max_radius;
     const auto min_motion = passes.min_motion;
     const auto camera_relative = frame.camera_relative;
-    const auto intensity = passes.intensity, milliseconds = frame.milliseconds;
+    const auto intensity = passes.intensity;
+    const auto milliseconds = frame.milliseconds;
 
     const stats::Scope extract_scope("Motion blur velocity", stats::kGpu);
     const auto& extract = m_extract_variants[camera_relative ? 1 : 0];
@@ -178,19 +173,22 @@ void MotionBlur::extract_velocity(const Passes& passes) {
     });
 }
 
-int MotionBlur::jump_flood(const Passes& passes) {
-    const auto& frame = passes.frame;
-    const auto& display = frame.display;
+void MotionBlur::begin_passes() const {
+    glBindVertexArray(m_vao);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_STENCIL_TEST);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_SCISSOR_TEST);
+    glDepthMask(GL_FALSE);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+}
 
-    const auto [rw, rh] = frame.render_size;
+int MotionBlur::first_jump(const Passes& passes) const {
+    const auto& display = passes.frame.display;
+
+    const auto [rw, rh] = passes.frame.render_size;
     const auto max_radius = passes.max_radius;
-    const auto min_motion = passes.min_motion;
-    const auto& tuning = frame.tuning;
-    // Adapted from SphynxMotionBlurToolkit's jfp_simple: keep the source coordinate,
-    // follow its velocity footprint, and propagate through eight neighbours at shrinking jumps.
-    // Full render-resolution seeds preserve thin objects before any dilation can discard them.
-    // Each R32UI packs two exact 16-bit coordinates; the initial flood generates them implicitly.
-    int source = 0;
 
     const int radius = std::max(
         int(std::ceil(float(max_radius) * float(rw) / float(display.width))),
@@ -205,6 +203,96 @@ int MotionBlur::jump_flood(const Passes& passes) {
         jump *= 2;
     }
 
+    return jump;
+}
+
+renderer::Shader& MotionBlur::next_jump(bool fast, bool unique) {
+    // Unique seeds have their own flood.
+    if (unique) {
+        return m_unique_jump;
+    }
+
+    return fast ? m_fast_jump : m_jump;
+}
+
+void MotionBlur::set_flood_uniforms(const renderer::Shader& program, const FloodSetup& setup) {
+    glUniform1i(program.uniform("seed_texture"), 0);
+    glUniform1i(program.uniform("velocity_texture"), 1);
+    glUniform1f(program.uniform("min_motion"), setup.min_motion);
+    glUniform1f(program.uniform("side_spread"), setup.spread);
+    glUniform2f(program.uniform("display_size"), float(setup.display[0]), float(setup.display[1]));
+    glUniform1i(program.uniform("seed_scale"), setup.seed_scale);
+}
+
+void MotionBlur::flood_pass(const renderer::Shader& program, int source, int jump, bool first) {
+    bind(0, m_seeds[source].texture());
+    glUniform1i(program.uniform("jump_pixels"), jump);
+    glBindFramebuffer(GL_FRAMEBUFFER, m_seeds[1 - source].framebuffer());
+    let_go_colour();
+    // The initial shader reads only seed dimensions, not undefined seed pixels.
+    const std::array inputs{m_velocity.texture(), m_seeds[source].texture()};
+    const auto sampled = std::span(inputs).first(first ? 1u : 2u);
+
+    raster_pass("blur seed propagation", {m_seeds[1 - source].framebuffer()}, sampled, [] {
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+    });
+}
+
+void MotionBlur::set_seed_viewport(std::array<int, 2> render_size) const {
+    const auto [rw, rh] = render_size;
+
+    // Seed targets are the render size divided by m_seed_scale, rounded up.
+    glViewport(
+        0, 0, (rw + m_seed_scale - 1) / m_seed_scale, (rh + m_seed_scale - 1) / m_seed_scale
+    );
+}
+
+MotionBlur::FloodSetup MotionBlur::flood_setup(
+    const Passes& passes, int jump, bool fast, bool unique
+) const {
+    const auto& display = passes.frame.display;
+
+    return {
+        {display.width, display.height},
+        passes.min_motion,
+        std::clamp(passes.frame.tuning.spread, 0.f, 1.f),
+        jump,
+        m_seed_scale,
+        fast,
+        unique
+    };
+}
+
+int MotionBlur::run_flood(
+    std::array<renderer::Shader*, 2> programs,
+    int jump,
+    const std::function<void(const renderer::Shader&, int)>& set_up,
+    int& pass_count
+) {
+    int source = 0;
+
+    // Halve the jump each pass until it reaches one cell.
+    for (; jump >= 1; jump /= 2) {
+        const stats::Scope flood("Motion blur jump flood", stats::kGpu);
+        auto& program = pass_count == 0 ? *programs[0] : *programs[1];
+
+        program.use();
+        set_up(program, pass_count);
+        flood_pass(program, source, jump, pass_count == 0);
+        source = 1 - source;
+        ++pass_count;
+    }
+
+    return source;
+}
+
+int MotionBlur::jump_flood(const Passes& passes) {
+    // Adapted from SphynxMotionBlurToolkit's jfp_simple: keep the source coordinate,
+    // follow its velocity footprint, and propagate through eight neighbours at shrinking jumps.
+    // Full render-resolution seeds preserve thin objects before any dilation can discard them.
+    // Each R32UI packs two exact 16-bit coordinates; the initial flood generates them implicitly.
+    const int jump = first_jump(passes);
+
     bind(1, m_velocity.texture());
     const bool fast = renderer::render_opt::enabled(renderer::render_opt::Opt::MotionBlurFastPath);
     auto& first = fast ? m_fast_first_jump : m_first_jump;
@@ -212,29 +300,16 @@ int MotionBlur::jump_flood(const Passes& passes) {
     const bool unique =
         fast && m_unique_jump.id()
         && renderer::render_opt::enabled(renderer::render_opt::Opt::MotionBlurUniqueSeeds);
-    auto& next = unique ? m_unique_jump : fast ? m_fast_jump : m_jump;
+    auto& next = next_jump(fast, unique);
 
     const bool reuse =
         renderer::render_opt::enabled(renderer::render_opt::Opt::MotionBlurSetupReuse);
-    const FloodSetup setup{
-        {display.width, display.height},
-        min_motion,
-        std::clamp(tuning.spread, 0.f, 1.f),
-        jump,
-        m_seed_scale,
-        fast,
-        unique
-    };
+    const FloodSetup setup = flood_setup(passes, jump, fast, unique);
     const bool refresh = !m_flood_setup || *m_flood_setup != setup;
     int setups = 0;
 
     const auto uniforms = [&](const renderer::Shader& program) {
-        glUniform1i(program.uniform("seed_texture"), 0);
-        glUniform1i(program.uniform("velocity_texture"), 1);
-        glUniform1f(program.uniform("min_motion"), min_motion);
-        glUniform1f(program.uniform("side_spread"), setup.spread);
-        glUniform2f(program.uniform("display_size"), float(display.width), float(display.height));
-        glUniform1i(program.uniform("seed_scale"), m_seed_scale);
+        set_flood_uniforms(program, setup);
         ++setups;
     };
 
@@ -247,38 +322,21 @@ int MotionBlur::jump_flood(const Passes& passes) {
         }
     }
 
-    // Seed targets are the render size divided by m_seed_scale, rounded up.
-    glViewport(
-        0, 0, (rw + m_seed_scale - 1) / m_seed_scale, (rh + m_seed_scale - 1) / m_seed_scale
-    );
+    set_seed_viewport(passes.frame.render_size);
     int pass_count = 0;
 
-    // Halve the jump each pass until it reaches one cell.
-    for (; jump >= 1; jump /= 2) {
-        const stats::Scope flood("Motion blur jump flood", stats::kGpu);
-        auto& program = pass_count == 0 ? first : next;
-
-        program.use();
-
-        // With reuse, the first two passes set uniforms, one for each program, when they changed.
-        if (reuse && refresh && pass_count < 2) {
-            uniforms(program);
-        }
-
-        bind(0, m_seeds[source].texture());
-        glUniform1i(program.uniform("jump_pixels"), jump);
-        glBindFramebuffer(GL_FRAMEBUFFER, m_seeds[1 - source].framebuffer());
-        let_go_colour();
-        // The initial shader reads only seed dimensions, not undefined seed pixels.
-        const std::array inputs{m_velocity.texture(), m_seeds[source].texture()};
-        const auto sampled = std::span(inputs).first(pass_count == 0 ? 1u : 2u);
-
-        raster_pass("blur seed propagation", {m_seeds[1 - source].framebuffer()}, sampled, [] {
-            glDrawArrays(GL_TRIANGLES, 0, 3);
-        });
-        source = 1 - source;
-        ++pass_count;
-    }
+    const int source = run_flood(
+        {&first, &next},
+        jump,
+        [&](const renderer::Shader& program, int pass) {
+            // With reuse, the first two passes set uniforms, one for each program, when they
+            // changed.
+            if (reuse && refresh && pass < 2) {
+                uniforms(program);
+            }
+        },
+        pass_count
+    );
 
     stats::gauge("motion blur JFA passes", pass_count);
     stats::gauge("motion blur JFA uniform setups", setups);

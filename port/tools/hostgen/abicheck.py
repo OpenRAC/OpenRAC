@@ -79,6 +79,8 @@ def wide(t: str) -> bool:
 
 
 def split_params(text: str) -> list[str]:
+    """The parameters of a C parameter list, split at the commas outside brackets ("void" is
+    none)."""
     text = text.strip()
     if text in ("", "void"):
         return []
@@ -107,6 +109,7 @@ def split_params(text: str) -> list[str]:
 
 
 def read_protos(path: Path) -> dict[str, tuple[str, list[str]]]:
+    """The prototypes of game_protos.h: return type and parameters by function name."""
     protos = {}
     for line in path.read_text().splitlines():
         m = PROTO.match(line)
@@ -255,6 +258,7 @@ def registers_form(params: list[str]) -> bool:
 
 
 def check(gen: Path, include_all: bool = False) -> tuple[list[str], dict]:
+    """Check every call through a code address in GEN: the problems found and the call counts."""
     protos = read_protos(gen / "game_protos.h")
     at, where = read_tables(gen / "functions.c")
     problems: list[str] = []
@@ -385,6 +389,7 @@ COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
 
 
 def place(name: str) -> str | None:
+    """The func_ place name a function name stands for (func_, FUN_ or a family name), or None."""
     m = PLACE.match(name)
     return f"func_{m.group(1) or ''}{m.group(2).upper().zfill(8)}" if m else None
 
@@ -482,6 +487,8 @@ def strict_twins(host: Path | None) -> bool:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Check the generated folder, print the problems and return the exit code (77 when not generated
+    yet)."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("gen", type=Path, help="a game's generated directory (port/build/<preset>/games/<id>/gen)")
     ap.add_argument("--all", action="store_true",

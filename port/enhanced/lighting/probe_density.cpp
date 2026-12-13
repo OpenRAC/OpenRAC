@@ -110,7 +110,8 @@ struct DensityComparison {
 bool receiver_matches(
     const DensityComparison& comparison, const ProbeDensityReceiver& receiver, Float3 view
 ) {
-    const auto p = receiver.position, n = receiver.normal;
+    const auto p = receiver.position;
+    const auto n = receiver.normal;
     const auto a = sample_local_probes(comparison.reference, p, n, .5f, view);
     const auto b = sample_local_probes(comparison.candidate, p, n, .5f, view);
 
@@ -211,6 +212,61 @@ void ProbeDensitySettings::validate() const {
     }
 }
 
+namespace {
+// Adds receivers facing each axis above `floor` at four heights, below its `ceiling`.
+void add_height_receivers(std::vector<ProbeDensityReceiver>& result, Float3 floor, float ceiling) {
+    // At four heights.
+    for (const float height : {.15f, 1.25f, 2.5f, 4.f}) {
+        auto p = floor;
+
+        p[2] += height;
+
+        // Do not validate fictitious receivers through low ceilings.
+        if (std::isfinite(ceiling) && p[2] >= ceiling - .1f) {
+            continue;
+        }
+
+        // Facing each axis.
+        for (auto n : kNormals) {
+            result.push_back({p, n});
+        }
+    }
+}
+
+// Adds a receiver on each surface around the eye above `floor`, facing it.
+void add_surface_receivers(
+    std::vector<ProbeDensityReceiver>& result,
+    const Scene& scene,
+    Float3 floor,
+    const BakeSettings& settings
+) {
+    auto eye = floor;
+
+    eye[2] += 1.25f;
+
+    // Add the surfaces around the eye.
+    for (auto direction : kNormals) {
+        const auto hit = scene.trace(eye, direction, settings.ray_bias, 32);
+
+        // Misses are skipped.
+        if (hit.hit.geomID == RTC_INVALID_GEOMETRY_ID) {
+            continue;
+        }
+
+        auto n = unit(Float3{hit.hit.Ng_x, hit.hit.Ng_y, hit.hit.Ng_z});
+
+        // Face the normal toward the eye.
+        if (dot(n, direction) > 0) {
+            n = mul(n, -1);
+        }
+
+        const auto p = add(add(eye, mul(direction, hit.ray.tfar)), mul(n, .05f));
+
+        result.push_back({p, n});
+    }
+}
+}  // namespace
+
 std::vector<ProbeDensityReceiver> probe_density_receivers(
     const BakeScene& source,
     std::span<const EnvironmentFloorSample> floors,
@@ -225,7 +281,7 @@ std::vector<ProbeDensityReceiver> probe_density_receivers(
         throw std::runtime_error("adaptive probe receivers require matching floor/ceiling data");
     }
 
-    Scene scene(
+    const Scene scene(
         source,
         settings.sunlight_direction,
         {.threads = threads, .prepare_emission_averages = false}
@@ -236,47 +292,8 @@ std::vector<ProbeDensityReceiver> probe_density_receivers(
     for (unsigned id = 0; id < floors.size(); ++id) {
         const auto floor = floors[id].position;
 
-        // At four heights.
-        for (float height : {.15f, 1.25f, 2.5f, 4.f}) {
-            auto p = floor;
-
-            p[2] += height;
-
-            // Do not validate fictitious receivers through low ceilings.
-            if (std::isfinite(layout.ceilings[id]) && p[2] >= layout.ceilings[id] - .1f) {
-                continue;
-            }
-
-            // Facing each axis.
-            for (auto n : kNormals) {
-                result.push_back({p, n});
-            }
-        }
-
-        auto eye = floor;
-
-        eye[2] += 1.25f;
-
-        // Add the surfaces around the eye.
-        for (auto direction : kNormals) {
-            const auto hit = scene.trace(eye, direction, settings.ray_bias, 32);
-
-            // Misses are skipped.
-            if (hit.hit.geomID == RTC_INVALID_GEOMETRY_ID) {
-                continue;
-            }
-
-            auto n = unit(Float3{hit.hit.Ng_x, hit.hit.Ng_y, hit.hit.Ng_z});
-
-            // Face the normal toward the eye.
-            if (dot(n, direction) > 0) {
-                n = mul(n, -1);
-            }
-
-            const auto p = add(add(eye, mul(direction, hit.ray.tfar)), mul(n, .05f));
-
-            result.push_back({p, n});
-        }
+        add_height_receivers(result, floor, layout.ceilings[id]);
+        add_surface_receivers(result, scene, floor, settings);
     }
 
     scene.check_error();

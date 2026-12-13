@@ -663,7 +663,7 @@ vec3 probe_surface(vec4 texel, vec3 original) {
 #endif
     // Either projection casts a normal shadow in sunlight, including beyond cascade coverage.
     float visibility = min(sun_visibility, hero_visibility);
-    if (fill_shadow_end <= 0.0) {
+    if (probe_mode == 0 && fill_shadow_count == 0) {
         fill_visibility = visibility;
     }
     // Only the airborne footprint adds a platforming cue inside existing cascade shade.

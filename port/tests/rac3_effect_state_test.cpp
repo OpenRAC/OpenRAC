@@ -62,13 +62,14 @@ constexpr std::uint64_t kFrameTest = 0x5360B;
 // Where the synthetic image lies in the test's game memory, and its palette.
 constexpr std::uint32_t kPixels = 0x100;
 constexpr std::uint32_t kPalette = 0x400;
-constexpr std::size_t kRamBytes = 0x1000;
+constexpr std::size_t kRamBytes = 0x1000;  // The whole of the test's game memory.
 
 // A frame open at kListStart, the list pointer kept by hand as VU1_addGSregister moves it.
 struct Frame {
-    rac3_effect_state state{};
-    std::uint32_t at = kListStart;
+    rac3_effect_state state{};      // The capture's state for this frame.
+    std::uint32_t at = kListStart;  // Where the list's next packet goes.
 
+    // Opens the frame's capture at kListStart.
     Frame() { rac3_effect_state_open(&state, kList, at); }
 
     // VU1_addGSregister(reg, value): its packet appended where the list is.
@@ -81,7 +82,7 @@ struct Frame {
     void append(std::uint32_t bytes) { at += bytes; }
 
     // The material the capture proves for a DrawWorldQuad here with `words`, if it does.
-    std::optional<openrac_material> mask(const rac3_quad_words& words) const {
+    [[nodiscard]] std::optional<openrac_material> mask(const rac3_quad_words& words) const {
         openrac_material m{};
 
         // Not proven: the quad keeps its older path.
@@ -102,6 +103,7 @@ rac3_quad_words mask_words() {
 // them before effect_passes (characterisation, as native_material_test's).
 EffectPasses older_passes(const gs::Test& t, bool z_write) {
     EffectPasses out;
+
     const auto call = [&](int test, bool keep, bool colour, bool alpha, bool z) {
         const auto writes = static_cast<std::uint8_t>(
             (colour ? kWriteRed | kWriteGreen | kWriteBlue : 0) | (alpha ? kWriteAlpha : 0)
@@ -141,6 +143,7 @@ bool same_gl(const GlBlend& a, const GlBlend& b) {
 // The GL depth comparison EffectRenderer sets for `depth` (GL_ALWAYS when not tested).
 unsigned depth_function(const DepthTest& depth) {
     EffectState s;
+
     s.depth = depth;
     return effect_gl_state(s).depth_function;
 }
@@ -148,6 +151,7 @@ unsigned depth_function(const DepthTest& depth) {
 // A material with the blend that keeps the target's colour and the capture's TEST_1 fields.
 openrac_material tested(const rac3_effect_state& s) {
     openrac_material m{};
+
     m.dest_m = 1;
     m.alpha_test = s.alpha_test;
     m.alpha_reference = s.alpha_reference;
@@ -155,12 +159,14 @@ openrac_material tested(const rac3_effect_state& s) {
     m.depth_test = s.depth_test;
     m.writes = OPENRAC_MATERIAL_WRITE_COLOUR;
     m.flags = OPENRAC_MATERIAL_BLEND;
+
     return m;
 }
 
 // A textured quad over a 2 x 2 8-bit image of the test's memory, with `material`.
 openrac_game_material_quad image_quad(const openrac_material& material) {
     openrac_game_material_quad quad{};
+
     quad.material = material;
     quad.image.pixels = kPixels;
     quad.image.palette = kPalette;
@@ -178,6 +184,7 @@ openrac_game_material_quad image_quad(const openrac_material& material) {
     }
 
     quad.id = 3;
+
     return quad;
 }
 
@@ -185,10 +192,12 @@ openrac_game_material_quad image_quad(const openrac_material& material) {
 // mask's TEST_1 and its quad with nothing between. The material is the record's and that TEST's.
 void test_a_mask_set_right_before_its_quad_has_a_native_material() {
     Frame f;
+
     f.set(kZbuf1, kZbufWritten);
     f.append(0x40);
     f.set(kTest1, kMaskTest);
     const std::optional<openrac_material> m = f.mask(mask_words());
+
     CHECK(m.has_value());
 
     // The checks below read the material.
@@ -218,6 +227,7 @@ void test_a_mask_set_right_before_its_quad_has_a_native_material() {
 void test_the_mask_reaches_the_renderer_as_the_list_drew_it() {
     const std::vector<std::uint8_t> ram(kRamBytes, 0);
     UiImageCache cache;
+
     const openrac::frontend::EffectImageLookup lookup = [&](const openrac_game_ui_image& image) {
         return cache.find(ram, image);
     };
@@ -227,12 +237,15 @@ void test_the_mask_reaches_the_renderer_as_the_list_drew_it() {
     // DrawFrame's ZBUF with depth written, then masked: the same material and the same draws.
     for (const std::uint64_t zbuf : {kZbufWritten, kZbufMasked}) {
         Frame f;
+
         f.set(kZbuf1, zbuf);
         f.set(kTest1, kMaskTest);
         const std::optional<openrac_material> m = f.mask(words);
+
         CHECK(m.has_value());
         std::vector<EffectQuad> quads;
         std::vector<UiImage> images;
+
         CHECK(m && capture_material_quad(image_quad(*m), lookup, quads, images));
 
         // The checks below read the capture.
@@ -241,6 +254,7 @@ void test_the_mask_reaches_the_renderer_as_the_list_drew_it() {
         }
 
         const EffectState& s = quads[0].state;
+
         CHECK(quads[0].native && quads[0].image == 1);
         CHECK(s.blend == blend_from_gs(gs::Alpha::decode(words.alpha)));
         CHECK(same_gl(translate_blend(s.blend), translate_blend(gs::Alpha::decode(words.alpha))));
@@ -249,9 +263,11 @@ void test_the_mask_reaches_the_renderer_as_the_list_drew_it() {
         const EffectPasses passes =
             effect_passes(s.alpha_test, s.depth_write, s.colour_writes, true);
         const EffectPasses before = older_passes(t, !gs::Zbuf::decode(zbuf).zmsk);
+
         CHECK(passes.count == 1 && before.count == 1 && passes.pass[0] == before.pass[0]);
         CHECK(!passes.pass[0].depth_write && passes.pass[0].colour_writes == kWriteColour);
         const EffectGlState gl = effect_gl_state(s);
+
         CHECK(gl.blend && gl.tcc == 1 && gl.tfx == 0 && gl.repeat_s && gl.repeat_t);
         CHECK(gl.mag_filter == openrac::gl::GL_LINEAR && gl.min_filter == openrac::gl::GL_LINEAR);
         CHECK(gl.depth_function == openrac::gl::GL_ALWAYS);
@@ -270,9 +286,11 @@ void test_the_capture_reads_every_test_as_the_renderer() {
         const std::uint8_t aref = (bits >> 8) != 0 ? 0x60 : 0;
         const std::uint64_t word = test_reg(ate, atst, aref, afail, ztst);
         Frame f;
+
         f.set(kTest1, word);
         CHECK((f.state.known & RAC3_EFFECT_TEST) != 0 && f.state.dest_alpha_test == 0);
         const std::optional<EffectState> s = effect_state(tested(f.state));
+
         CHECK(s.has_value());
 
         // The checks below read the state.
@@ -302,13 +320,17 @@ void test_the_record_blends_are_the_renderers() {
             return static_cast<std::uint8_t>(terms / place % 3);
         };
         rac3_quad_words words = mask_words();
+
         words.alpha = alpha_reg(operand(1), operand(3), operand(9), operand(27), 0x40);
         Frame f;
+
         f.set(kTest1, kMaskTest);
         const std::optional<openrac_material> m = f.mask(words);
         const std::optional<EffectState> s = m ? effect_state(*m) : std::optional<EffectState>{};
+
         CHECK(s.has_value());
         const gs::Alpha gs_alpha = gs::Alpha::decode(words.alpha);
+
         CHECK(s && s->blend == blend_from_gs(gs_alpha));
         CHECK(s && same_gl(translate_blend(s->blend), translate_blend(gs_alpha)));
     }
@@ -316,8 +338,10 @@ void test_the_record_blends_are_the_renderers() {
     // Each operand reserved (3) in turn.
     for (int operand = 0; operand < 4; ++operand) {
         rac3_quad_words words = mask_words();
+
         words.alpha = kMaskAlpha | std::uint64_t{3} << (2 * operand);
         Frame f;
+
         f.set(kTest1, kMaskTest);
         CHECK(!f.mask(words).has_value());
     }
@@ -326,20 +350,24 @@ void test_the_record_blends_are_the_renderers() {
 // A quad whose state the capture does not prove keeps its older path (openrac_game_effect_quad
 // and its marker): an inherited TEST, one with something appended after it (a sprite, a prebuilt
 // packet by reference such as the one before each draw callback list, which sets TEST_1 itself),
-// a TEST that is not a mask's, and outside DrawFrame or on another list.
+// a TEST that is not a mask's, and outside DrawFrame or on another list. This part: a fresh frame,
+// an inherited TEST and DrawFrame's own TEST.
 void test_unproved_quads_stay_on_the_older_path() {
     // Nothing set yet in this frame: DrawFrame's first packets are data the capture does not read.
-    Frame fresh;
+    const Frame fresh;
+
     CHECK(!fresh.mask(mask_words()).has_value());
 
     // The mask's TEST, then a packet the capture did not see before the quad.
     Frame sprite;
+
     sprite.set(kTest1, kMaskTest);
     sprite.append(0x60);
     CHECK(!sprite.mask(mask_words()).has_value());
 
     // The mask's TEST, then a gap, then a register the capture did see: the TEST is forgotten.
     Frame gap;
+
     gap.set(kTest1, kMaskTest);
     gap.append(0x10);
     gap.set(kZbuf1, kZbufWritten);
@@ -348,20 +376,28 @@ void test_unproved_quads_stay_on_the_older_path() {
     // The draw callbacks' TEST as DrawFrame sets it before a list: a glow drawn under it inherits
     // it across the list's prebuilt packet, and even set right before, it is not a mask's.
     Frame glow;
+
     glow.set(kTest1, kFrameTest);
     glow.append(16);
     CHECK(!glow.mask(mask_words()).has_value());
     Frame own;
+
     own.set(kTest1, kFrameTest);
     CHECK(!own.mask(mask_words()).has_value());
+}
 
+// The rest of the unproved quads: a destination alpha test, a closed DrawFrame, another list and
+// a CLAMP held to a region.
+void test_other_unproved_quads_stay_on_the_older_path() {
     // A destination alpha test has no native form.
     Frame date;
+
     date.set(kTest1, kMaskTest | std::uint64_t{1} << 14);
     CHECK(!date.mask(mask_words()).has_value());
 
     // DrawFrame has returned: what it set is not the next quad's, nor is a set made outside it.
     Frame closed;
+
     closed.set(kTest1, kMaskTest);
     rac3_effect_state_close(&closed.state);
     CHECK(!closed.mask(mask_words()).has_value());
@@ -370,17 +406,21 @@ void test_unproved_quads_stay_on_the_older_path() {
 
     // Another list pointer (the boot program's, a multiplayer map's): neither read nor kept.
     Frame other;
+
     other.set(kTest1, kMaskTest);
     openrac_material m{};
     const rac3_quad_words words = mask_words();
+
     CHECK(rac3_effect_mask_material(&other.state, kList + 4, other.at, &words, &m) == 0);
     rac3_effect_state_set(&other.state, kList + 4, other.at, other.at + kPacket, kTest1, 0);
     CHECK(other.mask(mask_words()).has_value());
 
     // A record whose CLAMP holds to a region has no native wrap.
     Frame region;
+
     region.set(kTest1, kMaskTest);
     rac3_quad_words held = mask_words();
+
     held.clamp = 2;
     CHECK(!region.mask(held).has_value());
 }
@@ -390,6 +430,7 @@ void test_unproved_quads_stay_on_the_older_path() {
 // record's ALPHA_1, so the list's ALPHA_1 is forgotten).
 void test_registers_the_capture_saw_keep_the_mask_proven() {
     Frame f;
+
     f.set(kTest1, kMaskTest);
     f.set(kClamp1, 0);
     f.set(kTex0, mask_words().tex0);
@@ -408,19 +449,23 @@ void test_registers_the_capture_saw_keep_the_mask_proven() {
 // no native form; whole channels masked are the material's writes.
 void test_fba_and_frame_sets_shape_or_refuse_the_mask() {
     Frame fba;
+
     fba.set(kFba1, 1);
     fba.set(kTest1, kMaskTest);
     CHECK(!fba.mask(mask_words()).has_value());
     Frame no_fba;
+
     no_fba.set(kFba1, 0);
     no_fba.set(kTest1, kMaskTest);
     CHECK(no_fba.mask(mask_words()).has_value());
 
     // 32-bit colour with the alpha byte masked: red, green and blue written.
     Frame rgb;
+
     rgb.set(kFrame1, std::uint64_t{0xFF000000} << 32);
     rgb.set(kTest1, kMaskTest);
     const std::optional<openrac_material> m = rgb.mask(mask_words());
+
     CHECK(
         m
         && m->writes
@@ -430,10 +475,12 @@ void test_fba_and_frame_sets_shape_or_refuse_the_mask() {
 
     // Half a byte masked, or 16-bit colour (PSMCT16, 2): refused.
     Frame part;
+
     part.set(kFrame1, std::uint64_t{0x0F} << 32);
     part.set(kTest1, kMaskTest);
     CHECK(!part.mask(mask_words()).has_value());
     Frame sixteen;
+
     sixteen.set(kFrame1, std::uint64_t{2} << 24);
     sixteen.set(kTest1, kMaskTest);
     CHECK(!sixteen.mask(mask_words()).has_value());
@@ -441,13 +488,16 @@ void test_fba_and_frame_sets_shape_or_refuse_the_mask() {
 
 }  // namespace
 
+// Runs each case in turn.
 int main() {
     test_a_mask_set_right_before_its_quad_has_a_native_material();
     test_the_mask_reaches_the_renderer_as_the_list_drew_it();
     test_the_capture_reads_every_test_as_the_renderer();
     test_the_record_blends_are_the_renderers();
     test_unproved_quads_stay_on_the_older_path();
+    test_other_unproved_quads_stay_on_the_older_path();
     test_registers_the_capture_saw_keep_the_mask_proven();
     test_fba_and_frame_sets_shape_or_refuse_the_mask();
+
     return openrac::test::result();
 }

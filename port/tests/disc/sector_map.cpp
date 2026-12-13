@@ -26,6 +26,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
+// Writes `bytes` to `path`, making its folders.
 void write(const fs::path& path, std::span<const u8> bytes) {
     fs::create_directories(path.parent_path());
     std::ofstream(path, std::ios::binary)
@@ -34,6 +35,7 @@ void write(const fs::path& path, std::span<const u8> bytes) {
         );
 }
 
+// Returns a new folder under the system's temporary folder, named by the clock.
 fs::path scratch() {
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
 
@@ -44,11 +46,55 @@ fs::path scratch() {
     return root;
 }
 
+// Checks that `map` reads as `image`, across the edge of the sector `last`, the file's last, and
+// that a read past its end stops or throws.
+void check_map_reads(const SectorMap& map, const std::vector<u8>& image, u32 last) {
+    // Every byte as the image has it, across the runs' edges, padding as zeros.
+    std::vector<u8> whole(image.size());
+
+    map.read(0, whole);
+    CHECK(whole == image);
+    std::vector<u8> across(3 * kSectorSize);
+
+    map.read(last * kSectorSize - 100, across);
+    CHECK(std::equal(across.begin(), across.end(), image.begin() + last * kSectorSize - 100));
+
+    // read_some stops at the end; read throws past it.
+    std::vector<u8> tail(3 * kSectorSize);
+
+    CHECK(map.read_some(map.size() - kSectorSize, tail) == kSectorSize);
+    bool threw = false;
+
+    // Reading three sectors from the last one runs past the end.
+    try {
+        map.read(map.size() - kSectorSize, tail);
+    } catch (const IoError&) {
+        threw = true;
+    }
+
+    CHECK(threw);
+}
+
+// Checks that the folder `root`, opened in place of an image, holds DATA.BIN with the bytes `data`.
+void check_folder_image(const fs::path& root, const std::vector<u8>& data) {
+    // The folder in place of an image: the same file system, the same bytes.
+    const IsoImage from_files = IsoImage::open(root);
+    const IsoEntry* again = from_files.find("DATA.BIN");
+
+    CHECK(again != nullptr);
+
+    // The file's bytes are read only when it is found.
+    if (again != nullptr) {
+        CHECK(from_files.read_file(*again) == data);
+    }
+}
+
 // The image cut into files: its one file of the file system at its path (its padding left
 // out), every sector before and after it a lump.
 void folder_reads_as_image() {
     std::vector<u8> data(5000);
 
+    // A pattern that repeats only every 256 bytes, so a byte out of place shows.
     for (std::size_t i = 0; i < data.size(); ++i) {
         data[i] = static_cast<u8>(i * 13 + 1);
     }
@@ -65,14 +111,17 @@ void folder_reads_as_image() {
 
     CHECK(file != nullptr);
 
+    // The rest reads the file's record.
     if (file == nullptr) {
         return;
     }
 
     const u32 sectors = static_cast<u32>(image.size() / kSectorSize);
-    const u32 first = file->lba, count = (file->size + kSectorSize - 1) / kSectorSize;
+    const u32 first = file->lba;
+    const u32 count = (file->size + kSectorSize - 1) / kSectorSize;
     const fs::path root = scratch();
 
+    // Returns `n` sectors of the image from sector `from`; called for each lump below.
     const auto bytes = [&](u32 from, u32 n) {
         return std::span<const u8>(image).subspan(from * kSectorSize, n * kSectorSize);
     };
@@ -91,44 +140,8 @@ void folder_reads_as_image() {
 
     CHECK(map.sector_count() == sectors);
     CHECK(map.runs().size() == 3);
-
-    // Every byte as the image has it, across the runs' edges, padding as zeros.
-    std::vector<u8> whole(image.size());
-
-    map.read(0, whole);
-    CHECK(whole == image);
-    std::vector<u8> across(3 * kSectorSize);
-
-    map.read((first + count - 1) * kSectorSize - 100, across);
-    CHECK(
-        std::equal(
-            across.begin(), across.end(), image.begin() + (first + count - 1) * kSectorSize - 100
-        )
-    );
-
-    // read_some stops at the end; read throws past it.
-    std::vector<u8> tail(3 * kSectorSize);
-
-    CHECK(map.read_some(map.size() - kSectorSize, tail) == kSectorSize);
-    bool threw = false;
-
-    try {
-        map.read(map.size() - kSectorSize, tail);
-    } catch (const IoError&) {
-        threw = true;
-    }
-
-    CHECK(threw);
-
-    // The folder in place of an image: the same file system, the same bytes.
-    const IsoImage from_files = IsoImage::open(root);
-    const IsoEntry* again = from_files.find("DATA.BIN");
-
-    CHECK(again != nullptr);
-
-    if (again != nullptr) {
-        CHECK(from_files.read_file(*again) == data);
-    }
+    check_map_reads(map, image, first + count - 1);
+    check_folder_image(root, data);
 
     std::error_code ignored;
 
@@ -139,9 +152,11 @@ void folder_reads_as_image() {
 void refused() {
     const fs::path root = scratch();
 
+    // Returns whether a map of `text` is refused; called for each case below.
     const auto refuses = [&](const std::string& text) {
         std::ofstream(root / "sectors.tsv") << text;
 
+        // Only an IoError counts as a refusal.
         try {
             (void)SectorMap::load(root);
         } catch (const IoError&) {
@@ -243,6 +258,7 @@ void test_a_map_past_the_last_sector_is_refused() {
 
 }  // namespace
 
+// Runs the sector map checks.
 int main() {
     folder_reads_as_image();
     refused();

@@ -1,6 +1,6 @@
 # OpenRAC Launcher
 
-[![checks](https://github.com/OpenRAC/OpenRAC/actions/workflows/checks.yml/badge.svg)](https://github.com/OpenRAC/OpenRAC/actions/workflows/checks.yml)
+[![checks](https://ci.openrac.dev/api/v1/badges/1/status.svg?branch=develop)](https://ci.openrac.dev/repos/1)
 [![openrac.dev](https://img.shields.io/badge/community-openrac.dev-e8a317)](https://openrac.dev/)
 [![Discord](https://img.shields.io/badge/Discord-join%20us-5865F2?logo=discord&logoColor=white)](https://discord.gg/Sfd2B54PDG)
 
@@ -21,7 +21,7 @@ button says what is still missing.
 An installed launcher needs only your disc image. Its installer carries the
 game built for your system, the set-up and level tools, and a Python to run
 them ([tools/bundle_standalone.py](../tools/bundle_standalone.py), put
-together by the [launcher workflow](../.github/workflows/launcher.yml)). The
+together by the [dev build](../.crow/scripts/dev-build.sh)). The
 launcher uses this copy when it finds no OpenRAC checkout; a contributor's
 checkout comes first. With the copy there is nothing to build: pick the
 disc, prepare the levels, Play.
@@ -264,6 +264,14 @@ is whole, so every installer carries its three programs built as Ratchet &
 Clank's are: pick the disc, get the levels ready, Play. Nothing is built on
 your computer.
 
+Up Your Arsenal's (Europe's disc) is still partly in assembly. The Windows,
+Linux and macOS installers carry it built without that part, and **Build the
+game from your disc** builds the rest from your disc on your computer, with
+the Python and the Zig compiler the installer carries
+([tools/asm_part.py](../tools/asm_part.py)): some minutes and a few GB of
+memory, once for each update that changes the game. Nothing is downloaded.
+The Android app does not carry it yet.
+
 ## Develop
 
 With **developer tools** on (Settings → Launcher), the app also shows
@@ -295,11 +303,11 @@ which games are set up and what a job prints (`src/lib/mock.ts`). Add
 `?setup` for the first-run screen, `?version=rac1/pal` for a game page, or
 `?page=tasks` for Tasks.
 
-GitHub builds installers for Windows, Linux and macOS on every change to
-`launcher/`, on `master` and on pull requests. They are the run's artifacts
-under Actions. A `launcher-v<version>` tag also puts them on a draft release.
+Crow CI builds the installers for Windows, Linux, macOS and Android on
+demand and for every dev release, onto a GitHub release
+([.crow/README.md](../.crow/README.md), [RELEASING.md](docs/RELEASING.md)).
 The installers are not signed
-([launcher.yml](../.github/workflows/launcher.yml)).
+([dev-build.sh](../.crow/scripts/dev-build.sh)).
 
 ## Check
 
@@ -316,7 +324,7 @@ python3 -m unittest discover -s ../tools               # includes the extractor'
 `cargo test -p openrac-launcher-core` also checks `actions.json` against the
 checkout: every version key is in a `game.json`, no id is repeated, only
 known placeholders are used, and every `docs` path exists. CI runs all of
-these in `.github/workflows/checks.yml`.
+these in `.crow/lint-launcher.yaml` and `.crow/launcher-linux.yaml`.
 
 ## Layout
 

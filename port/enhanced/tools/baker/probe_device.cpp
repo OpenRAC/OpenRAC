@@ -143,7 +143,11 @@ int adapter_priority(VkPhysicalDeviceType type) {
             return 3;
         case VK_PHYSICAL_DEVICE_TYPE_CPU:
             return 1;
+        case VK_PHYSICAL_DEVICE_TYPE_OTHER:
+        case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU:
+        case VK_PHYSICAL_DEVICE_TYPE_MAX_ENUM:
         default:
+            // Other, virtual and unknown types rank between integrated GPUs and CPUs.
             return 2;
     }
 }

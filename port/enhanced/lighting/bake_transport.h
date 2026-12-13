@@ -45,6 +45,10 @@ public:
     [[nodiscard]] double probability(std::size_t emitter) const;
 
 private:
+    // Adds the cell at `key` to the distribution, weighted by its distance from `origin`; skips
+    // missing and dark cells. `cumulative` is the running weight.
+    void add_cell(std::array<int, 3> key, Float3 origin, double& cumulative);
+
     // One nearby emitter cell and its weight.
     struct Cell {
         std::size_t index;  // Index into the scene's cells.

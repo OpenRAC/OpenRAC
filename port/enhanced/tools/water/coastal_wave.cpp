@@ -182,16 +182,22 @@ double fringe_position(unsigned side, std::size_t row) {
     return std::min(1., edge / std::max(2., side / 8.));
 }
 
+// The wave coming in from offshore.
+struct Incoming {
+    std::array<double, 2> direction;  // Direction of travel.
+    Medium offshore;                  // Medium at the offshore depth.
+    bool flat;                        // True for the flat reference, which does not break.
+};
+
 // Assembles one flux-conserving row. Dry neighbours have zero normal flux.
 void assemble_row(
     System& system,
     const Patch& patch,
     const std::vector<Medium>& media,
     std::size_t row,
-    std::array<double, 2> direction,
-    Medium offshore,
-    bool flat
+    const Incoming& incoming
 ) {
+    const auto& [direction, offshore, flat] = incoming;
     const auto here = media[row];
 
     // Dry cells retain a zero wave and do not couple to water.
@@ -234,7 +240,8 @@ void assemble_row(
             continue;
         }
 
-        const auto neighbour = static_cast<std::size_t>(ny * side + nx);
+        const auto neighbour =
+            static_cast<std::size_t>(ny) * patch.side + static_cast<std::size_t>(nx);
         const double other = media[neighbour].flux;
         // A zero harmonic mean imposes the solid wall's zero normal flux.
         const double face = 2 * here.flux * other / (here.flux + other);
@@ -274,7 +281,7 @@ std::vector<Wave> response(
 
     // Assemble each row.
     for (std::size_t row = 0; row < count; ++row) {
-        assemble_row(system, patch, media, row, direction, offshore, flat);
+        assemble_row(system, patch, media, row, {direction, offshore, flat});
     }
 
     return solve(std::move(system));

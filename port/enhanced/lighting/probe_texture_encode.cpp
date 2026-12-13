@@ -113,7 +113,8 @@ struct TextureJob {
 // Encodes one complete tile; its output bytes never overlap another tile's blocks.
 void encode_tile(const TextureJob& job, unsigned tile_index, compression::AstcEncoder* astc) {
     const unsigned columns = (job.width + 7) / 8;
-    const unsigned x = tile_index % columns * 8, y = tile_index / columns * 8;
+    const unsigned x = tile_index % columns * 8;
+    const unsigned y = tile_index / columns * 8;
     const auto tile = image_tile(job.width, job.height, job.pixels, x, y);
 
     // ASTC consumes one eight-texel block; BC6H consumes four four-texel blocks.
