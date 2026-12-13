@@ -78,8 +78,9 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/develop' }}
 
 env:
-  # The runners have no disc: games whose code is translated from it (rac3-pal's "retail"
-  # "required") build with stubs on purpose instead of stopping (port/tools/hostgen/asmc.py).
+  # The runners have no disc: a game whose code is translated from it ("retail" "required") and
+  # has no interface builds with stubs on purpose instead of stopping (port/tools/hostgen/asmc.py).
+  # One with an interface (rac3-pal's) is built for its part, which the player's computer builds.
   OPENRAC_HOSTGEN_NO_DISC: "1"
 
 jobs:
@@ -160,6 +161,8 @@ jobs:
             os: windows-latest
             python: x86_64-pc-windows-msvc
             python_sha256: 11ed9f8a6ac64fb1b5a55e40e305a6744a3f77a70863c8f8197a6e4349abc64a
+            zig: zig-x86_64-windows.zip
+            zig_sha256: 554f5378228923ffd558eac35e21af020c73789d87afeabf4bfd16f2e6feed2c
             tauri: build
             files: |
               launcher/target/release/bundle/nsis/*.exe
@@ -176,6 +179,8 @@ jobs:
             os: ubuntu-22.04
             python: x86_64-unknown-linux-gnu
             python_sha256: ffa8f85f1b56e88b687f08d743d817015524b86a9365fd921243132b80f1a36d
+            zig: zig-x86_64-linux.tar.xz
+            zig_sha256: 24aeeec8af16c381934a6cd7d95c807a8cb2cf7df9fa40d359aa884195c4716c
             tauri: build --bundles deb,rpm,appimage
             files: &linux-files |
               launcher/target/release/bundle/deb/*.deb
@@ -189,6 +194,8 @@ jobs:
             os: ubuntu-24.04-arm
             python: aarch64-unknown-linux-gnu
             python_sha256: 2e1ba0e7f22e01c534caebf7f09e7820322bc0d055271d3434af671e8400f96f
+            zig: zig-aarch64-linux.tar.xz
+            zig_sha256: f7a654acc967864f7a050ddacfaa778c7504a0eca8d2b678839c21eea47c992b
             tauri: build --bundles deb,rpm,appimage
             files: *linux-files
           # One launcher for Apple silicon and Intel; the game is Apple silicon's (an Intel Mac's
@@ -197,6 +204,8 @@ jobs:
             os: macos-latest
             python: aarch64-apple-darwin
             python_sha256: 233f8e15255b3e1d1fd47ea5dd5230dfed803f371138e896e54d98c60ae19f6f
+            zig: zig-aarch64-macos.tar.xz
+            zig_sha256: 39f3dc5e79c22088ce878edc821dedb4ca5a1cd9f5ef915e9b3cc3053e8faefa
             targets: aarch64-apple-darwin,x86_64-apple-darwin
             tauri: build --target universal-apple-darwin --bundles app,dmg
             files: |
@@ -268,7 +277,7 @@ jobs:
             !port/build/**/*.o
             !port/build/**/*.obj
             !port/build/**/*.pdb
-          key: port-${{ matrix.name }}-h${{ hashFiles('games/rac1/decomp/src/**', 'games/rac1/decomp/include/**', 'games/rac1/decomp/config/**', 'games/rac1/ntsc-decomp/src/**', 'games/rac1/ntsc-decomp/include/**', 'games/rac1/ntsc-decomp/config/**', 'games/rac2/**', 'port/game/**', 'port/tools/hostgen/*.py', 'port/tools/hostgen/include/**', 'port/**/CMakeLists.txt', 'port/cmake/**', 'port/CMakePresets.json') }}
+          key: port-${{ matrix.name }}-h${{ hashFiles('games/rac1/decomp/src/**', 'games/rac1/decomp/include/**', 'games/rac1/decomp/config/**', 'games/rac1/ntsc-decomp/src/**', 'games/rac1/ntsc-decomp/include/**', 'games/rac1/ntsc-decomp/config/**', 'games/rac2/**', 'games/rac3/decomp/src/**', 'games/rac3/decomp/include/**', 'games/rac3/decomp/nonmatching/**', 'games/rac3/decomp/config/**', 'port/game/**', 'port/tools/hostgen/*.py', 'port/tools/hostgen/include/**', 'port/**/CMakeLists.txt', 'port/cmake/**', 'port/CMakePresets.json') }}
           restore-keys: |
             port-${{ matrix.name }}-h
 
@@ -370,16 +379,58 @@ jobs:
         if: matrix.name != 'android' && !inputs.stable_version
         timeout-minutes: 150
         run: |
-          # Going Commando's three discs are built here too, whole: their code is all C, so the copy
-          # carries them as it carries Ratchet & Clank's and the player needs only the disc.
+          # Every disc the games' manifests ship on this system (games/*/game.json "ship"):
+          # Ratchet & Clank's and Going Commando's whole, their code all C, so the player needs only
+          # the disc. Up Your Arsenal's programs are built without what the decompilation has only in
+          # assembly: the player's computer builds that part from their disc with the Zig the copy
+          # carries (the next step, tools/asm_part.py).
           # --require-baker: a baker that cannot be built (Embree) fails here with its reason, not
           # later as a copy without openrac-enhanced-baker.
-          games="rac1-pal rac1-ntsc rac1-pal1 rac1-jp rac2-ntsc rac2-pal rac2-ntsc2"
+          games=$(python tools/openrac.py shipped "${NAME%-arm64}")
+          echo "games=$games" >> "$GITHUB_ENV"
+          echo "parts=$(python tools/asm_part.py parts $games)" >> "$GITHUB_ENV"
           python tools/build_port.py $games --preset standalone --require-baker || {
             echo "::warning::building again with a fresh configuration"
             rm -rf port/build/standalone/CMakeCache.txt port/build/standalone/CMakeFiles
             python tools/build_port.py $games --preset standalone --require-baker
           }
+
+      # What builds a game's part on the player's computer: Zig's own release for this system (its
+      # Clang and lld, one program, as the APK carried for Going Commando's), and each game's kit
+      # (its programs as hostgen left them before the assembly, and the headers the translations
+      # include). Each kit is built once here as the player's computer will build it.
+      - name: Zig and the kits for the games' parts
+        if: matrix.name != 'android' && !inputs.stable_version && env.parts != ''
+        env:
+          # The release tools/build_android.py ZIG_VERSION names; each archive checked against its
+          # SHA-256 (ziglang.org/download/index.json).
+          ZIG_VERSION: "0.14.1"
+          ZIG_SHA256: ${{ matrix.zig_sha256 }}
+          ZIG_ARCHIVE: ${{ matrix.zig }}
+        run: |
+          name="${ZIG_ARCHIVE%%.*}-$ZIG_VERSION"
+          ext="${ZIG_ARCHIVE#*.}"
+          curl -sSfL --retry 5 --retry-delay 5 -o "$RUNNER_TEMP/zig.$ext" \
+            "https://ziglang.org/download/$ZIG_VERSION/$name.$ext"
+          python - "$RUNNER_TEMP/zig.$ext" "$ZIG_SHA256" <<'PY'
+          import hashlib, sys
+          got = hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()
+          sys.exit(0 if got == sys.argv[2] else f"Zig's SHA-256 is {got}")
+          PY
+          mkdir -p "$RUNNER_TEMP/zig"
+          if [ "$ext" = zip ]; then
+            python -m zipfile -e "$RUNNER_TEMP/zig.$ext" "$RUNNER_TEMP/zig"
+          else
+            tar -xJf "$RUNNER_TEMP/zig.$ext" -C "$RUNNER_TEMP/zig"
+          fi
+          zig="$RUNNER_TEMP/zig/$name"
+          echo "PART_ZIG=$zig" >> "$GITHUB_ENV"
+          exe=$zig/zig; [ -f "$exe" ] || exe=$exe.exe
+          for game in $parts; do
+            python tools/asm_part.py kit $game --build port/build/standalone --out "$RUNNER_TEMP/kit-$game" --zig "$zig"
+            OPENRAC_PART_ZIG="$exe" python tools/asm_part.py check $game \
+              --kit "$RUNNER_TEMP/kit-$game" --out "$RUNNER_TEMP/kit-check-$game"
+          done
 
       - name: A Python for the tools
         if: matrix.name != 'android' && !inputs.stable_version
@@ -398,8 +449,13 @@ jobs:
       - name: Put the copy together and try it
         if: matrix.name != 'android' && !inputs.stable_version
         run: |
+          part=()
+          if [ -n "$parts" ]; then
+            part=(--part-zig "$PART_ZIG")
+            for game in $parts; do part+=(--asm-part-kit "$RUNNER_TEMP/kit-$game"); done
+          fi
           python tools/bundle_standalone.py "$COPY" --game-build port/build/standalone \
-            --python "$RUNNER_TEMP/python/python"
+            --python "$RUNNER_TEMP/python/python" "${part[@]}"
           # Its own Python runs its own tools, and the game starts far enough to say what it is.
           py=$COPY/python/bin/python3; [ -x "$py" ] || py=$COPY/python/python.exe
           "$py" "$COPY/tools/extractor.py" --help > /dev/null
@@ -420,10 +476,16 @@ jobs:
           states=$COPY/port/build/release/openrac-rac1-pal-states; [ -f "$states" ] || states=$states.exe
           [ -f "$states" ] || { echo "the copy carries no openrac-rac1-pal-states"; exit 1; }
           "$states" --help || true
-          for id in rac2-ntsc rac2-pal rac2-ntsc2; do
-            rac2=$(program "$COPY/port/build/release/openrac-$id")
-            [ -f "$rac2" ] || { echo "the copy carries no openrac-$id"; exit 1; }
-            "$rac2" --help || true
+          # Every disc the manifests ship here, and what builds each game's part from the player's
+          # disc: the copy's own tools run the kit's check with the copy's own Zig.
+          for id in $games; do
+            disc=$(program "$COPY/port/build/release/openrac-$id")
+            [ -f "$disc" ] || { echo "the copy carries no openrac-$id"; exit 1; }
+            "$disc" --help || true
+          done
+          for game in $parts; do
+            "$py" "$COPY/tools/asm_part.py" check $game --kit "$COPY/port/asm-part/$game" \
+              --out "$RUNNER_TEMP/copy-check-$game"
           done
           # The unified native baker carries all enhanced preparation stages.
           baker=$COPY/port/build/release/openrac-enhanced-baker; [ -f "$baker" ] || baker=$baker.exe
@@ -444,7 +506,7 @@ jobs:
           if [ "$NAME" = macos ]; then
             # Every program finds its libraries in the copy, not in this runner's build folder.
             python tools/check_macos_rpaths.py "$COPY/port/build/release"
-            for id in rac1-pal rac1-ntsc rac2-ntsc rac2-pal rac2-ntsc2; do
+            for id in $games; do
               program=$(program "$COPY/port/build/release/openrac-$id")
               lib="$(dirname "$program")/../Frameworks/libMoltenVK.dylib"
               [ -f "$lib" ] || { echo "$program's bundle carries no libMoltenVK.dylib"; exit 1; }
@@ -481,12 +543,11 @@ jobs:
           }
           llvm=$(ls -d "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin | head -1)
           echo "::group::What each library needs"
-          for lib in libopenrac-rac1-pal.so libopenrac-rac1-pal-cli.so libopenrac-rac1-ntsc.so \
-                     libopenrac-rac1-ntsc-cli.so libopenrac-rac1-pal1.so libopenrac-rac1-pal1-cli.so \
-                     libopenrac-rac1-jp.so libopenrac-rac1-jp-cli.so libopenrac-rac2-ntsc.so libopenrac-rac2-ntsc-cli.so \
-                     libopenrac-rac2-pal.so libopenrac-rac2-pal-cli.so \
-                     libopenrac-rac2-ntsc2.so libopenrac-rac2-ntsc2-cli.so \
-                     libopenrac-shaders.so libopenrac-python.so; do
+          libs="libopenrac-shaders.so libopenrac-python.so"
+          for id in $(python tools/openrac.py shipped android); do
+            libs="$libs libopenrac-$id.so libopenrac-$id-cli.so"
+          done
+          for lib in $libs; do
             echo "$lib:"; "$llvm/llvm-readelf" -d "launcher/src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a/$lib" | grep NEEDED
           done
           echo "::endgroup::"

@@ -25,6 +25,7 @@ inline constexpr int kNothingToBake = 3;
 // A level's bake scene and what went into it.
 struct BakeSceneExport {
     BakeScene scene;  // The bake scene.
+    std::optional<Float3> gravity_centre;
     // Bounds of the receivers.
     Float3 bounds_min{}, bounds_max{};
     std::array<std::size_t, 4> instances{};      // terrain, ties, shrubs, selected static mobys

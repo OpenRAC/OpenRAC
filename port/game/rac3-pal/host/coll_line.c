@@ -58,6 +58,7 @@ static int unbounded_point(const float* p) {
 /* The bounding sphere (+0x00 centre, +0x0C radius) is not finite. */
 static int unbounded(gaddr m) {
     const float* sphere = (const float*)G(m);
+
     return unbounded_point(sphere) || !isfinite(sphere[3]);
 }
 
@@ -73,6 +74,8 @@ static void skip_unbounded_mobys(void) {
         || count < 0) {
         return;
     }
+
+    /* Each moby of the table. */
     for (gaddr m = first; m < end; m += MOBY_SIZE) {
         /* Only a moby the query would test: one with collision. */
         if (GREF(uint32_t, m + MOBY_COLLISION) != 0 && unbounded(m)) {
@@ -81,6 +84,8 @@ static void skip_unbounded_mobys(void) {
     }
 }
 
+/* Runs `query` on the line from `from` to `to`, cut first to the length the scratchpad's cells
+ * hold. */
 int rac3_coll_line(rac3_coll_line_fn query, int from, int to, int flags, int moby, int x) {
     const float* a = (const float*)G((gaddr)from);
     const float* b = (const float*)G((gaddr)to);
@@ -89,6 +94,7 @@ int rac3_coll_line(rac3_coll_line_fn query, int from, int to, int flags, int mob
     if (unbounded_point(a) || unbounded_point(b)) {
         return 0;
     }
+
     const float d[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
     const float cells = (fabsf(d[0]) + fabsf(d[1]) + fabsf(d[2])) / CELL;
 
@@ -96,13 +102,16 @@ int rac3_coll_line(rac3_coll_line_fn query, int from, int to, int flags, int mob
     if (!(cells > CELLS_HELD)) {
         return query(from, to, flags, moby, x);
     }
+
     GFRAME(cut, 16);
     float* end = (float*)G(cut);
     const float s = CELLS_HELD / cells;
+
     end[0] = a[0] + d[0] * s;
     end[1] = a[1] + d[1] * s;
     end[2] = a[2] + d[2] * s;
     end[3] = b[3];
+
     return query(from, (int)cut, flags, moby, x);
 }
 
@@ -112,14 +121,17 @@ int func_003D4068__game(int from, int to, int flags, int moby, int x);
 int func_003D3CB0__frontbin__game(int from, int to, int flags, int moby, int x);
 int func_L01_003FA5F0__game(int from, int to, int flags, int moby, int x);
 
+/* Runs the boot program's coll_line on a line the scratchpad can hold. */
 int func_003D4068(int from, int to, int flags, int moby, int x) {
     return rac3_coll_line(func_003D4068__game, from, to, flags, moby, x);
 }
 
+/* Runs frontbin's coll_line on a line the scratchpad can hold. */
 int func_003D3CB0__frontbin(int from, int to, int flags, int moby, int x) {
     return rac3_coll_line(func_003D3CB0__frontbin__game, from, to, flags, moby, x);
 }
 
+/* Runs the single-player levels' coll_line on a line the scratchpad can hold. */
 int func_L01_003FA5F0(int from, int to, int flags, int moby, int x) {
     skip_unbounded_mobys();
     return rac3_coll_line(func_L01_003FA5F0__game, from, to, flags, moby, x);

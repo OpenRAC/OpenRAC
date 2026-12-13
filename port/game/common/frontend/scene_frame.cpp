@@ -306,11 +306,10 @@ void set_shadow_inputs(
     input.sun_pixel_shadow = enhanced && graphics.enhanced_shadows
                              && owner.scene.sun_shadow_enabled() && scene.has_camera
                              && openrac_game_has_level(scene.level);
-    input.shadow_cascades = input.sun_pixel_shadow
-                                ? graphics.shadow_cascades(owner.level.fill_light)
-                                : renderer::DirectionalShadowCascades{};
+    input.shadow_cascades = input.sun_pixel_shadow ? graphics.shadow_cascades(&owner.level)
+                                                   : renderer::DirectionalShadowCascades{};
     // Authored space levels retain the ship's main-light shadow when the fill is turned off.
-    input.space_shadows = input.sun_pixel_shadow && owner.level.fill_light;
+    input.space_shadows = input.sun_pixel_shadow && owner.level.ship_shadows;
     input.cloud_shadows =
         graphics.cloud_shadow_override.value_or(owner.profile->cloud_shadow_defaults(scene.level));
     static const bool& clouds_off =
@@ -667,7 +666,8 @@ void set_camera(SceneFrame& frame) {
 
     // The debug camera can only take over a frame with a camera.
     if (has_camera) {
-        owner.debug_camera.apply(input, frame.output.camera_debug, scene.level);
+        owner.debug_camera
+            .apply(input, frame.output.camera_debug, scene.level, owner.level.gravity_centre);
         frame.output.freecam = owner.debug_camera.drawn();
         frame.output.camera_level = scene.level;
     }

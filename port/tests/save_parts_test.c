@@ -1,14 +1,16 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (c) 2026 the OpenRAC contributors
  *
- * The SDK's rac1_save.h: what reads a save from another player's game. A save built here as the game
- * builds them passes; each way of damaging one is refused. Given files (real saves), each must pass
- * too: a save the game wrote is never refused. The mod's play_save_test goes through it as well. */
+ * The SDK's rac1_save.h: what reads a save from another player's game. A save built here as the
+ * game builds them passes; each way of damaging one is refused. Given files (real saves), each must
+ * pass too: a save the game wrote is never refused. The mod's play_save_test goes through it as
+ * well. */
 #include <stdio.h>
 #include <stdlib.h>
 
 #include "openrac/games/rac1_save.h"
 
+/* The checks that failed so far; main returns non-zero when there are any. */
 static int failures;
 #define CHECK(c)                                                                                   \
     do {                                                                                           \
@@ -18,8 +20,10 @@ static int failures;
         }                                                                                          \
     } while (0)
 
+/* The save under test, built afresh by make_save before each case. */
 static uint8_t save[OPENRAC_RAC1_SAVE_BYTES];
 
+/* Writes `value` at `at` in the save's byte order. */
 static void put(uint8_t* at, int32_t value) {
     memcpy(at, &value, sizeof value);
 }
@@ -30,32 +34,42 @@ static void make_part(
 ) {
     memset(part, 0, size);
     uint32_t at = 8;
+
+    /* Each block: its id and size, then its data padded to a word. */
     for (uint32_t i = 0; i < count; i++) {
         put(part + at, blocks[i].id);
         put(part + at + 4, blocks[i].size);
         at += 8 + (((uint32_t)blocks[i].size + 3u) & ~3u);
     }
+
     put(part + at, -1);
     put(part, (int32_t)(size - 8));
     put(part + 4, (int32_t)openrac_rac1_save_checksum(part + 8, size - 8));
 }
 
+/* Builds a whole save in `save`: the two part sizes, the game part, then every level part. */
 static void make_save(void) {
     put(save, (int32_t)OPENRAC_RAC1_SAVE_GAME_BYTES);
     put(save + 4, (int32_t)OPENRAC_RAC1_SAVE_LEVEL_BYTES);
     make_part(
-        save + 8, OPENRAC_RAC1_SAVE_GAME_BYTES, openrac_rac1_save_game_blocks,
+        save + 8,
+        OPENRAC_RAC1_SAVE_GAME_BYTES,
+        openrac_rac1_save_game_blocks,
         OPENRAC_RAC1_SAVE_GAME_BLOCKS
     );
+
+    /* The level parts follow the game part, each the same size. */
     for (uint32_t i = 0; i < OPENRAC_RAC1_SAVE_LEVELS; i++) {
         make_part(
             save + 8 + OPENRAC_RAC1_SAVE_GAME_BYTES + i * OPENRAC_RAC1_SAVE_LEVEL_BYTES,
-            OPENRAC_RAC1_SAVE_LEVEL_BYTES, openrac_rac1_save_level_blocks,
+            OPENRAC_RAC1_SAVE_LEVEL_BYTES,
+            openrac_rac1_save_level_blocks,
             OPENRAC_RAC1_SAVE_LEVEL_BLOCKS
         );
     }
 }
 
+/* Returns the check's answer for the whole of `save`. */
 static int fault(void) {
     return openrac_rac1_save_check(save, sizeof save);
 }
@@ -63,10 +77,12 @@ static int fault(void) {
 /* The part at `part` signed again after a change, as a save made on purpose would be. */
 static void resign(uint8_t* part) {
     int32_t size;
+
     memcpy(&size, part, sizeof size);
     put(part + 4, (int32_t)openrac_rac1_save_checksum(part + 8, (uint32_t)size));
 }
 
+/* Checks a built save and each way of damaging one. */
 static void built_saves(void) {
     make_save();
     CHECK(fault() == OPENRAC_RAC1_SAVE_OK);
@@ -118,41 +134,58 @@ static void a_checksum_of_zero(void) {
     make_save();
     uint8_t* part = save + sizeof save - OPENRAC_RAC1_SAVE_LEVEL_BYTES;
     const uint32_t size = OPENRAC_RAC1_SAVE_LEVEL_BYTES - 8u;
+
     uint8_t* value = part + 8 + size - 8 - 4; /* block 4002's value, before the end mark */
     int found = 0;
+
+    /* Tries values until one gives a checksum of 0. */
     for (uint32_t v = 0; v < 0x10000u && !found; v++) {
         memcpy(value, &v, sizeof v);
         found = openrac_rac1_save_checksum(part + 8, size) == 0;
     }
+
     CHECK(found);
     put(part + 4, 0);
     CHECK(fault() == OPENRAC_RAC1_SAVE_CHECKSUM);
 }
 
+/* Checks that the save file at `path` passes, or a never-used slot reads as out of range. */
 static void real_save(const char* path) {
     FILE* f = fopen(path, "rb");
+
     CHECK(f != NULL);
+
+    /* The rest reads the file. */
     if (f == NULL) {
         return;
     }
+
     static uint8_t bytes[0x10000];
     const size_t n = fread(bytes, 1, sizeof bytes, f);
+
     fclose(f);
     /* A slot never saved to is whole, with no level in it. */
     int32_t level;
+
     memcpy(&level, bytes + 24, sizeof level);
     const int wanted = level == -1 ? OPENRAC_RAC1_SAVE_RANGE : OPENRAC_RAC1_SAVE_OK;
+
+    /* The file's name and answer are printed, so a failure says which save. */
     if (openrac_rac1_save_check(bytes, n) != wanted) {
         fprintf(stderr, "%s: answers %d\n", path, openrac_rac1_save_check(bytes, n));
         failures++;
     }
 }
 
+/* Runs the built-save checks, then checks each save file named on the command line. */
 int main(int argc, char** argv) {
     built_saves();
     a_checksum_of_zero();
+
+    /* Each argument is a real save. */
     for (int i = 1; i < argc; i++) {
         real_save(argv[i]);
     }
+
     return failures != 0;
 }

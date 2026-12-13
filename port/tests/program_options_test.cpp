@@ -293,6 +293,7 @@ void test_command_line_quotes_but_does_not_escape() {
 
 }  // namespace
 
+// Runs the tests in order.
 int main() {
     test_options_set_their_fields();
     test_options_set_the_games_globals();

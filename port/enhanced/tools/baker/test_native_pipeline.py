@@ -35,16 +35,14 @@ class NativePipeline(unittest.TestCase):
         for index in range(2):
             parent = self.root/str(index)
             parent.mkdir()
-            level, _, _ = exported_room(parent)
-            final = self.exports/f'level_{index:02}'
-            level.rename(final)
-            manifest = json.loads((final/'manifest.json').read_text())
+            level, _, _ = exported_room(parent, level=self.exports/f'level_{index:02}')
+            manifest = json.loads((level/'manifest.json').read_text())
             manifest['level'] = 8  # A gameplay level without shipped emission or water recipes.
             manifest['collision'] = 'collision.glb'  # Normal levels explicitly declare floor geometry.
-            (final/'manifest.json').write_text(json.dumps(manifest))
-            (final/'probe-bake.json').write_text(json.dumps(dict(version=1,
+            (level/'manifest.json').write_text(json.dumps(manifest))
+            (level/'probe-bake.json').write_text(json.dumps(dict(version=1,
                 regions=dict(enabled=False,interior_lighting=False))))
-            self.levels.append(final)
+            self.levels.append(level)
 
     def command(self, *extra):
         return [str(BAKER),'--bake-all','--levels-dir',str(self.exports),'--output-dir',str(self.cache),
@@ -92,6 +90,35 @@ class NativePipeline(unittest.TestCase):
         self.run_bake()
         self.assertNotEqual(before[0],paths[0].stat().st_mtime_ns)
         self.assertEqual(before[1],paths[1].stat().st_mtime_ns)
+
+    def test_radial_placement_migrates_only_legacy_defaults(self):
+        profiles = self.root/'profiles'
+        tracked = profiles/'rac2-ntsc/level_22'
+        tracked.mkdir(parents=True)
+        shipped = dict(version=1, regions=dict(enabled=False, interior_lighting=False),
+                       environment_probes=dict(enabled=False))
+        (tracked/'probe-bake.json').write_text(json.dumps(shipped))
+        legacy = dict(version=1, strategy='scene')
+        customized = dict(legacy, sparse_spacing=[8, 8, 8], environment_probes=dict(enabled=False))
+        for level, profile in zip(self.levels, (legacy, customized)):
+            manifest_path = level/'manifest.json'
+            manifest = json.loads(manifest_path.read_text())
+            manifest.update(game='rac2', version='ntsc', level=22)
+            manifest_path.write_text(json.dumps(manifest))
+            (level/'probe-bake.json').write_text(json.dumps(profile))
+
+        args = ('--profiles-dir', profiles)
+        self.run_bake(*args)
+        self.assertEqual(json.loads((self.levels[0]/'probe-bake.json').read_text()), shipped)
+        self.assertEqual(json.loads((self.levels[1]/'probe-bake.json').read_text()), customized)
+
+        stamp_path = self.cache/'level_00/openrac-bake.json'
+        stamp = json.loads(stamp_path.read_text())
+        stamp['planner'] = 5
+        stamp_path.write_text(json.dumps(stamp))
+        result = self.run_bake(*args)
+        self.assertIn('level_00: baked', result.stdout)
+        self.assertIn('level_01: up to date', result.stdout)
 
     def test_global_probe_default_migrates_existing_profiles(self):
         profiles = self.root/'profiles'

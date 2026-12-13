@@ -118,7 +118,9 @@ private:
     // notes the program glUseProgram puts in use.
     template <typename... A>
     bool ignored_value(std::string_view name, const A&... args) {
-        // Only calls whose first argument is a number name a program or a location.
+        // Only calls whose first argument is a number name a program or a location. The second
+        // test may only be made once the first has passed, so the two cannot be one condition.
+        // NOLINTNEXTLINE(bugprone-branch-clone): the type test needs a first argument to exist.
         if constexpr (sizeof...(A) == 0) {
             return false;
         } else if constexpr (!std::is_integral_v<
@@ -372,8 +374,8 @@ private:
 namespace gl_trace_detail {
 // The trace the hooks record into; the hooks are C callbacks with no user pointer. Set and cleared
 // by GlTrace.
-inline GlCallHash* g_trace =
-    nullptr;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): a C callback's one pointer (11.4)
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): a C callback's one pointer (11.4)
+inline GlCallHash* g_trace = nullptr;
 
 // The hook of the table entry `Slot`, a pointer to one of the tables' function pointers.
 template <auto* Slot, typename Pfn = std::remove_pointer_t<decltype(Slot)>>
@@ -433,6 +435,7 @@ struct Hook<Slot, R(OPENRAC_GLAPI*)(A...)> {
 }  // namespace gl_trace_detail
 
 // NOLINTBEGIN(bugprone-macro-parentheses): `params` is a parameter list, not an expression
+// The X-macro bodies that hook and unhook each function of the GL tables and the world's table.
 #define OPENRAC_GL_TRACE_INSTALL(ret, name, params)                                                \
     gl_trace_detail::Hook<&::openrac::gl::name>::install(#name);
 #define OPENRAC_GL_TRACE_REMOVE(ret, name, params)                                                 \

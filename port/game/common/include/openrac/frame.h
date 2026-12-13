@@ -144,6 +144,11 @@ static inline void openrac_frame_anchor_at(gaddr cursor) {
 void openrac_frame_world(unsigned layers);
 /* The world's moby pass starts here: effect strips sent before it are drawn before the mobys. */
 void openrac_frame_world_mobys(void);
+/* The `count` mobys at `mobys` that the world's moby pass finds hidden (MobyProc's mode bits 0x81):
+ * the window leaves them out of this frame's world though the game shows them again before the
+ * frame ends (Up Your Arsenal's Aquatos hides the Hacker Skidd holds around that pass alone). A
+ * moby the game also draws in a list of its own (openrac_frame_mobys) is still drawn. */
+void openrac_frame_world_hidden(const gaddr* mobys, int count);
 /* `count` mobys from `list`, drawn with the camera the game holds now, into the current target (a
  * panel, or the screen over a menu's world). Nonzero when the window draws them. */
 int openrac_frame_mobys(gaddr list, int count);
