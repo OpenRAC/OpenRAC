@@ -3076,6 +3076,8 @@ void GifInterpreter::texture_sampling(DirectState& s) {
                               && (m_textures.has_cropped_replacement(s.texture)
                                   || m_textures.has_pack_replacement(s.texture)
                                   || m_textures.has_pcsx2_replacement(s.texture));
+
+        // Font glyphs without a texture replacement sample a distance field.
         if (m_glyph && s.texture != m_textures.placeholder() && !replaced) {
             s.field = m_textures.distance_field(s.texture);
             s.distance_field = s.field != s.texture;
@@ -4442,13 +4444,12 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
     }
 
     // Allocate the draw target before binding any sampled textures.
-    const bool new_panel =
-        s.target != 0
-        && std::none_of(
-            m_offscreen_targets.begin(),
-            m_offscreen_targets.end(),
-            [&](const auto& entry) { return entry.first == s.target; }
-        );
+    const bool new_panel = s.target != 0
+                           && std::none_of(
+                               m_offscreen_targets.begin(),
+                               m_offscreen_targets.end(),
+                               [&](const auto& entry) { return entry.first == s.target; }
+                           );
     const unsigned framebuffer =
         s.target != 0 ? offscreen(s.target).framebuffer : render_state.target.framebuffer;
 
