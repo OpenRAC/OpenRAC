@@ -629,13 +629,13 @@ if(OPENRAC_VULKAN AND OPENRAC_ENHANCED_RENDERING)
     target_sources(object_preview_test PRIVATE enhanced/viewer/object_preview_lighting.cpp)
     target_include_directories(object_preview_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
   endif()
-  add_test(NAME object_preview_classic_vulkan COMMAND object_preview_test)
+  openrac_add_test_run(object_preview_classic_vulkan object_preview)
   set_tests_properties(object_preview_classic_vulkan PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
     "OPENRAC_ENHANCED=0;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
-  add_test(NAME object_preview_opengl COMMAND object_preview_test)
+  openrac_add_test_run(object_preview_opengl object_preview)
   set_tests_properties(object_preview_opengl PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
     "OPENRAC_ENHANCED=0;OPENRAC_GL_API=desktop")
-  add_test(NAME object_preview_es COMMAND object_preview_test)
+  openrac_add_test_run(object_preview_es object_preview)
   set_tests_properties(object_preview_es PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
     "OPENRAC_ENHANCED=0;OPENRAC_GL_API=es")
   set_tests_properties(object_preview PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
@@ -670,7 +670,7 @@ openrac_add_test(fur SOURCES enhanced/tests/fur_test.cpp
 openrac_add_test(fur_detail SOURCES enhanced/tests/fur_detail_test.cpp
   INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated" LIBS openrac_enhanced_viewer openrac_platform)
 if(OPENRAC_VULKAN)
-  add_test(NAME fur_detail_gpu COMMAND fur_detail_test --gpu)
+  openrac_add_test_run(fur_detail_gpu fur_detail --gpu)
   openrac_add_test(fur_shell SOURCES enhanced/tests/fur_shell_test.cpp
     INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated"
     LIBS openrac_enhanced_viewer openrac_platform openrac_renderer_vulkan)
@@ -686,7 +686,7 @@ if(OPENRAC_VULKAN)
   target_link_libraries(fur_detail_test PRIVATE openrac_renderer_vulkan)
   set_tests_properties(fur_detail_gpu PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
     "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
-  add_test(NAME fur_gpu COMMAND fur_test --gpu)
+  openrac_add_test_run(fur_gpu fur --gpu)
   set_tests_properties(fur_gpu PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
     "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
   if(WIN32)
@@ -715,7 +715,7 @@ if(OPENRAC_VULKAN)
   if(WIN32)
     set_property(TEST probe_sphere_culling APPEND PROPERTY ENVIRONMENT "SDL_VIDEO_DRIVER=windows")
   endif()
-  add_test(NAME area_light_overlay_vulkan COMMAND area_light_overlay_test --gpu)
+  openrac_add_test_run(area_light_overlay_vulkan area_light_overlay --gpu)
   set_tests_properties(area_light_overlay_vulkan PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
     "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
   if(WIN32)
@@ -809,12 +809,14 @@ openrac_add_test(rac4_profile SOURCES tests/rac4_profile_test.cpp game/rac4-ntsc
 
 # Tests are registered through openrac_add_test (cmake/Tests.cmake), which makes the program
 # <subject>_test and the ctest test <subject>; a program that runs under more names gets them with
-# add_test on its target. The enhanced renderer's programs below stay written out: their tests are
-# named after the renderer they run on (hero_shadow_cpu, gtao_vulkan) and none is named <subject>,
-# or the program has no test at all without Vulkan, which the helper cannot express.
-add_executable(probe_gpu_test enhanced/tests/probe_gpu_test.cpp
-  enhanced/tests/probe_receiver_normals.cpp)
-add_executable(early_lighting_test enhanced/tests/early_lighting_test.cpp)
+# openrac_add_test_run. The enhanced renderer's programs below are built with NO_TEST: their tests
+# are named after the renderer they run on (hero_shadow_cpu, gtao_vulkan) and none is named
+# <subject>, or the program has no test at all without Vulkan.
+openrac_add_test(probe_gpu SOURCES enhanced/tests/probe_gpu_test.cpp
+  enhanced/tests/probe_receiver_normals.cpp enhanced/tests/material_surface_gpu.cpp
+  INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated" LIBS openrac_viewer_lib openrac_platform NO_TEST)
+openrac_add_test(early_lighting SOURCES enhanced/tests/early_lighting_test.cpp
+  INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated" LIBS openrac_viewer_lib openrac_platform NO_TEST)
 openrac_add_test(surface_normals SOURCES enhanced/tests/surface_normals_test.cpp
   LIBS openrac_viewer_lib openrac_platform)
 if(OPENRAC_VULKAN)
@@ -825,12 +827,9 @@ set_tests_properties(surface_normals PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
 if(OPENRAC_VULKAN AND OPENRAC_ENHANCED_RENDERING)
   set_property(TEST surface_normals APPEND PROPERTY ENVIRONMENT "OPENRAC_VULKAN_VALIDATION=1")
 endif()
-target_link_libraries(early_lighting_test PRIVATE openrac_viewer_lib openrac_platform)
-target_include_directories(early_lighting_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-openrac_warnings(early_lighting_test)
 if(OPENRAC_VULKAN AND OPENRAC_ENHANCED_RENDERING)
   target_compile_definitions(early_lighting_test PRIVATE OPENRAC_VULKAN=1)
-  add_test(NAME early_lighting_vulkan COMMAND early_lighting_test)
+  openrac_add_test_run(early_lighting_vulkan early_lighting)
   openrac_add_test(surface_chain SOURCES enhanced/tests/surface_chain_test.cpp
     LIBS openrac_viewer_lib openrac_platform openrac_renderer_vulkan)
   set_tests_properties(surface_chain PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
@@ -839,10 +838,10 @@ if(OPENRAC_VULKAN AND OPENRAC_ENHANCED_RENDERING)
     LIBS openrac_viewer_lib openrac_platform openrac_renderer_vulkan)
   set_tests_properties(sky_chain PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
     "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
-  add_test(NAME sky_chain_separate COMMAND sky_chain_test)
+  openrac_add_test_run(sky_chain_separate sky_chain)
   set_tests_properties(sky_chain_separate PROPERTIES SKIP_RETURN_CODE 77 LABELS gpu ENVIRONMENT
     "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1;OPENRAC_SHADOW_ATLAS_OFF=1")
-  add_test(NAME sky_chain_scroll COMMAND sky_chain_test)
+  openrac_add_test_run(sky_chain_scroll sky_chain)
   set_tests_properties(sky_chain_scroll PROPERTIES SKIP_RETURN_CODE 77 LABELS gpu ENVIRONMENT
     "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1;OPENRAC_SCROLLING_SHADOWS=1")
   openrac_add_test(shadow_graph LIBS openrac_scene_renderer openrac_platform openrac_renderer_vulkan)
@@ -851,7 +850,7 @@ if(OPENRAC_VULKAN AND OPENRAC_ENHANCED_RENDERING)
   openrac_add_test(temporal_graph LIBS openrac_renderer openrac_platform openrac_renderer_vulkan)
   set_tests_properties(temporal_graph PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
     "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
-  add_test(NAME frame_capture_environment COMMAND temporal_graph_test --capture-environment)
+  openrac_add_test_run(frame_capture_environment temporal_graph --capture-environment)
   set_tests_properties(frame_capture_environment PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
     "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1;OPENRAC_RENDER_GRAPH_DUMP=1")
   openrac_add_test(colour_graph LIBS openrac_renderer openrac_platform)
@@ -869,15 +868,11 @@ if(OPENRAC_VULKAN AND OPENRAC_ENHANCED_RENDERING)
   set_tests_properties(early_lighting_vulkan PROPERTIES SKIP_RETURN_CODE 77
     ENVIRONMENT "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
 endif()
-target_sources(probe_gpu_test PRIVATE enhanced/tests/material_surface_gpu.cpp)
-target_link_libraries(probe_gpu_test PRIVATE openrac_viewer_lib openrac_platform)
-target_include_directories(probe_gpu_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-openrac_warnings(probe_gpu_test)
 if(OPENRAC_VULKAN AND OPENRAC_ENHANCED_RENDERING)
-  add_test(NAME probe_gpu_vulkan COMMAND probe_gpu_test)
-  add_test(NAME probe_sphere_overlay_vulkan COMMAND probe_gpu_test --sphere-overlays)
-  add_test(NAME probe_glass_cutout_vulkan COMMAND probe_gpu_test --glass-cutouts)
-  add_test(NAME probe_chrome_original_vulkan COMMAND probe_gpu_test --chrome-original)
+  openrac_add_test_run(probe_gpu_vulkan probe_gpu)
+  openrac_add_test_run(probe_sphere_overlay_vulkan probe_gpu --sphere-overlays)
+  openrac_add_test_run(probe_glass_cutout_vulkan probe_gpu --glass-cutouts)
+  openrac_add_test_run(probe_chrome_original_vulkan probe_gpu --chrome-original)
   target_compile_definitions(probe_gpu_test PRIVATE OPENRAC_VULKAN=1)
   set_tests_properties(probe_gpu_vulkan probe_sphere_overlay_vulkan probe_glass_cutout_vulkan probe_chrome_original_vulkan PROPERTIES SKIP_RETURN_CODE 77
     ENVIRONMENT "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
@@ -896,10 +891,8 @@ if(TARGET openrac_renderer_vulkan)
     "OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
 endif()
 
-add_executable(hero_shadow_test tests/hero_shadow_test.cpp)
-target_link_libraries(hero_shadow_test PRIVATE openrac_viewer_lib openrac_platform)
-openrac_warnings(hero_shadow_test)
-add_test(NAME hero_shadow_cpu COMMAND hero_shadow_test)
+openrac_add_test(hero_shadow LIBS openrac_viewer_lib openrac_platform NO_TEST)
+openrac_add_test_run(hero_shadow_cpu hero_shadow)
 openrac_add_test(moby_shadow LIBS openrac_scene)
 openrac_add_test(moby_key_gap LIBS openrac_scene)
 openrac_add_test(moby_packed_frame LIBS openrac_scene)
@@ -911,18 +904,16 @@ openrac_add_test(hero_attachments SOURCES tests/hero_attachments_test.cpp
   game/rac1/host/hero_attachments.c INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}")
 openrac_add_test(hero_shadow_rig INCLUDES . game/common/include runtime/include)
 if(OPENRAC_VULKAN AND OPENRAC_ENHANCED_RENDERING)
-  add_test(NAME hero_shadow_vulkan COMMAND hero_shadow_test --gpu)
+  openrac_add_test_run(hero_shadow_vulkan hero_shadow --gpu)
   set_tests_properties(hero_shadow_vulkan PROPERTIES SKIP_RETURN_CODE 77
     ENVIRONMENT "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
 endif()
-add_executable(sun_shadow_test tests/sun_shadow_test.cpp)
-target_link_libraries(sun_shadow_test PRIVATE openrac_viewer_lib openrac_platform)
-target_include_directories(sun_shadow_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-openrac_warnings(sun_shadow_test)
-add_test(NAME sun_shadow_cpu COMMAND sun_shadow_test)
+openrac_add_test(sun_shadow INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated"
+  LIBS openrac_viewer_lib openrac_platform NO_TEST)
+openrac_add_test_run(sun_shadow_cpu sun_shadow)
 if(OPENRAC_VULKAN AND OPENRAC_ENHANCED_RENDERING)
-  add_test(NAME sun_shadow_vulkan COMMAND sun_shadow_test --gpu)
-  add_test(NAME sun_shadow_filter_reference_vulkan COMMAND sun_shadow_test --gpu-reference)
+  openrac_add_test_run(sun_shadow_vulkan sun_shadow --gpu)
+  openrac_add_test_run(sun_shadow_filter_reference_vulkan sun_shadow --gpu-reference)
   set_tests_properties(sun_shadow_filter_reference_vulkan PROPERTIES SKIP_RETURN_CODE 77
     ENVIRONMENT "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1;OPENRAC_SHADOW_FILTER_REFERENCE=1")
   set_tests_properties(sun_shadow_vulkan PROPERTIES SKIP_RETURN_CODE 77
@@ -1023,8 +1014,8 @@ openrac_add_test(pack_pictures LIBS openrac_pack_pictures
 # RGBA8 (all hidden, S3TC too).
 openrac_add_test(texture_blocks_gl LIBS openrac_renderer openrac_platform openrac_pack_pictures
   DEFINITIONS "PACK_PICTURES_DATA=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/pack_pictures\"")
-add_test(NAME texture_blocks_gl_astc COMMAND texture_blocks_gl_test)
-add_test(NAME texture_blocks_gl_rgba8 COMMAND texture_blocks_gl_test none)
+openrac_add_test_run(texture_blocks_gl_astc texture_blocks_gl)
+openrac_add_test_run(texture_blocks_gl_rgba8 texture_blocks_gl none)
 set_tests_properties(texture_blocks_gl PROPERTIES SKIP_RETURN_CODE 77)
 set_tests_properties(texture_blocks_gl_astc PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
   "OPENRAC_GL_HIDE_EXTENSIONS=GL_ARB_texture_compression_bptc,GL_EXT_texture_compression_bptc")
@@ -1036,7 +1027,7 @@ openrac_add_test(renderer_math INCLUDES .)
 openrac_add_test(renderer_gif LIBS openrac_renderer)
 # The direct renderer's CPU half pinned for its refactor; "env" pins the paths two variables open.
 openrac_add_test(renderer_direct_pin LIBS openrac_renderer)
-add_test(NAME renderer_direct_pin_env COMMAND renderer_direct_pin_test env)
+openrac_add_test_run(renderer_direct_pin_env renderer_direct_pin env)
 set_tests_properties(renderer_direct_pin_env PROPERTIES ENVIRONMENT
   "OPENRAC_UI_RESIDUAL=1;OPENRAC_SHOW_MISSING=1")
 # The renderer's textures pinned for their refactor; PCSX2's names worked out with XXH3 here too.
@@ -1099,7 +1090,7 @@ set_tests_properties(renderer_rest_pin PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMEN
 openrac_add_test(precise_depth LIBS openrac_renderer openrac_platform)
 set_tests_properties(precise_depth PROPERTIES SKIP_RETURN_CODE 77 LABELS gpu)
 if(OPENRAC_VULKAN)
-  add_test(NAME precise_depth_vulkan COMMAND precise_depth_test)
+  openrac_add_test_run(precise_depth_vulkan precise_depth)
   set_tests_properties(precise_depth_vulkan PROPERTIES SKIP_RETURN_CODE 77 LABELS gpu ENVIRONMENT
     "OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
 endif()
@@ -1109,11 +1100,11 @@ openrac_add_test(texture_filter SOURCES tests/texture_filter_test.cpp tests/text
                  LIBS openrac_viewer_lib openrac_platform)
 set_tests_properties(texture_filter PROPERTIES SKIP_RETURN_CODE 77)
 if(OPENRAC_VULKAN)
-  add_test(NAME texture_filter_off_vulkan COMMAND texture_filter_test)
+  openrac_add_test_run(texture_filter_off_vulkan texture_filter)
   set_tests_properties(texture_filter_off_vulkan PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
     "OPENRAC_GL_API=vulkan;OPENRAC_ENHANCED=0;OPENRAC_VULKAN_VALIDATION=1")
   if(OPENRAC_ENHANCED_RENDERING)
-    add_test(NAME texture_filter_on_vulkan COMMAND texture_filter_test)
+    openrac_add_test_run(texture_filter_on_vulkan texture_filter)
     set_tests_properties(texture_filter_on_vulkan PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
       "OPENRAC_GL_API=vulkan;OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
   endif()
@@ -1134,7 +1125,7 @@ openrac_add_test(moby_platinum_shader INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/gene
                  LIBS openrac_viewer_lib openrac_platform)
 set_tests_properties(moby_platinum_shader PROPERTIES SKIP_RETURN_CODE 77 LABELS gpu)
 if(OPENRAC_VULKAN)
-  add_test(NAME moby_platinum_shader_vulkan COMMAND moby_platinum_shader_test)
+  openrac_add_test_run(moby_platinum_shader_vulkan moby_platinum_shader)
   set_tests_properties(moby_platinum_shader_vulkan PROPERTIES SKIP_RETURN_CODE 77 LABELS gpu
     ENVIRONMENT "OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
 endif()
@@ -1144,7 +1135,7 @@ openrac_add_test(moby_obsidian_shader INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/gene
                  LIBS openrac_viewer_lib openrac_platform)
 set_tests_properties(moby_obsidian_shader PROPERTIES SKIP_RETURN_CODE 77 LABELS gpu)
 if(OPENRAC_VULKAN)
-  add_test(NAME moby_obsidian_shader_vulkan COMMAND moby_obsidian_shader_test)
+  openrac_add_test_run(moby_obsidian_shader_vulkan moby_obsidian_shader)
   set_tests_properties(moby_obsidian_shader_vulkan PROPERTIES SKIP_RETURN_CODE 77 LABELS gpu
     ENVIRONMENT "OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
 endif()
@@ -1154,20 +1145,18 @@ openrac_add_test(moby_energy_shader INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/genera
                  LIBS openrac_viewer_lib openrac_platform)
 set_tests_properties(moby_energy_shader PROPERTIES SKIP_RETURN_CODE 77 LABELS gpu)
 if(OPENRAC_VULKAN)
-  add_test(NAME moby_energy_shader_vulkan COMMAND moby_energy_shader_test)
+  openrac_add_test_run(moby_energy_shader_vulkan moby_energy_shader)
   set_tests_properties(moby_energy_shader_vulkan PROPERTIES SKIP_RETURN_CODE 77 LABELS gpu
     ENVIRONMENT "OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
 endif()
-# Written out: its test passes the program an argument, which openrac_add_test has no option for.
 openrac_add_test(preview_animation LIBS openrac_scene)
-add_executable(viewer_test tests/viewer_test.cpp)
+# Its test passes the program the level it writes, so its runs come from openrac_add_test_run.
+openrac_add_test(viewer LIBS openrac_viewer_lib openrac_game_rac1_profile openrac_platform NO_TEST)
 if(OPENRAC_VULKAN)
   target_compile_definitions(viewer_test PRIVATE OPENRAC_VULKAN=1)
   target_compile_definitions(sun_shadow_test PRIVATE OPENRAC_VULKAN=1)
 endif()
-target_link_libraries(viewer_test PRIVATE openrac_viewer_lib openrac_game_rac1_profile openrac_platform)
-openrac_warnings(viewer_test)
-add_test(NAME viewer COMMAND viewer_test "${CMAKE_CURRENT_BINARY_DIR}/viewer_test_level")
+openrac_add_test_run(viewer viewer "${CMAKE_CURRENT_BINARY_DIR}/viewer_test_level")
 set_tests_properties(viewer PROPERTIES SKIP_RETURN_CODE 77 FIXTURES_SETUP viewer_level)
 # The program itself, on the level the viewer test writes: the command lines it takes, its exit
 # statuses and a headless screenshot, pinned for the viewer's refactor.
@@ -1182,26 +1171,26 @@ endif()
 # The tests that draw, again on an OpenGL ES 3.2 context (OPENRAC_GL_API=es: what Android draws
 # with, docs/port/ANDROID.md), through the system driver's ES support (Mesa's in CI): the loader's
 # stand-ins and every shader's GLSL ES form are checked without a phone.
-add_test(NAME renderer_direct_es COMMAND renderer_direct_test)
-add_test(NAME renderer_shader_es COMMAND renderer_shader_test)
-add_test(NAME touch_overlay_es COMMAND touch_overlay_test)
-add_test(NAME imgui_gl_es COMMAND imgui_gl_test)
-add_test(NAME overlay_draw_es COMMAND overlay_draw_test)
-add_test(NAME texture_blocks_gl_es COMMAND texture_blocks_gl_test)
-add_test(NAME viewer_es COMMAND viewer_test "${CMAKE_CURRENT_BINARY_DIR}/viewer_test_level_es")
+openrac_add_test_run(renderer_direct_es renderer_direct)
+openrac_add_test_run(renderer_shader_es renderer_shader)
+openrac_add_test_run(touch_overlay_es touch_overlay)
+openrac_add_test_run(imgui_gl_es imgui_gl)
+openrac_add_test_run(overlay_draw_es overlay_draw)
+openrac_add_test_run(texture_blocks_gl_es texture_blocks_gl)
+openrac_add_test_run(viewer_es viewer "${CMAKE_CURRENT_BINARY_DIR}/viewer_test_level_es")
 set(openrac_es_tests renderer_direct_es renderer_shader_es touch_overlay_es imgui_gl_es overlay_draw_es
     texture_blocks_gl_es viewer_es)
 if(TARGET world_gl_smoke_test)
-  add_test(NAME world_gl_smoke_es COMMAND world_gl_smoke_test)
+  openrac_add_test_run(world_gl_smoke_es world_gl_smoke)
   list(APPEND openrac_es_tests world_gl_smoke_es)
 endif()
 set_tests_properties(${openrac_es_tests} PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "OPENRAC_GL_API=es")
 # And as on a driver without the two extensions the shaders use where they can (Mali's lack clip
 # distances, some lack noperspective): the fallbacks of renderer/gl/shader.h's es_source.
-add_test(NAME renderer_shader_es_bare COMMAND renderer_shader_test)
+openrac_add_test_run(renderer_shader_es_bare renderer_shader)
 set(openrac_es_bare_tests renderer_shader_es_bare)
 if(TARGET world_gl_smoke_test)
-  add_test(NAME world_gl_smoke_es_bare COMMAND world_gl_smoke_test)
+  openrac_add_test_run(world_gl_smoke_es_bare world_gl_smoke)
   list(APPEND openrac_es_bare_tests world_gl_smoke_es_bare)
 endif()
 set_tests_properties(${openrac_es_bare_tests} PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
@@ -1221,38 +1210,37 @@ if(OPENRAC_VULKAN)
   # The pipeline cache's file, saved by writers in parallel; no GPU needed.
   find_package(Threads REQUIRED)
   openrac_add_test(pipeline_cache_file LIBS openrac_renderer_vulkan Threads::Threads)
-  add_test(NAME vulkan_uniform_reference COMMAND vulkan_uniform_test)
+  openrac_add_test_run(vulkan_uniform_reference vulkan_uniform)
   set_tests_properties(vulkan_uniform PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
     "OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
   set_tests_properties(vulkan_uniform_reference PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
     "OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1;OPENRAC_VK_UNIFORM_REUSE_OFF=1")
-  add_test(NAME renderer_direct_vulkan COMMAND renderer_direct_test)
-  add_test(NAME renderer_shader_vulkan COMMAND renderer_shader_test)
-  add_test(NAME touch_overlay_vulkan COMMAND touch_overlay_test)
-  add_test(NAME imgui_gl_vulkan COMMAND imgui_gl_test)
-  add_test(NAME overlay_draw_vulkan COMMAND overlay_draw_test)
-  add_test(NAME photo_dof_vulkan COMMAND photo_dof_test)
-  add_test(NAME texture_blocks_gl_vulkan COMMAND texture_blocks_gl_test)
-  add_test(NAME viewer_vulkan COMMAND viewer_test "${CMAKE_CURRENT_BINARY_DIR}/viewer_test_level_vulkan")
+  openrac_add_test_run(renderer_direct_vulkan renderer_direct)
+  openrac_add_test_run(renderer_shader_vulkan renderer_shader)
+  openrac_add_test_run(touch_overlay_vulkan touch_overlay)
+  openrac_add_test_run(imgui_gl_vulkan imgui_gl)
+  openrac_add_test_run(overlay_draw_vulkan overlay_draw)
+  openrac_add_test_run(photo_dof_vulkan photo_dof)
+  openrac_add_test_run(texture_blocks_gl_vulkan texture_blocks_gl)
+  openrac_add_test_run(viewer_vulkan viewer "${CMAKE_CURRENT_BINARY_DIR}/viewer_test_level_vulkan")
   set(openrac_vulkan_tests renderer_direct_vulkan renderer_shader_vulkan touch_overlay_vulkan imgui_gl_vulkan
       overlay_draw_vulkan photo_dof_vulkan texture_blocks_gl_vulkan viewer_vulkan)
   if(TARGET world_gl_smoke_test)
-    add_test(NAME world_gl_smoke_vulkan COMMAND world_gl_smoke_test)
+    openrac_add_test_run(world_gl_smoke_vulkan world_gl_smoke)
     list(APPEND openrac_vulkan_tests world_gl_smoke_vulkan)
   endif()
   set_tests_properties(${openrac_vulkan_tests} PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
     "OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
   # ASTC 4x4 on Vulkan too, with BC7 hidden.
-  add_test(NAME texture_blocks_gl_vulkan_astc COMMAND texture_blocks_gl_test)
+  openrac_add_test_run(texture_blocks_gl_vulkan_astc texture_blocks_gl)
   set_tests_properties(texture_blocks_gl_vulkan_astc PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
     "OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1;OPENRAC_GL_HIDE_EXTENSIONS=GL_ARB_texture_compression_bptc")
 endif()
 # Spatial GTAO: plane invariance, contact occlusion, deterministic frames and MSAA depth resolve.
-add_executable(gtao_test enhanced/tests/gtao_test.cpp)
-target_link_libraries(gtao_test PRIVATE openrac_viewer_lib openrac_platform)
-openrac_warnings(gtao_test)
+openrac_add_test(gtao SOURCES enhanced/tests/gtao_test.cpp
+  LIBS openrac_viewer_lib openrac_platform NO_TEST)
 if(OPENRAC_VULKAN AND OPENRAC_ENHANCED_RENDERING)
-  add_test(NAME gtao_vulkan COMMAND gtao_test)
+  openrac_add_test_run(gtao_vulkan gtao)
   openrac_add_test(gtao_depth SOURCES enhanced/tests/gtao_depth_test.cpp
     LIBS openrac_renderer openrac_platform)
   set_tests_properties(gtao_depth PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
@@ -1263,17 +1251,15 @@ if(OPENRAC_VULKAN AND OPENRAC_ENHANCED_RENDERING)
 endif()
 
 # Preserve the original horizon shader as a pixel-exact optimization reference.
-add_executable(gtao_horizon_test enhanced/tests/gtao_horizon_test.cpp)
-target_link_libraries(gtao_horizon_test PRIVATE openrac_renderer openrac_platform)
-target_include_directories(gtao_horizon_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+openrac_add_test(gtao_horizon SOURCES enhanced/tests/gtao_horizon_test.cpp
+  INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated" LIBS openrac_renderer openrac_platform NO_TEST)
 openrac_embed_shaders(gtao_horizon_test gtao_reference openrac::test::gtao_reference
   "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/tests/shaders/gtao_normals_reference.glsl"
   "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/tests/shaders/gtao_horizons_reference.frag"
   "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/tests/shaders/gtao_horizons_candidates.comp")
-openrac_warnings(gtao_horizon_test)
-add_test(NAME gtao_horizon_cpu COMMAND gtao_horizon_test --cpu)
+openrac_add_test_run(gtao_horizon_cpu gtao_horizon --cpu)
 if(OPENRAC_VULKAN AND OPENRAC_ENHANCED_RENDERING)
-  add_test(NAME gtao_horizon_vulkan COMMAND gtao_horizon_test)
+  openrac_add_test_run(gtao_horizon_vulkan gtao_horizon)
   target_compile_definitions(gtao_horizon_test PRIVATE OPENRAC_VULKAN=1)
   # This long arithmetic matrix amortises LLVM optimisation and benefits from faster shaders.
   set_tests_properties(gtao_horizon_vulkan PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
@@ -1283,20 +1269,18 @@ endif()
 # The feature boundary: OpenGL never has it; Vulkan has it only when it is switched on at start
 # (the `enhanced_rendering` setting, here OPENRAC_ENHANCED). Switched off, a build with it must
 # create nothing of it, so the game draws as a build without it.
-add_executable(enhanced_rendering_test enhanced/tests/enhanced_rendering_test.cpp)
-target_link_libraries(enhanced_rendering_test PRIVATE openrac_viewer_lib openrac_platform)
-target_include_directories(enhanced_rendering_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-openrac_warnings(enhanced_rendering_test)
-add_test(NAME enhanced_rendering_compat COMMAND enhanced_rendering_test --expect-off)
+openrac_add_test(enhanced_rendering SOURCES enhanced/tests/enhanced_rendering_test.cpp
+  INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated" LIBS openrac_viewer_lib openrac_platform NO_TEST)
+openrac_add_test_run(enhanced_rendering_compat enhanced_rendering --expect-off)
 set_tests_properties(enhanced_rendering_compat PROPERTIES SKIP_RETURN_CODE 77
   ENVIRONMENT "OPENRAC_ENHANCED=1;OPENRAC_GL_API=desktop")
 if(OPENRAC_VULKAN)
-  add_test(NAME enhanced_rendering_off_vulkan COMMAND enhanced_rendering_test --expect-off)
+  openrac_add_test_run(enhanced_rendering_off_vulkan enhanced_rendering --expect-off)
   target_compile_definitions(enhanced_rendering_test PRIVATE OPENRAC_VULKAN=1)
   target_link_libraries(enhanced_rendering_test PRIVATE openrac_renderer_vulkan)
   set_tests_properties(enhanced_rendering_off_vulkan PROPERTIES SKIP_RETURN_CODE 77
     ENVIRONMENT "OPENRAC_ENHANCED=0;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
-  add_test(NAME enhanced_rendering_vulkan COMMAND enhanced_rendering_test --expect-build)
+  openrac_add_test_run(enhanced_rendering_vulkan enhanced_rendering --expect-build)
   set_tests_properties(enhanced_rendering_vulkan PROPERTIES SKIP_RETURN_CODE 77
     ENVIRONMENT "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
 endif()
@@ -1361,8 +1345,8 @@ foreach(water_test IN ITEMS water_gpu water_runtime water_mesh_gpu wetness_gpu e
     target_link_libraries(${water_test}_test PRIVATE openrac_renderer_vulkan)
   endif()
 endforeach()
-add_test(NAME effect_material_ocean COMMAND effect_material_test --ocean-only)
-add_test(NAME effect_material_ocean_spectrum COMMAND effect_material_test --ocean-spectrum)
+openrac_add_test_run(effect_material_ocean effect_material --ocean-only)
+openrac_add_test_run(effect_material_ocean_spectrum effect_material --ocean-spectrum)
 set_tests_properties(effect_material_ocean effect_material_ocean_spectrum PROPERTIES SKIP_RETURN_CODE 77
   ENVIRONMENT "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
 if(WIN32)
@@ -1380,12 +1364,10 @@ add_test(NAME water_bake COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/tools/water/test_bake_water.py")
 set_property(TEST water_bake APPEND PROPERTY LABELS baker)
 
-add_executable(water_host_test enhanced/tests/water_host_test.c game/rac1-ntsc/host/water.c
-  game/rac1/host/water.c game/rac1/host/water_surfaces.c)
-target_include_directories(water_host_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" enhanced/tests/water_host_stubs
-  game/rac1-ntsc/host game/common/include runtime/include)
-openrac_warnings(water_host_test)
-add_test(NAME water_host COMMAND water_host_test)
+openrac_add_c_test(water_host SOURCES enhanced/tests/water_host_test.c game/rac1-ntsc/host/water.c
+  game/rac1/host/water.c game/rac1/host/water_surfaces.c
+  INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}" enhanced/tests/water_host_stubs game/rac1-ntsc/host
+  game/common/include runtime/include)
 
 # Optional AgX SDR prototype: reference colours and compatibility bypass.
 openrac_add_test(agx SOURCES enhanced/tests/agx_test.cpp LIBS openrac_renderer openrac_platform)
@@ -1393,7 +1375,7 @@ set_tests_properties(agx PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "OPENRAC_GL_
 if(OPENRAC_VULKAN)
   target_compile_definitions(agx_test PRIVATE OPENRAC_VULKAN=1)
   target_link_libraries(agx_test PRIVATE openrac_renderer_vulkan)
-  add_test(NAME agx_vulkan COMMAND agx_test --expect-on)
+  openrac_add_test_run(agx_vulkan agx --expect-on)
   set_tests_properties(agx_vulkan PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
     "OPENRAC_GL_API=vulkan;OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
 endif()
@@ -1406,7 +1388,7 @@ set_tests_properties(bloom PROPERTIES SKIP_RETURN_CODE 77
 if(OPENRAC_VULKAN AND OPENRAC_ENHANCED_RENDERING)
   target_compile_definitions(bloom_test PRIVATE OPENRAC_VULKAN=1)
   target_link_libraries(bloom_test PRIVATE openrac_renderer_vulkan)
-  add_test(NAME bloom_vulkan COMMAND bloom_test --expect-on)
+  openrac_add_test_run(bloom_vulkan bloom --expect-on)
   set_tests_properties(bloom_vulkan PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
     "OPENRAC_GL_API=vulkan;OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
 endif()
@@ -1420,7 +1402,7 @@ if(OPENRAC_VULKAN)
 endif()
 set_tests_properties(atmosphere PROPERTIES SKIP_RETURN_CODE 77
   ENVIRONMENT "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
-add_test(NAME atmosphere_off COMMAND atmosphere_test)
+openrac_add_test_run(atmosphere_off atmosphere)
 set_tests_properties(atmosphere_off PROPERTIES SKIP_RETURN_CODE 77
   ENVIRONMENT "OPENRAC_ENHANCED=0;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
 
@@ -1437,7 +1419,7 @@ endif()
 openrac_add_test(gl_shader_variants LIBS openrac_renderer_world openrac_renderer openrac_platform)
 set_tests_properties(gl_shader_variants PROPERTIES SKIP_RETURN_CODE 77 LABELS "gpu"
                     RESOURCE_LOCK "openrac_gpu")
-add_test(NAME gl_shader_variants_es COMMAND gl_shader_variants_test)
+openrac_add_test_run(gl_shader_variants_es gl_shader_variants)
 set_tests_properties(gl_shader_variants_es PROPERTIES SKIP_RETURN_CODE 77 LABELS "gpu"
                     RESOURCE_LOCK "openrac_gpu" ENVIRONMENT "OPENRAC_GL_API=es")
 
