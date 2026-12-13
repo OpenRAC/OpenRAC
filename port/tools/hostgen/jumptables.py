@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """Name the labels of the computed gotos' tables (hostgen.json "jump_tables"), from a disc image.
 
 Matching C reaches a jump table the compiler would have written for a switch through `goto *table[i]`,

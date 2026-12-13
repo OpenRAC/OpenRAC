@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """
 The functions translated from the retail program (asmc.py) as a part of their own, built where the
 player's disc is: the port's build gives them no bodies, only the signatures the disc gave them

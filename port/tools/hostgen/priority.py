@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """What to backfill first: the weak functions gameplay goes through, per level program.
 
     python3 port/tools/hostgen/priority.py --game port/game/rac1-pal/hostgen.json \\

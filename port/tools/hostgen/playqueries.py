@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """Add neutral gameplay decision points to native copies, never to the decompilation.
 
 The catalogue contains source/symbol facts. Only the requested expression is wrapped;

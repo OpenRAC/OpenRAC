@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """What two rac1 discs' levels must agree on to be played together, measured on the discs.
 
     python3 port/tools/versionmap/sim_digest.py DISC [DISC ...]

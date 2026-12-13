@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """Repeatable RAC1 NTSC Orxon starting-view performance capture.
 
 Uses the game's normal ship exit and camera. Outputs stay local under build/.
