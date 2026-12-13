@@ -2941,10 +2941,10 @@ class Unit:
         m = LEVEL_NAME.match(fn.code)
         level = None
         homes = {o for o, _ in self.program.code_places(fn.code)}
-        # Level 0's functions count even when placed once (Deadlocked's shared overlay code), but
-        # only where level 0 really holds them: a game whose func_L00_ names have no level-0 place
-        # (Going Commando without its level programs) keeps them its executable's.
-        if m and ((int(m.group(1)) == 0 and 0 in homes) or len(homes) > 1):
+        # hostgen.json "level_0_shared": level 0's functions count even when placed once
+        # (Deadlocked's overlay code shared by its levels), where level 0 holds them.
+        level_0 = getattr(self.program, "level_0_shared", False) and m and int(m.group(1)) == 0 and 0 in homes
+        if m and (level_0 or len(homes) > 1):
             level = int(m.group(1))
         fn.shared_level = level
         return level

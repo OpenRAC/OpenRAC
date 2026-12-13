@@ -17,6 +17,7 @@
   "call_copies": "tables/call_copies.tsv",
   "data_copies": "tables/data_copies.tsv",
   "small_copies_own_data": 64,
+  "level_0_shared": true,
   "relocate": [2220416, 8388608],
   "level_extents": true,
   "level_short_names": "^func_(?P<addr>[0-9A-F]{8})$",

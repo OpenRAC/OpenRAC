@@ -168,6 +168,7 @@ class Program:
     # its thunk on every platform, not only where OPENRAC_REGS_THUNKS is on (functions.c)
     variadic_thunks: bool = False
     bare_names_in_level_0: bool = False  # hostgen.json: a C name with no level may be level 0's code
+    level_0_shared: bool = False  # hostgen.json: a func_L00_ placed in level 0 alone is level 0's (shared)
     # hostgen.json "formed_as": a name to the address its code really forms, for an address no
     # instruction forms itself (the program's end, formed only rounded up). Relocated by that one.
     formed_as: dict[str, int] = field(default_factory=dict)
