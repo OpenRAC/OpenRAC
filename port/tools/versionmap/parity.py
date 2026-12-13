@@ -80,6 +80,7 @@ GAMES = {
 
 
 def catalogue(spec: dict, source: Path, version: str) -> "Catalogue":
+    """The function catalogue of one version of a game's decompilation."""
     if spec.get("reader") == "rac3":
         return rac3_catalogue(source, version)
     files = spec.get("catalogue", ["config/versions/{v}/functions.tsv"])
@@ -208,6 +209,7 @@ def symbols(source: Path) -> dict[str, int]:
 
 
 def place_of(name: str, named: dict[str, int]) -> tuple[str, int] | None:
+    """The (program, address) a function name stands for, or None."""
     m = NAME.match(name)
     if m and name.endswith("__frontbin") and not m.group(1):
         return ("frontbin", int(m.group(2), 16))  # rac3's front end, a program of its own
@@ -248,11 +250,13 @@ def folded_places(cfg: dict, root: Path, variants: dict[str, list[tuple[str, int
 
 
 def rows(path: Path) -> list[list[str]]:
+    """The rows of a TSV file with at least four columns, comments and blank lines left out."""
     return [line.split("\t") for line in path.read_text().splitlines()
             if line.strip() and not line.startswith("#") and len(line.split("\t")) >= 4]
 
 
 def read_reasons(path: Path) -> dict[tuple[str, str], tuple[set[str], str]]:
+    """The game's parity.tsv rows: the versions and the reason, by (name, program)."""
     out = {}
     if path.is_file():
         for cols in (line.split("\t") for line in path.read_text().splitlines()
@@ -402,6 +406,8 @@ def data_addresses(program_dir: Path) -> list[tuple[str, str]]:
 
 
 def check(game: str, table: bool = False, root: Path = ROOT) -> list[str]:
+    """Check one game's versions against each other and return the errors (with TABLE, print the bound
+    functions)."""
     spec = GAMES[game]
     source = root / spec["source"]
     errors: list[str] = []
@@ -524,6 +530,7 @@ def check(game: str, table: bool = False, root: Path = ROOT) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Check the game named (or the one --program belongs to) and return 1 on an error."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("game", nargs="?", choices=sorted(GAMES))
     ap.add_argument("--program", help="the build of this program (port/cmake/Games.cmake): its game's check, "
