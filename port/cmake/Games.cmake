@@ -75,18 +75,16 @@ target_link_libraries(openrac_game_common PUBLIC openrac_audio)
 if(TARGET openrac_assets_geometry)
   target_link_libraries(openrac_game_common PUBLIC openrac_assets_geometry)
 endif()
-target_compile_options(openrac_game_common PRIVATE ${OPENRAC_GAME_C_FLAGS} -Wall -Wextra)
+target_compile_options(openrac_game_common PRIVATE ${OPENRAC_GAME_C_FLAGS})
+openrac_warnings(openrac_game_common)
 
 # The native UI core can be checked without game code, a window or the runtime library.
 openrac_add_test(ui_core SOURCES tests/ui_core_test.cpp ui/ui.cpp
   INCLUDES . game/common/include runtime/include)
 
 # The VAG streams of the sound engine, on a disc image the test writes.
-add_executable(sound_engine_test "${CMAKE_CURRENT_LIST_DIR}/../tests/sound_engine_test.cpp")
-target_include_directories(sound_engine_test PRIVATE "${CMAKE_CURRENT_LIST_DIR}/..")
-target_link_libraries(sound_engine_test PRIVATE openrac_game_common)
-openrac_warnings(sound_engine_test)
-add_test(NAME sound_engine COMMAND sound_engine_test)
+openrac_add_test(sound_engine SOURCES "${CMAKE_CURRENT_LIST_DIR}/../tests/sound_engine_test.cpp"
+  INCLUDES "${CMAKE_CURRENT_LIST_DIR}/.." LIBS openrac_game_common)
 
 # The native sound client's answer/callback order, without a game or audio device.
 openrac_add_test(snd_client SOURCES tests/snd_client_test.cpp tests/snd_client_rac2.c
@@ -665,6 +663,7 @@ function(openrac_add_game config)
   if(ANDROID)
     add_executable(openrac-${id}-cli "${PROJECT_SOURCE_DIR}/android/game_cli.c")
     target_link_libraries(openrac-${id}-cli PRIVATE openrac-${id})
+    openrac_warnings(openrac-${id}-cli)
     set_target_properties(openrac-${id}-cli PROPERTIES OUTPUT_NAME "libopenrac-${id}-cli.so"
                                                      BUILD_RPATH "\$ORIGIN")
     list(APPEND targets openrac-${id}-cli)
