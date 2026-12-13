@@ -69,6 +69,7 @@ CARD_BOOT = [{"at": 100, "buttons": "cross"}, {"at": 600, "buttons": "start"}, {
 
 
 def say(event: str, **fields) -> None:
+    """Print one event as a JSON object on its own line."""
     print(json.dumps({"event": event, **fields}), flush=True)
 
 
@@ -129,6 +130,8 @@ def write(doc: dict, out: Path) -> None:
 
 
 def info(doc: dict) -> dict:
+    """What a run file holds: its game, converter, counts, missing textures, routes and finished
+    kinds."""
     counts = doc.get("counts") or {c: sum(1 for t in doc["textures"] if t.get("category") == c) for c in CATEGORIES}
     return {"game": doc.get("game"), "converter": doc.get("converter"), "made": doc.get("made"),
             "clean": bool(doc.get("clean")), "counts": counts,
@@ -138,6 +141,7 @@ def info(doc: dict) -> dict:
 
 
 def run(args) -> int:
+    """The "run" command: play the routes the kinds need and join their parts into the run file."""
     game = args.game
     if game not in ROUTE_SETS:
         say("error", message=f"{game} has no routes to run yet (known: {', '.join(ROUTE_SETS)})")
@@ -364,6 +368,7 @@ def kinds_arg(text: str) -> list[str]:
 
 
 def env_pair(text: str) -> tuple[str, str]:
+    """Split a KEY=VALUE argument into its key and value (argparse type)."""
     key, sep, value = text.partition("=")
     if not sep or not key:
         raise argparse.ArgumentTypeError(f"{text!r} is not KEY=VALUE")
@@ -382,6 +387,7 @@ def stop_on_sigterm() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Parse the command line, run its command and return the exit code."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     r = commands.add_parser("run", help="play the routes and write a run file")
