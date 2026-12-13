@@ -86,16 +86,13 @@ def execute(build, path, report, jobs, env=None):
     if report.exists():
         cases = list(ET.parse(report).iter("testcase"))
         rows = sorted(cases, key=lambda case: float(case.attrib.get("time", 0)), reverse=True)
-        summary = [f"### Enhanced tests: {path.stem}", "",
-                   f"Elapsed: {time.monotonic() - start:.1f}s; CTest slots: {jobs}", "",
-                   "| Test | Seconds | Result |", "| --- | ---: | --- |"]
+        counts = {"passed": 0, "skipped": 0, "failed": 0}
         for case in rows:
-            status = ("failed" if case.find("failure") is not None else
-                      "skipped" if case.find("skipped") is not None else "passed")
-            summary.append(f"| {case.attrib['name']} | {float(case.attrib.get('time', 0)):.2f} | {status} |")
-        if destination := os.environ.get("GITHUB_STEP_SUMMARY"):
-            with open(destination, "a", encoding="utf-8") as output:
-                output.write("\n".join(summary) + "\n\n")
+            counts["failed" if case.find("failure") is not None else
+                   "skipped" if case.find("skipped") is not None else "passed"] += 1
+        slowest = ", ".join(f"{case.attrib['name']} {float(case.attrib.get('time', 0)):.0f}s" for case in rows[:5])
+        print(f"{path.stem}: {counts['passed']} passed, {counts['skipped']} skipped, {counts['failed']} failed "
+              f"in {time.monotonic() - start:.0f}s on {jobs} slots; slowest: {slowest}")
     result.check_returncode()
     return list(ET.parse(report).iter("testcase"))
 

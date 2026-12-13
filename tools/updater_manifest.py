@@ -37,6 +37,7 @@ def generate_manifest(
     notes: str = "",
     pub_date: Optional[str] = None,
     version: Optional[str] = None,
+    commit: Optional[str] = None,
 ) -> Dict[str, Any]:
     # A release's version is its tag's; a development build's (the rolling launcher-dev-* release
     # of a branch) is given, since its tag stays the same from build to build.
@@ -73,16 +74,19 @@ def generate_manifest(
                 installer = _windows_installer(rel + name)
                 platforms[f"windows-{arch}-{installer}"] = {"signature": sig_content, "url": asset_url}
             else:
-                arch = "aarch64" if _is_arm(rel + name) else "x86_64"
                 installer = _linux_installer(rel + name)
-                platforms[f"linux-{arch}-{installer}"] = {"signature": sig_content, "url": asset_url}
+                platforms[f"linux-x86_64-{installer}"] = {"signature": sig_content, "url": asset_url}
 
-    return {
+    manifest = {
         "version": clean_version,
         "notes": notes or f"OpenRAC Launcher release {clean_version}",
         "pub_date": pub_date,
         "platforms": platforms,
     }
+    # A dev build's commit, which the launcher shows in place of the build number.
+    if commit:
+        manifest["commit"] = commit
+    return manifest
 
 
 def main():
@@ -92,10 +96,12 @@ def main():
     parser.add_argument("--repo", default="OpenRAC/OpenRAC", help="GitHub repo (default: OpenRAC/OpenRAC)")
     parser.add_argument("--notes", default="", help="Release notes")
     parser.add_argument("--version", default=None, help="The launcher's version, when the tag does not say it")
+    parser.add_argument("--commit", default=None, help="A dev build's short commit hash, shown by the launcher")
     parser.add_argument("--output", default="latest.json", help="Output path (default: latest.json)")
     args = parser.parse_args()
 
-    manifest = generate_manifest(args.artifacts_dir, args.tag, args.repo, args.notes, version=args.version)
+    manifest = generate_manifest(args.artifacts_dir, args.tag, args.repo, args.notes, version=args.version,
+                                 commit=args.commit)
     with open(args.output, "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
     print(f"Wrote updater manifest with {len(manifest['platforms'])} platform(s) to {args.output}")

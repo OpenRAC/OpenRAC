@@ -42,7 +42,7 @@ extern "C" {
 /* The interface's minor version, which this header describes. It grows when
  * something is added to the interface. What each minor added:
  * docs/reference/changelog.md (made from sdk/changes/). */
-#define OPENRAC_MOD_API_MINOR 42
+#define OPENRAC_MOD_API_MINOR 43
 
 /* What collision_line tests (openrac_api.collision_line): the level's walls and
  * ground, the mobys (their collision meshes, and creatures' shapes on their
@@ -1225,6 +1225,29 @@ typedef struct openrac_sharp_page {
     int32_t count;
 } openrac_sharp_page;
 
+/* openrac_text.kind: what `key` names. Since 1.43. */
+/* A text id of the game's (Ratchet & Clank: msg_string's, the help messages'). */
+#define OPENRAC_TEXT_ID 0u
+/* A line the game has no id for (Ratchet & Clank: the subtitles of the travel scenes), by its
+ * text in the disc's first language: the 32-bit FNV-1a of its bytes, without the 0 that ends it
+ * (offset basis 2166136261, prime 16777619). */
+#define OPENRAC_TEXT_LINE 1u
+/* A caption the game shows as a picture (Ratchet & Clank: 0 to 18 the caption of the flight to that
+ * level, "Planet Novalis"; 0x100 + k the story's caption k, 0 to 16, "Approaching Planet
+ * Veldin..."): the port draws the text in the game's large font, as the disc's pictures are drawn,
+ * for every language; a line break starts another line. */
+#define OPENRAC_TEXT_CAPTION 2u
+
+/* One text of a mod's table (openrac_api.text_table). Since 1.43. */
+typedef struct openrac_text {
+    /* OPENRAC_TEXT_ID, OPENRAC_TEXT_LINE or OPENRAC_TEXT_CAPTION. */
+    uint32_t kind;
+    /* The id, the line's hash, or the level. */
+    uint32_t key;
+    /* What the game shows instead, in its own bytes, ending with a 0. */
+    const char* text;
+} openrac_text;
+
 /* The most joints one hero_set_joints call turns. Since 1.12. */
 #define OPENRAC_JOINT_OFFSETS_MAX 128
 
@@ -1286,6 +1309,37 @@ typedef struct openrac_hud_text {
 
 /* The most HUD lines the mods together show at once. Since 1.12. */
 #define OPENRAC_HUD_TEXTS_MAX 16
+
+/* openrac_card.icon: the mark and colour at a card's left. Since 1.43. */
+/* The menu's three bars, in the accent: a hint, a mod's line. */
+#define OPENRAC_CARD_INFO 0u
+/* A tick, green: something done. */
+#define OPENRAC_CARD_DONE 1u
+/* An exclamation mark, amber: something the player can do something about. */
+#define OPENRAC_CARD_WARNING 2u
+/* A cross, red: something that failed. */
+#define OPENRAC_CARD_ERROR 3u
+/* A lightning bolt, violet: something happening in the game now, such as a timed event. */
+#define OPENRAC_CARD_BOLT 4u
+
+/* A card at the top of the screen (openrac_api.play_card), drawn as the port's own messages. The
+ * port copies the strings. Since 1.43. */
+typedef struct openrac_card {
+    /* sizeof(openrac_card), set by the mod. */
+    uint32_t size;
+    /* The first line (UTF-8), bold; at most two lines, wrapped. Null or "" takes the card away. */
+    const char* title;
+    /* A quieter line under it (UTF-8), at most three lines; null or "" for none. */
+    const char* text;
+    /* OPENRAC_CARD_*. */
+    uint32_t icon;
+    /* Seconds on screen, counted while the card shows; 0 keeps it until the mod changes it or takes
+     * it away. A later call with another title or time starts the count again. */
+    float seconds;
+    /* The bar along the card's bottom: 0 (empty) to 1 (full), set by the mod as it goes (a timed
+     * event's time left, say). Below 0: the time left of `seconds`, or no bar when that is 0. */
+    float progress;
+} openrac_card;
 
 /* ------------------------------------------------------------------------------------------ *
  * Callbacks
@@ -3426,6 +3480,23 @@ typedef struct openrac_api {
         uint32_t min_version,
         openrac_service* out
     );
+
+    /* Shows a card at the top of the screen, as the port's own messages (openrac_card: a title, a
+     * quieter line, an icon, a time and a bar). `key` is the mod's name for the card: a later call
+     * with the same key updates it in place, and a null card or an empty title takes it away. Cards
+     * wait while the menu is out; they go with the mod when it unloads. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN for no key, an icon this port lacks or a card of a
+     * size it cannot read. Since 1.43. */
+    int (*play_card)(openrac_mod* mod, const char* key, const openrac_card* card);
+    /* The game's texts as the mod gives them (openrac_text): replaces the mod's table with `texts`
+     * (count 0 clears it; the port copies them). Each text is in the game's own bytes, as the
+     * game's text has them, at most 1,023 bytes. Wherever the game shows a text the table has, by
+     * its id or by its original line, it shows the mod's, copied into game memory at its first
+     * showing (the game's own when the port's string region is nearly full); a text of two mods'
+     * tables is the one of the mod that set its table first. Ratchet & Clank only for now: its
+     * msg_string, help window and travel scenes' subtitles. Any time. Returns OPENRAC_OK, or
+     * OPENRAC_E_UNKNOWN for no mod, another game, a count below 0, a null array with a count, a
+     * null or too long text or an unknown kind (nothing changes then). Since 1.43. */
+    int (*text_table)(openrac_mod* mod, const openrac_text* texts, int count);
 } openrac_api;
 
 /* ------------------------------------------------------------------------------------------ *

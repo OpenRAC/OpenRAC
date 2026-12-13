@@ -73,6 +73,8 @@ if(OPENRAC_PROBE_BAKER)
   openrac_add_test(probe_mis SOURCES enhanced/tests/probe_mis_test.cpp LIBS openrac_probe_bake embree)
   openrac_add_test(lighting_baker_pin SOURCES enhanced/tests/lighting/baker_pin.cpp
                    LIBS openrac_probe_bake embree)
+  # Embree's SSE2 kernels, which every x86-64 CPU has, so the pinned hashes hold on any CPU.
+  set_tests_properties(lighting_baker_pin PROPERTIES ENVIRONMENT "OPENRAC_EMBREE_MAX_ISA=sse2")
   openrac_add_test(probe_lighting SOURCES enhanced/tests/probe_lighting_test.cpp LIBS openrac_probe_bake)
   openrac_add_test(probe_bake_parallel SOURCES enhanced/tests/probe_bake_parallel_test.cpp
                    LIBS openrac_probe_bake)

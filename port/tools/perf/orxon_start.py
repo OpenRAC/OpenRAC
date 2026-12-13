@@ -1,7 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """Repeatable RAC1 NTSC Orxon starting-view performance capture.
 
 Uses the game's normal ship exit and camera. Outputs stay local under build/.
 Run serially with other game/render workloads closed; see docs/port/DEBUGGING.md.
+
+    python3 port/tools/perf/orxon_start.py --exe EXE --data DATA --levels LEVELS --probes PROBES
+        [--runs N] [--warmup N] [--samples N] [--out DIR]
 """
 import argparse
 from datetime import datetime
@@ -18,6 +23,7 @@ import routes
 
 
 def starting_inventory():
+    """The rac1-ntsc "give all" writes as an OPENRAC_WRITE value, so Orxon starts with full gear."""
     words = routes.writes_of([{'at': 200, 'give': 'all'}], 'rac1-ntsc', routes.load())
     # Orxon chooses Ratchet/Clank while loading, before the control marker.
     # Keep O2 Mask ownership present through that initialization, with full gear.
@@ -26,10 +32,15 @@ def starting_inventory():
 
 
 def lines(path):
+    """The JSON objects of a JSON-lines file, one per line that is not blank."""
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
 
 
 def analyse(directory, warmup, samples, gpu_driven=None, gpu_materials=None):
+    """Check one run's sample in DIRECTORY and return its summary.
+
+    Raises RuntimeError when the sample is incomplete, the view moved, the log shows an error, or
+    the renderer path is not the one asked for."""
     trace = {t['f']: t for t in lines(directory / 'trace.jsonl')
              if t.get('c') is not None and warmup <= t['c'] < warmup + samples}
     if len(trace) != samples or any(t['lv'] != 10 or t['m'] != 0 or t['hs'] != 0
@@ -90,6 +101,8 @@ def analyse(directory, warmup, samples, gpu_driven=None, gpu_materials=None):
 
 
 def main():
+    """Run the game --runs times at the Orxon start, print each summary and keep them in
+    --out/run.json."""
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('exe', 'data', 'levels', 'probes'):
         parser.add_argument('--' + name, type=Path, required=True)

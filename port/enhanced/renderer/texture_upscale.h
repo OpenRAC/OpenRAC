@@ -35,7 +35,7 @@ public:
     std::uint64_t cache_builds() const { return m_cache_builds; }
 
     // Most bytes the cache may hold.
-    static constexpr std::size_t kCacheBudget = 64 * 1024 * 1024;
+    static constexpr std::size_t kCacheBudget = std::size_t{64} * 1024 * 1024;
 
 private:
     // One cached texture: a copy per wrap mode.
@@ -48,6 +48,9 @@ private:
 
     // Builds the upscaled copy of `source`. Zero with `error` set when it cannot.
     unsigned create(unsigned source, int width, int height, unsigned wrap, std::string& error);
+    // Builds the shader of wrap mode `wrap` and the scratch buffer on first use. False with
+    // `error` set when the build fails.
+    bool build_shader(unsigned wrap, std::string& error);
     // Frees old entries until `bytes` fit. False when they never can.
     bool reserve(std::size_t bytes, std::uint64_t frame);
     // Frees `entry`'s textures.

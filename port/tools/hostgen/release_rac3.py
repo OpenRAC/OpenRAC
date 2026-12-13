@@ -67,6 +67,7 @@ PLAIN = re.compile(r"^(func|D)_(?:([A-Z][A-Z0-9]{0,3})_)?([0-9A-F]{8})$")
 
 
 def read_map(source: Path) -> list[list[str]]:
+    """The rows of config/us/map.tsv for the programs this table covers."""
     rows = []
     for line in (source / "config/us/map.tsv").read_text().splitlines():
         cols = line.split("\t")
@@ -77,6 +78,7 @@ def read_map(source: Path) -> list[list[str]]:
 
 
 def read_names(source: Path) -> dict[str, dict[str, int]]:
+    """NTSC-U's names (config/us/names.tsv): address by name, per program."""
     out: dict[str, dict[str, int]] = {p: {} for p in PROGRAMS}
     for line in (source / "config/us/names.tsv").read_text().splitlines():
         cols = line.split("\t")
@@ -116,6 +118,7 @@ def first_places(path: Path) -> dict[str, str]:
 
 
 def key(name: str) -> str | None:
+    """A name's core (release.core), or None when it is not a placed name."""
     m = release.NAME.fullmatch(name)
     if not m:
         return None
@@ -140,6 +143,8 @@ def units_of(source: Path, roots: list[str], skip: list[str]) -> dict[str, str]:
 
 def build(source: Path, cfg: dict, pairs: dict[str, str] | None = None,
           hand_globals: dict[str, int] | None = None, front_globals: dict[str, int] | None = None) -> dict:
+    """rac3-ntsc's release table: the names, the units' names, the functions gone and the level
+    data."""
     evidence: Counter = Counter()
     names: dict[str, str] = {}
     front: dict[str, str] = {}  # frontbin's own, where they differ from the executable's
@@ -365,6 +370,7 @@ def build(source: Path, cfg: dict, pairs: dict[str, str] | None = None,
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Build rac3-ntsc's release table and write it."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--game", type=Path, required=True, help="port/game/rac3-ntsc/hostgen.json")
     ap.add_argument("--source", type=Path, required=True, help="rac3-decomp (games/rac3/decomp)")

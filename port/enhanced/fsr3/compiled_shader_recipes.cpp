@@ -22,9 +22,9 @@ namespace shaders = enhanced::shaders;
 // Enumerates object motion with each supported lighting source.
 void motion_recipes(ShaderRecipes& recipes) {
     // Object motion is compiled with and without probe lighting.
-    for (bool lighting : {false, true}) {
+    for (const bool lighting : {false, true}) {
         // And with the water simulation local or over the whole domain.
-        for (bool local : {true, false}) {
+        for (const bool local : {true, false}) {
             lighting::shader_sources::Options options;
 
             options.water_local = local;
@@ -101,7 +101,7 @@ void sdk_recipes(ShaderRecipes& recipes) {
         const auto name = std::string("ffx_fsr3upscaler_") + kPassSources[pass] + "_pass.glsl";
 
         // One recipe per supported permutation.
-        for (unsigned permutation : kSupportedPermutations) {
+        for (const unsigned permutation : kSupportedPermutations) {
             recipes.native(
                 name + " / " + std::to_string(permutation),
                 sources.at(name),

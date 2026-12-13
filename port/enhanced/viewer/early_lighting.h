@@ -55,6 +55,24 @@ public:
     void release();
 
 private:
+    // The size and contents of the cache a render writes.
+    struct CacheLayout;
+    // Returns the compute variant for Fast shadows (`fast`) and cells `s` pixels a side, built
+    // on first use; nullptr, with the pass turned off and `error` set, when it does not build.
+    renderer::Shader* compute_variant(bool fast, int s, std::string& error);
+    // Makes the buffers and their views once, sizes them for `layout` when it changed, binds
+    // them and remembers the layout.
+    void size_buffers(const CacheLayout& layout);
+    // Binds the cloud guides, the cloud noise, `depth`, the normals of `target` and the camera of
+    // `input` to `compute`.
+    void bind_inputs(
+        const renderer::Shader& compute,
+        unsigned depth,
+        const renderer::FrameInput& input,
+        const renderer::RenderTarget& target
+    ) const;
+    // Runs the pass over the cells of `layout`. False with `error` set when its graph cannot run.
+    bool dispatch(const CacheLayout& layout, std::string& error) const;
     // Binds the cloud noise to `shader`, or turns it off.
     void bind_cloud_noise(const renderer::Shader& shader, bool enabled) const;
 

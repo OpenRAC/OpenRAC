@@ -14,9 +14,13 @@
  * 8-byte image entries, +6 and +7 the log2 sizes), and the word holding the depth its HUD sprites
  * are drawn at (0: none). */
 typedef struct Rac3Ui2d {
+    /* The word holding the display list's cursor. */
     gaddr cursor;
+    /* The word holding the HUD texture entries' table, 4 bytes a texture. */
     gaddr hud_entries;
+    /* The word holding the HUD image entries' table, 8 bytes an image. */
     gaddr hud_images;
+    /* The word holding the HUD sprites' depth, 0 for none. */
     gaddr hud_depth;
 } Rac3Ui2d;
 
@@ -26,6 +30,7 @@ Rac3Ui2d rac3_ui2d_level(void);
 Rac3Ui2d rac3_ui2d_mp_level(void);
 /* A 2D position (12.4) on the chip's screen, with the game's offset. */
 int rac3_ui2d_screen_x(int sixteenths);
+/* Returns a y position (12.4) on the chip's screen, with the game's offset. */
 int rac3_ui2d_screen_y(int sixteenths);
 /* A HUD texture's size in texels. */
 void rac3_ui2d_hud_size(const Rac3Ui2d* u, int tex, int* tw, int* th);

@@ -981,13 +981,7 @@ LoadedLevel load_grid_level(const GridOptions& options) {
 
     std::cout << "Loading extracted level " << options.directory.string() << '\n' << std::flush;
 
-    const auto edited =
-        options.overrides.empty() ? fs::path{} : options.overrides / "placements.json";
-
-    // The level must load.
-    if (!scene::load_level(options.directory, loaded.level, error, {.edited = edited})) {
-        throw std::runtime_error(error);
-    }
+    loaded.level = load_bake_scene_level(options.directory, options.overrides);
 
     // A level must know its number.
     if (loaded.level.level < 0) {

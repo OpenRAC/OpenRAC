@@ -39,7 +39,8 @@ CATALOGUE = "\n".join([
     "func_L03_00461E88\tshared\t8\t0\t0\t2\t03:00001100,30:00002200",
     "func_L30_00442950\tshared\t8\t0\t0\t1\t30:00002100",
     "func_L39_00500000\tlevel\t8\t0\t0\t1\t39:00003100",
-    # A front end function: its C runs in the front end too, so it is left out.
+    # A front-end function: its levels' copies are listed under the name of the first place (as
+    # hostgen names them), its C, which runs in the front end too, under none.
     "func_003D1B68\tfrontbin\t80\t0\t0\t2\t03:00001200,30:00002300",
     # Every copy calls the same function: nothing to list.
     "func_L03_00000010\tshared\t80\t0\t0\t2\t03:00001300,30:00002400",
@@ -74,11 +75,20 @@ class CallCopiesTest(unittest.TestCase):
             ("func_L03_0034B248", "func_L30_00442950", 30, 0x2000, 80, 0x2100, (1,)),
         ])  # the multiplayer level's callee is another executable's: left out
 
-    def test_front_end_functions_wrappers_and_calls_that_agree_are_left_out(self):
+    def test_wrappers_calls_that_agree_and_the_front_end_c_are_left_out(self):
         callers = {r[0] for r in self.rows()}
         self.assertNotIn("func_003D1B68", callers)
         self.assertNotIn("func_L01_004127C0", callers)
         self.assertNotIn("func_L03_00000010", callers)
+
+    def test_a_front_end_functions_level_copies_go_by_their_first_place(self):
+        # Up Your Arsenal's func_003886B0 runs as func_L01_00402D28 in the levels, and Aquatos's
+        # copy calls its own hooks (func_L08_00407680).
+        rows = [r for r in self.rows() if r[0] == "func_L03_00001200"]
+        self.assertEqual(rows, [
+            ("func_L03_00001200", "func_L03_00461E88", 3, 0x1200, 80, 0x1100, (0,)),
+            ("func_L03_00001200", "func_L30_00442950", 30, 0x2300, 80, 0x2100, (0,)),
+        ])
 
 
 class ReleaseTest(unittest.TestCase):
@@ -227,6 +237,17 @@ class FrontEndNamesInLevels(unittest.TestCase):
         self.assertEqual(program.level_copy_named(unit, "fe_func_00443948"), "func_00443948")
         # Not in a front end's own files.
         self.assertIsNone(program.level_copy_named("src/frontbin/3D1030.c", "fe_func_003D3CB0"))
+
+    def test_an_fe_name_with_its_callers_address(self):
+        # func_L20_003D0910 declares five front-end functions by such names; read as names of their
+        # own they had no C, and the final boss's calls did nothing.
+        program = Program()
+        program.kind_renames = {"func_0038CB00": "func_L01_0040DFF0", "func_003C2880": "func_L01_00439300"}
+        unit = "src/levels/20_final_boss/L20_003CFBF0.c"
+        self.assertEqual(program.level_copy_named(unit, "fe_func_0038CB00_003D0910"), "func_L01_0040DFF0")
+        self.assertEqual(program.level_copy_named(unit, "fe_func_003C2880_003D0910"), "func_L01_00439300")
+        # Only an address after it: a longer name is someone else's.
+        self.assertIsNone(program.level_copy_named(unit, "fe_func_0038CB00_extra"))
 
 
 class Vu0AssemblyFromRetail(unittest.TestCase):

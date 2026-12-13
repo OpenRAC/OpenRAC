@@ -59,6 +59,7 @@ constexpr std::uint64_t kTrxdir = 0x53;
 
 // Closes the stream's file when the stream goes.
 struct FileCloser {
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): the deleter of Stream::file, which owns it
     void operator()(std::FILE* file) const { std::fclose(file); }
 };
 
@@ -76,10 +77,10 @@ struct Stream {
     // A call written whose list is not written yet: its number in the file, the list pointer
     // then, where the walk found the tag there (kEnd: not yet), and the lists written since.
     struct Pending {
-        std::uint32_t index = 0;
-        std::uint32_t place = 0;
-        std::uint32_t offset = 0;
-        int lists = 0;
+        std::uint32_t index = 0;   // The call's number among the file's "ORLQ" records.
+        std::uint32_t place = 0;   // The list pointer at the call, as a DMA tag address.
+        std::uint32_t offset = 0;  // Where the walk found the tag there; kEnd until it does.
+        int lists = 0;             // The lists written since the call.
     };
 
     std::vector<Pending> pending;  // The calls waiting for their list.
@@ -88,7 +89,8 @@ struct Stream {
 
 // The stream OPENRAC_LIST_STREAM names, opened on first use; null when unset or not writable.
 Stream* stream() {
-    static Stream* s = [] {
+    // NOLINTNEXTLINE(misc-const-correctness): the callers write through the pointer it returns
+    static Stream* const s = [] {
         const std::optional<std::string_view> path = env::value(env::Var::ListStream);
 
         // No file named: nothing is recorded.
@@ -97,6 +99,7 @@ Stream* stream() {
         }
 
         static Stream owned;
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): Stream::file owns it from here
         owned.file.reset(std::fopen(std::string(*path).c_str(), "wb"));
 
         // A path that cannot be written is reported once, and the run goes on without it.
@@ -105,6 +108,7 @@ Stream* stream() {
             return static_cast<Stream*>(nullptr);
         }
 
+        // The file's 8-byte magic (list_stream.h).
         std::fwrite("ORLSTRM1", 1, 8, owned.file.get());
         return &owned;
     }();
@@ -123,6 +127,8 @@ void put_u32(std::array<std::uint8_t, kHeadBytes>& out, std::size_t at, std::uin
 // Appends a record of `kind` (four letters) with `data` to the file.
 void put(Stream* s, const char* kind, std::span<const std::uint8_t> data) {
     std::array<std::uint8_t, kHeadBytes> head{};
+
+    // The head's four words: the kind, the tick, the level and the size, at bytes 0, 4, 8 and 12.
     std::memcpy(head.data(), kind, 4);
     put_u32(head, 4, s->tick);
     put_u32(head, 8, static_cast<std::uint32_t>(s->level));
@@ -170,7 +176,35 @@ bool pictured(const Stream* s) {
     }
 
     const std::uint32_t past = later % static_cast<std::uint32_t>(every);
+
     return past <= kWalkLag && static_cast<std::int64_t>(later - past) >= from;
+}
+
+// Appends `pixels` (`qwords` quadwords, the last padded with zeros) to `vif` as IMAGE GIF tags of
+// at most kMostImageQuadwords each, each behind its VIF DIRECT code.
+void put_image_tags(
+    std::vector<std::uint8_t>& vif, std::span<const std::uint8_t> pixels, std::size_t qwords
+) {
+    // Each pass writes one IMAGE tag and its quadwords; the last tag carries EOP.
+    for (std::size_t at = 0; at < qwords;) {
+        const std::size_t n = std::min(kMostImageQuadwords, qwords - at);
+
+        put_direct(vif, 1 + n);
+        put_u64(vif, n | (std::uint64_t{at + n == qwords} << kGifEopBit) | kGifImage);
+        put_u64(vif, 0);
+
+        const std::size_t from = vif.size();
+        const std::size_t first = at * kQuadword;
+        const std::size_t last = std::min(pixels.size(), (at + n) * kQuadword);
+
+        vif.insert(
+            vif.end(),
+            pixels.begin() + static_cast<std::ptrdiff_t>(first),
+            pixels.begin() + static_cast<std::ptrdiff_t>(last)
+        );
+        vif.resize(from + n * kQuadword, 0);
+        at += n;
+    }
 }
 
 }  // namespace
@@ -179,6 +213,7 @@ bool armed() {
     return stream() != nullptr;
 }
 
+// NOLINTNEXTLINE(readability-function-size): eight parameters, kept for game_host.cpp's call
 void write_image(
     std::uint32_t base,
     std::uint32_t width_units,
@@ -200,6 +235,7 @@ void write_image(
     // most kMostImageQuadwords (TRXPOS is left as the game's own transfer leaves it).
     const std::size_t qwords = (pixels.size() + kQuadword - 1) / kQuadword;
     std::vector<std::uint8_t> vif;
+
     put_direct(vif, kRegisterQuadwords);
     put_u64(vif, kGifRegisters | kGifNregOne);
     put_u64(vif, kGifAplusD);
@@ -219,25 +255,7 @@ void write_image(
     put_u64(vif, 0);  // TRXDIR 0: host to GS
     put_u64(vif, kTrxdir);
 
-    // Each pass writes one IMAGE tag and its quadwords; the last tag carries EOP.
-    for (std::size_t at = 0; at < qwords;) {
-        const std::size_t n = std::min(kMostImageQuadwords, qwords - at);
-        put_direct(vif, 1 + n);
-        put_u64(vif, n | (std::uint64_t{at + n == qwords} << kGifEopBit) | kGifImage);
-        put_u64(vif, 0);
-
-        const std::size_t from = vif.size();
-        const std::size_t first = at * kQuadword;
-        const std::size_t last = std::min(pixels.size(), (at + n) * kQuadword);
-        vif.insert(
-            vif.end(),
-            pixels.begin() + static_cast<std::ptrdiff_t>(first),
-            pixels.begin() + static_cast<std::ptrdiff_t>(last)
-        );
-        vif.resize(from + n * kQuadword, 0);
-        at += n;
-    }
-
+    put_image_tags(vif, pixels, qwords);
     put(s, "ORLI", vif);
 }
 
@@ -298,12 +316,14 @@ void write_call(
         put_word(out, v);
     }
 
+    // `ranges` holds pairs of address and size.
     put_word(out, static_cast<std::uint32_t>(ranges.size() / 2));
     std::size_t at = 0;
 
     // Each range: its address in the model, its size, its bytes padded to a word.
     for (std::size_t i = 0; i + 1 < ranges.size(); i += 2) {
         const std::uint32_t size = ranges[i + 1];
+
         put_word(out, ranges[i]);
         put_word(out, size);
         out.insert(
@@ -360,6 +380,7 @@ void write(std::uint64_t tick, int level, std::span<const std::uint8_t> vif) {
     // The calls this list holds (its walk reached their place); a call no list reached within
     // kListsToWait goes at the end of the last one.
     std::vector<std::uint8_t> out;
+
     std::erase_if(s->pending, [&](Stream::Pending& call) {
         // Still waiting: no tag matched, and a later list may yet hold it.
         if (call.offset == kEnd && ++call.lists < kListsToWait) {

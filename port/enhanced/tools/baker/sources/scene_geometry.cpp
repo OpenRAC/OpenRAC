@@ -298,6 +298,10 @@ private:
 
     // Includes only explicitly selected rigid mobys; every accepted instance retains its statistics.
     void append_instance(const scene::Instance& instance, unsigned layer) {
+        if (instance.exclude_from_bake) {
+            return;
+        }
+
         const auto& model = m_level.models.at(instance.model);
         const bool moby = layer == 3;
 

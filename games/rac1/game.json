@@ -20,6 +20,7 @@
     "pal": {
       "dir": "games/rac1/decomp",
       "region": "PAL (Europe)",
+      "ship": ["windows", "linux", "macos", "android"],
       "serial": "SCES_509.16",
       "bytematch": "OpenRAC/rac1-decomp",
       "disc": {
@@ -153,6 +154,7 @@
     },
     "ntsc": {
       "region": "NTSC-U (North America)",
+      "ship": ["windows", "linux", "macos", "android"],
       "serial": "SCUS_971.99",
       "bytematch": "lombyte-project/Lombyte",
       "disc": {
@@ -295,6 +297,7 @@
     "pal1": {
       "dir": "games/rac1/decomp",
       "region": "PAL (Europe)",
+      "ship": ["windows", "linux", "macos", "android"],
       "serial": "SCES_509.16",
       "bytematch": "OpenRAC/rac1-decomp",
       "bytematch_version": "SCES_509.16_v1",
@@ -366,6 +369,7 @@
     "jp": {
       "dir": "games/rac1/decomp",
       "region": "NTSC-J (Japan)",
+      "ship": ["windows", "linux", "macos", "android"],
       "serial": "SCPS_150.37",
       "bytematch": "OpenRAC/rac1-decomp",
       "bytematch_version": "SCPS_150.37",

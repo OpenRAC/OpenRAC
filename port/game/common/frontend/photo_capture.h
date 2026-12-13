@@ -21,17 +21,17 @@ namespace openrac::frontend {
 // What a sized photo is to be: its look, its size in pixels (cut from the frame's middle), and a
 // number for each photo.
 struct PhotoShot {
-    renderer::ui::photo_look::Look look;
-    std::array<int, 2> size{};
-    std::uint64_t serial = 0;
+    renderer::ui::photo_look::Look look;  // The look put on the frame.
+    std::array<int, 2> size{};            // Width and height in pixels.
+    std::uint64_t serial = 0;             // The photo's number, which its capture carries back.
 };
 
 // A large photo read back: RGBA, top row first.
 struct PhotoCapture {
-    std::uint64_t serial = 0;
-    int width = 0;
-    int height = 0;
-    std::vector<std::uint8_t> rgba;
+    std::uint64_t serial = 0;        // The number of the PhotoShot it was taken for.
+    int width = 0;                   // Width in pixels.
+    int height = 0;                  // Height in pixels.
+    std::vector<std::uint8_t> rgba;  // 4 bytes a pixel, opaque.
 };
 
 // On the render worker, with the frame just drawn: reads `frame` through `shot`'s look and crop

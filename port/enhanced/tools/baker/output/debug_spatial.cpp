@@ -385,6 +385,9 @@ void write_spans(std::ostream& out, const bake_detail::SpatialWatershed& field) 
 
         out << (i ? ",{" : "{") << "\"floor\":";
         write_point(out, s.floor);
+        out << ",\"up\":";
+        write_point(out, s.up);
+        out << ",\"height_offset\":" << s.height_offset;
         out << ",\"bottom\":" << s.bottom << ",\"top\":" << s.top << ",\"ceiling\":";
 
         // An open span has no ceiling.

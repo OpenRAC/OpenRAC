@@ -25,6 +25,7 @@ using assets::ByteWriter;
 
 namespace {
 
+// The grain types these tests write into their banks.
 constexpr std::uint32_t kTone = 1;
 constexpr std::uint32_t kStop = 24;
 constexpr std::uint32_t kRandPlay = 25;
@@ -35,9 +36,10 @@ constexpr std::uint32_t kOnStop = 43;
 constexpr SoundKey kSoundKey = 0x3d5f9cc75b576b92;
 constexpr SoundKey kStreamKey = 0xe9b65507686eaed0;
 
+// A grain: its type, its delay and, for a tone, the sample it plays.
 struct GrainSpec {
-    std::uint32_t type;
-    std::int32_t delay = 0;
+    std::uint32_t type;        // The grain's type number.
+    std::int32_t delay = 0;    // The ticks before the grain runs.
     std::uint8_t sample = 16;  // a tone's: 0 the first frame, 16 the second
 };
 
@@ -47,11 +49,13 @@ std::vector<std::uint8_t> make_bank(
     const std::vector<GrainSpec>& grains, std::uint8_t last_flags = 1
 ) {
     std::vector<std::uint8_t> samples(32, 0);
+
     samples[1] = 1;
     samples[17] = last_flags;
     const std::uint32_t first_sound = 0x3c;
     const std::uint32_t first_grain = 0x48;
     ByteWriter block;
+
     block.put_bytes(std::vector<std::uint8_t>{'S', 'B', 'l', 'k'});
     block.put<std::uint32_t>(1);
     block.put_at<std::int16_t>(0x16, 1);
@@ -94,29 +98,37 @@ std::vector<std::uint8_t> make_bank(
     ByteWriter file;
     const auto block_size = static_cast<std::uint32_t>(block.size());
 
+    // The file header: its fields, then the block's size and where the samples start.
     for (const std::uint32_t word : {3u, 2u, 0x18u, block_size, 0x18u + block_size, 32u}) {
         file.put(word);
     }
 
     file.put_bytes(block.bytes());
     file.put_bytes(samples);
+
     return file.bytes();
 }
 
+// Returns one sector of a stream: a VAG header and its name, the rest silent.
 std::vector<std::uint8_t> stream_sector() {
     std::vector<std::uint8_t> sector(2048, 0);
+
     const std::vector<std::uint8_t> head{'V', 'A', 'G', 'p', 0, 0,   0, 0x20, 0,    0,
                                          0,   0,   0,   0,   0, 160, 0, 0,    0xac, 0x44};
     std::copy(head.begin(), head.end(), sector.begin());
     const std::string name = "L01_Enemy";
+
     std::copy(name.begin(), name.end(), sector.begin() + 0x20);
+
     return sector;
 }
 
+// Returns the key as the 16 hex digits pack files name it by.
 std::string hex(SoundKey key) {
     return std::format("{:016x}", key);
 }
 
+// Writes `text` to `path` as it is, replacing the file.
 void write_text(const std::filesystem::path& path, const std::string& text) {
     std::ofstream(path, std::ios::binary) << text;
 }
@@ -124,11 +136,15 @@ void write_text(const std::filesystem::path& path, const std::string& text) {
 // A mono file at 48 kHz: a square wave, something other than the bank's silence.
 void write_wav(const std::filesystem::path& path, std::size_t samples = 280) {
     std::string out = "RIFF    WAVEfmt ";
+
+    // Appends a 32-bit value to the file, low byte first.
     const auto put32 = [&](std::uint32_t x) {
+        // Four bytes, low byte first.
         for (int i = 0; i < 4; ++i) {
             out.push_back(static_cast<char>(x >> (8 * i)));
         }
     };
+    // Appends a 16-bit value to the file, low byte first.
     const auto put16 = [&](std::uint16_t x) {
         out.push_back(static_cast<char>(x));
         out.push_back(static_cast<char>(x >> 8));
@@ -154,6 +170,7 @@ void write_wav(const std::filesystem::path& path, std::size_t samples = 280) {
 // How far the player's output goes from silence over `frames`.
 int loudest(SoundPlayer& player, std::size_t frames) {
     std::vector<float> out(frames * 2, 0.0f);
+
     player.render(out);
     float most = 0.0f;
 
@@ -165,15 +182,12 @@ int loudest(SoundPlayer& player, std::size_t frames) {
     return static_cast<int>(std::lround(most * 32768.0f));
 }
 
-}  // namespace
-
-int main() {
-    // The keys: the same as the export's.
-    const std::vector<std::uint8_t> bank_file = make_bank({{kTone}, {kStop, 3}});
-    const assets::SoundBank bank = assets::parse_sound_bank(bank_file);
+// Checks the keys of a sound in `bank` and of a stream, and which bytes of a recording count.
+void check_keys(const assets::SoundBank& bank) {
     CHECK(sound_key(bank, 0) == kSoundKey);
     CHECK(stream_key(stream_sector()) == kStreamKey);
     std::vector<std::uint8_t> more = stream_sector();
+
     more.push_back(0xff);
     CHECK(stream_key(more) == kStreamKey);
 
@@ -197,11 +211,10 @@ int main() {
         later.back() = 1;
         CHECK(stream_key(longest) == stream_key(later));
     }
+}
 
-    const auto now = std::chrono::steady_clock::now().time_since_epoch().count();
-    const std::filesystem::path mods = std::filesystem::temp_directory_path()
-                                       / ("openrac_sound_replacements_" + std::to_string(now));
-
+// Checks which files in `mods` name a sound, and that a stream finds its own file and `bank` none.
+void check_folder(const std::filesystem::path& mods, const assets::SoundBank& bank) {
     // No folder, or one with nothing that names a sound: nothing changes.
     CHECK(SoundReplacements::read(mods).empty());
     std::filesystem::create_directories(mods / "audio");
@@ -223,7 +236,14 @@ int main() {
         CHECK(replacements.stream(other).empty());
         CHECK(replacements.bank(bank).empty());
     }
+}
 
+// Checks that a new sample for `bank` (read from `bank_file`) replaces the old one in the output.
+void check_new_sample(
+    const std::filesystem::path& mods,
+    const assets::SoundBank& bank,
+    const std::vector<std::uint8_t>& bank_file
+) {
     // A new sample in a real bank, played through to the output: the old sample is silence.
     write_wav(mods / "audio" / (hex(kSoundKey) + ".wav"));
     {
@@ -244,7 +264,11 @@ int main() {
         CHECK(loudest(player, 400) > 2000);
         player.stop_all();
     }
+}
 
+// Checks how a new sample follows the loops and one-shots of a script, and that a bad file is
+// ignored for `bank`.
+void check_loops(const std::filesystem::path& mods, const assets::SoundBank& bank) {
     // A looped sound's new sample loops; a one-shot's ends.
     {
         const assets::SoundBank looped =
@@ -270,7 +294,7 @@ int main() {
         CHECK(player.bank(handle)->grains[2].tone().volume == 0);
         const SoundHandle sound = player.play(handle, 0);
         CHECK(loudest(player, 400) > 2000);
-        loudest(player, 48000 * 3);
+        loudest(player, std::size_t{48000} * 3);
         CHECK(!player.playing(sound));
         CHECK(loudest(player, 400) == 0);
     }
@@ -293,8 +317,10 @@ int main() {
     // A file that is no sound leaves the sound its own, and the game goes on.
     write_text(mods / "audio" / (hex(kSoundKey) + ".wav"), "not a wav");
     CHECK(SoundReplacements::read(mods).bank(bank).empty());
+}
 
-    // Which tones a new sample reaches.
+// Checks which tones of a script a new sample reaches.
+void check_reach() {
     {
         std::vector<std::uint8_t> sample(16, 0);
         sample[1] = 1;
@@ -337,8 +363,31 @@ int main() {
         CHECK(stopping.grains[2].tone().volume == 100);
         CHECK(stopping.grains[3].tone().volume == 0);
     }
+}
+
+}  // namespace
+
+// Runs each check; the exit code is 1 when any of them failed.
+int main() {
+    // The keys: the same as the export's.
+    const std::vector<std::uint8_t> bank_file = make_bank({{kTone}, {kStop, 3}});
+    const assets::SoundBank bank = assets::parse_sound_bank(bank_file);
+
+    check_keys(bank);
+
+    const auto now = std::chrono::steady_clock::now().time_since_epoch().count();
+
+    const std::filesystem::path mods = std::filesystem::temp_directory_path()
+                                       / ("openrac_sound_replacements_" + std::to_string(now));
+
+    check_folder(mods, bank);
+    check_new_sample(mods, bank, bank_file);
+    check_loops(mods, bank);
+    check_reach();
 
     std::error_code ignored;
+
     std::filesystem::remove_all(mods, ignored);
+
     return test::result();
 }

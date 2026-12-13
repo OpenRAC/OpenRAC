@@ -116,6 +116,7 @@ def scan(r: retail.Retail, level: int, starts: dict[int, dict[int, str]]) -> dic
 
 
 def configure(cfg_path: Path) -> dict:
+    """A game's hostgen.json, with its folder kept as "_dir"."""
     cfg = json.loads(cfg_path.read_text())
     cfg["_dir"] = cfg_path.parent
     return cfg
@@ -248,11 +249,13 @@ def find_references(places: dict, refs: dict, memory: retail.Retail, owner, size
 
 
 def callers_of(name: str, info: dict[str, dict], calls_in_c: dict[str, set[str]]) -> set:
+    """The functions that call or take the address of NAME, from the programs and the C."""
     found = info[name]["found"]
     return {o for k in ("jal", "j", "address") for _lv, _frm, o, _p in found.get(k, ())} | calls_in_c.get(name, set())
 
 
 def behind_host(name: str, info: dict[str, dict], calls_in_c: dict[str, set[str]], status) -> bool:
+    """Whether every caller of NAME is replaced by the host and no data holds its address."""
     cs = callers_of(name, info, calls_in_c)
     return bool(cs) and all(status(c) == "host" for c in cs) and not info[name]["found"].get("data")
 
@@ -375,6 +378,7 @@ def class_of(name: str, p: dict, f: dict, why: str, c_now: str, where: str, list
 
 def classify(cfg: dict, gen: Path, source: Path, asm_source: Path, memory: retail.Retail,
              kept: dict[str, dict]) -> list[dict]:
+    """One row per function without C: its class, its kind, the C it has and the evidence."""
     report = load_report(gen)
     places = report["without_c_places"]
     translated = set(report.get("from_assembly", {}))
@@ -437,6 +441,7 @@ def _levels_text(levels: list[int]) -> str:
 
 
 def write(rows: list[dict], out: Path, game: str) -> None:
+    """Write the rows as the no_c table to OUT."""
     head = [f"# {game}: every function hostgen has no C for, or wrote C for from its assembly, and",
             "# whether the port needs C for it. Written by port/tools/hostgen/no_c.py (its docstring says",
             "# how); rows whose evidence starts with \"by hand:\" are kept as they are. class: a needs no C,",
@@ -447,11 +452,13 @@ def write(rows: list[dict], out: Path, game: str) -> None:
 
 
 def summary(rows: list[dict]) -> str:
+    """The rows counted by class, kind and C, as text."""
     c = collections.Counter((r["cls"], r["kind"], r["c"]) for r in rows)
     return "\n".join(f"{v:5} {k[0]} {k[1]} (C: {k[2]})" for k, v in sorted(c.items()))
 
 
 def main(argv=None) -> int:
+    """Classify the functions without C, write the table to --out and print its summary."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--game", type=Path, required=True)
     ap.add_argument("--gen", type=Path, required=True)

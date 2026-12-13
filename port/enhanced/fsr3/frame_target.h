@@ -24,10 +24,10 @@ public:
     void release();
 
     // Returns the colour texture name.
-    unsigned texture() const { return m_texture; }
+    [[nodiscard]] unsigned texture() const { return m_texture; }
 
     // Returns the framebuffer name.
-    unsigned framebuffer() const { return m_framebuffer; }
+    [[nodiscard]] unsigned framebuffer() const { return m_framebuffer; }
 
 private:
     unsigned m_texture = 0;      // Owned single-level colour texture.

@@ -56,8 +56,9 @@ void Gtao::evaluate(const FrameInput& input, const RenderTarget& target, bool hi
     const unsigned variant = m_program + (options.hi_z ? kProgramVariants : 0u);
     const bool low = options.quality == GtaoQuality::Low;
 
-    Shader& evaluate = options.quality == GtaoQuality::Quality ? m_evaluate[variant]
-                                                               : m_evaluate_performance[variant];
+    const Shader& evaluate = options.quality == GtaoQuality::Quality
+                                 ? m_evaluate[variant]
+                                 : m_evaluate_performance[variant];
     evaluate.use();
     m_hi_z.bind(evaluate, hi_z);
     glUniform1i(evaluate.uniform("surface_normals"), 2);

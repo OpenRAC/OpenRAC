@@ -36,3 +36,7 @@ Thumbs.db
 
 # Local click-picker diagnostic snapshot
 moby-picker.json
+
+# Crow CI dev builds (.crow/scripts/dev-build.sh): tools, caches and outputs in the workspace.
+/.crow-cache/
+/.crow-out/

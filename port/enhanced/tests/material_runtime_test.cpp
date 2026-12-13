@@ -5,6 +5,7 @@
 
 #include <cstdio>
 #include <exception>
+#include <format>
 #include <fstream>
 #include <limits>
 
@@ -414,6 +415,129 @@ void test_external_save_conflict(const std::filesystem::path& directory) {
     );
 }
 
+// Pinned before the refactor of enhanced/renderer (CODING_CONVENTIONS.md 24.2): a run of
+// assignments, clears and saves, each result and the editor and file after it, hashed. The hash
+// was copied from a run of the code as it was; floats are written with four significant digits.
+void test_pin_edit_sequence(const std::filesystem::path& directory) {
+    const auto path = directory / "edit-sequence-pin";
+
+    std::filesystem::create_directories(path);
+    const auto fixture = [&] {
+        scene::LevelData source;
+        source.dir = path;
+        source.materials.resize(3);
+        scene::Model model;
+        model.name = "tie_531.glb";
+
+        // Name the slots.
+        for (int slot = 0; slot < 3; ++slot) {
+            source.materials[slot].name = std::format("tie_00{}", 70 + slot);
+            source.materials[slot].source_slot = slot;
+            scene::Primitive primitive;
+
+            primitive.material = slot;
+            model.primitives.push_back(primitive);
+        }
+
+        source.models.push_back(model);
+        scene::prepare_material_overrides(source);
+        return source;
+    };
+    std::string log;
+    const auto file = path / "material-overrides.json";
+
+    const auto record = [&](std::string_view step,
+                            const Result<void>& result,
+                            const enhanced::MaterialRuntime& runtime) {
+        log += std::format("{}: {}\n", step, result ? "ok" : result.error().message);
+        const auto editor = runtime.editor();
+
+        log += std::format(
+            "dirty {} transport {} foliage {} rules",
+            editor->dirty,
+            editor->transport_dirty,
+            editor->foliage_bindings
+        );
+
+        // The local rules.
+        for (const auto& id : editor->local_rules) {
+            log += " " + id;
+        }
+
+        // Each slot's material and response.
+        for (int slot = 0; slot < 3; ++slot) {
+            const auto* binding = runtime.find(0, slot);
+            const auto* response = runtime.response(0, slot);
+
+            log += std::format(
+                "\n slot {} {} {:.4g} {:.4g} {:.4g} {}",
+                slot,
+                binding ? binding->values.material : "-",
+                response ? response->reflection.roughness : -1.f,
+                response ? response->reflection.reflectivity : -1.f,
+                response ? response->metallic : -2.f,
+                response ? response->dielectric_specular : false
+            );
+        }
+
+        std::string text = "(no file)";
+
+        // The saved file, as the catalog writer prints it.
+        if (std::filesystem::exists(file)) {
+            const auto saved = materials::read_catalog(file);
+            const auto printed = saved ? materials::catalog_text(*saved) : Result<std::string>{""};
+
+            text = printed ? *printed : printed.error().message;
+        }
+
+        log += "\n" + text + "\n";
+    };
+    enhanced::MaterialRuntime runtime;
+    const std::array<std::size_t, 1> first{0}, third{2};
+    const std::array<std::size_t, 2> both{0, 1}, stale{1, 999};
+    const std::array<std::size_t, 3> all{0, 1, 2};
+
+    CHECK(runtime.load(fixture()));
+    record("load", {}, runtime);
+    record("save clean", runtime.save(), runtime);
+    record("assign empty", runtime.assign({}, "paint", {{"surface.roughness", .45}}), runtime);
+    record("assign unknown", runtime.assign(both, "missing"), runtime);
+    record("assign stale", runtime.assign(stale, "paint", {{"surface.roughness", .45}}), runtime);
+    record("assign new", runtime.assign(both, "paint", {{"surface.roughness", .45}}), runtime);
+    record("assign shared", runtime.assign(third, "paint"), runtime);
+    record("patch", runtime.patch(first, {{"surface.metallic", .25}}), runtime);
+    record("save", runtime.save(), runtime);
+    record("clear empty", runtime.clear_slots({}), runtime);
+    record("clear stale", runtime.clear_slots(stale), runtime);
+    record("clear first", runtime.clear_slots(first), runtime);
+    record("clear again", runtime.clear_slots(first), runtime);
+    record(
+        "assign glass", runtime.assign(all, "pane", {{"shading", std::string("glass")}}), runtime
+    );
+    record("save again", runtime.save(), runtime);
+    record("clear all", runtime.clear_slots(all), runtime);
+    record("save cleared", runtime.save(), runtime);
+    record("patch before conflict", runtime.patch(1, "surface.roughness", .8), runtime);
+    materials::Catalog outside;
+
+    outside.presets["external"]["surface.roughness"] = .9;
+    CHECK(materials::write_catalog(file, outside));
+    record("save conflict", runtime.save(), runtime);
+    std::uint64_t hash = 0xCBF29CE484222325ull;
+
+    // One byte at a time.
+    for (const char c : log) {
+        hash = (hash ^ static_cast<unsigned char>(c)) * 0x100000001B3ull;
+    }
+
+    const auto hex = std::format("{:016x}", hash);
+
+    std::printf("material edit sequence: %s\n", hex.c_str());
+    CHECK(hex == "9a6f9cfdb82ff0f2");
+    std::filesystem::remove(file);
+    std::filesystem::remove(path);
+}
+
 // Same-name and unnamed slots survive preview and JSON round-trip as separate identities.
 void test_exact_slots(const std::filesystem::path& directory) {
     scene::LevelData source;
@@ -695,6 +819,7 @@ int main() {
         test_glass_transport_dirty(directory);
         test_material_control_defaults(directory);
         test_clear_saved_slots(directory);
+        test_pin_edit_sequence(directory);
         test_library_finishes(directory);
         test_exact_slots(directory);
         test_preview_and_save_share_author_priority(directory);

@@ -7,6 +7,7 @@
 #include <array>
 #include <iostream>
 #include <limits>
+#include <optional>
 #include <vector>
 
 #include "common/stats.h"
@@ -19,6 +20,7 @@
 #include "scene/level.h"
 #include "scene/screenshot.h"
 #include "tests/check.h"
+#include "tests/gl_trace.h"
 #include "tests/renderer_gl_context.h"
 
 namespace {
@@ -856,6 +858,14 @@ int main(int argc, char**) {
     }
 
     renderer::gl_stats::install(platform::Window::gl_loader());
+    // Only the Vulkan renderer's calls are pinned: OpenGL names its objects itself.
+    std::optional<test::GlTrace> trace;
+
+    // On Vulkan, record.
+    if (is_vulkan()) {
+        trace.emplace();
+    }
+
     std::vector<Pixels> graph_reference;
 
     // Repeated graph recording covers motion, occlusion, resize and partial gathers.
@@ -903,6 +913,11 @@ int main(int argc, char**) {
     std::cout << "Compared " << compared_frames << " GPU frames byte-for-byte\n";
     renderer::render_opt::reset();
     CHECK(vkgl::submission_counters().validation_errors == 0);
+
+    // Pinned before the refactor of enhanced/fsr3: every GL call above, in order.
+    if (trace) {
+        test::check_trace(*trace, "motion_blur", "5b1e625f613c18d1");
+    }
 
     return test::result();
 }

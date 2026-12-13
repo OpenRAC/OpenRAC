@@ -17,6 +17,8 @@ from PIL import Image, ImageChops
 
 
 def main() -> int:
+    """Compare the shots of folders A and B (argv) and print the differences per shot and in
+    total."""
     a, b = Path(sys.argv[1]), Path(sys.argv[2])
     total = big = worst = missing = 0
     for shot in sorted(a.glob("*.png")):

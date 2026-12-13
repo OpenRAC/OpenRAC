@@ -62,6 +62,30 @@ unsigned upload_map(const renderer::Rgba8Image& map, unsigned unit, bool mipmapp
 
     return texture;
 }
+
+// Returns the largest finite extent of `surface` along an axis, or `extent` when that is larger.
+float body_extent(const scene::LevelData& level, const FurSurface& surface, float extent) {
+    // Each axis.
+    for (unsigned axis = 0; axis < 3; ++axis) {
+        float low = std::numeric_limits<float>::max();
+        float high = -low;
+
+        // The surface's extent along the axis.
+        for (unsigned vertex = 0; vertex < surface.count; ++vertex) {
+            const float p = level.vertices[surface.first + vertex].position[axis];
+
+            low = std::min(low, p);
+            high = std::max(high, p);
+        }
+
+        // The body extent is the largest finite one.
+        if (std::isfinite(high - low)) {
+            extent = std::max(extent, high - low);
+        }
+    }
+
+    return extent;
+}
 }  // namespace
 
 FurDebug fur_debug_view() {
@@ -74,6 +98,32 @@ void set_fur_debug_view(FurDebug view) {
 
 HeroFur::~HeroFur() {
     release();
+}
+
+void HeroFur::create_maps(const scene::LevelData& level, const FurProfile& profile) {
+    // A complete fallback descriptor also covers levels without the hero model.
+    auto map =
+        m_surface
+            ? make_fur_map(
+                  level, level.models[m_surface->model].primitives[m_surface->primitive], profile
+              )
+            : renderer::Rgba8Image(1, 1);
+
+    // A map that failed to build turns the fur off.
+    if (!map.width || !map.height) {
+        m_surface.reset();
+        map = renderer::Rgba8Image(1, 1);
+    }
+
+    m_map = upload_map(map, kFurUnit, false);
+    auto detail = m_surface ? make_fur_detail_map(map) : renderer::Rgba8Image(1, 1);
+
+    // Without fur the detail map is one flat texel.
+    if (!m_surface) {
+        detail.set_texel(0, 0, renderer::rgba(128, 128, 128, 255));
+    }
+
+    m_detail = upload_map(detail, kDetailUnit, true);
 }
 
 void HeroFur::load(const scene::LevelData& level, const FurProfile& profile) {
@@ -100,47 +150,10 @@ void HeroFur::load(const scene::LevelData& level, const FurProfile& profile) {
         m_index_count = primitive.index_count;
 
         // Authored meshes use different units; a coat fraction must follow the body's scale.
-        for (unsigned axis = 0; axis < 3; ++axis) {
-            float low = std::numeric_limits<float>::max(), high = -low;
-
-            // The surface's extent along the axis.
-            for (unsigned vertex = 0; vertex < m_surface->count; ++vertex) {
-                const float p = level.vertices[m_surface->first + vertex].position[axis];
-
-                low = std::min(low, p);
-                high = std::max(high, p);
-            }
-
-            // The body extent is the largest finite one.
-            if (std::isfinite(high - low)) {
-                m_body_extent = std::max(m_body_extent, high - low);
-            }
-        }
+        m_body_extent = body_extent(level, *m_surface, m_body_extent);
     }
 
-    // A complete fallback descriptor also covers levels without the hero model.
-    auto map =
-        m_surface
-            ? make_fur_map(
-                  level, level.models[m_surface->model].primitives[m_surface->primitive], profile
-              )
-            : renderer::Rgba8Image(1, 1);
-
-    // A map that failed to build turns the fur off.
-    if (!map.width || !map.height) {
-        m_surface.reset();
-        map = renderer::Rgba8Image(1, 1);
-    }
-
-    m_map = upload_map(map, kFurUnit, false);
-    auto detail = m_surface ? make_fur_detail_map(map) : renderer::Rgba8Image(1, 1);
-
-    // Without fur the detail map is one flat texel.
-    if (!m_surface) {
-        detail.set_texel(0, 0, renderer::rgba(128, 128, 128, 255));
-    }
-
-    m_detail = upload_map(detail, kDetailUnit, true);
+    create_maps(level, profile);
     const std::vector<unsigned> empty{0};
     const auto& vertices = m_surface ? m_surface->vertices : empty;
 

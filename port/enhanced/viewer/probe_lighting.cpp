@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstring>
 #include <format>
+#include <functional>
 #include <future>
 #include <memory>
 #include <numeric>
@@ -126,15 +127,48 @@ std::span<const std::uint8_t> probe_plane(
     return volume.gpu_plane(map);
 }
 
+// Where a baked plane goes in the atlas.
+struct PlanePlacement {
+    std::size_t offset;         // First atlas tile of the plane.
+    std::size_t baked_rows;     // Rows of tiles the plane was baked with.
+    std::size_t rows_per_tile;  // Pixel lines (or block lines) in one tile.
+    std::size_t atlas_tiles_x;  // Tiles in one atlas row.
+};
+
+// Returns the colour of a probe's sphere: invalid, relocated, dense (`region` 0 or more) or sparse.
+lighting::Float3 sphere_colour(bool valid, bool relocated, int region) {
+    // Invalid probes are magenta.
+    if (!valid) {
+        return {1, 0.05f, 0.7f};
+    }
+
+    // Relocated probes are orange.
+    if (relocated) {
+        return {1, 0.6f, 0.05f};
+    }
+
+    // Dense probes are green; sparse ones blue.
+    return region >= 0 ? lighting::Float3{0.15f, 1.0f, 0.3f} : lighting::Float3{0.05f, 0.85f, 1};
+}
+
+// Returns the side of a map's blocks in texels: 4 for ASTC depth, the colour format's block for
+// compressed colour, else 1.
+unsigned map_block(
+    bool compressed_depth, bool compressed_colour, lighting::ProbeTextureFormat colour_format
+) {
+    // Compressed depth is ASTC 4x4.
+    if (compressed_depth) {
+        return 4;
+    }
+
+    return compressed_colour ? probe_texture_block(colour_format) : 1;
+}
+
 // A baked tile row can be one of several horizontal segments in the resident atlas.
 void pack_probe_plane(
-    std::span<std::uint8_t> atlas,
-    std::span<const std::uint8_t> plane,
-    std::size_t offset,
-    std::size_t baked_rows,
-    std::size_t rows_per_tile,
-    std::size_t atlas_tiles_x
+    std::span<std::uint8_t> atlas, std::span<const std::uint8_t> plane, PlanePlacement place
 ) {
+    const auto [offset, baked_rows, rows_per_tile, atlas_tiles_x] = place;
     const auto row_bytes = plane.size() / (baked_rows * rows_per_tile);
     const auto tile_bytes = row_bytes / kProbeAtlasTilesX;
     const auto pitch = atlas_tiles_x * tile_bytes;
@@ -169,7 +203,7 @@ unsigned rays_from_environment() {
         return 1024;
     }
 
-    std::string_view text(value);
+    const std::string_view text(value);
     unsigned result = 0;
     const auto parsed = std::from_chars(text.data(), text.data() + text.size(), result);
 
@@ -224,6 +258,15 @@ bool ProbeLighting::upload(
     return true;
 }
 
+struct ProbeLighting::AtlasUpload {
+    GLenum colour_internal = 0;        // Texture format of the irradiance map.
+    unsigned side = 0;                 // Texels across one probe, gutters included.
+    std::size_t rows = 0;              // Rows of probe tiles.
+    unsigned width = 0;                // Width in texels.
+    std::vector<std::uint8_t> pixels;  // The map being packed.
+    std::vector<Float2> decoded;       // ASTC depth decoded on devices without ASTC.
+};
+
 bool ProbeLighting::upload_regions(
     const lighting::ProbeVolume& volume,
     std::vector<lighting::ProbeVolume> regions,
@@ -249,312 +292,24 @@ bool ProbeLighting::upload_regions(
             throw std::runtime_error("no probe texture capacity");
         }
 
-        const auto colour_internal = lighting::probe_texture_internal(volume.colour_format);
+        AtlasUpload atlas;
 
-        // Unsupported devices reconstruct moments once on load, retaining the original hardware filter.
-        m_depth_mode = 0;
+        atlas.colour_internal = lighting::probe_texture_internal(volume.colour_format);
+        choose_depth_mode(volume);
+        const auto total_regions = adopt_regions(volume, std::move(regions));
 
-        // Pick how depth is read: ASTC native or decoded, RG8 interleaved, or RG16.
-        if (volume.depth_format == ProbeDepthFormat::Astc4x4) {
-            m_depth_mode = gl::has_extension("GL_KHR_texture_compression_astc_ldr") ? 2 : 1;
-        } else if (volume.depth_format == ProbeDepthFormat::Rg8) {
-            m_depth_mode = 3;
-        }
+        atlas.side = volume.grid.map_resolution + 2;
+        const auto probe_bytes = choose_residency(volume, atlas.side, total_regions);
 
-        // Native RG16 shares the interleaved gather path with higher component precision.
-        if (volume.depth_format == ProbeDepthFormat::Rg16) {
-            m_depth_mode = 4;
-        }
-
-        // All regions must share the level grid's formats, as they share its textures.
-        for (const auto& region : regions) {
-            // Mixed formats need a rebake.
-            if (region.colour_format != volume.colour_format
-                || region.depth_format != volume.depth_format) {
-                throw std::runtime_error(
-                    "probe volumes use different texture formats; rebake lighting"
-                );
-            }
-
-            lighting::validate_probe_pair(volume, region);
-            m_region_capacity = std::max(m_region_capacity, region.atlas_capacity());
-        }
-
-        m_regions = std::move(regions);
-        std::size_t total_regions = 0;
-
-        // Record each region's grid and its offset in the atlas.
-        for (const auto& region : m_regions) {
-            m_region_grids.push_back(region.grid);
-            m_region_offsets.push_back(
-                static_cast<unsigned>(volume.atlas_capacity() + total_regions)
-            );
-            total_regions += region.atlas_capacity();
-        }
-
-        std::string compute_error;
-        const auto side = volume.grid.map_resolution + 2;
-        // Interleaved RG16 doubles the two-byte RG8 texel without changing range records.
-        const std::size_t scalar_bytes = m_depth_mode == 4 ? 4 : 2;
-
-        const auto probe_bytes =
-            lighting::probe_texture_bytes(volume.colour_format, side, side)
-            + (m_depth_mode >= 2 ? scalar_bytes * side * side + 16 : 8ull * side * side) + 8;
-        const auto resident_bytes = total_regions * probe_bytes;
-
-        // Keep every region resident when it fits the budget; else select on the CPU.
-        if (resident_bytes <= kDenseResidencyBudget) {
-            m_full_residency = m_selection.prepare(m_region_grids, m_region_offsets, compute_error);
-        } else {
-            m_selection.prepare({}, {}, compute_error);
-            log::warn("probe GPU selection fallback: dense residency exceeds 256 MiB budget");
-        }
-
-        // A failed GPU selection falls back to the CPU and says why.
-        if (!compute_error.empty()) {
-            log::warn("probe GPU selection fallback: {}", compute_error);
-        }
-
-        // Only GPU-ready bakes can be uploaded.
-        if (volume.gpu_bytes.empty()) {
-            throw std::runtime_error("probe upload requires GPU-ready baked data");
-        }
-
-        // Every dense region must be GPU-ready too.
-        for (const auto& region : m_regions) {
-            // A region without GPU data cannot be uploaded.
-            if (region.gpu_bytes.empty()) {
-                throw std::runtime_error("dense probe upload requires GPU-ready baked data");
-            }
-        }
-
-        const auto rows_for = [&](bool resident) {
-            return (volume.atlas_capacity()
-                    + (resident ? total_regions : m_region_capacity * lighting::kDenseProbeSlots)
-                    + m_atlas_tiles_x - 1)
-                   / m_atlas_tiles_x;
-        };
-
-        // Widen by complete baked rows until the resident atlas fits the device's height limit.
-        while (rows_for(m_full_residency) * side > static_cast<unsigned>(limit)
-               && m_atlas_tiles_x * side <= static_cast<unsigned>(limit) / 2) {
-            m_atlas_tiles_x *= 2;
-        }
-
-        const unsigned width = m_atlas_tiles_x * side;
-
-        // The atlas must fit the device's texture width.
-        if (width > static_cast<unsigned>(limit)) {
-            throw std::runtime_error("probe atlas width exceeds GPU capacity");
-        }
-
-        // Full residency that does not fit falls back to streamed slots.
-        if (rows_for(m_full_residency) * side > static_cast<unsigned>(limit) && m_full_residency) {
-            m_full_residency = false;
-            m_selection.release();
-            log::warn("probe GPU selection fallback: full resident atlas exceeds capacity");
-        }
-
-        const auto rows = rows_for(m_full_residency);
-
-        // Even streamed slots must fit the device.
-        if (rows * side > static_cast<unsigned>(limit)) {
-            throw std::runtime_error("probe atlas exceeds GPU capacity");
-        }
-
-        const unsigned maps = m_depth_mode >= 2 ? 5 : 3;
-
-        glGenTextures(static_cast<GLsizei>(maps), m_textures.data());
-        std::vector<std::uint8_t> pixels;
-        std::vector<Float2> decoded;
-
-        // Make and fill one atlas texture per probe map.
-        for (unsigned i = 0; i < maps; ++i) {
-            // RG8 interleaves spread with mean; the spare texture name needs no backing image.
-            if (m_depth_mode >= 3 && i == 3) {
-                continue;
-            }
-
-            glActiveTexture(GL_TEXTURE0 + kProbeUnits[i]);
-            glBindTexture(GL_TEXTURE_2D, m_textures[i]);
-            glTexParameteri(
-                GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (i == 2 || i == 4) ? GL_NEAREST : GL_LINEAR
-            );
-            glTexParameteri(
-                GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (i == 2 || i == 4) ? GL_NEAREST : GL_LINEAR
-            );
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
-            const bool compressed_depth = m_depth_mode == 2 && (i == 1 || i == 3);
-
-            const bool compressed_colour =
-                i == 0 && volume.colour_format != lighting::ProbeTextureFormat::R11G11B10;
-            const unsigned block = compressed_depth    ? 4
-                                   : compressed_colour ? probe_texture_block(volume.colour_format)
-                                                       : 1;
-            const unsigned scale = i == 2 || i == 4 ? 1 : side;
-            const auto base_plane = probe_plane(volume, i, m_depth_mode, decoded);
-            const auto tile_bytes = base_plane.size() / volume.atlas_capacity();
-
-            pixels.resize(m_atlas_tiles_x * rows * tile_bytes);
-
-            // Uncompressed maps start at zero; compressed ones are filled with valid blocks.
-            if (block == 1) {
-                std::ranges::fill(pixels, 0);
-            } else {
-                // Sparse slots and padding need valid compressed blocks before their first upload.
-                constexpr std::size_t block_bytes = 16;
-
-                // Repeat the plane's first block over the whole image.
-                for (std::size_t at = 0; at < pixels.size(); at += block_bytes) {
-                    std::memcpy(pixels.data() + at, base_plane.data(), block_bytes);
-                }
-            }
-
-            pack_probe_plane(
-                pixels, base_plane, 0, volume.atlas_rows(), scale / block, m_atlas_tiles_x
-            );
-
-            // With full residency every region's tiles are in the atlas from the start.
-            if (m_full_residency) {
-                // Copy each region's plane at its offset.
-                for (std::size_t region = 0; region < m_regions.size(); ++region) {
-                    const auto& source = m_regions[region];
-                    const auto plane = probe_plane(source, i, m_depth_mode, decoded);
-
-                    pack_probe_plane(
-                        pixels,
-                        plane,
-                        m_region_offsets[region],
-                        source.atlas_rows(),
-                        scale / block,
-                        m_atlas_tiles_x
-                    );
-                }
-            }
-
-            // Compressed maps upload as blocks; plain maps as texels.
-            if (block != 1) {
-                glCompressedTexImage2D(
-                    GL_TEXTURE_2D,
-                    0,
-                    compressed_depth ? GL_COMPRESSED_RGBA_ASTC_4x4_KHR : colour_internal,
-                    static_cast<GLsizei>(width),
-                    static_cast<GLsizei>(rows * side),
-                    0,
-                    static_cast<GLsizei>(pixels.size()),
-                    pixels.data()
-                );
-            } else {
-                glTexImage2D(
-                    GL_TEXTURE_2D,
-                    0,
-                    upload_format(i, m_depth_mode).internal,
-                    static_cast<GLsizei>(m_atlas_tiles_x * scale),
-                    static_cast<GLsizei>(rows * scale),
-                    0,
-                    kProbeFormats[i].source,
-                    upload_format(i, m_depth_mode).type,
-                    pixels.data()
-                );
-            }
-        }
-
-        glActiveTexture(GL_TEXTURE0);
-
-        // A failed upload leaves no usable atlas.
-        if (glGetError() != GL_NO_ERROR) {
-            throw std::runtime_error("probe texture upload failed");
-        }
-
+        require_gpu_data(volume);
+        atlas.rows = size_atlas(volume, atlas.side, total_regions, limit);
+        atlas.width = m_atlas_tiles_x * atlas.side;
+        upload_maps(volume, atlas);
         m_grid = volume.grid;
-        // Use a valid probe near the middle of the baked grid to seed missing cache cells.
-        const auto middle = volume.probes.begin() + volume.probes.size() / 2;
-
-        const auto valid = [](const Probe& probe) {
-            return probe.valid;
-        };
-        auto ambient = std::find_if(middle, volume.probes.end(), valid);
-
-        // Look for a valid probe from the middle of the grid on, then before it.
-        if (ambient == volume.probes.end()) {
-            ambient = std::find_if(volume.probes.begin(), middle, valid);
-
-            // No valid probe at all leaves no ambient seed.
-            if (ambient == middle) {
-                ambient = volume.probes.end();
-            }
-        }
-
-        // Probe numbers for the shader start at 1; 0 means none.
-        if (ambient != volume.probes.end()) {
-            m_early_ambient_probe = static_cast<int>(ambient - volume.probes.begin()) + 1;
-        }
-
+        seed_early_ambient(volume);
         m_sparse_capacity = volume.atlas_capacity();
-        log::info(
-            "probe textures: {} irradiance, {} depth, RGBA16F metadata; {}x{}, {} "
-            "bytes",
-            lighting::probe_texture_name(volume.colour_format),
-            kProbeDepthNames[static_cast<std::size_t>(m_depth_mode)],
-            width,
-            rows * side,
-            (m_atlas_tiles_x * rows) * probe_bytes
-        );
-
-        // Report how the regions are held.
-        if (m_full_residency) {
-            log::info(
-                "tiled probe selection: {} resident regions, 16x16 tiles, three volumes per "
-                "fragment",
-                m_regions.size()
-            );
-        }
-
-        const auto append_spheres = [&](const lighting::ProbeVolume& source,
-                                        int region,
-                                        bool usable) {
-            const float radius =
-                0.025f * *std::min_element(source.grid.spacing.begin(), source.grid.spacing.end());
-
-            // Add a sphere for each probe of the wanted validity.
-            for (std::size_t i = 0; i < source.probes.size(); ++i) {
-                const auto& probe = source.probes[i];
-
-                // Valid and invalid probes are listed apart, valid ones first.
-                if (probe.valid != usable) {
-                    continue;
-                }
-
-                const auto position = source.position(i);
-                const bool relocated = probe.relocated;
-
-                m_spheres.push_back(
-                    {{position[0], position[1], position[2], radius},
-                     !probe.valid  ? lighting::Float3{1, 0.05f, 0.7f}
-                     : relocated   ? lighting::Float3{1, 0.6f, 0.05f}
-                     : region >= 0 ? lighting::Float3{0.15f, 1.0f, 0.3f}
-                                   : lighting::Float3{0.05f, 0.85f, 1},
-                     region}
-                );
-            }
-        };
-
-        // Keep usable probes first so both drawing paths can skip unused grid slots.
-        for (bool usable : {true, false}) {
-            append_spheres(volume, -1, usable);
-
-            // Then every dense region's probes.
-            for (std::size_t i = 0; i < m_regions.size(); ++i) {
-                append_spheres(m_regions[i], static_cast<int>(i), usable);
-            }
-
-            // Valid probes come first, so their count marks where the invalid ones start.
-            if (usable) {
-                m_valid_spheres = m_spheres.size();
-            }
-        }
+        report_upload(volume, atlas, probe_bytes);
+        list_spheres(volume);
 
         return true;
 #if defined(OPENRAC_VULKAN)
@@ -565,6 +320,343 @@ bool ProbeLighting::upload_regions(
         error = why.what();
         release();
         return false;
+    }
+}
+
+void ProbeLighting::require_gpu_data(const lighting::ProbeVolume& volume) const {
+    // Only GPU-ready bakes can be uploaded.
+    if (volume.gpu_bytes.empty()) {
+        throw std::runtime_error("probe upload requires GPU-ready baked data");
+    }
+
+    // Every dense region must be GPU-ready too.
+    for (const auto& region : m_regions) {
+        // A region without GPU data cannot be uploaded.
+        if (region.gpu_bytes.empty()) {
+            throw std::runtime_error("dense probe upload requires GPU-ready baked data");
+        }
+    }
+}
+
+void ProbeLighting::upload_maps(const lighting::ProbeVolume& volume, AtlasUpload& atlas) {
+    const unsigned maps = m_depth_mode >= 2 ? 5 : 3;
+
+    glGenTextures(static_cast<GLsizei>(maps), m_textures.data());
+
+    // Make and fill one atlas texture per probe map.
+    for (unsigned i = 0; i < maps; ++i) {
+        // RG8 interleaves spread with mean; the spare texture name needs no backing image.
+        if (m_depth_mode >= 3 && i == 3) {
+            continue;
+        }
+
+        upload_map(i, volume, atlas);
+    }
+
+    glActiveTexture(GL_TEXTURE0);
+
+    // A failed upload leaves no usable atlas.
+    if (glGetError() != GL_NO_ERROR) {
+        throw std::runtime_error("probe texture upload failed");
+    }
+}
+
+void ProbeLighting::report_upload(
+    const lighting::ProbeVolume& volume, const AtlasUpload& atlas, std::size_t probe_bytes
+) const {
+    log::info(
+        "probe textures: {} irradiance, {} depth, RGBA16F metadata; {}x{}, {} "
+        "bytes",
+        lighting::probe_texture_name(volume.colour_format),
+        kProbeDepthNames[static_cast<std::size_t>(m_depth_mode)],
+        atlas.width,
+        atlas.rows * atlas.side,
+        (m_atlas_tiles_x * atlas.rows) * probe_bytes
+    );
+
+    // Report how the regions are held.
+    if (m_full_residency) {
+        log::info(
+            "tiled probe selection: {} resident regions, 16x16 tiles, three volumes per "
+            "fragment",
+            m_regions.size()
+        );
+    }
+}
+
+void ProbeLighting::choose_depth_mode(const lighting::ProbeVolume& volume) {
+    // Unsupported devices reconstruct moments once on load, retaining the original hardware filter.
+    m_depth_mode = 0;
+
+    // Pick how depth is read: ASTC native or decoded, RG8 interleaved, or RG16.
+    if (volume.depth_format == ProbeDepthFormat::Astc4x4) {
+        m_depth_mode = gl::has_extension("GL_KHR_texture_compression_astc_ldr") ? 2 : 1;
+    } else if (volume.depth_format == ProbeDepthFormat::Rg8) {
+        m_depth_mode = 3;
+    }
+
+    // Native RG16 shares the interleaved gather path with higher component precision.
+    if (volume.depth_format == ProbeDepthFormat::Rg16) {
+        m_depth_mode = 4;
+    }
+}
+
+std::size_t ProbeLighting::adopt_regions(
+    const lighting::ProbeVolume& volume, std::vector<lighting::ProbeVolume> regions
+) {
+    // All regions must share the level grid's formats, as they share its textures.
+    for (const auto& region : regions) {
+        // Mixed formats need a rebake.
+        if (region.colour_format != volume.colour_format
+            || region.depth_format != volume.depth_format) {
+            throw std::runtime_error(
+                "probe volumes use different texture formats; rebake lighting"
+            );
+        }
+
+        lighting::validate_probe_pair(volume, region);
+        m_region_capacity = std::max(m_region_capacity, region.atlas_capacity());
+    }
+
+    m_regions = std::move(regions);
+    std::size_t total_regions = 0;
+
+    // Record each region's grid and its offset in the atlas.
+    for (const auto& region : m_regions) {
+        m_region_grids.push_back(region.grid);
+        m_region_offsets.push_back(static_cast<unsigned>(volume.atlas_capacity() + total_regions));
+        total_regions += region.atlas_capacity();
+    }
+
+    return total_regions;
+}
+
+std::size_t ProbeLighting::choose_residency(
+    const lighting::ProbeVolume& volume, unsigned side, std::size_t total_regions
+) {
+    std::string compute_error;
+    // Interleaved RG16 doubles the two-byte RG8 texel without changing range records.
+    const std::size_t scalar_bytes = m_depth_mode == 4 ? 4 : 2;
+
+    const auto probe_bytes =
+        lighting::probe_texture_bytes(volume.colour_format, side, side)
+        + (m_depth_mode >= 2 ? scalar_bytes * side * side + 16 : 8ull * side * side) + 8;
+    const auto resident_bytes = total_regions * probe_bytes;
+
+    // Keep every region resident when it fits the budget; else select on the CPU.
+    if (resident_bytes <= kDenseResidencyBudget) {
+        m_full_residency = m_selection.prepare(m_region_grids, m_region_offsets, compute_error);
+    } else {
+        m_selection.prepare({}, {}, compute_error);
+        log::warn("probe GPU selection fallback: dense residency exceeds 256 MiB budget");
+    }
+
+    // A failed GPU selection falls back to the CPU and says why.
+    if (!compute_error.empty()) {
+        log::warn("probe GPU selection fallback: {}", compute_error);
+    }
+
+    return probe_bytes;
+}
+
+std::size_t ProbeLighting::size_atlas(
+    const lighting::ProbeVolume& volume, unsigned side, std::size_t total_regions, int limit
+) {
+    const auto rows_for = [&](bool resident) {
+        return (volume.atlas_capacity()
+                + (resident ? total_regions : m_region_capacity * lighting::kDenseProbeSlots)
+                + m_atlas_tiles_x - 1)
+               / m_atlas_tiles_x;
+    };
+
+    // Widen by complete baked rows until the resident atlas fits the device's height limit.
+    while (rows_for(m_full_residency) * side > static_cast<unsigned>(limit)
+           && m_atlas_tiles_x * side <= static_cast<unsigned>(limit) / 2) {
+        m_atlas_tiles_x *= 2;
+    }
+
+    const unsigned width = m_atlas_tiles_x * side;
+
+    // The atlas must fit the device's texture width.
+    if (width > static_cast<unsigned>(limit)) {
+        throw std::runtime_error("probe atlas width exceeds GPU capacity");
+    }
+
+    // Full residency that does not fit falls back to streamed slots.
+    if (rows_for(m_full_residency) * side > static_cast<unsigned>(limit) && m_full_residency) {
+        m_full_residency = false;
+        m_selection.release();
+        log::warn("probe GPU selection fallback: full resident atlas exceeds capacity");
+    }
+
+    const auto rows = rows_for(m_full_residency);
+
+    // Even streamed slots must fit the device.
+    if (rows * side > static_cast<unsigned>(limit)) {
+        throw std::runtime_error("probe atlas exceeds GPU capacity");
+    }
+
+    return rows;
+}
+
+void ProbeLighting::upload_map(
+    unsigned map, const lighting::ProbeVolume& volume, AtlasUpload& atlas
+) {
+    const auto side = atlas.side;
+    const auto rows = atlas.rows;
+
+    bind_map(map);
+    const bool compressed_depth = m_depth_mode == 2 && (map == 1 || map == 3);
+
+    const bool compressed_colour =
+        map == 0 && volume.colour_format != lighting::ProbeTextureFormat::R11G11B10;
+    const unsigned block = map_block(compressed_depth, compressed_colour, volume.colour_format);
+    const unsigned scale = map == 2 || map == 4 ? 1 : side;
+    const auto base_plane = probe_plane(volume, map, m_depth_mode, atlas.decoded);
+    const auto tile_bytes = base_plane.size() / volume.atlas_capacity();
+    auto& pixels = atlas.pixels;
+
+    pixels.resize(m_atlas_tiles_x * rows * tile_bytes);
+
+    // Uncompressed maps start at zero; compressed ones are filled with valid blocks.
+    if (block == 1) {
+        std::ranges::fill(pixels, 0);
+    } else {
+        // Sparse slots and padding need valid compressed blocks before their first upload.
+        constexpr std::size_t kBlockBytes = 16;
+
+        // Repeat the plane's first block over the whole image.
+        for (std::size_t at = 0; at < pixels.size(); at += kBlockBytes) {
+            std::memcpy(pixels.data() + at, base_plane.data(), kBlockBytes);
+        }
+    }
+
+    pack_probe_plane(pixels, base_plane, {0, volume.atlas_rows(), scale / block, m_atlas_tiles_x});
+
+    // With full residency every region's tiles are in the atlas from the start.
+    if (m_full_residency) {
+        // Copy each region's plane at its offset.
+        for (std::size_t region = 0; region < m_regions.size(); ++region) {
+            const auto& source = m_regions[region];
+            const auto plane = probe_plane(source, map, m_depth_mode, atlas.decoded);
+
+            pack_probe_plane(
+                pixels,
+                plane,
+                {m_region_offsets[region], source.atlas_rows(), scale / block, m_atlas_tiles_x}
+            );
+        }
+    }
+
+    store_map(map, atlas, block, scale, compressed_depth);
+}
+
+void ProbeLighting::bind_map(unsigned map) const {
+    glActiveTexture(GL_TEXTURE0 + kProbeUnits[map]);
+    glBindTexture(GL_TEXTURE_2D, m_textures[map]);
+    glTexParameteri(
+        GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (map == 2 || map == 4) ? GL_NEAREST : GL_LINEAR
+    );
+    glTexParameteri(
+        GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (map == 2 || map == 4) ? GL_NEAREST : GL_LINEAR
+    );
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+}
+
+void ProbeLighting::store_map(
+    unsigned map, const AtlasUpload& atlas, unsigned block, unsigned scale, bool compressed_depth
+) const {
+    // Compressed maps upload as blocks; plain maps as texels.
+    if (block != 1) {
+        glCompressedTexImage2D(
+            GL_TEXTURE_2D,
+            0,
+            compressed_depth ? GL_COMPRESSED_RGBA_ASTC_4x4_KHR : atlas.colour_internal,
+            static_cast<GLsizei>(atlas.width),
+            static_cast<GLsizei>(atlas.rows * atlas.side),
+            0,
+            static_cast<GLsizei>(atlas.pixels.size()),
+            atlas.pixels.data()
+        );
+    } else {
+        glTexImage2D(
+            GL_TEXTURE_2D,
+            0,
+            upload_format(map, m_depth_mode).internal,
+            static_cast<GLsizei>(m_atlas_tiles_x * scale),
+            static_cast<GLsizei>(atlas.rows * scale),
+            0,
+            kProbeFormats[map].source,
+            upload_format(map, m_depth_mode).type,
+            atlas.pixels.data()
+        );
+    }
+}
+
+void ProbeLighting::seed_early_ambient(const lighting::ProbeVolume& volume) {
+    // Use a valid probe near the middle of the baked grid to seed missing cache cells.
+    const auto middle = volume.probes.begin() + volume.probes.size() / 2;
+
+    const auto valid = [](const Probe& probe) {
+        return probe.valid;
+    };
+    auto ambient = std::find_if(middle, volume.probes.end(), valid);
+
+    // Look for a valid probe from the middle of the grid on, then before it.
+    if (ambient == volume.probes.end()) {
+        ambient = std::find_if(volume.probes.begin(), middle, valid);
+
+        // No valid probe at all leaves no ambient seed.
+        if (ambient == middle) {
+            ambient = volume.probes.end();
+        }
+    }
+
+    // Probe numbers for the shader start at 1; 0 means none.
+    if (ambient != volume.probes.end()) {
+        m_early_ambient_probe = static_cast<int>(ambient - volume.probes.begin()) + 1;
+    }
+}
+
+void ProbeLighting::list_spheres(const lighting::ProbeVolume& volume) {
+    const auto append_spheres = [&](const lighting::ProbeVolume& source, int region, bool usable) {
+        const float radius =
+            0.025f * *std::min_element(source.grid.spacing.begin(), source.grid.spacing.end());
+
+        // Add a sphere for each probe of the wanted validity.
+        for (std::size_t i = 0; i < source.probes.size(); ++i) {
+            const auto& probe = source.probes[i];
+
+            // Valid and invalid probes are listed apart, valid ones first.
+            if (probe.valid != usable) {
+                continue;
+            }
+
+            const auto position = source.position(i);
+
+            m_spheres.push_back(
+                {{position[0], position[1], position[2], radius},
+                 sphere_colour(probe.valid, probe.relocated, region),
+                 region}
+            );
+        }
+    };
+
+    // Keep usable probes first so both drawing paths can skip unused grid slots.
+    for (const bool usable : {true, false}) {
+        append_spheres(volume, -1, usable);
+
+        // Then every dense region's probes.
+        for (std::size_t i = 0; i < m_regions.size(); ++i) {
+            append_spheres(m_regions[i], static_cast<int>(i), usable);
+        }
+
+        // Valid probes come first, so their count marks where the invalid ones start.
+        if (usable) {
+            m_valid_spheres = m_spheres.size();
+        }
     }
 }
 
@@ -786,24 +878,11 @@ std::shared_ptr<const scene::LevelData> fingerprint_inputs(const scene::LevelDat
     return inputs;
 }
 
-// Reads and verifies the bake at `path` for `level` (the profile, the scene and settings
-// fingerprints, the sparse grid and its dense regions): everything of a load but the uploads, which
-// need the rendering thread. Throws on a bake that does not match; a region that does not is left
-// out with a warning, as before. Stops between regions once `cancelled` is set.
-ProbeBakeRead read_bake(
-    const scene::LevelData& level, const std::string& path, const std::atomic<bool>& cancelled
+// Applies the OPENRAC_PROBE_RAYS, OPENRAC_PROBE_SKY and OPENRAC_PROBE_SKY_INTENSITY overrides to
+// the activation `expected` a bake must match, and to `profile`. Throws on an invalid value.
+void apply_probe_overrides(
+    lighting::ProbeActivation& expected, lighting::LevelBakeProfile& profile
 ) {
-    const auto start = std::chrono::steady_clock::now();
-    ProbeBakeRead read;
-
-    read.path = path;
-    auto& expected = read.expected;
-    auto profile = lighting::load_level_bake_profile(level.dir, level.overrides);
-
-    expected = profile.activation;
-    read.look_regions = std::move(profile.look_regions);
-    read.directional_light_gains = profile.directional_light_gains;
-
     // OPENRAC_PROBE_RAYS asks for a fixed ray count, without adaptive rays.
     if (!environment(env::Var::ProbeRays).empty()) {
         expected.bake.rays_per_probe = rays_from_environment();
@@ -837,46 +916,41 @@ ProbeBakeRead read_bake(
             throw std::runtime_error("invalid OPENRAC_PROBE_SKY_INTENSITY");
         }
     }
+}
 
-    lighting::ProbeAssetLoader loader(level, expected);
+// Calls `add_region` with each file the region manifest at `manifest_path` lists; a manifest
+// that does not parse, and an entry that is not a path, are skipped with a warning.
+void visit_manifest(
+    const std::string& manifest_path,
+    const std::function<void(const std::filesystem::path&)>& add_region
+) {
+    json::Value manifest;
+    std::string why;
 
-    read.volume = loader.load_with_previous_defaults(path, profile);
-    const auto directory = std::filesystem::path(path).parent_path();
-    std::error_code environment_error;
-
-    const bool has_environment =
-        std::filesystem::is_regular_file(directory / "environment.orpe", environment_error);
-    lighting::EnvironmentGiPayloads loaded;
-
-    // The environment hash covers the GPU payloads read here.
-    if (has_environment) {
-        loaded.emplace(std::filesystem::absolute(path).lexically_normal(), read.volume.gpu_bytes);
-    }
-
-    const auto add_region = [&](const std::filesystem::path& file) {
-        // A cancelled read stops adding regions.
-        if (cancelled.load(std::memory_order_relaxed)) {
-            return;
-        }
-
-        // A region that fails to load is skipped with a warning.
-        try {
-            auto region = loader.load(file);
-
-            lighting::validate_probe_pair(read.volume, region);
-            read.regions.push_back(std::move(region));
-
-            // Record the region's payload for the environment hash.
-            if (has_environment) {
-                loaded.emplace(
-                    std::filesystem::absolute(file).lexically_normal(),
-                    read.regions.back().gpu_bytes
-                );
+    // A manifest that does not parse leaves the regions off.
+    if (!json::parse_file(manifest_path, manifest, why) || !manifest["regions"].is_array()) {
+        log::warn(
+            "probe region manifest inactive: {}", why.empty() ? "regions must be an array" : why
+        );
+    } else {
+        // Load each listed region.
+        for (const auto& entry : manifest["regions"].items()) {
+            // Each entry must be a path.
+            if (!entry.is_string() || entry.string().empty()) {
+                log::warn("probe region manifest entry must be an asset path");
+                continue;
             }
-        } catch (const std::exception& why) {
-            log::warn("local probe region {} inactive: {}", file.string(), why.what());
+
+            add_region(std::filesystem::path(manifest_path).parent_path() / entry.string());
         }
-    };
+    }
+}
+
+// Calls `add_region` with each dense region file: OPENRAC_PROBE_DENSE's first, then each one the
+// region manifest lists (OPENRAC_PROBE_REGIONS's, or the sidecar beside the bake at `path`).
+void visit_region_files(
+    const std::string& path, const std::function<void(const std::filesystem::path&)>& add_region
+) {
     const auto dense_path = environment(env::Var::ProbeDense);
 
     // OPENRAC_PROBE_DENSE adds one dense region; 0 turns it off.
@@ -898,27 +972,80 @@ ProbeBakeRead read_bake(
 
     // A manifest lists dense region files; 0 turns it off.
     if (!manifest_path.empty() && manifest_path != "0") {
-        json::Value manifest;
-        std::string why;
-
-        // A manifest that does not parse leaves the regions off.
-        if (!json::parse_file(manifest_path, manifest, why) || !manifest["regions"].is_array()) {
-            log::warn(
-                "probe region manifest inactive: {}", why.empty() ? "regions must be an array" : why
-            );
-        } else {
-            // Load each listed region.
-            for (const auto& entry : manifest["regions"].items()) {
-                // Each entry must be a path.
-                if (!entry.is_string() || entry.string().empty()) {
-                    log::warn("probe region manifest entry must be an asset path");
-                    continue;
-                }
-
-                add_region(std::filesystem::path(manifest_path).parent_path() / entry.string());
-            }
-        }
+        visit_manifest(manifest_path, add_region);
     }
+}
+
+// Reads the dense region at `file` into `read` with `loader`, and records its payload in
+// `loaded` when there is one; a region that does not load is left out with a warning. Nothing
+// once `cancelled` is set.
+void add_region_file(
+    const std::filesystem::path& file,
+    ProbeBakeRead& read,
+    lighting::ProbeAssetLoader& loader,
+    lighting::EnvironmentGiPayloads* loaded,
+    const std::atomic<bool>& cancelled
+) {
+    // A cancelled read stops adding regions.
+    if (cancelled.load(std::memory_order_relaxed)) {
+        return;
+    }
+
+    // A region that fails to load is skipped with a warning.
+    try {
+        auto region = loader.load(file);
+
+        lighting::validate_probe_pair(read.volume, region);
+        read.regions.push_back(std::move(region));
+
+        // Record the region's payload for the environment hash.
+        if (loaded != nullptr) {
+            loaded->emplace(
+                std::filesystem::absolute(file).lexically_normal(), read.regions.back().gpu_bytes
+            );
+        }
+    } catch (const std::exception& why) {
+        log::warn("local probe region {} inactive: {}", file.string(), why.what());
+    }
+}
+
+// Reads and verifies the bake at `path` for `level` (the profile, the scene and settings
+// fingerprints, the sparse grid and its dense regions): everything of a load but the uploads, which
+// need the rendering thread. Throws on a bake that does not match; a region that does not is left
+// out with a warning, as before. Stops between regions once `cancelled` is set.
+ProbeBakeRead read_bake(
+    const scene::LevelData& level, const std::string& path, const std::atomic<bool>& cancelled
+) {
+    const auto start = std::chrono::steady_clock::now();
+    ProbeBakeRead read;
+
+    read.path = path;
+    auto& expected = read.expected;
+    auto profile = lighting::load_level_bake_profile(level.dir, level.overrides);
+
+    expected = profile.activation;
+    read.look_regions = std::move(profile.look_regions);
+    read.directional_light_gains = profile.directional_light_gains;
+    apply_probe_overrides(expected, profile);
+    lighting::ProbeAssetLoader loader(level, expected);
+
+    read.volume = loader.load_with_previous_defaults(path, profile);
+    const auto directory = std::filesystem::path(path).parent_path();
+    std::error_code environment_error;
+
+    const bool has_environment =
+        std::filesystem::is_regular_file(directory / "environment.orpe", environment_error);
+    lighting::EnvironmentGiPayloads loaded;
+
+    // The environment hash covers the GPU payloads read here.
+    if (has_environment) {
+        loaded.emplace(std::filesystem::absolute(path).lexically_normal(), read.volume.gpu_bytes);
+    }
+
+    const auto add_region = [&](const std::filesystem::path& file) {
+        add_region_file(file, read, loader, has_environment ? &loaded : nullptr, cancelled);
+    };
+    visit_region_files(path, add_region);
 
     // Reflections are checked against the GI they were lit with.
     if (has_environment && !cancelled.load(std::memory_order_relaxed)) {
@@ -953,7 +1080,7 @@ void ProbeLighting::load(const scene::LevelData& level) {
     }
 
     const bool background = probe_background_load();
-    const auto root = probe_root();
+    const auto& root = probe_root();
 
     const bool locate_in_background =
         path.empty() && background && !level.overrides.empty() && !root.empty();
@@ -972,22 +1099,31 @@ void ProbeLighting::load(const scene::LevelData& level) {
 
     // A foreground read loads the bake before the level starts.
     if (!background) {
-        // A bad bake is reported and the level keeps its original lighting.
-        try {
-            const std::atomic<bool> never{false};
-
-            finish_load(read_bake(level, path, never));
-#if defined(OPENRAC_VULKAN)
-        } catch (const vkgl::RecordingFailure&) {
-            throw;
-#endif
-        } catch (const std::exception& why) {
-            fail_load(why.what());
-        }
-
+        read_now(level, path);
         return;
     }
 
+    read_in_background(level, path, root);
+}
+
+void ProbeLighting::read_now(const scene::LevelData& level, const std::string& path) {
+    // A bad bake is reported and the level keeps its original lighting.
+    try {
+        const std::atomic<bool> never{false};
+
+        finish_load(read_bake(level, path, never));
+#if defined(OPENRAC_VULKAN)
+    } catch (const vkgl::RecordingFailure&) {
+        throw;
+#endif
+    } catch (const std::exception& why) {
+        fail_load(why.what());
+    }
+}
+
+void ProbeLighting::read_in_background(
+    const scene::LevelData& level, const std::string& path, const std::filesystem::path& root
+) {
     // The bake is read and verified on another thread while the level is drawn with its original
     // lighting: reading it here held the level's first picture back (seconds with large levels).
     // update_regions, on the rendering thread, uploads it once it is ready.
@@ -1073,46 +1209,92 @@ void ProbeLighting::finish_load(ProbeBakeRead read) {
     const auto& volume = read.volume;
     const auto& path = read.path;
 
-    {
-#if defined(OPENRAC_VULKAN)
-        const auto bytes = std::accumulate(
-            read.regions.begin(),
-            read.regions.end(),
-            volume.gpu_bytes.size(),
-            [](std::size_t sum, const auto& region) { return sum + region.gpu_bytes.size(); }
-        );
-        vkgl::BulkTextureUpload staging(bytes);
-#endif
-        std::string error;
-
-        // A failed region upload falls back to the level grid alone.
-        if (!upload_regions(volume, std::move(read.regions), error)) {
-            log::warn("probe region allocation failed: {}; using level grid", error);
-
-            // The level grid must upload.
-            if (!upload(volume, error)) {
-                throw std::runtime_error(error);
-            }
-        }
-
-        // Reflections load only when their GI hash was worked out.
-        if (read.environment_gi_hash) {
-            m_environment.load(
-                std::filesystem::path(path).parent_path(), volume.grid, read.environment_gi_hash
-            );
-        } else {
-            m_environment.release();
-        }
-#if defined(OPENRAC_VULKAN)
-        staging.finish();
-#endif
-    }
+    upload_read(read);
     log::info(
         "probe GI: {} dense regions registered; at most three dense samples per fragment",
         m_regions.size()
     );
     m_sunlight_scale = expected.bake.sunlight_scale;
     m_directional_light_gains = read.directional_light_gains;
+    load_overlays(path);
+    m_sunlight_direction = expected.bake.sunlight_direction;
+
+    // Report overrides after verification so a stale bake cannot claim the new direction.
+    if (m_sunlight_direction) {
+        const auto& direction = *m_sunlight_direction;
+
+        log::info(
+            "enhanced sunlight travel direction: {} {} {}", direction[0], direction[1], direction[2]
+        );
+    }
+
+    read_look_regions(read.look_regions);
+    m_terrain_vertex_albedo =
+        expected.bake.terrain_vertex_albedo ? expected.bake.terrain_vertex_albedo_strength : 0;
+    log::info(
+        "enhanced sunlight RGB scale: {} {} {}",
+        m_sunlight_scale[0],
+        m_sunlight_scale[1],
+        m_sunlight_scale[2]
+    );
+    apply_view_settings();
+
+    log::info(
+        "probe GI: {} probes for {} level {}, scene/settings verified; view {}",
+        volume.probes.size(),
+        m_grid.game_version,
+        m_grid.level,
+        view_mode()
+    );
+    log::info(
+        "probe GI: read in {:.0f} ms, uploaded in {:.0f} ms",
+        read.seconds * 1000.0,
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count()
+    );
+    log::info(
+        "probe GI: original ambient replaced on terrain and lit mobys; GTAO follows the "
+        "user setting"
+    );
+}
+
+void ProbeLighting::upload_read(ProbeBakeRead& read) {
+    const auto& volume = read.volume;
+    const auto& path = read.path;
+
+#if defined(OPENRAC_VULKAN)
+    const auto bytes = std::accumulate(
+        read.regions.begin(),
+        read.regions.end(),
+        volume.gpu_bytes.size(),
+        [](std::size_t sum, const auto& region) { return sum + region.gpu_bytes.size(); }
+    );
+    vkgl::BulkTextureUpload staging(bytes);
+#endif
+    std::string error;
+
+    // A failed region upload falls back to the level grid alone.
+    if (!upload_regions(volume, std::move(read.regions), error)) {
+        log::warn("probe region allocation failed: {}; using level grid", error);
+
+        // The level grid must upload.
+        if (!upload(volume, error)) {
+            throw std::runtime_error(error);
+        }
+    }
+
+    // Reflections load only when their GI hash was worked out.
+    if (read.environment_gi_hash) {
+        m_environment
+            .load(std::filesystem::path(path).parent_path(), volume.grid, read.environment_gi_hash);
+    } else {
+        m_environment.release();
+    }
+#if defined(OPENRAC_VULKAN)
+    staging.finish();
+#endif
+}
+
+void ProbeLighting::load_overlays(const std::string& path) {
     // Optional markers are loaded only after the corresponding probe bake passed validation.
     const auto medial =
         m_medial_axis.load(std::filesystem::path(path).parent_path() / "medial-axis.json");
@@ -1132,23 +1314,14 @@ void ProbeLighting::finish_load(ProbeBakeRead read) {
     } else if (*markers != 0) {
         log::info("ceiling area light overlay: {} baked sources loaded", *markers);
     }
+}
 
-    m_sunlight_direction = expected.bake.sunlight_direction;
-
-    // Report overrides after verification so a stale bake cannot claim the new direction.
-    if (m_sunlight_direction) {
-        const auto& direction = *m_sunlight_direction;
-
-        log::info(
-            "enhanced sunlight travel direction: {} {} {}", direction[0], direction[1], direction[2]
-        );
-    }
-
+void ProbeLighting::read_look_regions(const std::vector<ProbeLookRegion>& regions) {
     m_look_uniforms.clear();
-    m_look_uniforms.reserve(read.look_regions.size() * 8);
+    m_look_uniforms.reserve(regions.size() * 8);
 
     // Each look region is eight floats in the uniform array.
-    for (const auto& region : read.look_regions) {
+    for (const auto& region : regions) {
         m_look_uniforms.insert(
             m_look_uniforms.end(),
             {region.minimum[0],
@@ -1161,15 +1334,9 @@ void ProbeLighting::finish_load(ProbeBakeRead read) {
              region.diffuse_gain}
         );
     }
+}
 
-    m_terrain_vertex_albedo =
-        expected.bake.terrain_vertex_albedo ? expected.bake.terrain_vertex_albedo_strength : 0;
-    log::info(
-        "enhanced sunlight RGB scale: {} {} {}",
-        m_sunlight_scale[0],
-        m_sunlight_scale[1],
-        m_sunlight_scale[2]
-    );
+void ProbeLighting::apply_view_settings() {
     const auto view = environment(env::Var::ProbeView);
 
     // OPENRAC_PROBE_VIEW chooses the starting view mode.
@@ -1208,23 +1375,6 @@ void ProbeLighting::finish_load(ProbeBakeRead read) {
             sphere_xray ? 10 : 5
         );
     }
-
-    log::info(
-        "probe GI: {} probes for {} level {}, scene/settings verified; view {}",
-        volume.probes.size(),
-        m_grid.game_version,
-        m_grid.level,
-        view_mode()
-    );
-    log::info(
-        "probe GI: read in {:.0f} ms, uploaded in {:.0f} ms",
-        read.seconds * 1000.0,
-        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count()
-    );
-    log::info(
-        "probe GI: original ambient replaced on terrain and lit mobys; GTAO follows the "
-        "user setting"
-    );
 }
 
 int ProbeLighting::receiver_for_layer(scene::Layer layer, bool all_static_receivers) const {
@@ -1233,7 +1383,13 @@ int ProbeLighting::receiver_for_layer(scene::Layer layer, bool all_static_receiv
         || ((active() || all_static_receivers)
             && (layer == scene::Layer::Ties || layer == scene::Layer::Shrubs));
 
-    return static_receiver ? 1 : (layer == scene::Layer::Mobys ? 2 : 0);
+    // Static receivers are 1.
+    if (static_receiver) {
+        return 1;
+    }
+
+    // Mobys are 2; anything else receives nothing.
+    return layer == scene::Layer::Mobys ? 2 : 0;
 }
 
 int ProbeLighting::mode_for_layer(scene::Layer layer, bool all_static_receivers) const {
@@ -1254,6 +1410,21 @@ void ProbeLighting::bind(
 
     m_selection.bind(shader, camera, depth_matched);
     m_environment.bind(shader, active(), camera);
+    const int receiver = receiver_for_layer(layer, all_static_receivers);
+
+    bind_controls(shader, layer, all_static_receivers);
+
+    // Programs that do not receive probe light need nothing more.
+    if (!active() || !receiver) {
+        return;
+    }
+
+    bind_grids(shader);
+}
+
+void ProbeLighting::bind_controls(
+    const renderer::Shader& shader, scene::Layer layer, bool all_static_receivers
+) const {
     const int receiver = receiver_for_layer(layer, all_static_receivers);
     const bool classic_directional_response = directional_light_gains().has_value();
 
@@ -1287,6 +1458,55 @@ void ProbeLighting::bind(
             && (m_grid.game_version.starts_with("rac2-")
                 || m_grid.game_version.starts_with("rac3-"))
     );
+    bind_sunlight(shader);
+    glUniform1f(shader.uniform("probe_view_bias"), view_bias);
+    glUniform1i(shader.uniform("probe_effect"), 0);
+    glUniform1i(
+        shader.uniform("probe_backlight"), backlight || classic_directional_response ? 1 : 0
+    );
+    glUniform1i(shader.uniform("probe_irradiance"), kFirstUnit);
+    glUniform1i(shader.uniform("probe_moments"), kFirstUnit + 1);
+    glUniform1i(shader.uniform("probe_metadata"), kFirstUnit + 2);
+    glUniform1i(shader.uniform("probe_depth_mode"), std::max(0, m_depth_mode - 1));
+    glUniform1i(shader.uniform("probe_spread"), kProbeUnits[3]);
+    glUniform1i(shader.uniform("probe_depth_ranges"), kProbeUnits[4]);
+    glUniform1i(
+        shader.uniform("early_ambient_probe"), active() && receiver ? m_early_ambient_probe : 0
+    );
+}
+
+void ProbeLighting::bind_grids(const renderer::Shader& shader) const {
+    const auto rotation = m_grid.frame.quaternion();
+
+    glUniform4fv(shader.uniform("probe_frame"), 1, rotation.data());
+    glUniform3f(
+        shader.uniform("probe_origin"), m_grid.origin[0], m_grid.origin[1], m_grid.origin[2]
+    );
+    glUniform3f(
+        shader.uniform("probe_spacing"), m_grid.spacing[0], m_grid.spacing[1], m_grid.spacing[2]
+    );
+    glUniform3f(
+        shader.uniform("probe_dimensions"),
+        static_cast<float>(m_grid.dimensions[0]),
+        static_cast<float>(m_grid.dimensions[1]),
+        static_cast<float>(m_grid.dimensions[2])
+    );
+    glUniform1f(shader.uniform("probe_resolution"), static_cast<float>(m_grid.map_resolution));
+    glUniform1i(shader.uniform("probe_tiles_x"), static_cast<GLint>(m_atlas_tiles_x));
+
+    bind_dense_slots(shader);
+
+    // Bind every atlas texture at its unit.
+    for (unsigned i = 0; i < m_textures.size(); ++i) {
+        glActiveTexture(GL_TEXTURE0 + kProbeUnits[i]);
+        // An unused spread sampler aliases valid RG8 data without another image allocation.
+        glBindTexture(GL_TEXTURE_2D, m_depth_mode >= 3 && i == 3 ? m_textures[1] : m_textures[i]);
+    }
+
+    glActiveTexture(GL_TEXTURE0);
+}
+
+void ProbeLighting::bind_sunlight(const renderer::Shader& shader) const {
     // The light bank already contains the chosen RGB when the live override is active.
     const auto sunlight_scale =
         runtime_sunlight_colour ? lighting::Float3{1, 1, 1} : m_sunlight_scale;
@@ -1308,44 +1528,9 @@ void ProbeLighting::bind(
         direction[2],
         direction_override.has_value() ? 1.0f : 0.0f
     );
-    glUniform1f(shader.uniform("probe_view_bias"), view_bias);
-    glUniform1i(shader.uniform("probe_effect"), 0);
-    glUniform1i(
-        shader.uniform("probe_backlight"), backlight || classic_directional_response ? 1 : 0
-    );
-    glUniform1i(shader.uniform("probe_irradiance"), kFirstUnit);
-    glUniform1i(shader.uniform("probe_moments"), kFirstUnit + 1);
-    glUniform1i(shader.uniform("probe_metadata"), kFirstUnit + 2);
-    glUniform1i(shader.uniform("probe_depth_mode"), std::max(0, m_depth_mode - 1));
-    glUniform1i(shader.uniform("probe_spread"), kProbeUnits[3]);
-    glUniform1i(shader.uniform("probe_depth_ranges"), kProbeUnits[4]);
-    glUniform1i(
-        shader.uniform("early_ambient_probe"), active() && receiver ? m_early_ambient_probe : 0
-    );
+}
 
-    // Programs that do not receive probe light need nothing more.
-    if (!active() || !receiver) {
-        return;
-    }
-
-    const auto rotation = m_grid.frame.quaternion();
-
-    glUniform4fv(shader.uniform("probe_frame"), 1, rotation.data());
-    glUniform3f(
-        shader.uniform("probe_origin"), m_grid.origin[0], m_grid.origin[1], m_grid.origin[2]
-    );
-    glUniform3f(
-        shader.uniform("probe_spacing"), m_grid.spacing[0], m_grid.spacing[1], m_grid.spacing[2]
-    );
-    glUniform3f(
-        shader.uniform("probe_dimensions"),
-        static_cast<float>(m_grid.dimensions[0]),
-        static_cast<float>(m_grid.dimensions[1]),
-        static_cast<float>(m_grid.dimensions[2])
-    );
-    glUniform1f(shader.uniform("probe_resolution"), static_cast<float>(m_grid.map_resolution));
-    glUniform1i(shader.uniform("probe_tiles_x"), static_cast<GLint>(m_atlas_tiles_x));
-
+void ProbeLighting::bind_dense_slots(const renderer::Shader& shader) const {
     // Send each dense slot's grid.
     for (unsigned slot = 0; slot < lighting::kDenseProbeSlots; ++slot) {
         const auto& selected = m_selector.slots[slot];
@@ -1380,15 +1565,6 @@ void ProbeLighting::bind(
             static_cast<int>(region_offset(slot, selected.region))
         );
     }
-
-    // Bind every atlas texture at its unit.
-    for (unsigned i = 0; i < m_textures.size(); ++i) {
-        glActiveTexture(GL_TEXTURE0 + kProbeUnits[i]);
-        // An unused spread sampler aliases valid RG8 data without another image allocation.
-        glBindTexture(GL_TEXTURE_2D, m_depth_mode >= 3 && i == 3 ? m_textures[1] : m_textures[i]);
-    }
-
-    glActiveTexture(GL_TEXTURE0);
 }
 
 void ProbeLighting::draw_spheres(
@@ -1396,32 +1572,7 @@ void ProbeLighting::draw_spheres(
     renderer::RenderState& state,
     std::optional<lighting::Float3> player
 ) {
-    // The environment overlay draws while probe lighting is active.
-    if (active()) {
-        m_environment.draw_debug(input, state, show_environment_probes);
-    }
-
-    // The medial axis draws when asked for.
-    if (active() && show_medial_axis) {
-        std::string error;
-
-        // A failing overlay is turned off after one warning.
-        if (!m_medial_axis.draw(input, state, error)) {
-            log::warn("medial axis overlay disabled: {}", error);
-            show_medial_axis = false;
-        }
-    }
-
-    // Source markers share the existing placement-overlay pass and its displayed world camera.
-    if (active() && show_area_lights) {
-        std::string error;
-
-        // A failing overlay is turned off after one warning.
-        if (!m_area_lights.draw(input, state, error)) {
-            log::warn("ceiling area light overlay disabled: {}", error);
-            show_area_lights = false;
-        }
-    }
+    draw_overlays(input, state);
 
     // The spheres draw only when asked for.
     if (!active() || !show_spheres) {
@@ -1430,31 +1581,9 @@ void ProbeLighting::draw_spheres(
 
     draw_volume_bounds(input, state, player);
 
-    // The sphere shader is built on first use.
-    if (!m_sphere_shader.id()) {
-        std::string error;
-
-        // A failed build turns the spheres off.
-        if (!m_sphere_shader.build(
-                "probe placement spheres",
-                shaders::probe_spheres_vert,
-                shaders::probe_spheres_frag,
-                error
-            )) {
-            log::warn("probe spheres disabled: {}", error);
-            show_spheres = false;
-            return;
-        }
-
-        glGenVertexArrays(1, &m_sphere_vao);
-        glGenBuffers(1, &m_sphere_buffer);
-        glGenBuffers(1, &m_sphere_indices);
-        glBindVertexArray(m_sphere_vao);
-        std::array<unsigned, 12 * 8 * 6> indices{};
-
-        std::iota(indices.begin(), indices.end(), 0u);
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_sphere_indices);
-        glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices.data(), GL_STATIC_DRAW);
+    // The sphere shader is built on first use; a failed build turns the spheres off.
+    if (!m_sphere_shader.id() && !build_sphere_shader()) {
+        return;
     }
 
     const float range = (sphere_xray ? 10.0f : 5.0f)
@@ -1486,6 +1615,67 @@ void ProbeLighting::draw_spheres(
     const auto matrix = renderer::multiply(input.camera.projection, input.camera.view);
 
     glUniformMatrix4fv(m_sphere_shader.uniform("view_projection"), 1, GL_FALSE, matrix.data());
+    draw_sphere_passes(state);
+}
+
+void ProbeLighting::draw_overlays(const renderer::FrameInput& input, renderer::RenderState& state) {
+    // The environment overlay draws while probe lighting is active.
+    if (active()) {
+        m_environment.draw_debug(input, state, show_environment_probes);
+    }
+
+    // The medial axis draws when asked for.
+    if (active() && show_medial_axis) {
+        std::string error;
+
+        // A failing overlay is turned off after one warning.
+        if (!m_medial_axis.draw(input, state, error)) {
+            log::warn("medial axis overlay disabled: {}", error);
+            show_medial_axis = false;
+        }
+    }
+
+    // Source markers share the existing placement-overlay pass and its displayed world camera.
+    if (active() && show_area_lights) {
+        std::string error;
+
+        // A failing overlay is turned off after one warning.
+        if (!m_area_lights.draw(input, state, error)) {
+            log::warn("ceiling area light overlay disabled: {}", error);
+            show_area_lights = false;
+        }
+    }
+}
+
+bool ProbeLighting::build_sphere_shader() {
+    std::string error;
+
+    // A failed build turns the spheres off.
+    if (!m_sphere_shader.build(
+            "probe placement spheres",
+            shaders::probe_spheres_vert,
+            shaders::probe_spheres_frag,
+            error
+        )) {
+        log::warn("probe spheres disabled: {}", error);
+        show_spheres = false;
+        return false;
+    }
+
+    glGenVertexArrays(1, &m_sphere_vao);
+    glGenBuffers(1, &m_sphere_buffer);
+    glGenBuffers(1, &m_sphere_indices);
+    glBindVertexArray(m_sphere_vao);
+    std::array<unsigned, std::size_t{12} * 8 * 6> indices{};
+
+    std::iota(indices.begin(), indices.end(), 0u);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_sphere_indices);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices.data(), GL_STATIC_DRAW);
+
+    return true;
+}
+
+void ProbeLighting::draw_sphere_passes(renderer::RenderState& state) {
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_GEQUAL);
     glDepthMask(GL_FALSE);  // diagnostic spheres never hide the scene or later markers
@@ -1497,41 +1687,6 @@ void ProbeLighting::draw_spheres(
     glEnable(GL_BLEND);
     glBlendEquation(GL_FUNC_ADD);
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
-    constexpr int vertices = 12 * 8 * 6;
-
-    const auto draw = [&]() {
-#if defined(OPENRAC_VULKAN)
-        // The device-generated count remains on the GPU, including empty draws.
-        if (m_sphere_indirect) {
-            // A GPU draw counts as one draw call.
-            if (draw_gpu_spheres(state)) {
-                ++state.stats.draw_calls;
-            }
-
-            return;
-        }
-#endif
-        const renderer::RasterBuffer geometry[]{
-            {m_sphere_buffer, m_visible_spheres.size() * sizeof(Sphere)},
-            {m_sphere_indices, vertices * sizeof(unsigned)}
-        };
-        renderer::raster_pass(
-            "probe sphere overlay",
-            state.target,
-            {geometry, {}, renderer::ColourAttachments::ColourDepthRead, true},
-            [&] {
-                glDrawElementsInstanced(
-                    GL_TRIANGLES,
-                    vertices,
-                    GL_UNSIGNED_INT,
-                    nullptr,
-                    static_cast<GLsizei>(m_visible_spheres.size())
-                );
-            }
-        );
-        ++state.stats.draw_calls;
-        state.stats.triangles += m_visible_spheres.size() * (vertices / 3);
-    };
 
     // X-ray spheres draw a second time through the scene, translucent.
     if (sphere_xray) {
@@ -1543,17 +1698,53 @@ void ProbeLighting::draw_spheres(
         glBlendEquation(GL_FUNC_ADD);
         glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
         glUniform1f(m_sphere_shader.uniform("debug_alpha"), 0.18f);
-        draw();
+        draw_sphere_instances(state);
         glDepthFunc(GL_GEQUAL);
     }
 
     glUniform1f(m_sphere_shader.uniform("debug_alpha"), 1.0f);
-    draw();
+    draw_sphere_instances(state);
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
     glDisable(GL_CULL_FACE);
     glBindVertexArray(0);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
+}
+
+void ProbeLighting::draw_sphere_instances(renderer::RenderState& state) const {
+    constexpr int kSphereVertices = 12 * 8 * 6;
+
+#if defined(OPENRAC_VULKAN)
+    // The device-generated count remains on the GPU, including empty draws.
+    if (m_sphere_indirect) {
+        // A GPU draw counts as one draw call.
+        if (draw_gpu_spheres(state)) {
+            ++state.stats.draw_calls;
+        }
+
+        return;
+    }
+#endif
+    const renderer::RasterBuffer geometry[]{
+        {m_sphere_buffer, m_visible_spheres.size() * sizeof(Sphere)},
+        {m_sphere_indices, kSphereVertices * sizeof(unsigned)}
+    };
+    renderer::raster_pass(
+        "probe sphere overlay",
+        state.target,
+        {geometry, {}, renderer::ColourAttachments::ColourDepthRead, true},
+        [&] {
+            glDrawElementsInstanced(
+                GL_TRIANGLES,
+                kSphereVertices,
+                GL_UNSIGNED_INT,
+                nullptr,
+                static_cast<GLsizei>(m_visible_spheres.size())
+            );
+        }
+    );
+    ++state.stats.draw_calls;
+    state.stats.triangles += m_visible_spheres.size() * (kSphereVertices / 3);
 }
 
 void ProbeLighting::release() {
@@ -1581,7 +1772,11 @@ void ProbeLighting::release() {
     m_sphere_gpu_attempted = false;
     m_sphere_indirect = false;
     m_sphere_shader.release();
+    release_spheres();
+    release_atlas();
+}
 
+void ProbeLighting::release_spheres() {
     // Release the sphere geometry.
     if (m_sphere_vao) {
         glDeleteVertexArrays(1, &m_sphere_vao);
@@ -1605,7 +1800,9 @@ void ProbeLighting::release() {
     environment_spheres = false;
     sphere_xray = false;
     all_volume_bounds = false;
+}
 
+void ProbeLighting::release_atlas() {
     // Release the atlas.
     if (m_textures[0]) {
         glDeleteTextures(static_cast<GLsizei>(m_textures.size()), m_textures.data());

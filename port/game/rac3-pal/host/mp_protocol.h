@@ -266,10 +266,10 @@ enum rac3_mp_relay_kind {
     RELAY_OBJECT = 2,
     RELAY_OBJECT_RELEASE = 3,
     /* OBJECT_GAME_SETTINGS_WIDE: slots 8-23 of the settings object's arrays (host/mp_wide.c), sent
-     * just before the settings object itself, and only in a room of more than 8 players. */
+     * right before the settings object itself, and only in a room of more than 8 players. */
     RELAY_OBJECT_WIDE = 4,
     /* Slots 8-23 of the channel 5 end message's arrays (mode +0x18, +0x198, +0x38, +0x48, +0x50):
-     * u8 the room's width, then each array's entries for slots 8 up (host/mp_wide.c), sent just
+     * u8 the room's width, then each array's entries for slots 8 up (host/mp_wide.c), sent right
      * before the end message itself, only in a room of more than 8 players. */
     RELAY_MATCH_END_WIDE = 5,
     /* The port's room (host/mp_room.c), from its host to every member: u8 version (1), u8 the

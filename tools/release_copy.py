@@ -4,7 +4,7 @@
 """
 The games a dev release's installer carries, kept as one archive so that a stable release can put
 the very same files into its launcher instead of building the games again
-(.github/workflows/launcher.yml, .github/workflows/stable-release.yml).
+(.crow/scripts/dev-build.sh, .crow/stable-release.yaml).
 
   python3 tools/release_copy.py pack OUT.tar --commit SHA --system NAME PATH...
   python3 tools/release_copy.py unpack ARCHIVE --commit SHA --system NAME

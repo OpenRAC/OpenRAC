@@ -37,7 +37,7 @@ void append_marker(
         }
 
         // A centred cross distinguishes the exact capture point from the surrounding marker.
-        for (float sign : {-1.f, 1.f}) {
+        for (const float sign : {-1.f, 1.f}) {
             auto p = position;
 
             p[axis] += sign * kCrossRadius;
