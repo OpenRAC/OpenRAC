@@ -799,6 +799,7 @@ target_include_directories(openrac_game_rac3_pal_profile PRIVATE runtime/include
 target_link_libraries(openrac_game_rac3_pal_profile PUBLIC openrac_scene_renderer openrac_game_moby_proc)
 openrac_warnings(openrac_game_rac3_pal_profile)
 openrac_add_test(rac3_profile LIBS openrac_game_rac3_pal_profile)
+openrac_add_test(rac3_profile_state LIBS openrac_game_rac3_pal_profile)
 add_library(openrac_game_rac3_profile ALIAS openrac_game_rac3_pal_profile)
 
 # Deadlocked's profile (game/rac4-ntsc/profile.cpp), which openrac-rac4-ntsc compiles itself, built

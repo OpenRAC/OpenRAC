@@ -1030,9 +1030,10 @@ port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	62809987508056011d6e59a
 port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	9c3e4b1822c4aeb014ea7691	each game's profile reads its own moby records; one shared reader is P3-02's
 port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	c4e257a358109700321da2ae	each game's profile reads its own moby records; one shared reader is P3-02's
 port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	c8716cf14c18125c883f4199
-port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	10b6b5ee3de8fa9ab91ee480	each game's profile reads its own moby records; one shared reader is P3-02's
-port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	634c1049009c0ac04bdf3bba	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	0898ac396c5c39ba1730979b	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	42e53d447d7db8ba12af6e81	each game's profile reads its own moby records; one shared reader is P3-02's
 port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	7ceed84099fcb2039968500f
+port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	87adbf1c96390329a34fa397	each game's profile reads its own moby records; one shared reader is P3-02's
 port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	97fe803cd757054f4737c957
 port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	f7f2db487fa7f337bd192a6e
 port/game/rac1/game_state.cpp	port/renderer/textures/texture.cpp	9bc1a4f4aad9b131f84bcb16
@@ -1445,15 +1446,16 @@ port/game/rac2/host/ui2d.c	port/game/rac3-pal/host/hud.c	eee5a80169fc44ebfdf2dd5
 port/game/rac2/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	2ff410cb7a2fdf6b59820949
 port/game/rac2/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	4da7352f4718035da91ef4a2
 port/game/rac2/profile.cpp	port/game/rac3-pal/host/mp_wide.c	a1b3cb8e6ae312b05055b9f5
+port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	029aa585a2498f64de42a6a0	each game's profile reads its own moby records; one shared reader is P3-02's
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	07015f25a78f5adfeb0906e8
-port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	10b6b5ee3de8fa9ab91ee480	each game's profile reads its own memory the same way; merging the games' profiles is P3-02's (22.5); a hash moved by the split of read_live_moby and read_game_state
-port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	19ccdea79e9c78e65247d040
-port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	6e94c88d8098bc51c0687d69	each game's profile reads its own memory the same way; merging the games' profiles is P3-02's (22.5); a hash moved by the split of read_live_moby and read_game_state
+port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	5b143dd39bff9d123eac3c0d	each game's profile reads its own moby records; one shared reader is P3-02's
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	74cc059ab605ff1aeec89948
+port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	79cd1a8597322a17a7d2e0d8	each game's profile reads its own moby records; one shared reader is P3-02's
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	9b44ebbfe8f3ed3d746352f4
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	9b8b2bf0dfb0796b4212c771
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	ba6148b90e2f08bbb23ec1a7
-port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	e5b58e56cf9f0573c5fd2a0b	each game's profile reads its own memory the same way; merging the games' profiles is P3-02's (22.5); a hash moved by the split of read_live_moby and read_game_state
+port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	d05e9f890d49badc37f85252	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	ff930ef717dc248a409c9aa2	each game's profile reads its own moby records; one shared reader is P3-02's
 port/game/rac2/profile.cpp	port/renderer/textures/texture.cpp	a1b3cb8e6ae312b05055b9f5
 port/game/rac3-pal/host/effect_state.c	port/game/rac3-pal/host/effect_state.c	1bf3c29856a6a16f4b45257f
 port/game/rac3-pal/host/hud.c	port/game/rac3-pal/host/ui2d.c	3068855639a15beda0def3bd
