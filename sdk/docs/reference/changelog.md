@@ -8,9 +8,11 @@ Newest first. A mod built for a minor loads on every port with that minor or a n
 
 Cards at the top of the screen with a title, a second line, an icon and a bar (play_card, openrac_card, OPENRAC_CARD_*).
 
+The game's texts from a mod, by their id, their line or their level, wherever the game shows them, its captions drawn as pictures too (text_table, openrac_text, OPENRAC_TEXT_ID, OPENRAC_TEXT_LINE, OPENRAC_TEXT_CAPTION).
+
 The pause menu's Specials page gets an item of a mod's (ui_specials_item, OPENRAC_UI_SPECIALS_ITEMS_MAX), and a page can be a long list to read, its rows a label and a value (OPENRAC_UI_LIST, OPENRAC_UI_LIST_ITEMS_MAX).
 
-Members: `play_card`, `ui_specials_item`.
+Members: `play_card`, `text_table`, `ui_specials_item`.
 
 ## 1.42
 

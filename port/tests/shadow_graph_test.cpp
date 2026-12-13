@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Exercises complete shadow depth phases with exact float-bit readback and synthetic cache contents.
+// Exercises complete shadow depth phases with exact float-bit readback and synthetic cache
+// contents.
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -34,6 +35,7 @@ constexpr auto kVertex = R"(#version 410 core
 void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0.,1.);}
 
 )";
+// The fragment shader reads one depth texel and writes its four bytes as the colour.
 constexpr auto kFragment = R"(#version 410 core
 
 uniform sampler2D tex_T0;
@@ -52,7 +54,9 @@ struct Fixture {
     renderer::Shader sample;                     // Packs sampled depth without colour tolerance.
     unsigned combined = 0;                       // Storage texture written by native composition.
     unsigned vao = 0;                            // Empty full-screen triangle vertex array.
+    // Creates the depth targets, the output, the readback shader and the storage texture.
     Fixture();
+    // Releases every target, the shader, the texture and the vertex array.
     ~Fixture();
     Fixture(const Fixture&) = delete;
     Fixture& operator=(const Fixture&) = delete;
@@ -66,6 +70,7 @@ struct Fixture {
 
 Fixture::Fixture() {
     std::string error;
+
     CHECK(cache.create_depth(kSize, kSize, error));
     CHECK(atlas.create_depth(kSize, kSize, error));
     CHECK(output.create(kSize, kSize, error));
@@ -88,6 +93,7 @@ Fixture::~Fixture() {
 void Fixture::recreate_cache() {
     cache.release();
     std::string error;
+
     CHECK(cache.create_depth(kSize, kSize, error));
 }
 
@@ -104,10 +110,12 @@ std::vector<std::uint8_t> Fixture::read(unsigned texture) {
     glUniform1i(sample.uniform("tex_T0"), 0);
     glBindVertexArray(vao);
     openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
+
     return output.read_rgba();
 }
 
-// Starts each clear with deterministic attachment state, without changing the graph's allocation names.
+// Starts each clear with deterministic attachment state, without changing the graph's allocation
+// names.
 void begin_depth(unsigned target) {
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, 0);
@@ -130,6 +138,7 @@ void require(Result<void> result) {
 float cached_depth(unsigned frame, int x) {
     // A complete refresh and a later recreated cache exercise both ways of replacing old contents.
     const float base = frame == 3 ? .125f : .25f;
+
     return (frame == 1 || frame == 2) && x < 2 ? .5f : base;
 }
 
@@ -152,6 +161,7 @@ void check_composed(const std::vector<std::uint8_t>& pixels, unsigned frame) {
             // Composition uses a toroidal static offset of (+2,-1), and max for reversed-Z depth.
             const float fixed = cached_depth(frame, (x + 2) % kSize);
             const auto bits = std::bit_cast<std::uint32_t>(std::max(fixed, moving));
+
             check_bits(pixels, static_cast<std::size_t>(y * kSize + x) * 4, bits);
         }
     }
@@ -159,7 +169,8 @@ void check_composed(const std::vector<std::uint8_t>& pixels, unsigned frame) {
 
 // ---- Prepared shadow phases ----
 
-// A hit skips the writer; all other frames either initialise every pixel or preserve a dirty strip's neighbours.
+// A hit skips the writer; all other frames either initialise every pixel or preserve a dirty
+// strip's neighbours.
 void update_cache(Fixture& fixture, unsigned frame) {
     // The third frame is a warm cache hit with no writer or clear.
     if (frame == 2) {
@@ -167,6 +178,7 @@ void update_cache(Fixture& fixture, unsigned frame) {
     }
 
     const bool partial = frame == 1;
+
     // The callback runs synchronously between the cache's attachment and copy-source transitions.
     require(
         scene::shadow_depth_pass(
@@ -229,14 +241,18 @@ void prepare_chain(Fixture& fixture, unsigned frame) {
 // Executes the prepared chain before reading any output, including standalone and joined plans.
 std::vector<std::uint8_t> render(Fixture& fixture, unsigned frame) {
     const auto before = vkgl::submission_counters();
+
     require(renderer::run_surface_chain([&fixture, frame] { prepare_chain(fixture, frame); }));
     const auto after = vkgl::submission_counters();
+
     CHECK(
         after.surface_chains - before.surface_chains
         == (renderer::surface_chain_enabled() ? 1u : 0u)
     );
     auto pixels = fixture.read(fixture.combined);
+
     check_composed(pixels, frame);
+
     return pixels;
 }
 
@@ -245,6 +261,7 @@ std::vector<std::uint8_t> render(Fixture& fixture, unsigned frame) {
 // Graph mode must validate attachment imports before allowing a draw callback to execute.
 void test_rejects_invalid_target() {
     bool called = false;
+
     const auto result =
         scene::shadow_depth_pass("invalid", ~0u, scene::ShadowDepthContents::Clear, [&] {
             called = true;
@@ -258,9 +275,11 @@ void test_rejects_incomplete_chain() {
     Fixture fixture;
     renderer::FrameBuffer undefined;
     std::string error;
+
     CHECK(undefined.create_depth(kSize, kSize, error));
     bool published = false;
     const auto before = vkgl::submission_counters();
+
     const auto rejected = renderer::run_surface_chain([&fixture, &undefined, &published] {
         prepare_chain(fixture, 0);
         require(scene::shadow_depth_ready(fixture.atlas.id(), [&published] { published = true; }));
@@ -273,6 +292,7 @@ void test_rejects_incomplete_chain() {
     CHECK(!rejected);
     CHECK(!published);
     const auto after = vkgl::submission_counters();
+
     CHECK(
         after.commands[static_cast<unsigned>(vkgl::Command::Dispatch)]
         == before.commands[static_cast<unsigned>(vkgl::Command::Dispatch)]
@@ -289,7 +309,8 @@ std::array<std::vector<std::uint8_t>, 5> capture_chain() {
 
     // The final frame replaces the allocation rather than only clearing its previous contents.
     for (unsigned frame = 0; frame < frames.size(); ++frame) {
-        // Replacing the image invalidates all old contents even though the cascade size stays fixed.
+        // Replacing the image invalidates all old contents even though the cascade size stays
+        // fixed.
         if (frame == 4) {
             fixture.recreate_cache();
         }
@@ -300,7 +321,8 @@ std::array<std::vector<std::uint8_t>, 5> capture_chain() {
     return frames;
 }
 
-// Repeated graphs retain identical bits through fresh, partial, hit, refresh and recreated cache frames.
+// Repeated graphs retain identical bits through fresh, partial, hit, refresh and recreated cache
+// frames.
 void test_complete_chain() {
     const auto reference = capture_chain();
     const auto graph = capture_chain();
@@ -313,10 +335,26 @@ void test_complete_chain() {
     }
 }
 
+// Returns the depth column `x` of the atlas holds after the two partial passes.
+float partial_pass_depth(int x) {
+    // The first part cleared the left four columns to 0.5.
+    if (x < 4) {
+        return .5f;
+    }
+
+    // The next two kept the first clear's 0.25.
+    if (x < 6) {
+        return .25f;
+    }
+
+    return .75f;
+}
+
 // Two partial phases on one atlas, as a frame that keeps far cascades draws them: each is a render
 // pass of its own that covers only its rectangle, so nothing is loaded and the rest is kept.
 void test_separate_partial_passes() {
     Fixture fixture;
+
     require(
         scene::shadow_depth_pass(
             "test atlas", fixture.atlas.id(), scene::ShadowDepthContents::Clear, [&fixture] {
@@ -327,6 +365,7 @@ void test_separate_partial_passes() {
         )
     );
     const auto before = vkgl::submission_counters();
+
     require(renderer::run_surface_chain([&fixture] {
         // The left columns, then the last two; the two between keep the first clear.
         for (const int part : {0, 1}) {
@@ -348,13 +387,17 @@ void test_separate_partial_passes() {
         }
     }));
     const auto after = vkgl::submission_counters();
+
     CHECK(after.render_passes - before.render_passes == 2);
     CHECK(after.attachment_load_bytes == before.attachment_load_bytes);
     const auto pixels = fixture.read(fixture.atlas.depth_texture());
 
+    // Every row of the atlas.
     for (int y = 0; y < kSize; ++y) {
+        // The first part wrote the left four, the clear kept two, the second part the rest.
         for (int x = 0; x < kSize; ++x) {
-            const float depth = x < 4 ? .5f : x < 6 ? .25f : .75f;
+            const float depth = partial_pass_depth(x);
+
             check_bits(
                 pixels,
                 static_cast<std::size_t>(y * kSize + x) * 4,
@@ -365,7 +408,8 @@ void test_separate_partial_passes() {
 }
 }  // namespace
 
-// Uses a tiny Vulkan context; every expected value comes from binary-exact synthetic depth arithmetic.
+// Uses a tiny Vulkan context; every expected value comes from binary-exact synthetic depth
+// arithmetic.
 int main() {
     // Context and recording errors are reported within this test executable.
     try {

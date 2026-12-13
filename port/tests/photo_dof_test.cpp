@@ -61,6 +61,7 @@ void test_first_frames_run(renderer::FrameBuffer& frame) {
 
 }  // namespace
 
+// Opens a context and a frame with a cleared depth, then runs the blur's frames on it.
 int main() {
     test::GlContext context;
     std::string error;

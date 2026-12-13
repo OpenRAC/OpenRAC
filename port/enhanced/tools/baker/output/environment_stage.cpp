@@ -1036,14 +1036,7 @@ void refresh_level_environment_coverage(
         throw std::runtime_error("coverage refresh requires explicit reflection influence regions");
     }
 
-    scene::LevelData render_level;
-    std::string error;
-
-    // The refresh needs the level.
-    if (!scene::load_level(level, render_level, error)) {
-        throw std::runtime_error(error);
-    }
-
+    const auto render_level = load_bake_scene_level(level);
     const auto activation = load_level_bake_profile(level).activation;
 
     const auto rendered =

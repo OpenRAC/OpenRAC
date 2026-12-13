@@ -34,9 +34,13 @@ constexpr int kFrames = 3;
 
 // One way to open the device: which of the three extensions Config allows.
 struct Allowed {
-    const char* name;  // For the messages.
+    // For the messages.
+    const char* name;
+    // True when Config allows VK_KHR_present_id.
     bool present_id;
+    // True when Config allows VK_KHR_present_wait.
     bool present_wait;
+    // True when Config allows the FIFO latest-ready present mode.
     bool fifo_latest_ready;
 };
 
@@ -53,6 +57,7 @@ constexpr std::array<Allowed, 5> kOpenings = {{
 // time it cannot know; returns false when Vulkan does not open at all.
 bool test_opens_and_presents(const Allowed& allowed) {
     vkgl::Config config;
+
     config.width = kSide;
     config.height = kSide;
     config.present_id = allowed.present_id;
@@ -72,6 +77,7 @@ bool test_opens_and_presents(const Allowed& allowed) {
     for (int frame = 0; frame < kFrames; ++frame) {
         vkgl::present();
         const vkgl::PresentTiming timing = vkgl::present_timing();
+
         CHECK(!timing.supported);
         CHECK(!timing.known);
     }
@@ -81,6 +87,7 @@ bool test_opens_and_presents(const Allowed& allowed) {
     CHECK(vkgl::submission_counters().validation_errors == 0);
     vkgl::close();
     std::printf("%s: opened and presented %d frames\n", allowed.name, kFrames);
+
     return true;
 }
 

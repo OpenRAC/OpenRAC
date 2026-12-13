@@ -1,0 +1,35 @@
+# Enhanced Vulkan and the offline Embree baker: the enhanced preset's
+# build, then the tests without Vulkan and all Vulkan tests on Mesa's software renderer under
+# Xvfb. .crow/scripts/ci.sh enhanced.
+# A plain Ubuntu container per run; every tool comes from pixi (.crow/README.md, Tools).
+labels:
+  platform: linux/amd64
+
+when:
+  - event: push
+    branch: [master, release/dev, queue/develop]
+  - event: manual
+    evaluate: '(STABLE_VERSION ?? "") == "" && (DEV_RELEASE ?? "false") != "true" && (SDK_RELEASE ?? "false") != "true" && ((ONLY ?? "") == "" || CI_WORKFLOW_NAME in split(ONLY, ",") || CI_WORKFLOW_NAME + "/" + (SYSTEM ?? "") + (PART ?? "") in split(ONLY, ","))'
+
+# CMake caches and hostgen output hold absolute paths, so the workspace path never changes.
+workspace:
+  base: /w
+  path: openrac
+
+# Only OpenRAC: the job checks out the decomps itself, shallow and with LF endings.
+clone:
+  - name: clone
+    image: codefloe.com/crow-plugins/clone:1.2.3
+    settings:
+      recursive: false
+      lfs: false
+      # A merge queue batch is compared with develop: up to 10 merges on top of it. Later steps
+      # have no sign-in to fetch more.
+      partial: false
+      depth: 12
+
+steps:
+  - name: enhanced
+    image: ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+    commands:
+      - bash .crow/scripts/ci.sh enhanced

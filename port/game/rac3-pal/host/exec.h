@@ -10,6 +10,7 @@
 
 #include "openrac/guest.h"
 
+/* The two executables of the game, as rac3_exec_program returns them. */
 enum {
     RAC3_EXEC_BOOT = 0,        /* SCES_524.56: the single player game and the main menu */
     RAC3_EXEC_MULTIPLAYER = 1, /* I5BOOTN.ELF: the multiplayer game (mp/hostgen.json) */
@@ -17,6 +18,7 @@ enum {
 
 /* The executable running. */
 int rac3_exec_program(void);
+/* Records which executable runs, as rac3_exec_program then returns. */
 void rac3_exec_set_program(int program);
 /* Where LoadExecPS2 goes back to (func_0013ADA8's setjmp), armed by asking for it. */
 jmp_buf* rac3_exec_jump(void);

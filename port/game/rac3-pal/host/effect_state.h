@@ -31,11 +31,13 @@ extern "C" {
  * colour: no native write mask says that. */
 #define RAC3_EFFECT_WRITES_PARTIAL 0xFFu
 
+/* The GS registers the capture has seen the game set in the open DrawFrame, as native values. */
 typedef struct rac3_effect_state {
     /* The address of the list pointer the open DrawFrame appends through (0: none open), and where
      * in the list the last set the capture saw ends. */
     uint32_t list;
     uint32_t end;
+    /* The RAC3_EFFECT_* bits of the registers set since the last append the capture did not see. */
     uint32_t known;
     /* TEST_1: the alpha test, its reference and what a failing pixel writes, in openrac_material's
      * terms; 1 when the destination alpha test is on (no native form); the depth test. */
@@ -64,6 +66,7 @@ typedef struct rac3_effect_state {
 
 /* What a DrawWorldQuad record owns: its CLAMP_1, TEX0_1, TEX1_1 and ALPHA_1 (+0x70 to +0x88). */
 typedef struct rac3_quad_words {
+    /* The record's four register words, in the order they sit in it. */
     uint64_t clamp, tex0, tex1, alpha;
 } rac3_quad_words;
 
@@ -108,7 +111,7 @@ void rac3_effect_state_advance(
 
 /*
  * The material of a world strip the strip routine would draw now, from the registers the caller set
- * just before it: TEST_1, ALPHA_1, CLAMP_1, TEX0_1 and TEX1_1 must all be known with nothing
+ * right before it: TEST_1, ALPHA_1, CLAMP_1, TEX0_1 and TEX1_1 must all be known with nothing
  * appended since (`at` is the list pointer's word and must be where the last append ended). The
  * strip is blended (the routine's GIF tag has ABE and FGE on). `texture` gets TEX0_1's handle.
  * Depth is written only by the place in the list (OPENRAC_STRIP_CHAIN_DEPTH): `out->flags` has
@@ -121,7 +124,7 @@ int rac3_effect_strip_material(
 
 /*
  * The blend of a flat box the 2D layer draws now through `list` (the word at `list` reads `at`),
- * from the ALPHA_1 its caller set just before with nothing appended since: OPENRAC_BLEND_ADD
+ * from the ALPHA_1 its caller set right before with nothing appended since: OPENRAC_BLEND_ADD
  * ((Cs - 0) As + Cd: the Nitro blast's flash), OPENRAC_BLEND_SUBTRACT or OPENRAC_BLEND_MULTIPLY.
  * -1 when ALPHA_1 is not known there, mixes by the source's alpha (the 2D layer's own blend) or has
  * no such form, or a known FRAME_1 or FBA_1 changes what is written.

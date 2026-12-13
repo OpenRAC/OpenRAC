@@ -122,7 +122,7 @@ says `deprecated:<new member>`.
 - C++ wrapper: `sdk/tests/mod_hpp_test.cpp`. Also test `has_<name>()` with a
   shorter table, as an older port gives.
 - Luau name: `port/tests/mod_scripts_test.cpp`.
-- SDK checks (run by CI in `sdk.yml`): `python3 -m unittest discover -s
+- SDK checks (run by CI in `.crow/sdk.yaml`): `python3 -m unittest discover -s
   sdk/tools`, `gen_api_lock.py --check`, `gen_reference.py --check` and
   `bump_api.py --check`.
 

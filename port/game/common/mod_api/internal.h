@@ -236,7 +236,7 @@ struct Prop {
     bool was_placed = false;
     // The joint matrices prop_set_skin gave it (interface 1.33), none for a prop drawn in its bind
     // pose. Never changed once set, only replaced: the front end holds it while it draws.
-    std::shared_ptr<const std::vector<std::array<float, 16>>> skin;
+    std::shared_ptr<const std::vector<std::array<float, 16>>> skin{};
     int animation = -1;  // prop_animate's: its .glb's animation, the time into it, looped
     float seconds = 0.0f;
     bool loop = false;
@@ -952,5 +952,9 @@ int api_service_find(
 );
 
 int api_play_card(openrac_mod* mod, const char* key, const openrac_card* card);
+// The mods' texts (interface 1.43, visuals.cpp): forgets the table of `mod` (nullptr: every mod's).
+void drop_texts(const openrac_mod* mod);
+
+int api_text_table(openrac_mod* mod, const openrac_text* texts, int count);
 
 }  // namespace openrac::mods::detail

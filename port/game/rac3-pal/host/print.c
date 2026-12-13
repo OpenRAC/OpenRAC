@@ -33,6 +33,7 @@ int func_0011B2E8(gaddr buffer, gaddr format, ...) {
     va_start(args, format);
     n = openrac_guest_vsprintf(buffer, (const char*)G(format), args);
     va_end(args);
+
     return n;
 }
 
@@ -44,6 +45,7 @@ int func_0011AF48(gaddr format, ...) {
     va_start(args, format);
     n = openrac_guest_vprint((const char*)G(format), args);
     va_end(args);
+
     return n;
 }
 
@@ -61,5 +63,6 @@ int func_001216C8(gaddr out, int ctx, gaddr count, gaddr format, ...) {
     va_end(args);
     n = func_00120908(out, ctx, GREF(int32_t, count), format, area);
     GREF(int32_t, count) -= n;
+
     return n;
 }

@@ -570,15 +570,33 @@ int openrac_lib_sceSifCallRpc(
         return -1;
     }
 
-    /* The stash: function 2 says where it is in the IOP's memory and how long;
-     * function 1 copies from the address sent into the receive buffer. */
+    /* The stash: function 2 says where it is in the IOP's memory and how long,
+     * then where the held weapons' sound banks go; function 1 copies from the
+     * address sent into the receive buffer. */
     if (server_of(client) == 0x11) {
         const uint32_t base = 0x00080000u, bytes = 0x00170000u;
+        /* The weapons' sound banks: Going Commando's and Up Your Arsenal's
+         * three weapon slots, 0xC800 bytes each, which the game sends with
+         * sceSifSetDma and loads with snd_BankLoadFromIOP (rac3 0x0039A798,
+         * 0x0042D110; rac2 g_sound_bank_buffer). Their third word: the games
+         * keep it, Ratchet & Clank reads two. Below the stash, apart from it
+         * (assumed). Unanswered it was what the stack held, 0 in the runs
+         * seen: the first slot's bank then sat at IOP address 0, which
+         * snd_BankLoadFromIOP takes for no bank (lib/snd.c), and the weapon
+         * in that slot played nothing; another value would have put the
+         * banks in the stash or past the IOP's memory. */
+        const uint32_t weapon_banks = 0x00058000u, unused = 0;
 
         /* Function 2 answers where the stash lies in the IOP's memory (assumed). */
         if (number == 2 && rsize >= 8) {
             memcpy(G(receive), &base, 4);
             memcpy(G(receive + 4u), &bytes, 4);
+
+            /* The weapons' banks, then a word no game reads, when the buffer has them. */
+            if (rsize >= 16) {
+                memcpy(G(receive + 8u), &weapon_banks, 4);
+                memcpy(G(receive + 12u), &unused, 4);
+            }
         } else if (number == 1 && rsize > 0) {
             uint32_t from;
             memcpy(&from, G(send), 4);

@@ -60,4 +60,8 @@ Current numbers for every version are in [progress/](../progress/README.md).
    `shallow = true` and `ignore = dirty` in `.gitmodules` like the others, and its record in
    game.json's top-level `"decomp"` (`dir`, `name`, `repo`, `branch`, `license`, `commit`,
    `date`, `imported`).
-3. Run `python3 tools/openrac.py tables` and commit, as `feat(<game>/<version>): ...`.
+3. Once its port plays from an installed launcher, name the systems whose installers carry it:
+   `"ship": ["windows", "linux", "macos", "android"]` (`python3 tools/openrac.py shipped SYSTEM`
+   lists them; CI's `launcher.yml`, `tools/bundle_standalone.py` and `tools/build_android.py`
+   build from that list).
+4. Run `python3 tools/openrac.py tables` and commit, as `feat(<game>/<version>): ...`.

@@ -53,6 +53,7 @@ struct HeroShadowRig {
         game->hero_shadow_casters(rig.addresses.data(), HeroShadowRig::kCapacity),
         HeroShadowRig::kCapacity
     );
+
     return rig;
 }
 
