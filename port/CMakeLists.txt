@@ -349,7 +349,7 @@ openrac_add_test(custom_map_fields
 openrac_add_test(control_protocol
   SOURCES tests/control_protocol_test.cpp tests/control_protocol_stubs/game.c
           game/common/program/control.cpp
-  INCLUDES . game/common game/common/include runtime/include)
+  INCLUDES . game/common game/common/include runtime/include LIBS Threads::Threads)
 # The game program's command line (game/common/program/options.h).
 openrac_add_test(program_options
   SOURCES tests/program_options_test.cpp tests/program_options_stubs/game.c

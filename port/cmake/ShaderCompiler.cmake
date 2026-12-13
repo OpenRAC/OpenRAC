@@ -16,12 +16,22 @@ else()
 endif()
 option(OPENRAC_SHADER_OPTIMIZE "Run the SPIR-V performance passes on Vulkan shaders" ${shader_optimize_default})
 
+# The *shader* files of every folder but build/ and tests/. A glob over the whole port also walks
+# the build folders and finds the headers written below, so each new build configured twice.
+file(GLOB shader_roots LIST_DIRECTORIES true "${PROJECT_SOURCE_DIR}/*")
+list(FILTER shader_roots EXCLUDE REGEX "/(build|tests)$")
+set(shader_patterns "")
+foreach(root IN LISTS shader_roots)
+  if(IS_DIRECTORY "${root}")
+    list(APPEND shader_patterns "${root}/*shader*.h" "${root}/*shader*.cpp")
+  endif()
+endforeach()
 file(GLOB_RECURSE shader_inputs CONFIGURE_DEPENDS
   "${PROJECT_SOURCE_DIR}/renderer/*.vert" "${PROJECT_SOURCE_DIR}/renderer/*.frag"
   "${PROJECT_SOURCE_DIR}/renderer/*.comp" "${PROJECT_SOURCE_DIR}/renderer/*.glsl"
   "${PROJECT_SOURCE_DIR}/enhanced/*.vert" "${PROJECT_SOURCE_DIR}/enhanced/*.frag"
   "${PROJECT_SOURCE_DIR}/enhanced/*.comp" "${PROJECT_SOURCE_DIR}/enhanced/*.glsl"
-  "${PROJECT_SOURCE_DIR}/*shader*.h" "${PROJECT_SOURCE_DIR}/*shader*.cpp")
+  ${shader_patterns})
 file(GLOB_RECURSE shader_assembly_inputs CONFIGURE_DEPENDS
   "${PROJECT_SOURCE_DIR}/renderer/*.cpp" "${PROJECT_SOURCE_DIR}/renderer/*.h" "${PROJECT_SOURCE_DIR}/renderer/*.inc"
   "${PROJECT_SOURCE_DIR}/scene/*.cpp" "${PROJECT_SOURCE_DIR}/scene/*.h"

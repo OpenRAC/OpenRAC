@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 the OpenRAC contributors
-"""tar_cache.py against a small GET/PUT server: what is restored, what is saved, what is skipped."""
+"""tar_cache.py against a small GET/PUT server and a folder: what is restored, saved and skipped."""
 
 import argparse
 import contextlib
@@ -10,6 +10,7 @@ from pathlib import Path
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
@@ -80,10 +81,11 @@ class TestTarCache(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def restore(self, url=None):
+    def restore(self, url=None, zones=tar_cache.ZONES):
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-            tar_cache.restore(argparse.Namespace(url=url or self.store.url, part="rac3-pal", preset="release"))
+            tar_cache.restore(argparse.Namespace(url=url or self.store.url, part="rac3-pal", preset="release",
+                                                 zones=zones))
         return out.getvalue()
 
     def save(self):
@@ -133,6 +135,33 @@ class TestTarCache(unittest.TestCase):
         build_tree(".")
         self.save()
         self.assertEqual(self.store.puts, [])
+
+    def test_a_folder_keeps_only_the_zones_asked_for(self):
+        folder = Path(self.dir.name) / "tars"
+        self.assertNotIn("=hit", self.restore(str(folder), ("sources",)))
+        build_tree(".")
+        self.save()
+        self.assertEqual(sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()),
+                         ["sources/sources-v1-x"])
+
+        os.chdir(tempfile.mkdtemp(dir=self.dir.name))
+        self.assertEqual(self.restore(str(folder), ("sources",)).strip(), "sources=hit")
+        self.assertEqual(Path("port/build/release/_deps/sdl3-src/CMakeLists.txt").read_text(), "sdl")
+
+    def test_a_save_in_a_folder_removes_only_long_unused_tars(self):
+        folder = Path(self.dir.name) / "tars"
+        (folder / "sources").mkdir(parents=True)
+        old, recent = folder / "sources/sources-v1-old", folder / "sources/sources-v1-recent"
+        old.write_text("old")
+        recent.write_text("recent")
+        weeks_ago = time.time() - (tar_cache.UNUSED_DAYS + 1) * 86400
+        os.utime(old, (weeks_ago, weeks_ago))
+        self.restore(str(folder), ("sources",))
+        build_tree(".")
+        self.save()
+        self.assertFalse(old.exists())
+        self.assertTrue(recent.exists())
+        self.assertTrue((folder / "sources/sources-v1-x").exists())
 
 
 if __name__ == "__main__":

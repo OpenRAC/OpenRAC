@@ -3,16 +3,19 @@
 # Copyright (c) 2026 the OpenRAC contributors
 """
 The port's build preparation kept as tars on an HTTP server, for CI in throwaway VMs (Crow's
-Windows check, .crow/scripts/ci.sh port-windows), under keys from tools/ci_cache.py:
+Windows check, .crow/scripts/ci.sh port-windows), or in a folder on an agent that keeps one (the
+Linux checks keep the sources there), under keys from tools/ci_cache.py:
 
   sources  the pinned dependency sources (port/build/<preset>/_deps/*-src)
   prep     CMake's configure results (CMakeCache.txt, CMakeFiles/<version>)
   hostgen  hostgen's output (games/*/gen); hostgen redoes only a game whose inputs changed
 
-  python tools/tar_cache.py restore URL PART [--preset release]
+  python tools/tar_cache.py restore URL PART [--preset release] [--zones sources,prep,hostgen]
   python tools/tar_cache.py save [--force]
 
 URL is the server's base: GET URL/<zone>/<name> gives the latest copy (404: none), PUT stores one.
+A URL without "://" is a folder: URL/<zone>/<name> is the file, and a save there also removes that
+zone's tars unused for two weeks.
 restore prints `sources=hit` when the sources came back (build_port.py then skips their download)
 and remembers what it found in .crow-out/tar-cache.json. save, after a passing build and tests,
 uploads what was missing or changed. A cache that fails is skipped: it never fails a build. Only
@@ -24,6 +27,7 @@ import argparse
 import glob
 import hashlib
 import json
+import os
 from pathlib import Path
 import platform
 import re
@@ -32,6 +36,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.error
 import urllib.request
 
@@ -40,6 +45,9 @@ import ci_cache  # noqa: E402
 
 STATE = Path(".crow-out/tar-cache.json")
 NAME = re.compile(r"^[A-Za-z0-9._-]+$")
+ZONES = ("sources", "prep", "hostgen")
+# A folder's tars unused this long go at the next save there.
+UNUSED_DAYS = 14
 # What decides each cache's contents (port-build-cache's hashFiles lists).
 SOURCE_INPUTS = ["port/cmake/Android.cmake", "port/cmake/ArmAsr.cmake", "port/cmake/BakeLz4.cmake",
                  "port/cmake/Compressonator.cmake", "port/cmake/Dependencies.cmake", "port/cmake/Fsr3.cmake",
@@ -83,13 +91,15 @@ def hostgen_state(preset):
     return hashlib.sha256(b"".join(p.as_posix().encode() + p.read_bytes() for p in found)).hexdigest()
 
 
-def keys(part, preset):
+def keys(part, preset, zones=ZONES):
     system = f"{platform.system()}-{platform.machine()}".lower()
-    found = {"sources": f"sources-v1-{preset}-{system}-{files_digest(SOURCE_INPUTS)}"}
-    prep = identity(ci_cache.installed_identity)
+    found = {}
+    if "sources" in zones:
+        found["sources"] = f"sources-v1-{preset}-{system}-{files_digest(SOURCE_INPUTS)}"
+    prep = identity(ci_cache.installed_identity) if "prep" in zones else None
     if prep:
         found["prep"] = f"prep-v1-{part}-{preset}-{prep}-{files_digest(PREP_INPUTS)}"
-    hostgen = identity(ci_cache.hostgen_identity)
+    hostgen = identity(ci_cache.hostgen_identity) if "hostgen" in zones else None
     if hostgen:
         found["hostgen"] = f"hostgen-v1-{part}-{preset}-{hostgen}"
     for name in found.values():
@@ -101,21 +111,73 @@ def url_of(base, zone, name):
     return f"{base.rstrip('/')}/{zone}/{name}"
 
 
+def folder_of(base):
+    """The folder a URL names, or None for a server."""
+    return None if "://" in base else Path(base)
+
+
+def fetch(base, zone, name, stream):
+    """Copies a tar into stream; False when there is none."""
+    folder = folder_of(base)
+    if folder:
+        try:
+            source = (folder / zone / name).open("rb")
+        except FileNotFoundError:
+            return False
+        with source:
+            shutil.copyfileobj(source, stream, 1 << 20)
+        # Marks it used, for the cleanup in store().
+        os.utime(folder / zone / name)
+        return True
+    try:
+        with urllib.request.urlopen(url_of(base, zone, name), timeout=60) as answer:
+            shutil.copyfileobj(answer, stream, 1 << 20)
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return False
+        raise
+    return True
+
+
+def store(base, zone, name, archive):
+    folder = folder_of(base)
+    if folder:
+        target = folder / zone / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        # Another job may save the same tar at the same time: each writes its own file first.
+        part = target.with_name(f".{name}.{os.getpid()}")
+        shutil.copyfile(archive, part)
+        os.replace(part, target)
+        for old in target.parent.iterdir():
+            if old != target and time.time() - old.stat().st_mtime > UNUSED_DAYS * 86400:
+                old.unlink(missing_ok=True)
+        return
+    with archive.open("rb") as data:
+        request = urllib.request.Request(url_of(base, zone, name), method="PUT", data=data,
+                                         headers={"Content-Length": str(archive.stat().st_size),
+                                                  "Content-Type": "application/octet-stream"})
+        with urllib.request.urlopen(request, timeout=1800):
+            pass
+
+
 def restore(args):
-    state = {"url": args.url, "preset": args.preset, "keys": keys(args.part, args.preset), "hits": {}}
+    zones = getattr(args, "zones", ZONES)
+    found = keys(args.part, args.preset, zones)
+    state = {"url": args.url, "preset": args.preset, "hits": {},
+             "keys": {zone: name for zone, name in found.items() if zone in zones}}
     for zone, name in state["keys"].items():
         try:
-            with urllib.request.urlopen(url_of(args.url, zone, name), timeout=60) as answer, \
-                    tempfile.TemporaryFile() as stream:
-                while chunk := answer.read(1 << 20):
-                    stream.write(chunk)
+            with tempfile.TemporaryFile() as stream:
+                if not fetch(args.url, zone, name, stream):
+                    print(f"tar cache: {zone} missing", file=sys.stderr)
+                    continue
                 stream.seek(0)
                 with tarfile.open(fileobj=stream, mode="r:*") as tar:
                     tar.extractall(".", filter="data")
             state["hits"][zone] = True
             print(f"{zone}=hit")
         except urllib.error.HTTPError as error:
-            print(f"tar cache: {zone} {'missing' if error.code == 404 else f'HTTP {error.code}'}", file=sys.stderr)
+            print(f"tar cache: {zone} HTTP {error.code}", file=sys.stderr)
         except (OSError, tarfile.TarError, ValueError, TypeError) as error:
             print(f"tar cache: {zone} not restored ({error})", file=sys.stderr)
             # Half a cache is worse than none: the build makes it all again.
@@ -148,18 +210,11 @@ def save(args):
             with tarfile.open(archive, "w:gz", compresslevel=1) as tar:
                 for path in found:
                     tar.add(path.as_posix())
-            request = urllib.request.Request(url_of(state["url"], zone, name), method="PUT",
-                                             data=archive.open("rb"),
-                                             headers={"Content-Length": str(archive.stat().st_size),
-                                                      "Content-Type": "application/octet-stream"})
             try:
-                with urllib.request.urlopen(request, timeout=1800):
-                    pass
+                store(state["url"], zone, name, archive)
                 print(f"tar cache: saved {zone} ({archive.stat().st_size >> 20} MB)")
             except (OSError, urllib.error.HTTPError) as error:
                 print(f"tar cache: {zone} not saved ({error})", file=sys.stderr)
-            finally:
-                request.data.close()
     return 0
 
 
@@ -170,6 +225,8 @@ def main():
     p.add_argument("url")
     p.add_argument("part")
     p.add_argument("--preset", default="release")
+    p.add_argument("--zones", type=lambda text: tuple(text.split(",")), default=ZONES,
+                   help="the zones to restore, comma separated (default: all)")
     p = commands.add_parser("save")
     p.add_argument("--force", action="store_true")
     args = parser.parse_args()

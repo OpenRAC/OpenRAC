@@ -157,12 +157,37 @@ setup_launcher() {
     rustc --version
 }
 
+# Runs cargo "$@". The agent's cargo home is only a cache, shared by the jobs on it, and its
+# unpacked sources once missed files in several crates. A failure that names a file of a crate
+# there, or a crate's failed build script, must not fail the job: that crate's folder goes (with cargo's .cargo-ok mark in it), cargo
+# unpacks it again from its download and runs again, until no damaged crate is left.
+cargo_cached() {
+    local log=$out/cargo.log src=$CARGO_HOME/registry/src crate found tried=" "
+    while true; do
+        if cargo "$@" 2>&1 | tee "$log"; then return 0; fi
+        found=false
+        # <index>/<crate-version> of every file named under the unpacked sources, and of every
+        # crate whose build script failed (it may read a file of its own that is gone).
+        for crate in $( {
+            grep -o "$src/[^/]*/[^/]*/" -- "$log" | sed "s|^$src/||; s|/\$||"
+            sed -n 's/.*failed to run custom build command for `\([^ ]*\) v\([^`]*\)`.*/\1-\2/p' "$log" \
+                | while read -r name; do (cd "$src" && ls -d -- */"$name" 2> /dev/null); done
+        } | sort -u); do
+            [[ $tried == *" $crate "* ]] && continue
+            say "unpacking $crate again: its sources in the cargo cache are damaged"
+            rm -rf "${src:?}/$crate"
+            tried="$tried$crate "
+            found=true
+        done
+        [ "$found" = true ] || return 1
+    done
+}
+
 setup_ccache() {
     command -v ccache > /dev/null || return 0
     use_ccache "${1:-1G}"
     remember CMAKE_C_COMPILER_LAUNCHER ccache
     remember CMAKE_CXX_COMPILER_LAUNCHER ccache
-    ccache -z > /dev/null
 }
 
 # Mesa's shader cache in the cache folder. Mesa keys its entries on CPU features it tracks only in
@@ -180,8 +205,27 @@ setup_mesa_cache() {
     remember MESA_SHADER_CACHE_MAX_SIZE 1G
 }
 
+# The pinned dependency sources of preset $1's build folder from the agent's cache folder
+# (tools/tar_cache.py), so that CMake does not download them again. Only where the agent keeps a
+# cache folder; VMs get theirs from the runner's server (port-windows).
+restore_dependency_sources() {
+    [ "$host_cache" = true ] || return 0
+    python3 tools/tar_cache.py restore "$cache/tars" "${part:-$job}" --preset "$1" --zones sources \
+        > "$out/tar-cache.txt" 2> /dev/null || true
+    if grep -q '^sources=hit' "$out/tar-cache.txt"; then
+        export OPENRAC_CI_DEPENDENCY_SOURCES=1
+        echo "dependency sources from $cache/tars"
+    fi
+}
+
+# Keeps the sources a configure downloaded, when restore_dependency_sources found none.
+save_dependency_sources() {
+    [ -e "$out/tar-cache.json" ] || return 0
+    python3 tools/tar_cache.py save || true
+}
+
 ccache_report() {
-    if command -v ccache > /dev/null; then ccache -s | head -20; fi
+    if command -v ccache > /dev/null; then ccache --show-log-stats; fi
 }
 
 # --- the jobs ---
@@ -324,11 +368,11 @@ job_launcher() {
     setup_launcher clippy
     cd launcher
     say "Rust tests (the logic, and actions.json against the checkout)"
-    cargo test -p openrac-launcher-core
+    cargo_cached test -p openrac-launcher-core
     say "Rust lints (the whole app)"
     yarn install --immutable
     yarn build
-    cargo clippy --workspace --all-targets -- -D warnings
+    cargo_cached clippy --workspace --all-targets -- -D warnings
 }
 
 # The launcher's pages, once: Vitest, then the Android layout in a headless Chromium.
@@ -407,8 +451,10 @@ job_port_linux() {
         return
     fi
     export OPENRAC_HOSTGEN_NO_DISC=1
+    restore_dependency_sources release
     # shellcheck disable=SC2119 # without a disc: no extra CMake arguments
     port_linux_part
+    save_dependency_sources
 }
 
 # The port's part $part: "common" or one game program. Extra arguments go to CMake's configure.
@@ -417,7 +463,8 @@ port_linux_part() {
     export OPENRAC_BUILD_JOBS=all
     if [ "$part" = common ]; then
         say "hostgen and build cache regressions"
-        python3 -m unittest discover -b -s port/tools/hostgen -v
+        # Most of hostgen's tests wait for Clang: one at a time they take minutes.
+        python3 tools/parallel_unittest.py -s port/tools/hostgen
         python3 -m unittest discover -b -s tools -p test_ci_cache.py -v
         python3 -m unittest discover -b -s tools -p test_hostgen_cache.py -v
     fi
@@ -477,21 +524,29 @@ PY
     local embree
     embree=$(cat "$out/embree-dir")
     say "Build enhanced lighting and baker"
+    restore_dependency_sources enhanced
     (cd port && cmake --preset enhanced -DOPENRAC_PORT_GAMES=OFF -DOPENRAC_PROBE_BAKER=ON -Dembree_DIR="$embree" \
         -DOPENRAC_LIGHT_AUTHORING=ON -DOPENRAC_RENDER_EQUIVALENCE_FOUR_SHARDS=ON \
         -DOPENRAC_VULKAN_TEST_SEED_CACHE=ON && cmake --build --preset enhanced)
+    save_dependency_sources
     say "The tests"
     export SDL_VIDEO_DRIVER=x11 LIBGL_ALWAYS_SOFTWARE=1 GALLIVM_PERF=nopt
     python3 tools/ci_port_tests.py port/build/enhanced plan
     # Both groups, even after the first fails, so that one run shows every failure.
     local failed="" group
     virtual_screen
+    mesa_gles
     for group in host vulkan; do
         say "$group"
         python3 tools/ci_port_tests.py port/build/enhanced "$group" || failed="$failed $group"
     done
     ccache_report
-    [ -z "$failed" ] || { echo "failed test groups:$failed" >&2; exit 1; }
+    [ -z "$failed" ] || {
+        # What the virtual screen said, in case a test could not reach it.
+        [ ! -s "$out/xvfb.log" ] || { echo "Xvfb's log:" >&2; tail -n 50 "$out/xvfb.log" >&2; }
+        echo "failed test groups:$failed" >&2
+        exit 1
+    }
 }
 
 # The port on Windows, as the launcher builds it (tools/build_port.py: Visual Studio's C++

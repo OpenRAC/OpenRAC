@@ -75,6 +75,8 @@ libgl-devel = "*"
 libegl-devel = "*"
 # The tests: Mesa's software OpenGL and Vulkan (lavapipe), the validation layers, a virtual screen.
 mesalib = "*"
+# OpenGL ES's library for the *_es tests; Ubuntu's Mesa EGL serves it (lib.sh, mesa_gles).
+libgles = "*"
 libvulkan-loader = "*"
 vulkan-validation-layers = "*"
 xorg-xvfb-server = "*"
