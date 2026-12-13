@@ -59,6 +59,7 @@ def flat_share(image: Image.Image) -> float:
 
 
 def brightness(image: Image.Image) -> float:
+    """The mean of a picture's red, green and blue, 0 to 255."""
     return sum(ImageStat.Stat(image.convert("RGB")).mean) / 3.0
 
 
@@ -80,6 +81,8 @@ def check(shots: dict[int, Path]) -> list[str]:
 
 
 def run(exe: Path, data: Path, levels: Path, out: Path, timeout: float) -> dict[int, Path]:
+    """Play the level hidden with a shot every frame and return the shots taken in the window, by
+    frame."""
     shots = out / "shots"
     shots.mkdir(parents=True, exist_ok=True)
     for old in shots.glob("*.png"):
@@ -105,6 +108,7 @@ def run(exe: Path, data: Path, levels: Path, out: Path, timeout: float) -> dict[
 
 
 def main() -> int:
+    """Play, check the pictures, print each problem and return 1 when there is one."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--exe", type=Path, required=True)
     p.add_argument("--data", type=Path, required=True)

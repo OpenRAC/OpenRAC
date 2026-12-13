@@ -63,6 +63,7 @@ SHARED_SUFFIXES = ("game",)  # a wrap's own body: the same program as the plain 
 
 
 def strip_comments(text: str) -> str:
+    """C text with its comments taken out, its line count kept."""
     text = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.S)
     return re.sub(r"//[^\n]*", "", text)
 
@@ -330,6 +331,7 @@ def leave_out_absent(value, names: Names, report: dict, where: str = ""):
 
 
 def one_name(text: str) -> bool:
+    """Whether TEXT is one name or alias and nothing else."""
     return bool(NAME.fullmatch(text) or ALIAS.fullmatch(text))
 
 
@@ -345,6 +347,8 @@ def rename_json(value, names: Names):
 
 
 def merge(base: dict, over: dict) -> dict:
+    """BASE with OVER applied: None removes a key, dicts merge unless "replace", notes are left
+    out."""
     out = dict(base)
     for k, v in over.items():
         if k.startswith("about") or k.endswith("_why"):
@@ -379,10 +383,13 @@ def write_copy_tables(source: Path) -> None:
 
 
 def host_files() -> list[Path]:
+    """The primary's host C files and profile.cpp."""
     return sorted([*(PRIMARY / "host").glob("*.c"), *(PRIMARY / "host").glob("*.h"), PRIMARY / "profile.cpp"])
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Carry rac3-pal's tables to rac3-ntsc (or with --check, compare them) and return the exit
+    code."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--source", type=Path, default=PORT.parent / "games/rac3/decomp",
                     help="rac3-decomp (default: games/rac3/decomp)")

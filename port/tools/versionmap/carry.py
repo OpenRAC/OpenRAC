@@ -100,6 +100,8 @@ def cname(symbol: str) -> str:
 
 
 class Carrier:
+    """Carries the source version's names to the target's, through a versionmap map and the target's
+    generated program."""
     def __init__(self, map_path: Path, gen: Path, source: Path | None = None, places: Path | None = None,
                  splits: Path | None = None):
         self.map, self.target = Map(map_path), Target(gen)
@@ -128,6 +130,7 @@ class Carrier:
 
 
 def cmd_names(c: Carrier, args) -> int:
+    """The "names" command: print each name with the target's symbol and its kind."""
     for name in args.names:
         there, kind = c.symbol(name)
         print(f"{name}\t{there or '-'}\t{kind}")
@@ -135,6 +138,8 @@ def cmd_names(c: Carrier, args) -> int:
 
 
 def cmd_table(c: Carrier, args) -> int:
+    """The "table" command: print the table with its first column carried; rows that cannot be carried
+    are left out."""
     for line in Path(args.table).read_text().splitlines():
         cols = line.split("\t")
         if line.startswith("#") or not line.strip():
@@ -226,6 +231,7 @@ def carry_c(c: Carrier, text: str, low: int, high: int, keep_spelling: bool,
 
 
 def cmd_c(c: Carrier, args) -> int:
+    """The "c" command: print the C file carried to the target, with its notes on stderr."""
     text, notes = carry_c(c, Path(args.file).read_text(), int(args.data_low, 16), int(args.data_high, 16),
                           args.keep_spelling, args.program)
     sys.stdout.write(text)
@@ -235,6 +241,7 @@ def cmd_c(c: Carrier, args) -> int:
 
 
 def main() -> int:
+    """Parse the command line, run its command and return the exit code."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("names", "table", "c"):

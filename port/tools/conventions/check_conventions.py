@@ -828,6 +828,7 @@ def run(
 
 
 def main(argv=None):
+    """Run the checks the command line asks for and return the exit code."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0].strip())
     parser.add_argument("--since", metavar="REF", help="apply the new-code rules to files added since REF")
     parser.add_argument("--touched", action="store_true", help="report formatting on lines changed since REF")

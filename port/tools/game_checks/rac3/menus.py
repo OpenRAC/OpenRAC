@@ -79,6 +79,8 @@ class Step:
 
 @dataclass
 class Route:
+    """A run of the game from boot: its steps, the frames to the main menu and whether a card is
+    in."""
     name: str
     steps: list[Step]
     boot_wait: int = 420   # frames to the main menu (it shows at about 330)
@@ -92,6 +94,7 @@ LEVEL_LOAD = ("feat/rac3-programs: the boot program's level load faults (a store
 # The main menu's rows top to bottom: LOAD GAME, NEW GAME, MULTIPLAYER, MULTIPLAYER TUTORIAL,
 # OPTIONS. Each route starts from the boot screens.
 def routes(version: str = "pal") -> list[Route]:
+    """Every route through the menus, for VERSION (pal or ntsc)."""
     main = Step("main menu", None, 1, expect=["NEW GAME", "OPTIONS"], changes=False)
     # NTSC-U's Options page has a PROGRESSIVE SCAN row after the 16:9 one (VIDEO here): one row
     # more to SUBTITLES, SOUND and LANGUAGE.
@@ -223,6 +226,8 @@ def transitions(path: Path) -> list[str]:
 
 
 def read_log(path: Path) -> dict[int, dict]:
+    """The menu log (OPENRAC_RAC3_MENU_LOG) by frame: its state fields and the texts with their
+    places."""
     out: dict[int, dict] = {}
     if not path.exists():
         return out
@@ -279,6 +284,7 @@ def press_spec(route: Route) -> tuple[str, list[tuple[Step, int, int]]]:
 
 
 def nearest_shot(shots: Path, frame: int) -> Path | None:
+    """The shot taken at FRAME or the last one before it, or None."""
     best = None
     for f in range(frame, frame - 2 * SHOT_EVERY, -1):
         p = shots / f"shot{f}.png"
@@ -288,10 +294,13 @@ def nearest_shot(shots: Path, frame: int) -> Path | None:
 
 
 def image_hash(p: Path | None) -> str | None:
+    """The SHA-1 of a picture file, or None when there is none."""
     return hashlib.sha1(p.read_bytes()).hexdigest() if p and p.exists() else None
 
 
 def run_route(route: Route, exe: Path, data: Path, out: Path, timeout: float) -> dict:
+    """Play one route hidden, check each step and return the route's result with one entry per
+    step."""
     rdir = out / route.name
     if rdir.exists():
         shutil.rmtree(rdir)
@@ -368,6 +377,8 @@ def run_route(route: Route, exe: Path, data: Path, out: Path, timeout: float) ->
 
 
 def result(s: dict) -> str:
+    """One step's verdict as text: "ok", or "FAIL" with its problems (and whether they are
+    known)."""
     if not s["problems"]:
         return "ok"
     known = f" (known, {s['known']})" if s["known"] else ""
@@ -393,6 +404,8 @@ def report(results: list[dict], out: Path) -> bool:
 
 
 def main() -> int:
+    """Run the routes, write and print report.md, and return 1 when a step has a problem not
+    known."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--exe", type=Path, required=True)
     ap.add_argument("--version", choices=sorted(TICKS), default="pal",

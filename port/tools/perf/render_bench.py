@@ -353,6 +353,8 @@ def compare_files(before_path, after_path):
 
 
 def main(argv=None):
+    """Run the matrix, or compare saved results, as the command line asks, and return the exit
+    code."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--bench", type=Path, default=DEFAULT_BENCH, help="openrac_render_bench")
     parser.add_argument("--synthetic", action="store_true", help="the synthetic scene (default)")
