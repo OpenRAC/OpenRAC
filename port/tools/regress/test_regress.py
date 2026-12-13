@@ -26,6 +26,11 @@ import runner
 import regress
 import survey
 
+try:
+    import PIL
+except ImportError:  # pragma: no cover
+    PIL = None
+
 
 def tick(f, c, **kw):
     t = {"f": f, "c": c, "lv": 1, "m": 0, "cam": [1.0, 2.0, 3.0], "fw": [1.0, 0.0, 0.0],
@@ -512,6 +517,7 @@ class Survey(unittest.TestCase):
         high = [(10.0 + i, 11.0, 20.0) for i in range(4)]
         self.assertEqual(sorted(p[2] for p in survey.places(low + high + [(30.0, 30.0, 9.0)], 5)), [1.0, 21.0])
 
+    @unittest.skipIf(PIL is None, "needs Pillow")
     def test_the_mask_keeps_the_pass_and_leaves_out_what_moves(self):
         from PIL import Image
 
