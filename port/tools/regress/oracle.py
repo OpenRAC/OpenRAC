@@ -11,6 +11,9 @@ the port drew, where only the model drew, and how far the colours differ where b
 
 The model draws on a 512-wide PS2 grid (NTSC rac1: 512 x 416). Its picture is scaled to the port's
 4:3 shot: a one-pixel edge can differ from that alone.
+
+Not run on its own: `regress.py oracle RUN [RUN ...]` and `regress.py native NATIVE_RUN
+REPLAY_RUN` use it.
 """
 
 from __future__ import annotations

@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """Shared renderer notifications must be wired into both game versions; no disc or compiler needed."""
 import json
 from pathlib import Path

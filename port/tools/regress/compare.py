@@ -5,6 +5,8 @@
 Ticks are paired by c, the frames since control, so two builds of one version and the two
 versions (whose control comes at other window frames) are read at the same moments of a route.
 Numbers compare within a tolerance per field; the hero's and the camera's angles wrap at a turn.
+
+Not run on its own: `regress.py compare A B` and `regress.py check NAME` use it.
 """
 
 from __future__ import annotations
@@ -27,6 +29,8 @@ DEFAULT_TOLERANCE = {"position": 0.05, "direction": 0.01, "angle": 0.01, "exact"
 
 @dataclass
 class Divergence:
+    """The first tick where two traces differ: the field, both values and the other fields that differ
+    there."""
     c: int
     field: str
     a: object
@@ -37,6 +41,7 @@ class Divergence:
 
 @dataclass
 class LevelResult:
+    """One level's (or route's) comparison: same, diverges or missing, with the first divergence."""
     level: int | str           # the level (standard set) or the route's name (another set)
     name: str
     state: str                # "same", "diverges", "missing" (one side has no trace from control)
@@ -71,6 +76,7 @@ def _angle_gap(a: float, b: float) -> float:
 
 
 def differs(kind: str, a, b, tol: float) -> bool:
+    """Whether A and B differ beyond TOL, as KIND compares them (exact, angle, or a distance)."""
     if a is None or b is None:
         return (a is None) != (b is None)
     if isinstance(a, list) or isinstance(b, list):

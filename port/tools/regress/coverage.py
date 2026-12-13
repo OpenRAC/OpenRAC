@@ -8,6 +8,8 @@ entry, the microcode's hash and the layout of the data unpacked for it), and a p
 whose particles particle_quads leaves out, by reason. Each is ranked by how many routes saw it, then
 by its count, with an example of where its data came from in game memory. A start SETUP names
 (a program's set-up, which draws nothing) is left out.
+
+Not run on its own: `regress.py coverage RUN [RUN ...]` uses it.
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ SETUP = {
 
 @dataclass
 class Program:
+    """A VU1 program signature the port left undrawn, with the routes that reached it."""
     command: str
     entry: str
     code: str
@@ -41,6 +44,7 @@ class Program:
 
 @dataclass
 class Particle:
+    """A particle type with particles the port left out, with the routes that reached it."""
     type: int
     update: str
     routes: set = field(default_factory=set)
@@ -116,6 +120,7 @@ def load_run(run: Path) -> list[tuple[str, int | str, dict]]:
 
 
 def table(game: str, programs: list[Program], particles: list[Particle], top: int) -> str:
+    """The programs and particle types as text, TOP rows of each."""
     lines = [f"{game}: {len(programs)} VU1 program signatures left undrawn",
              "  routes   undrawn  command  entry    code              layout"]
     for r in programs[:top]:

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """priority.py on a tiny made-up program: two levels, a hook, a vtbl and a few weak functions.
 
     python3 -m unittest port/tools/hostgen/test_priority.py      (no Clang needed)

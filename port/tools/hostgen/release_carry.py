@@ -353,6 +353,7 @@ def ps2_float_name(name: str) -> str:
 
 
 def carry_list(p: Pairing, names: list[str], why: str) -> list[str]:
+    """NAMES in the release's names, those that cannot be carried left out, without repeats."""
     out = []
     for n in names:
         new = p.function(n, why)
@@ -573,6 +574,7 @@ def add_signatures(p: Pairing, new_cfg: dict, cfg: dict, libraries: str, protos:
 
 
 def carry_libraries(p: Pairing, text: str) -> str:
+    """The primary's libraries.tsv in the release's names."""
     lines = ["# This release's copy of port/game/rac2-ntsc/libraries.tsv, written by port/tools/hostgen/release_carry.py:",
              "# the same rows by this release's names (release_carry.json says how each was paired); do not edit.",
              "# The primary's notes follow."]
@@ -590,6 +592,7 @@ def carry_libraries(p: Pairing, text: str) -> str:
 
 
 def carry_split_places(p: Pairing, text: str) -> str:
+    """The primary's split_places.tsv in the release's names."""
     if not p.split_rows:
         p.read_splits(text)
     return "\n".join(p.split_rows) + "\n"
@@ -607,6 +610,7 @@ def code_text(text: str) -> str:
 
 
 def exe_bytes(path: Path, address: int, size: int) -> bytes | None:
+    """The SIZE bytes at ADDRESS of an executable, or None when no section holds them."""
     import struct
     data = path.read_bytes()
     table, count = struct.unpack_from("<I", data, 28)[0], struct.unpack_from("<H", data, 44)[0]
@@ -1008,6 +1012,7 @@ def run_copycalls(out_dir: Path, source: Path, version: str) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Carry the primary's tables to the release (or check them) and return the exit code."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--game", type=Path, required=True, help="the release's hostgen.json (its directory is written)")
     ap.add_argument("--primary", type=Path, required=True, help="the primary release's hostgen.json")

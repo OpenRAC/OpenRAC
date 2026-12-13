@@ -51,6 +51,7 @@ def protos(path: Path) -> dict[str, list[str]]:
 
 
 def kind(t: str) -> str:
+    """"f" for a float type, "i" for any other."""
     return "f" if t.strip() in FLOATS else "i"
 
 
@@ -63,6 +64,8 @@ def register_of(types: list[str], k: int) -> tuple[str, int] | None:
 
 
 def analyse(gen: Path) -> dict:
+    """From hostgen's report: the definitions that name fewer arguments than their code reads, and the
+    calls short of arguments."""
     report = json.loads((gen / "report.json").read_text())
     s = report.get("summary", report)
     drops = s.get("c_argument_drops", {})
@@ -128,6 +131,7 @@ def analyse(gen: Path) -> dict:
 
 
 def host_called(game: Path, cfg: dict) -> set[str]:
+    """The func_ and FUN_ names the game's host C uses."""
     text = ""
     for d in [game.parent / cfg.get("host_dir", "host"), *[game.parent / x for x in cfg.get("host_shared", [])],
               game.parent.parent / str(cfg.get("game", "")) / "host"]:
@@ -167,6 +171,8 @@ def apply(game: Path, definitions: list[dict]) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Print the definitions short of parameters (with --apply, name them in --game) and return
+    0."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("gen", type=Path, help="hostgen's --out (report.json, game_protos.h)")
     ap.add_argument("--game", type=Path, help="the game's hostgen.json, for --apply")
