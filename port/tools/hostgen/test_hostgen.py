@@ -2593,6 +2593,48 @@ class Places(unittest.TestCase):
             read_call_copies(path, program)
         self.assertIsNone(call_copy(program, "func_L01_004CDC38", "func_0011A264"))
 
+    def test_a_translated_copys_call_keeps_the_float_its_callee_returns(self):
+        # Up Your Arsenal's func_L01_00516220, the levels' copies of a front-end function in
+        # assembly, returns the float its copy's own call returns (call_copies.tsv): read as an
+        # integer, as no read of $f0 follows the jal, the caller returned the $f0 it had before.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "game"
+            for d in ("include", "src", "asm"):
+                (src / d).mkdir(parents=True)
+            (src / "include" / "common.h").write_text(COMMON_H)
+            (src / "src" / "a.c").write_text(
+                '#include "common.h"\n'
+                "float func_L01_00410000(void) { return 2.0f; }\n"
+                "float func_L08_00420000(void) { return 3.0f; }\n"
+                'INCLUDE_ASM("asm", func_L01_00400000);\n')
+            (src / "asm" / "func_L01_00400000.s").write_text(assembler.assemble("func_L01_00400000", 0x00400000, """
+                addiu $29, $29, -16
+                sd $31, 0($29)
+                jal func_L01_00410000
+                nop
+                ld $31, 0($29)
+                jr $31
+                addiu $29, $29, 16
+            """, {"func_L01_00410000": 0x00410000}))
+            (src / "functions.tsv").write_text(
+                "func_L01_00400000\tshared\t28\tfp\t2\t01:00400000,08:003E0000\n"
+                "func_L01_00410000\tlevel\t8\tfp2\t1\t01:00410000\n"
+                "func_L08_00420000\tlevel\t8\tfp3\t1\t08:00420000\n")
+            (root / "calls.tsv").write_text(
+                "func_L01_00400000\tfunc_L01_00410000\t1\t00400000\t28\t00410000\t00000000\t2\n"
+                "func_L01_00400000\tfunc_L08_00420000\t8\t003E0000\t28\t00420000\t00000000\t2\n")
+            (root / "hostgen.json").write_text(json.dumps({
+                "sources": ["src"], "includes": ["include", "src"], "places": "functions.tsv",
+                "relocate": [0x15F000, 0x500000], "call_copies": "calls.tsv", **ASM_CONFIG}))
+            out = root / "gen"
+            self.assertEqual(hostgen.main(["--game", str(root / "hostgen.json"), "--source", str(src),
+                                           "--out", str(out), "--jobs", "1", "--quiet"]), 0)
+            text = "\n".join(p.read_text() for p in out.glob("*.c"))
+        call = "openrac_call_in_copy(1, 0x00400000u, 28u, openrac_self_, 0x00410000u)"
+        self.assertRegex(text, re.escape(call) + r"[^;]*&fr_, 1\); f0 = fr_; \}")
+        self.assertRegex(text, r"f0 = GFN\(float \(\*\)\([^;]*" + re.escape(call))
+
     def test_an_executable_function_the_levels_carry_keeps_its_address(self):
         import re
         from program import Program
@@ -2916,6 +2958,34 @@ class Places(unittest.TestCase):
             text = (out / "levels" / "shared" / "L00_00427290-g8.c").read_text()
             self.assertIn("openrac_data_in_copy(0, 0x004272A0u, 8u, openrac_self_, 0x001B15DCu)", text)
             self.assertNotIn("OPENRAC_LDATA(0, 0x001B15DCu)", text)
+
+    @unittest.skipUnless(have_compiler(), "needs Clang on a POSIX host")
+    def test_a_value_each_copy_forms_as_an_address_is_read_from_the_copy(self):
+        # rac3's bolts_drop (func_L01_0044D360) takes its small-drop limit as the address of
+        # D_L01_00000258 (lui v1, 0; addiu t0, v1, 600 in Veldin, 360 in Florana): below the
+        # relocated range, so only a data_copies row makes it the running copy's.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "game"
+            (src / "src" / "levels" / "shared").mkdir(parents=True)
+            (src / "src" / "levels" / "shared" / "L01_0044D360.c").write_text(
+                "extern unsigned char D_L01_00000258[];\n"
+                "int func_L01_0044D360(void) { return (int)D_L01_00000258; }\n")
+            (src / "functions.tsv").write_text(
+                "func_L01_0044D360\tshared\t8\tfingerprint\t2\t01:0044D360,02:0041A0E8\n")
+            (root / "data_copies.tsv").write_text("# limit\nfunc_L01_0044D360\t00000258\n")
+            (root / "names.json").write_text(json.dumps({"values": {"D_L01_00000258": "0x00000258"}}))
+            (root / "hostgen.json").write_text(json.dumps({
+                "sources": ["src"], "includes": [], "places": "functions.tsv",
+                "symbols": [str(root / "names.json")], "relocate": [0x1A7C80, 0x500000],
+                "data_copies": "data_copies.tsv",
+            }))
+            out = root / "gen"
+            self.assertEqual(hostgen.main(["--game", str(root / "hostgen.json"),
+                                           "--source", str(src), "--out", str(out),
+                                           "--jobs", "1", "--quiet"]), 0)
+            text = (out / "levels" / "shared" / "L01_0044D360.c").read_text()
+            self.assertIn("openrac_data_in_copy(1, 0x0044D360u, 8u, openrac_self_, 0x00000258u)", text)
 
     @unittest.skipUnless(have_compiler(), "needs Clang on a POSIX host")
     def test_another_levels_derived_name_is_that_levels_address(self):
@@ -4590,6 +4660,50 @@ class FromAssembly(unittest.TestCase):
         self.assertEqual(self.last_report["assembly_signature_drops"], {})
         self.assertRegex(self.last_generated, r"int func_00100600\(int a0, int a1\) \{")
 
+    # The slot's address taken by a move from $sp: Up Your Arsenal's profile editor (level 39's
+    # 0x006B7DB0) saves its event, $a1, at 0($sp) and hands $sp on as the event's address; the
+    # hero's rotate (0x006331D0) keeps its angles, $f12 and up, so.
+    FRAME_MOVE = {
+        "func_00100600": (0x100600, """
+            addiu $29, $29, -32
+            sq $31, 16($29)
+            sw $5, 0($29)
+            jal func_00100700
+            daddu $4, $29, $0
+            lq $31, 16($29)
+            jr $31
+            addiu $29, $29, 32
+        """),
+        "func_00100700": FRAME_ADDRESS["func_00100700"],
+    }
+    FRAME_MOVE_FLOATS = {
+        "func_00100600": (0x100600, """
+            addiu $29, $29, -32
+            sq $31, 16($29)
+            swc1 $f12, 0($29)
+            swc1 $f13, 4($29)
+            jal func_00100700
+            or $4, $29, $0
+            lq $31, 16($29)
+            jr $31
+            addiu $29, $29, 32
+        """),
+        "func_00100700": FRAME_ADDRESS["func_00100700"],
+    }
+
+    def test_signature_check_counts_a_parameter_read_through_a_moved_stack_pointer(self):
+        check = dict(ASM_CONFIG["asm"], signature_check=True)
+        self.run_asm(self.FRAME_ADDRESS_C, self.FRAME_MOVE, symbols={"func_00100700": 0x100700},
+                     config=dict(ASM_CONFIG, asm=check))
+        self.assertEqual(self.last_report["assembly_signature_drops"], {})
+        self.assertRegex(self.last_generated, r"int func_00100600\(int a0, int a1\) \{")
+
+    def test_live_arguments_count_floats_read_through_a_moved_stack_pointer(self):
+        live = dict(ASM_CONFIG["asm"], signature_check=True, live_arguments=True)
+        self.run_asm(self.FRAME_ADDRESS_C, self.FRAME_MOVE_FLOATS, symbols={"func_00100700": 0x100700},
+                     config=dict(ASM_CONFIG, asm=live))
+        self.assertRegex(self.last_generated, r"int func_00100600\([^)]*float a\d, float a\d\) \{")
+
     def test_branches_and_delay_slots(self):
         # sum of n..1, the counter decremented in the delay slot after the test read it; a likely
         # branch whose delay slot runs only when it is taken.
@@ -5782,22 +5896,132 @@ class StaleExports(unittest.TestCase):
         from types import SimpleNamespace
 
         program = SimpleNamespace(functions={"func_00100000": None, "func_00100010": None})
-        fits = "EXPORTS\n  func_00100010\n  openrac_asmx_func_00100000 DATA\n  openrac_vu0 DATA\n"
+        fits = "EXPORTS\n  func_00100010\n  openrac_asm_fill\n  openrac_vu0 DATA\n"
         self.assertEqual(asmext.stale_exports(fits, ["func_00100000"], program), [])
-        # A sync gave func_00100010 C and the part fills it no more; a level function went away.
-        stale = "EXPORTS\n  func_L09_003FB780\n  openrac_asmx_func_00100000 DATA\n" \
-                "  openrac_asmx_func_00100010 DATA\n"
+        # A sync gave func_00100010 C; a level function went away; a list from before the part
+        # filled the slots through openrac_asm_fill.
+        stale = "EXPORTS\n  func_L09_003FB780\n  openrac_asm_fill\n  openrac_asmx_func_00100000 DATA\n"
         self.assertEqual(asmext.stale_exports(stale, ["func_00100000"], program), [
-            "openrac_asmx_func_00100010: no such slot in the program",
+            "openrac_asmx_func_00100000: a slot, which the part now fills through openrac_asm_fill",
             "func_L09_003FB780: no such function in the program"])
         # A FUN_ name's C (game_FUN_...) that the program no longer has: the Windows link stops.
         gone = fits + "  game_FUN_L01_003EE580\n"
         self.assertEqual(asmext.stale_exports(gone, ["func_00100000"], program),
                          ["game_FUN_L01_003EE580: no such function in the program"])
-        # A function the part fills now that the list leaves out: the part's own link stops.
-        self.assertEqual(asmext.stale_exports(fits, ["func_00100000", "func_00100010"], program),
-                         ["openrac_asmx_func_00100010: the part fills it, the list leaves it out"])
+        # The list leaves out the function the part fills the slots through: the part's link stops.
+        self.assertEqual(asmext.stale_exports("EXPORTS\n  func_00100010\n", ["func_00100000"], program),
+                         ["openrac_asm_fill: the part fills the slots through it, the list leaves it out"])
 
+    def test_a_second_programs_names_have_its_prefix(self):
+        import asmext
+        import program as program_module
+        from types import SimpleNamespace
+
+        program_module.set_name_prefix("mp_")
+        try:
+            program = SimpleNamespace(functions={"func_00100000": None})
+            fits = "EXPORTS\n  mp_func_00100000\n  mp_openrac_asm_fill\n"
+            self.assertEqual(asmext.stale_exports(fits, ["func_00100010"], program), [])
+            self.assertEqual(asmext.stale_exports(fits + "  mp_func_00200000\n", ["func_00100010"], program),
+                             ["mp_func_00200000: no such function in the program"])
+        finally:
+            program_module.set_name_prefix("")
+
+
+class PartSlots(unittest.TestCase):
+    """The program fills its slots by name from the part, through one function (asmext.py)."""
+
+    def test_the_wide_table_is_read_from_beside_the_configuration(self):
+        # hostgen's load_config and asmdev.py, from a checkout or a kit.
+        import asmc
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "wide.json").write_text('{"tables": ["t"]}')
+            a = {"wide": "wide.json"}
+            asmc.load_wide(a, Path(tmp))
+            self.assertEqual(a["wide"], {"tables": ["t"]})
+            asmc.load_wide(a, Path(tmp))
+            self.assertEqual(a["wide"], {"tables": ["t"]})
+
+    def test_an_interface_is_written_one_function_a_line(self):
+        import asmext
+        data = {"format": asmext.FORMAT, "program": "ab", "statics": {},
+                "functions": {"func_2": {"asm": True, "sig": {"v": False}}, "func_1": {"asm": False}}}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "asm_interface.json"
+            asmext.write(path, data)
+            self.assertEqual(asmext.read(path), data)
+            lines = path.read_text(encoding="utf-8").splitlines()
+            self.assertIn('  "func_1": {"asm":false},', lines)
+            self.assertIn('  "func_2": {"asm":true,"sig":{"v":false}}', lines)
+
+    def test_the_program_fills_a_slot_by_its_name(self):
+        import asmext
+        text = asmext.slots_text(["func_00100010", "func_00100000"])
+        # Sorted, as the binary search wants.
+        self.assertLess(text.index('{"func_00100000", &openrac_asmx_func_00100000}'),
+                        text.index('{"func_00100010", &openrac_asmx_func_00100010}'))
+        self.assertIn("int openrac_asm_fill(const char *name, void *fn) {", text)
+        self.assertIn("extern void *openrac_asmx_func_00100010;", text)
+
+    def test_the_part_gives_each_translation_under_the_name_it_is_defined_by(self):
+        import asmext
+        text = asmext.register_text([("func_00100000", "func_00100000"), ("func_00100010", "func_00100010__game")])
+        self.assertIn('{"func_00100010", (void *)func_00100010__game},', text)
+        self.assertIn("if (openrac_asm_fill(fills[k].name, fills[k].fn) != 0)", text)
+        self.assertIn("OPENRAC_PART_ENTRY int openrac_asm_register(void) {", text)
+        self.assertIn("return 2;", text)
+        # One program of several: its own entry, not exported, no runtime globals of its own.
+        one = asmext.register_text([("func_00100000", "func_00100000")], "openrac_asm_register_1")
+        self.assertIn("int openrac_asm_register_1(void) {", one)
+        self.assertNotIn("OPENRAC_PART_ENTRY", one)
+        self.assertNotIn("OPENRAC_PART_GLOBALS", one)
+        # The part's entry calls each, and stops at one that does not fit.
+        entry = asmext.part_entry_text(["openrac_asm_register_0", "openrac_asm_register_1"])
+        self.assertIn("if ((filled = openrac_asm_register_1()) < 0)", entry)
+        self.assertIn("OPENRAC_PART_GLOBALS(OPENRAC_PART_FIND)", entry)
+
+    def program(self, unit="src/a.c", text="int (int)"):
+        import ctype
+        from program import Function, Signature
+        from types import SimpleNamespace
+        sig = Signature.of(ctype.parse(text))
+        return SimpleNamespace(functions={"func_00100000": Function("func_00100000", sig, unit)}, statics={},
+                               index_places=lambda: None)
+
+    def test_an_interface_knows_the_program_and_settings_it_was_made_from(self):
+        import asmext
+        asm = {"enabled": True, "interface": "asm_interface.json", "retail": {"image": "a.iso", "required": True}}
+        program = self.program(None)
+        before = asmext.snapshot(program, asm)
+        program.functions["func_00100000"].unit = "<asm>"
+        data = asmext.interface(program, before)
+        self.assertFalse(asmext.stale(data, before))
+        # Where the disc and the interface are is not the translation's (a build without the disc).
+        elsewhere = {**asm, "interface_path": "/port/asm_interface.json", "retail": {"required": True}}
+        self.assertFalse(asmext.stale(data, asmext.snapshot(self.program(None), elsewhere)))
+        # Another program: the function has C now, or another signature.
+        self.assertTrue(asmext.stale(data, asmext.snapshot(self.program("src/a.c"), asm)))
+        self.assertTrue(asmext.stale(data, asmext.snapshot(self.program(None, "void (int)"), asm)))
+        # A signature given in "asm" changes the translation as the decompilation's would.
+        signed = {**asm, "signatures": {"func_00100000": "void (int)"}}
+        self.assertTrue(asmext.stale(data, asmext.snapshot(self.program(None), signed)))
+
+    def test_a_function_with_c_keeps_the_parameters_the_stage_gave_it(self):
+        # Up Your Arsenal's func_00117098: its C names two, its code hands a third on to its callee.
+        import asmext
+        import ctype
+        from program import Signature
+        program = self.program()
+        before = asmext.snapshot(program, {})
+        f = program.functions["func_00100000"]
+        f.extra = (ctype.Base("int"),)
+        f.sig = Signature.of(ctype.parse("int (int, int)"))
+        data = asmext.interface(program, before)
+        self.assertEqual(data["functions"]["func_00100000"]["extra"], [{"b": "int", "q": []}])
+        built = self.program()
+        self.assertEqual(asmext.apply(built, data), [])
+        self.assertEqual(built.functions["func_00100000"].extra, (ctype.Base("int"),))
+        self.assertEqual(built.functions["func_00100000"].sig, f.sig)
 
 
 class AssemblyGuard(unittest.TestCase):

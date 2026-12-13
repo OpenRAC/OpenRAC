@@ -43,11 +43,15 @@ docs/port/HARDWARE_SEMANTICS.md.
 mode "console" writes the same C for the console's own compiler instead, calls and
 globals by retail address: the form rac1-decomp's tools/fcheck.py checks against
 retail (tests/asmc_console.h).
+
+Not run on its own: hostgen.py runs it as its assembly stage, and asmdev.py for a part built from
+the player's disc.
 """
 
 from __future__ import annotations
 
 import functools
+import json
 import os
 import sys
 import re
@@ -113,6 +117,7 @@ class AsmUnsupported(Exception):
 
 @dataclass
 class Result:
+    """One function's translation: its C, or the reason there is none."""
     name: str
     text: str | None = None          # the C, when translated
     reason: str = ""                 # why not, when not
@@ -121,10 +126,12 @@ class Result:
 
 
 def S32(x: str) -> str:
+    """X as a signed 32-bit EE value, in C."""
     return f"OPENRAC_EE_S32({x})"
 
 
 def hx(v: int) -> str:
+    """V as a C unsigned hexadecimal literal of eight digits."""
     return f"0x{v & 0xFFFFFFFF:08X}u"
 
 
@@ -133,6 +140,7 @@ def _comps(dest: int) -> list[int]:
 
 
 def is_control(i: asm.Insn) -> bool:
+    """Whether an instruction is a branch or jump."""
     return i.op in asm.BRANCHES
 
 
@@ -162,6 +170,7 @@ def ps2_float_named(program: Program, symbol: str) -> bool:
 
 
 class Translator:
+    """Translates one function's assembly to C (the class settings come from hostgen.json "asm")."""
     forward_unprototyped = False  # asm.forward_unprototyped in hostgen.json
     # asm.in_place in hostgen.json: hand-written routines called in their own register convention,
     # whose code a translation runs in place whatever C they have (rac1's collision cell lookup).
@@ -1041,9 +1050,16 @@ class Translator:
             return True
         # The slot's address taken (`addiu rX, $sp, k` with the slot in the 16 bytes from k): the
         # argument is read through it, as libgcc's dp-bit routines hand their doubles, saved to the
-        # frame, to unpack_d by address (func_00128F90's dpmul).
-        return any(i is not None and i.op in ("addiu", "daddiu") and i.rs == 29 and i.rt != 29
-                   and i.imm <= save.imm < i.imm + 16 for i in map(self.at, self.reach))
+        # frame, to unpack_d by address (func_00128F90's dpmul). A move from $sp (`addu`, `daddu`
+        # or `or rX, $sp, $zero`) takes the address of the slots at 0 so: Up Your Arsenal's profile
+        # editor (level 39's 0x006B7DB0) saves its event, $a1, at 0($sp) and hands its handler
+        # $sp as the event's address, and the hero's rotate (0x006331D0) its three angles so.
+        return any(i is not None and (
+                   (i.op in ("addiu", "daddiu") and i.rs == 29 and i.rt != 29
+                    and i.imm <= save.imm < i.imm + 16)
+                   or (i.op in ("addu", "daddu", "or") and {i.rs, i.rt} == {29, 0}
+                       and i.rd not in (0, 29) and 0 <= save.imm < 16))
+                   for i in map(self.at, self.reach))
 
     def _entry_reads(self, frame_saves: bool = False):
         """The argument registers read before they are written, along the code from the entry up
@@ -1162,6 +1178,14 @@ class Translator:
                 + lines
                 + [f"r{ins.rd} = {S32(f'(openrac_u32){self.wide['rowoff']}(slot4_, row32_)')}; }}"]
             )
+        site = self._wide_site(ins.addr, "rowptr")
+        if site is not None and self.wide.get("rowptr"):
+            # a slot's first entry of a [row][slot] table (the table's base + slot * 4), from which
+            # the code walks the rows: a slot past 8 goes to the port's table, which keeps the rows'
+            # step.
+            reg = site["register"]
+            fn = self.wide["rowptr"]
+            return lines + ([] if reg == 0 else [f"r{reg} = {S32(f'(openrac_u32){fn}((openrac_u32)r{reg})')};"])
         return lines
 
     def _wide_map(self, site: dict) -> list[str]:
@@ -1426,10 +1450,13 @@ class Translator:
             callee = f"GFN({fn_type}, {hook})"
         elif (call_copy := program_call_copy(self.program, self.unit.fn.code, sym, target)) is not None:
             # A jal that differs between this function's places (call_copies.tsv): the running copy's.
-            # Through the registers: the copy's own function may take more than the name's.
+            # Through the registers: the copy's own function may take more than the name's. A float
+            # the name returns lands in $f0 whatever the code after shows (_reads_f0_after): Up Your
+            # Arsenal's func_L01_00516220 returns its callee's float, and func_L01_003F4E70 stores
+            # it in the next jal's delay slot, where that walk has stopped.
             self.unit.fn.uses_self = True
-            return self.indirect(call_copy_expr(call_copy), target if at is None else at,
-                                 wide_result=self.wide_call_results and ret in WIDE)
+            return self.indirect(call_copy_expr(call_copy), target if at is None else at, ret == "float",
+                                 self.wide_call_results and ret in WIDE)
         elif (wrapped := self._folded_wrapper_call(target, sym)) is not None:
             # A wrapper the catalogue folded across the levels although its copies call different
             # functions (hostgen.json "folded_wrappers"), as the caller or as the callee: what the
@@ -2413,6 +2440,8 @@ class Translator:
             decl.append(f"    extern openrac_u32 {self.wide['scratch']}(openrac_u32, openrac_u32);")
         if self.wide and self.wide.get("rowoff") and self.wide["rowoff"] in called:
             decl.append(f"    extern openrac_u32 {self.wide['rowoff']}(openrac_u32, openrac_u32);")
+        if self.wide and self.wide.get("rowptr") and self.wide["rowptr"] in called:
+            decl.append(f"    extern openrac_u32 {self.wide['rowptr']}(openrac_u32);")
         if self.wide and self.wide["bound"] in called:
             decl.append(f"    extern int {self.wide['bound']}(int);")
         if self.wide and self.wide["span"] in called:
@@ -2608,11 +2637,18 @@ class Stage:
     params_from_code: list = field(default_factory=list)  # asm.params_from_code's additions
 
 
+def load_wide(a: dict, config_dir: Path) -> None:
+    """asm.wide named as a JSON file beside the configuration (Up Your Arsenal's multiplayer game:
+    "wide": "wide.json"), replaced by its table, for hostgen's load_config and asmdev.py alike."""
+    if isinstance(a.get("wide"), str):
+        a["wide"] = json.loads((config_dir / a["wide"]).read_text())
+
+
 def parse_wide(table: dict | None) -> dict | None:
     """asm.wide's table (Translator.wide), as hostgen's load_config read it from its file:
     {"address": fn, "bound": fn, "tables": [names], "sites": {program: {address: what}}}, where a
     program is "core" (the executable) or a level's number and what is "ea TABLE", "value TABLE
-    rN", "arg TABLE rN", "rowoff rSLOT rROW", "scratch rSLOT", "bound" or "span" (several at one instruction joined by "; "). The table's
+    rN", "arg TABLE rN", "rowoff rSLOT rROW", "rowptr rN", "scratch rSLOT", "bound" or "span" (several at one instruction joined by "; "). The table's
     id is its place in "tables"."""
     if not table:
         return None
@@ -2628,7 +2664,7 @@ def parse_wide(table: dict | None) -> dict | None:
                     site["table"] = ids[words[1]]
                 if site["kind"] in ("value", "arg"):
                     site["register"] = int(words[2].lstrip("r"))
-                elif site["kind"] == "scratch":
+                elif site["kind"] in ("scratch", "rowptr"):
                     site["register"] = int(words[1].lstrip("r"))
                 elif site["kind"] == "rowoff":
                     site["slot"] = int(words[1].lstrip("r"))
@@ -2637,10 +2673,12 @@ def parse_wide(table: dict | None) -> dict | None:
                     raise ValueError(f"asm.wide: {program} {address}: {what!r} is no site")
                 sites.setdefault((home, int(address, 16)), []).append(site)
     return {"address": table["address"], "bound": table["bound"], "span": table.get("span", ""),
-            "rowoff": table.get("rowoff", ""), "scratch": table.get("scratch", ""), "sites": sites}
+            "rowoff": table.get("rowoff", ""), "rowptr": table.get("rowptr", ""), "scratch": table.get("scratch", ""),
+            "sites": sites}
 
 
 def asm_config(cfg: dict) -> dict | None:
+    """hostgen.json's "asm" when it is enabled, else None."""
     a = cfg.get("asm")
     if not a or not a.get("enabled", False):
         return None
@@ -2675,7 +2713,9 @@ def retail_source(a: dict, program: Program, base: Path) -> "retail.Retail | Non
         if r.get("levels") is not None:
             keep = {int(n) for n in r["levels"]}
             found.levels = {n: parts for n, parts in found.levels.items() if n in keep}
-    if r.get("required"):
+    # With the port's interface (asmext.py) a build without the disc is the one the launcher
+    # carries: the part built from the player's disc fills what it calls through slots.
+    if r.get("required") and not (found is None and a.get("interface_path") and Path(a["interface_path"]).is_file()):
         retail_required(r, image if image is not None else exe, found, program)
     return found
 
@@ -2686,7 +2726,9 @@ def retail_required(r: dict, named: Path | None, found: "retail.Retail | None", 
     not build without it, as a stale derived table no longer builds into silent stubs (rac2's
     #418): with no disc, or another game's, nearly every function the game runs would be a stub
     that does nothing, and the program would stop at its first frame. A build with no disc on
-    purpose (CI) sets OPENRAC_HOSTGEN_NO_DISC=1 and gets the stubs."""
+    purpose (CI) sets OPENRAC_HOSTGEN_NO_DISC=1 and gets the stubs. A program with an interface
+    ("asm" "interface", asmext.py) needs no disc: it is built for its part, which the player's
+    computer builds from theirs (tools/asm_part.py)."""
     if os.environ.get("OPENRAC_HOSTGEN_NO_DISC") == "1":
         return
     entry = getattr(program, "entry_address", None)
@@ -2704,6 +2746,8 @@ def retail_required(r: dict, named: Path | None, found: "retail.Retail | None", 
 
 
 def file_names(cfg: dict) -> list[str]:
+    """The C files the translations go to: asm_0.c and on, and asm_shadows.c when the game has
+    shadows."""
     a = asm_config(cfg)
     if not a:
         return []
@@ -3101,6 +3145,7 @@ PS2_LEAD = ["#include <string.h>", "#include \"openrac/ps2float.h\"",
 
 def write_files(out: Path, cfg: dict, results: dict[str, Result], game: str,
                 stage: Stage | None = None) -> list[str]:
+    """Write the translations into the asm files under OUT and return their names."""
     names = file_names(cfg)
     if not names:
         return []
@@ -3116,6 +3161,8 @@ def write_files(out: Path, cfg: dict, results: dict[str, Result], game: str,
             chunks[k % spread].append(asmext.trampoline(program.functions[sym], wrapped=sym in program.wrap))
         for chunk in chunks:
             chunk[:0] = lead
+        # The slots by name, and the function the part fills them through.
+        chunks[0].append(asmext.slots_text(stage.external))
     head = file_head(game)
     ps2_lead = PS2_LEAD
     if shadows:

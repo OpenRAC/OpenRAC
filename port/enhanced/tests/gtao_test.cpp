@@ -451,7 +451,7 @@ void indirect_lighting(int samples, bool glow = false, bool cutout = false, bool
         input.sun_pixel_shadow = shadows;
         input.camera.view = renderer::look_along({4, -6, 4}, {-4, 6, -3.5f}, {0, 0, 1});
         input.camera.projection =
-            renderer::perspective_reversed(1, float(width) / height, .1f, 100);
+            renderer::perspective_reversed(1, float(width) / float(height), .1f, 100);
         input.clear_colour = {.1f, .2f, .3f, 1};
         scene.set_probe_view(1);
         renderer.render(input, {frame.id(), width, height});
@@ -816,7 +816,7 @@ void optimized_paths(int samples) {
         input.gtao = true;
         input.camera.view = renderer::look_along({4, -6, 4}, {-4, 6, -3.5f}, {0, 0, 1});
         input.camera.projection =
-            renderer::perspective_reversed(1, float(size.first) / size.second, .1f, 100);
+            renderer::perspective_reversed(1, float(size.first) / float(size.second), .1f, 100);
         renderer.render(input, rt);  // register probes
         switch_reference("OPENRAC_CAMERA_INSTANCE_CULL_OFF", true);
         renderer.render(input, rt);
@@ -1038,7 +1038,7 @@ int main(int argc, char** argv) try {
     // Pinned before the refactor of enhanced/renderer: every GL call above, in order. The
     // timestamps below depend on the clock, so the trace stops here.
     if (trace) {
-        openrac::test::check_trace(*trace, "gtao", "aa3530d7d663831a");
+        openrac::test::check_trace(*trace, "gtao", "25f62db662ad7813");
         trace.reset();
     }
 

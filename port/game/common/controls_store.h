@@ -34,9 +34,17 @@ enum class Scope {
     Game,
 };
 
+// The player's controls files, read, compiled over the defaults and applied.
+//
+// Holds the two files' text and the bindings compiled from them. It has no lock: its owner keeps
+// it to one thread.
 class Store {
 public:
+    // Each player's compiled bindings, by player.
     using PlayerBindings = std::array<platform::Bindings, platform::kPlayers>;
+
+    // Takes the compiled bindings and the players' controllers each time they change. Called on
+    // the thread that called the Store.
     using Apply = std::function<void(const PlayerBindings&, const platform::Players&)>;
 
     // Reads the controls of `game` ("rac1") in `dir`, and applies them. A missing file is an empty
@@ -54,29 +62,33 @@ public:
 
     // What a player's pad is pressed from now (`player` 0 or 1), or what every player's is before
     // any key of one player's own (-1), and where each of it came from.
-    const platform::Bindings& bindings(int player = -1) const {
+    [[nodiscard]] const platform::Bindings& bindings(int player = -1) const {
         return player < 0 ? m_shared : m_player[static_cast<std::size_t>(player)];
     }
 
-    const platform::Origins& origins(int player = -1) const {
+    // Where each binding of bindings(`player`) came from: a file or the defaults.
+    [[nodiscard]] const platform::Origins& origins(int player = -1) const {
         return player < 0 ? m_shared_origins : m_player_origins[static_cast<std::size_t>(player)];
     }
 
     // Which controller each player reads: the global file's player1 and player2, the defaults
     // where it has none. A game's file does not choose them.
-    const platform::Players& players() const { return m_players; }
+    [[nodiscard]] const platform::Players& players() const { return m_players; }
 
     // Remembers the controllers connected now in devices.ini beside the controls, by id and name,
     // with those seen before: the launcher offers them to the players by name.
     void remember(const std::vector<platform::Device>& devices);
 
-    const platform::ControlsFile& file(Scope scope) const {
+    // Returns `scope`'s file as last read or written.
+    [[nodiscard]] const platform::ControlsFile& file(Scope scope) const {
         return scope == Scope::Global ? m_global : m_game;
     }
 
-    std::filesystem::path path(Scope scope) const;
+    // Returns where `scope`'s file is on disk.
+    [[nodiscard]] std::filesystem::path path(Scope scope) const;
 
-    const std::string& game() const { return m_game_id; }
+    // Returns the running game's id ("rac1").
+    [[nodiscard]] const std::string& game() const { return m_game_id; }
 
     // Sets `key` in `scope`'s file to `value`, writes it and applies. False when the file is a
     // newer build's (read only) or cannot be written.
@@ -95,26 +107,50 @@ public:
     bool reset_player(Scope scope, int player);
 
 private:
+    // Returns `scope`'s file, to change.
     platform::ControlsFile& file_of(Scope scope) {
         return scope == Scope::Global ? m_global : m_game;
     }
 
+    // Writes `scope`'s file through a .new file and a rename, and notes its time. False when it
+    // cannot be written; the file in memory keeps the change.
     bool write(Scope scope);
+
+    // Reads both files from disk, notes their times and compiles them.
     void read();
+
+    // Compiles the files over the defaults into the bindings and players, and applies them.
     void compile();
 
+    // The controls folder; empty before open().
     std::filesystem::path m_dir;
+
+    // The running game's id, its file's name.
     std::string m_game_id;
+
+    // Takes the bindings after each compile; may be empty.
     Apply m_apply;
+
+    // The global file and the game's, as last read or written.
     platform::ControlsFile m_global;
     platform::ControlsFile m_game;
+
+    // When each file was last written on disk, as last read or written here; poll() compares them.
     std::filesystem::file_time_type m_global_time{};
     std::filesystem::file_time_type m_game_time{};
+
+    // The `now` of the last poll() that looked at the disk; negative before the first.
     double m_polled = -1.0;
+
+    // The bindings every player reads, and where each came from.
     platform::Bindings m_shared = platform::default_bindings();
     platform::Origins m_shared_origins;
+
+    // Each player's bindings with their own keys over the shared ones, and where each came from.
     PlayerBindings m_player{platform::default_bindings(), platform::default_bindings()};
     std::array<platform::Origins, platform::kPlayers> m_player_origins;
+
+    // The controller each player reads.
     platform::Players m_players = platform::default_players();
 };
 

@@ -100,15 +100,18 @@ void mark_waterline(Raster& raster, const Triangle& triangle, double height) {
 
     const auto& a = crossings[0];
     const auto& b = crossings[1];
-    const double dx = b[0] - a[0], dy = b[1] - a[1];
+    const double dx = b[0] - a[0];
+    const double dy = b[1] - a[1];
     const double length2 = dx * dx + dy * dy;
     // A cell's circumscribed circle conservatively covers diagonal and corner crossings.
     const double radius2 = .5 * raster.grid.cell * raster.grid.cell;
 
     visit(raster.grid, {a, b, b}, {-1.5, .5}, [&](std::size_t index, Point point) {
-        const double x = point[0] - a[0], y = point[1] - a[1];
+        const double x = point[0] - a[0];
+        const double y = point[1] - a[1];
         const double t = length2 > 0 ? std::clamp((x * dx + y * dy) / length2, 0., 1.) : 0.;
-        const double rx = x - t * dx, ry = y - t * dy;
+        const double rx = x - t * dx;
+        const double ry = y - t * dy;
 
         // Include every cell touched by the contour, even if its centre misses the face.
         if (rx * rx + ry * ry <= radius2) {
@@ -119,7 +122,8 @@ void mark_waterline(Raster& raster, const Triangle& triangle, double height) {
 
 // Fill closed contours, keeping only water that connects to the patch's open perimeter.
 void fill_obstacles(Raster& raster) {
-    const auto width = raster.grid.width, height = raster.grid.height;
+    const auto width = raster.grid.width;
+    const auto height = raster.grid.height;
     std::vector<std::uint8_t> connected(raster.wet.size());
     std::vector<std::size_t> queue;
 
@@ -147,7 +151,8 @@ void fill_obstacles(Raster& raster) {
     // Flood through the open cells.
     for (std::size_t i = 0; i < queue.size(); ++i) {
         const auto index = queue[i];
-        const auto x = index % width, y = index / width;
+        const auto x = index % width;
+        const auto y = index / width;
 
         // Bounds keep traversal on the current grid row or column.
         if (x > 0) {

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# The version a build of a branch carries before its -dev.<run> (.github/workflows/launcher.yml):
-# the newer of tauri.conf.json's and the latest launcher-v<version> tag (in REPOSITORY or in
-# OpenRAC's own), or, when that version is already released, the next patch that is not. A stable
-# release commits no version (stable-release.yml), so the tag is what says it. A build of a branch is then always
+# The version a build of a branch carries before its -dev.N (.crow/scripts/dev-build.sh): the
+# newer of tauri.conf.json's and the latest launcher-v<version> tag (in REPOSITORY or in OpenRAC's
+# own), or, when that version is already released, the next patch that is not. A stable release
+# commits no version, so the tag is what says it. A build of a branch is then always
 # newer than the release a launcher may be on, so the launcher can switch to Development and update
 # (docs/RELEASING.md). A repository that cannot be asked (a private fork) counts as having no tag.
 #

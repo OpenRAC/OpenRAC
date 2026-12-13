@@ -33,6 +33,7 @@ GLenum reactive_format() {
 
 // Diagnostics only (the capture report and the drawer, on the window thread); written on the
 // render thread by configure_upscaler.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): an atomic the window thread reads (11.4)
 std::atomic<const char*> g_active_upscaler{"none"};
 
 // Camera discontinuities need fresh accumulation; ordinary movement retains temporal history.
@@ -195,6 +196,43 @@ bool Fsr3::State::build_shaders(std::string& error) {
            );
 }
 
+bool Fsr3::State::resize_world(std::array<int, 2> size, std::string& error) {
+    valid = false;
+
+    // RGBA16F preserves signed velocity and its history flag; R32F stores depth without a
+    // stencil aspect. Reactivity is one channel, which R8 holds in a quarter of RGBA8's bytes
+    // (the upscaler reads its red alone either way).
+    if (!world.create(size[0], size[1], error, 1, true)
+        || !motion.create(size[0], size[1], 0x881A, 0, error)
+        || !depth.create(size[0], size[1], 0x822E, 0, error)
+        || !reactive.create(size[0], size[1], reactive_format(), 0, error)
+        || !opaque.create(size[0], size[1], GL_RGBA8, 0, error)) {
+        return false;
+    }
+
+    // The reactive mask fetches exact texels. Water can also use this snapshot with bilinear
+    // refraction, matching the filter on its standalone colour snapshot.
+    glBindTexture(GL_TEXTURE_2D, opaque.texture());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+    return true;
+}
+
+void Fsr3::State::next_jitter(int render_width, int display_width) {
+    // Without an upscaler nothing gathers jittered frames: the camera stays still.
+    if (plain) {
+        dispatch.jitter = {0.0f, 0.0f};
+    } else {
+        const int phases = ffxFsr3UpscalerGetJitterPhaseCount(render_width, display_width);
+
+        ffxFsr3UpscalerGetJitterOffset(
+            &dispatch.jitter[0], &dispatch.jitter[1], jitter_index, phases
+        );
+        jitter_index = (jitter_index + 1) % phases;
+    }
+}
+
 bool Fsr3::State::configure(
     renderer::FrameBuffer& output, std::array<int, 2> size, std::string& error
 ) {
@@ -202,25 +240,8 @@ bool Fsr3::State::configure(
                          || display.width != output.width() || display.height != output.height();
 
     // History images can be reused only at identical input and output dimensions.
-    if (world.width() != size[0] || world.height() != size[1]) {
-        valid = false;
-
-        // RGBA16F preserves signed velocity and its history flag; R32F stores depth without a
-        // stencil aspect. Reactivity is one channel, which R8 holds in a quarter of RGBA8's bytes
-        // (the upscaler reads its red alone either way).
-        if (!world.create(size[0], size[1], error, 1, true)
-            || !motion.create(size[0], size[1], 0x881A, 0, error)
-            || !depth.create(size[0], size[1], 0x822E, 0, error)
-            || !reactive.create(size[0], size[1], reactive_format(), 0, error)
-            || !opaque.create(size[0], size[1], GL_RGBA8, 0, error)) {
-            return false;
-        }
-
-        // The reactive mask fetches exact texels. Water can also use this snapshot with bilinear
-        // refraction, matching the filter on its standalone colour snapshot.
-        glBindTexture(GL_TEXTURE_2D, opaque.texture());
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    if ((world.width() != size[0] || world.height() != size[1]) && !resize_world(size, error)) {
+        return false;
     }
 
     // The final colour target alone needs storage usage; the original renderer's images remain ordinary attachments.
@@ -274,22 +295,13 @@ bool Fsr3::State::prepare_camera(TemporalFrame frame, float sharpness, std::stri
     dispatch.sharpness = std::clamp(sharpness, 0.0f, 1.0f);
     dispatch.vertical_fov = 2 * std::atan(1 / camera.projection[5]);
     // Recover the near plane from the camera projection so FSR uses the world's depth range.
-    const float p10 = camera.projection[10], p14 = camera.projection[14];
+    const float p10 = camera.projection[10];
+    const float p14 = camera.projection[14];
     const float near_plane = p14 > 0.0f && p10 > 1.0f ? p14 / (p10 + 1.0f) : 0.0f;
 
     dispatch.near_plane = near_plane > 0.05f * 1.01f ? near_plane : 0.05f;
 
-    // Without an upscaler nothing gathers jittered frames: the camera stays still.
-    if (plain) {
-        dispatch.jitter = {0.0f, 0.0f};
-    } else {
-        const int phases = ffxFsr3UpscalerGetJitterPhaseCount(size[0], frame.display.width());
-
-        ffxFsr3UpscalerGetJitterOffset(
-            &dispatch.jitter[0], &dispatch.jitter[1], jitter_index, phases
-        );
-        jitter_index = (jitter_index + 1) % phases;
-    }
+    next_jitter(size[0], frame.display.width());
 
     renderer::Mat4 offset = renderer::identity();
 

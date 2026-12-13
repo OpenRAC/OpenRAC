@@ -497,7 +497,7 @@ program; sizes are the game's old / the port's new):
 | Per-slot sdata words `D_002410F8`, `D_00249790`-like, 0x80-byte slot records `D_00290178`, 0x1C-byte state records `D_003AA6E0` | 8 | 24 |
 | Profile mode bytes (`D_001A5810 + 0xA4`) | 8 | 24 |
 | The game mode's records behind `D_00357260 + 0x20C` (nine arrays) | 8 | 24 |
-| Sensitivity tables `D_001A58D0/5930/5990` ([3][8], row-aware `rowoff` site) | 8 per row | 24 per row |
+| Sensitivity tables `D_001A58D0/5930/5990` ([3][8], row-aware `rowoff` sites; `rowptr` sites where level 39's `00661988`, `00661A40` and `00666518` form a slot's row-0 pointer and step it by 0x20; slots 8-23 in two banks laid out as the game's 0x120 bytes) | 8 per row | 24 per row |
 | Two stack `u8 buf[8]` arrays written by slot (`scratch` site) | 8 | writes of slots 8+ go to a scratch |
 
 Where the 16-player match stops now: the host hangs in `func_L40_0047BD28` (the hand-written effect set-up the descriptor

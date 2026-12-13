@@ -8,9 +8,9 @@ Android installs an update only over an APK signed with the same key. A CI
 run without the ANDROID_KEYSTORE secrets signs with the runner's own debug
 key, a new one each run, so a build never installs over an earlier one
 ("App not installed": uninstall first, losing the set-up). This makes a key
-with keytool (a JDK's) and prints the four secrets for the repository's
-Settings > Secrets and variables > Actions; launcher.yml signs every APK with
-them from then on (launcher/docs/RELEASING.md).
+with keytool (a JDK's) and prints the four secrets for Crow's repository
+settings (.crow/README.md, Secrets); CI signs every APK with them from then on
+(launcher/docs/RELEASING.md).
 
 Keep OUT.jks (default: openrac-android.jks here) and the passwords safe and
 out of the repository: whoever has them can sign an APK that installs over
@@ -38,12 +38,13 @@ def keytool_command(out: str, password: str, alias: str = ALIAS) -> list[str]:
     ]
 
 
-def secret_values(keystore: bytes, password: str, alias: str = ALIAS) -> dict[str, str]:
+def secret_values(keystore: bytes, password: str) -> dict[str, str]:
+    """Crow's secrets (.crow/dev-build-android.yaml). The alias, ALIAS, is not one: Crow hides
+    secret values in the logs, and "openrac" is in almost every line."""
     return {
-        "ANDROID_KEYSTORE": base64.b64encode(keystore).decode("ascii"),
-        "ANDROID_KEYSTORE_PASSWORD": password,
-        "ANDROID_KEY_ALIAS": alias,
-        "ANDROID_KEY_PASSWORD": password,
+        "android_keystore": base64.b64encode(keystore).decode("ascii"),
+        "android_keystore_password": password,
+        "android_key_password": password,
     }
 
 
@@ -61,7 +62,7 @@ def main() -> int:
     subprocess.run(keytool_command(args.out, password), check=True, stdout=subprocess.DEVNULL)
     with open(args.out, "rb") as f:
         values = secret_values(f.read(), password)
-    print(f"Wrote {args.out}. Add these as repository secrets (Settings > Secrets and variables > Actions):\n")
+    print(f"Wrote {args.out}. Add these as Crow repository secrets (.crow/README.md, Secrets):\n")
     for name, value in values.items():
         print(f"{name}\n{value}\n")
     print("A launcher already installed with another key has to be uninstalled once; every build after it updates.")

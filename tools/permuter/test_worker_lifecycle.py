@@ -219,10 +219,12 @@ class HardStopTests(unittest.TestCase):
                 self.assertLess(time.monotonic() - start, 9)
                 self.assertTrue(all(not p.is_alive() for p in job._procs))
                 child = int(child_pid_file.read_text())
-                stat = Path(f'/proc/{child}/stat')
-                if stat.exists():
-                    # An exited child may briefly await the host init's reaper.
-                    self.assertEqual(stat.read_text().split()[2], 'Z')
+                # An exited child may briefly await the host init's reaper, and may be reaped
+                # while we look.
+                try:
+                    self.assertEqual(Path(f'/proc/{child}/stat').read_text().split()[2], 'Z')
+                except FileNotFoundError:
+                    pass
                 self.assertTrue((folder / 'result/result.json').is_file())
                 self.assertEqual(job.snapshot()['status'], 'time limit' if seconds else 'manual stop')
             finally:

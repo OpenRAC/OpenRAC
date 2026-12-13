@@ -9,8 +9,11 @@ if(FETCHCONTENT_SOURCE_DIR_OPENRAC_COMPRESSONATOR)
   set(openrac_compressonator_SOURCE_DIR "${FETCHCONTENT_SOURCE_DIR_OPENRAC_COMPRESSONATOR}")
 else()
   set(_compressonator_commit 9da0bc2be8d095adfab04ba9262e94842b48dac2)
+  # GitHub makes this big archive on demand and sometimes answers 504; CMake does not retry an
+  # HTTP error, so codeload is a second try.
   FetchContent_Declare(openrac_bc6
     URL "https://github.com/GPUOpen-Tools/compressonator/archive/${_compressonator_commit}.tar.gz"
+        "https://codeload.github.com/GPUOpen-Tools/compressonator/tar.gz/${_compressonator_commit}"
     URL_HASH SHA256=841203fe983c53d5f8aab4c4752e580f4695450ff05e13cf7286698fb02c1d29
     DOWNLOAD_NAME compressonator.tar.gz
     DOWNLOAD_NO_EXTRACT TRUE

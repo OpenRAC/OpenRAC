@@ -15,12 +15,14 @@
 extern "C" {
 #endif
 
+/* The most texts one take returns; texts past it in a frame are not kept (assumed). */
 #define OPENRAC_RAC2_GUI_TEXTS_MAX 128
 
+/* One menu text drawn: its element, colour, box on the game's screen and first button icon. */
 typedef struct openrac_rac2_gui_text {
-    uint32_t element; /* the GUI text element (its guest address), 0 for a plain print */
-    uint32_t colour;  /* ABGR, alpha 0x80 full */
-    float x0, y0, x1, y1;
+    uint32_t element;     /* the GUI text element (its guest address), 0 for a plain print */
+    uint32_t colour;      /* ABGR, alpha 0x80 full */
+    float x0, y0, x1, y1; /* its box on the game's 512 x 416 screen, top left to bottom right */
     int cell; /* its first button icon's cell along the font's row 96 (key_prompts.h), -1 none */
 } openrac_rac2_gui_text;
 

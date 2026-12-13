@@ -25,6 +25,7 @@ namespace {
 // The library's names for the formats the temporal module allocates; others are rejected.
 arm::FfxmSurfaceFormat surface_format(VkFormat format) {
     // Map each Vulkan format the temporal module allocates to the library's name.
+    // NOLINTNEXTLINE(clang-diagnostic-switch-enum): Vulkan's C enum has hundreds of formats; the rest are unknown
     switch (format) {
         case VK_FORMAT_R32G32B32A32_SFLOAT:
             return arm::FFXM_SURFACE_FORMAT_R32G32B32A32_FLOAT;

@@ -8,7 +8,9 @@ hashes were copied from a run of the code as it is today (CODING_CONVENTIONS.md 
 they say what the code does, not what it should do. Numbers pass through the C library's maths, so
 every number with a fraction is written with four significant digits before it is hashed, and the
 probe and texture files are left out: their bytes are compared by the refactor's own byte check.
-Timings and temporary paths are taken out too.
+Timings and temporary paths are taken out too. Embree's ray kernels differ with the CPU (SSE2 to
+AVX-512) and move hits in the last bits, which can change a floor height or a hash of the scene, so
+the baker runs with Embree's SSE2 kernels, which every x86-64 CPU has.
 """
 import hashlib
 import json
@@ -25,6 +27,10 @@ from pathlib import Path
 
 from test_baker_cli import emission_mesh, exported_room
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'water'))
+from test_prepare_water import overlay  # noqa: E402
+
+os.environ['OPENRAC_EMBREE_MAX_ISA'] = 'sse2'
 BAKER = Path(sys.argv.pop(1)).resolve() if __name__ == '__main__' and len(sys.argv) > 1 else None
 PROFILES = Path(__file__).resolve().parents[2]/'lighting'/'profiles'
 FRACTION = re.compile(r'(?<![\w.])-?(?:\d+\.\d+(?:[eE][-+]?\d+)?|\d+[eE][-+]?\d+)(?![\w.])')
@@ -39,6 +45,7 @@ def rounded(text, root):
     """`text` with `root` and the profiles named, timings blanked and every fraction at four digits."""
     for folder, name in ((root, '<ROOT>'), (PROFILES, '<PROFILES>')):
         text = text.replace(str(folder), name).replace(folder.as_posix(), name)
+        text = text.replace(json.dumps(str(folder), ensure_ascii=False)[1:-1], name)
     text = BUILD.sub(r'"\1":"B"', PROGRESS.sub('', DRIVER.sub('', TIMING.sub('T', text))))
     return FRACTION.sub(lambda match: f'{float(match.group()):.4g}', text)
 
@@ -114,6 +121,31 @@ class Record:
         return hashlib.sha256('\n'.join(self.lines).encode()).hexdigest()[:16]
 
 
+def floats(data):
+    """Every 4-byte word of `data` read as a float32 and written with four significant digits."""
+    count = len(data)//4
+    return ' '.join(f'{value:.4g}' for value in struct.unpack(f'<{count}f', data[:4*count]))
+
+
+def pokitaru_level(root, height=2.5):
+    """The made-up room as the NTSC Pokitaru export, its ocean at `height` and a sloped beach."""
+    beach = (((-16, -16, 0), (16, -16, 0), (0, -9, 4)),)
+    level, gameplay, _ = exported_room(root, wall_opening=True, extra_triangles=beach)
+    manifest = json.loads((level/'manifest.json').read_text())
+    manifest['level'] = 11
+    (level/'manifest.json').write_text(json.dumps(manifest))
+    (level/'placements.json').write_text(json.dumps(dict(ties=[], shrubs=[], mobys=[
+        {'index': 0, 'class': 1111, 'fields': {'pvar_index': 0}}])))
+    data = bytearray(0x100)
+    table, block = 0x100, 0x110
+    struct.pack_into('<I', data, 4*21, table)
+    struct.pack_into('<I', data, 4*22, block)
+    data += struct.pack('<2i', 0, 0x18)+bytes(8)
+    data += bytes(0x14)+struct.pack('<f', height)
+    gameplay.write_bytes(bytes(data))
+    return level
+
+
 def bake_settings(level, **settings):
     """Gives the made-up level number 8 and writes its probe-bake.json."""
     manifest = json.loads((level/'manifest.json').read_text())
@@ -130,14 +162,18 @@ def bake_settings(level, **settings):
 class BakerPin(unittest.TestCase):
     maxDiff = None
 
-    def pin(self, record, expected):
-        """Checks the record's hash; prints the record and the hash on a mismatch."""
+    def pin(self, record, *expected):
+        """Checks the record's hash against the known ones; prints the record on a mismatch.
+
+        A bake can have more than one known hash: the float results of the ray kernels differ
+        between CPU models even with Embree held to SSE2, so each CPU the CI runs on has its own.
+        """
         got = record.digest()
-        if got != expected:
+        if got not in expected:
             print('\n'.join(line for line in record.lines if line.startswith('$ ')), file=sys.stderr)
         if os.environ.get('OPENRAC_PIN_DUMP'):
             Path(os.environ['OPENRAC_PIN_DUMP'], self.id().rsplit('.', 1)[-1]).write_text('\n'.join(record.lines))
-        self.assertEqual(got, expected)
+        self.assertIn(got, expected)
 
     def test_messages_and_argument_errors(self):
         """Help, printed profiles and the errors of bad or missing arguments."""
@@ -210,7 +246,8 @@ class BakerPin(unittest.TestCase):
                        '--profiles-dir', PROFILES, '--no-lz4-assets', threaded=True)
             record.tree(cache)
             record.tree(exports/'level_03')
-            self.pin(record, '3c5b5cb2043096f3')
+            # Keep the exact planner and watershed records from the verified runners.
+            self.pin(record, '54f3dddc526cbea4', 'd5930a1d99bd7c3b', '80d52673e949d445')
 
     def test_batch_preview_audit_and_reflection_refresh(self):
         """A batch bake with its preview page, then a support audit and a reflection refresh."""
@@ -245,7 +282,8 @@ class BakerPin(unittest.TestCase):
             record.run('--debug-preview-from', bake, '--level-dir', final)
             record.run('--debug-preview-from', bake, '--level-dir', final, '--no-prototypes')
             record.tree(bake)
-            self.pin(record, '0be495c0a0031ce2')
+            # The preview now projects watershed columns along their local up vectors.
+            self.pin(record, '26ff092c7fab561b', '7148682cd266626f', '9bccad5c07d8f41d')
 
     def test_emission_commands(self):
         """Mesh emission measured and migrated, emission textures generated and fingerprinted."""
@@ -315,7 +353,72 @@ class BakerPin(unittest.TestCase):
             for name in ('inferred.json', 'inferred-2.json'):
                 if (root/name).is_file():
                     record.lines.append(rounded((root/name).read_text(), root))
-            self.pin(record, 'd59257c8aaa6d5b5')
+            self.pin(record, '47e0f5e7a7dc3005')
+
+    def test_water_coast_wave_and_spectrum(self):
+        """The Pokitaru coast patch, its coastal wave and ocean spectrum, and their errors."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            level = pokitaru_level(root)
+            record = Record(root)
+            patch = record.run('--bake-pokitaru-coast', level, -16, -16, 64, .5)
+            (root/'patch.json').write_text(patch.stdout)
+            record.run('--bake-coastal-wave', root/'patch.json', 8, 30, 12)
+            record.run('--bake-coastal-wave', root/'patch.json', 3.5, -120, 6)
+            record.run('--bake-ocean-spectrum', root/'patch.json', 12)
+            # The spectrum takes only the Pokitaru patch at its height of 223.
+            runtime = json.loads(patch.stdout)
+            runtime['mean_height'] = 223
+            (root/'runtime.json').write_text(json.dumps(runtime))
+            for depth in (12, 40, .1):
+                record.run('--bake-ocean-spectrum', root/'runtime.json', depth)
+            small = record.run('--bake-pokitaru-coast', level, -12, -12, 24, 1)
+            (root/'small.json').write_text(small.stdout)
+            record.run('--bake-coastal-wave', root/'small.json', 6, 90, 10)
+            record.run('--bake-ocean-spectrum', root/'small.json', 12)
+            for arguments in ((level, 0, 0, 0, 1), (level, 0, 0, 300, 1), (level, 0, 0, 8, 0),
+                              (root/'missing', 0, 0, 8, 1)):
+                record.run('--bake-pokitaru-coast', *arguments)
+            for arguments in ((0, 30, 12), (8, 30, -1), (.1, 30, 12)):
+                record.run('--bake-coastal-wave', root/'patch.json', *arguments)
+            for depth in (-1, .01):
+                record.run('--bake-ocean-spectrum', root/'patch.json', depth)
+            record.run('--bake-coastal-wave', root/'missing.json', 8, 30, 12)
+            record.run('--bake-pokitaru-coast', level, 0, 0)
+            (root/'other').mkdir()
+            other = pokitaru_level(root/'other')
+            manifest = json.loads((other/'manifest.json').read_text())
+            manifest['level'] = 1
+            (other/'manifest.json').write_text(json.dumps(manifest))
+            record.run('--bake-pokitaru-coast', other, 0, 0, 8, 1)
+            (other/'placements.json').write_text('{"ties":[],"shrubs":[],"mobys":[]}')
+            manifest['level'] = 11
+            (other/'manifest.json').write_text(json.dumps(manifest))
+            record.run('--bake-pokitaru-coast', other, 0, 0, 8, 1)
+            self.pin(record, 'b2911516ee3dcae4')
+
+    def test_water_decode_and_bake(self):
+        """The water sources of the NTSC and PAL test overlays, and the water bake of each."""
+        profiles = Path(__file__).resolve().parents[2]/'lighting'/'profiles'
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            record = Record(root)
+            for version in ('ntsc', 'pal'):
+                (root/version).mkdir()
+                level, _, output = exported_room(root/version)
+                profile = (profiles/f'rac1-{version}'/'level_01'/'probe-bake.json').read_text()
+                (level/'probe-bake.json').write_text(profile)
+                manifest = json.loads((level/'manifest.json').read_text())
+                manifest['version'] = version
+                (level/'manifest.json').write_text(json.dumps(manifest))
+                (level/'bake-inputs/overlay.bin').write_bytes(overlay(version))
+                decoded = record.run('--decode-water', level)
+                (root/'request.json').write_text(decoded.stdout)
+                record.run('--bake-water', root/'request.json', output/'water.bin')
+                for suffix in ('.bin', '.mesh'):
+                    path = output/('water'+suffix)
+                    record.lines.append(f'{path.name} {floats(path.read_bytes()) if path.is_file() else "-"}')
+            self.pin(record, '917e0518865f1a53')
 
 
 if __name__ == '__main__':

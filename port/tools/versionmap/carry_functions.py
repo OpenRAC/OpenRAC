@@ -73,10 +73,12 @@ DEFINITION = re.compile(r'^[A-Za-z_][\w \t\*]*?[ \t\*](\w+)\s*\([^;{}]*\)\s*\{',
 
 
 def program_key(overlay: int) -> str:
+    """The map's key of a program: "boot" for overlay -1, else "level:NN"."""
     return "boot" if overlay < 0 else f"level:{overlay:02d}"
 
 
 def overlay_of(program: str) -> int:
+    """The overlay of a map's program key (-1 for "boot")."""
     return -1 if program == "boot" else int(program.split(":")[1])
 
 
@@ -123,6 +125,7 @@ def read_places(path: Path) -> dict[str, tuple[str, int, list[tuple[int, int]]]]
 
 
 def read_symbols(paths: list[Path]) -> dict[str, int]:
+    """The NAME = 0xADDRESS lines of the files that exist, the first address of each name kept."""
     out = {}
     for path in paths:
         if path.is_file():
@@ -172,6 +175,7 @@ IDENT = re.compile(r"[A-Za-z_]\w*")
 
 @dataclass
 class Item:
+    """One top-level piece of a C file: its text, its kind, what it declares and what it uses."""
     text: str
     kind: str                      # pp, asm, func, decl, empty
     index: int = 0
@@ -354,6 +358,7 @@ def declarator_name(decl: str) -> str | None:
 
 
 def describe(item: Item) -> None:
+    """Fill in ITEM's kind, the names it declares and the names it uses, from its text."""
     code = code_only(item.text)
     item.refs = {n for n in IDENT.findall(code) if n not in KEYWORDS}
     lead = code.lstrip()
@@ -663,6 +668,7 @@ def rename(text: str, names: list[str], suffix: str) -> str:
 
 @dataclass
 class Version:
+    """One game version: its hostgen.json, its decompilation and its generated folder."""
     cfg_path: Path
     cfg: dict
     source: Path
@@ -677,11 +683,13 @@ class Version:
 
 
 def load_version(cfg_path: Path, gen: Path) -> Version:
+    """The Version of a hostgen.json and its generated folder."""
     cfg = json.loads(cfg_path.read_text())
     return Version(cfg_path, cfg, ROOT / cfg["source"], Gen(gen))
 
 
 def clang() -> str:
+    """The Clang to run: OPENRAC_CLANG, else clang."""
     return os.environ.get("OPENRAC_CLANG") or "clang"
 
 
@@ -703,6 +711,8 @@ def preprocess(text: str, where: Path, source: Version) -> str:
 
 
 class Carry:
+    """One carry of hand functions from the source version to the target, from the command line's
+    arguments."""
     def __init__(self, args):
         self.args = args
         self.tgt = load_version(args.target, args.gen)
@@ -1167,6 +1177,7 @@ class Carry:
 
 
 def rel_root(path) -> str | None:
+    """PATH relative to the repository when it is inside it, else as given (None stays None)."""
     if path is None:
         return None
     try:
@@ -1185,6 +1196,8 @@ def stale_rows(version: Version, stubs: dict) -> list[list[str]]:
 
 
 def write_results(c: Carry, res: dict) -> dict:
+    """Write the carried files and the target's hand table, dropping stale rows; return what
+    changed."""
     t = c.tgt
     table = t.dir / t.cfg["hand"]
     folder = table.parent / "functional"
@@ -1239,6 +1252,8 @@ def write_results(c: Carry, res: dict) -> dict:
 
 
 def main(argv=None) -> int:
+    """Carry the functions, write the worklists under --out (and the files with --write) and return the
+    exit code."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--target", type=Path, required=True, help="the target's hostgen.json")
     ap.add_argument("--source", type=Path, required=True, help="the source's hostgen.json (the version that runs)")

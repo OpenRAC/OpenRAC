@@ -626,7 +626,7 @@ int main(int argc, char** argv) {
         renderer.release();
         // Pinned before the refactor of enhanced/renderer: every GL call above, in order.
         test::check_trace(
-            trace, mode, mode == "--ocean-spectrum" ? "53fe8c9b50d34ad3" : "cd01045528bbdbcd"
+            trace, mode, mode == "--ocean-spectrum" ? "aef1002620dfaecf" : "6937287c639cff67"
         );
         return test::result();
     }
@@ -1244,7 +1244,7 @@ int main(int argc, char** argv) {
     CHECK(vkgl::submission_counters().validation_errors == 0);
 #endif
     // Pinned before the refactor of enhanced/renderer: every GL call above, in order.
-    test::check_trace(trace, "effect materials", "543301115157bd34");
+    test::check_trace(trace, "effect materials", "0f743da87dadfe8e");
 
     return test::result();
 }

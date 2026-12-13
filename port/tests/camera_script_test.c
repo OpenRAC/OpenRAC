@@ -1,32 +1,56 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Who a camera script belongs to (camera_script.h). */
+/* Copyright (c) 2026 the OpenRAC contributors */
+/*
+ * Tests who a camera script belongs to (camera_script.h): this game's own script or a stand-in's,
+ * the start and end events it queues, and the views it allows.
+ */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
 #include "../game/rac1/host/camera_script.h"
-#define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); exit(1); } } while (0)
+/* Prints the line of a failed check and ends the test with 1. */
+#define CHECK(c)                                                                                   \
+    do {                                                                                           \
+        if (!(c)) {                                                                                \
+            fprintf(stderr, "%d: %s\n", __LINE__, #c);                                             \
+            exit(1);                                                                               \
+        }                                                                                          \
+    } while (0)
 
-enum { DOOR = 0x1000, LIFT = 0x2000 };
+/* Two moby addresses that own camera scripts in the checks. */
+enum {
+    DOOR = 0x1000,
+    LIFT = 0x2000
+};
 
+/* Takes the oldest event off the queue into `id` and `started`; 0 when the queue is empty. */
 static int next(rac1_camera_note* n, int* id, int* started) {
+    /* Nothing is queued. */
     if (n->count == 0) {
         return 0;
     }
+
     *id = n->events[n->first].id;
     *started = n->events[n->first].started;
     n->first = (n->first + 1u) % RAC1_CAMERA_EVENTS;
     --n->count;
+
     return 1;
 }
 
+/* Checks that the next event is `id`, started or ended as `started` says. */
 static void told(rac1_camera_note* n, int id, int started) {
     int a = -2, b = -2;
+
     CHECK(next(n, &a, &b));
     CHECK(a == id && b == started);
 }
 
+/* Runs each case of ownership on a cleared note. */
 int main(void) {
     rac1_camera_note n;
+
     int a, b;
 
     /* This game's own: the game's C runs, once told, ended by its moby. */
@@ -91,15 +115,20 @@ int main(void) {
 
     /* A full queue keeps the newest. */
     memset(&n, 0, sizeof n);
+
+    /* Two events more than the queue holds push out the two oldest. */
     for (int i = 0; i < RAC1_CAMERA_EVENTS + 2; ++i) {
         rac1_camera_note_event(&n, i, 1);
     }
+
     CHECK(n.count == RAC1_CAMERA_EVENTS);
     told(&n, 2, 1);
 
+    /* State 0x72 is one a moby's script holds the hero in; 0 is not. */
     CHECK(rac1_camera_hold_state(0x72));
     CHECK(!rac1_camera_hold_state(0));
 
     puts("camera_script: ok");
+
     return 0;
 }

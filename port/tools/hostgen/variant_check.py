@@ -18,6 +18,8 @@ the caller's code passes on; this compares their signatures with the caller's:
   (tables/split_places.tsv).
 
 The findings join asm.signature_check's (asmc.Translator.dropped), with the same allow list.
+
+Not run on its own: hostgen.py runs the check.
 """
 from __future__ import annotations
 
@@ -31,6 +33,7 @@ VOID = {"void"}
 
 
 def read(path: Path) -> list[tuple[str, str, int, str, int, set[str], set[str]]]:
+    """The rows of variant_callees.tsv."""
     out = []
     for line in path.read_text().splitlines():
         cols = line.split("\t")
@@ -50,6 +53,8 @@ def _counts(sig, typedefs) -> tuple[int, int, str]:
 
 
 def findings(program, rows: list) -> dict[str, list[str]]:
+    """By caller: the calls whose copies hand on more arguments than its signature takes, or results of
+    two kinds."""
     typedefs = program.typedefs
     calls: dict[tuple[str, int], list] = defaultdict(list)
     for row in rows:

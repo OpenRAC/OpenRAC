@@ -33,12 +33,13 @@ struct SpatialWatershedSettings {
     unsigned maximum_cells = 1000000;  // Most cells before the build gives up.
     // Most bytes the link graph may use.
     std::uint64_t graph_memory_budget = 512ull * 1024 * 1024;
+    std::optional<Float3> gravity_centre;
 };
 
 // One vertical run of open space above a floor.
 struct SpatialSpan {
     Float3 floor{};  // Floor point it stands on.
-    // Lowest and highest Z.
+    // Coordinates along up, measured from the gravity centre on spherical worlds.
     float bottom = 0;
     float top = 0;
     std::optional<float> ceiling;  // Collision ceiling above it, when found.
@@ -48,6 +49,17 @@ struct SpatialSpan {
     // Source floors, and the cells it holds.
     std::vector<unsigned> sources;
     std::vector<unsigned> cells;
+    Float3 up{0, 0, 1};
+    float height_offset = 0;
+
+    [[nodiscard]] float height(Float3 p) const {
+        return p[0] * up[0] + p[1] * up[1] + p[2] * up[2] - height_offset;
+    }
+
+    [[nodiscard]] Float3 point(float h) const {
+        const float delta = h - height(floor);
+        return {floor[0] + up[0] * delta, floor[1] + up[1] * delta, floor[2] + up[2] * delta};
+    }
 };
 
 // One cell of the spatial field.

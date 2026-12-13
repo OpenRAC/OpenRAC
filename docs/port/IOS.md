@@ -141,12 +141,9 @@ launcher navigation cannot consume gameplay input.
 
 ## Checks and release
 
-`.github/workflows/ios.yml` runs memory/lifecycle tests on macOS, cross-compiles
-the iOS runtime/window without a game, tests and cross-compiles the Rust adapter,
-and compiles the UIKit/WebKit/Python bridge against the iOS SDK. It needs no
-retail image, Apple certificate or signing secret. Full engine builds need the
-contributor's private disc; gameplay verification remains a separate device step.
-It runs only the jobs a change can affect (`tools/ci_scope.py ios`).
+No CI job builds or tests iOS. Check it on a Mac by hand: the memory and lifecycle
+tests, the iOS runtime and Rust adapter cross-compiles, and the UIKit/WebKit/Python bridge
+against the iOS SDK. Full engine builds need the contributor's private disc.
 
 Before release, check physical iPhone/iPad startup, Files import, touch/gamepad
 input, sound, saves, suspend/resume and sustained gameplay. Source tests, an

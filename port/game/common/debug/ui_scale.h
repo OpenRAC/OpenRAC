@@ -19,12 +19,16 @@ namespace openrac::frontend::debug_overlay {
 inline float ui_scale(
     float display_scale, float pixel_density, int display_height, bool desktop, int menu_size = 100
 ) {
+    // The system's content scale; 1 when SDL gave no scale or density.
     float scale =
         display_scale > 0.0f && pixel_density > 0.0f ? display_scale / pixel_density : 1.0f;
+
+    // A desktop's display counts by its height over 1080, rounded down to a quarter; a phone's not.
     if (desktop && display_height > 0) {
         scale =
             std::max(scale, std::floor(static_cast<float>(display_height) / 1080.0f * 4.0f) / 4.0f);
     }
+
     // The player's Menu size (settings' menu_size, percent) on top.
     return std::clamp(
         std::clamp(scale, 1.0f, 4.0f) * static_cast<float>(menu_size) / 100.0f, 0.5f, 8.0f
