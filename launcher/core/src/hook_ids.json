@@ -727,6 +727,7 @@
    "FollowCamera_ReadStick": "rac2.camera.follow.read_stick",
    "Hero_ApproachSpeed": "rac2.player.approach_speed",
    "Hero_NanotechSteps": "rac2.player.nanotech_steps",
+   "Hero_SpawnItems": "rac2.player.spawn_items",
    "Hero_TakeDamage": "rac2.player.take_damage",
    "Hero_Update": "rac2.player.update",
    "Hero_UpdateCollectionProgress": "rac2.hero.update_collection_progress",

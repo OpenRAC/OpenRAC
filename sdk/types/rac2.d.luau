@@ -46,6 +46,7 @@ type HookPoint =
     | "rac2.armor_vendor.buy"
     | "rac2.vendor.preview"
     | "rac2.player.update"
+    | "rac2.player.spawn_items"
     | "rac2.collectibles.platinum_count"
     | "rac2.hero.update_collection_progress"
     | "rac2.save.serialize"
@@ -73,6 +74,7 @@ type HookPoint =
     | "FollowCamera_ReadStick"
     | "Hero_ApproachSpeed"
     | "Hero_NanotechSteps"
+    | "Hero_SpawnItems"
     | "Hero_TakeDamage"
     | "Hero_Update"
     | "Hero_UpdateCollectionProgress"
@@ -207,6 +209,8 @@ type ArmorVendor_BuyFn = (answer: number, unused: number) -> ()
 type Vendor_PreviewFn = () -> ()
 -- rac2.player.update (Hero_Update) void(): The hero's whole update each tick: his animation, the stick, ledges, grind rails, his state machine, his moby and what he holds. Each group of levels has its own copy; together they are one hook point. A ship or vehicle update runs in its place while one drives him (hero +0x22B4). A replacement that skips the original moves him itself and shows him with openrac_api.hero_set_pose.
 type Hero_UpdateFn = () -> ()
+-- rac2.player.spawn_items (Hero_SpawnItems) void(): Makes and deletes the hero's item pieces (SpawnHeroItemMobies; every level's copy): the item in his hand, his boots or foot item (two pieces, hero +0x1270 and +0x1274), his helmet (+0x12C0) and his pack, each made when it is missing and due. It runs in his update each tick (Hero_Update) and in scenes such as a landing (the level's own update, while his helmet is missing). The boots and the helmet are deleted, and not made, while the armour worn (progress +0x20) is 4 or a cheat skin's flag is set. A replacement can call the original with the armour it wants the pieces made for (and put the game's back after), or skip it.
+type Hero_SpawnItemsFn = () -> ()
 -- rac2.collectibles.platinum_count (PlatinumBolts_CountTotal) i32(): Counts the platinum bolts recorded in the save. A replacement can return received currency independently of physical pickups.
 type PlatinumBolts_CountTotalFn = () -> number
 -- rac2.hero.update_collection_progress (Hero_UpdateCollectionProgress) void(): Recounts nanotech and weapon collection progress from inventory; mods can separate pickup flags from received ownership.

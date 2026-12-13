@@ -10,6 +10,8 @@ Cards at the top of the screen with a title, a second line, an icon and a bar (p
 
 The game's texts from a mod, by their id, their line or their level, wherever the game shows them, its captions drawn as pictures too (text_table, openrac_text, OPENRAC_TEXT_ID, OPENRAC_TEXT_LINE, OPENRAC_TEXT_CAPTION).
 
+Going Commando's hero item pieces (his boots or foot item, helmet, hand item and pack, made and deleted in his update and in scenes) as a hook point (rac2.player.spawn_items).
+
 Members: `play_card`, `text_table`.
 
 ## 1.42
