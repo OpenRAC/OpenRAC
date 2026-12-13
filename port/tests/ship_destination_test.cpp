@@ -180,6 +180,11 @@ void func_0022F4A0(int level) {
     g_seen.requested = level;
 }
 
+// Stands in for the mods' texts: no mod gives a caption, so the flights' pictures stay the disc's.
+gaddr openrac_game_mod_text(uint32_t, uint32_t) {
+    return 0;
+}
+
 // Mounts destination `index`, or none at -1, as the host would.
 void openrac_game_select_destination(int index) {
     g_seen.mount = index;
@@ -197,6 +202,17 @@ void openrac_game_select_destination(int index) {
 // NOLINTEND(readability-identifier-naming, bugprone-reserved-identifier)
 
 namespace {
+
+// Copies the large font of `level` as the port does: once a level, after 120 frames of play (game
+// mode 0, the memory's own).
+void capture_font(int level) {
+    GREF(int, 0x0015EE84) = level;
+
+    // One call a frame, as the port makes.
+    for (int frame = 0; frame < 120; ++frame) {
+        rac1_flight_font_capture();
+    }
+}
 
 // The menu, its page and the game's old row indices, in the test's memory.
 constexpr gaddr kMenu = 0x10000;
@@ -422,7 +438,7 @@ void set_up_the_block_font() {
         GREF(uint8_t, kMetrics + c * 4 + 3) = 12;
     }
 
-    rac1_flight_font_capture();
+    capture_font(1);
 }
 
 // Checks the caption made without a caption PNG, in the block font: "Harbor" centred in the
@@ -503,7 +519,7 @@ void set_up_the_disc_font() {
         }
     }
 
-    rac1_flight_font_capture();
+    capture_font(2);
 }
 
 // Checks that every glyph of a caption made in the disc's font, at `made_caption`, comes out as

@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "check.h"
+#include "mod_api/internal.h"
 #include "mod_play.h"
 #include "mods.h"
 #include "openrac/game_host.h"
@@ -128,6 +129,74 @@ void test_guest_text_survives_a_restore(
     );
 }
 
+// The text the mods give for `kind` and `key`, "" for none.
+std::string shown(std::uint32_t kind, std::uint32_t key) {
+    const openrac_gaddr address = mods::text(kind, key);
+
+    return address != 0 ? reinterpret_cast<const char*>(openrac_guest_base + address) : "";
+}
+
+// The mods' texts (text_table, 1.43): a table is checked whole before it replaces the mod's, the
+// table set first wins, a text is put in game memory at its first use, and an unloaded mod's go.
+void test_texts_are_checked_shown_and_dropped(openrac_mod* first, openrac_mod* second) {
+    using mods::detail::api_text_table;
+    mods::Host host;
+    const openrac_text one[] = {{OPENRAC_TEXT_ID, 1u, "a"}};
+
+    host.game = "rac2";
+    mods::detail::g_host = &host;
+    CHECK(api_text_table(first, one, 1) == OPENRAC_E_UNKNOWN);
+    host.game = "rac1";
+    const openrac_text texts[] = {
+        {OPENRAC_TEXT_ID, 0x523Eu, "Koup\x94 zlat\x90 \x9Arou\x81\x65k"},
+        {OPENRAC_TEXT_LINE, 0x811C9DC5u, "Prvn\x94 \x9F\xE1\x64\x65k"},
+        {OPENRAC_TEXT_CAPTION, 3u, "Planeta Novalis"},
+    };
+
+    CHECK(api_text_table(first, texts, 3) == OPENRAC_OK);
+    CHECK(shown(OPENRAC_TEXT_CAPTION, 3u) == "Planeta Novalis");
+    CHECK(mods::text(OPENRAC_TEXT_ID, 3u) == 0);
+    CHECK(shown(OPENRAC_TEXT_ID, 0x523Eu) == texts[0].text);
+    CHECK(mods::text(OPENRAC_TEXT_ID, 0x523Eu) == mods::text(OPENRAC_TEXT_ID, 0x523Eu));
+    CHECK(mods::text(OPENRAC_TEXT_LINE, 0x811C9DC5u) != 0);
+    CHECK(mods::text(OPENRAC_TEXT_ID, 0x811C9DC5u) == 0);
+    CHECK(mods::text(OPENRAC_TEXT_ID, 0x1234u) == 0);
+
+    // The second mod's text of the same id is hidden by the first's; its own is shown.
+    const openrac_text other[] = {
+        {OPENRAC_TEXT_ID, 0x523Eu, "other"},
+        {OPENRAC_TEXT_ID, 0x526Eu, "own"},
+    };
+
+    CHECK(api_text_table(second, other, 2) == OPENRAC_OK);
+    CHECK(shown(OPENRAC_TEXT_ID, 0x523Eu) == texts[0].text);
+    CHECK(shown(OPENRAC_TEXT_ID, 0x526Eu) == "own");
+
+    // Refusals change nothing: an unknown kind, a null text, one too long, a bad count.
+    const std::string long_text(1024, 'x');
+    const openrac_text bad_kind[] = {{OPENRAC_TEXT_ID, 1u, "a"}, {7u, 2u, "b"}};
+    const openrac_text bad_text[] = {{OPENRAC_TEXT_ID, 1u, nullptr}};
+    const openrac_text too_long[] = {{OPENRAC_TEXT_ID, 1u, long_text.c_str()}};
+
+    CHECK(api_text_table(first, bad_kind, 2) == OPENRAC_E_UNKNOWN);
+    CHECK(api_text_table(first, bad_text, 1) == OPENRAC_E_UNKNOWN);
+    CHECK(api_text_table(first, too_long, 1) == OPENRAC_E_UNKNOWN);
+    CHECK(api_text_table(first, nullptr, 1) == OPENRAC_E_UNKNOWN);
+    CHECK(api_text_table(first, texts, -1) == OPENRAC_E_UNKNOWN);
+    CHECK(api_text_table(nullptr, texts, 2) == OPENRAC_E_UNKNOWN);
+    CHECK(mods::text(OPENRAC_TEXT_ID, 1u) == 0 && mods::text(OPENRAC_TEXT_ID, 0x523Eu) != 0);
+
+    // An empty table clears the mod's, and an unloaded mod's goes: the other's shows through.
+    CHECK(api_text_table(first, nullptr, 0) == OPENRAC_OK);
+    CHECK(shown(OPENRAC_TEXT_ID, 0x523Eu) == "other");
+    mods::detail::drop_texts(second);
+    CHECK(mods::text(OPENRAC_TEXT_ID, 0x523Eu) == 0 && mods::text(OPENRAC_TEXT_ID, 0x526Eu) == 0);
+
+    // The line key is the FNV-1a the C++ layer and the game's host compute.
+    CHECK(openrac_game_text_hash(GSTR("Hello")) == 0xF55C314Bu);
+    mods::detail::g_host = nullptr;
+}
+
 // The sprite tint call returns the tint it replaces, UINT32_MAX for none.
 void test_sprite_tint_returns_the_one_before(const openrac_api& api, openrac_mod* first) {
     CHECK(api.sprite_tint(first, 0x20647Fu) == UINT32_MAX);
@@ -155,6 +224,7 @@ int main() {
     const openrac_gaddr address = test_guest_text_is_a_copy(api, first);
 
     test_guest_text_survives_a_restore(api, first, address);
+    test_texts_are_checked_shown_and_dropped(first, second);
     test_sprite_tint_returns_the_one_before(api, first);
     mods::reset_play();
 
