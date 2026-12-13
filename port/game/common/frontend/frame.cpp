@@ -473,9 +473,10 @@ struct ListCapture {
             append(tag_at + 8, 8);  // the two VIF codes in the tag
             const std::uint32_t after = tag_at + 16;
 
-            // A chain that goes on in the scratchpad is followed only by its REF, REFS and REFE
-            // tags.
-            if (tag.from_spr && tag.id != 0 && tag.id != 3 && tag.id != 4) {
+            // A chain that goes on in the scratchpad is not followed. Only NEXT and CALL take the
+            // next tag from ADDR; CNT, RET and END ignore it, the scratchpad bit too, and send
+            // their payload inline from RAM.
+            if (tag.from_spr && (tag.id == 2 || tag.id == 5)) {
                 break;  // a chain continuing in the scratchpad: not followed
             }
 
@@ -3241,7 +3242,7 @@ TickMobys pose_mobys(
         if (m.palette > 0 && !replaced && cls != g->render.level.moby_classes.end()) {
             const auto copy = g->render.level.palette_models.find({instance.model, m.palette});
 
-            // The level's copy for this palette is drawn in place of the model.
+            // The level built that palette's copy: draw it instead of the class's own colours.
             if (copy != g->render.level.palette_models.end()) {
                 instance.model = copy->second;
             }

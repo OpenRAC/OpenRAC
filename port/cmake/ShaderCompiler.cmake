@@ -247,15 +247,15 @@ if(OPENRAC_SHADER_PACKAGE)
   openrac_add_test(shader_package_vulkan LIBS openrac_renderer openrac_platform openrac_shader_recipes)
   openrac_add_test(shader_error INCLUDES "${generated}"
     LIBS openrac_renderer openrac_platform openrac_builtin_shaders)
-  add_test(NAME shader_error_strict COMMAND shader_error_test --strict)
+  openrac_add_test_run(shader_error_strict shader_error --strict)
   set_tests_properties(shader_error shader_error_strict PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
     "OPENRAC_GL_API=vulkan;OPENRAC_ENHANCED=0;OPENRAC_VULKAN_PIPELINE_CACHE=0")
   set_property(TEST shader_error_strict APPEND PROPERTY ENVIRONMENT "OPENRAC_SHADER_PACKAGE_STRICT=1")
   if(TEST fsr3_shaders)
     set_property(TEST fsr3_shaders APPEND PROPERTY ENVIRONMENT "OPENRAC_SHADER_PACKAGE_STRICT=1")
   endif()
-  add_test(NAME shader_package_vulkan_fp32 COMMAND shader_package_vulkan_test)
-  add_test(NAME shader_package_vulkan_compatibility COMMAND shader_package_vulkan_test)
+  openrac_add_test_run(shader_package_vulkan_fp32 shader_package_vulkan)
+  openrac_add_test_run(shader_package_vulkan_compatibility shader_package_vulkan)
   set_tests_properties(shader_package_vulkan_compatibility PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
     "OPENRAC_GL_API=vulkan;OPENRAC_ENHANCED=0;OPENRAC_VULKAN_PIPELINE_CACHE=0;OPENRAC_SHADER_PACKAGE_STRICT=1")
   set_tests_properties(shader_package_vulkan_fp32 PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
