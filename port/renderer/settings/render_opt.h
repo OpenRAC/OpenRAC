@@ -129,7 +129,7 @@ enum class Opt : std::uint8_t {
     // vk-pass-tape: a deferred pass's commands go into the frame's buffer, not a secondary
     VkPassTape,
     VkDrawCheckReuse,  // vk-draw-check-reuse: a draw like the last one skips the attachment check
-    GlStateSkip,       // gl-state-skip: OpenGL state and binds called only when they differ from current
+    GlStateSkip,  // gl-state-skip: OpenGL state and binds called only when they differ from current
 };
 
 // The number of entries: GlStateSkip is the last enumerator of Opt.
