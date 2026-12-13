@@ -469,9 +469,10 @@ def write_stamp(build: Path, names: list[str]) -> None:
     except (OSError, ValueError, AttributeError):
         pass
     data = {"version": version, "commit": commit, "games": sorted(games)}
-    # The GitHub repository CI built it in (a fork's commit is only there): where an installed
-    # launcher fetches this commit's source to build a game from the disc (tools/build_game.py).
-    repository = os.environ.get("GITHUB_REPOSITORY", "")
+    # The GitHub repository that has this commit, when it is not OpenRAC/OpenRAC (a fork's CI sets
+    # it): where an installed launcher fetches the source to build a game from the disc
+    # (tools/build_game.py).
+    repository = os.environ.get("OPENRAC_SOURCE_REPOSITORY", "")
     if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_][A-Za-z0-9._-]*", repository):
         data["repository"] = repository
     stamp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")

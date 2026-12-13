@@ -31,6 +31,9 @@ set(CMAKE_C_EXTENSIONS ON) # the guest contract uses GNU statement expressions a
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+# No C++ modules here. Without this, C++20 targets (SDL's too) are scanned by a clang-scan-deps
+# that may be another clang than the compiler (Windows' system LLVM), which fails.
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # Programs find the shared libraries built here (libopenrac-shaders) by a path relative to
 # themselves, so a copied build folder (an installer's copy) still finds them.
@@ -81,6 +84,7 @@ option(OPENRAC_PORT_GAMES "Build the games from their decompilations (needs Clan
 option(OPENRAC_PORT_GAMES_IN_ALL "Build the games' programs with the default target, not only when named" ON)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+include(BuildMemory)
 if("$ENV{OPENRAC_CI_DEPENDENCY_SOURCES}" STREQUAL "1")
   include(CiDependencySources)
 endif()
@@ -148,6 +152,12 @@ if(OPENRAC_GPU_MARKERS)
 endif()
 if(UNIX AND NOT APPLE)
   target_link_libraries(openrac_common PUBLIC ${CMAKE_DL_LIBS})  # dladdr, for the crash report
+  # timer_create (common/sampler.cpp) lives in librt before glibc 2.34.
+  include(CheckLibraryExists)
+  check_library_exists(rt timer_create "" OPENRAC_HAVE_LIBRT)
+  if(OPENRAC_HAVE_LIBRT)
+    target_link_libraries(openrac_common PUBLIC rt)
+  endif()
 endif()
 if(ANDROID)
   target_link_libraries(openrac_common PUBLIC openrac_android_compat)  # backtrace below API 33

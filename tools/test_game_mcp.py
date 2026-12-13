@@ -71,6 +71,7 @@ class Client:
     def close(self) -> None:
         self.process.stdin.close()
         self.process.wait(20)
+        self.process.stdout.close()
 
 
 @unittest.skipIf(sys.platform == "win32", "the stand-in is a shell script")

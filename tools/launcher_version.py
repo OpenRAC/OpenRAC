@@ -3,7 +3,7 @@
 # Copyright (c) 2026 the OpenRAC contributors
 """
 Sets the launcher's version in the four files that carry it, in the checkout only (a stable
-release builds with it and commits nothing: .github/workflows/launcher.yml).
+release builds with it and commits nothing: .crow/scripts/dev-build.sh).
 
   python3 tools/launcher_version.py X.Y.Z
 

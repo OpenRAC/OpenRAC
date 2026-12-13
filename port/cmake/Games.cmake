@@ -24,22 +24,19 @@ include(Differences)
 # How many hostgen translations Ninja runs at once. Their reading and writing of the C use every
 # core, but their assembly stage is one process, and a second executable's translation (Up Your
 # Arsenal's multiplayer game) is nothing else: one at a time, a game's two translations took as
-# long as both. A translation from the disc takes up to about 12 GB (Up Your Arsenal PAL's: 11 GB,
-# its multiplayer game's 6 GB), so as many run side by side as the memory holds with 4 GB for the
-# rest, from one to four; OPENRAC_HOSTGEN_PARALLEL says otherwise.
+# long as both. As many run side by side as the memory holds (BuildMemory.cmake), from one to four;
+# OPENRAC_HOSTGEN_PARALLEL says otherwise. Each run picks its worker count when it starts, from the
+# memory left then (hostgen --share, --reserve-mb).
 set(OPENRAC_HOSTGEN_PARALLEL "" CACHE STRING "How many hostgen translations run at once (empty: as many as the memory holds, up to 4)")
 if(OPENRAC_HOSTGEN_PARALLEL MATCHES "^[1-9][0-9]*$")
   set(openrac_hostgen_depth ${OPENRAC_HOSTGEN_PARALLEL})
 else()
-  cmake_host_system_information(RESULT openrac_memory_mib QUERY TOTAL_PHYSICAL_MEMORY)
-  math(EXPR openrac_hostgen_depth "(${openrac_memory_mib} - 4096) / 12288")
-  if(openrac_hostgen_depth LESS 1)
-    set(openrac_hostgen_depth 1)
-  elseif(openrac_hostgen_depth GREATER 4)
-    set(openrac_hostgen_depth 4)
-  endif()
+  set(openrac_hostgen_depth ${OPENRAC_HOSTGEN_POOL})
 endif()
 set_property(GLOBAL APPEND PROPERTY JOB_POOLS openrac_hostgen=${openrac_hostgen_depth})
+# The memory the compiles beside a translation may take, at 0.5 GB each (resources.py COMPILE_MB).
+math(EXPR openrac_hostgen_reserve "${OPENRAC_COMPILE_POOL} * 512")
+set(openrac_hostgen_memory --share ${openrac_hostgen_depth} --reserve-mb ${openrac_hostgen_reserve})
 
 set(OPENRAC_HOSTGEN  "${CMAKE_CURRENT_LIST_DIR}/../tools/hostgen/hostgen.py")
 set(OPENRAC_PARITY   "${CMAKE_CURRENT_LIST_DIR}/../tools/versionmap/parity.py")
@@ -361,7 +358,7 @@ function(openrac_add_game config)
     # why not (tools/versionmap/parity.py): a version that runs other code does not build.
     COMMAND "${Python3_EXECUTABLE}" "${OPENRAC_PARITY}" --program "${id}"
     COMMAND "${Python3_EXECUTABLE}" "${OPENRAC_HOSTGEN}" --game "${config}"
-            --source "${game_source}" --out "${gen}" --quiet ${main_asm_args}
+            --source "${game_source}" --out "${gen}" --quiet ${main_asm_args} ${openrac_hostgen_memory}
     COMMAND "${CMAKE_COMMAND}" -E touch "${gen}/hostgen.stamp"
     DEPENDS ${inputs} ${tool} ${tables} ${hand_inputs} ${parity_inputs}
     COMMENT "hostgen: ${id} from ${game_source}"
@@ -418,7 +415,7 @@ function(openrac_add_game config)
         OUTPUT "${exe_gen}/hostgen.stamp"
         BYPRODUCTS ${exe_outputs}
         COMMAND "${Python3_EXECUTABLE}" "${OPENRAC_HOSTGEN}" --game "${exe_config}"
-                --source "${game_source}" --out "${exe_gen}" --quiet ${exe_asm_args}
+                --source "${game_source}" --out "${exe_gen}" --quiet ${exe_asm_args} ${openrac_hostgen_memory}
         COMMAND "${CMAKE_COMMAND}" -E touch "${exe_gen}/hostgen.stamp"
         DEPENDS ${inputs} ${tool} ${exe_tables} "${OPENRAC_GAME_DIR}/common/libraries.tsv"
         COMMENT "hostgen: ${id}'s ${exe_name} from ${game_source}"
@@ -451,7 +448,7 @@ function(openrac_add_game config)
   # by position (Windows x64) as well as by kind (tools/hostgen/abicheck.py), and the game's host C
   # declares the game functions it calls or replaces as game_protos.h has them.
   # Labelled with its program (game-rac1-pal, game-rac2-ntsc...): CI runs a program's tests in that
-  # program's job (.github/workflows/checks.yml, port-part).
+  # program's job (.crow/port-linux.yaml).
   string(JSON game_name GET "${json}" game)
   add_test(NAME ${id}_call_abi COMMAND "${Python3_EXECUTABLE}" "${hostgen_dir}/abicheck.py" "${gen}"
            --host "${config_dir}/host")

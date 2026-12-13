@@ -1,0 +1,35 @@
+# The launcher's pages, once: Vitest, then the Android layout in a
+# headless Chromium. On Ubuntu 24.04, which Playwright's install-deps knows.
+# .crow/scripts/ci.sh pages.
+# A plain Ubuntu container per run; every tool comes from pixi (.crow/README.md, Tools).
+labels:
+  platform: linux/amd64
+
+when:
+  - event: push
+    branch: [master, release/dev, queue/develop]
+  - event: manual
+    evaluate: '(STABLE_VERSION ?? "") == "" && (DEV_RELEASE ?? "false") != "true" && (SDK_RELEASE ?? "false") != "true" && ((ONLY ?? "") == "" || CI_WORKFLOW_NAME in split(ONLY, ",") || CI_WORKFLOW_NAME + "/" + (SYSTEM ?? "") + (PART ?? "") in split(ONLY, ","))'
+
+# CMake caches and hostgen output hold absolute paths, so the workspace path never changes.
+workspace:
+  base: /w
+  path: openrac
+
+# Only OpenRAC: the job checks out the decomps itself, shallow and with LF endings.
+clone:
+  - name: clone
+    image: codefloe.com/crow-plugins/clone:1.2.3
+    settings:
+      recursive: false
+      lfs: false
+      # A merge queue batch is compared with develop: up to 10 merges on top of it. Later steps
+      # have no sign-in to fetch more.
+      partial: false
+      depth: 12
+
+steps:
+  - name: pages
+    image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+    commands:
+      - bash .crow/scripts/ci.sh pages

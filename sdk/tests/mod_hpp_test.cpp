@@ -1148,7 +1148,8 @@ void fill_31_overlays(openrac_api& api) {
         if (button != OPENRAC_PAD_SQUARE || out == nullptr || size < 2) {
             return OPENRAC_HOOK_UNKNOWN;
         }
-        std::strcpy(out, "F");
+        out[0] = 'F';
+        out[1] = '\0';
         return OPENRAC_BUTTONS_KEYS;
     };
 }

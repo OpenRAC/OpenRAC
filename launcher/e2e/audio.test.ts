@@ -19,7 +19,8 @@ beforeAll(async () => {
   browser = await chromium.launch(executablePath ? { executablePath } : {});
   page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   page.setDefaultTimeout(8000);
-  await page.goto(`${server.resolvedUrls?.local[0]}?latest&page=mods`);
+  // The first load compiles the page: slow on a busy CI agent.
+  await page.goto(`${server.resolvedUrls?.local[0]}?latest&page=mods`, { timeout: 60_000 });
   await page.locator("#mods-tab-audio").click();
 }, 60_000);
 

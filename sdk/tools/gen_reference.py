@@ -19,7 +19,7 @@ writes, from what the SDK ships, so that the reference never drifts from it:
                      one (experimental)
 
 Each page says it is generated. --check writes nothing and fails when a page is not what the sources
-give (CI: .github/workflows/sdk.yml). Stdlib only.
+give (CI: .crow/sdk.yaml). Stdlib only.
 """
 from __future__ import annotations
 

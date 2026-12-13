@@ -1081,7 +1081,7 @@ game's thread.
 `sdk/` in OpenRAC: the headers, a CMake package, a template and an example.
 No copy of OpenRAC is needed to use it: each version is published as one
 archive, `openrac-mod-sdk-<version>.zip`, on the release `sdk-v<version>`
-of OpenRAC/OpenRAC, with its SHA-256 ([sdk.yml](../../.github/workflows/sdk.yml),
+of OpenRAC/OpenRAC, with its SHA-256 ([sdk-release.yaml](../../.crow/sdk-release.yaml),
 [package_sdk.py](../../sdk/tools/package_sdk.py)). A stable SDK
 `1.N.0` (made with a stable launcher) has interface 1.N; a dev SDK `1.N.P`
 (made on master) may already have the next minor. The archive is the same

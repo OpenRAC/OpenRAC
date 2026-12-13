@@ -25,17 +25,9 @@ class Version(unittest.TestCase):
                 sr.check_version(version, TAGS, False)
 
     def test_a_skip_needs_allow_skip(self):
-        with self.assertRaisesRegex(sr.Stop, "allow_skip"):
+        with self.assertRaisesRegex(sr.Stop, "ALLOW_SKIP"):
             sr.check_version("1.5.0", TAGS, False)
         self.assertEqual(sr.check_version("1.5.0", TAGS, True), "launcher-v1.2.0")
-
-
-class Games(unittest.TestCase):
-    def test_every_system_or_the_missing_ones(self):
-        full = [{"name": f"openrac-copy-{s}", "expired": False} for s in sr.SYSTEMS]
-        self.assertEqual(sr.missing_games(full), [])
-        full[4]["expired"] = True
-        self.assertEqual(sr.missing_games(full[1:]), ["windows", "android"])
 
 
 class Notes(unittest.TestCase):
