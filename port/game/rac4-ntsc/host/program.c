@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (c) 2026 the OpenRAC contributors
+ *
  * Which of Deadlocked's programs is loaded, and --level N from the front end.
  *
  * The boot loop (func_00157C58) calls the running program's entry (the front end's 0x00437EB0

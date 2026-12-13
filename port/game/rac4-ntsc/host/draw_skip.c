@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (c) 2026 the OpenRAC contributors
+ *
  * A draw pass the port does not run yet.
  *
  * func_00470B38 (hand-written assembly; the levels' copy is func_L00_005E4560) walks a list of
