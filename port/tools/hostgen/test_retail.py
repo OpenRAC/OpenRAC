@@ -277,6 +277,23 @@ class Pairs(unittest.TestCase):
             for index, name, code in expected
         ])
 
+    def test_a_deadlocked_level_program_reads_as_its_dump(self):
+        # Deadlocked's level program: eight records (lit, bss, data, the three class tables, text,
+        # net.text), read as the level dumps hold them: bss when it has bytes (level 0's), never the
+        # network code every level carries again.
+        entry = 0x00300000
+        def rec(address, words, kind=1):
+            body = struct.pack(f"<{len(words)}I", *words)
+            return struct.pack("<4I", address, len(body), kind, entry) + body
+        program = (rec(0x00200000, [1]) + rec(0x00200100, [0, 0], 8) + rec(0x00200200, [2]) + rec(0x00200300, [3])
+                   + rec(0x00200400, [4]) + rec(0x00200500, [5]) + rec(entry, [0x03E00008, 0])
+                   + rec(0x01E9A000, [0x03E00008, 0]))
+        parts = retail.rac4_level_parts(program)
+        self.assertEqual([(p.name, p.base, p.code) for p in parts], [
+            ("lit", 0x00200000, False), ("data", 0x00200200, False), ("lvl_vtbl", 0x00200300, False),
+            ("lvl_camvtbl", 0x00200400, False), ("lvl_sndvtbl", 0x00200500, False), ("text", entry, True)])
+        self.assertEqual(parts[-1].word(entry), 0x03E00008)
+
     def _file(self, text: str) -> Path:
         d = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, d)

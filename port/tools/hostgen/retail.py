@@ -487,8 +487,8 @@ def overlay_parts(overlay: bytes) -> list[Part]:
 
 
 def read_wad_levels(image: Path) -> dict[int, list[Part]]:
-    """Each level's program from Going Commando's or Up Your Arsenal's disc, through the editor's
-    reader of the later games' discs. Deadlocked's port reads no level programs yet."""
+    """Each level's program from Going Commando's, Up Your Arsenal's or Deadlocked's disc, through
+    the editor's reader of the later games' discs."""
     return read_wad_programs(image)[0]
 
 
@@ -512,7 +512,7 @@ def read_wad_programs(image: Path) -> tuple[dict[int, list[Part]], dict[str, lis
     try:
         with Disc(image) as disc:
             version = wads.identify(disc)
-            if version is None or version.game not in ("rac2", "rac3"):
+            if version is None or version.game not in ("rac2", "rac3", "rac4"):
                 return levels, named
             wad = wads.WadDisc(disc, version)
             for entry in wad.levels():
@@ -521,6 +521,13 @@ def read_wad_programs(image: Path) -> tuple[dict[int, list[Part]], dict[str, lis
                     continue
                 r = wads.level_ranges(part["header"], version)["data"]
                 start = part["lba"] + r["sector"]
+                if version.game == "rac4":
+                    # Deadlocked's level data header holds the program second, stored as is
+                    # (rac4-decomp's tools/levels.py, read_disc).
+                    offset, size = unpack("<ii", disc.sectors(start, 1), 8)
+                    if size > 0:
+                        levels[int(entry["id"])] = rac4_level_parts(disc.read(start * 2048 + offset, size))
+                    continue
                 offset, size = unpack("<ii", disc.sectors(start, 1), 0)
                 if size > 0:
                     levels[int(entry["id"])] = overlay_parts(decoded(disc.read(start * 2048 + offset, size)))
@@ -532,6 +539,22 @@ def read_wad_programs(image: Path) -> tuple[dict[int, list[Part]], dict[str, lis
     except FormatError as e:
         print(f"hostgen: {image}: its level programs cannot be read: {e}", file=sys.stderr)
     return levels, named
+
+
+# A Deadlocked level program's records in their order (rac4-decomp's tools/levels.py, LEVEL_SECTIONS).
+RAC4_LEVEL_RECORDS = ("lit", "bss", "data", "lvl_vtbl", "lvl_camvtbl", "lvl_sndvtbl", "text", "net_text")
+
+
+def rac4_level_parts(program: bytes) -> list[Part]:
+    """A Deadlocked level program's parts as the level dumps hold them (levels_dump.py, and the
+    decompilation's own level_00 and level_01): its records with contents, without the network
+    code every level carries again (the executable's net.text)."""
+    editor_modules()
+    from formats import overlay_sections  # noqa: E402
+    recs = overlay_sections(program)["sections"]
+    names = RAC4_LEVEL_RECORDS if len(recs) == len(RAC4_LEVEL_RECORDS) else [f"record{k}" for k in range(len(recs))]
+    return [Part(name, rec["address"], program[rec["offset"]:rec["offset"] + rec["bytes"]], name == "text")
+            for name, rec in zip(names, recs) if rec["type"] == 1 and name != "net_text"]
 
 
 def records_only(raw: bytes) -> bytes:

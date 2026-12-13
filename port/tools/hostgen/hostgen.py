@@ -1334,7 +1334,13 @@ def apply_assembly_options(cfg: dict, args: argparse.Namespace) -> None:
     if cfg.get("asm") and cfg["asm"].get("interface"):
         cfg["asm"] = {**cfg["asm"], "interface_path": str((args.game.resolve().parent / cfg["asm"]["interface"]))}
     if cfg.get("asm") and (args.retail_image or args.retail_exe):
-        kept = {k: v for k, v in (cfg["asm"].get("retail") or {}).items() if k in ("programs", "required", "executable", "levels")}
+        retail_cfg = cfg["asm"].get("retail") or {}
+        kept = {k: v for k, v in retail_cfg.items() if k in ("programs", "required", "executable", "levels")}
+        # A game built from level dumps of only some levels ("make_dump" "levels", the ones the port
+        # plays: Deadlocked's) reads those levels from the disc too, so both builds translate the same.
+        made = retail_cfg.get("make_dump")
+        if args.retail_image and "levels" not in kept and isinstance(made, dict) and made.get("levels") is not None:
+            kept["levels"] = made["levels"]
         cfg["asm"] = {**cfg["asm"], "retail": {
             k: str(v.resolve()) for k, v in (("image", args.retail_image), ("exe", args.retail_exe),
                                              ("dump", args.retail_dump)) if v}}
