@@ -29,6 +29,7 @@ struct FrameConstants {
 // Computes frame-invariant frustum and clip-space constants from `tan_x`, `tan_y`, and `far_cull`.
 FrameConstants make_frame_constants(float tan_x, float tan_y, float far_cull) {
     const float depth_denom = kNear * (kFar - kNear);
+
     FrameConstants frame{
         tan_x,
         tan_y,
