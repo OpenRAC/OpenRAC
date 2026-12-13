@@ -175,6 +175,7 @@ void test_random_blocks() {
 
 }  // namespace
 
+// Runs each check; the exit code is 1 when any of them failed.
 int main() {
     test_chosen_blocks();
     test_random_blocks();

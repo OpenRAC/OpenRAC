@@ -169,9 +169,7 @@ def load_config(path: Path) -> dict:
     cfg.setdefault("symbols", [])
     cfg.setdefault("groups", [])
     # asm.wide: the widened arrays' sites (asmc.parse_wide), a JSON file beside the configuration.
-    wide = (cfg.get("asm") or {}).get("wide")
-    if isinstance(wide, str):
-        cfg["asm"]["wide"] = json.loads((path.parent / wide).read_text())
+    asmc.load_wide(cfg.get("asm") or {}, path.parent)
     # "prefix": every C name the program defines starts with it (program.cname), a second executable
     # of the disc built into the same port ("executables" of the first: cmake/Games.cmake).
     program_module.set_name_prefix(cfg.get("prefix", ""))
@@ -2328,14 +2326,24 @@ def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = Non
             SortedPickler(f, protocol=4).dump({"format": asmext.FORMAT, "program": program,
                                                "host_text": port_host_text(args, cfg),
                                                "title": cfg.get("title", cfg.get("name", ""))})
-    before = asmext.snapshot(program) if args.asm_interface_out else None
+    interface_path = (cfg.get("asm") or {}).get("interface_path")
+    before = asmext.snapshot(program, cfg.get("asm")) if args.asm_interface_out or interface_path else None
     asm_stage, asm_results, inherited = translate_from_assembly(program, args, cfg, source)
-    if before is not None:
+    if args.asm_interface_out:
         if not asm_results:
             print("hostgen: error: --asm-interface-out needs the disc (no function was translated from it)",
                   file=sys.stderr)
             return 1
         asmext.write(args.asm_interface_out, asmext.interface(program, before))
+    elif asm_stage is not None and asm_stage.external and asmext.stale(asmext.read(Path(interface_path)), before):
+        # The part built from the player's disc starts from this program: one the interface was not
+        # made from would translate to other signatures there, and the player's build would stop.
+        print(f"hostgen: error: {interface_path} was made from another program than this one (the "
+              f"decompilation, the port's tables or hostgen.json's \"asm\" changed since): write it again "
+              f"with the disc, "
+              f"python3 port/tools/hostgen/hostgen.py --game {args.game} --source <decompilation> --out <dir> "
+              f"--retail-image <image> --asm-interface-out {interface_path}", file=sys.stderr)
+        return 1
     state["program"] = program
     with ProcessPoolExecutor(args.jobs, initializer=_init, initargs=(state,)) as ex:
         reports = list(ex.map(_lower_one, units))

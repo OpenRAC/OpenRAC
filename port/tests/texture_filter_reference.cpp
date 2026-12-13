@@ -20,12 +20,18 @@ struct Kernel {
 
 // Computes the original scalar kernel without reading any production shader state.
 Kernel kernel(const Image& image, int x, int y) {
-    const double px = (x + .5) * .5 - .5, py = (y + .5) * .5 - .5;
-    const int bx = static_cast<int>(std::floor(px)), by = static_cast<int>(std::floor(py));
-    const double l00 = image.luminance(bx, by), l10 = image.luminance(bx + 1, by);
-    const double l01 = image.luminance(bx, by + 1), l11 = image.luminance(bx + 1, by + 1);
-    const double gx = l10 - l00 + l11 - l01, gy = l01 - l00 + l11 - l10;
+    const double px = (x + .5) * .5 - .5;
+    const double py = (y + .5) * .5 - .5;
+    const int bx = static_cast<int>(std::floor(px));
+    const int by = static_cast<int>(std::floor(py));
+    const double l00 = image.luminance(bx, by);
+    const double l10 = image.luminance(bx + 1, by);
+    const double l01 = image.luminance(bx, by + 1);
+    const double l11 = image.luminance(bx + 1, by + 1);
+    const double gx = l10 - l00 + l11 - l01;
+    const double gy = l01 - l00 + l11 - l10;
     const double magnitude = std::hypot(gx, gy);
+
     const double energy =
         std::abs(l10 - l00) + std::abs(l11 - l01) + std::abs(l01 - l00) + std::abs(l11 - l10);
     return {
@@ -46,32 +52,43 @@ double sinc_weight(double radius) {
     if (radius >= 2) {
         return 0;
     }
+
     // Avoid division by zero at the kernel's centre.
     if (radius < .0001) {
         return 1;
     }
+
     constexpr double kPi = 3.141592653589793;
+
     return std::sin(kPi * radius) * std::sin(.5 * kPi * radius)
            / (.5 * kPi * kPi * radius * radius);
 }
 
 // Integrates the 4x4 neighbourhood in the same scalar accumulation order as the original oracle.
 double directional_sample(const Image& image, const Kernel& point, int channel, double fallback) {
-    const double nx = point.gx / point.magnitude, ny = point.gy / point.magnitude;
-    double sum = 0, total = 0;
+    const double nx = point.gx / point.magnitude;
+    const double ny = point.gy / point.magnitude;
+    double sum = 0;
+    double total = 0;
+
     // Each tap uses the source wrapping rules, independent of the output cache.
     for (int j = -1; j <= 2; ++j) {
+        // A row of four taps, from one texel left of the point to two right.
         for (int i = -1; i <= 2; ++i) {
-            const double dx = i - point.fx, dy = j - point.fy;
+            const double dx = i - point.fx;
+            const double dy = j - point.fy;
+
             const double radius = std::hypot(
                 (-dx * ny + dy * nx) / std::lerp(1.0, 1.5, point.coherence),
                 (dx * nx + dy * ny) / std::lerp(1.0, .75, point.coherence)
             );
             const double weight = sinc_weight(radius);
+
             sum += image.texel(point.x + i, point.y + j, channel) * weight;
             total += weight;
         }
     }
+
     // A degenerate support retains bilinear sampling.
     return total > .0001 ? sum / total : fallback;
 }
@@ -82,13 +99,16 @@ unsigned char reconstructed_channel(const Image& image, const Kernel& point, int
     const double c10 = image.texel(point.x + 1, point.y, channel);
     const double c01 = image.texel(point.x, point.y + 1, channel);
     const double c11 = image.texel(point.x + 1, point.y + 1, channel);
+
     double value =
         std::lerp(std::lerp(c00, c10, point.fx), std::lerp(c01, c11, point.fx), point.fy);
+
     // Flat neighbourhoods retain bilinear sampling.
     if (point.magnitude >= .0001) {
         value = directional_sample(image, point, channel, value);
         value = std::clamp(value, std::min({c00, c10, c01, c11}), std::max({c00, c10, c01, c11}));
     }
+
     return static_cast<unsigned char>(std::lround(value * 255));
 }
 
@@ -100,6 +120,7 @@ double distance(const std::array<double, 3>& a, const std::array<double, 3>& b) 
 // Evaluates the cubic threshold used by the independent debanding oracle.
 double smooth(double a, double b, double value) {
     const double t = std::clamp((value - a) / (b - a), 0.0, 1.0);
+
     return t * t * (3 - 2 * t);
 }
 
@@ -114,24 +135,30 @@ Adjustment adjustment(const Image& image, int x, int y) {
     constexpr int kDirections[4][2] = {{1, 0}, {0, 1}, {1, 1}, {1, -1}};
     const auto centre = image.rgb(x / 2, y / 2);
     Adjustment result;
+
     // Two radii detect the low-amplitude bands covered by the fixture.
     for (const auto& direction : kDirections) {
+        // Each radius compares the texels on both sides of the centre.
         for (const int radius : {2, 4}) {
             const auto a = image.rgb(x / 2 - direction[0] * radius, y / 2 - direction[1] * radius);
             const auto b = image.rgb(x / 2 + direction[0] * radius, y / 2 + direction[1] * radius);
+
             const double weight =
                 (1
                  - smooth(
                      4.0 / 255, 10.0 / 255, std::max(distance(centre, a), distance(centre, b))
                  ))
                 * smooth(.5 / 255, 2.0 / 255, distance(a, b));
+
             // Every RGB channel shares the same edge decision.
             for (int channel = 0; channel < 3; ++channel) {
                 result.sum[channel] += ((a[channel] + b[channel]) * .5 - centre[channel]) * weight;
             }
+
             result.total += weight;
         }
     }
+
     return result;
 }
 }  // namespace
@@ -140,6 +167,7 @@ double Image::texel(int x, int y, int channel) const {
     x = repeat_s ? (x % size + size) % size : std::clamp(x, 0, size - 1);
     y = repeat_t ? (y % size + size) % size : std::clamp(y, 0, size - 1);
     const auto offset = (static_cast<std::size_t>(y) * size + x) * 4 + channel;
+
     return pixels[offset] / 255.0;
 }
 
@@ -154,27 +182,40 @@ double Image::luminance(int x, int y) const {
 std::vector<unsigned char> edge_reference(const Image& image) {
     const int extent = image.size * 2;
     std::vector<unsigned char> result(static_cast<std::size_t>(extent) * extent * 4);
+
     // Cache quantisation happens before debanding, matching the two independent oracle stages.
     for (int y = 0; y < extent; ++y) {
+        // Each output texel is reconstructed from the kernel at its point.
         for (int x = 0; x < extent; ++x) {
             const auto point = kernel(image, x, y);
             const auto offset = (static_cast<std::size_t>(y) * extent + x) * 4;
+
+            // Colour channels only; alpha is set opaque below.
             for (int channel = 0; channel < 3; ++channel) {
                 result[offset + channel] = reconstructed_channel(image, point, channel);
             }
+
             result[offset + 3] = 255;
         }
     }
+
     // Each correction reads the original source rather than neighbouring output texels.
     for (int y = 0; y < extent; ++y) {
+        // Each output texel of the row gets its own correction.
         for (int x = 0; x < extent; ++x) {
             const auto delta = adjustment(image, x, y);
+
+            // A texel with no band around it keeps its reconstruction.
             if (delta.total <= 0) {
                 continue;
             }
+
             const auto offset = (static_cast<std::size_t>(y) * extent + x) * 4;
+
+            // Each colour channel moves halfway toward the bands' weighted average.
             for (int channel = 0; channel < 3; ++channel) {
                 auto& value = result[offset + channel];
+
                 value = static_cast<unsigned char>(std::lround(
                     std::clamp(value / 255.0 + delta.sum[channel] / delta.total * .5, 0.0, 1.0)
                     * 255
@@ -182,13 +223,18 @@ std::vector<unsigned char> edge_reference(const Image& image) {
             }
         }
     }
+
     return result;
 }
 
 double reference(const Image& image, double u, double v, int channel) {
-    const double x = u * image.size - .5, y = v * image.size - .5;
-    const int ix = static_cast<int>(std::floor(x)), iy = static_cast<int>(std::floor(y));
-    const double fx = x - ix, fy = y - iy;
+    const double x = u * image.size - .5;
+    const double y = v * image.size - .5;
+    const int ix = static_cast<int>(std::floor(x));
+    const int iy = static_cast<int>(std::floor(y));
+    const double fx = x - ix;
+    const double fy = y - iy;
+
     return (1 - fy)
                * ((1 - fx) * image.texel(ix, iy, channel) + fx * image.texel(ix + 1, iy, channel))
            + fy

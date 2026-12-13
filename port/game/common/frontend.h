@@ -84,6 +84,10 @@ void moby_colour(std::uint32_t object, unsigned colour, int level);
 // objects, drawn with the menu's camera): they are drawn as that camera saw them.
 void mobys_drawn(std::span<const std::uint8_t> ram, std::uint32_t first, int count);
 
+// The world's moby pass found these mobys hidden (openrac_frame_world_hidden): this frame's world
+// leaves them out, whatever their mode at the frame's end.
+void world_hidden(std::span<const std::uint32_t> mobys);
+
 // The block of the buffer the game draws its frame in, when its profile names one (0 otherwise).
 std::uint32_t draw_buffer_block();
 
@@ -260,6 +264,10 @@ bool render_pending();
 // rebuilds the level renderers and replays the game's drawing commands.
 void savestate_restored(std::uint64_t tick);
 
+// Drops the frame, level and GPU state kept from the program another one has just replaced in
+// guest memory (openrac_game_program_replaced), as savestate_restored does; `tick` is the tick now.
+void program_replaced(std::uint64_t tick);
+
 // Frames between the game's ticks: the window draws at the display's rate, the camera and mobys
 // moved from the last tick's to the latest's by when each frame is shown (OPENRAC_UNCAPPED or
 // OPENRAC_NO_BLEND: one frame a tick). set_tick: when the tick about to be drawn was due, and the
@@ -367,6 +375,12 @@ bool pad(int port, std::uint16_t* buttons, std::uint8_t analog[4]);
 
 // The game's motor commands for a port's pad (openrac_game_set_motors), for the input to play.
 void set_motors(int port, bool small, std::uint8_t large);
+
+// The game types (openrac_game_text_input): the keyboard types rather than presses the pad
+// (platform::Input::set_typing).
+void set_typing(bool on);
+// Takes up to `max` codes typed (openrac_game_text_take, platform::Input::take_typed).
+int take_typed(std::uint32_t* codes, int max);
 
 // A mod's motor values for a port's pad (openrac_api.set_motors), played with the game's: each
 // motor the stronger. `owner` is the mod; drop_mod_motors forgets its values (null: every mod's).

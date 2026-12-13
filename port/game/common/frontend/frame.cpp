@@ -2971,7 +2971,7 @@ TickMobys pose_mobys(
     const bool presenting_infobot =
         openrac_game_play_host && openrac_game_play_host->infobot_presentation
         && openrac_game_play_host->infobot_presentation(&infobot_presentation);
-    const auto ship_parts = g->render.level.fill_light
+    const auto ship_parts = g->render.level.ship_shadows
                                 ? g->render.profile->space_shadow_parts(ram, state)
                                 : std::array<std::uint32_t, 14>{};
     const auto hero_rig = read_hero_shadow_rig(
@@ -3068,6 +3068,15 @@ TickMobys pose_mobys(
             std::any_of(g->moby_cameras.begin(), g->moby_cameras.end(), [&](const auto& c) {
                 return c.first == m.address;
             });
+
+        // Hidden when the world's moby pass ran, though shown again by the frame's end: MobyProc
+        // did not draw it (Up Your Arsenal's Aquatos hides the Hacker Skidd holds around that pass
+        // alone, so it does not show behind his double in his scenes).
+        if (!extra && !own_camera
+            && std::binary_search(g->world_hidden.begin(), g->world_hidden.end(), m.address)) {
+            continue;
+        }
+
         std::optional<std::uint8_t> distance_fade = std::uint8_t{0x80};
         std::uint8_t drawn_views = kEveryView;
 
@@ -3227,6 +3236,16 @@ TickMobys pose_mobys(
         }
 
         scene::Instance instance{cls->second.first, m.matrix, {1, 1, 1, 1}};
+
+        // A moby drawn in another palette of its class (Up Your Arsenal's +0x7E: the multiplayer
+        // troopers in their team's colour): the level's copy of the model wearing it, when it has one.
+        if (m.palette > 0 && !replaced && cls != g->render.level.moby_classes.end()) {
+            const auto copy = g->render.level.palette_models.find({instance.model, m.palette});
+
+            if (copy != g->render.level.palette_models.end()) {
+                instance.model = copy->second;
+            }
+        }
 
         const bool native_gold =
             replaced && replacement->height == 0
@@ -6029,6 +6048,7 @@ bool skip_tick(const TickRead& tick, const TickPackets& packets) {
         ++g->index;
         g->ui_quads.clear();
         g->moby_cameras.clear();
+        g->world_hidden.clear();
         g->view_states = {};
         g->effects.clear();
         ++g->effect_generation;
@@ -6135,6 +6155,7 @@ bool pose_and_finish(
                                                                   *tick.debug
                                                               );
     g->moby_cameras.clear();
+    g->world_hidden.clear();
     g->view_states = {};
     stats::gauge("render preparation ms", tick.prepared ? tick.prepared->seconds * 1000.0 : 0.0);
     part.emplace("lights");

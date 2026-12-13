@@ -17,6 +17,7 @@ namespace {
 using namespace openrac::renderer;
 using namespace openrac::renderer::world;
 
+// Checks the terrain's mode lists, LOD distances and thresholds, and the mode each distance picks.
 void tfrag_lod_rule() {
     CHECK(tfrag_mode_list(6) == 2);
     CHECK(tfrag_mode_list(8) == 1);
@@ -26,8 +27,10 @@ void tfrag_lod_rule() {
 
     // L = 10: D0, D1, D2 = 60, 40, 20 game units.
     const auto d = tfrag_lod_distances(10.0f);
+
     CHECK(d[0] == 60.0f && d[1] == 40.0f && d[2] == 20.0f);
     const auto t = tfrag_lod_thresholds(10.0f);
+
     CHECK(t[0] == 61440 && t[1] == 40960 && t[2] == 20480);
 
     CHECK(tfrag_lod_mode(70000.0f, 1000.0f, false, t) == 6);
@@ -39,25 +42,35 @@ void tfrag_lod_rule() {
     CHECK(tfrag_lod_mode(1000.0f, 100.0f, false, t) == 0x14);
 }
 
+// Returns a cube's cull data: its bounding sphere at (x, y, z) of radius `r` and its 8 corners.
 TfragCull box(float x, float y, float z, float r) {
     TfragCull c;
+
     c.sphere = {x, y, z, r};
     int i = 0;
-    for (float dx : {-r, r}) {
-        for (float dy : {-r, r}) {
-            for (float dz : {-r, r}) {
+
+    // Every corner, one sign of each axis at a time.
+    for (const float dx : {-r, r}) {
+        // Both signs of y.
+        for (const float dy : {-r, r}) {
+            // Both signs of z.
+            for (const float dz : {-r, r}) {
                 c.corners[static_cast<std::size_t>(i++)] = {x + dx, y + dy, z + dz};
             }
         }
     }
+
     return c;
 }
 
+// Checks that a terrain block is drawn, culled or clipped by where it is against the view.
 void tfrag_cull() {
     const auto t = tfrag_lod_thresholds(10.0f);
+    // A camera at the origin looking down +z, with no rotation.
     const Vec3 eye{0.0f, 0.0f, 0.0f};
     const std::array<Vec3, 3> rows{Vec3{1, 0, 0}, Vec3{0, 1, 0}, Vec3{0, 0, 1}};
     const float far_cull = 512000.0f;
+
     // Wholly inside the view: the LOD rule.
     CHECK(tfrag_proc(box(0, 0, 30000, 100), eye, rows, t, 1.0f, 1.0f, far_cull) == 0x10);
     // Behind the camera, beyond the far cull, outside a side plane.
@@ -70,8 +83,10 @@ void tfrag_cull() {
     CHECK(tfrag_proc(box(0, 0, 0, 100), eye, rows, t, 1.0f, 1.0f, far_cull) == kTfragClip);
 }
 
+// Checks the tie LOD and the blend between two LODs near each distance.
 void tie_lod_rule() {
     const std::array<float, 3> dist{10.0f, 20.0f, 40.0f};
+
     CHECK((tie_lod(5.0f, dist) == TieLodPick{0, 0.0f, 0.0f, 256.0f}));
     CHECK((tie_lod(10.0f, dist) == TieLodPick{0, 0.0f, 0.0f, 256.0f}));
     CHECK((tie_lod(50.0f, dist) == TieLodPick{2, 0.0f, 0.0f, 256.0f}));
@@ -80,6 +95,7 @@ void tie_lod_rule() {
     CHECK((tie_lod(40.0f, dist) == TieLodPick{1, 1.0f, 256.0f, 0.0f}));
 }
 
+// Checks when a tie is culled, the depth it is drawn at, and the record of a culled tie.
 void tie_culling() {
     CHECK(!tie_cull({0, 0, 10}, 1.0f, 0.0f, 1.0f, 1.0f));     // no draw distance
     CHECK(!tie_cull({0, 0, 200}, 1.0f, 100.0f, 1.0f, 1.0f));  // beyond it
@@ -90,11 +106,15 @@ void tie_culling() {
 
     const WorldFog fog;
     const auto culled = tie_record({0, 0, 200}, 1.0f, 100.0f, {10, 20, 40}, fog, 1.0f, 1.0f);
+
     CHECK(culled[0] == kTieCulled && culled[1] == 0 && culled[2] == 0 && culled[3] == 0);
 }
 
+// Checks the fog's line from the near to the far intensity, its parameters and the tie's fog.
 void fog_line() {
+    // No fog at the camera, full fog at 100 units.
     WorldFog fog;
+
     fog.near_dist = 0.0f;
     fog.far_dist = 100.0f * kUnits;
     fog.near_intensity = 255.0f;
@@ -106,6 +126,7 @@ void fog_line() {
     CHECK(fog.vertex_f(-1e9f) == 255.0f);
 
     const auto p = fog_params(fog);
+
     CHECK(p[2] == 0.0f && p[3] == 255.0f);
     CHECK(std::fabs(p[0] * 50.0f * kUnits + p[1] - 127.5f) < 0.01f);
 
@@ -115,19 +136,23 @@ void fog_line() {
 
     // The tie record carries F above the LOD.
     const auto r = tie_record({0, 0, 50}, 1.0f, 100.0f, {10, 20, 40}, fog, 1.0f, 1.0f);
+
     CHECK(r[0] == (2u | (127u << 8)));
 }
 
-}  // namespace
-
 // The level scene's clamp is the programs': F = max(min(F, near), far), so a near intensity under
 // the far one never fogs past the far intensity, and a far intensity of 255 fogs nothing (the
-// Electrolyzer puzzles' near 100, far 255 drew the board 61% fog colour before).
+// Electrolyzer puzzles use near 100, far 255).
 void scene_fog() {
     const auto level = scene_fog_params(0.0f, 100.0f * kUnits, 255.0f, 102.0f);
+
     CHECK(level.has_value());
-    CHECK((*level)[2] == 102.0f && (*level)[3] == 255.0f);
-    CHECK(std::fabs((*level)[0] * 50.0f * kUnits + (*level)[1] - 178.5f) < 0.01f);
+
+    // The parameters are read only when there are some; the check above fails otherwise.
+    if (level) {
+        CHECK((*level)[2] == 102.0f && (*level)[3] == 255.0f);
+        CHECK(std::fabs((*level)[0] * 50.0f * kUnits + (*level)[1] - 178.5f) < 0.01f);
+    }
 
     CHECK(!scene_fog_params(0.0f, 100.0f * kUnits, 100.0f, 255.0f).has_value());
     CHECK(!scene_fog_params(0.0f, 100.0f * kUnits, 255.0f, 255.0f).has_value());
@@ -135,14 +160,23 @@ void scene_fog() {
 
     // Near under far, far under 255: the far intensity everywhere.
     const auto inverted = scene_fog_params(0.0f, 100.0f * kUnits, 100.0f, 200.0f);
+
     CHECK(inverted.has_value());
-    CHECK((*inverted)[2] == 200.0f && (*inverted)[3] == 200.0f);
+
+    // The parameters are read only when there are some; the check above fails otherwise.
+    if (inverted) {
+        CHECK((*inverted)[2] == 200.0f && (*inverted)[3] == 200.0f);
+    }
 
     // Full fog everywhere stays on.
     const auto full = scene_fog_params(0.0f, 1.0f, 0.0f, 0.0f);
+
     CHECK(full.has_value() && (*full)[2] == 0.0f && (*full)[3] == 0.0f);
 }
 
+}  // namespace
+
+// Runs each check of the world renderers' CPU side.
 int main() {
     tfrag_lod_rule();
     tfrag_cull();
@@ -150,5 +184,6 @@ int main() {
     tie_culling();
     fog_line();
     scene_fog();
+
     return openrac::test::result();
 }

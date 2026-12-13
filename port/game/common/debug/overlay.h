@@ -174,7 +174,8 @@ enum class ScriptedAction {
     ButtonUp,
     Wheel,
     KeyDown,
-    KeyUp
+    KeyUp,
+    Text
 };
 
 // One action of the OPENRAC_KEYS script: what it does, at which frame, and whether it was sent.
@@ -184,6 +185,7 @@ struct ScriptedInput {
     ScriptedAction action = ScriptedAction::Stroke;  // what it does
     std::uint8_t button = SDL_BUTTON_LEFT;           // the mouse button of a click or button action
     SDL_Keycode key = 0;                             // 0: a pointer or wheel action
+    std::string text;                                // a text action's characters, UTF-8
     float x = 0.0f;     // a click's place in the window, in ImGui's coordinates
     float y = 0.0f;     // the same, down from the top
     bool done = false;  // put in the event queue already
