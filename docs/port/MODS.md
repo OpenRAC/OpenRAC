@@ -286,6 +286,16 @@ broken `classes.json` stops the level from loading, with the reason in the log.
 The original manifests are never changed. `package_mod.py` checks the folder
 and packs it whole (hidden files left out).
 
+Going Commando's ship paints past the disc's 18 (numbers 18-255: the port reads
+the paint as 8 bits of the ship's word, 16-23, where the disc reads 5) are a
+mod's: `assets/level_NN/textures/ship_paint_18.png` onwards, in order (the first
+one missing ends the list). The level draws the ship with the paint the game
+names; the port loads nothing from the disc for these numbers. A mod puts a
+paint on sale with `vendor_row_add` (mask `0x1F0000`, value `paint << 16`, its
+price, skill points and name): the Ship Shack's list holds 54 rows, so with the
+mods' rows it shows a window of them all that moves with the cursor. Its icon's
+colour is `vendor_paint_color_set`'s (the game's table has the disc's paints).
+
 ### Touch controls
 
 On a touch screen the pad can show action buttons with icons (drawer:

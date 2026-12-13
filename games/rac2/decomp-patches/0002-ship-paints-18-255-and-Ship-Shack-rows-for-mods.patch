@@ -1,0 +1,627 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Slim Cognito <slimcognitohimself@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 09:00:00 +0000
+Subject: ship paints 18-255 and Ship Shack rows for mods
+
+Under OPENRAC_HOSTGEN the ship's paint is 8 bits of g_equipment_bits
+(16-23) where the game reads 5, LoadDiscTableTexture (both releases)
+keeps the number of a paint from 18 up and reads nothing from the disc for
+it, and the Ship Shack's list takes the mods' rows (openrac_api
+vendor_row_add, vendor_paint_color_set): shop_build_vendor_list_by_flags
+hands its list to openrac_rac2_ship_list_built, UpdateShopMenuInput (each
+release) calls openrac_rac2_ship_list_step before the cursor moves, and
+shop_draw_vendor_item_list asks openrac_rac2_ship_row_color for a paint
+row's icon before the game's colour table.
+
+The disc's paint table (RC2.HDR +0x48F0) has 20 entries, 18 and 19 empty
+and the words past them other data, so the PS2 code reads nothing or
+unrelated sectors into the upload buffer for those numbers; the port draws
+a mod's paint from the mod's picture by the number kept at +0x30
+(port/game/rac2/profile.cpp texture_variant). Bits 21-23 of the word are
+no other part's (the parts' masks are all below 0x10000, the paint rows'
+0x1F0000) and the save keeps the whole word, so a save without such a
+paint is unchanged. A paint row's mask, the game's 0x1F0000, is applied
+as 0xFF0000 where a row meets the word: the Ship Shack's list (an
+equipped paint is left out) and its preview. Every copy reads the 8 bits:
+the level loop, the loader, the vendor refresh and the preview, on
+v1.01, v2.00 and PAL. The list's 54 rows hold a window of the game's
+rows and the mods' (port/game/rac2/host/ship_shack.c). The PS2 build is
+unchanged.
+---
+ src/game/0026EA00-loader.c                 | 11 +++++++++--
+ src/game/00291758.c                        |  7 +++++++
+ src/game/002F5220-7738.c                   | 16 +++++++++++++++-
+ src/game/002F5220.c                        | 20 +++++++++++++++++++-
+ src/game/002F9BC0-preview-g8.c             | 17 +++++++++++++++--
+ src/levels/shared/L00_002A3B88-g8.c        |  9 ++++++++-
+ src/levels/shared/L00_003769C0.c           | 11 +++++++++++
+ src/pal/game/0026EC50-loader.c             | 11 +++++++++--
+ src/pal/game/00292CD0.c                    |  7 +++++++
+ src/pal/game/002F9898-g8.c                 |  9 ++++++++-
+ src/pal/game/002FA330-cc-g8.c              | 11 +++++++++++
+ src/pal/game/002FC1D0-preview-g8.c         | 17 +++++++++++++++--
+ src/pal/levels/shared/L00_002A3988-g8.c    |  9 ++++++++-
+ src/us2/game/0026EDE8-loader.c             | 11 +++++++++--
+ src/us2/game/002F97A8-g8.c                 |  9 ++++++++-
+ src/us2/game/002FA240-cc-g8.c              | 11 +++++++++++
+ src/us2/game/002FC008-g8.c                 | 17 +++++++++++++++--
+ src/us2/levels/shared/L00_002A3B88-cc-g8.c |  9 ++++++++-
+ 18 files changed, 193 insertions(+), 19 deletions(-)
+
+diff --git a/src/game/0026EA00-loader.c b/src/game/0026EA00-loader.c
+index dceb2f67..f8b4f588 100644
+--- a/src/game/0026EA00-loader.c
++++ b/src/game/0026EA00-loader.c
+@@ -26,6 +26,13 @@
+  *     last use on D_001B16A8).
+  */
+ #include "common.h"
++#ifdef OPENRAC_HOSTGEN
++/* OpenRAC: the ship's paint is 8 bits of g_equipment_bits (16-23), paints 0-255; the disc's code
++   reads 5 (its table has 18). No other part of the ship uses those bits. */
++#define SHIP_PAINT 0xFF
++#else
++#define SHIP_PAINT 31
++#endif
+ 
+ typedef struct { char *data; int words[3]; } LoaderResource;
+ typedef struct { int code, count, data, size; } LoaderBank;
+@@ -357,8 +364,8 @@ void RunBootTitleLoop(void)
+         tex_load_pack_to_vram(g_player_state_shorts[4]);
+     if (g_current_weapon_channel[0] != (g_weapon_table + g_item_slot_to_record.index)->mode)
+         LoadPackSingleTexture((g_weapon_table + g_item_slot_to_record.index)->mode);
+-    if (g_hero_moby_default.audio != (g_hero_texture_bits[0] & 31))
+-        LoadDiscTableTexture(g_hero_texture_bits[0] & 31);
++    if (g_hero_moby_default.audio != (g_hero_texture_bits[0] & SHIP_PAINT))
++        LoadDiscTableTexture(g_hero_texture_bits[0] & SHIP_PAINT);
+     if (g_hero_moby_default.format != (g_equipment_bits[0] & 3))
+         load_disc_table_entry_for_draw(g_equipment_bits[0] & 3);
+     RunLevelTransition();
+diff --git a/src/game/00291758.c b/src/game/00291758.c
+index 8e59218d..03583162 100644
+--- a/src/game/00291758.c
++++ b/src/game/00291758.c
+@@ -393,6 +393,13 @@ void LoadDiscTableTexture(int index)
+ 
+     state = &g_hero_moby_default;
+     state->index = index;
++#ifdef OPENRAC_HOSTGEN
++    /* OpenRAC: the disc's table has paints 0-17 (entries 18 and 19 are empty, the words past them
++       other data). A mod's paint 18-255 is drawn from its own picture by its number, kept above
++       (port/game/rac2/profile.cpp texture_variant): nothing is read for it. */
++    if (index >= 18)
++        return;
++#endif
+     gfx_wait_for_dma_status_bits(1);
+     base = (char *)g_packet_buffer_table[1 - g_packet_buffer_index[0]];
+     snd_pump_music_and_disc_read(1);
+diff --git a/src/game/002F5220-7738.c b/src/game/002F5220-7738.c
+index 912199f2..c5a32552 100644
+--- a/src/game/002F5220-7738.c
++++ b/src/game/002F5220-7738.c
+@@ -1,4 +1,15 @@
+ #include "common.h"
++#ifdef OPENRAC_HOSTGEN
++/* OpenRAC: a paint row's mask (the game's 0x1F0000) covers the 8-bit paint field, paints 0-255. */
++#define SHIP_ROW_MASK(m) ((m) == 0x1F0000 ? 0xFF0000 : (m))
++#else
++#define SHIP_ROW_MASK(m) m
++#endif
++#ifdef OPENRAC_HOSTGEN
++/* OpenRAC: the mods' rows after the game's, the list a window of them all (port/game/rac2/host/
++   ship_shack.c). */
++extern void openrac_rac2_ship_list_built(unsigned int state, int progress, unsigned int bits);
++#endif
+ 
+ typedef struct { int value[36]; } Table36_7738;
+ typedef struct { int value[38]; } Table38_7738;
+@@ -62,7 +73,7 @@ void shop_build_vendor_list_by_flags(void)
+     {
+         int j = 0;
+         for (j = 13; j < 36; j++) {
+-            if ((masks.value[j] & g_equipment_bits) != expected.value[j] && progress >= limits.value[j]) {
++            if ((SHIP_ROW_MASK(masks.value[j]) & g_equipment_bits) != expected.value[j] && progress >= limits.value[j]) {
+                 ref_L00_002F7738_08.entries[ref_L00_002F7738_08.count].b = b.value[j];
+                 ref_L00_002F7738_08.entries[ref_L00_002F7738_08.count].a = a.value[j];
+                 ref_L00_002F7738_08.entries[ref_L00_002F7738_08.count].text = GetLocalizedString(ids.value[j]);
+@@ -73,4 +84,7 @@ void shop_build_vendor_list_by_flags(void)
+             }
+         }
+     }
++#ifdef OPENRAC_HOSTGEN
++    openrac_rac2_ship_list_built((unsigned int)&ref_L00_002F7738_08, progress, g_equipment_bits);
++#endif
+ }
+diff --git a/src/game/002F5220.c b/src/game/002F5220.c
+index 927f5a9c..c3d88436 100644
+--- a/src/game/002F5220.c
++++ b/src/game/002F5220.c
+@@ -1,4 +1,11 @@
+ #include "common.h"
++#ifdef OPENRAC_HOSTGEN
++/* OpenRAC: the ship's paint is 8 bits of g_equipment_bits (16-23), paints 0-255; the disc's code
++   reads 5 (its table has 18). No other part of the ship uses those bits. */
++#define SHIP_PAINT 0xFF
++#else
++#define SHIP_PAINT 31
++#endif
+ 
+ typedef struct {
+     unsigned char pad[12];
+@@ -691,7 +698,7 @@ void shop_close_sub_menu(void)
+             m = g_hero_moby_default.moby;
+             if (m && *(int *)(m + 0x98)) *(int *)(m + 0x98) = *(int *)(*(char **)(m + 0x24) + 0x10);
+         }
+-        if (g_hero_moby_default.b != (g_hero_texture_bits & 31)) LoadDiscTableTexture(g_hero_texture_bits & 31);
++        if (g_hero_moby_default.b != (g_hero_texture_bits & SHIP_PAINT)) LoadDiscTableTexture(g_hero_texture_bits & SHIP_PAINT);
+         SpawnEquipmentPieces(0);
+     }
+ }
+@@ -714,6 +721,11 @@ typedef struct {
+ } ShopInput_93;
+ extern ShopInput_93 F93State __asm__("D_0021F240");
+ typedef struct { char pad[0x1C4]; int buttons; } Input_93;
++#ifdef OPENRAC_HOSTGEN
++/* OpenRAC: the Ship Shack's list window moves before the cursor nears its ends (port/game/rac2/host/
++   ship_shack.c). */
++extern void openrac_rac2_ship_list_step(unsigned int state, int direction);
++#endif
+ /* Handles the shop menu buttons: scroll up and down, buy or select, and leave. */
+ void UpdateShopMenuInput(void)
+ {
+@@ -727,6 +739,9 @@ void UpdateShopMenuInput(void)
+                 (g_shop_right_hold_timer >= 16 && g_shop_right_hold_timer % 10 == 1)) {
+             if (state->scroll < 57) {
+                 int moved = 0;
++#ifdef OPENRAC_HOSTGEN
++                openrac_rac2_ship_list_step((unsigned int)state, 1);
++#endif
+                 if (state->selected < state->count - 1) {
+                     ++state->selected;
+                     moved = 1;
+@@ -756,6 +771,9 @@ void UpdateShopMenuInput(void)
+             state = &F93State;
+             if (state->scroll >= -56) {
+                 int moved = 0;
++#ifdef OPENRAC_HOSTGEN
++                openrac_rac2_ship_list_step((unsigned int)state, -1);
++#endif
+                 if (state->selected > 0) {
+                     --state->selected;
+                     moved = 1;
+diff --git a/src/game/002F9BC0-preview-g8.c b/src/game/002F9BC0-preview-g8.c
+index ba603dbe..0a378d0d 100644
+--- a/src/game/002F9BC0-preview-g8.c
++++ b/src/game/002F9BC0-preview-g8.c
+@@ -1,4 +1,17 @@
+ #include "common.h"
++#ifdef OPENRAC_HOSTGEN
++/* OpenRAC: the ship's paint is 8 bits of g_equipment_bits (16-23), paints 0-255; the disc's code
++   reads 5 (its table has 18). No other part of the ship uses those bits. */
++#define SHIP_PAINT 0xFF
++#else
++#define SHIP_PAINT 31
++#endif
++#ifdef OPENRAC_HOSTGEN
++/* OpenRAC: a paint row's mask (the game's 0x1F0000) covers the 8-bit paint field, paints 0-255. */
++#define SHIP_ROW_MASK(m) ((m) == 0x1F0000 ? 0xFF0000 : (m))
++#else
++#define SHIP_ROW_MASK(m) m
++#endif
+ 
+ typedef struct { int id, kind, resource, value, extra, owned; } PreviewItem;
+ typedef struct { int id, resource, value; } PreviewArmor;
+@@ -180,7 +193,7 @@ void PrepareVendorSelectionPreview(void)
+         int value;
+         int armor;
+         g_vendor_menu_state.objectCount = 10;
+-        g_vendor_menu_state.equipment = (g_equipment_bits[0] & ~g_vendor_menu_state.rows.equipment[index].value) | g_vendor_menu_state.rows.equipment[index].unknown;
++        g_vendor_menu_state.equipment = (g_equipment_bits[0] & ~SHIP_ROW_MASK(g_vendor_menu_state.rows.equipment[index].value)) | g_vendor_menu_state.rows.equipment[index].unknown;
+         parts[0] = g_robot_part_ids_a[g_vendor_menu_state.equipment & 3] << 16;
+         if (g_vendor_menu_state.rows.equipment[index].value == 3) parts[0] |= 0x80000000;
+         parts[1] = g_robot_part_ids_b[(g_vendor_menu_state.equipment & 12) >> 2] << 16;
+@@ -269,7 +282,7 @@ void PrepareVendorSelectionPreview(void)
+         state = &g_vendor_menu_state;
+         state->modelActive = 1; state->field9c = 0; state->resourceActive = 0; state->field90 = 0;
+         shop_set_message_text(((char *)GetLocalizedString(state->rows.equipment[state->selected].extra)));
+-        armor = ((unsigned)state->equipment >> 16) & 0x1F;
++        armor = ((unsigned)state->equipment >> 16) & SHIP_PAINT;
+         if (g_hero_moby_default[12] != armor) LoadDiscTableTexture(armor);
+     } else if (mode == 0) {
+         g_vendor_menu_state.field750 = 0;
+diff --git a/src/levels/shared/L00_002A3B88-g8.c b/src/levels/shared/L00_002A3B88-g8.c
+index 9f9bf408..ed5070d4 100644
+--- a/src/levels/shared/L00_002A3B88-g8.c
++++ b/src/levels/shared/L00_002A3B88-g8.c
+@@ -6,6 +6,13 @@
+  * EE tree's rule fills it with the clear of the frame accumulator (docs/build/compiler-notes.md).
+  * T1_COUNT (include/common.h) is the EE timer 1 count register, 0x10000800. */
+ #include "common.h"
++#ifdef OPENRAC_HOSTGEN
++/* OpenRAC: the ship's paint is 8 bits of g_equipment_bits (16-23), paints 0-255; the disc's code
++   reads 5 (its table has 18). No other part of the ship uses those bits. */
++#define SHIP_PAINT 0xFF
++#else
++#define SHIP_PAINT 31
++#endif
+ 
+ /* Partial views of the resident settings, weapon table and per-level statistics. */
+ typedef struct {
+@@ -151,7 +158,7 @@ void RunLevelLoop(void)
+             LoadPackSingleTexture(g_weapon_l00_table[weapon].channel);
+     }
+     {
+-        int output = (g_equipment_bits >> 16) & 31;
++        int output = (g_equipment_bits >> 16) & SHIP_PAINT;
+         if (g_hero_moby_default.output != output) LoadDiscTableTexture(output);
+     }
+     if (g_hero_moby_default.mode != (g_equipment_bits & 3)) load_disc_table_entry_for_draw(g_equipment_bits & 3);
+diff --git a/src/levels/shared/L00_003769C0.c b/src/levels/shared/L00_003769C0.c
+index 61cfc2e0..f8aea6ca 100644
+--- a/src/levels/shared/L00_003769C0.c
++++ b/src/levels/shared/L00_003769C0.c
+@@ -20,6 +20,11 @@ extern int subtract_integer_with_clamp(int);
+ extern void DrawFramebufferRect(int,int,int,int,int,int,unsigned int);
+ extern int GetIconFrame(int,int);
+ extern void hud_draw_sprite_gradient(char *,int,int,int,int,unsigned int *);
++#ifdef OPENRAC_HOSTGEN
++/* OpenRAC: a ship paint's icon colour a mod set, where the game's table has none (port/game/rac2/
++   host/ship_shack.c; 0xFFFFFFFF for none). */
++extern unsigned int openrac_rac2_ship_row_color(unsigned int row);
++#endif
+ #define MW(o) (D_L00_0022F7C0[0].words[(o)/4])
+ #define MY(y) ((int)(D_L00_001B25E0[0]*(y)+0.5f)+(D_001A7B90[0]?4:0))
+ static __inline__ int fade(int v)
+@@ -69,6 +74,12 @@ void shop_draw_vendor_item_list(void)
+             int j;
+             int one;
+ 
++#ifdef OPENRAC_HOSTGEN
++            {
++                unsigned int set = openrac_rac2_ship_row_color((unsigned int)row);
++                if (set != 0xFFFFFFFFu) color = set;
++            }
++#endif
+             j=0;
+             do {
+             one=1;
+diff --git a/src/pal/game/0026EC50-loader.c b/src/pal/game/0026EC50-loader.c
+index 962e46d0..2a47faf8 100644
+--- a/src/pal/game/0026EC50-loader.c
++++ b/src/pal/game/0026EC50-loader.c
+@@ -37,6 +37,13 @@
+  *     last use on D_001B16A8).
+  */
+ #include "common.h"
++#ifdef OPENRAC_HOSTGEN
++/* OpenRAC: the ship's paint is 8 bits of g_equipment_bits (16-23), paints 0-255; the disc's code
++   reads 5 (its table has 18). No other part of the ship uses those bits. */
++#define SHIP_PAINT 0xFF
++#else
++#define SHIP_PAINT 31
++#endif
+ 
+ typedef struct { char *data; int words[3]; } LoaderResource;
+ typedef struct { int code, count, data, size; } LoaderBank;
+@@ -371,8 +378,8 @@ void RunBootTitleLoop_pal(void)
+         tex_load_pack_to_vram_pal(g_player_state_shorts[4]);
+     if (g_current_weapon_channel[0] != (g_weapon_table + g_item_slot_to_record.index)->mode)
+         LoadPackSingleTexture_pal((g_weapon_table + g_item_slot_to_record.index)->mode);
+-    if (g_hero_moby_default.audio != (g_hero_texture_bits[0] & 31))
+-        LoadDiscTableTexture_pal(g_hero_texture_bits[0] & 31);
++    if (g_hero_moby_default.audio != (g_hero_texture_bits[0] & SHIP_PAINT))
++        LoadDiscTableTexture_pal(g_hero_texture_bits[0] & SHIP_PAINT);
+     if (g_hero_moby_default.format != (g_equipment_bits[0] & 3))
+         load_disc_table_entry_for_draw_pal(g_equipment_bits[0] & 3);
+     RunLevelTransition_pal();
+diff --git a/src/pal/game/00292CD0.c b/src/pal/game/00292CD0.c
+index 1e476e54..eea6ec04 100644
+--- a/src/pal/game/00292CD0.c
++++ b/src/pal/game/00292CD0.c
+@@ -57,6 +57,13 @@ void LoadDiscTableTexture_pal(int index)
+ 
+     state = &g_hero_moby_default;
+     state->index = index;
++#ifdef OPENRAC_HOSTGEN
++    /* OpenRAC: the disc's table has paints 0-17 (entries 18 and 19 are empty, the words past them
++       other data). A mod's paint 18-255 is drawn from its own picture by its number, kept above
++       (port/game/rac2/profile.cpp texture_variant): nothing is read for it. */
++    if (index >= 18)
++        return;
++#endif
+     gfx_wait_for_dma_status_bits(1);
+     base = (char *)g_packet_buffer_table[1 - g_packet_buffer_index[0]];
+     snd_pump_music_and_disc_read_pal(1);
+diff --git a/src/pal/game/002F9898-g8.c b/src/pal/game/002F9898-g8.c
+index 01260363..86a1b35b 100644
+--- a/src/pal/game/002F9898-g8.c
++++ b/src/pal/game/002F9898-g8.c
+@@ -9,6 +9,13 @@ void shop_run_menu_input_pal(void)
+ }
+ 
+ #include "common.h"
++#ifdef OPENRAC_HOSTGEN
++/* OpenRAC: the ship's paint is 8 bits of g_equipment_bits (16-23), paints 0-255; the disc's code
++   reads 5 (its table has 18). No other part of the ship uses those bits. */
++#define SHIP_PAINT 0xFF
++#else
++#define SHIP_PAINT 31
++#endif
+ #include "common.h"
+ typedef unsigned int Quad_002F9198 __attribute__((mode(TI), aligned(16)));
+ typedef struct { Quad_002F9198 a, b, c; } Three_002F9198;
+@@ -75,7 +82,7 @@ void shop_close_sub_menu_pal(void)
+             m = g_hero_moby_default.moby;
+             if (m && *(int *)(m + 0x98)) *(int *)(m + 0x98) = *(int *)(*(char **)(m + 0x24) + 0x10);
+         }
+-        if (g_hero_moby_default.b != (g_hero_texture_bits & 31)) LoadDiscTableTexture_pal(g_hero_texture_bits & 31);
++        if (g_hero_moby_default.b != (g_hero_texture_bits & SHIP_PAINT)) LoadDiscTableTexture_pal(g_hero_texture_bits & SHIP_PAINT);
+         SpawnEquipmentPieces(0);
+     }
+ }
+diff --git a/src/pal/game/002FA330-cc-g8.c b/src/pal/game/002FA330-cc-g8.c
+index 73083ac4..6d86a502 100644
+--- a/src/pal/game/002FA330-cc-g8.c
++++ b/src/pal/game/002FA330-cc-g8.c
+@@ -119,6 +119,11 @@ typedef struct {
+ } ShopInput_93;
+ extern ShopInput_93 F93State __asm__("D_0021F240");
+ typedef struct { char pad[0x1C4]; int buttons; } Input_93;
++#ifdef OPENRAC_HOSTGEN
++/* OpenRAC: the Ship Shack's list window moves before the cursor nears its ends (port/game/rac2/host/
++   ship_shack.c). */
++extern void openrac_rac2_ship_list_step(unsigned int state, int direction);
++#endif
+ /* Handles the shop menu buttons: scroll up and down, buy or select, and leave. */
+ void UpdateShopMenuInput_pal(void)
+ {
+@@ -132,6 +137,9 @@ void UpdateShopMenuInput_pal(void)
+                 (g_shop_right_hold_timer >= 16 && g_shop_right_hold_timer % 10 == 1)) {
+             if (state->scroll < 57) {
+                 int moved = 0;
++#ifdef OPENRAC_HOSTGEN
++                openrac_rac2_ship_list_step((unsigned int)state, 1);
++#endif
+                 if (state->selected < state->count - 1) {
+                     ++state->selected;
+                     moved = 1;
+@@ -161,6 +169,9 @@ void UpdateShopMenuInput_pal(void)
+             state = &F93State;
+             if (state->scroll >= -56) {
+                 int moved = 0;
++#ifdef OPENRAC_HOSTGEN
++                openrac_rac2_ship_list_step((unsigned int)state, -1);
++#endif
+                 if (state->selected > 0) {
+                     --state->selected;
+                     moved = 1;
+diff --git a/src/pal/game/002FC1D0-preview-g8.c b/src/pal/game/002FC1D0-preview-g8.c
+index debbd12a..cb247060 100644
+--- a/src/pal/game/002FC1D0-preview-g8.c
++++ b/src/pal/game/002FC1D0-preview-g8.c
+@@ -2,6 +2,19 @@
+  * where text 0x3188 becomes 0x109C, the part mask is tested in place, and the part preview's camera
+  * x and z depend on D_001A7BB1 (-22.0f/2.25f when set, -19.0f/3.0f otherwise). */
+ #include "common.h"
++#ifdef OPENRAC_HOSTGEN
++/* OpenRAC: the ship's paint is 8 bits of g_equipment_bits (16-23), paints 0-255; the disc's code
++   reads 5 (its table has 18). No other part of the ship uses those bits. */
++#define SHIP_PAINT 0xFF
++#else
++#define SHIP_PAINT 31
++#endif
++#ifdef OPENRAC_HOSTGEN
++/* OpenRAC: a paint row's mask (the game's 0x1F0000) covers the 8-bit paint field, paints 0-255. */
++#define SHIP_ROW_MASK(m) ((m) == 0x1F0000 ? 0xFF0000 : (m))
++#else
++#define SHIP_ROW_MASK(m) m
++#endif
+ 
+ typedef struct { int id, kind, resource, value, extra, owned; } PreviewItem;
+ typedef struct { int id, resource, value; } PreviewArmor;
+@@ -181,7 +194,7 @@ void PrepareVendorSelectionPreview_pal(void)
+         int value;
+         int armor;
+         g_vendor_menu_state.objectCount = 10;
+-        g_vendor_menu_state.equipment = (g_equipment_bits[0] & ~g_vendor_menu_state.rows.equipment[index].value) | g_vendor_menu_state.rows.equipment[index].unknown;
++        g_vendor_menu_state.equipment = (g_equipment_bits[0] & ~SHIP_ROW_MASK(g_vendor_menu_state.rows.equipment[index].value)) | g_vendor_menu_state.rows.equipment[index].unknown;
+         parts[0] = g_robot_part_ids_a[g_vendor_menu_state.equipment & 3] << 16;
+         if (g_vendor_menu_state.rows.equipment[index].value == 3) parts[0] |= 0x80000000;
+         parts[1] = g_robot_part_ids_b[(g_vendor_menu_state.equipment & 12) >> 2] << 16;
+@@ -277,7 +290,7 @@ void PrepareVendorSelectionPreview_pal(void)
+         state = &g_vendor_menu_state;
+         state->modelActive = 1; state->field9c = 0; state->resourceActive = 0; state->field90 = 0;
+         shop_set_message_text(((char *)GetLocalizedString(state->rows.equipment[state->selected].extra)));
+-        armor = ((unsigned)state->equipment >> 16) & 0x1F;
++        armor = ((unsigned)state->equipment >> 16) & SHIP_PAINT;
+         if (g_hero_moby_default[12] != armor) LoadDiscTableTexture_pal(armor);
+     } else if (mode == 0) {
+         g_vendor_menu_state.field750 = 0;
+diff --git a/src/pal/levels/shared/L00_002A3988-g8.c b/src/pal/levels/shared/L00_002A3988-g8.c
+index 11fbb757..4d123cb4 100644
+--- a/src/pal/levels/shared/L00_002A3988-g8.c
++++ b/src/pal/levels/shared/L00_002A3988-g8.c
+@@ -9,6 +9,13 @@
+  * clear of the frame accumulator (docs/COMPILER-NOTES.md).
+  * T1_COUNT (include/common.h) is the EE timer 1 count register, 0x10000800. */
+ #include "common.h"
++#ifdef OPENRAC_HOSTGEN
++/* OpenRAC: the ship's paint is 8 bits of g_equipment_bits (16-23), paints 0-255; the disc's code
++   reads 5 (its table has 18). No other part of the ship uses those bits. */
++#define SHIP_PAINT 0xFF
++#else
++#define SHIP_PAINT 31
++#endif
+ 
+ /* Partial views of the resident settings, weapon table and per-level statistics. */
+ typedef struct {
+@@ -154,7 +161,7 @@ void RunLevelLoop_pal(void)
+             LoadPackSingleTexture_pal(g_weapon_l00_table[weapon].channel);
+     }
+     {
+-        int output = (g_equipment_bits >> 16) & 31;
++        int output = (g_equipment_bits >> 16) & SHIP_PAINT;
+         if (g_hero_moby_default.output != output) LoadDiscTableTexture_pal(output);
+     }
+     if (g_hero_moby_default.mode != (g_equipment_bits & 3)) load_disc_table_entry_for_draw_pal(g_equipment_bits & 3);
+diff --git a/src/us2/game/0026EDE8-loader.c b/src/us2/game/0026EDE8-loader.c
+index 317c8978..77d43abf 100644
+--- a/src/us2/game/0026EDE8-loader.c
++++ b/src/us2/game/0026EDE8-loader.c
+@@ -3,6 +3,13 @@
+  * table 1 when it unpacks the archive's six resource tables, and sixteen of its callees are
+  * v2.00's own functions. As elsewhere in v2.00, the pad's pressed word is at 0x1A4, not 0x1A0. */
+ #include "common.h"
++#ifdef OPENRAC_HOSTGEN
++/* OpenRAC: the ship's paint is 8 bits of g_equipment_bits (16-23), paints 0-255; the disc's code
++   reads 5 (its table has 18). No other part of the ship uses those bits. */
++#define SHIP_PAINT 0xFF
++#else
++#define SHIP_PAINT 31
++#endif
+ 
+ typedef struct { char *data; int words[3]; } LoaderResource;
+ typedef struct { int code, count, data, size; } LoaderBank;
+@@ -339,8 +346,8 @@ void RunBootTitleLoop_us2(void)
+         tex_load_pack_to_vram_us2(g_player_state_shorts[4]);
+     if (g_current_weapon_channel[0] != (g_weapon_table + g_item_slot_to_record.index)->mode)
+         LoadPackSingleTexture((g_weapon_table + g_item_slot_to_record.index)->mode);
+-    if (g_hero_moby_default.audio != (g_hero_texture_bits[0] & 31))
+-        LoadDiscTableTexture(g_hero_texture_bits[0] & 31);
++    if (g_hero_moby_default.audio != (g_hero_texture_bits[0] & SHIP_PAINT))
++        LoadDiscTableTexture(g_hero_texture_bits[0] & SHIP_PAINT);
+     if (g_hero_moby_default.format != (g_equipment_bits[0] & 3))
+         load_disc_table_entry_for_draw(g_equipment_bits[0] & 3);
+     RunLevelTransition_us2();
+diff --git a/src/us2/game/002F97A8-g8.c b/src/us2/game/002F97A8-g8.c
+index 18ecb233..e057a16e 100644
+--- a/src/us2/game/002F97A8-g8.c
++++ b/src/us2/game/002F97A8-g8.c
+@@ -9,6 +9,13 @@ void shop_run_menu_input_us2(void)
+ }
+ 
+ #include "common.h"
++#ifdef OPENRAC_HOSTGEN
++/* OpenRAC: the ship's paint is 8 bits of g_equipment_bits (16-23), paints 0-255; the disc's code
++   reads 5 (its table has 18). No other part of the ship uses those bits. */
++#define SHIP_PAINT 0xFF
++#else
++#define SHIP_PAINT 31
++#endif
+ #include "common.h"
+ typedef unsigned int Quad_002F9198 __attribute__((mode(TI), aligned(16)));
+ typedef struct { Quad_002F9198 a, b, c; } Three_002F9198;
+@@ -74,7 +81,7 @@ void shop_close_sub_menu_us2(void)
+             m = g_hero_moby_default.moby;
+             if (m && *(int *)(m + 0x98)) *(int *)(m + 0x98) = *(int *)(*(char **)(m + 0x24) + 0x10);
+         }
+-        if (g_hero_moby_default.b != (g_hero_texture_bits & 31)) LoadDiscTableTexture(g_hero_texture_bits & 31);
++        if (g_hero_moby_default.b != (g_hero_texture_bits & SHIP_PAINT)) LoadDiscTableTexture(g_hero_texture_bits & SHIP_PAINT);
+         SpawnEquipmentPieces(0);
+     }
+ }
+diff --git a/src/us2/game/002FA240-cc-g8.c b/src/us2/game/002FA240-cc-g8.c
+index e12681f2..753f3ccb 100644
+--- a/src/us2/game/002FA240-cc-g8.c
++++ b/src/us2/game/002FA240-cc-g8.c
+@@ -119,6 +119,11 @@ typedef struct {
+ } ShopInput_93;
+ extern ShopInput_93 F93State __asm__("D_0021F240");
+ typedef struct { char pad[0x1C4]; int buttons; } Input_93;
++#ifdef OPENRAC_HOSTGEN
++/* OpenRAC: the Ship Shack's list window moves before the cursor nears its ends (port/game/rac2/host/
++   ship_shack.c). */
++extern void openrac_rac2_ship_list_step(unsigned int state, int direction);
++#endif
+ /* Reads the buttons in the shop menu and moves the selection or buys, closing the screen on the back button (USA v2.00). */
+ void UpdateShopMenuInput_us2(void)
+ {
+@@ -132,6 +137,9 @@ void UpdateShopMenuInput_us2(void)
+                 (g_shop_right_hold_timer >= 16 && g_shop_right_hold_timer % 10 == 1)) {
+             if (state->scroll < 57) {
+                 int moved = 0;
++#ifdef OPENRAC_HOSTGEN
++                openrac_rac2_ship_list_step((unsigned int)state, 1);
++#endif
+                 if (state->selected < state->count - 1) {
+                     ++state->selected;
+                     moved = 1;
+@@ -161,6 +169,9 @@ void UpdateShopMenuInput_us2(void)
+             state = &F93State;
+             if (state->scroll >= -56) {
+                 int moved = 0;
++#ifdef OPENRAC_HOSTGEN
++                openrac_rac2_ship_list_step((unsigned int)state, -1);
++#endif
+                 if (state->selected > 0) {
+                     --state->selected;
+                     moved = 1;
+diff --git a/src/us2/game/002FC008-g8.c b/src/us2/game/002FC008-g8.c
+index e7f99196..5283f8c8 100644
+--- a/src/us2/game/002FC008-g8.c
++++ b/src/us2/game/002FC008-g8.c
+@@ -3,6 +3,19 @@
+  * equipment part loop tests each part's top bit directly and takes position x and z from D_001A7BB1
+  * (-22 or -19, 2.25 or 3). */
+ #include "common.h"
++#ifdef OPENRAC_HOSTGEN
++/* OpenRAC: the ship's paint is 8 bits of g_equipment_bits (16-23), paints 0-255; the disc's code
++   reads 5 (its table has 18). No other part of the ship uses those bits. */
++#define SHIP_PAINT 0xFF
++#else
++#define SHIP_PAINT 31
++#endif
++#ifdef OPENRAC_HOSTGEN
++/* OpenRAC: a paint row's mask (the game's 0x1F0000) covers the 8-bit paint field, paints 0-255. */
++#define SHIP_ROW_MASK(m) ((m) == 0x1F0000 ? 0xFF0000 : (m))
++#else
++#define SHIP_ROW_MASK(m) m
++#endif
+ 
+ typedef struct { int id, kind, resource, value, extra, owned; } PreviewItem;
+ typedef struct { int id, resource, value; } PreviewArmor;
+@@ -183,7 +196,7 @@ void PrepareVendorSelectionPreview_us2(void)
+         int value;
+         int armor;
+         g_vendor_menu_state.objectCount = 10;
+-        g_vendor_menu_state.equipment = (g_equipment_bits[0] & ~g_vendor_menu_state.rows.equipment[index].value) | g_vendor_menu_state.rows.equipment[index].unknown;
++        g_vendor_menu_state.equipment = (g_equipment_bits[0] & ~SHIP_ROW_MASK(g_vendor_menu_state.rows.equipment[index].value)) | g_vendor_menu_state.rows.equipment[index].unknown;
+         parts[0] = g_robot_part_ids_a[g_vendor_menu_state.equipment & 3] << 16;
+         if (g_vendor_menu_state.rows.equipment[index].value == 3) parts[0] |= 0x80000000;
+         parts[1] = g_robot_part_ids_b[(g_vendor_menu_state.equipment & 12) >> 2] << 16;
+@@ -275,7 +288,7 @@ void PrepareVendorSelectionPreview_us2(void)
+         state = &g_vendor_menu_state;
+         state->modelActive = 1; state->field9c = 0; state->resourceActive = 0; state->field90 = 0;
+         shop_set_message_text(((char *)GetLocalizedString(state->rows.equipment[state->selected].extra)));
+-        armor = ((unsigned)state->equipment >> 16) & 0x1F;
++        armor = ((unsigned)state->equipment >> 16) & SHIP_PAINT;
+         if (g_hero_moby_default[12] != armor) LoadDiscTableTexture(armor);
+     } else if (mode == 0) {
+         g_vendor_menu_state.field750 = 0;
+diff --git a/src/us2/levels/shared/L00_002A3B88-cc-g8.c b/src/us2/levels/shared/L00_002A3B88-cc-g8.c
+index 14756ea2..f44c0a81 100644
+--- a/src/us2/levels/shared/L00_002A3B88-cc-g8.c
++++ b/src/us2/levels/shared/L00_002A3B88-cc-g8.c
+@@ -7,6 +7,13 @@
+  * EE tree's rule fills it with the clear of the frame accumulator (docs/build/compiler-notes.md).
+  * T1_COUNT (include/common.h) is the EE timer 1 count register, 0x10000800. */
+ #include "common.h"
++#ifdef OPENRAC_HOSTGEN
++/* OpenRAC: the ship's paint is 8 bits of g_equipment_bits (16-23), paints 0-255; the disc's code
++   reads 5 (its table has 18). No other part of the ship uses those bits. */
++#define SHIP_PAINT 0xFF
++#else
++#define SHIP_PAINT 31
++#endif
+ 
+ /* Partial views of the resident settings, weapon table and per-level statistics. */
+ typedef struct {
+@@ -152,7 +159,7 @@ void RunLevelLoop_us2(void)
+             LoadPackSingleTexture(g_weapon_l00_table[weapon].channel);
+     }
+     {
+-        int output = (g_equipment_bits >> 16) & 31;
++        int output = (g_equipment_bits >> 16) & SHIP_PAINT;
+         if (g_hero_moby_default.output != output) LoadDiscTableTexture(output);
+     }
+     if (g_hero_moby_default.mode != (g_equipment_bits & 3)) load_disc_table_entry_for_draw(g_equipment_bits & 3);

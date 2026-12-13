@@ -955,4 +955,15 @@ void drop_texts(const openrac_mod* mod);
 
 int api_text_table(openrac_mod* mod, const openrac_text* texts, int count);
 
+int api_vendor_paint_color_set(openrac_mod* mod, int paint, std::uint32_t color);
+
+int api_vendor_row_add(
+    openrac_mod* mod,
+    std::uint32_t mask,
+    std::uint32_t value,
+    int price,
+    int skill_points,
+    const char* name
+);
+
 }  // namespace openrac::mods::detail

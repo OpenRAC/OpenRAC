@@ -3497,6 +3497,27 @@ typedef struct openrac_api {
      * OPENRAC_E_UNKNOWN for no mod, another game, a count below 0, a null array with a count, a
      * null or too long text or an unknown kind (nothing changes then). Since 1.43. */
     int (*text_table)(openrac_mod* mod, const openrac_text* texts, int count);
+
+    /* Going Commando: the colour of ship paint 0 to 255's icon in the Ship Shack's list
+     * (0x00BBGGRR), where the game's own table has none for it (it has the disc's paints 0-16);
+     * UINT32_MAX clears it, back to the game's cream. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN for
+     * another game or a paint out of range. Since 1.43. */
+    int (*vendor_paint_color_set)(openrac_mod* mod, int paint, uint32_t color);
+
+    /* Going Commando: a row of the Ship Shack's list, after the game's own (its fields as the
+     * game's rows: the ship word's bits mask to set to value, a paint's mask 0x1F0000 and value
+     * paint << 16; the price in raritanium; shown once the player has skill_points; name, UTF-8, at
+     * most 95 bytes). Like the game's rows it is left out while the ship has it; the list scrolls
+     * through every row (up to 256 a session). Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN for another
+     * game, a bad row or a full list. Since 1.43. */
+    int (*vendor_row_add)(
+        openrac_mod* mod,
+        uint32_t mask,
+        uint32_t value,
+        int price,
+        int skill_points,
+        const char* name
+    );
 } openrac_api;
 
 /* ------------------------------------------------------------------------------------------ *

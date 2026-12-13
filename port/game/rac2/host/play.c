@@ -57,6 +57,7 @@
 #include "openrac/pose_anim.h"
 #include "rac2.h"
 #include "save_format.h"
+#include "ship_shack.h"
 #include "weapon_shots.h"
 
 /* The levels the game numbers, one program each (rac2.h). */
@@ -1174,6 +1175,8 @@ static openrac_game_play play = {
     .moby_status = rac2_moby_status,
     .weapon_record = rac2_weapon_record,
     .weapon_ignore_culling = rac2_weapon_ignore_culling,
+    .vendor_paint_color_set = rac2_ship_shack_color_set,
+    .vendor_row_add = rac2_ship_shack_row_add,
 };
 
 void rac2_install_play(void) {

@@ -10,7 +10,9 @@ Cards at the top of the screen with a title, a second line, an icon and a bar (p
 
 The game's texts from a mod, by their id, their line or their level, wherever the game shows them, its captions drawn as pictures too (text_table, openrac_text, OPENRAC_TEXT_ID, OPENRAC_TEXT_LINE, OPENRAC_TEXT_CAPTION).
 
-Members: `play_card`, `text_table`.
+Going Commando's Ship Shack list for mods: the icon colour of a ship paint (vendor_paint_color_set) and rows of their own after the game's, in a list that scrolls through them all (vendor_row_add).
+
+Members: `play_card`, `text_table`, `vendor_paint_color_set`, `vendor_row_add`.
 
 ## 1.42
 
