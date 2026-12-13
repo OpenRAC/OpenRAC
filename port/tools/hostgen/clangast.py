@@ -6,6 +6,8 @@ The unit is read for a 32-bit little-endian MIPS target, so every type has
 the console's size and layout, in GNU C89 as GCC 2.95 accepted it. What
 Clang refuses that GCC 2.95 accepted is fixed in the prepared copy, driven
 by Clang's own diagnostics (fix_from_diagnostics), and recorded.
+
+Not run on its own: hostgen.py and versionmap's carry_functions.py and xcheck.py import it.
 """
 
 from __future__ import annotations
@@ -41,6 +43,7 @@ RELAXED = [
 
 
 def clang_binary() -> str:
+    """The Clang to run: OPENRAC_CLANG, else the first clang on PATH (exits when there is none)."""
     if os.environ.get("OPENRAC_CLANG"):
         return os.environ["OPENRAC_CLANG"]
     for name in ("clang", "clang-18", "clang-17", "clang-19", "clang-20"):
@@ -52,6 +55,7 @@ def clang_binary() -> str:
 
 @dataclass
 class Unit:
+    """One prepared C file and its Clang AST."""
     path: Path                      # the prepared copy, relative paths inside
     ast: dict
     fixes: list[str] = field(default_factory=list)
@@ -63,6 +67,8 @@ _CLANG_ALIASES = re.compile(r"\b(?:__size_t|__ptrdiff_t)\b")
 
 
 def base_flags(includes: list[Path], defines: list[str]) -> list[str]:
+    """The Clang flags that read the decompilation's C as the PS2 build does, with its includes and
+    defines."""
     flags = [
         "--target=mipsel-linux-gnu", "-std=gnu89", "-fsyntax-only", "-w", "-ferror-limit=50",
         "-fsigned-char", "-nostdinc",
@@ -81,6 +87,7 @@ def base_flags(includes: list[Path], defines: list[str]) -> list[str]:
 
 
 def run(clang: str, path: Path, cwd: Path, flags: list[str], json_out: bool) -> subprocess.CompletedProcess:
+    """Run Clang on PATH in CWD (with JSON_OUT, dumping the AST as JSON) and return the process."""
     cmd = [clang, *flags]
     if json_out:
         cmd += ["-Xclang", "-ast-dump=json"]

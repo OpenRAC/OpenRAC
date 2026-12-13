@@ -143,7 +143,7 @@ static int spare_of(gaddr at) {
 
 /* Checks that a custom map's spawn moves the hero only on its own level, after the sim digest. */
 static void check_map_spawn(void) {
-    struct openrac_map_config map = {"Arena", 9, {20.0f, 30.0f, 4.0f}, 1.25f, 1};
+    struct openrac_map_config map = {"Arena", 9, {20.0f, 30.0f, 4.0f}, 1.25f, 1, 0};
     const gaddr first = HEADER + SECTION + 0x10;
     const gaddr hero = first + 0x78;
 

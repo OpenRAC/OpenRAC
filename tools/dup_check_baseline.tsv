@@ -1444,7 +1444,6 @@ port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	0c5621de82e1a59766
 port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	56d48e326ee1615f39cc1bd9
 port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	7db56997c6e240dc6482e543
 port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	cae4fa0b39d4d3c3c623fc38
-port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	da6838ca233081580e19c3e2
 port/game/rac2/host/save_format.h	port/game/rac3-pal/host/save_format.h	365b90c010bd7f24f402dea9
 port/game/rac2/host/save_format.h	port/game/rac3-pal/host/save_format.h	ba91accb787281763eea14d1
 port/game/rac2/host/save_format.h	port/game/rac3-pal/host/save_format.h	d01fc2d8128119a18d3dd990

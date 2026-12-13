@@ -108,11 +108,13 @@ def _between(versionmap: Path):
 
 
 def core(kind: str, level: int | None, address: int, tag: str | None = None) -> str:
+    """A name's core: kind, tag, level and address, in one spelling."""
     kind = "func" if kind == "FUN" else kind
     return f"{kind}_{tag + '_' if tag else ''}{f'L{level:02d}_' if level is not None else ''}{address:08X}"
 
 
 def read_boot(path: Path) -> list[tuple[str, int, int]]:
+    """The rows of a boot functions.tsv: name, address and size."""
     rows = []
     for line in path.read_text().splitlines():
         cols = line.split("\t")
@@ -123,6 +125,7 @@ def read_boot(path: Path) -> list[tuple[str, int, int]]:
 
 
 def read_levels(path: Path) -> list[tuple[str, str, int, list[tuple[int, int]]]]:
+    """The rows of a levels functions.tsv: name, kind, size and places."""
     rows = []
     for line in path.read_text().splitlines():
         cols = line.split("\t")
@@ -526,6 +529,7 @@ def configured(source: Path, config_dir: Path, cfg: dict) -> Release | None:
 # ---------------------------------------------------------------- building the table
 
 def build_rac2(source: Path, version: str, versionmap: Path | None, uses: Counter, pair_hooks: bool = True) -> dict:
+    """A Going Commando release's table of names, built from the decompilation's catalogues."""
     us, rel = RAC2_RELEASES["us"], RAC2_RELEASES[version]
     tag = rel["tag"]
     evidence: Counter = Counter()
@@ -1275,6 +1279,7 @@ def check_gone(source: Path, table: dict, readable: dict[str, str], sources: lis
 
 def used_tokens(source: Path, sources: list[str], skip: list[str] = (),
                 readable: dict[str, str] | None = None) -> Counter:
+    """How often each identifier is used in the decompilation's sources."""
     out: Counter = Counter()
     word = re.compile(r"(?<![\w])[A-Za-z_]\w*")
     for d in sources:
@@ -1292,6 +1297,7 @@ def used_tokens(source: Path, sources: list[str], skip: list[str] = (),
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run the build or name command and return the exit code."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("build", help="write the release's table from a built decompilation")

@@ -37,10 +37,27 @@ struct Seen {
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the stand-ins have no context.
 Seen g_seen;
 // The front end the bridge reads: the game's 19 planets.
-const openrac_front_end kDescriptor{.levels = 19};
+const openrac_front_end kDescriptor = [] {
+    openrac_front_end descriptor{};
+    descriptor.levels = 19;
+    return descriptor;
+}();
 // The two custom destinations, both built on level 1's world.
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the font test renames one.
-openrac_map_config g_maps[] = {{.name = "Harbor", .level = 1}, {.name = "Arena", .level = 1}};
+openrac_map_config g_maps[] = {
+    {.name = "Harbor",
+     .level = 1,
+     .spawn = {},
+     .heading = 0.0f,
+     .skip_movies = 0,
+     .skip_cutscenes = 0},
+    {.name = "Arena",
+     .level = 1,
+     .spawn = {},
+     .heading = 0.0f,
+     .skip_movies = 0,
+     .skip_cutscenes = 0},
+};
 }  // namespace
 
 // The host's C the bridge calls, and the stand-ins for the game's functions it wraps.

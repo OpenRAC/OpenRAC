@@ -224,7 +224,7 @@ int rac1_particle_texture_register(const uint8_t* indices, const uint8_t* clut) 
 int rac1_particle_texture_at(uint8_t texture, uint32_t* pixels, uint32_t* clut) {
     /* An id that is not one of these blocks (the level's own textures, or not registered). */
     if (texture < RAC1_PARTICLE_TEXTURE_FIRST
-        || texture - RAC1_PARTICLE_TEXTURE_FIRST >= g_particle_texture_count) {
+        || texture - RAC1_PARTICLE_TEXTURE_FIRST >= (unsigned)g_particle_texture_count) {
         return 0;
     }
 

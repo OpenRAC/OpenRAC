@@ -255,10 +255,10 @@ static void filters(void) {
  * up to the first refusal, none set, the last level's, and the band checked before them. */
 static void predicates(void) {
     MapRevealPredicate height_callbacks[4] =
-        {(MapRevealPredicate)mr_height_a,
-         (MapRevealPredicate)mr_height_b,
-         (MapRevealPredicate)mr_height_c,
-         (MapRevealPredicate)mr_height_d};
+        {(MapRevealPredicate)(void (*)(void))mr_height_a,
+         (MapRevealPredicate)(void (*)(void))mr_height_b,
+         (MapRevealPredicate)(void (*)(void))mr_height_c,
+         (MapRevealPredicate)(void (*)(void))mr_height_d};
 
     /* Each height predicate, allowing and refusing. */
     for (int i = 0; i < 4; ++i) {

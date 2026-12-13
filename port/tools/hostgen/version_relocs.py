@@ -37,6 +37,7 @@ ADDRESS = re.compile(r"(?:func|D|jtbl)_(?:[A-Z][A-Z0-9]{0,3}_)?(?:L\d\d_)?([0-9A
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Write the placed.json of each program of the release under --out."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--source", type=Path, required=True, help="a built checkout of rac1-decomp")
     ap.add_argument("--version", required=True, help="the release's key (pal_v1, jp)")
