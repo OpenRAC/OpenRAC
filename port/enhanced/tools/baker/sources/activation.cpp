@@ -12,6 +12,7 @@
 #include <fstream>
 #include <stdexcept>
 
+#include "assets/world/gameplay.h"
 #include "common/json.h"
 #include "enhanced/tools/baker/sources/probe_fingerprint.h"
 
@@ -867,17 +868,17 @@ LevelBakeProfile load_level_bake_profile(
     const Rounding rounding;
 
     LevelBakeProfile profile;
-    bool has_placement_inputs = false;
+    json::Value manifest;
+    std::string error;
+    const bool has_manifest =
+        json::parse_file((directory / "manifest.json").string(), manifest, error);
+    const bool has_placement_inputs =
+        has_manifest && !manifest["collision"].is_null()
+        && std::filesystem::is_regular_file(directory / "bake-inputs/gameplay.bin");
 
-    // Levels with gameplay placement inputs check their manifest for them.
-    if (std::filesystem::is_regular_file(directory / "bake-inputs/gameplay.bin")) {
-        json::Value manifest;
-        std::string error;
-
-        has_placement_inputs =
-            json::parse_file((directory / "manifest.json").string(), manifest, error)
-            && !manifest["collision"].is_null();
-    }
+    profile.dobbo_building_transport_version = assets::dobbo_building_transport_version(
+        manifest["game"].string(), static_cast<int>(manifest["level"].number(-1))
+    );
 
     // Placement inputs turn reflections on without asking for full coverage.
     if (has_placement_inputs) {

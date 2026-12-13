@@ -444,7 +444,7 @@ add_library(openrac_scene STATIC
 )
 target_include_directories(openrac_scene PRIVATE runtime/include)
 target_link_libraries(openrac_scene PUBLIC openrac_materials openrac_renderer openrac_viewer_third_party
-  openrac_assets_geometry)
+  openrac_assets_geometry PRIVATE openrac_assets_world)
 openrac_warnings(openrac_scene)
 openrac_add_test(material_bindings SOURCES tests/material_bindings_test.cpp LIBS openrac_scene)
 openrac_add_test(prop_rig LIBS openrac_scene)

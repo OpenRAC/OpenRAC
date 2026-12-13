@@ -29,6 +29,7 @@
 #include <thread>
 #include <vector>
 
+#include "assets/world/gameplay.h"
 #include "common/joining_thread.h"
 #include "common/json.h"
 #include "common/log.h"
@@ -2016,6 +2017,7 @@ struct LevelLoad {
     // probe-emission.json, and the moby classes it opts into the bake as static scenery.
     json::Value emission_edits;
     std::vector<int> emission_statics;
+    assets::DobboBuildingScenery dobbo_buildings;
     // The level's placements file and what it holds, then the mod's placements.
     std::string placements_file;
     json::Value placements;
@@ -2159,6 +2161,43 @@ void read_gravity_centre(const fs::path& dir, LevelData& out) {
     };
     if (std::ranges::all_of(centre, [](float axis) { return std::isfinite(axis); })) {
         out.gravity_centre = centre;
+    }
+}
+
+// Use the stock gameplay that the stock placement indices refer to.
+bool read_destructible_scenery(LevelLoad& load) {
+    if (assets::dobbo_building_transport_version(load.out.game, load.out.level) == 0) {
+        return true;
+    }
+
+    const auto path = load.dir / "bake-inputs/gameplay.bin";
+    if (!fs::is_regular_file(path)) {
+        load.error = std::format(
+            "{}: missing gameplay data for destructible scenery; re-export the level before baking",
+            path.string()
+        );
+        return false;
+    }
+
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    const auto size = file.tellg();
+    if (size < 0 || !file.seekg(0)) {
+        load.error = std::format("{}: could not open gameplay data", path.string());
+        return false;
+    }
+
+    std::vector<assets::u8> bytes(static_cast<std::size_t>(size));
+    if (!file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(size))) {
+        load.error = std::format("{}: could not read gameplay data", path.string());
+        return false;
+    }
+
+    try {
+        load.dobbo_buildings = assets::read_dobbo_building_scenery(bytes);
+        return true;
+    } catch (const assets::AssetError& error) {
+        load.error = std::format("{}: {}", path.string(), error.what());
+        return false;
     }
 }
 
@@ -3100,6 +3139,12 @@ bool make_instance(
     // Mobys pick whether the bake treats them as static scenery.
     if (family.layer == Layer::Mobys) {
         instance.bake_static = moby_bake_static(load, id, p);
+    } else if (!family.from_mod) {
+        const auto& buildings =
+            family.layer == Layer::Ties ? load.dobbo_buildings.ties : load.dobbo_buildings.shrubs;
+        const auto index = p["index"].number(-1);
+        instance.exclude_from_bake = index >= 0 && index < static_cast<double>(buildings.size())
+                                     && buildings[static_cast<std::size_t>(index)];
     }
 
     // A placement without a 4 x 4 matrix fails the load.
@@ -3724,6 +3769,10 @@ bool load_level(
 
     out.level = static_cast<int>(load.manifest["level"].number(-1));
     read_gravity_centre(dir, out);
+    if (options.exclude_destructible_scenery && !read_destructible_scenery(load)) {
+        return false;
+    }
+
     read_pvs(load);
 
     // A part that cannot be read fails the load.
