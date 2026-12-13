@@ -199,6 +199,9 @@ use_ccache() {
     fi
     # Reinstalling identical compiler bytes must not invalidate all cached objects.
     remember CCACHE_COMPILERCHECK content
+    # This job's own counts: jobs running at once on an agent share the cache and its counters.
+    remember CCACHE_STATSLOG "$out/ccache-stats.log"
+    rm -f "$out/ccache-stats.log"
 }
 
 remember() {
@@ -233,6 +236,28 @@ virtual_screen() {
     DISPLAY=:$(head -n1 "$file")
     export DISPLAY
     echo "virtual screen: DISPLAY=$DISPLAY"
+}
+
+# pixi's Mesa has no OpenGL ES; Ubuntu's has (the *_es tests). Its EGL comes from
+# snapshot.ubuntu.com at a fixed date, in the job's throwaway container, and only EGL uses it:
+# GLX and Vulkan stay pixi's.
+ubuntu_snapshot=20261201T000000Z
+mesa_gles() {
+    local log=$out/mesa-gles.log vendor=$out/egl-mesa.json lib
+    if [ "$(id -u)" != 0 ] || ! command -v apt-get > /dev/null; then
+        echo "OpenGL ES needs the job's Ubuntu container (root and apt-get)" >&2
+        exit 1
+    fi
+    export DEBIAN_FRONTEND=noninteractive
+    if ! { apt-get -q --snapshot "$ubuntu_snapshot" update \
+        && apt-get -q --snapshot "$ubuntu_snapshot" install -y --no-install-recommends libegl-mesa0; } > "$log" 2>&1; then
+        tail -n 100 "$log" >&2
+        exit 1
+    fi
+    lib=$(dpkg -L libegl-mesa0 | grep '/libEGL_mesa\.so\.0$' | head -n1)
+    printf '{"file_format_version": "1.0.0", "ICD": {"library_path": "%s"}}\n' "$lib" > "$vendor"
+    export __EGL_VENDOR_LIBRARY_FILENAMES=$vendor
+    echo "OpenGL ES: Ubuntu's Mesa EGL ($ubuntu_snapshot)"
 }
 
 # macOS has shasum and no sha256sum.

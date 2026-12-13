@@ -13,6 +13,7 @@
 #include "platform/bindings.h"
 #include "platform/key_layout.h"
 #include "platform/raw_mouse.h"
+#include "platform/stuck_keys.h"
 
 namespace openrac::platform {
 namespace {
@@ -435,6 +436,8 @@ void Input::key_down(const SDL_Event& event) {
     // Typing: the keys that edit the text rather than type a character, repeats too (a held
     // Backspace keeps deleting). SDL's text input gives the characters.
     if (m_typing && m_typed.size() < kTypedMax) {
+        // The editing keys by what they are in the player's layout, each as the control code a text
+        // field takes.
         switch (event.key.key) {
             case SDLK_BACKSPACE:
                 m_typed.push_back(8);
@@ -466,6 +469,7 @@ void Input::text_input(const SDL_Event& event) {
     // The text is UTF-8: each character's code point, a malformed byte skipped.
     const auto* s = reinterpret_cast<const unsigned char*>(event.text.text);
 
+    // One character per turn, until the text ends or the typed buffer is full.
     while (*s != 0 && m_typed.size() < kTypedMax) {
         const unsigned char lead = *s++;
         int more = 0;
@@ -491,6 +495,8 @@ void Input::text_input(const SDL_Event& event) {
 
         // The continuation bytes, each 10xxxxxx.
         for (int i = 0; i < more; ++i) {
+            // A byte that is not a continuation byte ends a malformed character; it is read again
+            // as a lead byte.
             if ((*s & 0xC0) != 0x80) {
                 whole = false;
                 break;
@@ -512,6 +518,8 @@ void Input::set_typing(bool on) {
     // On: SDL's text input in the window with the keyboard (again, if something else turned it
     // off since). With no window focused it waits for the next call.
     if (on) {
+        // Started only when a window has the keyboard and text input is not already on;
+        // m_started_text remembers that this turned it on.
         if (window != nullptr && !SDL_TextInputActive(window) && SDL_StartTextInput(window)) {
             m_started_text = true;
         }
@@ -535,6 +543,7 @@ void Input::set_typing(bool on) {
 
     // SDL's text input off again, if this turned it on.
     if (m_started_text) {
+        // The window that had the keyboard may be gone; then there is nothing to stop.
         if (window != nullptr) {
             SDL_StopTextInput(window);
         }
@@ -1059,9 +1068,15 @@ void Input::update() {
     // when another window took the keyboard never comes.
     const bool keyboard_ours =
         SDL_GetKeyboardFocus() != nullptr && (SDL_GetModState() & SDL_KMOD_GUI) == 0;
-    const std::span<const bool> keys(
-        state, state != nullptr && keyboard_ours ? static_cast<std::size_t>(key_count) : 0
-    );
+    // SDL's keys, less a modifier whose key-up an Alt+Tab swallowed (stuck_keys.h).
+    std::array<bool, kKeyCount> sdl_keys{};
+
+    const std::size_t sdl_count = state != nullptr && keyboard_ours
+                                      ? std::min(static_cast<std::size_t>(key_count), kKeyCount)
+                                      : 0;
+    std::copy_n(state, sdl_count, sdl_keys.begin());
+    let_go_stuck_modifiers(sdl_keys.data(), sdl_count);
+    const std::span<const bool> keys(sdl_keys.data(), sdl_count);
 
     // The keyboard and mouse for the mods: what is held now, and what went down since the last
     // frame.
@@ -1374,6 +1389,7 @@ std::array<bool, kKeyCount> Input::read_keyboard() {
         std::copy_n(
             state, std::min(static_cast<std::size_t>(key_count), kKeyCount), held_keys.begin()
         );
+        let_go_stuck_modifiers(held_keys.data(), held_keys.size());
     }
 
     m_last_keys = held_keys;

@@ -288,8 +288,10 @@ void test_authored_lighting_barriers_and_sources() {
         if (cell.position[2] < 1 && cell.position[0] == -6 && cell.position[1] == 0) {
             CHECK(cell.sky <= .2f);
             CHECK(divided.source_cell_labels[i] == kUnreachedSourceCell);
+            // Floor heights come from ray hits, so they are only near 0 (Embree 4.4: 5e-7).
             CHECK(std::any_of(divided.cells.begin(), divided.cells.end(), [&](const Cell& indoor) {
-                return indoor.position == Point{4, 0, 0} && indoor.component == cell.component;
+                return indoor.position[0] == 4 && indoor.position[1] == 0 && indoor.position[2] < 1
+                       && indoor.component == cell.component;
             }));
             checked_exterior = true;
         }

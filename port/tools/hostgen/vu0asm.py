@@ -460,6 +460,7 @@ class _Emitter:
         self.vu = vu
         self.vu_flush = vu_flush
         self._vu0 = asmc.Translator.vu0
+        self.W64 = asmc.Translator.W64
         self._f = asmc.Translator._f.__get__(self)
         self._fn = asmc.Translator._fn.__get__(self)
 

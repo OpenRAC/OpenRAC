@@ -174,20 +174,18 @@
     // ?page=tasks (and ?version=rac1/pal) open a page directly: handy for screenshots.
     // ?page=develop opens Develop on ?version, or on ?develop=checkout|console.
     const params = new URLSearchParams(location.search);
+    const version = params.get("version");
+    const page = params.get("page") as Page | null;
+
+    // The game and the page now, before start() reads the settings (it keeps a game already
+    // named). Set once the start was over, they undid a disc picked or a page opened meanwhile.
+    if (version) app.version = version;
+    if (page && page !== "develop") app.page = page;
+    else if (version && !page) app.page = "game";
 
     void start()
       .then(() => {
-        const version = params.get("version");
-
-        if (version) {
-          app.version = version;
-          app.page = "game";
-        }
-
-        const page = params.get("page") as Page | null;
-
         if (page === "develop") openDevelop(params.get("develop") ?? version ?? undefined);
-        else if (page) app.page = page;
         // ?update&modal=update: the update window open on the preview's update (mock.ts).
         if (params.get("modal") === "update") app.showUpdateModal = true;
         // The installed mods are looked at once a day, where they came from a link: what is found

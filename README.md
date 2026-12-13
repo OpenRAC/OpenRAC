@@ -28,14 +28,12 @@
   <a href="docs/README.md">Docs</a>
 </p>
 
-<table align="center"><tr><td width="720">
-
-> [!WARNING]
-> OpenRAC moved from GitHub to **[git.openrac.dev](https://git.openrac.dev/OpenRAC/OpenRAC)**.
-> Open new pull requests there.<br>
-> The GitHub repository is now a read-only mirror.
-
-</td></tr></table>
+> [!IMPORTANT]
+> **OpenRAC has moved to [git.openrac.dev](https://git.openrac.dev/OpenRAC/OpenRAC)**
+>
+> - **This GitHub repository** stays up to date, but it is a read-only mirror
+> - **Pull requests:** [sign in](https://git.openrac.dev/user/login) with your Discord or GitHub account
+> - **Downloads** stay on [GitHub Releases](https://github.com/OpenRAC/OpenRAC/releases/latest)
 
 <p align="center">
   <img src="docs/assets/launcher.gif" alt="The OpenRAC launcher in use: Ratchet &amp; Clank's page with its saves and help, the Mods tab and a mod's settings, and Settings" width="720">
@@ -101,12 +99,13 @@ Test and report bugs, decompile functions, or work on the launcher, the port or 
 To work from a checkout:
 
 ```sh
-git clone https://github.com/OpenRAC/OpenRAC.git && cd OpenRAC
+git clone https://git.openrac.dev/OpenRAC/OpenRAC.git && cd OpenRAC
 python3 tools/sources.py init      # each game's decomp at its pinned commit, with OpenRAC's patches
 ```
 
 Run `python3 tools/sources.py init` again after every pull. What the decomps are and how to change
-them: [docs/SOURCES.md](docs/SOURCES.md).
+them: [docs/SOURCES.md](docs/SOURCES.md). Open pull requests on
+[git.openrac.dev](https://git.openrac.dev/OpenRAC/OpenRAC), against `develop`.
 
 **Start here:** [Developer guide](docs/DEVELOPING.md) · [Contributing](CONTRIBUTING.md) · [Sourcing policy](docs/policy/SOURCING.md) · [All docs](docs/README.md)
 

@@ -325,7 +325,6 @@ do_game() {
     if command -v ccache > /dev/null; then
         export CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache
         use_ccache 5G
-        ccache -z > /dev/null
         remote_cache
     fi
     if [ "$system" = android ]; then
@@ -380,7 +379,7 @@ do_game() {
         fi
     fi
     if command -v ccache > /dev/null; then
-        ccache -s | head -20
+        ccache --show-log-stats
     fi
 }
 

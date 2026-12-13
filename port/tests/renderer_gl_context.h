@@ -9,9 +9,11 @@
 
 #pragma once
 
+#include <chrono>
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <thread>
 
 #include "common/env.h"
 #include "platform/window.h"
@@ -21,6 +23,10 @@ namespace openrac::test {
 
 // The exit code CTest reads as a skipped test.
 inline constexpr int kSkip = 77;
+
+// How many times open() starts SDL's video, and the pause before the next try (times the try).
+inline constexpr int kStartAttempts = 5;
+inline constexpr std::chrono::milliseconds kStartPause{200};
 
 // The SDL platform and the hidden window a drawing test draws into, closed together.
 class GlContext {
@@ -47,6 +53,14 @@ public:
         }
 #endif
         m_sdl = std::make_unique<platform::Platform>(platform::kVideo);
+
+        // A busy virtual screen (CI's Xvfb) can refuse a connection now and then: try again a
+        // few times before the test reads it as no video.
+        for (int attempt = 1; !m_sdl->ok() && attempt < kStartAttempts; ++attempt) {
+            m_sdl.reset();
+            std::this_thread::sleep_for(kStartPause * attempt);
+            m_sdl = std::make_unique<platform::Platform>(platform::kVideo);
+        }
 
         // Without video there is no window to open.
         if (!m_sdl->ok()) {
