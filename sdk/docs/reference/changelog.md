@@ -8,7 +8,9 @@ Newest first. A mod built for a minor loads on every port with that minor or a n
 
 Cards at the top of the screen with a title, a second line, an icon and a bar (play_card, openrac_card, OPENRAC_CARD_*).
 
-Members: `play_card`.
+The game's texts from a mod, by their id, their line or their level, wherever the game shows them, its captions drawn as pictures too (text_table, openrac_text, OPENRAC_TEXT_ID, OPENRAC_TEXT_LINE, OPENRAC_TEXT_CAPTION).
+
+Members: `play_card`, `text_table`.
 
 ## 1.42
 
