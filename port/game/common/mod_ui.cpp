@@ -2105,6 +2105,9 @@ void update(const openrac_front_end& fe) {
 // ui_open replaces or goes back from; the pad is the port's while a page is shown (filter_pad).
 namespace hosted {
 
+// The rows a list's Left and Right step: a screen of Going Commando's (RAC2_PAGE_SHOWN).
+constexpr int kListScreen = 7;
+
 // The hosted pages' state, on the game's thread (assumed).
 struct State {
     int item = -1;    // the host's item on the screen (its shown()), -1 none
@@ -2125,7 +2128,15 @@ State g_hosted;
 
 // Returns the mod page host item `item` opens, or -1 for none.
 int item_page(int item) {
-    // The host numbers pause items from OPENRAC_MOD_PAGES_PAUSE on, main-menu items below it.
+    // The host numbers Specials items from OPENRAC_MOD_PAGES_SPECIALS on.
+    if (item >= OPENRAC_MOD_PAGES_SPECIALS) {
+        const mods::UiPauseItem* p = mods::ui_specials_item(item - OPENRAC_MOD_PAGES_SPECIALS);
+
+        // A Specials item no mod made has no page.
+        return p != nullptr ? p->page : -1;
+    }
+
+    // A pause item's page, from OPENRAC_MOD_PAGES_PAUSE on; main-menu items are below it.
     if (item >= OPENRAC_MOD_PAGES_PAUSE) {
         const mods::UiPauseItem* p = mods::ui_pause_item(item - OPENRAC_MOD_PAGES_PAUSE);
 
@@ -2255,6 +2266,28 @@ void question_input(const openrac_mod_pages_host& host, std::uint16_t pressed) {
     }
 }
 
+// Up, Down, Left and Right on list page `page` (`p`, OPENRAC_UI_LIST): Up and Down a row, around
+// the ends; Left and Right a screen of rows, stopping at the ends.
+void list_input(
+    const openrac_mod_pages_host& host, int page, const mods::UiPage& p, std::uint16_t pressed
+) {
+    const int n = static_cast<int>(p.items.size());
+    int to = p.cursor;
+
+    // Up and Down step one row, Left and Right a screen; an empty list has no rows to step.
+    if (n > 0 && (pressed & (kUp | kDown)) != 0) {
+        to = ((p.cursor + ((pressed & kUp) != 0 ? -1 : 1)) % n + n) % n;
+    } else if (n > 0 && (pressed & (kLeft | kRight)) != 0) {
+        to = std::clamp(p.cursor + ((pressed & kLeft) != 0 ? -kListScreen : kListScreen), 0, n - 1);
+    }
+
+    // The sound plays only when the cursor moved.
+    if (to != p.cursor) {
+        mods::ui_set_cursor(page, to);
+        cue(host, OPENRAC_UI_SOUND_CURSOR);
+    }
+}
+
 // Up and Down on mod page `page` (`p`): the cursor moved to the next item that takes it, with its
 // sound.
 void cursor_input(
@@ -2316,8 +2349,13 @@ void input(const openrac_mod_pages_host& host) {
         return;
     }
 
-    cursor_input(host, page, *p, pressed);
-    item_input(host, *p, pressed);
+    // A list takes only its rows' steps and Triangle; any other page its cursor and items.
+    if ((p->flags & OPENRAC_UI_LIST) != 0) {
+        list_input(host, page, *p, pressed);
+    } else {
+        cursor_input(host, page, *p, pressed);
+        item_input(host, *p, pressed);
+    }
 
     // Triangle goes back a level, or tells a page that handles its own back.
     if ((pressed & kTriangle) != 0) {
@@ -2626,8 +2664,10 @@ namespace mods = openrac::mods;
 const openrac_mod_pages_host* openrac_game_mod_pages = nullptr;
 
 int openrac_mod_pages_items(int pause) {
-    // A nonzero `pause` asks for the pause menu's items.
-    return pause != 0 ? mods::ui_pause_item_count() : mods::ui_main_item_count();
+    // 3 asks for the Specials page's items, any other nonzero `pause` the pause menu's.
+    return pause == 3   ? mods::ui_specials_item_count()
+           : pause != 0 ? mods::ui_pause_item_count()
+                        : mods::ui_main_item_count();
 }
 
 int openrac_mod_pages_label(int pause, int index, char* out, int size) {
@@ -2641,18 +2681,21 @@ int openrac_mod_pages_label(int pause, int index, char* out, int size) {
 
     // Pause items and main-menu items are kept apart by the mods.
     if (pause != 0) {
-        const mods::UiPauseItem* p = mods::ui_pause_item(index);
+        const bool specials = pause == 3 || pause == 4;
 
-        // An index past the pause items names none.
+        const mods::UiPauseItem* p =
+            specials ? mods::ui_specials_item(index) : mods::ui_pause_item(index);
+
+        // An index past the items names none.
         if (p == nullptr) {
             return 0;
         }
 
         label = p->label;
 
-        // 2: its page's title, for a description longer than a short label.
+        // 2 (4): its page's title, for a description longer than a short label.
         if (const mods::UiPage* page = mods::ui_page(p->page);
-            pause == 2 && page != nullptr && !page->title.empty()) {
+            (pause == 2 || pause == 4) && page != nullptr && !page->title.empty()) {
             label = page->title;
         }
     } else {
@@ -2702,6 +2745,7 @@ int openrac_mod_pages_view_of(openrac_mod_pages_view* out) {
 
     std::memset(out, 0, sizeof *out);
     put(out->title, sizeof out->title, p->title);
+    out->list = (p->flags & OPENRAC_UI_LIST) != 0 ? 1 : 0;
     const int rows = std::min<int>(static_cast<int>(p->items.size()), OPENRAC_MOD_PAGES_ROWS);
 
     out->rows = rows;

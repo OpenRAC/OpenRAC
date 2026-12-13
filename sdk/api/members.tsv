@@ -238,3 +238,4 @@ service_provide	core	1.42	experimental
 service_find	core	1.42	experimental
 play_card	visuals	1.43	experimental
 text_table	visuals	1.43	experimental
+ui_specials_item	menus	1.43	experimental
