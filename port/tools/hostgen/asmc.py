@@ -1120,6 +1120,14 @@ class Translator:
     def H(n: int) -> str:
         return "0" if n == 0 else f"h{n}"
 
+    @staticmethod
+    def W64(text: str) -> str:
+        """A register read as a 64-bit value that a shift consumes. $zero is the bare literal 0, an int: `0 >> 32`
+        (qmtc2 $zero, a doubleword shift of $zero) shifts an int by its whole width, undefined in C, and clang is free to
+        drop the store, so the lanes a qmtc2 $zero must clear (y, w) kept their old value (the Catacrom and Torval bikes'
+        hover probe sum started from the (0, 1, 0) an earlier user of vf5 left, retail starts from 0)."""
+        return f"(openrac_u64){text}" if text == "0" else text
+
     def W(self, n: int, value: str) -> list[str]:
         return [] if n == 0 else [f"r{n} = {value};"]
 
@@ -1995,15 +2003,15 @@ class Translator:
         if op == "srav":
             return W(rd, S32(f"{s32(R(rt))} >> ({R(rs)} & 31)"))
         if op in ("dsll", "dsll32"):
-            return W(rd, f"{R(rt)} << {sa + (32 if op.endswith('32') else 0)}")
+            return W(rd, f"{self.W64(R(rt))} << {sa + (32 if op.endswith('32') else 0)}")
         if op in ("dsrl", "dsrl32"):
-            return W(rd, f"{R(rt)} >> {sa + (32 if op.endswith('32') else 0)}")
+            return W(rd, f"{self.W64(R(rt))} >> {sa + (32 if op.endswith('32') else 0)}")
         if op in ("dsra", "dsra32"):
             return W(rd, f"(openrac_u64)((openrac_s64){R(rt)} >> {sa + (32 if op.endswith('32') else 0)})")
         if op == "dsllv":
-            return W(rd, f"{R(rt)} << ({R(rs)} & 63)")
+            return W(rd, f"{self.W64(R(rt))} << ({R(rs)} & 63)")
         if op == "dsrlv":
-            return W(rd, f"{R(rt)} >> ({R(rs)} & 63)")
+            return W(rd, f"{self.W64(R(rt))} >> ({R(rs)} & 63)")
         if op == "dsrav":
             return W(rd, f"(openrac_u64)((openrac_s64){R(rt)} >> ({R(rs)} & 63))")
         if op == "movz":
@@ -2112,9 +2120,9 @@ class Translator:
             r, h = R(rs), self.H(rs)
             keep = "0xFFFFFFFF00000000ull"
             return [f"lo_ = (lo_ & {keep}) | ({r} & 0xFFFFFFFFull);",
-                    f"hi_ = (hi_ & {keep}) | (({r} >> 32) & 0xFFFFFFFFull);",
+                    f"hi_ = (hi_ & {keep}) | (({self.W64(r)} >> 32) & 0xFFFFFFFFull);",
                     f"lo1_ = (lo1_ & {keep}) | ({h} & 0xFFFFFFFFull);",
-                    f"hi1_ = (hi1_ & {keep}) | (({h} >> 32) & 0xFFFFFFFFull);"]
+                    f"hi1_ = (hi1_ & {keep}) | (({self.W64(h)} >> 32) & 0xFFFFFFFFull);"]
         if op in PMUL_OPS:
             lines = ["qlo_ = openrac_ee_qof(lo_, lo1_);", "qhi_ = openrac_ee_qof(hi_, hi1_);",
                      f"q_ = openrac_ee_pmul(OPENRAC_PMUL_{op.upper()}, openrac_ee_qof({R(rs)}, {self.H(rs)}), "
@@ -2128,7 +2136,7 @@ class Translator:
             # 2, 3, 6, 7, a word each; rd the even ones (0, 2, 4, 6).
             def half(n: int, k: int) -> str:
                 reg = self.R(n) if k < 4 else self.H(n)
-                return f"(openrac_s32)(openrac_s16)({reg} >> {16 * (k % 4)})"
+                return f"(openrac_s32)(openrac_s16)({self.W64(reg)} >> {16 * (k % 4)})"
             p = [f"(openrac_u64)(openrac_u32)({half(rs, k)} * {half(rt, k)})" for k in range(8)]
             out = [f"lo_ = {p[0]} | ({p[1]} << 32);", f"hi_ = {p[2]} | ({p[3]} << 32);",
                    f"lo1_ = {p[4]} | ({p[5]} << 32);", f"hi1_ = {p[6]} | ({p[7]} << 32);"]
@@ -2253,8 +2261,9 @@ class Translator:
             if ins.rd == 0:
                 return []
             r, h = self.R(ins.rt), self.H(ins.rt)
-            return [f"{vf(ins.rd, 0)} = openrac_ee_f({r});", f"{vf(ins.rd, 1)} = openrac_ee_f({r} >> 32);",
-                    f"{vf(ins.rd, 2)} = openrac_ee_f({h});", f"{vf(ins.rd, 3)} = openrac_ee_f({h} >> 32);"]
+            r64, h64 = self.W64(r), self.W64(h)
+            return [f"{vf(ins.rd, 0)} = openrac_ee_f({r});", f"{vf(ins.rd, 1)} = openrac_ee_f({r64} >> 32);",
+                    f"{vf(ins.rd, 2)} = openrac_ee_f({h});", f"{vf(ins.rd, 3)} = openrac_ee_f({h64} >> 32);"]
         if op == "cfc2":
             n = ins.rd
             if n < 16:
