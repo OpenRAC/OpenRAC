@@ -6,6 +6,7 @@
 
 #include "renderer/world/tfrag_renderer.h"
 
+#include <algorithm>
 #include <array>
 
 #include "renderer/world/gl_world.h"
@@ -72,6 +73,38 @@ std::vector<GpuVertex> pack_vertices(std::span<const TfragVertex> batch) {
 
     return vertices;
 }
+
+// Collects the sorted unique tfrag indices referenced by `batch`.
+std::vector<std::uint16_t> batch_tfrags(std::span<const TfragVertex> batch) {
+    std::vector<std::uint16_t> indices;
+
+    indices.reserve(batch.size());
+
+    // Record every tfrag index referenced by this batch's vertices.
+    for (const TfragVertex& vertex : batch) {
+        indices.push_back(vertex.tfrag);
+    }
+
+    std::sort(indices.begin(), indices.end());
+    indices.erase(std::unique(indices.begin(), indices.end()), indices.end());
+
+    return indices;
+}
+
+// Returns true when at least one tfrag in `tfrags` is visible this frame.
+bool any_tfrag_visible(
+    std::span<const std::uint16_t> tfrags, std::span<const std::uint32_t> modes
+) {
+    // Check each referenced tfrag's draw mode against the culled sentinel.
+    for (const std::uint16_t tfrag : tfrags) {
+        // Any visible or out-of-range tfrag index requires drawing the batch.
+        if (tfrag >= modes.size() || modes[tfrag] != kTfragCulled) {
+            return true;
+        }
+    }
+
+    return false;
+}
 }  // namespace
 
 bool TfragRenderer::init(RenderState& state, std::string& error) {
@@ -122,6 +155,7 @@ bool TfragRenderer::load(const TfragDrawData& data, std::string& error) {
         const AlphaRange texel =
             b.texture < m_textures.size() ? m_textures[b.texture].alpha : AlphaRange::opaque();
         batch.draws = draws(kArefWorld, texel, b.vertex_alpha);
+        batch.tfrags = batch_tfrags(b.vertices);
         m_batches.push_back(std::move(batch));
     }
 
@@ -184,6 +218,11 @@ void TfragRenderer::render(const FrameInput& input, RenderState& state) {
 
     // Draw each batch with its own texture and mip count.
     for (const Batch& b : m_batches) {
+        // Skip batches whose tfrags were all culled this frame.
+        if (!any_tfrag_visible(b.tfrags, m_modes)) {
+            continue;
+        }
+
         const WorldTexture empty;
         const WorldTexture& t = b.texture < m_textures.size() ? m_textures[b.texture] : empty;
 
