@@ -10,6 +10,7 @@
 /* Reads a game pointer without alignment assumptions; callers validate the complete hero state. */
 static uint32_t address_at(const uint8_t* ram, size_t offset) {
     uint32_t address;
+
     memcpy(&address, ram + offset, sizeof(address));
     return address;
 }
@@ -23,6 +24,7 @@ static unsigned append(
         return count;
     }
 
+    /* Each address already listed. */
     for (unsigned i = 0; i < count; ++i) {
         /* Reused slot pointers must not submit a caster twice. */
         if (addresses[i] == address) {
@@ -31,6 +33,7 @@ static unsigned append(
     }
 
     addresses[count] = address;
+
     return count + 1;
 }
 
@@ -43,6 +46,7 @@ unsigned openrac_rac1_hero_attachments(
     }
 
     unsigned count = append(addresses, 0, capacity, address_at(ram, hero + 0x2080), size);
+
     /* Equipment without a live hero must not move the shadow projection to an unrelated object. */
     if (!count) {
         return 0;
@@ -51,6 +55,7 @@ unsigned openrac_rac1_hero_attachments(
     /* Seven 0x50-byte slots start at 0x1070; +0x3A marks detached equipment (seen in game code). */
     for (unsigned slot = 0; slot < 7; ++slot) {
         const size_t at = hero + 0x1070 + slot * 0x50;
+
         /* Thrown equipment resumes independent world casting until attached again. */
         if (ram[at + 0x3A]) {
             continue;
@@ -58,6 +63,8 @@ unsigned openrac_rac1_hero_attachments(
 
         /* Primary, secondary and auxiliary are at +0x20, +0x24 and +0x2C (seen in game code). */
         const unsigned offsets[] = {0x20, 0x24, 0x2C};
+
+        /* Each of the slot's three moby pointers. */
         for (unsigned i = 0; i < 3; ++i) {
             count = append(addresses, count, capacity, address_at(ram, at + offsets[i]), size);
         }

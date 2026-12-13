@@ -33,6 +33,7 @@ public:
         // OpenGL builds and unavailable Vulkan contexts have no Vulkan counters.
         if (gl::is_vulkan()) {
             const auto counters = vkgl::submission_counters();
+
             log::info(
                 "test timing {} {}: wall={:.6f}s glslang={:.6f}s driver={:.6f}s "
                 "compiles={} driver_calls={} pipelines={} program_reuses={}",
@@ -52,6 +53,7 @@ public:
         {
             log::info("test timing {} {}: wall={:.6f}s", m_name, phase, wall);
         }
+
         m_start = std::chrono::steady_clock::now();
     }
 

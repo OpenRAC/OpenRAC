@@ -5,6 +5,7 @@
 
 #include "enhanced/tools/baker/output/gi_support_audit.h"
 
+#include <array>
 #include <cmath>
 #include <iomanip>
 #include <limits>
@@ -83,15 +84,15 @@ fs::path asset(const fs::path& root, const std::string& name) {
 
     return path;
 }
-}  // namespace
 
-// Complete all decoding and sampling before exposing any report bytes to the CLI.
-std::string audit_gi_support(const fs::path& directory, const fs::path& receivers) {
-    const auto root = fs::canonical(directory);
-    const auto result = bake_json::document(root / "bake-result.json");
-    const auto registry = bake_json::document(root / "sparse.orpg.regions.json");
-    const auto request = bake_json::document(receivers);
+// Names of the four support kinds, in the order of their counts.
+constexpr std::array<const char*, 4> kSupportLabels{"missing", "sparse", "dense", "mixed"};
 
+// Checks that the bake's registration is verified and matches `registry`, and that `request`
+// names 1 to 16384 receivers of the registered game and level; throws when not.
+void check_audit_inputs(
+    const json::Value& result, const json::Value& registry, const json::Value& request
+) {
     // The registration must be verified and match the registry.
     if (result["version"].number() != 1 || !result["verified"].boolean()
         || !result["regions"].is_array() || result["regions"].items().size() > 1024
@@ -108,11 +109,10 @@ std::string audit_gi_support(const fs::path& directory, const fs::path& receiver
             "GI audit needs 1..16384 receivers matching the registered game and level"
         );
     }
+}
 
-    EnvironmentBakeSettings options;
-
-    options.normal_bias = bias(request, "normal_bias");
-    options.view_bias = bias(request, "view_bias");
+// Decodes the registered sparse field and dense regions of the bake in `root`, sparse first.
+std::vector<ProbeVolume> load_registered_volumes(const fs::path& root, const json::Value& result) {
     std::vector<ProbeVolume> volumes;
     std::set<fs::path> seen;
 
@@ -154,9 +154,88 @@ std::string audit_gi_support(const fs::path& directory, const fs::path& receiver
         load(name.string());
     }
 
+    return volumes;
+}
+
+// Returns the index in `kSupportLabels` of a view's support: missing when not `sampled`, else
+// sparse, dense or mixed by the weights in `support`.
+unsigned support_kind(bool sampled, const ProbeRegionSupport& support) {
+    // An unsampled view is missing.
+    if (!sampled) {
+        return 0;
+    }
+
+    // Without dense weight the view is sparse.
+    if (support.dense <= 0) {
+        return 1;
+    }
+
+    // Without sparse weight it is dense, otherwise mixed.
+    if (support.sparse <= 0) {
+        return 2;
+    }
+
+    return 3;
+}
+
+// The field, settings and counts every receiver of one audit shares.
+struct AuditSampling {
+    const bake_detail::CaptureGi& field;     // The registered volumes.
+    const EnvironmentBakeSettings& options;  // The receiver biases.
+    std::array<std::size_t, 4>& counts;      // Views per support kind, added to.
+};
+
+// Writes receiver number `index` and its five sampled views to `samples`.
+void write_receiver(
+    std::ostream& samples, const json::Value& receiver, unsigned index, const AuditSampling& audit
+) {
+    const auto p = point(receiver["position"]);
+    const auto n = bake_detail::unit(point(receiver["normal"]));
+    const auto views = bake_detail::probe_density_views(n);
+
+    samples << (index ? ",{" : "{") << "\"index\":" << index << ",\"position\":";
+    vector_json(samples, p);
+    samples << ",\"normal\":";
+    vector_json(samples, n);
+    samples << ",\"views\":[";
+
+    // Sample each view.
+    for (unsigned v = 0; v < views.size(); ++v) {
+        ProbeRegionSupport support;
+        const auto sample = audit.field.sample_result(p, n, views[v], audit.options, &support);
+
+        const unsigned kind = support_kind(sample.has_value(), support);
+
+        ++audit.counts[kind];
+        samples << (v ? ",{" : "{") << "\"support\":\"" << kSupportLabels[kind]
+                << "\",\"dense_weight\":" << support.dense
+                << ",\"sparse_weight\":" << support.sparse << ",\"irradiance\":";
+        vector_json(samples, sample ? sample->irradiance : Float3{});
+        samples << ",\"confidence\":" << (sample ? sample->confidence : 0)
+                << ",\"coverage\":" << (sample ? sample->coverage : 0) << '}';
+    }
+
+    samples << "]}";
+}
+}  // namespace
+
+// Complete all decoding and sampling before exposing any report bytes to the CLI.
+std::string audit_gi_support(const fs::path& directory, const fs::path& receivers) {
+    const auto root = fs::canonical(directory);
+    const auto result = bake_json::document(root / "bake-result.json");
+    const auto registry = bake_json::document(root / "sparse.orpg.regions.json");
+    const auto request = bake_json::document(receivers);
+
+    check_audit_inputs(result, registry, request);
+    EnvironmentBakeSettings options;
+
+    options.normal_bias = bias(request, "normal_bias");
+    options.view_bias = bias(request, "view_bias");
+    const auto volumes = load_registered_volumes(root, result);
+
     const bake_detail::CaptureGi field(volumes);
     std::array<std::size_t, 4> counts{};
-    constexpr std::array<const char*, 4> labels{"missing", "sparse", "dense", "mixed"};
+    const AuditSampling audit{field, options, counts};
     std::ostringstream samples;
 
     samples << std::setprecision(std::numeric_limits<float>::max_digits10) << '[';
@@ -164,35 +243,7 @@ std::string audit_gi_support(const fs::path& directory, const fs::path& receiver
 
     // Stable request/view order makes repeated reports directly comparable.
     for (const auto& receiver : request["receivers"].items()) {
-        const auto p = point(receiver["position"]);
-        const auto n = bake_detail::unit(point(receiver["normal"]));
-        const auto views = bake_detail::probe_density_views(n);
-
-        samples << (index ? ",{" : "{") << "\"index\":" << index++ << ",\"position\":";
-        vector_json(samples, p);
-        samples << ",\"normal\":";
-        vector_json(samples, n);
-        samples << ",\"views\":[";
-
-        // Sample each view.
-        for (unsigned v = 0; v < views.size(); ++v) {
-            ProbeRegionSupport support;
-            const auto sample = field.sample_result(p, n, views[v], options, &support);
-
-            const unsigned kind = !sample               ? 0
-                                  : support.dense <= 0  ? 1
-                                  : support.sparse <= 0 ? 2
-                                                        : 3;
-            ++counts[kind];
-            samples << (v ? ",{" : "{") << "\"support\":\"" << labels[kind]
-                    << "\",\"dense_weight\":" << support.dense
-                    << ",\"sparse_weight\":" << support.sparse << ",\"irradiance\":";
-            vector_json(samples, sample ? sample->irradiance : Float3{});
-            samples << ",\"confidence\":" << (sample ? sample->confidence : 0)
-                    << ",\"coverage\":" << (sample ? sample->coverage : 0) << '}';
-        }
-
-        samples << "]}";
+        write_receiver(samples, receiver, index++, audit);
     }
 
     samples << ']';
@@ -212,7 +263,7 @@ std::string audit_gi_support(const fs::path& directory, const fs::path& receiver
 
     // Write each count.
     for (unsigned i = 0; i < counts.size(); ++i) {
-        out << (i ? ",\"" : "\"") << labels[i] << "\":" << counts[i];
+        out << (i ? ",\"" : "\"") << kSupportLabels[i] << "\":" << counts[i];
     }
 
     out << "},\"samples\":" << samples.str() << "}\n";

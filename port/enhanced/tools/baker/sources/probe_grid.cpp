@@ -19,7 +19,7 @@ ProbeGrid scene_probe_grid(
     const BakeSceneExport& scene, Float3 spacing, unsigned resolution, bool validate
 ) {
     // Allocation arithmetic requires a finite positive step on every axis.
-    for (float s : spacing) {
+    for (const float s : spacing) {
         // Each step must be finite and positive.
         if (!std::isfinite(s) || s <= 0) {
             throw std::runtime_error("probe spacing must be positive");

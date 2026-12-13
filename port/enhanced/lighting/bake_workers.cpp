@@ -184,6 +184,49 @@ Result<void> BakeThreadPool::run(
     }
 }
 
+namespace {
+// Runs `task` for each of `count` indices on `threads` workers of `pool`, each with the caller's
+// floating-point environment.
+void run_bake_indices(
+    std::size_t count,
+    BakeThreadPool& pool,
+    unsigned threads,
+    const std::function<void(std::size_t)>& task
+) {
+    std::fenv_t environment;
+
+    // Read the floating-point mode.
+    if (std::fegetenv(&environment) != 0) {
+        throw std::runtime_error("could not read bake floating-point environment");
+    }
+
+    std::atomic<std::size_t> next{0};
+
+    const auto result = pool.run(threads, [&] {
+        // Each worker sets the mode before its work.
+        try {
+            // A failed set is an error.
+            if (std::fesetenv(&environment) != 0) {
+                throw std::runtime_error("could not set bake floating-point environment");
+            }
+
+            // Each worker takes the next index.
+            for (auto i = next.fetch_add(1); i < count; i = next.fetch_add(1)) {
+                task(i);
+            }
+        } catch (...) {
+            next.store(count);
+            throw;
+        }
+    });
+
+    // A failed run is an error.
+    if (!result) {
+        throw std::runtime_error(result.error().message);
+    }
+}
+}  // namespace
+
 void parallel_bake_indices(
     std::size_t count, const BakeExecution& execution, const std::function<void(std::size_t)>& task
 ) {
@@ -217,36 +260,6 @@ void parallel_bake_indices(
         pool = local_pool.get();
     }
 
-    std::fenv_t environment;
-
-    // Read the floating-point mode.
-    if (std::fegetenv(&environment) != 0) {
-        throw std::runtime_error("could not read bake floating-point environment");
-    }
-
-    std::atomic<std::size_t> next{0};
-
-    const auto result = pool->run(threads, [&] {
-        // Each worker sets the mode before its work.
-        try {
-            // A failed set is an error.
-            if (std::fesetenv(&environment) != 0) {
-                throw std::runtime_error("could not set bake floating-point environment");
-            }
-
-            // Each worker takes the next index.
-            for (auto i = next.fetch_add(1); i < count; i = next.fetch_add(1)) {
-                task(i);
-            }
-        } catch (...) {
-            next.store(count);
-            throw;
-        }
-    });
-
-    // A failed run is an error.
-    if (!result) {
-        throw std::runtime_error(result.error().message);
-    }
+    run_bake_indices(count, *pool, threads, task);
 }
 }  // namespace openrac::lighting

@@ -15,6 +15,7 @@
 #include "renderer/gl/gl.h"
 #include "renderer/settings/render_opt.h"
 #include "tests/check.h"
+#include "tests/gl_trace.h"
 #include "tests/graph_fixture.h"
 #include "tests/renderer_gl_context.h"
 
@@ -276,6 +277,8 @@ int main(int argc, char** argv) {
         return test::kSkip;
     }
 
+    // Every GL call below is recorded.
+    test::GlTrace trace;
     Fixture fixture;
 
     CHECK(fixture.open());
@@ -400,6 +403,8 @@ int main(int argc, char** argv) {
 
     fixture.release();
     std::printf("%u RGB-channel frame comparisons (float-bit exact)\n", fixture.comparisons);
+    // Pinned before the refactor of enhanced/viewer: every GL call above, in order.
+    test::check_trace(trace, "environment_selection", "795eead7215dea60");
 
     return test::result();
 }

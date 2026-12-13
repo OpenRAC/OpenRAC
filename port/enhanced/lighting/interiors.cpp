@@ -41,8 +41,9 @@ Point local(const Transition& t, Point p) {
 }
 
 Point world(const Transition& t, Point p) {
-    Point a{t.inverse[0], t.inverse[4], t.inverse[8]}, b{t.inverse[1], t.inverse[5], t.inverse[9]},
-        c{t.inverse[2], t.inverse[6], t.inverse[10]};
+    const Point a{t.inverse[0], t.inverse[4], t.inverse[8]};
+    const Point b{t.inverse[1], t.inverse[5], t.inverse[9]};
+    const Point c{t.inverse[2], t.inverse[6], t.inverse[10]};
     const float determinant = dot(a, cross(b, c));
 
     // The transform must not be singular.
@@ -321,7 +322,7 @@ private:
     }
 
     // Tests a full body-width step sweep above the higher support.
-    bool traversable(unsigned a, unsigned b, unsigned dx) const {
+    [[nodiscard]] bool traversable(unsigned a, unsigned b, unsigned dx) const {
         const float foot_height = std::max(
             .2f,
             .06f
@@ -332,7 +333,8 @@ private:
 
         // Check at foot, half and full height.
         for (const float height : {foot_height, m_settings.height * .5f, m_settings.height}) {
-            auto p = m_result.cells[a].position, q = m_result.cells[b].position;
+            auto p = m_result.cells[a].position;
+            auto q = m_result.cells[b].position;
 
             p[2] += height;
             q[2] += height;
@@ -354,7 +356,8 @@ private:
     void connect_pair(
         unsigned a, unsigned b, unsigned dx, const std::vector<Transition>& transitions
     ) {
-        auto p = m_result.cells[a].position, q = m_result.cells[b].position;
+        auto p = m_result.cells[a].position;
+        auto q = m_result.cells[b].position;
 
         // Different storeys do not share a walkable edge.
         if (std::abs(p[2] - q[2]) > m_settings.step) {
@@ -410,6 +413,114 @@ private:
         }
     }
 
+    // Half-step columns to refine, by their half-step grid position.
+    using RefineColumns = std::map<std::array<unsigned, 2>, std::vector<unsigned>>;
+
+    // Adds the half-step column at `x`, `y` when it is new; the refined columns are capped.
+    void add_refined_column(RefineColumns& columns, int x, int y) const {
+        // Only the new half-step columns.
+        if ((x & 1) || (y & 1)) {
+            columns.try_emplace({unsigned(x), unsigned(y)});
+
+            // The refined columns are capped.
+            if (m_columns.size() + columns.size() > m_settings.max_cells) {
+                throw std::runtime_error("inference refined XY budget exceeded");
+            }
+        }
+    }
+
+    // Adds the half-step columns around failed edge `edge`.
+    void add_refined_columns(RefineColumns& columns, std::array<unsigned, 2> edge) const {
+        const float spacing = m_settings.spacing * .5f;
+        const int maximum_x = int((m_domain.nx - 1) * 2);
+        const int maximum_y = int((m_domain.ny - 1) * 2);
+
+        const auto a = m_result.cells[edge[0]].position;
+        const auto b = m_result.cells[edge[1]].position;
+        const int ax = int(std::lround((a[0] - m_domain.low[0]) / spacing));
+        const int ay = int(std::lround((a[1] - m_domain.low[1]) / spacing));
+        const int bx = int(std::lround((b[0] - m_domain.low[0]) / spacing));
+        const int by = int(std::lround((b[1] - m_domain.low[1]) / spacing));
+        const int margin_x = ax == bx ? 2 : 1;
+        const int margin_y = ay == by ? 2 : 1;
+
+        // Each row near the edge.
+        for (int y = std::max(0, std::min(ay, by) - margin_y);
+             y <= std::min(maximum_y, std::max(ay, by) + margin_y);
+             ++y) {
+            // Each column near the edge.
+            for (int x = std::max(0, std::min(ax, bx) - margin_x);
+                 x <= std::min(maximum_x, std::max(ax, bx) + margin_x);
+                 ++x) {
+                add_refined_column(columns, x, y);
+            }
+        }
+    }
+
+    // Returns the cells of the column at `x`, `y` next to refined column `key`, or null when it is
+    // missing or the pair is already linked.
+    const std::vector<unsigned>* refined_neighbours(
+        const RefineColumns& columns, std::array<unsigned, 2> key, int x, int y
+    ) {
+        using Key = std::array<unsigned, 2>;
+
+        const Key other{unsigned(x), unsigned(y)};
+        const std::vector<unsigned>* neighbours = nullptr;
+
+        // Old columns are at even steps.
+        if (!(x & 1) && !(y & 1)) {
+            neighbours = &m_columns[unsigned(x) / 2 + m_domain.nx * (unsigned(y) / 2)];
+        } else {
+            const auto found = columns.find(other);
+
+            // Missing or already linked pairs are skipped.
+            if (found == columns.end() || other < key) {
+                return nullptr;
+            }
+
+            neighbours = &found->second;
+        }
+
+        return neighbours;
+    }
+
+    // Connects refined column `key`, of cells `column`, to its four neighbours.
+    void connect_refined_column(
+        const RefineColumns& columns,
+        std::array<unsigned, 2> key,
+        const std::vector<unsigned>& column,
+        const std::vector<Transition>& transitions
+    ) {
+        const int maximum_x = int((m_domain.nx - 1) * 2);
+        const int maximum_y = int((m_domain.ny - 1) * 2);
+
+        // Each direction.
+        for (const auto shift : {std::array<int, 2>{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+            const int x = int(key[0]) + shift[0];
+            const int y = int(key[1]) + shift[1];
+
+            // Outside the grid is skipped.
+            if (x < 0 || y < 0 || x > maximum_x || y > maximum_y) {
+                continue;
+            }
+
+            const auto* neighbours = refined_neighbours(columns, key, x, y);
+
+            // Missing or already linked pairs are skipped.
+            if (!neighbours) {
+                continue;
+            }
+
+            // Each cell.
+            for (auto a : column) {
+                // Against each neighbour cell.
+                for (auto b : *neighbours) {
+                    connect_pair(std::min(a, b), std::max(a, b), shift[0] != 0, transitions);
+                }
+            }
+        }
+    }
+
     // Refine failed coarse links only when they separate physical components. Authored
     // lighting cuts do not trigger refinement: walkable_edges deliberately cross those cuts.
     void refine_boundaries(const std::vector<Transition>& transitions) {
@@ -434,16 +545,14 @@ private:
 
         // Join each walkable edge.
         for (auto edge : m_result.walkable_edges) {
-            const auto a = root(edge[0]), b = root(edge[1]);
+            const auto a = root(edge[0]);
+            const auto b = root(edge[1]);
 
             parent[std::max(a, b)] = std::min(a, b);
         }
 
-        using Key = std::array<unsigned, 2>;
-        std::map<Key, std::vector<unsigned>> columns;
+        RefineColumns columns;
         const float spacing = m_settings.spacing * .5f;
-        const int maximum_x = int((m_domain.nx - 1) * 2);
-        const int maximum_y = int((m_domain.ny - 1) * 2);
 
         // Refine around each failed edge.
         for (auto edge : m_failed_edges) {
@@ -452,33 +561,7 @@ private:
                 continue;
             }
 
-            const auto a = m_result.cells[edge[0]].position;
-            const auto b = m_result.cells[edge[1]].position;
-            const int ax = int(std::lround((a[0] - m_domain.low[0]) / spacing));
-            const int ay = int(std::lround((a[1] - m_domain.low[1]) / spacing));
-            const int bx = int(std::lround((b[0] - m_domain.low[0]) / spacing));
-            const int by = int(std::lround((b[1] - m_domain.low[1]) / spacing));
-            const int margin_x = ax == bx ? 2 : 1, margin_y = ay == by ? 2 : 1;
-
-            // Each row near the edge.
-            for (int y = std::max(0, std::min(ay, by) - margin_y);
-                 y <= std::min(maximum_y, std::max(ay, by) + margin_y);
-                 ++y) {
-                // Each column near the edge.
-                for (int x = std::max(0, std::min(ax, bx) - margin_x);
-                     x <= std::min(maximum_x, std::max(ax, bx) + margin_x);
-                     ++x) {
-                    // Only the new half-step columns.
-                    if ((x & 1) || (y & 1)) {
-                        columns.try_emplace({unsigned(x), unsigned(y)});
-
-                        // The refined columns are capped.
-                        if (m_columns.size() + columns.size() > m_settings.max_cells) {
-                            throw std::runtime_error("inference refined XY budget exceeded");
-                        }
-                    }
-                }
-            }
+            add_refined_columns(columns, edge);
         }
 
         // Sample each new column.
@@ -494,40 +577,7 @@ private:
 
         // Connect each new column.
         for (const auto& [key, column] : columns) {
-            // Each direction.
-            for (const auto shift : {std::array<int, 2>{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
-                const int x = int(key[0]) + shift[0], y = int(key[1]) + shift[1];
-
-                // Outside the grid is skipped.
-                if (x < 0 || y < 0 || x > maximum_x || y > maximum_y) {
-                    continue;
-                }
-
-                const Key other{unsigned(x), unsigned(y)};
-                const std::vector<unsigned>* neighbours;
-
-                // Old columns are at even steps.
-                if (!(x & 1) && !(y & 1)) {
-                    neighbours = &m_columns[unsigned(x) / 2 + m_domain.nx * (unsigned(y) / 2)];
-                } else {
-                    const auto found = columns.find(other);
-
-                    // Missing or already linked pairs are skipped.
-                    if (found == columns.end() || other < key) {
-                        continue;
-                    }
-
-                    neighbours = &found->second;
-                }
-
-                // Each cell.
-                for (auto a : column) {
-                    // Against each neighbour cell.
-                    for (auto b : *neighbours) {
-                        connect_pair(std::min(a, b), std::max(a, b), shift[0] != 0, transitions);
-                    }
-                }
-            }
+            connect_refined_column(columns, key, column, transitions);
         }
     }
 
@@ -595,7 +645,7 @@ Result infer(
         (void)world(transition, {0, 0, 0});
     }
 
-    Scene scene(triangles);
+    const Scene scene(triangles);
     std::unique_ptr<Scene> barriers;
 
     // Barriers are checked too.

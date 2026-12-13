@@ -13,6 +13,7 @@
 #include "renderer/gl/gl.h"
 #include "renderer/vulkan/vkgl.h"
 #include "tests/check.h"
+#include "tests/gl_trace.h"
 #include "tests/renderer_gl_context.h"
 
 namespace {
@@ -213,6 +214,8 @@ int main() {
             return openrac::test::kSkip;
         }
 
+        // Every GL call below is recorded.
+        const openrac::test::GlTrace trace;
         Frame frame;
 
         CHECK(frame.create(error));
@@ -232,6 +235,8 @@ int main() {
         test_close_to_fsr(frame, asr);
         asr.release();
         CHECK(vkgl::submission_counters().validation_errors == 0);
+        // Pinned before the refactor of enhanced/asr: every GL call above, in order.
+        openrac::test::check_trace(trace, "asr", "d09ba9e2c173d300");
         return openrac::test::result();
     } catch (...) {
         return 1;

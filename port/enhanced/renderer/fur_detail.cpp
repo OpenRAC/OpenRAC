@@ -42,8 +42,10 @@ float noise(int x, int y) {
 
 // Bilinear noise avoids introducing discontinuous steps along the sampled strand paths.
 float filtered_noise(Point p) {
-    const int x = int(std::floor(p[0])), y = int(std::floor(p[1]));
-    const float u = p[0] - float(x), v = p[1] - float(y);
+    const int x = int(std::floor(p[0]));
+    const int y = int(std::floor(p[1]));
+    const float u = p[0] - float(x);
+    const float v = p[1] - float(y);
 
     return std::lerp(
         std::lerp(noise(x, y), noise(x + 1, y), u),
@@ -56,7 +58,8 @@ float filtered_noise(Point p) {
 Point flow_at(const renderer::Rgba8Image& groom, int x, int y) {
     const float u = (float(x) + .5f) * float(groom.width) / float(kDetailSide) - .5f;
     const float v = (float(y) + .5f) * float(groom.height) / float(kDetailSide) - .5f;
-    const int ix = int(std::floor(u)), iy = int(std::floor(v));
+    const int ix = int(std::floor(u));
+    const int iy = int(std::floor(v));
     Point flow{};
 
     // Bilinear flow from the four nearest groom texels, wrapping round.

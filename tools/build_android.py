@@ -54,7 +54,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from openrac_common import digest, paths, proc
+from openrac_common import digest, games as manifests, paths, proc
 
 # Embree's pinned release and its source, as the desktops build it (tools/build_port.py).
 import build_port as desktop
@@ -65,7 +65,8 @@ LAUNCHER = ROOT / "launcher"
 APP = LAUNCHER / "src-tauri/gen/android/app"
 BUILD = ROOT / "build/android"
 PORT_BUILD = PORT / "build/android-arm64"
-DEFAULT_GAMES = ("rac1-pal", "rac1-ntsc", "rac1-pal1", "rac1-jp", "rac2-ntsc", "rac2-pal", "rac2-ntsc2")
+# Every disc the games' manifests ship on Android (games/*/game.json "ship").
+DEFAULT_GAMES = tuple(manifests.shipped("android"))
 # Clang and lld for the device, to build a game's part from the player's disc (tools/asm_part.py):
 # Zig's official static AArch64 Linux build (MIT), one program with Clang and lld of LLVM 19.1.7
 # in it ("zig clang", "zig ld.lld"), downloaded instead of built. The host's build of the same

@@ -127,7 +127,8 @@ std::optional<std::pair<float, float>> EnvironmentProbeMerger::replacement_cover
         return {};
     }
 
-    std::vector<unsigned> misses, newly_lost;
+    std::vector<unsigned> misses;
+    std::vector<unsigned> newly_lost;
 
     // Find receivers that would lose all support.
     for (unsigned r = 0; r < m_counts.size(); ++r) {
@@ -227,7 +228,7 @@ void EnvironmentProbeMerger::consider_subcell(
     const auto roof = m_scene.trace(eye, {0, 0, 1}, m_settings.ray_bias, 3.4f);
 
     // Try three heights.
-    for (float height : {3.f, 3.2f, 2.8f}) {
+    for (const float height : {3.f, 3.2f, 2.8f}) {
         const float h = std::min(height, roof.ray.tfar - .05f);
 
         // Too low under the roof is skipped.
@@ -272,9 +273,9 @@ void EnvironmentProbeMerger::consider_subcells(
         const auto origin = locations[n];
 
         // Each X offset.
-        for (float dx : {-.5f, 0.f, .5f}) {
+        for (const float dx : {-.5f, 0.f, .5f}) {
             // Each Y offset.
-            for (float dy : {-.5f, 0.f, .5f}) {
+            for (const float dy : {-.5f, 0.f, .5f}) {
                 consider_subcell(search, origin, dx, dy);
             }
         }

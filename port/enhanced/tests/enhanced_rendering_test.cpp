@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -29,6 +30,7 @@
 #include "scene/level_renderer.h"
 #include "scene_shaders.h"
 #include "tests/check.h"
+#include "tests/gl_trace.h"
 #include "tests/graph_fixture.h"
 #include "tests/renderer_gl_context.h"
 
@@ -153,6 +155,13 @@ int main(int argc, char** argv) {
     const bool expected = false;
 #endif
     CHECK(gl::enhanced_rendering_available() == expected);
+    // Only the enhanced Vulkan renderer's calls are pinned: OpenGL names its objects itself.
+    std::optional<test::GlTrace> trace;
+
+    // With enhanced rendering, record.
+    if (expected) {
+        trace.emplace();
+    }
 
     // The off build has no enhanced rendering.
     if (expect_off) {
@@ -413,9 +422,15 @@ int main(int argc, char** argv) {
 
                     // Atmosphere shares its earlier maps only when reuse is explicitly enabled.
                     if (reuse && tick % 2 == 0) {
-                        CHECK(renderer.last_stats().draw_calls < reference_draws);
+                        CHECK(
+                            static_cast<std::uint64_t>(renderer.last_stats().draw_calls)
+                            < reference_draws
+                        );
                     } else {
-                        CHECK(renderer.last_stats().draw_calls == reference_draws);
+                        CHECK(
+                            static_cast<std::uint64_t>(renderer.last_stats().draw_calls)
+                            == reference_draws
+                        );
                     }
                 }
             }
@@ -634,6 +649,11 @@ void main(){
         CHECK(!scene.enable_sun_shadow(true, error));
         renderer.release();
         target.release();
+    }
+
+    // Pinned before the refactor of enhanced/renderer: every GL call above, in order.
+    if (trace) {
+        test::check_trace(*trace, "enhanced", "48ade053e38232a2");
     }
 
     return test::result();

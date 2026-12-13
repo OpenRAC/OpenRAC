@@ -37,6 +37,7 @@ IMM_OPS = {0x09, 0x0D, 0x20, 0x21, 0x23, 0x24, 0x25, 0x27, 0x28, 0x29, 0x2B, 0x3
 
 
 def elf_segments(path: Path) -> list[tuple[int, bytes]]:
+    """The segments of an ELF file: address and bytes."""
     d = path.read_bytes()
     ph, n = struct.unpack_from("<I", d, 28)[0], struct.unpack_from("<H", d, 44)[0]
     out = []
@@ -47,6 +48,7 @@ def elf_segments(path: Path) -> list[tuple[int, bytes]]:
 
 
 def words(segs: list[tuple[int, bytes]], address: int, size: int) -> list[int] | None:
+    """The SIZE bytes at ADDRESS as 32-bit words, or None when no segment holds them."""
     for va, b in segs:
         if va <= address and address + size <= va + len(b):
             return list(struct.unpack_from(f"<{size // 4}I", b, address - va))
@@ -81,10 +83,12 @@ def formed(code: list[int], gp: int) -> dict[int, list[int]]:
 
 
 def level_file(folder: Path, level: int) -> Path | None:
+    """The level's program file in a dump folder, or None."""
     return next(iter(sorted(folder.glob(f"{level:02d}_*.elf"))), None)
 
 
 def catalogue(path: Path) -> dict[str, tuple[int, dict[int, int]]]:
+    """The catalogue's functions: size and places by level, by name."""
     out = {}
     for line in path.read_text().splitlines():
         cols = line.split("\t")
@@ -100,6 +104,7 @@ def catalogue(path: Path) -> dict[str, tuple[int, dict[int, int]]]:
 
 
 def level_gp(source: Path, version: str, level: int) -> int:
+    """The level's $gp in a version (config/gp.tsv), or the default."""
     for line in (source / "config/gp.tsv").read_text().splitlines():
         cols = line.split("\t")
         if len(cols) >= 3 and cols[0] == version and cols[1] == f"level_{level:02d}":
@@ -108,6 +113,7 @@ def level_gp(source: Path, version: str, level: int) -> int:
 
 
 def pair(source: Path, level: int, targets: list[int]) -> dict[int, tuple[int, str]]:
+    """NTSC-U's address of each PAL address in TARGETS, with how it was found."""
     pal_seg = elf_segments(level_file(source / "baserom/levels", level))
     us_seg = elf_segments(level_file(source / "baserom/us/levels", level))
     pal_cat = catalogue(source / "config/levels/functions.tsv")
@@ -177,6 +183,8 @@ def pair(source: Path, level: int, targets: list[int]) -> dict[int, tuple[int, s
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Print NTSC-U's address of each PAL address (with --write, keep them in release.json); 1 when one
+    has none."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--source", type=Path, required=True, help="rac3-decomp with both discs' level dumps")
     ap.add_argument("--write", action="store_true", help="write the answers into release.json")

@@ -20,25 +20,31 @@ using namespace bake_detail;
 constexpr float kTargetDenseWeight = .9f;
 constexpr unsigned kFaceMasks = 1u << 6;
 
+// Appends to `directions` the unit directions from a cube's centre to its neighbours in layer `z`
+// (-1, 0 or 1).
+void cube_layer_directions(int z, std::vector<Float3>& directions) {
+    // Each row.
+    for (const int y : {-1, 0, 1}) {
+        // Each column.
+        for (const int x : {-1, 0, 1}) {
+            // All but the centre.
+            if (x || y || z) {
+                directions.push_back(unit({float(x), float(y), float(z)}));
+            }
+        }
+    }
+}
+
 // Sample rendered surfaces visible from playable space, including walls below ledges.
 std::vector<Float3> visible_surfaces(
     const BakeScene& source, std::span<const EnvironmentFloorSample> floors, unsigned threads
 ) {
-    Scene scene(source, {}, {.threads = threads, .prepare_emission_averages = false});
+    const Scene scene(source, {}, {.threads = threads, .prepare_emission_averages = false});
     std::vector<Float3> directions;
 
     // The 26 directions to the neighbours of a cube.
-    for (int z : {-1, 0, 1}) {
-        // Each row.
-        for (int y : {-1, 0, 1}) {
-            // Each column.
-            for (int x : {-1, 0, 1}) {
-                // All but the centre.
-                if (x || y || z) {
-                    directions.push_back(unit({float(x), float(y), float(z)}));
-                }
-            }
-        }
+    for (const int z : {-1, 0, 1}) {
+        cube_layer_directions(z, directions);
     }
 
     std::set<Float3> visited;
@@ -113,6 +119,17 @@ struct Influence {
     float score = 0;
 };
 
+// Inserts `candidate` into `strongest`, kept sorted by falling score; the weakest drops out.
+void insert_strongest(std::array<Influence, kDenseProbeSlots>& strongest, Influence candidate) {
+    // Insert into the sorted slots.
+    for (auto& slot : strongest) {
+        // A higher score moves the slot down.
+        if (candidate.score > slot.score) {
+            std::swap(candidate, slot);
+        }
+    }
+}
+
 // Use the same three strongest volumes as the runtime, assuming valid bake support.
 std::vector<std::vector<Receiver>> edge_receivers(
     std::span<const Float3> points, std::span<const DenseSurfaceGrid> grids
@@ -128,15 +145,8 @@ std::vector<std::vector<Receiver>> edge_receivers(
             const auto& grid = grids[i].grid;
             const float weight = boundary(grid, grid_coordinate(grid, point));
             const float score = weight / (grid.spacing[0] * grid.spacing[1] * grid.spacing[2]);
-            Influence candidate{i, weight, score};
 
-            // Insert into the sorted slots.
-            for (auto& slot : strongest) {
-                // A higher score moves the slot down.
-                if (candidate.score > slot.score) {
-                    std::swap(candidate, slot);
-                }
-            }
+            insert_strongest(strongest, {i, weight, score});
         }
 
         const auto best = strongest.front();

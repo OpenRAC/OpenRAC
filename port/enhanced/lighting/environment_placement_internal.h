@@ -46,7 +46,7 @@ bool environment_capture_visible(
 );
 // Returns true when a capture made at `source` may light `receiver`: same side of the water, and
 // the same component or mood.
-bool environment_spaces_compatible(
+[[nodiscard]] bool environment_spaces_compatible(
     const EnvironmentFloor& source, const EnvironmentFloor& receiver
 );
 // Influence follows the connected lighting space, not visibility from a cubemap's capture point.

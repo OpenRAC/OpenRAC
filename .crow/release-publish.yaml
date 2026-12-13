@@ -1,0 +1,58 @@
+# Publish a dev release: after every release build and every check of a release/dev push, the
+# draft launcher-dev-X.Y.Z-dev.N on GitHub gets its latest.json and is published, the
+# Development channel (launcher-dev-develop) points at it and the release pull request is
+# merged. A failed build or check skips it.
+# .crow/scripts/ci.sh release-publish.
+labels:
+  platform: linux/amd64
+
+when:
+  - event: push
+    branch: release/dev
+
+# The builds must all be there. A check left out of the pipeline (path filters) does not hold it.
+depends_on:
+  - dev-build-linux
+  - dev-build-android
+  - dev-build-windows
+  - dev-build-macos
+  - name: lint-repo
+    optional: true
+  - name: repo-tests
+    optional: true
+  - name: lint-launcher
+    optional: true
+  - name: launcher-linux
+    optional: true
+  - name: launcher-pages
+    optional: true
+  - name: launcher-windows
+    optional: true
+  - name: port-linux
+    optional: true
+  - name: port-windows
+    optional: true
+  - name: enhanced-vulkan
+    optional: true
+  - name: sdk
+    optional: true
+
+clone:
+  - name: clone
+    image: codefloe.com/crow-plugins/clone:1.2.3
+    settings:
+      recursive: false
+      lfs: false
+
+steps:
+  - name: publish
+    image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+    environment:
+      FORGEJO_REPO_TOKEN:
+        from_secret: forgejo_repo_token
+      GITHUB_APP_ID:
+        from_secret: github_app_id
+      GITHUB_APP_KEY:
+        from_secret: github_app_key
+    commands:
+      - bash .crow/scripts/ci.sh release-publish

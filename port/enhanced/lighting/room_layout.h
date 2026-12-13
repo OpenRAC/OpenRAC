@@ -19,8 +19,10 @@ enum class RoomLinkKind {
 
 // A gameplay connection; airborne portions never become artificial solid-floor coverage.
 struct RoomLink {
-    unsigned from = 0, to = 0;  // Indices into medial_points.
-    float apex = 0;             // Highest point of the collision-checked trajectory, in world Z.
+    // Indices into medial_points.
+    unsigned from = 0;
+    unsigned to = 0;
+    float apex = 0;  // Highest point of the collision-checked trajectory, in world Z.
     RoomLinkKind kind = RoomLinkKind::Jump;  // How the player crosses it.
 };
 
@@ -72,9 +74,11 @@ struct RoomLayout {
     );
     std::vector<std::vector<unsigned>> rooms;  // Floors of each room.
     // Returns the floor of `room` that is clear of walls and nearest its middle.
-    unsigned centre(std::span<const EnvironmentFloorSample> floors, unsigned room) const;
+    [[nodiscard]] unsigned centre(
+        std::span<const EnvironmentFloorSample> floors, unsigned room
+    ) const;
     // Tangent of the nearest medial segment; open room centres have no preferred direction.
-    ProbeFrame frame(
+    [[nodiscard]] ProbeFrame frame(
         std::span<const EnvironmentFloorSample> floors,
         unsigned room,
         Float3 position,

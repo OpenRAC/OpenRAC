@@ -229,7 +229,7 @@ std::string json_quote(std::string_view text) {
     constexpr char kHex[] = "0123456789abcdef";
 
     // Escape each byte.
-    for (unsigned char c : text) {
+    for (const unsigned char c : text) {
         // Quotes and backslashes get a backslash.
         if (c == '"' || c == '\\') {
             out += '\\';

@@ -143,7 +143,7 @@ Result<ProbeOutputCompletion> prepare_probe_grid_output(
             return unexpected(Error{"reused probe payload has stale grid settings"});
         }
 
-        ProbeFileOutput file{
+        const ProbeFileOutput file{
             job.path,
             job.volume.grid,
             std::move(encoded.bytes),

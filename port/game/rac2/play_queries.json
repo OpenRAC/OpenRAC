@@ -214,6 +214,48 @@
       },
       "expected_queries": 6
     },
+    "HRUGIS_SPACESHIP_MENU_FUNC": {
+      "ntsc": {
+        "symbol": "func_L10_004227A0",
+        "source": "src/levels/10_hrugis_cloud/L10_004227A0-g8.c",
+        "definition": "menu_draw_mission_reward",
+        "definition_sha256": "fcf03fc92a43a6dba58d0883d81f3c20930750072a276bf07c4cdc63e5f8e048"
+      },
+      "pal": {
+        "symbol": "func_L10_00427628",
+        "source": "src/pal/levels/10_hrugis_cloud/L10_00427628-g8.c",
+        "definition": "menu_draw_mission_reward_pal",
+        "definition_sha256": "7f54598b05c04643a021f31bcdb92ffee4e72b420bc8a143f52ffbeac1e173c8"
+      },
+      "ntsc2": {
+        "symbol": "func_L10_00423CB8",
+        "source": "src/us2/levels/10_hrugis_cloud/L10_00423CB8-g8.c",
+        "definition": "menu_draw_mission_reward_us2",
+        "definition_sha256": "1971bdeb74541fb5b849aba41227aa40b69ca1e8fd4a794cd1362b30bdac12db"
+      },
+      "expected_queries": 6
+    },
+    "GORN_SPACESHIP_MENU_FUNC": {
+      "ntsc": {
+        "symbol": "func_L15_0042EFE0",
+        "source": "src/levels/15_gorn/L15_0042EFE0-g8.c",
+        "definition": "gorn_challenge_menu_draw",
+        "definition_sha256": "e84fc6a315c76adb011bf987b3a803b23014501b07d8cf211b19dc8ecd4d1d55"
+      },
+      "pal": {
+        "symbol": "func_L15_004342E0",
+        "source": "src/pal/levels/15_gorn/L15_004342E0-g8.c",
+        "definition": "gorn_challenge_menu_draw_pal",
+        "definition_sha256": "20650861190ef72311e1b3a4d8778a10640d28fce0930cd04f7792c4424f14da"
+      },
+      "ntsc2": {
+        "symbol": "func_L15_00430500",
+        "source": "src/us2/levels/15_gorn/L15_00430500-g8.c",
+        "definition": "gorn_challenge_menu_draw_us2",
+        "definition_sha256": "6b7539d246aaa85045d54a6ef7ff0a55a5270f061e5cb2f34257e5d721acdd61"
+      },
+      "expected_queries": 6
+    },
     "START_SPACESHIP_CHALLENGE_FUNCS": {
       "ntsc": {
         "symbol": "func_L05_0041ED18",

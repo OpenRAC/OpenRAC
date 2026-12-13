@@ -92,7 +92,6 @@ import {
   mockUpdates,
 } from "./mockIndex";
 import { mockRac2Extra, mockWriteRac2Extra } from "./mockRac2Extra";
-import { RAC3_GATE } from "./rac3Gate";
 import type { UpdateInfo, UpdateProgressCallback } from "./updates";
 
 // ---- the files, as the Rust side parses them --------------------------------------
@@ -356,7 +355,6 @@ let config: Config = {
     typeof location === "undefined" ? "" : location.search,
   ).has("advanced"),
   incrementalBuilds: false,
-  rac3Dev: new URLSearchParams(typeof location === "undefined" ? "" : location.search).has("rac3"),
   // ?setup opens the first-run screen.
   setupComplete: !new URLSearchParams(typeof location === "undefined" ? "" : location.search).has(
     "setup",
@@ -589,10 +587,7 @@ function view(action: RawAction, st: VersionStatus | null, version?: string): Ac
     : platform !== "android" || action.kind === "play";
   const blockers: string[] = [];
 
-  if (version?.startsWith("rac3/") && !config.rac3Dev) {
-    // As core/src/actions.rs (RAC3_GATE): first, before even "not connected".
-    blockers.push(RAC3_GATE);
-  } else if (state === "planned") {
+  if (state === "planned") {
     blockers.push("not connected to the launcher yet");
   } else {
     if (!thisPlatform) {
@@ -3337,6 +3332,7 @@ export async function mockCall(
     case "app_info":
       return delay<AppInfo>({
         version: `${packageFile.version}-preview`,
+        commit: null,
         platform,
         configFile: "~/.config/dev.openrac.launcher/launcher.json",
         // ?standalone shows an installed launcher's pages: no checkout, nothing to find.
@@ -4630,6 +4626,7 @@ export function mockUpdate(
 
   return {
     version,
+    commit: "",
     tag: `v${version}`,
     url: "https://github.com/OpenRAC/OpenRAC/releases",
     name: `OpenRAC Launcher v${version}`,

@@ -126,6 +126,34 @@ std::int64_t resident_bytes(const State& state, std::int64_t capacity) {
 
     return capacity * (12 * side * side + 8);
 }
+
+// Writes each final region's record to `out` and returns the atlas capacity they allocate, in
+// probes.
+std::int64_t region_records(std::ostream& out, const State& state) {
+    std::int64_t capacity = 0;
+
+    // Final region order also determines atlas allocation order.
+    for (unsigned index = 0; index < state.regions.size(); ++index) {
+        // JSON separators belong between allocations only.
+        if (index) {
+            out << ',';
+        }
+
+        const auto& region = state.regions[index];
+        const auto& box = state.final_boxes[index];
+        const auto count = grid_count(box);
+
+        // Each atlas row allocates capacity in groups of 64 probes.
+        capacity += ((count + 63) / 64) * 64;
+        out << "{\"bounds\":" << sequence_json(region.bounds)
+            << ",\"lattice_bounds\":" << sequence_json(box)
+            << ",\"spacing\":" << sequence_json(state.settings.spacing)
+            << ",\"probe_count\":" << count << ",\"source_mobys\":" << sequence_json(region.mobys)
+            << ",\"source_transitions\":" << sequence_json(region.transitions) << '}';
+    }
+
+    return capacity;
+}
 }  // namespace
 
 std::string describe_plan(const State& state) {
@@ -152,27 +180,7 @@ std::string describe_plan(const State& state) {
     }
 
     out << "],\"regions\":[";
-    std::int64_t capacity = 0;
-
-    // Final region order also determines atlas allocation order.
-    for (unsigned index = 0; index < state.regions.size(); ++index) {
-        // JSON separators belong between allocations only.
-        if (index) {
-            out << ',';
-        }
-
-        const auto& region = state.regions[index];
-        const auto& box = state.final_boxes[index];
-        const auto count = grid_count(box);
-
-        // Each atlas row allocates capacity in groups of 64 probes.
-        capacity += ((count + 63) / 64) * 64;
-        out << "{\"bounds\":" << sequence_json(region.bounds)
-            << ",\"lattice_bounds\":" << sequence_json(box)
-            << ",\"spacing\":" << sequence_json(state.settings.spacing)
-            << ",\"probe_count\":" << count << ",\"source_mobys\":" << sequence_json(region.mobys)
-            << ",\"source_transitions\":" << sequence_json(region.transitions) << '}';
-    }
+    const auto capacity = region_records(out, state);
 
     const auto repartition = repartition_json(state);
 

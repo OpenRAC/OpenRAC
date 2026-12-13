@@ -26,11 +26,11 @@ public:
     // Adds `link`, stored in the tile of `source`.
     void append(SpatialLink link, Float3 source);
     // Returns link `index`.
-    SpatialLink link(unsigned index) const;
+    [[nodiscard]] SpatialLink link(unsigned index) const;
     // Returns the number of links.
-    std::size_t size() const;
+    [[nodiscard]] std::size_t size() const;
     // Returns the bytes the read cache holds.
-    std::size_t cache_capacity() const;
+    [[nodiscard]] std::size_t cache_capacity() const;
     // Returns the cache size to use for a graph memory budget.
     static std::size_t cache_size(std::uint64_t graph_budget);
 

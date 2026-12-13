@@ -105,6 +105,30 @@ Result<std::shared_ptr<const scene::MaterialBindings>> initial_bindings(
     return scene::resolve_materials(*assets, {});
 }
 
+// Adds the shared material `material` to `edits` from `definition`, its fields marked unsaved.
+// Returns its first values; an error when it does not write as a valid catalog.
+Result<materials::Properties> create_preset(
+    materials::Catalog& edits, const std::string& material, materials::Properties definition
+) {
+    materials::Catalog checked;
+
+    checked.presets.emplace(material, definition);
+    const auto valid = materials::catalog_text(checked);
+
+    // The new preset must write as a valid catalog.
+    if (!valid) {
+        return unexpected(valid.error());
+    }
+
+    edits.presets[material] = materials::material_definition(std::move(definition));
+
+    // Mark each field as from an unsaved shared material.
+    for (const auto& [key, value] : edits.presets[material]) {
+        edits.preset_sources[material][key] = "Unsaved shared material";
+    }
+
+    return edits.presets[material];
+}
 }  // namespace
 
 Result<void> MaterialRuntime::load(const scene::LevelData& level) {
@@ -121,9 +145,16 @@ Result<void> MaterialRuntime::load(const scene::LevelData& level) {
             auto editor = std::make_shared<MaterialEditor>();
 
             editor->path = m_path;
-            editor->error = !bindings ? bindings.error().message
-                            : !author ? author.error().message
-                                      : inherited.error().message;
+
+            // The first failure is reported.
+            if (!bindings) {
+                editor->error = bindings.error().message;
+            } else if (!author) {
+                editor->error = author.error().message;
+            } else {
+                editor->error = inherited.error().message;
+            }
+
             m_editor = std::move(editor);
             return unexpected(Error{m_editor->error});
         }
@@ -190,21 +221,33 @@ void MaterialRuntime::publish(std::shared_ptr<const scene::MaterialBindings> bin
     );
     editor->bindings = std::move(bindings);
 
+    add_local_rules(*editor);
+
+    editor->dirty = !m_edits.rules.empty() || !m_edits.presets.empty() || !m_deleted.empty();
+    editor->transport_dirty = editor->bindings->transport_stamp != m_transport_baseline;
+    apply_water_material(*editor->bindings, responses);
+    m_responses = std::move(responses);
+    m_editor = std::move(editor);
+}
+
+void MaterialRuntime::add_local_rules(MaterialEditor& editor) const {
     // Rules from the save file that are not deleted are local.
     for (const auto& [id, rule] : m_author.rules) {
         // A deleted rule is not shown as local.
         if (!m_deleted.contains(id)) {
-            editor->local_rules.insert(id);
+            editor.local_rules.insert(id);
         }
     }
 
     // Unsaved edits are local too.
     for (const auto& [id, rule] : m_edits.rules) {
-        editor->local_rules.insert(id);
+        editor.local_rules.insert(id);
     }
+}
 
-    editor->dirty = !m_edits.rules.empty() || !m_edits.presets.empty() || !m_deleted.empty();
-    editor->transport_dirty = editor->bindings->transport_stamp != m_transport_baseline;
+void MaterialRuntime::apply_water_material(
+    const scene::MaterialBindings& bindings, const std::vector<MaterialResponse>& responses
+) {
     // Existing water rendering consumes one shared appearance; simulation state remains independently owned.
     std::optional<float> ocean_roughness;
     std::optional<float> ocean_reflectivity;
@@ -212,9 +255,9 @@ void MaterialRuntime::publish(std::shared_ptr<const scene::MaterialBindings> bin
     // The water material's settings drive the ocean.
     for (std::size_t n = 0; n < responses.size(); ++n) {
         // Only the water material sets the ocean.
-        if (editor->bindings->assets->sources[n].identity.material_name == "@water") {
+        if (bindings.assets->sources[n].identity.material_name == "@water") {
             set_reflection_material_settings(ReflectionSurface::Water, responses[n].reflection);
-            const auto& properties = editor->bindings->bindings[n].values.properties;
+            const auto& properties = bindings.bindings[n].values.properties;
 
             // Roughness is set only when the material names it.
             if (properties.contains("ocean.roughness")) {
@@ -230,20 +273,18 @@ void MaterialRuntime::publish(std::shared_ptr<const scene::MaterialBindings> bin
     }
 
     set_ocean_optics_defaults(ocean_roughness, ocean_reflectivity);
-    m_responses = std::move(responses);
-    m_editor = std::move(editor);
 }
 
 Result<void> MaterialRuntime::patch(std::size_t binding, std::string key, materials::Value value) {
     return patch(binding, {{std::move(key), std::move(value)}});
 }
 
-Result<void> MaterialRuntime::patch(std::size_t binding, materials::Properties properties) {
-    return patch(std::span(&binding, 1), std::move(properties));
+Result<void> MaterialRuntime::patch(std::size_t binding, const materials::Properties& properties) {
+    return patch(std::span(&binding, 1), properties);
 }
 
 Result<void> MaterialRuntime::patch(
-    std::span<const std::size_t> bindings, materials::Properties properties
+    std::span<const std::size_t> bindings, const materials::Properties& properties
 ) {
     // Any failure is returned as the patch's error.
     try {
@@ -259,7 +300,8 @@ Result<void> MaterialRuntime::patch(
             return unexpected(valid.error());
         }
 
-        bool ocean_roughness = false, ocean_reflectivity = false;
+        bool ocean_roughness = false;
+        bool ocean_reflectivity = false;
         auto edits = m_edits;
 
         // Write the properties into each selected slot's rule.
@@ -328,23 +370,14 @@ Result<void> MaterialRuntime::assign(
                 return unexpected(Error{"shared material is unavailable"});
             }
 
-            materials::Catalog checked;
-
-            checked.presets.emplace(material, definition);
-            const auto valid = materials::catalog_text(checked);
+            auto made = create_preset(edits, material, std::move(definition));
 
             // The new preset must write as a valid catalog.
-            if (!valid) {
-                return unexpected(valid.error());
+            if (!made) {
+                return unexpected(made.error());
             }
 
-            edits.presets[material] = materials::material_definition(std::move(definition));
-            created = edits.presets[material];
-
-            // Mark each field as from an unsaved shared material.
-            for (const auto& [key, value] : edits.presets[material]) {
-                edits.preset_sources[material][key] = "Unsaved shared material";
-            }
+            created = std::move(*made);
         }
 
         // Point each selected slot at the material.
@@ -486,6 +519,45 @@ Result<void> MaterialRuntime::delete_override(const std::string& id) {
     }
 }
 
+Result<void> MaterialRuntime::add_slot_rules(
+    const scene::MaterialSource& source,
+    materials::Catalog& candidate,
+    std::set<std::string>& removed
+) const {
+    const auto own_rule = rule_id(source);
+
+    // Check each local rule against the slot.
+    for (const auto& id : m_editor->local_rules) {
+        const auto& rule = m_editor->bindings->catalog.rules.at(id);
+
+        // A broad rule may affect unrelated slots; only an exact slot is removed here.
+        const bool exact = rule.match.model == source.identity.model && rule.match.material_slot
+                           && rule.match.material_slot == source.identity.material_slot;
+
+        // A broad rule may touch other slots; only the slot's own rule or an exact one is
+        // removed.
+        if (id != own_rule && !exact) {
+            continue;
+        }
+
+        candidate.rules.clear();
+        candidate.rules.emplace(id, rule);
+        const auto matched = materials::resolve(candidate, source.identity);
+
+        // A rule that cannot resolve is an error.
+        if (!matched) {
+            return unexpected(matched.error());
+        }
+
+        // A rule is removed when it is the slot's own or it still matches.
+        if (id == own_rule || !matched->rules.empty()) {
+            removed.insert(id);
+        }
+    }
+
+    return {};
+}
+
 Result<void> MaterialRuntime::clear_slots(std::span<const std::size_t> bindings) {
     // Any failure is returned as the clear's error.
     try {
@@ -508,36 +580,11 @@ Result<void> MaterialRuntime::clear_slots(std::span<const std::size_t> bindings)
             }
 
             const auto& source = current.assets->sources[binding];
-            const auto own_rule = rule_id(source);
+            const auto found = add_slot_rules(source, candidate, removed);
 
-            // Check each local rule against the slot.
-            for (const auto& id : m_editor->local_rules) {
-                const auto& rule = current.catalog.rules.at(id);
-
-                // A broad rule may affect unrelated slots; only an exact slot is removed here.
-                const bool exact = rule.match.model == source.identity.model
-                                   && rule.match.material_slot
-                                   && rule.match.material_slot == source.identity.material_slot;
-
-                // A broad rule may touch other slots; only the slot's own rule or an exact one is
-                // removed.
-                if (id != own_rule && !exact) {
-                    continue;
-                }
-
-                candidate.rules.clear();
-                candidate.rules.emplace(id, rule);
-                const auto matched = materials::resolve(candidate, source.identity);
-
-                // A rule that cannot resolve is an error.
-                if (!matched) {
-                    return unexpected(matched.error());
-                }
-
-                // A rule is removed when it is the slot's own or it still matches.
-                if (id == own_rule || !matched->rules.empty()) {
-                    removed.insert(id);
-                }
+            // A rule that cannot resolve is an error.
+            if (!found) {
+                return found;
             }
         }
 
@@ -706,6 +753,27 @@ void MaterialRuntime::reset() {
     publish(m_baseline);
 }
 
+Result<void> MaterialRuntime::check_disk_unchanged() const {
+    const auto current = materials::read_catalog(m_path);
+
+    // The file on disk is read back to see whether it changed.
+    if (!current) {
+        return unexpected(current.error());
+    }
+
+    const auto disk_text = materials::catalog_text(*current);
+    const auto loaded_text = materials::catalog_text(m_author);
+
+    // A file changed on disk since the load must not be overwritten.
+    if (!disk_text || !loaded_text || *disk_text != *loaded_text) {
+        return unexpected(
+            Error{"material overrides changed on disk; reload the level before saving"}
+        );
+    }
+
+    return {};
+}
+
 Result<void> MaterialRuntime::save() {
     // Any failure is returned as the save's error.
     try {
@@ -719,21 +787,11 @@ Result<void> MaterialRuntime::save() {
             return {};
         }
 
-        const auto current = materials::read_catalog(m_path);
-
-        // The file on disk is read back to see whether it changed.
-        if (!current) {
-            return unexpected(current.error());
-        }
-
-        const auto disk_text = materials::catalog_text(*current);
-        const auto loaded_text = materials::catalog_text(m_author);
+        const auto unchanged = check_disk_unchanged();
 
         // A file changed on disk since the load must not be overwritten.
-        if (!disk_text || !loaded_text || *disk_text != *loaded_text) {
-            return unexpected(
-                Error{"material overrides changed on disk; reload the level before saving"}
-            );
+        if (!unchanged) {
+            return unexpected(unchanged.error());
         }
 
         auto author = m_author;

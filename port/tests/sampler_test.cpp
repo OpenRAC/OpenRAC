@@ -70,6 +70,8 @@ void test_two_threads_share_one_heading() {
 
 }  // namespace
 
+// Checks the sampler's report before a start, with one thread, after a restart and with the thread
+// left out, then runs the tests.
 int main() {
     CHECK(sampler::stop().empty());  // never started
     sampler::note_thread("early");   // nothing runs: not sampled

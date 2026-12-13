@@ -7,6 +7,8 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <FidelityFX/host/ffx_types.h>
 
@@ -37,6 +39,9 @@ public:
 private:
     // Finds original AMD source text, owned until this library is destroyed.
     std::string_view source(std::string_view name) const;
+    // Returns the pass and permutation of each supported shader not compiled yet; the half-history
+    // forms only when `allow_float16`.
+    std::vector<std::pair<unsigned, unsigned>> missing_permutations(bool allow_float16) const;
     mutable bool m_selected_float16 =
         false;                     // Observed SDK pipeline selection, not just preparation.
     bool m_allow_float16 = false;  // Only accumulation history filtering has a complete half path.

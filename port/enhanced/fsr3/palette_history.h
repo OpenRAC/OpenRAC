@@ -25,9 +25,12 @@ public:
     void release();
 
     // Returns the texture of the previous joints.
-    unsigned texture() const { return m_texture; }
+    [[nodiscard]] unsigned texture() const { return m_texture; }
 
 private:
+    // Copies `palette` into `rows` zero-padded rows and uploads them to the bound texture; with
+    // `reuse` the copy and the texture keep their allocation when the rows match.
+    void upload(std::span<const renderer::Mat4> palette, std::size_t rows, bool reuse);
     unsigned m_texture = 0;  // Texture of the previous joints.
     // Joints stored, and texture rows.
     std::size_t m_count = 0, m_rows = 0;

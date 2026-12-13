@@ -19,33 +19,41 @@
 #endif
 #include "../game/rac1/host/hero_grab.c"
 
+/* The runtime's globals the host code links against: 4 MiB of game memory mapped by main, no map
+ * config, no relocation, and a stack pointer high in that memory. */
 uint8_t* openrac_guest_base;
 uint32_t openrac_guest_ram_size = GUEST_RAM_SIZE;
 const struct openrac_map_config* openrac_game_map;
 gaddr openrac_relocate_low = 0, openrac_relocate_high = 0;
 uint32_t openrac_guest_sp = 0x3F0000u;
 
+/* Returns the data address `a` unmoved: nothing is relocated here. */
 gaddr openrac_relocate_data(gaddr a) {
     return a;
 }
 
+/* Returns the level data address `a` unmoved. */
 gaddr openrac_relocate_level_data(int from, gaddr a) {
     (void)from;
     return a;
 }
 
+/* Maps 4 MiB of zeroed memory as the game's. */
 static void map_guest(void) {
     const size_t span = 0x400000;
 #ifdef _WIN32
     uint8_t* p = VirtualAlloc(NULL, span, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+
     CHECK(p != NULL);
 #else
     uint8_t* p = mmap(NULL, span, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+
     CHECK(p != MAP_FAILED);
 #endif
     openrac_guest_base = p;
 }
 
+/* Returns the one static block the host code asks for, at 0x3E0000. */
 gaddr openrac_guest_static(uint32_t size) {
     (void)size;
     return 0x3E0000u;
@@ -62,14 +70,17 @@ static int reset_calls;
 static int animation = -1;
 static int ride_calls;
 
+/* Returns whether a level runs; a case clears `running` for a menu. */
 int rac1_level_running(void) {
     return running;
 }
 
+/* Returns the level's generation; a case bumps it to make the level again. */
 uint32_t rac1_moby_generation(void) {
     return generation;
 }
 
+/* Level 0's hero state setter: records the state and counts the call. */
 int func_L00_00222B80__hooked(int state, int animate) {
     (void)animate;
     set_state = state;
@@ -77,6 +88,7 @@ int func_L00_00222B80__hooked(int state, int animate) {
     return 1;
 }
 
+/* The other levels' hero state setters: each counts the call. */
 #define OTHER_SETTER(name)                                                                         \
     int name(int state, int animate) {                                                             \
         (void)state;                                                                               \
@@ -99,6 +111,7 @@ OTHER_SETTER(func_L16_0021EA88__hooked)
 OTHER_SETTER(func_L17_0021ED38__hooked)
 OTHER_SETTER(func_L18_002284E0__hooked)
 
+/* Level 0's ride function: counts the call. */
 void func_L00_002110C0__game(int mode, int state, gaddr moby) {
     (void)mode;
     (void)state;
@@ -106,6 +119,7 @@ void func_L00_002110C0__game(int mode, int state, gaddr moby) {
     ++ride_calls;
 }
 
+/* Level 1's ride function: counts the call. */
 void func_L01_00231960__game(int mode, int state, int moby) {
     (void)mode;
     (void)state;
@@ -113,6 +127,7 @@ void func_L01_00231960__game(int mode, int state, int moby) {
     ++ride_calls;
 }
 
+/* The game's hero reset: records the state and camera, counts the call, and sets the state. */
 void func_L00_00217718(gaddr position, gaddr rotation, int state, int camera) {
     (void)position;
     (void)rotation;
@@ -122,12 +137,14 @@ void func_L00_00217718(gaddr position, gaddr rotation, int state, int camera) {
     GREF(int32_t, HERO_STATE) = state;
 }
 
+/* The game's hero animation start: records the sequence. */
 void func_L00_00232C10(int seq, int blend, float speed) {
     (void)blend;
     (void)speed;
     animation = seq;
 }
 
+/* Puts the hero at the start of a level in play: standing, full health, on no vehicle. */
 static void hero_at_start(void) {
     GREF(gaddr, HERO_MOBY) = 0x200000u;
     GREF(int32_t, HERO_STATE) = 2;
@@ -143,6 +160,7 @@ static void hero_at_start(void) {
     GREF(int, LEVEL_MODE) = MODE_PLAY;
 }
 
+/* Checks that a moby's update under a stand-in changes nothing of this game's hero. */
 static void an_update_stays_off_this_games_hero(void) {
     hero_at_start();
     set_calls = 0;
@@ -180,8 +198,11 @@ static void an_update_stays_off_this_games_hero(void) {
     int32_t state;
     int32_t health;
     uint32_t flags;
+
     CHECK(rac1_hero_guard_read(at, &yaw, &state, &health, &flags) == 1);
-    CHECK(at[0] == 10.0f && yaw == 2.0f && state == 0x3D && health == 0 && flags == STAND_IN_KILLED);
+    CHECK(
+        at[0] == 10.0f && yaw == 2.0f && state == 0x3D && health == 0 && flags == STAND_IN_KILLED
+    );
 
     /* Nothing of it stays. */
     rac1_hero_guard_end(0);
@@ -193,9 +214,11 @@ static void an_update_stays_off_this_games_hero(void) {
     CHECK(rac1_hero_guard_read(at, &yaw, &state, &health, &flags) == 0);
 }
 
+/* Checks that a fed sharkigator stops copying its position to the hero. */
 static void a_fed_sharkigator_stops_carrying(void) {
     const gaddr moby = 0x210000u;
     const gaddr pvars = 0x220000u;
+
     GREF(gaddr, moby + MOBY_PVARS) = pvars;
     GREF(int16_t, moby + MOBY_CLASS_ID) = UMBRIS_SHARKIGATOR;
     GREF(float, pvars + UMBRIS_SHARKIGATOR_BLEND) = 1.0f;
@@ -218,6 +241,7 @@ static void a_fed_sharkigator_stops_carrying(void) {
     CHECK(GREF(float, pvars + UMBRIS_SHARKIGATOR_BLEND) == 0.0f);
 }
 
+/* Checks a mod's hold of the hero: waiting in a menu, held, moved, and let go. */
 static void a_hold_in_this_game(void) {
     hero_at_start();
     reset_calls = 0;
@@ -237,10 +261,12 @@ static void a_hold_in_this_game(void) {
 
     /* On his way, and spinning; the moved ground point and body centre with him. */
     const float wanted[3] = {20.0f, 0.0f, 0.0f};
+
     CHECK(rac1_hero_hold_at(wanted, 0.5f) == 1);
     const float x = GREF(float, HERO_POSITION);
     const float centre = GREF(float, HERO_BODY_CENTRE);
     const float yaw = GREF(float, HERO_ROTATION + 8u);
+
     rac1_hero_grab_tick();
     CHECK(GREF(float, HERO_POSITION) > x && GREF(float, HERO_POSITION) < 20.0f);
     CHECK(GREF(float, HERO_BODY_CENTRE) - centre == GREF(float, HERO_POSITION) - x);
@@ -255,6 +281,7 @@ static void a_hold_in_this_game(void) {
     CHECK(rac1_hero_let_go() == 0);
 }
 
+/* Checks the ends of a hold the game makes: another state, no health, a new level, a ride. */
 static void the_games_own_end_of_a_hold(void) {
     /* Another state: he is the game's again, and letting go stands nobody up. */
     hero_at_start();
@@ -300,6 +327,7 @@ static void the_games_own_end_of_a_hold(void) {
     running = 1;
 }
 
+/* Checks a fatal grab: pinned to the holder, and left down when let go. */
 static void a_fatal_grab_in_this_game(void) {
     hero_at_start();
     reset_calls = 0;
@@ -312,6 +340,7 @@ static void a_fatal_grab_in_this_game(void) {
 
     /* Pinned to the holder, facing as it says; let go, the dead stay down. */
     const float mouth[3] = {10.5f, 0.0f, 0.0f};
+
     CHECK(rac1_hero_hold_at(mouth, 0.25f) == 1);
     rac1_hero_grab_tick();
     CHECK(GREF(float, HERO_ROTATION + 8u) == 0.25f);
@@ -320,6 +349,7 @@ static void a_fatal_grab_in_this_game(void) {
     CHECK(reset_calls == 1);
 }
 
+/* Runs the guard and hold checks on mapped game memory. */
 int main(void) {
     map_guest();
     an_update_stays_off_this_games_hero();
@@ -328,5 +358,6 @@ int main(void) {
     the_games_own_end_of_a_hold();
     a_fatal_grab_in_this_game();
     puts("ok");
+
     return 0;
 }

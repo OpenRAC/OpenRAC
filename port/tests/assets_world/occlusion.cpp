@@ -47,6 +47,7 @@ std::vector<u8> grid_block() {
     return w.bytes();
 }
 
+// Checks the grid's cells, masks and lookups, the world to cell step, and a bad mask offset.
 void grid() {
     const auto block = grid_block();
     const OcclusionGrid g = read_occlusion_grid(Game::Rac1, block);
@@ -71,6 +72,7 @@ void grid() {
     bad[0] = 4;  // a mask offset inside the header
     bool refused = false;
 
+    // The grid with the bad offset is refused.
     try {
         read_occlusion_grid(Game::Rac1, bad);
     } catch (const AssetError&) {
@@ -80,13 +82,16 @@ void grid() {
     CHECK(refused);
 }
 
+// Checks which of the eight octant masks a position picks.
 void octants() {
     ByteWriter w;
 
+    // The centre (10, 20, 30) and a pad.
     for (const f32 c : {10.0f, 20.0f, 30.0f, 0.0f}) {
         w.put(c);
     }
 
+    // Eight masks, octant i's first byte i.
     for (u8 i = 0; i < 8; ++i) {
         OcclusionMask m{};
 
@@ -102,6 +107,7 @@ void octants() {
     CHECK(o.mask_for({10, 20, 30})[0] == 0);
 }
 
+// Returns the gameplay mappings of two tfrags, two ties and one moby, after checking their counts.
 OcclusionMappings mappings() {
     ByteWriter w;
 
@@ -110,6 +116,7 @@ OcclusionMappings mappings() {
     w.put<s32>(1);  // mobys
     w.resize(0x10);
 
+    // The rows in order: the tfrags', the ties', then the moby's.
     for (const std::array<s32, 2>& r :
          {std::array<s32, 2>{3, 0}, {9, 1}, {17, 500}, {18, 501}, {40, 77}}) {
         w.put(r[0]);  // bit
@@ -123,6 +130,7 @@ OcclusionMappings mappings() {
     return m;
 }
 
+// Checks a bit's byte and place in the mask, and the always-drawn bit.
 void bits() {
     const OcclusionBits b = OcclusionBits::from_bit(10);
 
@@ -136,6 +144,7 @@ void bits() {
     CHECK(OcclusionBits::always().visible(with_always_bit(frame)));
 }
 
+// Checks how tfrags, ties and mobys find their visibility bits, and the fallbacks when they cannot.
 void resolving() {
     const OcclusionMappings m = mappings();
     LevelOcclusion out;
@@ -353,6 +362,7 @@ void test_the_all_visible_and_octant_fallbacks() {
 
 }  // namespace
 
+// Runs each check of the precomputed occlusion.
 int main() {
     grid();
     octants();

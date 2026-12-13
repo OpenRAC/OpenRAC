@@ -56,7 +56,7 @@ public:
     );
 
     // The chosen adapter, for logs.
-    const std::string& device_name() const;
+    [[nodiscard]] const std::string& device_name() const;
 
 private:
     std::unique_ptr<Impl> m_impl;  // Device, scene and pipelines.

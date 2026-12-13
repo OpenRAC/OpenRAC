@@ -30,13 +30,13 @@ struct Capture {
 
     // A word of the game's, in the loaded program: from the executable's addresses, or from the
     // level's whose program the profile names them in.
-    gaddr relocate(std::uint32_t address) const {
+    [[nodiscard]] gaddr relocate(std::uint32_t address) const {
         return words_level >= 0 ? openrac_relocate_level_data(words_level, address)
                                 : openrac_relocate_data(address);
     }
 
     // Resolves a record table only when its aligned extent fits in the captured RAM.
-    gaddr table(std::uint32_t address, std::size_t count, std::size_t size) const {
+    [[nodiscard]] gaddr table(std::uint32_t address, std::size_t count, std::size_t size) const {
         // Missing globals and empty layers have no table to capture.
         if (address == 0 || count == 0) {
             return 0;
@@ -49,13 +49,16 @@ struct Capture {
             return 0;
         }
 
-        gaddr at;
+        gaddr at = 0;
+
         std::memcpy(&at, ram.data() + word, 4);
+
+        // A table is 16-byte aligned (a quadword) and wholly inside the captured RAM.
         return at != 0 && at % 16 == 0 && at + count * size <= ram.size() ? at : 0;
     }
 
     // Reads a relocated pointer or cap from the captured RAM.
-    std::optional<std::uint32_t> word_at_address(std::uint32_t address) const {
+    [[nodiscard]] std::optional<std::uint32_t> word_at_address(std::uint32_t address) const {
         const gaddr at = relocate(address);
 
         // Unavailable or truncated globals leave their optional cap unset.
@@ -63,8 +66,10 @@ struct Capture {
             return std::nullopt;
         }
 
-        std::uint32_t v;
+        std::uint32_t v = 0;
+
         std::memcpy(&v, ram.data() + at, 4);
+
         return v;
     }
 
@@ -77,6 +82,7 @@ struct Capture {
 
         const auto& a = state.moby_view->depth_axis;
         const auto& eye = state.camera_position;
+
         return a[0] * (centre[0] - eye[0]) + a[1] * (centre[1] - eye[1])
                + a[2] * (centre[2] - eye[2]);
     }
@@ -84,11 +90,14 @@ struct Capture {
     // Retains behind-camera casters while applying the configured far draw distance.
     bool beyond(const float* sphere, float reach) const {
         const auto z = depth(sphere);
+
+        // No view, or no limit (scale 0), keeps it.
         return z && scale > 0.0f && *z > reach * scale;
     }
 
     // Copies both layers' affine matrices without retaining live game-memory views.
     void matrices() {
+        // A matrix record is 0x40 bytes (assumed).
         // Matrix globals are ordered as ties followed by shrubs.
         for (std::size_t k = 0; k < counts.size(); ++k) {
             const std::size_t count = counts[k];
@@ -100,6 +109,7 @@ struct Capture {
             }
 
             auto& out = output.scenery.matrices[k];
+
             out.resize(count);
 
             // Each record stores four padded columns; capture only their three affine lanes.
@@ -107,6 +117,7 @@ struct Capture {
                 const std::uint8_t* m = ram.data() + at + i * 0x40;
 
                 // Padding lanes do not form part of the scene's affine matrix.
+                // Columns are 0x10 bytes apart; 12 bytes are the three floats kept of each.
                 for (std::size_t c = 0; c < 4; ++c) {
                     std::memcpy(&out[i][c * 3], m + c * 0x10, 12);
                 }
@@ -116,6 +127,8 @@ struct Capture {
 
     // Reads tie lighting and persistent hiding; camera visibility never removes a caster.
     void read_ties() {
+        // A tie record is 0x20 bytes: the sphere at 0, the light at +0x1A, the distance at +0x1C,
+        // the hidden bit 4 of +0x1E (assumed).
         // A missing record table leaves ties as exported.
         if (const gaddr at = table(words[2], counts[0], 0x20); at != 0) {
             output.scenery.tie_spheres.resize(counts[0]);
@@ -123,17 +136,21 @@ struct Capture {
             output.scenery.tie_hidden.resize(counts[0]);
             // The cap, in 16-unit steps (lw s1; srl 4): a tie's own distance is its record's byte at
             // +0x1C in the same steps, and the cull takes the smaller, shifted back (pminw; dsll32 4).
+            // No records' word has no cap to read.
             const auto cap =
                 words[2] != 0 ? word_at_address(words[2] + tie_cap_after) : std::nullopt;
             const std::uint32_t cap_steps = cap ? *cap >> 4 : 0;
+
             output.tie_cap = cap_steps << 4;
 
             // Persistent hiding and far distance apply to both visible geometry and shadow casters.
             for (std::size_t i = 0; i < counts[0]; ++i) {
                 const std::uint8_t* r = ram.data() + at + i * 0x20;
+
                 std::memcpy(output.scenery.tie_spheres[i].data(), r, 16);
                 std::memcpy(&output.scenery.tie_lights[i], r + 0x1A, 2);
                 const std::uint32_t steps = std::min<std::uint32_t>(r[0x1C], cap_steps);
+
                 const bool far =
                     cap_steps != 0
                     && beyond(output.scenery.tie_spheres[i].data(), static_cast<float>(steps << 4));
@@ -152,6 +169,7 @@ struct Capture {
             return;
         }
 
+        // The tfrag count, 0x40 before the ties' records' word (assumed).
         const auto count = word_at_address(words[2] - 0x40);
 
         // Reject missing or implausibly large fragment counts before resolving the table.
@@ -169,6 +187,7 @@ struct Capture {
         // The far cap is stored in 1/1024 world units beside the tie-record pointer.
         float far_cull = 0.0f;
 
+        // The cap's word is 0x14 before the ties' records' word (assumed); none leaves it 0.
         if (const auto bits = word_at_address(words[2] - 0x14)) {
             std::memcpy(&far_cull, &*bits, 4);
         }
@@ -179,9 +198,12 @@ struct Capture {
         // Copy the occlusion word and compare each sphere's near side with the scaled far cap.
         for (std::size_t i = 0; i < *count; ++i) {
             const std::uint8_t* r = ram.data() + at + i * 0x40;
+
             output.scenery.terrain_occlusion[i] =
                 static_cast<std::uint16_t>(r[0x3B] << 8 | r[0x3A]);
             float sphere_units[4];
+
+            // The record's sphere, in 1/1024 world units, as world units.
             std::memcpy(sphere_units, r, sizeof(sphere_units));
             const float sphere[4] =
                 {sphere_units[0] / 1024.0f,
@@ -189,6 +211,8 @@ struct Capture {
                  sphere_units[2] / 1024.0f,
                  sphere_units[3] / 1024.0f};
             const auto z = depth(sphere);
+
+            // Far only with a cap and a limit, and a view to measure along.
             output.scenery.terrain_far[i] =
                 far_cull > 0.0f && scale > 0.0f && z && *z - sphere[3] > far_cull / 1024.0f * scale;
         }
@@ -196,6 +220,8 @@ struct Capture {
 
     // Reads shrub lighting and persistent hiding without camera near-plane rejection.
     void read_shrubs() {
+        // A shrub record is 0x20 bytes: the sphere at 0, the distance at +0x10, the hidden bit 1
+        // of +0x16, the light at +0x1E (assumed).
         // A missing record table leaves shrubs as exported.
         if (const gaddr at = table(words[3], counts[1], 0x20); at != 0) {
             output.scenery.shrub_spheres.resize(counts[1]);
@@ -205,6 +231,7 @@ struct Capture {
             // left it, and the cull takes the smaller (pminw on their bits).
             float cap = 0.0f;
 
+            // The cap's word is 0x10 past the records' word; with no records' word there is none.
             if (const auto bits = words[3] != 0 ? word_at_address(words[3] + 0x10) : std::nullopt) {
                 std::memcpy(&cap, &*bits, 4);
             }
@@ -214,11 +241,15 @@ struct Capture {
             // Keep offscreen shrubs resident while respecting authored hiding and far distance.
             for (std::size_t i = 0; i < counts[1]; ++i) {
                 const std::uint8_t* r = ram.data() + at + i * 0x20;
+
                 std::memcpy(output.scenery.shrub_spheres[i].data(), r, 16);
                 std::memcpy(&output.scenery.shrub_lights[i], r + 0x1E, 2);
-                float own;
+                float own = 0.0f;
+
                 std::memcpy(&own, r + 0x10, 4);
                 const float reach = std::min(own, cap);
+
+                // A cap of 0 is no cap.
                 const bool far =
                     cap > 0.0f && beyond(output.scenery.shrub_spheres[i].data(), reach);
                 output.scenery.shrub_hidden[i] = (r[0x16] & 1) || far;
@@ -229,6 +260,7 @@ struct Capture {
 
 }  // namespace
 
+// NOLINTNEXTLINE(readability-function-size): seven parameters, kept for its callers (frame.cpp and its test)
 CapturedScenery capture_scenery(
     std::span<const std::uint8_t> ram,
     const std::array<std::uint32_t, 4>& words,
@@ -239,10 +271,12 @@ CapturedScenery capture_scenery(
     std::uint32_t tie_cap_after
 ) {
     Capture capture{ram, words, state, scale, counts, words_level, tie_cap_after, {}};
+
     capture.matrices();
     capture.read_ties();
     capture.read_terrain();
     capture.read_shrubs();
+
     return std::move(capture.output);
 }
 

@@ -57,10 +57,12 @@ int rac3_part_proc(gaddr pool_word, gaddr highest_word, gaddr table);
 void rac3_world_quad(gaddr record, gaddr matrix, gaddr uploads, gaddr records, gaddr list);
 void func_0012D938(gaddr channel, gaddr tag); /* sceDmaSend (dma.c) */
 
+/* Sends a map's VIF0 chain through sceDmaSend, as KickVif0Chain does (dma.c). */
 static inline void kick_vif0_chain(unsigned int chain) {
     func_0012D938(0x10008000u, (gaddr)chain & 0x0FFFFFFFu);
 }
 
+/* Unpacks a WAD stream for a map's copy of the decompressor. */
 static inline int wad_decompress(int source, int destination) {
     return openrac_wad_routine(source, destination, "Up Your Arsenal");
 }
@@ -74,20 +76,26 @@ static Rac3Glow map_glow(void) {
     return g;
 }
 
+/* Starts the map's screen glow for the frame. */
 static inline int glow_copy(void) {
     const Rac3Glow g = map_glow();
+
     return rac3_screen_glow(&g);
 }
 
+/* Ends the map's screen glow for the frame. */
 static inline int glow_add(void) {
     const Rac3Glow g = map_glow();
+
     return rac3_screen_glow_end(&g);
 }
 
+/* Draws the map's second screen effect. */
 static inline int soften(void) {
     return rac3_screen_soften(L39(MAP_LIST_POINTER));
 }
 
+/* Poses the moby at `a0` with the joint marks at `a1` through the window's evaluator. Returns 0. */
 static inline int moby_chain(int a0, int a1) {
     openrac_game_moby_chain((gaddr)a0, (gaddr)a1);
     return 0;
@@ -99,27 +107,45 @@ int mp_func_L39_005B0AE0(int a0, int a1) {
     return moby_chain(a0, a1);
 }
 
+/* Answers level 39's copy of MobyAnimProc's draw side with 0: its code runs a scratchpad DMA
+ * chain. */
 float mp_func_L39_005B24E8(int a0, int a1) {
     (void)a0;
     (void)a1;
     return 0.0f;
 }
 
+/* Answers level 39's copy of the moby textures' DMA with 0: there is nothing to send. */
 int mp_func_L39_005B2238(int a0) {
     (void)a0;
     return 0;
 }
 
+/* Level 39's own MobyProc (the menu's): the maps' (render.c's), so its mobys are drawn natively with
+ * the camera the menu set. The profile editor's skin preview (func_L39_006B7EB0) draws its two
+ * mobys with it, through func_L39_005ABFE8. Run as the game's, it built VU1 packets the port does
+ * not draw, and the preview's box stayed empty. Its caller keeps what it returns as the job list's
+ * end (0x0024BF58) and steps it back 0x10: the end as it came, no job queued (the draw side above
+ * runs none), as the boot program's copy hands it back (render.c's func_003CB798). */
+int mp_func_L39_005B25C8(int a0, int a1, int a2, int a3) {
+    func_L39_005B25C8(a0, a1, a2, a3);
+    return a1;
+}
+
+/* Draws sky shell `shell` with the map's copy of the shell matrix. */
 static inline int sky_draw_shell(int shell) {
     return rac3_sky_draw_shell(shell, L39(MAP_SKY_MATRIX));
 }
 
+/* Runs the particles with the map's copy of their pool and texture table. */
 static inline int part_proc(void) {
     return rac3_part_proc(
         L39(MAP_PARTICLE_POOL), L39(MAP_PARTICLE_HIGHEST), L39(MAP_PARTICLE_TEXTURES)
     );
 }
 
+/* Draws the world quad at `a0` with matrix `a1`, from the map's copy of the effect textures.
+ * Returns 0. */
 static inline int world_quad(int a0, int a1) {
     rac3_world_quad(
         (gaddr)a0,
@@ -128,6 +154,7 @@ static inline int world_quad(int a0, int a1) {
         L39(MAP_TEXTURE_RECORDS),
         L39(MAP_LIST_POINTER)
     );
+
     return 0;
 }
 
@@ -142,8 +169,10 @@ static inline int world_quad(int a0, int a1) {
  * view context's scissor at layout 0. */
 static float s_screen_w = 0.0f, s_screen_h = 0.0f;
 
+/* Reads the view's scissor as left, top, right and bottom, the last two one past the last pixel. */
 static void read_scissor(float out[4]) {
     const gaddr context = L39(MAP_VIEW_CONTEXT);
+
     out[0] = (float)GREF(int32_t, context + 0x240u);
     out[1] = (float)GREF(int32_t, context + 0x248u);
     out[2] = (float)(GREF(int32_t, context + 0x244u) + 1);
@@ -154,8 +183,11 @@ static void read_scissor(float out[4]) {
  * screen is known before a first view. */
 static void view_layout_before(int layout) {
     openrac_frame_view_end();
+
+    /* Before a first view the whole screen's size is taken, if layout 0 has not given it yet. */
     if (s_screen_w <= 0.0f && layout > 0) {
         float r[4];
+
         read_scissor(r);
         s_screen_w = r[2];
         s_screen_h = r[3];
@@ -165,7 +197,10 @@ static void view_layout_before(int layout) {
 /* After it: layout 0 is the whole screen, any other a view of it. */
 static void view_layout_after(int layout) {
     float r[4];
+
     read_scissor(r);
+
+    /* Layout 0 is the whole screen: its scissor gives the screen's size, and no view starts. */
     if (layout <= 0) {
         s_screen_w = r[2];
         s_screen_h = r[3];
@@ -177,11 +212,15 @@ static void view_layout_after(int layout) {
      * buffer, then the header's buffer again with player 1's view, both HUDs, the black corners
      * and the divider. */
     openrac_game_picture_spans_sends();
+
+    /* Without a screen size, or with an empty scissor, no view is started. */
     if (s_screen_w < 1.0f || s_screen_h < 1.0f || r[2] <= r[0] || r[3] <= r[1]) {
         return;
     }
+
     const int view = layout - (layout >= 6 ? 6 : layout >= 3 ? 3 : 1);
     const openrac_frame_viewport rect = {r[0], r[1], r[2], r[3]};
+
     openrac_frame_screen(s_screen_w, s_screen_h);
     openrac_frame_view_begin(view, &rect);
 }

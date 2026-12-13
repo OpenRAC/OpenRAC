@@ -32,41 +32,47 @@ constexpr unsigned kTrials = 16;  // Bound collision queries at each candidate c
 using Pair = std::pair<unsigned, unsigned>;
 using Bin = std::array<int, 3>;
 
+// True when the body's centre and sides, at feet, waist and head, pass from `from` along `d`.
+bool arc_step_clear(const Scene& scene, Float3 from, Float3 d, const BakeSettings& settings) {
+    const float radius = settings.traversal.player_radius;
+    const float length = std::sqrt(dot(d, d));
+
+    // Check the body's centre and sides.
+    for (Float2 offset :
+         {Float2{}, Float2{radius, 0}, Float2{-radius, 0}, Float2{0, radius}, Float2{0, -radius}}) {
+        // At three heights.
+        for (const float height :
+             {.15f, settings.traversal.player_height * .5f, settings.traversal.player_height}) {
+            auto start = from;
+
+            start[0] += offset[0];
+            start[1] += offset[1];
+            start[2] += height;
+
+            // A blocked step fails.
+            if (length > settings.ray_bias
+                && scene.occluded(start, mul(d, 1 / length), settings.ray_bias, length)) {
+                return false;
+            }
+        }
+    }
+
+    return true;
+}
+
 // Sweep a conservative cross-section, including feet, waist and head, against two-sided geometry.
 bool arc_clear(const Scene& scene, Float3 a, Float3 b, float apex, const BakeSettings& settings) {
     const auto delta = add(b, mul(a, -1));
     const unsigned steps = std::max(8u, unsigned(std::ceil(std::hypot(delta[0], delta[1]) / .5f)));
-    const float radius = settings.traversal.player_radius;
 
     // Walk the arc in steps.
     for (unsigned i = 0; i < steps; ++i) {
         const auto from = room_jump_position(a, b, apex, float(i) / float(steps));
         const auto to = room_jump_position(a, b, apex, float(i + 1) / float(steps));
-        const auto d = add(to, mul(from, -1));
-        const float length = std::sqrt(dot(d, d));
 
-        // Check the body's centre and sides.
-        for (Float2 offset :
-             {Float2{},
-              Float2{radius, 0},
-              Float2{-radius, 0},
-              Float2{0, radius},
-              Float2{0, -radius}}) {
-            // At three heights.
-            for (float height :
-                 {.15f, settings.traversal.player_height * .5f, settings.traversal.player_height}) {
-                auto start = from;
-
-                start[0] += offset[0];
-                start[1] += offset[1];
-                start[2] += height;
-
-                // A blocked step fails.
-                if (length > settings.ray_bias
-                    && scene.occluded(start, mul(d, 1 / length), settings.ray_bias, length)) {
-                    return false;
-                }
-            }
+        // A blocked step fails.
+        if (!arc_step_clear(scene, from, add(to, mul(from, -1)), settings)) {
+            return false;
         }
     }
 
@@ -83,7 +89,7 @@ std::optional<float> jump_apex(
     }
 
     // Try higher apexes.
-    for (float clearance : {.5f, 1.f, 2.f, 3.f, 4.f}) {
+    for (const float clearance : {.5f, 1.f, 2.f, 3.f, 4.f}) {
         const float apex = std::max(a[2], b[2]) + clearance;
 
         // The first clear one within the rise.
@@ -93,6 +99,23 @@ std::optional<float> jump_apex(
     }
 
     return {};
+}
+
+// Gives the component of `start` its label.
+void label_component(const RoomDistanceField& field, std::vector<unsigned>& ids, unsigned start) {
+    std::vector<unsigned> pending{start};
+
+    // Flood the component.
+    for (unsigned i = 0; i < pending.size(); ++i) {
+        // Each neighbour.
+        for (auto b : field.nodes[pending[i]].neighbours) {
+            // Label it once.
+            if (ids[b] == kMissing) {
+                ids[b] = ids[start];
+                pending.push_back(b);
+            }
+        }
+    }
 }
 
 // Field connectivity, rather than lighting ownership, decides whether a jump is necessary.
@@ -107,21 +130,8 @@ std::vector<unsigned> components(const RoomDistanceField& field) {
             continue;
         }
 
-        std::vector<unsigned> pending{start};
-
         ids[start] = id++;
-
-        // Flood the component.
-        for (unsigned i = 0; i < pending.size(); ++i) {
-            // Each neighbour.
-            for (auto b : field.nodes[pending[i]].neighbours) {
-                // Label it once.
-                if (ids[b] == kMissing) {
-                    ids[b] = ids[start];
-                    pending.push_back(b);
-                }
-            }
-        }
+        label_component(field, ids, start);
     }
 
     return ids;
@@ -152,8 +162,10 @@ void consider(std::map<Pair, std::vector<Candidate>>& pairs, Pair key, Candidate
 
 // Authored water bodies can connect vertically through their swimming column.
 bool same_water(const RoomDistanceField& field, unsigned a, unsigned b) {
-    return field.water_heights[a] && field.water_heights[b]
-           && std::abs(*field.water_heights[a] - *field.water_heights[b]) < .25f;
+    const auto& water_a = field.water_heights[a];
+    const auto& water_b = field.water_heights[b];
+
+    return water_a && water_b && std::abs(*water_a - *water_b) < .25f;
 }
 
 // Spatial bins bound candidate enumeration without mixing physical and lighting component IDs.
@@ -206,12 +218,14 @@ struct CandidateSearch {
             for (int x = -1; x <= 1; ++x) {
                 const auto found = bins.find({bin[0] + x, bin[1] + y, 0});
 
+                // Empty bins are skipped.
+                if (found == bins.end()) {
+                    continue;
+                }
+
                 // Offer each node in the bin.
-                if (found != bins.end()) {
-                    // Each node.
-                    for (auto b : found->second) {
-                        offer(a, b);
-                    }
+                for (auto b : found->second) {
+                    offer(a, b);
                 }
             }
         }
@@ -242,10 +256,11 @@ std::optional<RoomLink> choose_link(
     const Candidate& candidate,
     const BakeSettings& settings
 ) {
-    const auto from = layout.medial_points[candidate.from], to = layout.medial_points[candidate.to];
+    const auto from = layout.medial_points[candidate.from];
+    const auto to = layout.medial_points[candidate.to];
 
-    const auto from_room = field.nodes[candidate.from].room,
-               to_room = field.nodes[candidate.to].room;
+    const auto from_room = field.nodes[candidate.from].room;
+    const auto to_room = field.nodes[candidate.to].room;
     const bool water = same_water(field, from_room, to_room);
 
     // Water uses a swimming path.
@@ -273,7 +288,9 @@ void attach(
     unsigned landing,
     std::vector<bool>& selected
 ) {
-    std::vector<unsigned> previous(field.nodes.size(), kMissing), pending{landing};
+    std::vector<unsigned> previous(field.nodes.size(), kMissing);
+    std::vector<unsigned> pending{landing};
+
     previous[landing] = landing;
     unsigned reached = kMissing;
 

@@ -116,7 +116,7 @@ bool EnvironmentProbeMerger::repack(const Pair& pair) {
     chosen.quality = std::numeric_limits<float>::infinity();
 
     // Preserve the original candidate order when equal-quality positions are available.
-    for (unsigned id : {pair.a, pair.b}) {
+    for (const unsigned id : {pair.a, pair.b}) {
         auto location = relocation(pair, id);
 
         // Move the better candidate.

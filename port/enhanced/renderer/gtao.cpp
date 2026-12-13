@@ -166,50 +166,72 @@ bool Gtao::render(
 
     const stats::Scope pass("gtao");
 
+    prepare_depth(target, direct_depth, scratch);
+    bind_inputs(target);
+    // Restore shared render state even when graph validation or optional pass recording fails.
+    const bool rendered = execute(input, target, apply_to_colour, evaluate_only);
+
+    restore_state(target);
+
+    return rendered;
+}
+
+void Gtao::prepare_depth(
+    const RenderTarget& target, bool direct_depth, const SurfaceDepthScratch& scratch
+) {
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_STENCIL_TEST);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    m_sampled_depth = direct_depth ? target.depth_texture
-                      : scratch    ? scratch.texture
-                                   : m_depth.depth_texture();
+
+    // Direct depth is sampled in place; otherwise the scratch copy or the owned copy.
+    if (direct_depth) {
+        m_sampled_depth = target.depth_texture;
+    } else if (scratch) {
+        m_sampled_depth = scratch.texture;
+    } else {
+        m_sampled_depth = m_depth.depth_texture();
+    }
 
     // Without direct depth, the target's depth is copied first.
     if (!direct_depth) {
-        const unsigned destination = scratch ? scratch.framebuffer : m_depth.id();
+        copy_depth(target, scratch);
+    }
+}
 
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, target.framebuffer);
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, destination);
-        const stats::Scope depth("GTAO depth copy", stats::kGpu);
+void Gtao::copy_depth(const RenderTarget& target, const SurfaceDepthScratch& scratch) {
+    const unsigned destination = scratch ? scratch.framebuffer : m_depth.id();
 
-        const auto queued = queue_surface_copy(
-            target.framebuffer,
-            destination,
-            {target.width, target.height},
-            SurfaceCopy::DepthStencil
-        );
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, target.framebuffer);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, destination);
+    const stats::Scope depth("GTAO depth copy", stats::kGpu);
 
-        // A failed resolve must reject the chain before horizon or lighting consumers execute.
-        if (!queued) {
-            throw std::runtime_error(queued.error().message);
-        }
+    const auto queued = queue_surface_copy(
+        target.framebuffer, destination, {target.width, target.height}, SurfaceCopy::DepthStencil
+    );
 
-        // Immediate recording retains the exact original copy or sample-zero resolve.
-        if (!*queued) {
-            glBlitFramebuffer(
-                0,
-                0,
-                target.width,
-                target.height,
-                0,
-                0,
-                target.width,
-                target.height,
-                GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT,
-                GL_NEAREST
-            );
-        }
+    // A failed resolve must reject the chain before horizon or lighting consumers execute.
+    if (!queued) {
+        throw std::runtime_error(queued.error().message);
     }
 
+    // Immediate recording retains the exact original copy or sample-zero resolve.
+    if (!*queued) {
+        glBlitFramebuffer(
+            0,
+            0,
+            target.width,
+            target.height,
+            0,
+            0,
+            target.width,
+            target.height,
+            GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT,
+            GL_NEAREST
+        );
+    }
+}
+
+void Gtao::bind_inputs(const RenderTarget& target) const {
     glDisable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
     glDisable(GL_BLEND);
@@ -221,9 +243,9 @@ bool Gtao::render(
     glBindTexture(GL_TEXTURE_2D, target.normal_texture);
     glActiveTexture(GL_TEXTURE0);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 11, m_ao_buffer);
-    // Restore shared render state even when graph validation or optional pass recording fails.
-    const bool rendered = execute(input, target, apply_to_colour, evaluate_only);
+}
 
+void Gtao::restore_state(const RenderTarget& target) {
     glDisable(GL_BLEND);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_GEQUAL);
@@ -235,8 +257,6 @@ bool Gtao::render(
     glViewport(0, 0, target.width, target.height);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, 0);
-
-    return rendered;
 }
 
 void Gtao::release() {

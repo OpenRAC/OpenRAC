@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -15,6 +16,7 @@
 #include "renderer/frame/surface_chain.h"
 #include "renderer/gl/gl.h"
 #include "tests/check.h"
+#include "tests/gl_trace.h"
 #include "tests/renderer_gl_context.h"
 #if defined(OPENRAC_VULKAN)
 #include "renderer/vulkan/vkgl.h"
@@ -140,6 +142,14 @@ int main(int argc, char**) {
         CHECK(enhanced_rendering_available());
     }
 
+    // Only the Vulkan renderer's calls are pinned: OpenGL names its objects itself.
+    std::optional<test::GlTrace> trace;
+
+    // On Vulkan, record.
+    if (is_vulkan()) {
+        trace.emplace();
+    }
+
     enhanced::Bloom bloom;
 
     check_frame(bloom, 129, 97);
@@ -154,5 +164,12 @@ int main(int argc, char**) {
         CHECK(vkgl::submission_counters().validation_errors == 0);
     }
 #endif
+    // Pinned before the refactor of enhanced/renderer: every GL call above, in order.
+    if (trace) {
+        test::check_trace(*trace, "bloom", "a64bac85284aa223");
+    }
+
     std::puts("Bloom compatibility, resize, alpha and Gaussian spread checks passed");
+
+    return test::result();
 }

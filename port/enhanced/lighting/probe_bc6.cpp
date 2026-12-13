@@ -30,7 +30,7 @@ unsigned get(const Block& b, unsigned at, unsigned n) {
 void put(Block& b, unsigned at, unsigned n, unsigned v) {
     // Write each bit.
     for (unsigned i = 0; i < n; i++) {
-        unsigned mask = 1 << ((at + i) % 8);
+        const unsigned mask = 1 << ((at + i) % 8);
 
         b[(at + i) / 8] =
             static_cast<std::uint8_t>((b[(at + i) / 8] & ~mask) | (((v >> i) & 1) ? mask : 0));
@@ -77,7 +77,8 @@ unsigned endpoint_half(unsigned quantized) {
 // Binary search gives the same nearest endpoint as an exhaustive ten-bit scan, including ties.
 unsigned quant(float value) {
     const auto half = float_to_sf16(std::max(0.f, value));
-    unsigned low = 0, high = 1023;
+    unsigned low = 0;
+    unsigned high = 1023;
 
     // Binary search for the code.
     while (low < high) {
@@ -103,7 +104,8 @@ unsigned quant(float value) {
 
 // A shared palette makes the same interpolation index decode identically in all four blocks.
 Block probe_endpoints(const Tile& input) {
-    Float3 lo = input[0], hi = input[0];
+    Float3 lo = input[0];
+    Float3 hi = input[0];
 
     // Find the range.
     for (auto pixel : input) {

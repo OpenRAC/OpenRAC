@@ -149,7 +149,7 @@ private:
     }
 
     // Returns the coverage cell width, twice the corresponding probe spacing.
-    double cell(unsigned axis) const { return m_settings.spacing[axis] * 2; }
+    [[nodiscard]] double cell(unsigned axis) const { return m_settings.spacing[axis] * 2; }
 
     // Keeps the expansion within supported coarse cells and the original seed's floor band.
     void visit(const Sample& sample) {
@@ -319,7 +319,7 @@ Result<std::vector<CoverageResult>> extend_surface_coverage(
         }
 
         validate_seeds(seeds, settings);
-        CoverageSurfaces surfaces(triangles);
+        const CoverageSurfaces surfaces(triangles);
         std::vector<CoverageResult> results;
 
         results.reserve(seeds.size());

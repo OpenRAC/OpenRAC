@@ -37,7 +37,10 @@
 /* D_001300E8: the user's trap handler (nothing writes it). */
 #define TLBTRAP_USER_HANDLER 0x0012FFE8u
 
+/* tlbtrap: saves EPC and calls the user's handler, if any, with COP0's Status, Cause, EPC and
+ * BadVAddr and the save area (see above). */
 void func_0011D3D4(void) {
+    /* COP0 register numbers: Status 12, Cause 13, EPC 14, BadVAddr 8 (documented). */
     const unsigned int status = func_00118A90(12); /* mfc0 $4, Status */
     const unsigned int cause = func_00118A90(13);  /* mfc0 $5, Cause */
     const unsigned int epc = func_00118A90(14);    /* mfc0 $6, EPC */
@@ -46,6 +49,8 @@ void func_0011D3D4(void) {
 
     GREF(uint32_t, TLBTRAP_SAVED_EPC) = epc;
     handler = GREF(gaddr, TLBTRAP_USER_HANDLER);
+
+    /* No program writes the handler's word (see above), so on the console it stays 0. */
     if (handler != 0) {
         /* The console calls it whatever the word holds (address 0 traps again); the port does not
          * jump to 0. */

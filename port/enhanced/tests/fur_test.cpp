@@ -16,6 +16,7 @@
 #include "renderer/gl/framebuffer.h"
 #include "renderer/gl/gl.h"
 #include "tests/check.h"
+#include "tests/gl_trace.h"
 #include "tests/graph_fixture.h"
 #include "tests/renderer_gl_context.h"
 
@@ -158,6 +159,7 @@ int test_gpu() {
         return test::kSkip;
     }
 
+    const test::GlTrace trace;  // Records the GL calls while it lives.
     auto profile = enhanced::rac1_fur_profile();
     auto level = fixture(profile);
     enhanced::HeroFur fur;
@@ -280,6 +282,8 @@ void main() {result=vec4(v_hero_fur!=0 ? fur_diagnostic(test_uv) : vec3(.25),1);
     enhanced::set_fur_debug_view(enhanced::FurDebug::Off);
     glDeleteVertexArrays(1, &vao);
     enhanced::set_fur_material_settings({});
+    // Pinned before the refactor of enhanced/renderer: every GL call above, in order.
+    test::check_trace(trace, "fur", "759d89b21cdc39b0");
 
     return test::result();
 }

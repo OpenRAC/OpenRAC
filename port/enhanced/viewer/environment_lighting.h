@@ -16,9 +16,13 @@ namespace openrac::lighting {
 class EnvironmentLighting {
 public:
     EnvironmentLighting() = default;
+    // Frees nothing: release() frees the textures while the context is alive.
+    ~EnvironmentLighting() = default;
     // Texture ownership cannot be duplicated; the scene releases it while its context is alive.
     EnvironmentLighting(const EnvironmentLighting&) = delete;
     EnvironmentLighting& operator=(const EnvironmentLighting&) = delete;
+    EnvironmentLighting(EnvironmentLighting&&) = delete;
+    EnvironmentLighting& operator=(EnvironmentLighting&&) = delete;
     // Missing captures are optional; stale/corrupt captures report their rejection.
     void load(
         const std::filesystem::path& directory,
@@ -37,6 +41,12 @@ public:
     void release();
 
 private:
+    // Keeps the layout, debug lines, metadata and previews of the uploaded `asset`, and prepares
+    // the tile selection of its captures.
+    void adopt(const EnvironmentAsset& asset);
+    // Builds the preview shader and the capture instance buffer. False with `error` set when the
+    // shader does not build.
+    bool build_previews(std::string& error);
     // One procedural sphere draw samples each capture directly, without spatial blending.
     bool draw_previews(
         const renderer::FrameInput& input, renderer::RenderState& state, std::string& error

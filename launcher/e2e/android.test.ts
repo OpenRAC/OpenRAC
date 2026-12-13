@@ -7,6 +7,9 @@ import { type Browser, chromium, type Page } from "playwright-core";
 import { createServer, type ViteDevServer } from "vite";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+/** How long a check waits for the page to settle: CI agents run several jobs at once. */
+const settled = { timeout: 10_000 };
+
 let server: ViteDevServer;
 let browser: Browser;
 let page: Page;
@@ -271,17 +274,16 @@ describe("Android launcher", () => {
   it("puts a theme on, with the launcher's gold and the game's light", async () => {
     // Game colours off: the launcher keeps its gold, the game only its light.
     await open("theme=oled&gold&version=rac3/ntsc");
-    // The light eases from one game's to the next (app.css).
-    await page.waitForTimeout(700);
-    const [ink, amber, glow] = await page.evaluate(() => {
-      const s = getComputedStyle(document.documentElement);
+    const colour = (name: string) =>
+      page.evaluate(
+        (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(),
+        name,
+      );
 
-      return ["--ink", "--amber", "--glow"].map((name) => s.getPropertyValue(name).trim());
-    });
-
-    expect(ink).toBe("#000000");
-    expect(amber).toBe("rgb(245, 192, 64)");
-    expect(glow).toBe("rgb(255, 210, 63)");
+    // The light eases from one game's to the next (app.css): waits for its end.
+    await expect.poll(() => colour("--glow"), settled).toBe("rgb(255, 210, 63)");
+    expect(await colour("--ink")).toBe("#000000");
+    expect(await colour("--amber")).toBe("rgb(245, 192, 64)");
   });
 });
 
@@ -325,10 +327,10 @@ describe("A controller", () => {
     await page.locator(".slot.on").focus();
     await page.evaluate(() => (document.documentElement.dataset.input = "pad"));
     await press("down");
-    expect(await shownName()).toContain("Going Commando");
-    expect(await focused()).toMatch(/^Ratchet & Clank: Going Commando:/);
+    await expect.poll(shownName, settled).toContain("Going Commando");
+    await expect.poll(focused, settled).toMatch(/^Ratchet & Clank: Going Commando:/);
     await press("up");
-    expect(await shownName()).not.toContain("Going Commando");
+    await expect.poll(shownName, settled).not.toContain("Going Commando");
     // Y opens its page.
     await press("more");
     await page.locator(".hero .back").waitFor();
@@ -339,14 +341,14 @@ describe("A controller", () => {
       .locator(".slot")
       .nth(1)
       .click({ position: { x: 150, y: 40 } });
-    expect(await shownName()).toContain("Going Commando");
+    await expect.poll(shownName, settled).toContain("Going Commando");
   });
 
   it("turns the wheel on the very first press, with nothing focused yet", async () => {
     await open("built&version=rac1/pal&page=library");
     await page.locator(".slot.on").waitFor();
     await press("down");
-    expect(await shownName()).toContain("Going Commando");
+    await expect.poll(shownName, settled).toContain("Going Commando");
   });
 
   it("stays on the last disc when down is pressed past it", async () => {
@@ -498,20 +500,23 @@ describe("A controller", () => {
       await page.waitForTimeout(60);
     }
 
-    await page.waitForTimeout(1200);
-    const writes = await page.evaluate(
-      () =>
-        (
-          window as unknown as {
-            __openracConfigWrites?: { count: number; last: { lastVersion: string } };
-          }
-        ).__openracConfigWrites,
-    );
-    const shown = await shownName();
+    const writes = () =>
+      page.evaluate(
+        () =>
+          (
+            window as unknown as {
+              __openracConfigWrites?: { count: number; last: { lastVersion: string } };
+            }
+          ).__openracConfigWrites,
+      );
 
-    expect(writes?.count).toBe(1);
-    expect(writes?.last.lastVersion.split("/")[0]).toBe("rac3");
-    expect(shown).toContain("Up Your Arsenal");
+    await expect
+      .poll(async () => (await writes())?.last.lastVersion.split("/")[0], settled)
+      .toBe("rac3");
+    // Time for a second write, which must not come.
+    await page.waitForTimeout(1200);
+    expect((await writes())?.count).toBe(1);
+    expect(await shownName()).toContain("Up Your Arsenal");
   });
 
   it("never takes the controller into the rail", async () => {

@@ -7,6 +7,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <iosfwd>
 #include <map>
 #include <span>
 #include <vector>
@@ -115,6 +116,39 @@ private:
     float rest_height(
         const renderer::EffectVertex&, unsigned surface, std::vector<float>* heights = nullptr
     ) const;
+    // Reads `count` rest triangles from `mesh_file` and files each under the tiles it covers.
+    void read_rest_triangles(std::ifstream& mesh_file, unsigned count);
+    // Reads `template_count` templates from `mesh_file`: each shape and its dense weights.
+    void read_templates(std::ifstream& mesh_file, unsigned template_count);
+    // Claims the next unused plan for a strip of `vertices` on `surface`: a matching plan when
+    // `reuse` finds one built alike (`coarse` or not), else a new or the oldest plan. Returns
+    // whether the topology matched.
+    bool claim_plan(
+        std::uint32_t surface,
+        std::span<const renderer::EffectVertex> vertices,
+        bool reuse,
+        bool coarse
+    );
+    // Snaps each of `rest` to the rest height nearest it, keeping the lookups in `plan` with
+    // `reuse`.
+    void snap_to_rest(
+        Plan& plan, std::vector<renderer::EffectVertex>& rest, std::uint32_t surface, bool reuse
+    );
+    // Builds the triangles of `plan` from the strip `rest`, each with its template; the
+    // one-unit templates when `coarse`.
+    void build_topology(
+        Plan& plan,
+        std::span<const renderer::EffectVertex> rest,
+        std::uint32_t surface,
+        bool reuse,
+        bool coarse
+    );
+    // Adds a coarse source per triangle of `plan`, corners in its template's order.
+    void add_sources(
+        const Plan& plan,
+        std::span<const renderer::EffectVertex> rest,
+        const renderer::EffectUvMotion& motion
+    );
     std::vector<renderer::EffectVertex> m_rest_vertices;  // Rest vertices kept for reuse.
     std::array<unsigned, 4> m_cache_counts{};         // Height lookups/hits, topology builds/hits.
     std::map<std::array<int, 4>, Shape> m_templates;  // Immutable shape-to-resident-range lookup.

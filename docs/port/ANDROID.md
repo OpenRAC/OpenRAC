@@ -329,11 +329,11 @@ renderers. `OPENRAC_FRAME_COST` (`scene`, `submit`, `gpu`, `show`) and the
 the libraries and SDL's Java code into the launcher's Android project, the
 copy of OpenRAC, and the APK (`yarn tauri android build`).
 
-In CI (`.github/workflows/launcher.yml`) Android is a row of the build matrix
-on `ubuntu-latest`, which has the SDK and NDK: `build_android.py --no-apk`,
-then the APK, kept with the other installers and added to the draft release
-on a `launcher-v*` tag. `checks.yml` runs the port's OpenGL ES tests on Mesa
-and the Android launcher pages in a headless browser (`yarn test:android`).
+In CI (`.crow/dev-build-android.yaml`) Android is a build of its own on a
+Linux agent, which installs the pinned SDK and NDK: `build_android.py --no-apk`,
+then the APK, kept with the other installers and added to a stable release
+(`.crow/stable-release.yaml`). The checks run the port's OpenGL ES tests on
+Mesa and the Android launcher pages in a headless browser (`yarn test:android`).
 
 **Signing.** With the repository's `ANDROID_KEYSTORE` secrets the APK has the
 launcher's key; without them a throwaway debug key, so each build installs

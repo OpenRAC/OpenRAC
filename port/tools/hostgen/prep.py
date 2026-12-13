@@ -35,6 +35,8 @@ where it was:
   is written as that address name, outside comments, strings and `#define`
   lines (unalias): the same code for Clang, and the passes here, which know
   game symbols by their address names, see every definition and call.
+
+Not run on its own: hostgen.py prepares each C file with it before Clang reads it.
 """
 
 from __future__ import annotations
@@ -620,6 +622,8 @@ def unalias(text: str, aliases: dict[str, str]) -> str:
 
 
 def prepare(text: str) -> str:
+    """The decompilation's C text with every fix this module makes, in order, for Clang and
+    hostgen."""
     text = vu0_register_operands(rename_va_builtins(own_va_list(name_lvalue_casts(name_wide_casts(name_cast_records(expand_cast_macros(widen_long(split_multiline_strings(blank_file_scope_asm(text))))))))))
     return vu0_register_clobbers(text)
 

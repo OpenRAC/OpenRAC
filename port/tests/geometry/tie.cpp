@@ -9,6 +9,7 @@
 
 #include "assets/geometry/tie.h"
 
+#include <array>
 #include <cstring>
 
 #include "tests/check.h"
@@ -18,8 +19,19 @@ using namespace openrac::assets::rac1;
 
 namespace {
 
+// Returns the bytes of `v`, padding included, to compare two records as memcmp does.
+template <typename T>
+std::array<u8, sizeof(T)> bytes_of(const T& v) {
+    std::array<u8, sizeof(T)> out{};
+
+    std::memcpy(out.data(), &v, sizeof(T));
+    return out;
+}
+
+// Returns whether `f` throws an AssetError.
 template <typename F>
 bool throws(F&& f) {
+    // Only an AssetError counts; anything else is a failure of the test itself.
     try {
         f();
     } catch (const AssetError&) {
@@ -29,12 +41,15 @@ bool throws(F&& f) {
     return false;
 }
 
+// Pads `v` with zeros to a whole number of 16-byte quadwords.
 void pad16(std::vector<u8>& v) {
+    // Zero bytes until the size is a multiple of 16.
     while (v.size() % 16 != 0) {
         v.push_back(0);
     }
 }
 
+// Appends the bytes of `value` to `v`.
 template <typename T>
 void append(std::vector<u8>& v, const T& value) {
     const auto* p = reinterpret_cast<const u8*>(&value);
@@ -64,6 +79,7 @@ std::vector<u8> class_blob(TiePacketHeader ph, const std::vector<u8>& data, std:
     append(b, ph);
     b.insert(b.end(), data.begin(), data.end());
 
+    // 64 normals, the i-th with x = i.
     for (s16 i = 0; i < 64; ++i) {
         append(b, std::array<s16, 4>{i, 0, 0, 0});
     }
@@ -73,27 +89,11 @@ std::vector<u8> class_blob(TiePacketHeader ph, const std::vector<u8>& data, std:
     return b;
 }
 
-// Ad-gif 0 at slot 0, strip A (3 vertices) at 6, ad-gif 1 at 16, strip B (4)
-// at 22. Slots A: 7, 10, 13; B: 23, 26, 29, 32. Four dinky vertices
-// (single-only, marker index 0) and two fat ones (single phase index 0,
-// double phase index 1, which also writes slot 26).
-std::pair<TiePacketHeader, std::vector<u8>> sample() {
-    std::vector<u8> d;
-
-    for (const s32 x : {16, 0, 0, 0}) {
-        append(d, x);  // ad_gif_dest
-    }
-
-    for (const s32 x : {0x50, 0, 0, 0}) {
-        append(d, x);  // ad_gif_src: block 0 -> ad-gif 1, block 1 -> ad-gif 0
-    }
-
-    d.insert(d.end(), {1, 0, 6, 2, 29, 0, 7, 23, 12, 12, 4, 2});  // the unpack header
-    d.insert(d.end(), {3, 0, 6, 0, 4, 0, 22, 0});                 // strips
-    pad16(d);
-    const std::size_t vert_ofs = d.size() / 16;
+// Appends the sample's four dinky and two fat vertices to `d`, padded to a quadword.
+void append_sample_vertices(std::vector<u8>& d) {
     const std::array<u16, 4> dinky_slots = {29, 13, 32, 10};
 
+    // The four dinky vertices, each at its own slot.
     for (std::size_t i = 0; i < 4; ++i) {
         append(
             d, TieDinkyVertex{static_cast<s16>(i), 100, 200, dinky_slots[i], 4096, -4096, 0x1000, 0}
@@ -103,6 +103,31 @@ std::pair<TiePacketHeader, std::vector<u8>> sample() {
     append(d, TieFatVertex{1, 2, 3, 7, 10, 11, 12, 0, 0, 0, 0x1000, 0});
     append(d, TieFatVertex{-1, -2, -3, 23, 20, 21, 22, 0, 0, 0, 0x1000, 26});
     pad16(d);
+}
+
+// Ad-gif 0 at slot 0, strip A (3 vertices) at 6, ad-gif 1 at 16, strip B (4)
+// at 22. Slots A: 7, 10, 13; B: 23, 26, 29, 32. Four dinky vertices
+// (single-only, marker index 0) and two fat ones (single phase index 0,
+// double phase index 1, which also writes slot 26).
+std::pair<TiePacketHeader, std::vector<u8>> sample() {
+    std::vector<u8> d;
+
+    // The destination slot of each of the four ad-gif blocks.
+    for (const s32 x : {16, 0, 0, 0}) {
+        append(d, x);  // ad_gif_dest
+    }
+
+    // The source of each ad-gif block, as a byte offset into the ad-gifs.
+    for (const s32 x : {0x50, 0, 0, 0}) {
+        append(d, x);  // ad_gif_src: block 0 -> ad-gif 1, block 1 -> ad-gif 0
+    }
+
+    d.insert(d.end(), {1, 0, 6, 2, 29, 0, 7, 23, 12, 12, 4, 2});  // the unpack header
+    d.insert(d.end(), {3, 0, 6, 0, 4, 0, 22, 0});                 // strips
+    pad16(d);
+    const std::size_t vert_ofs = d.size() / 16;
+
+    append_sample_vertices(d);
     const std::size_t vert_size = d.size() / 16 - vert_ofs;
     const std::size_t color_ofs = d.size() / 16;
     const std::array<u8, 12> colors = {5, 6, 7, 8, 9, 10, 11, 0xff, 12, 13, 14, 0xff};
@@ -110,6 +135,7 @@ std::pair<TiePacketHeader, std::vector<u8>> sample() {
     d.insert(d.end(), colors.begin(), colors.end());
     pad16(d);
 
+    // The second colour bank, 0x40 brighter, with the 0xff ends kept.
     for (const u8 c : colors) {
         d.push_back(c == 0xff ? c : static_cast<u8>(c + 0x40));
     }
@@ -137,6 +163,7 @@ std::pair<TiePacketHeader, std::vector<u8>> sample() {
     return {ph, d};
 }
 
+// Checks the vertices, colours, draws and triangles the walker gets from the sample packet.
 void walker_follows_vu1_rules() {
     const auto [ph, d] = sample();
     const TieClass tc = parse_tie_class(class_blob(ph, d, 2));
@@ -148,6 +175,7 @@ void walker_follows_vu1_rules() {
     std::vector<std::pair<u16, u16>> slots;
     std::vector<u8> colors;
 
+    // Each vertex's two slots and colour, in the walker's order.
     for (const TieVertex& v : pk.vertices) {
         slots.emplace_back(v.gs_slot, v.gs_slot_2);
         colors.push_back(v.color);
@@ -170,6 +198,7 @@ void walker_follows_vu1_rules() {
     );
 }
 
+// Checks that a strip's winding bit flips the order of each triangle.
 void winding_flips_parity() {
     TiePacket p;
 
@@ -177,6 +206,7 @@ void winding_flips_parity() {
     CHECK((tie_triangles(p) == std::vector<TieTriangle>{{2, 1, 0, 3}, {1, 2, 3, 3}}));
 }
 
+// Checks which dinky vertices write a second slot, and the markers the walker refuses.
 void dinky_double_phase() {
     // 8 dinky, no fat: the single marker at index 0 makes 0..3 single and
     // 4..7 double; the double marker at index 5 (8 - 3).
@@ -187,6 +217,7 @@ void dinky_double_phase() {
     pk.unpack.no_fat = 1;
     pk.colors.assign(8, 0);
 
+    // Eight dinky vertices at slots 40 to 47, their second slots at 100 to 107.
     for (u16 i = 0; i < 8; ++i) {
         TieDinkyVertex v;
 
@@ -198,6 +229,9 @@ void dinky_double_phase() {
     resolve_tie_vertices(pk);
     std::vector<u16> second;
 
+    second.reserve(pk.vertices.size());
+
+    // Each vertex's second slot.
     for (const TieVertex& v : pk.vertices) {
         second.push_back(v.gs_slot_2);
     }
@@ -212,6 +246,7 @@ void dinky_double_phase() {
     resolve_tie_vertices(pk);
     bool none = true;
 
+    // No vertex writes a second slot.
     for (const TieVertex& v : pk.vertices) {
         none = none && v.gs_slot_2 == 0;
     }
@@ -221,6 +256,8 @@ void dinky_double_phase() {
     CHECK(throws([&] { resolve_tie_vertices(pk); }));
 }
 
+// Checks that the walker refuses a strip of unwritten slots, an ad-gif list that never ends, too
+// few shaders and a missing marker.
 void malformed_packets() {
     const auto [ph, d] = sample();
     std::vector<u8> bad = d;
@@ -241,6 +278,7 @@ void malformed_packets() {
     CHECK(throws([&] { parse_tie_class(class_blob(ph, bad, 2)); }));
 }
 
+// Checks an instance's matrix, its colour, and the instances read from a gameplay file.
 void instances() {
     TieInstance inst{};
 
@@ -260,7 +298,7 @@ void instances() {
     gameplay.insert(gameplay.end(), section.begin(), section.end());
     const auto got = parse_tie_instances(gameplay);
 
-    CHECK(got.size() == 1 && std::memcmp(&got[0], &inst, sizeof inst) == 0);
+    CHECK(got.size() == 1 && bytes_of(got[0]) == bytes_of(inst));
 }
 
 // The tests below pin today's behaviour of resolve_tie_vertices and the GS-packet walk before a
@@ -374,6 +412,7 @@ void test_a_double_write_vertex_needs_a_second_slot() {
 // slot past the 0x400-quadword buffer, and an ad-gif block left after the last strip.
 void test_the_gs_walk_refuses_misplaced_blocks_and_slots() {
     const auto [ph, d] = sample();
+    // Returns whether the class with `value` written at `at` of the packet data is refused.
     auto refused = [&](std::size_t at, auto value, TiePacketHeader header) {
         std::vector<u8> bad = d;
         std::memcpy(bad.data() + at, &value, sizeof(value));
@@ -388,6 +427,7 @@ void test_the_gs_walk_refuses_misplaced_blocks_and_slots() {
 
 }  // namespace
 
+// Runs each group of checks.
 int main() {
     walker_follows_vu1_rules();
     winding_flips_parity();

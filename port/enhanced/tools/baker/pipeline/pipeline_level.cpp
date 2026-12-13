@@ -53,7 +53,7 @@ void pack_level_assets(const std::filesystem::path& work, BakeThreadPool& pool) 
 
     const auto pack_grid = [&](const std::filesystem::path& path) {
         // Large assets keep a single source and frame allocation per level controller.
-        constexpr std::size_t kParallelAssetLimit = 8 * 1024 * 1024;
+        constexpr auto kParallelAssetLimit = static_cast<std::size_t>(8 * 1024 * 1024);
 
         // Large assets are packed on their own; small ones in the pool.
         if (std::filesystem::file_size(path) > kParallelAssetLimit) {
@@ -189,10 +189,15 @@ void empty_result(
     );
 }
 
+// Where a level reports: the coordinator's events and the level's id.
+struct LevelEvents {
+    Events& events;  // The coordinator's event stream.
+    unsigned id;     // The level's id in it.
+};
+
 // Records a controller failure without publishing its partial lighting or stopping other levels.
 void report_failure(
-    Events& events,
-    unsigned id,
+    LevelEvents report,
     const std::string& name,
     const std::exception& error,
     const std::filesystem::path& log,
@@ -200,8 +205,8 @@ void report_failure(
 ) {
     const auto detail = coordinator_string(error.what());
 
-    events.line(
-        id,
+    report.events.line(
+        report.id,
         "openrac-bake-error: {\"version\":1,\"code\":\"native\",\"title\":\"Lighting "
         "preparation failed\",\"detail\":"
             + detail
@@ -210,13 +215,114 @@ void report_failure(
               "retry.\",\"level\":"
             + coordinator_string(name) + ",\"log\":" + coordinator_string(log.string()) + '}'
     );
-    events.finish(
-        id,
+    report.events.finish(
+        report.id,
         parsed(
             "{\"level\":" + coordinator_string(name) + ",\"verified\":false,\"elapsed_seconds\":"
             + std::to_string(elapsed_seconds) + ",\"error\":" + detail + '}'
         )
     );
+}
+
+// Records a verified level `label` after `elapsed_seconds`; `kept` is true when its cache was
+// kept.
+void report_verified(
+    LevelEvents report, const std::string& label, bool kept, double elapsed_seconds
+) {
+    report.events.finish(
+        report.id,
+        parsed(
+            "{\"level\":" + coordinator_string(label)
+            + ",\"verified\":true,\"kept\":" + (kept ? "true" : "false")
+            + ",\"elapsed_seconds\":" + std::to_string(elapsed_seconds) + '}'
+        )
+    );
+}
+
+// Checks every packed file of the mod folder `overrides` has its prepared lighting inputs.
+void require_prepared_inputs(const std::filesystem::path& overrides) {
+    // A raw stack must be decoded by the editor before using its gameplay or geometry.
+    for (const auto& file : std::filesystem::directory_iterator(overrides)) {
+        const auto filename = file.path().filename().string();
+
+        // Packed gameplay needs prepared gameplay.
+        if (filename.starts_with("gameplay_") && file.path().extension() == ".wad"
+            && !std::filesystem::is_regular_file(overrides / "bake-inputs/gameplay.bin")) {
+            throw std::runtime_error("packed gameplay has no prepared lighting inputs");
+        }
+
+        // Packed geometry needs prepared collision.
+        if ((filename.starts_with("core_") || filename.starts_with("data_")
+             || filename.starts_with("index_"))
+            && file.path().extension() == ".bin"
+            && !std::filesystem::is_regular_file(overrides / "bake-inputs/collision.glb")) {
+            throw std::runtime_error("packed collision has no prepared lighting inputs");
+        }
+    }
+}
+
+// The cache folder of a level: the output folder, or for the mod folder `overrides`, its variant
+// folder inside it, made when missing.
+std::filesystem::path level_cache(const Options& options, const std::filesystem::path& overrides) {
+    auto cache = options.output;
+
+    // Overrides must have prepared inputs for their packed files.
+    if (!overrides.empty()) {
+        require_prepared_inputs(overrides);
+        cache /= std::filesystem::path("variants") / probe_variant_key(overrides);
+
+        // The variant cache must stay inside its own path.
+        if (std::filesystem::weakly_canonical(cache) != cache) {
+            throw std::runtime_error("lighting variant cache redirects outside its own path");
+        }
+
+        std::filesystem::create_directories(cache);
+    }
+
+    return cache;
+}
+
+// Runs the native batch of `level` into `work`, its output going to the level's events. Returns
+// the batch's status.
+int bake_work(
+    LevelEvents report,
+    const LevelBakeExecution& execution,
+    const std::filesystem::path& level,
+    const std::filesystem::path& work
+) {
+    // Close all per-level streams before Windows directory publication.
+    Output buffer(report.events, report.id, work);
+    std::ostream output(&buffer);
+
+    output.exceptions(std::ios::badbit | std::ios::failbit);
+    const int status = bake(execution, level, work, output);
+
+    buffer.finish();
+
+    return status;
+}
+
+// Finishes the staged `work` after the batch's `status`: a sky-only level gets its empty result,
+// others have their assets packed when asked. Throws when the batch failed.
+void finish_work(
+    LevelEvents report,
+    const LevelBakeExecution& execution,
+    const std::filesystem::path& level,
+    const std::filesystem::path& work,
+    int status
+) {
+    // Failed native verification leaves work staged and never publishes its result.
+    if (status != 0 && status != 3) {
+        throw std::runtime_error("native level bake failed; partial grids and batch.log retained");
+    }
+
+    // Sky-only levels still need a verified empty result for cache reuse.
+    if (status == 3) {
+        empty_result(execution.options, level, work);
+    } else if (execution.options.lz4_assets) {
+        report.events.line(report.id, "Bake stage: Compress exported assets");
+        pack_level_assets(work, execution.pool);
+    }
 }
 }  // namespace
 
@@ -230,43 +336,12 @@ void run_level(
         return std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
     };
     const auto name = level.path.filename().string();
-    auto cache = options.output;
+    const LevelEvents report{events, id};
 
     // A level failure must preserve installed lighting and release admission for other levels.
     try {
         const auto overrides = level_overrides(options, level.path);
-
-        // Overrides must have prepared inputs for their packed files.
-        if (!overrides.empty()) {
-            // A raw stack must be decoded by the editor before using its gameplay or geometry.
-            for (const auto& file : std::filesystem::directory_iterator(overrides)) {
-                const auto filename = file.path().filename().string();
-
-                // Packed gameplay needs prepared gameplay.
-                if (filename.starts_with("gameplay_") && file.path().extension() == ".wad"
-                    && !std::filesystem::is_regular_file(overrides / "bake-inputs/gameplay.bin")) {
-                    throw std::runtime_error("packed gameplay has no prepared lighting inputs");
-                }
-
-                // Packed geometry needs prepared collision.
-                if ((filename.starts_with("core_") || filename.starts_with("data_")
-                     || filename.starts_with("index_"))
-                    && file.path().extension() == ".bin"
-                    && !std::filesystem::is_regular_file(overrides / "bake-inputs/collision.glb")) {
-                    throw std::runtime_error("packed collision has no prepared lighting inputs");
-                }
-            }
-
-            cache /= std::filesystem::path("variants") / probe_variant_key(overrides);
-
-            // The variant cache must stay inside its own path.
-            if (std::filesystem::weakly_canonical(cache) != cache) {
-                throw std::runtime_error("lighting variant cache redirects outside its own path");
-            }
-
-            std::filesystem::create_directories(cache);
-        }
-
+        const auto cache = level_cache(options, overrides);
         const auto final = cache / name;
 
         events.line(id, "Bake stage: Prepare sources");
@@ -277,45 +352,18 @@ void run_level(
 
         // Only a complete matching cache can bypass native transport verification.
         if (options.update && current(final, identity)) {
-            events.finish(
-                id,
-                parsed(
-                    "{\"level\":" + coordinator_string(level.label)
-                    + ",\"verified\":true,\"kept\":true,\"elapsed_seconds\":"
-                    + std::to_string(elapsed()) + '}'
-                )
-            );
+            report_verified(report, level.label, true, elapsed());
             return;
         }
 
         const auto work = cache / ('.' + name + ".partial");
 
         prepare_work(cache, work, identity);
-        int status = 1;
+        const LevelBakeExecution execution{options, pool, sources};
 
-        // Close all per-level streams before Windows directory publication.
-        {
-            Output buffer(events, id, work);
-            std::ostream output(&buffer);
-            output.exceptions(std::ios::badbit | std::ios::failbit);
-            status = bake({options, pool, sources}, level.path, work, output);
-            buffer.finish();
-        }
-
-        // Failed native verification leaves work staged and never publishes its result.
-        if (status != 0 && status != 3) {
-            throw std::runtime_error(
-                "native level bake failed; partial grids and batch.log retained"
-            );
-        }
-
-        // Sky-only levels still need a verified empty result for cache reuse.
-        if (status == 3) {
-            empty_result(options, level.path, work);
-        } else if (options.lz4_assets) {
-            events.line(id, "Bake stage: Compress exported assets");
-            pack_level_assets(work, pool);
-        }
+        finish_work(
+            report, execution, level.path, work, bake_work(report, execution, level.path, work)
+        );
 
         // Generated interiors may refresh source identity; commit only the final prepared snapshot.
         if (!overrides.empty() && cache.filename() != probe_variant_key(overrides)) {
@@ -325,18 +373,9 @@ void run_level(
         save(work / "openrac-bake.json", stamp(options, level.path, sources.verified));
         publish(work, final);
         std::filesystem::remove(final / "openrac-bake.partial.json");
-        events.finish(
-            id,
-            parsed(
-                "{\"level\":" + coordinator_string(level.label)
-                + ",\"verified\":true,\"kept\":false,\"elapsed_seconds\":"
-                + std::to_string(elapsed()) + '}'
-            )
-        );
+        report_verified(report, level.label, false, elapsed());
     } catch (const std::exception& error) {
-        report_failure(
-            events, id, level.label, error, options.output / "probe-bake.log", elapsed()
-        );
+        report_failure(report, level.label, error, options.output / "probe-bake.log", elapsed());
     }
 }
 }  // namespace openrac::lighting::pipeline
