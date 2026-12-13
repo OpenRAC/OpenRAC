@@ -123,9 +123,7 @@ std::array<float, 4> moby_sphere(std::span<const std::uint8_t> ram, std::uint32_
     return sphere;
 }
 
-std::optional<host::LiveMoby> read_live_moby(
-    std::span<const std::uint8_t> ram, std::uint32_t m
-) {
+std::optional<host::LiveMoby> read_live_moby(std::span<const std::uint8_t> ram, std::uint32_t m) {
     if (m == 0 || m + 0x100u > ram.size()) {
         return std::nullopt;
     }

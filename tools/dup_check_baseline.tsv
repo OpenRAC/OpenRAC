@@ -1032,6 +1032,9 @@ port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	90b8551b38d4cd84a8c
 port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	97fe803cd757054f4737c957
 port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	b37b74f65b1436368873fa97
 port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	f7f2db487fa7f337bd192a6e
+port/game/rac1/game_state.cpp	port/game/rac4-ntsc/profile.cpp	104e62a356246d0dc8024ba8	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac1/game_state.cpp	port/game/rac4-ntsc/profile.cpp	97fe803cd757054f4737c957	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac1/game_state.cpp	port/game/rac4-ntsc/profile.cpp	f8dcfc2390f230d51b0c2d0f	each game's profile reads its own moby records; one shared reader is P3-02's
 port/game/rac1/game_state.cpp	port/renderer/textures/texture.cpp	9bc1a4f4aad9b131f84bcb16
 port/game/rac1/game_state.cpp	port/renderer/textures/texture.cpp	b7709ef3d92408ba4f7abf9b
 port/game/rac1/gameplay_lighting.h	port/media/mpeg2.cpp	66646bacc234bf6d7b8231ee
@@ -1095,6 +1098,7 @@ port/game/rac1/keyboard_mouse/discs.h	port/game/rac1/keyboard_mouse/discs.h	ec2b
 port/game/rac1/keyboard_mouse/keyboard_mouse.cpp	port/game/rac2/keyboard_mouse/keyboard_mouse.cpp	b5c692d5809258c7d0affbb0	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/rac1/shrub_proc.cpp	port/game/rac2/profile.cpp	f8a31fb388f01902a1cd109e
 port/game/rac1/shrub_proc.cpp	port/game/rac3-pal/profile.cpp	36e5b7e6872b2ba5d728ade2
+port/game/rac1/shrub_proc.cpp	port/game/rac4-ntsc/profile.cpp	36e5b7e6872b2ba5d728ade2	each game's profile reads its own moby records; one shared reader is P3-02's
 port/game/rac2-ntsc/hand/core_misc.c	port/game/rac2-ntsc2/hand/core_misc.c	b79c1244cebb58995a0af4d9
 port/game/rac2-ntsc/hand/core_misc.c	port/game/rac2-pal/hand/core_misc.c	8b6839830168151d93b1380a
 port/game/rac2-ntsc/hand/core_misc.c	port/game/rac2-pal/hand/core_misc.c	a31bd37731040d4ef7643c8a
@@ -1415,6 +1419,11 @@ port/game/rac2/host/picture.c	port/game/rac3-pal/host/picture.c	235d008e118b6e3f
 port/game/rac2/host/picture.c	port/game/rac3-pal/host/picture.c	282427b5ed8f7bd34c973f5b
 port/game/rac2/host/picture.c	port/game/rac3-pal/host/picture.c	321e5cc93db98147483b4048
 port/game/rac2/host/picture.c	port/game/rac3-pal/host/picture.c	6215ad81582d84ff8a83b324
+port/game/rac2/host/picture.c	port/game/rac4-ntsc/host/picture.c	235d008e118b6e3fb85ef79e	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
+port/game/rac2/host/picture.c	port/game/rac4-ntsc/host/picture.c	282427b5ed8f7bd34c973f5b	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
+port/game/rac2/host/picture.c	port/game/rac4-ntsc/host/picture.c	6215ad81582d84ff8a83b324	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
+port/game/rac2/host/picture.c	port/game/rac4-ntsc/host/picture.c	dac41a681169782d68bb60be	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
+port/game/rac2/host/picture.c	port/game/rac4-ntsc/host/picture.c	f4f523d05826fd1b08efde3a	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
 port/game/rac2/host/play.c	port/game/rac2/host/play.c	b94f53939cf2ccfa69992e6b
 port/game/rac2/host/play.c	port/game/rac2/host/play.c	f1364492ff44d9533fc41c2f
 port/game/rac2/host/play.c	port/game/rac3-pal/host/play.c	02c8acb51bce39b797f23220
@@ -1450,6 +1459,13 @@ port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	9b44ebbfe8f3ed3d746352
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	9b8b2bf0dfb0796b4212c771
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	ba6148b90e2f08bbb23ec1a7
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	e5b58e56cf9f0573c5fd2a0b	each game's profile reads its own memory the same way; merging the games' profiles is P3-02's (22.5); a hash moved by the split of read_live_moby and read_game_state
+port/game/rac2/profile.cpp	port/game/rac4-ntsc/profile.cpp	055012fe00ad96cae7e7c786	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac2/profile.cpp	port/game/rac4-ntsc/profile.cpp	72d4dbc913f5bd588664b4ce	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac2/profile.cpp	port/game/rac4-ntsc/profile.cpp	75c9c573a71aec7b9ed0f716	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac2/profile.cpp	port/game/rac4-ntsc/profile.cpp	8ffbf0b6c661ae7e36490f60	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac2/profile.cpp	port/game/rac4-ntsc/profile.cpp	97fe803cd757054f4737c957	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac2/profile.cpp	port/game/rac4-ntsc/profile.cpp	9b44ebbfe8f3ed3d746352f4	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac2/profile.cpp	port/game/rac4-ntsc/profile.cpp	f801bb8f244bff69745889fd	each game's profile reads its own moby records; one shared reader is P3-02's
 port/game/rac2/profile.cpp	port/renderer/textures/texture.cpp	a1b3cb8e6ae312b05055b9f5
 port/game/rac3-pal/host/effect_state.c	port/game/rac3-pal/host/effect_state.c	1bf3c29856a6a16f4b45257f
 port/game/rac3-pal/host/hud.c	port/game/rac3-pal/host/ui2d.c	3068855639a15beda0def3bd
@@ -1459,6 +1475,10 @@ port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	48c34c0145370e
 port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	76d8e789a0dbf979ebec1e35
 port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	82873bbb1bcc5ff0ac0414fb
 port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	fb4e3170efec19d17e237d65
+port/game/rac3-pal/host/movie.c	port/game/rac4-ntsc/host/picture.c	48c34c0145370e9693e8edb1	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
+port/game/rac3-pal/host/movie.c	port/game/rac4-ntsc/host/picture.c	76d8e789a0dbf979ebec1e35	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
+port/game/rac3-pal/host/movie.c	port/game/rac4-ntsc/host/picture.c	8eb53905fd7acf9bf5e9a5e9	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
+port/game/rac3-pal/host/movie.c	port/game/rac4-ntsc/host/picture.c	fb4e3170efec19d17e237d65	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
 port/game/rac3-pal/host/mp_net.c	port/game/rac3-pal/host/mp_net.c	5c1ba22ffc83106f9e7fcbea
 port/game/rac3-pal/host/mp_wide.c	port/renderer/textures/texture.cpp	153a229f146827934a15629e
 port/game/rac3-pal/host/mp_wide.c	port/renderer/textures/texture.cpp	f4cd3941701856bc76fdc133
@@ -1471,6 +1491,9 @@ port/game/rac3-pal/host/pad.c	port/game/rac4-ntsc/host/pad.c	d2a32ce85e2cfea1693
 port/game/rac3-pal/host/pad.c	port/game/rac4-ntsc/host/pad.c	e1ad719ca3ca84eb111f2771
 port/game/rac3-pal/host/pad.c	port/game/rac4-ntsc/host/pad.c	f271fa0b673ec2ff9a8780fc
 port/game/rac3-pal/host/picture.c	port/game/rac3-pal/host/ui2d.c	c594e04588d76066309ba629
+port/game/rac3-pal/host/picture.c	port/game/rac4-ntsc/host/picture.c	3cefd258483ff3a30d68bfd1	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
+port/game/rac3-pal/host/picture.c	port/game/rac4-ntsc/host/picture.c	dac41a681169782d68bb60be	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
+port/game/rac3-pal/host/picture.c	port/game/rac4-ntsc/host/picture.c	ed5c2e1d34e7c4d0e42451d3	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
 port/game/rac3-pal/host/program.c	sdk/include/openrac/games/rac1_save.h	bd4076bf188aa6f401f0ae28
 port/game/rac3-pal/host/program.c	sdk/include/openrac/games/rac1_save.h	eae625835f2041f78dc94232
 port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	011e68e308d495fb1b775d98
@@ -1490,6 +1513,15 @@ port/game/rac3-pal/profile.cpp	port/game/rac3-pal/profile.cpp	6d73a7f93fb3bb9f68
 port/game/rac3-pal/profile.cpp	port/game/rac3-pal/profile.cpp	7a5ca1890c8c818fe63973a5
 port/game/rac3-pal/profile.cpp	port/game/rac3-pal/profile.cpp	8307de7c6e59f508ada36cd3
 port/game/rac3-pal/profile.cpp	port/game/rac3-pal/profile.cpp	e3d19aa215c3cda17eb28c30
+port/game/rac3-pal/profile.cpp	port/game/rac4-ntsc/profile.cpp	104e62a356246d0dc8024ba8	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac3-pal/profile.cpp	port/game/rac4-ntsc/profile.cpp	2e032811eab94fc50838841d	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac3-pal/profile.cpp	port/game/rac4-ntsc/profile.cpp	3f5f279228511fdf1e72950d	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac3-pal/profile.cpp	port/game/rac4-ntsc/profile.cpp	6907f7e1ae61a9fb125cc6ae	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac3-pal/profile.cpp	port/game/rac4-ntsc/profile.cpp	6f7b0a77b03c2d670952265e	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac3-pal/profile.cpp	port/game/rac4-ntsc/profile.cpp	73d696815cd20e14c8e9fe3b	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac3-pal/profile.cpp	port/game/rac4-ntsc/profile.cpp	914120af0038ac45a33ba4b4	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac3-pal/profile.cpp	port/game/rac4-ntsc/profile.cpp	b73aae8d958ea4a7df27f967	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac3-pal/profile.cpp	port/game/rac4-ntsc/profile.cpp	c6b3bd9980d8a61e3c62ffda	each game's profile reads its own moby records; one shared reader is P3-02's
 port/materials/schema.cpp	port/materials/schema.cpp	13c537bc99d6652846a9ad3c
 port/materials/schema.cpp	port/materials/schema.cpp	313cebcbd74280ea92d93cdc
 port/materials/schema.cpp	port/materials/schema.cpp	47495d03283c73541302dcd4
