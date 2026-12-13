@@ -627,9 +627,41 @@ class RetailCode:
                 if t is None or t & 3 or not start <= t < end:
                     break
                 targets.append(t)
+            # A switch whose cases the catalogue cut off as a function of their own (Deadlocked's
+            # func_L00_006845A0, the planet's index for Planet Select: its cases from 0x006845F0
+            # are "func_L00_006845F0", so its table read stopped at entry 2 and Torval's case went
+            # out as a return, the level load built from garbage). The bound the code checks its
+            # index against before the jump (sltiu) says how many entries the table has: those
+            # are its cases too, when each is code of this part after the function's entry.
+            for t in self._bounded_table(home, part, start, jr, table):
+                if t not in targets:
+                    targets.append(t)
             if targets:
                 block.tables[self._table_name(home, table)] = targets
         self._blocks[(home, start)] = block
+
+    def _bounded_table(self, home: int, part: Part, start: int, jr: int, table: int) -> list[int]:
+        """A jump table's entries by the bound its index is checked against: the nearest sltiu
+        before the jr (a switch's `sltiu $v0, $index, N; beqz $v0, default`), N words, each an
+        aligned address in this part's code from the function's entry on, at most 32 KiB past it.
+        Anything else (no sltiu close by, a word that is not such an address) gives none."""
+        bound = None
+        for a in range(jr - 4, max(start, jr - 4 * 24) - 4, -4):
+            if not part.holds(a):
+                break
+            w = part.word(a)
+            if w >> 26 == 0x0B:                               # sltiu
+                bound = w & 0xFFFF
+                break
+        if not bound or bound > 1024:
+            return []
+        out = []
+        for k in range(bound):
+            t = self.retail.word(home, table + 4 * k)
+            if t is None or t & 3 or not part.holds(t) or not start <= t < start + 0x8000:
+                return []
+            out.append(t)
+        return out
 
     def _table_name(self, home: int, address: int) -> str:
         return f"jtbl_L{home:02d}_{address:08X}" if home >= 0 and address >= self.low else f"jtbl_{address:08X}"

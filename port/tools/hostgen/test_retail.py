@@ -119,6 +119,19 @@ class Pairs(unittest.TestCase):
         block = code.get((-1, 0x00100000))[1]
         self.assertEqual(list(block.tables.values()), [table])
 
+    def test_jump_table_cases_past_a_catalogue_start_by_the_bound(self):
+        # The catalogue starts a function at case1 (Deadlocked's func_L00_006845F0 inside
+        # func_L00_006845A0's switch): the table's entries after it are still the switch's
+        # cases, by the sltiu bound of 3, and no word past the bound is one.
+        text = assembler.assemble("func_00100000", 0x00100000, JUMP_TABLE, SYMBOLS)
+        labels = assembler.label_addresses(0x00100000, JUMP_TABLE)
+        words = words_of(text)
+        table = [labels["case0"], labels["case1"], labels["case2"]]
+        r = program({0x00100000: words, 0x00300000: table + [labels["other"], 41]})
+        code = self.code(r, {0x00100000: "func_00100000", labels["case1"]: "func_case1"})
+        block = code.get((-1, 0x00100000))[1]
+        self.assertEqual(list(block.tables.values()), [table])
+
     def test_pairs_read_at_once_are_those_read_as_the_code_is_asked_for(self):
         text = assembler.assemble("func_00100000", 0x00100000, JUMP_TABLE, SYMBOLS)
         labels = assembler.label_addresses(0x00100000, JUMP_TABLE)
