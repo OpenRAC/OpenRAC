@@ -16,26 +16,22 @@ else()
 endif()
 option(OPENRAC_SHADER_OPTIMIZE "Run the SPIR-V performance passes on Vulkan shaders" ${shader_optimize_default})
 
-# The *shader* sources of every folder of port/ but the build trees (build*/) and tests/, which the
-# list leaves out below anyway: a glob of port/ itself walks the build tree's thousands of files on
-# every build and sees the shader sources the build writes, so the first build after configuring
-# would configure again.
-file(GLOB shader_top LIST_DIRECTORIES true CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/*")
-set(shader_named "")
-foreach(entry IN LISTS shader_top)
-  get_filename_component(entry_name "${entry}" NAME)
-  if(IS_DIRECTORY "${entry}" AND NOT entry_name MATCHES "^(build|tests$)")
-    list(APPEND shader_named "${entry}/*shader*.h" "${entry}/*shader*.cpp")
+# The *shader* files of every folder but build/ and tests/. A glob over the whole port also walks
+# the build folders and finds the headers written below, so each new build configured twice.
+file(GLOB shader_roots LIST_DIRECTORIES true "${PROJECT_SOURCE_DIR}/*")
+list(FILTER shader_roots EXCLUDE REGEX "/(build|tests)$")
+set(shader_patterns "")
+foreach(root IN LISTS shader_roots)
+  if(IS_DIRECTORY "${root}")
+    list(APPEND shader_patterns "${root}/*shader*.h" "${root}/*shader*.cpp")
   endif()
 endforeach()
-file(GLOB shader_inputs CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/*shader*.h" "${PROJECT_SOURCE_DIR}/*shader*.cpp")
-file(GLOB_RECURSE shader_recursive CONFIGURE_DEPENDS
+file(GLOB_RECURSE shader_inputs CONFIGURE_DEPENDS
   "${PROJECT_SOURCE_DIR}/renderer/*.vert" "${PROJECT_SOURCE_DIR}/renderer/*.frag"
   "${PROJECT_SOURCE_DIR}/renderer/*.comp" "${PROJECT_SOURCE_DIR}/renderer/*.glsl"
   "${PROJECT_SOURCE_DIR}/enhanced/*.vert" "${PROJECT_SOURCE_DIR}/enhanced/*.frag"
   "${PROJECT_SOURCE_DIR}/enhanced/*.comp" "${PROJECT_SOURCE_DIR}/enhanced/*.glsl"
-  ${shader_named})
-list(APPEND shader_inputs ${shader_recursive})
+  ${shader_patterns})
 file(GLOB_RECURSE shader_assembly_inputs CONFIGURE_DEPENDS
   "${PROJECT_SOURCE_DIR}/renderer/*.cpp" "${PROJECT_SOURCE_DIR}/renderer/*.h" "${PROJECT_SOURCE_DIR}/renderer/*.inc"
   "${PROJECT_SOURCE_DIR}/scene/*.cpp" "${PROJECT_SOURCE_DIR}/scene/*.h"
@@ -170,6 +166,11 @@ if(OPENRAC_SHADER_PACKAGE)
     set(compiler_dependency "${compiler}")
   elseif(shader_needs_host_compiler)
     include(ExternalProject)
+    # The host's compiler on PATH first: the target's toolchain (the NDK's Clang) has no host
+    # C library of its own.
+    set(path_only NO_CMAKE_PATH NO_CMAKE_ENVIRONMENT_PATH NO_CMAKE_SYSTEM_PATH NO_CMAKE_FIND_ROOT_PATH)
+    find_program(shader_host_cc NAMES clang cc gcc ${path_only})
+    find_program(shader_host_cxx NAMES clang++ c++ g++ ${path_only})
     find_program(shader_host_cc NAMES clang cc gcc NO_CMAKE_FIND_ROOT_PATH REQUIRED)
     find_program(shader_host_cxx NAMES clang++ c++ g++ NO_CMAKE_FIND_ROOT_PATH REQUIRED)
     set(host_dir "${CMAKE_CURRENT_BINARY_DIR}/shader-compiler-host")
@@ -188,6 +189,12 @@ if(OPENRAC_SHADER_PACKAGE)
       # The tool opens no window: a Linux host without X11 or Wayland headers (the Android
       # build's runner) still configures SDL, which otherwise stops there.
       list(APPEND host_args "-DSDL_UNIX_CONSOLE_BUILD:BOOL=ON")
+      # Its C++ runtime built in: a compiler newer than the system (pixi's) would otherwise
+      # leave the tool asking for a libstdc++ the system lacks.
+      if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+        list(APPEND host_args
+          "-DCMAKE_EXE_LINKER_FLAGS:STRING=$ENV{LDFLAGS} -static-libstdc++ -static-libgcc")
+      endif()
     endif()
     # Reuse the parent's pinned dependency sources, with independent native build files.
     get_cmake_property(shader_variables VARIABLES)

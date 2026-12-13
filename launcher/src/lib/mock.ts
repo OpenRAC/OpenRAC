@@ -3332,6 +3332,7 @@ export async function mockCall(
     case "app_info":
       return delay<AppInfo>({
         version: `${packageFile.version}-preview`,
+        commit: null,
         platform,
         configFile: "~/.config/dev.openrac.launcher/launcher.json",
         // ?standalone shows an installed launcher's pages: no checkout, nothing to find.
@@ -4625,6 +4626,7 @@ export function mockUpdate(
 
   return {
     version,
+    commit: "",
     tag: `v${version}`,
     url: "https://github.com/OpenRAC/OpenRAC/releases",
     name: `OpenRAC Launcher v${version}`,

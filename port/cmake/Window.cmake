@@ -75,6 +75,7 @@ add_library(openrac_platform STATIC
   platform/pump.cpp
   platform/rumble.cpp
   platform/shortcut_keys.cpp
+  platform/stuck_keys.cpp
   platform/show_folder.cpp
   platform/touch_actions.cpp
   platform/touch_pad.cpp
@@ -89,6 +90,8 @@ openrac_warnings(openrac_platform)
 openrac_add_test(bindings SOURCES tests/bindings_test.cpp INCLUDES . LIBS openrac_platform)
 # A shortcut's keys as the controls file writes them (platform/shortcut_keys.h).
 openrac_add_test(shortcut_keys SOURCES tests/shortcut_keys_test.cpp INCLUDES . LIBS openrac_platform)
+# Modifiers SDL holds after an Alt+Tab swallowed their key-up (platform/stuck_keys.h).
+openrac_add_test(stuck_keys SOURCES tests/stuck_keys_test.cpp INCLUDES . LIBS openrac_platform)
 # What the desktop is given to open a folder (platform/show_folder.h).
 openrac_add_test(show_folder SOURCES tests/show_folder_test.cpp INCLUDES . LIBS openrac_platform)
 # The controls files and the store that layers them (platform/controls_file.h,

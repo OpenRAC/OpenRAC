@@ -5236,6 +5236,29 @@ class FromAssembly(unittest.TestCase):
         self.assertEqual(out, ["0.000", "0.000", "0.000", "1.000", "1.000", "2.000", "0.000", "0.000",
                                "4660", "259", "0.000", "0.000", "0.000", "1.000", "1.000", "4660"])
 
+    def test_qmtc2_zero_clears_every_lane(self):
+        # qmtc2 $zero, vf5 clears all four lanes. The port emitted `openrac_ee_f(0 >> 32)` for y and w (the literal 0 is an
+        # int, shifted by its whole width: undefined in C, so clang kept the old y and w). The Catacrom and Torval bikes
+        # sum their hover probes into a vf5 cleared this way and started from the (0, 1, 0) an earlier user left there.
+        out = self.run_asm("""
+            extern float D_00300000[4];
+            INCLUDE_ASM("asm", func_00100000);
+            extern void func_00100000(float *v);
+            int test_main(void) {
+                int i;
+                D_00300000[0] = 1.0f; D_00300000[1] = 2.0f; D_00300000[2] = 3.0f; D_00300000[3] = 4.0f;
+                func_00100000(D_00300000);
+                for (i = 0; i < 4; i++) test_print(D_00300000[i]);
+                return 0;
+            }
+        """, {"func_00100000": (0x00100000, """
+                lqc2 $vf5, 0($4)       # (1, 2, 3, 4)
+                qmtc2 $0, $vf5         # all four lanes to 0
+                jr $31
+                sqc2 $vf5, 0($4)
+            """)}, symbols={})
+        self.assertEqual(out, ["0.000", "0.000", "0.000", "0.000"])
+
     def test_vu0_flags_and_clipping(self):
         # MAC and STATUS after a macro subtraction, read with CFC2 as the collision code does; the
         # clip flag of two VCLIPw; the invalid flag of 0 / 0 (item 9).

@@ -21,6 +21,7 @@ Used by `tools/`, `port/tools` (hostgen, versionmap, regress), the probe tools, 
 | `proc` | every `git` call in `tools/` (`permuter` fetching decomp-permuter included); `build_android`'s and `bundle_standalone`'s commands |
 | `iso9660` | `openrac`, `extractor`; the editor's `disc` and `wads` (which keep their own stricter checks) |
 | `background` | `build_port` (below-normal priority, Ninja's job count); the probe tools' `bake_all`; the editor's `extract` |
+| `resources` | the port's CMake (`port/cmake/BuildMemory.cmake`: job pools), hostgen (worker count) |
 
 Two places in `tools/` keep their own code on purpose. `fcheck_level_build.py` runs copied alone
 inside rac1-decomp's container, from rac1-decomp's root, where neither OpenRAC nor this package is.
@@ -37,6 +38,7 @@ inside rac1-decomp's container, from rac1-decomp's root, where neither OpenRAC n
 | `digest` | `sha1(path)`, `sha256(path)`, `file_digest(path, algorithm)`: hex digests read in 1 MiB blocks |
 | `files` | `link_or_copy(source, dest, keep_metadata=True)`, `copy_tree(source, dest, keep)`, `rename(source, dest)`, `replace(source, dest)` |
 | `proc` | `run(cmd, cwd, env, echo, check, capture)`, `git(repo, *args, check, binary)`: no shell, ever |
+| `resources` | `memory_mb()`, `cpu_count()`: what this process may use (container limits included); `plan()`: hostgen runs, compiles, links and ThinLTO threads that fit; `hostgen_workers(share, reserve_mb)` |
 | `iso9660` | `boot_serial(image)`, `parse_boot2(text)`, `files(image)`, `read(image, path)`, `find(f, path)`, `walk`, `records`, `root_directory`, `IsoError` |
 | `background` | `lower_priority()`: this process and what it starts below normal, unless `OPENRAC_PRIORITY=normal`; `cpu_budget(cpus=None)`: the threads long work should use, all but an eighth (at least two kept free) |
 

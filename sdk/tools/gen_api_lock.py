@@ -19,7 +19,7 @@ Offsets are for a 64-bit target (all of OpenRAC's platforms are 64-bit).
 **Append only.** A built mod knows the table and the structs as they were when it was built. So a
 row of a lock never changes or goes: a new member, field, typedef or macro may only be added (a
 member or a field at the end of its struct). The tool refuses to write locks that change or drop
-a row; --check also fails when the locks are not what the headers give (CI: .github/workflows/sdk.yml).
+a row; --check also fails when the locks are not what the headers give (CI: .crow/sdk.yaml).
 --against also holds the headers to the locks of a git ref (a pull request's base), so a lock
 edited by hand cannot hide a break.
 Only OPENRAC_MOD_API_MAJOR, OPENRAC_MOD_API_MINOR and OPENRAC_MOD_TARGET_MINOR may change value. The one other way a row

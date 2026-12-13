@@ -1,0 +1,127 @@
+# Everything OpenRAC's builds need, at fixed versions, from conda-forge: `pixi install --locked`
+# puts it in one folder, the same on every machine (pixi.lock pins each package). Deleting the
+# folder removes it all. CI uses it on every agent: local, Docker and Podman (.crow/README.md).
+#
+# Not here, as no package may carry them: Apple's SDK (Xcode's Command Line Tools) on macOS and
+# Visual Studio's libraries and Windows SDK on Windows (CI installs the smallest set of each when
+# missing), and the Android SDK and NDK (CI's setup_android_sdk, pinned there). Every program the
+# builds run comes from here.
+[workspace]
+name = "openrac"
+channels = ["conda-forge"]
+# Linux at Ubuntu 22.04's glibc (the oldest system CI builds on); macOS 14 for MoltenVK (build
+# machines only: the launcher and games still run on older macOS).
+platforms = [
+    { name = "linux-x64", subdir = "linux-64", glibc = "2.35" },
+    { name = "macos-arm64", subdir = "osx-arm64", macos = "14.0" },
+    "win-64",
+]
+
+[dependencies]
+python = "3.12.*"
+cmake = "3.31.*"
+ninja = "1.13.*"
+ccache = "4.*"
+git = "*"
+curl = "*"
+openssl = "*"
+xz = "*"
+zstd = "*"
+pkg-config = "*"
+clang-format = "==21.1.8"
+# The launcher: Node (Yarn comes through corepack, launcher/package.json) and Rust.
+nodejs = "26.13.*"
+rust = "==1.100.1"
+
+[target.unix.dependencies]
+# Windows has its own (Git for Windows' bash).
+tar = "*"
+zip = "*"
+unzip = "*"
+
+[target.linux.dependencies]
+# Clang 19 with its own sysroot (glibc 2.28) and libc++: the programs run on old systems too.
+clangxx = "19.*"
+lld = "19.*"
+llvm-tools = "19.*"
+libcxx-devel = "19.*"
+sysroot_linux-64 = { version = "2.28.*" }
+file = "*"
+patchelf = "*"
+rpm-tools = "*"
+openjdk = "21.*"
+# SDL itself for the checks' builds (an installer's game builds SDL in), and the window, input and
+# audio headers SDL loads when the game starts.
+sdl3 = "3.4.*"
+xorg-libx11 = "*"
+xorg-libxext = "*"
+xorg-libxrandr = "*"
+xorg-libxcursor = "*"
+xorg-libxi = "*"
+xorg-libxtst = "*"
+xorg-libxscrnsaver = "*"
+xorg-libxfixes = "*"
+wayland = "*"
+wayland-protocols = "*"
+libxkbcommon = "*"
+libdecor = "*"
+alsa-lib = "*"
+pulseaudio-client = "*"
+pipewire = "*"
+dbus = "*"
+libudev = "*"
+libdrm = "*"
+libgl-devel = "*"
+libegl-devel = "*"
+# The tests: Mesa's software OpenGL and Vulkan (lavapipe), the validation layers, a virtual screen.
+mesalib = "*"
+# OpenGL ES's library for the *_es tests; Ubuntu's Mesa EGL serves it (lib.sh, mesa_gles).
+libgles = "*"
+libvulkan-loader = "*"
+vulkan-validation-layers = "*"
+xorg-xvfb-server = "*"
+# Its keyboard: Xvfb will not start without a keymap.
+xkeyboard-config = "*"
+xkbcomp = "*"
+xauth = "*"
+# Embree's build (tools/build_port.py) checks its globals with objdump, by that name.
+binutils = "*"
+# GCC for the decomps' own tests (rac2's layout check compiles its PS2 headers with the host's
+# cc, which only GCC takes). The builds use Clang.
+gcc = "16.*"
+
+[target.linux-64.dependencies]
+# The launcher's window (Tauri).
+"webkit2gtk4.1" = "*"
+gtk3 = "*"
+librsvg = "*"
+libsoup = "*"
+zlib = "*"
+expat = "*"
+rust-std-aarch64-linux-android = "==1.100.1"
+
+[target.osx-arm64.dependencies]
+# Clang 19 as on Linux, with Apple's linker; Apple's SDK from the Command Line Tools.
+clangxx = "19.*"
+lld = "19.*"
+llvm-tools = "19.*"
+ld64 = "*"
+cctools = "*"
+# Intel's half of the universal launcher.
+rust-std-x86_64-apple-darwin = "==1.100.1"
+moltenvk = "*"
+
+[target.win-64.dependencies]
+# The port's Windows build pins this Clang; Visual Studio gives the headers and libraries.
+clangxx = "==22.1.8"
+lld = "==22.1.8"
+llvm-tools = "==22.1.8"
+
+[pypi-dependencies]
+# clang-tidy for the port's .clang-tidy tests (port/tools/conventions): conda-forge's would pull
+# its own clang-format, not the 21.1.8 above.
+clang-tidy = "==21.1.6"
+# The decomp projects' own tools (repo-tests): rac1/ntsc scripts and rac2's requirements.txt.
+capstone = "==5.0.7"
+pyelftools = "==0.33"
+rabbitizer = "==1.16.2"

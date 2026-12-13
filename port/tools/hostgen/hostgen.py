@@ -37,7 +37,7 @@ from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(1, str(next(p for p in Path(__file__).resolve().parents if (p / "tools/openrac_common").is_dir()) / "tools"))
-from openrac_common import tables  # noqa: E402
+from openrac_common import resources, tables  # noqa: E402
 
 import asmc  # noqa: E402
 import data_refs  # noqa: E402
@@ -1282,7 +1282,11 @@ def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
     ap.add_argument("--game", type=Path, required=True, help="the game's hostgen.json")
     ap.add_argument("--source", type=Path, required=True, help="the decompilation's directory")
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--jobs", type=int, default=int(os.environ.get("HOSTGEN_JOBS") or os.cpu_count() or 2))
+    ap.add_argument("--jobs", type=int, default=int(os.environ.get("HOSTGEN_JOBS") or 0),
+                    help="worker processes (default: as many as the memory left holds, openrac_common.resources)")
+    ap.add_argument("--share", type=int, default=1, help="translations running at once, for the default --jobs")
+    ap.add_argument("--reserve-mb", type=int, default=0,
+                    help="memory the jobs beside this run may take, for the default --jobs")
     ap.add_argument("--only", action="append", default=[], help="translate only these units (for checks)")
     ap.add_argument("--quiet", action="store_true")
     ap.add_argument("--allow-unreadable", action="store_true",
@@ -1313,6 +1317,9 @@ def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
     ap.add_argument("--asm-console-names", type=Path, metavar="FILE",
                     help="with --asm-console: the functions to write (one a line), whether or not they have C")
     args = ap.parse_args(argv)
+    if args.jobs <= 0:
+        args.jobs = resources.hostgen_workers(args.share, args.reserve_mb)
+        print(f"hostgen: {args.jobs} workers ({resources.memory_mb()} MB free, {resources.cpu_count()} threads)")
     args.jobs = pool_size(args.jobs)
     return args
 

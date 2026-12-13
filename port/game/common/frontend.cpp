@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -313,6 +314,54 @@ void present(
          std::array{0.0f, 0.0f, 0.0f, 1.0f}}
     );
 }
+
+namespace {
+
+// Set once the window was asked to close, so the quit that follows can say where it came from.
+std::atomic_bool g_close_requested = false;
+
+// Called by SDL as each event is queued: logs why the game ends and when its window loses or gets
+// back the keyboard, which the frame loop's quit does not. A game that ends with no error line
+// otherwise cannot be told apart from a silent fault: the window's close, a console's Ctrl+C and
+// Windows ending the session all leave the same log.
+bool SDLCALL log_window_event(void*, SDL_Event* event) {
+    // Only the events that end the game or move the keyboard are logged; the rest pass untouched.
+    switch (event->type) {
+        case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+            g_close_requested = true;
+            log::info(
+                "window: asked to close (its close button, Alt+F4 or another program's close "
+                "message)"
+            );
+            break;
+        case SDL_EVENT_QUIT:
+            log::info(
+                "quit: {}",
+                g_close_requested ? "the window was closed"
+                                  : "not from the window (the game's own Exit or restart, a "
+                                    "console's Ctrl+C or close, or Windows ending the session)"
+            );
+            break;
+        case SDL_EVENT_WINDOW_FOCUS_LOST:
+            log::info("window: lost the keyboard focus");
+            break;
+        case SDL_EVENT_WINDOW_FOCUS_GAINED:
+            log::info("window: has the keyboard focus");
+            break;
+        case SDL_EVENT_WINDOW_MINIMIZED:
+            log::info("window: minimized");
+            break;
+        case SDL_EVENT_WINDOW_RESTORED:
+            log::info("window: restored");
+            break;
+        default:
+            break;
+    }
+
+    return true;
+}
+
+}  // namespace
 
 // OpenRAC's icon on the window (the taskbar's, and the title bar's where there is one): the
 // launcher's picture, embedded by cmake/Games.cmake.
@@ -855,6 +904,8 @@ bool open(
 #endif
     set_up_window();
     log_display_startup(driver, offscreen);
+    g_close_requested = false;
+    SDL_AddEventWatch(log_window_event, nullptr);
     keep_display_settings(settings::get());
 
     // Without the renderer's GL functions nothing can be drawn.
@@ -1117,6 +1168,8 @@ void close() {
 #if defined(OPENRAC_IOS)
     platform::set_background_handler(nullptr);
 #endif
+    SDL_RemoveEventWatch(log_window_event, nullptr);
+
     // Without a window there is nothing to close.
     if (g) {
         const bool finished = finish_render();
