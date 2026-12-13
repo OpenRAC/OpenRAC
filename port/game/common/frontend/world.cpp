@@ -1898,8 +1898,9 @@ renderer::TextureHandle make_particle_texture(
     const renderer::gs::Texa texa{0, false, 0x80};
     const std::vector<std::uint32_t> palette = renderer::clut_csm1(colours, 0x00, 16, 256, texa);
 
-    renderer::Rgba8Image image =
-        renderer::convert_t8(indices, side, side, palette, renderer::AlphaScale::Gs);
+    renderer::Rgba8Image image = renderer::convert_t8(
+        indices, static_cast<int>(side), static_cast<int>(side), palette, renderer::AlphaScale::Gs
+    );
     // An interface texture run notes how it was made (renderer/textures/interface_run.h).
     renderer::interface_run::note_indexed8(
         image, indices, colours, static_cast<int>(side), static_cast<int>(side), texa

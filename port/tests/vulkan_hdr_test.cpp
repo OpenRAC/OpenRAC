@@ -61,7 +61,7 @@ void paint_window() {
 
     // A ramp along the bottom four rows, one column at a time.
     for (int x = 0; x < g_width; ++x) {
-        const float v = static_cast<float>(x) / (g_width - 1);
+        const float v = static_cast<float>(x) / static_cast<float>(g_width - 1);
 
         glScissor(x, 0, 1, 4);
         glClearColor(v, v * 0.5f, 1.0f - v, 1.0f);

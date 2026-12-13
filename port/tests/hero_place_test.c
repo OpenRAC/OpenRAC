@@ -69,7 +69,7 @@ int main(void) {
     float out[3], facing;
 
     /* Open ground: right behind him, looking the way he looks. */
-    Level open = {100.0f, 100.0f, 0.0f, 0};
+    Level open = {100.0f, 100.0f, 0.0f, 0, 0};
 
     CHECK(place_beside(anchor, 0.0f, clear, ground, &open, out, &facing));
     CHECK(fabsf(out[0] + PLACE_RING) < 0.01f && fabsf(out[1]) < 0.01f && out[2] == 0.0f);
@@ -81,20 +81,20 @@ int main(void) {
     CHECK(fabsf(sinf(facing) - 1.0f) < 0.01f);
 
     /* A wall behind him: a spot on his side of it, never through it. */
-    Level walled = {100.0f, -0.5f, 0.0f, 0};
+    Level walled = {100.0f, -0.5f, 0.0f, 0, 0};
 
     CHECK(place_beside(anchor, 0.0f, clear, ground, &walled, out, &facing));
     CHECK(out[0] > -0.5f);
     CHECK(fabsf(distance(out, anchor) - PLACE_RING) < 0.01f);
 
     /* He stands by a pit behind him (yaw pi looks away from it): not off the edge. */
-    Level pit = {0.5f, 100.0f, 0.0f, 0};
+    Level pit = {0.5f, 100.0f, 0.0f, 0, 0};
 
     CHECK(place_beside(anchor, PLACE_PI, clear, ground, &pit, out, &facing));
     CHECK(out[0] <= 0.5f);
 
     /* A low roof behind him: no room there. */
-    Level low = {100.0f, 100.0f, 1.2f, 0};
+    Level low = {100.0f, 100.0f, 1.2f, 0, 0};
 
     CHECK(place_beside(anchor, 0.0f, clear, ground, &low, out, &facing));
     CHECK(out[0] >= 0.0f);
@@ -106,7 +106,7 @@ int main(void) {
     CHECK(out[0] == anchor[0] && out[1] == anchor[1]);
 
     /* No ground under him: no place. */
-    Level none = {100.0f, 100.0f, 0.0f, 1};
+    Level none = {100.0f, 100.0f, 0.0f, 1, 0};
 
     CHECK(!place_beside(anchor, 0.0f, clear, ground, &none, out, &facing));
 

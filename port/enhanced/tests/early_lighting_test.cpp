@@ -328,7 +328,7 @@ void check() {
     for (const auto size : {std::array{37, 23}, std::array{19, 17}}) {
         const auto [width, height] = size;
         input.camera.projection = renderer::perspective_reversed(
-            std::numbers::pi_v<float> / 2, float(width) / height, .1f, 128
+            std::numbers::pi_v<float> / 2, float(width) / float(height), .1f, 128
         );
         CHECK(depth.create(width, height, error, 1, true));
         CHECK(output.create(width, height, error));
@@ -518,7 +518,9 @@ void check() {
                             const int unclouded = draw(false, false)[alpha];
 
                             CHECK(unclouded > 0 && unclouded < 255);
-                            CHECK(std::abs(float(full_penumbra[alpha]) - .55f * unclouded) <= 1);
+                            CHECK(
+                                std::abs(float(full_penumbra[alpha]) - .55f * float(unclouded)) <= 1
+                            );
                             CHECK(std::abs(int(penumbra[alpha]) - int(full_penumbra[alpha])) <= 1);
 
                             // The soft filter keeps its visibility.
@@ -597,6 +599,7 @@ void check() {
                         glClearDepth(1.0);
                         glClear(GL_DEPTH_BUFFER_BIT);
 
+                        // Each fill mode: the cached frame against one drawn directly.
                         for (int mode : {1, 2, 3}) {
                             fill_mode = mode;
                             input.shadow_cascades = mode == 3
