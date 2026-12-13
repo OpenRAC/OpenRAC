@@ -116,20 +116,18 @@ port/game/common/debug/material_presets.h	port/game/common/debug/material_preset
 port/game/common/debug/material_presets.h	port/game/common/debug/material_presets.h	e896e441c40791eae94dc7f2
 port/game/common/debug/material_presets.h	port/game/common/debug/material_presets.h	e9e2d7e43ef0ee4ddec3027a
 port/game/common/debug/menu_controls.cpp	port/game/common/debug/menu_controls.cpp	071c9720505f9534927137c6
-port/game/common/debug/menu_controls.cpp	port/game/common/debug/menu_controls.cpp	435071c7048383f7ffe14d58
+port/game/common/debug/menu_controls.cpp	port/game/common/debug/menu_controls.cpp	6bb7aa625308cc9e53a28ee2	the 5 by 7 glyph table and its drawing loop, a copy already accepted before; its tokens' run moved when a neighbouring copy changed
 port/game/common/debug/menu_controls.cpp	port/game/common/debug/menu_items.cpp	a741c08bdcb018f9674f8a90	include lists: files of one module include the same headers
 port/game/common/debug/menu_controls.cpp	port/game/common/debug/menu_keyboard_mouse.cpp	26008fbe260b00e3d13d3fd0
 port/game/common/debug/menu_controls.cpp	port/game/common/key_prompts.cpp	b4dc89e9cf156d0badec80a6	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
-port/game/common/debug/menu_controls.cpp	port/game/common/key_prompts.cpp	b6a62204deb30457c7616a50	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/debug/menu_controls.cpp	port/game/common/keyboard_mouse/controls.hpp	071c9720505f9534927137c6
-port/game/common/debug/menu_controls.cpp	port/game/common/keyboard_mouse/controls.hpp	435071c7048383f7ffe14d58
+port/game/common/debug/menu_controls.cpp	port/game/common/keyboard_mouse/controls.hpp	6bb7aa625308cc9e53a28ee2	two tables alike by accident: the keys' presets and the page's defaults, the debug menu's rows
 port/game/common/debug/menu_controls.cpp	port/game/common/keyboard_mouse/controls.hpp	b4dc89e9cf156d0badec80a6	two tables alike by accident: the keys' presets and the page's defaults, the debug menu's rows
-port/game/common/debug/menu_controls.cpp	port/game/common/keyboard_mouse/controls.hpp	b6a62204deb30457c7616a50	two tables alike by accident: the keys' presets and the page's defaults, the debug menu's rows
 port/game/common/debug/menu_controls.cpp	port/renderer/ui/canvas.cpp	071c9720505f9534927137c6
-port/game/common/debug/menu_controls.cpp	port/renderer/ui/canvas.cpp	435071c7048383f7ffe14d58
+port/game/common/debug/menu_controls.cpp	port/renderer/ui/canvas.cpp	6bb7aa625308cc9e53a28ee2	the 5 by 7 glyph table and its drawing loop, a copy already accepted before; its tokens' run moved when a neighbouring copy changed
 port/game/common/debug/menu_controls.cpp	port/renderer/ui/canvas.cpp	ad371574e01525adbb3e7aab
 port/game/common/debug/menu_controls.cpp	port/renderer/ui/fps_counter.cpp	071c9720505f9534927137c6
-port/game/common/debug/menu_controls.cpp	port/renderer/ui/fps_counter.cpp	435071c7048383f7ffe14d58
+port/game/common/debug/menu_controls.cpp	port/renderer/ui/fps_counter.cpp	6bb7aa625308cc9e53a28ee2	the 5 by 7 glyph table and its drawing loop, a copy already accepted before; its tokens' run moved when a neighbouring copy changed
 port/game/common/debug/menu_items.cpp	port/game/common/debug/menu_items.cpp	4d7e7c8bfef2fb0aa0fa8b87
 port/game/common/debug/menu_items.cpp	port/game/common/debug/menu_items.cpp	9b3617ef7b9459d7d301c771	case labels: each dispatch switch names the entries its parts handle, so a missing case does not compile
 port/game/common/debug/menu_items.cpp	port/game/common/debug/menu_items.cpp	cd35cf8c3406bb5fb025e7a6	case labels: each dispatch switch names the entries its parts handle, so a missing case does not compile
@@ -147,6 +145,7 @@ port/game/common/debug_overlay.cpp	port/game/common/frontend/state.h	8604a8ca601
 port/game/common/debug_overlay.cpp	port/game/common/frontend/world.cpp	0319e1fe43159ed6a16572d9
 port/game/common/debug_overlay.cpp	port/game/common/frontend/world.cpp	f4afb31f0b98a8bd609d789a
 port/game/common/debug_overlay.cpp	port/game/common/main.cpp	076a3a126e877eb6fe0595b9
+port/game/common/debug_overlay.cpp	port/game/common/mods.cpp	e92f4478e7a23f52ca37ffaf	two #include blocks alike by accident
 port/game/common/debug_overlay.cpp	port/scene/level_renderer.cpp	76d04a3ea8e821633d48a20c	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/debug_overlay.cpp	port/scene/level_renderer.h	e92f4478e7a23f52ca37ffaf
 port/game/common/exit_menu.cpp	port/game/common/mod_ui.cpp	40f061f2c78cc733574c34e8
@@ -183,11 +182,13 @@ port/game/common/frontend/scene_frame.cpp	port/game/common/frontend/state.h	8604
 port/game/common/frontend/scene_frame.cpp	port/game/common/frontend/world.cpp	0319e1fe43159ed6a16572d9	include lists: files of one module include the same headers
 port/game/common/frontend/scene_frame.cpp	port/game/common/frontend/world.cpp	047f0b31fd78ad5a4bc49338	include lists: files of one module include the same headers
 port/game/common/frontend/scene_frame.cpp	port/game/common/main.cpp	076a3a126e877eb6fe0595b9
+port/game/common/frontend/scene_frame.cpp	port/game/common/mods.cpp	e92f4478e7a23f52ca37ffaf	two #include blocks alike by accident
 port/game/common/frontend/scene_frame.cpp	port/scene/level_renderer.cpp	0371650529b86c39c9fb8299	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/frontend/scene_frame.cpp	port/scene/level_renderer.h	e92f4478e7a23f52ca37ffaf
 port/game/common/frontend/state.h	port/game/common/frontend/world.cpp	0319e1fe43159ed6a16572d9
 port/game/common/frontend/state.h	port/game/common/main.cpp	076a3a126e877eb6fe0595b9
 port/game/common/frontend/state.h	port/game/common/mod_api/internal.h	8539b4ca142a4f5b9f7677b0
+port/game/common/frontend/state.h	port/game/common/mods.cpp	e92f4478e7a23f52ca37ffaf	two #include blocks alike by accident
 port/game/common/frontend/state.h	port/scene/level_renderer.h	e513f90ee61e93d414fc54de
 port/game/common/frontend/world.cpp	port/game/common/frontend/world.cpp	4c8d5e2f19a93d1ea3c3a26f	the same known copy (the particle corners); the split of its functions changed the hash
 port/game/common/frontend/world.cpp	port/game/common/frontend/world.cpp	50f5f18fcaa08dfa4f1e83a9	the same known copy (the particle corners); the split of its functions changed the hash
@@ -199,28 +200,24 @@ port/game/common/key_labels.h	port/game/common/key_labels.h	5f5ca29efbae200e4401
 port/game/common/key_labels.h	port/game/rac3-pal/host/mp_net.c	d1eed3805711a282e4d6e094
 port/game/common/key_labels.h	port/game/rac3-pal/host/mp_net.c	e71fbeffdc7be7cd810789c9
 port/game/common/key_prompts.cpp	port/game/common/keyboard_mouse/controls.hpp	526108a996026a6affa37618	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
-port/game/common/key_prompts.cpp	port/game/common/keyboard_mouse/controls.hpp	635cc254acb10b27e9d1f513	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
-port/game/common/key_prompts.cpp	port/game/common/keyboard_mouse/controls.hpp	8e8c32ea00e923f2ae4001c1	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
+port/game/common/key_prompts.cpp	port/game/common/keyboard_mouse/controls.hpp	932d60d7ca605dbd4427e154	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/key_prompts.cpp	port/game/common/keyboard_mouse/controls.hpp	b4dc89e9cf156d0badec80a6	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
-port/game/common/key_prompts.cpp	port/game/common/keyboard_mouse/controls.hpp	b6a62204deb30457c7616a50	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
+port/game/common/key_prompts.cpp	port/game/common/keyboard_mouse/controls.hpp	f9493809d928ed9ad836397d	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/key_prompts.cpp	port/renderer/textures/sharp_cells.cpp	17454afd0dddcb576d505496	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/key_prompts.cpp	port/renderer/ui/canvas.cpp	b4dc89e9cf156d0badec80a6	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
-port/game/common/key_prompts.cpp	port/renderer/ui/canvas.cpp	b6a62204deb30457c7616a50	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/key_prompts.cpp	port/renderer/ui/fps_counter.cpp	b4dc89e9cf156d0badec80a6	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
-port/game/common/key_prompts.cpp	port/renderer/ui/fps_counter.cpp	b6a62204deb30457c7616a50	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
-port/game/common/keyboard_mouse/controls.hpp	port/game/common/keyboard_mouse/controls.hpp	8e8c32ea00e923f2ae4001c1	two tables of setting values: the keys' presets and the page's defaults
 port/game/common/keyboard_mouse/controls.hpp	port/game/common/keyboard_mouse/controls.hpp	b4dc89e9cf156d0badec80a6
-port/game/common/keyboard_mouse/controls.hpp	port/game/common/keyboard_mouse/controls.hpp	b6a62204deb30457c7616a50
+port/game/common/keyboard_mouse/controls.hpp	port/game/common/keyboard_mouse/controls.hpp	f0194450cd53d37ea9ac0acb	two tables of setting values: the keys' presets and the page's defaults
+port/game/common/keyboard_mouse/controls.hpp	port/game/common/keyboard_mouse/controls.hpp	f6176e6dead35aadc62256d8	two tables of setting values: the keys' presets and the page's defaults
+port/game/common/keyboard_mouse/controls.hpp	port/game/common/keyboard_mouse/controls.hpp	f9493809d928ed9ad836397d	two tables of setting values: the keys' presets and the page's defaults
 port/game/common/keyboard_mouse/controls.hpp	port/game/common/menu_catalog.cpp	6e5801d4bb92088894dfd805	two lists alike by accident: the actions' names, the menu's catalogue
 port/game/common/keyboard_mouse/controls.hpp	port/game/common/menu_catalog.cpp	90abef0976a46b069d550e8f	two lists alike by accident: the actions' names, the menu's catalogue
 port/game/common/keyboard_mouse/controls.hpp	port/renderer/ui/canvas.cpp	071c9720505f9534927137c6
-port/game/common/keyboard_mouse/controls.hpp	port/renderer/ui/canvas.cpp	435071c7048383f7ffe14d58
+port/game/common/keyboard_mouse/controls.hpp	port/renderer/ui/canvas.cpp	6bb7aa625308cc9e53a28ee2	two tables alike by accident: the keys' presets and the page's defaults, a font's glyphs
 port/game/common/keyboard_mouse/controls.hpp	port/renderer/ui/canvas.cpp	b4dc89e9cf156d0badec80a6	two tables alike by accident: the keys' presets and the page's defaults, a font's glyphs
-port/game/common/keyboard_mouse/controls.hpp	port/renderer/ui/canvas.cpp	b6a62204deb30457c7616a50	two tables alike by accident: the keys' presets and the page's defaults, a font's glyphs
 port/game/common/keyboard_mouse/controls.hpp	port/renderer/ui/fps_counter.cpp	071c9720505f9534927137c6
-port/game/common/keyboard_mouse/controls.hpp	port/renderer/ui/fps_counter.cpp	435071c7048383f7ffe14d58
+port/game/common/keyboard_mouse/controls.hpp	port/renderer/ui/fps_counter.cpp	6bb7aa625308cc9e53a28ee2	two tables alike by accident: the keys' presets and the page's defaults, a font's glyphs
 port/game/common/keyboard_mouse/controls.hpp	port/renderer/ui/fps_counter.cpp	b4dc89e9cf156d0badec80a6	two tables alike by accident: the keys' presets and the page's defaults, a font's glyphs
-port/game/common/keyboard_mouse/controls.hpp	port/renderer/ui/fps_counter.cpp	b6a62204deb30457c7616a50	two tables alike by accident: the keys' presets and the page's defaults, a font's glyphs
 port/game/common/keyboard_mouse/core.hpp	port/media/vlc.cpp	46ce714e2ffe334ce9b25fce
 port/game/common/keyboard_mouse/core.hpp	port/media/vlc.cpp	65b0e5b42d55ad3074af123d
 port/game/common/keyboard_mouse/core.hpp	sdk/include/openrac/keys.h	46ce714e2ffe334ce9b25fce
@@ -235,7 +232,6 @@ port/game/common/lib/ui_quad.h	port/game/rac1-pal1/host/water.c	b92139a4cf4be477
 port/game/common/lib/ui_quad.h	port/game/rac1/host/water_surfaces.c	b92139a4cf4be4776c7c1d33
 port/game/common/lib/ui_quad.h	port/game/rac3-pal/host/picture.c	9012a43e4a5886d9eecc3595
 port/game/common/lib/ui_quad.h	port/game/rac3-pal/host/ui2d.c	9012a43e4a5886d9eecc3595
-port/game/common/mod_api/internal.h	port/game/common/mods.cpp	6fe327d5d468126579d6f2d4
 port/game/common/mod_api/internal.h	port/scene/level_renderer.h	7eb255360ebc7d2ff2996000
 port/game/common/mod_api/menus.cpp	port/game/common/mods.cpp	eb80c15d38680ceaf6d6be13
 port/game/common/mod_api/saves.cpp	port/game/common/mod_api/saves.cpp	4cade26c3f1d1b833d302d21
@@ -251,6 +247,7 @@ port/game/common/mod_scripts.h	sdk/include/openrac/openrac_mod.h	3b206efd71c9261
 port/game/common/mod_ui.cpp	port/game/common/mod_ui.cpp	d3e80a4523df612685df2254	the main menu's and the hosted pages' cursor steps; the two read the pad and the page from different owners
 port/game/common/mod_ui.cpp	port/game/common/mod_ui.cpp	f0c050b0d4787949b8562b1c	the main menu's and the hosted pages' cursor steps; the two read the pad and the page from different owners
 port/game/common/mods.cpp	port/game/common/mods.cpp	24434905e58e9b4a88c6ba15	write_json's array and object writers share their frame; one walks items, the other members with their names
+port/game/common/mods.cpp	port/scene/level_renderer.h	90008acb7028134df00c3499	two #include blocks alike by accident
 port/game/common/program/game_host.cpp	port/game/common/program/game_host.cpp	4dbd08c287cfdd3280e5f9d9
 port/game/rac1-jp/hand/game_fastfunc.c	port/game/rac1-jp/hand/game_fastfunc.c	7c99e01e873e81cddd7b105f
 port/game/rac1-jp/hand/game_fastfunc.c	port/game/rac1-jp/hand/overlays_shared_fastfunc_001FEF78.c	fe65b3980ce0a8aea759069a
@@ -1016,6 +1013,7 @@ port/game/rac1-pal1/host/water.c	port/game/rac3-pal/host/picture.c	b92139a4cf4be
 port/game/rac1-pal1/host/water.c	port/game/rac3-pal/host/ui2d.c	b92139a4cf4be4776c7c1d33
 port/game/rac1/editor_runtime/cutscenes.cpp	port/game/rac1/editor_runtime/timeline.hpp	dcfb3f8a8d1fe7c34892fa04
 port/game/rac1/editor_runtime/editor_runtime.cpp	port/game/rac1/keyboard_mouse/keyboard_mouse.cpp	59453304e180cc1dcf4de61f
+port/game/rac1/editor_runtime/editor_runtime.cpp	port/game/rac4/keyboard_mouse/keyboard_mouse.cpp	59453304e180cc1dcf4de61f	each game's keyboard and mouse reads its own game; one shared copy is P3-02's
 port/game/rac1/editor_runtime/timeline.hpp	port/game/rac1/editor_runtime/timeline.hpp	78d08891b3e28691cdd8d720	fade_at, air_at and stretch_at walk the same events, each easing its own value type
 port/game/rac1/editor_runtime/timeline.hpp	port/game/rac1/editor_runtime/timeline.hpp	94ba55e027720b1deff67ad2	fade_at, air_at and stretch_at walk the same events, each easing its own value type
 port/game/rac1/editor_runtime/timeline.hpp	port/game/rac1/editor_runtime/timeline.hpp	c59d55dc9b396d82c99e8aaf	fade_at, air_at and stretch_at walk the same events, each easing its own value type
@@ -1036,6 +1034,10 @@ port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	7ceed84099fcb203996
 port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	87adbf1c96390329a34fa397	each game's profile reads its own moby records; one shared reader is P3-02's
 port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	97fe803cd757054f4737c957
 port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	f7f2db487fa7f337bd192a6e
+port/game/rac1/game_state.cpp	port/game/rac4-ntsc/profile.cpp	08bdb7e836a2778e0ae653be	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac1/game_state.cpp	port/game/rac4-ntsc/profile.cpp	6cd2a84ad6ccfa1010c63d87	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac1/game_state.cpp	port/game/rac4-ntsc/profile.cpp	74d5f190a7056f0fabd0e96a	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac1/game_state.cpp	port/game/rac4-ntsc/profile.cpp	8ffbf0b6c661ae7e36490f60	each game's profile reads its own moby records; one shared reader is P3-02's
 port/game/rac1/game_state.cpp	port/renderer/textures/texture.cpp	9bc1a4f4aad9b131f84bcb16
 port/game/rac1/game_state.cpp	port/renderer/textures/texture.cpp	b7709ef3d92408ba4f7abf9b
 port/game/rac1/gameplay_lighting.h	port/media/mpeg2.cpp	66646bacc234bf6d7b8231ee
@@ -1069,6 +1071,7 @@ port/game/rac1/host/moby_grid.c	port/game/rac1/host/moby_grid.c	8e6ff0a86f4fd37a
 port/game/rac1/host/moby_grid.c	port/game/rac1/host/moby_grid.c	df538e0ce8eb43bef5c73aea
 port/game/rac1/host/moby_view.h	port/game/rac2/host/render.c	8a0d12b01d1953865603e408
 port/game/rac1/host/moby_view.h	port/game/rac3-pal/host/render.c	8a0d12b01d1953865603e408
+port/game/rac1/host/moby_view.h	port/game/rac4-ntsc/host/render.c	8a0d12b01d1953865603e408	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
 port/game/rac1/host/options.c	port/game/rac2/host/options.c	24e43a33b42960e59c0f04da
 port/game/rac1/host/pad_state.c	port/game/rac2/host/pad_state.c	c066e3026e13162efcd5a2b0
 port/game/rac1/host/play.c	port/game/rac2/host/play.c	062b2aa4ed1728713231dc36
@@ -1098,8 +1101,10 @@ port/game/rac1/host/world.c	port/game/rac3-pal/host/play.c	179df857650c281c949fc
 port/game/rac1/keyboard_mouse/discs.h	port/game/rac1/keyboard_mouse/discs.h	ec2b85c33a8b4688649bb659
 port/game/rac1/keyboard_mouse/keyboard_mouse.cpp	port/game/rac2/keyboard_mouse/keyboard_mouse.cpp	3135752b775c20aecc1905a4	each game's keyboard and mouse reads its own game; one shared copy is P3-02's
 port/game/rac1/keyboard_mouse/keyboard_mouse.cpp	port/game/rac2/keyboard_mouse/keyboard_mouse.cpp	b5c692d5809258c7d0affbb0	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
+port/game/rac1/keyboard_mouse/keyboard_mouse.cpp	port/game/rac4/keyboard_mouse/keyboard_mouse.cpp	586054260f2ef83c35c476f1	each game's keyboard and mouse reads its own game; one shared copy is P3-02's
 port/game/rac1/shrub_proc.cpp	port/game/rac2/profile.cpp	f8a31fb388f01902a1cd109e
 port/game/rac1/shrub_proc.cpp	port/game/rac3-pal/profile.cpp	36e5b7e6872b2ba5d728ade2
+port/game/rac1/shrub_proc.cpp	port/game/rac4-ntsc/profile.cpp	36e5b7e6872b2ba5d728ade2	each game's profile reads its own moby records; one shared reader is P3-02's
 port/game/rac2-ntsc/hand/core_misc.c	port/game/rac2-ntsc2/hand/core_misc.c	b79c1244cebb58995a0af4d9
 port/game/rac2-ntsc/hand/core_misc.c	port/game/rac2-pal/hand/core_misc.c	8b6839830168151d93b1380a
 port/game/rac2-ntsc/hand/core_misc.c	port/game/rac2-pal/hand/core_misc.c	a31bd37731040d4ef7643c8a
@@ -1420,6 +1425,11 @@ port/game/rac2/host/picture.c	port/game/rac3-pal/host/picture.c	235d008e118b6e3f
 port/game/rac2/host/picture.c	port/game/rac3-pal/host/picture.c	282427b5ed8f7bd34c973f5b
 port/game/rac2/host/picture.c	port/game/rac3-pal/host/picture.c	321e5cc93db98147483b4048
 port/game/rac2/host/picture.c	port/game/rac3-pal/host/picture.c	6215ad81582d84ff8a83b324
+port/game/rac2/host/picture.c	port/game/rac4-ntsc/host/picture.c	235d008e118b6e3fb85ef79e	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
+port/game/rac2/host/picture.c	port/game/rac4-ntsc/host/picture.c	282427b5ed8f7bd34c973f5b	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
+port/game/rac2/host/picture.c	port/game/rac4-ntsc/host/picture.c	6215ad81582d84ff8a83b324	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
+port/game/rac2/host/picture.c	port/game/rac4-ntsc/host/picture.c	dac41a681169782d68bb60be	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
+port/game/rac2/host/picture.c	port/game/rac4-ntsc/host/picture.c	f4f523d05826fd1b08efde3a	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
 port/game/rac2/host/play.c	port/game/rac2/host/play.c	b94f53939cf2ccfa69992e6b
 port/game/rac2/host/play.c	port/game/rac2/host/play.c	f1364492ff44d9533fc41c2f
 port/game/rac2/host/play.c	port/game/rac3-pal/host/play.c	02c8acb51bce39b797f23220
@@ -1436,6 +1446,9 @@ port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	56d48e326ee1615f39
 port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	7db56997c6e240dc6482e543
 port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	cae4fa0b39d4d3c3c623fc38
 port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	da6838ca233081580e19c3e2
+port/game/rac2/host/render.c	port/game/rac4-ntsc/host/render.c	37d3ff3a0415999530a00fd6	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
+port/game/rac2/host/render.c	port/game/rac4-ntsc/host/render.c	9fda7c11b7856be0c6a5a94e	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
+port/game/rac2/host/render.c	port/game/rac4-ntsc/host/render.c	b6e7c7dec369c2117d9bfa3d	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
 port/game/rac2/host/save_format.h	port/game/rac3-pal/host/save_format.h	365b90c010bd7f24f402dea9
 port/game/rac2/host/save_format.h	port/game/rac3-pal/host/save_format.h	ba91accb787281763eea14d1
 port/game/rac2/host/save_format.h	port/game/rac3-pal/host/save_format.h	d01fc2d8128119a18d3dd990
@@ -1445,6 +1458,7 @@ port/game/rac2/host/ui2d.c	port/game/rac3-pal/host/hud.c	c7e7e68beeaded0e6cc1ff7
 port/game/rac2/host/ui2d.c	port/game/rac3-pal/host/hud.c	eee5a80169fc44ebfdf2dd5a
 port/game/rac2/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	2ff410cb7a2fdf6b59820949
 port/game/rac2/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	4da7352f4718035da91ef4a2
+port/game/rac2/keyboard_mouse/keyboard_mouse.cpp	port/game/rac4/keyboard_mouse/keyboard_mouse.cpp	02157bb98a19d232b1318e74	each game's keyboard and mouse reads its own game; one shared copy is P3-02's
 port/game/rac2/profile.cpp	port/game/rac3-pal/host/mp_wide.c	a1b3cb8e6ae312b05055b9f5
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	029aa585a2498f64de42a6a0	each game's profile reads its own moby records; one shared reader is P3-02's
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	07015f25a78f5adfeb0906e8
@@ -1456,6 +1470,14 @@ port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	9b8b2bf0dfb0796b4212c7
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	ba6148b90e2f08bbb23ec1a7
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	d05e9f890d49badc37f85252	each game's profile reads its own moby records; one shared reader is P3-02's
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	ff930ef717dc248a409c9aa2	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac2/profile.cpp	port/game/rac4-ntsc/profile.cpp	3a920fb682f541ea5fe51cb7	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac2/profile.cpp	port/game/rac4-ntsc/profile.cpp	72d4dbc913f5bd588664b4ce	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac2/profile.cpp	port/game/rac4-ntsc/profile.cpp	74cc059ab605ff1aeec89948	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac2/profile.cpp	port/game/rac4-ntsc/profile.cpp	75c9c573a71aec7b9ed0f716	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac2/profile.cpp	port/game/rac4-ntsc/profile.cpp	8ffbf0b6c661ae7e36490f60	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac2/profile.cpp	port/game/rac4-ntsc/profile.cpp	9074041f4259023cde9837eb	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac2/profile.cpp	port/game/rac4-ntsc/profile.cpp	97fe803cd757054f4737c957	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac2/profile.cpp	port/game/rac4-ntsc/profile.cpp	9b44ebbfe8f3ed3d746352f4	each game's profile reads its own moby records; one shared reader is P3-02's
 port/game/rac2/profile.cpp	port/renderer/textures/texture.cpp	a1b3cb8e6ae312b05055b9f5
 port/game/rac3-pal/host/effect_state.c	port/game/rac3-pal/host/effect_state.c	1bf3c29856a6a16f4b45257f
 port/game/rac3-pal/host/hud.c	port/game/rac3-pal/host/ui2d.c	3068855639a15beda0def3bd
@@ -1465,20 +1487,34 @@ port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	48c34c0145370e
 port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	76d8e789a0dbf979ebec1e35
 port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	82873bbb1bcc5ff0ac0414fb
 port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	fb4e3170efec19d17e237d65
+port/game/rac3-pal/host/movie.c	port/game/rac4-ntsc/host/picture.c	48c34c0145370e9693e8edb1	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
+port/game/rac3-pal/host/movie.c	port/game/rac4-ntsc/host/picture.c	76d8e789a0dbf979ebec1e35	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
+port/game/rac3-pal/host/movie.c	port/game/rac4-ntsc/host/picture.c	8eb53905fd7acf9bf5e9a5e9	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
+port/game/rac3-pal/host/movie.c	port/game/rac4-ntsc/host/picture.c	fb4e3170efec19d17e237d65	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
 port/game/rac3-pal/host/mp_net.c	port/game/rac3-pal/host/mp_net.c	5c1ba22ffc83106f9e7fcbea
 port/game/rac3-pal/host/mp_wide.c	port/renderer/textures/texture.cpp	153a229f146827934a15629e
 port/game/rac3-pal/host/mp_wide.c	port/renderer/textures/texture.cpp	f4cd3941701856bc76fdc133
-port/game/rac3-pal/host/pad.c	port/game/rac4-ntsc/host/pad.c	21ba0efc7f98b5320bb404fc
 port/game/rac3-pal/host/pad.c	port/game/rac4-ntsc/host/pad.c	684e5c1cd9419dc54a1610cf
 port/game/rac3-pal/host/pad.c	port/game/rac4-ntsc/host/pad.c	74b114e05c28b8025801805a
-port/game/rac3-pal/host/pad.c	port/game/rac4-ntsc/host/pad.c	9f974bfbad4e4b857bf27873
+port/game/rac3-pal/host/pad.c	port/game/rac4-ntsc/host/pad.c	8cc77bcefa41f5e0f96f574b	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
 port/game/rac3-pal/host/pad.c	port/game/rac4-ntsc/host/pad.c	bcf59682fa34d52bac64dab3
 port/game/rac3-pal/host/pad.c	port/game/rac4-ntsc/host/pad.c	d2a32ce85e2cfea16938c6b2
 port/game/rac3-pal/host/pad.c	port/game/rac4-ntsc/host/pad.c	e1ad719ca3ca84eb111f2771
 port/game/rac3-pal/host/pad.c	port/game/rac4-ntsc/host/pad.c	f271fa0b673ec2ff9a8780fc
 port/game/rac3-pal/host/picture.c	port/game/rac3-pal/host/ui2d.c	c594e04588d76066309ba629
+port/game/rac3-pal/host/picture.c	port/game/rac4-ntsc/host/picture.c	3cefd258483ff3a30d68bfd1	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
+port/game/rac3-pal/host/picture.c	port/game/rac4-ntsc/host/picture.c	dac41a681169782d68bb60be	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
+port/game/rac3-pal/host/picture.c	port/game/rac4-ntsc/host/picture.c	ed5c2e1d34e7c4d0e42451d3	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
+port/game/rac3-pal/host/play.c	port/game/rac4-ntsc/host/program.c	513e599c340e8a2192879972	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
+port/game/rac3-pal/host/play.c	port/game/rac4-ntsc/host/program.c	9d503d3ed1bbd375e9e5614f	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
+port/game/rac3-pal/host/program.c	port/game/rac4-ntsc/host/entry.c	7e9460ea7049f3a6127620b5	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
+port/game/rac3-pal/host/program.c	port/game/rac4-ntsc/host/entry.c	8d81548382d73b2d1410938b	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
+port/game/rac3-pal/host/program.c	port/game/rac4-ntsc/host/program.c	8cbfb91426e6989cd1b68f97	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
 port/game/rac3-pal/host/program.c	sdk/include/openrac/games/rac1_save.h	bd4076bf188aa6f401f0ae28
 port/game/rac3-pal/host/program.c	sdk/include/openrac/games/rac1_save.h	eae625835f2041f78dc94232
+port/game/rac3-pal/host/render.c	port/game/rac4-ntsc/host/render.c	37d3ff3a0415999530a00fd6	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
+port/game/rac3-pal/host/render.c	port/game/rac4-ntsc/host/render.c	7be2a3979859de12a019e5b9	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
+port/game/rac3-pal/host/render.c	port/game/rac4-ntsc/host/render.c	dfec370effa632adb4a28f43	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
 port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	011e68e308d495fb1b775d98
 port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	01c2f00e120ab024c5c3f4c3	the boot program's and frontbin's copies of the same glyph function, each wrapping its own program's function
 port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	299f7e545fedabb281c45c29
@@ -1496,6 +1532,86 @@ port/game/rac3-pal/profile.cpp	port/game/rac3-pal/profile.cpp	6d73a7f93fb3bb9f68
 port/game/rac3-pal/profile.cpp	port/game/rac3-pal/profile.cpp	7a5ca1890c8c818fe63973a5
 port/game/rac3-pal/profile.cpp	port/game/rac3-pal/profile.cpp	8307de7c6e59f508ada36cd3
 port/game/rac3-pal/profile.cpp	port/game/rac3-pal/profile.cpp	e3d19aa215c3cda17eb28c30
+port/game/rac3-pal/profile.cpp	port/game/rac4-ntsc/profile.cpp	346e0aac52051e36bd308bbc	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac3-pal/profile.cpp	port/game/rac4-ntsc/profile.cpp	3a920fb682f541ea5fe51cb7	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac3-pal/profile.cpp	port/game/rac4-ntsc/profile.cpp	3f5f279228511fdf1e72950d	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac3-pal/profile.cpp	port/game/rac4-ntsc/profile.cpp	447a5bd387e175392a2c5edd	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac3-pal/profile.cpp	port/game/rac4-ntsc/profile.cpp	4523938d73cb5adab73104fc	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac3-pal/profile.cpp	port/game/rac4-ntsc/profile.cpp	8ffbf0b6c661ae7e36490f60	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac3-pal/profile.cpp	port/game/rac4-ntsc/profile.cpp	9074041f4259023cde9837eb	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac3-pal/profile.cpp	port/game/rac4-ntsc/profile.cpp	9b53c65d99703a639c67cdca	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac3-pal/profile.cpp	port/game/rac4-ntsc/profile.cpp	ad88cfe7309d5016caafa695	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac3-pal/profile.cpp	port/game/rac4-ntsc/profile.cpp	d7b947fcf60e9d64be8bca12	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac3-pal/profile.cpp	port/game/rac4-ntsc/profile.cpp	d9fe114293cb22bbba92a2c5	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac3-pal/profile.cpp	port/game/rac4-ntsc/profile.cpp	dcae3f6c817390b6ee4d2888	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac3-pal/profile.cpp	port/game/rac4-ntsc/profile.cpp	e159a59ce1c39200c9f7e3b7	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac4-ntsc/host/entry.c	sdk/include/openrac/games/rac1_save.h	bd4076bf188aa6f401f0ae28	Deadlocked's save layout read beside Ratchet & Clank's: two games' records alike by accident
+port/game/rac4-ntsc/host/entry.c	sdk/include/openrac/games/rac1_save.h	eae625835f2041f78dc94232	Deadlocked's save layout read beside Ratchet & Clank's: two games' records alike by accident
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	00b2b3cd0c4ba3518a71462d	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	00b3d651e2f7ebfc1372523e	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	0affc25497be6c3f2cf1e485	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	150d7679bd2178de68265070	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	18141e6d7d7c1f8f507d8bd7	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	1b9d8360d0d35571097cb2ec	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	2a52112a35268f1729b82670	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	2be04cc831063dd93e430109	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	32ab2cc3e09a85c2765b8921	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	3fe3829417dbf7df325d7dc6	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	41a19b441600f310d15c6101	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	431a9a9ea360ae893770ac81	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	4c2852b432b65d477036ea14	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	51fbdc8363eebe4dc914c436	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	52435ae397f85665269a32b7	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	5c8c2ec8cfd82d417fc2c1e3	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	5d0ea49c4f159feff8c08846	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	5ecc2cc87a848b0ba6bdede3	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	650086b6ecca94659d5f985e	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	66b7ba293ae4064a45bcabdd	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	6a7180757d78ab2831f63e69	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	6dd833ebf0633d98e7c29307	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	6df24178f20d6aaa61211c72	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	756b45acc7de82ead2a2b0ef	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	79467b655b52dc1e5593b805	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	7efde7ecc245b5753cbd66e5	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	8176426997e28e0337f18e0a	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	81c2b8539345f3a6c185ce3b	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	8567a02a062636cc7652f994	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	85f4b6f84633ef6180c8e332	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	86ddbf1fda51432a0a8f61fc	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	8a8fe745dedcdec239792a00	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	8abea0bec9fa598d1f9f420c	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	8af667e3e7e67e4c8d44e31c	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	8bda847f53ca7b4d9fee4891	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	96c0ac0f4f7d21f7edb92430	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	97c0cd7c2f73577e486aed16	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	99417747e600b1e76bfa4e17	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	a25cc199139dd12984d7419f	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	a2c092c20c642b7c1d10776b	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	afa4e10d5d5adf1bce4f2ce9	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	b4b422c1663cb2f7bfcad1c0	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	b6791b11cf8f6e5e47798d0b	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	b71aa63a4016512167b28426	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	b8737aca866c633da9f37512	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	b909510b7d96136eada04020	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	bc6889edd7bdd58297b69cde	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	be55e8239cd59c5128377761	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	c31427e97ff1148da8dd84d5	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	c35be39f1b163111b1a99f5f	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	cd27dcde19d7382c95a9317b	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	d733db52427e84e711bd929d	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	d9406781924e2c149c6d1b58	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	e0144a146ebb7cd4e30eac12	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	e4dbd6a6daa6dd112aa2a846	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	e6d9a419113575dde65938df	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	edabcb6b57df3aca67dc6555	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	f19b69865cb831bd8af35ab9	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	f64f8b1c64b49092ed58d3c5	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	f78c6e01e9d38c10669895b8	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_blocks2.c	fec84459eda12485f48beb31	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_programs.c	27b7180f46a34073e73ae6af	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_programs.c	4032378b0a8349274f8fb307	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_programs.c	77f00127114902fbd374adbd	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
+port/game/rac4-ntsc/host/vu0_blocks2.c	port/game/rac4-ntsc/host/vu0_programs.c	8196e1844e175ba8ac3cf814	hand translations of VU0 microcode runs that repeat the same instructions on other registers; each block is its own run of the game's VU0 program
 port/materials/schema.cpp	port/materials/schema.cpp	13c537bc99d6652846a9ad3c
 port/materials/schema.cpp	port/materials/schema.cpp	313cebcbd74280ea92d93cdc
 port/materials/schema.cpp	port/materials/schema.cpp	47495d03283c73541302dcd4
@@ -1533,7 +1649,7 @@ port/renderer/textures/texture.cpp	port/renderer/textures/texture.cpp	97bf7aa04f
 port/renderer/textures/texture.cpp	port/renderer/textures/texture.cpp	d438476661415bbcb7b6c944
 port/renderer/textures/texture.cpp	port/renderer/textures/texture.h	67c4f6ea23de33dad56354ea
 port/renderer/ui/canvas.cpp	port/renderer/ui/fps_counter.cpp	071c9720505f9534927137c6
-port/renderer/ui/canvas.cpp	port/renderer/ui/fps_counter.cpp	d111a3b3f33e3474ff437e4e
+port/renderer/ui/canvas.cpp	port/renderer/ui/fps_counter.cpp	e63da17abaae87b64b412cc7	the 5 by 7 glyph table and its drawing loop, a copy already accepted before; its tokens' run moved when a neighbouring copy changed
 port/renderer/ui/menu_icons.cpp	port/renderer/ui/touch_icons.cpp	cda6b360802a6ead42ec2c9f
 port/renderer/ui/touch_overlay_sources.h	port/renderer/ui/touch_overlay_sources.h	28116566fa17cfafdd23ab2b
 port/renderer/vulkan/context/vkgl_gl.cpp	port/renderer/vulkan/draw/vkgl_draw.cpp	0641dc58df8373e1c71854ae
