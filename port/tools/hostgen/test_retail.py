@@ -546,6 +546,19 @@ class RequiredRetail(unittest.TestCase):
         with unittest.mock.patch.dict(os.environ, {"OPENRAC_HOSTGEN_NO_DISC": "1"}):
             asmc.retail_required({"required": True}, None, None, self.program())
 
+    def test_a_program_with_an_interface_builds_without_the_disc(self):
+        # The launcher's build (asmext.py): its part is built from the player's disc instead.
+        import asmc
+        import os
+        with tempfile.TemporaryDirectory() as tmp, \
+                unittest.mock.patch.dict(os.environ, {"OPENRAC_HOSTGEN_NO_DISC": ""}):
+            a = {"retail": {"required": True, "image": "nowhere.iso"},
+                 "interface_path": str(Path(tmp) / "asm_interface.json")}
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                asmc.retail_source(a, self.program(), Path(tmp))
+            Path(a["interface_path"]).write_text("{}")
+            self.assertIsNone(asmc.retail_source(a, self.program(), Path(tmp)))
+
 
 class ReadImageTests(unittest.TestCase):
     def test_a_disc_the_editor_does_not_know_gives_its_boot_executable_and_no_levels(self):

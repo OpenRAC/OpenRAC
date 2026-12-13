@@ -39,15 +39,21 @@ constexpr gaddr kPacket = 0x80;
 // before the list cursor and names the packet at kAlt (letterbox.c's proof of the bars' state).
 constexpr std::size_t kWords = 0x18000 / sizeof(std::uint32_t);
 constexpr gaddr kTag = kList - 0x20, kAlt = 0x10000;
+// The vu1_gs_regs_alt packet the tag names, word for word as the wrapper expects it.
 constexpr std::array<std::uint32_t, 12> kAltPacket =
     {0x00008001u, 0x20000000u, 0xEEu, 0u, 0x0005380Bu, 0u, 0x47u, 0u, 0x44u, 0u, 0x42u, 0u};
+// The level numbers of Blarg and Kerwan.
 constexpr int kBlarg = 6, kKerwan = 3;
 constexpr std::uint32_t kFull = 24;            // the bars' largest height
 constexpr std::uint32_t kBarDepth = 0xFFFFF3;  // draw_letterbox_bars' vertex depth
+// The depth buffer's bits the bars are recorded for.
 constexpr int kDepthBits = 24;
+// The screen width and the two screen heights, in pixels.
 constexpr int kWidth = 512, kHeight448 = 448, kHeight416 = 416;
 
 struct Fixture;
+// The fixture now running, for the C functions below; null between tests.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): C callbacks get no context
 Fixture* g_fixture = nullptr;
 
 // Owns the game words, the recorder and the synthetic operation's bookkeeping.
@@ -100,6 +106,7 @@ struct Fixture {
 // Checks one recorded bar: the packet's depth, test, writes and colour, over the whole width.
 void check_bar(const FrameCommand& c, float y0, float y1, gaddr anchor) {
     constexpr float kTolerance = 0.0001f;
+
     CHECK(c.op == openrac::renderer::FrameOp::Fill && !c.whole && c.wide);
     CHECK(c.rect[0] == 0.0f && c.rect[2] == static_cast<float>(kWidth));
     CHECK(c.rect[1] > y0 - kTolerance && c.rect[1] < y0 + kTolerance);
@@ -114,6 +121,7 @@ void check_bar(const FrameCommand& c, float y0, float y1, gaddr anchor) {
 void test_enabled_bars_are_recorded_once() {
     constexpr std::uint32_t kSeed = 18;  // breakable_window_update's seed
     Fixture fixture(1, kSeed);
+
     func_001F5148();
     CHECK(fixture.game_calls == 1);
     CHECK(fixture.words[kHeightWord] == kSeed + 1);
@@ -123,6 +131,7 @@ void test_enabled_bars_are_recorded_once() {
     // The top bar then the bottom one, both at the packet's first byte.
     if (fixture.commands().size() == 2) {
         const float bar = static_cast<float>(kSeed + 1);
+
         check_bar(fixture.commands()[0], 0.0f, bar, kList);
         check_bar(fixture.commands()[1], kHeight448 - bar, kHeight448, kList);
     }
@@ -138,6 +147,7 @@ void test_enabled_bars_are_recorded_once() {
 // step (24 to 23), the packet taken back and both bars recorded at the shrunk height.
 void test_shrinking_bars_in_play_are_recorded() {
     Fixture fixture(0, kFull);
+
     func_001F5148();
     CHECK(fixture.game_calls == 1 && fixture.words[kHeightWord] == kFull - 1);
     CHECK(fixture.words[kCursorWord] == kList);
@@ -146,6 +156,7 @@ void test_shrinking_bars_in_play_are_recorded() {
     // The top bar then the bottom one, at the height the game's step left.
     if (fixture.commands().size() == 2) {
         const float bar = static_cast<float>(kFull - 1);
+
         check_bar(fixture.commands()[0], 0.0f, bar, kList);
         check_bar(fixture.commands()[1], kHeight448 - bar, kHeight448, kList);
     }
@@ -160,6 +171,7 @@ void test_shrinking_bars_in_play_are_recorded() {
 // Enabled in another level than Blarg: the reset packet proves the state there too, so recorded.
 void test_enabled_bars_in_other_levels_are_recorded() {
     Fixture fixture(1, kFull, kKerwan);
+
     func_001F5148();
     CHECK(fixture.words[kCursorWord] == kList && fixture.commands().size() == 2);
 }
@@ -169,6 +181,7 @@ void test_enabled_bars_in_other_levels_are_recorded() {
 void test_freeze_dialog_shrink_keeps_its_packet() {
     constexpr std::uint32_t kFreezeDialog = 4;
     Fixture fixture(0, kFull);
+
     fixture.words[kModeWord] = kFreezeDialog;
     func_001F5148();
     CHECK(fixture.game_calls == 1 && fixture.words[kHeightWord] == kFull - 1);
@@ -186,6 +199,7 @@ void test_freeze_dialog_shrink_keeps_its_packet() {
 template <typename Setup>
 void check_packet_kept(int level, gaddr appended, Setup setup) {
     Fixture fixture(1, kFull, level);
+
     fixture.appended = appended;
     setup(fixture);
     func_001F5148();
@@ -196,6 +210,7 @@ void check_packet_kept(int level, gaddr appended, Setup setup) {
 // Another level, no window, the comparison switch and an unexpected packet keep the packet.
 void test_unproved_cases_keep_their_packet() {
     constexpr gaddr kOtherPacket = 0x40;  // not the bars' packet
+
     check_packet_kept(kBlarg, kPacket, [](Fixture& f) { f.window = false; });
     check_packet_kept(kBlarg, kPacket, [](Fixture& f) { f.skip = "func_001F5800,func_001F5148"; });
     check_packet_kept(kBlarg, kOtherPacket, [](Fixture&) {});
@@ -218,6 +233,7 @@ void test_unproved_cases_keep_their_packet() {
 // the bars' game-pixel height in the recorder's 448-line space.
 void test_aliased_cursor_and_416_lines() {
     Fixture fixture(1, kFull - 1, kBlarg, kHeight416);
+
     fixture.words[kCursorWord] = GUEST_RAM_UNCACHED + kList;
     func_001F5148();
     CHECK(fixture.words[kCursorWord] == GUEST_RAM_UNCACHED + kList);
@@ -226,6 +242,7 @@ void test_aliased_cursor_and_416_lines() {
     // The 416-line bars, scaled into the 448-line space as the residual triangles were.
     if (fixture.commands().size() == 2) {
         const float bar = static_cast<float>(kFull) * kHeight448 / kHeight416;
+
         check_bar(fixture.commands()[0], 0.0f, bar, kList);
         check_bar(fixture.commands()[1], kHeight448 - bar, kHeight448, kList);
     }
@@ -241,6 +258,7 @@ std::uint32_t openrac_guest_ram_size = GUEST_RAM_SIZE;
 
 // Maps each datum the wrapper names to its fixture word; any other address is a test failure.
 gaddr openrac_test_data_address(gaddr canonical) {
+    // Returns the byte offset of fixture word `word`.
     const auto at = [](std::size_t word) {
         return static_cast<gaddr>(word * sizeof(std::uint32_t));
     };
@@ -272,6 +290,7 @@ gaddr openrac_relocate_level_data(int from, gaddr address) {
 // The original operation: the game's step of the height and, when it is not 0, its packet.
 void func_001F5148__game(void) {
     Fixture& f = *g_fixture;
+
     ++f.game_calls;
     std::uint32_t& height = f.words[kHeightWord];
 
@@ -294,12 +313,13 @@ const char* openrac_env_string(const char* name) {
     return g_fixture->skip.empty() ? nullptr : g_fixture->skip.c_str();
 }
 
+// Sets the recorder's anchor to the list cursor the wrapper gives.
 void openrac_frame_anchor(gaddr list_cursor) {
     g_fixture->recorder.set_anchor(list_cursor);
 }
 
 // As recorder.cpp: the C values to the native command, recorded only with a window.
-int openrac_frame_fill_depth(
+int openrac_frame_fill_depth(  // NOLINT(readability-function-size): the C contract's parameters
     const float* rect,
     std::uint32_t rgba,
     int blend,
@@ -313,6 +333,7 @@ int openrac_frame_fill_depth(
     CHECK(writes == (OPENRAC_WRITE_COLOUR | OPENRAC_WRITE_DEPTH));
     const auto mode = static_cast<openrac::renderer::BlendMode>(blend & 0xFF);  // the low byte
     const bool wide = (blend & OPENRAC_PICTURE_WHOLE) != 0 || rect == nullptr;
+
     const auto c = openrac::renderer::depth_fill_command(
         rect,
         rgba,
@@ -331,6 +352,7 @@ int openrac_frame_fill_depth(
     }
 
     g_fixture->recorder.push(*c);
+
     return 1;
 }
 
@@ -339,6 +361,7 @@ void openrac_frame_fill(const float* /*rect*/, std::uint32_t /*rgba*/, int /*ble
     CHECK(false);
 }
 
+// The wrapper never asks for a clear either.
 void openrac_frame_clear(std::uint32_t /*rgba*/, int /*what*/) {
     CHECK(false);
 }
@@ -353,5 +376,6 @@ int main() {
     test_freeze_dialog_shrink_keeps_its_packet();
     test_unproved_cases_keep_their_packet();
     test_aliased_cursor_and_416_lines();
+
     return openrac::test::result();
 }

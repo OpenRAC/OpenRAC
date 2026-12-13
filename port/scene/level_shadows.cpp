@@ -304,12 +304,14 @@ void LevelScene::aim_hero_shadow(const renderer::FrameInput& input, bool ship) {
         m_hero_airborne = false;
         m_hero_transition = {};
     } else if (m_hero_centre) {
-        // The hero's map tilts towards straight down while he is in the air.
+        // The hero's map tilts towards local down while he is in the air.
         const float blend =
             hero_shadow_blend(input.hero_airborne, input.seconds, m_hero_transition);
-        const auto projection = hero_shadow_projection(*m_hero_centre, direction, blend);
+        const auto projection =
+            hero_shadow_projection(*m_hero_centre, direction, blend, m_gravity_centre);
 
         m_hero_matrix = projection.matrix;
+        m_hero_shadow_up = projection.receiver_up;
         m_hero_airborne = input.hero_airborne;
 
         // Log the map's direction each time the hero takes off or lands.

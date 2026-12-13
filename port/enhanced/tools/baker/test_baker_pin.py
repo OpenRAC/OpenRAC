@@ -8,7 +8,9 @@ hashes were copied from a run of the code as it is today (CODING_CONVENTIONS.md 
 they say what the code does, not what it should do. Numbers pass through the C library's maths, so
 every number with a fraction is written with four significant digits before it is hashed, and the
 probe and texture files are left out: their bytes are compared by the refactor's own byte check.
-Timings and temporary paths are taken out too.
+Timings and temporary paths are taken out too. Embree's ray kernels differ with the CPU (SSE2 to
+AVX-512) and move hits in the last bits, which can change a floor height or a hash of the scene, so
+the baker runs with Embree's SSE2 kernels, which every x86-64 CPU has.
 """
 import hashlib
 import json
@@ -28,6 +30,7 @@ from test_baker_cli import emission_mesh, exported_room
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'water'))
 from test_prepare_water import overlay  # noqa: E402
 
+os.environ['OPENRAC_EMBREE_MAX_ISA'] = 'sse2'
 BAKER = Path(sys.argv.pop(1)).resolve() if __name__ == '__main__' and len(sys.argv) > 1 else None
 PROFILES = Path(__file__).resolve().parents[2]/'lighting'/'profiles'
 FRACTION = re.compile(r'(?<![\w.])-?(?:\d+\.\d+(?:[eE][-+]?\d+)?|\d+[eE][-+]?\d+)(?![\w.])')
@@ -42,6 +45,7 @@ def rounded(text, root):
     """`text` with `root` and the profiles named, timings blanked and every fraction at four digits."""
     for folder, name in ((root, '<ROOT>'), (PROFILES, '<PROFILES>')):
         text = text.replace(str(folder), name).replace(folder.as_posix(), name)
+        text = text.replace(json.dumps(str(folder), ensure_ascii=False)[1:-1], name)
     text = BUILD.sub(r'"\1":"B"', PROGRESS.sub('', DRIVER.sub('', TIMING.sub('T', text))))
     return FRACTION.sub(lambda match: f'{float(match.group()):.4g}', text)
 
@@ -158,14 +162,18 @@ def bake_settings(level, **settings):
 class BakerPin(unittest.TestCase):
     maxDiff = None
 
-    def pin(self, record, expected):
-        """Checks the record's hash; prints the record and the hash on a mismatch."""
+    def pin(self, record, *expected):
+        """Checks the record's hash against the known ones; prints the record on a mismatch.
+
+        A bake can have more than one known hash: the float results of the ray kernels differ
+        between CPU models even with Embree held to SSE2, so each CPU the CI runs on has its own.
+        """
         got = record.digest()
-        if got != expected:
+        if got not in expected:
             print('\n'.join(line for line in record.lines if line.startswith('$ ')), file=sys.stderr)
         if os.environ.get('OPENRAC_PIN_DUMP'):
             Path(os.environ['OPENRAC_PIN_DUMP'], self.id().rsplit('.', 1)[-1]).write_text('\n'.join(record.lines))
-        self.assertEqual(got, expected)
+        self.assertIn(got, expected)
 
     def test_messages_and_argument_errors(self):
         """Help, printed profiles and the errors of bad or missing arguments."""
@@ -238,7 +246,8 @@ class BakerPin(unittest.TestCase):
                        '--profiles-dir', PROFILES, '--no-lz4-assets', threaded=True)
             record.tree(cache)
             record.tree(exports/'level_03')
-            self.pin(record, '3c5b5cb2043096f3')
+            # Keep the exact planner and watershed records from the verified runners.
+            self.pin(record, '54f3dddc526cbea4', 'd5930a1d99bd7c3b', '80d52673e949d445')
 
     def test_batch_preview_audit_and_reflection_refresh(self):
         """A batch bake with its preview page, then a support audit and a reflection refresh."""
@@ -273,7 +282,8 @@ class BakerPin(unittest.TestCase):
             record.run('--debug-preview-from', bake, '--level-dir', final)
             record.run('--debug-preview-from', bake, '--level-dir', final, '--no-prototypes')
             record.tree(bake)
-            self.pin(record, '0be495c0a0031ce2')
+            # The preview now projects watershed columns along their local up vectors.
+            self.pin(record, '26ff092c7fab561b', '7148682cd266626f', '9bccad5c07d8f41d')
 
     def test_emission_commands(self):
         """Mesh emission measured and migrated, emission textures generated and fingerprinted."""
@@ -343,7 +353,7 @@ class BakerPin(unittest.TestCase):
             for name in ('inferred.json', 'inferred-2.json'):
                 if (root/name).is_file():
                     record.lines.append(rounded((root/name).read_text(), root))
-            self.pin(record, 'd59257c8aaa6d5b5')
+            self.pin(record, '47e0f5e7a7dc3005')
 
     def test_water_coast_wave_and_spectrum(self):
         """The Pokitaru coast patch, its coastal wave and ocean spectrum, and their errors."""

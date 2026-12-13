@@ -16,24 +16,29 @@ namespace {
 // (0, 0, 1024) (one unit at scale 1), each a vertex of its own, then their average.
 TieRelightClass two_slots() {
     TieRelightClass c;
+
     c.normals = {0x4000, 0x4000};
     c.positions = {0, 0, 0, 0, 0, 1024};
     c.scale = 1.0f;
     c.vertices = {1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 2, 0, 1, 0, 0};
+
     return c;
 }
 
 constexpr std::uint32_t kGrey = 0x80404040u;  // 0.5 a channel, alpha 0x80
 
+// Returns the identity matrix, so the tie is drawn where its data puts it.
 openrac::renderer::Mat4 identity() {
     return {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
 }
 
-void directional() {
+// Checks that light A along -z adds 128 a channel to every vertex its normals face.
+void test_directional() {
     // A white light A along -z (shining down on the +z normals), B dark: + 128 a channel.
     const float set[16] = {1, 1, 1, 0, 0, 0, -1, 0, 0, 0, 0, 0, 0, 0, 1, 0};
     std::vector<std::uint32_t> out;
     const std::uint32_t slots[2] = {kGrey, kGrey};
+
     relight_tie(two_slots(), slots, identity(), std::span<const float, 16>(set, 16), out);
     CHECK(out.size() == 3);
     CHECK(out[0] == 0x80C0C0C0u);
@@ -41,15 +46,19 @@ void directional() {
     CHECK(out[2] == 0x80C0C0C0u);
 }
 
-void point_light() {
+// Checks that a point light adds by distance and facing, clamps at 255, and adds nothing out of
+// reach.
+void test_point_light() {
     // No directional light; a red light 1 unit above slot 1 with reach 4, the sphere reaching it.
     const float set[16] = {};
     const std::uint32_t slots[2] = {kGrey, kGrey};
     TiePointLight p;
+
     p.colour = {1, 0, 0};
     p.position = {0, 0, 2};
     p.reach = 4;
     std::vector<std::uint32_t> out;
+
     relight_tie(
         two_slots(),
         slots,
@@ -68,6 +77,7 @@ void point_light() {
     CHECK((out[2] & 0xFF) == (0x60 + 0xE8) / 2);
     p.colour = {4, 0, 0};
     std::vector<std::uint32_t> bright;
+
     relight_tie(
         two_slots(),
         slots,
@@ -81,6 +91,7 @@ void point_light() {
     p.colour = {1, 0, 0};
     // Out of the sphere's reach: nothing added.
     std::vector<std::uint32_t> far;
+
     relight_tie(
         two_slots(),
         slots,
@@ -96,7 +107,7 @@ void point_light() {
 }  // namespace
 
 int main() {
-    directional();
-    point_light();
+    test_directional();
+    test_point_light();
     return openrac::test::result();
 }

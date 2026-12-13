@@ -16,6 +16,7 @@ namespace openrac::mods::library {
 void* open(const std::filesystem::path& path, std::string& error);
 // An exported symbol, or null.
 void* symbol(void* library, const char* name);
+// Closes a library open() returned; its symbols are invalid after.
 void close(void* library);
 // Where the system loaded the library holding `address` (a function of it), or null: what a
 // crash report compares a backtrace's frames with (common/crash.h, ModImage).

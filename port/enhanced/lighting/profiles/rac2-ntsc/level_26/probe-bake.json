@@ -1,4 +1,5 @@
 {
   "version": 1,
-  "light_set": 2
+  "light_set": 2,
+  "regions": {"interior_lighting": false}
 }

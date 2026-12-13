@@ -33,17 +33,25 @@ std::vector<std::uint8_t> tiny_png() {
     return png;
 }
 
+// Returns the big-endian 32-bit word at `at` in `b`, as PNG stores its lengths and CRCs.
 std::uint32_t read32(const std::vector<std::uint8_t>& b, std::size_t at) {
     return static_cast<std::uint32_t>(b[at]) << 24 | static_cast<std::uint32_t>(b[at + 1]) << 16
            | static_cast<std::uint32_t>(b[at + 2]) << 8 | b[at + 3];
 }
 
+// Pins that the text chunks go right after the header with their length, type, fields and CRC.
 void chunks_after_the_header() {
     const std::vector<std::uint8_t> png = tiny_png();
     const std::vector<text::Entry> entries = {{"Software", "OpenRAC"}, {"OpenRAC photo", "a = 1"}};
     const auto out = text::add(png, entries);
 
     CHECK(out.has_value());
+
+    // The rest of the checks need the file.
+    if (!out) {
+        return;
+    }
+
     const std::vector<std::uint8_t>& b = *out;
 
     // The first chunk, right after the 33 bytes of signature and header.
@@ -67,9 +75,11 @@ void chunks_after_the_header() {
     CHECK(std::equal(png.begin(), png.begin() + at, b.begin()));
 }
 
+// Pins that an empty, padded, double-spaced, non-Latin-1 or over-long keyword writes no file.
 void bad_keywords_write_nothing() {
     const std::vector<std::uint8_t> png = tiny_png();
 
+    // PNG keywords are 1 to 79 Latin-1 bytes with no leading, trailing or double space.
     for (const std::string_view keyword : {"", " lead", "trail ", "two  spaces", "caf\xc3\xa9"}) {
         const std::vector<text::Entry> entries = {{std::string(keyword), "x"}};
 
@@ -81,6 +91,7 @@ void bad_keywords_write_nothing() {
     CHECK(!text::add(png, long_one).has_value());
 }
 
+// Pins that a file with a broken signature, or ten zero bytes, gets no text.
 void not_a_png() {
     const std::vector<text::Entry> entries = {{"Software", "OpenRAC"}};
     std::vector<std::uint8_t> png = tiny_png();
@@ -92,6 +103,7 @@ void not_a_png() {
 
 }  // namespace
 
+// Runs each case in turn.
 int main() {
     chunks_after_the_header();
     bad_keywords_write_nothing();

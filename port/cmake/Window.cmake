@@ -444,7 +444,7 @@ add_library(openrac_scene STATIC
 )
 target_include_directories(openrac_scene PRIVATE runtime/include)
 target_link_libraries(openrac_scene PUBLIC openrac_materials openrac_renderer openrac_viewer_third_party
-  openrac_assets_geometry)
+  openrac_assets_geometry PRIVATE openrac_assets_world)
 openrac_warnings(openrac_scene)
 openrac_add_test(material_bindings SOURCES tests/material_bindings_test.cpp LIBS openrac_scene)
 openrac_add_test(prop_rig LIBS openrac_scene)
@@ -759,6 +759,8 @@ target_include_directories(openrac_game_rac1_profile PRIVATE runtime/include
 target_link_libraries(openrac_game_rac1_profile PUBLIC openrac_scene_renderer openrac_game_moby_proc)
 openrac_warnings(openrac_game_rac1_profile)
 openrac_add_test(camera_target LIBS openrac_game_rac1_profile)
+openrac_add_test(rac1_diagnostics LIBS openrac_game_rac1_profile)
+openrac_add_test(rac1_game_state LIBS openrac_game_rac1_profile)
 openrac_add_test(moby_fade LIBS openrac_game_rac1_profile openrac_ps2float)
 openrac_add_test(shrub_proc LIBS openrac_game_rac1_profile openrac_ps2float)
 openrac_add_test(water_interactions LIBS openrac_game_rac1_profile)
@@ -797,7 +799,13 @@ target_include_directories(openrac_game_rac3_pal_profile PRIVATE runtime/include
 target_link_libraries(openrac_game_rac3_pal_profile PUBLIC openrac_scene_renderer openrac_game_moby_proc)
 openrac_warnings(openrac_game_rac3_pal_profile)
 openrac_add_test(rac3_profile LIBS openrac_game_rac3_pal_profile)
+openrac_add_test(rac3_profile_state LIBS openrac_game_rac3_pal_profile)
 add_library(openrac_game_rac3_profile ALIAS openrac_game_rac3_pal_profile)
+
+# Deadlocked's profile (game/rac4-ntsc/profile.cpp), which openrac-rac4-ntsc compiles itself, built
+# into its test alone.
+openrac_add_test(rac4_profile SOURCES tests/rac4_profile_test.cpp game/rac4-ntsc/profile.cpp
+  LIBS openrac_scene_renderer)
 
 # Tests are registered through openrac_add_test (cmake/Tests.cmake), which makes the program
 # <subject>_test and the ctest test <subject>; a program that runs under more names gets them with
@@ -955,6 +963,12 @@ openrac_add_test(frontend_photo_output SOURCES tests/frontend_photo_output_test.
 # The menu's tab rows (debug/tab_strip.cpp), pure arithmetic.
 openrac_add_test(tab_strip SOURCES tests/tab_strip_test.cpp game/common/debug/tab_strip.cpp
                  INCLUDES .)
+# Material Studio's presets (debug/material_presets.h): the keys each kind of finish writes.
+openrac_add_test(material_presets INCLUDES . LIBS openrac_common)
+# The review queue's camera save (debug/review_queue.cpp): the file it writes and what it refuses.
+openrac_add_test(review_queue SOURCES tests/review_queue_test.cpp game/common/debug/review_queue.cpp
+                 INCLUDES . game/common game/common/include runtime/include
+                 LIBS openrac_common)
   openrac_add_test(effect_attachment SOURCES tests/effect_attachment_test.cpp
                    game/common/frontend/effect_attachment.cpp game/common/frontend/geometry.cpp
                    INCLUDES . runtime/include)
@@ -962,6 +976,18 @@ openrac_add_test(scenery_capture SOURCES tests/scenery_capture_test.cpp
                  game/common/frontend/scenery_capture.cpp INCLUDES . runtime/include)
 openrac_add_test(ui_images SOURCES tests/ui_images_test.cpp
                  game/common/frontend/ui_images.cpp game/common/frontend/game_image_sources.cpp INCLUDES . game/common/include runtime/include)
+# A mod's sound files (frontend/mod_media.cpp): the WAV forms it decodes and the files it refuses.
+openrac_add_test(mod_media SOURCES tests/mod_media_test.cpp game/common/frontend/mod_media.cpp
+                 INCLUDES . game/common/include runtime/include LIBS openrac_viewer_third_party)
+# The display list stream (frontend/list_stream.cpp): the image and tick records it writes.
+openrac_add_test(list_stream SOURCES tests/list_stream_test.cpp
+                 game/common/frontend/list_stream.cpp INCLUDES . LIBS openrac_common)
+# The draw coverage counts (frontend/draw_coverage.cpp): the JSON file they are written to.
+openrac_add_test(draw_coverage SOURCES tests/draw_coverage_test.cpp
+                 game/common/frontend/draw_coverage.cpp INCLUDES . LIBS openrac_common)
+# The effects recording (frontend/effects_dump.cpp): the frames it takes and what a snapshot holds.
+openrac_add_test(effects_dump SOURCES tests/effects_dump_test.cpp
+                 game/common/frontend/effects_dump.cpp INCLUDES . LIBS openrac_renderer)
 openrac_add_test(frontend_pacing SOURCES tests/frontend_pacing_test.cpp
                  game/common/frontend/pacing.cpp INCLUDES .)
 openrac_add_test(frame_limiter SOURCES tests/frame_limiter_test.cpp
@@ -1142,7 +1168,16 @@ endif()
 target_link_libraries(viewer_test PRIVATE openrac_viewer_lib openrac_game_rac1_profile openrac_platform)
 openrac_warnings(viewer_test)
 add_test(NAME viewer COMMAND viewer_test "${CMAKE_CURRENT_BINARY_DIR}/viewer_test_level")
-set_tests_properties(viewer PROPERTIES SKIP_RETURN_CODE 77)
+set_tests_properties(viewer PROPERTIES SKIP_RETURN_CODE 77 FIXTURES_SETUP viewer_level)
+# The program itself, on the level the viewer test writes: the command lines it takes, its exit
+# statuses and a headless screenshot, pinned for the viewer's refactor.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_FOUND)
+  add_test(NAME viewer_cli COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_viewer_cli.py" "$<TARGET_FILE:openrac-viewer>"
+    "${CMAKE_CURRENT_BINARY_DIR}/viewer_test_level")
+  set_tests_properties(viewer_cli PROPERTIES SKIP_RETURN_CODE 77 FIXTURES_REQUIRED viewer_level)
+endif()
 
 # The tests that draw, again on an OpenGL ES 3.2 context (OPENRAC_GL_API=es: what Android draws
 # with, docs/port/ANDROID.md), through the system driver's ES support (Mesa's in CI): the loader's

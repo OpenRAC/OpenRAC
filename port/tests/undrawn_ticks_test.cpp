@@ -20,6 +20,7 @@ constexpr std::uint32_t kSomeLayer = 1u;
 // An undrawn tick after a drawn one keeps the picture, at most kMostUndrawnTicks in a row.
 void test_undrawn_ticks_after_a_drawn_one_keep_the_picture() {
     UndrawnTicks ticks;
+
     CHECK(!ticks.keep(true, kSomeLayer, true));
 
     // Each undrawn tick of the run, up to the most, keeps it.
@@ -39,14 +40,17 @@ void test_undrawn_ticks_after_a_drawn_one_keep_the_picture() {
 // Nothing is kept before the game has drawn, outside a level, or while it reports no draws.
 void test_no_picture_is_kept_without_a_drawn_level_tick() {
     UndrawnTicks first;
+
     CHECK(!first.keep(true, 0, true));
 
     UndrawnTicks boot;
+
     CHECK(!boot.keep(true, kSomeLayer, false));
     CHECK(!boot.keep(true, 0, false));
 
     // A game that reports no draws has every layer drawn (vsync passes all bits set).
     UndrawnTicks silent;
+
     CHECK(!silent.keep(false, ~0u, true));
     CHECK(!silent.keep(false, ~0u, true));
 }

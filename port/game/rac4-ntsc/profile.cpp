@@ -16,7 +16,7 @@ namespace {
 // The game's profile: the base's answers, and the display list it sends.
 class Profile final : public host::GameProfile {
 public:
-    bool sends_display_list() const override { return true; }
+    [[nodiscard]] bool sends_display_list() const override { return true; }
 };
 
 // The one instance, a constant for the program's life.

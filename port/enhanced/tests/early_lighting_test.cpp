@@ -797,7 +797,7 @@ int main() {
 #endif
     // Pinned before the refactor of enhanced/viewer: every GL call above, in order.
     if (trace) {
-        test::check_trace(*trace, "early_lighting", "8b39413f3904ef63");
+        test::check_trace(*trace, "early_lighting", "a9db0de66e899c2b");
     }
 
     return test::result();

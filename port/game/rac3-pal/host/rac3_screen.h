@@ -15,8 +15,11 @@
  * the single-player levels; the tint's four words, the add-back weight follow it), `twice` the
  * byte that blurs the largest copy once more, `list` the display list's write pointer. */
 typedef struct Rac3Glow {
+    /* The word the glow sets for the frame. */
     gaddr word;
+    /* The byte that blurs the largest copy once more. */
     gaddr twice;
+    /* The display list's write pointer. */
     gaddr list;
 } Rac3Glow;
 
@@ -35,6 +38,7 @@ int rac3_screen_soften(gaddr list);
  * rac3_frame_copy_picture(handle) names, at the list's place, and the TEX0 the game's own code
  * gives (from its allocator, kept in `cache` for the frame). */
 long long rac3_frame_copy(int handle, gaddr cache, gaddr list);
+/* Returns the port picture GetEffectTex's handle -1 or -2 is kept as. */
 uint32_t rac3_frame_copy_picture(int handle);
 
 #endif

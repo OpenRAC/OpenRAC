@@ -51,6 +51,7 @@ static void point_help_shown(void) {
     const int32_t count = GREF(int32_t, HELP_STATE + HELP_COUNT);
     const int32_t shown = GREF(int32_t, HELP_STATE + HELP_SHOWN);
 
+    /* No help list, or no entry shown: nothing to point. */
     if (table == 0 || shown < 0 || shown >= count) {
         return;
     }
@@ -58,6 +59,7 @@ static void point_help_shown(void) {
     const gaddr entry = table + (uint32_t)shown * HELP_ENTRY_SIZE;
     const gaddr text = openrac_game_mod_text(OPENRAC_GAME_TEXT_ID, GREF(uint32_t, entry + HELP_ID));
 
+    /* No mod has a text of this id: the game's stays. */
     if (text != 0) {
         GREF(uint32_t, entry + HELP_TEXT) = text;
     }
@@ -77,11 +79,14 @@ void func_001FE6C0(void) {
 
 /* The line of `subs` showing at `time`, as draw_subtitles finds it: 0 for none. */
 static gaddr subtitle_showing(gaddr subs, int32_t time) {
+    /* Each line up to the list's end, a start below 0. */
     for (gaddr line = subs; GREF(int16_t, line + SUB_START) >= 0; line += SUB_SIZE) {
+        /* The line whose time span holds `time`. */
         if (GREF(int16_t, line + SUB_START) <= time && time <= GREF(int16_t, line + SUB_END)) {
             return line;
         }
     }
+
     return 0;
 }
 
@@ -90,6 +95,7 @@ void func_001F4F90(void) {
     /* The one-line list the game is given: the line, the end of the list, the text. */
     static gaddr own = 0;
     const gaddr subs = GREF(uint32_t, SEQUENCE + SEQUENCE_SUBS);
+
     const gaddr line =
         subs != 0 ? subtitle_showing(subs, GREF(int32_t, SEQUENCE + SEQUENCE_TIME)) : 0;
     const gaddr text = line != 0
@@ -99,20 +105,25 @@ void func_001F4F90(void) {
                              )
                            : 0;
 
+    /* No line showing, or no mod's text for it: the game draws its own. */
     if (text == 0) {
         func_001F4F90__game();
         return;
     }
 
+    /* The list's room in game memory, made at the first mod's line. */
     if (own == 0) {
         own = openrac_guest_static(2u * SUB_SIZE + TEXT_MAX);
     }
 
     /* Every language's offset leads to the mods' text, after the line and the list's end. */
     memcpy(G(own), G(line), SUB_SIZE);
+
+    /* Each language's text offset. */
     for (int i = 0; i < SUB_LANGUAGES; i++) {
         GREF(int16_t, own + SUB_TEXTS + 2u * (uint32_t)i) = (int16_t)(2u * SUB_SIZE);
     }
+
     GREF(int16_t, own + SUB_SIZE + SUB_START) = -1;
     strncpy((char*)G(own + 2u * SUB_SIZE), (const char*)G(text), TEXT_MAX - 1u);
     GREF(char, own + 2u * SUB_SIZE + TEXT_MAX - 1u) = 0;

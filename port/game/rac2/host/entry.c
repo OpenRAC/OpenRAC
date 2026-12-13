@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (c) 2026 the OpenRAC contributors
+ *
  * Native counterpart to Going Commando's ELF start-up at 0x00131AE8 (crt0).
  *
  * The retail start-up clears .bss, calls the kernel's InitMainThread and
@@ -15,6 +17,7 @@
 #include "openrac/guest.h"
 #include "rac2.h"
 
+/* The game's _InitSys, FlushCache and main, which the start-up calls in that order. */
 void func_0011F828(void);
 void func_0011AEA0(int cache);
 int func_00131D98(int argc, int argv);
@@ -26,8 +29,7 @@ void rac2_install_camera_latch(void); /* camera_latch.c */
  * FindAddress until two searches meet, to record where the kernel's table of
  * system calls is. The port has no kernel memory (FindAddress finds nothing),
  * so the scan would never end; there is nothing for it to find. */
-void func_0011F718(void) {
-}
+void func_0011F718(void) {}
 
 /* The Deci2 console set-up of _InitSys (libkernl, rac1-decomp's func_001195A0):
  * it creates a semaphore and starts a thread that serves the debugger's TTY
@@ -42,6 +44,7 @@ int func_0011B800(void) {
  * end of the code before it. */
 int func_002DC900(gaddr box);
 
+/* The port's function for the address the widget's draw names, registered at start-up. */
 static const openrac_fn_entry entries[] = {
     {RAC2_ADDR(0x002DC908u), (openrac_host_fn)func_002DC900, "func_002DC900"},
 };
@@ -56,6 +59,7 @@ __attribute__((constructor)) static void install_tools_early(void) {
     rac2_install_tools();
 }
 
+/* Runs the start-up's user-mode steps and then main, and returns main's result. */
 int func_00131AE8(void) {
     openrac_guest_register(OPENRAC_OVERLAY_EXE, entries, sizeof entries / sizeof entries[0]);
     /* The game reports what it draws (host/render.c), so the window draws no world until a pass
@@ -65,8 +69,9 @@ int func_00131AE8(void) {
 
     rac2_install_tools();
     rac2_install_camera_latch();
-    func_0011F828(); /* _InitSys */
+    func_0011F828();  /* _InitSys */
     func_0011AEA0(0); /* FlushCache(0) */
     memcpy(&argc, G(RAC2_ADDR(0x00146B40u)), sizeof argc);
+
     return func_00131D98((int)argc, RAC2_ADDR(0x00146B44u));
 }

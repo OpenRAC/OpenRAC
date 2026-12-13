@@ -134,6 +134,52 @@ class FlightTests(unittest.TestCase):
         self.assertIn(("moby", hero_look_texture(2, 0)), result.textures)
 
 
+class LoadingScreenTests(unittest.TestCase):
+    """Up Your Arsenal's loading screen (level 97): the maps its metal packets are drawn with."""
+
+    def test_its_chrome_map_is_the_packs_and_its_glass_map_a_levels(self):
+        gs_at, base = 0x100, 0x100 + 0x400 + 0x4000
+        lump = bytearray(base + 0x40)
+        struct.pack_into("<3i", lump, 0, 0, gs_at, base)
+        struct.pack_into("<2i", lump, 0x15 * 4, 0x400, 0)   # the chrome map: pixels, CLUT
+        lump[gs_at:gs_at + 0x400] = bytes([7]) * 0x400
+        lump[gs_at + 0x400:base] = bytes(range(256)) * 0x40
+
+        class Source:
+            version = wads.Version("rac3", "pal", "", "", "", 0, "", 0x60, loading_ship_pack=11)
+            loading_pack = staticmethod(lambda number: bytes(lump))
+
+        maps = {("metal", -2): "a level's chrome", ("metal", -3): "a level's glass"}
+        with mock.patch.object(level, "first_level_maps", return_value=maps):
+            loading = level.load_wad_loading(Source)
+        chrome = loading.textures[("metal", -2)]
+        self.assertEqual((chrome.width, chrome.height), (128, 128))
+        self.assertEqual((chrome.pixels, chrome.palette), (bytes(range(256)) * 0x40, bytes([7]) * 0x400))
+        self.assertEqual(loading.textures[("metal", -3)], "a level's glass")
+
+    def test_the_first_levels_maps_come_from_its_stash(self):
+        index = bytearray(0xc0)
+        struct.pack_into("<II", index, 0x00, 0, 0xa0)      # no GS RAM entries, the table at 0xa0
+        struct.pack_into("<i", index, 0x84, 1)             # one stashed block
+        struct.pack_into("<i", index, 0xa8, 0x800)         # ...whose address starts the stash
+        struct.pack_into("<4I", index, 0x90, 0, 0, 0x4000, 0x400)
+        gs = bytearray(0x800 + 0x5000)
+        gs[0x800:0x4800] = bytes([1]) * 0x4000
+        gs[0x4800:0x5800] = bytes([2]) * 0x1000
+
+        class Source:
+            version = wads.RAC3_PAL
+            levels = staticmethod(lambda: [{"id": 0}, {"id": 1, "level": {}}])
+
+        with mock.patch.object(level, "wad_level_data",
+                               return_value={"core_index": bytes(index), "gs_ram": bytes(gs)}) as data:
+            maps = level.first_level_maps(Source)
+        self.assertEqual(data.call_args.args[1]["id"], 1)
+        chrome, glass = maps[("metal", -2)], maps[("metal", -3)]
+        self.assertEqual((chrome.width, chrome.pixels, chrome.palette), (128, bytes([1]) * 0x4000, bytes(gs[:0x400])))
+        self.assertEqual((glass.width, glass.pixels, glass.palette), (64, bytes([2]) * 0x1000, bytes(gs[0x400:0x800])))
+
+
 class ItemBankTests(unittest.TestCase):
     def test_the_banks_of_what_he_holds(self):
         class Source:

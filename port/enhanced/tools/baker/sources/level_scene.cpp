@@ -348,6 +348,24 @@ void export_proxy_emitters(const scene::LevelData& level, BakeSceneExport& out) 
 
 }  // namespace
 
+scene::LevelData load_bake_scene_level(
+    const std::filesystem::path& directory, const std::filesystem::path& overrides
+) {
+    scene::LevelData level;
+    std::string error;
+    scene::LevelLoadOptions options;
+    options.exclude_destructible_scenery = true;
+    if (!overrides.empty()) {
+        options.edited = overrides / "placements.json";
+    }
+
+    if (!scene::load_level(directory, level, error, options)) {
+        throw std::runtime_error(error);
+    }
+
+    return level;
+}
+
 BakeSceneExport export_probe_scene(
     const scene::LevelData& level, unsigned light_set, Float3 environment, bool analyze_liquids
 ) {
@@ -364,6 +382,7 @@ BakeSceneExport export_probe_scene(
     }
 
     BakeSceneExport out;
+    out.gravity_centre = level.gravity_centre;
 
     out.bounds_min.fill(std::numeric_limits<float>::max());
     out.bounds_max.fill(std::numeric_limits<float>::lowest());

@@ -22,9 +22,12 @@ constexpr int kThreads = 4;
 // Tests that destroying the owners waits for every thread's function to return.
 void test_the_owner_going_waits_for_its_thread() {
     std::atomic<int> done{0};
+
     {
         std::vector<openrac::JoiningThread> threads;
         threads.reserve(kThreads);
+
+        // Each thread adds one when it runs; the vector's end joins them all.
         for (int n = 0; n < kThreads; ++n) {
             threads.emplace_back([&done] { done.fetch_add(1); });
         }
@@ -35,6 +38,7 @@ void test_the_owner_going_waits_for_its_thread() {
 // Tests that the arguments reach the function, as std::thread passes them.
 void test_the_arguments_reach_the_function() {
     std::atomic<int> sum{0};
+
     {
         const openrac::JoiningThread thread([&sum](int a, int b) { sum.fetch_add(a + b); }, 2, 3);
     }
@@ -47,6 +51,7 @@ void test_assigning_over_one_joins_its_thread_first() {
     std::atomic<bool> second_done{false};
     openrac::JoiningThread first([&first_done] { first_done.store(true); });
     openrac::JoiningThread second([&second_done] { second_done.store(true); });
+
     first = std::move(second);
     CHECK(first_done.load());
     first.join();
@@ -56,10 +61,12 @@ void test_assigning_over_one_joins_its_thread_first() {
 // Tests that a moved thread is joined by its new owner, and joining twice or none returns.
 void test_a_moved_thread_is_joined_by_its_new_owner() {
     openrac::JoiningThread empty;
+
     empty.join();
     std::atomic<bool> done{false};
     openrac::JoiningThread running([&done] { done.store(true); });
     openrac::JoiningThread taken(std::move(running));
+
     taken.join();
     CHECK(done.load());
     taken.join();
@@ -67,6 +74,7 @@ void test_a_moved_thread_is_joined_by_its_new_owner() {
 
 // Runs the tests in the order they are written; false when one threw.
 bool run_tests() {
+    // A test that throws, such as a thread that fails to start, ends the run with a message.
     try {
         test_the_owner_going_waits_for_its_thread();
         test_the_arguments_reach_the_function();
