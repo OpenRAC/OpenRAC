@@ -583,10 +583,10 @@ private:
     // The provider of upscaled colours, or null.
     std::unique_ptr<UpscaledTextureColours> m_upscaled_texture_colours;
 
-    std::vector<Entry> m_entries;                           // handle - 1
-    float m_anisotropy = 1.0f;                              // set_anisotropy
-    std::vector<TextureHandle> m_free;                      // handles free for new_entry
-    std::unordered_map<std::uint32_t, Stored> m_uploads;    // by base pointer
+    std::vector<Entry> m_entries;                         // handle - 1
+    float m_anisotropy = 1.0f;                            // set_anisotropy
+    std::vector<TextureHandle> m_free;                    // handles free for new_entry
+    std::unordered_map<std::uint32_t, Stored> m_uploads;  // by base pointer
     // Number of GS VRAM blocks indexed directly by the upload_at() lookup cache.
     static constexpr std::size_t kCachedUploadBlocks = 0x10000;
 
