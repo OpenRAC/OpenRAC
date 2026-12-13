@@ -130,9 +130,9 @@ func_00469C40	wad	rac4WadDecompress	host	retail WAD header, scratchpad DMA and d
 func_00127568	kernel	InvalidDCache	host	interrupt-safe range invalidation; endpoints aligned to 64 and cache-op 0x16 in 0x001274C0
 func_00159130	989snd	snd_InitVAGStreamingEx	host	four streaming setup parameters; IOP command 0x2A and one-time streaming state, native streaming service
 func_001574E8	boot	rac4NativeEntry	host	native equivalent of retail startup initialization without PS2 thread syscalls	int (void)
-func_00158C60	989snd	rac4SndCommandNoWait	host	process supported sound commands natively; fail unsupported IOP requests synchronously	int (int, int, int, int)
+func_00158C60	989snd	rac4SndCommandNoWait	host	process supported sound commands and queue their callbacks for flush	int (int, int, int, int, long long)
 func_00158A30	989snd	rac4SndCommandSync	host	command 0 starts the native sound service; supported commands return their value, unsupported requests return zero without an IOP wait	int (int, int, int)
-func_00157F98	989snd	snd_FlushSoundCommands	host	flushes queued sound callbacks; native flush also delivers deferred disc completion
+func_00157F98	989snd	rac4SndFlushCommands	host	flush queued RAC4 sound callbacks and deferred disc completion	int (void)
 func_001593C8	989snd	snd_StreamSafeCdRead	host	sector/count/destination read wrapper; PS2 transfer mode handled by native disc service
 func_00159488	989snd	snd_StreamSafeCdSync	host	stream-safe read completion query; native reads complete synchronously
 func_00159570	989snd	snd_StreamSafeCdGetError	host	streaming flag selects cached error or sceCdGetError

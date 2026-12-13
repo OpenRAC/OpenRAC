@@ -34,6 +34,7 @@ A decomp is its own project: build and work on it from its own folder, following
 | Ratchet: Deadlocked (2005) | NTSC-U (North America) `SCUS_974.65` | [`games/rac4/decomp`](../games/rac4/decomp) | The game image packed inside the boot executable SCUS_974.65 (core, network and resident level code: 8,027 functions) and the 47 level overlays (24 campaign, 23 multiplayer), compared function by function; there is no linked image yet. | macOS or Linux through Docker (rac1/pal's linux/386 image with Wine); SN ProDG toolchain you supply |
 | Ratchet: Deadlocked (2005) | PAL (Europe) `SCES_532.85` | [`games/rac4/decomp`](../games/rac4/decomp) | rac4-decomp's second version, Ratchet: Gladiator: the main program, the front end and the 47 level programs read from the disc, counted function by function with the same C as NTSC-U wherever it builds to the PAL bytes; there is no linked image yet. | macOS or Linux through Docker (rac1/pal's linux/386 image with Wine); SN ProDG toolchain you supply |
 | Ratchet & Clank: Size Matters (2008) | NTSC-U (North America) `SCUS_976.15` | [`games/rac5/decomp`](../games/rac5/decomp) | The PlayStation 2 port: the boot executable SCUS_976.15 (an ELF with 1,803 named symbols) and the frontend and 20 level modules in the SNR2 .REL format. Functions are accepted one by one through private whole-program gates; there is no qualified compiler or game-wide percentage yet. | Python 3.12 for the tools, on any system; no qualified compiler yet |
+| Ratchet & Clank: Size Matters (2008) | PAL (Europe) `SCES_550.19` | [`games/rac5/decomp`](../games/rac5/decomp) | The European release's boot executable SCES_550.19 and its frontend and 20 level modules (SNR2 .REL), tracked against the NTSC-U build by the decomp's tools/version_check.py; there is no PAL build or match count yet. | Python 3.12 for the tools, on any system; no qualified compiler yet |
 | Ratchet & Clank: Secret Agent Clank (2009) | NTSC-U (North America) `SCUS_976.23` | [`games/rac6/decomp`](../games/rac6/decomp) | The PlayStation 2 port: the boot executable SCUS_976.23 and 31 level modules in the SNR2 .REL format. Functions are proved by wave at placement level; there is no qualified compiler or game-wide percentage yet. | Python 3.12 for the tools, on any system; no qualified compiler yet |
 <!-- games:end -->
 
@@ -59,4 +60,8 @@ Current numbers for every version are in [progress/](../progress/README.md).
    `shallow = true` and `ignore = dirty` in `.gitmodules` like the others, and its record in
    game.json's top-level `"decomp"` (`dir`, `name`, `repo`, `branch`, `license`, `commit`,
    `date`, `imported`).
-3. Run `python3 tools/openrac.py tables` and commit, as `feat(<game>/<version>): ...`.
+3. Once its port plays from an installed launcher, name the systems whose installers carry it:
+   `"ship": ["windows", "linux", "macos", "android"]` (`python3 tools/openrac.py shipped SYSTEM`
+   lists them; CI's `launcher.yml`, `tools/bundle_standalone.py` and `tools/build_android.py`
+   build from that list).
+4. Run `python3 tools/openrac.py tables` and commit, as `feat(<game>/<version>): ...`.

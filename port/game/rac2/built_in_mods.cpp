@@ -9,6 +9,7 @@
 #include "game/rac2/keyboard_mouse/keyboard_mouse.h"
 
 // game/common/keyboard_mouse/openrac-mod.json's text (generated: openrac_rac2_built_in_manifests.cpp).
+// NOLINTNEXTLINE(readability-identifier-naming): cmake/Games.cmake generates this symbol by name
 extern const unsigned char openrac_keyboard_mouse_manifest[];
 
 namespace openrac::mods {

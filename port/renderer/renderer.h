@@ -237,6 +237,7 @@ struct FrameInput {
     ShadowFilter shadow_filter = ShadowFilter::Soft;       // The player's shadow filter.
     float sun_shadow_distance = kSunShadowDistance;        // How far sun shadows reach.
     float fill_shadow_distance = kFillShadowDistance;      // How far fill-light shadows reach.
+    DirectionalShadowCascades shadow_cascades;  // The split of the shared directional slots.
     // The game frontend supplies its setting. Standalone renderer callers use 2x2 cells.
     EarlyLightingQuality early_lighting_quality = EarlyLightingQuality::High;
     // The cloud shadows' settings.

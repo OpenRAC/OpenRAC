@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """Bake and verify sparse/dense probes for every exported level in one version.
 
 Uses each level's settings. Outputs contain game data and must stay local.

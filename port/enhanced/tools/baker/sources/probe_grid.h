@@ -17,11 +17,13 @@ struct BakeSceneExport;
 // Visibility moments cover 1.5 cell diagonals; transport and occupancy trace
 // the full scene. Scene bounds determine allocation, not the visibility range.
 ProbeGrid sparse_probe_grid(const BakeSceneExport& scene, float spacing, unsigned resolution);
+// Takes a spacing per axis.
 ProbeGrid sparse_probe_grid(const BakeSceneExport& scene, Float3 spacing, unsigned resolution);
 // Cell-aligned local bounds; transport still uses the entire exported scene.
 ProbeGrid bounded_probe_grid(
     const BakeSceneExport& scene, Float3 minimum, Float3 maximum, float spacing, unsigned resolution
 );
+// Takes a spacing per axis.
 ProbeGrid bounded_probe_grid(
     const BakeSceneExport& scene,
     Float3 minimum,

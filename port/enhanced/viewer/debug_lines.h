@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Enhanced diagnostics retain their availability gate while sharing the renderer's line mesh.
+
 #pragma once
 
 #include <utility>

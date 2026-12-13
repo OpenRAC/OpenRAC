@@ -2,10 +2,13 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Owned native shader bytecode and the SDK's synchronous shader-lookup bridge.
+
 #pragma once
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <FidelityFX/host/ffx_types.h>
 
@@ -25,6 +28,7 @@ public:
     // Copies a stable shader view; false for a permutation outside the prepared contract.
     [[nodiscard]] bool find(unsigned pass, unsigned permutation, FfxShaderBlob& out) const;
 
+    // Returns true when the SDK picked a half-precision pipeline.
     [[nodiscard]] bool float16_selected() const { return m_selected_float16; }
 
     // Makes this owner available only during synchronous SDK context creation on the render thread.
@@ -35,6 +39,9 @@ public:
 private:
     // Finds original AMD source text, owned until this library is destroyed.
     std::string_view source(std::string_view name) const;
+    // Returns the pass and permutation of each supported shader not compiled yet; the half-history
+    // forms only when `allow_float16`.
+    std::vector<std::pair<unsigned, unsigned>> missing_permutations(bool allow_float16) const;
     mutable bool m_selected_float16 =
         false;                     // Observed SDK pipeline selection, not just preparation.
     bool m_allow_float16 = false;  // Only accumulation history filtering has a complete half path.

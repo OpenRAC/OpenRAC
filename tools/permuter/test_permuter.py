@@ -168,8 +168,9 @@ class ProfileTest(unittest.TestCase):
         p = profile.load("rac2/ntsc")
         p.root = Path("/x")
         self.assertEqual(profile.retail_name(p, "func_L00_002AE070"), "f_002AE070")
+        # {checkout} is str(p.root), which Windows spells "\x".
         self.assertEqual(p.expand(["cc", "{flags}", "{checkout}/{func}"], {"flags": "-O2 -G8", "func": "f"}),
-                         ["cc", "-O2", "-G8", "/x/f"])
+                         ["cc", "-O2", "-G8", f"{p.root}/f"])
 
     def test_rac5_profile_is_isolated_and_bounded(self):
         p = profile.load("rac5/ntsc")

@@ -16,48 +16,55 @@
 
 namespace openrac::scene {
 
+// A prop's skeleton and animations, read from its .glb. A plain value, copied freely.
 struct PropRig {
+    // A node of the file with its rest transform, in the file's node order.
     struct Node {
-        int parent = -1;
-        std::array<float, 3> translation{0.0f, 0.0f, 0.0f};
+        int parent = -1;  // Index of the parent node; -1 for a root.
+        std::array<float, 3> translation{0.0f, 0.0f, 0.0f};     // Rest translation.
         std::array<float, 4> rotation{0.0f, 0.0f, 0.0f, 1.0f};  // x, y, z, w
-        std::array<float, 3> scale{1.0f, 1.0f, 1.0f};
+        std::array<float, 3> scale{1.0f, 1.0f, 1.0f};           // Rest scale per axis.
     };
 
+    // A joint of a skin: the node that moves it and its palette slot.
     struct Joint {
-        int node = 0;
+        int node = 0;                          // Index of the joint's node.
         int number = 0;                        // its palette entry
         std::array<float, 16> inverse_bind{};  // column-major
     };
+    // The part of a node a channel drives.
     enum class Path {
         Translation,
         Rotation,
         Scale
     };
+    // How a channel blends between its keys, as glTF names them (CUBICSPLINE for Cubic).
     enum class Interpolation {
         Linear,
         Step,
         Cubic
     };
 
+    // One animated part of one node: its key times and values.
     struct Channel {
-        int node = 0;
-        Path path = Path::Translation;
-        Interpolation interpolation = Interpolation::Linear;
-        std::vector<float> times;
+        int node = 0;                                         // Index of the node it drives.
+        Path path = Path::Translation;                        // The part it drives.
+        Interpolation interpolation = Interpolation::Linear;  // How keys blend.
+        std::vector<float> times;                             // Key times in seconds.
         std::vector<float> values;  // width a key (three of them for a cubic one)
     };
 
+    // A named animation: its channels and its length.
     struct Animation {
-        std::string name;
-        float duration = 0.0f;
-        std::vector<Channel> channels;
+        std::string name;               // The file's name, else animation_N.
+        float duration = 0.0f;          // Seconds to its latest key.
+        std::vector<Channel> channels;  // The channels it plays.
     };
 
-    std::vector<Node> nodes;
-    std::vector<Joint> joints;
-    int palette_size = 0;
-    std::vector<Animation> animations;
+    std::vector<Node> nodes;            // Every node of the file.
+    std::vector<Joint> joints;          // The joints of the skinned meshes.
+    int palette_size = 0;               // One past the highest joint number.
+    std::vector<Animation> animations;  // The file's animations, in its order.
 };
 
 // The rig of the .glb at `path`; nothing when it cannot be read or has no skin. `error` says why

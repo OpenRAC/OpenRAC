@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // FrameTarget allocation uses the renderer's ordinary colour attachments for intermediate passes.
+
 #include "enhanced/fsr3/frame_target.h"
 
 #include "renderer/gl/gl.h"

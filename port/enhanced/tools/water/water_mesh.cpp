@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Dyadic longest-edge rest-mesh templates, preserving art layers and first-use shape order.
+
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -62,6 +63,7 @@ unsigned longest(const Triangle& triangle, const Triangle& weights) {
         // Squared XY distance avoids an unnecessary root.
         for (unsigned axis = 0; axis < 2; ++axis) {
             const double delta = positions[edge][axis] - positions[(edge + 1) % 3][axis];
+
             lengths[edge] += delta * delta;
         }
     }
@@ -136,6 +138,7 @@ void add_template(
 
     indices.emplace(key, templates.size());
     Template item;
+
     item.shape = key;
     subdivide(triangle, Triangle{Point{1, 0, 0}, Point{0, 1, 0}, Point{0, 0, 1}}, item.vertices, 0);
     total += item.vertices.size();
@@ -155,7 +158,7 @@ void write_triangle(std::ostream& output, unsigned source, const Triangle& trian
     // Original corner order is part of the rest-mesh format.
     for (const auto& point : triangle) {
         // Coordinates narrow only at the float32 boundary.
-        for (double value : point) {
+        for (const double value : point) {
             write_float(output, value);
         }
     }
@@ -192,9 +195,11 @@ void write_mesh(const std::filesystem::path& path, const Input& input) {
 
     const double dx = input.pool_spacing[0];
     const double dy = input.pool_spacing[1];
+
     add_template({Point{0, 0, 0}, Point{dx, 0, 0}, Point{0, dy, 0}}, indices, templates, total);
     add_template({Point{dx, 0, 0}, Point{0, dy, 0}, Point{dx, dy, 0}}, indices, templates, total);
     std::ofstream output(path, std::ios::binary);
+
     output.write("ORWMESH2", 8);
     write_word(output, static_cast<std::uint32_t>(count));
     write_word(output, static_cast<std::uint32_t>(templates.size()));
@@ -215,7 +220,7 @@ void write_mesh(const std::filesystem::path& path, const Input& input) {
         // Dyadic barycentric maps stay associated with their owning shape.
         for (const auto& uv : item.vertices) {
             // Each template vertex stores two float32 barycentric coordinates.
-            for (double value : uv) {
+            for (const double value : uv) {
                 write_float(output, value);
             }
         }

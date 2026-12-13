@@ -17,6 +17,7 @@
 
 namespace openrac::mods::touch {
 
+// A copy of what the mods ask of the pad at one moment, which the pad reads without the lock.
 struct Snapshot {
     unsigned generation = 0;  // changes when a set or an icon comes or goes
     bool files = false;       // sets and icons filled (snapshot()'s `known` was not `generation`)
@@ -29,6 +30,8 @@ struct Snapshot {
 // False with `error` set for text that is not a set (a JSON object with "contexts") or an SVG. A
 // set's actions are checked when the pad reads it (touch_controls.cpp), which logs a bad one.
 bool define(std::string_view mod, std::string_view json, std::string& error);
+// Adds the icon `name` with the SVG text `svg` for `mod`, in place of any icon of that name. False
+// with `error` set when `name` is empty or `svg` is not an SVG.
 bool icon(std::string_view mod, std::string_view name, std::string_view svg, std::string& error);
 // A manifest's "touch" file (`file`, inside the mod's folder `root`): its sets, and its "icons"
 // (name -> an .svg inside the mod). False with `error` set when it cannot be read or is not a set;
@@ -42,6 +45,7 @@ bool load_file(
 
 // "" gives the mod's context back.
 void push(std::string_view mod, std::string_view context);
+// Shows the hint text `hint` for `mod` when `on`, takes it down when not.
 void hint(std::string_view mod, std::string_view hint, bool on);
 
 // A copy of what the mods ask now: the sets and icons only when they changed since `known` (a

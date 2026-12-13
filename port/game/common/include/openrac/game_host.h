@@ -52,6 +52,10 @@ int openrac_game_loaded_overlay(void);
  * with "overlay_hook" provides it beside openrac_game_loaded_overlay; otherwise it is generated as
  * doing nothing. */
 void openrac_game_restore_overlay(int overlay);
+/* The library state a save-state keeps beside game memory (lib/kernel.c): the handlers, the IOP's
+ * memory, the RPC clients and the sound. Returns its size in bytes; saves it into `out`, which must
+ * hold exactly that many (0, or -1 when it does not or no copy could be made); loads it from `in`
+ * (0, or -1 when it is not one). Clears the level programs a cold save-state loads again. */
 size_t openrac_game_snapshot_extra_size(void);
 int openrac_game_snapshot_extra_save(void* out, size_t capacity);
 int openrac_game_snapshot_extra_load(const void* in, size_t size);
@@ -110,7 +114,10 @@ extern const struct openrac_map_config* openrac_game_destinations;
 extern unsigned openrac_game_destination_count;
 extern int
     openrac_game_active_destination; /* -1: the campaign; otherwise an index in that registry */
+/* Counts the times the destination changed, so a reader can tell its mods folder may have. */
 extern unsigned openrac_game_mods_generation;
+/* Makes destination `index` the active one (-1: the campaign), with its map and mods folder. An
+ * index outside the registry ends the program through openrac_game_crash. */
 void openrac_game_select_destination(int index);
 /* The folder destination `index`'s files are read from, or NULL for none. */
 const char* openrac_game_destination_dir(int index);
@@ -241,6 +248,10 @@ void openrac_game_crash(const char* reason);
  * player sends): something the port did instead of what the console would have (a crash the
  * console shares, skipped). */
 void openrac_game_warn(const char* message);
+
+/* A notable event of the game's host C, as one Info line of the port's log (and of the session's
+ * file a player sends): what the game did online, a party joined. */
+void openrac_game_note(const char* message);
 
 /* Called while Start is held with skip_cutscenes on, when a game installs it: skips what the game
  * lets the port skip besides its own cutscenes (rac1/pal: the flight between planets, boot.c). */
@@ -944,12 +955,17 @@ static inline int openrac_game_has_level(int level) {
 
 /* The active map's name, or the descriptor's label; no duplicate host name table. */
 static inline const char* openrac_game_level_name(int level) {
+    /* A level the game does not have is the boot program's. */
     if (!openrac_game_has_level(level)) {
         return "boot";
     }
+
+    /* A named map running this level's program goes by the map's name. */
     if (openrac_game_map != NULL && level == openrac_game_map->level) {
         return openrac_game_map->name;
     }
+
+    /* A descriptor without level names gives every level the same label. */
     return openrac_game_front_end->level_names != NULL ? openrac_game_front_end->level_names[level]
                                                        : "unnamed level";
 }
@@ -1145,6 +1161,12 @@ void openrac_game_masked_picture(gaddr set, gaddr clear, gaddr mask, uint32_t by
  * from game memory again until the new program hands its own over. Game thread only. */
 void openrac_game_images_forget(void);
 
+/* Another program has replaced the game's memory: the window lets go of what it kept from the old
+ * program's frames (its level, the last frame it drew a world in, the pictures it kept), as after a
+ * savestate, so the new program's screens without a world of their own are drawn over black, not
+ * over the old program's last world. Game thread only. */
+void openrac_game_program_replaced(void);
+
 /* The marker of the quad just given to openrac_game_effect_quad, for the display list: the game
  * puts (OPENRAC_EFFECT_QUAD_MARKER << 48 | marker) in it with an A+D write to the NOP register
  * where the console's quad packet would have gone, and the window draws that quad with the TEST
@@ -1193,8 +1215,9 @@ typedef struct openrac_game_ui_rect {
     /* 1: a glyph of text; 2: sent as a sprite (corners 0 and 3); 4: a colour for each corner
      * (`corners`; each triangle in its last corner's, as the GS draws unshaded); 8: no texture
      * (flat colour, TEX0 left as it was); 16: the texture's wrap (CLAMP_1) set to `clamp` first;
-     * 32: shaded between the corners' colours (Gouraud). Going Commando's gradients, boxes and
-     * rings use 4 to 32; a record that leaves them 0 draws as before. */
+     * 32: shaded between the corners' colours (Gouraud); 64: a glyph drawn as text's drop shadow
+     * (renderer::kUiShadow: the text drawn again in black at (+1, +1) before it). Going Commando's
+     * gradients, boxes and rings use 4 to 32; a record that leaves them 0 draws as before. */
     uint32_t flags;
     uint32_t corners[4];
     uint64_t clamp;
@@ -1349,6 +1372,16 @@ int openrac_game_pad(int port, uint16_t* buttons, uint8_t analog[4]);
  * pad library replacements each time the game reads the pad; the window plays them. */
 void openrac_game_set_motors(int port, int small_motor, int large_motor);
 
+/* The game's own text entry is up (an on-screen keyboard): nonzero, the player's keyboard types
+ * into it (each frame it is up), and no longer presses the pad; zero, it is the pad's again. Off
+ * holds back the keys still held, so the Return that ended the typing is not also Start. */
+void openrac_game_text_input(int on);
+
+/* Takes up to `max` codes typed since the last call while text input is on: a character's
+ * Unicode code point, or 8 Backspace, 9 Tab, 10 Return and 27 Escape. Returns how many; 0
+ * without a window. */
+int openrac_game_text_take(uint32_t* codes, int max);
+
 /* The mods' pad callbacks (game/common/mods.h, docs/port/MODS.md): each report scePad2Read fills,
  * `size` bytes at `report`, before the game reads it. Null while no mod asked for one. */
 extern void (*openrac_game_pad_report_hook)(int port, uint8_t* report, int size);
@@ -1367,6 +1400,20 @@ void openrac_game_free_png(unsigned char* pixels);
 /* The game's text lookup, asked for a text id: the game address of a string of the port's own (the
  * rows it adds to the game's options), or 0 when the id is the game's. */
 gaddr openrac_game_text(int id);
+
+/* What a mod's text is keyed by: openrac_mod.h's OPENRAC_TEXT_* values (mod_api/visuals.cpp checks
+ * they agree). */
+#define OPENRAC_GAME_TEXT_ID 0u
+#define OPENRAC_GAME_TEXT_LINE 1u
+#define OPENRAC_GAME_TEXT_CAPTION 2u
+
+/* The mods' text (openrac_api.text_table) of `kind` (OPENRAC_GAME_TEXT_*) and `key`:
+ * its game address, or 0 when no mod has it (the game's own text stays). */
+gaddr openrac_game_mod_text(uint32_t kind, uint32_t key);
+
+/* The key of a line the game has no id for (OPENRAC_GAME_TEXT_LINE): the 32-bit FNV-1a of `line`'s
+ * bytes up to its 0, in game memory. */
+uint32_t openrac_game_text_hash(gaddr line);
 
 /* The port's settings as rows (options_menu.h), for a game whose options page is its own host C
  * (Going Commando: rac2/host/options.c) rather than the front end's widgets: how many rows;

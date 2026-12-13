@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """Prepare Novalis water from exported disc inputs, without starting the game."""
 import hashlib
 import json

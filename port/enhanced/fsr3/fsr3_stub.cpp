@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Builds without the enhanced Vulkan upscaler expose no temporal mode and allocate no SDK resources.
+
 #include "enhanced/fsr3/fsr3.h"
 
 namespace openrac::enhanced {

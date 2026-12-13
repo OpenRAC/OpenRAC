@@ -1,5 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (c) 2026 the OpenRAC contributors */
+/*
+ * Tests the water host code of Ratchet & Clank (game/rac1-ntsc/host/water.c) with the game
+ * functions it calls replaced by stubs that record what they were given.
+ */
+
 #include <stdio.h>
 #define CHECK(c)                                                                                   \
     do {                                                                                           \

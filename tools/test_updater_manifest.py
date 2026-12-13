@@ -18,10 +18,6 @@ class TestUpdaterManifest(unittest.TestCase):
             with open(linux_sig, "w", encoding="utf-8") as f:
                 f.write("mock_linux_sig\n")
 
-            linux_arm_sig = os.path.join(tmpdir, "OpenRAC Launcher_0.5.0_aarch64.AppImage.tar.gz.sig")
-            with open(linux_arm_sig, "w", encoding="utf-8") as f:
-                f.write("mock_linux_arm_sig\n")
-
             apk_sig = os.path.join(tmpdir, "OpenRAC.Launcher_0.5.0_android-arm64.apk.sig")
             with open(apk_sig, "w", encoding="utf-8") as f:
                 f.write("mock_apk_sig\n")
@@ -34,12 +30,15 @@ class TestUpdaterManifest(unittest.TestCase):
             self.assertIn("linux-x86_64-appimage", manifest["platforms"])
             self.assertEqual(manifest["platforms"]["linux-x86_64-appimage"]["signature"], "mock_linux_sig")
             self.assertTrue("OpenRAC.Launcher" in manifest["platforms"]["linux-x86_64-appimage"]["url"])
-            self.assertIn("linux-aarch64-appimage", manifest["platforms"])
-            self.assertEqual(manifest["platforms"]["linux-aarch64-appimage"]["signature"], "mock_linux_arm_sig")
-            self.assertTrue("OpenRAC.Launcher" in manifest["platforms"]["linux-aarch64-appimage"]["url"])
             self.assertEqual(manifest["platforms"]["android-aarch64"]["signature"], "mock_apk_sig")
             self.assertTrue(manifest["platforms"]["android-aarch64"]["url"].endswith("_android-arm64.apk"))
             self.assertNotIn("darwin-aarch64-app", manifest["platforms"])
+
+    def test_a_dev_build_names_its_commit(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            self.assertNotIn("commit", generate_manifest(tmpdir, "launcher-v0.5.0"))
+            manifest = generate_manifest(tmpdir, "launcher-dev-0.5.1-dev.7", version="0.5.1-dev.7", commit="ab12cd3ef")
+            self.assertEqual(manifest["commit"], "ab12cd3ef")
 
 
 if __name__ == "__main__":

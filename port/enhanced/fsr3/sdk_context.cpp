@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // AMD FSR 3.1.4 context creation and dispatch over renderer-owned Vulkan images.
+
 #include "enhanced/fsr3/sdk_context.h"
 
 #include <algorithm>
@@ -23,6 +24,7 @@ namespace {
 // Describes a borrowed renderer image without taking over allocation or queue ownership.
 FfxResource resource(const vkgl::NativeImage& image, bool write) {
     FfxResourceDescription description{};
+
     description.type = FFX_RESOURCE_TYPE_TEXTURE2D;
     description.format = ffxGetSurfaceFormatVK(image.format);
     description.width = image.width;
@@ -83,8 +85,10 @@ struct SdkContext::State {
     bool create(const vkgl::NativeDevice& device, std::string& error) {
         VkDeviceContext native{device.device, device.physical, device.device_proc};
         const auto bytes = ffxGetScratchMemorySizeVK(device.physical, 1);
+
         scratch.resize(bytes);
         FfxFsr3UpscalerContextDescription description{};
+
         description.flags = FFX_FSR3UPSCALER_ENABLE_DEPTH_INVERTED;
         description.maxRenderSize =
             {static_cast<unsigned>(render_size[0]), static_cast<unsigned>(render_size[1])};
@@ -135,6 +139,7 @@ struct SdkContext::State {
         }
 
         FfxFsr3UpscalerDispatchDescription description{};
+
         description.commandList = ffxGetCommandListVK(command);
         description.color = resource(images[0], false);
         description.depth = resource(images[1], false);
@@ -161,6 +166,7 @@ struct SdkContext::State {
         description.cameraFovAngleVertical = frame.vertical_fov;
         description.viewSpaceToMetersFactor = 1;
         const profiling::Zone timing("FidelityFX SDK dispatch");
+
         return ffxFsr3UpscalerContextDispatch(&context, &description);
     }
 };
@@ -193,6 +199,8 @@ bool SdkContext::configure(
     const bool half = device.float16 && device.int16 && render_size[0] <= 32767
                       && render_size[1] <= 32767
                       && renderer::render_opt::enabled(renderer::render_opt::Opt::FsrFloat16);
+
+    // An unchanged configuration keeps the context and its history.
     if (m_state->live && m_state->render_size == render_size
         && m_state->display_size == display_size && m_state->float16 == half) {
         return true;
@@ -226,6 +234,7 @@ bool SdkContext::configure(
         "FP32",
         float16_active() ? "FP16" : "FP32"
     );
+
     return true;
 }
 
@@ -253,6 +262,7 @@ bool SdkContext::dispatch(
          {m_state->shared[2], true}}
     };
     FfxErrorCode result = FFX_OK;
+
     // The renderer lends the command buffer and images only for this synchronous dispatch.
     const bool recorded =
         vkgl::temporal_compute("FSR temporal reconstruction", uses, [&](auto command, auto images) {
@@ -276,11 +286,13 @@ void SdkContext::release() {
         m_state->live = false;
     }
 
+    // The shared textures exist only once the context made them.
     if (std::any_of(m_state->shared.begin(), m_state->shared.end(), [](auto name) {
             return name != 0;
         })) {
         gl::glDeleteTextures(static_cast<int>(m_state->shared.size()), m_state->shared.data());
     }
+
     m_state->shared = {};
 }
 }  // namespace openrac::enhanced::fsr3_detail

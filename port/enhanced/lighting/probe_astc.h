@@ -2,16 +2,19 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Owned ASTC HDR encoder reused across independent tiles and images on one worker.
+
 #pragma once
 #include <memory>
 
 #include "enhanced/lighting/probe_compression_tile.h"
 
 namespace openrac::lighting::compression {
+// Encodes probe tiles as ASTC with Arm's codec.
 class AstcEncoder {
 public:
     // Allocates a portable single-worker codec context; callers own scheduling.
     AstcEncoder();
+    // Frees the codec context.
     ~AstcEncoder();
     AstcEncoder(const AstcEncoder&) = delete;
     AstcEncoder& operator=(const AstcEncoder&) = delete;

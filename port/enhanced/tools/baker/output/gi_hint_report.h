@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Coverage report published after the hinted grids have been verified.
+
 #pragma once
 
 #include <filesystem>
@@ -11,6 +12,7 @@
 namespace openrac::lighting {
 struct GiHintFit;
 
+// Name of the GI hint report file.
 inline constexpr char kGiHintReportName[] = "gi-coverage-hints.json";
 
 // Check sampled positions against the finished assets, including resumed grids.

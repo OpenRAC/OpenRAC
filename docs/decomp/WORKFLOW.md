@@ -72,7 +72,7 @@ Some imported tools and docs still write or enforce the old styles:
 Lombyte's published report). Large regenerated output goes in its own
 `chore(progress)` commit, except rac1/pal's `progress/report.json`, which goes
 in the same commit as the functions it counts: OpenRAC's CI
-([checks.yml](../../.github/workflows/checks.yml)) runs its `--check` on every
+([lint-repo](../../.crow/lint-repo.yaml)) runs its `--check` on every
 push, as rac1-decomp's own CI did ([CONTRIBUTING.md](../../CONTRIBUTING.md#commits)).
 
 **Matching rules stay per project.** Section 3 lists what each project accepts

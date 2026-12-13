@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 #include "assets/world/known_games.h"
 
@@ -158,7 +159,138 @@ MobyInstance read_moby_instance(ByteView g, std::size_t r, std::size_t i) {
     return m;
 }
 
+// Going Commando stores the count before a 16-byte aligned array of fixed-size records.
+ByteView gc_placements(ByteView gameplay, std::size_t pointer, std::size_t record_size) {
+    const auto offset = gameplay.u32_at(pointer);
+    if (offset == 0) {
+        return {};
+    }
+
+    const auto section = gameplay.tail(offset);
+    const auto records = section.tail(16);
+    const auto count = index_of(section.s32_at(0), "placement count");
+    if (count > records.size() / record_size) {
+        fail("gameplay: {} placement records do not fit at {:#x}", count, offset);
+    }
+
+    return records.sub(0, count * record_size);
+}
+
+// Group offsets are relative to the aligned member data; bit 15 marks the last member.
+std::vector<std::vector<u16>> gc_scenery_groups(
+    ByteView gameplay, std::size_t pointer, std::size_t placement_count
+) {
+    const auto offset = gameplay.u32_at(pointer);
+    if (offset == 0) {
+        return {};
+    }
+
+    const auto section = gameplay.tail(offset);
+    const auto table = section.tail(16);
+    const auto count = index_of(section.s32_at(0), "scenery group count");
+    if (count > table.size() / sizeof(s32)) {
+        fail("gameplay: {} scenery group offsets do not fit at {:#x}", count, offset);
+    }
+
+    const auto offsets = table.sub(0, count * sizeof(s32));
+    const auto member_offset = (offsets.size() + 15) & ~std::size_t{15};
+    const auto members = table.sub(member_offset, section.u32_at(4));
+    std::vector<std::vector<u16>> groups(count);
+
+    for (std::size_t index = 0; index < groups.size(); ++index) {
+        const auto start = offsets.s32_at(index * sizeof(s32));
+        if (start == -1) {
+            continue;
+        }
+
+        for (auto at = index_of(start, "scenery group offset");; at += sizeof(u16)) {
+            const auto entry = members.u16_at(at);
+            const auto placement = static_cast<u16>(entry & 0x7fff);
+            if (placement >= placement_count) {
+                fail("scenery group {} references missing placement {}", index, placement);
+            }
+
+            groups[index].push_back(placement);
+            if ((entry & 0x8000) != 0) {
+                break;
+            }
+        }
+    }
+
+    return groups;
+}
+
+// The controller attaches to the nearest tie in XY. Equal distances keep the first group.
+std::optional<std::size_t> nearest_gc_tie_group(
+    ByteView ties,
+    const std::vector<std::vector<u16>>& groups,
+    std::size_t tie_size,
+    float x,
+    float y
+) {
+    float closest = std::numeric_limits<float>::infinity();
+    std::size_t match = 0;
+
+    for (std::size_t group = 0; group < groups.size(); ++group) {
+        for (const auto tie : groups[group]) {
+            const auto record = tie * tie_size;
+            const float dx = x - ties.f32_at(record + 0x40);
+            const float dy = y - ties.f32_at(record + 0x44);
+            const float distance = dx * dx + dy * dy;
+
+            if (distance < closest) {
+                closest = distance;
+                match = group;
+            }
+        }
+    }
+
+    constexpr float kMaximumDistanceSquared = 4.0f;
+    return closest <= kMaximumDistanceSquared ? std::optional{match} : std::nullopt;
+}
+
 }  // namespace
+
+DobboBuildingScenery read_dobbo_building_scenery(ByteView gameplay) {
+    constexpr std::size_t kTieSize = 0x60;
+    constexpr std::size_t kShrubSize = 0x70;
+    constexpr std::size_t kMobySize = 0x88;
+    constexpr u32 kBuildingController = 3389;
+    const auto ties = gc_placements(gameplay, 0x34, kTieSize);
+    const auto shrubs = gc_placements(gameplay, 0x40, kShrubSize);
+    const auto mobys = gc_placements(gameplay, 0x4c, kMobySize);
+    DobboBuildingScenery scenery{
+        std::vector<bool>(ties.size() / kTieSize), std::vector<bool>(shrubs.size() / kShrubSize)
+    };
+    const auto tie_groups = gc_scenery_groups(gameplay, 0x38, scenery.ties.size());
+    const auto shrub_groups = gc_scenery_groups(gameplay, 0x44, scenery.shrubs.size());
+
+    // barrier_pieces_update attaches the shrub group with the same index as its tie group.
+    for (std::size_t at = 0; at < mobys.size(); at += kMobySize) {
+        if (mobys.u32_at(at + 0x28) != kBuildingController) {
+            continue;
+        }
+
+        const auto match = nearest_gc_tie_group(
+            ties, tie_groups, kTieSize, mobys.f32_at(at + 0x40), mobys.f32_at(at + 0x44)
+        );
+        if (!match) {
+            continue;
+        }
+
+        for (const auto tie : tie_groups[*match]) {
+            scenery.ties[tie] = true;
+        }
+
+        if (*match < shrub_groups.size()) {
+            for (const auto shrub : shrub_groups[*match]) {
+                scenery.shrubs[shrub] = true;
+            }
+        }
+    }
+
+    return scenery;
+}
 
 // Throws (via at()) for a value outside the enum.
 std::string_view gameplay_section_name(GameplaySection section) {

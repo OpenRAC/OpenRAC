@@ -49,6 +49,7 @@ reported as such.
 | Ratchet: Deadlocked | NTSC-U (North America), disc v1.00 | `SCUS_974.65` | 4,356,898,816 | `66eb35f4` | `c1e1992076becc7de5aa70ef1de8bcd0` | `a85482348f741d848dd2ff4e4c3ba7c2c40f431d` | `dda48512e9b7609f69a49146ab239c4ebda7f13cf3d06397f19f6f3ce155a42b` |
 | Ratchet: Deadlocked | PAL (Europe), disc v1.00 | `SCES_532.85` | 4,420,075,520 | `feeb23da` | `6a02eb4d546e2931f3607b8772f88d2f` | `092b5cf23f309b8426cdec2b8a871da939c2bbf7` | `4173e108f618cbf52740546dd061b0008d57ac9475d837216064aef7e6ddaebe` |
 | Ratchet & Clank: Size Matters | NTSC-U (North America), disc v1.00 | `SCUS_976.15` | 1,744,764,928 | – | – | `61b9cf7f46b8fc318daa2b98cfc53301654775d6` | `ceae10a40d916eb78134c21cfe3d939a5c5d0a682a9382e1586df3274be7c7dc` |
+| Ratchet & Clank: Size Matters | PAL (Europe), disc v1.00 | `SCES_550.19` | 1,982,988,288 | – | – | `da06cadf3c022d146d113c797311a435a941655b` | `d8826c4aef806d0a337c0b2fbcbf01e75efda2e410a07534200509bceda16131` |
 | Ratchet & Clank: Secret Agent Clank | NTSC-U (North America), disc v1.00 | `SCUS_976.23` | 4,268,916,736 | – | – | `6f4a37c8157e3e1214abed01406cbfce42e22cc6` | `128abfa2fb8eb4dc253513d3beb9029dfb8698966ecc7b8266230e8739b8e908` |
 <!-- discs:end -->
 
@@ -70,5 +71,6 @@ reported as such.
 | Ratchet: Deadlocked | NTSC-U (North America) | `SCUS_974.65` | 1,692,216 | `eebbaace` | `9e33838c3939099d614963063544df3e` | `aa91b1c3b9b1a244320c47580b77342ef9856e95` | `2f305ab0ed47f148f599ef8769a534adf4080307aa11ab26a7966dedec897ed6` |
 | Ratchet: Deadlocked | PAL (Europe) | `SCES_532.85` | 1,696,356 | `995d4d03` | `414b778a94bfcc6c248d71b9618895cd` | `2ca8d367f625001a4da12fcf466b7d218431bfd0` | `a0cc45f8d747fe46e2d4f145b46af07a1831d61b4317bcef03d9d1825f691fdb` |
 | Ratchet & Clank: Size Matters | NTSC-U (North America) | `SCUS_976.15` | 856,120 | – | – | – | `d8f1794a5b4f6bd7f70ca62ae11fb790d1c300c2a877ef1aef4c1855fd6575ac` |
+| Ratchet & Clank: Size Matters | PAL (Europe) | `SCES_550.19` | 856,888 | – | – | `8c4b1833334f7b307e2d9fed51cc63a6d7190b77` | `2b33e2d66e144ceb63fd8348ba85f560abace4449c3109ee54719c9e3e462c1f` |
 | Ratchet & Clank: Secret Agent Clank | NTSC-U (North America) | `SCUS_976.23` | 1,104,076 | – | – | – | `1341f13c11e54e57748e963a5d49c28a571c4b87f98998687e1b1741c39f7911` |
 <!-- boot:end -->

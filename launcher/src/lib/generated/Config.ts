@@ -20,12 +20,6 @@ docker: string | null,
  */
 developer: boolean, 
 /**
- * Up Your Arsenal (rac3) is still in development: its build, set-up and Play stay blocked
- * until a developer turns this on, after the launcher's three confirmations (Settings,
- * Developer). Default off.
- */
-rac3Dev: boolean, 
-/**
  * The save editor shows every field of a save, raw bytes included (for debugging). Off, the
  * player's safe set only.
  */
@@ -100,6 +94,10 @@ theme: string,
  * launcher's, in the launcher and the game's menu. On by default; off, every game wears the gold.
  */
 gameColors: boolean, 
+/**
+ * The Christmas theme: gentle snow falling behind the launcher's pages. On by default.
+ */
+christmasTheme: boolean, 
 /**
  * The game writes a detailed log (OPENRAC_LOG=verbose): level loads, controller changes,
  * what the port is missing. Off by default, so a log stays small.

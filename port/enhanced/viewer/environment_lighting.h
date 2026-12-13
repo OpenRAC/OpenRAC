@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Optional reflection atlas owned by the same scene as the validated GI bake.
+
 #pragma once
 #include <optional>
 
@@ -11,18 +12,24 @@
 #include "renderer/gl/shader.h"
 
 namespace openrac::lighting {
+// The level's reflection captures on the GPU and their debug views. Only the render thread uses it.
 class EnvironmentLighting {
 public:
     EnvironmentLighting() = default;
+    // Frees nothing: release() frees the textures while the context is alive.
+    ~EnvironmentLighting() = default;
     // Texture ownership cannot be duplicated; the scene releases it while its context is alive.
     EnvironmentLighting(const EnvironmentLighting&) = delete;
     EnvironmentLighting& operator=(const EnvironmentLighting&) = delete;
+    EnvironmentLighting(EnvironmentLighting&&) = delete;
+    EnvironmentLighting& operator=(EnvironmentLighting&&) = delete;
     // Missing captures are optional; stale/corrupt captures report their rejection.
     void load(
         const std::filesystem::path& directory,
         const ProbeGrid& gi,
         std::optional<std::uint64_t> loaded_gi_hash = std::nullopt
     );
+    // Binds the captures to `shader`, or turns reflections off when not `enabled`.
     void bind(
         const renderer::Shader& shader, bool enabled, const renderer::Camera* camera = nullptr
     ) const;
@@ -30,25 +37,36 @@ public:
     void draw_debug(
         const renderer::FrameInput& input, renderer::RenderState& state, bool shown = true
     );
+    // Frees the GPU resources.
     void release();
 
 private:
+    // Keeps the layout, debug lines, metadata and previews of the uploaded `asset`, and prepares
+    // the tile selection of its captures.
+    void adopt(const EnvironmentAsset& asset);
+    // Builds the preview shader and the capture instance buffer. False with `error` set when the
+    // shader does not build.
+    bool build_previews(std::string& error);
     // One procedural sphere draw samples each capture directly, without spatial blending.
     bool draw_previews(
         const renderer::FrameInput& input, renderer::RenderState& state, std::string& error
     );
-    EnvironmentSelection m_selection;
-    DebugLines m_debug;
-    renderer::Shader m_preview_shader;
+    EnvironmentSelection m_selection;   // Tile selection of the captures.
+    DebugLines m_debug;                 // Capture debug lines.
+    renderer::Shader m_preview_shader;  // Capture preview shader.
+    // Preview vertex array and buffer.
     unsigned m_preview_vao = 0, m_preview_buffer = 0;
+    // Capture spheres to preview.
     std::vector<std::array<float, 4>> m_preview_captures;
     bool m_debug_failed =
         false;  // A failed diagnostic does not disable reflections or retry every frame.
-    unsigned m_texture = 0;
+    unsigned m_texture = 0;       // Radiance atlas texture.
     unsigned m_brdf_texture = 0;  // Uncompressed material lookup, independent of radiance blocks.
     mutable unsigned m_fallback = 0;  // Vulkan requires a valid descriptor even with zero probes.
+    // Face size, and captures per atlas row.
     unsigned m_resolution = 128, m_columns = 1;
     unsigned m_alignment = 1;  // Stored radiance block extent, shared with shader addressing.
+    // Capture metadata.
     std::vector<std::array<float, 4>> m_metadata;
 };
 }  // namespace openrac::lighting

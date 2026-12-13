@@ -31,7 +31,7 @@ android {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
         // The game's start from adb (the manifest's DebugStart): a debug build's alone.
         manifestPlaceholders["debugStart"] = "false"
-        // A fork's build is an app of its own (.github/workflows/launcher.yml sets these outside
+        // A fork's build is an app of its own (its CI sets these outside
         // OpenRAC/OpenRAC), installed beside the project's with its own name and data; the
         // project's own build keeps the defaults.
         applicationId = System.getenv("OPENRAC_ANDROID_APPLICATION_ID")?.takeIf { it.isNotEmpty() }
@@ -43,7 +43,7 @@ android {
         // run time (docs/port/ANDROID.md).
         minSdk = 28
         targetSdk = 37
-        // CI numbers each build (.github/workflows/launcher.yml): Android's home screens take a
+        // CI numbers each build (.crow/scripts/dev-build.sh): Android's home screens take a
         // new icon or name only from an APK whose version code changed.
         versionCode = System.getenv("OPENRAC_ANDROID_VERSION_CODE")?.toIntOrNull()
             ?: tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
@@ -60,7 +60,7 @@ android {
             java.srcDirs("src/main/sdl-java", "../../../../../port/android/java")
         }
     }
-    // The launcher's own key, when the build is given one (CI's secrets, .github/workflows/launcher.yml):
+    // The launcher's own key, when the build is given one (CI's secrets, .crow/dev-build-android.yaml):
     // Android installs an update only when it is signed as the launcher installed is, so every
     // release is signed with this one. Without it a build is signed with the machine's debug key.
     val keystore = System.getenv("OPENRAC_ANDROID_KEYSTORE")?.takeIf { it.isNotEmpty() }

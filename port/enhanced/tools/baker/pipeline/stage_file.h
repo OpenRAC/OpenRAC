@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Local staged output replacement for native level preparation.
+
 #pragma once
 
 #include <filesystem>

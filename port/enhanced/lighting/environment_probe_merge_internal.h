@@ -18,19 +18,26 @@ constexpr float kGlobalLossFraction = .001f;
 
 // A candidate merge and its receiver union.
 struct Pair {
-    unsigned a = 0, b = 0;
-    float overlap = 0;
-    std::vector<unsigned> targets;
-    bool close = false;
-    float distance_squared = 0;
+    // The two captures.
+    unsigned a = 0;
+    unsigned b = 0;
+    float overlap = 0;              // Share of receivers they both reach.
+    std::vector<unsigned> targets;  // Receivers either reaches.
+    bool close = false;             // True when closer than the minimum spacing.
+    float distance_squared = 0;     // Squared distance between them.
 };
 
 // A tested replacement capture and its retained receiver set.
 struct Replacement {
-    unsigned floor = ~0u, trials = 0;
-    EnvironmentProbe probe;
-    std::vector<unsigned> supported;
-    float missed_area = 0, new_loss = 0, quality = 0;
+    // Floor it stands over, and positions tried.
+    unsigned floor = ~0u;
+    unsigned trials = 0;
+    EnvironmentProbe probe;           // The capture.
+    std::vector<unsigned> supported;  // Receivers it reaches.
+    // Area left uncovered, the new loss, and the distance score; lower is better for each.
+    float missed_area = 0;
+    float new_loss = 0;
+    float quality = 0;
 };
 
 // Inputs and best result for one deterministic replacement search; the pair outlives this search.
@@ -44,9 +51,11 @@ struct ReplacementSearch {
 
 // A tentative lighting-space union, rolled back when coverage cannot be retained.
 struct RoomJoin {
-    unsigned destination = 0, source = 0;
-    std::size_t previous_size = 0;
-    std::vector<unsigned> moved;
+    // Room merged into, and the room merged.
+    unsigned destination = 0;
+    unsigned source = 0;
+    std::size_t previous_size = 0;  // Size of the destination before the join.
+    std::vector<unsigned> moved;    // Floors moved.
 };
 
 // Returns one receiver's represented floor area.
@@ -84,24 +93,24 @@ private:
     void finish_join(const RoomJoin& change, bool repaired);
 
     // Tests medium, floor, lighting and overlap eligibility for one active pair.
-    std::optional<Pair> candidate_pair(unsigned a, unsigned b) const;
+    [[nodiscard]] std::optional<Pair> candidate_pair(unsigned a, unsigned b) const;
 
     // Selects the closest spacing conflict, otherwise the highest-overlap pair.
-    std::optional<Pair> next_pair() const;
+    [[nodiscard]] std::optional<Pair> next_pair() const;
 
     // Orders supported replacement floors by distance and clearance.
-    std::vector<unsigned> candidates(const Pair& pair) const;
+    [[nodiscard]] std::vector<unsigned> candidates(const Pair& pair) const;
 
     // Ownership checks precede rays. A replacement cannot gain influence in differently lit rooms.
-    std::optional<std::vector<unsigned>> support(
+    [[nodiscard]] std::optional<std::vector<unsigned>> support(
         const EnvironmentProbe& probe, unsigned origin
     ) const;
 
     // Finds a full-coverage replacement, retaining deterministic candidate order.
-    Replacement search(const Pair& pair) const;
+    [[nodiscard]] Replacement search(const Pair& pair) const;
 
     // Returns total and pair-local area loss, or rejects unsupported receiver coverage.
-    std::optional<std::pair<float, float>> replacement_coverage(
+    [[nodiscard]] std::optional<std::pair<float, float>> replacement_coverage(
         const ReplacementSearch& search, std::span<const unsigned> accepted
     ) const;
 
@@ -127,12 +136,12 @@ private:
     Replacement relocation(const Pair& pair, unsigned moving);
 
     // Rejects spacing conflicts except for explicitly excluded active captures.
-    bool separated_from_active(
+    [[nodiscard]] bool separated_from_active(
         const EnvironmentProbe& probe, unsigned origin, std::span<const unsigned> excluded
     ) const;
 
     // Test a moved capture against every unaffected capture before considering paired coverage.
-    bool separated_from_others(
+    [[nodiscard]] bool separated_from_others(
         const Pair& pair, const EnvironmentProbe& probe, unsigned origin
     ) const;
 
@@ -143,7 +152,7 @@ private:
     std::vector<Replacement> pair_locations(const Pair& pair, Float3 centre);
 
     // Ranks separated capture pairs that retain all required receivers.
-    std::array<unsigned, 2> choose_pair(
+    [[nodiscard]] std::array<unsigned, 2> choose_pair(
         std::span<const Replacement> locations, std::span<const unsigned> required, Float3 centre
     ) const;
 
@@ -157,7 +166,7 @@ private:
     void compact();
 
     // Remaps original space diagnostics after successful capture-driven fragment unions.
-    std::vector<EnvironmentSpaceDiagnostic> room_diagnostics(
+    [[nodiscard]] std::vector<EnvironmentSpaceDiagnostic> room_diagnostics(
         std::span<const unsigned> remap, unsigned count
     ) const;
 

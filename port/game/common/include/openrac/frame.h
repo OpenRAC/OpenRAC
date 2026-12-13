@@ -135,6 +135,7 @@ static inline void openrac_frame_anchor_at(gaddr cursor) {
     }
 
     gaddr at;
+
     memcpy(&at, G(cursor), sizeof(at));
     openrac_frame_anchor(openrac_frame_ram_cursor(at));
 }
@@ -143,6 +144,11 @@ static inline void openrac_frame_anchor_at(gaddr cursor) {
 void openrac_frame_world(unsigned layers);
 /* The world's moby pass starts here: effect strips sent before it are drawn before the mobys. */
 void openrac_frame_world_mobys(void);
+/* The `count` mobys at `mobys` that the world's moby pass finds hidden (MobyProc's mode bits 0x81):
+ * the window leaves them out of this frame's world though the game shows them again before the
+ * frame ends (Up Your Arsenal's Aquatos hides the Hacker Skidd holds around that pass alone). A
+ * moby the game also draws in a list of its own (openrac_frame_mobys) is still drawn. */
+void openrac_frame_world_hidden(const gaddr* mobys, int count);
 /* `count` mobys from `list`, drawn with the camera the game holds now, into the current target (a
  * panel, or the screen over a menu's world). Nonzero when the window draws them. */
 int openrac_frame_mobys(gaddr list, int count);
@@ -261,35 +267,6 @@ void openrac_frame_screen_effect(const openrac_screen_effect* effect);
  * picture `id`: what a menu that read its frame back as it opened draws under itself. The picture
  * follows the world while the game draws one under the menu. */
 void openrac_frame_snapshot_world(uint32_t id);
-
-/*
- * Transitional placements, while a game still draws part of its 2D or its effect strips as its own
- * packets (Ratchet & Clank and Going Commando, until R2 and R3): each says where something starts
- * among them, as the markers host C once wrote into the list did. Nothing is written into the list.
- */
-/* The world's shrub pass starts here: the effect strips sent before it are drawn before it. */
-void openrac_frame_world_shrubs(void);
-/* The effect strips that follow move with attachment `attachment`'s parent of the tick before (the
- * scope game_host.h's OPENRAC_PREVIOUS_EFFECT_PARENT_MARKER named); 0 ends it. */
-void openrac_frame_effect_parent(uint32_t attachment);
-/* The same scope following only the parent's position, preserving world-space orientation. */
-void openrac_frame_effect_parent_position(uint32_t attachment);
-/* With "HUD: Edges": what follows goes out to the HUD's side, `side` (openrac_game_hud_side) past
- * the picture's; 0 ends it. OPENRAC_HUD_STRETCH: an element across the middle stretches out with the
- * rest; OPENRAC_HUD_SPLIT(x): what follows parts at x (the game's 2D pixels) instead, each side as
- * one block. */
-#define OPENRAC_HUD_STRETCH 1u
-#define OPENRAC_HUD_SPLIT(x) (2u | (unsigned)(x) << 2)
-void openrac_frame_hud_side(int side, unsigned how);
-/* `on`: what follows covers the whole target on a window wider than the picture (as a fade does),
- * rather than keeping its shape in the picture's middle; 0 ends it. */
-void openrac_frame_wide(int on);
-/* `on`: a scissor of the screen's whole width stays the picture's, even with "HUD: Edges" (a menu
- * parks its hidden panels past the screen's sides); 0 ends it. */
-void openrac_frame_picture_band(int on);
-/* The frame the window last drew with its world in (kept when the game read its frame back,
- * openrac_game_store_image), over the whole target. */
-void openrac_frame_last_frame(void);
 
 /*
  * Transitional placements, while a game still draws part of its 2D or its effect strips as its own

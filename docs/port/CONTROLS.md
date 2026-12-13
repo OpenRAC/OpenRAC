@@ -119,6 +119,11 @@ Names:
 - `none` binds nothing, of either kind; `PadNone` binds no pad input and
   leaves the keys named beside it (`Space,PadNone`).
 
+While a game's own text entry is up (Up Your Arsenal's on-screen keyboard
+for a profile's name or a chat line), the keyboard types into it instead:
+its keys press no buttons, Backspace deletes, Return finishes and Escape
+cancels. A controller still moves the on-screen keyboard as before.
+
 A trigger or a stick's direction on a button presses it past the trigger's
 press point (below) or half way, with its pressure. A button on a stick's
 direction pushes the stick fully that way; two opposite directions cancel.
@@ -262,7 +267,6 @@ launcher's Settings, Controls change them.
 | Frame counter | `shortcut_frame_counter` | `F2` |
 | Enhanced graphics | `shortcut_enhanced_graphics` | `F4` |
 | Show or hide the texture pack | `shortcut_texture_pack` | `Ctrl+F2` |
-| Photo mode ([PHOTO_MODE.md](PHOTO_MODE.md)) | `shortcut_photo_mode` | `Ctrl+F12` |
 | Stats panel (Developer) | `shortcut_stats_panel` | `F3` |
 | Record diagnostics (Developer) | `shortcut_record_diagnostics` | `Ctrl+F3` |
 | Pause and resume (Developer) | `shortcut_pause` | `F5` |

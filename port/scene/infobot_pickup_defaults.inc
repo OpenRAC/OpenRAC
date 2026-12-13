@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+//
+// The approved settings by class at Infobot pickup spots: the cases of the Infobot switch in
+// pickup_preview::defaults, included inside it.
     // Approved model replacements at Infobot pickup locations only.
 case 157:
     return {{0.0f, 0.0f, 0.507799983f, 0.0f, -90.0f, 90.0f, true, 0.0f, 0.0f, 0.0f, false}, 1.0f};

@@ -413,7 +413,7 @@ same variables, so a new variable gets a row in both.
 | --- | --- | --- | --- |
 | `OPENRAC_OVERLAY` | `1`, or a list of `frame`, `renderer`, `memory`, `mobys`, `game`, `shaders`, `all`, `inspect`, `labels`, `memview`, `wireframe`, `picker`, `meat-proxy-review` | Shows the overlay from the start (`0`: off). Section names open those sections. `inspect` selects the hero and opens the moby inspector, `labels` names the mobys, `memview` opens the memory viewer, `wireframe` draws in lines, and `picker` enables click selection and its JSON report. With developer mode, `meat-proxy-review` opens the independent review window. Used alone, it keeps the F3 overlay closed. | `port/game/common/debug_overlay.cpp` |
 | `OPENRAC_OVERLAY_SHOT` | `N:PREFIX` | With the overlay shown: every `N` ticks, the window with the overlay and without notification cards to `PREFIX<tick>.png`, from `OPENRAC_SHOT_FROM` on; while paused one more, `PREFIX<tick>_held.png`. (`OPENRAC_SHOT` writes the game's frame without the overlay.) | `port/game/common/debug_overlay.cpp` |
-| `OPENRAC_KEYS` | `FRAME[+HELD]:KEY,...` | Keys and clicks by script, put in the window's event queue at those window frames, as `OPENRAC_PRESS` presses pad buttons. `KEY` is SDL's name of a key (`F3`, `F5`, `Return`) or `click@X,Y`, a left click at that place of the window (in the window's own units, not pixels). `+HELD`: that many pictures later while the game is paused at `FRAME`, where frames do not count. An event is read on the frame after it was put. | `port/game/common/debug_overlay.cpp` |
+| `OPENRAC_KEYS` | `FRAME[+HELD]:KEY,...` | Keys and clicks by script, put in the window's event queue at those window frames, as `OPENRAC_PRESS` presses pad buttons. `KEY` is SDL's name of a key (`F3`, `F5`, `Return`) or `click@X,Y`, a left click at that place of the window (in the window's own units, not pixels), or `text@TEXT`, TEXT typed (up to the next comma) as the keyboard types it while a game's text entry is up. `+HELD`: that many pictures later while the game is paused at `FRAME`, where frames do not count. An event is read on the frame after it was put. | `port/game/common/debug_overlay.cpp` |
 | `OPENRAC_LAUNCHER_VERSION` | text | Set by the launcher for bake tasks; records the running launcher's version in probe logs. Unset CLI runs report unknown. | `port/enhanced/tools/baker/pipeline/pipeline_events.cpp` |
 | `OPENRAC_MENU` | a tab's name | The menu open on that tab from the start (`graphics`, `enhanced`, `game`, `controls`, `developer`), for screenshots of it. | `port/game/common/debug_overlay.cpp` |
 | `OPENRAC_DRAWER` | any (set) | The menu in the drawer, as on Android, in place of the desktop's bar of tabs. | `port/game/common/debug/touch.cpp` |
@@ -561,6 +561,7 @@ These variables are read by `openrac-<game>` at run time. Unless said otherwise,
 | `OPENRAC_PROBE_SKY` | `level` or `uniform` | The sky the probe bake must have been made with, in place of the bake profile's. Any other value leaves the GI off, with the reason in the log. | `port/enhanced/viewer/probe_lighting.cpp` |
 | `OPENRAC_PROBE_SKY_INTENSITY` | a number, 0 or more | The sky intensity the probe bake must have been made with, in place of the bake profile's. A value that is not wholly a finite number of 0 or more leaves the GI off, with the reason in the log. | `port/enhanced/viewer/probe_lighting.cpp` |
 | `OPENRAC_VK_UNIFORM_REUSE_OFF` | any (set; unset for the optimised path) | Vulkan profiling reference: redundant uniform writes dirty the default block; ordinary uniform descriptors include each upload offset. Default uses byte comparisons, dynamic uniform offsets and bounded per-frame descriptor reuse. Set before startup. | `port/renderer/vulkan/vkgl_internal.h` |
+| `OPENRAC_EMBREE_MAX_ISA` | `sse2`, `sse4.2`, `avx`, `avx2`, `avx512` | The probe baker's Embree uses at most this instruction set. Embree otherwise picks the CPU's best, and its ray hits differ in the last bits from one set to another, so a bake differs a little between CPUs. The baker pin tests (`lighting_baker_pin`, `enhanced_baker_pin`) set `sse2`, which every x86-64 CPU has, so their hashes hold on any CPU. | `port/enhanced/lighting/embree_device.h` |
 | `OPENRAC_GPU_BAKE` | any (set; unset for off) | The probe baker traces probe rays and probe placement rays on the GPU (Vulkan ray query) instead of Embree. Without a device that supports ray queries it logs why and uses Embree. | `port/enhanced/lighting/bake.cpp`, `port/enhanced/lighting/gpu_transport.cpp` |
 | `OPENRAC_GPU_BAKE_CHECK` | any (set; unset for off) | With `OPENRAC_GPU_BAKE`, the baker also traces every 16th probe on the CPU and logs how far the GPU result differs. | `port/enhanced/lighting/bake.cpp` |
 | `OPENRAC_GPU_BREADCRUMBS` | `0` disables | Record Vulkan render-graph progress on supported GPUs for device-loss reports. Default on. | `port/renderer/vulkan/diagnostics/gpu_breadcrumbs.cpp` |
@@ -595,6 +596,7 @@ These variables are read by `openrac-<game>` at run time. Unless said otherwise,
 | `OPENRAC_RAC3_MENU_LOG` | path | Up Your Arsenal: one line a frame of the front end's state words (mode, boot state, boot screen, the pad's held and pressed buttons) and every string the font printed, with its place; read by the scripted menu walk (`port/tools/game_checks/rac3/menus.py`). | `port/game/rac3-pal/host/menu_log.c` |
 | `OPENRAC_RAC3_MOBYS` | `FRAME,...` | Up Your Arsenal, with `OPENRAC_RAC3_HERO`: at those frames, a line for each live moby within 500 units of the hero, in its log. | `port/game/rac3-pal/host/hero_log.c` |
 | `OPENRAC_RAC3_MP_FIXES_LOG` | any but empty or 0 | Up Your Arsenal multiplayer maps: each stock-bug fix (a gadget moby with no class, kill stealing, dead shooting, the flux light, the net clock's stalls...) the first times it acts, in the log. | `port/game/rac3-pal/host/mp_fixes.c` |
+| `OPENRAC_RAC3_MP_SCREENS` | any but empty or 0 | Up Your Arsenal multiplayer menus: logs each change of level 39's screen stack (the screen ids up to the top popup, the current screen and its focused widget) and each menu event the pad gives, to walk the lobby's menus. | `port/game/rac3-pal/host/mp_ui.c` |
 | `OPENRAC_RAC3_MP_STOCK` | any but empty or 0 | Up Your Arsenal multiplayer maps: runs the game's own code with none of the port's stock-bug fixes, to compare. | `port/game/rac3-pal/host/mp_fixes.c` |
 | `OPENRAC_RAC3_MP_UI` | path | Up Your Arsenal online play: a UI description file (schema 1, [MULTIPLAYER_UI.md](MULTIPLAYER_UI.md)) the native lobby screens use in place of the vanilla one, until a server sends its own. For trying a description without a server. | `port/game/rac3-pal/host/mp_ui.c` |
 | `OPENRAC_RAC3_MP_UI_MOCK` | `N` | Up Your Arsenal online play: `N` made-up players after the room's own in the native staging and score lists, to try their paging past eight rows. | `port/game/rac3-pal/host/mp_ui.c` |
@@ -775,21 +777,69 @@ and resource lifetime, see [GPU rendering](RAC1_GPU_DRIVEN.md).
 
 ## Freecam
 
-The free camera is photo mode's (Game tab, [PHOTO_MODE.md](PHOTO_MODE.md)). For a live view set
-Scene > Time to **Live**. In developer mode, L3+R3 starts it, and the Camera tab has **Culling**.
+Open **Developer > Freecam**, or the **Freecam** section under **Renderer** in F3,
+and select **Enable Freecam**. **Free look** is the default mode: renderer culling,
+PVS, scenery draw distances and sun cascades follow the free camera.
+Outside the baked PVS grid, Free Look uses frustum culling without reusing
+the gameplay camera's last visibility mask.
 
-**Culling** shows what the game's camera (or a shadow cascade) would draw while you fly aside.
-**Main camera** draws its frustum in yellow. Red, green, blue and purple are the shadow maps,
-nearest to farthest, when enhanced shadows are on. Cascade views skip the camera's PVS. Hidden
-edges are faint and do not write depth.
+Use W/S to move along the view direction, A/D to strafe, E up, Q down, and Shift
+for four times the selected speed. Ctrl reduces speed to one-quarter and takes
+precedence over Shift. Hold Alt or right-click to look with the mouse:
+the cursor stays hidden while either is held.
+Alt does not open the menu while freecam is enabled. The game receives
+neutral controller input; F5 pauses gameplay while freecam still moves.
 
-While the free camera or its glide back is drawn, culling follows the drawn camera and the
-level's baked visibility (PVS) is skipped. The glide swings round Ratchet and keeps out of the
-level's walls (`collision.glb`). The free camera shows only what the game submitted: it cannot
-revive mobys or effects the game culled.
+A gamepad flies it too (any connected one, the built-in pad of a handheld
+included): the left stick moves along the view and strafes, the right stick
+looks, R2 rises and L2 sinks (both analog), R1 held is four times faster and L1
+held one-quarter, as Shift and Ctrl. A partly pushed stick flies slower. L3+R3
+pressed together turns freecam off; in developer mode (`OPENRAC_DEVELOPER=1`) it
+also turns it on, so a player's stray press never does. The chord's press is
+held back from the game until both are let go, so it does not open the map
+(R3) and closes the menu if L3 (its default button) opened it. R3 alone still
+reaches the game at once: press L3 first or both together, as an R3 a frame
+ahead opens the map. The gamepad moves the menu's rows instead while the menu or the Android drawer is open, where
+**Developer > Freecam** is offered too.
 
-While it is on, the F3 **Game** section shows the drawn camera. **Copy freecam JSON** copies its
-position and forward vector for a review task's `camera` field.
+**Culling inspection** is an alternative mode. Renderer visibility and sun cascades
+follow the live gameplay or cutscene camera while you fly aside to inspect the
+result. Choose **Inspect > Main camera** for the yellow camera frustum, or select
+one of the four shadow cascades. Red, green, blue and purple identify the actual
+shadow maps from nearest to farthest when enhanced shadows are active.
+The preview hides mesh instances outside the selected frustum, including blended
+and chrome passes. Cascade previews skip camera PVS so off-camera casters remain
+inspectable; they show frustum inclusion, not every shadow material or receiver rejection.
+Hidden edges are faint and neither overlay writes scene depth.
+These are shadow-map bounds, not the unbounded sun caster extrusion. Switching
+back to **Free look** makes culling follow the camera again.
+
+**Reset to game camera** reseeds the freecam. **Exit Freecam**
+restores ordinary camera behavior and the fly settings. Poses reset on level travel. These
+settings are not saved.
+
+Going back to the game's camera:
+
+| Row | What it does |
+| --- | --- |
+| **Return** | **Glide** (default) moves the view smoothly into the game's camera. **Jump** switches at once. |
+| **Return time** | Glide length: 0.5 to 5 s, default 3 s. |
+| **Face the hero** | Puts the freecam in front of Ratchet, looking at him. |
+| **Face distance**, **Face height** | Where Face the hero puts it: units in front of him (default 2.5) and above his feet (default 1). |
+
+The glide swings sideways round Ratchet and slows down at the end. It reads
+the level's walls from `collision.glb` and picks a path that does not cross
+them. A freecam left inside a wall still has to pass out through it. While the
+freecam or its glide is drawn, culling follows the drawn camera and the
+level's baked visibility (PVS) is skipped. Level travel, a reset or turning the
+freecam on again ends a glide.
+
+Freecam can show only geometry the game has submitted;
+it cannot revive inactive mobys or effects already culled by the game.
+
+While freecam is active, the F3 **Game** section shows the camera used for the
+rendered picture. **Copy freecam JSON** copies the position and forward vector
+for a review task's `camera` field.
 
 ## Meat Proxy Review
 

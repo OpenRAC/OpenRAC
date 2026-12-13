@@ -32,6 +32,7 @@ from parity import GAMES  # noqa: E402
 
 
 def run(*cmd: str) -> bool:
+    """Run a Python tool from the repository root, printing its command; True when it passed."""
     print("+", " ".join(cmd), flush=True)
     return subprocess.run([sys.executable, *cmd], cwd=ROOT).returncode == 0
 
@@ -50,6 +51,7 @@ def v1_calls(program: Path) -> list[str]:
 
 
 def main() -> int:
+    """Run every version check of every game; 1 when one fails."""
     ok = True
     game_dir = ROOT / "port/game"
     for game, spec in GAMES.items():

@@ -7,6 +7,8 @@ and its outcome in RUN/run.json: ok (the route played to its end), no-control (t
 before the player had control), crash (the process stopped on a fault or an error code), hang (no
 end before the timeout: the process is stopped) or exit (it ended on its own before the route's
 end).
+
+Not run on its own: regress.py and the other tools that play the game import it.
 """
 
 from __future__ import annotations
@@ -51,6 +53,8 @@ def main_checkout() -> Path:
 
 
 def default_inputs(game: str) -> tuple[Path, Path]:
+    """The game's data and levels folders: this checkout's when both are there, else the main
+    checkout's."""
     data, levels = DATA[game]
     for root in (REPO, main_checkout()):
         if (root / data).is_dir() and (root / levels).is_dir():
@@ -59,6 +63,7 @@ def default_inputs(game: str) -> tuple[Path, Path]:
 
 
 def runs_dir() -> Path:
+    """Where runs are written: build/regress/runs."""
     return REPO / "build" / "regress" / "runs"
 
 
@@ -313,5 +318,6 @@ def run_files(run: Path, name: str) -> list[tuple[str, int | str, dict]]:
 
 
 def run_set(run: Path) -> str:
+    """The route set a run played ("standard" when its run.json does not say)."""
     meta = run / "run.json"
     return (json.loads(meta.read_text()).get("set") if meta.exists() else None) or "standard"

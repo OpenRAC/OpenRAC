@@ -50,6 +50,7 @@ def rename(text: str, names: dict[str, str]) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Write the shared host files in the release's names under --out."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--names", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)

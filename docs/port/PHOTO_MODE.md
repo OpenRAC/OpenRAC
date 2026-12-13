@@ -1,5 +1,8 @@
 # Photo mode
 
+Hidden for now: its menu row, key and L3+R3 sit in hidden blocks (`// hidden:`), and the freecam
+(Developer > Freecam, [DEBUGGING.md](DEBUGGING.md#freecam)) is back. The code stays.
+
 Photo mode pauses the game and gives you a free camera. It is also the port's freecam: set Time
 to Live and the game runs on under it, for filming.
 

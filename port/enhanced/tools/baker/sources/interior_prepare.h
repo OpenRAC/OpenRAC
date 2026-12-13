@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Per-level native interior preparation before the GI scene is fingerprinted or loaded.
+
 #pragma once
 
 #include <filesystem>

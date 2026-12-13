@@ -78,6 +78,7 @@ the platform it built, and `package_mod.py --merge` joins the platforms
 | `conflicts` | no | Mods it cannot run with: `[{"id": "other-strafe", "reason": "both take L2 and R2"}]`. |
 | `load` | no | Order hints: `{"after": ["camera-tweaks"], "before": []}`. The launcher places the mod accordingly when it is switched on. |
 | `touch` | no | Since 1.13: a `.json` file in the mod with touch buttons and icons (MODS.md, "Touch controls"). The icons it names are packed too. |
+| `reads_games` | no | Since 1.33 (experimental): list of other game ids whose read-only data folders the mod may ask for, such as `["rac2"]`. An unlisted game answers `OPENRAC_HOOK_REFUSED`. `game_data_dir` gives that game's read-only data folder path (returning `0` if not installed); set `OPENRAC_GAMES_ROOT` for development. |
 
 ## A mod for several games
 

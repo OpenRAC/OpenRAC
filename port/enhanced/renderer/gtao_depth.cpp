@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // GTAO depth hierarchy allocation and dispatch; synchronisation belongs to the pass graph or reference path.
+
 #include "enhanced/renderer/gtao_depth.h"
 
 #include <utility>
@@ -78,6 +79,7 @@ bool GtaoDepth::prepare(int width, int height) {
     auto levels = depth_levels(width, height);
     const std::uint64_t bytes = levels.back().offset + levels.back().bytes;
     GLint limit = 0;
+
     glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &limit);
 
     // Texel indices must fit both the device view limit and the shader's signed offsets.
@@ -101,6 +103,7 @@ bool GtaoDepth::prepare(int width, int height) {
     m_width = width;
     m_height = height;
     m_levels = std::move(levels);
+
     return true;
 }
 
@@ -110,6 +113,7 @@ void GtaoDepth::build_level(unsigned depth, unsigned level) {
     const auto& destination = m_levels.at(level);
     const int width = level ? m_levels[level - 1].width : m_width;
     const int height = level ? m_levels[level - 1].height : m_height;
+
     m_program.use();
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, depth);
@@ -149,13 +153,20 @@ std::span<const GtaoDepthLevel> GtaoDepth::sampled_levels() const {
     const auto y = static_cast<std::uint64_t>(m_height) + 1;
     const auto diagonal_squared = x * x + y * y;
     std::size_t count = m_levels.size();
+
+    // Drop the coarsest levels whose 8-texel step at that level is larger than the target's
+    // diagonal.
     while (count > 1) {
         const auto distance = std::uint64_t{8} << (count - 1);
+
+        // This level's step fits the diagonal, so it is kept.
         if (distance * distance <= diagonal_squared) {
             break;
         }
+
         --count;
     }
+
     return levels().first(count);
 }
 

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Owned surface, raster and binary-output records shared by the native water stages.
+
 #pragma once
 #include <array>
 #include <cstdint>
@@ -13,11 +14,15 @@
 #include <vector>
 
 namespace openrac::lighting::water {
+// A point in world space.
 using Point = std::array<double, 3>;
+// A triangle of three points.
 using Triangle = std::array<Point, 3>;
+// One cell of a water texture.
 using Texel = std::array<double, 4>;
 // Limits match the existing runtime water atlas and per-body allocation budgets.
 inline constexpr std::size_t kAtlasCells = 4ull * 1024 * 1024;
+// Most cells one body may take.
 inline constexpr std::size_t kBodyCells = 1024ull * 1024;
 
 // One authored outlet segment, applied without changing reflective solid banks.

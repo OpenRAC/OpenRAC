@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // GPU texture formats shared by probe files, CPU verification and GPU uploads.
+
 #pragma once
 
 #include <array>

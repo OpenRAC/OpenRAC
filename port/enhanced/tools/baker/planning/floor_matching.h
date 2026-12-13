@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Spatially indexed floor evidence shared by GI fitting and reflection placement.
+
 #pragma once
 #include <span>
 

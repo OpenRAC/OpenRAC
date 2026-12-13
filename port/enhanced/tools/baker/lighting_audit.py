@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """Read-only summaries of completed native lighting bakes, without inferring GI support."""
 from pathlib import Path
 import json

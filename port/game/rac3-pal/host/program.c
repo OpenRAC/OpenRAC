@@ -32,20 +32,25 @@
 #define FRONTEND_EXIT RAC3_ADDR(0x001D5B74u) /* the front end's loop ends when set */
 #define LEVELS 64
 
+/* The game's own 0x0013AFF8, translated: copies the next program over the boot program's and
+ * returns its entry. */
 gaddr func_0013AFF8__game(void);
 
 static int loaded_overlay = OPENRAC_OVERLAY_EXE;
 /* The programs loaded since the start (play.c's loads: a new count, the last level's mobys gone). */
 static uint32_t program_loads;
 
+/* Returns the count of programs loaded since the start. */
 uint32_t rac3_program_loads(void);
 
 uint32_t rac3_program_loads(void) {
     return program_loads;
 }
 
+/* Reads the signed 32-bit word at `at` in game memory. */
 static int32_t word(gaddr at) {
     int32_t v;
+
     memcpy(&v, G(at), sizeof v);
     return v;
 }
@@ -67,23 +72,32 @@ static int range_set; /* the relocation's $gp and the programs' range are set */
 /* A level's program as it was read into the buffer whose address is at `buffer_word` (the boot
  * program's 0x001D4B50, the multiplayer executable's 0x00240290), kept once. */
 void rac3_program_keep_level(int level, gaddr buffer_word) {
+    /* A level outside the table, or one already kept, has nothing more to keep. */
     if (level < 0 || level >= LEVELS || (kept >> level) & 1u) {
         return;
     }
+
     const gaddr buffer = (gaddr)word(buffer_word);
     gaddr at = buffer + (gaddr)word(buffer);
     const gaddr entry = (gaddr)word(at + 12u);
+
+    /* The level's records share one entry; the walk ends at the first record of another program. */
     while (at + 16u <= 0x02000000u && (gaddr)word(at + 12u) == entry) {
         const gaddr base = (gaddr)word(at), size = (gaddr)word(at + 4u);
+
+        /* A record whose bytes would run past main memory is corrupt, so the walk stops there. */
         if (size > 0x02000000u - (at + 16u)) {
             break;
         }
+
         openrac_guest_add_level_program(level, base, (const uint8_t*)G(at + 16u), size);
         at += 16u + size;
     }
+
     kept |= (uint64_t)1 << level;
 }
 
+/* Keeps the program of `level` from the boot program's read buffer. */
 static void keep_level_program(int level) {
     rac3_program_keep_level(level, PROGRAM_BUFFER);
 }
@@ -98,6 +112,7 @@ void rac3_program_forget_levels(void) {
 
 /* The relocation's $gp and the programs' range of an executable, once after each start. */
 void rac3_program_set_range(gaddr gp, gaddr low, gaddr high) {
+    /* The range is set once per executable start; later calls keep the first one. */
     if (!range_set) {
         range_set = 1;
         openrac_guest_set_relocation(0, 0, gp, NULL, 0, 0);
@@ -107,6 +122,7 @@ void rac3_program_set_range(gaddr gp, gaddr low, gaddr high) {
 
 /* Copies the pending program, then selects its registered overlay using this release's entry. */
 gaddr func_0013AFF8(void) {
+    /* The relocation is set once, before the first program is copied in. */
     if (!range_set) {
         range_set = 1;
         /* Only $gp: a level's small globals are reached from it (the same in every program), and
@@ -118,12 +134,18 @@ gaddr func_0013AFF8(void) {
         openrac_guest_set_relocation(0, 0, PROGRAM_GP, NULL, 0, 0);
         openrac_guest_set_level_range(PROGRAMS_LOW, PROGRAMS_HIGH);
     }
+
     const int level = word(CURRENT_LEVEL);
+
+    /* Only level programs are kept for pairing; frontbin and the boot program are not levels. */
     if (level >= 0 && level < LEVELS) {
         keep_level_program(level);
     }
+
     const gaddr entry = func_0013AFF8__game();
+
     ++program_loads;
+
     /* Program identity comes from the record entry, not a boot-program function's address. */
     if (entry == RAC3_FRONTBIN_ENTRY) {
         loaded_overlay = FRONTBIN_OVERLAY;
@@ -132,6 +154,7 @@ gaddr func_0013AFF8(void) {
     } else {
         loaded_overlay = OPENRAC_OVERLAY_EXE;
     }
+
     fprintf(
         stderr,
         "[info] rac3: next program: %s %d, entry 0x%08x\n",
@@ -139,6 +162,7 @@ gaddr func_0013AFF8(void) {
         loaded_overlay == FRONTBIN_OVERLAY ? FRONTBIN_OVERLAY : level,
         entry
     );
+
     return entry;
 }
 
@@ -183,6 +207,7 @@ static const struct {
  * ends and loads that program itself; a level below zero is frontbin. */
 static void front_end_go(int level) {
     const int32_t exit_word = 1, next = (int32_t)level;
+
     memcpy(G(NEXT_LEVEL), &next, sizeof next);
     memcpy(G(FRONTEND_EXIT), &exit_word, sizeof exit_word);
 }
@@ -192,24 +217,32 @@ static void front_end_go(int level) {
  * request_level_change, as a level's exit asks for the next. Returns 0 when the level loaded has no
  * way out by it (the multiplayer maps). */
 int rac3_start_level(int level) {
+    /* A level number outside the table names no program. */
     if (level < 0 || level >= LEVELS) {
         return 0;
     }
+
+    /* The boot program or frontbin leaves through its own menus' exit, as a menu choice does. */
     if (loaded_overlay == OPENRAC_OVERLAY_EXE || loaded_overlay == FRONTBIN_OVERLAY) {
         front_end_go(level);
         fprintf(stderr, "[info] rac3: the front end asked for level %d\n", level);
         return 1;
     }
+
+    /* A story level leaves through its own copy of request_level_change; the maps have none. */
     for (size_t i = 0; i < sizeof kRequestLevelChange / sizeof kRequestLevelChange[0]; ++i) {
+        /* Only the copy in the loaded level's program may be called. */
         if (kRequestLevelChange[i].level == loaded_overlay) {
             const uint64_t ints[8] = {(uint64_t)(int64_t)level, 0};
             const float floats[8] = {0};
             float result = 0;
+
             openrac_guest_call_regs(kRequestLevelChange[i].at, ints, floats, &result, 0);
             fprintf(stderr, "[info] rac3: level %d asked for level %d\n", loaded_overlay, level);
             return 1;
         }
     }
+
     return 0;
 }
 
@@ -221,20 +254,29 @@ int rac3_start_level(int level) {
 void rac3_program_probe(void) {
     static long frame = -1, level;
     static long sent;
+
+    /* The first call reads the settings; later calls keep what it found. */
     if (frame < 0) {
         const char* v = openrac_env_string("OPENRAC_RAC3_NEXT");
         char* end = NULL;
+
         frame = v != NULL ? strtol(v, &end, 10) : 0;
         level = end != NULL && *end == ':' ? strtol(end + 1, NULL, 10) : -1;
+
+        /* With no OPENRAC_RAC3_NEXT, --level under OPENRAC_DIRECT jumps at the boot program's 60th
+         * list. */
         if (frame <= 0 && openrac_game_start_level >= 0
             && openrac_env_string("OPENRAC_DIRECT") != NULL) {
             frame = DIRECT_FRAME;
             level = openrac_game_start_level;
         }
     }
+
+    /* Only the boot program's list of the frame asked for sends the front end on, once. */
     if (frame <= 0 || loaded_overlay != OPENRAC_OVERLAY_EXE || ++sent != frame) {
         return;
     }
+
     front_end_go((int)level);
     fprintf(stderr, "[info] rac3: the front end was sent to level %ld\n", level);
 }

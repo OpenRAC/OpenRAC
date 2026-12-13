@@ -9,6 +9,7 @@ The PlayStation 2 port (2008) of the 2007 PSP game. It is decompiled in our rac5
 | Version | Disc | Serial | Decomp | Port |
 |---|---|---|---|---|
 | `rac5/ntsc` | NTSC-U (North America), disc v1.00 | `SCUS_976.15` | [decomp/](decomp/README.md) ([rac5-sm-decomp](https://github.com/OpenRAC/rac5-sm-decomp)) | not built yet |
+| `rac5/pal` | PAL (Europe), disc v1.00 | `SCES_550.19` | [decomp/](decomp/README.md) ([rac5-sm-decomp](https://github.com/OpenRAC/rac5-sm-decomp)) | not built yet |
 <!-- versions:end -->
 
 ## In this folder

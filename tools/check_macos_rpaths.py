@@ -8,11 +8,12 @@ another Mac, not only on the machine that built it.
 A library named @rpath/<name> must be found through a search path relative to
 the file (@loader_path or @executable_path). A search path that is a full path
 points into the build machine and does not count. A library named by a full
-path must be part of macOS (/usr/lib or /System). Needs otool (Xcode's tools).
-Prints each problem and exits with 1 if there is any.
+path must be part of macOS (/usr/lib or /System). The load commands are read
+from the file itself: no Xcode tool is needed. Prints each problem and exits
+with 1 if there is any.
 """
 import argparse
-import subprocess
+import struct
 import sys
 from pathlib import Path
 
@@ -20,7 +21,7 @@ from pathlib import Path
 MACHO_MAGIC = {
     bytes.fromhex("feedface"), bytes.fromhex("cefaedfe"),
     bytes.fromhex("feedfacf"), bytes.fromhex("cffaedfe"),
-    bytes.fromhex("cafebabe"),
+    bytes.fromhex("cafebabe"), bytes.fromhex("cafebabf"),
 }
 SYSTEM_PREFIXES = ("/usr/lib/", "/System/")
 
@@ -31,19 +32,68 @@ def is_macho(path: Path) -> bool:
         return f.read(4) in MACHO_MAGIC
 
 
-def load_commands(otool_output: str) -> tuple[list[str], list[str]]:
-    """The search paths (LC_RPATH) and the libraries (LC_LOAD_DYLIB and kin) in `otool -l` output."""
+# Load commands (mach-o/loader.h): a search path, and the kinds that name a library to load.
+LC_RPATH = 0x8000001C
+LIBRARY_COMMANDS = {
+    0x0C,        # LC_LOAD_DYLIB
+    0x80000018,  # LC_LOAD_WEAK_DYLIB
+    0x8000001F,  # LC_REEXPORT_DYLIB
+    0x20,        # LC_LAZY_LOAD_DYLIB
+    0x80000023,  # LC_LOAD_UPWARD_DYLIB
+}
+# A universal file's header: big-endian, with 32 or 64 bit offsets for its slices.
+FAT_MAGIC = {bytes.fromhex("cafebabe"): ">5I", bytes.fromhex("cafebabf"): ">2I2Q2I"}
+
+
+def unpack(fmt: str, data: bytes, at: int) -> tuple:
+    """struct.unpack_from, with a short file as a ValueError."""
+    if at < 0 or at + struct.calcsize(fmt) > len(data):
+        raise ValueError(f"cut short at byte {at}")
+    return struct.unpack_from(fmt, data, at)
+
+
+def c_string(data: bytes, at: int, end: int) -> str:
+    """The zero-ended string at AT, inside a load command that ends at END."""
+    if not at < end <= len(data):
+        raise ValueError(f"a name at byte {at} is outside its load command")
+    return data[at:end].split(b"\0", 1)[0].decode("utf-8", "replace")
+
+
+def slice_commands(data: bytes, start: int) -> tuple[list[str], list[str]]:
+    """The search paths and libraries of the single-architecture Mach-O at START in DATA."""
+    magic = data[start:start + 4]
+    order = ">" if magic in (bytes.fromhex("feedface"), bytes.fromhex("feedfacf")) else "<"
+    header = 32 if magic in (bytes.fromhex("feedfacf"), bytes.fromhex("cffaedfe")) else 28
+    count, size = unpack(order + "2I", data, start + 16)
     rpaths, libraries = [], []
-    command = None
-    for line in otool_output.splitlines():
-        words = line.split()
-        # Each load command starts with "cmd NAME"; its "path" or "name" line follows.
-        if words[:1] == ["cmd"] and len(words) > 1:
-            command = words[1]
-        elif words[:1] == ["path"] and command == "LC_RPATH":
-            rpaths.append(words[1])
-        elif words[:1] == ["name"] and command in {"LC_LOAD_DYLIB", "LC_LOAD_WEAK_DYLIB", "LC_REEXPORT_DYLIB"}:
-            libraries.append(words[1])
+    at, end = start + header, start + header + size
+    for _ in range(count):
+        command, length = unpack(order + "2I", data, at)
+        if length < 8 or at + length > end:
+            raise ValueError(f"load command at byte {at} has a bad size {length}")
+        if command == LC_RPATH or command in LIBRARY_COMMANDS:
+            (offset,) = unpack(order + "I", data, at + 8)
+            name = c_string(data, at + offset, at + length)
+            (rpaths if command == LC_RPATH else libraries).append(name)
+        at += length
+    return rpaths, libraries
+
+
+def load_commands(data: bytes) -> tuple[list[str], list[str]]:
+    """The search paths (LC_RPATH) and the libraries (LC_LOAD_DYLIB and kin) of a Mach-O file's
+    bytes, over every slice of a universal file. A file that is not whole raises ValueError."""
+    if data[:4] not in FAT_MAGIC:
+        return slice_commands(data, 0)
+    fmt = FAT_MAGIC[data[:4]]
+    (count,) = unpack(">I", data, 4)
+    rpaths, libraries = [], []
+    for index in range(count):
+        offset = unpack(fmt, data, 8 + index * struct.calcsize(fmt))[2]
+        if data[offset:offset + 4] not in MACHO_MAGIC - set(FAT_MAGIC):
+            raise ValueError(f"slice {index} at byte {offset} is not Mach-O")
+        slice_rpaths, slice_libraries = slice_commands(data, offset)
+        rpaths += [p for p in slice_rpaths if p not in rpaths]
+        libraries += [name for name in slice_libraries if name not in libraries]
     return rpaths, libraries
 
 
@@ -76,8 +126,10 @@ def main() -> int:
         # Links are checked through the file they name.
         if path.is_symlink() or not path.is_file() or not is_macho(path):
             continue
-        output = subprocess.run(["otool", "-l", str(path)], check=True, capture_output=True, text=True).stdout
-        found += problems(path, *load_commands(output))
+        try:
+            found += problems(path, *load_commands(path.read_bytes()))
+        except ValueError as error:
+            found.append(f"{path}: not a whole Mach-O file: {error}")
         checked += 1
     # A folder with no Mach-O file means the wrong folder was named.
     if not checked:

@@ -73,7 +73,7 @@ constexpr std::array<FaultAddressName, 7> kFaultAddressNames{{
 
 // Returns the words the fault report uses for an address's kind.
 std::string_view fault_address_type(VkDeviceFaultAddressTypeEXT type) {
-    const auto* found = std::find_if(
+    const auto found = std::find_if(
         kFaultAddressNames.begin(),
         kFaultAddressNames.end(),
         [type](const FaultAddressName& entry) { return entry.type == type; }
@@ -195,7 +195,7 @@ constexpr std::array<ResultName, 7> kResultNames{{
 
 // Returns the name of `result` for the log: one of kResultNames, else "VkResult".
 const char* result_name(VkResult result) {
-    const auto* found =
+    const auto found =
         std::find_if(kResultNames.begin(), kResultNames.end(), [result](const ResultName& entry) {
             return entry.result == result;
         });

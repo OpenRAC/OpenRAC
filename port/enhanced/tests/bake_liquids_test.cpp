@@ -1,4 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+//
+// Tests the liquid surfaces the baker reads for Going Commando and Up Your Arsenal, on small made-
+// up overlay tables.
+
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -17,14 +22,17 @@ using Bytes = std::vector<std::uint8_t>;
 
 template <class T>
 void put(Bytes& out, std::size_t at, T value) {
+    // Grow the buffer when needed.
     if (out.size() < at + sizeof(T)) {
         out.resize(at + sizeof(T));
     }
+
     std::memcpy(out.data() + at, &value, sizeof(T));
 }
 
 void section(Bytes& overlay, unsigned address, const Bytes& data) {
     const auto at = overlay.size();
+
     put(overlay, at, address);
     put(overlay, at + 4, unsigned(data.size()));
     put(overlay, at + 8, 1u);
@@ -38,6 +46,7 @@ void section(Bytes& overlay, unsigned address, const Bytes& data) {
 void rac2_surfaces() {
     json::Value root;
     std::string error;
+
     CHECK(
         json::parse(
             R"({"version":1,"surfaces":[
@@ -48,24 +57,33 @@ void rac2_surfaces() {
         )
     );
     const auto triangles = lighting::rac2_liquid_triangles(root);
+
     CHECK(triangles.size() == 98);
     float max_x = 0;
+
+    // Check each triangle.
     for (const auto& triangle : triangles) {
         CHECK((triangle.diffuse == lighting::Float3{}) && triangle.emission_vertex_colour);
+
+        // Each corner.
         for (unsigned i = 0; i < 3; ++i) {
             CHECK(triangle.vertices[i][2] == 5);
             CHECK((triangle.emission_colours[i] == lighting::Float3{0.6f, 0.4f, 0}));
             max_x = std::max(max_x, triangle.vertices[i][0]);
         }
     }
+
     CHECK(max_x == 14);  // corner 2, the far row's end
     CHECK(json::parse(R"({"version":2,"surfaces":[]})", root, error));
     bool refused = false;
+
+    // A bad liquid must throw.
     try {
         (void)lighting::rac2_liquid_triangles(root);
     } catch (const std::exception&) {
         refused = true;
     }
+
     CHECK(refused);
 }
 
@@ -75,6 +93,7 @@ void rac2_surfaces() {
 void rac3_strips() {
     json::Value root;
     std::string error;
+
     CHECK(
         json::parse(
             R"({"version":1,"surfaces":[
@@ -86,14 +105,20 @@ void rac3_strips() {
         )
     );
     const auto triangles = lighting::rac3_liquid_triangles(root);
+
     CHECK(triangles.size() == 3);
+
+    // Check each triangle.
     for (const auto& triangle : triangles) {
         CHECK((triangle.diffuse == lighting::Float3{}) && triangle.emission_vertex_colour);
+
+        // Each corner.
         for (unsigned i = 0; i < 3; ++i) {
             CHECK(triangle.vertices[i][2] == 5);
             CHECK((triangle.emission_colours[i] == lighting::Float3{0.75f, 0.375f, 0}));
         }
     }
+
     CHECK((triangles[2].vertices[2] == lighting::Float3{6, 0, 5}));
     CHECK(
         json::parse(
@@ -103,11 +128,14 @@ void rac3_strips() {
         )
     );
     bool refused = false;
+
+    // A bad liquid must throw.
     try {
         (void)lighting::rac3_liquid_triangles(root);
     } catch (const std::exception&) {
         refused = true;
     }
+
     CHECK(refused);
 }
 
@@ -116,6 +144,7 @@ int main() {
     rac3_strips();
     // Synthetic authored record, separate colour and strip sections. No retail data.
     Bytes record(64), colours(512), order, overlay, index(2048), core(5120);
+
     put(record, 0, 10.0f);
     put(record, 4, 20.0f);
     put(record, 8, 5.0f);
@@ -127,55 +156,75 @@ int main() {
     put(record, 0x3c, std::uint16_t(44));
     put(record, 0x3e, std::uint8_t(16));
     std::vector<std::uint16_t> strip;
+
+    // Each row.
     for (unsigned row = 0; row < 7; ++row) {
         if (row) {
             strip.push_back(strip.back());
             strip.push_back(std::uint16_t(row * 64));
         }
+
+        // Each column.
         for (unsigned col = 0; col < 8; ++col) {
             strip.push_back(std::uint16_t((row * 8 + col) * 8));
             strip.push_back(std::uint16_t(((row + 1) * 8 + col) * 8));
         }
     }
+
     CHECK(strip.size() == 124);
+
+    // Write the order.
     for (unsigned k = 0; k < strip.size(); ++k) {
         put(order, k * 2, strip[k]);
         put(colours, 16 + k * 4, 0x00204080u);
     }
+
     section(overlay, 0x1fc740, record);
     section(overlay, 0x200000, colours);
     section(overlay, 0x210000, order);
     put(index, 0x58, 60u);
     put(index, 0x5c, 0x100u);
     put(index, 0x68, 0u);
+
+    // Set the index entries of frames 44 to 59.
     for (unsigned frame = 44; frame < 60; ++frame) {
         put(index, 0x100 + frame * 16, 0u);
         put(index, 0x104 + frame * 16, 1024u);
         put(index, 0x108 + frame * 16, 64u);
         put(index, 0x10c + frame * 16, 64u);
     }
+
     put(core, 4, 0x804080ffu);
     std::fill(core.begin() + 1024, core.end(), 1);
     const auto triangles = lighting::gaspar_liquid_triangles(overlay, index, core);
+
     CHECK(triangles.size() == 98);
     float max_x = 0, max_y = 0;
+
+    // Check each triangle.
     for (const auto& triangle : triangles) {
         CHECK((triangle.diffuse == lighting::Float3{}));
         CHECK(triangle.emission_vertex_colour);
+
+        // Each corner.
         for (unsigned i = 0; i < 3; ++i) {
             const auto& p = triangle.vertices[i];
+
             CHECK(p[2] == 5);
             max_x = std::max(max_x, p[0]);
             max_y = std::max(max_y, p[1]);
             const auto& e = triangle.emission_colours[i];
+
             CHECK(std::abs(e[0] - 1) < 1e-5f);
             CHECK(std::abs(e[1] - 128.0f / 255 * .5f) < 1e-5f);
             CHECK(std::abs(e[2] - 64.0f / 255 * .25f) < 1e-5f);
         }
     }
+
     CHECK(max_x == 24 && max_y == 41);
     // The PAL overlay keeps the same record at its own address.
     Bytes pal_overlay;
+
     section(pal_overlay, lighting::kGasparLiquidPal, record);
     section(pal_overlay, 0x200000, colours);
     section(pal_overlay, 0x210000, order);
@@ -183,33 +232,44 @@ int main() {
         lighting::gaspar_liquid_triangles(pal_overlay, index, core, lighting::kGasparLiquidPal);
     CHECK(pal.size() == 98);
     auto animated_core = core;
+
     animated_core.resize(9216);  // second texture is black
     auto animated_index = index;
+
+    // Change the index entries of frames 52 to 59.
     for (unsigned frame = 52; frame < 60; ++frame) {
         put(animated_index, 0x104 + frame * 16, 5120u);
     }
+
     const auto animated = lighting::gaspar_liquid_triangles(overlay, animated_index, animated_core);
     const float half_linear_white = 1.055f * std::pow(.5f, 1 / 2.4f) - .055f;
+
     CHECK(std::abs(animated[0].emission_colours[0][0] - half_linear_white) < 1e-5f);
     const auto rejects = [&](const Bytes& o, const Bytes& c) {
         bool rejected = false;
+
+        // A bad liquid must throw.
         try {
             (void)lighting::gaspar_liquid_triangles(o, index, c);
         } catch (const std::exception&) {
             rejected = true;
         }
+
         CHECK(rejected);
     };
     rejects(overlay, {});  // truncated palette/texture data
     auto ambiguous = overlay;
+
     section(ambiguous, 0x220000, order);
     rejects(ambiguous, core);
     auto invalid = overlay;
+
     invalid.resize(invalid.size() - 1);
     rejects(invalid, core);
     // Runtime identity checks hash raw sources but never analyze them. The
     // emitted triangles exist only in the bake scene and never in draw lists.
     namespace fs = std::filesystem;
+
     const auto root =
         fs::temp_directory_path()
         / ("openrac-liquid-"
@@ -228,6 +288,7 @@ int main() {
           "bake_inputs":{"liquid":"rac1-ntsc-gaspar-v1"}})";
     }
     scene::LevelData level;
+
     level.dir = root;
     level.level = 9;
     level.light_sets.resize(256);
@@ -239,13 +300,16 @@ int main() {
     level.vertices[2].position[1] = 1;
     level.indices = {0, 1, 2};
     scene::Model model;
+
     model.primitives.push_back({0, 3, 0, -1});
     level.models.push_back(model);
     scene::Instance instance;
+
     instance.matrix = renderer::identity();
     level.instances[std::size_t(scene::Layer::Terrain)].push_back(instance);
     const auto baked = lighting::export_probe_scene(level, 0, {});
     const auto identity = lighting::export_probe_scene(level, 0, {}, false);
+
     CHECK(baked.automatic_liquid_triangles == 98 && baked.scene.triangles.size() == 99);
     CHECK(identity.automatic_liquid_triangles == 0 && identity.scene.triangles.size() == 1);
     CHECK(baked.scene_hash == identity.scene_hash);
@@ -253,14 +317,18 @@ int main() {
     write("core_data.bin", {0});  // fingerprinting succeeds without decoding this invalid source
     CHECK(lighting::export_probe_scene(level, 0, {}, false).scene_hash != identity.scene_hash);
     bool invalid_source = false;
+
+    // A bad export must throw.
     try {
         (void)lighting::export_probe_scene(level, 0, {});
     } catch (const std::exception&) {
         invalid_source = true;
     }
+
     CHECK(invalid_source);
     // Old prepared emission surfaces take precedence, without a second emitter.
     renderer::Rgba8Image white;
+
     white.width = 1;
     white.height = 1;
     white.pixels = {255, 255, 255, 255};
@@ -269,11 +337,15 @@ int main() {
     level.materials[0].image = 0;
     level.bake_surfaces.push_back(instance);
     CHECK(lighting::export_probe_scene(level, 0, {}).automatic_liquid_triangles == 0);
+
+    // Remove each input.
     for (const auto* name : {"overlay.bin", "core_index.bin", "core_data.bin"}) {
         fs::remove(root / "bake-inputs" / name);
     }
+
     fs::remove(root / "bake-inputs");
     fs::remove(root / "manifest.json");
     fs::remove(root);
+
     return test::result();
 }

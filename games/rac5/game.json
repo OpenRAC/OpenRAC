@@ -54,6 +54,49 @@
         "host": "Python 3.12 for the tools, on any system; no qualified compiler yet",
         "readme": "games/rac5/decomp/README.md"
       }
+    },
+    "pal": {
+      "dir": "games/rac5/decomp",
+      "region": "PAL (Europe)",
+      "serial": "SCES_550.19",
+      "disc": {
+        "file": "SCES_550.19.iso",
+        "version": "1.00",
+        "video": "PAL",
+        "size": 1982988288,
+        "sha1": "da06cadf3c022d146d113c797311a435a941655b",
+        "sha256": "d8826c4aef806d0a337c0b2fbcbf01e75efda2e410a07534200509bceda16131",
+        "files": 182,
+        "contents": "e6029056f4c7c6b15785dcd8139c573067dd9640bfe6570b3a10f2136ea83c2a"
+      },
+      "boot": {
+        "file": "SCES_550.19",
+        "size": 856888,
+        "sha1": "8c4b1833334f7b307e2d9fed51cc63a6d7190b77",
+        "sha256": "2b33e2d66e144ceb63fd8348ba85f560abace4449c3109ee54719c9e3e462c1f"
+      },
+      "target": "The European release's boot executable SCES_550.19 and its frontend and 20 level modules (SNR2 .REL), tracked against the NTSC-U build by the decomp's tools/version_check.py; there is no PAL build or match count yet.",
+      "inputs": [
+        {
+          "from": "disc",
+          "path": "games/rac5/decomp/baserom/SCES_550.19.iso"
+        }
+      ],
+      "setup": "in games/rac5/decomp: python3 tools/disc.py verify baserom/SCES_550.19.iso, then python3 -m unittest discover -s tests and python3 tools/check_repository.py (its README)",
+      "source": {
+        "shared": "decomp",
+        "name": "rac5-sm-decomp",
+        "repo": "https://github.com/OpenRAC/rac5-sm-decomp",
+        "branch": "master",
+        "license": "GPL-3.0",
+        "commit": "6da0c82366fc42c4ed3205539af23e570e09add1",
+        "date": "2026-11-08",
+        "imported": "2026-11-08"
+      },
+      "build": {
+        "host": "Python 3.12 for the tools, on any system; no qualified compiler yet",
+        "readme": "games/rac5/decomp/README.md"
+      }
     }
   }
 }

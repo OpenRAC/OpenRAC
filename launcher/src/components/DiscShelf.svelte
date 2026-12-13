@@ -32,6 +32,7 @@
   import { ACCENTS, themeStyle } from "$lib/themes";
 
   import Disc from "./Disc.svelte";
+  import DiscGarland from "./DiscGarland.svelte";
   import DiscLaunch from "./DiscLaunch.svelte";
   import Icon from "./Icon.svelte";
   import Menu from "./Menu.svelte";
@@ -616,6 +617,7 @@
                   idle={Math.abs(i - at) <= 2}
                 />
               </span>
+              {#if i === at && app.config?.christmasTheme}<DiscGarland still={reduced} />{/if}
             </span>
           </button>
         {/each}
@@ -871,6 +873,8 @@
   }
 
   .roll {
+    /* The Christmas lights' canvas lies in it (DiscGarland.svelte). */
+    position: relative;
     display: block;
     width: 100%;
     height: 100%;

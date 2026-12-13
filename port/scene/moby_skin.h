@@ -3,10 +3,11 @@
 //
 // Skins: a moby of the level drawn as another model (from another level or game) while the game
 // runs its own class's logic. The editor's pack writes them beside the level's placements
-// (OpenRAC Editor's openrac/tools/skins.py): skins.json names each moby by its spawn id, the model (a skinned .glb with its
-// own animations, read as a prop's is: load_model and load_prop_rig), the scale its own is
-// multiplied by, and which of the model's animations plays for each of the class's sequences.
-// Only what is drawn changes: the game, its collision and its logic never see a skin.
+// (OpenRAC Editor's openrac/tools/skins.py): skins.json names each moby by its spawn id, the model
+// (a skinned .glb with its own animations, read as a prop's is: load_model and load_prop_rig), the
+// scale its own is multiplied by, and which of the model's animations plays for each of the
+// class's sequences. Only what is drawn changes: the game, its collision and its logic never see a
+// skin.
 
 #pragma once
 
@@ -21,27 +22,34 @@
 
 namespace openrac::scene {
 
+// One moby's skin: the model drawn in its place and how it is animated.
 struct MobySkin {
     std::uint32_t model = 0;  // in the level's models
+    // The model's skeleton and animations.
     PropRig rig;
+    // What the model's own scale is multiplied by.
     float scale = 1.0f;
     // The rig's animation for each of the class's sequences; -1 (or none): the same number when
     // the rig has it, else its first.
     std::vector<int> animations;
 };
 
+// A level's skins and the clocks of the mobys drawn with them.
 struct MobySkins {
+    // Each skinned moby's skin, by its spawn id.
     std::unordered_map<int, MobySkin> by_spawn_id;
 
     // How long each drawn moby has been in its sequence, by its address: the skin's animation
     // plays from the start when the class's sequence changes.
     struct Clock {
-        int sequence = -1;
-        std::uint32_t ticks = 0;
+        int sequence = -1;        // The class's sequence the clock is timing, -1 before the first.
+        std::uint32_t ticks = 0;  // Ticks since that sequence began.
     };
 
+    // Each drawn moby's clock, by its address.
     std::unordered_map<std::uint32_t, Clock> clocks;
 
+    // Returns true when the level has no skins.
     bool empty() const { return by_spawn_id.empty(); }
 };
 

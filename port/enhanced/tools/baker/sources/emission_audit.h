@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Read-only emission inventory over decoded terrain, ties and shrubs; brightness never creates emitters.
+
 #pragma once
 #include <cstddef>
 #include <filesystem>

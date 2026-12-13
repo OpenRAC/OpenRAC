@@ -227,7 +227,7 @@ int texel_bytes(VkFormat f) {
         {VK_FORMAT_R32G32B32A32_SFLOAT, 16},
     }};
 
-    const auto* found = std::find_if(kSizes.begin(), kSizes.end(), [f](const auto& size) {
+    const auto found = std::find_if(kSizes.begin(), kSizes.end(), [f](const auto& size) {
         return size.first == f;
     });
 

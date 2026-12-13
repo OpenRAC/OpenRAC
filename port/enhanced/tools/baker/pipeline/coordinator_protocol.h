@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Bounded JSON-lines framing and escaped strings for native/Python bake coordination.
+
 #pragma once
 
 #include <cstdint>

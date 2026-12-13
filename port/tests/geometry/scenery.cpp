@@ -25,14 +25,18 @@ namespace ps2 = openrac::ps2;
 
 namespace {
 
+// A colour as red, green, blue and alpha bytes.
 using Rgba = std::array<u8, 4>;
 
+// Returns the bits of `x` as the PS2 holds the float.
 u32 fb(f32 x) {
     return ps2::bits(x);
 }
 
+// Returns whether `f` throws an AssetError.
 template <typename F>
 bool throws(F&& f) {
+    // Only an AssetError counts; anything else fails the test.
     try {
         f();
     } catch (const AssetError&) {
@@ -44,6 +48,7 @@ bool throws(F&& f) {
 
 // ---- tie lighting ----
 
+// Returns a tie class of unit scale whose first normals are `normals`, the rest of its 64 zero.
 TieClass class_with_normals(std::initializer_list<std::array<s16, 4>> normals) {
     TieClass c;
 
@@ -51,6 +56,7 @@ TieClass class_with_normals(std::initializer_list<std::array<s16, 4>> normals) {
     c.normals.assign(64, {0, 0, 0, 0});
     std::size_t i = 0;
 
+    // From slot 0 up.
     for (const auto& n : normals) {
         c.normals[i++] = n;
     }
@@ -58,6 +64,8 @@ TieClass class_with_normals(std::initializer_list<std::array<s16, 4>> normals) {
     return c;
 }
 
+// Returns a tie instance with matrix `m`, light set selection `select` and every vertex's ambient
+// colour `ambient`.
 TieInstance tie_instance(const std::array<std::array<f32, 4>, 4>& m, s32 select, u16 ambient) {
     TieInstance inst{};
 
@@ -68,6 +76,7 @@ TieInstance tie_instance(const std::array<std::array<f32, 4>, 4>& m, s32 select,
     return inst;
 }
 
+// An unrotated, unscaled instance at (5, 6, 7).
 constexpr std::array<std::array<f32, 4>, 4> kAtFiveSixSeven = {{
     {1, 0, 0, 0},
     {0, 1, 0, 0},
@@ -75,6 +84,7 @@ constexpr std::array<std::array<f32, 4>, 4> kAtFiveSixSeven = {{
     {5, 6, 7, 0.01f},
 }};
 
+// Returns a light bank whose set 2 holds two directional lights, A and B.
 LightBank sun_bank() {
     LightBank bank;
 
@@ -86,8 +96,11 @@ LightBank sun_bank() {
     return bank;
 }
 
+// An ambient colour of 5, 6 and 7 in five-bit channels.
 constexpr u16 kAmbient = 0x8000 | 5 | 6 << 5 | 7 << 10;  // (40, 48, 56), alpha set
 
+// Checks the lit colours of three normals under set 2 at the identity matrix, with and without
+// the ambient's alpha bit.
 void tie_identity_instance() {
     // Slot 0 faces up, slot 1 faces -X, slot 2 faces +X.
     const TieClass c = class_with_normals({{0, 0, 32767, 0}, {-32767, 0, 0, 0}, {32767, 0, 0, 0}});
@@ -102,6 +115,7 @@ void tie_identity_instance() {
     CHECK((no_alpha[3] == Rgba{40, 48, 56, 0}));
 }
 
+// Checks that a full ambient plus light clamps at 243.
 void tie_clamp_is_243() {
     const TieClass c = class_with_normals({{0, 0, 32767, 0}});
 
@@ -111,6 +125,7 @@ void tie_clamp_is_243() {
     CHECK((lit[0] == Rgba{243, 243, 243, 0x80}));
 }
 
+// Checks that the instance's rotation turns the normals and its scale does not brighten them.
 void tie_rotation_not_scale() {
     // Class +X rotated onto world +Z with scale 3.
     const TieClass c = class_with_normals({{32767, 0, 0, 0}});
@@ -128,6 +143,7 @@ void tie_rotation_not_scale() {
     CHECK((regs.back == std::array<u32, 3>{0, fb(-0.5f), 0}));
 }
 
+// Checks a blend of two light sets and a selection of a set the bank does not have.
 void tie_blended_and_unused_sets() {
     const TieClass c = class_with_normals({{0, 0, 32767, 0}});
 
@@ -140,6 +156,7 @@ void tie_blended_and_unused_sets() {
     CHECK((unused[0] == Rgba{40, 48, 56, 0x80}));
 }
 
+// Checks the point lights in range of the instance, one out of range, and none selected.
 void tie_point_lights() {
     TieClass c = class_with_normals({{0, 0, 32767, 0}});
 
@@ -178,9 +195,46 @@ void test_tie_point_lights_need_a_bank() {
 
 // ---- the sky ----
 
+// Copies `v` into `b` at byte `at`.
 template <typename T>
 void put(std::vector<u8>& b, std::size_t at, const T& v) {
     std::memcpy(b.data() + at, &v, sizeof(T));
+}
+
+// One shell to write.
+struct ShellSpec {
+    std::size_t at;                          // The shell's header offset.
+    s32 flags;                               // Its flags; non-zero is gouraud.
+    std::size_t data;                        // Its cluster's data offset.
+    std::array<u32, 3> attrs;                // Each vertex's ST or colour word.
+    std::array<std::array<u8, 4>, 2> faces;  // Its two triangles.
+};
+
+// Writes shell `s` into `b`: one cluster of the three vertices `verts` and two triangles.
+void put_sky_shell(std::vector<u8>& b, const ShellSpec& s, const std::array<SkyVertex, 3>& verts) {
+    put<s32>(b, s.at, 1);
+    put<s32>(b, s.at + 4, s.flags);
+    SkyClusterHeader ch;
+
+    ch.bsphere = {0, 0, 0, 100};
+    ch.data = static_cast<s32>(s.data);
+    ch.vertex_count = 3;
+    ch.tri_count = 2;
+    ch.st_offset = 0x18;
+    ch.tri_offset = 0x24;
+    ch.data_size = 0x30;
+    put(b, s.at + 0x10, ch);
+
+    // The vertices, then their attribute words.
+    for (std::size_t i = 0; i < 3; ++i) {
+        put(b, s.data + 8 * i, verts[i]);
+        put(b, s.data + 0x18 + 4 * i, s.attrs[i]);
+    }
+
+    // The triangles after the attributes.
+    for (std::size_t i = 0; i < 2; ++i) {
+        put(b, s.data + 0x24 + 4 * i, s.faces[i]);
+    }
 }
 
 // One 2x2 texture, a textured shell and a gouraud shell of one cluster each.
@@ -210,14 +264,6 @@ std::vector<u8> sky_block(s32 textured_flags) {
     const std::array<SkyVertex, 3> verts =
         {SkyVertex{100, 0, 0, 0x80}, SkyVertex{0, 100, 0, 0x40}, SkyVertex{0, 0, 100, 0}};
 
-    struct ShellSpec {
-        std::size_t at;
-        s32 flags;
-        std::size_t data;
-        std::array<u32, 3> attrs;
-        std::array<std::array<u8, 4>, 2> faces;
-    };
-
     const std::array<ShellSpec, 2> shells = {
         ShellSpec{
             0x100,
@@ -235,33 +281,15 @@ std::vector<u8> sky_block(s32 textured_flags) {
         },
     };
 
+    // Each shell: one cluster of three vertices and two triangles.
     for (const ShellSpec& s : shells) {
-        put<s32>(b, s.at, 1);
-        put<s32>(b, s.at + 4, s.flags);
-        SkyClusterHeader ch;
-
-        ch.bsphere = {0, 0, 0, 100};
-        ch.data = static_cast<s32>(s.data);
-        ch.vertex_count = 3;
-        ch.tri_count = 2;
-        ch.st_offset = 0x18;
-        ch.tri_offset = 0x24;
-        ch.data_size = 0x30;
-        put(b, s.at + 0x10, ch);
-
-        for (std::size_t i = 0; i < 3; ++i) {
-            put(b, s.data + 8 * i, verts[i]);
-            put(b, s.data + 0x18 + 4 * i, s.attrs[i]);
-        }
-
-        for (std::size_t i = 0; i < 2; ++i) {
-            put(b, s.data + 0x24 + 4 * i, s.faces[i]);
-        }
+        put_sky_shell(b, s, verts);
     }
 
     return b;
 }
 
+// Checks the textured and gouraud shells' vertices, colours and triangles.
 void sky_shells() {
     const auto b = sky_block(0);
     const Sky sky = parse_sky(b);
@@ -294,12 +322,14 @@ void sky_shells() {
     CHECK(sky_gs_vertices(two.shells[0], two.shells[0].clusters[0])[0].texture == 0xff);
 }
 
+// Checks that the sky's texture is decoded through its palette.
 void sky_textures() {
     const auto b = sky_block(0);
     const auto t = decode_sky_textures(b, parse_sky(b));
 
     CHECK(t.size() == 1);
 
+    // The pixels are compared only when the one texture is there.
     if (t.size() == 1) {
         CHECK(t[0].key() == "sky/00_2x2");
         CHECK(
@@ -309,6 +339,8 @@ void sky_textures() {
     }
 }
 
+// Checks that a face index out of range, a missing texture, a cut face array and a shell count
+// past the block are refused.
 void sky_rejects() {
     auto b = sky_block(0);
 
@@ -357,6 +389,8 @@ void test_sky_counts_out_of_range_are_refused() {
 void test_a_sky_cluster_outside_its_data_is_refused() {
     const std::size_t ch = 0x110;
 
+    // Returns whether a block with `value` at byte `at` of the cluster header is refused; called
+    // for each case below.
     auto refused = [&](std::size_t at, auto value) {
         auto b = sky_block(0);
         put(b, ch + at, value);
@@ -372,11 +406,13 @@ void test_a_sky_cluster_outside_its_data_is_refused() {
 
 // ---- moby classes ----
 
+// Returns whether `a` and `b` agree to within float rounding in each axis.
 bool close3(const std::array<f32, 3>& a, const std::array<f32, 3>& b) {
     return std::abs(a[0] - b[0]) < 1e-6f && std::abs(a[1] - b[1]) < 1e-6f
            && std::abs(a[2] - b[2]) < 1e-6f;
 }
 
+// Checks normals decoded from their two spherical angles.
 void moby_normals() {
     CHECK(close3(spherical_normal(0, 0), {1, 0, 0}));
     CHECK(close3(spherical_normal(64, 0), {0, 1, 0}));
@@ -391,17 +427,20 @@ void moby_normals() {
     CHECK(std::abs(n[0] * n[0] + n[1] * n[1] + n[2] * n[2] - 1.0f) < 1e-6f);
 }
 
+// Checks the vertex cache's ids, read from the last records and the epilogue.
 void moby_vertex_cache() {
     // Ten vertices in the file and one epilogue record: records 7..10 carry
     // the ids of vertices 0..3, the epilogue's bytes 4.. the other six.
     std::vector<std::array<u8, 16>> recs(11);
 
+    // Records 7 to 10 carry an id in their first two bytes, with flag bits above it.
     for (std::size_t i = 7; i < 11; ++i) {
         const auto id = static_cast<u16>((0x100 + i) | 0xfe00);
 
         std::memcpy(recs[i].data(), &id, 2);
     }
 
+    // The epilogue carries six more ids from byte 4.
     for (std::size_t k = 0; k < 6; ++k) {
         const auto id = static_cast<u16>((0x1f0 + k) | 0x200);
 
@@ -417,6 +456,7 @@ void moby_vertex_cache() {
     CHECK(duplicate_cache_id(0xffff) == 0x1ff);
 }
 
+// Checks the VU0 skinning slots: stored joints, two- and three-way blends, and a single joint.
 void moby_slot_machine() {
     Vu0Slots s;
 
@@ -442,6 +482,8 @@ void moby_slot_machine() {
     CHECK(throws([&] { metal_skin({3, 4, 5, 2, 16, 32, 208, 0}); }));
 }
 
+// Returns a packet of `vertices` vertices with the given index bytes, secret indices and texture
+// switches, starting on texture 7.
 MobyPacket walk_packet(
     std::vector<u8> indices,
     std::vector<u8> secrets,
@@ -459,6 +501,7 @@ MobyPacket walk_packet(
     return p;
 }
 
+// Checks the triangles and textures walked out of an index stream, and a packet with no switch.
 void moby_index_stream() {
     // 0: texture 3 and secret vertex 2 (no kick); 0x83 no kick; 4 and 5 kick;
     // 0: texture 1 and secret 6; 0x81 no kick; 2 kicks; the trailer 1, 1, 1; 0 ends.
@@ -467,6 +510,9 @@ void moby_index_stream() {
     );
     std::vector<std::array<s64, 4>> abc;
 
+    abc.reserve(t.size());
+
+    // Each triangle as its corners and texture, to compare in one check.
     for (const MobyTriangle& tri : t) {
         abc.push_back({tri.a, tri.b, tri.c, tri.texture});
     }
@@ -498,12 +544,15 @@ void test_a_broken_index_stream_is_refused() {
 
 // The VIF unpack commands of a moby list: V2_16 (ST), V4_8 (indices), V4_32 (ad-gifs), and
 // formats in their place that the reader refuses.
+// NOLINTBEGIN(readability-identifier-naming): the VIF formats keep their names (8.1)
 constexpr u8 kV2_16 = 0x65;
 constexpr u8 kV2_8 = 0x66;
 constexpr u8 kV3_32 = 0x68;
 constexpr u8 kV4_32 = 0x6c;
 constexpr u8 kV4_16 = 0x6d;
 constexpr u8 kV4_8 = 0x6e;
+
+// NOLINTEND(readability-identifier-naming)
 
 // Appends one VIF unpack of `num` elements, `data` padded to a word.
 void unpack(ByteWriter& w, u8 cmd, u8 num, std::span<const u8> data) {
@@ -517,7 +566,7 @@ std::vector<u8> zeros_for(u8 cmd, u8 num) {
     const u32 vn = (cmd >> 2) & 3;
     const u32 vl = cmd & 3;
 
-    return std::vector<u8>(((32u >> vl) * (vn + 1) / 8) * num);
+    return std::vector<u8>(std::size_t{(32u >> vl) * (vn + 1) / 8} * num);
 }
 
 // Appends an index unpack: the four header bytes (byte 2 the first secret index), then `stream`.
@@ -638,7 +687,7 @@ void vertex_table(ByteWriter& w, const VertexTableSpec& spec, MobyPacketEntry& e
 
     w.resize(at + 0x30);
     vertex_records(w, spec);
-    w.put_bytes(std::vector<u8>((tvc * 4 + 15) / 16 * 16, 0x80));
+    w.put_bytes(std::vector<u8>((std::size_t{tvc} * 4 + 15) / 16 * 16, 0x80));
     e.vertex_offset = static_cast<u32>(at);
     e.vertex_data_size = static_cast<u8>((w.size() - at) / 16);
     e.positions_qwc = static_cast<u8>((tvc * 6 + 15) / 16);
@@ -724,6 +773,8 @@ MobyBlob moby_blob(const std::vector<u8>& a_list, const std::vector<u8>& metal_l
 // The triangles of a packet as (a, b, c, texture).
 std::vector<std::array<s64, 4>> abc_of(const MobyPacket& p) {
     std::vector<std::array<s64, 4>> abc;
+
+    abc.reserve(p.triangles.size());
 
     // Keep each triangle's corners and texture.
     for (const MobyTriangle& tri : p.triangles) {
@@ -819,9 +870,11 @@ void test_a_metal_packet_reads_the_metal_table() {
 // A list without its unpacks, or with an ST, index or ad-gif unpack in the wrong format, is
 // refused; so is an ST array shorter than the vertices.
 void test_a_packet_list_in_the_wrong_shape_is_refused() {
+    // Returns whether a blob of the lists `a` and `metal` is refused; called for each case below.
     auto refused = [](const std::vector<u8>& a, const std::vector<u8>& metal) {
         return throws([&] { parse_moby_class(moby_blob(a, metal).bytes); });
     };
+    // Returns a list of the unpacks `unpacks` (command, count), all zero; called for each case.
     auto codes = [](std::initializer_list<std::pair<u8, u8>> unpacks) {
         ByteWriter w;
 
@@ -860,6 +913,8 @@ void test_a_packet_list_in_the_wrong_shape_is_refused() {
 void test_a_packet_table_that_disagrees_is_refused() {
     const MobyBlob good = moby_blob(list_a(), list_metal());
 
+    // Returns whether the good blob with `value` written at byte `at` is refused; called for each
+    // case below.
     auto refused = [&](std::size_t at, auto value) {
         std::vector<u8> b = good.bytes;
         std::memcpy(b.data() + at, &value, sizeof(value));
@@ -888,6 +943,7 @@ void test_a_packet_table_that_disagrees_is_refused() {
 
 }  // namespace
 
+// Runs the tie lighting, sky and moby class checks.
 int main() {
     tie_identity_instance();
     tie_clamp_is_243();

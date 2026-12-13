@@ -1,0 +1,102 @@
+# A build of the launcher for Windows: the games and their copy, the NSIS and MSI installers
+# around them. By hand, or for a dev or stable release (.crow/README.md), which upload it to a
+# draft release on GitHub.
+#
+# It runs in a throwaway Windows VM (the agent's hyperv backend). The tools come from pixi
+# (pixi.toml, at pixi.lock's versions), Visual Studio's compiler and the Windows SDK from
+# Microsoft when missing (README.md, Windows). Steps run in Git for Windows' bash. Crow runs no
+# cache steps in a VM, so the compiler cache comes from a ccache server (CCACHE_REMOTE).
+labels:
+  platform: windows/amd64
+  backend: hyperv
+
+when:
+  - event: manual
+    evaluate: '(DEV_RELEASE ?? "false") != "true" && (SDK_RELEASE ?? "false") != "true" && ((ONLY ?? "") == "" || CI_WORKFLOW_NAME in split(ONLY, ",") || CI_WORKFLOW_NAME + "/" + (SYSTEM ?? "") + (PART ?? "") in split(ONLY, ","))'
+  # A dev release (.crow/dev-release.yaml): signed and uploaded, for release-publish.
+  - event: push
+    branch: release/dev
+
+variables:
+  STABLE_VERSION:
+    description: 'A stable release X.Y.Z of the last dev release (stable-release.yaml); empty for a dev build'
+    default: ''
+  SIGN:
+    description: Sign with the updater key (secrets tauri_signing_private_key and its _password)
+    options: ['false', 'true']
+    default: 'false'
+  UPLOAD:
+    description: Upload the installers to a draft release on GitHub (secrets github_app_id, github_app_key)
+    options: ['false', 'true']
+    default: 'false'
+  CCACHE_REMOTE:
+    description: ccache server; GATEWAY is the machine that runs the VM (empty for none)
+    default: http://GATEWAY:8780/cc
+
+# The clone takes only OpenRAC, without Git LFS (unused here; agents may lack it). The decomps
+# come in the sources command, shallow and with LF endings.
+clone:
+  - name: clone
+    image: codefloe.com/crow-plugins/clone:1.2.3
+    settings:
+      recursive: false
+      lfs: false
+
+steps:
+  - name: game
+    image: bash
+    when:
+      - evaluate: '(STABLE_VERSION ?? "") == ""'
+    environment:
+      CCACHE_REMOTE_STORAGE: "${CCACHE_REMOTE}"
+    commands: &game
+      - bash .crow/scripts/dev-build.sh setup windows
+      - bash .crow/scripts/dev-build.sh version windows
+      - bash .crow/scripts/dev-build.sh sources windows
+      - bash .crow/scripts/dev-build.sh game windows
+
+  # A stable release reads the dev release's tag on Forgejo and its games on GitHub
+  # (dev-build.sh, stable_source and stable_games).
+  - name: game-stable
+    image: bash
+    when:
+      - evaluate: '(STABLE_VERSION ?? "") != ""'
+    environment:
+      FORGEJO_REPO_TOKEN:
+        from_secret: forgejo_repo_token
+      GITHUB_APP_ID:
+        from_secret: github_app_id
+      GITHUB_APP_KEY:
+        from_secret: github_app_key
+    commands: *game
+
+  - name: installer
+    image: bash
+    when:
+      - evaluate: 'SIGN != "true" && CI_COMMIT_BRANCH != "release/dev" && (STABLE_VERSION ?? "") == ""'
+    commands:
+      - bash .crow/scripts/dev-build.sh installer windows
+
+  - name: installer-signed
+    image: bash
+    when:
+      - evaluate: 'SIGN == "true" || CI_COMMIT_BRANCH == "release/dev" || (STABLE_VERSION ?? "") != ""'
+    environment:
+      TAURI_SIGNING_PRIVATE_KEY_RAW:
+        from_secret: tauri_signing_private_key
+      # The updater key has no password; Tauri still wants the variable set.
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+    commands:
+      - bash .crow/scripts/dev-build.sh installer windows
+
+  - name: upload
+    when:
+      - evaluate: 'UPLOAD == "true" || CI_COMMIT_BRANCH == "release/dev" || (STABLE_VERSION ?? "") != ""'
+    image: bash
+    environment:
+      GITHUB_APP_ID:
+        from_secret: github_app_id
+      GITHUB_APP_KEY:
+        from_secret: github_app_key
+    commands:
+      - bash .crow/scripts/dev-build.sh upload windows

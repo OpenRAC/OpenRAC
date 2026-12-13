@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Declarative water source decoding from retained sectioned images and per-level bake profiles.
+
 #pragma once
 
 #include <filesystem>

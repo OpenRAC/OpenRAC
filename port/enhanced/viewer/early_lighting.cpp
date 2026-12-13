@@ -1,4 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+//
+// The early lighting pass (early_lighting.h): its compute pass, the cloud noise, and its shader
+// bindings.
+
 #include "enhanced/viewer/early_lighting.h"
 
 #include <cmath>
@@ -34,7 +39,8 @@ unsigned make_cloud_noise() {
             return static_cast<float>((hash ^ (hash >> 13)) & 255u) / 255.f;
         };
         const int span = kCloudNoiseSize / cells;
-        const unsigned a = x / span, b = y / span;
+        const unsigned a = x / span;
+        const unsigned b = y / span;
         float u = static_cast<float>(x % span) / static_cast<float>(span);
         float v = static_cast<float>(y % span) / static_cast<float>(span);
         u = u * u * (3.f - 2.f * u);
@@ -45,9 +51,13 @@ unsigned make_cloud_noise() {
             v
         );
     };
-    std::array<std::uint8_t, kCloudNoiseSize * kCloudNoiseSize * 4> pixels{};
+    std::array<std::uint8_t, std::size_t{kCloudNoiseSize} * kCloudNoiseSize * 4> pixels{};
+
+    // Fill the cloud noise texture, each channel its own noise.
     for (int y = 0; y < kCloudNoiseSize; ++y) {
+        // One texel at a time.
         for (int x = 0; x < kCloudNoiseSize; ++x) {
+            // Two octaves per channel, at 8 and 16 cells.
             for (unsigned channel = 0; channel < 4; ++channel) {
                 const float value =
                     .75f * noise(x, y, 8, channel) + .25f * noise(x, y, 16, channel + 4);
@@ -56,7 +66,9 @@ unsigned make_cloud_noise() {
             }
         }
     }
+
     unsigned texture = 0;
+
     glGenTextures(1, &texture);
     glBindTexture(GL_TEXTURE_2D, texture);
     glTexImage2D(
@@ -74,12 +86,15 @@ unsigned make_cloud_noise() {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+
     return texture;
 }
 }  // namespace
 
 void EarlyLighting::bind_cloud_noise(const renderer::Shader& shader, bool enabled) const {
     const auto uniform = shader.uniform("cloud_noise_texture");
+
+    // Programs without cloud noise need no binding.
     if (uniform < 0) {
         return;
     }
@@ -98,6 +113,7 @@ bool EarlyLighting::supported() {
 }
 
 void EarlyLighting::prepare_cloud_noise(const renderer::FrameInput& input) {
+    // The noise texture is made once, and only when cloud shadows are on.
     if (m_cloud_noise || input.cloud_shadows.effective_strength() <= 0.f) {
         return;
     }
@@ -107,36 +123,30 @@ void EarlyLighting::prepare_cloud_noise(const renderer::FrameInput& input) {
     glActiveTexture(GL_TEXTURE0);
 }
 
-bool EarlyLighting::render(
-    unsigned depth,
-    const renderer::FrameInput& input,
-    const renderer::RenderTarget& target,
-    const std::function<void(const renderer::Shader&)>& bind_lighting,
-    std::string& error
-) {
-    m_ready = false;
-    const int width = target.width, height = target.height;
-    if (m_failed || !supported() || !depth || width < 2 || height < 2
-        || input.camera.projection[11] != -1.0f || input.camera.projection[0] == 0
-        || input.camera.projection[5] == 0) {
-        return false;
-    }
-    const bool normal =
-        input.early_lighting_quality == renderer::EarlyLightingQuality::Normal
-        && renderer::render_opt::enabled(renderer::render_opt::Opt::EarlyLightingQuarter);
-    const int s = normal ? 4 : 2;
-    const std::size_t cells = std::size_t((width + s - 1) / s) * ((height + s - 1) / s);
-    const bool cloud_guides = input.cloud_shadows.effective_strength() > 0.f;
-    const bool extra_guides = cloud_guides || input.space_shadows;
-    const std::size_t guide_words = cells * (extra_guides ? 3 : 2);
+namespace {
+// Returns whether a texture buffer of `words` texels fits the device's limit.
+bool fits_texture_buffer(std::size_t words) {
     GLint limit = 0;
+
     glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &limit);
-    if (guide_words > std::size_t(limit)) {
-        return false;
-    }
-    // Shadow filtering Fast: four-tap shadows, one cascade at a time.
-    const bool fast = input.shadow_filter == renderer::ShadowFilter::Fast;
+
+    return words <= std::size_t(limit);
+}
+}  // namespace
+
+struct EarlyLighting::CacheLayout {
+    int width;                // Target width in pixels.
+    int height;               // Target height in pixels.
+    int scale;                // Pixels a side of one cell.
+    std::size_t cells;        // Cells of the lighting buffer.
+    std::size_t guide_words;  // Words of the guide buffer.
+    bool extra_guides;        // True when the guides carry cloud or fill shadows.
+};
+
+renderer::Shader* EarlyLighting::compute_variant(bool fast, int s, std::string& error) {
     renderer::Shader& compute = m_compute[(fast ? 1 : 0) + (s == 4 ? 2 : 0)];
+
+    // Each variant is built on first use.
     if (!compute.id()) {
         const auto source = enhanced::recipe_sources::early_lighting(
             s,
@@ -144,42 +154,63 @@ bool EarlyLighting::render(
             renderer::render_opt::enabled(renderer::render_opt::Opt::EarlyProbeSetup),
             shader_sources::runtime_options()
         );
+
+        // A failed build turns the pass off for the session.
         if (!compute.build_compute(
                 fast ? "early GI and cascades (fast shadows)" : "early GI and cascades",
                 source,
                 error
             )) {
             m_failed = true;
-            return false;
+            return nullptr;
         }
     }
+
+    return &compute;
+}
+
+void EarlyLighting::size_buffers(const CacheLayout& layout) {
+    // The buffers and their texture views are made once.
     if (!m_buffers[0]) {
         glGenBuffers(2, m_buffers.data());
         glGenTextures(2, m_textures.data());
     }
+
+    // Size the lighting buffer and the guide buffer.
     for (unsigned i = 0; i < 2; ++i) {
         glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_buffers[i]);
-        if (width != m_width || height != m_height || s != m_scale
-            || (i == 1 && extra_guides != m_extra_guides)) {
+
+        // A buffer is sized again only when the size, the scale or the extra guides change.
+        if (layout.width != m_width || layout.height != m_height || layout.scale != m_scale
+            || (i == 1 && layout.extra_guides != m_extra_guides)) {
             glBufferData(
-                GL_SHADER_STORAGE_BUFFER, (i ? guide_words : cells) * 4, nullptr, GL_DYNAMIC_DRAW
+                GL_SHADER_STORAGE_BUFFER,
+                (i ? layout.guide_words : layout.cells) * 4,
+                nullptr,
+                GL_DYNAMIC_DRAW
             );
         }
+
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 9 + i, m_buffers[i]);
         glActiveTexture(GL_TEXTURE0 + 16 + i);
         glBindTexture(wgl::GL_TEXTURE_BUFFER, m_textures[i]);
         glTexBuffer(wgl::GL_TEXTURE_BUFFER, i ? wgl::GL_R32UI : GL_RGBA8, m_buffers[i]);
     }
-    m_width = width;
-    m_height = height;
-    m_scale = s;
-    m_cloud_guides = cloud_guides;
-    m_extra_guides = extra_guides;
-    prepare_cloud_noise(input);
-    compute.use();
-    bind_lighting(compute);
-    glUniform1i(compute.uniform("early_cloud_guides"), cloud_guides ? 1 : 0);
-    bind_cloud_noise(compute, cloud_guides);
+
+    m_width = layout.width;
+    m_height = layout.height;
+    m_scale = layout.scale;
+    m_extra_guides = layout.extra_guides;
+}
+
+void EarlyLighting::bind_inputs(
+    const renderer::Shader& compute,
+    unsigned depth,
+    const renderer::FrameInput& input,
+    const renderer::RenderTarget& target
+) const {
+    glUniform1i(compute.uniform("early_cloud_guides"), m_cloud_guides ? 1 : 0);
+    bind_cloud_noise(compute, m_cloud_guides);
     glBindTexture(GL_TEXTURE_2D, depth);
     glUniform1i(compute.uniform("early_depth"), 0);
     glUniform1i(compute.uniform("surface_normals"), 19);
@@ -191,27 +222,90 @@ bool EarlyLighting::render(
         compute.uniform("early_projection"), 1, GL_FALSE, input.camera.projection.data()
     );
     glUniformMatrix4fv(compute.uniform("early_view"), 1, GL_FALSE, input.camera.view.data());
+}
+
+bool EarlyLighting::dispatch(const CacheLayout& layout, std::string& error) const {
+    const int width = layout.width;
+    const int height = layout.height;
+    const int s = layout.scale;
+
     const std::array<enhanced::ComputeOutput, 2> outputs{
-        {{m_buffers[0], cells * 4, true}, {m_buffers[1], guide_words * 4, true}}
+        {{m_buffers[0], layout.cells * 4, true}, {m_buffers[1], layout.guide_words * 4, true}}
     };
+
     // Input capture follows lighting binding so probes, AO, tile masks and shadow maps match the dispatch.
-    if (!enhanced::run_compute_graph(
-            "early GI and cascades",
-            outputs,
-            [&] {
-                const stats::Scope pass("early GI and cascades", stats::kGpu);
-                glDispatchCompute(
-                    unsigned((width + 8 * s - 1) / (8 * s)),
-                    unsigned((height + 8 * s - 1) / (8 * s)),
-                    1
-                );
-            },
-            error,
-            enhanced::ComputeInputs::All,
-            enhanced::SampledInputExports::Continuation
-        )) {
+    return enhanced::run_compute_graph(
+        "early GI and cascades",
+        outputs,
+        [&] {
+            const stats::Scope pass("early GI and cascades", stats::kGpu);
+            glDispatchCompute(
+                unsigned((width + 8 * s - 1) / (8 * s)), unsigned((height + 8 * s - 1) / (8 * s)), 1
+            );
+        },
+        error,
+        enhanced::ComputeInputs::All,
+        enhanced::SampledInputExports::Continuation
+    );
+}
+
+bool EarlyLighting::render(
+    unsigned depth,
+    const renderer::FrameInput& input,
+    const renderer::RenderTarget& target,
+    const std::function<void(const renderer::Shader&)>& bind_lighting,
+    std::string& error
+) {
+    m_ready = false;
+    const int width = target.width;
+    const int height = target.height;
+
+    // The pass needs a perspective camera and a target of at least 2x2.
+    if (m_failed || !supported() || !depth || width < 2 || height < 2
+        || input.camera.projection[11] != -1.0f || input.camera.projection[0] == 0
+        || input.camera.projection[5] == 0) {
         return false;
     }
+
+    const bool normal =
+        input.early_lighting_quality == renderer::EarlyLightingQuality::Normal
+        && renderer::render_opt::enabled(renderer::render_opt::Opt::EarlyLightingQuarter);
+    const int s = normal ? 4 : 2;
+    const std::size_t cells = std::size_t((width + s - 1) / s) * ((height + s - 1) / s);
+    const bool cloud_guides = input.cloud_shadows.effective_strength() > 0.f;
+    const bool extra_guides = cloud_guides || input.shadow_cascades.fill > 0;
+    const std::size_t guide_words = cells * (extra_guides ? 3 : 2);
+
+    // The guide buffer must fit the device's texture buffer limit.
+    if (!fits_texture_buffer(guide_words)) {
+        return false;
+    }
+
+    // Shadow filtering Fast: four-tap shadows, one cascade at a time.
+    const bool fast = input.shadow_filter == renderer::ShadowFilter::Fast;
+
+    const renderer::Shader* const variant = compute_variant(fast, s, error);
+
+    // A failed build turns the pass off for the session.
+    if (variant == nullptr) {
+        return false;
+    }
+
+    const renderer::Shader& compute = *variant;
+    const CacheLayout layout{width, height, s, cells, guide_words, extra_guides};
+
+    size_buffers(layout);
+    m_cloud_guides = cloud_guides;
+    prepare_cloud_noise(input);
+    compute.use();
+    bind_lighting(compute);
+    bind_inputs(compute, depth, input, target);
+
+    // The pass fails when its graph cannot run.
+    if (!dispatch(layout, error)) {
+        return false;
+    }
+
     m_clip = renderer::multiply(input.camera.projection, input.camera.view);
     m_frame = input.frame;
     m_target = target.framebuffer;
@@ -219,6 +313,7 @@ bool EarlyLighting::render(
     glBindTexture(GL_TEXTURE_2D, 0);
     stats::gauge("early lighting bytes", double((cells + guide_words) * 4));
     stats::gauge("early lighting texels", double(cells));
+
     return true;
 }
 
@@ -229,10 +324,14 @@ void EarlyLighting::bind(
 ) const {
     bind_cloud_noise(shader, input.cloud_shadows.effective_strength() > 0.f);
     const bool active = matches(input, state);
+
     glUniform1i(shader.uniform("early_lighting_enabled"), active ? 1 : 0);
+
+    // An inactive pass binds nothing more.
     if (!active) {
         return;
     }
+
     glUniform2f(shader.uniform("early_extent"), float(m_width), float(m_height));
     glUniform1i(shader.uniform("early_scale"), m_scale);
     glUniform1i(shader.uniform("early_cloud_guides"), m_cloud_guides ? 1 : 0);
@@ -241,10 +340,13 @@ void EarlyLighting::bind(
     );
     glUniform1i(shader.uniform("early_values"), 16);
     glUniform1i(shader.uniform("early_guides"), 17);
+
+    // Bind both buffers' texture views, on units 16 and 17.
     for (unsigned i = 0; i < 2; ++i) {
         glActiveTexture(GL_TEXTURE0 + 16 + i);
         glBindTexture(wgl::GL_TEXTURE_BUFFER, state.early_lighting.views[i]);
     }
+
     glActiveTexture(GL_TEXTURE0);
 }
 
@@ -252,6 +354,7 @@ bool EarlyLighting::matches(
     const renderer::FrameInput& input, const renderer::RenderState& state
 ) const {
     GLint viewport[4]{};
+
     glGetIntegerv(GL_VIEWPORT, viewport);
     return state.early_lighting && state.early_lighting.buffers == m_buffers && m_ready
            && m_frame == input.frame && m_target == state.target.framebuffer && viewport[0] == 0
@@ -272,19 +375,27 @@ std::span<const unsigned> EarlyLighting::buffers(
 }
 
 void EarlyLighting::release() {
+    // Release every compute variant.
     for (auto& compute : m_compute) {
         compute.release();
     }
+
+    // Release the buffers.
     if (m_buffers[0]) {
         glDeleteBuffers(2, m_buffers.data());
     }
+
+    // Release the texture views.
     if (m_textures[0]) {
         glDeleteTextures(2, m_textures.data());
     }
+
+    // Release the noise.
     if (m_cloud_noise) {
         glDeleteTextures(1, &m_cloud_noise);
         m_cloud_noise = 0;
     }
+
     m_buffers = {};
     m_textures = {};
     m_width = m_height = 0;

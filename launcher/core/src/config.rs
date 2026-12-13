@@ -19,10 +19,6 @@ pub struct Config {
     /// Show what contributors use: builds, checks, toolchains, progress.
     /// Off, the launcher shows a player's three steps: set up from your disc, play, edit levels.
     pub developer: bool,
-    /// Up Your Arsenal (rac3) is still in development: its build, set-up and Play stay blocked
-    /// until a developer turns this on, after the launcher's three confirmations (Settings,
-    /// Developer). Default off.
-    pub rac3_dev: bool,
     /// The save editor shows every field of a save, raw bytes included (for debugging). Off, the
     /// player's safe set only.
     pub save_editor_advanced: bool,
@@ -69,6 +65,8 @@ pub struct Config {
     /// The picked game's own bar, gold and coal (palettes.json game_colors) instead of the
     /// launcher's, in the launcher and the game's menu. On by default; off, every game wears the gold.
     pub game_colors: bool,
+    /// The Christmas theme: gentle snow falling behind the launcher's pages. On by default.
+    pub christmas_theme: bool,
     /// The game writes a detailed log (OPENRAC_LOG=verbose): level loads, controller changes,
     /// what the port is missing. Off by default, so a log stays small.
     pub detailed_game_log: bool,
@@ -153,7 +151,6 @@ impl Default for Config {
             discs_dir: None,
             save_dir: None,
             developer: false,
-            rac3_dev: false,
             save_editor_advanced: false,
             incremental_builds: false,
             setup_complete: false,
@@ -166,6 +163,7 @@ impl Default for Config {
             discord_client_id: None,
             theme: "openrac".into(),
             game_colors: true,
+            christmas_theme: true,
             detailed_game_log: false,
             renderer: "vulkan".into(),
             safe_rendering: false,

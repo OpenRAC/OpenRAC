@@ -9,7 +9,7 @@
   import { app, jobs, openDevelop, type Page, pendingJobs, runningJob } from "$lib/app.svelte";
   import { supports } from "$lib/capabilities";
   import { DISCORD_URL, SITE_URL } from "$lib/links";
-  import { channelName, updateLabel } from "$lib/updates";
+  import { channelName, updateLabel, versionLabel } from "$lib/updates";
 
   import Icon, { type IconName } from "./Icon.svelte";
   import Logo from "./Logo.svelte";
@@ -147,24 +147,36 @@
   {#if setup}
     <div
       class="brand"
-      title={app.info?.version ? `OpenRAC Launcher ${app.info.version}` : undefined}
+      title={app.info?.version
+        ? `OpenRAC Launcher ${versionLabel(app.info.version, app.info.commit)}`
+        : undefined}
     >
-      <Logo height={34} />
-      <span class="brand-mark"><Logo mark height={37} label="" /></span>
-      {#if app.info?.version}<small class="ver">{app.info.version}</small>{/if}
+      <Logo height={34} hat={app.config?.christmasTheme} />
+      <span class="brand-mark"
+        ><Logo mark height={37} label="" hat={app.config?.christmasTheme} /></span
+      >
+      {#if app.info?.version}<small class="ver"
+          >{versionLabel(app.info.version, app.info.commit)}</small
+        >{/if}
     </div>
   {:else}
     <button
       class="brand"
       onclick={() => (app.page = "library")}
       aria-label="OpenRAC: your games"
-      title={app.info?.version ? `OpenRAC Launcher ${app.info.version}` : undefined}
+      title={app.info?.version
+        ? `OpenRAC Launcher ${versionLabel(app.info.version, app.info.commit)}`
+        : undefined}
     >
-      <Logo height={34} />
-      <span class="brand-mark"><Logo mark height={37} label="" /></span>
+      <Logo height={34} hat={app.config?.christmasTheme} />
+      <span class="brand-mark"
+        ><Logo mark height={37} label="" hat={app.config?.christmasTheme} /></span
+      >
       <!-- The launcher's version beside the logo, on every page (also in the tooltip, for a phone's
            width, which shows the mark alone). -->
-      {#if app.info?.version}<small class="ver">{app.info.version}</small>{/if}
+      {#if app.info?.version}<small class="ver"
+          >{versionLabel(app.info.version, app.info.commit)}</small
+        >{/if}
     </button>
   {/if}
 

@@ -314,6 +314,33 @@ class NewCTest(unittest.TestCase):
         self.assertEqual(cc.check_new_c("port/a.c", lines), [])
 
 
+class CommentedCodeTest(unittest.TestCase):
+    def test_code_shapes_count_and_prose_does_not(self):
+        for code in ["if (on) {", "}", "return it;", "case Id::Photo:", "f(a, b);", '{{"H"}, "Hide"},']:
+            self.assertTrue(cc.looks_like_code(code), code)
+        for prose in ["Sets the volume.", "the vertices that copy a cached one (2.8);", "A note: see f()."]:
+            self.assertFalse(cc.looks_like_code(prose), prose)
+
+    def test_commented_code_is_reported_outside_a_hidden_block(self):
+        text = "int a;\n// if (a) {\n//     f();\n// }\n"
+        found = cc.commented_code("port/a.cpp", text)
+        self.assertEqual([(f.line, f.rule) for f in found], [(2, "commented-code"), (3, "commented-code"), (4, "commented-code")])
+
+    def test_a_hidden_block_is_not_reported(self):
+        text = "// hidden: the stable patch ships without it; back on develop.\n// if (a) {\n//     f();\n// }\n// hidden end\n"
+        self.assertEqual(cc.commented_code("port/a.cpp", text), [])
+
+    def test_a_hidden_block_says_why_holds_comments_and_is_closed(self):
+        text = "// hidden:\n// f();\nint a;\n"
+        found = cc.commented_code("port/a.cpp", text)
+        self.assertEqual([(f.line, f.rule) for f in found], [(1, "hidden"), (3, "hidden"), (1, "hidden")])
+
+    def test_only_the_lines_asked_for_are_reported(self):
+        text = "// f();\n// g();\n"
+        found = cc.commented_code("port/a.cpp", text, lines={2}, gating=False)
+        self.assertEqual([(f.line, f.gating) for f in found], [(2, False)])
+
+
 @unittest.skipUnless(shutil.which("git"), "needs git")
 class RunTest(unittest.TestCase):
     """A whole run on a throwaway repository: old files keep their faults, new ones may not."""
@@ -384,6 +411,16 @@ class RunTest(unittest.TestCase):
         self.git("add", "-A")
         found = cc.check_prose_dashes(self.root, "HEAD")
         self.assertEqual([(f.path, f.line) for f in found], [("docs/old.md", 4), ("tools/new.py", 1)])
+
+    def test_commented_code_on_changed_lines_only(self):
+        self.write("port/old.cpp", LICENCE + "static int old_count;\n// f();\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "old comment")
+        self.write("port/old.cpp", LICENCE + "static int old_count;\n// f();\n// g();\n")
+        found = cc.changed_lines(self.root, "HEAD", ["port/old.cpp"])
+        self.assertEqual(found, {"port/old.cpp": {5}})
+        code = cc.commented_code("port/old.cpp", (self.root / "port/old.cpp").read_text(), found["port/old.cpp"])
+        self.assertEqual([f.line for f in code], [5])
 
     def test_changed_line_ranges_skips_pure_deletion_hunks(self):
         self.write("port/old.cpp", LICENCE)

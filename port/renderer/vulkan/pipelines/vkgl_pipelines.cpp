@@ -581,7 +581,7 @@ constexpr std::array<VertexFormats, 8> kVertexFormats = {
 
 VkFormat vertex_format(GLenum type, int size, bool normalized, bool integer) {
     const auto at = static_cast<std::size_t>(std::clamp(size, 1, 4) - 1);
-    const auto* row = std::ranges::find(kVertexFormats, type, &VertexFormats::type);
+    const auto row = std::ranges::find(kVertexFormats, type, &VertexFormats::type);
 
     // A type the backend does not read has no format.
     if (row == kVertexFormats.end()) {
