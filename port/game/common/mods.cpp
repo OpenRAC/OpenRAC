@@ -1552,6 +1552,7 @@ void fill_api(const Host& host) {
     g_api.service_provide = api_service_provide;
     g_api.service_find = api_service_find;
     g_api.play_card = api_play_card;
+    g_api.text_table = api_text_table;
     g_api_without_native_vulkan = g_api;
     g_api_without_native_vulkan.graphics = api_graphics_without_native_vulkan;
 }
@@ -1782,6 +1783,7 @@ const char* loaded_version(const char* id) {
 void undo(openrac_mod* mod) {
     release_native_weapons(mod);
     std::erase_if(g_weapon_ui, [mod](auto entry) { return entry.mod == mod; });
+    drop_texts(mod);
     std::replace(
         g_rac1_item_owners.begin(),
         g_rac1_item_owners.end(),
@@ -3425,6 +3427,7 @@ void unload_all() {
     // No service may outlive its library: forgotten before the mods unload.
     drop_services(nullptr);
     unload();
+    drop_texts(nullptr);
 
     // Last loaded first, so each hook slot gets back what it held before.
     for (auto it = g_loaded.rbegin(); it != g_loaded.rend(); ++it) {

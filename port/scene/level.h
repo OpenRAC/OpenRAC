@@ -231,6 +231,7 @@ struct Instance {
     // Destructible scenery can retain baked lighting after it is removed.
     bool bake_static = false;
     bool stand_in = false;  // missing mesh: a debug box must never enter transport
+    bool exclude_from_bake = false;  // scenery removed by the level's gameplay
     // Game-maintained animated bound, already in world units; zero radius is unknown.
     std::array<float, 4> world_sphere{};
     // Its visibility word in the PVS mask (Pvs::visible); Pvs::kAlways draws it from everywhere.
@@ -483,6 +484,8 @@ struct LevelLoadOptions {
     std::vector<std::filesystem::path> mod_roots{};
     // When given, adds runtime geometry before material overrides are resolved.
     void (*prepare_geometry)(LevelData&) = nullptr;
+    // Marks reviewed destructible placements for exclusion from probe transport.
+    bool exclude_destructible_scenery = false;
 };
 
 // Load a level directory. Returns false with a reason if the manifest or a

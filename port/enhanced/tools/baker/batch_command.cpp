@@ -290,17 +290,10 @@ scene::LevelData load_level(
     std::ostream& output
 ) {
     const profiling::Zone zone("Load bake assets");
-    scene::LevelData level;
-    std::string error;
 
     output << "Loading extracted level " << directory.string() << '\n' << std::flush;
 
-    const auto edited = overrides.empty() ? std::filesystem::path{} : overrides / "placements.json";
-
-    // The level must load.
-    if (!scene::load_level(directory, level, error, {.edited = edited})) {
-        throw std::runtime_error(error);
-    }
+    auto level = load_bake_scene_level(directory, overrides);
 
     // A level must know its number.
     if (level.level < 0) {

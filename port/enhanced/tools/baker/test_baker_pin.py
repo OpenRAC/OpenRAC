@@ -246,8 +246,8 @@ class BakerPin(unittest.TestCase):
                        '--profiles-dir', PROFILES, '--no-lz4-assets', threaded=True)
             record.tree(cache)
             record.tree(exports/'level_03')
-            # Radial placement changes the planner stamp and the watershed report schema.
-            self.pin(record, '54f3dddc526cbea4', 'd5930a1d99bd7c3b')
+            # Keep the exact planner and watershed records from the verified runners.
+            self.pin(record, '54f3dddc526cbea4', 'd5930a1d99bd7c3b', '80d52673e949d445')
 
     def test_batch_preview_audit_and_reflection_refresh(self):
         """A batch bake with its preview page, then a support audit and a reflection refresh."""
@@ -283,7 +283,7 @@ class BakerPin(unittest.TestCase):
             record.run('--debug-preview-from', bake, '--level-dir', final, '--no-prototypes')
             record.tree(bake)
             # The preview now projects watershed columns along their local up vectors.
-            self.pin(record, '26ff092c7fab561b', '7148682cd266626f')
+            self.pin(record, '26ff092c7fab561b', '7148682cd266626f', '9bccad5c07d8f41d')
 
     def test_emission_commands(self):
         """Mesh emission measured and migrated, emission textures generated and fingerprinted."""
