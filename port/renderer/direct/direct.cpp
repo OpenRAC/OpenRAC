@@ -3563,8 +3563,8 @@ bool GifInterpreter::is_unbacked_glow(const GsVertex& a, const GsVertex& b) cons
     const std::uint32_t source = context().tex0.tbp0;
     const gs::Alpha& al = context().alpha;
 
-    return attributes().tme && attributes().abe && context().tex0.psm == gs::kPsmct32
-           && al.a == 0 && al.b == 2 && al.d == 1
+    return attributes().tme && attributes().abe && context().tex0.psm == gs::kPsmct32 && al.a == 0
+           && al.b == 2 && al.d == 1
            && (target == m_config.display_block || target == g_draw_buffer_block)
            && source != m_config.display_block && source != g_draw_buffer_block
            && !m_textures.picture_at(source) && sampled_target(source) == 0

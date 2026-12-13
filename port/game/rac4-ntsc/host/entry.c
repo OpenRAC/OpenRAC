@@ -66,16 +66,25 @@ static const struct {
     int overlay;
     gaddr address;
 } k_0050E440_copies[] = {
-    {1, 0x00663098u},  {2, 0x00613088u},  {4, 0x00612F18u},  {5, 0x00639658u},
-    {6, 0x0060B688u},  {7, 0x005FE7A0u},  {8, 0x00615FF0u},  {10, 0x00620928u},
-    {11, 0x0060D9D0u}, {13, 0x00626F18u}, {14, 0x00620BE8u}, {15, 0x006311E8u},
+    {1, 0x00663098u},
+    {2, 0x00613088u},
+    {4, 0x00612F18u},
+    {5, 0x00639658u},
+    {6, 0x0060B688u},
+    {7, 0x005FE7A0u},
+    {8, 0x00615FF0u},
+    {10, 0x00620928u},
+    {11, 0x0060D9D0u},
+    {13, 0x00626F18u},
+    {14, 0x00620BE8u},
+    {15, 0x006311E8u},
     {41, 0x005CABA8u},
 };
 
 static void register_level_entries(void) {
     for (size_t i = 0; i < sizeof k_0050E440_copies / sizeof k_0050E440_copies[0]; i++) {
-        const openrac_fn_entry entry = {k_0050E440_copies[i].address,
-                                        (openrac_host_fn)func_0050E440, "func_0050E440"};
+        const openrac_fn_entry entry =
+            {k_0050E440_copies[i].address, (openrac_host_fn)func_0050E440, "func_0050E440"};
         openrac_guest_register(k_0050E440_copies[i].overlay, &entry, 1);
     }
 }

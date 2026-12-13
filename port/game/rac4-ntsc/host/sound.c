@@ -15,26 +15,28 @@
 #include "openrac/sound_engine.h"
 
 /* The 989snd command numbers this file answers itself (assumed: from the game's calls). */
-#define RAC4_SND_UNLOAD_BANK 0x6u       /* snd_UnloadBank(handle) */
-#define RAC4_SND_RESOLVE_BANKS 0x8u     /* no payload, after a bank change */
+#define RAC4_SND_UNLOAD_BANK 0x6u   /* snd_UnloadBank(handle) */
+#define RAC4_SND_RESOLVE_BANKS 0x8u /* no payload, after a bank change */
 #define RAC4_SND_SET_MASTER_VOLUME 0x9u
 #define RAC4_SND_SET_PLAYBACK_MODE 0xBu
-#define RAC4_SND_STOP_SOUND 0x15u       /* snd_StopSound(handle) */
-#define RAC4_SND_PAUSE_GROUPS 0x16u     /* snd_PauseAllSoundsInGroup(mask) (func_00158868) */
-#define RAC4_SND_CONTINUE_GROUPS 0x17u  /* snd_ContinueAllSoundsInGroup(mask) (func_00158898) */
+#define RAC4_SND_STOP_SOUND 0x15u      /* snd_StopSound(handle) */
+#define RAC4_SND_PAUSE_GROUPS 0x16u    /* snd_PauseAllSoundsInGroup(mask) (func_00158868) */
+#define RAC4_SND_CONTINUE_GROUPS 0x17u /* snd_ContinueAllSoundsInGroup(mask) (func_00158898) */
 #define RAC4_SND_STOP_ALL_SOUNDS 0x18u
-#define RAC4_SND_STILL_PLAYING 0x19u    /* snd_SoundIsStillPlaying_CB(handle) */
-#define RAC4_SND_STREAM_START 0x2Cu     /* snd_PlayVAGStreamByLoc, 8 words */
-#define RAC4_SND_STREAM_PAUSE 0x2Du     /* snd_PauseSound(handle) */
-#define RAC4_SND_STREAM_CONTINUE 0x2Eu  /* snd_ContinueSound(handle) */
-#define RAC4_SND_STREAM_REMAINING 0x32u /* snd_GetVAGStreamTimeRemaining_CB(handle) (func_00159368) */
+#define RAC4_SND_STILL_PLAYING 0x19u   /* snd_SoundIsStillPlaying_CB(handle) */
+#define RAC4_SND_STREAM_START 0x2Cu    /* snd_PlayVAGStreamByLoc, 8 words */
+#define RAC4_SND_STREAM_PAUSE 0x2Du    /* snd_PauseSound(handle) */
+#define RAC4_SND_STREAM_CONTINUE 0x2Eu /* snd_ContinueSound(handle) */
+#define RAC4_SND_STREAM_REMAINING                                                                  \
+    0x32u /* snd_GetVAGStreamTimeRemaining_CB(handle) (func_00159368) */
 #define RAC4_SND_CUSTOM_USER_CMD 0x4Cu
 #define RAC4_SND_SET_GROUP_VOICE_RANGE 0x4Eu
-#define RAC4_SND_STREAM_BUFFERED 0x4Fu  /* snd_IsVAGStreamBuffered_CB(handle) */
-#define RAC4_SND_PREALLOC_REVERB 0x51u  /* snd_PreAllocReverbWorkArea (func_00159638) */
+#define RAC4_SND_STREAM_BUFFERED 0x4Fu /* snd_IsVAGStreamBuffered_CB(handle) */
+#define RAC4_SND_PREALLOC_REVERB 0x51u /* snd_PreAllocReverbWorkArea (func_00159638) */
 #define RAC4_SND_EFFECT_SETTINGS 0x60u
 #define RAC4_SND_VOICE_MODE 0x64u
-#define RAC4_SND_ASTRM_BLOCK 0x68u      /* Astrm's synchronous command with a data block (func_00159948) */
+#define RAC4_SND_ASTRM_BLOCK                                                                       \
+    0x68u /* Astrm's synchronous command with a data block (func_00159948) */
 
 /* The first word of an Astrm request: its IOP handler's id (seen in game code). */
 #define RAC4_ASTRM_HANDLER_ID 0xBFE87362u
@@ -403,7 +405,7 @@ static int rac4_dispatch_command(
 
             const uint32_t handle = rac4_word(host_data, 0);
             const int live = (handle & OPENRAC_STREAM_TAG) != 0 ? openrac_stream_live(handle)
-                                                                 : openrac_sound_playing(handle);
+                                                                : openrac_sound_playing(handle);
 
             *reply_out = handle != 0 && live ? handle : 0;
             return 1;

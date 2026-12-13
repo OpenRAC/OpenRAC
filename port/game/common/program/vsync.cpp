@@ -234,8 +234,13 @@ void apply_writes() {
 
         // An entry with at least FRAME, ADDRESS and VALUE writes while its frames last.
         if (std::sscanf(
-                at + (from_control ? 1 : 0), "%lu:%lx:%lx:%lu:%c", &frame, &address, &value,
-                &length, &size
+                at + (from_control ? 1 : 0),
+                "%lu:%lx:%lx:%lu:%c",
+                &frame,
+                &address,
+                &value,
+                &length,
+                &size
             ) >= 3
             && now >= 0 && now >= static_cast<std::int64_t>(frame)
             && now < static_cast<std::int64_t>(frame + length)) {

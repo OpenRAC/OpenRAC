@@ -28,14 +28,35 @@ void rac4_vu0_restore_vf1_vf14(void) {
 
 /* Scalar operations retain the written lanes and ACC between upper instructions.
  * The mask uses the VU's x=8, y=4, z=2, w=1 bit order. */
-enum { W = 1, Z = 2, Y = 4, X = 8, XYZ = 14, XYZW = 15, ACC = 32 };
-enum vu_op { VU_ADD, VU_SUB, VU_MUL, VU_MADD, VU_MSUB };
+enum {
+    W = 1,
+    Z = 2,
+    Y = 4,
+    X = 8,
+    XYZ = 14,
+    XYZW = 15,
+    ACC = 32
+};
+
+enum vu_op {
+    VU_ADD,
+    VU_SUB,
+    VU_MUL,
+    VU_MADD,
+    VU_MSUB
+};
 
 static const float vf0[4] = {0, 0, 0, 1};
 
-static void vu_fmac(openrac_vu0_state *vu, unsigned dest, unsigned mask, unsigned source,
-                    const float right[4], enum vu_op op) {
-    const float *left = source ? vu->vf[source] : vf0;
+static void vu_fmac(
+    openrac_vu0_state* vu,
+    unsigned dest,
+    unsigned mask,
+    unsigned source,
+    const float right[4],
+    enum vu_op op
+) {
+    const float* left = source ? vu->vf[source] : vf0;
     float result[4];
     uint32_t mac = 0;
     for (int lane = 0; lane < 4; ++lane) {
@@ -45,16 +66,26 @@ static void vu_fmac(openrac_vu0_state *vu, unsigned dest, unsigned mask, unsigne
         const float a = left[lane];
         const float b = right[lane];
         switch (op) {
-            case VU_ADD: result[lane] = openrac_ps2_add(a, b); break;
-            case VU_SUB: result[lane] = openrac_ps2_sub(a, b); break;
-            case VU_MUL: result[lane] = openrac_ps2_mul(a, b); break;
-            case VU_MADD: result[lane] = openrac_ps2_add(vu->acc[lane], openrac_ps2_mul(a, b)); break;
-            case VU_MSUB: result[lane] = openrac_ps2_sub(vu->acc[lane], openrac_ps2_mul(a, b)); break;
+            case VU_ADD:
+                result[lane] = openrac_ps2_add(a, b);
+                break;
+            case VU_SUB:
+                result[lane] = openrac_ps2_sub(a, b);
+                break;
+            case VU_MUL:
+                result[lane] = openrac_ps2_mul(a, b);
+                break;
+            case VU_MADD:
+                result[lane] = openrac_ps2_add(vu->acc[lane], openrac_ps2_mul(a, b));
+                break;
+            case VU_MSUB:
+                result[lane] = openrac_ps2_sub(vu->acc[lane], openrac_ps2_mul(a, b));
+                break;
         }
         mac |= openrac_vu0_mac(result[lane], lane);
     }
     if (dest) {
-        float *out = dest == ACC ? vu->acc : vu->vf[dest];
+        float* out = dest == ACC ? vu->acc : vu->vf[dest];
         for (int lane = 0; lane < 4; ++lane) {
             if (mask & (X >> lane)) {
                 out[lane] = result[lane];
@@ -64,14 +95,20 @@ static void vu_fmac(openrac_vu0_state *vu, unsigned dest, unsigned mask, unsigne
     openrac_vu0_set_mac(vu, mac);
 }
 
-static void vu_broadcast(openrac_vu0_state *vu, unsigned dest, unsigned mask, unsigned source,
-                         float scalar, enum vu_op op) {
+static void vu_broadcast(
+    openrac_vu0_state* vu,
+    unsigned dest,
+    unsigned mask,
+    unsigned source,
+    float scalar,
+    enum vu_op op
+) {
     const float right[4] = {scalar, scalar, scalar, scalar};
     vu_fmac(vu, dest, mask, source, right, op);
 }
 
-static void vu_rotate_lanes(openrac_vu0_state *vu, unsigned dest, unsigned mask, unsigned source) {
-    const float *in = source ? vu->vf[source] : vf0;
+static void vu_rotate_lanes(openrac_vu0_state* vu, unsigned dest, unsigned mask, unsigned source) {
+    const float* in = source ? vu->vf[source] : vf0;
     for (unsigned lane = 0; lane < 4; ++lane) {
         if (mask & (X >> lane)) {
             memcpy(&vu->vf[dest][lane], &in[(lane + 1) & 3], sizeof(float));
@@ -82,7 +119,7 @@ static void vu_rotate_lanes(openrac_vu0_state *vu, unsigned dest, unsigned mask,
 /* 0xC40 is the BAL entry. It returns cos in x and sin in y of vf15. The
  * two other lanes also run the polynomial, and the scratch registers matter
  * for the caller's subsequent partial writes. */
-static void vu_b58_sincos(openrac_vu0_state *vu) {
+static void vu_b58_sincos(openrac_vu0_state* vu) {
     vu_broadcast(vu, 15, Y, 0, vu->vf[15][0], VU_ADD);
     vu->i = openrac_ee_f(0x3FC90FDBu);
     vu_broadcast(vu, 15, X, 15, vu->i, VU_ADD);
@@ -117,7 +154,7 @@ static void vu_b58_sincos(openrac_vu0_state *vu) {
 }
 
 /* 0xB10, shared by the Y and Z paths: left-multiply the three columns. */
-static void vu_b58_apply_columns(openrac_vu0_state *vu) {
+static void vu_b58_apply_columns(openrac_vu0_state* vu) {
     for (unsigned column = 20; column <= 22; ++column) {
         vu_broadcast(vu, ACC, XYZW, 24, vu->vf[column][0], VU_MUL);
         vu_broadcast(vu, ACC, XYZW, 25, vu->vf[column][1], VU_MADD);
@@ -127,7 +164,7 @@ static void vu_b58_apply_columns(openrac_vu0_state *vu) {
 
 /* 0xB58: Euler X, Y, Z in vf15.xyz; write the Rz * Ry * Rx basis to vf20..22. */
 void rac4_vu0_object_vectors(void) {
-    openrac_vu0_state *vu = OPENRAC_VU0;
+    openrac_vu0_state* vu = OPENRAC_VU0;
     vu_fmac(vu, 29, XYZ, 15, vf0, VU_ADD);
     /* All three FMANDs read the MAC from the initial ADD, before the
      * identity-initialization results reach the flag pipeline. */
@@ -193,7 +230,7 @@ void rac4_vu0_save_vf16_vf23(void) {
 /* 0xD28: form a basis from vf15.xyzw. The lower MR32 instructions
  * assemble the output lanes while the upper instructions compute the diagonals. */
 void rac4_vu0_quaternion_basis(void) {
-    openrac_vu0_state *vu = OPENRAC_VU0;
+    openrac_vu0_state* vu = OPENRAC_VU0;
     vu_fmac(vu, ACC, XYZW, 15, vu->vf[15], VU_MUL);
     vu->i = openrac_ee_f(0x3FB504F3u);
     vu_broadcast(vu, 23, XYZW, 15, vu->i, VU_MUL);
@@ -231,7 +268,7 @@ void rac4_vu0_quaternion_basis(void) {
 /* 0xDA0: signed arcsine approximation on vf15.x. Keep the original
  * polynomial and sqrt even though the caller only consumes vf15.x. */
 void rac4_vu0_arcsine(void) {
-    openrac_vu0_state *vu = OPENRAC_VU0;
+    openrac_vu0_state* vu = OPENRAC_VU0;
     vu->vf[18][0] = openrac_ee_f(openrac_ee_bits(vu->vf[15][0]) & 0x7FFFFFFFu);
     vu->i = openrac_ee_f(0x3FC90DA4u);
     vu_fmac(vu, 0, X, 15, vf0, VU_ADD);
@@ -263,18 +300,22 @@ void rac4_vu0_arcsine(void) {
 }
 
 #ifdef OPENRAC_RAC4_VU0_SELF_TEST
-#include <stdio.h>
 #include <windows.h>
+#include <stdio.h>
 
-uint8_t *openrac_guest_base;
+uint8_t* openrac_guest_base;
 openrac_vu0_state openrac_vu0;
 
 static int b58_test(void) {
     static const float angles[][3] = {
-        {0, 0, 0}, {0.35f, 0, 0}, {0, -0.6f, 0}, {0, 0, 0.8f}, {0.35f, -0.6f, 0.8f},
+        {0, 0, 0},
+        {0.35f, 0, 0},
+        {0, -0.6f, 0},
+        {0, 0, 0.8f},
+        {0.35f, -0.6f, 0.8f},
     };
     for (unsigned test = 0; test < sizeof angles / sizeof angles[0]; ++test) {
-        const float *a = angles[test];
+        const float* a = angles[test];
         const float sx = sinf(a[0]), sy = sinf(a[1]), sz = sinf(a[2]);
         const float cx = cosf(a[0]), cy = cosf(a[1]), cz = cosf(a[2]);
         const float expected[3][4] = {
@@ -289,14 +330,14 @@ static int b58_test(void) {
         rac4_vu0_object_vectors();
         for (unsigned column = 0; column < 3; ++column) {
             for (unsigned lane = 0; lane < 4; ++lane) {
-                if (!(fabsf(openrac_vu0.vf[20 + column][lane] - expected[column][lane]) <= 0.00002f)) {
+                if (!(fabsf(openrac_vu0.vf[20 + column][lane] - expected[column][lane])
+                      <= 0.00002f)) {
                     return 0;
                 }
             }
         }
         if (memcmp(openrac_vu0.vf[23], vf0, sizeof vf0)
-            || memcmp(openrac_vu0.vf[29], a, sizeof angles[0])
-            || openrac_vu0.vf[29][3] != 9.0f) {
+            || memcmp(openrac_vu0.vf[29], a, sizeof angles[0]) || openrac_vu0.vf[29][3] != 9.0f) {
             return 0;
         }
     }
@@ -306,10 +347,12 @@ static int b58_test(void) {
 
 static int d28_test(void) {
     static const float quaternions[][4] = {
-        {0, 0, 0, 1}, {0, 0, 0.70710678f, 0.70710678f}, {0.5f, -0.5f, 0.5f, 0.5f},
+        {0, 0, 0, 1},
+        {0, 0, 0.70710678f, 0.70710678f},
+        {0.5f, -0.5f, 0.5f, 0.5f},
     };
     for (unsigned test = 0; test < sizeof quaternions / sizeof quaternions[0]; ++test) {
-        const float *q = quaternions[test];
+        const float* q = quaternions[test];
         const float x = q[0], y = q[1], z = q[2], w = q[3];
         const float expected[3][4] = {
             {1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w), 0},
@@ -343,12 +386,19 @@ static int da0_test(void) {
         openrac_vu0.vf[15][1] = 4.0f;
         openrac_vu0.vf[15][2] = -6.0f;
         rac4_vu0_arcsine();
-        if (!(fabsf(openrac_vu0.vf[15][0] - asinf(x)) <= 0.00015f)
-            || openrac_vu0.vf[15][1] != 4.0f || openrac_vu0.vf[15][2] != -6.0f
+        if (!(fabsf(openrac_vu0.vf[15][0] - asinf(x)) <= 0.00015f) || openrac_vu0.vf[15][1] != 4.0f
+            || openrac_vu0.vf[15][2] != -6.0f
             || openrac_vu0.vf[15][3] != openrac_ps2_sub(1.0f, fabsf(x))
             || openrac_vu0.vi[1] != (x < 0.0f ? 0x80u : 0)) {
-            fprintf(stderr, "0xDA0 input %.9g: result %.9g vs %.9g, radicand %.9g, vi1 %#x\n",
-                    x, openrac_vu0.vf[15][0], asinf(x), openrac_vu0.vf[15][3], openrac_vu0.vi[1]);
+            fprintf(
+                stderr,
+                "0xDA0 input %.9g: result %.9g vs %.9g, radicand %.9g, vi1 %#x\n",
+                x,
+                openrac_vu0.vf[15][0],
+                asinf(x),
+                openrac_vu0.vf[15][3],
+                openrac_vu0.vi[1]
+            );
             return 0;
         }
     }
@@ -369,7 +419,7 @@ int main(void) {
         fputs("VU0 self-test could not reserve guest addresses\n", stderr);
         return 1;
     }
-    void *data = VirtualAlloc(G(OPENRAC_VU0_DATA), 0x1000u, MEM_COMMIT, PAGE_READWRITE);
+    void* data = VirtualAlloc(G(OPENRAC_VU0_DATA), 0x1000u, MEM_COMMIT, PAGE_READWRITE);
     if (!data) {
         VirtualFree(openrac_guest_base, 0, MEM_RELEASE);
         fputs("VU0 self-test could not commit the data page\n", stderr);
@@ -417,12 +467,21 @@ int main(void) {
                                && memcmp(data, expected_data, sizeof expected_data) == 0;
 
     VirtualFree(openrac_guest_base, 0, MEM_RELEASE);
-    printf("0xB58: %s\n0xE90: %s\n0xF00: %s\n0xF40: %s\n", b58_ok ? "PASS" : "FAIL",
-           save_ok ? "PASS" : "FAIL",
-           restore_high_ok ? "PASS" : "FAIL",
-           restore_low_ok ? "PASS" : "FAIL");
-    printf("0xE10: %s\n0xD28: %s\n0xDA0: %s\n",
-           save_high_ok ? "PASS" : "FAIL", d28_ok ? "PASS" : "FAIL", da0_ok ? "PASS" : "FAIL");
-    return !(b58_ok && save_ok && restore_high_ok && restore_low_ok && save_high_ok && d28_ok && da0_ok);
+    printf(
+        "0xB58: %s\n0xE90: %s\n0xF00: %s\n0xF40: %s\n",
+        b58_ok ? "PASS" : "FAIL",
+        save_ok ? "PASS" : "FAIL",
+        restore_high_ok ? "PASS" : "FAIL",
+        restore_low_ok ? "PASS" : "FAIL"
+    );
+    printf(
+        "0xE10: %s\n0xD28: %s\n0xDA0: %s\n",
+        save_high_ok ? "PASS" : "FAIL",
+        d28_ok ? "PASS" : "FAIL",
+        da0_ok ? "PASS" : "FAIL"
+    );
+    return !(
+        b58_ok && save_ok && restore_high_ok && restore_low_ok && save_high_ok && d28_ok && da0_ok
+    );
 }
 #endif

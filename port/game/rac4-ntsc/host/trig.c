@@ -69,7 +69,11 @@ float func_L00_005BCE18(float angle) {
  * pad's red light column, func_L01_00555028, collapsed to its axis). Each zeroes the matrix's
  * three rows, sets its axis to 1 and writes cos, sin, -sin, cos as its assembly does; the
  * four-row ones also set row 3 to vf0 (0, 0, 0, 1). */
-enum Rac4Axis { RAC4_AXIS_X, RAC4_AXIS_Y, RAC4_AXIS_Z };
+enum Rac4Axis {
+    RAC4_AXIS_X,
+    RAC4_AXIS_Y,
+    RAC4_AXIS_Z
+};
 
 static void rac4_rotation(openrac_u32 m, float angle, enum Rac4Axis axis, int four_rows) {
     const float s = openrac_vu0_sine(&program, angle);
@@ -81,21 +85,21 @@ static void rac4_rotation(openrac_u32 m, float angle, enum Rac4Axis axis, int fo
         openrac_ee_sq(m + 0x30, 0, 0x3F80000000000000ull);
     }
     switch (axis) {
-        case RAC4_AXIS_X:  /* func_004FE178, func_004FE1B8 */
+        case RAC4_AXIS_X: /* func_004FE178, func_004FE1B8 */
             openrac_ee_sw(m + 0x00, 0x3F800000u);
             openrac_ee_swc1(m + 0x14, c);
             openrac_ee_swc1(m + 0x18, s);
             openrac_ee_swc1(m + 0x24, -s);
             openrac_ee_swc1(m + 0x28, c);
             break;
-        case RAC4_AXIS_Y:  /* level 0's 0x00695700 */
+        case RAC4_AXIS_Y: /* level 0's 0x00695700 */
             openrac_ee_swc1(m + 0x00, c);
             openrac_ee_swc1(m + 0x08, -s);
             openrac_ee_sw(m + 0x14, 0x3F800000u);
             openrac_ee_swc1(m + 0x20, s);
             openrac_ee_swc1(m + 0x28, c);
             break;
-        case RAC4_AXIS_Z:  /* func_004FE1F0 */
+        case RAC4_AXIS_Z: /* func_004FE1F0 */
             openrac_ee_swc1(m + 0x00, c);
             openrac_ee_swc1(m + 0x04, s);
             openrac_ee_swc1(m + 0x10, -s);

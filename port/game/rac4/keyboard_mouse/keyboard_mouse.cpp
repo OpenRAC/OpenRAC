@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <string>
 
+#include "common/env.h"
 #include "game/common/keyboard_mouse/core.hpp"
 #include "openrac/game_host.h"
 #include "openrac/keys.h"
@@ -75,6 +76,7 @@ constexpr std::array<PadKey, 4> kPadKeys = {{
 constexpr kbm::ActionSet pad_bit(std::size_t i) {
     return kbm::ActionSet{1} << (kbm::kActionCount + static_cast<int>(i));
 }
+
 static_assert(kbm::kActionCount + static_cast<int>(kPadKeys.size()) <= 64);
 
 std::array<kbm::Binds, kPadKeys.size()> s_pad_binds{};
@@ -85,7 +87,9 @@ std::array<kbm::Binds, kPadKeys.size()> s_pad_binds{};
 // owner's jump on Right click. Left Shift walks when Strafe is not separately bound.
 void apply_rac4_defaults(kbm::Settings& s) {
     auto& binds = s.binds.binds;
-    const auto idx = [](Action a) { return static_cast<std::size_t>(a); };
+    const auto idx = [](Action a) {
+        return static_cast<std::size_t>(a);
+    };
     // The bind table's names (openrac/keys.h): "KeyQ", not "Q" (which reads as no key).
     static const int kKeyQ = openrac_bind_from_name("KeyQ");
     static const int kShiftLeft = openrac_bind_from_name("ShiftLeft");
@@ -98,8 +102,7 @@ void apply_rac4_defaults(kbm::Settings& s) {
             binds[idx(Action::CameraReset)] = {0, 0};
         }
     }
-    if (binds[idx(Action::Strafe)][0] == kShiftLeft
-        && binds[idx(Action::Walk)][0] == kAltLeft) {
+    if (binds[idx(Action::Strafe)][0] == kShiftLeft && binds[idx(Action::Walk)][0] == kAltLeft) {
         binds[idx(Action::Walk)] = {kShiftLeft, kAltLeft};
         binds[idx(Action::Strafe)] = {0, 0};
     }
@@ -185,7 +188,9 @@ std::uint16_t rac4_buttons_for(Context where, kbm::ActionSet held, const openrac
         return menu;
     }
 
-    const auto on = [&](Action a) { return (held & kbm::bit(a)) != 0; };
+    const auto on = [&](Action a) {
+        return (held & kbm::bit(a)) != 0;
+    };
     std::uint16_t b = 0;
     const auto set = [&](bool when, std::uint16_t button) {
         if (when) {
@@ -196,8 +201,8 @@ std::uint16_t rac4_buttons_for(Context where, kbm::ActionSet held, const openrac
     set(on(Action::Jump), kbm::kCross);
     // Triangle while Quick Select is held: the game's Quick Select, and "use" on a teleporter pad.
     set(on(Action::QuickSelect), kbm::kTriangle);
-    set(on(Action::Fire), kbm::kR1);      // Lock-Strafe primary fire
-    set(on(Action::Aim), kbm::kL1);       // Lock-Strafe aim / ADS
+    set(on(Action::Fire), kbm::kR1);  // Lock-Strafe primary fire
+    set(on(Action::Aim), kbm::kL1);   // Lock-Strafe aim / ADS
     set(on(Action::Wrench), kbm::kSquare);
     set(on(Action::Crouch) || on(Action::Strafe), kbm::kL2);
     set(on(Action::R2), kbm::kR2);
@@ -214,9 +219,9 @@ std::uint16_t rac4_buttons_for(Context where, kbm::ActionSet held, const openrac
 void step(const openrac_input* in, const kbm::PadState& pad) {
     const Context where = where_is_game();
     static const bool kScriptedHidden = [] {
-        const char* h = std::getenv("OPENRAC_HIDDEN");
-        const char* k = std::getenv("OPENRAC_KEYS");
-        return h != nullptr && h[0] != '\0' && k != nullptr && k[0] != '\0';
+        const auto h = openrac::env::value(openrac::env::Var::Hidden);
+        const auto k = openrac::env::value(openrac::env::Var::Keys);
+        return h && !h->empty() && k && !k->empty();
     }();
     s_capture.update(*s_mod, s_set.capture, where == Context::Play && !kScriptedHidden, in);
 
@@ -244,12 +249,10 @@ void step(const openrac_input* in, const kbm::PadState& pad) {
         s_ring.reset();
         s_look.reset();
         s_dirs.step(s_set.binds, t, held, /*wheel_steps=*/true, s_pulses, s_pad);
-        constexpr std::array<Action, 4> kMoveDirs = {
-            Action::MoveForward, Action::MoveBack, Action::MoveLeft, Action::MoveRight
-        };
-        constexpr std::array<std::uint16_t, 4> kPadDirs = {
-            kbm::kUp, kbm::kDown, kbm::kLeft, kbm::kRight
-        };
+        constexpr std::array<Action, 4> kMoveDirs =
+            {Action::MoveForward, Action::MoveBack, Action::MoveLeft, Action::MoveRight};
+        constexpr std::array<std::uint16_t, 4> kPadDirs =
+            {kbm::kUp, kbm::kDown, kbm::kLeft, kbm::kRight};
         for (std::size_t i = 0; i < kMoveDirs.size(); ++i) {
             if (s_wasd_dirs[i].step((held & kbm::bit(kMoveDirs[i])) != 0)) {
                 s_pad.held = static_cast<std::uint16_t>(s_pad.held | kPadDirs[i]);
@@ -303,9 +306,10 @@ void on_pad(int port, std::uint8_t* report, int size) {
     // A controller's right stick pushed out of its rest always wins over the mouse: whatever the
     // tick's first read said (kbm::PadState::look), this read's own report decides, so the mouse
     // never writes over a stick the player is holding.
-    const bool pad_look = port == 0 && size >= kbm::kMinReportSize
-                          && (std::abs(report[2] - kbm::kStickRestByte) > kbm::kPadLookDeadBytes
-                              || std::abs(report[3] - kbm::kStickRestByte) > kbm::kPadLookDeadBytes);
+    const bool pad_look =
+        port == 0 && size >= kbm::kMinReportSize
+        && (std::abs(report[2] - kbm::kStickRestByte) > kbm::kPadLookDeadBytes
+            || std::abs(report[3] - kbm::kStickRestByte) > kbm::kPadLookDeadBytes);
     const std::uint8_t right_x = size > 2 ? report[2] : kbm::kStickRestByte;
     const std::uint8_t right_y = size > 3 ? report[3] : kbm::kStickRestByte;
     kbm::on_pad(*s_mod, port, report, size, s_tick, s_pad, step);

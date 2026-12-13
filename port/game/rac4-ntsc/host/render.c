@@ -24,12 +24,12 @@
  * - moby_groups: MobyProc (0x005E4618 + 0xBC) copies 0x0023FC80 to SPR+0x3800
  * - sky_matrix: 0x0066A378 writes 4x4 matrix to 0x0032ACE0 before calling SkyDrawShell 0x00669BC8
  */
-#define LIST_POINTER      0x00222EE0u
-#define CAMERA_ROWS       0x0022C9E0u
-#define VIEW_CONTEXT      0x0023C640u
+#define LIST_POINTER 0x00222EE0u
+#define CAMERA_ROWS 0x0022C9E0u
+#define VIEW_CONTEXT 0x0023C640u
 #define MOBY_MAX_DISTANCE 0x00222498u
-#define MOBY_GROUPS       0x0023FC80u
-#define SKY_MATRIX        0x0032ACE0u
+#define MOBY_GROUPS 0x0023FC80u
+#define SKY_MATRIX 0x0032ACE0u
 
 static void anchor_levels(void) {
     const gaddr ptr = L00(LIST_POINTER);
@@ -64,10 +64,22 @@ int func_L00_00669BC8(int shell) {
     openrac_game_world_view();
     const gaddr mat = L00(SKY_MATRIX);
     float m[16] = {
-        1.0f, 0.0f, 0.0f, 0.0f,
-        0.0f, 1.0f, 0.0f, 0.0f,
-        0.0f, 0.0f, 1.0f, 0.0f,
-        0.0f, 0.0f, 0.0f, 1.0f,
+        1.0f,
+        0.0f,
+        0.0f,
+        0.0f,
+        0.0f,
+        1.0f,
+        0.0f,
+        0.0f,
+        0.0f,
+        0.0f,
+        1.0f,
+        0.0f,
+        0.0f,
+        0.0f,
+        0.0f,
+        1.0f,
     };
     if (mat != 0 && mat + sizeof(m) <= 0x02000000u) {
         memcpy(m, G(mat), sizeof(m));
@@ -80,14 +92,15 @@ int func_L00_00669BC8(int shell) {
 /* MobyProc's drawn flag (+0x31), matching Deadlocked's MobyProc (0x005E4618):
  * occlusion bytes are at +0x2E (mask) and +0x2F (group index), modeBits at +0x34,
  * alpha at +0x23, drawDist at +0x32, state at +0x20. */
-static void mark_drawn_mobys_at(gaddr first, int count, gaddr cam_rows, gaddr view_ctx,
-                                gaddr max_dist_addr, gaddr groups_addr) {
+static void mark_drawn_mobys_at(
+    gaddr first, int count, gaddr cam_rows, gaddr view_ctx, gaddr max_dist_addr, gaddr groups_addr
+) {
     if (first == 0 || first >= 0x02000000u) {
         return;
     }
     if (cam_rows < 0x160u || cam_rows >= 0x02000000u || view_ctx == 0 || view_ctx >= 0x02000000u
-        || max_dist_addr == 0 || max_dist_addr >= 0x02000000u
-        || groups_addr == 0 || groups_addr + 0x80u > 0x02000000u) {
+        || max_dist_addr == 0 || max_dist_addr >= 0x02000000u || groups_addr == 0
+        || groups_addr + 0x80u > 0x02000000u) {
         return;
     }
 
@@ -144,16 +157,17 @@ static void mark_drawn_mobys_at(gaddr first, int count, gaddr cam_rows, gaddr vi
             const float z = d[0] * rows[0] + d[1] * rows[1] + d[2] * rows[2];
             const float x = d[0] * rows[4] + d[1] * rows[5] + d[2] * rows[6];
             const float y = d[0] * rows[8] + d[1] * rows[9] + d[2] * rows[10];
-            drawn = z <= (float)distance && z + r > 32.0f / 1024.0f
-                    && fabsf(x) - r * kx <= tx * z && fabsf(y) - r * ky <= ty * z;
+            drawn = z <= (float)distance && z + r > 32.0f / 1024.0f && fabsf(x) - r * kx <= tx * z
+                    && fabsf(y) - r * ky <= ty * z;
         }
         b[0x31] = (uint8_t)(drawn ? 1 : 0);
     }
 }
 
 static void mark_drawn_mobys(gaddr first, int count) {
-    mark_drawn_mobys_at(first, count, L00(CAMERA_ROWS), L00(VIEW_CONTEXT), L00(MOBY_MAX_DISTANCE),
-                        L00(MOBY_GROUPS));
+    mark_drawn_mobys_at(
+        first, count, L00(CAMERA_ROWS), L00(VIEW_CONTEXT), L00(MOBY_MAX_DISTANCE), L00(MOBY_GROUPS)
+    );
 }
 
 /* MobyProc (L00:0x005E4618): returns unchanged job list end `a1` (stored by func_L00_005DEB48). */
@@ -220,9 +234,9 @@ int func_L00_005DE2A8(void) {
  * func_00470BF0, with the boot program's globals: the level copy's camera rows 0x0022C9E0, view
  * context 0x0023C640 and moby groups 0x0023FC80 are 0x00229BE0, 0x00237240 and 0x0023A880 there
  * (its instructions against level 0's copy); the draw distance word is $gp's, the same. */
-#define BOOT_CAMERA_ROWS  0x00229BE0u
+#define BOOT_CAMERA_ROWS 0x00229BE0u
 #define BOOT_VIEW_CONTEXT 0x00237240u
-#define BOOT_MOBY_GROUPS  0x0023A880u
+#define BOOT_MOBY_GROUPS 0x0023A880u
 
 int func_004F5C80__game(int a0);
 int func_00470BF0__game(int a0, int a1, int a2, int a3);
@@ -255,8 +269,9 @@ int func_00470BF0(int a0, int a1, int a2, int a3) {
     if (!rac4_loading_active()) {
         return func_00470BF0__game(a0, a1, a2, a3);
     }
-    mark_drawn_mobys_at((gaddr)a0, a2, BOOT_CAMERA_ROWS, BOOT_VIEW_CONTEXT, MOBY_MAX_DISTANCE,
-                        BOOT_MOBY_GROUPS);
+    mark_drawn_mobys_at(
+        (gaddr)a0, a2, BOOT_CAMERA_ROWS, BOOT_VIEW_CONTEXT, MOBY_MAX_DISTANCE, BOOT_MOBY_GROUPS
+    );
     /* Its list ends at a moby whose state is -1 (a2 is -1: "to the end"); no level list holds it
      * for openrac_frame_world_mobys, so the mobys go to the frame by their count. */
     int count = a2;

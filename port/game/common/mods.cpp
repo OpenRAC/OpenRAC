@@ -3177,8 +3177,7 @@ void debug_savestates(std::uint32_t tick, std::uint32_t boundary) {
     // OPENRAC_SAVESTATE_LOAD=FILE[@FRAME]: restored once. Without @FRAME, at the first boundary of
     // the same kind where the same level's program runs and the player has control: the run booted
     // to the level the state was saved in, so the loop on the host's stack is that level's.
-    static const std::optional<std::string_view> load_spec =
-        env::value(env::Var::SavestateLoad);
+    static const std::optional<std::string_view> load_spec = env::value(env::Var::SavestateLoad);
     static bool load_done = !load_spec || load_spec->empty();
     if (load_done) {
         return;

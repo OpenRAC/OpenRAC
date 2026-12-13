@@ -14,6 +14,7 @@
 #include <fstream>
 #include <iterator>
 
+#include "common/env.h"
 #include "common/log.h"
 #include "debug/overlay.h"
 
@@ -110,8 +111,8 @@ void push_pointer(const ScriptedInput& input, SDL_WindowID window) {
     // a hidden or unfocused run, where it would move the desktop's cursor under someone else.
     if (SDL_Window* w = SDL_GetWindowFromID(window)) {
         const SDL_WindowFlags flags = SDL_GetWindowFlags(w);
-        const char* hidden = std::getenv("OPENRAC_HIDDEN");
-        if ((hidden == nullptr || hidden[0] == '\0') && (flags & SDL_WINDOW_HIDDEN) == 0
+        const auto hidden = env::value(env::Var::Hidden);
+        if ((!hidden || hidden->empty()) && (flags & SDL_WINDOW_HIDDEN) == 0
             && (flags & SDL_WINDOW_INPUT_FOCUS) != 0) {
             SDL_WarpMouseInWindow(w, input.x, input.y);
         }

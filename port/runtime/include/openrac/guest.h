@@ -583,7 +583,9 @@ gaddr openrac_call_in_copy(int from, gaddr canon, uint32_t size, gaddr self, gad
  * when the other copies call different functions from them (Deadlocked's Battledome controller
  * func_L01_003CB160: level 13's copy calls 0x0059B518 at four jals, level 1's calls the HUD-mode
  * wrapper only at the fifth). `fallback` without a place or a jal there. */
-gaddr openrac_call_at_copy(int from, gaddr canon, uint32_t size, gaddr self, uint32_t offset, gaddr fallback);
+gaddr openrac_call_at_copy(
+    int from, gaddr canon, uint32_t size, gaddr self, uint32_t offset, gaddr fallback
+);
 
 /* A call from the executable's own engine code to one of its empty hook stubs (stub.c: functions
  * that only return), which every level's program fills with a function of its own. The executable's

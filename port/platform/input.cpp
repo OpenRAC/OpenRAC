@@ -11,6 +11,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "common/env.h"
 #include "common/log.h"
 #include "platform/bindings.h"
 #include "platform/key_layout.h"
@@ -24,9 +25,9 @@ constexpr std::size_t kTypedMax = 64;
 
 bool scripted_hidden() {
     static const bool on = [] {
-        const char* h = std::getenv("OPENRAC_HIDDEN");
-        const char* k = std::getenv("OPENRAC_KEYS");
-        return h != nullptr && h[0] != '\0' && k != nullptr && k[0] != '\0';
+        const auto h = env::value(env::Var::Hidden);
+        const auto k = env::value(env::Var::Keys);
+        return h && !h->empty() && k && !k->empty();
     }();
     return on;
 }
@@ -1118,13 +1119,11 @@ void Input::update() {
     float mx = 0.0f;
     float my = 0.0f;
     const SDL_MouseButtonFlags buttons = SDL_GetMouseState(&mx, &my);
-    const bool mouse_ours =
-        SDL_GetMouseFocus() != nullptr || m_km.captured || scripted_hidden();
+    const bool mouse_ours = SDL_GetMouseFocus() != nullptr || m_km.captured || scripted_hidden();
 
-    m_km.mouse_held = keyboard_ours && mouse_ours
-                          ? ((static_cast<std::uint32_t>(buttons) & 0x1Fu)
-                             | (scripted_hidden() ? s_scripted_mouse : 0u))
-                          : 0u;
+    m_km.mouse_held = keyboard_ours && mouse_ours ? ((static_cast<std::uint32_t>(buttons) & 0x1Fu)
+                                                     | (scripted_hidden() ? s_scripted_mouse : 0u))
+                                                  : 0u;
     m_km.mouse_pressed = keyboard_ours ? m_mouse_went_down & 0x1Fu : 0u;
     m_km.mouse_dx = keyboard_ours ? m_dx : 0.0f;
     m_km.mouse_dy = keyboard_ours ? m_dy : 0.0f;

@@ -661,6 +661,7 @@ void trace_after_mods(int port, const std::uint8_t* report, int size) {
         std::array<std::uint8_t, 6> report{0xff, 0xff, 0x80, 0x80, 0x80, 0x80};
         std::uint64_t frame = 0;
     };
+
     static Last last[platform::kPadPorts];
     Last& l = last[port];
 

@@ -126,11 +126,22 @@ int func_0013BA20(int port, int slot, int data) { /* scePadRead */
     if (trace_input() && port == 0) {
         static unsigned reads;
         if (reads++ % 100 == 0) {
-            fprintf(stderr,
-                    "[info] rac4 scePadRead %u port %d: analog mode %d, pressure %d, buttons 0x%02x%02x, "
-                    "right %u %u, left %u %u\n",
-                    reads - 1, port, pads[port].analog, pads[port].pressure, out[3], out[2], out[4],
-                    out[5], out[6], out[7]);
+            fprintf(
+                stderr,
+                "[info] rac4 scePadRead %u port %d: analog mode %d, pressure %d, buttons "
+                "0x%02x%02x, "
+                "right %u %u, left %u %u\n",
+                reads - 1,
+                port,
+                pads[port].analog,
+                pads[port].pressure,
+                out[3],
+                out[2],
+                out[4],
+                out[5],
+                out[6],
+                out[7]
+            );
         }
     }
 
@@ -203,8 +214,13 @@ int func_0013BE88(int port, int slot, int mode, int lock) { /* scePadSetMainMode
     /* Only the two modes of the table exist. */
     if (!connected(port, slot) || (mode != 0 && mode != 1)) {
         if (trace_input()) {
-            fprintf(stderr, "[info] rac4 scePadSetMainMode port %d: mode %d refused (connected %d)\n", port,
-                    mode, connected(port, slot));
+            fprintf(
+                stderr,
+                "[info] rac4 scePadSetMainMode port %d: mode %d refused (connected %d)\n",
+                port,
+                mode,
+                connected(port, slot)
+            );
         }
         return 0;
     }

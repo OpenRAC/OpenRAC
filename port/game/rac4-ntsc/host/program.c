@@ -215,7 +215,11 @@ void rac4_program_probe(void) {
                  * (func_L00_005DBE48 sets bit 1 on the dread ones) when that byte has bit 1, so without it the
                  * dread challenges stayed padlocked after Valix's Let the Light Shine Through. */
                 first[0x300] |= 3;
-                const int defined = level == 2 ? 7 : (level == 4 ? 7 : (level == 7 ? 6 : (level == 10 ? 5 : 1))); /* retail's counts (Catacrom, Sarathos, Valix, Torval) */
+                const int defined =
+                    level == 2 ? 7
+                               : (
+                                     level == 4 ? 7 : (level == 7 ? 6 : (level == 10 ? 5 : 1))
+                                 ); /* retail's counts (Catacrom, Sarathos, Valix, Torval) */
                 /* Sarathos's table has seven: its fifth, Search and Destroy, is not listed in retail at the end of the
                  * planet (the dread challenges are Check Me Out and Swamp Fever) and black-screens when forced to start. */
                 const int hidden = level == 4 ? 4 : -1;
@@ -272,11 +276,16 @@ int func_004F24A8(int a0) {
         return 0;
     }
     switch (GREF(uint32_t, 0x003D32B0u + 4u * (uint32_t)index)) {
-    case 0x004F24F8u: return 1;
-    case 0x004F2500u: return 2;
-    case 0x004F2508u: return 3;
-    case 0x004F2510u: return 4;
-    default: return 0;
+        case 0x004F24F8u:
+            return 1;
+        case 0x004F2500u:
+            return 2;
+        case 0x004F2508u:
+            return 3;
+        case 0x004F2510u:
+            return 4;
+        default:
+            return 0;
     }
 }
 
@@ -319,6 +328,7 @@ int func_L00_005B2E70(float a0) {
  * off owner+0x3F0 (next at node+0x1AC), and a node is done when its progress bits (+0x178) cover its
  * required bits (+0x174). With the variable set, every node is marked done, so the waves end at once. */
 int func_L01_0056B5B0__game(int a0);
+
 int func_L01_0056B5B0(int a0) {
     static int skip = -1;
     if (skip < 0) {
@@ -336,10 +346,13 @@ int func_L01_0056B5B0(int a0) {
             node = GREF(uint32_t, node + 0x1ACu);
         }
         if (marked != 0) {
-            fprintf(stderr, "[info] OPENRAC_RAC4_SKIP_WAVES: %d wave(s) of the manager at %08x marked done\n",
-                    marked, (unsigned)a0);
+            fprintf(
+                stderr,
+                "[info] OPENRAC_RAC4_SKIP_WAVES: %d wave(s) of the manager at %08x marked done\n",
+                marked,
+                (unsigned)a0
+            );
         }
     }
     return func_L01_0056B5B0__game(a0);
 }
-

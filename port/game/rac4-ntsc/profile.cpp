@@ -161,10 +161,22 @@ std::optional<host::LiveMoby> read_live_moby(
         return std::nullopt;
     }
     live.matrix = {
-        r0[0] * scale, r0[1] * scale, r0[2] * scale, 0.0f,
-        r1[0] * scale, r1[1] * scale, r1[2] * scale, 0.0f,
-        r2[0] * scale, r2[1] * scale, r2[2] * scale, 0.0f,
-        pos[0],        pos[1],        pos[2],        1.0f,
+        r0[0] * scale,
+        r0[1] * scale,
+        r0[2] * scale,
+        0.0f,
+        r1[0] * scale,
+        r1[1] * scale,
+        r1[2] * scale,
+        0.0f,
+        r2[0] * scale,
+        r2[1] * scale,
+        r2[2] * scale,
+        0.0f,
+        pos[0],
+        pos[1],
+        pos[2],
+        1.0f,
     };
     return live;
 }
@@ -181,7 +193,9 @@ constexpr int kBangles = 15;
 
 // Adds `live` to `mobys` once for each part the game draws of it: its class's mesh, its bangles.
 void add_drawn_parts(
-    std::span<const std::uint8_t> ram, const host::LiveMoby& live, std::vector<host::LiveMoby>& mobys
+    std::span<const std::uint8_t> ram,
+    const host::LiveMoby& live,
+    std::vector<host::LiveMoby>& mobys
 ) {
     const auto word = at<std::int16_t>(ram, live.address + kMobyBangles);
     if (word == 0 || live.class_id <= 0) {
@@ -345,9 +359,8 @@ public:
     unsigned moby_hologram_with() const override { return 0x4000; }
 
     std::uint32_t shadow_directions() const override {
-        return openrac_guest_overlay() >= 0
-                   ? openrac_relocate_level_data(0, kL00ShadowDirections)
-                   : 0u;
+        return openrac_guest_overlay() >= 0 ? openrac_relocate_level_data(0, kL00ShadowDirections)
+                                            : 0u;
     }
 
     bool shadow_slab_on_up_axis() const override { return true; }
@@ -360,9 +373,8 @@ public:
     }
 
     std::uint32_t occlusion_mask() const override {
-        return openrac_guest_overlay() >= 0
-                   ? openrac_relocate_level_data(0, kL00OcclusionMask)
-                   : 0u;
+        return openrac_guest_overlay() >= 0 ? openrac_relocate_level_data(0, kL00OcclusionMask)
+                                            : 0u;
     }
 
     bool mobys_take_point_lights() const override { return true; }

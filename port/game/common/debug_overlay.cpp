@@ -2158,7 +2158,8 @@ void draw(const Shown& shown) {
     stats::lap("present");
 
     // The state F8 asked for (OPENRAC_SAVESTATE_HOTKEY_DIR), written at a tick boundary since.
-    if (const mods::HotkeySavestateResult saved = mods::take_hotkey_savestate_result(); saved.done) {
+    if (const mods::HotkeySavestateResult saved = mods::take_hotkey_savestate_result();
+        saved.done) {
         notify({
             .id = "hotkey_savestate",
             .title = saved.ok ? "State saved for the team" : "The state could not be saved",

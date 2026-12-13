@@ -951,8 +951,11 @@ bool pose_finite(const std::vector<rac1::JointMatrix>& pose) {
 // `bind` (each pose times the class's 3x4 inverse bind matrix at +0x14), else the poses alone. Empty
 // when they cannot be read.
 std::vector<rac1::JointMatrix> cached_pose(
-    std::span<const std::uint8_t> ram, std::uint32_t moby, std::size_t joints,
-    std::uint32_t skeleton, bool bind
+    std::span<const std::uint8_t> ram,
+    std::uint32_t moby,
+    std::size_t joints,
+    std::uint32_t skeleton,
+    bool bind
 ) {
     const std::uint32_t field = moby + g_pose_setup.joint_cache;
     const std::size_t moby_joints = at<std::uint8_t>(ram, field - 1);
@@ -973,9 +976,8 @@ std::vector<rac1::JointMatrix> cached_pose(
         // The joint's pose, four rows of four floats.
         for (std::size_t r = 0; r < 4; ++r) {
             for (std::size_t c = 0; c < 4; ++c) {
-                p[r][c] = at<float>(
-                    ram, cache + static_cast<std::uint32_t>(0x40 * j + 0x10 * r + 4 * c)
-                );
+                p[r][c] =
+                    at<float>(ram, cache + static_cast<std::uint32_t>(0x40 * j + 0x10 * r + 4 * c));
 
                 if (!std::isfinite(p[r][c])) {
                     return {};

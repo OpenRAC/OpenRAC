@@ -286,12 +286,14 @@ void tick_boundary(std::uint32_t tick, std::uint32_t boundary = 0);
 // running game, written at the next tick boundary to DIR/hotkey_f<FRAME>.state.
 bool hotkey_savestate_enabled();
 void request_hotkey_savestate();
+
 // The line to show once a requested state was written (or failed), once; empty otherwise.
 struct HotkeySavestateResult {
     bool done = false;
     bool ok = false;
     std::string file{};
 };
+
 HotkeySavestateResult take_hotkey_savestate_result();
 
 // The mods' tabs in OpenRAC's menu (developer_menu).
