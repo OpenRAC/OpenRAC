@@ -970,15 +970,19 @@ std::vector<rac1::JointMatrix> cached_pose(
 
     std::vector<rac1::JointMatrix> out(joints, rac1::kIdentityJoint);
 
+    // Each joint the moby keeps a pose for; the class's joints past them stay at identity.
     for (std::size_t j = 0; j < moby_joints; ++j) {
         rac1::JointMatrix p{};
 
         // The joint's pose, four rows of four floats.
         for (std::size_t r = 0; r < 4; ++r) {
+            // Each of the row's four floats, 4 bytes apart.
             for (std::size_t c = 0; c < 4; ++c) {
                 p[r][c] =
                     at<float>(ram, cache + static_cast<std::uint32_t>(0x40 * j + 0x10 * r + 4 * c));
 
+                // One value that is not finite drops the whole pose: a half-written cache would
+                // tear the model.
                 if (!std::isfinite(p[r][c])) {
                     return {};
                 }
@@ -989,11 +993,13 @@ std::vector<rac1::JointMatrix> cached_pose(
         if (j == 0) {
             const float n0 = p[0][0] * p[0][0] + p[0][1] * p[0][1] + p[0][2] * p[0][2];
 
+            // A root rotation row of length near zero is a cache the game has not filled yet.
             if (!(n0 > 1.0e-6f)) {
                 return {};
             }
         }
 
+        // Without the bind matrices the poses are the answer as they are.
         if (!bind) {
             out[j] = p;
             continue;
@@ -1003,9 +1009,11 @@ std::vector<rac1::JointMatrix> cached_pose(
         // program multiplies the pose's rows by its columns, so s[i][r] is row r, column i.
         float s[4][3]{};
 
+        // Each of the bind matrix's three rows, 0x10 bytes apart.
         for (std::size_t r = 0; r < 3; ++r) {
             const std::uint32_t row = skeleton + static_cast<std::uint32_t>(0x30 * j + 0x10 * r);
 
+            // Its four columns, stored as s[column][row] for the product below.
             for (std::size_t i = 0; i < 4; ++i) {
                 s[i][r] = at<float>(ram, row + static_cast<std::uint32_t>(4 * i));
             }
@@ -1013,12 +1021,17 @@ std::vector<rac1::JointMatrix> cached_pose(
 
         rac1::JointMatrix f{};
 
+        // The 3x3 part of the palette entry: each basis row of the bind matrix taken through the
+        // pose's rotation.
         for (std::size_t i = 0; i < 3; ++i) {
+            // Each of the three components.
             for (std::size_t c = 0; c < 3; ++c) {
                 f[i][c] = p[0][c] * s[i][0] + p[1][c] * s[i][1] + p[2][c] * s[i][2];
             }
         }
 
+        // The translation row: the bind translation through the pose's rotation, plus the pose's
+        // own translation.
         for (std::size_t c = 0; c < 3; ++c) {
             f[3][c] = p[0][c] * s[3][0] + p[1][c] * s[3][1] + p[2][c] * s[3][2] + p[3][c];
         }
@@ -1027,7 +1040,9 @@ std::vector<rac1::JointMatrix> cached_pose(
 
         // A palette entry that is not finite poses nothing.
         for (const auto& row : f) {
+            // Each value of each row.
             for (const float x : row) {
+                // One value that is not finite drops the palette.
                 if (!std::isfinite(x)) {
                     return {};
                 }
@@ -1055,6 +1070,7 @@ std::vector<rac1::JointMatrix> evaluate_moby(
 
     // A game that keeps each moby's poses itself (Deadlocked) is posed from them.
     if (g_pose_setup.joint_cache != 0 && keys == nullptr) {
+        // A joint count of zero or more than the port poses is not a pose to read.
         if (joints == 0 || joints > kMaxJoints) {
             return {};
         }

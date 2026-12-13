@@ -1168,6 +1168,7 @@ uint32_t openrac_sound_command(uint32_t command, const void* data, uint32_t size
     // The commands the game batches; each reads its arguments as 32-bit words.
     switch (command) {
         case OPENRAC_SND_SET_MASTER_VOLUME:  // group, volume
+            // A command shorter than its two words (group, volume) is ignored.
             if (d != nullptr && size >= 8) {
                 openrac_sound_set_master_volume(word(d, 0), word(d, 1));
             }

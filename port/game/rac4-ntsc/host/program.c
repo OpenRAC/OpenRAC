@@ -84,6 +84,8 @@ static int hero(float position[3], float rotation[3], int32_t* state) {
 
     memcpy(&level, G(CURRENT_LEVEL), sizeof level);
 
+    /* Each level's player block lies a fixed distance below level 1's (see above). Level 1 has none
+     * to subtract, and a level with no known block has no hero. */
     if (level == 2) {
         lower = CATACROM_BLOCK;
     } else if (level == 4) {
@@ -135,6 +137,8 @@ void func_004E5550(void);
 int func_001579A0(void) {
     static int range_set;
 
+    /* The relocation's $gp and the levels' range are set once, on the first call, before the game
+     * copies a program in. */
     if (!range_set) {
         range_set = 1;
         /* As rac3-pal: only $gp and the levels' range. The executable's own C is not relocated
@@ -179,6 +183,7 @@ void rac4_program_probe(void) {
     static long frame = -1, level;
     static long sent;
 
+    /* The first call reads the settings; later calls keep what it found. */
     if (frame < 0) {
         const char* v = openrac_env_string("OPENRAC_RAC4_NEXT");
         char* end = NULL;
@@ -186,6 +191,8 @@ void rac4_program_probe(void) {
         frame = v != NULL ? strtol(v, &end, 10) : 0;
         level = end != NULL && *end == ':' ? strtol(end + 1, NULL, 10) : -1;
 
+        /* With no OPENRAC_RAC4_NEXT, --level under OPENRAC_DIRECT sends the front end at the
+         * DIRECT_FRAME-th chain. */
         if (frame <= 0 && openrac_game_start_level >= 0
             && openrac_env_string("OPENRAC_DIRECT") != NULL) {
             frame = DIRECT_FRAME;
@@ -193,6 +200,7 @@ void rac4_program_probe(void) {
         }
     }
 
+    /* Only the front end's chain of the frame asked for sends it on, once. */
     if (frame <= 0 || level < 0 || loaded_overlay != OPENRAC_OVERLAY_EXE || ++sent != frame) {
         return;
     }
@@ -204,6 +212,8 @@ void rac4_program_probe(void) {
         word(CURRENT_LEVEL)
     );
 
+    /* Level 1 is left the way the main menu's New Game leaves for it. Every other level is set up
+     * by hand: its challenges, the bot upgrades, then the next level and the exit word. */
     if (level == 1) {
         /* Level 1 as the main menu's New Game leaves for it (func_004D3618's first case):
          * func_004E5550 sets 0x00171B2C, 0x001DFC48 and 0x0021DAD8 to 1 and calls
@@ -217,9 +227,13 @@ void rac4_program_probe(void) {
          * OPENRAC_RAC4_CHALLENGE=0 keeps the empty menu. */
         const char* challenge = openrac_env_string("OPENRAC_RAC4_CHALLENGE");
 
+        /* Only levels up to 20 index a challenge block; OPENRAC_RAC4_CHALLENGE=0 leaves its records
+         * empty. */
         if (level <= 20 && (challenge == NULL || strcmp(challenge, "0") != 0)) {
             uint8_t* first = G(CHALLENGES + (gaddr)((level - 1) % 20) * CHALLENGE_BLOCK);
 
+            /* A first challenge whose status is still 0 belongs to a fresh game; a status already
+             * set is left alone. */
             if (first[8] == 0) {
                 /* Retail's Catacrom arrival (savestate 17) has 7 for the running challenge (bit 0 exists,
                  * bit 1 available, bit 2 active) and 1 for each other challenge the planet defines; the
@@ -245,7 +259,11 @@ void rac4_program_probe(void) {
                 const char* unlock = openrac_env_string("OPENRAC_RAC4_UNLOCK_CHALLENGES");
                 const uint8_t others = (unlock != NULL && unlock[0] == '1') ? 3 : 1;
 
+                /* Every other challenge the planet defines gets the status the setting asks for,
+                 * except the hidden one. */
                 for (int i = 1; i < defined; i++) {
+                    /* A challenge that already has a status keeps it, and the hidden one stays
+                     * unlisted. */
                     if (i != hidden && first[i * 12 + 8] == 0) {
                         first[i * 12 + 8] = others;
                     }
@@ -263,6 +281,8 @@ void rac4_program_probe(void) {
 
             upgrades[7] = 1;
 
+            /* Sarathos's fourth challenge is the one that rewards upgrade 9, so a start there
+             * leaves it unset. */
             if (level != 4) {
                 upgrades[9] = 1;
             }
@@ -287,20 +307,25 @@ void rac4_program_probe(void) {
 int func_004F24A8__game(int a0);
 
 int func_004F24A8(int a0) {
+    /* In a level's program the game's own copy runs; this replacement serves the boot program's. */
     if (openrac_guest_overlay() >= 0) {
         return func_004F24A8__game(a0); /* a level's copy: its own table and cases */
     }
 
     int32_t index = a0 - 1;
 
+    /* Split screen's levels are numbered from 0x15, not 1, so the index starts there. */
     if (GREF(int32_t, 0x0021EDD4u) == 0 && GREF(int32_t, 0x0021EDD8u) == 1) {
         index = a0 - 0x15; /* split screen's levels */
     }
 
+    /* The jump table has 15 entries; a level number outside it names no planet. */
     if ((uint32_t)index >= 15u) {
         return 0;
     }
 
+    /* Each table entry is the address of one of the split-off functions that return the planet; the
+     * case turns that address into the planet's number. */
     switch (GREF(uint32_t, 0x003D32B0u + 4u * (uint32_t)index)) {
         case 0x004F24F8u:
             return 1;
@@ -330,12 +355,15 @@ int func_L00_005B2E70__game(float a0);
 int func_L00_005B2E70(float a0) {
     static int strict = -1;
 
+    /* The setting is read once. */
     if (strict < 0) {
         strict = openrac_env_string("OPENRAC_RAC4_FADE_STRICT") != NULL;
     }
 
     const int done = func_L00_005B2E70__game(a0);
 
+    /* The game's own answer stands once it says done, and always with OPENRAC_RAC4_FADE_STRICT
+     * set. */
     if (done || strict) {
         return done;
     }
@@ -345,6 +373,8 @@ int func_L00_005B2E70(float a0) {
     const int32_t count = players != 0 ? word(players) : 0;
     int reached = count > 0;
 
+    /* Every player's fade must have reached 1.0 (less the rounding margin); the walk stops at the
+     * first one that has not. */
     for (int32_t i = 0; i < count && reached; i++) {
         float f;
 
@@ -365,17 +395,24 @@ int func_L01_0056B5B0__game(int a0);
 int func_L01_0056B5B0(int a0) {
     static int skip = -1;
 
+    /* The setting is read once; an empty value or 0 leaves it off. */
     if (skip < 0) {
         const char* v = openrac_env_string("OPENRAC_RAC4_SKIP_WAVES");
 
         skip = v != NULL && v[0] != '\0' && v[0] != '0';
     }
 
+    /* With the setting on and the manager's pvars inside main memory, its wave nodes are marked
+     * done. */
     if (skip && a0 != 0 && (gaddr)a0 < 0x02000000u) {
         gaddr node = GREF(uint32_t, (gaddr)a0 + 0x3F0u);
         int marked = 0;
 
+        /* The walk is capped at 64 nodes and ends at a link outside main memory, so a broken list
+         * cannot run it forever. */
         for (int k = 0; k < 64 && node != 0 && node < 0x02000000u; ++k) {
+            /* A node whose progress bits differ from its required bits is not done; copying the
+             * required bits over marks it done. */
             if (GREF(uint32_t, node + 0x178u) != GREF(uint32_t, node + 0x174u)) {
                 GREF(uint32_t, node + 0x178u) = GREF(uint32_t, node + 0x174u);
                 ++marked;
@@ -384,6 +421,7 @@ int func_L01_0056B5B0(int a0) {
             node = GREF(uint32_t, node + 0x1ACu);
         }
 
+        /* Log only when a node was changed. */
         if (marked != 0) {
             fprintf(
                 stderr,

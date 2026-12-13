@@ -96,15 +96,20 @@ void apply_rac4_defaults(kbm::Settings& s) {
     static const int kShiftLeft = openrac_bind_from_name("ShiftLeft");
     static const int kAltLeft = openrac_bind_from_name("AltLeft");
 
+    // Quick Select still has the shared default, Right click alone: Q joins it.
     if (binds[idx(Action::QuickSelect)][0] == OPENRAC_BIND_MOUSE_RIGHT
         && binds[idx(Action::QuickSelect)][1] == 0) {
         binds[idx(Action::QuickSelect)] = {kKeyQ, OPENRAC_BIND_MOUSE_RIGHT};
 
+        // Q was Camera Reset in the shared defaults; it is Quick Select now, so Camera Reset gives
+        // it up.
         if (binds[idx(Action::CameraReset)][0] == kKeyQ) {
             binds[idx(Action::CameraReset)] = {0, 0};
         }
     }
 
+    // Strafe and Walk are still the shared defaults: Left Shift becomes Walk (Alt Left stays its
+    // second key) and Strafe is left unbound.
     if (binds[idx(Action::Strafe)][0] == kShiftLeft && binds[idx(Action::Walk)][0] == kAltLeft) {
         binds[idx(Action::Walk)] = {kShiftLeft, kAltLeft};
         binds[idx(Action::Strafe)] = {0, 0};
@@ -114,6 +119,7 @@ void apply_rac4_defaults(kbm::Settings& s) {
 // The D-pad keys' binds from their settings, warning of one that is also bound to an action of play
 // (it would press both).
 void read_pad_binds(openrac::Mod& mod) {
+    // Each D-pad key's binds are read from its own setting.
     for (std::size_t i = 0; i < kPadKeys.size(); ++i) {
         kbm::Binds& binds = s_pad_binds[i];
 
@@ -122,10 +128,14 @@ void read_pad_binds(openrac::Mod& mod) {
             kbm::parse_binds(kPadKeys[i].fallback, binds);
         }
 
+        // Every key bound to this D-pad key is checked against the actions of play.
         for (int bind : binds) {
+            // An unbound slot (0) clashes with nothing.
             for (int a = 0; bind != 0 && a < kbm::kActionCount; ++a) {
                 const auto& action = s_set.binds.binds[static_cast<std::size_t>(a)];
 
+                // Only an action of play clashes: the D-pad key would press its button as well as
+                // the action.
                 if (kbm::kActions[static_cast<std::size_t>(a)].group == kbm::Group::Play
                     && (action[0] == bind || action[1] == bind)) {
                     mod.warn(
@@ -149,11 +159,15 @@ void read_settings(openrac::Mod& mod) {
 // a play action's (kbm::bind_counts): the keyboard's always, the mouse's only in play with the
 // cursor captured, nothing while the port's overlay has the input.
 bool pad_key_active(const kbm::Binds& binds, const kbm::TickInput& t) {
+    // The port's overlay has the input, so no D-pad key counts.
     if (t.in->overlay != 0) {
         return false;
     }
 
+    // One active bind is enough for the key to count.
     for (int bind : binds) {
+        // A mouse bind counts only in play with the cursor captured; the key is down, or went down
+        // since the last tick.
         if (bind != 0 && (!kbm::is_mouse(bind) || t.play)
             && (openrac_bind_held(t.in, bind) || openrac_bind_pressed(t.in, bind))) {
             return true;
@@ -172,11 +186,14 @@ Context where_is_game() {
 
 // Whether any bind in `b` is held or pressed this tick (used for E = Circle interact in Play).
 bool any_key_active(const kbm::Binds& b, const openrac_input* in) {
+    // The port's overlay has the input, so no key counts as active.
     if (in->overlay != 0) {
         return false;
     }
 
+    // One active bind is enough for the action to count.
     for (int code : b) {
+        // Mouse binds do not count here: the key is held, or went down since the last tick.
         if (code != 0 && !kbm::is_mouse(code)
             && (openrac_bind_held(in, code) || openrac_bind_pressed(in, code))) {
             return true;
@@ -188,6 +205,7 @@ bool any_key_active(const kbm::Binds& b, const openrac_input* in) {
 
 // Deadlocked Lock-Strafe button mapping in Play; delegates out-of-play contexts to kbm::buttons_for.
 std::uint16_t rac4_buttons_for(Context where, kbm::ActionSet held, const openrac_input* in) {
+    // Outside play the shared menu mapping decides the buttons.
     if (where != Context::Play) {
         std::uint16_t menu = kbm::buttons_for(where, held, /*dialog_kind=*/1);
 
@@ -206,6 +224,7 @@ std::uint16_t rac4_buttons_for(Context where, kbm::ActionSet held, const openrac
     std::uint16_t b = 0;
 
     const auto set = [&](bool when, std::uint16_t button) {
+        // A button is pressed only while the action it stands for is held.
         if (when) {
             b = static_cast<std::uint16_t>(b | button);
         }
@@ -247,13 +266,18 @@ void step(const openrac_input* in, const kbm::PadState& pad) {
     t.where = where;
     kbm::where_mouse_counts(t);
 
+    // A scripted run with a hidden window never has the cursor captured, so the mouse's play binds
+    // would not count; count them as if it were.
     if (kScriptedHidden && where == Context::Play && in->overlay == 0) {
         t.play = true;
     }
 
     kbm::ActionSet raw_held = kbm::actions_held(s_set.binds, t);
 
+    // A D-pad key joins the held set after the actions' bits, so the latch treats it as it does an
+    // action.
     for (std::size_t i = 0; i < kPadKeys.size(); ++i) {
+        // A D-pad key counts when one of its binds is held or went down since the last tick.
         if (pad_key_active(s_pad_binds[i], t)) {
             raw_held |= pad_bit(i);
         }
@@ -264,6 +288,8 @@ void step(const openrac_input* in, const kbm::PadState& pad) {
     s_pad = kbm::Virtual{};
     s_pad.held = rac4_buttons_for(where, held, in);
 
+    // Out of play the keys move the menu's cursor (the arrows and WASD as the D-pad) and nothing of
+    // play carries over; the step ends here.
     if (where != Context::Play) {
         s_ring_open = false;
         s_ring.reset();
@@ -274,7 +300,10 @@ void step(const openrac_input* in, const kbm::PadState& pad) {
         constexpr std::array<std::uint16_t, 4> kPadDirs =
             {kbm::kUp, kbm::kDown, kbm::kLeft, kbm::kRight};
 
+        // W, A, S and D also press the D-pad, each repeating while held as the menu's own
+        // directions do.
         for (std::size_t i = 0; i < kMoveDirs.size(); ++i) {
+            // A repeat that fires this tick presses the matching D-pad direction.
             if (s_wasd_dirs[i].step((held & kbm::bit(kMoveDirs[i])) != 0)) {
                 s_pad.held = static_cast<std::uint16_t>(s_pad.held | kPadDirs[i]);
             }
@@ -290,6 +319,7 @@ void step(const openrac_input* in, const kbm::PadState& pad) {
 
     const bool ring = (held & kbm::bit(Action::QuickSelect)) != 0;
 
+    // The Quick Select opened this tick: its pointer starts at the centre.
     if (ring && !s_ring_open) {
         s_ring.reset();
     }
@@ -303,6 +333,8 @@ void step(const openrac_input* in, const kbm::PadState& pad) {
     const bool left = (held & kbm::bit(Action::MoveLeft)) != 0;
     const bool right = (held & kbm::bit(Action::MoveRight)) != 0;
 
+    // The crank turns only while Ratchet holds the bolt and exactly one of A and D is held; both or
+    // neither turns nothing.
     if (left != right && s_mod->memory().read<std::int32_t>(kPlayerState) == kStateBoltCrank) {
         s_crank_angle += left ? kCrankStep : -kCrankStep;
         s_pad.left_x = std::cos(s_crank_angle);
@@ -312,6 +344,8 @@ void step(const openrac_input* in, const kbm::PadState& pad) {
     const bool aiming = (held & kbm::bit(Action::Aim)) != 0;
     const kbm::GyroLook gyro = kbm::gyro_look(t, s_set, aiming);
 
+    // The mouse or the gyro turns the camera, unless the Quick Select is open (the mouse points at
+    // a slot then) or the gamepad's right stick already does.
     if (!ring && (t.play || gyro.on) && !pad.look) {
         // Deadlocked's positive pad right-stick X turns the camera right, so mouse X keeps that
         // same sign. Gyro yaw already follows the pad convention.
@@ -341,6 +375,7 @@ void on_pad(int port, std::uint8_t* report, int size) {
 
     kbm::on_pad(*s_mod, port, report, size, s_tick, s_pad, step);
 
+    // A right stick out of its rest wins: the bytes the pad sent go back over what the mouse wrote.
     if (pad_look) {
         report[2] = right_x;
         report[3] = right_y;
@@ -348,10 +383,12 @@ void on_pad(int port, std::uint8_t* report, int size) {
 }
 
 void load(openrac::Mod& mod) {
+    // This mod is for Deadlocked only.
     if (mod.game() != "rac4") {
         throw openrac::Error("this is Deadlocked's keyboard and mouse");
     }
 
+    // The port must offer the keyboard and mouse (interface 1.3).
     if (!mod.has_input()) {
         throw openrac::Error("needs OpenRAC with mod interface 1.3 (the keyboard and mouse)");
     }

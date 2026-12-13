@@ -235,6 +235,8 @@ bool toc_level_program(int level, bool deadlocked, std::vector<std::uint8_t>* by
                 const std::int32_t file_sector = word(toc, header + 4);
                 const std::int32_t data_sector = word(toc, header + data_sector_field);
 
+                // A header with no file sector or no data sector does not locate the level's
+                // program.
                 if (file_sector <= 0 || data_sector < 0) {
                     return false;
                 }
@@ -278,6 +280,7 @@ bool level_program_from_disc(int level, std::vector<std::uint8_t>* bytes) {
     // Up Your Arsenal and Deadlocked share the table of contents layout.
     const std::string game = openrac_game.game;
 
+    // One function reads both games' tables; the game picks where the level data sector sits.
     if (game == "rac3" || game == "rac4") {
         return toc_level_program(level, game == "rac4", bytes);
     }

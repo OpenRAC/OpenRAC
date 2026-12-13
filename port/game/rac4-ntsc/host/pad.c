@@ -37,6 +37,7 @@ enum {
 static int trace_input(void) {
     static int on = -1;
 
+    /* The environment is read once; any non-empty value turns the trace on. */
     if (on < 0) {
         const char* v = openrac_env_string("OPENRAC_TRACE_INPUT");
 
@@ -125,9 +126,11 @@ int func_0013BA20(int port, int slot, int data) { /* scePadRead */
         memset(out + 8, 0, 12);
     }
 
+    /* The trace follows the first controller port only. */
     if (trace_input() && port == 0) {
         static unsigned reads;
 
+        /* One read in a hundred is logged, so the output stays short. */
         if (reads++ % 100 == 0) {
             fprintf(
                 stderr,
@@ -216,6 +219,7 @@ int func_0013BE88(int port, int slot, int mode, int lock) { /* scePadSetMainMode
 
     /* Only the two modes of the table exist. */
     if (!connected(port, slot) || (mode != 0 && mode != 1)) {
+        /* A refused mode change is logged when the input trace is on. */
         if (trace_input()) {
             fprintf(
                 stderr,
@@ -236,6 +240,7 @@ int func_0013BE88(int port, int slot, int mode, int lock) { /* scePadSetMainMode
         pads[port].pressure = 0;
     }
 
+    /* An accepted mode change is logged when the input trace is on. */
     if (trace_input()) {
         fprintf(stderr, "[info] rac4 scePadSetMainMode port %d: mode %d\n", port, mode);
     }

@@ -87,6 +87,8 @@ int func_L00_00678CD0(int address) {
 static void note_next_list(gaddr chain) {
     const gaddr buffers = list_buffers();
 
+    /* No buffer table yet (before the game set up its display lists), or one whose two words
+     * would lie past the 32 MB of EE memory: nothing to tell the recorder. */
     if (buffers == 0 || buffers + 8u > 0x02000000u) {
         return;
     }
@@ -95,6 +97,7 @@ static void note_next_list(gaddr chain) {
     const gaddr b1 = GREF(gaddr, buffers + 4u);
     const gaddr next = chain == b0 ? b1 : b0;
 
+    /* A buffer that is not set, or not in EE memory, is not a list the recorder can start on. */
     if (next != 0 && next < 0x02000000u) {
         openrac_frame_list_begin(next);
     }

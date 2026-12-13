@@ -85,10 +85,13 @@ static void rac4_rotation(openrac_u32 m, float angle, enum Rac4Axis axis, int fo
     openrac_ee_sq(m + 0x10, 0, 0);
     openrac_ee_sq(m + 0x20, 0, 0);
 
+    /* The four-row matrices also set row 3 to vf0 (0, 0, 0, 1). */
     if (four_rows) {
         openrac_ee_sq(m + 0x30, 0, 0x3F80000000000000ull);
     }
 
+    /* Each axis has its own places for the 1 and for cos, sin, -sin, cos, as the function it stands
+     * for writes them. */
     switch (axis) {
         case RAC4_AXIS_X: /* func_004FE178, func_004FE1B8 */
             openrac_ee_sw(m + 0x00, 0x3F800000u);

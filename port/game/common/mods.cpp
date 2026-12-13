@@ -3055,6 +3055,7 @@ bool debug_save(
     const std::size_t size = snapshot_size_of(host);
     std::vector<std::uint8_t> bytes(size);
 
+    // Without a snapshot size, or when the save call fails, there is nothing to write.
     if (size == 0 || snapshot_save_of(host, bytes.data(), size) != 0) {
         log::error("OPENRAC_SAVESTATE_SAVE: the snapshot at tick {} failed", tick);
         return false;
@@ -3078,6 +3079,8 @@ bool debug_save(
     out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(size));
     out.close();
 
+    // The stream's error flag is checked after the close, so a write that did not complete is
+    // reported.
     if (!out) {
         log::error("OPENRAC_SAVESTATE_SAVE: cannot write {}", file);
         return false;
@@ -3122,6 +3125,8 @@ std::optional<std::string> hotkey_dir() {
 void hotkey_savestate(const Host* host, std::uint32_t tick, std::uint32_t boundary) {
     const std::optional<std::string> dir = hotkey_dir();
 
+    // Only a pending F8 press with OPENRAC_SAVESTATE_HOTKEY_DIR set writes a state; taking the
+    // press clears it.
     if (!dir || !g_hotkey_save_wanted.exchange(false)) {
         return;
     }
@@ -3132,6 +3137,7 @@ void hotkey_savestate(const Host* host, std::uint32_t tick, std::uint32_t bounda
     const std::string file = (fs::path(*dir) / std::format("hotkey_f{}.state", tick)).string();
     const bool ok = debug_save(host, tick, boundary, file);
 
+    // The log says where the state went and how to load it, or that the write failed.
     if (ok) {
         log::info(
             "savestate saved: {} (F8 at frame {}, level {}; load: OPENRAC_SAVESTATE_LOAD={})",
@@ -3154,17 +3160,21 @@ std::vector<std::pair<std::uint64_t, std::string>> debug_save_list() {
     std::vector<std::pair<std::uint64_t, std::string>> list;
     const std::optional<std::string_view> spec = env::value(env::Var::SavestateSave);
 
+    // OPENRAC_SAVESTATE_SAVE is not set: nothing to save.
     if (!spec) {
         return list;
     }
 
     std::string_view rest = *spec;
 
+    // The loop ends when every comma-separated entry has been read.
     while (!rest.empty()) {
         const std::size_t comma = rest.find(',');
         const std::string_view item = rest.substr(0, comma);
         const std::size_t colon = item.find(':');
 
+        // An entry is FRAME:FILE with both parts present; any other non-empty entry is reported and
+        // skipped.
         if (colon != std::string_view::npos && colon > 0 && colon + 1 < item.size()) {
             list.emplace_back(
                 std::strtoull(std::string(item.substr(0, colon)).c_str(), nullptr, 10),
@@ -3183,6 +3193,7 @@ std::vector<std::pair<std::uint64_t, std::string>> debug_save_list() {
 void debug_savestates(std::uint32_t tick, std::uint32_t boundary) {
     const Host* host = g_savestate_host;
 
+    // The state's header holds the level, so saving and loading both need the host's loaded_level.
     if (host == nullptr || host->loaded_level == nullptr) {
         return;
     }
@@ -3190,7 +3201,9 @@ void debug_savestates(std::uint32_t tick, std::uint32_t boundary) {
     // Each save at the first boundary from its FRAME on.
     static std::vector<std::pair<std::uint64_t, std::string>> saves = debug_save_list();
 
+    // Each entry is written once, then dropped from the list.
     for (auto it = saves.begin(); it != saves.end();) {
+        // An entry is due at the first boundary at or after its FRAME.
         if (tick >= it->first) {
             debug_save(host, tick, boundary, it->second);
             it = saves.erase(it);
@@ -3207,6 +3220,7 @@ void debug_savestates(std::uint32_t tick, std::uint32_t boundary) {
     static const std::optional<std::string_view> load_spec = env::value(env::Var::SavestateLoad);
     static bool load_done = !load_spec || load_spec->empty();
 
+    // The load was done, or never asked for: nothing more to do at this boundary.
     if (load_done) {
         return;
     }
@@ -3219,11 +3233,13 @@ void debug_savestates(std::uint32_t tick, std::uint32_t boundary) {
     static openrac_vu0_state vu0{};
     static bool read = false;
 
+    // The first boundary reads and checks the file; later ones only wait for the moment to restore.
     if (!read) {
         read = true;
         load_file = std::string(*load_spec);
         const std::size_t at = load_file.rfind('@');
 
+        // A trailing @ and digits name the tick to restore at; the rest is the file's path.
         if (at != std::string::npos && at + 1 < load_file.size()
             && load_file.find_first_not_of("0123456789", at + 1) == std::string::npos) {
             load_at = std::strtoll(load_file.c_str() + at + 1, nullptr, 10);
@@ -3234,6 +3250,8 @@ void debug_savestates(std::uint32_t tick, std::uint32_t boundary) {
 
         in.read(reinterpret_cast<char*>(&header), sizeof(header));
 
+        // A header that is not this build's (magic, version, snapshot size or VU0 size), or VU0
+        // registers cut short, ends the run.
         if (!in || std::memcmp(header.magic, kDebugStateMagic, sizeof(header.magic)) != 0
             || header.version != kDebugStateVersion || header.payload != snapshot_size_of(host)
             || header.vu0_size != sizeof(vu0)
@@ -3249,6 +3267,7 @@ void debug_savestates(std::uint32_t tick, std::uint32_t boundary) {
         state.resize(header.payload);
         in.read(reinterpret_cast<char*>(state.data()), static_cast<std::streamsize>(state.size()));
 
+        // The snapshot's bytes are cut short, which ends the run.
         if (!in) {
             log::error("OPENRAC_SAVESTATE_LOAD: {} is cut short", load_file);
             std::exit(5);
@@ -3265,13 +3284,18 @@ void debug_savestates(std::uint32_t tick, std::uint32_t boundary) {
         );
     }
 
+    // With @FRAME the state is restored from that tick on; without it, when the saved level has
+    // control.
     if (load_at >= 0) {
+        // Before the @FRAME tick, wait.
         if (static_cast<long long>(tick) < load_at) {
             return;
         }
     } else {
         const std::int64_t since = host->since_control != nullptr ? host->since_control() : -1;
 
+        // Wait until the saved level's program runs, the player has control and the boundary is of
+        // the kind the state was saved at.
         if (host->loaded_level() != header.overlay || since < 0 || boundary != header.boundary) {
             return;
         }
@@ -3280,6 +3304,7 @@ void debug_savestates(std::uint32_t tick, std::uint32_t boundary) {
     load_done = true;
     const auto started = std::chrono::steady_clock::now();
 
+    // A state the snapshot call refuses (another build, game or disc) ends the run.
     if (snapshot_load_of(host, state.data(), state.size()) != 0) {
         log::error(
             "OPENRAC_SAVESTATE_LOAD: {} was refused (another build, game or disc?)", load_file
@@ -3306,6 +3331,7 @@ bool hotkey_savestate_enabled() {
 }
 
 void request_hotkey_savestate() {
+    // The hotkey counts only when OPENRAC_SAVESTATE_HOTKEY_DIR names a directory.
     if (hotkey_savestate_enabled()) {
         g_hotkey_save_wanted = true;
     }

@@ -82,6 +82,8 @@ static const struct {
 };
 
 static void register_level_entries(void) {
+    /* Each level's copy of func_0050E440 is registered to the executable's function, since the
+     * levels' catalogue starts none there. */
     for (size_t i = 0; i < sizeof k_0050E440_copies / sizeof k_0050E440_copies[0]; i++) {
         const openrac_fn_entry entry =
             {k_0050E440_copies[i].address, (openrac_host_fn)func_0050E440, "func_0050E440"};

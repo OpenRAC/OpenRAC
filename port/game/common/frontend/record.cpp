@@ -464,6 +464,8 @@ void scripted_pad_after_mods(int port, std::uint8_t* report, int size) {
     constexpr int kReport = 18;
     constexpr unsigned kPressureBit[12] = {5, 7, 4, 6, 12, 13, 14, 15, 10, 11, 8, 9};
 
+    // Only the first pad is scripted, and only a report long enough to hold the buttons, sticks and
+    // pressures.
     if (port != 0 || size < kReport) {
         return;
     }
@@ -478,6 +480,7 @@ void scripted_pad_after_mods(int port, std::uint8_t* report, int size) {
     std::memcpy(was_analog, analog, sizeof was_analog);
     scripted_pad(buttons, analog);
 
+    // The script changed nothing: the report stays as the mods left it.
     if (buttons == was && std::memcmp(analog, was_analog, sizeof analog) == 0) {
         return;
     }

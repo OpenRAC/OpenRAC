@@ -113,6 +113,8 @@ void push_pointer(const ScriptedInput& input, SDL_WindowID window) {
         const SDL_WindowFlags flags = SDL_GetWindowFlags(w);
         const auto hidden = env::value(env::Var::Hidden);
 
+        // The cursor moves only in a window that is shown and has the focus, in a run that is not
+        // hidden.
         if ((!hidden || hidden->empty()) && (flags & SDL_WINDOW_HIDDEN) == 0
             && (flags & SDL_WINDOW_INPUT_FOCUS) != 0) {
             SDL_WarpMouseInWindow(w, input.x, input.y);

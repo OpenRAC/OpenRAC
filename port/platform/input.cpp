@@ -446,6 +446,8 @@ void Input::key_down(const SDL_Event& event) {
     if (!event.key.repeat && static_cast<std::size_t>(event.key.scancode) < kKeyCount) {
         m_went_down[static_cast<std::size_t>(event.key.scancode)] = 1;
 
+        // A scripted run with a hidden window has no keyboard focus, so the key also goes in a
+        // table of its own that counts as held until its key-up.
         if (scripted_hidden()) {
             s_scripted_keys[static_cast<std::size_t>(event.key.scancode)] = 1;
         }
@@ -456,6 +458,8 @@ void Input::key_down(const SDL_Event& event) {
     // Typing: the keys that edit the text rather than type a character, repeats too (a held
     // Backspace keeps deleting). SDL's text input gives the characters.
     if (m_typing && m_typed.size() < kTypedMax) {
+        // The edit keys type ASCII's control codes: Backspace 8, Tab 9, Return and keypad Enter 10,
+        // Escape 27. Other keys type through SDL's text input.
         switch (event.key.key) {
             case SDLK_BACKSPACE:
                 m_typed.push_back(8);
@@ -487,6 +491,7 @@ void Input::text_input(const SDL_Event& event) {
     // The text is UTF-8: each character's code point, a malformed byte skipped.
     const auto* s = reinterpret_cast<const unsigned char*>(event.text.text);
 
+    // The loop ends when the text is read to its end, or the typed queue is full.
     while (*s != 0 && m_typed.size() < kTypedMax) {
         const unsigned char lead = *s++;
         int more = 0;
@@ -512,6 +517,7 @@ void Input::text_input(const SDL_Event& event) {
 
         // The continuation bytes, each 10xxxxxx.
         for (int i = 0; i < more; ++i) {
+            // A byte that is not a continuation cuts the character short.
             if ((*s & 0xC0) != 0x80) {
                 whole = false;
                 break;
@@ -533,6 +539,8 @@ void Input::set_typing(bool on) {
     // On: SDL's text input in the window with the keyboard (again, if something else turned it
     // off since). With no window focused it waits for the next call.
     if (on) {
+        // Text input is started only in a window with the keyboard that has it off; the flag
+        // remembers that this call turned it on.
         if (window != nullptr && !SDL_TextInputActive(window) && SDL_StartTextInput(window)) {
             m_started_text = true;
         }
@@ -556,6 +564,7 @@ void Input::set_typing(bool on) {
 
     // SDL's text input off again, if this turned it on.
     if (m_started_text) {
+        // Only a window that has the keyboard can have its text input stopped.
         if (window != nullptr) {
             SDL_StopTextInput(window);
         }
@@ -611,6 +620,8 @@ void Input::mouse_button_down(const SDL_Event& event) {
 
         m_mouse_went_down |= bit;
 
+        // A scripted run with a hidden window keeps the button in a table of its own, which counts
+        // as held until its button-up.
         if (scripted_hidden()) {
             s_scripted_mouse |= bit;
         }
@@ -676,6 +687,7 @@ void Input::handle_event(const SDL_Event& event) {
             text_input(event);
             break;
         case SDL_EVENT_KEY_UP:
+            // A scripted run with a hidden window lets the key go in its own table.
             if (scripted_hidden() && static_cast<std::size_t>(event.key.scancode) < kKeyCount) {
                 s_scripted_keys[static_cast<std::size_t>(event.key.scancode)] = 0;
             }
@@ -693,6 +705,8 @@ void Input::handle_event(const SDL_Event& event) {
             mouse_button_down(event);
             break;
         case SDL_EVENT_MOUSE_BUTTON_UP:
+            // A scripted run with a hidden window lets the mouse's five buttons go in the scripted
+            // table.
             if (scripted_hidden() && event.button.which != SDL_TOUCH_MOUSEID
                 && event.button.button >= 1 && event.button.button <= 5) {
                 s_scripted_mouse &= ~(1u << (event.button.button - 1));

@@ -104,6 +104,8 @@ static uint32_t rac4_astrm_weapon_bank(uint32_t tag) {
 
     /* A bank loaded before answers again. */
     for (uint32_t i = 0; i < RAC4_ASTRM_DIRECTORY_ENTRIES; i++) {
+        /* A slot that holds this class with a handle is the bank loaded before; its handle
+         * answers. */
         if (rac4_weapon_banks[i].tag == tag && rac4_weapon_banks[i].handle != 0) {
             return rac4_weapon_banks[i].handle;
         }
@@ -114,10 +116,12 @@ static uint32_t rac4_astrm_weapon_bank(uint32_t tag) {
         const gaddr entry = RAC4_ASTRM_DIRECTORY + 8u + i * 12u;
         const uint32_t entry_tag = rac4_word(G(entry), 0);
 
+        /* A tag of -1 ends the directory, so the class has no entry. */
         if (entry_tag == 0xFFFFFFFFu) {
             break;
         }
 
+        /* An entry of another weapon class is passed over. */
         if (entry_tag != tag) {
             continue;
         }
@@ -125,7 +129,10 @@ static uint32_t rac4_astrm_weapon_bank(uint32_t tag) {
         const uint32_t handle =
             openrac_sound_load_bank_from_disc(rac4_astrm_sector, rac4_word(G(entry), 1));
 
+        /* The bank is noted in the first free slot of the table, so the next ask for this class
+         * finds it. */
         for (uint32_t j = 0; j < RAC4_ASTRM_DIRECTORY_ENTRIES; j++) {
+            /* A slot with no handle is free. */
             if (rac4_weapon_banks[j].handle == 0) {
                 rac4_weapon_banks[j].tag = tag;
                 rac4_weapon_banks[j].handle = handle;
@@ -418,6 +425,8 @@ static int rac4_dispatch_command(
 
             const uint32_t handle = rac4_word(host_data, 0);
 
+            /* A handle with the stream tag names a stream; any other non-zero handle names a
+             * sound. */
             if ((handle & OPENRAC_STREAM_TAG) != 0) {
                 openrac_stream_stop(handle);
             } else if (handle != 0) {
@@ -435,6 +444,7 @@ static int rac4_dispatch_command(
                 return 0;
             }
 
+            /* The same mask goes to the pause or to the continue call of the library. */
             if (command == RAC4_SND_PAUSE_GROUPS) {
                 openrac_lib_snd_PauseAllSoundsInGroup((int)rac4_word(host_data, 0));
             } else {
@@ -452,6 +462,7 @@ static int rac4_dispatch_command(
                 return 0;
             }
 
+            /* Handle 0 names no bank, so there is nothing to unload. */
             if (rac4_word(host_data, 0) != 0) {
                 openrac_sound_unload_bank(rac4_word(host_data, 0));
             }
@@ -466,12 +477,15 @@ static int rac4_dispatch_command(
             /* Astrm's synchronous command with a data block: handler, subcommand, size, data. */
             uint32_t head[3];
 
+            /* The command is answered only when it is synchronous and holds its three header
+             * words. */
             if (!is_sync || bytes < (int)sizeof head) {
                 return 0;
             }
 
             memcpy(head, host_data, sizeof head);
 
+            /* A request for another IOP handler than Astrm's is not answered here. */
             if (head[0] != RAC4_ASTRM_HANDLER_ID) {
                 return 0;
             }

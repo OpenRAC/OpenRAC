@@ -34,6 +34,7 @@
 static void anchor_levels(void) {
     const gaddr ptr = L00(LIST_POINTER);
 
+    /* A missing or out-of-memory list pointer leaves the frame recorder with no place. */
     if (ptr == 0 || ptr >= 0x02000000u) {
         openrac_frame_anchor(0);
         return;
@@ -86,6 +87,8 @@ int func_L00_00669BC8(int shell) {
         1.0f,
     };
 
+    /* The shell's matrix is read from the level when it lies in main memory; otherwise the identity
+     * stands. */
     if (mat != 0 && mat + sizeof(m) <= 0x02000000u) {
         memcpy(m, G(mat), sizeof(m));
     }
@@ -102,10 +105,13 @@ int func_L00_00669BC8(int shell) {
 static void mark_drawn_mobys_at(
     gaddr first, int count, gaddr cam_rows, gaddr view_ctx, gaddr max_dist_addr, gaddr groups_addr
 ) {
+    /* A list outside the 32 MB of main memory has no mobys to mark. */
     if (first == 0 || first >= 0x02000000u) {
         return;
     }
 
+    /* A table of the level that is not in main memory yet leaves nothing to test against, so the
+     * flags stay as they are. */
     if (cam_rows < 0x160u || cam_rows >= 0x02000000u || view_ctx == 0 || view_ctx >= 0x02000000u
         || max_dist_addr == 0 || max_dist_addr >= 0x02000000u || groups_addr == 0
         || groups_addr + 0x80u > 0x02000000u) {
@@ -116,6 +122,7 @@ static void mark_drawn_mobys_at(
     memcpy(eye, G(cam_rows - 0x20u), sizeof(eye));
     memcpy(block, G(cam_rows - 0x160u), sizeof(block));
 
+    /* The view block's columns give the depth, side and height rows the test projects onto. */
     for (int c = 0; c < 3; ++c) {
         rows[c] = block[c * 4 + 2];
         rows[4 + c] = -block[c * 4 + 0];
@@ -125,10 +132,13 @@ static void mark_drawn_mobys_at(
     memcpy(&tx, G(view_ctx + 0xB0u), 4);
     memcpy(&ty, G(view_ctx + 0xB4u), 4);
 
+    /* A tangent outside a sane range means the view context is not set yet, so a 4:3 default
+     * stands. */
     if (!(tx > 0.05f && tx < 10.0f)) {
         tx = 0.63f;
     }
 
+    /* Without a sane vertical tangent it follows the horizontal one at the 4:3 picture's ratio. */
     if (!(ty > 0.05f && ty < 10.0f)) {
         ty = tx * 0.756f;
     }
@@ -139,7 +149,9 @@ static void mark_drawn_mobys_at(
     const int max_distance = GREF(int, max_dist_addr);
     const uint8_t* groups = G(groups_addr);
 
+    /* Each moby of the list: `count` of them, or up to the end marker for -1, at most 4096. */
     for (gaddr m = first; (count < 0 || m != end) && m - first < 0x100u * 4096u; m += 0x100u) {
+        /* A record that would run past main memory ends the walk. */
         if (m + 0x100u > 0x02000000u) {
             break;
         }
@@ -147,10 +159,12 @@ static void mark_drawn_mobys_at(
         uint8_t* b = G(m);
         const int8_t state = (int8_t)b[0x20];
 
+        /* A state of -1 ends the moby list. */
         if (state == -1) {
             break;
         }
 
+        /* Any other negative state is a moby not in play, whose flag stays as it is. */
         if (state < 0) {
             continue;
         }
@@ -160,6 +174,8 @@ static void mark_drawn_mobys_at(
         int drawn = (grp < 0x80u && (b[0x2E] & groups[grp]) != 0)
                     && (*(uint16_t*)(b + 0x34) & 0x81) == 0 && b[0x23] >= 8;
 
+        /* A moby that passes the group and mode tests is then tested against its draw distance and
+         * the view. */
         if (drawn) {
             float sphere[4];
 
@@ -173,6 +189,7 @@ static void mark_drawn_mobys_at(
             };
             int distance = *(int16_t*)(b + 0x32);
 
+            /* A moby's own draw distance is capped at the level's, when the level has one. */
             if (max_distance > 0 && distance > max_distance) {
                 distance = max_distance;
             }
@@ -201,6 +218,7 @@ int func_L00_005E4618(int a0, int a1, int a2, int a3) {
     mark_drawn_mobys((gaddr)a0, a2);
     anchor_levels();
 
+    /* The whole list (a2 is -1) is the world's pass, which marks where its mobys go. */
     if (a2 < 0) {
         openrac_frame_world_mobys();
     }
@@ -294,6 +312,7 @@ int func_004F5C80(int a0) {
  * 97, extracted from the pack) and drawn natively, as the levels' copy draws theirs; elsewhere the
  * game's own. */
 int func_00470BF0(int a0, int a1, int a2, int a3) {
+    /* Outside the loading screen the game's own MobyProc runs. */
     if (!rac4_loading_active()) {
         return func_00470BF0__game(a0, a1, a2, a3);
     }
@@ -305,9 +324,12 @@ int func_00470BF0(int a0, int a1, int a2, int a3) {
      * for openrac_frame_world_mobys, so the mobys go to the frame by their count. */
     int count = a2;
 
+    /* A count of -1 means the list runs to its end marker, so the records up to it are counted. */
     if (count < 0 && a0 != 0 && (gaddr)a0 < 0x02000000u) {
         count = 0;
 
+        /* The count stops at the end marker (state -1), at 4096 records or at the end of main
+         * memory. */
         while ((gaddr)a0 + 0x100u * (gaddr)(count + 1) <= 0x02000000u && count < 4096
                && (int8_t)GREF(uint8_t, (gaddr)a0 + 0x100u * (gaddr)count + 0x20u) != -1) {
             ++count;

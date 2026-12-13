@@ -284,6 +284,7 @@ bool store_image(
     // Each pixel asked for comes from the chip's copy, at the place frame_pixel maps it to.
     const std::size_t pixel = psm == 1 ? 3 : 4;
 
+    // Each row of the rectangle asked for.
     for (int r = 0; r < height; ++r) {
         // The row's pixels, 4 bytes (RGBA) or 3 (RGB) each.
         for (int c = 0; c < width; ++c) {

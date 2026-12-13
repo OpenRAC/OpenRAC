@@ -3246,6 +3246,7 @@ TickMobys pose_mobys(
         if (m.palette > 0 && !replaced && cls != g->render.level.moby_classes.end()) {
             const auto copy = g->render.level.palette_models.find({instance.model, m.palette});
 
+            // The level built that palette's copy: draw it instead of the class's own colours.
             if (copy != g->render.level.palette_models.end()) {
                 instance.model = copy->second;
             }
@@ -3665,6 +3666,8 @@ TickMobys pose_mobys(
             const unsigned hologram = g->render.profile->moby_hologram_mode();
             const unsigned with = g->render.profile->moby_hologram_with();
 
+            // A pass that carries the hologram bit but not all of the bits that go with it
+            // (GameProfile::moby_hologram_with) is the model drawn plainly, not a hologram.
             if (hologram != 0 && (mode & hologram) != 0 && (mode & with) != with) {
                 // The hologram's pass without what makes it a hologram: drawn as it is.
             } else if (hologram != 0 && (mode & hologram) != 0) {

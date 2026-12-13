@@ -3079,6 +3079,8 @@ void GifInterpreter::texture_sampling(DirectState& s) {
                                   || m_textures.has_pack_replacement(s.texture)
                                   || m_textures.has_pcsx2_replacement(s.texture));
 
+        // A text glyph (not its shadow) on a picture no pack replaced is drawn from a distance field
+        // made of it, so it stays sharp when scaled.
         if (m_glyph && s.texture != m_textures.placeholder() && !replaced) {
             s.field = m_textures.distance_field(s.texture);
             s.distance_field = s.field != s.texture;

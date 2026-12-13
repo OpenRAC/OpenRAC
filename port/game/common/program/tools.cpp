@@ -266,9 +266,12 @@ void watch_blanks() {
         DUPLICATE_SAME_ACCESS
     );
     std::thread([] {
+        // The watcher checks every half second and ends only by exiting the program after the stack
+        // samples.
         for (;;) {
             std::this_thread::sleep_for(std::chrono::milliseconds(500));
 
+            // A vertical blank within the set seconds means the game is not stuck: check again.
             if (now_ms() - g_stuck.last_blank.load() <= g_stuck.seconds * 1000) {
                 continue;
             }
@@ -281,6 +284,8 @@ void watch_blanks() {
                 static_cast<unsigned long long>(base)
             );
 
+            // The game's stack is sampled six times, 37 ms apart, with its thread stopped while it
+            // is read.
             for (int sample = 0; sample < 6; ++sample) {
                 SuspendThread(game_thread);
                 CONTEXT context{};
@@ -288,6 +293,8 @@ void watch_blanks() {
                 GetThreadContext(game_thread, &context);
                 std::fprintf(stderr, "[error] stuck sample %d:", sample);
 
+                // One frame is walked up per round, to 24 frames or until there is no caller (a
+                // zero address).
                 for (int depth = 0; depth < 24 && context.Rip != 0; ++depth) {
                     std::fprintf(
                         stderr, " +%llx", static_cast<unsigned long long>(context.Rip - base)
@@ -295,6 +302,8 @@ void watch_blanks() {
                     DWORD64 image = 0;
                     PRUNTIME_FUNCTION entry = RtlLookupFunctionEntry(context.Rip, &image, nullptr);
 
+                    // An address with no unwind data: its return address is the top of the stack,
+                    // so take it from there.
                     if (entry == nullptr) {
                         context.Rip = *reinterpret_cast<DWORD64*>(context.Rsp);
                         context.Rsp += 8;

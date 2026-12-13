@@ -670,6 +670,8 @@ void trace_after_mods(int port, const std::uint8_t* report, int size) {
     const bool buttons = report[0] != l.report[0] || report[1] != l.report[1];
     const bool sticks = !std::equal(report + 2, report + 6, l.report.begin() + 2);
 
+    // Nothing changed, or only a stick within 5 frames of the last line, and the 25-frame heartbeat
+    // is not due: no line.
     if (!buttons && !(sticks && g->index >= l.frame + 5) && g->index < l.frame + 25) {
         return;
     }
