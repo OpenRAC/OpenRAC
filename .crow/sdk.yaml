@@ -7,17 +7,8 @@ labels:
 when:
   - event: push
     branch: queue/develop
-    path: &sdk_paths
-      - "sdk/**"
-      - "docs/port/MODS.md"
-      - ".crow/sdk*.yaml"
-      - "port/game/common/mods.cpp"
-      - "port/game/common/mod_play.cpp"
-      - "port/game/common/mod_api/**"
-      - "port/game/*/host/play.c"
   - event: push
     branch: master
-    path: *sdk_paths
   - event: tag
     ref: refs/tags/launcher-v*
   - event: manual

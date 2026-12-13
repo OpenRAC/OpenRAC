@@ -152,6 +152,16 @@ class WindowsAndLauncherTest(unittest.TestCase):
         self.assertEqual(decomp_games([".crow/lint-repo.yaml"]), ["rac1", "rac2", "rac4", "rac5", "rac6"])
 
 
+class SdkTest(unittest.TestCase):
+    def test_sdk_checks_when_a_change_touches_it(self):
+        self.assertTrue(plan(None, PROGRAMS)["sdk"])
+        for path in ("sdk/include/openrac/openrac_mod.h", "docs/port/MODS.md", ".crow/sdk-build.yaml",
+                     "port/game/common/mod_api/x.cpp", "port/game/rac2/host/play.c", ".crow/scripts/ci.sh"):
+            self.assertTrue(plan([path], PROGRAMS)["sdk"], path)
+        for path in ("port/renderer/frame.cpp", "launcher/src/App.svelte", "docs/port/HDR.md"):
+            self.assertFalse(plan([path], PROGRAMS)["sdk"], path)
+
+
 class PushedPathsTest(unittest.TestCase):
     def test_a_push_is_scoped_by_its_diff(self):
         with patch("ci_scope.subprocess.check_output", return_value=b"port/a.cpp\0docs/x.md\0") as output:

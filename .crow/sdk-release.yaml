@@ -1,5 +1,6 @@
 # Publish the SDK on its GitHub release sdk-vX.Y.Z, after it built on every system: a master push
-# that changed it, a stable release (its launcher-v* tag), or a manual run with SDK_RELEASE=true.
+# (it publishes only when the SDK changed since its last release), a stable release (its launcher-v*
+# tag), or a manual run with SDK_RELEASE=true.
 # .crow/scripts/ci.sh sdk-release.
 # A plain Ubuntu container per run; every tool comes from pixi (.crow/README.md, Tools).
 labels:
@@ -8,14 +9,6 @@ labels:
 when:
   - event: push
     branch: master
-    path:
-      - "sdk/**"
-      - "docs/port/MODS.md"
-      - ".crow/sdk*.yaml"
-      - "port/game/common/mods.cpp"
-      - "port/game/common/mod_play.cpp"
-      - "port/game/common/mod_api/**"
-      - "port/game/*/host/play.c"
   - event: tag
     ref: refs/tags/launcher-v*
   - event: manual

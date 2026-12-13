@@ -57,15 +57,17 @@ branch=${CI_COMMIT_BRANCH:-}
 batch() { [ "$event" = push ] && [[ $branch == queue/* ]]; }
 
 # The commit a push is compared with: its first parent. A merge queue batch is develop plus one
-# merge-queue merge per pull request, made in one tick, so it is compared with develop: the
-# first commit on the first-parent line that is not a merge-queue commit from that minute
-# (develop's tip may be a merge from an earlier tick, at least 5 minutes older). The clone must
-# be deep enough (its depth).
+# merge per pull request, made in one tick, so it is compared with develop: the first commit on
+# the first-parent line that is not such a merge from that minute (develop's tip may be a merge
+# from an earlier tick, at least 5 minutes older). A queue merge is known by its subject
+# ("Merge pull request '<title>' (#N) from <branch> into <base>", merge_queue.py's merge_subject);
+# its committer is whoever clicked merge. The clone must be deep enough (its depth).
 push_base() {
     local sha=HEAD made
     batch || { git rev-parse HEAD^1; return; }
     made=$(git log -1 --format=%ct HEAD)
-    while [ "$(git log -1 --format=%cn "$sha")" = merge-queue ] \
+    while git log -1 --format=%s "$sha" | grep -Eq "^Merge pull request '.*' \(#[0-9]+\) from .+ into ${branch#queue/}$" \
+        && git rev-parse -q --verify "$sha^2" > /dev/null \
         && [ $((made - $(git log -1 --format=%ct "$sha"))) -lt 60 ]; do
         sha=$(git rev-parse -q --verify "$sha^1") \
             || { echo "the clone is too shallow for this batch: raise its depth" >&2; exit 1; }
@@ -643,8 +645,18 @@ sdk_version() {
     say "SDK ${version:-(unchanged)}, publish: $release"
 }
 
+# Stop here, green, when a merge queue batch does not touch the SDK (ci_scope.py, SDK_READS). Other
+# runs always check it: the workflows have no path filters, as Forgejo's push event lists only a
+# push's newest commits.
+need_sdk() {
+    batch || return 0
+    scope
+    [ "$(scope_value sdk true)" = true ] || { say "not needed: the change does not touch the SDK"; exit 0; }
+}
+
 # The SDK's checks and its archive in dist/.
 job_sdk_archive() {
+    need_sdk
     # gen_api_lock.py reads the SDK headers through Clang.
     decomp_sources
     say "Test the SDK's tools"
@@ -670,6 +682,7 @@ job_sdk_archive() {
 # system: linux_x86_64, macos_arm64, windows_x86_64 or android_arm64.
 job_sdk_build() {
     [ -n "$part" ] || { echo "usage: ci.sh sdk-build SYSTEM" >&2; exit 2; }
+    need_sdk
     local toolchain=() sdk build mod src
     if [ "$part" = android_arm64 ]; then
         setup_android_sdk

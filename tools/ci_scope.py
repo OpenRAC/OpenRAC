@@ -19,6 +19,7 @@ everything.
 """
 
 import argparse
+import fnmatch
 import json
 import re
 from pathlib import Path
@@ -130,6 +131,19 @@ WINDOWS_BUILD_READS = ("port/tools/hostgen/", "port/cmake/Games.cmake", "port/CM
 WINDOWS_CI = (".crow/port-windows.yaml", ".crow/scripts/", "tools/ci_scope.py")
 
 
+# What the mod SDK's checks and builds read (.crow/sdk*.yaml).
+SDK_READS = ("sdk/*", "docs/port/MODS.md", ".crow/sdk*.yaml", "port/game/common/mods.cpp",
+             "port/game/common/mod_play.cpp", "port/game/common/mod_api/*", "port/game/*/host/play.c")
+
+
+def sdk_needed(paths):
+    """Whether PATHS (None: everything) need the SDK's checks."""
+    if paths is None:
+        return True
+    return any(path.startswith(EVERYTHING) or any(fnmatch.fnmatchcase(path, p) for p in SDK_READS)
+               for path in paths)
+
+
 def windows_parts(paths):
     """The Windows parts PATHS (None: everything) need."""
     if paths is None:
@@ -151,6 +165,7 @@ def plan(paths, known, shared=frozenset(), removed=frozenset()):
     # whose game, hostgen or the games' build the change touches.
     result["windows_parts"] = windows_parts(paths) if not result["docs_only"] else []
     result["windows"] = bool(result["windows_parts"])
+    result["sdk"] = sdk_needed(paths)
     result["launcher_systems"] = ((["Linux", "Windows"] if paths is None else ["Linux"])
                                   if result["launcher"] else [])
     return result
