@@ -74,6 +74,8 @@ int func_00139DA0(gaddr channel, gaddr chain) {
         const gaddr buf0 = openrac_guest_ram_address(GREF(gaddr, 0x00221E18u));
         const gaddr buf1 = openrac_guest_ram_address(GREF(gaddr, 0x00221E1Cu));
 
+        /* The list just sent was buffer 0: buffer 1 records next; a missing or shared second
+         * buffer has nothing to retire. */
         if (sent == buf0 && buf1 != 0 && buf1 != buf0) {
             openrac_frame_list_begin(buf1);
         } else if (sent == buf1 && buf0 != 0 && buf0 != buf1) {
