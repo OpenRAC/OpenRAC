@@ -3288,13 +3288,39 @@ struct LevelScene::VisibleLayer {
     std::uint64_t rigid_prepass_draws = 0;      // The draws of the rigid prepass.
     std::uint64_t empty_prepass_groups = 0;     // The groups the rigid prepass skipped.
 
-    // Forgets the material state the program held.
+    // Cached per-group uniform locations and last-uploaded values for `program`.
+    struct GroupUniforms {
+        int effect_additive = -1;       // The program's `effect_additive` uniform.
+        int effect_reference = -1;      // The program's `effect_reference` uniform.
+        int probe_effect = -1;          // The program's `probe_effect` uniform.
+        int hero_shadow_receiver = -1;  // The program's `hero_shadow_receiver` uniform.
+        int gameplay_rim_enabled = -1;  // The program's `gameplay_rim_enabled` uniform.
+        int last_additive = -1;         // Last uploaded `effect_additive` value.
+        float last_reference = -1.0f;   // Last uploaded `effect_reference` value.
+        int last_probe_effect = -1;     // Last uploaded `probe_effect` value.
+        int last_hero_receiver = -1;    // Last uploaded `hero_shadow_receiver` value.
+        int last_rim_enabled = -1;      // Last uploaded `gameplay_rim_enabled` value.
+    };
+
+    GroupUniforms uniforms{};  // Per-group uniforms for `program`.
+
+    // Forgets the material and per-group uniform state the program held.
     void forget_material() {
         set_material = -1;
         set_texture = 0;
         set_wrap = -1;
         set_cutout = -1;
         colour_set = false;
+        uniforms = GroupUniforms{};
+
+        // Resolve per-group uniform locations once for the newly bound program.
+        if (program) {
+            uniforms.effect_additive = program->uniform("effect_additive");
+            uniforms.effect_reference = program->uniform("effect_reference");
+            uniforms.probe_effect = program->uniform("probe_effect");
+            uniforms.hero_shadow_receiver = program->uniform("hero_shadow_receiver");
+            uniforms.gameplay_rim_enabled = program->uniform("gameplay_rim_enabled");
+        }
     }
 };
 
@@ -4194,10 +4220,10 @@ void LevelScene::use_group_program(
 
 // The group's colour writes, blend and uniforms, and its vertex array.
 void LevelScene::set_group_uniforms(
-    const VisibleLayer& drawn, const VisibleStep& step, const VisibleGroup& group
+    VisibleLayer& drawn, const VisibleStep& step, const VisibleGroup& group
 ) const {
     const Group& g = group.g;
-    const renderer::Shader& program = *drawn.program;
+    auto& uniforms = drawn.uniforms;
 
     // Colour writes are set per group while depth-only copies are in the layer.
     if (drawn.depth_copies) {
@@ -4218,16 +4244,48 @@ void LevelScene::set_group_uniforms(
         );
     }
 
-    glUniform1i(program.uniform("effect_additive"), step.effects && g.blend == 2 ? 1 : 0);
-    const int reference = effect_reference(g.blend);
+    const auto additive = static_cast<int>(step.effects && g.blend == 2);
 
-    glUniform1f(program.uniform("effect_reference"), static_cast<float>(reference) / 128.0f);
-    glUniform1i(program.uniform("probe_effect"), g.blend == 2 ? 1 : 0);
-    glUniform1i(program.uniform("hero_shadow_receiver"), g.hero_shadow_caster ? 1 : 0);
-    glUniform1i(
-        program.uniform("gameplay_rim_enabled"),
-        drawn.mobys && g.gameplay_essential && m_gameplay_rim[0] > 0 ? 1 : 0
-    );
+    // Upload `effect_additive` only when it changes between groups.
+    if (additive != uniforms.last_additive) {
+        glUniform1i(uniforms.effect_additive, additive);
+        uniforms.last_additive = additive;
+    }
+
+    const int reference = effect_reference(g.blend);
+    const float effect_ref = static_cast<float>(reference) / 128.0f;
+
+    // Upload `effect_reference` only when it changes between groups.
+    if (effect_ref != uniforms.last_reference) {
+        glUniform1f(uniforms.effect_reference, effect_ref);
+        uniforms.last_reference = effect_ref;
+    }
+
+    const auto probe_effect = static_cast<int>(g.blend == 2);
+
+    // Upload `probe_effect` only when it changes between groups.
+    if (probe_effect != uniforms.last_probe_effect) {
+        glUniform1i(uniforms.probe_effect, probe_effect);
+        uniforms.last_probe_effect = probe_effect;
+    }
+
+    const auto hero_receiver = static_cast<int>(g.hero_shadow_caster);
+
+    // Upload `hero_shadow_receiver` only when it changes between groups.
+    if (hero_receiver != uniforms.last_hero_receiver) {
+        glUniform1i(uniforms.hero_shadow_receiver, hero_receiver);
+        uniforms.last_hero_receiver = hero_receiver;
+    }
+
+    const auto rim_enabled =
+        static_cast<int>(drawn.mobys && g.gameplay_essential && m_gameplay_rim[0] > 0);
+
+    // Upload `gameplay_rim_enabled` only when it changes between groups.
+    if (rim_enabled != uniforms.last_rim_enabled) {
+        glUniform1i(uniforms.gameplay_rim_enabled, rim_enabled);
+        uniforms.last_rim_enabled = rim_enabled;
+    }
+
     glBindVertexArray(group_vao(group));
 }
 

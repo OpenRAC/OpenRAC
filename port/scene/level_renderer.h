@@ -1872,7 +1872,7 @@ private:
     void use_group_program(VisibleLayer& drawn, VisibleStep& step, const VisibleGroup& group);
     // The group's colour writes, blend, uniforms and vertex array.
     void set_group_uniforms(
-        const VisibleLayer& drawn, const VisibleStep& step, const VisibleGroup& group
+        VisibleLayer& drawn, const VisibleStep& step, const VisibleGroup& group
     ) const;
     // The vertex array of the list the group draws.
     static unsigned group_vao(const VisibleGroup& group);
