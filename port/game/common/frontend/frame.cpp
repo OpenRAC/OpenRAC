@@ -3178,12 +3178,12 @@ TickMobys pose_mobys(
         if (const auto draw = model_overrides.find(m.address);
             draw != model_overrides.end() && draw->second->oclass == m.class_id) {
             wanted = draw->second;
-        } else if (const auto draw = class_overrides.find(
+        } else if (const auto class_draw = class_overrides.find(
                        {m.class_id, own_camera ? OPENRAC_MODEL_MENU : OPENRAC_MODEL_WORLD}
                    );
-                   draw != class_overrides.end()) {
+                   class_draw != class_overrides.end()) {
             // Else its class's mesh in its scope.
-            wanted = draw->second;
+            wanted = class_draw->second;
         }
 
         // A mod's mesh, if any, draws in place of the class's model.
@@ -3241,6 +3241,7 @@ TickMobys pose_mobys(
         if (m.palette > 0 && !replaced && cls != g->render.level.moby_classes.end()) {
             const auto copy = g->render.level.palette_models.find({instance.model, m.palette});
 
+            // The level's copy for this palette is drawn in place of the model.
             if (copy != g->render.level.palette_models.end()) {
                 instance.model = copy->second;
             }
@@ -3409,26 +3410,26 @@ TickMobys pose_mobys(
                 );
             }
 
-            float wanted = replacement->height;
+            float wanted_height = replacement->height;
             const auto original = g->render.level.moby_classes.find(m.model_class);
             float target_extent = high[2] - low[2];
 
             // No height asked: the item takes the height of the model it replaces.
-            if (wanted == 0 && original != g->render.level.moby_classes.end()) {
+            if (wanted_height == 0 && original != g->render.level.moby_classes.end()) {
                 const auto& model = g->render.level.models[original->second.first];
 
-                wanted = model.max[2] - model.min[2];
+                wanted_height = model.max[2] - model.min[2];
 
                 // An Infobot panel and a vendor's item fit 0.72 of the model's largest side.
                 if ((infobot && panel) || generic_vendor) {
                     // The native gun's pivot and bind bounds do not frame a tall, animated bot.
                     // Fit its entire idle cycle within a square, leaving room for the labels.
-                    wanted = 0.72f
-                             * std::max(
-                                 {model.max[0] - model.min[0],
-                                  model.max[1] - model.min[1],
-                                  model.max[2] - model.min[2]}
-                             );
+                    wanted_height = 0.72f
+                                    * std::max(
+                                        {model.max[0] - model.min[0],
+                                         model.max[1] - model.min[1],
+                                         model.max[2] - model.min[2]}
+                                    );
                     target_extent =
                         generic_vendor
                             ? std::max({high[0] - low[0], high[1] - low[1], high[2] - low[2]})
@@ -3438,7 +3439,7 @@ TickMobys pose_mobys(
 
             // A model of a measurable size is scaled to the size wanted, against the moby's own
             // scale.
-            if (target_extent > 0.0001f && wanted > 0) {
+            if (target_extent > 0.0001f && wanted_height > 0) {
                 const float basis = replacement->height > 0
                                         ? std::sqrt(
                                               instance.matrix[8] * instance.matrix[8]
@@ -3446,7 +3447,7 @@ TickMobys pose_mobys(
                                               + instance.matrix[10] * instance.matrix[10]
                                           )
                                         : 1.0f;
-                const float scale = wanted / (target_extent * std::max(basis, 0.0001f));
+                const float scale = wanted_height / (target_extent * std::max(basis, 0.0001f));
 
                 // The scale goes on each of the three axis columns.
                 for (int col = 0; col < 3; ++col) {

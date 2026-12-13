@@ -348,7 +348,7 @@ std::vector<float> resample(std::span<const std::int16_t> mono, unsigned rate) {
         const auto a = std::min(std::size_t(at), mono.size() - 1);
         const auto b = std::min(a + 1, mono.size() - 1);
 
-        clip[i] = float((mono[a] + (mono[b] - mono[a]) * (at - a)) / 32768.0);
+        clip[i] = float((mono[a] + (mono[b] - mono[a]) * (at - double(a))) / 32768.0);
     }
 
     return clip;

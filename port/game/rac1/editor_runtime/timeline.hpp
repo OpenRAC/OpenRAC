@@ -1440,7 +1440,7 @@ inline float blink_at(std::uint32_t seed, int t) {
 
     // Shutting over the first 3 ticks.
     if (d < 3) {
-        return (d + 1) / 4.0f;
+        return static_cast<float>(d + 1) / 4.0f;
     }
 
     // Shut for 1 tick.
@@ -1448,7 +1448,7 @@ inline float blink_at(std::uint32_t seed, int t) {
         return 1;
     }
 
-    return 1 - (d - 3) / 4.0f;
+    return 1 - static_cast<float>(d - 3) / 4.0f;
 }
 
 // The moods on the face at t, by name and weight: "moods" keys ({"t", "mood", "weight" 1,
@@ -1504,7 +1504,11 @@ inline std::vector<std::pair<std::string, float>> moods_at(const Value& keys, in
 
     // A blend of 0 ticks jumps to the key's mood.
     const float u =
-        blend == 0 ? 1.0f : std::clamp(static_cast<float>(t - now["t"].tick()) / blend, 0.0f, 1.0f);
+        blend == 0
+            ? 1.0f
+            : std::clamp(
+                  static_cast<float>(t - now["t"].tick()) / static_cast<float>(blend), 0.0f, 1.0f
+              );
     add(now, u);
 
     // While the key fades in, the key before fades out.

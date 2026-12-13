@@ -51,7 +51,7 @@ void load_special_pickup_clips() {
 
                 const auto level = std::find_if(
                     image.levels().begin(), image.levels().end(), [&](const auto& entry) {
-                        return entry.header.id == unsigned(source.level);
+                        return unsigned(entry.header.id) == unsigned(source.level);
                     }
                 );
 
@@ -260,18 +260,19 @@ void load_special_pickup_clips() {
                 if (source.item == 407) {
                     const auto& prop = g->render.level.models[clip.actors[1].model];
                     auto material = g->render.level.materials[prop.primitives.front().material];
-                    auto image = g->render.level.images[material.image];
-                    int left = image.width;
+                    auto swirl_image = g->render.level.images[material.image];
+                    int left = swirl_image.width;
                     int right = 0;
-                    int top = image.height;
+                    int top = swirl_image.height;
                     int bottom = 0;
 
                     // Finds the green part of the texture and turns the whole texture blue.
-                    for (int y = 0; y < image.height; ++y) {
+                    for (int y = 0; y < swirl_image.height; ++y) {
                         // Each pixel of the row, four bytes, RGBA.
-                        for (int x = 0; x < image.width; ++x) {
+                        for (int x = 0; x < swirl_image.width; ++x) {
                             auto* p =
-                                &image.pixels[(static_cast<std::size_t>(y) * image.width + x) * 4];
+                                &swirl_image.pixels
+                                     [(static_cast<std::size_t>(y) * swirl_image.width + x) * 4];
 
                             // A clearly green pixel (green above 50 and a quarter above red) widens
                             // the swirl's box.
@@ -297,7 +298,7 @@ void load_special_pickup_clips() {
                     g->render.level.image_paths.push_back("receiving_persuader_blue_swirl");
                     g->render.level.image_animations.resize(g->render.level.images.size() + 1);
                     g->render.level.translucent_images.push_back(false);
-                    g->render.level.images.push_back(std::move(image));
+                    g->render.level.images.push_back(std::move(swirl_image));
                     material.emission = {0, 0, 0};
                     material.authored_emission = false;
                     const int surface = int(g->render.level.materials.size());
@@ -306,10 +307,10 @@ void load_special_pickup_clips() {
                     const auto& texture = g->render.level.images[material.image];
 
                     // The swirl's box in texture coordinates: its centre and half-size.
-                    const float u = (left + right + 1) * .5f / texture.width;
-                    const float v = (top + bottom + 1) * .5f / texture.height;
-                    const float ur = (right - left + 1) * .5f / texture.width;
-                    const float vr = (bottom - top + 1) * .5f / texture.height;
+                    const float u = float(left + right + 1) * .5f / float(texture.width);
+                    const float v = float(top + bottom + 1) * .5f / float(texture.height);
+                    const float ur = float(right - left + 1) * .5f / float(texture.width);
+                    const float vr = float(bottom - top + 1) * .5f / float(texture.height);
 
                     const renderer::Vec3 center{
                         (prop.min[0] + prop.max[0]) * .5f, 0, (prop.min[2] + prop.max[2]) * .5f
@@ -458,8 +459,8 @@ void load_special_pickup_clips() {
                         throw std::runtime_error("missing weapon acquisition fanfare");
                     }
 
-                    const auto bytes = image.read_lump(*cue);
-                    const auto vag = assets::parse_vag(assets::ByteView(bytes));
+                    const auto cue_bytes = image.read_lump(*cue);
+                    const auto vag = assets::parse_vag(assets::ByteView(cue_bytes));
                     const auto pcm = assets::decode_adpcm(vag.body);
 
                     // Keep the original pitch. Delay Zoomerator's fanfare so its tail
@@ -469,7 +470,8 @@ void load_special_pickup_clips() {
                             ? std::size_t(
                                   std::max(
                                       0.0,
-                                      double(source.seconds) * vag.header.sample_rate - pcm.size()
+                                      double(source.seconds) * vag.header.sample_rate
+                                          - double(pcm.size())
                                   )
                               )
                             : 0;
@@ -492,9 +494,10 @@ void load_special_pickup_clips() {
                         // The scene's audio may start before its picture; the lead counts 50 or 60
                         // a second (assumed).
                         const float lead =
-                            std::max(0, -movie.audio_start()) / (pal ? 50.0f : 60.0f);
+                            float(std::max(0, -movie.audio_start())) / (pal ? 50.0f : 60.0f);
                         const auto skip = std::min(
-                            pcm.size(), std::size_t((lead + source.start) * vag.header.sample_rate)
+                            pcm.size(),
+                            std::size_t((lead + source.start) * float(vag.header.sample_rate))
                         );
                         audio::ui_sounds::set_pickup_audio(
                             source.item, std::span(pcm).subspan(skip), vag.header.sample_rate
