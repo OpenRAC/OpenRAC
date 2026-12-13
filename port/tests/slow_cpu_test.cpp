@@ -3,6 +3,7 @@
 //
 // The simulated slow processor (common/slow_cpu.h): a thread's work since its last pad padded to
 // `factor` times as long, nothing while off, and the factor kept in its range.
+// The bounds on the times are wide: the padding is wall time, and the machine may be busy.
 
 #include <chrono>
 #if !defined(_WIN32)
@@ -17,6 +18,7 @@ namespace {
 namespace slow_cpu = openrac::slow_cpu;
 using Clock = std::chrono::steady_clock;
 
+// Returns the wall time in milliseconds since `t`.
 [[maybe_unused]] double ms_since(Clock::time_point t) {
     return std::chrono::duration<double, std::milli>(Clock::now() - t).count();
 }
@@ -25,6 +27,7 @@ using Clock = std::chrono::steady_clock;
 // This thread's processor time in milliseconds.
 double thread_ms() {
     timespec now{};
+
     clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now);
     return static_cast<double>(now.tv_sec) * 1e3 + static_cast<double>(now.tv_nsec) * 1e-6;
 }
@@ -33,6 +36,8 @@ double thread_ms() {
 void work(double ms) {
     const double start = thread_ms();
     volatile unsigned sink = 0;
+
+    // Spin until this thread has used `ms` of processor time.
     while (thread_ms() - start < ms) {
         sink = sink + 1;
     }
@@ -41,6 +46,7 @@ void work(double ms) {
 
 }  // namespace
 
+// Runs the checks in order: the factor's range first, then the padding, which needs the factor set.
 int main() {
     CHECK(slow_cpu::factor() == 1);
 #if defined(_WIN32)
@@ -59,8 +65,10 @@ int main() {
     slow_cpu::pad();  // the first call only starts counting
     work(20.0);
     auto start = Clock::now();
+
     slow_cpu::pad();
     const double padded = ms_since(start);
+
     CHECK(padded > 38.0 && padded < 400.0);  // 40 ms of wall time, however loaded
 
     // The spin is not padded again: a call right after pads almost nothing.
@@ -75,5 +83,6 @@ int main() {
     slow_cpu::pad();
     CHECK(ms_since(start) < 5.0);
 #endif
+
     return openrac::test::result();
 }

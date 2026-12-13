@@ -13,6 +13,7 @@
 
 #include "openrac/guest.h"
 
+/* The kinds of query, in the order collision.c's trace and the check's tally name them. */
 enum {
     RAC_COLL_LINE,
     RAC_COLL_SPHERE,
@@ -41,11 +42,15 @@ gaddr rac1_coll_output(int boot);
 int rac1_coll_check_on(void);
 int rac1_coll_check(int kind, const RacCollArgs* a);
 
+/* Whether OPENRAC_COLL_CHECK is on, read once. */
 static inline int rac1_coll_checking(void) {
     static int on = -1;
+
+    /* The switch is read at the first query. */
     if (on < 0) {
         on = rac1_coll_check_on();
     }
+
     return on;
 }
 

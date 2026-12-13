@@ -48,7 +48,7 @@ constexpr float kChest = 1.0f;  // game units above the hero's feet the orbit tu
 constexpr std::uint32_t kCreatureFlag = 0x8u;  // openrac_game_moby_state: OPENRAC_MOBY_CREATURE
 constexpr float kNearLimit = 6.0f;             // game units: Limit "Near"
 constexpr float kMostPoses = 255.0f;           // Pose's slider end: no class has more sequences
-constexpr int kDepthBlur = 3;
+constexpr int kDepthBlur = 3;                  // Focus blur "Depth": the world blurred by distance
 constexpr int kShotWaitFrames = 90;  // frames a large photo may take before it is given up
 // The most pixels a large photo's frame may have: its targets and copies take about 30 bytes a
 // pixel, so a phone gets less.
@@ -56,7 +56,7 @@ constexpr int kShotWaitFrames = 90;  // frames a large photo may take before it 
 constexpr double kShotPixels = 16.0e6;
 #else
 constexpr double kShotPixels = 40.0e6;
-#endif                              // Focus blur "Depth": the world blurred by distance
+#endif
 constexpr float kFarLimit = 20.0f;  // game units: Limit "Far"
 constexpr float kSlowest = 1.0f;    // game units a second: Speed's ends and its start
 constexpr float kFastest = 200.0f;
@@ -155,19 +155,20 @@ enum class Kind : std::uint8_t {
 
 // A setting as the bar shows it.
 struct Spec {
-    int tab;           // its tab, by kTabs's order
-    const char* name;  // on its chip
-    const char* tip;   // the line above the bar while it is picked
-    Kind kind;
-    float low = 0.0f;  // a slider's ends and step; a choice's names
-    float high = 1.0f;
-    float step = 0.1f;
-    float start = 0.0f;  // its value at the start and after a reset
-    std::array<const char*, 16> names{};
-    int count = 0;          // a choice's names
+    int tab;                              // its tab, by kTabs's order
+    const char* name;                     // on its chip
+    const char* tip;                      // the line above the bar while it is picked
+    Kind kind;                            // a choice, a slider, an action or a row of slots
+    float low = 0.0f;                     // a slider's ends and step; a choice's names
+    float high = 1.0f;                    // a slider's top end
+    float step = 0.1f;                    // a slider's step for a key or a wheel notch
+    float start = 0.0f;                   // its value at the start and after a reset
+    std::array<const char*, 16> names{};  // a choice's names, `count` of them
+    int count = 0;                        // a choice's names
     const char* unit = "";  // after a slider's value: "°", " stops"; empty: a percentage
 };
 
+// The names of Look's Filter choice: None, then each filter.
 constexpr std::array<const char*, 16> kFilterNames = {
     "None",
     "Warm film",
@@ -186,33 +187,47 @@ constexpr std::array<const char*, 16> kFilterNames = {
     "Comic",
 };
 
+// The names of Colour pop's choice: the one hue it keeps, or Off.
 constexpr std::array<const char*, 16> kHueNames =
     {"Off", "Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Purple", "Pink"};
 
+// A setting's place and words, the first columns of each row of kSpecs.
+struct Label {
+    int tab;           // Its tab, by kTabs's order.
+    const char* name;  // On its chip.
+    const char* tip;   // The line above the bar while it is picked.
+};
+
+// A slider's ends and its step for a key or a wheel notch.
+struct Range {
+    float low;   // The bottom end.
+    float high;  // The top end.
+    float step;  // The step for a key or a wheel notch.
+};
+
 // A choice among `count` names; `start` is the one picked at the start.
 constexpr Spec choice(
-    int tab,
-    const char* name,
-    const char* tip,
-    std::array<const char*, 16> names,
-    int count,
-    float start = 0.0f
+    Label label, std::array<const char*, 16> names, int count, float start = 0.0f
 ) {
-    return {tab, name, tip, Kind::Choice, 0, 0, 0, start, names, count};
+    return {label.tab, label.name, label.tip, Kind::Choice, 0, 0, 0, start, names, count};
 }
 
-// A slider from `low` to `high` by `step`; `unit` follows its value, a percentage when empty.
-constexpr Spec slider(
-    int tab,
-    const char* name,
-    const char* tip,
-    float low,
-    float high,
-    float step,
-    float start,
-    const char* unit = ""
-) {
-    return {tab, name, tip, Kind::Slider, low, high, step, start, {}, 0, unit};
+// A slider from `range.low` to `range.high` by `range.step`; `unit` follows its value, a
+// percentage when empty.
+constexpr Spec slider(Label label, Range range, float start, const char* unit = "") {
+    return {
+        label.tab,
+        label.name,
+        label.tip,
+        Kind::Slider,
+        range.low,
+        range.high,
+        range.step,
+        start,
+        {},
+        0,
+        unit
+    };
 }
 
 // A press that does something.
@@ -241,101 +256,87 @@ constexpr std::array<const char*, 16> names_of(const Table& table) {
 // The settings, in Setting's order.
 const std::array<Spec, kSettingCount> kSpecs = {{
     choice(
-        0,
-        "Mode",
-        "Orbit turns round Ratchet; Free fly goes anywhere near him (F)",
+        {0, "Mode", "Orbit turns round Ratchet; Free fly goes anywhere near him (F)"},
         {"Orbit", "Free fly"},
         2
     ),
     slider(
-        0,
-        "Field of view",
-        "How wide the lens sees. The wheel changes it too",
-        kMinFov,
-        kMaxFov,
-        kFovStep,
+        {0, "Field of view", "How wide the lens sees. The wheel changes it too"},
+        {kMinFov, kMaxFov, kFovStep},
         0,
         "°"
     ),
-    slider(0, "Roll", "Tilts the picture. Z and C turn it too", -45, 45, 1, 0, "°"),
+    slider({0, "Roll", "Tilts the picture. Z and C turn it too"}, {-45, 45, 1}, 0, "°"),
     slider(
-        0,
-        "Speed",
-        "How fast the camera flies, in game units a second. Shift: faster, Ctrl: slower",
-        kSlowest,
-        kFastest,
-        1,
+        {0,
+         "Speed",
+         "How fast the camera flies, in game units a second. Shift: faster, Ctrl: slower"},
+        {kSlowest, kFastest, 1},
         kStartSpeed,
         " units/s"
     ),
     choice(
-        0,
-        "Limit",
-        "How far the camera may go from where Ratchet stood",
+        {0, "Limit", "How far the camera may go from where Ratchet stood"},
         {"6 units", "20 units", "Off"},
         3,
         1
     ),
-    choice(0, "Walls", "Keeps the camera out of the level's walls", {"Off", "On"}, 2, 1),
+    choice({0, "Walls", "Keeps the camera out of the level's walls"}, {"Off", "On"}, 2, 1),
     choice(
-        0,
-        "Grid",
-        "Lines that split the picture in thirds. They are not in the photo",
+        {0, "Grid", "Lines that split the picture in thirds. They are not in the photo"},
         {"Off", "Thirds"},
         2,
         1
     ),
     action(0, "Reset camera", "Puts the camera back where the game's was"),
     choice(
-        1,
-        "Focus blur",
-        "Blurs what is out of focus; Depth blurs by distance, as a real lens. Click or tap to "
-        "focus",
+        {1,
+         "Focus blur",
+         "Blurs what is out of focus; Depth blurs by distance, as a real lens. Click or tap to "
+         "focus"},
         {"Off", "Tilt-shift", "Round", "Depth"},
         4
     ),
-    slider(1, "Blur", "How strong the blur is", 0, 1, 0.05f, 0.5f),
-    slider(1, "Focus size", "How large the sharp part is", 0.05f, 0.5f, 0.025f, 0.15f),
+    slider({1, "Blur", "How strong the blur is"}, {0, 1, 0.05f}, 0.5f),
+    slider({1, "Focus size", "How large the sharp part is"}, {0.05f, 0.5f, 0.025f}, 0.15f),
     slider(
-        1, "Aberration", "Splits the colours at the edges, as a cheap lens does", 0, 1, 0.05f, 0
+        {1, "Aberration", "Splits the colours at the edges, as a cheap lens does"}, {0, 1, 0.05f}, 0
     ),
-    choice(2, "Filter", "A ready look for the whole picture", kFilterNames, 15),
-    slider(2, "Filter strength", "How much of the filter is used", 0, 1, 0.05f, 1),
-    slider(2, "Exposure", "Makes the whole picture brighter or darker", -2, 2, 0.1f, 0, " stops"),
-    slider(2, "Contrast", "The gap between bright and dark", -1, 1, 0.05f, 0),
-    slider(2, "Highlights", "The bright tones only", -1, 1, 0.05f, 0),
-    slider(2, "Shadows", "The dark tones only", -1, 1, 0.05f, 0),
-    slider(2, "Saturation", "How strong the colours are", -1, 1, 0.05f, 0),
-    slider(2, "Temperature", "Warmer (orange) or cooler (blue)", -1, 1, 0.05f, 0),
-    slider(2, "Tint", "Green or magenta", -1, 1, 0.05f, 0),
-    slider(2, "Vignette", "Darker corners", 0, 1, 0.05f, 0),
-    slider(2, "Grain", "Film grain", 0, 1, 0.05f, 0),
-    slider(2, "Sharpen", "Crisper edges", 0, 1, 0.05f, 0),
-    choice(2, "Colour pop", "Keeps one colour and makes the rest grey", kHueNames, 9),
-    slider(3, "Shade", "Lifts or deepens the shaded parts", -1, 1, 0.05f, 0),
-    slider(3, "Light", "How strong the light is on the lit parts", -1, 1, 0.05f, 0),
+    choice({2, "Filter", "A ready look for the whole picture"}, kFilterNames, 15),
+    slider({2, "Filter strength", "How much of the filter is used"}, {0, 1, 0.05f}, 1),
+    slider(
+        {2, "Exposure", "Makes the whole picture brighter or darker"}, {-2, 2, 0.1f}, 0, " stops"
+    ),
+    slider({2, "Contrast", "The gap between bright and dark"}, {-1, 1, 0.05f}, 0),
+    slider({2, "Highlights", "The bright tones only"}, {-1, 1, 0.05f}, 0),
+    slider({2, "Shadows", "The dark tones only"}, {-1, 1, 0.05f}, 0),
+    slider({2, "Saturation", "How strong the colours are"}, {-1, 1, 0.05f}, 0),
+    slider({2, "Temperature", "Warmer (orange) or cooler (blue)"}, {-1, 1, 0.05f}, 0),
+    slider({2, "Tint", "Green or magenta"}, {-1, 1, 0.05f}, 0),
+    slider({2, "Vignette", "Darker corners"}, {0, 1, 0.05f}, 0),
+    slider({2, "Grain", "Film grain"}, {0, 1, 0.05f}, 0),
+    slider({2, "Sharpen", "Crisper edges"}, {0, 1, 0.05f}, 0),
+    choice({2, "Colour pop", "Keeps one colour and makes the rest grey"}, kHueNames, 9),
+    slider({3, "Shade", "Lifts or deepens the shaded parts"}, {-1, 1, 0.05f}, 0),
+    slider({3, "Light", "How strong the light is on the lit parts"}, {-1, 1, 0.05f}, 0),
     choice(
-        3,
-        "Light colour",
-        "The colour of the light",
+        {3, "Light colour", "The colour of the light"},
         {"Game", "Warm", "Cool", "Dusk", "Night", "Neon"},
         6
     ),
-    slider(3, "Direction", "Where the soft light comes from", 0, 360, 15, 45, "°"),
-    slider(3, "Soft light", "A soft light from one side of the picture", 0, 1, 0.05f, 0),
-    slider(3, "Glow", "Bright parts glow", 0, 1, 0.05f, 0),
-    choice(4, "Ratchet", "Hides Ratchet and his shadow from the picture", {"Shown", "Hidden"}, 2),
+    slider({3, "Direction", "Where the soft light comes from"}, {0, 360, 15}, 45, "°"),
+    slider({3, "Soft light", "A soft light from one side of the picture"}, {0, 1, 0.05f}, 0),
+    slider({3, "Glow", "Bright parts glow"}, {0, 1, 0.05f}, 0),
+    choice({4, "Ratchet", "Hides Ratchet and his shadow from the picture"}, {"Shown", "Hidden"}, 2),
     choice(
-        4,
-        "Shape",
-        "The photo's shape. Picture keeps the window's; the saved file is cut to it",
+        {4, "Shape", "The photo's shape. Picture keeps the window's; the saved file is cut to it"},
         names_of(photo_output::kShapes),
         static_cast<int>(photo_output::kShapes.size())
     ),
     choice(
-        4,
-        "Time",
-        "Live lets the game run (for filming); Still holds the moment; Slow runs it slowly (T)",
+        {4,
+         "Time",
+         "Live lets the game run (for filming); Still holds the moment; Slow runs it slowly (T)"},
         {"Live", "Still", "Slow 1/4", "Slow 1/8", "Slow 1/16"},
         5,
         1
@@ -352,85 +353,79 @@ const std::array<Spec, kSettingCount> kSpecs = {{
     slots(2, "My looks", "A full box puts its look back, an empty one saves this look there", 3),
     action(2, "Save look", "Saves the look and light in the picked box, for every game"),
     choice(
-        4,
-        "Resolution",
-        "The photo's size: its short side, as screens name it. Window keeps the window's pixels",
+        {4,
+         "Resolution",
+         "The photo's size: its short side, as screens name it. Window keeps the window's pixels"},
         names_of(photo_output::kSizes),
         static_cast<int>(photo_output::kSizes.size())
     ),
     choice(
-        4,
-        "Long exposure",
-        "The photo gathers the game running on for a moment: trails of light and movement",
+        {4,
+         "Long exposure",
+         "The photo gathers the game running on for a moment: trails of light and movement"},
         {"Off", "Short", "Long", "Longer"},
         4
     ),
     slider(
-        4,
-        "Pose",
-        "Ratchet in one of his own animations from the disc; Game keeps his pose",
-        0,
-        kMostPoses,
-        1,
+        {4, "Pose", "Ratchet in one of his own animations from the disc; Game keeps his pose"},
+        {0, kMostPoses, 1},
         0,
         " "
     ),
-    slider(4, "Pose frame", "How far through the pose's animation", 0, 1, 0.02f, 0),
+    slider({4, "Pose frame", "How far through the pose's animation"}, {0, 1, 0.02f}, 0),
     choice(
-        4,
-        "Photo details",
-        "Writes how the photo was made into its file: place, camera and every setting",
+        {4,
+         "Photo details",
+         "Writes how the photo was made into its file: place, camera and every setting"},
         {"Off", "On"},
         2,
         1
     ),
     action(0, "Face Ratchet", "Glides the camera in front of Ratchet, looking at him"),
-    slider(0, "Face distance", "How far in front of Ratchet", 1, 10, 0.5f, 2.5f, " units"),
-    slider(0, "Face height", "How high above his feet", 0, 3, 0.25f, 1, " units"),
+    slider({0, "Face distance", "How far in front of Ratchet"}, {1, 10, 0.5f}, 2.5f, " units"),
+    slider({0, "Face height", "How high above his feet"}, {0, 3, 0.25f}, 1, " units"),
     choice(
-        0,
-        "Leave by",
-        "How the view goes back to the game's camera when you leave",
+        {0, "Leave by", "How the view goes back to the game's camera when you leave"},
         {"Glide", "Jump"},
         2
     ),
-    slider(0, "Glide time", "How long the glide back takes", 0.5f, 5, 0.5f, 3, " s"),
+    slider({0, "Glide time", "How long the glide back takes"}, {0.5f, 5, 0.5f}, 3, " s"),
     choice(
-        0,
-        "Culling",
-        "Developer: shows what the game's camera or a shadow cascade would draw",
+        {0, "Culling", "Developer: shows what the game's camera or a shadow cascade would draw"},
         {"Off", "Main camera", "Shadow 1", "Shadow 2", "Shadow 3", "Shadow 4"},
         6
     ),
     choice(
-        4,
-        "Enemies",
-        "Hides enemies and other creatures (people too) from the picture",
+        {4, "Enemies", "Hides enemies and other creatures (people too) from the picture"},
         {"Shown", "Hidden"},
         2
     ),
     choice(
-        4,
-        "File type",
-        "PNG keeps every pixel. JPG is about a quarter of the size. BMP and TGA keep the details "
-        "in a text file beside the photo",
+        {4,
+         "File type",
+         "PNG keeps every pixel. JPG is about a quarter of the size. BMP and TGA keep the details "
+         "in a text file beside the photo"},
         names_of(photo_output::kFormats),
         static_cast<int>(photo_output::kFormats.size())
     ),
 }};
 
+// Returns `radians` in degrees.
 float degrees(float radians) {
     return radians * 180.0f / std::numbers::pi_v<float>;
 }
 
+// Returns `degrees` in radians.
 float radians(float degrees) {
     return degrees * std::numbers::pi_v<float> / 180.0f;
 }
 
+// Returns setting `setting`'s value in s.photo.values, to read or change.
 float& value(int setting) {
     return s.photo.values[static_cast<std::size_t>(setting)];
 }
 
+// Returns the name picked of choice setting `setting`, by its number.
 int choice(int setting) {
     return static_cast<int>(std::lround(value(setting)));
 }
@@ -516,6 +511,73 @@ bool in_look(int setting) {
            && kind != Kind::Slots;
 }
 
+// Reads the rest of a kept file's "view" line from `words`: its level, its slot and its camera,
+// kept only when whole, real and in range.
+void read_view_line(std::istringstream& words) {
+    int level = -1;
+    int slot = -1;
+    SavedPhotoView v;
+    int orbit = 1;
+
+    words >> level >> slot >> v.pose.position[0] >> v.pose.position[1] >> v.pose.position[2]
+        >> v.pose.yaw >> v.pose.pitch >> v.pose.orbit_distance >> v.pose.orbit_height >> orbit
+        >> v.zoom >> v.roll;
+    v.pose.orbit = orbit != 0;
+    const std::array<float, 9> numbers{
+        v.pose.position[0],
+        v.pose.position[1],
+        v.pose.position[2],
+        v.pose.yaw,
+        v.pose.pitch,
+        v.pose.orbit_distance,
+        v.pose.orbit_height,
+        v.zoom,
+        v.roll,
+    };
+    const bool finite =
+        std::all_of(numbers.begin(), numbers.end(), [](float n) { return std::isfinite(n); });
+
+    // Whole, real numbers and in range only.
+    if (words && finite && v.zoom > 0.0f && slot >= 0 && slot < 4) {
+        s.photo.views[level][static_cast<std::size_t>(slot)] = v;
+    }
+}
+
+// Reads the rest of a kept file's "look" line from `words`: its slot, the setting's name and its
+// value. A slot's first line starts it from the defaults.
+void read_look_line(std::istringstream& words) {
+    int slot = -1;
+    std::string name;
+    float v = 0.0f;
+
+    words >> slot >> name >> v;
+
+    // A real number for a slot there is.
+    if (!words || !std::isfinite(v) || slot < 0 || slot >= 3) {
+        return;
+    }
+
+    auto& look = s.photo.looks[static_cast<std::size_t>(slot)];
+
+    // A slot's first line starts it from the defaults.
+    if (!look) {
+        look.emplace();
+
+        // Each setting's default.
+        for (int i = 0; i < kSettingCount; ++i) {
+            (*look)[static_cast<std::size_t>(i)] = kSpecs[i].start;
+        }
+    }
+
+    // The setting by its name.
+    for (int i = 0; i < kSettingCount; ++i) {
+        // Its name and a look's own.
+        if (in_look(i) && file_name(i) == name) {
+            (*look)[static_cast<std::size_t>(i)] = v;
+        }
+    }
+}
+
 // Reads the kept views and looks once. Lines: "view LEVEL SLOT x y z yaw pitch distance height
 // orbit zoom roll" and "look SLOT NAME VALUE".
 void read_kept() {
@@ -537,66 +599,10 @@ void read_kept() {
 
         // A view: its level, its slot and its camera.
         if (kind == "view") {
-            int level = -1;
-            int slot = -1;
-            SavedPhotoView v;
-            int orbit = 1;
-
-            words >> level >> slot >> v.pose.position[0] >> v.pose.position[1] >> v.pose.position[2]
-                >> v.pose.yaw >> v.pose.pitch >> v.pose.orbit_distance >> v.pose.orbit_height
-                >> orbit >> v.zoom >> v.roll;
-            v.pose.orbit = orbit != 0;
-            const std::array<float, 9> numbers{
-                v.pose.position[0],
-                v.pose.position[1],
-                v.pose.position[2],
-                v.pose.yaw,
-                v.pose.pitch,
-                v.pose.orbit_distance,
-                v.pose.orbit_height,
-                v.zoom,
-                v.roll,
-            };
-            const bool finite = std::all_of(numbers.begin(), numbers.end(), [](float n) {
-                return std::isfinite(n);
-            });
-
-            // Whole, real numbers and in range only.
-            if (words && finite && v.zoom > 0.0f && slot >= 0 && slot < 4) {
-                s.photo.views[level][static_cast<std::size_t>(slot)] = v;
-            }
+            read_view_line(words);
         } else if (kind == "look") {
             // A look's setting: its slot, the setting's name and its value.
-            int slot = -1;
-            std::string name;
-            float v = 0.0f;
-
-            words >> slot >> name >> v;
-
-            // A real number for a slot there is.
-            if (!words || !std::isfinite(v) || slot < 0 || slot >= 3) {
-                continue;
-            }
-
-            auto& look = s.photo.looks[static_cast<std::size_t>(slot)];
-
-            // A slot's first line starts it from the defaults.
-            if (!look) {
-                look.emplace();
-
-                // Each setting's default.
-                for (int i = 0; i < kSettingCount; ++i) {
-                    (*look)[static_cast<std::size_t>(i)] = kSpecs[i].start;
-                }
-            }
-
-            // The setting by its name.
-            for (int i = 0; i < kSettingCount; ++i) {
-                // Its name and a look's own.
-                if (in_look(i) && file_name(i) == name) {
-                    (*look)[static_cast<std::size_t>(i)] = v;
-                }
-            }
+            read_look_line(words);
         }
     }
 }
@@ -614,6 +620,7 @@ void write_kept() {
                 continue;
             }
 
+            // NOLINTNEXTLINE(bugprone-unchecked-optional-access): the guard above skips an empty slot
             const SavedPhotoView& v = *views[slot];
 
             out << std::format(
@@ -649,6 +656,7 @@ void write_kept() {
                     "look {} {} {}\n",
                     slot,
                     file_name(i),
+                    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): the guard above skips an empty slot
                     (*s.photo.looks[slot])[static_cast<std::size_t>(i)]
                 );
             }
@@ -683,6 +691,7 @@ void go_view(int slot) {
         return;
     }
 
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): the guard above returns for an empty slot
     const SavedPhotoView& v = *level->second[static_cast<std::size_t>(slot)];
 
     s.photo.go_to = v.pose;
@@ -737,6 +746,7 @@ bool face_ratchet() {
     }
 
     PhotoPose pose;
+
     pose.position = eye;
     pose.yaw = std::atan2(forward[1], forward[0]);
     pose.pitch = std::atan2(forward[2], std::hypot(forward[0], forward[1]));
@@ -1014,6 +1024,210 @@ void move_tab(int by) {
         (s.photo.tab + static_cast<int>(kTabs.size()) + by) % static_cast<int>(kTabs.size());
 }
 
+// Sets the Warm film filter's fields in `g`: soft colour negative film; pastel skin, olive greens,
+// warm light.
+void warm_film(renderer::ui::photo_look::Grade& g) {
+    g.contrast = -0.15f;
+    g.shoulder = 0.6f;
+    g.saturation = 0.92f;
+    g.vibrance = 0.15f;
+    g.lift = {0.035f, 0.03f, 0.025f};
+    g.gain = {1.03f, 1.0f, 0.95f};
+    g.shadow_tint = {0.0f, 0.005f, 0.015f};
+    g.high_tint = {0.025f, 0.012f, -0.01f};
+    g.greens_blues = {-0.03f, -0.25f, -0.01f, -0.1f};
+    g.oranges = {0.0f, 0.05f};
+    g.halation = 0.08f;
+    g.grain = 0.18f;
+    g.grain_size = 1.2f;
+}
+
+// Sets the Vivid slide filter's fields in `g`: deep blues and rich greens, strong contrast, as
+// slide film.
+void vivid_slide(renderer::ui::photo_look::Grade& g) {
+    g.matrix = {1.05f, -0.03f, -0.02f, -0.02f, 1.04f, -0.02f, -0.01f, -0.04f, 1.05f};
+    g.contrast = 0.28f;
+    g.shoulder = 0.4f;
+    g.saturation = 1.12f;
+    g.vibrance = 0.2f;
+    g.lift = {0.0f, 0.0f, 0.01f};
+    g.shadow_tint = {0.01f, -0.005f, 0.02f};
+    g.greens_blues = {0.01f, 0.18f, 0.0f, 0.1f};
+    g.oranges = {0.0f, 0.1f};
+    g.vignette = 0.12f;
+    g.grain = 0.05f;
+}
+
+// Sets the Cool slide filter's fields in `g`: clean and crisp, cool shadows, clear blue skies.
+void cool_slide(renderer::ui::photo_look::Grade& g) {
+    g.contrast = 0.2f;
+    g.shoulder = 0.3f;
+    g.saturation = 1.1f;
+    g.gain = {0.97f, 1.0f, 1.04f};
+    g.shadow_tint = {-0.01f, 0.0f, 0.03f};
+    g.high_tint = {0.0f, 0.005f, 0.01f};
+    g.greens_blues = {0.02f, 0.05f, -0.02f, 0.2f};
+    g.oranges = {0.0f, -0.05f};
+    g.grain = 0.06f;
+}
+
+// Sets the Tungsten night filter's fields in `g`: cinema film for lamp light; cool, with red glow
+// round lights.
+void tungsten_night(renderer::ui::photo_look::Grade& g) {
+    g.contrast = 0.12f;
+    g.shoulder = 0.7f;
+    g.saturation = 1.05f;
+    g.lift = {0.01f, 0.015f, 0.025f};
+    g.gain = {0.92f, 1.0f, 1.1f};
+    g.shadow_tint = {-0.015f, 0.01f, 0.03f};
+    g.high_tint = {0.03f, 0.0f, 0.0f};
+    g.oranges = {0.0f, 0.1f};
+    g.halation = 0.55f;
+    g.halation_colour = {1.0f, 0.25f, 0.1f};
+    g.grain = 0.25f;
+    g.grain_size = 1.3f;
+}
+
+// Sets the Blockbuster filter's fields in `g`: teal shadows, orange highlights, as an action film's
+// grade.
+void blockbuster(renderer::ui::photo_look::Grade& g) {
+    g.contrast = 0.25f;
+    g.shoulder = 0.5f;
+    g.saturation = 1.05f;
+    g.lift = {0.0f, 0.01f, 0.015f};
+    g.shadow_tint = {-0.03f, 0.01f, 0.045f};
+    g.high_tint = {0.05f, 0.02f, -0.03f};
+    g.greens_blues = {0.06f, -0.15f, -0.04f, 0.1f};
+    g.oranges = {0.0f, 0.2f};
+    g.vignette = 0.15f;
+}
+
+// Sets the Golden hour filter's fields in `g`: low sun; amber light, soft glow, violet shadows.
+void golden_hour(renderer::ui::photo_look::Grade& g) {
+    g.contrast = 0.05f;
+    g.shoulder = 0.6f;
+    g.saturation = 1.08f;
+    g.lift = {0.02f, 0.012f, 0.0f};
+    g.gain = {1.12f, 1.02f, 0.82f};
+    g.shadow_tint = {0.01f, 0.0f, 0.015f};
+    g.high_tint = {0.04f, 0.02f, -0.01f};
+    g.greens_blues = {-0.03f, -0.05f, 0.0f, 0.0f};
+    g.diffusion = 0.25f;
+    g.halation = 0.12f;
+    g.halation_colour = {1.0f, 0.55f, 0.2f};
+    g.vignette = 0.15f;
+}
+
+// Sets the Neon filter's fields in `g`: magenta lights, cyan shadows, glowing signs.
+void neon(renderer::ui::photo_look::Grade& g) {
+    g.contrast = 0.22f;
+    g.shoulder = 0.5f;
+    g.saturation = 1.1f;
+    g.vibrance = 0.15f;
+    g.lift = {0.01f, 0.0f, 0.02f};
+    g.shadow_tint = {0.0f, 0.015f, 0.05f};
+    g.high_tint = {0.035f, -0.01f, 0.03f};
+    g.greens_blues = {0.06f, 0.0f, 0.03f, 0.1f};
+    g.oranges = {-0.03f, 0.2f};
+    g.halation = 0.3f;
+    g.halation_colour = {1.0f, 0.2f, 0.8f};
+    g.diffusion = 0.15f;
+    g.vignette = 0.25f;
+}
+
+// Sets the Dream filter's fields in `g`: pastel colours in a soft mist.
+void dream(renderer::ui::photo_look::Grade& g) {
+    g.contrast = -0.25f;
+    g.shoulder = 0.8f;
+    g.saturation = 0.9f;
+    g.lift = {0.06f, 0.05f, 0.07f};
+    g.shadow_tint = {0.01f, 0.0f, 0.02f};
+    g.high_tint = {0.035f, 0.01f, 0.035f};
+    g.greens_blues = {-0.01f, -0.2f, -0.03f, -0.1f};
+    g.diffusion = 0.55f;
+    g.halation = 0.1f;
+    g.halation_colour = {1.0f, 0.6f, 0.8f};
+}
+
+// Sets the Super 8 filter's fields in `g`: a home movie; faded warm colour, heavy grain, dark
+// corners.
+void super_8(renderer::ui::photo_look::Grade& g) {
+    g.contrast = 0.15f;
+    g.shoulder = 0.5f;
+    g.saturation = 0.85f;
+    g.lift = {0.06f, 0.045f, 0.02f};
+    g.gain = {1.05f, 0.98f, 0.85f};
+    g.high_tint = {0.02f, 0.01f, -0.02f};
+    g.greens_blues = {-0.04f, -0.3f, -0.04f, -0.25f};
+    g.oranges = {0.0f, 0.1f};
+    g.halation = 0.2f;
+    g.halation_colour = {1.0f, 0.4f, 0.15f};
+    g.diffusion = 0.15f;
+    g.grain = 0.45f;
+    g.grain_size = 1.8f;
+    g.vignette = 0.45f;
+}
+
+// Sets the Bleach bypass filter's fields in `g`: silver kept in the print; little colour, hard
+// contrast.
+void bleach_bypass(renderer::ui::photo_look::Grade& g) {
+    g.contrast = 0.45f;
+    g.shoulder = 0.2f;
+    g.saturation = 0.45f;
+    g.gain = {0.98f, 1.0f, 1.02f};
+    g.shadow_tint = {-0.005f, 0.0f, 0.005f};
+    g.grain = 0.12f;
+    g.vignette = 0.2f;
+}
+
+// Sets the Noir filter's fields in `g`: black and white through a red filter; dark skies, hard
+// light.
+void noir(renderer::ui::photo_look::Grade& g) {
+    g.mono = 1.0f;
+    g.mono_weights = {0.55f, 0.4f, 0.05f};
+    g.contrast = 0.55f;
+    g.shoulder = 0.3f;
+    g.grain = 0.3f;
+    g.grain_size = 1.2f;
+    g.vignette = 0.4f;
+}
+
+// Sets the Silver filter's fields in `g`: soft black and white with fine grain.
+void silver(renderer::ui::photo_look::Grade& g) {
+    g.mono = 1.0f;
+    g.mono_weights = {0.3f, 0.59f, 0.11f};
+    g.contrast = 0.1f;
+    g.shoulder = 0.6f;
+    g.lift = {0.03f, 0.03f, 0.03f};
+    g.diffusion = 0.1f;
+    g.grain = 0.35f;
+    g.grain_size = 1.4f;
+    g.vignette = 0.2f;
+}
+
+// Sets the Sepia filter's fields in `g`: an old toned print.
+void sepia(renderer::ui::photo_look::Grade& g) {
+    g.mono = 1.0f;
+    g.mono_weights = {0.3f, 0.59f, 0.11f};
+    g.mono_tone = {1.12f, 0.92f, 0.68f};
+    g.contrast = 0.1f;
+    g.shoulder = 0.5f;
+    g.lift = {0.04f, 0.03f, 0.015f};
+    g.grain = 0.3f;
+    g.vignette = 0.4f;
+}
+
+// Sets the Comic filter's fields in `g`: a printed comic; few tones, ink outlines, dots in the
+// shade.
+void comic(renderer::ui::photo_look::Grade& g) {
+    g.contrast = 0.25f;
+    g.saturation = 1.35f;
+    g.vibrance = 0.3f;
+    g.posterize = 1.0f;
+    g.ink = 1.0f;
+    g.halftone = 0.8f;
+}
+
 // The filters, in kFilterNames's order after None. Each copies a film stock's or a colourist's
 // way with colour, tuned for the games' bright cartoon worlds: warm film and slide film for
 // planets in daylight, tungsten and neon for cities at night, black and white and a comic print.
@@ -1022,173 +1236,47 @@ renderer::ui::photo_look::Grade grade(int n) {
 
     // Each filter's settings; the rest stay neutral.
     switch (n) {
-        case 1:  // Warm film: soft colour negative film; pastel skin, olive greens, warm light.
-            g.contrast = -0.15f;
-            g.shoulder = 0.6f;
-            g.saturation = 0.92f;
-            g.vibrance = 0.15f;
-            g.lift = {0.035f, 0.03f, 0.025f};
-            g.gain = {1.03f, 1.0f, 0.95f};
-            g.shadow_tint = {0.0f, 0.005f, 0.015f};
-            g.high_tint = {0.025f, 0.012f, -0.01f};
-            g.greens_blues = {-0.03f, -0.25f, -0.01f, -0.1f};
-            g.oranges = {0.0f, 0.05f};
-            g.halation = 0.08f;
-            g.grain = 0.18f;
-            g.grain_size = 1.2f;
+        case 1:  // Warm film
+            warm_film(g);
             break;
-        case 2:  // Vivid slide: deep blues and rich greens, strong contrast, as slide film.
-            g.matrix = {1.05f, -0.03f, -0.02f, -0.02f, 1.04f, -0.02f, -0.01f, -0.04f, 1.05f};
-            g.contrast = 0.28f;
-            g.shoulder = 0.4f;
-            g.saturation = 1.12f;
-            g.vibrance = 0.2f;
-            g.lift = {0.0f, 0.0f, 0.01f};
-            g.shadow_tint = {0.01f, -0.005f, 0.02f};
-            g.greens_blues = {0.01f, 0.18f, 0.0f, 0.1f};
-            g.oranges = {0.0f, 0.1f};
-            g.vignette = 0.12f;
-            g.grain = 0.05f;
+        case 2:  // Vivid slide
+            vivid_slide(g);
             break;
-        case 3:  // Cool slide: clean and crisp, cool shadows, clear blue skies.
-            g.contrast = 0.2f;
-            g.shoulder = 0.3f;
-            g.saturation = 1.1f;
-            g.gain = {0.97f, 1.0f, 1.04f};
-            g.shadow_tint = {-0.01f, 0.0f, 0.03f};
-            g.high_tint = {0.0f, 0.005f, 0.01f};
-            g.greens_blues = {0.02f, 0.05f, -0.02f, 0.2f};
-            g.oranges = {0.0f, -0.05f};
-            g.grain = 0.06f;
+        case 3:  // Cool slide
+            cool_slide(g);
             break;
-        case 4:  // Tungsten night: cinema film for lamp light; cool, with red glow round lights.
-            g.contrast = 0.12f;
-            g.shoulder = 0.7f;
-            g.saturation = 1.05f;
-            g.lift = {0.01f, 0.015f, 0.025f};
-            g.gain = {0.92f, 1.0f, 1.1f};
-            g.shadow_tint = {-0.015f, 0.01f, 0.03f};
-            g.high_tint = {0.03f, 0.0f, 0.0f};
-            g.oranges = {0.0f, 0.1f};
-            g.halation = 0.55f;
-            g.halation_colour = {1.0f, 0.25f, 0.1f};
-            g.grain = 0.25f;
-            g.grain_size = 1.3f;
+        case 4:  // Tungsten night
+            tungsten_night(g);
             break;
-        case 5:  // Blockbuster: teal shadows, orange highlights, as an action film's grade.
-            g.contrast = 0.25f;
-            g.shoulder = 0.5f;
-            g.saturation = 1.05f;
-            g.lift = {0.0f, 0.01f, 0.015f};
-            g.shadow_tint = {-0.03f, 0.01f, 0.045f};
-            g.high_tint = {0.05f, 0.02f, -0.03f};
-            g.greens_blues = {0.06f, -0.15f, -0.04f, 0.1f};
-            g.oranges = {0.0f, 0.2f};
-            g.vignette = 0.15f;
+        case 5:  // Blockbuster
+            blockbuster(g);
             break;
-        case 6:  // Golden hour: low sun; amber light, soft glow, violet shadows.
-            g.contrast = 0.05f;
-            g.shoulder = 0.6f;
-            g.saturation = 1.08f;
-            g.lift = {0.02f, 0.012f, 0.0f};
-            g.gain = {1.12f, 1.02f, 0.82f};
-            g.shadow_tint = {0.01f, 0.0f, 0.015f};
-            g.high_tint = {0.04f, 0.02f, -0.01f};
-            g.greens_blues = {-0.03f, -0.05f, 0.0f, 0.0f};
-            g.diffusion = 0.25f;
-            g.halation = 0.12f;
-            g.halation_colour = {1.0f, 0.55f, 0.2f};
-            g.vignette = 0.15f;
+        case 6:  // Golden hour
+            golden_hour(g);
             break;
-        case 7:  // Neon: magenta lights, cyan shadows, glowing signs.
-            g.contrast = 0.22f;
-            g.shoulder = 0.5f;
-            g.saturation = 1.1f;
-            g.vibrance = 0.15f;
-            g.lift = {0.01f, 0.0f, 0.02f};
-            g.shadow_tint = {0.0f, 0.015f, 0.05f};
-            g.high_tint = {0.035f, -0.01f, 0.03f};
-            g.greens_blues = {0.06f, 0.0f, 0.03f, 0.1f};
-            g.oranges = {-0.03f, 0.2f};
-            g.halation = 0.3f;
-            g.halation_colour = {1.0f, 0.2f, 0.8f};
-            g.diffusion = 0.15f;
-            g.vignette = 0.25f;
+        case 7:  // Neon
+            neon(g);
             break;
-        case 8:  // Dream: pastel colours in a soft mist.
-            g.contrast = -0.25f;
-            g.shoulder = 0.8f;
-            g.saturation = 0.9f;
-            g.lift = {0.06f, 0.05f, 0.07f};
-            g.shadow_tint = {0.01f, 0.0f, 0.02f};
-            g.high_tint = {0.035f, 0.01f, 0.035f};
-            g.greens_blues = {-0.01f, -0.2f, -0.03f, -0.1f};
-            g.diffusion = 0.55f;
-            g.halation = 0.1f;
-            g.halation_colour = {1.0f, 0.6f, 0.8f};
+        case 8:  // Dream
+            dream(g);
             break;
-        case 9:  // Super 8: a home movie; faded warm colour, heavy grain, dark corners.
-            g.contrast = 0.15f;
-            g.shoulder = 0.5f;
-            g.saturation = 0.85f;
-            g.lift = {0.06f, 0.045f, 0.02f};
-            g.gain = {1.05f, 0.98f, 0.85f};
-            g.high_tint = {0.02f, 0.01f, -0.02f};
-            g.greens_blues = {-0.04f, -0.3f, -0.04f, -0.25f};
-            g.oranges = {0.0f, 0.1f};
-            g.halation = 0.2f;
-            g.halation_colour = {1.0f, 0.4f, 0.15f};
-            g.diffusion = 0.15f;
-            g.grain = 0.45f;
-            g.grain_size = 1.8f;
-            g.vignette = 0.45f;
+        case 9:  // Super 8
+            super_8(g);
             break;
-        case 10:  // Bleach bypass: silver kept in the print; little colour, hard contrast.
-            g.contrast = 0.45f;
-            g.shoulder = 0.2f;
-            g.saturation = 0.45f;
-            g.gain = {0.98f, 1.0f, 1.02f};
-            g.shadow_tint = {-0.005f, 0.0f, 0.005f};
-            g.grain = 0.12f;
-            g.vignette = 0.2f;
+        case 10:  // Bleach bypass
+            bleach_bypass(g);
             break;
-        case 11:  // Noir: black and white through a red filter; dark skies, hard light.
-            g.mono = 1.0f;
-            g.mono_weights = {0.55f, 0.4f, 0.05f};
-            g.contrast = 0.55f;
-            g.shoulder = 0.3f;
-            g.grain = 0.3f;
-            g.grain_size = 1.2f;
-            g.vignette = 0.4f;
+        case 11:  // Noir
+            noir(g);
             break;
-        case 12:  // Silver: soft black and white with fine grain.
-            g.mono = 1.0f;
-            g.mono_weights = {0.3f, 0.59f, 0.11f};
-            g.contrast = 0.1f;
-            g.shoulder = 0.6f;
-            g.lift = {0.03f, 0.03f, 0.03f};
-            g.diffusion = 0.1f;
-            g.grain = 0.35f;
-            g.grain_size = 1.4f;
-            g.vignette = 0.2f;
+        case 12:  // Silver
+            silver(g);
             break;
-        case 13:  // Sepia: an old toned print.
-            g.mono = 1.0f;
-            g.mono_weights = {0.3f, 0.59f, 0.11f};
-            g.mono_tone = {1.12f, 0.92f, 0.68f};
-            g.contrast = 0.1f;
-            g.shoulder = 0.5f;
-            g.lift = {0.04f, 0.03f, 0.015f};
-            g.grain = 0.3f;
-            g.vignette = 0.4f;
+        case 13:  // Sepia
+            sepia(g);
             break;
-        case 14:  // Comic: a printed comic; few tones, ink outlines, dots in the shade.
-            g.contrast = 0.25f;
-            g.saturation = 1.35f;
-            g.vibrance = 0.3f;
-            g.posterize = 1.0f;
-            g.ink = 1.0f;
-            g.halftone = 0.8f;
+        case 14:  // Comic
+            comic(g);
             break;
         default:
             break;
@@ -1292,7 +1380,9 @@ struct Motion {
     bool shoot_armed = false;                 // the photo is taken next frame, the lens settled
 };
 
-Motion motion;
+// Photo mode's motion as last drawn; only the window's thread touches it.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): photo mode's free functions carry no state pointer (11.4)
+Motion g_motion;
 
 constexpr float kUiRate = 16.0f;       // the panel's parts ease in about a fifth of a second
 constexpr float kAppearRate = 11.0f;   // the panel coming and going
@@ -1366,7 +1456,7 @@ void draw_grid(const Shown& shown, float alpha) {
     ImDrawList* list = ImGui::GetBackgroundDrawList();
 
     const auto [bx, by, bw, bh] = picture_box(shown);
-    const auto& bars = motion.look.bars;
+    const auto& bars = g_motion.look.bars;
     const float x = bx + bw * bars[0];
     const float y = by + bh * bars[3];
     const float w = bw * (1.0f - bars[0] - bars[1]);
@@ -1385,7 +1475,7 @@ void draw_grid(const Shown& shown, float alpha) {
 // The shutter's flash over the photo just taken, fading.
 void draw_flash(const Shown& shown) {
     const auto [bx, by, bw, bh] = picture_box(shown);
-    const float a = smooth(motion.flash) * 0.55f;
+    const float a = smooth(g_motion.flash) * 0.55f;
 
     ImGui::GetBackgroundDrawList()->AddRectFilled(
         ImVec2(bx, by), ImVec2(bx + bw, by + bh), IM_COL32(255, 255, 255, static_cast<int>(255 * a))
@@ -1402,6 +1492,7 @@ std::string key_for(const char* key, SDL_GamepadButton button) {
     return s.menu_motion.pad ? pad_name(pad_type(), button) : key;
 }
 
+// Returns how wide `text` is drawn in `font` at its own size, in pixels.
 float text_width(ImFont* font, const std::string& text) {
     return font->CalcTextSizeA(font->FontSize, FLT_MAX, 0.0f, text.c_str()).x;
 }
@@ -1421,6 +1512,47 @@ enum class Icon {
 // Each tab's icon.
 constexpr std::array<Icon, kTabs.size()> kTabIcons =
     {Icon::Camera, Icon::Lens, Icon::Look, Icon::Light, Icon::Scene};
+
+// Draws the Light icon, a sun (its disc and eight rays), centred on `c` in units of `u`, in
+// strokes `line` wide of `ink`.
+void draw_sun(ImDrawList* list, ImVec2 c, float u, float line, ImU32 ink) {
+    const auto p = [&](float x, float y) {
+        return ImVec2(c.x + x * u, c.y + y * u);
+    };
+
+    list->AddCircle(c, 4.0f * u, ink, 0, line);
+
+    // Each ray.
+    for (int i = 0; i < 8; ++i) {
+        const float t = static_cast<float>(i) * 0.785398f;
+
+        list->AddLine(
+            p(std::cos(t) * 6.8f, std::sin(t) * 6.8f),
+            p(std::cos(t) * 9.2f, std::sin(t) * 9.2f),
+            ink,
+            line
+        );
+    }
+}
+
+// Draws the Leave icon, out through a door, centred on `c` in units of `u`, in strokes `line` wide
+// of `ink`.
+void draw_door(ImDrawList* list, ImVec2 c, float u, float line, ImU32 ink) {
+    const auto p = [&](float x, float y) {
+        return ImVec2(c.x + x * u, c.y + y * u);
+    };
+
+    list->PathLineTo(p(-1.0f, -8.0f));
+    list->PathLineTo(p(-8.0f, -8.0f));
+    list->PathLineTo(p(-8.0f, 8.0f));
+    list->PathLineTo(p(-1.0f, 8.0f));
+    list->PathStroke(ink, 0, line);
+    list->AddLine(p(-3.0f, 0.0f), p(8.5f, 0.0f), ink, line);
+    list->PathLineTo(p(4.5f, -4.0f));
+    list->PathLineTo(p(8.5f, 0.0f));
+    list->PathLineTo(p(4.5f, 4.0f));
+    list->PathStroke(ink, 0, line);
+}
 
 // Icon `icon` centred on `c`, `size` across, in strokes of `ink`; drawn as lines, so it stays
 // sharp at any scale.
@@ -1453,20 +1585,7 @@ void draw_icon(ImDrawList* list, Icon icon, ImVec2 c, float size, ImU32 ink) {
             list->AddCircle(p(3.6f, 3.0f), 5.0f * u, ink, 0, line);
             break;
         case Icon::Light:  // a sun: its disc and eight rays
-            list->AddCircle(c, 4.0f * u, ink, 0, line);
-
-            // Each ray.
-            for (int i = 0; i < 8; ++i) {
-                const float t = static_cast<float>(i) * 0.785398f;
-
-                list->AddLine(
-                    p(std::cos(t) * 6.8f, std::sin(t) * 6.8f),
-                    p(std::cos(t) * 9.2f, std::sin(t) * 9.2f),
-                    ink,
-                    line
-                );
-            }
-
+            draw_sun(list, c, u, line, ink);
             break;
         case Icon::Scene:  // a landscape: two peaks and a sun
             list->PathLineTo(p(-9.0f, 7.0f));
@@ -1492,16 +1611,7 @@ void draw_icon(ImDrawList* list, Icon icon, ImVec2 c, float size, ImU32 ink) {
             list->AddLine(p(-7.5f, -7.5f), p(7.5f, 7.5f), ink, line);
             break;
         case Icon::Leave:  // out through a door
-            list->PathLineTo(p(-1.0f, -8.0f));
-            list->PathLineTo(p(-8.0f, -8.0f));
-            list->PathLineTo(p(-8.0f, 8.0f));
-            list->PathLineTo(p(-1.0f, 8.0f));
-            list->PathStroke(ink, 0, line);
-            list->AddLine(p(-3.0f, 0.0f), p(8.5f, 0.0f), ink, line);
-            list->PathLineTo(p(4.5f, -4.0f));
-            list->PathLineTo(p(8.5f, 0.0f));
-            list->PathLineTo(p(4.5f, 4.0f));
-            list->PathStroke(ink, 0, line);
+            draw_door(list, c, u, line, ink);
             break;
     }
 }
@@ -1519,11 +1629,19 @@ void press_action(int n) {
     }
 }
 
-// Take photo's gold plate at `at`, `size`: its button where the bar is `live`, and the plate
+// Where Take photo's plate is drawn: its top left corner, its size and its corners' rounding.
+struct Plate {
+    ImVec2 at;       // Top left, in pixels.
+    ImVec2 size;     // Width and height, in pixels.
+    float rounding;  // The corners' radius, in pixels.
+};
+
+// Take photo's gold plate at `plate`: its button where the bar is `live`, and the plate
 // dipping while it is held or the shutter fires. The dip, for what is drawn on it.
-float take_photo_plate(
-    ImDrawList* list, ImVec2 at, ImVec2 size, float rounding, float alpha, bool live
-) {
+float take_photo_plate(ImDrawList* list, const Plate& plate, float alpha, bool live) {
+    const ImVec2 at = plate.at;
+    const ImVec2 size = plate.size;
+    const float rounding = plate.rounding;
     bool held = false;
 
     // Only a live bar or panel takes the press.
@@ -1539,7 +1657,7 @@ float take_photo_plate(
     }
 
     const float press =
-        std::max(lit(ImGui::GetID("##photo_take_held"), held), smooth(motion.flash));
+        std::max(lit(ImGui::GetID("##photo_take_held"), held), smooth(g_motion.flash));
     const float inset = dp(2.0f) * press;
 
     list->AddRectFilled(
@@ -1555,23 +1673,23 @@ float take_photo_plate(
 // A new pick: its tip comes in, the last one goes.
 void follow_tip(int pick) {
     // A new tip: the shown one becomes the one going out.
-    if (pick != motion.tip) {
-        motion.tip_from = motion.tip;
-        motion.tip = pick;
-        motion.tip_t = motion.tip_from < 0 ? 1.0f : 0.0f;
+    if (pick != g_motion.tip) {
+        g_motion.tip_from = g_motion.tip;
+        g_motion.tip = pick;
+        g_motion.tip_t = g_motion.tip_from < 0 ? 1.0f : 0.0f;
     }
 
-    motion.tip_t = std::min(1.0f, motion.tip_t + frame_seconds() / kTipSeconds);
+    g_motion.tip_t = std::min(1.0f, g_motion.tip_t + frame_seconds() / kTipSeconds);
 }
 
 // The panel's place and state this frame.
 struct Panel {
-    ImVec2 a;            // its top left
-    float width = 0.0f;  // its size
-    float height = 0.0f;
-    float inner = 0.0f;  // its width inside the padding
-    float alpha = 1.0f;  // how far it has faded in
-    bool live = false;   // it takes presses
+    ImVec2 a;             // its top left
+    float width = 0.0f;   // its size
+    float height = 0.0f;  // and its height
+    float inner = 0.0f;   // its width inside the padding
+    float alpha = 1.0f;   // how far it has faded in
+    bool live = false;    // it takes presses
 };
 
 constexpr float kMargin = 12.0f;       // dp from the window's edges
@@ -1579,7 +1697,7 @@ constexpr float kPad = 10.0f;          // dp inside the panel's edge
 constexpr float kGap = 6.0f;           // dp between rows
 constexpr float kRound = 6.0f;         // dp: a row's corners
 constexpr float kPanelWidth = 320.0f;  // dp, at most 42% of the window (kPanelShare)
-constexpr float kPanelShare = 0.42f;
+constexpr float kPanelShare = 0.42f;   // the share of the window's width the panel may take
 constexpr float kRowHeight = 36.0f;    // dp: a row
 constexpr float kTrackHeight = 20.0f;  // dp: a slider's track under its row's name
 constexpr float kTrackInset = 14.0f;   // dp: the track's ends from the row's sides
@@ -1611,11 +1729,12 @@ float row_height(int setting) {
 
 // A slider's track in a row at `at`, `inner` wide: its left, its middle and its width.
 struct Track {
-    float x = 0.0f;
-    float middle = 0.0f;
-    float width = 0.0f;
+    float x = 0.0f;       // its left
+    float middle = 0.0f;  // its middle, down from the top
+    float width = 0.0f;   // its width
 };
 
+// Returns the track of a slider row at `at`, `inner` wide.
 Track track_of(ImVec2 at, float inner) {
     const float middle =
         at.y + line_height() + dp(kTrackHeight) * touch_scale() * 0.5f - dp(kTrackLift);
@@ -1691,37 +1810,46 @@ void tap_row(int setting, ImVec2 at, float inner, bool right) {
 // scrolls the list (`room` tall, `total` long). On the track a mouse moves the knob at once.
 void drag_row(int setting, ImVec2 at, float inner, float total, float room) {
     const ImGuiIO& io = ImGui::GetIO();
-    const ImVec2 moved(io.MousePos.x - motion.press_at.x, io.MousePos.y - motion.press_at.y);
+    const ImVec2 moved(io.MousePos.x - g_motion.press_at.x, io.MousePos.y - g_motion.press_at.y);
     const bool slider = kSpecs[setting].kind == Kind::Slider;
 
     // Past the slop: the way it went says what the press does.
-    if (motion.press == Press::Tap && std::hypot(moved.x, moved.y) > dp(kDragSlop)) {
-        motion.press =
+    if (g_motion.press == Press::Tap && std::hypot(moved.x, moved.y) > dp(kDragSlop)) {
+        g_motion.press =
             slider && std::abs(moved.x) > std::abs(moved.y) ? Press::Slide : Press::Scroll;
     }
 
     // The knob: on the track it follows the pointer, elsewhere it moves by the drag.
-    if (motion.press == Press::Slide) {
+    if (g_motion.press == Press::Slide) {
         const Spec& spec = kSpecs[setting];
         const Track track = track_of(at, inner);
         const float range = spec.high - spec.low;
         const float t = std::clamp((io.MousePos.x - track.x) / track.width, 0.0f, 1.0f);
 
-        const float v = motion.press_track ? spec.low + range * t
-                                           : motion.press_value + range * moved.x / track.width;
+        const float v = g_motion.press_track ? spec.low + range * t
+                                             : g_motion.press_value + range * moved.x / track.width;
         set_slider(setting, spec.low + std::round((v - spec.low) / spec.step) * spec.step);
-    } else if (motion.press == Press::Scroll) {
-        motion.scroll =
-            std::clamp(motion.press_scroll - moved.y, 0.0f, std::max(0.0f, total - room));
-        motion.follow = false;
+    } else if (g_motion.press == Press::Scroll) {
+        g_motion.scroll =
+            std::clamp(g_motion.press_scroll - moved.y, 0.0f, std::max(0.0f, total - room));
+        g_motion.follow = false;
     }
 }
 
-// Row `n` of the open tab at `at`, `height` tall: one button for the whole row, so a press
+// Where a row of the open tab is drawn: its setting, its top left corner and its width inside the
+// panel.
+struct RowPlace {
+    int setting;  // The row's setting, by Setting's order.
+    ImVec2 at;    // Top left, in pixels.
+    float inner;  // The row's width, in pixels.
+};
+
+// Row `n` of the open tab at `row`, `height` tall: one button for the whole row, so a press
 // anywhere on it is its own (nothing lies over it). True while the pointer is over it.
-bool row_input(
-    int setting, std::size_t n, ImVec2 at, float height, float inner, float total, float room
-) {
+bool row_input(const RowPlace& row, std::size_t n, float height, float total, float room) {
+    const int setting = row.setting;
+    const ImVec2 at = row.at;
+    const float inner = row.inner;
     const ImGuiIO& io = ImGui::GetIO();
 
     ImGui::SetCursorScreenPos(at);
@@ -1734,27 +1862,27 @@ bool row_input(
     // A new press: the row is picked, and what the press does waits for its first move.
     if (ImGui::IsItemActivated()) {
         s.photo.chip[s.photo.tab] = static_cast<int>(n);
-        motion.press_row = setting;
-        motion.press = Press::Tap;
-        motion.press_at = io.MousePos;
-        motion.press_value = slider_value(setting);
-        motion.press_scroll = motion.scroll;
-        motion.press_track =
+        g_motion.press_row = setting;
+        g_motion.press = Press::Tap;
+        g_motion.press_at = io.MousePos;
+        g_motion.press_value = slider_value(setting);
+        g_motion.press_scroll = g_motion.scroll;
+        g_motion.press_track =
             kSpecs[setting].kind == Kind::Slider && io.MousePos.y >= at.y + line_height() * 0.8f;
 
         // A mouse on the track takes the knob at once; a finger waits to see which way it goes.
-        if (motion.press_track && io.MouseSource != ImGuiMouseSource_TouchScreen) {
-            motion.press = Press::Slide;
+        if (g_motion.press_track && io.MouseSource != ImGuiMouseSource_TouchScreen) {
+            g_motion.press = Press::Slide;
         }
     }
 
     // Held: a drag.
-    if (ImGui::IsItemActive() && motion.press_row == setting) {
+    if (ImGui::IsItemActive() && g_motion.press_row == setting) {
         drag_row(setting, at, inner, total, room);
     }
 
     // Let go without a drag: a tap.
-    if (released && motion.press == Press::Tap) {
+    if (released && g_motion.press == Press::Tap) {
         tap_row(setting, at, inner, ImGui::IsMouseReleased(ImGuiMouseButton_Right));
     }
 
@@ -1767,7 +1895,7 @@ void draw_track(ImDrawList* list, int setting, const Track& track, float alpha, 
 
     const float t =
         std::clamp((slider_value(setting) - spec.low) / (spec.high - spec.low), 0.0f, 1.0f);
-    float& shown = motion.knob[static_cast<std::size_t>(setting)];
+    float& shown = g_motion.knob[static_cast<std::size_t>(setting)];
 
     ease(shown, t, kUiRate * 1.4f);
     const float knob = track.x + track.width * shown;
@@ -1797,11 +1925,12 @@ void draw_track(ImDrawList* list, int setting, const Track& track, float alpha, 
 }
 
 // A slots row's boxes: a full one filled, an empty one only outlined, the picked one ringed.
-void draw_slots(ImDrawList* list, int setting, ImVec2 at, float inner, float glow, float alpha) {
+void draw_slots(ImDrawList* list, const RowPlace& row, float glow, float alpha) {
+    const int setting = row.setting;
     ImFont* strong = menu_fonts.strong;
     const float size = dp(kSlotSize);
-    const float middle = at.y + line_height() * 0.5f;
-    float x = slots_left(setting, at, inner);
+    const float middle = row.at.y + line_height() * 0.5f;
+    float x = slots_left(setting, row.at, row.inner);
 
     // Each box with its number.
     for (int i = 0; i < kSpecs[setting].count; ++i) {
@@ -1840,9 +1969,10 @@ void draw_slots(ImDrawList* list, int setting, ImVec2 at, float inner, float glo
 
 // What a row shows right of its name: a choice's "< Value >", an action's arrow (and its box), a
 // slider's value, a slots row's boxes.
-void draw_row_value(
-    ImDrawList* list, int setting, ImVec2 at, float inner, float glow, float alpha
-) {
+void draw_row_value(ImDrawList* list, const RowPlace& row, float glow, float alpha) {
+    const int setting = row.setting;
+    const ImVec2 at = row.at;
+    const float inner = row.inner;
     ImFont* strong = menu_fonts.strong;
     const float middle = at.y + line_height() * 0.5f;
     const float right = at.x + inner - dp(12.0f);
@@ -1885,16 +2015,17 @@ void draw_row_value(
             );
             break;
         case Kind::Slots:
-            draw_slots(list, setting, at, inner, glow, alpha);
+            draw_slots(list, row, glow, alpha);
             break;
     }
 }
 
-// A row at `at`: its ground (lit under the pointer, gold-tinted while picked), its name and value,
+// A row at `row`: its ground (lit under the pointer, gold-tinted while picked), its name and value,
 // and a slider's track.
-void draw_row(
-    ImDrawList* list, int setting, ImVec2 at, float inner, bool hovered, bool on, float alpha
-) {
+void draw_row(ImDrawList* list, const RowPlace& row, bool hovered, bool on, float alpha) {
+    const int setting = row.setting;
+    const ImVec2 at = row.at;
+    const float inner = row.inner;
     ImFont* body = menu_fonts.bar;
     const float h = row_height(setting);
     const float hover = lit(ImGui::GetID(std::format("##photo_hover{}", setting).c_str()), hovered);
@@ -1915,11 +2046,11 @@ void draw_row(
         ui_colors::fade(ui_colors::mix(ui().soft, ui().gold, glow), alpha),
         kSpecs[setting].name
     );
-    draw_row_value(list, setting, at, inner, glow, alpha);
+    draw_row_value(list, row, glow, alpha);
 
     // A slider's track, always there: the whole of it takes a press.
     if (kSpecs[setting].kind == Kind::Slider) {
-        const bool held = motion.press_row == setting && motion.press == Press::Slide;
+        const bool held = g_motion.press_row == setting && g_motion.press == Press::Slide;
 
         draw_track(list, setting, track_of(at, inner), alpha, held);
     }
@@ -1931,14 +2062,14 @@ void move_pick(int by) {
     int& at = s.photo.chip[s.photo.tab];
 
     at = (at + count + by) % count;
-    motion.follow = true;
+    g_motion.follow = true;
 }
 
 // Opens tab `tab`: its rows come in from the way it went, the list at its pick.
 void follow_tab() {
     // A new tab.
-    if (s.photo.tab != motion.tab) {
-        int step = s.photo.tab - motion.tab;
+    if (s.photo.tab != g_motion.tab) {
+        int step = s.photo.tab - g_motion.tab;
         const int count = static_cast<int>(kTabs.size());
 
         // Past the ends: the other way is shorter.
@@ -1946,16 +2077,16 @@ void follow_tab() {
             step = step > 0 ? step - count : step + count;
         }
 
-        motion.tab_dir = step >= 0 ? 1.0f : -1.0f;
-        motion.tab = s.photo.tab;
-        motion.tab_t = 0.0f;
-        motion.scroll = 0.0f;
-        motion.slide = 0.0f;
-        motion.follow = true;
-        motion.press_row = -1;
+        g_motion.tab_dir = step >= 0 ? 1.0f : -1.0f;
+        g_motion.tab = s.photo.tab;
+        g_motion.tab_t = 0.0f;
+        g_motion.scroll = 0.0f;
+        g_motion.slide = 0.0f;
+        g_motion.follow = true;
+        g_motion.press_row = -1;
     }
 
-    motion.tab_t = std::min(1.0f, motion.tab_t + frame_seconds() / kTabSeconds);
+    g_motion.tab_t = std::min(1.0f, g_motion.tab_t + frame_seconds() / kTabSeconds);
 }
 
 // The keys that change tab, at both ends of a line over the tabs, each with its arrow and each a
@@ -2001,6 +2132,31 @@ float draw_tab_keys(ImDrawList* list, const Panel& p, float y) {
     return h + dp(kGap);
 }
 
+// Eases how far each tab has grown to show its name into `grown`, the tab `open` growing and
+// the rest shrinking. Returns the width the names take together.
+float grow_tabs(std::size_t open, std::array<float, kTabs.size()>& grown) {
+    ImFont* strong = menu_fonts.strong;
+    float named = 0.0f;
+
+    // How far each tab has grown to show its name.
+    for (std::size_t i = 0; i < kTabs.size(); ++i) {
+        grown[i] = lit(ImGui::GetID(std::format("##photo_tab_on{}", i).c_str()), i == open);
+        named += grown[i] * (text_width(strong, kTabs[i]) + dp(8.0f));
+    }
+
+    return named;
+}
+
+// Lays the button of tab `i` at `at`, `size`; a press opens that tab.
+void tab_button(std::size_t i, ImVec2 at, ImVec2 size) {
+    ImGui::SetCursorScreenPos(at);
+
+    // Pressed: that tab opens.
+    if (ImGui::InvisibleButton(std::format("##photo_tab{}", i).c_str(), size)) {
+        s.photo.tab = static_cast<int>(i);
+    }
+}
+
 // The tabs: an icon each; the open one grows to show its name on the gold, the others share
 // what is left. Returns their height.
 float draw_tabs(ImDrawList* list, const Panel& p, float y) {
@@ -2011,13 +2167,7 @@ float draw_tabs(ImDrawList* list, const Panel& p, float y) {
     const auto open = static_cast<std::size_t>(s.photo.tab);
 
     std::array<float, kTabs.size()> grown{};
-    float named = 0.0f;
-
-    // How far each tab has grown to show its name.
-    for (std::size_t i = 0; i < kTabs.size(); ++i) {
-        grown[i] = lit(ImGui::GetID(std::format("##photo_tab_on{}", i).c_str()), i == open);
-        named += grown[i] * (text_width(strong, kTabs[i]) + dp(8.0f));
-    }
+    const float named = grow_tabs(open, grown);
 
     const float count = static_cast<float>(kTabs.size());
     const float plain_w = (p.inner - named - gap * (count - 1.0f)) / count;
@@ -2030,12 +2180,7 @@ float draw_tabs(ImDrawList* list, const Panel& p, float y) {
 
         // A press opens it.
         if (p.live) {
-            ImGui::SetCursorScreenPos(ImVec2(x, y));
-
-            // Pressed: that tab opens.
-            if (ImGui::InvisibleButton(std::format("##photo_tab{}", i).c_str(), ImVec2(w, tab_h))) {
-                s.photo.tab = static_cast<int>(i);
-            }
+            tab_button(i, ImVec2(x, y), ImVec2(w, tab_h));
         }
 
         const ImU32 ground = ui_colors::mix(ui().control_card, ui().amber, grown[i]);
@@ -2079,23 +2224,23 @@ void scroll_list(const Panel& p, float pick_top, float pick_h, float total, floa
 
     // Either wheel over the panel scrolls it: down and right go down the list.
     if (p.live && over && wheel != 0.0f) {
-        motion.scroll -= wheel * dp(kWheelStep);
-        motion.follow = false;
+        g_motion.scroll -= wheel * dp(kWheelStep);
+        g_motion.follow = false;
     }
 
     // A key moved the pick: the list shows it, moving no more than it must.
-    if (motion.follow) {
-        motion.scroll = std::clamp(motion.scroll, pick_top + pick_h - room, pick_top);
-        motion.follow = false;
+    if (g_motion.follow) {
+        g_motion.scroll = std::clamp(g_motion.scroll, pick_top + pick_h - room, pick_top);
+        g_motion.follow = false;
     }
 
-    motion.scroll = std::clamp(motion.scroll, 0.0f, std::max(0.0f, total - room));
+    g_motion.scroll = std::clamp(g_motion.scroll, 0.0f, std::max(0.0f, total - room));
 
     // A finger or the pointer dragging the list moves it as far as it goes; the rest eases.
-    if (motion.press == Press::Scroll && motion.press_row >= 0) {
-        motion.slide = motion.scroll;
+    if (g_motion.press == Press::Scroll && g_motion.press_row >= 0) {
+        g_motion.slide = g_motion.scroll;
     } else {
-        ease(motion.slide, motion.scroll, kUiRate);
+        ease(g_motion.slide, g_motion.scroll, kUiRate);
     }
 }
 
@@ -2106,7 +2251,7 @@ void list_edges(ImDrawList* list, const Panel& p, float top, float bottom, float
     const ImU32 clear = ui_colors::fade(ui().panel, 0.0f);
 
     // Rows below.
-    if (motion.slide < total - (bottom - top) - 0.5f) {
+    if (g_motion.slide < total - (bottom - top) - 0.5f) {
         list->AddRectFilledMultiColor(
             ImVec2(p.a.x, bottom - edge),
             ImVec2(p.a.x + p.width, bottom),
@@ -2118,7 +2263,7 @@ void list_edges(ImDrawList* list, const Panel& p, float top, float bottom, float
     }
 
     // Rows above.
-    if (motion.slide > 0.5f) {
+    if (g_motion.slide > 0.5f) {
         list->AddRectFilledMultiColor(
             ImVec2(p.a.x, top), ImVec2(p.a.x + p.width, top + edge), ground, ground, clear, clear
         );
@@ -2149,16 +2294,16 @@ void draw_list(ImDrawList* list, const Panel& p, float top, float bottom) {
 
     // Let go: the press is over.
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
-        motion.press_row = -1;
+        g_motion.press_row = -1;
     }
 
     scroll_list(p, pick_top, row_height(pick), total, room);
-    const float t = out_cubic(motion.tab_t);
-    const float x = p.a.x + dp(kPad) + dp(28.0f) * motion.tab_dir * (1.0f - t);
-    const float alpha = p.alpha * smooth(motion.tab_t * 1.25f);
+    const float t = out_cubic(g_motion.tab_t);
+    const float x = p.a.x + dp(kPad) + dp(28.0f) * g_motion.tab_dir * (1.0f - t);
+    const float alpha = p.alpha * smooth(g_motion.tab_t * 1.25f);
 
     list->PushClipRect(ImVec2(p.a.x, top), ImVec2(p.a.x + p.width, bottom), true);
-    float y = top - motion.slide;
+    float y = top - g_motion.slide;
 
     // Each row: only one in the list's room takes presses.
     for (std::size_t n = 0; n < settings.size(); ++n) {
@@ -2166,9 +2311,10 @@ void draw_list(ImDrawList* list, const Panel& p, float top, float bottom) {
         const float h = row_height(setting);
         const bool in_view = y + h > top && y < bottom;
 
-        const bool hovered =
-            p.live && in_view && row_input(setting, n, ImVec2(x, y), h, p.inner, total, room);
-        draw_row(list, setting, ImVec2(x, y), p.inner, hovered, setting == pick, alpha);
+        const RowPlace row{setting, ImVec2(x, y), p.inner};
+        const bool hovered = p.live && in_view && row_input(row, n, h, total, room);
+
+        draw_row(list, row, hovered, setting == pick, alpha);
         y += h + gap;
     }
 
@@ -2201,20 +2347,20 @@ void draw_tip(ImDrawList* list, const Panel& p, float y) {
 
     // Held back by the limit now: its line shows for a moment after.
     if (pose.limited && pose.serial == s.photo.serial) {
-        motion.limited_at = ImGui::GetTime();
+        g_motion.limited_at = ImGui::GetTime();
     }
 
-    const bool limited = motion.limited_at >= 0.0
-                         && ImGui::GetTime() - motion.limited_at < kLimitSeconds
+    const bool limited = g_motion.limited_at >= 0.0
+                         && ImGui::GetTime() - g_motion.limited_at < kLimitSeconds
                          && choice(kLimit) != 2;
     follow_tip(limited ? kLimitTip : picked());
-    const float t = out_cubic(motion.tip_t);
+    const float t = out_cubic(g_motion.tip_t);
     const float x = p.a.x + dp(kPad) + dp(4.0f);
     const float wrap = p.inner - dp(8.0f);
 
     // The tip going out, then the one coming in.
-    if (motion.tip_from >= 0 && t < 1.0f) {
-        const std::string old = tip_text(motion.tip_from);
+    if (g_motion.tip_from >= 0 && t < 1.0f) {
+        const std::string old = tip_text(g_motion.tip_from);
 
         list->AddText(
             body,
@@ -2227,8 +2373,8 @@ void draw_tip(ImDrawList* list, const Panel& p, float y) {
         );
     }
 
-    const std::string now = tip_text(motion.tip);
-    const ImU32 ink = motion.tip == kLimitTip ? ui().gold : ui().soft;
+    const std::string now = tip_text(g_motion.tip);
+    const ImU32 ink = g_motion.tip == kLimitTip ? ui().gold : ui().soft;
 
     list->AddText(
         body,
@@ -2241,9 +2387,34 @@ void draw_tip(ImDrawList* list, const Panel& p, float y) {
     );
 }
 
-// An action's button at `at`: its icon, and under it its key where the device has keys. `on`
-// lights it (the HUD shown).
-void draw_action(ImDrawList* list, const Panel& p, int n, ImVec2 at, float size, bool on) {
+// Lays action `n`'s button at `at`, `size` across; a press does what its key does. True while
+// the pointer is over it.
+bool action_button(int n, ImVec2 at, float size) {
+    ImGui::SetCursorScreenPos(at);
+
+    // Pressed: it does what its key does.
+    if (ImGui::InvisibleButton(std::format("##photo_action{}", n).c_str(), ImVec2(size, size))) {
+        press_action(n);
+    }
+
+    return ImGui::IsItemHovered();
+}
+
+// One of the foot's action buttons: which one, where, how large and whether it is lit.
+struct ActionButton {
+    int n;       // The action, by kActions's order: the HUD's switch, Hide, Leave.
+    ImVec2 at;   // Top left, in pixels.
+    float size;  // Its width and height, in pixels.
+    bool on;     // True to light it (the HUD shown).
+};
+
+// An action's button at `button.at`: its icon, and under it its key where the device has keys.
+// `button.on` lights it (the HUD shown).
+void draw_action(ImDrawList* list, const Panel& p, const ActionButton& button) {
+    const int n = button.n;
+    const ImVec2 at = button.at;
+    const float size = button.size;
+    const bool on = button.on;
     constexpr std::array<Icon, 3> kActions = {Icon::Hud, Icon::Hide, Icon::Leave};
 
     const std::array<std::string, 3> keys = {
@@ -2251,21 +2422,8 @@ void draw_action(ImDrawList* list, const Panel& p, int n, ImVec2 at, float size,
         key_for("H", SDL_GAMEPAD_BUTTON_WEST),
         key_for("Esc", SDL_GAMEPAD_BUTTON_EAST),
     };
-    bool hovered = false;
-
     // Only a live panel takes presses.
-    if (p.live) {
-        ImGui::SetCursorScreenPos(at);
-
-        // Pressed: it does what its key does.
-        if (ImGui::InvisibleButton(
-                std::format("##photo_action{}", n).c_str(), ImVec2(size, size)
-            )) {
-            press_action(n);
-        }
-
-        hovered = ImGui::IsItemHovered();
-    }
+    const bool hovered = p.live && action_button(n, at, size);
 
     const float hover =
         lit(ImGui::GetID(std::format("##photo_action_hover{}", n).c_str()), hovered);
@@ -2367,37 +2525,46 @@ void keep_output_choices() {
     }
 }
 
-// An output chip of `setting` (Resolution, Shape, File type) at `at`, `size`: `caption` small over its
-// value, gold when `warn`. A press moves it on; its left arrow or the right button moves it back.
-void draw_output_chip(
-    ImDrawList* list,
-    const Panel& p,
-    int setting,
-    ImVec2 at,
-    ImVec2 size,
-    const std::string& caption,
-    bool warn
-) {
-    bool hovered = false;
+// Lays the output chip of `setting`'s button at `at`, `size`. Let go on it, it moves to the next
+// name, or back on its left arrow or the right button. True while the pointer is over it.
+bool output_chip_button(int setting, ImVec2 at, ImVec2 size) {
+    ImGui::SetCursorScreenPos(at);
 
-    // Only a live panel takes presses.
-    if (p.live) {
-        ImGui::SetCursorScreenPos(at);
+    // Let go on it: the next name, or the last one on its left arrow or the right button.
+    if (ImGui::InvisibleButton(
+            std::format("##photo_output{}", setting).c_str(),
+            size,
+            ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight
+        )) {
+        const bool back = ImGui::IsMouseReleased(ImGuiMouseButton_Right)
+                          || ImGui::GetIO().MousePos.x < at.x + dp(kChevronZone);
 
-        // Let go on it: the next name, or the last one on its left arrow or the right button.
-        if (ImGui::InvisibleButton(
-                std::format("##photo_output{}", setting).c_str(),
-                size,
-                ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight
-            )) {
-            const bool back = ImGui::IsMouseReleased(ImGuiMouseButton_Right)
-                              || ImGui::GetIO().MousePos.x < at.x + dp(kChevronZone);
-
-            step_setting(setting, back ? -1 : 1);
-        }
-
-        hovered = ImGui::IsItemHovered();
+        step_setting(setting, back ? -1 : 1);
     }
+
+    return ImGui::IsItemHovered();
+}
+
+// One of the output chips: its setting, where it is, its caption and whether the caption warns.
+struct OutputChip {
+    int setting;          // Resolution, Shape or File type, by Setting's order.
+    ImVec2 at;            // Top left, in pixels.
+    ImVec2 size;          // Width and height, in pixels.
+    std::string caption;  // The small line over its value.
+    bool warn;            // True to draw the caption gold.
+};
+
+// An output chip of `chip.setting` (Resolution, Shape, File type) at `chip.at`, `chip.size`:
+// its caption small over its value, gold when `chip.warn`. A press moves it on; its left arrow or
+// the right button moves it back.
+void draw_output_chip(ImDrawList* list, const Panel& p, const OutputChip& chip) {
+    const int setting = chip.setting;
+    const ImVec2 at = chip.at;
+    const ImVec2 size = chip.size;
+    const std::string& caption = chip.caption;
+    const bool warn = chip.warn;
+    // Only a live panel takes presses.
+    const bool hovered = p.live && output_chip_button(setting, at, size);
 
     const float hover =
         lit(ImGui::GetID(std::format("##photo_output_hover{}", setting).c_str()), hovered);
@@ -2443,10 +2610,11 @@ void draw_output(ImDrawList* list, const Panel& p, float y, const photo_output::
     const float w = (p.inner - gap * 2.0f) / 3.0f;
     const float h = dp(kSaveHeight);
     const float x = p.a.x + dp(kPad);
-    draw_output_chip(list, p, kSize, ImVec2(x, y), ImVec2(w, h), "Resolution", plan.limited);
-    draw_output_chip(list, p, kCrop, ImVec2(x + w + gap, y), ImVec2(w, h), "Shape", false);
+
+    draw_output_chip(list, p, {kSize, ImVec2(x, y), ImVec2(w, h), "Resolution", plan.limited});
+    draw_output_chip(list, p, {kCrop, ImVec2(x + w + gap, y), ImVec2(w, h), "Shape", false});
     draw_output_chip(
-        list, p, kFormat, ImVec2(x + (w + gap) * 2.0f, y), ImVec2(w, h), "File", false
+        list, p, {kFormat, ImVec2(x + (w + gap) * 2.0f, y), ImVec2(w, h), "File", false}
     );
 }
 
@@ -2460,14 +2628,14 @@ void draw_foot(ImDrawList* list, const Panel& p, float y) {
     for (int n = 0; n < 3; ++n) {
         const float x = p.a.x + dp(kPad) + (size + gap) * static_cast<float>(n);
 
-        draw_action(list, p, n, ImVec2(x, y), size, n == 0 && s.photo.hud);
+        draw_action(list, p, {n, ImVec2(x, y), size, n == 0 && s.photo.hud});
     }
 
     const float x = p.a.x + dp(kPad) + (size + gap) * 3.0f;
     const float w = p.a.x + dp(kPad) + p.inner - x;
 
     const float inset =
-        take_photo_plate(list, ImVec2(x, y), ImVec2(w, size), dp(kRound), p.alpha, p.live);
+        take_photo_plate(list, {ImVec2(x, y), ImVec2(w, size), dp(kRound)}, p.alpha, p.live);
     ImFont* strong = menu_fonts.strong;
     const std::string key = key_for("Enter", SDL_GAMEPAD_BUTTON_SOUTH);
     const char* words = "Take photo";
@@ -2617,6 +2785,61 @@ bool photo_hides_hud() {
     return s.photo.on && !s.photo.hud;
 }
 
+// Reads the game's camera into `eye`: its own data where the game gives it, else the eye last
+// drawn. False when neither is there.
+bool game_eye(float (&eye)[3]) {
+    // The game's camera: its own data where the game gives it, else the eye last drawn.
+    bool has_eye =
+        openrac_game_camera_position != nullptr && openrac_game_camera_position(eye) != 0;
+
+    // No hook (Going Commando, Up Your Arsenal): the drawn eye.
+    if (const auto drawn = DebugCamera::drawn_game_eye(); !has_eye && drawn) {
+        eye[0] = (*drawn)[0];
+        eye[1] = (*drawn)[1];
+        eye[2] = (*drawn)[2];
+        has_eye = true;
+    }
+
+    return has_eye;
+}
+
+// Sets free flight with no limit when a scene plays or the game's camera is far from the pivot
+// already set, so photo mode starts from the game's own framing.
+void start_from_game_view() {
+    float eye[3]{};
+    const bool has_eye = game_eye(eye);
+
+    // A scene plays (a cutscene, a landing: the game offers its skip), or the game's camera is far
+    // from Ratchet (a wide shot): free flight with no limit, from that camera, so the scene's own
+    // framing is where the photo starts. Ratchet may be hidden or elsewhere in a scene.
+    const bool scene = openrac_game_skip_buttons != nullptr && openrac_game_skip_buttons() != 0;
+
+    const float reach =
+        std::hypot(eye[0] - s.photo.pivot[0], eye[1] - s.photo.pivot[1], eye[2] - s.photo.pivot[2]);
+
+    // Free flight from the game's view.
+    if (scene || (has_eye && reach > kFarLimit)) {
+        value(kMode) = 1.0f;
+        value(kLimit) = 2.0f;
+    }
+}
+
+// Puts the bar's motion at its start: the lens as the game's, and its parts in their places at
+// once.
+void reset_motion() {
+    // The lens starts as the game's; the bar's parts take their places at once.
+    g_motion.zoom = 1.0f;
+    g_motion.roll = 0.0f;
+    g_motion.tab = s.photo.tab;
+    g_motion.tab_t = 1.0f;
+    g_motion.scroll = 0.0f;
+    g_motion.slide = 0.0f;
+    g_motion.follow = true;
+    g_motion.press_row = -1;
+    g_motion.tip = -1;
+    g_motion.shoot_armed = false;
+}
+
 // Holds the game, turns the freecam on and aims it at the hero's chest. Needs a hero and the
 // level's world in the last tick: the game's own pause menu draws only its menu, and photo mode
 // would frame that (black boxes, its far camera).
@@ -2660,48 +2883,12 @@ void enter_photo_mode() {
     s.photo.on = true;
     s.photo.level = s.level;
     s.photo.pivot = scene::Vec3{position[0], position[1], position[2] + kChest};
-    float eye[3]{};
-
-    // The game's camera: its own data where the game gives it, else the eye last drawn.
-    bool has_eye =
-        openrac_game_camera_position != nullptr && openrac_game_camera_position(eye) != 0;
-
-    // No hook (Going Commando, Up Your Arsenal): the drawn eye.
-    if (const auto drawn = DebugCamera::drawn_game_eye(); !has_eye && drawn) {
-        eye[0] = (*drawn)[0];
-        eye[1] = (*drawn)[1];
-        eye[2] = (*drawn)[2];
-        has_eye = true;
-    }
-
-    // A scene plays (a cutscene, a landing: the game offers its skip), or the game's camera is far
-    // from Ratchet (a wide shot): free flight with no limit, from that camera, so the scene's own
-    // framing is where the photo starts. Ratchet may be hidden or elsewhere in a scene.
-    const bool scene = openrac_game_skip_buttons != nullptr && openrac_game_skip_buttons() != 0;
-    const float reach =
-        std::hypot(eye[0] - s.photo.pivot[0], eye[1] - s.photo.pivot[1], eye[2] - s.photo.pivot[2]);
-
-    // Free flight from the game's view.
-    if (scene || (has_eye && reach > kFarLimit)) {
-        value(kMode) = 1.0f;
-        value(kLimit) = 2.0f;
-    }
-
+    start_from_game_view();
     s.photo.hidden = false;
     s.photo.zoom = 1.0f;
     value(kRoll) = 0.0f;
     ++s.photo.serial;
-    // The lens starts as the game's; the bar's parts take their places at once.
-    motion.zoom = 1.0f;
-    motion.roll = 0.0f;
-    motion.tab = s.photo.tab;
-    motion.tab_t = 1.0f;
-    motion.scroll = 0.0f;
-    motion.slide = 0.0f;
-    motion.follow = true;
-    motion.press_row = -1;
-    motion.tip = -1;
-    motion.shoot_armed = false;
+    reset_motion();
     set_freecam_enabled(true);
     s.camera_tools.mode = CameraDebugMode::FreeLook;
     hold_back_input();
@@ -2731,8 +2918,8 @@ void leave_photo_mode() {
         photo_gallery_toggle();
     }
 
-    motion.shoot_armed = false;
-    motion.press_row = -1;
+    g_motion.shoot_armed = false;
+    g_motion.press_row = -1;
     s.photo.press.reset();
     s.photo.fingers.clear();
     settings::set_quiet(false);
@@ -2782,6 +2969,22 @@ void camera_settings() {
     tools.culling_target = std::max(0, culling - 1);
 }
 
+// Returns how far the camera may go from where Ratchet stood: Limit's near or far distance, or 0
+// for Off.
+float limit_distance() {
+    // Limit's first choice is the near distance.
+    if (choice(kLimit) == 0) {
+        return kNearLimit;
+    }
+
+    // Its second is the far one.
+    if (choice(kLimit) == 1) {
+        return kFarLimit;
+    }
+
+    return 0.0f;
+}
+
 }  // namespace
 
 std::optional<PhotoView> photo_view() {
@@ -2794,13 +2997,13 @@ std::optional<PhotoView> photo_view() {
 
     view.orbit = choice(kMode) == 0;
     view.pivot = s.photo.pivot;
-    view.limit = choice(kLimit) == 0 ? kNearLimit : choice(kLimit) == 1 ? kFarLimit : 0.0f;
+    view.limit = limit_distance();
     view.walls = choice(kWalls) == 1;
-    view.zoom = motion.zoom;
-    view.roll = radians(motion.roll);
+    view.zoom = g_motion.zoom;
+    view.roll = radians(g_motion.roll);
     view.nearer = std::exchange(s.photo.nearer, 0.0f);
     view.hide_hero = choice(kHideHero) == 1;
-    view.depth_blur = motion.depth;
+    view.depth_blur = g_motion.depth;
     view.depth_range = value(kFocusSize);
     view.focus = s.photo.focus;
     view.go_to = s.photo.go_to;
@@ -2827,6 +3030,175 @@ std::optional<PhotoView> photo_view() {
     return view;
 }
 
+// Takes `key` or pad button `b` while a photo is being taken: Esc or the east button stops a long
+// exposure; nothing else changes the picture until it is done.
+void key_while_shooting(SDL_Keycode key, int b) {
+    // Stop the long exposure; a large photo is only a few frames.
+    if (s.photo.exposing && (key == SDLK_ESCAPE || b == SDL_GAMEPAD_BUTTON_EAST)) {
+        stop_exposure();
+    }
+}
+
+// Takes `key` or pad button `b` as one of photo mode's actions: leave, take the photo, hide the
+// panel, the game's HUD or the next tick. True when it was one.
+bool action_key(SDL_Keycode key, int b) {
+    // Leave: Esc or the east button.
+    if (key == SDLK_ESCAPE || b == SDL_GAMEPAD_BUTTON_EAST) {
+        leave_photo_mode();
+        return true;
+    }
+
+    // Take the photo: Enter or the south button.
+    if (key == SDLK_RETURN || key == SDLK_KP_ENTER || b == SDL_GAMEPAD_BUTTON_SOUTH) {
+        s.photo.shoot = true;
+        return true;
+    }
+
+    // Hide or show the panel: H or the west button.
+    if (key == SDLK_H || b == SDL_GAMEPAD_BUTTON_WEST) {
+        s.photo.hidden = !s.photo.hidden;
+        s.photo.hidden_at = ImGui::GetTime();
+        return true;
+    }
+
+    // The game's HUD: U or the north button.
+    if (key == SDLK_U || b == SDL_GAMEPAD_BUTTON_NORTH) {
+        s.photo.hud = !s.photo.hud;
+        return true;
+    }
+
+    // The next tick: N or the right stick's press.
+    if (key == SDLK_N || b == SDL_GAMEPAD_BUTTON_RIGHT_STICK) {
+        act(kNextTick);
+        return true;
+    }
+
+    return false;
+}
+
+// Takes `key` or pad button `b` as a view, Time, the mode or a tab; `shift` keeps a view instead
+// of going to it, and goes back a tab. True when it was one.
+bool setting_key(SDL_Keycode key, int b, bool shift) {
+    // Views: 1 to 4 glide back to one, with Shift keep the camera as one.
+    if (key >= SDLK_1 && key <= SDLK_4) {
+        const int slot = static_cast<int>(key - SDLK_1);
+
+        // Shift keeps; alone it goes.
+        if (shift) {
+            keep_view(slot);
+        } else {
+            go_view(slot);
+        }
+
+        return true;
+    }
+
+    // Time, still or slow: T.
+    if (key == SDLK_T) {
+        step_setting(kTime, 1);
+        return true;
+    }
+
+    // The mode between orbit and free flight: F.
+    if (key == SDLK_F) {
+        value(kMode) = choice(kMode) == 0 ? 1.0f : 0.0f;
+        return true;
+    }
+
+    // The tabs: Tab and Shift+Tab, or the shoulder buttons.
+    if (key == SDLK_TAB || b == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER
+        || b == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) {
+        move_tab(shift || b == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER ? -1 : 1);
+        return true;
+    }
+
+    return false;
+}
+
+// Returns the way `key` or pad button `b` moves across a row: -1 left, 1 right, 0 for neither.
+int across_of(SDL_Keycode key, int b) {
+    // Left or the pad's left.
+    if (key == SDLK_LEFT || b == SDL_GAMEPAD_BUTTON_DPAD_LEFT) {
+        return -1;
+    }
+
+    // Right or the pad's right.
+    if (key == SDLK_RIGHT || b == SDL_GAMEPAD_BUTTON_DPAD_RIGHT) {
+        return 1;
+    }
+
+    return 0;
+}
+
+// Returns the way `key` or pad button `b` moves along the rows: 1 down, -1 up, 0 for neither.
+int along_of(SDL_Keycode key, int b) {
+    // Down or the pad's down.
+    if (key == SDLK_DOWN || b == SDL_GAMEPAD_BUTTON_DPAD_DOWN) {
+        return 1;
+    }
+
+    // Up or the pad's up.
+    if (key == SDLK_UP || b == SDL_GAMEPAD_BUTTON_DPAD_UP) {
+        return -1;
+    }
+
+    return 0;
+}
+
+// Takes `key` or pad button `b` as a move: up and down pick a row, left and right change it (with
+// the panel shown). True when it was one.
+bool move_key(SDL_Keycode key, int b) {
+    const int across = across_of(key, b);
+    const int along = along_of(key, b);
+
+    // Up and down pick a row, left and right change it (with the panel shown).
+    if ((across != 0 || along != 0) && !s.photo.hidden) {
+        // Along the list, round its ends; or the picked row's value.
+        if (along != 0) {
+            move_pick(along);
+        } else {
+            step_setting(picked(), across);
+        }
+
+        return true;
+    }
+
+    return false;
+}
+
+// Takes a left button press or release `e` over the picture, `over_bar` when the pointer is over
+// the bar. The left button dragged turns the camera; a click that stays put focuses the lens blur
+// there. True when the event was photo mode's own.
+bool left_button_event(const SDL_Event& e, bool over_bar) {
+    const bool press = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+
+    // A press on the bar is the bar's; a release always lets the turn go.
+    if (press && over_bar) {
+        return false;
+    }
+
+    s.camera_right_mouse = press;
+
+    // The press: where it was, to tell a click from a drag.
+    if (press) {
+        s.photo.press = ImVec2(e.button.x, e.button.y);
+        return true;
+    }
+
+    // A click that did not move, with the blur on: the sharp point goes there.
+    if (s.photo.press && choice(kBlur) != 0 && s.photo.box_size.x > 0.0f
+        && std::hypot(e.button.x - s.photo.press->x, e.button.y - s.photo.press->y) < kTapSlop) {
+        s.photo.focus = {
+            std::clamp((e.button.x - s.photo.box_at.x) / s.photo.box_size.x, 0.0f, 1.0f),
+            std::clamp(1.0f - (e.button.y - s.photo.box_at.y) / s.photo.box_size.y, 0.0f, 1.0f),
+        };
+    }
+
+    s.photo.press.reset();
+
+    return false;
+}
+
 // Keys and buttons while photo mode is on and the menu is shut. True when the event was its own.
 bool photo_mode_event(const SDL_Event& e) {
     const bool down = e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat;
@@ -2843,98 +3215,12 @@ bool photo_mode_event(const SDL_Event& e) {
         // changes the picture until it is done.
         if (s.photo.exposing || s.photo.shoot || s.photo.pending_shot
             || s.photo.shot_frame[0] > 0) {
-            // Stop the long exposure; a large photo is only a few frames.
-            if (s.photo.exposing && (key == SDLK_ESCAPE || b == SDL_GAMEPAD_BUTTON_EAST)) {
-                stop_exposure();
-            }
-
+            key_while_shooting(key, b);
             return true;
         }
 
-        // Leave: Esc or the east button.
-        if (key == SDLK_ESCAPE || b == SDL_GAMEPAD_BUTTON_EAST) {
-            leave_photo_mode();
-            return true;
-        }
-
-        // Take the photo: Enter or the south button.
-        if (key == SDLK_RETURN || key == SDLK_KP_ENTER || b == SDL_GAMEPAD_BUTTON_SOUTH) {
-            s.photo.shoot = true;
-            return true;
-        }
-
-        // Hide or show the panel: H or the west button.
-        if (key == SDLK_H || b == SDL_GAMEPAD_BUTTON_WEST) {
-            s.photo.hidden = !s.photo.hidden;
-            s.photo.hidden_at = ImGui::GetTime();
-            return true;
-        }
-
-        // The game's HUD: U or the north button.
-        if (key == SDLK_U || b == SDL_GAMEPAD_BUTTON_NORTH) {
-            s.photo.hud = !s.photo.hud;
-            return true;
-        }
-
-        // The next tick: N or the right stick's press.
-        if (key == SDLK_N || b == SDL_GAMEPAD_BUTTON_RIGHT_STICK) {
-            act(kNextTick);
-            return true;
-        }
-
-        // Views: 1 to 4 glide back to one, with Shift keep the camera as one.
-        if (key >= SDLK_1 && key <= SDLK_4) {
-            const int slot = static_cast<int>(key - SDLK_1);
-
-            // Shift keeps; alone it goes.
-            if (shift) {
-                keep_view(slot);
-            } else {
-                go_view(slot);
-            }
-
-            return true;
-        }
-
-        // Time, still or slow: T.
-        if (key == SDLK_T) {
-            step_setting(kTime, 1);
-            return true;
-        }
-
-        // The mode between orbit and free flight: F.
-        if (key == SDLK_F) {
-            value(kMode) = choice(kMode) == 0 ? 1.0f : 0.0f;
-            return true;
-        }
-
-        // The tabs: Tab and Shift+Tab, or the shoulder buttons.
-        if (key == SDLK_TAB || b == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER
-            || b == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) {
-            move_tab(shift || b == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER ? -1 : 1);
-            return true;
-        }
-
-        const int across = key == SDLK_LEFT || b == SDL_GAMEPAD_BUTTON_DPAD_LEFT     ? -1
-                           : key == SDLK_RIGHT || b == SDL_GAMEPAD_BUTTON_DPAD_RIGHT ? 1
-                                                                                     : 0;
-        const int along = key == SDLK_DOWN || b == SDL_GAMEPAD_BUTTON_DPAD_DOWN ? 1
-                          : key == SDLK_UP || b == SDL_GAMEPAD_BUTTON_DPAD_UP   ? -1
-                                                                                : 0;
-
-        // Up and down pick a row, left and right change it (with the panel shown).
-        if ((across != 0 || along != 0) && !s.photo.hidden) {
-            // Along the list, round its ends; or the picked row's value.
-            if (along != 0) {
-                move_pick(along);
-            } else {
-                step_setting(picked(), across);
-            }
-
-            return true;
-        }
-
-        return false;
+        // An action, a setting's key or a move, in that order.
+        return action_key(key, b) || setting_key(key, b, shift) || move_key(key, b);
     }
 
     const ImGuiIO* io = s.initialised ? &ImGui::GetIO() : nullptr;
@@ -2950,33 +3236,7 @@ bool photo_mode_event(const SDL_Event& e) {
     // (camera_debug_event); a click that stays put focuses the lens blur there.
     if ((e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_UP)
         && e.button.button == SDL_BUTTON_LEFT && e.button.which != SDL_TOUCH_MOUSEID) {
-        const bool press = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
-
-        // A press on the bar is the bar's; a release always lets the turn go.
-        if (press && over_bar) {
-            return false;
-        }
-
-        s.camera_right_mouse = press;
-
-        // The press: where it was, to tell a click from a drag.
-        if (press) {
-            s.photo.press = ImVec2(e.button.x, e.button.y);
-            return true;
-        }
-
-        // A click that did not move, with the blur on: the sharp point goes there.
-        if (s.photo.press && choice(kBlur) != 0 && s.photo.box_size.x > 0.0f
-            && std::hypot(e.button.x - s.photo.press->x, e.button.y - s.photo.press->y)
-                   < kTapSlop) {
-            s.photo.focus = {
-                std::clamp((e.button.x - s.photo.box_at.x) / s.photo.box_size.x, 0.0f, 1.0f),
-                std::clamp(1.0f - (e.button.y - s.photo.box_at.y) / s.photo.box_size.y, 0.0f, 1.0f),
-            };
-        }
-
-        s.photo.press.reset();
-        return false;
+        return left_button_event(e, over_bar);
     }
 
     return false;
@@ -2987,6 +3247,75 @@ bool photo_mode_event(const SDL_Event& e) {
 bool in_details(int setting) {
     return kSpecs[setting].kind != Kind::Action && setting != kGrid && setting != kSpeed
            && setting != kView && setting != kMyLook && setting != kDetails;
+}
+
+// Adds the camera's line to `out`, as last drawn for this start of photo mode.
+void add_camera_details(std::string& out) {
+    const PhotoPose pose = DebugCamera::drawn_photo_pose();
+
+    // The camera as last drawn for this start (always so by the photo's frame).
+    if (pose.serial == s.photo.serial) {
+        out += std::format(
+            "# camera = x y z yaw pitch orbit_distance orbit_height orbit zoom roll\n"
+            "camera = {} {} {} {} {} {} {} {} {} {}\n",
+            pose.position[0],
+            pose.position[1],
+            pose.position[2],
+            pose.yaw,
+            pose.pitch,
+            pose.orbit_distance,
+            pose.orbit_height,
+            pose.orbit ? 1 : 0,
+            s.photo.zoom,
+            value(kRoll)
+        );
+    }
+}
+
+// Adds Ratchet's place, rotation and state to `out`, where the game has him.
+void add_hero_details(std::string& out) {
+    float hero_at[3]{};
+    float hero_turn[3]{};
+    std::int32_t hero_state = 0;
+
+    // Ratchet where the game has him: his place, his rotation (game axes, z the yaw) and his
+    // state, which picks the animation the game shows; "pose" below is photo mode's own.
+    if (openrac_game_hero != nullptr && openrac_game_hero(hero_at, hero_turn, &hero_state) != 0) {
+        out += std::format(
+            "# hero = x y z rotation_x rotation_y rotation_z\n"
+            "hero = {} {} {} {} {} {}\n"
+            "hero_state = {}\n",
+            hero_at[0],
+            hero_at[1],
+            hero_at[2],
+            hero_turn[0],
+            hero_turn[1],
+            hero_turn[2],
+            hero_state
+        );
+    }
+}
+
+// Adds each setting that drew the photo to `out`, by its name in photo_mode.ini.
+void add_setting_details(std::string& out) {
+    // Each setting by its name in photo_mode.ini: a choice by its name, a slider by its number.
+    for (int i = 0; i < kSettingCount; ++i) {
+        // Only what drew the photo.
+        if (!in_details(i)) {
+            continue;
+        }
+
+        const Spec& spec = kSpecs[i];
+
+        // A choice's name, held to its list as chip_value holds it.
+        if (spec.kind == Kind::Choice) {
+            const int at = std::clamp(choice(i), 0, spec.count - 1);
+
+            out += std::format("{} = {}\n", file_name(i), spec.names[static_cast<std::size_t>(at)]);
+        } else {
+            out += std::format("{} = {}\n", file_name(i), slider_value(i));
+        }
+    }
 }
 
 // The "OpenRAC photo" text of a photo taken now: one `key = value` line each, the camera in the
@@ -3016,80 +3345,17 @@ std::string details_text(const Shown& shown) {
             ? std::format("{}x{}", s.photo.shot_frame[0], s.photo.shot_frame[1])
             : std::string("window")
     );
-    const PhotoPose pose = DebugCamera::drawn_photo_pose();
-
-    // The camera as last drawn for this start (always so by the photo's frame).
-    if (pose.serial == s.photo.serial) {
-        out += std::format(
-            "# camera = x y z yaw pitch orbit_distance orbit_height orbit zoom roll\n"
-            "camera = {} {} {} {} {} {} {} {} {} {}\n",
-            pose.position[0],
-            pose.position[1],
-            pose.position[2],
-            pose.yaw,
-            pose.pitch,
-            pose.orbit_distance,
-            pose.orbit_height,
-            pose.orbit ? 1 : 0,
-            s.photo.zoom,
-            value(kRoll)
-        );
-    }
-
+    add_camera_details(out);
     out += std::format("focus = {} {}\n", s.photo.focus[0], s.photo.focus[1]);
-    float hero_at[3]{};
-    float hero_turn[3]{};
-    std::int32_t hero_state = 0;
-
-    // Ratchet where the game has him: his place, his rotation (game axes, z the yaw) and his
-    // state, which picks the animation the game shows; "pose" below is photo mode's own.
-    if (openrac_game_hero != nullptr && openrac_game_hero(hero_at, hero_turn, &hero_state) != 0) {
-        out += std::format(
-            "# hero = x y z rotation_x rotation_y rotation_z\n"
-            "hero = {} {} {} {} {} {}\n"
-            "hero_state = {}\n",
-            hero_at[0],
-            hero_at[1],
-            hero_at[2],
-            hero_turn[0],
-            hero_turn[1],
-            hero_turn[2],
-            hero_state
-        );
-    }
-
-    // Each setting by its name in photo_mode.ini: a choice by its name, a slider by its number.
-    for (int i = 0; i < kSettingCount; ++i) {
-        // Only what drew the photo.
-        if (!in_details(i)) {
-            continue;
-        }
-
-        const Spec& spec = kSpecs[i];
-
-        // A choice's name, held to its list as chip_value holds it.
-        if (spec.kind == Kind::Choice) {
-            const int at = std::clamp(choice(i), 0, spec.count - 1);
-
-            out += std::format("{} = {}\n", file_name(i), spec.names[static_cast<std::size_t>(at)]);
-        } else {
-            out += std::format("{} = {}\n", file_name(i), slider_value(i));
-        }
-    }
+    add_hero_details(out);
+    add_setting_details(out);
 
     return out;
 }
 
-// Once a frame while photo mode is on: Z and C roll the picture; the bar, the grid and the hint
-// are drawn, except in the frame the photo is taken in.
-void photo_mode_frame(const Shown& shown) {
-    // The level changed under it (a level select): the pivot is gone, so photo mode ends.
-    if (s.photo.on && s.level != s.photo.level) {
-        leave_photo_mode();
-    }
-
-    const bool on = s.photo.on && !s.menu_open;
-
+// Keeps what the bar changed this frame: the game's sound off while photo mode steps it or runs it
+// slowly, and the details and output choices in the settings file.
+void keep_settings() {
     // The game's sound is off while photo mode steps it or runs it slowly: only Live plays it.
     settings::set_quiet(s.photo.on && choice(kTime) != 0);
 
@@ -3104,15 +3370,14 @@ void photo_mode_frame(const Shown& shown) {
     if (s.photo.on) {
         keep_output_choices();
     }
+}
 
-    // The menu over a long exposure stops it: its frames would be in the photo.
-    if (s.photo.exposing && s.menu_open) {
-        stop_exposure();
-    }
-
+// Gives up a large photo that never came back after kShotWaitFrames: the world goes back to the
+// window's size and the player is told.
+void give_up_large_photo() {
     // A large photo that never came back (the frame was not drawn: a minimized window, the
     // menu): the world goes back to the window's size and the player is told.
-    if (s.photo.shot_frame[0] > 0 && !motion.shoot_armed && !s.photo.shoot
+    if (s.photo.shot_frame[0] > 0 && !g_motion.shoot_armed && !s.photo.shoot
         && ++s.photo.shot_frames > kShotWaitFrames) {
         s.photo.shot_frame = {};
         s.photo.shot_frames = 0;
@@ -3122,91 +3387,165 @@ void photo_mode_frame(const Shown& shown) {
             {.title = "The large photo could not be taken", .tone = Tone::Error, .seconds = 6.0}
         );
     }
+}
 
-    ease(motion.zoom, s.photo.zoom, kLensRate);
-    ease(motion.roll, value(kRoll), kLensRate);
+// Eases the lens's zoom, roll and depth blur toward what the settings ask; `on` while photo mode
+// shows. The depth blur is set at once while the photo is about to be taken.
+void ease_lens(bool on) {
+    ease(g_motion.zoom, s.photo.zoom, kLensRate);
+    ease(g_motion.roll, value(kRoll), kLensRate);
     const float depth = on && choice(kBlur) == kDepthBlur ? value(kBlurStrength) : 0.0f;
 
     // The photo is taken the frame after: the world's blur is as set by then.
-    if (motion.shoot_armed) {
-        motion.depth = depth;
+    if (g_motion.shoot_armed) {
+        g_motion.depth = depth;
     } else {
-        ease(motion.depth, depth, kLookRate);
+        ease(g_motion.depth, depth, kLookRate);
     }
+}
+
+// Keeps the picture's box for a click's focus, and turns the picture while Z or C is held.
+void roll_keys(const Shown& shown) {
+    const auto [bx, by, bw, bh] = picture_box(shown);
+    s.photo.box_at = ImVec2(bx, by);
+    s.photo.box_size = ImVec2(bw, bh);
+    const bool* keys = SDL_GetKeyboardState(nullptr);
+    const bool typing = ImGui::GetIO().WantTextInput;
+
+    // Z and C held turn the picture.
+    if (!typing && (keys[SDL_SCANCODE_Z] || keys[SDL_SCANCODE_C])) {
+        set_slider(
+            kRoll,
+            value(kRoll) + (keys[SDL_SCANCODE_C] ? 1.0f : -1.0f) * kRollRate * frame_seconds()
+        );
+    }
+}
+
+// Takes the photo over two frames: in the first the lens lands, in the second a long exposure
+// starts, a large photo goes to the render worker, or the window's photo is asked of draw().
+void take_shot(const Shown& shown) {
+    // The first frame: the lens lands.
+    if (!g_motion.shoot_armed) {
+        g_motion.zoom = s.photo.zoom;
+        g_motion.roll = value(kRoll);
+        g_motion.shoot_armed = true;
+        const photo_output::Plan plan = output_plan(shown.box_width, shown.box_height);
+
+        s.photo.shot_size = {plan.width, plan.height};
+        s.photo.shot_frame = {plan.frame_width, plan.frame_height};
+        return;
+    }
+
+    g_motion.shoot_armed = false;
+    s.photo.shoot = false;
+    g_motion.flash = 1.0f;
+    s.photo.details = photo_details(shown);
+    const float aspect =
+        static_cast<float>(shown.box_width) / static_cast<float>(std::max(shown.box_height, 1));
+    const auto [width, height] = s.photo.shot_size;
+    // The window's photo: the shape's middle part of the picture, top row first.
+    const std::array<int, 4> crop{
+        shown.box_x + (shown.box_width - width) / 2,
+        shown.window_height - shown.box_y - shown.box_height + (shown.box_height - height) / 2,
+        width,
+        height,
+    };
+
+    // A long exposure: the game runs on, each frame gathered (draw()), the photo at its end.
+    if (choice(kLongExposure) > 0) {
+        constexpr std::array<int, 4> kTicks = {0, 10, 30, 60};
+
+        s.photo.exposing = true;
+        s.photo.exposure_ticks = kTicks[static_cast<std::size_t>(choice(kLongExposure))];
+        s.photo.exposure_frames = 0;
+        s.photo.exposure_sum.clear();
+        s.photo.exposure_crop = crop;
+        s.photo.exposure_window = {shown.window_width, shown.window_height};
+        s.photo.shot_frame = {};
+        g_motion.flash = 0.0f;
+        return;
+    }
+
+    // Larger than the window: the render worker takes it from the next frame, drawn as large
+    // (photo_capture.h); draw() writes it once it comes.
+    if (s.photo.shot_frame[0] > 0) {
+        s.photo.pending_shot =
+            PhotoShot{look_now(aspect), s.photo.shot_size, ++s.photo.shot_serial};
+        return;
+    }
+
+    s.shot_tick = s.tick;
+    s.shot_crop = crop;
+}
+
+// Eases the bar, the hint, the grid and the flash toward what they should be now, and draws
+// them; `on` while photo mode shows.
+void draw_overlays(const Shown& shown, bool on) {
+    // Everything eases toward what it should be now: the bar in or out, the hint for a few
+    // seconds after the bar hides, the grid, the flash.
+    const bool hint_wanted =
+        on && s.photo.hidden && ImGui::GetTime() - s.photo.hidden_at < kHintSeconds;
+    ease(
+        g_motion.appear, on && !s.photo.hidden && !photo_gallery_open() ? 1.0f : 0.0f, kAppearRate
+    );
+    ease(g_motion.hint, hint_wanted ? 1.0f : 0.0f, kAppearRate);
+    ease(g_motion.grid, on && choice(kGrid) == 1 ? 1.0f : 0.0f, kUiRate);
+    ease(g_motion.flash, 0.0f, kFlashRate);
+
+    // The flash after a photo, fading.
+    if (g_motion.flash > 0.0f) {
+        draw_flash(shown);
+    }
+
+    // The grid fades as it is turned on or off.
+    if (g_motion.grid > 0.0f) {
+        draw_grid(shown, smooth(g_motion.grid));
+    }
+
+    // What Enter saves now, for the panel and the hint.
+    const photo_output::Plan plan = output_plan(shown.box_width, shown.box_height);
+
+    // The hint comes up and goes.
+    if (g_motion.hint > 0.0f) {
+        draw_hint(smooth(g_motion.hint), plan);
+    }
+
+    // The panel, while it shows at all; only one that is in place takes presses.
+    if (g_motion.appear > 0.002f) {
+        draw_panel(smooth(g_motion.appear), on && !s.photo.hidden, plan);
+    }
+}
+
+// Once a frame while photo mode is on: Z and C roll the picture; the bar, the grid and the hint
+// are drawn, except in the frame the photo is taken in.
+void photo_mode_frame(const Shown& shown) {
+    // The level changed under it (a level select): the pivot is gone, so photo mode ends.
+    if (s.photo.on && s.level != s.photo.level) {
+        leave_photo_mode();
+    }
+
+    const bool on = s.photo.on && !s.menu_open;
+
+    keep_settings();
+
+    // The menu over a long exposure stops it: its frames would be in the photo.
+    if (s.photo.exposing && s.menu_open) {
+        stop_exposure();
+    }
+
+    give_up_large_photo();
+    ease_lens(on);
 
     // On and in view: the picture's box for a click's focus, and Z and C roll it.
     if (on) {
-        const auto [bx, by, bw, bh] = picture_box(shown);
-        s.photo.box_at = ImVec2(bx, by);
-        s.photo.box_size = ImVec2(bw, bh);
-        const bool* keys = SDL_GetKeyboardState(nullptr);
-        const bool typing = ImGui::GetIO().WantTextInput;
-
-        // Z and C held turn the picture.
-        if (!typing && (keys[SDL_SCANCODE_Z] || keys[SDL_SCANCODE_C])) {
-            set_slider(
-                kRoll,
-                value(kRoll) + (keys[SDL_SCANCODE_C] ? 1.0f : -1.0f) * kRollRate * frame_seconds()
-            );
-        }
+        roll_keys(shown);
     }
 
     // The photo: first a frame for the lens to land where it is going (zoom and roll put there
     // at once), then the photo's own frame with nothing of the port's over it; draw() writes the
     // window, cut to the picture and its crop. The shutter flashes after it.
     if (on && s.photo.shoot) {
-        // The first frame: the lens lands.
-        if (!motion.shoot_armed) {
-            motion.zoom = s.photo.zoom;
-            motion.roll = value(kRoll);
-            motion.shoot_armed = true;
-            const photo_output::Plan plan = output_plan(shown.box_width, shown.box_height);
-
-            s.photo.shot_size = {plan.width, plan.height};
-            s.photo.shot_frame = {plan.frame_width, plan.frame_height};
-            return;
-        }
-
-        motion.shoot_armed = false;
-        s.photo.shoot = false;
-        motion.flash = 1.0f;
-        s.photo.details = photo_details(shown);
-        const float aspect =
-            static_cast<float>(shown.box_width) / static_cast<float>(std::max(shown.box_height, 1));
-        const auto [width, height] = s.photo.shot_size;
-        // The window's photo: the shape's middle part of the picture, top row first.
-        const std::array<int, 4> crop{
-            shown.box_x + (shown.box_width - width) / 2,
-            shown.window_height - shown.box_y - shown.box_height + (shown.box_height - height) / 2,
-            width,
-            height,
-        };
-
-        // A long exposure: the game runs on, each frame gathered (draw()), the photo at its end.
-        if (choice(kLongExposure) > 0) {
-            constexpr std::array<int, 4> kTicks = {0, 10, 30, 60};
-
-            s.photo.exposing = true;
-            s.photo.exposure_ticks = kTicks[static_cast<std::size_t>(choice(kLongExposure))];
-            s.photo.exposure_frames = 0;
-            s.photo.exposure_sum.clear();
-            s.photo.exposure_crop = crop;
-            s.photo.exposure_window = {shown.window_width, shown.window_height};
-            s.photo.shot_frame = {};
-            motion.flash = 0.0f;
-            return;
-        }
-
-        // Larger than the window: the render worker takes it from the next frame, drawn as large
-        // (photo_capture.h); draw() writes it once it comes.
-        if (s.photo.shot_frame[0] > 0) {
-            s.photo.pending_shot =
-                PhotoShot{look_now(aspect), s.photo.shot_size, ++s.photo.shot_serial};
-            return;
-        }
-
-        s.shot_tick = s.tick;
-        s.shot_crop = crop;
+        take_shot(shown);
         return;
     }
 
@@ -3215,37 +3554,7 @@ void photo_mode_frame(const Shown& shown) {
         return;
     }
 
-    // Everything eases toward what it should be now: the bar in or out, the hint for a few
-    // seconds after the bar hides, the grid, the flash.
-    const bool hint_wanted =
-        on && s.photo.hidden && ImGui::GetTime() - s.photo.hidden_at < kHintSeconds;
-    ease(motion.appear, on && !s.photo.hidden && !photo_gallery_open() ? 1.0f : 0.0f, kAppearRate);
-    ease(motion.hint, hint_wanted ? 1.0f : 0.0f, kAppearRate);
-    ease(motion.grid, on && choice(kGrid) == 1 ? 1.0f : 0.0f, kUiRate);
-    ease(motion.flash, 0.0f, kFlashRate);
-
-    // The flash after a photo, fading.
-    if (motion.flash > 0.0f) {
-        draw_flash(shown);
-    }
-
-    // The grid fades as it is turned on or off.
-    if (motion.grid > 0.0f) {
-        draw_grid(shown, smooth(motion.grid));
-    }
-
-    // What Enter saves now, for the panel and the hint.
-    const photo_output::Plan plan = output_plan(shown.box_width, shown.box_height);
-
-    // The hint comes up and goes.
-    if (motion.hint > 0.0f) {
-        draw_hint(smooth(motion.hint), plan);
-    }
-
-    // The panel, while it shows at all; only one that is in place takes presses.
-    if (motion.appear > 0.002f) {
-        draw_panel(smooth(motion.appear), on && !s.photo.hidden, plan);
-    }
+    draw_overlays(shown, on);
 }
 
 void stop_exposure() {
@@ -3306,8 +3615,8 @@ const photo_output::Format& photo_format() {
 }
 
 bool photo_mode_busy() {
-    return s.photo.on || photo_gallery_busy() || motion.appear > 0.0f || motion.hint > 0.0f
-           || motion.flash > 0.0f || !renderer::ui::photo_look::neutral(motion.look);
+    return s.photo.on || photo_gallery_busy() || g_motion.appear > 0.0f || g_motion.hint > 0.0f
+           || g_motion.flash > 0.0f || !renderer::ui::photo_look::neutral(g_motion.look);
 }
 
 void photo_mode_look(const Shown& shown) {
@@ -3325,18 +3634,18 @@ void photo_mode_look(const Shown& shown) {
 
     // The photo is the look as set, not part way to it.
     if (s.photo.shoot) {
-        motion.look = target;
+        g_motion.look = target;
     } else {
-        motion.look = renderer::ui::photo_look::mix(motion.look, target, ease_share(kLookRate));
+        g_motion.look = renderer::ui::photo_look::mix(g_motion.look, target, ease_share(kLookRate));
     }
 
     // Near enough: it lands.
-    if (renderer::ui::photo_look::distance(motion.look, target) < 1e-3f) {
-        motion.look = target;
+    if (renderer::ui::photo_look::distance(g_motion.look, target) < 1e-3f) {
+        g_motion.look = target;
     }
 
     // Nothing to change.
-    if (renderer::ui::photo_look::neutral(motion.look)) {
+    if (renderer::ui::photo_look::neutral(g_motion.look)) {
         return;
     }
 
@@ -3348,7 +3657,7 @@ void photo_mode_look(const Shown& shown) {
             shown.box_y,
             shown.box_width,
             shown.box_height,
-            motion.look
+            g_motion.look
         );
     });
 }

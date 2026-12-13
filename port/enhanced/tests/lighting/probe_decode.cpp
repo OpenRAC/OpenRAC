@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Pins the former two-pass CPU expansion against single-pass decoding with synthetic GPU planes.
+
 #include <bit>
 #include <cfenv>
 #include <cmath>
@@ -20,6 +21,7 @@ using namespace openrac::lighting;
 // Builds two atlas rows with varied quantised colour, moments, offsets and all four statuses.
 ProbeVolume fixture() {
     ProbeGrid grid;
+
     grid.dimensions = {5, 5, 3};
     grid.map_resolution = 2;
     grid.frame.axis = {.6f, .8f};
@@ -33,6 +35,7 @@ ProbeVolume fixture() {
         for (std::size_t texel = 0; texel < grid.texels_per_probe(); ++texel) {
             const auto at = index * grid.texels_per_probe() + texel;
             const float value = static_cast<float>(at % 127) / 16;
+
             volume.irradiance[at] = {value, value * value, value / 1024};
             volume.distance_moments[at] = {value, value * value + 1};
         }
@@ -44,10 +47,12 @@ ProbeVolume fixture() {
 // Reproduces the previous public decoder's packed scan, expansion and final validation.
 ProbeVolume former_decode(const std::vector<std::uint8_t>& bytes) {
     auto volume = decode_gpu_probes(bytes);
+
     read_probe_planes(volume, true);
     volume.gpu_bytes.clear();
     volume.gpu_offset = 0;
     volume.validate();
+
     return volume;
 }
 
@@ -88,6 +93,7 @@ void compare_fields(const ProbeVolume& actual, const ProbeVolume& expected) {
 void test_expansion_matches_former_path() {
     const auto bytes = encode_probes(fixture());
     std::fenv_t previous{};
+
     CHECK(std::fegetenv(&previous) == 0);
 
     // Reused bake workers and runtime verification can select different arithmetic environments.
@@ -95,6 +101,7 @@ void test_expansion_matches_former_path() {
         CHECK(std::fesetround(mode) == 0);
         const auto expected = former_decode(bytes);
         const auto actual = decode_probes(bytes);
+
         compare_fields(actual, expected);
         CHECK(actual.gpu_bytes.empty());
         CHECK(actual.gpu_bytes.capacity() == 0);
@@ -109,6 +116,7 @@ std::string decode_error(const std::vector<std::uint8_t>& bytes, bool former) {
     // The two decoders must report the same malformed channel rather than returning a field.
     try {
         const auto volume = former ? former_decode(bytes) : decode_probes(bytes);
+
         return {};
     } catch (const std::runtime_error& error) {
         return error.what();
@@ -127,6 +135,7 @@ void check_corruption(
     }
 
     const auto expected = decode_error(bytes, true);
+
     CHECK(!expected.empty());
     CHECK(decode_error(bytes, false) == expected);
 }
@@ -138,6 +147,7 @@ void test_invalid_packed_data_still_fails() {
     const auto irradiance = gpu.gpu_offset;
     const auto moments = irradiance + gpu.gpu_plane(0).size();
     const auto metadata = moments + gpu.gpu_plane(1).size();
+
     check_corruption(bytes, irradiance, 31u << 6);
     check_corruption(bytes, irradiance, 31u << 17);
     check_corruption(bytes, irradiance, 31u << 27);

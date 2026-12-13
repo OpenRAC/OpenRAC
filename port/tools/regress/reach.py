@@ -8,6 +8,8 @@ all; untranslated: C hostgen cannot write; missing: hand C's own report) or zero
 makes with an argument hostgen filled with 0; the details name the callees), unknown-call (a call
 to a code address no function of the port has) or unmapped (the function touched game memory that
 is not there, under OPENRAC_SOFT_FAULTS; its calls are the ticks it did, the details name the pages).
+
+Not run on its own: `regress.py reach RUN [RUN ...]` uses it.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from pathlib import Path
 
 @dataclass
 class Row:
+    """One function reached without right C: its kind, the levels that reached it and its calls."""
     name: str
     kind: str
     levels: set = field(default_factory=set)
@@ -61,6 +64,7 @@ def load_run(run: Path) -> list[tuple[str, int | str, dict]]:
 
 
 def table(game: str, rows: list[Row], top: int) -> str:
+    """The rows as text, TOP of them."""
     lines = [f"{game}: {len(rows)} functions reached without right C", "  routes  calls       kind          function"]
     for r in rows[:top]:
         extra = f"  -> {', '.join(sorted(r.details)[:2])}" if r.details else ""

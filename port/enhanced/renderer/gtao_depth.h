@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Optional min/max depth hierarchy for GTAO; each level occupies a disjoint storage-buffer range.
+
 #pragma once
 
 #include <cstdint>
@@ -23,6 +24,7 @@ struct GtaoDepthLevel {
 class GtaoDepth {
 public:
     GtaoDepth() = default;
+    // Frees the GPU resources.
     ~GtaoDepth();
     GtaoDepth(const GtaoDepth&) = delete;
     GtaoDepth& operator=(const GtaoDepth&) = delete;
@@ -40,6 +42,7 @@ public:
     // Returns borrowed storage used to declare exact graph dependencies.
     unsigned buffer() const { return m_buffer; }
 
+    // Returns the levels of the depth pyramid.
     std::span<const GtaoDepthLevel> levels() const { return m_levels; }
 
     // Prefix the horizon shader can reach at this viewport size.

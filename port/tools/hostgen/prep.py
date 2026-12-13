@@ -35,6 +35,8 @@ where it was:
   is written as that address name, outside comments, strings and `#define`
   lines (unalias): the same code for Clang, and the passes here, which know
   game symbols by their address names, see every definition and call.
+
+Not run on its own: hostgen.py prepares each C file with it before Clang reads it.
 """
 
 from __future__ import annotations
@@ -309,7 +311,9 @@ _CODE_NOISE = re.compile(r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|/\*.*?\*/|
 
 def _function_of_lines(lines: list[str]) -> list[int | None]:
     """For each line, the first line of the function definition it is inside (by brace depth, so a
-    `}` in column 0 that closes a block of a case is not taken for the function's end), else None."""
+    `}` in column 0 that closes a block of a case is not taken for the function's end), else None.
+    A function written on one line is inside itself (Up Your Arsenal's Aquatos and Kerwan helpers,
+    `static inline R30 *rec_of(u8 *st) { return ... + S32(st, 0x334) + 1; }`)."""
     text = _CODE_NOISE.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), "\n".join(lines))
     depth, start, out = 0, None, []
     for i, line in enumerate(text.split("\n")):
@@ -322,7 +326,7 @@ def _function_of_lines(lines: list[str]) -> list[int | None]:
                 depth += 1
             elif c == "}":
                 depth = max(0, depth - 1)
-        if depth > 0 and start is not None:
+        if start is not None and (depth > 0 or (start == i and "{" in line)):
             out[i] = start
     return out
 
@@ -618,6 +622,8 @@ def unalias(text: str, aliases: dict[str, str]) -> str:
 
 
 def prepare(text: str) -> str:
+    """The decompilation's C text with every fix this module makes, in order, for Clang and
+    hostgen."""
     text = vu0_register_operands(rename_va_builtins(own_va_list(name_lvalue_casts(name_wide_casts(name_cast_records(expand_cast_macros(widen_long(split_multiline_strings(blank_file_scope_asm(text))))))))))
     return vu0_register_clobbers(text)
 

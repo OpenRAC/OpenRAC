@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """Select native in-process interior preparation and preserve exported gameplay for legacy levels."""
 from pathlib import Path
 import tempfile

@@ -124,6 +124,7 @@ def level_programs(levels: Path) -> dict[int, list[tuple[int, bytes]]]:
 
 
 def catalogue(path: Path) -> list[tuple[str, int, list[tuple[int, int]]]]:
+    """The catalogue's functions: name, size and places."""
     out = []
     for line in path.read_text().splitlines():
         cols = line.split("\t")
@@ -156,6 +157,7 @@ def apply_split(table: list, split: Path | None) -> list:
 
 def rows(source: Path, split: Path | None = None, version: str | None = None
          ) -> list[tuple[str, str, int, int, int, str, str]]:
+    """One row for each call where the copies of a folded function call different functions."""
     # version: another release's catalogue and level programs (NTSC-U: config/us, baserom/us).
     config, baserom = (source / "config" / version, source / "baserom" / version) if version else \
         (source / "config", source / "baserom")
@@ -192,6 +194,7 @@ def rows(source: Path, split: Path | None = None, version: str | None = None
 
 
 def main() -> int:
+    """Write the rows to --out."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--source", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)

@@ -111,6 +111,8 @@ static inline unsigned rac1_moby_vtbl_address(int level) {
 /* Imported moby classes (rac1/host/foreign_class.c): register_moby_class and
  * resident_class_id_by_slot in this release (release_names.json, the release's check). */
 #define RAC1_FOREIGN_CLASSES 1
+#define RAC1_ADDR_0x0015F780u 0x0015F780u
+#define RAC1_ADDR_0x001997D0u 0x001995D0u
 #define RAC1_ADDR_0x00203E78u 0x00204D98u
 #define RAC1_ADDR_0x001B3C80u 0x001B3A80u
 

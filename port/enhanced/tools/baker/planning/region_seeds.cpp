@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Authored transition and reviewed placement seeds, with double-precision geometric floor projection.
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -27,6 +28,7 @@ Bounds clipped(const Bounds& source, const Settings& settings) {
     // Each endpoint snaps inward against the coarse-supported domain.
     for (unsigned axis = 0; axis < 3; ++axis) {
         const double step = settings.spacing[axis];
+
         result[axis] = std::max(
             std::floor(source[axis] / step) * step, std::ceil(settings.lower[axis] / step) * step
         );
@@ -133,6 +135,7 @@ Bounds transition_bounds(const assets::EnvTransition& transition) {
             // Corner bits follow the reference product-order traversal.
             for (unsigned component = 0; component < 3; ++component) {
                 const double coordinate = (corner & (1u << (2 - component))) ? 1 : -1;
+
                 position +=
                     rows[axis][component + 3] * (coordinate - transition.inverse[3][component]);
             }
@@ -153,6 +156,7 @@ Bounds transition_bounds(const assets::EnvTransition& transition) {
 // Expands each supported authored boundary and preserves rejected source diagnostics.
 void authored_seeds(State& state, const assets::GameplayFile& gameplay) {
     const auto transitions = assets::read_env_transitions(gameplay).transitions;
+
     state.authored_count = static_cast<unsigned>(transitions.size());
 
     // Keep authored source indices even for rejected transitions.
@@ -235,6 +239,7 @@ public:
 
             const auto& u = ground.first;
             const auto& v = ground.second;
+
             const CoveragePoint normal{
                 u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]
             };
@@ -272,7 +277,7 @@ public:
     }
 
     // Retains the nearest walkable hit in the original 32-below/two-above placement band.
-    std::optional<double> below(CoveragePoint position) const {
+    [[nodiscard]] std::optional<double> below(CoveragePoint position) const {
         const auto found =
             m_tiles.find({tile_coordinate(position[0]), tile_coordinate(position[1])});
 
@@ -287,6 +292,7 @@ public:
         for (const auto& triangle : found->second) {
             const double x = position[0] - triangle.point[0];
             const double y = position[1] - triangle.point[1];
+
             const double s =
                 (x * triangle.second[1] - y * triangle.second[0]) / triangle.determinant;
             const double t = (triangle.first[0] * y - triangle.first[1] * x) / triangle.determinant;
@@ -324,11 +330,13 @@ Bounds marker_bounds(
     double vertical_spacing
 ) {
     const double z = position[2];
+
     const double low =
         std::min({z, floor.value_or(z), z + travel.value_or(0)}) - std::max(2.0, vertical_spacing);
     const double high =
         std::max(z, z + travel.value_or(0)) + std::max(entry["above"].number(3), vertical_spacing);
     const double radius = entry["radius"].number();
+
     return {
         position[0] - radius,
         position[1] - radius,
@@ -375,6 +383,7 @@ std::optional<double> travel(
         }
 
         const assets::ByteView bytes(*block);
+
         const auto mode = bytes.u8_at(
             static_cast<std::size_t>(coordinator_integer(layout["mode_offset"], 65'536))
         );
@@ -407,6 +416,7 @@ void placement_seed(
     const assets::GameplayFile& gameplay
 ) {
     Marker marker;
+
     marker.index = static_cast<unsigned>(coordinator_integer(moby["index"], 1'000'000));
     marker.class_id = static_cast<unsigned>(coordinator_integer(moby["class"], 1'000'000));
     marker.name = entry["name"].string();
@@ -438,6 +448,7 @@ void placement_seed(
     if (marker.ground && !marker.travel
         && marker.position[2] - *marker.ground > std::max(8.0, state.settings.spacing[2] * 2)) {
         auto floor = marker.position;
+
         floor[2] = *marker.ground;
         marker.bands =
             {marker_bounds(floor, marker.ground, {}, entry, state.settings.spacing[2]),
@@ -531,6 +542,7 @@ void combine_seeds(State& state) {
     }
 
     auto clipped_regions = clipped_seeds(state);
+
     state.regions =
         merge_regions(std::move(clipped_regions), state.settings, state.settings.geometry);
     std::vector<Region> result;
@@ -548,6 +560,32 @@ void combine_seeds(State& state) {
     });
     state.regions = std::move(result);
 }
+
+// Loads the level's coverage collision, from `overrides` when it has one, into `state` with the
+// identity of `collision_path`; throws when either cannot be read.
+void load_collision(
+    State& state,
+    const std::filesystem::path& level,
+    const std::filesystem::path& overrides,
+    const std::filesystem::path& collision_path
+) {
+    auto triangles = load_coverage_collision(level, overrides);
+
+    // Collision decoding errors must stop planning before publication.
+    if (!triangles) {
+        throw std::runtime_error(triangles.error().message);
+    }
+
+    state.triangles = std::move(*triangles);
+    auto identity = bake_source_identity(collision_path);
+
+    // Collision size must not require a second complete resident copy for hashing.
+    if (!identity) {
+        throw std::runtime_error(identity.error().message);
+    }
+
+    state.geometry_hash = std::move(*identity);
+}
 }  // namespace
 
 // ---- Planning inputs ----
@@ -557,6 +595,7 @@ void seed_regions(
 ) {
     const profiling::Zone timing("Seed probe regions");
     const auto bytes = source_bytes(request["gameplay"].string());
+
     state.gameplay_hash = source_hash(bytes);
     const auto* version = assets::find_version(state.game_version);
 
@@ -566,10 +605,12 @@ void seed_regions(
     }
 
     const assets::GameplayFile gameplay(version->game, bytes);
+
     // Lighting boundaries allocate local coverage only when that feature is enabled.
     if (coverage) {
         authored_seeds(state, gameplay);
     }
+
     const std::filesystem::path overrides = request["level_overrides"].string();
     const auto collision_path = bake_input(level / "collision.glb", overrides);
     const bool collision = std::filesystem::is_regular_file(collision_path);
@@ -577,22 +618,7 @@ void seed_regions(
     // Only requested floor or enclosure queries need collision geometry.
     if (collision
         && (state.settings.mobys || (!state.regions.empty() && state.settings.geometry))) {
-        auto triangles = load_coverage_collision(level, overrides);
-
-        // Collision decoding errors must stop planning before publication.
-        if (!triangles) {
-            throw std::runtime_error(triangles.error().message);
-        }
-
-        state.triangles = std::move(*triangles);
-        auto identity = bake_source_identity(collision_path);
-
-        // Collision size must not require a second complete resident copy for hashing.
-        if (!identity) {
-            throw std::runtime_error(identity.error().message);
-        }
-
-        state.geometry_hash = std::move(*identity);
+        load_collision(state, level, overrides, collision_path);
     }
 
     // Moby seeding needs both collision support and a reviewed whitelist.
@@ -609,6 +635,7 @@ void seed_regions(
 
         state.whitelist_hash = source_hash(source_bytes(path));
         const auto edited = overrides / "bake-inputs/moby-placements.json";
+
         const auto placements = !overrides.empty() && std::filesystem::is_regular_file(edited)
                                     ? edited
                                     : level / "placements.json";

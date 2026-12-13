@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Surface-coverage requests share the batch's existing native process and collision loader.
+
 #pragma once
 #include <filesystem>
 #include <istream>

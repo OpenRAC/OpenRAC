@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "fill_light": true,
+  "ship_shadows": false,
+  "shadow_cascades": {"main": 4, "fill": 0},
+  "fill": {
+    "intensity": 0.19,
+    "colour": [0.42745098, 0.17647059, 0.63137255],
+    "direction": [-0.45189456, -0.02210133, 0.89179753]
+  }
+}

@@ -34,10 +34,57 @@ constexpr float kSameTurnCosine = 0.7f;
 // Smaller determinants amplify numerical noise when an effect's parent axes are nearly singular.
 constexpr float kMinimumEffectDeterminant = 1e-12f;
 
+// Returns the cross product of `x` and `y`.
+std::array<double, 3> cross(const std::array<double, 3>& x, const std::array<double, 3>& y) {
+    return std::array<double, 3>{
+        x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]
+    };
+}
+
+// Returns the radius about the model origin of a sphere that holds `sphere` (world space, posed by
+// `matrix`) once mapped back to the model; -1 when it bounds nothing.
+double origin_radius(const std::array<float, 4>& sphere, const renderer::Mat4& matrix) {
+    // A bad radius, a non-finite number, or a matrix with a projective row bounds nothing.
+    if (!(sphere[3] > 0)
+        || !std::all_of(sphere.begin(), sphere.end(), [](float x) { return std::isfinite(x); })
+        || !std::all_of(matrix.begin(), matrix.end(), [](float x) { return std::isfinite(x); })
+        || matrix[3] != 0 || matrix[7] != 0 || matrix[11] != 0 || matrix[15] != 1) {
+        return -1.0;
+    }
+
+    const std::array<double, 3> a{matrix[0], matrix[1], matrix[2]};
+    const std::array<double, 3> b{matrix[4], matrix[5], matrix[6]};
+    const std::array<double, 3> c{matrix[8], matrix[9], matrix[10]};
+    const auto bc = cross(b, c);
+    const auto ca = cross(c, a);
+    const auto ab = cross(a, b);
+    const double determinant = a[0] * bc[0] + a[1] * bc[1] + a[2] * bc[2];
+
+    // Axes with no volume cannot be inverted.
+    if (determinant == 0) {
+        return -1.0;
+    }
+
+    double inverse_squared = 0;
+    double offset_squared = 0;
+
+    // The inverse's squared row lengths, and the sphere centre's offset from the origin.
+    for (unsigned k = 0; k < 3; ++k) {
+        inverse_squared += bc[k] * bc[k] + ca[k] * ca[k] + ab[k] * ab[k];
+        const double offset = double(sphere[k]) - matrix[12 + k];
+
+        offset_squared += offset * offset;
+    }
+
+    return std::sqrt(inverse_squared) / std::abs(determinant)
+           * (std::sqrt(offset_squared) + sphere[3]);
+}
+
 }  // namespace
 
 Box frame_box(int window_width, int window_height, float aspect) {
     int width = window_width;
+
     // The TV's shape in integers, as the game's 4:3 frame divides; any other shape rounded.
     int height = aspect == kTvAspect
                      ? width * 3 / 4
@@ -77,9 +124,12 @@ SceneCrop scene_crop_step(SceneCrop crop, bool wanted, bool cut) {
         ++crop.waited;
         return crop;
     }
+
     const float step = 1.0f / static_cast<float>(kSceneCropTicks);
+
     // Toward the target by one step, never past it.
     crop.value = wanted ? std::min(1.0f, crop.value + step) : std::max(0.0f, crop.value - step);
+
     return crop;
 }
 
@@ -88,9 +138,11 @@ float scene_crop_zoom(float crop, float picture_scale) {
     if (!(picture_scale < 1.0f) || !(crop > 0.0f)) {
         return 1.0f;
     }
+
     // Smoothstep: no jump where the zoom starts or stops.
     const float t = std::min(crop, 1.0f);
     const float eased = t * t * (3.0f - 2.0f * t);
+
     return 1.0f + (picture_scale - 1.0f) * eased;
 }
 
@@ -109,17 +161,22 @@ void frame_size(int box_width, int box_height, int render_scale, int& width, int
 }
 
 bool kept_pace(const renderer::Vec3& step, float limit_squared, const renderer::Vec3* pace) {
+    // A short move is the same thing moving, whatever the pace.
     if (step[0] * step[0] + step[1] * step[1] + step[2] * step[2] <= limit_squared) {
         return true;
     }
+
+    // With no earlier move to compare, a long one is a jump.
     if (pace == nullptr) {
         return false;
     }
+
     // Far, but as far and the same way as the tick before: the same thing at speed. A jump after a
     // steady move differs from that move by about the jump.
     const float ex = step[0] - (*pace)[0];
     const float ey = step[1] - (*pace)[1];
     const float ez = step[2] - (*pace)[2];
+
     return ex * ex + ey * ey + ez * ez <= limit_squared;
 }
 
@@ -148,9 +205,16 @@ bool same_moby(const renderer::Mat4& from, const renderer::Mat4& to, const rende
 
 void follow_moby(const renderer::Mat4& now, const renderer::Mat4& drawn, float point[3]) {
     // The axes' inverse by cofactors: column c of `now` is axis c (elements c * 4 .. c * 4 + 2).
-    const float a = now[0], b = now[4], c = now[8];
-    const float d = now[1], e = now[5], f = now[9];
-    const float g = now[2], h = now[6], i = now[10];
+    const float a = now[0];
+    const float b = now[4];
+    const float c = now[8];
+    const float d = now[1];
+    const float e = now[5];
+    const float f = now[9];
+    const float g = now[2];
+    const float h = now[6];
+    const float i = now[10];
+
     const float co[9] = {
         e * i - f * h,
         c * h - b * i,
@@ -163,11 +227,14 @@ void follow_moby(const renderer::Mat4& now, const renderer::Mat4& drawn, float p
         a * e - b * d,
     };
     const float det = a * co[0] + b * co[3] + c * co[6];
+
     // Degenerate axes can still supply the parent's translation.
     if (!(std::fabs(det) > kMinimumEffectDeterminant)) {
+        // Axes that cannot be inverted: the point moves by the change of translation only.
         for (std::size_t k = 0; k < 3; ++k) {
             point[k] += drawn[12 + k] - now[12 + k];
         }
+
         return;
     }
 
@@ -221,20 +288,26 @@ renderer::Mat4 blend_turning(const renderer::Mat4& from, const renderer::Mat4& t
     float dot = 0.0f;
     float la = 0.0f;
     float lb = 0.0f;
+
     // The X axes' turn (elements 0 to 2, the first column), as same_moby's.
     for (int i = 0; i < 3; ++i) {
         dot += from[i] * to[i];
         la += from[i] * from[i];
         lb += to[i] * to[i];
     }
+
+    // The X axis turned too far, or one of the axes has no length.
     if (!(la > 0.0f && lb > 0.0f && dot >= kSameTurnCosine * std::sqrt(la * lb))) {
         return to;  // turned too far in a tick: another one, or a cut
     }
+
     renderer::Mat4 m = to;
+
     // The axes and the translation, part way (elements 0 to 14; 15 stays this tick's).
     for (int i = 0; i < 15; ++i) {
         m[i] = from[i] + (to[i] - from[i]) * t;
     }
+
     return m;
 }
 
@@ -242,8 +315,10 @@ bool camera_cut(const CameraPose& from, const CameraPose& to, const renderer::Ve
     const renderer::Vec3& p0 = from.position;
     const renderer::Vec3& p1 = to.position;
     const renderer::Vec3 step{p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]};
+
     const float turn = from.forward[0] * to.forward[0] + from.forward[1] * to.forward[1]
                        + from.forward[2] * to.forward[2];
+
     return !kept_pace(step, kCameraStepSquared, pace) || turn < kSameTurnCosine;
 }
 
@@ -276,10 +351,12 @@ CameraPose blend_pose(
     c.forward = renderer::normalize(f);
     c.left = renderer::normalize(renderer::cross(u, c.forward));
     c.up = renderer::cross(c.forward, c.left);
+
     // A mirrored camera (the Mirrored Levels cheat) keeps its reversed left row between ticks.
     if (renderer::dot(to.left, renderer::cross(to.up, to.forward)) < 0.0f) {
         c.left = {-c.left[0], -c.left[1], -c.left[2]};
     }
+
     return c;
 }
 
@@ -295,6 +372,7 @@ bool usable_camera(const CameraPose& pose) {
 
     // An eye out past every level: what a float of garbage reads as.
     for (const float c : pose.position) {
+        // Any coordinate of the eye past the bound rejects the camera.
         if (std::fabs(c) > kFarthestEye) {
             return false;
         }
@@ -336,6 +414,7 @@ bool usable_view(const renderer::Mat4& view, const renderer::Mat4& projection) {
         return false;
     }
 
+    // Entries 0 and 5 are the projection's focal scales along x and y.
     return projection[0] > 0.0f && projection[5] > 0.0f;
 }
 
@@ -350,50 +429,32 @@ std::array<float, 4> moby_sphere_envelope(
     // back to a sphere about the model origin: inverse Frobenius norm bounds
     // inverse stretch. The convex blend of the two local poses stays within
     // the larger origin sphere, even while the model itself turns or scales.
-    const auto local_radius = [](const std::array<float, 4>& sphere, const renderer::Mat4& matrix) {
-        if (!(sphere[3] > 0)
-            || !std::all_of(sphere.begin(), sphere.end(), [](float x) { return std::isfinite(x); })
-            || !std::all_of(matrix.begin(), matrix.end(), [](float x) { return std::isfinite(x); })
-            || matrix[3] != 0 || matrix[7] != 0 || matrix[11] != 0 || matrix[15] != 1) {
-            return -1.0;
-        }
-        const std::array<double, 3> a{matrix[0], matrix[1], matrix[2]};
-        const std::array<double, 3> b{matrix[4], matrix[5], matrix[6]};
-        const std::array<double, 3> c{matrix[8], matrix[9], matrix[10]};
-        const auto cross = [](const auto& x, const auto& y) {
-            return std::array<double, 3>{
-                x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]
-            };
-        };
-        const auto bc = cross(b, c), ca = cross(c, a), ab = cross(a, b);
-        const double determinant = a[0] * bc[0] + a[1] * bc[1] + a[2] * bc[2];
-        if (determinant == 0) {
-            return -1.0;
-        }
-        double inverse_squared = 0, offset_squared = 0;
-        for (unsigned k = 0; k < 3; ++k) {
-            inverse_squared += bc[k] * bc[k] + ca[k] * ca[k] + ab[k] * ab[k];
-            const double offset = double(sphere[k]) - matrix[12 + k];
-            offset_squared += offset * offset;
-        }
-        return std::sqrt(inverse_squared) / std::abs(determinant)
-               * (std::sqrt(offset_squared) + sphere[3]);
-    };
-    const double r0 = local_radius(from_sphere, from), r1 = local_radius(to_sphere, to);
+    const double r0 = origin_radius(from_sphere, from);
+    const double r1 = origin_radius(to_sphere, to);
+
+    // Either endpoint unbounded, or a drawn matrix that is not affine: no bound.
     if (r0 < 0 || r1 < 0 || drawn[3] != 0 || drawn[7] != 0 || drawn[11] != 0 || drawn[15] != 1
         || !std::all_of(drawn.begin(), drawn.end(), [](float x) { return std::isfinite(x); })) {
         return {};
     }
+
     double stretch_squared = 0;
+
+    // The drawn axes' Frobenius norm, squared: how far they can stretch a point.
     for (unsigned column = 0; column < 3; ++column) {
+        // The three rows of this column.
         for (unsigned row = 0; row < 3; ++row) {
             stretch_squared += double(drawn[4 * column + row]) * drawn[4 * column + row];
         }
     }
+
     const float radius = static_cast<float>(std::max(r0, r1) * std::sqrt(stretch_squared));
+
+    // A radius of 0 or one that overflowed is no bound.
     if (!(radius > 0) || !std::isfinite(radius)) {
         return {};
     }
+
     return {drawn[12], drawn[13], drawn[14], radius};
 }
 

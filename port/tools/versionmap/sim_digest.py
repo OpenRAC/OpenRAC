@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """What two rac1 discs' levels must agree on to be played together, measured on the discs.
 
     python3 port/tools/versionmap/sim_digest.py DISC [DISC ...]
@@ -27,12 +28,14 @@ PLACE = (0x30, 0x48)
 
 
 def mix(value, data):
+    """VALUE with DATA mixed in, byte by byte (32-bit FNV-1a)."""
     for byte in data:
         value = ((value ^ byte) * 16777619) & 0xFFFFFFFF
     return value
 
 
 def digest(records):
+    """The sim digest of a level's moby records: their count, keys and places (never 0)."""
     value = mix(2166136261, struct.pack("<i", len(records)))
     for r in records:
         value = mix(value, r[KEYS[0] : KEYS[1]])
@@ -41,6 +44,7 @@ def digest(records):
 
 
 def whole(records):
+    """The FNV-1a digest of the whole records."""
     value = 2166136261
     for r in records:
         value = mix(value, r)
@@ -48,6 +52,7 @@ def whole(records):
 
 
 def read_level(disc, toc, number):
+    """The moby records of one level, read from the disc's 60 Hz gameplay data."""
     info = disc.level_header(toc, number)
     where = info["ranges"]["gameplay_ntsc"]
     gameplay = levels.decoded(disc.sectors(where["lba"], where["sectors"]))
@@ -57,6 +62,7 @@ def read_level(disc, toc, number):
 
 
 def main():
+    """Print each level's digests for each disc; 1 when two discs' sim digests differ."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     parser.add_argument("discs", nargs="+", type=Path)
     args = parser.parse_args()

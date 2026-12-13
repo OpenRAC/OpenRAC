@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Process-held cache locking and background resource budgets, independent of a graphics context.
+
 #include <algorithm>
 #include <stdexcept>
 #include <thread>
@@ -11,16 +12,14 @@
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
+#include <windows.h>
 #include <fcntl.h>
 #include <io.h>
 #include <share.h>
-#include <windows.h>
-
 #include <sys/locking.h>
 #include <sys/stat.h>
 #else
 #include <fcntl.h>
-
 #include <sys/file.h>
 #include <sys/resource.h>
 #if defined(__APPLE__)
@@ -35,15 +34,18 @@ namespace {
 std::uint64_t physical_memory() {
 #if defined(_WIN32)
     MEMORYSTATUSEX status{};
+
     status.dwLength = sizeof(status);
     return GlobalMemoryStatusEx(&status) ? status.ullTotalPhys : 0;
 #elif defined(__APPLE__)
     std::uint64_t bytes = 0;
     std::size_t size = sizeof(bytes);
+
     return sysctlbyname("hw.memsize", &bytes, &size, nullptr, 0) == 0 ? bytes : 0;
 #else
     const std::int64_t pages = sysconf(_SC_PHYS_PAGES);
     const std::int64_t size = sysconf(_SC_PAGESIZE);
+
     return pages > 0 && size > 0
                ? static_cast<std::uint64_t>(pages) * static_cast<std::uint64_t>(size)
                : 0;

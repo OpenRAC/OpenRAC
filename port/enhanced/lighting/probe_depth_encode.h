@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Offline local mean/spread packing; native RG16 UNORM channels are the default.
+
 #pragma once
 #include "enhanced/lighting/probe_texture_encode.h"
 

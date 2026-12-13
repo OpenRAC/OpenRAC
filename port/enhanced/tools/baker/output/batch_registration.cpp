@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Fixed asset names after verified output and source checks.
+
 #include "enhanced/tools/baker/output/batch_registration.h"
 
 #include <format>
@@ -33,6 +34,7 @@ std::string region_registry(const std::filesystem::path& directory, std::size_t 
     // Final plan order fixes registry order independently of worker completion.
     for (std::size_t index = 0; index < count; ++index) {
         const auto name = std::format("region-{:03}.orpg", index);
+
         require_asset(directory / name);
 
         // JSON separators belong between fixed filenames only.
@@ -63,6 +65,7 @@ void register_outputs(
     const auto regions = region_registry(options.output_directory, batch.dense_regions);
     const auto& report = plan["registration"];
     const auto& profile = report["bake_profile"];
+
     std::string text =
         "{\"version\":1,\"game_version\":" + bake_json::json_text(plan["coarse"]["game_version"])
         + ",\"level\":" + bake_json::json_text(plan["coarse"]["level"])
@@ -76,10 +79,14 @@ void register_outputs(
     if (std::filesystem::is_regular_file(options.output_directory / "probe-density-report.json")) {
         text += ",\"density_report\":\"probe-density-report.json\"";
     }
+
+    // Coverage hints register their report.
     if (!plan["coverage_hints"].items().empty()) {
         require_asset(options.output_directory / kGiHintReportName);
         text += ",\"gi_hint_report\":" + coordinator_string(kGiHintReportName);
     }
+
+    // A written structure report is registered.
     if (std::filesystem::is_regular_file(options.output_directory / kStructurePlacementReport)) {
         text += ",\"structure_placement\":" + coordinator_string(kStructurePlacementReport);
     }
@@ -92,6 +99,7 @@ void register_outputs(
     }
 
     const std::string registry = "{\"regions\":" + regions + '}';
+
     publish(options.output_directory / "sparse.orpg.regions.json", registry);
     publish(options.output_directory / "regions.json", registry);
     publish(options.output_directory / "bake-result.json", text + '}');

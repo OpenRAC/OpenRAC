@@ -52,6 +52,7 @@ namespace openrac::frontend::debug_overlay {
 
 namespace {
 
+// The clock of the countdown before a capture starts.
 using Clock = std::chrono::steady_clock;
 
 // One frame in this many has its passes split out to time them on a tile-based GPU.
@@ -63,7 +64,7 @@ constexpr int kSlowFactors[] = {1, 2, 4, 6};
 
 // What the capture keeps between frames.
 struct Capture {
-    bool configured = false;
+    bool configured = false;                    // OPENRAC_PERF_CAPTURE has been read
     std::optional<Clock::time_point> start_at;  // a start asked for, after a countdown
     bool wait_for_drawer = false;               // and once the drawer is out of the picture
     std::string path;                           // the report's file; empty: one of its own
@@ -71,31 +72,37 @@ struct Capture {
     bool opened_dump = false;                   // the frame dump beside it is the capture's own
     // OPENRAC_PERF_CAPTURE=FRAME:SECONDS[:FILE]: a capture by script ("sweep" as the seconds:
     // the settings sweep).
-    std::uint64_t script_frame = 0;
-    double script_seconds = 0.0;
-    std::string script_path;
-    bool script_sweep = false;  // the settings sweep in place of a plain capture
-    bool scripted = false;
+    std::uint64_t script_frame = 0;  // the tick it starts at
+    double script_seconds = 0.0;     // its length; 0 for a sweep
+    std::string script_path;         // its report's file; empty: one of its own
+    bool script_sweep = false;       // the settings sweep in place of a plain capture
+    bool scripted = false;           // a scripted capture waits for its tick
     // What the device said when the capture started, said again at its end.
     std::string clocks_at_start, thermal_at_start;
-    int level_at_start = -1;
-    std::uint64_t tick_at_start = 0;
-    int pass_sampling = 0;  // one frame in this many split to time its passes; 0 none
+    int level_at_start = -1;          // the level the capture started in
+    std::uint64_t tick_at_start = 0;  // the game's tick it started at
+    int pass_sampling = 0;            // one frame in this many split to time its passes; 0 none
 };
 
-Capture c;
+// The capture's state. Only the window thread, which draws the overlay, touches it.
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the overlay's free functions
+// carry no state pointer (11.4).
+Capture g_capture;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // The settings sweep: one recording that changes the graphics settings every few seconds, with
 // VSync off so that each step's frame time is the device's own, not a multiple of the refresh.
 // Frames split to time their passes (pass sampling) are left out of a step's GPU time.
 struct SweepStep {
-    const char* name;
-    void (*apply)(settings::Settings&);
+    const char* name;                    // the step's name in the report
+    void (*apply)(settings::Settings&);  // changes the player's settings for the step
     // A drawing optimisation (renderer/render_opt.h) switched off for the step alone, to measure
     // what it saves; registry-selftest, which draws nothing, when the step switches none.
     renderer::render_opt::Opt opt_off = renderer::render_opt::Opt::RegistrySelftest;
 };
 
+// Switches off every Enhanced graphics effect a step can measure, and the temporal upscaler.
 void effects_off(settings::Settings& g) {
     g.temporal_quality = renderer::TemporalQuality::Off;
     g.motion_blur = false;
@@ -246,27 +253,30 @@ constexpr double kSweepCompiledS = 0.25;
 // pipelines, as in the first sweep of a build.
 constexpr double kSweepHoldS = 90.0;
 
+// The settings sweep's state: the steps it runs, the player's settings to give back, and the
+// frames each step drew.
 struct Sweep {
     bool asked = false;    // the next capture is a sweep
     bool running = false;  // settings changed and not yet given back
     // The running sweep's steps.
     std::span<const SweepStep> steps;
-    settings::Settings saved;
-    int step = -1;
+    settings::Settings saved;  // the player's settings, given back when the sweep ends
+    int step = -1;             // the step applied now; -1 before the first
 
+    // Where one step's frames begin.
     struct Boundary {
-        std::uint64_t serial;
-        double start_s;
-        int step;  // which of steps: a step a long frame ran over is left out
+        std::uint64_t serial;  // the first frame's serial in stats' history
+        double start_s;        // and its start, in stats' seconds
+        int step;              // which of steps: a step a long frame ran over is left out
     };
 
     std::vector<Boundary> starts;  // where each step's frames begin
     // When the pre-warm workers last had a pipeline to make (stats' seconds): a step's frames
     // count only after it, drawn with their own pipelines (shader variants).
     double compiled_s = 0.0;
-    double held_s = 0.0;  // how long the steps have waited for the workers (kSweepHoldS)
-    double seen_s = 0.0;  // the capture's time at the frame before
-    std::uint64_t done_serial = 0;
+    double held_s = 0.0;            // how long the steps have waited for the workers (kSweepHoldS)
+    double seen_s = 0.0;            // the capture's time at the frame before
+    std::uint64_t done_serial = 0;  // the newest frame sweep_collect has looked at
     // Each step's pictures: when each began, and its GPU time where measured. A tick the game
     // runs without drawing is a frame of its own in stats' history, and not counted.
     std::vector<std::vector<double>> picture_s, gpu_ms;
@@ -276,34 +286,47 @@ struct Sweep {
     bool opt_was_on = false;
 };
 
-Sweep sweep;
+// The settings sweep. Only the window thread touches it.
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the overlay's free functions
+// carry no state pointer (11.4).
+Sweep g_sweep;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // Gives back the optimisation the last step switched off. The switch is an atomic the render
 // thread reads per draw, so a frame may straddle the change; the step's settle time leaves it out.
 void sweep_restore_opt() {
-    if (sweep.opt_off != renderer::render_opt::Opt::RegistrySelftest) {
-        renderer::render_opt::set(sweep.opt_off, sweep.opt_was_on);
-        sweep.opt_off = renderer::render_opt::Opt::RegistrySelftest;
+    // The registry self-test stands for "none switched off".
+    if (g_sweep.opt_off != renderer::render_opt::Opt::RegistrySelftest) {
+        renderer::render_opt::set(g_sweep.opt_off, g_sweep.opt_was_on);
+        g_sweep.opt_off = renderer::render_opt::Opt::RegistrySelftest;
     }
 }
 
+// Applies step `step` on top of the player's settings, with VSync off and no frame cap, and marks
+// where its frames begin.
 void sweep_apply(int step) {
-    settings::Settings next = sweep.saved;
+    settings::Settings next = g_sweep.saved;
+
     next.vsync = settings::VSync::Off;
     next.frame_rate = settings::FrameRate::Unlimited;
-    sweep.steps[step].apply(next);
+    g_sweep.steps[step].apply(next);
     settings::get() = next;
     sweep_restore_opt();
-    const renderer::render_opt::Opt off = sweep.steps[step].opt_off;
+    const renderer::render_opt::Opt off = g_sweep.steps[step].opt_off;
+
+    // A step that measures an optimisation switches it off and keeps whether it was on.
     if (off != renderer::render_opt::Opt::RegistrySelftest) {
-        sweep.opt_was_on = renderer::render_opt::enabled(off);
-        sweep.opt_off = off;
+        g_sweep.opt_was_on = renderer::render_opt::enabled(off);
+        g_sweep.opt_off = off;
         renderer::render_opt::set(off, false);
     }
+
     s.settings_changed = true;
-    sweep.step = step;
+    g_sweep.step = step;
     const stats::Frame* last = stats::history(0);
-    sweep.starts.push_back(
+
+    g_sweep.starts.push_back(
         last != nullptr
             ? Sweep::Boundary{last->serial + 1, last->start_s + last->interval_ms / 1000.0, step}
             : Sweep::Boundary{0, 0.0, step}
@@ -313,102 +336,142 @@ void sweep_apply(int step) {
 // The frames closed since the last look, a few behind the newest so that their GPU times are in.
 void sweep_collect() {
     const std::size_t size = stats::history_size();
+
+    // The newest six frames may still wait for their GPU times; at most 96 back are read.
     for (std::size_t back = std::min<std::size_t>(size, 96); back-- > 6;) {
         const stats::Frame* f = stats::history(back);
-        if (f == nullptr || f->serial <= sweep.done_serial) {
+
+        // A frame gone from the history, or one already counted, is skipped.
+        if (f == nullptr || f->serial <= g_sweep.done_serial) {
             continue;
         }
-        sweep.done_serial = f->serial;
+
+        g_sweep.done_serial = f->serial;
         int step = -1;
-        for (int i = 0; i < static_cast<int>(sweep.starts.size()); ++i) {
-            if (f->serial >= sweep.starts[i].serial) {
+
+        // The frame belongs to the last step that began at or before it.
+        for (int i = 0; i < static_cast<int>(g_sweep.starts.size()); ++i) {
+            // This step began at or before the frame.
+            if (f->serial >= g_sweep.starts[i].serial) {
                 step = i;
             }
         }
+
         const bool picture = f->gpu_frame_ms >= 0.0 || f->cpu_ms("render") > 0.0;
-        if (step < 0 || !picture || f->start_s < sweep.starts[step].start_s + kSweepSettleS
-            || f->start_s < sweep.compiled_s + kSweepCompiledS) {
+
+        // Not counted: frames before the first step or with no picture, in a settle time, or
+        // near a new pipeline.
+        if (step < 0 || !picture || f->start_s < g_sweep.starts[step].start_s + kSweepSettleS
+            || f->start_s < g_sweep.compiled_s + kSweepCompiledS) {
             continue;
         }
-        sweep.picture_s[step].push_back(f->start_s);
+
+        g_sweep.picture_s[step].push_back(f->start_s);
+
+        // A frame split to time its passes is slower on the GPU: left out of the GPU figures.
         if (f->gpu_frame_ms >= 0.0 && !f->passes_split) {
-            sweep.gpu_ms[step].push_back(f->gpu_frame_ms);
+            g_sweep.gpu_ms[step].push_back(f->gpu_frame_ms);
         }
     }
 }
 
+// Returns the value a fraction `p` (0 to 1) of the way up the sorted `v`; 0 when it is empty.
 double percentile(std::vector<double> v, double p) {
+    // No samples: 0 rather than a read past the end.
     if (v.empty()) {
         return 0.0;
     }
+
     std::sort(v.begin(), v.end());
+
     return v[std::min(v.size() - 1, static_cast<std::size_t>(p * static_cast<double>(v.size())))];
 }
 
 // The settings given back, and each step's picture times written down for the report.
 void sweep_end() {
-    if (!sweep.running) {
+    // Only a running sweep has settings to give back.
+    if (!g_sweep.running) {
         return;
     }
-    sweep.running = false;
-    settings::get() = sweep.saved;
+
+    g_sweep.running = false;
+    settings::get() = g_sweep.saved;
     sweep_restore_opt();
     s.settings_changed = true;
-    sweep.results.clear();
-    for (int i = 0; i < static_cast<int>(sweep.starts.size()); ++i) {
-        const std::vector<double>& starts = sweep.picture_s[i];
+    g_sweep.results.clear();
+
+    // One line per step that ran.
+    for (int i = 0; i < static_cast<int>(g_sweep.starts.size()); ++i) {
+        const std::vector<double>& starts = g_sweep.picture_s[i];
+
+        // Fewer than three pictures give fewer than two intervals: too few to say anything.
         if (starts.size() < 3) {
             continue;
         }
+
         std::vector<double> frames;
+
+        // The intervals between pictures, in milliseconds.
         for (std::size_t n = 1; n < starts.size(); ++n) {
             frames.push_back((starts[n] - starts[n - 1]) * 1000.0);
         }
+
         const double mean =
             (starts.back() - starts.front()) * 1000.0 / static_cast<double>(starts.size() - 1);
-        sweep.results.push_back(
+        g_sweep.results.push_back(
             std::format(
                 "{:2} {:<58} {:6.2f} ms a picture ({:5.1f} fps), median {:6.2f}, p90 {:6.2f}; gpu "
                 "median {:6.2f}; {} pictures",
-                sweep.starts[i].step,
-                sweep.steps[sweep.starts[i].step].name,
+                g_sweep.starts[i].step,
+                g_sweep.steps[g_sweep.starts[i].step].name,
                 mean,
                 mean > 0.0 ? 1000.0 / mean : 0.0,
                 percentile(frames, 0.5),
                 percentile(frames, 0.9),
-                percentile(sweep.gpu_ms[i], 0.5),
+                percentile(g_sweep.gpu_ms[i], 0.5),
                 starts.size()
             )
         );
     }
 }
 
+// Reads OPENRAC_PERF_CAPTURE (FRAME:SECONDS|sweep[:FILE]) once, for a capture by script.
 void configure_capture() {
-    if (c.configured) {
+    // The variable is read once a run.
+    if (g_capture.configured) {
         return;
     }
-    c.configured = true;
+
+    g_capture.configured = true;
+
+    // A capture asked for by script: FRAME, then ":SECONDS" or ":sweep", then ":FILE".
     if (const std::optional<std::string_view> v = env::value(env::Var::PerfCapture)) {
         const std::string text(*v);
+        // NOLINTNEXTLINE(misc-const-correctness): strtoull and strtod write it through a char**
         char* end = nullptr;
-        c.script_frame = std::strtoull(text.c_str(), &end, 10);
+
+        g_capture.script_frame = std::strtoull(text.c_str(), &end, 10);
+
+        // A colon after the frame starts the seconds or "sweep".
         if (end != nullptr && *end == ':') {
             // "sweep" in place of the seconds: the graphics settings sweep, as long as it takes.
             if (std::string_view(end + 1).starts_with("sweep")) {
-                c.script_sweep = true;
+                g_capture.script_sweep = true;
                 end += 1 + std::string_view("sweep").size();
             } else {
-                c.script_seconds = std::strtod(end + 1, &end);
+                g_capture.script_seconds = std::strtod(end + 1, &end);
             }
 
+            // A colon after them starts the report's file.
             if (end != nullptr && *end == ':') {
-                c.script_path = end + 1;
+                g_capture.script_path = end + 1;
             }
         }
 
-        c.scripted = c.script_sweep || c.script_seconds > 0.0;
+        g_capture.scripted = g_capture.script_sweep || g_capture.script_seconds > 0.0;
 
-        if (!c.scripted) {
+        // Neither a length nor a sweep: the value was not understood, and nothing is captured.
+        if (!g_capture.scripted) {
             log::warn("OPENRAC_PERF_CAPTURE: expected FRAME:SECONDS|sweep[:FILE], got {}", text);
         }
     }
@@ -419,6 +482,7 @@ std::filesystem::path capture_dir() {
     return program::recordings_dir();
 }
 
+// Returns a level's name and number for the report, or "the boot program" before a level.
 std::string level_name(int level) {
     return openrac_game_has_level(level)
                ? std::format("{} (level {})", openrac_game_level_name(level), level)
@@ -428,92 +492,158 @@ std::string level_name(int level) {
 // The frame time the run should keep: the game's tick, or the display's interval when frames are
 // drawn between ticks.
 double target_ms(const Shown& shown) {
+    // Frames drawn between ticks follow the display's refresh.
     if (shown.interpolating && shown.refresh_interval > 0.0) {
         return shown.refresh_interval * 1000.0;
     }
+
+    // With no tick known, 20 ms: a 50 Hz tick.
     return shown.tick_period > 0.0 ? shown.tick_period * 1000.0 : 20.0;
 }
 
+// Starts a capture of `seconds` (0: until stopped) that writes its report to `path` (empty: a zip
+// of its own), with the sampler, the frame dump and the effects snapshots. Does nothing when
+// perf_capture cannot start one.
 void begin_capture(const Shown& shown, double seconds, std::string path) {
+    // A capture already running, or one that cannot start, keeps the state as it is.
     if (!perf_capture::start(seconds, target_ms(shown))) {
         return;
     }
-    c.path = std::move(path);
+
+    g_capture.path = std::move(path);
     // On a tile-based GPU (a phone's) a pass's own GPU time needs its render pass ended around it,
     // which slows the frame: done in one frame of ten (stats::set_pass_sampling), the rest kept true.
-    c.pass_sampling = 0;
+    g_capture.pass_sampling = 0;
 #if defined(OPENRAC_VULKAN)
+    // Pass sampling only where passes are not already split each frame.
     if (gl::is_vulkan() && vkgl::tile_based() && !vkgl::split_pass_timing()) {
-        c.pass_sampling = kPassSampling;
+        g_capture.pass_sampling = kPassSampling;
     }
 #endif
-    stats::set_pass_sampling(c.pass_sampling);
+    stats::set_pass_sampling(g_capture.pass_sampling);
     effects_dump::arm(true);  // snapshots of effects and the game's notes (effects_dump.h)
     sampler::start();         // where the window and render threads' time goes (common/sampler.h)
-    c.clocks_at_start = system_info::cpu_clocks();
-    c.thermal_at_start = system_info::thermal();
-    c.level_at_start = s.level;
-    c.tick_at_start = s.tick;
+    g_capture.clocks_at_start = system_info::cpu_clocks();
+    g_capture.thermal_at_start = system_info::thermal();
+    g_capture.level_at_start = s.level;
+    g_capture.tick_at_start = s.tick;
     // The panel costs a frame time of its own: hidden while the capture runs (the badge stays).
-    c.hid_panel = s.visible;
+    g_capture.hid_panel = s.visible;
+
+    // The panel is shown again when the capture ends.
     if (s.visible) {
         set_visible(false);
     }
+
     // The frames themselves as well, beside the report, unless a dump is open already.
-    c.opened_dump = false;
+    g_capture.opened_dump = false;
+
+    // A frame dump already open is left alone and not zipped.
     if (!stats::dumping()) {
         std::string error;
-        std::filesystem::path frames = c.path;
+        std::filesystem::path frames = g_capture.path;
+
         frames.replace_extension(".jsonl");
-        if (c.path.empty()) {
+
+        // With no report file asked for, the frames go to the captures' folder.
+        if (g_capture.path.empty()) {
             frames = capture_dir() / "capture_frames.jsonl";  // zipped with the report
         }
-        c.opened_dump = stats::open_dump(frames.string(), error);
-        if (!c.opened_dump) {
+
+        g_capture.opened_dump = stats::open_dump(frames.string(), error);
+
+        // No frames beside the report; the capture still runs.
+        if (!g_capture.opened_dump) {
             log::warn("performance capture: {}", error);
         }
     }
+
     log::info(
         "performance capture: started, {}",
         seconds > 0.0 ? std::format("{:.0f} s", seconds) : "until stopped"
     );
 }
 
-// The report's lines about the build, the device, the GPU and the picture.
-perf_capture::Context context(const Shown& shown) {
-    perf_capture::Context ctx;
+// Adds the line `name: value` to `ctx`; an empty value is a line the report leaves out.
+void add_line(perf_capture::Context& ctx, const char* name, std::string value) {
+    // An empty value is a line the report leaves out.
+    if (!value.empty()) {
+        ctx.lines.emplace_back(name, std::move(value));
+    }
+}
+
+// Returns the report's title: the game, the level (and the one the capture started in, when it
+// changed) and the ticks the capture ran.
+std::string capture_title() {
     const int level = s.level;
-    ctx.title = std::format(
+    // The level the capture started in, named only when the player left it.
+    std::string started;
+
+    // The level changed during the capture.
+    if (level != g_capture.level_at_start) {
+        started = std::format(" (started in {})", level_name(g_capture.level_at_start));
+    }
+
+    return std::format(
         "{}, {}{}, ticks {} to {}",
         s.game.empty() ? "?" : s.game,
         level_name(level),
-        level != c.level_at_start ? std::format(" (started in {})", level_name(c.level_at_start))
-                                  : std::string(),
-        c.tick_at_start,
+        started,
+        g_capture.tick_at_start,
         s.tick
     );
-    const auto add = [&ctx](const char* name, std::string value) {
-        if (!value.empty()) {
-            ctx.lines.emplace_back(name, std::move(value));
-        }
-    };
-    add("build", std::format("OpenRAC {} ({})", build_info::version(), build_info::commit()));
-    add("system", system_info::os());
-    add("processor", std::format("{}, {} memory", system_info::cpu(), system_info::memory()));
+}
+
+// Adds the build's, the system's and the processor's lines to `ctx`.
+void add_system_lines(perf_capture::Context& ctx) {
+    add_line(
+        ctx, "build", std::format("OpenRAC {} ({})", build_info::version(), build_info::commit())
+    );
+    add_line(ctx, "system", system_info::os());
+    add_line(
+        ctx, "processor", std::format("{}, {} memory", system_info::cpu(), system_info::memory())
+    );
     const std::string clocks = system_info::cpu_clocks();
+
+    // Not every system reports its processor's clocks.
     if (!clocks.empty()) {
-        add("cpu clocks", std::format("start {}; end {}", c.clocks_at_start, clocks));
+        add_line(
+            ctx, "cpu clocks", std::format("start {}; end {}", g_capture.clocks_at_start, clocks)
+        );
     }
+
     const std::string thermal = system_info::thermal();
+
+    // Not every system reports its temperatures.
     if (!thermal.empty()) {
-        add("thermal", std::format("start {}; end {}", c.thermal_at_start, thermal));
+        add_line(
+            ctx, "thermal", std::format("start {}; end {}", g_capture.thermal_at_start, thermal)
+        );
     }
+
     // Android: whether the system was told each frame's work (ADPF), so that a recording with
     // OPENRAC_ADPF_OFF reads as one.
-    add("performance hint", platform::hint_status());
+    add_line(ctx, "performance hint", platform::hint_status());
+}
+
+// Returns the name of the graphics API the renderer draws with.
+const char* graphics_api_name() {
+    // Vulkan first; the GL renderer runs on OpenGL ES or on OpenGL.
+    if (gl::is_vulkan()) {
+        return "Vulkan";
+    }
+
+    return gl::is_es() ? "OpenGL ES" : "OpenGL";
+}
+
+// Adds the GPU's, the window's and the pacing's lines to `ctx`, and the frame buffer's pixels.
+void add_picture_lines(perf_capture::Context& ctx, const Shown& shown) {
     const renderer::gl_stats::Info& gpu = renderer::gl_stats::info();
-    const char* api = gl::is_vulkan() ? "Vulkan" : gl::is_es() ? "OpenGL ES" : "OpenGL";
-    add("graphics",
+    const char* api = graphics_api_name();
+
+    add_line(
+        ctx,
+        "graphics",
         std::format(
             "{} on {} ({}), {}{}",
             api,
@@ -521,9 +651,16 @@ perf_capture::Context context(const Shown& shown) {
             gpu.vendor,
             gpu.version,
             gpu.software ? ", SOFTWARE RASTERISER" : ""
-        ));
-    add("gpu timers", gpu.timer_queries || stats::gpu_timers() ? "yes" : "no (GPU columns empty)");
-    add("window",
+        )
+    );
+    add_line(
+        ctx,
+        "gpu timers",
+        gpu.timer_queries || stats::gpu_timers() ? "yes" : "no (GPU columns empty)"
+    );
+    add_line(
+        ctx,
+        "window",
         std::format(
             "{}x{}, the picture {}x{} in it, frame buffer {}x{}",
             shown.window_width,
@@ -532,9 +669,12 @@ perf_capture::Context context(const Shown& shown) {
             shown.box_height,
             shown.frame_width,
             shown.frame_height
-        ));
+        )
+    );
     ctx.frame_pixels = static_cast<double>(shown.frame_width) * shown.frame_height;
-    add("pacing",
+    add_line(
+        ctx,
+        "pacing",
         std::format(
             "tick {:.2f} ms, vsync {}, frames between ticks {}, refresh {}",
             shown.tick_period * 1000.0,
@@ -542,9 +682,17 @@ perf_capture::Context context(const Shown& shown) {
             shown.interpolating ? "on" : "off",
             shown.refresh_interval > 0.0 ? std::format("{:.2f} ms", shown.refresh_interval * 1000.0)
                                          : std::string("unknown")
-        ));
+        )
+    );
+}
+
+// Adds the display settings' line to `ctx`, and the simulated slow processor's when one is set.
+void add_settings_lines(perf_capture::Context& ctx) {
     std::string settings_line;
+
     using namespace options_menu;
+
+    // The display settings, by their rows in the options menu.
     for (const int row :
          {kAspect,
           kRenderScale,
@@ -559,20 +707,44 @@ perf_capture::Context context(const Shown& shown) {
         settings_line +=
             std::format("{}{} {}", settings_line.empty() ? "" : ", ", label(row), value(row));
     }
-    add("settings", settings_line);
+
+    add_line(ctx, "settings", settings_line);
+
+    // Times measured under a simulated slow processor are marked as such.
     if (slow_cpu::factor() > 1) {
-        add("simulated slow cpu",
+        add_line(
+            ctx,
+            "simulated slow cpu",
             std::format(
                 "{}x: the window and render threads' processor times here are {} times this "
                 "device's (the GPU's are not)",
                 slow_cpu::factor(),
                 slow_cpu::factor()
-            ));
+            )
+        );
     }
+}
+
+// Returns the report's name of a GTAO quality.
+const char* gtao_quality_name(renderer::GtaoQuality quality) {
+    // Quality and Low have their names; every other value reads as performance.
+    if (quality == renderer::GtaoQuality::Quality) {
+        return "quality";
+    }
+
+    return quality == renderer::GtaoQuality::Low ? "low" : "performance";
+}
+
+// Adds the Enhanced graphics line to `ctx`.
+void add_enhanced_line(perf_capture::Context& ctx) {
     const auto& graphics = settings::get();
+
+    // Only a build that can draw Enhanced graphics reports its parts.
     if (gl::enhanced_rendering_available()) {
         // What each costly part of it was set to, so that two recordings compare like for like.
-        add("enhanced",
+        add_line(
+            ctx,
+            "enhanced",
             std::format(
                 "{}{}{}, temporal {} (upscaler {}), shadows {}, GTAO {}, motion blur {}, AgX {}, "
                 "rim {}",
@@ -584,11 +756,7 @@ perf_capture::Context context(const Shown& shown) {
                 renderer::kShadowQualityKeys[static_cast<int>(graphics.shadow_quality)],
                 graphics.gtao ? std::format(
                                     "{} {}x{}{}",
-                                    graphics.gtao_settings.quality == renderer::GtaoQuality::Quality
-                                        ? "quality"
-                                    : graphics.gtao_settings.quality == renderer::GtaoQuality::Low
-                                        ? "low"
-                                        : "performance",
+                                    gtao_quality_name(graphics.gtao_settings.quality),
                                     graphics.gtao_settings.slices,
                                     graphics.gtao_settings.steps,
                                     graphics.gtao_settings.half_resolution ? " half" : ""
@@ -597,49 +765,91 @@ perf_capture::Context context(const Shown& shown) {
                 graphics.motion_blur ? "on" : "off",
                 graphics.agx_preview ? "on" : "off",
                 graphics.sweep_rim_light_off ? "off" : "on"
-            ));
+            )
+        );
     }
+}
 #if defined(OPENRAC_VULKAN)
-    if (gl::is_vulkan()) {
-        add("gpu passes",
-            std::format(
-                "{}tile-based GPU, {}",
-                vkgl::tile_based() ? "" : "not a ",
-                vkgl::split_pass_timing()
-                    ? std::string(
-                          "each timed pass split out in every frame (OPENRAC_GPU_PASS_TIMING: "
-                          "its GPU times are its own; the frame is slower)"
-                      )
-                : c.pass_sampling > 0
-                    ? std::format(
-                          "passes split out in one frame of {} to time them; those frames are left "
-                          "out of the frame's GPU time",
-                          c.pass_sampling
-                      )
-                    : std::string("passes not split (their GPU times are their own here)")
-            ));
+
+// Returns how the Vulkan renderer timed its passes: split out in every frame, in one frame of
+// every few, or not split.
+std::string pass_timing_text() {
+    // OPENRAC_GPU_PASS_TIMING splits every timed pass out in every frame.
+    if (vkgl::split_pass_timing()) {
+        return std::string(
+            "each timed pass split out in every frame (OPENRAC_GPU_PASS_TIMING: "
+            "its GPU times are its own; the frame is slower)"
+        );
     }
+
+    return g_capture.pass_sampling > 0
+               ? std::format(
+                     "passes split out in one frame of {} to time them; those frames are left "
+                     "out of the frame's GPU time",
+                     g_capture.pass_sampling
+                 )
+               : std::string("passes not split (their GPU times are their own here)");
+}
 #endif
-    if (!sweep.results.empty()) {
-        add("settings sweep",
+
+// Adds the settings sweep's lines to `ctx` when a sweep ran, moving its steps' lines out of it.
+void add_sweep_lines(perf_capture::Context& ctx) {
+    // A sweep ran: its steps' lines follow.
+    if (!g_sweep.results.empty()) {
+        add_line(
+            ctx,
+            "settings sweep",
             std::format(
                 "VSync off, {:.0f} s a step, its first {:.1f} s not counted; frames tagged by the "
                 "\"settings sweep step\" gauge",
                 kSweepStepS,
                 kSweepSettleS
-            ));
-        for (std::string& line : sweep.results) {
-            add("sweep", std::move(line));
+            )
+        );
+
+        // Each step's line, moved into the report.
+        for (std::string& line : g_sweep.results) {
+            add_line(ctx, "sweep", std::move(line));
         }
-        sweep.results.clear();
+
+        g_sweep.results.clear();
     }
+}
+
+// The report's lines about the build, the device, the GPU and the picture.
+perf_capture::Context context(const Shown& shown) {
+    perf_capture::Context ctx;
+
+    ctx.title = capture_title();
+    add_system_lines(ctx);
+    add_picture_lines(ctx, shown);
+    add_settings_lines(ctx);
+    add_enhanced_line(ctx);
+#if defined(OPENRAC_VULKAN)
+    // The Vulkan renderer says how its passes were timed.
+    if (gl::is_vulkan()) {
+        add_line(
+            ctx,
+            "gpu passes",
+            std::format(
+                "{}tile-based GPU, {}", vkgl::tile_based() ? "" : "not a ", pass_timing_text()
+            )
+        );
+    }
+#endif
+    add_sweep_lines(ctx);
     const stats::ProcessMemory memory = stats::process_memory();
-    add("process",
+
+    add_line(
+        ctx,
+        "process",
         std::format(
             "{} resident{}",
             megabytes(memory.resident),
             memory.peak > 0 ? std::format(", peak {}", megabytes(memory.peak)) : std::string()
-        ));
+        )
+    );
+
     return ctx;
 }
 
@@ -647,89 +857,96 @@ perf_capture::Context context(const Shown& shown) {
 // header and four-byte checksum zip does not keep.
 std::vector<std::uint8_t> deflate(std::span<const std::uint8_t> data) {
     int length = 0;
+
+    // stbi_zlib_compress takes a non-const pointer and does not write it; 8 is its quality.
     const std::unique_ptr<unsigned char, decltype(&std::free)> packed(
         stbi_zlib_compress(
-            const_cast<unsigned char*>(data.data()), static_cast<int>(data.size()), &length, 8
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): a C API that does not write it
+            const_cast<unsigned char*>(data.data()),
+            static_cast<int>(data.size()),
+            &length,
+            8
         ),
         &std::free
     );
     std::vector<std::uint8_t> raw;
+
+    // A stream shorter than its header and checksum has nothing to keep.
     if (packed != nullptr && length > 6) {
+        // The zlib header is 2 bytes, its checksum 4.
         raw.assign(packed.get() + 2, packed.get() + length - 4);
     }
+
     return raw;
 }
 
+// Returns the bytes of the file at `path`; empty when it cannot be read.
 std::vector<std::uint8_t> file_bytes(const std::filesystem::path& path) {
     std::ifstream in(path, std::ios::binary);
+
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
-void finish_capture(const Shown& shown, const perf_capture::Recorder& recorder) {
-    stats::set_pass_sampling(0);
-    if (sweep.running) {
-        sweep_collect();
-        sweep_end();
-    }
-    // The hot functions of the threads sampled while it ran, at the report's end.
-    const std::string report = recorder.report(context(shown)) + sampler::stop();
-    if (c.opened_dump) {
-        stats::close_dump();
-    }
-    // UTC, which every system's library formats the same way.
-    const std::string stamp = std::format(
-        "{:%Y%m%d-%H%M%S}",
-        std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now())
-    );
-    const std::filesystem::path dir = capture_dir();
-    const std::string base = std::format("perf_{}_{}", s.game.empty() ? "game" : s.game, stamp);
-    std::filesystem::path path =
-        c.path.empty() ? dir / (base + ".md") : std::filesystem::path(c.path);
+// Writes `report`, its frames and the effects snapshot into the zip `<base>.zip` in `dir`. True
+// when written, with `path` set to the zip; else the frames file is moved beside the report.
+bool write_zip(
+    const std::filesystem::path& dir,
+    const std::string& base,
+    const std::string& report,
+    std::filesystem::path& path
+) {
     std::error_code ignored;
-    bool written = false;
-    if (c.path.empty()) {
-        // One zip of the report and its frames, a tenth of their size (a minute of frames is tens
-        // of megabytes as text), to be sent on whole.
-        std::vector<zip_writer::Entry> entries;
-        entries.push_back({base + ".md", std::vector<std::uint8_t>(report.begin(), report.end())});
-        const std::filesystem::path frames = dir / "capture_frames.jsonl";
-        if (c.opened_dump) {
-            entries.push_back({base + ".jsonl", file_bytes(frames)});
+
+    // One zip of the report and its frames, a tenth of their size (a minute of frames is tens
+    // of megabytes as text), to be sent on whole.
+    std::vector<zip_writer::Entry> entries;
+
+    entries.push_back({base + ".md", std::vector<std::uint8_t>(report.begin(), report.end())});
+    const std::filesystem::path frames = dir / "capture_frames.jsonl";
+
+    // The frames go into the zip only when the capture wrote them.
+    if (g_capture.opened_dump) {
+        entries.push_back({base + ".jsonl", file_bytes(frames)});
+    }
+
+    // The effects snapshot, when one was taken.
+    if (const std::string effects = effects_dump::latest(); !effects.empty()) {
+        entries.push_back(
+            {base + "_effects.json", std::vector<std::uint8_t>(effects.begin(), effects.end())}
+        );
+    }
+
+    std::string error;
+    const std::filesystem::path zip = dir / (base + ".zip");
+
+    const bool written = zip_writer::write(zip, entries, deflate, error);
+
+    // Zipped: the loose frames file is no longer needed.
+    if (written) {
+        path = zip;
+
+        // The capture's own frames file is removed.
+        if (g_capture.opened_dump) {
+            std::filesystem::remove(frames, ignored);
         }
-        if (const std::string effects = effects_dump::latest(); !effects.empty()) {
-            entries.push_back(
-                {base + "_effects.json", std::vector<std::uint8_t>(effects.begin(), effects.end())}
-            );
-        }
-        std::string error;
-        const std::filesystem::path zip = dir / (base + ".zip");
-        written = zip_writer::write(zip, entries, deflate, error);
-        if (written) {
-            path = zip;
-            if (c.opened_dump) {
-                std::filesystem::remove(frames, ignored);
-            }
-        } else {
-            log::warn("performance capture: {}", error);
-            // The loose files, then.
-            if (c.opened_dump) {
-                std::filesystem::rename(frames, dir / (base + ".jsonl"), ignored);
-            }
+    } else {
+        log::warn("performance capture: {}", error);
+
+        // The loose files, then.
+        // The frames file is moved beside where the report goes.
+        if (g_capture.opened_dump) {
+            std::filesystem::rename(frames, dir / (base + ".jsonl"), ignored);
         }
     }
-    c.opened_dump = false;
-    effects_dump::arm(false);
-    if (!written) {
-        if (std::ofstream out(path, std::ios::binary); out) {
-            out << report;
-            written = static_cast<bool>(out);
-        }
-    }
-    const bool copied = SDL_SetClipboardText(report.c_str());
-    // UTF-8 whatever the user's name: path.string() throws on Windows for a letter outside the
-    // system's code page.
-    const std::u8string where8 = path.u8string();
-    const std::string where(where8.begin(), where8.end());
+
+    return written;
+}
+
+// Logs where the report went and puts up its notification, or says it could not be written.
+void announce_report(
+    const perf_capture::Recorder& recorder, bool written, bool copied, const std::string& where
+) {
+    // Written: the log says where; else a warning.
     if (written) {
         log::info(
             "performance capture: {} frames, report {}{}",
@@ -740,6 +957,7 @@ void finish_capture(const Shown& shown, const perf_capture::Recorder& recorder) 
     } else {
         log::warn("performance capture: could not write {}", where);
     }
+
     Notification done{
         .title =
             written
@@ -748,13 +966,72 @@ void finish_capture(const Shown& shown, const perf_capture::Recorder& recorder) 
         .text = (written ? "Saved to " : "Not written to ") + where,
         .where = written ? program::kFilesHint : std::string(),
         .tone = written ? Tone::Done : Tone::Error,
-        .seconds = written ? 8.0 : 15.0,
+        .seconds = written ? 8.0 : 15.0,  // a failure stays up longer
     };
     s.message = done.title + ": " + done.text;
     notify(std::move(done));
-    if (c.hid_panel) {
+}
+
+// Writes the finished capture's report (a zip with its frames, or the file asked for), copies it
+// to the clipboard, announces where it went and shows the panel again if the capture hid it.
+void finish_capture(const Shown& shown, const perf_capture::Recorder& recorder) {
+    stats::set_pass_sampling(0);
+
+    // A running sweep ends with the capture: its last frames counted, its settings given back.
+    if (g_sweep.running) {
+        sweep_collect();
+        sweep_end();
+    }
+
+    // The hot functions of the threads sampled while it ran, at the report's end.
+    const std::string report = recorder.report(context(shown)) + sampler::stop();
+
+    // Only the capture's own frame dump is closed.
+    if (g_capture.opened_dump) {
+        stats::close_dump();
+    }
+
+    // UTC, which every system's library formats the same way.
+    const std::string stamp = std::format(
+        "{:%Y%m%d-%H%M%S}",
+        std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now())
+    );
+    const std::filesystem::path dir = capture_dir();
+    const std::string base = std::format("perf_{}_{}", s.game.empty() ? "game" : s.game, stamp);
+
+    std::filesystem::path path =
+        g_capture.path.empty() ? dir / (base + ".md") : std::filesystem::path(g_capture.path);
+    bool written = false;
+
+    // No file asked for: the report and its frames go into one zip.
+    if (g_capture.path.empty()) {
+        written = write_zip(dir, base, report, path);
+    }
+
+    g_capture.opened_dump = false;
+    effects_dump::arm(false);
+
+    // No zip: the report is written as a file of its own.
+    if (!written) {
+        // A file that cannot be opened leaves the report unwritten.
+        if (std::ofstream out(path, std::ios::binary); out) {
+            out << report;
+            written = static_cast<bool>(out);
+        }
+    }
+
+    const bool copied = SDL_SetClipboardText(report.c_str());
+    // UTF-8 whatever the user's name: path.string() throws on Windows for a letter outside the
+    // system's code page.
+    const std::u8string where8 = path.u8string();
+    const std::string where(where8.begin(), where8.end());
+
+    announce_report(recorder, written, copied, where);
+
+    // The panel the capture hid comes back.
+    if (g_capture.hid_panel) {
         set_visible(true);
-        c.hid_panel = false;
+        g_capture.hid_panel = false;
     }
 }
 
@@ -763,6 +1040,7 @@ void finish_capture(const Shown& shown, const perf_capture::Recorder& recorder) 
 const char* capture_length_name() {
     const double seconds = s.capture_seconds;
     static std::string name;
+
     name = seconds > 0.0 ? std::format("{:.0f} s", seconds) : std::string("Until stopped");
     return name.c_str();
 }
@@ -772,84 +1050,112 @@ std::string slow_cpu_name() {
 }
 
 void step_slow_cpu(int by) {
-    constexpr int n = static_cast<int>(std::size(kSlowFactors));
+    constexpr int kCount = static_cast<int>(std::size(kSlowFactors));
     int at = 0;
-    for (int i = 0; i < n; ++i) {
+
+    // The factor in use now, or the first (off) when it is not listed.
+    for (int i = 0; i < kCount; ++i) {
+        // This is the factor in use.
         if (kSlowFactors[i] == slow_cpu::factor()) {
             at = i;
         }
     }
-    slow_cpu::set_factor(kSlowFactors[(at + by + n) % n]);
+
+    slow_cpu::set_factor(kSlowFactors[(at + by + kCount) % kCount]);
 }
 
 void step_capture_length(int by) {
-    constexpr int n = static_cast<int>(std::size(kLengths));
+    constexpr int kCount = static_cast<int>(std::size(kLengths));
     int at = 0;
-    for (int i = 0; i < n; ++i) {
+
+    // The length in use now, or the first when it is not listed.
+    for (int i = 0; i < kCount; ++i) {
+        // This is the length in use.
         if (kLengths[i] == s.capture_seconds) {
             at = i;
         }
     }
-    s.capture_seconds = kLengths[(at + by + n) % n];
+
+    s.capture_seconds = kLengths[(at + by + kCount) % kCount];
 }
 
 void toggle_capture(bool after_drawer) {
+    // A running capture stops; its report is written when it has finished.
     if (perf_capture::active()) {
         perf_capture::stop();
         return;
     }
-    if (c.start_at) {
-        c.start_at.reset();  // asked again during the countdown: not after all
+
+    // A second ask during the countdown cancels it.
+    if (g_capture.start_at) {
+        g_capture.start_at.reset();  // asked again during the countdown: not after all
         return;
     }
+
     // From the drawer: a moment to put the thumbs back on the controls once it has gone.
-    c.wait_for_drawer = after_drawer;
-    c.start_at = Clock::now() + std::chrono::seconds(after_drawer ? 3 : 0);
-    c.path.clear();
-    sweep.asked = false;
+    g_capture.wait_for_drawer = after_drawer;
+    // Three seconds after the drawer, at once otherwise.
+    g_capture.start_at = Clock::now() + std::chrono::seconds(after_drawer ? 3 : 0);
+    g_capture.path.clear();
+    g_sweep.asked = false;
 }
 
 void toggle_settings_sweep() {
     toggle_capture(true);
-    sweep.asked = c.start_at.has_value();
+    g_sweep.asked = g_capture.start_at.has_value();
 }
 
 double settings_sweep_seconds() {
     // The running sweep keeps its steps: its own steps switch Enhanced graphics off and on.
-    const std::size_t steps = sweep.running ? sweep.steps.size() : sweep_steps().size();
+    const std::size_t steps = g_sweep.running ? g_sweep.steps.size() : sweep_steps().size();
+
     return static_cast<double>(steps) * kSweepStepS;
 }
 
 bool capture_busy() {
     // Asked before every picture's overlay, so the script's capture is known from the first one.
     configure_capture();
-    return c.start_at.has_value() || perf_capture::active() || c.scripted;
+    return g_capture.start_at.has_value() || perf_capture::active() || g_capture.scripted;
 }
 
 bool capture_pending() {
-    return c.start_at.has_value();
+    return g_capture.start_at.has_value();
 }
 
 std::string capture_badge() {
-    if (c.start_at) {
-        const double left = std::chrono::duration<double>(*c.start_at - Clock::now()).count();
-        return c.wait_for_drawer
+    // Counting down to the start.
+    if (g_capture.start_at) {
+        const double left =
+            std::chrono::duration<double>(*g_capture.start_at - Clock::now()).count();
+
+        return g_capture.wait_for_drawer
                    ? std::string("Recording starts when the menu closes")
                    : std::format("Recording starts in {:.0f}", std::max(left, 0.0) + 0.5);
     }
+
+    // Nothing counting down or running: no badge.
     if (!perf_capture::active()) {
         return {};
     }
+
     const double length = perf_capture::length_s();
     const double elapsed = perf_capture::elapsed_s();
+
+    // A timed capture past its length is writing its report.
     if (length > 0.0 && elapsed >= length) {
         return "Recording finished, writing the report";
     }
-    if (sweep.running && sweep.step >= 0) {
+
+    // A sweep shows which step it is on.
+    if (g_sweep.running && g_sweep.step >= 0) {
         return std::format(
-            "REC {:.0f} s, step {} of {}: stand still", elapsed, sweep.step + 1, sweep.steps.size()
+            "REC {:.0f} s, step {} of {}: stand still",
+            elapsed,
+            g_sweep.step + 1,
+            g_sweep.steps.size()
         );
     }
+
     return length > 0.0 ? std::format("REC {:.0f} / {:.0f} s", elapsed, length)
                         : std::format("REC {:.0f} s", elapsed);
 }
@@ -859,87 +1165,123 @@ namespace {
 // The graphics settings sweep: one capture as long as all its steps, the first step applied.
 void begin_sweep(const Shown& shown, const std::string& path) {
     const std::span<const SweepStep> steps = sweep_steps();
+
     begin_capture(shown, settings_sweep_seconds() + kSweepHoldS, path);
 
+    // A capture that did not start starts no sweep.
     if (!perf_capture::active()) {
         return;
     }
 
-    sweep.running = true;
-    sweep.steps = steps;
-    sweep.saved = settings::get();
-    sweep.step = -1;
-    sweep.starts.clear();
-    sweep.compiled_s = 0.0;
-    sweep.held_s = 0.0;
-    sweep.seen_s = 0.0;
-    sweep.done_serial = 0;
-    sweep.picture_s.assign(steps.size(), {});
-    sweep.gpu_ms.assign(steps.size(), {});
+    g_sweep.running = true;
+    g_sweep.steps = steps;
+    g_sweep.saved = settings::get();
+    g_sweep.step = -1;
+    g_sweep.starts.clear();
+    g_sweep.compiled_s = 0.0;
+    g_sweep.held_s = 0.0;
+    g_sweep.seen_s = 0.0;
+    g_sweep.done_serial = 0;
+    g_sweep.picture_s.assign(steps.size(), {});
+    g_sweep.gpu_ms.assign(steps.size(), {});
     sweep_apply(0);
+}
+
+// Runs the countdown of a start that was asked for: it waits until the drawer has gone, then
+// starts the capture or the sweep.
+void count_down(const Shown& shown) {
+    // The countdown waits until the drawer has gone; else it runs.
+    if (g_capture.wait_for_drawer && (s.menu_open || s.menu_at > 0.0f)) {
+        g_capture.start_at =
+            Clock::now() + std::chrono::seconds(3);  // counted from when it is gone
+    } else {
+        g_capture.wait_for_drawer = false;
+
+        // The countdown is over: the capture or the sweep starts.
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): called only while start_at is set
+        if (Clock::now() >= *g_capture.start_at) {
+            g_capture.start_at.reset();
+
+            // A sweep was asked for, or a plain capture.
+            if (g_sweep.asked) {
+                g_sweep.asked = false;
+                begin_sweep(shown, {});
+            } else {
+                begin_capture(shown, s.capture_seconds, {});
+            }
+        }
+    }
+}
+
+// Steps a running sweep through its settings by the capture's clock, and ends the capture when
+// every step has had its time.
+void step_sweep() {
+    const double now = perf_capture::elapsed_s();
+
+#if defined(OPENRAC_VULKAN)
+    // The steps' clock stands still while the workers make pipelines.
+    if (const stats::Frame* last = stats::history(0);
+        last != nullptr && gl::is_vulkan() && vkgl::pipeline_prewarm_busy()) {
+        g_sweep.compiled_s = last->start_s + last->interval_ms / 1000.0;
+        g_sweep.held_s = std::min(kSweepHoldS, g_sweep.held_s + now - g_sweep.seen_s);
+    }
+#endif
+
+    g_sweep.seen_s = now;
+    sweep_collect();
+    const double at = now - g_sweep.held_s;
+
+    // Every step has had its time: the capture ends before the time kept for waiting.
+    if (at >= settings_sweep_seconds()) {
+        perf_capture::stop();
+    }
+
+    const int last_step = static_cast<int>(g_sweep.steps.size()) - 1;
+    const int step = std::min(static_cast<int>(at / kSweepStepS), last_step);
+
+    // Time for the next step.
+    if (step != g_sweep.step) {
+        sweep_apply(step);
+    }
+
+    stats::gauge("settings sweep step", g_sweep.step);
 }
 
 }  // namespace
 
 void capture_frame(const Shown& shown) {
     configure_capture();
-    if (c.scripted && s.tick >= c.script_frame && !perf_capture::active()) {
-        c.scripted = false;
 
-        if (c.script_sweep) {
-            begin_sweep(shown, c.script_path);
+    // The scripted capture starts at its tick, once.
+    if (g_capture.scripted && s.tick >= g_capture.script_frame && !perf_capture::active()) {
+        g_capture.scripted = false;
+
+        // The script asked for a sweep, or for a plain capture.
+        if (g_capture.script_sweep) {
+            begin_sweep(shown, g_capture.script_path);
         } else {
-            begin_capture(shown, c.script_seconds, c.script_path);
+            begin_capture(shown, g_capture.script_seconds, g_capture.script_path);
         }
     }
-    if (c.start_at) {
-        if (c.wait_for_drawer && (s.menu_open || s.menu_at > 0.0f)) {
-            c.start_at = Clock::now() + std::chrono::seconds(3);  // counted from when it is gone
-        } else {
-            c.wait_for_drawer = false;
-            if (Clock::now() >= *c.start_at) {
-                c.start_at.reset();
-                if (sweep.asked) {
-                    sweep.asked = false;
-                    begin_sweep(shown, {});
-                } else {
-                    begin_capture(shown, s.capture_seconds, {});
-                }
-            }
-        }
+
+    // A start was asked for and is counting down.
+    if (g_capture.start_at) {
+        count_down(shown);
     }
-    if (sweep.running && perf_capture::active()) {
-        const double now = perf_capture::elapsed_s();
 
-#if defined(OPENRAC_VULKAN)
-        if (const stats::Frame* last = stats::history(0);
-            last != nullptr && gl::is_vulkan() && vkgl::pipeline_prewarm_busy()) {
-            sweep.compiled_s = last->start_s + last->interval_ms / 1000.0;
-            sweep.held_s = std::min(kSweepHoldS, sweep.held_s + now - sweep.seen_s);
-        }
-#endif
-
-        sweep.seen_s = now;
-        sweep_collect();
-        const double at = now - sweep.held_s;
-
-        // Every step has had its time: the capture ends before the time kept for waiting.
-        if (at >= settings_sweep_seconds()) {
-            perf_capture::stop();
-        }
-
-        const int last_step = static_cast<int>(sweep.steps.size()) - 1;
-        const int step = std::min(static_cast<int>(at / kSweepStepS), last_step);
-        if (step != sweep.step) {
-            sweep_apply(step);
-        }
-        stats::gauge("settings sweep step", sweep.step);
+    // A running sweep steps through its settings by the capture's clock.
+    if (g_sweep.running && perf_capture::active()) {
+        step_sweep();
     }
+
+    // A capture is running, or has finished and waits to be written.
     if (perf_capture::active()) {
         // Opening the drawer pauses the game: the capture ends with what it has.
         if (s.menu_open) {
             perf_capture::stop();
         }
+
+        // A finished capture is written once.
         if (const std::unique_ptr<perf_capture::Recorder> done = perf_capture::take_finished()) {
             finish_capture(shown, *done);
         }

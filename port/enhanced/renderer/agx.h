@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Optional SDR tone mapping with unchanged compute and raster curve evaluation.
+
 #pragma once
 
 #include <string>
@@ -13,8 +14,15 @@ namespace openrac::enhanced {
 // Optional SDR colour-treatment experiment, owned and used only by the render worker.
 class AgxPreview {
 public:
+    // Holds no GPU resources until first used.
+    AgxPreview() = default;
     // Releases preview-owned graphics resources on their owning context.
     ~AgxPreview();
+    // Owns GPU objects, so it is neither copied nor moved.
+    AgxPreview(const AgxPreview&) = delete;
+    AgxPreview& operator=(const AgxPreview&) = delete;
+    AgxPreview(AgxPreview&&) = delete;
+    AgxPreview& operator=(AgxPreview&&) = delete;
     // Applies bounded EV exposure and tone mapping; logs and disables the preview on failure.
     void apply(renderer::FrameBuffer& output, float exposure);
     // Releases cached resources and allows a later initialization attempt.

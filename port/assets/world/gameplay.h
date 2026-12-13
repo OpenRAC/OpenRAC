@@ -142,6 +142,19 @@ struct LevelSettings {
 // Reads section 0x00. Throws when it is absent or too short.
 LevelSettings read_level_settings(const GameplayFile& file);
 
+// The Dobbo Orbit building controllers hide these stock placements when destroyed.
+struct DobboBuildingScenery {
+    std::vector<bool> ties;
+    std::vector<bool> shrubs;
+};
+
+// Zero outside Dobbo Orbit. Bump when its destructible scenery changes baked transport.
+inline constexpr u32 dobbo_building_transport_version(std::string_view game, int level) {
+    return game == "rac2" && level == 22 ? 1 : 0;
+}
+
+DobboBuildingScenery read_dobbo_building_scenery(ByteView gameplay);
+
 // ---- Moby instances ----
 
 // Section 0x44.

@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+//
+// Tests the scripted moby colours: which writes match and when they are cleared.
+
 #include "enhanced/game/scripted_moby_colour.h"
 #include "tests/check.h"
 
 int main() {
     openrac::ScriptedMobyColours colours;
+
     CHECK(!colours.matches(10, 0x1000, 0x808080));
     colours.set(10, 0x1000, 0x808080);  // energy sphere
     CHECK(colours.matches(10, 0x1000, 0x808080));
@@ -17,5 +22,6 @@ int main() {
     colours.set(3, 0x4000, 0x808080);  // level change clears old addresses
     CHECK(!colours.matches(10, 0x1000, 0x808080));
     CHECK(colours.matches(3, 0x4000, 0xff808080));  // alpha is not RGB
+
     return openrac::test::result();
 }

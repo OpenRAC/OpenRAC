@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Pointer-based vertex strips with explicit field layouts, transforms and rest-height adjustments.
+
 #include <cmath>
 #include <stdexcept>
 
@@ -24,6 +25,7 @@ struct Layout {
 // Validates component positions before any source pointer is followed.
 Layout layout(const json::Value& table) {
     const auto stride = integer(table["vertex_stride"], 4096);
+
     (void)point(table["position_offsets"]);
     Layout result{stride, {}, false, 0, 0, {1, 1, 1}, {}, false};
 
@@ -89,9 +91,12 @@ Point vertex(const Image& image, std::size_t at, const Layout& layout) {
         if (!std::isfinite(result[axis]) || std::abs(result[axis]) >= 100'000) {
             throw std::runtime_error("water source transform exceeds coordinate limits");
         }
+
+        // Translation adds the offset.
         if (layout.translate) {
             // Match the guest's float32 addition so baked mesh keys match the live strip.
             const auto rounded = static_cast<float>(result[axis]);
+
             result[axis] = std::abs(rounded) > std::abs(result[axis])
                                ? std::nextafter(rounded, 0.0f)
                                : rounded;
@@ -103,7 +108,8 @@ Point vertex(const Image& image, std::size_t at, const Layout& layout) {
 
 // Rejects degenerate art triangles using the reference's squared cross-product tolerance.
 bool has_area(const Triangle& triangle) {
-    Point a{}, b{};
+    Point a{};
+    Point b{};
 
     // Winding and authored normals do not affect two-sided water geometry.
     for (unsigned axis = 0; axis < 3; ++axis) {
@@ -114,22 +120,28 @@ bool has_area(const Triangle& triangle) {
     const Point cross{
         a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]
     };
+
     return cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2] > 1e-8;
 }
+
+// Where one strip's record is, and its vertices when the table gives them directly.
+struct StripAddress {
+    std::size_t record;    // Address of the record.
+    std::size_t vertices;  // Address of the vertices, or 0 to read it from the record.
+};
 
 // Appends one bounded strip in its original consecutive-triangle order.
 void append_strip(
     Surface& result,
     const Image& image,
-    std::size_t record,
-    std::size_t vertices_address,
+    StripAddress address,
     const json::Value& table,
     const Layout& layout
 ) {
-    const auto pointer = vertices_address
-                             ? vertices_address
-                             : image.word(record + integer(table["pointer_offset"], 4096));
-    const auto count = image.word(record + integer(table["count_offset"], 4096));
+    const auto pointer = address.vertices
+                             ? address.vertices
+                             : image.word(address.record + integer(table["pointer_offset"], 4096));
+    const auto count = image.word(address.record + integer(table["count_offset"], 4096));
 
     // A strip cannot allocate arbitrary geometry from a corrupt source count.
     if (count < 3 || count > 4096) {
@@ -180,6 +192,7 @@ Surface strips(const Image& image, const json::Value& table) {
     const auto count = integer(table["count"], 64);
     const auto stride = integer(table["record_stride"], 4096);
     const bool direct = !table["vertices_address"].is_null();
+
     const auto vertices_address =
         direct ? integer(table["vertices_address"], image.bytes.size()) : 0;
     const auto vertex_layout = layout(table);
@@ -209,7 +222,7 @@ Surface strips(const Image& image, const json::Value& table) {
     // Records belonging to one source merge art layers into one physical body.
     for (std::size_t index = 0; index < count; ++index) {
         append_strip(
-            result, image, address + index * stride, vertices_address, table, vertex_layout
+            result, image, {address + index * stride, vertices_address}, table, vertex_layout
         );
     }
 

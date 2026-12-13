@@ -1,0 +1,66 @@
+# The template and the examples built against the SDK's archive on each system. A merge queue batch builds on Linux only. Each entry makes the archive itself: Crow
+# passes no files between workflows. .crow/scripts/ci.sh sdk-build SYSTEM.
+labels:
+  platform: ${PLATFORM}
+  backend: ${BACKEND}
+
+when:
+  - event: push
+    branch: queue/develop
+    evaluate: 'SYSTEM == "linux_x86_64"'
+    path: &sdk_paths
+      - "sdk/**"
+      - "docs/port/MODS.md"
+      - ".crow/sdk*.yaml"
+      - "port/game/common/mods.cpp"
+      - "port/game/common/mod_play.cpp"
+      - "port/game/common/mod_api/**"
+      - "port/game/*/host/play.c"
+  - event: push
+    branch: master
+    path: *sdk_paths
+  - event: tag
+    ref: refs/tags/launcher-v*
+  - event: manual
+    evaluate: '(STABLE_VERSION ?? "") == "" && (DEV_RELEASE ?? "false") != "true" && ((ONLY ?? "") == "" || CI_WORKFLOW_NAME in split(ONLY, ",") || CI_WORKFLOW_NAME + "/" + (SYSTEM ?? "") + (PART ?? "") in split(ONLY, ","))'
+variables:
+  SDK_RELEASE:
+    description: Publish the SDK of this branch if it changed since its last release
+    options: ['false', 'true']
+    default: 'false'
+
+matrix:
+  include:
+    - SYSTEM: linux_x86_64
+      PLATFORM: linux/amd64
+      BACKEND: '[docker, podman]'
+      IMAGE: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+    - SYSTEM: android_arm64
+      PLATFORM: linux/amd64
+      BACKEND: '[docker, podman]'
+      IMAGE: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+    - SYSTEM: windows_x86_64
+      PLATFORM: windows/amd64
+      BACKEND: hyperv
+      # The VM backends run the agent's own image: the name is only a placeholder.
+      IMAGE: bash
+    - SYSTEM: macos_arm64
+      PLATFORM: darwin/arm64
+      BACKEND: '[tart, local]'
+      IMAGE: bash
+
+# Only OpenRAC: the job checks out the decomps itself, shallow and with LF endings.
+clone:
+  - name: clone
+    image: codefloe.com/crow-plugins/clone:1.2.3
+    settings:
+      recursive: false
+      lfs: false
+      # bump_api.py reads the sdk-v* tags; later steps have no sign-in while the repo is private.
+      tags: true
+
+steps:
+  - name: build
+    image: ${IMAGE}
+    commands:
+      - bash .crow/scripts/ci.sh sdk-build ${SYSTEM}

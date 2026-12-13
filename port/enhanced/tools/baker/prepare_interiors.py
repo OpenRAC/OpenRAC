@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """Read collision and authored lighting transitions from exports or an owned disc.
 
 No game execution or bake changes. Output contains derived game data and must

@@ -30,6 +30,8 @@ struct ProbeSourceHashes {
 // Names a lighting variant from the same packed and renderer files available in the game.
 [[nodiscard]] std::string probe_variant_key(const std::filesystem::path& overrides);
 
+// Hashes the bake inputs in the level `directory` and its `overrides`; a change makes the plan
+// stale.
 [[nodiscard]] std::uint64_t probe_input_hash(
     const std::filesystem::path& directory, const std::filesystem::path& overrides = {}
 );
@@ -45,9 +47,9 @@ struct ProbeSourceHashes {
 
 // Sampling choices from retired level profiles, used only when loading older assets.
 struct LegacyProbeSampling {
-    bool split_visibility = true;
-    bool sobol = true;
-    bool nearby_lights = false;
+    bool split_visibility = true;  // True for split visibility sampling.
+    bool sobol = true;             // True for Sobol directions.
+    bool nearby_lights = false;    // True for nearby mesh light picking.
 };
 
 // Fingerprints all solver and allocation settings that affect the stored probe data.

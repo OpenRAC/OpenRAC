@@ -5,6 +5,7 @@
 // HUD's banks of icons, on small invented pictures. The test_ functions pin today's behaviour for
 // the conventions refactor (characterisation tests).
 
+#include <cstddef>
 #include <cstring>
 
 #include "assets/world/hud.h"
@@ -16,8 +17,10 @@ using namespace openrac::assets;
 
 namespace {
 
+// Returns whether calling `f` throws an AssetError.
 template <typename F>
 bool throws(F&& f) {
+    // Other exceptions go on to fail the test.
     try {
         f();
     } catch (const AssetError&) {
@@ -40,13 +43,18 @@ std::vector<u8> pif(u32 side, u8 index, std::array<u8, 4> rgba, u32 format = kPi
     w.resize(kPifPaletteOffset);
     std::vector<u8> palette(0x400, 0);
 
-    std::copy(rgba.begin(), rgba.end(), palette.begin() + clut_index(index) * 4);
+    std::copy(
+        rgba.begin(),
+        rgba.end(),
+        palette.begin() + static_cast<std::ptrdiff_t>(clut_index(index)) * 4
+    );
     w.put_bytes(palette);
     w.put_bytes(std::vector<u8>(std::size_t{side} * side, index));
 
     return w.bytes();
 }
 
+// Checks a PIF's size, pixels and alpha, and that a bad magic, format, side or game is refused.
 void pifs() {
     const auto bytes = pif(8, 9, {200, 100, 50, 0x40});
     const PifImage p = read_pif(Game::Rac1, bytes);
@@ -67,6 +75,7 @@ void pifs() {
 
 // A spaceships file: header, ship class, extra class, the two texture lists.
 std::vector<u8> spaceships(u32 ship_side, u32 extra_side) {
+    // Returns a texture list of one PIF of `side` pixels; called twice below.
     auto texture_list = [](u32 side) {
         ByteWriter w;
         w.put<u32>(1);
@@ -90,6 +99,7 @@ std::vector<u8> spaceships(u32 ship_side, u32 extra_side) {
     w.put(extra);
     w.put(extra_tex);
 
+    // The parts in the order of their offsets.
     for (const auto* part : {&ship_class, &extra_class, &ship_texture, &extra_texture}) {
         w.put_bytes(*part);
     }
@@ -97,6 +107,7 @@ std::vector<u8> spaceships(u32 ship_side, u32 extra_side) {
     return w.bytes();
 }
 
+// Checks the spaceships file's parts, and that a small ship texture or swapped offsets are refused.
 void spaceship_files() {
     const auto bytes = spaceships(256, 128);
     const SpaceshipFile f = read_spaceship_file(Game::Rac1, bytes);
@@ -118,37 +129,13 @@ void spaceship_files() {
 // Frame 0 is a 4x4 texture in bank 1 with its palette in bank 0; frame 1 an
 // 8x2 texture with both in bank 1.
 struct Hud {
-    std::vector<u8> header;
-    std::array<std::vector<u8>, kHudBanks> banks;
+    std::vector<u8> header;                        // The HUD header's file.
+    std::array<std::vector<u8>, kHudBanks> banks;  // The banks' files, by bank.
 };
 
-Hud invented_hud() {
-    ByteWriter h;
-
-    h.resize(kHudHeaderSize);
-    const u32 icons = static_cast<u32>(kHudHeaderSize);
-    const u32 frames = icons + 3 * 8;
-    const u32 palettes = frames + 2 * 4;
-    const u32 textures = palettes + 2 * 8;
-
-    h.put_at<u16>(0, 3);  // icons, with the terminator
-    h.put_at<u16>(2, 2);
-    h.put_at(4, icons);
-    h.put_at(8, frames);
-    h.put_at(0xc, palettes);
-    h.put_at(0x10, textures);
-    // Cumulative counts per bank: palette 0 in bank 0, palette 1 in bank 1;
-    // both textures in bank 1.
-    const std::array<u32, 5> palette_total = {1, 2, 2, 2, 2};
-    const std::array<u32, 5> texture_total = {0, 2, 2, 2, 2};
-    const std::array<u32, 5> sizes = {0x400, 0x500, 0, 0, 0};
-
-    for (std::size_t b = 0; b < 5; ++b) {
-        h.put_at(0x14 + 4 * b, palette_total[b]);
-        h.put_at(0x34 + 4 * b, texture_total[b]);
-        h.put_at(0x54 + 4 * b, sizes[b]);
-    }
-
+// Appends the HUD's tables to `h`: three icons with the terminator, two frames, two palettes and
+// two textures.
+void put_hud_entries(ByteWriter& h) {
     // Icons: id, frame count, first frame, animation mode, ticks per frame.
     for (const std::array<u16, 3>& icon :
          {std::array<u16, 3>{7, 2, 0}, {9, 1, 1}, {0xffff, 0, 0}}) {
@@ -179,24 +166,60 @@ Hud invented_hud() {
         h.put(static_cast<u8>(t[1]));
         h.put(static_cast<u8>(t[2]));
     }
+}
+
+// Returns the HUD of two icons the comment above describes.
+Hud invented_hud() {
+    ByteWriter h;
+
+    h.resize(kHudHeaderSize);
+    const u32 icons = static_cast<u32>(kHudHeaderSize);
+    const u32 frames = icons + 3 * 8;
+    const u32 palettes = frames + 2 * 4;
+    const u32 textures = palettes + 2 * 8;
+
+    h.put_at<u16>(0, 3);  // icons, with the terminator
+    h.put_at<u16>(2, 2);
+    h.put_at(4, icons);
+    h.put_at(8, frames);
+    h.put_at(0xc, palettes);
+    h.put_at(0x10, textures);
+    // Cumulative counts per bank: palette 0 in bank 0, palette 1 in bank 1;
+    // both textures in bank 1.
+    const std::array<u32, 5> palette_total = {1, 2, 2, 2, 2};
+    const std::array<u32, 5> texture_total = {0, 2, 2, 2, 2};
+    const std::array<u32, 5> sizes = {0x400, 0x500, 0, 0, 0};
+
+    // The three tables of the five banks, a u32 per bank each.
+    for (std::size_t b = 0; b < 5; ++b) {
+        h.put_at(0x14 + 4 * b, palette_total[b]);
+        h.put_at(0x34 + 4 * b, texture_total[b]);
+        h.put_at(0x54 + 4 * b, sizes[b]);
+    }
+
+    put_hud_entries(h);
 
     Hud hud{h.bytes(), {}};
 
     hud.banks[0].assign(0x400, 0);
-    hud.banks[0][clut_index(5) * 4] = 77;  // palette 0, index 5: red 77
-    hud.banks[0][clut_index(5) * 4 + 3] = 0x80;
-    hud.banks[1].assign(0x500, 5);                 // every pixel index 5
-    hud.banks[1][0x100 + clut_index(5) * 4] = 33;  // palette 1, index 5: red 33
+    hud.banks[0][std::size_t{clut_index(5)} * 4] = 77;  // palette 0, index 5: red 77
+    hud.banks[0][std::size_t{clut_index(5)} * 4 + 3] = 0x80;
+    hud.banks[1].assign(0x500, 5);                              // every pixel index 5
+    hud.banks[1][0x100 + std::size_t{clut_index(5)} * 4] = 33;  // palette 1, index 5: red 33
 
     return hud;
 }
 
+// Checks the HUD's icons, frames, banks and pictures, and that a missing terminator or a short
+// bank is refused.
 void hud_sets() {
     Hud h = invented_hud();
 
+    // Reads the HUD `h` holds now; called again after each change to it.
     auto read = [&] {
         std::array<ByteView, kHudBanks> banks;
 
+        // Every bank of the HUD.
         for (std::size_t b = 0; b < kHudBanks; ++b) {
             banks[b] = h.banks[b];
         }
@@ -218,7 +241,7 @@ void hud_sets() {
     CHECK(f0.width == 4 && f0.height == 4 && f0.rgba[0] == 77 && f0.rgba[3] == 0x80);
     CHECK(hud.decode_frame(1, GsAlpha::Raw).rgba[0] == 33);
 
-    h.header[kHudHeaderSize + 2 * 8] = 0;  // the terminator's id
+    h.header[kHudHeaderSize + std::size_t{2} * 8] = 0;  // the terminator's id
     CHECK(throws(read));
     h = invented_hud();
     h.banks[1].resize(0x100);  // shorter than its header says
@@ -255,6 +278,8 @@ void test_implausible_hud_counts_are_refused() {
 
 }  // namespace
 
+// Runs each check of the images outside the level data.
+// NOLINTNEXTLINE(bugprone-exception-escape): a test; an exception ends it, and ctest counts a failure
 int main() {
     pifs();
     spaceship_files();

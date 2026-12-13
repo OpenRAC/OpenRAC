@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Persistent GPU rigid water attachments, with valid fallback descriptors on dry levels.
+
 #pragma once
 #include <cstdint>
 #include <string>
@@ -16,9 +18,11 @@ class LevelScene;
 #include "renderer/renderer.h"
 
 namespace openrac::enhanced {
+// Moves floating objects with the water, on the GPU. Only the render thread uses it.
 class WaterFloat {
 public:
     WaterFloat() = default;
+    // Frees the GPU resources.
     ~WaterFloat();
     WaterFloat(const WaterFloat&) = delete;
     WaterFloat& operator=(const WaterFloat&) = delete;
@@ -34,20 +38,37 @@ public:
     void release();
 
 private:
+    // Binds the shared water maps to `shader`.
     void bind_maps(const renderer::Shader& shader) const;
-    renderer::Shader m_filter;
-    unsigned m_anchor_buffer = 0;
+    // Takes the level's floating anchors, sorted, one per position.
+    void collect_anchors(const scene::LevelScene& scene);
+    // Returns the index of `attachment`'s pose last frame: by identity within a short distance,
+    // else by position; -1 when it is new.
+    float previous_index(const std::pair<renderer::Vec3, std::uint64_t>& attachment) const;
+    // Makes a record per anchor with its previous pose, none after a `reset`.
+    void add_records(bool reset);
+    // Runs the pose filter over the records, `dt` seconds on, with the lily `momentum`.
+    void run_filter(float momentum, double dt);
+    // Keeps the anchors, indexed by identity, for the next frame.
+    void remember_anchors();
+    renderer::Shader m_filter;     // Pose filter compute shader.
+    unsigned m_anchor_buffer = 0;  // Anchor buffer.
+    // Pose buffers of this and the last frame, and their texture views.
     unsigned m_pose_buffers[2]{}, m_pose_textures[2]{};
-    unsigned m_current = 0;
-    int m_pose_count = 0;
+    unsigned m_current = 0;  // Index of the current pose buffer.
+    int m_pose_count = 0;    // Number of poses.
+    // Anchors of this frame and the last, each a point and an object ID.
     std::vector<std::pair<renderer::Vec3, std::uint64_t>> m_anchors, m_previous;
+    // Index of each object in the last frame's anchors.
     std::unordered_map<std::uint64_t, std::size_t> m_previous_ids;
+    // Anchor records to upload.
     std::vector<std::array<float, 4>> m_records;
+    // Stand-in buffer, body texture and map texture.
     unsigned m_buffer = 0, m_bodies = 0, m_map = 0;
-    std::uint64_t m_frame = ~std::uint64_t{0};
-    double m_seconds = -1;
-    bool m_requested = false;
-    float m_momentum = -1;
-    mutable std::vector<unsigned> m_bound_shaders;
+    std::uint64_t m_frame = ~std::uint64_t{0};  // Frame last prepared.
+    double m_seconds = -1;                      // Time last prepared; -1 before the first.
+    bool m_requested = false;                   // True when enhanced water was asked for.
+    float m_momentum = -1;                      // Lily pad momentum last used; -1 before the first.
+    mutable std::vector<unsigned> m_bound_shaders;  // Shaders bound this frame.
 };
 }  // namespace openrac::enhanced

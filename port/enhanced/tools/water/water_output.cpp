@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Existing little-endian water field format, with validation before publication by the caller.
+
 #include <bit>
 #include <fstream>
 #include <stdexcept>
@@ -35,7 +36,7 @@ void write_cells(std::ostream& output, std::span<const Body> bodies) {
             row[3] = static_cast<double>(index);
 
             // Each field texel keeps its original four-channel layout.
-            for (double value : row) {
+            for (const double value : row) {
                 write_float(output, value);
             }
         }
@@ -46,7 +47,7 @@ void write_cells(std::ostream& output, std::span<const Body> bodies) {
         // Hydraulic texels retain receiver order.
         for (const auto& row : body.hydraulics) {
             // Optical depth stays separate from the solver-depth channel.
-            for (double value : row) {
+            for (const double value : row) {
                 write_float(output, value);
             }
         }
@@ -82,12 +83,13 @@ void write_fields(
     // Metadata order retains the original body numbering.
     for (const auto& body : bodies) {
         auto metadata = body.metadata;
+
         metadata[3][3] = static_cast<double>(offset);
 
         // Each body keeps the existing five-texel metadata layout.
         for (const auto& row : metadata) {
             // All channels narrow at the same float32 format boundary.
-            for (double value : row) {
+            for (const double value : row) {
                 write_float(output, value);
             }
         }

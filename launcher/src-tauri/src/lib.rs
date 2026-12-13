@@ -56,6 +56,8 @@ struct DiscordState {
 #[serde(rename_all = "camelCase")]
 struct AppInfo {
     version: String,
+    /// A build of a branch: its commit's short hash (LAUNCHER_COMMIT).
+    commit: Option<String>,
     platform: Platform,
     /// Where launcher.json is.
     config_file: Option<PathBuf>,
@@ -83,6 +85,9 @@ struct UpdateChannels {
 
 /// A build of a branch: `dev.<run>`, which its updates are compared with (update::effective_version).
 const LAUNCHER_BUILD: Option<&str> = option_env!("OPENRAC_LAUNCHER_BUILD");
+
+/// A build of a branch: its commit's short hash, shown in place of the build number.
+const LAUNCHER_COMMIT: Option<&str> = option_env!("OPENRAC_LAUNCHER_COMMIT");
 
 /// The version updates are compared with, and the one shown.
 fn launcher_version<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> String {
@@ -130,6 +135,7 @@ fn app_info(app: AppHandle, state: State<'_, AppState>) -> AppInfo {
     let updates = update_source(&app);
     AppInfo {
         version: launcher_version(&app),
+        commit: LAUNCHER_COMMIT.map(str::trim).filter(|c| !c.is_empty()).map(str::to_string),
         platform: Platform::current(),
         config_file: state.config_file.clone(),
         standalone: state

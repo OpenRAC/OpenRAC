@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Single-sample intermediate colour targets; optional world depth is borrowed, never freed here.
+
 #pragma once
 
 #include <string>
@@ -23,10 +24,10 @@ public:
     void release();
 
     // Returns the colour texture name.
-    unsigned texture() const { return m_texture; }
+    [[nodiscard]] unsigned texture() const { return m_texture; }
 
     // Returns the framebuffer name.
-    unsigned framebuffer() const { return m_framebuffer; }
+    [[nodiscard]] unsigned framebuffer() const { return m_framebuffer; }
 
 private:
     unsigned m_texture = 0;      // Owned single-level colour texture.

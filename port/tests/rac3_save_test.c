@@ -18,8 +18,10 @@
         }                                                                                          \
     } while (0)
 
+/* The fixture's bytes, with room to see that the file is no longer than a save. */
 static uint8_t save[RAC3_SAVE_SIZE + 16];
 
+/* Writes `v` at `at`, little-endian as the save keeps it. */
 static void put_u32(uint8_t* at, uint32_t v) {
     memcpy(at, &v, sizeof v);
 }
@@ -29,10 +31,13 @@ static void sum_global(void) {
     put_u32(save + 12, rac3_save_crc16(save + 16, rac3_save_u32(save + 8)));
 }
 
+/* Reads the fixture, then checks the save read, and each way a broken save is refused. */
 int main(void) {
     FILE* f = fopen(RAC3_SAVE_FIXTURE, "rb");
+
     CHECK(f != NULL);
     const size_t size = fread(save, 1, sizeof save, f);
+
     fclose(f);
     CHECK(size == RAC3_SAVE_SIZE);
     CHECK(size == 134992);
@@ -41,17 +46,20 @@ int main(void) {
     CHECK(rac3_save_whole(save, (uint32_t)size));
     CHECK(rac3_save_crc16(save + 16, 14208) == rac3_save_u32(save + 12));
     int32_t level = 0, bolts = -1, seconds = -1;
+
     CHECK(!rac3_save_info(save, (uint32_t)size, &level, &bolts, &seconds));
     CHECK(level == -1);
 
     /* The item rows (chunk 30): each item's own row in a new game. */
     uint32_t bytes = 0;
     const uint8_t* rows = rac3_save_chunk(save + 8, RAC3_SAVE_GLOBAL_SIZE, 30, &bytes);
+
     CHECK(rows != NULL && bytes == 160);
     CHECK(rows[0] == 0 && rows[9] == 9 && rows[155] == 155);
 
     /* A save of Veldin with 12,345 bolts and an hour played. */
     uint8_t* chunk = (uint8_t*)rac3_save_chunk(save + 8, RAC3_SAVE_GLOBAL_SIZE, 0, &bytes);
+
     CHECK(chunk != NULL && bytes == 4);
     put_u32(chunk, 1);
     chunk = (uint8_t*)rac3_save_chunk(save + 8, RAC3_SAVE_GLOBAL_SIZE, 39, &bytes);
@@ -73,6 +81,7 @@ int main(void) {
     /* A byte of the last level section changed: its checksum fails, so the save is refused whole,
      * though its head still reads. */
     uint8_t* last_level = save + 8 + RAC3_SAVE_GLOBAL_SIZE + 36 * RAC3_SAVE_LEVEL_SIZE;
+
     last_level[20] ^= 0x55;
     CHECK(!rac3_save_whole(save, (uint32_t)size));
     CHECK(rac3_save_info(save, (uint32_t)size, &level, &bolts, &seconds));
@@ -81,6 +90,7 @@ int main(void) {
 
     /* A checksum of 0 always fails, as the game's check has it. */
     const uint32_t crc = rac3_save_u32(save + 12);
+
     put_u32(save + 12, 0);
     CHECK(!rac3_save_whole(save, (uint32_t)size));
     put_u32(save + 12, crc);
@@ -95,5 +105,6 @@ int main(void) {
     CHECK(rac3_save_crc16(save, RAC3_SAVE_GLOBAL_SIZE + 1) == 0);
 
     puts("rac3_save: ok");
+
     return 0;
 }

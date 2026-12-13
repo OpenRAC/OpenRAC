@@ -38,14 +38,15 @@ enum {
     PAD_SOCKET = 0x194,        /* libpad2's socket: the port */
     PAD_PROFILE_STATE = 0x198, /* 0 profiles to read, 1 reading */
     PAD_DEVICE_STATE = 0x19C,  /* scePad2GetState's answer: 1 connected */
-    PAD_HELD = 0x1A0,
-    PAD_PREV_HELD = 0x1AC,
-    PAD_RAW_HELD = 0x1B0,
-    PAD_PREV_RAW_HELD = 0x1BC,
-    PAD_PRESSURES = 0x1DC, /* 0x79 when the button profile has every button */
-    PAD_LATCHED_HELD = 0x348,
+    PAD_HELD = 0x1A0,          /* the held buttons, cleared before each read */
+    PAD_PREV_HELD = 0x1AC,     /* the last poll's latched buttons */
+    PAD_RAW_HELD = 0x1B0,      /* the raw held buttons, cleared before each read */
+    PAD_PREV_RAW_HELD = 0x1BC, /* the last poll's raw buttons */
+    PAD_PRESSURES = 0x1DC,     /* 0x79 when the button profile has every button */
+    PAD_LATCHED_HELD = 0x348,  /* the buttons the reader latched (assumed) */
 };
 
+/* Opens record `pad` on `port`: the socket is the port, and its profiles are still to read. */
 static void open_port(gaddr pad, int port) {
     GREF(int32_t, pad + PAD_SOCKET) = port;
     GREF(int32_t, pad + PAD_PROFILE_STATE) = 0;
@@ -69,6 +70,8 @@ void func_002B85F8(gaddr pad) {
     GREF(int32_t, pad + PAD_RAW_HELD) = 0;
     GREF(int32_t, pad + PAD_DEVICE_STATE) = 1;
 
+    /* The first poll answers the profiles; every poll after it reads a report and drives the
+     * motors. */
     if (GREF(int32_t, pad + PAD_PROFILE_STATE) == 0) {
         /* Every button and both sticks; then libvib's one byte, small and large motor, over the
          * same buffer, so the three bytes after it are the button profile's. */
@@ -76,13 +79,16 @@ void func_002B85F8(gaddr pad) {
             GREF(uint8_t, pad + PAD_PROFILE + n) = 0xFF;
             GREF(uint8_t, pad + PAD_ACT + n) = n == 0 ? 3 : 0xFF;
         }
+
         GREF(int32_t, pad + PAD_PRESSURES) = 0x79;
         GREF(int32_t, pad + PAD_PROFILE_STATE) = 1;
         func_002B8888(pad); /* ClearPadInput */
     } else {
         GFRAME(report, 0x40);
         const uint8_t act = GREF(uint8_t, pad + PAD_ACT);
+
         openrac_pad_report(port, (uint8_t*)G(report));
+        /* Each motor runs only when the vibration profile has it; the small one is on or off. */
         openrac_game_set_motors(
             port,
             (act & 1) != 0 ? GREF(uint8_t, pad + PAD_MOTOR_SMALL) & 1 : 0,
@@ -90,6 +96,7 @@ void func_002B85F8(gaddr pad) {
         );
         func_002B88F0(pad, report, OPENRAC_PAD_REPORT); /* pad_decode_reading */
     }
+
     GREF(uint8_t, pad + PAD_MOTOR_SMALL) = 0;
     GREF(uint8_t, pad + PAD_MOTOR_LARGE) = 0;
     GREF(int32_t, PAD0_IDLE) = GREF(int32_t, PAD0 + PAD_DEVICE_STATE) == 0;

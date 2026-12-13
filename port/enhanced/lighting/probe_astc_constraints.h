@@ -2,12 +2,14 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Worker-owned interpolation constraints for paired ASTC probe borders.
+
 #pragma once
 
 #include <array>
 #include <map>
 #include <vector>
 
+// NOLINTNEXTLINE(readability-identifier-naming): astcenc's own type name
 struct decimation_info;
 
 namespace openrac::lighting::compression {

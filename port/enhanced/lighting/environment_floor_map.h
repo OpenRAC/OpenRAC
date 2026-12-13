@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The floor map of the environment bake: the supported floor samples where reflection captures may
+// stand, grouped into connected spaces.
+
 #pragma once
 #include "enhanced/lighting/bake_scene.h"
 #include "enhanced/lighting/environment_bake.h"
@@ -7,28 +11,35 @@
 namespace openrac::lighting::bake_detail {
 // Supported visible floor paired with its capture height, enclosure and completed-GI signature.
 struct EnvironmentFloor {
-    Float3 position{}, capture{}, light{};
-    ProbeFrame frame;
-    unsigned source = 0, room = ~0u, sky_band = 0;
+    // Floor point, capture point, and its completed GI light.
+    Float3 position{};
+    Float3 capture{};
+    Float3 light{};
+    ProbeFrame frame;  // Orientation of its boxes.
+    // Source floor sample, lighting room, and sky band: 0 enclosed, 1 open.
+    unsigned source = 0;
+    unsigned room = ~0u;
+    unsigned sky_band = 0;
     std::optional<std::vector<unsigned>>
-        lighting_labels{};  // Authored mood identity, separate from floor fragments.
-    float clearance = 0;
+        lighting_labels{};          // Authored mood identity, separate from floor fragments.
+    float clearance = 0;            // Distance to the nearest wall.
     float locality_radius = 0;      // Measured open-sky reach; zero retains the nominal spacing.
     float area = 1;                 // Approximate horizontal footprint in world units squared.
     bool capture_candidate = true;  // Low passages still receive reflections from a nearby capture.
-    std::optional<float> water_height{};
-    bool underwater = false;
-    bool swimming_surface = false;
-    std::optional<unsigned> island{};
-    unsigned component = ~0u;
-    float receiver_height = 2.5f;  // Submerged samples remain below the authored waterline.
+    std::optional<float> water_height{};  // Water surface height, when there is one.
+    bool underwater = false;              // True below the waterline.
+    bool swimming_surface = false;        // True on a water surface.
+    std::optional<unsigned> island{};     // Watershed island, when known.
+    unsigned component = ~0u;             // Walkable component.
+    float receiver_height = 2.5f;         // Submerged samples remain below the authored waterline.
     std::vector<unsigned>
         neighbours;  // Supported floor graph; proximity across a wall is not an edge.
 };
 
+// The floors of the reflection placement, grouped into lighting rooms.
 struct EnvironmentFloorMap {
-    std::vector<EnvironmentFloor> floors;
-    std::vector<std::vector<unsigned>> rooms;
+    std::vector<EnvironmentFloor> floors;      // Every floor.
+    std::vector<std::vector<unsigned>> rooms;  // Floors of each room.
 };
 
 // Broad brightness/hue compatibility permits blending between similarly lit connected spaces.

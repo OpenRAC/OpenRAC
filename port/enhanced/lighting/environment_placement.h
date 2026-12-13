@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Places the reflection captures of a level on its supported floor.
+
 #pragma once
 #include "enhanced/lighting/bake_scene.h"
 #include "enhanced/lighting/environment_bake.h"

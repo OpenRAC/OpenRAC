@@ -8,18 +8,18 @@
 #define OPENRAC_GAME_PROTOS_H
 #include "openrac/guest.h"
 
-/* scene_actors.c */
+/* The game functions scene_actors.c calls, wraps or defines. */
 void func_00118D80(int a0);
 int func_0020C468(int a0, int a1);
 gaddr func_0020D348(int a0);
 void func_00204FC0(gaddr a0);
 
-/* moby_pool.c */
+/* The game functions moby_pool.c calls, wraps or defines. */
 gaddr func_L00_002422D8(int a0);
 gaddr func_L00_002422D8__hooked(int a0);
 gaddr func_0020E6B8(void);
 
-/* world.c */
+/* The game functions world.c calls, wraps or defines. */
 void func_001FD3E8(void);
 void func_001FD3E8__hooked(void);
 void func_0020D678(gaddr a0);
@@ -37,7 +37,7 @@ void func_L00_0025AC00__game(gaddr a0, float a1, int a2, int a3, gaddr a4, gaddr
 void func_L00_00277A88(void);
 void func_L00_00277A88__game(void);
 
-/* figure_shots.c */
+/* The game functions figure_shots.c calls, wraps or defines. */
 gaddr func_L00_002CC3C0(gaddr a0, gaddr a1, gaddr a2, float a3, float a4, float a5, float a6);
 gaddr func_L00_002CC3C0__game(gaddr a0, gaddr a1, gaddr a2, float a3, float a4, float a5, float a6);
 gaddr func_L00_002AE110(int a0, gaddr a1);
@@ -126,7 +126,7 @@ void func_L00_00232C10(int a0, int a1, float a2);
 void func_L00_00211908(void);
 void func_L00_00211908__game(void);
 
-/* play.c */
+/* The game functions play.c calls, wraps or defines. */
 void func_001F7B40(void);
 void func_001FA218(gaddr a0, gaddr a1);
 void func_00209CE8(int a0);

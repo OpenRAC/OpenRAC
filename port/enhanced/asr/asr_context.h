@@ -4,6 +4,7 @@
 // GPU lifetime and dispatch of Arm Accuracy Super Resolution, the temporal upscaler made for the
 // tile-based GPUs of phones: the same inputs and calls as fsr3_detail::SdkContext, so that the
 // temporal module (enhanced/fsr3) picks either one behind its frame hooks.
+
 #pragma once
 #include <array>
 #include <memory>
@@ -22,6 +23,7 @@ namespace openrac::enhanced::asr_detail {
 // One GPU resource context, used only on the render thread.
 class AsrContext {
 public:
+    // Makes the context state; the device resources are made by `configure`.
     AsrContext();
     // Drains queued work before releasing a live context; the graphics context must remain current.
     ~AsrContext();
@@ -45,6 +47,6 @@ public:
 
 private:
     struct State;  // The library's context and scratch memory, kept out of this header.
-    std::unique_ptr<State> m_state;
+    std::unique_ptr<State> m_state;  // Library context and scratch memory.
 };
 }  // namespace openrac::enhanced::asr_detail

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Synthetic coat geometry must extend the outline, flatten when wet and respect exclusions/fade.
+
 #include <algorithm>
 #include <cstdio>
 #include <string>
@@ -38,13 +40,18 @@ struct Resources {
 // Finds actual shaded silhouette coverage, rather than counting submitted vertices.
 int right_edge(const std::vector<std::uint8_t>& image) {
     int edge = -1;
+
+    // Each row.
     for (int y = 0; y < kSize; ++y) {
+        // Each pixel.
         for (int x = 0; x < kSize; ++x) {
+            // Keep the rightmost lit pixel.
             if (image[(std::size_t(y) * kSize + std::size_t(x)) * 4] != 0) {
                 edge = std::max(edge, x);
             }
         }
     }
+
     return edge;
 }
 
@@ -71,6 +78,7 @@ void main() {
     if(fur_shell_reject(groom,sample_uv,eligible)) discard;
     result=vec4(1);
 })";
+
     return shader.build("fur shell silhouette", vertex, fragment, error);
 }
 
@@ -78,25 +86,33 @@ void main() {
 int run() {
     test::GlContext context;
     std::string error;
+
+    // Skip without Vulkan.
     if (!context.open(error) || !is_vulkan()) {
         std::printf("SKIP: %s\n", error.c_str());
         return test::kSkip;
     }
+
     Resources resources;
     renderer::Shader shader;
     renderer::FrameBuffer target;
+
     CHECK(build_shader(shader, error));
     CHECK(target.create(kSize, kSize, error));
+
+    // Report a failed setup.
     if (!shader.id() || !target.id()) {
         std::printf("%s\n", error.c_str());
         return test::result();
     }
+
     glGenVertexArrays(1, &resources.vao);
     glBindVertexArray(resources.vao);
     glActiveTexture(GL_TEXTURE0);
     glGenTextures(1, &resources.map);
     glBindTexture(GL_TEXTURE_2D, resources.map);
     const unsigned white_groom = 0xff8080ffu;
+
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, &white_groom);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
@@ -114,15 +130,19 @@ int run() {
         glUniform1f(shader.uniform("wetness"), wetness);
         glUniform1f(shader.uniform("hero_fur_shell_distance"), distance);
         glUniform1i(shader.uniform("eligible"), eligible);
+
+        // Draw each shell.
         for (int layer = 0; layer <= layers; ++layer) {
             glUniform1f(shader.uniform("hero_fur_shell"), float(layer) / 11.f);
             openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
         }
+
         return target.read_rgba();
     };
     const auto base = draw(0, 0, 0, 1);
     const auto dry = draw(10, 0, 0, 1);
     const auto wet = draw(10, 1, 0, 1);
+
     CHECK(right_edge(dry) > right_edge(base));
     CHECK(right_edge(wet) < right_edge(dry));
     CHECK(draw(10, 0, 24, 1) == base);
@@ -135,6 +155,7 @@ int run() {
         right_edge(wet),
         right_edge(dry)
     );
+
     return test::result();
 }
 }  // namespace

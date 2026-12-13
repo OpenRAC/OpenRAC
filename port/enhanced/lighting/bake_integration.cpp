@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Batch independent texels in standard C++ without changing per-texel reduction order.
+
 #include "enhanced/lighting/bake_integration.h"
 
 #include <algorithm>
@@ -32,7 +33,9 @@ RayWeights ray_weights(const DirectionBlock& block, Float3 direction, float expo
     RayWeights result;
     constexpr float kSampleWeight = 1 / static_cast<float>(kIntegrationDirections);
 
+    // Each sample direction.
     for (std::size_t sample = 0; sample < kIntegrationDirections; ++sample) {
+        // Each lane.
         for (std::size_t lane = 0; lane < kIntegrationLanes; ++lane) {
             const float cosine = std::max(
                 0.0f,
@@ -40,7 +43,7 @@ RayWeights ray_weights(const DirectionBlock& block, Float3 direction, float expo
                     + block.z[sample][lane] * direction[2]
             );
             result.cosine[lane] += cosine * kSampleWeight;
-            double weight;
+            double weight = 0;
 
             // Exact exponent dispatch leaves other configured exponents on their original kernel.
             if constexpr (Power32) {
@@ -66,7 +69,9 @@ Lanes<float> emission_weights(const DirectionBlock& block, Float3 direction) {
     Lanes<float> result{};
     constexpr float kSampleWeight = 1 / static_cast<float>(kIntegrationDirections);
 
+    // Each sample direction.
     for (std::size_t sample = 0; sample < kIntegrationDirections; ++sample) {
+        // Each lane.
         for (std::size_t lane = 0; lane < kIntegrationLanes; ++lane) {
             const float cosine = std::max(
                 0.0f,
@@ -88,15 +93,19 @@ void accumulate_rays(
     std::span<const RaySample> rays,
     float exponent
 ) {
+    // Add each ray.
     for (const auto& ray : rays) {
         const auto weights = ray_weights<Power32>(directions, ray.direction, exponent);
 
+        // Each lane.
         for (std::size_t lane = 0; lane < kIntegrationLanes; ++lane) {
+            // Lighting rays add their radiance.
             if constexpr (Lighting) {
                 result.red[lane] += ray.radiance[0] * weights.cosine[lane];
                 result.green[lane] += ray.radiance[1] * weights.cosine[lane];
                 result.blue[lane] += ray.radiance[2] * weights.cosine[lane];
             }
+
             result.weight[lane] += weights.distance[lane];
             result.first[lane] += weights.distance[lane] * ray.distance;
             result.second[lane] += weights.distance[lane] * ray.distance * ray.distance;
@@ -111,6 +120,7 @@ std::array<IntegratedSample, kIntegrationLanes> finish_rays(
     std::array<IntegratedSample, kIntegrationLanes> result{};
     const float scale = 4 * std::numbers::pi_v<float> / static_cast<float>(ray_count);
 
+    // Finish each lane.
     for (std::size_t lane = 0; lane < kIntegrationLanes; ++lane) {
         result[lane].irradiance =
             {sums.red[lane] * scale, sums.green[lane] * scale, sums.blue[lane] * scale};
@@ -129,6 +139,7 @@ std::array<IntegratedSample, kIntegrationLanes> finish_rays(
 
 }  // namespace
 
+// NOLINTNEXTLINE(readability-function-size): six inputs, a public API the baker and tests call
 std::array<IntegratedSample, kIntegrationLanes> integrate_probe_block(
     const DirectionBlock& directions,
     std::span<const RaySample> rays,
@@ -137,12 +148,15 @@ std::array<IntegratedSample, kIntegrationLanes> integrate_probe_block(
     float max_distance,
     std::size_t lighting_ray_count
 ) {
+    // Without a split, every ray is a lighting ray.
     if (!lighting_ray_count) {
         lighting_ray_count = rays.size();
     }
+
     const auto lighting = rays.first(lighting_ray_count);
     const auto visibility_only = rays.subspan(lighting_ray_count);
     Accumulator sums;
+
     // Select once per block; the specialised ray loop contains no exponent branch or pow calls.
     if (distance_exponent == 32) {
         accumulate_rays<true>(sums, directions, lighting, distance_exponent);
@@ -151,12 +165,16 @@ std::array<IntegratedSample, kIntegrationLanes> integrate_probe_block(
         accumulate_rays<false>(sums, directions, lighting, distance_exponent);
         accumulate_rays<false, false>(sums, directions, visibility_only, distance_exponent);
     }
+
     auto result = finish_rays(sums, lighting_ray_count, max_distance);
 
+    // Add each light.
     for (const auto& light : emission) {
         const auto weights = emission_weights(directions, light.direction);
 
+        // Each lane.
         for (std::size_t lane = 0; lane < kIntegrationLanes; ++lane) {
+            // Each channel.
             for (unsigned channel = 0; channel < 3; ++channel) {
                 result[lane].irradiance[channel] += light.radiance_weight[channel] * weights[lane]
                                                     / static_cast<float>(emission.size());

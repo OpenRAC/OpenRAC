@@ -1,0 +1,41 @@
+# The native port on Linux, in parts, one workflow each: "common" builds
+# everything but the games' programs and runs every test without a game-* label; each program's
+# part builds openrac-<id> and runs its game-<id> tests. Parts tools/ci_scope.py does not
+# pick end at once as not needed.
+# lint-repo checks the list below against port/game/*/hostgen.json.
+# A plain Ubuntu container per run; every tool comes from pixi (.crow/README.md, Tools).
+labels:
+  platform: linux/amd64
+
+when:
+  - event: push
+    branch: [master, release/dev, queue/develop]
+  - event: manual
+    evaluate: '(STABLE_VERSION ?? "") == "" && (DEV_RELEASE ?? "false") != "true" && (SDK_RELEASE ?? "false") != "true" && ((ONLY ?? "") == "" || CI_WORKFLOW_NAME in split(ONLY, ",") || CI_WORKFLOW_NAME + "/" + (SYSTEM ?? "") + (PART ?? "") in split(ONLY, ","))'
+
+matrix:
+  PART: [common, rac1-jp, rac1-ntsc, rac1-pal, rac1-pal1, rac2-ntsc, rac2-ntsc2, rac2-pal, rac3-ntsc,
+         rac3-pal, rac4-ntsc]
+
+# CMake caches and hostgen output hold absolute paths, so the workspace path never changes.
+workspace:
+  base: /w
+  path: openrac
+
+# Only OpenRAC: the job checks out the decomps itself, shallow and with LF endings.
+clone:
+  - name: clone
+    image: codefloe.com/crow-plugins/clone:1.2.3
+    settings:
+      recursive: false
+      lfs: false
+      # A merge queue batch is compared with develop: up to 10 merges on top of it. Later steps
+      # have no sign-in to fetch more.
+      partial: false
+      depth: 12
+
+steps:
+  - name: port
+    image: ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+    commands:
+      - bash .crow/scripts/ci.sh port-linux ${PART}
