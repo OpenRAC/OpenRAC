@@ -120,6 +120,37 @@ class NativePipeline(unittest.TestCase):
         self.assertIn('level_00: baked', result.stdout)
         self.assertIn('level_01: up to date', result.stdout)
 
+    def test_dobbo_transport_versions_profile_and_requires_gameplay(self):
+        level = self.levels[0]
+        manifest_path = level/'manifest.json'
+        manifest = json.loads(manifest_path.read_text())
+        manifest.update(game='rac2', version='ntsc', level=22)
+        manifest_path.write_text(json.dumps(manifest))
+        profile_path = level/'probe-bake.json'
+        profile = json.loads(profile_path.read_text())
+        profile['environment_probes'] = dict(enabled=False)
+        profile_path.write_text(json.dumps(profile))
+
+        def command(*args):
+            return subprocess.run([str(BAKER), '--level-dir', str(level), *args],
+                                  capture_output=True, text=True, timeout=30)
+
+        resolved = command('--print-profile', '--rays', '16', '--bounces', '0')
+        self.assertEqual(resolved.returncode, 0, resolved.stderr)
+        self.assertEqual(json.loads(resolved.stdout)['dobbo_building_transport_version'], 1)
+        self.run_bake()
+        stamp_path = self.cache/'level_00/openrac-bake.json'
+        stamp = json.loads(stamp_path.read_text())
+        self.assertEqual(stamp['baker_profile_sha256'],
+                         hashlib.sha256(resolved.stdout.strip().encode()).hexdigest())
+        unaffected = json.loads((self.cache/'level_01/openrac-bake.json').read_text())
+        self.assertNotIn('dobbo_building_transport_version', unaffected['profile'])
+
+        (level/'bake-inputs/gameplay.bin').unlink()
+        inspected = command('--inspect')
+        self.assertNotEqual(inspected.returncode, 0)
+        self.assertIn('re-export the level before baking', inspected.stderr)
+
     def test_global_probe_default_migrates_existing_profiles(self):
         profiles = self.root/'profiles'
         shipped = profiles/'rac1-ntsc/level_08'

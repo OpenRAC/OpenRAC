@@ -266,6 +266,12 @@ classes in [`profiles/rac2/moby-seeds.json`](profiles/rac2/moby-seeds.json). Its
 (`profiles/rac2-ntsc/emission-materials.json`) and fur profile (`profiles/rac2/fur.json`) are its
 own; it has no water profile, and its liquids (lava) have no bake input. Its flights (levels 95 to 98) have no collision and bake
 one coarse grid over the scene.
+
+In Dobbo Orbit, the baker uses the exported gameplay data to identify the ties and shrubs
+owned by destructible buildings. It omits those pieces from baked GI and reflections so
+the ground receives bounce light after a building is destroyed. Older Dobbo Orbit bakes
+need to be regenerated. Re-export the level first if its gameplay file is missing.
+
 Export copies `profiles/<game>-<version>/level_NN/probe-bake.json`; launcher bundles include these
 profiles. Baker/runtime read the exported copy without a checkout. Missing profiles use defaults.
 Re-export and rebake after tracked settings change. Profiles contain no extracted meshes/bakes.

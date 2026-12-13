@@ -519,6 +519,62 @@ void test_a_table_entry_past_the_file_gives_an_empty_block() {
     CHECK(blocks.size() == 1001 && block0 && block0->size() == 4 && !blocks[1000]);
 }
 
+// Two ties share the controller's XY distance. The first group owns both of its members
+// and the matching shrub group, regardless of elevation. Distant groups stay unmarked.
+void dobbo_building_scenery() {
+    ByteWriter w;
+    w.resize(0x800);
+    constexpr std::size_t kTies = 0x100;
+    constexpr std::size_t kTieGroups = 0x300;
+    constexpr std::size_t kShrubs = 0x400;
+    constexpr std::size_t kShrubGroups = 0x600;
+    constexpr std::size_t kMobys = 0x640;
+
+    w.put_at<u32>(0x34, kTies);
+    w.put_at<u32>(0x38, kTieGroups);
+    w.put_at<u32>(0x40, kShrubs);
+    w.put_at<u32>(0x44, kShrubGroups);
+    w.put_at<u32>(0x4c, kMobys);
+    w.put_at<u32>(kTies, 4);
+    w.put_at<u32>(kShrubs, 3);
+    w.put_at<u32>(kMobys, 3);
+    w.put_at<f32>(kTies + 0x50, 2.0f);
+    w.put_at<f32>(kTies + 0x58, 20.0f);
+    w.put_at<f32>(kTies + 0xb0, 10.0f);
+    w.put_at<f32>(kTies + 0x110, -2.0f);
+    w.put_at<f32>(kTies + 0x170, 30.0f);
+    w.put_at<u32>(kMobys + 0x38, 3389);
+    w.put_at<u32>(kMobys + 0xc0, 3389);
+    w.put_at<f32>(kMobys + 0xd8, 27.0f);
+    w.put_at<f32>(kMobys + 0x160, 30.0f);
+
+    for (const auto offset : {kTieGroups, kShrubGroups}) {
+        w.put_at<u32>(offset, 3);
+        w.put_at<u32>(offset + 4, 8);
+    }
+
+    w.put_at<u32>(kTieGroups + 0x14, 4);
+    w.put_at<u32>(kTieGroups + 0x18, 6);
+    w.put_at<u16>(kTieGroups + 0x22, 0x8001);
+    w.put_at<u16>(kTieGroups + 0x24, 0x8002);
+    w.put_at<u16>(kTieGroups + 0x26, 0x8003);
+    w.put_at<s32>(kShrubGroups + 0x14, -1);
+    w.put_at<u32>(kShrubGroups + 0x18, 4);
+    w.put_at<u16>(kShrubGroups + 0x20, 1);
+    w.put_at<u16>(kShrubGroups + 0x22, 0x8002);
+    w.put_at<u16>(kShrubGroups + 0x24, 0x8000);
+
+    const auto scenery = read_dobbo_building_scenery(w.bytes());
+    CHECK((scenery.ties == std::vector<bool>{true, true, false, false}));
+    CHECK((scenery.shrubs == std::vector<bool>{false, true, true}));
+
+    w.put_at<u32>(kTies, 0x40000004);
+    CHECK(asset_error([&] { read_dobbo_building_scenery(w.bytes()); }));
+    w.put_at<u32>(kTies, 4);
+    w.put_at<u16>(kTieGroups + 0x22, 0x8004);
+    CHECK(asset_error([&] { read_dobbo_building_scenery(w.bytes()); }));
+}
+
 }  // namespace
 
 // Runs each group of checks.
@@ -528,6 +584,7 @@ int main() {
     pvars();
     cameras();
     going_commando();
+    dobbo_building_scenery();
     test_moby_instances_absent_or_malformed();
     test_pvar_blocks_out_of_range_stay_empty();
     test_a_negative_fixup_offset_throws();
