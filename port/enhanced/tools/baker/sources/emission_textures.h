@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Prepares the image assets referenced by one material profile.
+
 #pragma once
 
 #include <filesystem>

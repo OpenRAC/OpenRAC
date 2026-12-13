@@ -62,12 +62,12 @@ void write_png_later(
 
 // As write_png_later, in `file`'s format (write_image).
 void write_image_later(
-    std::string path,
+    const std::string& path,
     ImageFile file,
     int width,
     int height,
     std::vector<std::uint8_t> rgba,
-    std::string written,
+    const std::string& written,
     std::function<void(bool)> done = {},
     std::vector<png_text::Entry> text = {}
 );

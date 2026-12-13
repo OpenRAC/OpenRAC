@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Automatic native region planning before grid alignment, relocation and lighting transport.
+
 #pragma once
 #include <filesystem>
 #include <string>

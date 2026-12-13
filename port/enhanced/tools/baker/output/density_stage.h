@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The baker's probe density stage: checks the reduced probe field against its receivers.
+
 #pragma once
 #include <filesystem>
 #include <ostream>

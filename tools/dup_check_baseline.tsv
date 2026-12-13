@@ -1,6 +1,7 @@
 # Copies tools/dup_check.py accepts (docs/CODING_CONVENTIONS.md, 22.6): file, file,
 # hash of the repeated tokens, and optionally a tab and why the copy stays.
 port/assets/disc/boot.cpp	port/platform/controls_file.cpp	eab9dbbb7cd7deeef79776f7
+port/assets/disc/checksum.cpp	port/game/rac1/editor_runtime/json.hpp	ce2c63aeb0e2d2c3eef50d03	a hex digit's value in two unrelated parsers; the editor runtime builds against the mod SDK alone, not port/assets
 port/assets/disc/checksum.cpp	port/game/rac1/gameplay_lighting.h	66646bacc234bf6d7b8231ee
 port/assets/disc/checksum.cpp	port/game/rac1/gameplay_lighting.h	84034356f01e6094bb49536b
 port/assets/disc/checksum.cpp	port/media/mpeg2.cpp	2a84d14976d77414e7d9d9f6
@@ -38,7 +39,6 @@ port/enhanced/lighting/bake_math.h	port/enhanced/tools/water/water_source_strips
 port/enhanced/lighting/bake_math.h	port/renderer/math.h	57b087c646f3a465f007a281
 port/enhanced/lighting/bake_math.h	port/scene/mesh_winding.cpp	61b1b2e80d0c15be400bf7c5
 port/enhanced/lighting/environment.cpp	port/enhanced/viewer/environment_overlay.cpp	720d1895b7bf02d00eb67cc6
-port/enhanced/lighting/environment_filter.cpp	port/enhanced/lighting/environment_filter.cpp	e989416c2c411584a9d81fa4
 port/enhanced/lighting/environment_filter.cpp	port/enhanced/lighting/environment_surface_coverage.cpp	e7193e692268b30016b8df22
 port/enhanced/lighting/environment_filter.cpp	port/enhanced/lighting/interior_inference_internal.h	61b1b2e80d0c15be400bf7c5
 port/enhanced/lighting/environment_filter.cpp	port/enhanced/tools/water/water_source_strips.cpp	102b213d2c7ea2444b7d78a9
@@ -46,8 +46,6 @@ port/enhanced/lighting/environment_filter.cpp	port/renderer/math.h	61b1b2e80d0c1
 port/enhanced/lighting/environment_filter.cpp	port/scene/mesh_winding.cpp	61b1b2e80d0c15be400bf7c5
 port/enhanced/lighting/environment_gi.h	port/game/rac1/host/collision.c	211d8be55125a0e35cd30f4f
 port/enhanced/lighting/environment_gi.h	port/game/rac2/host/collision_triangles.c	211d8be55125a0e35cd30f4f
-port/enhanced/lighting/environment_influence_coverage.cpp	port/enhanced/lighting/spatial_volume_fit.cpp	f894b81d6df79c6d4f02eabf
-port/enhanced/lighting/environment_surface_coverage.cpp	port/enhanced/lighting/environment_surface_coverage.cpp	3502c62a591575e8f6a38669
 port/enhanced/lighting/environment_surface_coverage.cpp	port/enhanced/lighting/interior_inference_internal.h	61b1b2e80d0c15be400bf7c5
 port/enhanced/lighting/environment_surface_coverage.cpp	port/enhanced/tools/water/water_source_strips.cpp	102b213d2c7ea2444b7d78a9
 port/enhanced/lighting/environment_surface_coverage.cpp	port/renderer/math.h	61b1b2e80d0c15be400bf7c5
@@ -57,14 +55,11 @@ port/enhanced/lighting/environment_water.cpp	port/enhanced/tools/water/water_ras
 port/enhanced/lighting/interior_inference_internal.h	port/enhanced/tools/water/water_source_strips.cpp	102b213d2c7ea2444b7d78a9
 port/enhanced/lighting/interior_inference_internal.h	port/renderer/math.h	5b54b8ff491742edde9959e3
 port/enhanced/lighting/interior_inference_internal.h	port/scene/mesh_winding.cpp	61b1b2e80d0c15be400bf7c5
-port/enhanced/lighting/interiors.cpp	port/enhanced/lighting/room_backbone_connections.cpp	245a600f3de33e2e170e5bd8
-port/enhanced/lighting/object_lights_io.cpp	port/game/common/debug/object_viewer_report.cpp	e40799178bee67b126536719
-port/enhanced/lighting/probe_density.cpp	port/enhanced/tools/baker/planning/structure_hints.cpp	4fd247bab9dc20629ce93512
+port/enhanced/lighting/object_lights_io.cpp	port/game/common/debug/object_viewer_report.cpp	495825760c88c0ad0d743ecd	the same known copy; one declaration a line changed the hash
+port/enhanced/lighting/probe_density.cpp	port/enhanced/tools/baker/planning/structure_hints.cpp	793de1b7ee3afe4ae914cd19	the same walk over a probe grid's cells; the split moved it into mark_box_probes
 port/enhanced/lighting/probe_fit.cpp	port/enhanced/lighting/room_grid.cpp	3202dc7368831a38ebdbe1ca
 port/enhanced/lighting/probe_texture_encode.cpp	port/enhanced/tools/baker/sources/emission_catalog.cpp	584b112fa74e603e7fb96791
-port/enhanced/lighting/room_backbone.cpp	port/enhanced/lighting/room_backbone_connections.cpp	0256e1693c2c0c120ac489ff
 port/enhanced/lighting/room_distance_field.cpp	port/enhanced/lighting/room_distance_field.cpp	46442ed5418a95e7a515bfc0
-port/enhanced/lighting/room_distance_field.cpp	port/enhanced/lighting/room_distance_field.cpp	e3e0a458a54570dc863d00f0
 port/enhanced/lighting/room_grid.cpp	port/enhanced/lighting/room_grid.cpp	674b315723d1dec1d0c69c68
 port/enhanced/lighting/surface_coverage_queries.cpp	port/enhanced/tools/baker/planning/region_seeds.cpp	66eabf907c23f75659a2e869
 port/enhanced/renderer/agx.cpp	port/renderer/effects/haze.cpp	770be103df7a86bd8b9ef157	a full-screen pass sets the GL state it draws with; haze keeps depth writes off
@@ -85,27 +80,21 @@ port/enhanced/tools/baker/main.cpp	port/game/common/frontend/interpolation.cpp	5
 port/enhanced/tools/baker/output/debug_preview.cpp	port/enhanced/tools/baker/output/debug_preview.cpp	a98df0398b84b5913c833db3
 port/enhanced/tools/baker/output/debug_preview.cpp	port/enhanced/tools/baker/output/environment_stage.cpp	1b7e76aa2d9d59a53854fcf6
 port/enhanced/tools/baker/output/density_stage.cpp	port/enhanced/tools/baker/output/environment_stage.cpp	9e323e1a2010f55cf4e4fedb
-port/enhanced/tools/baker/output/density_stage.cpp	port/enhanced/viewer/environment_lighting.cpp	49cde0f25a45bae7b52839cf
+port/enhanced/tools/baker/output/density_stage.cpp	port/enhanced/viewer/environment_lighting.cpp	9e323e1a2010f55cf4e4fedb	the file read moved into read_environment_file in the C-09 refactor; same code, new indent
 port/enhanced/tools/baker/output/environment_stage.cpp	port/enhanced/tools/baker/output/environment_stage.cpp	0d2bbaaf01c39ec45766e949
 port/enhanced/tools/baker/output/environment_stage.cpp	port/enhanced/tools/baker/output/environment_water_inputs.cpp	5019b1b9dcabf9a64e6791e9
-port/enhanced/tools/baker/output/environment_stage.cpp	port/enhanced/tools/baker/planning/batch_grids.cpp	21621943d29ea9381f2346b0
-port/enhanced/tools/baker/output/environment_stage.cpp	port/enhanced/viewer/environment_lighting.cpp	e98928882f760bdae88457cd
+port/enhanced/tools/baker/output/environment_stage.cpp	port/enhanced/viewer/environment_lighting.cpp	a90755bf20045a217f36a544	the file read moved into read_environment_file in the C-09 refactor; same code, new indent
 port/enhanced/tools/baker/pipeline/coordinator_protocol.cpp	port/enhanced/tools/water/water_source_image.cpp	a3535cea6f734ebb4eea90ed
 port/enhanced/tools/baker/pipeline/pipeline_config.cpp	port/enhanced/viewer/probe_lighting.cpp	5685e08d39220ffdb96d690a
 port/enhanced/tools/baker/planning/coverage_stage.cpp	port/enhanced/tools/baker/planning/region_plan_json.h	f7a86f255e1cc4f42751a16a
 port/enhanced/tools/baker/sources/activation.cpp	port/enhanced/tools/baker/sources/level_scene.cpp	a121e4bff33912077e04a05e
 port/enhanced/tools/baker/sources/level_scene.cpp	port/enhanced/tools/baker/sources/level_scene.cpp	fb5d8b005dc90206f2bb68ba
 port/enhanced/tools/baker/sources/level_scene.cpp	port/enhanced/tools/baker/sources/level_scene.cpp	fd5e9e5fe88cd06679232c93
-port/enhanced/tools/baker/sources/liquids.cpp	port/enhanced/tools/baker/sources/liquids.cpp	0634e72ec2733abc049d9e5f
-port/enhanced/tools/baker/sources/liquids.cpp	port/enhanced/tools/baker/sources/liquids.cpp	33de57eec2b20388afba11b7
-port/enhanced/tools/baker/sources/liquids.cpp	port/enhanced/tools/baker/sources/liquids.cpp	4311a8f1dfc5a33e6a7e52fb
-port/enhanced/tools/baker/sources/liquids.cpp	port/enhanced/tools/baker/sources/liquids.cpp	66d004bc8cf88c0d0585d6f0
 port/enhanced/tools/water/water_raster.cpp	port/enhanced/tools/water/water_raster.cpp	3ed8c3350684bf2e3becf87e
 port/enhanced/tools/water/water_source_strips.cpp	port/renderer/math.h	102b213d2c7ea2444b7d78a9
 port/enhanced/tools/water/water_source_strips.cpp	port/scene/mesh_winding.cpp	102b213d2c7ea2444b7d78a9
 port/enhanced/viewer/probe_sphere_culling.cpp	port/scene/object_preview.cpp	bc4921736bab4067d35e2b49
 port/extract/report.cpp	port/game/common/program/interface_runs.cpp	0546c6a002d39f80a79e9b39
-port/game/common/debug/capture.cpp	port/game/common/debug/menu_items.cpp	51f314eaf73908177a5b74c0
 port/game/common/debug/capture.cpp	port/game/common/debug_overlay.cpp	0319e1fe43159ed6a16572d9
 port/game/common/debug/capture.cpp	port/game/common/debug_overlay.cpp	b7866b0d894d0ff009505956
 port/game/common/debug/capture.cpp	port/game/common/frontend.cpp	047f0b31fd78ad5a4bc49338
@@ -119,7 +108,6 @@ port/game/common/debug/capture.cpp	port/game/common/frontend/world.cpp	54fc688ea
 port/game/common/debug/capture.cpp	port/game/common/frontend/world.cpp	f4afb31f0b98a8bd609d789a
 port/game/common/debug/capture.cpp	port/game/common/main.cpp	177e51e8ee778e9b1af16f91
 port/game/common/debug/capture.cpp	port/scene/level_renderer.cpp	76d04a3ea8e821633d48a20c	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
-port/game/common/debug/drawer.cpp	port/game/common/debug/menu_window.cpp	883a1081b8543eb38ffecb64
 port/game/common/debug/material_presets.h	port/game/common/debug/material_presets.h	06bfa4b6aa787afd1c81a0fb
 port/game/common/debug/material_presets.h	port/game/common/debug/material_presets.h	60f3d1ce526bfba6dc6f854f
 port/game/common/debug/material_presets.h	port/game/common/debug/material_presets.h	9846a1f023aba2889faf309e
@@ -129,7 +117,7 @@ port/game/common/debug/material_presets.h	port/game/common/debug/material_preset
 port/game/common/debug/material_presets.h	port/game/common/debug/material_presets.h	e9e2d7e43ef0ee4ddec3027a
 port/game/common/debug/menu_controls.cpp	port/game/common/debug/menu_controls.cpp	071c9720505f9534927137c6
 port/game/common/debug/menu_controls.cpp	port/game/common/debug/menu_controls.cpp	435071c7048383f7ffe14d58
-port/game/common/debug/menu_controls.cpp	port/game/common/debug/menu_items.cpp	edda38ee7f90dd544ece23c6
+port/game/common/debug/menu_controls.cpp	port/game/common/debug/menu_items.cpp	a741c08bdcb018f9674f8a90	include lists: files of one module include the same headers
 port/game/common/debug/menu_controls.cpp	port/game/common/debug/menu_keyboard_mouse.cpp	26008fbe260b00e3d13d3fd0
 port/game/common/debug/menu_controls.cpp	port/game/common/key_prompts.cpp	b4dc89e9cf156d0badec80a6	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/debug/menu_controls.cpp	port/game/common/key_prompts.cpp	b6a62204deb30457c7616a50	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
@@ -142,14 +130,14 @@ port/game/common/debug/menu_controls.cpp	port/renderer/ui/canvas.cpp	435071c7048
 port/game/common/debug/menu_controls.cpp	port/renderer/ui/canvas.cpp	ad371574e01525adbb3e7aab
 port/game/common/debug/menu_controls.cpp	port/renderer/ui/fps_counter.cpp	071c9720505f9534927137c6
 port/game/common/debug/menu_controls.cpp	port/renderer/ui/fps_counter.cpp	435071c7048383f7ffe14d58
-port/game/common/debug/menu_controls.cpp	port/viewer/main.cpp	edda38ee7f90dd544ece23c6
 port/game/common/debug/menu_items.cpp	port/game/common/debug/menu_items.cpp	4d7e7c8bfef2fb0aa0fa8b87
-port/game/common/debug/menu_items.cpp	port/game/common/frontend.cpp	51f314eaf73908177a5b74c0
-port/game/common/debug/menu_items.cpp	port/viewer/main.cpp	4394c33fae5a5c2513da74d3
-port/game/common/debug/menu_window.cpp	port/game/common/debug/menu_window.cpp	ccff1d616dd4947fe5bba6d3
+port/game/common/debug/menu_items.cpp	port/game/common/debug/menu_items.cpp	9b3617ef7b9459d7d301c771	case labels: each dispatch switch names the entries its parts handle, so a missing case does not compile
+port/game/common/debug/menu_items.cpp	port/game/common/debug/menu_items.cpp	cd35cf8c3406bb5fb025e7a6	case labels: each dispatch switch names the entries its parts handle, so a missing case does not compile
+port/game/common/debug/menu_window.cpp	port/game/common/debug/menu_window.cpp	2d828ad1666a7ab329b04d08	the same known copy; the split of its functions changed the hash
 port/game/common/debug/object_viewer_gizmos.cpp	port/game/common/debug/object_viewer_gizmos.cpp	969b70daa57b83c43b533dd9
+port/game/common/debug/photo_mode.cpp	port/game/common/debug/photo_mode.cpp	4ca19d90bff5fc599dee159b	photo mode tables (its settings, its filter presets): rows alike by shape
 port/game/common/debug/photo_mode.cpp	port/game/common/debug/photo_mode.cpp	59b2652710d4e5334cd593da	photo mode tables (its settings, its filter presets): rows alike by shape
-port/game/common/debug/photo_mode.cpp	port/game/common/debug/photo_mode.cpp	bb3bcec4b35ec054f32f809a	photo mode tables (its settings, its filter presets): rows alike by shape
+port/game/common/debug/photo_mode.cpp	port/game/common/debug/photo_mode.cpp	ae5b435153ee0b0f5c1416c4	photo mode tables (its settings, its filter presets): rows alike by shape
 port/game/common/debug_overlay.cpp	port/game/common/frontend.cpp	0319e1fe43159ed6a16572d9
 port/game/common/debug_overlay.cpp	port/game/common/frontend.cpp	047f0b31fd78ad5a4bc49338
 port/game/common/debug_overlay.cpp	port/game/common/frontend/interpolation.cpp	0319e1fe43159ed6a16572d9
@@ -159,7 +147,6 @@ port/game/common/debug_overlay.cpp	port/game/common/frontend/state.h	8604a8ca601
 port/game/common/debug_overlay.cpp	port/game/common/frontend/world.cpp	0319e1fe43159ed6a16572d9
 port/game/common/debug_overlay.cpp	port/game/common/frontend/world.cpp	f4afb31f0b98a8bd609d789a
 port/game/common/debug_overlay.cpp	port/game/common/main.cpp	076a3a126e877eb6fe0595b9
-port/game/common/debug_overlay.cpp	port/game/common/program/vsync.cpp	3de5cdbadd0c6736b5aec15d
 port/game/common/debug_overlay.cpp	port/scene/level_renderer.cpp	76d04a3ea8e821633d48a20c	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/debug_overlay.cpp	port/scene/level_renderer.h	e92f4478e7a23f52ca37ffaf
 port/game/common/exit_menu.cpp	port/game/common/mod_ui.cpp	40f061f2c78cc733574c34e8
@@ -172,19 +159,17 @@ port/game/common/frontend.cpp	port/game/common/frontend/world.cpp	047f0b31fd78ad
 port/game/common/frontend.cpp	port/game/common/frontend/world.cpp	54fc688eacb9b30694670ae3
 port/game/common/frontend.cpp	port/game/common/main.cpp	177e51e8ee778e9b1af16f91
 port/game/common/frontend.cpp	port/scene/level_renderer.cpp	0371650529b86c39c9fb8299	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
-port/game/common/frontend/camera_latch.cpp	port/game/common/frontend/camera_latch.cpp	99f140dad13e68c2305134a1
 port/game/common/frontend/camera_latch.cpp	port/game/rac2/host/weapon_shots.c	a3f4d26f32b345a8df18703b
 port/game/common/frontend/frame.cpp	port/game/common/frontend/frame.cpp	0a98f3b090c5c4ba0be3117d
 port/game/common/frontend/frame.cpp	port/game/common/frontend/frame.cpp	485c58ded0464f15974dd9fd
-port/game/common/frontend/frame.cpp	port/game/common/frontend/frame.cpp	88240a31c4b1654f1f784572
 port/game/common/frontend/frame.cpp	port/game/common/frontend/frame.cpp	b09d9e0e8313cae52e3482a6
 port/game/common/frontend/frame.cpp	port/game/common/frontend/frame.cpp	ed139c273e50955cec7b82a2
-port/game/common/frontend/frame.cpp	port/game/common/frontend/input.cpp	a106f80233a98e9d45b20b11
+port/game/common/frontend/frame.cpp	port/game/common/frontend/input.cpp	c326056088904e57072ba393	include lists: files of one module include the same headers
 port/game/common/frontend/frame.cpp	port/game/common/frontend/interpolation.cpp	55d8f4082ca10a7964e5f2d8
 port/game/common/frontend/frame.cpp	port/game/common/frontend/scene_frame.cpp	697384ad0db0c69769bf96bf
 port/game/common/frontend/geometry.cpp	port/game/common/frontend/geometry.cpp	91268aacb35f897e0fc259e3
 port/game/common/frontend/geometry.cpp	port/game/common/frontend/geometry.cpp	e199e921d7a7300ec96fb226
-port/game/common/frontend/input.cpp	port/game/common/frontend/interpolation.cpp	a106f80233a98e9d45b20b11
+port/game/common/frontend/input.cpp	port/game/common/frontend/interpolation.cpp	c326056088904e57072ba393	include lists: files of one module include the same headers
 port/game/common/frontend/input.cpp	port/game/common/frontend/interpolation.cpp	fcbb9f97f3aa3ac05190e255
 port/game/common/frontend/input.cpp	port/game/common/frontend/world.cpp	5b315e909d64ff7b81cf216c
 port/game/common/frontend/input.cpp	port/game/common/main.cpp	5b315e909d64ff7b81cf216c
@@ -200,19 +185,15 @@ port/game/common/frontend/scene_frame.cpp	port/game/common/frontend/world.cpp	04
 port/game/common/frontend/scene_frame.cpp	port/game/common/main.cpp	076a3a126e877eb6fe0595b9
 port/game/common/frontend/scene_frame.cpp	port/scene/level_renderer.cpp	0371650529b86c39c9fb8299	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/frontend/scene_frame.cpp	port/scene/level_renderer.h	e92f4478e7a23f52ca37ffaf
-port/game/common/frontend/split_views.cpp	port/game/common/frontend/views.cpp	458269602b183dc6fe1af84f	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/frontend/state.h	port/game/common/frontend/world.cpp	0319e1fe43159ed6a16572d9
 port/game/common/frontend/state.h	port/game/common/main.cpp	076a3a126e877eb6fe0595b9
 port/game/common/frontend/state.h	port/game/common/mod_api/internal.h	8539b4ca142a4f5b9f7677b0
 port/game/common/frontend/state.h	port/scene/level_renderer.h	e513f90ee61e93d414fc54de
-port/game/common/frontend/world.cpp	port/game/common/frontend/world.cpp	023870267b881913a7dfab8a
-port/game/common/frontend/world.cpp	port/game/common/frontend/world.cpp	79261e6323b50f5ed65328f7
+port/game/common/frontend/world.cpp	port/game/common/frontend/world.cpp	4c8d5e2f19a93d1ea3c3a26f	the same known copy (the particle corners); the split of its functions changed the hash
+port/game/common/frontend/world.cpp	port/game/common/frontend/world.cpp	50f5f18fcaa08dfa4f1e83a9	the same known copy (the particle corners); the split of its functions changed the hash
 port/game/common/frontend/world.cpp	port/game/common/frontend/world.cpp	d28a8e8b2b950017b54be94c
-port/game/common/frontend/world.cpp	port/game/common/frontend/world.cpp	e6ee9ee57e47c14d400b74f8
-port/game/common/frontend/world.cpp	port/game/common/frontend/world.cpp	ed77b95583c51b6844c2f742
 port/game/common/frontend/world.cpp	port/game/common/main.cpp	177e51e8ee778e9b1af16f91
 port/game/common/frontend/world.cpp	port/scene/level_renderer.cpp	76d04a3ea8e821633d48a20c	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
-port/game/common/include/openrac/frame.h	port/game/common/include/openrac/frame.h	19921107443d1b8861124d5f
 port/game/common/include/openrac/game_host.h	sdk/include/openrac/openrac_mod.h	3b6e791344930210f43e348e
 port/game/common/key_labels.h	port/game/common/key_labels.h	5f5ca29efbae200e44011d77
 port/game/common/key_labels.h	port/game/rac3-pal/host/mp_net.c	d1eed3805711a282e4d6e094
@@ -260,19 +241,17 @@ port/game/common/mod_api/menus.cpp	port/game/common/mods.cpp	eb80c15d38680ceaf6d
 port/game/common/mod_api/saves.cpp	port/game/common/mod_api/saves.cpp	4cade26c3f1d1b833d302d21
 port/game/common/mod_api/sound.cpp	port/game/common/mod_api/sound.cpp	83b47e3ebeda0ce2c01f5246
 port/game/common/mod_api/visuals.cpp	port/game/common/mod_api/visuals.cpp	0294935c7e4913e45a645f3b
-port/game/common/mod_api/visuals.cpp	port/game/common/mod_api/visuals.cpp	c0b0a336a3971733418796fb
 port/game/common/mod_api/visuals.cpp	port/scene/prop_rig.cpp	e6098009f4890d94147cdb61
 port/game/common/mod_api/world.cpp	port/game/common/mod_api/world.cpp	44e5f29ca754191b34c24c91
 port/game/common/mod_manifest.cpp	port/game/common/mod_touch.cpp	aaeb815ebd9576b113be768f
-port/game/common/mod_scripts.cpp	port/game/common/mod_scripts.cpp	4b6fac5dc907ba05d077b89e
-port/game/common/mod_scripts.cpp	port/game/common/mod_scripts.cpp	9c98abb875a495a11d4d9df9
-port/game/common/mod_scripts.cpp	port/game/common/mods.cpp	c84bd7f55cb1f54eed9ef91c
+port/game/common/mod_scripts.cpp	port/game/common/mod_scripts.cpp	863eeda654ddc4681d87032a	openrac.read and openrac.write check the same type and address arguments; each reports its own Luau error
+port/game/common/mod_scripts.cpp	port/game/common/mod_scripts.cpp	dbbede5ed78b7a214ae17f03	the fields table's index and newindex callbacks take the same node first; Luau calls each on its own
+port/game/common/mod_scripts.cpp	port/game/common/mods.cpp	7aed571275f0ba49e7be3631	a whole-file read in each file; the script mods and the loader keep their own until common/ has one
 port/game/common/mod_scripts.h	sdk/include/openrac/openrac_mod.h	3b206efd71c92616c40ab2b5
-port/game/common/mod_ui.cpp	port/game/common/mod_ui.cpp	199a6588a1ee2b437aa48fd9
-port/game/common/mod_ui.cpp	port/game/common/mod_ui.cpp	4cf2b0ecd228dcd57d4a87e0
+port/game/common/mod_ui.cpp	port/game/common/mod_ui.cpp	d3e80a4523df612685df2254	the main menu's and the hosted pages' cursor steps; the two read the pad and the page from different owners
+port/game/common/mod_ui.cpp	port/game/common/mod_ui.cpp	f0c050b0d4787949b8562b1c	the main menu's and the hosted pages' cursor steps; the two read the pad and the page from different owners
+port/game/common/mods.cpp	port/game/common/mods.cpp	24434905e58e9b4a88c6ba15	write_json's array and object writers share their frame; one walks items, the other members with their names
 port/game/common/program/game_host.cpp	port/game/common/program/game_host.cpp	4dbd08c287cfdd3280e5f9d9
-port/game/common/program/game_host.cpp	port/game/common/program/game_host.cpp	5e5d3178998d9e39b81b3bbf
-port/game/common/program/interface_runs.cpp	port/game/common/program/interface_runs.cpp	8451a975c3fcb55f02a61742
 port/game/rac1-jp/hand/game_fastfunc.c	port/game/rac1-jp/hand/game_fastfunc.c	7c99e01e873e81cddd7b105f
 port/game/rac1-jp/hand/game_fastfunc.c	port/game/rac1-jp/hand/overlays_shared_fastfunc_001FEF78.c	fe65b3980ce0a8aea759069a
 port/game/rac1-jp/hand/game_fastfunc.c	port/game/rac1-ntsc/hand/game_fastfunc.c	0670c9fa6c667e04f231bdad
@@ -637,7 +616,7 @@ port/game/rac1-jp/host/rac1_version.h	port/game/rac1-ntsc/host/rac1_version.h	36
 port/game/rac1-jp/host/rac1_version.h	port/game/rac1-ntsc/host/rac1_version.h	e271eec367136272d1afdad0
 port/game/rac1-jp/host/rac1_version.h	port/game/rac1-ntsc/host/rac1_version.h	f6cfbd85b3711f9126b5f909
 port/game/rac1-jp/host/rac1_version.h	port/game/rac1-pal/host/rac1_version.h	f98e14bf89b97a4067bf105f
-port/game/rac1-jp/host/rac1_version.h	port/game/rac1-pal1/host/rac1_version.h	7cad40a726397db010cc0444
+port/game/rac1-jp/host/rac1_version.h	port/game/rac1-pal1/host/rac1_version.h	c5525412cb3ffe6527c7a675	address maps: PAL v1.00 and JP put these globals at the same addresses
 port/game/rac1-jp/host/rac1_version.h	port/game/rac1-pal1/host/rac1_version.h	fff00f6124d483ea7f8ba7c9
 port/game/rac1-jp/host/spr_dma.c	port/game/rac1-pal/host/spr_dma.c	17323d0919358dba7d903afb
 port/game/rac1-jp/host/spr_dma.c	port/game/rac1-pal/host/spr_dma.c	f4ea9bd76d8c99b511cee852
@@ -1037,23 +1016,25 @@ port/game/rac1-pal1/host/water.c	port/game/rac3-pal/host/picture.c	b92139a4cf4be
 port/game/rac1-pal1/host/water.c	port/game/rac3-pal/host/ui2d.c	b92139a4cf4be4776c7c1d33
 port/game/rac1/editor_runtime/cutscenes.cpp	port/game/rac1/editor_runtime/timeline.hpp	dcfb3f8a8d1fe7c34892fa04
 port/game/rac1/editor_runtime/editor_runtime.cpp	port/game/rac1/keyboard_mouse/keyboard_mouse.cpp	59453304e180cc1dcf4de61f
-port/game/rac1/editor_runtime/timeline.hpp	port/game/rac1/editor_runtime/timeline.hpp	392a89d6bb63b6ea696007d6
-port/game/rac1/editor_runtime/timeline.hpp	port/game/rac1/editor_runtime/timeline.hpp	bd37f559036304deb18ea984
+port/game/rac1/editor_runtime/timeline.hpp	port/game/rac1/editor_runtime/timeline.hpp	78d08891b3e28691cdd8d720	fade_at, air_at and stretch_at walk the same events, each easing its own value type
+port/game/rac1/editor_runtime/timeline.hpp	port/game/rac1/editor_runtime/timeline.hpp	94ba55e027720b1deff67ad2	fade_at, air_at and stretch_at walk the same events, each easing its own value type
+port/game/rac1/editor_runtime/timeline.hpp	port/game/rac1/editor_runtime/timeline.hpp	c59d55dc9b396d82c99e8aaf	fade_at, air_at and stretch_at walk the same events, each easing its own value type
 port/game/rac1/game_state.cpp	port/game/rac1/game_state.cpp	49b1d40ed181c20b15e68c0a
 port/game/rac1/game_state.cpp	port/game/rac1/game_state.cpp	9bc1a4f4aad9b131f84bcb16
 port/game/rac1/game_state.cpp	port/game/rac1/game_state.cpp	b7709ef3d92408ba4f7abf9b
 port/game/rac1/game_state.cpp	port/game/rac1/shrub_proc.cpp	f8a31fb388f01902a1cd109e
-port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	249a4fe0cf1737b9501a8c38
+port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	0898ac396c5c39ba1730979b	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	42e53d447d7db8ba12af6e81	each game's profile reads its own moby records; one shared reader is P3-02's
 port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	5a8c7951c36e8de862c708fb
-port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	5aa12c458c0261363573340d
-port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	90b8551b38d4cd84a8c07d52
-port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	b37b74f65b1436368873fa97
+port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	62809987508056011d6e59a1	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	9c3e4b1822c4aeb014ea7691	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	c4e257a358109700321da2ae	each game's profile reads its own moby records; one shared reader is P3-02's
 port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	c8716cf14c18125c883f4199
-port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	249a4fe0cf1737b9501a8c38
+port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	0898ac396c5c39ba1730979b	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	42e53d447d7db8ba12af6e81	each game's profile reads its own moby records; one shared reader is P3-02's
 port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	7ceed84099fcb2039968500f
-port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	90b8551b38d4cd84a8c07d52
+port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	87adbf1c96390329a34fa397	each game's profile reads its own moby records; one shared reader is P3-02's
 port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	97fe803cd757054f4737c957
-port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	b37b74f65b1436368873fa97
 port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	f7f2db487fa7f337bd192a6e
 port/game/rac1/game_state.cpp	port/renderer/textures/texture.cpp	9bc1a4f4aad9b131f84bcb16
 port/game/rac1/game_state.cpp	port/renderer/textures/texture.cpp	b7709ef3d92408ba4f7abf9b
@@ -1063,7 +1044,6 @@ port/game/rac1/host/callback_lists.c	port/game/rac2/host/callback_lists.c	c4e186
 port/game/rac1/host/camera_latch.c	port/game/rac2/host/camera_latch.c	8a02155a60bdcef0da8d2153
 port/game/rac1/host/camera_latch.c	port/game/rac2/host/camera_latch.c	983d2e30326657c14ae80f0b
 port/game/rac1/host/camera_latch.c	port/game/rac2/host/camera_latch.c	b5a146e85aa4f2b3de9a367a
-port/game/rac1/host/camera_latch.c	port/game/rac3-pal/host/camera_latch.c	8e8f8a7dd3e94a45a41b2fe4
 port/game/rac1/host/camera_latch.c	port/game/rac3-pal/host/camera_latch.c	f3220b17c1fa00cf13c6c4c8
 port/game/rac1/host/collision.c	port/game/rac1/host/collision.c	09c5d6994e10ff28459e40a5
 port/game/rac1/host/collision.c	port/game/rac1/host/collision.c	1d1aedbcf0211eef75ef4c20
@@ -1084,8 +1064,6 @@ port/game/rac1/host/destinations.c	port/game/rac1/host/destinations.c	a1f5730871
 port/game/rac1/host/effect_quad.c	port/game/rac2/host/render.c	36cf87c20fb379479da42010
 port/game/rac1/host/effect_quad.c	port/game/rac3-pal/host/render.c	cae4fa0b39d4d3c3c623fc38
 port/game/rac1/host/hand.c	port/game/rac2/host/print.c	4f0e17bcb8740ab30cdf4f0f
-port/game/rac1/host/hand.c	port/game/rac3-pal/host/mp.c	4237b355ceb156588e3b0a6f
-port/game/rac1/host/hand.c	port/game/rac3-pal/host/print.c	4f0e17bcb8740ab30cdf4f0f
 port/game/rac1/host/item_pose.c	port/game/rac1/host/item_pose.c	9cf85b1ef032fc3ef55e0b61
 port/game/rac1/host/moby_grid.c	port/game/rac1/host/moby_grid.c	8e6ff0a86f4fd37ae27b948e
 port/game/rac1/host/moby_grid.c	port/game/rac1/host/moby_grid.c	df538e0ce8eb43bef5c73aea
@@ -1110,7 +1088,6 @@ port/game/rac1/host/strips.c	port/game/rac3-pal/host/textures.c	4bab03559cb24bab
 port/game/rac1/host/strips.c	port/game/rac3-pal/host/textures.c	69ec483cef3d71e26777fc8a
 port/game/rac1/host/ui2d.c	port/game/rac1/host/ui2d.c	82422120fd012aaba6a32a27
 port/game/rac1/host/ui2d.c	port/game/rac1/host/ui2d.c	de6febef25ea351a8acd69ae
-port/game/rac1/host/ui2d.c	port/game/rac2/host/ui2d.c	026ef30ca7d57d30b7d5b9ea
 port/game/rac1/host/ui2d.c	port/game/rac2/host/ui2d.c	3f37afe784b3bfb87cf78e31
 port/game/rac1/host/ui2d.c	port/game/rac2/host/ui2d.c	92ed5a01bda4759bf101be72
 port/game/rac1/host/variants.c	port/game/rac1/host/variants.c	c1b6536a24fa5c769ee5973c
@@ -1119,9 +1096,8 @@ port/game/rac1/host/water_surfaces.c	port/game/rac3-pal/host/ui2d.c	b92139a4cf4b
 port/game/rac1/host/world.c	port/game/rac2/host/play.c	179df857650c281c949fcad4
 port/game/rac1/host/world.c	port/game/rac3-pal/host/play.c	179df857650c281c949fcad4
 port/game/rac1/keyboard_mouse/discs.h	port/game/rac1/keyboard_mouse/discs.h	ec2b85c33a8b4688649bb659
-port/game/rac1/keyboard_mouse/keyboard_mouse.cpp	port/game/rac2/keyboard_mouse/keyboard_mouse.cpp	71e4bca24bc2fe01b008a898
+port/game/rac1/keyboard_mouse/keyboard_mouse.cpp	port/game/rac2/keyboard_mouse/keyboard_mouse.cpp	3135752b775c20aecc1905a4	each game's keyboard and mouse reads its own game; one shared copy is P3-02's
 port/game/rac1/keyboard_mouse/keyboard_mouse.cpp	port/game/rac2/keyboard_mouse/keyboard_mouse.cpp	b5c692d5809258c7d0affbb0	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
-port/game/rac1/keyboard_mouse/keyboard_mouse.cpp	port/game/rac2/keyboard_mouse/keyboard_mouse.cpp	c297f794adafc8dd611411ee
 port/game/rac1/shrub_proc.cpp	port/game/rac2/profile.cpp	f8a31fb388f01902a1cd109e
 port/game/rac1/shrub_proc.cpp	port/game/rac3-pal/profile.cpp	36e5b7e6872b2ba5d728ade2
 port/game/rac2-ntsc/hand/core_misc.c	port/game/rac2-ntsc2/hand/core_misc.c	b79c1244cebb58995a0af4d9
@@ -1428,10 +1404,8 @@ port/game/rac2-pal/hand/mpeg.c	port/game/rac2-pal/hand/mpeg.c	c151f0f526bcc78043
 port/game/rac2-pal/hand/mpeg.c	port/game/rac2-pal/hand/mpeg.c	ce47cff9f579305012e7f28e
 port/game/rac2-pal/hand/mpeg.c	port/game/rac2-pal/hand/mpeg.c	e7eaa0011d4347f945c73e6b
 port/game/rac2-pal/hand/mpeg.c	port/game/rac2-pal/hand/mpeg.c	edb2509421a9f86ac9c11897
-port/game/rac2/host/camera_latch.c	port/game/rac3-pal/host/camera_latch.c	0e67bf4aa802174ae2082fb8
-port/game/rac2/host/camera_latch.c	port/game/rac3-pal/host/camera_latch.c	80b57f4fd660b474ab35c700
 port/game/rac2/host/camera_latch.c	port/game/rac3-pal/host/camera_latch.c	ec5e30e644142baebbe7ee78
-port/game/rac2/host/coll_line.c	port/game/rac3-pal/host/coll_line.c	6e6604db0b0ff1f1f8a02131
+port/game/rac2/host/coll_line.c	port/game/rac3-pal/host/coll_line.c	788cd45c77876e5a2493b86f	each game's own query wrapped the same way (cut a long line into cells); the line-cutting is per game, as rac2's and rac3's queries differ
 port/game/rac2/host/coll_line.c	port/game/rac3-pal/host/coll_line.c	88e52591e2aefe3da23b0233
 port/game/rac2/host/dma.c	port/game/rac3-pal/host/dma.c	6b34b78d8fca48b5694cd67e
 port/game/rac2/host/enemy_copies.c	port/game/rac2/host/enemy_copies.c	410d359963f3ab85e474782a
@@ -1457,13 +1431,10 @@ port/game/rac2/host/play.c	port/game/rac3-pal/host/play.c	c4dba5318a68fc92b99cf7
 port/game/rac2/host/play.c	port/game/rac3-pal/host/play.c	d143d1896aacc90fa2938839
 port/game/rac2/host/play.c	port/game/rac3-pal/host/play.c	f4854a49165bd9fae7866a49
 port/game/rac2/host/print.c	port/game/rac2/host/print.c	508f1ea2a5cfc9c18d4ecb28
-port/game/rac2/host/print.c	port/game/rac3-pal/host/mp.c	4237b355ceb156588e3b0a6f
-port/game/rac2/host/print.c	port/game/rac3-pal/host/print.c	4f0e17bcb8740ab30cdf4f0f
 port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	0c5621de82e1a597669cad42
 port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	56d48e326ee1615f39cc1bd9
 port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	7db56997c6e240dc6482e543
 port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	cae4fa0b39d4d3c3c623fc38
-port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	da6838ca233081580e19c3e2
 port/game/rac2/host/save_format.h	port/game/rac3-pal/host/save_format.h	365b90c010bd7f24f402dea9
 port/game/rac2/host/save_format.h	port/game/rac3-pal/host/save_format.h	ba91accb787281763eea14d1
 port/game/rac2/host/save_format.h	port/game/rac3-pal/host/save_format.h	d01fc2d8128119a18d3dd990
@@ -1474,17 +1445,16 @@ port/game/rac2/host/ui2d.c	port/game/rac3-pal/host/hud.c	eee5a80169fc44ebfdf2dd5
 port/game/rac2/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	2ff410cb7a2fdf6b59820949
 port/game/rac2/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	4da7352f4718035da91ef4a2
 port/game/rac2/profile.cpp	port/game/rac3-pal/host/mp_wide.c	a1b3cb8e6ae312b05055b9f5
+port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	029aa585a2498f64de42a6a0	each game's profile reads its own moby records; one shared reader is P3-02's
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	07015f25a78f5adfeb0906e8
-port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	19ccdea79e9c78e65247d040
-port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	2ed07749f94396b07e7e8ced
-port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	3dbeff1e514ae42542b3015e
+port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	5b143dd39bff9d123eac3c0d	each game's profile reads its own moby records; one shared reader is P3-02's
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	74cc059ab605ff1aeec89948
-port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	77e1feefffdad4bb7245444a
-port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	883ad8320c4e3da7b57ad808
+port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	79cd1a8597322a17a7d2e0d8	each game's profile reads its own moby records; one shared reader is P3-02's
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	9b44ebbfe8f3ed3d746352f4
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	9b8b2bf0dfb0796b4212c771
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	ba6148b90e2f08bbb23ec1a7
-port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	ee64ba63b070e2b872184fad
+port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	d05e9f890d49badc37f85252	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	ff930ef717dc248a409c9aa2	each game's profile reads its own moby records; one shared reader is P3-02's
 port/game/rac2/profile.cpp	port/renderer/textures/texture.cpp	a1b3cb8e6ae312b05055b9f5
 port/game/rac3-pal/host/effect_state.c	port/game/rac3-pal/host/effect_state.c	1bf3c29856a6a16f4b45257f
 port/game/rac3-pal/host/hud.c	port/game/rac3-pal/host/ui2d.c	3068855639a15beda0def3bd
@@ -1494,7 +1464,6 @@ port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	48c34c0145370e
 port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	76d8e789a0dbf979ebec1e35
 port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	82873bbb1bcc5ff0ac0414fb
 port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	fb4e3170efec19d17e237d65
-port/game/rac3-pal/host/mp.c	port/game/rac3-pal/host/print.c	4237b355ceb156588e3b0a6f
 port/game/rac3-pal/host/mp_net.c	port/game/rac3-pal/host/mp_net.c	5c1ba22ffc83106f9e7fcbea
 port/game/rac3-pal/host/mp_wide.c	port/renderer/textures/texture.cpp	153a229f146827934a15629e
 port/game/rac3-pal/host/mp_wide.c	port/renderer/textures/texture.cpp	f4cd3941701856bc76fdc133
@@ -1510,15 +1479,15 @@ port/game/rac3-pal/host/picture.c	port/game/rac3-pal/host/ui2d.c	c594e04588d7606
 port/game/rac3-pal/host/program.c	sdk/include/openrac/games/rac1_save.h	bd4076bf188aa6f401f0ae28
 port/game/rac3-pal/host/program.c	sdk/include/openrac/games/rac1_save.h	eae625835f2041f78dc94232
 port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	011e68e308d495fb1b775d98
+port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	01c2f00e120ab024c5c3f4c3	the boot program's and frontbin's copies of the same glyph function, each wrapping its own program's function
 port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	299f7e545fedabb281c45c29
 port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	29eb04f8d2b7660d9e5efa37
-port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	2d178a461745cd9216382cd5
 port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	2eaf5f7227101d220e0a746e
 port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	3944d5065d2f2e7c9706c420
 port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	650aacc4e1ba57899c76fb1c
 port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	6cab9aafcdb64a3ccaf9ac1e
 port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	91bb3844781721f5b2631901
-port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	ceb393a8909a2c8cbf04cd40
+port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	e2a7117f9e7eff19abafd6a9	the boot program's and frontbin's copies of the same glyph function, each wrapping its own program's function
 port/game/rac3-pal/profile.cpp	port/game/rac3-pal/profile.cpp	0cf21464438468ca11ec2d9c
 port/game/rac3-pal/profile.cpp	port/game/rac3-pal/profile.cpp	2b7d261b03062d75e6c44f95
 port/game/rac3-pal/profile.cpp	port/game/rac3-pal/profile.cpp	611205aa0aaf6b98c4c2c0aa

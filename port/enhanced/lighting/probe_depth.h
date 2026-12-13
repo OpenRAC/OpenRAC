@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Local mean/spread decoding shared by CPU asset checks and legacy ASTC upload fallback.
+
 #pragma once
 #include "enhanced/lighting/probes.h"
 

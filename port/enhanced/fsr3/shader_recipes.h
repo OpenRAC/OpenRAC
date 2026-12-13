@@ -22,6 +22,7 @@ namespace openrac::enhanced::fsr3_detail {
 // The pinned half pyramid callbacks are stubs. Select only the complete vendor
 // history-sampling path in accumulation; reprojection and other passes stay FP32.
 inline constexpr unsigned kShaderSwitches = (1u << 6) - 1;
+// Permutation bit that lets a pass run in half precision.
 inline constexpr unsigned kHalf = FSR3UPSCALER_SHADER_PERMUTATION_ALLOW_FP16;
 
 // This integration supplies LDR colour, unjittered render-resolution motion and reversed depth.
@@ -37,6 +38,7 @@ inline constexpr std::array<unsigned, 4> kSupportedPermutations{
         | FSR3UPSCALER_SHADER_PERMUTATION_ENABLE_SHARPENING
 };
 
+// Returns true for the passes that read history in half precision.
 inline bool half_history_pass(unsigned pass) {
     return pass == FFX_FSR3UPSCALER_PASS_ACCUMULATE
            || pass == FFX_FSR3UPSCALER_PASS_ACCUMULATE_SHARPEN;
@@ -60,6 +62,7 @@ inline constexpr std::array<const char*, FFX_FSR3UPSCALER_PASS_TCR_AUTOGENERATE>
 // Translates the SDK's permutation flags to its original GLSL preprocessor switches.
 inline std::string shader_definitions(unsigned permutation) {
     std::string result = "#define FFX_GPU 1\n#define FFX_GLSL 1\n";
+
     result += (permutation & kHalf) ? "#define FFX_HALF 1\n#define "
                                       "FFX_FSR3UPSCALER_OPTION_REPROJECT_SAMPLERS_USE_DATA_HALF 1\n"
                                     : "#define FFX_HALF 0\n";

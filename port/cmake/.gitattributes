@@ -1,4 +1,6 @@
-# thorvg and glslang check their sources out with LF on every system,
-# so these patches must stay LF too, or git apply fails on Windows (autocrlf).
+# thorvg and glslang check their sources out with LF on every system, and nanosvg is cloned with
+# core.autocrlf=false (Dependencies.cmake), so these patches must stay LF too, or git apply fails
+# on Windows (autocrlf).
 thorvg-display-none.patch text eol=lf
 glslang-operand-pool.patch text eol=lf
+nanosvg-group-opacity.patch text eol=lf

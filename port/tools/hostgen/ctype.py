@@ -8,6 +8,8 @@ parse() turns one into a small tree; host() and declare() print it back as
 the port compiles it: every pointer becomes a gaddr, the game's 32-bit
 address (port/runtime/include/openrac/guest.h). Everything else keeps its
 name, so typedefs, struct tags and the console's layouts carry over.
+
+Not run on its own: hostgen.py and its other modules import it.
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ class TypeError_(ValueError):
 
 @dataclass(frozen=True)
 class Base:
+    """A named type: a basic type, a typedef or a tag, with its qualifiers."""
     name: str                        # "int", "unsigned char", "S", "struct Foo"
     quals: frozenset = frozenset()   # const, volatile
 
@@ -41,12 +44,14 @@ class Base:
 
 @dataclass(frozen=True)
 class Ptr:
+    """A pointer to a type, with its qualifiers."""
     to: "Type"
     quals: frozenset = frozenset()
 
 
 @dataclass(frozen=True)
 class Arr:
+    """An array of a type: its size, or none, or a variable length."""
     of: "Type"
     size: int | None                 # None: unknown size ("int []"), or variable (vla)
     vla: str | None = None           # a variable length: the expression Clang printed
@@ -54,6 +59,7 @@ class Arr:
 
 @dataclass(frozen=True)
 class Func:
+    """A function type: its return, parameters, and whether it is variadic and prototyped."""
     ret: "Type"
     params: tuple = ()
     variadic: bool = False
@@ -209,6 +215,7 @@ class _Parser:
 # types are frozen, so one parse per string is shared. Errors are not cached: they raise again.
 @functools.lru_cache(maxsize=None)
 def parse(text: str) -> Type:
+    """The type of a C type name as Clang prints it (TypeError_ on what it cannot read)."""
     p = _Parser(text)
     t = p.type_name()
     if p.peek() is not None:
@@ -250,6 +257,7 @@ def fn_pointer(t: Func) -> str:
 
 
 def strip_quals(t: Type) -> Type:
+    """T without its own qualifiers (those of what it points to are kept)."""
     if isinstance(t, Base):
         return Base(t.name)
     if isinstance(t, Ptr):
@@ -258,6 +266,7 @@ def strip_quals(t: Type) -> Type:
 
 
 def is_pointer(t: Type) -> bool:
+    """Whether T is a pointer."""
     return isinstance(t, Ptr)
 
 

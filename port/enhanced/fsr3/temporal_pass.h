@@ -3,6 +3,7 @@
 //
 // Render-thread temporal raster/copy adapters; shader math and displayed-frame history remain with
 // their owners.
+
 #pragma once
 
 #include <functional>

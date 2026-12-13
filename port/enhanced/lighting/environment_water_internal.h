@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Joins the reflection receivers generated over water to the floor graph they can be reached from.
+
 #pragma once
 #include "enhanced/lighting/environment_bake.h"
 

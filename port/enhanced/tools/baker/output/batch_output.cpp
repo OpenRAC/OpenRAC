@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // batch_output.h's density decisions and payload reuse; no callback writes controller diagnostics directly.
+
 #include "enhanced/tools/baker/output/batch_output.h"
 
 #include <algorithm>
@@ -27,6 +28,7 @@ ProbeReferenceOutput reference_output(
             original.probe_count(),
             original.probe_count()
         );
+
     return {std::move(bytes), std::move(report)};
 }
 
@@ -51,6 +53,7 @@ EncodedOutput encode_output(ProbeGridOutput& job, const ProbeGridOutputContext& 
     }
 
     const auto original = job.volume.grid;
+
     // Density trials finalize candidate identities before encoding, making accepted bytes publishable.
     const auto identity = [&settings = context.options.settings](const ProbeGrid& grid) {
         return probe_bake_settings_hash(grid, settings);
@@ -77,6 +80,7 @@ EncodedOutput encode_output(ProbeGridOutput& job, const ProbeGridOutputContext& 
         result.density.final_probes,
         result.density.receivers
     );
+
     return result;
 }
 
@@ -126,6 +130,7 @@ ProbeOutputCounts output_counts(const ProbeVolume& volume) {
 Result<ProbeOutputCompletion> prepare_probe_grid_output(
     ProbeGridOutput& job, const ProbeGridOutputContext& context
 ) {
+    // A thrown error is returned as the result's error.
     try {
 #ifdef OPENRAC_TRACY
         const profiling::Zone trace(job.path.filename().string());
@@ -138,7 +143,7 @@ Result<ProbeOutputCompletion> prepare_probe_grid_output(
             return unexpected(Error{"reused probe payload has stale grid settings"});
         }
 
-        ProbeFileOutput file{
+        const ProbeFileOutput file{
             job.path,
             job.volume.grid,
             std::move(encoded.bytes),

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Ordered completion and exception-safe draining for bounded bake output work.
+
 #include "enhanced/lighting/bake_output_queue.h"
 
 #include <chrono>
@@ -32,6 +33,7 @@ BakeOutputQueue::~BakeOutputQueue() {
 void BakeOutputQueue::retire() {
     const profiling::Zone timing("Wait for bake output", profiling::ZoneColour::Idle);
     auto pending = std::move(m_pending.front());
+
     m_pending.pop_front();
     pending.done.get();
     m_output << pending.result->text << std::flush;
@@ -82,6 +84,7 @@ Result<void> BakeOutputQueue::make_room() {
 std::future<void> BakeOutputQueue::schedule(const std::function<void()>& task, Pending& pending) {
     std::packaged_task<void()> operation(task);
     auto done = operation.get_future();
+
     pending.controller = JoiningThread(std::move(operation));
     return done;
 }

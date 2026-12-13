@@ -1,0 +1,2 @@
+# pixi.lock is written by `pixi lock` only.
+pixi.lock merge=binary linguist-language=YAML linguist-generated=true -diff

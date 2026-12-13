@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """Actionable bake failures and the UTF-8 transcript shared by CLI and launcher."""
 from __future__ import annotations
 

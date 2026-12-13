@@ -18,11 +18,11 @@ struct Image {
     bool repeat_t = true;                   // Repeats V instead of clamping.
 
     // Returns one wrapped or clamped channel, scaled to [0,1].
-    double texel(int x, int y, int channel) const;
+    [[nodiscard]] double texel(int x, int y, int channel) const;
     // Returns wrapped or clamped RGB without using production shader code.
-    std::array<double, 3> rgb(int x, int y) const;
+    [[nodiscard]] std::array<double, 3> rgb(int x, int y) const;
     // Returns the scalar luma used by the independent reconstruction kernel.
-    double luminance(int x, int y) const;
+    [[nodiscard]] double luminance(int x, int y) const;
 };
 
 // Returns the quantised 2x RGB reconstruction with directional debanding and opaque alpha.

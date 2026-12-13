@@ -237,9 +237,8 @@ commit.
   that shows it fixed. Regenerated output gets its own commit. Stage only
   your own files when others work in the same tree.
 - **Push and release only when asked.** Local commits are the default.
-  Releases follow [RELEASING.md](../../launcher/docs/RELEASING.md): the
-  version bumped in four files, a `launcher-vX.Y.Z` tag, the CI's draft
-  checked, then published with notes written for players.
+  Releases follow [RELEASING.md](../../launcher/docs/RELEASING.md): a dev
+  release, then Actions, `stable_release`, with the new version.
 - **Before a sync or merge from another project**, run the removal-request
   check ([CONTRIBUTING.md](../../CONTRIBUTING.md#ground-rules)) on what came in.
 

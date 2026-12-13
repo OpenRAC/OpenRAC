@@ -38,6 +38,7 @@ def runs(vmap: dict) -> list[tuple[str, int, int, int, int]]:
 
 
 def write(vmap: dict, about: str) -> str:
+    """The data moves table of a versionmap map, as text."""
     lines = [f"# {about}: how the release moved the primary's data (port/tools/versionmap/data_moves.py",
              "# write, from versionmap's map). An address from a run's first pair to its last moved by its move.",
              "# program\tfirst\tlast\tmove\tpairs"]
@@ -69,6 +70,7 @@ def moved(table: dict[str, list[tuple[int, int, int]]], program: str, address: i
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run the write or check command and return the exit code."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     w = sub.add_parser("write")

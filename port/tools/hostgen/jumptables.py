@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """Name the labels of the computed gotos' tables (hostgen.json "jump_tables"), from a disc image.
 
 Matching C reaches a jump table the compiler would have written for a switch through `goto *table[i]`,
@@ -40,11 +42,14 @@ _ADDR = re.compile(r"([0-9A-Fa-f]{8})$")
 
 
 def level_of(name: str) -> int:
+    """The level a name is in (from its L<NN>_), or -1 for the boot program."""
     m = _LEVEL.search(name)
     return int(m.group(1)) if m else -1
 
 
 def address_of(program, name: str) -> int | None:
+    """The address a name stands for: its own for a level's name, the program's symbol, or the one it
+    spells."""
     m = _ADDR.search(name)
     if _LEVEL.search(name) and m:
         return int(m.group(1), 16)  # a level's own data: where that level's program has it
@@ -214,6 +219,7 @@ def align(addresses: list[int], leads: dict[int, list], labels: list, indices: d
 
 
 def main() -> int:
+    """Name each table's labels from the disc and write them to the game's jump tables file."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--game", type=Path, required=True)
     ap.add_argument("--program", type=Path, required=True, help="hostgen's --program-out")

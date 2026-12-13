@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Private temporal frame state shared by setup and resolve; no frontend includes this file.
+
 #pragma once
 
 #include <chrono>
@@ -23,12 +24,12 @@
 namespace openrac::enhanced {
 // Render-thread state, retaining the previous displayed frame rather than a previous simulation tick.
 struct Fsr3::State {
-    fsr3_detail::MotionBlur blur;
-    float blur_strength = 0;
-    renderer::MotionBlurSettings blur_settings;
-    bool camera_blur = false;
-    bool blur_mode_changed = false;
-    fsr3_detail::SdkContext sdk;       // AMD pipelines and GPU history.
+    fsr3_detail::MotionBlur blur;                // The motion blur pass.
+    float blur_strength = 0;                     // Blur strength of the frame.
+    renderer::MotionBlurSettings blur_settings;  // Blur settings of the frame.
+    bool camera_blur = false;                    // True for cutscene blur.
+    bool blur_mode_changed = false;              // True when the blur mode changed this frame.
+    fsr3_detail::SdkContext sdk;                 // AMD pipelines and GPU history.
     asr_detail::AsrContext asr;        // Arm's pipelines and GPU history, on tile-based GPUs.
     bool use_asr = false;              // Whether asr, not sdk, holds the live history.
     bool asr_refused = false;          // ASR could not start on this device; FSR 3.1 stays.
@@ -36,7 +37,8 @@ struct Fsr3::State {
     // No upscaler: the world is copied to the picture unjittered, for motion blur alone (temporal
     // upscaling off) or on Android when ASR cannot run (FSR 3.1 is never used there).
     bool plain_wanted = false;
-    bool plain = false;
+    bool plain = false;  // True when the plain copy is in use.
+    // Returns true when ASR may run on this device.
     [[nodiscard]] bool asr_possible() const;
     renderer::FrameBuffer world;        // Render-resolution colour and sampleable opaque depth.
     fsr3_detail::FrameTarget motion;    // RGBA16F: pixel velocity XY and reactive coverage Z.
@@ -78,6 +80,12 @@ struct Fsr3::State {
 
     // Builds renderer-owned helper shaders lazily, before recording any temporal frame.
     [[nodiscard]] bool build_shaders(std::string& error);
+    // Makes the render-resolution targets at `size`; the history is no longer valid. False with
+    // `error` set when one cannot be made.
+    [[nodiscard]] bool resize_world(std::array<int, 2> size, std::string& error);
+    // Takes the next jitter sample of a `render_width` frame upscaled to `display_width`, or none
+    // without an upscaler.
+    void next_jitter(int render_width, int display_width);
     // Allocates render intermediates and SDK histories only when dimensions change.
     [[nodiscard]] bool configure(
         renderer::FrameBuffer& output, std::array<int, 2> size, std::string& error
@@ -116,6 +124,7 @@ struct Fsr3::State {
     void apply_blur(
         const renderer::RenderTarget& target, const renderer::Vec3& delta, unsigned blur_output
     );
+    // Writes the world depth back into the display target after upscaling.
     void restore_world_depth(const renderer::RenderTarget& target, unsigned world_depth);
 };
 }  // namespace openrac::enhanced

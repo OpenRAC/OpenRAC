@@ -31,6 +31,9 @@ set(CMAKE_C_EXTENSIONS ON) # the guest contract uses GNU statement expressions a
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+# No C++ modules here. Without this, C++20 targets (SDL's too) are scanned by a clang-scan-deps
+# that may be another clang than the compiler (Windows' system LLVM), which fails.
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # Programs find the shared libraries built here (libopenrac-shaders) by a path relative to
 # themselves, so a copied build folder (an installer's copy) still finds them.
@@ -81,6 +84,7 @@ option(OPENRAC_PORT_GAMES "Build the games from their decompilations (needs Clan
 option(OPENRAC_PORT_GAMES_IN_ALL "Build the games' programs with the default target, not only when named" ON)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+include(BuildMemory)
 if("$ENV{OPENRAC_CI_DEPENDENCY_SOURCES}" STREQUAL "1")
   include(CiDependencySources)
 endif()
@@ -100,9 +104,7 @@ endif()
 
 enable_testing()
 
-add_executable(rac1_hud_panels_test tests/rac1_hud_panels_test.c)
-target_include_directories(rac1_hud_panels_test PRIVATE tests/hud_panels_stub)
-add_test(NAME rac1_hud_panels COMMAND rac1_hud_panels_test)
+openrac_add_c_test(rac1_hud_panels INCLUDES tests/hud_panels_stub)
 
 # ---- common: the log, crash reports, JSON, PS2 float arithmetic, helpers; no dependencies ----
 # OpenRAC's version and the checkout's commit (common/build_info.h), written at every build and
@@ -150,6 +152,12 @@ if(OPENRAC_GPU_MARKERS)
 endif()
 if(UNIX AND NOT APPLE)
   target_link_libraries(openrac_common PUBLIC ${CMAKE_DL_LIBS})  # dladdr, for the crash report
+  # timer_create (common/sampler.cpp) lives in librt before glibc 2.34.
+  include(CheckLibraryExists)
+  check_library_exists(rt timer_create "" OPENRAC_HAVE_LIBRT)
+  if(OPENRAC_HAVE_LIBRT)
+    target_link_libraries(openrac_common PUBLIC rt)
+  endif()
 endif()
 if(ANDROID)
   target_link_libraries(openrac_common PUBLIC openrac_android_compat)  # backtrace below API 33
@@ -160,6 +168,14 @@ openrac_add_test(mod_play_queries INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/i
 # The built-in editor runtime's sums (game/rac1/editor_runtime): cutscene timeline and behaviour presets.
 openrac_add_test(editor_runtime_timeline INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}/game/rac1/editor_runtime")
 openrac_add_test(editor_runtime_presets INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}/game/rac1/editor_runtime")
+# The built-in editor runtime's cutscene player and behaviours, loaded against a host table of the
+# test's own (pins their calls for the refactor).
+openrac_add_test(editor_runtime_cutscenes
+                 SOURCES tests/editor_runtime_cutscenes_test.cpp game/rac1/editor_runtime/cutscenes.cpp
+                         game/rac1/editor_runtime/behaviours.cpp
+                         game/rac1/editor_runtime/editor_runtime.cpp
+                 INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}/game/rac1/editor_runtime"
+                          "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/include")
 openrac_add_test(log LIBS openrac_common)
 if(WIN32 AND CMAKE_BUILD_TYPE MATCHES "^(Debug|RelWithDebInfo)$")
   openrac_add_test(crash_symbols LIBS openrac_common)
@@ -325,6 +341,20 @@ openrac_add_test(cdvd_mount
 openrac_add_test(custom_map
   SOURCES tests/custom_map_test.cpp game/common/program/custom_map.cpp
   INCLUDES game/common LIBS openrac_common)
+# Each field of a map record: its limits and the message a refusal gives.
+openrac_add_test(custom_map_fields
+  SOURCES tests/custom_map_fields_test.cpp game/common/program/custom_map.cpp
+  INCLUDES . game/common LIBS openrac_common)
+# --control's commands and answers (game/common/program/control.h), against a fake game.
+openrac_add_test(control_protocol
+  SOURCES tests/control_protocol_test.cpp tests/control_protocol_stubs/game.c
+          game/common/program/control.cpp
+  INCLUDES . game/common game/common/include runtime/include)
+# The game program's command line (game/common/program/options.h).
+openrac_add_test(program_options
+  SOURCES tests/program_options_test.cpp tests/program_options_stubs/game.c
+          game/common/program/options.cpp game/common/program/custom_map.cpp
+  INCLUDES . game/common game/common/include runtime/include LIBS openrac_common)
 # The 2D layer's sharper cells (renderer/textures/sharp_cells.h), a library of their own: the
 # renderer draws from them, and the built-ins and the mods' interface (openrac_api.sharp_cells) set
 # them, in builds without a window too.
@@ -378,17 +408,14 @@ openrac_add_test(button_labels LIBS openrac_mods)
 # When the mods' pages of the game's menus take the pad (mod_ui.h): only while the title stays.
 openrac_add_test(mod_ui_menus INCLUDES game/common)
 # The shared progress of rac1 (game/rac1/host/shared.c) on an array in place of game memory.
-add_executable(rac1_shared_test tests/rac1_shared_test.c)
-target_include_directories(rac1_shared_test PRIVATE tests/rac1_shared_stub)
-add_test(NAME rac1_shared COMMAND rac1_shared_test)
+openrac_add_c_test(rac1_shared INCLUDES tests/rac1_shared_stub)
 
 # A mod built as a mod is (a shared library against the SDK's header alone), loaded by the real
 # loader with hook points of the test's own; test-old is built for interface 1.5, as a mod made
 # before the snapshot calls is.
-add_executable(mod_loader_test tests/mod_loader_test.cpp)
-target_link_libraries(mod_loader_test PRIVATE openrac_mods openrac_sharp_cells
-                      openrac_overlay_images)
+openrac_add_test(mod_loader LIBS openrac_mods openrac_sharp_cells openrac_overlay_images)
 foreach(which a b old current)
+  # No openrac_warnings yet: -Wextra warns on the C's {sizeof x} initialisers.
   add_library(mod_loader_test_${which} MODULE tests/mod_loader_test_mod.c)
   target_include_directories(mod_loader_test_${which} PRIVATE "${PROJECT_SOURCE_DIR}/../sdk/include")
   target_compile_definitions(mod_loader_test_${which} PRIVATE "TEST_MOD_ID=\"test-${which}\"")
@@ -403,18 +430,13 @@ foreach(which a b old current)
     "OPENRAC_TEST_MOD_${upper}=\"$<TARGET_FILE:mod_loader_test_${which}>\"")
   add_dependencies(mod_loader_test mod_loader_test_${which})
 endforeach()
-openrac_warnings(mod_loader_test)
-add_test(NAME mod_loader COMMAND mod_loader_test)
 set_tests_properties(mod_loader PROPERTIES ENVIRONMENT "OPENRAC_IDENTITY_KEY=0123456789abcdef0123456789abcdef")
 
 # Script mods (docs/port/MODS.md, section 11): the real loader and Luau with a game of the test's own,
 # its binding generated from tests/script_binding_test.json, beside the native test mod.
-add_executable(mod_scripts_test tests/mod_scripts_test.cpp tests/script_binding_test.c)
-target_link_libraries(mod_scripts_test PRIVATE openrac_mods)
-target_compile_definitions(mod_scripts_test PRIVATE "OPENRAC_TEST_MOD_A=\"$<TARGET_FILE:mod_loader_test_a>\"")
+openrac_add_test(mod_scripts SOURCES tests/mod_scripts_test.cpp tests/script_binding_test.c
+  DEFINITIONS "OPENRAC_TEST_MOD_A=\"$<TARGET_FILE:mod_loader_test_a>\"" LIBS openrac_mods)
 add_dependencies(mod_scripts_test mod_loader_test_a)
-openrac_warnings(mod_scripts_test)
-add_test(NAME mod_scripts COMMAND mod_scripts_test)
 
 # The script runtime's C entry point stops an exception at the C boundary (common/c_boundary.h): a
 # script mod on a hook point of the test's own whose call throws, reported to the log.
@@ -422,6 +444,11 @@ openrac_add_test(mod_boundary LIBS openrac_mods)
 openrac_add_test(mod_visuals LIBS openrac_mods)
 # A mod's material on one moby (interface 1.23): the call, the renderer's list and when it ends.
 openrac_add_test(mod_material LIBS openrac_mods)
+# The mods' interface functions the conventions pass splits (mod_api/internal.h), pinned before it.
+openrac_add_test(mod_api INCLUDES game/common LIBS openrac_mods)
+# The mods' play state (mod_play.h): figures, reset_play, drop_figures and play_update, pinned
+# before the conventions pass splits them.
+openrac_add_test(mod_play INCLUDES game/common LIBS openrac_mods)
 # The 2D layer's sharper cells of several owners (renderer/textures/sharp_cells.h): the built-ins'
 # and each mod's pages kept apart and drawn together.
 openrac_add_test(sharp_cells LIBS openrac_sharp_cells)
@@ -443,6 +470,12 @@ openrac_add_c_test(rac4_io
   SOURCES tests/rac4_io_test.c game/rac4-ntsc/host/pad.c game/rac4-ntsc/host/sound.c
           game/common/lib/pad.c
   INCLUDES runtime/include game/common/include)
+# Deadlocked's DMA sends, program break, startup and VU0 sine, pinned before their refactor.
+openrac_add_c_test(rac4_host NO_FP_CONTRACT MATH
+  SOURCES tests/rac4_host_test.c game/rac4-ntsc/host/dma.c game/rac4-ntsc/host/entry.c
+          game/rac4-ntsc/host/heap.c game/rac4-ntsc/host/trig.c game/common/lib/vu0_sine.c
+  INCLUDES . runtime/include game/common/include
+  LIBS openrac_ps2float)
 openrac_add_c_test(graph_dma INCLUDES runtime/include game/common/include)
 # Program-table selection at the real rac3 loader boundary, using synthetic records.
 openrac_add_test(rac3_program
@@ -528,7 +561,7 @@ endif()
 target_link_libraries(openrac_lighting PRIVATE openrac_common)
 openrac_warnings(openrac_lighting)
 openrac_add_test(environment SOURCES enhanced/tests/environment_test.cpp LIBS openrac_lighting)
-foreach(name IN ITEMS probes probe_atlas probe_regions probe_decode)
+foreach(name IN ITEMS probes probe_atlas probe_regions probe_decode pin)
   openrac_add_test(lighting_${name} SOURCES enhanced/tests/lighting/${name}.cpp
                                     LIBS openrac_lighting)
   set_tests_properties(lighting_${name} PROPERTIES SKIP_RETURN_CODE 77)
@@ -635,13 +668,17 @@ openrac_add_c_test(rac2_save INCLUDES game/rac2/host
 # Up Your Arsenal's saves as the play calls read them, on a slot the game wrote.
 openrac_add_c_test(rac3_save INCLUDES game/rac3-pal/host
   DEFINITIONS "RAC3_SAVE_FIXTURE=\"${PROJECT_SOURCE_DIR}/../launcher/core/tests/fixtures/rac3/save-empty.bin\"")
+# Up Your Arsenal's online lines in the port's log: whole lines, warnings apart, the long ones in
+# pieces.
+openrac_add_c_test(rac3_mp_log SOURCES tests/rac3_mp_log_test.c game/rac3-pal/host/mp_log.c
+  INCLUDES game/common/include runtime/include game/rac3-pal/host)
 # Up Your Arsenal's multiplayer images as each copy of SendImage hands them over, let go with the
 # executable, and its 2D screen from the frame block a split-screen view does not move.
 openrac_add_c_test(rac3_mp_images NO_STRICT_ALIASING
   INCLUDES game/common/include runtime/include game/rac3-pal/host)
 # Up Your Arsenal's alpha-fail masks through the levels' host C (render.c, textures.c,
 # effect_state.c) on a synthetic level: native, or the older call when OPENRAC_UI_SKIP names
-# rac3_effect_masks.
+# rac3_effect_masks. Also the mobys MobyProc's world pass finds hidden.
 openrac_add_c_test(rac3_effect_masks NO_STRICT_ALIASING MATH
   SOURCES tests/rac3_effect_masks_test.c game/rac3-pal/host/render.c game/rac3-pal/host/textures.c
           game/rac3-pal/host/effect_state.c

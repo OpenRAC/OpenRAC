@@ -49,11 +49,14 @@ inline constexpr std::array kFocusedEquivalence{
 
 // Returns the CTest owner, or empty when the generic scene retains the comparison.
 inline std::string_view focused_equivalence_test(renderer::render_opt::Opt opt) {
+    // Look the optimisation up in the table of owners.
     for (const auto& [entry, owner] : kFocusedEquivalence) {
+        // This optimisation's own fixture owns the comparison.
         if (entry == opt) {
             return owner;
         }
     }
+
     return {};
 }
 

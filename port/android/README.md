@@ -32,9 +32,9 @@ python3 tools/build_android.py --release     # an unsigned release APK, to sign 
 
 The APK lands in
 `launcher/src-tauri/gen/android/app/build/outputs/apk/universal/debug/`. CI
-builds the same debug APK beside the desktop installers (`launcher.yml`,
-artifact `openrac-launcher-android`); a `launcher-v*` tag adds it to the draft
-release.
+builds the same debug APK beside the desktop installers
+(`.crow/dev-build-android.yaml`); a stable release adds it to the release
+(`launcher/docs/RELEASING.md`).
 
 The port alone:
 

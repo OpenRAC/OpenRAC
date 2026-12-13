@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Production Forward+ table, attenuation, spot cones and GGX in the private object view.
+
 #include "enhanced/viewer/object_preview_lighting.h"
 
 #include "enhanced/viewer/object_preview_shader_source.h"
@@ -11,6 +13,7 @@ namespace openrac::enhanced {
 Result<void> ObjectPreviewLighting::set_lights(std::span<const LocalLight> lights) {
     auto result = m_lights.set_lights(lights);
 
+    // The count changes only when the lights were taken.
     if (result) {
         m_count = lights.size();
     }

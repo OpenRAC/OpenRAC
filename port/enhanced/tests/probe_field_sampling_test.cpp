@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Analytic directional fields verify serial/parallel receiver evidence, rounding and shared ownership.
+
 #include <array>
 #include <cfenv>
 #include <cstdio>
@@ -29,6 +30,7 @@ std::vector<ProbeVolume> fields() {
     // Two grids exercise both coarse-only and blended receiver positions.
     for (unsigned index = 0; index < 2; ++index) {
         openrac::lighting::ProbeGrid grid;
+
         grid.origin = index == 0 ? Float3{-8, -8, -8} : Float3{-2, -2, -2};
         grid.spacing = index == 0 ? Float3{16, 16, 16} : Float3{2, 2, 2};
         grid.dimensions =
@@ -43,6 +45,7 @@ std::vector<ProbeVolume> fields() {
         // Binary fractions vary spatially and directionally without authored data.
         for (std::size_t texel = 0; texel < volume.irradiance.size(); ++texel) {
             const float value = static_cast<float>(texel % 17) / 16;
+
             volume.irradiance[texel] = {value, 0.25f + value / 2, 1 - value / 4};
             volume.distance_moments[texel] =
                 {grid.max_distance, grid.max_distance * grid.max_distance};
@@ -59,6 +62,7 @@ std::vector<ProbeDensityReceiver> receivers() {
     std::vector<ProbeDensityReceiver> values;
     // More than 512 receivers exercise multiple claim and comparison chunk boundaries.
     constexpr unsigned kReceiverCount = 1057;
+
     values.reserve(kReceiverCount);
 
     // Receiver positions exercise multiple chunks and repeated coarse/local boundary crossings.
@@ -67,6 +71,7 @@ std::vector<ProbeDensityReceiver> receivers() {
         const float y = static_cast<float>((index / 17) % 9) * 0.5f - 2;
         // Periodic distant receivers exercise explicit unsupported samples.
         const float z = index % 31 == 0 ? 64.f : .125f;
+
         values.push_back({{x, y, z}, {0, 0, 1}});
     }
 
@@ -106,6 +111,7 @@ void test_rounding_and_worker_budgets() {
     for (const int mode : {FE_TONEAREST, FE_TOWARDZERO, FE_DOWNWARD, FE_TONEAREST}) {
         CHECK(std::fesetround(mode) == 0);
         std::vector<ProbeFieldSamples> expected(points.size());
+
         CHECK(openrac::lighting::sample_probe_field({field, points, expected}));
         CHECK(!expected.front().front().supported);
         CHECK(expected[1].front().supported);
@@ -113,6 +119,7 @@ void test_rounding_and_worker_budgets() {
         // Every requested worker budget must reproduce the same serial sample evidence.
         for (const unsigned threads : {1u, 2u, 4u}) {
             std::vector<ProbeFieldSamples> actual(points.size());
+
             const auto result =
                 openrac::lighting::sample_probe_field({field, points, actual}, {threads, &pool});
             // Keep CHECK's internal branches outside this already nested worker-budget loop.
@@ -134,6 +141,7 @@ void test_concurrent_controllers() {
     const openrac::lighting::bake_detail::CaptureGi field(volumes);
     const auto points = receivers();
     std::vector<ProbeFieldSamples> expected(points.size());
+
     CHECK(openrac::lighting::sample_probe_field({field, points, expected}));
 
     // Both single-thread and parallel pools must support concurrent controllers.
@@ -143,6 +151,7 @@ void test_concurrent_controllers() {
         std::vector<ProbeFieldSamples> second(points.size());
         bool first_ok = false;
         bool second_ok = false;
+
         {
             // Both controllers join before their borrowed field and output buffers leave scope.
             openrac::JoiningThread first_controller([&] {
@@ -168,6 +177,7 @@ void test_buffer_validation() {
     const auto points = receivers();
     std::vector<ProbeFieldSamples> output(points.size() - 1);
     openrac::lighting::BakeThreadPool pool(2);
+
     CHECK(!openrac::lighting::sample_probe_field({field, points, output}, {2, &pool}));
     CHECK(openrac::lighting::sample_probe_field({field, {}, {}}, {2, &pool}));
 }

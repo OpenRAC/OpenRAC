@@ -6,6 +6,11 @@ uses original lighting. Embree is needed only for offline baking.
 
 Start with the [lighting guide](lighting/README.md) for builds, bakes and controls.
 
+It is not the original renderer ([port/renderer](../renderer/README.md)) or the level renderer
+([port/scene](../scene/README.md)): they call it through their hooks, and draw without it.
+
+## Interface
+
 | Directory | Contents |
 | --- | --- |
 | `lighting/` | Probe data, sampling, emission and transport |
@@ -15,6 +20,141 @@ Start with the [lighting guide](lighting/README.md) for builds, bakes and contro
 | `game/` | Authored brightness tracking |
 | `tools/baker/` | Offline baker and bake tools |
 | `tests/`, `docs/` | Tests and feature documentation |
+
+### renderer/
+
+- `renderer/agx.h`: Optional SDR tone mapping with unchanged compute and raster curve evaluation.
+- `renderer/atmosphere.h`: The enhanced atmosphere: its session settings, its GPU pass, and the
+  effect material that adds it to liquids and particles.
+- `renderer/bloom.h`: Subtle multi-resolution bloom for the enhanced renderer.
+- `renderer/compute_graph.h`: Synchronous enhanced compute passes with explicit outputs and
+  reflected, descriptor-matched input reads.
+- `renderer/foliage.h`: Reviewed thin-leaf materials, identified by original decoded texture
+  content.
+- `renderer/fur.h`: Verified fur coverage, directional surface detail and lighting.
+- `renderer/gtao.h`: Ground-truth ambient occlusion, the enhanced ambient occlusion pass.
+- `renderer/gtao_depth.h`: Optional min/max depth hierarchy for GTAO; each level occupies a disjoint
+  storage-buffer range.
+- `renderer/local_lights.h`: Authored unshadowed lights and render-thread Forward+ resources.
+- `renderer/material_runtime.h`: Cached GPU material responses and sparse authoring edits for one
+  enhanced scene.
+- `renderer/reflection_material.h`: Reflection material settings: the kinds of reflective surface,
+  their tuning, and which object classes use them.
+- `renderer/shader_recipe_sources.h`: Enhanced postprocessing and water source assembly shared by
+  renderers and build recipes.
+- `renderer/texture_upscale.h`: Own cached colour textures independently of the original texture
+  pool.
+- `renderer/water.h`: The enhanced water: the ocean's optical settings, the debug settings, and the
+  factory for the water material.
+- `renderer/water_float.h`: Persistent GPU rigid water attachments, with valid fallback descriptors
+  on dry levels.
+- `renderer/water_graph.h`: Synchronous water graph phases, preserving shader kernels and the
+  reference dispatch order.
+- `renderer/water_impulse_contact.h`: The coarse test of whether an object touches the water, used
+  to start impulse waves.
+- `renderer/water_internal.h`: Private water material state shared by asset loading, GPU resources
+  and simulation.
+- `renderer/water_mesh.h`: Water strip geometry and its live coarse attributes.
+- `renderer/water_window.h`: Tests for the water simulation's window: whether it moved, and whether
+  it can be seen.
+- `renderer/wetness.h`: The wet coat on the hero after water: its session settings and the GPU state
+  that tracks it.
+
+### viewer/
+
+- `viewer/area_light_overlay.h`: Exact baked ceiling rectangles and their emitting directions, drawn
+  as diagnostic wireframes.
+- `viewer/debug_lines.h`: Enhanced diagnostics retain their availability gate while sharing the
+  renderer's line mesh.
+- `viewer/early_lighting.h`: Early lighting: diffuse light and shadow worked out at low resolution
+  before the world draws, then upsampled in the mesh shader.
+- `viewer/environment_lighting.h`: Optional reflection atlas owned by the same scene as the
+  validated GI bake.
+- `viewer/environment_overlay.h`: Geometry for every loaded reflection capture, independent of the
+  active per-pixel blend.
+- `viewer/environment_selection.h`: Picks the reflection captures that can reach each screen tile,
+  on the GPU.
+- `viewer/medial_axis_overlay.h`: A debug overlay of the baker's medial axis report.
+- `viewer/object_preview_lighting.h`: Optional Forward+ shading registered with the general object
+  viewer.
+- `viewer/object_preview_shader_source.h`: Neutral and enhanced object-preview lighting source
+  shared by the viewer and build recipes.
+- `viewer/probe_lighting.h`: The probe lighting of the viewer and the game: the baked probes on the
+  GPU and the GLSL that samples them.
+- `viewer/probe_selection.h`: Picks the probe volumes that can reach each screen tile, on the GPU.
+- `viewer/probe_sphere_culling.h`: Resident diagnostic spheres and GPU-generated visible instances
+  and draw arguments.
+- `viewer/probe_texture_upload.h`: Shared device-format validation before direct uploads of
+  compressed probe assets.
+- `viewer/probe_volume_overlay.h`: Player-containing nominal probe boxes, independent of the
+  camera's lighting selection.
+- `viewer/scene_lighting.h`: The enhanced renderer's lighting of a level, registered with the
+  scene's lighting hook (scene/level_lighting.h): the probe lighting (probe_lighting.h) and the
+  early lighting (early_lighting.h) of one LevelScene, behind the calls the level renderer makes.
+- `viewer/shader_sources.h`: Source composition inputs shared by runtime lighting and the CPU-only
+  shader compiler.
+
+### game/
+
+- `game/scripted_moby_colour.h`: The colours the game's scripts write to mobys (a flash, a lit
+  target), so the enhanced lighting keeps them instead of replacing them with baked light.
+
+### The other directories
+
+Their READMEs list their headers: [lighting/](lighting/README.md), [fsr3/](fsr3/README.md),
+[asr/](asr/README.md), [tools/baker/](tools/baker/README.md) and
+[tools/water/](tools/water/README.md). The sections after Further reading describe each feature.
+
+## Depends on
+
+`enhanced` sits in layer 5 of [port/tools/layering/rules.tsv](../tools/layering/rules.tsv): it may
+include `scene` and the modules below it (`renderer`, `materials`, `assets`, `platform`, `runtime`,
+`common`). Its CMake libraries are `openrac_lighting`, `openrac_probe_scene`,
+`openrac_enhanced_viewer`, `openrac_enhanced_textures`, `openrac_fsr3` and `openrac_asr`, and, for
+the baker, `openrac_probe_bake`, `openrac_interior_inference` and the program
+`openrac-enhanced-baker`. Third-party: Embree 4 (the baker only), LZ4 1.10.0
+(`cmake/BakeLz4.cmake`), Arm's astc-encoder and Compressonator's BC6H encoder
+(`cmake/ProbeCompression.cmake`), AMD's FidelityFX SDK (`cmake/Fsr3.cmake`) and Arm ASR
+(`cmake/ArmAsr.cmake`).
+
+## State and threads
+
+The program that draws owns the enhanced passes. `SceneLighting` is registered with the scene's
+lighting hook and owned by the `LevelScene`; `Gtao` with the renderer's ambient occlusion hook;
+`Fsr3` by the frontend's graphics owner. They run on the render thread. One exception: the probe
+lighting reads a level's bake on a `std::async` thread and uploads it on the render thread when it
+is ready. The baker is its own program with its own worker pool
+([tools/baker/](tools/baker/README.md)).
+
+## Errors
+
+Setup and draw calls return `Result`, or `false` with a message, and log the failure. A level
+without a bake, or with one that does not match it, keeps the original lighting. File decoders
+such as `decode_probes` throw on bad data. The baker logs each level's failure and exits nonzero.
+
+## Configuration
+
+The enhanced graphics settings ([docs/port/SETTINGS.md](../../docs/port/SETTINGS.md)), and the
+`OPENRAC_PROBE_*`, `OPENRAC_SHADOW_*`, `OPENRAC_WATER_*`, `OPENRAC_GPU_BAKE`,
+`OPENRAC_TEMPORAL_UPSCALER` and `OPENRAC_ASR_QUALITY` variables listed in
+[docs/port/DEBUGGING.md](../../docs/port/DEBUGGING.md). CMake options: `OPENRAC_ENHANCED_RENDERING`,
+`OPENRAC_FSR3`, `OPENRAC_ARM_ASR`, `OPENRAC_PROBE_BAKER` and `OPENRAC_BAKE_LZ4`.
+
+## Tests
+
+The programs in `tests/`, one per `*_test.cpp`, each named for what it checks: `probe_*` (probe
+files, compression, sampling and the bake), `environment_*` (reflection placement and files),
+`room_*` and `spatial_*` (placement fields), `interior_*`, `fur*`, `foliage*`, `water_*`, `gtao_*`,
+`atmosphere*`, `bloom*`, `fsr3_*`, `motion_blur` and `asr`. Those ending in `_vulkan` or `_gpu` need
+a Vulkan device. `enhanced_baker_cli` and `enhanced_baker_pipeline` run the baker on synthetic
+levels.
+
+## Further reading
+
+The pages in [docs/](docs/): [probe GI](docs/RAC1_PROBE_GI.md), [sun
+shadows](docs/RAC1_SUN_SHADOW.md), [Ratchet's shadow](docs/RAC1_HERO_SHADOW.md),
+[atmosphere](docs/atmosphere.md), [bloom](docs/bloom.md) and [water](docs/water.md); and
+[docs/port/RAC1_INTERIOR_INFERENCE.md](../../docs/port/RAC1_INTERIOR_INFERENCE.md).
 
 ## Integration
 

@@ -34,20 +34,25 @@ std::span<const ProbeLighting::Sphere> ProbeLighting::sphere_sources() const {
 
 bool ProbeLighting::prepare_gpu_spheres(const renderer::FrameInput& input, float range) {
     const auto sources = sphere_sources();
+
     // The reference remains usable for comparisons and failed compute preparation.
     if (!gpu_spheres || all_volume_bounds || sources.empty()) {
         return false;
     }
 
+    // The GPU culling is tried once; a failure keeps the CPU path.
     if (!m_sphere_gpu_attempted) {
         m_sphere_gpu_attempted = true;
         std::string error;
+
+        // A failed preparation falls back to CPU filtering for the session.
         if (!m_sphere_culling.prepare(m_spheres, error)) {
             log::warn("probe spheres use CPU filtering: {}", error);
             m_sphere_culling.release();
         }
     }
 
+    // Without the culling shader the CPU path draws the spheres.
     if (!m_sphere_culling.shader().id()) {
         return false;
     }
@@ -61,42 +66,27 @@ bool ProbeLighting::prepare_gpu_spheres(const renderer::FrameInput& input, float
         m_selection.active(),
         static_cast<unsigned>(sources.size())
     );
+
     return true;
 }
 
-bool ProbeLighting::draw_gpu_spheres(renderer::RenderState& state) const {
 #if defined(OPENRAC_VULKAN)
+namespace {
+// Adds the colour and depth of `framebuffer` to the sphere draw `pass`: colour drawn over, depth
+// tested. Throws when they cannot be imported.
+void add_target(vkgl::GraphExecution& execution, auto& pass, unsigned framebuffer) {
     namespace graph = renderer::graph;
-    vkgl::GraphExecution execution;
-    auto pass = execution.make_pass("probe sphere draw");
-    const auto inputs = execution.capture_graphics_reads(pass);
-    if (!inputs) {
-        throw std::runtime_error(inputs.error().message);
-    }
-    const std::array buffers{
-        execution.read_buffer(
-            "probe sphere vertices", m_sphere_culling.output(), graph::Stage::VertexInput
-        ),
-        execution.read_buffer("probe sphere indices", m_sphere_indices, graph::Stage::VertexInput),
-        execution.read_buffer(
-            "probe sphere arguments", m_sphere_culling.arguments(), graph::Stage::DrawIndirect
-        ),
-    };
-    for (const auto& buffer : buffers) {
-        if (!buffer) {
-            throw std::runtime_error(buffer.error().message);
-        }
-        pass.buffers.push_back(*buffer);
-    }
-    const auto colour = execution.import_attachment(
-        "probe sphere colour", state.target.framebuffer, graph::Aspect::Colour
-    );
-    const auto depth = execution.import_attachment(
-        "probe sphere depth", state.target.framebuffer, graph::Aspect::Depth
-    );
+
+    const auto colour =
+        execution.import_attachment("probe sphere colour", framebuffer, graph::Aspect::Colour);
+    const auto depth =
+        execution.import_attachment("probe sphere depth", framebuffer, graph::Aspect::Depth);
+
+    // The attachments must import.
     if (!colour || !depth) {
         throw std::runtime_error("cannot import probe sphere draw attachments");
     }
+
     pass.images.push_back(
         {*colour,
          {graph::Aspect::Colour},
@@ -109,14 +99,55 @@ bool ProbeLighting::draw_gpu_spheres(renderer::RenderState& state) const {
          {graph::Stage::DepthTests, graph::Access::Read, graph::Layout::DepthAttachment},
          graph::Load::Preserve}
     );
+}
+}  // namespace
+#endif
+
+bool ProbeLighting::draw_gpu_spheres(renderer::RenderState& state) const {
+#if defined(OPENRAC_VULKAN)
+    namespace graph = renderer::graph;
+    vkgl::GraphExecution execution;
+    auto pass = execution.make_pass("probe sphere draw");
+    const auto inputs = execution.capture_graphics_reads(pass);
+
+    // The draw cannot run without its inputs.
+    if (!inputs) {
+        throw std::runtime_error(inputs.error().message);
+    }
+
+    const std::array buffers{
+        execution.read_buffer(
+            "probe sphere vertices", m_sphere_culling.output(), graph::Stage::VertexInput
+        ),
+        execution.read_buffer("probe sphere indices", m_sphere_indices, graph::Stage::VertexInput),
+        execution.read_buffer(
+            "probe sphere arguments", m_sphere_culling.arguments(), graph::Stage::DrawIndirect
+        ),
+    };
+
+    // Every buffer must import.
+    for (const auto& buffer : buffers) {
+        // A failed import ends the draw.
+        if (!buffer) {
+            throw std::runtime_error(buffer.error().message);
+        }
+
+        pass.buffers.push_back(*buffer);
+    }
+
+    add_target(execution, pass, state.target.framebuffer);
     execution.add_pass(std::move(pass));
     bool drawn = false;
+
     const auto result = execution.run([&](unsigned) {
         drawn = vkgl::draw_indexed_indirect(m_sphere_culling.arguments(), kProbeSphereVertices);
     });
+
+    // A failed graph run is an error.
     if (!result) {
         throw std::runtime_error(result.error().message);
     }
+
     return drawn;
 #else
     (void)state;
@@ -127,6 +158,7 @@ bool ProbeLighting::draw_gpu_spheres(renderer::RenderState& state) const {
 void ProbeLighting::prepare_cpu_spheres(const renderer::FrameInput& input, float range) {
     m_visible_spheres.clear();
 
+    // Keep the spheres in range of the camera, with their region's fade.
     for (auto sphere : sphere_sources()) {
         // CPU-selected dense regions retain their temporal fade.
         if (!all_volume_bounds && sphere.region >= 0 && !m_selection.active()) {
@@ -136,6 +168,7 @@ void ProbeLighting::prepare_cpu_spheres(const renderer::FrameInput& input, float
                 }
             );
 
+            // A region not selected this frame is not shown.
             if (selected == m_selector.slots.end()) {
                 continue;
             }
@@ -143,17 +176,21 @@ void ProbeLighting::prepare_cpu_spheres(const renderer::FrameInput& input, float
             sphere.opacity = selected->weight;
         }
 
+        // Showing every volume shows every sphere at full strength.
         if (all_volume_bounds) {
             sphere.opacity = 1;
         }
 
         float squared = 0;
 
+        // Squared distance from the camera.
         for (unsigned axis = 0; axis < 3; ++axis) {
             const float delta = sphere.position_radius[axis] - input.camera.position[axis];
+
             squared += delta * delta;
         }
 
+        // Only spheres within range are drawn.
         if (squared <= range * range) {
             m_visible_spheres.push_back(sphere);
         }

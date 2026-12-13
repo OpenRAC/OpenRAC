@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// A bucket renderer for tests that reads back the world prepass's attachments.
+
 #pragma once
 
 #include <utility>
@@ -15,6 +18,7 @@ namespace openrac::test {
 // Observe the real prepass without changing its geometry, then read its completed attachments.
 class PrepassCapture final : public renderer::BucketRenderer {
 public:
+    // Makes the capture in the particle bucket.
     PrepassCapture() : BucketRenderer("prepass comparison", renderer::Bucket::Particles) {}
 
     bool init(renderer::RenderState&, std::string& error) override {
@@ -43,14 +47,19 @@ result=v;})",
 
     // The before-particles hook runs outside the world pass and before depth is discarded.
     void capture(const renderer::RenderTarget& target) {
+        // Resize the output to the target.
         if (m_output.width() != target.width || m_output.height() != target.height) {
             std::string error;
+
             CHECK(m_output.create(target.width, target.height, error));
         }
+
         const auto read = [&](unsigned texture, bool depth) {
+            // Without a texture there is nothing to read.
             if (!texture) {
                 return std::vector<std::uint8_t>{};
             }
+
             gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, m_output.id());
             gl::glViewport(0, 0, target.width, target.height);
             gl::glDisable(gl::GL_DEPTH_TEST);
@@ -82,11 +91,13 @@ result=v;})",
         m_vao = 0;
     }
 
+    // Read-back normals and depths.
     std::vector<std::uint8_t> normals, depths;
 
 private:
-    renderer::FrameBuffer m_output;
-    renderer::Shader m_shader;
+    renderer::FrameBuffer m_output;  // Copy target.
+    renderer::Shader m_shader;       // Copy shader.
+    // Vertex array, and the captured normal and depth textures.
     unsigned m_vao = 0, m_normal = 0, m_depth = 0;
 };
 }  // namespace openrac::test

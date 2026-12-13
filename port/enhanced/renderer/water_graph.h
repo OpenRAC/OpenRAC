@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Synchronous water graph phases, preserving shader kernels and the reference dispatch order.
+
 #pragma once
 
 #include <cstdint>

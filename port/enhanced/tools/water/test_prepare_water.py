@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """Automatic water preparation uses small synthetic overlay tables, never captured assets."""
 import json
 from pathlib import Path

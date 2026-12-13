@@ -23,8 +23,8 @@ inline constexpr std::uint8_t kEveryView = 0xFF;
 // The views (bit n: view n) whose camera's test a moby passes, and the strongest fade of those;
 // no view and no fade when none draws it.
 struct ViewFade {
-    std::uint8_t views = 0;
-    std::optional<std::uint8_t> fade;
+    std::uint8_t views = 0;            // The views that draw the moby, bit n for view n.
+    std::optional<std::uint8_t> fade;  // The strongest fade of those views, or none.
 };
 
 // `fade_in(n)`: the test from the camera of view n (none: undrawn there), for each view of `tested`
@@ -32,19 +32,29 @@ struct ViewFade {
 template <class FadeIn>
 ViewFade fade_in_views(std::uint8_t tested, FadeIn&& fade_in) {
     ViewFade drawn;
+
+    // One bit of the byte for each of the 8 views it can name.
     for (std::uint32_t n = 0; n < 8; ++n) {
+        // A view that does not test this moby has nothing to say.
         if (((tested >> n) & 1u) == 0) {
             continue;
         }
+
         const std::optional<std::uint8_t> fade = fade_in(n);
+
+        // The moby fails this view's distance test, so the view does not draw it.
         if (!fade) {
             continue;
         }
+
         drawn.views = static_cast<std::uint8_t>(drawn.views | (1u << n));
+
+        // The strongest fade of the views that draw it wins.
         if (!drawn.fade || *fade > *drawn.fade) {
             drawn.fade = fade;
         }
     }
+
     return drawn;
 }
 
@@ -55,13 +65,20 @@ std::vector<T> drawn_in_view(
     const std::vector<T>& items, std::span<const std::uint8_t> views, std::uint32_t view
 ) {
     std::vector<T> drawn;
+
     drawn.reserve(items.size());
+
+    // Each item, in order, against its entry if it has one.
     for (std::size_t i = 0; i < items.size(); ++i) {
+        // An item with an entry is kept only when its byte has this view's bit; a view past the
+        // byte's 8 bits draws none of them.
         if (i < views.size() && (view >= 8 || ((views[i] >> view) & 1u) == 0)) {
             continue;
         }
+
         drawn.push_back(items[i]);
     }
+
     return drawn;
 }
 

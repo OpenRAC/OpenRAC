@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Emission catalog validation and bounded PNG matching for emission_prepare.h.
+
 #include "enhanced/tools/baker/sources/emission_catalog.h"
 
 #include <algorithm>
@@ -19,6 +20,7 @@ namespace openrac::lighting {
 namespace {
 // Rejects malformed catalog controls before any generated profile can be replaced.
 void validate_setting(const std::string& key, const json::Value& value) {
+    // These two settings must be booleans.
     if (key == "vertex_colour" || key == "average_for_bake") {
         // Numeric booleans would change the original profile's meaning.
         if (value.type() != json::Value::Type::Bool) {
@@ -93,47 +95,73 @@ bake_json::Object definitions(const json::Value& catalog) {
 // Projects resolved material fields into the legacy generated-emission sidecar without a second material resolver.
 json::Value emission_projection(const materials::Properties& properties) {
     materials::Catalog projected;
+
     projected.presets["value"] = properties;
     const auto text = materials::catalog_text(projected);
+
+    // A projection that cannot be written is an error.
     if (!text) {
         throw std::runtime_error(text.error().message);
     }
+
     json::Value document;
     std::string error;
+
+    // And one that does not parse.
     if (!json::parse(*text, document, error)) {
         throw std::runtime_error(error);
     }
+
     auto result = document["presets"]["value"]["emission"].members();
+
+    // Drop the bake-only emission keys.
     for (const auto* key : {"bake_mode", "bake_mesh_rgb", "bake_use_cutout"}) {
         result.erase(key);
     }
+
     const auto& diffuse = document["presets"]["value"]["surface"]["diffuse_scale"];
+
+    // Keep the diffuse scale when set.
     if (!diffuse.is_null()) {
         result["diffuse_scale"] = diffuse;
     }
+
     return bake_json::object_value(result);
 }
 
 // Keeps old exports readable while current tracked sources use the shared material catalog.
 bake_json::Object material_definitions(const std::filesystem::path& path) {
     const auto catalog = materials::read_catalog(path);
+
+    // The catalog must read.
     if (!catalog) {
         throw std::runtime_error(catalog.error().message);
     }
+
     bake_json::Object result;
+
+    // Resolve each rule that matches a texture hash.
     for (const auto& [id, rule] : catalog->rules) {
+        // Rules without a hash are skipped.
         if (rule.match.texture_file_hash.empty()) {
             continue;
         }
+
         materials::Identity identity;
+
         identity.texture_file_hash = rule.match.texture_file_hash;
         const auto resolved = materials::resolve(*catalog, identity);
+
+        // The rule must resolve.
         if (!resolved) {
             throw std::runtime_error(resolved.error().message);
         }
+
         const auto emission = emission_projection(resolved->properties);
+
         result[identity.texture_file_hash] = emission;
     }
+
     return result;
 }
 
@@ -157,6 +185,7 @@ std::vector<std::filesystem::path> textures(const std::filesystem::path& level) 
     }
 
     std::sort(result.begin(), result.end());
+
     return result;
 }
 
@@ -180,6 +209,7 @@ std::vector<std::string> texture_identities(
     }
 
     auto& pool = execution.pool ? *execution.pool : *local;
+
     // Explicit stage limits may reduce, but never exceed, the shared pool's budget.
     const unsigned budget =
         execution.threads ? std::min(execution.threads, pool.size()) : pool.size();
@@ -188,6 +218,7 @@ std::vector<std::string> texture_identities(
 
     // Each worker owns a distinct result slot; run() drains before ordered catalog assembly.
     const auto result = pool.run(tasks, [&] {
+        // Each worker takes the next path.
         for (auto index = next.fetch_add(1); index < paths.size(); index = next.fetch_add(1)) {
             const auto identity = bake_source_identity(paths[index]);
 
@@ -220,6 +251,8 @@ bake_json::Object resolve_emission_catalog(
     const auto unified = catalog.filename() == "emission-materials.json"
                              ? catalog.parent_path() / "material-overrides.json"
                              : catalog;
+
+    // Without either catalog there is nothing to resolve.
     if (!std::filesystem::exists(catalog) && !std::filesystem::exists(unified)) {
         return {};
     }
@@ -250,24 +283,37 @@ bake_json::Object resolve_emission_catalog(
 bake_json::Object resolve_emission_defaults(const std::filesystem::path& path) {
     auto result = bake_json::optional_object(path);
     const auto catalog = materials::read_catalog(path.parent_path() / "material-overrides.json");
+
+    // The catalog must read.
     if (!catalog) {
         throw std::runtime_error(catalog.error().message);
     }
+
+    // Resolve each rule that matches a texture path.
     for (const auto& [id, rule] : catalog->rules) {
+        // Rules without a path are skipped.
         if (rule.match.texture_path.empty()) {
             continue;
         }
+
         materials::Identity identity;
+
         identity.texture_path = rule.match.texture_path;
         const auto resolved = materials::resolve(*catalog, identity);
+
+        // The rule must resolve.
         if (!resolved) {
             throw std::runtime_error(resolved.error().message);
         }
+
         const auto emission = emission_projection(resolved->properties);
+
+        // Only rules with emission are kept.
         if (!emission.members().empty()) {
             result[identity.texture_path] = emission;
         }
     }
+
     return result;
 }
 

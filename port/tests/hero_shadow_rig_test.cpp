@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Synthetic game callbacks check shared shadow selection without a renderer or guest memory.
+// The expected values are the addresses and counts the test's own callback gives.
 
 #include "game/common/frontend/hero_shadows.h"
 #include "tests/check.h"
@@ -22,18 +23,21 @@ unsigned controlled_body(gaddr* addresses, unsigned capacity) {
 
     addresses[0] = kControlled;
     addresses[1] = kAttachment;
+
     return 2;
 }
 
 // Original volumes select the same controlled body as enhanced maps, without claiming attachments.
 void test_both_shadow_paths_select_the_controlled_body() {
     openrac_front_end game{};
+
     game.levels = 1;
     game.hero_shadow_casters = controlled_body;
 
     // Each path must work independently; enabling both must not change ownership.
     for (unsigned paths = 1; paths <= 3; ++paths) {
         const auto rig = openrac::frontend::read_hero_shadow_rig(&game, 0, paths & 1, paths & 2);
+
         CHECK(rig.count == 2);
         CHECK(rig.anchors(kControlled, false));
         CHECK(!rig.anchors(kInactive, true));
@@ -47,6 +51,7 @@ void test_both_shadow_paths_select_the_controlled_body() {
 // Missing callbacks and invalid level states preserve the old fallback without reading ownership.
 void test_unavailable_rigs_keep_the_fallback() {
     openrac_front_end game{};
+
     game.levels = 1;
     game.hero_shadow_casters = controlled_body;
     CHECK(openrac::frontend::read_hero_shadow_rig(&game, 0, false, false).count == 0);
@@ -55,6 +60,7 @@ void test_unavailable_rigs_keep_the_fallback() {
     CHECK(openrac::frontend::read_hero_shadow_rig(nullptr, 0, true, true).count == 0);
     game.hero_shadow_casters = nullptr;
     const auto rig = openrac::frontend::read_hero_shadow_rig(&game, 0, true, true);
+
     CHECK(rig.count == 0);
     CHECK(rig.anchors(kInactive, true));
     CHECK(!rig.anchors(kControlled, false));

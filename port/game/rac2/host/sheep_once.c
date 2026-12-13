@@ -25,18 +25,23 @@
 #include "openrac/game_host.h"
 #include "rac2.h"
 
+/* Makes the sheep (the game's sheep_spawn_from_object); called for a target not turned yet. */
 gaddr func_L00_00403730__game(gaddr self);
+/* Makes the dark sheep (the game's dark_sheep_spawn_from_object); called the same way. */
 gaddr func_L00_00408800__game(gaddr self);
 
 #define MOBY_FLAGS 0x34u /* u16; 0x20: it has private values */
 #define LINK_MODE 0x0Eu  /* of private value 0 */
 #define LINK_TURNED 2    /* turned, its owner takes it back */
 
+/* Returns 1 when `self` is a moby the Sheepinator already turned, its link in mode 2; always 0 off
+ * USA v1.01. */
 static int already_turned(gaddr self) {
 #if !defined(RAC2_PRIMARY)
     (void)self;
     return 0;
 #else
+    /* A moby with no slot or no private values has no link to look at. */
     if (!rac2_moby_slot(self) || (GREF(uint16_t, self + MOBY_FLAGS) & 0x20u) == 0) {
         return 0;
     }
@@ -44,6 +49,7 @@ static int already_turned(gaddr self) {
      * port's, and a pvars word may hold a float. */
     const gaddr vars = rac2_moby_pvars(self, 1);
     const gaddr link = vars != 0 ? GREF(gaddr, vars) : 0;
+
     return rac2_memory_at(link, LINK_MODE + 1u) && GREF(uint8_t, link + LINK_MODE) == LINK_TURNED;
 #endif
 }

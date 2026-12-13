@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """Offline gameplay markers; these never add movable objects to bake geometry."""
 from __future__ import annotations
 

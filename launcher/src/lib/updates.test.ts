@@ -11,6 +11,7 @@ import {
   switchingChannel,
   type UpdateInfo,
   updateLabel,
+  versionLabel,
 } from "./updates";
 
 describe("isNewerVersion", () => {
@@ -78,6 +79,16 @@ describe("switching channel", () => {
 
     expect(updateLabel(update)).toBe("Switch to Stable 0.10.0");
     expect(updateLabel({ ...update, switchTo: null })).toBe("Update 0.10.0");
+  });
+
+  it("shows a branch build's commit, not its number", () => {
+    expect(versionLabel("0.10.1-dev.1034567", "ab12cd3")).toBe("0.10.1-dev · ab12cd3");
+    expect(versionLabel("0.10.1-dev.1034567", "")).toBe("0.10.1-dev");
+    expect(versionLabel("0.10.1-dev.1034567", null)).toBe("0.10.1-dev");
+    expect(versionLabel("0.10.0", "ab12cd3")).toBe("0.10.0");
+    expect(
+      updateLabel({ version: "0.10.1-dev.9", commit: "ab12cd3", switchTo: null } as UpdateInfo),
+    ).toBe("Update 0.10.1-dev · ab12cd3");
   });
 });
 

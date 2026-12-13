@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Owned grid preparation for bounded compression, density validation and verified publication.
+
 #pragma once
 #include "enhanced/lighting/probe_density.h"
 #include "enhanced/tools/baker/batch.h"
@@ -22,7 +23,7 @@ struct ProbeGridOutputContext {
     const ProbeBatchOptions& options;     // Transport settings and local worker budget.
     const ProbeBakeReport& descriptions;  // Shared immutable scene/material report text.
     std::span<const bake_detail::ProbeDensityReceiver> receivers;  // Shared reduction evidence.
-    const bake_detail::ProbeDensitySettings& density;  // Quality policy, unchanged by scheduling.
+    bake_detail::ProbeDensitySettings density;  // Quality policy, a copy each job keeps.
     ProbeOutputContext verification;  // Stable level, settings and optional verified coarse field.
     BakeThreadPool& workers;          // Shared compute pool, never the output controller itself.
 };

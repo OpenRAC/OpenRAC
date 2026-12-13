@@ -7,12 +7,28 @@
 
 #pragma once
 
+#include <algorithm>
+
 namespace openrac::renderer {
 // How far shadows reach by default, and the range a directional shadow's reach may take.
 inline constexpr float kSunShadowDistance = 256.f;
 inline constexpr float kFillShadowDistance = 128.f;
 inline constexpr float kMinDirectionalShadowDistance = 16.f;
 inline constexpr float kMaxDirectionalShadowDistance = 1024.f;
+inline constexpr int kDirectionalCascadeSlots = 4;
+
+struct DirectionalShadowCascades {
+    int main = kDirectionalCascadeSlots;
+    int fill = 0;
+
+    DirectionalShadowCascades bounded() const {
+        const int main_count = std::clamp(main, 1, kDirectionalCascadeSlots);
+
+        return {main_count, std::clamp(fill, 0, kDirectionalCascadeSlots - main_count)};
+    }
+
+    bool operator==(const DirectionalShadowCascades&) const = default;
+};
 
 // Medium halves sun map dimensions; Low quarters them. Ratchet keeps a separate resolution.
 enum class ShadowQuality {

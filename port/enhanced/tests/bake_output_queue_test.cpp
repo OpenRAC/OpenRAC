@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Synchronised output tasks verify bounded ownership, ordered reports and failure draining without disk I/O.
+
 #include <atomic>
 #include <cfenv>
 #include <condition_variable>
@@ -27,6 +28,7 @@ void test_ordered_reports() {
     bool release_first = false;
     bool second_done = false;
     BakeOutputQueue outputs(report);
+
     // The first callback remains blocked until the controller observes its peer's completion.
     CHECK(outputs.submit([&mutex, &changed, &release_first] {
         std::unique_lock lock(mutex);
@@ -64,6 +66,7 @@ void check_budget() {
     // Repeated submissions exercise the bound independently of worker completion order.
     for (unsigned index = 0; index < kSubmissions; ++index) {
         const std::string line = std::to_string(index) + "\n";
+
         expected += line;
         // The worker constructs its own text without copying a retained payload.
         CHECK(outputs.submit([index] { return std::to_string(index) + "\n"; }));
@@ -82,11 +85,13 @@ void test_compute_controllers(unsigned threads) {
     std::atomic<unsigned> calls{0};
     BakeOutputQueue outputs(report);
 
+    // Four controllers.
     for (unsigned index = 0; index < 4; ++index) {
         // Joined controllers borrow the compute pool until the output queue drains.
         CHECK(outputs.submit([&pool, &calls, index] {
             const auto done = pool.run(pool.size(), [&calls] { ++calls; });
 
+            // A failure throws.
             if (!done) {
                 throw std::runtime_error(done.error().message);
             }
@@ -110,6 +115,7 @@ void test_failure_drains_peers() {
     bool first_failed = false;
     std::atomic<bool> second_done{false};
     std::atomic<bool> third_ran{false};
+
     // Pool callbacks borrow synchronisation state until the inner queue has drained.
     const auto first = [&mutex, &changed, &second_started, &first_failed]() -> std::string {
         {
@@ -150,10 +156,13 @@ void test_failure_drains_peers() {
 // Failed diagnostic writes prevent successful completion even when streams do not throw.
 void test_report_failure_is_sticky() {
     std::ostringstream report;
+
     report.setstate(std::ios::badbit);
     BakeOutputQueue outputs(report);
+
     CHECK(outputs.submit([] { return std::string("verified\n"); }));
     const auto failed = outputs.finish();
+
     CHECK(!failed);
     CHECK(failed.error().message == "cannot publish bake output diagnostics");
     CHECK(!outputs.finish());
@@ -164,6 +173,7 @@ void test_report_failure_is_sticky() {
 void test_destructor_drains_without_throwing() {
     std::ostringstream report;
     std::atomic<unsigned> completed{0};
+
     {
         BakeOutputQueue outputs(report);
         CHECK(outputs.submit([&completed]() -> std::string {
@@ -177,10 +187,12 @@ void test_destructor_drains_without_throwing() {
 // Every output controller inherits the submitting thread's arithmetic environment.
 void test_output_rounding() {
     const int original = std::fegetround();
+
     CHECK(std::fesetround(FE_TOWARDZERO) == 0);
     std::ostringstream report;
     std::atomic<int> observed{0};
     BakeOutputQueue outputs(report);
+
     CHECK(outputs.submit([&observed] {
         observed = std::fegetround();
         return std::string{};

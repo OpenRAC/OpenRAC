@@ -118,6 +118,7 @@ class Table:
 
 
 def shared_dirs(version: Path) -> list[Path]:
+    """The version's host_shared folders (hostgen.json), resolved."""
     cfg = json.loads((version / "hostgen.json").read_text())
     return [(version / d).resolve() for d in cfg.get("host_shared", [])]
 
@@ -177,6 +178,7 @@ def expected(key: str, carrier) -> tuple[str | None, str]:
 
 
 def carrier_of(args):
+    """A Carrier for --map and --gen, or None without --map."""
     if not args.map:
         return None
     from carry import Carrier
@@ -189,6 +191,7 @@ def carrier_of(args):
 
 
 def gather(args):
+    """The version folder, its names table, the keys its shared host C uses and the loose lines."""
     version = Path(args.version)
     table = Table(version / "host" / "rac1_version.h")
     sources = sorted(p for d in shared_dirs(version) for p in d.glob("*.[ch]"))
@@ -202,6 +205,8 @@ def gather(args):
 
 
 def cmd_check(args) -> int:
+    """The "check" command: report missing, unused and loose entries and where the map disagrees; 1 on
+    a problem."""
     version, table, keys, loose = gather(args)
     problems = 0
     if not table.has_mark:
@@ -242,6 +247,7 @@ def cmd_check(args) -> int:
 
 
 def cmd_write(args) -> int:
+    """The "write" command: write the table's generated part again from the map."""
     version, table, keys, loose = gather(args)
     if not table.has_mark:
         print(f"{table.path}: no generated part ({MARK!r}); nothing to write")
@@ -309,6 +315,7 @@ def check_release(program: Path) -> list[str]:
 
 
 def main() -> int:
+    """Parse the command line, run its command and return the exit code."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("check", "write"):

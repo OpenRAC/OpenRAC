@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Receiver sampling shares the fixed bake worker budget without parallel floating-point reductions.
+
 #include "enhanced/lighting/probe_field_sampling.h"
 
 #include <algorithm>
@@ -22,6 +23,7 @@ void sample_receiver(const ProbeFieldBatch& batch, std::size_t index) {
     const auto& receiver = batch.receivers[index];
     const auto views = bake_detail::probe_density_views(receiver.normal);
     EnvironmentBakeSettings bias;
+
     // Retain the existing normal/view offsets used for runtime field validation.
     bias.normal_bias = bias.view_bias = .5f;
 
@@ -96,10 +98,12 @@ Result<void> sample_probe_field(const ProbeFieldBatch& batch, const BakeExecutio
         }
 
         const unsigned requested = execution.threads ? execution.threads : execution.pool->size();
+
         const unsigned count = static_cast<unsigned>(std::min<std::size_t>(
             std::min(requested, execution.pool->size()), batch.receivers.size()
         ));
         std::atomic<std::size_t> next{0};
+
         // Workers borrow this request only until run() has drained every submitted task.
         return execution.pool->run(count, [&batch, &environment, &next] {
             sample_worker(batch, environment, next);

@@ -11,6 +11,7 @@
 namespace openrac::lighting::shader_sources {
 Options runtime_options() {
     Options out;
+
     out.enhanced = gl::enhanced_rendering_available();
     out.vulkan = gl::is_vulkan();
     out.water_local = renderer::render_opt::enabled(renderer::render_opt::Opt::WaterLocalShader);
@@ -22,6 +23,7 @@ Options runtime_options() {
     out.zero_weight_reference = stats::probe(
         "OPENRAC_PROBE_ZERO_WEIGHT_REFERENCE", "Reference: fetch zero-weight probe corners"
     );
+
     return out;
 }
 }  // namespace openrac::lighting::shader_sources

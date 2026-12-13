@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Validated emission catalog matching, keyed by exact exported PNG content rather than brightness.
+
 #pragma once
 #include <filesystem>
 

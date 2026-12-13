@@ -14,6 +14,7 @@
 #include <format>
 
 #include "renderer/math.h"
+#include "scene/gltf_file.h"
 
 namespace openrac::scene {
 
@@ -238,35 +239,6 @@ void sample(const PropRig::Channel& c, float time, float* out) {
 }  // namespace
 
 namespace {
-
-// Returns the glTF file `name` parsed with its buffers loaded and validated, or null with
-// `error` set when it cannot be read or is not valid. The caller frees it with cgltf_free.
-cgltf_data* open_gltf(const std::string& name, std::string& error) {
-    const cgltf_options options{};
-    cgltf_data* data = nullptr;
-
-    // The file must parse as glTF.
-    if (cgltf_parse_file(&options, name.c_str(), &data) != cgltf_result_success) {
-        error = std::format("cannot read glTF {}", name);
-        return nullptr;
-    }
-
-    // The buffers it refers to must load too.
-    if (cgltf_load_buffers(&options, data, name.c_str()) != cgltf_result_success) {
-        cgltf_free(data);
-        error = std::format("cannot read the buffers of {}", name);
-        return nullptr;
-    }
-
-    // Accessors past their buffers, joints with no matrix: read nothing of a broken file.
-    if (cgltf_validate(data) != cgltf_result_success) {
-        cgltf_free(data);
-        error = std::format("{} is not valid glTF", name);
-        return nullptr;
-    }
-
-    return data;
-}
 
 // Copies each node of `data` into `rig`: its parent and the parts of its local transform the
 // file gives.

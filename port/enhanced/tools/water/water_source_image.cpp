@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Checked section-image loading and profile primitives shared by declarative water table decoders.
+
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -121,7 +122,7 @@ Image load_image(const std::filesystem::path& path, std::size_t size) {
         bytes = assets::disc::wad_decompress(bytes);
     }
 
-    assets::ByteView data(bytes);
+    const assets::ByteView data(bytes);
     const auto entry = data.read<std::uint32_t>(12);
 
     // An entry point identifies one complete sectioned image, never a collection of overlays.
@@ -143,6 +144,7 @@ Image load_image(const std::filesystem::path& path, std::size_t size) {
     }
 
     image.check(entry, sizeof(std::uint32_t));
+
     return image;
 }
 }  // namespace openrac::lighting::water::source

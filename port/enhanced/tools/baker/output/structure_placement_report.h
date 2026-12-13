@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The report of a structure bake: the GI support that the baked structure grids give.
+
 #pragma once
 
 #include <filesystem>

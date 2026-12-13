@@ -1,5 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (c) 2026 the OpenRAC contributors */
+/*
+ * Prototypes of the game functions that Ratchet & Clank's water host code (game/rac1-ntsc/host/
+ * water.c) calls, for the water host test, which stands in for them.
+ */
+
 #pragma once
 #include "openrac/guest.h"
 void game_FUN_L01_002fd0c0__game(void);

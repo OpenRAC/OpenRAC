@@ -20,11 +20,17 @@ home, canon: a level holding the caller and that call, and the caller's place th
 level below the multiplayer ones); size: the caller's, in bytes; own: the callee's place in home;
 exe 0; words: the indices of the jals where a copy calls it (comma-separated), for hostgen's check
 that a call's other callees there read no more registers than the named one
-(call_copies_same_shape). The front end's functions (kind frontbin) are left out: their C runs in the front end too,
-where no level copy is loaded. So are wrappers of 64 bytes or less (variant_callees.py's): the
-fingerprint folds every wrapper of one shape, so a level's place of the name is often another
-routine than the one the code calling it by that name reaches there (func_L01_004127C0's copy in
-Annihilation Nation); the code written for the name keeps its callee. Re-run after a catalogue change (a decomp pin bump):
+(call_copies_same_shape). A front-end function (kind frontbin) has rows for its levels' copies,
+named as hostgen names them, after their first place (hostgen.json "place_kinds_as_levels"); its
+front-end C keeps its own name and no row, as it also runs where no level copy is loaded. The
+levels' copies of func_003886B0, the frame's moby draw (func_L01_00402D28), call a hook before and
+after the draw: empty in every level but Aquatos, whose hooks keep the Hacker Skidd holds (class
+0x1ADF) out of it (func_L08_00407680, func_L08_004076E0). Translated once, every level ran Veldin's
+empty hooks, and in Skidd's first scene that Hacker showed behind his scene double. Wrappers of 64
+bytes or less are left out (variant_callees.py's): the fingerprint folds every wrapper of one
+shape, so a level's place of the name is often another routine than the one the code calling it
+by that name reaches there (func_L01_004127C0's copy in Annihilation Nation); the code written for
+the name keeps its callee. Re-run after a catalogue change (a decomp pin bump):
 
     python3 port/tools/hostgen/call_copies_rac3.py --source games/rac3/decomp \\
         --split port/game/rac3-pal/tables/split_places.tsv --out port/game/rac3-pal/tables/call_copies.tsv \\
@@ -54,6 +60,7 @@ MULTIPLAYER = 39  # the multiplayer menus and maps: another executable's levels
 
 
 def catalogue(path: Path) -> tuple[list[tuple[str, int, list[tuple[int, int]]]], dict[str, str]]:
+    """The catalogue's functions (name, size, places) and each function's kind."""
     table, kinds = [], {}
     for line in path.read_text().splitlines():
         cols = line.split("\t")
@@ -67,6 +74,7 @@ def catalogue(path: Path) -> tuple[list[tuple[str, int, list[tuple[int, int]]]],
 
 def rows(source: Path, split: Path | None = None, version: str | None = None
          ) -> list[tuple[str, str, int, int, int, int, tuple[int, ...]]]:
+    """The call_copies.tsv rows: each call that differs between the copies of a folded function."""
     # version: another release's catalogue and level programs (NTSC-U: config/us, baserom/us).
     config, baserom = (source / "config" / version, source / "baserom" / version) if version else \
         (source / "config", source / "baserom")
@@ -77,7 +85,12 @@ def rows(source: Path, split: Path | None = None, version: str | None = None
     out = []
     for caller, size, places in table:
         if kinds.get(caller) == "frontbin":
-            continue
+            # The levels' copies of a front-end function run as a function of the levels' own, named
+            # after its first place (hostgen.json "place_kinds_as_levels", program.read_places); the
+            # front end's C is another function, which this table leaves alone.
+            if not places:
+                continue
+            caller = f"func_L{places[0][0]:02d}_{places[0][1]:08X}"
         size &= ~3
         copies = [(level, address, words(programs[level], address, size))
                   for level, address in sorted(places) if level in programs]
@@ -173,6 +186,7 @@ def write(source: Path, out: Path, split: Path | None = None, version: str | Non
 
 
 def main() -> int:
+    """Write call_copies.tsv to --out (and data_copies.tsv to --data)."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--source", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)

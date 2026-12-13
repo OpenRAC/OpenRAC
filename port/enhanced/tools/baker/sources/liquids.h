@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The liquid surfaces of Going Commando and Up Your Arsenal, read as emitting triangles for the
+// bake.
+
 #pragma once
 #include <cstdint>
 
@@ -14,6 +18,8 @@ namespace openrac::lighting {
 // Only the surfaces the export marks emissive (a reviewed effect texture) become transport: two
 // triangles a cell, no diffuse, emitting their texture's averaged colour at the rest tint.
 inline constexpr const char* kRac2SurfacesSource = "rac2-surfaces-v1";
+// Returns the emitting liquid triangles of a Going Commando surfaces export. Throws on a bad
+// export.
 std::vector<BakeTriangle> rac2_liquid_triangles(const json::Value& surfaces);
 
 // Up Your Arsenal's liquid surfaces (extractor/enhanced/liquids.py, manifest bake_inputs "liquids":
@@ -21,6 +27,8 @@ std::vector<BakeTriangle> rac2_liquid_triangles(const json::Value& surfaces);
 // strips a path. Only the surfaces the export marks emissive (a reviewed colour) become transport:
 // no diffuse, emitting their colour (their first layer is a white texture under it).
 inline constexpr const char* kRac3StripsSource = "rac3-strips-v1";
+// Returns the emitting liquid triangles of an Up Your Arsenal strips export. Throws on a bad
+// export.
 std::vector<BakeTriangle> rac3_liquid_triangles(const json::Value& surfaces);
 
 // The reviewed Gaspar liquid grid's record in each disc's level 9 overlay: the one

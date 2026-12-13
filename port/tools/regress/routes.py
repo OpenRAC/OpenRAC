@@ -16,6 +16,9 @@ health, write any word, and repeat a block for each entry of a list ("each"). A 
 "camera": [x, y, z, fx, fy, fz] (an eye and forward, as the debug drawer shows them) holds the
 whole run's view there (OPENRAC_CAMERA, in a level, whatever the step's "at"); with several, each
 holds from its "at" till the next.
+
+Not run on its own: regress.py, runner.py and interface_runs/run.py import it, and
+`regress.py sets` lists its sets.
 """
 
 from __future__ import annotations
@@ -73,6 +76,8 @@ def presses(step: dict) -> bool:
 
 @dataclass
 class Route:
+    """One route: the level, what it plays, how it starts and ends, and what it writes on the
+    way."""
     level: int
     name: str
     game: str
@@ -294,6 +299,7 @@ def writes_of(steps: list, game: str, data: dict) -> list[tuple]:
 
 
 def sets(data: dict | None = None) -> list[str]:
+    """The route set names: "standard" first, then the named sets."""
     data = data if data is not None else load()
     return ["standard"] + sorted(data.get("sets", {}))
 

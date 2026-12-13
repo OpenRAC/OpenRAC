@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """Overlay an emissive inspection report on a PNG of the same game view."""
 
 import argparse

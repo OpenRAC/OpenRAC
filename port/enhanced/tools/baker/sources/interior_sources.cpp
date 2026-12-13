@@ -26,6 +26,7 @@ constexpr float kDirectionalWeight = .5f;
 
 // Reads an explicitly typed finite scalar rather than accepting JSON's wrong-type fallback.
 float scalar(const json::Value& value) {
+    // A value must be a finite number.
     if (!value.is_number() || !std::isfinite(value.number())) {
         throw std::runtime_error("interior source requires finite numeric values");
     }
@@ -37,6 +38,7 @@ float scalar(const json::Value& value) {
 unsigned index(const json::Value& value, unsigned limit) {
     const float number = scalar(value);
 
+    // A whole number from 0 to the limit.
     if (number < 0 || number > static_cast<float>(limit) || std::floor(number) != number) {
         throw std::runtime_error("invalid interior source index");
     }
@@ -46,6 +48,7 @@ unsigned index(const json::Value& value, unsigned limit) {
 
 // Reads a three-component world position or encoded ambient colour.
 Float3 vector(const json::Value& value) {
+    // A vector has three components.
     if (!value.is_array() || value.items().size() != kChannels) {
         throw std::runtime_error("interior source requires three components");
     }
@@ -60,6 +63,7 @@ float linear_reference(float encoded) {
     constexpr float kOffset = .055f;
     constexpr float kScale = 1.055f;
     constexpr float kExponent = 2.4f;
+
     encoded = std::clamp(encoded, 0.f, 1.f);
     return encoded <= kLinearThreshold ? encoded / kLinearDivisor
                                        : std::pow((encoded + kOffset) / kScale, kExponent);
@@ -68,10 +72,14 @@ float linear_reference(float encoded) {
 // Combines the authored ambient and directional colours into a loose mood reference.
 InteriorLightSeed read_seed(const json::Value& row, const scene::LevelData& level) {
     InteriorLightSeed seed;
+
     seed.position = vector(row["position"]);
+
+    // The up vector is optional.
     if (!row["up"].is_null()) {
         seed.up = vector(row["up"]);
     }
+
     seed.region = index(row["region"], 100'000);
     const unsigned light_set = index(row["light_set"], kInteriorLightSetCount - 1);
     const auto ambient = vector(row["ambient"]);
@@ -79,12 +87,14 @@ InteriorLightSeed read_seed(const json::Value& row, const scene::LevelData& leve
 
     // Each reference retains RGB rather than reducing the original lighting to luminance.
     for (unsigned channel = 0; channel < kChannels; ++channel) {
+        // Ambient is from 0 to 255.
         if (ambient[channel] < 0 || ambient[channel] > 255) {
             throw std::runtime_error("invalid interior ambient reference");
         }
 
         float encoded = ambient[channel] / kAmbientScale;
 
+        // Add the weighted light set's colours.
         for (unsigned light = 0; light < kLightCount; ++light) {
             encoded +=
                 kDirectionalWeight * level.light_sets.at(bank + light * kLightStride + channel);
@@ -98,6 +108,7 @@ InteriorLightSeed read_seed(const json::Value& row, const scene::LevelData& leve
 
 // Resolves only named artistic controls; source limits are validated by the lighting module.
 InteriorLightSettings read_settings(const json::Value& values) {
+    // Settings must be an object.
     if (!values.is_object()) {
         throw std::runtime_error("interior source settings must be an object");
     }
@@ -106,6 +117,7 @@ InteriorLightSettings read_settings(const json::Value& values) {
 
     // An explicit table keeps misspelled controls from silently retaining their defaults.
     for (const auto& [name, value] : values.members()) {
+        // Store the setting by its name.
         if (name == "emitter_boost") {
             settings.emitter_boost = scalar(value);
         } else if (name == "emission_limit") {
@@ -137,6 +149,7 @@ InteriorLightSettings read_settings(const json::Value& values) {
 // Serializes generated source positions and colours only into the caller's ignored bake report.
 std::string describe(const InteriorLightReport& report) {
     std::ostringstream output;
+
     output.precision(9);
     output << "{\"version\":1,\"boosted_surfaces\":" << report.boosted_surfaces
            << ",\"boosted_points\":" << report.boosted_points << ",\"capped\":" << report.capped
@@ -145,6 +158,7 @@ std::string describe(const InteriorLightReport& report) {
 
     // Stable order permits comparing two experiment reports without matching geometry by proximity.
     for (std::size_t n = 0; n < report.lights.size(); ++n) {
+        // Separate the records.
         if (n != 0) {
             output << ',';
         }
@@ -153,6 +167,7 @@ std::string describe(const InteriorLightReport& report) {
         const auto& receiver = report.receivers[n];
         const auto& target = report.targets[n];
         const auto& existing = report.existing[n];
+
         output << "{\"position\":[" << light.position[0] << ',' << light.position[1] << ','
                << light.position[2] << "],\"radiance\":[" << light.radiance[0] << ','
                << light.radiance[1] << ',' << light.radiance[2] << "],\"axis_u\":["
@@ -165,6 +180,7 @@ std::string describe(const InteriorLightReport& report) {
     }
 
     output << "]}\n";
+
     return output.str();
 }
 }  // namespace
@@ -182,6 +198,7 @@ Result<std::string> apply_interior_sources(
         const bool use_prepared = !prepared.empty() && std::filesystem::is_regular_file(generated);
         const auto path = use_prepared ? generated : level.dir / "probe-interiors.json";
 
+        // Without a sidecar there are no interior sources.
         if (!std::filesystem::exists(path)) {
             return std::string{};
         }
@@ -189,14 +206,18 @@ Result<std::string> apply_interior_sources(
         json::Value data;
         std::string error;
 
+        // A sidecar that does not parse is an error.
         if (!json::parse_file(path.string(), data, error)) {
             return unexpected(Error{error});
         }
 
+        // A generated sidecar is ignored when a prepared one exists but is not used.
         if (!prepared.empty() && !use_prepared
             && data["generator"].string() == "openrac-interiors-v1") {
             return std::string{};
         }
+
+        // Version 1, this level, at most 100000 samples, and whole light sets.
         if (data["version"].number() != 1 || data["level"].number(-1) != level.level
             || !data["samples"].is_array() || data["samples"].items().size() > 100'000
             || level.light_sets.size() != std::size_t{kInteriorLightSetCount} * kLightSetFloats) {
@@ -205,6 +226,7 @@ Result<std::string> apply_interior_sources(
 
         std::vector<InteriorLightSeed> seeds;
 
+        // Read each seed.
         for (const auto& sample : data["samples"].items()) {
             seeds.push_back(read_seed(sample, level));
         }
@@ -213,6 +235,7 @@ Result<std::string> apply_interior_sources(
             scene, seeds, read_settings(data["settings"]), emission_cache, pool
         );
 
+        // A failed preparation is an error.
         if (!report) {
             return unexpected(report.error());
         }

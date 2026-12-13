@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Structure hints: the grids planned over a level's structures, their hash, and their preview.
+
 #pragma once
 
 #include <filesystem>
@@ -11,35 +14,46 @@
 #include "enhanced/lighting/bake_workers.h"
 
 namespace openrac::lighting {
+// Version of the structure placement; a change makes cached bakes stale.
 inline constexpr unsigned kStructurePlacementVersion = 10;
+// Name of the placement report file.
 inline constexpr const char* kStructurePlacementReport = "structure-placement.json";
 
+// One probe grid placed from a structure hint.
 struct StructureGrid {
-    ProbeGrid grid;
-    std::vector<std::uint8_t> mask;
+    ProbeGrid grid;                  // The grid.
+    std::vector<std::uint8_t> mask;  // Nonzero for each probe the grid keeps.
+    // True when a probe may move from the first point to the second.
     std::function<bool(Float3, Float3)> relocation_clear;
-    std::filesystem::path asset;
-    unsigned group = 0;
-    bool interior = false;
+    std::filesystem::path asset;  // File the grid is baked to.
+    unsigned group = 0;           // Hint group it belongs to.
+    bool interior = false;        // True for a grid inside a structure.
 };
 
+// The grids and receivers planned from a level's `structure-hints.json`.
 struct StructurePlan {
-    std::vector<StructureGrid> grids;
+    std::vector<StructureGrid> grids;  // Every planned grid.
 
+    // A point the grids must light.
     struct Receiver {
+        // Point and its normal.
         Float3 position, normal;
-        unsigned group;
-        bool interior;
+        unsigned group;  // Hint group it belongs to.
+        bool interior;   // True inside a structure.
     };
 
-    std::vector<Receiver> receivers;
+    std::vector<Receiver> receivers;  // Every receiver.
+    // True when the first point can see the second.
     std::function<bool(Float3, Float3)> visible;
-    std::string source_sha256;
-    std::string preview;
+    std::string source_sha256;  // Hash of the hint file.
+    std::string preview;        // Text of the placement report; empty without hints.
 };
 
+// Returns the hash of the level's hint file; empty when it has none.
 std::string structure_hints_hash(const std::filesystem::path& level);
 
+// Plans the grids for the level's hints, inside the `base` grid and the grid and probe budgets.
+// Logs to `log`; an empty plan when the level has no hints.
 StructurePlan plan_structure_hints(
     const std::filesystem::path& level,
     const std::filesystem::path& overrides,
@@ -50,6 +64,8 @@ StructurePlan plan_structure_hints(
     const BakeExecution& execution,
     const BakeSettings& bake_settings
 );
+// Writes the placement report of the level's hints into `output` and returns its path. Throws when
+// the level has no hints.
 std::filesystem::path preview_structure_hints(
     const std::filesystem::path& level, const std::filesystem::path& output, std::ostream& log
 );

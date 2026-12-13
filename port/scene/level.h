@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "renderer/math.h"
+#include "renderer/settings/shadow_settings.h"
 #include "renderer/textures/pcsx2_pack.h"
 #include "renderer/textures/texture.h"
 #include "renderer/textures/texture_pack.h"
@@ -230,6 +231,7 @@ struct Instance {
     // Destructible scenery can retain baked lighting after it is removed.
     bool bake_static = false;
     bool stand_in = false;  // missing mesh: a debug box must never enter transport
+    bool exclude_from_bake = false;  // scenery removed by the level's gameplay
     // Game-maintained animated bound, already in world units; zero radius is unknown.
     std::array<float, 4> world_sphere{};
     // Its visibility word in the PVS mask (Pvs::visible); Pvs::kAlways draws it from everywhere.
@@ -346,8 +348,11 @@ struct LevelData {
     Pvs pvs;
     // Whether directional-lighting.json turns the fill light on.
     bool fill_light = false;
+    bool ship_shadows = false;
     // The main and the fill light's settings from directional-lighting.json.
     std::array<DirectionalLightDefaults, 2> directional_lights;
+    std::optional<renderer::DirectionalShadowCascades> directional_shadow_cascades;
+    std::optional<Vec3> gravity_centre;  // Radial gravity's centre in world space.
     // The settings from atmosphere.json; null when the level has none.
     std::shared_ptr<const renderer::AtmosphereSettings> atmosphere;
     // The level's export folder.
@@ -401,6 +406,10 @@ struct LevelData {
     std::vector<SpinAnimation> spins;
     // Moby classes: model and whether it is the stand-in box, for placing live mobys.
     std::map<int, std::pair<std::uint32_t, bool>> moby_classes;
+    // Up Your Arsenal's moby palettes (manifest "moby_palettes"): by a moby class's model and a
+    // palette number, the copy of the model wearing that palette's textures, for a live moby that
+    // picks it (host::LiveMoby::palette). Empty for an export without them (rac3 format < 19).
+    std::map<std::pair<std::uint32_t, int>, std::uint32_t> palette_models;
 
     // Each tie's and shrub's draw distance as the game's loader and renderer leave it (parallel to
     // instances; game units of camera depth): a tie's own, capped at 720 (TieProc; 0 is never
@@ -464,21 +473,29 @@ Vec3 bounds_centre(const Model& model, const Mat4& matrix);
 // Keeps the classic chrome packets and adds standard geometry for their uncovered triangles.
 void prepare_chrome_geometry(LevelData& level);
 
+// What load_level reads beside the level's own folder, and what it adds.
+struct LevelLoadOptions {
+    // When it names a file, a placements file from a mod (the editor's pack): the lists it has
+    // ("ties", "shrubs") stand for the level's own. The folder it is in is the mod's folder for the
+    // level (LevelData::overrides): its meshes and textures are read in place of the level's own of
+    // the same path, whether or not the placements file itself is there.
+    std::filesystem::path edited{};
+    // The native mods' folders for the level; those that exist become LevelData::mod_roots.
+    std::vector<std::filesystem::path> mod_roots{};
+    // When given, adds runtime geometry before material overrides are resolved.
+    void (*prepare_geometry)(LevelData&) = nullptr;
+    // Marks reviewed destructible placements for exclusion from probe transport.
+    bool exclude_destructible_scenery = false;
+};
+
 // Load a level directory. Returns false with a reason if the manifest or a
 // mesh cannot be read; a missing texture only counts in missing_images.
-// `edited`, when it names a file, is a placements file from a mod (the editor's
-// pack): the lists it has ("ties", "shrubs") stand for the level's own. The
-// folder it is in is the mod's folder for the level (LevelData::overrides): its
-// meshes and textures are read in place of the level's own of the same path,
-// whether or not the placements file itself is there.
-// prepare_geometry can add runtime geometry before material overrides are resolved.
+// `options` names a mod's placements file and the native mods' folders.
 bool load_level(
     const std::filesystem::path& dir,
     LevelData& out,
     std::string& error,
-    const std::filesystem::path& edited = {},
-    const std::vector<std::filesystem::path>& mod_roots = {},
-    void (*prepare_geometry)(LevelData&) = nullptr
+    const LevelLoadOptions& options = {}
 );
 
 // The level's sky textures (textures/sky_NNNN.png, by the sky's own texture numbers), including the

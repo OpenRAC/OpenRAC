@@ -18,17 +18,13 @@
 
 namespace openrac::game::rac1 {
 
-/**
- * The class pointer table ShrubProc walks (the decomp's shrub_class_table) in the program
- * loaded: `level` 0..18, or the boot program's for any other.
- */
+// The class pointer table ShrubProc walks (the decomp's shrub_class_table) in the program
+// loaded: `level` 0..18, or the boot program's for any other.
 std::uint32_t shrub_class_table(bool ntsc, int level);
 
-/**
- * ShrubProc for the frame: one entry per shrub instance, in the game's instance order (the
- * loader's, the export's), seen from the camera in `a`'s blocks. Empty when the shrub globals or
- * `class_table` are not usable.
- */
+// ShrubProc for the frame: one entry per shrub instance, in the game's instance order (the
+// loader's, the export's), seen from the camera in `a`'s blocks. Empty when the shrub globals or
+// `class_table` are not usable.
 std::vector<host::ShrubDraw> shrub_proc(
     std::span<const std::uint8_t> ram, const GameAddresses& a, std::uint32_t class_table
 );
