@@ -29,6 +29,7 @@ bool scripted_hidden() {
         const auto k = env::value(env::Var::Keys);
         return h && !h->empty() && k && !k->empty();
     }();
+
     return on;
 }
 
@@ -444,9 +445,11 @@ void Input::key_down(const SDL_Event& event) {
     // A key going down, not the key's repeat: noted for this frame and the device switch.
     if (!event.key.repeat && static_cast<std::size_t>(event.key.scancode) < kKeyCount) {
         m_went_down[static_cast<std::size_t>(event.key.scancode)] = 1;
+
         if (scripted_hidden()) {
             s_scripted_keys[static_cast<std::size_t>(event.key.scancode)] = 1;
         }
+
         m_switch.key(static_cast<int>(event.key.scancode), event.key.timestamp);
     }
 
@@ -605,10 +608,13 @@ void Input::mouse_button_down(const SDL_Event& event) {
     if (event.button.which != SDL_TOUCH_MOUSEID && event.button.button >= 1
         && event.button.button <= 5) {
         const std::uint32_t bit = 1u << (event.button.button - 1);
+
         m_mouse_went_down |= bit;
+
         if (scripted_hidden()) {
             s_scripted_mouse |= bit;
         }
+
         m_switch.mouse_button(event.button.timestamp);
     }
 }
@@ -673,6 +679,7 @@ void Input::handle_event(const SDL_Event& event) {
             if (scripted_hidden() && static_cast<std::size_t>(event.key.scancode) < kKeyCount) {
                 s_scripted_keys[static_cast<std::size_t>(event.key.scancode)] = 0;
             }
+
             break;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
             gamepad_button_down(event);
@@ -690,6 +697,7 @@ void Input::handle_event(const SDL_Event& event) {
                 && event.button.button >= 1 && event.button.button <= 5) {
                 s_scripted_mouse &= ~(1u << (event.button.button - 1));
             }
+
             break;
         case SDL_EVENT_MOUSE_WHEEL:
             mouse_wheel(event);

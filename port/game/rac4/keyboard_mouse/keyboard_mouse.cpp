@@ -87,6 +87,7 @@ std::array<kbm::Binds, kPadKeys.size()> s_pad_binds{};
 // owner's jump on Right click. Left Shift walks when Strafe is not separately bound.
 void apply_rac4_defaults(kbm::Settings& s) {
     auto& binds = s.binds.binds;
+
     const auto idx = [](Action a) {
         return static_cast<std::size_t>(a);
     };
@@ -98,10 +99,12 @@ void apply_rac4_defaults(kbm::Settings& s) {
     if (binds[idx(Action::QuickSelect)][0] == OPENRAC_BIND_MOUSE_RIGHT
         && binds[idx(Action::QuickSelect)][1] == 0) {
         binds[idx(Action::QuickSelect)] = {kKeyQ, OPENRAC_BIND_MOUSE_RIGHT};
+
         if (binds[idx(Action::CameraReset)][0] == kKeyQ) {
             binds[idx(Action::CameraReset)] = {0, 0};
         }
     }
+
     if (binds[idx(Action::Strafe)][0] == kShiftLeft && binds[idx(Action::Walk)][0] == kAltLeft) {
         binds[idx(Action::Walk)] = {kShiftLeft, kAltLeft};
         binds[idx(Action::Strafe)] = {0, 0};
@@ -113,13 +116,16 @@ void apply_rac4_defaults(kbm::Settings& s) {
 void read_pad_binds(openrac::Mod& mod) {
     for (std::size_t i = 0; i < kPadKeys.size(); ++i) {
         kbm::Binds& binds = s_pad_binds[i];
+
         // A text that is not a valid bind list falls back to the key's default.
         if (!kbm::parse_binds(kbm::text_setting(mod, kPadKeys[i].key), binds)) {
             kbm::parse_binds(kPadKeys[i].fallback, binds);
         }
+
         for (int bind : binds) {
             for (int a = 0; bind != 0 && a < kbm::kActionCount; ++a) {
                 const auto& action = s_set.binds.binds[static_cast<std::size_t>(a)];
+
                 if (kbm::kActions[static_cast<std::size_t>(a)].group == kbm::Group::Play
                     && (action[0] == bind || action[1] == bind)) {
                     mod.warn(
@@ -146,12 +152,14 @@ bool pad_key_active(const kbm::Binds& binds, const kbm::TickInput& t) {
     if (t.in->overlay != 0) {
         return false;
     }
+
     for (int bind : binds) {
         if (bind != 0 && (!kbm::is_mouse(bind) || t.play)
             && (openrac_bind_held(t.in, bind) || openrac_bind_pressed(t.in, bind))) {
             return true;
         }
     }
+
     return false;
 }
 
@@ -167,12 +175,14 @@ bool any_key_active(const kbm::Binds& b, const openrac_input* in) {
     if (in->overlay != 0) {
         return false;
     }
+
     for (int code : b) {
         if (code != 0 && !kbm::is_mouse(code)
             && (openrac_bind_held(in, code) || openrac_bind_pressed(in, code))) {
             return true;
         }
     }
+
     return false;
 }
 
@@ -180,11 +190,13 @@ bool any_key_active(const kbm::Binds& b, const openrac_input* in) {
 std::uint16_t rac4_buttons_for(Context where, kbm::ActionSet held, const openrac_input* in) {
     if (where != Context::Play) {
         std::uint16_t menu = kbm::buttons_for(where, held, /*dialog_kind=*/1);
+
         // Deadlocked's front end never reads as Title or Movie here, so nothing else would press
         // Start there: Enter (and Space) also press it, for "Press Start" and to skip a movie.
         if ((held & (kbm::bit(Action::MenuConfirm) | kbm::bit(Action::Jump))) != 0) {
             menu = static_cast<std::uint16_t>(menu | kbm::kStart);
         }
+
         return menu;
     }
 
@@ -192,6 +204,7 @@ std::uint16_t rac4_buttons_for(Context where, kbm::ActionSet held, const openrac
         return (held & kbm::bit(a)) != 0;
     };
     std::uint16_t b = 0;
+
     const auto set = [&](bool when, std::uint16_t button) {
         if (when) {
             b = static_cast<std::uint16_t>(b | button);
@@ -209,15 +222,18 @@ std::uint16_t rac4_buttons_for(Context where, kbm::ActionSet held, const openrac
     set(any_key_active(s_set.binds.of(Action::MenuCircle), in), kbm::kCircle);  // E = interact
     set(on(Action::Map), kbm::kSelect);
     set(on(Action::Pause), kbm::kStart);
+
     // The D-pad: the bots' commands.
     for (std::size_t i = 0; i < kPadKeys.size(); ++i) {
         set((held & pad_bit(i)) != 0, kPadKeys[i].button);
     }
+
     return b;
 }
 
 void step(const openrac_input* in, const kbm::PadState& pad) {
     const Context where = where_is_game();
+
     static const bool kScriptedHidden = [] {
         const auto h = openrac::env::value(openrac::env::Var::Hidden);
         const auto k = openrac::env::value(openrac::env::Var::Keys);
@@ -226,19 +242,23 @@ void step(const openrac_input* in, const kbm::PadState& pad) {
     s_capture.update(*s_mod, s_set.capture, where == Context::Play && !kScriptedHidden, in);
 
     kbm::TickInput t;
+
     t.in = in;
     t.where = where;
     kbm::where_mouse_counts(t);
+
     if (kScriptedHidden && where == Context::Play && in->overlay == 0) {
         t.play = true;
     }
 
     kbm::ActionSet raw_held = kbm::actions_held(s_set.binds, t);
+
     for (std::size_t i = 0; i < kPadKeys.size(); ++i) {
         if (pad_key_active(s_pad_binds[i], t)) {
             raw_held |= pad_bit(i);
         }
     }
+
     const kbm::ActionSet held = s_latch.filter(where, raw_held);
 
     s_pad = kbm::Virtual{};
@@ -253,11 +273,13 @@ void step(const openrac_input* in, const kbm::PadState& pad) {
             {Action::MoveForward, Action::MoveBack, Action::MoveLeft, Action::MoveRight};
         constexpr std::array<std::uint16_t, 4> kPadDirs =
             {kbm::kUp, kbm::kDown, kbm::kLeft, kbm::kRight};
+
         for (std::size_t i = 0; i < kMoveDirs.size(); ++i) {
             if (s_wasd_dirs[i].step((held & kbm::bit(kMoveDirs[i])) != 0)) {
                 s_pad.held = static_cast<std::uint16_t>(s_pad.held | kPadDirs[i]);
             }
         }
+
         kbm::left_stick(t, held, /*ring=*/false, s_set, s_ring, s_keys, s_pad);
         return;
     }
@@ -267,9 +289,11 @@ void step(const openrac_input* in, const kbm::PadState& pad) {
     s_pulses.clear();
 
     const bool ring = (held & kbm::bit(Action::QuickSelect)) != 0;
+
     if (ring && !s_ring_open) {
         s_ring.reset();
     }
+
     s_ring_open = ring;
 
     kbm::left_stick(t, held, ring, s_set, s_ring, s_keys, s_pad);
@@ -278,6 +302,7 @@ void step(const openrac_input* in, const kbm::PadState& pad) {
     // holds a bolt, A turns a full-tilt stick round one way and D the other.
     const bool left = (held & kbm::bit(Action::MoveLeft)) != 0;
     const bool right = (held & kbm::bit(Action::MoveRight)) != 0;
+
     if (left != right && s_mod->memory().read<std::int32_t>(kPlayerState) == kStateBoltCrank) {
         s_crank_angle += left ? kCrankStep : -kCrankStep;
         s_pad.left_x = std::cos(s_crank_angle);
@@ -292,6 +317,7 @@ void step(const openrac_input* in, const kbm::PadState& pad) {
         // same sign. Gyro yaw already follows the pad convention.
         const float dx = (t.play ? in->mouse_dx : 0.0f) + gyro.dx;
         const float dy = (t.play ? in->mouse_dy : 0.0f) + gyro.dy;
+
         // Deadlocked's Lock-Strafe right stick is rate-based. A three-tick filter softens sparse
         // mouse events on both axes while returning smoothly to centre and never fighting a pad.
         s_look.step_rate(dx, dy, s_set.look);
@@ -312,7 +338,9 @@ void on_pad(int port, std::uint8_t* report, int size) {
             || std::abs(report[3] - kbm::kStickRestByte) > kbm::kPadLookDeadBytes);
     const std::uint8_t right_x = size > 2 ? report[2] : kbm::kStickRestByte;
     const std::uint8_t right_y = size > 3 ? report[3] : kbm::kStickRestByte;
+
     kbm::on_pad(*s_mod, port, report, size, s_tick, s_pad, step);
+
     if (pad_look) {
         report[2] = right_x;
         report[3] = right_y;
@@ -323,9 +351,11 @@ void load(openrac::Mod& mod) {
     if (mod.game() != "rac4") {
         throw openrac::Error("this is Deadlocked's keyboard and mouse");
     }
+
     if (!mod.has_input()) {
         throw openrac::Error("needs OpenRAC with mod interface 1.3 (the keyboard and mouse)");
     }
+
     s_mod = &mod;
     read_settings(mod);
     s_pad = kbm::Virtual{};

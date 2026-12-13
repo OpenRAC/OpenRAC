@@ -33,11 +33,14 @@
 
 static void anchor_levels(void) {
     const gaddr ptr = L00(LIST_POINTER);
+
     if (ptr == 0 || ptr >= 0x02000000u) {
         openrac_frame_anchor(0);
         return;
     }
+
     const gaddr at = GREF(gaddr, ptr);
+
     openrac_frame_anchor(at < 0x02000000u ? at : 0);
 }
 
@@ -63,6 +66,7 @@ void func_L00_00666EF8(void) {
 int func_L00_00669BC8(int shell) {
     openrac_game_world_view();
     const gaddr mat = L00(SKY_MATRIX);
+
     float m[16] = {
         1.0f,
         0.0f,
@@ -81,11 +85,14 @@ int func_L00_00669BC8(int shell) {
         0.0f,
         1.0f,
     };
+
     if (mat != 0 && mat + sizeof(m) <= 0x02000000u) {
         memcpy(m, G(mat), sizeof(m));
     }
+
     openrac_game_sky_shell(shell, m);
     openrac_game_draw(OPENRAC_DRAW_SKY);
+
     return 0;
 }
 
@@ -98,6 +105,7 @@ static void mark_drawn_mobys_at(
     if (first == 0 || first >= 0x02000000u) {
         return;
     }
+
     if (cam_rows < 0x160u || cam_rows >= 0x02000000u || view_ctx == 0 || view_ctx >= 0x02000000u
         || max_dist_addr == 0 || max_dist_addr >= 0x02000000u || groups_addr == 0
         || groups_addr + 0x80u > 0x02000000u) {
@@ -107,19 +115,24 @@ static void mark_drawn_mobys_at(
     float eye[3], block[12], rows[12], tx, ty;
     memcpy(eye, G(cam_rows - 0x20u), sizeof(eye));
     memcpy(block, G(cam_rows - 0x160u), sizeof(block));
+
     for (int c = 0; c < 3; ++c) {
         rows[c] = block[c * 4 + 2];
         rows[4 + c] = -block[c * 4 + 0];
         rows[8 + c] = -block[c * 4 + 1];
     }
+
     memcpy(&tx, G(view_ctx + 0xB0u), 4);
     memcpy(&ty, G(view_ctx + 0xB4u), 4);
+
     if (!(tx > 0.05f && tx < 10.0f)) {
         tx = 0.63f;
     }
+
     if (!(ty > 0.05f && ty < 10.0f)) {
         ty = tx * 0.756f;
     }
+
     const float kx = sqrtf(1.0f + tx * tx);
     const float ky = sqrtf(1.0f + ty * ty);
     const gaddr end = first + (gaddr)count * 0x100u;
@@ -130,36 +143,48 @@ static void mark_drawn_mobys_at(
         if (m + 0x100u > 0x02000000u) {
             break;
         }
+
         uint8_t* b = G(m);
         const int8_t state = (int8_t)b[0x20];
+
         if (state == -1) {
             break;
         }
+
         if (state < 0) {
             continue;
         }
+
         const uint8_t grp = b[0x2F];
+
         int drawn = (grp < 0x80u && (b[0x2E] & groups[grp]) != 0)
                     && (*(uint16_t*)(b + 0x34) & 0x81) == 0 && b[0x23] >= 8;
+
         if (drawn) {
             float sphere[4];
+
             memcpy(sphere, b, sizeof(sphere));
             const float r = sphere[3] / 1024.0f;
+
             const float d[3] = {
                 sphere[0] / 1024.0f - eye[0],
                 sphere[1] / 1024.0f - eye[1],
                 sphere[2] / 1024.0f - eye[2],
             };
             int distance = *(int16_t*)(b + 0x32);
+
             if (max_distance > 0 && distance > max_distance) {
                 distance = max_distance;
             }
+
             const float z = d[0] * rows[0] + d[1] * rows[1] + d[2] * rows[2];
             const float x = d[0] * rows[4] + d[1] * rows[5] + d[2] * rows[6];
             const float y = d[0] * rows[8] + d[1] * rows[9] + d[2] * rows[10];
+
             drawn = z <= (float)distance && z + r > 32.0f / 1024.0f && fabsf(x) - r * kx <= tx * z
                     && fabsf(y) - r * ky <= ty * z;
         }
+
         b[0x31] = (uint8_t)(drawn ? 1 : 0);
     }
 }
@@ -175,11 +200,14 @@ int func_L00_005E4618(int a0, int a1, int a2, int a3) {
     (void)a3;
     mark_drawn_mobys((gaddr)a0, a2);
     anchor_levels();
+
     if (a2 < 0) {
         openrac_frame_world_mobys();
     }
+
     openrac_game_draw(OPENRAC_DRAW_MOBYS);
     openrac_frame_mobys((gaddr)a0, a2);
+
     return a1;
 }
 
@@ -269,20 +297,25 @@ int func_00470BF0(int a0, int a1, int a2, int a3) {
     if (!rac4_loading_active()) {
         return func_00470BF0__game(a0, a1, a2, a3);
     }
+
     mark_drawn_mobys_at(
         (gaddr)a0, a2, BOOT_CAMERA_ROWS, BOOT_VIEW_CONTEXT, MOBY_MAX_DISTANCE, BOOT_MOBY_GROUPS
     );
     /* Its list ends at a moby whose state is -1 (a2 is -1: "to the end"); no level list holds it
      * for openrac_frame_world_mobys, so the mobys go to the frame by their count. */
     int count = a2;
+
     if (count < 0 && a0 != 0 && (gaddr)a0 < 0x02000000u) {
         count = 0;
+
         while ((gaddr)a0 + 0x100u * (gaddr)(count + 1) <= 0x02000000u && count < 4096
                && (int8_t)GREF(uint8_t, (gaddr)a0 + 0x100u * (gaddr)count + 0x20u) != -1) {
             ++count;
         }
     }
+
     openrac_game_draw(OPENRAC_DRAW_MOBYS);
     openrac_frame_mobys((gaddr)a0, count);
+
     return a1;
 }

@@ -37,6 +37,7 @@ float func_00453940(float angle) {
  * of the angle in vf15.x. */
 void rac4_vu0_sincos(void) {
     const float angle = OPENRAC_VU0->vf[15][0];
+
     OPENRAC_VU0->vf[15][0] = openrac_vu0_sine(&program, angle);
     OPENRAC_VU0->vf[15][1] = openrac_vu0_cosine(&program, angle);
 }
@@ -46,6 +47,7 @@ void rac4_vu0_sincos(void) {
  * at 0xC88 works on both, so y is left the sine. */
 void rac4_vu0_cosine(void) {
     const float angle = OPENRAC_VU0->vf[15][0];
+
     OPENRAC_VU0->vf[15][0] = openrac_vu0_cosine(&program, angle);
     OPENRAC_VU0->vf[15][1] = openrac_vu0_sine(&program, angle);
 }
@@ -78,12 +80,15 @@ enum Rac4Axis {
 static void rac4_rotation(openrac_u32 m, float angle, enum Rac4Axis axis, int four_rows) {
     const float s = openrac_vu0_sine(&program, angle);
     const float c = openrac_vu0_cosine(&program, angle);
+
     openrac_ee_sq(m + 0x00, 0, 0);
     openrac_ee_sq(m + 0x10, 0, 0);
     openrac_ee_sq(m + 0x20, 0, 0);
+
     if (four_rows) {
         openrac_ee_sq(m + 0x30, 0, 0x3F80000000000000ull);
     }
+
     switch (axis) {
         case RAC4_AXIS_X: /* func_004FE178, func_004FE1B8 */
             openrac_ee_sw(m + 0x00, 0x3F800000u);

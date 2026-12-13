@@ -3078,6 +3078,7 @@ void GifInterpreter::texture_sampling(DirectState& s) {
                               && (m_textures.has_cropped_replacement(s.texture)
                                   || m_textures.has_pack_replacement(s.texture)
                                   || m_textures.has_pcsx2_replacement(s.texture));
+
         if (m_glyph && s.texture != m_textures.placeholder() && !replaced) {
             s.field = m_textures.distance_field(s.texture);
             s.distance_field = s.field != s.texture;

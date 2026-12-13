@@ -255,6 +255,7 @@ void watch_blanks() {
     // Windows: no signal to the game's thread, so its stack is sampled from outside, a few times
     // (module offsets; llvm-symbolizer with the PDB names them), and the run ends.
     static HANDLE game_thread;
+
     DuplicateHandle(
         GetCurrentProcess(),
         GetCurrentThread(),
@@ -267,6 +268,7 @@ void watch_blanks() {
     std::thread([] {
         for (;;) {
             std::this_thread::sleep_for(std::chrono::milliseconds(500));
+
             if (now_ms() - g_stuck.last_blank.load() <= g_stuck.seconds * 1000) {
                 continue;
             }
@@ -278,18 +280,21 @@ void watch_blanks() {
                 g_stuck.seconds,
                 static_cast<unsigned long long>(base)
             );
+
             for (int sample = 0; sample < 6; ++sample) {
                 SuspendThread(game_thread);
                 CONTEXT context{};
                 context.ContextFlags = CONTEXT_FULL;
                 GetThreadContext(game_thread, &context);
                 std::fprintf(stderr, "[error] stuck sample %d:", sample);
+
                 for (int depth = 0; depth < 24 && context.Rip != 0; ++depth) {
                     std::fprintf(
                         stderr, " +%llx", static_cast<unsigned long long>(context.Rip - base)
                     );
                     DWORD64 image = 0;
                     PRUNTIME_FUNCTION entry = RtlLookupFunctionEntry(context.Rip, &image, nullptr);
+
                     if (entry == nullptr) {
                         context.Rip = *reinterpret_cast<DWORD64*>(context.Rsp);
                         context.Rsp += 8;

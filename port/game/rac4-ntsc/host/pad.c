@@ -39,6 +39,7 @@ static int trace_input(void) {
 
     if (on < 0) {
         const char* v = openrac_env_string("OPENRAC_TRACE_INPUT");
+
         on = v != NULL && v[0] != 0;
     }
 
@@ -123,8 +124,10 @@ int func_0013BA20(int port, int slot, int data) { /* scePadRead */
     } else if (!pads[port].pressure) {
         memset(out + 8, 0, 12);
     }
+
     if (trace_input() && port == 0) {
         static unsigned reads;
+
         if (reads++ % 100 == 0) {
             fprintf(
                 stderr,
@@ -222,6 +225,7 @@ int func_0013BE88(int port, int slot, int mode, int lock) { /* scePadSetMainMode
                 connected(port, slot)
             );
         }
+
         return 0;
     }
 
@@ -231,9 +235,11 @@ int func_0013BE88(int port, int slot, int mode, int lock) { /* scePadSetMainMode
     if (!mode) {
         pads[port].pressure = 0;
     }
+
     if (trace_input()) {
         fprintf(stderr, "[info] rac4 scePadSetMainMode port %d: mode %d\n", port, mode);
     }
+
     return 1;
 }
 

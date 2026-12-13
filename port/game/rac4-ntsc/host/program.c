@@ -81,7 +81,9 @@ static int loading_flight(void) {
 static int hero(float position[3], float rotation[3], int32_t* state) {
     int32_t level;
     uint32_t lower = 0;
+
     memcpy(&level, G(CURRENT_LEVEL), sizeof level);
+
     if (level == 2) {
         lower = CATACROM_BLOCK;
     } else if (level == 4) {
@@ -95,9 +97,11 @@ static int hero(float position[3], float rotation[3], int32_t* state) {
     } else if (level != 1) {
         return 0;
     }
+
     memcpy(position, G(HERO_POSITION - lower), 3 * sizeof(float));
     memcpy(rotation, G(HERO_ROTATION - lower), 3 * sizeof(float));
     memcpy(state, G(HERO_STATE - lower), sizeof *state);
+
     return 1;
 }
 
@@ -116,6 +120,7 @@ void rac4_install_front_end(void) {
 
 static int32_t word(gaddr at) {
     int32_t v;
+
     memcpy(&v, G(at), sizeof v);
     return v;
 }
@@ -129,6 +134,7 @@ void func_004E5550(void);
 
 int func_001579A0(void) {
     static int range_set;
+
     if (!range_set) {
         range_set = 1;
         /* As rac3-pal: only $gp and the levels' range. The executable's own C is not relocated
@@ -139,8 +145,10 @@ int func_001579A0(void) {
         openrac_guest_set_relocation(0, 0, PROGRAM_GP, NULL, 0, 0);
         openrac_guest_set_level_range(PROGRAMS_LOW, PROGRAMS_HIGH);
     }
+
     const int entry = func_001579A0__game();
     const int level = word(CURRENT_LEVEL);
+
     loaded_overlay = level >= 0 && level < LEVELS ? level : OPENRAC_OVERLAY_EXE;
     fprintf(
         stderr,
@@ -149,6 +157,7 @@ int func_001579A0(void) {
         word(NEXT_LEVEL),
         (unsigned)entry
     );
+
     return entry;
 }
 
@@ -169,26 +178,32 @@ void openrac_game_restore_overlay(int overlay) {
 void rac4_program_probe(void) {
     static long frame = -1, level;
     static long sent;
+
     if (frame < 0) {
         const char* v = openrac_env_string("OPENRAC_RAC4_NEXT");
         char* end = NULL;
+
         frame = v != NULL ? strtol(v, &end, 10) : 0;
         level = end != NULL && *end == ':' ? strtol(end + 1, NULL, 10) : -1;
+
         if (frame <= 0 && openrac_game_start_level >= 0
             && openrac_env_string("OPENRAC_DIRECT") != NULL) {
             frame = DIRECT_FRAME;
             level = openrac_game_start_level;
         }
     }
+
     if (frame <= 0 || level < 0 || loaded_overlay != OPENRAC_OVERLAY_EXE || ++sent != frame) {
         return;
     }
+
     fprintf(
         stderr,
         "[info] rac4: the front end was sent to level %ld (current %d)\n",
         level,
         word(CURRENT_LEVEL)
     );
+
     if (level == 1) {
         /* Level 1 as the main menu's New Game leaves for it (func_004D3618's first case):
          * func_004E5550 sets 0x00171B2C, 0x001DFC48 and 0x0021DAD8 to 1 and calls
@@ -201,8 +216,10 @@ void rac4_program_probe(void) {
          * available makes level entry (func_0046AC80's scan) pick and start it, as in retail.
          * OPENRAC_RAC4_CHALLENGE=0 keeps the empty menu. */
         const char* challenge = openrac_env_string("OPENRAC_RAC4_CHALLENGE");
+
         if (level <= 20 && (challenge == NULL || strcmp(challenge, "0") != 0)) {
             uint8_t* first = G(CHALLENGES + (gaddr)((level - 1) % 20) * CHALLENGE_BLOCK);
+
             if (first[8] == 0) {
                 /* Retail's Catacrom arrival (savestate 17) has 7 for the running challenge (bit 0 exists,
                  * bit 1 available, bit 2 active) and 1 for each other challenge the planet defines; the
@@ -227,6 +244,7 @@ void rac4_program_probe(void) {
                  * menu's CHALLENGES page can start any of them (Sarathos's Puma and Landstalker ones). */
                 const char* unlock = openrac_env_string("OPENRAC_RAC4_UNLOCK_CHALLENGES");
                 const uint8_t others = (unlock != NULL && unlock[0] == '1') ? 3 : 1;
+
                 for (int i = 1; i < defined; i++) {
                     if (i != hidden && first[i * 12 + 8] == 0) {
                         first[i * 12 + 8] = others;
@@ -234,6 +252,7 @@ void rac4_program_probe(void) {
                 }
             }
         }
+
         /* The bot upgrades a player has by then: one byte each at 0x00171B80 (the save's copy;
          * func_0047D368 sets it and the level's bot block). Retail gives two as challenge rewards
          * (the challenge table's completion record, byte 4): the Hacker (7) for Catacrom's fourth
@@ -241,11 +260,14 @@ void rac4_program_probe(void) {
          * at a hacker orb, and Torval's first challenge (its forcefield orbs) cannot be finished. */
         if (level != 1 && level != 2 && level <= 20) {
             uint8_t* upgrades = G(BOT_UPGRADES);
+
             upgrades[7] = 1;
+
             if (level != 4) {
                 upgrades[9] = 1;
             }
         }
+
         set_word(NEXT_LEVEL, (int32_t)level);
         set_word(FRONT_END_EXIT, 1);
     }
@@ -268,13 +290,17 @@ int func_004F24A8(int a0) {
     if (openrac_guest_overlay() >= 0) {
         return func_004F24A8__game(a0); /* a level's copy: its own table and cases */
     }
+
     int32_t index = a0 - 1;
+
     if (GREF(int32_t, 0x0021EDD4u) == 0 && GREF(int32_t, 0x0021EDD8u) == 1) {
         index = a0 - 0x15; /* split screen's levels */
     }
+
     if ((uint32_t)index >= 15u) {
         return 0;
     }
+
     switch (GREF(uint32_t, 0x003D32B0u + 4u * (uint32_t)index)) {
         case 0x004F24F8u:
             return 1;
@@ -303,22 +329,29 @@ int func_L00_005B2E70__game(float a0);
 
 int func_L00_005B2E70(float a0) {
     static int strict = -1;
+
     if (strict < 0) {
         strict = openrac_env_string("OPENRAC_RAC4_FADE_STRICT") != NULL;
     }
+
     const int done = func_L00_005B2E70__game(a0);
+
     if (done || strict) {
         return done;
     }
+
     const gaddr fade = openrac_relocate_level_data(0, 0x00222190u);
     const gaddr players = (gaddr)word(0x0021DDA4u);
     const int32_t count = players != 0 ? word(players) : 0;
     int reached = count > 0;
+
     for (int32_t i = 0; i < count && reached; i++) {
         float f;
+
         memcpy(&f, G(fade + 4u * (uint32_t)i), sizeof f);
         reached = f >= 1.0f - 1e-3f;
     }
+
     return reached;
 }
 
@@ -331,20 +364,26 @@ int func_L01_0056B5B0__game(int a0);
 
 int func_L01_0056B5B0(int a0) {
     static int skip = -1;
+
     if (skip < 0) {
         const char* v = openrac_env_string("OPENRAC_RAC4_SKIP_WAVES");
+
         skip = v != NULL && v[0] != '\0' && v[0] != '0';
     }
+
     if (skip && a0 != 0 && (gaddr)a0 < 0x02000000u) {
         gaddr node = GREF(uint32_t, (gaddr)a0 + 0x3F0u);
         int marked = 0;
+
         for (int k = 0; k < 64 && node != 0 && node < 0x02000000u; ++k) {
             if (GREF(uint32_t, node + 0x178u) != GREF(uint32_t, node + 0x174u)) {
                 GREF(uint32_t, node + 0x178u) = GREF(uint32_t, node + 0x174u);
                 ++marked;
             }
+
             node = GREF(uint32_t, node + 0x1ACu);
         }
+
         if (marked != 0) {
             fprintf(
                 stderr,
@@ -354,5 +393,6 @@ int func_L01_0056B5B0(int a0) {
             );
         }
     }
+
     return func_L01_0056B5B0__game(a0);
 }

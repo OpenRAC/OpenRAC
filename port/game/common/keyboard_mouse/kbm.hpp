@@ -397,6 +397,7 @@ struct MouseLook {
         const float ydir = t.invert_y ? -1.0f : 1.0f;
         const float smooth_dx = (dx + last_dx + older_dx) / 3.0f;
         const float smooth_dy = (dy + last_dy + older_dy) / 3.0f;
+
         older_dx = last_dx;
         last_dx = dx;
         older_dy = last_dy;

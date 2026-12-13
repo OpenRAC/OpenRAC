@@ -248,6 +248,7 @@ void apply_writes() {
 
             // Little-endian guest: the low bytes of the value are the halfword's or byte's.
             const std::size_t bytes = size == 'h' ? 2 : size == 'b' ? 1 : 4;
+
             std::memcpy(G(static_cast<gaddr>(address)), &word, bytes);
         }
 

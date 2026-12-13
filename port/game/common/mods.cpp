@@ -3054,11 +3054,14 @@ bool debug_save(
     const auto started = std::chrono::steady_clock::now();
     const std::size_t size = snapshot_size_of(host);
     std::vector<std::uint8_t> bytes(size);
+
     if (size == 0 || snapshot_save_of(host, bytes.data(), size) != 0) {
         log::error("OPENRAC_SAVESTATE_SAVE: the snapshot at tick {} failed", tick);
         return false;
     }
+
     DebugStateHeader header{};
+
     std::memcpy(header.magic, kDebugStateMagic, sizeof(header.magic));
     header.version = kDebugStateVersion;
     header.overlay = host->loaded_level();
@@ -3067,16 +3070,19 @@ bool debug_save(
     header.payload = size;
     header.vu0_size = sizeof(openrac_vu0);
     std::ofstream out(fs::path(file), std::ios::binary | std::ios::trunc);
+
     out.write(reinterpret_cast<const char*>(&header), sizeof(header));
     // VU0's registers are host state (ee.h), not guest memory, and the game's macro-mode code reads
     // values a previous tick left in them.
     out.write(reinterpret_cast<const char*>(&openrac_vu0), sizeof(openrac_vu0));
     out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(size));
     out.close();
+
     if (!out) {
         log::error("OPENRAC_SAVESTATE_SAVE: cannot write {}", file);
         return false;
     }
+
     // The saving run then restores what it saved, as a load does (sounds cut and rebuilt from the
     // saved banks, the renderer rebuilt, VU0 as saved): sounds playing are not in the state, so
     // without this the run that saved and the runs that load it would part at the first sound the
@@ -3084,6 +3090,7 @@ bool debug_save(
     if (snapshot_load_of(host, bytes.data(), size) != 0) {
         log::error("OPENRAC_SAVESTATE_SAVE: the saving run could not restore its own state");
     }
+
     log::info(
         "savestate: saved tick {} (level {}, boundary {}) to {} ({} MB, {:.0f} ms)",
         tick,
@@ -3094,6 +3101,7 @@ bool debug_save(
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started)
             .count()
     );
+
     return true;
 }
 
@@ -3107,18 +3115,23 @@ std::optional<std::string> hotkey_dir() {
         const std::optional<std::string_view> v = env::value(env::Var::SavestateHotkeyDir);
         return v && !v->empty() ? std::optional<std::string>(std::string(*v)) : std::nullopt;
     }();
+
     return dir;
 }
 
 void hotkey_savestate(const Host* host, std::uint32_t tick, std::uint32_t boundary) {
     const std::optional<std::string> dir = hotkey_dir();
+
     if (!dir || !g_hotkey_save_wanted.exchange(false)) {
         return;
     }
+
     std::error_code ec;
+
     fs::create_directories(fs::path(*dir), ec);
     const std::string file = (fs::path(*dir) / std::format("hotkey_f{}.state", tick)).string();
     const bool ok = debug_save(host, tick, boundary, file);
+
     if (ok) {
         log::info(
             "savestate saved: {} (F8 at frame {}, level {}; load: OPENRAC_SAVESTATE_LOAD={})",
@@ -3130,7 +3143,9 @@ void hotkey_savestate(const Host* host, std::uint32_t tick, std::uint32_t bounda
     } else {
         log::error("savestate: F8 at frame {} could not write {}", tick, file);
     }
+
     const std::lock_guard<std::mutex> lock(g_hotkey_result_lock);
+
     g_hotkey_result = HotkeySavestateResult{.done = true, .ok = ok, .file = file};
 }
 
@@ -3138,14 +3153,18 @@ void hotkey_savestate(const Host* host, std::uint32_t tick, std::uint32_t bounda
 std::vector<std::pair<std::uint64_t, std::string>> debug_save_list() {
     std::vector<std::pair<std::uint64_t, std::string>> list;
     const std::optional<std::string_view> spec = env::value(env::Var::SavestateSave);
+
     if (!spec) {
         return list;
     }
+
     std::string_view rest = *spec;
+
     while (!rest.empty()) {
         const std::size_t comma = rest.find(',');
         const std::string_view item = rest.substr(0, comma);
         const std::size_t colon = item.find(':');
+
         if (colon != std::string_view::npos && colon > 0 && colon + 1 < item.size()) {
             list.emplace_back(
                 std::strtoull(std::string(item.substr(0, colon)).c_str(), nullptr, 10),
@@ -3154,18 +3173,23 @@ std::vector<std::pair<std::uint64_t, std::string>> debug_save_list() {
         } else if (!item.empty()) {
             log::warn("OPENRAC_SAVESTATE_SAVE: '{}' is not FRAME:FILE", item);
         }
+
         rest = comma == std::string_view::npos ? std::string_view{} : rest.substr(comma + 1);
     }
+
     return list;
 }
 
 void debug_savestates(std::uint32_t tick, std::uint32_t boundary) {
     const Host* host = g_savestate_host;
+
     if (host == nullptr || host->loaded_level == nullptr) {
         return;
     }
+
     // Each save at the first boundary from its FRAME on.
     static std::vector<std::pair<std::uint64_t, std::string>> saves = debug_save_list();
+
     for (auto it = saves.begin(); it != saves.end();) {
         if (tick >= it->first) {
             debug_save(host, tick, boundary, it->second);
@@ -3174,6 +3198,7 @@ void debug_savestates(std::uint32_t tick, std::uint32_t boundary) {
             ++it;
         }
     }
+
     hotkey_savestate(host, tick, boundary);
 
     // OPENRAC_SAVESTATE_LOAD=FILE[@FRAME]: restored once. Without @FRAME, at the first boundary of
@@ -3181,26 +3206,34 @@ void debug_savestates(std::uint32_t tick, std::uint32_t boundary) {
     // to the level the state was saved in, so the loop on the host's stack is that level's.
     static const std::optional<std::string_view> load_spec = env::value(env::Var::SavestateLoad);
     static bool load_done = !load_spec || load_spec->empty();
+
     if (load_done) {
         return;
     }
+
     static std::string load_file;
+
     static long long load_at = -1;
     static std::vector<std::uint8_t> state;
     static DebugStateHeader header{};
     static openrac_vu0_state vu0{};
     static bool read = false;
+
     if (!read) {
         read = true;
         load_file = std::string(*load_spec);
         const std::size_t at = load_file.rfind('@');
+
         if (at != std::string::npos && at + 1 < load_file.size()
             && load_file.find_first_not_of("0123456789", at + 1) == std::string::npos) {
             load_at = std::strtoll(load_file.c_str() + at + 1, nullptr, 10);
             load_file.resize(at);
         }
+
         std::ifstream in(fs::path(load_file), std::ios::binary);
+
         in.read(reinterpret_cast<char*>(&header), sizeof(header));
+
         if (!in || std::memcmp(header.magic, kDebugStateMagic, sizeof(header.magic)) != 0
             || header.version != kDebugStateVersion || header.payload != snapshot_size_of(host)
             || header.vu0_size != sizeof(vu0)
@@ -3212,12 +3245,15 @@ void debug_savestates(std::uint32_t tick, std::uint32_t boundary) {
             );
             std::exit(5);
         }
+
         state.resize(header.payload);
         in.read(reinterpret_cast<char*>(state.data()), static_cast<std::streamsize>(state.size()));
+
         if (!in) {
             log::error("OPENRAC_SAVESTATE_LOAD: {} is cut short", load_file);
             std::exit(5);
         }
+
         log::info(
             "savestate: {} holds tick {} of level {} (boundary {}); restored {}",
             load_file,
@@ -3228,24 +3264,29 @@ void debug_savestates(std::uint32_t tick, std::uint32_t boundary) {
                          : std::string("once that level has control")
         );
     }
+
     if (load_at >= 0) {
         if (static_cast<long long>(tick) < load_at) {
             return;
         }
     } else {
         const std::int64_t since = host->since_control != nullptr ? host->since_control() : -1;
+
         if (host->loaded_level() != header.overlay || since < 0 || boundary != header.boundary) {
             return;
         }
     }
+
     load_done = true;
     const auto started = std::chrono::steady_clock::now();
+
     if (snapshot_load_of(host, state.data(), state.size()) != 0) {
         log::error(
             "OPENRAC_SAVESTATE_LOAD: {} was refused (another build, game or disc?)", load_file
         );
         std::exit(5);
     }
+
     openrac_vu0 = vu0;
     log::info(
         "savestate: restored tick {} of level {} at tick {} ({:.0f} ms)",
@@ -3272,6 +3313,7 @@ void request_hotkey_savestate() {
 
 HotkeySavestateResult take_hotkey_savestate_result() {
     const std::lock_guard<std::mutex> lock(g_hotkey_result_lock);
+
     return std::exchange(g_hotkey_result, HotkeySavestateResult{});
 }
 

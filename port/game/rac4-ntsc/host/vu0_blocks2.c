@@ -53,7 +53,9 @@ static void vu_set_dest(
     if (!dest) {
         return;
     }
+
     float* out = (dest == ACC) ? vu->acc : vu->vf[dest];
+
     for (int lane = 0; lane < 4; ++lane) {
         if (mask & (X >> lane)) {
             out[lane] = result[lane];
@@ -72,12 +74,15 @@ static void vu_fmac(
     const float* left = source ? vu->vf[source] : vf0;
     float result[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     uint32_t mac = 0;
+
     for (int lane = 0; lane < 4; ++lane) {
         if (!(mask & (X >> lane))) {
             continue;
         }
+
         const float a = left[lane];
         const float b = right[lane];
+
         switch (op) {
             case VU_ADD:
                 result[lane] = openrac_ps2_add(a, b);
@@ -95,8 +100,10 @@ static void vu_fmac(
                 result[lane] = openrac_ps2_sub(vu->acc[lane], openrac_ps2_mul(a, b));
                 break;
         }
+
         mac |= openrac_vu0_mac(result[lane], lane);
     }
+
     vu_set_dest(vu, dest, mask, result);
     openrac_vu0_set_mac(vu, mac);
 }
@@ -110,6 +117,7 @@ static void vu_broadcast(
     enum vu_op op
 ) {
     const float right[4] = {scalar, scalar, scalar, scalar};
+
     vu_fmac(vu, dest, mask, source, right, op);
 }
 
@@ -119,6 +127,7 @@ static void vu_opmula(openrac_vu0_state* vu, unsigned fs, unsigned ft) {
     const float x = openrac_ps2_mul(left[1], right[2]);
     const float y = openrac_ps2_mul(left[2], right[0]);
     const float z = openrac_ps2_mul(left[0], right[1]);
+
     vu->acc[0] = x;
     vu->acc[1] = y;
     vu->acc[2] = z;
@@ -129,11 +138,13 @@ static void vu_max(openrac_vu0_state* vu, unsigned dest, unsigned mask, unsigned
     const float* left = fs ? vu->vf[fs] : vf0;
     const float* right = ft ? vu->vf[ft] : vf0;
     float result[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+
     for (int lane = 0; lane < 4; ++lane) {
         if (mask & (X >> lane)) {
             result[lane] = openrac_ps2_lt(left[lane], right[lane]) ? right[lane] : left[lane];
         }
     }
+
     vu_set_dest(vu, dest, mask, result);
 }
 
@@ -142,11 +153,13 @@ static void vu_max_scalar(
 ) {
     const float* left = fs ? vu->vf[fs] : vf0;
     float result[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+
     for (int lane = 0; lane < 4; ++lane) {
         if (mask & (X >> lane)) {
             result[lane] = openrac_ps2_lt(left[lane], scalar) ? scalar : left[lane];
         }
     }
+
     vu_set_dest(vu, dest, mask, result);
 }
 
@@ -155,11 +168,13 @@ static void vu_mini_scalar(
 ) {
     const float* left = fs ? vu->vf[fs] : vf0;
     float result[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+
     for (int lane = 0; lane < 4; ++lane) {
         if (mask & (X >> lane)) {
             result[lane] = openrac_ps2_gt(left[lane], scalar) ? scalar : left[lane];
         }
     }
+
     vu_set_dest(vu, dest, mask, result);
 }
 
@@ -167,7 +182,9 @@ static void vu_mfir(openrac_vu0_state* vu, unsigned ft, unsigned mask, unsigned 
     if (!ft) {
         return;
     }
+
     const int32_t sval = (int32_t)(int16_t)(vu->vi[vi_src] & 0xFFFFu);
+
     for (int lane = 0; lane < 4; ++lane) {
         if (mask & (X >> lane)) {
             memcpy(&vu->vf[ft][lane], &sval, sizeof(sval));
@@ -177,6 +194,7 @@ static void vu_mfir(openrac_vu0_state* vu, unsigned ft, unsigned mask, unsigned 
 
 static uint32_t vu_ilw_w(uint32_t slot) {
     const uint32_t* src = (const uint32_t*)G(openrac_vu0_addr(slot));
+
     return src[3] & 0xFFFFu;
 }
 
@@ -184,7 +202,9 @@ static void vu_move(openrac_vu0_state* vu, unsigned dest, unsigned mask, unsigne
     if (!dest) {
         return;
     }
+
     const float* src = fs ? vu->vf[fs] : vf0;
+
     for (int lane = 0; lane < 4; ++lane) {
         if (mask & (X >> lane)) {
             memcpy(&vu->vf[dest][lane], &src[lane], sizeof(float));
@@ -198,18 +218,24 @@ static void vu_itof(
     if (!dest) {
         return;
     }
+
     const float* src = fs ? vu->vf[fs] : vf0;
     const float scale = frac_bits ? openrac_ee_f((127u - frac_bits) << 23) : 1.0f;
+
     for (int lane = 0; lane < 4; ++lane) {
         if (!(mask & (X >> lane))) {
             continue;
         }
+
         uint32_t bits = 0;
+
         memcpy(&bits, &src[lane], sizeof(bits));
         float f = openrac_ps2_itof(bits);
+
         if (frac_bits) {
             f = openrac_ps2_mul(f, scale);
         }
+
         vu->vf[dest][lane] = f;
     }
 }
@@ -220,14 +246,18 @@ static void vu_ftoi(
     if (!dest) {
         return;
     }
+
     const float* src = fs ? vu->vf[fs] : vf0;
     const float scale = frac_bits ? openrac_ee_f((127u + frac_bits) << 23) : 1.0f;
+
     for (int lane = 0; lane < 4; ++lane) {
         if (!(mask & (X >> lane))) {
             continue;
         }
+
         float v = frac_bits ? openrac_ps2_mul(src[lane], scale) : src[lane];
         const uint32_t bits = openrac_ps2_ftoi(v);
+
         memcpy(&vu->vf[dest][lane], &bits, sizeof(bits));
     }
 }
@@ -236,8 +266,10 @@ static void vu_mtir(openrac_vu0_state* vu, unsigned vi_dst, unsigned fs, unsigne
     if (!vi_dst) {
         return;
     }
+
     const float* src = fs ? vu->vf[fs] : vf0;
     uint32_t bits = 0;
+
     memcpy(&bits, &src[lane], sizeof(bits));
     vu->vi[vi_dst] = bits & 0xFFFFu;
 }
@@ -246,7 +278,9 @@ static void vu_lq_slot(openrac_vu0_state* vu, unsigned ft, unsigned mask, uint32
     if (!ft) {
         return;
     }
+
     const float* src = (const float*)G(openrac_vu0_addr(slot));
+
     for (int lane = 0; lane < 4; ++lane) {
         if (mask & (X >> lane)) {
             memcpy(&vu->vf[ft][lane], &src[lane], sizeof(float));
@@ -257,6 +291,7 @@ static void vu_lq_slot(openrac_vu0_state* vu, unsigned ft, unsigned mask, uint32
 static void vu_sq_slot(openrac_vu0_state* vu, unsigned fs, unsigned mask, uint32_t slot) {
     const float* src = fs ? vu->vf[fs] : vf0;
     float* dst = (float*)G(openrac_vu0_addr(slot));
+
     for (int lane = 0; lane < 4; ++lane) {
         if (mask & (X >> lane)) {
             memcpy(&dst[lane], &src[lane], sizeof(float));
@@ -291,6 +326,7 @@ static void vu_m43_basis(openrac_vu0_state* vu, unsigned left0, unsigned right0,
         vu_broadcast(vu, ACC, XYZW, right0 + 1, vu->vf[left0 + 1][col], VU_MADD);
         vu_broadcast(vu, out0 + col, XYZW, right0 + 2, vu->vf[left0 + 2][col], VU_MADD);
     }
+
     vu_broadcast(vu, ACC, XYZW, right0 + 0, vu->vf[left0 + 0][3], VU_MUL);
     vu_broadcast(vu, ACC, XYZW, right0 + 1, vu->vf[left0 + 1][3], VU_MADD);
     vu_broadcast(vu, ACC, XYZW, right0 + 2, vu->vf[left0 + 2][3], VU_MADD);
@@ -316,9 +352,11 @@ void rac4_vu0_aa8_basis(void) {
  * vf1..vf14 to slots 131..183 (step 4). Note [E] is at 0x00A0 with 0x00A8 delay slot. */
 void rac4_vu0_1170d0_save_all(void) {
     openrac_vu0_state* vu = OPENRAC_VU0;
+
     for (unsigned i = 0; i < 8; ++i) {
         vu_sq_slot(vu, 16u + i, XYZW, 187u + i * 4u);
     }
+
     for (unsigned i = 0; i < 14; ++i) {
         vu_sq_slot(vu, 1u + i, XYZW, 131u + i * 4u);
     }
@@ -327,6 +365,7 @@ void rac4_vu0_1170d0_save_all(void) {
 /* 0x00B0 (block 0x001170D0): Restore vf16..vf23 from slots 187..215 (step 4). */
 void rac4_vu0_b0_restore_vf16_vf23(void) {
     openrac_vu0_state* vu = OPENRAC_VU0;
+
     for (unsigned i = 0; i < 8; ++i) {
         vu_lq_slot(vu, 16u + i, XYZW, 187u + i * 4u);
     }
@@ -335,6 +374,7 @@ void rac4_vu0_b0_restore_vf16_vf23(void) {
 /* 0x00F0 (block 0x001170D0): Restore vf1..vf14 from slots 131..183 (step 4). */
 void rac4_vu0_f0_restore_vf1_vf14(void) {
     openrac_vu0_state* vu = OPENRAC_VU0;
+
     for (unsigned i = 0; i < 14; ++i) {
         vu_lq_slot(vu, 1u + i, XYZW, 131u + i * 4u);
     }
@@ -364,22 +404,30 @@ static void vu_1170d0_quat_xform(
     vu_broadcast(vu, sum_reg, XYZW, q_reg, vu->vf[q_reg][3], VU_MADD);
 
     const int match = (vu->vi[1] == vu->vi[2]);
+
     vu_broadcast(vu, ACC, XYZW, 25, vu->vf[sq_reg][0], VU_MUL);
     vu_set_vi(vu, 2, vu->vi[2] + 1u);
     vu_broadcast(vu, ACC, XYZW, 26, vu->vf[sq_reg][1], VU_MADD);
+
     if (match) {
         vu_move(vu, cur_base + 1, XYZW, alt_base + 1);
     }
+
     vu_broadcast(vu, ACC, XYZW, 27, vu->vf[sq_reg][2], VU_MADD);
+
     if (match) {
         vu_move(vu, cur_base + 2, XYZW, alt_base + 2);
     }
+
     vu_broadcast(vu, den_reg, XYZW, 28, vu->vf[sq_reg][3], VU_MADD);
+
     if (match) {
         vu_move(vu, cur_base + 0, XYZW, alt_base + 0);
     }
+
     vu_broadcast(vu, sq_reg, XYZ, s_reg, vu->vf[24][0], VU_MUL);
     vu_broadcast(vu, flag_reg, XYZ, t_reg, vu->vf[24][1], VU_MUL);
+
     if (match) {
         vu_move(vu, cur_base + 3, XYZW, alt_base + 3);
     }
@@ -423,6 +471,7 @@ static void vu_1170d0_quat_xform(
     vu_broadcast(vu, o0, XYZW, o0, vu->q, VU_MUL);
     vu_broadcast(vu, o1, XYZW, o1, vu->q, VU_MUL);
     const int use_alt = (vu->vi[1] == 0);
+
     vu_broadcast(vu, o2, XYZW, o2, vu->q, VU_MUL);
     vu_broadcast(vu, diff_reg, XYZW, m3, vf0[3], VU_MADD);
 
@@ -430,6 +479,7 @@ static void vu_1170d0_quat_xform(
     const float sx = vu->vf[sq_reg][0];
     const float sy = vu->vf[sq_reg][1];
     const float sz = vu->vf[sq_reg][2];
+
     vu_broadcast(vu, dst + 0, XYZW, o0, sx, VU_MUL);
     vu_broadcast(vu, dst + 1, XYZW, o1, sy, VU_MUL);
     vu_broadcast(vu, dst + 2, XYZW, o2, sz, VU_MUL);
@@ -464,6 +514,7 @@ static void vu_1170d0_unpack_slots(openrac_vu0_state* vu, unsigned r0, unsigned 
 
     vu_set_vi(vu, 9, vu->vi[9] & vu->vi[14]);
     const uint32_t base = vu->vi[9];
+
     for (unsigned i = 0; i < 4; ++i) {
         vu_sq_slot(vu, 1u + i, XYZW, (128u + base + i * 4u) & 0xFFu);
     }
@@ -472,6 +523,7 @@ static void vu_1170d0_unpack_slots(openrac_vu0_state* vu, unsigned r0, unsigned 
     vu_broadcast(vu, 2, XYZW, 30, vu->vf[6][1], VU_ADD);
     vu_broadcast(vu, 3, XYZW, 30, vu->vf[6][2], VU_ADD);
     vu_broadcast(vu, 4, XYZW, 30, vu->vf[6][3], VU_ADD);
+
     for (unsigned i = 0; i < 4; ++i) {
         vu_sq_slot(vu, 1u + i, XYZW, (144u + base + i * 4u) & 0xFFu);
     }
@@ -499,9 +551,11 @@ static void vu_1170d0_160_bank(
     vu_itof(vu, flag_reg, XZ, flag_reg, 0);
     vu_broadcast(vu, ACC, XZ, 30, vu->vf[31][1], VU_ADD);
     vu_broadcast(vu, flag_reg, XZ, flag_reg, vu->vf[31][2], VU_MADD);
+
     for (unsigned l = 0; l < 4; ++l) {
         vu_lq_slot(vu, dst_base + 0, X >> l, vu->vi[1 + l]);
     }
+
     for (unsigned l = 0; l < 4; ++l) {
         vu_lq_slot(vu, dst_base + 1, X >> l, vu->vi[5 + l]);
     }
@@ -516,7 +570,9 @@ void rac4_vu0_250_anim_b(void) {
 void rac4_vu0_160_anim(void) {
     openrac_vu0_state* vu = OPENRAC_VU0;
     const int neg = ((int16_t)(vu->vi[13] & 0xFFFFu)) < 0;
+
     vu_set_vi(vu, 13, (uint32_t)(-(int32_t)(int16_t)(vu->vi[13] & 0xFFFFu)));
+
     if (neg) {
         rac4_vu0_250_anim_b();
     } else {
@@ -534,12 +590,15 @@ static void vu_1170d0_330_bank(openrac_vu0_state* vu, unsigned in_base, unsigned
     for (unsigned l = 0; l < 4; ++l) {
         vu_broadcast(vu, 5 + l, X, 0, vu->vf[alt_base + 0][l], VU_ADD);
     }
+
     for (unsigned l = 0; l < 4; ++l) {
         vu_broadcast(vu, 5 + l, Y, 0, vu->vf[alt_base + 1][l], VU_ADD);
     }
+
     for (unsigned l = 0; l < 4; ++l) {
         vu_lq_slot(vu, 1, X >> l, vu->vi[1 + l]);
     }
+
     for (unsigned l = 0; l < 4; ++l) {
         vu_lq_slot(vu, 2, X >> l, vu->vi[5 + l]);
     }
@@ -560,18 +619,23 @@ static void vu_1170d0_330_bank(openrac_vu0_state* vu, unsigned in_base, unsigned
 
     /* FSAND vi1, 0x002 executes in the IBNE vi10 branch delay slot. */
     vu_set_vi(vu, 1, dot1_neg);
+
     if (vu->vi[10] == 0u) {
         if (vu->vi[11] == 0u) {
             vu_broadcast(vu, ACC, XYZW, alt_base + 0, vu->vf[28][3], VU_MUL);
+
             if (vu->vi[1] == 0u) {
                 vu_broadcast(vu, alt_base + 0, XYZW, 1, vu->vf[28][0], VU_MADD);
             } else {
                 vu_broadcast(vu, alt_base + 0, XYZW, 1, vu->vf[28][0], VU_MSUB);
             }
         }
+
         vu_set_vi(vu, 2, dot2_neg);
+
         if (vu->vi[12] == 0u) {
             vu_broadcast(vu, ACC, XYZW, alt_base + 1, vu->vf[28][3], VU_MUL);
+
             if (vu->vi[2] == 0u) {
                 vu_broadcast(vu, alt_base + 1, XYZW, 2, vu->vf[28][0], VU_MADD);
             } else {
@@ -579,6 +643,7 @@ static void vu_1170d0_330_bank(openrac_vu0_state* vu, unsigned in_base, unsigned
             }
         }
     }
+
     vu_sq_slot(vu, 29, XYZ, vu->vi[15]);
     vu_set_vi(vu, 15, vu->vi[15] + 1u);
     vu_sq_slot(vu, 29, XYZ, vu->vi[15]);
@@ -603,8 +668,10 @@ void rac4_vu0_330_anim(void) {
 void rac4_vu0_620_anim_pos(void) {
     openrac_vu0_state* vu = OPENRAC_VU0;
     const int neg = ((int16_t)(vu->vi[13] & 0xFFFFu)) < 0;
+
     vu_set_vi(vu, 13, (uint32_t)(-(int32_t)(int16_t)(vu->vi[13] & 0xFFFFu)));
     const unsigned in_base = neg ? 20u : 10u;
+
     vu_move(vu, 7, XYZW, in_base + 0);
     vu_move(vu, 8, XYZW, in_base + 2);
     vu_mtir(vu, 9, in_base + 1, 0);
@@ -665,29 +732,36 @@ static void vu_100080_common_prep(openrac_vu0_state* vu) {
 /* 0x0888 ($vi27 = 0x111): 3-weight skinning transform + light. */
 void rac4_vu0_888_skin3(void) {
     openrac_vu0_state* vu = OPENRAC_VU0;
+
     vu_100080_common_prep(vu);
+
     for (unsigned r = 0; r < 4; ++r) {
         vu_broadcast(vu, ACC, XYZW, 10 + r, vu->vf[9][0], VU_MUL);
         vu_broadcast(vu, ACC, XYZW, 14 + r, vu->vf[9][1], VU_MADD);
         vu_broadcast(vu, 18 + r, XYZW, 18 + r, vu->vf[9][2], VU_MADD);
     }
+
     vu_100080_vtx_tail(vu);
 }
 
 /* 0x0908 ($vi27 = 0x121): 2-weight skinning transform + light. */
 void rac4_vu0_908_skin2(void) {
     openrac_vu0_state* vu = OPENRAC_VU0;
+
     vu_100080_common_prep(vu);
+
     for (unsigned r = 0; r < 4; ++r) {
         vu_broadcast(vu, ACC, XYZW, 10 + r, vu->vf[9][0], VU_MUL);
         vu_broadcast(vu, 18 + r, XYZW, 14 + r, vu->vf[9][1], VU_MADD);
     }
+
     vu_100080_vtx_tail(vu);
 }
 
 /* 0x0968 ($vi27 = 0x12D): 1-weight rigid transform + light. */
 void rac4_vu0_968_skin1(void) {
     openrac_vu0_state* vu = OPENRAC_VU0;
+
     vu_broadcast(vu, 4, XY, 8, vu->vf[8][2], VU_MUL);
     vu_move(vu, 18, XYZW, 10);
     vu_broadcast(vu, 5, Z, 0, vu->vf[8][3], VU_ADD);
@@ -744,9 +818,11 @@ static void vu_100080_common_a_half(
     vu_broadcast(vu, ACC, XYZW, 22, vu->vf[14][1], VU_MADD);
     vu_set_vi(vu, vi_done_flag, 1u);
     vu_broadcast(vu, 15, XYZW, 23, vu->vf[14][3], VU_MADD);
+
     if (vi_counter_idx > 0) {
         vu_set_vi(vu, (unsigned)vi_counter_idx, vu->vi[vi_counter_idx] - 1u);
     }
+
     vu_broadcast(vu, ACC, XYZW, 20, vu->q, VU_MUL);
     vu_fmac(vu, 20, XYZW, 19, vu->vf[27], VU_MUL);
     vu_lq_slot(vu, 27, XYZW, 254u);
@@ -827,9 +903,11 @@ static void vu_100080_blend2_half(
     vu_broadcast(vu, out_acc_reg, XYZW, 31, vf0[3], VU_MADD);
     vu_lq_slot(vu, 27, XYZW, 254u);
     vu_ftoi(vu, out_ftoi_reg, XYZW, 18, 0);
+
     if (vu->vi[vi_counter_idx] != 0u) {
         vu_set_vi(vu, (unsigned)vi_counter_idx, vu->vi[vi_counter_idx] - 1u);
     }
+
     vu_rsqrt(vu, vf0[3], vu->vf[16][0]);
     vu_fmac(vu, 16, XYZW, 15, vu->vf[15], VU_MUL);
     vu_broadcast(vu, ACC, XYZW, 21, vu->vf[13][1], VU_MUL);
@@ -960,6 +1038,7 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                 vu_div(vu, vf0[0], vf0[3]);
                 vu_max_scalar(vu, 20, XYZW, 0, vf0[3]);
                 vu_set_vi(vu, 11, 2u);
+
                 if ((int16_t)(vu->vi[3] & 0xFFFFu) >= 0) {
                     pc = 0x01E8u;
                 } else if (vu->vi[4] != 0u) {
@@ -967,6 +1046,7 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                 } else {
                     pc = 0x0038u;
                 }
+
                 break;
             }
             case 0x0038u:
@@ -977,6 +1057,7 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                     pc = 0x06D8u;
                     break;
                 }
+
                 vu_100080_common_a_half(vu, 11, 12, 11, 8, 5, 2);
                 pc = 0x00F0u;
                 break;
@@ -984,6 +1065,7 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                 if (vu->vi[1] != 0u) {
                     return 0x00F0u;
                 }
+
                 pc = 0x0110u;
                 break;
             case 0x0110u:
@@ -994,6 +1076,7 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                     pc = 0x07B0u;
                     break;
                 }
+
                 vu_100080_common_a_half(vu, 9, 10, 9, 8, 5, 1);
                 pc = 0x01C8u;
                 break;
@@ -1001,15 +1084,18 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                 if (vu->vi[2] != 0u) {
                     return 0x01C8u;
                 }
+
                 pc = 0x0038u;
                 break;
             case 0x01E8u: {
                 const int b2_done = (vu->vi[3] == 0u);
                 vu_100080_blend2_half(vu, 11, 12, 11, 3, 2);
+
                 if (b2_done) {
                     pc = (vu->vi[4] == 0u) ? 0x00F0u : 0x0560u;
                     break;
                 }
+
                 pc = 0x02F0u;
                 break;
             }
@@ -1017,15 +1103,18 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                 if (vu->vi[1] != 0u) {
                     return 0x02F0u;
                 }
+
                 pc = 0x0310u;
                 break;
             case 0x0310u: {
                 const int b2_done = (vu->vi[3] == 0u);
                 vu_100080_blend2_half(vu, 9, 10, 9, 3, 1);
+
                 if (b2_done) {
                     pc = (vu->vi[4] == 0u) ? 0x01C8u : 0x06A8u;
                     break;
                 }
+
                 pc = 0x0418u;
                 break;
             }
@@ -1033,40 +1122,48 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                 if (vu->vi[2] != 0u) {
                     return 0x0418u;
                 }
+
                 pc = 0x01E8u;
                 break;
             case 0x0438u:
                 vu_100080_blend3_half(vu, 11, 12, 11, 4, 2);
+
                 if (vu->vi[4] == 0u) {
                     pc = 0x00F0u;
                     break;
                 }
+
                 pc = 0x0560u;
                 break;
             case 0x0560u:
                 if (vu->vi[1] != 0u) {
                     return 0x0560u;
                 }
+
                 pc = 0x0580u;
                 break;
             case 0x0580u:
                 vu_100080_blend3_half(vu, 9, 10, 9, 4, 1);
+
                 if (vu->vi[4] == 0u) {
                     pc = 0x01C8u;
                     break;
                 }
+
                 pc = 0x06A8u;
                 break;
             case 0x06A8u:
                 if (vu->vi[2] != 0u) {
                     return 0x06A8u;
                 }
+
                 pc = 0x0438u;
                 break;
             case 0x06C8u:
                 if (vu->vi[11] == 0u) {
                     return 0u; /* Reaches 0x0878 [E] + 0x0880. */
                 }
+
                 pc = 0x06D8u;
                 break;
             case 0x06D8u:
@@ -1077,9 +1174,11 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                 if (vu->vi[1] != 0u) {
                     return 0x0780u;
                 }
+
                 if (vu->vi[11] == 0u) {
                     return 0u; /* 0x07A0 branches to 0x0878 [E] + 0x0880. */
                 }
+
                 pc = 0x07B8u;
                 break;
             case 0x07B0u:
@@ -1093,6 +1192,7 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                 if (vu->vi[2] != 0u) {
                     return 0x0858u;
                 }
+
                 pc = 0x06C8u;
                 break;
             default:
@@ -1109,7 +1209,9 @@ uint32_t rac4_vu0_100080_resume(void) {
     if (g_vu0_100080_wait_pc == 0u) {
         return 0u;
     }
+
     g_vu0_100080_wait_pc = vu_100080_run_from(OPENRAC_VU0, g_vu0_100080_wait_pc);
+
     return g_vu0_100080_wait_pc;
 }
 
@@ -1128,26 +1230,32 @@ void rac4_vu0_set_vif0_block(uint32_t ee_block_addr) {
 
 static void vu_100ae0_itof15_pass(openrac_vu0_state* vu, unsigned in_base, unsigned out_base) {
     vu->i = openrac_ee_f(0x478000F3u);
+
     for (unsigned r = 0; r < 4; ++r) {
         vu_itof(vu, in_base + r, XYZ, in_base + r, 15);
     }
+
     for (unsigned r = 0; r < 4; ++r) {
         vu_broadcast(vu, ACC, XYZW, 24, vu->vf[in_base + r][0], VU_MUL);
         vu_broadcast(vu, ACC, XYZW, 25, vu->vf[in_base + r][1], VU_MADD);
         vu_broadcast(vu, in_base + r, XYZW, 26, vu->vf[in_base + r][2], VU_MADD);
     }
+
     for (unsigned r = 0; r < 4; ++r) {
         vu_fmac(vu, 17 + r, XYZ, in_base + r, vu->vf[30], VU_MUL);
     }
+
     for (unsigned r = 0; r < 4; ++r) {
         vu_max(vu, in_base + r, XYZ, in_base + r, 17 + r);
     }
+
     for (unsigned r = 0; r < 4; ++r) {
         vu_broadcast(vu, ACC, XYZW, 31, vf0[3], VU_MUL);
         vu_broadcast(vu, ACC, XYZW, 27, vu->vf[in_base + r][0], VU_MADD);
         vu_broadcast(vu, ACC, XYZW, 28, vu->vf[in_base + r][1], VU_MADD);
         vu_broadcast(vu, out_base + r, XYZW, 29, vu->vf[in_base + r][2], VU_MADD);
     }
+
     for (unsigned r = 0; r < 4; ++r) {
         vu_mini_scalar(vu, out_base + r, XYZ, out_base + r, vu->i);
     }
@@ -1165,26 +1273,32 @@ void rac4_vu0_100ae0_160(void) {
 
 static void vu_100ae0_mulz_pass(openrac_vu0_state* vu, unsigned in_base, unsigned bias_base) {
     vu->i = openrac_ee_f(0x478000F3u);
+
     for (unsigned r = 0; r < 4; ++r) {
         vu_broadcast(vu, in_base + r, XY, in_base + r, vu->vf[in_base + r][2], VU_MUL);
     }
+
     for (unsigned r = 0; r < 4; ++r) {
         vu_broadcast(vu, ACC, XYZW, 24, vu->vf[in_base + r][0], VU_MUL);
         vu_broadcast(vu, ACC, XYZW, 25, vu->vf[in_base + r][1], VU_MADD);
         vu_broadcast(vu, in_base + r, XYZW, 26, vu->vf[in_base + r][3], VU_MADD);
     }
+
     for (unsigned r = 0; r < 4; ++r) {
         vu_fmac(vu, 17 + r, XYZ, in_base + r, vu->vf[30], VU_MUL);
     }
+
     for (unsigned r = 0; r < 4; ++r) {
         vu_max(vu, in_base + r, XYZ, in_base + r, 17 + r);
     }
+
     for (unsigned r = 0; r < 4; ++r) {
         vu_broadcast(vu, ACC, XYZW, bias_base + r, vf0[3], VU_MUL);
         vu_broadcast(vu, ACC, XYZW, 27, vu->vf[in_base + r][0], VU_MADD);
         vu_broadcast(vu, ACC, XYZW, 28, vu->vf[in_base + r][1], VU_MADD);
         vu_broadcast(vu, in_base + r, XYZW, 29, vu->vf[in_base + r][2], VU_MADD);
     }
+
     for (unsigned r = 0; r < 4; ++r) {
         vu_mini_scalar(vu, in_base + r, XYZ, in_base + r, vu->i);
     }
@@ -1203,6 +1317,7 @@ void rac4_vu0_100ae0_420(void) {
 /* 0x0580 (block 0x00100AE0): Perspective/depth/specular pass. */
 void rac4_vu0_100ae0_580(void) {
     openrac_vu0_state* vu = OPENRAC_VU0;
+
     vu_rsqrt(vu, vu->vf[25][0], vu->vf[9][0]);
     vu_max(vu, 13, X, 11, 0);
     vu_itof(vu, 5, XYZ, 5, 0);
@@ -1242,29 +1357,38 @@ void rac4_vu0_100ae0_580(void) {
 
 static void vu_115b50_color_pass(openrac_vu0_state* vu, unsigned reg_base) {
     vu->i = openrac_ee_f(0x3E99999Au); /* 0.3f */
+
     for (unsigned r = 0; r < 4; ++r) {
         vu_itof(vu, reg_base + r, XYZW, reg_base + r, 12);
     }
+
     for (unsigned r = 0; r < 4; ++r) {
         vu_broadcast(vu, ACC, XYZW, 1, vu->vf[reg_base + r][0], VU_MUL);
         vu_broadcast(vu, ACC, XYZW, 2, vu->vf[reg_base + r][1], VU_MADD);
         vu_broadcast(vu, reg_base + r, XYZW, 3, vu->vf[reg_base + r][2], VU_MADD);
     }
+
     for (unsigned r = 0; r < 4; ++r) {
         vu_fmac(vu, 11 + r, XYZW, 9, vu->vf[reg_base + r], VU_MUL);
     }
+
     for (unsigned r = 0; r < 4; ++r) {
         vu_broadcast(vu, ACC, Z, 11 + r, vu->vf[11 + r][1], VU_ADD);
         vu_broadcast(vu, 11 + r, Z, 31, vu->vf[11 + r][0], VU_MADD);
     }
+
     for (unsigned r = 0; r < 4; ++r) {
         vu_broadcast(vu, reg_base + r, XYZW, reg_base + r, vu->vf[11 + r][2], VU_MUL);
     }
+
     vu_fmac(vu, ACC, XYZW, 0, vu->vf[9], VU_ADD);
+
     for (unsigned r = 0; r < 4; ++r) {
         vu_broadcast(vu, reg_base + r, XYZW, reg_base + r, vu->vf[31][3], VU_MSUB);
     }
+
     vu_broadcast(vu, ACC, XYZW, 0, vu->vf[29][0], VU_ADD);
+
     for (unsigned r = 0; r < 4; ++r) {
         vu_broadcast(vu, reg_base + r, XYZW, reg_base + r, vu->i, VU_MADD);
     }
@@ -1282,12 +1406,15 @@ void rac4_vu0_115b50_150(void) {
 
 static void vu_115b50_norm_pass(openrac_vu0_state* vu, unsigned v_base, unsigned n_base) {
     vu->i = openrac_ee_f(0x3FC00000u); /* 1.5f */
+
     for (unsigned r = 0; r < 3; ++r) {
         vu_itof(vu, v_base + r, XYZW, v_base + r, 4);
     }
+
     for (unsigned r = 0; r < 3; ++r) {
         vu_fmac(vu, v_base + r, XYZW, v_base + r, vu->vf[1 + r], VU_SUB);
     }
+
     vu_fmac(vu, ACC, XYZW, v_base + 0, vu->vf[v_base + 0], VU_MUL);
     vu_fmac(vu, ACC, XYZW, v_base + 1, vu->vf[v_base + 1], VU_MADD);
     vu_fmac(vu, 10, XYZW, v_base + 2, vu->vf[v_base + 2], VU_MADD);
@@ -1306,9 +1433,11 @@ static void vu_115b50_norm_pass(openrac_vu0_state* vu, unsigned v_base, unsigned
     for (unsigned r = 0; r < 3; ++r) {
         vu_itof(vu, n_base + r, XYZW, n_base + r, 12);
     }
+
     for (unsigned r = 0; r < 3; ++r) {
         vu_fmac(vu, v_base + r, XYZW, v_base + r, vu->vf[10], VU_MUL);
     }
+
     vu_fmac(vu, ACC, XYZW, v_base + 0, vu->vf[n_base + 0], VU_MUL);
     vu_fmac(vu, ACC, XYZW, v_base + 1, vu->vf[n_base + 1], VU_MADD);
     vu_fmac(vu, 10, XYZW, v_base + 2, vu->vf[n_base + 2], VU_MADD);
@@ -1316,6 +1445,7 @@ static void vu_115b50_norm_pass(openrac_vu0_state* vu, unsigned v_base, unsigned
     for (unsigned r = 0; r < 3; ++r) {
         vu_fmac(vu, n_base + r, XYZW, n_base + r, vu->vf[10], VU_MUL);
     }
+
     for (unsigned r = 0; r < 3; ++r) {
         vu_fmac(vu, ACC, XYZW, 28, vu->vf[v_base + r], VU_ADD);
         vu_broadcast(vu, n_base + r, XYZW, n_base + r, vu->vf[30][0], VU_MSUB);
@@ -1392,6 +1522,7 @@ void rac4_vu0_entry_0x160(void) {
 
 void rac4_vu0_call_vi27(uint32_t vi27) {
     const uint32_t addr = (vi27 & 0x7FFFu) * 8u;
+
     switch (addr) {
         case 0x0000u:
             rac4_vu0_entry_0x0();
@@ -1501,11 +1632,13 @@ typedef struct rac4_anim_ctx {
 
 static openrac_ee_q anim_q_zero(void) {
     openrac_ee_q q = {0, 0};
+
     return q;
 }
 
 static openrac_ee_q anim_q_u64(uint64_t lo) {
     openrac_ee_q q;
+
     q.lo = lo;
     q.hi = 0;
     return q;
@@ -1513,6 +1646,7 @@ static openrac_ee_q anim_q_u64(uint64_t lo) {
 
 static openrac_ee_q anim_q_s32(uint32_t v) {
     openrac_ee_q q;
+
     q.lo = (uint64_t)(int64_t)(int32_t)v;
     q.hi = 0;
     return q;
@@ -1521,13 +1655,16 @@ static openrac_ee_q anim_q_s32(uint32_t v) {
 static openrac_ee_q anim_lq(uint32_t addr) {
     const uint32_t a = addr & ~15u;
     openrac_ee_q q;
+
     q.lo = openrac_ee_ld(a);
     q.hi = openrac_ee_ld(a + 8u);
+
     return q;
 }
 
 static void anim_sq(uint32_t addr, openrac_ee_q q) {
     const uint32_t a = addr & ~15u;
+
     openrac_ee_sd(a, q.lo);
     openrac_ee_sd(a + 8u, q.hi);
 }
@@ -1536,7 +1673,9 @@ static void anim_qmtc2(unsigned reg, openrac_ee_q q) {
     if (reg == 0) {
         return;
     }
+
     openrac_vu0_state* vu = OPENRAC_VU0;
+
     vu->vf[reg][0] = openrac_ee_f(q.lo);
     vu->vf[reg][1] = openrac_ee_f(q.lo >> 32);
     vu->vf[reg][2] = openrac_ee_f(q.hi);
@@ -1546,10 +1685,12 @@ static void anim_qmtc2(unsigned reg, openrac_ee_q q) {
 static openrac_ee_q anim_qmfc2(unsigned reg) {
     const openrac_vu0_state* vu = OPENRAC_VU0;
     openrac_ee_q q;
+
     q.lo = (uint64_t)openrac_ee_bits(vu->vf[reg][0])
            | ((uint64_t)openrac_ee_bits(vu->vf[reg][1]) << 32);
     q.hi = (uint64_t)openrac_ee_bits(vu->vf[reg][2])
            | ((uint64_t)openrac_ee_bits(vu->vf[reg][3]) << 32);
+
     return q;
 }
 
@@ -1563,10 +1704,12 @@ static void anim_sqc2(unsigned reg, uint32_t addr) {
 
 static void anim_setup(rac4_anim_ctx* st, uint32_t vi27_bytes, float f12, float f13) {
     openrac_vu0_state* vu = OPENRAC_VU0;
+
     memset(st, 0, sizeof *st);
     st->vi27 = vi27_bytes >> 3;
     st->s4 = 0x70000000u;
     const uint32_t t6_cnt = openrac_ee_lbu(st->s4 + 0x2003u);
+
     st->t7 = st->s4 + 0x2010u;
     st->a3 = st->s4 + 0x3000u;
     const uint32_t t5_cnt = openrac_ee_lbu(st->s4 + 0x2004u);
@@ -1583,6 +1726,7 @@ static void anim_setup(rac4_anim_ctx* st, uint32_t vi27_bytes, float f12, float 
 
     const uint32_t a2_cnt = openrac_ee_lbu(st->s4 + 0x2005u);
     const uint32_t t9_cnt = openrac_ee_lbu(st->s4 + 0x2006u);
+
     st->t6 = st->t7 + (t6_cnt << 4);
     st->t5 = st->t7 + (t6_cnt << 4) + (t5_cnt << 3);
     st->a2 = st->a3 + (a2_cnt << 4);
@@ -1603,15 +1747,20 @@ static void anim_setup(rac4_anim_ctx* st, uint32_t vi27_bytes, float f12, float 
 
 static void anim_step(rac4_anim_ctx* st) {
     const openrac_ee_q zero = anim_q_zero();
+
     for (;;) {
         const int8_t op = (int8_t)openrac_ee_lb(st->t5);
+
         st->t5 += 1u;
         const uint64_t raw_v0 = openrac_ee_ld(st->t6);
+
         st->t6 += 8u;
         const openrac_ee_q q_v0 = openrac_ee_mmi(OPENRAC_MMI_PEXTLB, zero, anim_q_u64(raw_v0), 0);
+
         st->s1 -= 1;
 
         openrac_ee_q q_v1, q_a0, q_at;
+
         if (op == 0x00) {
             q_v1 = anim_lq(st->t7);
             st->t2 += 0x20u;
@@ -1630,6 +1779,7 @@ static void anim_step(rac4_anim_ctx* st) {
             q_a0 = anim_q_u64(openrac_ee_ld(st->a2 + 0x800u));
             st->a2 += 8u;
             const openrac_ee_q q_base = anim_lq(st->t7);
+
             q_v1 = openrac_ee_mmi(OPENRAC_MMI_PEXTLB, q_v1, zero, 0);
             st->t7 += 0x10u;
             q_a0 = openrac_ee_mmi(OPENRAC_MMI_PEXTLB, q_a0, zero, 0);
@@ -1641,8 +1791,10 @@ static void anim_step(rac4_anim_ctx* st) {
         }
 
         const int neg = st->t8 < 0;
+
         st->t8 = -st->t8;
         const unsigned base_vf = neg ? 20u : 10u;
+
         anim_qmtc2(base_vf + 1u, q_at);
         anim_qmtc2(base_vf + 0u, openrac_ee_mmi(OPENRAC_MMI_PEXTLH, q_v1, q_v0, 0));
         anim_qmtc2(base_vf + 2u, openrac_ee_mmi(OPENRAC_MMI_PEXTUH, q_v1, q_v0, 0));
@@ -1650,17 +1802,21 @@ static void anim_step(rac4_anim_ctx* st) {
 
         if (st->s5 > 0) {
             rac4_vu0_call_vi27(st->vi27);
+
             if (st->s1 != 0) {
                 continue;
             }
+
             return;
         }
         /* vcallmsr $vi27 sits in the delay slot of `beq $s5, $zero`, so it always runs;
          * only reading $v1 ($vf26/$vf16) is skipped when $s5 == 0. */
         rac4_vu0_call_vi27(st->vi27);
+
         if (st->s5 != 0) {
             st->out_v1 = anim_qmfc2(neg ? 16u : 26u);
         }
+
         st->out_at = anim_qmfc2(neg ? 14u : 24u);
         st->out_v0 = anim_qmfc2(neg ? 15u : 25u);
         return;
@@ -1675,11 +1831,13 @@ static void anim_load_prev_and_step(rac4_anim_ctx* st) {
         anim_lqc2(14u, st->t9 + 0x100u);
         anim_lqc2(15u, st->t9 + 0x140u);
     }
+
     anim_step(st);
 }
 
 int func_0046DC80(float f12) {
     rac4_anim_ctx st;
+
     rac4_vu0_entry_0x0();
     anim_setup(&st, 0x160u, f12, 0.0f);
     st.s5 = -1;
@@ -1691,39 +1849,50 @@ int func_0046DC80(float f12) {
     anim_step(&st);
     st.s1 = (int32_t)openrac_ee_lbu(st.s4 + 0x2008u);
     anim_step(&st);
+
     for (;;) {
         anim_sq(st.t9 + 0x80u, st.out_at);
         st.t9 += 0x80u;
         anim_sq(st.t9 + 0x40u, st.out_v0);
+
         if (st.s1 == 0) {
             break;
         }
+
         anim_step(&st);
     }
+
     st.s1 = (int32_t)openrac_ee_lbu(st.s4 + 0x2009u);
+
     if (st.s1 != 0) {
         for (;;) {
             anim_step(&st);
             anim_sq((uint32_t)st.out_v1.lo + 0x10u, st.out_at);
             anim_sq((uint32_t)st.out_v1.hi + 0x10u, st.out_v0);
+
             if (st.s1 == 0) {
                 break;
             }
         }
     }
+
     st.s1 = (int32_t)openrac_ee_lbu(st.s4 + 0x200Au);
+
     if (st.s1 != 0) {
         for (;;) {
             anim_step(&st);
             anim_sq((uint32_t)st.out_v1.lo + 0x20u, st.out_at);
             anim_sq((uint32_t)st.out_v1.hi + 0x20u, st.out_v0);
+
             if (st.s1 == 0) {
                 break;
             }
         }
     }
+
     rac4_vu0_b0_restore_vf16_vf23();
     rac4_vu0_f0_restore_vf1_vf14();
+
     return 0;
 }
 
@@ -1734,6 +1903,7 @@ int func_L00_005DF6B0(float f12) {
 int func_0046DEF8(float f12, float f13) {
     openrac_vu0_state* vu = OPENRAC_VU0;
     rac4_anim_ctx st;
+
     vu->vi[15] = 0u;
     rac4_vu0_entry_0x0();
     anim_setup(&st, 0x330u, f12, f13);
@@ -1744,6 +1914,7 @@ int func_0046DEF8(float f12, float f13) {
 
     const uint32_t base_j = openrac_ee_lbu(st.s4 + 0x2006u);
     const float c4d80 = openrac_ee_f(0x4D800000u);
+
     vu->vf[29][0] = c4d80;
     vu->vf[29][1] = c4d80;
     vu->vf[29][2] = c4d80;
@@ -1755,12 +1926,14 @@ int func_0046DEF8(float f12, float f13) {
     st.t6 -= 8u;
     anim_load_prev_and_step(&st);
     st.t9 += 0x80u;
+
     if (st.s1 != 0) {
         for (;;) {
             anim_load_prev_and_step(&st);
             anim_sq(st.t9 + 0x80u, st.out_at);
             st.t9 += 0x80u;
             anim_sq(st.t9 + 0x40u, st.out_v0);
+
             if (st.s1 == 0) {
                 break;
             }
@@ -1775,6 +1948,7 @@ int func_0046DEF8(float f12, float f13) {
     st.vi27 = 0x620u >> 3;
     st.s5 = 1;
     st.s1 = (int32_t)openrac_ee_lbu(st.s4 + 0x2009u);
+
     if (st.s1 != 0) {
         anim_step(&st);
     }
@@ -1782,47 +1956,58 @@ int func_0046DEF8(float f12, float f13) {
     const uint32_t n_joints = openrac_ee_lbu(st.s4 + 0x2007u);
     uint32_t v0 = st.s6 - 0x40u;
     const uint32_t s7 = v0 + (n_joints << 6);
+
     if (n_joints != 0u) {
         vu->vi[2] = openrac_ee_lbu(st.s4 + 0x2006u);
         vu->vi[3] = vu->vi[2];
         anim_lqc2(10u, st.s6 + 0x10u);
         vu_lq_slot(vu, 11u, XYZW, vu->vi[2]);
         vu->vi[2] = (vu->vi[2] + 1u) & 0xFFFFu;
+
         do {
             vu_broadcast(vu, ACC, XYZW, 10u, vu->vf[28][3], VU_MUL);
             const int8_t flag = (int8_t)openrac_ee_lb(v0 + 0x7Du);
+
             vu_broadcast(vu, 12u, XYZW, 11u, vu->vf[28][0], VU_MADD);
             v0 += 0x40u;
             anim_lqc2(1u, v0 + 0x30u);
             anim_lqc2(10u, v0 + 0x50u);
             vu_lq_slot(vu, 11u, XYZW, vu->vi[2]);
             vu->vi[2] = (vu->vi[2] + 1u) & 0xFFFFu;
+
             if (flag == 0) {
                 anim_sqc2(12u, v0 + 0x10u);
             }
+
             vu_sq_slot(vu, 1u, XYZ, vu->vi[3]);
             vu->vi[3] = (vu->vi[3] + 1u) & 0xFFFFu;
         } while (v0 != s7);
     }
 
     st.s1 = (int32_t)openrac_ee_lbu(st.s4 + 0x200Au);
+
     if (st.s1 != 0) {
         anim_step(&st);
     }
+
     if (n_joints != 0u) {
         vu->vi[2] = openrac_ee_lbu(st.s4 + 0x2006u);
         anim_lqc2(10u, st.s6 + 0x20u);
         v0 = st.s6 - 0x80u;
         int8_t at_flag = 1;
+
         vu_lq_slot(vu, 11u, XYZW, vu->vi[2]);
         vu->vi[2] = (vu->vi[2] + 1u) & 0xFFFFu;
+
         do {
             vu_broadcast(vu, ACC, XYZW, 10u, vu->vf[28][3], VU_MUL);
             v0 += 0x40u;
             anim_lqc2(10u, v0 + 0xA0u);
+
             if (at_flag == 0) {
                 anim_sqc2(12u, v0 + 0x20u);
             }
+
             vu_broadcast(vu, 12u, XYZW, 11u, vu->vf[28][0], VU_MADD);
             at_flag = (int8_t)openrac_ee_lb(v0 + 0x7Du);
             vu_lq_slot(vu, 11u, XYZW, vu->vi[2]);
@@ -1832,6 +2017,7 @@ int func_0046DEF8(float f12, float f13) {
 
     rac4_vu0_b0_restore_vf16_vf23();
     rac4_vu0_f0_restore_vf1_vf14();
+
     return 0;
 }
 
@@ -1878,12 +2064,14 @@ static int test_a40_aa8(void) {
         for (unsigned lane = 0; lane < 4; ++lane) {
             float exp = m2[0][lane] * m1[0][col] + m2[1][lane] * m1[1][col]
                         + m2[2][lane] * m1[2][col] + (col == 3 ? m2[3][lane] : 0.0f);
+
             if (!approx(openrac_vu0.vf[20 + col][lane], exp, 1e-4f)
                 || !approx(openrac_vu0.vf[24 + col][lane], exp, 1e-4f)) {
                 return 0;
             }
         }
     }
+
     return 1;
 }
 
@@ -1891,26 +2079,32 @@ static int test_1170d0_save_restore(void* data) {
     uint32_t saved[32][4];
     uint32_t expected_data[256][4];
     openrac_vu0_state expected_vu;
+
     memset(&openrac_vu0, 0, sizeof openrac_vu0);
+
     for (unsigned reg = 0; reg < 32; ++reg) {
         saved[reg][0] = 0x7FC00000u | reg;
         saved[reg][1] = 0x80000000u | reg;
         saved[reg][2] = 0x3F800000u + reg;
         saved[reg][3] = 0xF0123400u + reg;
     }
+
     memcpy(openrac_vu0.vf, saved, sizeof saved);
     memcpy(&expected_vu, &openrac_vu0, sizeof expected_vu);
 
     memset(data, 0x5A, 0x1000u);
     memcpy(expected_data, data, sizeof expected_data);
+
     for (unsigned i = 0; i < 8; ++i) {
         memcpy(expected_data[187 + i * 4], saved[16 + i], sizeof saved[0]);
     }
+
     for (unsigned i = 0; i < 14; ++i) {
         memcpy(expected_data[131 + i * 4], saved[1 + i], sizeof saved[0]);
     }
 
     rac4_vu0_1170d0_save_all();
+
     if (memcmp(data, expected_data, sizeof expected_data) != 0
         || memcmp(&openrac_vu0, &expected_vu, sizeof expected_vu) != 0) {
         return 0;
@@ -1920,12 +2114,14 @@ static int test_1170d0_save_restore(void* data) {
     memset(expected_vu.vf, 0x33, sizeof saved);
     memcpy(expected_vu.vf[16], saved[16], 8 * sizeof saved[0]);
     rac4_vu0_b0_restore_vf16_vf23();
+
     if (memcmp(&openrac_vu0, &expected_vu, sizeof expected_vu) != 0) {
         return 0;
     }
 
     memcpy(expected_vu.vf[1], saved[1], 14 * sizeof saved[0]);
     rac4_vu0_f0_restore_vf1_vf14();
+
     return memcmp(&openrac_vu0, &expected_vu, sizeof expected_vu) == 0;
 }
 
@@ -1957,10 +2153,12 @@ static int test_738_858(void) {
     memcpy(openrac_vu0.vf[27], c27, sizeof c27);
     memcpy(openrac_vu0.vf[28], c28, sizeof c28);
     const uint32_t bit7_set = 0x80u;
+
     memcpy(&openrac_vu0.vf[23][3], &bit7_set, 4);
     openrac_vu0.vi[2] = 5u;
 
     rac4_vu0_738_bone_a();
+
     if (!approx(openrac_vu0.vf[1][1], -2.0f, 1e-4f) || !approx(openrac_vu0.vf[2][0], 3.0f, 1e-4f)
         || !approx(openrac_vu0.vf[3][2], 4.0f, 1e-4f) || !approx(openrac_vu0.vf[4][0], 7.0f, 1e-4f)
         || openrac_vu0.vi[2] != 6u) {
@@ -1986,15 +2184,18 @@ static int test_738_858(void) {
     memcpy(openrac_vu0.vf[27], c27, sizeof c27);
     memcpy(openrac_vu0.vf[28], c28, sizeof c28);
     const uint32_t match_idx = 0x05u;
+
     memcpy(&openrac_vu0.vf[29][3], &match_idx, 4);
     openrac_vu0.vi[2] = 5u;
 
     rac4_vu0_858_bone_b();
+
     if (!approx(openrac_vu0.vf[16][0], 5.0f, 1e-5f) || !approx(openrac_vu0.vf[17][1], 6.0f, 1e-5f)
         || !approx(openrac_vu0.vf[18][2], 7.0f, 1e-5f)
         || !approx(openrac_vu0.vf[15][1], 2.0f, 1e-5f) || openrac_vu0.vi[2] != 6u) {
         return 0;
     }
+
     return 1;
 }
 
@@ -2002,6 +2203,7 @@ static int test_100080_skin_and_coro(void) {
     /* Verify 0x968 (1-bone rigid), 0x908 (2-bone), 0x888 (3-bone) shared tail. */
     memset(&openrac_vu0, 0, sizeof openrac_vu0);
     const uint32_t pos_i[4] = {10, 20, 30, 1};
+
     const uint32_t w_1000[4] = {2048, 2048, 0, 0}; /* 0.5, 0.5 in Q12 */
     memcpy(openrac_vu0.vf[7], pos_i, sizeof pos_i);
     memcpy(openrac_vu0.vf[9], w_1000, sizeof w_1000);
@@ -2020,13 +2222,16 @@ static int test_100080_skin_and_coro(void) {
 
     rac4_vu0_968_skin1();
     int32_t out_i[4];
+
     memcpy(out_i, openrac_vu0.vf[1], sizeof out_i);
+
     if (out_i[0] != 11 || out_i[1] != 22 || out_i[2] != 33) {
         return 0;
     }
 
     rac4_vu0_908_skin2();
     memcpy(out_i, openrac_vu0.vf[1], sizeof out_i);
+
     /* Blended: 1.5*10+2=17, 1.5*20+3=33, 1.5*30+4=49. */
     if (out_i[0] != 17 || out_i[1] != 33 || out_i[2] != 49) {
         return 0;
@@ -2042,6 +2247,7 @@ static int test_100080_skin_and_coro(void) {
     openrac_vu0.vf[21][2] = 0.0f;
     rac4_vu0_888_skin3();
     memcpy(out_i, openrac_vu0.vf[1], sizeof out_i);
+
     /* 0.25*(1..)+(0.25)*(2..)+(0.5)*(4..) -> diag 2.75, trans (1, 1.5, 2) -> (28.5, 56.5, 84.5) trunc -> (28, 56, 84). */
     if (out_i[0] != 28 || out_i[1] != 56 || out_i[2] != 84) {
         return 0;
@@ -2051,16 +2257,21 @@ static int test_100080_skin_and_coro(void) {
     memset(&openrac_vu0, 0, sizeof openrac_vu0);
     rac4_vu0_set_vif0_block(RAC4_VU0_BLOCK_100080);
     rac4_vu0_entry_0x0();
+
     if (g_vu0_100080_wait_pc != 0x0780u || openrac_vu0.vi[11] != 1u
         || !approx(openrac_vu0.vf[15][0], 1.0f, 1e-5f)
         || !approx(openrac_vu0.vf[16][0], 3.0f, 1e-5f)) {
         return 0;
     }
+
     openrac_vu0.vi[1] = 0u;
+
     if (rac4_vu0_100080_resume() != 0x0858u || openrac_vu0.vi[11] != 0u) {
         return 0;
     }
+
     openrac_vu0.vi[2] = 0u;
+
     if (rac4_vu0_100080_resume() != 0u) {
         return 0;
     }
@@ -2073,30 +2284,43 @@ static int test_100080_skin_and_coro(void) {
     openrac_vu0.vf[31][3] = 1.0f;
     rac4_vu0_set_vif0_block(RAC4_VU0_BLOCK_100080);
     rac4_vu0_entry_0x0();
+
     if (g_vu0_100080_wait_pc != 0x0560u || openrac_vu0.vi[3] != 0u || openrac_vu0.vi[4] != 1u) {
         return 0;
     }
+
     openrac_vu0.vi[1] = 0u; /* wakes into 0x580 (blend3 Bank B) -> vi4=0 -> 0x1C8 */
+
     if (rac4_vu0_100080_resume() != 0x01C8u || openrac_vu0.vi[4] != 0u || openrac_vu0.vi[5] != 1u) {
         return 0;
     }
+
     openrac_vu0.vi[2] = 0u; /* wakes into 0x038 (common_a Bank A) -> vi5=0 -> 0x0F0 */
+
     if (rac4_vu0_100080_resume() != 0x00F0u || openrac_vu0.vi[5] != 0u) {
         return 0;
     }
+
     openrac_vu0.vi[1] = 0u; /* wakes into 0x110 (vi5==0 -> 0x7B0 flush) -> 0x858 */
+
     if (rac4_vu0_100080_resume() != 0x0858u || openrac_vu0.vi[11] != 1u) {
         return 0;
     }
+
     openrac_vu0.vi[2] = 0u; /* wakes -> 0x6C8 -> 0x6D8 -> 0x780 */
+
     if (rac4_vu0_100080_resume() != 0x0780u || openrac_vu0.vi[11] != 0u) {
         return 0;
     }
+
     openrac_vu0.vi[1] = 0u; /* wakes -> 0x7A0 (vi11==0) -> done */
+
     if (rac4_vu0_100080_resume() != 0u) {
         return 0;
     }
+
     rac4_vu0_set_vif0_block(RAC4_VU0_BLOCK_1170D0);
+
     return 1;
 }
 
@@ -2106,14 +2330,17 @@ static int test_1170d0_anim_entries(void* data) {
 
     /* Slot table at VU0 data slots 10..17 -> vf14/vf15 values. */
     float (*slots)[4] = (float (*)[4])data;
+
     for (unsigned s = 0; s < 8; ++s) {
         for (unsigned c = 0; c < 4; ++c) {
             slots[10 + s][c] = (float)(1 + s * 4 + c);
         }
     }
+
     const uint32_t idx0[4] = {10, 11, 12, 13};
     const uint32_t idx1[4] = {0, 2, 0, 4};
     const uint32_t idx2[4] = {14, 15, 16, 17};
+
     memcpy(openrac_vu0.vf[10], idx0, sizeof idx0);
     memcpy(openrac_vu0.vf[11], idx1, sizeof idx1);
     memcpy(openrac_vu0.vf[12], idx2, sizeof idx2);
@@ -2129,6 +2356,7 @@ static int test_1170d0_anim_entries(void* data) {
     /* 0x160 Bank A (vi13 = 1 -> >=0, flipped to -1). */
     openrac_vu0.vi[13] = 1u;
     rac4_vu0_entry_0x160();
+
     if (openrac_vu0.vi[13] != 0xFFFFu || !approx(openrac_vu0.vf[14][0], 1.0f, 1e-5f)
         || !approx(openrac_vu0.vf[14][1], 6.0f, 1e-5f)
         || !approx(openrac_vu0.vf[15][3], 32.0f, 1e-5f)
@@ -2139,6 +2367,7 @@ static int test_1170d0_anim_entries(void* data) {
 
     /* 0x160 -> 0x250 Bank B (vi13 = -1 -> <0, flipped to 1). */
     rac4_vu0_entry_0x160();
+
     if (openrac_vu0.vi[13] != 1u || !approx(openrac_vu0.vf[24][0], 1.0f, 1e-5f)
         || !approx(openrac_vu0.vf[25][3], 32.0f, 1e-5f)) {
         return 0;
@@ -2160,6 +2389,7 @@ static int test_1170d0_anim_entries(void* data) {
     openrac_vu0.vf[29][1] = 8.0f;
     openrac_vu0.vf[29][2] = 9.0f;
     rac4_vu0_330_anim();
+
     /* vf14.x = (-1)*1 - (slot10.x=1)*2 = -3; vi15 stepped by 2 -> 32; slots[30..31].xyz == vf29.xyz */
     if (!approx(openrac_vu0.vf[14][0], -3.0f, 1e-5f) || openrac_vu0.vi[15] != 32u
         || !approx(slots[30][0], 7.0f, 1e-5f) || !approx(slots[31][2], 9.0f, 1e-5f)) {
@@ -2172,6 +2402,7 @@ static int test_1170d0_anim_entries(void* data) {
     openrac_vu0.vi[15] = 30u;
     openrac_vu0.vi[1] = 99u;
     rac4_vu0_330_anim();
+
     if (openrac_vu0.vi[1] != 0u) {
         return 0;
     }
@@ -2179,6 +2410,7 @@ static int test_1170d0_anim_entries(void* data) {
     /* 0x620: unpacks 3 lanes and writes slots vi4 and vi8. */
     const uint32_t p0[4] = {10, 11, 12, 40};
     const uint32_t p2[4] = {14, 15, 16, 41};
+
     memcpy(openrac_vu0.vf[10], p0, sizeof p0);
     memcpy(openrac_vu0.vf[12], p2, sizeof p2);
     openrac_vu0.vi[13] = 0u;
@@ -2208,6 +2440,7 @@ static int test_100ae0_and_115b50(void) {
     rac4_vu0_set_vif0_block(RAC4_VU0_BLOCK_100AE0);
     rac4_vu0_entry_0x0();   /* 0x0 in 100AE0 -> vf9.x = 1 + 1 = 2 */
     rac4_vu0_entry_0x160(); /* 0x160 in 100AE0 -> vf13.x = 2 + 1 = 3 */
+
     if (!approx(openrac_vu0.vf[9][0], 2.0f, 1e-5f) || !approx(openrac_vu0.vf[13][0], 3.0f, 1e-5f)) {
         return 0;
     }
@@ -2218,6 +2451,7 @@ static int test_100ae0_and_115b50(void) {
     openrac_vu0.vf[5][0] = 1.0f;
     openrac_vu0.vf[5][2] = 4.0f;
     rac4_vu0_call_vi27(0x420u / 8u);
+
     if (!approx(openrac_vu0.vf[1][0], 8.0f, 1e-5f) || !approx(openrac_vu0.vf[5][0], 7.0f, 1e-5f)) {
         return 0;
     }
@@ -2231,6 +2465,7 @@ static int test_100ae0_and_115b50(void) {
     openrac_vu0.vf[11][0] = -5.0f;
     openrac_vu0.vf[8][0] = 7.0f;
     rac4_vu0_100ae0_580();
+
     if (!approx(openrac_vu0.vf[11][0], 3.0f, 1e-5f) || openrac_vu0.vf[13][0] != 0.0f
         || openrac_vu0.vf[2][0] != 0.0f) {
         return 0;
@@ -2239,6 +2474,7 @@ static int test_100ae0_and_115b50(void) {
     /* Block 0x00115B50: 0x0 & 0x150 color pass: 0.5 + (3 - 6*1*0)*0.3 = 1.4f */
     memset(&openrac_vu0, 0, sizeof openrac_vu0);
     const uint32_t q12_one[4] = {4096u, 0u, 0u, 0u};
+
     memcpy(openrac_vu0.vf[5], q12_one, sizeof q12_one);
     memcpy(openrac_vu0.vf[15], q12_one, sizeof q12_one);
     openrac_vu0.vf[1][0] = 2.0f;
@@ -2248,6 +2484,7 @@ static int test_100ae0_and_115b50(void) {
     rac4_vu0_set_vif0_block(RAC4_VU0_BLOCK_115B50);
     rac4_vu0_entry_0x0();
     rac4_vu0_call_vi27(0x150u / 8u);
+
     if (!approx(openrac_vu0.vf[5][0], 1.4f, 1e-5f) || !approx(openrac_vu0.vf[15][0], 1.4f, 1e-5f)) {
         return 0;
     }
@@ -2256,6 +2493,7 @@ static int test_100ae0_and_115b50(void) {
     memset(&openrac_vu0, 0, sizeof openrac_vu0);
     const uint32_t q4_one[4] = {16u, 0u, 0u, 0u};
     const uint32_t n_q12[4] = {4096u, 0u, 0u, 0u};
+
     memcpy(openrac_vu0.vf[4], q4_one, sizeof q4_one);
     memcpy(openrac_vu0.vf[7], n_q12, sizeof n_q12);
     memcpy(openrac_vu0.vf[14], q4_one, sizeof q4_one);
@@ -2272,11 +2510,14 @@ static int test_100ae0_and_115b50(void) {
 
 int main(void) {
     openrac_guest_base = VirtualAlloc(NULL, OPENRAC_VU0_DATA + 0x1000u, MEM_RESERVE, PAGE_NOACCESS);
+
     if (!openrac_guest_base) {
         fputs("VU0 blocks2 self-test could not reserve guest addresses\n", stderr);
         return 1;
     }
+
     void* data = VirtualAlloc(G(OPENRAC_VU0_DATA), 0x1000u, MEM_COMMIT, PAGE_READWRITE);
+
     if (!data) {
         VirtualFree(openrac_guest_base, 0, MEM_RELEASE);
         fputs("VU0 blocks2 self-test could not commit data page\n", stderr);
@@ -2302,6 +2543,7 @@ int main(void) {
         s3_ok ? "PASS" : "FAIL",
         b45_ok ? "PASS" : "FAIL"
     );
+
     return !(a40_ok && sr_ok && bone_ok && anim_ok && s3_ok && b45_ok);
 }
 #endif

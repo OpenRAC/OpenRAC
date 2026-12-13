@@ -470,9 +470,11 @@ void scripted_pad_after_mods(int port, std::uint8_t* report, int size) {
 
     std::uint16_t buttons = static_cast<std::uint16_t>(report[0] | (report[1] << 8));
     std::uint8_t analog[4];
+
     std::memcpy(analog, report + 2, sizeof analog);
     const std::uint16_t was = buttons;
     std::uint8_t was_analog[4];
+
     std::memcpy(was_analog, analog, sizeof was_analog);
     scripted_pad(buttons, analog);
 
