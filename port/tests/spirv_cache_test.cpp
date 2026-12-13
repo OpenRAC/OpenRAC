@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Tests the Vulkan backend's SPIR-V cache (renderer/vulkan/cache/spirv_cache_file.h, R-12): a program
-// taken from the cache is the program glslang makes, word for word and field for field; the
+// Tests the Vulkan backend's SPIR-V cache (renderer/vulkan/cache/spirv_cache_file.h, R-12): a
+// program taken from the cache is the program glslang makes, word for word and field for field; the
 // cache's file reads back its entries; and a file cut short, with a byte changed, made by another
-// compiler, or an entry whose key matches but whose text does not, gives nothing, so the program
-// is compiled afresh. It needs no GPU: the programs are compiled with no context open, which
-// keeps no cache, and the cache is tested on its own.
+// compiler, or an entry whose key matches but whose text does not, gives nothing, so the program is
+// compiled afresh. It needs no GPU: the programs are compiled with no context open, which keeps no
+// cache, and the cache is tested on its own.
 //
 // The shaders are small ones in the forms the port's renderers write: loose uniforms, a sampler,
 // a uniform block, defines spliced in as the level renderer splices its variants, a compute stage.
@@ -81,9 +81,11 @@ constexpr std::string_view kOtherCompiler = "glslang test options 2";
 // Returns a new empty folder of this run's own under the system's temporary folder.
 fs::path fresh_folder() {
     std::random_device device;
+
     const fs::path folder = fs::temp_directory_path()
                             / std::format("openrac-spirv-cache-{:08x}{:08x}", device(), device());
     fs::create_directories(folder);
+
     return folder;
 }
 
@@ -99,6 +101,7 @@ bool same_program(const CompiledProgram& a, const CompiledProgram& b) {
     for (std::size_t n = 0; same && n < a.uniforms.size(); ++n) {
         const auto& x = a.uniforms[n];
         const auto& y = b.uniforms[n];
+
         same = x.name == y.name && x.gl_type == y.gl_type && x.offset == y.offset
                && x.array_size == y.array_size && x.array_stride == y.array_stride
                && x.sampler == y.sampler && x.binding == y.binding && x.kind == y.kind;
@@ -133,6 +136,7 @@ bool same_program(const CompiledProgram& a, const CompiledProgram& b) {
 // what a fresh compile would.
 void test_a_program_from_the_cache_is_the_program_compiled() {
     const std::string plain = std::string(kFragmentHead) + std::string(kFragmentBody);
+
     const std::string lit =
         std::string(kFragmentHead) + "#define OPENRAC_TEST_LIT 1\n" + std::string(kFragmentBody);
     const std::array<std::string_view, 2> fragments = {plain, lit};
@@ -143,6 +147,7 @@ void test_a_program_from_the_cache_is_the_program_compiled() {
         CompiledProgram again;
         CompiledProgram decoded;
         std::string log;
+
         CHECK(openrac::vkgl::compile_program(kVertex, fragment, fresh, log));
         CHECK(openrac::vkgl::compile_program(kVertex, fragment, again, log));
         CHECK(!fresh.vertex.empty() && !fresh.fragment.empty() && !fresh.uniforms.empty());
@@ -154,12 +159,16 @@ void test_a_program_from_the_cache_is_the_program_compiled() {
     CompiledProgram compute;
     CompiledProgram decoded;
     std::string log;
+
     CHECK(openrac::vkgl::compile_program({}, {}, compute, log, kCompute));
     CHECK(!compute.compute.empty() && !compute.storage.empty());
     CHECK(compute.storage.size() == 2);
+
+    // Only the block the shader marks readonly reads back as read-only.
     for (const auto& block : compute.storage) {
         CHECK(block.read_only == (block.name == "Steps"));
     }
+
     CHECK(openrac::vkgl::decode_program(openrac::vkgl::encode_program(compute), decoded));
     CHECK(same_program(compute, decoded));
 }
@@ -168,10 +177,12 @@ void test_a_program_from_the_cache_is_the_program_compiled() {
 void test_a_damaged_encoding_is_not_a_program() {
     CompiledProgram program;
     std::string log;
+
     CHECK(openrac::vkgl::compile_program({}, {}, program, log, kCompute));
     std::vector<char> bytes = openrac::vkgl::encode_program(program);
     CompiledProgram decoded;
     std::vector<char> shorter(bytes.begin(), bytes.end() - 1);
+
     CHECK(!openrac::vkgl::decode_program(shorter, decoded));
     bytes.push_back('\0');
     CHECK(!openrac::vkgl::decode_program(bytes, decoded));
@@ -181,6 +192,7 @@ void test_a_damaged_encoding_is_not_a_program() {
 SpirvCacheEntry entry(int n) {
     const auto u = static_cast<std::uint64_t>(n);
     SpirvCacheEntry out{0x1000 + u, 0x2000 + u, 100 + u, std::vector<char>(8 + u, 'a')};
+
     out.value.front() = static_cast<char>('0' + n);
     return out;
 }
@@ -188,8 +200,10 @@ SpirvCacheEntry entry(int n) {
 // Saves a cache of entries 0 to 2 at `file` for kCompiler, over whatever was there.
 void save_three(const fs::path& file) {
     std::error_code ec;
+
     fs::remove(file, ec);
     SpirvCache cache;
+
     CHECK(cache.open(file, std::string(kCompiler)) == CacheFileState::Missing);
 
     // Entries 0, 1 and 2.
@@ -198,6 +212,7 @@ void save_three(const fs::path& file) {
     }
 
     std::string error;
+
     CHECK(cache.save(error));
 }
 
@@ -205,18 +220,22 @@ void save_three(const fs::path& file) {
 void test_a_saved_cache_reads_back() {
     const fs::path folder = fresh_folder();
     const fs::path file = folder / "pipelines.bin.spirv";
+
     save_three(file);
     SpirvCache cache;
+
     CHECK(cache.open(file, std::string(kCompiler)) == CacheFileState::Intact);
 
     // Each entry, by what found it.
     for (int n = 0; n < 3; ++n) {
         const SpirvCacheEntry e = entry(n);
         const std::vector<char>* found = cache.find(e.key, e.check, e.length);
+
         CHECK(found != nullptr && *found == e.value);
     }
 
     std::error_code ec;
+
     fs::remove_all(folder, ec);
 }
 
@@ -225,15 +244,18 @@ void test_a_saved_cache_reads_back() {
 void test_a_key_collision_is_a_miss() {
     SpirvCache cache;
     const fs::path folder = fresh_folder();
+
     CHECK(
         cache.open(folder / "collision.spirv", std::string(kCompiler)) == CacheFileState::Missing
     );
     const SpirvCacheEntry kept = entry(5);
+
     cache.insert(kept);
     CHECK(cache.find(kept.key, kept.check, kept.length) != nullptr);
     CHECK(cache.find(kept.key, kept.check + 1, kept.length) == nullptr);
     CHECK(cache.find(kept.key, kept.check, kept.length + 1) == nullptr);
     std::error_code ec;
+
     fs::remove_all(folder, ec);
 }
 
@@ -247,6 +269,7 @@ void test_a_damaged_or_stale_file_is_dropped() {
     // Another compiler made it: stale.
     save_three(file);
     SpirvCache stale;
+
     CHECK(stale.open(file, std::string(kOtherCompiler)) == CacheFileState::Damaged);
     CHECK(stale.find(first.key, first.check, first.length) == nullptr);
 
@@ -254,6 +277,7 @@ void test_a_damaged_or_stale_file_is_dropped() {
     save_three(file);
     fs::resize_file(file, fs::file_size(file) - 3);
     SpirvCache truncated;
+
     CHECK(truncated.open(file, std::string(kCompiler)) == CacheFileState::Damaged);
     CHECK(truncated.find(first.key, first.check, first.length) == nullptr);
 
@@ -265,10 +289,12 @@ void test_a_damaged_or_stale_file_is_dropped() {
         edit.put('#');
     }
     SpirvCache changed;
+
     CHECK(changed.open(file, std::string(kCompiler)) == CacheFileState::Damaged);
     CHECK(changed.find(first.key, first.check, first.length) == nullptr);
 
     std::error_code ec;
+
     fs::remove_all(folder, ec);
 }
 
@@ -280,5 +306,6 @@ int main() {
     test_a_saved_cache_reads_back();
     test_a_key_collision_is_a_miss();
     test_a_damaged_or_stale_file_is_dropped();
+
     return openrac::test::result();
 }

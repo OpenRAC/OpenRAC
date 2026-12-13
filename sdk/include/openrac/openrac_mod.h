@@ -1225,6 +1225,29 @@ typedef struct openrac_sharp_page {
     int32_t count;
 } openrac_sharp_page;
 
+/* openrac_text.kind: what `key` names. Since 1.43. */
+/* A text id of the game's (Ratchet & Clank: msg_string's, the help messages'). */
+#define OPENRAC_TEXT_ID 0u
+/* A line the game has no id for (Ratchet & Clank: the subtitles of the travel scenes), by its
+ * text in the disc's first language: the 32-bit FNV-1a of its bytes, without the 0 that ends it
+ * (offset basis 2166136261, prime 16777619). */
+#define OPENRAC_TEXT_LINE 1u
+/* A caption the game shows as a picture (Ratchet & Clank: 0 to 18 the caption of the flight to that
+ * level, "Planet Novalis"; 0x100 + k the story's caption k, 0 to 16, "Approaching Planet
+ * Veldin..."): the port draws the text in the game's large font, as the disc's pictures are drawn,
+ * for every language; a line break starts another line. */
+#define OPENRAC_TEXT_CAPTION 2u
+
+/* One text of a mod's table (openrac_api.text_table). Since 1.43. */
+typedef struct openrac_text {
+    /* OPENRAC_TEXT_ID, OPENRAC_TEXT_LINE or OPENRAC_TEXT_CAPTION. */
+    uint32_t kind;
+    /* The id, the line's hash, or the level. */
+    uint32_t key;
+    /* What the game shows instead, in its own bytes, ending with a 0. */
+    const char* text;
+} openrac_text;
+
 /* The most joints one hero_set_joints call turns. Since 1.12. */
 #define OPENRAC_JOINT_OFFSETS_MAX 128
 
@@ -3464,6 +3487,16 @@ typedef struct openrac_api {
      * wait while the menu is out; they go with the mod when it unloads. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN for no key, an icon this port lacks or a card of a
      * size it cannot read. Since 1.43. */
     int (*play_card)(openrac_mod* mod, const char* key, const openrac_card* card);
+    /* The game's texts as the mod gives them (openrac_text): replaces the mod's table with `texts`
+     * (count 0 clears it; the port copies them). Each text is in the game's own bytes, as the
+     * game's text has them, at most 1,023 bytes. Wherever the game shows a text the table has, by
+     * its id or by its original line, it shows the mod's, copied into game memory at its first
+     * showing (the game's own when the port's string region is nearly full); a text of two mods'
+     * tables is the one of the mod that set its table first. Ratchet & Clank only for now: its
+     * msg_string, help window and travel scenes' subtitles. Any time. Returns OPENRAC_OK, or
+     * OPENRAC_E_UNKNOWN for no mod, another game, a count below 0, a null array with a count, a
+     * null or too long text or an unknown kind (nothing changes then). Since 1.43. */
+    int (*text_table)(openrac_mod* mod, const openrac_text* texts, int count);
 } openrac_api;
 
 /* ------------------------------------------------------------------------------------------ *

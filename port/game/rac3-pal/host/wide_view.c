@@ -58,9 +58,12 @@ static int g_effects;
 static float g_effect_wider = 1.0f;
 static float g_effect_taller = 1.0f;
 
+/* Runs a draw callback list through `run`, its view opened as wide as the picture
+ * (fix_wide_liquids). */
 static void run_list(void (*run)(void)) {
     float taller;
     const float wider = wide_wider_for(&g_fix_liquids, "fix_wide_liquids", &taller);
+
     wide_run_list(run, wider, taller);
 }
 
@@ -75,31 +78,45 @@ static int runner_tables(gaddr veldin_runner, gaddr* count_at, gaddr* functions,
     uint32_t hi[32] = {0};
     gaddr found[3];
     int n = 0;
+
+    /* The three addresses are formed in the runner's first 30 instructions. */
     for (int i = 0; i < 30 && n < 3; ++i) {
         const uint32_t w = GREF(uint32_t, code + 4u * (gaddr)i);
         const unsigned op = w >> 26, rs = (w >> 21) & 31u, rt = (w >> 16) & 31u;
         const int32_t lo = (int16_t)(w & 0xFFFFu);
+
+        /* A lui gives a register's high half for the addiu or lw that follows. */
         if (op == 0x0Fu) { /* lui */
             hi[rt] = w << 16;
             continue;
         }
+
+        /* An addiu or lw from a register a lui set forms one of the addresses. */
         if ((op == 0x09u || op == 0x23u) && hi[rs] != 0) { /* addiu, lw */
             const gaddr at = hi[rs] + (gaddr)lo;
             int seen = 0;
+
+            /* The same address formed twice counts once. */
             for (int k = 0; k < n; ++k) {
                 seen |= found[k] == at;
             }
+
+            /* A new address is kept in the order the runner forms it. */
             if (!seen) {
                 found[n++] = at;
             }
         }
     }
+
+    /* Without all three the runner's code has another shape, so its tables are unknown. */
     if (n != 3) {
         return 0;
     }
+
     *count_at = found[0];
     *arguments = found[1];
     *functions = found[2];
+
     return 1;
 }
 
@@ -107,60 +124,77 @@ static int runner_tables(gaddr veldin_runner, gaddr* count_at, gaddr* functions,
  * one), each callback's argument kept as the owner of what it draws. */
 static void run_callbacks(gaddr veldin_runner) {
     gaddr count_at, functions, arguments;
+
+    /* A runner whose tables are unknown leaves its list unrun. */
     if (!runner_tables(veldin_runner, &count_at, &functions, &arguments)) {
         return;
     }
+
     const gaddr outer = rac3_draw_owner, outer_callback = rac3_draw_callback;
     const unsigned outer_ordinal = rac3_draw_ordinal;
+
+    /* The count is read again before each call, as a callback may add one. */
     for (int index = 0; index < GREF(int, count_at); ++index) {
         const gaddr argument = GREF(gaddr, arguments + (gaddr)index * 4u);
         const gaddr function = GREF(gaddr, functions + (gaddr)index * 4u);
+
         rac3_draw_owner = argument;
         rac3_draw_callback = function;
         rac3_draw_ordinal = 0;
         GFN(void (*)(int), function)((int)argument);
     }
+
     rac3_draw_owner = outer;
     rac3_draw_callback = outer_callback;
     rac3_draw_ordinal = outer_ordinal;
 }
 
+/* Runs the first list's callbacks through the loaded level's copy of its runner. */
 static void run_first(void) {
     run_callbacks(RAC3_LADDR(1, 0x00404858u));
 }
 
+/* Runs the second list's callbacks through the loaded level's copy of its runner. */
 static void run_second(void) {
     run_callbacks(RAC3_LADDR(1, 0x00404A60u));
 }
 
+/* Runs the third list's callbacks through the loaded level's copy of its runner. */
 static void run_third(void) {
     run_callbacks(RAC3_LADDR(1, 0x00404920u));
 }
 
+/* Runs the fourth list's callbacks through the loaded level's copy of its runner. */
 static void run_fourth(void) {
     run_callbacks(RAC3_LADDR(1, 0x00404998u));
 }
 
+/* Runs the fifth list's callbacks through the loaded level's copy of its runner. */
 static void run_fifth(void) {
     run_callbacks(RAC3_LADDR(1, 0x00404B28u));
 }
 
+/* Runs DrawFrame's first draw callback list, opened wide. */
 void func_L01_00404858(void) {
     run_list(run_first);
 }
 
+/* Runs DrawFrame's second draw callback list, opened wide. */
 void func_L01_00404A60(void) {
     run_list(run_second);
 }
 
+/* Runs DrawFrame's third draw callback list, opened wide. */
 void func_L01_00404920(void) {
     run_list(run_third);
 }
 
+/* Runs DrawFrame's fourth draw callback list, opened wide. */
 void func_L01_00404998(void) {
     run_list(run_fourth);
 }
 
+/* Runs DrawFrame's fifth draw callback list, opened wide. */
 void func_L01_00404B28(void) {
     run_list(run_fifth);
 }
@@ -171,6 +205,7 @@ static int game_sphere(gaddr sphere, float far) {
     return func_L01_0040F5F0__game((int)sphere, far);
 }
 
+/* Runs the sphere test for `sphere` against a view as wide as the picture while a list runs. */
 int func_L01_0040F5F0(int sphere, float far) {
     return wide_sphere(game_sphere, (gaddr)sphere, far, g_effects, g_effect_wider, g_effect_taller);
 }
@@ -182,6 +217,7 @@ void func_L01_00302118(gaddr moby) {
     if (g_effects++ == 0) {
         g_effect_wider = wide_wider_for(&g_fix_orbs, "fix_wide_nanotech_orbs", &g_effect_taller);
     }
+
     func_L01_00302118__game(moby);
     g_effects--;
 }

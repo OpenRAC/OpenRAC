@@ -84,6 +84,7 @@ std::vector<std::string_view> wrap(const Skin& skin, std::string_view text, floa
     }
 
     lines.push_back(text.substr(start));
+
     return lines;
 }
 
@@ -120,6 +121,7 @@ void arrow(Skin& skin, const Rect& track, float tip_y, bool up, std::uint32_t co
     // From the point, one step a pixel further on and two wider.
     for (int step = 0; step < static_cast<int>(SCROLL_ARROW_H); ++step) {
         const float width = 1.0f + 2.0f * static_cast<float>(step);
+
         const float y =
             up ? tip_y + static_cast<float>(step) : tip_y - static_cast<float>(step) - 1.0f;
         skin.rect(Rect{centre - width * 0.5f, y, width, 1.0f}, colour);
@@ -134,6 +136,7 @@ void scroll_bar(
 ) {
     const std::uint32_t fill = skin.colour(PanelPart::FILL);
     const std::uint32_t edge = skin.colour(PanelPart::EDGE);
+
     skin.rect(track, fill);
     frame(skin, track, edge);
 
@@ -142,6 +145,7 @@ void scroll_bar(
         arrow(skin, track, track.y + PANEL_EDGE + 1.0f, true, edge);
     }
 
+    // A down arrow when rows follow the ones shown.
     if (first + shown < count) {
         arrow(skin, track, track.y + track.h - PANEL_EDGE - 1.0f, false, edge);
     }
@@ -153,6 +157,7 @@ void scroll_bar(
     const float thumb = std::min(std::max(run * share, SCROLL_ARROW_SPACE), run);
     const std::size_t span = count - shown;
     const float at = (run - thumb) * static_cast<float>(first) / static_cast<float>(span);
+
     skin.rect(
         Rect{track.x + SCROLL_THUMB_INSET, run_y + at, track.w - 2.0f * SCROLL_THUMB_INSET, thumb},
         edge
@@ -199,8 +204,10 @@ bool ScreenView::set_value(std::string_view key, int value) {
     for (std::size_t n = 0; n < m_spec.items.size(); ++n) {
         const Item& item = m_spec.items[n];
 
+        // Only the choice with that key takes the value.
         if (item.kind == ItemKind::CHOICE && item.key == key) {
             const int last = static_cast<int>(item.choices.size()) - 1;
+
             m_values[n] = value < 0 ? 0 : (value > last ? last : value);
             return true;
         }
@@ -212,6 +219,7 @@ bool ScreenView::set_value(std::string_view key, int value) {
 bool ScreenView::set_text(std::string_view key, std::string_view text) {
     // The text of that key.
     for (Item& item : m_spec.items) {
+        // The first text with that key takes the text.
         if (item.kind == ItemKind::TEXT && item.key == key) {
             item.label = text;
             return true;
@@ -236,6 +244,7 @@ bool ScreenView::focusable(std::size_t item, const Model& model) const {
     // An empty table has no row to put the cursor on.
     if (spec.kind == ItemKind::TABLE) {
         const Table* table = rows_of(item, model);
+
         return table != nullptr && !table->rows().empty();
     }
 
@@ -269,6 +278,7 @@ void ScreenView::enter(bool from_top, const Model& model) {
 
     const Table* table = rows_of(m_focus, model);
     const std::size_t count = table == nullptr ? 0 : table->rows().size();
+
     m_cursor = from_top || count == 0 ? 0 : count - 1;
 
     // The row entered is the one the cursor follows from now on.
@@ -376,6 +386,7 @@ std::vector<Placed> ScreenView::layout(const Skin& skin, const Model& model) con
         // A table shows the spec's rows when they fit, else as many as fit.
         if (item.kind == ItemKind::TABLE) {
             const Table* table = rows_of(n, model);
+
             const std::size_t wanted =
                 m_spec.rows > 0 ? static_cast<std::size_t>(m_spec.rows) : fit_rows;
             place.shown_rows = std::max<std::size_t>(std::min(wanted, fit_rows), 1);
@@ -385,6 +396,8 @@ std::vector<Placed> ScreenView::layout(const Skin& skin, const Model& model) con
             // ("joined/MAX"), gives a row to its page count.
             const bool counted =
                 count > place.shown_rows || (table != nullptr && table->capacity() > 0);
+
+            // With no headings, the count line takes the last row's place.
             if (headings == 0.0f && counted && place.shown_rows > 1) {
                 --place.shown_rows;
                 place.rect.h += line;
@@ -499,6 +512,7 @@ Outcome ScreenView::handle_vertical(int step, const Model& model, Skin& skin) {
     }
 
     outcome.consumed = m_mode == Mode::MODAL;
+
     return outcome;
 }
 
@@ -531,6 +545,7 @@ Outcome ScreenView::handle_page(int step, const Model& model, Skin& skin) {
     // A page that moved nothing says so, as the games refuse at a list's end.
     skin.sound(m_cursor == old_cursor ? Sound::DENIED : Sound::MOVE);
     outcome.consumed = true;
+
     return outcome;
 }
 
@@ -545,12 +560,14 @@ Outcome ScreenView::step_choice(int step, Skin& skin) {
 
     const Item& item = m_spec.items[m_focus];
     const int count = static_cast<int>(item.choices.size());
+
     m_values[m_focus] = (m_values[m_focus] + step + count) % count;
     skin.sound(Sound::MOVE);
     outcome.consumed = true;
     outcome.item = m_focus;
     outcome.action = item.action;
     outcome.value = m_values[m_focus];
+
     return outcome;
 }
 
@@ -584,6 +601,7 @@ Outcome ScreenView::handle_cross(const Model& model, Skin& skin) {
     // A table's action names the row under the cursor; a disabled row refuses.
     if (table != nullptr && m_cursor < table->rows().size()) {
         const Row& row = table->rows()[m_cursor];
+
         outcome.row_key = row.key;
         outcome.row = m_cursor;
 
@@ -630,6 +648,7 @@ void ScreenView::draw(Skin& skin, const Model& model) {
 void ScreenView::draw_panel(Skin& skin) const {
     const Rect& p = m_panel;
     const std::uint32_t edge = skin.colour(PanelPart::EDGE);
+
     skin.rect(p, skin.colour(PanelPart::FILL));
     frame(skin, p, edge);
 }
@@ -707,6 +726,7 @@ void ScreenView::draw_table(Skin& skin, const Table* table, const Placed& placed
         // Each heading is cut to its column.
         for (std::size_t n = 0; n < m_spec.columns.size(); ++n) {
             const float width = column_x[n + 1] - column_x[n] - COLUMN_GAP;
+
             skin.text(
                 column_x[n],
                 y,
@@ -726,6 +746,8 @@ void ScreenView::draw_table(Skin& skin, const Table* table, const Placed& placed
     // The rows a page above or below the ones shown are marked, with "first-last / count", and the
     // room's count with its limit ("joined/MAX") when the table knows one.
     const std::size_t capacity = table == nullptr ? 0 : table->capacity();
+
+    // Marked only when rows are off the page or the room has a limit.
     if (count > placed.shown_rows || capacity > 0) {
         const std::size_t last = std::min(m_first + placed.shown_rows, count);
         std::string where = capacity > 0 ? std::format("{}/{}", count, capacity) : std::string();
@@ -774,6 +796,7 @@ void ScreenView::draw_table(Skin& skin, const Table* table, const Placed& placed
         // Each cell is cut to its column.
         for (std::size_t c = 0; c < m_spec.columns.size(); ++c) {
             const float width = column_x[c + 1] - column_x[c] - COLUMN_GAP;
+
             skin.text(
                 column_x[c], y, fit(skin, row.cell(m_spec.columns[c].field), width, style), style
             );
@@ -785,15 +808,19 @@ void ScreenView::draw_table(Skin& skin, const Table* table, const Placed& placed
 
 ScreenSpec notice_screen(std::string text) {
     ScreenSpec spec;
+
     spec.id = NOTICE_SCREEN;
     Item message;
+
     message.kind = ItemKind::TEXT;
     message.label = std::move(text);
     Item ok;
+
     ok.kind = ItemKind::BUTTON;
     ok.label = NOTICE_BUTTON;
     ok.action = Action{ActionKind::BACK, {}};
     spec.items = {message, ok};
+
     return spec;
 }
 

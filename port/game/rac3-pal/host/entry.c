@@ -43,8 +43,10 @@ void rac3_sound_reset(void);                /* sound.c */
 
 #define RAC3_ARGUMENTS 0x0015C040u /* crt0's argument block: argc, then argv */
 
+/* Reads the 32-bit word at `p`, which may be unaligned. */
 static uint32_t word_at(const uint8_t* p) {
     uint32_t v;
+
     memcpy(&v, p, sizeof v);
     return v;
 }
@@ -52,6 +54,7 @@ static uint32_t word_at(const uint8_t* p) {
 /* The loader's work, at the first boot: the boot program's records copied to their addresses
  * (exec.c: the extractor unpacked them from the loader's packed game). */
 static void unpack_payload(void) {
+    /* Without the game's crt0 in place the disc is not Up Your Arsenal's, so the port stops. */
     if (rac3_exec_load_program(RAC3_BOOT_FILE) == 0
         || word_at((const uint8_t*)G(0x0013ADA8u)) == 0) {
         fprintf(stderr, "rac3: %s holds no game (not Up Your Arsenal's?)\n", RAC3_BOOT_FILE);
@@ -65,6 +68,7 @@ static void unpack_payload(void) {
  * of the multiplayer program's, the arguments it was started with in crt0's block. */
 void rac3_program_forget_levels(void); /* program.c */
 
+/* Reloads the boot program over the multiplayer program's memory, as described above. */
 static void reload_boot_program(void) {
     memset(G(0x00100000u), 0, 0x02000000u - 0x00100000u);
     rac3_textures_forget();
@@ -76,10 +80,13 @@ static void reload_boot_program(void) {
     rac3_program_forget_levels();
     openrac_game_register_functions();
     rac3_program_set_overlay(OPENRAC_OVERLAY_EXE);
+
+    /* A boot program that cannot be loaded leaves nothing to run, so the port stops. */
     if (rac3_exec_load_program(RAC3_BOOT_FILE) == 0) {
         fprintf(stderr, "rac3: %s holds no game\n", RAC3_BOOT_FILE);
         exit(1);
     }
+
     rac3_exec_write_arguments(RAC3_ARGUMENTS);
 }
 
@@ -109,9 +116,12 @@ void func_00124ED8(unsigned int path, int argc, unsigned int argv) {
     rac3_load_exec(path, argc, argv);
 }
 
+/* Runs the payload's crt0 (0x0013ADA8): its user-mode steps, then main. LoadExecPS2 lands here
+ * again. */
 int func_0013ADA8(void) {
     static gaddr stack;
     uint32_t argc;
+
     rac3_install_tools();
     rac3_install_play();
     rac3_install_camera_latch();
@@ -120,18 +130,25 @@ int func_0013ADA8(void) {
     rac3_hero_log_install();
     openrac_game_draw(0);
     stack = openrac_guest_sp;
+
     /* LoadExecPS2 comes back here, the stack of the program that called it dropped. */
     if (setjmp(*rac3_exec_jump()) != 0) {
         openrac_guest_sp = stack;
+
+        /* A LoadExecPS2 of the multiplayer executable runs it; any other starts the boot program
+         * again. */
         if (rac3_exec_program() == RAC3_EXEC_MULTIPLAYER) {
             rac3_mp_run();
             return 0;
         }
+
         reload_boot_program();
     }
+
     func_00124B90();  /* _InitSys */
     func_0011F0A0(0); /* FlushCache(0) */
     memcpy(&argc, G(RAC3_ARGUMENTS), sizeof argc);
     func_0013B330((int)argc, RAC3_ARGUMENTS + 4u);
+
     return 0;
 }

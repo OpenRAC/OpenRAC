@@ -80,6 +80,90 @@ void test_camera_lifecycle() {
     CHECK(!input.culling_camera);
 }
 
+void test_gravity_orbit() {
+    frontend::DebugCamera tools;
+    frontend::CameraDebugFrame frame;
+    renderer::FrameInput input;
+    const renderer::Vec3 centre{7, -1, 3};
+    const auto game = camera();
+    frame.settings.enabled = true;
+    frame.seconds = .1f;
+    const auto draw = [&] {
+        input.camera = game;
+        tools.apply(input, frame, 26, centre);
+    };
+    const auto radial = [&] {
+        const auto& eye = input.camera.position;
+        return renderer::Vec3{eye[0] - centre[0], eye[1] - centre[1], eye[2] - centre[2]};
+    };
+    const auto forward = [&] {
+        const auto& view = input.camera.view;
+        return renderer::Vec3{-view[2], -view[6], -view[10]};
+    };
+    const auto radius = [&] {
+        const auto offset = radial();
+        return std::sqrt(renderer::dot(offset, offset));
+    };
+
+    draw();
+    CHECK(input.camera.position == game.position);
+    CHECK(forward()[0] > .999f);
+    CHECK(input.camera.view[5] > .999f);
+
+    frame.controls.look_x = 100;
+    draw();
+    CHECK(input.camera.position == game.position);
+    CHECK(forward()[2] > .29f);
+
+    frame.controls = {};
+    frame.controls.forward = true;
+    draw();
+    CHECK(std::abs(radius() - 10) < 1e-4f);
+    CHECK(input.camera.position[0] > game.position[0]);
+    CHECK(std::abs(renderer::dot(renderer::normalize(radial()), forward())) < 1e-4f);
+    const auto& view = input.camera.view;
+    CHECK(renderer::dot(renderer::normalize(radial()), {view[1], view[5], view[9]}) > .999f);
+
+    frame.controls = {};
+    frame.controls.up = true;
+    draw();
+    CHECK(std::abs(radius() - 12) < 1e-4f);
+    frame.controls = {};
+    frame.controls.look_y = -100;
+    const auto eye = input.camera.position;
+    draw();
+    CHECK(input.camera.position == eye);
+    CHECK(renderer::dot(renderer::normalize(radial()), forward()) > .29f);
+
+    // Looking upward does not change the radius when walking forward.
+    frame.controls = {};
+    frame.controls.forward = true;
+    draw();
+    CHECK(std::abs(radius() - 12) < 1e-4f);
+    const auto look = forward();
+    frame.controls = {};
+    frame.settings.follow_local_gravity = false;
+    draw();
+    CHECK(renderer::dot(look, forward()) > .999f);
+
+    frame.settings.follow_local_gravity = true;
+    frame.placement = frontend::CameraDebugPlacement{26, game.position, {0, 0, 1}, 1};
+    frame.placement->follow_local_gravity = true;
+    draw();
+    CHECK(forward()[2] > .999f);
+    CHECK(input.camera.view[5] > .999f);
+
+    // A fixed review uses world up until reset discards it.
+    frame.placement = frontend::CameraDebugPlacement{26, game.position, {1, 0, 0}, 2};
+    draw();
+    CHECK(input.camera.view[9] > .999f);
+    frame.placement.reset();
+    frame.reset = true;
+    draw();
+    CHECK(input.camera.position == game.position);
+    CHECK(input.camera.view[5] > .999f);
+}
+
 // A queued view survives until its level renders, then ordinary flight continues from it.
 void test_review_placement() {
     frontend::DebugCamera tools;
@@ -857,6 +941,7 @@ void test_photo_free_flight_limit() {
 
 int main() {
     test_camera_lifecycle();
+    test_gravity_orbit();
     test_review_placement();
     test_review_lighting_requires_active_freecam();
     test_live_game_culling();

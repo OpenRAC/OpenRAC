@@ -8,11 +8,14 @@
 #ifndef OPENRAC_RAC3_VERSION_H
 #define OPENRAC_RAC3_VERSION_H
 
+/* The release the shared host C is built for here. */
 #define RAC3_NTSC 1
 
+/* Each macro turns PAL's address into the name of NTSC-U's value in rac3_addresses.h. */
 #define RAC3_ADDR(a) RAC3_ADDR_##a
 #define RAC3_LADDR(level, a) RAC3_LADDR_##level##_##a
 #define RAC3_MADDR(a) RAC3_MADDR_##a
+/* The boot executable SYSTEM.CNF starts, which leaving multiplayer starts again. */
 #define RAC3_BOOT_FILE "SCUS_973.53"
 
 /* Frontbin's program-record entry; the boot front-end function is at 0x00381280 (measured). */

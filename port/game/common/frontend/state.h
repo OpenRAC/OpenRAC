@@ -514,6 +514,9 @@ struct State {
     bool paused_from_play = false;
     // Mobys drawn this frame with a camera of their own (mobys_drawn): address, that camera.
     std::vector<std::pair<std::uint32_t, host::GameState>> moby_cameras;
+    // Mobys the world's moby pass found hidden this frame (world_hidden), in order: left out of the
+    // world, as the game shows some again before the frame ends.
+    std::vector<std::uint32_t> world_hidden;
     // Split screen: the game's state when each view's world was drawn since the last capture
     // (recorder::view_camera), for MobyProc's test from each view's camera (pose_mobys).
     std::array<std::optional<host::GameState>, renderer::kFrameViews> view_states{};

@@ -7,6 +7,7 @@
 #include "game_protos.h"
 #include "openrac/game_host.h"
 
+/* RAC1_ADDR and RAC1_LADDR turn an NTSC address into the PAL v2.00 one the rows below give. */
 #define RAC1_ADDR(a) RAC1_ADDR_##a
 #define RAC1_LADDR(n, a) RAC1_ADDR_L##n##_##a
 #define RAC1_ADDR_0x0013F450u 0x0013F350u
@@ -17,6 +18,7 @@
 #define RAC1_ADDR_L00_0x0015F8F0u 0x0015F810u
 #define RAC1_ADDR_L00_0x0015F8FCu 0x0015F81Cu
 #define RAC1_ADDR_L00_0x0015F900u 0x0015F820u
+/* The NTSC function names hud_panels.c calls, as the PAL v2.00 functions they are. */
 #define RAC1_TYPE_func_001F5800_u64 long long
 #define func_001F5800 game_FUN_001f5450
 #define func_00200198 game_FUN_001ff960

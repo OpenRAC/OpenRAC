@@ -29,6 +29,7 @@
 #include <thread>
 #include <vector>
 
+#include "assets/world/gameplay.h"
 #include "common/joining_thread.h"
 #include "common/json.h"
 #include "common/log.h"
@@ -2016,6 +2017,7 @@ struct LevelLoad {
     // probe-emission.json, and the moby classes it opts into the bake as static scenery.
     json::Value emission_edits;
     std::vector<int> emission_statics;
+    assets::DobboBuildingScenery dobbo_buildings;
     // The level's placements file and what it holds, then the mod's placements.
     std::string placements_file;
     json::Value placements;
@@ -2078,6 +2080,18 @@ void start_level(
 // directional-lighting.json at `path`; a light that does not read is logged and keeps the defaults.
 void read_lighting_defaults(const json::Value& lighting, const fs::path& path, LevelData& out) {
     out.fill_light = lighting["fill_light"].boolean();
+    out.ship_shadows = lighting["ship_shadows"].boolean(out.fill_light);
+    if (const auto& cascades = lighting["shadow_cascades"]; !cascades.is_null()) {
+        const double main = cascades["main"].number(-1);
+        const double fill = cascades["fill"].number(-1);
+        if (main >= 1 && fill >= 0 && main + fill <= renderer::kDirectionalCascadeSlots
+            && std::floor(main) == main && std::floor(fill) == fill) {
+            out.directional_shadow_cascades =
+                renderer::DirectionalShadowCascades{static_cast<int>(main), static_cast<int>(fill)};
+        } else {
+            log::warn("{}: invalid shadow cascade allocation", path.string());
+        }
+    }
     constexpr std::array kNames{"main", "fill"};
 
     // The main light, then the fill light.
@@ -2115,6 +2129,75 @@ void read_lighting(const fs::path& dir, LevelData& out) {
     } else {
         // A good file: the fill light switch, then the main and fill lights.
         read_lighting_defaults(lighting, lighting_path, out);
+    }
+}
+
+// Going Commando's gameplay loader reads radial gravity and its centre from the world header.
+// The first section pointer locates that header. Older exports may omit the gameplay file.
+void read_gravity_centre(const fs::path& dir, LevelData& out) {
+    if (out.game != "rac2") {
+        return;
+    }
+
+    std::ifstream file(
+        override_of(dir / "bake-inputs/gameplay.bin", out, nullptr), std::ios::binary
+    );
+    std::uint32_t header = 0;
+    if (!file.read(reinterpret_cast<char*>(&header), sizeof(header)) || header < 0xa0) {
+        return;
+    }
+
+    constexpr std::streamoff kGravityOffset = 0x2c;
+    file.seekg(static_cast<std::streamoff>(header) + kGravityOffset);
+    std::array<std::uint32_t, 4> gravity{};
+    if (!file.read(reinterpret_cast<char*>(gravity.data()), sizeof(gravity)) || gravity[0] == 0) {
+        return;
+    }
+
+    const Vec3 centre{
+        std::bit_cast<float>(gravity[1]),
+        std::bit_cast<float>(gravity[2]),
+        std::bit_cast<float>(gravity[3])
+    };
+    if (std::ranges::all_of(centre, [](float axis) { return std::isfinite(axis); })) {
+        out.gravity_centre = centre;
+    }
+}
+
+// Use the stock gameplay that the stock placement indices refer to.
+bool read_destructible_scenery(LevelLoad& load) {
+    if (assets::dobbo_building_transport_version(load.out.game, load.out.level) == 0) {
+        return true;
+    }
+
+    const auto path = load.dir / "bake-inputs/gameplay.bin";
+    if (!fs::is_regular_file(path)) {
+        load.error = std::format(
+            "{}: missing gameplay data for destructible scenery; re-export the level before baking",
+            path.string()
+        );
+        return false;
+    }
+
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    const auto size = file.tellg();
+    if (size < 0 || !file.seekg(0)) {
+        load.error = std::format("{}: could not open gameplay data", path.string());
+        return false;
+    }
+
+    std::vector<assets::u8> bytes(static_cast<std::size_t>(size));
+    if (!file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(size))) {
+        load.error = std::format("{}: could not read gameplay data", path.string());
+        return false;
+    }
+
+    try {
+        load.dobbo_buildings = assets::read_dobbo_building_scenery(bytes);
+        return true;
+    } catch (const assets::AssetError& error) {
+        load.error = std::format("{}: {}", path.string(), error.what());
+        return false;
     }
 }
 
@@ -3056,6 +3139,12 @@ bool make_instance(
     // Mobys pick whether the bake treats them as static scenery.
     if (family.layer == Layer::Mobys) {
         instance.bake_static = moby_bake_static(load, id, p);
+    } else if (!family.from_mod) {
+        const auto& buildings =
+            family.layer == Layer::Ties ? load.dobbo_buildings.ties : load.dobbo_buildings.shrubs;
+        const auto index = p["index"].number(-1);
+        instance.exclude_from_bake = index >= 0 && index < static_cast<double>(buildings.size())
+                                     && buildings[static_cast<std::size_t>(index)];
     }
 
     // A placement without a 4 x 4 matrix fails the load.
@@ -3679,6 +3768,11 @@ bool load_level(
     }
 
     out.level = static_cast<int>(load.manifest["level"].number(-1));
+    read_gravity_centre(dir, out);
+    if (options.exclude_destructible_scenery && !read_destructible_scenery(load)) {
+        return false;
+    }
+
     read_pvs(load);
 
     // A part that cannot be read fails the load.

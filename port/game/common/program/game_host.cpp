@@ -970,6 +970,12 @@ gaddr openrac_game_text(int id) {
     });
 }
 
+gaddr openrac_game_mod_text(uint32_t kind, uint32_t key) {
+    return c_boundary::call("openrac_game_mod_text", 0, [&]() -> gaddr {
+        return mods::text(kind, key);
+    });
+}
+
 namespace {
 
 // TEXT into the game's memory at OUT, cut to SIZE bytes with its end.
@@ -1204,6 +1210,19 @@ void openrac_frame_world(unsigned layers) {
 
 void openrac_frame_world_mobys(void) {
     OPENRAC_RECORD("openrac_frame_world_mobys", world_mobys());
+}
+
+void openrac_frame_world_hidden(const gaddr* mobys, int count) {
+    c_boundary::call("openrac_frame_world_hidden", [&] {
+#ifdef OPENRAC_FRONTEND
+        // Only the window draws a world to leave them out of.
+        if (g_window && mobys != nullptr && count > 0) {
+            frontend::world_hidden(std::span<const gaddr>(mobys, static_cast<std::size_t>(count)));
+        }
+#endif
+        (void)mobys;
+        (void)count;
+    });
 }
 
 int openrac_frame_mobys(gaddr list, int count) {
