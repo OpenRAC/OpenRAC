@@ -274,6 +274,7 @@ std::int32_t hero_class(std::span<const std::uint8_t> ram, const Release& r) {
 
     // The wrench's forms (6021-6022) and the ship's hulls (6031-6032) are not looks.
     const std::int32_t model = kHeroLookClasses + look;
+
     const bool taken = (model > kWrenchFormClasses && model < kWrenchFormClasses + kWrenchForms)
                        || (model > kShipBodyClasses && model < kShipBodyClasses + kShipBodies);
 
