@@ -14,6 +14,7 @@
 #include "renderer/vulkan/vkgl.h"
 #include "renderer/world/gl_world.h"
 #include "tests/check.h"
+#include "tests/gl_trace.h"
 #include "tests/graph_fixture.h"
 #include "tests/renderer_gl_context.h"
 
@@ -149,7 +150,12 @@ int main() {
             return openrac::test::kSkip;
         }
 
+        // Every GL call below is recorded.
+        const openrac::test::GlTrace trace;
+
         test_resident_compaction_and_uploads();
+        // Pinned before the refactor of enhanced/viewer: every GL call above, in order.
+        openrac::test::check_trace(trace, "probe_sphere_culling", "a25baa4530025baa");
         return openrac::test::result();
     } catch (const std::exception& failure) {
         std::fprintf(stderr, "%s\n", failure.what());

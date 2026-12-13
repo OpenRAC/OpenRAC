@@ -82,7 +82,7 @@ Result<void> LocalLights::set_lights(std::span<const LocalLight> lights) {
         }
     }
 
-    std::lock_guard lock(m_mutex);
+    const std::lock_guard lock(m_mutex);
 
     // Authored and attached lights share one table.
     if (lights.size() + m_attached.size() > kAuthorLimit) {
@@ -134,7 +134,7 @@ LocalLights::Record LocalLights::pack_light(const LocalLight& light) {
         float length = 0;
 
         // Squared length of the direction.
-        for (float x : light.direction) {
+        for (const float x : light.direction) {
             length += x * x;
         }
 
@@ -154,7 +154,7 @@ LocalLights::Record LocalLights::pack_light(const LocalLight& light) {
 // Freeze one authoring snapshot per game frame; unchanged authored records stay resident.
 // Attachment snapshots are already validated by the profile parser and transform resolver.
 Result<void> LocalLights::set_attached_lights(std::span<const LocalLight> lights) {
-    std::lock_guard lock(m_mutex);
+    const std::lock_guard lock(m_mutex);
 
     // Authored and attached lights share one table.
     if (lights.size() + m_pending.size() > kAuthorLimit) {
@@ -179,7 +179,7 @@ bool LocalLights::capture_edits(bool new_frame, std::vector<LocalLight>& pending
         return false;
     }
 
-    std::lock_guard lock(m_mutex);
+    const std::lock_guard lock(m_mutex);
 
     // Nothing changed since the last upload.
     if (m_uploaded_revision == m_revision) {
@@ -240,12 +240,7 @@ void LocalLights::prepare(
     stats::gauge("local lights", double(m_count));
 }
 
-void LocalLights::upload_records(
-    const std::array<float, 64>& game,
-    std::span<const LocalLight> authored,
-    bool authored_changed,
-    bool emitters_changed
-) {
+std::array<LocalLights::Record, 8> LocalLights::game_records(const std::array<float, 64>& game) {
     std::array<Record, 8> original{};
 
     // The game's eight lights come first, each two vec4s with colour and position swapped.
@@ -253,6 +248,28 @@ void LocalLights::upload_records(
         std::copy_n(game.data() + i * 8 + 4, 4, original[i][0].data());
         std::copy_n(game.data() + i * 8, 4, original[i][1].data());
     }
+
+    return original;
+}
+
+void LocalLights::pack_emitters(std::size_t offset, std::size_t count) {
+    // Pack each emitter as a light.
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto& emitter = m_emitters[i];
+
+        m_records[offset + i] = pack_light(
+            {.position = emitter.position, .colour = emitter.radiance, .range = emitter.range}
+        );
+    }
+}
+
+void LocalLights::upload_records(
+    const std::array<float, 64>& game,
+    std::span<const LocalLight> authored,
+    bool authored_changed,
+    bool emitters_changed
+) {
+    const auto original = game_records(game);
 
     glBindBuffer(wgl::GL_TEXTURE_BUFFER, m_buffers[0]);
 
@@ -282,14 +299,7 @@ void LocalLights::upload_records(
 
     // Then the emitters, when they changed or the table is new.
     if (replace || emitters_changed) {
-        // Pack each emitter as a light.
-        for (std::size_t i = 0; i < emitter_count; ++i) {
-            const auto& emitter = m_emitters[i];
-
-            m_records[emitter_offset + i] = pack_light(
-                {.position = emitter.position, .colour = emitter.radiance, .range = emitter.range}
-            );
-        }
+        pack_emitters(emitter_offset, emitter_count);
     }
 
     // A new table size uploads every record.
@@ -333,7 +343,8 @@ bool LocalLights::prepare_culling(int width, int height) {
         return false;
     }
 
-    const auto x = unsigned((width + 15) / 16), y = unsigned((height + 15) / 16);
+    const auto x = unsigned((width + 15) / 16);
+    const auto y = unsigned((height + 15) / 16);
     const auto words = std::size_t(x) * y * ((m_count + 31) / 32) * 2;
     GLint limit = 0;
 
@@ -373,7 +384,8 @@ bool LocalLights::dispatch(
         return false;
     }
 
-    const auto x = unsigned((width + 15) / 16), y = unsigned((height + 15) / 16);
+    const auto x = unsigned((width + 15) / 16);
+    const auto y = unsigned((height + 15) / 16);
 
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 11, m_buffers[1]);
     m_cull.use();
@@ -470,7 +482,7 @@ void LocalLights::release() {
     m_failed = false;
     m_frame = ~std::uint64_t{0};
     m_uploaded_revision = ~std::uint64_t{0};
-    std::lock_guard lock(m_mutex);
+    const std::lock_guard lock(m_mutex);
 
     m_pending.clear();
     m_attached.clear();

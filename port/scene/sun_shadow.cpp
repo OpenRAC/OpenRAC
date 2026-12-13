@@ -421,10 +421,10 @@ SunCascades sun_cascades(
 
         const int resolution =
             kSunResolutions[first_resolution + i] / shadow_resolution_divisor(quality);
-        radius *=
-            static_cast<float>(resolution) / (resolution - 6);  // snapping + filtered PCF margin
+        radius *= static_cast<float>(resolution)
+                  / static_cast<float>(resolution - 6);  // snapping + filtered PCF margin
         auto light_centre = transform_point(basis, slice.centre);
-        const float texel = 2 * radius / resolution;
+        const float texel = 2 * radius / static_cast<float>(resolution);
         // PCF reaches two texels on each axis, or sqrt(8) diagonally. The normal
         // offset adds up to one more texel (at least 0.025 world units).
         const float margin = 4 * texel + 0.05f;

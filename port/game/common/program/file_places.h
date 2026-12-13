@@ -13,11 +13,12 @@
 
 namespace openrac::program {
 
+// One folder of the player's files, as the menu's Files tab shows it.
 struct FilePlace {
-    std::string id;     // "screenshots"
-    std::string title;  // "Screenshots"
-    std::string help;   // one line on what is in it
-    std::filesystem::path folder;
+    std::string id;                // "screenshots"
+    std::string title;             // "Screenshots"
+    std::string help;              // one line on what is in it
+    std::filesystem::path folder;  // The folder itself, absolute when it can be made so.
 };
 
 // The places of the running game, in the order the menu shows them.

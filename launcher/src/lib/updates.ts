@@ -16,6 +16,8 @@ import {
 
 export interface UpdateInfo {
   version: string;
+  /** A build of a branch: its commit's short hash (the manifest's `commit`), or empty. */
+  commit: string;
   tag: string;
   url: string;
   name: string;
@@ -80,6 +82,16 @@ export function putOffUpdate(version: string, now = Date.now()) {
   }
 }
 
+/** The version as a player sees it: a build of a branch shows its commit, not its build number,
+ *  which only orders the builds (`0.8.0-dev.1234567` with `ab12cd3` is `0.8.0-dev · ab12cd3`). */
+export function versionLabel(version: string, commit?: string | null): string {
+  const base = /^(.*-dev)\.\d+$/.exec(version)?.[1];
+
+  if (!base) return version;
+
+  return commit ? `${base} · ${commit}` : base;
+}
+
 /** core/src/update.rs's is_newer: a pre-release is older than its release, and of two
  *  pre-releases of one version the one whose last number is larger is newer (the builds of a
  *  branch, `0.8.0-dev.10` after `0.8.0-dev.9`). */
@@ -135,8 +147,8 @@ export function offeredVersion(current: string, latest: string, switching: boole
  *  "Update 0.10.1" on its own. */
 export function updateLabel(update: UpdateInfo): string {
   return update.switchTo
-    ? `Switch to ${channelName(update.switchTo)} ${update.version}`
-    : `Update ${update.version}`;
+    ? `Switch to ${channelName(update.switchTo)} ${versionLabel(update.version, update.commit)}`
+    : `Update ${versionLabel(update.version, update.commit)}`;
 }
 
 /** CHANNEL as Settings names it. */
@@ -230,6 +242,7 @@ export async function checkGitHubRelease(
     if (offeredVersion(currentVersion, cleanVersion, switching)) {
       return {
         version: cleanVersion,
+        commit: "",
         tag,
         url: data.html_url ?? source.page,
         name: data.name ?? tag,
@@ -311,6 +324,7 @@ export async function checkForUpdate(
 
     return {
       version: release.version,
+      commit: release.commit,
       tag: `v${release.version}`,
       url:
         older && !source.channel ? `${source.page}/tag/launcher-v${release.version}` : source.page,
@@ -336,6 +350,7 @@ export async function checkForUpdate(
 
         return {
           version: update.version,
+          commit: typeof update.rawJson.commit === "string" ? update.rawJson.commit : "",
           tag: `v${update.version}`,
           url: source.page,
           name: `OpenRAC Launcher v${update.version}`,

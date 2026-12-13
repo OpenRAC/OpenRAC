@@ -22,6 +22,7 @@ using namespace openrac::test;
 
 namespace {
 
+// Returns 3000 bytes that open with the ELF magic, the rest a pattern.
 std::vector<u8> elf_bytes() {
     std::vector<u8> elf(3000);
 
@@ -30,6 +31,7 @@ std::vector<u8> elf_bytes() {
     elf[2] = 'L';
     elf[3] = 'F';
 
+    // A pattern, so a byte out of place in a read shows.
     for (std::size_t i = 4; i < elf.size(); ++i) {
         elf[i] = static_cast<u8>(i * 7);
     }
@@ -37,6 +39,7 @@ std::vector<u8> elf_bytes() {
     return elf;
 }
 
+// Returns a small image with a file in a directory, a boot executable and its SYSTEM.CNF.
 std::vector<u8> mini_iso() {
     return make_iso(
         32,
@@ -46,6 +49,7 @@ std::vector<u8> mini_iso() {
     );
 }
 
+// Checks the entries, lookups, reads and the read past the end of the image made by mini_iso.
 void check_image(const IsoImage& iso) {
     const std::vector<u8> elf = elf_bytes();
 
@@ -53,6 +57,7 @@ void check_image(const IsoImage& iso) {
     CHECK(iso.volume_sectors() == 32);
     std::vector<std::string> paths;
 
+    // Every entry's path, in the reader's order.
     for (const IsoEntry& e : iso.entries()) {
         paths.push_back(e.path);
     }
@@ -78,6 +83,7 @@ void check_image(const IsoImage& iso) {
 
     bool threw = false;
 
+    // The sector after the last one is past the image.
     try {
         (void)iso.read_sectors(iso.sector_count(), 1);
     } catch (const AssetError&) {
@@ -87,6 +93,7 @@ void check_image(const IsoImage& iso) {
     CHECK(threw);
 }
 
+// Checks the same image in 2048- and 2352-byte sectors, and the images that cannot be opened.
 void iso_images() {
     const std::vector<u8> img = mini_iso();
     const IsoImage plain(image_in_memory(img));
@@ -101,11 +108,13 @@ void iso_images() {
     CHECK(raw.sector_count() == 32);
     check_image(raw);
 
-    for (const std::size_t size : {std::size_t{32 * 2048}, std::size_t{100}}) {
+    // An image of zeros has no volume descriptor; 100 bytes is not even a sector.
+    for (const std::size_t size : {std::size_t{32} * 2048, std::size_t{100}}) {
         bool threw = false;
 
+        // Only an AssetError counts.
         try {
-            IsoImage bad(image_in_memory(std::vector<u8>(size, 0)));
+            const IsoImage bad(image_in_memory(std::vector<u8>(size, 0)));
         } catch (const AssetError&) {
             threw = true;
         }
@@ -115,6 +124,7 @@ void iso_images() {
 
     bool io = false;
 
+    // A path that does not exist is an IoError, not an AssetError.
     try {
         IsoImage::open("/nonexistent/disc.iso");
     } catch (const IoError&) {
@@ -124,6 +134,7 @@ void iso_images() {
     CHECK(io);
 }
 
+// Checks that SYSTEM.CNF's boot path, version and video mode are read.
 void system_cnf_lines() {
     const std::string cnf = "BOOT2 = cdrom0:\\SCUS_971.99;1\r\nVER = 1.00\r\nVMODE = NTSC\r\n\r\n";
 
@@ -137,6 +148,7 @@ void system_cnf_lines() {
     CHECK(!SystemCnf::parse("VER = 1.00\n"));
 }
 
+// Checks a read inside the ELF's one loaded segment and the refusal of one running past it.
 void elf_segments() {
     // An ELF32 with one PT_LOAD of 0x40 file bytes at 0x100000, file offset 0x80.
     ByteWriter w;
@@ -154,6 +166,7 @@ void elf_segments() {
     CHECK(elf_read(w.bytes(), 0x100010, 4).u32_at(0) == 0xdeadbeef);
     bool threw = false;
 
+    // 0x20 bytes from 0x30 into the segment run past its 0x40 bytes.
     try {
         elf_read(w.bytes(), 0x100030, 0x20);
     } catch (const AssetError&) {
@@ -163,10 +176,30 @@ void elf_segments() {
     CHECK(threw);
 }
 
+// Returns the SHA-1 of the characters of `s` in hexadecimal.
 std::string sha1_hex(std::string_view s) {
     return to_hex(sha1({reinterpret_cast<const u8*>(s.data()), s.size()}));
 }
 
+// Checks that SHA-1 fed `data` in pieces of several sizes gives the one-shot hash.
+void check_sha1_pieces(std::span<const u8> data) {
+    const auto whole = sha1(data);
+    const std::size_t len = data.size();
+
+    // Piece sizes smaller than, equal to and larger than a block.
+    for (const std::size_t split : {1, 3, 17, 63, 64, 65, 200}) {
+        Sha1 s;
+
+        // The last piece takes what is left.
+        for (std::size_t at = 0; at < len; at += split) {
+            s.update(data.subspan(at, std::min(split, len - at)));
+        }
+
+        CHECK(s.finish() == whole);
+    }
+}
+
+// Checks SHA-1 and SHA-256 on their standard vectors, and SHA-1 fed in pieces.
 void hashes() {
     // FIPS 180-2 appendix A and the NIST short-message vectors.
     CHECK(sha1_hex("") == "da39a3ee5e6b4b0d3255bfef95601890afd80709");
@@ -194,22 +227,14 @@ void hashes() {
     // Incremental updates agree with one-shot hashing across the padding boundaries.
     std::vector<u8> data(1000);
 
+    // A pattern, so bytes fed in the wrong order give a different hash.
     for (std::size_t i = 0; i < data.size(); ++i) {
         data[i] = static_cast<u8>(i * 31 + 7);
     }
 
+    // Lengths on both sides of the 56- and 64-byte padding edges, and the whole buffer.
     for (const std::size_t len : {0, 1, 55, 56, 57, 63, 64, 65, 119, 120, 127, 128, 129, 1000}) {
-        const auto whole = sha1(std::span<const u8>(data).first(len));
-
-        for (const std::size_t split : {1, 3, 17, 63, 64, 65, 200}) {
-            Sha1 s;
-
-            for (std::size_t at = 0; at < len; at += split) {
-                s.update(std::span<const u8>(data).subspan(at, std::min(split, len - at)));
-            }
-
-            CHECK(s.finish() == whole);
-        }
+        check_sha1_pieces(std::span<const u8>(data).first(len));
     }
 
     CHECK(parse_sha1("A9993E364706816ABA3E25717850C26C9CD0D89D") == sha1(bytes_of("abc")));
@@ -261,6 +286,8 @@ void test_a_huge_directory_throws() {
 
 }  // namespace
 
+// Runs the ISO 9660, SYSTEM.CNF, ELF and hash checks.
+// NOLINTNEXTLINE(bugprone-exception-escape): a test; an exception ends it, and ctest counts a failure
 int main() {
     iso_images();
     system_cnf_lines();

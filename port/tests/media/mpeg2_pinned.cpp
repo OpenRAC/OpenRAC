@@ -209,7 +209,7 @@ std::string esc(std::uint32_t run, int level) {
 
 // A DC differential, luma or chroma (Tables B-12, B-13).
 void dc(BitWriter& w, bool luma, int diff) {
-    static const char* const kLuma[] = {
+    static constexpr const char* kLuma[] = {
         "100",
         "00",
         "01",
@@ -223,7 +223,7 @@ void dc(BitWriter& w, bool luma, int diff) {
         "111111110",
         "111111111",
     };
-    static const char* const kChroma[] = {
+    static constexpr const char* kChroma[] = {
         "00",
         "01",
         "10",
@@ -254,7 +254,7 @@ void dc(BitWriter& w, bool luma, int diff) {
 
 // A motion_code (Table B-10), its sign and `r_size` residual bits.
 void mv(BitWriter& w, int code, std::uint32_t residual = 0, unsigned r_size = 0) {
-    static const char* const kMotion[] = {
+    static constexpr const char* kMotion[] = {
         "1",
         "01",
         "001",
@@ -485,10 +485,52 @@ void test_frame_rates() {
         Mpeg2Decoder d(w.bytes());
         const auto s = d.sequence();
 
+        CHECK(s.has_value());
+
+        // A stream with no header has no rate to add.
+        if (!s) {
+            continue;
+        }
+
         got += std::format("{}/{} ", s->fps_num, s->fps_den);
     }
 
     same("rates", got, "48000/1001 24/2 50/2 30000/3003 60/3 50/4 120000/4004 60/5 ");
+}
+
+// Returns the fields of sequence header `a`, as the pinned text of the first header lists them.
+std::string first_fields(const VideoSequence& a) {
+    return std::format(
+        "{}x{} a{} r{} b{} p{:x} {} c{} {}{} {}/{}",
+        a.width,
+        a.height,
+        a.aspect_ratio,
+        a.frame_rate_code,
+        a.bit_rate,
+        a.profile_level,
+        a.progressive,
+        a.chroma_format,
+        a.load_intra,
+        a.load_non_intra,
+        a.fps_num,
+        a.fps_den
+    );
+}
+
+// Returns the fields of repeated header `b` and the count of `sequences` read, as pinned.
+std::string repeated_fields(const VideoSequence& b, std::size_t sequences) {
+    return std::format(
+        "r{} p{:x} {} c{} {}{} {}/{} s{}",
+        b.frame_rate_code,
+        b.profile_level,
+        b.progressive,
+        b.chroma_format,
+        b.load_intra,
+        b.load_non_intra,
+        b.fps_num,
+        b.fps_den,
+        sequences
+    );
 }
 
 // The other fields of a sequence header, and of a repeated one.
@@ -505,36 +547,27 @@ void test_sequence_header_fields() {
     Mpeg2Decoder d(w.bytes());
     const auto a = d.sequence();
 
-    const std::string first = std::format(
-        "{}x{} a{} r{} b{} p{:x} {} c{} {}{} {}/{}",
-        a->width,
-        a->height,
-        a->aspect_ratio,
-        a->frame_rate_code,
-        a->bit_rate,
-        a->profile_level,
-        a->progressive,
-        a->chroma_format,
-        a->load_intra,
-        a->load_non_intra,
-        a->fps_num,
-        a->fps_den
-    );
+    CHECK(a.has_value());
+
+    // Without the first header there are no fields to read.
+    if (!a) {
+        return;
+    }
+
+    const std::string first = first_fields(*a);
+
     CHECK(!d.next_frame());
     const auto b = d.sequence();
 
-    const std::string second = std::format(
-        "r{} p{:x} {} c{} {}{} {}/{} s{}",
-        b->frame_rate_code,
-        b->profile_level,
-        b->progressive,
-        b->chroma_format,
-        b->load_intra,
-        b->load_non_intra,
-        b->fps_num,
-        b->fps_den,
-        d.stats().sequences
-    );
+    CHECK(b.has_value());
+
+    // Without the repeated header there are no fields to read.
+    if (!b) {
+        return;
+    }
+
+    const std::string second = repeated_fields(*b, d.stats().sequences);
+
     same("first header", first, "48x32 a2 r5 b12345 p48 false c1 truetrue 60/1");
     // Pinned as found: the repeated header without an extension keeps the first extension's
     // profile and progressive flag, but its rate drops the extension's factor.
@@ -555,7 +588,7 @@ void test_sequence_refusals() {
         textured_i(w, {}, 1);
         return w.bytes();
     };
-    Bytes truncated = {0, 0, 1, 0xB3, 0x03, 0x00, 0x20};
+    const Bytes truncated = {0, 0, 1, 0xB3, 0x03, 0x00, 0x20};
 
     pin("truncated", truncated, "mpeg2 at 0x0: truncated sequence header");
     pin("rate 0", stream({.rate = 0}, {}), "mpeg2 at 0x0: frame_rate_code 0");
@@ -1327,6 +1360,8 @@ void test_quantiser_matrices() {
 
 }  // namespace
 
+// Runs each pinned check of the MPEG-2 decoder.
+// NOLINTNEXTLINE(bugprone-exception-escape): a throw fails the test through std::terminate.
 int main() {
     test_frame_rates();
     test_sequence_header_fields();

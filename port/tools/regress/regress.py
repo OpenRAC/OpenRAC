@@ -39,10 +39,12 @@ import runner
 
 
 def baselines_dir() -> Path:
+    """Where baselines are kept: build/regress/baselines."""
     return runner.REPO / "build" / "regress" / "baselines"
 
 
 def parse_levels(text: str | None, game: str = "rac1-pal") -> list[int]:
+    """The level numbers of a list like "0-3,5" (every level of the game when TEXT is empty)."""
     if not text:
         return list(routes_mod.levels_of(game))
     out = []
@@ -56,6 +58,8 @@ def parse_levels(text: str | None, game: str = "rac1-pal") -> list[int]:
 
 
 def resolve(spec: str) -> Path:
+    """The run folder a spec names: latest:GAME, baseline:NAME or a path (exits when there is
+    none)."""
     if spec.startswith("latest:"):
         p = runner.latest(spec.split(":", 1)[1])
         if p is None:
@@ -70,11 +74,13 @@ def resolve(spec: str) -> Path:
 
 
 def run_game(meta_path: Path) -> str | None:
+    """The game a run played, from its run.json, or None."""
     meta = meta_path / "run.json"
     return json.loads(meta.read_text()).get("game") if meta.exists() else None
 
 
 def cmd_run(args) -> int:
+    """The "run" command: play the routes and write a run folder."""
     build = Path(args.build) if args.build else runner.REPO / "port" / "build" / "release"
     levels = parse_levels(args.levels, args.game) if args.levels or args.set in (None, "standard") else None
     only = [k.strip() for k in args.only.split(",")] if args.only else None
@@ -135,6 +141,7 @@ def noise_of(reference: Path, twins: list[Path]) -> dict:
 
 
 def parse_tol(items: list[str] | None) -> dict:
+    """The --tol NAME=VALUE items as a dict (exits on an unknown name)."""
     out = {}
     for item in items or []:
         k, v = item.split("=", 1)
@@ -145,6 +152,7 @@ def parse_tol(items: list[str] | None) -> dict:
 
 
 def cmd_compare(args) -> int:
+    """The "compare" command: compare two runs; 1 when they differ."""
     fields = args.fields.split(",") if args.fields else None
     ok = print_compare(resolve(args.a), resolve(args.b), fields, parse_tol(args.tol),
                        parse_levels(args.levels) if args.levels else None, strict=args.strict)
@@ -152,10 +160,12 @@ def cmd_compare(args) -> int:
 
 
 def latest_runs(route_set: str | None) -> list[Path]:
+    """The latest run of each game in ROUTE_SET."""
     return [p for p in (runner.latest(g, route_set) for g in routes_mod.GAMES) if p]
 
 
 def cmd_baseline_save(args) -> int:
+    """The "baseline save" command: keep runs (the latest by default) as a named baseline."""
     runs = [resolve(r) for r in args.runs] if args.runs else latest_runs(args.set)
     if not runs:
         raise SystemExit("no runs to save: regress.py run first")
@@ -186,6 +196,7 @@ def cmd_baseline_save(args) -> int:
 
 
 def cmd_check(args) -> int:
+    """The "check" command: compare runs with a baseline; 1 when one differs."""
     base = baselines_dir() / args.name
     if not base.is_dir():
         raise SystemExit(f"no baseline {args.name} (regress.py baseline save {args.name})")
@@ -206,12 +217,14 @@ def cmd_check(args) -> int:
 
 
 def cmd_card(args) -> int:
+    """The "card" command: prepare the memory card the routes use and print its folder."""
     out = card_mod.prepare(args.game, Path(args.source) if args.source else None)
     print(out)
     return 0
 
 
 def cmd_sets(args) -> int:
+    """The "sets" command: print each route set and its routes."""
     data = routes_mod.load(Path(args.routes)) if args.routes else routes_mod.load()
     for name in routes_mod.sets(data):
         rs = routes_mod.set_routes(name, routes_mod.GAMES[0], data)
@@ -241,6 +254,7 @@ def check_status(base: Path, run: Path) -> bool:
 
 
 def cmd_reach(args) -> int:
+    """The "reach" command: print what the runs reached without right C."""
     files = []
     for r in args.runs:
         files += reach_mod.load_run(resolve(r))
@@ -302,6 +316,7 @@ def cmd_report(args) -> int:
 
 
 def cmd_coverage(args) -> int:
+    """The "coverage" command: print the VU1 programs and particles the runs left undrawn."""
     files = []
     for r in args.runs:
         files += coverage_mod.load_run(resolve(r))
@@ -318,6 +333,7 @@ def cmd_coverage(args) -> int:
 
 
 def cmd_oracle(args) -> int:
+    """The "oracle" command: compare the runs' pictures with the reference GS (openrac-gsref)."""
     gsref = Path(args.gsref) if args.gsref else runner.REPO / "build" / "interpreter" / "openrac-gsref"
     if not gsref.exists():
         raise SystemExit(f"no {gsref}: build tools/interpreter (docs/port/RENDER_ORACLE.md) or pass --gsref")
@@ -334,6 +350,7 @@ def cmd_oracle(args) -> int:
 
 
 def cmd_native(args) -> int:
+    """The "native" command: compare a native run with its replay, route by route."""
     native, replay = resolve(args.native), resolve(args.replay)
     every = {}
     for route_dir in sorted(p for p in native.iterdir() if (replay / p.name).is_dir()):
@@ -355,6 +372,7 @@ def key_value(text: str) -> tuple[str, str]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Parse the command line, run its command and return the exit code."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="command", required=True)
 

@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -43,9 +44,18 @@ constexpr std::string_view kUnknownInEnvironment = "no-such-optimisation";
 
 // ---- The table ----
 
+// Checks that entry `n` of `entries` is named unlike every entry after it.
+void check_named_unlike_the_later(std::span<const render_opt::Entry> entries, std::size_t n) {
+    // The names after this one, so each pair is compared once.
+    for (std::size_t other = n + 1; other < entries.size(); ++other) {
+        CHECK(entries[n].name != entries[other].name);
+    }
+}
+
 // Tests that every entry has a name of its own, at its Opt's place, and that find returns it.
 void test_each_entry_has_a_name_of_its_own() {
     const auto entries = render_opt::entries();
+
     CHECK(entries.size() == render_opt::kOptCount);
 
     // Each entry at its place, findable, and named unlike every entry after it.
@@ -54,11 +64,7 @@ void test_each_entry_has_a_name_of_its_own() {
         CHECK(!entries[n].name.empty());
         CHECK(entries[n].name != "all");
         CHECK(render_opt::find(entries[n].name) == &entries[n]);
-
-        // The names after this one, so each pair is compared once.
-        for (std::size_t other = n + 1; other < entries.size(); ++other) {
-            CHECK(entries[n].name != entries[other].name);
-        }
+        check_named_unlike_the_later(entries, n);
     }
 
     CHECK(render_opt::find("") == nullptr);
@@ -68,6 +74,7 @@ void test_each_entry_has_a_name_of_its_own() {
 // Tests that the self-test entry reads back as the table holds it: on by default, exact frames.
 void test_the_selftest_entry_reads_back() {
     const render_opt::Entry& selftest = render_opt::entry(Opt::RegistrySelftest);
+
     CHECK(selftest.name == "registry-selftest");
     CHECK(selftest.default_on);
     CHECK(selftest.tolerance.exact());
@@ -86,6 +93,7 @@ void test_a_tolerance_other_than_zero_is_not_exact() {
 // Tests that one name switches its entry off and nothing else.
 void test_a_name_is_parsed() {
     const render_opt::OffList list = render_opt::parse_off_list("registry-selftest");
+
     CHECK(list.off.size() == 1);
     CHECK(!list.off.empty() && list.off[0] == Opt::RegistrySelftest);
     CHECK(!list.all);
@@ -125,6 +133,7 @@ void test_an_unknown_name_is_kept_apart() {
 // Tests that set switches an entry over what the run began with, and reset puts it back.
 void test_set_and_reset() {
     const bool began = render_opt::enabled(Opt::RegistrySelftest);
+
     render_opt::set(Opt::RegistrySelftest, !began);
     CHECK(render_opt::enabled(Opt::RegistrySelftest) == !began);
     render_opt::reset();
@@ -135,6 +144,7 @@ void test_set_and_reset() {
 // text and the mark (log::recent_lines' callback).
 void find_in_line(const char* text, std::size_t length, void* context) {
     auto* wanted = static_cast<std::pair<std::string_view, bool>*>(context);
+
     wanted->second =
         wanted->second
         || std::string_view(text, length).find(wanted->first) != std::string_view::npos;
@@ -145,12 +155,14 @@ void find_in_line(const char* text, std::size_t length, void* context) {
 int test_the_environment_is_applied() {
     CHECK(!render_opt::enabled(Opt::RegistrySelftest));
     std::pair<std::string_view, bool> wanted{kUnknownInEnvironment, false};
+
     openrac::log::recent_lines(find_in_line, &wanted);
     CHECK(wanted.second);
     render_opt::set(Opt::RegistrySelftest, true);
     CHECK(render_opt::enabled(Opt::RegistrySelftest));
     render_opt::reset();
     CHECK(!render_opt::enabled(Opt::RegistrySelftest));
+
     return openrac::test::result();
 }
 
@@ -166,6 +178,7 @@ constexpr int kFrames = 3;
 void draw_frames(openrac::test::GlContext& context, const openrac::renderer::Shader& shader) {
     using namespace openrac::gl;
     unsigned vao = 0;
+
     glGenVertexArrays(1, &vao);
     glBindVertexArray(vao);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -256,6 +269,7 @@ void print_counters(
 // without a read-back is one submit; skipped (77) without Vulkan.
 int test_the_vulkan_counters_follow_the_draws() {
     namespace vkgl = openrac::vkgl;
+
     // The shader below is compiled by glslang and its pipeline made by the draw, not taken from
     // the SPIR-V cache or the pre-warm an earlier run left (R-12, R-10): the counters then have a
     // compile and a pipeline to count.
@@ -271,6 +285,7 @@ int test_the_vulkan_counters_follow_the_draws() {
     }
 
     openrac::renderer::Shader shader;
+
     CHECK(shader.build(
         "render counter fixture",
         "#version 410 core\n"
@@ -284,12 +299,14 @@ int test_the_vulkan_counters_follow_the_draws() {
         error
     ));
     const vkgl::SubmissionCounters before = vkgl::submission_counters();
+
     draw_frames(context, shader);
     const vkgl::SubmissionCounters after = vkgl::submission_counters();
 
-    const auto draws = static_cast<std::uint64_t>(kDraws * kFrames);
+    const auto draws = static_cast<std::uint64_t>(kDraws) * static_cast<std::uint64_t>(kFrames);
     const auto frames = static_cast<std::uint64_t>(kFrames);
     const auto draw_kind = static_cast<std::size_t>(vkgl::Command::Draw);
+
     CHECK(vkgl::commands_recorded(after) - vkgl::commands_recorded(before) >= draws);
     CHECK(after.commands[draw_kind] - before.commands[draw_kind] == draws);
     CHECK(after.frames_presented - before.frames_presented == frames);
@@ -301,6 +318,7 @@ int test_the_vulkan_counters_follow_the_draws() {
     CHECK(after.shader_compiles >= 1);
     CHECK(after.validation_errors == 0);
     print_counters(before, after);
+
     return openrac::test::result();
 }
 
@@ -308,6 +326,7 @@ int test_the_vulkan_counters_follow_the_draws() {
 
 }  // namespace
 
+// Runs the registry cases; `--environment` and `--vulkan` run the one case ctest names instead.
 int main(int argc, char** argv) {
     const std::string_view mode = argc > 1 ? argv[1] : "";
 
@@ -331,5 +350,6 @@ int main(int argc, char** argv) {
     test_all_is_parsed();
     test_an_unknown_name_is_kept_apart();
     test_set_and_reset();
+
     return openrac::test::result();
 }

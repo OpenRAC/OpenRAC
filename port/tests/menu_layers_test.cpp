@@ -32,6 +32,7 @@ constexpr std::size_t kMenuBeforeWorld = 0x41000;
 void test_menu_alone_keeps_its_layers() {
     const std::array<float, 3> own{kFrameTan, kFrameTan, kWidgetTan};
     const FrameZoom zoom = frame_zoom(false, 0.0f, own);
+
     CHECK(zoom.camera == 0);
     CHECK(zoom.tan == kFrameTan);
     CHECK(own_camera_layer(kFrameTan, zoom, true, false) == OwnCameraLayer::World);
@@ -43,6 +44,7 @@ void test_menu_alone_keeps_its_layers() {
 void test_world_camera_is_the_frame_in_play() {
     const std::array<float, 1> own{kWidgetTan};
     const FrameZoom zoom = frame_zoom(true, kFrameTan, own);
+
     CHECK(zoom.camera == FrameZoom::kWorld);
     CHECK(own_camera_layer(kWidgetTan, zoom, true, false) == OwnCameraLayer::Texture);
     // Focal lengths unknown: nothing can be fitted into a texture, it stays in the world.
@@ -55,9 +57,11 @@ void test_world_camera_is_the_frame_in_play() {
 void test_world_under_menu_puts_the_menu_on_the_screen() {
     const std::array<float, 3> own{kFrameTan, kFrameTan, kWidgetTan};
     const FrameZoom counted = frame_zoom(true, kZoomedTan, own);
+
     CHECK(own_camera_layer(kFrameTan, counted, true, true) == OwnCameraLayer::Texture);
 
     const FrameZoom zoom = frame_zoom(false, kZoomedTan, own);
+
     CHECK(zoom.camera == 0);
     CHECK(own_camera_layer(kFrameTan, zoom, true, true) == OwnCameraLayer::Screen);
     CHECK(own_camera_layer(kWidgetTan, zoom, true, true) == OwnCameraLayer::Texture);
@@ -73,15 +77,18 @@ void test_zoom_without_own_cameras() {
     CHECK(frame_zoom(false, kFrameTan, {}).camera == FrameZoom::kNone);
     // The narrowest of several, the first of equals.
     const std::array<float, 3> own{kWidgetTan, kFrameTan, kFrameTan};
+
     CHECK(frame_zoom(false, 0.0f, own).camera == 1);
 }
 
 }  // namespace
 
+// Runs each case in turn.
 int main() {
     test_menu_alone_keeps_its_layers();
     test_world_camera_is_the_frame_in_play();
     test_world_under_menu_puts_the_menu_on_the_screen();
     test_zoom_without_own_cameras();
+
     return openrac::test::result();
 }

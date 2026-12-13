@@ -233,6 +233,7 @@ class Carry:
 # ---------------------------------------------------------------- the tables
 
 def carry_names(c: Carry, names: list[str], why: str) -> list[str]:
+    """NAMES in the release's names, those that cannot be carried left out."""
     out = []
     for n in names:
         new = c.function(n, why)
@@ -243,6 +244,7 @@ def carry_names(c: Carry, names: list[str], why: str) -> list[str]:
 
 def carry_config(c: Carry, cfg: dict, version: str, out_id: str, title: str, serial: str, rate: int,
                  gp: int, main: int, top: int) -> dict:
+    """The primary's hostgen.json for the release: its id, title, entry, places and settings."""
     new = json.loads(json.dumps(cfg))
     new.update({"id": out_id, "title": title, "serial": serial, "frame_rate": rate})
     new["entry"] = c.function(cfg["entry"], "entry")
@@ -303,6 +305,7 @@ def carry_libraries(c: Carry, text: str, own: dict[str, list[str]] | None = None
 
 
 def carry_split_places(c: Carry, text: str) -> str:
+    """The primary's split_places.tsv in the release's names."""
     out = []
     for line in text.splitlines():
         cols = line.split("\t")
@@ -548,6 +551,7 @@ def name_tables(c: Carry, cfg: dict, game: Path, primary: Path, own: dict[str, l
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Carry the primary to the release (or only its tables) and return the exit code."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--game", type=Path, required=True, help="the release's folder (port/game/rac1-pal1)")
     ap.add_argument("--primary", type=Path, required=True, help="port/game/rac1-pal")

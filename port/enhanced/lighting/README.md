@@ -26,6 +26,7 @@ README](../README.md)) or the baker program ([tools/baker/](../tools/baker/READM
 - `bake_scene.h`: Embree acceleration shared by the offline level bake.
 - `bake_transport.h`: Deterministic two-sided transport and occupancy for offline probes.
 - `bake_workers.h`: Persistent offline workers shared by GI grids and environment capture stages.
+- `embree_device.h`: The configuration every Embree device of the offline baker is made with.
 - `environment.h`: GPU-ready reflection faces, GGX levels and their spatial influence boxes.
 - `environment_bake.h`: Static reflection capture after the final diffuse GI assets have been
   verified.
@@ -265,6 +266,12 @@ classes in [`profiles/rac2/moby-seeds.json`](profiles/rac2/moby-seeds.json). Its
 (`profiles/rac2-ntsc/emission-materials.json`) and fur profile (`profiles/rac2/fur.json`) are its
 own; it has no water profile, and its liquids (lava) have no bake input. Its flights (levels 95 to 98) have no collision and bake
 one coarse grid over the scene.
+
+In Dobbo Orbit, the baker uses the exported gameplay data to identify the ties and shrubs
+owned by destructible buildings. It omits those pieces from baked GI and reflections so
+the ground receives bounce light after a building is destroyed. Older Dobbo Orbit bakes
+need to be regenerated. Re-export the level first if its gameplay file is missing.
+
 Export copies `profiles/<game>-<version>/level_NN/probe-bake.json`; launcher bundles include these
 profiles. Baker/runtime read the exported copy without a checkout. Missing profiles use defaults.
 Re-export and rebake after tracked settings change. Profiles contain no extracted meshes/bakes.
@@ -358,8 +365,15 @@ zero can fade a shaft into darkness. Material emission is evaluated separately.
 
 Enhanced direct lighting uses one main light across the level. A level's
 `directional-lighting.json` enables its shared fill with `{"version": 1, "fill_light": true}`.
-With shadows enabled, the fill gets its own shadow map. A missing file or `false` disables
-the fill. This is a runtime setting and can be changed in an existing export without rebaking.
+A missing file or `false` disables the fill by default. This runtime setting can be changed in
+an existing export without rebaking.
+In Enhanced Developer Settings, **Fill light** can use the level default or override it for the
+session. **Custom shadow cascade allocation** lets the main light use one to four cascades and
+the fill use zero to three, up to four in total. Set `"shadow_cascades": {"main": 4, "fill": 0}`
+in `directional-lighting.json` to give a level its own allocation. With both lights on and no
+authored allocation, the default is two main cascades and one fill cascade. Zero fill cascades
+leaves the fill unshadowed. On ship levels, the local fill shadow needs a spare slot. Set
+`"ship_shadows": false` for a fill-lit level that uses the regular character shadow path.
 The renderer initializes both lights from the level's first authored set.
 Optional `main` and `fill` objects set level defaults for `colour` (linear RGB, 0 through 1),
 `intensity` (0 through 64) and `direction` (world-space ray travel). Use **Copy directional lights
@@ -602,6 +616,13 @@ resident-byte report includes that cost. Capacity changes require a new bake.
 
 Level loading hashes the source scene once for the sparse/dense asset set. Each
 asset still validates its version, level, bake settings and scene fingerprint.
+
+On R&C2 spherical worlds, the automatic baker reads the gravity centre from the
+retained gameplay data and samples the outer terrain shell for dense GI and
+automatic reflections. Enclosed areas beneath the shell need separate placement.
+Older exports that lack `bake-inputs/gameplay.bin` need to be re-exported for
+radial placement. The launcher upgrades unchanged legacy bake profiles for
+Dobbo Orbit, Damosel Orbit, and Jamming Array during lighting preparation.
 
 ## Controls
 

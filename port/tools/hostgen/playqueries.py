@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """Add neutral gameplay decision points to native copies, never to the decompilation.
 
 The catalogue contains source/symbol facts. Only the requested expression is wrapped;
 without a callback every query returns its original value. Generated bodies remain local.
+
+Not run on its own: hostgen.py adds the query points with it.
 """
 import hashlib
 import json
@@ -13,10 +16,20 @@ import prep
 DECL = "extern int openrac_mod_play_query(unsigned int, unsigned int, int, int, int);"
 
 def query(kind, subject, index, original, alternate=0, boolean=False):
+    """A C call of openrac_mod_play_query that returns ORIGINAL unless a mod answers otherwise."""
     original = "!!(" + original + ")" if boolean else original
     return f"openrac_mod_play_query({kind}u, (unsigned int)({subject}), {index}, ({original}), ({alternate}))"
 
+# The spaceship challenge menus (Feltzin's, Hrugis Cloud's and Gorn's: APRac2's SPACESHIP_MENU_FUNCS),
+# each a copy of its own: the records that say which of the planet's challenges are won.
+SPACESHIP_MENUS = {
+    "SPACESHIP_MENU_FUNCS": r"(?:D_L05_001B1350_gp\[0\]|g_feltzin_challenge_data\[[12]\])",
+    "HRUGIS_SPACESHIP_MENU_FUNC": r"(?:D_L10_001B1390_gp\[0\]|g_mission_completion_counts\[[12]\])",
+    "GORN_SPACESHIP_MENU_FUNC": r"(?:D_L15_001B1520_gp\[0\]|g_challenge_completed_a\[[12]\])",
+}
+
 def instrument(key, body, name, version):
+    """BODY with the query points of KEY added to function NAME, and how many were added."""
     match = re.search(r"\b" + re.escape(name) + r"\s*\(([^)]*)\)\s*\{", body)
     if not match: raise ValueError("No query-point definition: " + name)
     first = match[1].split(",")[0].strip()
@@ -82,10 +95,11 @@ def instrument(key, body, name, version):
     elif key == "START_SPACESHIP_CHALLENGE_FUNCS":
         body, count = re.subn(r"if\s*\(\s*!\s*(g_feltzin_challenge_data|D_L05_001B1350_4\[[12]\])\s*\)",
             lambda m: "if (!" + query(1, subject, 1, m[1], 1, True) + ")", body)
-    elif key == "SPACESHIP_MENU_FUNCS":
+    elif key in SPACESHIP_MENUS:
         # These records also hold reward-table indices (0..2). Only prerequisite
         # conditions are booleans; leave every numeric/indexing read untouched.
-        record = r"(?:D_L05_001B1350_gp\[0\]|g_feltzin_challenge_data\[[12]\])"
+        # Each planet's menu has its own copy with its own records' names.
+        record = SPACESHIP_MENUS[key]
         term = record + r"(?:\s*!=\s*0)?"
         condition = r"(\bif\s*\(\s*)(" + term + r"(?:\s*&&\s*" + term + r")*)(\s*\))"
         def prerequisite(match):
@@ -104,6 +118,7 @@ def instrument(key, body, name, version):
     return body[:first] + "\n    " + DECL + "\n" + body[first:], count
 
 def build(source: Path, catalogue: Path, version: str, view=None):
+    """The native copies with their query points, by symbol, for one version of the catalogue."""
     data = json.loads(catalogue.read_text(encoding="utf-8"))
     if data.get("format") != 1: raise ValueError("Unknown gameplay query catalogue")
     out = {}

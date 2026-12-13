@@ -51,28 +51,32 @@
 /* OPENRAC_UI_SKIP naming a function keeps its packets, for comparing in one build. */
 static int skipped(const char* name) {
     const char* list = openrac_env_string("OPENRAC_UI_SKIP");
+
     return list != NULL && strstr(list, name) != NULL;
 }
 
 enum {
-    REGISTER_PACKET = 48u, /* VU1_addGSregister's entry in the list */
-    CALL_PACKET = 16u,     /* the DMA call of the clear packet */
-    CALL_TAG = 0x30000014u,
-    CALL_VIF = 0x50000014u,
-    ALPHA_REGISTER = 0x42u,
-    RGBAQ_REGISTER = 0x01u,
-    ALPHA_SOURCE_OVER = 0x8000000044ull,
-    PACKET_TEST = 0x30000u,
-    PACKET_PRIM = 0x146u,
-    REG_TEST_1 = 0x47u,
-    REG_PRIM = 0x00u
+    REGISTER_PACKET = 48u,               /* VU1_addGSregister's entry in the list */
+    CALL_PACKET = 16u,                   /* the DMA call of the clear packet */
+    CALL_TAG = 0x30000014u,              /* the call's DMA tag word */
+    CALL_VIF = 0x50000014u,              /* the call's VIF word */
+    ALPHA_REGISTER = 0x42u,              /* ALPHA_1's A+D address */
+    RGBAQ_REGISTER = 0x01u,              /* RGBAQ's A+D address */
+    ALPHA_SOURCE_OVER = 0x8000000044ull, /* ALPHA source over: A Cs, B Cd, C As, D Cd */
+    PACKET_TEST = 0x30000u,              /* the clear packet's TEST value */
+    PACKET_PRIM = 0x146u,                /* the clear packet's PRIM value */
+    REG_TEST_1 = 0x47u,                  /* TEST_1's A+D address */
+    REG_PRIM = 0x00u                     /* PRIM's A+D address */
 };
 
 /* Where the list ended when the last DoGifPaging returned: the tail's ALPHA register begins there. */
 static gaddr s_paged_end = UINT32_MAX;
 
+/* Pages the list (the game's DoGifPaging). */
 void func_0027C660__game(void);
 
+/* Runs DoGifPaging and notes where the list ended, for the frame tail's ALPHA write that
+ * follows. */
 void func_0027C660(void) {
     func_0027C660__game();
     s_paged_end = GREF(gaddr, RAC2_LIST_CURSOR);
@@ -81,13 +85,16 @@ void func_0027C660(void) {
 /* The A+D register write the game's VU1_addGSregister appended at `at`: its value and register, or
  * 0 when the 48 bytes are not that. */
 static int register_packet(gaddr at, uint64_t* value, uint32_t* reg) {
+    /* The tag, VIF and GIF words every such write starts with; anything else is another packet. */
     if (GREF(uint32_t, at) != 0x10000002u || GREF(uint32_t, at + 12u) != 0x50000002u
         || GREF(uint32_t, at + 16u) != 0x8001u || GREF(uint32_t, at + 20u) != 0x10000000u
         || GREF(uint32_t, at + 24u) != 0x0Eu) {
         return 0;
     }
+
     *value = GREF(uint64_t, at + 32u);
     *reg = GREF(uint32_t, at + 40u);
+
     return 1;
 }
 
@@ -104,72 +111,106 @@ static int clear_packets_state(gaddr at) {
     const gaddr clear_tag = env_tag - CALL_PACKET;
     uint64_t value;
     uint32_t id;
+
+    /* No room for the three packets, or they are not the clear packets' calls and register
+     * write. */
     if (at < 3u * 16u + REGISTER_PACKET || !register_packet(reg, &value, &id) || id != 0x3Du
         || GREF(uint32_t, env_tag) != 0x3000000Bu || GREF(uint32_t, env_tag + 12u) != 0x5000000Bu
         || GREF(uint32_t, clear_tag) != 0x30000013u
         || GREF(uint32_t, clear_tag + 12u) != 0x50000013u) {
         return 0;
     }
+
     const gaddr clear = GREF(gaddr, clear_tag + 4u);
     const gaddr env = GREF(gaddr, env_tag + 4u);
+
     /* ALPHA_1 (0x42) = source over: the second quadword of the packet. */
     if (GREF(uint64_t, clear + 16u) != ALPHA_SOURCE_OVER || GREF(uint64_t, clear + 24u) != 0x42u) {
         return 0;
     }
+
     /* FRAME_1 with FBMSK 0 (qword 1), ZBUF_1 24-bit and written (qword 3). */
     if (GREF(uint64_t, env + 24u) != 0x4Cu || (GREF(uint64_t, env + 16u) >> 32) != 0u
         || GREF(uint64_t, env + 56u) != 0x4Eu) {
         return 0;
     }
+
     const uint64_t zbuf = GREF(uint64_t, env + 48u);
+
     return ((zbuf >> 24) & 0xFu) == 1u && (zbuf >> 32) == 0u;
 }
 
+/* Logs a tint kept as the game's with OPENRAC_UI_LOG, each distinct colour once and at most 16. */
 static void log_kept(const char* why, int r, int g, int b, int a) {
+    /* Only with OPENRAC_UI_LOG set. */
     if (openrac_env_string("OPENRAC_UI_LOG") == NULL) {
         return;
     }
+
     static uint32_t seen[16];
     static int count;
+
     const uint32_t key =
         ((uint32_t)r << 24) ^ ((uint32_t)g << 16) ^ ((uint32_t)b << 8) ^ (uint32_t)a;
+
+    /* A colour logged before is not logged again. */
     for (int i = 0; i < count; ++i) {
+        /* This colour was logged already. */
         if (seen[i] == key) {
             return;
         }
     }
+
+    /* At most 16 colours are kept to compare with. */
     if (count < 16) {
         seen[count++] = key;
         fprintf(stderr, "screen_fade: tint %d %d %d %d kept (%s)\n", r, g, b, a, why);
     }
 }
 
+/* Sets the clear colour (the game's gfx_set_clear_color_packet). */
 void func_0027DDC0__game(int r, int g, int b, int a);
 
+/* Runs gfx_set_clear_color_packet and, when its packets draw in a proved state, records a fill in
+ * their place. */
 void func_0027DDC0(int r, int g, int b, int a) {
     const gaddr cursor = RAC2_LIST_CURSOR;
     const gaddr before = GREF(gaddr, cursor);
     const gaddr paged = s_paged_end;
+
     func_0027DDC0__game(r, g, b, a);
+
+    /* No window, or the function named in OPENRAC_UI_SKIP: the game's packets stay. */
     if (!openrac_frame_native() || skipped(RAC2_NAME(func_0027DDC0))) {
         return;
     }
+
     const gaddr after = GREF(gaddr, cursor);
     const gaddr anchor = openrac_frame_ram_cursor(before);
+
+    /* Only the proved shape, one register write and one call, is taken back. */
     if (anchor == UINT32_MAX || after != before + REGISTER_PACKET + CALL_PACKET) {
         return;
     }
+
     uint64_t value;
     uint32_t reg;
+
+    /* The register write must be RGBAQ, the fill's colour. */
     if (!register_packet(before, &value, &reg) || reg != RGBAQ_REGISTER) {
         return;
     }
+
     const gaddr call = before + REGISTER_PACKET;
+
+    /* The call must be the clear packet's. */
     if (GREF(uint32_t, call) != CALL_TAG || GREF(uint32_t, call + 12u) != CALL_VIF) {
         return;
     }
     /* The packet the call names is the one proved: TEST (depth ALWAYS) and PRIM (blended sprite). */
     const gaddr packet = GREF(gaddr, call + 4u);
+
+    /* Other TEST or PRIM words are not the proved state. */
     if (GREF(uint64_t, packet + 16u) != PACKET_TEST || GREF(uint64_t, packet + 24u) != REG_TEST_1
         || GREF(uint64_t, packet + 32u) != PACKET_PRIM
         || GREF(uint64_t, packet + 40u) != REG_PRIM) {
@@ -179,26 +220,39 @@ void func_0027DDC0(int r, int g, int b, int a) {
      * depth is read by nothing after it), or the clear packets right before the RGBAQ write,
      * which put ALPHA_1 = 0x44 and the frame's draw environment back (clear_packets_state). */
     int depth_write = 0;
+
+    /* The frame tail's shape: the ALPHA write ends the last paging and this write follows at
+     * once. */
     if (paged != UINT32_MAX && before == paged + REGISTER_PACKET) {
+        /* The tail's ALPHA must be source over, else the blend is not proved. */
         if (!register_packet(paged, &value, &reg) || reg != ALPHA_REGISTER
             || value != ALPHA_SOURCE_OVER) {
             return;
         }
     } else if (clear_packets_state(before)) {
+        /* The clear packets' shape: their depth is written too. */
         depth_write = 1;
     } else {
+        /* Any other caller's state is not proved, so its packets stay. */
         log_kept("no proved blend", r, g, b, a);
         return;
     }
+
     /* The colour is the four values the game packed, each a byte. */
     if (((unsigned)r | (unsigned)g | (unsigned)b | (unsigned)a) > 0xFFu) {
         return;
     }
+
     const uint32_t rgba = (uint32_t)r | (uint32_t)g << 8 | (uint32_t)b << 16 | (uint32_t)a << 24;
+
     openrac_frame_anchor(anchor);
+
+    /* The clear packets write the sprites' depth too; the tail's depth is read by nothing. */
     if (depth_write) {
         /* The sprites' own depth, 0 written over the whole picture whatever was there. */
         const float all[4] = {0.0f, 0.0f, 512.0f, 448.0f};
+
+        /* A depth fill the recorder refused keeps the game's packets. */
         if (!openrac_frame_fill_depth(
                 all,
                 rgba,
@@ -213,16 +267,25 @@ void func_0027DDC0(int r, int g, int b, int a) {
     } else {
         openrac_frame_fill(NULL, rgba, OPENRAC_BLEND_MIX | OPENRAC_PICTURE_WHOLE);
     }
+
+    /* The packets are taken back out of the list: the fill stands in for them. */
     GREF(gaddr, cursor) = before;
+
+    /* OPENRAC_UI_LOG: each distinct fade once, its alpha in steps of 16. */
     if (openrac_env_string("OPENRAC_UI_LOG") != NULL) {
         static uint32_t seen[16];
         static int count;
         const uint32_t key = (rgba & 0xFFFFFF00u) + (uint32_t)(a >> 4);
+
+        /* A fade logged before is not logged again. */
         for (int i = 0; i < count; ++i) {
+            /* This fade was logged already. */
             if (seen[i] == key) {
                 return;
             }
         }
+
+        /* At most 16 fades are kept to compare with. */
         if (count < 16) {
             seen[count++] = key;
             fprintf(stderr, "screen_fade: tint %d %d %d %d native\n", r, g, b, a);
@@ -230,6 +293,7 @@ void func_0027DDC0(int r, int g, int b, int a) {
     }
 }
 
+/* Fades the shown picture to black over `frames` syncs (the game's FadeToBlack). */
 void func_0027D330__game(int frames);
 
 /* The game's vertical-sync count, which FadeToBlack steps once a sync. */
@@ -245,9 +309,12 @@ static void fade_sync(void) {
 /* A whole-picture black fill with this alpha (0x80 opaque) at the list's cursor. */
 static void fade_fill(int alpha) {
     const gaddr anchor = openrac_frame_ram_cursor(GREF(gaddr, RAC2_LIST_CURSOR));
+
+    /* A cursor outside the frame being recorded has no place for the fill (assumed). */
     if (anchor == UINT32_MAX) {
         return;
     }
+
     openrac_frame_anchor(anchor);
     openrac_frame_fill(NULL, (uint32_t)alpha << 24, OPENRAC_BLEND_MIX | OPENRAC_PICTURE_WHOLE);
 }
@@ -262,18 +329,23 @@ static void fade_fill(int alpha) {
  * sends it; the port draws that frame's world itself, so it gets an opaque black fill (else the
  * first frame of the next mode flashed bright, after the Aranos thieves' cutscene). */
 void func_0027D330(int frames) {
+    /* No window, or FadeToBlack named in OPENRAC_UI_SKIP: the game's own fade runs. */
     if (!openrac_frame_native() || skipped(RAC2_NAME(func_0027D330))) {
         func_0027D330__game(frames);
         return;
     }
+
     fade_sync();
     func_002FC1D8();
+
+    /* One step a sync, `n` counting down from frames - 1 to 0. */
     for (int n = frames - 1; n >= 0; --n) {
         fade_fill((frames - n) * 0x80 / frames);
         fade_sync();
         func_002FC280();
         func_002FC220();
     }
+
     fade_sync();
     func_002FC1D8();
     func_00284EA8();

@@ -100,6 +100,7 @@ TABLE = re.compile(r"static const openrac_fn_entry k_(exe|overlay_(\d\d))\[\]")
 
 @dataclass
 class Refs:
+    """What one function's code reaches: calls, data, constants and the rest."""
     calls: set = field(default_factory=set)       # function names (as functions.c binds them)
     data: set = field(default_factory=set)        # global addresses
     constants: set = field(default_factory=set)   # read-only data the code reads
@@ -122,6 +123,8 @@ class Refs:
 # ---- the game: names, places, code ----------------------------------------------------------------
 
 class Game:
+    """One game version's configuration, generated program and decompilation, as the checker reads
+    them."""
     def __init__(self, game_dir: Path, gen: Path, asm_source: Path | None):
         self.dir = game_dir
         self.cfg = json.loads((game_dir / "hostgen.json").read_text())
@@ -798,6 +801,7 @@ def _ir_name(m, base=1) -> str:
 
 @dataclass
 class Module:
+    """One C file compiled to IR: its function bodies, the names it uses and its arrays' sizes."""
     path: Path
     error: str | None = None
     bodies: dict = field(default_factory=dict)      # function defined -> its IR
@@ -853,6 +857,7 @@ def compile_ir(path: Path, flags: list[str], clang: str) -> Module:
 
 
 class Checker:
+    """Checks each hand function of a game against the decompilation's own function."""
     def __init__(self, game: Game, prepared: Path | None = None):
         self.game = game
         self.rows: list[tuple[str, str]] = []
@@ -1099,6 +1104,7 @@ class Checker:
 
 
 def read_allow(path: Path) -> list[tuple[str, str, str, str]]:
+    """The rows of allow.tsv: name, kind, item and reason (exits on a bad row)."""
     rows = []
     if path.is_file():
         for line in path.read_text().splitlines():
@@ -1112,6 +1118,7 @@ def read_allow(path: Path) -> list[tuple[str, str, str, str]]:
 
 
 def allowed(allow, name, kind, item) -> tuple | None:
+    """The allow row that explains this difference, or None."""
     for a in allow:
         if a[0] in (name, "*") and a[1] == kind and (a[2] == "*" or a[2] == item):
             return a
@@ -1119,6 +1126,7 @@ def allowed(allow, name, kind, item) -> tuple | None:
 
 
 def main(argv=None) -> int:
+    """Report or check the hand functions and return the exit code."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("mode", choices=("report", "check"))
     ap.add_argument("game_dir", type=Path)

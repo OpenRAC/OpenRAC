@@ -79,6 +79,10 @@ private:
     );
     // Packs a validated authoring record into the four-vec4 GPU interface.
     static Record pack_light(const LocalLight& light);
+    // Returns the game's eight lights as records: two vec4s each, colour and position swapped.
+    static std::array<Record, 8> game_records(const std::array<float, 64>& game);
+    // Packs `count` emitters as lights into the records from `offset`.
+    void pack_emitters(std::size_t offset, std::size_t count);
     // Builds the optional culler and sizes masks, preserving the all-light fallback on failure.
     bool prepare_culling(int width, int height);
     // Creates descriptor-safe empty views, even before lights or a depth prepass exist.

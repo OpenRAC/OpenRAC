@@ -208,6 +208,8 @@ def _report(pairs: dict, out: Path, threshold: int, best: int) -> list[dict]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Play the level at its places in parallel runs and print the places where the pass shows
+    most."""
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("--game", default="rac1-ntsc", choices=("rac1-pal", "rac1-ntsc"))
     a.add_argument("--level", type=int, required=True)

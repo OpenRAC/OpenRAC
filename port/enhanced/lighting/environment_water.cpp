@@ -50,7 +50,8 @@ public:
         // Bucket each triangle.
         for (unsigned i = 0; i < triangles.size(); ++i) {
             const auto& v = triangles[i].vertices;
-            float low[2] = {v[0][0], v[0][1]}, high[2] = {v[0][0], v[0][1]};
+            float low[2] = {v[0][0], v[0][1]};
+            float high[2] = {v[0][0], v[0][1]};
 
             // Its XY bounds.
             for (const auto& p : v) {
@@ -63,8 +64,10 @@ public:
 
             // height() accepts points a little outside the triangle (barycentric slack).
             const float margin = .001f * std::max(high[0] - low[0], high[1] - low[1]) + .001f;
-            const int x0 = cell(low[0] - margin), x1 = cell(high[0] + margin);
-            const int y0 = cell(low[1] - margin), y1 = cell(high[1] + margin);
+            const int x0 = cell(low[0] - margin);
+            const int x1 = cell(high[0] + margin);
+            const int y0 = cell(low[1] - margin);
+            const int y1 = cell(high[1] + margin);
 
             // Wide or bad triangles go in their own list.
             if (!std::isfinite(low[0] + low[1] + high[0] + high[1])
@@ -86,9 +89,9 @@ public:
     // Calls visit(triangle) for each candidate under p in index order until visit returns true.
     template <class Visit>
     void each(Float2 p, const Visit& visit) const {
-        static const std::vector<unsigned> kNone;
+        static const std::vector<unsigned> nothing;
         const auto found = m_buckets.find(key(cell(p[0]), cell(p[1])));
-        const auto& local = found == m_buckets.end() ? kNone : found->second;
+        const auto& local = found == m_buckets.end() ? nothing : found->second;
         auto a = local.begin();
         auto b = m_wide.begin();
 
@@ -120,6 +123,56 @@ private:
     std::vector<unsigned> m_wide;  // too large to bucket; merged into every query
 };
 
+// Adds the water cell at grid point `x`, `y`, at `p` and height `z`; cells are capped at 32768.
+void add_water_cell(std::map<Key, Float3>& result, int x, int y, Float2 p, float z) {
+    result[{x, y, int(std::round(z * 4))}] = {p[0], p[1], z};
+
+    // Cells are capped at 32768.
+    if (result.size() > kMaximumWaterCells) {
+        throw std::runtime_error("swimming gameplay surface exceeds 32768 cells");
+    }
+}
+
+// Adds the grid points of swimmable triangle `t` to `result`, unless `t` is too steep.
+void add_triangle_cells(std::map<Key, Float3>& result, const GameplayTriangle& t, float spacing) {
+    Float3 low = t.vertices[0];
+    Float3 high = low;
+
+    // Its bounds.
+    for (auto p : t.vertices) {
+        // Per axis.
+        for (unsigned axis = 0; axis < 3; ++axis) {
+            low[axis] = std::min(low[axis], p[axis]);
+            high[axis] = std::max(high[axis], p[axis]);
+        }
+    }
+
+    const auto normal = bake_detail::cross(
+        bake_detail::add(t.vertices[1], bake_detail::mul(t.vertices[0], -1)),
+        bake_detail::add(t.vertices[2], bake_detail::mul(t.vertices[0], -1))
+    );
+
+    // Test slope, not total height change: broad, gently sloping water triangles
+    // otherwise leave artificial dry gaps while equally sloped small triangles survive.
+    if (std::abs(normal[2]) < .98f * std::sqrt(bake_detail::dot(normal, normal))) {
+        return;
+    }
+
+    // Each grid point on X.
+    for (int x = int(std::ceil(low[0] / spacing)); x <= int(std::floor(high[0] / spacing)); ++x) {
+        // And on Y.
+        for (int y = int(std::ceil(low[1] / spacing)); y <= int(std::floor(high[1] / spacing));
+             ++y) {
+            const Float2 p{float(x) * spacing, float(y) * spacing};
+
+            // Points on the triangle add a cell.
+            if (const auto z = height(t, p)) {
+                add_water_cell(result, x, y, p, *z);
+            }
+        }
+    }
+}
+
 // Only nearly horizontal authored collision faces define a swimming plane; waterfalls do not.
 std::map<Key, Float3> water_cells(std::span<const GameplayTriangle> triangles, float spacing) {
     std::map<Key, Float3> result;
@@ -131,47 +184,7 @@ std::map<Key, Float3> water_cells(std::span<const GameplayTriangle> triangles, f
             continue;
         }
 
-        Float3 low = t.vertices[0], high = low;
-
-        // Its bounds.
-        for (auto p : t.vertices) {
-            // Per axis.
-            for (unsigned axis = 0; axis < 3; ++axis) {
-                low[axis] = std::min(low[axis], p[axis]);
-                high[axis] = std::max(high[axis], p[axis]);
-            }
-        }
-
-        const auto normal = bake_detail::cross(
-            bake_detail::add(t.vertices[1], bake_detail::mul(t.vertices[0], -1)),
-            bake_detail::add(t.vertices[2], bake_detail::mul(t.vertices[0], -1))
-        );
-
-        // Test slope, not total height change: broad, gently sloping water triangles
-        // otherwise leave artificial dry gaps while equally sloped small triangles survive.
-        if (std::abs(normal[2]) < .98f * std::sqrt(bake_detail::dot(normal, normal))) {
-            continue;
-        }
-
-        // Each grid point on X.
-        for (int x = int(std::ceil(low[0] / spacing)); x <= int(std::floor(high[0] / spacing));
-             ++x) {
-            // And on Y.
-            for (int y = int(std::ceil(low[1] / spacing)); y <= int(std::floor(high[1] / spacing));
-                 ++y) {
-                const Float2 p{float(x) * spacing, float(y) * spacing};
-
-                // Points on the triangle add a cell.
-                if (const auto z = height(t, p)) {
-                    result[{x, y, int(std::round(*z * 4))}] = {p[0], p[1], *z};
-
-                    // Cells are capped at 32768.
-                    if (result.size() > kMaximumWaterCells) {
-                        throw std::runtime_error("swimming gameplay surface exceeds 32768 cells");
-                    }
-                }
-            }
-        }
+        add_triangle_cells(result, t, spacing);
     }
 
     return result;
@@ -270,16 +283,16 @@ std::optional<EnvironmentFloorSample> swimming_sample(
     return sample;
 }
 
-// Top and submerged grids keep distinct region identities and never share walking edges.
-void append_pool(
-    std::span<const WaterPoint> points,
-    const EnvironmentFloorSample& shore,
-    unsigned& region,
-    WaterGrid grid,
-    std::vector<EnvironmentFloorSample>& floors
-) {
-    // Surface and underwater samples.
-    for (bool underwater : {false, true}) {
+// Appends one pool's swimming grids to the floors.
+struct PoolGrids {
+    std::span<const WaterPoint> points;           // The pool's water points.
+    const EnvironmentFloorSample& shore;          // Its shore floor, for metadata.
+    unsigned& region;                             // Next free region.
+    WaterGrid grid;                               // Sampling policy.
+    std::vector<EnvironmentFloorSample>& floors;  // Floors to append to.
+
+    // Appends the samples of one medium; returns each one's grid cell.
+    std::map<std::array<int, 2>, unsigned> append_samples(bool underwater) {
         std::map<std::array<int, 2>, unsigned> cells;
 
         // Make a sample for each point.
@@ -295,7 +308,8 @@ void append_pool(
 
             // Underwater samples near an existing floor are skipped.
             if (underwater && std::any_of(floors.begin(), floors.end(), [&](const auto& floor) {
-                    const float dx = floor.position[0] - p[0], dy = floor.position[1] - p[1];
+                    const float dx = floor.position[0] - p[0];
+                    const float dy = floor.position[1] - p[1];
                     return !floor.swimming_surface
                            && dx * dx + dy * dy <= .25f * grid.spacing * grid.spacing
                            && std::abs(floor.position[2] - p[2]) <= .5f * grid.spacing;
@@ -309,7 +323,12 @@ void append_pool(
             floors.push_back(std::move(*sample));
         }
 
-        // Link each cell to its right and upper neighbours.
+        return cells;
+    }
+
+    // Link each cell to its right and upper neighbours.
+    void link(const std::map<std::array<int, 2>, unsigned>& cells, bool underwater) {
+        // Each cell.
         for (const auto& [cell, id] : cells) {
             // Each direction.
             for (auto shift : {std::array<int, 2>{1, 0}, std::array<int, 2>{0, 1}}) {
@@ -325,6 +344,22 @@ void append_pool(
                 }
             }
         }
+    }
+};
+
+// Top and submerged grids keep distinct region identities and never share walking edges.
+void append_pool(
+    std::span<const WaterPoint> points,
+    const EnvironmentFloorSample& shore,
+    unsigned& region,
+    WaterGrid grid,
+    std::vector<EnvironmentFloorSample>& floors
+) {
+    // Surface and underwater samples.
+    for (const bool underwater : {false, true}) {
+        PoolGrids pool{points, shore, region, grid, floors};
+
+        pool.link(pool.append_samples(underwater), underwater);
 
         ++region;
     }
@@ -358,6 +393,46 @@ void append_wading(
     }
 }
 
+// Marks `floor` underwater when swimmable triangle `t` lies deep enough above it, inside the wet
+// mask, and its basin is not above it. Returns true when it did.
+bool mark_underwater(
+    const Columns& triangles,
+    EnvironmentFloorSample& floor,
+    const GameplayTriangle& t,
+    const std::function<bool(Float3)>& wet_mask,
+    float minimum_swim_depth
+) {
+    // Only swimmable triangles.
+    if (!t.swimmable) {
+        return false;
+    }
+
+    const auto z = height(t, {floor.position[0], floor.position[1]});
+
+    // A floor deep enough below the water may be underwater.
+    if (z && floor.position[2] <= *z - minimum_swim_depth) {
+        // Outside the wet mask it is not.
+        if (wet_mask && !wet_mask({floor.position[0], floor.position[1], *z})) {
+            return false;
+        }
+
+        const auto basin = bottom(triangles, {floor.position[0], floor.position[1], *z});
+
+        // It must not sit below the basin.
+        if (!basin || floor.position[2] < *basin - .25f) {
+            return false;  // A sealed room beneath a basin is not automatically underwater.
+        }
+
+        floor.water_height = z;
+        floor.water_bottom = basin;
+        floor.underwater = true;
+        floor.height_bounds = Float2{floor.position[2] - .8f, *z - .25f};
+        return true;
+    }
+
+    return false;
+}
+
 // Keep sealed rooms beneath a basin dry even when their XY footprints overlap water collision.
 void classify_land(
     const Columns& triangles,
@@ -368,35 +443,7 @@ void classify_land(
     // Classify existing reachable basin floors before attempting any spatial merges.
     for (auto& floor : floors) {
         triangles.each({floor.position[0], floor.position[1]}, [&](const GameplayTriangle& t) {
-            // Only swimmable triangles.
-            if (!t.swimmable) {
-                return false;
-            }
-
-            const auto z = height(t, {floor.position[0], floor.position[1]});
-
-            // A floor deep enough below the water may be underwater.
-            if (z && floor.position[2] <= *z - minimum_swim_depth) {
-                // Outside the wet mask it is not.
-                if (wet_mask && !wet_mask({floor.position[0], floor.position[1], *z})) {
-                    return false;
-                }
-
-                const auto basin = bottom(triangles, {floor.position[0], floor.position[1], *z});
-
-                // It must not sit below the basin.
-                if (!basin || floor.position[2] < *basin - .25f) {
-                    return false;  // A sealed room beneath a basin is not automatically underwater.
-                }
-
-                floor.water_height = *z;
-                floor.water_bottom = basin;
-                floor.underwater = true;
-                floor.height_bounds = Float2{floor.position[2] - .8f, *z - .25f};
-                return true;
-            }
-
-            return false;
+            return mark_underwater(triangles, floor, t, wet_mask, minimum_swim_depth);
         });
     }
 }
@@ -405,6 +452,30 @@ struct Pool {
     std::vector<Float3> points;
     unsigned shore = ~0u;
 };
+
+// Small authored height differences must not turn one swimming surface into tiny pools: queues
+// the neighbours of cell `key`, at `p`, at about the same waterline.
+void queue_pool_neighbours(
+    const std::map<Key, Float3>& cells, const Key& key, Float3 p, std::vector<Key>& pending
+) {
+    // Each neighbour.
+    for (auto shift :
+         {std::array<int, 2>{1, 0},
+          std::array<int, 2>{-1, 0},
+          std::array<int, 2>{0, 1},
+          std::array<int, 2>{0, -1}}) {
+        // Small authored height differences must not turn one swimming surface into tiny pools.
+        for (int dz = -1; dz <= 1; ++dz) {
+            const Key next{key[0] + shift[0], key[1] + shift[1], key[2] + dz};
+            const auto neighbour = cells.find(next);
+
+            // Same height within a quarter unit.
+            if (neighbour != cells.end() && std::abs(neighbour->second[2] - p[2]) <= .25f) {
+                pending.push_back(next);
+            }
+        }
+    }
+}
 
 // Flood only adjacent cells at approximately the same waterline.
 Pool take_pool(std::map<Key, Float3>& cells, std::span<const EnvironmentFloorSample> land) {
@@ -432,23 +503,7 @@ Pool take_pool(std::map<Key, Float3>& cells, std::span<const EnvironmentFloorSam
             shore = bank(land, p);
         }
 
-        // Each neighbour.
-        for (auto shift :
-             {std::array<int, 2>{1, 0},
-              std::array<int, 2>{-1, 0},
-              std::array<int, 2>{0, 1},
-              std::array<int, 2>{0, -1}}) {
-            // Small authored height differences must not turn one swimming surface into tiny pools.
-            for (int dz = -1; dz <= 1; ++dz) {
-                const Key next{key[0] + shift[0], key[1] + shift[1], key[2] + dz};
-                const auto neighbour = cells.find(next);
-
-                // Same height within a quarter unit.
-                if (neighbour != cells.end() && std::abs(neighbour->second[2] - p[2]) <= .25f) {
-                    pending.push_back(next);
-                }
-            }
-        }
+        queue_pool_neighbours(cells, key, p, pending);
     }
 
     return {std::move(pool), shore};
@@ -456,14 +511,8 @@ Pool take_pool(std::map<Key, Float3>& cells, std::span<const EnvironmentFloorSam
 
 }  // namespace
 
-void append_swimming_surfaces(
-    std::span<const GameplayTriangle> triangles,
-    std::vector<EnvironmentFloorSample>& floors,
-    float spacing,
-    const std::function<bool(Float3)>& wet_mask,
-    float minimum_swim_depth,
-    const BakeTraversalSettings& traversal
-) {
+// Throws unless `spacing` and `minimum_swim_depth` are in range.
+void check_swimming_inputs(float spacing, float minimum_swim_depth) {
     // Spacing is from 0.5 to 8 units.
     if (!std::isfinite(spacing) || spacing < .5f || spacing > 8) {
         throw std::runtime_error("invalid swimming surface sample spacing");
@@ -473,6 +522,18 @@ void append_swimming_surfaces(
     if (!std::isfinite(minimum_swim_depth) || minimum_swim_depth < .25f || minimum_swim_depth > 8) {
         throw std::runtime_error("invalid minimum swimming depth");
     }
+}
+
+// NOLINTNEXTLINE(readability-function-size): six inputs, a public API the baker and tests call
+void append_swimming_surfaces(
+    std::span<const GameplayTriangle> triangles,
+    std::vector<EnvironmentFloorSample>& floors,
+    float spacing,
+    const std::function<bool(Float3)>& wet_mask,
+    float minimum_swim_depth,
+    const BakeTraversalSettings& traversal
+) {
+    check_swimming_inputs(spacing, minimum_swim_depth);
 
     auto cells = water_cells(triangles, spacing);
 
@@ -500,6 +561,8 @@ void append_swimming_surfaces(
 
         {
             std::vector<WaterPoint> points;
+
+            points.reserve(pool.points.size());
 
             // Reuse bathymetry across wading classification and both swimming layers.
             for (auto surface : pool.points) {

@@ -2,8 +2,8 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Exercises screen_effect.cpp's pass scheduling with fake GL, shader and framebuffer allocations.
-// Expected sizes are successive halves; no bound sampler may name the output attachment, even
-// when its branch in the shared shader is unused. No GPU or game data is needed; pixels are untested.
+// Expected sizes are successive halves; no bound sampler may name the output attachment, even when
+// its branch in the shared shader is unused. No GPU or game data is needed; pixels are untested.
 
 #include <algorithm>
 #include <array>
@@ -50,6 +50,7 @@ struct Context {
 };
 
 // The fake GL callbacks borrow the current test's context until that test returns.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): GL callbacks have no context.
 Context* g_context = nullptr;
 
 // Allocates distinct names so framebuffer feedback cannot be hidden by accidental aliasing.
@@ -85,6 +86,7 @@ void bind_framebuffer(unsigned binding, unsigned framebuffer) {
 }
 
 // Counts copies without pretending to validate pixels or framebuffer resolve behavior.
+// NOLINTNEXTLINE(readability-function-size): glCopyTexSubImage2D's own eight parameters.
 void copy_texture(unsigned, int, int, int, int, int, int width, int height) {
     ++g_context->copies;
     g_context->sources.push_back({g_context->read_framebuffer, width, height, g_context->unit});
@@ -102,15 +104,18 @@ void ignore(Args...) {}
 // Applies both effect kinds consecutively, including after resizing and at a one-pixel extent.
 void test_consecutive_effects_do_not_sample_the_output() {
     Context context;
+
     g_context = &context;
     openrac::renderer::ScreenEffects effects;
     openrac::renderer::ScreenEffect effect;
+
     effect.kind = openrac::renderer::ScreenEffectKind::Glow;
     effect.blur = 1;
     constexpr unsigned kTarget = 10'000;
     constexpr int kWidth = 64;
     constexpr int kHeight = 32;
     const openrac::renderer::RenderTarget target{kTarget, kWidth, kHeight};
+
     effects.apply(effect, target, kTarget);
     effect.kind = openrac::renderer::ScreenEffectKind::Soften;
     effects.apply(effect, target, kTarget);
@@ -129,10 +134,12 @@ void test_consecutive_effects_do_not_sample_the_output() {
 // Does no work for empty targets or no effect, and retries a failed shader only after release.
 void test_disabled_and_failed_effects_do_not_draw() {
     Context context;
+
     g_context = &context;
     openrac::renderer::ScreenEffects effects;
     openrac::renderer::ScreenEffect effect;
     const openrac::renderer::RenderTarget target{10'000, 16, 16};  // Synthetic square target.
+
     effects.apply(effect, target, target.framebuffer);
     effect.kind = openrac::renderer::ScreenEffectKind::Glow;
     effects.apply(effect, {target.framebuffer, 0, 16}, target.framebuffer);
@@ -153,13 +160,16 @@ void test_disabled_and_failed_effects_do_not_draw() {
 // Two view post passes copy distinct sources and write each view target once, never the composite.
 void test_independent_view_targets() {
     Context context;
+
     g_context = &context;
     context.unit = 1;  // A preceding world pass need not leave texture unit zero active.
     openrac::renderer::ScreenEffects effects;
     openrac::renderer::ScreenEffect effect;
+
     effect.kind = openrac::renderer::ScreenEffectKind::Glow;
     const openrac::renderer::RenderTarget upper{10'000, 64, 32};  // Synthetic half-screen targets.
     const openrac::renderer::RenderTarget lower{20'000, 64, 32};
+
     effects.apply(effect, upper, upper.framebuffer);
     effect.kind = openrac::renderer::ScreenEffectKind::Soften;
     effects.apply(effect, lower, lower.framebuffer);
@@ -184,6 +194,8 @@ void test_independent_view_targets() {
 namespace openrac::gl {
 
 // Only screen_effect.cpp's entry points are supplied; any added GL dependency must be explicit.
+// The loader's function pointers are writable by design, so the stand-ins are too.
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables)
 PFN_glGenVertexArrays glGenVertexArrays = generate;
 PFN_glGenTextures glGenTextures = generate;
 PFN_glDeleteVertexArrays glDeleteVertexArrays = ignore<int, const unsigned*>;
@@ -206,6 +218,7 @@ PFN_glDepthMask glDepthMask = ignore<unsigned char>;
 PFN_glColorMask glColorMask = ignore<unsigned char, unsigned char, unsigned char, unsigned char>;
 PFN_glBindSampler glBindSampler = ignore<unsigned, unsigned>;
 PFN_glBindVertexArray glBindVertexArray = ignore<unsigned>;
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 }  // namespace openrac::gl
 
@@ -214,6 +227,7 @@ namespace openrac::renderer {
 // Fake resources keep the pass scheduler independent of a real GL context and shader compiler.
 FrameBuffer::~FrameBuffer() = default;
 
+// Stands in for a colour target: hands out fake names and records the size it was made at.
 bool FrameBuffer::create_colour(int width, int height, std::string&) {
     release();
     m_framebuffer = g_context->next++;
@@ -222,9 +236,11 @@ bool FrameBuffer::create_colour(int width, int height, std::string&) {
     m_height = height;
     g_context->colours[m_framebuffer] = m_colour;
     g_context->sizes.push_back({width, height});
+
     return true;
 }
 
+// Forgets the fake target's attachment and names.
 void FrameBuffer::release() {
     g_context->colours.erase(m_framebuffer);
     m_framebuffer = 0;
@@ -235,6 +251,7 @@ void FrameBuffer::release() {
 
 Shader::~Shader() = default;
 
+// Counts the build and hands out a fake program name, unless the context asks for a failure.
 bool Shader::build(std::string_view, std::string_view, std::string_view, std::string& error) {
     ++g_context->builds;
 
@@ -245,15 +262,18 @@ bool Shader::build(std::string_view, std::string_view, std::string_view, std::st
     }
 
     m_program = g_context->next++;
+
     return true;
 }
 
+// Forgets the fake program.
 void Shader::release() {
     m_program = 0;
 }
 
 void Shader::use() const {}
 
+// Returns location 0 for every uniform; the fake GL ignores uniforms.
 int Shader::uniform(const char*) const {
     return 0;
 }
@@ -275,12 +295,15 @@ void raster_pass(
     for (const unsigned texture : g_context->textures) {
         CHECK(texture == 0 || texture != output);
 
-        // Every bound input is declared to the raster graph, once per unique texture.
-        if (texture != 0) {
-            CHECK(std::any_of(inputs.textures.begin(), inputs.textures.end(), [texture](auto read) {
-                return read.name == texture;
-            }));
+        // An empty unit samples nothing, so it needs no declaration.
+        if (texture == 0) {
+            continue;
         }
+
+        // Every bound input is declared to the raster graph, once per unique texture.
+        CHECK(std::any_of(inputs.textures.begin(), inputs.textures.end(), [texture](auto read) {
+            return read.name == texture;
+        }));
     }
 
     ++g_context->passes;

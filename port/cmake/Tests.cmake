@@ -6,11 +6,12 @@
 # openrac_warnings like every target of the port and passes when it returns 0 (tests/check.h).
 #
 #   openrac_add_test(<subject> [SOURCES <file>...] [INCLUDES <dir>...] [DEFINITIONS <def>...]
-#                    [LIBS <target>...])
+#                    [LIBS <target>...] [NO_TEST])
 #     A test written in C++. It may compile C beside it (tests/guest_c.c).
 #
 #   openrac_add_c_test(<subject> [SOURCES <file>...] [INCLUDES <dir>...] [DEFINITIONS <def>...]
-#                      [LIBS <target>...] [NO_STRICT_ALIASING] [WRAPV] [NO_FP_CONTRACT] [MATH])
+#                      [LIBS <target>...] [NO_STRICT_ALIASING] [WRAPV] [NO_FP_CONTRACT] [MATH]
+#                      [NO_TEST])
 #     A test written in C, most often of the game-side C (the hand-written C, the shared host C),
 #     which it compiles with the options that C is built with:
 #       NO_STRICT_ALIASING  -fno-strict-aliasing: the game's C reads one memory as several types.
@@ -20,15 +21,23 @@
 #                           under clang-cl.
 #       MATH                links the C math library (libm), where there is one (UNIX).
 #
+#   openrac_add_test_run(<test> <subject> [<arg>...])
+#     One more ctest test <test> that runs the program <subject>_test with the arguments given:
+#     the same program on another renderer, or in another mode.
+#
+# NO_TEST builds the program without the ctest test <subject>, for a program whose every test is
+# named otherwise (hero_shadow_cpu, hero_shadow_vulkan) and comes from openrac_add_test_run.
+#
 # SOURCES defaults to tests/<subject>_test.cpp (openrac_add_test) or tests/<subject>_test.c
 # (openrac_add_c_test); relative paths are from the directory that calls. INCLUDES, DEFINITIONS and
 # LIBS are the target's PRIVATE include directories, compile definitions and link libraries. The
 # target stays open to more: a test that needs a property or a dependency of its own sets it on
 # <subject>_test or <subject> after the call (SKIP_RETURN_CODE 77 for a test that can be skipped).
 #
-# Tests whose shape is their own (a MODULE library loaded at run time, a Python test) stay written
-# out in port/CMakeLists.txt. The tests of a module directory, one program per tests/<dir>/*.cpp,
-# are cmake/Assets.cmake's openrac_add_module_tests.
+# Tests whose shape is their own (a MODULE library loaded at run time, a Python test, a CMake
+# script, a program that is not a test's) stay written out with add_test where they are. The
+# tests of a module directory, one program per tests/<dir>/*.cpp, are cmake/Assets.cmake's
+# openrac_add_module_tests.
 #
 # Included from port/CMakeLists.txt, after cmake/Warnings.cmake.
 
@@ -50,9 +59,9 @@ function(openrac_link_graph_fixtures)
 endfunction()
 
 # The work both helpers share: `lang_options` are openrac_add_c_test's game C options, `math` its
-# MATH.
+# MATH, `no_test` their NO_TEST.
 function(_openrac_add_test_program subject default_source sources includes definitions libs
-         lang_options math)
+         lang_options math no_test)
   set(target "${subject}_test")
   if(NOT sources)
     set(sources "${default_source}")
@@ -74,23 +83,26 @@ function(_openrac_add_test_program subject default_source sources includes defin
     target_link_libraries(${target} PRIVATE m)
   endif()
   openrac_warnings(${target})
-  add_test(NAME ${subject} COMMAND ${target})
+  if(NOT no_test)
+    add_test(NAME ${subject} COMMAND ${target})
+  endif()
 endfunction()
 
 # A test written in C++: the program <subject>_test, the ctest test <subject>.
 function(openrac_add_test subject)
-  cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SOURCES;INCLUDES;DEFINITIONS;LIBS")
+  cmake_parse_arguments(PARSE_ARGV 1 arg "NO_TEST" "" "SOURCES;INCLUDES;DEFINITIONS;LIBS")
   if(arg_UNPARSED_ARGUMENTS)
     message(FATAL_ERROR "openrac_add_test(${subject}): unknown arguments ${arg_UNPARSED_ARGUMENTS}")
   endif()
   _openrac_add_test_program(${subject} "tests/${subject}_test.cpp" "${arg_SOURCES}"
-                            "${arg_INCLUDES}" "${arg_DEFINITIONS}" "${arg_LIBS}" "" OFF)
+                            "${arg_INCLUDES}" "${arg_DEFINITIONS}" "${arg_LIBS}" "" OFF
+                            ${arg_NO_TEST})
 endfunction()
 
 # A test written in C, with the game C's options it names: the program <subject>_test, the ctest
 # test <subject>.
 function(openrac_add_c_test subject)
-  cmake_parse_arguments(PARSE_ARGV 1 arg "NO_STRICT_ALIASING;WRAPV;NO_FP_CONTRACT;MATH" ""
+  cmake_parse_arguments(PARSE_ARGV 1 arg "NO_STRICT_ALIASING;WRAPV;NO_FP_CONTRACT;MATH;NO_TEST" ""
                         "SOURCES;INCLUDES;DEFINITIONS;LIBS")
   if(arg_UNPARSED_ARGUMENTS)
     message(FATAL_ERROR
@@ -109,5 +121,10 @@ function(openrac_add_c_test subject)
   endif()
   _openrac_add_test_program(${subject} "tests/${subject}_test.c" "${arg_SOURCES}"
                             "${arg_INCLUDES}" "${arg_DEFINITIONS}" "${arg_LIBS}" "${options}"
-                            ${arg_MATH})
+                            ${arg_MATH} ${arg_NO_TEST})
+endfunction()
+
+# One more run of the program <subject>_test, as the ctest test <test>, with the arguments given.
+function(openrac_add_test_run test subject)
+  add_test(NAME ${test} COMMAND ${subject}_test ${ARGN})
 endfunction()

@@ -58,7 +58,8 @@ struct BakeTriangle {
 // A decoded RGBA texture of the bake scene.
 struct BakeTexture {
     // Size in texels.
-    std::uint32_t width = 0, height = 0;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
     std::vector<std::uint8_t> rgba;  // sRGB colour, linear alpha, top row first
 };
 
@@ -119,7 +120,8 @@ struct BakeScene {
     std::vector<BakeTexture> textures;             // Every texture.
     Float3 environment{0.1f, 0.1f, 0.1f};          // uniform fallback when no sky is selected
     // Linear radiance, top row +Z, longitude zero +Y increasing toward +X.
-    std::uint32_t sky_width = 0, sky_height = 0;
+    std::uint32_t sky_width = 0;
+    std::uint32_t sky_height = 0;
     std::vector<Float3> sky_radiance;  // Sky panorama, `sky_width` by `sky_height`.
 };
 
@@ -133,9 +135,12 @@ struct SurfaceEmissionRegion {
 // Conservative planning limits, configurable per level; not a replacement for gameplay physics.
 struct BakeTraversalSettings {
     // Longest jump across, highest jump up, and deepest drop, in world units.
-    float jump_distance = 12, jump_rise = 4, jump_drop = 8;
+    float jump_distance = 12;
+    float jump_rise = 4;
+    float jump_drop = 8;
     // Player size in world units.
-    float player_radius = .5f, player_height = 2.5f;
+    float player_radius = .5f;
+    float player_height = 2.5f;
     float minimum_swim_depth = 1;  // Shallower water uses supported walking floors.
 };
 

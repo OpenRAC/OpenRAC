@@ -237,8 +237,9 @@ Options arguments(std::span<const std::string> values) {
 
 // ---- Export configuration ----
 
+namespace {
 // Source sizes approximate both the resident scene and progress weight.
-static std::uint64_t source_bytes(const std::filesystem::path& root) {
+std::uint64_t source_bytes(const std::filesystem::path& root) {
     std::uint64_t bytes = 0;
 
     // Without a root there are no bytes.
@@ -255,7 +256,8 @@ static std::uint64_t source_bytes(const std::filesystem::path& root) {
     return bytes;
 }
 
-std::vector<Level> discover(const Options& options) {
+// The numbered exported levels under the export root of `options`, in the launcher's order.
+std::vector<Level> exported_levels(const Options& options) {
     std::vector<Level> levels;
     const std::regex numbered("level_[0-9]+");
 
@@ -290,6 +292,55 @@ std::vector<Level> discover(const Options& options) {
                < std::pair{std::stoull(second.substr(6)), second};
     });
 
+    return levels;
+}
+
+// The level a mod's `destination` bakes: a copy of its exported level mounted on the destination's
+// override folder.
+Level destination_level(
+    const Options& options, const std::vector<Level>& levels, const json::Value& destination
+) {
+    const auto id = destination["id"].string();
+
+    // IDs are lowercase letters, digits and dashes.
+    if (id.empty()
+        || id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-") != std::string::npos) {
+        throw std::runtime_error("invalid lighting destination ID");
+    }
+
+    const auto name = std::format("level_{:02}", static_cast<int>(destination["level"].number(-1)));
+
+    const auto original = std::find_if(levels.begin(), levels.end(), [&](const Level& item) {
+        return item.path.filename() == name;
+    });
+
+    // The destination's level must be exported.
+    if (original == levels.end()) {
+        throw std::runtime_error("missing export for destination " + id);
+    }
+
+    auto item = *original;
+
+    item.mount = options.mods / "destinations" / id;
+
+    // And the destination must override it.
+    if (!std::filesystem::is_directory(item.mount / name)) {
+        throw std::runtime_error("missing level override for destination " + id);
+    }
+
+    item.label = id;
+    item.label += '/';
+    item.label += name;
+    item.bytes = source_bytes(item.path) + source_bytes(item.mount / name);
+    item.memory = std::max(std::uint64_t{1} << 30, item.bytes * 4);
+
+    return item;
+}
+}  // namespace
+
+std::vector<Level> discover(const Options& options) {
+    auto levels = exported_levels(options);
+
     // Discovery must produce a bounded nonempty admission schedule.
     if (levels.empty() || levels.size() > 256) {
         throw std::runtime_error("no exported levels or level count exceeds 256");
@@ -303,39 +354,8 @@ std::vector<Level> discover(const Options& options) {
 
         // Each destination.
         for (const auto& destination : destinations["destinations"].items()) {
-            const auto id = destination["id"].string();
+            auto item = destination_level(options, levels, destination);
 
-            // IDs are lowercase letters, digits and dashes.
-            if (id.empty()
-                || id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-")
-                       != std::string::npos) {
-                throw std::runtime_error("invalid lighting destination ID");
-            }
-
-            const auto name =
-                std::format("level_{:02}", static_cast<int>(destination["level"].number(-1)));
-            const auto original =
-                std::find_if(levels.begin(), levels.end(), [&](const Level& item) {
-                    return item.path.filename() == name;
-                });
-
-            // The destination's level must be exported.
-            if (original == levels.end()) {
-                throw std::runtime_error("missing export for destination " + id);
-            }
-
-            auto item = *original;
-
-            item.mount = options.mods / "destinations" / id;
-
-            // And the destination must override it.
-            if (!std::filesystem::is_directory(item.mount / name)) {
-                throw std::runtime_error("missing level override for destination " + id);
-            }
-
-            item.label = id + "/" + name;
-            item.bytes = source_bytes(item.path) + source_bytes(item.mount / name);
-            item.memory = std::max(std::uint64_t{1} << 30, item.bytes * 4);
             levels.push_back(std::move(item));
         }
     }

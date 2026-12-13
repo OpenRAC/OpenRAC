@@ -7,7 +7,7 @@ The modules, the layers, the edges allowed within a layer and today's known
 violations are data, in [rules.tsv](rules.tsv). It is standard-library Python
 and needs no build.
 
-CI runs it on every push ("Port layering" in `.github/workflows/checks.yml`).
+CI runs it on every push ("Port layering" in `.crow/scripts/ci.sh` lint-repo).
 Run it yourself before you commit a change to the port's includes.
 
 ```sh

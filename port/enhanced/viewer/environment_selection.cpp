@@ -114,8 +114,8 @@ bool EnvironmentSelection::dispatch(
         return true;
     }
 
-    const auto x = (unsigned(viewport[2]) + tile_size - 1) / tile_size;
-    const auto y = (unsigned(viewport[3]) + tile_size - 1) / tile_size;
+    const auto x = (unsigned(viewport[2]) + kTileSize - 1) / kTileSize;
+    const auto y = (unsigned(viewport[3]) + kTileSize - 1) / kTileSize;
     const auto words = std::size_t(x) * y * kTileWords;
 
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_buffer);

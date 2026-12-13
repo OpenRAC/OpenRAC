@@ -4,11 +4,13 @@
 // Compiles AMD's supported temporal-upscaler permutations and checks their native resource reflection.
 
 #include <bit>
+#include <cstdint>
 #include <iostream>
 
 #include "enhanced/fsr3/sdk_shaders.h"
 #include "renderer/vulkan/pipelines/spirv_precision.h"
 #include "tests/check.h"
+#include "tests/gl_trace.h"
 
 #include <FidelityFX/host/ffx_fsr3upscaler.h>
 
@@ -95,6 +97,114 @@ void test_half_history_sampler() {
         CHECK(a.data == b.data);  // Never select the incomplete pyramid callbacks.
     }
 }
+
+// Returns the FNV-1a hash of the `size` bytes at `data`.
+std::uint64_t code_hash(const std::uint8_t* data, std::uint32_t size) {
+    constexpr std::uint64_t kOffset = 0xcbf29ce484222325;  // FNV-1a's offset basis.
+    constexpr std::uint64_t kPrime = 0x100000001b3;        // FNV-1a's prime.
+    std::uint64_t hash = kOffset;
+
+    // Each byte.
+    for (std::uint32_t i = 0; i < size; ++i) {
+        hash = (hash ^ data[i]) * kPrime;
+    }
+
+    return hash;
+}
+
+// Adds the `count` names and slots of one kind of resource of a blob to `hash`.
+void add_bindings(
+    openrac::test::GlCallHash& hash,
+    std::uint32_t count,
+    const char* const* names,
+    const std::uint32_t* slots,
+    const std::uint32_t* counts,
+    const std::uint32_t* spaces
+) {
+    // Each binding by its name, slot, array length and space.
+    for (std::uint32_t i = 0; i < count; ++i) {
+        hash.record("binding", names[i], slots[i], counts[i], spaces[i]);
+    }
+}
+
+// Pinned before the refactor of enhanced/fsr3: for both precisions, which blob every pass and
+// permutation flag finds, with its code and resources.
+void test_shader_library_pin() {
+    openrac::test::GlCallHash hash;
+
+    // Without and with half-precision histories.
+    for (const bool half : {false, true}) {
+        openrac::enhanced::fsr3_detail::ShaderLibrary shaders;
+        std::string error;
+
+        CHECK(shaders.prepare(error, half));
+        hash.record("error", error.c_str());
+
+        // Every pass, one past the last included.
+        for (unsigned pass = 0; pass <= unsigned(FFX_FSR3UPSCALER_PASS_COUNT); ++pass) {
+            // Every flag of the SDK's permutation byte.
+            for (unsigned permutation = 0; permutation < 256; ++permutation) {
+                FfxShaderBlob blob{};
+                const bool found = shaders.find(pass, permutation, blob);
+
+                hash.record("find", pass, permutation, found);
+
+                // A missing blob has nothing more to pin.
+                if (!found) {
+                    continue;
+                }
+
+                hash.record(
+                    "blob",
+                    blob.size,
+                    blob.cbvCount,
+                    blob.srvTextureCount,
+                    blob.uavTextureCount,
+                    blob.srvBufferCount,
+                    blob.uavBufferCount,
+                    blob.samplerCount,
+                    blob.rtAccelStructCount
+                );
+                hash.record("code", code_hash(blob.data, blob.size));
+                add_bindings(
+                    hash,
+                    blob.cbvCount,
+                    blob.boundConstantBufferNames,
+                    blob.boundConstantBuffers,
+                    blob.boundConstantBufferCounts,
+                    blob.boundConstantBufferSpaces
+                );
+                add_bindings(
+                    hash,
+                    blob.srvTextureCount,
+                    blob.boundSRVTextureNames,
+                    blob.boundSRVTextures,
+                    blob.boundSRVTextureCounts,
+                    blob.boundSRVTextureSpaces
+                );
+                add_bindings(
+                    hash,
+                    blob.uavTextureCount,
+                    blob.boundUAVTextureNames,
+                    blob.boundUAVTextures,
+                    blob.boundUAVTextureCounts,
+                    blob.boundUAVTextureSpaces
+                );
+                add_bindings(
+                    hash,
+                    blob.samplerCount,
+                    blob.boundSamplerNames,
+                    blob.boundSamplers,
+                    blob.boundSamplerCounts,
+                    blob.boundSamplerSpaces
+                );
+            }
+        }
+    }
+
+    std::cout << "shader library pin: " << hash.hash() << '\n';
+    CHECK(hash.hash() == "54f3b3825655ba31");
+}
 }  // namespace
 
 int main() {
@@ -102,6 +212,7 @@ int main() {
     try {
         test_upscaler_shaders_have_explicit_resources();
         test_half_history_sampler();
+        test_shader_library_pin();
         return openrac::test::result();
     } catch (...) {
         return 1;

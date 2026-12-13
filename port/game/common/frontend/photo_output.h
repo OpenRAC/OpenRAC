@@ -16,8 +16,8 @@ namespace openrac::frontend::photo_output {
 
 // A photo size: its short name and the pixels of the picture's short side (0: the window's own).
 struct Size {
-    const char* name;
-    int short_side;
+    const char* name;  // The name on the panel.
+    int short_side;    // Pixels of the short side; 0 for the window's own.
 };
 
 // The sizes, as the panel offers them. "4K" is 3840 x 2160 at 16:9, 2160 x 2160 at 1:1.
@@ -34,8 +34,8 @@ inline constexpr std::array<Size, 8> kSizes = {{
 
 // A photo shape: its name and width over height (0: the picture's own shape).
 struct Shape {
-    const char* name;
-    float aspect;
+    const char* name;  // The name on the panel.
+    float aspect;      // Width over height; 0 for the picture's own shape.
 };
 
 // The shapes, as the panel offers them.
@@ -54,9 +54,9 @@ inline constexpr std::array<Shape, 10> kShapes = {{
 
 // A file type: how it is written, its name on the panel and its file extension.
 struct Format {
-    scene::ImageFile file;
-    const char* name;
-    const char* extension;
+    scene::ImageFile file;  // How the file is written.
+    const char* name;       // The name on the panel.
+    const char* extension;  // The file extension, with its dot.
 };
 
 // The file types, as the panel offers them. PNG keeps every pixel; JPG is a quarter of the size.
@@ -78,10 +78,10 @@ struct Limits {
 
 // The photo Enter makes now.
 struct Plan {
-    int width = 0;  // the saved picture, in pixels
-    int height = 0;
-    int frame_width = 0;  // the world's frame it is cut from; 0: read from the window
-    int frame_height = 0;
+    int width = 0;         // the saved picture, in pixels
+    int height = 0;        // the saved picture's height, in pixels
+    int frame_width = 0;   // the world's frame it is cut from; 0: read from the window
+    int frame_height = 0;  // the world's frame's height; 0: read from the window
     bool limited = false;  // smaller than asked: the device cannot draw that much
 };
 

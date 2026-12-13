@@ -229,7 +229,7 @@ private:
     using Key = std::array<int, 3>;
 
     // Finds the nearest voxel at the same resolution as the sampled floor grid.
-    Key key(Point point) const {
+    [[nodiscard]] Key key(Point point) const {
         Key result{};
 
         // The cell index per axis.
@@ -250,7 +250,7 @@ private:
     }
 
     // Reconstructs a voxel centre in game world units.
-    Point position(Key index) const {
+    [[nodiscard]] Point position(Key index) const {
         Point result{};
 
         // The position per axis.
@@ -262,7 +262,7 @@ private:
     }
 
     // Requires a nearby ceiling and surrounding walls without depending on walkable floor support.
-    bool enclosed(Point point) const {
+    [[nodiscard]] bool enclosed(Point point) const {
         constexpr float kRoomReach = 32;
         constexpr unsigned kWallDirections = 8;
         constexpr unsigned kRequiredWalls = 5;
@@ -310,7 +310,7 @@ private:
     }
 
     // Keeps every air edge collision-free and on the same side of authored lighting boundaries.
-    bool clear(Point from, Point to) const {
+    [[nodiscard]] bool clear(Point from, Point to) const {
         return !crosses_lighting_barrier(m_context.barriers, from, to)
                && !crosses_air_boundary(m_context.transitions, from, to)
                && m_context.scene.clear(from, to);

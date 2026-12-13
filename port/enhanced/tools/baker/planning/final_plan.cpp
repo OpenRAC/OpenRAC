@@ -63,7 +63,7 @@ std::array<double, 3> spacing(const json::Value& value) {
     }
 
     // Nonpositive or overflowing axes cannot define usable grids or visibility distances.
-    for (double axis : result) {
+    for (const double axis : result) {
         // Every native grid needs a finite positive step.
         if (!std::isfinite(axis) || axis <= 0) {
             throw std::runtime_error("invalid final region spacing");
@@ -311,6 +311,68 @@ void validate_metadata(const json::Value& request) {
     density.validate();
 }
 
+// Returns the probe count of authored `bounds` at spacing `axes`; throws when an axis is not
+// finite or is narrower than two spacings.
+double authored_probes(const json::Value& bounds, const std::array<double, 3>& axes) {
+    double probes = 1;
+
+    // Multiply the probe count per axis.
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        const auto& lo = bounds[axis];
+        const auto& hi = bounds[axis + 3];
+
+        // Each axis is finite and two spacings wide at least.
+        if (!lo.is_number() || !hi.is_number() || !std::isfinite(lo.number())
+            || !std::isfinite(hi.number()) || hi.number() - lo.number() < 2 * axes[axis]) {
+            throw std::runtime_error("invalid authored probe volume extent");
+        }
+
+        probes *= std::ceil(hi.number() / axes[axis]) - std::floor(lo.number() / axes[axis]) + 1;
+    }
+
+    return probes;
+}
+
+// Returns the plan record of one authored volume `region`; throws when its bounds are malformed or
+// it exceeds the per-region probe budget of `settings`.
+json::Value authored_region(const json::Value& region, const json::Value& settings) {
+    const auto& bounds = region["bounds"];
+    const auto axes = spacing(region["spacing"]);
+
+    // Bounds are six coordinates.
+    if (bounds.items().size() != 6) {
+        throw std::runtime_error("authored probe bounds require six coordinates");
+    }
+
+    const double probes = authored_probes(bounds, axes);
+
+    // The volume must fit the region's probe budget.
+    if (probes > settings["max_probes"].number()) {
+        throw std::runtime_error("authored probe volume exceeds the per-region budget");
+    }
+
+    return bake_json::object_value(
+        {{"bounds", bounds}, {"spacing", region["spacing"]}, {"authored", parsed("true")}}
+    );
+}
+
+// Returns `regions` as one JSON array.
+std::string region_list(const std::vector<json::Value>& regions) {
+    std::string region_json = "[";
+
+    // Write each region.
+    for (const auto& region : regions) {
+        // Separate the records.
+        if (region_json.size() > 1) {
+            region_json += ',';
+        }
+
+        region_json += bake_json::json_text(region);
+    }
+
+    return region_json + ']';
+}
+
 // Attaches the same settings, source identity and emission audit to the saved planner report.
 json::Value complete_report(const ProbeBatchOptions& options, const json::Value& request) {
     const auto& settings = request["region_settings"];
@@ -330,59 +392,11 @@ json::Value complete_report(const ProbeBatchOptions& options, const json::Value&
     if (settings["enabled"].boolean()) {
         // Each authored volume.
         for (const auto& region : settings["authored"].items()) {
-            const auto& bounds = region["bounds"];
-            const auto axes = spacing(region["spacing"]);
-
-            // Bounds are six coordinates.
-            if (bounds.items().size() != 6) {
-                throw std::runtime_error("authored probe bounds require six coordinates");
-            }
-
-            double probes = 1;
-
-            // Multiply the probe count per axis.
-            for (std::size_t axis = 0; axis < 3; ++axis) {
-                const auto& lo = bounds[axis];
-                const auto& hi = bounds[axis + 3];
-
-                // Each axis is finite and two spacings wide at least.
-                if (!lo.is_number() || !hi.is_number() || !std::isfinite(lo.number())
-                    || !std::isfinite(hi.number()) || hi.number() - lo.number() < 2 * axes[axis]) {
-                    throw std::runtime_error("invalid authored probe volume extent");
-                }
-
-                probes *=
-                    std::ceil(hi.number() / axes[axis]) - std::floor(lo.number() / axes[axis]) + 1;
-            }
-
-            // The volume must fit the region's probe budget.
-            if (probes > settings["max_probes"].number()) {
-                throw std::runtime_error("authored probe volume exceeds the per-region budget");
-            }
-
-            regions.push_back(
-                bake_json::object_value(
-                    {{"bounds", bounds},
-                     {"spacing", region["spacing"]},
-                     {"authored", parsed("true")}}
-                )
-            );
+            regions.push_back(authored_region(region, settings));
         }
     }
 
-    std::string region_json = "[";
-
-    // Write each region.
-    for (const auto& region : regions) {
-        // Separate the records.
-        if (region_json.size() > 1) {
-            region_json += ',';
-        }
-
-        region_json += bake_json::json_text(region);
-    }
-
-    fields["regions"] = parsed(region_json + ']');
+    fields["regions"] = parsed(region_list(regions));
 
     // Runtime capacity and the configured level cap both bound final allocations.
     if (regions.size() > coordinator_integer(settings["max_regions"], 1024)) {
@@ -403,6 +417,58 @@ json::Value complete_report(const ProbeBatchOptions& options, const json::Value&
 
     return bake_json::object_value(fields);
 }
+
+// Returns the transport plan the batch bakes: the `report`'s regions, the request's density,
+// island policy, registration and coverage hints, and the coarse `bounds` when there are any.
+// Throws when coverage hints come without dense regions.
+std::string transport_plan(
+    const json::Value& request, const json::Value& report, const std::string& bounds
+) {
+    const auto& settings = request["region_settings"];
+
+    const auto density = parsed(
+        "{\"enabled\":" + bake_json::json_text(settings["adaptive_density"])
+        + ",\"relative_error\":" + bake_json::json_text(settings["adaptive_relative_error"])
+        + ",\"absolute_error\":" + bake_json::json_text(settings["adaptive_absolute_error"]) + "}"
+    );
+    bake_json::Object fields{
+        {"version", parsed("1")},
+        {"scene_hash", request["scene_hash"]},
+        {"regions", parsed(transport_regions(report))},
+        {"adaptive_density", density},
+        {"island_policy",
+         bake_json::object_value(
+             {{"enabled", settings["enabled"]},
+              {"spacing", request["profile"]["dense_spacing"]},
+              {"maximum_probes", settings["max_probes"]},
+              {"maximum_regions", settings["max_regions"]},
+              {"coarse_padding", settings["coarse_padding"]},
+              {"coarse_bounds", settings["coarse_bounds"]}}
+         )},
+        {"registration",
+         bake_json::object_value(
+             {{"bake_profile", request["profile"]}, {"emission", request["emission"]}}
+         )},
+        {"coarse", request["coarse"]}
+    };
+
+    // Coverage hints need dense regions.
+    if (!settings["coverage_hints"].items().empty()) {
+        // Hints without dense regions are an error.
+        if (!settings["enabled"].boolean()) {
+            throw std::runtime_error("GI coverage hints require enabled dense regions");
+        }
+
+        fields["coverage_hints"] = settings["coverage_hints"];
+    }
+
+    // Coarse bounds are optional, preserving the scene-wide fallback for empty local plans.
+    if (!bounds.empty()) {
+        fields["coarse_bounds"] = parsed(bounds);
+    }
+
+    return bake_json::json_text(bake_json::object_value(fields));
+}
 }  // namespace
 
 Result<std::string> prepare_final_plan(
@@ -418,49 +484,7 @@ Result<std::string> prepare_final_plan(
         const auto& regions = report["regions"];
         const auto bounds = coarse_bounds(regions, settings);
 
-        const auto density = parsed(
-            "{\"enabled\":" + bake_json::json_text(settings["adaptive_density"])
-            + ",\"relative_error\":" + bake_json::json_text(settings["adaptive_relative_error"])
-            + ",\"absolute_error\":" + bake_json::json_text(settings["adaptive_absolute_error"])
-            + "}"
-        );
-        bake_json::Object fields{
-            {"version", parsed("1")},
-            {"scene_hash", request["scene_hash"]},
-            {"regions", parsed(transport_regions(report))},
-            {"adaptive_density", density},
-            {"island_policy",
-             bake_json::object_value(
-                 {{"enabled", settings["enabled"]},
-                  {"spacing", request["profile"]["dense_spacing"]},
-                  {"maximum_probes", settings["max_probes"]},
-                  {"maximum_regions", settings["max_regions"]},
-                  {"coarse_padding", settings["coarse_padding"]},
-                  {"coarse_bounds", settings["coarse_bounds"]}}
-             )},
-            {"registration",
-             bake_json::object_value(
-                 {{"bake_profile", request["profile"]}, {"emission", request["emission"]}}
-             )},
-            {"coarse", request["coarse"]}
-        };
-
-        // Coverage hints need dense regions.
-        if (!settings["coverage_hints"].items().empty()) {
-            // Hints without dense regions are an error.
-            if (!settings["enabled"].boolean()) {
-                throw std::runtime_error("GI coverage hints require enabled dense regions");
-            }
-
-            fields["coverage_hints"] = settings["coverage_hints"];
-        }
-
-        // Coarse bounds are optional, preserving the scene-wide fallback for empty local plans.
-        if (!bounds.empty()) {
-            fields["coarse_bounds"] = parsed(bounds);
-        }
-
-        const auto transport = bake_json::json_text(bake_json::object_value(fields));
+        const auto transport = transport_plan(request, report, bounds);
 
         remove_stale_grids(options, report);
         const auto written = write_stage_file(

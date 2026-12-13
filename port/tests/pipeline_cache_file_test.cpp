@@ -55,10 +55,14 @@ constexpr std::size_t kPayloadStep = 977;
 // Returns writer `writer`'s payload: its own length, each byte its writer and its index mixed.
 std::vector<char> payload(int writer) {
     std::vector<char> bytes(kPayloadBase + kPayloadStep * static_cast<std::size_t>(writer));
+
+    // Each byte mixes its index and the writer, so two writers' bytes differ (31 and 7 are primes).
     for (std::size_t n = 0; n < bytes.size(); ++n) {
         const std::size_t mixed = n * 31 + static_cast<std::size_t>(writer) * 7;
+
         bytes[n] = static_cast<char>(static_cast<unsigned char>(mixed));
     }
+
     return bytes;
 }
 
@@ -68,25 +72,31 @@ bool is_a_payload(const std::vector<char>& data) {
     if (data.size() < kPayloadBase || (data.size() - kPayloadBase) % kPayloadStep != 0) {
         return false;
     }
+
     return data == payload(static_cast<int>((data.size() - kPayloadBase) / kPayloadStep));
 }
 
 // Returns a new empty folder of this run's own under the system's temporary folder.
 fs::path fresh_folder() {
     std::random_device device;
+
     const fs::path folder =
         fs::temp_directory_path()
         / std::format("openrac-pipeline-cache-{:08x}{:08x}", device(), device());
     fs::create_directories(folder);
+
     return folder;
 }
 
 // Returns how many entries `folder` holds: after the saves, only the cache file is left.
 int entries(const fs::path& folder) {
     int count = 0;
+
+    // Count every entry, files and folders alike.
     for ([[maybe_unused]] const auto& entry : fs::directory_iterator(folder)) {
         ++count;
     }
+
     return count;
 }
 
@@ -94,14 +104,19 @@ int entries(const fs::path& folder) {
 bool save_repeatedly(const fs::path& file, int writer) {
     const std::vector<char> data = payload(writer);
     bool whole = true;
+
+    // Save and read back kSaves times, noting any read that is not one writer's whole save.
     for (int n = 0; n < kSaves; ++n) {
         std::string error;
+
         // On Windows a rename can lose to a reader holding the file; that save is skipped.
         [[maybe_unused]] const bool saved = write_pipeline_cache(file, data, error);
         const auto read = read_pipeline_cache(file);
+
         whole = whole && read.state != SavedCacheState::Damaged;
         whole = whole && (read.state != SavedCacheState::Intact || is_a_payload(read.data));
     }
+
     return whole;
 }
 
@@ -109,11 +124,14 @@ bool save_repeatedly(const fs::path& file, int writer) {
 void test_a_save_reads_back_whole() {
     const fs::path folder = fresh_folder();
     const fs::path file = folder / "deeper" / "cache.bin";
+
     CHECK(read_pipeline_cache(file).state == SavedCacheState::Missing);
 
     std::string error;
+
     CHECK(write_pipeline_cache(file, payload(3), error));
     const auto read = read_pipeline_cache(file);
+
     CHECK(read.state == SavedCacheState::Intact);
     CHECK(read.data == payload(3));
     fs::remove_all(folder);
@@ -125,6 +143,7 @@ void test_a_damaged_file_is_dropped_and_replaced() {
     const fs::path folder = fresh_folder();
     const fs::path file = folder / "cache.bin";
     std::string error;
+
     CHECK(write_pipeline_cache(file, payload(1), error));
     const auto whole_size = fs::file_size(file);
 
@@ -151,7 +170,7 @@ void test_a_damaged_file_is_dropped_and_replaced() {
 
     // An empty file, as a crash between creating and writing one leaves.
     {
-        std::ofstream out(file, std::ios::binary | std::ios::trunc);
+        const std::ofstream out(file, std::ios::binary | std::ios::trunc);
     }
     CHECK(read_pipeline_cache(file).state == SavedCacheState::Damaged);
 
@@ -162,6 +181,7 @@ void test_a_damaged_file_is_dropped_and_replaced() {
 
 // Runs `writer(n)`, counting it in `failures` when it fails or throws: one writer's thread body.
 void run_counted(const std::function<bool(int)>& writer, int n, std::atomic<int>& failures) {
+    // A throw must not leave the thread body, so it is counted as a failure.
     try {
         failures.fetch_add(writer(n) ? 0 : 1);
     } catch (...) {
@@ -173,14 +193,18 @@ void run_counted(const std::function<bool(int)>& writer, int n, std::atomic<int>
 // returned true and none threw.
 bool all_writers_whole(const std::function<bool(int)>& writer) {
     std::atomic<int> failures{0};
+
     {
         std::vector<openrac::JoiningThread> threads;
         threads.reserve(kWriters);
+
+        // One thread per writer.
         for (int n = 0; n < kWriters; ++n) {
             // A thread body: writer n; the threads are joined when the block ends.
             threads.emplace_back([&failures, &writer, n] { run_counted(writer, n, failures); });
         }
     }
+
     return failures.load() == 0;
 }
 
@@ -201,8 +225,10 @@ std::string writer_command(const char* program, const fs::path& file, int writer
 void test_writer_threads_leave_one_whole_save() {
     const fs::path folder = fresh_folder();
     const fs::path file = folder / "cache.bin";
+
     CHECK(all_writers_whole([&file](int writer) { return save_repeatedly(file, writer); }));
     const auto read = read_pipeline_cache(file);
+
     CHECK(read.state == SavedCacheState::Intact);
     CHECK(is_a_payload(read.data));
     CHECK(entries(folder) == 1);
@@ -214,6 +240,7 @@ void test_writer_threads_leave_one_whole_save() {
 void test_writer_processes_leave_one_whole_save(const char* program) {
     const fs::path folder = fresh_folder();
     const fs::path file = folder / "cache.bin";
+
     // Each thread waits for one writer process: the program itself, run with --write.
     CHECK(all_writers_whole([program, &file](int writer) {
         // The test runs its own program with its own arguments; no outside text reaches the shell.
@@ -221,6 +248,7 @@ void test_writer_processes_leave_one_whole_save(const char* program) {
         return std::system(writer_command(program, file, writer).c_str()) == 0;
     }));
     const auto read = read_pipeline_cache(file);
+
     CHECK(read.state == SavedCacheState::Intact);
     CHECK(is_a_payload(read.data));
     CHECK(entries(folder) == 1);
@@ -232,6 +260,7 @@ void test_writer_processes_leave_one_whole_save(const char* program) {
 // not one.
 int run_writer(const char* file, std::string_view writer) {
     int number = 0;
+
     const auto [end, error] = std::from_chars(writer.data(), writer.data() + writer.size(), number);
 
     // Only the test starts writers, always with a number in range.
@@ -240,6 +269,7 @@ int run_writer(const char* file, std::string_view writer) {
         return EXIT_FAILURE;
     }
 
+    // A throw in the writer process is reported and fails the process.
     try {
         return save_repeatedly(file, number) ? EXIT_SUCCESS : EXIT_FAILURE;
     } catch (const std::exception& failure) {
@@ -256,13 +286,16 @@ constexpr std::size_t kManifestKeyBytes = 24;
 // Returns entry `n` of the manifest tests: its program, age and key bytes derived from `n`.
 ManifestEntry manifest_entry(int n) {
     ManifestEntry entry;
+
     entry.program = 0x1000 + static_cast<std::uint64_t>(n);
     entry.age = static_cast<std::uint32_t>(n);
     entry.key.resize(kManifestKeyBytes);
 
     // Each byte its entry and its index mixed, so two entries' keys differ.
     for (std::size_t at = 0; at < entry.key.size(); ++at) {
-        entry.key[at] = static_cast<char>(static_cast<unsigned char>(at * 13 + n * 5));
+        entry.key[at] = static_cast<char>(
+            static_cast<unsigned char>(at * 13 + static_cast<std::size_t>(n) * 5)
+        );
     }
 
     return entry;
@@ -272,13 +305,16 @@ ManifestEntry manifest_entry(int n) {
 void test_a_manifest_reads_back_its_entries() {
     const fs::path folder = fresh_folder();
     const fs::path file = folder / "cache.bin.manifest";
+
     CHECK(read_pipeline_manifest(file, kManifestKeyBytes).state == SavedCacheState::Missing);
 
     const std::vector<ManifestEntry> saved =
         {manifest_entry(0), manifest_entry(1), manifest_entry(7)};
     std::string error;
+
     CHECK(write_pipeline_manifest(file, saved, kManifestKeyBytes, error));
     const auto read = read_pipeline_manifest(file, kManifestKeyBytes);
+
     CHECK(read.state == SavedCacheState::Intact);
     CHECK(read.entries.size() == saved.size());
 
@@ -299,6 +335,7 @@ void test_a_manifest_of_another_build_or_damaged_is_dropped() {
     const fs::path file = folder / "cache.bin.manifest";
     const std::vector<ManifestEntry> saved = {manifest_entry(2), manifest_entry(3)};
     std::string error;
+
     CHECK(write_pipeline_manifest(file, saved, kManifestKeyBytes, error));
     CHECK(read_pipeline_manifest(file, kManifestKeyBytes + 8).state == SavedCacheState::Damaged);
 
@@ -311,14 +348,17 @@ void test_a_manifest_of_another_build_or_damaged_is_dropped() {
     CHECK(read_pipeline_manifest(file, kManifestKeyBytes).state == SavedCacheState::Damaged);
 
     ManifestEntry short_key = manifest_entry(4);
+
     short_key.key.pop_back();
     const std::vector<ManifestEntry> wrong = {short_key};
+
     CHECK(!write_pipeline_manifest(file, wrong, kManifestKeyBytes, error));
     fs::remove_all(folder);
 }
 
 // Runs the tests in the order they are written; false when one threw.
 bool run_tests(const char* program) {
+    // A throw from a test is reported and fails the run.
     try {
         test_a_save_reads_back_whole();
         test_a_damaged_file_is_dropped_and_replaced();
@@ -335,7 +375,9 @@ bool run_tests(const char* program) {
 
 }  // namespace
 
+// Runs as one writer process when called with --write, else runs every test.
 int main(int argc, char** argv) {
+    // The program's name, --write, the file and the writer's number.
     constexpr int kWriterArguments = 4;
 
     // One writer process of test_writer_processes_leave_one_whole_save.

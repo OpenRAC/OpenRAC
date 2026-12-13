@@ -22,9 +22,15 @@ struct NothingToBake : std::runtime_error {
 // Exit code of a level with nothing to bake.
 inline constexpr int kNothingToBake = 3;
 
+// Loads the render export and the bake-only scenery selections. Throws on invalid inputs.
+scene::LevelData load_bake_scene_level(
+    const std::filesystem::path& directory, const std::filesystem::path& overrides = {}
+);
+
 // A level's bake scene and what went into it.
 struct BakeSceneExport {
     BakeScene scene;  // The bake scene.
+    std::optional<Float3> gravity_centre;
     // Bounds of the receivers.
     Float3 bounds_min{}, bounds_max{};
     std::array<std::size_t, 4> instances{};      // terrain, ties, shrubs, selected static mobys

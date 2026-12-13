@@ -26,7 +26,9 @@ using namespace openrac::gl;
 
 namespace {
 
+// The side of the square frame drawn into, in pixels.
 constexpr int kSize = 16;
+// The mod material values the vertex hands mesh.frag: none, and platinum.
 constexpr int kMaterialNone = 0;
 constexpr int kMaterialPlatinum = 2;
 // The coin texture's grey (level textures moby_0022 and its kind: 87..118 of 255).
@@ -64,16 +66,24 @@ void main(){
  v_script_emission=vec3(0);v_probe_ambient=vec3(0);v_emission_colour=vec3(0);v_fog_w=vec2(0,1);
 })";
 
+// A pixel read back, each channel from 0 to 1.
 struct Colour {
+    // The red, green and blue channels.
     float r = 0, g = 0, b = 0;
 
-    float luminance() const { return 0.299f * r + 0.587f * g + 0.114f * b; }
+    // Returns the Rec. 601 luminance of the colour.
+    [[nodiscard]] float luminance() const { return 0.299f * r + 0.587f * g + 0.114f * b; }
 };
 
+// The production mesh.frag, the coin's grey texture and a small frame to draw into.
+//
+// Owns its GL objects; not copied or moved. Needs a current GL context.
 class Fixture {
 public:
+    // Makes an empty fixture; create() builds it.
     Fixture() = default;
 
+    // Deletes the vertex array; the other members free their own objects.
     ~Fixture() { glDeleteVertexArrays(1, &m_vao); }
 
     Fixture(const Fixture&) = delete;
@@ -81,12 +91,14 @@ public:
     Fixture(Fixture&&) = delete;
     Fixture& operator=(Fixture&&) = delete;
 
+    // Returns why create() failed.
     const std::string& error() const { return m_error; }
 
     // Builds the production mesh.frag and a uniform grey texture.
     bool create() {
         const std::string fragment = lighting::probe_mesh_fragment(scene::shaders::mesh_frag);
 
+        // A shader that does not build leaves its log in m_error.
         if (!m_shader.build("platinum mesh", kVertex, fragment, m_error)) {
             return false;
         }
@@ -98,6 +110,7 @@ public:
         glDisable(GL_CULL_FACE);
         renderer::Rgba8Image image(8, 8);
 
+        // Every texel the coin's grey, fully opaque.
         for (std::size_t i = 0; i < image.pixels.size(); i += 4) {
             image.pixels[i] = image.pixels[i + 1] = image.pixels[i + 2] = kGrey;
             image.pixels[i + 3] = 255;
@@ -106,6 +119,7 @@ public:
         m_source =
             m_pool.add(std::move(image), renderer::AlphaScale::Full, "coin grey", false, true);
         m_texture = m_pool.gl_texture(m_source);
+
         return m_frame.create(kSize, kSize, m_error);
     }
 
@@ -131,15 +145,22 @@ public:
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
         const auto out = m_frame.read_rgba();
         const std::size_t at = (std::size_t{kSize / 2} * kSize + kSize / 2) * 4;
+
         return {out[at] / 255.0f, out[at + 1] / 255.0f, out[at + 2] / 255.0f};
     }
 
 private:
+    // The production mesh.frag with the test's vertex shader.
     renderer::Shader m_shader;
+    // The pool that holds the grey texture.
     renderer::TexturePool m_pool;
+    // The frame drawn into and read back.
     renderer::FrameBuffer m_frame;
+    // The pool's handle for the grey texture.
     renderer::TextureHandle m_source = 0;
+    // The empty vertex array for the full-screen triangle, and the grey's GL texture.
     unsigned m_vao = 0, m_texture = 0;
+    // Why create() failed.
     std::string m_error;
 };
 
@@ -147,6 +168,7 @@ private:
 bool gold(const Colour& c) {
     const float t = kGrey / 255.0f;
     const float step = 1.5f / 255.0f;
+
     return std::fabs(c.r - t * kGold[0]) <= step && std::fabs(c.g - t * kGold[1]) <= step
            && std::fabs(c.b - t * kGold[2]) <= step;
 }
@@ -157,16 +179,19 @@ bool cool_white(const Colour& c) {
     return c.b > c.r && c.g >= c.r && c.g <= c.b && c.r >= 0.7f * c.b;
 }
 
+// Prints `c` under `name`, so a failing run shows the colours it drew.
 void print(const char* name, const Colour& c) {
     std::printf("%-18s %.3f %.3f %.3f (luminance %.3f)\n", name, c.r, c.g, c.b, c.luminance());
 }
 
 }  // namespace
 
+// Draws gold and platinum, surface and glow, and checks the colours; skips with no GL context.
 int main() {
     test::GlContext context;
     std::string error;
 
+    // A machine with no OpenGL skips the test.
     if (!context.open(error, 320, 240)) {
         std::puts(error.c_str());
         return test::kSkip;
@@ -174,6 +199,7 @@ int main() {
 
     Fixture fixture;
 
+    // The production shader must build; a failure is a test failure.
     if (!fixture.create()) {
         std::puts(fixture.error().c_str());
         return 1;
@@ -183,6 +209,7 @@ int main() {
     const Colour platinum = fixture.draw(kMaterialPlatinum, 0);
     const Colour glow = fixture.draw(kMaterialNone, 1);
     const Colour platinum_glow = fixture.draw(kMaterialPlatinum, 1);
+
     print("gold", surface);
     print("platinum", platinum);
     print("gold glow", glow);
@@ -199,5 +226,6 @@ int main() {
     CHECK(cool_white(platinum_glow));
     CHECK(platinum_glow.luminance() >= glow.luminance());
     CHECK(platinum_glow.luminance() <= 1.5f * glow.luminance());
+
     return test::result();
 }

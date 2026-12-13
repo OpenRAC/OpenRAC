@@ -49,7 +49,7 @@ bool probe_region_in_frustum(const ProbeGrid& grid, const std::array<float, 16>&
     // Reject only if the entire box is outside a plane, never by its centre.
     for (unsigned axis = 0; axis < 3; ++axis) {
         // Test both planes of the axis.
-        for (float sign : {-1.0f, 1.0f}) {
+        for (const float sign : {-1.0f, 1.0f}) {
             float maximum = clip[15] + sign * clip[12 + axis];
             Float3 normal{};
 
@@ -77,24 +77,31 @@ bool probe_region_in_frustum(const ProbeGrid& grid, const std::array<float, 16>&
     return true;
 }
 
-void ProbeRegionSelector::update(
+namespace {
+// A region in range, with its rank and the weight it fades towards.
+struct Candidate {
+    std::tuple<bool, float, int> rank;  // Offscreen, distance less hysteresis, region index.
+    float target;                       // Weight to fade towards.
+};
+
+// The best regions in range, best first.
+struct Candidates {
+    std::array<Candidate, kDenseProbeSlots> best{};  // The regions kept.
+    std::size_t count = 0;                           // How many of `best` are set.
+
+    // Returns the regions kept.
+    [[nodiscard]] std::span<const Candidate> kept() const { return std::span(best).first(count); }
+};
+
+// Returns the best regions in range of `camera`, in the same order as a full sort.
+Candidates rank_regions(
+    const ProbeRegionSelector& selector,
     std::span<const ProbeGrid> regions,
     Float3 camera,
-    float seconds,
     const std::array<float, 16>* world_to_clip
 ) {
-    // The fade settings must be in range.
-    if (!(full_distance >= 0 && fade_distance > full_distance && fade_seconds > 0 && hysteresis >= 0
-          && std::isfinite(seconds) && seconds >= 0)) {
-        throw std::runtime_error("invalid probe region fade settings");
-    }
-
-    struct Candidate {
-        std::tuple<bool, float, int> rank;
-        float target;
-    };
-
-    std::array<Candidate, kDenseProbeSlots> candidates{};
+    Candidates result;
+    auto& candidates = result.best;
     auto end = candidates.begin();
 
     // Rank each region in range.
@@ -102,19 +109,23 @@ void ProbeRegionSelector::update(
         const float distance = probe_region_distance(regions[i], camera);
 
         // Regions past the fade are skipped.
-        if (distance >= fade_distance) {
+        if (distance >= selector.fade_distance) {
             continue;
         }
 
-        const float t =
-            std::clamp((fade_distance - distance) / (fade_distance - full_distance), 0.0f, 1.0f);
-        const bool resident = std::any_of(slots.begin(), slots.end(), [&](const auto& s) {
-            return s.region == static_cast<int>(i);
-        });
+        const float t = std::clamp(
+            (selector.fade_distance - distance) / (selector.fade_distance - selector.full_distance),
+            0.0f,
+            1.0f
+        );
+        const bool resident =
+            std::any_of(selector.slots.begin(), selector.slots.end(), [&](const auto& s) {
+                return s.region == static_cast<int>(i);
+            });
         const bool offscreen =
             world_to_clip && !probe_region_in_frustum(regions[i], *world_to_clip);
         const Candidate candidate{
-            {offscreen, distance - (resident ? hysteresis : 0), static_cast<int>(i)},
+            {offscreen, distance - (resident ? selector.hysteresis : 0), static_cast<int>(i)},
             t * t * (3 - 2 * t)
         };
         // Keep only the best three regions in the same order as the full sort.
@@ -138,70 +149,110 @@ void ProbeRegionSelector::update(
         *position = candidate;
     }
 
-    const float step = std::min(seconds / fade_seconds, 1.0f);
+    result.count = static_cast<std::size_t>(end - candidates.begin());
+
+    return result;
+}
+
+// Fades each held slot towards its region's target by `step`, freeing faded unwanted slots.
+void fade_slots(ProbeRegionSelector& selector, const Candidates& candidates, float step) {
+    const auto kept = candidates.kept();
 
     // Fade each slot.
-    for (auto& slot : slots) {
+    for (auto& slot : selector.slots) {
         // Empty slots are skipped.
         if (slot.region < 0) {
             continue;
         }
 
-        const auto wanted = std::find_if(candidates.begin(), end, [&](const Candidate& candidate) {
-            return std::get<2>(candidate.rank) == slot.region;
+        const auto wanted = std::find_if(kept.begin(), kept.end(), [&](const Candidate& c) {
+            return std::get<2>(c.rank) == slot.region;
         });
-        const float target = wanted == end ? 0 : wanted->target;
+        const float target = wanted == kept.end() ? 0 : wanted->target;
 
         slot.weight += std::clamp(target - slot.weight, -step, step);
 
         // A faded unwanted slot is freed.
-        if (slot.weight <= 0 && wanted == end) {
+        if (slot.weight <= 0 && wanted == kept.end()) {
             slot = {};
         }
     }
+}
 
+// Puts each wanted region not yet held into a free slot, at most `step` in.
+void fill_slots(ProbeRegionSelector& selector, const Candidates& candidates, float step) {
     // Add each wanted region.
-    for (const auto& candidate : std::span(candidates.begin(), end)) {
+    for (const auto& candidate : candidates.kept()) {
         const int id = std::get<2>(candidate.rank);
 
         // Regions already in a slot are skipped.
-        if (std::any_of(slots.begin(), slots.end(), [&](const auto& s) {
+        if (std::any_of(selector.slots.begin(), selector.slots.end(), [&](const auto& s) {
                 return s.region == id;
             })) {
             continue;
         }
 
         const auto empty =
-            std::find_if(slots.begin(), slots.end(), [](const auto& s) { return s.region < 0; });
+            std::find_if(selector.slots.begin(), selector.slots.end(), [](const auto& s) {
+                return s.region < 0;
+            });
 
         // Use a free slot.
-        if (empty != slots.end()) {
+        if (empty != selector.slots.end()) {
             *empty = {id, std::min(candidate.target, step)};
         }
     }
 }
+}  // namespace
 
-std::optional<ProbeSample> sample_probe_regions(
-    const ProbeVolume& coarse,
-    std::span<const WeightedProbeRegion> regions,
-    Float3 p,
-    Float3 n,
-    ProbeReceiverBias bias,
-    ProbeRegionSupport* support
+void ProbeRegionSelector::update(
+    std::span<const ProbeGrid> regions,
+    Float3 camera,
+    float seconds,
+    const std::array<float, 16>* world_to_clip
 ) {
-    // Reset the support.
-    if (support) {
-        *support = {};
+    // The fade settings must be in range.
+    if (!(full_distance >= 0 && fade_distance > full_distance && fade_seconds > 0 && hysteresis >= 0
+          && std::isfinite(seconds) && seconds >= 0)) {
+        throw std::runtime_error("invalid probe region fade settings");
     }
 
-    // Active regions are capped.
-    if (regions.size() > kDenseProbeSlots) {
-        throw std::runtime_error("too many active probe regions");
-    }
+    const auto candidates = rank_regions(*this, regions, camera, world_to_clip);
+    const float step = std::min(seconds / fade_seconds, 1.0f);
 
-    auto base = sample_probes(coarse, p, n, bias.normal, bias.view);
-    ProbeSample local{};
-    float total = 0;
+    fade_slots(*this, candidates, step);
+    fill_slots(*this, candidates, step);
+}
+
+namespace {
+// The dense regions' weighted samples at a receiver, summed.
+struct DenseSum {
+    ProbeSample local{};  // Weighted sum of the samples.
+    float total = 0;      // Sum of the weights.
+
+    // Returns the sum divided by the total weight.
+    [[nodiscard]] ProbeSample normalised() const {
+        ProbeSample result = local;
+
+        // Normalise each channel.
+        for (auto& e : result.irradiance) {
+            e /= total;
+        }
+
+        result.weight /= total;
+        result.confidence /= total;
+        result.coverage /= total;
+
+        return result;
+    }
+};
+
+// Sums the samples of the dense regions with weight, each weighted by its fade, its boundary and
+// its support.
+DenseSum sum_regions(
+    std::span<const WeightedProbeRegion> regions, Float3 p, Float3 n, ProbeReceiverBias bias
+) {
+    DenseSum sum;
 
     // Blend each region.
     for (const auto& region : regions) {
@@ -224,17 +275,43 @@ std::optional<ProbeSample> sample_probe_regions(
 
         // Weigh each channel.
         for (unsigned a = 0; a < 3; ++a) {
-            local.irradiance[a] += sample->irradiance[a] * w;
+            sum.local.irradiance[a] += sample->irradiance[a] * w;
         }
 
-        local.weight += sample->weight * w;
-        local.confidence += sample->confidence * w;
-        local.coverage += sample->coverage * w;
-        total += w;
+        sum.local.weight += sample->weight * w;
+        sum.local.confidence += sample->confidence * w;
+        sum.local.coverage += sample->coverage * w;
+        sum.total += w;
     }
 
+    return sum;
+}
+}  // namespace
+
+// NOLINTNEXTLINE(readability-function-size): six inputs, a public API the viewer and tests call
+std::optional<ProbeSample> sample_probe_regions(
+    const ProbeVolume& coarse,
+    std::span<const WeightedProbeRegion> regions,
+    Float3 p,
+    Float3 n,
+    ProbeReceiverBias bias,
+    ProbeRegionSupport* support
+) {
+    // Reset the support.
+    if (support) {
+        *support = {};
+    }
+
+    // Active regions are capped.
+    if (regions.size() > kDenseProbeSlots) {
+        throw std::runtime_error("too many active probe regions");
+    }
+
+    auto base = sample_probes(coarse, p, n, bias.normal, bias.view);
+    const auto dense = sum_regions(regions, p, n, bias);
+
     // Without dense weight, the base sample.
-    if (total <= 0) {
+    if (dense.total <= 0) {
         // Report sparse support.
         if (support) {
             support->sparse = base ? 1.0f : 0.0f;
@@ -243,14 +320,7 @@ std::optional<ProbeSample> sample_probe_regions(
         return base;
     }
 
-    // Normalise each channel.
-    for (auto& e : local.irradiance) {
-        e /= total;
-    }
-
-    local.weight /= total;
-    local.confidence /= total;
-    local.coverage /= total;
+    const auto local = dense.normalised();
 
     // Without the base, the dense sample.
     if (!base) {
@@ -262,7 +332,7 @@ std::optional<ProbeSample> sample_probe_regions(
         return local;
     }
 
-    const float blend = std::min(total, 1.0f);
+    const float blend = std::min(dense.total, 1.0f);
 
     // Report both.
     if (support) {

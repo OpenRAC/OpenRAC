@@ -35,12 +35,12 @@ struct ProbeFrame {
     Float2 pitch{1, 0};  // Cosine/sine of local X elevation.
     Float2 roll{1, 0};   // Cosine/sine of rotation around local X.
     // Returns `world` turned into the frame.
-    Float3 to_local(Float3 world) const;
+    [[nodiscard]] Float3 to_local(Float3 world) const;
     // Returns `local` turned back into world space.
-    Float3 to_world(Float3 local) const;
+    [[nodiscard]] Float3 to_world(Float3 local) const;
     // Returns true when the frame's cosines and sines are finite and unit length.
-    bool valid() const;
-    std::array<float, 4> quaternion() const;  // XYZ vector, W scalar; GPU layout.
+    [[nodiscard]] bool valid() const;
+    [[nodiscard]] std::array<float, 4> quaternion() const;  // XYZ vector, W scalar; GPU layout.
 };
 
 // Deterministic minimum-volume box search, retaining world alignment when equally good.
@@ -69,9 +69,9 @@ struct ProbeGrid {
     std::uint64_t settings_hash = 0;        // Hash of the bake settings.
 
     // Returns the number of probes.
-    std::size_t probe_count() const;
+    [[nodiscard]] std::size_t probe_count() const;
     // Returns the texels of one probe's map, gutters included.
-    std::size_t texels_per_probe() const;
+    [[nodiscard]] std::size_t texels_per_probe() const;
     // Throws when the grid does not hold together.
     void validate() const;
 };
@@ -110,18 +110,18 @@ struct ProbeVolume {
     // need not recompute it per read; empty otherwise. Never stored.
     std::vector<Float3> encoded_irradiance;
     // Returns the bounded byte sizes of colour, depth, relocation, spread and ranges.
-    std::array<std::size_t, 5> plane_sizes() const;
+    [[nodiscard]] std::array<std::size_t, 5> plane_sizes() const;
     // Returns the atlas rows the probes need.
-    std::size_t atlas_rows() const;
+    [[nodiscard]] std::size_t atlas_rows() const;
     // Returns the probes the atlas rows can hold.
-    std::size_t atlas_capacity() const;
+    [[nodiscard]] std::size_t atlas_capacity() const;
     // Returns stored plane `plane` of `gpu_bytes`.
-    std::span<const std::uint8_t> gpu_plane(unsigned plane) const;
+    [[nodiscard]] std::span<const std::uint8_t> gpu_plane(unsigned plane) const;
 
     // Returns a volume for `grid` with every map allocated.
     static ProbeVolume allocate(const ProbeGrid& grid);
     // Returns the world position of `probe`, its offset included.
-    Float3 position(std::size_t probe) const;
+    [[nodiscard]] Float3 position(std::size_t probe) const;
     // Throws when the volume does not hold together.
     void validate() const;
 };

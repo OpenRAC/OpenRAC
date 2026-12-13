@@ -379,9 +379,8 @@ remote goes through the `Fetch` trait, which the tests answer from memory.
 
 ### 9. Release and CI
 
-CI runs the launcher's checks (the `launcher` job in
-`.github/workflows/checks.yml`). Building installers in CI, and where they are
-published, waits on package 7.
+CI runs the launcher's checks (`.crow/launcher-linux.yaml` and
+`.crow/launcher-windows.yaml`) and builds its installers (`.crow/dev-build-*.yaml`).
 
 ## Open decisions
 

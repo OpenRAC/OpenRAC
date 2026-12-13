@@ -49,8 +49,9 @@ typedef struct openrac_script_link {
 } openrac_script_link;
 
 /* Calls `original` (of the hook point's signature) with args, putting its result in *result. */
-typedef void (*openrac_script_call_fn)(void* original, const openrac_script_value* args,
-                                       openrac_script_value* result);
+typedef void (*openrac_script_call_fn)(
+    void* original, const openrac_script_value* args, openrac_script_value* result
+);
 
 typedef struct openrac_script_point {
     const char* name;      /* the hook point's, as hostgen's hooks.c and the SDK name it */
@@ -59,9 +60,9 @@ typedef struct openrac_script_point {
     const uint8_t* arg_kinds; /* OPENRAC_SV_* of each argument */
     const char* const* arg_names;
     uint8_t result_kind;
-    openrac_script_link* links;   /* OPENRAC_SCRIPT_LINKS of them */
-    void* const* thunks;          /* the C function of each link */
-    openrac_script_call_fn call;  /* calls a function of this signature */
+    openrac_script_link* links;  /* OPENRAC_SCRIPT_LINKS of them */
+    void* const* thunks;         /* the C function of each link */
+    openrac_script_call_fn call; /* calls a function of this signature */
 } openrac_script_point;
 
 /* A piece of game state exposed by name: at `address` on disc `discs[k]` (0: not on that disc). */
@@ -126,8 +127,12 @@ const openrac_script_binding* openrac_game_script_binding(void);
 /* The runtime's side, called by every link's function: 1 when a script handled the call (and put
  * the result in *result), 0 when the link's original is to be called as it is (no script there, or
  * its mod stopped). */
-int openrac_script_dispatch(const openrac_script_point* point, openrac_script_link* link,
-                            const openrac_script_value* args, openrac_script_value* result);
+int openrac_script_dispatch(
+    const openrac_script_point* point,
+    openrac_script_link* link,
+    const openrac_script_value* args,
+    openrac_script_value* result
+);
 
 #ifdef __cplusplus
 }

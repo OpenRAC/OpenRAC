@@ -25,7 +25,8 @@ bool similar_environment_capture_light(Float3 a, Float3 b, const EnvironmentBake
     const auto luminance = [](Float3 c) {
         return .2126f * c[0] + .7152f * c[1] + .0722f * c[2];
     };
-    const float ya = luminance(a), yb = luminance(b);
+    const float ya = luminance(a);
+    const float yb = luminance(b);
 
     // The small absolute allowance avoids unstable ratios near black, not bright/dark room joins.
     if (std::max(ya, yb) > options.merge_brightness_ratio * std::min(ya, yb) + .02f) {

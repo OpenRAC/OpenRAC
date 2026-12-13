@@ -48,7 +48,7 @@ void write_reference(const ProbeFileOutput& file) {
 std::optional<ProbeVolume> verify_output(
     const ProbeFileOutput& file, const ProbeOutputContext& context, std::ostream& diagnostics
 ) {
-    RuntimeProbeRounding rounding;
+    const RuntimeProbeRounding rounding;
     auto checked = verify_probe_file(file.path, file.grid, file.bytes);
 
     // Invalid readback cannot participate in coverage or publication.
