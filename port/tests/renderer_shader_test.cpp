@@ -472,10 +472,11 @@ void test_fp16_capability() {
     openrac::vkgl::NativeDevice device;
 
     CHECK(openrac::vkgl::native_device(device));
-    VkPhysicalDeviceVulkan12Features features{
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES
-    };
-    VkPhysicalDeviceFeatures2 available{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+    VkPhysicalDeviceVulkan12Features features{};
+    VkPhysicalDeviceFeatures2 available{};
+
+    features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+    available.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
 
     available.pNext = &features;
     vkGetPhysicalDeviceFeatures2(device.physical, &available);

@@ -86,6 +86,7 @@ void test_gravity_orbit() {
     renderer::FrameInput input;
     const renderer::Vec3 centre{7, -1, 3};
     const auto game = camera();
+
     frame.settings.enabled = true;
     frame.seconds = .1f;
     const auto draw = [&] {
@@ -122,6 +123,7 @@ void test_gravity_orbit() {
     CHECK(input.camera.position[0] > game.position[0]);
     CHECK(std::abs(renderer::dot(renderer::normalize(radial()), forward())) < 1e-4f);
     const auto& view = input.camera.view;
+
     CHECK(renderer::dot(renderer::normalize(radial()), {view[1], view[5], view[9]}) > .999f);
 
     frame.controls = {};
@@ -131,6 +133,7 @@ void test_gravity_orbit() {
     frame.controls = {};
     frame.controls.look_y = -100;
     const auto eye = input.camera.position;
+
     draw();
     CHECK(input.camera.position == eye);
     CHECK(renderer::dot(renderer::normalize(radial()), forward()) > .29f);
@@ -141,6 +144,7 @@ void test_gravity_orbit() {
     draw();
     CHECK(std::abs(radius() - 12) < 1e-4f);
     const auto look = forward();
+
     frame.controls = {};
     frame.settings.follow_local_gravity = false;
     draw();
@@ -668,7 +672,7 @@ void check_glide_stays_finite(const renderer::Mat4& from, const renderer::Mat4& 
         renderer::Mat4 view = target;
         renderer::Vec3 position{1, 2, 3};
 
-        glide.step(view, position, {.elapsed = .1f * static_cast<float>(i + 1)});
+        glide.step(view, position, {.elapsed = .1f * static_cast<float>(i + 1), .pivot = {}});
         CHECK(finite(view));
         CHECK(std::isfinite(position[0]) && std::isfinite(position[1]));
     }
@@ -866,7 +870,16 @@ void test_photo_orbit() {
 
     frame.settings.enabled = true;
     frame.settings.speed = 10;
-    frame.photo = frontend::PhotoView{.orbit = true, .pivot = {10, 9, 3}, .limit = 6, .serial = 1};
+    frame.photo = frontend::PhotoView{
+        .orbit = true,
+        .pivot = {10, 9, 3},
+        .limit = 6,
+        .go_to = {},
+        .shot = {},
+        .pose = {},
+        .hidden_mobys = {},
+        .serial = 1
+    };
     input.camera = game;
     tools.apply(input, frame, 1);
     CHECK(distance(input.camera.position, game.position) < 1e-4f);
@@ -924,7 +937,16 @@ void test_photo_free_flight_limit() {
 
     frame.settings.enabled = true;
     frame.settings.speed = 25;
-    frame.photo = frontend::PhotoView{.orbit = false, .pivot = {10, 9, 3}, .limit = 6, .serial = 1};
+    frame.photo = frontend::PhotoView{
+        .orbit = false,
+        .pivot = {10, 9, 3},
+        .limit = 6,
+        .go_to = {},
+        .shot = {},
+        .pose = {},
+        .hidden_mobys = {},
+        .serial = 1
+    };
     frame.controls.back = true;
     frame.seconds = .1f;
 

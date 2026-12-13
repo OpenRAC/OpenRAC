@@ -2429,14 +2429,14 @@ void draw_pictures(const openrac_overlay* o, float width, float height) {
 
     // The pictures' heights add up so the stack can be centred.
     for (const auto& pic : g_pictures) {
-        total += pic->height * pic->pixel;
+        total += static_cast<float>(pic->height) * pic->pixel;
     }
 
     float y = height * 0.80f - total / 2;
 
     // Each picture is drawn under the one before.
     for (const auto& pic : g_pictures) {
-        const float x = (width - pic->width * pic->pixel) / 2;
+        const float x = (width - static_cast<float>(pic->width) * pic->pixel) / 2;
 
         // A dark shadow one pixel down and right, then the light text over it.
         for (const std::uint32_t colour : {0x000000C0u, 0xF0F0F0FFu}) {
@@ -2455,7 +2455,7 @@ void draw_pictures(const openrac_overlay* o, float width, float height) {
             }
         }
 
-        y += pic->height * pic->pixel;
+        y += static_cast<float>(pic->height) * pic->pixel;
     }
 }
 

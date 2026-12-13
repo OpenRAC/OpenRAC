@@ -1222,6 +1222,8 @@ uint32_t openrac_sound_command(uint32_t command, const void* data, uint32_t size
     }
 }
 
+}  // extern "C"
+
 namespace {
 
 // A track's read, at once or on a thread of its own.
@@ -1285,6 +1287,8 @@ std::shared_ptr<Track> new_track(std::uint32_t sector) {
 }
 
 }  // namespace
+
+extern "C" {
 
 uint32_t openrac_stream_play_stereo(
     uint32_t sector,

@@ -60,6 +60,7 @@ MULTIPLAYER = 39  # the multiplayer menus and maps: another executable's levels
 
 
 def catalogue(path: Path) -> tuple[list[tuple[str, int, list[tuple[int, int]]]], dict[str, str]]:
+    """The catalogue's functions (name, size, places) and each function's kind."""
     table, kinds = [], {}
     for line in path.read_text().splitlines():
         cols = line.split("\t")
@@ -73,6 +74,7 @@ def catalogue(path: Path) -> tuple[list[tuple[str, int, list[tuple[int, int]]]],
 
 def rows(source: Path, split: Path | None = None, version: str | None = None
          ) -> list[tuple[str, str, int, int, int, int, tuple[int, ...]]]:
+    """The call_copies.tsv rows: each call that differs between the copies of a folded function."""
     # version: another release's catalogue and level programs (NTSC-U: config/us, baserom/us).
     config, baserom = (source / "config" / version, source / "baserom" / version) if version else \
         (source / "config", source / "baserom")
@@ -184,6 +186,7 @@ def write(source: Path, out: Path, split: Path | None = None, version: str | Non
 
 
 def main() -> int:
+    """Write call_copies.tsv to --out (and data_copies.tsv to --data)."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--source", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)

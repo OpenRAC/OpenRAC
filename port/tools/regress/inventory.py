@@ -115,6 +115,7 @@ def surfaces(glb: Path) -> dict[int, list[list[float]]]:
 
 
 def class_names(path: Path = CLASS_NAMES) -> dict[int, str]:
+    """The moby class names of the names file, by class number."""
     names = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         if line and not line.startswith("#"):
@@ -125,6 +126,7 @@ def class_names(path: Path = CLASS_NAMES) -> dict[int, str]:
 
 
 def position(placement: dict) -> list[float]:
+    """A placement's position, from its matrix, rounded to two places."""
     m = placement["matrix"]
     return [round(m[12], 2), round(m[13], 2), round(m[14], 2)]
 
@@ -143,6 +145,7 @@ def spread(points: list[list[float]], count: int = 3) -> list[list[float]]:
 
 
 def level_inventory(level_dir: Path, names: dict[int, str]) -> dict:
+    """One extracted level's moby classes (count, model, places) and its other counts."""
     data = json.loads((level_dir / "placements.json").read_text(encoding="utf-8"))
     mobys: dict[int, list] = {}
     for m in data.get("mobys", []):
@@ -176,6 +179,7 @@ def level_names(game: str) -> dict[str, str]:
 
 
 def build(levels_dir: Path, game: str = "rac1") -> dict:
+    """The inventory of every extracted level in LEVELS_DIR, with the game's items."""
     # The class names are Ratchet & Clank's; other games' classes go by number.
     names = class_names() if game == "rac1" else {}
     data = json.loads(GAMES[game][0].read_text(encoding="utf-8"))
@@ -246,6 +250,7 @@ def opens_menu(place: list[float], menus: list[tuple[float, float, float]]) -> b
 
 
 def route_of(number: str, level: dict, camera: bool = True, menus: list | None = None) -> dict:
+    """A route that views each moby class of LEVEL at each distance."""
     steps, views = [], []
     at = 60
     # sorted() keeps the order of the rest.
@@ -265,6 +270,7 @@ def route_of(number: str, level: dict, camera: bool = True, menus: list | None =
 
 
 def routes(inventory: dict, levels: list[int] | None) -> dict:
+    """The inventory routes of each level (optionally only LEVELS), by route key."""
     game = inventory.get("game", "rac1")
     path, route_set = GAMES[game]
     camera = game == "rac1"
@@ -300,6 +306,8 @@ def judged(shot: dict) -> bool:
 
 
 def verdict(shot: dict) -> bool:
+    """Whether a shot passes: True when it cannot be judged, else enough overlap and few colours
+    off."""
     if not judged(shot):
         return True
     both = max(1, shot.get("both", 0))
@@ -349,6 +357,7 @@ def report(inventory: dict, runs: list[Path], route_file: dict) -> list[dict]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run the build, routes or report command and return the exit code."""
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("build")

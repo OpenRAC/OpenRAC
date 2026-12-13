@@ -206,10 +206,10 @@ static void mark_drawn_mobys(const Copy* c, gaddr first, int count) {
     memcpy(block, G(at_copy(c, c->camera_rows - 0x160u)), sizeof(block));
 
     /* The view block's columns give the depth, side and height rows the test projects onto. */
-    for (int c = 0; c < 3; ++c) {
-        rows[c] = block[c * 4 + 2];
-        rows[4 + c] = -block[c * 4 + 0];
-        rows[8 + c] = -block[c * 4 + 1];
+    for (int col = 0; col < 3; ++col) {
+        rows[col] = block[col * 4 + 2];
+        rows[4 + col] = -block[col * 4 + 0];
+        rows[8 + col] = -block[col * 4 + 1];
     }
 
     const gaddr view_context = at_copy(c, c->view_context);

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """
 The part of a game built from the player's disc (asmext.py), where there is no Clang to read the
 decompilation: the functions still in assembly, translated from the disc's own programs, for a
@@ -38,6 +40,7 @@ FUNCTIONS_PER_FILE = 2000
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Translate the disc's assembly functions for the part and write it under --out."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--program", type=Path, required=True, help="hostgen --program-out's pickle")
     ap.add_argument("--game", type=Path, required=True, help="the game's hostgen.json (its \"asm\" and \"interface\")")

@@ -1446,7 +1446,7 @@ void reset_screen() {
 
         // A card each mod put up is taken down with the mods.
         for (const std::string& id : g_cards_up) {
-            g_card_changes.push_back(ModCard{.id = id});
+            g_card_changes.push_back(ModCard{.id = id, .title = {}, .text = {}});
         }
 
         g_cards_up.clear();

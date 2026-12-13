@@ -30,6 +30,7 @@ DEFINITION = re.compile(r"^[A-Za-z_][\w \*]*?\b(\w+)\([^;]*\)\s*$|^[A-Za-z_][\w 
 
 
 def stubs(gen: Path) -> set[str]:
+    """The names stubs.c gives an empty body."""
     path = gen / "stubs.c"
     return set(STUB.findall(path.read_text(errors="replace"))) if path.is_file() else set()
 
@@ -59,6 +60,7 @@ def calls(gen: Path, names: set[str]) -> dict[tuple[str, str], str]:
 
 
 def read_allow(path: Path | None) -> dict[tuple[str, str], str]:
+    """The allowed calls: the reason by (name, caller)."""
     out: dict[tuple[str, str], str] = {}
     if path is None or not path.is_file():
         return out
@@ -73,6 +75,8 @@ def read_allow(path: Path | None) -> dict[tuple[str, str], str]:
 
 
 def main() -> int:
+    """Print the calls to functions with no C not allowed, and stale allow rows; 1 on either, 77 when
+    not generated."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--gen", type=Path, required=True, help="hostgen's output folder")
     ap.add_argument("--allow", type=Path, help="calls known and allowed: name, caller, why")

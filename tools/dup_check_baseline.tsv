@@ -1445,7 +1445,6 @@ port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	0c5621de82e1a59766
 port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	56d48e326ee1615f39cc1bd9
 port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	7db56997c6e240dc6482e543
 port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	cae4fa0b39d4d3c3c623fc38
-port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	da6838ca233081580e19c3e2
 port/game/rac2/host/render.c	port/game/rac4-ntsc/host/render.c	37d3ff3a0415999530a00fd6	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
 port/game/rac2/host/render.c	port/game/rac4-ntsc/host/render.c	9fda7c11b7856be0c6a5a94e	each game's host C serves its own game's routine the same way; one shared copy is P3-02's
 port/game/rac2/host/render.c	port/game/rac4-ntsc/host/render.c	b6e7c7dec369c2117d9bfa3d	each game's host C serves its own game's routine the same way; one shared copy is P3-02's

@@ -260,7 +260,7 @@ void check_cascade_hull(
 
     const float radius =
         1 / std::sqrt(matrix[0] * matrix[0] + matrix[4] * matrix[4] + matrix[8] * matrix[8]);
-    const float texel = 2 * radius / scene::kSunResolutions[i];
+    const float texel = 2 * radius / static_cast<float>(scene::kSunResolutions[i]);
     const float previous = i ? cascades.ends[i - 1] : cascades.near_distance;
 
     const float start =
@@ -393,7 +393,7 @@ void main() {
 
     // The two texels' depths blend into a ramp across the 64 pixels, rising pixel after pixel.
     for (unsigned i = 0; i < 64; ++i) {
-        const float expected = (i + .5f) / 64;
+        const float expected = (static_cast<float>(i) + .5f) / 64;
 
         CHECK(std::abs(rgba[std::size_t{i} * 4] / 255.f - expected) < .006f);
         CHECK(i == 0 || rgba[std::size_t{i} * 4] > rgba[(std::size_t{i} - 1) * 4]);
@@ -433,7 +433,7 @@ std::vector<float> receiver_depths() {
 
     // One texel at a time across the map.
     for (int i = 0; i < kMap; ++i) {
-        const float x = ((i + 0.5f) / kMap * 2.0f - 1.0f) * kRadius;
+        const float x = ((static_cast<float>(i) + 0.5f) / kMap * 2.0f - 1.0f) * kRadius;
 
         depths[std::size_t(i) * 4] = kRise * x / kRange + 0.5f;
         depths[std::size_t(i) * 4 + 3] = 1.0f;

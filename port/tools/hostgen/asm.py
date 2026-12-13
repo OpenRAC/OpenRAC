@@ -17,6 +17,8 @@ and labels start (glabel, alabel, jlabel, .Lxxxxxxxx:), and which immediates are
 halves of a symbol's address (%hi / %lo), which the translation relocates like
 hostgen's C does its globals. Jump tables written beside a function (dlabel
 jtbl_..., .word .Lxxxxxxxx) are read too.
+
+Not run on its own: asmc.py, retail.py, no_c.py, vu0asm.py and versionmap's xcheck.py import it.
 """
 
 from __future__ import annotations
@@ -68,6 +70,7 @@ def word_of(text: str) -> int:
 
 
 def parse_file(path: Path) -> list[Block]:
+    """The blocks of one assembly file: its functions and data, with labels and jump tables."""
     blocks: list[Block] = []
     cur: Block | None = None
     section = ".text"
@@ -215,6 +218,7 @@ def read_index(dirs: list[Path], overlay_of) -> Index:
 
 @dataclass
 class Insn:
+    """One decoded R5900 instruction: its operation, address, word and fields."""
     op: str          # the operation, by its R5900 name (dots for FPU formats: add.s)
     addr: int
     word: int

@@ -1301,7 +1301,7 @@ void test_blend_weights() {
 // so.
 void test_opaque_effects() {
     const std::array<EffectVertex, 3> vertices{
-        {{.rgba = 0x80808080}, {.rgba = 0x80808080}, {.rgba = 0x80808080}}
+        {{0, 0, 0, 0, 0, 0x80808080}, {0, 0, 0, 0, 0, 0x80808080}, {0, 0, 0, 0, 0, 0x80808080}}
     };
     EffectStrip strip;
 

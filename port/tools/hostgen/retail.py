@@ -25,6 +25,9 @@ What the assembly's text says beyond the words, this works out the way spimdisas
   with the words there that are addresses in the same function.
 
 Nothing is written or kept: the bytes are read when the port is built, and only C comes out.
+
+Not run on its own: hostgen's assembly stage and the tools that read the disc's programs
+(data_refs.py, jumptables.py, no_c.py, priority.py) import it.
 """
 from __future__ import annotations
 
@@ -50,6 +53,7 @@ LOADS_STORES = {"lb", "lbu", "lh", "lhu", "lw", "lwu", "ld", "lq", "lwl", "lwr",
 
 @dataclass
 class Part:
+    """One loaded part of a retail program: its name, address, bytes and whether it is code."""
     name: str
     base: int
     data: bytes
@@ -391,6 +395,7 @@ def packed_program(b: bytes) -> tuple[list[Part], int] | None:
 
 
 def packed_parts(payload: bytes, sections: dict) -> list[Part]:
+    """The parts of a packed executable's payload, from its section records."""
     recs = sections["sections"]
     layout = PACKED_LAYOUTS.get(len(recs))
     out = []
@@ -421,6 +426,7 @@ def level_dump_dir(dump: Path, level: int) -> Path | None:
 
 
 def read_dump(dump: Path) -> dict[int, list[Part]]:
+    """The parts of each level dump (level_NN/manifest.json), by level."""
     levels = {}
     for d in sorted(dump.iterdir()) if dump.is_dir() else ():
         man = d / "manifest.json"

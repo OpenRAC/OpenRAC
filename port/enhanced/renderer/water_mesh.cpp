@@ -137,8 +137,8 @@ void add_near_ocean(OceanSources& sources, float near_radius, float spacing) {
     for (int row = 0; row < kOceanSegments; ++row) {
         // Two triangles per cell.
         for (int column = 0; column < kOceanSegments; ++column) {
-            const float a = -near_radius + column * spacing;
-            const float b = -near_radius + row * spacing;
+            const float a = -near_radius + static_cast<float>(column) * spacing;
+            const float b = -near_radius + static_cast<float>(row) * spacing;
 
             sources.quad({a, b}, {a + spacing, b}, {a, b + spacing}, {a + spacing, b + spacing});
         }
@@ -153,8 +153,8 @@ void add_far_ocean(OceanSources& sources, float near_radius, float horizon) {
 
         // The far ocean is a ring of quads out to the horizon.
         for (int segment = 0; segment < kOceanSegments; ++segment) {
-            const float a = -1.f + 2.f * segment / kOceanSegments;
-            const float b = -1.f + 2.f * (segment + 1) / kOceanSegments;
+            const float a = -1.f + 2.f * static_cast<float>(segment) / kOceanSegments;
+            const float b = -1.f + 2.f * static_cast<float>(segment + 1) / kOceanSegments;
 
             sources.quad(
                 {inner * a, -inner}, {inner * b, -inner}, {outer * a, -outer}, {outer * b, -outer}

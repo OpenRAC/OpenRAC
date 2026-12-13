@@ -1,3 +1,9 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
+"""The assembly stage on the catalogue's signatures: what a catalogue entry gives a translated function.
+
+    python3 -m unittest discover -s port/tools/hostgen -p test_catalogue.py
+"""
 import contextlib
 import io
 import tempfile

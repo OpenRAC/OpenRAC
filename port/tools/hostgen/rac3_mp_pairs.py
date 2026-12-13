@@ -91,6 +91,8 @@ program.records = {}
 
 
 def mask(w: int) -> int:
+    """An instruction word with its address and immediate fields cleared, to compare code that
+    moved."""
     op = w >> 26
     if op in (2, 3):
         return w & 0xFC000000
@@ -100,6 +102,7 @@ def mask(w: int) -> int:
 
 
 class Pairer:
+    """Finds NTSC-U's address of PAL code by the masked instructions around it."""
     def __init__(self, pal, us):
         self.pal, self.us = pal, us
         self.masked = {va: [mask(x) for x in struct.unpack(f"<{len(b) // 4}I", b[:len(b) // 4 * 4])]
@@ -162,6 +165,7 @@ class Pairer:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Pair PAL's multiplayer functions and globals with NTSC-U's and write mp_pairs.json."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--source", type=Path, default=PORT.parent / "games/rac3/decomp")
     args = ap.parse_args(argv)

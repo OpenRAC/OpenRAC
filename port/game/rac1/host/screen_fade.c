@@ -25,8 +25,9 @@
 #include "rac1.h"
 #include "screen_cover.h"
 
-/* Returns nonzero when OPENRAC_UI_SKIP names `name`, so that routine keeps its packets. */
-static int skipped(const char* name) {
+/* Returns nonzero when OPENRAC_UI_SKIP names `name`, so that routine keeps its packets. Unused
+ * where every routine that asks is omitted. */
+static int __attribute__((unused)) skipped(const char* name) {
     const char* list = openrac_env_string("OPENRAC_UI_SKIP");
 
     return list != NULL && strstr(list, name) != NULL;

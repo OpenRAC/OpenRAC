@@ -100,9 +100,7 @@ endif()
 
 enable_testing()
 
-add_executable(rac1_hud_panels_test tests/rac1_hud_panels_test.c)
-target_include_directories(rac1_hud_panels_test PRIVATE tests/hud_panels_stub)
-add_test(NAME rac1_hud_panels COMMAND rac1_hud_panels_test)
+openrac_add_c_test(rac1_hud_panels INCLUDES tests/hud_panels_stub)
 
 # ---- common: the log, crash reports, JSON, PS2 float arithmetic, helpers; no dependencies ----
 # OpenRAC's version and the checkout's commit (common/build_info.h), written at every build and
@@ -400,17 +398,14 @@ openrac_add_test(button_labels LIBS openrac_mods)
 # When the mods' pages of the game's menus take the pad (mod_ui.h): only while the title stays.
 openrac_add_test(mod_ui_menus INCLUDES game/common)
 # The shared progress of rac1 (game/rac1/host/shared.c) on an array in place of game memory.
-add_executable(rac1_shared_test tests/rac1_shared_test.c)
-target_include_directories(rac1_shared_test PRIVATE tests/rac1_shared_stub)
-add_test(NAME rac1_shared COMMAND rac1_shared_test)
+openrac_add_c_test(rac1_shared INCLUDES tests/rac1_shared_stub)
 
 # A mod built as a mod is (a shared library against the SDK's header alone), loaded by the real
 # loader with hook points of the test's own; test-old is built for interface 1.5, as a mod made
 # before the snapshot calls is.
-add_executable(mod_loader_test tests/mod_loader_test.cpp)
-target_link_libraries(mod_loader_test PRIVATE openrac_mods openrac_sharp_cells
-                      openrac_overlay_images)
+openrac_add_test(mod_loader LIBS openrac_mods openrac_sharp_cells openrac_overlay_images)
 foreach(which a b old current)
+  # No openrac_warnings yet: -Wextra warns on the C's {sizeof x} initialisers.
   add_library(mod_loader_test_${which} MODULE tests/mod_loader_test_mod.c)
   target_include_directories(mod_loader_test_${which} PRIVATE "${PROJECT_SOURCE_DIR}/../sdk/include")
   target_compile_definitions(mod_loader_test_${which} PRIVATE "TEST_MOD_ID=\"test-${which}\"")
@@ -425,18 +420,13 @@ foreach(which a b old current)
     "OPENRAC_TEST_MOD_${upper}=\"$<TARGET_FILE:mod_loader_test_${which}>\"")
   add_dependencies(mod_loader_test mod_loader_test_${which})
 endforeach()
-openrac_warnings(mod_loader_test)
-add_test(NAME mod_loader COMMAND mod_loader_test)
 set_tests_properties(mod_loader PROPERTIES ENVIRONMENT "OPENRAC_IDENTITY_KEY=0123456789abcdef0123456789abcdef")
 
 # Script mods (docs/port/MODS.md, section 11): the real loader and Luau with a game of the test's own,
 # its binding generated from tests/script_binding_test.json, beside the native test mod.
-add_executable(mod_scripts_test tests/mod_scripts_test.cpp tests/script_binding_test.c)
-target_link_libraries(mod_scripts_test PRIVATE openrac_mods)
-target_compile_definitions(mod_scripts_test PRIVATE "OPENRAC_TEST_MOD_A=\"$<TARGET_FILE:mod_loader_test_a>\"")
+openrac_add_test(mod_scripts SOURCES tests/mod_scripts_test.cpp tests/script_binding_test.c
+  DEFINITIONS "OPENRAC_TEST_MOD_A=\"$<TARGET_FILE:mod_loader_test_a>\"" LIBS openrac_mods)
 add_dependencies(mod_scripts_test mod_loader_test_a)
-openrac_warnings(mod_scripts_test)
-add_test(NAME mod_scripts COMMAND mod_scripts_test)
 
 # The script runtime's C entry point stops an exception at the C boundary (common/c_boundary.h): a
 # script mod on a hook point of the test's own whose call throws, reported to the log.

@@ -572,11 +572,6 @@ static int save_slot_of(const char* name) {
     return -1;
 }
 
-/* Whether `name` is one of the game's save files. */
-static int is_save_file(const char* name) {
-    return save_slot_of(name) >= 0;
-}
-
 /* The mark's own name for a save's path, "" when it does not fit. */
 static void mark_path(const char* save_path, char* out, size_t size) {
     /* A mark path that does not fit is left empty, so no mark is written. */

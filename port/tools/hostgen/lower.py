@@ -29,6 +29,8 @@ guest.h):
 What cannot be written that way (inline assembly other than the three
 quadword helpers, a few rare constructs) makes the function a stub that
 says so at run time, and the report lists why.
+
+Not run on its own: hostgen.py lowers each C file with it.
 """
 
 from __future__ import annotations
@@ -134,6 +136,7 @@ class LV:
 
 @dataclass
 class FnReport:
+    """What hostgen did with one function: translated or stubbed, and why."""
     name: str
     status: str                  # "translated", "stub"
     reason: str = ""
@@ -161,6 +164,7 @@ class FnReport:
 
 @dataclass
 class UnitReport:
+    """What hostgen did with one C file: its functions, its problems and the fixes made to it."""
     unit: str
     functions: list[FnReport] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
@@ -259,6 +263,7 @@ def _constant(n: dict) -> int | None:
 
 
 def hexaddr(a: int) -> str:
+    """An address as a C unsigned hexadecimal literal of eight digits."""
     return f"0x{a:08X}u"
 
 
@@ -268,6 +273,7 @@ def _offset(d: int) -> str:
 
 
 class Unit:
+    """Lowers one C file's AST to the port's C."""
     def __init__(self, program: Program, unit: str, ast: dict, report: UnitReport):
         self.program = program
         self.unit = unit
