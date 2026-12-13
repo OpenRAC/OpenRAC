@@ -76,6 +76,7 @@ def check(game: Path, source: Path | None = None) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Check the release table's parts that need no disc; 1 on a difference."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--game", type=Path, required=True, help="the release's folder (port/game/rac2-pal)")
     ap.add_argument("--primary", type=Path, help="the primary release's folder (unused; check_versions.py passes it)")

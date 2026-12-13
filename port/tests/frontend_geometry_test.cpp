@@ -61,6 +61,7 @@ bool near(float a, float b) {
 bool size_is(int box_width, int box_height, int scale, int width, int height) {
     int drawn_width = 0;
     int drawn_height = 0;
+
     frame_size(box_width, box_height, scale, drawn_width, drawn_height);
     return drawn_width == width && drawn_height == height;
 }
@@ -73,28 +74,39 @@ Mat4 moby_at(float x, float y, float z) {
 // A camera at `position` looking along `forward` (unit), with Z up.
 CameraPose camera(Vec3 position, Vec3 forward) {
     CameraPose pose;
+
     pose.position = position;
     pose.forward = forward;
     pose.up = {0.0f, 0.0f, 1.0f};
     pose.left = openrac::renderer::cross(pose.up, forward);
+
     return pose;
 }
 
 // The scene crop waits for a cut, then eases in over kSceneCropTicks ticks and out as fast.
 void test_the_scene_crop_waits_then_eases() {
     SceneCrop crop;
+
+    // Through the wait the crop does not move yet.
     for (int i = 0; i < kSceneCropWaitTicks; ++i) {
         crop = scene_crop_step(crop, true, false);
     }
+
     CHECK(near(crop.value, 0.0f));
+
+    // Then it eases all the way in.
     for (int i = 0; i < kSceneCropTicks; ++i) {
         crop = scene_crop_step(crop, true, false);
     }
+
     CHECK(near(crop.value, 1.0f));
     CHECK(near(scene_crop_step(crop, true, false).value, 1.0f));
+
+    // Off again: the wait and the ease are long enough for it to be all the way out.
     for (int i = 0; i < kSceneCropWaitTicks + kSceneCropTicks; ++i) {
         crop = scene_crop_step(crop, false, false);
     }
+
     CHECK(near(crop.value, 0.0f));
 }
 
@@ -191,27 +203,32 @@ void test_same_moby_takes_small_moves_and_turns() {
     CHECK(!same_moby(moby_at(0, 0, 0), moby_at(4.01f, 0, 0)));
     // Turned 45 degrees about Z: X axis (0.7071, 0.7071, 0), its cosine 0.7071 >= 0.7.
     Mat4 turned = moby_at(0, 0, 0);
+
     turned[0] = std::sqrt(0.5f);
     turned[1] = std::sqrt(0.5f);
     CHECK(same_moby(moby_at(0, 0, 0), turned));
     // Turned 90 degrees: cosine 0.
     Mat4 quarter = moby_at(0, 0, 0);
+
     quarter[0] = 0.0f;
     quarter[1] = 1.0f;
     CHECK(!same_moby(moby_at(0, 0, 0), quarter));
     // A matrix with no X axis (a moby not set up yet) is never the same.
-    Mat4 empty{};
+    const Mat4 empty{};
+
     CHECK(!same_moby(empty, empty));
 }
 
 // A moby's matrix is blended at `t`, its turn too when it is the same moby.
 void test_blend_matrix_moves_part_way() {
     const Mat4 half = blend_matrix(moby_at(0, 0, 0), moby_at(2, 2, -2), 0.5f);
+
     CHECK(near(half[12], 1.0f) && near(half[13], 1.0f) && near(half[14], -1.0f));
     CHECK(blend_matrix(moby_at(0, 0, 0), moby_at(2, 2, -2), 0.0f)[12] == 0.0f);
     CHECK(blend_matrix(moby_at(0, 0, 0), moby_at(2, 2, -2), 1.0f) == moby_at(2, 2, -2));
     // A scale from 1 to 3 blends to 2 halfway: the axes blend for the same moby.
     Mat4 grown = moby_at(0, 0, 0);
+
     grown[0] = 3.0f;
     CHECK(near(blend_matrix(moby_at(0, 0, 0), grown, 0.5f)[0], 2.0f));
 }
@@ -220,11 +237,14 @@ void test_blend_matrix_moves_part_way() {
 // its place.
 void test_blend_matrix_takes_a_jump_or_a_turn_whole() {
     const Mat4 far = moby_at(10, 0, 0);
+
     CHECK(blend_matrix(moby_at(0, 0, 0), far, 0.5f) == far);
     Mat4 quarter = moby_at(2, 0, 0);
+
     quarter[0] = 0.0f;
     quarter[1] = 1.0f;
     const Mat4 half = blend_matrix(moby_at(0, 0, 0), quarter, 0.5f);
+
     CHECK(half[0] == 0.0f && half[1] == 1.0f);
     CHECK(near(half[12], 1.0f));
 }
@@ -234,9 +254,11 @@ void test_blend_pose_moves_and_turns_part_way() {
     const CameraPose from = camera({0, 0, 0}, {1, 0, 0});
     const CameraPose to = camera({4, 2, 0}, {std::sqrt(0.5f), std::sqrt(0.5f), 0});
     const CameraPose half = blend_pose(from, to, 0.5f);
+
     CHECK(near(half.position[0], 2.0f) && near(half.position[1], 1.0f));
     // Halfway between 0 and 45 degrees is 22.5: forward (cos 22.5, sin 22.5, 0).
     const float angle = std::atan2(1.0f, 1.0f) / 2.0f;
+
     CHECK(near(half.forward[0], std::cos(angle)) && near(half.forward[1], std::sin(angle)));
     CHECK(near(half.forward[2], 0.0f));
     // Up stays Z; left is up x forward.
@@ -248,11 +270,15 @@ void test_blend_pose_moves_and_turns_part_way() {
 void test_blend_pose_keeps_a_mirrored_left() {
     CameraPose from = camera({0, 0, 0}, {1, 0, 0});
     CameraPose to = camera({4, 2, 0}, {std::sqrt(0.5f), std::sqrt(0.5f), 0});
+
+    // Mirror both poses as the cheat does.
     for (auto* pose : {&from, &to}) {
         pose->left = {-pose->left[0], -pose->left[1], -pose->left[2]};
     }
+
     const CameraPose half = blend_pose(from, to, 0.5f);
     const float angle = std::atan2(1.0f, 1.0f) / 2.0f;
+
     CHECK(near(half.left[0], std::sin(angle)) && near(half.left[1], -std::cos(angle)));
     CHECK(near(half.up[2], 1.0f));
 }
@@ -261,12 +287,15 @@ void test_blend_pose_keeps_a_mirrored_left() {
 void test_blend_pose_takes_a_cut_whole() {
     const CameraPose from = camera({0, 0, 0}, {1, 0, 0});
     const CameraPose moved = camera({8.01f, 0, 0}, {1, 0, 0});
+
     CHECK(blend_pose(from, moved, 0.5f).position == moved.position);
     const CameraPose turned = camera({0, 0, 0}, {0, 1, 0});
+
     CHECK(blend_pose(from, turned, 0.5f).forward == turned.forward);
     CHECK(blend_pose(from, turned, 0.5f).left == turned.left);
     // Exactly 8 units is still blended.
     const CameraPose edge = camera({8, 0, 0}, {1, 0, 0});
+
     CHECK(near(blend_pose(from, edge, 0.5f).position[0], 4.0f));
 }
 
@@ -274,6 +303,7 @@ void test_blend_pose_takes_a_cut_whole() {
 // the same thing at speed (a ship flying through a loading flight); a jump off that pace is not.
 void test_a_kept_pace_is_blended() {
     const Vec3 pace{10, 0, 0};
+
     CHECK(same_moby(moby_at(0, 0, 0), moby_at(12, 1, 0), &pace));
     CHECK(!same_moby(moby_at(0, 0, 0), moby_at(12, 1, 0)));
     CHECK(!same_moby(moby_at(0, 0, 0), moby_at(-10, 0, 0), &pace));
@@ -282,6 +312,7 @@ void test_a_kept_pace_is_blended() {
     const Vec3 eye_pace{20, 0, 0};
     const CameraPose from = camera({0, 0, 0}, {1, 0, 0});
     const CameraPose moved = camera({22, 0, 0}, {1, 0, 0});
+
     CHECK(near(blend_pose(from, moved, 0.5f, &eye_pace).position[0], 11.0f));
     CHECK(blend_pose(from, moved, 0.5f).position == moved.position);
 }
@@ -289,55 +320,96 @@ void test_a_kept_pace_is_blended() {
 // A sky shell turns part way between ticks however far its translation (in the game's sky units)
 // moved; one that turned too far in a tick is a cut, taken whole.
 void test_a_shell_turns_part_way() {
-    Mat4 from = moby_at(0, 0, 0);
+    const Mat4 from = moby_at(0, 0, 0);
     Mat4 to = moby_at(4096, 0, 0);
+
     // The X axis turned 10 degrees about Z.
     to[0] = std::cos(0.1745f);
     to[1] = std::sin(0.1745f);
     to[4] = -to[1];
     to[5] = to[0];
     const Mat4 half = blend_turning(from, to, 0.5f);
+
     CHECK(near(half[12], 2048.0f));
     CHECK(near(half[1], to[1] * 0.5f));
     CHECK(half[15] == 1.0f);
     Mat4 flipped = moby_at(0, 0, 0);
+
     flipped[0] = -1;
     CHECK(blend_turning(from, flipped, 0.5f) == flipped);
+}
+
+// The moby the envelope tests blend: its model transforms and joint-pose bounds at the two ticks.
+constexpr Mat4 kEnvelopeFrom{2, .2f, 0, 0, .4f, 1, 0, 0, 0, 0, .5f, 0, 10, 20, 30, 1};
+constexpr Mat4 kEnvelopeTo{0, 1, 0, 0, -2, .3f, 0, 0, 0, 0, 2, 0, 12, 21, 31, 1};
+constexpr std::array<float, 4> kSphere0{11, 20, 30, 8};
+constexpr std::array<float, 4> kSphere1{12, 22, 31, 8};
+
+// Checks that `corner` of a unit cube, posed part way between two joint poses by `alpha` and drawn
+// with `drawn`, is inside `bound`.
+void check_corner_is_inside(
+    const Mat4& drawn, const std::array<float, 4>& bound, unsigned corner, float alpha
+) {
+    Vec3 p0{corner & 1 ? 1.f : -1.f, corner & 2 ? 1.f : -1.f, corner & 4 ? 1.f : -1.f};
+
+    Vec3 p1{-p0[1], p0[2], -p0[0]};
+    Vec3 point;
+
+    // The corner blended between its two poses.
+    for (unsigned k = 0; k < 3; ++k) {
+        point[k] = p0[k] + (p1[k] - p0[k]) * alpha;
+    }
+
+    const auto world = openrac::renderer::transform_point(drawn, point);
+    float distance2 = 0;
+
+    // The squared distance from the bound's centre.
+    for (unsigned k = 0; k < 3; ++k) {
+        distance2 += (world[k] - bound[k]) * (world[k] - bound[k]);
+    }
+
+    CHECK(distance2 <= bound[3] * bound[3]);
+}
+
+// Checks that the envelope of the moby blended by `alpha` holds every corner of its posed cube.
+void check_the_envelope_at(float alpha) {
+    auto drawn = kEnvelopeFrom;
+
+    // The model transform drawn at this blend.
+    for (unsigned i = 0; i < drawn.size(); ++i) {
+        drawn[i] += (kEnvelopeTo[i] - kEnvelopeFrom[i]) * alpha;
+    }
+
+    const auto bound = moby_sphere_envelope(kSphere0, kEnvelopeFrom, kSphere1, kEnvelopeTo, drawn);
+
+    CHECK(bound[3] > 0);
+
+    // Each corner of a unit cube, posed part way between two joint poses, must be inside.
+    for (unsigned corner = 0; corner < 8; ++corner) {
+        check_corner_is_inside(drawn, bound, corner, alpha);
+    }
 }
 
 // Joint poses and model transforms both interpolate. Endpoint world bounds alone need not contain
 // the intermediate product (rotation plus changing pose); the envelope holds every point of it.
 void test_the_moby_envelope_holds_the_blended_moby() {
-    const Mat4 from{2, .2f, 0, 0, .4f, 1, 0, 0, 0, 0, .5f, 0, 10, 20, 30, 1};
-    const Mat4 to{0, 1, 0, 0, -2, .3f, 0, 0, 0, 0, 2, 0, 12, 21, 31, 1};
-    const std::array<float, 4> sphere0{11, 20, 30, 8}, sphere1{12, 22, 31, 8};
+    // Eleven blends from the start to the end, the ends included.
     for (unsigned step = 0; step <= 10; ++step) {
-        const float alpha = step / 10.f;
-        auto drawn = from;
-        for (unsigned i = 0; i < drawn.size(); ++i) {
-            drawn[i] += (to[i] - from[i]) * alpha;
-        }
-        const auto bound = moby_sphere_envelope(sphere0, from, sphere1, to, drawn);
-        CHECK(bound[3] > 0);
-        for (unsigned corner = 0; corner < 8; ++corner) {
-            Vec3 p0{corner & 1 ? 1.f : -1.f, corner & 2 ? 1.f : -1.f, corner & 4 ? 1.f : -1.f};
-            Vec3 p1{-p0[1], p0[2], -p0[0]}, point;
-            for (unsigned k = 0; k < 3; ++k) {
-                point[k] = p0[k] + (p1[k] - p0[k]) * alpha;
-            }
-            const auto world = openrac::renderer::transform_point(drawn, point);
-            float distance2 = 0;
-            for (unsigned k = 0; k < 3; ++k) {
-                distance2 += (world[k] - bound[k]) * (world[k] - bound[k]);
-            }
-            CHECK(distance2 <= bound[3] * bound[3]);
-        }
+        check_the_envelope_at(static_cast<float>(step) / 10.f);
     }
-    CHECK(moby_sphere_envelope({}, from, sphere1, to, to)[3] == 0);
-    CHECK(moby_sphere_envelope(sphere0, openrac::renderer::scale(0), sphere1, to, to)[3] == 0);
+}
+
+// Checks that a moby with no bound, a flat transform or a NaN in its transform has no envelope.
+void test_the_moby_envelope_is_empty_for_a_broken_moby() {
+    const Mat4& from = kEnvelopeFrom;
+    const Mat4& to = kEnvelopeTo;
+
+    CHECK(moby_sphere_envelope({}, from, kSphere1, to, to)[3] == 0);
+    CHECK(moby_sphere_envelope(kSphere0, openrac::renderer::scale(0), kSphere1, to, to)[3] == 0);
     auto invalid = from;
+
     invalid[0] = NAN;
-    CHECK(moby_sphere_envelope(sphere0, invalid, sphere1, to, to)[3] == 0);
+    CHECK(moby_sphere_envelope(kSphere0, invalid, kSphere1, to, to)[3] == 0);
 }
 
 // The renderer's guard (scene_frame.cpp's set_camera): a camera with a NaN or an infinity, an eye
@@ -348,6 +420,7 @@ void test_usable_camera_refuses_what_cannot_be_drawn() {
     CHECK(usable_camera(camera({256, 256, 64}, {1, 0, 0})));
     const float nan = std::numeric_limits<float>::quiet_NaN();
     const float inf = std::numeric_limits<float>::infinity();
+
     CHECK(!usable_camera(camera({nan, 0, 0}, {1, 0, 0})));
     CHECK(!usable_camera(camera({0, inf, 0}, {1, 0, 0})));
     CHECK(!usable_camera(camera({0, 0, 0}, {nan, 0, 0})));
@@ -357,6 +430,7 @@ void test_usable_camera_refuses_what_cannot_be_drawn() {
     CHECK(!usable_camera(camera({0, 0, 0}, {0, 0, 0})));
     CHECK(!usable_camera(camera({0, 0, 0}, {3, 0, 0})));
     CameraPose flat = camera({0, 0, 0}, {1, 0, 0});
+
     flat.up = {0, 0, 0};
     CHECK(!usable_camera(flat));
     // Looking straight along up: no side axis.
@@ -365,6 +439,7 @@ void test_usable_camera_refuses_what_cannot_be_drawn() {
     CHECK(usable_camera(camera({0, 0, 0}, {0.1f, 0, -1})));
     // Left is not what the view is built from: garbage there is no reason to refuse.
     CameraPose left = camera({0, 0, 0}, {1, 0, 0});
+
     left.left = {nan, nan, nan};
     CHECK(usable_camera(left));
 }
@@ -372,24 +447,29 @@ void test_usable_camera_refuses_what_cannot_be_drawn() {
 // The matrices themselves: finite, a rotation that keeps volumes, a projection that looks ahead.
 void test_usable_view_refuses_broken_matrices() {
     const Mat4 view = openrac::renderer::look_along({10, 20, 30}, {0, 1, 0}, {0, 0, 1});
+
     const Mat4 projection =
         openrac::renderer::perspective_reversed(1.0f, 16.0f / 9.0f, 0.05f, 2000.0f);
     CHECK(usable_view(view, projection));
     Mat4 broken = view;
+
     broken[13] = std::numeric_limits<float>::quiet_NaN();
     CHECK(!usable_view(broken, projection));
     Mat4 inf = projection;
+
     inf[10] = std::numeric_limits<float>::infinity();
     CHECK(!usable_view(view, inf));
     // look_along with forward along up: a side axis of zero, the world squashed onto a line.
     CHECK(!usable_view(openrac::renderer::look_along({0, 0, 0}, {0, 0, 1}, {0, 0, 1}), projection));
     // A mirrored view is the Mirrored Levels cheat's: drawn. A projection that looks backwards is not.
     Mat4 mirrored = view;
+
     mirrored[0] = -mirrored[0];
     mirrored[4] = -mirrored[4];
     mirrored[8] = -mirrored[8];
     CHECK(usable_view(mirrored, projection));
     Mat4 backwards = projection;
+
     backwards[5] = -backwards[5];
     CHECK(!usable_view(view, backwards));
 }
@@ -406,6 +486,7 @@ void check_attached_point(const float point[3], const Vec3& expected) {
 void test_attached_effects_agree_across_source_ticks() {
     const Mat4 previous = openrac::renderer::translation({100, 200, 300});
     Mat4 current = previous;
+
     current[12] += 2;
     current[13] += 1;
     const openrac::renderer::Vec3 local{0.25f, -0.5f, 0.75f};
@@ -417,6 +498,7 @@ void test_attached_effects_agree_across_source_ticks() {
         const auto new_point = openrac::renderer::transform_point(current, local);
         float mesh[3] = {old_point[0], old_point[1], old_point[2]};
         float quad[3] = {new_point[0], new_point[1], new_point[2]};
+
         openrac::frontend::follow_moby(previous, drawn, mesh);
         openrac::frontend::follow_moby(current, drawn, quad);
         const auto expected = openrac::renderer::transform_point(drawn, local);
@@ -429,10 +511,12 @@ void test_attached_effects_agree_across_source_ticks() {
 // Preserves local offsets through nonuniform scale and a rotating parent's interpolated axes.
 void test_attached_effects_follow_rotating_parents() {
     Mat4 source = openrac::renderer::identity();
+
     source[0] = 2;
     source[5] = 3;
     source[10] = 4;
     Mat4 drawn = source;
+
     // A quarter-turn around Z maps local +X to world +Y.
     drawn[0] = 0;
     drawn[1] = 2;
@@ -440,6 +524,7 @@ void test_attached_effects_follow_rotating_parents() {
     drawn[5] = 0;
     drawn[12] = 10;
     float point[3] = {2, 6, 12};
+
     openrac::frontend::follow_moby(source, drawn, point);
     CHECK(std::fabs(point[0] - (10 - 6)) < 0.0001f);
     CHECK(std::fabs(point[1] - 2) < 0.0001f);
@@ -450,8 +535,10 @@ void test_attached_effects_follow_rotating_parents() {
 void test_attached_effects_allow_singular_parents() {
     const Mat4 source = openrac::renderer::scale(0);
     Mat4 drawn = source;
+
     drawn[12] = 3;
     float point[3] = {1, 2, 3};
+
     openrac::frontend::follow_moby(source, drawn, point);
     CHECK(point[0] == 4);
     CHECK(point[1] == 2);
@@ -483,7 +570,9 @@ int main() {
     test_a_kept_pace_is_blended();
     test_a_shell_turns_part_way();
     test_the_moby_envelope_holds_the_blended_moby();
+    test_the_moby_envelope_is_empty_for_a_broken_moby();
     test_usable_camera_refuses_what_cannot_be_drawn();
     test_usable_view_refuses_broken_matrices();
+
     return openrac::test::result();
 }

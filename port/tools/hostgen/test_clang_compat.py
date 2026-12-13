@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """Compile translated anonymous typedefs using the installed host Clang.
 
 This needs no POSIX runtime harness and also exercises Windows source paths.

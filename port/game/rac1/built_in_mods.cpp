@@ -11,8 +11,11 @@
 #include "game/rac1/keyboard_mouse/keyboard_mouse.h"
 
 // Their openrac-mod.json texts (generated: openrac_rac1_built_in_manifests.cpp).
+// NOLINTBEGIN(readability-identifier-naming): CMake writes these names (openrac_<n>_manifest)
 extern const unsigned char openrac_keyboard_mouse_manifest[];
 extern const unsigned char openrac_editor_runtime_manifest[];
+
+// NOLINTEND(readability-identifier-naming)
 
 namespace openrac::mods {
 

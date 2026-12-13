@@ -57,9 +57,9 @@ std::string number(double value) {
 
 // One named value of a draw, and the value a default draw has.
 struct Field {
-    const char* name;
-    long long value;
-    long long base;
+    const char* name;  // The field's name in the output.
+    long long value;   // The draw's value.
+    long long base;    // The value a default draw has.
 };
 
 // Returns the fields that differ from their defaults, as " name=value".
@@ -292,21 +292,21 @@ std::uint64_t marker(std::uint64_t kind, std::uint64_t low) {
     return (kind << 48) | low;
 }
 
-// Adds an untextured sprite from (x0, y0) to (x1, y1) in `rgba`.
-void add_sprite(
-    GifBuilder& b,
-    double x0,
-    double y0,
-    double x1,
-    double y1,
-    std::uint64_t colour,
-    bool abe = false
-) {
+// Two opposite corners of a sprite, in screen pixels.
+struct SpriteCorners {
+    double x0;  // The first corner's x.
+    double y0;  // The first corner's y.
+    double x1;  // The second corner's x.
+    double y1;  // The second corner's y.
+};
+
+// Adds an untextured sprite between `corners` in `colour`, blended when `abe`.
+void add_sprite(GifBuilder& b, SpriteCorners corners, std::uint64_t colour, bool abe = false) {
     b.ad(
         {{gs::kPrim, prim(gs::PrimKind::Sprite, false, false, abe)},
          {gs::kRgbaq, colour},
-         {gs::kXyz2, xyz2(x0, y0, 0x100)},
-         {gs::kXyz2, xyz2(x1, y1, 0x100)}}
+         {gs::kXyz2, xyz2(corners.x0, corners.y0, 0x100)},
+         {gs::kXyz2, xyz2(corners.x1, corners.y1, 0x100)}}
     );
 }
 
@@ -331,7 +331,7 @@ UiImage ui_image(int w, int h, std::uint64_t hash) {
 
     image->width = w;
     image->height = h;
-    image->pixels.assign(static_cast<std::size_t>(w * h * 4), 0x80);
+    image->pixels.assign(static_cast<std::size_t>(w) * h * 4, 0x80);
 
     return UiImage{hash, image, nullptr};
 }
@@ -417,39 +417,9 @@ void test_gif_reglist_and_errors() {
     pin("short packet error", gif.error() + "\n", "GIF packet of 8 bytes ends inside a tag\n");
 }
 
-// A tag cut by the end of a packet outside a VIF DIRECT, and image data running past a packet,
-// are carried into the next call; image data with no transfer open (IMAGE and DISABLE) is dropped.
-void test_gif_carried_parts() {
-    TexturePool textures;
-    GifInterpreter gif(textures);
-    GifBuilder b;
-
-    add_sprite(b, 10, 10, 50, 50, rgbaq(0x80, 0, 0, 0x80));
-    // Cut in the middle of the A+D data: nothing drawn until the rest comes.
-    const std::size_t half = b.bytes.size() - 24;
-
-    const std::vector<std::uint8_t> first(
-        b.bytes.begin(), b.bytes.begin() + static_cast<std::ptrdiff_t>(half)
-    );
-    const std::vector<std::uint8_t> rest(
-        b.bytes.begin() + static_cast<std::ptrdiff_t>(half), b.bytes.end()
-    );
-    CHECK(gif.gif(first));
-    const std::size_t drawn_after_first = gif.draws().size();
-
-    CHECK(gif.gif(rest));
-    pin("carried tag",
-        std::format("after first {}\n", drawn_after_first) + dump(gif),
-        "after first 0\n"
-        "draw 0+6 | ztest=1\n"
-        "  -0.9609 0.9554 -1.0000 | 0.0000 0.0000 1.0000 | 80000080 1.0000\n"
-        "  -0.8047 0.9554 -1.0000 | 0.0000 0.0000 1.0000 | 80000080 1.0000\n"
-        "  -0.9609 0.7768 -1.0000 | 0.0000 0.0000 1.0000 | 80000080 1.0000\n"
-        "  -0.8047 0.9554 -1.0000 | 0.0000 0.0000 1.0000 | 80000080 1.0000\n"
-        "  -0.8047 0.7768 -1.0000 | 0.0000 0.0000 1.0000 | 80000080 1.0000\n"
-        "  -0.9609 0.7768 -1.0000 | 0.0000 0.0000 1.0000 | 80000080 1.0000\n"
-        "vertices 6\n");
-    gif.clear();
+// Checks that IMAGE data running past a call is carried into the next one, and that IMAGE and
+// DISABLE data with no transfer open is passed over; `gif` is cleared.
+void test_gif_carried_image(GifInterpreter& gif) {
     // An upload of a 4 x 4 texture whose IMAGE data comes in two calls, then a sprite drawing it.
     GifBuilder up;
 
@@ -486,6 +456,42 @@ void test_gif_carried_parts() {
         "vertices 6\n");
 }
 
+// A tag cut by the end of a packet outside a VIF DIRECT, and image data running past a packet,
+// are carried into the next call; image data with no transfer open (IMAGE and DISABLE) is dropped.
+void test_gif_carried_parts() {
+    TexturePool textures;
+    GifInterpreter gif(textures);
+    GifBuilder b;
+
+    add_sprite(b, {10, 10, 50, 50}, rgbaq(0x80, 0, 0, 0x80));
+    // Cut in the middle of the A+D data: nothing drawn until the rest comes.
+    const std::size_t half = b.bytes.size() - 24;
+
+    const std::vector<std::uint8_t> first(
+        b.bytes.begin(), b.bytes.begin() + static_cast<std::ptrdiff_t>(half)
+    );
+    const std::vector<std::uint8_t> rest(
+        b.bytes.begin() + static_cast<std::ptrdiff_t>(half), b.bytes.end()
+    );
+    CHECK(gif.gif(first));
+    const std::size_t drawn_after_first = gif.draws().size();
+
+    CHECK(gif.gif(rest));
+    pin("carried tag",
+        std::format("after first {}\n", drawn_after_first) + dump(gif),
+        "after first 0\n"
+        "draw 0+6 | ztest=1\n"
+        "  -0.9609 0.9554 -1.0000 | 0.0000 0.0000 1.0000 | 80000080 1.0000\n"
+        "  -0.8047 0.9554 -1.0000 | 0.0000 0.0000 1.0000 | 80000080 1.0000\n"
+        "  -0.9609 0.7768 -1.0000 | 0.0000 0.0000 1.0000 | 80000080 1.0000\n"
+        "  -0.8047 0.9554 -1.0000 | 0.0000 0.0000 1.0000 | 80000080 1.0000\n"
+        "  -0.8047 0.7768 -1.0000 | 0.0000 0.0000 1.0000 | 80000080 1.0000\n"
+        "  -0.9609 0.7768 -1.0000 | 0.0000 0.0000 1.0000 | 80000080 1.0000\n"
+        "vertices 6\n");
+    gif.clear();
+    test_gif_carried_image(gif);
+}
+
 // The VIF codes stepped over (with their data words), DIRECT and DIRECTHL, and a DIRECT of the
 // largest size (immediate 0: 65536 quadwords of empty tags).
 void test_vif_codes() {
@@ -493,10 +499,10 @@ void test_vif_codes() {
     GifInterpreter gif(textures);
     GifBuilder p1;
 
-    add_sprite(p1, 0, 0, 32, 32, rgbaq(0x80, 0x10, 0, 0x80));
+    add_sprite(p1, {0, 0, 32, 32}, rgbaq(0x80, 0x10, 0, 0x80));
     GifBuilder p2;
 
-    add_sprite(p2, 64, 64, 96, 96, rgbaq(0, 0x80, 0x10, 0x80));
+    add_sprite(p2, {64, 64, 96, 96}, rgbaq(0, 0x80, 0x10, 0x80));
     std::vector<std::uint8_t> stream;
 
     const auto word = [&](std::uint32_t w) {
@@ -534,7 +540,7 @@ void test_vif_codes() {
     word(0x5100'0000u | static_cast<std::uint32_t>(p2.bytes.size() / 16));
     stream.insert(stream.end(), p2.bytes.begin(), p2.bytes.end());
     word(0x5000'0000u);
-    stream.resize(stream.size() + 65'536 * 16, 0);
+    stream.resize(stream.size() + std::size_t{65'536} * 16, 0);
     CHECK(gif.vif(stream));
     pin("vif codes",
         dump(gif, false),
@@ -559,7 +565,7 @@ void test_vif_failures() {
     // A PACKED tag that wants one quadword more than its DIRECT holds, then a whole sprite.
     GifBuilder sprite;
 
-    add_sprite(sprite, 0, 0, 16, 16, rgbaq(0x80, 0x80, 0x80, 0x80));
+    add_sprite(sprite, {0, 0, 16, 16}, rgbaq(0x80, 0x80, 0x80, 0x80));
     std::vector<std::uint8_t> stream = {0x01, 0x00, 0x00, 0x50};
     GifBuilder cut;
 
@@ -617,11 +623,11 @@ void test_register_context_two() {
              {gs::kPrim, prim(gs::PrimKind::Sprite, false, false, true, false, true) | (1u << 5)},
              {gs::kRgbaq, rgbaq(0x80, 0x40, 0x20, 0x60)},
              {gs::kXyz2,
-              (std::uint64_t{(2048 - 320 + 100) * 16})
-                  | (std::uint64_t{(2048 - 224 + 50) * 16} << 16) | (0x1234ull << 32)},
+              (std::uint64_t{2048 - 320 + 100} * 16) | (std::uint64_t{2048 - 224 + 50} * 16 << 16)
+                  | (0x1234ull << 32)},
              {gs::kXyz2,
-              (std::uint64_t{(2048 - 320 + 200) * 16})
-                  | (std::uint64_t{(2048 - 224 + 150) * 16} << 16) | (0x1234ull << 32)}},
+              (std::uint64_t{2048 - 320 + 200} * 16) | (std::uint64_t{2048 - 224 + 150} * 16 << 16)
+                  | (0x1234ull << 32)}},
             true);
     CHECK(gif.gif(b.bytes));
     pin("context two",
@@ -683,12 +689,29 @@ void test_register_prmode_and_tex2() {
         "vertices 12\n");
 }
 
-// The NOP markers: a native quad past the list (nothing), the frame marker with and without a
-// snapshot, the whole, picture and unclipped markers around sprites, and mobys on screen (with and
-// without set_screen_mobys) and off-screen (with a depth clear only for the first).
-void test_register_markers() {
-    TexturePool textures;
-    GifInterpreter gif(textures);
+// Returns the off-screen targets `gif` noted and those drawn since the last call, as the markers
+// pin writes them; the drawn ones are taken.
+std::string block_lines(GifInterpreter& gif) {
+    std::string blocks = "offscreen";
+
+    // The off-screen targets noted.
+    for (const std::uint32_t block : gif.offscreen_blocks()) {
+        blocks += std::format(" {:X}", block);
+    }
+
+    blocks += "\ndrawn";
+
+    // The targets drawn since the last call.
+    for (const std::uint32_t block : gif.take_drawn_blocks()) {
+        blocks += std::format(" {:X}", block);
+    }
+
+    return blocks;
+}
+
+// Sends `gif` two sprites: the first inside the whole, picture and unclipped markers, after a
+// native quad past the list and a frame marker; the second after a moby marker.
+void send_marked_sprites(GifInterpreter& gif) {
     GifBuilder b;
 
     b.ad(
@@ -698,15 +721,25 @@ void test_register_markers() {
          {kNop, marker(GifInterpreter::kPictureMarker, 1)},
          {kNop, marker(GifInterpreter::kUnclippedMarker, 1)}}
     );
-    add_sprite(b, 0, 0, 16, 16, rgbaq(0x80, 0, 0, 0x80));
+    add_sprite(b, {0, 0, 16, 16}, rgbaq(0x80, 0, 0, 0x80));
     b.ad(
         {{kNop, marker(GifInterpreter::kWholeMarker, 0)},
          {kNop, marker(GifInterpreter::kPictureMarker, 0)},
          {kNop, marker(GifInterpreter::kUnclippedMarker, 0)},
          {kNop, marker(GifInterpreter::kMobyMarker, 0x2'0000'1000ull)}}
     );
-    add_sprite(b, 20, 0, 36, 16, rgbaq(0, 0x80, 0, 0x80));
+    add_sprite(b, {20, 0, 36, 16}, rgbaq(0, 0x80, 0, 0x80));
     CHECK(gif.gif(b.bytes));
+}
+
+// The NOP markers: a native quad past the list (nothing), the frame marker with and without a
+// snapshot, the whole, picture and unclipped markers around sprites, and mobys on screen (with and
+// without set_screen_mobys) and off-screen (with a depth clear only for the first).
+void test_register_markers() {
+    TexturePool textures;
+    GifInterpreter gif(textures);
+
+    send_marked_sprites(gif);
     // With a snapshot, the frame marker draws it over the screen; with screen mobys, a moby marker
     // is a draw of its own, the first clearing depth.
     g_frame_snapshot.texture = 9;
@@ -724,19 +757,7 @@ void test_register_markers() {
             true);
     CHECK(gif.gif(c.bytes));
     g_frame_snapshot.texture = 0;
-    std::string blocks = "offscreen";
-
-    // The off-screen targets noted.
-    for (const std::uint32_t block : gif.offscreen_blocks()) {
-        blocks += std::format(" {:X}", block);
-    }
-
-    blocks += "\ndrawn";
-
-    // The targets drawn since the last call.
-    for (const std::uint32_t block : gif.take_drawn_blocks()) {
-        blocks += std::format(" {:X}", block);
-    }
+    const std::string blocks = block_lines(gif);
 
     pin("markers",
         dump(gif) + blocks + "\n",
@@ -826,13 +847,9 @@ void test_register_transfers() {
         "vertices 12\n");
 }
 
-// Each primitive kind through its kicks: points, lines (one of no length), line strips, triangles,
-// strips, fans and sprites; a sprite completed by XYZ3 draws nothing; the invalid kind drops its
-// vertices. Pinned as found: the line of no length gets a quad of no area (its fixed normal is
-// along x, and both ends are the same point), so it covers no pixel.
-void test_kick_kinds() {
-    TexturePool textures;
-    GifInterpreter gif(textures);
+// Returns the GIF stream of test_kick_kinds: each primitive kind through its kicks, each kick in
+// its own red.
+std::vector<std::uint8_t> kick_kind_stream() {
     GifBuilder b;
 
     const auto colour = [](std::uint8_t r) {
@@ -889,7 +906,19 @@ void test_kick_kinds() {
              {gs::kXyz2, xyz2(1, 1, 0)},
              {gs::kXyz2, xyz2(2, 2, 0)}},
             true);
-    CHECK(gif.gif(b.bytes));
+
+    return b.bytes;
+}
+
+// Each primitive kind through its kicks: points, lines (one of no length), line strips, triangles,
+// strips, fans and sprites; a sprite completed by XYZ3 draws nothing; the invalid kind drops its
+// vertices. Pinned as found: the line of no length gets a quad of no area (its fixed normal is
+// along x, and both ends are the same point), so it covers no pixel.
+void test_kick_kinds() {
+    TexturePool textures;
+    GifInterpreter gif(textures);
+
+    CHECK(gif.gif(kick_kind_stream()));
     pin("kick kinds",
         dump(gif),
         "draw 0+48 | ztest=1\n"
@@ -944,14 +973,9 @@ void test_kick_kinds() {
         "vertices 48\n");
 }
 
-// convert(): a texel of an off-screen target (UV and STQ), a texel of the frame into an off-screen
-// target on a picture narrower than the target, STQ passed through, and a buffer whose offset is
-// outside 64 to 1024 pixels (not scaled).
-void test_convert_targets() {
-    TexturePool textures;
-    GifInterpreter gif(textures);
-
-    gif.set_picture(0.75f, false);
+// Returns the GIF stream of test_convert_targets: a sprite into the panel at block 0x3000, the
+// panel sampled on screen by UV and STQ, the frame sampled into the panel, and STQ passed through.
+std::vector<std::uint8_t> convert_target_stream() {
     GifBuilder b;
 
     // Something drawn into the panel at block 0x3000 makes it a target.
@@ -961,8 +985,8 @@ void test_convert_targets() {
          {gs::kScissor1, openrac::test::scissor(0, 255, 0, 255)},
          {gs::kPrim, prim(gs::PrimKind::Sprite, false, false, false)},
          {gs::kRgbaq, rgbaq(0x80, 0, 0, 0x80)},
-         {gs::kXyz2, (std::uint64_t{(1920 + 8) * 16}) | (std::uint64_t{(1920 + 8) * 16} << 16)},
-         {gs::kXyz2, (std::uint64_t{(1920 + 72) * 16}) | (std::uint64_t{(1920 + 40) * 16} << 16)}}
+         {gs::kXyz2, (std::uint64_t{1920 + 8} * 16) | (std::uint64_t{1920 + 8} * 16 << 16)},
+         {gs::kXyz2, (std::uint64_t{1920 + 72} * 16) | (std::uint64_t{1920 + 40} * 16 << 16)}}
     );
     // Back on screen, the panel sampled by UV, then by STQ.
     b.ad(
@@ -989,9 +1013,9 @@ void test_convert_targets() {
          {gs::kTex0_1, openrac::test::tex0(kDrawBuffer, 8, gs::kPsmct32, 9, 9, false)},
          {gs::kPrim, prim(gs::PrimKind::Sprite, false, true, false, true)},
          {gs::kUv, openrac::test::uv(0, 0)},
-         {gs::kXyz2, (std::uint64_t{1920 * 16}) | (std::uint64_t{1920 * 16} << 16)},
+         {gs::kXyz2, (std::uint64_t{1920} * 16) | (std::uint64_t{1920} * 16 << 16)},
          {gs::kUv, openrac::test::uv(512, 448)},
-         {gs::kXyz2, (std::uint64_t{2176 * 16}) | (std::uint64_t{2176 * 16} << 16)}}
+         {gs::kXyz2, (std::uint64_t{2176} * 16) | (std::uint64_t{2176} * 16 << 16)}}
     );
     // On screen with an offset of 0: positions as they are, untextured STQ passed through.
     b
@@ -1000,11 +1024,23 @@ void test_convert_targets() {
              {gs::kPrim, prim(gs::PrimKind::Triangle, true, false, false)},
              {gs::kSt, 0x3F80'0000ull | (0x4000'0000ull << 32)},
              {gs::kRgbaq, rgbaq(0x10, 0x20, 0x30, 0x40, 0.5f)},
-             {gs::kXyz2, std::uint64_t{16 * 16} | (std::uint64_t{16 * 16} << 16)},
-             {gs::kXyz2, std::uint64_t{48 * 16} | (std::uint64_t{16 * 16} << 16)},
-             {gs::kXyz2, std::uint64_t{16 * 16} | (std::uint64_t{48 * 16} << 16)}},
+             {gs::kXyz2, std::uint64_t{16} * 16 | (std::uint64_t{16} * 16 << 16)},
+             {gs::kXyz2, std::uint64_t{48} * 16 | (std::uint64_t{16} * 16 << 16)},
+             {gs::kXyz2, std::uint64_t{16} * 16 | (std::uint64_t{48} * 16 << 16)}},
             true);
-    CHECK(gif.gif(b.bytes));
+
+    return b.bytes;
+}
+
+// convert(): a texel of an off-screen target (UV and STQ), a texel of the frame into an off-screen
+// target on a picture narrower than the target, STQ passed through, and a buffer whose offset is
+// outside 64 to 1024 pixels (not scaled).
+void test_convert_targets() {
+    TexturePool textures;
+    GifInterpreter gif(textures);
+
+    gif.set_picture(0.75f, false);
+    CHECK(gif.gif(convert_target_stream()));
     pin("convert targets",
         dump(gif),
         "draw 0+6 | ztest=1 sx1=255 sy1=255 target=12288\n"
@@ -1041,6 +1077,40 @@ void test_convert_targets() {
         "vertices 27\n");
 }
 
+// Returns the screen part of the draw state test's GIF stream: a sprite with FBMSK masking red
+// and alpha in a 416-line buffer, and a repeating texture drawn inside one copy, then past it.
+std::vector<std::uint8_t> masked_and_repeating_stream() {
+    // FBMSK with red and alpha masked; a 416-line buffer cut at its last line.
+    GifBuilder b;
+
+    b.ad(
+        {{gs::kFrame1, frame_reg(0, 8, 0xFF00'00FFu)},
+         {gs::kXyoffset1, offset_reg(512, 416)},
+         {gs::kScissor1, openrac::test::scissor(0, 511, 0, 415)}}
+    );
+    add_sprite(b, {10, 10, 40, 40}, rgbaq(0x80, 0x80, 0x80, 0x80));
+    // A repeating texture drawn inside one copy, then past it.
+    b.image(0x2000, 1, gs::kPsmct32, 4, 4, texels(4, 4));
+    b
+        .ad({{gs::kFrame1, frame_reg(0, 8)},
+             {gs::kXyoffset1, offset_reg(512, 448)},
+             {gs::kScissor1, openrac::test::scissor(0, 511, 0, 447)},
+             {gs::kClamp1, clamp_reg(0, 0)},
+             {gs::kTex0_1, openrac::test::tex0(0x2000, 1, gs::kPsmct32, 2, 2, true)},
+             {gs::kPrim, prim(gs::PrimKind::Sprite, false, true, false, true)},
+             {gs::kUv, openrac::test::uv(0, 0)},
+             {gs::kXyz2, xyz2(100, 100, 0)},
+             {gs::kUv, openrac::test::uv(4, 4)},
+             {gs::kXyz2, xyz2(140, 140, 0)},
+             {gs::kUv, openrac::test::uv(0, 0)},
+             {gs::kXyz2, xyz2(200, 100, 0)},
+             {gs::kUv, openrac::test::uv(8, 4)},
+             {gs::kXyz2, xyz2(240, 140, 0)}},
+            true);
+
+    return b.bytes;
+}
+
 // ensure_draw(): a recorded panel named by a FRAME block (its alias added, then pointed at another
 // panel), FBMSK's channels, a 416-line buffer's scissor reaching the picture's last line, and a
 // repeating texture clamped while its texels stay inside one copy.
@@ -1071,7 +1141,7 @@ void test_ensure_draw_states() {
     GifBuilder panel;
 
     panel.ad({{gs::kFrame1, frame_reg(0x180, 4)}});
-    add_sprite(panel, 0, 0, 16, 16, rgbaq(0x80, 0, 0, 0x80));
+    add_sprite(panel, {0, 0, 16, 16}, rgbaq(0x80, 0, 0, 0x80));
     run(0);
     CHECK(gif.gif(panel.bytes));
     run(1);
@@ -1079,7 +1149,7 @@ void test_ensure_draw_states() {
     GifBuilder again;
 
     again.ad({{gs::kFrame1, frame_reg(0x180, 4)}});
-    add_sprite(again, 0, 0, 16, 16, rgbaq(0, 0x80, 0, 0x80));
+    add_sprite(again, {0, 0, 16, 16}, rgbaq(0, 0x80, 0, 0x80));
     CHECK(gif.gif(again.bytes));
     run(2);
     std::string aliases = "aliases";
@@ -1089,34 +1159,7 @@ void test_ensure_draw_states() {
         aliases += std::format(" {:X}={:X}", block, id);
     }
 
-    // FBMSK with red and alpha masked; a 416-line buffer cut at its last line.
-    GifBuilder b;
-
-    b.ad(
-        {{gs::kFrame1, frame_reg(0, 8, 0xFF00'00FFu)},
-         {gs::kXyoffset1, offset_reg(512, 416)},
-         {gs::kScissor1, openrac::test::scissor(0, 511, 0, 415)}}
-    );
-    add_sprite(b, 10, 10, 40, 40, rgbaq(0x80, 0x80, 0x80, 0x80));
-    // A repeating texture drawn inside one copy, then past it.
-    b.image(0x2000, 1, gs::kPsmct32, 4, 4, texels(4, 4));
-    b
-        .ad({{gs::kFrame1, frame_reg(0, 8)},
-             {gs::kXyoffset1, offset_reg(512, 448)},
-             {gs::kScissor1, openrac::test::scissor(0, 511, 0, 447)},
-             {gs::kClamp1, clamp_reg(0, 0)},
-             {gs::kTex0_1, openrac::test::tex0(0x2000, 1, gs::kPsmct32, 2, 2, true)},
-             {gs::kPrim, prim(gs::PrimKind::Sprite, false, true, false, true)},
-             {gs::kUv, openrac::test::uv(0, 0)},
-             {gs::kXyz2, xyz2(100, 100, 0)},
-             {gs::kUv, openrac::test::uv(4, 4)},
-             {gs::kXyz2, xyz2(140, 140, 0)},
-             {gs::kUv, openrac::test::uv(0, 0)},
-             {gs::kXyz2, xyz2(200, 100, 0)},
-             {gs::kUv, openrac::test::uv(8, 4)},
-             {gs::kXyz2, xyz2(240, 140, 0)}},
-            true);
-    CHECK(gif.gif(b.bytes));
+    CHECK(gif.gif(masked_and_repeating_stream()));
     pin("ensure draw",
         dump(gif, false) + aliases + "\n",
         "draw 0+6 | ztest=1 target=65537\n"
@@ -1128,19 +1171,16 @@ void test_ensure_draw_states() {
         "aliases 3000=10002\n");
 }
 
-// Native quads through their marker: a sprite, a glyph (drawn from its distance field), one with a
-// colour per corner and its own CLAMP, and a flat shaded one.
-void test_native_quads() {
-    TexturePool textures;
-    GifInterpreter gif(textures);
+// Uploads a 16 x 16 glyph to block 0x2000: an opaque block in the middle of a clear cell.
+void upload_glyph(GifInterpreter& gif) {
     GifBuilder up;
-    std::vector<std::uint8_t> glyph(16 * 16 * 4, 0);
+    std::vector<std::uint8_t> glyph(std::size_t{16} * 16 * 4, 0);
 
     // A glyph: an opaque block in the middle of a clear cell.
     for (int y = 4; y < 12; ++y) {
         // Each texel of the row inside the block.
         for (int x = 4; x < 12; ++x) {
-            const auto at = static_cast<std::size_t>((y * 16 + x) * 4);
+            const auto at = (static_cast<std::size_t>(y) * 16 + x) * 4;
 
             glyph[at] = glyph[at + 1] = glyph[at + 2] = 0xFF;
             glyph[at + 3] = 0x80;
@@ -1149,31 +1189,43 @@ void test_native_quads() {
 
     up.image(0x2000, 1, gs::kPsmct32, 16, 16, glyph);
     CHECK(gif.gif(up.bytes));
-    const auto quad = [](std::uint32_t flags, double x, double y) {
-        UiQuad q;
-        const double xs[4] = {x, x + 32, x, x + 32};
-        const double ys[4] = {y, y, y + 32, y + 32};
+}
 
-        // The corners in strip order, with the texture's corners.
-        for (int i = 0; i < 4; ++i) {
-            q.x[i] = static_cast<std::uint32_t>((1792.0 + xs[i]) * 16.0);
-            q.y[i] = static_cast<std::uint32_t>((1824.0 + ys[i]) * 16.0);
-            q.u[i] = (i & 1) != 0 ? 256 : 0;
-            q.v[i] = (i & 2) != 0 ? 256 : 0;
-            q.corners[i] = 0x8000'0000u | (0x20u << (i * 8));
-        }
+// Returns a 32 x 32 native quad at (`x`, `y`) with `flags`, drawing the glyph at block 0x2000.
+UiQuad native_quad(std::uint32_t flags, double x, double y) {
+    UiQuad q;
+    const double xs[4] = {x, x + 32, x, x + 32};
+    const double ys[4] = {y, y, y + 32, y + 32};
 
-        q.rgba = 0x8040'2010u;
-        q.tex0 = openrac::test::tex0(0x2000, 1, gs::kPsmct32, 4, 4, true);
-        q.flags = flags;
-        q.clamp = clamp_reg(1, 1);
-        return q;
-    };
+    // The corners in strip order, with the texture's corners.
+    for (int i = 0; i < 4; ++i) {
+        q.x[i] = static_cast<std::uint32_t>((1792.0 + xs[i]) * 16.0);
+        q.y[i] = static_cast<std::uint32_t>((1824.0 + ys[i]) * 16.0);
+        q.u[i] = (i & 1) != 0 ? 256 : 0;
+        q.v[i] = (i & 2) != 0 ? 256 : 0;
+        q.corners[i] = 0x8000'0000u | (0x20u << (i * 8));
+    }
+
+    q.rgba = 0x8040'2010u;
+    q.tex0 = openrac::test::tex0(0x2000, 1, gs::kPsmct32, 4, 4, true);
+    q.flags = flags;
+    q.clamp = clamp_reg(1, 1);
+
+    return q;
+}
+
+// Native quads through their marker: a sprite, a glyph (drawn from its distance field), one with a
+// colour per corner and its own CLAMP, and a flat shaded one.
+void test_native_quads() {
+    TexturePool textures;
+    GifInterpreter gif(textures);
+
+    upload_glyph(gif);
     const std::vector<UiQuad> quads = {
-        quad(kUiSprite, 10, 10),
-        quad(kUiGlyph, 60, 10),
-        quad(kUiCorners | kUiClamp, 110, 10),
-        quad(kUiFlat | kUiCorners | kUiShaded, 160, 10),
+        native_quad(kUiSprite, 10, 10),
+        native_quad(kUiGlyph, 60, 10),
+        native_quad(kUiCorners | kUiClamp, 110, 10),
+        native_quad(kUiFlat | kUiCorners | kUiShaded, 160, 10),
     };
     gif.set_ui_quads(quads);
     GifBuilder b;
@@ -1219,25 +1271,21 @@ void test_native_quads() {
         "vertices 24\n");
 }
 
-// emit_sprite(): a sprite past the last column (nothing), a whole-screen fill (the frame's clear,
-// left out), the same fill blended at half strength, over the world, and over the last picture
-// (drawn), a fill from -0.5 to 511.5 (to the edges), the draw buffer's copy onto the display
-// buffer (left out), and a sprite past the picture on a wide target with the HUD at its sides.
-void test_emit_sprite_cases() {
-    TexturePool textures;
-    GifInterpreter gif(textures);
-    std::string out;
+// Adds a whole-screen fill in black with `alpha` to `b`, blended when `abe`.
+void add_fill(GifBuilder& b, bool abe, std::uint8_t alpha) {
+    b.ad({{gs::kAlpha1, openrac::test::alpha_reg(0, 1, 0, 1)}});
+    add_sprite(b, {-0.5, -0.5, 511.5, 447.5}, rgbaq(0, 0, 0, alpha), abe);
+}
 
-    const auto fill = [](GifBuilder& b, bool abe, std::uint8_t alpha) {
-        b.ad({{gs::kAlpha1, openrac::test::alpha_reg(0, 1, 0, 1)}});
-        add_sprite(b, -0.5, -0.5, 511.5, 447.5, rgbaq(0, 0, 0, alpha), abe);
-    };
+// Returns the plain GIF stream of test_emit_sprite_cases: a sprite past the last column, the
+// three fills, and the draw buffer's copy onto the display buffer.
+std::vector<std::uint8_t> plain_fill_stream() {
     GifBuilder b;
 
-    add_sprite(b, 511.5, 100, 553.5, 200, rgbaq(0x80, 0, 0, 0x80));
-    fill(b, false, 0x80);
-    fill(b, true, 0x80);
-    fill(b, true, 0x40);
+    add_sprite(b, {511.5, 100, 553.5, 200}, rgbaq(0x80, 0, 0, 0x80));
+    add_fill(b, false, 0x80);
+    add_fill(b, true, 0x80);
+    add_fill(b, true, 0x40);
     b
         .ad({{gs::kFrame1, frame_reg(0, 8)},
              {gs::kTex0_1, openrac::test::tex0(kDrawBuffer, 8, gs::kPsmct32, 9, 9, false)},
@@ -1247,15 +1295,28 @@ void test_emit_sprite_cases() {
              {gs::kUv, openrac::test::uv(512, 448)},
              {gs::kXyz2, xyz2(512, 448, 0)}},
             true);
-    CHECK(gif.gif(b.bytes));
+
+    return b.bytes;
+}
+
+// emit_sprite(): a sprite past the last column (nothing), a whole-screen fill (the frame's clear,
+// left out), the same fill blended at half strength, over the world, and over the last picture
+// (drawn), a fill from -0.5 to 511.5 (to the edges), the draw buffer's copy onto the display
+// buffer (left out), and a sprite past the picture on a wide target with the HUD at its sides.
+void test_emit_sprite_cases() {
+    TexturePool textures;
+    GifInterpreter gif(textures);
+    std::string out;
+
+    CHECK(gif.gif(plain_fill_stream()));
     out += "plain\n" + dump(gif);
     // Over the world and over the last picture, the full-strength fills are drawn.
     gif.clear();
     gif.set_over_world(true);
     GifBuilder w;
 
-    fill(w, true, 0x80);
-    fill(w, false, 0x80);
+    add_fill(w, true, 0x80);
+    add_fill(w, false, 0x80);
     CHECK(gif.gif(w.bytes));
     out += "over world\n" + dump(gif, false);
     gif.clear();
@@ -1269,8 +1330,8 @@ void test_emit_sprite_cases() {
     gif.set_picture(0.75f, true);
     GifBuilder wide;
 
-    add_sprite(wide, 512.5, 100, 540, 120, rgbaq(0, 0x80, 0, 0x80));
-    add_sprite(wide, 700, 100, 740, 120, rgbaq(0, 0, 0x80, 0x80));
+    add_sprite(wide, {512.5, 100, 540, 120}, rgbaq(0, 0x80, 0, 0x80));
+    add_sprite(wide, {700, 100, 740, 120}, rgbaq(0, 0, 0x80, 0x80));
     CHECK(gif.gif(wide.bytes));
     out += "wide\n" + dump(gif);
     pin("emit sprite",
@@ -1301,6 +1362,82 @@ void test_emit_sprite_cases() {
         "  1.0020 0.4643 -1.0000 | 0.0000 0.0000 1.0000 | 00800080 1.0000\n"
         "vertices 6\n");
 }
+
+// What the "round ui frame" pin expects.
+constexpr std::string_view kRoundUiFrame =
+    "variant 0\n"
+    "draw 0+108 | blend=1 ztest=1\n"
+    "vertices 108\n"
+    "-0.2188,0.4643 0.1875,0.5357 0.1873,0.5391 -0.2188,0.4643\n"
+    "0.1873,0.5391 0.1863,0.5424 -0.2188,0.4643 0.1863,0.5424\n"
+    "0.1848,0.5458 -0.2188,0.4643 0.1848,0.5458 0.1829,0.5483\n"
+    "-0.2188,0.4643 0.1829,0.5483 0.1807,0.5505 -0.2188,0.4643\n"
+    "0.1807,0.5505 0.1777,0.5522 -0.2188,0.4643 0.1777,0.5522\n"
+    "0.1748,0.5533 -0.2188,0.4643 0.1748,0.5533 0.1719,0.5536\n"
+    "-0.2188,0.4643 0.1719,0.5536 -0.6094,0.5536 -0.2188,0.4643\n"
+    "-0.6094,0.5536 -0.6123,0.5533 -0.2188,0.4643 -0.6123,0.5533\n"
+    "-0.6152,0.5522 -0.2188,0.4643 -0.6152,0.5522 -0.6182,0.5505\n"
+    "-0.2188,0.4643 -0.6182,0.5505 -0.6204,0.5483 -0.2188,0.4643\n"
+    "-0.6204,0.5483 -0.6223,0.5458 -0.2188,0.4643 -0.6223,0.5458\n"
+    "-0.6238,0.5424 -0.2188,0.4643 -0.6238,0.5424 -0.6248,0.5391\n"
+    "-0.2188,0.4643 -0.6248,0.5391 -0.6250,0.5357 -0.2188,0.4643\n"
+    "-0.6250,0.5357 -0.6250,0.3929 -0.2188,0.4643 -0.6250,0.3929\n"
+    "-0.6248,0.3895 -0.2188,0.4643 -0.6248,0.3895 -0.6238,0.3862\n"
+    "-0.2188,0.4643 -0.6238,0.3862 -0.6223,0.3828 -0.2188,0.4643\n"
+    "-0.6223,0.3828 -0.6204,0.3803 -0.2188,0.4643 -0.6204,0.3803\n"
+    "-0.6182,0.3781 -0.2188,0.4643 -0.6182,0.3781 -0.6152,0.3764\n"
+    "-0.2188,0.4643 -0.6152,0.3764 -0.6123,0.3753 -0.2188,0.4643\n"
+    "-0.6123,0.3753 -0.6094,0.3750 -0.2188,0.4643 -0.6094,0.3750\n"
+    "0.1719,0.3750 -0.2188,0.4643 0.1719,0.3750 0.1748,0.3753\n"
+    "-0.2188,0.4643 0.1748,0.3753 0.1777,0.3764 -0.2188,0.4643\n"
+    "0.1777,0.3764 0.1807,0.3781 -0.2188,0.4643 0.1807,0.3781\n"
+    "0.1829,0.3803 -0.2188,0.4643 0.1829,0.3803 0.1848,0.3828\n"
+    "-0.2188,0.4643 0.1848,0.3828 0.1863,0.3862 -0.2188,0.4643\n"
+    "0.1863,0.3862 0.1873,0.3895 -0.2188,0.4643 0.1873,0.3895\n"
+    "0.1875,0.3929 -0.2188,0.4643 0.1875,0.3929 0.1875,0.5357\n"
+    "\n"
+    "variant 1\n"
+    "draw 0+42 | blend=1 ztest=1\n"
+    "vertices 42\n"
+    "-0.6094,0.5536 0.1719,0.5536 -0.6094,0.3750 0.1719,0.5536\n"
+    "-0.6094,0.3750 0.1719,0.3750 -0.6172,0.5491 -0.6094,0.5491\n"
+    "-0.6172,0.3795 -0.6094,0.5491 -0.6172,0.3795 -0.6094,0.3795\n"
+    "-0.6211,0.5446 -0.6172,0.5446 -0.6211,0.3839 -0.6172,0.5446\n"
+    "-0.6211,0.3839 -0.6172,0.3839 -0.6250,0.5357 -0.6211,0.5357\n"
+    "-0.6250,0.3929 -0.6211,0.5357 -0.6250,0.3929 -0.6211,0.3929\n"
+    "0.1719,0.5491 0.1797,0.5491 0.1719,0.3795 0.1797,0.5491\n"
+    "0.1719,0.3795 0.1797,0.3795 0.1797,0.5446 0.1836,0.5446\n"
+    "0.1797,0.3839 0.1836,0.5446 0.1797,0.3839 0.1836,0.3839\n"
+    "0.1836,0.5312 0.1875,0.5312 0.1836,0.3929 0.1875,0.5312\n"
+    "0.1836,0.3929 0.1875,0.3929 \n"
+    "variant 2\n"
+    "draw 0+42 | blend=1 ztest=1\n"
+    "vertices 42\n"
+    "-0.6094,0.5536 0.1719,0.5536 -0.6094,0.3750 0.1719,0.5536\n"
+    "-0.6094,0.3750 0.1719,0.3750 -0.6172,0.5491 -0.6094,0.5491\n"
+    "-0.6172,0.3795 -0.6094,0.5491 -0.6172,0.3795 -0.6094,0.3795\n"
+    "-0.6211,0.5446 -0.6172,0.5446 -0.6211,0.3839 -0.6172,0.5446\n"
+    "-0.6211,0.3839 -0.6172,0.3839 -0.6250,0.5357 -0.6211,0.5357\n"
+    "-0.6250,0.3929 -0.6211,0.5357 -0.6250,0.3929 -0.6211,0.3929\n"
+    "0.1719,0.5491 0.1797,0.5491 0.1719,0.3795 0.1797,0.5491\n"
+    "0.1719,0.3795 0.1797,0.3795 0.1797,0.5446 0.1836,0.5446\n"
+    "0.1797,0.3839 0.1836,0.5446 0.1797,0.3839 0.1836,0.3839\n"
+    "0.1836,0.5357 0.1875,0.5357 0.1836,0.3929 0.1875,0.5357\n"
+    "0.1836,0.3929 0.1875,0.3929 \n"
+    "variant 3\n"
+    "draw 0+42 | blend=1 ztest=1\n"
+    "vertices 42\n"
+    "-0.6094,0.5536 0.1719,0.5536 -0.6094,0.5268 0.1719,0.5536\n"
+    "-0.6094,0.5268 0.1719,0.5268 -0.6172,0.5491 -0.6094,0.5491\n"
+    "-0.6172,0.5312 -0.6094,0.5491 -0.6172,0.5312 -0.6094,0.5312\n"
+    "-0.6211,0.5446 -0.6172,0.5446 -0.6211,0.5357 -0.6172,0.5446\n"
+    "-0.6211,0.5357 -0.6172,0.5357 -0.6250,0.5357 -0.6211,0.5357\n"
+    "-0.6250,0.5446 -0.6211,0.5357 -0.6250,0.5446 -0.6211,0.5446\n"
+    "0.1719,0.5491 0.1797,0.5491 0.1719,0.5312 0.1797,0.5491\n"
+    "0.1719,0.5312 0.1797,0.5312 0.1797,0.5446 0.1836,0.5446\n"
+    "0.1797,0.5357 0.1836,0.5446 0.1797,0.5357 0.1836,0.5357\n"
+    "0.1836,0.5357 0.1875,0.5357 0.1836,0.5446 0.1875,0.5357\n"
+    "0.1836,0.5446 0.1875,0.5446 \n";
 
 // The seven rectangles of a text frame become one rectangle with round corners; one bar out of
 // place, a colour that differs, or a box too small leave the seven as they are.
@@ -1339,82 +1476,83 @@ void test_round_ui_frame() {
         out += std::format("variant {}\n", variant) + dump(gif, false) + positions(gif) + "\n";
     }
 
-    pin("round ui frame",
-        out,
-        "variant 0\n"
-        "draw 0+108 | blend=1 ztest=1\n"
-        "vertices 108\n"
-        "-0.2188,0.4643 0.1875,0.5357 0.1873,0.5391 -0.2188,0.4643\n"
-        "0.1873,0.5391 0.1863,0.5424 -0.2188,0.4643 0.1863,0.5424\n"
-        "0.1848,0.5458 -0.2188,0.4643 0.1848,0.5458 0.1829,0.5483\n"
-        "-0.2188,0.4643 0.1829,0.5483 0.1807,0.5505 -0.2188,0.4643\n"
-        "0.1807,0.5505 0.1777,0.5522 -0.2188,0.4643 0.1777,0.5522\n"
-        "0.1748,0.5533 -0.2188,0.4643 0.1748,0.5533 0.1719,0.5536\n"
-        "-0.2188,0.4643 0.1719,0.5536 -0.6094,0.5536 -0.2188,0.4643\n"
-        "-0.6094,0.5536 -0.6123,0.5533 -0.2188,0.4643 -0.6123,0.5533\n"
-        "-0.6152,0.5522 -0.2188,0.4643 -0.6152,0.5522 -0.6182,0.5505\n"
-        "-0.2188,0.4643 -0.6182,0.5505 -0.6204,0.5483 -0.2188,0.4643\n"
-        "-0.6204,0.5483 -0.6223,0.5458 -0.2188,0.4643 -0.6223,0.5458\n"
-        "-0.6238,0.5424 -0.2188,0.4643 -0.6238,0.5424 -0.6248,0.5391\n"
-        "-0.2188,0.4643 -0.6248,0.5391 -0.6250,0.5357 -0.2188,0.4643\n"
-        "-0.6250,0.5357 -0.6250,0.3929 -0.2188,0.4643 -0.6250,0.3929\n"
-        "-0.6248,0.3895 -0.2188,0.4643 -0.6248,0.3895 -0.6238,0.3862\n"
-        "-0.2188,0.4643 -0.6238,0.3862 -0.6223,0.3828 -0.2188,0.4643\n"
-        "-0.6223,0.3828 -0.6204,0.3803 -0.2188,0.4643 -0.6204,0.3803\n"
-        "-0.6182,0.3781 -0.2188,0.4643 -0.6182,0.3781 -0.6152,0.3764\n"
-        "-0.2188,0.4643 -0.6152,0.3764 -0.6123,0.3753 -0.2188,0.4643\n"
-        "-0.6123,0.3753 -0.6094,0.3750 -0.2188,0.4643 -0.6094,0.3750\n"
-        "0.1719,0.3750 -0.2188,0.4643 0.1719,0.3750 0.1748,0.3753\n"
-        "-0.2188,0.4643 0.1748,0.3753 0.1777,0.3764 -0.2188,0.4643\n"
-        "0.1777,0.3764 0.1807,0.3781 -0.2188,0.4643 0.1807,0.3781\n"
-        "0.1829,0.3803 -0.2188,0.4643 0.1829,0.3803 0.1848,0.3828\n"
-        "-0.2188,0.4643 0.1848,0.3828 0.1863,0.3862 -0.2188,0.4643\n"
-        "0.1863,0.3862 0.1873,0.3895 -0.2188,0.4643 0.1873,0.3895\n"
-        "0.1875,0.3929 -0.2188,0.4643 0.1875,0.3929 0.1875,0.5357\n"
-        "\n"
-        "variant 1\n"
-        "draw 0+42 | blend=1 ztest=1\n"
-        "vertices 42\n"
-        "-0.6094,0.5536 0.1719,0.5536 -0.6094,0.3750 0.1719,0.5536\n"
-        "-0.6094,0.3750 0.1719,0.3750 -0.6172,0.5491 -0.6094,0.5491\n"
-        "-0.6172,0.3795 -0.6094,0.5491 -0.6172,0.3795 -0.6094,0.3795\n"
-        "-0.6211,0.5446 -0.6172,0.5446 -0.6211,0.3839 -0.6172,0.5446\n"
-        "-0.6211,0.3839 -0.6172,0.3839 -0.6250,0.5357 -0.6211,0.5357\n"
-        "-0.6250,0.3929 -0.6211,0.5357 -0.6250,0.3929 -0.6211,0.3929\n"
-        "0.1719,0.5491 0.1797,0.5491 0.1719,0.3795 0.1797,0.5491\n"
-        "0.1719,0.3795 0.1797,0.3795 0.1797,0.5446 0.1836,0.5446\n"
-        "0.1797,0.3839 0.1836,0.5446 0.1797,0.3839 0.1836,0.3839\n"
-        "0.1836,0.5312 0.1875,0.5312 0.1836,0.3929 0.1875,0.5312\n"
-        "0.1836,0.3929 0.1875,0.3929 \n"
-        "variant 2\n"
-        "draw 0+42 | blend=1 ztest=1\n"
-        "vertices 42\n"
-        "-0.6094,0.5536 0.1719,0.5536 -0.6094,0.3750 0.1719,0.5536\n"
-        "-0.6094,0.3750 0.1719,0.3750 -0.6172,0.5491 -0.6094,0.5491\n"
-        "-0.6172,0.3795 -0.6094,0.5491 -0.6172,0.3795 -0.6094,0.3795\n"
-        "-0.6211,0.5446 -0.6172,0.5446 -0.6211,0.3839 -0.6172,0.5446\n"
-        "-0.6211,0.3839 -0.6172,0.3839 -0.6250,0.5357 -0.6211,0.5357\n"
-        "-0.6250,0.3929 -0.6211,0.5357 -0.6250,0.3929 -0.6211,0.3929\n"
-        "0.1719,0.5491 0.1797,0.5491 0.1719,0.3795 0.1797,0.5491\n"
-        "0.1719,0.3795 0.1797,0.3795 0.1797,0.5446 0.1836,0.5446\n"
-        "0.1797,0.3839 0.1836,0.5446 0.1797,0.3839 0.1836,0.3839\n"
-        "0.1836,0.5357 0.1875,0.5357 0.1836,0.3929 0.1875,0.5357\n"
-        "0.1836,0.3929 0.1875,0.3929 \n"
-        "variant 3\n"
-        "draw 0+42 | blend=1 ztest=1\n"
-        "vertices 42\n"
-        "-0.6094,0.5536 0.1719,0.5536 -0.6094,0.5268 0.1719,0.5536\n"
-        "-0.6094,0.5268 0.1719,0.5268 -0.6172,0.5491 -0.6094,0.5491\n"
-        "-0.6172,0.5312 -0.6094,0.5491 -0.6172,0.5312 -0.6094,0.5312\n"
-        "-0.6211,0.5446 -0.6172,0.5446 -0.6211,0.5357 -0.6172,0.5446\n"
-        "-0.6211,0.5357 -0.6172,0.5357 -0.6250,0.5357 -0.6211,0.5357\n"
-        "-0.6250,0.5446 -0.6211,0.5357 -0.6250,0.5446 -0.6211,0.5446\n"
-        "0.1719,0.5491 0.1797,0.5491 0.1719,0.5312 0.1797,0.5491\n"
-        "0.1719,0.5312 0.1797,0.5312 0.1797,0.5446 0.1836,0.5446\n"
-        "0.1797,0.5357 0.1836,0.5446 0.1797,0.5357 0.1836,0.5357\n"
-        "0.1836,0.5357 0.1875,0.5357 0.1836,0.5446 0.1875,0.5357\n"
-        "0.1836,0.5446 0.1875,0.5446 \n");
+    pin("round ui frame", out, kRoundUiFrame);
 }
+
+// What the "hud side" pin expects.
+constexpr std::string_view kHudSide =
+    "mode 0\n"
+    "-1.0000,-0.3393 -0.9688,-0.3393 -1.0000,-0.3750 -0.9688,-0.3393\n"
+    "-0.9688,-0.3750 -1.0000,-0.3750 -1.0859,0.9554 -0.8906,0.9554\n"
+    "-1.0859,0.8661 -0.8906,0.9554 -0.8906,0.8661 -1.0859,0.8661\n"
+    "-0.1016,0.9554 0.0938,0.9554 -0.1016,0.8661 0.0938,0.9554\n"
+    "0.0938,0.8661 -0.1016,0.8661 0.8828,0.9554 1.0781,0.9554\n"
+    "0.8828,0.8661 1.0781,0.9554 1.0781,0.8661 0.8828,0.8661\n"
+    "-0.9219,-0.7857 0.9141,-0.7857 -0.9219,-0.8036 0.9141,-0.7857\n"
+    "0.9141,-0.8036 -0.9219,-0.8036 -0.7656,-0.7768 -0.7266,-0.7768\n"
+    "-0.7656,-0.8125 -0.7266,-0.7768 -0.7266,-0.8125 -0.7656,-0.8125\n"
+    "-0.7188,-0.7768 -0.6797,-0.7768 -0.7188,-0.8125 -0.6797,-0.7768\n"
+    "-0.6797,-0.8125 -0.7188,-0.8125 -0.6719,-0.7768 -0.6328,-0.7768\n"
+    "-0.6719,-0.8125 -0.6328,-0.7768 -0.6328,-0.8125 -0.6719,-0.8125\n"
+    "-0.6250,-0.7768 -0.5859,-0.7768 -0.6250,-0.8125 -0.5859,-0.7768\n"
+    "-0.5859,-0.8125 -0.6250,-0.8125 0.8359,-0.7768 0.8750,-0.7768\n"
+    "0.8359,-0.8125 0.8750,-0.7768 0.8750,-0.8125 0.8359,-0.8125\n"
+    "-0.1016,0.1071 -0.0625,0.1071 -0.1016,0.0536 -0.0625,0.1071\n"
+    "-0.0625,0.0536 -0.1016,0.0536 -0.0547,0.1071 -0.0156,0.1071\n"
+    "-0.0547,0.0536 -0.0156,0.1071 -0.0156,0.0536 -0.0547,0.0536\n"
+    "-0.0078,0.1071 0.0312,0.1071 -0.0078,0.0536 0.0312,0.1071\n"
+    "0.0312,0.0536 -0.0078,0.0536 0.0391,0.1071 0.0781,0.1071\n"
+    "0.0391,0.0536 0.0781,0.1071 0.0781,0.0536 0.0391,0.0536\n"
+    "0.0859,0.5536 0.1250,0.5536 0.0859,0.5089 0.1250,0.5536\n"
+    "0.1250,0.5089 0.0859,0.5089 \n"
+    "mode 1\n"
+    "-1.0000,-0.3393 -0.9688,-0.3393 -1.0000,-0.3750 -0.9688,-0.3393\n"
+    "-0.9688,-0.3750 -1.0000,-0.3750 -1.0859,0.9554 -0.8906,0.9554\n"
+    "-1.0859,0.8661 -0.8906,0.9554 -0.8906,0.8661 -1.0859,0.8661\n"
+    "-0.1016,0.9554 0.0938,0.9554 -0.1016,0.8661 0.0938,0.9554\n"
+    "0.0938,0.8661 -0.1016,0.8661 0.8828,0.9554 1.0781,0.9554\n"
+    "0.8828,0.8661 1.0781,0.9554 1.0781,0.8661 0.8828,0.8661\n"
+    "-1.0469,-0.7857 1.0391,-0.7857 -1.0469,-0.8036 1.0391,-0.7857\n"
+    "1.0391,-0.8036 -1.0469,-0.8036 -0.8906,-0.7768 -0.8516,-0.7768\n"
+    "-0.8906,-0.8125 -0.8516,-0.7768 -0.8516,-0.8125 -0.8906,-0.8125\n"
+    "-0.8438,-0.7768 -0.8047,-0.7768 -0.8438,-0.8125 -0.8047,-0.7768\n"
+    "-0.8047,-0.8125 -0.8438,-0.8125 -0.7969,-0.7768 -0.7578,-0.7768\n"
+    "-0.7969,-0.8125 -0.7578,-0.7768 -0.7578,-0.8125 -0.7969,-0.8125\n"
+    "-0.7500,-0.7768 -0.7109,-0.7768 -0.7500,-0.8125 -0.7109,-0.7768\n"
+    "-0.7109,-0.8125 -0.7500,-0.8125 0.9609,-0.7768 1.0000,-0.7768\n"
+    "0.9609,-0.8125 1.0000,-0.7768 1.0000,-0.8125 0.9609,-0.8125\n"
+    "-0.1016,0.1071 -0.0625,0.1071 -0.1016,0.0536 -0.0625,0.1071\n"
+    "-0.0625,0.0536 -0.1016,0.0536 -0.0547,0.1071 -0.0156,0.1071\n"
+    "-0.0547,0.0536 -0.0156,0.1071 -0.0156,0.0536 -0.0547,0.0536\n"
+    "-0.0078,0.1071 0.0312,0.1071 -0.0078,0.0536 0.0312,0.1071\n"
+    "0.0312,0.0536 -0.0078,0.0536 0.0391,0.1071 0.0781,0.1071\n"
+    "0.0391,0.0536 0.0781,0.1071 0.0781,0.0536 0.0391,0.0536\n"
+    "0.0859,0.5536 0.1250,0.5536 0.0859,0.5089 0.1250,0.5536\n"
+    "0.1250,0.5089 0.0859,0.5089 \n"
+    "mode 2\n"
+    "-1.0000,-0.3393 -0.9688,-0.3393 -1.0000,-0.3750 -0.9688,-0.3393\n"
+    "-0.9688,-0.3750 -1.0000,-0.3750 -1.0859,0.9554 -0.8906,0.9554\n"
+    "-1.0859,0.8661 -0.8906,0.9554 -0.8906,0.8661 -1.0859,0.8661\n"
+    "-0.2266,0.9554 -0.0312,0.9554 -0.2266,0.8661 -0.0312,0.9554\n"
+    "-0.0312,0.8661 -0.2266,0.8661 0.8828,0.9554 1.0781,0.9554\n"
+    "0.8828,0.8661 1.0781,0.9554 1.0781,0.8661 0.8828,0.8661\n"
+    "-1.0469,-0.7857 0.7891,-0.7857 -1.0469,-0.8036 0.7891,-0.7857\n"
+    "0.7891,-0.8036 -1.0469,-0.8036 -0.8906,-0.7768 -0.8516,-0.7768\n"
+    "-0.8906,-0.8125 -0.8516,-0.7768 -0.8516,-0.8125 -0.8906,-0.8125\n"
+    "-0.8438,-0.7768 -0.8047,-0.7768 -0.8438,-0.8125 -0.8047,-0.7768\n"
+    "-0.8047,-0.8125 -0.8438,-0.8125 -0.7969,-0.7768 -0.7578,-0.7768\n"
+    "-0.7969,-0.8125 -0.7578,-0.7768 -0.7578,-0.8125 -0.7969,-0.8125\n"
+    "-0.7500,-0.7768 -0.7109,-0.7768 -0.7500,-0.8125 -0.7109,-0.7768\n"
+    "-0.7109,-0.8125 -0.7500,-0.8125 0.9609,-0.7768 1.0000,-0.7768\n"
+    "0.9609,-0.8125 1.0000,-0.7768 1.0000,-0.8125 0.9609,-0.8125\n"
+    "-0.2266,0.1071 -0.1875,0.1071 -0.2266,0.0536 -0.1875,0.1071\n"
+    "-0.1875,0.0536 -0.2266,0.0536 -0.1797,0.1071 -0.1406,0.1071\n"
+    "-0.1797,0.0536 -0.1406,0.1071 -0.1406,0.0536 -0.1797,0.0536\n"
+    "-0.1328,0.1071 -0.0938,0.1071 -0.1328,0.0536 -0.0938,0.1071\n"
+    "-0.0938,0.0536 -0.1328,0.0536 -0.0859,0.1071 -0.0469,0.1071\n"
+    "-0.0859,0.0536 -0.0469,0.1071 -0.0469,0.0536 -0.0859,0.0536\n"
+    "-0.0391,0.5536 0.0000,0.5536 -0.0391,0.5089 0.0000,0.5536\n"
+    "0.0000,0.5089 -0.0391,0.5089 \n";
 
 // The HUD's sides between two kHudSideMarker markers: plain (each element out whole or kept in
 // the middle), stretched (a bar across the screen with glyphs on it, and a line of glyphs inside
@@ -1437,153 +1575,149 @@ void test_hud_side() {
             open |= GifInterpreter::kHudSplit | (std::uint64_t{283} << 34);
         }
 
-        add_sprite(b, 0, 300, 8, 308, rgbaq(1, 1, 1, 0x80));  // before the marker: stays
+        add_sprite(b, {0, 300, 8, 308}, rgbaq(1, 1, 1, 0x80));  // before the marker: stays
         b.ad({{kNop, marker(GifInterpreter::kHudSideMarker, open)}});
-        add_sprite(b, 10, 10, 60, 30, rgbaq(0x80, 0, 0, 0x80));
-        add_sprite(b, 230, 10, 280, 30, rgbaq(0, 0x80, 0, 0x80));
-        add_sprite(b, 450, 10, 500, 30, rgbaq(0, 0, 0x80, 0x80));
-        add_sprite(b, 20, 400, 490, 404, rgbaq(0x80, 0x80, 0, 0x80));
+        add_sprite(b, {10, 10, 60, 30}, rgbaq(0x80, 0, 0, 0x80));
+        add_sprite(b, {230, 10, 280, 30}, rgbaq(0, 0x80, 0, 0x80));
+        add_sprite(b, {450, 10, 500, 30}, rgbaq(0, 0, 0x80, 0x80));
+        add_sprite(b, {20, 400, 490, 404}, rgbaq(0x80, 0x80, 0, 0x80));
 
         // Glyphs on the bar: a line of four on its left, one alone on its right.
         for (int i = 0; i < 4; ++i) {
-            add_sprite(b, 60 + i * 12, 398, 70 + i * 12, 406, rgbaq(0x40, 0x40, 0x80, 0x80));
+            const double left = 60 + i * 12;
+
+            add_sprite(b, {left, 398, left + 10, 406}, rgbaq(0x40, 0x40, 0x80, 0x80));
         }
 
-        add_sprite(b, 470, 398, 480, 406, rgbaq(0x40, 0x40, 0x80, 0x80));
+        add_sprite(b, {470, 398, 480, 406}, rgbaq(0x40, 0x40, 0x80, 0x80));
 
         // A line of glyphs across the middle, 10 pixels wide and apart by 2.
         for (int i = 0; i < 4; ++i) {
-            add_sprite(b, 230 + i * 12, 200, 240 + i * 12, 212, rgbaq(0, 0x80, 0x80, 0x80));
+            const double left = 230 + i * 12;
+
+            add_sprite(b, {left, 200, left + 10, 212}, rgbaq(0, 0x80, 0x80, 0x80));
         }
 
-        add_sprite(b, 278, 100, 288, 110, rgbaq(0x80, 0, 0x80, 0x80));  // near the split line
+        add_sprite(b, {278, 100, 288, 110}, rgbaq(0x80, 0, 0x80, 0x80));  // near the split line
         b.ad({{kNop, marker(GifInterpreter::kHudSideMarker, 0)}}, true);
         CHECK(gif.gif(b.bytes));
         out += std::format("mode {}\n", mode) + positions(gif) + "\n";
     }
 
-    pin("hud side",
-        out,
-        "mode 0\n"
-        "-1.0000,-0.3393 -0.9688,-0.3393 -1.0000,-0.3750 -0.9688,-0.3393\n"
-        "-0.9688,-0.3750 -1.0000,-0.3750 -1.0859,0.9554 -0.8906,0.9554\n"
-        "-1.0859,0.8661 -0.8906,0.9554 -0.8906,0.8661 -1.0859,0.8661\n"
-        "-0.1016,0.9554 0.0938,0.9554 -0.1016,0.8661 0.0938,0.9554\n"
-        "0.0938,0.8661 -0.1016,0.8661 0.8828,0.9554 1.0781,0.9554\n"
-        "0.8828,0.8661 1.0781,0.9554 1.0781,0.8661 0.8828,0.8661\n"
-        "-0.9219,-0.7857 0.9141,-0.7857 -0.9219,-0.8036 0.9141,-0.7857\n"
-        "0.9141,-0.8036 -0.9219,-0.8036 -0.7656,-0.7768 -0.7266,-0.7768\n"
-        "-0.7656,-0.8125 -0.7266,-0.7768 -0.7266,-0.8125 -0.7656,-0.8125\n"
-        "-0.7188,-0.7768 -0.6797,-0.7768 -0.7188,-0.8125 -0.6797,-0.7768\n"
-        "-0.6797,-0.8125 -0.7188,-0.8125 -0.6719,-0.7768 -0.6328,-0.7768\n"
-        "-0.6719,-0.8125 -0.6328,-0.7768 -0.6328,-0.8125 -0.6719,-0.8125\n"
-        "-0.6250,-0.7768 -0.5859,-0.7768 -0.6250,-0.8125 -0.5859,-0.7768\n"
-        "-0.5859,-0.8125 -0.6250,-0.8125 0.8359,-0.7768 0.8750,-0.7768\n"
-        "0.8359,-0.8125 0.8750,-0.7768 0.8750,-0.8125 0.8359,-0.8125\n"
-        "-0.1016,0.1071 -0.0625,0.1071 -0.1016,0.0536 -0.0625,0.1071\n"
-        "-0.0625,0.0536 -0.1016,0.0536 -0.0547,0.1071 -0.0156,0.1071\n"
-        "-0.0547,0.0536 -0.0156,0.1071 -0.0156,0.0536 -0.0547,0.0536\n"
-        "-0.0078,0.1071 0.0312,0.1071 -0.0078,0.0536 0.0312,0.1071\n"
-        "0.0312,0.0536 -0.0078,0.0536 0.0391,0.1071 0.0781,0.1071\n"
-        "0.0391,0.0536 0.0781,0.1071 0.0781,0.0536 0.0391,0.0536\n"
-        "0.0859,0.5536 0.1250,0.5536 0.0859,0.5089 0.1250,0.5536\n"
-        "0.1250,0.5089 0.0859,0.5089 \n"
-        "mode 1\n"
-        "-1.0000,-0.3393 -0.9688,-0.3393 -1.0000,-0.3750 -0.9688,-0.3393\n"
-        "-0.9688,-0.3750 -1.0000,-0.3750 -1.0859,0.9554 -0.8906,0.9554\n"
-        "-1.0859,0.8661 -0.8906,0.9554 -0.8906,0.8661 -1.0859,0.8661\n"
-        "-0.1016,0.9554 0.0938,0.9554 -0.1016,0.8661 0.0938,0.9554\n"
-        "0.0938,0.8661 -0.1016,0.8661 0.8828,0.9554 1.0781,0.9554\n"
-        "0.8828,0.8661 1.0781,0.9554 1.0781,0.8661 0.8828,0.8661\n"
-        "-1.0469,-0.7857 1.0391,-0.7857 -1.0469,-0.8036 1.0391,-0.7857\n"
-        "1.0391,-0.8036 -1.0469,-0.8036 -0.8906,-0.7768 -0.8516,-0.7768\n"
-        "-0.8906,-0.8125 -0.8516,-0.7768 -0.8516,-0.8125 -0.8906,-0.8125\n"
-        "-0.8438,-0.7768 -0.8047,-0.7768 -0.8438,-0.8125 -0.8047,-0.7768\n"
-        "-0.8047,-0.8125 -0.8438,-0.8125 -0.7969,-0.7768 -0.7578,-0.7768\n"
-        "-0.7969,-0.8125 -0.7578,-0.7768 -0.7578,-0.8125 -0.7969,-0.8125\n"
-        "-0.7500,-0.7768 -0.7109,-0.7768 -0.7500,-0.8125 -0.7109,-0.7768\n"
-        "-0.7109,-0.8125 -0.7500,-0.8125 0.9609,-0.7768 1.0000,-0.7768\n"
-        "0.9609,-0.8125 1.0000,-0.7768 1.0000,-0.8125 0.9609,-0.8125\n"
-        "-0.1016,0.1071 -0.0625,0.1071 -0.1016,0.0536 -0.0625,0.1071\n"
-        "-0.0625,0.0536 -0.1016,0.0536 -0.0547,0.1071 -0.0156,0.1071\n"
-        "-0.0547,0.0536 -0.0156,0.1071 -0.0156,0.0536 -0.0547,0.0536\n"
-        "-0.0078,0.1071 0.0312,0.1071 -0.0078,0.0536 0.0312,0.1071\n"
-        "0.0312,0.0536 -0.0078,0.0536 0.0391,0.1071 0.0781,0.1071\n"
-        "0.0391,0.0536 0.0781,0.1071 0.0781,0.0536 0.0391,0.0536\n"
-        "0.0859,0.5536 0.1250,0.5536 0.0859,0.5089 0.1250,0.5536\n"
-        "0.1250,0.5089 0.0859,0.5089 \n"
-        "mode 2\n"
-        "-1.0000,-0.3393 -0.9688,-0.3393 -1.0000,-0.3750 -0.9688,-0.3393\n"
-        "-0.9688,-0.3750 -1.0000,-0.3750 -1.0859,0.9554 -0.8906,0.9554\n"
-        "-1.0859,0.8661 -0.8906,0.9554 -0.8906,0.8661 -1.0859,0.8661\n"
-        "-0.2266,0.9554 -0.0312,0.9554 -0.2266,0.8661 -0.0312,0.9554\n"
-        "-0.0312,0.8661 -0.2266,0.8661 0.8828,0.9554 1.0781,0.9554\n"
-        "0.8828,0.8661 1.0781,0.9554 1.0781,0.8661 0.8828,0.8661\n"
-        "-1.0469,-0.7857 0.7891,-0.7857 -1.0469,-0.8036 0.7891,-0.7857\n"
-        "0.7891,-0.8036 -1.0469,-0.8036 -0.8906,-0.7768 -0.8516,-0.7768\n"
-        "-0.8906,-0.8125 -0.8516,-0.7768 -0.8516,-0.8125 -0.8906,-0.8125\n"
-        "-0.8438,-0.7768 -0.8047,-0.7768 -0.8438,-0.8125 -0.8047,-0.7768\n"
-        "-0.8047,-0.8125 -0.8438,-0.8125 -0.7969,-0.7768 -0.7578,-0.7768\n"
-        "-0.7969,-0.8125 -0.7578,-0.7768 -0.7578,-0.8125 -0.7969,-0.8125\n"
-        "-0.7500,-0.7768 -0.7109,-0.7768 -0.7500,-0.8125 -0.7109,-0.7768\n"
-        "-0.7109,-0.8125 -0.7500,-0.8125 0.9609,-0.7768 1.0000,-0.7768\n"
-        "0.9609,-0.8125 1.0000,-0.7768 1.0000,-0.8125 0.9609,-0.8125\n"
-        "-0.2266,0.1071 -0.1875,0.1071 -0.2266,0.0536 -0.1875,0.1071\n"
-        "-0.1875,0.0536 -0.2266,0.0536 -0.1797,0.1071 -0.1406,0.1071\n"
-        "-0.1797,0.0536 -0.1406,0.1071 -0.1406,0.0536 -0.1797,0.0536\n"
-        "-0.1328,0.1071 -0.0938,0.1071 -0.1328,0.0536 -0.0938,0.1071\n"
-        "-0.0938,0.0536 -0.1328,0.0536 -0.0859,0.1071 -0.0469,0.1071\n"
-        "-0.0859,0.0536 -0.0469,0.1071 -0.0469,0.0536 -0.0859,0.0536\n"
-        "-0.0391,0.5536 0.0000,0.5536 -0.0391,0.5089 0.0000,0.5536\n"
-        "0.0000,0.5089 -0.0391,0.5089 \n");
+    pin("hud side", out, kHudSide);
 }
 
-// Recorded UI items: flat (unshaded, to the screen's edges), textured (repeating inside and past
-// the image, nearest), a glyph, one cut to its clip inside the recorder's scissor, one with a
-// missing image (nothing), one into a recorded panel, and a HUD placement moved out at its end.
-void test_native_items_and_places() {
-    TexturePool textures;
-    GifInterpreter gif(textures);
-    FrameRecording r;
+// What the "native items" pin expects.
+constexpr std::string_view kNativeItemsAndPlaces =
+    "draw 0+6 | blend=1 zwrite=0\n"
+    "  -1.0020 1.0022 1.0000 | 0.0000 0.0000 1.0000 | 00001080 1.0000\n"
+    "  1.0000 1.0022 1.0000 | 8.0000 0.0000 1.0000 | 00001080 1.0000\n"
+    "  -1.0020 -1.0000 1.0000 | 0.0000 8.0000 1.0000 | 00001080 1.0000\n"
+    "  1.0000 1.0022 1.0000 | 8.0000 0.0000 1.0000 | 00000090 1.0000\n"
+    "  1.0000 -1.0000 1.0000 | 8.0000 8.0000 1.0000 | 00000090 1.0000\n"
+    "  -1.0020 -1.0000 1.0000 | 0.0000 8.0000 1.0000 | 00000090 1.0000\n"
+    "draw 6+6 | tex=2 textured=1 tcc=1 mag=1 min=1 clamp_s=1 clamp_t=1 blend=1 zwrite\n"
+    "~=0\n"
+    "  -0.9609 0.9554 1.0000 | 0.0000 0.0000 1.0000 | 10000080 1.0000\n"
+    "  -0.8359 0.9554 1.0000 | 1.0000 0.0000 1.0000 | 00100080 1.0000\n"
+    "  -0.9609 0.8125 1.0000 | 0.0000 1.0000 1.0000 | 00001080 1.0000\n"
+    "  -0.8359 0.9554 1.0000 | 1.0000 0.0000 1.0000 | 00100080 1.0000\n"
+    "  -0.8359 0.8125 1.0000 | 1.0000 1.0000 1.0000 | 00000090 1.0000\n"
+    "  -0.9609 0.8125 1.0000 | 0.0000 1.0000 1.0000 | 00001080 1.0000\n"
+    "draw 12+6 | tex=2 textured=1 tcc=1 clamp_t=1 blend=1 zwrite=0\n"
+    "  -0.8047 0.9554 1.0000 | 0.0000 0.0000 1.0000 | 00001080 1.0000\n"
+    "  -0.6797 0.9554 1.0000 | 2.0000 0.0000 1.0000 | 00001080 1.0000\n"
+    "  -0.8047 0.8125 1.0000 | 0.0000 1.0000 1.0000 | 00001080 1.0000\n"
+    "  -0.6797 0.9554 1.0000 | 2.0000 0.0000 1.0000 | 00000090 1.0000\n"
+    "  -0.6797 0.8125 1.0000 | 2.0000 1.0000 1.0000 | 00000090 1.0000\n"
+    "  -0.8047 0.8125 1.0000 | 0.0000 1.0000 1.0000 | 00000090 1.0000\n"
+    "draw 18+6 | tex=2 textured=1 tcc=1 mag=1 min=1 clamp_s=1 clamp_t=1 blend=1 zwrit\n"
+    "~e=0 distance=1 field=3\n"
+    "  -0.6484 0.9554 1.0000 | 0.0000 0.0625 1.0000 | 00001080 1.0000\n"
+    "  -0.5859 0.9554 1.0000 | 1.0000 0.0625 1.0000 | 00001080 1.0000\n"
+    "  -0.6484 0.8661 1.0000 | 0.0000 0.9375 1.0000 | 00001080 1.0000\n"
+    "  -0.5859 0.9554 1.0000 | 1.0000 0.0625 1.0000 | 00000090 1.0000\n"
+    "  -0.5859 0.8661 1.0000 | 1.0000 0.9375 1.0000 | 00000090 1.0000\n"
+    "  -0.6484 0.8661 1.0000 | 0.0000 0.9375 1.0000 | 00000090 1.0000\n"
+    "draw 24+6 | blend=1 zwrite=0 sx0=120 sx1=139 sy1=39\n"
+    "  -0.5703 0.9554 1.0000 | 0.0000 0.0000 1.0000 | 00001080 1.0000\n"
+    "  -0.4141 0.9554 1.0000 | 8.0000 0.0000 1.0000 | 00001080 1.0000\n"
+    "  -0.5703 0.7768 1.0000 | 0.0000 8.0000 1.0000 | 00001080 1.0000\n"
+    "  -0.4141 0.9554 1.0000 | 8.0000 0.0000 1.0000 | 00000090 1.0000\n"
+    "  -0.4141 0.7768 1.0000 | 8.0000 8.0000 1.0000 | 00000090 1.0000\n"
+    "  -0.5703 0.7768 1.0000 | 0.0000 8.0000 1.0000 | 00000090 1.0000\n"
+    "draw 30+6 | blend=1 zwrite=0 sy1=511 target=65539\n"
+    "  -0.9844 0.9844 1.0000 | 0.0000 0.0000 1.0000 | 00001080 1.0000\n"
+    "  -0.8594 0.9844 1.0000 | 8.0000 0.0000 1.0000 | 00001080 1.0000\n"
+    "  -0.9844 0.8594 1.0000 | 0.0000 8.0000 1.0000 | 00001080 1.0000\n"
+    "  -0.8594 0.9844 1.0000 | 8.0000 0.0000 1.0000 | 00000090 1.0000\n"
+    "  -0.8594 0.8594 1.0000 | 8.0000 8.0000 1.0000 | 00000090 1.0000\n"
+    "  -0.9844 0.8594 1.0000 | 0.0000 8.0000 1.0000 | 00000090 1.0000\n"
+    "draw 36+18 | blend=1 zwrite=0\n"
+    "  -1.0859 -0.3393 1.0000 | 0.0000 0.0000 1.0000 | 00001080 1.0000\n"
+    "  -0.8906 -0.3393 1.0000 | 8.0000 0.0000 1.0000 | 00001080 1.0000\n"
+    "  -1.0859 -0.4286 1.0000 | 0.0000 8.0000 1.0000 | 00001080 1.0000\n"
+    "  -0.8906 -0.3393 1.0000 | 8.0000 0.0000 1.0000 | 00000090 1.0000\n"
+    "  -0.8906 -0.4286 1.0000 | 8.0000 8.0000 1.0000 | 00000090 1.0000\n"
+    "  -1.0859 -0.4286 1.0000 | 0.0000 8.0000 1.0000 | 00000090 1.0000\n"
+    "  -0.0625 -0.3393 1.0000 | 0.0000 0.0000 1.0000 | 00001080 1.0000\n"
+    "  0.0547 -0.3393 1.0000 | 8.0000 0.0000 1.0000 | 00001080 1.0000\n"
+    "  -0.0625 -0.4286 1.0000 | 0.0000 8.0000 1.0000 | 00001080 1.0000\n"
+    "  0.0547 -0.3393 1.0000 | 8.0000 0.0000 1.0000 | 00000090 1.0000\n"
+    "  0.0547 -0.4286 1.0000 | 8.0000 8.0000 1.0000 | 00000090 1.0000\n"
+    "  -0.0625 -0.4286 1.0000 | 0.0000 8.0000 1.0000 | 00000090 1.0000\n"
+    "  0.8828 -0.3393 1.0000 | 0.0000 0.0000 1.0000 | 00001080 1.0000\n"
+    "  1.0781 -0.3393 1.0000 | 8.0000 0.0000 1.0000 | 00001080 1.0000\n"
+    "  0.8828 -0.4286 1.0000 | 0.0000 8.0000 1.0000 | 00001080 1.0000\n"
+    "  1.0781 -0.3393 1.0000 | 8.0000 0.0000 1.0000 | 00000090 1.0000\n"
+    "  1.0781 -0.4286 1.0000 | 8.0000 8.0000 1.0000 | 00000090 1.0000\n"
+    "  0.8828 -0.4286 1.0000 | 0.0000 8.0000 1.0000 | 00000090 1.0000\n"
+    "vertices 54\n";
 
+// Returns a UI item over `rect` (left, top, right, bottom) with `flags` and `image`, its texture
+// 8 x 8 and each corner a colour of its own.
+UiItem native_item(std::array<float, 4> rect, std::uint32_t flags, std::uint32_t image) {
+    UiItem it;
+
+    it.flags = flags;
+    it.image = image;
+    it.x[0] = it.x[2] = rect[0];
+    it.x[1] = it.x[3] = rect[2];
+    it.y[0] = it.y[1] = rect[1];
+    it.y[2] = it.y[3] = rect[3];
+    it.u[1] = it.u[3] = 8.0f;
+    it.v[2] = it.v[3] = 8.0f;
+
+    // A colour of its own for each corner.
+    for (int i = 0; i < 4; ++i) {
+        it.rgba[i] = 0x8000'0000u | (0x10u << (i * 8));
+    }
+
+    return it;
+}
+
+// Adds to `r` the images and the UI items of test_native_items_and_places.
+void add_native_items(FrameRecording& r) {
     r.images.push_back(ui_image(8, 8, 0x1111));
     r.images.push_back(UiImage{0x2222, nullptr, nullptr});
-    const auto item = [](std::array<float, 4> rect, std::uint32_t flags, std::uint32_t image) {
-        UiItem it;
-        it.flags = flags;
-        it.image = image;
-        it.x[0] = it.x[2] = rect[0];
-        it.x[1] = it.x[3] = rect[2];
-        it.y[0] = it.y[1] = rect[1];
-        it.y[2] = it.y[3] = rect[3];
-        it.u[1] = it.u[3] = 8.0f;
-        it.v[2] = it.v[3] = 8.0f;
-
-        // A colour of its own for each corner.
-        for (int i = 0; i < 4; ++i) {
-            it.rgba[i] = 0x8000'0000u | (0x10u << (i * 8));
-        }
-
-        return it;
-    };
-    r.ui_items.push_back(item({-0.5f, -0.5f, 511.5f, 447.5f}, kUiItemFlat, 0));
-    r.ui_items.push_back(item({10, 10, 42, 42}, kUiItemRepeat | kUiItemShaded, 0));
-    UiItem past = item({50, 10, 82, 42}, kUiItemRepeat | kUiItemNearest, 0);
+    r.ui_items.push_back(native_item({-0.5f, -0.5f, 511.5f, 447.5f}, kUiItemFlat, 0));
+    r.ui_items.push_back(native_item({10, 10, 42, 42}, kUiItemRepeat | kUiItemShaded, 0));
+    UiItem past = native_item({50, 10, 82, 42}, kUiItemRepeat | kUiItemNearest, 0);
 
     past.u[1] = past.u[3] = 16.0f;
     r.ui_items.push_back(past);
-    r.ui_items.push_back(item({90, 10, 106, 30}, kUiItemGlyph, 0));
-    UiItem clipped = item({110, 10, 150, 50}, kUiItemFlat | kUiItemClip, 0);
+    r.ui_items.push_back(native_item({90, 10, 106, 30}, kUiItemGlyph, 0));
+    UiItem clipped = native_item({110, 10, 150, 50}, kUiItemFlat | kUiItemClip, 0);
 
     clipped.clip[0] = 100;
     clipped.clip[1] = 0;
     clipped.clip[2] = 140;
     clipped.clip[3] = 40;
     r.ui_items.push_back(clipped);
-    r.ui_items.push_back(item({0, 0, 8, 8}, 0, 1));
-    r.ui_items.push_back(item({0, 0, 8, 8}, 0, 5));
-    r.ui_items.push_back(item({4, 4, 36, 36}, kUiItemFlat, 0));
-    UiItem left = item({10, 300, 60, 320}, kUiItemFlat, 0);
+    r.ui_items.push_back(native_item({0, 0, 8, 8}, 0, 1));
+    r.ui_items.push_back(native_item({0, 0, 8, 8}, 0, 5));
+    r.ui_items.push_back(native_item({4, 4, 36, 36}, kUiItemFlat, 0));
+    UiItem left = native_item({10, 300, 60, 320}, kUiItemFlat, 0);
 
     left.place = 7;
     left.side = 32;
@@ -1596,6 +1730,17 @@ void test_native_items_and_places() {
     right.x[0] = right.x[2] = 450;
     right.x[1] = right.x[3] = 500;
     r.ui_items.insert(r.ui_items.end(), {left, middle, right});
+}
+
+// Recorded UI items: flat (unshaded, to the screen's edges), textured (repeating inside and past
+// the image, nearest), a glyph, one cut to its clip inside the recorder's scissor, one with a
+// missing image (nothing), one into a recorded panel, and a HUD placement moved out at its end.
+void test_native_items_and_places() {
+    TexturePool textures;
+    GifInterpreter gif(textures);
+    FrameRecording r;
+
+    add_native_items(r);
     FrameCommand scissor;
 
     scissor.op = FrameOp::Scissor;
@@ -1638,6 +1783,8 @@ void test_native_items_and_places() {
          ui(10)};
     std::vector<FrameSplice> splices;
 
+    splices.reserve(r.commands.size());
+
     // Every command in order.
     for (std::uint32_t i = 0; i < r.commands.size(); ++i) {
         splices.push_back({0, i});
@@ -1645,85 +1792,80 @@ void test_native_items_and_places() {
 
     gif.set_commands(&r, splices, 0);
     gif.finish_commands();
-    pin("native items",
-        dump(gif),
-        "draw 0+6 | blend=1 zwrite=0\n"
-        "  -1.0020 1.0022 1.0000 | 0.0000 0.0000 1.0000 | 00001080 1.0000\n"
-        "  1.0000 1.0022 1.0000 | 8.0000 0.0000 1.0000 | 00001080 1.0000\n"
-        "  -1.0020 -1.0000 1.0000 | 0.0000 8.0000 1.0000 | 00001080 1.0000\n"
-        "  1.0000 1.0022 1.0000 | 8.0000 0.0000 1.0000 | 00000090 1.0000\n"
-        "  1.0000 -1.0000 1.0000 | 8.0000 8.0000 1.0000 | 00000090 1.0000\n"
-        "  -1.0020 -1.0000 1.0000 | 0.0000 8.0000 1.0000 | 00000090 1.0000\n"
-        "draw 6+6 | tex=2 textured=1 tcc=1 mag=1 min=1 clamp_s=1 clamp_t=1 blend=1 zwrite\n"
-        "~=0\n"
-        "  -0.9609 0.9554 1.0000 | 0.0000 0.0000 1.0000 | 10000080 1.0000\n"
-        "  -0.8359 0.9554 1.0000 | 1.0000 0.0000 1.0000 | 00100080 1.0000\n"
-        "  -0.9609 0.8125 1.0000 | 0.0000 1.0000 1.0000 | 00001080 1.0000\n"
-        "  -0.8359 0.9554 1.0000 | 1.0000 0.0000 1.0000 | 00100080 1.0000\n"
-        "  -0.8359 0.8125 1.0000 | 1.0000 1.0000 1.0000 | 00000090 1.0000\n"
-        "  -0.9609 0.8125 1.0000 | 0.0000 1.0000 1.0000 | 00001080 1.0000\n"
-        "draw 12+6 | tex=2 textured=1 tcc=1 clamp_t=1 blend=1 zwrite=0\n"
-        "  -0.8047 0.9554 1.0000 | 0.0000 0.0000 1.0000 | 00001080 1.0000\n"
-        "  -0.6797 0.9554 1.0000 | 2.0000 0.0000 1.0000 | 00001080 1.0000\n"
-        "  -0.8047 0.8125 1.0000 | 0.0000 1.0000 1.0000 | 00001080 1.0000\n"
-        "  -0.6797 0.9554 1.0000 | 2.0000 0.0000 1.0000 | 00000090 1.0000\n"
-        "  -0.6797 0.8125 1.0000 | 2.0000 1.0000 1.0000 | 00000090 1.0000\n"
-        "  -0.8047 0.8125 1.0000 | 0.0000 1.0000 1.0000 | 00000090 1.0000\n"
-        "draw 18+6 | tex=2 textured=1 tcc=1 mag=1 min=1 clamp_s=1 clamp_t=1 blend=1 zwrit\n"
-        "~e=0 distance=1 field=3\n"
-        "  -0.6484 0.9554 1.0000 | 0.0000 0.0625 1.0000 | 00001080 1.0000\n"
-        "  -0.5859 0.9554 1.0000 | 1.0000 0.0625 1.0000 | 00001080 1.0000\n"
-        "  -0.6484 0.8661 1.0000 | 0.0000 0.9375 1.0000 | 00001080 1.0000\n"
-        "  -0.5859 0.9554 1.0000 | 1.0000 0.0625 1.0000 | 00000090 1.0000\n"
-        "  -0.5859 0.8661 1.0000 | 1.0000 0.9375 1.0000 | 00000090 1.0000\n"
-        "  -0.6484 0.8661 1.0000 | 0.0000 0.9375 1.0000 | 00000090 1.0000\n"
-        "draw 24+6 | blend=1 zwrite=0 sx0=120 sx1=139 sy1=39\n"
-        "  -0.5703 0.9554 1.0000 | 0.0000 0.0000 1.0000 | 00001080 1.0000\n"
-        "  -0.4141 0.9554 1.0000 | 8.0000 0.0000 1.0000 | 00001080 1.0000\n"
-        "  -0.5703 0.7768 1.0000 | 0.0000 8.0000 1.0000 | 00001080 1.0000\n"
-        "  -0.4141 0.9554 1.0000 | 8.0000 0.0000 1.0000 | 00000090 1.0000\n"
-        "  -0.4141 0.7768 1.0000 | 8.0000 8.0000 1.0000 | 00000090 1.0000\n"
-        "  -0.5703 0.7768 1.0000 | 0.0000 8.0000 1.0000 | 00000090 1.0000\n"
-        "draw 30+6 | blend=1 zwrite=0 sy1=511 target=65539\n"
-        "  -0.9844 0.9844 1.0000 | 0.0000 0.0000 1.0000 | 00001080 1.0000\n"
-        "  -0.8594 0.9844 1.0000 | 8.0000 0.0000 1.0000 | 00001080 1.0000\n"
-        "  -0.9844 0.8594 1.0000 | 0.0000 8.0000 1.0000 | 00001080 1.0000\n"
-        "  -0.8594 0.9844 1.0000 | 8.0000 0.0000 1.0000 | 00000090 1.0000\n"
-        "  -0.8594 0.8594 1.0000 | 8.0000 8.0000 1.0000 | 00000090 1.0000\n"
-        "  -0.9844 0.8594 1.0000 | 0.0000 8.0000 1.0000 | 00000090 1.0000\n"
-        "draw 36+18 | blend=1 zwrite=0\n"
-        "  -1.0859 -0.3393 1.0000 | 0.0000 0.0000 1.0000 | 00001080 1.0000\n"
-        "  -0.8906 -0.3393 1.0000 | 8.0000 0.0000 1.0000 | 00001080 1.0000\n"
-        "  -1.0859 -0.4286 1.0000 | 0.0000 8.0000 1.0000 | 00001080 1.0000\n"
-        "  -0.8906 -0.3393 1.0000 | 8.0000 0.0000 1.0000 | 00000090 1.0000\n"
-        "  -0.8906 -0.4286 1.0000 | 8.0000 8.0000 1.0000 | 00000090 1.0000\n"
-        "  -1.0859 -0.4286 1.0000 | 0.0000 8.0000 1.0000 | 00000090 1.0000\n"
-        "  -0.0625 -0.3393 1.0000 | 0.0000 0.0000 1.0000 | 00001080 1.0000\n"
-        "  0.0547 -0.3393 1.0000 | 8.0000 0.0000 1.0000 | 00001080 1.0000\n"
-        "  -0.0625 -0.4286 1.0000 | 0.0000 8.0000 1.0000 | 00001080 1.0000\n"
-        "  0.0547 -0.3393 1.0000 | 8.0000 0.0000 1.0000 | 00000090 1.0000\n"
-        "  0.0547 -0.4286 1.0000 | 8.0000 8.0000 1.0000 | 00000090 1.0000\n"
-        "  -0.0625 -0.4286 1.0000 | 0.0000 8.0000 1.0000 | 00000090 1.0000\n"
-        "  0.8828 -0.3393 1.0000 | 0.0000 0.0000 1.0000 | 00001080 1.0000\n"
-        "  1.0781 -0.3393 1.0000 | 8.0000 0.0000 1.0000 | 00001080 1.0000\n"
-        "  0.8828 -0.4286 1.0000 | 0.0000 8.0000 1.0000 | 00001080 1.0000\n"
-        "  1.0781 -0.3393 1.0000 | 8.0000 0.0000 1.0000 | 00000090 1.0000\n"
-        "  1.0781 -0.4286 1.0000 | 8.0000 8.0000 1.0000 | 00000090 1.0000\n"
-        "  0.8828 -0.4286 1.0000 | 0.0000 8.0000 1.0000 | 00000090 1.0000\n"
-        "vertices 54\n");
+    pin("native items", dump(gif), kNativeItemsAndPlaces);
 }
 
-// The recorded commands not drawn as items: a view's picture at its World (once), HudSide, Wide,
-// PictureBand, LastFrame, Mobys, a UiQuad past the list, fills (plain and with depth), clears, a
-// picture from an image (and one missing), the snapshot's picture over a wide whole target, a
-// snapshot, screen effects (prepared, past the list, drawn), a panel's scissor, and a Strip
-// (which run_command passes over: its switch has no case for it).
-void test_run_command_ops() {
-    TexturePool textures;
-    GifInterpreter gif(textures);
+// What the "run command" pin expects.
+constexpr std::string_view kRunCommandOps =
+    "draw 0+6 | textured=1 combine=1 mag=1 min=1 clamp_s=1 clamp_t=1 zwrite=0 whole=1\n"
+    "~ view_picture=11\n"
+    "  -1.0000 1.0000 1.0000 | 0.0000 1.0000 1.0000 | 80808080 1.0000\n"
+    "  0.0000 1.0000 1.0000 | 1.0000 1.0000 1.0000 | 80808080 1.0000\n"
+    "  -1.0000 -1.0000 1.0000 | 0.0000 0.0000 1.0000 | 80808080 1.0000\n"
+    "  0.0000 1.0000 1.0000 | 1.0000 1.0000 1.0000 | 80808080 1.0000\n"
+    "  0.0000 -1.0000 1.0000 | 1.0000 0.0000 1.0000 | 80808080 1.0000\n"
+    "  -1.0000 -1.0000 1.0000 | 0.0000 0.0000 1.0000 | 80808080 1.0000\n"
+    "draw 6+6 | blend=1 zwrite=0\n"
+    "  -1.0234 0.9107 1.0000 | 0.0000 0.0000 1.0000 | 30201040 1.0000\n"
+    "  -0.6328 0.9107 1.0000 | 1.0000 0.0000 1.0000 | 30201040 1.0000\n"
+    "  -1.0234 0.6875 1.0000 | 0.0000 1.0000 1.0000 | 30201040 1.0000\n"
+    "  -0.6328 0.9107 1.0000 | 1.0000 0.0000 1.0000 | 30201040 1.0000\n"
+    "  -0.6328 0.6875 1.0000 | 1.0000 1.0000 1.0000 | 30201040 1.0000\n"
+    "  -1.0234 0.6875 1.0000 | 0.0000 1.0000 1.0000 | 30201040 1.0000\n"
+    "draw 12+0 mobys=8589938688 clear_depth=1 |\n"
+    "draw 12+6 | blend=1 ztest=1 zcompare=2 writes=9\n"
+    "  -0.9609 0.9107 0.0000 | 0.0000 0.0000 1.0000 | 30201040 1.0000\n"
+    "  -0.5703 0.9107 0.0000 | 1.0000 0.0000 1.0000 | 30201040 1.0000\n"
+    "  -0.9609 0.6875 0.0000 | 0.0000 1.0000 1.0000 | 30201040 1.0000\n"
+    "  -0.5703 0.9107 0.0000 | 1.0000 0.0000 1.0000 | 30201040 1.0000\n"
+    "  -0.5703 0.6875 0.0000 | 1.0000 1.0000 1.0000 | 30201040 1.0000\n"
+    "  -0.9609 0.6875 0.0000 | 0.0000 1.0000 1.0000 | 30201040 1.0000\n"
+    "draw 18+6 | zwrite=0\n"
+    "  -1.0000 1.0000 -1.0000 | 0.0000 0.0000 1.0000 | 80000080 1.0000\n"
+    "  1.0000 1.0000 -1.0000 | 1.0000 0.0000 1.0000 | 80000080 1.0000\n"
+    "  -1.0000 -1.0000 -1.0000 | 0.0000 1.0000 1.0000 | 80000080 1.0000\n"
+    "  1.0000 1.0000 -1.0000 | 1.0000 0.0000 1.0000 | 80000080 1.0000\n"
+    "  1.0000 -1.0000 -1.0000 | 1.0000 1.0000 1.0000 | 80000080 1.0000\n"
+    "  -1.0000 -1.0000 -1.0000 | 0.0000 1.0000 1.0000 | 80000080 1.0000\n"
+    "draw 24+6 | tex=2 textured=1 tcc=1 mag=1 min=1 clamp_s=1 clamp_t=1 blend=1 dk=0 \n"
+    "~zwrite=0 sharp=1\n"
+    "  -0.6094 0.5536 1.0000 | 0.0000 0.0000 1.0000 | 80808080 1.0000\n"
+    "  -0.2188 0.5536 1.0000 | 1.0000 0.0000 1.0000 | 80808080 1.0000\n"
+    "  -0.6094 0.3304 1.0000 | 0.0000 1.0000 1.0000 | 80808080 1.0000\n"
+    "  -0.2188 0.5536 1.0000 | 1.0000 0.0000 1.0000 | 80808080 1.0000\n"
+    "  -0.2188 0.3304 1.0000 | 1.0000 1.0000 1.0000 | 80808080 1.0000\n"
+    "  -0.6094 0.3304 1.0000 | 0.0000 1.0000 1.0000 | 80808080 1.0000\n"
+    "draw 30+6 | textured=1 combine=1 clamp_s=1 clamp_t=1 zwrite=0 sharp=1 whole=1 sn\n"
+    "~apshot_picture=21\n"
+    "  -1.0000 1.0000 1.0000 | 0.0000 1.0000 1.0000 | 80808080 1.0000\n"
+    "  1.0000 1.0000 1.0000 | 1.0000 1.0000 1.0000 | 80808080 1.0000\n"
+    "  -1.0000 -1.0000 1.0000 | 0.0000 0.0000 1.0000 | 80808080 1.0000\n"
+    "  1.0000 1.0000 1.0000 | 1.0000 1.0000 1.0000 | 80808080 1.0000\n"
+    "  1.0000 -1.0000 1.0000 | 1.0000 0.0000 1.0000 | 80808080 1.0000\n"
+    "  -1.0000 -1.0000 1.0000 | 0.0000 0.0000 1.0000 | 80808080 1.0000\n"
+    "draw 36+0 snapshot=22 |\n"
+    "draw 36+0 effect=1 threshold=64 blur=2 |\n"
+    "draw 36+6 | zwrite=0 sx0=5 sx1=49 sy0=6 sy1=59 target=65540\n"
+    "  -1.0000 1.0000 1.0000 | 0.0000 0.0000 1.0000 | 80808080 1.0000\n"
+    "  1.0000 1.0000 1.0000 | 1.0000 0.0000 1.0000 | 80808080 1.0000\n"
+    "  -1.0000 -1.0000 1.0000 | 0.0000 1.0000 1.0000 | 80808080 1.0000\n"
+    "  1.0000 1.0000 1.0000 | 1.0000 0.0000 1.0000 | 80808080 1.0000\n"
+    "  1.0000 -1.0000 1.0000 | 1.0000 1.0000 1.0000 | 80808080 1.0000\n"
+    "  -1.0000 -1.0000 1.0000 | 0.0000 1.0000 1.0000 | 80808080 1.0000\n"
+    "draw 42+0 mobys=4294975488 centre_x=12800 centre_y=6400 clear_depth=1 | target=6\n"
+    "~5540\n"
+    "vertices 42\n";
 
-    gif.set_view_pictures({11, 0, 0, 0});
-    FrameRecording r;
+// Returns a recorded command of kind `o`, the rest of it left at its defaults.
+FrameCommand frame_op(FrameOp o) {
+    FrameCommand c;
+
+    c.op = o;
+    return c;
+}
+
+// Adds to `r` the view, the images and the screen effect test_run_command_ops reads.
+void add_run_inputs(FrameRecording& r) {
     FrameView view;
 
     view.view = 0;
@@ -1737,34 +1879,34 @@ void test_run_command_ops() {
     glow.threshold = 0x40;
     glow.blur = 2;
     r.screen_effects.push_back(glow);
-    const auto op = [](FrameOp o) {
-        FrameCommand c;
-        c.op = o;
-        return c;
-    };
-    FrameCommand world = op(FrameOp::World);
+}
+
+// Returns the first commands of test_run_command_ops: the world, the HUD's sides, wide, the
+// picture band, the last frame, mobys, a native quad past the list and the fills.
+std::vector<FrameCommand> world_and_hud_commands() {
+    FrameCommand world = frame_op(FrameOp::World);
 
     world.view = 0;
     FrameCommand far_world = world;
 
     far_world.view = 3;
-    FrameCommand hud = op(FrameOp::HudSide);
+    FrameCommand hud = frame_op(FrameOp::HudSide);
 
     hud.index = 16;
-    FrameCommand hud_end = op(FrameOp::HudSide);
-    FrameCommand wide = op(FrameOp::Wide);
+    const FrameCommand hud_end = frame_op(FrameOp::HudSide);
+    FrameCommand wide = frame_op(FrameOp::Wide);
 
     wide.index = 1;
-    FrameCommand band = op(FrameOp::PictureBand);
+    FrameCommand band = frame_op(FrameOp::PictureBand);
 
     band.index = 1;
-    FrameCommand mobys = op(FrameOp::Mobys);
+    FrameCommand mobys = frame_op(FrameOp::Mobys);
 
     mobys.value = 0x2'0000'1000ull;
-    FrameCommand quad = op(FrameOp::UiQuad);
+    FrameCommand quad = frame_op(FrameOp::UiQuad);
 
     quad.index = 4;
-    FrameCommand fill = op(FrameOp::Fill);
+    FrameCommand fill = frame_op(FrameOp::Fill);
 
     fill.whole = false;
     fill.rect = {10.0f, 20.0f, 110.0f, 70.0f};
@@ -1777,11 +1919,33 @@ void test_run_command_ops() {
     depth_fill.depth = {true, DepthCompare::GreaterEqual};
     depth_fill.depth_write = true;
     depth_fill.writes = kWriteRed | kWriteAlpha;
-    FrameCommand clear = op(FrameOp::Clear);
+
+    return {
+        world,
+        world,
+        far_world,
+        frame_op(FrameOp::WorldMobys),
+        frame_op(FrameOp::EffectQuad),
+        hud,
+        fill,
+        hud_end,
+        wide,
+        band,
+        frame_op(FrameOp::LastFrame),
+        mobys,
+        quad,
+        depth_fill,
+    };
+}
+
+// Returns the last commands of test_run_command_ops: the clear, the pictures, the snapshot, the
+// screen effects, a panel with its scissor, fill and mobys, and a Strip.
+std::vector<FrameCommand> picture_and_effect_commands() {
+    FrameCommand clear = frame_op(FrameOp::Clear);
 
     clear.clear = kClearColour;
     clear.rgba = 0x8000'0080u;
-    FrameCommand picture = op(FrameOp::Picture);
+    FrameCommand picture = frame_op(FrameOp::Picture);
 
     picture.value = 1;
     picture.whole = false;
@@ -1790,63 +1954,72 @@ void test_run_command_ops() {
     FrameCommand missing = picture;
 
     missing.value = 2;
-    FrameCommand snapshot_picture = op(FrameOp::Picture);
+    FrameCommand snapshot_picture = frame_op(FrameOp::Picture);
 
     snapshot_picture.index = 21;
     snapshot_picture.wide = true;
-    FrameCommand snapshot = op(FrameOp::Snapshot);
+    FrameCommand snapshot = frame_op(FrameOp::Snapshot);
 
     snapshot.index = 22;
-    FrameCommand prepared = op(FrameOp::ScreenEffect);
+    FrameCommand prepared = frame_op(FrameOp::ScreenEffect);
 
     prepared.view_effect_prepared = true;
-    FrameCommand past_effect = op(FrameOp::ScreenEffect);
+    FrameCommand past_effect = frame_op(FrameOp::ScreenEffect);
 
     past_effect.index = 5;
-    FrameCommand effect = op(FrameOp::ScreenEffect);
-    FrameCommand begin = op(FrameOp::TargetBegin);
+    const FrameCommand effect = frame_op(FrameOp::ScreenEffect);
+    FrameCommand begin = frame_op(FrameOp::TargetBegin);
 
     begin.index = kRecordedTargets + 4;
     begin.width = 200;
     begin.height = 100;
-    FrameCommand panel_scissor = op(FrameOp::Scissor);
+    FrameCommand panel_scissor = frame_op(FrameOp::Scissor);
 
     panel_scissor.whole = false;
     panel_scissor.rect = {5.0f, 6.0f, 50.0f, 60.0f};
-    FrameCommand panel_fill = op(FrameOp::Fill);
-    FrameCommand panel_mobys = mobys;
+    const FrameCommand panel_fill = frame_op(FrameOp::Fill);
+    FrameCommand panel_mobys = frame_op(FrameOp::Mobys);
 
     panel_mobys.value = 0x1'0000'2000ull;
-    r.commands =
-        {world,
-         world,
-         far_world,
-         op(FrameOp::WorldMobys),
-         op(FrameOp::EffectQuad),
-         hud,
-         fill,
-         hud_end,
-         wide,
-         band,
-         op(FrameOp::LastFrame),
-         mobys,
-         quad,
-         depth_fill,
-         clear,
-         picture,
-         missing,
-         snapshot_picture,
-         snapshot,
-         prepared,
-         past_effect,
-         effect,
-         begin,
-         panel_scissor,
-         panel_fill,
-         panel_mobys,
-         op(FrameOp::TargetEnd),
-         op(FrameOp::Strip)};
+
+    return {
+        clear,
+        picture,
+        missing,
+        snapshot_picture,
+        snapshot,
+        prepared,
+        past_effect,
+        effect,
+        begin,
+        panel_scissor,
+        panel_fill,
+        panel_mobys,
+        frame_op(FrameOp::TargetEnd),
+        frame_op(FrameOp::Strip),
+    };
+}
+
+// The recorded commands not drawn as items: a view's picture at its World (once), HudSide, Wide,
+// PictureBand, LastFrame, Mobys, a UiQuad past the list, fills (plain and with depth), clears, a
+// picture from an image (and one missing), the snapshot's picture over a wide whole target, a
+// snapshot, screen effects (prepared, past the list, drawn), a panel's scissor, and a Strip
+// (which run_command passes over: its switch has no case for it).
+void test_run_command_ops() {
+    TexturePool textures;
+    GifInterpreter gif(textures);
+
+    gif.set_view_pictures({11, 0, 0, 0});
+    FrameRecording r;
+
+    add_run_inputs(r);
+    r.commands = world_and_hud_commands();
+    const std::vector<FrameCommand> rest = picture_and_effect_commands();
+
+    r.commands.insert(r.commands.end(), rest.begin(), rest.end());
     std::vector<FrameSplice> splices;
+
+    splices.reserve(r.commands.size());
 
     // Every command in order.
     for (std::uint32_t i = 0; i < r.commands.size(); ++i) {
@@ -1856,67 +2029,82 @@ void test_run_command_ops() {
     gif.set_screen_mobys(true);
     gif.set_commands(&r, splices, 0);
     gif.finish_commands();
-    pin("run command",
-        dump(gif),
-        "draw 0+6 | textured=1 combine=1 mag=1 min=1 clamp_s=1 clamp_t=1 zwrite=0 whole=1\n"
-        "~ view_picture=11\n"
-        "  -1.0000 1.0000 1.0000 | 0.0000 1.0000 1.0000 | 80808080 1.0000\n"
-        "  0.0000 1.0000 1.0000 | 1.0000 1.0000 1.0000 | 80808080 1.0000\n"
-        "  -1.0000 -1.0000 1.0000 | 0.0000 0.0000 1.0000 | 80808080 1.0000\n"
-        "  0.0000 1.0000 1.0000 | 1.0000 1.0000 1.0000 | 80808080 1.0000\n"
-        "  0.0000 -1.0000 1.0000 | 1.0000 0.0000 1.0000 | 80808080 1.0000\n"
-        "  -1.0000 -1.0000 1.0000 | 0.0000 0.0000 1.0000 | 80808080 1.0000\n"
-        "draw 6+6 | blend=1 zwrite=0\n"
-        "  -1.0234 0.9107 1.0000 | 0.0000 0.0000 1.0000 | 30201040 1.0000\n"
-        "  -0.6328 0.9107 1.0000 | 1.0000 0.0000 1.0000 | 30201040 1.0000\n"
-        "  -1.0234 0.6875 1.0000 | 0.0000 1.0000 1.0000 | 30201040 1.0000\n"
-        "  -0.6328 0.9107 1.0000 | 1.0000 0.0000 1.0000 | 30201040 1.0000\n"
-        "  -0.6328 0.6875 1.0000 | 1.0000 1.0000 1.0000 | 30201040 1.0000\n"
-        "  -1.0234 0.6875 1.0000 | 0.0000 1.0000 1.0000 | 30201040 1.0000\n"
-        "draw 12+0 mobys=8589938688 clear_depth=1 |\n"
-        "draw 12+6 | blend=1 ztest=1 zcompare=2 writes=9\n"
-        "  -0.9609 0.9107 0.0000 | 0.0000 0.0000 1.0000 | 30201040 1.0000\n"
-        "  -0.5703 0.9107 0.0000 | 1.0000 0.0000 1.0000 | 30201040 1.0000\n"
-        "  -0.9609 0.6875 0.0000 | 0.0000 1.0000 1.0000 | 30201040 1.0000\n"
-        "  -0.5703 0.9107 0.0000 | 1.0000 0.0000 1.0000 | 30201040 1.0000\n"
-        "  -0.5703 0.6875 0.0000 | 1.0000 1.0000 1.0000 | 30201040 1.0000\n"
-        "  -0.9609 0.6875 0.0000 | 0.0000 1.0000 1.0000 | 30201040 1.0000\n"
-        "draw 18+6 | zwrite=0\n"
-        "  -1.0000 1.0000 -1.0000 | 0.0000 0.0000 1.0000 | 80000080 1.0000\n"
-        "  1.0000 1.0000 -1.0000 | 1.0000 0.0000 1.0000 | 80000080 1.0000\n"
-        "  -1.0000 -1.0000 -1.0000 | 0.0000 1.0000 1.0000 | 80000080 1.0000\n"
-        "  1.0000 1.0000 -1.0000 | 1.0000 0.0000 1.0000 | 80000080 1.0000\n"
-        "  1.0000 -1.0000 -1.0000 | 1.0000 1.0000 1.0000 | 80000080 1.0000\n"
-        "  -1.0000 -1.0000 -1.0000 | 0.0000 1.0000 1.0000 | 80000080 1.0000\n"
-        "draw 24+6 | tex=2 textured=1 tcc=1 mag=1 min=1 clamp_s=1 clamp_t=1 blend=1 dk=0 \n"
-        "~zwrite=0 sharp=1\n"
-        "  -0.6094 0.5536 1.0000 | 0.0000 0.0000 1.0000 | 80808080 1.0000\n"
-        "  -0.2188 0.5536 1.0000 | 1.0000 0.0000 1.0000 | 80808080 1.0000\n"
-        "  -0.6094 0.3304 1.0000 | 0.0000 1.0000 1.0000 | 80808080 1.0000\n"
-        "  -0.2188 0.5536 1.0000 | 1.0000 0.0000 1.0000 | 80808080 1.0000\n"
-        "  -0.2188 0.3304 1.0000 | 1.0000 1.0000 1.0000 | 80808080 1.0000\n"
-        "  -0.6094 0.3304 1.0000 | 0.0000 1.0000 1.0000 | 80808080 1.0000\n"
-        "draw 30+6 | textured=1 combine=1 clamp_s=1 clamp_t=1 zwrite=0 sharp=1 whole=1 sn\n"
-        "~apshot_picture=21\n"
-        "  -1.0000 1.0000 1.0000 | 0.0000 1.0000 1.0000 | 80808080 1.0000\n"
-        "  1.0000 1.0000 1.0000 | 1.0000 1.0000 1.0000 | 80808080 1.0000\n"
-        "  -1.0000 -1.0000 1.0000 | 0.0000 0.0000 1.0000 | 80808080 1.0000\n"
-        "  1.0000 1.0000 1.0000 | 1.0000 1.0000 1.0000 | 80808080 1.0000\n"
-        "  1.0000 -1.0000 1.0000 | 1.0000 0.0000 1.0000 | 80808080 1.0000\n"
-        "  -1.0000 -1.0000 1.0000 | 0.0000 0.0000 1.0000 | 80808080 1.0000\n"
-        "draw 36+0 snapshot=22 |\n"
-        "draw 36+0 effect=1 threshold=64 blur=2 |\n"
-        "draw 36+6 | zwrite=0 sx0=5 sx1=49 sy0=6 sy1=59 target=65540\n"
-        "  -1.0000 1.0000 1.0000 | 0.0000 0.0000 1.0000 | 80808080 1.0000\n"
-        "  1.0000 1.0000 1.0000 | 1.0000 0.0000 1.0000 | 80808080 1.0000\n"
-        "  -1.0000 -1.0000 1.0000 | 0.0000 1.0000 1.0000 | 80808080 1.0000\n"
-        "  1.0000 1.0000 1.0000 | 1.0000 0.0000 1.0000 | 80808080 1.0000\n"
-        "  1.0000 -1.0000 1.0000 | 1.0000 1.0000 1.0000 | 80808080 1.0000\n"
-        "  -1.0000 -1.0000 1.0000 | 0.0000 1.0000 1.0000 | 80808080 1.0000\n"
-        "draw 42+0 mobys=4294975488 centre_x=12800 centre_y=6400 clear_depth=1 | target=6\n"
-        "~5540\n"
-        "vertices 42\n");
+    pin("run command", dump(gif), kRunCommandOps);
 }
+
+// What the "draw frame upload" pin expects.
+constexpr std::string_view kDrawFrameUpload =
+    "variant 0\n"
+    "draw 0+24 | tex=2 textured=1 combine=1 clamp_s=1 clamp_t=1 zwrite=0\n"
+    "  -0.9609 0.9107 -1.0000 | 0.0000 0.0000 1.0000 | 80808080 1.0000\n"
+    "  -0.7109 0.9107 -1.0000 | 0.5000 0.0000 1.0000 | 80808080 1.0000\n"
+    "  -0.9609 0.7679 -1.0000 | 0.0000 0.5000 1.0000 | 80808080 1.0000\n"
+    "  -0.7109 0.9107 -1.0000 | 0.5000 0.0000 1.0000 | 80808080 1.0000\n"
+    "  -0.7109 0.7679 -1.0000 | 0.5000 0.5000 1.0000 | 80808080 1.0000\n"
+    "  -0.9609 0.7679 -1.0000 | 0.0000 0.5000 1.0000 | 80808080 1.0000\n"
+    "  -0.7109 0.9107 -1.0000 | 0.5000 0.0000 1.0000 | 80808080 1.0000\n"
+    "  -0.6484 0.9107 -1.0000 | 0.6250 0.0000 1.0000 | 80808080 1.0000\n"
+    "  -0.7109 0.7679 -1.0000 | 0.5000 0.5000 1.0000 | 80808080 1.0000\n"
+    "  -0.6484 0.9107 -1.0000 | 0.6250 0.0000 1.0000 | 80808080 1.0000\n"
+    "  -0.6484 0.7679 -1.0000 | 0.6250 0.5000 1.0000 | 80808080 1.0000\n"
+    "  -0.7109 0.7679 -1.0000 | 0.5000 0.5000 1.0000 | 80808080 1.0000\n"
+    "  -0.9609 0.7679 -1.0000 | 0.0000 0.5000 1.0000 | 80808080 1.0000\n"
+    "  -0.7109 0.7679 -1.0000 | 0.5000 0.5000 1.0000 | 80808080 1.0000\n"
+    "  -0.9609 0.7321 -1.0000 | 0.0000 0.6250 1.0000 | 80808080 1.0000\n"
+    "  -0.7109 0.7679 -1.0000 | 0.5000 0.5000 1.0000 | 80808080 1.0000\n"
+    "  -0.7109 0.7321 -1.0000 | 0.5000 0.6250 1.0000 | 80808080 1.0000\n"
+    "  -0.9609 0.7321 -1.0000 | 0.0000 0.6250 1.0000 | 80808080 1.0000\n"
+    "  -0.7109 0.7679 -1.0000 | 0.5000 0.5000 1.0000 | 80808080 1.0000\n"
+    "  -0.6484 0.7679 -1.0000 | 0.6250 0.5000 1.0000 | 80808080 1.0000\n"
+    "  -0.7109 0.7321 -1.0000 | 0.5000 0.6250 1.0000 | 80808080 1.0000\n"
+    "  -0.6484 0.7679 -1.0000 | 0.6250 0.5000 1.0000 | 80808080 1.0000\n"
+    "  -0.6484 0.7321 -1.0000 | 0.6250 0.6250 1.0000 | 80808080 1.0000\n"
+    "  -0.7109 0.7321 -1.0000 | 0.5000 0.6250 1.0000 | 80808080 1.0000\n"
+    "vertices 24\n"
+    "variant 1\n"
+    "draw 0+24 | textured=1 combine=1 clamp_s=1 clamp_t=1 zwrite=0 snapshot=1\n"
+    "  -0.9609 0.9107 -1.0000 | 0.0195 0.9554 1.0000 | 80808080 1.0000\n"
+    "  -0.7109 0.9107 -1.0000 | 0.1445 0.9554 1.0000 | 80808080 1.0000\n"
+    "  -0.9609 0.7679 -1.0000 | 0.0195 0.8839 1.0000 | 80808080 1.0000\n"
+    "  -0.7109 0.9107 -1.0000 | 0.1445 0.9554 1.0000 | 80808080 1.0000\n"
+    "  -0.7109 0.7679 -1.0000 | 0.1445 0.8839 1.0000 | 80808080 1.0000\n"
+    "  -0.9609 0.7679 -1.0000 | 0.0195 0.8839 1.0000 | 80808080 1.0000\n"
+    "  -0.7109 0.9107 -1.0000 | 0.1445 0.9554 1.0000 | 80808080 1.0000\n"
+    "  -0.6484 0.9107 -1.0000 | 0.1758 0.9554 1.0000 | 80808080 1.0000\n"
+    "  -0.7109 0.7679 -1.0000 | 0.1445 0.8839 1.0000 | 80808080 1.0000\n"
+    "  -0.6484 0.9107 -1.0000 | 0.1758 0.9554 1.0000 | 80808080 1.0000\n"
+    "  -0.6484 0.7679 -1.0000 | 0.1758 0.8839 1.0000 | 80808080 1.0000\n"
+    "  -0.7109 0.7679 -1.0000 | 0.1445 0.8839 1.0000 | 80808080 1.0000\n"
+    "  -0.9609 0.7679 -1.0000 | 0.0195 0.8839 1.0000 | 80808080 1.0000\n"
+    "  -0.7109 0.7679 -1.0000 | 0.1445 0.8839 1.0000 | 80808080 1.0000\n"
+    "  -0.9609 0.7321 -1.0000 | 0.0195 0.8661 1.0000 | 80808080 1.0000\n"
+    "  -0.7109 0.7679 -1.0000 | 0.1445 0.8839 1.0000 | 80808080 1.0000\n"
+    "  -0.7109 0.7321 -1.0000 | 0.1445 0.8661 1.0000 | 80808080 1.0000\n"
+    "  -0.9609 0.7321 -1.0000 | 0.0195 0.8661 1.0000 | 80808080 1.0000\n"
+    "  -0.7109 0.7679 -1.0000 | 0.1445 0.8839 1.0000 | 80808080 1.0000\n"
+    "  -0.6484 0.7679 -1.0000 | 0.1758 0.8839 1.0000 | 80808080 1.0000\n"
+    "  -0.7109 0.7321 -1.0000 | 0.1445 0.8661 1.0000 | 80808080 1.0000\n"
+    "  -0.6484 0.7679 -1.0000 | 0.1758 0.8839 1.0000 | 80808080 1.0000\n"
+    "  -0.6484 0.7321 -1.0000 | 0.1758 0.8661 1.0000 | 80808080 1.0000\n"
+    "  -0.7109 0.7321 -1.0000 | 0.1445 0.8661 1.0000 | 80808080 1.0000\n"
+    "vertices 24\n"
+    "variant 2\n"
+    "draw 0+12 | tex=2 textured=1 combine=1 clamp_s=1 clamp_t=1 zwrite=0\n"
+    "  -0.9609 -0.9196 -1.0000 | 0.0000 0.0000 1.0000 | 80808080 1.0000\n"
+    "  -0.7109 -0.9196 -1.0000 | 0.5000 0.0000 1.0000 | 80808080 1.0000\n"
+    "  -0.9609 -1.0625 -1.0000 | 0.0000 0.5000 1.0000 | 80808080 1.0000\n"
+    "  -0.7109 -0.9196 -1.0000 | 0.5000 0.0000 1.0000 | 80808080 1.0000\n"
+    "  -0.7109 -1.0625 -1.0000 | 0.5000 0.5000 1.0000 | 80808080 1.0000\n"
+    "  -0.9609 -1.0625 -1.0000 | 0.0000 0.5000 1.0000 | 80808080 1.0000\n"
+    "  -0.7109 -0.9196 -1.0000 | 0.5000 0.0000 1.0000 | 80808080 1.0000\n"
+    "  -0.6484 -0.9196 -1.0000 | 0.6250 0.0000 1.0000 | 80808080 1.0000\n"
+    "  -0.7109 -1.0625 -1.0000 | 0.5000 0.5000 1.0000 | 80808080 1.0000\n"
+    "  -0.6484 -0.9196 -1.0000 | 0.6250 0.0000 1.0000 | 80808080 1.0000\n"
+    "  -0.6484 -1.0625 -1.0000 | 0.6250 0.5000 1.0000 | 80808080 1.0000\n"
+    "  -0.7109 -1.0625 -1.0000 | 0.5000 0.5000 1.0000 | 80808080 1.0000\n"
+    "vertices 12\n"
+    "variant 3\n"
+    "vertices 0\n";
 
 // A 32-bit upload into the draw buffer is drawn into the frame, one quad per page run: from its
 // own texture, from the snapshot when its bytes are what the port answered a read-back with, and
@@ -1955,79 +2143,7 @@ void test_draw_frame_upload() {
         out += std::format("variant {}\n", variant) + dump(gif);
     }
 
-    pin("draw frame upload",
-        out,
-        "variant 0\n"
-        "draw 0+24 | tex=2 textured=1 combine=1 clamp_s=1 clamp_t=1 zwrite=0\n"
-        "  -0.9609 0.9107 -1.0000 | 0.0000 0.0000 1.0000 | 80808080 1.0000\n"
-        "  -0.7109 0.9107 -1.0000 | 0.5000 0.0000 1.0000 | 80808080 1.0000\n"
-        "  -0.9609 0.7679 -1.0000 | 0.0000 0.5000 1.0000 | 80808080 1.0000\n"
-        "  -0.7109 0.9107 -1.0000 | 0.5000 0.0000 1.0000 | 80808080 1.0000\n"
-        "  -0.7109 0.7679 -1.0000 | 0.5000 0.5000 1.0000 | 80808080 1.0000\n"
-        "  -0.9609 0.7679 -1.0000 | 0.0000 0.5000 1.0000 | 80808080 1.0000\n"
-        "  -0.7109 0.9107 -1.0000 | 0.5000 0.0000 1.0000 | 80808080 1.0000\n"
-        "  -0.6484 0.9107 -1.0000 | 0.6250 0.0000 1.0000 | 80808080 1.0000\n"
-        "  -0.7109 0.7679 -1.0000 | 0.5000 0.5000 1.0000 | 80808080 1.0000\n"
-        "  -0.6484 0.9107 -1.0000 | 0.6250 0.0000 1.0000 | 80808080 1.0000\n"
-        "  -0.6484 0.7679 -1.0000 | 0.6250 0.5000 1.0000 | 80808080 1.0000\n"
-        "  -0.7109 0.7679 -1.0000 | 0.5000 0.5000 1.0000 | 80808080 1.0000\n"
-        "  -0.9609 0.7679 -1.0000 | 0.0000 0.5000 1.0000 | 80808080 1.0000\n"
-        "  -0.7109 0.7679 -1.0000 | 0.5000 0.5000 1.0000 | 80808080 1.0000\n"
-        "  -0.9609 0.7321 -1.0000 | 0.0000 0.6250 1.0000 | 80808080 1.0000\n"
-        "  -0.7109 0.7679 -1.0000 | 0.5000 0.5000 1.0000 | 80808080 1.0000\n"
-        "  -0.7109 0.7321 -1.0000 | 0.5000 0.6250 1.0000 | 80808080 1.0000\n"
-        "  -0.9609 0.7321 -1.0000 | 0.0000 0.6250 1.0000 | 80808080 1.0000\n"
-        "  -0.7109 0.7679 -1.0000 | 0.5000 0.5000 1.0000 | 80808080 1.0000\n"
-        "  -0.6484 0.7679 -1.0000 | 0.6250 0.5000 1.0000 | 80808080 1.0000\n"
-        "  -0.7109 0.7321 -1.0000 | 0.5000 0.6250 1.0000 | 80808080 1.0000\n"
-        "  -0.6484 0.7679 -1.0000 | 0.6250 0.5000 1.0000 | 80808080 1.0000\n"
-        "  -0.6484 0.7321 -1.0000 | 0.6250 0.6250 1.0000 | 80808080 1.0000\n"
-        "  -0.7109 0.7321 -1.0000 | 0.5000 0.6250 1.0000 | 80808080 1.0000\n"
-        "vertices 24\n"
-        "variant 1\n"
-        "draw 0+24 | textured=1 combine=1 clamp_s=1 clamp_t=1 zwrite=0 snapshot=1\n"
-        "  -0.9609 0.9107 -1.0000 | 0.0195 0.9554 1.0000 | 80808080 1.0000\n"
-        "  -0.7109 0.9107 -1.0000 | 0.1445 0.9554 1.0000 | 80808080 1.0000\n"
-        "  -0.9609 0.7679 -1.0000 | 0.0195 0.8839 1.0000 | 80808080 1.0000\n"
-        "  -0.7109 0.9107 -1.0000 | 0.1445 0.9554 1.0000 | 80808080 1.0000\n"
-        "  -0.7109 0.7679 -1.0000 | 0.1445 0.8839 1.0000 | 80808080 1.0000\n"
-        "  -0.9609 0.7679 -1.0000 | 0.0195 0.8839 1.0000 | 80808080 1.0000\n"
-        "  -0.7109 0.9107 -1.0000 | 0.1445 0.9554 1.0000 | 80808080 1.0000\n"
-        "  -0.6484 0.9107 -1.0000 | 0.1758 0.9554 1.0000 | 80808080 1.0000\n"
-        "  -0.7109 0.7679 -1.0000 | 0.1445 0.8839 1.0000 | 80808080 1.0000\n"
-        "  -0.6484 0.9107 -1.0000 | 0.1758 0.9554 1.0000 | 80808080 1.0000\n"
-        "  -0.6484 0.7679 -1.0000 | 0.1758 0.8839 1.0000 | 80808080 1.0000\n"
-        "  -0.7109 0.7679 -1.0000 | 0.1445 0.8839 1.0000 | 80808080 1.0000\n"
-        "  -0.9609 0.7679 -1.0000 | 0.0195 0.8839 1.0000 | 80808080 1.0000\n"
-        "  -0.7109 0.7679 -1.0000 | 0.1445 0.8839 1.0000 | 80808080 1.0000\n"
-        "  -0.9609 0.7321 -1.0000 | 0.0195 0.8661 1.0000 | 80808080 1.0000\n"
-        "  -0.7109 0.7679 -1.0000 | 0.1445 0.8839 1.0000 | 80808080 1.0000\n"
-        "  -0.7109 0.7321 -1.0000 | 0.1445 0.8661 1.0000 | 80808080 1.0000\n"
-        "  -0.9609 0.7321 -1.0000 | 0.0195 0.8661 1.0000 | 80808080 1.0000\n"
-        "  -0.7109 0.7679 -1.0000 | 0.1445 0.8839 1.0000 | 80808080 1.0000\n"
-        "  -0.6484 0.7679 -1.0000 | 0.1758 0.8839 1.0000 | 80808080 1.0000\n"
-        "  -0.7109 0.7321 -1.0000 | 0.1445 0.8661 1.0000 | 80808080 1.0000\n"
-        "  -0.6484 0.7679 -1.0000 | 0.1758 0.8839 1.0000 | 80808080 1.0000\n"
-        "  -0.6484 0.7321 -1.0000 | 0.1758 0.8661 1.0000 | 80808080 1.0000\n"
-        "  -0.7109 0.7321 -1.0000 | 0.1445 0.8661 1.0000 | 80808080 1.0000\n"
-        "vertices 24\n"
-        "variant 2\n"
-        "draw 0+12 | tex=2 textured=1 combine=1 clamp_s=1 clamp_t=1 zwrite=0\n"
-        "  -0.9609 -0.9196 -1.0000 | 0.0000 0.0000 1.0000 | 80808080 1.0000\n"
-        "  -0.7109 -0.9196 -1.0000 | 0.5000 0.0000 1.0000 | 80808080 1.0000\n"
-        "  -0.9609 -1.0625 -1.0000 | 0.0000 0.5000 1.0000 | 80808080 1.0000\n"
-        "  -0.7109 -0.9196 -1.0000 | 0.5000 0.0000 1.0000 | 80808080 1.0000\n"
-        "  -0.7109 -1.0625 -1.0000 | 0.5000 0.5000 1.0000 | 80808080 1.0000\n"
-        "  -0.9609 -1.0625 -1.0000 | 0.0000 0.5000 1.0000 | 80808080 1.0000\n"
-        "  -0.7109 -0.9196 -1.0000 | 0.5000 0.0000 1.0000 | 80808080 1.0000\n"
-        "  -0.6484 -0.9196 -1.0000 | 0.6250 0.0000 1.0000 | 80808080 1.0000\n"
-        "  -0.7109 -1.0625 -1.0000 | 0.5000 0.5000 1.0000 | 80808080 1.0000\n"
-        "  -0.6484 -0.9196 -1.0000 | 0.6250 0.0000 1.0000 | 80808080 1.0000\n"
-        "  -0.6484 -1.0625 -1.0000 | 0.6250 0.5000 1.0000 | 80808080 1.0000\n"
-        "  -0.7109 -1.0625 -1.0000 | 0.5000 0.5000 1.0000 | 80808080 1.0000\n"
-        "vertices 12\n"
-        "variant 3\n"
-        "vertices 0\n");
+    pin("draw frame upload", out, kDrawFrameUpload);
 }
 
 // frame_pixel(): below the draw buffer, off a page start, of no width, inside, on a later page row,
@@ -2072,50 +2188,155 @@ void test_frame_pixel() {
         "1E00 8 0,0 -> 0 0,448\n");
 }
 
-// translate_blend() for every ALPHA the chip takes (A, B, D of Cs, Cd and 0, C of As, Ad and FIX,
-// FIX below and above 1), and for two blends no ALPHA makes: both terms negative, and a weight
-// above 1 that weighs Cd too.
-void test_translate_blend_table() {
-    std::string out;
+// What the "translate blend" pin expects.
+constexpr std::string_view kTranslateBlendTable = "0000 40: 1 0 8006 0.0000 0 0.0000 1\n"
+                                                  "0001 40: 0 1 8006 0.0000 0 0.0000 1\n"
+                                                  "0002 40: 0 0 8006 0.0000 0 0.0000 1\n"
+                                                  "0010 40: 1 0 8006 0.0000 0 0.0000 1\n"
+                                                  "0011 40: 0 1 8006 0.0000 0 0.0000 1\n"
+                                                  "0012 40: 0 0 8006 0.0000 0 0.0000 1\n"
+                                                  "0020 40: 1 0 8006 0.5000 0 0.0000 1\n"
+                                                  "0020 C0: 1 0 8006 1.0000 0 0.0000 1\n"
+                                                  "0021 40: 0 1 8006 0.5000 0 0.0000 1\n"
+                                                  "0021 C0: 0 1 8006 1.0000 0 0.0000 1\n"
+                                                  "0022 40: 0 0 8006 0.5000 0 0.0000 1\n"
+                                                  "0022 C0: 0 0 8006 1.0000 0 0.0000 1\n"
+                                                  "0100 40: 1 302 800A 0.0000 0 0.0000 0\n"
+                                                  "0101 40: 1 303 8006 0.0000 5 0.0000 1\n"
+                                                  "0102 40: 302 302 800A 0.0000 0 0.0000 1\n"
+                                                  "0110 40: 1 304 800A 0.0000 0 0.0000 0\n"
+                                                  "0111 40: 304 305 8006 0.0000 0 0.0000 1\n"
+                                                  "0112 40: 304 304 800A 0.0000 0 0.0000 1\n"
+                                                  "0120 40: 1 8003 800A 0.5000 0 0.0000 0\n"
+                                                  "0120 C0: 1 8003 800A 1.0000 0 0.0000 0\n"
+                                                  "0121 40: 8003 8004 8006 0.5000 0 0.0000 1\n"
+                                                  "0121 C0: 8003 8004 8006 1.0000 0 0.0000 0\n"
+                                                  "0122 40: 8003 8003 800A 0.5000 0 0.0000 1\n"
+                                                  "0122 C0: 8003 8003 800A 1.0000 0 0.0000 0\n"
+                                                  "0200 40: 1 0 8006 0.0000 0 0.0000 0\n"
+                                                  "0201 40: 1 1 8006 0.0000 1 0.0000 1\n"
+                                                  "0202 40: 1 0 8006 0.0000 1 0.0000 1\n"
+                                                  "0210 40: 1 0 8006 0.0000 0 0.0000 0\n"
+                                                  "0211 40: 304 1 8006 0.0000 0 0.0000 1\n"
+                                                  "0212 40: 304 0 8006 0.0000 0 0.0000 1\n"
+                                                  "0220 40: 1 0 8006 0.5000 0 0.0000 0\n"
+                                                  "0220 C0: 1 0 8006 1.0000 0 0.0000 0\n"
+                                                  "0221 40: 8003 1 8006 0.5000 0 0.0000 1\n"
+                                                  "0221 C0: 1 1 8006 1.0000 2 1.5000 1\n"
+                                                  "0222 40: 8003 0 8006 0.5000 0 0.0000 1\n"
+                                                  "0222 C0: 1 0 8006 1.0000 2 1.5000 1\n"
+                                                  "1000 40: 303 302 8006 0.0000 0 0.0000 1\n"
+                                                  "1001 40: 302 1 800B 0.0000 0 0.0000 0\n"
+                                                  "1002 40: 302 302 800B 0.0000 0 0.0000 1\n"
+                                                  "1010 40: 305 304 8006 0.0000 0 0.0000 1\n"
+                                                  "1011 40: 304 1 800B 0.0000 0 0.0000 0\n"
+                                                  "1012 40: 304 304 800B 0.0000 0 0.0000 1\n"
+                                                  "1020 40: 8004 8003 8006 0.5000 0 0.0000 1\n"
+                                                  "1020 C0: 8004 8003 8006 1.0000 0 0.0000 0\n"
+                                                  "1021 40: 8003 1 800B 0.5000 0 0.0000 0\n"
+                                                  "1021 C0: 8003 1 800B 1.0000 0 0.0000 0\n"
+                                                  "1022 40: 8003 8003 800B 0.5000 0 0.0000 1\n"
+                                                  "1022 C0: 8003 8003 800B 1.0000 0 0.0000 0\n"
+                                                  "1100 40: 1 0 8006 0.0000 0 0.0000 1\n"
+                                                  "1101 40: 0 1 8006 0.0000 0 0.0000 1\n"
+                                                  "1102 40: 0 0 8006 0.0000 0 0.0000 1\n"
+                                                  "1110 40: 1 0 8006 0.0000 0 0.0000 1\n"
+                                                  "1111 40: 0 1 8006 0.0000 0 0.0000 1\n"
+                                                  "1112 40: 0 0 8006 0.0000 0 0.0000 1\n"
+                                                  "1120 40: 1 0 8006 0.5000 0 0.0000 1\n"
+                                                  "1120 C0: 1 0 8006 1.0000 0 0.0000 1\n"
+                                                  "1121 40: 0 1 8006 0.5000 0 0.0000 1\n"
+                                                  "1121 C0: 0 1 8006 1.0000 0 0.0000 1\n"
+                                                  "1122 40: 0 0 8006 0.5000 0 0.0000 1\n"
+                                                  "1122 C0: 0 0 8006 1.0000 0 0.0000 1\n"
+                                                  "1200 40: 1 302 8006 0.0000 0 0.0000 1\n"
+                                                  "1201 40: 306 1 8006 0.0000 3 0.0000 1\n"
+                                                  "1202 40: 0 302 8006 0.0000 0 0.0000 1\n"
+                                                  "1210 40: 1 304 8006 0.0000 0 0.0000 1\n"
+                                                  "1211 40: 0 1 8006 0.0000 0 0.0000 0\n"
+                                                  "1212 40: 0 304 8006 0.0000 0 0.0000 1\n"
+                                                  "1220 40: 1 8003 8006 0.5000 0 0.0000 1\n"
+                                                  "1220 C0: 1 8003 8006 1.0000 0 0.0000 0\n"
+                                                  "1221 40: 306 1 8006 0.0000 4 0.5000 1\n"
+                                                  "1221 C0: 306 1 8006 0.0000 4 1.5000 0\n"
+                                                  "1222 40: 0 8003 8006 0.5000 0 0.0000 1\n"
+                                                  "1222 C0: 0 8003 8006 1.0000 0 0.0000 0\n"
+                                                  "2000 40: 303 0 8006 0.0000 0 0.0000 1\n"
+                                                  "2001 40: 1 1 800B 0.0000 1 0.0000 1\n"
+                                                  "2002 40: 1 0 800B 0.0000 1 0.0000 1\n"
+                                                  "2010 40: 305 0 8006 0.0000 0 0.0000 1\n"
+                                                  "2011 40: 304 1 800B 0.0000 0 0.0000 1\n"
+                                                  "2012 40: 304 0 800B 0.0000 0 0.0000 1\n"
+                                                  "2020 40: 8004 0 8006 0.5000 0 0.0000 1\n"
+                                                  "2020 C0: 8004 0 8006 1.0000 0 0.0000 0\n"
+                                                  "2021 40: 8003 1 800B 0.5000 0 0.0000 1\n"
+                                                  "2021 C0: 1 1 800B 1.0000 2 1.5000 1\n"
+                                                  "2022 40: 8003 0 800B 0.5000 0 0.0000 1\n"
+                                                  "2022 C0: 1 0 800B 1.0000 2 1.5000 1\n"
+                                                  "2100 40: 1 302 800A 0.0000 0 0.0000 1\n"
+                                                  "2101 40: 0 303 8006 0.0000 0 0.0000 1\n"
+                                                  "2102 40: 0 302 800A 0.0000 0 0.0000 1\n"
+                                                  "2110 40: 1 304 800A 0.0000 0 0.0000 1\n"
+                                                  "2111 40: 0 305 8006 0.0000 0 0.0000 1\n"
+                                                  "2112 40: 0 304 800A 0.0000 0 0.0000 1\n"
+                                                  "2120 40: 1 8003 800A 0.5000 0 0.0000 1\n"
+                                                  "2120 C0: 1 8003 800A 1.0000 0 0.0000 0\n"
+                                                  "2121 40: 0 8004 8006 0.5000 0 0.0000 1\n"
+                                                  "2121 C0: 0 8004 8006 1.0000 0 0.0000 0\n"
+                                                  "2122 40: 0 8003 800A 0.5000 0 0.0000 1\n"
+                                                  "2122 C0: 0 8003 800A 1.0000 0 0.0000 0\n"
+                                                  "2200 40: 1 0 8006 0.0000 0 0.0000 1\n"
+                                                  "2201 40: 0 1 8006 0.0000 0 0.0000 1\n"
+                                                  "2202 40: 0 0 8006 0.0000 0 0.0000 1\n"
+                                                  "2210 40: 1 0 8006 0.0000 0 0.0000 1\n"
+                                                  "2211 40: 0 1 8006 0.0000 0 0.0000 1\n"
+                                                  "2212 40: 0 0 8006 0.0000 0 0.0000 1\n"
+                                                  "2220 40: 1 0 8006 0.5000 0 0.0000 1\n"
+                                                  "2220 C0: 1 0 8006 1.0000 0 0.0000 1\n"
+                                                  "2221 40: 0 1 8006 0.5000 0 0.0000 1\n"
+                                                  "2221 C0: 0 1 8006 1.0000 0 0.0000 1\n"
+                                                  "2222 40: 0 0 8006 0.5000 0 0.0000 1\n"
+                                                  "2222 C0: 0 0 8006 1.0000 0 0.0000 1\n"
+                                                  "native: 0 0 8006 0.0000 0 0.0000 1\n"
+                                                  "native: 8003 8004 8006 1.0000 0 0.0000 0\n";
 
-    // Every A, B, C and D; FIX twice where C reads it.
-    for (std::uint8_t a = 0; a < 3; ++a) {
-        // B.
-        for (std::uint8_t bb = 0; bb < 3; ++bb) {
-            // C.
-            for (std::uint8_t c = 0; c < 3; ++c) {
-                // D.
-                for (std::uint8_t d = 0; d < 3; ++d) {
-                    // FIX matters only when C is 2.
-                    for (const std::uint8_t fix : {std::uint8_t{0x40}, std::uint8_t{0xC0}}) {
-                        // C other than 2 is pinned once.
-                        if (c != 2 && fix != 0x40) {
-                            continue;
-                        }
-
-                        const gs::Alpha alpha{a, bb, c, d, fix};
-                        const GlBlend g = translate_blend(alpha);
-
-                        out += std::format(
-                            "{}{}{}{} {:02X}: {:X} {:X} {:X} {} {} {} {}\n",
-                            a,
-                            bb,
-                            c,
-                            d,
-                            fix,
-                            g.src,
-                            g.dst,
-                            g.equation,
-                            number(g.constant),
-                            static_cast<int>(g.source_scale),
-                            number(g.fix),
-                            int{g.exact}
-                        );
-                    }
-                }
+// Appends to `out` the line of translate_blend() for each D after `a`, `bb` and `c`, with FIX
+// twice where C reads it.
+void add_alpha_lines(std::string& out, std::uint8_t a, std::uint8_t bb, std::uint8_t c) {
+    // D.
+    for (std::uint8_t d = 0; d < 3; ++d) {
+        // FIX matters only when C is 2.
+        for (const std::uint8_t fix : {std::uint8_t{0x40}, std::uint8_t{0xC0}}) {
+            // C other than 2 is pinned once.
+            if (c != 2 && fix != 0x40) {
+                continue;
             }
+
+            const gs::Alpha alpha{a, bb, c, d, fix};
+            const GlBlend g = translate_blend(alpha);
+
+            out += std::format(
+                "{}{}{}{} {:02X}: {:X} {:X} {:X} {} {} {} {}\n",
+                a,
+                bb,
+                c,
+                d,
+                fix,
+                g.src,
+                g.dst,
+                g.equation,
+                number(g.constant),
+                static_cast<int>(g.source_scale),
+                number(g.fix),
+                int{g.exact}
+            );
         }
     }
+}
+
+// Returns the lines of translate_blend() for the two blends no ALPHA makes.
+std::string native_blend_lines() {
+    std::string out;
 
     Blend negative;
 
@@ -2145,118 +2366,28 @@ void test_translate_blend_table() {
         );
     }
 
-    pin("translate blend",
-        out,
-        "0000 40: 1 0 8006 0.0000 0 0.0000 1\n"
-        "0001 40: 0 1 8006 0.0000 0 0.0000 1\n"
-        "0002 40: 0 0 8006 0.0000 0 0.0000 1\n"
-        "0010 40: 1 0 8006 0.0000 0 0.0000 1\n"
-        "0011 40: 0 1 8006 0.0000 0 0.0000 1\n"
-        "0012 40: 0 0 8006 0.0000 0 0.0000 1\n"
-        "0020 40: 1 0 8006 0.5000 0 0.0000 1\n"
-        "0020 C0: 1 0 8006 1.0000 0 0.0000 1\n"
-        "0021 40: 0 1 8006 0.5000 0 0.0000 1\n"
-        "0021 C0: 0 1 8006 1.0000 0 0.0000 1\n"
-        "0022 40: 0 0 8006 0.5000 0 0.0000 1\n"
-        "0022 C0: 0 0 8006 1.0000 0 0.0000 1\n"
-        "0100 40: 1 302 800A 0.0000 0 0.0000 0\n"
-        "0101 40: 1 303 8006 0.0000 5 0.0000 1\n"
-        "0102 40: 302 302 800A 0.0000 0 0.0000 1\n"
-        "0110 40: 1 304 800A 0.0000 0 0.0000 0\n"
-        "0111 40: 304 305 8006 0.0000 0 0.0000 1\n"
-        "0112 40: 304 304 800A 0.0000 0 0.0000 1\n"
-        "0120 40: 1 8003 800A 0.5000 0 0.0000 0\n"
-        "0120 C0: 1 8003 800A 1.0000 0 0.0000 0\n"
-        "0121 40: 8003 8004 8006 0.5000 0 0.0000 1\n"
-        "0121 C0: 8003 8004 8006 1.0000 0 0.0000 0\n"
-        "0122 40: 8003 8003 800A 0.5000 0 0.0000 1\n"
-        "0122 C0: 8003 8003 800A 1.0000 0 0.0000 0\n"
-        "0200 40: 1 0 8006 0.0000 0 0.0000 0\n"
-        "0201 40: 1 1 8006 0.0000 1 0.0000 1\n"
-        "0202 40: 1 0 8006 0.0000 1 0.0000 1\n"
-        "0210 40: 1 0 8006 0.0000 0 0.0000 0\n"
-        "0211 40: 304 1 8006 0.0000 0 0.0000 1\n"
-        "0212 40: 304 0 8006 0.0000 0 0.0000 1\n"
-        "0220 40: 1 0 8006 0.5000 0 0.0000 0\n"
-        "0220 C0: 1 0 8006 1.0000 0 0.0000 0\n"
-        "0221 40: 8003 1 8006 0.5000 0 0.0000 1\n"
-        "0221 C0: 1 1 8006 1.0000 2 1.5000 1\n"
-        "0222 40: 8003 0 8006 0.5000 0 0.0000 1\n"
-        "0222 C0: 1 0 8006 1.0000 2 1.5000 1\n"
-        "1000 40: 303 302 8006 0.0000 0 0.0000 1\n"
-        "1001 40: 302 1 800B 0.0000 0 0.0000 0\n"
-        "1002 40: 302 302 800B 0.0000 0 0.0000 1\n"
-        "1010 40: 305 304 8006 0.0000 0 0.0000 1\n"
-        "1011 40: 304 1 800B 0.0000 0 0.0000 0\n"
-        "1012 40: 304 304 800B 0.0000 0 0.0000 1\n"
-        "1020 40: 8004 8003 8006 0.5000 0 0.0000 1\n"
-        "1020 C0: 8004 8003 8006 1.0000 0 0.0000 0\n"
-        "1021 40: 8003 1 800B 0.5000 0 0.0000 0\n"
-        "1021 C0: 8003 1 800B 1.0000 0 0.0000 0\n"
-        "1022 40: 8003 8003 800B 0.5000 0 0.0000 1\n"
-        "1022 C0: 8003 8003 800B 1.0000 0 0.0000 0\n"
-        "1100 40: 1 0 8006 0.0000 0 0.0000 1\n"
-        "1101 40: 0 1 8006 0.0000 0 0.0000 1\n"
-        "1102 40: 0 0 8006 0.0000 0 0.0000 1\n"
-        "1110 40: 1 0 8006 0.0000 0 0.0000 1\n"
-        "1111 40: 0 1 8006 0.0000 0 0.0000 1\n"
-        "1112 40: 0 0 8006 0.0000 0 0.0000 1\n"
-        "1120 40: 1 0 8006 0.5000 0 0.0000 1\n"
-        "1120 C0: 1 0 8006 1.0000 0 0.0000 1\n"
-        "1121 40: 0 1 8006 0.5000 0 0.0000 1\n"
-        "1121 C0: 0 1 8006 1.0000 0 0.0000 1\n"
-        "1122 40: 0 0 8006 0.5000 0 0.0000 1\n"
-        "1122 C0: 0 0 8006 1.0000 0 0.0000 1\n"
-        "1200 40: 1 302 8006 0.0000 0 0.0000 1\n"
-        "1201 40: 306 1 8006 0.0000 3 0.0000 1\n"
-        "1202 40: 0 302 8006 0.0000 0 0.0000 1\n"
-        "1210 40: 1 304 8006 0.0000 0 0.0000 1\n"
-        "1211 40: 0 1 8006 0.0000 0 0.0000 0\n"
-        "1212 40: 0 304 8006 0.0000 0 0.0000 1\n"
-        "1220 40: 1 8003 8006 0.5000 0 0.0000 1\n"
-        "1220 C0: 1 8003 8006 1.0000 0 0.0000 0\n"
-        "1221 40: 306 1 8006 0.0000 4 0.5000 1\n"
-        "1221 C0: 306 1 8006 0.0000 4 1.5000 0\n"
-        "1222 40: 0 8003 8006 0.5000 0 0.0000 1\n"
-        "1222 C0: 0 8003 8006 1.0000 0 0.0000 0\n"
-        "2000 40: 303 0 8006 0.0000 0 0.0000 1\n"
-        "2001 40: 1 1 800B 0.0000 1 0.0000 1\n"
-        "2002 40: 1 0 800B 0.0000 1 0.0000 1\n"
-        "2010 40: 305 0 8006 0.0000 0 0.0000 1\n"
-        "2011 40: 304 1 800B 0.0000 0 0.0000 1\n"
-        "2012 40: 304 0 800B 0.0000 0 0.0000 1\n"
-        "2020 40: 8004 0 8006 0.5000 0 0.0000 1\n"
-        "2020 C0: 8004 0 8006 1.0000 0 0.0000 0\n"
-        "2021 40: 8003 1 800B 0.5000 0 0.0000 1\n"
-        "2021 C0: 1 1 800B 1.0000 2 1.5000 1\n"
-        "2022 40: 8003 0 800B 0.5000 0 0.0000 1\n"
-        "2022 C0: 1 0 800B 1.0000 2 1.5000 1\n"
-        "2100 40: 1 302 800A 0.0000 0 0.0000 1\n"
-        "2101 40: 0 303 8006 0.0000 0 0.0000 1\n"
-        "2102 40: 0 302 800A 0.0000 0 0.0000 1\n"
-        "2110 40: 1 304 800A 0.0000 0 0.0000 1\n"
-        "2111 40: 0 305 8006 0.0000 0 0.0000 1\n"
-        "2112 40: 0 304 800A 0.0000 0 0.0000 1\n"
-        "2120 40: 1 8003 800A 0.5000 0 0.0000 1\n"
-        "2120 C0: 1 8003 800A 1.0000 0 0.0000 0\n"
-        "2121 40: 0 8004 8006 0.5000 0 0.0000 1\n"
-        "2121 C0: 0 8004 8006 1.0000 0 0.0000 0\n"
-        "2122 40: 0 8003 800A 0.5000 0 0.0000 1\n"
-        "2122 C0: 0 8003 800A 1.0000 0 0.0000 0\n"
-        "2200 40: 1 0 8006 0.0000 0 0.0000 1\n"
-        "2201 40: 0 1 8006 0.0000 0 0.0000 1\n"
-        "2202 40: 0 0 8006 0.0000 0 0.0000 1\n"
-        "2210 40: 1 0 8006 0.0000 0 0.0000 1\n"
-        "2211 40: 0 1 8006 0.0000 0 0.0000 1\n"
-        "2212 40: 0 0 8006 0.0000 0 0.0000 1\n"
-        "2220 40: 1 0 8006 0.5000 0 0.0000 1\n"
-        "2220 C0: 1 0 8006 1.0000 0 0.0000 1\n"
-        "2221 40: 0 1 8006 0.5000 0 0.0000 1\n"
-        "2221 C0: 0 1 8006 1.0000 0 0.0000 1\n"
-        "2222 40: 0 0 8006 0.5000 0 0.0000 1\n"
-        "2222 C0: 0 0 8006 1.0000 0 0.0000 1\n"
-        "native: 0 0 8006 0.0000 0 0.0000 1\n"
-        "native: 8003 8004 8006 1.0000 0 0.0000 0\n");
+    return out;
+}
+
+// translate_blend() for every ALPHA the chip takes (A, B, D of Cs, Cd and 0, C of As, Ad and FIX,
+// FIX below and above 1), and for two blends no ALPHA makes: both terms negative, and a weight
+// above 1 that weighs Cd too.
+void test_translate_blend_table() {
+    std::string out;
+
+    // Every A, B, C and D; FIX twice where C reads it.
+    for (std::uint8_t a = 0; a < 3; ++a) {
+        // B.
+        for (std::uint8_t bb = 0; bb < 3; ++bb) {
+            // C.
+            for (std::uint8_t c = 0; c < 3; ++c) {
+                add_alpha_lines(out, a, bb, c);
+            }
+        }
+    }
+
+    out += native_blend_lines();
+    pin("translate blend", out, kTranslateBlendTable);
 }
 
 // Collects the log's recent lines that contain one of `keys`, from where the key starts.
@@ -2306,7 +2437,7 @@ void test_dump_logs() {
          {gs::kXyz2, xyz2(30, 2, 0)},
          {gs::kXyz2, xyz2(1, 30, 0)}}
     );
-    add_sprite(b, 40, 40, 60, 60, rgbaq(5, 6, 7, 8));
+    add_sprite(b, {40, 40, 60, 60}, rgbaq(5, 6, 7, 8));
     b.image(kDrawBuffer, 8, gs::kPsmct32, 2, 2, texels(2, 2));
     CHECK(gif.gif(b.bytes));
     FrameRecording r;
@@ -2366,9 +2497,9 @@ void test_residual_and_missing() {
     gif.set_ui_quads(quads);
     GifBuilder b;
 
-    add_sprite(b, 10, 10, 20, 20, rgbaq(1, 2, 3, 4));
-    add_sprite(b, 10, 10, 20, 20, rgbaq(1, 2, 3, 4));
-    add_sprite(b, 30, 10, 40, 20, rgbaq(1, 2, 3, 4));
+    add_sprite(b, {10, 10, 20, 20}, rgbaq(1, 2, 3, 4));
+    add_sprite(b, {10, 10, 20, 20}, rgbaq(1, 2, 3, 4));
+    add_sprite(b, {30, 10, 40, 20}, rgbaq(1, 2, 3, 4));
     b
         .ad({{kNop, marker(GifInterpreter::kUiQuadMarker, 0)},
              {gs::kTex0_1, openrac::test::tex0(0x3800, 1, gs::kPsmct32, 2, 2, true)},

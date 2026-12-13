@@ -50,18 +50,21 @@ Result<void> check_count(int raw) {
 // Tests that a value reads back through has_value, operator bool, value, operator* and operator->.
 void test_a_value_reads_back_through_every_accessor() {
     const Result<int> count = parse_count(kCount);
+
     CHECK(count.has_value());
     CHECK(static_cast<bool>(count));
     CHECK(count.value() == kCount);
     CHECK(*count == kCount);
 
     const Result<std::string> name = std::string("veldin");
+
     CHECK(name->size() == std::string("veldin").size());
 }
 
 // Tests that an error made with unexpected() holds its message and no value.
 void test_an_error_holds_its_message() {
     const Result<int> count = parse_count(-1);
+
     CHECK(!count.has_value());
     CHECK(!static_cast<bool>(count));
     CHECK(count.error().message == "negative count -1");
@@ -73,16 +76,21 @@ void test_the_wrong_side_throws() {
     const Result<int> counted = parse_count(kCount);
     bool value_threw = false;
     bool error_threw = false;
+
+    // Reading the value of a failed Result throws, as std::expected's does.
     try {
         static_cast<void>(failed.value());
     } catch (const std::bad_variant_access&) {
         value_threw = true;
     }
+
+    // Reading the error of a counted Result throws.
     try {
         static_cast<void>(counted.error());
     } catch (const std::bad_variant_access&) {
         error_threw = true;
     }
+
     CHECK(value_threw);
     CHECK(error_threw);
 }
@@ -90,6 +98,7 @@ void test_the_wrong_side_throws() {
 // Tests that a value can be changed in place through value() and operator*.
 void test_a_value_changes_in_place() {
     Result<std::string> name = std::string("kerwan");
+
     name.value() += " city";
     *name += " hall";
     CHECK(*name == "kerwan city hall");
@@ -103,6 +112,7 @@ void test_a_move_only_value_moves_through() {
     Result<std::unique_ptr<int>> held = std::make_unique<int>(kCount);
     Result<std::unique_ptr<int>> moved = std::move(held);
     const std::unique_ptr<int> out = std::move(moved).value();
+
     CHECK(out != nullptr);
     CHECK(*out == kCount);
 }
@@ -111,6 +121,7 @@ void test_a_move_only_value_moves_through() {
 void test_copies_and_moves_keep_the_side_and_the_contents() {
     const Result<std::string> name = std::string("novalis");
     Result<std::string> name_copy = name;
+
     *name_copy += " prime";
     CHECK(name_copy.has_value());
     CHECK(*name_copy == "novalis prime");
@@ -118,22 +129,26 @@ void test_copies_and_moves_keep_the_side_and_the_contents() {
 
     Result<std::string> failed = unexpected(Error{"cannot read bank 3"});
     const Result<std::string> failed_copy = failed;
+
     CHECK(!failed_copy.has_value());
     CHECK(failed_copy.error().message == "cannot read bank 3");
 
     const Error error = std::move(failed).error();
+
     CHECK(error.message == "cannot read bank 3");
 }
 
 // Tests that Result<void> is success when made empty, and holds the error otherwise.
 void test_a_void_result_is_success_or_an_error() {
     const Result<void> passed = check_count(kCount);
+
     CHECK(passed.has_value());
     CHECK(static_cast<bool>(passed));
     passed.value();
     *passed;
 
     const Result<void> failed = check_count(-2);
+
     CHECK(!failed.has_value());
     CHECK(!static_cast<bool>(failed));
     CHECK(failed.error().message == "negative count -2");
@@ -145,16 +160,21 @@ void test_a_void_result_throws_on_the_wrong_side() {
     const Result<void> failed = check_count(-1);
     bool value_threw = false;
     bool error_threw = false;
+
+    // Reading the value of a failed Result<void> throws.
     try {
         failed.value();
     } catch (const std::bad_variant_access&) {
         value_threw = true;
     }
+
+    // Reading the error of a passed Result<void> throws.
     try {
         static_cast<void>(passed.error());
     } catch (const std::bad_variant_access&) {
         error_threw = true;
     }
+
     CHECK(value_threw);
     CHECK(error_threw);
 }
@@ -163,14 +183,17 @@ void test_a_void_result_throws_on_the_wrong_side() {
 void test_a_void_result_copies_and_moves_its_error() {
     Result<void> failed = unexpected(Error{"cannot open movie 7"});
     const Result<void> failed_copy = failed;
+
     CHECK(failed_copy.error().message == "cannot open movie 7");
 
     const Error error = std::move(failed).error();
+
     CHECK(error.message == "cannot open movie 7");
 }
 
 // Runs the tests in the order they are written; false when one threw.
 bool run_tests() {
+    // A test that throws past its own checks fails the run instead of ending it.
     try {
         test_a_value_reads_back_through_every_accessor();
         test_an_error_holds_its_message();

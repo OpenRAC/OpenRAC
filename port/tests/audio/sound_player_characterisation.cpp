@@ -2,10 +2,11 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Characterisation tests: they pin the sound player's behaviour as it is before make_volume, play,
-// tick, tick_lfos and run_grain are split, so the split can be shown to change nothing. The expected
-// values were taken from a run of the code under test (section 24.2), not derived. A pin that fails
-// prints the value found. Each scenario plays sounds from a bank made here and folds the state of
-// every active voice (gain, speed, envelope phase, reverb) after each 240 Hz tick into a hash.
+// tick, tick_lfos and run_grain are split, so the split can be shown to change nothing. The
+// expected values were taken from a run of the code under test (section 24.2), not derived. A pin
+// that fails prints the value found. Each scenario plays sounds from a bank made here and folds the
+// state of every active voice (gain, speed, envelope phase, reverb) after each 240 Hz tick into a
+// hash.
 
 #include <algorithm>
 #include <cmath>
@@ -23,56 +24,62 @@ using assets::GrainType;
 
 namespace {
 
+// Returns the grain type's number as the bank stores it.
 constexpr std::uint32_t grain(GrainType type) {
     return static_cast<std::uint32_t>(type);
 }
 
-// A tone grain's fields that the scenarios change; the rest are those of tests/audio/sound_player.cpp.
+// A tone grain's fields that the scenarios change; the rest are those of
+// tests/audio/sound_player.cpp.
 struct ToneSpec {
-    std::int8_t priority = 64;
-    std::int8_t volume = 127;
-    std::int16_t pan = 0;
-    std::uint16_t flags = 0;
+    std::int8_t priority = 64;  // The voice's priority.
+    std::int8_t volume = 127;   // The tone's volume, 127 full.
+    std::int16_t pan = 0;       // The tone's pan, 0 centre.
+    std::uint16_t flags = 0;    // The tone's flags.
 };
 
 // An LFO grain's fields (assets::LfoSettings).
 struct LfoSpec {
-    std::uint8_t which = 0;
-    std::uint8_t target = 1;
-    std::uint8_t shape = 1;
-    std::uint16_t duty = 1024;
-    std::uint16_t depth = 512;
-    std::uint16_t flags = 0;
-    std::uint16_t start = 0;
-    std::uint32_t step = 0x10'0000;
+    std::uint8_t which = 0;          // The LFO's slot.
+    std::uint8_t target = 1;         // What the LFO moves.
+    std::uint8_t shape = 1;          // The LFO's wave shape.
+    std::uint16_t duty = 1024;       // The wave's duty.
+    std::uint16_t depth = 512;       // How far the LFO moves its target.
+    std::uint16_t flags = 0;         // The LFO's flags.
+    std::uint16_t start = 0;         // The wave's starting phase.
+    std::uint32_t step = 0x10'0000;  // The phase step a tick.
 };
 
 // A grain: type, delay, and its parameters as four numbers, a tone or an LFO.
 struct GrainSpec {
-    std::uint32_t type;
-    std::int32_t delay = 0;
-    std::array<std::int16_t, 4> params{};
-    ToneSpec tone{};
-    LfoSpec lfo{};
+    std::uint32_t type;                    // The grain type's number.
+    std::int32_t delay = 0;                // The ticks before the grain runs.
+    std::array<std::int16_t, 4> params{};  // The four numbers of a grain that is neither.
+    ToneSpec tone{};                       // A tone grain's fields.
+    LfoSpec lfo{};                         // An LFO grain's fields.
 };
 
+// A sound of the bank: its table fields and its grains.
 struct SoundSpec {
-    std::uint8_t volume = 127;
-    std::uint8_t group = 0;
-    std::int16_t pan = 0;
-    std::uint8_t limit = 0;
-    std::uint16_t flags = 0;
-    std::vector<GrainSpec> grains;
+    std::uint8_t volume = 127;      // The sound's volume, 127 full.
+    std::uint8_t group = 0;         // The volume group it plays in.
+    std::int16_t pan = 0;           // The sound's pan, 0 centre.
+    std::uint8_t limit = 0;         // How many copies may play at once, 0 for any.
+    std::uint16_t flags = 0;        // The sound's flags.
+    std::vector<GrainSpec> grains;  // The sound's grains, in order.
 };
 
+// Returns a tone grain of fields `t`, run after `delay` ticks.
 GrainSpec tone(ToneSpec t = {}, std::int32_t delay = 0) {
     return {grain(GrainType::Tone), delay, {}, t};
 }
 
+// Returns a grain of `type` with the four numbers `params`, run after `delay` ticks.
 GrainSpec op(GrainType type, std::array<std::int16_t, 4> params = {}, std::int32_t delay = 0) {
     return {grain(type), delay, params};
 }
 
+// Returns an LFO grain of fields `l`, run after `delay` ticks.
 GrainSpec lfo(LfoSpec l, std::int32_t delay = 0) {
     return {grain(GrainType::LfoSettings), delay, {}, {}, l};
 }
@@ -81,6 +88,7 @@ GrainSpec lfo(LfoSpec l, std::int32_t delay = 0) {
 void put_grain(ByteWriter& block, const GrainSpec& g) {
     // Tones, LFOs and the rest each lay their parameters out in their own way.
     if (g.type == grain(GrainType::Tone) || g.type == grain(GrainType::Tone2)) {
+        // A tone: its fields, then the fixed key, bend, envelope and sample.
         block.put(g.tone.priority);
         block.put(g.tone.volume);
         block.put<std::int8_t>(-60);  // a 48 kHz sample at note 60
@@ -95,6 +103,7 @@ void put_grain(ByteWriter& block, const GrainSpec& g) {
         block.put(g.tone.flags);
         block.put<std::uint32_t>(0);  // the sample
     } else if (g.type == grain(GrainType::LfoSettings)) {
+        // An LFO: its settings in the bank's order.
         block.put(g.lfo.which);
         block.put(g.lfo.target);
         block.put<std::uint8_t>(0);
@@ -110,6 +119,24 @@ void put_grain(ByteWriter& block, const GrainSpec& g) {
             block.put(p);
         }
     }
+}
+
+// Returns the bank file around `block`: the file header, the block, then `sample`.
+std::vector<std::uint8_t> wrap_bank(
+    const ByteWriter& block, const std::vector<std::uint8_t>& sample
+) {
+    ByteWriter file;
+    const auto size = static_cast<std::uint32_t>(block.size());
+
+    // The file header: the block and the sample chunk.
+    for (const std::uint32_t w : {3u, 2u, 0x18u, size, 0x18u + size, 16u}) {
+        file.put(w);
+    }
+
+    file.put_bytes(block.bytes());
+    file.put_bytes(sample);
+
+    return file.bytes();
 }
 
 // A bank file: one looping sample (a single ADPCM frame of loud samples) and the sounds given.
@@ -164,27 +191,18 @@ std::vector<std::uint8_t> make_bank(const std::vector<SoundSpec>& sounds) {
         }
     }
 
-    ByteWriter file;
-    const auto size = static_cast<std::uint32_t>(block.size());
-
-    // The file header: the block and the sample chunk.
-    for (const std::uint32_t w : {3u, 2u, 0x18u, size, 0x18u + size, 16u}) {
-        file.put(w);
-    }
-
-    file.put_bytes(block.bytes());
-    file.put_bytes(sample);
-
-    return file.bytes();
+    return wrap_bank(block, sample);
 }
 
 // A player with one bank loaded.
 struct Rig {
-    SoundPlayer p;
-    BankHandle bank;
+    SoundPlayer p;    // The player.
+    BankHandle bank;  // The one bank it holds.
 
+    // Loads a bank of `sounds` into a new player.
     explicit Rig(const std::vector<SoundSpec>& sounds) : bank(p.load_bank(make_bank(sounds))) {}
 
+    // Plays sound `sound` of the bank with the request `r`.
     SoundHandle play(std::uint32_t sound, const PlayRequest& r = {}) {
         return p.play(bank, sound, r);
     }
@@ -201,6 +219,7 @@ std::uint64_t fold(std::uint64_t h, std::int64_t v) {
     return h;
 }
 
+// The FNV-1a 64-bit offset basis, where each hash starts.
 constexpr std::uint64_t kBasis = 0xCBF2'9CE4'8422'2325u;
 
 // Folds every active voice's index, gain (in 16-bit steps), speed (in 1e-5), phase and reverb.
@@ -258,6 +277,7 @@ int ticks_to_voice(SoundPlayer& p, int limit) {
     return t;
 }
 
+// Returns how often the player met the unsupported thing `what`, 0 when never.
 std::uint32_t unsupported(const SoundPlayer& p, const char* what) {
     const auto it = p.unsupported().find(what);
 
@@ -488,7 +508,8 @@ void test_instance_limit_is_per_sound() {
     CHECK(rig.play(0) == 0);
 }
 
-// With every voice taken, a tone takes the lowest-priority oldest voice at or below its own, or is dropped.
+// With every voice taken, a tone takes the lowest-priority oldest voice at or below its own, or is
+// dropped.
 void test_voice_stealing() {
     Rig rig(
         {{.grains = {tone({.priority = 64})}},
@@ -573,6 +594,8 @@ void test_tone_registers() {
         {op(GrainType::SetRegister, {0, -20}), tone({.volume = -1})},
     };
     std::vector<std::uint64_t> got;
+
+    got.reserve(scripts.size());
 
     // Each script alone in a fresh player.
     for (const auto& grains : scripts) {
@@ -674,6 +697,8 @@ void test_lfo_settings() {
     };
     std::vector<std::uint64_t> got;
 
+    got.reserve(scripts.size());
+
     // Each script alone in a fresh player.
     for (const auto& grains : scripts) {
         got.push_back(run_one(grains, 140));
@@ -697,7 +722,8 @@ void test_lfo_settings() {
     );
 }
 
-// Loop ends jump back to their start, loop continues forward to their end; unmatched ones do nothing.
+// Loop ends jump back to their start, loop continues forward to their end; unmatched ones do
+// nothing.
 void test_loop_grains() {
     PlayRequest r;
 
@@ -717,6 +743,8 @@ void test_loop_grains() {
         {op(GrainType::LoopContinue), tone({.volume = 70})},
     };
     std::vector<std::uint64_t> got;
+
+    got.reserve(scripts.size());
 
     // Each script alone in a fresh player.
     for (const auto& grains : scripts) {
@@ -799,6 +827,8 @@ void test_pitch_bend_grains() {
     };
     std::vector<std::uint64_t> got;
 
+    got.reserve(scripts.size());
+
     // Each script alone in a fresh player.
     for (const auto& grains : scripts) {
         got.push_back(run_one(grains, 6));
@@ -839,6 +869,8 @@ void test_register_grains() {
          tone({.volume = -3})},
     };
     std::vector<std::uint64_t> got;
+
+    got.reserve(scripts.size());
 
     // Each script alone in a fresh player.
     for (const auto& grains : scripts) {
@@ -956,6 +988,8 @@ void test_voice_grains() {
     };
     std::vector<std::uint64_t> got;
 
+    got.reserve(scripts.size());
+
     // Each script alone in a fresh player.
     for (const auto& grains : scripts) {
         got.push_back(run_one(grains, 30));
@@ -998,6 +1032,7 @@ void test_inert_and_unsupported_grains() {
 }
 }  // namespace
 
+// Runs each scenario and returns the result of its pins.
 int main() {
     test_make_volume_curve();
     test_play_refusals_and_handles();

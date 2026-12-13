@@ -46,6 +46,8 @@
 
 namespace fs = std::filesystem;
 
+// The run's own reads are noted only where there is a window to run in.
+#ifdef OPENRAC_FRONTEND
 namespace {
 
 // The bytes of a disc sector (documented: the PS2's DVD sectors are 2048 bytes).
@@ -92,6 +94,7 @@ void note_disc_read(unsigned int sector, unsigned int count) {
 }
 
 }  // namespace
+#endif
 
 namespace openrac::program {
 

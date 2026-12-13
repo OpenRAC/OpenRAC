@@ -53,6 +53,7 @@ CODE_SECTIONS = ("core.text", ".text")
 
 
 def version(key: str) -> dict:
+    """The games.json entry of a version key ("game/version")."""
     game, name = key.split("/")
     return games.load(game, ROOT)["versions"][name]
 
@@ -160,6 +161,7 @@ def locate(src: dict, dst: dict, address: int, count: int = 12) -> int | None:
 
 
 def build(src_key: str, dst_key: str, entries: dict[str, list[int]] | None = None) -> dict:
+    """The map from one version's functions to another's, program by program."""
     src, dst = programs(src_key), programs(dst_key)
     if "boot" not in src or "boot" not in dst:
         raise SystemExit("the executables are not there: run each game's setup, or set OPENRAC_CODE_ROOT")
@@ -240,6 +242,7 @@ class Map:
 
 
 def main() -> int:
+    """Parse the command line, run its command and return the exit code."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("build")

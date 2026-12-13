@@ -9,7 +9,7 @@
     python3 sdk/tools/bump_api.py --release-version [--stable]  the version a release of this tree gets
     python3 sdk/tools/bump_api.py --versions                    each SDK and launcher release's interface
 
-Releases are the tags sdk-v<major>.M.P of OpenRAC/OpenRAC, made by CI (.github/workflows/sdk.yml):
+Releases are the tags sdk-v<major>.M.P of OpenRAC/OpenRAC, made by CI (.crow/sdk-release.yaml):
 
     <major>.M.0   a stable release, made for a stable launcher (a launcher-v* tag)
     <major>.M.P   a dev release (P > 0), made for each release merged to master
@@ -162,7 +162,7 @@ def git(root: Path, *args: str, check: bool = True) -> subprocess.CompletedProce
 
 def strict() -> bool:
     """In CI a tag list that cannot be read is an error, never a guess."""
-    return os.environ.get("GITHUB_ACTIONS") == "true"
+    return os.environ.get("CI") == "true"
 
 
 def repo_url() -> str:

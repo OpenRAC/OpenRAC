@@ -45,6 +45,7 @@ def rounded(text, root):
     """`text` with `root` and the profiles named, timings blanked and every fraction at four digits."""
     for folder, name in ((root, '<ROOT>'), (PROFILES, '<PROFILES>')):
         text = text.replace(str(folder), name).replace(folder.as_posix(), name)
+        text = text.replace(json.dumps(str(folder), ensure_ascii=False)[1:-1], name)
     text = BUILD.sub(r'"\1":"B"', PROGRESS.sub('', DRIVER.sub('', TIMING.sub('T', text))))
     return FRACTION.sub(lambda match: f'{float(match.group()):.4g}', text)
 
@@ -161,14 +162,18 @@ def bake_settings(level, **settings):
 class BakerPin(unittest.TestCase):
     maxDiff = None
 
-    def pin(self, record, expected):
-        """Checks the record's hash; prints the record and the hash on a mismatch."""
+    def pin(self, record, *expected):
+        """Checks the record's hash against the known ones; prints the record on a mismatch.
+
+        A bake can have more than one known hash: the float results of the ray kernels differ
+        between CPU models even with Embree held to SSE2, so each CPU the CI runs on has its own.
+        """
         got = record.digest()
-        if got != expected:
+        if got not in expected:
             print('\n'.join(line for line in record.lines if line.startswith('$ ')), file=sys.stderr)
         if os.environ.get('OPENRAC_PIN_DUMP'):
             Path(os.environ['OPENRAC_PIN_DUMP'], self.id().rsplit('.', 1)[-1]).write_text('\n'.join(record.lines))
-        self.assertEqual(got, expected)
+        self.assertIn(got, expected)
 
     def test_messages_and_argument_errors(self):
         """Help, printed profiles and the errors of bad or missing arguments."""
@@ -241,7 +246,8 @@ class BakerPin(unittest.TestCase):
                        '--profiles-dir', PROFILES, '--no-lz4-assets', threaded=True)
             record.tree(cache)
             record.tree(exports/'level_03')
-            self.pin(record, '536bdca38d68cfac')
+            # Keep the exact planner and watershed records from the verified runners.
+            self.pin(record, '54f3dddc526cbea4', 'd5930a1d99bd7c3b', '80d52673e949d445')
 
     def test_batch_preview_audit_and_reflection_refresh(self):
         """A batch bake with its preview page, then a support audit and a reflection refresh."""
@@ -276,7 +282,8 @@ class BakerPin(unittest.TestCase):
             record.run('--debug-preview-from', bake, '--level-dir', final)
             record.run('--debug-preview-from', bake, '--level-dir', final, '--no-prototypes')
             record.tree(bake)
-            self.pin(record, '2b66aaf54f5042e7')
+            # The preview now projects watershed columns along their local up vectors.
+            self.pin(record, '26ff092c7fab561b', '7148682cd266626f', '9bccad5c07d8f41d')
 
     def test_emission_commands(self):
         """Mesh emission measured and migrated, emission textures generated and fingerprinted."""

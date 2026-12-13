@@ -10,7 +10,7 @@
   import { app, saveConfig } from "$lib/app.svelte";
   import { size } from "$lib/format";
   import { modal } from "$lib/portal";
-  import { channelName, installUpdate, putOffUpdate } from "$lib/updates";
+  import { channelName, installUpdate, putOffUpdate, versionLabel } from "$lib/updates";
 
   import Icon from "./Icon.svelte";
 
@@ -133,7 +133,7 @@
         <div class="version-banner">
           <span class="from">{app.info?.version ?? "this version"}</span>
           <span class="arrow" aria-hidden="true">→</span>
-          <span class="tag">{update.version}</span>
+          <span class="tag">{versionLabel(update.version, update.commit)}</span>
           {#if update.publishedAt}
             <span class="date">released {new Date(update.publishedAt).toLocaleDateString()}</span>
           {/if}
@@ -150,9 +150,10 @@
           <div class="notice" role="status">
             <Icon name="info" size={16} />
             <span
-              >Version {update.version} is not available for {systemName} yet, because its build did not
-              complete. Nothing is wrong on your side and this launcher keeps working as it is. The update
-              will be offered here as soon as a fixed build or the next release is out.</span
+              >Version {versionLabel(update.version, update.commit)} is not available for {systemName}
+              yet, because its build did not complete. Nothing is wrong on your side and this launcher
+              keeps working as it is. The update will be offered here as soon as a fixed build or the
+              next release is out.</span
             >
           </div>
         {:else}

@@ -200,6 +200,10 @@ void openrac_game_warn(const char* message) {
     c_boundary::call("openrac_game_warn", [&] { log::warn("{}", message); });
 }
 
+void openrac_game_note(const char* message) {
+    c_boundary::call("openrac_game_note", [&] { log::info("{}", message); });
+}
+
 void openrac_game_moby_colour(gaddr object, unsigned colour) {
     c_boundary::call("openrac_game_moby_colour", [&] {
 #ifdef OPENRAC_FRONTEND
@@ -966,6 +970,12 @@ gaddr openrac_game_text(int id) {
     });
 }
 
+gaddr openrac_game_mod_text(uint32_t kind, uint32_t key) {
+    return c_boundary::call("openrac_game_mod_text", 0, [&]() -> gaddr {
+        return mods::text(kind, key);
+    });
+}
+
 namespace {
 
 // TEXT into the game's memory at OUT, cut to SIZE bytes with its end.
@@ -1077,6 +1087,35 @@ void openrac_game_pad_after_mods(int port, uint8_t* report, int size) {
     });
 }
 
+void openrac_game_text_input(int on) {
+    c_boundary::call("openrac_game_text_input", [&] {
+#ifdef OPENRAC_FRONTEND
+        // Only the window has a keyboard.
+        if (g_window) {
+            frontend::set_typing(on != 0);
+        }
+#endif
+        (void)on;
+    });
+}
+
+int openrac_game_text_take(uint32_t* codes, int max) {
+    int taken = 0;
+
+    c_boundary::call("openrac_game_text_take", [&] {
+#ifdef OPENRAC_FRONTEND
+        // Only the window has a keyboard.
+        if (g_window && codes != nullptr && max > 0) {
+            taken = frontend::take_typed(codes, max);
+        }
+#endif
+        (void)codes;
+        (void)max;
+    });
+
+    return taken;
+}
+
 void openrac_game_set_motors(int port, int small_motor, int large_motor) {
     c_boundary::call("openrac_game_set_motors", [&] {
 #ifdef OPENRAC_FRONTEND
@@ -1171,6 +1210,19 @@ void openrac_frame_world(unsigned layers) {
 
 void openrac_frame_world_mobys(void) {
     OPENRAC_RECORD("openrac_frame_world_mobys", world_mobys());
+}
+
+void openrac_frame_world_hidden(const gaddr* mobys, int count) {
+    c_boundary::call("openrac_frame_world_hidden", [&] {
+#ifdef OPENRAC_FRONTEND
+        // Only the window draws a world to leave them out of.
+        if (g_window && mobys != nullptr && count > 0) {
+            frontend::world_hidden(std::span<const gaddr>(mobys, static_cast<std::size_t>(count)));
+        }
+#endif
+        (void)mobys;
+        (void)count;
+    });
 }
 
 int openrac_frame_mobys(gaddr list, int count) {
@@ -1354,6 +1406,14 @@ void openrac_game_images_forget(void) {
 #ifdef OPENRAC_FRONTEND
         // Let go with or without a window, as openrac_game_image_keep keeps them.
         frontend::game_image_sources().clear();
+#endif
+    });
+}
+
+void openrac_game_program_replaced(void) {
+    c_boundary::call("openrac_game_program_replaced", [] {
+#ifdef OPENRAC_FRONTEND
+        frontend::program_replaced(static_cast<std::uint64_t>(g_frame));
 #endif
     });
 }

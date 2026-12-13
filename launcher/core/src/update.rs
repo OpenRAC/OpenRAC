@@ -27,6 +27,9 @@ pub struct Release {
     pub url: String,
     /// The minisign signature of the file at `url`, base64 as the manifest carries it.
     pub signature: String,
+    /// A build of a branch: its commit's short hash (the manifest's `commit`), shown in place of
+    /// the build number. Empty when the manifest has none.
+    pub commit: String,
 }
 
 /// Whether `latest` is a later version than `current` (`major.minor.patch`, any prefix such as
@@ -219,7 +222,14 @@ pub fn release_for(manifest: &str, platform: &str, current: &str, switching: boo
     if !url.starts_with("https://") || signature.is_empty() {
         return Err(format!("the update manifest's {platform} entry has no https address or no signature"));
     }
-    Ok(Some(Release { version, notes: text(&manifest, "notes"), date: text(&manifest, "pub_date"), url, signature }))
+    Ok(Some(Release {
+        version,
+        notes: text(&manifest, "notes"),
+        date: text(&manifest, "pub_date"),
+        url,
+        signature,
+        commit: text(&manifest, "commit"),
+    }))
 }
 
 fn decoded(base64: &str, what: &str) -> Result<String, String> {

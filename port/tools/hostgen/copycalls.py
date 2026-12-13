@@ -32,6 +32,7 @@ import release  # noqa: E402
 
 
 def elf_sections(path: Path) -> list[tuple[int, bytes]]:
+    """The loaded sections of an ELF file: address and bytes."""
     data = path.read_bytes()
     table = struct.unpack_from("<I", data, 28)[0]
     count = struct.unpack_from("<H", data, 44)[0]
@@ -44,6 +45,7 @@ def elf_sections(path: Path) -> list[tuple[int, bytes]]:
 
 
 def level_sections(folder: Path) -> list[tuple[int, bytes]]:
+    """The sections of an extracted level folder (manifest.json): address and bytes."""
     manifest = json.loads((folder / "manifest.json").read_text())
     out = []
     for section in manifest["sections"]:
@@ -54,6 +56,7 @@ def level_sections(folder: Path) -> list[tuple[int, bytes]]:
 
 
 def words(sections: list[tuple[int, bytes]], address: int, size: int) -> tuple[int, ...] | None:
+    """The SIZE bytes at ADDRESS as 32-bit words, or None when no section holds them."""
     for start, data in sections:
         if start <= address and address + size <= start + len(data):
             return struct.unpack_from(f"<{size // 4}I", data, address - start)
@@ -61,6 +64,7 @@ def words(sections: list[tuple[int, bytes]], address: int, size: int) -> tuple[i
 
 
 def jal_target(word: int) -> int | None:
+    """The address a jal word calls, or None for another instruction."""
     return (word & 0x03FFFFFF) << 2 if word >> 26 == 3 else None
 
 
@@ -110,6 +114,7 @@ class Layout:
 
 
 def rows(source: Path, layout: "Layout | None" = None) -> list[tuple[str, str, int, int, int, int, int]]:
+    """The call_copies.tsv rows: each jal that differs between the copies of a folded function."""
     layout = layout or Layout(source)
     baserom = layout.baserom
     table: list[tuple[str, str, int, list[tuple[int, int]]]] = []
@@ -327,6 +332,7 @@ def data_conflicts(source: Path, low: int, high: int, gp: int, layout: "Layout |
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Write call_copies.tsv to --out, and the tables --data and --twins ask for."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
