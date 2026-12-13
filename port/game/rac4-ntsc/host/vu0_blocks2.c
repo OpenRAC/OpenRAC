@@ -79,8 +79,8 @@ static void vu_fmac(
     float result[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     uint32_t mac = 0;
 
-    /* Each of the four lanes (x, y, z, w) is computed on its own and adds its MAC flag bits to
-     * the result. */
+    /* Each of the four lanes (x, y, z, w) is computed on its own, and its MAC flag bits are ORed
+     * into mac. */
     for (int lane = 0; lane < 4; ++lane) {
         /* A lane the destination mask does not select computes nothing and adds no MAC bits. */
         if (!(mask & (X >> lane))) {
@@ -637,8 +637,8 @@ void rac4_vu0_160_anim(void) {
 
     vu_set_vi(vu, 13, (uint32_t)(-(int32_t)(int16_t)(vu->vi[13] & 0xFFFFu)));
 
-    /* A negative vi13 takes the bank B path and a nonnegative one the bank A path. vi13 was
-     * negated above, so it flips sign on every call. */
+    /* A negative vi13 takes the bank B path and a nonnegative one the bank A path. The test uses
+     * vi13 as it was before the negation above. */
     if (neg) {
         rac4_vu0_250_anim_b();
     } else {
@@ -692,11 +692,11 @@ static void vu_1170d0_330_bank(openrac_vu0_state* vu, unsigned in_base, unsigned
     /* FSAND vi1, 0x002 executes in the IBNE vi10 branch delay slot. */
     vu_set_vi(vu, 1, dot1_neg);
 
-    /* The correction runs only when vi11 and vi12, the w words of the two slots at vi15, have no
-     * set bit in common (vi10 is their AND). */
+    /* The correction runs only when vi11 and vi12, the low 16 bits of the w words of slots vi15
+     * and vi15 + 1, have no set bit in common (vi10 is their AND). */
     if (vu->vi[10] == 0u) {
-        /* A zero w word in the first slot scales alt_base + 0 by vf28.w, then adds or subtracts
-         * the vf1 term scaled by vf28.x. */
+        /* A zero vi11 scales alt_base + 0 by vf28.w, then adds or subtracts the vf1 term scaled
+         * by vf28.x. */
         if (vu->vi[11] == 0u) {
             vu_broadcast(vu, ACC, XYZW, alt_base + 0, vu->vf[28][3], VU_MUL);
 
@@ -711,8 +711,8 @@ static void vu_1170d0_330_bank(openrac_vu0_state* vu, unsigned in_base, unsigned
 
         vu_set_vi(vu, 2, dot2_neg);
 
-        /* A zero w word in the second slot scales alt_base + 1 by vf28.w, then adds or subtracts
-         * the vf2 term scaled by vf28.x. */
+        /* A zero vi12 scales alt_base + 1 by vf28.w, then adds or subtracts the vf2 term scaled
+         * by vf28.x. */
         if (vu->vi[12] == 0u) {
             vu_broadcast(vu, ACC, XYZW, alt_base + 1, vu->vf[28][3], VU_MUL);
 
@@ -906,7 +906,7 @@ static void vu_100080_common_a_half(
     vu_set_vi(vu, vi_done_flag, 1u);
     vu_broadcast(vu, 15, XYZW, 23, vu->vf[14][3], VU_MADD);
 
-    /* Only a real counter register (index above 0) is decremented, once per 1-weight vertex. */
+    /* A positive vi_counter_idx names the vi register this half decrements (vi5 at both calls). */
     if (vi_counter_idx > 0) {
         vu_set_vi(vu, (unsigned)vi_counter_idx, vu->vi[vi_counter_idx] - 1u);
     }
@@ -1131,9 +1131,9 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                 vu_max_scalar(vu, 20, XYZW, 0, vf0[3]);
                 vu_set_vi(vu, 11, 2u);
 
-                /* vi3 and vi4 count the 2-weight and 3-weight vertices still to do. A
-                 * nonnegative vi3 after its decrement takes the 2-weight path, a nonzero vi4 the
-                 * 3-weight path, and otherwise the 1-weight path runs. */
+                /* On entry vi3, vi4 and vi5 hold how many 2-weight, 3-weight and 1-weight halves
+                 * to run. A nonnegative vi3 after its decrement takes the 2-weight path, a nonzero
+                 * vi4 the 3-weight path, and otherwise the 1-weight path runs. */
                 if ((int16_t)(vu->vi[3] & 0xFFFFu) >= 0) {
                     pc = 0x01E8u;
                 } else if (vu->vi[4] != 0u) {
@@ -1145,8 +1145,8 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                 break;
             }
             case 0x0038u:
-                /* vi5 counts the 1-weight vertices left. With none left, go to the flush half at
-                 * 0x06D8 instead of starting another vertex. */
+                /* vi5 counts the 1-weight halves left. At 0, go to the flush half at 0x06D8
+                 * instead of running another 1-weight half. */
                 if (vu->vi[5] == 0u) {
                     vu_broadcast(vu, ACC, XYZW, 23, vu->vf[13][3], VU_MADD);
                     vu_broadcast(vu, 17, XYZW, 24, vf0[3], VU_MADD);
@@ -1169,8 +1169,8 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                 pc = 0x0110u;
                 break;
             case 0x0110u:
-                /* With no 1-weight vertices left, go to 0x07B0, which flushes the vf9/vf10
-                 * buffer. */
+                /* With no 1-weight halves left, go to 0x07B0, whose flush half writes vf9 and
+                 * vf10. */
                 if (vu->vi[5] == 0u) {
                     vu_broadcast(vu, ACC, XYZW, 23, vu->vf[13][3], VU_MADD);
                     vu_broadcast(vu, 17, XYZW, 24, vf0[3], VU_MADD);
@@ -1196,9 +1196,9 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                 const int b2_done = (vu->vi[3] == 0u);
                 vu_100080_blend2_half(vu, 11, 12, 11, 3, 2);
 
-                /* b2_done means vi3 was already 0, so that was the last 2-weight vertex: go on
-                 * to the 3-weight vertices at 0x0560 if vi4 counts any, else to the 1-weight
-                 * path at 0x00F0. Otherwise the 2-weight run continues at 0x02F0. */
+                /* b2_done means vi3 was already 0, so that was the last 2-weight half: go on to
+                 * the 3-weight halves at 0x0560 if vi4 is nonzero, else to the 1-weight path at
+                 * 0x00F0. Otherwise the 2-weight run continues at 0x02F0. */
                 if (b2_done) {
                     pc = (vu->vi[4] == 0u) ? 0x00F0u : 0x0560u;
                     break;
@@ -1221,9 +1221,9 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                 const int b2_done = (vu->vi[3] == 0u);
                 vu_100080_blend2_half(vu, 9, 10, 9, 3, 1);
 
-                /* b2_done means vi3 was already 0, so that was the last 2-weight vertex: go on
-                 * to the 3-weight vertices at 0x06A8 if vi4 counts any, else to the 1-weight
-                 * path at 0x01C8. Otherwise the 2-weight run continues at 0x0418. */
+                /* b2_done means vi3 was already 0, so that was the last 2-weight half: go on to
+                 * the 3-weight halves at 0x06A8 if vi4 is nonzero, else to the 1-weight path at
+                 * 0x01C8. Otherwise the 2-weight run continues at 0x0418. */
                 if (b2_done) {
                     pc = (vu->vi[4] == 0u) ? 0x01C8u : 0x06A8u;
                     break;
@@ -1246,7 +1246,7 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                 vu_100080_blend3_half(vu, 11, 12, 11, 4, 2);
 
                 /* The 3-weight half has decremented vi4. At 0 there are no more 3-weight
-                 * vertices, so the 1-weight path at 0x00F0 runs; otherwise the other buffer's
+                 * halves, so the 1-weight path at 0x00F0 runs; otherwise the other buffer's
                  * 3-weight half at 0x0560 follows. */
                 if (vu->vi[4] == 0u) {
                     pc = 0x00F0u;
@@ -1269,7 +1269,7 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                 vu_100080_blend3_half(vu, 9, 10, 9, 4, 1);
 
                 /* The 3-weight half has decremented vi4. At 0 there are no more 3-weight
-                 * vertices, so the 1-weight path at 0x01C8 runs; otherwise the other buffer's
+                 * halves, so the 1-weight path at 0x01C8 runs; otherwise the other buffer's
                  * 3-weight half at 0x06A8 follows. */
                 if (vu->vi[4] == 0u) {
                     pc = 0x01C8u;
@@ -1302,8 +1302,8 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                 pc = 0x0780u;
                 break;
             case 0x0780u:
-                /* The flush of the vf9/vf10 buffer waits for the EE to clear vi1. Until then the
-                 * run returns this pc and resumes here. */
+                /* The flush half at 0x07B8 writes vf9 and vf10 and sets vi1, so the run first
+                 * waits for the EE to clear vi1. Until then it returns this pc and resumes here. */
                 if (vu->vi[1] != 0u) {
                     return 0x0780u;
                 }
@@ -1324,8 +1324,8 @@ static uint32_t vu_100080_run_from(openrac_vu0_state* vu, uint32_t pc) {
                 pc = 0x0858u;
                 break;
             case 0x0858u:
-                /* The flush of the vf11/vf12 buffer waits for the EE to clear vi2. Until then
-                 * the run returns this pc and resumes here. */
+                /* The flush half at 0x06D8 writes vf11 and vf12 and sets vi2, so the run first
+                 * waits for the EE to clear vi2. Until then it returns this pc and resumes here. */
                 if (vu->vi[2] != 0u) {
                     return 0x0858u;
                 }
@@ -1611,8 +1611,8 @@ static void vu_115b50_norm_pass(openrac_vu0_state* vu, unsigned v_base, unsigned
     vu_fmac(vu, ACC, XYZW, v_base + 1, vu->vf[n_base + 1], VU_MADD);
     vu_fmac(vu, 10, XYZW, v_base + 2, vu->vf[n_base + 2], VU_MADD);
 
-    /* Each normal register is scaled by vf10, which now holds the dot product of the vector and
-     * the normal. */
+    /* Each normal register is scaled by vf10, which now holds, lane by lane, the sum of the
+     * three vector registers times the matching normal registers. */
     for (unsigned r = 0; r < 3; ++r) {
         vu_fmac(vu, n_base + r, XYZW, n_base + r, vu->vf[10], VU_MUL);
     }
@@ -1668,8 +1668,8 @@ void rac4_vu0_115b50_4a0(void) {
  * ============================================================================ */
 
 void rac4_vu0_entry_0x0(void) {
-    /* Entry 0x0 is a different routine in each block. The block most recently uploaded through
-     * VIF0 picks it, and an unknown block falls back to the 0x001170D0 save routine. */
+    /* Entry 0x0 is a different routine in each block. g_active_vu0_block, the last known block
+     * passed to rac4_vu0_set_vif0_block, picks it; the 0x001170D0 save routine is the default. */
     switch (g_active_vu0_block) {
         case RAC4_VU0_BLOCK_100080:
             rac4_vu0_100080_start();
@@ -1988,8 +1988,8 @@ static void anim_step(rac4_anim_ctx* st) {
         anim_qmtc2(base_vf + 2u, openrac_ee_mmi(OPENRAC_MMI_PEXTUH, q_v1, q_v0, 0));
         anim_qmtc2(base_vf + 3u, openrac_ee_mmi(OPENRAC_MMI_PEXTUH, q_a0, zero, 0));
 
-        /* A positive s5 means the caller reads no results back from this call: it only runs the
-         * VU0 routine and moves on. */
+        /* With a positive s5 no result is read back: each entry only runs the VU0 routine, and
+         * the loop goes on to the next one. */
         if (st->s5 > 0) {
             rac4_vu0_call_vi27(st->vi27);
 
@@ -2016,8 +2016,8 @@ static void anim_step(rac4_anim_ctx* st) {
 }
 
 static void anim_load_prev_and_step(rac4_anim_ctx* st) {
-    /* The sign of t8 picks the register bank: the previous pair goes into vf24 and vf25 when it
-     * is negative, otherwise into vf14 and vf15. */
+    /* The sign of t8 picks the register bank: the pair at t9 + 0x100 and t9 + 0x140 goes into
+     * vf24 and vf25 when it is negative, otherwise into vf14 and vf15. */
     if (st->t8 < 0) {
         anim_lqc2(24u, st->t9 + 0x100u);
         anim_lqc2(25u, st->t9 + 0x140u);
@@ -2134,8 +2134,8 @@ int func_0046DEF8(float f12, float f13) {
 
     /* This pass runs only when the count byte at 0x2008 is nonzero. */
     if (st.s1 != 0) {
-        /* Each entry is stepped with its previous pair reloaded, and its result pair is stored
-         * 0x80 bytes after the last one. The loop ends when s1 reaches 0. */
+        /* Each entry is stepped after the pair at t9 + 0x100 is reloaded, and its result pair is
+         * stored 0x80 bytes after the last one. The loop ends when s1 reaches 0. */
         for (;;) {
             anim_load_prev_and_step(&st);
             anim_sq(st.t9 + 0x80u, st.out_at);
@@ -2496,8 +2496,8 @@ static int test_100080_skin_and_coro(void) {
     rac4_vu0_set_vif0_block(RAC4_VU0_BLOCK_100080);
     rac4_vu0_entry_0x0();
 
-    /* With no vertices of any weight the run goes straight to the flush path and stops at the
-     * vi1 poll at 0x0780, with vi11 down to 1. */
+    /* With vi3, vi4 and vi5 all 0 the run goes straight to the flush path and stops at the vi1
+     * poll at 0x0780, with vi11 down to 1. */
     if (g_vu0_100080_wait_pc != 0x0780u || openrac_vu0.vi[11] != 1u
         || !approx(openrac_vu0.vf[15][0], 1.0f, 1e-5f)
         || !approx(openrac_vu0.vf[16][0], 3.0f, 1e-5f)) {
@@ -2527,7 +2527,7 @@ static int test_100080_skin_and_coro(void) {
     rac4_vu0_set_vif0_block(RAC4_VU0_BLOCK_100080);
     rac4_vu0_entry_0x0();
 
-    /* After the 2-weight vertex the run stops at the 0x0560 poll, with vi3 at 0 and vi4 still 1. */
+    /* After one 2-weight half the run stops at the 0x0560 poll, with vi3 at 0 and vi4 still 1. */
     if (g_vu0_100080_wait_pc != 0x0560u || openrac_vu0.vi[3] != 0u || openrac_vu0.vi[4] != 1u) {
         return 0;
     }
@@ -2608,8 +2608,8 @@ static int test_1170d0_anim_entries(void* data) {
     openrac_vu0.vi[13] = 1u;
     rac4_vu0_entry_0x160();
 
-    /* After the bank A call, vi13 must have flipped to 0xFFFF and the gathered registers must
-     * hold the values from the slot table. */
+    /* After the bank A call, vi13 must be 0xFFFF, vf14 and vf15 must hold lanes gathered from
+     * the slot table, and vf16.x and z must be vi4 and vi8 times vf31.z plus vf31.y. */
     if (openrac_vu0.vi[13] != 0xFFFFu || !approx(openrac_vu0.vf[14][0], 1.0f, 1e-5f)
         || !approx(openrac_vu0.vf[14][1], 6.0f, 1e-5f)
         || !approx(openrac_vu0.vf[15][3], 32.0f, 1e-5f)
@@ -2724,7 +2724,7 @@ static int test_100ae0_and_115b50(void) {
     openrac_vu0.vf[8][0] = 7.0f;
     rac4_vu0_100ae0_580();
 
-    /* vf11.x must be 3, and the negative vf11.x must clamp vf13.x and vf2.x to 0. */
+    /* vf11.x must be 3, the negative input vf11.x must clamp vf13.x to 0, and so vf2.x is 0. */
     if (!approx(openrac_vu0.vf[11][0], 3.0f, 1e-5f) || openrac_vu0.vf[13][0] != 0.0f
         || openrac_vu0.vf[2][0] != 0.0f) {
         return 0;
