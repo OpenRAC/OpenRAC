@@ -116,7 +116,15 @@ ${game_keys}	<key>NSHighResolutionCapable</key>
     set(carry COMMAND "${CMAKE_COMMAND}" -E make_directory "${bundle}/Contents/Frameworks" "${bundle}/Contents/Resources"
               COMMAND "${CMAKE_COMMAND}" -E rm -f "${bundle}/Contents/Frameworks/libMoltenVK.dylib"
               COMMAND "${CMAKE_COMMAND}" -E copy "${OPENRAC_MOLTENVK_LIBRARY}"
-                      "${bundle}/Contents/Frameworks/libMoltenVK.dylib")
+                      "${bundle}/Contents/Frameworks/libMoltenVK.dylib"
+              # pixi's (conda-forge) asks for its own @rpath/libc++: the system's serves it, as it
+              # does Homebrew's. The signature goes first (the change would void it), and it is
+              # signed again after (ad hoc).
+              COMMAND chmod u+w "${bundle}/Contents/Frameworks/libMoltenVK.dylib"
+              COMMAND codesign --remove-signature "${bundle}/Contents/Frameworks/libMoltenVK.dylib"
+              COMMAND install_name_tool -change @rpath/libc++.1.dylib /usr/lib/libc++.1.dylib
+                      "${bundle}/Contents/Frameworks/libMoltenVK.dylib"
+              COMMAND codesign --force --sign - "${bundle}/Contents/Frameworks/libMoltenVK.dylib")
     if(OPENRAC_MOLTENVK_LICENSE)
       list(APPEND carry COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${OPENRAC_MOLTENVK_LICENSE}"
                                 "${bundle}/Contents/Resources/MoltenVK-LICENSE.txt")

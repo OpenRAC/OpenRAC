@@ -4,7 +4,7 @@
 
 Only identical workspaces, tools, runner images and system packages may share configure results.
 Hostgen output has a separate identity without CPU-dependent configure results.
-Source/configuration identities and job variants are added by the port-build-cache action.
+tools/tar_cache.py adds the source and configuration identities.
 """
 
 import functools
@@ -50,7 +50,11 @@ def tool_identity(program):
 
 
 def system_packages():
-    """Invalidate Linux configure checks when installed compilers, headers or libraries change."""
+    """Invalidate configure checks when installed compilers, headers or libraries change: the
+    pixi environment's packages, else the system's."""
+    prefix = os.environ.get("CONDA_PREFIX")
+    if prefix and (Path(prefix) / "conda-meta").is_dir():
+        return sorted(p.stem for p in (Path(prefix) / "conda-meta").glob("*.json"))
     if shutil.which("dpkg-query"):
         text = output(["dpkg-query", "-W", "-f=${binary:Package}=${Version}\n"])
     elif shutil.which("rpm"):
@@ -76,7 +80,7 @@ def hostgen_identity():
         "clang": tool_identity(clang_program()),
         "python": {"path": sys.executable, "version": sys.version},
     }
-    if os.name != "nt":
+    if os.name != "nt" or os.environ.get("CONDA_PREFIX"):
         # Clang can use shared compiler libraries; executable identity alone does not cover them.
         identity["packages"] = system_packages()
     return identity
@@ -93,14 +97,14 @@ def installed_identity():
         "tools": [tool_identity(tool) for tool in (clang, cxx, "cmake", "ninja")],
         "python": {"path": sys.executable, "version": sys.version},
         "environment": {key: os.environ.get(key, "") for key in (
-            "ImageOS", "ImageVersion", "PROCESSOR_IDENTIFIER", "CC", "CXX", "CFLAGS", "CXXFLAGS", "CPPFLAGS",
+            "CONDA_PREFIX", "PROCESSOR_IDENTIFIER", "CC", "CXX", "CFLAGS", "CXXFLAGS", "CPPFLAGS",
             "LDFLAGS", "SDKROOT", "CMAKE_PREFIX_PATH", "INCLUDE", "LIB",
             "CMAKE_C_COMPILER_LAUNCHER", "CMAKE_CXX_COMPILER_LAUNCHER")},
     }
     if os.name == "nt":
-        # The hosted image identifies Visual Studio and the Windows SDK used by vcvars64.bat.
-        if not os.environ.get("ImageVersion"):
-            raise RuntimeError("Hosted Windows image identity is required for configure caching")
+        # Visual Studio and the Windows SDK are in INCLUDE and LIB above.
+        if os.environ.get("CONDA_PREFIX"):
+            identity["packages"] = system_packages()
     else:
         identity["packages"] = system_packages()
         # try_run probes can depend on the runner's supported instruction set.
@@ -112,19 +116,16 @@ def installed_identity():
 
 
 def main():
-    """Publish only a digest; actions/cache adds its job and configuration namespaces."""
+    """Print only digests (name=value), never the package lists or machine paths."""
     for name, label, collect in (("fingerprint", "preparation", installed_identity),
                                  ("hostgen_fingerprint", "hostgen", hostgen_identity)):
         try:
             value = fingerprint(collect())
         except (OSError, RuntimeError, subprocess.SubprocessError) as error:
             # A failed configure identity must not disable independently valid generated output.
-            print(f"::warning::Skipping CI {label} cache: {error}")
+            print(f"Skipping CI {label} cache: {error}", file=sys.stderr)
             continue
-        if os.environ.get("GITHUB_OUTPUT"):
-            with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as stream:
-                stream.write(f"{name}={value}\n")
-        print(f"CI {label} toolchain: {value}")
+        print(f"{name}={value}")
 
 
 if __name__ == "__main__":

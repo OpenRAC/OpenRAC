@@ -420,7 +420,7 @@ def progress_box(versions) -> str:
     # GitHub sizes a table to its content, whatever its own width says: the columns' widths make
     # it as wide as the README's column.
     return ('<table>\n'
-            '  <tr><th align="left" width="260">Game</th><th align="left" width="270">Project</th>'
+            '  <tr><th align="left" width="330">Game</th><th align="left" width="200">Project</th>'
             '<th align="right" width="190">Code decompiled</th></tr>\n'
             + "\n".join(rows) + "\n</table>\n")
 

@@ -24,6 +24,7 @@ import {
 } from "./app.svelte";
 import { choiceFor, pickVersion } from "./discChoice";
 import { onIOS } from "./ios";
+import { beforePlay } from "./modAutoUpdate.svelte";
 import { phaseLabel } from "./progress";
 import type { Job } from "./queue";
 import { PLAY_ACTIONS } from "./reports";
@@ -744,8 +745,6 @@ async function play(v: VersionView): Promise<void> {
 
   // Mods load: they are brought up to date first (lib/modAutoUpdate), never holding Play long.
   if (app.config?.playWithMods) {
-    const { beforePlay } = await import("./modAutoUpdate.svelte");
-
     await beforePlay(v.key);
   }
 

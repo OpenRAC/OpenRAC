@@ -1,0 +1,45 @@
+# The native port on Windows, in a throwaway Windows container (the docker backend; each agent's
+# owner names their own image openrac-windows-build:ltsc2022, .crow/README.md). The other Windows
+# jobs take the hyperv VMs. LLVM at the pinned version, Python, CMake and Ninja come from pixi
+# (pixi.toml), Visual Studio's compiler and the Windows SDK from Microsoft when missing. rac1-pal
+# builds with the runtime and diagnostic tests and hostgen's; Going Commando's PAL release and each
+# Up Your Arsenal program build with their game tests. Runs for a dev release and by hand.
+# .crow/scripts/ci.sh port-windows PART.
+labels:
+  platform: windows/amd64
+  backend: docker
+
+# Not on merge queue batches: a Windows agent may be asleep, and a batch must not wait for it.
+when:
+  - event: push
+    branch: release/dev
+  - event: manual
+    evaluate: '(STABLE_VERSION ?? "") == "" && (DEV_RELEASE ?? "false") != "true" && (SDK_RELEASE ?? "false") != "true" && ((ONLY ?? "") == "" || CI_WORKFLOW_NAME in split(ONLY, ",") || CI_WORKFLOW_NAME + "/" + (SYSTEM ?? "") + (PART ?? "") in split(ONLY, ","))'
+
+matrix:
+  PART: [rac1-pal, rac2-pal, rac3-pal, rac3-ntsc]
+
+variables:
+  CCACHE_REMOTE:
+    description: ccache server; GATEWAY is the machine that runs the container (empty for none)
+    default: http://GATEWAY:8780/cc
+  TAR_CACHE:
+    description: Server for the sources, configure and hostgen tars (tools/tar_cache.py); empty for none
+    default: http://GATEWAY:8780
+
+# Only OpenRAC: the job checks out the decomps itself, shallow and with LF endings.
+clone:
+  - name: clone
+    image: codefloe.com/crow-plugins/clone:1.2.3
+    settings:
+      recursive: false
+      lfs: false
+
+steps:
+  - name: port
+    image: openrac-windows-build:ltsc2022
+    environment:
+      CCACHE_REMOTE_STORAGE: "${CCACHE_REMOTE}"
+      TAR_CACHE: "${TAR_CACHE}"
+    commands:
+      - bash .crow/scripts/ci.sh port-windows ${PART}

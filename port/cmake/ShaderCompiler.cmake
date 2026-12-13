@@ -156,6 +156,11 @@ if(OPENRAC_SHADER_PACKAGE)
     set(compiler_dependency "${compiler}")
   elseif(shader_needs_host_compiler)
     include(ExternalProject)
+    # The host's compiler on PATH first: the target's toolchain (the NDK's Clang) has no host
+    # C library of its own.
+    set(path_only NO_CMAKE_PATH NO_CMAKE_ENVIRONMENT_PATH NO_CMAKE_SYSTEM_PATH NO_CMAKE_FIND_ROOT_PATH)
+    find_program(shader_host_cc NAMES clang cc gcc ${path_only})
+    find_program(shader_host_cxx NAMES clang++ c++ g++ ${path_only})
     find_program(shader_host_cc NAMES clang cc gcc NO_CMAKE_FIND_ROOT_PATH REQUIRED)
     find_program(shader_host_cxx NAMES clang++ c++ g++ NO_CMAKE_FIND_ROOT_PATH REQUIRED)
     set(host_dir "${CMAKE_CURRENT_BINARY_DIR}/shader-compiler-host")
@@ -174,6 +179,12 @@ if(OPENRAC_SHADER_PACKAGE)
       # The tool opens no window: a Linux host without X11 or Wayland headers (the Android
       # build's runner) still configures SDL, which otherwise stops there.
       list(APPEND host_args "-DSDL_UNIX_CONSOLE_BUILD:BOOL=ON")
+      # Its C++ runtime built in: a compiler newer than the system (pixi's) would otherwise
+      # leave the tool asking for a libstdc++ the system lacks.
+      if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+        list(APPEND host_args
+          "-DCMAKE_EXE_LINKER_FLAGS:STRING=$ENV{LDFLAGS} -static-libstdc++ -static-libgcc")
+      endif()
     endif()
     # Reuse the parent's pinned dependency sources, with independent native build files.
     get_cmake_property(shader_variables VARIABLES)

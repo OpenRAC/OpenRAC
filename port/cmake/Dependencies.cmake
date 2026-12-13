@@ -81,6 +81,9 @@ else()
         set(SDL_X11_${name} OFF CACHE BOOL "" FORCE)
       endif()
     endforeach()
+    # SDL's own iconv is enough for the port. A system one outside libc (libiconv.so in a pixi
+    # env) would be a library players do not have.
+    set(SDL_SYSTEM_ICONV OFF CACHE BOOL "" FORCE)
   endif()
   # SYSTEM keeps the port's warnings off SDL's headers (CMake 3.25 and
   # later); EXCLUDE_FROM_ALL builds only the parts the port links (3.28).
@@ -143,6 +146,8 @@ FetchContent_MakeAvailable(openrac_xxhash)
 FetchContent_Declare(nanosvg
   GIT_REPOSITORY https://github.com/memononen/nanosvg.git
   GIT_TAG 239e102ec2c691f2902e20ace2ed36ee4a35cfe6
+  # LF on every system, so the LF patch applies (port/cmake/.gitattributes).
+  GIT_CONFIG core.autocrlf=false
   PATCH_COMMAND "${CMAKE_COMMAND}" -DSOURCE_DIR=<SOURCE_DIR>
     -P "${CMAKE_CURRENT_LIST_DIR}/PatchNanosvg.cmake"
   SOURCE_SUBDIR openrac-download-only
@@ -367,12 +372,13 @@ if(OPENRAC_VULKAN AND NOT TARGET openrac_vulkan)
   target_link_libraries(openrac_glslang INTERFACE glslang SPIRV glslang-default-resource-limits)
 
   # macOS: MoltenVK's library, copied into each application bundle's Contents/Frameworks, where
-  # the window opens it (platform/window.cpp): a player needs nothing installed. Homebrew's
+  # the window opens it (platform/window.cpp): a player needs nothing installed. pixi's, Homebrew's
   # (brew install molten-vk) or the Vulkan SDK's. Without it the game still opens a system's
   # Vulkan loader where one is installed, and otherwise draws with OpenGL.
   if(APPLE AND NOT OPENRAC_IOS)
     find_library(OPENRAC_MOLTENVK_LIBRARY NAMES libMoltenVK.dylib MoltenVK
-      HINTS "$ENV{VULKAN_SDK}/lib" /opt/homebrew/opt/molten-vk/lib /opt/homebrew/lib /usr/local/lib
+      HINTS "$ENV{CONDA_PREFIX}/lib" "$ENV{VULKAN_SDK}/lib" /opt/homebrew/opt/molten-vk/lib
+            /opt/homebrew/lib /usr/local/lib
       NO_CMAKE_SYSTEM_PATH
       DOC "libMoltenVK.dylib, carried in the games' application bundles")
     if(OPENRAC_MOLTENVK_LIBRARY MATCHES "\\.dylib$")

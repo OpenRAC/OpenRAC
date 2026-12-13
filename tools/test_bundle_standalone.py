@@ -157,10 +157,10 @@ class PlayerActions(unittest.TestCase):
         self.assertNotIn("python", play.get("requires", []))
 
     def test_ci_smoke_checks_use_only_packaged_native_bake_entry_points(self):
-        workflow = (bundle.ROOT/'.github/workflows/launcher.yml').read_text()
-        self.assertNotIn('$COPY/port/enhanced/tools/baker/',workflow)
-        self.assertIn('"$baker" --print-water-profile',workflow)
-        self.assertIn('"$baker" --print-interior-profile',workflow)
+        script = (bundle.ROOT/'.crow/scripts/dev-build.sh').read_text()
+        self.assertNotIn('$copy/port/enhanced/tools/baker/',script)
+        self.assertIn('"$baker" --print-water-profile',script)
+        self.assertIn('"$baker" --print-interior-profile',script)
 
     def test_the_probe_bake_reads_and_writes_the_data_folder(self):
         for version, actions in (("pal", self.pal), ("ntsc", self.ntsc)):
