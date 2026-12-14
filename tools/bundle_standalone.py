@@ -170,7 +170,7 @@ def with_part(actions: list[dict], key: str, game: str, tag: str, system: str) -
     """ACTIONS of version KEY for a copy that carries GAME built without the disc and the kit that
     builds the rest from the player's disc on SYSTEM: its step that does (port-part, the same for
     every such game), into a folder named by what it is built from (part_tag), since a new launcher
-    carries another game it may not fit; Play waits for it and names it to the game."""
+    carries another game it may not fit. Both Play actions wait for the same part and name it to the game."""
     title = json.loads((ROOT / "port/game" / game / "hostgen.json").read_text(encoding="utf-8"))["title"]
     folder = f"{{data}}/asm-part/{tag}"
     made = f"{folder}/{asm_part.part_name(game, system)}"
@@ -193,12 +193,13 @@ def with_part(actions: list[dict], key: str, game: str, tag: str, system: str) -
     }
     out = []
     for action in actions:
-        if action["id"] == "play" and system in action.get("platforms", []):
+        if action["id"] in ("play", "play-edited") and system in action.get("platforms", []):
+            if action["id"] == "play":
+                out.append(part)
             action = dict(action)
             action["args"] = action["args"] + ["--asm-part", made]
             action["needs"] = action.get("needs", []) + [
                 {"path": made, "from": "the game built from your disc (Build the game from your disc)"}]
-            out.append(part)
         out.append(action)
     return out
 

@@ -244,6 +244,20 @@ class PlayerActions(unittest.TestCase):
         # A game with no kit in the copy has no such step.
         self.assertNotIn("port-part", [a["id"] for a in bundle.player_actions()["versions"]["rac3/pal"]])
 
+    def test_up_your_arsenal_uses_the_same_disc_part_with_mods_on_or_off(self):
+        for system in ("windows", "linux", "macos"):
+            with self.subTest(system=system), mock.patch.object(asm_part, "host_system", return_value=system):
+                actions = bundle.player_actions(parts={"rac3-pal": "0123456789abcdef"})["versions"]["rac3/pal"]
+                self.assertEqual([a["id"] for a in actions].count("port-part"), 1)
+                by_id = {a["id"]: a for a in actions}
+                made = by_id["port-part"]["makes"]
+                for name in ("play", "play-edited"):
+                    launch = by_id[name]
+                    self.assertEqual(launch["args"][-2:], ["--asm-part", made])
+                    self.assertEqual([n["path"] for n in launch["needs"]].count(made), 1)
+                self.assertIn("--mods", by_id["play-edited"]["args"])
+                self.assertNotIn("--mods", by_id["play"]["args"])
+
     def test_the_copy_carries_zig_and_on_macos_what_its_linker_reads(self):
         with tempfile.TemporaryDirectory() as tmp:
             zig, out = Path(tmp) / "zig", Path(tmp) / "out"
