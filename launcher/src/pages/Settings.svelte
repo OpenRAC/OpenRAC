@@ -34,7 +34,7 @@
   import { applyPalette, PALETTES } from "$lib/palettes";
   import { tablist } from "$lib/tabs";
   import { applyAccent } from "$lib/themes";
-  import { channelName, devBranches } from "$lib/updates";
+  import { channelName, devBranches, versionLabel } from "$lib/updates";
 
   let { setup = false }: { setup?: boolean } = $props();
 
@@ -777,17 +777,23 @@
               disabled={looked === "looking" || !supports(app.info, "updates")}
               onclick={() => void checkNow()}>Check now</button
             >
-            {#if looked === "looking"}· Looking…{:else if app.update?.missingBuild}· {app.update
-                .name}
+            {#if looked === "looking"}· Looking…{:else if app.update?.missingBuild}· {versionLabel(
+                app.update.version,
+                app.update.commit,
+              )}
               is out, but not yet for this system.
               <button class="link" onclick={() => (app.showUpdateModal = true)}>Details</button
               >{:else if app.update?.switchTo}· {channelName(app.update.switchTo)}
-              {app.update.version} can replace this build.
+              {versionLabel(app.update.version, app.update.commit)} can replace this build.
               <button class="link" onclick={() => (app.showUpdateModal = true)}>Switch</button
-              >{:else if looked === "found" || app.update}· {app.update?.name ?? "A new version"} is out.
+              >{:else if looked === "found" || app.update}· {app.update
+                ? versionLabel(app.update.version, app.update.commit)
+                : "A new version"} is out.
               <button class="link" onclick={() => (app.showUpdateModal = true)}>Update</button
-              >{:else if looked === "none"}· You have the latest ({app.info?.version ??
-                ""}).{:else if looked === "failed"}· Could not check: {lookError}.{/if}
+              >{:else if looked === "none"}· You have the latest ({versionLabel(
+                app.info?.version ?? "",
+                app.info?.commit,
+              )}).{:else if looked === "failed"}· Could not check: {lookError}.{/if}
             {#if source && supports(app.info, "updates")}
               · <button class="link" onclick={() => void api.openUrl(source.page)}>Releases</button>
               {#if draft.developer}
@@ -945,7 +951,7 @@
     </div>
 
     <p class="dim about">
-      OpenRAC Launcher {app.info?.version ?? ""}
+      OpenRAC Launcher {versionLabel(app.info?.version ?? "", app.info?.commit)}
       <!-- The header's links, which Android's navigation has no room for. -->
       {#if onAndroid}
         · <button class="link" onclick={() => void api.openUrl(SITE_URL)}>openrac.dev</button>

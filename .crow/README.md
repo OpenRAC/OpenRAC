@@ -45,7 +45,7 @@ shows `X.Y.Z-dev · <commit>` instead of the number.
 
 ## Dev release
 
-1. Run a pipeline on `develop` with `DEV_RELEASE=true` (only `dev-release` runs). It merges
+1. Run a pipeline on `develop` (`DEV_RELEASE` is `true` by default; only `dev-release` runs). It merges
    develop into master's history on `release/dev` (develop's files as they are) and opens or
    updates the pull request to master. It stops when develop has nothing new.
 2. The push to `release/dev` runs every check and the signed dev build of Linux, Android,
@@ -75,7 +75,7 @@ Run a pipeline with `STABLE_VERSION=X.Y.Z` (any branch). Nothing to commit or ta
 
 1. `dev-build-*` for Linux, Android, Windows and macOS each check out the commit of the last dev
    release (the tag `launcher-dev-develop`), take that dev release's games
-   (`openrac-games-<system>.tar` on its GitHub release, every file checked) and build only the
+   (`openrac-games-<system>.tar.zst` on its GitHub release, every file checked) and build only the
    launcher, with version X.Y.Z in this checkout only. The installers go to the draft
    `launcher-vX.Y.Z`.
 2. `stable-release` checks the version (newer than the last `launcher-v*`, no skipped version

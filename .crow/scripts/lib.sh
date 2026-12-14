@@ -281,8 +281,9 @@ fetch() {
 # every agent: local, Docker or Podman, Linux, macOS or Windows. pixi keeps them in the cache
 # folder, one environment per pixi.lock, so the next run starts at once; the three newest stay.
 # Nothing is installed on the machine itself: deleting the cache folder takes it all away.
+# OPENRAC_PIXI_ENV names a smaller environment of pixi.toml for a job that builds nothing.
 setup_pixi() {
-    local asset sha256 exe=pixi dir envs key
+    local asset sha256 exe=pixi dir envs key env=${OPENRAC_PIXI_ENV:-default}
     say "tools from pixi.lock"
     case "$(uname -s)-$(uname -m)" in
         Linux-x86_64) asset=pixi-x86_64-unknown-linux-musl.tar.gz
@@ -321,7 +322,7 @@ setup_pixi() {
     # as a tar, one per pixi.lock and folder, so the next VM unpacks it instead of installing.
     if [ "$host_cache" != true ] && [ -z "$(ls -A "$envs")" ]; then
         server=$(pixi_tar_server)
-        tar_name=$(uname -s | cut -d_ -f1)-$( { cat pixi.lock; echo "$native"; } | sha256_of - | cut -c1-16).tar
+        tar_name=$(uname -s | cut -d_ -f1)-$( { cat pixi.lock; echo "$native $env"; } | sha256_of - | cut -c1-16).tar
         if [ -n "$server" ] && curl -sSf -m 600 -o "$out/pixi-env.tar" "$server/pixi/$tar_name" 2> /dev/null; then
             if tar -xf "$out/pixi-env.tar" -C "$envs"; then
                 restored=true
@@ -332,7 +333,7 @@ setup_pixi() {
         fi
         rm -f "$out/pixi-env.tar"
     fi
-    if ! "$dir/$exe" install --locked --quiet 2> "$log"; then
+    if ! "$dir/$exe" install --locked --quiet -e "$env" 2> "$log"; then
         cat "$log" >&2
         # Only a download is worth trying again.
         if grep -q "not up-to-date" "$log"; then
@@ -347,12 +348,12 @@ setup_pixi() {
         clobbered=$(sed -n 's/.*failed to remove file `\(.*\)`: Is a directory.*/\1/p' "$log" | head -n1)
         if [[ $clobbered == */share/X11/xkb ]]; then
             rm -rf "$clobbered"
-            if ! "$dir/$exe" install --locked --quiet; then
+            if ! "$dir/$exe" install --locked --quiet -e "$env"; then
                 echo "pixi could not install pixi.lock's packages (above)." >&2
                 exit 1
             fi
         elif ! grep -qiE "download|request|connect|timed out|network" "$log" \
-            || ! retry "$dir/$exe" install --locked --quiet; then
+            || ! retry "$dir/$exe" install --locked --quiet -e "$env"; then
             echo "pixi could not install pixi.lock's packages (above)." >&2
             exit 1
         fi
@@ -393,7 +394,7 @@ setup_pixi() {
         [ -z "$(find "$old" -maxdepth 0 -mtime +7)" ] || rm -rf "$old"
     done
     unlock_cache
-    "$dir/$exe" shell-hook --locked --no-completions --shell bash > "$out/pixi-env.sh"
+    "$dir/$exe" shell-hook --locked --no-completions --shell bash -e "$env" > "$out/pixi-env.sh"
     if [[ $(uname -s) == MINGW* || $(uname -s) == MSYS* ]]; then
         # Git for Windows' bash wants a PATH of its own form, which pixi may give in Windows'.
         # shellcheck disable=SC2016
@@ -423,6 +424,8 @@ setup_pixi() {
     # Runtime files of tests (browser audio cookie, vitest token) stay in the workspace too.
     remember XDG_CONFIG_HOME "$out/xdg/config"
     remember XDG_DATA_HOME "$out/xdg/data"
+    # The rest sets up the build environment's compilers.
+    [ "$env" = default ] || return 0
     # A machine's rustup may still be found by a program that looks cargo up itself (Tauri on
     # Windows): pointed at pixi's toolchain folder, it runs pixi's cargo.
     local toolchain

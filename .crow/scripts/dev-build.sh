@@ -20,7 +20,7 @@
 #
 # With STABLE_VERSION=X.Y.Z it builds a stable release instead (.crow/stable-release.yaml): the
 # launcher of the last dev release's commit, around the very games that dev release built
-# (openrac-games-SYSTEM.tar on its GitHub release, tools/release_copy.py), with version X.Y.Z. Nothing is
+# (openrac-games-SYSTEM.tar.zst on its GitHub release, tools/release_copy.py), with version X.Y.Z. Nothing is
 # committed: the version goes into this checkout only (tools/launcher_version.py).
 # ls | head picks the first match of a glob; the names it reads have no newlines.
 # shellcheck disable=SC2012
@@ -280,10 +280,18 @@ keep_build_trees() {
 }
 
 # A stable release's games: the dev release's archive, every file checked against its hash.
+# Dev releases made before the archive was compressed have the plain .tar.
 stable_games() {
-    "$(python_tools)" tools/github_release.py file "launcher-dev-$OPENRAC_DEV_VERSION" \
-        "openrac-games-$system.tar" "$out/copy.tar" \
-        || { echo "launcher-dev-$OPENRAC_DEV_VERSION on GitHub has no openrac-games-$system.tar" >&2; exit 1; }
+    # The channel's one release holds the dev build the stable is made from (unpack checks the
+    # commit, so a newer dev build published meanwhile stops it).
+    local tag=$dev_channel
+    rm -f "$out/copy.tar" "$out/copy.tar.zst"
+    if "$(python_tools)" tools/github_release.py file "$tag" "openrac-games-$system.tar.zst" "$out/copy.tar.zst"; then
+        zstd -d -q --rm "$out/copy.tar.zst" -o "$out/copy.tar"
+    else
+        "$(python_tools)" tools/github_release.py file "$tag" "openrac-games-$system.tar" "$out/copy.tar" \
+            || { echo "$tag on GitHub has no openrac-games-$system.tar.zst" >&2; exit 1; }
+    fi
     "$(python_tools)" tools/release_copy.py unpack "$out/copy.tar" --commit "$OPENRAC_DEV_SHA" --system "$system"
 }
 
@@ -621,7 +629,9 @@ do_upload() {
         # shellcheck disable=SC2046
         "$(python_tools)" tools/release_copy.py pack "$out/openrac-games-$system.tar" \
             --commit "$(git rev-parse HEAD)" --system "$system" $(copy_paths)
-        files+=("$out/openrac-games-$system.tar")
+        # Compressed, about a third of the size: the upload is most of this step's time.
+        zstd -q -f --rm -T0 -10 "$out/openrac-games-$system.tar" -o "$out/openrac-games-$system.tar.zst"
+        files+=("$out/openrac-games-$system.tar.zst")
         "$(python_tools)" tools/github_release.py stage "$OPENRAC_STAGING_TAG" "$system" \
             "$(git rev-parse HEAD)" "$OPENRAC_PACKAGE_VERSION" "${files[@]}"
         echo "the build: https://github.com/OpenRAC/OpenRAC/releases (draft $OPENRAC_STAGING_TAG)"

@@ -249,15 +249,15 @@
             class="update"
             onclick={() => (app.showUpdateModal = true)}
             title={update.missingBuild
-              ? `Launcher ${update.version} is not available for this system yet`
+              ? `Launcher ${versionLabel(update.version, update.commit)} is not available for this system yet`
               : update.switchTo
                 ? `${updateLabel(update)}: the channel chosen in Settings`
-                : `Launcher ${update.version} is out: see what's new and update`}
+                : `Launcher ${versionLabel(update.version, update.commit)} is out: see what's new and update`}
           >
             {#if !update.missingBuild}<span class="pulse" aria-hidden="true"
               ></span>{/if}{update.switchTo
               ? `Switch to ${channelName(update.switchTo)}`
-              : "Update"}<span class="label">{update.version}</span>
+              : "Update"}<span class="label">{versionLabel(update.version, update.commit)}</span>
           </button>
         {/if}
         {#if !inTauri}<span class="preview">Browser preview</span>{/if}

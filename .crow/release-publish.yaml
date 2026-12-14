@@ -43,6 +43,8 @@ clone:
     settings:
       recursive: false
       lfs: false
+      # Only the scripts and this commit are read.
+      depth: 1
 
 steps:
   - name: publish

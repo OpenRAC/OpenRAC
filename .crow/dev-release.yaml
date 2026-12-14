@@ -10,11 +10,13 @@ when:
     branch: develop
     evaluate: 'DEV_RELEASE == "true"'
 
+# On by default: a run by hand on develop is a dev release. Set false there to run the checks
+# instead. On other branches it changes nothing.
 variables:
   DEV_RELEASE:
-    description: Open or refresh the dev release (release/dev and its pull request to master)
-    options: ['false', 'true']
-    default: 'false'
+    description: Release develop to the Development channel (builds every system, publishes if all pass). Only on develop.
+    options: ['true', 'false']
+    default: 'true'
 
 clone:
   - name: clone

@@ -90,6 +90,9 @@ class FakeGitHub:
                         fake.lag -= 1
                         shown = shown[:-1]
                     return self.answer(200, [fake.release_json(r) for r in reversed(shown)])
+                if parts[-2:] == ["releases", "latest"]:
+                    shown = [r for r in fake.releases if not r["draft"] and not r["prerelease"]]
+                    return self.answer(200, fake.release_json(shown[-1])) if shown else self.answer(404)
                 if parts[-2] == "releases":
                     return self.answer(200, fake.release_json(fake.release(int(parts[-1]))))
                 if parts[-1] == "assets" and parts[-3] == "releases":
@@ -154,6 +157,7 @@ class FakeGitHub:
                     del fake.assets[int(parts[-1])]
                 else:
                     fake.releases = [r for r in fake.releases if r["id"] != int(parts[-1])]
+                    fake.assets = {i: a for i, a in fake.assets.items() if a["release"] != int(parts[-1])}
                 self.answer(204)
 
         return Handler
@@ -200,6 +204,12 @@ class TestGitHubRelease(unittest.TestCase):
         self.assertEqual(self.run_tool("file", "launcher-v1.0.0", "a.deb", str(dest)).returncode, 0)
         self.assertEqual(dest.read_text(), "two")
         self.assertEqual(self.run_tool("file", "launcher-v1.0.0", "none", str(dest)).returncode, 3)
+        self.run_tool("upload", "launcher-v1.0.0", self.file("a.deb.sig", "sig"))
+        got = Path(self.dir.name) / "many"
+        got.mkdir()
+        self.assertEqual(self.run_tool("files", "launcher-v1.0.0", str(got), "a.deb", "a.deb.sig").returncode, 0)
+        self.assertEqual([(f.name, f.read_text()) for f in sorted(got.iterdir())], [("a.deb", "two"), ("a.deb.sig", "sig")])
+        self.assertEqual(self.run_tool("files", "launcher-v1.0.0", str(got), "a.deb", "none").returncode, 3)
         self.assertEqual(self.run_tool("state", "launcher-v1.0.0").stdout.strip(), "draft")
         self.assertEqual(self.run_tool("publish", "launcher-v1.0.0", "--latest").returncode, 0)
         self.assertEqual(self.run_tool("state", "launcher-v1.0.0").stdout.strip(), "published")
@@ -261,20 +271,33 @@ class TestGitHubRelease(unittest.TestCase):
     def promote(self, version="1.2.1-dev.100", sha=SHA):
         manifest = self.file("latest.json", json.dumps({"version": version}))
         self.assertEqual(self.run_tool("upload", "launcher-staging", manifest).returncode, 0)
-        return self.run_tool("promote", "launcher-staging", f"launcher-dev-{version}", sha, "--systems", self.SYSTEMS,
-                             "--title", f"v{version} (dev release)")
+        return self.run_tool("promote", "launcher-staging", "launcher-dev-develop", sha, "--systems", self.SYSTEMS,
+                             "--title", f"v{version} (develop)")
+
+    def old_channel(self, version="1.2.1-dev.50", prerelease=True):
+        """A published channel release with a file and a latest.json, as the last publish left it."""
+        release = {"id": self.github.new_id(), "tag_name": "launcher-dev-develop", "name": "old",
+                   "body": "", "draft": False, "prerelease": prerelease}
+        self.github.releases.insert(0, release)
+        for name, data in (("old.exe", b"x"), ("latest.json", json.dumps({"version": version}).encode())):
+            asset = {"id": self.github.new_id(), "name": name, "release": release["id"], "data": data}
+            self.github.assets[asset["id"]] = asset
+        return release
 
     def test_staging_to_published_and_the_next_run(self):
         self.stage_all()
         staged = self.run_tool("staged", "launcher-staging", self.SHA, "--systems", self.SYSTEMS)
         self.assertEqual(staged.stdout.strip(), "1.2.1-dev.100", staged.stderr)
         files = self.github.names(self.staging())
+        old = self.old_channel()
         result = self.promote()
         self.assertEqual(result.returncode, 0, result.stderr)
-        (release,) = self.github.by_tag("launcher-dev-1.2.1-dev.100")
+        (release,) = self.github.by_tag("launcher-dev-develop")
+        self.assertNotEqual(release["id"], old["id"], "the old channel release went")
+        self.assertNotIn("old.exe", [a["name"] for a in self.github.assets.values()])
         self.assertFalse(release["draft"])
         self.assertTrue(release["prerelease"])
-        self.assertEqual(release["body"], "")
+        self.assertEqual(release["name"], "v1.2.1-dev.100 (develop)")
         self.assertEqual(self.github.names(release), sorted(files + ["latest.json"]))
         self.assertEqual(self.github.by_tag("launcher-staging"), [])
         self.assertTrue(self.github.by_tag("launcher-staging.meta")[0]["draft"])
@@ -345,16 +368,40 @@ class TestGitHubRelease(unittest.TestCase):
         self.assertIn("no files from windows", result.stderr)
         self.assertEqual(self.stage("windows", ["a.exe"]).returncode, 0)
         result = self.promote(version="1.2.1-dev.101")
-        self.assertIn("not for launcher-dev-1.2.1-dev.101", result.stderr)
+        self.assertIn("latest.json is not 1.2.1-dev.100's", result.stderr)
         self.assertTrue(self.staging()["draft"])
 
-    def test_an_old_draft_of_the_version_is_not_published_over(self):
+    def test_a_draft_of_the_channel_is_left_for_a_person(self):
         self.stage_all()
-        self.assertEqual(self.run_tool("draft", "launcher-dev-1.2.1-dev.100").returncode, 0)
+        self.assertEqual(self.run_tool("draft", "launcher-dev-develop").returncode, 0)
         result = self.promote()
         self.assertIn("delete it by hand", result.stderr)
         self.assertTrue(self.staging()["draft"])
-        self.assertEqual(len(self.github.by_tag("launcher-dev-1.2.1-dev.100")), 1)
+        self.assertEqual(len(self.github.by_tag("launcher-dev-develop")), 1)
+
+    def test_the_old_channel_release_goes_only_when_safe(self):
+        self.stage_all()
+        cases = (("1.2.1-dev.100", True, "not older than 1.2.1-dev.100"),  # the same build
+                 ("1.2.1-dev.300", True, "not older than"),  # a newer build
+                 ("1.2.1", True, "not a dev build"),
+                 ("1.2.1-dev.50", False, "not the channel's published prerelease"))  # a stable one
+        for version, prerelease, error in cases:
+            old = self.old_channel(version, prerelease)
+            result = self.promote()
+            self.assertNotEqual(result.returncode, 0, version)
+            self.assertIn(error, result.stderr)
+            self.assertIn(old, self.github.releases, "it stays")
+            self.assertTrue(self.staging()["draft"])
+            self.github.releases.remove(old)
+        # Only a channel's tag, never a version's.
+        result = self.run_tool("promote", "launcher-staging", "launcher-dev-1.2.1-dev.100", self.SHA,
+                               "--systems", self.SYSTEMS)
+        self.assertIn("is not a channel's tag", result.stderr)
+        result = self.run_tool("promote", "launcher-staging", "launcher-v1.2.1", self.SHA, "--systems", self.SYSTEMS)
+        self.assertIn("is not a channel's tag", result.stderr)
+        # No channel release yet: the draft just becomes it.
+        self.assertEqual(self.promote().returncode, 0)
+        self.assertEqual(len(self.github.by_tag("launcher-dev-develop")), 1)
 
     def test_a_published_release_is_never_staged_on(self):
         self.github.releases.append({"id": self.github.new_id(), "tag_name": "launcher-staging", "name": "x",

@@ -17,7 +17,7 @@
 #   push to queue/develop  a merge queue batch (OpenRAC/merge-queue): every check its change
 #                        against develop can affect; develop moves to the tested commit, so its
 #                        push runs nothing
-#   push to master       the repository's checks only (a dev release already checked the rest)
+#   push to master       only the SDK's release (sdk*.yaml); release/dev checked the same files
 #   push to release/dev  and a manual run: everything
 set -euo pipefail
 
@@ -868,9 +868,7 @@ fetch_signatures() {
             || { echo "$have is not signed: nothing published" >&2; exit 1; }
     done
     mapfile -t sigs < <(grep '\.sig$' "$out/assets.txt")
-    for have in "${sigs[@]}"; do
-        gh_release file "$tag" "$have" "$dir/$have"
-    done
+    gh_release files "$tag" "$dir" "${sigs[@]}"
 }
 
 # TAG on SHA on Forgejo, then on GitHub: the push mirror brings it (and deletes any tag Forgejo
@@ -897,15 +895,14 @@ manifest_version() {
 dev_systems=android,linux,macos,windows
 
 # After every release build and check of a release/dev push: the staging draft launcher-staging on
-# GitHub holds every system's files of this commit, signed (dev-build.sh upload). Its tag
-# launcher-dev-X.Y.Z-dev.N goes on Forgejo and through the mirror to GitHub, the draft is checked
-# again and published under that tag as a prerelease, the tag launcher-dev-develop moves to it and
-# that release's latest.json names it (the Development channel), and the release pull request is
-# merged. Nothing is deleted here.
+# GitHub holds every system's files of this commit, signed (dev-build.sh upload). It gets the
+# latest.json, the tag launcher-dev-develop moves to this commit on Forgejo and through the mirror
+# to GitHub, and the draft replaces the channel's release: one release, launcher-dev-develop, with
+# the newest build (github_release.py promote; the old release goes only through retire's checks).
+# Then the release pull request is merged.
 job_release_publish() {
     : "${FORGEJO_REPO_TOKEN:?the secret forgejo_repo_token is missing}"
-    setup_launcher
-    local repo channel=launcher-dev-develop sha=${CI_COMMIT_SHA:-} number version tag staging live='' live_number rc
+    local repo channel=launcher-dev-develop sha=${CI_COMMIT_SHA:-} number version staging live='' live_number rc
     local dir=$out/release
     repo=$(forge_repo)
     sha=${sha:-$(git rev-parse HEAD)}
@@ -920,25 +917,9 @@ job_release_publish() {
     # shellcheck source=/dev/null
     . "$out/env.sh"
     staging=$OPENRAC_STAGING_TAG
-    # A run again after the publish: this build is out already and only the channel may be left.
-    tag=$(gh_release list "launcher-dev-*-dev.$OPENRAC_DEV_NUMBER" | awk '$2 == "published" { print $1 }')
-    if [ -n "$tag" ]; then
-        version=${tag#launcher-dev-}
-    else
-        # The builds' version: the version base may have moved on since they ran (a stable
-        # release meanwhile), the number not.
-        version=$(gh_release staged "$staging" "$sha" --systems "$dev_systems")
-        tag=launcher-dev-$version
-        [ "${version##*-dev.}" = "$OPENRAC_DEV_NUMBER" ] \
-            || { echo "$staging holds build ${version##*-dev.}, not $OPENRAC_DEV_NUMBER" >&2; exit 1; }
-        # A draft of this version made before the staging: it is not deleted here.
-        [ "$(gh_release state "$tag")" = none ] \
-            || { echo "there is an old draft $tag: delete it by hand on GitHub and run again" >&2; exit 1; }
-    fi
-    say "version $version"
 
     # Never an older build over a newer one (a wrong clock, an old commit). The same build is a
-    # run again after a failure: it goes on from where that one stopped.
+    # run again after the publish: only the merge may be left.
     rc=0
     gh_release file "$channel" latest.json "$out/live.json" || rc=$?
     [ "$rc" = 0 ] || [ "$rc" = 3 ] || exit "$rc"
@@ -946,30 +927,31 @@ job_release_publish() {
         live=$(manifest_version "$out/live.json")
         live_number=${live##*-dev.}
         if [[ $live_number =~ ^[0-9]+$ ]] && [ "$live_number" -gt "$OPENRAC_DEV_NUMBER" ]; then
-            echo "the channel has $live, newer than $version: nothing published" >&2; exit 1
+            echo "the channel has $live, newer than this build: nothing published" >&2; exit 1
         fi
     fi
 
-    if [ "$(gh_release state "$tag")" != published ]; then
+    if [ "${live_number:-}" = "$OPENRAC_DEV_NUMBER" ]; then
+        version=$live
+        say "$channel has $version already"
+    else
+        # The builds' version: the version base may have moved on since they ran (a stable
+        # release meanwhile), the number not.
+        version=$(gh_release staged "$staging" "$sha" --systems "$dev_systems")
+        [ "${version##*-dev.}" = "$OPENRAC_DEV_NUMBER" ] \
+            || { echo "$staging holds build ${version##*-dev.}, not $OPENRAC_DEV_NUMBER" >&2; exit 1; }
+        say "version $version"
         fetch_signatures "$staging" "$dir"
-        python3 tools/updater_manifest.py "$dir" --tag "$tag" --version "$version" --commit "$OPENRAC_DEV_COMMIT" \
+        python3 tools/updater_manifest.py "$dir" --tag "$channel" --version "$version" --commit "$OPENRAC_DEV_COMMIT" \
             --notes "Built from the dev release at $sha." --output "$out/latest.json"
         gh_release upload "$staging" "$out/latest.json"
-        tag_both "$tag" "$sha"
-        gh_release promote "$staging" "$tag" "$sha" --systems "$dev_systems" --title "v$version (dev release)"
-    else
-        # Published by an earlier run: its latest.json. (Right after a promote GitHub may not list
-        # the release yet, so this run keeps the one it made.)
-        gh_release file "$tag" latest.json "$out/latest.json"
-    fi
-    if [ "${live:-}" != "$version" ]; then
         forge tag-move "$channel" "$sha"
         forge mirror-sync
         gh_release wait-tag "$channel" "$sha"
-        gh_release channel "$channel" "$out/latest.json" --title "v$version (develop)"
+        gh_release promote "$staging" "$channel" "$sha" --systems "$dev_systems" --title "v$version (develop)"
     fi
     forge pr-merge "$number"
-    say "published $version and merged #$number: https://github.com/OpenRAC/OpenRAC/releases/tag/$tag"
+    say "published $version and merged #$number: https://github.com/OpenRAC/OpenRAC/releases/tag/$channel"
 }
 
 # A stable version's checks: X.Y.Z, newer than the last launcher-v tag, no skipped version
@@ -1022,7 +1004,11 @@ if ! declare -F "job_${job//-/_}" > /dev/null && [ "$job" != scope ]; then
     echo "unknown job: $job" >&2
     exit 2
 fi
-# Every tool from pixi first (a run that has them skips the install); the rest uses them.
+# Every tool from pixi first (a run that has them skips the install); the rest uses them. The
+# release jobs build nothing: a small environment (pixi.toml, feature publish).
+case $job in
+    release-publish | stable-release) export OPENRAC_PIXI_ENV=publish ;;
+esac
 setup_tools
 
 case $job in

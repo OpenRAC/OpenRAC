@@ -16,6 +16,7 @@ token lasts one job. The files live on GitHub; Forgejo keeps none of them.
   github_release.py notes TAG
   github_release.py assets TAG
   github_release.py file TAG NAME DEST
+  github_release.py files TAG DIR NAME...
   github_release.py channel TAG FILE [--title T]
   github_release.py wait-tag TAG SHA [--minutes N]
 
@@ -26,7 +27,7 @@ of every system are there and nothing else; promote checks the same and publishe
 the tag FINAL as a prerelease. publish makes a draft public: --latest the release players get, --prerelease a
 dev build. state prints none, draft or published; list prints the tag and state of each release whose tag
 matches PATTERN (shell-style). notes prints a release's text. file downloads one file (exit 3 when it is
-missing). channel puts FILE (latest.json) on the release TAG that a channel's launchers read,
+missing); files downloads each NAME into DIR with one look-up (exit 3 when one is missing). channel puts FILE (latest.json) on the release TAG that a channel's launchers read,
 made public as a prerelease when it is new. wait-tag waits until GitHub has TAG on SHA (the
 push mirror brings it from Forgejo).
 
@@ -160,6 +161,18 @@ def token() -> str:
     return call("POST", f"app/installations/{installation['id']}/access_tokens", jwt)["token"]
 
 
+class Token:
+    """The installation token, made again before its hour runs out (a slow upload can take long)."""
+
+    def __init__(self):
+        self.value, self.made = token(), time.monotonic()
+
+    def __str__(self):
+        if time.monotonic() - self.made > 45 * 60:
+            self.value, self.made = token(), time.monotonic()
+        return self.value
+
+
 def find(tag, auth):
     """The release of TAG, drafts too (GitHub's by-tag lookup skips drafts)."""
     page = 1
@@ -249,6 +262,32 @@ def draft(tag, auth, title=None, body=""):
     return have[0]
 
 
+class Progress:
+    """A file read for an upload that prints each tenth sent, and the speed at the end."""
+
+    def __init__(self, stream, name, size):
+        self.stream, self.name, self.size = stream, name, size
+        self.sent = self.shown = 0
+        self.started = time.monotonic()
+
+    def read(self, count=-1):
+        chunk = self.stream.read(count)
+        self.sent += len(chunk)
+        tenth = self.sent * 10 // max(self.size, 1)
+        if tenth > self.shown and self.size >= 10 << 20:
+            self.shown = tenth
+            took = max(time.monotonic() - self.started, 0.001)
+            print(f"{self.name}: {tenth * 10}% of {self.size >> 20} MB, {self.sent / took / (1 << 20):.1f} MB/s",
+                  flush=True)
+        return chunk
+
+    def seek(self, offset, whence=0):
+        # A retry sends the file again from its start.
+        self.sent = self.shown = 0
+        self.started = time.monotonic()
+        return self.stream.seek(offset, whence)
+
+
 def put(release, path, auth, name=None, channel=False):
     """Uploads PATH under a passing name, then swaps it in for the file of its name: a re-run
     replaces its own file, and a channel's latest.json is missing for a moment only."""
@@ -258,9 +297,10 @@ def put(release, path, auth, name=None, channel=False):
         if asset["name"] == passing:
             remove(release, asset, "left by an upload that stopped", auth, channel)
     url = release["upload_url"].split("{")[0] + "?" + urllib.parse.urlencode({"name": passing})
+    size = path.stat().st_size
     with path.open("rb") as stream:
-        new = call("POST", url, auth, data=stream, headers={"Content-Type": "application/octet-stream",
-                                                            "Content-Length": str(path.stat().st_size)})
+        new = call("POST", url, auth, data=Progress(stream, name, size),
+                   headers={"Content-Type": "application/octet-stream", "Content-Length": str(size)})
     for asset in assets_of(release, auth):
         if asset["name"] == name:
             remove(release, asset, "replaced by the new upload", auth, channel)
@@ -314,17 +354,22 @@ def read(asset, auth):
     return ci_retry.call(f"download {asset['name']}", attempt, idempotent=True)
 
 
-def download(args, auth):
-    release = find(args.tag, auth)
-    for asset in assets_of(release, auth) if release else []:
-        if asset["name"] == args.name:
-            def attempt():
-                with fetch(asset, auth) as answer, open(args.dest, "wb") as out:
-                    while chunk := answer.read(1 << 20):
-                        out.write(chunk)
-            ci_retry.call(f"download {args.name}", attempt, idempotent=True)
-            return 0
-    return 3
+def download(tag, files, auth):
+    """Each (name, dest) of FILES from the release TAG. 3 when one is missing."""
+    release = find(tag, auth)
+    by_name = {asset["name"]: asset for asset in (assets_of(release, auth) if release else [])}
+    if any(name not in by_name for name, _ in files):
+        return 3
+    for name, dest in files:
+        def attempt(asset=by_name[name], dest=dest):
+            with fetch(asset, auth) as answer, open(dest, "wb") as out:
+                while chunk := answer.read(1 << 20):
+                    out.write(chunk)
+        ci_retry.call(f"download {name}", attempt, idempotent=True)
+    return 0
+
+
+CHANNEL_NOTE = "The launcher's update channel: latest.json names the build to update to."
 
 
 def channel(args, auth):
@@ -332,12 +377,18 @@ def channel(args, auth):
     if release is None:
         call("POST", f"repos/{REPO}/releases", auth, body={
             "tag_name": args.tag, "name": args.title or args.tag, "prerelease": True, "make_latest": "false",
-            "body": "The launcher's update channel: latest.json names the build to update to."})
+            "body": CHANNEL_NOTE})
         release = find(args.tag, auth)
     put(release, Path(args.file), auth, channel=True)
-    # The launcher's browser check reads a channel's version from its title, "vX (branch)".
+    # The launcher's browser check reads a channel's version from its title, "vX (branch)". The
+    # notes say what the release is (an old CI's named one commit).
+    change = {}
     if args.title and release["name"] != args.title:
-        call("PATCH", f"repos/{REPO}/releases/{release['id']}", auth, body={"name": args.title})
+        change["name"] = args.title
+    if (release.get("body") or "") != CHANNEL_NOTE:
+        change["body"] = CHANNEL_NOTE
+    if change:
+        call("PATCH", f"repos/{REPO}/releases/{release['id']}", auth, body=change)
 
 
 def wait_tag(args, auth):
@@ -354,7 +405,7 @@ def wait_tag(args, auth):
             print(f"GitHub has {args.tag} on {sha or 'nothing'}, not on {args.sha}: is the push mirror on?",
                   file=sys.stderr)
             return 1
-        time.sleep(20)
+        time.sleep(5)
 
 
 # A dev release's staging: the builds of every system put their files on one draft (TAG), which
@@ -477,22 +528,56 @@ def staged(args, auth):
     print(check_staging(args.tag, args.sha, args.systems.split(","), auth)[1])
 
 
-def promote(args, auth):
-    release, version = check_staging(args.tag, args.sha, args.systems.split(","), auth)
-    if args.final != f"launcher-dev-{version}":
-        raise GitHubError(f"the files are {version}, not for {args.final}")
+# A channel's tag: launcher-dev-<branch>, never a version's (launcher-dev-1.2.1-dev.5, launcher-v1.2.1).
+CHANNEL_TAG = re.compile(r"launcher-dev-[A-Za-z][A-Za-z0-9-]*")
+
+
+def channel_version(release, auth):
+    """The version the latest.json of RELEASE names, or None."""
     manifest = next((a for a in assets_of(release, auth) if a["name"] == "latest.json"), None)
-    if manifest is None:
-        raise GitHubError(f"{args.tag} has no latest.json")
-    if json.loads(read(manifest, auth)).get("version") != version:
+    return json.loads(read(manifest, auth)).get("version") if manifest else None
+
+
+def retire(old, staging, version, auth):
+    """Deletes OLD, the channel's release that STAGING replaces: the only place a published release
+    is deleted. Only a prerelease of the channel's own tag, not the repository's latest release, not
+    the staging draft, and only one with an older build than VERSION. Asked again just before."""
+    tag = old["tag_name"]
+    if not CHANNEL_TAG.fullmatch(tag) or old["id"] == staging["id"]:
+        raise GitHubError(f"not deleting {tag}: not a channel's release")
+    fresh = call("GET", f"repos/{REPO}/releases/{old['id']}", auth)
+    if fresh["tag_name"] != tag or fresh["draft"] or not fresh["prerelease"]:
+        raise GitHubError(f"not deleting {tag}: it is not the channel's published prerelease now")
+    latest = call("GET", f"repos/{REPO}/releases/latest", auth, ok_missing=True)
+    if latest and latest["id"] == fresh["id"]:
+        raise GitHubError(f"not deleting {tag}: it is the repository's latest release")
+    have = channel_version(fresh, auth)
+    if have is not None and dev_number(have) < 0:
+        raise GitHubError(f"not deleting {tag}: its latest.json names {have}, not a dev build")
+    if have is not None and dev_number(have) >= dev_number(version):
+        raise GitHubError(f"not deleting {tag}: it has {have}, not older than {version}")
+    count = len(assets_of(fresh, auth))
+    # A retry after a lost answer finds it gone: not an error.
+    call("DELETE", f"repos/{REPO}/releases/{fresh['id']}", auth, ok_missing=True)
+    print(f"deleted the release {tag} of {have or 'no latest.json'} ({count} files), replaced by {version}")
+
+
+def promote(args, auth):
+    """The staging draft becomes the channel's one release: the channel's old release goes (retire),
+    the draft takes the channel's tag and is published in one edit."""
+    if not CHANNEL_TAG.fullmatch(args.channel):
+        raise GitHubError(f"{args.channel} is not a channel's tag (launcher-dev-<branch>)")
+    release, version = check_staging(args.tag, args.sha, args.systems.split(","), auth)
+    if channel_version(release, auth) != version:
         raise GitHubError(f"{args.tag}'s latest.json is not {version}'s")
-    if find(args.final, auth) is not None:
-        raise GitHubError(f"there is a release {args.final} already: delete it by hand if it is an old draft")
-    # One edit: the draft gets its own tag and is published together, so it is never half done.
+    for old in [r for r in drafts(args.channel, auth)]:
+        if old["draft"]:
+            raise GitHubError(f"there is a draft {args.channel}: delete it by hand")
+        retire(old, release, version, auth)
     call("PATCH", f"repos/{REPO}/releases/{release['id']}", auth, body={
-        "tag_name": args.final, "name": args.title or args.final, "body": "", "draft": False,
+        "tag_name": args.channel, "name": args.title or args.channel, "body": CHANNEL_NOTE, "draft": False,
         "prerelease": True, "make_latest": "false"})
-    print(f"published {args.tag} as {args.final}")
+    print(f"published {args.tag} as {args.channel} ({version})")
 
 
 def main() -> int:
@@ -515,7 +600,7 @@ def main() -> int:
     p.add_argument("--systems", required=True)
     p = commands.add_parser("promote")
     p.add_argument("tag")
-    p.add_argument("final")
+    p.add_argument("channel")
     p.add_argument("sha")
     p.add_argument("--systems", required=True)
     p.add_argument("--title")
@@ -532,6 +617,10 @@ def main() -> int:
     p = commands.add_parser("file")
     for name in ("tag", "name", "dest"):
         p.add_argument(name)
+    p = commands.add_parser("files")
+    p.add_argument("tag")
+    p.add_argument("dir")
+    p.add_argument("names", nargs="+")
     p = commands.add_parser("channel")
     p.add_argument("tag")
     p.add_argument("file")
@@ -542,7 +631,7 @@ def main() -> int:
     p.add_argument("--minutes", type=int, default=20)
     args = parser.parse_args()
     try:
-        auth = token()
+        auth = Token()
         if args.command == "draft":
             draft(args.tag, auth, args.title, notes(args) or "")
         elif args.command == "stage":
@@ -575,7 +664,9 @@ def main() -> int:
             for asset in assets_of(release, auth) if release else []:
                 print(asset["name"])
         elif args.command == "file":
-            return download(args, auth)
+            return download(args.tag, [(args.name, args.dest)], auth)
+        elif args.command == "files":
+            return download(args.tag, [(name, os.path.join(args.dir, name)) for name in args.names], auth)
         elif args.command == "channel":
             channel(args, auth)
         elif args.command == "wait-tag":
