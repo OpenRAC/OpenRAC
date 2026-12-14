@@ -122,6 +122,28 @@ set -o errtrace
 trap 'failed_command=$BASH_COMMAND failed_at="${BASH_SOURCE[0]##*/}:$LINENO"' ERR
 trap 'step_ended $?' EXIT
 
+# A build command whose output also goes to .crow-out/build-log/NAME.log, for build_warnings.
+logged() {
+    local name=$1
+    shift
+    mkdir -p "$out/build-log"
+    "$@" 2>&1 | tee -a "$out/build-log/$name.log"
+}
+
+# The compiler warnings in OpenRAC's own files from the logs logged kept (tools/ci_warnings.py).
+# --fail makes a warning fail the step. The logs are removed after.
+build_warnings() {
+    local logs=("$out"/build-log/*.log) status=0
+    say "Compiler warnings in OpenRAC's own files"
+    if [ ! -e "${logs[0]}" ]; then
+        echo "no build log kept"
+        return 0
+    fi
+    "$(python_tools)" tools/ci_warnings.py "$@" "${logs[@]}" || status=$?
+    rm -rf "$out/build-log"
+    return "$status"
+}
+
 # A network command, tried three times, 10 and 30 seconds apart.
 retry() {
     local wait

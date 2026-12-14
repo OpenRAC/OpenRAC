@@ -19,6 +19,10 @@ Windows' dev build, launcher check and SDK ask for the hyperv backend; the port 
 (`port-windows`) asks for docker (Windows containers, below). A plain host agent runs none. macOS asks for tart:
 hdiutil makes the .dmg only in a login session, which a local agent running as a service lacks. The steps are in `scripts/dev-build.sh`.
 
+Each dev build has a `warnings` step: it lists the compiler warnings in our own files
+(`tools/ci_warnings.py`) and turns red when there is one, but the upload still runs. The
+`port-linux`, `port-windows` and `enhanced` checks fail on such a warning.
+
 To run one: open the repository in Crow, click **Run pipeline**, pick the branch, tick the
 systems, set the variables, and run. A system with no agent online waits in the queue.
 

@@ -17,6 +17,7 @@
 #   game       the games and their copy in the launcher's resources (on Android, its project)
 #   installer  the installers around them, signed when the keys are in the environment
 #   upload     the installers (and the games' archive) to a draft release on GitHub
+#   warnings   the compiler warnings game and installer saw in OpenRAC's own files; fails on one
 #
 # With STABLE_VERSION=X.Y.Z it builds a stable release instead (.crow/stable-release.yaml): the
 # launcher of the last dev release's commit, around the very games that dev release built
@@ -352,10 +353,10 @@ do_game() {
         keep_build_trees port/build/android-arm64 build/android/embree
         # The libraries, SDL's Java and the copy, in the launcher's Android project.
         tools_python=$(python_tools)
-        "$tools_python" tools/build_android.py --no-apk || {
+        logged game "$tools_python" tools/build_android.py --no-apk || {
             echo "building again with a fresh configuration"
             rm -rf port/build/android-arm64/CMakeCache.txt port/build/android-arm64/CMakeFiles
-            "$tools_python" tools/build_android.py --no-apk
+            logged game "$tools_python" tools/build_android.py --no-apk
         }
     else
         keep_build_trees port/build/standalone port/build/embree
@@ -377,11 +378,11 @@ do_game() {
         # A configuration the cache brought that CMake cannot use is made afresh, once.
         # $games is a word list on purpose.
         # shellcheck disable=SC2086
-        "$tools_python" tools/build_port.py $games --preset standalone --require-baker --no-install-deps || {
+        logged game "$tools_python" tools/build_port.py $games --preset standalone --require-baker --no-install-deps || {
             echo "building again with a fresh configuration"
             rm -rf port/build/standalone/CMakeCache.txt port/build/standalone/CMakeFiles
             # shellcheck disable=SC2086
-            "$tools_python" tools/build_port.py $games --preset standalone --require-baker --no-install-deps
+            logged game "$tools_python" tools/build_port.py $games --preset standalone --require-baker --no-install-deps
         }
         if [ -n "$parts" ]; then
             part_kits "$tools_python"
@@ -500,7 +501,7 @@ process.stdout.write(JSON.stringify(c));')
                 echo "the update key went missing before Tauri" >&2
                 exit 1
             fi
-            yarn tauri "${tauri_args[@]}" --config "$config" --verbose
+            logged installer yarn tauri "${tauri_args[@]}" --config "$config" --verbose
         )
         # A desktop build of a branch is announced as X.Y.Z-dev.<number>, and the updater refuses an
         # update whose signature names another version: sign each archive again for that one.
@@ -656,6 +657,7 @@ case $command in
     game) do_game ;;
     installer) do_installer ;;
     upload) do_upload ;;
+    warnings) build_warnings --fail ;;
     *)
         echo "unknown command: $command" >&2
         exit 2

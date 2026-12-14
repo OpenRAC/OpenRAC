@@ -335,7 +335,8 @@ void set_window_icon(platform::Window& window) {
     stbi_image_free(rgba);
 }
 
-#if defined(__linux__) || defined(__FreeBSD__)
+// Android is Linux too, but has no desktop to show icons or entries.
+#if (defined(__linux__) && !defined(__ANDROID__)) || defined(__FreeBSD__)
 namespace {
 
 // Whether the file at `path` already holds the `size` bytes of `data`. A file that cannot be read,
@@ -566,7 +567,7 @@ bool start_sdl(const std::string& game_id, std::string& error) {
     // Before SDL starts: on Wayland the app id names the program to the desktop, and a machine
     // with two graphics cards is asked for the fast one.
     const std::string app_id = "dev.openrac." + game_id;
-#if defined(__linux__) || defined(__FreeBSD__)
+#if (defined(__linux__) && !defined(__ANDROID__)) || defined(__FreeBSD__)
     ensure_linux_desktop_integration(game_id);
 #endif
     platform::set_app_metadata(OPENRAC_GAME_TITLE, app_id.c_str());
@@ -644,7 +645,7 @@ void choose_graphics(
 
 // Returns the window's config: the title, the size, the graphics, hidden when asked. A first start
 // (not on Android) covers the screen unless `offscreen` or hidden.
-platform::WindowConfig window_config(bool offscreen, bool vulkan_on_game_thread) {
+platform::WindowConfig window_config([[maybe_unused]] bool offscreen, bool vulkan_on_game_thread) {
     platform::WindowConfig config;
 
     config.title = OPENRAC_GAME_TITLE;

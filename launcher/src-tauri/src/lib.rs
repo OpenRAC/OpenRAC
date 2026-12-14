@@ -234,6 +234,7 @@ static SHORTCUT_PLAYS: AtomicUsize = AtomicUsize::new(0);
 static MOD_UPDATES: Mutex<()> = Mutex::new(());
 /// How long a `--play --update-mods` start waits for the mod list before it plays without updates:
 /// the Play button's wait (`BEFORE_PLAY_MS`, src/lib/modAutoUpdate.svelte.ts).
+#[cfg(desktop)]
 const BEFORE_PLAY: Duration = Duration::from_secs(20);
 
 /// The page saw the player's first click, before it is drawn.

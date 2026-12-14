@@ -89,6 +89,14 @@ steps:
     commands:
       - bash .crow/scripts/dev-build.sh installer windows
 
+  # The compiler warnings the build saw in OpenRAC's own files (tools/ci_warnings.py). A warning
+  # turns this step red but never stops the upload.
+  - name: warnings
+    image: bash
+    failure: ignore
+    commands:
+      - bash .crow/scripts/dev-build.sh warnings windows
+
   - name: upload
     when:
       - evaluate: 'UPLOAD == "true" || CI_COMMIT_BRANCH == "release/dev" || (STABLE_VERSION ?? "") != ""'

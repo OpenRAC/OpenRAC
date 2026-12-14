@@ -72,6 +72,14 @@ steps:
         from_secret: github_app_key
     commands: *build
 
+  # The compiler warnings the build saw in OpenRAC's own files (tools/ci_warnings.py). A warning
+  # turns this step red but never stops the upload.
+  - name: warnings
+    image: ubuntu:22.04
+    failure: ignore
+    commands:
+      - bash .crow/scripts/dev-build.sh warnings linux
+
   - name: upload
     when:
       - evaluate: 'UPLOAD == "true" || CI_COMMIT_BRANCH == "release/dev" || (STABLE_VERSION ?? "") != ""'

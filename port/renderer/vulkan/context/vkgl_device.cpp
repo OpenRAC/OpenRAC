@@ -1118,7 +1118,7 @@ void ask_optional_extensions(DeviceAsk& ask) {
 // Pipelines linked from parts at a draw (vk-pipeline-library), where the device links them fast:
 // asks for both extensions and the feature, linked after f12. Desktop drivers only for now: the
 // phones' drivers carry the extension unevenly.
-void ask_pipeline_library(DeviceAsk& ask) {
+void ask_pipeline_library([[maybe_unused]] DeviceAsk& ask) {
     g->libraries.enabled = false;
 #if !defined(__ANDROID__)
     const std::vector<VkExtensionProperties> offered = device_extensions(g->physical);

@@ -474,7 +474,7 @@ port_linux_part() {
     (cd port && cmake --preset release -DOPENRAC_ENHANCED_RENDERING=OFF -DOPENRAC_PROBE_BAKER=OFF \
         -DOPENRAC_BAKE_LZ4=OFF -DOPENRAC_PORT_GAMES_IN_ALL=OFF "$@")
     if [ "$part" = common ]; then
-        (cd port && cmake --build --preset release)
+        (cd port && logged port cmake --build --preset release)
         say "Verify compatibility build configuration"
         (cd port && PORT_PROGRAMS=$(programs_json) python3 - <<'PY'
 import json, os, pathlib, subprocess
@@ -498,11 +498,12 @@ PY
         say "Tests"
         (cd port && SDL_VIDEO_DRIVER=offscreen ctest --preset release --parallel 2 --stop-on-failure -LE '^game-')
     else
-        (cd port && cmake --build --preset release --target "openrac-$part")
+        (cd port && logged port cmake --build --preset release --target "openrac-$part")
         say "Tests"
         (cd port && SDL_VIDEO_DRIVER=offscreen ctest --preset release --parallel 2 --stop-on-failure --no-tests=error -L "^game-$part\$")
     fi
     ccache_report
+    build_warnings --fail
 }
 
 # Enhanced Vulkan and the Embree baker: the build, then the tests without Vulkan and all Vulkan
@@ -529,7 +530,7 @@ PY
     restore_dependency_sources enhanced
     (cd port && cmake --preset enhanced -DOPENRAC_PORT_GAMES=OFF -DOPENRAC_PROBE_BAKER=ON -Dembree_DIR="$embree" \
         -DOPENRAC_LIGHT_AUTHORING=ON -DOPENRAC_RENDER_EQUIVALENCE_FOUR_SHARDS=ON \
-        -DOPENRAC_VULKAN_TEST_SEED_CACHE=ON && cmake --build --preset enhanced)
+        -DOPENRAC_VULKAN_TEST_SEED_CACHE=ON && logged enhanced cmake --build --preset enhanced)
     save_dependency_sources
     say "The tests"
     export SDL_VIDEO_DRIVER=x11 LIBGL_ALWAYS_SOFTWARE=1 GALLIVM_PERF=nopt
@@ -543,6 +544,7 @@ PY
         python3 tools/ci_port_tests.py port/build/enhanced "$group" || failed="$failed $group"
     done
     ccache_report
+    build_warnings --fail || failed="$failed warnings"
     [ -z "$failed" ] || {
         # What the virtual screen said, in case a test could not reach it.
         [ ! -s "$out/xvfb.log" ] || { echo "Xvfb's log:" >&2; tail -n 50 "$out/xvfb.log" >&2; }
@@ -598,7 +600,7 @@ job_port_windows() {
 windows_part() {
     if [ "$part" = rac1-pal ]; then
         say "Build openrac-rac1-pal and the runtime and diagnostic tests"
-        python tools/build_port.py rac1-pal --no-install-deps "$@" --target runtime_test --target log_test --target crash_symbols_test \
+        logged port python tools/build_port.py rac1-pal --no-install-deps "$@" --target runtime_test --target log_test --target crash_symbols_test \
             --target breadcrumbs_test --target breadcrumbs_no_alloc_test --target render_worker_test
         say "Windows build environment tests"
         python -m unittest discover -b -s tools -p test_build_port.py -v
@@ -608,11 +610,12 @@ windows_part() {
         python -m unittest discover -b -s port/tools/hostgen -v
     else
         say "Build openrac-$part"
-        python tools/build_port.py "$part" --no-install-deps "$@"
+        logged port python tools/build_port.py "$part" --no-install-deps "$@"
         say "The game's tests"
         SDL_VIDEO_DRIVER=offscreen ctest --test-dir port/build/release --output-on-failure --no-tests=error -L "^game-$part\$"
     fi
     ccache_report
+    build_warnings --fail
 }
 
 # --- the mod SDK (sdk.yml) ---

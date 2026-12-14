@@ -146,7 +146,7 @@
 #define COLLECTED_CHECKPOINT OPENRAC_DATA(RAC2_ADDR(0x002119B0u))
 #define COLLECTED_FIRST 0x464u
 #define MAP_INDEX RAC2_g_playerProgress
-#define UID_MAX 2048 /* the nibble table's ids: 1024 bytes of two */
+#define UID_COUNT 2048 /* the nibble table's ids: 1024 bytes of two */
 
 /* ---- What a copy may be ---- */
 
@@ -282,10 +282,10 @@ static struct {
 } made;
 
 /* The marks of the file's records, by save id and by record. */
-static int16_t record_of_uid[UID_MAX];
-static gaddr record_at[UID_MAX];
+static int16_t record_of_uid[UID_COUNT];
+static gaddr record_at[UID_COUNT];
 static int16_t uid_of_record[RECORDS_MAX];
-static uint8_t uid_marks[UID_MAX];
+static uint8_t uid_marks[UID_COUNT];
 static uint8_t names_moby[BLOBS_MAX / 8];
 static uint8_t named[PLACED_MAX / 8];
 /* The marks of a save id: its record names a script slot, or it is in a set piece. */
@@ -366,10 +366,10 @@ static int read_records(gaddr file, int32_t* count) {
 
         const int32_t uid = GREF(int32_t, p + RECORD_UID);
 
-        uid_of_record[i] = uid >= 0 && uid < UID_MAX ? (int16_t)uid : -1;
+        uid_of_record[i] = uid >= 0 && uid < UID_COUNT ? (int16_t)uid : -1;
 
         /* Only save ids inside the nibble table's range are tracked. */
-        if (uid >= 0 && uid < UID_MAX) {
+        if (uid >= 0 && uid < UID_COUNT) {
             record_of_uid[uid] = (int16_t)i;
             record_at[uid] = p;
 
@@ -564,7 +564,7 @@ static int8_t judge(
     const int16_t uid = GREF(int16_t, m + MOBY_UID);
 
     /* Without a tracked save id, a reward or a record the copy would drop or count nothing. */
-    if (uid < 0 || uid >= UID_MAX || (GREF(uint8_t, m + MOBY_REWARD) & 0x80u) != 0
+    if (uid < 0 || uid >= UID_COUNT || (GREF(uint8_t, m + MOBY_REWARD) & 0x80u) != 0
         || record_of_uid[uid] < 0) {
         return RAC2_COPY_NOT_PLACED;
     }
@@ -1827,7 +1827,7 @@ void func_002A6C58(gaddr moby, int flags, int arg) {
     made.died[index] = 1;
     const int16_t uid = GREF(int16_t, moby + MOBY_UID);
     const int32_t map = GREF(int32_t, MAP_INDEX);
-    const int known = uid >= 0 && uid < UID_MAX && map >= 0 && map < 32;
+    const int known = uid >= 0 && uid < UID_COUNT && map >= 0 && map < 32;
 
     const gaddr nibble =
         known ? NIBBLES + (uint32_t)(uid >> 1) + NIBBLE_MAP_BYTES * (uint32_t)map : 0;
