@@ -25,6 +25,7 @@ class FakeGitHub:
         self.releases, self.assets, self.tags, self.next_id = [], {}, {}, 1
         self.race = None
         self.not_installed = False
+        self.lag = 0
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self.handler())
         self.url = f"http://127.0.0.1:{self.server.server_port}"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -80,7 +81,11 @@ class FakeGitHub:
                 if url.path == "/app/installations":
                     return self.answer(200, [{"account": {"login": "someone"}, "repository_selection": "selected"}])
                 if parts[-1] == "releases":
-                    return self.answer(200, [fake.release_json(r) for r in reversed(fake.releases)])
+                    shown = fake.releases
+                    if fake.lag:  # GitHub's list is a moment behind a new release.
+                        fake.lag -= 1
+                        shown = shown[:-1]
+                    return self.answer(200, [fake.release_json(r) for r in reversed(shown)])
                 if parts[-2] == "releases":
                     return self.answer(200, fake.release_json(fake.release(int(parts[-1]))))
                 if parts[-1] == "assets" and parts[-3] == "releases":
@@ -169,7 +174,8 @@ class TestGitHubRelease(unittest.TestCase):
         self.addCleanup(self.github.server.shutdown)
 
     def run_tool(self, *args):
-        env = {**os.environ, "GITHUB_API_URL": self.github.url, "GITHUB_APP_ID": "1", "GITHUB_APP_KEY": self.key}
+        env = {**os.environ, "GITHUB_API_URL": self.github.url, "GITHUB_APP_ID": "1", "GITHUB_APP_KEY": self.key,
+               "GITHUB_RELEASE_SETTLE": "0.01"}
         return subprocess.run([sys.executable, str(TOOL), *args], env=env, capture_output=True, text=True)
 
     def file(self, name, text):
@@ -203,6 +209,13 @@ class TestGitHubRelease(unittest.TestCase):
         self.github.race = "launcher-v2.0.0"
         self.assertEqual(self.run_tool("draft", "launcher-v2.0.0").returncode, 0)
         self.assertEqual([r["name"] for r in self.github.releases], ["the other build's"])
+
+    def test_a_new_draft_listed_late_is_still_used(self):
+        self.github.lag = 2
+        result = self.stage("linux", ["a.AppImage"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(self.github.by_tag("launcher-staging")), 1)
+        self.assertEqual(self.github.names(self.staging()), ["a.AppImage"])
 
     def test_a_channel_gets_its_manifest_and_title(self):
         manifest = self.file("latest.json", '{"version": "1.0.1-dev.5"}')

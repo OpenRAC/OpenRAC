@@ -63,6 +63,8 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 NO_REDIRECT = urllib.request.build_opener(_NoRedirect)
 REPO = os.environ.get("GITHUB_RELEASE_REPO") or "OpenRAC/OpenRAC"
+# Seconds GitHub's release list may be behind a new release (the tests set 0).
+SETTLE = float(os.environ.get("GITHUB_RELEASE_SETTLE") or 5)
 # The only files of a published release that are ever deleted: a channel's latest.json, which
 # channel replaces with the new one.
 CHANNEL_FILES = ("latest.json", "latest.json.part")
@@ -215,7 +217,18 @@ def draft(tag, auth, title=None, body=""):
     if not have:
         made = call("POST", f"repos/{REPO}/releases", auth,
                     body={"tag_name": tag, "name": title or tag, "body": body, "draft": True})
-        have = drafts(tag, auth)
+        # GitHub's list shows a new release a few seconds late: wait for it, so that the oldest
+        # of two drafts made at once is seen.
+        for _ in range(15):
+            have = drafts(tag, auth)
+            if any(r["id"] == made["id"] for r in have):
+                break
+            time.sleep(SETTLE / 2)
+        else:
+            have = sorted([*have, made], key=lambda r: r["id"])
+        # A draft another build made at the same moment can be just as late: look once more.
+        time.sleep(SETTLE)
+        have = sorted({r["id"]: r for r in [*have, *drafts(tag, auth)]}.values(), key=lambda r: r["id"])
         if have[0]["id"] != made["id"]:
             # Another build made one at the same moment: the oldest stays, this one goes. Only a
             # draft just made here and still empty, so nothing can be lost.

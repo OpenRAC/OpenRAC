@@ -957,9 +957,12 @@ job_release_publish() {
         gh_release upload "$staging" "$out/latest.json"
         tag_both "$tag" "$sha"
         gh_release promote "$staging" "$tag" "$sha" --systems "$dev_systems" --title "v$version (dev release)"
+    else
+        # Published by an earlier run: its latest.json. (Right after a promote GitHub may not list
+        # the release yet, so this run keeps the one it made.)
+        gh_release file "$tag" latest.json "$out/latest.json"
     fi
     if [ "${live:-}" != "$version" ]; then
-        gh_release file "$tag" latest.json "$out/latest.json"
         forge tag-move "$channel" "$sha"
         forge mirror-sync
         gh_release wait-tag "$channel" "$sha"
