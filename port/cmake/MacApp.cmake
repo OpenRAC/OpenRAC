@@ -112,6 +112,13 @@ ${game_keys}	<key>NSHighResolutionCapable</key>
   add_dependencies(${target} ${target}_icon)
 
   if(OPENRAC_VULKAN AND OPENRAC_MOLTENVK_LIBRARY MATCHES "\\.dylib$")
+    # Apple's own tools, not a toolchain's of the same name: pixi's (cctools-port) install_name_tool
+    # runs its signer through sh with the path unquoted, which breaks on the bundle's spaces.
+    find_program(OPENRAC_APPLE_INSTALL_NAME_TOOL install_name_tool PATHS /usr/bin NO_DEFAULT_PATH)
+    find_program(OPENRAC_APPLE_CODESIGN codesign PATHS /usr/bin NO_DEFAULT_PATH)
+    if(NOT OPENRAC_APPLE_INSTALL_NAME_TOOL OR NOT OPENRAC_APPLE_CODESIGN)
+      message(FATAL_ERROR "macOS app bundles need Apple's install_name_tool and codesign in /usr/bin")
+    endif()
     # Homebrew's file is read-only, and so is its copy: removed before it is copied again.
     set(carry COMMAND "${CMAKE_COMMAND}" -E make_directory "${bundle}/Contents/Frameworks" "${bundle}/Contents/Resources"
               COMMAND "${CMAKE_COMMAND}" -E rm -f "${bundle}/Contents/Frameworks/libMoltenVK.dylib"
@@ -121,10 +128,10 @@ ${game_keys}	<key>NSHighResolutionCapable</key>
               # does Homebrew's. The signature goes first (the change would void it), and it is
               # signed again after (ad hoc).
               COMMAND chmod u+w "${bundle}/Contents/Frameworks/libMoltenVK.dylib"
-              COMMAND codesign --remove-signature "${bundle}/Contents/Frameworks/libMoltenVK.dylib"
-              COMMAND install_name_tool -change @rpath/libc++.1.dylib /usr/lib/libc++.1.dylib
+              COMMAND "${OPENRAC_APPLE_CODESIGN}" --remove-signature "${bundle}/Contents/Frameworks/libMoltenVK.dylib"
+              COMMAND "${OPENRAC_APPLE_INSTALL_NAME_TOOL}" -change @rpath/libc++.1.dylib /usr/lib/libc++.1.dylib
                       "${bundle}/Contents/Frameworks/libMoltenVK.dylib"
-              COMMAND codesign --force --sign - "${bundle}/Contents/Frameworks/libMoltenVK.dylib")
+              COMMAND "${OPENRAC_APPLE_CODESIGN}" --force --sign - "${bundle}/Contents/Frameworks/libMoltenVK.dylib")
     if(OPENRAC_MOLTENVK_LICENSE)
       list(APPEND carry COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${OPENRAC_MOLTENVK_LICENSE}"
                                 "${bundle}/Contents/Resources/MoltenVK-LICENSE.txt")
