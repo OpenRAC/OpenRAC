@@ -149,6 +149,9 @@ Java, clang-format, tar, and on Linux the GTK, WebKit, SDL, X11, Wayland, audio 
 The same packages on every agent and backend: local, Docker or Podman. pixi itself is fetched at
 a pinned version and checked by SHA-256.
 
+Every image (the clone plugin too) is pinned by digest, and every download by SHA-256. Yarn's
+version in `launcher/package.json` carries its SHA-512, which corepack checks.
+
 Nothing goes into the machine or the agent user's home: pixi, its environments and the tools'
 downloads (cargo, npm, pip, Yarn) sit in the cache folder (Caches below), git's settings live
 only in the job's process. One environment per `pixi.lock`; others unused for a week are removed.

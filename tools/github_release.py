@@ -34,7 +34,7 @@ The App comes from GITHUB_APP_ID and GITHUB_APP_KEY (its private key, PEM); the 
 GITHUB_RELEASE_REPO, else OpenRAC/OpenRAC. The App needs Contents: write on it. A draft has no
 tag. Its tag comes from Forgejo through the push mirror, which deletes any tag Forgejo lacks: push
 the tag to Forgejo, wait-tag, then publish. Needs openssl to sign the App's token. Standard
-library only.
+library only. Network failures are tried again (ci_retry.py).
 """
 
 import argparse
@@ -52,6 +52,8 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+
+import ci_retry
 
 API = os.environ.get("GITHUB_API_URL") or "https://api.github.com"
 
@@ -125,10 +127,15 @@ def call(method, url, token, body=None, data=None, headers=None, ok_missing=Fals
         headers["Content-Type"] = "application/json"
     if not url.startswith(("https://", "http://")):
         url = f"{API}/{url}"
-    try:
+    def attempt():
+        if hasattr(data, "seek"):
+            data.seek(0)  # a file sent again from its start
         with urllib.request.urlopen(urllib.request.Request(url, data=data, method=method, headers=headers),
                                     timeout=1800) as answer:
-            text = answer.read()
+            return answer.read()
+
+    try:
+        text = ci_retry.call(f"{method} {url.split('?')[0]}", attempt, idempotent=method != "POST")
     except urllib.error.HTTPError as error:
         if error.code == 404 and ok_missing:
             return None
@@ -299,13 +306,23 @@ def fetch(asset, auth):
     return urllib.request.urlopen(urllib.request.Request(where) if where != asset["url"] else request, timeout=1800)
 
 
+def read(asset, auth):
+    """A small file's bytes."""
+    def attempt():
+        with fetch(asset, auth) as answer:
+            return answer.read()
+    return ci_retry.call(f"download {asset['name']}", attempt, idempotent=True)
+
+
 def download(args, auth):
     release = find(args.tag, auth)
     for asset in assets_of(release, auth) if release else []:
         if asset["name"] == args.name:
-            with fetch(asset, auth) as answer, open(args.dest, "wb") as out:
-                while chunk := answer.read(1 << 20):
-                    out.write(chunk)
+            def attempt():
+                with fetch(asset, auth) as answer, open(args.dest, "wb") as out:
+                    while chunk := answer.read(1 << 20):
+                        out.write(chunk)
+            ci_retry.call(f"download {args.name}", attempt, idempotent=True)
             return 0
     return 3
 
@@ -363,8 +380,7 @@ def manifests(meta, auth):
     found = {}
     for asset in assets_of(meta, auth):
         if asset["name"].endswith(".json"):
-            with fetch(asset, auth) as answer:
-                found[asset["name"].removesuffix(".json")] = json.loads(answer.read())
+            found[asset["name"].removesuffix(".json")] = json.loads(read(asset, auth))
     return found
 
 
@@ -468,9 +484,8 @@ def promote(args, auth):
     manifest = next((a for a in assets_of(release, auth) if a["name"] == "latest.json"), None)
     if manifest is None:
         raise GitHubError(f"{args.tag} has no latest.json")
-    with fetch(manifest, auth) as answer:
-        if json.loads(answer.read()).get("version") != version:
-            raise GitHubError(f"{args.tag}'s latest.json is not {version}'s")
+    if json.loads(read(manifest, auth)).get("version") != version:
+        raise GitHubError(f"{args.tag}'s latest.json is not {version}'s")
     if find(args.final, auth) is not None:
         raise GitHubError(f"there is a release {args.final} already: delete it by hand if it is an old draft")
     # One edit: the draft gets its own tag and is published together, so it is never half done.

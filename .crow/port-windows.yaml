@@ -30,7 +30,8 @@ variables:
 # Only OpenRAC: the job checks out the decomps itself, shallow and with LF endings.
 clone:
   - name: clone
-    image: codefloe.com/crow-plugins/clone:1.2.3
+    # Windows' own image: Crow does not add the Windows tag to an image pinned by digest.
+    image: codefloe.com/crow-plugins/clone:1.2.3-windows-ltsc2022@sha256:bdecfd7def8f503c8476156d9d41f6e35c5779db57b720b56527fafbdc7410e8
     settings:
       recursive: false
       lfs: false

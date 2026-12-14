@@ -64,8 +64,9 @@ unset dir host_dirs
 # pixi, which installs every tool and library the builds need at the versions pixi.lock pins
 # (setup_pixi), each archive checked against its SHA-256.
 pixi_version=0.86.0
-# Yarn comes through corepack (launcher/package.json names Yarn's version).
+# Yarn comes through corepack (launcher/package.json names Yarn's version and SHA-512).
 corepack_version=0.36.0
+corepack_sha256=9128cfe26aee0c99f4fc68c15c6b8b12309a68be0de2c012cdfea2a463cb722f
 # python-build-standalone for the Python the launcher carries (the games' tools on a player's
 # machine), a fixed release, each archive checked against its SHA-256.
 python_release=20261009
@@ -73,7 +74,10 @@ python_version=3.12.15
 # The NDK, pinned here instead of the runner's newest (sdkmanager checks its SHA-1).
 ndk_version=29.0.14206865
 cmdline_tools=commandlinetools-linux-17093898_latest.zip
-cmdline_tools_sha1=004febf4fc1c08a429c3a8bb9811ce5b48c69652
+cmdline_tools_sha256=c71a5ad028f8cd0ed744b0876beb0007f93d082a7ba3e215685bb2b6420da9d3
+# Visual Studio's installer at a fixed build; it fetches only Microsoft-signed parts.
+vs_installer=https://download.visualstudio.microsoft.com/download/pr/b56fea77-2133-4e37-9404-fb00a1e401b8/93badd0a5cd03cf0cd91b881a9c2e1f7513b5e7a8a698a2468bc2fa8b3de4f96/vs_BuildTools.exe
+vs_installer_sha256=93badd0a5cd03cf0cd91b881a9c2e1f7513b5e7a8a698a2468bc2fa8b3de4f96
 
 # Crow sets CI=crow; Tauri's --ci (read from CI) takes only true or false.
 export CI=true
@@ -353,6 +357,20 @@ setup_pixi() {
             exit 1
         fi
     fi
+    # A job killed while pixi linked files can leave a package listed as installed with files
+    # missing (seen: libsoup-3.0.so). pixi install trusts its list; pixi reinstall puts them back.
+    # A cache must never fail a job.
+    # Twice: a damaged Python goes back first, then it checks the rest.
+    local broken env package round
+    for round in 1 2; do
+        broken=$(pixi_missing "$envs") || broken=""
+        [ -n "$broken" ] || break
+        echo "pixi packages with missing files, installed again: $(echo "$broken" | cut -d' ' -f2 | tr '\n' ' ')"
+        while read -r env package; do
+            "$dir/$exe" reinstall --locked --quiet -e "$env" "$package" > /dev/null \
+                || { echo "pixi could not install $package again." >&2; exit 1; }
+        done <<< "$broken"
+    done
     touch "$envs"
     # A pull request only reads the server, as with ccache.
     if [ -n "$server" ] && [ "$restored" = false ] && [ "${CI_PIPELINE_EVENT:-}" != pull_request ]; then
@@ -479,6 +497,29 @@ gtk_caches() {
     unlock_cache
 }
 
+# Each package in the pixi environments under ENVS that misses a file it installed, as
+# "ENVIRONMENT PACKAGE" lines; nothing when all are whole.
+pixi_missing() {
+    local prefix python
+    for prefix in "$1"/*/envs/*/; do
+        [ -d "$prefix/conda-meta" ] || continue
+        python=$prefix/bin/python3
+        [ -x "$python" ] || python=$prefix/python.exe
+        # Its own Python is the one damaged: that goes back first, the rest on the next run.
+        [ -x "$python" ] || { echo "$(basename "$prefix") python"; continue; }
+        "$python" - "$prefix" << 'EOF'
+import glob, json, os, sys
+prefix = sys.argv[1]
+for meta in sorted(glob.glob(os.path.join(prefix, "conda-meta", "*.json"))):
+    with open(meta, encoding="utf-8") as file:
+        record = json.load(file)
+    files = record.get("files") or [p["_path"] for p in record.get("paths_data", {}).get("paths", [])]
+    if any(not os.path.lexists(os.path.join(prefix, f)) for f in files):
+        print(os.path.basename(os.path.normpath(prefix)), record["name"])
+EOF
+    done
+}
+
 moltenvk_license() {
     local doc=$CONDA_PREFIX/share/doc/MoltenVK
     [ -f "$doc/LICENSE" ] && return 0
@@ -527,8 +568,11 @@ setup_corepack() {
     [[ $(uname -s) != MINGW* && $(uname -s) != MSYS* ]] || bin=$dir
     remember npm_config_update_notifier false
     lock_cache
-    [ -x "$bin/corepack" ] || npm install --global --no-fund --no-audit --no-update-notifier --prefix "$dir" \
-        "corepack@$corepack_version" > /dev/null
+    if [ ! -x "$bin/corepack" ]; then
+        fetch "https://registry.npmjs.org/corepack/-/corepack-$corepack_version.tgz" "$out/corepack.tgz" "$corepack_sha256"
+        npm install --global --no-fund --no-audit --no-update-notifier --prefix "$dir" "$out/corepack.tgz" > /dev/null
+        rm "$out/corepack.tgz"
+    fi
     unlock_cache
     mkdir -p "$cache/corepack-bin"
     "$bin/corepack" enable --install-directory "$cache/corepack-bin"
@@ -562,7 +606,7 @@ setup_system_compiler() {
             if [ -z "$(msvc_path)" ]; then
                 say "installing Visual Studio's C++ build tools and Windows SDK (nothing else)"
                 installer=$out/vs_BuildTools.exe
-                retry curl -sSfL -o "$installer" https://aka.ms/vs/17/release/vs_BuildTools.exe
+                fetch "$vs_installer" "$installer" "$vs_installer_sha256"
                 "$installer" --quiet --wait --norestart --nocache \
                     --add Microsoft.VisualStudio.Component.VC.Tools.x86.x64 \
                     --add Microsoft.VisualStudio.Component.Windows11SDK.22621 || rc=$?
@@ -664,8 +708,7 @@ setup_android_sdk() {
     local sdk=$cache/android-sdk
     lock_cache
     if [ ! -x "$sdk/cmdline-tools/latest/bin/sdkmanager" ]; then
-        curl -sSfL --retry 5 -o "$out/$cmdline_tools" "https://dl.google.com/android/repository/$cmdline_tools"
-        echo "$cmdline_tools_sha1  $out/$cmdline_tools" | sha1sum -c - > /dev/null
+        fetch "https://dl.google.com/android/repository/$cmdline_tools" "$out/$cmdline_tools" "$cmdline_tools_sha256"
         mkdir -p "$sdk/cmdline-tools"
         unzip -q "$out/$cmdline_tools" -d "$sdk/cmdline-tools"
         mv "$sdk/cmdline-tools/cmdline-tools" "$sdk/cmdline-tools/latest"

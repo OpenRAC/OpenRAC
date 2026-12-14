@@ -26,6 +26,7 @@ class FakeGitHub:
         self.race = None
         self.not_installed = False
         self.lag = 0
+        self.busy = 0
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self.handler())
         self.url = f"http://127.0.0.1:{self.server.server_port}"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -80,6 +81,9 @@ class FakeGitHub:
                     return self.answer(200, {"id": 1, "slug": "openrac-bot"})
                 if url.path == "/app/installations":
                     return self.answer(200, [{"account": {"login": "someone"}, "repository_selection": "selected"}])
+                if fake.busy:  # a server that fails now and then
+                    fake.busy -= 1
+                    return self.answer(502)
                 if parts[-1] == "releases":
                     shown = fake.releases
                     if fake.lag:  # GitHub's list is a moment behind a new release.
@@ -175,7 +179,7 @@ class TestGitHubRelease(unittest.TestCase):
 
     def run_tool(self, *args):
         env = {**os.environ, "GITHUB_API_URL": self.github.url, "GITHUB_APP_ID": "1", "GITHUB_APP_KEY": self.key,
-               "GITHUB_RELEASE_SETTLE": "0.01"}
+               "GITHUB_RELEASE_SETTLE": "0.01", "CI_RETRY_WAIT": "0.01"}
         return subprocess.run([sys.executable, str(TOOL), *args], env=env, capture_output=True, text=True)
 
     def file(self, name, text):
@@ -215,6 +219,13 @@ class TestGitHubRelease(unittest.TestCase):
         result = self.stage("linux", ["a.AppImage"])
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(self.github.by_tag("launcher-staging")), 1)
+        self.assertEqual(self.github.names(self.staging()), ["a.AppImage"])
+
+    def test_a_busy_github_is_asked_again(self):
+        self.github.busy = 2
+        result = self.stage("linux", ["a.AppImage"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("HTTP 502; again in", result.stderr)
         self.assertEqual(self.github.names(self.staging()), ["a.AppImage"])
 
     def test_a_channel_gets_its_manifest_and_title(self):

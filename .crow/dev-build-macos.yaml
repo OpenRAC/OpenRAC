@@ -37,7 +37,7 @@ variables:
 # come in the sources command, shallow and with LF endings.
 clone:
   - name: clone
-    image: codefloe.com/crow-plugins/clone:1.2.3
+    image: codefloe.com/crow-plugins/clone:1.2.3@sha256:928b804d6a397a222479020221b7ff1621ef322ed33b7b4b3f389fb6de3b03c7
     settings:
       recursive: false
       lfs: false

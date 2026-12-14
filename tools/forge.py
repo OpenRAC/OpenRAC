@@ -12,7 +12,8 @@ Git, tags and pull requests on OpenRAC's Forgejo, for CI (.crow/). Release files
   forge.py pr-find HEAD BASE
   forge.py pr-merge NUMBER [--style fast-forward-only]
 
-git runs git signed in with the token (later Crow steps have no sign-in). tag-move points TAG at
+git runs git signed in with the token (later Crow steps have no sign-in). Network failures are
+tried again (ci_retry.py). tag-move points TAG at
 SHA with a forced git push. mirror-sync asks Forgejo to run the push mirrors now (to GitHub);
 without the right to, it says so and goes on, and the mirror runs on its own timer. pr-open makes
 the pull request from HEAD to BASE, or updates its title and body; pr-find prints its number, or
@@ -27,11 +28,12 @@ import argparse
 import base64
 import json
 import os
-import subprocess
 import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+
+import ci_retry
 
 SERVER = os.environ.get("CI_FORGE_URL") or "https://git.openrac.dev"
 REPO = os.environ.get("CI_REPO") or "OpenRAC/OpenRAC"
@@ -53,9 +55,13 @@ def request(method, path, body=None, ok_missing=False):
         data = json.dumps(body).encode()
         headers["Content-Type"] = "application/json"
     call = urllib.request.Request(url, data=data, method=method, headers=headers)
-    try:
+
+    def attempt():
         with urllib.request.urlopen(call, timeout=600) as answer:
-            text = answer.read()
+            return answer.read()
+
+    try:
+        text = ci_retry.call(f"{method} {path}", attempt, idempotent=method != "POST")
     except urllib.error.HTTPError as error:
         if error.code == 404 and ok_missing:
             return None
@@ -72,9 +78,9 @@ def signed_git(arguments):
     """git with the token in an HTTP header, never in a URL or the config."""
     token = os.environ.get("FORGEJO_REPO_TOKEN")
     if not token:
-        return subprocess.run(["git", *arguments]).returncode
+        return ci_retry.git(["git", *arguments])
     header = "Authorization: Basic " + base64.b64encode(f"ci:{token}".encode()).decode()
-    return subprocess.run(["git", "-c", f"http.extraHeader={header}", *arguments]).returncode
+    return ci_retry.git(["git", "-c", f"http.extraHeader={header}", *arguments])
 
 
 def repo_url():

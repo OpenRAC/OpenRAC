@@ -35,7 +35,7 @@ workspace:
 # come in the sources command, shallow and with LF endings.
 clone:
   - name: clone
-    image: codefloe.com/crow-plugins/clone:1.2.3
+    image: codefloe.com/crow-plugins/clone:1.2.3@sha256:928b804d6a397a222479020221b7ff1621ef322ed33b7b4b3f389fb6de3b03c7
     settings:
       recursive: false
       lfs: false
@@ -44,7 +44,7 @@ steps:
   # One step, each command a stage of dev-build.sh; setup installs pixi's tools first. The signed
   # build is the same step with the keys.
   - name: build
-    image: ubuntu:24.04
+    image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
     when:
       - evaluate: 'SIGN != "true" && CI_COMMIT_BRANCH != "release/dev" && (STABLE_VERSION ?? "") == ""'
     commands: &build
@@ -55,7 +55,7 @@ steps:
       - bash .crow/scripts/dev-build.sh installer android
 
   - name: build-signed
-    image: ubuntu:24.04
+    image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
     when:
       - evaluate: 'SIGN == "true" || CI_COMMIT_BRANCH == "release/dev" || (STABLE_VERSION ?? "") != ""'
     environment:
@@ -83,7 +83,7 @@ steps:
   - name: upload
     when:
       - evaluate: 'UPLOAD == "true" || CI_COMMIT_BRANCH == "release/dev" || (STABLE_VERSION ?? "") != ""'
-    image: ubuntu:24.04
+    image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
     environment:
       GITHUB_APP_ID:
         from_secret: github_app_id
