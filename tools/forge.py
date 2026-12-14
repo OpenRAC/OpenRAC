@@ -96,15 +96,31 @@ def mirror_sync():
               file=sys.stderr)
 
 
+def open_pull(base, head):
+    """The open pull request from HEAD (a branch of this repository) to BASE, or None.
+    Forgejo's pulls/BASE/HEAD gives the oldest one, often closed, so this lists the open ones."""
+    page = 1
+    while True:
+        pulls = request("GET", repo_path("pulls") + f"?state=open&limit=50&page={page}") or []
+        for pull in pulls:
+            head_repo = (pull["head"].get("repo") or {}).get("full_name") or ""
+            same_repo = head_repo.lower() == REPO.lower()
+            if pull["base"]["ref"] == base and pull["head"]["ref"] == head and same_repo:
+                return pull
+        if len(pulls) < 50:
+            return None
+        page += 1
+
+
 def pr_find(args):
-    found = request("GET", repo_path("pulls", args.base, args.head), ok_missing=True)
-    if found and found.get("state") == "open":
+    found = open_pull(args.base, args.head)
+    if found:
         print(found["number"])
 
 
 def pr_open(args):
-    found = request("GET", repo_path("pulls", args.base, args.head), ok_missing=True)
-    if found and found.get("state") == "open":
+    found = open_pull(args.base, args.head)
+    if found:
         request("PATCH", repo_path("pulls", found["number"]), body={"title": args.title, "body": args.body or ""})
         print(found["number"])
         return
