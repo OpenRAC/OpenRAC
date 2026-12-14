@@ -982,10 +982,30 @@ private:
     void keep_snapshot(std::uint32_t id, const RenderTarget& target);
     // The recorder's screen effects (openrac_frame_screen_effect), drawn where they come.
     ScreenEffects m_screen_effects;
+    std::vector<DirectVertex> m_placed;     // staging buffer reused across frames
     std::size_t m_vbo_bytes = 0;            // the vertex buffer's size
     std::string m_last_error;               // the last error logged, logged once
     std::array<unsigned, 16> m_samplers{};  // one per filter and clamp mix (init)
     unsigned m_bound_sampler = 0xFFFFFFFF;  // the sampler on unit 0, all ones for unknown
+
+    // Last-uploaded state for the active 2D shader program to skip redundant driver calls.
+    struct DrawCache {
+        unsigned framebuffer = 0xFFFFFFFFu;
+        int viewport_w = -1;
+        int viewport_h = -1;
+        int textured = -1;
+        int sharpen_alpha = -1;
+        int fog_enable = -1;
+        std::uint32_t fog_colour = 0xFFFFFFFFu;
+        int tcc = -1;
+        int tfx = -1;
+        float tex_alpha_scale = -1.0f;
+        int distance_field = -1;
+        int sharp_scale = -1;
+        int tex_t1 = -1;
+        int source_scale = -1;
+        float source_fix = -1.0f;
+    } m_draw_cache{};
 
     // The uniform locations of one program.
     struct Uniforms {
