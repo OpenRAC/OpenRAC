@@ -147,13 +147,15 @@ def routes(version: str = "pal") -> list[Route]:
                              Step("up", "up", 30),
                              Step("back", "triangle", 90, expect=back_to_main)]),
         # Multiplayer is the other executable (I5BOOTN.ELF, host/exec.c): its menus (level 39 of its
-        # programs) come up with the network notice; EXIT MULTIPLAYER starts the boot program again,
-        # whose boot screens lead back to the main menu.
+        # programs) come up with the network notice, on ONLINE PLAY, three rows above EXIT
+        # MULTIPLAYER, which starts the boot program again, whose boot screens lead back to the main
+        # menu.
         Route("multiplayer", [main, *row(2),
                               Step("open MULTIPLAYER", "cross", 450, expect=["LOCAL PLAY", "EXIT MULTIPLAYER"],
                                    absent=["LOAD GAME"]),
                               Step("down", "down", 30, expect=["EXIT MULTIPLAYER"]),
                               Step("down again", "down", 30, expect=["EXIT MULTIPLAYER"]),
+                              Step("down to EXIT MULTIPLAYER", "down", 30, expect=["EXIT MULTIPLAYER"]),
                               Step("exit multiplayer", "cross", 420, expect=back_to_main)]),
         # The tutorial is a movie (skipped by --skip-movies); the main menu comes back after it.
         Route("mp-tutorial", [main, *row(3), Step("open MULTIPLAYER TUTORIAL", "cross", 240, expect=back_to_main,

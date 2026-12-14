@@ -21,7 +21,7 @@
 	ignore = dirty
 [submodule "games/rac3/decomp"]
 	path = games/rac3/decomp
-	url = https://github.com/OpenRAC/rac3-decomp.git
+	url = https://git.openrac.dev/OpenRAC/rac3-decomp.git
 	branch = master
 	shallow = true
 	ignore = dirty

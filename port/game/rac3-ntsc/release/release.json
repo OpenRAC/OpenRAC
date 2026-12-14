@@ -173,14 +173,20 @@
       "func_003C0160",
       "func_00391E78__frontbin",
       "func_003BE710",
-      "func_0039DB38__frontbin"
+      "func_0039DB38__frontbin",
+      "func_L01_003805B0",
+      "func_L01_003D3F18",
+      "func_L39_0059F650",
+      "func_L39_005A2628",
+      "func_L39_00688ED8",
+      "func_L39_006B6528"
     ],
     "pad_reader_why": "func_0039DB38__frontbin is the proven pad reader, but two flick-history lookback bounds differ from PAL at +0x7F0 and +0x850 (3 to 4 and 4 to 5). Keep NTSC-U's instructions rather than compiling PAL's C after the hand pair makes its name available.",
     "roots": [
       "func_003932B0__frontbin"
     ],
     "roots_why": "func_003932B0__frontbin: NTSC-U's twin of PAL's func_00397B10 (one constant changed, so map.tsv has no pair), whose address func_00391E78 stores; reached only through it.",
-    "from_assembly_why": "func_00387778 (the clip view, PAL func_003877A0), func_003AD9F0 (PAL func_003ADB90), func_003C0160 (PAL func_003C0268): map.tsv's match, but their C reads globals and calls functions config/us/names.tsv places for the front end or not at all (func_00387778's D_001D9A10, D_00334F00 to D_00335D50 and func_0027AB40; func_003C0160's D_001DA348 to D_001DA390 aliases, all moved by +0x30 or +0x80 on NTSC-U), so hostgen made each a stub that does nothing. func_00391E78__frontbin (PAL func_003966D8) stores the address of PAL's func_00397B10, which NTSC-U has as 0x003932B0 with one constant changed (5, not 4). Run from the disc's instructions instead. func_003BE710 (PAL func_003BE800, the level loader's state that levels 27 and 28 run through the table at 0x0031C910): map.tsv's match since rac3-decomp 45baf7e5, but its C reads the per-caller aliases D_001D8D28_003BE800 to D_001DA2D0_003BE800g, which config/us/names.tsv gives no boot_elf value, so hostgen made it a stub that does nothing (before, NTSC-U ran it from assembly as a twin of a left-out definition).",
+    "from_assembly_why": "func_00387778 (the clip view, PAL func_003877A0), func_003AD9F0 (PAL func_003ADB90), func_003C0160 (PAL func_003C0268): map.tsv's match, but their C reads globals and calls functions config/us/names.tsv places for the front end or not at all (func_00387778's D_001D9A10, D_00334F00 to D_00335D50 and func_0027AB40; func_003C0160's D_001DA348 to D_001DA390 aliases, all moved by +0x30 or +0x80 on NTSC-U), so hostgen made each a stub that does nothing. func_00391E78__frontbin (PAL func_003966D8) stores the address of PAL's func_00397B10, which NTSC-U has as 0x003932B0 with one constant changed (5, not 4). Run from the disc's instructions instead. func_003BE710 (PAL func_003BE800, the level loader's state that levels 27 and 28 run through the table at 0x0031C910): map.tsv's match since rac3-decomp 45baf7e5, but its C reads the per-caller aliases D_001D8D28_003BE800 to D_001DA2D0_003BE800g, which config/us/names.tsv gives no boot_elf value, so hostgen made it a stub that does nothing (before, NTSC-U ran it from assembly as a twin of a left-out definition). func_L01_003805B0 (PAL func_L01_00381720), func_L01_003D3F18 (PAL func_L01_003D59C0), func_L39_005A2628 (PAL func_L39_005A4290): rac3-decomp's src/us C, whose PAL twins now have C too, calls the front end's func_0038CE20, func_003824E0 and func_0038CD28, which config/us/names.tsv does not place for NTSC-U. func_L39_0059F650, func_L39_00688ED8 (src/us C) and func_L39_006B6528 (PAL func_L39_006B9008): their C reads D_001D7208_sda, D_001E1FDC_sda and D_001DDC90_sda, which NTSC-U's tables do not place; each was a stub that did nothing.",
     "skip_why": "rac3-pal's level files Clang cannot read, and three of NTSC-U's own (func_L07_0030FC78.c and func_L07_003BDB38.c include only vu0.h, which does not give the base types; func_L39_0054D478.c declares pos twice): their functions are translated from the disc's level code (places_are_functions); and src/frontbin/3C6360.c, which rac3-pal translates: its func_003C6368 calls the front end's functions by PAL's addresses (func_0038CED8, func_0038DBA0, func_003C4B50 and others), which config/us/names.tsv does not place on NTSC-U, so it is translated from the disc's instructions src/us/levels/func_L03_003C3B00.c (rac3-decomp 0c3664f0, #252) reads D_001CCFD0, which only the C compiled before it in its unit declares (config/us/joins.txt), so Clang cannot read it alone; its function is translated from the disc until the file declares it.",
     "stub_allow": null,
     "stub_callers_left_out": null,
@@ -412,7 +418,7 @@
     },
     "L01:001DBCC8": {
       "is": "001DBD08",
-      "why": "the glow builder's lbu of the blur byte: PAL func_L01_004DDE98 reads 0x001DBCC8, NTSC-U func_L01_004DA1B8 (the same code) reads 0x001DBD08 at the same two places; the glow block moved by +0x40"
+      "why": "between the same code's 0x001DBCC4 and 0x001DBD10, both moved by +0x40 (NTSC-U 0x001DBD04, 0x001DBD50)"
     },
     "L01:001DF97C": {
       "is": "001DF9FC",
@@ -652,7 +658,7 @@
     },
     "L39:00245BD8": {
       "is": "00245D58",
-      "why": "the glow builder's lbu of the blur byte: PAL level 39 func_L39_0060D7F0 reads 0x00245BD8, NTSC-U's builder (and every map's copy, e.g. func_L51_004F0918) reads 0x00245D58 at the same two places; the glow block moved by +0x180"
+      "why": "between the same code's 0x00245BD4 and 0x00245C08, both moved by +0x180 (NTSC-U 0x00245D54, 0x00245D88)"
     },
     "L39:0024BD00": {
       "is": "0024BE00",
@@ -912,15 +918,15 @@
     },
     "L39:001A5810": {
       "is": "001A5990",
-      "why": "the camera settings: rac3-decomp's NTSC-U func_L39_005E87E0 (src/us/levels, the counterpart of func_L39_005EAD50) reads D_001A5990's a14, a44 and a74 where PAL's reads D_001A5810's"
+      "why": "the same instruction of the same code: func_L39_005771D0 (NTSC-U func_L39_00576490) +0x424, 6 of 6 places agree"
     },
     "L39:0024C880": {
       "is": "0024C980",
-      "why": "the pause menu's camera mode when its page opened: rac3-decomp's NTSC-U func_L39_005E70E8 (src/us/levels, the counterpart of func_L39_005E9658) sets D_L39_0024C980[pl] = D_L39_0024C990[pl] where PAL's sets D_L39_0024C880[pl] = D_L39_0024C890[pl]"
+      "why": "the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x2C, 1 of 1 places agree"
     },
     "L39:0024C890": {
       "is": "0024C990",
-      "why": "the pause menu's camera mode chosen: rac3-decomp's NTSC-U func_L39_005E87E0 and func_L39_005E70E8 (src/us/levels) read and set D_L39_0024C990 where PAL's func_L39_005EAD50 and func_L39_005E9658 use D_L39_0024C890"
+      "why": "the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x34, 2 of 2 places agree"
     },
     "L39:0024CF40": {
       "is": "0024D040",
@@ -1277,6 +1283,22 @@
     "L53:003B29E0": {
       "is": "003B2B20",
       "why": "the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree"
+    },
+    "L01:001DB8E8": {
+      "is": "001DB928",
+      "why": "between the same code's 0x001DB8E4 and 0x001DB910, both moved by +0x40 (NTSC-U 0x001DB924, 0x001DB950)"
+    },
+    "L01:001DB8EC": {
+      "is": "001DB92C",
+      "why": "between the same code's 0x001DB8E4 and 0x001DB910, both moved by +0x40 (NTSC-U 0x001DB924, 0x001DB950)"
+    },
+    "L01:001E1298": {
+      "is": "001E1318",
+      "why": "between the same code's 0x001E11E8 and 0x001E13E0, both moved by +0x80 (NTSC-U 0x001E1268, 0x001E1460)"
+    },
+    "L01:001E12C0": {
+      "is": "001E1340",
+      "why": "between the same code's 0x001E11E8 and 0x001E13E0, both moved by +0x80 (NTSC-U 0x001E1268, 0x001E1460)"
     }
   },
   "mp_hostgen": {

@@ -53,9 +53,10 @@
     "func_0013B330",
     "func_00381280",
     "func_003932B0__frontbin",
-    "func_00395FE0__frontbin",
+    "func_0039B1C0__frontbin",
     "func_003B0C70__frontbin",
     "func_003B0D18__frontbin",
+    "func_003A0400",
     "func_003B6430",
     "func_003B64D8",
     "func_0037D1A8__frontbin",
@@ -686,6 +687,7 @@
   },
   "result_allow": "checks/result_allow.tsv",
   "from_assembly": [
+    "func_L01_004C0D28",
     "func_L03_0044A4C8",
     "func_L03_0044A510",
     "func_00388680__frontbin",
@@ -1311,7 +1313,13 @@
     "func_003C0160",
     "func_00391E78__frontbin",
     "func_003BE710",
-    "func_0039DB38__frontbin"
+    "func_0039DB38__frontbin",
+    "func_L01_003805B0",
+    "func_L01_003D3F18",
+    "func_L39_0059F650",
+    "func_L39_005A2628",
+    "func_L39_00688ED8",
+    "func_L39_006B6528"
   ],
   "overlay_hook": true,
   "relocate": [

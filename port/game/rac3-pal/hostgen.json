@@ -623,6 +623,7 @@
     "^src/(us/)?levels/((shared/|func_)?L)?(39|4[0-9]|5[0-5])_|^func_L(39|4[0-9]|5[0-5])_": "the multiplayer levels' code (level 39's menus, the maps 40 to 55): the multiplayer executable runs it (mp/hostgen.json), where its calls into the engine core reach that executable's functions; here they name the boot program's at the same addresses"
   },
   "from_assembly": [
+    "func_L01_004C48D0",
     "func_L03_0044DC40",
     "func_L03_0044DC88",
     "func_0038CDB8__frontbin",

@@ -9,12 +9,12 @@
   "decomp": {
     "dir": "games/rac3/decomp",
     "name": "rac3-decomp",
-    "repo": "https://github.com/OpenRAC/rac3-decomp",
+    "repo": "https://git.openrac.dev/OpenRAC/rac3-decomp",
     "branch": "master",
     "license": "GPL-3.0",
-    "commit": "57301d1e58ce66fbf49ec4263a26603c4e56628b",
-    "date": "2026-12-12",
-    "imported": "2026-12-12"
+    "commit": "d1b82739587f031717e8d2fe4e0f32014ff07bab",
+    "date": "2026-12-14",
+    "imported": "2026-12-14"
   },
   "versions": {
     "ntsc": {
@@ -45,12 +45,12 @@
       "source": {
         "shared": "decomp",
         "name": "rac3-decomp",
-        "repo": "https://github.com/OpenRAC/rac3-decomp",
+        "repo": "https://git.openrac.dev/OpenRAC/rac3-decomp",
         "branch": "master",
         "license": "GPL-3.0",
-        "commit": "57301d1e58ce66fbf49ec4263a26603c4e56628b",
-        "date": "2026-12-12",
-        "imported": "2026-12-12"
+        "commit": "d1b82739587f031717e8d2fe4e0f32014ff07bab",
+        "date": "2026-12-14",
+        "imported": "2026-12-14"
       },
       "build": {
         "host": "Linux natively (wibo, binutils 2.10-ee); macOS through wibo-macos; the NTSC-U programs with tools/asm_build.py --version us (docs/versions.md)",
@@ -96,7 +96,11 @@
     },
     "pal": {
       "region": "PAL (Europe)",
-      "ship": ["windows", "linux", "macos"],
+      "ship": [
+        "windows",
+        "linux",
+        "macos"
+      ],
       "serial": "SCES_524.56",
       "bytematch": "OpenRAC/rac3-decomp",
       "disc": {
@@ -123,12 +127,12 @@
       "source": {
         "shared": "decomp",
         "name": "rac3-decomp",
-        "repo": "https://github.com/OpenRAC/rac3-decomp",
+        "repo": "https://git.openrac.dev/OpenRAC/rac3-decomp",
         "branch": "master",
         "license": "GPL-3.0",
-        "commit": "57301d1e58ce66fbf49ec4263a26603c4e56628b",
-        "date": "2026-12-12",
-        "imported": "2026-12-12"
+        "commit": "d1b82739587f031717e8d2fe4e0f32014ff07bab",
+        "date": "2026-12-14",
+        "imported": "2026-12-14"
       },
       "build": {
         "host": "Linux natively (wibo, binutils 2.10-ee); macOS through wibo-macos; tools/build.py for the core programs and tools/build_levels.py for the levels (README.md)",

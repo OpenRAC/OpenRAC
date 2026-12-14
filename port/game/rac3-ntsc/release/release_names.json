@@ -1,27 +1,25 @@
 {
  "about": "The NTSC-U view of rac3-decomp: each PAL address name and NTSC-U's name for it, the PAL definitions NTSC-U has other code for, and the values of the names with no address of their own. Written by port/tools/hostgen/release_rac3.py from config/us/map.tsv and config/us/names.tsv; do not edit.",
  "source": {
-  "commit": "57301d1e58ce66fbf49ec4263a26603c4e56628b",
+  "commit": "d1b82739587f031717e8d2fe4e0f32014ff07bab",
   "version": "us",
   "table": "config/us/map.tsv, config/us/names.tsv"
  },
  "evidence": {
   "function: a second row of one name (the first kept)": 7,
-  "function: asm": 16,
-  "function: differs": 3321,
-  "function: match": 14943,
-  "function: nomatch": 2,
+  "function: differs": 3317,
+  "function: match": 14964,
   "function: none": 187,
   "function: paired by hand (release.json)": 2,
   "global: placed by hand (release.json)": 3,
   "global: renamed to its NTSC-U address": 1689,
   "global: the front end's own address": 325,
   "global: the front end's, placed by hand (release.json)": 2,
-  "level copy of a frontbin function: NTSC-U's copy": 107,
+  "level copy of a frontbin function: NTSC-U's copy": 109,
   "level datum: NTSC-U's own value": 126232,
   "level function with no NTSC-U row (marked)": 370,
-  "no NTSC-U place (marked)": 2488,
-  "src/us: its own name, without the mark": 1487,
+  "no NTSC-U place (marked)": 2519,
+  "src/us: its own name, without the mark": 1521,
   "value: a name with no address of its own": 6180,
   "value: the executable's kept over the front end's": 1
  },
@@ -1363,7 +1361,7 @@
   "func_003A0180": "func_003A0068",
   "func_003A0460": "func_003A0348",
   "func_003A0470": "func_003A0358",
-  "func_003A0510": "func_003A03F8",
+  "func_003A0510": "func_PAL_003A0510",
   "func_003A0580": "func_003A0440",
   "func_003A05C0": "func_003A0480",
   "func_003A0658": "func_003A0518",
@@ -1472,7 +1470,6 @@
   "func_003A66D0": "func_003A6590",
   "func_003A6B90": "func_003A6A20",
   "func_003A6BD0": "func_003A6A60",
-  "func_003A6C00": "func_PAL_003A6C00",
   "func_003A6C08": "func_003A6A90",
   "func_003A6C90": "func_003A6B18",
   "func_003A70C8": "func_003A6F50",
@@ -18350,6 +18347,7 @@
   "D_U_001D59B4": "D_001D59B4",
   "D_U_001D59B8": "D_001D59B8",
   "D_U_001D59BC": "D_001D59BC",
+  "D_U_001D5B70": "D_001D5B70",
   "D_U_001D5B74": "D_001D5B74",
   "D_U_001D5B8C": "D_001D5B8C",
   "D_U_001D5B9C": "D_001D5B9C",
@@ -18458,6 +18456,14 @@
   "D_U_001D96E0": "D_001D96E0",
   "D_U_001D96E4": "D_001D96E4",
   "D_U_001D96F0": "D_001D96F0",
+  "D_U_001D98A0": "D_001D98A0",
+  "D_U_001D98B0": "D_001D98B0",
+  "D_U_001D98C0": "D_001D98C0",
+  "D_U_001D98D0": "D_001D98D0",
+  "D_U_001D98E0": "D_001D98E0",
+  "D_U_001D98F0": "D_001D98F0",
+  "D_U_001D9900": "D_001D9900",
+  "D_U_001D9910": "D_001D9910",
   "D_U_001D9A20": "D_001D9A20",
   "D_U_001D9C7C": "D_001D9C7C",
   "D_U_001D9D08": "D_001D9D08",
@@ -18493,6 +18499,7 @@
   "D_U_001DA3C0": "D_001DA3C0",
   "D_U_001DA600": "D_001DA600",
   "D_U_001DAAC0": "D_001DAAC0",
+  "D_U_001DC750": "D_001DC750",
   "D_U_001DDCD8": "D_001DDCD8",
   "D_U_001DDCDC": "D_001DDCDC",
   "D_U_001DDCE0": "D_001DDCE0",
@@ -18526,10 +18533,13 @@
   "D_U_001DF578": "D_001DF578",
   "D_U_001DF5A0": "D_001DF5A0",
   "D_U_001DF5E0": "D_001DF5E0",
+  "D_U_001DFC90": "D_001DFC90",
   "D_U_001E1EC0": "D_001E1EC0",
   "D_U_001E1ED8": "D_001E1ED8",
   "D_U_001E6200": "D_001E6200",
   "D_U_001E98E0": "D_001E98E0",
+  "D_U_001FC830": "D_001FC830",
+  "D_U_001FD7B0": "D_001FD7B0",
   "D_U_0021C940": "D_0021C940",
   "D_U_00222340": "D_00222340",
   "D_U_00222480": "D_00222480",
@@ -18554,6 +18564,10 @@
   "D_U_00238870": "D_00238870",
   "D_U_0023C8A0": "D_0023C8A0",
   "D_U_002408A0": "D_002408A0",
+  "D_U_00247A74": "D_00247A74",
+  "D_U_0024D860": "D_0024D860",
+  "D_U_0024D870": "D_0024D870",
+  "D_U_0024D8A8": "D_0024D8A8",
   "D_U_0027CB70": "D_0027CB70",
   "D_U_002A3830": "D_002A3830",
   "D_U_002CE040": "D_002CE040",
@@ -18969,6 +18983,8 @@
   "func_U_0039AD00": "func_0039AD00",
   "func_U_0039AED0": "func_0039AED0",
   "func_U_0039B0A8": "func_0039B0A8",
+  "func_U_0039B1C0": "func_0039B1C0",
+  "func_U_0039B2DC": "func_0039B2DC",
   "func_U_0039B4E8": "func_0039B4E8",
   "func_U_0039B628": "func_0039B628",
   "func_U_0039B760": "func_0039B760",
@@ -19003,11 +19019,19 @@
   "func_U_0039E8E0": "func_0039E8E0",
   "func_U_0039E928": "func_0039E928",
   "func_U_0039E950": "func_0039E950",
+  "func_U_0039E9A0": "func_0039E9A0",
+  "func_U_0039EB38": "func_0039EB38",
+  "func_U_0039EB98": "func_0039EB98",
+  "func_U_0039ED50": "func_0039ED50",
   "func_U_0039EE68": "func_0039EE68",
+  "func_U_0039FE80": "func_0039FE80",
   "func_U_0039FF28": "func_0039FF28",
   "func_U_0039FFC8": "func_0039FFC8",
   "func_U_003A0010": "func_003A0010",
+  "func_U_003A00E8": "func_003A00E8",
+  "func_U_003A0130": "func_003A0130",
   "func_U_003A02D8": "func_003A02D8",
+  "func_U_003A0400": "func_003A0400",
   "func_U_003A04A0": "func_003A04A0",
   "func_U_003A0518": "func_003A0518",
   "func_U_003A07A8": "func_003A07A8",
@@ -19062,6 +19086,9 @@
   "func_U_003A3E78": "func_003A3E78",
   "func_U_003A3EF0": "func_003A3EF0",
   "func_U_003A3FB0": "func_003A3FB0",
+  "func_U_003A4088": "func_003A4088",
+  "func_U_003A40E8": "func_003A40E8",
+  "func_U_003A42A0": "func_003A42A0",
   "func_U_003A42E0": "func_003A42E0",
   "func_U_003A4390": "func_003A4390",
   "func_U_003A44F0": "func_003A44F0",
@@ -19075,6 +19102,8 @@
   "func_U_003A5608": "func_003A5608",
   "func_U_003A56A8": "func_003A56A8",
   "func_U_003A56F0": "func_003A56F0",
+  "func_U_003A57C8": "func_003A57C8",
+  "func_U_003A5810": "func_003A5810",
   "func_U_003A5910": "func_003A5910",
   "func_U_003A59B8": "func_003A59B8",
   "func_U_003A5B80": "func_003A5B80",
@@ -19299,6 +19328,7 @@
   "func_U_003BD0D8": "func_003BD0D8",
   "func_U_003BD428": "func_003BD428",
   "func_U_003BD490": "func_003BD490",
+  "func_U_003BD550": "func_003BD550",
   "func_U_003BD798": "func_003BD798",
   "func_U_003BD810": "func_003BD810",
   "func_U_003BD868": "func_003BD868",
@@ -19379,6 +19409,7 @@
   "func_U_003C19D8": "func_003C19D8",
   "func_U_003C1A40": "func_003C1A40",
   "func_U_003C1A60": "func_003C1A60",
+  "func_U_003C1A90": "func_003C1A90",
   "func_U_003C1D28": "func_003C1D28",
   "func_U_003C26C8": "func_003C26C8",
   "func_U_003C2868": "func_003C2868",
@@ -20090,9 +20121,7 @@
   "func_003E15E0": "func_PAL_003E15E0",
   "func_003E5828": "func_PAL_003E5828",
   "func_003E74A8": "func_PAL_003E74A8",
-  "func_003ED988": "func_PAL_003ED988",
   "func_003EE800": "func_PAL_003EE800",
-  "func_003EE9B8": "func_PAL_003EE9B8",
   "func_003EF5E0": "func_PAL_003EF5E0",
   "func_003F08E0": "func_PAL_003F08E0",
   "func_00477FE0": "func_PAL_00477FE0",
@@ -20197,7 +20226,6 @@
   "func_003DBE20": "func_PAL_003DBE20",
   "func_003E0068": "func_PAL_003E0068",
   "func_003E1D50": "func_PAL_003E1D50",
-  "func_003E91F8": "func_PAL_003E91F8",
   "func_003E98B8": "func_PAL_003E98B8",
   "func_003EA648": "func_PAL_003EA648",
   "func_003EB358": "func_PAL_003EB358",
@@ -20563,6 +20591,11 @@
   "D_001D9518": "D_PAL_001D9518",
   "D_001D9718": "D_PAL_001D9718",
   "D_001D9794": "D_PAL_001D9794",
+  "D_001D9870": "D_PAL_001D9870",
+  "D_001D9890": "D_PAL_001D9890",
+  "D_001D98B0": "D_PAL_001D98B0",
+  "D_001D98C0": "D_PAL_001D98C0",
+  "D_001D98D0": "D_PAL_001D98D0",
   "D_001D9928": "D_PAL_001D9928",
   "D_001D9AE0": "D_PAL_001D9AE0",
   "D_001D9AF8": "D_PAL_001D9AF8",
@@ -20989,8 +21022,11 @@
   "D_001DDC6C": "D_PAL_001DDC6C",
   "D_001DDC70": "D_PAL_001DDC70",
   "D_001DDC74": "D_PAL_001DDC74",
+  "D_001DDC78": "D_PAL_001DDC78",
+  "D_001DDC7C": "D_PAL_001DDC7C",
   "D_001DDC80": "D_PAL_001DDC80",
   "D_001DDC84": "D_PAL_001DDC84",
+  "D_001DDC90": "D_PAL_001DDC90",
   "D_001DDF0C": "D_PAL_001DDF0C",
   "D_001DDF10": "D_PAL_001DDF10",
   "D_001DDF14": "D_PAL_001DDF14",
@@ -21251,6 +21287,7 @@
   "D_001DFB9C": "D_PAL_001DFB9C",
   "D_001DFBD8": "D_PAL_001DFBD8",
   "D_001DFC00": "D_PAL_001DFC00",
+  "D_001DFC10": "D_PAL_001DFC10",
   "D_001DFC40": "D_PAL_001DFC40",
   "D_001DFD90": "D_PAL_001DFD90",
   "D_001DFD98": "D_PAL_001DFD98",
@@ -21407,6 +21444,7 @@
   "D_0024D7A8": "D_PAL_0024D7A8",
   "D_002560D0": "D_PAL_002560D0",
   "D_0025F740": "D_PAL_0025F740",
+  "D_00278E10": "D_PAL_00278E10",
   "D_0028FF60": "D_PAL_0028FF60",
   "D_002A3830": "D_PAL_002A3830",
   "D_002E79B0": "D_PAL_002E79B0",
@@ -21450,6 +21488,7 @@
   "D_00521BC0": "D_PAL_00521BC0",
   "D_00521DE8": "D_PAL_00521DE8",
   "D_0052BDB8": "D_PAL_0052BDB8",
+  "D_0054B4B8": "D_PAL_0054B4B8",
   "D_0054CA00": "D_PAL_0054CA00",
   "D_0054D078": "D_PAL_0054D078",
   "D_00556D80": "D_PAL_00556D80",
@@ -21773,6 +21812,7 @@
   "func_0053CB70": "func_PAL_0053CB70",
   "func_005606A8": "func_PAL_005606A8",
   "func_00590508": "func_PAL_00590508",
+  "func_0059A970": "func_PAL_0059A970",
   "func_005ACC28": "func_PAL_005ACC28",
   "func_005FFAA8": "func_PAL_005FFAA8",
   "func_00610CA8": "func_PAL_00610CA8",
@@ -21995,6 +22035,7 @@
   "func_L01_00443978": "func_L01_00440878",
   "func_L01_004439C0": "func_L01_004408C0",
   "func_L01_00443A78": "func_L01_00440978",
+  "func_L01_00443C30": "func_L01_00440B30",
   "func_L01_00443E10": "func_L01_00440CF8",
   "func_L01_00445320": "func_L01_004421E8",
   "func_L01_00446AC0": "func_PAL_L01_00446AC0",
@@ -22009,6 +22050,7 @@
   "func_L01_00461A28": "func_L01_0045E580",
   "func_L01_00475AB0": "func_PAL_L01_00475AB0",
   "func_L01_00477888": "func_PAL_L01_00477888",
+  "func_L01_0047B388": "func_L01_00477B38",
   "func_L01_0047D148": "func_L01_004798F8",
   "func_L01_0047EF58": "func_L01_0047B6F8",
   "func_L01_0047F018": "func_L01_0047B7B8",
@@ -22258,6 +22300,7 @@
   "func_L41_005CDA90": "func_PAL_L41_005CDA90",
   "func_L46_0041CCD0": "func_PAL_L46_0041CCD0",
   "func_L47_0041F2F0": "func_PAL_L47_0041F2F0",
+  "D_001D7208": "D_PAL_001D7208",
   "D_001D7500": "D_PAL_001D7500",
   "D_001D7950": "D_PAL_001D7950",
   "D_001D7954": "D_PAL_001D7954",
@@ -22732,17 +22775,37 @@
   "D_001DFFE0": "D_PAL_001DFFE0",
   "D_001E00A0": "D_PAL_001E00A0",
   "D_001E00C0": "D_PAL_001E00C0",
+  "D_001E00C4": "D_PAL_001E00C4",
   "D_001E00D8": "D_PAL_001E00D8",
   "D_001E011C": "D_PAL_001E011C",
+  "D_001E0230": "D_PAL_001E0230",
   "D_001E03B4": "D_PAL_001E03B4",
   "D_001E0404": "D_PAL_001E0404",
+  "D_001E04A4": "D_PAL_001E04A4",
+  "D_001E0500": "D_PAL_001E0500",
   "D_001E0530": "D_PAL_001E0530",
   "D_001E0600": "D_PAL_001E0600",
+  "D_001E0648": "D_PAL_001E0648",
+  "D_001E07CC": "D_PAL_001E07CC",
+  "D_001E07E4": "D_PAL_001E07E4",
+  "D_001E0808": "D_PAL_001E0808",
+  "D_001E0830": "D_PAL_001E0830",
+  "D_001E08A8": "D_PAL_001E08A8",
   "D_001E09A8": "D_PAL_001E09A8",
   "D_001E09AC": "D_PAL_001E09AC",
   "D_001E09B0": "D_PAL_001E09B0",
   "D_001E09B4": "D_PAL_001E09B4",
+  "D_001E0A04": "D_PAL_001E0A04",
+  "D_001E0A08": "D_PAL_001E0A08",
   "D_001E0EF8": "D_PAL_001E0EF8",
+  "D_001E116C": "D_PAL_001E116C",
+  "D_001E1210": "D_PAL_001E1210",
+  "D_001E1214": "D_PAL_001E1214",
+  "D_001E1254": "D_PAL_001E1254",
+  "D_001E1258": "D_PAL_001E1258",
+  "D_001E1260": "D_PAL_001E1260",
+  "D_001E1264": "D_PAL_001E1264",
+  "D_001E1288": "D_PAL_001E1288",
   "D_001E1970": "D_PAL_001E1970",
   "D_001E197C": "D_PAL_001E197C",
   "D_001E19C8": "D_PAL_001E19C8",
@@ -22752,6 +22815,7 @@
   "D_001E1AD0": "D_PAL_001E1AD0",
   "D_001E1B10": "D_PAL_001E1B10",
   "D_001E1FD0": "D_PAL_001E1FD0",
+  "D_001E1FDC": "D_PAL_001E1FDC",
   "D_001E1FE0": "D_PAL_001E1FE0",
   "D_001FC4E8": "D_PAL_001FC4E8",
   "D_002257E0": "D_PAL_002257E0",
@@ -23851,8 +23915,8 @@
   "src/frontbin/39ADD0.c": {
    "D_003322F8": "D_0032E338",
    "func_003963C8": "func_00391B68",
-   "func_0039ADD0": "func_PAL_0039ADD0",
-   "func_0039ADD8": "func_0039B2DC",
+   "func_0039ADD0": "func_00395FE0",
+   "func_0039ADD8": "func_00395FE8",
    "func_0039ADE0": "func_00395FF0",
    "func_0039AEF0": "func_00396100",
    "func_0039AF10": "func_00396120",
@@ -24027,7 +24091,7 @@
    "func_0039FDA0": "func_0039AE08",
    "func_003A0080": "func_0039B0E8",
    "func_003A0090": "func_0039B0F8",
-   "func_003A0130": "func_0039B198"
+   "func_003A0130": "func_PAL_003A0130"
   },
   "src/frontbin/3A0180.c": {
    "func_003A0180": "func_0039B200",
@@ -31044,6 +31108,13 @@
    "func_003E4D10": "func_003DF7C0",
    "func_003E54E0": "func_003DFF90"
   },
+  "src/levels/09_tyhrranosis/L09_00316710.c": {
+   "func_00382380": "func_0037E0F0",
+   "func_0038CAD0": "func_00388398",
+   "func_0038D308": "func_00388BD0",
+   "func_0039EF28": "func_00399F90",
+   "func_003C6680": "func_003C1130"
+  },
   "src/levels/09_tyhrranosis/L09_003175C8.c": {
    "func_00392A18": "func_0038E1E0",
    "func_003B5060": "func_003AFAA8",
@@ -33293,6 +33364,7 @@
    "func_003824E0": "func_0037E250",
    "func_00382538": "func_0037E2A8",
    "func_00382580": "func_0037E2F0",
+   "func_00389598": "func_00384EC0",
    "func_0038CAD0": "func_00388398",
    "func_0038CB00": "func_003883C8",
    "func_0038CC88": "func_00388550",
@@ -33305,6 +33377,9 @@
    "func_0038D0B0": "func_00388978",
    "func_0038D160": "func_00388A28",
    "func_0038D308": "func_00388BD0",
+   "func_0038D328": "func_00388BF0",
+   "func_0038D570": "func_00388E38",
+   "func_0038D5F0": "func_00388EB8",
    "func_0038D890": "func_00389158",
    "func_0038DAB8": "func_00389380",
    "func_0038DBD8": "func_003894A0",
@@ -33314,8 +33389,10 @@
    "func_003C3D30": "func_003BE7F0",
    "func_003C4138": "func_003BEBF8",
    "func_003C7C38": "func_003C26C8",
+   "func_003D2DA0": "func_003CD830",
    "func_003D3CB0": "func_003CE740",
    "func_003D4D00": "func_003CF790",
+   "func_003D93B0": "func_003D3E40",
    "func_003D9508": "func_003D3FA0"
   },
   "src/levels/20_final_boss/L20_003EBA98.c": {
@@ -36536,6 +36613,9 @@
    "func_003E9138": "func_003E3BD0",
    "func_003E9270": "func_003E3D08"
   },
+  "src/levels/39_multiplayer_menu/L39_006A0E68.c": {
+   "func_00381FF0": "func_0037DF98"
+  },
   "src/levels/39_multiplayer_menu/L39_006A1798.c": {
    "func_00381FF0": "func_0037DF98",
    "func_003E8898": "func_003E3330"
@@ -36698,6 +36778,9 @@
   "src/levels/39_multiplayer_menu/L39_006B8458.c": {
    "func_00381FF0": "func_0037DF98"
   },
+  "src/levels/39_multiplayer_menu/L39_006B9008.c": {
+   "func_00381FF0": "func_0037DF98"
+  },
   "src/levels/39_multiplayer_menu/L39_006B9F58.c": {
    "func_00381FF0": "func_0037DF98"
   },
@@ -36718,6 +36801,9 @@
    "func_00381FF0": "func_0037DF98"
   },
   "src/levels/39_multiplayer_menu/L39_006BE260.c": {
+   "func_00381FF0": "func_0037DF98"
+  },
+  "src/levels/39_multiplayer_menu/L39_006BE580.c": {
    "func_00381FF0": "func_0037DF98"
   },
   "src/levels/39_multiplayer_menu/L39_006C0F38.c": {
@@ -37053,6 +37139,17 @@
   "src/levels/shared/L01_00304AA0.c": {
    "func_00382498": "func_0037E208",
    "func_003824E0": "func_0037E250"
+  },
+  "src/levels/shared/L01_00304C48.c": {
+   "func_00382348": "func_0037E0B8",
+   "func_00382498": "func_0037E208",
+   "func_003824E0": "func_0037E250",
+   "func_0038CF68": "func_00388830",
+   "func_0038D028": "func_003888F0",
+   "func_0038D328": "func_00388BF0",
+   "func_003C4B50": "func_003BF5E0",
+   "func_003D3CB0": "func_003CE740",
+   "func_003D4D00": "func_003CF790"
   },
   "src/levels/shared/L01_00305880.c": {
    "func_003824E0": "func_0037E250",
@@ -37842,6 +37939,11 @@
    "func_003D2DA0": "func_003CD830",
    "func_003D3A24": "func_003CE4B4"
   },
+  "src/levels/shared/L01_00340248.c": {
+   "func_003824E0": "func_0037E250",
+   "func_00382580": "func_0037E2F0",
+   "func_0038D890": "func_00389158"
+  },
   "src/levels/shared/L01_00340670.c": {
    "func_00382348": "func_0037E0B8",
    "func_00382468": "func_0037E1D8",
@@ -37883,6 +37985,7 @@
    "func_003D9740": "func_003D41E0"
   },
   "src/levels/shared/L01_00342938.c": {
+   "func_00382348": "func_0037E0B8",
    "func_00382468": "func_0037E1D8",
    "func_003824E0": "func_0037E250",
    "func_00382538": "func_0037E2A8",
@@ -37893,17 +37996,27 @@
    "func_0038CE20": "func_003886E8",
    "func_0038CE90": "func_00388758",
    "func_0038CEA8": "func_00388770",
+   "func_0038CF00": "func_003887C8",
    "func_0038CF68": "func_00388830",
+   "func_0038D000": "func_003888C8",
    "func_0038D028": "func_003888F0",
+   "func_0038D098": "func_00388960",
+   "func_0038D0B0": "func_00388978",
    "func_0038D850": "func_00389118",
+   "func_0038D890": "func_00389158",
+   "func_0038DAB8": "func_00389380",
+   "func_0038DB00": "func_003893C8",
    "func_003A4F28": "func_0039FB08",
    "func_003A52A0": "func_0039FE80",
    "func_003A9440": "func_003A3EF0",
+   "func_003C2880": "func_003BD360",
    "func_003C2F58": "func_003BDA38",
    "func_003C4840": "func_003BF2F8",
    "func_003C4C18": "func_003BF6A8",
    "func_003D2DA0": "func_003CD830",
-   "func_003D3A24": "func_003CE4B4"
+   "func_003D3A24": "func_003CE4B4",
+   "func_003D3CB0": "func_003CE740",
+   "func_003D4D00": "func_003CF790"
   },
   "src/levels/shared/L01_003430E8.c": {
    "func_0038CE20": "func_003886E8",
@@ -40440,15 +40553,7 @@
   },
   "src/levels/shared/L01_00451A68.c": {
    "func_00381FF0": "func_0037DF98",
-   "func_00382348": "func_0037E0B8",
-   "func_00382468": "func_0037E1D8",
-   "func_00382498": "func_0037E208",
-   "func_003824E0": "func_0037E250",
-   "func_00382580": "func_0037E2F0",
    "func_00389598": "func_00384EC0",
-   "func_0038CAD0": "func_00388398",
-   "func_0038CB00": "func_003883C8",
-   "func_0038CDF8": "func_003886C0",
    "func_0038CE20": "func_003886E8",
    "func_0038CE90": "func_00388758",
    "func_0038CF00": "func_003887C8",
@@ -40458,12 +40563,32 @@
    "func_0038DAB8": "func_00389380",
    "func_0038DBD8": "func_003894A0",
    "func_0038E150": "func_00389920",
+   "func_003D2DA0": "func_003CD830"
+  },
+  "src/levels/shared/L01_00451FE0.c": {
+   "func_00382498": "func_0037E208",
+   "func_003824E0": "func_0037E250",
+   "func_00382538": "func_0037E2A8",
+   "func_0038D000": "func_003888C8",
+   "func_0038D098": "func_00388960",
+   "func_0038D0B0": "func_00388978"
+  },
+  "src/levels/shared/L01_00452310.c": {
+   "func_00381FF0": "func_0037DF98",
+   "func_00382348": "func_0037E0B8",
+   "func_00382468": "func_0037E1D8",
+   "func_00382498": "func_0037E208",
+   "func_003824E0": "func_0037E250",
+   "func_00382580": "func_0037E2F0",
+   "func_0038CAD0": "func_00388398",
+   "func_0038CB00": "func_003883C8",
+   "func_0038CDF8": "func_003886C0",
+   "func_0038CE20": "func_003886E8",
    "func_003C24B0": "func_003BCFB0",
    "func_003C2B88": "func_003BD668",
    "func_003C4A40": "func_003BF4F8",
    "func_003C56E0": "func_003C0188",
    "func_003C7C38": "func_003C26C8",
-   "func_003D2DA0": "func_003CD830",
    "func_003D3CB0": "func_003CE740",
    "func_003D5630": "func_003D00C0"
   },
@@ -40483,25 +40608,33 @@
    "func_0038CF68": "func_00388830",
    "func_0038CFB8": "func_00388880",
    "func_0038D000": "func_003888C8",
-   "func_0038D028": "func_003888F0",
    "func_0038D098": "func_00388960",
    "func_0038D0B0": "func_00388978",
    "func_0038D160": "func_00388A28",
    "func_0038D308": "func_00388BD0",
-   "func_0038D328": "func_00388BF0",
    "func_0038D5F0": "func_00388EB8",
-   "func_0038D640": "func_00388F08",
    "func_0038DAB8": "func_00389380",
    "func_0038DBA0": "func_00389468",
    "func_003A5348": "func_0039FF28",
    "func_003C3A10": "func_003BE4F0",
    "func_003C3D30": "func_003BE7F0",
    "func_003C4138": "func_003BEBF8",
-   "func_003C48A8": "func_003BF360",
    "func_003C5180": "func_003BFC18",
    "func_003C7C38": "func_003C26C8",
    "func_003D3CB0": "func_003CE740",
    "func_003D5630": "func_003D00C0"
+  },
+  "src/levels/shared/L01_00456C98.c": {
+   "func_00382348": "func_0037E0B8"
+  },
+  "src/levels/shared/L01_004572B0.c": {
+   "func_00382348": "func_0037E0B8",
+   "func_0038CE20": "func_003886E8",
+   "func_0038CF68": "func_00388830",
+   "func_0038D028": "func_003888F0",
+   "func_0038D328": "func_00388BF0",
+   "func_0038D640": "func_00388F08",
+   "func_003C48A8": "func_003BF360"
   },
   "src/levels/shared/L01_00457F00.c": {
    "func_00382348": "func_0037E0B8",
@@ -42258,7 +42391,16 @@
    "func_00382468": "func_0037E1D8",
    "func_003A9500": "func_003A3FB0"
   },
-  "src/levels/shared/L01_004BEC88.c": {
+  "src/levels/shared/L01_004BED50.c": {
+   "func_00381FF0": "func_0037DF98",
+   "func_0038DBD8": "func_003894A0",
+   "func_0038E150": "func_00389920",
+   "func_0038E7E8": "func_00389FB8",
+   "func_00396968": "func_00392108",
+   "func_00396E50": "func_003925F0",
+   "func_003A9500": "func_003A3FB0"
+  },
+  "src/levels/shared/L01_004BF4D0.c": {
    "func_003A2558": "func_0039D4D0"
   },
   "src/levels/shared/L01_004BF980.c": {
@@ -42435,11 +42577,18 @@
   "src/levels/shared/L01_004D0E90.c": {
    "func_003873C0": "func_003830E8",
    "func_00389598": "func_00384EC0",
+   "func_00396690": "func_00391E30",
    "func_003A9440": "func_003A3EF0",
    "func_003AAF00": "func_003A5958",
+   "func_003AB390": "func_003A5DE8",
    "func_003AB398": "func_003A5DF0",
+   "func_003AB530": "func_003A5F88",
    "func_003AB890": "func_003A62E8",
-   "func_003ABAC8": "func_003A6520"
+   "func_003AB988": "func_003A63E0",
+   "func_003ABAC8": "func_003A6520",
+   "func_003ABBE0": "func_003A6638",
+   "func_003ABBE8": "func_003A6640",
+   "func_003AD590": "func_003A7FE8"
   },
   "src/levels/shared/L01_004D21E0.c": {
    "func_0038D098": "func_00388960",
@@ -44277,8 +44426,13 @@
   },
   "src/levels/shared/L04_003D0968.c": {
    "func_003824E0": "func_0037E250",
+   "func_0038D000": "func_003888C8",
+   "func_0038D308": "func_00388BD0",
+   "func_0038DAB8": "func_00389380",
    "func_0038DBD8": "func_003894A0",
-   "func_003A52A0": "func_0039FE80"
+   "func_003A52A0": "func_0039FE80",
+   "func_003C24B0": "func_003BCFB0",
+   "func_003C7C38": "func_003C26C8"
   },
   "src/levels/shared/L04_003D10D0.c": {
    "func_00382498": "func_0037E208",
@@ -45378,6 +45532,7 @@
    "func_0038CB00": "func_003883C8",
    "func_0038CE20": "func_003886E8",
    "func_0038CE68": "func_00388730",
+   "func_0038CE90": "func_00388758",
    "func_0038CEA8": "func_00388770",
    "func_0038CF00": "func_003887C8",
    "func_0038CF68": "func_00388830",
@@ -45387,20 +45542,25 @@
    "func_0038D0B0": "func_00388978",
    "func_0038D160": "func_00388A28",
    "func_0038D308": "func_00388BD0",
+   "func_0038D5B0": "func_00388E78",
    "func_0038D5F0": "func_00388EB8",
    "func_0038D750": "func_00389018",
    "func_0038D810": "func_003890D8",
    "func_0038DAB8": "func_00389380",
    "func_0038DB00": "func_003893C8",
+   "func_0038DBA0": "func_00389468",
    "func_003A52A0": "func_0039FE80",
    "func_003C2880": "func_003BD360",
    "func_003C2EC0": "func_003BD9A0",
    "func_003C2F58": "func_003BDA38",
    "func_003C3A10": "func_003BE4F0",
    "func_003C3FC0": "func_003BEA80",
+   "func_003C4088": "func_003BEB48",
    "func_003C4138": "func_003BEBF8",
    "func_003C4B50": "func_003BF5E0",
+   "func_003C7C38": "func_003C26C8",
    "func_003D3CB0": "func_003CE740",
+   "func_003D4D00": "func_003CF790",
    "func_003D5630": "func_003D00C0",
    "func_003E4D10": "func_003DF7C0"
   },
@@ -47749,12 +47909,16 @@
    "func_003C2880": "func_003BD360"
   },
   "src/levels/shared/L39_005203E0.c": {
+   "func_00382348": "func_0037E0B8",
    "func_00382760": "func_0037E4B8",
    "func_0038CAD0": "func_00388398",
+   "func_0038CC88": "func_00388550",
    "func_0038CE20": "func_003886E8",
+   "func_0038CE68": "func_00388730",
    "func_0038CE90": "func_00388758",
    "func_0038CEA8": "func_00388770",
    "func_0038CED8": "func_003887A0",
+   "func_0038CF00": "func_003887C8",
    "func_0038CF38": "func_00388800",
    "func_0038CF68": "func_00388830",
    "func_0038CFB8": "func_00388880",
@@ -47765,7 +47929,9 @@
    "func_0038D160": "func_00388A28",
    "func_0038D328": "func_00388BF0",
    "func_0038DAB8": "func_00389380",
+   "func_0038DBD8": "func_003894A0",
    "func_003C2880": "func_003BD360",
+   "func_003C3A10": "func_003BE4F0",
    "func_003D2DA0": "func_003CD830",
    "func_003D3CB0": "func_003CE740",
    "func_003D93B0": "func_003D3E40"
@@ -48350,12 +48516,21 @@
   },
   "src/levels/shared/L39_0054AC10.c": {
    "func_00382348": "func_0037E0B8",
+   "func_0038CB00": "func_003883C8",
    "func_0038CE20": "func_003886E8",
    "func_0038CE68": "func_00388730",
    "func_0038CE90": "func_00388758",
+   "func_0038CEA8": "func_00388770",
    "func_0038CF00": "func_003887C8",
+   "func_0038CF38": "func_00388800",
    "func_0038CF68": "func_00388830",
+   "func_0038D098": "func_00388960",
+   "func_0038D0B0": "func_00388978",
+   "func_0038D0C8": "func_00388990",
+   "func_0038D850": "func_00389118",
    "func_003C24B0": "func_003BCFB0",
+   "func_003C2880": "func_003BD360",
+   "func_003C3D30": "func_003BE7F0",
    "func_003C7C38": "func_003C26C8",
    "func_003D3CB0": "func_003CE740"
   },
@@ -48593,6 +48768,14 @@
    "func_0038CEA8": "func_00388770",
    "func_0038CF38": "func_00388800",
    "func_0038CF68": "func_00388830"
+  },
+  "src/levels/shared/L39_00559A38.c": {
+   "func_0038CF38": "func_00388800",
+   "func_0038CF68": "func_00388830",
+   "func_0038D098": "func_00388960",
+   "func_0038D0B0": "func_00388978",
+   "func_0038D160": "func_00388A28",
+   "func_0038DAB8": "func_00389380"
   },
   "src/levels/shared/L39_0055A880.c": {
    "func_0038CE20": "func_003886E8",
@@ -50260,7 +50443,12 @@
   "src/levels/shared/L39_00605EF8.c": {
    "func_003A9440": "func_003A3EF0",
    "func_003AAF00": "func_003A5958",
-   "func_003AB890": "func_003A62E8"
+   "func_003AB530": "func_003A5F88",
+   "func_003AB890": "func_003A62E8",
+   "func_003AB988": "func_003A63E0",
+   "func_003ABBE0": "func_003A6638",
+   "func_003ABBE8": "func_003A6640",
+   "func_003AD590": "func_003A7FE8"
   },
   "src/levels/shared/L39_00606D28.c": {
    "func_003AB4A0": "func_003A5EF8",
@@ -51458,6 +51646,10 @@
   "src/levels/shared/L40_00424B10.c": {
    "func_003D3CB0": "func_003CE740"
   },
+  "src/levels/shared/L40_00424F88.c": {
+   "func_00382348": "func_0037E0B8",
+   "func_0038CE20": "func_003886E8"
+  },
   "src/levels/shared/L40_004255A0.c": {
    "func_0038CB78": "func_00388440",
    "func_003C4A40": "func_003BF4F8"
@@ -51786,11 +51978,18 @@
   "src/us/frontbin/00391FD8.c": {
    "func_00396838": "func_00391FD8"
   },
+  "src/us/frontbin/0039B2DC.c": {
+   "func_003A0258": "func_0039B2DC"
+  },
   "src/us/frontbin/0039CEA8.c": {
    "func_003A1F30": "func_0039CEA8"
   },
   "src/us/frontbin/0039DB38.c": {
    "func_003A2DC8": "func_0039DB38"
+  },
+  "src/us/frontbin/0039EE68.c": {
+   "D_U_00222480": "D_00222480",
+   "func_003A4288": "func_0039EE68"
   },
   "src/us/frontbin/003A04A0.c": {
    "func_003A58C0": "func_003A04A0"
@@ -51979,6 +52178,10 @@
   },
   "src/us/frontbin/003C1440.c": {
    "func_003C6990": "func_003C1440"
+  },
+  "src/us/frontbin/003C1A90.c": {
+   "D_U_001D9D80": "D_001D9D80",
+   "func_003C6FE0": "func_003C1A90"
   },
   "src/us/frontbin/003DBEC8.c": {
    "D_U_00331820": "D_00331820",
@@ -52619,6 +52822,37 @@
    "func_L01_00305620": "func_L01_00305620",
    "func_L01_00463938": "func_L01_00463938",
    "func_L01_00470258": "func_L01_00470258"
+  },
+  "src/us/levels/func_L01_00304A18.c": {
+   "func_0013D3E0": "func_0013D3E0",
+   "func_00382348": "func_0037E0B8",
+   "func_00382498": "func_0037E208",
+   "func_003824E0": "func_0037E250",
+   "func_0038CF68": "func_00388830",
+   "func_0038D028": "func_003888F0",
+   "func_0038D328": "func_00388BF0",
+   "func_003C4B50": "func_003BF5E0",
+   "func_003D3CB0": "func_003CE740",
+   "func_003D4D00": "func_003CF790",
+   "func_L01_00304A18": "func_L01_00304A18",
+   "func_L01_00304C48": "func_L01_00304C48",
+   "func_L01_00305710": "func_L01_00305710",
+   "func_L01_003063C8": "func_L01_003063C8",
+   "func_L01_003154D8": "func_L01_003154D8",
+   "func_L01_003DC570": "func_L01_003DC570",
+   "func_L01_003E1418": "func_L01_003E1418",
+   "func_L01_003FE758": "func_L01_003FE758",
+   "func_L01_00417EA0": "func_L01_00417EA0",
+   "func_L01_00443610": "func_L01_00443610",
+   "func_L01_00443628": "func_L01_00443628",
+   "func_L01_00443840": "func_L01_00443840",
+   "func_L01_00463938": "func_L01_00463938",
+   "func_L01_00470258": "func_L01_00470258",
+   "func_L01_004A72A8": "func_L01_004A72A8",
+   "func_L01_004C4190": "func_L01_004C4190",
+   "func_L01_004C4AB8": "func_L01_004C4AB8",
+   "func_L01_004C4AD8": "func_L01_004C4AD8",
+   "func_L01_004C6EC8": "func_L01_004C6EC8"
   },
   "src/us/levels/func_L01_00306658.c": {
    "func_0038CAD0": "func_00388398",
@@ -54137,6 +54371,48 @@
    "func_L01_0046C468": "func_L01_0046C468",
    "func_L01_0046DCB8": "func_L01_0046DCB8"
   },
+  "src/us/levels/func_L01_003320A0.c": {
+   "func_0037E1D8": "func_0037E1D8",
+   "func_0037E208": "func_0037E208",
+   "func_00388398": "func_00388398",
+   "func_003886E8": "func_003886E8",
+   "func_00388800": "func_00388800",
+   "func_00388960": "func_00388960",
+   "func_00388978": "func_00388978",
+   "func_00388A28": "func_00388A28",
+   "func_00389468": "func_00389468",
+   "func_0039C710": "func_0039C710",
+   "func_0039DAE0": "func_0039DAE0",
+   "func_L01_00329C70": "func_L01_00329C70",
+   "func_L01_00329CC0": "func_L01_00329CC0",
+   "func_L01_003320A0": "func_L01_003320A0",
+   "func_L01_003326A8": "func_L01_003326A8",
+   "func_L01_00333758": "func_L01_00333758",
+   "func_L01_003338F0": "func_L01_003338F0",
+   "func_L01_00333C28": "func_L01_00333C28",
+   "func_L01_00334240": "func_L01_00334240",
+   "func_L01_00334B28": "func_L01_00334B28",
+   "func_L01_00334C90": "func_L01_00334C90",
+   "func_L01_00334D10": "func_L01_00334D10",
+   "func_L01_00334DF0": "func_L01_00334DF0",
+   "func_L01_00334F90": "func_L01_00334F90",
+   "func_L01_00335048": "func_L01_00335048",
+   "func_L01_003351A0": "func_L01_003351A0",
+   "func_L01_00335328": "func_L01_00335328",
+   "func_L01_003354A8": "func_L01_003354A8",
+   "func_L01_00335630": "func_L01_00335630",
+   "func_L01_00335720": "func_L01_00335720",
+   "func_L01_00335880": "func_L01_00335880",
+   "func_L01_003358B8": "func_L01_003358B8",
+   "func_L01_00438488": "func_L01_00438488",
+   "func_L01_00441FB8": "func_L01_00441FB8",
+   "func_L01_00442050": "func_L01_00442050",
+   "func_L01_00452EC8": "func_L01_00452EC8",
+   "func_L01_00452F18": "func_L01_00452F18",
+   "func_L01_004538E0": "func_L01_004538E0",
+   "func_L01_00457590": "func_L01_00457590",
+   "func_L01_004576E8": "func_L01_004576E8"
+  },
   "src/us/levels/func_L01_00335048.c": {
    "func_L01_00334B28": "func_L01_00334B28",
    "func_L01_00335048": "func_L01_00335048",
@@ -54580,6 +54856,51 @@
    "func_L01_004E6CB0": "func_L01_004E6CB0",
    "func_L01_0050D8F8": "func_L01_0050D8F8",
    "func_L01_0050DA08": "func_L01_0050DA08"
+  },
+  "src/us/levels/func_L01_00343330.c": {
+   "func_0013D3E0": "func_0013D3E0",
+   "func_0037E0B8": "func_0037E0B8",
+   "func_0037E250": "func_0037E250",
+   "func_00388398": "func_00388398",
+   "func_003886E8": "func_003886E8",
+   "func_00388758": "func_00388758",
+   "func_00388770": "func_00388770",
+   "func_003887C8": "func_003887C8",
+   "func_00388830": "func_00388830",
+   "func_003888C8": "func_003888C8",
+   "func_00388960": "func_00388960",
+   "func_00388978": "func_00388978",
+   "func_00389158": "func_00389158",
+   "func_00389380": "func_00389380",
+   "func_003893C8": "func_003893C8",
+   "func_0039FE80": "func_0039FE80",
+   "func_003BD360": "func_003BD360",
+   "func_003CE740": "func_003CE740",
+   "func_003CF790": "func_003CF790",
+   "func_L01_0032FE90": "func_L01_0032FE90",
+   "func_L01_00343330": "func_L01_00343330",
+   "func_L01_00343BD8": "func_L01_00343BD8",
+   "func_L01_003443C0": "func_L01_003443C0",
+   "func_L01_0034BF98": "func_L01_0034BF98",
+   "func_L01_003F9498": "func_L01_003F9498",
+   "func_L01_004026A0": "func_L01_004026A0",
+   "func_L01_0040C018": "func_L01_0040C018",
+   "func_L01_00443628": "func_L01_00443628",
+   "func_L01_00443840": "func_L01_00443840",
+   "func_L01_004488B8": "func_L01_004488B8",
+   "func_L01_00449148": "func_L01_00449148",
+   "func_L01_0044E010": "func_L01_0044E010",
+   "func_L01_0044E068": "func_L01_0044E068",
+   "func_L01_0046FB00": "func_L01_0046FB00",
+   "func_L01_004C4640": "func_L01_004C4640",
+   "func_L01_004C46A8": "func_L01_004C46A8",
+   "func_L01_004C4928": "func_L01_004C4928",
+   "func_L01_004C49E8": "func_L01_004C49E8",
+   "func_L01_004C4AB8": "func_L01_004C4AB8",
+   "func_L01_004C4AD8": "func_L01_004C4AD8",
+   "func_L01_004C6EC8": "func_L01_004C6EC8",
+   "func_L01_004C6FD8": "func_L01_004C6FD8",
+   "func_L01_004C7670": "func_L01_004C7670"
   },
   "src/us/levels/func_L01_003441D0.c": {
    "func_0037E2A8": "func_0037E2A8",
@@ -55099,6 +55420,45 @@
    "func_L01_00458A70": "func_L01_00458A70",
    "func_L01_004A6DF8": "func_L01_004A6DF8"
   },
+  "src/us/levels/func_L01_00356110.c": {
+   "func_0037E250": "func_0037E250",
+   "func_00388398": "func_00388398",
+   "func_003886E8": "func_003886E8",
+   "func_00388978": "func_00388978",
+   "func_00388E58": "func_00388E58",
+   "func_00389158": "func_00389158",
+   "func_00389380": "func_00389380",
+   "func_003894A0": "func_003894A0",
+   "func_0039E928": "func_0039E928",
+   "func_0039FB08": "func_0039FB08",
+   "func_0039FE80": "func_0039FE80",
+   "func_003BD360": "func_003BD360",
+   "func_003BD9A0": "func_003BD9A0",
+   "func_003BEBF8": "func_003BEBF8",
+   "func_003C2868": "func_003C2868",
+   "func_L01_00356110": "func_L01_00356110",
+   "func_L01_00356C98": "func_L01_00356C98",
+   "func_L01_003572B0": "func_L01_003572B0",
+   "func_L01_003574D0": "func_L01_003574D0",
+   "func_L01_00357678": "func_L01_00357678",
+   "func_L01_00357F10": "func_L01_00357F10",
+   "func_L01_0035A1B8": "func_L01_0035A1B8",
+   "func_L01_00393588": "func_L01_00393588",
+   "func_L01_003D6578": "func_L01_003D6578",
+   "func_L01_00417F60": "func_L01_00417F60",
+   "func_L01_00421DE0": "func_L01_00421DE0",
+   "func_L01_00421FE0": "func_L01_00421FE0",
+   "func_L01_00438488": "func_L01_00438488",
+   "func_L01_00438908": "func_L01_00438908",
+   "func_L01_00445CD8": "func_L01_00445CD8",
+   "func_L01_0045D358": "func_L01_0045D358",
+   "func_L01_0045D3E8": "func_L01_0045D3E8",
+   "func_L01_004A6D20": "func_L01_004A6D20",
+   "func_L01_004F1CE0": "func_L01_004F1CE0",
+   "func_L01_004FC518": "func_L01_004FC518",
+   "func_L01_0050DA08": "func_L01_0050DA08",
+   "func_L01_0050DAC0": "func_L01_0050DAC0"
+  },
   "src/us/levels/func_L01_00357778.c": {
    "func_00388398": "func_00388398",
    "func_00388758": "func_00388758",
@@ -55238,6 +55598,22 @@
    "func_L01_00440918": "func_L01_00440918",
    "func_L01_00462190": "func_L01_00462190",
    "func_L01_0046DCB8": "func_L01_0046DCB8"
+  },
+  "src/us/levels/func_L01_0035C620.c": {
+   "func_0013D3E0": "func_0013D3E0",
+   "func_0037E1D8": "func_0037E1D8",
+   "func_0037E208": "func_0037E208",
+   "func_0037E250": "func_0037E250",
+   "func_003886E8": "func_003886E8",
+   "func_00388770": "func_00388770",
+   "func_00388830": "func_00388830",
+   "func_003BF6A8": "func_003BF6A8",
+   "func_L01_0035C620": "func_L01_0035C620",
+   "func_L01_0035D358": "func_L01_0035D358",
+   "func_L01_00440918": "func_L01_00440918",
+   "func_L01_00462190": "func_L01_00462190",
+   "func_L01_00466F98": "func_L01_00466F98",
+   "func_L01_004C6EC8": "func_L01_004C6EC8"
   },
   "src/us/levels/func_L01_0035C9F0.c": {
    "func_00388398": "func_00388398",
@@ -56384,6 +56760,37 @@
    "func_L01_00380140": "func_L01_00380140",
    "func_L01_00380390": "func_L01_00380390"
   },
+  "src/us/levels/func_L01_003805B0.c": {
+   "func_003AE8A8": "func_003AE8A8",
+   "func_003B4218": "func_003B4218",
+   "func_L00_003C8A90": "func_L00_003C8A90",
+   "func_L01_003805B0": "func_L01_003805B0",
+   "func_L01_003813A0": "func_L01_003813A0",
+   "func_L01_00381720": "func_L01_00381720",
+   "func_L01_00381730": "func_L01_00381730",
+   "func_L01_00382E18": "func_L01_00382E18",
+   "func_L01_003DAEA8": "func_L01_003DAEA8",
+   "func_L01_003F0118": "func_L01_003F0118",
+   "func_L01_003F0338": "func_L01_003F0338",
+   "func_L01_003F4D78": "func_L01_003F4D78",
+   "func_L01_004026A0": "func_L01_004026A0",
+   "func_L01_0040BB20": "func_L01_0040BB20",
+   "func_L01_00421F08": "func_L01_00421F08",
+   "func_L01_00421FE0": "func_L01_00421FE0",
+   "func_L01_00441E00": "func_L01_00441E00",
+   "func_L01_0044CF68": "func_L01_0044CF68",
+   "func_L01_004A72A8": "func_L01_004A72A8",
+   "func_L01_004C41E8": "func_L01_004C41E8",
+   "func_L01_004C4640": "func_L01_004C4640",
+   "func_L01_004C4820": "func_L01_004C4820",
+   "func_L01_004C4928": "func_L01_004C4928",
+   "func_L01_004C74C0": "func_L01_004C74C0",
+   "func_L01_004E6A08": "func_L01_004E6A08",
+   "func_L01_004E6CB0": "func_L01_004E6CB0",
+   "func_L01_004FC518": "func_L01_004FC518",
+   "func_L01_0050D8F8": "func_L01_0050D8F8",
+   "func_L01_0050DA08": "func_L01_0050DA08"
+  },
   "src/us/levels/func_L01_00381730.c": {
    "func_0037E250": "func_0037E250",
    "func_003886E8": "func_003886E8",
@@ -57159,6 +57566,15 @@
    "func_L01_00399B18": "func_L01_00399B18",
    "func_L01_00440918": "func_L01_00440918",
    "func_L01_00466F98": "func_L01_00466F98"
+  },
+  "src/us/levels/func_L01_003989D8.c": {
+   "func_0037E250": "func_0037E250",
+   "func_003883C8": "func_003883C8",
+   "func_00388830": "func_00388830",
+   "func_L01_003989D8": "func_L01_003989D8",
+   "func_L01_00399E80": "func_L01_00399E80",
+   "func_L01_00440918": "func_L01_00440918",
+   "func_L01_004420D0": "func_L01_004420D0"
   },
   "src/us/levels/func_L01_00398E58.c": {
    "func_0037E250": "func_0037E250",
@@ -59121,6 +59537,13 @@
    "func_L01_00441FB8": "func_L01_00441FB8",
    "func_L01_00447C00": "func_L01_00447C00"
   },
+  "src/us/levels/func_L01_003D3F18.c": {
+   "func_L01_00319718": "func_L01_00319718",
+   "func_L01_00348A98": "func_L01_00348A98",
+   "func_L01_003D3F18": "func_L01_003D3F18",
+   "func_L01_003D59C0": "func_L01_003D59C0",
+   "func_L01_00440A18": "func_L01_00440A18"
+  },
   "src/us/levels/func_L01_003D46A8.c": {
    "func_L01_003D41E8": "func_L01_003D41E8",
    "func_L01_003D46A8": "func_L01_003D46A8",
@@ -59586,6 +60009,58 @@
    "func_003C26C8": "func_003C26C8",
    "func_L01_003DE3A8": "func_L01_003DE3A8",
    "func_L01_004C4A18": "func_L01_004C4A18"
+  },
+  "src/us/levels/func_L01_003DE4F0.c": {
+   "func_0037E0B8": "func_0037E0B8",
+   "func_0037E1D8": "func_0037E1D8",
+   "func_0037E208": "func_0037E208",
+   "func_0037E250": "func_0037E250",
+   "func_0037E2A8": "func_0037E2A8",
+   "func_0037E2F0": "func_0037E2F0",
+   "func_00388398": "func_00388398",
+   "func_003883C8": "func_003883C8",
+   "func_003886E8": "func_003886E8",
+   "func_00388730": "func_00388730",
+   "func_00388758": "func_00388758",
+   "func_00388770": "func_00388770",
+   "func_003887C8": "func_003887C8",
+   "func_00388830": "func_00388830",
+   "func_00388960": "func_00388960",
+   "func_00388978": "func_00388978",
+   "func_00389118": "func_00389118",
+   "func_003894E8": "func_003894E8",
+   "func_0039FE80": "func_0039FE80",
+   "func_003BD360": "func_003BD360",
+   "func_003BF2F8": "func_003BF2F8",
+   "func_003BF5E0": "func_003BF5E0",
+   "func_003BFC18": "func_003BFC18",
+   "func_003CE740": "func_003CE740",
+   "func_003CF790": "func_003CF790",
+   "func_L01_00301508": "func_L01_00301508",
+   "func_L01_003DE4F0": "func_L01_003DE4F0",
+   "func_L01_003DF888": "func_L01_003DF888",
+   "func_L01_003DFC48": "func_L01_003DFC48",
+   "func_L01_003E01B8": "func_L01_003E01B8",
+   "func_L01_003FE758": "func_L01_003FE758",
+   "func_L01_00417EA0": "func_L01_00417EA0",
+   "func_L01_00417F60": "func_L01_00417F60",
+   "func_L01_00438908": "func_L01_00438908",
+   "func_L01_00440918": "func_L01_00440918",
+   "func_L01_00441238": "func_L01_00441238",
+   "func_L01_00443648": "func_L01_00443648",
+   "func_L01_00444070": "func_L01_00444070",
+   "func_L01_00463938": "func_L01_00463938",
+   "func_L01_00465020": "func_L01_00465020",
+   "func_L01_00467BD8": "func_L01_00467BD8",
+   "func_L01_0046DCB8": "func_L01_0046DCB8",
+   "func_L01_004C4190": "func_L01_004C4190",
+   "func_L01_004C41E8": "func_L01_004C41E8",
+   "func_L01_004C42C0": "func_L01_004C42C0",
+   "func_L01_004C4AB8": "func_L01_004C4AB8",
+   "func_L01_004C4AD8": "func_L01_004C4AD8",
+   "func_L01_004C6EC8": "func_L01_004C6EC8",
+   "func_L01_004C73B0": "func_L01_004C73B0",
+   "func_L01_004C7670": "func_L01_004C7670"
   },
   "src/us/levels/func_L01_003DF888.c": {
    "func_0037E1D8": "func_0037E1D8",
@@ -60254,6 +60729,19 @@
    "func_L01_0041AB50": "func_L01_0041AB50",
    "func_L01_0044F2E8": "func_L01_0044F2E8"
   },
+  "src/us/levels/func_L01_004203A8.c": {
+   "func_003886E8": "func_003886E8",
+   "func_00388830": "func_00388830",
+   "func_003888C8": "func_003888C8",
+   "func_00388BD0": "func_00388BD0",
+   "func_L01_00402498": "func_L01_00402498",
+   "func_L01_004203A8": "func_L01_004203A8",
+   "func_L01_004207D0": "func_L01_004207D0",
+   "func_L01_00420818": "func_L01_00420818",
+   "func_L01_00420868": "func_L01_00420868",
+   "func_L01_00420978": "func_L01_00420978",
+   "func_L01_00423068": "func_L01_00423068"
+  },
   "src/us/levels/func_L01_00420978.c": {
    "func_0037E1D8": "func_0037E1D8",
    "func_003886E8": "func_003886E8",
@@ -60368,6 +60856,10 @@
    "func_L01_0042E980": "func_L01_0042E980",
    "func_L01_0042EBF0": "func_L01_0042EBF0",
    "func_L01_0042ECC8": "func_L01_0042ECC8"
+  },
+  "src/us/levels/func_L01_00433A1C.c": {
+   "func_003A0258": "func_0039B2DC",
+   "func_L01_00433A1C": "func_L01_00433A1C"
   },
   "src/us/levels/func_L01_004410E8.c": {
    "func_003DFF90": "func_003DFF90",
@@ -60523,6 +61015,20 @@
    "func_L01_0044B5C8": "func_L01_0044B5C8",
    "func_L01_0044EB78": "func_L01_0044EB78"
   },
+  "src/us/levels/func_L01_0044ED60.c": {
+   "func_0037E208": "func_0037E208",
+   "func_0037E250": "func_0037E250",
+   "func_0037E2A8": "func_0037E2A8",
+   "func_003888C8": "func_003888C8",
+   "func_00388960": "func_00388960",
+   "func_00388978": "func_00388978",
+   "func_L01_003D31A8": "func_L01_003D31A8",
+   "func_L01_003F5830": "func_L01_003F5830",
+   "func_L01_004367A0": "func_L01_004367A0",
+   "func_L01_00438468": "func_L01_00438468",
+   "func_L01_0044ED60": "func_L01_0044ED60",
+   "func_L01_00451FE0": "func_L01_00451FE0"
+  },
   "src/us/levels/func_L01_0044F5E8.c": {
    "func_0037E1D8": "func_0037E1D8",
    "func_0037E208": "func_0037E208",
@@ -60540,6 +61046,25 @@
    "func_L01_00452860": "func_L01_00452860",
    "func_L01_00460318": "func_L01_00460318",
    "func_L01_004C41E8": "func_L01_004C41E8"
+  },
+  "src/us/levels/func_L01_0044FCD0.c": {
+   "func_00388398": "func_00388398",
+   "func_003883C8": "func_003883C8",
+   "func_003886E8": "func_003886E8",
+   "func_003BF4F8": "func_003BF4F8",
+   "func_003C0188": "func_003C0188",
+   "func_L01_00441FB8": "func_L01_00441FB8",
+   "func_L01_00444358": "func_L01_00444358",
+   "func_L01_004443B0": "func_L01_004443B0",
+   "func_L01_004479A8": "func_L01_004479A8",
+   "func_L01_0044DDC8": "func_L01_0044DDC8",
+   "func_L01_0044DE78": "func_L01_0044DE78",
+   "func_L01_0044FB80": "func_L01_0044FB80",
+   "func_L01_0044FC50": "func_L01_0044FC50",
+   "func_L01_0044FCD0": "func_L01_0044FCD0",
+   "func_L01_00451078": "func_L01_00451078",
+   "func_L01_00452B20": "func_L01_00452B20",
+   "func_L01_004568F8": "func_L01_004568F8"
   },
   "src/us/levels/func_L01_00451430.c": {
    "func_003886E8": "func_003886E8",
@@ -62401,6 +62926,20 @@
    "func_L01_004C11E8": "func_L01_004C11E8",
    "func_L01_004DE348": "func_L01_004DE348"
   },
+  "src/us/levels/func_L01_004BB1B8.c": {
+   "func_0037DF98": "func_0037DF98",
+   "func_003894A0": "func_003894A0",
+   "func_00389920": "func_00389920",
+   "func_00389FB8": "func_00389FB8",
+   "func_00392108": "func_00392108",
+   "func_003925F0": "func_003925F0",
+   "func_003A3FB0": "func_003A3FB0",
+   "func_L01_00410190": "func_L01_00410190",
+   "func_L01_00413408": "func_L01_00413408",
+   "func_L01_0046FB40": "func_L01_0046FB40",
+   "func_L01_004BB1B8": "func_L01_004BB1B8",
+   "func_L01_004E1638": "func_L01_004E1638"
+  },
   "src/us/levels/func_L01_004BDC90.c": {
    "func_0037DF98": "func_0037DF98",
    "func_003B46F0": "func_003B46F0",
@@ -63989,6 +64528,29 @@
    "func_L01_0050F410": "func_L01_0050F410",
    "func_L01_0050FF18": "func_L01_0050FF18",
    "func_L01_005133E8": "func_L01_005133E8"
+  },
+  "src/us/levels/func_L01_0050F920.c": {
+   "func_L01_00317FB8": "func_L01_00317FB8",
+   "func_L01_00390208": "func_L01_00390208",
+   "func_L01_003CF438": "func_L01_003CF438",
+   "func_L01_0040BA90": "func_L01_0040BA90",
+   "func_L01_00416640": "func_L01_00416640",
+   "func_L01_004166F8": "func_L01_004166F8",
+   "func_L01_00416CC8": "func_L01_00416CC8",
+   "func_L01_00417EA0": "func_L01_00417EA0",
+   "func_L01_00419718": "func_L01_00419718",
+   "func_L01_00440848": "func_L01_00440848",
+   "func_L01_00440B30": "func_L01_00440B30",
+   "func_L01_0044ECE0": "func_L01_0044ECE0",
+   "func_L01_00468DC0": "func_L01_00468DC0",
+   "func_L01_00477B38": "func_L01_00477B38",
+   "func_L01_00477C20": "func_L01_00477C20",
+   "func_L01_004A7368": "func_L01_004A7368",
+   "func_L01_004C5910": "func_L01_004C5910",
+   "func_L01_0050F828": "func_L01_0050F828",
+   "func_L01_0050F920": "func_L01_0050F920",
+   "func_L01_0050FF18": "func_L01_0050FF18",
+   "func_L01_005138F8": "func_L01_005138F8"
   },
   "src/us/levels/func_L01_00510000.c": {
    "func_003886E8": "func_003886E8",
@@ -73766,6 +74328,41 @@
    "func_L08_004DF298": "func_L08_004DF298",
    "func_L18_002C4000": "func_L18_002C4000"
   },
+  "src/us/levels/func_L09_00316408.c": {
+   "func_0037E0F0": "func_0037E0F0",
+   "func_00388398": "func_00388398",
+   "func_00388BD0": "func_00388BD0",
+   "func_00399F90": "func_00399F90",
+   "func_003C1130": "func_003C1130",
+   "func_L01_003EAB30": "func_L01_003EAB30",
+   "func_L01_003EAB60": "func_L01_003EAB60",
+   "func_L01_0040C018": "func_L01_0040C018",
+   "func_L01_00417F60": "func_L01_00417F60",
+   "func_L01_004282C0": "func_L01_004282C0",
+   "func_L01_00438430": "func_L01_00438430",
+   "func_L01_00438488": "func_L01_00438488",
+   "func_L01_00441FB8": "func_L01_00441FB8",
+   "func_L01_00441FF8": "func_L01_00441FF8",
+   "func_L01_00442050": "func_L01_00442050",
+   "func_L01_00452EC8": "func_L01_00452EC8",
+   "func_L01_00452F40": "func_L01_00452F40",
+   "func_L01_00453210": "func_L01_00453210",
+   "func_L01_0045BE58": "func_L01_0045BE58",
+   "func_L01_0049FDB0": "func_L01_0049FDB0",
+   "func_L01_004A73F8": "func_L01_004A73F8",
+   "func_L01_004AD4A0": "func_L01_004AD4A0",
+   "func_L01_004B6C68": "func_L01_004B6C68",
+   "func_L01_004F12C0": "func_L01_004F12C0",
+   "func_L01_0050FF18": "func_L01_0050FF18",
+   "func_L03_003B0340": "func_L03_003B0340",
+   "func_L09_00316408": "func_L09_00316408",
+   "func_L09_00316710": "func_L09_00316710",
+   "func_L09_003172A8": "func_L09_003172A8",
+   "func_L09_00317478": "func_L09_00317478",
+   "func_L09_00317498": "func_L09_00317498",
+   "func_L09_004C2A38": "func_L09_004C2A38",
+   "func_L20_003372C8": "func_L20_003372C8"
+  },
   "src/us/levels/func_L09_003179E0.c": {
    "func_00384EC0": "func_00384EC0",
    "func_00388758": "func_00388758",
@@ -74061,6 +74658,28 @@
    "func_L01_004A6DF8": "func_L01_004A6DF8",
    "func_L09_003C4550": "func_L09_003C4550"
   },
+  "src/us/levels/func_L09_003C4A30.c": {
+   "func_00382348": "func_0037E0B8",
+   "func_00382498": "func_0037E208",
+   "func_003824E0": "func_0037E250",
+   "func_0038CB00": "func_003883C8",
+   "func_0038CEA8": "func_00388770",
+   "func_0038CF68": "func_00388830",
+   "func_0038D098": "func_00388960",
+   "func_0038D160": "func_00388A28",
+   "func_0038D750": "func_00389018",
+   "func_0038DAB8": "func_00389380",
+   "func_0038DB00": "func_003893C8",
+   "func_003A52A0": "func_0039FE80",
+   "func_003C2F58": "func_003BDA38",
+   "func_L01_0040E570": "func_L01_0040E570",
+   "func_L01_0041A4F0": "func_L01_0041A4F0",
+   "func_L01_00448728": "func_L01_00448728",
+   "func_L01_004E9980": "func_L01_004E9980",
+   "func_L09_003C4A30": "func_L09_003C4A30",
+   "func_L09_003C6388": "func_L09_003C6388",
+   "func_L09_003DDD48": "func_L09_003DDD48"
+  },
   "src/us/levels/func_L09_003C4F18.c": {
    "func_L09_003C4F18": "func_L09_003C4F18",
    "func_L09_00409960": "func_L09_00409960"
@@ -74170,6 +74789,36 @@
    "func_L01_00443D00": "func_L01_00443D00",
    "func_L09_003C6D40": "func_L09_003C6D40",
    "func_L09_003C8740": "func_L09_003C8740"
+  },
+  "src/us/levels/func_L09_003C78E0.c": {
+   "func_00382760": "func_0037E4B8",
+   "func_0038CB00": "func_003883C8",
+   "func_0038CE20": "func_003886E8",
+   "func_0038CE90": "func_00388758",
+   "func_0038D098": "func_00388960",
+   "func_0038D0B0": "func_00388978",
+   "func_0038D160": "func_00388A28",
+   "func_0038D5B0": "func_00388E78",
+   "func_0038DAB8": "func_00389380",
+   "func_0038DB00": "func_003893C8",
+   "func_0038DBA0": "func_00389468",
+   "func_003C4088": "func_003BEB48",
+   "func_003C4138": "func_003BEBF8",
+   "func_003C4B50": "func_003BF5E0",
+   "func_003C7C38": "func_003C26C8",
+   "func_003D4D00": "func_003CF790",
+   "func_L01_0040C018": "func_L01_0040C018",
+   "func_L01_0040C188": "func_L01_0040C188",
+   "func_L01_0040C1F8": "func_L01_0040C1F8",
+   "func_L01_00442070": "func_L01_00442070",
+   "func_L01_00443938": "func_L01_00443938",
+   "func_L01_00445168": "func_L01_00445168",
+   "func_L01_004455F0": "func_L01_004455F0",
+   "func_L09_003C6758": "func_L09_003C6758",
+   "func_L09_003C6D40": "func_L09_003C6D40",
+   "func_L09_003C78E0": "func_L09_003C78E0",
+   "func_L09_003C92E0": "func_L09_003C92E0",
+   "func_L39_0052EE60": "func_L39_0052EE60"
   },
   "src/us/levels/func_L09_003C8D50.c": {
    "func_00389018": "func_00389018",
@@ -81635,6 +82284,50 @@
    "func_L23_003B80A8": "func_L23_003B80A8",
    "func_L23_003B94C8": "func_L23_003B94C8"
   },
+  "src/us/levels/func_L23_003B8170.c": {
+   "func_0013D3E0": "func_0013D3E0",
+   "func_0037E1D8": "func_0037E1D8",
+   "func_0037E208": "func_0037E208",
+   "func_0037E250": "func_0037E250",
+   "func_00388830": "func_00388830",
+   "func_003888C8": "func_003888C8",
+   "func_003894A0": "func_003894A0",
+   "func_0039FB08": "func_0039FB08",
+   "func_0039FBD8": "func_0039FBD8",
+   "func_0039FE80": "func_0039FE80",
+   "func_L01_00440918": "func_L01_00440918",
+   "func_L01_00441FB8": "func_L01_00441FB8",
+   "func_L01_00444358": "func_L01_00444358",
+   "func_L01_0044C1D0": "func_L01_0044C1D0",
+   "func_L01_00452EC8": "func_L01_00452EC8",
+   "func_L01_0045FEC8": "func_L01_0045FEC8",
+   "func_L23_003B8170": "func_L23_003B8170",
+   "func_L23_003B8970": "func_L23_003B8970",
+   "func_L23_003B9B88": "func_L23_003B9B88",
+   "func_L23_0044FD88": "func_L23_0044FD88"
+  },
+  "src/us/levels/func_L23_003B8BF8.c": {
+   "func_0013D3E0": "func_0013D3E0",
+   "func_0037E1D8": "func_0037E1D8",
+   "func_0037E208": "func_0037E208",
+   "func_0037E250": "func_0037E250",
+   "func_00388830": "func_00388830",
+   "func_003888C8": "func_003888C8",
+   "func_003894A0": "func_003894A0",
+   "func_0039FB08": "func_0039FB08",
+   "func_0039FBD8": "func_0039FBD8",
+   "func_0039FE80": "func_0039FE80",
+   "func_L01_00440918": "func_L01_00440918",
+   "func_L01_00441FB8": "func_L01_00441FB8",
+   "func_L01_00444358": "func_L01_00444358",
+   "func_L01_0044C1D0": "func_L01_0044C1D0",
+   "func_L01_00452EC8": "func_L01_00452EC8",
+   "func_L01_0045FEC8": "func_L01_0045FEC8",
+   "func_L23_003B8BF8": "func_L23_003B8BF8",
+   "func_L23_003B93F0": "func_L23_003B93F0",
+   "func_L23_003BA670": "func_L23_003BA670",
+   "func_L23_0044FD88": "func_L23_0044FD88"
+  },
   "src/us/levels/func_L23_003B9678.c": {
    "func_003886E8": "func_003886E8",
    "func_003888C8": "func_003888C8",
@@ -84280,6 +84973,15 @@
    "func_L30_003B3358": "func_L30_003B3358",
    "func_L30_004400E0": "func_L30_004400E0"
   },
+  "src/us/levels/func_L30_003B1CD0.c": {
+   "func_0037E208": "func_0037E208",
+   "func_0037E2F0": "func_0037E2F0",
+   "func_00388770": "func_00388770",
+   "func_00388830": "func_00388830",
+   "func_L01_0046D570": "func_L01_0046D570",
+   "func_L30_003B1CD0": "func_L30_003B1CD0",
+   "func_L30_003B3A30": "func_L30_003B3A30"
+  },
   "src/us/levels/func_L30_003B1E58.c": {
    "func_0037E1D8": "func_0037E1D8",
    "func_0037E208": "func_0037E208",
@@ -85164,6 +85866,7 @@
    "func_L30_0034B9C8": "func_L30_0034B9C8",
    "func_L30_0034BD48": "func_L30_0034BD48",
    "func_L32_003BCCF8": "func_L32_003BCCF8",
+   "func_L32_003BE098": "func_L32_003BE098",
    "func_L32_003BE960": "func_L32_003BE960"
   },
   "src/us/levels/func_L32_0046ED20.c": {
@@ -86179,6 +86882,46 @@
    "func_L39_005B2510": "func_L39_005B2510",
    "func_L39_005B69C0": "func_L39_005B69C0",
    "func_L39_005C3D70": "func_L39_005C3D70"
+  },
+  "src/us/levels/func_L39_00520C08.c": {
+   "func_0037E0B8": "func_0037E0B8",
+   "func_00388550": "func_00388550",
+   "func_003886E8": "func_003886E8",
+   "func_00388730": "func_00388730",
+   "func_00388758": "func_00388758",
+   "func_00388770": "func_00388770",
+   "func_003887C8": "func_003887C8",
+   "func_00388830": "func_00388830",
+   "func_003888C8": "func_003888C8",
+   "func_003894A0": "func_003894A0",
+   "func_003BE4F0": "func_003BE4F0",
+   "func_003CE740": "func_003CE740",
+   "func_L01_003F0080": "func_L01_003F0080",
+   "func_L01_003F0118": "func_L01_003F0118",
+   "func_L01_003F0338": "func_L01_003F0338",
+   "func_L01_003F4D78": "func_L01_003F4D78",
+   "func_L01_004026A0": "func_L01_004026A0",
+   "func_L01_00441E00": "func_L01_00441E00",
+   "func_L39_0051FF78": "func_L39_0051FF78",
+   "func_L39_005201C8": "func_L39_005201C8",
+   "func_L39_00520C08": "func_L39_00520C08",
+   "func_L39_005210A0": "func_L39_005210A0",
+   "func_L39_00521728": "func_L39_00521728",
+   "func_L39_00521B48": "func_L39_00521B48",
+   "func_L39_00533110": "func_L39_00533110",
+   "func_L39_005BA378": "func_L39_005BA378",
+   "func_L39_005F0CE0": "func_L39_005F0CE0",
+   "func_L39_005FD580": "func_L39_005FD580",
+   "func_L39_00619D58": "func_L39_00619D58",
+   "func_L39_0061AA60": "func_L39_0061AA60",
+   "func_L39_0061B008": "func_L39_0061B008",
+   "func_L39_0061F5C0": "func_L39_0061F5C0",
+   "func_L39_0061FAE8": "func_L39_0061FAE8",
+   "func_L39_00637548": "func_L39_00637548",
+   "func_L39_00644AA0": "func_L39_00644AA0",
+   "func_L39_00646268": "func_L39_00646268",
+   "func_L39_00670988": "func_L39_00670988",
+   "func_L39_00670B50": "func_L39_00670B50"
   },
   "src/us/levels/func_L39_00521728.c": {
    "func_003886E8": "func_003886E8",
@@ -87545,6 +88288,58 @@
    "func_L39_0061B038": "func_L39_0061B038",
    "func_L39_00646268": "func_L39_00646268"
   },
+  "src/us/levels/func_L39_0054ABA0.c": {
+   "func_0014AA48": "func_0014AA48",
+   "func_0014AD08": "func_0014AD08",
+   "func_0037E0B8": "func_0037E0B8",
+   "func_003883C8": "func_003883C8",
+   "func_003886E8": "func_003886E8",
+   "func_00388730": "func_00388730",
+   "func_00388758": "func_00388758",
+   "func_00388770": "func_00388770",
+   "func_003887C8": "func_003887C8",
+   "func_00388800": "func_00388800",
+   "func_00388830": "func_00388830",
+   "func_00388960": "func_00388960",
+   "func_00388978": "func_00388978",
+   "func_00388990": "func_00388990",
+   "func_00389118": "func_00389118",
+   "func_003BCFB0": "func_003BCFB0",
+   "func_003BD360": "func_003BD360",
+   "func_003BE7F0": "func_003BE7F0",
+   "func_003C26C8": "func_003C26C8",
+   "func_003CE740": "func_003CE740",
+   "func_L01_00348FF0": "func_L01_00348FF0",
+   "func_L01_0036A790": "func_L01_0036A790",
+   "func_L01_003988D0": "func_L01_003988D0",
+   "func_L01_00398940": "func_L01_00398940",
+   "func_L01_004026A0": "func_L01_004026A0",
+   "func_L01_00443840": "func_L01_00443840",
+   "func_L01_00448BD8": "func_L01_00448BD8",
+   "func_L01_00448C50": "func_L01_00448C50",
+   "func_L01_004C4AB8": "func_L01_004C4AB8",
+   "func_L01_004E61E8": "func_L01_004E61E8",
+   "func_L05_00329BB8": "func_L05_00329BB8",
+   "func_L19_003AFE00": "func_L19_003AFE00",
+   "func_L39_0054A2A0": "func_L39_0054A2A0",
+   "func_L39_0054ABA0": "func_L39_0054ABA0",
+   "func_L39_0054B4B8": "func_L39_0054B4B8",
+   "func_L39_0054B998": "func_L39_0054B998",
+   "func_L39_0054BAE8": "func_L39_0054BAE8",
+   "func_L39_0054BED0": "func_L39_0054BED0",
+   "func_L39_005B2510": "func_L39_005B2510",
+   "func_L39_005B2568": "func_L39_005B2568",
+   "func_L39_005B25C8": "func_L39_005B25C8",
+   "func_L39_005BA378": "func_L39_005BA378",
+   "func_L39_005BC958": "func_L39_005BC958",
+   "func_L39_005F0CE0": "func_L39_005F0CE0",
+   "func_L39_005FCD98": "func_L39_005FCD98",
+   "func_L39_005FD3D8": "func_L39_005FD3D8",
+   "func_L39_005FD658": "func_L39_005FD658",
+   "func_L39_005FD6D8": "func_L39_005FD6D8",
+   "func_L39_0061B038": "func_L39_0061B038",
+   "func_L39_00646268": "func_L39_00646268"
+  },
   "src/us/levels/func_L39_0054BAE8.c": {
    "func_003886E8": "func_003886E8",
    "func_00388830": "func_00388830",
@@ -87945,6 +88740,36 @@
   },
   "src/us/levels/func_L39_00558C38.c": {
    "func_L39_00558C38": "func_L39_00558C38"
+  },
+  "src/us/levels/func_L39_00558FC0.c": {
+   "func_00388800": "func_00388800",
+   "func_00388830": "func_00388830",
+   "func_00388960": "func_00388960",
+   "func_00388978": "func_00388978",
+   "func_00388A28": "func_00388A28",
+   "func_00389380": "func_00389380",
+   "func_L01_0033AC78": "func_L01_0033AC78",
+   "func_L01_00348A98": "func_L01_00348A98",
+   "func_L01_0036B670": "func_L01_0036B670",
+   "func_L01_0038BB10": "func_L01_0038BB10",
+   "func_L39_005576A0": "func_L39_005576A0",
+   "func_L39_00557F78": "func_L39_00557F78",
+   "func_L39_00557FE0": "func_L39_00557FE0",
+   "func_L39_00558228": "func_L39_00558228",
+   "func_L39_00558308": "func_L39_00558308",
+   "func_L39_00558340": "func_L39_00558340",
+   "func_L39_005583F0": "func_L39_005583F0",
+   "func_L39_005585A0": "func_L39_005585A0",
+   "func_L39_00558750": "func_L39_00558750",
+   "func_L39_005587F0": "func_L39_005587F0",
+   "func_L39_00558980": "func_L39_00558980",
+   "func_L39_00558C38": "func_L39_00558C38",
+   "func_L39_00558CC8": "func_L39_00558CC8",
+   "func_L39_00558F08": "func_L39_00558F08",
+   "func_L39_00558FC0": "func_L39_00558FC0",
+   "func_L39_00559A38": "func_L39_00559A38",
+   "func_L39_005B2510": "func_L39_005B2510",
+   "func_L39_00669B68": "func_L39_00669B68"
   },
   "src/us/levels/func_L39_0055A300.c": {
    "func_003BD490": "func_003BD490",
@@ -89020,6 +89845,63 @@
    "func_L01_0044EB38": "func_L01_0044EB38",
    "func_L39_0059CC68": "func_L39_0059CC68",
    "func_L39_0059E8D0": "func_L39_0059E8D0"
+  },
+  "src/us/levels/func_L39_0059F650.c": {
+   "func_001264E0": "func_001264E0",
+   "func_003821E8": "func_003821E8",
+   "func_00383848": "func_00383848",
+   "func_00388440": "func_00388440",
+   "func_00388468": "func_00388468",
+   "func_00388550": "func_00388550",
+   "func_003885F0": "func_003885F0",
+   "func_00388718": "func_00388718",
+   "func_00388770": "func_00388770",
+   "func_003888C8": "func_003888C8",
+   "func_0038DA28": "func_0038DA28",
+   "func_0039B760": "func_0039B760",
+   "func_0039D668": "func_0039D668",
+   "func_003A3A40": "func_003A3A40",
+   "func_003BD0D8": "func_003BD0D8",
+   "func_003BD428": "func_003BD428",
+   "func_003BD868": "func_003BD868",
+   "func_003BE7F0": "func_003BE7F0",
+   "func_003C1A40": "func_003C1A40",
+   "func_003C26C8": "func_003C26C8",
+   "func_003CAC10": "func_003CAC10",
+   "func_003DB5C0": "func_003DB5C0",
+   "func_L01_003F32F0": "func_L01_003F32F0",
+   "func_L01_00410098": "func_L01_00410098",
+   "func_L01_004541F0": "func_L01_004541F0",
+   "func_L01_0045D318": "func_L01_0045D318",
+   "func_L01_004A7680": "func_L01_004A7680",
+   "func_L39_0057A218": "func_L39_0057A218",
+   "func_L39_0057A668": "func_L39_0057A668",
+   "func_L39_0059F650": "func_L39_0059F650",
+   "func_L39_005A12B8": "func_L39_005A12B8",
+   "func_L39_005B8140": "func_L39_005B8140",
+   "func_L39_005FCE48": "func_L39_005FCE48"
+  },
+  "src/us/levels/func_L39_005A2628.c": {
+   "func_001264E0": "func_001264E0",
+   "func_L01_003EC6F8": "func_L01_003EC6F8",
+   "func_L01_003EDD80": "func_L01_003EDD80",
+   "func_L01_003EE638": "func_L01_003EE638",
+   "func_L01_003EFF58": "func_L01_003EFF58",
+   "func_L01_00422470": "func_L01_00422470",
+   "func_L01_004250B0": "func_L01_004250B0",
+   "func_L01_00425170": "func_L01_00425170",
+   "func_L01_00428088": "func_L01_00428088",
+   "func_L01_004281A8": "func_L01_004281A8",
+   "func_L01_004AF780": "func_L01_004AF780",
+   "func_L39_0057BD18": "func_L39_0057BD18",
+   "func_L39_0059D990": "func_L39_0059D990",
+   "func_L39_0059E018": "func_L39_0059E018",
+   "func_L39_0059E7D8": "func_L39_0059E7D8",
+   "func_L39_0059EBB0": "func_L39_0059EBB0",
+   "func_L39_0059F148": "func_L39_0059F148",
+   "func_L39_0059F650": "func_L39_0059F650",
+   "func_L39_005A2628": "func_L39_005A2628",
+   "func_L39_005A4290": "func_L39_005A4290"
   },
   "src/us/levels/func_L39_005A33A0.c": {
    "func_L39_005A33A0": "func_L39_005A33A0",
@@ -90252,6 +91134,24 @@
    "func_L39_005FE930": "func_L39_005FE930",
    "func_L39_005FF9E0": "func_L39_005FF9E0",
    "func_L39_00601DE0": "func_L39_00601DE0"
+  },
+  "src/us/levels/func_L39_006037F8.c": {
+   "func_003A5958": "func_003A5958",
+   "func_003A5F88": "func_003A5F88",
+   "func_003A63E0": "func_003A63E0",
+   "func_003A6638": "func_003A6638",
+   "func_003A6640": "func_003A6640",
+   "func_003A7FE8": "func_003A7FE8",
+   "func_L01_004CB6E0": "func_L01_004CB6E0",
+   "func_L01_004CB7D8": "func_L01_004CB7D8",
+   "func_L01_004CD1D0": "func_L01_004CD1D0",
+   "func_L01_004CE910": "func_L01_004CE910",
+   "func_L39_005FE930": "func_L39_005FE930",
+   "func_L39_005FFAA8": "func_L39_005FFAA8",
+   "func_L39_006037F8": "func_L39_006037F8",
+   "func_L39_00605EF8": "func_L39_00605EF8",
+   "func_L39_006197C0": "func_L39_006197C0",
+   "func_L39_00646268": "func_L39_00646268"
   },
   "src/us/levels/func_L39_006058F8.c": {
    "func_00125F90": "func_00125F90",
@@ -92678,6 +93578,37 @@
    "func_L39_00688C28": "func_L39_00688C28",
    "func_L39_0068B828": "func_L39_0068B828"
   },
+  "src/us/levels/func_L39_00688ED8.c": {
+   "func_001206F4": "func_001206F4",
+   "func_001375B0": "func_001375B0",
+   "func_001986B8": "func_001986B8",
+   "func_00381FF0": "func_0037DF98",
+   "func_L01_0048A0B8": "func_L01_0048A0B8",
+   "func_L39_0067C078": "func_L39_0067C078",
+   "func_L39_0067C0B0": "func_L39_0067C0B0",
+   "func_L39_006847C8": "func_L39_006847C8",
+   "func_L39_00684C90": "func_L39_00684C90",
+   "func_L39_00684D80": "func_L39_00684D80",
+   "func_L39_00685798": "func_L39_00685798",
+   "func_L39_00686F20": "func_L39_00686F20",
+   "func_L39_00688CB0": "func_L39_00688CB0",
+   "func_L39_00688ED8": "func_L39_00688ED8",
+   "func_L39_00689760": "func_L39_00689760",
+   "func_L39_006899D8": "func_L39_006899D8",
+   "func_L39_00689A88": "func_L39_00689A88",
+   "func_L39_00689E60": "func_L39_00689E60",
+   "func_L39_0068A228": "func_L39_0068A228",
+   "func_L39_0068A4F8": "func_L39_0068A4F8",
+   "func_L39_0068B478": "func_L39_0068B478",
+   "func_L39_0068BAD8": "func_L39_0068BAD8",
+   "func_L39_006D46A0": "func_L39_006D46A0",
+   "func_L39_006D46C0": "func_L39_006D46C0",
+   "func_L39_006D4888": "func_L39_006D4888",
+   "func_L39_006D62D8": "func_L39_006D62D8",
+   "func_L39_006D7138": "func_L39_006D7138",
+   "func_L39_006DC4B8": "func_L39_006DC4B8",
+   "func_L39_006DC5B8": "func_L39_006DC5B8"
+  },
   "src/us/levels/func_L39_00689760.c": {
    "func_001206F4": "func_001206F4",
    "func_001375B0": "func_001375B0",
@@ -93105,6 +94036,12 @@
    "func_L39_006BA8F0": "func_L39_006BA8F0",
    "func_L39_006D1928": "func_L39_006D1928",
    "func_L39_006D7B28": "func_L39_006D7B28"
+  },
+  "src/us/levels/func_L39_006A5108.c": {
+   "func_L39_00687900": "func_L39_00687900",
+   "func_L39_00687B28": "func_L39_00687B28",
+   "func_L39_006A5108": "func_L39_006A5108",
+   "func_L39_006A79C0": "func_L39_006A79C0"
   },
   "src/us/levels/func_L39_006A5820.c": {
    "func_00381FF0": "func_0037DF98",
@@ -94767,6 +95704,20 @@
    "func_L39_006D8DF0": "func_L39_006D8DF0",
    "func_L39_006D9388": "func_L39_006D9388",
    "func_L39_006DB948": "func_L39_006DB948"
+  },
+  "src/us/levels/func_L39_006D9878.c": {
+   "func_0011FFA8": "func_0011FFA8",
+   "func_001200E0": "func_001200E0",
+   "func_0012DCB0": "func_0012DCB0",
+   "func_00130760": "func_00130760",
+   "func_00195500": "func_00195500",
+   "func_L39_006D78A0": "func_L39_006D78A0",
+   "func_L39_006D7B28": "func_L39_006D7B28",
+   "func_L39_006D8470": "func_L39_006D8470",
+   "func_L39_006D9680": "func_L39_006D9680",
+   "func_L39_006D96B0": "func_L39_006D96B0",
+   "func_L39_006D9878": "func_L39_006D9878",
+   "func_L39_006DC3D0": "func_L39_006DC3D0"
   },
   "src/us/levels/func_L39_006D9C68.c": {
    "func_0011D534": "func_0011D534",
@@ -96963,11 +97914,6 @@
    "func_0038CF38": "func_00388800",
    "func_003C3EC8": "func_003BE988"
   },
-  "nonmatching/frontbin/func_003EE760.c": {
-   "func_003ED988": "func_003E8420",
-   "func_003EE760": "func_003E91F8",
-   "func_003EFF18": "func_003EA9B0"
-  },
   "nonmatching/frontbin/func_003F08E0.c": {
    "func_003E6C08": "func_003E16B8",
    "func_003E6CC0": "func_003E1770",
@@ -97216,6 +98162,7 @@
   "func_L01_00303E30",
   "func_L01_003041A0",
   "func_L01_00304AA0",
+  "func_L01_00304C48",
   "func_L01_003068B8",
   "func_L01_003071C8",
   "func_L01_00307858",
@@ -97339,6 +98286,7 @@
   "func_L01_00341910",
   "func_L01_00343658",
   "func_L01_00343928",
+  "func_L01_00343BD8",
   "func_L01_00344A88",
   "func_L01_00344D68",
   "func_L01_00345C08",
@@ -97493,6 +98441,7 @@
   "func_L01_00397A28",
   "func_L01_00397E98",
   "func_L01_00399B18",
+  "func_L01_00399E80",
   "func_L01_0039A320",
   "func_L01_0039A860",
   "func_L01_0039AB60",
@@ -97720,6 +98669,7 @@
   "func_L01_0044E1B8",
   "func_L01_0044FC48",
   "func_L01_00451DF8",
+  "func_L01_00451FE0",
   "func_L01_00452860",
   "func_L01_00452FB0",
   "func_L01_00454728",
@@ -97865,6 +98815,7 @@
   "func_L01_004BC0F8",
   "func_L01_004BD618",
   "func_L01_004BDF78",
+  "func_L01_004BED50",
   "func_L01_004C1838",
   "func_L01_004C1D38",
   "func_L01_004C1EA0",
@@ -97981,6 +98932,7 @@
   "func_L01_005129A8",
   "func_L01_00512E68",
   "func_L01_005133E8",
+  "func_L01_005138F8",
   "func_L01_00513FD8",
   "func_L02_002FEF08",
   "func_L02_003067B8",
@@ -98686,6 +99638,7 @@
   "func_L08_004DD0C0",
   "func_L08_004E1388",
   "func_L08_004E36C0",
+  "func_L09_00316710",
   "func_L09_00317D00",
   "func_L09_00350968",
   "func_L09_003B8580",
@@ -98708,6 +99661,7 @@
   "func_L09_003BFC90",
   "func_L09_003BFFC0",
   "func_L09_003C5E78",
+  "func_L09_003C6388",
   "func_L09_003C6890",
   "func_L09_003C6C38",
   "func_L09_003C6D50",
@@ -98717,6 +99671,7 @@
   "func_L09_003C7DF8",
   "func_L09_003C8158",
   "func_L09_003C8740",
+  "func_L09_003C92E0",
   "func_L09_003CA7E8",
   "func_L09_003CA998",
   "func_L09_003CB7B0",
@@ -99497,10 +100452,6 @@
   "func_L36_00470E10",
   "func_L36_00471F18",
   "func_L39_004B3230",
-  "func_L39_004B5BE8",
-  "func_L39_004B6108",
-  "func_L39_004B6808",
-  "func_L39_004B8A30",
   "func_L39_004BA760",
   "func_L39_004D6488",
   "func_L39_004F0A78",
@@ -99521,6 +100472,7 @@
   "func_L39_0051F740",
   "func_L39_0051FD90",
   "func_L39_00520870",
+  "func_L39_005210A0",
   "func_L39_00521BC0",
   "func_L39_00522328",
   "func_L39_00522EE8",
@@ -99604,6 +100556,7 @@
   "func_L39_0054AA20",
   "func_L39_0054AB58",
   "func_L39_0054AC10",
+  "func_L39_0054B4B8",
   "func_L39_0054C400",
   "func_L39_0054C7E8",
   "func_L39_0054CA00",
@@ -99632,6 +100585,7 @@
   "func_L39_00557890",
   "func_L39_005587D0",
   "func_L39_005596B0",
+  "func_L39_00559A38",
   "func_L39_0055AD78",
   "func_L39_0055AF88",
   "func_L39_0055B178",
@@ -99872,6 +100826,7 @@
   "func_L39_006030C8",
   "func_L39_00603230",
   "func_L39_006044E0",
+  "func_L39_00605EF8",
   "func_L39_00607FF8",
   "func_L39_006080C0",
   "func_L39_00608158",
@@ -101568,6 +102523,10 @@
    "nonmatching/levels/",
    "src/levels/"
   ],
+  "func_L01_00304C48": [
+   "nonmatching/levels/",
+   "src/levels/"
+  ],
   "func_L01_003068B8": [
    "nonmatching/levels/",
    "src/levels/"
@@ -102057,6 +103016,10 @@
    "src/levels/"
   ],
   "func_L01_00343928": [
+   "nonmatching/levels/",
+   "src/levels/"
+  ],
+  "func_L01_00343BD8": [
    "nonmatching/levels/",
    "src/levels/"
   ],
@@ -102673,6 +103636,10 @@
    "src/levels/"
   ],
   "func_L01_00399B18": [
+   "nonmatching/levels/",
+   "src/levels/"
+  ],
+  "func_L01_00399E80": [
    "nonmatching/levels/",
    "src/levels/"
   ],
@@ -103584,6 +104551,10 @@
    "nonmatching/levels/",
    "src/levels/"
   ],
+  "func_L01_00451FE0": [
+   "nonmatching/levels/",
+   "src/levels/"
+  ],
   "func_L01_00452860": [
    "nonmatching/levels/",
    "src/levels/"
@@ -104164,6 +105135,10 @@
    "nonmatching/levels/",
    "src/levels/"
   ],
+  "func_L01_004BED50": [
+   "nonmatching/levels/",
+   "src/levels/"
+  ],
   "func_L01_004C1838": [
    "nonmatching/levels/",
    "src/levels/"
@@ -104625,6 +105600,10 @@
    "src/levels/"
   ],
   "func_L01_005133E8": [
+   "nonmatching/levels/",
+   "src/levels/"
+  ],
+  "func_L01_005138F8": [
    "nonmatching/levels/",
    "src/levels/"
   ],
@@ -107448,6 +108427,10 @@
    "nonmatching/levels/",
    "src/levels/"
   ],
+  "func_L09_00316710": [
+   "nonmatching/levels/",
+   "src/levels/"
+  ],
   "func_L09_00317D00": [
    "nonmatching/levels/",
    "src/levels/"
@@ -107536,6 +108519,10 @@
    "nonmatching/levels/",
    "src/levels/"
   ],
+  "func_L09_003C6388": [
+   "nonmatching/levels/",
+   "src/levels/"
+  ],
   "func_L09_003C6890": [
    "nonmatching/levels/",
    "src/levels/"
@@ -107569,6 +108556,10 @@
    "src/levels/"
   ],
   "func_L09_003C8740": [
+   "nonmatching/levels/",
+   "src/levels/"
+  ],
+  "func_L09_003C92E0": [
    "nonmatching/levels/",
    "src/levels/"
   ],
@@ -110692,22 +111683,6 @@
    "nonmatching/levels/",
    "src/levels/"
   ],
-  "func_L39_004B5BE8": [
-   "nonmatching/levels/",
-   "src/levels/"
-  ],
-  "func_L39_004B6108": [
-   "nonmatching/levels/",
-   "src/levels/"
-  ],
-  "func_L39_004B6808": [
-   "nonmatching/levels/",
-   "src/levels/"
-  ],
-  "func_L39_004B8A30": [
-   "nonmatching/levels/",
-   "src/levels/"
-  ],
   "func_L39_004BA760": [
    "nonmatching/levels/",
    "src/levels/"
@@ -110785,6 +111760,10 @@
    "src/levels/"
   ],
   "func_L39_00520870": [
+   "nonmatching/levels/",
+   "src/levels/"
+  ],
+  "func_L39_005210A0": [
    "nonmatching/levels/",
    "src/levels/"
   ],
@@ -111120,6 +112099,10 @@
    "nonmatching/levels/",
    "src/levels/"
   ],
+  "func_L39_0054B4B8": [
+   "nonmatching/levels/",
+   "src/levels/"
+  ],
   "func_L39_0054C400": [
    "nonmatching/levels/",
    "src/levels/"
@@ -111229,6 +112212,10 @@
    "src/levels/"
   ],
   "func_L39_005596B0": [
+   "nonmatching/levels/",
+   "src/levels/"
+  ],
+  "func_L39_00559A38": [
    "nonmatching/levels/",
    "src/levels/"
   ],
@@ -112189,6 +113176,10 @@
    "src/levels/"
   ],
   "func_L39_006044E0": [
+   "nonmatching/levels/",
+   "src/levels/"
+  ],
+  "func_L39_00605EF8": [
    "nonmatching/levels/",
    "src/levels/"
   ],
@@ -120191,9 +121182,9 @@
   "func_003ECEC8_003E9470": "0x003E7960",
   "func_003ED360_003E9470": "0x003E7DF8",
   "func_003ED4D8_003E9470": "0x003E7F70",
-  "func_PAL_003ED988_003EF110": "0x003E8420",
-  "func_PAL_003ED988_003EFF18": "0x003E8420",
-  "func_PAL_003ED988_003F0708": "0x003E8420",
+  "func_003ED988_003EF110": "0x003E8420",
+  "func_003ED988_003EFF18": "0x003E8420",
+  "func_003ED988_003F0708": "0x003E8420",
   "func_003F0B70_003F0BE8": "0x003EB5A8",
   "func_003F2388_003AB778": "0x003ECDC0",
   "func_11B868": "0x0011B868",

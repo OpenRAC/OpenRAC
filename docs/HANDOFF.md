@@ -32,7 +32,7 @@ machines; the technical content is what matters.
 | Repository | Branch to work on | What it is |
 |---|---|---|
 | [OpenRAC/OpenRAC](https://github.com/OpenRAC/OpenRAC) | `develop` (PRs in; `master` only by release PR) | Launcher, native PC port of rac1, rac2, rac3, mod SDK; decomps as submodules |
-| [OpenRAC/rac3-decomp](https://github.com/OpenRAC/rac3-decomp) | `master` | Up Your Arsenal decompilation (PAL, NTSC-U) |
+| [OpenRAC/rac3-decomp](https://git.openrac.dev/OpenRAC/rac3-decomp) | `master` | Up Your Arsenal decompilation (PAL, NTSC-U) |
 | [OpenRAC/Server](https://github.com/OpenRAC/Server) | `master` | Multiplayer hub and game servers (Java, Netty, PostgreSQL) |
 | [OpenRAC/openrac-mods](https://github.com/OpenRAC/openrac-mods) | `master` | Mods on the SDK: NG++, the multiplayer mod, randomizers, … |
 
