@@ -363,12 +363,14 @@ setup_pixi() {
     # Twice: a damaged Python goes back first, then it checks the rest.
     local broken env package round
     for round in 1 2; do
-        broken=$(pixi_missing "$envs") || broken=""
+        broken=$(pixi_missing "$dir/$exe") || broken=""
         [ -n "$broken" ] || break
-        echo "pixi packages with missing files, installed again: $(echo "$broken" | cut -d' ' -f2 | tr '\n' ' ')"
-        while read -r env package; do
-            "$dir/$exe" reinstall --locked --quiet -e "$env" "$package" > /dev/null \
-                || { echo "pixi could not install $package again." >&2; exit 1; }
+        # One line per environment: the packages, then pixi's own messages only when it fails.
+        while read -r env packages; do
+            echo "pixi environment $env: files missing, installing again: $packages"
+            # shellcheck disable=SC2086 # one word per package
+            "$dir/$exe" reinstall --locked --quiet -e "$env" $packages > "$log" 2>&1 \
+                || { cat "$log" >&2; echo "pixi could not install $packages again." >&2; exit 1; }
         done <<< "$broken"
     done
     touch "$envs"
@@ -497,11 +499,14 @@ gtk_caches() {
     unlock_cache
 }
 
-# Each package in the pixi environments under ENVS that misses a file it installed, as
-# "ENVIRONMENT PACKAGE" lines; nothing when all are whole.
+# The packages of this checkout's pixi environments that miss a file they installed, one
+# "ENVIRONMENT PACKAGE..." line per environment; nothing when all are whole. Only this checkout's
+# environments: the cache may hold another checkout's, which pixi reinstall here cannot fix.
 pixi_missing() {
     local prefix python
-    for prefix in "$1"/*/envs/*/; do
+    "$1" info --json | sed -n 's/^ *"prefix": "\(.*\)",\{0,1\}$/\1/p' | while IFS= read -r prefix; do
+        prefix=${prefix//\\\\/\\}
+        if command -v cygpath > /dev/null; then prefix=$(cygpath -u "$prefix"); fi
         [ -d "$prefix/conda-meta" ] || continue
         python=$prefix/bin/python3
         [ -x "$python" ] || python=$prefix/python.exe
@@ -510,12 +515,15 @@ pixi_missing() {
         "$python" - "$prefix" << 'EOF'
 import glob, json, os, sys
 prefix = sys.argv[1]
+broken = []
 for meta in sorted(glob.glob(os.path.join(prefix, "conda-meta", "*.json"))):
     with open(meta, encoding="utf-8") as file:
         record = json.load(file)
     files = record.get("files") or [p["_path"] for p in record.get("paths_data", {}).get("paths", [])]
     if any(not os.path.lexists(os.path.join(prefix, f)) for f in files):
-        print(os.path.basename(os.path.normpath(prefix)), record["name"])
+        broken.append(record["name"])
+if broken:
+    print(os.path.basename(os.path.normpath(prefix)), *broken)
 EOF
     done
 }
