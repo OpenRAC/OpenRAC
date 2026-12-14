@@ -215,7 +215,15 @@ mod tests {
         let port = u32::from(listener.local_addr().unwrap().port());
         assert_eq!(reachable("127.0.0.1", port, timeout), Ok(()));
         drop(listener);
-        assert!(reachable("127.0.0.1", port, timeout).is_err());
+        // Another test may take the freed port at once (tests run side by side): one of a few
+        // freed ports must answer nothing.
+        let closed = std::iter::once(port)
+            .chain((0..9).map(|_| {
+                let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+                u32::from(listener.local_addr().unwrap().port())
+            }))
+            .any(|port| reachable("127.0.0.1", port, timeout).is_err());
+        assert!(closed);
         assert!(reachable("not a host", 7770, timeout).unwrap_err().contains("not a host name"));
         assert!(reachable("localhost", 0, timeout).unwrap_err().contains("not a port"));
     }
