@@ -97,7 +97,10 @@ def app_jwt(app_id: str, key: str) -> str:
     """The App's own token (RS256), signed by openssl: the standard library has no RSA."""
     now = int(time.time())
     head = b64(json.dumps({"alg": "RS256", "typ": "JWT"}).encode())
-    body = b64(json.dumps({"iat": now - 60, "exp": now + 540, "iss": app_id}).encode())
+    # GitHub takes the App ID as a number (a string fails "must be an Integer"), or the Client ID.
+    app_id = app_id.strip().strip("'\"").strip()
+    issuer = int(app_id) if app_id.isdigit() else app_id
+    body = b64(json.dumps({"iat": now - 60, "exp": now + 540, "iss": issuer}).encode())
     with tempfile.NamedTemporaryFile("w", suffix=".pem", delete=False) as f:
         f.write(pem_key(key))
         pem = f.name
