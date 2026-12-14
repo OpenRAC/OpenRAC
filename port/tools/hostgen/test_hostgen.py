@@ -118,8 +118,12 @@ class Translate(unittest.TestCase):
                 (tmp / name).write_text(text)
             (tmp / "hostgen.json").write_text(json.dumps(cfg))
             out = tmp / "gen"
-            rc = hostgen.main(["--game", str(tmp / "hostgen.json"), "--source", str(src), "--out", str(out),
-                               "--jobs", "2", "--quiet", *(hostgen_args or [])])
+            # Each fixture represents a fresh hostgen process. An index id used
+            # as a cache key can be reused once the preceding fixture is gone.
+            import asmc
+            with mock.patch.object(asmc.Translator, "_inline_cache", {}):
+                rc = hostgen.main(["--game", str(tmp / "hostgen.json"), "--source", str(src), "--out", str(out),
+                                   "--jobs", "2", "--quiet", *(hostgen_args or [])])
             self.assertEqual(rc, 0)
             report = json.loads((out / "report.json").read_text())
             self.last_report = report
@@ -5324,6 +5328,27 @@ class FromAssembly(unittest.TestCase):
             """)}, symbols={})
         self.assertEqual([int(x) for x in out], [0x4A, 0xC3, 9 << 6, 0xC3 | 0x10 | 0x400])
 
+    def test_a_callback_named_only_in_a_host_comment_keeps_its_argument_in_the_disc_interface(self):
+        # As for the Veldin HUD, the code address is called through a table.
+        name = "func_00100000"
+        code = assembler.assemble(name, 0x00100000, "jr $31\naddiu $2, $4, 1\n", None, None)
+        with tempfile.TemporaryDirectory() as tmp:
+            interface = Path(tmp) / "interface.json"
+            result = self.run_program({"a.c": """
+                INCLUDE_ASM("asm", func_00100000);
+                int test_main(void) {
+                    int (*f)(int) = (int (*)(int))0x00100000;
+                    test_print(f(41));
+                    return 0;
+                }
+            """}, config={"asm": {**ASM_CONFIG["asm"], "forward_unprototyped": True}},
+                extra_files={"game/asm/func_00100000.s": code, "host/hud.c": "/* drawn by func_00100000 */\n"},
+                hostgen_args=["--asm-interface-out", str(interface)])
+            self.assertEqual(result, ["42"])
+            sig = json.loads(interface.read_text())["functions"][name]["sig"]
+            self.assertTrue(sig["pr"])
+            self.assertEqual(len(sig["ps"]), 1)
+
     def test_declared_nowhere_gets_its_parameters_from_its_registers(self):
         # Called only through its code address; the C calls it as (int, int).
         out = self.run_asm("""
@@ -5962,6 +5987,18 @@ class StaleExports(unittest.TestCase):
 
 class PartSlots(unittest.TestCase):
     """The program fills its slots by name from the part, through one function (asmext.py)."""
+
+    def test_only_c_references_pin_the_assembly_signature(self):
+        import asmc
+        # Veldin's HUD describes this callback in a comment. Its assembly
+        # reads a0, so the installer must not pin it to an empty declaration.
+        host = ('/* HUD\n * from func_L01_004CCE80 */\n'
+                'log("a // string"); func_00100000(p); // func_00100010\n'
+                'log("func_L01_004CCE80");\n')
+        self.assertFalse(asmc.host_names(host, "func_L01_004CCE80"))
+        self.assertFalse(asmc.host_names(host, "func_00100010"))
+        self.assertTrue(asmc.host_names(host, "func_00100000"))
+        self.assertTrue(asmc.host_names(host + "f = &func_L01_004CCE80;", "func_L01_004CCE80"))
 
     def test_the_wide_table_is_read_from_beside_the_configuration(self):
         # hostgen's load_config and asmdev.py, from a checkout or a kit.

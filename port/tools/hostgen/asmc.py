@@ -2789,8 +2789,19 @@ def translate_shadows(stage: Stage, program: Program, a: dict) -> None:
 
 
 @functools.lru_cache(maxsize=8)
+def _host_code(host_text: str) -> str:
+    """Only C references constrain a translated function's signature.
+
+    A name in a comment or string must not prevent inferring the parameters
+    the assembly reads. The installer uses that signature to forward them.
+    """
+    text = re.sub(r"\\\r?\n", "", host_text)
+    return re.sub(r"""//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'""", " ", text, flags=re.S)
+
+
+@functools.lru_cache(maxsize=8)
 def _host_words(host_text: str) -> frozenset:
-    return frozenset(re.findall(r"\w+", host_text))
+    return frozenset(re.findall(r"\w+", _host_code(host_text)))
 
 
 def host_names(host_text: str, name: str) -> bool:
@@ -2800,7 +2811,7 @@ def host_names(host_text: str, name: str) -> bool:
         return False
     if re.fullmatch(r"\w+", name):
         return name in _host_words(host_text)
-    return re.search(r"\b" + re.escape(name) + r"\b", host_text) is not None
+    return re.search(r"\b" + re.escape(name) + r"\b", _host_code(host_text)) is not None
 
 
 def apply_signatures(program: Program, a: dict, discovered: bool, host_text: str = "") -> None:
