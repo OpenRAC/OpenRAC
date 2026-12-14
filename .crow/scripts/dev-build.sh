@@ -414,6 +414,10 @@ do_installer() {
         unset TAURI_SIGNING_PRIVATE_KEY_RAW
         if [ "$system" != android ]; then
             export TAURI_SIGNING_PRIVATE_KEY=$keydir/updater.key
+            # Tauri is a Windows program there: give it a Windows path.
+            if command -v cygpath > /dev/null; then
+                TAURI_SIGNING_PRIVATE_KEY=$(cygpath -w "$TAURI_SIGNING_PRIVATE_KEY")
+            fi
             create_updater=true
         fi
     fi
@@ -479,15 +483,27 @@ process.stdout.write(JSON.stringify(c));')
             chmod +x "$shim/rustup"
             export PATH="$shim:$PATH"
         fi
-        env -u SIGN ${CONDA_PREFIX:+LD_LIBRARY_PATH="$CONDA_PREFIX/lib"} \
+        # The shell's own unset, not env -u: on Windows `env` is pixi's git's (a second MSYS), the
+        # likely place where TAURI_SIGNING_PRIVATE_KEY got lost before Tauri.
+        (
+            unset SIGN
+            [ -z "${CONDA_PREFIX:-}" ] || export LD_LIBRARY_PATH="$CONDA_PREFIX/lib"
+            if [ "$create_updater" = true ] && [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+                echo "the update key went missing before Tauri" >&2
+                exit 1
+            fi
             yarn tauri "${tauri_args[@]}" --config "$config" --verbose
+        )
         # A desktop build of a branch is announced as X.Y.Z-dev.<number>, and the updater refuses an
         # update whose signature names another version: sign each archive again for that one.
         if [ "$create_updater" = true ] && [ -z "$stable" ]; then
             find target -path '*/bundle/*' -name '*.sig' -print0 | while IFS= read -r -d '' sig; do
                 rm "$sig"
-                env -u TAURI_SIGNING_PRIVATE_KEY yarn tauri signer sign -f "$keydir/updater.key" \
-                    -p "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" --app-version "$base-dev.$number" "${sig%.sig}"
+                (
+                    unset TAURI_SIGNING_PRIVATE_KEY
+                    yarn tauri signer sign -f "$keydir/updater.key" \
+                        -p "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" --app-version "$base-dev.$number" "${sig%.sig}"
+                )
             done
         fi
     )
