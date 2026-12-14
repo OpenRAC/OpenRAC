@@ -4597,6 +4597,8 @@ export async function mockCall(
     case "update_check":
     case "launcher_update_check":
       return delay(null);
+    case "launcher_python_busy":
+      return delay(false);
     case "update_install":
       return delay(null);
     default:

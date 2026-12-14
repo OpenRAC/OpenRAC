@@ -375,6 +375,14 @@ export async function checkForUpdate(
   return checkGitHubRelease(currentVersion, source, switching);
 }
 
+async function checkBundledPython() {
+  if (await api.launcherPythonBusy()) {
+    throw new Error(
+      "OpenRAC's Python is still in use. Finish or close mod tools such as Import Looks before updating",
+    );
+  }
+}
+
 /**
  * Downloads and installs the update in-place, then restarts the application.
  */
@@ -393,14 +401,17 @@ export async function installUpdate(onProgress?: UpdateProgressCallback): Promis
     return;
   }
 
-  if (!activeTauriUpdate) {
+  const update = activeTauriUpdate;
+
+  if (!update) {
     throw new Error("No downloaded update available to install");
   }
 
   let totalBytes = 0;
   let downloadedBytes = 0;
 
-  await activeTauriUpdate.downloadAndInstall((event: DownloadEvent) => {
+  await checkBundledPython();
+  await update.download((event: DownloadEvent) => {
     if (event.event === "Started") {
       totalBytes = event.data.contentLength ?? 0;
       onProgress?.({
@@ -429,6 +440,11 @@ export async function installUpdate(onProgress?: UpdateProgressCallback): Promis
       });
     }
   });
+
+  // A tool can start while the package downloads. Check again before
+  // Tauri exits the launcher and hands the update to the installer.
+  await checkBundledPython();
+  await update.install();
 
   onProgress?.({
     stage: "ready",

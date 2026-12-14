@@ -164,6 +164,15 @@ fn update_check_error(error: tauri_plugin_updater::Error) -> String {
     }
 }
 
+/// Check the copy the installer replaces, even if the game uses a different folder.
+#[tauri::command]
+async fn launcher_python_busy(state: State<'_, AppState>) -> Result<bool, String> {
+    let Some(root) = state.bundled.clone() else { return Ok(false) };
+    tauri::async_runtime::spawn_blocking(move || openrac_launcher_core::update::bundled_python_busy(&root))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// A newer launcher on the player's channel, or None: Tauri's updater asked at that channel's
 /// manifest, and the update kept for its own download and install (plugin-updater's `Update`,
 /// rebuilt in the page from `rid`). A desktop's; Android's launcher has android::update_check.
@@ -3579,6 +3588,7 @@ pub fn run() {
             android::background_status,
             android::tools_ready,
             launcher_update_check,
+            launcher_python_busy,
             android::update_check,
             android::update_install,
             android::game_status,

@@ -16,6 +16,28 @@ use serde_json::Value;
 /// The platform key of the Android launcher in the manifest.
 pub const ANDROID: &str = "android-aarch64";
 
+/// On Windows, a mod tool can keep the bundled interpreter or its modules
+/// mapped after the game exits. Probe existing files without changing them.
+pub fn bundled_python_busy(root: &Path) -> bool {
+    if !cfg!(windows) {
+        return false;
+    }
+    let python = root.join("python");
+    [python.join("DLLs"), python].into_iter().any(|dir| {
+        let Ok(entries) = std::fs::read_dir(dir) else { return false };
+        entries.flatten().any(|entry| {
+            let path = entry.path();
+            let ext = path.extension().and_then(|s| s.to_str()).unwrap_or_default();
+            if !["exe", "dll", "pyd"].iter().any(|suffix| ext.eq_ignore_ascii_case(suffix)) {
+                return false;
+            }
+            // Sharing and lock violations, or a mapped file. An access denial
+            // alone does not mean that a tool is running (e.g. Program Files).
+            File::options().write(true).open(path).is_err_and(|e| matches!(e.raw_os_error(), Some(32 | 33 | 1224)))
+        })
+    })
+}
+
 /// A newer launcher in the manifest, for one platform.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[ts(rename = "AndroidRelease")]
@@ -264,6 +286,27 @@ pub fn verify(file: &Path, signature: &str, public_key: &str) -> Result<(), Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn only_busy_files_in_the_bundled_python_block_updates() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        assert!(!bundled_python_busy(root));
+        std::fs::create_dir_all(root.join("python/DLLs")).unwrap();
+        for name in ["python/python.exe", "python/python312.dll", "python/DLLs/_bz2.pyd"] {
+            let path = root.join(name);
+            std::fs::write(&path, b"unchanged").unwrap();
+            let lock = File::options().read(true).share_mode(1).open(&path).unwrap();
+            assert!(bundled_python_busy(root), "{name}");
+            assert!(!bundled_python_busy(&root.join("other")));
+            drop(lock);
+            assert!(!bundled_python_busy(root));
+            assert_eq!(std::fs::read(path).unwrap(), b"unchanged");
+        }
+    }
 
     // A key made for these tests only (`tauri signer generate`), its private half thrown away, and
     // its signature of DATA (`tauri signer sign`).
