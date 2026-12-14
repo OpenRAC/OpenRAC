@@ -252,6 +252,9 @@ constexpr std::array<Entry, kOptCount> kEntries = {{
     {Opt::VkDrawCheckReuse, "vk-draw-check-reuse",
      "a Vulkan draw with the same pass, attachments and attachment use as the last checked one skips the check of the pass's declaration",
      true, Tolerance{}},
+    {Opt::GlStateSkip, "gl-state-skip",
+     "OpenGL state and binds called only when they differ from the context's current state",
+     true, Tolerance{}},
 }};
 // clang-format on
 

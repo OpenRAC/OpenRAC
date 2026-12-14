@@ -276,6 +276,8 @@ void Renderer::clear_frame(const FrameInput& input, const RenderTarget& target) 
     const stats::Scope clear("frame clear");
 
     crash::breadcrumb("frame clear");
+    // Reset tracked GL state at frame start so a recreated Android context starts fresh.
+    gl::invalidate_state_cache();
     glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
     glViewport(0, 0, target.width, target.height);
     glDisable(GL_SCISSOR_TEST);
