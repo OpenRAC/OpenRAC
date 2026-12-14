@@ -831,7 +831,9 @@ inline Air air_mix(const Air& now, const Air& to, float u) {
 }
 
 // Returns the air at t: each "air" event up to t eases from the air the one before left.
-inline Air air_at(const Value& events, int t) {
+// Not inlined: the Android NDK r29 linker (LLVM 21) crashes in its SLP vectorizer on air_tick
+// when this is inlined there under ThinLTO.
+[[gnu::noinline]] inline Air air_at(const Value& events, int t) {
     Air now;
     const auto& list = events.items();
 
