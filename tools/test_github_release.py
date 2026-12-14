@@ -370,6 +370,19 @@ class TestGitHubRelease(unittest.TestCase):
         self.assertEqual(late.returncode, 1)
         self.assertIn("push mirror", late.stderr)
 
+    def test_a_key_pasted_on_one_line_still_signs(self):
+        sys.path.insert(0, str(TOOL.parent))
+        self.addCleanup(sys.path.remove, str(TOOL.parent))
+        import base64
+        import github_release
+        for key in (self.key, self.key.replace("\n", "\r\n"), self.key.replace("\n", "\\n"),
+                    self.key.replace("\n", " "), base64.b64encode(self.key.encode()).decode()):
+            self.assertEqual(github_release.app_jwt("1", key).count("."), 2)
+        with self.assertRaisesRegex(github_release.GitHubError, "no BEGIN line"):
+            github_release.app_jwt("1", "not a key")
+        with self.assertRaisesRegex(github_release.GitHubError, "openssl could not sign"):
+            github_release.app_jwt("1", "-----BEGIN PRIVATE KEY-----\nQUJD\n-----END PRIVATE KEY-----")
+
     def test_no_app_no_call(self):
         env = {k: v for k, v in os.environ.items() if not k.startswith("GITHUB_APP")}
         result = subprocess.run([sys.executable, str(TOOL), "state", "x"], env={**env, "GITHUB_API_URL": self.github.url},

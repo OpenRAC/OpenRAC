@@ -44,6 +44,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -75,20 +76,40 @@ def b64(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
 
 
+def pem_key(key: str) -> str:
+    """The App's key as a PEM file wants it. A secret pasted into a one-line field can come with
+    its line breaks as "\\n" or as spaces, or as the whole file in base64."""
+    key = key.replace("\\n", "\n").replace("\r", "").strip()
+    if "-----BEGIN" not in key:
+        try:
+            key = base64.b64decode("".join(key.split()), validate=True).decode().strip()
+        except ValueError:
+            raise GitHubError("github_app_key is not a PEM private key (no BEGIN line)") from None
+    match = re.fullmatch(r"(-----BEGIN [A-Z ]+-----)\s*(.*?)\s*(-----END [A-Z ]+-----)", key, re.DOTALL)
+    if match is None:
+        raise GitHubError("github_app_key is not a PEM private key (no END line after the BEGIN line)")
+    body = "".join(match.group(2).split())
+    lines = [body[i:i + 64] for i in range(0, len(body), 64)]
+    return "\n".join([match.group(1), *lines, match.group(3)]) + "\n"
+
+
 def app_jwt(app_id: str, key: str) -> str:
     """The App's own token (RS256), signed by openssl: the standard library has no RSA."""
     now = int(time.time())
     head = b64(json.dumps({"alg": "RS256", "typ": "JWT"}).encode())
     body = b64(json.dumps({"iat": now - 60, "exp": now + 540, "iss": app_id}).encode())
     with tempfile.NamedTemporaryFile("w", suffix=".pem", delete=False) as f:
-        f.write(key.strip() + "\n")
+        f.write(pem_key(key))
         pem = f.name
     try:
         signed = subprocess.run(["openssl", "dgst", "-sha256", "-sign", pem],
-                                input=f"{head}.{body}".encode(), capture_output=True, check=True).stdout
+                                input=f"{head}.{body}".encode(), capture_output=True, check=False)
     finally:
         os.unlink(pem)
-    return f"{head}.{body}.{b64(signed)}"
+    if signed.returncode != 0:
+        # openssl's own words (they never hold the key): which part of the key it could not read.
+        raise GitHubError(f"openssl could not sign with github_app_key: {signed.stderr.decode(errors='replace').strip()[:500]}")
+    return f"{head}.{body}.{b64(signed.stdout)}"
 
 
 def call(method, url, token, body=None, data=None, headers=None, ok_missing=False):
