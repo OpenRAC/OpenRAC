@@ -114,8 +114,21 @@ do_version() {
     remember OPENRAC_DEV_NUMBER "$number"
     remember OPENRAC_DEV_COMMIT "$(git rev-parse --short=9 HEAD)"
     remember OPENRAC_RELEASE_TAG "launcher-dev-$base-dev.$number"
+    remember OPENRAC_STAGING_TAG "$(staging_tag)"
     remember OPENRAC_PACKAGE_VERSION "$base-dev.$number"
     echo "version $base-dev.$number from $(git rev-parse HEAD)"
+}
+
+# The draft a dev build's files wait on (github_release.py stage): one for the dev release
+# (release/dev), one per branch for a build uploaded by hand, so that one never mixes into the
+# other. Only letters, digits and "-": a "." would clash with the ".meta" drafts.
+staging_tag() {
+    local branch=${CI_COMMIT_BRANCH:-$(git rev-parse --abbrev-ref HEAD)}
+    if [ "$branch" = release/dev ]; then
+        echo launcher-staging
+    else
+        echo "launcher-staging-branch-$(printf '%s' "$branch" | tr -c 'A-Za-z0-9-' '-')"
+    fi
 }
 
 # A stable release: the dev channel's commit (its tag on Forgejo) and build (its latest.json on
@@ -577,11 +590,11 @@ check_apk() {
     rm -rf "$libs"
 }
 
-# The draft GitHub release OPENRAC_RELEASE_TAG (launcher-dev-X.Y.Z-dev.N or launcher-vX.Y.Z), one
-# file per installer. A file already there (the same commit built again) is replaced; a published
-# release is never changed.
+# The build's files on GitHub. A dev build's go on the staging draft OPENRAC_STAGING_TAG in place
+# of this system's files from an earlier run; release-publish publishes them. A stable build's go on
+# the draft OPENRAC_RELEASE_TAG (launcher-vX.Y.Z). A published release is never changed.
 do_upload() {
-    local files tag=$OPENRAC_RELEASE_TAG
+    local files
     files=("$out"/installers/*)
     if [ -z "$stable" ]; then
         # The games too, for a stable release made from this build (stable_games).
@@ -589,18 +602,18 @@ do_upload() {
         "$(python_tools)" tools/release_copy.py pack "$out/openrac-games-$system.tar" \
             --commit "$(git rev-parse HEAD)" --system "$system" $(copy_paths)
         files+=("$out/openrac-games-$system.tar")
+        "$(python_tools)" tools/github_release.py stage "$OPENRAC_STAGING_TAG" "$system" \
+            "$(git rev-parse HEAD)" "$OPENRAC_PACKAGE_VERSION" "${files[@]}"
+        echo "the build: https://github.com/OpenRAC/OpenRAC/releases (draft $OPENRAC_STAGING_TAG)"
+        return
     fi
-    # A draft on GitHub; the systems that build at once share one (github_release.py draft).
-    if [ -n "$stable" ]; then
-        # Which dev release the stable builds took: all must take the same, and stable-release.yaml
-        # publishes that one (the channel may move on while they build).
-        printf 'source %s %s\n' "$OPENRAC_DEV_SHA" "$OPENRAC_DEV_VERSION" > "$out/stable-source.txt"
-        "$(python_tools)" tools/github_release.py draft "$tag" --notes-file "$out/stable-source.txt"
-        [ "$("$(python_tools)" tools/github_release.py notes "$tag" | tr -d '\r' | head -1)" = "$(cat "$out/stable-source.txt")" ] \
-            || { echo "the draft $tag was built from another dev release: delete the draft by hand and run again" >&2; exit 1; }
-    else
-        "$(python_tools)" tools/github_release.py draft "$tag"
-    fi
+    # Which dev release the stable builds took: all must take the same, and stable-release.yaml
+    # publishes that one (the channel may move on while they build).
+    local tag=$OPENRAC_RELEASE_TAG
+    printf 'source %s %s\n' "$OPENRAC_DEV_SHA" "$OPENRAC_DEV_VERSION" > "$out/stable-source.txt"
+    "$(python_tools)" tools/github_release.py draft "$tag" --notes-file "$out/stable-source.txt"
+    [ "$("$(python_tools)" tools/github_release.py notes "$tag" | tr -d '\r' | head -1)" = "$(cat "$out/stable-source.txt")" ] \
+        || { echo "the draft $tag was built from another dev release: delete the draft by hand and run again" >&2; exit 1; }
     "$(python_tools)" tools/github_release.py upload "$tag" "${files[@]}"
     echo "the build: https://github.com/OpenRAC/OpenRAC/releases (draft $tag)"
 }

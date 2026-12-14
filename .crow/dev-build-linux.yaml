@@ -22,7 +22,7 @@ variables:
     options: ['false', 'true']
     default: 'false'
   UPLOAD:
-    description: Upload the installers to a draft release on GitHub (secrets github_app_id, github_app_key)
+    description: Upload the installers to the staging draft release on GitHub (secrets github_app_id, github_app_key)
     options: ['false', 'true']
     default: 'false'
 

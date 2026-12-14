@@ -857,8 +857,12 @@ fetch_signatures() {
     # The updater's file of each system, and the .sig it is checked with (the .deb and .dmg are
     # installed by hand and have none).
     for pattern in '*setup.exe' '*.msi' '*.AppImage' '*.app.tar.gz' '*.apk' '*.deb' '*.dmg'; do
-        # shellcheck disable=SC2053
-        have=$(while IFS= read -r f; do [[ $f == $pattern ]] && echo "$f"; done < "$out/assets.txt" | head -1)
+        # An "if", not "[[ ]] &&": a loop whose last test failed fails, and pipefail stopped the job.
+        have=
+        while IFS= read -r f; do
+            # shellcheck disable=SC2053
+            if [[ $f == $pattern ]]; then have=$f; break; fi
+        done < "$out/assets.txt"
         [ -n "$have" ] || { echo "$tag has no $pattern: nothing published" >&2; exit 1; }
         [[ $pattern == *.dmg || $pattern == *.deb ]] || grep -qxF "$have.sig" "$out/assets.txt" \
             || { echo "$have is not signed: nothing published" >&2; exit 1; }
@@ -889,15 +893,19 @@ manifest_version() {
     python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$1"
 }
 
-# After every release build and check of a release/dev push: the draft launcher-dev-X.Y.Z-dev.N
-# on GitHub holds every system, signed (dev-build.sh upload). Its tag goes on Forgejo and through
-# the mirror to GitHub, the draft is published as a prerelease, the tag launcher-dev-develop
-# moves to it and that release's latest.json names it (the Development channel), and the release
-# pull request is merged. Nothing is deleted.
+# The systems every dev release has (dev-build-*.yaml); release-publish wants all of them.
+dev_systems=android,linux,macos,windows
+
+# After every release build and check of a release/dev push: the staging draft launcher-staging on
+# GitHub holds every system's files of this commit, signed (dev-build.sh upload). Its tag
+# launcher-dev-X.Y.Z-dev.N goes on Forgejo and through the mirror to GitHub, the draft is checked
+# again and published under that tag as a prerelease, the tag launcher-dev-develop moves to it and
+# that release's latest.json names it (the Development channel), and the release pull request is
+# merged. Nothing is deleted here.
 job_release_publish() {
     : "${FORGEJO_REPO_TOKEN:?the secret forgejo_repo_token is missing}"
     setup_launcher
-    local repo channel=launcher-dev-develop sha=${CI_COMMIT_SHA:-} number version tag state live='' live_number rc
+    local repo channel=launcher-dev-develop sha=${CI_COMMIT_SHA:-} number version tag staging live='' live_number rc
     local dir=$out/release
     repo=$(forge_repo)
     sha=${sha:-$(git rev-parse HEAD)}
@@ -908,16 +916,25 @@ job_release_publish() {
     number=$(forge pr-find release/dev master)
     [ -n "$number" ] || { say "no open release pull request: nothing published"; exit 0; }
 
-    bash .crow/scripts/dev-build.sh version linux > /dev/null
+    CI_COMMIT_BRANCH=release/dev bash .crow/scripts/dev-build.sh version linux > /dev/null
     # shellcheck source=/dev/null
     . "$out/env.sh"
-    # The builds' release: the version base may have moved on since they ran (a stable release
-    # meanwhile), the number not.
-    gh_release list "launcher-dev-*-dev.$OPENRAC_DEV_NUMBER" > "$out/drafts.txt"
-    [ "$(wc -l < "$out/drafts.txt")" = 1 ] \
-        || { echo "want one release of build $OPENRAC_DEV_NUMBER, found: $(tr '\n' ' ' < "$out/drafts.txt")" >&2; exit 1; }
-    read -r tag state < "$out/drafts.txt"
-    version=${tag#launcher-dev-}
+    staging=$OPENRAC_STAGING_TAG
+    # A run again after the publish: this build is out already and only the channel may be left.
+    tag=$(gh_release list "launcher-dev-*-dev.$OPENRAC_DEV_NUMBER" | awk '$2 == "published" { print $1 }')
+    if [ -n "$tag" ]; then
+        version=${tag#launcher-dev-}
+    else
+        # The builds' version: the version base may have moved on since they ran (a stable
+        # release meanwhile), the number not.
+        version=$(gh_release staged "$staging" "$sha" --systems "$dev_systems")
+        tag=launcher-dev-$version
+        [ "${version##*-dev.}" = "$OPENRAC_DEV_NUMBER" ] \
+            || { echo "$staging holds build ${version##*-dev.}, not $OPENRAC_DEV_NUMBER" >&2; exit 1; }
+        # A draft of this version made before the staging: it is not deleted here.
+        [ "$(gh_release state "$tag")" = none ] \
+            || { echo "there is an old draft $tag: delete it by hand on GitHub and run again" >&2; exit 1; }
+    fi
     say "version $version"
 
     # Never an older build over a newer one (a wrong clock, an old commit). The same build is a
@@ -933,13 +950,13 @@ job_release_publish() {
         fi
     fi
 
-    if [ "$state" = draft ]; then
-        fetch_signatures "$tag" "$dir"
+    if [ "$(gh_release state "$tag")" != published ]; then
+        fetch_signatures "$staging" "$dir"
         python3 tools/updater_manifest.py "$dir" --tag "$tag" --version "$version" --commit "$OPENRAC_DEV_COMMIT" \
             --notes "Built from the dev release at $sha." --output "$out/latest.json"
-        gh_release upload "$tag" "$out/latest.json"
+        gh_release upload "$staging" "$out/latest.json"
         tag_both "$tag" "$sha"
-        gh_release publish "$tag" --prerelease --title "v$version (dev release)"
+        gh_release promote "$staging" "$tag" "$sha" --systems "$dev_systems" --title "v$version (dev release)"
     fi
     if [ "${live:-}" != "$version" ]; then
         gh_release file "$tag" latest.json "$out/latest.json"

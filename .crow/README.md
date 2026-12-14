@@ -25,7 +25,7 @@ systems, set the variables, and run. A system with no agent online waits in the 
 | Variable | Default | What it does |
 |---|---|---|
 | `SIGN` | `false` | `true` signs the updater archives (and the APK with the launcher's key) |
-| `UPLOAD` | `false` | `true` uploads the installers to the draft GitHub release `launcher-dev-X.Y.Z-dev.N` |
+| `UPLOAD` | `false` | `true` uploads the installers to the draft GitHub release `launcher-staging-branch-<branch>` (one per branch, replaced by the next upload) |
 | `ONLY` | (all) | Run only these workflows, comma separated, no spaces. `name/SYSTEM` or `name/PART` picks one matrix row, for example `repo-tests,sdk-build/windows_x86_64,port-linux/rac2-pal` |
 | `CCACHE_REMOTE` | `http://GATEWAY:8780/cc` | Windows and macOS: a ccache server; `GATEWAY` is the machine that runs the VM; no answer means no cache |
 
@@ -49,15 +49,25 @@ shows `X.Y.Z-dev · <commit>` instead of the number.
    develop into master's history on `release/dev` (develop's files as they are) and opens or
    updates the pull request to master. It stops when develop has nothing new.
 2. The push to `release/dev` runs every check and the signed dev build of Linux, Android,
-   Windows and macOS. Each uploads to the draft GitHub release `launcher-dev-X.Y.Z-dev.N`.
-3. When all of them pass, `release-publish` adds `latest.json`, pushes the tag to Forgejo, waits
-   for the mirror to bring it to GitHub, publishes the release as a pre-release, moves the tag
+   Windows and macOS. Each uploads to the draft GitHub release `launcher-staging`, in place of
+   its own files from an earlier run.
+3. When all of them pass, `release-publish` checks the draft, adds `latest.json`, pushes the tag
+   `launcher-dev-X.Y.Z-dev.N` to Forgejo, waits for the mirror to bring it to GitHub, publishes
+   the draft under that tag as a pre-release, moves the tag
    `launcher-dev-develop` and puts the new `latest.json` on that release (the Development
    channel), then merges the pull request.
 
 It publishes nothing when `release/dev` moved on, the pull request is gone, a system is missing
 or unsigned, or the channel already has a newer build. Start one dev release at a time: Crow has
-no concurrency groups. CI deletes no release and no file: old builds are removed by hand.
+no concurrency groups.
+
+The staging draft: a failed run leaves no new draft, the next one replaces its files. Each build
+lists its files (commit, version, size, SHA-256) on a second draft, `launcher-staging.meta`. The
+draft is published only when every file on it is in this commit's lists and whole; any other file
+(one uploaded by hand, say) stops the publish and stays. CI deletes a file only from a draft, and
+only a file the same system put there (`remove` in `tools/github_release.py`); it deletes no release and
+nothing published but the channel's `latest.json`, which it replaces. Old releases are removed by
+hand.
 
 ## Stable release
 

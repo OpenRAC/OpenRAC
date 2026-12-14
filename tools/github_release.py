@@ -7,6 +7,9 @@ token lasts one job. The files live on GitHub; Forgejo keeps none of them.
 
   github_release.py draft TAG [--title T] [--notes-file F]
   github_release.py upload TAG FILE...
+  github_release.py stage TAG SYSTEM SHA VERSION FILE...
+  github_release.py staged TAG SHA --systems A,B
+  github_release.py promote TAG FINAL SHA --systems A,B [--title T]
   github_release.py publish TAG [--latest | --prerelease] [--title T] [--notes-file F]
   github_release.py state TAG
   github_release.py list PATTERN
@@ -17,7 +20,10 @@ token lasts one job. The files live on GitHub; Forgejo keeps none of them.
   github_release.py wait-tag TAG SHA [--minutes N]
 
 draft makes the draft release TAG when there is none. upload puts each FILE on the draft TAG, in
-place of one of the same name (never on a published release). publish makes it public: --latest the release players get, --prerelease a
+place of one of the same name (never on a published release). stage puts a dev build's files on
+the staging draft TAG (see STAGING_NOTE below); staged prints the version on it when SHA's builds
+of every system are there and nothing else; promote checks the same and publishes the draft under
+the tag FINAL as a prerelease. publish makes a draft public: --latest the release players get, --prerelease a
 dev build. state prints none, draft or published; list prints the tag and state of each release whose tag
 matches PATTERN (shell-style). notes prints a release's text. file downloads one file (exit 3 when it is
 missing). channel puts FILE (latest.json) on the release TAG that a channel's launchers read,
@@ -34,6 +40,7 @@ library only.
 import argparse
 import base64
 import fnmatch
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -55,6 +62,9 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 NO_REDIRECT = urllib.request.build_opener(_NoRedirect)
 REPO = os.environ.get("GITHUB_RELEASE_REPO") or "OpenRAC/OpenRAC"
+# The only files of a published release that are ever deleted: a channel's latest.json, which
+# channel replaces with the new one.
+CHANNEL_FILES = ("latest.json", "latest.json.part")
 
 
 class GitHubError(Exception):
@@ -138,46 +148,83 @@ def drafts(tag, auth):
         page += 1
 
 
-def draft(args, auth):
-    if find(args.tag, auth) is not None:
-        return
-    body = {"tag_name": args.tag, "name": args.title or args.tag, "body": notes(args) or "", "draft": True}
-    made = call("POST", f"repos/{REPO}/releases", auth, body=body)
-    # Another build made one at the same moment: the oldest stays, this empty one goes.
-    first = drafts(args.tag, auth)[0]
-    if first["id"] != made["id"]:
-        call("DELETE", f"repos/{REPO}/releases/{made['id']}", auth)
-    else:
-        print(f"made the draft {args.tag}")
+def assets_of(release, auth):
+    """A release's files as GitHub has them now (a release's own list may be old or cut short)."""
+    found, page = [], 1
+    while True:
+        batch = call("GET", f"repos/{REPO}/releases/{release['id']}/assets?per_page=100&page={page}", auth)
+        found += batch
+        if len(batch) < 100:
+            return found
+        page += 1
 
 
-def put(release, path, auth):
+def remove(release, asset, why, auth, channel=False):
+    """The only way a file is deleted. Only from a draft, or a channel's latest.json (CHANNEL); only
+    the very file that was looked at (same id and name, asked again just now). Returns False when it
+    is gone already."""
+    fresh = call("GET", f"repos/{REPO}/releases/{release['id']}", auth)
+    if fresh["tag_name"] != release["tag_name"]:
+        raise GitHubError(f"not deleting {asset['name']}: the release is {fresh['tag_name']} now, not {release['tag_name']}")
+    if not fresh["draft"] and not (channel and asset["name"] in CHANNEL_FILES):
+        raise GitHubError(f"not deleting {asset['name']}: {fresh['tag_name']} is published")
+    now = next((a for a in assets_of(fresh, auth) if a["id"] == asset["id"]), None)
+    if now is None:
+        return False
+    if now["name"] != asset["name"]:
+        raise GitHubError(f"not deleting {asset['name']}: that file is {now['name']} now")
+    call("DELETE", f"repos/{REPO}/releases/assets/{asset['id']}", auth)
+    print(f"{fresh['tag_name']}: deleted {asset['name']} ({why})")
+    return True
+
+
+def draft(tag, auth, title=None, body=""):
+    """The draft TAG, made when there is none; the oldest when two builds made one at once."""
+    have = drafts(tag, auth)
+    if not have:
+        made = call("POST", f"repos/{REPO}/releases", auth,
+                    body={"tag_name": tag, "name": title or tag, "body": body, "draft": True})
+        have = drafts(tag, auth)
+        if have[0]["id"] != made["id"]:
+            # Another build made one at the same moment: the oldest stays, this one goes. Only a
+            # draft just made here and still empty, so nothing can be lost.
+            fresh = call("GET", f"repos/{REPO}/releases/{made['id']}", auth)
+            if fresh["draft"] and fresh["tag_name"] == tag and not assets_of(fresh, auth):
+                call("DELETE", f"repos/{REPO}/releases/{made['id']}", auth)
+        else:
+            print(f"made the draft {tag}")
+    if not have[0]["draft"]:
+        raise GitHubError(f"{tag} is published: its files are not changed")
+    return have[0]
+
+
+def put(release, path, auth, name=None, channel=False):
     """Uploads PATH under a passing name, then swaps it in for the file of its name: a re-run
     replaces its own file, and a channel's latest.json is missing for a moment only."""
-    name = path.name.replace(" ", ".")  # GitHub keeps a name's spaces as dots.
+    name = name or path.name.replace(" ", ".")  # GitHub keeps a name's spaces as dots.
     passing = f"{name}.part"
-    for asset in release.get("assets") or []:
+    for asset in assets_of(release, auth):
         if asset["name"] == passing:
-            call("DELETE", f"repos/{REPO}/releases/assets/{asset['id']}", auth)
+            remove(release, asset, "left by an upload that stopped", auth, channel)
     url = release["upload_url"].split("{")[0] + "?" + urllib.parse.urlencode({"name": passing})
     with path.open("rb") as stream:
         new = call("POST", url, auth, data=stream, headers={"Content-Type": "application/octet-stream",
                                                             "Content-Length": str(path.stat().st_size)})
-    for asset in release.get("assets") or []:
+    for asset in assets_of(release, auth):
         if asset["name"] == name:
-            call("DELETE", f"repos/{REPO}/releases/assets/{asset['id']}", auth)
+            remove(release, asset, "replaced by the new upload", auth, channel)
     call("PATCH", f"repos/{REPO}/releases/assets/{new['id']}", auth, body={"name": name})
     print(f"{release['tag_name']}: {name}")
 
 
 def upload(args, auth):
-    release = find(args.tag, auth) or sys.exit(f"no release {args.tag}")
+    # The oldest, as draft keeps: a second one made at the same moment is about to go.
+    release = next(iter(drafts(args.tag, auth)), None) or sys.exit(f"no release {args.tag}")
     # Players may have its files already: a published release is never changed.
     if not release["draft"]:
         sys.exit(f"{args.tag} is published: its files are not changed")
     for name in args.files:
         put(release, Path(name), auth)
-        release = find(args.tag, auth)
 
 
 def publish(args, auth):
@@ -192,23 +239,27 @@ def publish(args, auth):
     print(f"published {args.tag}")
 
 
+def fetch(asset, auth):
+    """An open answer that reads a file's bytes."""
+    # The API sends the file's storage address, which refuses a second sign-in: it is fetched
+    # without the token.
+    request = urllib.request.Request(asset["url"], headers={
+        "Authorization": f"Bearer {auth}", "Accept": "application/octet-stream"})
+    try:
+        with NO_REDIRECT.open(request, timeout=60):
+            where = asset["url"]
+    except urllib.error.HTTPError as error:
+        if error.code not in (301, 302, 303, 307, 308):
+            raise GitHubError(f"GET {asset['url']}: HTTP {error.code}") from None
+        where = error.headers["Location"]
+    return urllib.request.urlopen(urllib.request.Request(where) if where != asset["url"] else request, timeout=1800)
+
+
 def download(args, auth):
     release = find(args.tag, auth)
-    for asset in (release or {}).get("assets") or []:
+    for asset in assets_of(release, auth) if release else []:
         if asset["name"] == args.name:
-            # The API sends the file's storage address, which refuses a second sign-in: it is
-            # fetched without the token.
-            request = urllib.request.Request(asset["url"], headers={
-                "Authorization": f"Bearer {auth}", "Accept": "application/octet-stream"})
-            try:
-                with NO_REDIRECT.open(request, timeout=60) as answer:
-                    where = asset["url"]
-            except urllib.error.HTTPError as error:
-                if error.code not in (301, 302, 303, 307, 308):
-                    raise GitHubError(f"GET {asset['url']}: HTTP {error.code}") from None
-                where = error.headers["Location"]
-            request = urllib.request.Request(where) if where != asset["url"] else request
-            with urllib.request.urlopen(request, timeout=1800) as answer, open(args.dest, "wb") as out:
+            with fetch(asset, auth) as answer, open(args.dest, "wb") as out:
                 while chunk := answer.read(1 << 20):
                     out.write(chunk)
             return 0
@@ -222,7 +273,7 @@ def channel(args, auth):
             "tag_name": args.tag, "name": args.title or args.tag, "prerelease": True, "make_latest": "false",
             "body": "The launcher's update channel: latest.json names the build to update to."})
         release = find(args.tag, auth)
-    put(release, Path(args.file), auth)
+    put(release, Path(args.file), auth, channel=True)
     # The launcher's browser check reads a channel's version from its title, "vX (branch)".
     if args.title and release["name"] != args.title:
         call("PATCH", f"repos/{REPO}/releases/{release['id']}", auth, body={"name": args.title})
@@ -245,6 +296,146 @@ def wait_tag(args, auth):
         time.sleep(20)
 
 
+# A dev release's staging: the builds of every system put their files on one draft (TAG), which
+# release-publish checks and publishes under the release's own tag. One draft however many runs
+# fail. Each system's list of files (SYSTEM.json: commit, version, size and SHA-256 of each file)
+# sits on a second draft, TAG.meta, so the files to publish are only the installers. A file is only
+# ever deleted from these drafts, and only a file its own system put there.
+STAGING_NOTE = "The files of a dev release that is not published yet (CI's staging). Never published under this name."
+META_NOTE = "Which build put each file on the staging draft (CI). Never published."
+
+
+def meta_tag(tag):
+    return f"{tag}.meta"
+
+
+def dev_number(version):
+    number = version.rpartition("-dev.")[2]
+    return int(number) if number.isdigit() else -1
+
+
+def manifests(meta, auth):
+    """Each system's list of files on the meta draft, by system."""
+    found = {}
+    for asset in assets_of(meta, auth):
+        if asset["name"].endswith(".json"):
+            with fetch(asset, auth) as answer:
+                found[asset["name"].removesuffix(".json")] = json.loads(answer.read())
+    return found
+
+
+def sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        while chunk := stream.read(1 << 20):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def stage(args, auth):
+    paths = [Path(f) for f in args.files]
+    names = [path.name.replace(" ", ".") for path in paths]
+    if len(set(names)) != len(names):
+        raise GitHubError(f"two files share a name: {' '.join(names)}")
+    reserved = [n for n in names if n in CHANNEL_FILES or n.endswith(".part")]
+    if reserved:
+        raise GitHubError(f"names the staging keeps for itself: {' '.join(reserved)}")
+    release = draft(args.tag, auth, body=STAGING_NOTE)
+    meta = draft(meta_tag(args.tag), auth, body=META_NOTE)
+    lists = {system: m for system, m in manifests(meta, auth).items() if m.get("release") == release["id"]}
+    mine = lists.pop(args.system, None)
+    if mine and dev_number(mine["version"]) > dev_number(args.version):
+        raise GitHubError(f"{args.tag} has {args.system} {mine['version']}, newer than {args.version}: not going back")
+    theirs = {name: system for system, m in lists.items() for name in m["files"]}
+    clash = [f"{name} ({theirs[name]})" for name in names if name in theirs]
+    if clash:
+        raise GitHubError(f"other systems' files have these names: {' '.join(clash)}")
+
+    for path, name in zip(paths, names):
+        put(release, path, auth, name)
+    # This system's files from an earlier run that this run does not make (a name with the old
+    # build number). Never another system's, never a file this run just put there.
+    left = [n for n in (mine or {}).get("files", {}) if n not in names and n not in theirs]
+    for asset in assets_of(release, auth):
+        if asset["name"] in left or asset["name"].removesuffix(".part") in left:
+            remove(release, asset, f"an earlier {args.system} build's, not made by this one", auth)
+
+    files = {name: {"size": path.stat().st_size, "sha256": sha256(path)} for path, name in zip(paths, names)}
+    listed = {"release": release["id"], "tag": args.tag, "system": args.system, "sha": args.sha,
+              "version": args.version, "files": files}
+    with tempfile.TemporaryDirectory() as work:
+        path = Path(work) / f"{args.system}.json"
+        path.write_text(json.dumps(listed, indent=1) + "\n", encoding="utf-8")
+        put(meta, path, auth)
+
+
+def check_staging(tag, sha, systems, auth):
+    """The staging draft and the version its files are, when every file is one that this commit's
+    builds of SYSTEMS put there, whole, and nothing else is on it (latest.json aside). Else a
+    GitHubError that names each problem."""
+    found = drafts(tag, auth)
+    if len(found) != 1 or not found[0]["draft"]:
+        raise GitHubError(f"want one draft {tag}, found {len(found)}{'' if not found or found[0]['draft'] else ' (published)'}")
+    release = found[0]
+    metas = drafts(meta_tag(tag), auth)
+    if len(metas) != 1:
+        raise GitHubError(f"want one draft {meta_tag(tag)}, found {len(metas)}")
+    lists = manifests(metas[0], auth)
+    problems, expected, versions = [], {}, set()
+    for system in systems:
+        listed = lists.get(system)
+        if listed is None:
+            problems.append(f"no files from {system}")
+        elif listed.get("release") != release["id"] or listed.get("tag") != tag:
+            problems.append(f"{system}'s list is of another staging draft")
+        elif listed.get("sha") != sha:
+            problems.append(f"{system} was built from {str(listed.get('sha'))[:9]}, not {sha[:9]}")
+        else:
+            versions.add(listed["version"])
+            expected.update(listed["files"])
+    if len(versions) > 1:
+        problems.append(f"the systems were built as different versions: {' '.join(sorted(versions))}")
+    have = {}
+    for asset in assets_of(release, auth):
+        if asset["name"] == "latest.json":
+            continue
+        have[asset["name"]] = asset
+        want = expected.get(asset["name"])
+        if want is None:
+            problems.append(f"{asset['name']} is not from this commit's builds")
+        elif asset.get("state", "uploaded") != "uploaded" or asset["size"] != want["size"]:
+            problems.append(f"{asset['name']} is not whole")
+        elif asset.get("digest") and asset["digest"] != f"sha256:{want['sha256']}":
+            problems.append(f"{asset['name']} is not the file its build made")
+    problems += [f"{name} is missing" for name in expected if name not in have]
+    if problems:
+        raise GitHubError(f"{tag} is not ready: " + "; ".join(problems))
+    return release, versions.pop()
+
+
+def staged(args, auth):
+    print(check_staging(args.tag, args.sha, args.systems.split(","), auth)[1])
+
+
+def promote(args, auth):
+    release, version = check_staging(args.tag, args.sha, args.systems.split(","), auth)
+    if args.final != f"launcher-dev-{version}":
+        raise GitHubError(f"the files are {version}, not for {args.final}")
+    manifest = next((a for a in assets_of(release, auth) if a["name"] == "latest.json"), None)
+    if manifest is None:
+        raise GitHubError(f"{args.tag} has no latest.json")
+    with fetch(manifest, auth) as answer:
+        if json.loads(answer.read()).get("version") != version:
+            raise GitHubError(f"{args.tag}'s latest.json is not {version}'s")
+    if find(args.final, auth) is not None:
+        raise GitHubError(f"there is a release {args.final} already: delete it by hand if it is an old draft")
+    # One edit: the draft gets its own tag and is published together, so it is never half done.
+    call("PATCH", f"repos/{REPO}/releases/{release['id']}", auth, body={
+        "tag_name": args.final, "name": args.title or args.final, "body": "", "draft": False,
+        "prerelease": True, "make_latest": "false"})
+    print(f"published {args.tag} as {args.final}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -255,6 +446,20 @@ def main() -> int:
     p = commands.add_parser("upload")
     p.add_argument("tag")
     p.add_argument("files", nargs="+")
+    p = commands.add_parser("stage")
+    for name in ("tag", "system", "sha", "version"):
+        p.add_argument(name)
+    p.add_argument("files", nargs="+")
+    p = commands.add_parser("staged")
+    p.add_argument("tag")
+    p.add_argument("sha")
+    p.add_argument("--systems", required=True)
+    p = commands.add_parser("promote")
+    p.add_argument("tag")
+    p.add_argument("final")
+    p.add_argument("sha")
+    p.add_argument("--systems", required=True)
+    p.add_argument("--title")
     p = commands.add_parser("publish")
     p.add_argument("tag")
     p.add_argument("--latest", action="store_true")
@@ -280,7 +485,13 @@ def main() -> int:
     try:
         auth = token()
         if args.command == "draft":
-            draft(args, auth)
+            draft(args.tag, auth, args.title, notes(args) or "")
+        elif args.command == "stage":
+            stage(args, auth)
+        elif args.command == "staged":
+            staged(args, auth)
+        elif args.command == "promote":
+            promote(args, auth)
         elif args.command == "upload":
             upload(args, auth)
         elif args.command == "publish":
@@ -301,7 +512,8 @@ def main() -> int:
                     break
                 page += 1
         elif args.command == "assets":
-            for asset in (find(args.tag, auth) or {}).get("assets") or []:
+            release = find(args.tag, auth)
+            for asset in assets_of(release, auth) if release else []:
                 print(asset["name"])
         elif args.command == "file":
             return download(args, auth)
