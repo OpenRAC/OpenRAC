@@ -830,14 +830,14 @@ for subject in subjects:
     kind = re.match(r"(\w+)(\([^)]*\))?!?:", subject)
     groups[kinds.get(kind.group(1) if kind else "", "Other")].append(subject)
 head = subprocess.check_output(["git", "rev-parse", "--short", "release/develop"], text=True).strip()
+print("> [!WARNING]\n> # Do not merge by hand\n"
+      "> **The push builds every system and runs every check. `release-publish` then publishes "
+      "the launcher on the Development channel and merges this.**\n")
 print(f"Develop at {head}: {sys.argv[1]} changes since master.\n")
 for title, items in groups.items():
     if items:
         print(f"## {title}\n")
         print("\n".join(f"- {item}" for item in items) + "\n")
-print("## Merging\n")
-print("Do not merge by hand. The push builds every system and runs every check; release-publish "
-      "then publishes the launcher on the Development channel and merges this.")
 PY
     cat "$out/body.md"
     forge git push -q --force "$repo" HEAD:refs/heads/release/dev
