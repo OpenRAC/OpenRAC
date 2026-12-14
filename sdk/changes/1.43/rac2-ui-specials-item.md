@@ -1,0 +1,1 @@
+The pause menu's Specials page gets an item of a mod's (ui_specials_item, OPENRAC_UI_SPECIALS_ITEMS_MAX), and a page can be a long list to read, its rows a label and a value (OPENRAC_UI_LIST, OPENRAC_UI_LIST_ITEMS_MAX).
