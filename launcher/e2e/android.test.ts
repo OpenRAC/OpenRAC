@@ -280,10 +280,10 @@ describe("Android launcher", () => {
         name,
       );
 
-    // The light eases from one game's to the next (app.css): waits for its end.
+    // The light and the gold ease to their new colours (app.css): waits for both to end.
     await expect.poll(() => colour("--glow"), settled).toBe("rgb(255, 210, 63)");
     expect(await colour("--ink")).toBe("#000000");
-    expect(await colour("--amber")).toBe("rgb(245, 192, 64)");
+    await expect.poll(() => colour("--amber"), settled).toBe("rgb(245, 192, 64)");
   });
 });
 

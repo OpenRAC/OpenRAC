@@ -815,7 +815,8 @@ job_dev_release() {
         exit 0
     fi
     say "The SDK's version is right"
-    OPENRAC_SDK_REPO=$repo python3 sdk/tools/bump_api.py --check
+    # The sdk-v tags fetched above: git alone has no sign-in to list them on the private repo.
+    OPENRAC_SDK_OFFLINE=1 python3 sdk/tools/bump_api.py --check
     git checkout -q -B release/dev release/develop
     git -c user.name="OpenRAC CI" -c user.email="ci@openrac.dev" \
         merge -q -s ours --no-edit -m "chore(release): develop for master" release/master
