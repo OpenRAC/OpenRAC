@@ -115,9 +115,7 @@ const SHORTCUTS: [string, string, string, string][] = [
   ["frame_counter", "Frame counter", "Game", "F2"],
   ["enhanced_graphics", "Enhanced graphics", "Game", "F4"],
   ["texture_pack", "Show or hide the texture pack", "Game", "Ctrl+F2"],
-  // hidden: Photo mode waits for a later release; the freecam is back until then.
-  // ["photo_mode", "Photo mode", "Game", "Ctrl+F12"],
-  // hidden end
+  ["photo_mode", "Photo mode", "Game", "Ctrl+F12"],
   ["stats_panel", "Stats panel", "Developer", "F3"],
   ["record_diagnostics", "Record diagnostics", "Developer", "Ctrl+F3"],
   ["pause", "Pause and resume", "Developer", "F5"],

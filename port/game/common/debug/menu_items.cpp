@@ -99,33 +99,6 @@ float stepped(float v, float step, int by, float lo, float hi) {
     return std::clamp(std::round((v + step * static_cast<float>(by)) / step) * step, lo, hi);
 }
 
-// The freecam's fly speeds, in the game's units a second (its slider's range, 1 to 200).
-constexpr std::array<float, 13> kFlySpeeds = {1, 2, 5, 10, 15, 20, 30, 40, 50, 75, 100, 150, 200};
-
-// Returns the index of the fly speed nearest `speed`.
-int fly_speed_index(float speed) {
-    int best = 0;
-
-    // The nearest of the listed speeds; a tie keeps the slower one.
-    for (int i = 1; i < static_cast<int>(kFlySpeeds.size()); ++i) {
-        // A speed nearer than the best so far takes its place.
-        if (std::abs(kFlySpeeds[i] - speed) < std::abs(kFlySpeeds[best] - speed)) {
-            best = i;
-        }
-    }
-
-    return best;
-}
-
-// Steps for the freecam's return time, face distance and face height.
-constexpr float kReturnStep = .5f;
-constexpr float kFaceDistanceStep = .5f;
-constexpr float kFaceHeightStep = .25f;
-
-// The names of the culling inspection's targets: the main camera and the four shadow cascades.
-constexpr std::array<const char*, 5> kInspectNames =
-    {"Main camera", "Shadow cascade 1", "Shadow cascade 2", "Shadow cascade 3", "Shadow cascade 4"};
-
 // HDR's paper whites: 0 is the system's SDR white.
 constexpr std::array<int, 13> kWhites =
     {0, 80, 100, 120, 160, 203, 250, 300, 400, 500, 600, 800, hdr::kPaperWhiteMax};
@@ -621,14 +594,13 @@ std::optional<Item> game_item(Id id, std::uint8_t /*where*/) {
             it.on = set.cutscene_widescreen;
             it.shown = set.aspect != settings::Aspect::Standard;
             return it;
-        // hidden: Photo mode waits for a later release; the freecam is back until then.
-        // case Id::PhotoMode:
-        //     // The menu opened over photo mode ends it.
-        //     if (s.photo.on) {
-        //         it.label = "Leave photo mode";
-        //     }
-        //     return it;
-        // hidden end
+        case Id::PhotoMode:
+            // The menu opened over photo mode ends it.
+            if (s.photo.on) {
+                it.label = "Leave photo mode";
+            }
+
+            return it;
 
         // ---- Program ----
         case Id::Quit:
@@ -780,8 +752,8 @@ std::optional<Item> developer_item(Id id, std::uint8_t /*where*/) {
     }
 }
 
-// Returns what entry `id` of the screenshots, recordings and the freecam shows now on `where`;
-// nothing for an entry of another part.
+// Returns what entry `id` of the screenshots and recordings shows now on `where`; nothing for an
+// entry of another part.
 std::optional<Item> capture_item(Id id, std::uint8_t /*where*/) {
     using namespace options_menu;
     Item it;
@@ -812,85 +784,22 @@ std::optional<Item> capture_item(Id id, std::uint8_t /*where*/) {
             it.shown = slow_cpu::available();
             it.value = slow_cpu_name();
             return it;
-        case Id::Freecam:
-            it.on = s.camera_tools.enabled;
-            return it;
-        case Id::FreecamMode:
-            it.value = s.camera_tools.mode == CameraDebugMode::FreeLook ? "Free look"
-                                                                        : "Culling inspection";
-            return it;
-        case Id::FreecamInspect: {
-            it.shown = s.camera_tools.mode == CameraDebugMode::CullingInspection;
-            // Target 0 is the main camera, 1 to 4 the shadow cascades.
-            const int target = std::clamp(s.camera_tools.culling_target, 0, 4);
-            it.value = kInspectNames[static_cast<std::size_t>(target)];
-            it.can_lower = target > 0;
-            it.can_raise = target < 4;
-            return it;
-        }
         // An entry of another part.
         default:
             return std::nullopt;
     }
 }
 
-// Returns what entry `id` of the freecam's speed, return and face rows shows now on `where`;
-// nothing for an entry of another part.
-std::optional<Item> freecam_item(Id id, std::uint8_t /*where*/) {
-    using namespace options_menu;
-    Item it;
-
-    // One case an entry of this part; an entry with nothing of its own returns the default Item.
-    switch (id) {
-        case Id::FreecamSpeed: {
-            const int at = fly_speed_index(s.camera_tools.speed);
-            it.value = std::format("{:.0f} units/s", s.camera_tools.speed);
-            it.can_lower = at > 0;
-            it.can_raise = at < static_cast<int>(kFlySpeeds.size()) - 1;
-            return it;
-        }
-        case Id::FreecamReturn:
-            it.value = s.camera_tools.return_mode == CameraReturn::Glide ? "Glide" : "Jump";
-            return it;
-        case Id::FreecamReturnTime:
-            it.shown = s.camera_tools.return_mode == CameraReturn::Glide;
-            it.value = std::format("{:.1f} s", s.camera_tools.return_seconds);
-            // The return glide takes 0.5 to 5 s.
-            it.can_lower = s.camera_tools.return_seconds > .5f;
-            it.can_raise = s.camera_tools.return_seconds < 5;
-            return it;
-        case Id::FreecamFaceDistance:
-            it.value = std::format("{:.1f} units", s.camera_tools.face_distance);
-            // The face shot stands 1 to 10 units away (game units).
-            it.can_lower = s.camera_tools.face_distance > 1;
-            it.can_raise = s.camera_tools.face_distance < 10;
-            return it;
-        case Id::FreecamFaceHeight:
-            it.value = std::format("{:.2f} units", s.camera_tools.face_height);
-            // The face shot looks from 0 to 3 units above the hero (game units).
-            it.can_lower = s.camera_tools.face_height > 0;
-            it.can_raise = s.camera_tools.face_height < 3;
-            return it;
-        case Id::FreecamFace:
-        case Id::FreecamReset:
-        case Id::FreecamExit:
-            return it;
-        // An entry of another part.
-        default:
-            return std::nullopt;
-    }
-}
-
-// Returns what entry `id` of the freecam's help shows now on `where`; nothing for an entry of
+// Returns what entry `id` of photo mode's keys shows now on `where`; nothing for an entry of
 // another part.
-std::optional<Item> freecam_help_item(Id id, std::uint8_t /*where*/) {
+std::optional<Item> photo_mode_keys_item(Id id, std::uint8_t /*where*/) {
     using namespace options_menu;
     Item it;
 
     // One case an entry of this part; an entry with nothing of its own returns the default Item.
     switch (id) {
-        case Id::FreecamHelp:
-            // The keys are drawn as a list (freecam_help); the words are only for culling.
+        case Id::PhotoModeKeys:
+            // The keys are drawn as a list (photo_mode_keys); the words are only for culling.
             it.value = "";
 
             // The words explain only the culling inspection's colours.
@@ -900,16 +809,6 @@ std::optional<Item> freecam_help_item(Id id, std::uint8_t /*where*/) {
             }
 
             return it;
-        // hidden: Photo mode waits for a later release; the freecam is back until then.
-        // case Id::PhotoModeKeys:
-        //     // The keys are drawn as a list (photo_mode_keys); the words are only for culling.
-        //     it.value = "";
-        //     if (s.camera_tools.mode == CameraDebugMode::CullingInspection) {
-        //         it.value = "Yellow: culling frustum. Shadow maps: red, green, blue, purple (near "
-        //                    "to far). Objects not submitted by the game cannot be revealed here.";
-        //     }
-        //     return it;
-        // hidden end
         // An entry of another part.
         default:
             return std::nullopt;
@@ -988,6 +887,7 @@ ItemPart item_part(Id id) {
         case Id::MuteInBackground:
         case Id::SkipCutscenes:
         case Id::CutsceneWidescreen:
+        case Id::PhotoMode:
         case Id::Quit:
             return &game_item;
         case Id::ControlsFile:
@@ -1035,21 +935,9 @@ ItemPart item_part(Id id) {
         case Id::RecordLength:
         case Id::RecordSweep:
         case Id::SlowCpu:
-        case Id::Freecam:
-        case Id::FreecamMode:
-        case Id::FreecamInspect:
             return &capture_item;
-        case Id::FreecamSpeed:
-        case Id::FreecamReturn:
-        case Id::FreecamReturnTime:
-        case Id::FreecamFaceDistance:
-        case Id::FreecamFaceHeight:
-        case Id::FreecamFace:
-        case Id::FreecamReset:
-        case Id::FreecamExit:
-            return &freecam_item;
-        case Id::FreecamHelp:
-            return &freecam_help_item;
+        case Id::PhotoModeKeys:
+            return &photo_mode_keys_item;
         case Id::Count:  // no entry
             return nullptr;
     }
@@ -1445,16 +1333,15 @@ std::optional<bool> game_act(Id id, int by) {
         case Id::CutsceneWidescreen:
             change_setting(kCutsceneWidescreen, 1);
             return false;
-        // hidden: Photo mode waits for a later release; the freecam is back until then.
-        // case Id::PhotoMode:
-        //     // Photo mode starts or ends once the menu closes; it needs the picture free.
-        //     if (s.photo.on) {
-        //         leave_photo_mode();
-        //     } else {
-        //         enter_photo_mode();
-        //     }
-        //     return true;
-        // hidden end
+        case Id::PhotoMode:
+            // Photo mode starts or ends once the menu closes; it needs the picture free.
+            if (s.photo.on) {
+                leave_photo_mode();
+            } else {
+                enter_photo_mode();
+            }
+
+            return true;
 
         // ---- Program ----
         case Id::Quit:
@@ -1500,6 +1387,7 @@ std::optional<bool> controls_entry_act(Id id, int by) {
             return false;
         case Id::KeyboardMouse:  // its rows (debug/menu_keyboard_mouse.cpp)
         case Id::Shortcuts:      // its panel (debug/menu_controls.cpp)
+        case Id::PhotoModeKeys:  // a note: its keys are drawn as a list
             return false;
         case Id::TouchActionButtons:
             set.touch_style = set.touch_style == 0 ? 1 : 0;
@@ -1580,8 +1468,8 @@ std::optional<bool> developer_act(Id id, int by) {
     }
 }
 
-// Does what entry `id` of the screenshots, recordings and the freecam does (act); nothing for an
-// entry of another part.
+// Does what entry `id` of the screenshots and recordings does (act); nothing for an entry of
+// another part.
 std::optional<bool> capture_act(Id id, int by) {
     using namespace options_menu;
 
@@ -1615,73 +1503,6 @@ std::optional<bool> capture_act(Id id, int by) {
         case Id::SlowCpu:
             step_slow_cpu(by);
             return false;
-        case Id::Freecam:
-            set_freecam_enabled(!s.camera_tools.enabled);
-            return false;
-        case Id::FreecamMode:
-            s.camera_tools.mode = s.camera_tools.mode == CameraDebugMode::FreeLook
-                                      ? CameraDebugMode::CullingInspection
-                                      : CameraDebugMode::FreeLook;
-            return false;
-        case Id::FreecamInspect:
-            // Target 0 is the main camera, 1 to 4 the shadow cascades.
-            s.camera_tools.culling_target = std::clamp(s.camera_tools.culling_target + by, 0, 4);
-            return false;
-        // An entry of another part.
-        default:
-            return std::nullopt;
-    }
-}
-
-// Does what entry `id` of the freecam's speed, return and face rows, and its help does (act);
-// nothing for an entry of another part.
-std::optional<bool> freecam_act(Id id, int by) {
-    using namespace options_menu;
-
-    // One case an entry of this part: true when the menu closes for it.
-    switch (id) {
-        case Id::FreecamSpeed:
-            s.camera_tools.speed = kFlySpeeds[static_cast<std::size_t>(std::clamp(
-                fly_speed_index(s.camera_tools.speed) + by,
-                0,
-                static_cast<int>(kFlySpeeds.size()) - 1
-            ))];
-            return false;
-        case Id::FreecamReturn:
-            s.camera_tools.return_mode = s.camera_tools.return_mode == CameraReturn::Glide
-                                             ? CameraReturn::Jump
-                                             : CameraReturn::Glide;
-            return false;
-        case Id::FreecamReturnTime:
-            s.camera_tools.return_seconds =
-                // The return glide takes 0.5 to 5 s.
-                stepped(s.camera_tools.return_seconds, kReturnStep, by, .5f, 5);
-            return false;
-        case Id::FreecamFace:
-            face_the_hero();
-            return true;  // closes the menu, so the shot is in view at once
-        case Id::FreecamFaceDistance:
-            s.camera_tools.face_distance =
-                // The face shot stands 1 to 10 units away (game units).
-                stepped(s.camera_tools.face_distance, kFaceDistanceStep, by, 1, 10);
-            return false;
-        case Id::FreecamFaceHeight:
-            s.camera_tools.face_height =
-                // The face shot looks from 0 to 3 units above the hero (game units).
-                stepped(s.camera_tools.face_height, kFaceHeightStep, by, 0, 3);
-            return false;
-        case Id::FreecamReset:
-            s.camera_reset = true;
-            return false;
-        case Id::FreecamExit:
-            exit_freecam();
-            return false;
-        case Id::FreecamHelp:
-            return false;
-        // hidden: Photo mode waits for a later release; the freecam is back until then.
-        // case Id::PhotoModeKeys:
-        //     return false;
-        // hidden end
         // An entry of another part.
         default:
             return std::nullopt;
@@ -1759,6 +1580,7 @@ ActPart act_part(Id id) {
         case Id::MuteInBackground:
         case Id::SkipCutscenes:
         case Id::CutsceneWidescreen:
+        case Id::PhotoMode:
         case Id::Quit:
             return &game_act;
         case Id::ControlsFile:
@@ -1783,6 +1605,7 @@ ActPart act_part(Id id) {
         case Id::ControlsReset:
         case Id::KeyboardMouse:
         case Id::Shortcuts:
+        case Id::PhotoModeKeys:
         case Id::TouchActionButtons:
         case Id::TouchButtonSize:
         case Id::TouchCameraSpeed:
@@ -1805,20 +1628,7 @@ ActPart act_part(Id id) {
         case Id::RecordLength:
         case Id::RecordSweep:
         case Id::SlowCpu:
-        case Id::Freecam:
-        case Id::FreecamMode:
-        case Id::FreecamInspect:
             return &capture_act;
-        case Id::FreecamSpeed:
-        case Id::FreecamReturn:
-        case Id::FreecamReturnTime:
-        case Id::FreecamFace:
-        case Id::FreecamFaceDistance:
-        case Id::FreecamFaceHeight:
-        case Id::FreecamReset:
-        case Id::FreecamExit:
-        case Id::FreecamHelp:
-            return &freecam_act;
         case Id::Count:  // no entry
             return nullptr;
     }
@@ -2025,9 +1835,9 @@ void quit_confirm_rows(bool note) {
 
 namespace {
 
-// The freecam's keys, for the device in hand: the controller's (on Android always, it has no
-// keys of its own) or the keyboard and mouse.
-void freecam_help(std::uint8_t where) {
+// Photo mode's keys, for the device in hand: the controller's (on Android always, it has no keys
+// of its own) or the keyboard and mouse.
+void photo_mode_keys(std::uint8_t where) {
     // The Controls tab's sub tab says which, when it has a Keyboard and mouse one; else the device
     // used last.
     const bool sub_tabs = where == menu::kDesktop && keyboard_mouse_shown();
@@ -2043,83 +1853,46 @@ void freecam_help(std::uint8_t where) {
         const std::string r2 = make_name(make, "R2", "ZR", "RT");
         const std::string l3 = sony ? "L3" : "LS";
         const std::string r3 = sony ? "R3" : "RS";
+        const auto name = [type](SDL_GamepadButton b) {
+            return pad_name(type, b);
+        };
 
         menu_key_rows({
             {{l3}, "Move"},
             {{r3}, "Look"},
             {{r2, l2}, "Up, down"},
-            {{pad_name(type, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER),
-              pad_name(type, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)},
-             "Faster, slower"},
-            {{l3, r3}, s.developer ? "Both: freecam on and off" : "Both: freecam off"},
+            {{name(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER), name(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)},
+             "Tabs"},
+            {{name(SDL_GAMEPAD_BUTTON_DPAD_UP), name(SDL_GAMEPAD_BUTTON_DPAD_DOWN)}, "Pick a line"},
+            {{name(SDL_GAMEPAD_BUTTON_DPAD_LEFT), name(SDL_GAMEPAD_BUTTON_DPAD_RIGHT)},
+             "Change it"},
+            {{name(SDL_GAMEPAD_BUTTON_SOUTH)}, "Take photo"},
+            {{name(SDL_GAMEPAD_BUTTON_WEST)}, "Hide the panel"},
+            {{name(SDL_GAMEPAD_BUTTON_NORTH)}, "Game HUD"},
+            {{name(SDL_GAMEPAD_BUTTON_EAST)}, "Leave"},
+            {{l3, r3}, "Both: photo mode on and off"},
         });
     } else {
         menu_key_rows({
             {{"W", "A", "S", "D"}, "Move"},
-            {{"Alt"}, "Hold to look (or RMB)"},
+            {{"Mouse"}, "Drag to look (or hold Alt)"},
             {{"E", "Q"}, "Up, down"},
             {{"Shift", "Ctrl"}, "Faster, slower"},
+            {{"Wheel"}, "Zoom"},
+            {{"Z", "C"}, "Roll"},
+            {{"Tab"}, "Next tab (Shift: last)"},
+            {{"Up", "Down"}, "Pick a line"},
+            {{"Left", "Right"}, "Change it"},
+            {{"Enter"}, "Take photo"},
+            {{"H"}, "Hide the panel"},
+            {{"U"}, "Game HUD"},
+            {{"N"}, "Next tick"},
+            {{"G"}, "Your photos"},
+            {{"1", "4"}, "Go to a view (Shift: save)"},
+            {{"Esc"}, "Leave"},
         });
     }
 }
-
-// hidden: Photo mode waits for a later release; the freecam is back until then.
-// // Photo mode's keys, for the device in hand: the controller's (on Android always, it has no keys
-// // of its own) or the keyboard and mouse.
-// void photo_mode_keys(std::uint8_t where) {
-//     // The Controls tab's sub tab says which, when it has a Keyboard and mouse one; else the device
-//     // used last.
-//     const bool sub_tabs = where == menu::kDesktop && keyboard_mouse_shown();
-//     if (where == menu::kTouch || (sub_tabs ? s.controls_sub_tab == 0 : s.menu_motion.pad)) {
-//         const SDL_GamepadType type = pad_type();
-//         const bool sony = type == SDL_GAMEPAD_TYPE_PS3 || type == SDL_GAMEPAD_TYPE_PS4
-//                           || type == SDL_GAMEPAD_TYPE_PS5;
-//         const bool nintendo = type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO
-//                               || type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR;
-//         const std::string l2 = sony ? "L2" : nintendo ? "ZL" : "LT";
-//         const std::string r2 = sony ? "R2" : nintendo ? "ZR" : "RT";
-//         const std::string l3 = sony ? "L3" : "LS";
-//         const std::string r3 = sony ? "R3" : "RS";
-//         const auto name = [type](SDL_GamepadButton b) {
-//             return pad_name(type, b);
-//         };
-//         menu_key_rows({
-//             {{l3}, "Move"},
-//             {{r3}, "Look"},
-//             {{r2, l2}, "Up, down"},
-//             {{name(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER), name(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)},
-//              "Tabs"},
-//             {{name(SDL_GAMEPAD_BUTTON_DPAD_UP), name(SDL_GAMEPAD_BUTTON_DPAD_DOWN)}, "Pick a line"},
-//             {{name(SDL_GAMEPAD_BUTTON_DPAD_LEFT), name(SDL_GAMEPAD_BUTTON_DPAD_RIGHT)},
-//              "Change it"},
-//             {{name(SDL_GAMEPAD_BUTTON_SOUTH)}, "Take photo"},
-//             {{name(SDL_GAMEPAD_BUTTON_WEST)}, "Hide the panel"},
-//             {{name(SDL_GAMEPAD_BUTTON_NORTH)}, "Game HUD"},
-//             {{name(SDL_GAMEPAD_BUTTON_EAST)}, "Leave"},
-//             {{l3, r3}, "Both: photo mode on and off"},
-//         });
-//     } else {
-//         menu_key_rows({
-//             {{"W", "A", "S", "D"}, "Move"},
-//             {{"Mouse"}, "Drag to look (or hold Alt)"},
-//             {{"E", "Q"}, "Up, down"},
-//             {{"Shift", "Ctrl"}, "Faster, slower"},
-//             {{"Wheel"}, "Zoom"},
-//             {{"Z", "C"}, "Roll"},
-//             {{"Tab"}, "Next tab (Shift: last)"},
-//             {{"Up", "Down"}, "Pick a line"},
-//             {{"Left", "Right"}, "Change it"},
-//             {{"Enter"}, "Take photo"},
-//             {{"H"}, "Hide the panel"},
-//             {{"U"}, "Game HUD"},
-//             {{"N"}, "Next tick"},
-//             {{"G"}, "Your photos"},
-//             {{"1", "4"}, "Go to a view (Shift: save)"},
-//             {{"Esc"}, "Leave"},
-//         });
-//     }
-// }
-// hidden end
 
 }  // namespace
 
@@ -2207,12 +1980,12 @@ bool action_entry(Id id, const Item& it, const std::string& label) {
     return close;
 }
 
-// Draws note entry `id` showing `it` on `where`: the freecam's help draws its keys first, then its
-// words if it has any.
+// Draws note entry `id` showing `it` on `where`: photo mode's keys draw their list first, then
+// their words if they have any.
 void note_entry(Id id, const Item& it, std::uint8_t where) {
-    // The freecam's help draws its keys first, then its words if it has any.
-    if (id == Id::FreecamHelp) {
-        freecam_help(where);
+    // Photo mode's keys draw their list first, then their words if they have any.
+    if (id == Id::PhotoModeKeys) {
+        photo_mode_keys(where);
 
         // No words: nothing more to draw, and no help to note.
         if (it.value.empty()) {
@@ -2390,9 +2163,9 @@ namespace {
 // the texture pack...) and the key and button that open this menu, none of them a game action.
 constexpr std::string_view kPortKeys = "Hotkeys";
 constexpr std::string_view kMenu = "Menu";
-// The freecam's keys: the Keyboard and mouse sub tab shows the keyboard's, the Gamepad one the
+// Photo mode's keys: the Keyboard and mouse sub tab shows the keyboard's, the Gamepad one the
 // controller's.
-constexpr std::string_view kFreecam = "Freecam";
+constexpr std::string_view kPhotoKeys = "Photo mode";
 
 // Returns whether `section` is on the Hotkeys sub tab.
 bool hotkeys(std::string_view section) {
@@ -2521,7 +2294,7 @@ bool draw_controls_tab(std::uint8_t where) {
         return true;
     }
 
-    // Keyboard and mouse: its panel, then the freecam's keys.
+    // Keyboard and mouse: its panel, then photo mode's keys.
     if (s.controls_sub_tab == kKeyboardMouse) {
         // Its panel's first card (the presets, the reset) right under the sub tabs, as the
         // launcher's page has them; its own sections follow with their headings.
@@ -2529,9 +2302,9 @@ bool draw_controls_tab(std::uint8_t where) {
         card_begin();
         draw_entry(menu::Id::KeyboardMouse, where);
         card_end();
-        // The freecam's keys, after the game's.
+        // Photo mode's keys, after the game's.
         draw_tab(menu::Tab::Controls, where, [](std::string_view section) {
-            return section == kFreecam;
+            return section == kPhotoKeys;
         });
         return true;
     }

@@ -976,17 +976,18 @@ struct Placement {
         check_receivers(final_assignments);
     }
 
-    // Influence regions pick the photographs, within the budget of `options`.
+    // Influence regions pick the photographs, within the budget of `photo_options`
+    // (the caller's own, not the region budget in `options`).
     void select_photographs(
         const Scene& collision,
-        const EnvironmentBakeSettings& options,
+        const EnvironmentBakeSettings& photo_options,
         std::vector<EnvironmentInfluence>& influences
     ) {
         log::info("reflection placement: {} valid regions; selecting photographs", probes.size());
         probes = select_environment_captures(
             collision,
             settings,
-            options,
+            photo_options,
             floors,
             probes,
             origins,
@@ -996,7 +997,7 @@ struct Placement {
         );
 
         // The budget must hold after planning.
-        if (probes.size() > options.maximum_probes) {
+        if (probes.size() > photo_options.maximum_probes) {
             throw std::runtime_error("reflection capture budget exceeded after region planning");
         }
     }

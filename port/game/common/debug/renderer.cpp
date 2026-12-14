@@ -242,14 +242,9 @@ void sizes_and_counts(const Shown& shown) {
 }  // namespace
 
 void renderer_section(const Shown& shown) {
-    // hidden: Photo mode waits for a later release; the freecam is back until then.
-    // if (ImGui::Button(s.photo.on ? "Leave photo mode" : "Photo mode")) {
-    //     s.photo.on ? leave_photo_mode() : enter_photo_mode();
-    // }
-    // hidden end
-    // The freecam's controls fold away under their own header.
-    if (ImGui::CollapsingHeader("Freecam")) {
-        camera_tools_controls();
+    // The free camera is photo mode's: its speed and culling view are in its Camera tab.
+    if (ImGui::Button(s.photo.on ? "Leave photo mode" : "Photo mode")) {
+        s.photo.on ? leave_photo_mode() : enter_photo_mode();
     }
 
     const renderer::gl_stats::Info& info = renderer::gl_stats::info();

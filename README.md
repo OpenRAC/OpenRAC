@@ -111,8 +111,8 @@ them: [docs/SOURCES.md](docs/SOURCES.md). Open pull requests on
 
 ## Star History
 
-<a href="https://www.repostars.dev/?repos=OpenRAC%2FOpenRAC&theme=espresso">
-  <img src="https://www.repostars.dev/api/embed?repo=OpenRAC%2FOpenRAC&theme=espresso" alt="OpenRAC's GitHub stars over time" width="720">
+<a href="https://www.repostars.dev/?repos=OpenRAC/OpenRAC&theme=noir&palette=ember&colors=OpenRAC/OpenRAC:e8a217&marks=true">
+  <img src="https://repostars.dev/api/embed?repo=OpenRAC%2FOpenRAC&theme=noir" alt="OpenRAC's GitHub stars over time" width="720">
 </a>
 
 ## Credits and license

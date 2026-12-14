@@ -40,8 +40,9 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/bc6_encode_kernel.cp
 add_library(openrac_bc6 STATIC "${CMAKE_CURRENT_BINARY_DIR}/generated/bc6_encode_kernel.cpp")
 # The kernel keeps "no partition" as -1 in a plain char. On ARM char is unsigned, so the -1 became
 # 255 and indexed a 32-entry table: a crash on Android. Signed char and no fused multiply-add give
-# every platform the same blocks.
-target_compile_options(openrac_bc6 PRIVATE -fsigned-char -ffp-contract=off)
+# every platform the same blocks. -w: the kernel is Compressonator's code; its own quirks (an
+# integer abs on floats) stay as they are, so the blocks stay the same.
+target_compile_options(openrac_bc6 PRIVATE -fsigned-char -ffp-contract=off -w)
 target_include_directories(openrac_bc6 SYSTEM PUBLIC
   "${openrac_compressonator_SOURCE_DIR}/cmp_core/shaders"
   "${openrac_compressonator_SOURCE_DIR}/cmp_core/source")

@@ -1407,22 +1407,23 @@ bool menu_pad_event(const SDL_Event& e) {
     return false;
 }
 
-// Returns whether the shortcuts for a diagnostics recording or the panel take the fresh press
-// `key`.
+// Returns whether the shortcuts for photo mode, a diagnostics recording or the panel take the
+// fresh press `key`.
 bool panel_shortcut_event(const SDL_KeyboardEvent& key) {
     using shortcuts::hit;
     using SId = shortcuts::Id;
 
-    // hidden: Photo mode waits for a later release; the freecam is back until then.
-    // if (hit(SId::PhotoMode, e.key)) {
-    //     if (s.photo.on) {
-    //         leave_photo_mode();
-    //     } else if (!option_off(menu::Id::PhotoMode)) {
-    //         enter_photo_mode();
-    //     }
-    //     return true;
-    // }
-    // hidden end
+    // Photo mode's key starts it, or ends it when it is on, as Esc does.
+    if (hit(SId::PhotoMode, key)) {
+        // A mod may have turned the entry off; the key is taken either way.
+        if (s.photo.on) {
+            leave_photo_mode();
+        } else if (!option_off(menu::Id::PhotoMode)) {
+            enter_photo_mode();
+        }
+
+        return true;
+    }
 
     // Starts or stops a diagnostics recording.
     if (hit(SId::RecordDiagnostics, key)) {

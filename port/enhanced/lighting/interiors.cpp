@@ -272,8 +272,8 @@ private:
     // Finds supported surfaces from top to bottom while keeping the existing bounded layer count.
     void sample_column(unsigned x, unsigned y) {
         sample_position(
-            m_domain.low[0] + x * m_settings.spacing,
-            m_domain.low[1] + y * m_settings.spacing,
+            m_domain.low[0] + static_cast<float>(x) * m_settings.spacing,
+            m_domain.low[1] + static_cast<float>(y) * m_settings.spacing,
             m_columns[x + m_domain.nx * y]
         );
     }
@@ -567,7 +567,9 @@ private:
         // Sample each new column.
         for (auto& [key, column] : columns) {
             sample_position(
-                m_domain.low[0] + key[0] * spacing, m_domain.low[1] + key[1] * spacing, column
+                m_domain.low[0] + static_cast<float>(key[0]) * spacing,
+                m_domain.low[1] + static_cast<float>(key[1]) * spacing,
+                column
             );
         }
 

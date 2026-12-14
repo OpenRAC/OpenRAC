@@ -384,9 +384,9 @@ example, a patch for the stable release that must ship without a feature develop
 Such code sits in a hidden block, each of its lines behind `// `:
 
 ```cpp
-// hidden: Photo mode waits for a later release; the freecam is back until then.
-// if (hit(SId::PhotoMode, e.key)) {
-//     enter_photo_mode();
+// hidden: The map key waits for the next release; the stable patch ships without it.
+// if (hit(SId::Map, key)) {
+//     open_map();
 // }
 // hidden end
 ```

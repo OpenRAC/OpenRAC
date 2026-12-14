@@ -51,14 +51,15 @@ constexpr Old kOld[] = {
     {kDesktop, "Volume up", Id::Volume},
     {kDesktop, "Volume down", Id::Volume},
     // Developer
-    {kDesktop, "Freecam: Enable Freecam", Id::Freecam},
-    {kDesktop, "Freecam: Mode", Id::FreecamMode},
-    {kDesktop, "Freecam: Inspect", Id::FreecamInspect},
-    {kDesktop, "Freecam: Fly speed", Id::FreecamSpeed},
-    {kDesktop, "Freecam: Reset to game camera", Id::FreecamReset},
-    {kDesktop, "Freecam: Exit Freecam", Id::FreecamExit},
-    // The freecam's keys are in the Controls tab, with every other key.
-    {kDesktop, "Freecam: keys", Id::FreecamHelp},
+    // The freecam is photo mode's camera now: its settings are in photo mode's Camera tab.
+    {kDesktop, "Freecam: Enable Freecam", Id::PhotoMode},
+    {kDesktop, "Freecam: Mode", Id::PhotoMode},
+    {kDesktop, "Freecam: Inspect", Id::PhotoMode},
+    {kDesktop, "Freecam: Fly speed", Id::PhotoMode},
+    {kDesktop, "Freecam: Reset to game camera", Id::PhotoMode},
+    {kDesktop, "Freecam: Exit Freecam", Id::PhotoMode},
+    // Its keys are in the Controls tab, with every other key.
+    {kDesktop, "Freecam: keys", Id::PhotoModeKeys},
     {kDesktop, "Debug overlay", Id::DebugOverlay},
     {kDesktop, "Moby picker", Id::MobyPicker},
     {kDesktop, "Object Viewer", Id::ObjectViewer},
@@ -320,11 +321,11 @@ void test_each_entry_keeps_its_screens() {
 
     CHECK(per_where[1] == 13);
     CHECK(per_where[2] == 5);
-    CHECK(per_where[3] == 78);
+    CHECK(per_where[3] == 68);
     CHECK(per_where[5] == 1);
     CHECK(per_where[7] == 12);
     CHECK(per_where[0] == 0 && per_where[4] == 0 && per_where[6] == 0);
-    CHECK(h == 0x67ee34f1u);
+    CHECK(h == 0x77012ca9u);
 }
 
 // Checks that `name` is lower case letters, digits and _ only.

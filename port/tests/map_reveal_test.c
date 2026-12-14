@@ -13,7 +13,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* The hand file keeps the game's one table of predicates, whose four height entries take no gy:
+ * it casts them to the table's type and back before each call, as the console's code does. */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wcast-function-type"
 #include "../game/rac1-pal/hand/level_map_reveal.c"
+#pragma GCC diagnostic pop
 #define CHECK(c)                                                                                   \
     do {                                                                                           \
         if (!(c)) {                                                                                \

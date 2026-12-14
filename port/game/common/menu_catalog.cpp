@@ -158,11 +158,9 @@ constexpr Entry kEntries[] = {
      "Open the enhanced material editor for the current level."},
 
     // ---- Game ----
-    // hidden: Photo mode waits for a later release; the freecam is back until then.
-    // {Id::PhotoMode, Tab::Game, "Photo mode", kAction, kA, "Photo mode",
-    //  "Holds the game and gives you a free camera, to take pictures or film. Esc or B leaves. Its "
-    //  "keys are in Controls; its shortcut is in Controls, Hotkeys."},
-    // hidden end
+    {Id::PhotoMode, Tab::Game, "Photo mode", kAction, kA, "Photo mode",
+     "Holds the game and gives you a free camera, to take pictures or film. Esc or B leaves. Its "
+     "keys are in Controls; its shortcut is in Controls, Hotkeys."},
     {Id::Volume, Tab::Game, "Sound", kChoice, kA, "Volume",
      "The game's volume, in steps of 10%. Its keys are in Controls, Hotkeys."},
     {Id::MuteInBackground, Tab::Game, "Sound", kSwitch, kD, "Mute in background",
@@ -233,12 +231,8 @@ constexpr Entry kEntries[] = {
      "The keys for the port's own actions: a screenshot, full screen, the volume, the texture "
      "pack and the developer's tools. Pick a row and press the new key; Ctrl, Shift or Alt may be held with "
      "it. Esc cancels, Delete leaves it with no key. A mark: another shortcut has that key too."},
-    {Id::FreecamHelp, Tab::Controls, "Freecam", kNote, kA, "Freecam keys",
-     "How to move the freecam (Developer tab), with the keyboard or the controller."},
-    // hidden: Photo mode waits for a later release; the freecam is back until then.
-    // {Id::PhotoModeKeys, Tab::Controls, "Photo mode", kNote, kA, "Photo mode keys",
-    //  "How to move photo mode's camera (Game tab), with the keyboard or the controller."},
-    // hidden end
+    {Id::PhotoModeKeys, Tab::Controls, "Photo mode", kNote, kA, "Photo mode keys",
+     "How to move photo mode's camera (Game tab), with the keyboard or the controller."},
     {Id::TouchActionButtons, Tab::Controls, "Touch controls", kSwitch, kT, "Action buttons",
      "Buttons that show what they do (jump, fire, the ship's boost) and change with what the game "
      "is doing. Off: the DualShock's buttons."},
@@ -298,30 +292,6 @@ constexpr Entry kEntries[] = {
     {Id::SlowCpu, Tab::Developer, "Performance", kChoice, kA, "Simulate slow CPU",
      "Makes each frame's work take longer, as on a weaker device's processor, to test how the "
      "game copes."},
-    {Id::Freecam, Tab::Developer, "Freecam", kSwitch, kA, "Freecam",
-     "A camera of your own, flown with the keyboard and mouse or a gamepad while the game goes "
-     "on."},
-    {Id::FreecamMode, Tab::Developer, "Freecam", kChoice, kA, "Mode",
-     "Free look flies anywhere; Culling inspection shows what the game's camera would draw."},
-    {Id::FreecamInspect, Tab::Developer, "Freecam", kChoice, kA, "Inspect",
-     "Whose culling is shown: the main camera's, or one of the shadow cascades' (with modern "
-     "shadows on)."},
-    {Id::FreecamSpeed, Tab::Developer, "Freecam", kChoice, kA, "Fly speed",
-     "How fast the freecam flies, in the game's units a second."},
-    {Id::FreecamReturn, Tab::Developer, "Freecam", kChoice, kA, "Return",
-     "How the view goes back to the game's camera. Glide moves smoothly; Jump switches at once."},
-    {Id::FreecamReturnTime, Tab::Developer, "Freecam", kChoice, kA, "Return time",
-     "How long the glide back takes."},
-    {Id::FreecamFace, Tab::Developer, "Freecam", kAction, kA, "Face the hero",
-     "Puts the freecam in front of Ratchet, looking at him."},
-    {Id::FreecamFaceDistance, Tab::Developer, "Freecam", kChoice, kA, "Face distance",
-     "How far in front of Ratchet Face the hero puts the freecam."},
-    {Id::FreecamFaceHeight, Tab::Developer, "Freecam", kChoice, kA, "Face height",
-     "How high above Ratchet's feet Face the hero puts the freecam."},
-    {Id::FreecamReset, Tab::Developer, "Freecam", kAction, kA, "Reset to game camera",
-     "Puts the freecam where the game's camera is."},
-    {Id::FreecamExit, Tab::Developer, "Freecam", kAction, kA, "Exit freecam",
-     "Gives the view back to the game and puts the fly settings back as they came."},
     // ---- Files ----
     {Id::FilePlaces, Tab::Files, "Your files", kPanel, kA, "Your files",
      "Where OpenRAC keeps what it saves. Pick a row to open its folder; when it cannot be "
@@ -418,9 +388,7 @@ constexpr std::array<const char*, kIds> kOptionNames = {
     "occlusion_hi_z",
     "enhanced_advanced",
     "enhanced_materials",
-    // hidden: Photo mode waits for a later release; the freecam is back until then.
-    // "photo_mode",
-    // hidden end
+    "photo_mode",
     "volume",
     "mute_in_background",
     "skip_cutscenes",
@@ -446,10 +414,7 @@ constexpr std::array<const char*, kIds> kOptionNames = {
     "menu_open",
     "keyboard_mouse",
     "shortcuts",
-    "freecam_help",
-    // hidden: Photo mode waits for a later release; the freecam is back until then.
-    // "photo_mode_keys",
-    // hidden end
+    "photo_mode_keys",
     "touch_action_buttons",
     "touch_button_size",
     "touch_camera_speed",
@@ -471,17 +436,6 @@ constexpr std::array<const char*, kIds> kOptionNames = {
     "record_length",
     "record_sweep",
     "slow_cpu",
-    "freecam",
-    "freecam_mode",
-    "freecam_inspect",
-    "freecam_speed",
-    "freecam_return",
-    "freecam_return_time",
-    "freecam_face",
-    "freecam_face_distance",
-    "freecam_face_height",
-    "freecam_reset",
-    "freecam_exit",
     "file_places",
     "quit",
 };

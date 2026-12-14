@@ -69,6 +69,7 @@ add_library(openrac_platform STATIC
   platform/input.cpp
   platform/key_layout.cpp
   platform/menu_chord.cpp
+  platform/modifier_keys.cpp
   platform/pad.cpp
   platform/players.cpp
   platform/performance_hint.cpp
@@ -89,6 +90,8 @@ openrac_warnings(openrac_platform)
 openrac_add_test(bindings SOURCES tests/bindings_test.cpp INCLUDES . LIBS openrac_platform)
 # A shortcut's keys as the controls file writes them (platform/shortcut_keys.h).
 openrac_add_test(shortcut_keys SOURCES tests/shortcut_keys_test.cpp INCLUDES . LIBS openrac_platform)
+# Modifiers SDL still holds after the system took their key-up (platform/modifier_keys.h).
+openrac_add_test(modifier_keys SOURCES tests/modifier_keys_test.cpp INCLUDES . LIBS openrac_platform)
 # What the desktop is given to open a folder (platform/show_folder.h).
 openrac_add_test(show_folder SOURCES tests/show_folder_test.cpp INCLUDES . LIBS openrac_platform)
 # The controls files and the store that layers them (platform/controls_file.h,

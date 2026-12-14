@@ -25,7 +25,7 @@ static unsigned char enabled;
 /* Calls into the original, the capacity it saw, and the draws recorded. */
 static int original_calls, original_cap, count;
 /* The panel element the wrapper is called with. */
-static const gaddr element = 0x1000;
+static const gaddr kPanel = 0x1000;
 
 /* One recorded sprite draw: its texture frame, place, size, alpha, mirror and texture window. */
 struct Draw {
@@ -76,7 +76,7 @@ void game_FUN_001f5450(
 
 /* Stands in for the original panel update: counts the call and records the capacity it reads. */
 int game_FUN_L00_00239810__game(gaddr at) {
-    CHECK(at == element);
+    CHECK(at == kPanel);
     ++original_calls;
     original_cap = GREF(int, OPENRAC_LDATA(0, 0x15F81C));
     return 73;
@@ -86,8 +86,8 @@ int game_FUN_L00_00239810__game(gaddr at) {
 static void setup(int capacity) {
     memset(memory, 0, sizeof(memory));
     count = original_calls = 0;
-    GREF(int, element + 0x50) = 256;
-    GREF(unsigned char, element + 0x70) = 8;
+    GREF(int, kPanel + 0x50) = 256;
+    GREF(unsigned char, kPanel + 0x70) = 8;
     GREF(int, 0x15EDA0) = capacity;
     GREF(int, 0x1415F8) = 3; /* Missing health must not shrink the capacity's panel. */
     GREF(int, OPENRAC_LDATA(0, 0x15F7F0)) = 8;
@@ -115,12 +115,12 @@ int main(void) {
 
         setup(capacity);
         enabled = 0;
-        CHECK(game_FUN_L00_00239810(element) == 73);
+        CHECK(game_FUN_L00_00239810(kPanel) == 73);
         CHECK(count == 0 && original_cap == 32);
         preserved();
         setup(capacity);
         enabled = 1;
-        CHECK(game_FUN_L00_00239810(element) == 73);
+        CHECK(game_FUN_L00_00239810(kPanel) == 73);
         CHECK(count == 9 && original_cap == 0);
         preserved();
         const int half = capacity == 5 ? 32 : 48;
@@ -169,25 +169,25 @@ int main(void) {
     /* A panel halfway open is drawn narrower and fainter. */
     setup(5);
     enabled = 1;
-    GREF(unsigned char, element + 0x70) = 4;
-    CHECK(game_FUN_L00_00239810(element) == 73);
+    GREF(unsigned char, kPanel + 0x70) = 4;
+    CHECK(game_FUN_L00_00239810(kPanel) == 73);
     CHECK(count == 9 && draws[0].w == 32 && draws[0].alpha == 10);
     preserved();
     /* A panel not shown at all is left to the original, which keeps its capacity. */
     setup(5);
-    GREF(unsigned char, element + 0x70) = 0;
-    CHECK(game_FUN_L00_00239810(element) == 73 && count == 0 && original_cap == 32);
+    GREF(unsigned char, kPanel + 0x70) = 0;
+    CHECK(game_FUN_L00_00239810(kPanel) == 73 && count == 0 && original_cap == 32);
     /* A capacity the fix has no shape for is left to the original. */
     setup(7);
-    CHECK(game_FUN_L00_00239810(element) == 73 && count == 0);
+    CHECK(game_FUN_L00_00239810(kPanel) == 73 && count == 0);
     /* With the hero in vehicle 2 the wrapper leaves the panel to the original. */
     setup(8);
     GREF(unsigned char, 0x13F350 + 0x20A4) = 2;
-    CHECK(game_FUN_L00_00239810(element) == 73 && count == 0);
+    CHECK(game_FUN_L00_00239810(kPanel) == 73 && count == 0);
     /* With the fix off the original's panel stays. */
     setup(5);
     enabled = 0;
-    CHECK(game_FUN_L00_00239810(element) == 73 && count == 0 && original_cap == 32);
+    CHECK(game_FUN_L00_00239810(kPanel) == 73 && count == 0 && original_cap == 32);
 
     return 0;
 }

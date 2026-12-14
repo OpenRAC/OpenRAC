@@ -203,10 +203,12 @@ def all_places(source: Path) -> tuple[dict[tuple[int, str], dict[int, str]], dic
 # not carry (a single-player routine the maps share, a routine only the maps have), whose copies'
 # callers read a float result from $f0 that the signature hostgen infers from their registers
 # drops (asm.signature_check). func_L01_004513A8 and func_L01_00451700 are Veldin's C
-# (float (gaddr, gaddr, gaddr) and float (int, gaddr, int)).
+# (float (gaddr, gaddr, gaddr) and float (int, gaddr, int)). func_L39_005A4290 has C in level 39
+# now, so the boot program's hostgen.json types it no more; its map copies keep the signature it had.
 ROW_SIGNATURES = {
     "func_L01_004513A8": "float (int, int, int)",
     "func_L01_00451700": "float (int, int, int)",
+    "func_L39_005A4290": "int (int, int, int, int, int, int)",
     "func_L40_003F21B8": "float (int, int, int, int, float)",
 }
 

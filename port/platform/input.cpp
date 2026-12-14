@@ -12,6 +12,7 @@
 #include "common/log.h"
 #include "platform/bindings.h"
 #include "platform/key_layout.h"
+#include "platform/modifier_keys.h"
 #include "platform/raw_mouse.h"
 
 namespace openrac::platform {
@@ -140,6 +141,31 @@ void gamepad_sensors_on(SDL_Gamepad* g, std::pair<int, int> sensors, bool on) {
     if (sensors.second != 0) {
         SDL_SetGamepadSensorEnabled(g, static_cast<SDL_SensorType>(sensors.second), on);
     }
+}
+
+// True while the window has the keyboard and no Cmd/Win is held: a system shortcut (Cmd+Shift+4
+// takes a screenshot) is not the game's L1, and the key-up of a key held when another window took
+// the keyboard never comes.
+bool keyboard_is_ours() {
+    return SDL_GetKeyboardFocus() != nullptr && (SDL_GetModState() & SDL_KMOD_GUI) == 0;
+}
+
+// The keys held now, by scancode; none while the keyboard is not ours. A modifier whose key-up
+// the system took (modifier_keys.h) reads as let go.
+std::array<bool, kKeyCount> keys_held_now() {
+    std::array<bool, kKeyCount> held{};
+    int key_count = 0;
+    const bool* state = SDL_GetKeyboardState(&key_count);
+
+    // Nothing held while the keyboard is someone else's.
+    if (state == nullptr || !keyboard_is_ours()) {
+        return held;
+    }
+
+    std::copy_n(state, std::min(static_cast<std::size_t>(key_count), kKeyCount), held.begin());
+    drop_released_modifiers(held, system_holds_key);
+
+    return held;
 }
 
 }  // namespace
@@ -1051,17 +1077,8 @@ void Input::mouse_rate(float& vx, float& vy) const {
 
 void Input::update() {
     pull_raw_mouse();
-    int key_count = 0;
-    const bool* state = SDL_GetKeyboardState(&key_count);
-
-    // The keyboard counts only while the window has it, and not while Cmd/Win is held: a system
-    // shortcut (Cmd+Shift+4 takes a screenshot) is not the game's L1, and the key-up of a key held
-    // when another window took the keyboard never comes.
-    const bool keyboard_ours =
-        SDL_GetKeyboardFocus() != nullptr && (SDL_GetModState() & SDL_KMOD_GUI) == 0;
-    const std::span<const bool> keys(
-        state, state != nullptr && keyboard_ours ? static_cast<std::size_t>(key_count) : 0
-    );
+    const bool keyboard_ours = keyboard_is_ours();
+    const std::array<bool, kKeyCount> keys = keys_held_now();
 
     // The keyboard and mouse for the mods: what is held now, and what went down since the last
     // frame.
@@ -1071,7 +1088,7 @@ void Input::update() {
     // Each key: held now, and whether it went down since the last frame. A key held back
     // (hold_back_held) reads as let go until it is let go indeed.
     for (std::size_t k = 0; k < kKeyCount; ++k) {
-        const bool down = k < keys.size() && keys[k];
+        const bool down = keys[k];
 
         m_mod_key_latch[k] = m_mod_key_latch[k] && down;
         const bool held = down && !m_mod_key_latch[k];
@@ -1361,20 +1378,8 @@ void Input::stop_rumble() {
 }
 
 std::array<bool, kKeyCount> Input::read_keyboard() {
-    int key_count = 0;
-    const bool* state = SDL_GetKeyboardState(&key_count);
-
-    const bool keyboard_ours =
-        SDL_GetKeyboardFocus() != nullptr && (SDL_GetModState() & SDL_KMOD_GUI) == 0;
     // The keys as the pad reads them: those held back since the bindings changed read as let go.
-    std::array<bool, kKeyCount> held_keys{};
-
-    // Only while the window has the keyboard and no system key is held.
-    if (state != nullptr && keyboard_ours) {
-        std::copy_n(
-            state, std::min(static_cast<std::size_t>(key_count), kKeyCount), held_keys.begin()
-        );
-    }
+    std::array<bool, kKeyCount> held_keys = keys_held_now();
 
     m_last_keys = held_keys;
     hold_back_keys(held_keys, m_key_latch);

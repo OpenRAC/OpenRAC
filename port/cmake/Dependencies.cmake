@@ -24,6 +24,17 @@
 include_guard(GLOBAL)
 include(FetchContent)
 
+# SYSTEM keeps the port's warnings off a fetched library's headers (CMake 3.25 and later);
+# EXCLUDE_FROM_ALL builds only the parts the port links (3.28). For SDL, glslang and SPIRV-Tools,
+# also when SDL itself comes from the system.
+set(openrac_fetch_options)
+if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.25)
+  list(APPEND openrac_fetch_options SYSTEM)
+endif()
+if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.28)
+  list(APPEND openrac_fetch_options EXCLUDE_FROM_ALL)
+endif()
+
 # ---- SDL3 ----
 # A system SDL3 is used as it is (shared or static). A fetched one is built
 # static, without its test library, tests, examples or install rules: the
@@ -85,20 +96,11 @@ else()
     # env) would be a library players do not have.
     set(SDL_SYSTEM_ICONV OFF CACHE BOOL "" FORCE)
   endif()
-  # SYSTEM keeps the port's warnings off SDL's headers (CMake 3.25 and
-  # later); EXCLUDE_FROM_ALL builds only the parts the port links (3.28).
-  set(openrac_sdl_options)
-  if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.25)
-    list(APPEND openrac_sdl_options SYSTEM)
-  endif()
-  if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.28)
-    list(APPEND openrac_sdl_options EXCLUDE_FROM_ALL)
-  endif()
   FetchContent_Declare(SDL3
     GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
     GIT_TAG ${openrac_sdl_tag}
     GIT_SHALLOW TRUE
-    ${openrac_sdl_options}
+    ${openrac_fetch_options}
   )
   FetchContent_MakeAvailable(SDL3)
 endif()
@@ -315,7 +317,7 @@ if(OPENRAC_VULKAN AND NOT TARGET openrac_vulkan)
     GIT_SHALLOW TRUE
     PATCH_COMMAND "${CMAKE_COMMAND}" -DSOURCE_DIR=<SOURCE_DIR>
       -P "${CMAKE_CURRENT_LIST_DIR}/PatchGlslang.cmake"
-    ${openrac_sdl_options}
+    ${openrac_fetch_options}
   )
   # The first three are only downloaded (SOURCE_SUBDIR names no directory): their headers and
   # volk's one source are compiled below.
@@ -328,7 +330,7 @@ if(OPENRAC_VULKAN AND NOT TARGET openrac_vulkan)
   FetchContent_Declare(spirv_tools
     GIT_REPOSITORY https://github.com/KhronosGroup/SPIRV-Tools.git
     GIT_TAG 2ec8457ab33d539b6f1fecc998360c0b8b05ed4f
-    ${openrac_sdl_options})
+    ${openrac_fetch_options})
   FetchContent_MakeAvailable(spirv_headers)
   set(SPIRV-Headers_SOURCE_DIR "${spirv_headers_SOURCE_DIR}")
   set(SPIRV_SKIP_TESTS ON CACHE BOOL "" FORCE)

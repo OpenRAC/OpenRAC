@@ -11,7 +11,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* The hand file is the console's C, where a pointer is 32 bits: its cast of a moby's pointer to
+ * an unsigned int is whole there, and here it reaches only the stub below, which ignores it. */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wpointer-to-int-cast"
 #include "../game/rac1-pal/hand/game_moby_grid.c"
+#pragma GCC diagnostic pop
 
 /* The console's 32 MiB arena: no expanded (modded) memory, so no expanded grid. */
 int rac1_expanded_ram(void) {

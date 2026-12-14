@@ -68,6 +68,7 @@ from program import Function, Program, Signature, call_copy as program_call_copy
 
 ARG_REGS = list(range(4, 12))     # $a0-$a3, $t0-$t3 (the EE's eight integer argument registers)
 FARG_REGS = list(range(12, 20))   # $f12-$f19
+ZERO64 = "((openrac_u64)0)"       # $zero as C reads it: 64 bits wide, as every register is
 STACK_ARGS = 4                    # doublewords at 0($sp) up that a call through an address hands on (indirect)
 INT_TYPES = set(ctype.INT_NAMES) | {"gaddr"}
 WIDE = {"long long", "unsigned long long", "long", "unsigned long", "long long int", "long int",
@@ -1114,11 +1115,14 @@ class Translator:
 
     @staticmethod
     def R(n: int) -> str:
-        return "0" if n == 0 else f"r{n}"
+        """Register n's low 64 bits. $zero is a 64-bit 0 like every other register: a bare 0 is an int, and a shift
+        by 32 or more of it (dsll32, qmtc2's upper lanes) is undefined in C."""
+        return ZERO64 if n == 0 else f"r{n}"
 
     @staticmethod
     def H(n: int) -> str:
-        return "0" if n == 0 else f"h{n}"
+        """Register n's high 64 bits (the upper half of a 128-bit register); $zero's are 0 too."""
+        return ZERO64 if n == 0 else f"h{n}"
 
     def W(self, n: int, value: str) -> list[str]:
         return [] if n == 0 else [f"r{n} = {value};"]

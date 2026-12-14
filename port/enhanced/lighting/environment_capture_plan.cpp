@@ -15,24 +15,24 @@ namespace {
 // Selects photographs for the coverage regions: a set cover, then photographs added while they
 // lower the receivers' error, then each region's cheapest photograph.
 struct CaptureSelection {
-    const Scene& scene;                             // Collision.
-    const BakeSettings& settings;                   // Bake controls.
-    const EnvironmentBakeSettings& options;         // Capture limits.
-    std::span<const EnvironmentFloor> floors;       // Every floor.
-    EnvironmentNeighbourhoods& neighbourhoods;      // Reachable floors.
-    EnvironmentPlacementReport& report;             // Diagnostics.
-    std::vector<EnvironmentInfluence>& influences;  // Each region's photograph and box.
-    std::vector<EnvironmentProbe> regions;          // Coverage regions, then domain patches.
-    std::vector<unsigned> origins;                  // Each region's floor.
-    unsigned coverage_count = 0;                    // Coverage regions before the patches.
-    std::vector<unsigned> region_owners;            // Each region's space.
-    unsigned count = 0;                             // Every region.
-    std::vector<std::vector<unsigned>> receivers;   // Floors each region covers.
-    std::vector<std::vector<double>> costs;         // Error of each capture for each region.
-    std::vector<bool> chosen;                       // Captures chosen.
-    std::vector<EnvironmentProbe> captures;         // The chosen photographs.
-    std::vector<unsigned> compact;                  // Each capture's photograph index.
-    std::vector<unsigned> owners;                   // Each photograph's space.
+    const Scene& scene;                              // Collision.
+    const BakeSettings& settings;                    // Bake controls.
+    const EnvironmentBakeSettings& options;          // Capture limits.
+    std::span<const EnvironmentFloor> floors;        // Every floor.
+    EnvironmentNeighbourhoods& neighbourhoods;       // Reachable floors.
+    EnvironmentPlacementReport& report;              // Diagnostics.
+    std::vector<EnvironmentInfluence>& influences;   // Each region's photograph and box.
+    std::vector<EnvironmentProbe> regions;           // Coverage regions, then domain patches.
+    std::vector<unsigned> origins;                   // Each region's floor.
+    unsigned coverage_count = 0;                     // Coverage regions before the patches.
+    std::vector<unsigned> region_owners;             // Each region's space.
+    unsigned count = 0;                              // Every region.
+    std::vector<std::vector<unsigned>> receivers{};  // Floors each region covers.
+    std::vector<std::vector<double>> costs{};        // Error of each capture for each region.
+    std::vector<bool> chosen{};                      // Captures chosen.
+    std::vector<EnvironmentProbe> captures{};        // The chosen photographs.
+    std::vector<unsigned> compact{};                 // Each capture's photograph index.
+    std::vector<unsigned> owners{};                  // Each photograph's space.
 
     // Returns the size that normalises floor `f`'s error.
     [[nodiscard]] float scale(unsigned f) const {
@@ -287,7 +287,7 @@ struct CaptureSelection {
             return INFINITY;
         }
 
-        return error / std::max(std::size_t(1), receivers[r].size());
+        return error / static_cast<double>(std::max(std::size_t(1), receivers[r].size()));
     }
 
     // Scores each capture for each region.

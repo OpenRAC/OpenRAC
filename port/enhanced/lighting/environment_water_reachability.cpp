@@ -154,7 +154,8 @@ void fill_underwater_floor_gaps(const WaterFloors& in) {
         const auto consistent = dry.level.consistent;
 
         // Only small components under one consistent water level.
-        if (!water || !consistent || component.size() * spacing * spacing > 64) {
+        if (!water || !consistent
+            || static_cast<float>(component.size()) * spacing * spacing > 64) {
             continue;
         }
 

@@ -466,13 +466,16 @@ def main(argv: list[str] | None = None) -> int:
     host_rows = {names.function(c[0])[0] for c in (line.split("\t") for line in
                  (PRIMARY / "libraries.tsv").read_text(encoding="utf-8").splitlines())
                  if not c[0].startswith("#") and len(c) > 3 and c[3] == "host"}
+    # (Nor one release.json's hostgen "asm" "signatures" removes with null: NTSC-U's C defines it
+    # now, and hostgen takes the prototype from that C.)
+    removed = {k for k, v in hand.get("hostgen", {}).get("asm", {}).get("signatures", {}).items() if v is None}
     for path in host_files():
         if path.suffix != ".c":
             continue
         for m in HOST_DEF.finditer(strip_comments(path.read_text(encoding="utf-8"))):
             ret, name, params = m.group(1), m.group(2), m.group(3)
             new, _status = names.function(name)
-            if absent(new, names) or new in signatures or new in host_rows:
+            if absent(new, names) or new in signatures or new in host_rows or new in removed:
                 continue
             types = [] if params.strip() in ("", "void") else [
                 re.sub(r"\s*\b\w+$", "", p.strip()) or p.strip() for p in params.split(",")]

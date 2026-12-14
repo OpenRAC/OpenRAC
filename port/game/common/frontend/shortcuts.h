@@ -28,9 +28,7 @@ enum class Id : std::uint8_t {
     FrameCounter,
     EnhancedGraphics,
     TexturePack,
-    // hidden: Photo mode waits for a later release; the freecam is back until then.
-    // PhotoMode,
-    // hidden end
+    PhotoMode,
     StatsPanel,
     RecordDiagnostics,
     Pause,

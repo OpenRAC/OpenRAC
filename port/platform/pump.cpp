@@ -144,7 +144,10 @@ void pump_events() {
     }
 }
 
-bool poll_event(SDL_Event& event) {
+namespace {
+
+// The next event, as poll_event (pump.h) returns it, before it is logged.
+bool next_event(SDL_Event& event) {
     // Events already queued come first; the system is read only when the queue is empty.
     if (SDL_PeepEvents(&event, 1, SDL_GETEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST) > 0) {
         return true;
@@ -154,6 +157,8 @@ bool poll_event(SDL_Event& event) {
 
     return SDL_PeepEvents(&event, 1, SDL_GETEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST) > 0;
 }
+
+}  // namespace
 
 #else
 
@@ -220,7 +225,10 @@ void pump_events() {
 #endif
 }
 
-bool poll_event(SDL_Event& event) {
+namespace {
+
+// The next event, as poll_event (pump.h) returns it, before it is logged.
+bool next_event(SDL_Event& event) {
 #if defined(OPENRAC_IOS)
     const bool found = SDL_PollEvent(&event);
 
@@ -242,6 +250,60 @@ bool poll_event(SDL_Event& event) {
 #endif
 }
 
+}  // namespace
+
 #endif
+
+namespace {
+
+// True once the window was asked to close, so the quit after it can say so.
+bool g_close_asked = false;
+
+// Writes the events that end the program or take the keyboard away to the log. Without them a
+// run that just stops looks the same as a silent fault, and a player who switched windows is not
+// seen.
+void log_window_event(const SDL_Event& event) {
+    switch (event.type) {
+        case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+            g_close_asked = true;
+            log::info("window: close asked (close button, Alt+F4 or another program)");
+            break;
+        case SDL_EVENT_QUIT:
+            log::info(
+                "quit: {}",
+                g_close_asked ? "the window was closed"
+                              : "not the window (the game itself, Ctrl+C or the system)"
+            );
+            break;
+        case SDL_EVENT_WINDOW_FOCUS_LOST:
+            log::info("window: keyboard focus lost");
+            break;
+        case SDL_EVENT_WINDOW_FOCUS_GAINED:
+            log::info("window: keyboard focus back");
+            break;
+        case SDL_EVENT_WINDOW_MINIMIZED:
+            log::info("window: minimized");
+            break;
+        case SDL_EVENT_WINDOW_RESTORED:
+            log::info("window: restored");
+            break;
+        // Every other event is not logged.
+        default:
+            break;
+    }
+}
+
+}  // namespace
+
+bool poll_event(SDL_Event& event) {
+    // No event: nothing to log.
+    if (!next_event(event)) {
+        return false;
+    }
+
+    log_window_event(event);
+
+    return true;
+}
 
 }  // namespace openrac::platform

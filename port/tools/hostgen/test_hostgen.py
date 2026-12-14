@@ -5256,6 +5256,38 @@ class FromAssembly(unittest.TestCase):
         self.assertEqual(out, ["0.000", "0.000", "0.000", "1.000", "1.000", "2.000", "0.000", "0.000",
                                "4660", "259", "0.000", "0.000", "0.000", "1.000", "1.000", "4660"])
 
+    def test_zero_register_is_64_bits_wide(self):
+        # $zero read by a 64-bit shift: qmtc2 $0 clears all four lanes (its y and w come from
+        # `$zero >> 32`), and dsll32/dsrl32 of $zero give 0. A bare int 0 shifted by 32 is
+        # undefined in C, and clang kept the lanes' old values.
+        out = self.run_asm("""
+            extern float D_00300000[4];
+            extern int D_00300100[2];
+            INCLUDE_ASM("asm", func_00100000);
+            extern void func_00100000(float *v, int *w);
+            int test_main(void) {
+                int i;
+                for (i = 0; i < 4; i++) D_00300000[i] = (float)(i + 5);
+                func_00100000(D_00300000, D_00300100);
+                for (i = 0; i < 4; i++) test_print_float(D_00300000[i]);
+                test_print(D_00300100[0]);
+                test_print(D_00300100[1]);
+                return 0;
+            }
+        """, {"func_00100000": (0x00100000, """
+                lqc2 $vf7, 0($4)       # (5, 6, 7, 8)
+                qmtc2 $0, $vf7
+                sqc2 $vf7, 0($4)
+                addiu $2, $0, -1
+                dsll32 $2, $0, 3
+                sw $2, 0($5)
+                addiu $3, $0, -1
+                dsrl32 $3, $0, 0
+                jr $31
+                sw $3, 4($5)
+            """)}, symbols={})
+        self.assertEqual(out, ["0.000"] * 4 + ["0", "0"])
+
     def test_vu0_flags_and_clipping(self):
         # MAC and STATUS after a macro subtraction, read with CFC2 as the collision code does; the
         # clip flag of two VCLIPw; the invalid flag of 0 / 0 (item 9).
