@@ -401,8 +401,12 @@ do_game() {
 do_installer() {
     local version base=$OPENRAC_DEV_BASE number=$OPENRAC_DEV_NUMBER create_updater=false config sig
     local endpoint keydir
-    keydir=$(mktemp -d)
+    # In the checkout's own output folder, not mktemp's: on Windows pixi's git brings another
+    # mktemp whose /tmp is not this shell's /tmp, so the folder it names did not exist here.
+    keydir=$out/keys
+    rm -rf "$keydir"
     on_exit_remove "$keydir"
+    (umask 077 && mkdir "$keydir")
     rm -rf launcher/target/release/bundle launcher/target/universal-apple-darwin/release/bundle
     if [ -n "${TAURI_SIGNING_PRIVATE_KEY_RAW:-}" ]; then
         printf '%s' "$TAURI_SIGNING_PRIVATE_KEY_RAW" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
