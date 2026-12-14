@@ -140,7 +140,14 @@ def token() -> str:
     if not app_id or not key:
         raise GitHubError("GITHUB_APP_ID and GITHUB_APP_KEY are needed (the secrets github_app_id and github_app_key)")
     jwt = app_jwt(app_id, key)
-    installation = call("GET", f"repos/{REPO}/installation", jwt)
+    installation = call("GET", f"repos/{REPO}/installation", jwt, ok_missing=True)
+    if installation is None:
+        # Which App the secrets are and where it is installed: what to fix on GitHub.
+        app = call("GET", "app", jwt)
+        where = [i["account"]["login"] + (" (all repositories)" if i.get("repository_selection") == "all" else " (selected repositories)")
+                 for i in call("GET", "app/installations", jwt)]
+        raise GitHubError(f"the App {app['slug']} (id {app['id']}) is not installed on {REPO}; "
+                          f"it is installed on: {', '.join(where) or 'nothing'}")
     return call("POST", f"app/installations/{installation['id']}/access_tokens", jwt)["token"]
 
 

@@ -24,6 +24,7 @@ class FakeGitHub:
     def __init__(self):
         self.releases, self.assets, self.tags, self.next_id = [], {}, {}, 1
         self.race = None
+        self.not_installed = False
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self.handler())
         self.url = f"http://127.0.0.1:{self.server.server_port}"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -73,7 +74,11 @@ class FakeGitHub:
                 url = urllib.parse.urlparse(self.path)
                 parts = url.path.strip("/").split("/")
                 if url.path.endswith("/installation"):
-                    return self.answer(200, {"id": 7})
+                    return self.answer(404) if fake.not_installed else self.answer(200, {"id": 7})
+                if url.path == "/app":
+                    return self.answer(200, {"id": 1, "slug": "openrac-bot"})
+                if url.path == "/app/installations":
+                    return self.answer(200, [{"account": {"login": "someone"}, "repository_selection": "selected"}])
                 if parts[-1] == "releases":
                     return self.answer(200, [fake.release_json(r) for r in reversed(fake.releases)])
                 if parts[-2] == "releases":
@@ -382,6 +387,12 @@ class TestGitHubRelease(unittest.TestCase):
             github_release.app_jwt("1", "not a key")
         with self.assertRaisesRegex(github_release.GitHubError, "openssl could not sign"):
             github_release.app_jwt("1", "-----BEGIN PRIVATE KEY-----\nQUJD\n-----END PRIVATE KEY-----")
+
+    def test_an_app_not_installed_says_where_it_is(self):
+        self.github.not_installed = True
+        result = self.run_tool("state", "x")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("openrac-bot (id 1) is not installed on OpenRAC/OpenRAC; it is installed on: someone (selected", result.stderr)
 
     def test_no_app_no_call(self):
         env = {k: v for k, v in os.environ.items() if not k.startswith("GITHUB_APP")}
