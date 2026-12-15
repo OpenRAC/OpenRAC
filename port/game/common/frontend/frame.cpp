@@ -5774,6 +5774,7 @@ void keep_effects(
     k.effect_images = std::move(g->effect_images);
     k.sky_shells = g->sky_shells;
     k.sky_shell_mask = std::exchange(g->sky_shell_mask, 0u);
+    k.sky_shells_under_sprites = std::exchange(g->sky_shells_under_sprites, 0u);
 
     // The list's own tick's quads (above). The game's FadeToBlack (after a story card, between
     // scenes) sends the last display list again for each of its frames, with its black over it,
@@ -6064,6 +6065,7 @@ bool skip_tick(const TickRead& tick, const TickPackets& packets) {
         g->particles.clear();
         g->sky_sprites.clear();
         g->sky_shell_mask = 0;
+        g->sky_shells_under_sprites = 0;
         return true;
     }
 

@@ -150,6 +150,8 @@ struct Kept {
     // The sky shells drawn this tick, eight slots with a bit each in sky_shell_mask.
     std::array<renderer::Mat4, 8> sky_shells{};
     unsigned sky_shell_mask = 0;
+    // The shells drawn this tick before its sky sprites, a bit each (sky_sprite).
+    unsigned sky_shells_under_sprites = 0;
     // The tick before's shells, where it was the one before (keep_effects): a frame between ticks
     // turns each from there (scene_hud.cpp).
     std::array<renderer::Mat4, 8> prev_sky_shells{};
@@ -532,6 +534,8 @@ struct State {
     std::array<renderer::Mat4, 8> sky_shells{};
     // Bit n is set when shell n was drawn.
     unsigned sky_shell_mask = 0;
+    // Bit n is set when shell n was drawn before the first sky sprite (sky_sprite).
+    unsigned sky_shells_under_sprites = 0;
 
     // The live particles the game drew since the last frame (particle): record, texture source.
     struct Particle {

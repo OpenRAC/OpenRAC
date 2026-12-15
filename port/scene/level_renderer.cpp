@@ -2888,6 +2888,12 @@ void LevelScene::draw_layer(
 bool LevelScene::prepare_layer_frame(
     Layer layer, const renderer::FrameInput& input, renderer::RenderState& state
 ) {
+    // Sky owns one scoped shadow/atmosphere/colour plan; levels without sky prepare transport at terrain.
+    if (layer == Layer::Sky) {
+        draw_sky(input, state, SkyShells::All);
+        return false;
+    }
+
     sync_position_stream();
 
     // The lighting's deformation is updated before any layer draws.
@@ -2898,12 +2904,6 @@ bool LevelScene::prepare_layer_frame(
     // The mobys' wetness is updated with the joint palette before they draw.
     if (layer == Layer::Mobys && m_lighting) {
         m_lighting->prepare_wetness(input, m_palette, m_wetness_hero);
-    }
-
-    // Sky owns one scoped shadow/atmosphere/colour plan; levels without sky prepare transport at terrain.
-    if (layer == Layer::Sky) {
-        render_sky(input, state);
-        return false;
     }
 
     // A missing sky bucket must still prepare the same transport before world colour.
@@ -4823,10 +4823,11 @@ void LevelScene::publish_visible_gauges(const VisibleLayer& drawn) {
     stats::gauge("pvs enabled", drawn.draw.pvs_enabled ? 1 : 0);
 }
 
-LayerRenderer::LayerRenderer(LevelScene& scene, Layer layer)
+LayerRenderer::LayerRenderer(LevelScene& scene, Layer layer, SkyShells sky_shells)
     : BucketRenderer(layer_name(layer), bucket_of(layer)),
       m_scene(scene),
-      m_layer(layer) {}
+      m_layer(layer),
+      m_sky_shells(sky_shells) {}
 
 bool LayerRenderer::prepares_colour_chain() const {
     return m_layer != Layer::Sky && enhanced_rendering_available();
@@ -4864,7 +4865,12 @@ void LayerRenderer::render(const renderer::FrameInput& input, renderer::RenderSt
         m_scene.set_instances(m_layer, m_scene.animated_instances(input.seconds));
     }
 
-    m_scene.draw_layer(m_layer, input, state);
+    // The sky draws only its part of the shells; the other layers draw whole.
+    if (m_layer == Layer::Sky) {
+        m_scene.draw_sky(input, state, m_sky_shells);
+    } else {
+        m_scene.draw_layer(m_layer, input, state);
+    }
 
     // The mobys' debug views draw after them.
     if (m_layer == Layer::Mobys) {

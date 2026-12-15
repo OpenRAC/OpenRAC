@@ -425,6 +425,8 @@ bool EffectRenderer::draws(const EffectStrip& strip, const FrameInput& input) co
             return liquid;
         case EffectPart::Rest:
             return !liquid;
+        case EffectPart::Sky:
+            return false;
         case EffectPart::All:
             break;
     }
@@ -433,6 +435,11 @@ bool EffectRenderer::draws(const EffectStrip& strip, const FrameInput& input) co
 }
 
 bool EffectRenderer::draws(const EffectQuad& quad, const FrameInput& input) const {
+    // The sky's sprites go to the sky's part, or to the part that draws every quad.
+    if (quad.sky || m_part == EffectPart::Sky) {
+        return quad.sky && (m_part == EffectPart::Sky || m_part == EffectPart::All);
+    }
+
     // A native quad names no GS block: it is never an off-screen target's nor moved earlier.
     if (quad.native) {
         return m_part == EffectPart::All || m_part == EffectPart::Rest;
@@ -756,8 +763,8 @@ void EffectRenderer::prepare_colour_reads() {
 
 // Collect material meshes before drawing effects so providers can snapshot the untouched scene.
 bool EffectRenderer::draws_quads(const FrameInput& input) const {
-    // The opaque part draws the quads it owns; the liquids none; the rest all there are.
-    if (m_part == EffectPart::Opaque) {
+    // The opaque and sky parts draw the quads they own; the liquids none; the rest all there are.
+    if (m_part == EffectPart::Opaque || m_part == EffectPart::Sky) {
         return std::ranges::any_of(input.effects, [&](const EffectQuad& q) {
             return draws(q, input);
         });

@@ -1078,6 +1078,9 @@ set_tests_properties(renderer_direct PROPERTIES SKIP_RETURN_CODE 77)
 # blends weighed by the target's alpha (renderer/effects/effect_state.h).
 openrac_add_test(native_material_gpu LIBS openrac_renderer openrac_platform)
 set_tests_properties(native_material_gpu PROPERTIES SKIP_RETURN_CODE 77)
+# The sky's sprites drawn only by the sky's effect part (between the sky's shells).
+openrac_add_test(sky_sprite_part_gpu LIBS openrac_renderer openrac_platform)
+set_tests_properties(sky_sprite_part_gpu PROPERTIES SKIP_RETURN_CODE 77)
 
 openrac_add_test(program_cache LIBS openrac_renderer openrac_platform)
 set_tests_properties(program_cache PROPERTIES SKIP_RETURN_CODE 77)

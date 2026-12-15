@@ -38,7 +38,8 @@ enum class EffectPart : std::uint8_t {
     All,      // every strip, then every quad
     Opaque,   // depth-writing draws that replace the destination colour
     Liquids,  // only the solid strips (liquid_strip), with depth written
-    Rest,     // the strips that are not, then every quad
+    Rest,     // the strips that are not, then every quad but the sky's sprites
+    Sky,      // only the sky's sprites (EffectQuad::sky), between the sky's shells
 };
 
 // Whether a strip drawn under TEST writes Z: not when its alpha test never passes and its AFAIL

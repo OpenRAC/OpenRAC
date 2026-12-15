@@ -81,6 +81,15 @@ struct GameScenery {
     std::vector<int> mod_hidden_ties;
 };
 
+// Which of the sky's shells a sky pass draws. The game draws its sky's sprites (stars, glows)
+// between two of the shells: the shells drawn before them lie under the sprites, the others over
+// them (FrameInput::sky_shells_under_sprites).
+enum class SkyShells : std::uint8_t {
+    All,           // every shell, then the fog overlay
+    UnderSprites,  // the shells the game drew before the sprites
+    OverSprites,   // the other shells, then the fog overlay
+};
+
 // A loaded level on the GPU and what draws it: its models, instances, materials, shadows and
 // the registered lighting hook, drawn one layer at a time.
 //
@@ -141,6 +150,11 @@ public:
         renderer::RenderState& state,
         std::string_view pass_name = {},
         bool world_view = true
+    );
+    // Draws the sky's `shells` of the frame into the bound target, as draw_layer draws all of
+    // them for the sky layer.
+    void draw_sky(
+        const renderer::FrameInput& input, renderer::RenderState& state, SkyShells shells
     );
     // The mod-only animated scenery layer at this presentation time (seconds since startup).
     std::vector<Instance> animated_instances(double seconds) const;
@@ -603,10 +617,15 @@ private:
     void prepare_atmosphere_inputs(const renderer::FrameInput& input, renderer::RenderState& state);
     // Prepares transport before terrain colour when the level has no sky bucket.
     void prepare_atmosphere(const renderer::FrameInput& input, renderer::RenderState& state);
-    // Queues authored sky and its transport overlay after preparing their shadow/atmosphere inputs.
-    void record_sky(const renderer::FrameInput& input, renderer::RenderState& state);
+    // Queues authored sky `shells` and, unless they lie under the sprites, the transport overlay
+    // after preparing their shadow/atmosphere inputs.
+    void record_sky(
+        const renderer::FrameInput& input, renderer::RenderState& state, SkyShells shells
+    );
     // Executes eligible shadows, transport and sky from one shared plan; references stay immediate.
-    void render_sky(const renderer::FrameInput& input, renderer::RenderState& state);
+    void render_sky(
+        const renderer::FrameInput& input, renderer::RenderState& state, SkyShells shells
+    );
     // Declares the prepared level streams and possible material reads before classic colour draws.
     renderer::RasterInputs classic_colour_inputs(
         Layer layer,
@@ -1203,16 +1222,21 @@ private:
     std::vector<std::shared_ptr<SkyDrawBatch>> m_sky_draw_batches;
     // Returns a sky batch no pending pass holds, emptied, making a new one when all are held.
     std::shared_ptr<SkyDrawBatch> free_sky_batch();
-    // Fills `batch` with the sky layer's draws and the buffers and textures they read, preparing
-    // each texture in `state` for `input`'s filter.
+    // Fills `batch` with the sky layer's draws of `shells` and the buffers and textures they read,
+    // preparing each texture in `state` for `input`'s filter.
     void collect_sky_draws(
-        const renderer::FrameInput& input, renderer::RenderState& state, SkyDrawBatch& batch
+        const renderer::FrameInput& input,
+        renderer::RenderState& state,
+        SkyShells shells,
+        SkyDrawBatch& batch
     );
-    // Adds a draw to `batch` for each primitive of sky `group`, with its texture, tint and shell.
+    // Adds a draw to `batch` for each primitive of sky `group` among `shells`, with its texture,
+    // tint and shell.
     void add_sky_primitive_draws(
         const Group& group,
         const renderer::FrameInput& input,
         renderer::RenderState& state,
+        SkyShells shells,
         SkyDrawBatch& batch
     );
     // Draws `batch`'s shells into its target in their order, blended. The authored sky pass's
@@ -1974,8 +1998,8 @@ private:
 // One layer of a LevelScene, as a bucket of the renderer.
 class LayerRenderer : public renderer::BucketRenderer {
 public:
-    // Draws `layer` of `scene`, which outlives it.
-    LayerRenderer(LevelScene& scene, Layer layer);
+    // Draws `layer` of `scene`, which outlives it; for the sky layer, its `sky_shells`.
+    LayerRenderer(LevelScene& scene, Layer layer, SkyShells sky_shells = SkyShells::All);
 
     void render(const renderer::FrameInput& input, renderer::RenderState& state) override;
     [[nodiscard]] Result<void> record_colour(
@@ -2040,8 +2064,9 @@ public:
     [[nodiscard]] bool owns_gpu_timing() const override { return true; }
 
 private:
-    LevelScene& m_scene;  // The scene drawn; not owned.
-    Layer m_layer;        // The layer drawn.
+    LevelScene& m_scene;     // The scene drawn; not owned.
+    Layer m_layer;           // The layer drawn.
+    SkyShells m_sky_shells;  // The sky's shells drawn, for the sky layer.
 };
 
 }  // namespace openrac::scene

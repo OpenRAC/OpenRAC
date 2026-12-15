@@ -381,6 +381,7 @@ void set_packets(SceneFrame& frame) {
     set_effects(frame);
     input.sky_shells = scene.sky_shells;
     input.sky_shell_mask = scene.sky_shell_mask;
+    input.sky_shells_under_sprites = scene.sky_shells_under_sprites;
 
     blend_sky_shells(frame);
     input.effect_uploads = scene.effect_uploads;

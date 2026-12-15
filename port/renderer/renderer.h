@@ -137,6 +137,9 @@ struct EffectQuad {
     EffectState state{};
     // Index into FrameInput::effect_images plus one; 0 for none.
     std::uint32_t image = 0;
+    // A sky sprite (a star or glow of the sky): drawn among the sky's shells, by the sky's own
+    // effect part (EffectPart::Sky), not with the world's effects.
+    bool sky = false;
 };
 
 // A strip the game sent to its VU1 strip program (rac1: func_L00_001FDE48's packets: the seas,
@@ -311,6 +314,9 @@ struct FrameInput {
     std::array<Mat4, 8> sky_shells{};
     // Bit k set: sky shell k has a matrix in sky_shells.
     unsigned sky_shell_mask = 0;
+    // Bit k set: the game drew sky shell k before the sky's sprites, so the sprites go over it.
+    // The other shells go over the sprites.
+    unsigned sky_shells_under_sprites = 0;
     // The vertices of every strip (EffectStrip::first).
     std::span<const EffectVertex> strip_vertices{};
     // The frame's world effect strips, in the order the game sent them.

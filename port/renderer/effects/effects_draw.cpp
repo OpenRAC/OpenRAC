@@ -687,10 +687,11 @@ struct EffectRenderer::DrawPass {
         const bool quads = prepared.quads;
         std::vector<std::size_t> quad_uploads;
 
+        // The opaque and sky parts draw only quads that upload nothing: the rest sends them all.
+        const bool uploads = quads && r.m_part != EffectPart::Opaque && r.m_part != EffectPart::Sky;
+
         // Gather each quad's CLUT and pixel uploads, in list order.
-        for (const EffectQuad& q : quads&& r.m_part != EffectPart::Opaque
-                                       ? input.effects
-                                       : std::span<const EffectQuad>{}) {
+        for (const EffectQuad& q : uploads ? input.effects : std::span<const EffectQuad>{}) {
             // A complete texture/palette pair must exist before either is uploaded.
             if (q.uploads >= 0
                 && static_cast<std::size_t>(q.uploads) + 1 < input.effect_uploads.size()) {

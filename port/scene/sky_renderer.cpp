@@ -4,6 +4,7 @@
 // LevelScene's sky phase, part of level_renderer.h: current shadows, atmosphere transport and
 // preserved sky colour in one scope.
 #include <algorithm>
+#include <climits>
 #include <stdexcept>
 
 #include "common/stats.h"
@@ -39,6 +40,25 @@ renderer::Mat4 sky_shell_matrix(const renderer::FrameInput& input, int shell) {
     result[15] = 1.0f;
 
     return result;
+}
+
+// Whether sky shell `shell` is among `shells`, given the shells the game drew under the sky's
+// sprites (`under_sprites`, a bit each). A shell with no number lies over them.
+bool sky_shell_drawn(SkyShells shells, int shell, unsigned under_sprites) {
+    const bool under = shell >= 0 && shell < static_cast<int>(sizeof(unsigned) * CHAR_BIT)
+                       && (under_sprites & (1u << shell)) != 0;
+
+    // Each half of the sky takes its own shells; the whole sky takes them all.
+    switch (shells) {
+        case SkyShells::UnderSprites:
+            return under;
+        case SkyShells::OverSprites:
+            return !under;
+        case SkyShells::All:
+            return true;
+    }
+
+    return true;
 }
 
 // Sorts `buffers` by name and keeps each buffer once, for a pass's input list.
@@ -129,10 +149,25 @@ struct LevelScene::SkyDrawBatch {
     renderer::Mat4 view_projection;
 };
 
-void LevelScene::record_sky(const renderer::FrameInput& input, renderer::RenderState& state) {
+void LevelScene::draw_sky(
+    const renderer::FrameInput& input, renderer::RenderState& state, SkyShells shells
+) {
+    sync_position_stream();
+
+    // The lighting's deformation is updated before any layer draws.
+    if (m_lighting) {
+        m_lighting->prepare_deformation(input, *this);
+    }
+
+    render_sky(input, state, shells);
+}
+
+void LevelScene::record_sky(
+    const renderer::FrameInput& input, renderer::RenderState& state, SkyShells shells
+) {
     const auto batch = free_sky_batch();
 
-    collect_sky_draws(input, state, *batch);
+    collect_sky_draws(input, state, shells, *batch);
     sort_unique_buffers(batch->geometry);
     sort_unique_textures(batch->textures);
     prepare_atmosphere_inputs(input, state);
@@ -159,8 +194,8 @@ void LevelScene::record_sky(const renderer::FrameInput& input, renderer::RenderS
         }
     }
 
-    // The fog overlay composites over the authored sky.
-    if (m_lighting) {
+    // The fog overlay composites over the authored sky, once it is all drawn.
+    if (m_lighting && shells != SkyShells::UnderSprites) {
         m_lighting->draw_atmosphere_sky(state.target);
     }
 }
@@ -183,7 +218,10 @@ std::shared_ptr<LevelScene::SkyDrawBatch> LevelScene::free_sky_batch() {
 }
 
 void LevelScene::collect_sky_draws(
-    const renderer::FrameInput& input, renderer::RenderState& state, SkyDrawBatch& batch
+    const renderer::FrameInput& input,
+    renderer::RenderState& state,
+    SkyShells shells,
+    SkyDrawBatch& batch
 ) {
     auto& geometry = batch.geometry;
 
@@ -209,7 +247,7 @@ void LevelScene::collect_sky_draws(
         geometry.push_back(
             {group.instances, static_cast<std::size_t>(group.count) * sizeof(InstanceData), true}
         );
-        add_sky_primitive_draws(group, input, state, batch);
+        add_sky_primitive_draws(group, input, state, shells, batch);
     }
 }
 
@@ -217,10 +255,16 @@ void LevelScene::add_sky_primitive_draws(
     const Group& group,
     const renderer::FrameInput& input,
     renderer::RenderState& state,
+    SkyShells shells,
     SkyDrawBatch& batch
 ) {
     // One draw per primitive, with its texture, its tint and its shell's matrix.
     for (const Primitive& primitive : m_models[group.model].primitives) {
+        // A shell of the other half of the sky is drawn by that half's pass.
+        if (!sky_shell_drawn(shells, primitive.shell, input.sky_shells_under_sprites)) {
+            continue;
+        }
+
         const Material& material = m_materials[static_cast<std::size_t>(primitive.material)];
 
         const renderer::TextureHandle texture =
@@ -292,15 +336,18 @@ void LevelScene::draw_sky_batch(const SkyDrawBatch& batch, renderer::RenderState
     glBindVertexArray(0);
 }
 
-void LevelScene::render_sky(const renderer::FrameInput& input, renderer::RenderState& state) {
+void LevelScene::render_sky(
+    const renderer::FrameInput& input, renderer::RenderState& state, SkyShells shells
+) {
     // Outside a surface chain, or inside one already, the sky records straight away.
     if (!can_prepare_atmosphere(input) || renderer::collecting_surface_chain()) {
-        record_sky(input, state);
+        record_sky(input, state, shells);
         return;
     }
 
-    const auto result =
-        renderer::run_surface_chain([this, &input, &state] { record_sky(input, state); });
+    const auto result = renderer::run_surface_chain([this, &input, &state, shells] {
+        record_sky(input, state, shells);
+    });
 
     // A surface chain that could not run is a hard error.
     if (!result) {

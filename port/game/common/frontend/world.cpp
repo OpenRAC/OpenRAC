@@ -376,6 +376,50 @@ void init_level_renderer(int level, std::string& error) {
     crash::level_breadcrumb(ready ? "level renderer ready" : "level renderer init failed", level);
 }
 
+// Whether the sky's sprites go with the world's effects, over every shell (a reference switch).
+bool sky_sprite_order_off() {
+    static const bool& off = stats::probe(
+        "OPENRAC_SKY_SPRITE_ORDER_OFF",
+        "Reference: the sky's sprites drawn with the world's effects, over every sky shell"
+    );
+
+    return off;
+}
+
+// Adds the sky's renderers in the game's order: the shells it draws before the sky's sprites, the
+// sprites, then the other shells. A sprite renderer that cannot be made leaves the sprites out.
+void add_sky_renderers(std::string& error) {
+    renderer::Renderer& passes = *g->render.renderer;
+
+    passes.add(
+        std::make_unique<scene::LayerRenderer>(
+            g->render.scene, scene::Layer::Sky, scene::SkyShells::UnderSprites
+        ),
+        error
+    );
+
+    // The sprites take the effects' fog as the world's effects do.
+    if (passes.add(
+            std::make_unique<renderer::EffectRenderer>(
+                "sky sprites",
+                renderer::EffectPart::Sky,
+                renderer::Bucket::Sky,
+                enhanced::atmosphere_material(g->render.scene)
+            ),
+            error
+        )
+        == nullptr) {
+        log::error("sky sprite renderer: {}", error);
+    }
+
+    passes.add(
+        std::make_unique<scene::LayerRenderer>(
+            g->render.scene, scene::Layer::Sky, scene::SkyShells::OverSprites
+        ),
+        error
+    );
+}
+
 }  // namespace
 
 // Sets up modern shadow passes once the level has validated probe lighting.
@@ -913,12 +957,18 @@ void use_level(int number) {
                     log::error("shadow renderer: {}", error);
                 }
             }
-            g->render.renderer->add(
-                std::make_unique<scene::LayerRenderer>(
-                    g->render.scene, static_cast<scene::Layer>(layer)
-                ),
-                error
-            );
+
+            // The sky is drawn in two halves with its sprites between them; the rest whole.
+            if (static_cast<scene::Layer>(layer) == scene::Layer::Sky) {
+                add_sky_renderers(error);
+            } else {
+                g->render.renderer->add(
+                    std::make_unique<scene::LayerRenderer>(
+                        g->render.scene, static_cast<scene::Layer>(layer)
+                    ),
+                    error
+                );
+            }
 
             // rac1's opaque effects draw right after the ties, apart from the rest.
             if (static_cast<scene::Layer>(layer) == scene::Layer::Ties
@@ -1179,6 +1229,7 @@ void forget_level(std::uint64_t tick) {
     g->effect_uploads.clear();
     g->effect_images.clear();
     g->sky_shell_mask = 0;
+    g->sky_shells_under_sprites = 0;
     g->sky_sprites.clear();
     g->particles.clear();
     g->particle_textures.clear();
@@ -1710,6 +1761,12 @@ void sky_sprite(const std::uint8_t* record, std::uint64_t tex0) {
     // A sky sprite record is 0x20 bytes (assumed).
     std::array<std::uint8_t, 0x20> r;
 
+    // The shells drawn before the tick's first sprite lie under the sprites: the levels' sky code
+    // draws its first shells, then SkySpriteProc, then the rest (skyfunc.c, SkyLevelGeneric).
+    if (g->sky_sprites.empty() && !sky_sprite_order_off()) {
+        g->sky_shells_under_sprites = g->sky_shell_mask;
+    }
+
     std::memcpy(r.data(), record, r.size());
     g->sky_sprites.emplace_back(r, tex0);
 }
@@ -1746,6 +1803,7 @@ void set_sky_sprite_look(
     q.clamp = 5;
     q.tex1 = 0xFF9000000120ull;
     q.alpha = r[3];
+    q.sky = !sky_sprite_order_off();
 }
 
 // The quad of sky sprite record `r` as seen in `view`; none for a sprite with no direction,
@@ -1809,9 +1867,9 @@ std::optional<renderer::EffectQuad> sky_sprite_quad(
 
 // The sky sprites as effect quads, as SkySpriteProc draws them with the particle program (ReRAC's
 // sky_stars.rs; ISC License, Copyright (c) 2026 ReRAC contributors): around the eye, facing it,
-// the half-diagonal size * 832 / depth frame-buffer pixels, turned by the rotation, additive, behind
-// everything. Drawn far out along their direction (kSkyDistance, inside the far plane) and scaled to
-// match, so the world's depth hides them where it is in front of the sky.
+// the half-diagonal size * 832 / depth frame-buffer pixels, turned by the rotation, additive. Drawn
+// far out along their direction (kSkyDistance, inside the far plane) and scaled to match, between
+// the sky's shells as the game draws them (EffectPart::Sky), so the world goes over them.
 void sky_sprite_quads(const host::GameState& state) {
     // A state with no field of view takes tan 0.476 (about 51 degrees in all) (assumed).
     const SkyView view{
