@@ -687,7 +687,7 @@
     border: 0;
     background: none;
     box-shadow: none;
-    padding: 6px 4px;
+    padding: 6px 8px;
     border-radius: 6px;
     color: var(--amber);
     font-weight: 600;

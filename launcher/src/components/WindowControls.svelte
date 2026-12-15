@@ -1,7 +1,7 @@
 <script lang="ts">
   // The window buttons of the launcher's title bar (titleBar.svelte.ts), drawn as each system
   // draws its own, so that the bar does not look like an app's: Windows 11's caption buttons
-  // (46 px wide, the full height of the bar, red Close), GNOME's round buttons (libadwaita's
+  // (46 × 32 px at the window's top, red Close), GNOME's round buttons (libadwaita's
   // headerbar), and macOS' traffic lights. In the macOS app the system keeps its own buttons,
   // moved into the bar (src-tauri/src/title_bar.rs): this leaves room for them, and draws them only
   // in the browser preview. The glyphs are drawn here, on each system's grid.
@@ -146,17 +146,17 @@
   }
 
   /* ---- Windows 11 ---- */
-  /* At the end of the bar, against the window's edge and as tall as the bar (a tall title bar, as
-     Windows 11's own apps with tabs in it have). */
+  /* At the end of the bar, against the window's top right corner, 46 × 32 px as Windows 11's
+     standard caption buttons (user decision: the bar's full height looked too square). */
   .windows {
     display: flex;
-    align-self: stretch;
+    align-self: flex-start;
     margin-inline-end: -18px;
   }
 
   .windows .control {
     width: 46px;
-    height: 100%;
+    height: 32px;
     color: var(--system-glyph);
     background: transparent;
     transition:

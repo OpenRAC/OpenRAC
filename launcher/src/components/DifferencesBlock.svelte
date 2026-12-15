@@ -229,14 +229,16 @@
     border-top: 1px solid var(--line);
   }
 
-  /* A group's title row: the whole row folds it; what it holds on the right, one line. */
+  /* A group's title row: the whole row folds it; what it holds on the right, one line.
+     Room on both sides inside a hover's fill, as an entry's row below. */
   .group-head {
     display: flex;
     align-items: center;
     gap: 12px;
-    width: 100%;
+    width: calc(100% + 24px);
     min-height: 40px;
-    padding: 0;
+    padding: 0 12px;
+    margin-inline: -12px;
     border: 0;
     background: none;
     box-shadow: none;

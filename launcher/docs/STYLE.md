@@ -83,7 +83,7 @@ follows the same rules.
 - The title bar (Settings, General, Title bar): by default the header is the
   window's title bar on Windows, macOS and GNOME. The window buttons sit at its
   ends and look like the system's own, not the launcher's: Windows 11's caption
-  buttons (46 px wide, full height, red Close), GNOME's round buttons in the
+  buttons (46 × 32 px in the top right corner, red Close), GNOME's round buttons in the
   layout GNOME is set to, and macOS' real buttons. Their colours are the
   systems' (`--system-glyph`, `--windows-close`, `--mac-*` in app.css). Other
   Linux desktops keep the system's bar. Code: WindowControls.svelte,
