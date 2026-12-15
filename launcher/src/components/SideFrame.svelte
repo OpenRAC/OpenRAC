@@ -61,6 +61,12 @@
     padding-top: var(--nav-top);
   }
 
+  /* Their scroll bars start under the header, clear of its buttons (Close in the corner). */
+  :global(html:not([data-platform="android"])) aside::-webkit-scrollbar-track,
+  :global(html:not([data-platform="android"])) .content::-webkit-scrollbar-track {
+    margin-top: var(--nav-top);
+  }
+
   /* The list stays put while the page beside it slides (app.css). */
   :global(html:not([data-platform="android"])) aside {
     view-transition-name: side;

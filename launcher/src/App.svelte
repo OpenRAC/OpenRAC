@@ -346,6 +346,11 @@
     padding-top: var(--nav-top);
   }
 
+  /* Its scroll bar starts under the header, clear of its buttons (Close in the corner). */
+  :global(html:not([data-platform="android"])) main::-webkit-scrollbar-track {
+    margin-top: var(--nav-top);
+  }
+
   /* Android: the navigation rail beside the page, or its bar under it on a narrow window
      (Header.svelte). */
   :global(html[data-platform="android"]) .shell {
