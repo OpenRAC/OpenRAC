@@ -1038,6 +1038,12 @@ void camera_reset(const Tick& t, bool follow, bool pad_look, float dx) {
 // One camera takes the mouse's motion (`dx`, `dy`): first person, the follow camera, or the right
 // stick into `v` when the mouse `looks`.
 void turn_by_mouse(const Tick& t, bool looks, float dx, float dy, kbm::Virtual& v) {
+    // A motion that is no number (a device's bad report) turns nothing, or the camera goes NaN.
+    if (!std::isfinite(dx) || !std::isfinite(dy)) {
+        dx = 0.0f;
+        dy = 0.0f;
+    }
+
     // First person, then the follow camera, then any other camera.
     if (g_aims) {
         g_aim_dx += dx;
@@ -1153,6 +1159,11 @@ void write_vec(std::uint32_t a, kbm::Vec3 v) {
     m.write<float>(a + 8u, v.z);
 }
 
+// Whether every part of `v` is a finite number.
+bool finite(kbm::Vec3 v) {
+    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+}
+
 // Turns the follow camera's eye it wants and the one it eases towards (`offsets`): the camera's
 // reset swings them behind Ratchet; else the mouse's motion (`dx`, `dy`) turns and tilts them,
 // within the game's tilt `range`. Returns whether they changed.
@@ -1212,8 +1223,8 @@ void follow_mouse(std::uint32_t camera, std::uint32_t turn, std::uint32_t tilt) 
         {read_vec(data + kFollowWanted), read_vec(data + kFollowEye)};
     const bool moved = turn_follow(offsets, range, dx, dy);
 
-    // Write the turned offsets back only when they changed.
-    if (moved) {
+    // Write the turned offsets back only when they changed, and never as NaN or infinity.
+    if (moved && finite(offsets[0]) && finite(offsets[1])) {
         write_vec(data + kFollowWanted, offsets[0]);
         write_vec(data + kFollowEye, offsets[1]);
     }
@@ -1224,10 +1235,11 @@ void follow_mouse(std::uint32_t camera, std::uint32_t turn, std::uint32_t tilt) 
         return;
     }
 
-    // The held tilt is the game's target: the stick state at it, at rest, and the value it tilts by.
-    if (g_tilt.held) {
-        const float w = kbm::follow_target_of(g_tilt.elevation, range);
+    const float w = kbm::follow_target_of(g_tilt.elevation, range);
 
+    // The held tilt is the game's target: the stick state at it, at rest, and the value it tilts by.
+    // A target that is no number is not written.
+    if (g_tilt.held && std::isfinite(w)) {
         m.write<float>(data + kFollowTiltTarget, w);
         m.write<float>(data + kFollowTiltSpeed, 0.0f);
         m.write<float>(tilt, kbm::follow_stick_for(w, false));
@@ -1289,6 +1301,11 @@ void aligned_mouse(
     // with it, each tick the mouse turned the view.
     view = kbm::unit_or(view, {1.0f, 0.0f, 0.0f});
     const kbm::Vec3 side = kbm::unit_or(kbm::cross(u, view), {0.0f, 1.0f, 0.0f});
+
+    // A view gone NaN or infinite is not written: the game's own view stands.
+    if (!finite(view) || !finite(side)) {
+        return;
+    }
 
     write_vec(camera, view);
     write_vec(camera + 0x10u, side);

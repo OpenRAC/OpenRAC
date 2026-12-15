@@ -93,6 +93,8 @@ static unsigned s_reads; /* how many reads so far: the frontend sees whether one
 /* The stick read (a mod's rac2.camera.follow.read_stick runs within, as func_L00_00424F98__hooked),
  * then the camera it read for noted, the stick's turn scaled and the mouse's own turn. */
 void func_L00_00424F98(gaddr camera, gaddr x, gaddr y) {
+    /* A camera gone NaN is put back first, so the tick builds its view from good numbers. */
+    rac2_camera_guard(camera);
     func_L00_00424F98__hooked(camera, x, y);
     s_state = GREF(gaddr, camera + 0x70u) + 0x1C0u;
     ++s_reads;
