@@ -126,7 +126,8 @@
 }
 :root:root:not([data-platform="android"]) .hero > .title small {
   order: -1;
-  margin: 0 0 6px;
+  /* 4 px more than the words alone: room for the chips, which stand out of the line. */
+  margin: 0 0 10px;
   font-family: var(--font-sans);
   font-size: 0.75rem;
   font-weight: 600;

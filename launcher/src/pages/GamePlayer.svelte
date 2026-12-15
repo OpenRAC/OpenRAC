@@ -22,6 +22,7 @@
   import ModsSwitch from "$components/ModsSwitch.svelte";
   import ProgressBar from "$components/ProgressBar.svelte";
   import RegionChip from "$components/RegionChip.svelte";
+  import RendererChip from "$components/RendererChip.svelte";
   import SaveManagerBlock from "$components/SaveManagerBlock.svelte";
   import TexturesSwitch from "$components/TexturesSwitch.svelte";
   import { type ActionView, api, onAndroid } from "$lib/api";
@@ -186,7 +187,12 @@
                  on the desktop it goes to a line of its own, whole, when both do not fit on one. -->
             <span class="part">{name.series}</span>
             {#if name.game}<span class="part">{name.game}</span>{/if}
-            <small><RegionChip {game} version={v} busy={!!next.job} /></small>
+            <small
+              ><RegionChip {game} version={v} busy={!!next.job} /><RendererChip
+                game={game.id}
+                busy={!!next.job}
+              /></small
+            >
           </div>
 
           {#if onAndroid}
@@ -510,8 +516,12 @@
     white-space: nowrap;
   }
 
+  /* The year and region, then the renderer, on one line. */
   .title small {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
     margin-top: 6px;
     font-size: 0.8125rem;
     letter-spacing: 0.04em;
@@ -597,7 +607,8 @@
 
   :global(html[data-platform="android"]) .hero > .title small {
     order: -1;
-    margin: 0 0 6px;
+    /* 4 px more than the words alone: room for the chips, which stand out of the line. */
+    margin: 0 0 10px;
     font-family: var(--font-sans);
     font-size: 0.75rem;
     font-weight: 600;

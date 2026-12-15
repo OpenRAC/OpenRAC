@@ -401,6 +401,12 @@ there when it is added.
 - The year and region over a game's name (`RegionChip.svelte`, "2002 · PAL")
   look the same on the desktop and Android. When two discs of the game are
   known, it is a chip with a caret that opens the list of regions.
+  Beside it, the renderer chip (`RendererChip.svelte`, "Vulkan") picks the
+  game's renderer: Default, Vulkan or OpenGL. On Android with an Adreno GPU and
+  Vulkan, the same chip's list also has a "GPU driver" group (user decision: one
+  chip, not two), and the chip reads "Vulkan · Turnip". Its list is dense
+  (32 px rows) so both groups fit under the chip. The chips stand out of the line above and below, so the line
+  keeps 4 px more room under it than the words alone.
 - A state is a dot and a few words, or a tick; a pill only where a list of
   states has to be scanned (the developer pages, Tasks).
 - What only a contributor reads (serials, percentages, file names, paths) is

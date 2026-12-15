@@ -38,6 +38,7 @@
   import Menu from "./Menu.svelte";
   import ModsSwitch from "./ModsSwitch.svelte";
   import RegionChip from "./RegionChip.svelte";
+  import RendererChip from "./RendererChip.svelte";
   import TexturesSwitch from "./TexturesSwitch.svelte";
 
   let { games }: { games: GameView[] } = $props();
@@ -637,7 +638,10 @@
           out:fly={leave()}
         >
           <p class="over" in:fly={enter(0)}>
-            <RegionChip {game} version={v} busy={!!next.job} />
+            <RegionChip {game} version={v} busy={!!next.job} /><RendererChip
+              game={game.id}
+              busy={!!next.job}
+            />
           </p>
           <h1 in:fly={enter(1)}>
             <span>{name.series}</span>{#if name.game}<span>{name.game}</span>{/if}
@@ -918,8 +922,14 @@
     container-type: inline-size;
   }
 
+  /* The year and region, then the renderer, on one line. */
   .over {
-    margin: 0 0 clamp(4px, 1.4vh, 10px);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    /* 4 px more than the words alone: room for the chips, which stand out of the line. */
+    margin: 0 0 calc(clamp(4px, 1.4vh, 10px) + 4px);
     font-size: clamp(0.75rem, 1.8vh, 0.8125rem);
     text-transform: uppercase;
     letter-spacing: 0.1em;

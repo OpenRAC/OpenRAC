@@ -223,7 +223,7 @@ actions, as rac1/pal has on Windows:
 A `play` action also gets the environment Settings asks for
 (`core/src/actions.rs`, `Action::plan`): `OPENRAC_DEVELOPER=1` with developer
 tools on, `OPENRAC_LOG=verbose` with Detailed game logs, and, on Windows,
-Linux with Renderer set to Vulkan, or on macOS with Renderer set to Metal (Advanced, `Config.renderer`),
+Linux with the renderer Vulkan, or on macOS Metal (`Config.renderer`, the default; a game's own pick wins),
 `OPENRAC_GL_API=vulkan`: the port's Vulkan renderer (the default)
 (`port/renderer/vulkan`) in place of OpenGL 4.1. Where Vulkan 1.3 cannot
 start, or the build has no Vulkan renderer, the game logs why and draws with
@@ -231,7 +231,11 @@ OpenGL (`port/platform/window.cpp`). It applies from the game's next start.
 On macOS it runs on MoltenVK, which each game's application bundle carries
 (`port/cmake/MacApp.cmake`). A saved `metal` value loads as `vulkan`.
 Enhanced graphics selects Vulkan regardless of the desktop setting. OpenGL sets
-no override. Android keeps its own choice under Graphics (`src-tauri/src/android.rs`).
+no override. Each game picks its renderer with the chip beside its year and region
+(`RendererChip.svelte`, `Config.gameRenderers`); Settings has no renderer setting.
+On Android the default follows the GPU (`OpenracPlugin.kt`), and a game's pick sends
+`OPENRAC_GL_API=vulkan` or `=es`. Its GPU driver is picked the same way
+(the same chip, `Config.gameGpuDrivers`, `OPENRAC_LAUNCHER_GPU_DRIVER`).
 On iOS the launcher displays Metal as the renderer, and the game uses its bundled MoltenVK.
 
 Each version's levels have a folder of their own under one root, since the

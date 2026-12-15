@@ -105,12 +105,24 @@ christmasTheme: boolean,
  */
 detailedGameLog: boolean, 
 /**
- * What the game draws with on Windows, Linux and macOS: "vulkan" (the default), the port's
- * Vulkan renderer, shown as Metal on macOS because the game runs it through MoltenVK,
- * or "opengl" (OpenGL 4.1). Android keeps its own renderer setting. iOS uses Metal
- * through MoltenVK.
+ * The default renderer on Windows, Linux and macOS for a game with no pick of its own:
+ * "vulkan" (the port's Vulkan renderer, shown as Metal on macOS, where it runs through
+ * MoltenVK) or "opengl" (OpenGL 4.1). Settings no longer shows it; an older launcher's
+ * choice is kept. Android's default follows the GPU. iOS uses Metal through MoltenVK.
  */
 renderer: "opengl" | "vulkan", 
+/**
+ * Per game (`rac1`): the renderer it starts with in place of the default, picked on its page
+ * in Games. "vulkan" or "opengl" (OpenGL ES on Android); a game not listed uses the default:
+ * `renderer` on the desktops, the Graphics setting on Android.
+ */
+gameRenderers: Record<string, "opengl" | "vulkan">, 
+/**
+ * Android, per game (`rac1`): the GPU driver package it loads with Vulkan, by its id, or
+ * "system" for the system's driver, picked on its page in Games. A game not listed loads
+ * the one picked before per-game drivers (OpenracPlugin.kt), else the system's.
+ */
+gameGpuDrivers: { [key in string]: string }, 
 /**
  * Linux: the launcher's own window draws without WebKitGTK's accelerated compositing mode
  * (webkit.rs), for a graphics driver that crashes it. Turned on by the launcher itself after

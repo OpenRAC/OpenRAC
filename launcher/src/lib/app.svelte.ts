@@ -373,12 +373,13 @@ export async function guard<T>(work: Promise<T>): Promise<T | undefined> {
   }
 }
 
-/** OpenGL was picked: HDR is turned off in every game, as HDR starts a game with Vulkan (core
- *  hdr.rs). Returns what to tell the player, or "" when no game had HDR on. */
-export async function hdrOffForOpenGl(): Promise<string> {
-  const changed = (await guard(api.hdrOffForOpenGl())) ?? [];
+/** OpenGL was picked: HDR is turned off in every game, or in `game` alone, as HDR starts a game
+ *  with Vulkan (core hdr.rs). Returns what to tell the player, or "" when no game had HDR on. */
+export async function hdrOffForOpenGl(game: string | null = null): Promise<string> {
+  const changed = (await guard(api.hdrOffForOpenGl(game))) ?? [];
 
   if (!changed.length) return "";
+  if (game) return "HDR is off (needs Vulkan).";
   const games = changed.length === 1 ? "1 game" : `${changed.length} games`;
 
   return `HDR is now off in ${games}: HDR needs Vulkan.`;
@@ -1274,6 +1275,24 @@ export async function chooseDisc(version: string) {
     app.config = saved;
     await refresh();
   }
+}
+
+/** The renderer `game` starts with from its next start, or null for the default (RendererChip). */
+export async function chooseRenderer(game: string, renderer: Config["renderer"] | null) {
+  const saved = await guard(api.chooseRenderer(game, renderer));
+
+  if (saved) app.config = saved;
+
+  return !!saved;
+}
+
+/** Android: the GPU driver `game` loads, a package id or "system" (RendererChip). */
+export async function chooseGpuDriver(game: string, driver: string | null) {
+  const saved = await guard(api.chooseGpuDriver(game, driver));
+
+  if (saved) app.config = saved;
+
+  return !!saved;
 }
 
 export async function uninstallGame(game: string) {

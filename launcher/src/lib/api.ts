@@ -467,6 +467,12 @@ export const api = {
   scanDiscs: () => call<DiscScan>("scan_discs"),
   /** Developers only: plays this version's disc of its game; the other's set-up is kept aside. */
   chooseDisc: (version: string) => call<Config>("choose_disc", { version }),
+  /** The renderer `game` starts with, or null for the default again (core config.rs). */
+  chooseRenderer: (game: string, renderer: Config["renderer"] | null) =>
+    call<Config>("choose_renderer", { game, renderer }),
+  /** Android: the GPU driver `game` loads, a package id or "system"; null: the one picked before. */
+  chooseGpuDriver: (game: string, driver: string | null) =>
+    call<Config>("choose_gpu_driver", { game, driver }),
   syncProgressFromWeb: () => call<Library>("sync_progress_from_web"),
   applyProgressJson: (json: string) => call<Library>("apply_progress_json", { json }),
   setDiscordStatus: (status: DiscordStatus) => call<null>("set_discord_status", { status }),
@@ -832,7 +838,8 @@ export const api = {
   gpuDriverSelect: (id: string | null) => call<null>("gpu_driver_select", { id }),
   gpuDriverRemove: (id: string) => call<null>("gpu_driver_remove", { id }),
   /** OpenGL was picked: HDR off in every game's settings; the files it changed (rac1-ntsc). */
-  hdrOffForOpenGl: () => call<string[]>("hdr_off_for_opengl"),
+  /** HDR off in every game, or in `game` alone. */
+  hdrOffForOpenGl: (game: string | null = null) => call<string[]>("hdr_off_for_opengl", { game }),
   /** Android: what the game draws with from its next start. */
   gpuRendererSelect: (renderer: Renderer) => call<null>("gpu_renderer_select", { renderer }),
   /** Android: what the set-up's notification shows while the launcher is in the background; null:

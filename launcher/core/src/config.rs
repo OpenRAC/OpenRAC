@@ -70,13 +70,23 @@ pub struct Config {
     /// The game writes a detailed log (OPENRAC_LOG=verbose): level loads, controller changes,
     /// what the port is missing. Off by default, so a log stays small.
     pub detailed_game_log: bool,
-    /// What the game draws with on Windows, Linux and macOS: "vulkan" (the default), the port's
-    /// Vulkan renderer, shown as Metal on macOS because the game runs it through MoltenVK,
-    /// or "opengl" (OpenGL 4.1). Android keeps its own renderer setting. iOS uses Metal
-    /// through MoltenVK.
+    /// The default renderer on Windows, Linux and macOS for a game with no pick of its own:
+    /// "vulkan" (the port's Vulkan renderer, shown as Metal on macOS, where it runs through
+    /// MoltenVK) or "opengl" (OpenGL 4.1). Settings no longer shows it; an older launcher's
+    /// choice is kept. Android's default follows the GPU. iOS uses Metal through MoltenVK.
     #[serde(deserialize_with = "deserialize_renderer")]
     #[ts(type = "\"opengl\" | \"vulkan\"")]
     pub renderer: String,
+    /// Per game (`rac1`): the renderer it starts with in place of the default, picked on its page
+    /// in Games. "vulkan" or "opengl" (OpenGL ES on Android); a game not listed uses the default:
+    /// `renderer` on the desktops, the Graphics setting on Android.
+    #[serde(deserialize_with = "deserialize_game_renderers")]
+    #[ts(type = "Record<string, \"opengl\" | \"vulkan\">")]
+    pub game_renderers: BTreeMap<String, String>,
+    /// Android, per game (`rac1`): the GPU driver package it loads with Vulkan, by its id, or
+    /// "system" for the system's driver, picked on its page in Games. A game not listed loads
+    /// the one picked before per-game drivers (OpenracPlugin.kt), else the system's.
+    pub game_gpu_drivers: BTreeMap<String, String>,
     /// Linux: the launcher's own window draws without WebKitGTK's accelerated compositing mode
     /// (webkit.rs), for a graphics driver that crashes it. Turned on by the launcher itself after
     /// a start whose window crashed before it drew a click; the player may turn it off again.
@@ -169,6 +179,8 @@ impl Default for Config {
             christmas_theme: true,
             detailed_game_log: false,
             renderer: "vulkan".into(),
+            game_renderers: BTreeMap::new(),
+            game_gpu_drivers: BTreeMap::new(),
             safe_rendering: false,
             title_bar: crate::title_bar::TitleBar::Auto,
             play_with_mods: false,
@@ -195,6 +207,19 @@ impl Default for Config {
 impl Config {
     pub fn root(&self) -> Result<&Path, String> {
         self.root.as_deref().ok_or_else(|| "the OpenRAC folder is not set (Settings)".to_string())
+    }
+
+    /// The renderer `game` starts with on the desktops: its own pick, else the default.
+    pub fn renderer_of(&self, game: &str) -> &'static str {
+        renderer_for(self.game_renderers.get(game).unwrap_or(&self.renderer))
+    }
+
+    /// Sets `game`'s own renderer ("vulkan" or "opengl"), or clears it with None: the default again.
+    pub fn set_game_renderer(&mut self, game: &str, renderer: Option<&str>) {
+        match renderer {
+            Some(name) => self.game_renderers.insert(game.to_owned(), renderer_for(name).to_owned()),
+            None => self.game_renderers.remove(game),
+        };
     }
 }
 
@@ -224,6 +249,13 @@ pub fn renderer_for(renderer: &str) -> &'static str {
 
 fn deserialize_renderer<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
     Ok(renderer_for(&String::deserialize(deserializer)?).to_owned())
+}
+
+fn deserialize_game_renderers<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<String, String>, D::Error> {
+    let saved = BTreeMap::<String, String>::deserialize(deserializer)?;
+    Ok(saved.into_iter().map(|(game, renderer)| (game, renderer_for(&renderer).to_owned())).collect())
 }
 
 /// A port as saved: 1 to 65535, anything else (a hand edit, a string) the official port, so that
@@ -384,6 +416,27 @@ mod tests {
         assert_eq!(migrated.renderer, "vulkan");
         save(&path, &migrated).unwrap();
         assert!(std::fs::read_to_string(&path).unwrap().contains("\"renderer\": \"vulkan\""));
+    }
+
+    /// A game's own pick wins over the default; clearing it brings the default back.
+    #[test]
+    fn game_renderer_overrides_the_default() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("launcher.json");
+        let mut config = Config::default();
+        assert_eq!(config.renderer_of("rac1"), "vulkan");
+        config.set_game_renderer("rac1", Some("opengl"));
+        assert_eq!(config.renderer_of("rac1"), "opengl");
+        assert_eq!(config.renderer_of("rac2"), "vulkan");
+        save(&path, &config).unwrap();
+        assert_eq!(load(&path).renderer_of("rac1"), "opengl");
+        config.set_game_renderer("rac1", None);
+        assert_eq!(config.renderer_of("rac1"), "vulkan");
+        // Old names and odd hand edits read as one of the two.
+        std::fs::write(&path, r#"{"gameRenderers": {"rac1": "metal", "rac2": "glide"}}"#).unwrap();
+        let read = load(&path);
+        assert_eq!(read.game_renderers.get("rac1").map(String::as_str), Some("vulkan"));
+        assert_eq!(read.game_renderers.get("rac2").map(String::as_str), Some("opengl"));
     }
 
     #[test]

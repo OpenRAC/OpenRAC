@@ -1,12 +1,11 @@
 <script lang="ts">
-  // Settings in tabs, the same on desktop and Android: General, Games (where they are and how
-  // they draw), Controls, Files, Updates, Advanced. Edits stay local until saved; the bar that
+  // Settings in tabs: General, Games (where they are; not on Android, which keeps them in one
+  // place), Controls, Files, Updates, Advanced. How a game draws is on its own page in Games. Edits stay local until saved; the bar that
   // saves them stays in view at the bottom of the window. With `setup`,
   // the first-run screen: one question (the games folder), and what was found by itself, folded.
   import AddToSteam from "$components/AddToSteam.svelte";
   import ControlsBlock from "$components/ControlsBlock.svelte";
   import FilesBlock from "$components/FilesBlock.svelte";
-  import GpuDrivers from "$components/GpuDrivers.svelte";
   import Icon from "$components/Icon.svelte";
   import KeyboardMousePage from "$components/KeyboardMousePage.svelte";
   import Logo from "$components/Logo.svelte";
@@ -25,15 +24,7 @@
     updateChannelOf,
     updateSourceOf,
   } from "$lib/api";
-  import {
-    app,
-    hdrOffForOpenGl,
-    lookForUpdate,
-    saveConfig,
-    type SettingsTab,
-    settingsView,
-    toast,
-  } from "$lib/app.svelte";
+  import { app, lookForUpdate, saveConfig, type SettingsTab, settingsView } from "$lib/app.svelte";
   import { supports } from "$lib/capabilities";
   import { DISCORD_URL, PYTHON_URL, REPO_URL, SITE_URL } from "$lib/links";
   import { SETTINGS_TEXT } from "$lib/modsText";
@@ -50,11 +41,12 @@
   /** Controls' Keyboard and mouse page, open for this version's key; null: Settings itself. */
   let keyboardPage = $state<string | null>(null);
 
-  const TABS: {
+  interface Tab {
     id: SettingsTab;
     label: string;
     icon: "gear" | "disc" | "bolt" | "folder" | "download" | "terminal";
-  }[] = [
+  }
+  const ALL_TABS: Tab[] = [
     { id: "general", label: "General", icon: "gear" },
     { id: "games", label: "Games", icon: "disc" },
     { id: "controls", label: "Controls", icon: "bolt" },
@@ -62,11 +54,13 @@
     { id: "updates", label: "Updates", icon: "download" },
     { id: "advanced", label: "Advanced", icon: "terminal" },
   ];
+  /** Android keeps its games in one place: no Games tab there. */
+  const TABS = ALL_TABS.filter((t) => !(onAndroid && t.id === "games"));
   // ?tab=files (or another tab's id) opens that tab at start: handy for screenshots, as ?page= is.
   const askedTab =
     typeof location === "undefined" ? null : new URLSearchParams(location.search).get("tab");
   if (TABS.some((t) => t.id === askedTab)) settingsView.tab = askedTab as SettingsTab;
-  const tab = $derived(settingsView.tab);
+  const tab = $derived(TABS.some((t) => t.id === settingsView.tab) ? settingsView.tab : "general");
 
   /** The saved settings; this page only shows once they are loaded. */
   function saved(): Config {
@@ -92,7 +86,6 @@
     "updateChannel",
     "updateBranch",
     "detailedGameLog",
-    "renderer",
     "safeRendering",
     "titleBar",
     "saveEditorAdvanced",
@@ -123,15 +116,13 @@
   /** The OpenRAC folder is the first thing on the first run; after it, a player sees it only while
    *  it is missing (an installed launcher carries its own copy), and a contributor in Developer. */
   const rootHere = $derived(!app.info?.standalone && !draft.root);
-  /** The game's Vulkan renderer, on the desktops (on macOS through the MoltenVK its bundle carries);
-   *  Android chooses its own in Graphics (GpuDrivers). */
-  const desktopRenderer = $derived(
+  /** Windows, Linux or macOS. */
+  const onDesktop = $derived(
     app.info?.platform === "windows" ||
       app.info?.platform === "linux" ||
       app.info?.platform === "macos",
   );
   const isIos = $derived(app.info?.platform === "ios");
-  const rendererLabel = $derived(app.info?.platform === "macos" ? "Metal" : "Vulkan");
 
   /** The update channel as this page has it, saved or not. */
   const channel = $derived<UpdateChannel>(app.info ? updateChannelOf(app.info, draft) : "stable");
@@ -295,14 +286,6 @@
   const gamesFolder = folderCheck(false, (path) => `Disc images (.iso) are looked for in ${path}`);
   /** The save folder only has to be a place to write; the games make a folder per disc in it. */
   const saveFolder = folderCheck(true, (path) => `Saves are kept in ${path}/<disc serial>`);
-
-  /** OpenGL picked: HDR goes off in the games too, as HDR would start them with Vulkan. */
-  async function pickOpenGl() {
-    draft.renderer = "opengl";
-    const said = await hdrOffForOpenGl();
-
-    if (said) toast(said);
-  }
 
   async function save(finish: boolean) {
     saving = true;
@@ -530,45 +513,6 @@
               check={saveFolder}
             />
           </section>
-        {:else}
-          <GpuDrivers />
-        {/if}
-        {#if desktopRenderer || isIos}
-          <section class="panel">
-            <h2>Graphics</h2>
-            {#if desktopRenderer}
-              <div class="setting">
-                <span class="text">
-                  <strong>Renderer</strong>
-                  <small>
-                    {draft.renderer === "vulkan"
-                      ? `${rendererLabel} is the default. The game falls back to OpenGL if it cannot start.`
-                      : "OpenGL 4.1. Picking it turns HDR off in the games: HDR needs Vulkan."}
-                    From the game's next start: a running game keeps its renderer.
-                  </small>
-                </span>
-                <div class="segmented" role="radiogroup" aria-label="Renderer">
-                  <button
-                    role="radio"
-                    aria-checked={draft.renderer === "vulkan"}
-                    onclick={() => (draft.renderer = "vulkan")}>{rendererLabel}</button
-                  >
-                  <button
-                    role="radio"
-                    aria-checked={draft.renderer === "opengl"}
-                    onclick={() => void pickOpenGl()}>OpenGL</button
-                  >
-                </div>
-              </div>
-            {:else if isIos}
-              <div class="setting">
-                <span class="text">
-                  <strong>Renderer</strong>
-                </span>
-                <span>Metal</span>
-              </div>
-            {/if}
-          </section>
         {/if}
         <!-- A player is asked for Python only when none was found; contributors find it in Developer. -->
         {#if !app.info?.standalone && !onAndroid && !draft.developer && !app.config?.python}
@@ -617,7 +561,7 @@
           </div>
           <!-- The window's title bar (titleBar.svelte.ts): the launcher's, drawn as the system
                draws its own, or the system's. -->
-          {#if desktopRenderer}
+          {#if onDesktop}
             <div class="setting">
               <span class="text">
                 <strong id="title-bar-label">Title bar</strong>

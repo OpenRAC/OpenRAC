@@ -83,14 +83,13 @@ async function openSettings(query = "") {
   await page.waitForFunction(() => window.slides.finished === window.slides.started);
 }
 
-it("shows Metal and OpenGL as the macOS renderer choices", async () => {
-  await openSettings("&macos&vulkan&tab=games");
-  const renderer = page.getByRole("radiogroup", { name: "Renderer" });
+it("shows Metal and OpenGL as the macOS renderer choices on a game's page", async () => {
+  await page.goto(`${base}?latest&macos&vulkan&page=game&version=rac1/pal`);
+  await page.getByRole("button", { name: /^Renderer: Metal/ }).click();
+  const items = page.getByRole("menuitemradio");
 
-  expect(await renderer.getByRole("radio").allTextContents()).toEqual(["Metal", "OpenGL"]);
-  expect(await renderer.getByRole("radio", { name: "Metal" }).getAttribute("aria-checked")).toBe(
-    "true",
-  );
+  expect(await items.allTextContents()).toEqual(["Default (Metal)", "Metal", "OpenGL"]);
+  expect(await items.first().getAttribute("aria-checked")).toBe("true");
 });
 
 /** Presses TAB and watches every frame until its slide is over and what its page loads has had

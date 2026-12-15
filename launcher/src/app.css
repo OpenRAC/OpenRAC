@@ -640,7 +640,7 @@ input[type="search"]::-webkit-search-cancel-button {
   appearance: none;
 }
 
-/* Settings (Settings.svelte, GpuDrivers.svelte): a row per setting, its name and at most a line
+/* Settings (Settings.svelte): a row per setting, its name and at most a line
    about it on the left, its control on the right, as Android's and the desktop systems' own
    settings are laid out. */
 .setting {

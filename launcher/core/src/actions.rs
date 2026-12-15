@@ -180,6 +180,10 @@ pub enum State {
     Planned,
 }
 
+/// Android: the GPU driver package a game picked ("system" or a package id), for
+/// OpenracPlugin.kt's launchGame, which reads it instead of passing it on.
+pub const GPU_DRIVER_ENV: &str = "OPENRAC_LAUNCHER_GPU_DRIVER";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub enum Platform {
@@ -658,12 +662,30 @@ impl Action {
         if self.kind == Kind::Play && ctx.config.detailed_game_log {
             env.push(("OPENRAC_LOG".to_string(), "verbose".to_string()));
         }
-        // Desktop renderer selection. On macOS the Vulkan option is shown as Metal and runs
-        // through the bundle's MoltenVK. Android keeps its own renderer selection.
-        if self.kind == Kind::Play && matches!(ctx.platform, Platform::Windows | Platform::Linux | Platform::Macos) {
-            let renderer = crate::config::renderer_for(&ctx.config.renderer);
-            if renderer != "opengl" {
-                env.push(("OPENRAC_GL_API".to_string(), renderer.to_string()));
+        // The renderer: the game's own pick on its page, else the default. On the desktops the
+        // default is Settings' Renderer; on macOS Vulkan is shown as Metal and runs through the
+        // bundle's MoltenVK. On Android the default is the Graphics setting (OpenracPlugin.kt),
+        // and a game's own pick overrides it: this environment comes last there.
+        if self.kind == Kind::Play {
+            let game = ctx.version.map(|v| v.game.as_str()).unwrap_or_default();
+            match ctx.platform {
+                Platform::Windows | Platform::Linux | Platform::Macos => {
+                    if ctx.config.renderer_of(game) == "vulkan" {
+                        env.push(("OPENRAC_GL_API".to_string(), "vulkan".to_string()));
+                    }
+                }
+                Platform::Android => {
+                    if let Some(picked) = ctx.config.game_renderers.get(game) {
+                        let api = if crate::config::renderer_for(picked) == "vulkan" { "vulkan" } else { "es" };
+                        env.push(("OPENRAC_GL_API".to_string(), api.to_string()));
+                    }
+                    // The game's GPU driver: OpenracPlugin.kt reads it and sets the port's
+                    // OPENRAC_GPU_DRIVER_* from the package.
+                    if let Some(driver) = ctx.config.game_gpu_drivers.get(game) {
+                        env.push((GPU_DRIVER_ENV.to_string(), driver.clone()));
+                    }
+                }
+                Platform::Ios => {}
             }
         }
         // The Mods tab's Enhanced graphics (enhanced.rs): with `enhanced_rendering = 1` in the
@@ -1363,6 +1385,28 @@ mod tests {
         }
         let on_android = Context { platform: Platform::Android, ..ctx(&metal) };
         assert!(!play.plan(&on_android).unwrap().env.iter().any(|(k, _)| k == "OPENRAC_GL_API"));
+        // A game's own pick on its page wins over the default, on the desktops and on Android.
+        let api = |plan: Plan| {
+            plan.env.into_iter().filter(|(k, _)| k == "OPENRAC_GL_API").map(|(_, v)| v).collect::<Vec<_>>()
+        };
+        let mut own = installed.clone();
+        own.set_game_renderer("rac1", Some("opengl"));
+        assert!(api(play.plan(&ctx(&own)).unwrap()).is_empty());
+        assert_eq!(api(play.plan(&Context { platform: Platform::Android, ..ctx(&own) }).unwrap()), ["es"]);
+        let mut own = opengl.clone();
+        own.set_game_renderer("rac1", Some("vulkan"));
+        assert_eq!(api(play.plan(&ctx(&own)).unwrap()), ["vulkan"]);
+        assert_eq!(api(play.plan(&Context { platform: Platform::Android, ..ctx(&own) }).unwrap()), ["vulkan"]);
+        // Android: the game's GPU driver goes to the launcher's Kotlin side; desktops ignore it.
+        let mut own = installed.clone();
+        own.game_gpu_drivers.insert("rac1".into(), "turnip".into());
+        let plan = play.plan(&Context { platform: Platform::Android, ..ctx(&own) }).unwrap();
+        assert!(plan.env.contains(&(GPU_DRIVER_ENV.to_string(), "turnip".to_string())), "{:?}", plan.env);
+        assert!(!play.plan(&ctx(&own)).unwrap().env.iter().any(|(k, _)| k == GPU_DRIVER_ENV));
+        // Another game's pick changes nothing for this one.
+        let mut other = opengl.clone();
+        other.set_game_renderer("rac2", Some("vulkan"));
+        assert!(api(play.plan(&ctx(&other)).unwrap()).is_empty());
         // Android keeps its own renderer, unless Enhanced graphics is on: then Vulkan and the
         // probe bakes, as on the desktops.
         let on_android = Context { platform: Platform::Android, ..ctx(&vulkan) };

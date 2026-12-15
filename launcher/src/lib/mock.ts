@@ -424,6 +424,8 @@ let config: Config = {
   )
     ? "vulkan"
     : "opengl",
+  gameRenderers: {},
+  gameGpuDrivers: {},
   safeRendering: false,
   titleBar: "auto",
   // ?mods: the Mods switch under Play is on.
@@ -3522,6 +3524,30 @@ export async function mockCall(
       const game = version.split("/")[0] ?? version;
 
       config = { ...config, discChoice: { ...config.discChoice, [game]: version } };
+
+      return delay<Config>(config);
+    }
+
+    case "choose_renderer": {
+      const game = args.game as string;
+      const gameRenderers = Object.fromEntries(
+        Object.entries(config.gameRenderers).filter(([id]) => id !== game),
+      );
+
+      if (args.renderer) gameRenderers[game] = args.renderer as Config["renderer"];
+      config = { ...config, gameRenderers };
+
+      return delay<Config>(config);
+    }
+
+    case "choose_gpu_driver": {
+      const game = args.game as string;
+      const gameGpuDrivers = Object.fromEntries(
+        Object.entries(config.gameGpuDrivers).filter(([id]) => id !== game),
+      );
+
+      if (args.driver) gameGpuDrivers[game] = args.driver as string;
+      config = { ...config, gameGpuDrivers };
 
       return delay<Config>(config);
     }

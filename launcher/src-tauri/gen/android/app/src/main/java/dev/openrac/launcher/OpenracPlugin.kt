@@ -76,6 +76,9 @@ class RendererArgs {
   var renderer: String? = null
 }
 
+/** A game's own GPU driver pick in the Play action's environment (core actions.rs GPU_DRIVER_ENV). */
+private const val GPU_DRIVER_ENV = "OPENRAC_LAUNCHER_GPU_DRIVER"
+
 /**
  * What only Android's own APIs can do for the launcher (src-tauri/src/android.rs calls these):
  * pick a disc image and save a file through the system's screens (an app sees no paths outside its
@@ -85,7 +88,7 @@ class RendererArgs {
  *
  * A GPU driver package is the zip Android emulators take (Mesa's Turnip, Qualcomm's own drivers):
  * a meta.json naming the driver library ("libraryName") beside it. The launcher unpacks one into
- * files/gpu_drivers/<id>/; the one chosen is handed to the game, which loads it through
+ * files/gpu_drivers/<id>/; the one a game picked is handed to it, which loads it through
  * libadrenotools on Adreno (port/android/gpu_driver.cpp).
  */
 @TauriPlugin
@@ -346,7 +349,15 @@ class OpenracPlugin(private val activity: Activity) : Plugin(activity) {
     val environment = OpenracSetup.environment(activity).toMutableMap()
     // A package loads only on Adreno's kernel driver; elsewhere the system's driver, whatever is
     // chosen (the choice cannot be changed on such a device).
-    selectedDriver()?.takeIf { gpu() == "adreno" }?.let { (dir, meta) ->
+    // The game's own pick on its page ("system" or a package id), else the one picked before
+    // per-game drivers.
+    val picked = args.env.firstOrNull { it.startsWith("$GPU_DRIVER_ENV=") }?.substringAfter('=')
+    val driver = when (picked) {
+      null -> selectedDriver()
+      "system" -> null
+      else -> driverDir(picked)?.let { dir -> meta(dir)?.let { Pair(dir, it) } }
+    }
+    driver?.takeIf { gpu() == "adreno" }?.let { (dir, meta) ->
       environment["OPENRAC_GPU_DRIVER_DIR"] = dir.path
       environment["OPENRAC_GPU_DRIVER_LIBRARY"] = meta.getString("libraryName")
     }
@@ -357,7 +368,9 @@ class OpenracPlugin(private val activity: Activity) : Plugin(activity) {
     // only the Vulkan renderer has it.
     args.env.forEach { entry ->
       val at = entry.indexOf('=')
-      if (at > 0) environment[entry.substring(0, at)] = entry.substring(at + 1)
+      if (at > 0 && entry.substring(0, at) != GPU_DRIVER_ENV) {
+        environment[entry.substring(0, at)] = entry.substring(at + 1)
+      }
     }
     // Already playing: back to the game as it is, not a second start (unknown which runs, it is
     // the same one). Another game waits for it to end: both run in one process, which ends with

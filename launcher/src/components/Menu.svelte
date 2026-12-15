@@ -7,6 +7,8 @@
     danger?: boolean;
     /** One of a set of choices (the region chip): ticked when it is the one in use. */
     checked?: boolean;
+    /** Starts a group of its own under this small heading (the renderer chip's GPU driver). */
+    heading?: string;
   }
 </script>
 
@@ -28,6 +30,7 @@
     chip = false,
     disabled = false,
     align = "end",
+    dense = false,
   }: {
     items: MenuItem[];
     label?: string;
@@ -41,6 +44,8 @@
     disabled?: boolean;
     /** The list's edge lined up with the button's: its right (end) or its left (start). */
     align?: "start" | "end";
+    /** Lower rows, for a longer list of choices (the renderer chip's, with its GPU drivers). */
+    dense?: boolean;
   } = $props();
 
   let open = $state(false);
@@ -172,8 +177,18 @@
     >
   {/if}
   {#if open}
-    <div class="list" role="menu" popover="manual" tabindex="-1" bind:this={list} onkeydown={move}>
-      {#each plain as item (item.label)}
+    <div
+      class="list"
+      class:dense
+      role="menu"
+      popover="manual"
+      tabindex="-1"
+      bind:this={list}
+      onkeydown={move}
+    >
+      {#each plain as item, i (item.label)}
+        {#if item.heading}{#if i > 0}<hr />{/if}
+          <p class="heading">{item.heading}</p>{/if}
         <button
           role={item.checked === undefined ? "menuitem" : "menuitemradio"}
           aria-checked={item.checked}
@@ -297,6 +312,27 @@
     :global(html:where(:not([data-input="pad"]))) .list button:hover {
       background: var(--control);
     }
+  }
+
+  /* A group's name, as small as the note and lined up with the items' icons. */
+  .heading {
+    margin: 4px 10px 2px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: none;
+    color: var(--soft);
+  }
+
+  /* Dense: rows as low as a chip, still easy to hit (32 px). */
+  .list.dense button {
+    min-height: 32px;
+    height: auto;
+    padding: 6px 10px;
+  }
+
+  .list.dense hr {
+    margin: 4px 0;
   }
 
   .list .danger {

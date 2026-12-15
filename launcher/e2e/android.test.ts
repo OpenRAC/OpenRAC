@@ -457,6 +457,9 @@ describe("A controller", () => {
     // Right at the end of the buttons stays too; up goes to what changed, down back to the buttons.
     await press("up", "right", "right", "right");
     expect(await page.evaluate(() => !!document.activeElement?.closest(".info"))).toBe(true);
+    // Up: the renderer chip over the name, then what changed; down goes back to the buttons.
+    await press("up");
+    expect(await focused()).toMatch(/^Renderer:/);
     await press("up");
     expect(await page.evaluate(() => !!document.activeElement?.closest(".news"))).toBe(true);
     await press("down");
