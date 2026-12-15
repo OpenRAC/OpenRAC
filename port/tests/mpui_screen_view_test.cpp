@@ -26,26 +26,28 @@ constexpr std::uint32_t kEdgeColour = 0x8066CCFFu;
 // A skin that records what it is asked to draw and play.
 class RecordingSkin final : public Skin {
 public:
-    // Every line is kLine high.
-    [[nodiscard]] float line_height() const override { return kLine; }
+    // Every line is `line` high.
+    [[nodiscard]] float line_height() const override { return line; }
 
     // Every character is kCharWidth wide, whatever the style.
     [[nodiscard]] float text_width(std::string_view text, TextStyle /*style*/) const override {
         return kCharWidth * static_cast<float>(text.size());
     }
 
-    // Records the text, its style and its top.
-    void text(float /*x*/, float y, std::string_view text, TextStyle style) override {
+    // Records the text, its style, its left edge and its top.
+    void text(float x, float y, std::string_view text, TextStyle style) override {
         texts.push_back(std::string(text));
         styles.push_back(style);
+        text_x.push_back(x);
         text_y.push_back(y);
     }
 
     // Records the highlight bar.
     void highlight(const Rect& rect) override { highlights.push_back(rect); }
 
-    // Records the rectangle's colour and counts the panels.
-    void rect(const Rect& /*rect*/, std::uint32_t rgba) override {
+    // Records the rectangle and its colour, and counts the panels.
+    void rect(const Rect& rect, std::uint32_t rgba) override {
+        rects.push_back(rect);
         rect_colours.push_back(rgba);
 
         // The panel's field is the one rectangle drawn in the fill colour.
@@ -67,11 +69,14 @@ public:
 
     std::vector<std::string> texts;           // Every text drawn, in order.
     std::vector<TextStyle> styles;            // Each text's style.
+    std::vector<float> text_x;                // Each text's left edge.
     std::vector<float> text_y;                // Each text's top.
     std::vector<Rect> highlights;             // Every highlight bar drawn.
     std::vector<Sound> sounds;                // Every sound played.
+    std::vector<Rect> rects;                  // Every rectangle drawn, in order.
     std::vector<std::uint32_t> rect_colours;  // The colour of every rectangle drawn, in order.
     int panels = 0;                           // Panels drawn.
+    float line = kLine;                       // The line height it gives.
 };
 
 // A screen of one table of `players`, titled, `rows` rows a page (0: what fits).
@@ -121,6 +126,31 @@ void test_a_table_shows_the_rows_that_fit() {
     CHECK(placed.size() == 1);
     CHECK(placed[0].shown_rows == 10);
     CHECK(placed[0].rect.y == kLine * 1.5f);
+}
+
+// An area of exactly eight lines at a pitch floats cannot hold (rac3's staging rows, 0.412 / 9 of
+// 448) fits seven rows and a status line, not six and a gap.
+void test_whole_lines_fit_at_any_pitch() {
+    RecordingSkin skin;
+
+    skin.line = 0.412f / 9.0f * 448.0f;
+    Model model;
+
+    fill_players(model, 3);
+    ScreenSpec spec = player_screen(0);
+
+    spec.title.clear();
+    spec.columns = {Column{"name", "", 70}, Column{"ready", "", 30}};
+    Item status;
+
+    status.kind = ItemKind::TEXT;
+    status.key = "status";
+    status.label = " ";
+    spec.items.push_back(status);
+    const float top = (0.648f - 3.0f * 0.412f / 9.0f) * 448.0f - skin.line * 0.5f;
+    const ScreenView view(spec, Rect{50.0f, top, 406.0f, skin.line * 8.0f}, Mode::OVERLAY);
+
+    CHECK(view.layout(skin, model)[0].shown_rows == 7);
 }
 
 // The spec's rows win when fewer than fit.
@@ -304,11 +334,10 @@ void test_drawing_a_long_list() {
     view.draw(skin, model);
 
     // An overlay has no panel; the only fill-coloured rectangle is the scroll bar's track, and its
-    // thumb (the edge colour) follows it.
+    // frame, arrow and thumb (the edge colour) follow it.
     CHECK(skin.panels == 1);
-    CHECK(skin.rect_colours.size() == 2);
-    CHECK(skin.rect_colours.size() == 2 && skin.rect_colours[0] == kFillColour);
-    CHECK(skin.rect_colours.size() == 2 && skin.rect_colours[1] == kEdgeColour);
+    CHECK(skin.rect_colours.size() > 2 && skin.rect_colours[0] == kFillColour);
+    CHECK(skin.rect_colours.size() > 2 && skin.rect_colours.back() == kEdgeColour);
     CHECK(skin.texts[0] == "STAGING");
     CHECK(skin.highlights.size() == 1);
     bool counted = false;
@@ -322,6 +351,58 @@ void test_drawing_a_long_list() {
 
     CHECK(counted);
     CHECK(names == 8);
+}
+
+// The scroll bar of a long list: the rows' height at the table's right edge, its rows' cells and
+// cursor bar left of it, an arrow only towards the rows past the page (none up on the first page),
+// and a thumb in the track.
+void test_a_long_list_keeps_its_rows_clear_of_the_scroll_bar() {
+    RecordingSkin skin;
+    Model model;
+
+    fill_players(model, 24);
+    ScreenSpec spec = player_screen(8);
+
+    spec.title.clear();
+    spec.columns = {Column{"name", "", 70}, Column{"ready", "", 30}};
+    ScreenView view(spec, Rect{0.0f, 0.0f, 400.0f, 400.0f}, Mode::OVERLAY);
+
+    view.draw(skin, model);
+    CHECK(!skin.rects.empty());
+    const Rect track = skin.rects[0];
+
+    // The track: the page's rows high, flush with the table's right edge.
+    CHECK(track.y == 0.0f && track.h == 7.0f * kLine);
+    CHECK(track.x + track.w == 400.0f);
+
+    // No row's text and no cursor bar reach it (the page count, under the rows, may).
+    for (std::size_t n = 0; n < skin.texts.size(); ++n) {
+        const bool a_row = skin.texts[n].rfind("PLAYER", 0) == 0;
+
+        CHECK(!a_row || skin.text_x[n] < track.x);
+    }
+
+    CHECK(skin.highlights.size() == 1 && skin.highlights[0].x + skin.highlights[0].w < track.x);
+
+    // The first page has rows below it alone: every arrow step is in the track's lower half.
+    int above = 0;
+    int below = 0;
+
+    // The arrows are the one-pixel-high rectangles inside the track.
+    for (const Rect& r : skin.rects) {
+        // Counts each arrow on its half of the track.
+        if (r.h == 1.0f && r.w <= track.w - 2.0f) {
+            (r.y < track.y + track.h * 0.5f ? above : below)++;
+        }
+    }
+
+    CHECK(above == 0 && below == 3);
+
+    // The thumb, the last rectangle, lies inside the track.
+    const Rect thumb = skin.rects.back();
+
+    CHECK(thumb.x > track.x && thumb.x + thumb.w < track.x + track.w);
+    CHECK(thumb.y >= track.y && thumb.y + thumb.h <= track.y + track.h);
 }
 
 // A cell wider than its column is cut to fit: 70% of 100 less the 4 gap holds 8 characters.
@@ -439,6 +520,8 @@ int main() {
     test_a_choice_steps_around();
     test_the_binding_sets_values_and_texts();
     test_drawing_a_long_list();
+    test_whole_lines_fit_at_any_pitch();
+    test_a_long_list_keeps_its_rows_clear_of_the_scroll_bar();
     test_long_cells_are_cut_to_their_column();
     test_a_notice_wraps_and_goes_back();
     test_the_page_count_takes_a_row_without_headings();

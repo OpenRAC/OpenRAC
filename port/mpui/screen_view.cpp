@@ -29,10 +29,21 @@ constexpr const char* NOTICE_BUTTON = "\x10 OK";
 
 // A modal screen's panel edge, in the picture's pixels, as the games frame their dialog boxes.
 constexpr float PANEL_EDGE = 1.0f;
-constexpr float SCROLL_BAR_W = 3.0f;  // The scroll bar of a table longer than its page.
+
+// The scroll bar of a table longer than its page, in the picture's pixels: its width (the columns
+// and the cursor's bar end a column gap before it), the arrow at each end (a triangle of
+// SCROLL_ARROW_H one-pixel steps, in a space SCROLL_ARROW_SPACE high), and the thumb's inset from
+// the track's sides.
+constexpr float SCROLL_BAR_W = 7.0f;
+constexpr float SCROLL_ARROW_H = 3.0f;
+constexpr float SCROLL_ARROW_SPACE = 5.0f;
+constexpr float SCROLL_THUMB_INSET = 2.0f;
 
 // The space between a modal screen's panel edge and its items, in the picture's pixels.
 constexpr float MODAL_MARGIN = 8.0f;
+
+// What a division of heights may be short of a whole number of lines by.
+constexpr float ROUNDING = 0.001f;
 
 // A column's width is a percentage of its table's.
 constexpr float PERCENT = 100.0f;
@@ -73,6 +84,7 @@ std::vector<std::string_view> wrap(const Skin& skin, std::string_view text, floa
     }
 
     lines.push_back(text.substr(start));
+
     return lines;
 }
 
@@ -91,6 +103,65 @@ float fixed_height(const Skin& skin, const Item& item, float width) {
     }
 
     return item.kind == ItemKind::TABLE ? 0.0f : skin.line_height();
+}
+
+// Draws `rect`'s frame, PANEL_EDGE wide, in `colour`.
+void frame(Skin& skin, const Rect& rect, std::uint32_t colour) {
+    skin.rect(Rect{rect.x, rect.y, rect.w, PANEL_EDGE}, colour);
+    skin.rect(Rect{rect.x, rect.y + rect.h - PANEL_EDGE, rect.w, PANEL_EDGE}, colour);
+    skin.rect(Rect{rect.x, rect.y, PANEL_EDGE, rect.h}, colour);
+    skin.rect(Rect{rect.x + rect.w - PANEL_EDGE, rect.y, PANEL_EDGE, rect.h}, colour);
+}
+
+// Draws an arrow centred in `track`'s width, its point at `tip_y`, pointing up when `up`: a
+// triangle of SCROLL_ARROW_H one-pixel steps, each two pixels wider than the one before.
+void arrow(Skin& skin, const Rect& track, float tip_y, bool up, std::uint32_t colour) {
+    const float centre = track.x + track.w * 0.5f;
+
+    // From the point, one step a pixel further on and two wider.
+    for (int step = 0; step < static_cast<int>(SCROLL_ARROW_H); ++step) {
+        const float width = 1.0f + 2.0f * static_cast<float>(step);
+
+        const float y =
+            up ? tip_y + static_cast<float>(step) : tip_y - static_cast<float>(step) - 1.0f;
+        skin.rect(Rect{centre - width * 0.5f, y, width, 1.0f}, colour);
+    }
+}
+
+// Draws the scroll bar of a table showing `shown` of its `count` rows from `first`, over `track`
+// (the rows' height): the panel's field framed by its edge, an arrow at each end that has rows
+// past it, and between them a thumb the size of the page's share at the page's place.
+void scroll_bar(
+    Skin& skin, const Rect& track, std::size_t first, std::size_t shown, std::size_t count
+) {
+    const std::uint32_t fill = skin.colour(PanelPart::FILL);
+    const std::uint32_t edge = skin.colour(PanelPart::EDGE);
+
+    skin.rect(track, fill);
+    frame(skin, track, edge);
+
+    // Rows above the page: the arrow at the top; rows below it: the one at the bottom.
+    if (first > 0) {
+        arrow(skin, track, track.y + PANEL_EDGE + 1.0f, true, edge);
+    }
+
+    // A down arrow when rows follow the ones shown.
+    if (first + shown < count) {
+        arrow(skin, track, track.y + track.h - PANEL_EDGE - 1.0f, false, edge);
+    }
+
+    // The thumb runs between the arrows' spaces.
+    const float run_y = track.y + SCROLL_ARROW_SPACE;
+    const float run = std::max(track.h - 2.0f * SCROLL_ARROW_SPACE, 1.0f);
+    const float share = static_cast<float>(shown) / static_cast<float>(count);
+    const float thumb = std::min(std::max(run * share, SCROLL_ARROW_SPACE), run);
+    const std::size_t span = count - shown;
+    const float at = (run - thumb) * static_cast<float>(first) / static_cast<float>(span);
+
+    skin.rect(
+        Rect{track.x + SCROLL_THUMB_INSET, run_y + at, track.w - 2.0f * SCROLL_THUMB_INSET, thumb},
+        edge
+    );
 }
 
 }  // namespace
@@ -133,8 +204,10 @@ bool ScreenView::set_value(std::string_view key, int value) {
     for (std::size_t n = 0; n < m_spec.items.size(); ++n) {
         const Item& item = m_spec.items[n];
 
+        // Only the choice with that key takes the value.
         if (item.kind == ItemKind::CHOICE && item.key == key) {
             const int last = static_cast<int>(item.choices.size()) - 1;
+
             m_values[n] = value < 0 ? 0 : (value > last ? last : value);
             return true;
         }
@@ -146,6 +219,7 @@ bool ScreenView::set_value(std::string_view key, int value) {
 bool ScreenView::set_text(std::string_view key, std::string_view text) {
     // The text of that key.
     for (Item& item : m_spec.items) {
+        // The first text with that key takes the text.
         if (item.kind == ItemKind::TEXT && item.key == key) {
             item.label = text;
             return true;
@@ -170,6 +244,7 @@ bool ScreenView::focusable(std::size_t item, const Model& model) const {
     // An empty table has no row to put the cursor on.
     if (spec.kind == ItemKind::TABLE) {
         const Table* table = rows_of(item, model);
+
         return table != nullptr && !table->rows().empty();
     }
 
@@ -203,6 +278,7 @@ void ScreenView::enter(bool from_top, const Model& model) {
 
     const Table* table = rows_of(m_focus, model);
     const std::size_t count = table == nullptr ? 0 : table->rows().size();
+
     m_cursor = from_top || count == 0 ? 0 : count - 1;
 
     // The row entered is the one the cursor follows from now on.
@@ -299,7 +375,8 @@ std::vector<Placed> ScreenView::layout(const Skin& skin, const Model& model) con
     // The table takes the height the other items leave, less its heading line.
     const float headings = has_headings(m_spec) ? line : 0.0f;
     const float table_height = std::max(m_area.y + m_area.h - y - fixed - headings, line);
-    const auto fit_rows = static_cast<std::size_t>(table_height / line);
+    // A height of exactly n lines fits n rows, whatever the floats round it to.
+    const auto fit_rows = static_cast<std::size_t>(table_height / line + ROUNDING);
 
     // Each item goes under the one before it.
     for (std::size_t n = 0; n < m_spec.items.size(); ++n) {
@@ -309,6 +386,7 @@ std::vector<Placed> ScreenView::layout(const Skin& skin, const Model& model) con
         // A table shows the spec's rows when they fit, else as many as fit.
         if (item.kind == ItemKind::TABLE) {
             const Table* table = rows_of(n, model);
+
             const std::size_t wanted =
                 m_spec.rows > 0 ? static_cast<std::size_t>(m_spec.rows) : fit_rows;
             place.shown_rows = std::max<std::size_t>(std::min(wanted, fit_rows), 1);
@@ -318,6 +396,8 @@ std::vector<Placed> ScreenView::layout(const Skin& skin, const Model& model) con
             // ("joined/MAX"), gives a row to its page count.
             const bool counted =
                 count > place.shown_rows || (table != nullptr && table->capacity() > 0);
+
+            // With no headings, the count line takes the last row's place.
             if (headings == 0.0f && counted && place.shown_rows > 1) {
                 --place.shown_rows;
                 place.rect.h += line;
@@ -432,6 +512,7 @@ Outcome ScreenView::handle_vertical(int step, const Model& model, Skin& skin) {
     }
 
     outcome.consumed = m_mode == Mode::MODAL;
+
     return outcome;
 }
 
@@ -464,6 +545,7 @@ Outcome ScreenView::handle_page(int step, const Model& model, Skin& skin) {
     // A page that moved nothing says so, as the games refuse at a list's end.
     skin.sound(m_cursor == old_cursor ? Sound::DENIED : Sound::MOVE);
     outcome.consumed = true;
+
     return outcome;
 }
 
@@ -478,12 +560,14 @@ Outcome ScreenView::step_choice(int step, Skin& skin) {
 
     const Item& item = m_spec.items[m_focus];
     const int count = static_cast<int>(item.choices.size());
+
     m_values[m_focus] = (m_values[m_focus] + step + count) % count;
     skin.sound(Sound::MOVE);
     outcome.consumed = true;
     outcome.item = m_focus;
     outcome.action = item.action;
     outcome.value = m_values[m_focus];
+
     return outcome;
 }
 
@@ -517,6 +601,7 @@ Outcome ScreenView::handle_cross(const Model& model, Skin& skin) {
     // A table's action names the row under the cursor; a disabled row refuses.
     if (table != nullptr && m_cursor < table->rows().size()) {
         const Row& row = table->rows()[m_cursor];
+
         outcome.row_key = row.key;
         outcome.row = m_cursor;
 
@@ -563,11 +648,9 @@ void ScreenView::draw(Skin& skin, const Model& model) {
 void ScreenView::draw_panel(Skin& skin) const {
     const Rect& p = m_panel;
     const std::uint32_t edge = skin.colour(PanelPart::EDGE);
+
     skin.rect(p, skin.colour(PanelPart::FILL));
-    skin.rect(Rect{p.x, p.y, p.w, PANEL_EDGE}, edge);
-    skin.rect(Rect{p.x, p.y + p.h - PANEL_EDGE, p.w, PANEL_EDGE}, edge);
-    skin.rect(Rect{p.x, p.y, PANEL_EDGE, p.h}, edge);
-    skin.rect(Rect{p.x + p.w - PANEL_EDGE, p.y, PANEL_EDGE, p.h}, edge);
+    frame(skin, p, edge);
 }
 
 void ScreenView::draw_item(Skin& skin, const Model& model, const Placed& placed) {
@@ -624,19 +707,26 @@ void ScreenView::draw_table(Skin& skin, const Table* table, const Placed& placed
     std::vector<float> column_x;
     float x = rect.x;
 
+    // A list longer than its page keeps its right edge for the scroll bar: the last column and the
+    // cursor's bar end a column gap before it. The columns stay where they are, under their
+    // headings, whether the list scrolls or not.
+    const bool scrolls = count > placed.shown_rows;
+    const float rows_w = scrolls ? rect.w - SCROLL_BAR_W - COLUMN_GAP : rect.w;
+
     // Each column starts where the one before it ends, by its share of the width.
     for (const Column& column : m_spec.columns) {
         column_x.push_back(x);
         x += rect.w * static_cast<float>(column.width) / PERCENT;
     }
 
-    column_x.push_back(rect.x + rect.w);
+    column_x.push_back(rect.x + rows_w);
 
     // The headings line, with the page's place in a list longer than one page on its right.
     if (has_headings(m_spec)) {
         // Each heading is cut to its column.
         for (std::size_t n = 0; n < m_spec.columns.size(); ++n) {
             const float width = column_x[n + 1] - column_x[n] - COLUMN_GAP;
+
             skin.text(
                 column_x[n],
                 y,
@@ -656,6 +746,8 @@ void ScreenView::draw_table(Skin& skin, const Table* table, const Placed& placed
     // The rows a page above or below the ones shown are marked, with "first-last / count", and the
     // room's count with its limit ("joined/MAX") when the table knows one.
     const std::size_t capacity = table == nullptr ? 0 : table->capacity();
+
+    // Marked only when rows are off the page or the room has a limit.
     if (count > placed.shown_rows || capacity > 0) {
         const std::size_t last = std::min(m_first + placed.shown_rows, count);
         std::string where = capacity > 0 ? std::format("{}/{}", count, capacity) : std::string();
@@ -674,17 +766,15 @@ void ScreenView::draw_table(Skin& skin, const Table* table, const Placed& placed
         skin.text(rect.x + rect.w - width, count_y, where, TextStyle::HEADING);
     }
 
-    // A list longer than its page has a scroll bar on its right: a track, and a thumb the size of the
-    // page's share, at the page's place.
-    if (count > placed.shown_rows) {
-        const float track = line * static_cast<float>(placed.shown_rows);
-        const float share = static_cast<float>(placed.shown_rows) / static_cast<float>(count);
-        const float thumb = std::max(track * share, line * 0.5f);
-        const std::size_t span = count - placed.shown_rows;
-        const float at = (track - thumb) * static_cast<float>(m_first) / static_cast<float>(span);
-        const float bar_x = rect.x + rect.w - SCROLL_BAR_W;
-        skin.rect(Rect{bar_x, y, SCROLL_BAR_W, track}, skin.colour(PanelPart::FILL));
-        skin.rect(Rect{bar_x, y + at, SCROLL_BAR_W, thumb}, skin.colour(PanelPart::EDGE));
+    // A list longer than its page has a scroll bar on its right, the rows' height.
+    if (scrolls) {
+        const Rect track{
+            rect.x + rect.w - SCROLL_BAR_W,
+            y,
+            SCROLL_BAR_W,
+            line * static_cast<float>(placed.shown_rows)
+        };
+        scroll_bar(skin, track, m_first, placed.shown_rows, count);
     }
 
     // Only the page of rows shown is drawn.
@@ -700,12 +790,13 @@ void ScreenView::draw_table(Skin& skin, const Table* table, const Placed& placed
 
         // The bar behind the row under the cursor.
         if (under_cursor) {
-            skin.highlight(Rect{rect.x, y, rect.w, line});
+            skin.highlight(Rect{rect.x, y, rows_w, line});
         }
 
         // Each cell is cut to its column.
         for (std::size_t c = 0; c < m_spec.columns.size(); ++c) {
             const float width = column_x[c + 1] - column_x[c] - COLUMN_GAP;
+
             skin.text(
                 column_x[c], y, fit(skin, row.cell(m_spec.columns[c].field), width, style), style
             );
@@ -717,15 +808,19 @@ void ScreenView::draw_table(Skin& skin, const Table* table, const Placed& placed
 
 ScreenSpec notice_screen(std::string text) {
     ScreenSpec spec;
+
     spec.id = NOTICE_SCREEN;
     Item message;
+
     message.kind = ItemKind::TEXT;
     message.label = std::move(text);
     Item ok;
+
     ok.kind = ItemKind::BUTTON;
     ok.label = NOTICE_BUTTON;
     ok.action = Action{ActionKind::BACK, {}};
     spec.items = {message, ok};
+
     return spec;
 }
 
