@@ -501,6 +501,20 @@ class Bundle(unittest.TestCase):
             self.assertFalse(bundle.strip_debug(exe))
             self.assertEqual(exe.read_bytes(), b"MZ")
 
+    @unittest.skipUnless(sys.platform == "darwin" and shutil.which("cc")
+                         and (shutil.which("llvm-strip") or shutil.which("strip")), "needs a macOS compiler and strip")
+    def test_macos_programs_go_without_their_debug_map(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source, program = Path(tmp) / "main.c", Path(tmp) / "openrac-rac1-pal-states"
+            source.write_text("int main(void) { return 0; }\n")
+            subprocess.run(["cc", "-g", "-c", "-o", f"{tmp}/main.o", str(source)], check=True)
+            subprocess.run(["cc", "-o", str(program), f"{tmp}/main.o"], check=True)
+            self.assertIn(b"main.o", program.read_bytes())  # the debug map names the object file
+            self.assertTrue(bundle.strip_debug(program))
+            self.assertNotIn(b"main.o", program.read_bytes())
+            self.assertIn(b"_main", program.read_bytes())  # the symbols stay
+            subprocess.run([str(program)], check=True)  # its signature still holds on Apple silicon
+
     def test_the_python_copy_keeps_what_the_tools_use(self):
         with tempfile.TemporaryDirectory() as tmp:
             home, out = Path(tmp) / "python", Path(tmp) / "out"

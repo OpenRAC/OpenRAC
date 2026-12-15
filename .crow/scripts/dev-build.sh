@@ -530,7 +530,8 @@ process.stdout.write(JSON.stringify(c));')
 # mounts the image, and macOS refuses that to an agent with no user session ("Operation not
 # permitted"). The app and a link to Applications, as Tauri's dmg holds.
 make_dmg() {
-    local bundle=launcher/target/universal-apple-darwin/release/bundle stage dmg
+    # LZMA (ULMO), much smaller than zlib (UDZO). macOS 10.15 and later open it; the games need 12.
+    local bundle=launcher/target/universal-apple-darwin/release/bundle stage dmg format=ULMO
     stage=$(mktemp -d)
     dmg="$bundle/dmg/OpenRAC Launcher_$1_universal.dmg"
     ditto "$bundle/macos/OpenRAC Launcher.app" "$stage/OpenRAC Launcher.app"
@@ -539,16 +540,16 @@ make_dmg() {
     # hdiutil create mounts the image, which a background agent (no login session) may not do.
     # makehybrid writes it without mounting; it has crashed on some Macs, once maybe on the
     # Applications link, so the last try leaves that link out.
-    if hdiutil create -volname "OpenRAC Launcher" -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$dmg"; then
+    if hdiutil create -volname "OpenRAC Launcher" -srcfolder "$stage" -fs HFS+ -format "$format" -ov "$dmg"; then
         :
     elif echo "hdiutil create failed: making the dmg without mounting it" >&2 &&
         hdiutil makehybrid -hfs -hfs-volume-name "OpenRAC Launcher" -ov -o "$stage.raw.dmg" "$stage"; then
-        hdiutil convert "$stage.raw.dmg" -format UDZO -ov -o "$dmg"
+        hdiutil convert "$stage.raw.dmg" -format "$format" -ov -o "$dmg"
     else
         echo "hdiutil makehybrid failed: again without the Applications link" >&2
         rm -f "$stage/Applications" "$stage.raw.dmg"
         hdiutil makehybrid -hfs -hfs-volume-name "OpenRAC Launcher" -ov -o "$stage.raw.dmg" "$stage"
-        hdiutil convert "$stage.raw.dmg" -format UDZO -ov -o "$dmg"
+        hdiutil convert "$stage.raw.dmg" -format "$format" -ov -o "$dmg"
     fi
     rm -rf "$stage" "$stage.raw.dmg"
 }
