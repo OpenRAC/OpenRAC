@@ -1857,15 +1857,26 @@ void test_pool_with_pack() {
     const gs::Tex0 painted = tex0(0x700, gs::kPsmct32, 4, 3);
     std::string text = "first: " + described(pool, pool.resolve(painted, {}));
 
+    // Drawn from the built-in sharper picture (32x16), so smaller than it is: it has mip levels.
+    CHECK(pool.has_mipmaps(pool.resolve(painted, {})));
     texture_pack::finish_preload();
     pool.end_frame();
     text += "read: " + described(pool, pool.resolve(painted, {}));
+    // The pack's picture, twice the texture's size, is drawn smaller: it has mip levels.
+    CHECK(pool.has_mipmaps(pool.resolve(painted, {})));
     Rgba8Image ui(16, 8);
 
     ui.pixels = texture;
-    text += "ui: " + described(pool, pool.ui_image(99, ui));
-    text +=
-        "ui opaque: " + described(pool, pool.ui_image(98, noise_image(4, 4, 202), nullptr, true));
+    const TextureHandle ui_handle = pool.ui_image(99, ui);
+
+    text += "ui: " + described(pool, ui_handle);
+    // A 2D image's bigger picture has them too.
+    CHECK(pool.has_mipmaps(ui_handle));
+    const TextureHandle opaque = pool.ui_image(98, noise_image(4, 4, 202), nullptr, true);
+
+    text += "ui opaque: " + described(pool, opaque);
+    // A 2D image drawn as the game gives it has no mip levels.
+    CHECK(!pool.has_mipmaps(opaque));
     ImageUpload generated = upload(0x740, gs::kPsmct32, {4, 4}, noise(64, 203));
 
     generated.generated = true;
@@ -2063,9 +2074,9 @@ void test_pack_pictures() {
         "outside: it is cut short\n"
         "cut: it is cut short\n"
         "zstd: its Zstandard data cannot be read\n"
-        "svg 8x8: 8x8 7baf0072d7d004a5\n"
-        "svg 16x8: 16x8 0be39c2b8653b825\n"
-        "svg 8x8: 8x8 164daa5e74aeebe5\n"
+        "svg 8x8: 8x8 3eb7a2598ca59125\n"
+        "svg 16x8: 16x8 ad0220ad6a28ff25\n"
+        "svg 8x8: 8x8 6f40b6494bcd80e5\n"
         "svg 8x8: it is not an SVG with a size (width and height, or a viewBox)\n"
         "svg 100000x8: 100000x8 is too large to draw\n");
 }

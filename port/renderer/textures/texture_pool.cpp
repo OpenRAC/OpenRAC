@@ -604,6 +604,18 @@ bool TexturePool::has_mipmaps(TextureHandle texture) const {
            && m_entries[texture - 1].mipmaps;
 }
 
+void TexturePool::mipmap_bigger_picture(Entry& e, int width, int height) {
+    const Rgba8Image& drawn = e.sharp != nullptr ? *e.sharp : e.image;
+
+    // Blocks keep their own levels and a field is drawn as it is; a picture no bigger than the
+    // texture is not drawn smaller.
+    if (e.blocks != nullptr || e.field || (drawn.width <= width && drawn.height <= height)) {
+        return;
+    }
+
+    e.mipmaps = true;
+}
+
 bool TexturePool::ensure_mipmaps(TextureHandle texture) {
     // A handle that names no live entry cannot have mipmaps.
     if (texture == 0 || texture > m_entries.size() || !m_entries[texture - 1].live) {
@@ -717,6 +729,8 @@ TextureHandle TexturePool::ui_image(
     // After set_blocks, which would clear them.
     set_drawn(handle, drawn);
     entry.pcsx2_drawn = drawn.image != nullptr;
+
+    mipmap_bigger_picture(entry, image.width, image.height);
     images.emplace(hash, handle);
 
     return handle;
@@ -1694,6 +1708,8 @@ TextureHandle TexturePool::add_conversion(Conversion& c) {
     // After set_blocks, which would clear them.
     set_drawn(h, c.drawn);
     entry.pcsx2_drawn = c.drawn.image != nullptr;
+
+    mipmap_bigger_picture(entry, c.tex0.width(), c.tex0.height());
     m_converted.emplace(c.key, h);
 
     return h;

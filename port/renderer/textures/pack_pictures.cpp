@@ -511,6 +511,54 @@ bool add_svg(tvg::SwCanvas& canvas, std::string& text, std::array<int, 2> size, 
     return true;
 }
 
+// Gives each texel the SVG left clear the colour of the nearest drawn texel, still clear. The
+// GPU's filtering at a shape's edge then blends towards the shape's colour, not towards black,
+// which drew a dark fringe around every shape, darker still in the picture's mip levels.
+void bleed_into_clear(Rgba8Image& image) {
+    constexpr std::size_t kTexelBytes = 4;   // R, G, B, A
+    constexpr std::size_t kColourBytes = 3;  // R, G, B
+    constexpr std::size_t kAlpha = 3;        // A's byte in a texel
+    const auto width = static_cast<std::size_t>(image.width);
+    const std::size_t texels = width * static_cast<std::size_t>(image.height);
+    std::vector<bool> coloured(texels);
+    std::vector<std::uint32_t> queue;
+
+    // The drawn texels, those with any alpha, keep their colour and spread it.
+    for (std::size_t i = 0; i < texels; ++i) {
+        // A clear texel waits for a colour.
+        if (image.pixels[i * kTexelBytes + kAlpha] != 0) {
+            coloured[i] = true;
+            queue.push_back(static_cast<std::uint32_t>(i));
+        }
+    }
+
+    // Breadth first, so each clear texel takes the colour of a drawn texel nearest to it.
+    for (std::size_t next = 0; next < queue.size(); ++next) {
+        const std::size_t from = queue[next];
+        const std::size_t x = from % width;
+        const std::array<bool, 4> inside{
+            x > 0, x + 1 < width, from >= width, from + width < texels
+        };
+        const std::array<std::size_t, 4> to{from - 1, from + 1, from - width, from + width};
+
+        // The texel's four neighbours: left, right, above and below.
+        for (std::size_t n = 0; n < to.size(); ++n) {
+            // One outside the picture, or coloured already, is left as it is.
+            if (!inside[n] || coloured[to[n]]) {
+                continue;
+            }
+
+            coloured[to[n]] = true;
+            std::copy_n(
+                image.pixels.begin() + static_cast<std::ptrdiff_t>(from * kTexelBytes),
+                kColourBytes,
+                image.pixels.begin() + static_cast<std::ptrdiff_t>(to[n] * kTexelBytes)
+            );
+            queue.push_back(static_cast<std::uint32_t>(to[n]));
+        }
+    }
+}
+
 }  // namespace
 
 std::optional<Rgba8Image> rasterize_svg(std::string text, int width, int height, std::string& why) {
@@ -550,6 +598,8 @@ std::optional<Rgba8Image> rasterize_svg(std::string text, int width, int height,
         why = "it cannot be drawn";
         return std::nullopt;
     }
+
+    bleed_into_clear(image);
 
     // The game's alpha: 128 is opaque (kSvgMaxAlpha), unless the file asks for another top.
     const int top = svg_max_alpha(text);

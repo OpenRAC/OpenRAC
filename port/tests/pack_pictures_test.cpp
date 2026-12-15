@@ -210,6 +210,9 @@ void test_svg_size_alpha_groups_and_blurs() {
 
     CHECK(image && image->width == 40 && image->height == 20);
     CHECK(image && near(at(*image, 5, 10), {255, 0, 0, 128}, 0) && at(*image, 30, 10)[3] == 0);
+    // A clear texel takes the colour of the nearest drawn one: filtered, the edge fades to red,
+    // not to black.
+    CHECK(image && near(at(*image, 30, 10), {255, 0, 0, 0}, 0));
 
     // The <svg> tag may ask for another top alpha, up to 255.
     CHECK(pack_pictures::svg_max_alpha(kHalf) == 128);

@@ -4147,25 +4147,27 @@ void DirectRenderer::make_vertex_array() {
 }
 
 void DirectRenderer::make_samplers() {
-    glGenSamplers(16, m_samplers.data());
+    const auto count = static_cast<int>(m_samplers.size());
 
-    // One sampler for each mix of linear magnify, linear minify, clamp S and clamp T.
-    for (int i = 0; i < 16; ++i) {
+    glGenSamplers(count, m_samplers.data());
+
+    // One sampler for each mix of linear magnify, linear minify, clamp S, clamp T and mip levels.
+    for (int i = 0; i < count; ++i) {
         const bool linear_mag = (i & 1) != 0;
         const bool linear_min = (i & 2) != 0;
         const bool clamp_s = (i & 4) != 0;
         const bool clamp_t = (i & 8) != 0;
+        const bool mip_levels = (i & 16) != 0;
+        // Mip levels are read only by a linear minify; a nearest one reads the top level alone.
+        const GLenum minify =
+            linear_min ? (mip_levels ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR) : GL_NEAREST;
 
         glSamplerParameteri(
             m_samplers[i],
             GL_TEXTURE_MAG_FILTER,
             static_cast<GLint>(linear_mag ? GL_LINEAR : GL_NEAREST)
         );
-        glSamplerParameteri(
-            m_samplers[i],
-            GL_TEXTURE_MIN_FILTER,
-            static_cast<GLint>(linear_min ? GL_LINEAR : GL_NEAREST)
-        );
+        glSamplerParameteri(m_samplers[i], GL_TEXTURE_MIN_FILTER, static_cast<GLint>(minify));
         glSamplerParameteri(
             m_samplers[i],
             GL_TEXTURE_WRAP_S,
@@ -4214,7 +4216,7 @@ void DirectRenderer::release() {
 
     // The samplers were made together and are freed together.
     if (m_samplers[0] != 0) {
-        glDeleteSamplers(16, m_samplers.data());
+        glDeleteSamplers(static_cast<GLsizei>(m_samplers.size()), m_samplers.data());
         m_samplers.fill(0);
     }
 
@@ -4492,6 +4494,17 @@ void DirectRenderer::set_viewport(const DirectState& s, const RenderState& rende
     }
 }
 
+namespace {
+
+// Whether `s` samples a texture of the pool, not the frame, a target or a kept picture
+// (DirectRenderer::sampled_texture).
+bool from_pool(const DirectState& s) {
+    return s.texture != 0 && !s.snapshot && s.view_picture == 0 && s.snapshot_picture == 0
+           && s.source == 0 && !s.frame_source;
+}
+
+}  // namespace
+
 std::array<unsigned, 2> DirectRenderer::bind_sampled(
     const DirectState& s, RenderState& render_state
 ) {
@@ -4500,8 +4513,13 @@ std::array<unsigned, 2> DirectRenderer::bind_sampled(
     glActiveTexture(GL_TEXTURE0);
     textures[0] = sampled_texture(s, render_state);
     glBindTexture(GL_TEXTURE_2D, textures[0]);
+    // A pool texture with mip levels (a pack's picture bigger than the game's texture) is read
+    // from them when drawn smaller, so its thin lines stay whole.
+    const bool mip_levels =
+        s.linear_min && from_pool(s) && render_state.textures.has_mipmaps(s.texture);
     const unsigned sampler_idx = (s.linear_mag ? 1u : 0u) | (s.linear_min ? 2u : 0u)
-                                 | (s.clamp_s ? 4u : 0u) | (s.clamp_t ? 8u : 0u);
+                                 | (s.clamp_s ? 4u : 0u) | (s.clamp_t ? 8u : 0u)
+                                 | (mip_levels ? 16u : 0u);
     const unsigned sampler = m_samplers[sampler_idx];
 
     // Bind the sampler only when it changes.

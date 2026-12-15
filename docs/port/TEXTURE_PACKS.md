@@ -171,7 +171,10 @@ texels a side and 4096 x 4096 in all. BC1-BC7, ASTC and ETC2 files are refused
 because only some GPUs read them.
 
 **SVG.** The game draws it at four times the texture's size (at most 4096 a
-side). Give it the texture's shape (the same `viewBox` ratio). Shapes, fills,
+side). Texels it leaves clear take the colour of the nearest drawn texel, so
+its edges blend without a dark fringe. Like any picture bigger than its
+texture, it gets mip levels, so it stays smooth where the game draws it
+smaller. Give it the texture's shape (the same `viewBox` ratio). Shapes, fills,
 strokes, gradients, blur, masks, text and pictures kept inside the file (PNG
 or JPEG, as Inkscape embeds them) are drawn. Hidden objects are not. Mesh
 gradients are not drawn: turn that

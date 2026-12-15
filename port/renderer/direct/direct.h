@@ -984,7 +984,7 @@ private:
     ScreenEffects m_screen_effects;
     std::size_t m_vbo_bytes = 0;            // the vertex buffer's size
     std::string m_last_error;               // the last error logged, logged once
-    std::array<unsigned, 16> m_samplers{};  // one per filter and clamp mix (init)
+    std::array<unsigned, 32> m_samplers{};  // one per filter, clamp and mip level mix (init)
     unsigned m_bound_sampler = 0xFFFFFFFF;  // the sampler on unit 0, all ones for unknown
 
     // The uniform locations of one program.

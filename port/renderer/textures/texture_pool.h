@@ -589,6 +589,10 @@ private:
     bool replace_masked(Conversion& c) const;
     // A PCSX2 pack's picture of the converted texture, put in c's image.
     void replace_pcsx2(Conversion& c) const;
+    // Gives `e` a mip chain when the picture it draws is bigger than the game's `width` x
+    // `height` texture: the 2D layer draws it at the game's size, so smaller than it is, and
+    // without the chain its thin lines break up.
+    static void mipmap_bigger_picture(Entry& e, int width, int height);
     // The raster over the crops' extent, with the border blocks' own texels.
     std::vector<std::uint8_t> extended_raster(const Conversion& c) const;
     // The textures the place made earlier whose dumps were taken back (`taken_back`), held again
