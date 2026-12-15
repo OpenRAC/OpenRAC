@@ -91,11 +91,37 @@ do_setup() {
             remember LDFLAGS "$LDFLAGS -stdlib=libc++ -static-libstdc++ -static-libgcc -l:libc++abi.a"
             # The AppImage tools run without FUSE inside a container.
             remember APPIMAGE_EXTRACT_AND_RUN 1
+            system_webkit
             ;;
         android)
             setup_android_sdk
             ;;
     esac
+}
+
+# The launcher's window libraries from Ubuntu, not from pixi: Tauri's AppImage packs WebKit's
+# helper programs only from the system's folders, and pixi's WebKit names its helpers at the CI
+# path, so the AppImage aborted on start everywhere. A fixed snapshot of the image's release.
+system_webkit() {
+    local log=$out/system-webkit.log list=$out/system-webkit.list codename apt
+    codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
+    if [ "$(id -u)" != 0 ] || ! command -v apt-get > /dev/null; then
+        echo "the launcher's WebKitGTK needs the job's Ubuntu container (root and apt-get)" >&2
+        exit 1
+    fi
+    # Only this list, given to apt here: the machine's own apt sources stay as they are.
+    printf 'deb https://snapshot.ubuntu.com/ubuntu/%s %s main universe\n' \
+        "$ubuntu_snapshot" "$codename" "$ubuntu_snapshot" "$codename-updates" \
+        "$ubuntu_snapshot" "$codename-security" > "$list"
+    apt=(apt-get -q -o "Dir::Etc::SourceList=$list" -o Dir::Etc::SourceParts=-)
+    export DEBIAN_FRONTEND=noninteractive
+    if ! { "${apt[@]}" update \
+        && "${apt[@]}" install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev \
+            librsvg2-dev libsoup-3.0-dev gcc libc6-dev; } > "$log" 2>&1; then
+        tail -n 100 "$log" >&2
+        exit 1
+    fi
+    echo "launcher window: Ubuntu's WebKitGTK $(dpkg-query -W -f '${Version}' libwebkit2gtk-4.1-0)"
 }
 
 # The build number: minutes from 2025-01-01 00:00 UTC to the commit time of HEAD. The same commit
@@ -471,14 +497,17 @@ process.stdout.write(JSON.stringify(c));')
         # --verbose: without it a failing bundler tool (linuxdeploy) says nothing.
         # Without SIGN: the pipeline's SIGN (true or false) makes linuxdeploy's AppImage plugin
         # sign with GPG whatever its value, and it fails with no key.
-        # On Linux the launcher links pixi's GTK and WebKit: linuxdeploy finds them there, and its
-        # GTK plugin copies GTK's modules from there too (LD_GTK_LIBRARY_PATH). That plugin stops on
-        # Ubuntu without dpkg-architecture (dpkg-dev, not in pixi): give it a small stand-in.
+        # On Linux the launcher links Ubuntu's GTK and WebKit (system_webkit) with Ubuntu's own
+        # linker and glibc, found through the system's pkg-config files only, never pixi's.
+        # linuxdeploy's GTK plugin stops on Ubuntu without dpkg-architecture (dpkg-dev, not in
+        # pixi): give it a small stand-in.
         if [ "$system" = linux ]; then
             shim=$(mktemp -d)
             printf '#!/bin/sh\necho %s-linux-gnu\n' "$(uname -m)" > "$shim/dpkg-architecture"
             chmod +x "$shim/dpkg-architecture"
-            export PATH="$PATH:$shim" LD_GTK_LIBRARY_PATH="$CONDA_PREFIX/lib"
+            PKG_CONFIG_LIBDIR=/usr/lib/$(uname -m)-linux-gnu/pkgconfig:/usr/share/pkgconfig
+            export PATH="$PATH:$shim" PKG_CONFIG_LIBDIR PKG_CONFIG_PATH="" RUSTFLAGS=""
+            export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/usr/bin/cc
         fi
         # The universal macOS app needs pixi's x86_64 Rust library. Tauri takes the targets from
         # `rustup target list` (an empty list when that fails): a stand-in lists pixi's.
@@ -496,7 +525,10 @@ process.stdout.write(JSON.stringify(c));')
         # likely place where TAURI_SIGNING_PRIVATE_KEY got lost before Tauri.
         (
             unset SIGN
-            [ -z "${CONDA_PREFIX:-}" ] || export LD_LIBRARY_PATH="$CONDA_PREFIX/lib"
+            # Not on Linux: linuxdeploy would pack pixi's libraries instead of the system's.
+            if [ -n "${CONDA_PREFIX:-}" ] && [ "$system" != linux ]; then
+                export LD_LIBRARY_PATH="$CONDA_PREFIX/lib"
+            fi
             if [ "$create_updater" = true ] && [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
                 echo "the update key went missing before Tauri" >&2
                 exit 1
