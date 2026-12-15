@@ -154,6 +154,12 @@ unsigned int mp_func_00192F68(void) {
     return entry;
 }
 
+/* As in the boot program, the shared file client needs no optional mode.
+ * The generated fallback for a variadic call would return a valid descriptor. */
+int mp_func_0012AA38(gaddr path, int flags, ...) {
+    return openrac_lib_sceOpen(path, flags);
+}
+
 /* InitSystemCallTableAddress: no kernel to scan (entry.c's func_00124A80). */
 void mp_func_0012CEC0(void) {}
 

@@ -5349,6 +5349,39 @@ class FromAssembly(unittest.TestCase):
             self.assertTrue(sig["pr"])
             self.assertEqual(len(sig["ps"]), 1)
 
+    def test_a_wrapped_translation_forwards_its_six_arguments_in_the_disc_interface(self):
+        # RAC3 SendImage is declared without a prototype in the decompilation.
+        # Its wrapper calls __game directly. The disc library still needs a0..t1.
+        import asmext
+        from program import Function
+        name = "func_00100000"
+        code = assembler.assemble(name, 0x00100000, "jr $31\naddu $2, $4, $9\n", None, None)
+        wrapper = """
+            int func_00100000__game(int, int, int, int, int, int);
+            int func_00100000(int a, int b, int c, int d, int e, int f) {
+                return func_00100000__game(a, b, c, d, e, f);
+            }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            interface = Path(tmp) / "interface.json"
+            result = self.run_program({"a.c": """
+                INCLUDE_ASM("asm", func_00100000);
+                extern int func_00100000();
+                int test_main(void) {
+                    test_print(func_00100000(23, 0, 0, 0, 0, 19));
+                    return 0;
+                }
+            """}, config={"asm": {**ASM_CONFIG["asm"], "forward_unprototyped": True},
+                          "libraries": "libraries.tsv"}, host_c=wrapper,
+                extra_files={"game/asm/func_00100000.s": code, "host/image.c": wrapper,
+                             "libraries.tsv": "func_00100000\tdraw\tSendImage\twrap\ttest\tint (int, int, int, int, int, int)\n"},
+                hostgen_args=["--asm-interface-out", str(interface)])
+            self.assertEqual(result, ["42"])
+            sig = asmext.sig_of(asmext.read(interface)["functions"][name]["sig"])
+            thunk = asmext.trampoline(Function(name, sig, None, asm=True), wrapped=True)
+            self.assertIn("func_00100000__game(int a0, int a1, int a2, int a3, int a4, int a5)", thunk)
+            self.assertIn(")(a0, a1, a2, a3, a4, a5);", thunk)
+
     def test_declared_nowhere_gets_its_parameters_from_its_registers(self):
         # Called only through its code address; the C calls it as (int, int).
         out = self.run_asm("""

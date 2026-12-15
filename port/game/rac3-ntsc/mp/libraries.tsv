@@ -65,7 +65,7 @@ func_00129C38	sif	sceSifBindRpc	host	the instructions of the boot program's func
 func_00129E18	sif	sceSifCallRpc	host	the instructions of the boot program's func_00122810
 func_0012A018	sif	sceSifCheckStatRpc	host	the instructions of the boot program's func_00122A10
 func_0012AA00	fileio	sceFsReset	host	the instructions of the boot program's func_001233F8
-func_0012AA38	fileio	sceOpen	host	the instructions of the boot program's func_00123430
+func_0012AA38	fileio	rac3SceOpen	host	the boot program's sceOpen (func_00123430), a variadic call bound in host/mp.c	int (char *, int, ...)
 func_0012ACC8	fileio	sceClose	host	the instructions of the boot program's func_001236C0
 func_0012B8B8	sif	sceSifInitIopHeap	host	the instructions of the boot program's func_00123B10
 func_0012B9B0	sif	sceSifAllocIopHeap	host	the instructions of the boot program's func_00123B98

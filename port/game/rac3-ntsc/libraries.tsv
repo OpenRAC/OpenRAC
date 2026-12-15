@@ -312,6 +312,8 @@ func_003982E0	options	rac3FrontEndStartup	wrap	the front end's start-up (it sets
 func_003B6220	options	rac3OptionsRowsText	wrap	the Options page's rows' names and values into the list's cells each frame: the port's rows while its Video page shows, the 16:9 row named Video (host/options.c)	int (void)
 func_003B5EE0	options	rac3OptionsPreview	wrap	the Options page's preview following the cursor: none on the Video row and page (host/options.c)	void (void)
 func_003B5DC8	options	rac3OptionsButtons	wrap	the Options page's buttons: Cross on the Video row opens the port's page, whose rows Cross, Left and Right step and Triangle leaves (host/options.c)	void (int, int)
+func_L01_0048D0C8	options	rac3PauseVideoButtons	wrap	the pause Audio / Visual page's buttons: open and leave the Video rows in its list (host/options.c)	void (void *, unsigned int)
+func_L01_0048D1A8	options	rac3PauseVideoText	wrap	the pause Audio / Visual list: the port's Video page in place of the console's 16:9 switch (host/options.c)	void (void)
 func_003B6400	options	rac3OptionsWidescreen	wrap	the 16:9 row's action: kept off, the port's Video page has its place (host/options.c)	void (void)
 func_003A3A40__frontbin	dma	rac3KickVif0ChainFrontbin	host	frontbin copy of KickVif0Chain (0x003A9348; host/dma.c)	void (unsigned int)
 func_L01_004C1AF0	dma	rac3KickVif0ChainLevel	host	the levels copies of KickVif0Chain (the catalogue frontbin row func_003A8F90): Veldin start-up polled the VIF0 CHCR for ever (host/dma.c)	void (unsigned int)

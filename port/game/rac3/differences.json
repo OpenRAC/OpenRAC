@@ -74,7 +74,7 @@
       "name": "Wider pictures",
       "discs": ["pal", "ntsc"],
       "original": "A 4:3 picture, or the game's own 16:9 option, which narrows the vertical view and leaves the television to stretch it.",
-      "port": "A wider picture keeps the game's vertical field of view and shows more of the world to the sides. The game's 16:9 option has no meaning in a window, and the port keeps it off; the title Options' 16:9 row is the port's Video page instead.",
+      "port": "A wider picture keeps the game's vertical field of view and shows more of the world to the sides. The port replaces the 16:9 switch with a Video page. Open it from Options on the title screen or from Pause > Options > Audio / Visual during a single-player game.",
       "refs": ["port/game/rac3-pal/host/view.c", "port/game/rac3-pal/host/options.c"]
     }
   ]

@@ -91,11 +91,15 @@ static int mod_item = -1;     /* the mod's main-menu item whose page shows, -1 n
 static unsigned rows_written; /* frames on_frame counted since the Options rows were last written */
 
 /* Returns the address of the list's cell at `column` and `row`. */
-static gaddr cell(int column, int row) {
-    const gaddr cells = GREF(gaddr, LIST + LIST_CELLS);
-    const int columns = GREF(int32_t, LIST + LIST_COLUMNS);
+static gaddr list_cell(gaddr list, int column, int row) {
+    const gaddr cells = GREF(gaddr, list + LIST_CELLS);
+    const int columns = GREF(int32_t, list + LIST_COLUMNS);
 
     return cells + (gaddr)((columns * row + column) * (int)CELL_BYTES);
+}
+
+static gaddr cell(int column, int row) {
+    return list_cell(LIST, column, row);
 }
 
 /* Returns the row under the cursor, counted from the list's first row. */
@@ -103,15 +107,15 @@ static int list_row(void) {
     return GREF(int32_t, LIST + LIST_TOP) + GREF(int32_t, LIST + LIST_CURSOR);
 }
 
-/* The list's rows, from the first, with their cells emptied and none skipped. */
-static void list_reset(int rows) {
-    const int columns = GREF(int32_t, LIST + LIST_COLUMNS);
+/* Empty the cells and reset scrolling, keeping the specified row selected. */
+static void list_reset(gaddr list, int rows, int cursor) {
+    const int columns = GREF(int32_t, list + LIST_COLUMNS);
 
-    memset(G(cell(0, 0)), 0, (size_t)(rows * columns) * CELL_BYTES);
-    GREF(int32_t, LIST + LIST_ROWS) = rows;
-    GREF(int32_t, LIST + LIST_TOP) = 0;
-    GREF(int32_t, LIST + LIST_CURSOR) = 0;
-    GREF(int32_t, LIST + LIST_SCROLL) = 0;
+    memset(G(list_cell(list, 0, 0)), 0, (size_t)(rows * columns) * CELL_BYTES);
+    GREF(int32_t, list + LIST_ROWS) = rows;
+    GREF(int32_t, list + LIST_TOP) = 0;
+    GREF(int32_t, list + LIST_CURSOR) = cursor;
+    GREF(int32_t, list + LIST_SCROLL) = 0;
 }
 
 /* The port's texts come in Ratchet & Clank's and Going Commando's code (options_menu.cpp
@@ -231,13 +235,13 @@ static void video_show(int open) {
         }
 
         video_count = rows;
-        list_reset(rows);
+        list_reset(LIST, rows, 0);
         /* The 16:9 row's picture, shown at once (the game waits a few frames after the cursor
          * moves) and kept while the page is open. */
         func_003E8200(PREVIEW, GREF(int32_t, ITEMS + 16u * ROW_VIDEO + ITEM_PREVIEW));
         func_003E7DD0(PREVIEW, 1);
     } else {
-        list_reset(game_rows);
+        list_reset(LIST, game_rows, 0);
         GREF(int32_t, PREVIEW_ROW) = -1; /* the preview again, the row's */
     }
 
@@ -457,6 +461,120 @@ void func_003B5F78(int screen, int buttons) {
     if (by != 0 && list_row() < option_count) {
         openrac_game_option_step(list_row(), by);
         func_003A5748(SOUND_CHOOSE, 0, 0);
+    }
+}
+
+/* Pause > Options > Audio / Visual uses a different instance of the same list.
+ * Look up the console widescreen toggle by its text id, as the game's
+ * func_L01_00490A50 does. on_frame keeps the console flag off. */
+#define PAUSE_AV_ITEMS OPENRAC_LDATA(1, RAC3_LADDR(1, 0x002EB038u))
+#define PAUSE_AV_CURSOR OPENRAC_LDATA(1, RAC3_LADDR(1, 0x001D8D64u))
+#define PAUSE_SLIDERS 0x1E0006 /* parent of both volume sliders in func_L01_0048FBF0 */
+static int pause_video_rows;
+static int pause_game_rows;
+static int pause_video_row = -1;
+
+/* The level's list has a smaller allocation than the title's. Its initializer
+ * requires the cells to occupy strictly less than func_L01_0047DAE0() bytes. */
+static int pause_option_count(void) {
+    const int rows = openrac_game_option_rows();
+    const int room = (func_L01_0047DAE0() - 1) / (2 * (int)CELL_BYTES);
+
+    return rows < room ? rows : room;
+}
+
+/* The game updates the list cursor before calling this handler. While Video
+ * is open, never index the seven console actions with a Video row number. */
+void func_L01_00490970(gaddr screen, unsigned int buttons) {
+    const gaddr list = (gaddr)func_L01_00498610(0);
+    const int row = GREF(int32_t, list + LIST_TOP) + GREF(int32_t, list + LIST_CURSOR);
+
+    if (pause_video_rows == 0) {
+        if (row < 0 || row != pause_video_row
+            || !(buttons & (MENU_CROSS | MENU_RIGHT | MENU_LEFT))) {
+            func_L01_00490970__game(screen, buttons);
+            return;
+        }
+
+        const int count = pause_option_count();
+
+        if ((buttons & MENU_CROSS) && count > 0) {
+            pause_video_rows = count;
+            list_reset(list, count, 0);
+            func_L01_00516D60(PAUSE_SLIDERS, 0);
+            func_L01_004AAD58(SOUND_CHOOSE, 0, 0);
+        }
+
+        return;
+    }
+
+    if (buttons & MENU_TRIANGLE) {
+        list_reset(list, pause_game_rows, pause_video_row);
+        /* The original text routine also reads the cursor cached by func_L01_00490050. */
+        GREF(int32_t, PAUSE_AV_CURSOR) = pause_video_row;
+        func_L01_00516D60(PAUSE_SLIDERS, 1);
+        pause_video_rows = 0;
+        func_L01_004AAD58(SOUND_CHOOSE, 0, 0);
+        return;
+    }
+
+    const int by = (buttons & (MENU_CROSS | MENU_RIGHT)) ? 1 : (buttons & MENU_LEFT) ? -1 : 0;
+
+    if (by && row >= 0 && row < pause_video_rows) {
+        openrac_game_option_step(row, by);
+        func_L01_004AAD58(SOUND_CHOOSE, 0, 0);
+
+        /* Changing Picture can add or remove the HUD row. Keep the selection
+         * visible and clear any stale disabled cells before the next input. */
+        const int count = pause_option_count();
+
+        if (count > 0 && count != pause_video_rows) {
+            const int selected = row < count ? row : count - 1;
+            const int shown = GREF(int32_t, list + LIST_SHOWN);
+            const int top = GREF(int32_t, list + LIST_TOP);
+            const int last = count > shown ? count - shown : 0;
+            const int first = top < last ? top : last;
+
+            pause_video_rows = count;
+            list_reset(list, count, selected - first);
+            GREF(int32_t, list + LIST_TOP) = first;
+        }
+    }
+}
+
+/* The game's list draws the text and scrolls. A new Audio / Visual page
+ * resets the row count even after leaving the pause menu with Start. */
+void func_L01_00490A50(void) {
+    const gaddr list = (gaddr)func_L01_00498610(0);
+
+    if (!pause_video_rows || GREF(int32_t, list + LIST_ROWS) != pause_video_rows) {
+        pause_video_rows = 0;
+        func_L01_00490A50__game();
+        pause_video_row = -1;
+        pause_game_rows = GREF(int32_t, list + LIST_ROWS);
+
+        for (int row = 0; row < pause_game_rows; ++row) {
+            if (GREF(int32_t, PAUSE_AV_ITEMS + 12u * (gaddr)row) == 0x508) {
+                pause_video_row = row;
+                const gaddr name = list_cell(list, 0, row);
+
+                openrac_game_option_word("Video", (char*)G(name), (int)CELL_TEXT);
+                capitals(name, (int)CELL_TEXT);
+                GREF(char, list_cell(list, 1, row)) = 0;
+                break;
+            }
+        }
+
+        return;
+    }
+
+    for (int row = 0; row < pause_video_rows; ++row) {
+        const gaddr name = list_cell(list, 0, row);
+        const gaddr value = list_cell(list, 1, row);
+
+        openrac_game_option_row_text(row, (char*)G(name), (char*)G(value), (int)CELL_TEXT);
+        capitals(name, (int)CELL_TEXT);
+        capitals(value, (int)CELL_TEXT);
     }
 }
 

@@ -452,7 +452,14 @@ class Translator:
             f.sig = self._fitting_declaration(f)
         sig = self._signature(f)
         if host_names(self.host_text, cname(f.symbol)):
-            return  # the port's own C calls it by the signature it has
+            # A wrapper really does call this function, but an old-style
+            # declaration says nothing about the arguments of its __game
+            # body. Keep the registers the translation reads so the disc
+            # trampoline forwards them (RAC3's SendImage and coll_line).
+            if (self.forward_unprototyped and not f.sig.prototyped and sig.params
+                    and f.symbol in self.program.wrap and self._compatible(sig, f.sig)):
+                f.sig = sig
+            return
         if not self.forward_unprototyped and not f.sig.prototyped and self._compatible(sig, f.sig):
             # Declared `int f()`: callers keep calling it so; the definition with its integer
             # parameters is compatible with that declaration.

@@ -83,6 +83,12 @@ Then write the `asm_part_exports.def` files again from a Windows build without t
 `tools/asm_part.py kit rac3-pal --build <build> --out <kit> --zig <zig>`, then
 `tools/asm_part.py exports rac3-pal --disc <iso> --kit <kit> --out <work>` (names only).
 
+For a wrapped assembly function, an old-style declaration such as `int f()` does
+not describe the arguments of its `__game` body. When checking the interface,
+look for six arguments on `func_L01_004215C0` (SendImage) and five on
+`func_003D3CB0__frontbin` (coll_line). Calling SendImage without its
+arguments can crash the game while Veldin loads.
+
 `OPENRAC_RAC3_CHAINS=N` prints the VIF codes of the first N display lists and the front end's
 state words (mode, boot state, boot screen, the pad's held and pressed buttons) each frame.
 
@@ -229,6 +235,10 @@ tables aside) are wrapped as the boot program's.
 The menus' music is the boot program's stereo stream (`openrac_stream_play_stereo`, 989snd
 command `0x2C`): it plays from the multiplayer menus' first frames. Command `0x30` (a stream query
 with a callback, `0x001948B8`, which the music player keeps at `+0x14`) answers 0.
+
+The multiplayer program opens files through `openrac_lib_sceOpen`, like the boot
+program. Its variadic `sceOpen` needs an explicit binding in `host/mp.c`. The
+fallback would return zero, which the caller accepts as a file descriptor.
 
 The maps (levels 40 to 53 on PAL: 40 to 49 online and LAN, 50 to 53 their split-screen builds) are
 translated as level 39 is, each from its own program at its own addresses (`func_L40_...`):
@@ -444,7 +454,7 @@ vertical blank callback (`func_0013D208`).
 | `profile.cpp` | draws the display list the game sends (as rac4-ntsc), the records at their markers in it; the camera, view, fog and live mobys of each program; the levels extracted (`has_levels`), the title drawn without a world (`has_title_world`) |
 | `host/render.c` | the game's hand-written renderers the port does not run: each level's DrawFrame passes (terrain, ties, shrubs, sky shells, MobyProc) tell the window what to draw from the extracted level, as Going Commando's (below) |
 | `host/picture.c` | the main menu's background: the picture to the window as a texture and a full-screen 2D record |
-| `host/options.c` | the title's Options: the port's Video page in the 16:9 row's place, the game's 16:9 kept off, the subtitles, the sound mode and the language remembered between runs (below) |
+| `host/options.c` | the Video page in place of the title and pause menus' 16:9 switch, with the game's 16:9 kept off. The title's Options remember subtitles, sound mode and language between runs (below). |
 | `host/picture.c` | the main menu's background: the picture to the window as a texture and a full-screen 2D record; in a picture wider than 4:3, its blurred edges out to the window's sides, as Going Commando's title |
 | `host/view.c` | the game's own 16:9 option kept off, so that the window's Picture setting alone shapes the view (as Going Commando's) |
 | `IDENTIFIED.tsv` | every function and global worked out on the way, for the backfill |
@@ -960,6 +970,19 @@ messages, the pause menu), by `func_L01_00478B10` once a frame: Going Commando's
 around that draw, so the bolts' panel goes out to the right while the weapon's panel in the top
 middle, the messages and the pause menu stay.
 
+To check the counter itself, start Veldin with `OPENRAC_DIRECT=1`, `--level 1` and
+`OPENRAC_GIVE=bolts:12345`. Capture frame 300 with `OPENRAC_SHOT=300:bolts-`.
+The top-right panel should read **12345** while it is on screen. The panel hides
+after a short time. On Windows PAL the digits show with both OpenGL and Vulkan.
+
+**Pause → Options → Audio / Visual → Video** opens the port's Video rows in
+the game's list. This replaces the console's 16:9 switch, which the port keeps off.
+Cross or Right steps a setting forward, Left goes back, and Triangle returns to
+Audio / Visual with Video selected. The two volume sliders return with it.
+On PAL, `port/tools/game_checks/rac3/pause_video.py` exercises this path from Veldin,
+including the HUD row that appears in widescreen. For a bundled game, supply
+the same `--asm-part` path as Play.
+
 The pause menu draws over the world it paused on, as Going Commando's (rac2/host/picture.c): when
 it opens the game reads the frame buffer back to main memory in 64 x 64 tiles
 (`func_L01_004C5F70`, func_002FC8D0's instructions) and each frame writes them back as image
@@ -1030,17 +1053,14 @@ with host C is left off: its C is what runs.
   and `func_L01_00415788` (boot func_00392B28), the screen glow's copies and the second screen
   effect (above); `OPENRAC_UI_RESIDUAL=1` lists their kinds. The HUD textures' uploads
   (`func_L01_004045B8`, `func_L01_004046F0`) are uploads, not draws.
-- **Holostar's blue box** (levels 13 and 14, while Ratchet is down): a solid dark blue rectangle of
-  about 256 x 224 in the middle of the picture. Not the level's picture routine
-  (`func_L01_004C61A0`, wrapped as the boot program's, never called there) nor any wrapped 2D
-  routine; the residual kinds there include a sprite textured from the frame buffer (block 0x1E00).
-- **The bolts count** is printed (its text widget, "0" at the start) but does not show in its panel,
-  with the game's own packets too (`OPENRAC_UI_REPLAY=1`): not yet found.
+- **Reported blue rectangle** when Ratchet is down at Holostar (13): an earlier report described
+  a dark blue area of about 256 × 224 in the middle of the picture. The previous trace included a
+  sprite reading the frame buffer (block 0x1E00). The Windows PAL tour did not reproduce it in
+  captures of Ratchet at zero health with OpenGL or Vulkan. Level 14 is Koros. Clank's visit to
+  Holostar is level 23.
 - **Other levels' HUD**: the wrappers are written with Veldin's places, and every level's copy that
   the catalogue folds with them runs through them; levels whose HUD has routines of its own (the
   multiplayer maps' and the arena's) are not checked.
-- **The pause menu's Options** have no Video row (Going Commando's copy of its Camera page,
-  rac2/host/options.c): the port's settings window (the menu key) has the same rows in a level.
 - **The mods**: no hook points, script binding or mods' pages in rac3's menus yet (Going
   Commando's rac2/host/mod_pages.c, sdk/bindings); so no save states either, which the SDK gives
   only to Ratchet & Clank's mods.

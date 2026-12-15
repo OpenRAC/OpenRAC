@@ -1299,6 +1299,14 @@
     "L01:001E12C0": {
       "is": "001E1340",
       "why": "between the same code's 0x001E11E8 and 0x001E13E0, both moved by +0x80 (NTSC-U 0x001E1268, 0x001E1460)"
+    },
+    "L01:001D8D64": {
+      "is": "001D8D94",
+      "why": "the same instruction of the same code: func_L01_00490050 (NTSC-U func_L01_0048C7D8) +0x29C, 4 of 4 places agree"
+    },
+    "L01:002EB038": {
+      "is": "002EB078",
+      "why": "the same instruction of the same code: func_L01_00490970 (NTSC-U func_L01_0048D0C8) +0x28, 3 of 3 places agree"
     }
   },
   "mp_hostgen": {

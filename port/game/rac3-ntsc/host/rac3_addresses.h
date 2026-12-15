@@ -320,6 +320,8 @@
 #define RAC3_LADDR_1_0x001D64F4u 0x001D64F4u
 /* the same instruction of the same code: func_L01_003424B0 (NTSC-U func_L01_00341C10) +0x8, 46 of 46 places agree */
 #define RAC3_LADDR_1_0x001D6694u 0x001D6694u
+/* the same instruction of the same code: func_L01_00490050 (NTSC-U func_L01_0048C7D8) +0x29C, 4 of 4 places agree */
+#define RAC3_LADDR_1_0x001D8D64u 0x001D8D94u
 /* between the same code's 0x001DB8E4 and 0x001DB910, both moved by +0x40 (NTSC-U 0x001DB924, 0x001DB950) */
 #define RAC3_LADDR_1_0x001DB8E8u 0x001DB928u
 /* between the same code's 0x001DB8E4 and 0x001DB910, both moved by +0x40 (NTSC-U 0x001DB924, 0x001DB950) */
@@ -410,6 +412,8 @@
 #define RAC3_LADDR_1_0x002C5600u 0x002C5640u
 /* the same instruction of the same code: func_L01_0041BFE8 (NTSC-U func_L01_004198E0) +0xC, 3 of 3 places agree */
 #define RAC3_LADDR_1_0x002E60D0u 0x002E6110u
+/* the same instruction of the same code: func_L01_00490970 (NTSC-U func_L01_0048D0C8) +0x28, 3 of 3 places agree */
+#define RAC3_LADDR_1_0x002EB038u 0x002EB078u
 /* the entry of the draw callback list runner itself (host/wide_view.c reads its tables from its code): PAL func_L01_00404858's twin is NTSC-U's func_L01_004024E8, the pair rac3-ntsc's carried libraries.tsv binds */
 #define RAC3_LADDR_1_0x00404858u 0x004024E8u
 /* the entry of the draw callback list runner itself (host/wide_view.c reads its tables from its code): PAL func_L01_00404920's twin is NTSC-U's func_L01_004025B0, the pair rac3-ntsc's carried libraries.tsv binds */
