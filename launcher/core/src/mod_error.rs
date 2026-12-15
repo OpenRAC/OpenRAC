@@ -86,9 +86,12 @@ impl ModError {
             ModError::new(ModErrorKind::NotFound, text)
         } else if lower.contains("could not be fetched") || lower.contains("curl") || lower.contains("timed out") {
             ModError::new(ModErrorKind::Transient, text).with(ModAction::Retry)
+        } else if lower.starts_with("github's limit") || lower.starts_with("github asked the launcher to slow down") {
+            // GitHub's rate limit (remote::http_error): the sentence says when to try again.
+            ModError::new(ModErrorKind::UserFixable, text).with(ModAction::Retry)
         } else if lower.contains("not for this disc")
             || lower.contains("not for this game")
-            || lower.contains("not built for this computer")
+            || lower.contains("built for this computer")
             || lower.contains("native mods do not run")
         {
             // A mod that does not fit this game, disc or computer (Manifest::runs_on): the
@@ -133,6 +136,13 @@ mod tests {
         let net = ModError::from("https://x could not be fetched (timeout)");
         assert_eq!((net.kind, net.action), (ModErrorKind::Transient, Some(ModAction::Retry)));
         assert_eq!(ModError::from("https://x: not found").kind, ModErrorKind::NotFound);
+        for limit in [
+            "GitHub's limit of 60 requests an hour from this network is used up; try again in 12 minutes",
+            "GitHub asked the launcher to slow down; try again in a minute",
+        ] {
+            let e = ModError::from(limit);
+            assert_eq!((e.kind, e.action), (ModErrorKind::UserFixable, Some(ModAction::Retry)), "{limit}");
+        }
         assert_eq!(ModError::from("something odd").kind, ModErrorKind::Bug);
     }
 
@@ -143,6 +153,7 @@ mod tests {
             "Not for this game.",
             "Not built for this computer (windows-x86_64).",
             "Native mods do not run on this system.",
+            "No release has it built for this computer (m-1.0.0-windows-x86_64.zip).",
         ] {
             let e = ModError::from(text);
             assert_eq!(e.kind, ModErrorKind::UserFixable, "{text}");

@@ -278,7 +278,12 @@
             <p class={r.failed ? "error" : "ok"} role="status">
               {appliedText(r.done.length, plan.install.length + plan.packs.length, failedName)}
             </p>
-            {#if r.failed}<p class="muted">{modErrorText(r.failed)}</p>{/if}
+            {#if r.failed}
+              <p class="muted">{modErrorText(r.failed)}</p>
+              <details class="more">
+                <summary>{T.copyDetails}</summary><code>{r.failed.detail}</code>
+              </details>
+            {/if}
             {#if r.backup}<p class="note">{T.backedUp}</p>{/if}
           {/if}
         {/if}
