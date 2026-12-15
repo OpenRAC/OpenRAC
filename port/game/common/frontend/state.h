@@ -560,6 +560,8 @@ struct State {
     // hash -> pool key. Each effect quad the game drew since the last frame whose texture has a
     // source in game memory: its index in `effects` and that hash (effect_quad).
     std::unordered_map<std::uint64_t, std::uint32_t> effect_textures;
+    // How many pool keys the effect textures took; the next texture takes this number.
+    std::uint32_t effect_texture_keys = 0;
     // The renderer those textures were made for.
     const void* effect_textures_for = nullptr;
     // Effect textures whose PCSX2 picture is still being read in the background: their ids in

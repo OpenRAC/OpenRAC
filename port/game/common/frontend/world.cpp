@@ -1235,6 +1235,7 @@ void forget_level(std::uint64_t tick) {
     g->particle_textures.clear();
     g->particle_textures_for = nullptr;
     g->effect_textures.clear();
+    g->effect_texture_keys = 0;
     g->effect_textures_pending.clear();
     g->effect_textures_to_check = 0;
     g->effect_textures_for = nullptr;
@@ -1520,6 +1521,7 @@ void refresh_effect_texture_pool() {
     // A new renderer (a level loaded): a new pool.
     if (g->effect_textures_for != g->render.renderer.get()) {
         g->effect_textures.clear();
+        g->effect_texture_keys = 0;
         g->effect_textures_pending.clear();
         g->effect_textures_to_check = 0;
         g->effect_textures_for = g->render.renderer.get();
@@ -1601,8 +1603,9 @@ std::uint32_t make_effect_texture(
         g->render.renderer->textures().set_drawn_blocks(h, std::move(drawn));
     }
 
-    const std::uint32_t key =
-        kEffectTextureKey + static_cast<std::uint32_t>(g->effect_textures.size() - 1);
+    // A key never given out before: the map's size would repeat one after a texture is made again
+    // (refresh_effect_texture_pool), and the texture placed there first would draw this picture.
+    const std::uint32_t key = kEffectTextureKey + g->effect_texture_keys++;
 
     g->render.renderer->textures().place(key, h);
 
