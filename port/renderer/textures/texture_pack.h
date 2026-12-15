@@ -154,6 +154,9 @@ struct Replacement {
     std::uint64_t hash = 0;                      // the original's hash; 0 with no pack and no dump
     std::shared_ptr<const Animation> animation;  // its frames, when the replacement is animated
     std::shared_ptr<const CompressedImage> blocks;  // the picture in blocks, from a KTX2
+    // The pack's picture is being read in the background (Origin::later): the caller draws the
+    // original and asks again once is_kept(hash).
+    bool queued = false;
 };
 
 // Starts reading the pack's pictures for textures met while playing (not a level's, not SVGs)

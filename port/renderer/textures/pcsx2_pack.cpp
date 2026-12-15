@@ -19,6 +19,8 @@
 #include <cstring>
 #include <deque>
 #include <format>
+#include <fstream>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -72,6 +74,15 @@ constexpr std::uint64_t kCacheBytes = std::uint64_t{512} << 20;
 constexpr std::uint64_t kKeptForTheRest = std::uint64_t{4} << 30;
 #endif
 
+// The most the play list's pictures may take when they are read ahead (preload): those past it
+// are read when they show. A long play list cannot fill the memory before a level does. The same
+// as a texture pack's (texture_pack.h, kMaxKeptPictureBytes).
+#if defined(__ANDROID__)
+constexpr std::size_t kPlayListBytes = std::size_t{512} << 20;
+#else
+constexpr std::size_t kPlayListBytes = std::size_t{1024} << 20;
+#endif
+
 // The pictures read, by cache_key(); the readers' threads and the render thread share it.
 struct Cache {
     std::mutex lock;
@@ -101,11 +112,18 @@ Picture read_cached(const fs::path& path, AlphaScale alpha, Hold hold = Hold::No
 std::string cache_key(const fs::path& path, AlphaScale alpha);
 // Whether the cache has room left for precaching.
 bool room_left();
-// Whether the whole pack is read ahead (set_loading).
-bool precaching();
+// The bytes a picture holds in the cache: its texels and its blocks.
+std::size_t picture_bytes(const Picture& picture);
 
-// Reads pictures on its own thread: the ones the game asked for first, then (when precaching) the
-// whole pack, smallest files first, until the cache is full.
+// A picture read ahead (preload): its file and the alpha scale it is read at.
+struct Ahead {
+    fs::path path;        // The picture's file.
+    AlphaScale alpha;     // The scale a texture asks for it at, which is part of its cache key.
+    bool played = false;  // From the play list, which kPlayListBytes bounds.
+};
+
+// Reads pictures on its own threads: the ones the game asked for first, then those read ahead
+// (preload), in the order given, until the cache is full.
 class Loader {
 public:
     Loader() = default;
@@ -147,11 +165,13 @@ public:
         return {};
     }
 
-    void precache(std::vector<fs::path> list) {
+    // Reads `list` ahead, after the pictures the game asks for, in place of any list before.
+    void precache(std::vector<Ahead> list) {
         {
             const std::lock_guard guard(m_lock);
             m_ahead = std::move(list);
             m_next = 0;
+            m_played_bytes = 0;
             start();
         }
         m_wake.notify_one();
@@ -199,6 +219,7 @@ private:
         AlphaScale alpha;
         std::string key;
         bool urgent = false;  // a texture waits for it
+        bool played = false;  // read ahead from the play list (Ahead::played)
     };
 
     void start() {
@@ -218,9 +239,7 @@ private:
     std::optional<Job> take_job() {
         std::unique_lock guard(m_lock);
 
-        m_wake.wait(guard, [&] {
-            return m_stop || !m_urgent.empty() || (precaching() && m_next < m_ahead.size());
-        });
+        m_wake.wait(guard, [&] { return m_stop || !m_urgent.empty() || m_next < m_ahead.size(); });
 
         // stop() ends the reader here, after the picture it was reading.
         if (m_stop) {
@@ -236,9 +255,8 @@ private:
             return job;
         }
 
-        Job job{m_ahead[m_next++], AlphaScale::Gs, {}};
-
-        job.key = cache_key(job.path, job.alpha);
+        const Ahead& ahead = m_ahead[m_next++];
+        Job job{ahead.path, ahead.alpha, cache_key(ahead.path, ahead.alpha), false, ahead.played};
 
         return job;
     }
@@ -287,12 +305,39 @@ private:
                 continue;
             }
 
-            finish_job(
-                *job,
-                static_cast<bool>(cached_only(job->key))
-                    || static_cast<bool>(read_cached(job->path, job->alpha))
-            );
+            // The play list's pictures past their share are left to be read when they show.
+            if (job->played && played_bytes() >= kPlayListBytes) {
+                continue;
+            }
+
+            finish_job(*job, read_job(*job));
         }
+    }
+
+    // Reads `job`'s picture, unless it is cached already; false when it cannot be read.
+    bool read_job(const Job& job) {
+        // A picture cached already is not read again.
+        if (cached_only(job.key)) {
+            return true;
+        }
+
+        const Picture picture = read_cached(job.path, job.alpha);
+
+        // A play list picture counts to the list's share.
+        if (job.played && picture) {
+            const std::lock_guard guard(m_lock);
+
+            m_played_bytes += picture_bytes(picture);
+        }
+
+        return static_cast<bool>(picture);
+    }
+
+    // The bytes of play list pictures read since the list was given.
+    std::size_t played_bytes() {
+        const std::lock_guard guard(m_lock);
+
+        return m_played_bytes;
     }
 
     std::mutex m_lock;
@@ -300,8 +345,10 @@ private:
     std::deque<Job> m_urgent;
     std::set<std::string> m_wanted;
     std::set<std::string> m_failed;
-    std::vector<fs::path> m_ahead;
+    std::vector<Ahead> m_ahead;
     std::size_t m_next = 0;
+    // The bytes of the play list's pictures read ahead since precache() (kPlayListBytes).
+    std::size_t m_played_bytes = 0;
     std::atomic<std::uint64_t> m_version{0};
     bool m_dirty = false;
     std::chrono::steady_clock::time_point m_last_bump{};
@@ -332,6 +379,14 @@ struct State {
     std::atomic<bool> precaching{false};
     // The launcher reads this log line to tell the player why a pack changes nothing.
     std::atomic<bool> told_first_use{false};
+    // The pack's folder (configure), which the play list names its pictures under.
+    fs::path root;
+    // The play list (set_play_list): its file, and its pictures as their lines (play_line).
+    // Guarded by `play_lock`: lookups note pictures on the render thread, preload() reads them on
+    // any thread.
+    std::mutex play_lock;
+    fs::path play_list;
+    std::set<std::string> play_pictures;
     Cache cache;
     Atlases atlases;
     Loader loader;
@@ -341,10 +396,6 @@ State& state() {
     static State s;
 
     return s;
-}
-
-bool precaching() {
-    return state().precaching;
 }
 
 // Pack names and diagnostics use UTF-8 without passing through the Windows ANSI code page.
@@ -938,7 +989,6 @@ Picture load(const fs::path& path, AlphaScale alpha) {
     return {std::make_shared<const Rgba8Image>(std::move(*image)), nullptr};
 }
 
-// The bytes a picture holds in the cache: its texels and its blocks.
 std::size_t picture_bytes(const Picture& picture) {
     return (picture.image != nullptr ? picture.image->pixels.size() : 0)
            + (picture.blocks != nullptr ? picture.blocks->bytes() : 0);
@@ -1284,31 +1334,118 @@ void read_names(State& s, const fs::path& replacements) {
     }
 }
 
-// Has the readers read the whole pack ahead, smallest files first: most pictures fit the cache
-// that way.
-void precache_pack(State& s) {
-    std::vector<std::pair<std::uintmax_t, fs::path>> sized;
+// `ahead` in the order the readers take it: smallest files first, so that most pictures fit the
+// cache. A file whose size cannot be read sorts last.
+std::vector<Ahead> smallest_first(std::vector<Ahead> ahead) {
+    std::vector<std::pair<std::uintmax_t, std::size_t>> sized;
 
-    sized.reserve(s.files.size());
+    sized.reserve(ahead.size());
 
-    // Pair each file with its size; one whose size cannot be read sorts last.
-    for (const auto& [name, file] : s.files) {
-        std::error_code ignored;
+    // Pair each picture's file size with its place in `ahead`.
+    for (std::size_t n = 0; n < ahead.size(); ++n) {
+        std::error_code error;
+        const std::uintmax_t size = fs::file_size(ahead[n].path, error);
 
-        sized.emplace_back(fs::file_size(file, ignored), file);
+        sized.emplace_back(error ? std::numeric_limits<std::uintmax_t>::max() : size, n);
     }
 
     std::ranges::sort(sized);
-    std::vector<fs::path> list;
+    std::vector<Ahead> list;
 
-    list.reserve(sized.size());
+    list.reserve(ahead.size());
 
-    // Keep only the paths, in that order.
-    for (auto& [size, file] : sized) {
-        list.push_back(std::move(file));
+    // Keep the pictures in that order.
+    for (const auto& [size, n] : sized) {
+        list.push_back(std::move(ahead[n]));
     }
 
-    s.loader.precache(std::move(list));
+    return list;
+}
+
+// The play list's line of the picture in `file` at `alpha`: the scale's letter (f: full, g: the
+// GS's), a space, and the file's path under the pack's folder, with forward slashes.
+std::string play_line(const State& s, const fs::path& file, AlphaScale alpha) {
+    const auto relative = file.lexically_relative(s.root).generic_u8string();
+
+    return std::string(alpha == AlphaScale::Full ? "f " : "g ")
+           + std::string(relative.begin(), relative.end());
+}
+
+// The picture a play list's `line` names (play_line), or nothing for a line that names none.
+std::optional<Ahead> play_picture(const State& s, std::string_view line) {
+    constexpr std::size_t kPathAt = 2;  // after the scale's letter and the space
+
+    // A line is a scale's letter, a space and a path.
+    if (line.size() <= kPathAt || (line[0] != 'f' && line[0] != 'g') || line[1] != ' ') {
+        return std::nullopt;
+    }
+
+    const std::u8string path(line.begin() + kPathAt, line.end());
+
+    // The folder walk's separators (read_names), so the cache key matches the drawn picture's.
+    return Ahead{
+        s.root / fs::path(path).make_preferred(), line[0] == 'f' ? AlphaScale::Full : AlphaScale::Gs
+    };
+}
+
+// Notes the picture in `file` at `alpha`, met while playing, in the play list: once, and only
+// while a play list is kept (set_play_list).
+void learn_play_picture(const fs::path& file, AlphaScale alpha) {
+    State& s = state();
+    const std::lock_guard guard(s.play_lock);
+
+    // Without a play list nothing is learnt.
+    if (s.play_list.empty()) {
+        return;
+    }
+
+    std::string line = play_line(s, file, alpha);
+
+    // A picture already listed is not written again.
+    if (!s.play_pictures.insert(line).second) {
+        return;
+    }
+
+    std::error_code error;
+
+    fs::create_directories(s.play_list.parent_path(), error);
+    std::ofstream(s.play_list, std::ios::app) << line << '\n';
+}
+
+// The play list's pictures that the pack has now, to read ahead.
+std::vector<Ahead> play_list_ahead(State& s) {
+    std::vector<Ahead> ahead;
+    const std::lock_guard guard(s.play_lock);
+
+    // Each listed picture whose file is still in the pack's folder.
+    for (const std::string& line : s.play_pictures) {
+        auto picture = play_picture(s, line);
+        std::error_code error;
+
+        // A picture of another pack, or one taken out of this one, is skipped.
+        if (!picture || !fs::is_regular_file(picture->path, error)) {
+            continue;
+        }
+
+        picture->played = true;
+        ahead.push_back(std::move(*picture));
+    }
+
+    return ahead;
+}
+
+// The whole pack, read at the scale the 2D layer's textures ask for (precache).
+std::vector<Ahead> whole_pack_ahead(const State& s) {
+    std::vector<Ahead> ahead;
+
+    ahead.reserve(s.files.size());
+
+    // Every picture of the pack, once per name it has.
+    for (const auto& [name, file] : s.files) {
+        ahead.push_back({file, AlphaScale::Gs});
+    }
+
+    return ahead;
 }
 
 // Orders each group's crops and returns how many there are.
@@ -1348,13 +1485,10 @@ void configure(const fs::path& replacements, LoadPng load_png) {
         return;
     }
 
+    s.root = replacements;
     read_names(s, replacements);
-
-    // Precache the whole pack in the background when asked and when loading is in the background.
-    if (s.precaching && s.async_loading && !s.files.empty()) {
-        precache_pack(s);
-    }
-
+    // What is read ahead: the play list's pictures, and the whole pack when asked.
+    preload();
     const std::size_t crop_count = order_crops(s);
 
     // Log the pack's size only when it has anything in it.
@@ -1386,15 +1520,64 @@ void take_blocks(bool s3tc) {
     }
 
     // Pictures read for the other kind are read again; one being read now is not kept (generation).
-    const std::lock_guard guard(s.cache.lock);
+    {
+        const std::lock_guard guard(s.cache.lock);
 
-    s.cache.pictures.clear();
-    s.cache.bytes = 0;
-    ++s.cache.pack_generation;
+        s.cache.pictures.clear();
+        s.cache.bytes = 0;
+        ++s.cache.pack_generation;
+    }
+
+    // What was read ahead is read again, as the right kind.
+    preload();
 }
 
 std::uint64_t ready_version() {
     return state().loader.version();
+}
+
+void set_play_list(const fs::path& file) {
+    State& s = state();
+    const std::lock_guard guard(s.play_lock);
+
+    s.play_list = file;
+    s.play_pictures.clear();
+    std::ifstream in(file);
+
+    // One picture a line; a line that names none is skipped (play_picture).
+    for (std::string line; std::getline(in, line);) {
+        // Only lines in play_line's form are kept.
+        if (play_picture(s, line)) {
+            s.play_pictures.insert(std::move(line));
+        }
+    }
+}
+
+void preload() {
+    State& s = state();
+
+    // Without a pack there is nothing to read.
+    if (s.files.empty()) {
+        return;
+    }
+
+    std::vector<Ahead> ahead = smallest_first(play_list_ahead(s));
+
+    // With precache asked for (and reading in the background), the whole pack comes after them.
+    if (s.precaching && s.async_loading) {
+        std::vector<Ahead> rest = smallest_first(whole_pack_ahead(s));
+
+        ahead.insert(
+            ahead.end(), std::make_move_iterator(rest.begin()), std::make_move_iterator(rest.end())
+        );
+    }
+
+    // Nothing listed: the readers are not started for it.
+    if (ahead.empty()) {
+        return;
+    }
+
+    s.loader.precache(std::move(ahead));
 }
 
 CacheStats cache_stats() {
@@ -1478,6 +1661,14 @@ Picture find(const fs::path& file, AlphaScale alpha, bool* pending, Hold hold = 
     return replacement;
 }
 
+// find() for a texture met while playing, not a level's own: its picture goes into the play list,
+// so that the next runs read it ahead (preload).
+Picture find_played(const fs::path& file, AlphaScale alpha, bool* pending) {
+    learn_play_picture(file, alpha);
+
+    return find(file, alpha, pending);
+}
+
 }  // namespace
 
 std::optional<gs::Tex0> indexed8_tex0(int width, int height, bool high) {
@@ -1510,25 +1701,7 @@ Picture find_drawn(
 ) {
     const fs::path* file = file_for(tex0, texa, raster, palette);
 
-    return file != nullptr ? find(*file, alpha, pending) : Picture{};
-}
-
-bool take(
-    Rgba8Image& image, const Picture& picture, std::shared_ptr<const CompressedImage>& drawn
-) {
-    // Blocks are drawn as they are; the image keeps the game's texels.
-    if (picture.blocks != nullptr) {
-        drawn = picture.blocks;
-        return true;
-    }
-
-    // Texels are copied into the image.
-    if (picture.image != nullptr) {
-        image = *picture.image;
-        return true;
-    }
-
-    return false;
+    return file != nullptr ? find_played(*file, alpha, pending) : Picture{};
 }
 
 // NOLINTNEXTLINE(readability-function-size): public API with six inputs, kept for its callers
@@ -1544,7 +1717,7 @@ bool replace(
     const fs::path* file = file_for(tex0, {}, raster, palette);
 
     const auto replacement =
-        file != nullptr ? texels(*file, alpha, find(*file, alpha, pending)) : nullptr;
+        file != nullptr ? texels(*file, alpha, find_played(*file, alpha, pending)) : nullptr;
 
     // Without a picture the image stays as it is.
     if (!replacement) {
@@ -1657,6 +1830,7 @@ bool match_crops(
 
         bool later = false;
 
+        learn_play_picture(crop.file, AlphaScale::Gs);
         auto picture = texels(
             crop.file,
             AlphaScale::Gs,
@@ -1943,9 +2117,9 @@ bool replace_region(
 
     const fs::path* file = file_for(tex0, texa, raster, palette, region);
 
-    const auto picture = file != nullptr
-                             ? texels(*file, AlphaScale::Gs, find(*file, AlphaScale::Gs, pending))
-                             : nullptr;
+    const auto picture =
+        file != nullptr ? texels(*file, AlphaScale::Gs, find_played(*file, AlphaScale::Gs, pending))
+                        : nullptr;
 
     // The pack has no picture of this region, or it is still being read.
     if (!picture) {

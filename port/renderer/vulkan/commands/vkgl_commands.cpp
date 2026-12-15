@@ -841,10 +841,15 @@ Slice ring(VkDeviceSize size) {
     }
 }
 
-// Bulk texture copies reuse a dedicated buffer only after their submission has completed.
+// Texture copies take the frame slot's staging buffer while it has room. When it is full, a batch
+// waits for the GPU and starts the buffer again, and any other copy goes to the ring, so a frame
+// never waits. The buffer lives as long as the slot: new upload memory can hold up the GPU for
+// tens of milliseconds the first time it is used (seen on Windows), and a copy in play must not.
 Slice texture_staging(VkDeviceSize size) {
-    // Without bulk uploads, or for a request too big for the staging buffer, the ring is used.
-    if (!g->bulk_texture_upload || size > kBulkTextureBatchBytes) {
+    const bool batch = g->bulk_texture_upload;
+
+    // A request too big for the staging buffer uses the ring.
+    if (size > kTextureStagingBytes) {
         return ring(size);
     }
 
@@ -852,17 +857,29 @@ Slice texture_staging(VkDeviceSize size) {
     Frame& f = frame();
     Chunk& staging = f.bulk_texture_staging;
 
-    // The staging buffer is made the first time it is needed.
-    if (!staging.buffer && !allocate_chunk(staging, kBulkTextureBatchBytes)) {
+    // Outside a batch, a slot without the buffer (reserve_upload_ring could not make it) uses
+    // the ring.
+    if (!staging.buffer && !batch) {
+        return ring(size);
+    }
+
+    // A batch makes the staging buffer when the slot has none.
+    if (!staging.buffer && !allocate_chunk(staging, kTextureStagingBytes)) {
         staging = {};
         throw std::runtime_error("cannot allocate Vulkan bulk texture staging");
     }
 
     const auto alignment = ring_alignment();
     auto offset = (f.bulk_texture_used + alignment - 1) / alignment * alignment;
+    const bool full = offset > staging.size || size > staging.size - offset;
 
-    // A full staging buffer is flushed and waited on, then reused from the start.
-    if (offset > staging.size || size > staging.size - offset) {
+    // Outside a batch, a full buffer sends the copy to the ring.
+    if (full && !batch) {
+        return ring(size);
+    }
+
+    // In a batch, a full buffer is flushed and waited on, then reused from the start.
+    if (full) {
         flush_and_wait();
         offset = 0;
     }
@@ -899,12 +916,19 @@ bool ring_trim_enabled() {
 }
 
 bool reserve_upload_ring(Frame& f) {
+    // The texture staging buffer is made now, with the slot: copies in play then never need new
+    // upload memory (texture_staging). A slot without it copies through the ring.
+    if (!allocate_chunk(f.bulk_texture_staging, kTextureStagingBytes)) {
+        f.bulk_texture_staging = {};
+    }
+
     // Keep normal frame uploads off the allocator, even after a load first needs overflow.
     return new_chunk(f, kChunk);
 }
 
 void reset_upload_ring(Frame& f) {
-    release_bulk_texture_staging(f);
+    // The texture staging buffer stays; the slot's fence has freed its bytes for the next copies.
+    f.bulk_texture_used = 0;
     constexpr unsigned kIdleSlotReuses = 60;
     const bool trim = ring_trim_enabled();
     std::size_t retained = 0;

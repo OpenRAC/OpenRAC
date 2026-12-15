@@ -54,6 +54,16 @@ void set_loading(bool in_background, bool precache);
 // Changes each time a picture a caller waited for (`pending`) is ready.
 std::uint64_t ready_version();
 
+// The file that lists the pack's pictures met while playing (the HUD, menus, effects and
+// particles, not a level's own textures), learnt as they show, for the next runs. Read here; an
+// empty path learns nothing. Call it after configure().
+void set_play_list(const std::filesystem::path& file);
+
+// Reads the play list's pictures (with `precache`, the whole pack after them) on the readers'
+// threads, smallest files first, while the cache has room, so that they are ready the first time
+// they show. Called at the start and when a level has loaded. Any thread.
+void preload();
+
 // What the pack's cache holds now, for a performance capture.
 struct CacheStats {
     std::size_t bytes = 0;     // pictures' bytes held
@@ -94,11 +104,6 @@ Picture find_drawn(
     bool* pending = nullptr,
     const gs::Texa& texa = {}
 );
-
-// A picture find_drawn() found, taken for a texture: its blocks go to `drawn`, to draw in place of
-// `image` (TexturePool::set_drawn_blocks), which keeps the game's texels with no decode or copy;
-// its texels replace `image`. False: an empty picture.
-bool take(Rgba8Image& image, const Picture& picture, std::shared_ptr<const CompressedImage>& drawn);
 
 // The Tex0 PCSX2 names an indexed `width` x `height` texture by, or nothing for a size it never
 // names (past the GS's 1024 texels a side, or not a power of two). `high`: sent as the top byte

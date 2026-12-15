@@ -1103,7 +1103,7 @@ bool replace(Rgba8Image& image, const Origin& origin, Replacement* found_out) {
 
     // The caller keeps the hash, to recognise the texture again (CycleWatch).
     if (found_out != nullptr) {
-        *found_out = Replacement{ask.hash, nullptr, nullptr};
+        *found_out = Replacement{ask.hash, nullptr, nullptr, false};
     }
 
     // The texture is dumped when a dump folder is set and the caller asks for it.
@@ -1142,6 +1142,12 @@ bool replace(Rgba8Image& image, const Origin& origin, Replacement* found_out) {
     // Read in the background, first of all; the original is drawn until then.
     if (origin.later && origin.level < 0) {
         queue_urgent(s, ask);
+
+        // The caller asks again once the picture is kept.
+        if (found_out != nullptr) {
+            found_out->queued = true;
+        }
+
         return false;
     }
 

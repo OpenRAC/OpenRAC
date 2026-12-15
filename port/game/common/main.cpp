@@ -1182,9 +1182,13 @@ void configure_texture_packs() {
         renderer::texture_pack::set_play_list(
             cache_folder() / "texture_packs" / (std::string(openrac_game.id) + ".txt")
         );
+        renderer::pcsx2_pack::set_play_list(
+            cache_folder() / "pcsx2_packs" / (std::string(openrac_game.id) + ".txt")
+        );
     }
 
     renderer::texture_pack::preload();
+    renderer::pcsx2_pack::preload();
 }
 
 // The game's sounds (openrac/sound_engine.h), rendered on the output's thread; with

@@ -342,30 +342,76 @@ bool read_level(int wanted, const LevelSources& sources, std::string& error) {
     return read;
 }
 
-// A PCSX2 pack's picture of an effect's or a particle's indexed texture `image`: its blocks go to
-// `drawn` (drawn in place of the image, which keeps the game's texels), its texels replace the
-// image. `pending`, when not null, lets it load in the background (pcsx2_pack::find_drawn).
-bool pcsx2_picture(
-    renderer::Rgba8Image& image,
+// A PCSX2 pack's picture of an effect's or a particle's indexed texture of `image`'s size, drawn
+// in place of the image (TexturePool::set_drawn), which keeps the game's texels. Read in the
+// background: empty, with `pending` set, until it is ready (pcsx2_pack::find_drawn).
+renderer::pcsx2_pack::Picture pcsx2_picture(
+    const renderer::Rgba8Image& image,
     std::span<const std::uint8_t> indices,
     std::span<const std::uint32_t> palette,
-    std::shared_ptr<const renderer::CompressedImage>& drawn,
-    bool* pending
+    bool& pending
 ) {
     const auto tex0 = renderer::pcsx2_pack::indexed8_tex0(image.width, image.height, false);
 
     // A size PCSX2 never names, or no pack.
     if (!tex0) {
-        return false;
+        return {};
     }
 
-    return renderer::pcsx2_pack::take(
-        image,
-        renderer::pcsx2_pack::find_drawn(
-            *tex0, indices, palette, renderer::AlphaScale::Gs, pending
-        ),
-        drawn
+    return renderer::pcsx2_pack::find_drawn(
+        *tex0, indices, palette, renderer::AlphaScale::Gs, &pending
     );
+}
+
+// The packs' picture of an effect's or a particle's texture `image` (indexed by `indices` and
+// `palette`), looked up as make_effect_texture and make_particle_texture do: a texture pack's wins
+// and replaces the image (`replaced`); else a PCSX2 pack's, returned to draw in its place. Pictures
+// not read yet are read in the background: `waiting` is set, and the original is drawn until then.
+renderer::pcsx2_pack::Picture pack_picture(
+    renderer::Rgba8Image& image,
+    std::span<const std::uint8_t> indices,
+    std::span<const std::uint32_t> palette,
+    renderer::texture_pack::Replacement& replaced,
+    bool& waiting
+) {
+    // A texture pack's picture wins; one still being read is waited for, not a PCSX2 pack's.
+    if (renderer::texture_pack::replace(image, {.later = true}, &replaced) || replaced.queued) {
+        waiting = replaced.queued;
+        return {};
+    }
+
+    bool pending = false;
+    auto picture = pcsx2_picture(image, indices, palette, pending);
+
+    waiting = pending && !picture;
+
+    return picture;
+}
+
+// Forgets, kRemakesPerFrame a frame at most, the textures of `made` listed in `waits` once a
+// pack's picture has arrived since the last check: the next use makes each again, with its picture
+// if it is there, else listed again.
+void forget_arrived(
+    State::PackWaits& waits, std::unordered_map<std::uint64_t, std::uint32_t>& made
+) {
+    // Each texture made again is a picture's upload to the GPU: a few a frame.
+    constexpr int kRemakesPerFrame = 4;
+    const std::uint64_t ready = renderer::pcsx2_pack::ready_version();
+    const std::uint64_t kept = renderer::texture_pack::kept_version();
+
+    // Pictures arrived since the last check: every texture waiting then is made again.
+    if (ready != waits.pcsx2_version || kept != waits.kept_version) {
+        waits.pcsx2_version = ready;
+        waits.kept_version = kept;
+        waits.to_check = waits.ids.size();
+    }
+
+    // The oldest first.
+    for (int remade = 0; remade < kRemakesPerFrame && waits.to_check > 0; ++remade) {
+        --waits.to_check;
+        made.erase(waits.ids.front());
+        waits.ids.erase(waits.ids.begin());
+    }
 }
 
 // Marks renderer initialisation without changing the existing caller's fallback handling.
@@ -1234,10 +1280,11 @@ void forget_level(std::uint64_t tick) {
     g->particles.clear();
     g->particle_textures.clear();
     g->particle_textures_for = nullptr;
+    g->particle_waits = {};
+    g->particle_keys = 0;
     g->effect_textures.clear();
     g->effect_texture_keys = 0;
-    g->effect_textures_pending.clear();
-    g->effect_textures_to_check = 0;
+    g->effect_waits = {};
     g->effect_textures_for = nullptr;
     g->effect_texture_ids.clear();
     g->effect_hashed.clear();
@@ -1516,31 +1563,17 @@ bool material_quad(std::span<const std::uint8_t> ram, const openrac_game_materia
 namespace {
 
 // Empties the effect textures' pool for a new renderer, and drops a few textures a frame that
-// were drawn as the original while a PCSX2 pack's picture of them was read (effect_textures).
+// were drawn as the original while a pack's picture of them was read (effect_textures).
 void refresh_effect_texture_pool() {
     // A new renderer (a level loaded): a new pool.
     if (g->effect_textures_for != g->render.renderer.get()) {
         g->effect_textures.clear();
         g->effect_texture_keys = 0;
-        g->effect_textures_pending.clear();
-        g->effect_textures_to_check = 0;
+        g->effect_waits = {};
         g->effect_textures_for = g->render.renderer.get();
     }
 
-    // Pictures read in the background since: the effect textures drawn as the original meanwhile
-    // are made again, a few a frame (each is an upload of a big picture to the GPU).
-    if (const std::uint64_t ready = renderer::pcsx2_pack::ready_version();
-        ready != g->effect_textures_pcsx2_version) {
-        g->effect_textures_pcsx2_version = ready;
-        g->effect_textures_to_check = g->effect_textures_pending.size();
-    }
-
-    // Four textures a frame at most, oldest first.
-    for (int remade = 0; remade < 4 && g->effect_textures_to_check > 0; ++remade) {
-        --g->effect_textures_to_check;
-        g->effect_textures.erase(g->effect_textures_pending.front());
-        g->effect_textures_pending.erase(g->effect_textures_pending.begin());
-    }
+    forget_arrived(g->effect_waits, g->effect_textures);
 }
 
 // Makes the texture of quad `e`'s uploads `palette` (CLUT) and `image` (texels), content `id`,
@@ -1575,20 +1608,15 @@ std::uint32_t make_effect_texture(
         static_cast<int>(image.height),
         texa
     );
-    // A texture pack's picture of it (docs/port/TEXTURE_PACKS.md), animated or not.
+    // A texture pack's picture of it (docs/port/TEXTURE_PACKS.md), animated or not, else a PCSX2
+    // pack's.
     renderer::texture_pack::Replacement replaced;
-    std::shared_ptr<const renderer::CompressedImage> drawn;
+    bool waiting = false;
+    const auto drawn = pack_picture(texture, image.data, colours, replaced, waiting);
 
-    // A texture pack's picture wins; a PCSX2 pack is looked at only without one.
-    if (!renderer::texture_pack::replace(texture, {}, &replaced)) {
-        // Read in the background when it is not ready: the original is drawn, and the
-        // texture is made again once the picture is there.
-        bool pending = false;
-
-        // A picture still loading is listed to be made again.
-        if (!pcsx2_picture(texture, image.data, colours, drawn, &pending) && pending) {
-            g->effect_textures_pending.push_back(id);
-        }
+    // A picture still being read: the original is drawn, and the texture is made again later.
+    if (waiting) {
+        g->effect_waits.ids.push_back(id);
     }
 
     const renderer::TextureHandle h = g->render.renderer->textures().add(
@@ -1597,11 +1625,8 @@ std::uint32_t make_effect_texture(
         std::format("effect {:#x}/{:#x}", image.dbp, palette.dbp)
     );
     g->render.renderer->textures().set_replacement(h, std::move(replaced), e.pixels, e.clut);
-
     // After set_replacement, which sets the pack's blocks and would clear these.
-    if (drawn != nullptr) {
-        g->render.renderer->textures().set_drawn_blocks(h, std::move(drawn));
-    }
+    g->render.renderer->textures().set_drawn(h, drawn);
 
     // A key never given out before: the map's size would repeat one after a texture is made again
     // (refresh_effect_texture_pool), and the texture placed there first would draw this picture.
@@ -1945,10 +1970,16 @@ void particle(
 
 namespace {
 
+// A particle texture made for the pool (make_particle_texture).
+struct MadeParticle {
+    renderer::TextureHandle handle = 0;  // Its texture.
+    bool waiting = false;                // A pack's picture of it is still being read.
+};
+
 // Decodes particle texels `indices` (`side` a side, PSMT8) with the 256-colour CLUT `colours` into
 // the renderer's pool, with a texture pack's or a PCSX2 pack's picture of it; `pixels` and `clut`
-// are their game addresses, for its name. Returns its handle.
-renderer::TextureHandle make_particle_texture(
+// are their game addresses, for its name.
+MadeParticle make_particle_texture(
     std::span<const std::uint8_t> indices,
     std::span<const std::uint8_t> colours,
     std::size_t side,
@@ -1966,28 +1997,23 @@ renderer::TextureHandle make_particle_texture(
     renderer::interface_run::note_indexed8(
         image, indices, colours, static_cast<int>(side), static_cast<int>(side), texa
     );
-    // A texture pack's picture of it (docs/port/TEXTURE_PACKS.md), animated or not.
+    // A texture pack's picture of it (docs/port/TEXTURE_PACKS.md), animated or not, else a PCSX2
+    // pack's.
     renderer::texture_pack::Replacement replaced;
-    std::shared_ptr<const renderer::CompressedImage> drawn;
-
-    // A texture pack's picture wins; a PCSX2 pack is looked at only without one.
-    if (!renderer::texture_pack::replace(image, {}, &replaced)) {
-        pcsx2_picture(image, indices, palette, drawn, nullptr);
-    }
+    bool waiting = false;
+    const auto drawn = pack_picture(image, indices, palette, replaced, waiting);
 
     const renderer::TextureHandle h = g->render.renderer->textures().add(
         std::move(image),
         renderer::AlphaScale::Gs,
         std::format("particle {:#x}/{:#x}", pixels, clut)
     );
+
     g->render.renderer->textures().set_replacement(h, std::move(replaced));
-
     // After set_replacement, which sets the pack's blocks and would clear these.
-    if (drawn != nullptr) {
-        g->render.renderer->textures().set_drawn_blocks(h, std::move(drawn));
-    }
+    g->render.renderer->textures().set_drawn(h, drawn);
 
-    return h;
+    return {h, waiting};
 }
 
 // A particle texture's pool key: its PSMT8 pixels, 1 << log2_side a side and its 16 x 16 CSM1 palette (both in game
@@ -2014,6 +2040,8 @@ std::uint32_t particle_texture(
     if (g->particle_textures_for
         != g->render.renderer.get()) {  // a new renderer (a level loaded): a new pool
         g->particle_textures.clear();
+        g->particle_waits = {};
+        g->particle_keys = 0;
         g->particle_textures_for = g->render.renderer.get();
     }
 
@@ -2030,12 +2058,17 @@ std::uint32_t particle_texture(
         return found->second;
     }
 
-    const renderer::TextureHandle h = make_particle_texture(indices, colours, side, pixels, clut);
+    const MadeParticle made = make_particle_texture(indices, colours, side, pixels, clut);
+    // A key of its own: a texture made again never takes the key of one still drawn.
+    const std::uint32_t key = kParticleTextureKey + g->particle_keys++;
 
-    const std::uint32_t key =
-        kParticleTextureKey + static_cast<std::uint32_t>(g->particle_textures.size());
-    g->render.renderer->textures().place(key, h);
+    g->render.renderer->textures().place(key, made.handle);
     g->particle_textures.emplace(id, key);
+
+    // A picture still being read: the original is drawn, and the texture is made again later.
+    if (made.waiting) {
+        g->particle_waits.ids.push_back(id);
+    }
 
     return key;
 }
@@ -2772,6 +2805,12 @@ void particle_quads(std::span<const std::uint8_t> ram, const host::GameState& st
     // A diagnostics recording lists the frame's particles first.
     if (effects_dump::armed()) {
         note_particles(ram, state);
+    }
+
+    // Textures drawn as their original while a pack's picture was read, for this renderer: made
+    // again once pictures have arrived.
+    if (g->particle_textures_for == g->render.renderer.get()) {
+        forget_arrived(g->particle_waits, g->particle_textures);
     }
 
     ParticleQuads quads(ram, state, reuse_textures);

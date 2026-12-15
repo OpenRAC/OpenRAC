@@ -92,9 +92,11 @@ inline constexpr int kUnits = 32;
 inline constexpr int kAttributes = 16;
 inline constexpr int kUniformBindings = 16;
 inline constexpr VkDeviceSize kChunk = 8u << 20;
-// The size of a frame slot's bulk texture staging buffer, and the upload past which a
-// BulkTextureUpload batches.
+// The upload past which a BulkTextureUpload batches.
 inline constexpr VkDeviceSize kBulkTextureBatchBytes = 16u << 20;
+// The size of a frame slot's texture staging buffer (texture_staging): a batch, and room for the
+// small copies of each frame (palettes), so that a 16 MB picture fits in play as well.
+inline constexpr VkDeviceSize kTextureStagingBytes = kBulkTextureBatchBytes + (4u << 20);
 // A frame slot's timestamp queries; the last two time the whole frame (Frame::frame_timing).
 inline constexpr std::uint32_t kTimestamps = 512;
 inline constexpr std::uint32_t kFrameTimestamp = kTimestamps - 2;
@@ -456,8 +458,8 @@ struct Frame {
     };
 
     std::vector<UploadChunk> chunks;     // The ring's chunks.
-    Chunk bulk_texture_staging;          // The bulk staging buffer (texture_staging), once made.
-    VkDeviceSize bulk_texture_used = 0;  // The bytes of it this batch used.
+    Chunk bulk_texture_staging;          // The texture staging buffer (texture_staging).
+    VkDeviceSize bulk_texture_used = 0;  // The bytes of it this recording or batch used.
     std::size_t chunk_at = 0;            // The chunk the ring takes from now.
     VkDeviceSize chunk_used = 0;         // The bytes of that chunk used.
     // The resources the slot owns until its fence (or idle) shows its work done.
@@ -1805,13 +1807,13 @@ void retire(ImagePtr image);
 // Takes `size` bytes (at least 4) of this frame's ring, aligned for any use, adding a chunk
 // when the ones there are full. An empty Slice when no chunk can be made.
 Slice ring(VkDeviceSize size);
-// Takes `size` bytes for a texture upload: from the bulk staging buffer while a
-// BulkTextureUpload batches and the size fits, else from the ring. Throws std::runtime_error when
-// the staging buffer cannot be made.
+// Takes `size` bytes for a texture upload: from the frame slot's staging buffer when it has room,
+// else from the ring. In a BulkTextureUpload batch a full buffer is waited on and reused. Throws
+// std::runtime_error when a batch needs the staging buffer and it cannot be made.
 Slice texture_staging(VkDeviceSize size);
 // Copies `size` bytes of compressed texture blocks to texture staging and returns where.
 Slice stage_compressed_pixels(const void* pixels, VkDeviceSize size);
-// Frees the frame slot's bulk staging buffer. Only after its fence, or at teardown.
+// Frees the frame slot's texture staging buffer. Only after its fence, or at teardown.
 void release_bulk_texture_staging(Frame& frame);
 
 // Takes `size` bytes of the ring (ring) and copies `data` into them, when `data` is not null.
@@ -1887,9 +1889,11 @@ void barrier(VkCommandBuffer cmd, Image& image, VkImageLayout to);
 
 // True unless OPENRAC_VK_RING_TRIM_OFF is set.
 bool ring_trim_enabled();
-// Gives the frame slot its first ring chunk of kChunk bytes. False when it cannot be made.
+// Gives the frame slot its first ring chunk of kChunk bytes and its texture staging buffer. False
+// when the chunk cannot be made; a slot without the staging buffer copies textures through the
+// ring.
 bool reserve_upload_ring(Frame& frame);
-// Rewinds the frame slot's ring for reuse and frees its bulk staging buffer.
+// Rewinds the frame slot's ring and texture staging buffer for reuse.
 void reset_upload_ring(Frame& frame);
 // Begins this frame's two command buffers afresh, empties its GPU-driven and material pages,
 // resets its timestamp queries when unused, and counts a new recording.

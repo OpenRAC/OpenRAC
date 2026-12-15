@@ -586,6 +586,19 @@ void TexturePool::set_drawn_blocks(
     }
 }
 
+void TexturePool::set_drawn(TextureHandle texture, const pcsx2_pack::Picture& picture) {
+    // Blocks are drawn as they are, with the file's own levels.
+    if (picture.blocks != nullptr) {
+        set_drawn_blocks(texture, picture.blocks);
+        return;
+    }
+
+    // Texels are drawn in place of the image; an empty picture changes nothing.
+    if (picture.image != nullptr) {
+        set_drawn_picture(texture, picture.image);
+    }
+}
+
 bool TexturePool::has_mipmaps(TextureHandle texture) const {
     return texture != 0 && texture <= m_entries.size() && m_entries[texture - 1].live
            && m_entries[texture - 1].mipmaps;
@@ -621,37 +634,32 @@ bool TexturePool::ensure_mipmaps(TextureHandle texture) {
 
 namespace {
 
-// A PCSX2-format pack's picture of a 2D image, by its indices and palette: sent as 8-bit indices,
-// or as the top byte of 32-bit words. `pending` while it is still being read; `drawn` when it is
-// drawn in blocks.
-bool pcsx2_ui_picture(
-    Rgba8Image& picture,
-    const UiIndexed& indexed,
-    bool& pending,
-    std::shared_ptr<const CompressedImage>& drawn
+// A PCSX2-format pack's picture of a `width` x `height` 2D image, by its indices and palette:
+// sent as 8-bit indices, or as the top byte of 32-bit words. Empty when the pack has none, or (with
+// `pending` set) while it is still being read.
+pcsx2_pack::Picture pcsx2_ui_picture(
+    int width, int height, const UiIndexed& indexed, bool& pending
 ) {
     // The indices as 8-bit texels first, then as the top byte of 32-bit words.
     for (const bool high : {false, true}) {
-        const auto tex0 = pcsx2_pack::indexed8_tex0(picture.width, picture.height, high);
+        const auto tex0 = pcsx2_pack::indexed8_tex0(width, height, high);
 
         // A size PCSX2 never names.
         if (!tex0) {
             continue;
         }
 
+        auto picture = pcsx2_pack::find_drawn(
+            *tex0, indexed.indices, indexed.palette, AlphaScale::Gs, &pending
+        );
+
         // The first form found is the picture.
-        if (pcsx2_pack::take(
-                picture,
-                pcsx2_pack::find_drawn(
-                    *tex0, indexed.indices, indexed.palette, AlphaScale::Gs, &pending
-                ),
-                drawn
-            )) {
-            return true;
+        if (picture) {
+            return picture;
         }
     }
 
-    return false;
+    return {};
 }
 
 }  // namespace
@@ -678,36 +686,37 @@ TextureHandle TexturePool::ui_image(
     std::vector<sharp_cells::Found> painted;
     Rgba8Image game;
 
-    const bool packed =
-        replace_painted(picture, {.interface = true, .opaque = opaque}, &replaced, painted, game);
-    bool pcsx2 = false;
+    // A pack picture not read yet is read in the background: the original is drawn, and the image
+    // is made again once the picture is kept (end_frame).
+    const bool packed = replace_painted(
+        picture, {.interface = true, .later = true, .opaque = opaque}, &replaced, painted, game
+    );
     // A PCSX2 picture still being read: the original is drawn, and this is converted again once
     // it is ready (end_frame).
     bool pending = false;
-    // A PCSX2 picture in blocks is drawn as it is; the image keeps the game's texels.
-    std::shared_ptr<const CompressedImage> drawn;
+    // A PCSX2 picture is drawn as it is, shared with the pack; the image keeps the game's texels.
+    pcsx2_pack::Picture drawn;
 
-    // No pack, or one that already found it, or the pack hidden: no PCSX2 picture is looked for.
-    if (!packed && indexed != nullptr && texture_pack::shown()) {
-        pcsx2 = pcsx2_ui_picture(picture, *indexed, pending, drawn);
+    // No pack, or one that found it or is reading it, or the pack hidden: no PCSX2 picture is
+    // looked for.
+    if (!packed && !replaced.queued && indexed != nullptr && texture_pack::shown()) {
+        drawn = pcsx2_ui_picture(picture.width, picture.height, *indexed, pending);
     }
 
     const TextureHandle handle = add(std::move(picture), AlphaScale::Gs, "2D image", false, true);
     Entry& entry = m_entries[handle - 1];
 
     entry.pack_replacement = packed;
-    entry.pcsx2_replacement = pcsx2;
-    entry.pcsx2_pending = pending && !pcsx2;
+    entry.pack_queued = replaced.queued;
+    entry.pcsx2_replacement = static_cast<bool>(drawn);
+    entry.pcsx2_pending = pending && !drawn;
     entry.ui_hash = hash;
     entry.pack_hash = replaced.hash;
     animate(handle, std::move(replaced.animation));
     set_blocks(handle, std::move(replaced.blocks));
-
     // After set_blocks, which would clear them.
-    if (drawn != nullptr) {
-        set_drawn_blocks(handle, std::move(drawn));
-    }
-
+    set_drawn(handle, drawn);
+    entry.pcsx2_drawn = drawn.image != nullptr;
     images.emplace(hash, handle);
 
     return handle;
@@ -1176,8 +1185,9 @@ struct TexturePool::Conversion {
     // A texture a built-in painted (the key prompts) is the game's own to a pack and its dump.
     std::vector<sharp_cells::Found> painted;
     Rgba8Image game;
-    // A PCSX2 picture in blocks is drawn as it is, unless crops are put over its texels.
-    std::shared_ptr<const CompressedImage> drawn;
+    // A PCSX2 picture of the whole texture is drawn as it is, shared with the pack's cache; the
+    // image keeps the game's texels.
+    pcsx2_pack::Picture drawn;
     std::uint64_t noted = 0;  // its interface run note
 };
 
@@ -1512,11 +1522,9 @@ void TexturePool::replace_pcsx2(Conversion& c) const {
 
     // Else the whole texture's picture, drawn as it is unless crops go over its texels.
     if (c.extent[0] == 0) {
-        c.pcsx2 = pcsx2_pack::take(
-            c.image,
-            pcsx2_pack::find_drawn(tex0, c.raster, c.colours, AlphaScale::Gs, &c.pending, c.texa),
-            c.drawn
-        );
+        c.drawn =
+            pcsx2_pack::find_drawn(tex0, c.raster, c.colours, AlphaScale::Gs, &c.pending, c.texa);
+        c.pcsx2 = static_cast<bool>(c.drawn);
         return;
     }
 
@@ -1559,8 +1567,10 @@ void TexturePool::replace_from_packs(Conversion& c) const {
         c.held = std::make_shared<const Rgba8Image>(c.game);
     }
 
-    // PCSX2 names indexed textures with their palette, colour ones without: one needs a CLUT.
-    if (!c.packed && (c.clut != nullptr || !c.indexed) && texture_pack::shown()) {
+    // PCSX2 names indexed textures with their palette, colour ones without: one needs a CLUT. A
+    // texture pack's picture being read wins over it once it is there.
+    if (!c.packed && !c.replaced.queued && (c.clut != nullptr || !c.indexed)
+        && texture_pack::shown()) {
         replace_pcsx2(c);
     }
 }
@@ -1653,9 +1663,8 @@ TextureHandle TexturePool::add_conversion(Conversion& c) {
     // A built-in's sharper picture of a texture it painted (the key prompts), for a texture no
     // pack replaced.
     std::shared_ptr<const Rgba8Image> sharp =
-        !c.packed && !c.cropped && c.drawn == nullptr
-            ? sharp_upload(c.image, c.painted, c.dump, c.tex0.tbp0)
-            : nullptr;
+        !c.packed && !c.cropped && !c.drawn ? sharp_upload(c.image, c.painted, c.dump, c.tex0.tbp0)
+                                            : nullptr;
     const TextureHandle h = add(std::move(c.image), AlphaScale::Gs, "upload");
     auto& entry = m_entries[h - 1];
 
@@ -1682,12 +1691,9 @@ TextureHandle TexturePool::add_conversion(Conversion& c) {
 
     animate(h, std::move(c.replaced.animation));
     set_blocks(h, std::move(c.replaced.blocks));
-
     // After set_blocks, which would clear them.
-    if (c.drawn != nullptr) {
-        set_drawn_blocks(h, std::move(c.drawn));
-    }
-
+    set_drawn(h, c.drawn);
+    entry.pcsx2_drawn = c.drawn.image != nullptr;
     m_converted.emplace(c.key, h);
 
     return h;
@@ -1800,7 +1806,10 @@ TextureHandle TexturePool::resolve(
 }
 
 const Rgba8Image& TexturePool::image(TextureHandle texture) const {
-    return m_entries[texture - 1].image;
+    const Entry& e = m_entries[texture - 1];
+
+    // A PCSX2 pack's picture of the whole texture stands for its texels (pcsx2_drawn).
+    return e.pcsx2_drawn && e.sharp != nullptr ? *e.sharp : e.image;
 }
 
 bool TexturePool::has_cropped_replacement(TextureHandle texture) const {
@@ -2062,8 +2071,11 @@ std::pair<unsigned, unsigned> TexturePool::prepare_draw_texture(TextureHandle te
         return {name, static_cast<unsigned>(block_levels(*entry.blocks, entry.mipmaps))};
     }
 
+    // A drawn picture's texture has the picture's size, and its chain is the picture's.
+    const Rgba8Image& still =
+        entry.sharp != nullptr && !entry.picture_later ? *entry.sharp : entry.image;
     const auto& image =
-        name == entry.gl ? entry.image
+        name == entry.gl ? still
                          : entry.animation->frames[texture_pack::frame_at(
                                *entry.animation,
                                m_tick >= entry.animation_start ? m_tick - entry.animation_start : 0
@@ -2149,9 +2161,39 @@ unsigned TexturePool::draw_texture(Entry& e, bool used) {
     return made;
 }
 
+std::size_t TexturePool::staged_bytes(const Entry& e) {
+    // Blocks go as they are, with the levels the texture uploads.
+    if (e.blocks != nullptr) {
+        return uploaded_block_bytes(*e.blocks, e.mipmaps);
+    }
+
+    const Rgba8Image& uploaded = e.sharp != nullptr ? *e.sharp : e.image;
+
+    return texel_bytes(uploaded.width, uploaded.height);
+}
+
+std::size_t TexturePool::prepare_bytes(std::span<const TextureHandle> textures) const {
+    std::size_t bytes = 0;
+
+    // Each texture without a GL texture yet, as prepare() would make it.
+    for (const TextureHandle texture : textures) {
+        // 0 is never a texture, and one made already sends nothing.
+        if (texture == 0 || m_entries[texture - 1].gl != 0) {
+            continue;
+        }
+
+        bytes += staged_bytes(m_entries[texture - 1]);
+    }
+
+    return bytes;
+}
+
 PreparedTextures TexturePool::prepare(std::span<const TextureHandle> textures) {
     PreparedTextures made;
     std::size_t batch_bytes = 0;
+
+    // A level's load sends every picture now, past a frame's budget (kDrawnBytesPerFrame).
+    m_preparing = true;
 
     // Each texture in the order given; one already on the GPU (or given twice) is left alone.
     for (const TextureHandle texture : textures) {
@@ -2167,7 +2209,7 @@ PreparedTextures TexturePool::prepare(std::span<const TextureHandle> textures) {
             continue;
         }
 
-        const std::size_t bytes = texel_bytes(e.image.width, e.image.height);
+        const std::size_t bytes = staged_bytes(e);
 
         // The batch is full: the GPU takes it before more is staged (one larger texture alone
         // is a batch of its own).
@@ -2194,19 +2236,51 @@ PreparedTextures TexturePool::prepare(std::span<const TextureHandle> textures) {
             continue;
         }
 
+        const Rgba8Image& uploaded = e.sharp != nullptr ? *e.sharp : e.image;
+
         batch_bytes += bytes;
         made.staged_bytes += bytes;
-        made.resident_bytes += e.mipmaps ? chain_bytes(e.image.width, e.image.height) : bytes;
+        made.resident_bytes += e.mipmaps ? chain_bytes(uploaded.width, uploaded.height) : bytes;
     }
 
+    m_preparing = false;
     glBindTexture(GL_TEXTURE_2D, 0);
 
     return made;
 }
 
+bool TexturePool::picture_waits(const Entry& e) {
+    // Only a drawn picture (set_drawn) has the image to draw in its place, and a level's load
+    // sends all of them.
+    if (m_preparing || (e.sharp == nullptr && !e.drawn_blocks)) {
+        return false;
+    }
+
+    const std::size_t bytes = staged_bytes(e);
+
+    // Past the frame's budget, unless it is the frame's first picture.
+    if (m_drawn_bytes > 0 && m_drawn_bytes + bytes > kDrawnBytesPerFrame) {
+        return true;
+    }
+
+    m_drawn_bytes += bytes;
+
+    return false;
+}
+
 void TexturePool::create_gl(Entry& e) {
     e.gl = 0;
     e.gl_blocks = false;
+    e.wrap = 0;  // a new texture repeats (set_wrap)
+    e.stale = false;
+
+    // A picture past this frame's budget: the game's texels for now, the picture in a later frame.
+    if (picture_waits(e)) {
+        e.gl = upload_gl(e, e.image);
+        e.picture_later = true;
+        ++m_pictures_waiting;
+        return;
+    }
 
     // A pack's blocks, when this GPU takes their format (the context may not be the one the
     // file was transcoded for); else, or when the upload fails, RGBA8 as any other texture.
@@ -2246,9 +2320,6 @@ void TexturePool::create_gl(Entry& e) {
     if (e.gl == 0) {
         e.gl = upload_gl(e, e.sharp != nullptr ? *e.sharp : e.image);
     }
-
-    e.wrap = 0;  // a new texture repeats (set_wrap)
-    e.stale = false;
 }
 
 unsigned TexturePool::upload_gl(const Entry& e, const Rgba8Image& image) {
@@ -2577,15 +2648,45 @@ void TexturePool::forget_conversion(const Key& key, TextureHandle handle) {
 void TexturePool::forget_now_kept() {
     // Find the textures drawn as their originals whose pack pictures are now kept.
     for (std::size_t i = 0; i < m_entries.size(); ++i) {
-        const Entry& e = m_entries[i];
+        Entry& e = m_entries[i];
+        const auto handle = static_cast<TextureHandle>(i + 1);
 
         // A live upload not replaced, with a pack hash whose picture is kept now: its conversion
         // is forgotten, so the next use converts it again.
         if (e.live && e.from_upload && !e.pack_replacement && e.pack_hash != 0
             && texture_pack::is_kept(e.pack_hash)) {
-            forget_conversion(e.key, static_cast<TextureHandle>(i + 1));
+            forget_conversion(e.key, handle);
+        } else if (e.live && e.pack_queued && texture_pack::is_kept(e.pack_hash)) {
+            // A 2D image whose picture was read in the background: made again at its next use.
+            e.pack_queued = false;
+
+            // Only while the image's hash still names this entry.
+            if (const auto found = m_ui_images.find(e.ui_hash);
+                found != m_ui_images.end() && found->second == handle) {
+                m_ui_images.erase(found);
+            }
         }
     }
+}
+
+void TexturePool::remake_waiting_pictures() {
+    // Each texture made of its image for now loses that GL texture: its next draw makes it again,
+    // of its picture when the frame's budget lets it.
+    for (Entry& e : m_entries) {
+        // Only a live entry whose picture waits.
+        if (!e.live || !e.picture_later) {
+            continue;
+        }
+
+        e.picture_later = false;
+
+        // Without a context (the app in the background) there is no GL texture to delete.
+        if (e.gl != 0 && gl::loaded()) {
+            delete_gl(e);
+        }
+    }
+
+    m_pictures_waiting = 0;
 }
 
 void TexturePool::remake_pcsx2_waiting() {
@@ -2677,6 +2778,12 @@ void TexturePool::retire_unused() {
 void TexturePool::end_frame() {
     ++m_frame;
     m_slot_turns.clear();
+    m_drawn_bytes = 0;
+
+    // Pictures that waited for this frame's budget are made at their next draw.
+    if (m_pictures_waiting > 0) {
+        remake_waiting_pictures();
+    }
 
     // The pack shown or hidden since: every upload is converted again at its next use, and the
     // old conversions retire when unused.

@@ -551,11 +551,26 @@ struct State {
     };
 
     std::vector<Particle> particles;
+
+    // Textures drawn as their original while a pack's picture of them is read in the background
+    // (particle and effect textures): made again, a few a frame, once pictures have arrived.
+    struct PackWaits {
+        std::vector<std::uint64_t> ids;   // their ids in their map, the oldest first
+        std::size_t to_check = 0;         // of those, still to make again
+        std::uint64_t pcsx2_version = 0;  // pcsx2_pack::ready_version() when last checked
+        std::uint64_t kept_version = 0;   // texture_pack::kept_version() when last checked
+    };
+
     // The particle textures decoded so far (particle_texture): pixels and palette hash -> pool key,
     // for the renderer that holds them.
     std::unordered_map<std::uint64_t, std::uint32_t> particle_textures;
     // The renderer those textures were made for; a new one starts them again.
     const void* particle_textures_for = nullptr;
+    // The particle textures waiting for a pack's picture.
+    PackWaits particle_waits;
+    // The pool keys particle textures took for that renderer: a texture made again takes a new
+    // one, never another texture's.
+    std::uint32_t particle_keys = 0;
     // The effect textures decoded so far (effect_textures), as particle_textures: pixels and CLUT
     // hash -> pool key. Each effect quad the game drew since the last frame whose texture has a
     // source in game memory: its index in `effects` and that hash (effect_quad).
@@ -564,13 +579,8 @@ struct State {
     std::uint32_t effect_texture_keys = 0;
     // The renderer those textures were made for.
     const void* effect_textures_for = nullptr;
-    // Effect textures whose PCSX2 picture is still being read in the background: their ids in
-    // effect_textures, and pcsx2_pack::ready_version() when last checked. They are converted
-    // again once the picture is ready.
-    std::vector<std::uint64_t> effect_textures_pending;
-    std::size_t effect_textures_to_check = 0;  // of those, still to make again (a few a frame)
-    // The PCSX2 pictures' version when last checked.
-    std::uint64_t effect_textures_pcsx2_version = 0;
+    // The effect textures waiting for a pack's picture.
+    PackWaits effect_waits;
 
     // An effect quad and the hashes of its texture's source.
     struct EffectTextureId {

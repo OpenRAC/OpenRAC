@@ -367,6 +367,23 @@ std::vector<renderer::TextureHandle> material_textures(
     return used;
 }
 
+// Makes the GL textures of `handles` that have none yet (TexturePool::prepare). On Vulkan their
+// texels go through one staging buffer, waited on each time it fills: through the frame's ring,
+// a level's pack pictures would all be staged at once (gigabytes for a big pack).
+renderer::PreparedTextures prepare_textures(
+    renderer::TexturePool& textures, const std::vector<renderer::TextureHandle>& handles
+) {
+#if defined(OPENRAC_VULKAN)
+    vkgl::BulkTextureUpload staging(textures.prepare_bytes(handles));
+#endif
+    const renderer::PreparedTextures made = textures.prepare(handles);
+#if defined(OPENRAC_VULKAN)
+    staging.finish();
+#endif
+
+    return made;
+}
+
 // Adds buffer `name` of `bytes` to `buffers`, for a pass to read; `instanced` for a per-instance
 // stream.
 void add_raster_buffer(
@@ -775,14 +792,7 @@ void LevelScene::add_textures(
         // A PCSX2 pack's picture is drawn by the GPU, from its blocks when it has them; the pool
         // keeps the original texels.
         if (i < level.image_pictures.size() && level.images[i].width > 0) {
-            const auto& picture = level.image_pictures[i];
-
-            // A picture with blocks draws from them; otherwise from its image, when it has one.
-            if (picture.blocks != nullptr) {
-                textures.set_drawn_blocks(m_textures.back(), picture.blocks);
-            } else if (picture.image != nullptr) {
-                textures.set_drawn_picture(m_textures.back(), picture.image);
-            }
+            textures.set_drawn(m_textures.back(), level.image_pictures[i]);
         }
 
         // A texture pack KTX2's picture is kept on the GPU in blocks.
@@ -1372,7 +1382,7 @@ void LevelScene::finish_upload(const LevelData& level, renderer::TexturePool& te
         constexpr double kMiB = 1024.0 * 1024.0;
 
         const renderer::PreparedTextures made =
-            textures.prepare(material_textures(m_materials, m_textures, m_white));
+            prepare_textures(textures, material_textures(m_materials, m_textures, m_white));
         log::verbose(
             "level textures: {} made at the load, {:.1f} MiB uploaded, {:.1f} MiB with mip chains, "
             "{} batches",
@@ -1486,7 +1496,7 @@ void LevelScene::add_loaded_materials(const LevelData& level, renderer::TextureP
         const std::vector<Material> made(
             m_materials.begin() + static_cast<std::ptrdiff_t>(first_material), m_materials.end()
         );
-        textures.prepare(material_textures(made, m_textures, m_white));
+        prepare_textures(textures, material_textures(made, m_textures, m_white));
     }
 }
 

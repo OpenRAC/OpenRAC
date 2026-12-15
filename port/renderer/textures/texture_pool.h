@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "renderer/direct/gs.h"
+#include "renderer/textures/pcsx2_pack.h"
 #include "renderer/textures/texture.h"
 #include "renderer/textures/texture_filter.h"
 #include "renderer/textures/texture_pack.h"
@@ -164,6 +165,11 @@ public:
     // made. Null: the image again.
     void set_drawn_blocks(TextureHandle texture, std::shared_ptr<const CompressedImage> blocks);
 
+    // Gives `texture` a PCSX2 pack's picture to draw in place of its image, shared with the pack's
+    // cache: its blocks (set_drawn_blocks), else its texels (set_drawn_picture). An empty picture
+    // changes nothing.
+    void set_drawn(TextureHandle texture, const pcsx2_pack::Picture& picture);
+
     // Whether `texture`'s GL texture holds blocks (set_blocks): its levels are its own, so the
     // game's mip levels are not put over them.
     bool has_blocks(TextureHandle texture) const { return m_entries[texture - 1].gl_blocks; }
@@ -274,7 +280,8 @@ public:
     // a fast phone and four times that on a slow one. A 256 x 128 page's field is 2 MB.
     static constexpr std::size_t kRestingFields = 4;
 
-    // Returns the texels of `texture`.
+    // Returns the texels of `texture`: the PCSX2 pack's picture when one replaced it whole (an
+    // upload's conversion or a 2D image), else its own.
     const Rgba8Image& image(TextureHandle texture) const;
     // Whether a PCSX2 pack's cropped pictures replaced `texture`.
     bool has_cropped_replacement(TextureHandle texture) const;
@@ -310,6 +317,10 @@ public:
     // in batches of at most kPrepareBatchBytes texels, with a glFinish between two batches. A
     // handle given twice is made once. Leaves no texture bound to unit 0's 2D target.
     PreparedTextures prepare(std::span<const TextureHandle> textures);
+
+    // The texel bytes prepare() would send to the GPU for `textures`: of those without a GL texture
+    // yet, the blocks as they are and a drawn picture at its own size.
+    std::size_t prepare_bytes(std::span<const TextureHandle> textures) const;
 
     // The texel bytes prepare() uploads before it waits for the GPU, so that the staging a
     // driver holds stays bounded: level_01's 607 textures (26 MB as uploaded) are one run.
@@ -365,6 +376,16 @@ public:
     static constexpr std::uint32_t kKeepPcsx2Frames = 1200;
     // Textures made again a frame once their PCSX2 picture is read (end_frame).
     static constexpr int kPcsx2RemakesPerFrame = 4;
+    // The bytes of drawn pictures (set_drawn) a frame sends to the GPU while the game plays. Past
+    // them, a texture is made of the game's own texels for now, and of its picture in a later
+    // frame; the first picture of a frame always goes. prepare() is not held to it. A 2048 x 2048
+    // RGBA8 picture took 7.5 ms of the render thread on Vulkan (measured: RTX 4070 Ti). The Vulkan
+    // backend's texture staging buffer holds a frame's 16 MB, so the copies need no new memory.
+#if defined(__ANDROID__)
+    static constexpr std::size_t kDrawnBytesPerFrame = std::size_t{4} << 20;
+#else
+    static constexpr std::size_t kDrawnBytesPerFrame = std::size_t{16} << 20;
+#endif
 
     // Live textures, the placeholder included.
     std::size_t size() const;
@@ -452,9 +473,18 @@ private:
         std::shared_ptr<const Rgba8Image> sharp;
         // has_pcsx2_replacement.
         bool pcsx2_replacement = false;
+        // Its drawn picture (`sharp`) is a PCSX2 pack's picture of the whole texture: image()
+        // gives it in place of the game's texels.
+        bool pcsx2_drawn = false;
         // Its PCSX2 picture is still being read in the background (pcsx2_pack.h): converted again
         // once ready. A 2D image (not from an upload) is found again by `ui_hash`.
         bool pcsx2_pending = false;
+        // A 2D image whose texture pack picture is read in the background (Replacement::queued):
+        // made again once the pack keeps it.
+        bool pack_queued = false;
+        // Its GL texture holds its image for now: its drawn picture waits for a frame's budget
+        // (kDrawnBytesPerFrame), and end_frame() has it made again.
+        bool picture_later = false;
         std::uint64_t ui_hash = 0;                  // a 2D image's hash, else 0
         std::array<float, 2> uv_scale{1.0f, 1.0f};  // uv_scale
         AlphaScale scale = AlphaScale::Gs;          // alpha_scale
@@ -489,6 +519,15 @@ private:
     TextureHandle new_entry();
     // A capture's gauges of the PCSX2 pack: its cache, and the textures it replaced.
     void note_pcsx2_cache() const;
+    // The texel bytes entry `e`'s GL texture is made from: its blocks' levels, else its drawn
+    // picture or its image (one level).
+    static std::size_t staged_bytes(const Entry& e);
+    // Whether entry `e`'s drawn picture waits for a later frame (kDrawnBytesPerFrame); else its
+    // bytes are counted to this frame.
+    bool picture_waits(const Entry& e);
+    // The textures made of their image while their drawn picture waited: made again at their next
+    // draw.
+    void remake_waiting_pictures();
     // Creates entry `e`'s GL texture and uploads its texels: the one place a texture is made,
     // for gl_texture() at a first use and for prepare() at a level's load.
     void create_gl(Entry& e);
@@ -602,6 +641,12 @@ private:
     std::size_t m_pcsx2_cursor = 0;
     // The check of the entries waiting for a PCSX2 picture is under way.
     bool m_pcsx2_checking = false;
+    // The bytes of drawn pictures sent to the GPU this frame (kDrawnBytesPerFrame).
+    std::size_t m_drawn_bytes = 0;
+    // Entries whose drawn picture waits for a later frame (Entry::picture_later).
+    std::size_t m_pictures_waiting = 0;
+    // prepare() is making textures: a level's load sends every picture, past the frame's budget.
+    bool m_preparing = false;
     // texture_pack::shown_version() when the conversions were last made.
     std::uint64_t m_shown_version = 0;
     std::uint64_t m_tick = 0;  // set_tick
