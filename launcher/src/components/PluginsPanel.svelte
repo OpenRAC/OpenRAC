@@ -223,6 +223,11 @@
     const key = keptKey();
 
     void loadTrust();
+    // Both reads at once: the tab's first slide waits for them (holdSlide).
+    const sourcesRead = api.pluginsSources(v.game).then(
+      (read) => read.mods,
+      () => ({}),
+    );
 
     try {
       mods = await api.pluginsList(v.game, v.name);
@@ -232,12 +237,7 @@
       listError = message(e);
     }
 
-    try {
-      sources = (await api.pluginsSources(v.game)).mods;
-    } catch {
-      sources = {};
-    }
-
+    sources = await sourcesRead;
     listFor = key;
   }
 

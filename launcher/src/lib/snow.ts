@@ -535,7 +535,9 @@ export function startSnow(
     const layer = document.createElement("canvas");
 
     layer.width = canvas.width;
-    layer.height = canvas.height;
+    // Only the wire's band (its lowest point plus the line): each frame copies this layer, and a
+    // whole-window copy was most of the frame's work.
+    layer.height = Math.min(canvas.height, Math.ceil((wire.top + 3 + wire.sag + 2) * scale));
     const g = layer.getContext("2d");
 
     if (!g) return null;

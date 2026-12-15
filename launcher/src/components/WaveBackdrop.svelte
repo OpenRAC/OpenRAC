@@ -163,6 +163,12 @@ void main() {
   ] as const;
   const TAU = Math.PI * 2;
 
+  /** The slow drift's frame step (ms): 30 frames a second (user decision: half the GPU work on a
+   *  shelf left alone). EARLY_MS: its timer ends up to half a 60 Hz frame early, so the screen
+   *  frame after it is the one wanted. */
+  const DRIFT_MS = 31;
+  const EARLY_MS = 10;
+
   /** The three moving angles of sheet `s` at time `t`, wrapped, so the GPU's sines stay exact
    *  however long the page is open. */
   function angles(s: (typeof SHEETS)[number], t: number): [number, number, number] {
@@ -211,6 +217,7 @@ void main() {
     let g = k.g;
     let dpr = 1,
       frame = 0,
+      timer = 0,
       last = 0,
       colour = rgb(c),
       frost = frostOf(c),
@@ -284,7 +291,7 @@ void main() {
       // alone, 30 (user decision: half the GPU work on a shelf left alone, same picture).
       const moving = Math.abs(shift - slide) > 0.002 || now - start < 2000;
 
-      if (document.hidden || now - last < (moving ? 15 : 31)) return;
+      if (document.hidden || now - last < (moving ? 15 : DRIFT_MS)) return;
       const step = Math.min(now - last, 100) / (1000 / 60);
 
       last = now;
@@ -305,6 +312,15 @@ void main() {
       at = 10 + (now - start) / 1000 + rush;
       draw(at);
       pace(now);
+
+      // The slow drift: the page sleeps until just before its next frame (DRIFT_MS), rather than
+      // waking at every screen refresh (120 a second on some phones) to skip it.
+      if (!moving) {
+        cancelAnimationFrame(frame);
+        timer = window.setTimeout(() => {
+          frame = requestAnimationFrame(tick);
+        }, DRIFT_MS - EARLY_MS);
+      }
     };
     const sliding = () => "sliding" in document.documentElement.dataset;
     /** The wave as it is now, copied into the plain canvas the slide's pictures show. Drawn and
@@ -354,6 +370,7 @@ void main() {
     // A context the system took back (memory, a driver reset): drawn again once it is returned.
     const lost = (e: Event) => {
       e.preventDefault();
+      clearTimeout(timer);
       cancelAnimationFrame(frame);
       g = k.g = null;
     };
@@ -372,6 +389,7 @@ void main() {
     run();
 
     return () => {
+      clearTimeout(timer);
       cancelAnimationFrame(frame);
       observer.disconnect();
       c.removeEventListener("webglcontextlost", lost);

@@ -159,6 +159,21 @@ setup_launcher() {
     rustc --version
 }
 
+# Keeps the launcher's cargo target folder on an agent with a host cache, so a run builds only the
+# crates that changed. Not for pull requests: like ccache, their builds leave nothing later runs use.
+keep_cargo_target() {
+    [ "$host_cache" = true ] && [ "${CI_PIPELINE_EVENT:-}" != pull_request ] || return 0
+    local dir=$cache/cargo-target/$1 limit_mb=20000
+    mkdir -p "$dir"
+    # Old toolchains and dependencies pile up there: past 20 GB it starts again.
+    if [ "$(du -sm "$dir" | cut -f1)" -gt "$limit_mb" ]; then
+        say "the kept cargo target folder is over $limit_mb MB: starting it again"
+        rm -rf "${dir:?}"
+        mkdir -p "$dir"
+    fi
+    remember CARGO_TARGET_DIR "$dir"
+}
+
 # Runs cargo "$@". The agent's cargo home is only a cache, shared by the jobs on it, and its
 # unpacked sources once missed files in several crates. A failure that names a file of a crate
 # there, or a crate's failed build script, must not fail the job: that crate's folder goes (with cargo's .cargo-ok mark in it), cargo
@@ -368,6 +383,7 @@ job_launcher() {
     need launcher
     decomp_sources
     setup_launcher clippy
+    keep_cargo_target launcher
     cd launcher
     say "Rust tests (the logic, and actions.json against the checkout)"
     cargo_cached test -p openrac-launcher-core

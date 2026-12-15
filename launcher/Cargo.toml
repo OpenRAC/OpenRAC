@@ -25,6 +25,15 @@ lto = false
 opt-level = "s"
 strip = true
 
+# Dev builds keep file and line numbers for our own crates (backtraces, panics) and drop the rest of
+# the debug info: dependencies have none. Cold builds are ~17% faster, rebuilds after an edit 20-35%,
+# and the debug program is 120 MB instead of 465 MB (measured, 4 cores).
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # Unpacking a CHD disc image (core/src/chd.rs) is gigabytes of decompression: optimised in debug
 # builds too (the Android CI's APK is one), where it is otherwise ten times slower.
 [profile.dev.package]
