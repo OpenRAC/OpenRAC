@@ -726,7 +726,9 @@ public:
 
     [[nodiscard]] bool repeated_ticks_send_images() const override { return true; }
 
-    [[nodiscard]] bool mobys_take_point_lights() const override { return true; }
+    [[nodiscard]] scene::PointLightRules point_light_rules() const override {
+        return scene::PointLightRules::ByLuminance;
+    }
 
     // The paint job on his ship: func_002926B8 loads one of the 18 over the ship's picture (the
     // level's load by 0x001A7AF2, the Ship Shack's preview by the one shown) and keeps its number.
@@ -790,8 +792,6 @@ public:
 
         return owners;
     }
-
-    [[nodiscard]] bool terrain_takes_point_lights() const override { return true; }
 
     // The ties' matrices: gp + 0x31CC (PatchTieVertexLighting, 0x2F3FEC; level 0's copy
     // D_L00_001B251C), the shrubs': gp + 0x30B0 (LightShrubs, 0x2E2C54; level 0's D_L00_001B2400),

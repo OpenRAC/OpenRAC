@@ -3544,6 +3544,20 @@ void LevelScene::bind_ambient_visibility(
     }
 }
 
+// The shader's point_lit mode for a layer (mesh.vert): the rules' own number for terrain; 3 for
+// the ties and shrubs of a game whose LightTies and LightShrubs merge a third light from them
+// (Going Commando's are lit again on the CPU instead, tie_relight.h); 0 for anything else.
+int LevelScene::world_point_lit(Layer layer) const {
+    // Terrain takes the lights by its game's rule.
+    if (layer == Layer::Terrain) {
+        return static_cast<int>(m_point_light_rules);
+    }
+
+    const bool scenery = layer == Layer::Ties || layer == Layer::Shrubs;
+
+    return scenery && m_point_light_rules == PointLightRules::ByReach ? 3 : 0;
+}
+
 // The lighting switch, skinning, light sets and point lights' uniforms.
 void LevelScene::bind_visible_lights(const VisibleLayer& drawn, const renderer::Shader& shader) {
     const Layer layer = drawn.draw.layer;
@@ -3566,14 +3580,13 @@ void LevelScene::bind_visible_lights(const VisibleLayer& drawn, const renderer::
 
     glUniform4fv(shader.uniform("probe_point_position"), 8, point_positions.data());
     glUniform4fv(shader.uniform("probe_point_colour"), 8, point_colours.data());
-    glUniform1i(
-        shader.uniform("terrain_point_lit"),
-        m_terrain_point_lights && layer == Layer::Terrain ? 1 : 0
-    );
+    const int point_lit = world_point_lit(layer);
 
-    // Terrain lit by point lights gets the lights' full table.
-    if (m_terrain_point_lights && layer == Layer::Terrain) {
-        glUniform4fv(shader.uniform("terrain_point_lights"), 16, m_point_lights.data());
+    glUniform1i(shader.uniform("point_lit"), point_lit);
+
+    // A layer lit by point lights gets the lights' full table.
+    if (point_lit != 0) {
+        glUniform4fv(shader.uniform("world_point_lights"), 16, m_point_lights.data());
     }
 
     // Mobys get their point lights, two vectors each, when any are near.
@@ -4234,6 +4247,20 @@ void LevelScene::set_group_uniforms(
     glUniform1f(program.uniform("effect_reference"), static_cast<float>(reference) / 128.0f);
     glUniform1i(program.uniform("probe_effect"), g.blend == 2 ? 1 : 0);
     glUniform1i(program.uniform("hero_shadow_receiver"), g.hero_shadow_caster ? 1 : 0);
+
+    // A tie or shrub class merges its point lights at its centre (mesh.vert, point_lit 3); the
+    // centre of its bounds stands in for the game's bounding sphere.
+    if (world_point_lit(drawn.draw.layer) == 3 && g.model < m_models.size()) {
+        const Model& model = m_models[g.model];
+
+        glUniform3f(
+            program.uniform("point_lit_centre"),
+            (model.min[0] + model.max[0]) * 0.5f,
+            (model.min[1] + model.max[1]) * 0.5f,
+            (model.min[2] + model.max[2]) * 0.5f
+        );
+    }
+
     glUniform1i(
         program.uniform("gameplay_rim_enabled"),
         drawn.mobys && g.gameplay_essential && m_gameplay_rim[0] > 0 ? 1 : 0

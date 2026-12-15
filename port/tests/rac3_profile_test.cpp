@@ -321,8 +321,7 @@ void casts_going_commandos_shadows() {
 void lights_from_each_programs_bank() {
     const host::GameProfile& profile = host::game_profile("rac3-pal");
 
-    CHECK(profile.mobys_take_point_lights());
-    CHECK(profile.terrain_takes_point_lights());
+    CHECK(profile.point_light_rules() == scene::PointLightRules::ByLuminance);
     g_overlay = 0;
     CHECK(profile.light_bank() == 0x002FF200u);
     g_overlay = 1;

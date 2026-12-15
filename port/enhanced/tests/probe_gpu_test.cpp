@@ -824,7 +824,7 @@ void material_path(
         point[6] = 1.f;
         point[7] = 4.f;
         scene.set_point_lights(point);
-        scene.set_terrain_point_lights(true);
+        scene.set_point_light_rules(scene::PointLightRules::ByLuminance);
         renderer.render(input, {frame.id(), 32, 32});
         CHECK(frame.read_rgba() == sunlight);
 
@@ -2167,11 +2167,11 @@ void check_mode_trace(const test::GlTrace& trace, std::string_view argument) {
     // The hash of each mode.
     for (const auto& [mode, expected] :
          std::initializer_list<std::pair<std::string_view, std::string_view>>{
-             {"", "a422d6feb6b92323"},
-             {"--fresh-programs", "a422d6feb6b92323"},
+             {"", "cbf681e8cc2ca8e9"},
+             {"--fresh-programs", "cbf681e8cc2ca8e9"},
              {"--sphere-overlays", "baf65b8795ae0d68"},
-             {"--glass-cutouts", "00da97cb0a19ff46"},
-             {"--chrome-original", "102686d15eded8f0"},
+             {"--glass-cutouts", "a4f1ab6aaa61b87c"},
+             {"--chrome-original", "9f23e880095c6c06"},
          }) {
         // Only the mode that ran is checked.
         if (mode == argument) {

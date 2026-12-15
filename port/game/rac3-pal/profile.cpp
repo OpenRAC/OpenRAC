@@ -850,9 +850,9 @@ public:
     // MobyProc lights each moby by the bank's point lights in reach as a third light, and the
     // terrain pass adds them (Veldin's 0x004B27B8 stands where Going Commando's
     // PatchTfragVertexLighting, func_002F0468, does): Going Commando's 968b9d4b0 and 4b309652b.
-    [[nodiscard]] bool mobys_take_point_lights() const override { return true; }
-
-    [[nodiscard]] bool terrain_takes_point_lights() const override { return true; }
+    [[nodiscard]] scene::PointLightRules point_light_rules() const override {
+        return scene::PointLightRules::ByLuminance;
+    }
 
     // The paint job on his ship, the one texture_slot_load loaded (Going Commando's 9d978896b):
     // the scene binds that variant of the ship's picture.

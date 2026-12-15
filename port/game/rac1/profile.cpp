@@ -335,6 +335,13 @@ public:
     // The game never sends the pad a motor command (no sceVib or scePadSetActDirect call).
     [[nodiscard]] bool has_rumble() const override { return false; }
 
+    // MobyProc (boot 0x211808) lights each moby by the point lights in reach, and LightTfrags,
+    // LightTies and LightShrubs light the world by them: the force fields' flickering lights
+    // (class 1504) tint the Blarg station purple.
+    [[nodiscard]] scene::PointLightRules point_light_rules() const override {
+        return scene::PointLightRules::ByReach;
+    }
+
     // Only quads with an id move (rac1_effect_quad_id: the ship's glass).
     [[nodiscard]] bool interpolates_effect_quads() const override { return true; }
 

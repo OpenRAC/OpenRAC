@@ -25,6 +25,7 @@
 
 #include "renderer/math.h"
 #include "renderer/settings/cloud_shadow_settings.h"
+#include "scene/point_light_rules.h"
 #include "scene/shrub_draw.h"
 
 namespace openrac::scene {
@@ -316,10 +317,11 @@ public:
     // on a tick that draws no world, so the tick was taken for a menu's gap and its images lost.
     [[nodiscard]] virtual bool repeated_ticks_send_images() const { return false; }
 
-    // Whether the moby program lights each moby by the point lights in reach of its sphere's centre
-    // as a third directional light (Going Commando's MobyProc, 0x2A51C8 and 0x2A57F8), rather than
-    // not at all.
-    [[nodiscard]] virtual bool mobys_take_point_lights() const { return false; }
+    // How the game's point lights light the mobys (a third directional light from the lights in
+    // reach of a moby's sphere centre), the terrain, the ties and the shrubs; None: not at all.
+    [[nodiscard]] virtual scene::PointLightRules point_light_rules() const {
+        return scene::PointLightRules::None;
+    }
 
     // The light bank MobyProc sends to the scratchpad (16 directional sets of 0x40 bytes, then the
     // 8 point lights), in the program loaded now, for a game whose programs each carry a copy of
@@ -384,11 +386,6 @@ public:
     ) const {
         return {0, 0};
     }
-
-    // Whether the terrain's vertex colours take the point lights in reach, as Going Commando's
-    // PatchTfragVertexLighting (0x2F0468) adds them to the colours the level lit (mesh.vert),
-    // rather than not at all.
-    [[nodiscard]] virtual bool terrain_takes_point_lights() const { return false; }
 
     // Returns the executable's addresses of the words that point at the ties' and the shrubs'
     // class-to-world matrices (64 bytes an instance, in the game's instance order; relocated to the

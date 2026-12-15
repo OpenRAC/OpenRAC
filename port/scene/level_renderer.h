@@ -39,6 +39,7 @@
 #include "scene/level.h"
 #include "scene/level_lighting.h"
 #include "scene/motion.h"
+#include "scene/point_light_rules.h"
 #include "scene/shadow_atlas.h"
 #include "scene/shadow_draws.h"
 #include "scene/shadow_scroll.h"
@@ -454,9 +455,9 @@ public:
         m_moby_point_lights = std::move(lights);
     }
 
-    // Whether the terrain's colours take the point lights (point_lights(), mesh.vert); off for a
-    // game whose terrain program has none.
-    void set_terrain_point_lights(bool on) { m_terrain_point_lights = on; }
+    // How the point lights (point_lights()) light the terrain, the ties and the shrubs
+    // (mesh.vert); None for a game whose world programs take none.
+    void set_point_light_rules(PointLightRules rules) { m_point_light_rules = rules; }
 
     // The game's fog for this frame (GameState): FOGCOL 0..1, the depths in raw units (game
     // units x 1024) and the GS F at them (255 = none). The world layers are fogged as the GS
@@ -1290,11 +1291,11 @@ private:
     std::optional<renderer::Vec3> m_fill_direction_override, m_fill_colour_override;
     std::array<float, 2> m_directional_intensity{1.f, 1.f};
     // The point lights (set_point_lights), the emitters (set_point_emitters), the mobys' third
-    // lights (set_moby_point_lights) and whether terrain takes point lights.
+    // lights (set_moby_point_lights) and how the world takes point lights.
     std::array<float, 64> m_point_lights{};
     std::vector<renderer::PointEmitter> m_point_emitters;
     std::vector<std::array<float, 8>> m_moby_point_lights;
-    bool m_terrain_point_lights = false;
+    PointLightRules m_point_light_rules = PointLightRules::None;
     // The settings sweep's experiments (set_sweep_translucent, set_sweep_moby_blended_off,
     // set_sweep_one_triangle).
     bool m_sweep_translucent_off = false;
@@ -1848,6 +1849,9 @@ private:
     );
     // The lighting switch, skinning, light sets and point lights' uniforms.
     void bind_visible_lights(const VisibleLayer& drawn, const renderer::Shader& shader);
+
+    // Returns the shader's point_lit mode for `layer` (mesh.vert).
+    int world_point_lit(Layer layer) const;
     // The registered lighting's, the shadows', the fog's and the passes' uniforms.
     void bind_visible_lighting(
         const VisibleLayer& drawn, const renderer::Shader& shader, bool depth_matched
