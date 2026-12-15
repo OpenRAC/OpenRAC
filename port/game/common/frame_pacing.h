@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 
 namespace openrac::frontend::frame_pacing {
 
@@ -24,6 +25,14 @@ inline double limit(double requested_hz, bool follow_display, bool vsync, double
     }
 
     return requested_hz;
+}
+
+// Returns whether frames between ticks are worth drawing at `rate_hz` (limit's result, 0 for no
+// limit) for a game ticking `tick_hz`. Within 1 % of the tick rate (a 59.94 Hz display for a
+// 60 Hz game) they are not: there are no more frames than ticks, only the game shown half a tick
+// late. One frame a tick is drawn then, as at the Original frame rate.
+inline bool frames_between_ticks(double rate_hz, double tick_hz) {
+    return rate_hz <= 0.0 || tick_hz <= 0.0 || std::abs(rate_hz / tick_hz - 1.0) > 0.01;
 }
 
 // Returns when the next frame is due, one `step` after the last deadline.

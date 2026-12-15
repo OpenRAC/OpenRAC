@@ -284,8 +284,8 @@ void set_tick(
     std::chrono::duration<double> late = std::chrono::duration<double>(0.0),
     std::chrono::duration<double> work = std::chrono::duration<double>(0.0)
 );
-// Returns whether frames are drawn between the ticks: not at the Original frame rate, nor without a
-// window.
+// Returns whether frames are drawn between the ticks: not at the Original frame rate, at a rate as
+// fast as the game's tick (a 60 Hz display for a 60 Hz game), nor without a window.
 bool interpolating();
 
 // The game's text lookup, asked for an id of the port's own (the rows it adds to the game's

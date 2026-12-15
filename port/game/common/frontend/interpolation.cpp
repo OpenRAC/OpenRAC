@@ -162,6 +162,16 @@ bool threaded_rendering() {
     return gl::is_vulkan() && separate_vulkan_thread();
 }
 
+// Returns the player's own cap in frames a second, held to the settings' range: 0 unless the
+// frame rate is capped.
+double requested_cap(const settings::Settings& s) {
+    return s.frame_rate == settings::FrameRate::Capped
+               ? static_cast<double>(
+                     std::clamp(s.frame_cap, settings::kFrameCapMin, settings::kFrameCapMax)
+                 )
+               : 0.0;
+}
+
 // Returns the frames a second the frames between ticks are held to (the player's cap, or the
 // display's rate), 0 for no limit and with one frame a tick.
 //
@@ -175,15 +185,8 @@ double frame_cap() {
 
     const settings::Settings& s = settings::get();
 
-    // A capped rate is held to the settings' range; any other rate asks for no cap of its own.
-    const double requested =
-        s.frame_rate == settings::FrameRate::Capped
-            ? static_cast<double>(
-                  std::clamp(s.frame_cap, settings::kFrameCapMin, settings::kFrameCapMax)
-              )
-            : 0.0;
     return frame_pacing::limit(
-        requested,
+        requested_cap(s),
         s.frame_rate == settings::FrameRate::Display,
         g->swap != platform::SwapInterval::Immediate,
         pacing.interval
@@ -1776,8 +1779,24 @@ void set_tick(
 }
 
 bool interpolating() {
-    return !one_frame_a_tick() && settings::get().frame_rate != settings::FrameRate::Original && g
-           && g->window;
+    const settings::Settings& s = settings::get();
+
+    // Off at the Original frame rate, for the development switches and without a window.
+    if (one_frame_a_tick() || s.frame_rate == settings::FrameRate::Original || !g || !g->window) {
+        return false;
+    }
+
+    // The player's vsync, not the swap's: the swap itself follows this answer (wanted_swap).
+    const double rate = frame_pacing::limit(
+        requested_cap(s),
+        s.frame_rate == settings::FrameRate::Display,
+        s.vsync != settings::VSync::Off,
+        pacing.interval
+    );
+
+    return frame_pacing::frames_between_ticks(
+        rate, pacing.period.count() > 0.0 ? 1.0 / pacing.period.count() : 0.0
+    );
 }
 
 std::chrono::steady_clock::duration take_shot_time() {

@@ -13,6 +13,7 @@
 
 namespace {
 
+using openrac::frontend::frame_pacing::frames_between_ticks;
 using openrac::frontend::frame_pacing::limit;
 using openrac::frontend::frame_pacing::next_due;
 
@@ -28,6 +29,18 @@ void test_limit_from_setting_and_refresh() {
     CHECK(limit(0, false, false, 1.0 / 60) == 0);
     CHECK(limit(120, false, true, 0) == 120);
     CHECK(limit(0, true, true, 0) == 0);
+}
+
+// Frames as fast as the tick (within 1 %) are not worth drawing between ticks; others are.
+void test_frames_between_ticks() {
+    CHECK(!frames_between_ticks(60, 60));
+    CHECK(!frames_between_ticks(59.94, 60));
+    CHECK(!frames_between_ticks(50, 50));
+    CHECK(frames_between_ticks(60, 50));
+    CHECK(frames_between_ticks(120, 60));
+    CHECK(frames_between_ticks(30, 60));
+    CHECK(frames_between_ticks(0, 60));
+    CHECK(frames_between_ticks(60, 0));
 }
 
 // Returns the frames drawn in one second of 60 Hz ticks at the cap `cap`, each frame drawn,
@@ -104,6 +117,7 @@ void test_next_due() {
 
 int main() {
     test_limit_from_setting_and_refresh();
+    test_frames_between_ticks();
     test_quick_presents_reach_the_cap();
     test_next_due();
 

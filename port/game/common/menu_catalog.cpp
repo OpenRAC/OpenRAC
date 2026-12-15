@@ -63,8 +63,8 @@ constexpr Entry kEntries[] = {
      "standing still."},
     {Id::FrameRate, Tab::Graphics, "Frames", kChoice, kAG, "Frame rate",
      "Original keeps the console's rate. The others draw extra frames between the game's ticks: "
-     "as fast as the display, up to a cap, or without a limit. The game itself runs at its own "
-     "speed either way."},
+     "as fast as the display, up to a cap, or without a limit. At the game's own rate (60 on a "
+     "60 Hz display) they act as Original. The game itself runs at its own speed either way."},
     // Desktop only: on Android the display's rate is the system's, and Frame rate's list of caps
     // is enough there.
     {Id::FrameCap, Tab::Graphics, "Frames", kChoice, kD, "Frame cap",

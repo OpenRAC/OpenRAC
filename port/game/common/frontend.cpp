@@ -199,15 +199,15 @@ bool one_frame_a_tick() {
 }
 
 // Whether a swap waits for a refresh: the player's vsync setting, when frames are drawn between
-// ticks. With one frame a tick (the "Original" frame rate; OPENRAC_UNCAPPED, OPENRAC_NO_BLEND)
-// nothing waits for the display: the tick paces the frames, and 50 of them a second each held for
-// a refresh of a 60 or 120 Hz display would hold the tick up with them.
+// ticks. With one frame a tick (the "Original" frame rate, a rate as fast as the tick's;
+// OPENRAC_UNCAPPED, OPENRAC_NO_BLEND) nothing waits for the display: the tick paces the frames,
+// and 50 of them a second each held for a refresh of a 60 or 120 Hz display would hold the tick
+// up with them.
 platform::SwapInterval wanted_swap() {
     const settings::Settings& s = settings::get();
 
     // The tick paces these frames, or the player turned vsync off: no swap waits.
-    if (one_frame_a_tick() || s.frame_rate == settings::FrameRate::Original
-        || s.vsync == settings::VSync::Off) {
+    if (!interpolating() || s.vsync == settings::VSync::Off) {
         return platform::SwapInterval::Immediate;
     }
 
