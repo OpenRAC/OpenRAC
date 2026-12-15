@@ -61,8 +61,8 @@ inline constexpr int kManifestFormat = 4;
 // (probe-emission.json) and the levels' sky and sun profiles (probe-bake.json); 20 with the liquid
 // surfaces the baker lights from (bake-inputs/liquids.json); 21 with the flight's flagged ship parts
 // bound to the selected paint even when their texture slots are occupied; 22 with his other looks
-// in the flights too.
-inline constexpr int kManifestFormatNewest = 22;
+// in the flights too; 23 with the skeleton of a class whose bind pose has a sheared joint.
+inline constexpr int kManifestFormatNewest = 23;
 
 // One vertex of the level's shared vertex array, as every model's primitives index it.
 struct Vertex {

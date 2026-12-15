@@ -84,6 +84,17 @@ class SkeletonTests(unittest.TestCase):
         translation, rotation, scale = decompose([[0, 0, 0], [0, 2, 0], [0, 0, 0]], [1, 2, 3])
         self.assertEqual((translation, rotation, scale), ((1, 2, 3), (0.0, 0.0, 0.0, 1.0), (0.0, 2.0, 0.0)))
 
+    def test_sheared_joint(self):
+        # A sheared bind pose has no exact rotation: the nearest one, here a turn about z.
+        turn = math.radians(30)
+        c, s = math.cos(turn), math.sin(turn)
+        sheared = [[c, -s + 0.3 * c, 0], [s, c + 0.3 * s, 0], [0, 0, 1]]
+        translation, rotation, scale = decompose(sheared, [1, 2, 3])
+        self.assertEqual(translation, (1, 2, 3))
+        self.assertTrue(close(rotation[:2], (0, 0)) and rotation[3] > 0.9)
+        self.assertTrue(abs(math.hypot(rotation[2], rotation[3]) - 1) < 1e-6)
+        self.assertTrue(close(scale, (1, math.hypot(-s + 0.3 * c, c + 0.3 * s), 1)))
+
     def test_keys_times_loop_and_channels(self):
         moving, still = skeleton(fixture(), class_sequences(fixture())).animations
         self.assertEqual((moving.name, moving.loop), ("seq_00", True))

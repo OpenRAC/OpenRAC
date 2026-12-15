@@ -105,7 +105,9 @@ FORMAT = 4
 # (9): the parts a gun adds by its level, such as the Shock Blaster's from V2. 21: the loading
 # screen's chrome and glass maps (level 97's metal parts: his armour, Clank, the ship's trim and
 # canopy), grey before: the chrome map from its pack, the glass map from the first level's.
-GAME_FORMATS = {"rac2": 22, "rac3": 21}
+# Going Commando 23: the skeleton of a class whose bind pose has a sheared joint (the arms of Barlow's
+# turning platforms), drawn as one stiff mesh before.
+GAME_FORMATS = {"rac2": 23, "rac3": 21}
 
 
 def levels_format(game: str) -> int:

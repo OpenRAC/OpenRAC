@@ -114,8 +114,23 @@ def quaternion(m) -> Quat:
     return normalised(q if q[3] >= 0 else tuple(-c for c in q))
 
 
+def nearest_rotation(m):
+    """The rotation closest to m (rows, determinant > 0): the polar factor, by averaging m with
+    its inverse transpose until it stops changing."""
+    for _ in range(32):
+        inverse, _ = inverse3(m)
+        step = [[(m[r][c] + inverse[c][r]) / 2 for c in range(3)] for r in range(3)]
+        change = max(abs(step[r][c] - m[r][c]) for r in range(3) for c in range(3))
+        m = step
+        if change < 1e-12:
+            break
+    return m
+
+
 def decompose(a, t) -> tuple[Vec3, Quat, Vec3]:
-    """Translation, rotation and scale of [a | t]; a must have no shear."""
+    """Translation, rotation and scale of [a | t]. A sheared a (the arms of Barlow's turning
+    platforms, class 2408) cannot be one; its rotation is the nearest one. The skin keeps the
+    exact inverse bind matrix, which is what the port skins with."""
     scale = [math.sqrt(sum(a[r][c] ** 2 for r in range(3))) for c in range(3)]
     if min(scale) < 1e-9:
         # A joint collapsed to nothing in the bind pose (the Blaster's and the Pyrocitor's, parts
@@ -124,10 +139,9 @@ def decompose(a, t) -> tuple[Vec3, Quat, Vec3]:
     if inverse3(a)[1] < 0:
         scale[0] = -scale[0]  # Mirrored: flip one axis so that the rest is a rotation.
     rotation = [[a[r][c] / scale[c] for c in range(3)] for r in range(3)]
-    for i in range(3):
-        for j in range(3):
-            if abs(sum(rotation[r][i] * rotation[r][j] for r in range(3)) - (i == j)) > 1e-4:
-                raise FormatError("moby joint matrix has shear")
+    if any(abs(sum(rotation[r][i] * rotation[r][j] for r in range(3)) - (i == j)) > 1e-4
+           for i in range(3) for j in range(3)):
+        rotation = nearest_rotation(rotation)
     return tuple(t), quaternion(rotation), tuple(scale)
 
 
