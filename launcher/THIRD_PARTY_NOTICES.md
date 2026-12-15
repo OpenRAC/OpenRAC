@@ -113,16 +113,13 @@ format were used (chunk ids, sizes and meanings); no code was taken.
 
 ## Fonts
 
-Bundled into the app from npm (`@fontsource/audiowide`,
-`@fontsource-variable/orbitron`, `@fontsource-variable/inter`), each under the
+Bundled into the app from npm (`@fontsource-variable/inter`), under the
 [SIL Open Font License 1.1](https://openfontlicense.org), whose full text ships in
-each package's `LICENSE`:
+the package's `LICENSE`:
 
-| Font      | Copyright                                                                                              |
-| --------- | ------------------------------------------------------------------------------------------------------ |
-| Audiowide | Copyright (c) 2012 by Brian J. Bonislawsky DBA Astigmatic (AOETI), with Reserved Font Name "Audiowide" |
-| Orbitron  | Copyright 2018 The Orbitron Project Authors (https://github.com/theleagueof/orbitron)                  |
-| Inter     | Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)                               |
+| Font  | Copyright                                                                |
+| ----- | ------------------------------------------------------------------------ |
+| Inter | Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter) |
 
 ## Embree, in the carried probe baker
 

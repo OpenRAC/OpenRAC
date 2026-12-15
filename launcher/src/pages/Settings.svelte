@@ -42,6 +42,7 @@
   import { applyPalette, PALETTES } from "$lib/palettes";
   import { tablist } from "$lib/tabs";
   import { applyAccent } from "$lib/themes";
+  import { applyTitleBar } from "$lib/titleBar.svelte";
   import { channelName, devBranches, versionLabel } from "$lib/updates";
 
   let { setup = false }: { setup?: boolean } = $props();
@@ -93,6 +94,7 @@
     "detailedGameLog",
     "renderer",
     "safeRendering",
+    "titleBar",
     "saveEditorAdvanced",
     "developer",
     "incrementalBuilds",
@@ -308,7 +310,8 @@
 
     if (customId === "") customId = null;
     const before = app.info ? updateSourceOf(app.info, app.config).manifest : null;
-    const restart = draft.safeRendering !== saved().safeRendering;
+    const barChanged = draft.titleBar !== saved().titleBar;
+    let restart = draft.safeRendering !== saved().safeRendering;
     const written = await saveConfig({
       ...saved(),
       ...edited(draft),
@@ -335,6 +338,8 @@
     }
 
     saving = false;
+    // Windows and Linux change the title bar at once; macOS sets it up as the window opens.
+    if (barChanged && (await applyTitleBar().catch(() => false))) restart = true;
     // The window's renderer is set before it opens.
     if (restart) await relaunchApp();
     if (finish) app.page = "library";
@@ -610,6 +615,40 @@
               {/each}
             </div>
           </div>
+          <!-- The window's title bar (titleBar.svelte.ts): the launcher's, drawn as the system
+               draws its own, or the system's. -->
+          {#if desktopRenderer}
+            <div class="setting">
+              <span class="text">
+                <strong id="title-bar-label">Title bar</strong>
+                <small
+                  >{draft.titleBar === "system"
+                    ? "The system's own title bar above the launcher."
+                    : draft.titleBar === "custom"
+                      ? "The window buttons sit in the launcher's top bar, as your system draws them."
+                      : "The window buttons sit in the launcher's top bar on Windows, macOS and GNOME. Other Linux desktops keep their own."}
+                  {#if app.info?.platform === "macos"}The launcher restarts.{/if}</small
+                >
+              </span>
+              <div class="segmented" role="radiogroup" aria-labelledby="title-bar-label">
+                <button
+                  role="radio"
+                  aria-checked={draft.titleBar === "auto"}
+                  onclick={() => (draft.titleBar = "auto")}>Auto</button
+                >
+                <button
+                  role="radio"
+                  aria-checked={draft.titleBar === "custom"}
+                  onclick={() => (draft.titleBar = "custom")}>OpenRAC</button
+                >
+                <button
+                  role="radio"
+                  aria-checked={draft.titleBar === "system"}
+                  onclick={() => (draft.titleBar = "system")}>System</button
+                >
+              </div>
+            </div>
+          {/if}
           <label class="setting">
             <span class="text">
               <strong>Game colours</strong>

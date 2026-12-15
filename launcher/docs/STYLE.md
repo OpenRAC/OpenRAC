@@ -10,8 +10,8 @@ follows the same rules.
 ## In short
 
 - One look for every game: the gold (`--amber`) and warm coals below (user
-  decision). A game keeps only its picture, its card gradient, its title's
-  typeface and the light under the bar, in its own colour (`--glow`, the only
+  decision). A game keeps only its picture, its card gradient and the light under
+  the bar, in its own colour (`--glow`, the only
   key of its `palettes.json` `accents`). No second accent colour.
 - No grey, no brown and no white mix as a fill (`rgb(255 255 255 / …)`). The
   only neutrals are the blacks and coals below; a thin `--line` only splits
@@ -25,9 +25,9 @@ follows the same rules.
   Android's rail on the left has no ground of its own: the page's runs under it. Pure black is the OLED
   theme's alone.
 - The light under the bar: a soft glow of `--glow` (the picked game's colour,
-  gold for Ratchet & Clank) laid over the window from the bar down
-  (`body::after` in app.css: two radial gradients, 13 % and 7 %, screen
-  blend, so it only lightens), fading out by about two thirds down. It eases
+  gold for Ratchet & Clank), screen blend, so it only lightens (`body::after`
+  in app.css): only a narrow band at the top, 4 %, desktop and Android (user
+  decision: the tall light was too much). It eases
   from game to game, on every theme (OLED too, user decision). The game's menu window has the
   same light along its top (8 %, see below).
 - Text is an off white (`--text` `#e6e6eb`, about 15:1 on the page), not a
@@ -58,7 +58,7 @@ follows the same rules.
 - Badges, tags, count chips and progress tracks sit on `--ink-deep`, with no
   border.
 - Corners: 6 px (`--radius-sm`) for buttons, fields, chips, tabs and small
-  boxes; 4 px (`--radius-xs`) for badges; 12 px (`--radius`) for cards, panels,
+  boxes; 4 px (`--radius-xs`) for badges; 8 px (`--radius`, as on openrac.dev) for cards, panels,
   pictures and dialogs. Round only for what is really round (dots, switches,
   avatars, count bubbles, icon-only circles).
 - Focus on a field: a 2 px gold ring inside it. Other controls keep the
@@ -80,6 +80,14 @@ follows the same rules.
   darkened at the top and fading out below, with no edge (never shown at a
   page's top). The game's menu bar on the desktop looks the same (see below),
   without icons.
+- The title bar (Settings, General, Title bar): by default the header is the
+  window's title bar on Windows, macOS and GNOME. The window buttons sit at its
+  ends and look like the system's own, not the launcher's: Windows 11's caption
+  buttons (46 px wide, full height, red Close), GNOME's round buttons in the
+  layout GNOME is set to, and macOS' real buttons. Their colours are the
+  systems' (`--system-glyph`, `--windows-close`, `--mac-*` in app.css). Other
+  Linux desktops keep the system's bar. Code: WindowControls.svelte,
+  titleBar.svelte.ts, src-tauri/src/title_bar.rs.
 - A main button (Play, the drawer's Resume over the game) is a flat
   `--amber` fill with dark text, no stripes, no edge.
 - A game's title box on its page is the launcher's own: `--panel` at 92 % over
@@ -109,7 +117,7 @@ follows the same rules.
 | `--control`, `--control-hi`              | `#24221e`, `#2e2c28`                 | plain controls on the page                            |
 | `--control-card`, `--control-card-hi`    | `#2e2c28`, `#363430`                 | plain controls on a card                              |
 | `--on-fill`, `--on-fill-hi`              | the accent at 22 % / 28 % on ink     | a control that is on or picked                        |
-| `--radius`, `--radius-sm`, `--radius-xs` | 12, 6, 4 px                          | cards; controls; badges                               |
+| `--radius`, `--radius-sm`, `--radius-xs` | 8, 6, 4 px                           | cards; controls; badges                               |
 | `--bar-stripe`, `--bar-stripe-alt`       | `#c99222`, `#bd8619`                 | the header bar's stripes                              |
 | `--bar-ink`, `--bar-ink-deep`            | `#2a1800`, `#1b1206`                 | text on gold (desktop: `--ink-deep`)                  |
 | `--bar-name`                             | `#000`                               | the logo on the bar (desktop: `--ink-deep`)           |
@@ -193,15 +201,17 @@ ears stick out above.
 
 ## Type
 
-| Token          | Font                   | Use                                                |
-| -------------- | ---------------------- | -------------------------------------------------- |
-| `--font-brand` | Audiowide              | the "OpenRAC" wordmark; RAC1's titles              |
-| `--font-head`  | Orbitron               | headings, section numbers; the other games' titles |
-| `--font-sans`  | Inter                  | everything else                                    |
-| `--font-mono`  | the system's monospace | paths, commands, job output                        |
+One typeface, Inter, as on openrac.dev (user decision): headings and game
+titles in weight 600, white, the rest as before.
 
-The fonts are bundled from npm (`@fontsource/audiowide`,
-`@fontsource-variable/orbitron`, `@fontsource-variable/inter`), imported in
+| Token          | Font                   | Use                                     |
+| -------------- | ---------------------- | --------------------------------------- |
+| `--font-brand` | Inter                  | kept for the places that used Audiowide |
+| `--font-head`  | Inter                  | headings, section numbers, game titles  |
+| `--font-sans`  | Inter                  | everything else                         |
+| `--font-mono`  | the system's monospace | paths, commands, job output             |
+
+Inter is bundled from npm (`@fontsource-variable/inter`), imported in
 `src/main.ts`: no font or style loads from the network.
 
 ## Pieces taken from the site
@@ -216,21 +226,21 @@ The fonts are bundled from npm (`@fontsource/audiowide`,
 The launcher's own additions keep to the same palette: pills (a dot and a
 word on a tint of their state's colour, 4 px corners), buttons with 6 px
 corners (the primary one a flat fill in the accent), panels as fills with no
-border and 12 px corners.
+border and 8 px corners.
 
 ## A game's colours
 
 `src/lib/themes.ts` holds each game's `theme` from the site's
 `src/lib/projects.ts`, under OpenRAC's ids:
 
-| OpenRAC | Site         | Title font   |
-| ------- | ------------ | ------------ |
-| `rac1`  | `rac1`       | Audiowide    |
-| `rac2`  | `gc`         | Orbitron 600 |
-| `rac3`  | `uya`        | Orbitron 600 |
-| `rac4`  | `deadlocked` | Orbitron 700 |
-| `rac5`  | `sm`         | Orbitron 600 |
-| `rac6`  | `sac`        | Orbitron 600 |
+| OpenRAC | Site         |
+| ------- | ------------ |
+| `rac1`  | `rac1`       |
+| `rac2`  | `gc`         |
+| `rac3`  | `uya`        |
+| `rac4`  | `deadlocked` |
+| `rac5`  | `sm`         |
+| `rac6`  | `sac`        |
 
 `themeStyle(id)` turns a theme into the custom properties the cards use
 (`--box`, `--bd`, `--tx`, `--tx2`, `--from`, `--to`, `--title-font`,
@@ -303,10 +313,12 @@ depth. The launcher keeps its own colours (user decision: palettes that repaint
 the UI were rejected). It must never get in the way:
 
 - Behind every panel and control. Text is never under a flake.
-- Many small, faint flakes (`--text` at 28 to 48 %, so they never read as
-  text), three depths and a few slowly turning crystals. Never a big flake.
-- No light hangs behind the header's logo, tabs or buttons: the wire runs only
-  in the gaps between them, the lights spread evenly, and it fades at each end.
+- A light snow of small, faint flakes (about 70 in a usual window, user
+  decision; `--text` at 28 to 48 %, so they never read as text), three depths and a few slowly turning crystals. Never a big flake.
+- On desktop the wire hangs in even loops (about 220 px each) from Settings to the site's links
+  (openrac.dev and Discord), the lights spread evenly, and it fades at each
+  end. What sits between (a job, an update) hides the lights behind it; the
+  wire runs on under it. No light hangs behind the logo or tabs.
 - The lights are three soft golds, the launcher's own, small, and fade slowly
   between 55 and 100 %. Never a blink.
 - As the wheel of discs turns, the snow drifts with it and falls faster, as the
@@ -322,7 +334,7 @@ the UI were rejected). It must never get in the way:
 - Light on weak devices: the snow draws at most 30 frames a second and the
   page sleeps between them (a timer, not a frame loop that skips). Its canvas
   has at most 3 million pixels. If drawing gets slow or frames come late, the
-  snow thins out, down to 60 flakes. The disc's lights draw every frame only
+  snow thins out, down to 30 flakes. The disc's lights draw every frame only
   while the disc moves or a light swings, else 30 a second. Resizing keeps
   the flakes where they are.
 - When the window loses focus the snow slows to a stop in about a second and

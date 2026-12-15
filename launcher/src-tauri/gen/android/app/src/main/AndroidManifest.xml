@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Keeps the CPU on while the set-up runs with the screen off (SetupService.kt). -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- The launcher installs its own updates, the APK of a release (OpenracPlugin.installApk). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 

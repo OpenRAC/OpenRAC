@@ -49,6 +49,18 @@
     overflow: hidden auto;
   }
 
+  /* Each column starts at the window's top, under a desktop's header: up over <main>'s room for it
+     (App.svelte), its first line below the header. */
+  :global(html:not([data-platform="android"])) .frame {
+    height: calc(100% + var(--nav-top));
+    margin-top: calc(-1 * var(--nav-top));
+  }
+
+  :global(html:not([data-platform="android"])) aside,
+  :global(html:not([data-platform="android"])) .content {
+    padding-top: var(--nav-top);
+  }
+
   /* The list stays put while the page beside it slides (app.css). */
   :global(html:not([data-platform="android"])) aside {
     view-transition-name: side;

@@ -128,6 +128,7 @@ import type { TextureFolder } from "./generated/TextureFolder";
 import type { TexturePackImportMode } from "./generated/TexturePackImportMode";
 import type { TexturePackPreview } from "./generated/TexturePackPreview";
 import type { TexturePackView } from "./generated/TexturePackView";
+import type { TitleBarView } from "./generated/TitleBarView";
 import type { Tool } from "./generated/Tool";
 import type { ToolFile } from "./generated/ToolFile";
 import type { ToolRoot } from "./generated/ToolRoot";
@@ -171,6 +172,8 @@ export type { ToolFile, ToolRoot };
 export type { ActionArea };
 
 export type { ActionKind };
+
+export type { TitleBarView };
 
 export type { ActionState };
 
@@ -379,6 +382,10 @@ export interface RunInputs {
  *  or data only (docs/port/MODS.md, section 11). */
 export type ModKind = PluginView["kind"];
 
+/** What the launcher's title bar asks the window to do. */
+export type WindowAction =
+  "minimize" | "maximize" | "close" | "drag" | "doubleClick" | "menu" | "snap";
+
 // ---- calls ------------------------------------------------------------------------
 
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -403,6 +410,13 @@ async function callRaw<T>(
 
 export const api = {
   appInfo: () => call<AppInfo>("app_info"),
+  /** The window's title bar: the launcher's or the system's, and its buttons (titleBar.svelte.ts). */
+  titleBarView: () => call<TitleBarView>("title_bar_view"),
+  /** Puts the saved title bar on the window (Windows, Linux); macOS says it needs a restart. */
+  titleBarApply: () => call<TitleBarView>("title_bar_apply"),
+  /** A press on the launcher's title bar (src-tauri/src/title_bar.rs, window_control). */
+  windowControl: (action: WindowAction, at?: { x: number; y: number }) =>
+    call<null>("window_control", { action, x: at?.x, y: at?.y }),
   getConfig: () => call<Config>("get_config"),
   saveConfig: (config: Config) => call<Config>("save_config", { config }),
   detect: () => call<Detected>("detect"),

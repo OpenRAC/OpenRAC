@@ -81,6 +81,9 @@ pub struct Config {
     /// (webkit.rs), for a graphics driver that crashes it. Turned on by the launcher itself after
     /// a start whose window crashed before it drew a click; the player may turn it off again.
     pub safe_rendering: bool,
+    /// The window's title bar on a desktop (title_bar.rs): the launcher's, drawn as the system
+    /// draws its own, or the system's. Auto: the launcher's on macOS, Windows and GNOME.
+    pub title_bar: crate::title_bar::TitleBar,
     /// The Mods switch under Play on the game's page: the game loads the mods the Mods tab switched on (the
     /// gameplay mods, the packs and the packed levels). Off by default: Play starts the game with no
     /// mods at all (`--no-mods`, docs/port/MODS.md). It took the place of Settings' Purist mode.
@@ -167,6 +170,7 @@ impl Default for Config {
             detailed_game_log: false,
             renderer: "vulkan".into(),
             safe_rendering: false,
+            title_bar: crate::title_bar::TitleBar::Auto,
             play_with_mods: false,
             crashes_seen: BTreeMap::new(),
             disc_choice: BTreeMap::new(),

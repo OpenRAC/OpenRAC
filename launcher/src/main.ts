@@ -1,6 +1,4 @@
 import "@fontsource-variable/inter";
-import "@fontsource-variable/orbitron";
-import "@fontsource/audiowide";
 import "./app.css";
 import "./layouts/compact.css";
 
@@ -14,6 +12,7 @@ import { startPad } from "./lib/pad";
 import { applyPalette, storedPalette } from "./lib/palettes";
 import { padRipple, startRipples } from "./lib/ripple";
 import { applyAccent, storedAccent, storedGameColors } from "./lib/themes";
+import { startTitleBar } from "./lib/titleBar.svelte";
 
 const target = document.getElementById("app");
 
@@ -53,5 +52,8 @@ startPad(
     press: onAndroid ? padRipple : undefined,
   },
 );
+
+// The window's title bar: the launcher's draws its buttons in the header (titleBar.svelte.ts).
+void startTitleBar().catch(() => undefined);
 
 export default mount(App, { target });

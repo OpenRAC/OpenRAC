@@ -78,12 +78,13 @@
   --info: var(--lav);
 
   --font-sans: "Inter Variable", system-ui, sans-serif;
-  --font-brand: "Audiowide", "Inter Variable", sans-serif;
-  --font-head: "Orbitron Variable", "Inter Variable", sans-serif;
+  /* One typeface, as on openrac.dev (user decision): the names stay for where each is used. */
+  --font-brand: "Inter Variable", sans-serif;
+  --font-head: "Inter Variable", sans-serif;
   --font-mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, monospace;
 
   /* Cards, panels, pictures and dialogs; buttons, fields, chips and tabs; badges in text. */
-  --radius: 12px;
+  --radius: 8px;
   --radius-sm: 6px;
   --radius-xs: 4px;
   --shadow: 0 18px 50px rgb(0 0 0 / 0.45);
@@ -103,6 +104,16 @@
   --nav-top: 50px;
   --nav-left: 0px;
   --nav-bottom: 0px;
+  /* The systems' own window button colours (WindowControls.svelte): not the launcher's, so that
+     the buttons look as the system draws them. */
+  --system-glyph: #fff;
+  --windows-close: #c42b1c;
+  --mac-close: #ff5f57;
+  --mac-close-glyph: #4d0000;
+  --mac-minimize: #febc2e;
+  --mac-minimize-glyph: #995700;
+  --mac-zoom: #28c840;
+  --mac-zoom-glyph: #006500;
   color-scheme: dark;
 }
 
@@ -188,9 +199,8 @@ html[data-game-colors][data-theme="openrac"] {
 }
 
 /* The light under the bar: the picked game's colour, soft, on the window's background (screen
-   blend, so it only lightens). The page starts lit and darkens downwards, as under a lamp; on every
-   theme, OLED too. It lies under the page, not over its buttons, so a page sliding in (motion.ts)
-   is lit the same during the slide as after it. */
+   blend, so it only lightens), on every theme, OLED too. It lies under the page, not over its
+   buttons, so a page sliding in (motion.ts) is lit the same during the slide as after it. */
 body::after {
   content: "";
   position: fixed;
@@ -200,17 +210,12 @@ body::after {
   z-index: -1;
   pointer-events: none;
   mix-blend-mode: screen;
-  background:
-    radial-gradient(
-      90% 620px at 50% 0,
-      color-mix(in srgb, var(--glow) 13%, transparent),
-      transparent 72%
-    ),
-    radial-gradient(
-      60% 380px at 50% 0,
-      color-mix(in srgb, var(--glow) 7%, transparent),
-      transparent 70%
-    );
+  /* Only a narrow, faint band at the top (user decision: the tall light was too much). */
+  background: radial-gradient(
+    70% 160px at 50% 0,
+    color-mix(in srgb, var(--glow) 4%, transparent),
+    transparent 100%
+  );
 }
 
 /* While the launcher starts (main.ts, App.svelte), its accent goes on at once, not eased in. */

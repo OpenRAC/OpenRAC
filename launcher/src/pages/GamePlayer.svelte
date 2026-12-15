@@ -374,6 +374,8 @@
     pointer-events: none;
     z-index: 0;
     overflow: hidden;
+    /* Hidden for now (user: trying the page without it). */
+    display: none;
     opacity: 0.2;
     /* Screen: the picture only adds light, so the light under the bar (app.css body::after) still
        shows through it. It fades out at its edges rather than under a coat of the page's colour,

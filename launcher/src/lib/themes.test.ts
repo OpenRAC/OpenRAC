@@ -37,7 +37,7 @@ describe("themes", () => {
     const style = themeStyle("rac1");
 
     expect(style).toContain("--tx: var(--gold)");
-    expect(style).toContain("--title-font: var(--font-brand)");
+    expect(style).toContain("--title-font: var(--font-head)");
   });
 
   it("gives each game but Ratchet & Clank an accent, and keeps the launcher's own for it", () => {

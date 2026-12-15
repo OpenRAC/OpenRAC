@@ -127,14 +127,16 @@
     outline: none;
   }
 
-  /* A tile is a card: no edge, the picked one in the gold tint of what is on. */
+  /* A tile is a card: no edge, the picked one in the gold tint of what is on. Compact (user
+     decision): the name and its value on one line, the detail under them. */
   .tile {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    column-gap: 12px;
+    row-gap: 2px;
     min-width: 0;
-    padding: 16px 18px;
+    padding: 11px 16px;
     border-radius: var(--radius);
     background: var(--panel);
     color: var(--soft);
@@ -163,9 +165,8 @@
   }
 
   .value {
-    margin-top: 6px;
     font-family: var(--font-head);
-    font-size: 1.5rem;
+    font-size: 1.0625rem;
     font-weight: 600;
     color: var(--gold);
     font-variant-numeric: tabular-nums;
@@ -176,6 +177,7 @@
   }
 
   .line {
+    grid-column: 1 / -1;
     max-width: 100%;
     overflow: hidden;
     font-size: 0.8125rem;

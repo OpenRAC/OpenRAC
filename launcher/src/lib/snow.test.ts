@@ -10,7 +10,6 @@ import {
   fall,
   type Flake,
   flakeCount,
-  freeSpans,
   glow,
   LAYERS,
   makeFlakes,
@@ -35,7 +34,7 @@ function one(random?: () => number): Flake {
 describe("snow", () => {
   it("has more flakes on a bigger window, up to a cap", () => {
     expect(flakeCount(800, 600)).toBeLessThan(flakeCount(1920, 1080));
-    expect(flakeCount(7680, 4320)).toBe(700);
+    expect(flakeCount(7680, 4320)).toBe(160);
     expect(flakeCount(0, 0)).toBe(0);
   });
 
@@ -86,20 +85,19 @@ describe("snow", () => {
     }
   });
 
-  it("keeps the lights off the header's controls", () => {
-    const spans = freeSpans(1000, [
-      [0, 300],
-      [700, 760],
-      [790, 1000],
-    ]);
+  it("hangs the lights in even loops, none behind a button", () => {
+    const row = bulbs([[0, 400]], 16, 400);
+    const first = row[0];
+    const last = row.at(-1);
 
-    expect(spans).toEqual([[300, 700]]);
-    const row = bulbs(spans);
-    const first = row[0]?.x ?? 0;
-    const last = row.at(-1)?.x ?? 0;
+    expect(first?.x).toBeCloseTo(400 - (last?.x ?? 0));
+    expect(first?.y).toBeCloseTo(last?.y ?? 0);
+    expect(Math.max(...row.map((b) => b.y))).toBeGreaterThan(first?.y ?? 0);
 
-    expect(first - 300).toBeCloseTo(700 - last);
-    for (const b of bulbs(spans)) expect(b.x > 300 && b.x < 700).toBe(true);
+    const shown = bulbs([[0, 400]], 16, 400, 36, [[250, 330]]);
+
+    expect(shown.length).toBeLessThan(row.length);
+    for (const b of shown) expect(b.x < 250 || b.x > 330).toBe(true);
   });
 
   it("slows to a stop and back smoothly", () => {

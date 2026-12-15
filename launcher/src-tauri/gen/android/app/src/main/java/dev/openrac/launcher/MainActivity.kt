@@ -99,6 +99,9 @@ class MainActivity : TauriActivity() {
 
   override fun onWebViewCreate(webView: WebView) {
     this.webView = webView
+    // The page runs the set-up's steps one after another: its process keeps the launcher's own
+    // priority when the window is hidden (Home, screen off), so Android does not stop it first.
+    webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
     // The page takes the window's focus at once: until a first touch gave it, the page could not
     // focus a control (the d-pad then did nothing, or scrolled the page).
     webView.isFocusable = true

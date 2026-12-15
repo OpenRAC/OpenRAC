@@ -10,6 +10,7 @@ use std::time::Duration;
 
 mod android;
 mod mod_tool;
+mod title_bar;
 
 use openrac_launcher_core::actions::{Platform, Scope};
 use openrac_launcher_core::config::{self, Config};
@@ -34,7 +35,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
-struct AppState {
+pub(crate) struct AppState {
     config: Mutex<Config>,
     config_file: Option<PathBuf>,
     jobs: Jobs,
@@ -3448,6 +3449,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             app_info,
             relaunch_app,
+            title_bar::title_bar_view,
+            title_bar::title_bar_apply,
+            title_bar::window_control,
             webview_clicked,
             webview_drew,
             get_config,
@@ -3690,6 +3694,10 @@ fn with_plugins(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
 /// OpenRAC it carries, the folder and Python it works with, Discord, its log; then the state every
 /// command shares ([`AppState`]).
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let config_file = app.path().app_config_dir().ok().map(|dir| dir.join("launcher.json"));
+    let mut config = config_file.as_deref().map(config::load).unwrap_or_default();
+    // The window opens here, not by itself (tauri.conf.json), with the title bar the settings ask for.
+    title_bar::open_main_window(app, config.title_bar)?;
     set_up_desktop(app);
     // A start for one game (`--play`, a shortcut) keeps the window away until it fails to start.
     #[cfg(desktop)]
@@ -3703,8 +3711,6 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             let _ = window.hide();
         }
     }
-    let config_file = app.path().app_config_dir().ok().map(|dir| dir.join("launcher.json"));
-    let mut config = config_file.as_deref().map(config::load).unwrap_or_default();
     config.progress_cache = progress_cache(config_file.as_deref());
     // Settings, "Save folder": where the save manager reads the cards, as Play gives the game.
     openrac_launcher_core::saves::set_card_root(config.save_dir.clone());

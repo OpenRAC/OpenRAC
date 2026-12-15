@@ -465,7 +465,7 @@
     background: var(--card-hi);
     --control: var(--control-card);
     --control-hi: var(--control-card-hi);
-    border-radius: 12px;
+    border-radius: var(--radius);
   }
 
   .link {
@@ -556,7 +556,7 @@
     align-items: center;
     gap: 8px 16px;
     padding: 10px 14px;
-    border-radius: 12px;
+    border-radius: var(--radius);
     background: color-mix(in srgb, var(--err) 8%, var(--panel-hi));
   }
 

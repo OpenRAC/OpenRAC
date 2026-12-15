@@ -110,20 +110,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@fontsource-variable/orbitron@npm:^5.3.0":
-  version: 5.3.0
-  resolution: "@fontsource-variable/orbitron@npm:5.3.0"
-  checksum: 10c0/9ccdcf75dee0dbc9001f36e96841dee3946756bb153b206ef1b33f24edd91a5e92d8cb7c371ab9d276cf4f569bcf23dded56f8c08ef0f53264a1fbc41aaca169
-  languageName: node
-  linkType: hard
-
-"@fontsource/audiowide@npm:^5.3.0":
-  version: 5.3.0
-  resolution: "@fontsource/audiowide@npm:5.3.0"
-  checksum: 10c0/8ef52ff4b5b9e833c3326e4f5e33fe9119fbf250a2481618014d38f5405cd45fce449feb6a939f8528b8b67036f6230486327b0e38d109ef5cf9352798f6414a
-  languageName: node
-  linkType: hard
-
 "@humanfs/core@npm:^0.19.2":
   version: 0.19.2
   resolution: "@humanfs/core@npm:0.19.2"
@@ -1722,8 +1708,6 @@ __metadata:
   dependencies:
     "@eslint/js": "npm:^10.0.1"
     "@fontsource-variable/inter": "npm:^5.3.0"
-    "@fontsource-variable/orbitron": "npm:^5.3.0"
-    "@fontsource/audiowide": "npm:^5.3.0"
     "@stylistic/eslint-plugin": "npm:^6.0.1"
     "@sveltejs/vite-plugin-svelte": "npm:^7.3.1"
     "@tauri-apps/api": "npm:^2.12.1"

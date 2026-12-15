@@ -305,7 +305,7 @@
     align-items: center;
     width: min(100%, 520px);
     max-width: 560px;
-    border-radius: 12px;
+    border-radius: var(--radius);
     pointer-events: auto;
   }
 

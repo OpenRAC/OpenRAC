@@ -23,6 +23,7 @@
 //! - [`appimage`]: the environment an AppImage hands over, and what the launcher takes back.
 //! - [`webkit`]: the webview's own environment, on the systems that need it changed.
 //! - [`window`]: the window's size on a screen too small for it.
+//! - [`title_bar`]: the system's title bar or the launcher's, and where its buttons go.
 //! - [`overrides`]: a game's overrides packs (replacement textures and models): list, order, on/off.
 //! - [`plugins`]: a game's native mods (docs/port/MODS.md): install, list, order, on/off, settings.
 //! - [`modset`]: mod codes, a host's mods at exact versions as a short or long code: review, apply.
@@ -98,6 +99,7 @@ pub mod status;
 pub mod steam;
 pub mod texture_packs;
 pub mod theme;
+pub mod title_bar;
 pub mod update;
 pub mod wad;
 pub mod webkit;

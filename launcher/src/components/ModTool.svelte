@@ -214,7 +214,7 @@
     height: calc(100dvh - 180px);
     min-height: 420px;
     border: 0;
-    border-radius: 12px;
+    border-radius: var(--radius);
     background: var(--card);
     --control: var(--control-card);
     --control-hi: var(--control-card-hi);

@@ -8,7 +8,7 @@
 
   import type { GameView, SaveSlotInfo } from "$lib/api";
   import { api } from "$lib/api";
-  import { app, dismissCrashes, jobs, openVersion, pickVersion } from "$lib/app.svelte";
+  import { app, dismissCrashes, openVersion, pickVersion } from "$lib/app.svelte";
   import { supports } from "$lib/capabilities";
   import { grouped, pct } from "$lib/format";
   import { gameMenu, setWithMods, startsPlay } from "$lib/gameMenu.svelte";
@@ -25,7 +25,7 @@
     playerVersion,
     playWarning,
   } from "$lib/player.svelte";
-  import { backgroundStatus } from "$lib/progress";
+  import { readProgress, shortPhase } from "$lib/progress";
   import { when } from "$lib/reports";
   import { newestSave, savedSeconds } from "$lib/saves";
   import { shelfWave } from "$lib/shelfWave.svelte";
@@ -516,13 +516,15 @@
     if (!covered()) openPage();
   }
 
-  const job = $derived(
-    backgroundStatus(
-      jobs.list.find((j) => j.state === "running"),
-      jobs.list.filter((j) => j.state === "queued").length,
-      null,
-    ),
-  );
+  /** A set-up or build of this game: the button shows its step and how far along it is, filling
+   *  from the left (user decision: not a bar along the foot). */
+  const work = $derived(next?.kind === "installing" || next?.kind === "building" ? next.job : null);
+  const workPercent = $derived.by(() => {
+    if (work?.state !== "running") return null;
+    const p = readProgress(work.actionId, work.lines).percent;
+
+    return p === null ? null : Math.floor(p);
+  });
 
   let root = $state<HTMLElement | null>(null);
   $effect(() => {
@@ -665,7 +667,23 @@
           <!-- The buttons and the switches under them share one width: the switches split it. -->
           <div class="buttons">
             <div class="acts" in:fly={enter(3)}>
-              {#if offers}
+              {#if work}
+                <!-- The page has the step's details and its Stop. -->
+                <button
+                  class="go primary work"
+                  style={`--done: ${workPercent ?? 0}%`}
+                  onclick={openPage}
+                  aria-label={`${shortPhase(work)}${workPercent === null ? "" : `, ${workPercent} %`}: open the game's page`}
+                >
+                  {#each [false, true] as ink (ink)}
+                    <span class="fill" class:ink aria-hidden="true"
+                      ><span class="label">{shortPhase(work)}</span><span class="num"
+                        >{workPercent === null ? "" : `${workPercent} %`}</span
+                      ></span
+                    >
+                  {/each}
+                </button>
+              {:else if offers}
                 <button class="go" class:primary={next.primary} onclick={primary}>
                   <span class="glyph a" aria-hidden="true">A</span><span class="label"
                     >{continues ? "Continue" : next.label}</span
@@ -729,16 +747,6 @@
     </div>
 
     <footer class="foot">
-      <div class="job">
-        {#if job}
-          <span class="spinner"></span>
-          <span class="what">{job.title}</span>
-          {#if job.percent !== null}
-            <span class="pb"><i style={`width: ${job.percent}%`}></i></span>
-            <span class="num">{job.percent} %</span>
-          {/if}
-        {/if}
-      </div>
       <div class="hints" aria-hidden="true">
         <!-- Up and down on the pad: two solid arrows, plainer than a ↕ in the font. -->
         <span
@@ -1092,6 +1100,41 @@
     font-weight: 700;
   }
 
+  /* A step running: the button's own fill, the gold growing from the left under the words. The
+     words are drawn twice, light on the fill and dark on the gold, the dark copy cut to the gold. */
+  .go.work {
+    position: relative;
+    overflow: hidden;
+    padding: 0;
+    background: var(--control-card);
+    color: var(--text);
+  }
+
+  .work .fill {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    width: 100%;
+    height: 100%;
+    padding: 0 20px;
+  }
+
+  .work .fill.ink {
+    position: absolute;
+    inset: 0;
+    background: var(--amber);
+    color: var(--bar-ink-deep);
+    clip-path: inset(0 calc(100% - var(--done)) 0 0);
+    transition: clip-path 400ms var(--ease-out);
+  }
+
+  /* Room for "100 %" from the start: the button keeps its width as the count appears. */
+  .work .num {
+    min-width: 4.5ch;
+    font-variant-numeric: tabular-nums;
+  }
+
   /* ---- what changed ---- */
 
   .news {
@@ -1145,44 +1188,11 @@
     height: var(--foot-h);
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-end;
     gap: 16px;
     padding: 0 var(--page-x);
     font-size: 0.8125rem;
     color: var(--soft);
-  }
-
-  .job {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-width: 0;
-  }
-
-  .job .what {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .pb {
-    flex: none;
-    width: 110px;
-    height: 5px;
-    border-radius: 3px;
-    background: color-mix(in srgb, var(--text) 12%, transparent);
-  }
-
-  .pb i {
-    display: block;
-    height: 100%;
-    border-radius: inherit;
-    background: var(--amber);
-    transition: width 400ms var(--ease-out);
-  }
-
-  .num {
-    font-variant-numeric: tabular-nums;
   }
 
   .hints {

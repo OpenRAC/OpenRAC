@@ -2661,6 +2661,7 @@ dependencies = [
 name = "openrac-launcher"
 version = "1.2.0"
 dependencies = [
+ "gtk",
  "openrac-launcher-core",
  "serde",
  "serde_json",
@@ -2672,6 +2673,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "windows-registry 0.100.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

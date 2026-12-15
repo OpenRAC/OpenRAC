@@ -1,5 +1,5 @@
-// Each game's card gradient and typeface, from the OpenRAC website's game cards
-// (openrac-site src/lib/projects.ts, `theme` and `fontClass`). The site
+// Each game's card gradient, from the OpenRAC website's game cards
+// (openrac-site src/lib/projects.ts, `theme`). The site
 // names the games by their own ids; OpenRAC by release order:
 //   rac1 = "rac1", rac2 = "gc", rac3 = "uya", rac4 = "deadlocked", rac5 = "sm", rac6 = "sac".
 // Keep the values in step with the site (docs/STYLE.md).
@@ -9,47 +9,32 @@ export interface Theme {
   /** The card's gradient, top to bottom. */
   from: string;
   to: string;
-  /** The title's typeface: the site's Audiowide for RAC1, Orbitron for the others. */
-  font: "brand" | "head";
-  weight: number;
 }
 
 export const THEMES: Record<string, Theme> = {
   rac1: {
     from: "#3c7a3a",
     to: "#12331f",
-    font: "brand",
-    weight: 400,
   },
   rac2: {
     from: "#7a4d1a",
     to: "#2a1a0c",
-    font: "head",
-    weight: 600,
   },
   rac3: {
     from: "#25514f",
     to: "#0d1f24",
-    font: "head",
-    weight: 600,
   },
   rac4: {
     from: "#7f1d1d",
     to: "#0f1115",
-    font: "head",
-    weight: 700,
   },
   rac5: {
     from: "#223342",
     to: "#131d26",
-    font: "head",
-    weight: 600,
   },
   rac6: {
     from: "#0369a1",
     to: "#082f49",
-    font: "head",
-    weight: 600,
   },
 };
 
@@ -57,8 +42,6 @@ export const THEMES: Record<string, Theme> = {
 export const FALLBACK: Theme = {
   from: "#2c2a26",
   to: "#191919",
-  font: "head",
-  weight: 600,
 };
 
 export function theme(game: string): Theme {
@@ -70,7 +53,6 @@ export function theme(game: string): Theme {
  *  one look; a game keeps only its picture, card gradient, typeface and the light under the bar). */
 export function themeStyle(game: string): string {
   const t = theme(game);
-  const font = { brand: "var(--font-brand)", head: "var(--font-head)" }[t.font];
 
   return [
     "--box: color-mix(in srgb, var(--panel) 92%, transparent)",
@@ -79,8 +61,9 @@ export function themeStyle(game: string): string {
     "--tx2: var(--amber)",
     `--from: ${t.from}`,
     `--to: ${t.to}`,
-    `--title-font: ${font}`,
-    `--title-weight: ${t.weight}`,
+    // Every title in Inter, as on openrac.dev (user decision).
+    "--title-font: var(--font-head)",
+    "--title-weight: 600",
   ].join("; ");
 }
 

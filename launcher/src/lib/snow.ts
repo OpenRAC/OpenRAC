@@ -33,9 +33,10 @@ export const LAYERS = [
   { size: [3.5, 5.5], alpha: 0.38, fall: 30, sway: 18 },
 ] as const;
 
-/** Window area (CSS pixels) for each flake, and the most flakes there are. */
-const AREA_PER_FLAKE = 2600;
-const MOST_FLAKES = 700;
+/** Window area (CSS pixels) for each flake, and the most flakes there are: a light snow, about
+ *  70 flakes in the launcher's usual window (user: the snow was far too thick). */
+const AREA_PER_FLAKE = 13000;
+const MOST_FLAKES = 160;
 
 /** The slowest frame step: 30 frames a second is smooth enough for slow snow and saves battery. */
 const FRAME_MS = 1000 / 30;
@@ -48,7 +49,7 @@ const MOST_PIXELS = 3_000_000;
  *  this late, the snow thins out by a quarter, down to FEWEST_FLAKES. */
 const SLOW_DRAW_MS = 6;
 const LATE_MS = 60;
-const FEWEST_FLAKES = 60;
+const FEWEST_FLAKES = 30;
 
 /** The lights: three soft golds, the launcher's own, so they glow without glare. */
 export const BULB_COLORS = ["#e8b54a", "#f0c870", "#d9a03a"] as const;
@@ -57,6 +58,9 @@ export const BULB_COLORS = ["#e8b54a", "#f0c870", "#d9a03a"] as const;
 const LOOP = 220;
 const SAG = 16;
 const BULB_STEP = 36;
+
+/** How far down the header's wire starts (CSS pixels): its lights hang beside the buttons. */
+const WIRE_TOP = 9;
 
 /** The shortest free stretch of wire that gets lights, and how far they keep from what they avoid. */
 const MIN_SPAN = 80;
@@ -264,8 +268,15 @@ export function swingBulbs(lights: Bulb[], seconds: number): boolean {
   return moving;
 }
 
-/** The lights in the free `spans` of the wire, evenly spread, the colours in turn. */
-export function bulbs(spans: readonly Span[], sag = SAG, loop = LOOP, step = BULB_STEP): Bulb[] {
+/** The lights along the `spans` of the wire, evenly spread, the colours in turn; none in the
+ *  `hidden` stretches (behind a button). */
+export function bulbs(
+  spans: readonly Span[],
+  sag = SAG,
+  loop = LOOP,
+  step = BULB_STEP,
+  hidden: readonly Span[] = [],
+): Bulb[] {
   const out: Bulb[] = [];
   let i = 0;
 
@@ -275,6 +286,7 @@ export function bulbs(spans: readonly Span[], sag = SAG, loop = LOOP, step = BUL
     const gap = (end - start) / count;
 
     for (let k = 0, x = start + gap / 2; k < count; k++, i++, x += gap) {
+      if (hidden.some(([from, to]) => x >= from && x <= to)) continue;
       out.push({
         x,
         y: wireY(x, sag, loop) + STRING,
@@ -285,22 +297,6 @@ export function bulbs(spans: readonly Span[], sag = SAG, loop = LOOP, step = BUL
       });
     }
   }
-
-  return out;
-}
-
-/** The free stretches of a wire `length` long once the `taken` ones are left out; short ones are
- *  dropped, too small for a light. */
-export function freeSpans(length: number, taken: readonly Span[]): Span[] {
-  const out: Span[] = [];
-  let at = 0;
-
-  for (const [start, end] of [...taken].sort((a, b) => a[0] - b[0])) {
-    if (start - at >= MIN_SPAN) out.push([at, start]);
-    at = Math.max(at, end);
-  }
-
-  if (length - at >= MIN_SPAN) out.push([at, length]);
 
   return out;
 }
@@ -355,8 +351,8 @@ export function glowSprite(color: string, scale: number): HTMLCanvasElement {
   return sprite;
 }
 
-/** Where the wire hangs: its free stretches along x, how far down it starts, how deep and how
- *  wide its loops are and how far apart the lights. */
+/** Where the wire hangs: its stretches along x, how far right and down it starts, how deep and how
+ *  wide its loops are, how far apart the lights, and where no light hangs (behind a button). */
 interface Wire {
   spans: Span[];
   left: number;
@@ -364,6 +360,7 @@ interface Wire {
   sag: number;
   loop: number;
   step: number;
+  hidden: Span[];
 }
 
 const NO_WIRE: Wire = {
@@ -373,6 +370,7 @@ const NO_WIRE: Wire = {
   sag: SAG,
   loop: LOOP,
   step: BULB_STEP,
+  hidden: [],
 };
 
 /** The header's logo, tabs and buttons, which no light may hang behind. */
@@ -380,21 +378,37 @@ function headerParts(): Element[] {
   return [...document.querySelectorAll(".site-header :is(.brand, a, button, .end > *)")];
 }
 
-/** Along the top, the wire leaves out the header's logo, tabs and buttons, so that no light hangs
- *  behind them. None on Android, where the lights hang on the disc. */
+/** Along the top, the wire hangs in even loops from the tabs to the site's links (openrac.dev
+ *  and Discord). What sits between them (a job, an update) hides the lights behind it; the wire
+ *  runs on under it. None on Android, where the lights hang on the disc. */
 function hangWire(canvas: HTMLCanvasElement, rail: boolean): Wire {
   // Android: the lights hang on the picked disc instead (DiscGarland.svelte).
   if (rail) return NO_WIRE;
   const box = canvas.getBoundingClientRect();
-  const parts = headerParts()
+  const from =
+    document.querySelector(".site-header nav") ?? document.querySelector(".site-header .brand");
+  const to = document.querySelector(".site-header .links");
+
+  if (!from) return NO_WIRE;
+  const start = from.getBoundingClientRect().right - box.left + CLEAR;
+  const end = (to ? to.getBoundingClientRect().left - box.left : canvas.clientWidth) - CLEAR;
+  const length = end - start;
+
+  if (length < MIN_SPAN) return NO_WIRE;
+  const hidden = [
+    ...document.querySelectorAll(
+      ".site-header .strip-row > :not(nav, .end), .site-header .end > :not(.links)",
+    ),
+  ]
     .map((part) => part.getBoundingClientRect())
-    .filter((at) => at.width > 0);
+    .filter((at) => at.width > 0)
+    .map((at): Span => [at.left - box.left - start - CLEAR, at.right - box.left - start + CLEAR]);
 
-  const taken = parts
-    .filter((at) => at.top - box.top < 80)
-    .map((at): Span => [at.left - box.left - CLEAR, at.right - box.left + CLEAR]);
+  // Whole loops from end to end, so they hang evenly and both ends sit at the same height.
+  const loop = length / Math.max(1, Math.round(length / LOOP));
 
-  return { ...NO_WIRE, spans: freeSpans(canvas.clientWidth, taken) };
+  // Lower by WIRE_TOP: the lights then sit level with the header's buttons, not above them.
+  return { ...NO_WIRE, spans: [[0, length]], left: start, top: WIRE_TOP, loop, hidden };
 }
 
 /** How the snow runs. `still`: drawn once, no motion. `rail`: Android (no lights along the top).
@@ -574,7 +588,7 @@ export function startSnow(
   /** Hangs the wire again where the header's parts are now. */
   const hang = () => {
     wire = hangWire(canvas, rail);
-    lights = bulbs(wire.spans, wire.sag, wire.loop, wire.step);
+    lights = bulbs(wire.spans, wire.sag, wire.loop, wire.step, wire.hidden);
     stillLayer = makeStill(scale);
     if (still || !frame) draw();
   };

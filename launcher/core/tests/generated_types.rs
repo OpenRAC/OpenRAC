@@ -21,7 +21,7 @@ use openrac_launcher_core::{
     enhanced, files, index, index_apply, interface_runs, jobs, key_shortcuts, library, maps, mod_error, mod_save_data,
     mod_tools, mod_updates, modset, overrides, pcsx2_card, plugins, profile, remote, reports, reset, resolver,
     save_edit, save_edit_rac2, save_edit_rac2_extra, save_edit_rac3, save_transfer, saves, steam, texture_packs,
-    update,
+    title_bar, update,
 };
 use ts_rs::{Config, TS};
 
@@ -109,6 +109,7 @@ fn export_all(cfg: &Config) {
         texture_packs::Imported,
         texture_packs::Preview,
         texture_packs::View,
+        title_bar::TitleBarView,
         update::Channel,
         update::Release,
         update::UpdateSource,

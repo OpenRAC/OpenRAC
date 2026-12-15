@@ -37,6 +37,27 @@ export function phaseLabel(
   }
 }
 
+/** The step's name in a word or two, for a button that shows how far along it is (Android's
+ *  shelf). */
+export function shortPhase(job: Pick<Job, "actionId" | "state">): string {
+  if (job.state === "queued") return "Waiting";
+  const id = job.actionId;
+
+  if (id.startsWith("install:")) return "Setting up";
+
+  switch (id) {
+    case "disc-files":
+    case "port-levels":
+      return "Reading disc";
+    case "port-levels-check":
+      return "Checking";
+    case "probe-bake":
+      return "Lighting";
+    default:
+      return id.startsWith("port-") ? "Building" : "Working";
+  }
+}
+
 /** The game itself is running: nothing is left to count, so no bar. */
 export const isGame = (job: Pick<Job, "actionId">) =>
   job.actionId === "play" || job.actionId === "play-edited";

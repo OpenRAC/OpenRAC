@@ -36,3 +36,14 @@ tauri-plugin-single-instance = { version = "2.5.5", features = ["deep-link"] }
 # Windows: the openrac:// handler's command, rewritten with the link after "--" (src/lib.rs).
 [target.'cfg(windows)'.dependencies]
 windows-registry = "0.100.0"
+# The launcher's title bar (src/title_bar.rs): the window's system menu and Windows 11's snap
+# layouts, which Tauri does not offer. Already in the build through Tauri.
+windows-sys = { version = "0.61.2", features = [
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+# The launcher's title bar on Linux: GNOME's button layout (src/title_bar.rs). Already in the
+# build through Tauri.
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18.2"

@@ -17,7 +17,7 @@
   justify-items: start;
   gap: 12px 28px;
   padding: 24px 28px;
-  border-radius: 22px;
+  border-radius: var(--radius);
 }
 :root:root .hero > .title {
   grid-area: title;
@@ -225,14 +225,14 @@
 
 :root:root .card {
   padding: 18px;
-  border-radius: 22px;
+  border-radius: var(--radius);
 }
 :root:root .card-content {
   gap: 12px;
 }
 :root:root .card .title {
   padding: 9px 18px;
-  border-radius: 14px;
+  border-radius: var(--radius-sm);
 }
 :root:root .card .title-text {
   font-size: 1.25rem;

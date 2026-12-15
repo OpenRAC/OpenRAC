@@ -9,10 +9,12 @@
   import { app, jobs, openDevelop, type Page, pendingJobs, runningJob } from "$lib/app.svelte";
   import { supports } from "$lib/capabilities";
   import { DISCORD_URL, SITE_URL } from "$lib/links";
+  import { barContextMenu, barKeyDown, barPointerDown } from "$lib/titleBar.svelte";
   import { channelName, updateLabel, versionLabel } from "$lib/updates";
 
   import Icon, { type IconName } from "./Icon.svelte";
   import Logo from "./Logo.svelte";
+  import WindowControls from "./WindowControls.svelte";
 
   /** The first run: the bar with the name only, nothing to go to yet. */
   /** `shown`: the page on screen, which follows app.page inside a page's slide (App.svelte), so that
@@ -142,7 +144,26 @@
   });
 </script>
 
-<header class="site-header" class:under>
+<svelte:window onkeydown={barKeyDown} />
+
+<!-- The haze behind a desktop's header once the page scrolls under it. Beside the header, not in
+     it: the header has a view-transition-name (app.css), so a blur inside it would see nothing
+     of the page behind. -->
+{#if !onAndroid}<div class="haze" class:under aria-hidden="true"></div>{/if}
+
+<!-- With the launcher's title bar (titleBar.svelte.ts) the header is the bar: it drags the window,
+     a double click maximizes it, a right click opens the window menu, and the window buttons sit
+     at its ends as the system puts them. -->
+<!-- The header's drag and window menu are the mouse's; the keyboard has the system's own
+     (Alt+Space, Super and the arrows). -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<header
+  class="site-header"
+  class:under
+  onpointerdown={barPointerDown}
+  oncontextmenu={barContextMenu}
+>
+  <WindowControls side="start" />
   <!-- The first run: the name, not yet a way back to the games. -->
   {#if setup}
     <div
@@ -289,6 +310,7 @@
       </div>
     </div>
   </div>
+  <WindowControls side="end" />
 </header>
 
 <style>
@@ -309,7 +331,7 @@
 
   /* A desktop has no bar of its own: the header lies over the page (App.svelte), on the page's own
      ground, the logo's first letter in the game's colour as Android's rail has it, its buttons the
-     theme's. Once the page scrolls under it, a haze fades in behind it: blurred, barely darkened,
+     theme's. Once the page scrolls under it, a haze fades in behind it: blurred and darkened,
      fading out below, so nothing runs into the buttons and neither an edge nor a shadow shows. */
   :global(html:not([data-platform="android"])) .site-header {
     position: absolute;
@@ -319,18 +341,20 @@
     /* Android keeps the picked game's own ink. */
     --bar-ink-deep: var(--ink-deep);
     --bar-name: var(--text);
-    /* The page starts below the header (App.svelte): a hairline marks where. */
-    border-bottom: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
   }
 
-  :global(html:not([data-platform="android"])) .site-header::before {
-    content: "";
+  .haze {
     position: absolute;
-    inset: 0 0 -20px;
-    z-index: -1;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: calc(var(--nav-top) + 20px);
+    z-index: 19;
     pointer-events: none;
-    background: color-mix(in srgb, var(--ink) 30%, transparent);
-    backdrop-filter: blur(18px);
+    /* Dark enough that a page's text under it does not read through the buttons. */
+    background: color-mix(in srgb, var(--ink) 72%, transparent);
+    backdrop-filter: blur(20px) saturate(1.2);
+    -webkit-backdrop-filter: blur(20px) saturate(1.2);
     mask-image: linear-gradient(black 65%, transparent);
     -webkit-mask-image: linear-gradient(black 65%, transparent);
     /* Hidden, not only clear, at a page's top: WebKit can still draw a clear backdrop's filter. */
@@ -341,7 +365,7 @@
       visibility var(--medium);
   }
 
-  :global(html:not([data-platform="android"])) .site-header.under::before {
+  .haze.under {
     visibility: visible;
     opacity: 1;
   }

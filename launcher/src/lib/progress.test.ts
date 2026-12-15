@@ -8,6 +8,7 @@ import {
   PROGRESS_LINE,
   progressPercent,
   readProgress,
+  shortPhase,
   STARTING_MS,
   STEP_WORDS,
   tailLines,
@@ -213,5 +214,14 @@ describe("the editor tools' progress lines (extractor/progress_line.py)", () => 
       "less than a minute left",
     );
     expect(timeLeft(first, { step: "carry", done: 3, at: 20_000 }, 18)).toBeNull();
+  });
+});
+
+describe("shortPhase", () => {
+  it("names the step in a word or two for the shelf's button", () => {
+    expect(shortPhase({ actionId: "port-levels", state: "running" })).toBe("Reading disc");
+    expect(shortPhase({ actionId: "install:rac1", state: "running" })).toBe("Setting up");
+    expect(shortPhase({ actionId: "port-part", state: "running" })).toBe("Building");
+    expect(shortPhase({ actionId: "port-levels", state: "queued" })).toBe("Waiting");
   });
 });

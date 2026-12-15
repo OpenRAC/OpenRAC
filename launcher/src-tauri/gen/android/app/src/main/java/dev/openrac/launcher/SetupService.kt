@@ -11,6 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
+import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -20,6 +21,7 @@ import androidx.core.content.ContextCompat
 /**
  * Keeps the launcher's process running while it sets a game up (a disc's copy, the extractor, the
  * levels), so that the player can leave the launcher, and shows how far it is in a notification.
+ * A partial wake lock keeps the CPU on with the screen off, so the work does not stop there.
  * The launcher's UI says what to show (OpenracPlugin.backgroundStatus); the work itself stays where
  * it runs, in the Rust side and the processes it starts.
  */
@@ -28,6 +30,8 @@ class SetupService : Service() {
     private const val CHANNEL = "setup"
     private const val ID = 1
     private const val TAG = "OpenRAC"
+    /** The longest a set-up may keep the CPU on: Android stops a data-sync service after 6 hours. */
+    private const val WAKE_LOCK_MS = 6 * 60 * 60 * 1000L
     @Volatile private var running = false
     @Volatile private var last: android.app.Notification? = null
 
@@ -105,7 +109,26 @@ class SetupService : Service() {
     }
   }
 
+  /** Held while the service runs: with the screen off the CPU would sleep and the set-up stop. */
+  private var wakeLock: PowerManager.WakeLock? = null
+
   override fun onBind(intent: Intent?): IBinder? = null
+
+  private fun holdCpu() {
+    if (wakeLock?.isHeld == true) return
+    // Released when the service stops; the timeout is only a guard against a lock left behind.
+    wakeLock = getSystemService(PowerManager::class.java)
+      .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "OpenRAC:setup")
+      .apply {
+        setReferenceCounted(false)
+        acquire(WAKE_LOCK_MS)
+      }
+  }
+
+  private fun releaseCpu() {
+    wakeLock?.takeIf { it.isHeld }?.release()
+    wakeLock = null
+  }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     val percent = intent?.getIntExtra("percent", -1)?.takeIf { it >= 0 }
@@ -113,6 +136,7 @@ class SetupService : Service() {
     val notification = notification(this, title, intent?.getStringExtra("text") ?: "", percent)
     try {
       ServiceCompat.startForeground(this, ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+      holdCpu()
     } catch (e: Exception) {
       Log.w(TAG, "cannot keep the set-up running in the background: ${e.message}")
       running = false
@@ -125,11 +149,13 @@ class SetupService : Service() {
   override fun onTimeout(startId: Int, fgsType: Int) {
     // Android 15's limit on data-sync services: stop as it asks, the set-up runs on in front.
     running = false
+    releaseCpu()
     stopSelf()
   }
 
   override fun onDestroy() {
     running = false
+    releaseCpu()
     super.onDestroy()
   }
 }
