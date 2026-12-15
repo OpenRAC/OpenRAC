@@ -147,6 +147,16 @@ static void side_marker(int side) {
 /* The side the widgets' draw is sending to, 0 outside it; the game thread only touches it. */
 static int widgets_side;
 
+/* Keep the Visibomb signal-loss tiles over the full picture, including its
+ * widescreen sides. The normal picture placement resumes after these tiles. */
+void func_L00_003A09F8(gaddr actor) {
+    rac2_anchor();
+    openrac_frame_wide(1);
+    func_L00_003A09F8__game(actor);
+    rac2_anchor();
+    openrac_frame_wide(0);
+}
+
 /* Draws the HUD's widget tree `object` with what lies off the middle sent to its side, then the
  * mods' lines. */
 void func_0034E4F8(gaddr object) {

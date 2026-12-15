@@ -1,7 +1,7 @@
 {
  "about": "How release_carry.py paired what the primary release's port names: what rests on less than the same code, and what it found nowhere.",
  "counts": {
-  "function: by hand": 33,
+  "function: by hand": 35,
   "function: called": 28,
   "function: changed": 100,
   "function: found": 28,
@@ -476,6 +476,11 @@
   "func_L00_00392530": [
    "func_L00_00395680",
    "near",
+   "host C"
+  ],
+  "func_L00_003A09F8": [
+   "func_L00_003A3FC8",
+   "by hand",
    "host C"
   ],
   "func_L00_003A98E8": [

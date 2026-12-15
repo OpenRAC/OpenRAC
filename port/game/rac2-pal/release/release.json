@@ -25,6 +25,10 @@
  },
  "pairs": {
   "about": "Function pairs taken as they are where nothing else pairs them: the primary's name, the release's (in the release's names), the evidence.",
+  "func_L00_003A09F8": {
+   "is": "func_L00_003A3FC8",
+   "why": "The PAL decompilation's DrawTiledScreenOverlay_pal (src/pal/levels/shared/L00_003A3FC8-tile.c) tiles the same texture for the Visibomb watcher, with the PAL signal-loss duration."
+  },
   "func_002B88F0": {
    "is": "func_002B94A8",
    "why": "pad_decode_reading: PAL's poll_pad_device_state (func_PAL_002B91B0, src/pal/game/002B91B0-g8.c, paired with func_002B85F8) hands its report to its own reader, func_PAL_002B94A8 (src/pal/game/002B94A8.c), where v1.01's calls func_002B88F0; the port's poll (rac2/host/pad_state.c) calls the release's reader"
