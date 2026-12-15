@@ -6458,6 +6458,18 @@ class PoolSizeTest(unittest.TestCase):
         self.assertEqual(args.jobs, 61 if os.name == "nt" else 200)
 
 
+class ListOutputTest(unittest.TestCase):
+    def test_list_prints_only_files(self):
+        # The build reads --list's stdout as hostgen's files. The worker count there was taken for
+        # one, which never appeared, so every build ran each game's hostgen step again.
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, {"HOSTGEN_JOBS": ""}), contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(err):
+            hostgen.parse_arguments(["--game", "g.json", "--source", ".", "--out", "o", "--list"])
+        self.assertEqual(out.getvalue(), "")
+        self.assertIn("workers", err.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
 

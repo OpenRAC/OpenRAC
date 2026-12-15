@@ -42,11 +42,15 @@ enum {
     TEST_REGISTER = 0x47u,
     TEST_NO_COLOUR_DEPTH = 0x33001u,
     BAR_PRIM = 0x104u,
-    BAR_RGBAQ = 0x80000000u,
     BAR_Z = 0xFFFFF3u,
     RECORDER_ROWS = 448,
     RECORDER_COLUMNS = 512
 };
+
+/* The bars' RGBAQ: opaque black, Q 0 (seen in game code: func_0027D900). Not an enumerator: a C
+ * enum is an int on Windows, where 0x80000000 is negative and compares with the packet's 64-bit
+ * register as 0xFFFFFFFF80000000, so no packet matched there. */
+static const uint32_t BAR_RGBAQ = 0x80000000u;
 
 /* Returns vertex `i` of the bars' packet at `at`, its XYZ2 data after the 64-byte header. */
 static uint64_t vertex(gaddr at, int i) {

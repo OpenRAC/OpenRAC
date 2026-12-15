@@ -20,7 +20,12 @@ if(Python3_Interpreter_FOUND)
   set(plan_args plan)
   get_cmake_property(cache_names CACHE_VARIABLES)
   foreach(name IN LISTS cache_names)
-    if(name MATCHES "^OPENRAC_.*_RETAIL_IMAGE$" AND ${name})
+    # Only the image names are read: an if() with AND reads both sides, and CMake 4.4 warns when
+    # code reads its deprecated cache entries (CMP0218).
+    if(NOT name MATCHES "^OPENRAC_.*_RETAIL_IMAGE$")
+      continue()
+    endif()
+    if(${name})
       set(plan_args plan --disc)
       break()
     endif()

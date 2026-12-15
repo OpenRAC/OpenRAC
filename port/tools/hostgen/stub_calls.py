@@ -14,10 +14,15 @@ such a call when it happens; this finds them all from the generated C, with no d
 
 Exit 1 when a call is found that the allow table does not list (name, caller, why), or when a
 row of the table no longer matches a call. Exit 77 (skipped) when the generated C is missing.
+
+A build from the disc translates some of these functions from their assembly (report.json
+"from_assembly"), so they are not stubs there. A row for a call to one still holds: without the
+disc (CI) the same call goes to a stub. rac1-ntsc's _doMC calls func_001271D8 that way.
 """
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 from pathlib import Path
@@ -33,6 +38,13 @@ def stubs(gen: Path) -> set[str]:
     """The names stubs.c gives an empty body."""
     path = gen / "stubs.c"
     return set(STUB.findall(path.read_text(errors="replace"))) if path.is_file() else set()
+
+
+def from_disc(gen: Path) -> set[str]:
+    """The functions with no C that this build translated from the disc's assembly: stubs in a
+    build without the disc."""
+    path = gen / "report.json"
+    return set(json.loads(path.read_text()).get("from_assembly", {})) if path.is_file() else set()
 
 
 def calls(gen: Path, names: set[str]) -> dict[tuple[str, str], str]:
@@ -85,9 +97,11 @@ def main() -> int:
         print(f"{args.gen}: no generated C (skipped)")
         return 77
     found = calls(args.gen, stubs(args.gen))
+    # A row for a call the disc's assembly answers here is still needed by a build without it.
+    disc = calls(args.gen, from_disc(args.gen))
     allow = read_allow(args.allow)
     bad = sorted(k for k in found if k not in allow)
-    stale = sorted(k for k in allow if k not in found)
+    stale = sorted(k for k in allow if k not in found and k not in disc)
     for name, caller in bad:
         print(f"{caller} calls {name}, which has no C ({found[(name, caller)]})")
     for name, caller in stale:

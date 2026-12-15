@@ -1312,7 +1312,9 @@ def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
     args = ap.parse_args(argv)
     if args.jobs <= 0:
         args.jobs = resources.hostgen_workers(args.share, args.reserve_mb)
-        print(f"hostgen: {args.jobs} workers ({resources.memory_mb()} MB free, {resources.cpu_count()} threads)")
+        # On stderr: --list's stdout is the build's list of hostgen's files (cmake/Games.cmake).
+        print(f"hostgen: {args.jobs} workers ({resources.memory_mb()} MB free, {resources.cpu_count()} threads)",
+              file=sys.stderr)
     args.jobs = pool_size(args.jobs)
     return args
 

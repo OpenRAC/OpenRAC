@@ -6,9 +6,14 @@
 """
 from __future__ import annotations
 
+import contextlib
+import io
+import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import stub_calls
 
@@ -75,6 +80,28 @@ class StubCalls(unittest.TestCase):
             allow.write_text("f\tg\n")
             with self.assertRaises(SystemExit):
                 stub_calls.read_allow(allow)
+
+    def run_main(self, gen: Path, allow: Path) -> tuple[int, str]:
+        out = io.StringIO()
+        argv = ["stub_calls.py", "--gen", str(gen), "--allow", str(allow)]
+        with mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(out):
+            status = stub_calls.main()
+        return status, out.getvalue()
+
+    def test_row_for_a_function_from_the_disc(self):
+        # With the disc, func_00100000 is translated from its assembly; without it, a stub.
+        with tempfile.TemporaryDirectory() as tmp:
+            gen = self.gen(Path(tmp))
+            (gen / "report.json").write_text(json.dumps({"from_assembly": {"func_00100000": "<disc>"}}))
+            allow = Path(tmp) / "allow.tsv"
+            allow.write_text("func_V1_L05_0037D6E8\tfunc_L15_00435780\tx\ngame_PH_G1\tfunc_L15_00435800\tx\n"
+                             "func_00100000\tfunc_L15_00435780\tx\n")
+            self.assertEqual(self.run_main(gen, allow)[0], 0)
+            # A row whose call is gone in both builds is stale.
+            allow.write_text(allow.read_text() + "func_00100000\tfunc_L15_00435800\tx\n")
+            status, text = self.run_main(gen, allow)
+            self.assertEqual(status, 1)
+            self.assertIn("func_00100000 from func_L15_00435800 is no longer called", text)
 
 
 if __name__ == "__main__":
