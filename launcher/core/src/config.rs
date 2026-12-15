@@ -29,6 +29,9 @@ pub struct Config {
     /// Where games are set up from the player's discs (OpenGOAL's install
     /// directory); unset: the launcher's per-user data folder.
     pub install_dir: Option<PathBuf>,
+    /// The place the player last put a game in (places.rs): offered first next time. Unset: the
+    /// install folder.
+    pub install_place: Option<PathBuf>,
     /// The player's folder of PlayStation 2 disc images, looked through for the games OpenRAC
     /// knows (discs.rs): with it nobody picks an image by hand.
     #[serde(default)]
@@ -161,6 +164,7 @@ impl Default for Config {
             python: None,
             docker: None,
             install_dir: None,
+            install_place: None,
             discs_dir: None,
             save_dir: None,
             developer: false,

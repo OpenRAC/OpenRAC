@@ -25,6 +25,7 @@ import {
 import { choiceFor, pickVersion } from "./discChoice";
 import { onIOS } from "./ios";
 import { beforePlay } from "./modAutoUpdate.svelte";
+import { askPlace } from "./places.svelte";
 import { phaseLabel } from "./progress";
 import type { Job } from "./queue";
 import { PLAY_ACTIONS } from "./reports";
@@ -102,8 +103,13 @@ const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
  * then the levels), stopping when it is ready to play. IMAGE: from the games folder; without one
  * the player picks the image.
  */
-export async function setUp(game: string, title: string, image?: string): Promise<boolean> {
-  if (!(await installGame(game, title, image))) return false;
+export async function setUp(
+  game: string,
+  title: string,
+  image?: string,
+  place?: string,
+): Promise<boolean> {
+  if (!(await installGame(game, title, image, place))) return false;
   await refresh();
   const g = app.library?.games.find((x) => x.id === game);
   const v = g ? playerVersion(g) : null;
@@ -119,12 +125,25 @@ export async function setUp(game: string, title: string, image?: string): Promis
  * games the folder holds (0: none found), or null when no folder was chosen.
  */
 export async function chooseGamesFolder(): Promise<number | null> {
+  // Where the games go: asked once, before the picker on Android (the disc is copied there).
+  let place: string | undefined;
+
   if (onAndroid) {
+    const chosen = await guard(
+      askPlace("Install to", "Continue", app.config?.installPlace ?? null),
+    );
+
+    if (!chosen || !app.config) return null;
+    place = chosen;
+    const card = chosen !== app.config.installDir ? chosen : undefined;
+
+    // The SD card's discs are looked through as well once it is the place (lib.rs scan).
+    await saveConfig({ ...app.config, installPlace: card ?? null });
     // Android's picker gives files, not folders: the player picks a disc image, which is copied
     // into the app's own games folder (the Rust side's default there); its games are set up below.
     if (
       !(await copyingDisc((progress) =>
-        guard(pickIso("Select your legitimately obtained disc image", progress)),
+        guard(pickIso("Select your legitimately obtained disc image", progress, card)),
       ))
     )
       return null;
@@ -150,8 +169,12 @@ export async function chooseGamesFolder(): Promise<number | null> {
     const play = version ? action(version, "play") : null;
 
     if (game && !game.install?.extracted && play && play.state !== "planned") {
+      place ??=
+        (await guard(askPlace("Install to", "Continue", app.config.installPlace ?? null))) ??
+        undefined;
+      if (!place) return found.length;
       // The game's disc the player chose, when two are known.
-      await setUp(disc.game, disc.title, foundDisc(disc.game)?.path ?? disc.path);
+      await setUp(disc.game, disc.title, foundDisc(disc.game)?.path ?? disc.path, place);
     }
   }
 
@@ -270,6 +293,22 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
       hint: phaseLabel(installing),
       job: installing,
       status: "Setting up…",
+      tone: "warn",
+    };
+  }
+
+  // The drive or SD card the game was put on is not there: not "set it up again".
+  if (game.install?.place.missing) {
+    const [what, name] = onAndroid ? ["an SD card", "SD card"] : ["a drive", "drive"];
+
+    return {
+      ...base,
+      kind: "blocked",
+      label: onAndroid ? "SD card not found" : "Drive not found",
+      icon: "disc",
+      hint: `${game.title} is on ${what} that is not connected. Put it back, or choose "Forget the missing ${name}" in the menu to set it up again.`,
+      disabled: true,
+      status: onAndroid ? "SD card not found" : "Drive not found",
       tone: "warn",
     };
   }

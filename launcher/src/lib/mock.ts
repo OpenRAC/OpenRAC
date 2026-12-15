@@ -24,6 +24,7 @@ import type { EditorInstall } from "./generated/EditorInstall";
 import type { EditorState } from "./generated/EditorState";
 import type { ExportedSaves } from "./generated/ExportedSaves";
 import type { GameView } from "./generated/GameView";
+import type { InstallPlace } from "./generated/InstallPlace";
 import type { InstallState } from "./generated/InstallState";
 import type { InterfaceRun } from "./generated/InterfaceRun";
 import type { InterfaceRunsView } from "./generated/InterfaceRunsView";
@@ -65,6 +66,8 @@ import type { Scope } from "./generated/Scope";
 import type { Shared } from "./generated/Shared";
 import type { SharePreview } from "./generated/SharePreview";
 import type { Started } from "./generated/Started";
+import type { StoragePart } from "./generated/StoragePart";
+import type { StorageView } from "./generated/StorageView";
 import type { TexturePackView } from "./generated/TexturePackView";
 import type { TitleBarView } from "./generated/TitleBarView";
 import type { UpdateChannel } from "./generated/UpdateChannel";
@@ -390,6 +393,7 @@ let config: Config = {
     "setup",
   ),
   installDir: "/home/you/.local/share/dev.openrac.launcher",
+  installPlace: null,
   saveDir: null,
   // ?discs: a games folder is chosen.
   discsDir: new URLSearchParams(typeof location === "undefined" ? "" : location.search).has("discs")
@@ -559,12 +563,138 @@ const BUILT_DONE = new Set([
   "port-levels-check",
 ]);
 
+/** Where each game was put (put_game, move_game); none: the install folder. ?sdmissing: the
+ *  first game is on an SD card that was taken out. */
+const gamePlaces: Record<string, string | undefined> = {};
+const missingPlace = query.has("sdmissing")
+  ? "/storage/1A2B-3C4D/Android/data/dev.openrac.launcher/files/games"
+  : null;
+
+/** ?places: a second drive (an SD card with ?android), so the "Install to" dialog shows. */
+function mockPlaces(): InstallPlace[] {
+  const install = config.installDir ?? "";
+  const gb = 1 << 30;
+  const places: InstallPlace[] = [
+    {
+      path: install,
+      label: onAndroid ? "Internal storage" : "This computer (default)",
+      free: 21 * gb,
+      removable: false,
+      default: true,
+      fat32: false,
+      problem: null,
+    },
+  ];
+
+  if (query.has("places")) {
+    places.push(
+      onAndroid
+        ? {
+            path: "/storage/1A2B-3C4D/Android/data/dev.openrac.launcher/files/games",
+            label: "SD card",
+            free: 180 * gb,
+            removable: true,
+            default: false,
+            fat32: true,
+            problem: null,
+          }
+        : {
+            path: "/media/you/Games/OpenRAC",
+            label: "Games",
+            free: 640 * gb,
+            removable: true,
+            default: false,
+            fat32: false,
+            problem: null,
+          },
+    );
+
+    // A small FAT32 stick: the dialog's warnings.
+    if (!onAndroid) {
+      places.push({
+        path: "/media/you/STICK/OpenRAC",
+        label: "STICK",
+        free: 3 * gb,
+        removable: true,
+        default: false,
+        fat32: true,
+        problem: null,
+      });
+    }
+  }
+
+  // ?longplace: folders picked before, shown by their path: a deep one, and one that went read only.
+  if (query.has("longplace") && !onAndroid) {
+    const deep =
+      "/home/you/Documents/Very long folder names happen/Ratchet and Clank collection 2002 to 2005/OpenRAC games";
+
+    places.push(
+      {
+        path: deep,
+        label: deep,
+        free: 75 * gb,
+        removable: false,
+        default: false,
+        fat32: false,
+        problem: null,
+      },
+      {
+        path: "/media/you/OLD_BACKUP/Games",
+        label: "/media/you/OLD_BACKUP/Games",
+        free: 2 * gb,
+        removable: false,
+        default: false,
+        fat32: false,
+        problem: "/media/you/OLD_BACKUP/Games is read only: choose another folder",
+      },
+    );
+  }
+
+  return places;
+}
+
+/** A game's space as a set-up rac1 or rac2 takes it (measured sizes, openrac-android-storage). */
+function mockStorage(game: string): StorageView {
+  const mb = 1 << 20;
+  const part = (id: string, label: string, help: string, size: number): StoragePart => ({
+    id,
+    label,
+    help,
+    bytes: Math.round(size * mb),
+  });
+  const parts = installs[game]
+    ? [
+        part("image", "Disc image", "A copy of your disc. The game reads it.", 4310),
+        part("levels", "Game levels", "The levels read from your disc, in the game's format.", 950),
+        part("disc-files", "Disc files", "Files from your disc the game reads directly.", 610),
+        part("textures", "Texture packs", "Texture and model packs.", 820),
+        part("lighting", "Enhanced lighting", "Lighting baked for Enhanced graphics.", 96),
+        part("mods", "Mods", "This game's mods.", 41),
+        part("logs", "Logs and crash reports", "A log each time you play, and crash reports.", 6.4),
+        part("saves", "Saves", "Your memory cards for this game.", 0.25),
+      ].sort((a, b) => b.bytes - a.bytes)
+    : [];
+
+  return {
+    parts,
+    total: parts.reduce((a, p) => a + p.bytes, 0),
+    shared: [
+      part("cache", "Shader cache", "Saved shaders, so games start and run smoothly.", 212),
+      part("mod-data", "Mod files", "Files mods keep for themselves.", 3.1),
+    ],
+    free: 21 * 1024 * mb,
+  };
+}
+
 function installState(game: string): InstallState {
+  const missing = !!missingPlace && game === "rac1";
+
   return {
     dir: `${config.installDir ?? ""}/active/${game}/data`,
-    extracted: installs[game] ?? null,
+    extracted: missing ? null : (installs[game] ?? null),
     decompiled: false,
     compiled: built && !!installs[game],
+    place: { place: missing ? missingPlace : (gamePlaces[game] ?? null), missing },
   };
 }
 
@@ -3556,6 +3686,37 @@ export async function mockCall(
       installs[args.game as string] = undefined;
 
       return delay(null);
+    case "install_places":
+      return delay<InstallPlace[]>(mockPlaces());
+    case "describe_place":
+      return delay<InstallPlace>({
+        path: args.place as string,
+        label: args.place as string,
+        free: 300 * 2 ** 30,
+        removable: false,
+        default: false,
+        fat32: false,
+        problem: null,
+      });
+    case "put_game": {
+      const place = args.place as string;
+
+      gamePlaces[args.game as string] = place === config.installDir ? undefined : place;
+      config = { ...config, installPlace: place === config.installDir ? null : place };
+
+      return delay<Config>(config);
+    }
+    case "move_game": {
+      const place = args.place as string;
+
+      gamePlaces[args.game as string] = place === config.installDir ? undefined : place;
+
+      return delay(null);
+    }
+    case "forget_game_place":
+      return delay(null);
+    case "game_storage":
+      return delay<StorageView>(mockStorage(args.game as string));
     case "sync_progress_from_web":
     case "apply_progress_json":
       return delay<Library>(library());

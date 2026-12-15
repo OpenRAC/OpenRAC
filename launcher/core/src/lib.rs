@@ -16,6 +16,8 @@
 //! - [`editor_install`]: OpenRAC Editor, the level editor, downloaded from its releases.
 //! - [`desktop`]: the Linux desktop's menu entries and icons for the launcher and the games.
 //! - [`install`]: setting a game up from the player's disc, OpenGOAL's way.
+//! - [`places`]: where a game lives: the install folder, another drive or an SD card, and moving it.
+//! - [`storage`]: how much space a game takes, by part.
 //! - [`disc_choice`]: for developers with two discs of a game, which one is played.
 //! - [`controls`]: the player's controls files, global and per game, as the port reads them.
 //! - [`differences`]: what the port does otherwise than the PS2 game, and the fixes a player switches back.
@@ -65,6 +67,8 @@ pub mod index_apply;
 pub mod install;
 pub mod interface_runs;
 pub mod jobs;
+#[cfg(windows)]
+mod junction;
 pub mod key_shortcuts;
 pub mod keyboard_mouse;
 pub mod launcher_log;
@@ -79,6 +83,7 @@ pub mod modset;
 pub mod multiplayer;
 pub mod overrides;
 pub mod pcsx2_card;
+pub mod places;
 pub mod plugins;
 pub mod port_build;
 pub mod profile;
@@ -97,6 +102,7 @@ pub mod saves;
 pub mod shortcut;
 pub mod status;
 pub mod steam;
+pub mod storage;
 pub mod texture_packs;
 pub mod theme;
 pub mod title_bar;

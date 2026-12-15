@@ -57,6 +57,7 @@ import type { IndexImage } from "./generated/IndexImage";
 import type { IndexMod } from "./generated/IndexMod";
 import type { IndexVersion } from "./generated/IndexVersion";
 import type { IndexView } from "./generated/IndexView";
+import type { InstallPlace } from "./generated/InstallPlace";
 import type { InstallPlan } from "./generated/InstallPlan";
 import type { InterfaceRun } from "./generated/InterfaceRun";
 import type { InterfaceRunsView } from "./generated/InterfaceRunsView";
@@ -124,6 +125,8 @@ import type { SharePreview } from "./generated/SharePreview";
 import type { ShortcutRow } from "./generated/ShortcutRow";
 import type { Started } from "./generated/Started";
 import type { SteamState } from "./generated/SteamState";
+import type { StoragePart } from "./generated/StoragePart";
+import type { StorageView } from "./generated/StorageView";
 import type { TextureFolder } from "./generated/TextureFolder";
 import type { TexturePackImportMode } from "./generated/TexturePackImportMode";
 import type { TexturePackPreview } from "./generated/TexturePackPreview";
@@ -166,6 +169,8 @@ export type { TextureFolder, TexturePackImportMode, TexturePackPreview, TextureP
 export type { InterfaceRun, InterfaceRunsView };
 
 export type { ExportedTexturePack, ImportedTexturePack };
+
+export type { InstallPlace, StoragePart, StorageView };
 
 export type { ToolFile, ToolRoot };
 
@@ -463,6 +468,18 @@ export const api = {
   prepareDisc: (image: string) => call<string>("prepare_disc", { image }),
   /** Removes what setting a game up made (not the disc image, not the saves). */
   uninstallGame: (game: string) => call<null>("uninstall_game", { game }),
+  /** Where games can go: the install folder, other drives, SD cards (core places.rs). */
+  installPlaces: () => call<InstallPlace[]>("install_places"),
+  /** A folder the player picked: its free space and whether it is FAT32. */
+  describePlace: (place: string) => call<InstallPlace>("describe_place", { place }),
+  /** Puts a game that is not set up yet in a place, before its set-up. */
+  putGame: (game: string, place: string) => call<Config>("put_game", { game, place }),
+  /** Moves a set-up game to another place (`game-move` events). */
+  moveGame: (game: string, place: string) => call<null>("move_game", { game, place }),
+  /** How much space a game takes, by part, and what every game shares. */
+  gameStorage: (game: string) => call<StorageView>("game_storage", { game }),
+  /** Takes a game off a place that is gone (an SD card taken out). */
+  forgetGamePlace: (game: string) => call<null>("forget_game_place", { game }),
   /** The games OpenRAC knows among the images in the games folder, and a developer's disc choices. */
   scanDiscs: () => call<DiscScan>("scan_discs"),
   /** Developers only: plays this version's disc of its game; the other's set-up is kept aside. */
@@ -1098,6 +1115,7 @@ export async function onDrop(
 export async function pickIso(
   title: string,
   copying?: (progress: DiscCopy) => void,
+  place?: string,
 ): Promise<string | null> {
   if (!inTauri) return "/home/you/Discs/game.iso";
 
@@ -1106,7 +1124,8 @@ export async function pickIso(
     const off = copying ? await onDiscCopy(copying) : null;
 
     try {
-      return await call<string | null>("pick_disc");
+      // An SD card's place: the copy goes onto the card (android.rs pick_disc).
+      return await call<string | null>("pick_disc", { place: place ?? null });
     } finally {
       off?.();
     }
@@ -1127,6 +1146,22 @@ export async function onModsetLink(handler: () => void): Promise<UnlistenFn> {
   if (!inTauri) return () => undefined;
 
   return listen("modset-link", handler);
+}
+
+/** How far moving a game to another place is (`game-move`). */
+export interface GameMove {
+  game: string;
+  copied: number;
+  total: number;
+}
+
+/** `game-move` events: a game's files copied to another drive or an SD card. */
+export async function onGameMove(handler: (progress: GameMove) => void): Promise<UnlistenFn> {
+  if (!inTauri) return () => undefined;
+
+  return listen<GameMove>("game-move", (e) => {
+    handler(e.payload);
+  });
 }
 
 /** `disc-copy` events: a picked image's copy (Android) or a .chd's unpacking. */

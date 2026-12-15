@@ -23,5 +23,20 @@ zip = { version = "9.4.1", default-features = false, features = [
 ] }
 tempfile = "3.27.0"
 
+# Free space on a drive (places.rs): statvfs. Already built for the app through Tauri.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.190"
+
+# Free space, the drive list and junctions (places.rs, junction.rs). Already built for the app
+# through Tauri.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Ioctl",
+] }
+
 [dev-dependencies]
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }

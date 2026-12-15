@@ -37,6 +37,11 @@ incrementalBuilds: boolean,
  */
 installDir: string | null, 
 /**
+ * The place the player last put a game in (places.rs): offered first next time. Unset: the
+ * install folder.
+ */
+installPlace: string | null, 
+/**
  * The player's folder of PlayStation 2 disc images, looked through for the games OpenRAC
  * knows (discs.rs): with it nobody picks an image by hand.
  */

@@ -79,7 +79,7 @@ function gameOf(v: VersionView): GameView {
   return {
     id: "rac1",
     versions: [v],
-    install: { compiled: false, extracted },
+    install: { compiled: false, extracted, place: { place: null, missing: false } },
   } as unknown as GameView;
 }
 

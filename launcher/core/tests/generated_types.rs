@@ -19,9 +19,9 @@ use std::path::{Path, PathBuf};
 use openrac_launcher_core::{
     actions, config, controls, deeplink, detect, differences, disc_choice, discs, editor_install, editor_state,
     enhanced, files, index, index_apply, interface_runs, jobs, key_shortcuts, library, maps, mod_error, mod_save_data,
-    mod_tools, mod_updates, modset, overrides, pcsx2_card, plugins, profile, remote, reports, reset, resolver,
-    save_edit, save_edit_rac2, save_edit_rac2_extra, save_edit_rac3, save_transfer, saves, steam, texture_packs,
-    title_bar, update,
+    mod_tools, mod_updates, modset, overrides, pcsx2_card, places, plugins, profile, remote, reports, reset, resolver,
+    save_edit, save_edit_rac2, save_edit_rac2_extra, save_edit_rac3, save_transfer, saves, steam, storage,
+    texture_packs, title_bar, update,
 };
 use ts_rs::{Config, TS};
 
@@ -48,6 +48,9 @@ fn export_all(cfg: &Config) {
         discs::FoundDisc,
         enhanced::EnhancedView,
         files::Place,
+        places::InstallPlace,
+        places::GamePlace,
+        storage::StorageView,
         key_shortcuts::Row,
         index::IndexView,
         index::Details,

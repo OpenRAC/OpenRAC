@@ -25,11 +25,13 @@ use openrac_launcher_core::library::{self, Library};
 use openrac_launcher_core::mod_error::{ModError, ModErrorKind};
 use openrac_launcher_core::modset;
 use openrac_launcher_core::overrides::{self, PackView};
+use openrac_launcher_core::places;
 use openrac_launcher_core::plugins::{self, Installed, PluginView};
 use openrac_launcher_core::profile;
 use openrac_launcher_core::remote;
 use openrac_launcher_core::reports::{self, ReportEntry};
 use openrac_launcher_core::reset;
+use openrac_launcher_core::storage;
 use openrac_launcher_core::{deeplink, index, index_apply, resolver};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -1313,6 +1315,7 @@ fn open_url(app: AppHandle, url: String) -> Result<(), String> {
 fn install_game(app: AppHandle, state: State<'_, AppState>, game: String, image: PathBuf) -> Result<Started, String> {
     let config = state.config.lock().unwrap().clone();
     let install_dir = config.install_dir.clone().ok_or("no install folder (Settings)")?;
+    let image = image_into_place(&install_dir, &game, image)?;
     let plan = install::plan_extract(&config, &install_dir, &game, &image)?;
     // The other region's disc set up before is kept aside, not replaced, and the image is
     // remembered as its version's, for the region chip (disc_choice.rs).
@@ -1366,6 +1369,16 @@ struct DiscScan {
 fn scan(config: &Config) -> Result<(openrac_launcher_core::catalog::Catalog, Vec<FoundDisc>), String> {
     let catalog = openrac_launcher_core::catalog::load(config.root()?)?;
     let mut found = config.discs_dir.as_deref().map(|dir| discs::scan(dir, &catalog)).unwrap_or_default();
+    // Android copies a disc for a game going to an SD card onto the card (android.rs pick_disc).
+    if Platform::current() == Platform::Android {
+        if let Some(card) = config.install_place.as_deref().filter(|p| Some(*p) != config.install_dir.as_deref()) {
+            for disc in discs::scan(&card.join("discs"), &catalog) {
+                if !found.iter().any(|f| f.version == disc.version) {
+                    found.push(disc);
+                }
+            }
+        }
+    }
     // A developer's checkout keeps its discs in `baserom/` (and each game's `games/<game>/baserom/`):
     // those count too, after the games folder's, so the disc switch sees them without one.
     if config.developer {
@@ -1421,6 +1434,144 @@ async fn choose_disc(state: State<'_, AppState>, version: String) -> Result<Conf
     .map_err(|e| e.to_string())??;
     *state.config.lock().unwrap() = config.clone();
     Ok(config)
+}
+
+/// An SD card takes no links, so the disc copied onto it for `game` (android.rs pick_disc, in
+/// `<place>/discs`) moves into the set-up's folder, where the extractor keeps it as the game's
+/// image instead of copying it (tools/extractor.py, an image inside the set-up). Any other image is
+/// left where it is.
+fn image_into_place(install: &Path, game: &str, image: PathBuf) -> Result<PathBuf, String> {
+    let Some(place) = places::of(install, game).place else { return Ok(image) };
+    if Platform::current() != Platform::Android || image.parent() != Some(place.join("discs").as_path()) {
+        return Ok(image);
+    }
+    let iso_data = install::data_dir(&places::game_dir(&place, game), game).join("iso_data").join(game);
+    std::fs::create_dir_all(&iso_data).map_err(|e| format!("cannot create {}: {e}", iso_data.display()))?;
+    let dest = iso_data.join(image.file_name().ok_or("the image has no name")?);
+    // An image left there by a set-up that stopped (another disc, a wrong one) goes first: only
+    // the set-up's own disc.iso stays.
+    for entry in std::fs::read_dir(&iso_data).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("iso")) && entry.file_name() != "disc.iso" {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+    std::fs::rename(&image, &dest).map_err(|e| format!("cannot move {} into place: {e}", image.display()))?;
+    Ok(dest)
+}
+
+/// The places games can go: the install folder, other drives, SD cards (core places.rs).
+#[tauri::command]
+async fn install_places(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<places::InstallPlace>, String> {
+    let config = state.config.lock().unwrap().clone();
+    let install = config.install_dir.clone().ok_or("no install folder (Settings)")?;
+    if Platform::current() == Platform::Android {
+        let cards = android::sd_cards(&app).await;
+        return Ok(places::android_places(&install, &cards));
+    }
+    // The folder picked last time and those holding a game now are offered again by their path.
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut chosen: Vec<PathBuf> = config.install_place.into_iter().filter(|p| p.is_dir()).collect();
+        chosen.extend(places::in_use(&install));
+        places::desktop_places(&install, &chosen)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// A folder the player picked for games: its free space, whether it is FAT32, and why games cannot
+/// go there, if so.
+#[tauri::command]
+fn describe_place(state: State<'_, AppState>, place: PathBuf) -> places::InstallPlace {
+    let install = state.config.lock().unwrap().install_dir.clone().unwrap_or_default();
+    places::describe(&install, &place)
+}
+
+/// Puts `game`, not set up yet, in `place` before its set-up (core places.rs put), and remembers the
+/// place for next time.
+#[tauri::command]
+fn put_game(state: State<'_, AppState>, game: String, place: PathBuf) -> Result<Config, String> {
+    let mut config = state.config.lock().unwrap();
+    let install = config.install_dir.clone().ok_or("no install folder (Settings)")?;
+    places::put(&install, &game, &place)?;
+    config.install_place = (place != install).then_some(place);
+    if let Some(file) = state.config_file.as_deref() {
+        config::save(file, &config)?;
+    }
+    Ok(config.clone())
+}
+
+/// How far moving a game got (the `game-move` event).
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GameMove {
+    game: String,
+    copied: u64,
+    total: u64,
+}
+
+/// Moves a set-up game to `place` (core places.rs move_game), with `game-move` events as it copies.
+#[tauri::command]
+async fn move_game(app: AppHandle, state: State<'_, AppState>, game: String, place: PathBuf) -> Result<(), String> {
+    // The game's files must not change under a running game or step (a build, levels, the game).
+    if !state.jobs.running().is_empty() || android::game_status(app.clone()).await.is_ok_and(|s| s.running) {
+        return Err("close the game and wait for running steps to end, then move it".into());
+    }
+    let config = state.config.lock().unwrap().clone();
+    let install = config.install_dir.clone().ok_or("no install folder (Settings)")?;
+    let discs = config.discs_dir.clone().filter(|_| Platform::current() == Platform::Android);
+    launcher_log::line(&format!("moving {game} to {}", place.display()));
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut last = 0;
+        places::move_game(&install, &game, &place, discs.as_deref(), |copied, total| {
+            // An event per 32 MB is plenty for a bar.
+            if copied - last >= 32 << 20 || copied == total {
+                last = copied;
+                let _ = app.emit("game-move", GameMove { game: game.clone(), copied, total });
+            }
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// How much space `game` takes, by part (core storage.rs): its folder, its saves and saved
+/// textures, and apart, what every game shares (the shader cache, the mods' own files).
+#[tauri::command]
+async fn game_storage(state: State<'_, AppState>, game: String) -> Result<storage::StorageView, String> {
+    use openrac_launcher_core::{saves, texture_packs};
+    let config = state.config.lock().unwrap().clone();
+    let install = config.install_dir.clone().ok_or("no install folder (Settings)")?;
+    let catalog = openrac_launcher_core::catalog::load(config.root()?)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let versions: Vec<_> = catalog.games.iter().filter(|g| g.id == game).flat_map(|g| g.versions.iter()).collect();
+        let home = saves::data_home();
+        let card_dirs = versions.iter().map(|v| saves::card_dir_in(config.save_dir.as_deref(), &v.serial)).collect();
+        let dump_dirs = versions
+            .iter()
+            .filter_map(|v| texture_packs::id(&v.game, &v.name).ok())
+            .map(|id: String| texture_packs::dump_dir(&home, &id))
+            .collect();
+        let user_home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+        let xdg = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from);
+        let data = install::data_dir(&install, &game);
+        Ok(storage::of(&storage::Inputs {
+            data: &data,
+            card_dirs,
+            dump_dirs,
+            cache: user_home.map(|h| storage::cache_folder(&h, xdg.as_deref())),
+            mod_data: Some(home.join("mod-data")),
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Takes a game whose place is gone (an SD card taken out) off its place: it can be set up again.
+#[tauri::command]
+fn forget_game_place(state: State<'_, AppState>, game: String) -> Result<(), String> {
+    let install = state.config.lock().unwrap().install_dir.clone().ok_or("no install folder (Settings)")?;
+    places::forget(&install, &game)
 }
 
 /// Removes what setting `game` up made (OpenGOAL's uninstall); the player's
@@ -3514,6 +3665,12 @@ pub fn run() {
             install_game,
             prepare_disc,
             uninstall_game,
+            install_places,
+            describe_place,
+            put_game,
+            move_game,
+            forget_game_place,
+            game_storage,
             scan_discs,
             choose_disc,
             sync_progress_from_web,
@@ -3752,6 +3909,10 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // Settings, "Save folder": where the save manager reads the cards, as Play gives the game.
     openrac_launcher_core::saves::set_card_root(config.save_dir.clone());
     settle_install_dir(app, &mut config, config_file.as_deref());
+    // A game move the launcher did not finish (closed, crashed) is put back first.
+    if let Some(install) = config.install_dir.as_deref() {
+        places::recover(install);
+    }
     // The first start (or a settings file from before it): a made-up multiplayer name, kept.
     if openrac_launcher_core::multiplayer::settle(&mut config) {
         if let Some(file) = config_file.as_deref() {

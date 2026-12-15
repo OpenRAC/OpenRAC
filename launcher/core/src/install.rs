@@ -48,6 +48,8 @@ pub struct InstallState {
     pub decompiled: bool,
     /// The port was built.
     pub compiled: bool,
+    /// Where the game is when not in the install folder (places.rs), and whether that is reachable.
+    pub place: crate::places::GamePlace,
 }
 
 /// `<install dir>/active/<game>/data`, OpenGOAL's project path for one game.
@@ -107,7 +109,8 @@ pub fn state(install: &Path, game: &str) -> InstallState {
     // which the step "disc-files" (actions.json) writes from the image it kept.
     let extracted = build_info(&iso_data).filter(|_| iso_data.join("disc.iso").is_file());
     let filled = |sub: &str| std::fs::read_dir(dir.join(sub).join(game)).is_ok_and(|mut d| d.next().is_some());
-    InstallState { decompiled: filled("decompiler_out"), compiled: filled("out"), extracted, dir }
+    let place = crate::places::of(install, game);
+    InstallState { decompiled: filled("decompiler_out"), compiled: filled("out"), extracted, dir, place }
 }
 
 /// The disc image the extractor kept for version `version` (`rac1/pal`), if this game was set up

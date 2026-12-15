@@ -290,7 +290,7 @@
           </section>
         {/if}
         {#if setUp}
-          <!-- Saves, Backups and Logs as three tiles, the picked one open under them. -->
+          <!-- Saves, Backups, Logs and Storage as four tiles, the picked one open under them. -->
           <div class="below" in:fly|global={arrive(90)}>
             <GameTiles version={v} program={choice ? programOf(v.key) : null} bind:tab={tile} />
           </div>

@@ -4,7 +4,16 @@
 import type { MenuItem } from "$components/Menu.svelte";
 
 import { api, ask, type GameView, onAndroid, type VersionView } from "./api";
-import { app, gameWindow, openVersion, run, saveConfig, uninstallGame } from "./app.svelte";
+import {
+  app,
+  forgetPlace,
+  gameWindow,
+  moveGame,
+  openVersion,
+  run,
+  saveConfig,
+  uninstallGame,
+} from "./app.svelte";
 import { shortName } from "./labels";
 import { isBuilt, type PlayerState, rebuild, rebuildSteps } from "./player.svelte";
 
@@ -64,6 +73,25 @@ export function gameMenu(
   // The game's folders are in Settings, Files. Android: the activity log is the rail's running job.
   if (!onAndroid) {
     items.push({ label: "Activity log", icon: "terminal", run: () => (app.page = "tasks") });
+  }
+
+  // Another drive or the SD card; not while the game or a step runs in its folder.
+  const busy = !!next?.job || next?.kind === "return" || next?.kind === "playing";
+
+  if (setUp && !busy) {
+    items.push({
+      label: onAndroid ? "Move to SD card or phone" : "Move to another drive",
+      icon: "folder",
+      run: () => void moveGame(v.game, game.title),
+    });
+  }
+
+  if (game.install?.place.missing) {
+    items.push({
+      label: `Forget the missing ${onAndroid ? "SD card" : "drive"}`,
+      icon: "x",
+      run: () => void forgetPlace(v.game),
+    });
   }
 
   if (setUp)

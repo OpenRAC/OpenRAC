@@ -18,6 +18,7 @@ import {
   type Library,
   onAndroid,
   onDiscCopy,
+  onGameMove,
   onJobEvents,
   pickFolder,
   pickIso,
@@ -31,9 +32,10 @@ import {
   watchFirstDraw,
 } from "./api";
 import { type BakeFailure, bakeFailure } from "./bakeFailure";
-import { shortName, withShownTitles } from "./labels";
+import { shortName, shortTitle, withShownTitles } from "./labels";
 import { stopSlides } from "./motion";
 import { hidePaths } from "./paths";
+import { askPlace } from "./places.svelte";
 import { backgroundStatus } from "./progress";
 import { type Job, Queue } from "./queue";
 import { lastLines, PLAY_ACTIONS, type StopNotice, unseenRecent } from "./reports";
@@ -1175,21 +1177,69 @@ async function chainSteps(
  * player picks the image, the extractor copies its files out and checks them
  * against the build OpenRAC knows. Resolves to whether it worked.
  */
-export async function installGame(game: string, title: string, found?: string): Promise<boolean> {
+export async function installGame(
+  game: string,
+  title: string,
+  found?: string,
+  place?: string,
+): Promise<boolean> {
   const scope: Scope = { kind: "repository" };
 
   // A second click while the disc is being picked, copied or set up does nothing.
   if (alreadyAsked(scope, `install:${game}`)) return false;
 
-  return asked(requestKey(scope, `install:${game}`), () => installFromDisc(game, title, found));
+  return asked(requestKey(scope, `install:${game}`), () =>
+    installFromDisc(game, title, found, place),
+  );
 }
 
-async function installFromDisc(game: string, title: string, found?: string): Promise<boolean> {
-  // An image the games folder holds needs no picking.
+/**
+ * Where a set-up of GAME goes: PLACE when already chosen, else the player is asked ("Install to",
+ * places.svelte.ts). A game already set up, or put somewhere, stays where it is. The game is put
+ * there before its set-up. Resolves to the place, or null when the player cancelled.
+ */
+async function placeFor(game: string, title: string, place?: string): Promise<string | null> {
+  const install = app.library?.games.find((g) => g.id === game)?.install;
+  const kept = install?.extracted ? (install.place.place ?? app.config?.installDir) : null;
+
+  if (kept) return kept;
+  const chosen =
+    place ??
+    (await guard(
+      askPlace(
+        `Install ${shortTitle(title)} to`,
+        "Install",
+        app.config?.installPlace ?? null,
+        undefined,
+        game,
+      ),
+    ));
+
+  if (!chosen) return null;
+  const saved = await guard(api.putGame(game, chosen));
+
+  if (!saved) return null;
+  app.config = saved;
+
+  return chosen;
+}
+
+async function installFromDisc(
+  game: string,
+  title: string,
+  found?: string,
+  given?: string,
+): Promise<boolean> {
+  const place = await placeFor(game, title, given);
+
+  if (!place) return false;
+  // An image the games folder holds needs no picking. Android copies a picked one onto the SD card
+  // when the game goes there.
+  const card = place !== app.config?.installDir ? place : undefined;
   const picked =
     found ??
     (await copyingDisc((progress) =>
-      guard(pickIso(`Select your legitimately obtained disc image of ${title}`, progress)),
+      guard(pickIso(`Select your legitimately obtained disc image of ${title}`, progress, card)),
     ));
 
   if (!picked) return false;
@@ -1297,6 +1347,39 @@ export async function chooseGpuDriver(game: string, driver: string | null) {
 
 export async function uninstallGame(game: string) {
   await guard(api.uninstallGame(game));
+  await refresh();
+}
+
+/** Moves a set-up game to another drive or SD card, after the player picks one; the progress shows
+ *  in toasts at each quarter. */
+export async function moveGame(game: string, title: string) {
+  const install = app.library?.games.find((g) => g.id === game)?.install;
+  const now = install?.place.place ?? app.config?.installDir ?? undefined;
+  const to = await guard(askPlace(`Move ${shortTitle(title)} to`, "Move", null, now, game));
+
+  if (!to) return;
+  let shown = -1;
+  const off = await onGameMove(({ copied, total }) => {
+    const quarter = total > 0 ? Math.floor((copied / total) * 4) : 0;
+
+    if (quarter === shown || quarter >= 4) return;
+    shown = quarter;
+    toast(`Moving ${title}: ${quarter * 25}%`);
+  });
+
+  toast(`Moving ${title}…`);
+
+  try {
+    if ((await guard(api.moveGame(game, to))) !== undefined) toast(`${title} moved.`);
+  } finally {
+    off();
+    await refresh();
+  }
+}
+
+/** Takes a game off a drive or SD card that is gone, so it can be set up again elsewhere. */
+export async function forgetPlace(game: string) {
+  await guard(api.forgetGamePlace(game));
   await refresh();
 }
 

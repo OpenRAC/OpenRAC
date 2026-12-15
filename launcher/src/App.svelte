@@ -5,6 +5,7 @@
   import DeepLinkInstall from "$components/DeepLinkInstall.svelte";
   import GameRunning from "$components/GameRunning.svelte";
   import Header from "$components/Header.svelte";
+  import InstallPlaceDialog from "$components/InstallPlaceDialog.svelte";
   import LaunchScreen from "$components/LaunchScreen.svelte";
   import ModSetReview from "$components/ModSetReview.svelte";
   import ModUpdateModal from "$components/ModUpdateModal.svelte";
@@ -283,6 +284,7 @@
 <ModUpdateModal />
 <ModSetReview />
 <DeepLinkInstall />
+<InstallPlaceDialog />
 
 <style>
   .bare-bar {

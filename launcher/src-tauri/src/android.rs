@@ -115,9 +115,11 @@ pub fn games_dir() -> Option<PathBuf> {
 /// The player picks their disc image with the system's picker; it is copied into the app's own
 /// storage (the extractor links it into place, and Android gives no path to the original), with
 /// `disc-copy` events as it goes; a CHD is unpacked into a plain image instead (core/src/chd.rs).
+/// `place`: an SD card's place the game goes to (core places.rs); the copy goes to its `discs`
+/// folder, so the card holds the whole game and the app's storage none of it.
 /// The copy's path, or None when the player cancelled.
 #[tauri::command]
-pub async fn pick_disc<R: Runtime>(app: AppHandle<R>) -> Result<Option<PathBuf>, String> {
+pub async fn pick_disc<R: Runtime>(app: AppHandle<R>, place: Option<PathBuf>) -> Result<Option<PathBuf>, String> {
     #[cfg(target_os = "android")]
     {
         #[derive(Deserialize)]
@@ -127,11 +129,16 @@ pub async fn pick_disc<R: Runtime>(app: AppHandle<R>) -> Result<Option<PathBuf>,
             size: Option<i64>,
             free: Option<i64>,
         }
-        let picked: Picked = kotlin(&app, "pickDisc", ()).await?;
+        let card = place.filter(|p| Some(p.as_path()) != games_dir().as_deref()).map(|p| p.join("discs"));
+        let ask = serde_json::json!({ "path": card });
+        let picked: Picked = kotlin(&app, "pickDisc", ask).await?;
         let (Some(fd), Some(name)) = (picked.fd, picked.name) else { return Ok(None) };
         // The descriptor Kotlin detached is this process's to close: File owns it from here.
         let file = unsafe { <std::fs::File as std::os::fd::FromRawFd>::from_raw_fd(fd) };
-        let dir = discs_dir().ok_or("OPENRAC_DISCS_DIR is not set")?;
+        let dir = match card {
+            Some(dir) => dir,
+            None => discs_dir().ok_or("OPENRAC_DISCS_DIR is not set")?,
+        };
         let name = disc_file_name(&name);
         // A CHD by its name or, when the picker dropped the extension, by its first bytes.
         let packed = chd::is_chd(std::path::Path::new(&name)) || chd::starts_as_chd(&file);
@@ -159,8 +166,25 @@ pub async fn pick_disc<R: Runtime>(app: AppHandle<R>) -> Result<Option<PathBuf>,
     }
     #[cfg(not(target_os = "android"))]
     {
-        let _ = app;
+        let _ = (app, place);
         Err(ANDROID_ONLY.into())
+    }
+}
+
+/// The app's own folder on each SD card that is in now (OpenracPlugin.kt sdCards); none elsewhere.
+pub async fn sd_cards<R: Runtime>(app: &AppHandle<R>) -> Vec<PathBuf> {
+    #[cfg(target_os = "android")]
+    {
+        #[derive(Deserialize)]
+        struct Cards {
+            dirs: Vec<PathBuf>,
+        }
+        kotlin::<R, Cards>(app, "sdCards", ()).await.map(|c| c.dirs).unwrap_or_default()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Vec::new()
     }
 }
 

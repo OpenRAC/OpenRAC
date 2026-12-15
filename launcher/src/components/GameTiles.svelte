@@ -1,14 +1,15 @@
 <script module lang="ts">
-  export type Tile = "saves" | "backups" | "logs";
+  export type Tile = "saves" | "backups" | "logs" | "storage";
 </script>
 
 <script lang="ts">
-  // The desktop's game page under the band: three tiles in a row (Saves, Backups, Logs), each with
+  // The desktop's game page under the band: four tiles in a row (Saves, Backups, Logs, Storage), each with
   // a number and one line, and the picked one open under them, the page's full width.
   import Icon from "$components/Icon.svelte";
   import ReportsBlock from "$components/ReportsBlock.svelte";
   import SaveManagerBlock from "$components/SaveManagerBlock.svelte";
-  import type { GameSaveStatus, VersionView } from "$lib/api";
+  import StorageBlock, { sizeText } from "$components/StorageBlock.svelte";
+  import type { GameSaveStatus, StorageView, VersionView } from "$lib/api";
   import { app } from "$lib/app.svelte";
   import { when } from "$lib/reports";
   import { backupLabel, newestSave, savedSeconds } from "$lib/saves";
@@ -21,6 +22,7 @@
 
   let status = $state<GameSaveStatus | null>(null);
   let logs = $state({ read: false, logs: 0, crashed: false });
+  let space = $state<StorageView | null>(null);
 
   const latest = $derived(status ? newestSave(status.slots) : null);
   const usedCount = $derived(status?.slots.filter((s) => s.exists && !s.isEmpty).length ?? 0);
@@ -58,16 +60,33 @@
         ? { value: "Crashed", line: "See what to send us" }
         : { value: logs.logs ? String(logs.logs) : "None yet", line: detailed };
 
+    const biggest = space?.parts[0];
+    const storage = !space
+      ? { value: "…", line: "Measuring" }
+      : biggest && space.total > 0
+        ? {
+            value: sizeText(space.total),
+            line: `${biggest.label} ${Math.round((biggest.bytes / space.total) * 100)}%`,
+          }
+        : { value: "0", line: "Nothing installed yet" };
+
     return [
       { id: "saves" as const, name: "Saves", icon: "save" as const, ...saves, alert: false },
       { id: "backups" as const, name: "Backups", icon: "copy" as const, ...backups, alert: false },
       { id: "logs" as const, name: "Logs", icon: "book" as const, ...reports, alert: logs.crashed },
+      {
+        id: "storage" as const,
+        name: "Storage",
+        icon: "folder" as const,
+        ...storage,
+        alert: false,
+      },
     ];
   });
 
   /** Left and right move between the tiles, as in any row of tabs. */
   function keys(e: KeyboardEvent) {
-    const order: Tile[] = ["saves", "backups", "logs"];
+    const order: Tile[] = ["saves", "backups", "logs", "storage"];
     const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
 
     if (!step) return;
@@ -80,7 +99,7 @@
 <div
   class="tiles"
   role="tablist"
-  aria-label="Saves, backups and logs"
+  aria-label="Saves, backups, logs and storage"
   tabindex="-1"
   onkeydown={keys}
 >
@@ -104,10 +123,10 @@
 
 <!-- One card read for both views: Saves and Backups are two looks at the same block. -->
 <div
-  id={tab === "logs" ? undefined : `tile-panel-${tab}`}
+  id={tab === "logs" || tab === "storage" ? undefined : `tile-panel-${tab}`}
   role="tabpanel"
   aria-labelledby={`tile-${tab}`}
-  hidden={tab === "logs"}
+  hidden={tab === "logs" || tab === "storage"}
 >
   <SaveManagerBlock
     {version}
@@ -118,11 +137,19 @@
 <div id="tile-panel-logs" role="tabpanel" aria-labelledby="tile-logs" hidden={tab !== "logs"}>
   <ReportsBlock game={version.game} {program} title="Logs" onsummary={(s) => (logs = s)} />
 </div>
+<div
+  id="tile-panel-storage"
+  role="tabpanel"
+  aria-labelledby="tile-storage"
+  hidden={tab !== "storage"}
+>
+  <StorageBlock {version} onsummary={(s) => (space = s)} />
+</div>
 
 <style>
   .tiles {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 12px;
     outline: none;
   }

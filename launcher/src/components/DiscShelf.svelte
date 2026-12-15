@@ -662,6 +662,9 @@
               </p>
             {/if}
             {#if crashed}<p class="note err">It crashed last time: a report is on its page.</p>{/if}
+            {#if game.install?.place.missing}<p class="note warn">
+                {next.status}. Put it back in.
+              </p>{/if}
             {#if warning}<p class="note warn" title={warning}>Early and unstable</p>{/if}
             {#if last?.mods?.length}<p class="note">
                 Saved with {last.mods.length} mod{last.mods.length === 1 ? "" : "s"}
