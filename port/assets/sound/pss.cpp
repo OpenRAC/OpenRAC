@@ -308,6 +308,7 @@ std::vector<s16> PssAudio::decode() const {
     const std::size_t per_block = interleave / kAdpcmFrameBytes * kAdpcmFrameSamples;
     std::vector<s16> out(samples() * 2);
     std::array<AdpcmHistory, 2> history{};
+    std::array<bool, 2> ended{};
 
     // Decode block by block, as the channels are interleaved in blocks.
     for (std::size_t b = 0; b < blocks(); ++b) {
@@ -315,12 +316,17 @@ std::vector<s16> PssAudio::decode() const {
         for (std::size_t c = 0; c < channels; ++c) {
             const u8* block = body.data() + (b * channels + c) * interleave;
 
-            // Decode the frames of this channel's run in order.
-            for (std::size_t f = 0; f < interleave / kAdpcmFrameBytes; ++f) {
-                const auto pcm = decode_adpcm_frame(block + f * kAdpcmFrameBytes, history[c]);
+            // Decode the frames of this channel's run in order, up to its end frame.
+            for (std::size_t f = 0; f < interleave / kAdpcmFrameBytes && !ended[c]; ++f) {
+                const u8* frame = block + f * kAdpcmFrameBytes;
+                const auto pcm = decode_adpcm_frame(frame, history[c]);
                 const std::size_t at = b * per_block + f * kAdpcmFrameSamples;
 
                 write_frame(out, pcm, at, c, channels == 1);
+
+                // The sound processor stops a voice after a frame with the end flag and no repeat,
+                // so the padding frames after it stay silent (documented).
+                ended[c] = (frame[1] & (kAdpcmFlagEnd | kAdpcmFlagRepeat)) == kAdpcmFlagEnd;
             }
         }
     }

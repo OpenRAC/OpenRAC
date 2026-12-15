@@ -166,6 +166,7 @@ struct MovieRun {
     int start_skips;                // Non-zero when Start skips the movie.
     int rate;                       // The game's ticks a second.
     std::size_t per_blank;          // The sound frames of one blank.
+    double audio_end;               // Seconds of the movie's sound; 0 for a silent movie.
 
     // The game's drawer of the picture, or null when the window shows it.
     void (*overlay)(const std::uint8_t* rgba, int width, int height);
@@ -173,6 +174,7 @@ struct MovieRun {
     std::vector<std::int16_t> samples;               // One blank's sound, two channels a frame.
     std::vector<std::uint8_t> rgba;                  // The picture shown, as RGBA.
     std::shared_ptr<const media::VideoFrame> shown;  // The picture shown; null before the first.
+    double heard = 0.0;                              // Seconds of the movie's sound heard so far.
     std::uint16_t previous = 0xFFFF;  // no button held; the pad's bits are 0 when pressed
 };
 
@@ -196,9 +198,8 @@ void hear_and_pick(MovieRun& run, std::uint64_t blank) {
     const std::uint64_t held =
         run.output != nullptr ? static_cast<std::uint64_t>(run.output->queued_frames()) : 0;
 
-    const double heard =
-        static_cast<double>(handed > held ? handed - held : 0) / platform::kAudioRate;
-    auto frame = run.player.frame_at(heard);
+    run.heard = static_cast<double>(handed > held ? handed - held : 0) / platform::kAudioRate;
+    auto frame = run.player.frame_at(run.heard);
 
     // No new picture yet keeps the last one up.
     if (frame) {
@@ -263,15 +264,22 @@ bool start_skipped(MovieRun& run, std::uint64_t blank) {
     return false;
 }
 
-// Plays the movie a blank at a time until the video ends or Start skips it. Returns 1 when
-// skipped, 0 when played to the end.
+// Whether the movie is over: its last picture shown and its sound heard to the end. The sound can
+// run past the last picture by up to two seconds, and the last picture stays up meanwhile
+// (measured: rac2 NTSC movies).
+bool movie_over(const MovieRun& run) {
+    return run.player.video_finished() && run.heard >= run.audio_end;
+}
+
+// Plays the movie a blank at a time until it is over or Start skips it. Returns 1 when skipped, 0
+// when played to the end.
 int run_blanks(MovieRun& run) {
-    // One pass a vertical blank; it ends when the video ends or Start skips it.
+    // One pass a vertical blank; it ends when the movie is over or Start skips it.
     for (std::uint64_t blank = 0;; ++blank) {
         hear_and_pick(run, blank);
 
-        // The last picture has been shown: the fade below follows.
-        if (run.player.video_finished()) {
+        // The movie is over: the fade below follows.
+        if (movie_over(run)) {
             return 0;
         }
 
@@ -318,7 +326,8 @@ void fade_out(MovieRun& run) {
  * the audio is the clock. Each vertical blank hands the device one blank's worth of the movie's
  * 48 kHz audio, and the picture shown is the one whose time holds the sample being heard (what has
  * been handed over less what the device still holds), so picture and sound cannot drift apart.
- * When the video ends (or is skipped) the last picture stays up for the console's FadeToBlack(4).
+ * When the video ends, the last picture stays up until the sound has played out. Then, or when
+ * skipped, it stays up for the console's FadeToBlack(4).
  */
 int play_movie(
     uint32_t lsn,
@@ -351,6 +360,10 @@ int play_movie(
     const int rate = tick_rate();
     const std::size_t per_blank = static_cast<std::size_t>(platform::kAudioRate / rate);
 
+    // The sound is two channels a frame at the output rate.
+    const double audio_end =
+        static_cast<double>(player->movie().audio().size() / 2) / platform::kAudioRate;
+
     MovieRun run{
         *player,
         output.get(),
@@ -358,6 +371,7 @@ int play_movie(
         start_skips,
         rate,
         per_blank,
+        audio_end,
         overlay,
         std::vector<std::int16_t>(per_blank * 2),
         {},

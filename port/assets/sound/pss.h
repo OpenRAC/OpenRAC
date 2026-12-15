@@ -142,7 +142,7 @@ struct PssAudio {
     // Both channels (a mono stream duplicated) decoded with the rounded SPU
     // ADPCM decoder, each channel one stream from zero history, at the
     // header's rate, interleaved left, right. A trailing partial block is
-    // dropped.
+    // dropped, and the padding frames after a channel's end frame are silent.
     [[nodiscard]] std::vector<s16> decode() const;
 };
 

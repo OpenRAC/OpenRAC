@@ -247,6 +247,42 @@ void audio_deinterleave_and_decode() {
     );
 }
 
+// The padding frame after a channel's end frame decodes to silence, as the sound processor stops
+// the voice at the end frame.
+void test_frames_after_the_end_frame_are_silent() {
+    std::vector<std::vector<u8>> left;
+    std::vector<std::vector<u8>> right;
+
+    // Six frames a side; the fifth carries the end flag and the sixth is loud padding.
+    for (u8 k = 0; k < 6; ++k) {
+        left.push_back(test_frame(k));
+        right.push_back(test_frame(static_cast<u8>(100 + k)));
+    }
+
+    left[4][1] = kAdpcmFlagEnd;
+    right[4][1] = kAdpcmFlagEnd;
+    left[5][1] = kAdpcmFlagEnd | kAdpcmFlagRepeat | kAdpcmFlagLoopStart;
+    right[5][1] = kAdpcmFlagEnd | kAdpcmFlagRepeat | kAdpcmFlagLoopStart;
+
+    const std::vector<u8> body = interleave(left, right);
+    const auto bytes = concat(audio_header(48000, 2, 0x20, static_cast<u32>(body.size())), body);
+    const std::vector<s16> pcm = PssAudio::parse(ByteView(bytes)).decode();
+    const std::vector<s16> ref_l = decode_adpcm(ByteView(join(left)));
+    const std::size_t end = 5 * kAdpcmFrameSamples;
+
+    // The end frame itself still plays.
+    CHECK(pcm.size() == std::size_t{2} * 6 * kAdpcmFrameSamples);
+    CHECK(pcm[2 * (end - 1)] == ref_l[end - 1]);
+    bool silent = true;
+
+    // Every sample of the padding frame, on both sides, is silent.
+    for (std::size_t i = 2 * end; i < pcm.size(); ++i) {
+        silent = silent && pcm[i] == 0;
+    }
+
+    CHECK(silent);
+}
+
 // Characterisation tests: they pin today's behaviour of the demuxer's packet reader for the
 // conventions refactor.
 
@@ -339,6 +375,7 @@ void test_nothing_is_read_past_the_end_code() {
 int main() {
     demux_synthetic_stream();
     audio_deinterleave_and_decode();
+    test_frames_after_the_end_frame_are_silent();
     test_a_bad_pack_header_throws();
     test_a_bad_start_code_or_short_header_throws();
     test_a_non_pes_packet_keeps_its_body();
