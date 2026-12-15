@@ -25,7 +25,15 @@
     updateChannelOf,
     updateSourceOf,
   } from "$lib/api";
-  import { app, lookForUpdate, saveConfig, type SettingsTab, settingsView } from "$lib/app.svelte";
+  import {
+    app,
+    hdrOffForOpenGl,
+    lookForUpdate,
+    saveConfig,
+    type SettingsTab,
+    settingsView,
+    toast,
+  } from "$lib/app.svelte";
   import { supports } from "$lib/capabilities";
   import { DISCORD_URL, PYTHON_URL, REPO_URL, SITE_URL } from "$lib/links";
   import { SETTINGS_TEXT } from "$lib/modsText";
@@ -286,6 +294,14 @@
   /** The save folder only has to be a place to write; the games make a folder per disc in it. */
   const saveFolder = folderCheck(true, (path) => `Saves are kept in ${path}/<disc serial>`);
 
+  /** OpenGL picked: HDR goes off in the games too, as HDR would start them with Vulkan. */
+  async function pickOpenGl() {
+    draft.renderer = "opengl";
+    const said = await hdrOffForOpenGl();
+
+    if (said) toast(said);
+  }
+
   async function save(finish: boolean) {
     saving = true;
     let customId: string | null = draft.discordClientId?.trim() ?? null;
@@ -522,7 +538,7 @@
                   <small>
                     {draft.renderer === "vulkan"
                       ? `${rendererLabel} is the default. The game falls back to OpenGL if it cannot start.`
-                      : "OpenGL 4.1."}
+                      : "OpenGL 4.1. Picking it turns HDR off in the games: HDR needs Vulkan."}
                     From the game's next start: a running game keeps its renderer.
                   </small>
                 </span>
@@ -535,7 +551,7 @@
                   <button
                     role="radio"
                     aria-checked={draft.renderer === "opengl"}
-                    onclick={() => (draft.renderer = "opengl")}>OpenGL</button
+                    onclick={() => void pickOpenGl()}>OpenGL</button
                   >
                 </div>
               </div>

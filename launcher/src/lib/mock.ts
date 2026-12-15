@@ -4573,6 +4573,8 @@ export async function mockCall(
       gpu = { ...gpu, selected: (args.id as string | null) ?? null };
 
       return delay(null);
+    case "hdr_off_for_opengl":
+      return delay([]);
     case "gpu_renderer_select":
       gpu = { ...gpu, renderer: args.renderer as GpuDrivers["renderer"] };
 

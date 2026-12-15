@@ -4,7 +4,7 @@
   // drivers), with a meta.json. Packages load on Adreno only (libadrenotools); on Mali the
   // system's driver is the one there is.
   import { api, ask, type GpuDrivers, type Renderer } from "$lib/api";
-  import { app, gameWindow, guard, readGame, toast } from "$lib/app.svelte";
+  import { app, gameWindow, guard, hdrOffForOpenGl, readGame, toast } from "$lib/app.svelte";
 
   let info = $state<GpuDrivers | null>(null);
   let busy = $state(false);
@@ -42,12 +42,13 @@
     if (!saved) return;
     // A running game keeps what it started with: "Return to game" brings that one back.
     const name = choice === "vulkan" ? "Vulkan" : "OpenGL ES";
+    // HDR on would start the game with Vulkan anyway.
+    const hdr = choice === "gles" ? await hdrOffForOpenGl() : "";
+    const said = app.game?.running
+      ? `Saved. The game that is running keeps its renderer: quit it to start it with ${name}.`
+      : `Saved. The game starts with ${name}.`;
 
-    toast(
-      app.game?.running
-        ? `Saved. The game that is running keeps its renderer: quit it to start it with ${name}.`
-        : `Saved. The game starts with ${name}.`,
-    );
+    toast(hdr ? `${said} ${hdr}` : said);
   }
 
   async function quitGame() {
@@ -91,6 +92,7 @@
           Vulkan 1.3{glesDefault ? "" : ", the default"}; without it OpenGL ES.
         {:else}
           OpenGL ES 3.2{glesDefault ? `, the default on ${mali ? "Mali" : "Xclipse"} GPUs` : ""}.
+          Picking it turns HDR off in the games: HDR needs Vulkan.
         {/if}
         From the game's next start.
       </small>

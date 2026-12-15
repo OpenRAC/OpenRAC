@@ -49,8 +49,9 @@ plain HDR picture, bit for bit.
 ## Where it works
 
 HDR needs the Vulkan renderer, which the Apple launcher labels Metal. `on` starts the game with
-Vulkan if OpenGL was picked. On macOS, MoltenVK uses the display's EDR for scRGB output. If Vulkan
-cannot start, the desktop game falls back to OpenGL in SDR.
+Vulkan if OpenGL was picked. So picking OpenGL (or OpenGL ES on Android) in the launcher turns HDR
+off in every game. On macOS, MoltenVK uses the display's EDR for scRGB output. If Vulkan cannot
+start, the desktop game falls back to OpenGL in SDR.
 
 `on` sends HDR whenever the screen offers an HDR format, even if the system says the display is
 not in HDR mode. A compositor can get that wrong (Steam Deck's gamescope). Only Android follows

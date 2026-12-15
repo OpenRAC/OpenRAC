@@ -57,6 +57,7 @@ pub mod editor_install;
 pub mod editor_state;
 pub mod enhanced;
 pub mod files;
+pub mod hdr;
 pub mod hook_ids;
 pub mod index;
 pub mod index_apply;

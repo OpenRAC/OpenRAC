@@ -817,6 +817,8 @@ export const api = {
     call<{ driver?: GpuDriver }>("gpu_driver_import").then((r) => r.driver ?? null),
   gpuDriverSelect: (id: string | null) => call<null>("gpu_driver_select", { id }),
   gpuDriverRemove: (id: string) => call<null>("gpu_driver_remove", { id }),
+  /** OpenGL was picked: HDR off in every game's settings; the files it changed (rac1-ntsc). */
+  hdrOffForOpenGl: () => call<string[]>("hdr_off_for_opengl"),
   /** Android: what the game draws with from its next start. */
   gpuRendererSelect: (renderer: Renderer) => call<null>("gpu_renderer_select", { renderer }),
   /** Android: what the set-up's notification shows while the launcher is in the background; null:

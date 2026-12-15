@@ -373,6 +373,17 @@ export async function guard<T>(work: Promise<T>): Promise<T | undefined> {
   }
 }
 
+/** OpenGL was picked: HDR is turned off in every game, as HDR starts a game with Vulkan (core
+ *  hdr.rs). Returns what to tell the player, or "" when no game had HDR on. */
+export async function hdrOffForOpenGl(): Promise<string> {
+  const changed = (await guard(api.hdrOffForOpenGl())) ?? [];
+
+  if (!changed.length) return "";
+  const games = changed.length === 1 ? "1 game" : `${changed.length} games`;
+
+  return `HDR is now off in ${games}: HDR needs Vulkan.`;
+}
+
 /** As guard, for a page players share screenshots of (Mods): the toast names no folder, only its
  *  last part (lib/paths.ts). */
 export async function guardShown<T>(work: Promise<T>): Promise<T | undefined> {

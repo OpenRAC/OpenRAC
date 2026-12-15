@@ -587,6 +587,21 @@ async fn enhanced_set_enabled(
     enhanced_view(state, game, version).await
 }
 
+/// OpenGL was picked: HDR is turned off in every game, as HDR would start it with Vulkan (core
+/// hdr.rs). Returns the games' settings files it changed, such as `rac1-ntsc`.
+#[tauri::command]
+async fn hdr_off_for_opengl() -> Result<Vec<String>, String> {
+    let home = openrac_launcher_core::saves::data_home();
+    let changed = tauri::async_runtime::spawn_blocking(move || openrac_launcher_core::hdr::turn_off_everywhere(&home))
+        .await
+        .map_err(|e| e.to_string())??;
+    // Said in the log only when a game had HDR on.
+    if !changed.is_empty() {
+        launcher_log::line(&format!("OpenGL picked: HDR off in {}", changed.join(", ")));
+    }
+    Ok(changed)
+}
+
 /// The Mods tab's built-in Keyboard and mouse entry for a version (core keyboard_mouse.rs), or None
 /// for a version that has none.
 #[tauri::command]
@@ -3500,6 +3515,7 @@ pub fn run() {
             multiplayer_server_test,
             enhanced_view,
             enhanced_set_enabled,
+            hdr_off_for_opengl,
             texture_packs_view,
             interface_runs_view,
             texture_packs_set,
