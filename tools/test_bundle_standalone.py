@@ -221,7 +221,7 @@ class PlayerActions(unittest.TestCase):
         self.assertEqual(bundle.GAMES, tuple(f"openrac-{g}" for g in games.shipped()))
         self.assertEqual(bundle.GAMES[0], "openrac-rac1-pal")
         self.assertIn("openrac-rac3-pal", bundle.GAMES)
-        self.assertNotIn("rac3-pal", games.shipped("android"))
+        self.assertIn("rac3-pal", games.shipped("android"))
 
     def test_up_your_arsenal_builds_its_part_from_the_disc_before_play(self):
         system = asm_part.host_system()
@@ -257,6 +257,15 @@ class PlayerActions(unittest.TestCase):
                     self.assertEqual([n["path"] for n in launch["needs"]].count(made), 1)
                 self.assertIn("--mods", by_id["play-edited"]["args"])
                 self.assertNotIn("--mods", by_id["play"]["args"])
+
+    def test_up_your_arsenal_on_android_builds_its_part_on_the_device(self):
+        # The APK carries rac3-pal built without the disc: the device builds the rest from the
+        # player's disc (its Zig) before Play, as on the desktops.
+        actions = bundle.player_actions(True, {"rac3-pal"}, {"rac3-pal": "0123456789abcdef"})["versions"]["rac3/pal"]
+        by_id = {a["id"]: a for a in actions}
+        self.assertEqual(by_id["port-part"]["platforms"], ["android"])
+        self.assertIn("android", by_id["play"]["platforms"])
+        self.assertEqual(by_id["play"]["args"][-2:], ["--asm-part", by_id["port-part"]["makes"]])
 
     def test_the_copy_carries_zig_and_on_macos_what_its_linker_reads(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -443,6 +443,19 @@ static int64_t host_ms(void) {
 #endif
 }
 
+/* The host's clock in nanoseconds, for the lobby's clocks (mp_func_L39_0067CEA0, mp_func_0012DCB0):
+ * a steady one, as host_ms. Windows keeps timespec_get's finer clock; Android has timespec_get only
+ * from API 29 (the APK's is 28), so it and the other systems read CLOCK_MONOTONIC. */
+static int64_t host_ns(void) {
+    struct timespec now;
+#ifdef _WIN32
+    timespec_get(&now, TIME_UTC);
+#else
+    clock_gettime(CLOCK_MONOTONIC, &now);
+#endif
+    return (int64_t)now.tv_sec * 1000000000 + now.tv_nsec;
+}
+
 /* The server's clock less the host's, from the PACKET_TIME answers (half the round trip added),
  * smoothed: every console of a room reads the same room clock from it. Each answer after the first
  * moves the offset by 1/CLOCK_SMOOTHING of its difference (the mod's 0.05). */
@@ -5289,9 +5302,7 @@ int mp_func_00192790(int client, int number, int mode, int a3, int a4, int a5) {
 int mp_func_L39_0067CEA0(void) {
     static int64_t start;
 
-    struct timespec now;
-    timespec_get(&now, TIME_UTC);
-    const int64_t ms = (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+    const int64_t ms = host_ns() / 1000000;
 
     /* The clock starts on the first call, at 1 ms, so 0 never means a time. */
     if (start == 0) {
@@ -5648,9 +5659,7 @@ int mp_func_0016EF40(int target, int id) {
 unsigned long long mp_func_0012DCB0(void) {
     static int64_t start_ns;
 
-    struct timespec now;
-    timespec_get(&now, TIME_UTC);
-    const int64_t ns = (int64_t)now.tv_sec * 1000000000 + now.tv_nsec;
+    const int64_t ns = host_ns();
 
     /* The clock starts on the first call, 1 ms in, so 0 never means a time. */
     if (start_ns == 0) {

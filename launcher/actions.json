@@ -4254,7 +4254,8 @@
         "platforms": [
           "linux",
           "macos",
-          "windows"
+          "windows",
+          "android"
         ]
       },
       {
@@ -4307,7 +4308,8 @@
         "platforms": [
           "linux",
           "macos",
-          "windows"
+          "windows",
+          "android"
         ],
         "requires": [
           "artifact"
@@ -4369,7 +4371,8 @@
         "platforms": [
           "linux",
           "macos",
-          "windows"
+          "windows",
+          "android"
         ],
         "requires": [
           "artifact"
@@ -4408,7 +4411,8 @@
         "platforms": [
           "linux",
           "macos",
-          "windows"
+          "windows",
+          "android"
         ],
         "requires": [
           "artifact"

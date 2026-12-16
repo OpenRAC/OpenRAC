@@ -62,8 +62,8 @@ The part is compiled with the free headers in Zig's release and links no C libra
 functions stay hidden, and it fills each program's slots by name through the one function the
 program exports for it (`<prefix>openrac_asm_fill`). On Windows a program exports only what its
 `asm_part_exports.def` names (a PE file holds at most 65,535 names: too few to export each slot
-of the multiplayer program and what its translations call). Android's APK does not carry Up Your
-Arsenal yet.
+of the multiplayer program and what its translations call). Android's APK carries the PAL
+programs the same way, and builds the part on the device with its Zig (tools/build_android.py).
 
 After a sync that changes what the asm stage sees, or a change to hostgen.json's `"asm"`, write
 both interfaces again with the disc (each hostgen.json in turn, `mp/hostgen.json` with

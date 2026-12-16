@@ -99,7 +99,8 @@
       "ship": [
         "windows",
         "linux",
-        "macos"
+        "macos",
+        "android"
       ],
       "serial": "SCES_524.56",
       "bytematch": "OpenRAC/rac3-decomp",
