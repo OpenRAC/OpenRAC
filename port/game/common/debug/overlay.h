@@ -44,6 +44,7 @@
 #include "game/common/frontend/photo_output.h"
 #include "openrac/guest.h"
 #include "platform/bindings.h"
+#include "platform/wheel_steps.h"
 
 namespace openrac::frontend::debug_overlay {
 
@@ -433,6 +434,7 @@ struct State {
     bool pad_locked = false;        // ImGui gets no gamepad: a binding's press until let go
     bool drew_last_frame = false;   // the overlay drew the frame before (ImGui's clock ran)
     Scroll menu_scroll;             // the finger's drag over the drawer's rows
+    platform::WheelSteps wheel_steps{false};  // the wheel's values as ImGui's notches
     bool slider_held = false;       // a finger moving a slider sideways: the rows do not scroll
     bool shot_when_shut =
         false;  // a screenshot asked for in it, taken once it is out of the picture

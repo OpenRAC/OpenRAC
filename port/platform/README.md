@@ -29,6 +29,7 @@ program's ([docs/port/SETTINGS.md](../../docs/port/SETTINGS.md)).
 | `rumble.h` | the game's DualShock 2 motor values as rumble for a modern controller |
 | `gyro.h` | gyro aiming: a controller's or a phone's gyroscope as a turn of the camera |
 | `mouse_rate.h` | `MouseRate`: how fast the mouse moves now, for the frames drawn between ticks |
+| `wheel_steps.h` | `WheelSteps`: the wheel's values as menu notches; a Mac touchpad's fine moves scaled down |
 | `raw_mouse.h` | the mouse's own counts where SDL's captured motion is accelerated (macOS, GCMouse); nothing elsewhere |
 | `touch_pad.h` | a DualShock 2 on a touch screen: sticks, d-pad, face buttons, shoulders, Select and Start |
 | `touch_actions.h` | the on-screen pad's action buttons as data, by the game's situation |
@@ -126,6 +127,7 @@ settings ([docs/port/SETTINGS.md](../../docs/port/SETTINGS.md),
 - `gyro`: the sensor's turn into the camera's.
 - `touch_pad`: the on-screen pad and its action buttons.
 - `mouse_rate`: the mouse's rate that the frames between ticks carry its motion on by.
+- `wheel_steps`: a wheel's notches kept, a touchpad's fine moves scaled down.
 
 ## Further reading
 

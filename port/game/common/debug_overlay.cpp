@@ -653,6 +653,11 @@ bool initialise(SDL_Window* window) {
     }
 
     ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, nullptr, 0);
+    // macOS gives a touchpad's moves as fractions of a wheel notch (platform/wheel_steps.h).
+    const char* video_driver = SDL_GetCurrentVideoDriver();
+
+    s.wheel_steps =
+        platform::WheelSteps(video_driver != nullptr && std::strcmp(video_driver, "cocoa") == 0);
     s.initialised = true;
 
     return true;
@@ -1535,7 +1540,17 @@ bool port_key_event(const SDL_KeyboardEvent& key) {
 // Returns whether the overlay keeps `e`, passed to ImGui, from the game: what ImGui wants, and
 // what an open tool keeps.
 bool overlay_keeps(const SDL_Event& e) {
-    ImGui_ImplSDL3_ProcessEvent(&e);
+    // ImGui gets the wheel in notches, a touchpad's fine moves scaled down to them; the game
+    // keeps SDL's own values.
+    if (e.type == SDL_EVENT_MOUSE_WHEEL) {
+        SDL_Event notches = e;
+
+        s.wheel_steps.to_notches(notches.wheel.x, notches.wheel.y, e.wheel.timestamp);
+        ImGui_ImplSDL3_ProcessEvent(&notches);
+    } else {
+        ImGui_ImplSDL3_ProcessEvent(&e);
+    }
+
     const ImGuiIO& io = ImGui::GetIO();
 
     // While the desktop's menu is open the keyboard and the controller are its own (the game waits
