@@ -78,6 +78,15 @@
       "refs": ["port/game/rac3-pal/host/pal60.c", "port/game/rac3-pal/host/pal60_data.c", "port/game/rac3-pal/tables/pal60.tsv"]
     },
     {
+      "id": "mp-staging-list",
+      "kind": "port",
+      "name": "Online staging room",
+      "discs": ["pal", "ntsc"],
+      "original": "The staging room lists up to 8 players, each with the skill icon, voice mark, team colour, skin and ready mark, and the game itself keeps the list.",
+      "port": "The port keeps the room's players, so that a PAL room can hold up to 24, and shows them in the game's own rows: its font, the skill icon, the team's colour, the skin and the ready mark. A longer list scrolls. The voice mark is not shown, and players past the eighth have no skill icon.",
+      "refs": ["port/game/rac3-pal/host/mp_ui.c", "port/game/rac3-pal/host/mp_room.c"]
+    },
+    {
       "id": "wide-picture",
       "kind": "port",
       "name": "Wider pictures",

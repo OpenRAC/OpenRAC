@@ -2401,6 +2401,10 @@
    "is": "func_L39_00663888",
    "why": "the same instructions, the only place they occur"
   },
+  "func_L39_0066C788": {
+   "is": "func_L39_00669E80",
+   "why": "the same instructions, the only place they occur"
+  },
   "func_L39_00670D90": {
    "is": "func_L39_0066E440",
    "why": "the same instructions, the only place they occur"
@@ -2787,6 +2791,10 @@
   },
   "func_L39_006DEAC0": {
    "is": "func_L39_006DBF60",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_006DF598": {
+   "is": "func_L39_006DCA38",
    "why": "the same instructions, the only place they occur"
   },
   "func_L39_006E0FF8": {

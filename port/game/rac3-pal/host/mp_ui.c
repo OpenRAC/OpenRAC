@@ -35,6 +35,7 @@
 #include "mp/game_protos.h"
 #include "mp_log.h"
 #include "mp_room.h"
+#include "mp_wide.h"
 #include "openrac/frame.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
@@ -51,12 +52,13 @@
  * rac3_mp_pairs.py pairs only the executable's code, so NTSC-U's come from the same instructions of
  * level 39's functions on both discs (measured: 296, 15, 104, 411, 2 and 1 sites agree). */
 #ifdef RAC3_PAL
-#define SCREEN_MANAGER 0x00247914u /* the manager object, 0 before the lobby is up */
-#define ACTIVE_PAD 0x00241164u     /* the pad record the menus read */
-#define GAME_SETTINGS 0x00241640u  /* tNW_GameSettings, 0 outside a room */
-#define LOBBY_CONTEXT 0x0024D760u  /* the Medius lobby's context */
-#define ELEMENT_FONT 0x0024CD5Cu   /* the font the GUI elements print in */
-#define SKIN_TEXT_IDS 0x004B1710u  /* the text id of each skin's name */
+#define SCREEN_MANAGER 0x00247914u  /* the manager object, 0 before the lobby is up */
+#define ACTIVE_PAD 0x00241164u      /* the pad record the menus read */
+#define GAME_SETTINGS 0x00241640u   /* tNW_GameSettings, 0 outside a room */
+#define LOBBY_CONTEXT 0x0024D760u   /* the Medius lobby's context */
+#define ELEMENT_FONT 0x0024CD5Cu    /* the font the GUI elements print in */
+#define SKIN_TEXT_IDS 0x004B1710u   /* the text id of each skin's name */
+#define STAGING_COLUMNS 0x00249578u /* the staging rows' column places (L39_006C20B0) */
 #else
 #define SCREEN_MANAGER 0x00247A74u
 #define ACTIVE_PAD 0x002412E4u
@@ -64,6 +66,7 @@
 #define LOBBY_CONTEXT 0x0024D860u
 #define ELEMENT_FONT 0x0024CE5Cu
 #define SKIN_TEXT_IDS 0x004B1540u
+#define STAGING_COLUMNS 0x002496C8u
 #endif
 
 /* The USB keyboard's keys this frame (level 39's 0x18 bytes at D_L39_0024D158): their count, then
@@ -139,6 +142,27 @@
 #define STAGING_NAME_WIDGET 0x0F
 #define STAGING_START_WIDGET 4 /* the host's START, the last widget above the rows */
 #define STAGING_LAST_WIDGET (0x57 + GS_SLOTS - 1)
+/* The first row's other widgets, a row's eight apart (L39_006C20B0): the four skill icons, the voice
+ * mark, the column the game always shows, the team's colour, the skin's name and the ready tick. */
+#define STAGING_SKILL_WIDGET 0x17
+#define STAGING_SKILL_ICONS 4
+#define STAGING_MARK_WIDGET 0x3F
+#define STAGING_TEAM_WIDGET 0x47
+#define STAGING_SKIN_WIDGET 0x4F
+#define STAGING_READY_WIDGET 0x57
+/* The two numbers of a slot's skill in tNW_GameSettings, floats, for the game's eight slots. */
+#define GS_SKILL_A 0x110u
+#define GS_SKILL_B 0x130u
+/* A widget's functions: its table at + 0x60, then the setters for text, place and colour. */
+#define WIDGET_TABLE 0x60u
+#define WIDGET_SET_TEXT 0x24u
+#define WIDGET_SET_PLACE 0x28u
+#define WIDGET_SET_COLOUR 0x50u
+/* A widget's modes: hidden, shown, and a text that can be picked. */
+#define MODE_HIDDEN 0
+#define MODE_SHOWN 1
+#define MODE_PICKED 3
+#define STAGING_ROWS 6   /* the rows shown: the lines less the count and the status line */
 #define STAGING_LINES 8  /* the room's lines at the game's row pitch, to the panel's foot */
 #define STAGING_W 412.0f /* the names' left to the scroll bar's right: the rows' lines' end */
 
@@ -178,6 +202,7 @@ enum {
 #endif
 #define COLOUR_NORMAL 0x8066CCFFu
 #define COLOUR_DISABLED 0x80808080u
+#define COLOUR_OWN 0x803DE099u /* this console's name: 0.4 of the way from gold to green */
 #define COLOUR_PULSE 0x66D6EEFAu
 #define PULSE_FRAMES 0x25u
 /* A modal screen's panel: black at 0x7C of full, nearly opaque, so the screen under it does not
@@ -218,6 +243,7 @@ void rac3_mp_net_ui_action(const char* key, int value); /* mp_net.c: a server ac
 static openrac_mp_ui* g_ui;  /* the native screens' context, made at the first lobby frame */
 static int g_described;      /* 1 once a description (the vanilla one at least) is in force */
 static int g_vanilla = 1;    /* 1 while the vanilla description is the one in force */
+static int g_server_staging; /* 1 while a server's description has a staging screen of its own */
 static int g_server_scores;  /* 1 while a server's description has a scoreboard of its own */
 static int g_bound = -1;     /* the game screen id the open native screen sits on, -1 none */
 static gaddr g_screen;       /* that game screen's object */
@@ -230,8 +256,9 @@ static int g_text_pass;      /* 1 in the pass after the elements: text only, els
 static int g_modal_layer;    /* 1 while the modal layer draws */
 
 /* The vanilla description: the game's own lists, a column of names, as many rows as the game's
- * list widget shows; in a room, the staging room's players with their team, skin and ready tick
- * (and the room's count against its limit, and a status line: READY n/m, the START countdown), the
+ * list widget shows; in a room, the staging room's players, in the game's own row widgets
+ * (dress_rows; the table's one column stays empty, it gives the cursor and the scrolling), with
+ * the room's count against its limit and a status line (READY n/m, the START countdown); the
  * scores with a scroll bar past a page, and the player's own dialog (team, skin, READY) that Cross
  * on the player's row opens. Its skin names are the game's own texts, so it is built when the lobby
  * is up (build_vanilla). OPENRAC_RAC3_MP_UI replaces all of it; a server's description goes over it
@@ -240,10 +267,7 @@ static const char VANILLA_HEAD[] =
     "{\"schema\": 1, \"name\": \"Up Your Arsenal\", \"screens\": ["
     "{\"id\": \"game_list\", \"columns\": [{\"field\": \"name\", \"width\": 100}],"
     " \"items\": [{\"kind\": \"table\", \"key\": \"games\", \"action\": \"game:join\"}]},"
-    "{\"id\": \"staging\", \"columns\": [{\"field\": \"name\", \"width\": 28},"
-    " {\"field\": \"skill\", \"width\": 12}, {\"field\": \"voice\", \"width\": 11},"
-    " {\"field\": \"team\", \"width\": 17}, {\"field\": \"skin\", \"width\": 24},"
-    " {\"field\": \"ready\", \"width\": 8}],"
+    "{\"id\": \"staging\", \"columns\": [{\"field\": \"game_row\", \"width\": 100}],"
     " \"items\": [{\"kind\": \"table\", \"key\": \"players\", \"action\": \"game:select\"},"
     " {\"kind\": \"text\", \"key\": \"status\", \"label\": \" \"}]},"
     "{\"id\": \"scoreboard\", \"columns\": [{\"field\": \"name\", \"width\": 40},"
@@ -261,10 +285,15 @@ static const char VANILLA_TAIL[] =
 #define SKIN_CHOICES 16 /* the schema's most choices */
 #define VANILLA_BYTES 4096
 
+/* The game address of a skin's name, 0 for none. */
+static gaddr skin_label(int skin) {
+    return (gaddr)mp_func_L39_0059A970(GREF(int32_t, SKIN_TEXT_IDS + 4u * (gaddr)(skin & 0xFF)));
+}
+
 /* A skin's name, the game's own text, or NULL past the last. */
 static const char* skin_name(int skin) {
-    const gaddr text =
-        (gaddr)mp_func_L39_0059A970(GREF(int32_t, SKIN_TEXT_IDS + 4u * (gaddr)(skin & 0xFF)));
+    const gaddr text = skin_label(skin);
+
     return text != 0 && GREF(uint8_t, text) != 0 ? (const char*)G(text) : NULL;
 }
 
@@ -632,8 +661,8 @@ static void fill_games(gaddr screen) {
 }
 
 /* OPENRAC_RAC3_MP_UI_MOCK: made-up players at the end of the table being filled, for trying the
- * lists past eight rows before the game's tables can hold more. */
-static void add_mock_players(void) {
+ * lists past eight rows before the game's tables can hold more. Returns how many. */
+static int add_mock_players(void) {
     const char* value = openrac_env_string("OPENRAC_RAC3_MP_UI_MOCK");
     int count = value != NULL ? atoi(value) : 0;
 
@@ -657,6 +686,8 @@ static void add_mock_players(void) {
         openrac_mp_ui_table_cell(g_ui, "deaths", n % 4 == 0 ? "2" : "1");
         openrac_mp_ui_table_cell(g_ui, "ready", n % 3 == 0 ? "\x11" : "");
     }
+
+    return count > 0 ? count : 0;
 }
 
 /* The "scores" table: the match's results as the room kept them (rac3_room_capture_results), a row
@@ -709,9 +740,38 @@ static void fill_scores(void) {
     openrac_mp_ui_table_end(g_ui);
 }
 
+/* The staging table's rows as filled, for the game's widgets (dress_rows). */
+typedef struct {
+    char name[RAC3_ROOM_NAME];
+    int team; /* from 0, -1 outside a team mode */
+    int skin, ready, own;
+    int slot; /* its slot, -1 for a made-up player */
+} staging_row;
+
+static staging_row g_rows[RAC3_ROOM_MAX + MOCK_MAX];
+static int g_row_count;
+
+/* Adds a row for the game's widgets; rows past the array are dropped. */
+static void add_staging_row(const char* name, int team, int skin, int ready, int own, int slot) {
+    /* The array holds a full room and every made-up player. */
+    if (g_row_count >= (int)(sizeof g_rows / sizeof g_rows[0])) {
+        return;
+    }
+
+    staging_row* row = &g_rows[g_row_count++];
+
+    snprintf(row->name, sizeof row->name, "%s", name);
+    row->team = team;
+    row->skin = skin;
+    row->ready = ready;
+    row->own = own;
+    row->slot = slot;
+}
+
 /* The "players" table: the room's players in slot order (the staging room compacts its rows the
  * same way, L39_006C20B0), keyed by DME client. */
 static void fill_players(void) {
+    g_row_count = 0;
     /* No limit given: the game's own PLAYER heading says joined/MAX. */
     openrac_mp_ui_table_begin(g_ui, "players");
 
@@ -740,9 +800,26 @@ static void fill_players(void) {
         openrac_mp_ui_table_cell(g_ui, "team", team);
         openrac_mp_ui_table_cell(g_ui, "skin", skin != NULL ? skin : "");
         openrac_mp_ui_table_cell(g_ui, "ready", p->ready ? "\x11" : "");
+        add_staging_row(
+            p->name,
+            rac3_room_team_play() ? p->team : -1,
+            p->skin,
+            p->ready,
+            client == rac3_room_my_client(),
+            slot
+        );
     }
 
-    add_mock_players();
+    const int mocks = add_mock_players();
+
+    /* The made-up players' rows, teams and ready ticks as their table cells have them. */
+    for (int n = 0; n < mocks; n++) {
+        char name[16];
+
+        snprintf(name, sizeof name, "PLAYER %d", n + 2);
+        add_staging_row(name, n % 2, 0, n % 3 == 0, 0, -1);
+    }
+
     openrac_mp_ui_table_end(g_ui);
 }
 
@@ -822,6 +899,12 @@ static void open_for(int id, gaddr screen) {
         return;
     }
 
+    /* The game's own scoreboard holds its eight players, with their team, nodes and base damage;
+     * only a wider room needs the port's, which scrolls. */
+    if (id == SCREEN_RESULTS && !g_server_scores && rac3_mp_wide_slots() <= GS_SLOTS) {
+        return;
+    }
+
     float area[4];
 
     /* The results screen's eight rows: 230 + 21r pixels down, header 208 (L39_006A69C0's tables). */
@@ -878,6 +961,83 @@ static int native_focused(void) {
  * their modes while hidden. */
 #define HIDDEN_MAX (STAGING_LAST_WIDGET - STAGING_NAME_WIDGET + 1)
 
+/* Sets widget `n`'s text (a game address) or colour, with the widget's own setter. */
+static void set_widget_text(int n, gaddr text) {
+    const gaddr w = widget(g_screen, n);
+    const gaddr setter = GREF(gaddr, GREF(gaddr, w + WIDGET_TABLE) + WIDGET_SET_TEXT);
+
+    GFN(void (*)(int, int), setter)((int)w, (int)text);
+}
+
+static void set_widget_colour(int n, uint32_t colour) {
+    const gaddr w = widget(g_screen, n);
+    const gaddr setter = GREF(gaddr, GREF(gaddr, w + WIDGET_TABLE) + WIDGET_SET_COLOUR);
+
+    GFN(void (*)(int, int), setter)((int)w, (int)colour);
+}
+
+/* The skill icons of `row` on line `line`, placed as the game places them (L39_006C20B0). */
+static void dress_skill(int line, const staging_row* row) {
+    /* The game keeps a skill for its own eight slots only: no icon for the others. */
+    if (row->slot < 0 || row->slot >= GS_SLOTS) {
+        return;
+    }
+
+    const gaddr settings = GREF(gaddr, GAME_SETTINGS) + 4u * (gaddr)row->slot;
+    const int icons = mp_func_L39_006DF598(
+        GREF(float, settings + GS_SKILL_A), GREF(float, settings + GS_SKILL_B)
+    );
+    const float step =
+        GREF(float, STAGING_COLUMNS + 4u * 2u) - GREF(float, STAGING_COLUMNS + 4u * 1u);
+    const float shift = (icons & 1) != 0 ? step * 0.5f : 0.0f;
+    const float y = ((float)line + 1.0f - 4.0f) * 0.412f / 9.0f + 0.648f;
+
+    /* As many icons as the skill has, half a step right when their number is odd. */
+    for (int n = 0; n < STAGING_SKILL_ICONS && n < icons; n++) {
+        const gaddr w = widget(g_screen, STAGING_SKILL_WIDGET + n * GS_SLOTS + line);
+        const gaddr setter = GREF(gaddr, GREF(gaddr, w + WIDGET_TABLE) + WIDGET_SET_PLACE);
+
+        GFN(void (*)(int, float, float),
+            setter)((int)w, GREF(float, STAGING_COLUMNS + 4u * (gaddr)(n + 1)) + shift, y);
+        GREF(int32_t, w + WIDGET_MODE) = MODE_SHOWN;
+    }
+}
+
+/* Fills the game's own row widgets with the room's players the table shows, from its first row.
+ * Every row widget is hidden when this runs; the ones a player needs are shown. */
+static void dress_rows(void) {
+    const int first = openrac_mp_ui_first_row(g_ui);
+
+    /* The table's page: a line a player, up to the count and the status line. */
+    for (int line = 0; line < STAGING_ROWS && first + line < g_row_count; line++) {
+        const staging_row* row = &g_rows[first + line];
+
+        GFRAME(name, TEXT_BYTES);
+        put_text(name, row->name, strlen(row->name));
+        set_widget_text(STAGING_NAME_WIDGET + line, name);
+        set_widget_colour(STAGING_NAME_WIDGET + line, row->own ? COLOUR_OWN : COLOUR_NORMAL);
+        GREF(int32_t, widget(g_screen, STAGING_NAME_WIDGET + line) + WIDGET_MODE) = MODE_PICKED;
+
+        dress_skill(line, row);
+
+        set_widget_colour(STAGING_MARK_WIDGET + line, COLOUR_NORMAL);
+        GREF(int32_t, widget(g_screen, STAGING_MARK_WIDGET + line) + WIDGET_MODE) = MODE_SHOWN;
+
+        /* A team's colour only in a team mode. */
+        if (row->team >= 0) {
+            set_widget_colour(
+                STAGING_TEAM_WIDGET + line, (uint32_t)mp_func_L39_0066C788(row->team)
+            );
+            GREF(int32_t, widget(g_screen, STAGING_TEAM_WIDGET + line) + WIDGET_MODE) = MODE_SHOWN;
+        }
+
+        set_widget_text(STAGING_SKIN_WIDGET + line, skin_label(row->skin));
+        GREF(int32_t, widget(g_screen, STAGING_SKIN_WIDGET + line) + WIDGET_MODE) = MODE_SHOWN;
+        GREF(int32_t, widget(g_screen, STAGING_READY_WIDGET + line) + WIDGET_MODE) =
+            row->ready ? MODE_SHOWN : MODE_HIDDEN;
+    }
+}
+
 /* Hides the game widgets the native screen draws in place of, for the length of the screens' draw
  * only (mode 0 hides a widget's elements as its draw runs, L39_00682308). Their modes come back
  * before the next update: the game's focus skips a hidden widget, and the cursor must still reach
@@ -913,6 +1073,11 @@ static int hide_replaced(gaddr widgets[HIDDEN_MAX], int32_t saved[HIDDEN_MAX]) {
     for (int n = 0; n < count; n++) {
         saved[n] = GREF(int32_t, widgets[n] + WIDGET_MODE);
         GREF(int32_t, widgets[n] + WIDGET_MODE) = 0;
+    }
+
+    /* The room's players go into the game's own rows, unless the server draws its own. */
+    if (g_bound == SCREEN_STAGING && !g_server_staging) {
+        dress_rows();
     }
 
     return count;
@@ -1491,6 +1656,8 @@ int rac3_mp_ui_describe(const char* json, size_t size) {
         return 0;
     }
 
+    const int staging =
+        openrac_mp_ui_open(alone, "staging", 0.0f, 0.0f, 1.0f, 1.0f, OPENRAC_MP_UI_OVERLAY);
     const int scores =
         openrac_mp_ui_open(alone, "scoreboard", 0.0f, 0.0f, 1.0f, 1.0f, OPENRAC_MP_UI_OVERLAY);
     openrac_mp_ui_destroy(alone);
@@ -1509,6 +1676,7 @@ int rac3_mp_ui_describe(const char* json, size_t size) {
         return 0;
     }
 
+    g_server_staging = staging;
     g_server_scores = scores;
     g_bound = -1;
     g_vanilla = 0;
