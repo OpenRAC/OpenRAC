@@ -578,9 +578,10 @@ static openrac_front_end front_end = {
 
 /* From crt0 (entry.c), not a constructor: the game is a static library, and nothing else names this
  * file, so a constructor here is dropped with it at the link. */
-void rac3_loading_skip(void);    /* host/loading.c */
-void rac3_loading_install(void); /* host/loading.c */
-gaddr rac3_language_word(void);  /* host/options.c */
+void rac3_loading_skip(void);              /* host/loading.c */
+void rac3_loading_install(void);           /* host/loading.c */
+gaddr rac3_language_word(void);            /* host/options.c */
+int rac3_mp_presence(char* out, int size); /* host/mp_presence.c */
 int rac3_touch(const char** context, const char* hints[OPENRAC_TOUCH_HINTS_MAX]); /* host/touch.c */
 
 /* Hands the window this game's state readers, tools and front end (game_host.h). */
@@ -591,6 +592,7 @@ void rac3_install_tools(void) {
     openrac_game_loading_draws_world = loading_draws_world;
     rac3_loading_install();
     openrac_game_bolts = bolts;
+    openrac_game_presence = rac3_mp_presence;
     openrac_game_skip_buttons = skip_buttons;
     openrac_game_touch = rac3_touch;
     openrac_game_hero_position = hero_position;

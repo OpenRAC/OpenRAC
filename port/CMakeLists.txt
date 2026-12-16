@@ -257,6 +257,9 @@ openrac_add_test(exit_words INCLUDES .)
 openrac_add_test(menu_fit INCLUDES .)
 # Which undrawn ticks keep the window's last picture (game/common/program/undrawn_ticks.h).
 openrac_add_test(undrawn_ticks INCLUDES .)
+# Which lines for the launcher's Discord presence are said (game/common/program/presence_line.h).
+openrac_add_test(presence_line
+  SOURCES tests/presence_line_test.cpp game/common/program/presence_line.cpp INCLUDES . game/common)
 # Which display lists one picture draws when the game's picture spans its sends
 # (game/common/program/picture_lists.h).
 openrac_add_test(picture_lists INCLUDES .)
@@ -674,6 +677,10 @@ openrac_add_c_test(rac3_save INCLUDES game/rac3-pal/host
 # Up Your Arsenal's online lines in the port's log: whole lines, warnings apart, the long ones in
 # pieces.
 openrac_add_c_test(rac3_mp_log SOURCES tests/rac3_mp_log_test.c game/rac3-pal/host/mp_log.c
+  INCLUDES game/common/include runtime/include game/rac3-pal/host)
+# Up Your Arsenal's multiplayer as its line for the launcher's Discord presence says it.
+openrac_add_c_test(rac3_mp_presence NO_STRICT_ALIASING
+  SOURCES tests/rac3_mp_presence_test.c game/rac3-pal/host/mp_presence.c
   INCLUDES game/common/include runtime/include game/rac3-pal/host)
 # Up Your Arsenal's multiplayer images as each copy of SendImage hands them over, let go with the
 # executable, and its 2D screen from the frame block a split-screen view does not move.

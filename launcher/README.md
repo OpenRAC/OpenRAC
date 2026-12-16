@@ -408,7 +408,9 @@ Online:
 - **Discord**, unless switched off in Settings: Rich Presence over Discord's
   local socket (Linux, macOS) or named pipe (Windows). While a game plays it
   shows the game, planet, bolts and time, and links to openrac.dev and
-  GitHub.
+  GitHub. In multiplayer it shows the stage (menus, lobby, staging, match,
+  results), the mode, the map, the number of players and the time, never a
+  room code, a server address or a player's name.
 
 ## License and credits
 

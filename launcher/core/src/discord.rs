@@ -6,7 +6,18 @@
 //!
 //! A play job's presence is decided here too, so the launcher's `run_action` command only
 //! forwards to it: [`play`] is the status a play job starts with, [`read_game_log`] what a line of
-//! its log changes, and [`DiscordIpc::end_play`] what is shown when it ends.
+//! its log changes ([`places`] names its levels, [`multiplayer`] reads its multiplayer), and
+//! [`Presence::end_play`] what is shown when it ends. [`Presence`] is what the launcher holds: it
+//! sends from a thread of its own, inside Discord's limit of updates.
+//!
+//! What is never shown: a room's code, a server's address, another player's name, and the secrets
+//! that let others join.
+
+pub mod multiplayer;
+pub mod places;
+mod worker;
+
+pub use worker::Presence;
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -15,6 +26,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::actions::Scope;
+use multiplayer::Multiplayer;
+use places::Place;
 
 /// The connection to Discord: its socket, or on Windows its named pipe opened as a file.
 #[cfg(unix)]
@@ -47,6 +60,9 @@ pub struct Activity {
     pub state: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamps: Option<ActivityTimestamps>,
+    /// The players in the room or the match: Discord writes "(3 of 8)" after the state.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub party: Option<ActivityParty>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub assets: Option<ActivityAssets>,
     /// Up to two links under the activity; Discord shows them to others, not to yourself.
@@ -75,6 +91,12 @@ pub struct ActivityTimestamps {
     pub start: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub end: Option<u64>,
+}
+
+/// A party's players and the most it takes. It has no id: that is for joining, which is not offered.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActivityParty {
+    pub size: [u32; 2],
 }
 
 /// Discord's field names: snake_case (`large_image`); other spellings are ignored.
@@ -123,12 +145,14 @@ pub struct DiscordIpc {
     #[cfg(any(unix, windows))]
     stream: Option<Connection>,
     seq: u64,
-    /// The planet the running game reported (`planet_from_log`), shown while it plays, and since
-    /// when (the elapsed time counts from there).
-    planet: Option<Place>,
-    planet_since: u64,
+    /// Where the running game last said the player is, shown while it plays, and since when (the
+    /// elapsed time counts from there).
+    scene: Scene,
+    scene_since: u64,
     /// The player's bolts, as the running game last logged them.
     bolts: Option<u32>,
+    /// Whether this play's game says what it does in its multiplayer, beyond its levels.
+    told: bool,
     last: Option<(DiscordStatus, u64)>,
     /// No new connection attempt before this (seconds): a socket Discord no longer answers costs
     /// a whole handshake wait, so it is not retried on every status change.
@@ -142,21 +166,25 @@ impl DiscordIpc {
             #[cfg(any(unix, windows))]
             stream: None,
             seq: 0,
-            planet: None,
-            planet_since: 0,
+            scene: Scene::Menus,
+            scene_since: 0,
             bolts: None,
+            told: false,
             last: None,
             retry_at: 0,
         }
     }
 
-    pub fn set_client_id(&mut self, id: impl Into<String>) {
+    /// Shows the presence as another Discord application from now on. Whether it is another one.
+    pub fn set_client_id(&mut self, id: impl Into<String>) -> bool {
         let new_id = id.into();
-        if self.client_id != new_id {
-            self.client_id = new_id;
-            self.disconnect();
-            self.retry_at = 0;
+        if self.client_id == new_id {
+            return false;
         }
+        self.client_id = new_id;
+        self.disconnect();
+        self.retry_at = 0;
+        true
     }
 
     pub fn disconnect(&mut self) {
@@ -252,59 +280,69 @@ impl DiscordIpc {
         }
     }
 
-    /// The planet being played; shown at once if a game is playing.
-    pub fn set_planet(&mut self, planet: Option<Place>) -> Result<(), String> {
-        if self.planet == planet {
-            return Ok(());
-        }
-        if planet.is_none() {
-            self.bolts = None;
-        }
-        self.planet = planet;
-        self.planet_since = now_sec();
-        self.resend_playing()
-    }
+    /// What a line of the running game's log said ([`read_game_log`]). Whether it changes what is
+    /// shown, which it does only while a game plays.
+    pub fn on_game_log(&mut self, log: GameLog) -> bool {
+        let playing = matches!(self.last, Some((DiscordStatus::PlayingGame { .. }, _)));
 
-    /// The player's bolts; shown at once if a game is playing.
-    pub fn set_bolts(&mut self, bolts: u32) -> Result<(), String> {
-        if self.bolts == Some(bolts) {
-            return Ok(());
-        }
-        self.bolts = Some(bolts);
-        self.resend_playing()
-    }
-
-    /// What a line of the running game's log said ([`read_game_log`]): its planet or its bolts.
-    pub fn on_game_log(&mut self, log: GameLog) -> Result<(), String> {
         match log {
-            GameLog::Place(place) => self.set_planet(Some(place)),
-            GameLog::Bolts(bolts) => self.set_bolts(bolts),
+            GameLog::Bolts(bolts) => {
+                let shown = matches!(self.scene, Scene::Level(_)) && self.bolts != Some(bolts);
+                self.bolts = Some(bolts);
+                playing && shown
+            }
+            GameLog::Scene(scene) => self.set_scene(scene) && playing,
+            // A game that says what it does in its multiplayer says more than its level does.
+            GameLog::MultiplayerLevel(_) if matches!(self.scene, Scene::Multiplayer(_)) && self.told => false,
+            GameLog::MultiplayerLevel(level) => self.set_scene(Scene::Multiplayer(level)) && playing,
+            GameLog::Multiplayer(now) => {
+                self.told = true;
+                match now {
+                    Some(now) => self.set_scene(Scene::Multiplayer(now)) && playing,
+                    // A level logged since the player left the multiplayer stays.
+                    None if matches!(self.scene, Scene::Multiplayer(_)) => self.set_scene(Scene::Menus) && playing,
+                    None => false,
+                }
+            }
         }
     }
 
-    /// A play job ended: its planet and bolts are forgotten and the launcher is shown again.
+    /// Puts the player in `scene`. Whether it is another one than before.
+    fn set_scene(&mut self, scene: Scene) -> bool {
+        if self.scene == scene {
+            return false;
+        }
+        // A player who joins the room does not start its clock again.
+        let goes_on = matches!((&scene, &self.scene), (Scene::Multiplayer(now), Scene::Multiplayer(before)) if now.goes_on(before));
+        if !goes_on {
+            self.scene_since = now_sec();
+        }
+        self.scene = scene;
+        true
+    }
+
+    /// A play job ended: what its game logged is forgotten and the launcher is shown again.
     /// `app_start` is when the launcher started, the idle status's elapsed time.
-    pub fn end_play(&mut self, app_start: u64) -> Result<(), String> {
-        let _ = self.set_planet(None);
-        self.set_status(&DiscordStatus::Idle, app_start)
+    pub fn end_play(&mut self, app_start: u64) {
+        self.scene = Scene::Menus;
+        self.bolts = None;
+        self.told = false;
+        self.set_status(DiscordStatus::Idle, app_start);
     }
 
-    fn resend_playing(&mut self) -> Result<(), String> {
-        match self.last.clone() {
-            Some((status @ DiscordStatus::PlayingGame { .. }, app_start)) => self.set_status(&status, app_start),
-            _ => Ok(()),
-        }
+    /// Keeps `status` as what [`DiscordIpc::show`] shows. `app_start` is when the launcher started:
+    /// the elapsed time of the statuses outside a game.
+    pub fn set_status(&mut self, status: DiscordStatus, app_start: u64) {
+        self.last = Some((status, app_start));
     }
 
-    /// Shows `status`, and keeps it to show again when the planet or the bolts change. `app_start`
-    /// is when the launcher started: the elapsed time of the statuses outside a game.
-    pub fn set_status(&mut self, status: &DiscordStatus, app_start: u64) -> Result<(), String> {
-        self.last = Some((status.clone(), app_start));
-        let activity = self.activity(status, app_start);
-        self.update_activity(Some(&activity))
+    /// Sends the status, with what the running game last logged.
+    pub fn show(&mut self) -> Result<(), String> {
+        let activity = self.last.as_ref().map(|(status, app_start)| self.activity(status, *app_start));
+        self.update_activity(activity.as_ref())
     }
 
-    /// The activity `status` shows, with the planet and bolts last logged while a game plays.
+    /// The activity `status` shows, with what the game last logged while one plays.
     fn activity(&self, status: &DiscordStatus, app_start: u64) -> Activity {
         let activity = match status {
             DiscordStatus::Idle => Activity {
@@ -343,16 +381,25 @@ impl DiscordIpc {
                     name: Some(title.clone()),
                     kind: Some(0),
                     status_display_type: Some(0),
-                    details: Some(match &self.planet {
-                        Some(Place { planet, location: Some(location) }) => format!("Exploring {planet} · {location}"),
-                        Some(Place { planet, location: None }) => format!("Exploring {planet}"),
-                        None => "In the menus".into(),
+                    details: Some(match &self.scene {
+                        Scene::Menus => "In the menus".into(),
+                        Scene::Level(Some(place)) => place.doing(),
+                        Scene::Level(None) => "In a level".into(),
+                        Scene::Multiplayer(now) => now.details(),
                     }),
-                    state: self.planet.as_ref().and(self.bolts).map(|b| format!("{} bolts", thousands(b))),
+                    state: match &self.scene {
+                        Scene::Menus => None,
+                        Scene::Level(_) => self.bolts.map(|b| format!("{} bolts", thousands(b))),
+                        Scene::Multiplayer(now) => Some(now.state()),
+                    },
+                    party: match &self.scene {
+                        Scene::Multiplayer(now) => now.party().map(|size| ActivityParty { size }),
+                        _ => None,
+                    },
                     timestamps: Some(ActivityTimestamps {
-                        start: Some(match self.planet {
-                            Some(_) => self.planet_since,
-                            None => start_time.unwrap_or(current_sec),
+                        start: Some(match self.scene {
+                            Scene::Menus => start_time.unwrap_or(current_sec),
+                            _ => self.scene_since,
                         }),
                         end: None,
                     }),
@@ -386,30 +433,24 @@ impl DiscordIpc {
     }
 }
 
-/// Where the player is: the planet, and the place on it when the game's level is known.
+/// Where the running game last said the player is.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Place {
-    pub planet: String,
-    pub location: Option<String>,
+pub enum Scene {
+    /// No level yet: the game's start and its menus.
+    Menus,
+    /// A level, and its place when its name is known.
+    Level(Option<Place>),
+    /// The game's multiplayer.
+    Multiplayer(Multiplayer),
 }
 
-/// The level a running port announces in its log ("now playing level N", port/game/common/main.cpp)
-/// as a place, for the games whose levels are known.
-pub fn planet_from_log(game: &str, line: &str) -> Option<Place> {
-    let level: usize = line.split("now playing level ").nth(1)?.trim().parse().ok()?;
-    match game {
-        "rac1" => Some(Place {
-            planet: crate::saves::RAC1_PLANETS.get(level)?.to_string(),
-            location: crate::saves::RAC1_LOCATIONS.get(level).map(|l| l.to_string()),
-        }),
-        "rac2" => {
-            Some(Place { planet: crate::saves::rac2_planet(u32::try_from(level).ok()?)?.to_string(), location: None })
-        }
-        _ => Some(Place { planet: format!("Level {level}"), location: None }),
-    }
+/// The number of the level a running port announces ("now playing level N",
+/// port/game/common/program/vsync.cpp).
+fn level_from_log(line: &str) -> Option<u32> {
+    line.split("now playing level ").nth(1)?.trim().parse().ok()
 }
 
-/// The bolts a running port logs ("bolts N", port/game/common/main.cpp).
+/// The bolts a running port logs ("bolts N", port/game/common/program/vsync.cpp).
 pub fn bolts_from_log(line: &str) -> Option<u32> {
     line.split("] bolts ").nth(1)?.trim().parse().ok()
 }
@@ -417,16 +458,26 @@ pub fn bolts_from_log(line: &str) -> Option<u32> {
 /// What a line of a running game's log changes in its presence.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GameLog {
-    /// The game started a level: the place the player is now in.
-    Place(Place),
+    /// The game started a level of its story.
+    Scene(Scene),
+    /// The game started a level that is its multiplayer's: its menus or a map.
+    MultiplayerLevel(Multiplayer),
+    /// What the player does in the multiplayer now; none once it is left.
+    Multiplayer(Option<Multiplayer>),
     /// The player's bolts.
     Bolts(u32),
 }
 
-/// What `line` of game `game`'s log changes in its presence ([`planet_from_log`], else
-/// [`bolts_from_log`]); none for any other line, the most of them.
+/// What `line` of game `game`'s log changes in its presence; none for a line that changes nothing,
+/// the most of them.
 pub fn read_game_log(game: &str, line: &str) -> Option<GameLog> {
-    planet_from_log(game, line).map(GameLog::Place).or_else(|| bolts_from_log(line).map(GameLog::Bolts))
+    if let Some(level) = level_from_log(line) {
+        return Some(match Multiplayer::from_level(game, level) {
+            Some(multiplayer) => GameLog::MultiplayerLevel(multiplayer),
+            None => GameLog::Scene(Scene::Level(places::place(game, level))),
+        });
+    }
+    multiplayer::from_log(line).map(GameLog::Multiplayer).or_else(|| bolts_from_log(line).map(GameLog::Bolts))
 }
 
 /// The presence of a play job: its game and the status it starts with.
@@ -707,6 +758,7 @@ mod tests {
             details: Some("Exploring Kerwan".into()),
             state: None,
             timestamps: Some(ActivityTimestamps { start: Some(1700000000), end: None }),
+            party: Some(ActivityParty { size: [3, 8] }),
             assets: Some(ActivityAssets {
                 large_image: Some(game_image_url("rac1")),
                 large_text: Some("Ratchet & Clank".into()),
@@ -719,121 +771,168 @@ mod tests {
         assert!(json.contains("\"name\":\"Ratchet & Clank\",\"type\":0,\"status_display_type\":0"));
         assert!(json.contains("\"details\":\"Exploring Kerwan\""));
         assert!(!json.contains("\"state\""));
+        assert!(json.contains("\"party\":{\"size\":[3,8]}"));
         assert!(json.contains("\"large_image\":\"rac1\""));
         assert!(json.contains("\"buttons\":[{\"label\":\"OpenRAC\",\"url\":\"https://openrac.dev\"}"));
     }
 
     #[test]
-    fn reads_the_planet_from_the_port_log() {
-        assert_eq!(
-            planet_from_log("rac1", "[info] now playing level 3"),
-            Some(Place { planet: "Kerwan".into(), location: Some("Metropolis".into()) })
-        );
-        assert_eq!(
-            planet_from_log("rac1", "[info] now playing level 6"),
-            Some(Place { planet: "Nebula G34".into(), location: Some("Blarg Station".into()) })
-        );
+    fn reads_the_bolts_from_the_port_log() {
         assert_eq!(bolts_from_log("[info] bolts 1250"), Some(1250));
         assert_eq!(bolts_from_log("[info] 2500 frames"), None);
         assert_eq!(thousands(0), "0");
         assert_eq!(thousands(1250), "1,250");
         assert_eq!(thousands(1234567), "1,234,567");
-        assert_eq!(
-            planet_from_log("rac2", "[info] now playing level 4"),
-            Some(Place { planet: "Barlow".into(), location: None })
-        );
-        assert_eq!(
-            planet_from_log("rac2", "[info] now playing level 30"),
-            Some(Place { planet: "Insomniac Museum".into(), location: None })
-        );
-        assert_eq!(planet_from_log("rac2", "[info] now playing level 21"), None);
-        assert_eq!(
-            planet_from_log("rac3", "[info] now playing level 4"),
-            Some(Place { planet: "Level 4".into(), location: None })
-        );
-        assert_eq!(planet_from_log("rac1", "[info] 4000 frames"), None);
     }
 
-    /// A client that never looks for Discord's socket: what it would show is read from
-    /// `activity`, so the tests do not depend on a Discord running on the machine.
-    fn offline() -> DiscordIpc {
-        let mut ipc = DiscordIpc::new(DEFAULT_CLIENT_ID);
-        ipc.retry_at = u64::MAX;
-        ipc
-    }
-
-    /// What `ipc` shows now: its last status, with the planet and bolts it has.
+    /// What `ipc` would show now, as [`DiscordIpc::show`] sends it: nothing is sent, so the tests do
+    /// not depend on a Discord running on the machine.
     fn shown(ipc: &DiscordIpc) -> Activity {
         let (status, app_start) = ipc.last.clone().expect("a status was set");
         ipc.activity(&status, app_start)
     }
 
-    /// `line` of rac1's log, as the play job hands it on.
-    fn log(ipc: &mut DiscordIpc, line: &str) {
-        if let Some(log) = read_game_log("rac1", line) {
-            let _ = ipc.on_game_log(log);
-        }
+    /// `line` of `game`'s log, as the play job hands it on. Whether what is shown changes.
+    fn log(ipc: &mut DiscordIpc, game: &str, line: &str) -> bool {
+        read_game_log(game, line).is_some_and(|log| ipc.on_game_log(log))
     }
 
-    fn playing_rac1() -> DiscordStatus {
-        DiscordStatus::PlayingGame {
+    /// A client whose game, `game`, plays since 1,700,000,000.
+    fn playing(game: &str) -> DiscordIpc {
+        let mut ipc = DiscordIpc::new(DEFAULT_CLIENT_ID);
+        let status = DiscordStatus::PlayingGame {
             title: "Ratchet & Clank".into(),
             region: "PAL".into(),
-            game_id: "rac1".into(),
+            game_id: game.into(),
             start_time: Some(1_700_000_000),
-        }
+        };
+        ipc.set_status(status, 1_600_000_000);
+        ipc
+    }
+
+    /// The two lines `ipc` shows, and the party after the second.
+    fn lines(ipc: &DiscordIpc) -> (String, String, Option<[u32; 2]>) {
+        let activity = shown(ipc);
+        (activity.details.unwrap(), activity.state.unwrap_or_default(), activity.party.map(|p| p.size))
     }
 
     #[test]
     fn a_play_shows_the_planet_and_bolts_the_game_logs() {
-        let mut ipc = offline();
-        let _ = ipc.set_status(&playing_rac1(), 1_600_000_000);
+        let mut ipc = playing("rac1");
         let menus = shown(&ipc);
         assert_eq!(menus.name.as_deref(), Some("Ratchet & Clank"));
         assert_eq!(menus.details.as_deref(), Some("In the menus"));
         assert_eq!(menus.state, None);
         assert_eq!(menus.timestamps.unwrap().start, Some(1_700_000_000));
 
-        // The lines port/game/common/main.cpp logs, as the play job reads them (common/log.cpp's
-        // "[info] " prefix). Bolts before a planet are kept, not shown.
-        log(&mut ipc, "[info] bolts 1250");
+        // The lines port/game/common/program/vsync.cpp logs, as the play job reads them
+        // (common/log.cpp's "[info] " prefix). Bolts before a planet are kept, not shown.
+        assert!(!log(&mut ipc, "rac1", "[info] bolts 1250"));
         assert_eq!(shown(&ipc).state, None);
-        log(&mut ipc, "[info] now playing level 3");
-        log(&mut ipc, "[info] 4000 frames");
-        let kerwan = shown(&ipc);
-        assert_eq!(kerwan.details.as_deref(), Some("Exploring Kerwan · Metropolis"));
-        assert_eq!(kerwan.state.as_deref(), Some("1,250 bolts"));
-        log(&mut ipc, "[info] bolts 1300");
+        assert!(log(&mut ipc, "rac1", "[info] now playing level 3"));
+        assert!(!log(&mut ipc, "rac1", "[info] 4000 frames"));
+        assert_eq!(lines(&ipc), ("Exploring Kerwan · Metropolis".into(), "1,250 bolts".into(), None));
+        assert!(log(&mut ipc, "rac1", "[info] bolts 1300"));
         assert_eq!(shown(&ipc).state.as_deref(), Some("1,300 bolts"));
     }
 
     #[test]
-    fn the_end_of_a_play_shows_the_launcher_and_forgets_the_planet() {
-        let mut ipc = offline();
-        let _ = ipc.set_status(&playing_rac1(), 1_600_000_000);
-        log(&mut ipc, "[info] now playing level 3");
-        log(&mut ipc, "[info] bolts 1250");
+    fn a_level_without_a_name_shows_no_number() {
+        let mut ipc = playing("rac4");
+        log(&mut ipc, "rac4", "[info] now playing level 3");
+        assert_eq!(lines(&ipc).0, "In a level");
+    }
 
-        let _ = ipc.end_play(1_600_000_000);
+    #[test]
+    fn a_play_shows_the_multiplayer_the_game_logs() {
+        let mut ipc = playing("rac3");
+        log(&mut ipc, "rac3", "[info] now playing level 39");
+        assert_eq!(lines(&ipc), ("Multiplayer".into(), "In the menus".into(), None));
+
+        log(&mut ipc, "rac3", "[info] presence multiplayer stage=staging map=41 mode=ctf players=3 max=8");
+        let staging = ("Capture the Flag · Hoven Gorge".to_string(), "In staging".to_string());
+        assert_eq!(lines(&ipc), (staging.0, staging.1, Some([3, 8])));
+
+        // The map's level says less than the line before it did, so it changes nothing.
+        assert!(!log(&mut ipc, "rac3", "[info] now playing level 41"));
+        assert_eq!(lines(&ipc).1, "In staging");
+        // The bolts are the story's.
+        assert!(!log(&mut ipc, "rac3", "[info] bolts 12"));
+
+        log(&mut ipc, "rac3", "[info] presence none");
+        assert_eq!(lines(&ipc), ("In the menus".into(), String::new(), None));
+        log(&mut ipc, "rac3", "[info] now playing level 1");
+        assert_eq!(lines(&ipc).0, "Exploring Veldin · Kyzil Plateau");
+        // A level that starts before the line that ends the multiplayer stays.
+        assert!(!log(&mut ipc, "rac3", "[info] presence none"));
+        assert_eq!(lines(&ipc).0, "Exploring Veldin · Kyzil Plateau");
+    }
+
+    #[test]
+    fn a_game_that_logs_its_levels_alone_shows_the_map() {
+        let mut ipc = playing("rac3");
+        log(&mut ipc, "rac3", "[info] now playing level 39");
+        assert!(log(&mut ipc, "rac3", "[info] now playing level 44"));
+        assert_eq!(lines(&ipc), ("Metropolis".into(), "In a match".into(), None));
+    }
+
+    #[test]
+    fn the_clock_starts_with_the_match_and_not_with_a_player() {
+        let mut ipc = playing("rac3");
+        log(&mut ipc, "rac3", "[info] presence multiplayer stage=match map=40 mode=siege players=8 max=8");
+        ipc.scene_since = 1_700_000_500;
+
+        log(&mut ipc, "rac3", "[info] presence multiplayer stage=match map=40 mode=siege players=7 max=8");
+        assert_eq!(lines(&ipc).2, Some([7, 8]));
+        assert_eq!(shown(&ipc).timestamps.unwrap().start, Some(1_700_000_500));
+
+        log(&mut ipc, "rac3", "[info] presence multiplayer stage=results map=40 mode=siege players=7 max=8");
+        assert_ne!(shown(&ipc).timestamps.unwrap().start, Some(1_700_000_500));
+    }
+
+    /// Discord refuses a line shorter than 2 or longer than 128 characters.
+    #[test]
+    fn every_line_fits_what_discord_takes() {
+        let games = [("rac1", 0..19), ("rac2", 0..31), ("rac3", 0..60)];
+        for (game, level) in games.into_iter().flat_map(|(game, levels)| levels.map(move |level| (game, level))) {
+            let mut ipc = playing(game);
+            log(&mut ipc, game, &format!("[info] now playing level {level}"));
+            let activity = shown(&ipc);
+            for line in activity.details.iter().chain(activity.state.iter()) {
+                assert!((2..=128).contains(&line.chars().count()), "{game} level {level}: {line}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_end_of_a_play_shows_the_launcher_and_forgets_the_game() {
+        let mut ipc = playing("rac1");
+        log(&mut ipc, "rac1", "[info] now playing level 3");
+        log(&mut ipc, "rac1", "[info] bolts 1250");
+
+        ipc.end_play(1_600_000_000);
 
         let idle = shown(&ipc);
         assert_eq!(idle.details.as_deref(), Some("In Launcher"));
         assert_eq!(idle.timestamps.unwrap().start, Some(1_600_000_000));
-        assert_eq!(ipc.planet, None);
-        assert_eq!(ipc.bolts, None);
+        // What its last lines say, read after its end, changes nothing that is shown.
+        assert!(!log(&mut ipc, "rac1", "[info] now playing level 4"));
+        ipc.end_play(1_600_000_000);
         // The next play starts in the menus, without the last one's planet or bolts.
-        let _ = ipc.set_status(&playing_rac1(), 1_600_000_000);
-        assert_eq!(shown(&ipc).details.as_deref(), Some("In the menus"));
-        assert_eq!(shown(&ipc).state, None);
+        let (status, app_start) = playing("rac1").last.unwrap();
+        ipc.set_status(status, app_start);
+        assert_eq!(lines(&ipc), ("In the menus".into(), String::new(), None));
     }
 
     #[test]
     fn reads_what_a_log_line_changes() {
+        let kerwan = Place::Planet { planet: "Kerwan", location: Some("Metropolis") };
         assert_eq!(
             read_game_log("rac1", "[info] now playing level 3"),
-            Some(GameLog::Place(Place { planet: "Kerwan".into(), location: Some("Metropolis".into()) }))
+            Some(GameLog::Scene(Scene::Level(Some(kerwan))))
         );
         assert_eq!(read_game_log("rac1", "[info] bolts 1250"), Some(GameLog::Bolts(1250)));
+        assert_eq!(read_game_log("rac3", "[info] presence none"), Some(GameLog::Multiplayer(None)));
         assert_eq!(read_game_log("rac1", "[info] 4000 frames"), None);
         assert_eq!(read_game_log("rac1", "[info] now playing level x"), None);
         assert_eq!(read_game_log("rac1", "[warning] bolts unknown"), None);
@@ -870,9 +969,11 @@ mod tests {
 
     #[test]
     fn handles_unconnected_ipc_gracefully() {
-        let mut ipc = DiscordIpc::new(DEFAULT_CLIENT_ID);
+        // An application Discord does not know: a Discord running on the machine shows nothing.
+        let mut ipc = DiscordIpc::new("0");
         // Does not panic or crash when Discord is offline
-        let _ = ipc.set_status(&DiscordStatus::Idle, now_sec());
+        ipc.set_status(DiscordStatus::Idle, now_sec());
+        let _ = ipc.show();
         let _ = ipc.clear();
     }
 

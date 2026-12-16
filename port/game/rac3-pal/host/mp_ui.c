@@ -91,6 +91,7 @@
  * 512 x 448 picture). */
 #define SCREEN_WIDGETS 0x110u
 #define SCREEN_FOCUS 0x290u
+#define SCREEN_BYTES 0x8768u /* the largest screen object (L39_00686810: the city lobby's) */
 #define WIDGET_MODE 0x4u
 #define WIDGET_RECT 0x50u
 #define WIDGET_FONT 0xC4u /* a text widget's font: 1 selects font 1, else font 0 (L39_00683CE8) */
@@ -1149,6 +1150,39 @@ static void screen_log(int mgr) {
         memcpy(last, line, sizeof last);
         rac3_mp_log("[info] rac3: mp screens: %s\n", line);
     }
+}
+
+/* Returns the game's settings object, 0 outside a game being set up or played. Its pointer is the
+ * executable's own memory, the same in the menus and in every map. */
+gaddr rac3_mp_ui_settings(void) {
+    return GREF(gaddr, GAME_SETTINGS);
+}
+
+/* Returns the id of the menus' current screen, and its object in `object`; -1 before the lobby is
+ * up. Only while level 39 is loaded: the manager is its memory. */
+int32_t rac3_mp_ui_screen(gaddr* object) {
+    const gaddr mgr = GREF(gaddr, SCREEN_MANAGER);
+
+    /* No manager yet, or a word the program has not written since it was loaded. */
+    if (mgr == 0 || mgr >= GUEST_RAM_SIZE - MGR_POPUP) {
+        return -1;
+    }
+
+    const int32_t current = GREF(int32_t, mgr + MGR_CURRENT);
+
+    /* No screen, or an index past the manager's table of them. */
+    if (current < 0 || current >= (int32_t)((MGR_IDS - MGR_SCREENS) / 4u)) {
+        return -1;
+    }
+
+    *object = GREF(gaddr, mgr + MGR_SCREENS + 4u * (gaddr)current);
+
+    /* The same for the object: a screen in the making has none. */
+    if (*object == 0 || *object >= GUEST_RAM_SIZE - SCREEN_BYTES) {
+        return -1;
+    }
+
+    return GREF(int32_t, mgr + MGR_IDS + 4u * (gaddr)current);
 }
 
 /* The separator lines of a screen (L39_0068A4A8: screen, group, count, colour, x, first y, pitch,

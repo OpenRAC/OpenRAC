@@ -176,6 +176,13 @@ extern void (*openrac_game_on_frame)(unsigned frame);
  * the launcher's Discord presence. */
 extern int (*openrac_game_bolts)(void);
 
+/* What the player does beyond a level, when a game installs it (rac3: mp_presence.c, its
+ * multiplayer): writes a line of at most `size` bytes to `out`, its end included, and returns 1;
+ * "" when there is nothing beyond the level. 0 when it cannot tell now: the last line stands. Asked
+ * once a frame and logged on a change for the launcher's Discord presence, so it holds no name,
+ * room code or address. */
+extern int (*openrac_game_presence)(char* out, int size);
+
 /* The buttons a pressed Start also presses while Skip cutscenes is on (settings skip_cutscenes), when
  * a game installs it: what the game's own skip of the scene playing now takes, as the window's pad
  * bits (0x4000 Cross, 0x0F00 the four shoulders), or 0 while nothing skippable plays (rac1: boot.c,

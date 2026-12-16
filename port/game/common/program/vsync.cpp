@@ -9,6 +9,7 @@
 // docs/port/DEBUGGING.md), and ends the program at --frames or when the window closes (finish,
 // leave).
 
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <csignal>
@@ -36,6 +37,7 @@
 #include "openrac/sound_engine.h"
 #include "program/control.h"
 #include "program/moby_states.h"
+#include "program/presence_line.h"
 #include "program/program.h"
 #include "program/undrawn_ticks.h"
 
@@ -517,6 +519,31 @@ void say_level_and_bolts() {
     }
 }
 
+// What the player does beyond a level (openrac_game_presence), once per change that lasts: the
+// launcher reads this line for Discord's presence too.
+void say_presence() {
+    // Long enough for any game's line, whose words are short.
+    static constexpr int kLineBytes = 160;
+    static PresenceLine shown;
+
+    // Only a game with something to say installs it.
+    if (openrac_game_presence == nullptr) {
+        return;
+    }
+
+    std::array<char, kLineBytes> line{};
+
+    // The game cannot tell now, so the last line stands.
+    if (openrac_game_presence(line.data(), static_cast<int>(line.size())) == 0) {
+        return;
+    }
+
+    // A line that lasted is said once; an empty one ends what was said before it.
+    if (const std::optional<std::string> said = shown.next(line.data())) {
+        log::info("presence {}", said->empty() ? "none" : *said);
+    }
+}
+
 // The frame's own work, after the picture: the count, the sound, the crash state, the mods, the
 // scripted runs, the level line, the game's and the tools' work, and the files written each 600.
 void frame_work() {
@@ -528,6 +555,7 @@ void frame_work() {
     moby_states::tick();
     control::tick();
     say_level_and_bolts();
+    say_presence();
 
     // The game's own per-frame work, when it has any.
     if (openrac_game_on_frame != nullptr) {

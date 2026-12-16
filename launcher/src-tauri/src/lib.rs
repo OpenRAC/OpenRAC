@@ -41,18 +41,14 @@ pub(crate) struct AppState {
     config: Mutex<Config>,
     config_file: Option<PathBuf>,
     jobs: Jobs,
-    discord: Arc<Mutex<DiscordState>>,
+    /// Discord's presence (core discord.rs), shared by the commands that change it.
+    discord: openrac_launcher_core::discord::Presence,
     /// The copy of OpenRAC this launcher carries, if it was built with one (detect::bundled_root).
     bundled: Option<PathBuf>,
     /// A mod code's link that came before the page could listen (modset_take_link).
     modset_link: Arc<Mutex<Option<String>>>,
     /// The mod index last fetched and checked (index_fetch), which index_resolve and index_apply read.
     mod_index: Mutex<Option<index::ModIndex>>,
-}
-
-struct DiscordState {
-    ipc: openrac_launcher_core::discord::DiscordIpc,
-    app_start: u64,
 }
 
 #[derive(Serialize)]
@@ -321,22 +317,7 @@ fn save_config(state: State<'_, AppState>, mut config: Config) -> Result<Config,
     saves::set_card_root(config.save_dir.clone());
     *state.config.lock().unwrap() = config.clone();
 
-    let discord = state.discord.clone();
-    let target_id = config
-        .discord_client_id
-        .clone()
-        .unwrap_or_else(|| openrac_launcher_core::discord::DEFAULT_CLIENT_ID.to_string());
-    let rpc_enabled = config.discord_rpc;
-    tauri::async_runtime::spawn(async move {
-        let _ = tauri::async_runtime::spawn_blocking(move || {
-            let mut discord = discord.lock().unwrap();
-            discord.ipc.set_client_id(target_id);
-            if !rpc_enabled {
-                let _ = discord.ipc.clear();
-            }
-        })
-        .await;
-    });
+    state.discord.settings(config.discord_rpc, discord_client_id(&config));
 
     Ok(config)
 }
@@ -479,14 +460,8 @@ async fn run_action(
         }
         _ => None,
     };
-    if let (Some(play), true) = (&play, config.discord_rpc) {
-        let discord = state.discord.clone();
-        let status = play.status.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            let mut discord = discord.lock().unwrap();
-            let app_start = discord.app_start;
-            let _ = discord.ipc.set_status(&status, app_start);
-        });
+    if let Some(play) = &play {
+        state.discord.status(play.status.clone());
     }
     let play_game = play.map(|p| p.game);
     // On Android the game is an activity of the launcher's own, not a program it runs.
@@ -503,17 +478,12 @@ async fn run_action(
         let _snapshot = &bake_mods;
         match &event {
             Event::Output { line, .. } => {
-                // The planet and bolts the game logs.
+                // The planet, the bolts and the multiplayer the game logs.
                 if let Some(log) =
                     play_game.as_deref().and_then(|game| openrac_launcher_core::discord::read_game_log(game, line))
                 {
                     if let Some(st) = app_handle.try_state::<AppState>() {
-                        if st.config.lock().unwrap().discord_rpc {
-                            let discord = st.discord.clone();
-                            tauri::async_runtime::spawn_blocking(move || {
-                                let _ = discord.lock().unwrap().ipc.on_game_log(log);
-                            });
-                        }
+                        st.discord.game_log(log);
                     }
                 }
             }
@@ -528,15 +498,7 @@ async fn run_action(
                 ));
                 if is_play {
                     if let Some(st) = app_handle.try_state::<AppState>() {
-                        let cfg = st.config.lock().unwrap().clone();
-                        if cfg.discord_rpc {
-                            let discord = st.discord.clone();
-                            tauri::async_runtime::spawn_blocking(move || {
-                                let mut discord = discord.lock().unwrap();
-                                let app_start = discord.app_start;
-                                let _ = discord.ipc.end_play(app_start);
-                            });
-                        }
+                        st.discord.end_play();
                     }
                 }
             }
@@ -1227,20 +1189,7 @@ fn set_discord_status(
     state: State<'_, AppState>,
     status: openrac_launcher_core::discord::DiscordStatus,
 ) -> Result<(), String> {
-    let config = state.config.lock().unwrap().clone();
-    let discord = state.discord.clone();
-    tauri::async_runtime::spawn(async move {
-        let _ = tauri::async_runtime::spawn_blocking(move || {
-            let mut discord = discord.lock().unwrap();
-            if !config.discord_rpc {
-                let _ = discord.ipc.clear();
-                return;
-            }
-            let app_start = discord.app_start;
-            let _ = discord.ipc.set_status(&status, app_start);
-        })
-        .await;
-    });
+    state.discord.status(status);
     Ok(())
 }
 
@@ -3921,7 +3870,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     }
     let bundled = bundled_copy(app, &mut config);
     settle_root(&mut config, bundled.as_deref());
-    let discord = start_discord(&config);
+    let discord = openrac_launcher_core::discord::Presence::start(config.discord_rpc, discord_client_id(&config));
     start_log(app, config_file.as_deref());
     migrate_install_saves(&config);
     tidy_set_ups(&config);
@@ -4109,25 +4058,9 @@ fn settle_root(config: &mut Config, bundled: Option<&Path>) {
     }
 }
 
-/// Discord's connection, shared by the commands that change the status (`set_discord_status`,
-/// `run_action`). Discord can take seconds to answer: with the setting on, it is connected and
-/// shown idle without holding up the window.
-fn start_discord(config: &Config) -> Arc<Mutex<DiscordState>> {
-    let client_id = config
-        .discord_client_id
-        .clone()
-        .unwrap_or_else(|| openrac_launcher_core::discord::DEFAULT_CLIENT_ID.to_string());
-    let ipc = openrac_launcher_core::discord::DiscordIpc::new(client_id);
-    let app_start = openrac_launcher_core::discord::now_sec();
-    let discord = Arc::new(Mutex::new(DiscordState { ipc, app_start }));
-    if config.discord_rpc {
-        let discord = discord.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            let mut discord = discord.lock().unwrap();
-            let _ = discord.ipc.set_status(&openrac_launcher_core::discord::DiscordStatus::Idle, app_start);
-        });
-    }
-    discord
+/// The Discord application the presence is shown as: the settings' own, or OpenRAC's.
+fn discord_client_id(config: &Config) -> String {
+    config.discord_client_id.clone().unwrap_or_else(|| openrac_launcher_core::discord::DEFAULT_CLIENT_ID.to_string())
 }
 
 /// Memory cards and settings that some development builds kept in the install folder go to the
