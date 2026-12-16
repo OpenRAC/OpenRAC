@@ -2,7 +2,8 @@
   "contexts": {
     "foot": {
       "actions": [
-        { "id": "strafe", "icon": "strafe", "press": ["l2"], "at": 0, "size": "small", "side": "left", "toggle": true, "wide": true }
+        { "id": "strafe", "icon": "strafe", "press": ["l2"], "at": 0, "size": "small", "side": "left", "toggle": true, "wide": true },
+        { "id": "throw", "icon": "throw", "press": ["r1"], "then": ["square"], "at": 6, "size": "small" }
       ]
     },
     "ship": {

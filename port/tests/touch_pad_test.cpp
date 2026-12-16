@@ -6,6 +6,9 @@
 
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <span>
 #include <string>
 #include <string_view>
@@ -1256,6 +1259,130 @@ void test_snapping() {
     CHECK(snapping.guide_x() < 0.0f && snapping.guide_y() < 0.0f);
 }
 
+// Returns the text of `path` under the built-in touch folder (game/common/touch); empty when it
+// cannot be read.
+std::string touch_file(const std::string& path) {
+    std::ifstream in(std::filesystem::path(OPENRAC_TOUCH_DIR) / path, std::ios::binary);
+
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+// Returns the action `id` of `actions`, or null.
+const TouchAction* find_action(const std::vector<TouchAction>& actions, std::string_view id) {
+    // Each action in order; the first with the id is the one.
+    for (const TouchAction& a : actions) {
+        // The id asked for.
+        if (a.id == id) {
+            return &a;
+        }
+    }
+
+    return nullptr;
+}
+
+// The built-in sets of each game with a wrench throw: Ratchet on foot has it (R1, then Square, in
+// arc place 6, above the wrench); the other heroes and situations do not.
+void test_the_wrench_throw_shows_only_for_ratchet() {
+    CHECK(!touch_file("icons/throw.svg").empty());
+
+    // The games whose sets add the throw.
+    for (const char* game : {"rac1", "rac2", "rac3"}) {
+        TouchActionSets sets;
+        std::string error;
+
+        CHECK(sets.read(touch_file("sets/common.json"), "common", error));
+        CHECK(sets.read(touch_file(std::string("sets/") + game + ".json"), game, error));
+        const std::vector<TouchAction> foot = sets.actions("foot");
+        const TouchAction* thrown = find_action(foot, "throw");
+
+        CHECK(thrown != nullptr);
+
+        // The throw found: its buttons and place.
+        if (thrown != nullptr) {
+            CHECK(thrown->press == bit(Button::R1) && thrown->then == bit(Button::Square));
+            CHECK(thrown->icon == "throw" && thrown->at == 6);
+        }
+
+        // Clank, Giant Clank, the dying hero and the rest show no throw.
+        for (const char* other : {"default", "clank", "giant_clank", "swim", "grind", "ship"}) {
+            CHECK(find_action(sets.actions(other), "throw") == nullptr);
+        }
+    }
+}
+
+// Up Your Arsenal's built-in set (sets/rac3.json over common.json): each context its touch.c
+// gives exists, every icon is drawn, and the moves the game makes are on the right buttons.
+void test_up_your_arsenals_contexts() {
+    TouchActionSets sets;
+    std::string error;
+
+    CHECK(sets.read(touch_file("sets/common.json"), "common", error));
+    CHECK(sets.read(touch_file("sets/rac3.json"), "rac3", error));
+
+    // Each context the game's touch.c names has buttons, each with its icon.
+    for (const char* context :
+         {"foot",        "foot_strafe", "default",     "swim",        "grind",     "clank",
+          "giant_clank", "disguise",    "vidcomic",    "turboslider", "hovership", "gunner",
+          "turret",      "hacker",      "look_around", "menu",        "map",       "dialog",
+          "vendor",      "cutscene",    "front_end"}) {
+        const std::vector<TouchAction> actions = sets.actions(context);
+
+        CHECK(!actions.empty());
+
+        // Every action's icon is one of the built-in ones.
+        for (const TouchAction& a : actions) {
+            CHECK(!touch_file("icons/" + a.icon + ".svg").empty());
+        }
+    }
+
+    // Lock-strafe and first person move crouch (and so the throw and the long jump) to R2.
+    const std::vector<TouchAction> strafe_set = sets.actions("foot_strafe");
+    const TouchAction* crouch = find_action(strafe_set, "crouch");
+    const TouchAction* thrown = find_action(strafe_set, "throw");
+    const TouchAction* look = find_action(strafe_set, "look");
+
+    CHECK(crouch != nullptr && crouch->press == bit(Button::R2));
+    CHECK(thrown != nullptr && thrown->press == bit(Button::R2));
+    CHECK(look != nullptr && look->press == bit(Button::L2));
+
+    // Third person has the strafe toggle on L2, as Going Commando's; lock-strafe strafes itself.
+    const TouchAction* strafe = find_action(sets.actions("foot"), "strafe");
+
+    CHECK(strafe != nullptr && strafe->toggle && strafe->press == bit(Button::L2));
+    CHECK(find_action(strafe_set, "strafe") == nullptr);
+
+    // Clank's bot ring is picked with the left stick, and he has no crouch.
+    const std::vector<TouchAction> clank = sets.actions("clank");
+    const TouchAction* bots = find_action(clank, "bots");
+
+    CHECK(bots != nullptr && bots->stick && find_action(clank, "crouch") == nullptr);
+
+    // Qwark jumps, punches and crouches (aims) with R1; Circle fires only with a gun.
+    const std::vector<TouchAction> qwark = sets.actions("vidcomic");
+    const TouchAction* qwark_crouch = find_action(qwark, "crouch");
+    const TouchAction* qwark_fire = find_action(qwark, "fire");
+
+    CHECK(qwark_crouch != nullptr && qwark_crouch->press == bit(Button::R1));
+    CHECK(qwark_fire != nullptr && qwark_fire->when == "blaster");
+    CHECK(qwark_fire != nullptr && qwark_fire->press == bit(Button::Circle));
+
+    // The Turboslider slides with L1; the Hacker's puzzle turns with L1 and R1.
+    const TouchAction* slide = find_action(sets.actions("turboslider"), "slide");
+
+    CHECK(slide != nullptr && slide->press == bit(Button::L1));
+    CHECK(find_action(sets.actions("hacker"), "next") != nullptr);
+
+    // The seat swap shows only with its hint (multiplayer).
+    const TouchAction* seat = find_action(sets.actions("turboslider"), "seat");
+
+    CHECK(seat != nullptr && seat->when == "seats" && seat->press == bit(Button::R2));
+
+    // Qwark, the disguise and the vehicles have no throw.
+    for (const char* other : {"vidcomic", "disguise", "turboslider", "hovership", "gunner"}) {
+        CHECK(find_action(sets.actions(other), "throw") == nullptr);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -1289,6 +1416,8 @@ int main() {
     test_a_combination_before_the_first_frame_presses_both_at_once();
     test_a_finger_on_nothing_holds_nothing();
     test_a_steering_finger_without_its_action_pushes_nothing();
+    test_the_wrench_throw_shows_only_for_ratchet();
+    test_up_your_arsenals_contexts();
 
     return openrac::test::result();
 }

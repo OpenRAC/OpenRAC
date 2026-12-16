@@ -277,6 +277,22 @@
    "is": "0x001A4D30",
    "why": "hero_carried, hero + 0x150: the hero D_001A4BE0 is at the same address on both discs (names.tsv), and names.tsv describes hero_carried at NTSC-U 0x001A4D30"
   },
+  "0x001A65C0": {
+   "is": "0x001A65C0",
+   "why": "the hero's vehicle, hero + 0x19E0 (func_L01_005143C0 reads it in state 0x31); the hero D_001A4BE0 is at the same address on both discs (names.tsv)"
+  },
+  "0x001A7464": {
+   "is": "0x001A7464",
+   "why": "the hero's backpack-off short, hero + 0x2884 (func_L01_004F1638, func_L01_0050FB40); the hero D_001A4BE0 is at the same address on both discs (names.tsv), and NTSC-U's func_L19_003CD2B8 reads D_001A7464 too"
+  },
+  "0x001A66E4": {
+   "is": "0x001A66E4",
+   "why": "Qwark's gun type, hero + 0x1B04 (the Vid-comics' gun pickup func_L30_0034E040 and the shot func_L30_004E58F8); the hero D_001A4BE0 is at the same address on both discs (names.tsv)"
+  },
+  "0x001A66E8": {
+   "is": "0x001A66E8",
+   "why": "Qwark's gun ammo, hero + 0x1B08 (the same pickup and shot); the hero D_001A4BE0 is at the same address on both discs (names.tsv)"
+  },
   "0x001D55D0": {
    "is": "0x001D55D0",
    "why": "the two font headers (FontUpload func_0038E2B0 reads them, FontSelect func_0038E530 copies the selected one's into 0x001D55C0): NTSC-U's boot program registers a font's header at the same address (f_0038E140: lui 0x1D, addiu 0x55D0, the font's index times 4, sw), and Veldin's FontSelect reads it there too (f_0040D548)"

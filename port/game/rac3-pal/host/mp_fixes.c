@@ -337,10 +337,60 @@ static int fix_pad_pressed(int map, int pad, int (*game)(int)) {
     return game(pad);
 }
 
+/* The on-screen pad's player (touch.c): the first local player whose update ran, and how many
+ * times its update ran; the pad lets go of it when the count stops (the match ended). */
+static gaddr g_touch_player;
+static uint32_t g_touch_updates;
+#define TOUCH_IDLE_FRAMES 30 /* frames with no update before the pad lets go of the player */
+
+/* Returns the local player the on-screen pad follows, or 0 when none has updated for a while.
+ * Asked once a frame (touch.c). */
+gaddr rac3_mp_touch_player(void);
+
+gaddr rac3_mp_touch_player(void) {
+    static uint32_t s_last_updates;
+    static int s_idle;
+
+    /* A player whose update stopped running is gone: the next local one is taken. */
+    if (g_touch_updates != s_last_updates) {
+        s_last_updates = g_touch_updates;
+        s_idle = 0;
+    } else if (++s_idle > TOUCH_IDLE_FRAMES) {
+        g_touch_player = 0;
+    }
+
+    return g_touch_player;
+}
+
+/* Returns nonzero when multiplayer player `player` has no hit points left (touch.c). */
+int rac3_mp_player_dead(gaddr player);
+
+int rac3_mp_player_dead(gaddr player) {
+    return is_dead(player);
+}
+
+/* Notes local player `p`'s update for the on-screen pad. */
+static void touch_player_update(gaddr p) {
+    /* The first local player is kept until its updates stop. */
+    if (g_touch_player == 0) {
+        g_touch_player = p;
+    }
+
+    /* Only the kept player's updates count. */
+    if (g_touch_player == p) {
+        ++g_touch_updates;
+    }
+}
+
 /* Each player's update: the dead local player's input held, Metropolis's base flag.
  * Stock bugs, also worked around by the Horizon Private Server project; the port's own fixes. */
 static int fix_player_update(int map, int player, int (*game)(int)) {
     const gaddr p = (gaddr)player;
+
+    /* The on-screen pad follows a local player, with or without the fixes. */
+    if (p != 0 && GREF(uint8_t, p + PLAYER_IS_LOCAL) != 0) {
+        touch_player_update(p);
+    }
 
     /* Both fixes act on this console's own player only. */
     if (fixes_on() && p != 0 && GREF(uint8_t, p + PLAYER_IS_LOCAL) != 0) {

@@ -1,1 +1,9 @@
-{ "contexts": {} }
+{
+  "contexts": {
+    "foot": {
+      "actions": [
+        { "id": "throw", "icon": "throw", "press": ["r1"], "then": ["square"], "at": 6, "size": "small" }
+      ]
+    }
+  }
+}

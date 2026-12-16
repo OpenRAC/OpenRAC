@@ -940,7 +940,8 @@ endif()
 openrac_add_test(platform LIBS openrac_platform)
 set_tests_properties(platform PROPERTIES ENVIRONMENT "SDL_AUDIO_DRIVER=dummy")
 
-openrac_add_test(touch_pad LIBS openrac_platform)
+openrac_add_test(touch_pad LIBS openrac_platform
+  DEFINITIONS "OPENRAC_TOUCH_DIR=\"${PROJECT_SOURCE_DIR}/game/common/touch\"")
 
 openrac_add_test(camera_debug SOURCES tests/camera_debug_test.cpp
                  game/common/frontend/debug_camera.cpp scene/fly_camera.cpp scene/camera_glide.cpp

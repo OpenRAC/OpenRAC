@@ -1,0 +1,112 @@
+{
+  "contexts": {
+    "foot": {
+      "actions": [
+        { "id": "strafe", "icon": "strafe", "press": ["l2"], "at": 0, "size": "small", "side": "left", "toggle": true, "wide": true },
+        { "id": "throw", "icon": "throw", "press": ["r1"], "then": ["square"], "at": 6, "size": "small" }
+      ]
+    },
+    "foot_strafe": {
+      "extends": "default",
+      "actions": [
+        { "id": "dash", "icon": "dash", "press": ["r2"], "then": ["cross"], "at": 3, "size": "small" },
+        { "id": "crouch", "icon": "crouch", "press": ["r2"], "at": 5, "size": "small" },
+        { "id": "throw", "icon": "throw", "press": ["r2"], "then": ["square"], "at": 6, "size": "small" },
+        { "id": "look", "icon": "goggles", "press": ["l2"], "size": "small", "side": "left", "wide": true }
+      ]
+    },
+    "clank": {
+      "replace": true,
+      "extends": "base",
+      "actions": [
+        { "id": "jump", "icon": "jump", "press": ["cross"], "at": 0, "size": "large" },
+        { "id": "punch", "icon": "punch", "press": ["square"], "at": 4 },
+        { "id": "bots", "icon": "bots", "press": ["triangle"], "at": 2, "stick": true },
+        { "id": "look", "icon": "goggles", "press": ["l1"], "size": "small", "side": "left", "wide": true }
+      ]
+    },
+    "giant_clank": {
+      "replace": true,
+      "extends": "base",
+      "actions": [
+        { "id": "jump", "icon": "jump", "press": ["cross"], "at": 0, "size": "large" },
+        { "id": "laser", "icon": "blast", "press": ["circle"], "at": 1, "size": "large" },
+        { "id": "missile", "icon": "missile", "press": ["triangle"], "at": 2 },
+        { "id": "punch", "icon": "giant", "press": ["square"], "at": 4 },
+        { "id": "look", "icon": "goggles", "press": ["l1"], "size": "small", "side": "left", "wide": true }
+      ]
+    },
+    "disguise": {
+      "extends": "base",
+      "actions": [
+        { "id": "cross", "icon": "cross", "press": ["cross"], "at": 0, "size": "large" },
+        { "id": "circle", "icon": "circle", "press": ["circle"], "at": 1, "size": "large" },
+        { "id": "triangle", "icon": "triangle", "press": ["triangle"], "at": 2 },
+        { "id": "square", "icon": "square", "press": ["square"], "at": 4 }
+      ]
+    },
+    "vidcomic": {
+      "extends": "base",
+      "actions": [
+        { "id": "jump", "icon": "jump", "press": ["cross"], "at": 0, "size": "large" },
+        { "id": "fire", "icon": "fire", "press": ["circle"], "at": 1, "size": "large", "when": "blaster", "side": "arc" },
+        { "id": "punch", "icon": "punch", "press": ["square"], "at": 4 },
+        { "id": "crouch", "icon": "crouch", "press": ["r1"], "at": 5, "size": "small" }
+      ]
+    },
+    "turboslider": {
+      "extends": "base",
+      "actions": [
+        { "id": "drive", "icon": "boost", "press": ["cross"], "at": 0, "size": "large" },
+        { "id": "fire", "icon": "fire", "press": ["circle"], "at": 1, "size": "large" },
+        { "id": "leave", "icon": "back", "press": ["triangle"], "at": 2, "size": "small" },
+        { "id": "slide", "icon": "dash", "press": ["l1"], "at": 3, "size": "small" },
+        { "id": "reverse", "icon": "down", "press": ["square"], "at": 4 },
+        { "id": "seat", "icon": "swap", "press": ["r2"], "at": 5, "size": "small", "when": "seats", "side": "arc" }
+      ]
+    },
+    "hovership": {
+      "extends": "base",
+      "actions": [
+        { "id": "up", "icon": "up", "press": ["cross"], "at": 0, "size": "large" },
+        { "id": "fire", "icon": "fire", "press": ["circle"], "at": 1, "size": "large" },
+        { "id": "leave", "icon": "back", "press": ["triangle"], "at": 2, "size": "small" },
+        { "id": "down", "icon": "down", "press": ["square"], "at": 4 },
+        { "id": "seat", "icon": "swap", "press": ["r2"], "at": 5, "size": "small", "when": "seats", "side": "arc" }
+      ]
+    },
+    "gunner": {
+      "extends": "base",
+      "actions": [
+        { "id": "fire", "icon": "fire", "press": ["circle"], "at": 1, "size": "large" },
+        { "id": "leave", "icon": "back", "press": ["triangle"], "at": 2, "size": "small" },
+        { "id": "seat", "icon": "swap", "press": ["r2"], "at": 5, "size": "small", "when": "seats", "side": "arc" }
+      ]
+    },
+    "hacker": {
+      "dpad": true,
+      "actions": [
+        { "id": "shoot", "icon": "fire", "press": ["cross"], "at": 0, "size": "large" },
+        { "id": "back", "icon": "back", "press": ["triangle"], "at": 2 },
+        { "id": "prev", "icon": "prev", "press": ["l1"], "at": 3, "size": "small" },
+        { "id": "shoot_b", "icon": "blast", "press": ["square"], "at": 4 },
+        { "id": "next", "icon": "next", "press": ["r1"], "at": 5, "size": "small" },
+        { "id": "retry", "icon": "retry", "press": ["start"], "side": "top" }
+      ]
+    },
+    "map": {
+      "replace": true,
+      "extends": "base",
+      "actions": [
+        { "id": "back", "icon": "back", "press": ["triangle"], "at": 2 },
+        { "id": "list", "icon": "missions", "press": ["square"], "at": 4 },
+        { "id": "prev", "icon": "prev", "press": ["l1"], "at": 3, "size": "small" },
+        { "id": "next", "icon": "next", "press": ["r1"], "at": 5, "size": "small" }
+      ]
+    },
+    "look_around": {
+      "extends": "base",
+      "actions": []
+    }
+  }
+}

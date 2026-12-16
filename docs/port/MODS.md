@@ -322,7 +322,8 @@ An action needs `id`, `icon` and `press` (`cross`, `circle`, `square`,
 - `side`: `arc` (right thumb), `left` (above the stick), `top` or `hint`.
 - `at`: its own arc place, `0` to `7`, so it stays put across contexts. The
   game's sets give each button one place (cross 0, circle 1, triangle 2,
-  R1 3 and 5, square 4). Without `at` it takes the next free place. With
+  R1 3 and 5, square 4, the wrench throw 6: R1 then square, only as
+  Ratchet). Without `at` it takes the next free place. With
   `"side": "left"` it is a place beside the stick, `0` (lowest) to `2`.
 - `when`: shown only while this hint is up, in the `hint` places unless
   `side` says otherwise.

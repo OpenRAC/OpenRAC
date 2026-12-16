@@ -96,7 +96,7 @@ TouchPad::TouchPad() {
     group(G::Arc3, From::Right, 0.165f, 0.485f);
     group(G::Arc4, From::Right, 0.64f, 0.69f);
     group(G::Arc5, From::Right, 0.10f, 0.29f);
-    group(G::Arc6, From::Right, 0.62f, 0.45f);
+    group(G::Arc6, From::Right, 0.47f, 0.42f);
     group(G::Arc7, From::Right, 0.33f, 0.33f);
     // Beside the stick, above it, for the left thumb (what the shoulders under the left index
     // finger did on the pad: looking, strafing).

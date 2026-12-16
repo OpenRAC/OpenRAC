@@ -54,6 +54,12 @@
 #define RAC3_ADDR_0x001A57BCu 0x001A57BCu
 /* release.json: Veldin's program (rac3_level_pairs.py): the same instruction of the same code: func_L01_0034DBE8 (NTSC-U func_L01_0034D168) +0x8, 3 of 3 places agree */
 #define RAC3_ADDR_0x001A5E08u 0x001A5E08u
+/* release.json: the hero's vehicle, hero + 0x19E0 (func_L01_005143C0 reads it in state 0x31); the hero D_001A4BE0 is at the same address on both discs (names.tsv) */
+#define RAC3_ADDR_0x001A65C0u 0x001A65C0u
+/* release.json: Qwark's gun type, hero + 0x1B04 (the Vid-comics' gun pickup func_L30_0034E040 and the shot func_L30_004E58F8); the hero D_001A4BE0 is at the same address on both discs (names.tsv) */
+#define RAC3_ADDR_0x001A66E4u 0x001A66E4u
+/* release.json: Qwark's gun ammo, hero + 0x1B08 (the same pickup and shot); the hero D_001A4BE0 is at the same address on both discs (names.tsv) */
+#define RAC3_ADDR_0x001A66E8u 0x001A66E8u
 /* release.json: the same instruction of the same code in Veldin's program (rac3_level_pairs.py): func_L01_003090E0 (NTSC-U func_L01_00308E58) +0x80, 31 of 31 places agree */
 #define RAC3_ADDR_0x001A71A0u 0x001A71A0u
 /* release.json: Veldin's program (rac3_level_pairs.py): the same instruction of the same code: func_L01_003261E8 (NTSC-U func_L01_00325CE8) +0x100, 8 of 8 places agree */
@@ -62,6 +68,8 @@
 #define RAC3_ADDR_0x001A71D2u 0x001A71D2u
 /* D_001A7430 (names.tsv, the same address) */
 #define RAC3_ADDR_0x001A7430u 0x001A7430u
+/* release.json: the hero's backpack-off short, hero + 0x2884 (func_L01_004F1638, func_L01_0050FB40); the hero D_001A4BE0 is at the same address on both discs (names.tsv), and NTSC-U's func_L19_003CD2B8 reads D_001A7464 too */
+#define RAC3_ADDR_0x001A7464u 0x001A7464u
 /* release.json: Veldin's program (rac3_level_pairs.py): the same instruction of the same code: func_L01_00317C48 (NTSC-U func_L01_003177F8) +0x78, 24 of 24 places agree */
 #define RAC3_ADDR_0x001BBC40u 0x001BBC40u
 /* release.json: Veldin's program (rac3_level_pairs.py): the same instruction of the same code: func_L01_00325F60 (NTSC-U func_L01_00325A60) +0xA8, 2 of 2 places agree */
@@ -414,6 +422,8 @@
 #define RAC3_LADDR_1_0x001E7880u 0x001E7900u
 /* between the same code's 0x001E7880 and 0x001E8480, both moved by +0x80 (NTSC-U 0x001E7900, 0x001E8500) */
 #define RAC3_LADDR_1_0x001E7C80u 0x001E7D00u
+/* the overlays' state D_L01_001EA6C0 (func_L01_00415DD8 writes the overlay asked for at +0x40): release_names.json gives NTSC-U 0x001EA740, +0x80 as its neighbour 0x001EA7C0 */
+#define RAC3_LADDR_1_0x001EA6C0u 0x001EA740u
 /* the same instruction of the same code: func_L01_0047E908 (NTSC-U func_L01_0047B0A8) +0x124, 13 of 13 places agree */
 #define RAC3_LADDR_1_0x001EA7C0u 0x001EA840u
 /* between the same code's 0x001EA7C0 and 0x001EA940, both moved by +0x80 (NTSC-U 0x001EA840, 0x001EA9C0) */
@@ -428,6 +438,8 @@
 #define RAC3_LADDR_1_0x002C5600u 0x002C5640u
 /* the same instruction of the same code: func_L01_0041BFE8 (NTSC-U func_L01_004198E0) +0xC, 3 of 3 places agree */
 #define RAC3_LADDR_1_0x002E60D0u 0x002E6110u
+/* the pause menu's state D_L01_002E9F98 (func_L01_0047DDC8 sets its page): release_names.json gives NTSC-U 0x002E9FD8, +0x40 as its neighbours 0x002E60D0 and 0x002EB038 */
+#define RAC3_LADDR_1_0x002E9F98u 0x002E9FD8u
 /* the same instruction of the same code: func_L01_00490970 (NTSC-U func_L01_0048D0C8) +0x28, 3 of 3 places agree */
 #define RAC3_LADDR_1_0x002EB038u 0x002EB078u
 /* the entry of the draw callback list runner itself (host/wide_view.c reads its tables from its code): PAL func_L01_00404858's twin is NTSC-U's func_L01_004024E8, the pair rac3-ntsc's carried libraries.tsv binds */
