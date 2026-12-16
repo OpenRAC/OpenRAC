@@ -12,6 +12,8 @@ addresses). Its tables say where every name is on NTSC-U, without building anyth
   (`match`: the PAL C is NTSC-U's code; `differs`: NTSC-U's own code is there, its C in src/us/
   when written; `none`: NTSC-U has no such function; `asm`, `near`, `nomatch`);
 - release/release.json "pairs" (by hand, with their evidence): functions map.tsv does not pair yet;
+- release/release.json "twins" (by hand, with their evidence): functions both discs have whose code
+  is not one, so that map.tsv pairs nothing; each disc's C is its own, and only the calls are renamed;
 - config/us/names.tsv: the NTSC-U value of every other name the core programs' C uses (globals,
   their per-caller aliases `D_00142430_0039B470`, short names `D_142430`), one per program, as
   rac3-decomp's NTSC-U build read them from the disc's bytes;
@@ -37,7 +39,12 @@ From them this writes port/game/rac3-ntsc/release/release_names.json, the releas
 - the levels: src/levels' functions by map.tsv's levels rows, frontbin's names in a level's file
   as frontbin's NTSC-U names (hostgen gives them the level's own copy), a level function with no
   row marked; src/us/levels keeps its own (NTSC-U) function names; each level's globals get the
-  values config/us/levels/names.tsv gives ("level_data"), as the level's NTSC-U build links them.
+  values config/us/levels/names.tsv gives ("level_data"), as the level's NTSC-U build links them;
+- src/us/levels' $gp slots (`D_001D56C0_sda`, the slot's address under the story levels' $gp) get
+  the `U` mark (`D_U_001D56C0_sda`) and each level's value from config/gp.tsv: the same name in
+  src/levels is PAL's slot, another datum;
+- a level tree's spelling of a front-end function (`fe_func_003C2880`, which src/us/levels too
+  writes with PAL's frontbin name) as its NTSC-U twin (`fe_func_003BD360`), per unit.
 
     python3 port/tools/hostgen/release_rac3.py --game port/game/rac3-ntsc/hostgen.json \\
         --source games/rac3/decomp
@@ -63,6 +70,14 @@ LEVELS = ("src/levels", "nonmatching/levels")
 US_LEVELS = "src/us/levels/"
 # The resident engine core: the same addresses on both discs (rac3-decomp docs/versions.md).
 RESIDENT = 0x1D5680
+# The $gp the number of a slot's name (D_001D56C0_sda) is written with, and such a name
+# (rac3-decomp tools/gp.py STORY_GP, SDA_NAME; an alias has the caller's number or a letter after it).
+STORY_GP = 0x1DC8B0
+SLOT = re.compile(r"\bD_([0-9A-F]{8})_sda(?:_\w+)?\b")
+# A front-end function in a level's C (rac3-decomp tools/level_tree.py), by PAL's frontbin name; the
+# caller's address can follow it (hostgen's level_copy_named).
+FRONT_CALL = re.compile(r"\bfe_(func_[0-9A-F]{8})((?:_[0-9A-F]{8})?)\b")
+COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
 PLAIN = re.compile(r"^(func|D)_(?:([A-Z][A-Z0-9]{0,3})_)?([0-9A-F]{8})$")
 
 
@@ -100,6 +115,27 @@ def read_level_names(source: Path) -> dict[int, dict[str, int]]:
         if line.startswith("#") or len(cols) < 3:
             continue
         out.setdefault(int(cols[0]), {})[cols[1]] = int(cols[2], 16)
+    return out
+
+
+def read_level_gps(source: Path) -> dict[int, int]:
+    """config/gp.tsv: each NTSC-U level's $gp."""
+    out = {}
+    path = source / "config/gp.tsv"
+    for line in path.read_text(encoding="utf-8").splitlines() if path.is_file() else []:
+        cols = line.split("\t")
+        if len(cols) >= 3 and cols[0] == "us" and cols[1].startswith("level_"):
+            out[int(cols[1].removeprefix("level_"))] = int(cols[2], 16)
+    return out
+
+
+def read_places(path: Path) -> dict[str, set[int]]:
+    """A level catalogue's functions: the levels that carry each."""
+    out = {}
+    for line in path.read_text(encoding="utf-8").splitlines() if path.is_file() else []:
+        cols = line.split("\t")
+        if not line.startswith("#") and len(cols) >= 7:
+            out[cols[0]] = {int(place.partition(":")[0]) for place in cols[6].split(",") if ":" in place}
     return out
 
 
@@ -142,7 +178,8 @@ def units_of(source: Path, roots: list[str], skip: list[str]) -> dict[str, str]:
 
 
 def build(source: Path, cfg: dict, pairs: dict[str, str] | None = None,
-          hand_globals: dict[str, int] | None = None, front_globals: dict[str, int] | None = None) -> dict:
+          hand_globals: dict[str, int] | None = None, front_globals: dict[str, int] | None = None,
+          twins: dict[str, str] | None = None) -> dict:
     """rac3-ntsc's release table: the names, the units' names, the functions gone and the level
     data."""
     evidence: Counter = Counter()
@@ -160,7 +197,7 @@ def build(source: Path, cfg: dict, pairs: dict[str, str] | None = None,
     rows = read_map(source)
     # The pairs checked by hand (release/release.json "pairs", each with its evidence; frontbin's
     # with its __frontbin suffix): functions map.tsv does not pair yet, taken as `match`.
-    pairs = pairs or {}
+    pairs, twins = pairs or {}, twins or {}
     def paired(r: list[str]) -> str | None:
         return pairs.get(f"{r[0]}__frontbin" if r[1] == "frontbin" else r[0]) if r[1] in ("boot_elf", "frontbin", "levels") else None
     rows = [[*r[:2], paired(r), *r[3:6], "match", *r[7:]] if paired(r) else r for r in rows]
@@ -168,7 +205,9 @@ def build(source: Path, cfg: dict, pairs: dict[str, str] | None = None,
         k = key(pal)
         if k is None:
             continue
-        new = us if us != "-" else pal.replace("func_", "func_PAL_", 1)
+        # (One with its own C on each disc: release/release.json "twins".)
+        twin = twins.get(f"{pal}__frontbin" if program == "frontbin" else pal)
+        new = us if us != "-" else twin or pal.replace("func_", "func_PAL_", 1)
         table = front if program == "frontbin" else names
         if k in table:
             # A second row of one name: a near miss beside its twin's row, or another program of
@@ -247,6 +286,13 @@ def build(source: Path, cfg: dict, pairs: dict[str, str] | None = None,
             names[k] = us
             evidence["function: paired by hand (release.json)"] += 1
 
+    # A twin map.tsv has no row for: a level's copy the C names by its own place.
+    in_map = {r[0] for r in rows}
+    for pal, us in twins.items():
+        if pal.removesuffix("__frontbin") not in in_map and key(pal) is not None:
+            names[key(pal)] = us
+            evidence["function: a twin by its place in a level (release.json)"] += 1
+
     # The names the C reads, and what it reads that nothing places on NTSC-U.
     roots = sorted(set(cfg.get("sources", ["src"]) + cfg.get("includes", ["include"])) - {"."})
     if cfg.get("candidates"):
@@ -265,11 +311,13 @@ def build(source: Path, cfg: dict, pairs: dict[str, str] | None = None,
     # copies (the catalogue's "frontbin" rows, hostgen's place_kinds_as_levels), named in NTSC-U's
     # catalogue after frontbin's NTSC-U twin. func_00382498 is the executable's func_003824B8 and
     # frontbin's func_0037E208, and the level's call means the second.
+    pal_places = read_places(source / "config/levels/functions.tsv")
+    us_places = read_places(source / "config/us/levels/functions.tsv")
+    pal_front = {r[0] for r in rows if r[1] == "frontbin"}
     level_front = {k: v for k, v in front.items() if k.startswith("func_")}
+    level_front |= {key(pal): us for pal, us in twins.items() if pal in pal_front}
     pal_first = {v: k for k, v in first_places(source / "config/levels/functions.tsv").items()}
     us_first = first_places(source / "config/us/levels/functions.tsv")
-    pal_front = {r[0] for r in rows if r[1] == "frontbin"}
-
     def us_level_own(word: str) -> str | None:
         """src/us/levels' name for WORD: its own (an NTSC-U name), or frontbin's NTSC-U name for a
         PAL front-end name no NTSC-U level copy has; None for a global or a marked name. A level
@@ -282,6 +330,10 @@ def build(source: Path, cfg: dict, pairs: dict[str, str] | None = None,
             return None
         if word in pal_front and word not in us_first:
             return level_front.get(key(word))
+        # A level function's name that no NTSC-U level function has is PAL's.
+        if m.group(3) and word not in us_places and word in pal_places:
+            new = names.get(key(word), word)
+            return new if new in us_places else word
         return word
     for program, words in used.items():
         mine = front if program == "frontbin" else level_front if program == "levels" else {}
@@ -316,22 +368,45 @@ def build(source: Path, cfg: dict, pairs: dict[str, str] | None = None,
 
     table = release.Release({"names": names})
     unit_names = {}
+    # src/us/levels' $gp slots: level -> {name in the release's names: the slot's number}.
+    slots: dict[int, dict[str, int]] = {}
+    front_calls: set[str] = set()  # the front-end functions the levels' C calls by an fe_ name
     for rel, program in units.items():
         if program not in ("frontbin", "levels", "us_levels"):
             continue
         mine = front if program == "frontbin" else level_front
         own = {}
         text = (source / rel).read_text(errors="replace")
-        for word in sorted({m.group(0) for m in release.NAME.finditer(text)}):
+        # (The resident core's slots are the same on both discs and keep their names.)
+        own_slots = {f"D_{m.group(1)}" for m in SLOT.finditer(text) if int(m.group(1), 16) >= RESIDENT
+                     } if program == "us_levels" else set()
+        # (src/us/levels' comments name each function's PAL twin: no name the code reads.)
+        read = COMMENT.sub("", text) if program == "us_levels" else text
+        for word in sorted({m.group(0) for m in release.NAME.finditer(read)}):
             k = key(word)
             if program == "us_levels":
                 if us_level_own(word) is not None:
                     own[word] = us_level_own(word)
+                elif word in own_slots:
+                    own[word] = word.replace("_", "_U_", 1)
             elif k in mine:
                 own[word] = mine[k]
+        for m in FRONT_CALL.finditer(text) if program in ("levels", "us_levels") else ():
+            twin = level_front.get(key(m.group(1)))
+            if twin is not None:
+                own[m.group(0)] = f"fe_{twin}{m.group(2)}"
+                front_calls.add(m.group(1))
+        if program == "us_levels":
+            levels_of = set().union(*(us_places.get(name.replace("_U_", "_", 1), ()) for name in release.DEFINED.findall(text)))
+            for m in SLOT.finditer(text):
+                name = m.group(0)
+                name = name.replace("_", "_U_", 1) if f"D_{m.group(1)}" in own_slots else name
+                for level in levels_of:
+                    slots.setdefault(level, {})[name] = int(m.group(1), 16)
         if own:
             unit_names[rel] = own
     table.units = unit_names
+    evidence["front-end function a level calls by its fe_ name"] += len(front_calls)
 
     # Names with no address of their own (aliases, short names): their values, in the release's names.
     derived: dict[str, str] = {}
@@ -352,8 +427,13 @@ def build(source: Path, cfg: dict, pairs: dict[str, str] | None = None,
     # PAL's places), as release.py writes a Going Commando release's: lower.py reads a level
     # function's datum there (level_data), in the release's names.
     level_data: dict[str, dict[str, str]] = {}
+    level_gps = read_level_gps(source)
     for level, vals in sorted(level_values.items()):
         moved = {}
+        for name, number in slots.get(level, {}).items() if level in level_gps else ():
+            if name not in vals and (number >= RESIDENT or level_gps[level] != STORY_GP):
+                moved[name] = f"0x{level_gps[level] + number - STORY_GP:08X}"
+                evidence["level datum: a $gp slot of src/us/levels"] += 1
         for name, value in vals.items():
             renamed = table.text(name)
             m = release.NAME.fullmatch(renamed)
@@ -382,13 +462,14 @@ def main(argv: list[str] | None = None) -> int:
     if hand.is_file():
         pairs = {k: v["is"].removesuffix("__frontbin") for k, v in json.loads(hand.read_text()).get("pairs", {}).items()
                  if isinstance(v, dict)}
-    hand_globals, front_globals = {}, {}
+    hand_globals, front_globals, twins = {}, {}, {}
     if hand.is_file():
         facts = json.loads(hand.read_text())
         hand_globals = {k: int(v["is"], 16) for k, v in facts.get("globals", {}).items() if isinstance(v, dict)}
         front_globals = {k: int(v["is"], 16) for k, v in facts.get("front_globals", {}).items()
                          if isinstance(v, dict)}
-    parts = build(source, cfg, pairs, hand_globals, front_globals)
+        twins = {k: v["is"] for k, v in facts.get("twins", {}).items() if isinstance(v, dict)}
+    parts = build(source, cfg, pairs, hand_globals, front_globals, twins)
     try:
         commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=source, capture_output=True, text=True,
                                 timeout=15).stdout.strip() or None

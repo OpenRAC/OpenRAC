@@ -61,6 +61,8 @@ LEVEL_SHORT_MISS = "level_short_names: "
 # A call_copies row with an executable target: the executable's call, else the level copy's.
 _EXE_OR_COPY = "(openrac_guest_overlay() == OPENRAC_OVERLAY_EXE ? "
 UNIT_LEVEL = re.compile(r"(?:^|/)(?:L|levels/)(\d\d)_")
+# The level a C file is named for, a file of one function too (src/us/levels/func_L08_0039CDC8.c).
+FILE_LEVEL = re.compile(r"(?:^|[/_])L(\d\d)_")
 # A name a level's build derived for the datum a function of it reaches (ref_L02_00385E18_00).
 DERIVED_REF = re.compile(r"ref_L(\d\d)_[0-9A-Fa-f]{8}_\d+")
 # A datum's name with a word after its number (D_001A7390_sda): the same datum; a number after it
@@ -2621,6 +2623,8 @@ class Unit:
             only_level, address = self._level_only_data(sym) or (None, None)
         if address is None:
             return None
+        if only_level is not None and LEVEL_NAME.match(self.fn.code) is None:
+            return f"OPENRAC_LDATA({only_level}, {hexaddr(address)})"
         named_level = self.program.data_level(sym) if hasattr(self.program, "data_level") else None
         if only_level is not None:
             named_level = only_level
@@ -2912,7 +2916,8 @@ class Unit:
             return None
         levels = {o for o, _ in self.program.code_places(fn.code) if o >= 0}
         m = LEVEL_NAME.match(fn.code)
-        if not levels and m:
+        if not levels and (m := m or FILE_LEVEL.search(self.unit)):
+            # (A static helper of a level's file, scale_0039E8C8, has no place: its file's level.)
             levels = {int(m.group(1))}
         found = {level: self.program.level_data.get(level, {}).get(sym) for level in sorted(levels)}
         found = {level: a for level, a in found.items() if a is not None}

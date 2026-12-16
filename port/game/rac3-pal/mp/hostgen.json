@@ -3048,6 +3048,7 @@
     "cop0_count": true,
     "wide": "wide.json"
   },
+  "keep_spent_arguments": true,
   "unpassed_registers": true,
   "ps2_float": [
     "func_L39_00590070",

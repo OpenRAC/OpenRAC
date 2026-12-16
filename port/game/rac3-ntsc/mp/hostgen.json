@@ -3365,6 +3365,7 @@
     },
     "cop0_count": true
   },
+  "keep_spent_arguments": true,
   "unpassed_registers": true,
   "ps2_float": [
     "func_L39_0058EEC0",

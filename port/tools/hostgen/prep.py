@@ -784,11 +784,16 @@ def without_definitions(text: str, names: set[str]) -> str:
 _CAST_RECORDS_AHEAD = r'(?:(?:struct|union) openrac_cast_\d+_\d+ \{[^{}\n]*\}; )*'
 
 
+# An old-style definition's parameter declarations, between its name list and its body
+# (`void f(a) int a; {`).
+_OLD_STYLE_PARAMETERS = r'(?:[A-Za-z_][^;{}()]*;\s*)*'
+
+
 def _definition(text: str, name: str) -> tuple[int, int] | None:
     """Where TEXT defines the function NAME: from its first line (with the cast records
     name_cast_records put ahead of it, which belong to it) to after its closing brace."""
     m = re.search(r'^' + _CAST_RECORDS_AHEAD + r'[A-Za-z_][\w \t\*]*?[ \t\*]' + re.escape(name)
-                  + r'\s*\([^;{}]*\)\s*\{', text, re.M)
+                  + r'\s*\([^;{}]*\)\s*' + _OLD_STYLE_PARAMETERS + r'\{', text, re.M)
     if not m:
         return None
     depth, at = 0, m.end() - 1
@@ -817,8 +822,9 @@ def _prototype(definition: str, name: str) -> str:
     """The declaration of the function a DEFINITION (from _definition) defines, on one line,
     without the cast records ahead of it (types of its body, not of its signature)."""
     m = re.match(_CAST_RECORDS_AHEAD + r'([A-Za-z_][\w \t\*]*?[ \t\*]' + re.escape(name)
-                 + r'\s*\([^;{}]*\))\s*\{', definition)
-    return " ".join(m.group(1).split()) + ";"
+                 + r'\s*)(\([^;{}]*\))\s*(' + _OLD_STYLE_PARAMETERS + r')\{', definition)
+    # (An old-style definition is no prototype: its declaration says nothing of its parameters.)
+    return " ".join((m.group(1) + ("()" if m.group(3) else m.group(2))).split()) + ";"
 
 
 _STRINGS_AND_COMMENTS = re.compile(r'"(?:\\.|[^"\\\n])*"|/\*.*?\*/|//[^\n]*', re.S)

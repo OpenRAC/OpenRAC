@@ -179,8 +179,27 @@
       "func_L39_0059F650",
       "func_L39_005A2628",
       "func_L39_00688ED8",
-      "func_L39_006B6528"
+      "func_L39_006B6528",
+      "func_L01_003CF8C0",
+      "func_L01_003D04B0",
+      "func_L01_003CFFB0",
+      "func_L01_0031D0B0",
+      "func_L01_0031E488",
+      "func_L01_0038E3A0",
+      "func_L01_0039B500",
+      "func_L19_003070B8",
+      "func_L30_004E2B48",
+      "func_L33_0034FBF8",
+      "func_L01_00353358",
+      "func_L01_0033BE30",
+      "func_L01_0039DB60",
+      "func_L02_003C2F90",
+      "func_L02_003C38C8",
+      "func_L11_003C59E0",
+      "func_L22_003B1A48",
+      "func_L23_004D43B8"
     ],
+    "unset_why": "These use a stack value before they set it, so what they do depends on the stack the console's earlier calls left. Run from the disc's instructions they have the console's stack, as PAL's 60 Hz ones do. func_L01_003CF8C0 compares an enemy group's old target with the new one (level 9; func_L01_003D04B0 and func_L01_003CFFB0 leave the value). func_L01_0031D0B0, func_L01_0031E488, func_L01_0038E3A0 and func_L01_0039B500 pass a thrown shot without its bounce flag. func_L19_003070B8 takes a length with no z, func_L30_004E2B48 places Qwark's shot and func_L33_0034FBF8 splits an enemy. On some paths only: the camera's pointers (func_L02_003C2F90 with its caller func_L02_003C38C8, func_L11_003C59E0), where a C copy reads a bad address; the place func_L01_0039DB60 checks a move against, the one func_L01_0033BE30 makes a crate's object from, the height an enemy jumps to (func_L01_00353358, func_L22_003B1A48), and values of Ratchet's update on level 23 (func_L23_004D43B8).",
     "pad_reader_why": "func_0039DB38__frontbin is the proven pad reader, but two flick-history lookback bounds differ from PAL at +0x7F0 and +0x850 (3 to 4 and 4 to 5). Keep NTSC-U's instructions rather than compiling PAL's C after the hand pair makes its name available.",
     "roots": [
       "func_003932B0__frontbin"
@@ -191,6 +210,133 @@
     "stub_allow": null,
     "stub_callers_left_out": null,
     "stub_allow_why": "rac3-pal's stub guard is not on here yet: with NTSC-U's disc it finds stubs NTSC-U's code calls that PAL's does not (PAL's names NTSC-U has no function for, func_PAL_*; C reading PAL globals NTSC-U has no address for; level names no code is at; NTSC-U's own VU0 routine 0x003DBA38), which want C or a reason each before the guard can stop the build"
+  },
+  "twins": {
+    "about": "Functions both discs have whose code is not one (map.tsv none: each has its own C), PAL's name and NTSC-U's, the evidence: a call to the one is a call to the other. With __frontbin, the front end's own; a front-end function without it is the levels' copy.",
+    "func_003A2CD8": {
+      "is": "func_003A2F98",
+      "why": "2 calls to it in functions that are the same on both discs (map.tsv match) go there on NTSC-U's"
+    },
+    "func_003AAE60": {
+      "is": "func_L01_004C8A80",
+      "why": "1 call to it in functions that are the same on both discs (map.tsv match) goes there on NTSC-U's"
+    },
+    "func_L01_003ADFC0": {
+      "is": "func_L01_003AC840",
+      "why": "1 call to it in functions that are the same on both discs (map.tsv match) goes there on NTSC-U's"
+    },
+    "func_L01_003AE0E8": {
+      "is": "func_L01_003AC950",
+      "why": "1 call to it in functions that are the same on both discs (map.tsv match) goes there on NTSC-U's"
+    },
+    "func_L01_00331230": {
+      "is": "func_L01_00330C80",
+      "why": "src/us/levels/func_L01_00330C80.c is its NTSC-U counterpart, and no other NTSC-U function is as like it"
+    },
+    "func_L22_0044A390": {
+      "is": "func_L01_00441FB8",
+      "why": "Mylon's copy of func_L01_004450F0 by its place there, which map.tsv has no row for: func_L22_0034CAD8, the same on both discs, calls 0x0044A390 on PAL's and 0x00447118, the copy of func_L01_00441FB8, on NTSC-U's (+0x50)"
+    },
+    "func_L01_0041A6E0": {
+      "is": "func_L01_00418028",
+      "why": "4 calls to it in functions that are the same on both discs (map.tsv match) go there on NTSC-U's"
+    },
+    "func_L01_00423068": {
+      "is": "func_L01_004203A8",
+      "why": "9 calls to it in functions that are the same on both discs (map.tsv match) go there on NTSC-U's"
+    },
+    "func_L02_00429840": {
+      "is": "func_L02_00426140",
+      "why": "3 calls to it in functions that are the same on both discs (map.tsv match) go there on NTSC-U's"
+    },
+    "func_L30_003A2C68": {
+      "is": "func_L30_003A1210",
+      "why": "14 calls to it in functions that are the same on both discs (map.tsv match) go there on NTSC-U's"
+    },
+    "func_L30_003A2DE8": {
+      "is": "func_L30_003A1358",
+      "why": "2 calls to it in functions that are the same on both discs (map.tsv match) go there on NTSC-U's"
+    },
+    "func_L39_0054D5F8": {
+      "is": "func_L39_0054CCE0",
+      "why": "2 calls to it in functions that are the same on both discs (map.tsv match) go there on NTSC-U's"
+    },
+    "func_L39_0055F3C0": {
+      "is": "func_L39_0055E950",
+      "why": "1 call to it in functions that are the same on both discs (map.tsv match) goes there on NTSC-U's"
+    },
+    "func_L39_0055F808": {
+      "is": "func_L39_0055ED80",
+      "why": "3 calls to it in functions that are the same on both discs (map.tsv match) go there on NTSC-U's"
+    },
+    "func_L39_0055F8D8": {
+      "is": "func_L39_0055EE28",
+      "why": "3 calls to it in functions that are the same on both discs (map.tsv match) go there on NTSC-U's"
+    },
+    "func_L39_00578048": {
+      "is": "func_L39_00577308",
+      "why": "1 call to it in functions that are the same on both discs (map.tsv match) goes there on NTSC-U's"
+    },
+    "func_L39_00587E80": {
+      "is": "func_L39_00586D40",
+      "why": "3 calls to it in functions that are the same on both discs (map.tsv match) go there on NTSC-U's"
+    },
+    "func_L39_005B8978": {
+      "is": "func_L39_005B69C0",
+      "why": "1 call to it in functions that are the same on both discs (map.tsv match) goes there on NTSC-U's"
+    },
+    "func_L39_005C1310": {
+      "is": "func_L39_005BF328",
+      "why": "1 call to it in functions that are the same on both discs (map.tsv match) goes there on NTSC-U's"
+    },
+    "func_L39_005C1368": {
+      "is": "func_L39_005BF380",
+      "why": "1 call to it in functions that are the same on both discs (map.tsv match) goes there on NTSC-U's"
+    },
+    "func_L39_005C1460": {
+      "is": "func_L39_005BF418",
+      "why": "1 call to it in functions that are the same on both discs (map.tsv match) goes there on NTSC-U's"
+    },
+    "func_L39_005C34A8": {
+      "is": "func_L39_005C1258",
+      "why": "4 calls to it in functions that are the same on both discs (map.tsv match) go there on NTSC-U's"
+    },
+    "func_L39_005F16F0": {
+      "is": "func_L39_005EEFF0",
+      "why": "1 call to it in functions that are the same on both discs (map.tsv match) goes there on NTSC-U's"
+    },
+    "func_L39_005F1718": {
+      "is": "func_L39_005EF018",
+      "why": "4 calls to it in functions that are the same on both discs (map.tsv match) go there on NTSC-U's"
+    },
+    "func_L39_006080C0": {
+      "is": "func_L39_006059C0",
+      "why": "1 call to it in functions that are the same on both discs (map.tsv match) goes there on NTSC-U's"
+    },
+    "func_L39_00608180": {
+      "is": "func_L39_00605A80",
+      "why": "4 calls to it in functions that are the same on both discs (map.tsv match) go there on NTSC-U's"
+    },
+    "func_L39_00608220": {
+      "is": "func_L39_00605B20",
+      "why": "1 call to it in functions that are the same on both discs (map.tsv match) goes there on NTSC-U's"
+    },
+    "func_L39_00644878": {
+      "is": "func_L39_00642048",
+      "why": "1 call to it in functions that are the same on both discs (map.tsv match) goes there on NTSC-U's"
+    },
+    "func_L39_00644D08": {
+      "is": "func_L39_006424D8",
+      "why": "1 call to it in functions that are the same on both discs (map.tsv match) goes there on NTSC-U's"
+    },
+    "func_L39_006B7958": {
+      "is": "func_L39_006B4F50",
+      "why": "1 call to it in functions that are the same on both discs (map.tsv match) goes there on NTSC-U's"
+    },
+    "func_L01_003303B8": {
+      "is": "func_L01_0032FE90",
+      "why": "map.tsv pairs nothing (state none), and each disc's C is its own (NTSC-U's counts 60 ticks where PAL's counts 50): the matched caller pair func_L01_00423C48 (NTSC-U func_L01_00420F18) calls PAL 0x003303B8 and NTSC-U 0x0032FE90 at the same instruction, +0x164, between the same neighbours (+0x0A8 and +0x17C); the two callees' 281 and 282 words have the same opcodes but for one instruction NTSC-U inserts at word 190 (Veldin's programs of both discs)"
+    }
   },
   "pairs": {
     "about": "Function pairs taken as they are where map.tsv pairs nothing: PAL's name, NTSC-U's, the evidence.",
@@ -265,10 +411,6 @@
     "func_L01_00460A70": {
       "is": "func_L01_0045D5C8",
       "why": "PAL's func_003A2DC8 row places the reader at L01 0x00460A70; NTSC-U's func_0039DB38 frontbin row places it at L01 0x0045D5C8. Both discs' Veldin programs give one masked-window match there across all 603 words, differing only in three relocated calls and the two NTSC-U flick-history lookback bounds also present in frontbin. The paired NTSC-U update 0x0045DF40 calls 0x0045D5C8 at +0xE8 and +0x3B0."
-    },
-    "func_L01_003303B8": {
-      "is": "func_L01_0032FE90",
-      "why": "map.tsv pairs nothing (state none): the matched caller pair func_L01_00423C48 (NTSC-U func_L01_00420F18) calls PAL 0x003303B8 and NTSC-U 0x0032FE90 at the same instruction, +0x164, between the same neighbours (+0x0A8 and +0x17C); the two callees' 281 and 282 words have the same opcodes but for one instruction NTSC-U inserts at word 190 (Veldin's programs of both discs)"
     }
   },
   "addresses": {
@@ -1307,6 +1449,14 @@
     "L01:002EB038": {
       "is": "002EB078",
       "why": "the same instruction of the same code: func_L01_00490970 (NTSC-U func_L01_0048D0C8) +0x28, 3 of 3 places agree"
+    },
+    "L01:004D8220": {
+      "is": "004D4548",
+      "why": "the loading flight's lap start, the levels' copy: 45 of its 46 words are PAL's but for addresses (Veldin's programs of both discs), and it is as far ahead of the paired lap picker func_L01_004D8360 (NTSC-U func_L01_004D4688) on both; config/us/levels/functions.tsv row func_003B8700 places it in 34 levels"
+    },
+    "L01:004DB780": {
+      "is": "004D7A90",
+      "why": "the loading flight's lap end, the levels' copy: all 74 words are PAL's but for addresses (Veldin's programs of both discs); config/us/levels/functions.tsv row func_003BBC48 places it in 34 levels"
     }
   },
   "mp_hostgen": {

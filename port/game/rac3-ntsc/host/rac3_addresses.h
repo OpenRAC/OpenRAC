@@ -424,10 +424,10 @@
 #define RAC3_LADDR_1_0x00404A60u 0x004026F0u
 /* the entry of the draw callback list runner itself (host/wide_view.c reads its tables from its code): PAL func_L01_00404B28's twin is NTSC-U's func_L01_004027B8, the pair rac3-ntsc's carried libraries.tsv binds */
 #define RAC3_LADDR_1_0x00404B28u 0x004027B8u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_1_0x004D8220u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_1_0x004DB780u 0u
+/* the loading flight's lap start, the levels' copy: 45 of its 46 words are PAL's but for addresses (Veldin's programs of both discs), and it is as far ahead of the paired lap picker func_L01_004D8360 (NTSC-U func_L01_004D4688) on both; config/us/levels/functions.tsv row func_003B8700 places it in 34 levels */
+#define RAC3_LADDR_1_0x004D8220u 0x004D4548u
+/* the loading flight's lap end, the levels' copy: all 74 words are PAL's but for addresses (Veldin's programs of both discs); config/us/levels/functions.tsv row func_003BBC48 places it in 34 levels */
+#define RAC3_LADDR_1_0x004DB780u 0x004D7A90u
 /* the same instruction of the same code: func_L01_003F1E98 (NTSC-U func_L01_003EFF58) +0x20, 4 of 4 places agree */
 #define RAC3_LADDR_2_0x001D5477u 0x001D5477u
 /* between the same code's 0x001DC518 and 0x001DC570, both moved by +0x40 (NTSC-U 0x001DC558, 0x001DC5B0) */

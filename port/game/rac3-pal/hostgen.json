@@ -1255,6 +1255,7 @@
   ],
   "headers": "headers",
   "vu0_assembly_from_retail": true,
+  "keep_spent_arguments": true,
   "unpassed_registers": true,
   "ps2_float": [
     "func_003C6FE0__frontbin",

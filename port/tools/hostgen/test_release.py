@@ -13,6 +13,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import prep  # noqa: E402
 import release  # noqa: E402
 import release_carry  # noqa: E402
 
@@ -158,6 +159,15 @@ class ReleaseNames(unittest.TestCase):
         self.assertEqual(r.splice(text, "src/game/other.c"), text)
         with self.assertRaises(ValueError):
             r.splice("void keep(void)\n{\n}\n", "src/game/00344848.c")
+
+    def test_a_gone_old_style_definition_is_left_out(self):
+        r = release.Release({"gone": ["func_L39_006D80C8"]})
+        text = "void func_L39_006D80C8(arg0)\nS *arg0;\n{\n    arg0->f10 = 0;\n}\nvoid keep(void)\n{\n}\n"
+        out = r.splice(text, "src/levels/39.c")
+        self.assertNotIn("f10", out)
+        self.assertIn("void keep(void)", out)
+        self.assertEqual(out.count("\n"), text.count("\n"))
+        self.assertEqual(prep._prototype(text, "func_L39_006D80C8"), "void func_L39_006D80C8();")
 
     def test_defined_names_reads_every_spelling(self):
         readable = {"grid_menu_reposition_widgets": "func_00344848", "cam_set_mode_state": "func_00335300"}
