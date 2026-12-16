@@ -114,18 +114,23 @@ pub fn title_bar_view(state: State<'_, AppState>) -> TitleBarView {
 #[tauri::command]
 pub fn title_bar_apply(window: WebviewWindow, state: State<'_, AppState>) -> TitleBarView {
     let choice = state.config.lock().unwrap().title_bar;
-    if cfg!(any(windows, target_os = "linux")) {
+    // Android's window has no decorations to set (no set_decorations there).
+    #[cfg(any(windows, target_os = "linux"))]
+    {
         let custom = title_bar::custom(choice, Platform::current(), &desktop());
         if window.set_decorations(!custom).is_ok() {
             CUSTOM.store(custom, Ordering::Relaxed);
         }
     }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    let _ = &window;
     view(choice)
 }
 
 /// A press on the launcher's bar: `minimize`, `maximize` (or restore), `close`, `drag`,
 /// `doubleClick`, `menu` (the window menu at `x`, `y`, in the page's points) or `snap` (Windows
 /// 11's snap layouts).
+#[cfg(desktop)]
 #[tauri::command]
 pub fn window_control(window: WebviewWindow, action: &str, x: Option<f64>, y: Option<f64>) -> Result<(), String> {
     let done = match action {
@@ -144,6 +149,16 @@ pub fn window_control(window: WebviewWindow, action: &str, x: Option<f64>, y: Op
     done.map_err(|e| e.to_string())
 }
 
+/// Android: the launcher fills the screen and draws no bar of its own, so its window has nothing to
+/// minimize, maximize or drag (Tauri has none of these on mobile).
+#[cfg(mobile)]
+#[tauri::command]
+pub fn window_control(window: WebviewWindow, action: &str, x: Option<f64>, y: Option<f64>) -> Result<(), String> {
+    let _ = (window, x, y);
+    Err(format!("no window action {action} on this system"))
+}
+
+#[cfg(desktop)]
 fn toggle_maximize(window: &WebviewWindow) -> tauri::Result<()> {
     if window.is_maximized()? {
         window.unmaximize()
@@ -154,6 +169,7 @@ fn toggle_maximize(window: &WebviewWindow) -> tauri::Result<()> {
 
 /// A double click on the bar: what macOS' setting says (Desktop & Dock), elsewhere maximize or
 /// restore, as Windows and GNOME do.
+#[cfg(desktop)]
 fn double_click(window: &WebviewWindow) -> tauri::Result<()> {
     #[cfg(target_os = "macos")]
     {
@@ -176,6 +192,7 @@ fn double_click(window: &WebviewWindow) -> tauri::Result<()> {
 /// The window menu: Windows' own system menu (as a right click on a title bar or Alt+Space
 /// opens it), GNOME's items on Linux. macOS has none.
 #[cfg_attr(target_os = "macos", allow(unused_variables))]
+#[cfg(desktop)]
 fn window_menu(window: &WebviewWindow, x: f64, y: f64) -> tauri::Result<()> {
     #[cfg(windows)]
     {
@@ -239,6 +256,7 @@ fn window_menu_pick(window: &tauri::Window, id: &str) {
 /// button is not the system's, so the flyout is asked for as its shortcut does (Win+Z), only while
 /// this window is in front.
 #[cfg_attr(not(windows), allow(unused_variables))]
+#[cfg(desktop)]
 fn snap_layouts(window: &WebviewWindow) {
     #[cfg(windows)]
     if windows_11() {
