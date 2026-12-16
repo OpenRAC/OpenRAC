@@ -585,8 +585,9 @@ pixi_run_path() {
 bootstrap_download_tools() {
     command -v curl > /dev/null && return 0
     if [ "$(id -u)" = 0 ] && command -v apt-get > /dev/null; then
-        DEBIAN_FRONTEND=noninteractive apt-get update -qq
-        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends curl ca-certificates > /dev/null
+        # Ubuntu's servers can be out of step for hours: one's index does not fit another's files.
+        retry env DEBIAN_FRONTEND=noninteractive apt-get update -qq
+        retry env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends curl ca-certificates > /dev/null
     else
         echo "missing on this machine: curl" >&2
         exit 1
