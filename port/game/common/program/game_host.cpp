@@ -312,13 +312,11 @@ void openrac_game_dma_send(gaddr channel, gaddr tag) {
         // the loop is paced by the DMA and the interrupts (the title loop never calls sceGsSyncV), so
         // the frame ends here, with the vertical blank's handlers, as if the hardware had done it.
         if (channel == 0x10009000u) {
-            // The frame ends here only when no vertical blank was waited for since the last send.
-            if (!g_vsync_since_kick) {
-                // Unless the game said its picture spans its sends: then the blank's work runs for
-                // the game, and the window draws the picture's lists at the blank it waits for.
-                g_send_within_picture = g_picture_lists.send_within(g_chain);
+            // The frame ends here only when no vertical blank was waited for since the last send,
+            // and not inside a picture the game said spans its sends: that one ends at the blank the
+            // game waits for. A blank here too would hold the game up a tick a send.
+            if (!g_vsync_since_kick && !g_picture_lists.send_within(g_chain)) {
                 openrac_game_vsync();
-                g_send_within_picture = false;
                 openrac_game_run_vsync_handlers();
                 openrac_game_tick_boundary();
             }

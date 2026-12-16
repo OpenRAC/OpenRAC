@@ -16,8 +16,8 @@ extern "C" {
  * sent with no vertical blank since the last one otherwise ends the frame at the send (the loops
  * the DMA alone paces); a game whose frame sends several and then waits for its blank says so
  * each frame, before its second send: Up Your Arsenal's split-screen maps, which send each player's
- * view in a list of its own (host/mp_maps.c). The sends still run the blank's work for the game;
- * the window draws all the lists together at the blank (program/picture_lists.h). */
+ * view in a list of its own (host/mp_maps.c). No blank runs at those sends; the window draws all the
+ * lists together at the blank the game waits for (program/picture_lists.h). */
 void openrac_game_picture_spans_sends(void);
 
 #ifdef __cplusplus

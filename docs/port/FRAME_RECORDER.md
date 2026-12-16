@@ -106,8 +106,9 @@ rac3's maps send each player's view in a display list of its own with no vertica
 them, then the last list (the other player's view, both HUDs, the black corners, the divider), then
 wait for the blank. A send with no blank since the last one ends a tick (`openrac_game_dma_send`),
 so they say each frame that their picture spans its sends (`openrac_game_picture_spans_sends`,
-`openrac/picture.h`): those sends still run the blank's work for the game, but the window captures
-once, at the blank the game waits for, walking every list of the picture in the order last sent
+`openrac/picture.h`): no blank runs at those sends (one each held split screen at half the game's
+speed), and the window captures once, at the blank the game waits for, walking every list of the
+picture in the order last sent
 (`program/picture_lists.h`, section 4) and closing one recording with every view. Each view still
 draws the mobys the game's MobyProc draws from that view's camera: the game's state at each view's
 world call is kept until the capture (`State::view_states`), and a moby goes in the views whose own

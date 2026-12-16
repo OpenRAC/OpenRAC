@@ -355,7 +355,6 @@ struct TickPicture {
     bool sent = false;                   // A display list was sent since the last blank.
     bool sent_once = false;              // A display list was sent at some blank of the run.
     bool keep_unsent = false;            // None was sent after one had been: the last picture.
-    bool within_picture = false;         // The send is inside a picture that spans its sends.
     std::uint32_t chain = 0;             // The display list the game sent last.
     std::vector<std::uint32_t> earlier;  // The lists sent before it in this picture.
 #ifdef OPENRAC_FRONTEND
@@ -375,12 +374,12 @@ void capture_picture(TickPicture& p) {
 
         // Imported moby classes live past RAM (rac1/host/foreign_class.c): poses read them there.
         scene::set_moby_class_region({ram + GUEST_PORT_LOW, GUEST_PORT_LOW_SIZE}, GUEST_PORT_LOW);
-        // Undrawn ticks preserve the last picture, including ticks between a picture's lists.
+        // Undrawn ticks preserve the last picture.
         static UndrawnTicks undrawn;
         const bool in_level = openrac_game_loaded_overlay() != OPENRAC_OVERLAY_EXE;
 
-        p.keep = !p.within_picture && undrawn.keep(g_reports_draws, p.draws, in_level);
-        const bool capture = !p.within_picture && !p.keep_unsent && !p.keep;
+        p.keep = undrawn.keep(g_reports_draws, p.draws, in_level);
+        const bool capture = !p.keep_unsent && !p.keep;
 
         // A new picture is captured now; a closed window ends the program.
         if (capture && !frontend::prepare_frame(memory, p.chain, p.earlier)) {
@@ -405,15 +404,10 @@ TickPicture take_picture() {
     p.keep_unsent = !p.sent && sent_once;
     sent_once = sent_once || p.sent;
     p.sent_once = sent_once;
-    // A blank a send makes inside a picture the game said spans its sends draws nothing; the one
-    // that ends the picture draws the lists sent before its last too (program/picture_lists.h).
-    p.within_picture = g_send_within_picture;
+    // A picture the game said spans its sends is drawn with the lists sent before its last too
+    // (program/picture_lists.h).
     p.chain = g_chain;
-
-    // The lists of a picture that spans its sends stay until the blank that ends it.
-    if (!p.within_picture) {
-        p.earlier = g_picture_lists.take(p.chain);
-    }
+    p.earlier = g_picture_lists.take(p.chain);
 #ifdef OPENRAC_FRONTEND
     p.draws = g_reports_draws ? g_draws : ~0u;
     capture_picture(p);
@@ -468,19 +462,15 @@ void draw_tick(
     set_tick_timing(entered, late);
     const auto* ram = runtime::Memory::get().base();
 
-    // The draws are counted again from the end of a picture, not from each send inside it.
-    if (!p.within_picture) {
-        g_draws = 0;
-    }
+    // The draws are counted again from the end of a picture.
+    g_draws = 0;
 
     // Before the frame's measurements go to the render thread: the sound's health is a gauge of
     // this frame.
     watch_sound();
 
-    // Inside a picture nothing is drawn; a blank with no send shows the last picture again.
-    if (p.within_picture) {
-        // The picture goes on: the window keeps what it shows until the blank that ends it.
-    } else if (p.keep_unsent) {
+    // A blank with no send shows the last picture again.
+    if (p.keep_unsent) {
         // The last picture is shown again; a closed window ends the program.
         if (!frontend::keep_picture()) {
             leave();
