@@ -242,6 +242,12 @@ extern int (*openrac_game_camera_turn)(
     uint8_t right_x, float ticks, float* radians, float axis[3], unsigned* reads
 );
 
+/* For the picture, when a game installs it (rac1, rac2: class_scroll.c): how far the texture of the
+ * moby at `moby`'s class has scrolled since the level loaded it, in ST units (4096 = one texture
+ * width), into `st`. Returns 0, `st` untouched, for a class that never scrolled. Only reads the
+ * game's memory. */
+extern int (*openrac_game_moby_uv_scroll)(uint32_t moby, int16_t st[2]);
+
 /* Camera turn speed from right stick sensitivity above 100% (the stick byte stops at a full
  * push). 1 = normal. Games multiply their stick camera turn by it (rac1, rac2: camera_latch.c). */
 extern float openrac_game_camera_speed;

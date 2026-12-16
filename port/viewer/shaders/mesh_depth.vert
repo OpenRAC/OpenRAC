@@ -30,6 +30,8 @@ layout(location = 12) in float light_slot;
 layout(location = 13) in float lights;
 layout(location = 15) in vec4 moby_ambient;
 uniform sampler2D light_texture;
+// A moby class's texture scroll, as mesh.vert's.
+uniform vec2 class_uv_scroll;
 out vec2 v_uv;
 out float v_alpha;
 flat out int v_glow;
@@ -88,7 +90,7 @@ void main() {
     gl_ClipDistance[0] = in_picture ? picture_scale * gl_Position.w - gl_Position.x : 1.0;
     gl_ClipDistance[1] = in_picture ? picture_scale * gl_Position.w + gl_Position.x : 1.0;
 #ifndef OPENRAC_DEPTH_SOLID
-    v_uv = uv;
+    v_uv = uv + class_uv_scroll;
     v_alpha = colour.a * tint.a;
     if (lights >= 0.0 && light_slot >= 0.0) {
         int texel = int(lights + 0.5) + int(light_slot + 0.5);

@@ -1038,7 +1038,7 @@ int main(int argc, char** argv) try {
     // Pinned before the refactor of enhanced/renderer: every GL call above, in order. The
     // timestamps below depend on the clock, so the trace stops here.
     if (trace) {
-        openrac::test::check_trace(*trace, "gtao", "c699b130e6b3f732");
+        openrac::test::check_trace(*trace, "gtao", "8216fc5fd31654f6");
         trace.reset();
     }
 

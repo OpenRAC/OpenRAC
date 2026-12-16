@@ -35,6 +35,8 @@ layout(location = 14) in vec4
 layout(location = 15) in vec4 moby_ambient;  // ambient RGB / 128; w: 1 + glow RGB (mode 0x10), else 0
 
 uniform mat4 view_projection;
+// A moby class's texture scroll (the game moves its class's ST data each tick), in UV units.
+uniform vec2 class_uv_scroll;
 uniform mat4 view;
 uniform float picture_scale;  // the game's 4:3 picture's width as a part of the target's (1: all of it)
 // The game's fog line (LevelScene::set_fog): F = depth x slope + offset, clamped to [z, w].
@@ -233,7 +235,7 @@ void main() {
     float depth = -(view * world).z * 1024.0;
     float fog = trunc(clamp(depth * fog_params.x + fog_params.y, fog_params.z, fog_params.w)) / 255.0;
     v_fog_w = vec2(fog, 1.0) * gl_Position.w;
-    v_uv = uv;
+    v_uv = uv + class_uv_scroll;
     v_colour = colour * tint;
     v_lit = 0;
     v_glow = 0;

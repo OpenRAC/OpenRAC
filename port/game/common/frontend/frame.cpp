@@ -3247,6 +3247,14 @@ TickMobys pose_mobys(
 
         scene::Instance instance{cls->second.first, m.matrix, {1, 1, 1, 1}};
 
+        // A moby drawn as its own class takes the texture scroll the game gave that class's data.
+        if (std::int16_t st[2]{}; openrac_game_moby_uv_scroll != nullptr && !replaced
+                                  && mod_model == nullptr && cls->first == m.class_id
+                                  && openrac_game_moby_uv_scroll(m.address, st) != 0) {
+            instance.uv_scroll =
+                {static_cast<float>(st[0]) / 4096.0f, static_cast<float>(st[1]) / 4096.0f};
+        }
+
         // A moby drawn in another palette of its class (Up Your Arsenal's +0x7E: the multiplayer
         // troopers in their team's colour): the level's copy of the model wearing it, when it has one.
         if (m.palette > 0 && !replaced && cls != g->render.level.moby_classes.end()) {

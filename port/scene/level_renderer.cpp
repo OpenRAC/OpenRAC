@@ -3349,6 +3349,7 @@ struct LevelScene::VisibleGroup {
     std::uint32_t run_count = 0;              // The run's index count.
     int run_material = -1;                    // The run's material.
     int previous_bulk_material = -1;          // The last opaque run's material (Vulkan stats).
+    bool uv_scrolled = false;                 // It set a class texture scroll on the program.
 };
 
 // The bindings that pick one run's material.
@@ -4119,6 +4120,11 @@ void LevelScene::draw_visible_group(VisibleLayer& drawn, VisibleStep& step, std:
     group.batch = group_batch(drawn, group);
     group_bindings.stop();
     draw_group_runs(drawn, step, group);
+
+    // Put the scroll back to 0 so the next groups draw unmoved.
+    if (group.uv_scrolled) {
+        glUniform2f(drawn.program->uniform("class_uv_scroll"), 0.0f, 0.0f);
+    }
 }
 
 // Whether `step` draws the group; sets which list it draws and its instance count.
@@ -4217,7 +4223,7 @@ void LevelScene::use_group_program(
 
 // The group's colour writes, blend and uniforms, and its vertex array.
 void LevelScene::set_group_uniforms(
-    const VisibleLayer& drawn, const VisibleStep& step, const VisibleGroup& group
+    const VisibleLayer& drawn, const VisibleStep& step, VisibleGroup& group
 ) const {
     const Group& g = group.g;
     const renderer::Shader& program = *drawn.program;
@@ -4261,6 +4267,15 @@ void LevelScene::set_group_uniforms(
         );
     }
 
+    // A moby model's class texture scroll (mesh.vert). Programs hold 0 otherwise, so only a
+    // scrolled group sets it (and draw_visible_group puts it back).
+    if (drawn.mobys && g.model < m_uv_scroll.size()
+        && m_uv_scroll[g.model] != std::array<float, 2>{}) {
+        glUniform2f(
+            program.uniform("class_uv_scroll"), m_uv_scroll[g.model][0], m_uv_scroll[g.model][1]
+        );
+        group.uv_scrolled = true;
+    }
     glUniform1i(
         program.uniform("gameplay_rim_enabled"),
         drawn.mobys && g.gameplay_essential && m_gameplay_rim[0] > 0 ? 1 : 0

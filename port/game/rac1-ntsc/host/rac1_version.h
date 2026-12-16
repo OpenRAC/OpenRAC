@@ -219,6 +219,10 @@ static inline unsigned rac1_moby_vtbl_address(int level) {
 #define func_L00_00255B90 game_FUN_L00_00254b58
 #define func_L00_00255B90__game game_FUN_L00_00254b58__game
 #define func_L00_00232C10__game game_FUN_L00_002323b8__game
+/* A class's texture scroll (class_scroll.c): PAL offset_moby_class_point_pairs func_L00_0024FFE8
+ * is FUN_L00_0024efb0 here. */
+#define func_L00_0024FFE8 game_FUN_L00_0024efb0
+#define func_L00_0024FFE8__game game_FUN_L00_0024efb0__game
 /* Ratchet's held pieces a mod hid (world.c): PAL update_hero_item_moby_flags func_L00_00233950 is
  * FUN_L00_002330d0 here. */
 #define func_L00_00233950 game_FUN_L00_002330d0

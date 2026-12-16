@@ -230,7 +230,7 @@ struct Instance {
     // Explicit initial-state bake selection, never inferred from lack of a skeleton.
     // Destructible scenery can retain baked lighting after it is removed.
     bool bake_static = false;
-    bool stand_in = false;  // missing mesh: a debug box must never enter transport
+    bool stand_in = false;           // missing mesh: a debug box must never enter transport
     bool exclude_from_bake = false;  // scenery removed by the level's gameplay
     // Game-maintained animated bound, already in world units; zero radius is unknown.
     std::array<float, 4> world_sphere{};
@@ -247,6 +247,9 @@ struct Instance {
     // A mod's render-only material on a live moby (OPENRAC_MOBY_MATERIAL_*: 0 none, 2 platinum),
     // which mesh.frag draws; LevelScene::instance_data packs it beside the shine distance.
     std::uint16_t mod_material = 0;
+    // A live moby's class texture scroll, in UV units (the game moves its class's ST data; all
+    // instances of one class share it). Added to the model's UVs.
+    std::array<float, 2> uv_scroll{};
 };
 
 // The step between a mod's materials in a moby's packed `lights` (pack_moby_lights): above any

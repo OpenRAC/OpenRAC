@@ -713,6 +713,7 @@ void LevelScene::set_instances(Layer layer, const std::vector<Instance>& source)
     if (layer == Layer::Mobys) {
         find_ship_hull(instances);
         find_hero(instances);
+        find_uv_scrolls(instances);
     }
 
     // Static instances set again: the static shadow cache's cascades no longer hold them.
@@ -777,6 +778,25 @@ void LevelScene::find_ship_hull(const std::vector<Instance>& instances) {
 
         m_ship_shadow_sphere =
             std::array{centre[0], centre[1], centre[2], std::sqrt(renderer::dot(half, half))};
+    }
+}
+
+void LevelScene::find_uv_scrolls(const std::vector<Instance>& instances) {
+    std::fill(m_uv_scroll.begin(), m_uv_scroll.end(), std::array<float, 2>{});
+
+    // Each scrolled instance gives its model's scroll; a class's instances all share one.
+    for (const auto& instance : instances) {
+        // An instance with no scroll leaves its model as it is.
+        if (instance.uv_scroll[0] == 0.0f && instance.uv_scroll[1] == 0.0f) {
+            continue;
+        }
+
+        // The table grows to the highest model scrolled.
+        if (instance.model >= m_uv_scroll.size()) {
+            m_uv_scroll.resize(instance.model + 1);
+        }
+
+        m_uv_scroll[instance.model] = instance.uv_scroll;
     }
 }
 

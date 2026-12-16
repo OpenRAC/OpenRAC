@@ -880,6 +880,9 @@ private:
     void find_ship_hull(const std::vector<Instance>& instances);
     // Finds the hero among the mobys `instances`: the instance the wetness follows and his centre.
     void find_hero(const std::vector<Instance>& instances);
+    // Notes each moby model's class texture scroll (Instance::uv_scroll) from the mobys
+    // `instances`, for set_group_uniforms.
+    void find_uv_scrolls(const std::vector<Instance>& instances);
     // Groups `layer`'s `instances` again, its groups kept idle for reuse.
     void regroup_layer(Layer layer, const std::vector<Instance>& instances);
     // Groups `instances` of `layer` by model and flags (group_key) into the layer's groups, reusing
@@ -1106,6 +1109,7 @@ private:
     // Per model, its shadow geometry in chunks with their boxes (Group::shadow_geometry_bounds).
     std::vector<std::vector<ShadowGeometryRange>> m_shadow_geometry;
     std::vector<std::uint8_t> m_prepass_coverage;  // Static solid/cutout material passes per model.
+    std::vector<std::array<float, 2>> m_uv_scroll;  // Per model, the mobys' class texture scroll.
     std::array<std::uint64_t, 2> m_shadow_geometry_indices{};  // Tested and rejected indices.
     std::vector<std::uint8_t>
         m_static_shadow_coverage;  // Alpha-tested (1) and permanent opaque (2).
@@ -1900,7 +1904,7 @@ private:
     void use_group_program(VisibleLayer& drawn, VisibleStep& step, const VisibleGroup& group);
     // The group's colour writes, blend, uniforms and vertex array.
     void set_group_uniforms(
-        const VisibleLayer& drawn, const VisibleStep& step, const VisibleGroup& group
+        const VisibleLayer& drawn, const VisibleStep& step, VisibleGroup& group
     ) const;
     // The vertex array of the list the group draws.
     static unsigned group_vao(const VisibleGroup& group);

@@ -653,7 +653,7 @@ void main(){
 
     // Pinned before the refactor of enhanced/renderer: every GL call above, in order.
     if (trace) {
-        test::check_trace(*trace, "enhanced", "5e83897f2684e2d1");
+        test::check_trace(*trace, "enhanced", "91a7ac412df29286");
     }
 
     return test::result();
