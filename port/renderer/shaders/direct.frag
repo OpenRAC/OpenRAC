@@ -133,10 +133,23 @@ void main() {
             // A font a texture pack replaced is the pack's own soft picture, all the way to its
             // edge: the text's edge let the shadow behind it show through as black strokes over
             // the letters. The text's own edge is made crisp (2) and the shadow behind it keeps
-            // its soft edge (1): a screen pixel wide, from the sampled alpha alone (a big page's
-            // field would be 16 times its texels).
+            // its soft edge (1): a screen pixel wide, from the sampled alpha and its neighbours (a
+            // big page's field would be 16 times its texels).
             float a = t.a * (1.0 / 128.0);
-            float w = max(fwidth(a) * 0.75, 1e-4);
+            // The glyph's own opacity here: the most of this pixel and its four neighbours. A pack
+            // may fade its glyphs (a gradient to see-through at the bottom): the edge is found
+            // against that opacity and the glyph keeps it, so a faded part is not cut off.
+            vec2 uv = v_stq.xy / v_stq.z;
+            vec2 dx = dFdx(uv);
+            vec2 dy = dFdy(uv);
+            float to_units = 255.0 * tex_alpha_scale / 128.0;
+            float fill = max(max(a, texture(tex_T0, uv + dx).a * to_units),
+                             max(texture(tex_T0, uv - dx).a * to_units,
+                                 max(texture(tex_T0, uv + dy).a * to_units,
+                                     texture(tex_T0, uv - dy).a * to_units)));
+            fill = clamp(fill, 1e-3, 1.0);
+            float n = clamp(a / fill, 0.0, 1.0);
+            float w = max(fwidth(n) * 0.75, 1e-4);
             float edge = 0.5f;
             if (sharpen_alpha == 2) {
                 // The text's own alpha is soft to its edge, and the shadow behind it showed through
@@ -144,7 +157,7 @@ void main() {
                 w *= 0.35;
                 edge = 0.44f;
             }
-            t.a = smoothstep(edge - w, edge + w, a) * 128.0;
+            t.a = smoothstep(edge - w, edge + w, n) * fill * 128.0;
         }
 #endif
         // Byte RGB products are bounded by 255*255=65025 (<65504); alpha remains FP32.
