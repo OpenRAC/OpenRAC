@@ -70,6 +70,7 @@ function view(): Rac2SaveView {
     challengeMode: 0,
     flags: [],
     bootsEditable: true,
+    skillPoints: [],
   };
 }
 

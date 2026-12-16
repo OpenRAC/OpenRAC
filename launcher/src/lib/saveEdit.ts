@@ -282,17 +282,23 @@ export function setAllPlanets(view: SaveView, f: SaveFields, unlocked: boolean):
   }
 }
 
-/** The slot's title: "Slot 2 · Kerwan · 4,890 bolts · 3h 12m", from the save as read. */
-export function slotTitle(view: SaveView): string {
-  const s = view.playedSeconds;
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const time = h > 0 ? `${String(h)}h ${String(m)}m` : `${String(m)}m`;
+/** Every game's save editor title: "Slot 2 · Kerwan", the planet the save loads on. */
+export function slotTitle(slot: number, planet: string | null): string {
+  return `Slot ${String(slot + 1)} · ${planet ?? "Unknown planet"}`;
+}
 
-  return [
-    `Slot ${String(view.slot + 1)}`,
-    view.planetName ?? "Unknown planet",
-    `${view.fields.bolts.toLocaleString("en-US")} bolts`,
-    time,
-  ].join(" · ");
+/** The line under the title: "Saved 2026-11-02 21:54 · Played 3h 12m", what the save has. */
+export function slotSubtitle(savedAt: string | null, playedSeconds: number | null): string {
+  const parts: string[] = [];
+
+  if (savedAt) parts.push(`Saved ${savedAt}`);
+
+  if (playedSeconds !== null) {
+    const h = Math.floor(playedSeconds / 3600);
+    const m = Math.floor((playedSeconds % 3600) / 60);
+
+    parts.push(`Played ${h > 0 ? `${String(h)}h ${String(m)}m` : `${String(m)}m`}`);
+  }
+
+  return parts.join(" · ");
 }

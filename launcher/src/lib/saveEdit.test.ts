@@ -19,6 +19,7 @@ import {
   setAllPlanets,
   setOwned,
   skillCount,
+  slotSubtitle,
   slotTitle,
   takeAll,
   writeI32,
@@ -165,8 +166,15 @@ describe("the quick actions", () => {
     expect(f.planets[0]?.unlocked).toBe(false);
   });
 
-  it("titles the slot with what is in it", () => {
-    expect(slotTitle(view())).toBe("Slot 1 · Veldin · 10 bolts · 3h 12m");
+  it("titles the slot with its planet, and says when it was saved and played", () => {
+    expect(slotTitle(0, "Veldin")).toBe("Slot 1 · Veldin");
+    expect(slotTitle(3, null)).toBe("Slot 4 · Unknown planet");
+    expect(slotSubtitle("2026-11-02 21:54", 3 * 3600 + 12 * 60)).toBe(
+      "Saved 2026-11-02 21:54 · Played 3h 12m",
+    );
+    expect(slotSubtitle(null, 59)).toBe("Played 0m");
+    expect(slotSubtitle("2026-11-02 21:54", null)).toBe("Saved 2026-11-02 21:54");
+    expect(slotSubtitle(null, null)).toBe("");
   });
 });
 

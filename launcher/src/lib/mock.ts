@@ -3097,6 +3097,32 @@ const RAC2_ITEMS: [
   [54, "Charge Boots", "gadget", null, null, null, false],
   [55, "Hypnomatic", "gadget", null, null, null, false],
 ];
+
+/** The platinum bolt bytes each Going Commando level uses (core/src/save_edit_rac2.rs). */
+const RAC2_PLATINUM: Record<number, number[]> = {
+  1: [1, 2],
+  2: [1],
+  3: [1, 3],
+  4: [0, 1],
+  5: [0],
+  6: [0, 1, 2],
+  7: [0, 1],
+  8: [0, 1, 2],
+  9: [1, 3],
+  10: [0],
+  11: [0, 1],
+  12: [0, 1, 2],
+  13: [0, 1, 3],
+  14: [0],
+  15: [0],
+  16: [0],
+  17: [1, 2],
+  18: [0, 1],
+  19: [1, 2, 3],
+  20: [1, 2],
+  26: [1],
+};
+
 const RAC2_LEVELS: [number, string][] = [
   [0, "Aranos Tutorial"],
   [1, "Oozla"],
@@ -3212,6 +3238,82 @@ const RAC3_WEAPONS: [number, string, number][] = [
   [16, "Plasma Coil", 15],
 ];
 
+/** The skill points' names and goals (core/src/save_edit_rac2.rs and save_edit_rac3.rs). */
+const RAC2_SKILLS: [string, string][] = [
+  ["That's impossible!", "Win the impossible challenge."],
+  ["Wrench Ninja: Blade to Blade", "Defeat Chainblade with only the wrench."],
+  ["Speed demon", "Beat 2:10 in Hoverbike Race."],
+  ["How fast was that?", "Beat 2:27 in Hoverbike Race."],
+  ["No shocking developments", "Ride the grind rail without a scratch."],
+  ["Heal your chi", "Find all Crystals."],
+  ["Be a Moon Child", "Mine all moonstones."],
+  ["Midtown Insanity", "Go grinding and don't get hurt."],
+  ["Dukes Up", "Defeat Mech with Melee Only."],
+  ["Nothing to see here", "Destroy all Megacorp rockets along the tour."],
+  ["You're my Hero", "Save all the tourists."],
+  ["Moving Violation", "Shoot down 14 ships."],
+  ["Old Skool", "Defeat all the enemies with RC1 weapons."],
+  ["Prehistoric Rampage", "Shoot 4 Pterodactyls."],
+  ["Vandalize", "Bust up the Maktar Resort."],
+  ["Smash and Grab", "Smash up the Megacorp store."],
+  ["You can break a Snow Dan", "Destroy the Snow Dan."],
+  ["Planet Buster", "Destroy the big floating globe."],
+  ["Wrench Ninja II: Massacre", "Take out all the enemies with only the wrench."],
+  ["2B or not 2B hit", "Defeat B2 Brawler without a scratch."],
+  ["Bye bye birdies", "Take out 12 birds"],
+  ["Destroy all breakables", "Smash up the Circular City."],
+  ["Try to Sleep", "Turn 16 squirrels into sheep."],
+  ["Nano to the max!", "Max out Ratchet's nanotech!"],
+  ["Robo Rampage", "Turn Lunar City into a parking lot."],
+  ["Clank needs a new pair of shoes", "Win 300 bolts from a slot machine."],
+  ["Weapon Envy", "Got all weapons. Got all upgrades."],
+  ["Safety Deposit", "Save all the tourists in the bank."],
+  ["Operate Heavy Machinery", "Smash 10 robots using the crane."],
+  ["Nice Ride", "Upgrade all parts of Ratchet's Ship."],
+];
+
+const RAC3_SKILLS: [string, string][] = [
+  ["Go for hang time", "Get 2 Seconds of air with the Turbo Slider"],
+  ["Stay squeaky clean", "Complete the Path of Death without a hit"],
+  ["Strive for arcade perfection", "Get 100% in all Qwark vid-comics"],
+  ["Beat Helga's best time", "Complete the VR Hypershot training in under 0:50"],
+  ["Turn up the heat", "Purchase the Infernox Armor"],
+  ["Monkeying Around", "Hit Skrunch with the wrench onboard the Phoenix"],
+  ["Reflect on how to score", "Kill 25 enemies with the Refractor"],
+  ["Bugs to Birds", "Turn 15 Floranian Blood Flies into ducks"],
+  ["Bash the bug", "Beat Scorpio using only the wrench"],
+  ["Be an eight time champ", "Beat all the Gauntlet challenges"],
+  ["Flee Flawlessly", "Complete the Gauntlet without taking a hit"],
+  ["Lights, camera, action!", "Destroy 5 Floating Cameras in the gauntlet."],
+  ["Search for sunken treasure", "Blow up 40 underwater crates"],
+  ["Be a sharpshooter", "Snipe 10 Tyhrranoids in the towers"],
+  ["Get to the belt", "Get onto the floating asteroid ring"],
+  ["Bash the party", "Kill 20 enemies using only the wrench"],
+  ["Feeling Lucky?", "Win the jackpot on the slot machines"],
+  ["You break it, you win it", "Smash up the Robot Base"],
+  ["2002 was a good year in the city", "Destroy the blimp in Metropolis"],
+  ["Suck it up !", "Kill 40 enemies using only the Suck Cannon"],
+  ["Aim High", "Kill 10 Skreeducks"],
+  ["Zap back at ya'", "Kill 10 enemies with the Refractor"],
+  ["Break the Dan", "Break the Dan"],
+  ["Spread your germs", "Infect 30 enemies"],
+  ["Hit the motherload", "Collect all the Sewer Crystals"],
+  ["Set a new record for Qwark", "Beat 2:40 In vid-comic 1"],
+  ["Set a new record for Qwark", "Beat 4:45 In vid-comic 4"],
+  ["Set a new record for Qwark", "Beat 2:10 In vid-comic 2"],
+  ["Set a new record for Qwark", "Beat 1:50 In vid-comic 3"],
+  ["Set a new record for Qwark", "Beat 2:00 In vid-comic 5"],
+];
+
+/** Up Your Arsenal levels with titanium bolts and the save bytes they use (core/src/save_edit_rac3.rs). */
+const RAC3_TITANIUM: [number, string, number[]][] = [
+  [2, "Florana", [1, 2]],
+  [3, "Starship Phoenix", [0, 1, 2, 3, 4, 5, 6]],
+  [4, "Marcadia", [1, 2, 3]],
+  [8, "Aquatos", [1, 2, 3]],
+  [28, "Aquatos Sewers", [1, 2]],
+];
+
 const savedRac3: Record<string, Rac3SaveFields> = {};
 
 /** An Up Your Arsenal slot: on Veldin, with the wrench, the Shock Blaster and the Nitro Launcher. */
@@ -3224,6 +3326,8 @@ function mockSaveRac3(serial: string, slot: number): Rac3SaveView {
       owned: owned.has(id),
       ammo: owned.has(id) ? ammo : 0,
     })),
+    skillPoints: Array.from({ length: 30 }, (_, k) => k % 9 === 0),
+    planets: RAC3_TITANIUM.map(([id]) => ({ id, titanium: Array<boolean>(8).fill(false) })),
   };
 
   return {
@@ -3243,6 +3347,9 @@ function mockSaveRac3(serial: string, slot: number): Rac3SaveView {
       xp: 0,
     })),
     maxBolts: 2_147_483_647,
+    planets: RAC3_TITANIUM.map(([id, name, places]) => ({ id, name, titaniumPlaces: places })),
+    skillPoints: RAC3_SKILLS.map(([name, goal]) => ({ name, goal })),
+    titaniumSpent: 0,
   };
 }
 
@@ -3296,11 +3403,16 @@ function mockSaveRac2(serial: string, slot: number): Rac2SaveView {
       worn: false,
       holdable: kind === "weapon" && ![9, 31, 45].includes(id),
     })),
-    planets: RAC2_LEVELS.map(([id, name]) => ({ id, name })),
+    planets: RAC2_LEVELS.map(([id, name]) => ({
+      id,
+      name,
+      platinumPlaces: RAC2_PLATINUM[id] ?? [],
+    })),
     maxBolts: 2_147_483_647,
     maxXp: 67_108_863,
     challengeMode: 1,
     bootsEditable: true,
+    skillPoints: RAC2_SKILLS.map(([name, goal]) => ({ name, goal })),
     flags: RAC2_FLAGS.map(([id, level, name, description, confidence]) => ({
       id,
       level,

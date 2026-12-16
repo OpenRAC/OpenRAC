@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Rac3SaveView } from "$lib/api";
-import { changedRac3, fieldErrorsRac3, playTime } from "$lib/saveEditRac3";
+import { changedRac3, fieldErrorsRac3, setAllTitanium, titaniumCount } from "$lib/saveEditRac3";
 
 function weapon(f: Rac3SaveView["fields"], i: number) {
   const w = f.weapons[i];
@@ -25,6 +25,8 @@ function view(): Rac3SaveView {
         { id: 39, owned: true, ammo: 20 },
         { id: 47, owned: false, ammo: 0 },
       ],
+      skillPoints: Array<boolean>(30).fill(false),
+      planets: [{ id: 2, titanium: [true, false, false, false, false, false, false, false] }],
     },
     weapons: [
       {
@@ -38,6 +40,9 @@ function view(): Rac3SaveView {
       { id: 47, name: "N60 Storm", versionName: "N60 Storm", version: 1, maxAmmo: 150, xp: 0 },
     ],
     maxBolts: 2_147_483_647,
+    planets: [{ id: 2, name: "Florana", titaniumPlaces: [0, 1] }],
+    skillPoints: [],
+    titaniumSpent: 1,
   };
 }
 
@@ -65,8 +70,17 @@ describe("the Up Your Arsenal save editor", () => {
     expect(Object.keys(fieldErrorsRac3(v, f)).sort()).toEqual(["ammo-39", "ammo-47", "bolts"]);
   });
 
-  it("shows the play time as the Load page does", () => {
-    expect(playTime(3723)).toBe("1:02");
-    expect(playTime(59)).toBe("0:00");
+  it("sets the titanium bolts a planet has and keeps those spent", () => {
+    const v = view();
+    const f = structuredClone(v.fields);
+
+    expect(titaniumCount(v, f)).toEqual([1, 2]);
+    setAllTitanium(v, f, true);
+    expect(f.planets[0]?.titanium.slice(0, 3)).toEqual([true, true, false]);
+    expect(changedRac3(v, f)).toBe(true);
+    setAllTitanium(v, f, false);
+    expect(fieldErrorsRac3(v, f).titanium).toContain("spent on skins");
+    f.skillPoints[0] = true;
+    expect(changedRac3(v, structuredClone(v.fields))).toBe(false);
   });
 });

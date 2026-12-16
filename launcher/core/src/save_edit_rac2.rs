@@ -397,8 +397,78 @@ const P_BOOSTS: usize = 0x30;
 pub const BOOSTS: usize = 10;
 /// Skill points the game counts (`CountSkillPointsCompleted` clamps to 30).
 pub const SKILL_POINT_COUNT: usize = 30;
-/// Platinum bolt places per level.
+
+/// The skill points' English names and goals, in save order: the executable's skill point table
+/// (0x0026CF18, text ids 11816 on) and the pause menu's English text on the NTSC-U v1.01 disc.
+pub const SKILL_POINTS: [(&str, &str); SKILL_POINT_COUNT] = [
+    ("That's impossible!", "Win the impossible challenge."),
+    ("Wrench Ninja: Blade to Blade", "Defeat Chainblade with only the wrench."),
+    ("Speed demon", "Beat 2:10 in Hoverbike Race."),
+    ("How fast was that?", "Beat 2:27 in Hoverbike Race."),
+    ("No shocking developments", "Ride the grind rail without a scratch."),
+    ("Heal your chi", "Find all Crystals."),
+    ("Be a Moon Child", "Mine all moonstones."),
+    ("Midtown Insanity", "Go grinding and don't get hurt."),
+    ("Dukes Up", "Defeat Mech with Melee Only."),
+    ("Nothing to see here", "Destroy all Megacorp rockets along the tour."),
+    ("You're my Hero", "Save all the tourists."),
+    ("Moving Violation", "Shoot down 14 ships."),
+    ("Old Skool", "Defeat all the enemies with RC1 weapons."),
+    ("Prehistoric Rampage", "Shoot 4 Pterodactyls."),
+    ("Vandalize", "Bust up the Maktar Resort."),
+    ("Smash and Grab", "Smash up the Megacorp store."),
+    ("You can break a Snow Dan", "Destroy the Snow Dan."),
+    ("Planet Buster", "Destroy the big floating globe."),
+    ("Wrench Ninja II: Massacre", "Take out all the enemies with only the wrench."),
+    ("2B or not 2B hit", "Defeat B2 Brawler without a scratch."),
+    ("Bye bye birdies", "Take out 12 birds"),
+    ("Destroy all breakables", "Smash up the Circular City."),
+    ("Try to Sleep", "Turn 16 squirrels into sheep."),
+    ("Nano to the max!", "Max out Ratchet's nanotech!"),
+    ("Robo Rampage", "Turn Lunar City into a parking lot."),
+    ("Clank needs a new pair of shoes", "Win 300 bolts from a slot machine."),
+    ("Weapon Envy", "Got all weapons. Got all upgrades."),
+    ("Safety Deposit", "Save all the tourists in the bank."),
+    ("Operate Heavy Machinery", "Smash 10 robots using the crane."),
+    ("Nice Ride", "Upgrade all parts of Ratchet's Ship."),
+];
+/// Platinum bolt bytes per level in the save: four on every level, though no level uses them all.
 pub const PLATINUM_PER_LEVEL: usize = 4;
+
+/// The platinum bolt bytes each level really uses, by level number (40 in all). A placed bolt
+/// (class 1134) sets `level * 4 + its first pvar`; the list is every level's class 1134 mobys in
+/// the NTSC-U v1.01 disc's gameplay files. The ship races (Feltzin 5, Hrugis 10, Gorn 15) give
+/// byte 0 in their own code. Maktar's second bolt is on the Jamming Array (level 26).
+pub const PLATINUM_PLACES: [&[usize]; LEVEL_SLOTS] = [
+    &[],        // 0 Aranos Tutorial
+    &[1, 2],    // 1 Oozla
+    &[1],       // 2 Maktar Nebula
+    &[1, 3],    // 3 Endako
+    &[0, 1],    // 4 Barlow
+    &[0],       // 5 Feltzin System
+    &[0, 1, 2], // 6 Notak
+    &[0, 1],    // 7 Siberius
+    &[0, 1, 2], // 8 Tabora
+    &[1, 3],    // 9 Dobbo
+    &[0],       // 10 Hrugis Cloud
+    &[0, 1],    // 11 Joba
+    &[0, 1, 2], // 12 Todano
+    &[0, 1, 3], // 13 Boldan
+    &[0],       // 14 Aranos Prison
+    &[0],       // 15 Gorn
+    &[0],       // 16 Snivelak
+    &[1, 2],    // 17 Smolg
+    &[0, 1],    // 18 Damosel
+    &[1, 2, 3], // 19 Grelbin
+    &[1, 2],    // 20 Yeedil
+    &[],        // 21
+    &[],        // 22 Dobbo Orbit
+    &[],        // 23 Damosel Orbit
+    &[],        // 24 Ship Shack
+    &[],        // 25 Wupash Nebula
+    &[1],       // 26 Jamming Array
+    &[],        // 27
+];
 /// Armour levels: 0 (none) to 4 (the shop's four armours; item 6's records 56..59 are their levels).
 pub const MAX_ARMOR: u8 = 4;
 /// Ship paint jobs (the disc's 18 paint pictures, RC2.HDR +0x48F0).
@@ -801,6 +871,17 @@ pub struct Rac2VersionInfo {
 pub struct Rac2PlanetInfo {
     pub id: usize,
     pub name: String,
+    /// The platinum bolt bytes the level uses ([`PLATINUM_PLACES`]): the page shows only these.
+    pub platinum_places: Vec<u32>,
+}
+
+/// A skill point as the page shows it.
+#[derive(Clone, Debug, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct Rac2SkillInfo {
+    pub name: String,
+    /// What to do for it, as the game says.
+    pub goal: String,
 }
 
 /// A slot as the page shows it.
@@ -821,6 +902,8 @@ pub struct Rac2SaveView {
     pub fields: Rac2SaveFields,
     pub items: Vec<Rac2ItemInfo>,
     pub planets: Vec<Rac2PlanetInfo>,
+    /// The skill points' names and goals ([`SKILL_POINTS`]), in save order.
+    pub skill_points: Vec<Rac2SkillInfo>,
     pub max_bolts: u32,
     pub max_xp: u32,
     /// Times challenge mode (New Game+) was started (read only): 0 for a first playthrough, where
@@ -1021,6 +1104,14 @@ impl SaveFile {
         let have = self.fields();
         validate(want)?;
         self.check_gear(want, &have)?;
+        // A byte with no bolt on its level is not the editor's to change.
+        for (w, h) in want.planets.iter().zip(&have.planets) {
+            let unused = (0..PLATINUM_PER_LEVEL).filter(|k| !PLATINUM_PLACES[w.id].contains(k));
+            if let Some(k) = unused.into_iter().find(|&k| w.platinum[k] != h.platinum[k]) {
+                let planet = crate::saves::rac2_planet(w.id as u32).unwrap_or("this level");
+                return Err(format!("{planet} has no platinum bolt in place {}", k + 1));
+            }
+        }
         for (d, (w, h)) in ITEMS.iter().zip(want.items.iter().zip(&have.items)) {
             if !w.owned && h.owned {
                 if want.hand == d.id as u32 {
@@ -1156,9 +1247,10 @@ impl SaveFile {
                 self.levels[w.id].get_mut(id::VISITED)[0] = w.visited as u8;
             }
             if w.platinum != h.platinum {
+                // Only the bytes a bolt uses: the others stay as the save has them.
                 let pb = self.levels[w.id].get_mut(id::PLATINUM);
-                for (k, &found) in w.platinum.iter().enumerate() {
-                    pb[k] = found as u8;
+                for &k in PLATINUM_PLACES[w.id] {
+                    pb[k] = w.platinum[k] as u8;
                 }
             }
         }
@@ -1418,7 +1510,17 @@ pub fn view(serial: &str, slot: usize, bytes: &[u8], file: &SaveFile) -> Rac2Sav
                 holdable: holdable(d),
             })
             .collect(),
-        planets: listed_levels().map(|(id, name)| Rac2PlanetInfo { id, name: name.to_string() }).collect(),
+        planets: listed_levels()
+            .map(|(id, name)| Rac2PlanetInfo {
+                id,
+                name: name.to_string(),
+                platinum_places: PLATINUM_PLACES[id].iter().map(|&k| k as u32).collect(),
+            })
+            .collect(),
+        skill_points: SKILL_POINTS
+            .iter()
+            .map(|&(name, goal)| Rac2SkillInfo { name: name.to_string(), goal: goal.to_string() })
+            .collect(),
         max_bolts: MAX_BOLTS,
         max_xp: MAX_XP,
         challenge_mode: file.challenge_mode(),
@@ -1610,7 +1712,7 @@ mod tests {
         want.armor = 2;
         want.ship_paint = 5;
         want.skill_points[0] = true;
-        want.planets.iter_mut().find(|p| p.id == 1).unwrap().platinum[..2].fill(true);
+        want.planets.iter_mut().find(|p| p.id == 1).unwrap().platinum[1..3].fill(true);
         want.planets.iter_mut().find(|p| p.id == 3).unwrap().visited = true;
         item_mut(&mut want, 28).ammo = Some(10);
         let mut after = before.clone();
@@ -1632,8 +1734,8 @@ mod tests {
             progress(0x20),
             progress(0x30),
             progress(0x32),
-            (Some(1), id::PLATINUM, 0),
             (Some(1), id::PLATINUM, 1),
+            (Some(1), id::PLATINUM, 2),
             (Some(3), id::VISITED, 0),
         ];
         let mut expect = expect;
@@ -2368,6 +2470,35 @@ mod tests {
         f.apply(&want).unwrap();
         let order = f.global.get(id::MAP_ORDER);
         assert_eq!((0..3).map(|i| i32_at(order, i)).collect::<Vec<_>>(), [1, 18, 0]);
+    }
+
+    #[test]
+    fn only_the_platinum_bolts_a_level_has_are_shown_and_written() {
+        // 40 bolts in all, as `func_002B0DB8` caps them; Oozla has two, in bytes 1 and 2.
+        assert_eq!(PLATINUM_PLACES.iter().map(|p| p.len()).sum::<usize>(), 40);
+        assert!(PLATINUM_PLACES.iter().flat_map(|p| p.iter()).all(|&k| k < PLATINUM_PER_LEVEL));
+        let mut f = oozla();
+        let view = f.fields();
+        let mut want = view.clone();
+        want.planets.iter_mut().find(|p| p.id == 1).unwrap().platinum[0] = true;
+        assert!(f.apply(&want).unwrap_err().contains("Oozla has no platinum bolt in place 1"));
+        let mut want = view.clone();
+        for p in &mut want.planets {
+            for &k in PLATINUM_PLACES[p.id] {
+                p.platinum[k] = true;
+            }
+        }
+        f.apply(&want).unwrap();
+        assert_eq!(f.levels[1].get(id::PLATINUM), &[0, 1, 1, 0]);
+        assert_eq!(f.levels[26].get(id::PLATINUM), &[0, 1, 0, 0], "Maktar's second bolt");
+        assert_eq!(crate::save_edit_rac2_extra::platinum_found(&f), 40);
+    }
+
+    #[test]
+    fn skill_points_have_the_games_names() {
+        assert_eq!(SKILL_POINTS[0], ("That's impossible!", "Win the impossible challenge."));
+        assert_eq!(SKILL_POINTS[29].0, "Nice Ride");
+        assert!(SKILL_POINTS.iter().all(|(n, g)| !n.is_empty() && !g.is_empty()));
     }
 
     #[test]

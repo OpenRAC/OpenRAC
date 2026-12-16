@@ -3,8 +3,9 @@
 
 //! The save editor for Ratchet & Clank 3 / Up Your Arsenal (PAL `SCES_524.56`, NTSC-U `SCUS_973.53`),
 //! a first view:
-//! where the save resumes, when it was saved, the play time, the bolts and the weapons (owned,
-//! version, ammo, experience). It changes the bolts and the ammo of the weapons the save owns, and
+//! where the save resumes, when it was saved, the play time, the bolts, the weapons (owned,
+//! version, ammo, experience), the titanium bolts and the skill points. It changes the bolts, the
+//! ammo of the weapons the save owns, the titanium bolts and the skill points, and
 //! writes the save back so that the game still loads it, with rac1's safety steps (game running,
 //! file changed since read, backup, read-back, rename: [`crate::save_edit`]). The format is in
 //! `launcher/docs/RAC3_SAVE_FORMAT.md`.
@@ -39,10 +40,10 @@
 //! - Ammo: chunk 9 (`0x001427F0`), s32 by item, capped at the row's full ammo by the game.
 //! - Experience: chunk 40 (`0x00142DE0`), s32 by item.
 //!
-//! Only the bolts and ammo are written; owning, versions and experience are shown, not changed,
+//! Owning, versions and experience are shown, not changed,
 //! until a save the game wrote in a level shows what else changes with them.
 
-use crate::saves::{self, SaveBackupInfo};
+use crate::saves::{self, SaveBackupInfo, RAC3_PLANETS};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -299,7 +300,22 @@ mod id {
     pub const XP: i32 = 40;
     /// Each item's row in the weapon table u8[160] (0x001425C0).
     pub const ROW: i32 = 30;
+    /// Skill points u8[32], 30 used (0x001D54B0: `skill_point_award` sets one, `func_L01_00452818`
+    /// counts them up to 30).
+    pub const SKILL_POINTS: i32 = 8;
+    /// The block whose +0x45 is the titanium bolts spent (0x001426E0; `func_L01_004526E8`).
+    pub const SPENT_BLOCK: i32 = 5;
+    /// Per level: titanium bolts found u8[8] (0x001BBB18). A bolt sets `level * 8 + its moby's
+    /// index`; `func_L01_00452740` counts every byte, up to 40.
+    pub const TITANIUM: i32 = 3003;
 }
+
+/// Skill points the game counts.
+pub const SKILL_POINT_COUNT: usize = 30;
+/// Titanium bolt bytes per level in the save.
+pub const TITANIUM_PER_LEVEL: usize = 8;
+/// The titanium bolts spent, in [`id::SPENT_BLOCK`].
+const SPENT: usize = 0x45;
 
 /// The most bolts the editor writes: the game keeps them as a signed 32-bit word.
 pub const MAX_BOLTS: u32 = i32::MAX as u32;
@@ -645,6 +661,86 @@ impl Weapon {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Skill points and titanium bolts.
+
+/// The skill points' English names and goals, in save order: Veldin's skill point table (NTSC-U
+/// 0x002EB688, 20 bytes a row, +12 the save index; PAL's is the same) and the levels' English
+/// text, read from the NTSC-U disc. The five vid-comic records share one name in the game.
+pub const SKILL_POINTS: [(&str, &str); SKILL_POINT_COUNT] = [
+    ("Go for hang time", "Get 2 Seconds of air with the Turbo Slider"),
+    ("Stay squeaky clean", "Complete the Path of Death without a hit"),
+    ("Strive for arcade perfection", "Get 100% in all Qwark vid-comics"),
+    ("Beat Helga's best time", "Complete the VR Hypershot training in under 0:50"),
+    ("Turn up the heat", "Purchase the Infernox Armor"),
+    ("Monkeying Around", "Hit Skrunch with the wrench onboard the Phoenix"),
+    ("Reflect on how to score", "Kill 25 enemies with the Refractor"),
+    ("Bugs to Birds", "Turn 15 Floranian Blood Flies into ducks"),
+    ("Bash the bug", "Beat Scorpio using only the wrench"),
+    ("Be an eight time champ", "Beat all the Gauntlet challenges"),
+    ("Flee Flawlessly", "Complete the Gauntlet without taking a hit"),
+    ("Lights, camera, action!", "Destroy 5 Floating Cameras in the gauntlet."),
+    ("Search for sunken treasure", "Blow up 40 underwater crates"),
+    ("Be a sharpshooter", "Snipe 10 Tyhrranoids in the towers"),
+    ("Get to the belt", "Get onto the floating asteroid ring"),
+    ("Bash the party", "Kill 20 enemies using only the wrench"),
+    ("Feeling Lucky?", "Win the jackpot on the slot machines"),
+    ("You break it, you win it", "Smash up the Robot Base"),
+    ("2002 was a good year in the city", "Destroy the blimp in Metropolis"),
+    ("Suck it up !", "Kill 40 enemies using only the Suck Cannon"),
+    ("Aim High", "Kill 10 Skreeducks"),
+    ("Zap back at ya'", "Kill 10 enemies with the Refractor"),
+    ("Break the Dan", "Break the Dan"),
+    ("Spread your germs", "Infect 30 enemies"),
+    ("Hit the motherload", "Collect all the Sewer Crystals"),
+    ("Set a new record for Qwark", "Beat 2:40 In vid-comic 1"),
+    ("Set a new record for Qwark", "Beat 4:45 In vid-comic 4"),
+    ("Set a new record for Qwark", "Beat 2:10 In vid-comic 2"),
+    ("Set a new record for Qwark", "Beat 1:50 In vid-comic 3"),
+    ("Set a new record for Qwark", "Beat 2:00 In vid-comic 5"),
+];
+
+/// The levels that keep titanium bolts and the save bytes they use (40 in all), read from the
+/// NTSC-U disc: each level's titanium bolt mobys (class 1134, byte `level * 8 + first pvar`), and
+/// the five vid-comic bolts, which the vid-comics write to the Starship Phoenix's bytes 2 to 6.
+/// The bolts of the Aquatos sewers are kept under level 28; the game's planet screen adds them to
+/// Aquatos.
+pub const TITANIUM_PLACES: &[(usize, &[usize])] = &[
+    (2, &[1, 2]),
+    (3, &[0, 1, 2, 3, 4, 5, 6]),
+    (4, &[1, 2, 3]),
+    (5, &[1, 2]),
+    (7, &[1, 2]),
+    (8, &[1, 2, 3]),
+    (9, &[1, 2]),
+    (10, &[1, 2]),
+    (11, &[1, 2]),
+    (13, &[1, 2, 3]),
+    (14, &[1, 2]),
+    (16, &[1, 2]),
+    (17, &[1]),
+    (18, &[1, 2]),
+    (19, &[1]),
+    (22, &[1]),
+    (26, &[1]),
+    (28, &[1, 2]),
+];
+
+/// The titanium bolts `want` leaves found, over every level, up to 40 as the game counts them.
+fn have_titanium(file: &SaveFile, want: &Rac3SaveFields) -> u32 {
+    let found: usize = (0..LEVEL_SLOTS)
+        .map(|l| match want.planets.iter().find(|p| p.id == l) {
+            Some(p) => p.titanium.iter().filter(|&&b| b).count(),
+            None => file.levels[l].get(id::TITANIUM).iter().filter(|&&b| b != 0).count(),
+        })
+        .sum();
+    found.min(40) as u32
+}
+
+fn places_of(level: usize) -> &'static [usize] {
+    TITANIUM_PLACES.iter().find(|p| p.0 == level).map_or(&[], |p| p.1)
+}
+
+// ---------------------------------------------------------------------------------------------
 // The page's types.
 
 /// One weapon as the save has it.
@@ -664,6 +760,39 @@ pub struct Rac3WeaponState {
 pub struct Rac3SaveFields {
     pub bolts: u32,
     pub weapons: Vec<Rac3WeaponState>,
+    /// The 30 skill points, in the order the game keeps them.
+    pub skill_points: Vec<bool>,
+    /// The planets that have titanium bolts, in [`TITANIUM_PLACES`]' order.
+    pub planets: Vec<Rac3PlanetState>,
+}
+
+/// A planet's titanium bolts as the save has them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct Rac3PlanetState {
+    /// The level number.
+    pub id: usize,
+    /// One per save byte of the level: found or not. Only the planet's places change.
+    pub titanium: Vec<bool>,
+}
+
+/// A skill point as the page shows it.
+#[derive(Clone, Debug, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct Rac3SkillInfo {
+    pub name: String,
+    /// What to do for it, as the game says.
+    pub goal: String,
+}
+
+/// What the page shows of a planet, read only.
+#[derive(Clone, Debug, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct Rac3PlanetInfo {
+    pub id: usize,
+    pub name: String,
+    /// The bytes the planet's titanium bolts use.
+    pub titanium_places: Vec<u32>,
 }
 
 /// What the page shows of a weapon, read only.
@@ -699,6 +828,11 @@ pub struct Rac3SaveView {
     pub fields: Rac3SaveFields,
     pub weapons: Vec<Rac3WeaponInfo>,
     pub max_bolts: u32,
+    pub planets: Vec<Rac3PlanetInfo>,
+    /// The skill points' names and goals ([`SKILL_POINTS`]), in save order.
+    pub skill_points: Vec<Rac3SkillInfo>,
+    /// Titanium bolts spent on skins (read only): the game shows those found less these.
+    pub titanium_spent: u32,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, ts_rs::TS)]
@@ -728,7 +862,26 @@ impl SaveFile {
                 .iter()
                 .map(|w| Rac3WeaponState { id: w.id, owned: owned[w.id] != 0, ammo: i32_at(ammo, w.id).max(0) as u32 })
                 .collect(),
+            skill_points: self.global.get(id::SKILL_POINTS)[..SKILL_POINT_COUNT].iter().map(|&b| b != 0).collect(),
+            planets: TITANIUM_PLACES
+                .iter()
+                .map(|&(l, _)| Rac3PlanetState {
+                    id: l,
+                    titanium: self.levels[l].get(id::TITANIUM).iter().map(|&b| b != 0).collect(),
+                })
+                .collect(),
         }
+    }
+
+    /// Titanium bolts found on every level, as the game counts them (`func_L01_00452740`).
+    pub fn titanium_found(&self) -> u32 {
+        let found: usize = self.levels.iter().map(|l| l.get(id::TITANIUM).iter().filter(|&&b| b != 0).count()).sum();
+        found.min(40) as u32
+    }
+
+    /// Titanium bolts spent on skins.
+    pub fn titanium_spent(&self) -> u32 {
+        self.global.get(id::SPENT_BLOCK)[SPENT] as u32
     }
 
     fn max_ammo(&self, w: &Weapon) -> u32 {
@@ -750,8 +903,34 @@ impl SaveFile {
                 return Err(format!("the {} holds at most {} rounds", d.name, self.max_ammo(d)));
             }
         }
+        // A byte with no bolt on its planet is not the editor's to change.
+        for (w, h) in want.planets.iter().zip(&have.planets) {
+            let places = places_of(w.id);
+            if let Some(k) = (0..TITANIUM_PER_LEVEL).find(|k| !places.contains(k) && w.titanium[*k] != h.titanium[*k]) {
+                let planet = RAC3_PLANETS.iter().find(|p| p.0 as usize == w.id).map_or("this level", |p| p.1);
+                return Err(format!("{planet} has no titanium bolt in place {}", k + 1));
+            }
+        }
+        // The game never spends more than it counts (`func_L01_004526F8` would show 0 left).
+        let spent = self.titanium_spent();
+        if spent > have_titanium(self, want) && want.planets != have.planets {
+            return Err(format!("{spent} titanium bolts are spent on skins: keep at least that many"));
+        }
         let progress = self.global.get_mut(id::PROGRESS);
         set_i32(progress, 0, want.bolts as i32);
+        let sp = self.global.get_mut(id::SKILL_POINTS);
+        for (k, &on) in want.skill_points.iter().enumerate() {
+            sp[k] = on as u8;
+        }
+        for (w, h) in want.planets.iter().zip(&have.planets) {
+            if w.titanium != h.titanium {
+                let tb = self.levels[w.id].get_mut(id::TITANIUM);
+                for &k in places_of(w.id) {
+                    tb[k] = w.titanium[k] as u8;
+                }
+            }
+        }
+
         let ammo = self.global.get_mut(id::AMMO);
         for (h, n) in have.weapons.iter().zip(&want.weapons) {
             if n.ammo != h.ammo {
@@ -769,6 +948,14 @@ pub fn validate(f: &Rac3SaveFields) -> Result<(), String> {
     }
     if f.weapons.len() != WEAPONS.len() || f.weapons.iter().zip(WEAPONS).any(|(s, w)| s.id != w.id) {
         return Err("the weapons are not the editor's list".into());
+    }
+    if f.skill_points.len() != SKILL_POINT_COUNT {
+        return Err(format!("there are {SKILL_POINT_COUNT} skill points"));
+    }
+    if f.planets.len() != TITANIUM_PLACES.len()
+        || f.planets.iter().zip(TITANIUM_PLACES).any(|(s, p)| s.id != p.0 || s.titanium.len() != TITANIUM_PER_LEVEL)
+    {
+        return Err("the planets are not the editor's list".into());
     }
     Ok(())
 }
@@ -810,6 +997,19 @@ pub fn view(serial: &str, slot: usize, bytes: &[u8], file: &SaveFile) -> Rac3Sav
             })
             .collect(),
         max_bolts: MAX_BOLTS,
+        planets: TITANIUM_PLACES
+            .iter()
+            .map(|&(l, places)| Rac3PlanetInfo {
+                id: l,
+                name: RAC3_PLANETS.iter().find(|p| p.0 as usize == l).map_or("", |p| p.1).to_string(),
+                titanium_places: places.iter().map(|&k| k as u32).collect(),
+            })
+            .collect(),
+        skill_points: SKILL_POINTS
+            .iter()
+            .map(|&(name, goal)| Rac3SkillInfo { name: name.to_string(), goal: goal.to_string() })
+            .collect(),
+        titanium_spent: file.titanium_spent(),
     }
 }
 
@@ -985,6 +1185,49 @@ mod tests {
         assert!(file.apply(&want).is_err());
         let mut want = file.fields();
         want.weapons.pop();
+        assert!(file.apply(&want).is_err());
+    }
+
+    #[test]
+    fn skill_points_and_titanium_bolts_land_where_the_game_keeps_them() {
+        assert_eq!(TITANIUM_PLACES.iter().map(|p| p.1.len()).sum::<usize>(), 40, "the game counts 40 at most");
+        assert!(TITANIUM_PLACES.iter().all(|p| p.0 < LEVEL_SLOTS && p.1.iter().all(|&k| k < TITANIUM_PER_LEVEL)));
+        let mut file = veldin();
+        let mut want = file.fields();
+        assert_eq!(want.skill_points.len(), SKILL_POINT_COUNT);
+        assert_eq!(want.planets.len(), TITANIUM_PLACES.len());
+        want.skill_points[1] = true;
+        want.planets.iter_mut().find(|p| p.id == 3).unwrap().titanium[6] = true;
+        file.apply(&want).unwrap();
+        let back = SaveFile::parse(&file.to_bytes()).unwrap();
+        assert_eq!(back.fields(), want);
+        assert_eq!(back.global.get(id::SKILL_POINTS)[1], 1);
+        assert_eq!(back.levels[3].get(id::TITANIUM), &[0, 0, 0, 0, 0, 0, 1, 0], "a vid-comic's bolt");
+        assert_eq!(back.titanium_found(), 1);
+        let v = view("SCUS_973.53", 1, &file.to_bytes(), &back);
+        assert_eq!(v.skill_points[0].name, "Go for hang time");
+        let florana = v.planets.iter().find(|p| p.id == 2).unwrap();
+        assert_eq!((florana.name.as_str(), florana.titanium_places.as_slice()), ("Florana", &[1, 2][..]));
+    }
+
+    #[test]
+    fn titanium_bolts_outside_a_planets_places_or_under_those_spent_are_refused() {
+        let mut file = veldin();
+        let mut want = file.fields();
+        want.planets.iter_mut().find(|p| p.id == 2).unwrap().titanium[0] = true;
+        assert!(file.apply(&want).unwrap_err().contains("Florana has no titanium bolt in place 1"));
+        // Two found, two spent on skins: taking one away would leave fewer than spent.
+        file.levels[2].get_mut(id::TITANIUM)[1] = 1;
+        file.levels[2].get_mut(id::TITANIUM)[2] = 1;
+        file.global.get_mut(id::SPENT_BLOCK)[SPENT] = 2;
+        let mut want = file.fields();
+        want.planets.iter_mut().find(|p| p.id == 2).unwrap().titanium[2] = false;
+        assert!(file.apply(&want).unwrap_err().contains("spent on skins"));
+        want.planets.iter_mut().find(|p| p.id == 4).unwrap().titanium[1] = true;
+        file.apply(&want).unwrap();
+        assert_eq!(file.titanium_found(), 2);
+        let mut want = file.fields();
+        want.skill_points.pop();
         assert!(file.apply(&want).is_err());
     }
 

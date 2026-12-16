@@ -216,9 +216,14 @@ export function fillAllAmmo(view: Rac2SaveView, f: Rac2SaveFields): void {
   }
 }
 
+/** The platinum bolt bytes a level uses: the only ones the page shows and changes. */
+export function platinumPlaces(view: Rac2SaveView, level: number): number[] {
+  return view.planets.find((p) => p.id === level)?.platinumPlaces ?? [];
+}
+
 /** Every platinum bolt found, or none. */
-export function setAllPlatinum(f: Rac2SaveFields, found: boolean): void {
-  for (const p of f.planets) p.platinum = p.platinum.map(() => found);
+export function setAllPlatinum(view: Rac2SaveView, f: Rac2SaveFields, found: boolean): void {
+  for (const p of f.planets) for (const k of platinumPlaces(view, p.id)) p.platinum[k] = found;
 }
 
 /** Items of a kind owned, of how many. */
@@ -233,9 +238,11 @@ export function ownedCount(
   return [items.filter((i) => i.owned).length, items.length];
 }
 
-/** Platinum bolts found, over every level. */
-export function platinumCount(f: Rac2SaveFields): number {
-  return f.planets.flatMap((p) => p.platinum).filter(Boolean).length;
+/** Platinum bolts found, of how many, over every level. */
+export function platinumCount(view: Rac2SaveView, f: Rac2SaveFields): [number, number] {
+  const found = f.planets.flatMap((p) => platinumPlaces(view, p.id).map((k) => p.platinum[k]));
+
+  return [found.filter(Boolean).length, found.length];
 }
 
 /** The weapon's name in the version chosen in `f` (the Heavy Lancer from V2 on). */

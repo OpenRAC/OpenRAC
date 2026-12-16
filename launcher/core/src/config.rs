@@ -19,7 +19,7 @@ pub struct Config {
     /// Show what contributors use: builds, checks, toolchains, progress.
     /// Off, the launcher shows a player's three steps: set up from your disc, play, edit levels.
     pub developer: bool,
-    /// The save editor shows every field of a save, raw bytes included (for debugging). Off, the
+    /// The save editor's Advanced tab: story flags, and raw bytes where a game has them. Off, the
     /// player's safe set only.
     pub save_editor_advanced: bool,
     /// For developers: after a change to OpenRAC, build the game again incrementally (`port-build`)

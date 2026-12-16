@@ -7,11 +7,29 @@ import type { Rac3SaveFields, Rac3SaveView } from "$lib/api";
 export function changedRac3(view: Rac3SaveView, fields: Rac3SaveFields): boolean {
   return (
     fields.bolts !== view.fields.bolts ||
-    fields.weapons.some((w, i) => w.ammo !== view.fields.weapons[i]?.ammo)
+    fields.weapons.some((w, i) => w.ammo !== view.fields.weapons[i]?.ammo) ||
+    fields.skillPoints.join() !== view.fields.skillPoints.join() ||
+    fields.planets.some((p, i) => p.titanium.join() !== view.fields.planets[i]?.titanium.join())
   );
 }
 
-/** The fields the core would refuse, by key ("bolts", "ammo-<item>"), with why. */
+/** Titanium bolts found, of how many, over every planet. */
+export function titaniumCount(view: Rac3SaveView, fields: Rac3SaveFields): [number, number] {
+  const found = fields.planets.flatMap((p, i) =>
+    (view.planets[i]?.titaniumPlaces ?? []).map((k) => p.titanium[k]),
+  );
+
+  return [found.filter(Boolean).length, found.length];
+}
+
+/** Every titanium bolt found, or none. */
+export function setAllTitanium(view: Rac3SaveView, fields: Rac3SaveFields, found: boolean): void {
+  fields.planets.forEach((p, i) => {
+    for (const k of view.planets[i]?.titaniumPlaces ?? []) p.titanium[k] = found;
+  });
+}
+
+/** The fields the core would refuse, by key ("bolts", "ammo-<item>", "titanium"), with why. */
 export function fieldErrorsRac3(
   view: Rac3SaveView,
   fields: Rac3SaveFields,
@@ -29,13 +47,12 @@ export function fieldErrorsRac3(
       out[`ammo-${String(w.id)}`] = `0 to ${String(info.maxAmmo)}`;
   });
 
+  const titaniumChanged = fields.planets.some(
+    (p, i) => p.titanium.join() !== view.fields.planets[i]?.titanium.join(),
+  );
+
+  if (titaniumChanged && titaniumCount(view, fields)[0] < view.titaniumSpent)
+    out.titanium = `${String(view.titaniumSpent)} are spent on skins: keep at least that many`;
+
   return out;
-}
-
-/** Seconds played as the game's Load page shows them: hours and minutes. */
-export function playTime(seconds: number): string {
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-
-  return `${String(h)}:${String(m).padStart(2, "0")}`;
 }

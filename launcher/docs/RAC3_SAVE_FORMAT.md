@@ -70,9 +70,9 @@ Names in brackets are rac3-decomp's `config/names.tsv` (NTSC-U addresses, the sa
 | 3                | 4        | 0x1D5528                     | play time in ticks, 60 a second (the slot list: ticks / 216000 hours)       |
 | 4                | 8        | 0x1D4BE0                     | clock when saved, BCD (stat, s, m, h, -, day, month, year)                  |
 | 1003             | 4        | 0x1D4C38                     | a frame counter                                                             |
-| 5                | 272      | 0x1426E0                     |                                                                             |
+| 5                | 272      | 0x1426E0                     | +0x45 titanium bolts spent on skins (`func_L01_004526E8`)                   |
 | 7                | 19       | 0x1D5468                     |                                                                             |
-| 8                | 32       | 0x1D54B0                     |                                                                             |
+| 8                | 32       | 0x1D54B0                     | skill points, a byte each, 30 used (`skill_point_award`)                    |
 | 9                | 624      | 0x1427F0                     | ammo, s32 per item (`item_ammo`)                                            |
 | 10               | 156      | 0x142CA0                     | owned, u8 per item (`item_owned`)                                           |
 | 11               | 156      | 0x142D40                     | "new" mark per item (`item_new`)                                            |
@@ -110,13 +110,24 @@ Names in brackets are rac3-decomp's `config/names.tsv` (NTSC-U addresses, the sa
 | ---- | ---- | -------- | ------------------------------------------------------------------- |
 | 3001 | 1    | 0x1D5570 | a byte per level (`func_0039F728` kind 11)                          |
 | 3002 | 2048 | 0x1A9318 | per level, 2 KB (`func_0039F008` packs the level's block from here) |
-| 3003 | 8    | 0x1BBB18 | 8 bytes per level (`func_0039F728` kind 8)                          |
+| 3003 | 8    | 0x1BBB18 | titanium bolts found, a byte each (`func_L01_004527A0`)             |
 | 3004 | 16   | 0x1BBC40 |                                                                     |
 | 3005 | 1024 | 0x1BBE90 |                                                                     |
 | 4002 | 4    | 0x143D70 |                                                                     |
 | 4005 | 64   | 0x1C5290 |                                                                     |
 | 4007 | 4    | 0x1A91E8 | frames played while the bolt rate counts (`bolt_rate_frames`)       |
 | 4008 | 4    | 0x1A9280 | bolts collected meanwhile (`bolt_rate_bolts`)                       |
+
+## Skill points and titanium bolts
+
+- **Skill points**: chunk 8, a byte per skill point. Veldin's table (NTSC-U 0x002EB688, 20 bytes
+  a row) holds each one's level, name and goal text, and its save index at +12. The editor's
+  names and goals (`SKILL_POINTS`) are its English text, read from the NTSC-U disc.
+- **Titanium bolts**: chunk 3003, 8 bytes per level. A bolt (class 1134) sets byte `level * 8 +
+its first pvar`; the game counts every byte, up to 40, less those spent (chunk 5 +0x45). The
+  five vid-comic bolts are written to the Starship Phoenix (level 3, bytes 2 to 6), and the
+  Aquatos sewers' bolts to level 28. The editor shows only the bytes a level uses
+  (`TITANIUM_PLACES`, 40 in all, read from the disc).
 
 ## The weapons
 

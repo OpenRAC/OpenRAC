@@ -21,7 +21,7 @@ docker: string | null,
  */
 developer: boolean, 
 /**
- * The save editor shows every field of a save, raw bytes included (for debugging). Off, the
+ * The save editor's Advanced tab: story flags, and raw bytes where a game has them. Off, the
  * player's safe set only.
  */
 saveEditorAdvanced: boolean, 

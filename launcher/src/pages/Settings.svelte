@@ -844,7 +844,8 @@
             <span class="text">
               <strong>Advanced save editing</strong>
               <small
-                >Every field of a save, raw bytes too. Your memory card is backed up first.</small
+                >An Advanced tab in the save editor: story flags, and raw bytes where a game has
+                them. Your memory card is backed up first.</small
               >
             </span>
             <input

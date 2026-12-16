@@ -3,6 +3,7 @@ import type { Rac2FlagInfo } from "./Rac2FlagInfo";
 import type { Rac2ItemInfo } from "./Rac2ItemInfo";
 import type { Rac2PlanetInfo } from "./Rac2PlanetInfo";
 import type { Rac2SaveFields } from "./Rac2SaveFields";
+import type { Rac2SkillInfo } from "./Rac2SkillInfo";
 
 /**
  * A slot as the page shows it.
@@ -24,7 +25,11 @@ savedAt: string | null,
  * The maximum health in the save (read only: the game works it out from the nanotech
  * experience and the boosts at the next tick).
  */
-maxHealth: number, fields: Rac2SaveFields, items: Array<Rac2ItemInfo>, planets: Array<Rac2PlanetInfo>, maxBolts: number, maxXp: number, 
+maxHealth: number, fields: Rac2SaveFields, items: Array<Rac2ItemInfo>, planets: Array<Rac2PlanetInfo>, 
+/**
+ * The skill points' names and goals ([`SKILL_POINTS`]), in save order.
+ */
+skillPoints: Array<Rac2SkillInfo>, maxBolts: number, maxXp: number, 
 /**
  * Times challenge mode (New Game+) was started (read only): 0 for a first playthrough, where
  * the game gives no weapon a version past V2.

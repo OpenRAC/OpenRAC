@@ -161,11 +161,12 @@ function view(): Rac2SaveView {
         holdable: true,
       },
     ],
-    planets: [{ id: 1, name: "Oozla" }],
+    planets: [{ id: 1, name: "Oozla", platinumPlaces: [1, 2] }],
     maxBolts: 2_147_483_647,
     maxXp: 67_108_863,
     challengeMode: 0,
     bootsEditable: true,
+    skillPoints: [],
     flags: [
       {
         id: "maktar-arena-entered",
@@ -229,13 +230,15 @@ describe("the Going Commando save editor's page checks", () => {
     expect(at(f, 2).owned).toBe(true);
   });
 
-  it("sets every platinum bolt, or none", () => {
-    const f = structuredClone(view().fields);
+  it("sets every platinum bolt the planet has, or none", () => {
+    const v = view();
+    const f = structuredClone(v.fields);
 
-    setAllPlatinum(f, true);
-    expect(platinumCount(f)).toBe(4);
-    setAllPlatinum(f, false);
-    expect(platinumCount(f)).toBe(0);
+    setAllPlatinum(v, f, true);
+    expect(platinumCount(v, f)).toEqual([2, 2]);
+    expect(f.planets[0]?.platinum).toEqual([false, true, true, false]);
+    setAllPlatinum(v, f, false);
+    expect(platinumCount(v, f)).toEqual([0, 2]);
   });
 
   it("lists the changes in a player's words", () => {
@@ -247,7 +250,7 @@ describe("the Going Commando save editor's page checks", () => {
     at(f, 2).owned = true;
     f.planets.forEach((p) => (p.platinum[2] = true));
     f.skillPoints[3] = true;
-    expect(platinumCount(f)).toBe(1);
+    expect(platinumCount(v, f)).toEqual([1, 2]);
     expect(editList(v, f).map((e) => e.text)).toEqual([
       "Raritanium 0 → 500",
       "Nanotech Boosts 0 → 1",

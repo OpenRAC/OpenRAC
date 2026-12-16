@@ -71,6 +71,10 @@ bolts found (u8[4], 0x19B278, `g_platinumBoltFlags`), 3004 object-group states (
 3005 moby counts (1024, 0x19B4A8: below, "Electrolyzer puzzles"), 3007 (12),
 4002, 4005 (64), 4007, 4008.
 
+No level uses all four platinum bolt bytes: 40 bolts in all, one to three a level, and not always
+the first bytes (Oozla uses 1 and 2; Maktar's second bolt is on the Jamming Array, level 26). The
+editor shows and writes only the used ones (`PLATINUM_PLACES` in `core/src/save_edit_rac2.rs`).
+
 The progress block (chunk 39, 0x1A79F8):
 
 | offset | address  | what                                                          |

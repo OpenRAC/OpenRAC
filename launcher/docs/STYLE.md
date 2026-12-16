@@ -417,6 +417,10 @@ there when it is added.
 - A page with several jobs gives each a tab of its own (the Mods tab: My
   mods, Level editor, Models and textures, Audio), so every one can be seen from the
   top; the main action stays in the page's head, above the tabs.
+- The save editors use Settings' tabs for their parts (`SaveEditorNav.svelte`),
+  one part at a time, with a count and the amber dot for changes. Advanced is
+  the last tab, there only with the Settings switch on. Short windows keep the
+  tabs in one row.
 - A setting is a row: its name and at most one short line on the left, its
   control on the right (`.setting` in `app.css`). On/off is a switch
   (`input.switch`), two or three choices a segmented control (`.segmented`),

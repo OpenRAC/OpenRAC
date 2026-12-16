@@ -542,8 +542,8 @@ mod tests {
         assert!(apply(&mut file, &want).unwrap_err().contains("platinum"));
         // Two found on Oozla (the main editor's field), then two spent.
         let mut main = file.fields();
-        main.planets[1].platinum[0] = true;
         main.planets[1].platinum[1] = true;
+        main.planets[1].platinum[2] = true;
         file.apply(&main).unwrap();
         assert_eq!(platinum_found(&file), 2);
         want.platinum_spent = 2;
