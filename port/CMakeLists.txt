@@ -682,6 +682,10 @@ openrac_add_c_test(rac3_mp_log SOURCES tests/rac3_mp_log_test.c game/rac3-pal/ho
 openrac_add_c_test(rac3_mp_presence NO_STRICT_ALIASING
   SOURCES tests/rac3_mp_presence_test.c game/rac3-pal/host/mp_presence.c
   INCLUDES game/common/include runtime/include game/rac3-pal/host)
+# Up Your Arsenal's on-screen keyboard: the first letter deleted, and typing after it.
+openrac_add_c_test(rac3_mp_keyboard
+  SOURCES tests/rac3_mp_keyboard_test.c game/rac3-pal/host/mp_keyboard.c
+  INCLUDES tests/rac3_host runtime/include)
 # Up Your Arsenal's multiplayer images as each copy of SendImage hands them over, let go with the
 # executable, and its 2D screen from the frame block a split-screen view does not move.
 openrac_add_c_test(rac3_mp_images NO_STRICT_ALIASING

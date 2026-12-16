@@ -2533,6 +2533,10 @@
    "is": "func_L39_006A8D80",
    "why": "the same instructions, the only place they occur"
   },
+  "func_L39_006AB8A8": {
+   "is": "func_L39_006A8F58",
+   "why": "the same instructions, the only place they occur"
+  },
   "func_L39_006AE3D8": {
    "is": "func_L39_006ABA88",
    "why": "the same instructions, the only place they occur"

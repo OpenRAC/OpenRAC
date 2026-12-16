@@ -8791,7 +8791,7 @@
   "func_L39_006AB778": {"asm":true,"inherits":false,"new":true,"sig":{"f":{"b":"int","q":[]},"pr":true,"ps":[{"b":"int","q":[]},{"b":"int","q":[]}],"v":false}},
   "func_L39_006AB780": {"asm":true,"inherits":false,"new":true,"sig":{"f":{"b":"int","q":[]},"pr":true,"ps":[{"b":"int","q":[]},{"b":"int","q":[]},{"b":"int","q":[]}],"v":false}},
   "func_L39_006AB7E0": {"asm":true,"inherits":false,"new":true,"sig":{"f":{"b":"int","q":[]},"pr":true,"ps":[{"b":"int","q":[]},{"b":"int","q":[]}],"v":false}},
-  "func_L39_006AB8A8": {"asm":true,"inherits":false,"new":true,"sig":{"f":{"b":"int","q":[]},"pr":true,"ps":[{"b":"int","q":[]}],"v":false}},
+  "func_L39_006AB8A8": {"asm":true,"inherits":false,"new":false,"sig":{"f":{"b":"void","q":[]},"pr":true,"ps":[{"b":"int","q":[]}],"v":false}},
   "func_L39_006AB8F8": {"asm":true,"inherits":false,"new":true,"sig":{"f":{"b":"int","q":[]},"pr":true,"ps":[{"b":"int","q":[]}],"v":false}},
   "func_L39_006ABA80": {"asm":true,"inherits":false,"new":true,"sig":{"f":{"b":"int","q":[]},"pr":true,"ps":[{"b":"int","q":[]}],"v":false}},
   "func_L39_006ABBB8": {"asm":true,"inherits":false,"new":true,"sig":{"f":{"b":"int","q":[]},"pr":true,"ps":[{"b":"int","q":[]}],"v":false}},
@@ -62075,6 +62075,6 @@
   "func_L53_00553F70": {"asm":true,"inherits":false,"new":true,"sig":{"f":{"b":"int","q":[]},"pr":true,"ps":[{"b":"int","q":[]}],"v":false}},
   "func_L53_00553FE8": {"asm":true,"inherits":false,"new":true,"sig":{"f":{"b":"int","q":[]},"pr":true,"ps":[{"b":"int","q":[]}],"v":false}}
  },
- "program": "33d2e1f0918190fea5ff6bd88fd71d18b34ac0579b11d0f71497a24e5cc65e12",
+ "program": "d788ed198a11844055e83eb5beeb041c96f4b9c38ced822bd15cb0036f642f53",
  "statics": []
 }

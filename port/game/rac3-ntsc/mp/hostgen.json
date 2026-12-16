@@ -903,6 +903,7 @@
       "func_L39_00590CF0": "int (int, int, float)",
       "func_L39_00687358": "int (int, int, int, int, float, float, float, float, float)",
       "func_L39_00687900": "int (int, int, int, int, float, float, float, float)",
+      "func_L39_006A8F58": "void (int)",
       "func_L39_00685798": "int (int, int, int)",
       "func_L39_00688750": "int (int, int, int)",
       "func_L39_0067F508": "int (int, int)",
