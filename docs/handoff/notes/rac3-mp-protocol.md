@@ -487,8 +487,7 @@ bit 1 (2) `FEATURE_RESUME`, bit 2 (4) `FEATURE_ADVERT`, bit 3 (8) `FEATURE_RELAY
 `PACKET_UI`, feature bit 5 (32) `FEATURE_UI`.
 
 **Game families (C).** `PARTY_CREATE`, `PARTY_JOIN`, `PARTY_FIND`, `PARTY_LIST` end with the asker's family string; the
-rac3 port sends `rac3-pal-1` (PAL) or `rac3-ntsc-1` (NTSC-U), so the two discs list only their own
-games.
+rac3 port sends `rac3-60-1` on both discs, so PAL and NTSC-U list and join each other's games.
 
 <a id="l2"></a>
 ### 4.2 Layer 2: SCE-RT transport frames (rt_msg_client 2.7.2)
@@ -1407,7 +1406,7 @@ How the Medius lobby maps onto the server:
 | LOBBY_LOGIN_REQUEST (name) | connects, says hello with the account name; replies when the session id comes | `PACKET_HELLO` |
 | LOBBY_CHANNEL_LIST_REQUEST / LOBBY_CHANNEL_JOIN_REQUEST / LOBBY_CHANNEL_INFO_REQUEST | one numbered city channel, `CY00000000 00` for the first city listed | none |
 | LOBBY_CHANNEL_PLAYER_LIST_REQUEST | this player alone (the server keeps no city lobby list): +0x1C the account, +0x20 the name, +0x40 the online state (2 in the chat world, the lobby's world and name) | none |
-| LOBBY_GAME_LIST_REQUEST | the parties of this disc's family that carry an advert, one record each | `PARTY_LIST` with adverts (family `rac3-pal-1`) |
+| LOBBY_GAME_LIST_REQUEST | the parties of the discs' shared family that carry an advert, one record each | `PARTY_LIST` with adverts (family `rac3-60-1`) |
 | LOBBY_GAME_INFO_REQUEST | from the last list, or this console's own game (its latest LOBBY_GAME_REPORT) | none |
 | LOBBY_GAME_CREATE_REQUEST | hosts a party named after the game; its settings become the advert; world id 900 | `PARTY_CREATE`, `PARTY_ADVERT` |
 | LOBBY_GAME_REPORT | updates the advert when it changed | `PARTY_ADVERT` |
@@ -1448,7 +1447,7 @@ Reached, verified in the menu logs and the server log:
    rac3-online-1)"); "Login succeeded"; city select, licence (LOBBY_LICENCE_TEXT_REQUEST), announcements.
 3. The ONLINE PLAY lobby (QUICK PLAY, CREATE GAME, FIND GAME, CITIES, BUDDIES, CLAN, STATS).
 4. Client A, CREATE GAME (Bakisi Isles, Siege, 8 players): LOBBY_GAME_CREATE_REQUEST hosts party `J5877H`
-   (family `rac3-pal-1`) with its settings as the advert, LOBBY_GAME_JOIN_REQUEST of its own world, the DME room
+   (family `rac3-60-1`) with its settings as the advert, LOBBY_GAME_JOIN_REQUEST of its own world, the DME room
    joined as client 0 (host 0), LOBBY_GAME_REPORT and the LOBBY_GAME_INFO_REQUEST poll agree: the STAGING room shows.
 5. Client B, QUICK PLAY: the game list (the server's `PARTY_LIST` with adverts) gives A's game, GAME INFO
    shows "Bakisi Isles / Siege", JOIN: the server logs "Session 22 (Clank) joined party J5877H

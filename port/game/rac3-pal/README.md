@@ -296,7 +296,7 @@ port does not have, so it is cut at four places:
   replies go through the library's own dispatcher (`0x00152FB8`) in MediusUpdate
   (`0x0017E1A0`/`0x0017E208`/`0x0017E2D0`), so the library and the menus run as retail. Logging in
   says hello to the server under the account name; the game list is the server's party list of
-  this disc's family (`rac3-pal-1`); creating a game hosts a party and lists its settings as the
+  the family PAL and NTSC-U share (`rac3-60-1`); creating a game hosts a party and lists its settings as the
   party's advert (updated from each WorldReport0); joining one joins that party;
 - DME at the session level: connecting to a game's world (`0x0014ADD0`) gives a connection whose
   client indices are the party's order (the host 0, then the members as they joined), joining its

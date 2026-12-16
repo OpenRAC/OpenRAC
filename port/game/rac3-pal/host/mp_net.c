@@ -238,11 +238,9 @@ void rac3_mp_profile_camera_defaults(gaddr record);     /* mp_fixes.c */
 #define KEEP_ALIVE_MS 2000 /* how often: the server drops a client silent for 30 s */
 /* The hub drops no quiet client; this keeps routers' state, within its request budget. */
 #define HUB_KEEP_ALIVE_MS 30000
-#ifdef RAC3_PAL
-#define NET_FAMILY "rac3-pal-1"
-#else
-#define NET_FAMILY "rac3-ntsc-1"
-#endif
+/* Both discs share their rooms and stats: at 60 Hz PAL has NTSC-U's timing (pal60.c). Games from
+ * before that use rac3-pal-1 and rac3-ntsc-1, and do not see these rooms. */
+#define NET_FAMILY "rac3-60-1"
 #define NET_VERSION "rac3-online-1"
 
 /* ---- Medius as this game's library sends it (protocol.md, "Lobby") ---- */

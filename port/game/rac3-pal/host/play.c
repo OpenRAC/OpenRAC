@@ -561,7 +561,7 @@ void rac3_install_play_host(void);
 void rac3_install_play_host(void) {
     /* The disc's own folder: BESCES-52456RATCHET on PAL, BASCUS-97353RATCHET on NTSC-U. */
     snprintf(save_folder, sizeof save_folder, "%s", RAC3_SAVE_FOLDER);
-    snprintf(world_family, sizeof world_family, "%s", "rac3-pal-1");
+    snprintf(world_family, sizeof world_family, "%s", "rac3-60-1");
     openrac_game_play_host = &play;
 }
 
