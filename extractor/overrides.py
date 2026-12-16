@@ -700,10 +700,16 @@ class Target:
         self.levels = self.index.levels
         self.version = self.index.version
         self.game = self.index.game or GAME
-        self.names = {}                       # (level, name) -> picture hash
-        for picture, places in self.index.by_hash().items():
-            for place in places:
-                self.names[place] = picture
+        self._names = None
+
+    @property
+    def names(self) -> dict[tuple[int, str], str]:
+        """(level, name) -> picture hash. Made when first asked for: it hashes every level texture
+        (27,000 files for rac3), and a stack with no textures to place, as Play's with no mods on,
+        must not wait for that."""
+        if self._names is None:
+            self._names = {place: picture for picture, places in self.index.by_hash().items() for place in places}
+        return self._names
 
     def places(self, picture: str) -> list[tuple[int, str]]:
         return self.index.by_hash().get(picture, [])
