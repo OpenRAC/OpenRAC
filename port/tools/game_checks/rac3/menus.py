@@ -21,9 +21,10 @@ has a table of every step's result, OUT/report.json the same for a program.
         [--version pal|ntsc] [--out build/rac3-menus] [--only ROUTE,...] [--jobs N]
 
 The data folder holds iso_data/rac3/SCES_524.56 (PAL) or SCUS_973.53 (NTSC-U, openrac-rac3-ntsc) and
-iso_data/rac3/disc.iso, as for a run by hand (README.md). NTSC-U ticks 60 times a second where PAL
-ticks 50, and its pages last the same seconds: every wait is counted in PAL's fiftieths and run as
-that many sixtieths on NTSC-U (TICKS). Its pages print other strings in places (NTSC_TEXT). Exit
+iso_data/rac3/disc.iso, as for a run by hand (README.md). Both versions tick 60 times a second (PAL
+in the game's own 60 Hz mode) and their pages last the same seconds: every wait is counted in
+fiftieths, as the routes were first written for PAL at 50 Hz, and run as that many sixtieths
+(TICKS). NTSC-U's pages print other strings in places (NTSC_TEXT). Exit
 status 0 when every step passes.
 """
 
@@ -49,8 +50,9 @@ BUTTONS = {
     "triangle": 0x1000, "circle": 0x2000, "cross": 0x4000, "square": 0x8000,
 }
 
-# Each version's ticks a second (hostgen.json tick_rate): the routes' waits are PAL's.
-TICKS = {"pal": 50, "ntsc": 60}
+# Each version's ticks a second (hostgen.json tick_rate); the routes' waits are in WAIT_TICKS.
+TICKS = {"pal": 60, "ntsc": 60}
+WAIT_TICKS = 50
 # What NTSC-U's pages print in place of PAL's strings a step expects (None: the page has no such
 # string on NTSC-U, the check is left out).
 NTSC_TEXT: dict[str, str | None] = {}
@@ -254,13 +256,13 @@ def read_log(path: Path) -> dict[int, dict]:
 
 def for_version(route: Route, version: str) -> Route:
     """ROUTE as VERSION runs it: its waits in that version's ticks, its strings that version's."""
-    if version == "pal":
-        return route
 
     def ticks(n: int) -> int:
-        return round(n * TICKS[version] / TICKS["pal"])
+        return round(n * TICKS[version] / WAIT_TICKS)
 
     def text(t: list[str]) -> list[str]:
+        if version == "pal":
+            return t
         return [NTSC_TEXT.get(e, e) for e in t if NTSC_TEXT.get(e, e) is not None]
     steps = [Step(s.name, s.press, ticks(s.wait), text(s.expect), s.changes, s.allow_empty, s.hold, s.known,
                   text(s.absent)) for s in route.steps]

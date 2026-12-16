@@ -30,6 +30,7 @@
 #include "openrac/game_host.h"
 #include "openrac/game_lib.h"
 #include "openrac/guest.h"
+#include "pal60_data.h"
 #include "rac3_coll_line.h"
 #include "rac3_screen.h"
 #include "rac3_version.h"
@@ -94,6 +95,7 @@ void rac3_mp_run(void) {
         exit(1);
     }
 
+    rac3_pal60_program(RAC3_PAL60_MP_BOOT);
     rac3_exec_write_arguments(MP_ARGUMENTS);
     mp_func_00192D18();
 }
@@ -149,6 +151,7 @@ unsigned int mp_func_00192F68(void) {
     }
 
     rac3_program_set_overlay(overlay);
+    rac3_pal60_program(overlay == OPENRAC_OVERLAY_EXE ? RAC3_PAL60_MP_BOOT : overlay);
     fprintf(stderr, "[info] rac3: multiplayer: next program %d, entry 0x%08x\n", overlay, entry);
 
     return entry;
@@ -432,9 +435,14 @@ int mp_func_L39_00580220(int from, int to, int flags, int moby, int x) {
     return rac3_coll_line(mp_func_L39_00580220__game, from, to, flags, moby, x);
 }
 
-/* Unpacks a WAD stream for level 39's copy of the decompressor. */
+/* Unpacks a WAD stream for level 39's copy of the decompressor; a gameplay file's 50 Hz numbers
+ * become NTSC-U's. */
 int mp_func_L39_005A9AA0(int source, int destination) {
-    return openrac_wad_routine(source, destination, "Up Your Arsenal");
+    const int written = openrac_wad_routine(source, destination, "Up Your Arsenal");
+
+    rac3_pal60_settings((gaddr)source, (gaddr)destination, RAC3_PAL60_MP_BUFFER);
+
+    return written;
 }
 
 /* Level 39's copies of the screen glow (the catalogue's func_L01_004DE670, func_L01_004DE6F0 and

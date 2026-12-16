@@ -29,6 +29,7 @@
 #include "openrac/game_host.h"
 #include "openrac/game_lib.h"
 #include "openrac/guest.h"
+#include "pal60_data.h"
 #include "rac3_version.h"
 #include "textures.h"
 
@@ -125,6 +126,7 @@ int func_0013ADA8(void) {
     rac3_install_tools();
     rac3_install_play();
     rac3_install_camera_latch();
+    rac3_pal60_install();
     unpack_payload();
     rac3_menu_log_install();
     rac3_hero_log_install();

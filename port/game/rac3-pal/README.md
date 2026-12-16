@@ -324,11 +324,41 @@ rac2-ntsc's): the end of the tick, where the window takes the frame, reads the c
 waits for the next tick's time, draws frames between ticks when it can, and runs the game's
 vertical blank callback (`func_0013D208`).
 
-- **Rate**: 50 ticks a second (`hostgen.json` `tick_rate`, as Going Commando's PAL). The PAL game
-  sets its settings word `0x00143950` to 1 at boot and never clears it: it always asks for PAL's
-  50 Hz mode (`func_00391708`) and times its passes in fiftieths (`D_001D9D0C`). The 60 Hz branch
-  is the US code's, which the PAL game never takes. Before, the port ticked it at 60 and its menus
-  ran 1.2 times too fast.
+- **Rate**: 60 ticks a second (`hostgen.json` `tick_rate`), the game's own 60 Hz mode, as
+  rac1-pal runs (docs/port/SETTINGS.md). The PAL game has the mode NTSC-U always runs in: with
+  its state word `0x00143950` at 0, each level load (`func_L01_00428098`) sets the speed scales to
+  NTSC-U's (`func_L01_0044DF00(0)`: `D_001D5308` 1.0 where 50 Hz has 1.2, 1/60 s a tick where it
+  has 1/50). The boot code sets the word to 1, so the port clears it there and after each frame,
+  and the level load always takes the 60 Hz branch (`host/pal60.c`; the multiplayer executable's
+  own switch, `func_L39_005BA0F8`, in `host/mp_pal60.c`).
+- **The 50 Hz numbers**: about 2,800 functions keep a 50 Hz number in their code whatever the
+  mode (the boot screens' 150 ticks where NTSC-U counts 180, a step of 1/50 s where NTSC-U's
+  takes 1/60). Multiplayer between the two versions needs the same timing, so each one becomes
+  NTSC-U's, and nothing else changes.
+  - `tables/pal60.tsv` holds the words ([`rac3_pal60.py`](../../tools/hostgen/rac3_pal60.py);
+    never by hand). hostgen puts them into the disc's code before it translates those functions
+    from it (`hostgen.json` `retail_patches`). The levels run their own copies of many of the
+    front end's functions, which have the same rows under the copy's name.
+  - `tables/pal60_by_hand.tsv` holds what the tool cannot prove by itself, with a reason a row.
+    Where PAL's code has a timing number and another one in one register, its rows move a few
+    instructions, so that each gets its own.
+  - `host/pal60_words.h` holds the numbers the game reads as data, which `host/pal60_data.c` sets
+    as a program or a level's moby settings are loaded.
+  - [`rac3_pal60_check.py`](../../tools/hostgen/rac3_pal60_check.py) follows each number to where
+    it is used and compares that with NTSC-U's disc, by none of the tool's rules. Its `KNOWN` lists
+    the two small numbers that stay PAL's and why.
+  - The in-game scenes are 50 frames a second on PAL's disc and 60 on NTSC-U's: 80 frames a block
+    where NTSC-U's has 96. `host/scene60.c` spreads a block's camera and its mobys' positions over
+    96 ticks when it is unpacked, and blends the poses as it plays. Against NTSC-U's own files the
+    camera is within 0.001 units on 99 of 100 ticks, and 1,045 of 1,065 cuts fall on the same tick.
+    A scene's length is worked out from PAL's, and is NTSC-U's but for a few scenes 2 to 4 frames off.
+  - Old saves load with the same level, bolts and play time (chunk 3 counts 60 a second on both
+    discs). A save also holds when some voice lines last played, in 50 Hz ticks in a save made
+    before this: such a line may come once a little early.
+  - After a sync of `games/rac3/decomp`, write the tables again and check them (both discs' dumps
+    in the decompilation's `baserom/`):
+    `python3 port/tools/hostgen/rac3_pal60.py --source games/rac3/decomp --write`, then the same
+    with `rac3_pal60_check.py` and without `--write`.
 - **Input**: read at the end of each tick (or just before the next one, with the player's
   Responsive controls, which reads the pads as the tick starts: `frontend::refresh_pads`). The
   game reads them early in its pass. Measured with `OPENRAC_INPUT_LATENCY` (a virtual pad

@@ -1358,3 +1358,4 @@ func_L53_00481248	vu0	rac3MobyMatrixKeptMap53	host	map 53's copy of the moby mat
 func_L53_004C5358	vu0	rac3RingPointsMap53	host	map 53's copy of the ring of points (func_003D1DD8) (level 39's 005ECB30; host/trig.c)	void (unsigned int)
 func_L53_004C54A0	vu0	rac3ArcOutlineMap53	host	map 53's copy of the outline about two circles (func_003D1F20) (level 39's 005ECC78; host/trig.c)	void (unsigned int)
 # --- end of the maps' rows ---
+func_L39_005BA0F8	timing	rac3MpLevelSixtyHz	wrap	the multiplayer level load's 50 or 60 Hz switch (the speed scales and its state word, 0x001A5810): always 60 Hz, as the boot program's (host/mp_pal60.c)

@@ -678,8 +678,8 @@ def main(argv: list[str] | None = None) -> int:
     # PAL's there on NTSC-U too. Listed, and printed, for whoever wrote them to wrap.
     report["unwrapped"] = {}
     for path in host_files():
-        if path.suffix == ".cpp":
-            continue  # the profile holds each disc's table (kPal, kUs)
+        if path.suffix == ".cpp" or path.name == "pal60_words.h":
+            continue  # the profile holds each disc's table (kPal, kUs); the words are PAL's alone
         text = ADDR.sub("", re.sub(r'"(?:[^"\\\n]|\\.)*"', '""', strip_comments(path.read_text(encoding="utf-8"))))
         for m in LITERAL.finditer(text):
             pal = int(m.group(1), 16)

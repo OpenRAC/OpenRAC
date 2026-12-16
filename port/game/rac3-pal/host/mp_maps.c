@@ -24,6 +24,7 @@
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "openrac/picture.h"
+#include "pal60_data.h"
 #include "rac3_coll_line.h"
 #include "rac3_screen.h"
 #include "rac3_version.h"
@@ -62,9 +63,14 @@ static inline void kick_vif0_chain(unsigned int chain) {
     func_0012D938(0x10008000u, (gaddr)chain & 0x0FFFFFFFu);
 }
 
-/* Unpacks a WAD stream for a map's copy of the decompressor. */
+/* Unpacks a WAD stream for a map's copy of the decompressor; a gameplay file's 50 Hz numbers
+ * become NTSC-U's. */
 static inline int wad_decompress(int source, int destination) {
-    return openrac_wad_routine(source, destination, "Up Your Arsenal");
+    const int written = openrac_wad_routine(source, destination, "Up Your Arsenal");
+
+    rac3_pal60_settings((gaddr)source, (gaddr)destination, RAC3_PAL60_MP_BUFFER);
+
+    return written;
 }
 
 /* The screen glow and the second effect, drawn natively as the single-player levels' are

@@ -45,6 +45,7 @@ import asmext  # noqa: E402
 import clangast  # noqa: E402
 import derived  # noqa: E402
 import release  # noqa: E402
+import retail  # noqa: E402
 import variant_check  # noqa: E402
 import ctype  # noqa: E402
 import prep  # noqa: E402
@@ -1224,6 +1225,8 @@ def inputs_digest(source: Path, config: Path, cfg: dict, options: list[str], cac
             paths.append(config.parent / cfg[key])
     if cfg.get("drafts"):
         paths.append(config.parent / cfg["drafts"]["units"])
+    if cfg.get("retail_patches"):
+        paths.append(config.parent / cfg["retail_patches"]["table"])
     # Hand/override tables may name C outside the configuration's own directory.
     for key in ("hand", "overrides"):
         if cfg.get(key):
@@ -1630,6 +1633,22 @@ def configure_program(program: Program, args: argparse.Namespace, cfg: dict, sou
     for sym, text in cfg.get("more_places", {}).items():
         program.places.setdefault(sym, []).extend(
             (int(level), int(address, 16)) for level, address in (item.split(":") for item in text.split(",")))
+    # Words put into the disc's code before the assembly stage reads it (hostgen.json
+    # "retail_patches": {"table": TSV, "programs": {NAME: PROGRAM}, "places": CATALOGUE},
+    # retail.read_patches): rac3-pal's 50 Hz numbers as NTSC-U's (tables/pal60.tsv). NAME is the
+    # table's program column, PROGRAM where hostgen loads it (-1 the executable, an overlay's
+    # number); a "levels" row is at each place of its function, from "places" (the decompilation's
+    # catalogue, for a program that reads none of its own: the multiplayer executable's) or the
+    # program's. Its functions are translated from that code (settle_signatures).
+    patches = cfg.get("retail_patches") or {}
+    program.retail_patches = retail.read_patches(args.game.parent / patches["table"]) if patches else []
+    program.retail_patch_programs = {k: int(v) for k, v in patches.get("programs", {}).items()}
+    program.retail_patch_places = None
+    if patches.get("places"):
+        catalogue = Program()
+        catalogue.place_kinds_as_levels = tuple(patches.get("place_kinds_as_levels", ()))
+        read_places(source / patches["places"], catalogue)
+        program.retail_patch_places = catalogue.places
     program.splits_keep_names = bool(cfg.get("splits_keep_names"))
     program.calls_as = cfg.get("calls_as", {})
     host_rows = host_table(args.game.parent, cfg)
@@ -1786,7 +1805,7 @@ def settle_signatures(program: Program, cfg: dict, source: Path, host_sigs: dict
     # wrapper that hands its second and third arguments on without naming them). Its definition
     # is left out and the function is a stub, which the assembly stage then writes, reading those
     # registers as parameters.
-    program.from_assembly = set(cfg.get("from_assembly", []))
+    program.from_assembly = set(cfg.get("from_assembly", [])) | asmc.patched_functions(program)
     # VU0 inline assembly in the C (vu0asm.py) flushes as the assembly's translation does.
     program.vu_flush = bool((cfg.get("asm") or {}).get("vu_flush"))
     for sym in sorted(program.from_assembly):

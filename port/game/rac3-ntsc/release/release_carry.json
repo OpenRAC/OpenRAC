@@ -213,7 +213,8 @@
   "mp:001A64AD",
   "mp:001A6310",
   "mp:001A6330",
-  "mp:001A58B4"
+  "mp:001A58B4",
+  "mp:00240294"
  ],
  "hand_addresses": {
   "0x001439F4": {
@@ -347,6 +348,9 @@
    "func_1488A8",
    "func_00193590",
    "func_L39_005187A0"
+  ],
+  "asm.signature_allow": [
+   "func_PAL_L39_005A12B8"
   ],
   "from_assembly": [
    "func_PAL_L39_00596EE0",

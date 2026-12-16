@@ -9,6 +9,8 @@
  * 0x006F3000 began with zeros where the stream's own table is), so the port's routine every game
  * shares does it in memory. */
 #include "game/common/lib/wad_routine.h"
+#include "pal60_data.h"
+#include "rac3_version.h"
 
 /* Unpacks the WAD stream at `source` to `destination` for the boot program's copy; returns the
  * bytes written. */
@@ -21,7 +23,12 @@ int func_003A0760__frontbin(int source, int destination) {
     return openrac_wad_routine(source, destination, "Up Your Arsenal");
 }
 
-/* Unpacks a WAD stream for each single-player level's copy, as func_003A0B60 does. */
+/* Unpacks a WAD stream for each single-player level's copy, as func_003A0B60 does; a gameplay
+ * file's 50 Hz numbers become NTSC-U's. */
 int func_L01_00436F60(int source, int destination) {
-    return openrac_wad_routine(source, destination, "Up Your Arsenal");
+    const int written = openrac_wad_routine(source, destination, "Up Your Arsenal");
+
+    rac3_pal60_settings((gaddr)source, (gaddr)destination, RAC3_PAL60_BUFFER);
+
+    return written;
 }

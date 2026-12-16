@@ -15,6 +15,7 @@
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "openrac/host_env.h"
+#include "pal60_data.h"
 #include "rac3_version.h"
 
 // The functions of host/program.c under test, declared here as the game's C calls them.
@@ -250,6 +251,60 @@ void test_unknown_entry_keeps_existing_fallback() {
     CHECK(openrac_game_loaded_overlay() == OPENRAC_OVERLAY_EXE && context.kept == 0);
 }
 
+// A level's data gets NTSC-U's numbers as it is loaded, where it holds PAL's (pal60_data.c); an
+// NTSC-U program keeps its own.
+void test_level_data_gets_ntsc_numbers() {
+    Context context;
+    constexpr gaddr kTimer = 0x001D852Cu;  // Veldin's: 50 ticks, 60 on NTSC-U.
+    constexpr gaddr kOther = 0x001D8530u;  // The same numbers, here already another one.
+
+    use(context);
+    prepare(1, kLevelEntry);
+    poke<std::uint32_t>(kTimer, 50);
+    poke<std::uint32_t>(kOther, 7);
+    CHECK(func_0013AFF8() == kLevelEntry);
+#if defined(RAC3_NTSC)
+    CHECK(peek<std::uint32_t>(kTimer) == 50);
+#else
+    CHECK(peek<std::uint32_t>(kTimer) == 60);
+#endif
+    CHECK(peek<std::uint32_t>(kOther) == 7);
+}
+
+// The moby settings of the gameplay file a level load unpacks get NTSC-U's numbers, inside their
+// part only; another stream's bytes stay.
+void test_moby_settings_get_ntsc_numbers() {
+    Context context;
+    constexpr gaddr kWord = 0x00200000u;    // Synthetic: holds where the load reads the file from.
+    constexpr gaddr kSource = 0x00201000u;  // Synthetic stream.
+    constexpr gaddr kFile = 0x00202000u;    // Synthetic unpacked file.
+    constexpr gaddr kInside = kFile + 0x104u;
+    constexpr gaddr kOutside = kFile + 0x180u;
+
+    const std::array<std::uint32_t, 7> handling{
+        0x3B24B5BEu, 0x3B24B5BEu, 0x3E00ADFDu, 0x3A9D4952u, 0x3A9D4952u, 0x3D75C28Fu, 0x3C03126Fu
+    };
+
+    use(context);
+    poke<gaddr>(kWord, kSource);
+    poke<std::uint32_t>(kFile + 0x60u, 0x100u);  // The settings' part,
+    poke<std::uint32_t>(kFile + 0x64u, 0x140u);  // and the next one.
+    poke(kInside, handling);
+    poke(kOutside, handling);
+
+    rac3_pal60_settings(kSource + 16u, kFile, kWord);
+    CHECK(peek<std::uint32_t>(kInside) == handling[0]);
+
+    rac3_pal60_settings(kSource, kFile, kWord);
+#if defined(RAC3_NTSC)
+    CHECK(peek<std::uint32_t>(kInside) == handling[0]);
+#else
+    CHECK(peek<std::uint32_t>(kInside) == 0x3AE4C388u);
+    CHECK(peek<std::uint32_t>(kInside + 24u) == 0x3BB60B61u);
+#endif
+    CHECK(peek<std::uint32_t>(kOutside) == handling[0]);
+}
+
 }  // namespace
 
 extern "C" {
@@ -326,6 +381,8 @@ int main() {
     test_forget_and_explicit_overlay_selection_are_independent();
     test_explicit_range_is_kept_until_forget();
     test_unknown_entry_keeps_existing_fallback();
+    test_level_data_gets_ntsc_numbers();
+    test_moby_settings_get_ntsc_numbers();
 
     return openrac::test::result();
 }

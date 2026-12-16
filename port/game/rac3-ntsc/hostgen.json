@@ -295,6 +295,10 @@
   "asm": {
     "enabled": true,
     "signatures": {
+      "func_L01_0034DAA0": "int (int, int, int, int, int)",
+      "func_L01_00340DD0": "int (int)",
+      "func_L18_00350D08": "int (int)",
+      "func_L18_00351688": "int (int)",
       "func_0038B448": "void (int, int, int, int, int, int, int, int, float, long long, long long)",
       "func_00389018__frontbin": "void (int, int, float)",
       "func_L01_0040CAC0": "void (int, int, float)",
@@ -649,6 +653,9 @@
       "func_L01_004D4688": "int (void)",
       "func_L01_0048D0C8": "void (unsigned int, unsigned int)",
       "func_L01_0048D1A8": "void (void)",
+      "func_L01_0044AC88": "void (int)",
+      "func_L01_00429740": "int (void)",
+      "func_L01_004ABC38": "int (void)",
       "func_L01_0041EE90": "int (int, int, int, int, int, int)",
       "func_L01_00403120": "int (void)"
     },
@@ -1305,6 +1312,8 @@
     "func_L01_0040BE58",
     "func_L01_0040BED8",
     "func_L02_003E4788",
+    "func_L30_004E2B48",
+    "func_L02_003C38C8",
     "func_L39_004B4008",
     "func_L39_004B5548",
     "func_L39_004B6608",
@@ -1330,13 +1339,11 @@
     "func_L01_0038E3A0",
     "func_L01_0039B500",
     "func_L19_003070B8",
-    "func_L30_004E2B48",
     "func_L33_0034FBF8",
     "func_L01_00353358",
     "func_L01_0033BE30",
     "func_L01_0039DB60",
     "func_L02_003C2F90",
-    "func_L02_003C38C8",
     "func_L11_003C59E0",
     "func_L22_003B1A48",
     "func_L23_004D43B8"

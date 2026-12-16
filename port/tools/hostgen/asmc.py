@@ -2724,11 +2724,50 @@ def retail_source(a: dict, program: Program, base: Path) -> "retail.Retail | Non
         if r.get("levels") is not None:
             keep = {int(n) for n in r["levels"]}
             found.levels = {n: parts for n, parts in found.levels.items() if n in keep}
+    if found is not None and getattr(program, "retail_patches", None):
+        words = patch_words(program, found)
+        left = found.patch(words)
+        print(f"hostgen: retail_patches: {len(words) - len(left)} words put into the disc's code", file=sys.stderr)
+        if left:
+            print(f"hostgen: retail_patches: {len(left)} words are not the disc's there, left as they are "
+                  f"(the first at {left[0][0]}:{left[0][1]:08X}): is it this game's disc?", file=sys.stderr)
     # With the port's interface (asmext.py) a build without the disc is the one the launcher
     # carries: the part built from the player's disc fills what it calls through slots.
     if r.get("required") and not (found is None and a.get("interface_path") and Path(a["interface_path"]).is_file()):
         retail_required(r, image if image is not None else exe, found, program)
     return found
+
+
+def patch_words(program: Program, found: "retail.Retail") -> list[tuple[int, int, int, int]]:
+    """The words of hostgen.json "retail_patches" this build reads (retail.Retail.patch): a row of a
+    program it loads (its "programs") at the function's address, a "levels" row at each place of
+    its function in a level it reads."""
+    homes = getattr(program, "retail_patch_programs", {})
+    known = getattr(program, "retail_patch_places", None) or program.places
+    out = []
+    for prog, name, offset, old, new in program.retail_patches:
+        if prog == "levels":
+            places = [(h, a) for h, a in known.get(name, []) if h in found.levels]
+        elif prog in homes:
+            places = [(homes[prog], int(name.split("_")[1], 16))]
+        else:
+            continue
+        out += [(home, address + offset, old, new) for home, address in places]
+    return out
+
+
+def patched_functions(program: Program) -> set[str]:
+    """The functions hostgen.json "retail_patches" changes in a program this build loads, by the
+    names hostgen knows them by (a group's copy where both programs have the address: the front
+    end's func_X__frontbin); translated from their assembly, which holds the new words."""
+    homes = getattr(program, "retail_patch_programs", {})
+    out = set()
+    for prog, name, *_ in getattr(program, "retail_patches", []):
+        if prog != "levels" and prog not in homes:
+            continue
+        own = f"{name}__{prog}"
+        out.add(own if own in program.functions else name)
+    return {n for n in out if n in program.functions}
 
 
 def retail_required(r: dict, named: Path | None, found: "retail.Retail | None", program: Program) -> None:

@@ -4,9 +4,9 @@
   "game": "rac3",
   "serial": "SCES_524.56",
   "source": "games/rac3/decomp",
-  "frame_rate": 50,
+  "frame_rate": 60,
   "variadic_thunks": true,
-  "tick_rate": 50,
+  "tick_rate": 60,
   "entry": "func_0013ADA8",
   "executables": [
     "mp/hostgen.json"
@@ -70,6 +70,13 @@
     "func_L01_00451290"
   ],
   "call_copies": "tables/call_copies.tsv",
+  "retail_patches": {
+    "table": "tables/pal60.tsv",
+    "programs": {
+      "boot_elf": -1,
+      "frontbin": 100
+    }
+  },
   "call_copies_same_shape": true,
   "data_copies": "tables/level_values.tsv",
   "place_kinds_as_levels": [
@@ -197,6 +204,10 @@
     "enabled": true,
     "interface": "asm_interface.json",
     "signatures": {
+      "func_L01_0034E558": "int (int, int, int, int, int)",
+      "func_L01_003415F8": "int (int)",
+      "func_L18_00351908": "int (int)",
+      "func_L18_00352288": "int (int)",
       "func_0038B500": "void (int, int, int, int, int, int, int, int, float, long long, long long)",
       "func_0038D750__frontbin": "void (int, int, float)",
       "func_L01_0040EFF0": "void (int, int, float)",
@@ -611,6 +622,8 @@
     "result_flow": true,
     "variant_callees": "tables/variant_callees.tsv",
     "signature_allow": {
+      "func_L39_005A12B8": "hands registers it leaves unset on to its callees (the EE's leftovers); a multiplayer level's function, which the boot program never runs",
+      "func_L39_0067ABC8": "hands registers it leaves unset on to its callees (the EE's leftovers); a multiplayer level's function, which the boot program never runs",
       "func_L01_0038B988": "hands registers it leaves unset on to a copy's other callee (the EE's leftovers; the catalogue now files the copies right, and some copies' callees read more): variant_callees",
       "func_L01_003B2DC8": "hands registers it leaves unset on to a copy's other callee (the EE's leftovers; the catalogue now files the copies right, and some copies' callees read more): variant_callees",
       "func_L01_00484A60": "hands registers it leaves unset on to a copy's other callee (the EE's leftovers; the catalogue now files the copies right, and some copies' callees read more): variant_callees",
@@ -1246,7 +1259,9 @@
     "func_L01_00367EE0",
     "func_L01_0040E388",
     "func_L01_0040E408",
-    "func_L02_003E71A8"
+    "func_L02_003E71A8",
+    "func_L30_004E6A48",
+    "func_L02_003C5C48"
   ],
   "overlay_hook": true,
   "relocate": [

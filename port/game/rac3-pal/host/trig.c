@@ -29,6 +29,7 @@
 #include "openrac/guest.h"
 #include "openrac/ps2float.h"
 #include "rac3_version.h"
+#include "scene60.h"
 
 /* The program's sine constants: pi/2 at 0xDA0 (0x3FC90FDB), pi at 0xDB0 (0x40490FDB), negated for
  * the lower fold, and c3, c5, c7, c9 at 0xDF8, 0xE08, 0xDE8, 0xDF0 (0xBE2AAAA4, 0x3C08873E,
@@ -856,6 +857,7 @@ static void relink_levels(gaddr moby, int cells) {
 void func_003C7FF0(gaddr moby) {
     const MobyCopy copy = {RAC3_ADDR(0x002DA100u), relink_boot};
 
+    rac3_scene60_pose(moby, RAC3_SCENE60_BOOT);
     moby_routine(moby, 0, &copy);
 }
 
@@ -870,6 +872,7 @@ void func_003C8190(gaddr moby) {
 void func_003C7C38__frontbin(gaddr moby) {
     const MobyCopy copy = {RAC3_ADDR(0x002DA100u), relink_frontbin};
 
+    rac3_scene60_pose(moby, RAC3_SCENE60_FRONTBIN);
     moby_routine(moby, 0, &copy);
 }
 
@@ -884,6 +887,7 @@ void func_003C7DD8__frontbin(gaddr moby) {
 void func_L01_0043C710(gaddr moby) {
     const MobyCopy copy = {VELDIN(RAC3_LADDR(1, 0x001FCB40u)), relink_levels};
 
+    rac3_scene60_pose(moby, RAC3_SCENE60_LEVEL);
     moby_routine(moby, 0, &copy);
 }
 

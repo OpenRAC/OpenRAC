@@ -40,6 +40,19 @@ class Merge(unittest.TestCase):
                     {"frame_rate": 60, "places": None, "sources": ["src/a", "src/us"]})
         self.assertEqual(out, {"frame_rate": 60, "sources": ["src/a", "src/us"]})
 
+
+class SharedHeaders(unittest.TestCase):
+    """rac3-pal/host: the headers NTSC-U's program compiles too."""
+
+    def test_no_header_includes_the_version(self):
+        # A quoted include looks beside the header first, so NTSC-U's program would read PAL's
+        # rac3_version.h: PAL's disc name and addresses.
+        for path in carry.host_files():
+            if path.suffix == ".h":
+                with self.subTest(header=path.name):
+                    self.assertNotIn('#include "rac3_version.h"', path.read_text(encoding="utf-8"))
+
+
 class FrontGlobals(unittest.TestCase):
     """release_rac3.py: a front-end global names.tsv places for the executable only."""
 

@@ -74,6 +74,8 @@
 #define RAC3_ADDR_0x001D4B48u 0x001D4B48u
 /* D_001D4B50 (names.tsv, the same address) */
 #define RAC3_ADDR_0x001D4B50u 0x001D4B50u
+/* D_001D4B54 (names.tsv, the same address) */
+#define RAC3_ADDR_0x001D4B54u 0x001D4B54u
 /* D_001D4BB0 (names.tsv, the same address) */
 #define RAC3_ADDR_0x001D4BB0u 0x001D4BB0u
 /* D_001D4BD0 (names.tsv, the same address) */
@@ -270,6 +272,8 @@
 #define RAC3_MADDR_0x0022F3D0u 0x0022F550u
 /* the same instruction of the same code: func 0x00192D18 (NTSC-U 0x00192E08) +0x254, 2 of 2 places agree */
 #define RAC3_MADDR_0x00240290u 0x00240410u
+/* not paired (rac3_mp_pairs.py) */
+#define RAC3_MADDR_0x00240294u 0u
 /* the same instruction of the same code: func 0x0027EEB8 (NTSC-U 0x0027EEF8) +0xFC, 21 of 21 places agree */
 #define RAC3_MADDR_0x00240310u 0x00240490u
 /* not paired (rac3_mp_pairs.py) */
@@ -390,6 +394,8 @@
 #define RAC3_LADDR_1_0x001E2AA0u 0x001E2B20u
 /* the same instruction of the same code: func_L01_003E7000 (NTSC-U func_L01_003E5198) +0x44, 5 of 5 places agree */
 #define RAC3_LADDR_1_0x001E2B90u 0x001E2C10u
+/* the same instruction of the same code: func_L01_00423AB8 (NTSC-U func_L01_00420D88) +0x50, 12 of 12 places agree */
+#define RAC3_LADDR_1_0x001E6D80u 0x001E6E00u
 /* the same instruction of the same code: func_L01_00423DF0 (NTSC-U func_L01_004210C0) +0x8, 2 of 2 places agree */
 #define RAC3_LADDR_1_0x001E6DB4u 0x001E6E34u
 /* the same instruction of the same code: func_L01_00403168 (NTSC-U func_L01_00400DF8) +0xB4, 10 of 10 places agree */

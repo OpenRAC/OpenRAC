@@ -1347,6 +1347,7 @@ func_L53_0047F2E8	vu0	rac3MobyMatrixMap53	host	map 53's copy of the moby matrix 
 func_L53_0047F488	vu0	rac3MobyMatrixKeptMap53	host	map 53's copy of the moby matrix on its own rows (func_003C8190) (level 39's 005AD450; host/trig.c)	void (unsigned int)
 func_L53_004C2E40	vu0	rac3RingPointsMap53	host	map 53's copy of the ring of points (func_003D1DD8) (level 39's 005ECB30; host/trig.c)	void (unsigned int)
 func_L53_004C2F88	vu0	rac3ArcOutlineMap53	host	map 53's copy of the outline about two circles (func_003D1F20) (level 39's 005ECC78; host/trig.c)	void (unsigned int)
+func_L39_005B8140	timing	rac3MpLevelSixtyHz	wrap	the multiplayer level load's 50 or 60 Hz switch (the speed scales and its state word, 0x001A5810): always 60 Hz, as the boot program's (host/mp_pal60.c)
 func_L54_00514960	gameplay	rac3HeroEquipGadgetMap54	wrap	map 54's (NTSC-U's, a build of map 44) copy of the hero's gadget equip (creates the gadget's mobys) (level 39's 0063FDA8): a stock bug fixed (host/mp_fixes.c)
 func_L54_0047B400	gameplay	rac3CreateMobyMap54	wrap	map 54's (NTSC-U's, a build of map 44) copy of CreateMoby (frontbin's func_003C24B0) (level 39's 005AA140): a stock bug fixed (host/mp_fixes.c)
 func_L54_004FB988	gameplay	rac3PlayerHitMap54	wrap	map 54's (NTSC-U's, a build of map 44) copy of a player's hit by a damaging moby (level 39's 00626D38): a stock bug fixed (host/mp_fixes.c)

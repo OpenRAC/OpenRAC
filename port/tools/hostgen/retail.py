@@ -222,6 +222,22 @@ class Retail:
             if name in self.named:
                 self.levels[int(overlay)] = self.named[name]
 
+    def patch(self, words: list[tuple[int, int, int, int]]) -> list[tuple[int, int]]:
+        """Puts other words into the programs' code (hostgen.json "retail_patches", read_patches):
+        each (program, address, the disc's word, the new word). A word the disc does not hold there
+        is left as it is. The (program, address) of those left."""
+        left = []
+        for home, address, old, new in words:
+            parts = self.exe if home < 0 else self.levels.get(home, [])
+            k = next((i for i, p in enumerate(parts) if p.holds(address)), None)
+            if k is None or parts[k].word(address) != old:
+                left.append((home, address))
+                continue
+            data = bytearray(parts[k].data)
+            struct.pack_into("<I", data, address - parts[k].base, new)
+            parts[k] = Part(parts[k].name, parts[k].base, bytes(data), parts[k].code)
+        return left
+
     def program(self, level: int) -> list[Part]:
         """Everything in game memory while program `level` (-1 the executable) is loaded."""
         if level < 0:
@@ -440,6 +456,18 @@ def read_image(image: Path) -> tuple[bytes, dict[int, list[Part]]]:
             parts = overlay_parts(decoded(disc.read(r["lba"] * 2048 + offset, size)))
             levels[int(info["id"])] = parts
     return exe, levels
+
+
+def read_patches(path: Path) -> list[tuple[str, str, int, int, int]]:
+    """A table of words to put into the disc's code (hostgen.json "retail_patches" "table", such as
+    rac3-pal's tables/pal60.tsv): program, function, offset in it, the disc's word, the new word."""
+    out = []
+    for line in path.read_text().splitlines():
+        cols = line.split("\t")
+        if line.startswith("#") or len(cols) < 5:
+            continue
+        out.append((cols[0], cols[1], int(cols[2], 16), int(cols[3], 16), int(cols[4], 16)))
+    return out
 
 
 def overlay_parts(overlay: bytes) -> list[Part]:

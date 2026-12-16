@@ -109,13 +109,9 @@ enum {
     FOG_LINE = 0x3AC,   /* the strip program's fog line, which its setup unpacks (func_0038C750) */
 };
 
-/* The callback's time: the frame count in seconds (PAL's 0.02 a frame, NTSC-U's func_L02_00310500
- * 0.0166667). */
-#ifdef RAC3_PAL
-static const float kSecondsPerFrame = 0.02f;
-#else
+/* The callback's time: the frame count in seconds (NTSC-U's func_L02_00310500 at 60 Hz, which PAL
+ * runs at too: pal60.c; PAL's own 50 Hz number is 0.02). */
 static const float kSecondsPerFrame = 0.0166667f;
-#endif
 static const float kPi = 3.14159265f;
 
 /* GS registers (VU1_addGSregister's first argument). */

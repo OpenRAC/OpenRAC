@@ -1,0 +1,602 @@
+# Up Your Arsenal's PAL words that rac3_pal60.py cannot prove by itself, found by reading both
+# versions' C and code (docs: port/game/rac3-pal/README.md): function (rac3-decomp's PAL name),
+# offset in it, PAL's word, the word for 60 Hz, what it is and why. Only what NTSC-U's disc bears out.
+func_00381D88	1C	24C3FFF4	24C3FFF1	-12 -> -15	a count of ticks in the same statement as NTSC-U's
+func_003938F8	C	240300B4	240300D2	180 -> 210	a count of ticks in the same statement as NTSC-U's
+func_00393CD8	C	240300B4	240300D2	180 -> 210	a count of ticks in the same statement as NTSC-U's
+func_00396390	10	24030082	24030096	130 -> 150	a count of ticks in the same statement as NTSC-U's
+func_003963D0	15C	24420008	2442000A	8 -> 10	a count of ticks in the same statement as NTSC-U's
+func_00396770	10	24030082	24030096	130 -> 150	a count of ticks in the same statement as NTSC-U's
+func_003967B0	15C	24420008	2442000A	8 -> 10	a count of ticks in the same statement as NTSC-U's
+func_003C1A80	564	24120003	24120004	3 -> 4	a count of ticks in the same statement as NTSC-U's
+func_003C1E38	564	24120003	24120004	3 -> 4	a count of ticks in the same statement as NTSC-U's
+func_L01_002F9578	14C	2442FFFD	2442FFFC	-3 -> -4	a count of ticks in the same statement as NTSC-U's
+func_L01_002FC910	3AC	3C013AEA	3C013ACC	float 0.00178571 -> 0.0015625	a step for each of 7 ticks, 8 here
+func_L01_002FC910	3B0	34210EA1	3421CCCD	its lower half 0x0ea1 -> 0xcccd	a step for each of 7 ticks, 8 here
+func_L01_002FC910	3B8	3C013CEA	3C013CCC	float 0.0285714 -> 0.025	the same
+func_L01_002FC910	3BC	34210EA1	3421CCCD	its lower half 0x0ea1 -> 0xcccd	the same
+func_L01_002FC910	3C8	3C013BEA	3C013BCC	float 0.00714286 -> 0.00625	the same
+func_L01_002FC910	3CC	34210EA1	3421CCCD	its lower half 0x0ea1 -> 0xcccd	the same
+func_L01_002FC910	3D4	3C013B6A	3C013B4C	float 0.00357143 -> 0.003125	the same
+func_L01_002FC910	3D8	34210EA1	3421CCCD	its lower half 0x0ea1 -> 0xcccd	the same
+func_L01_002FD0C8	C	3C013E19	3C013E00	float 0.15 -> 0.125, the turn a tick	PAL has it and the glow's size in one register, NTSC-U in two
+func_L01_002FD0C8	10	3421999A	44816800	the same: mtc1 at,f13	PAL has it and the glow's size in one register, NTSC-U in two
+func_L01_002FD0C8	14	4481D000	E7B80050	f24 saved here, not at 0x38	PAL has it and the glow's size in one register, NTSC-U in two
+func_L01_002FD0C8	20	4600D346	46006E06	f24 = f13 = 0.125	PAL has it and the glow's size in one register, NTSC-U in two
+func_L01_002FD0C8	38	E7B80050	3C103E19	float 0.15, the glow's size, in s0	PAL has it and the glow's size in one register, NTSC-U in two
+func_L01_002FD0C8	50	3C013E00	3610999A	its lower half	PAL has it and the glow's size in one register, NTSC-U in two
+func_L01_002FD0C8	54	4481C000	4490D000	the same: mtc1 s0,f26	PAL has it and the glow's size in one register, NTSC-U in two
+func_L01_0030BF20	15C	3C013D75	3C013D4C	float 0.06 -> 0.05	a speed or turn a tick in the same statement as NTSC-U's
+func_L01_0030BF20	160	3421C290	3421CCCD	its lower half 0xc290 -> 0xcccd	a speed or turn a tick in the same statement as NTSC-U's
+func_L01_003241A0	780	24030005	24030005	stays PAL's	compared with 5 three times too, with no room for a second number
+func_L01_003241A0	858	3C013F2E	3C013F2A	float 0.68 -> 0.666667	17 ticks of 25, 20 of 30 here
+func_L01_003241A0	85C	3421147B	3421AAAB	its lower half 0x147b -> 0xaaab	17 ticks of 25, 20 of 30 here
+func_L01_003303B8	2F4	3C013E00	3C013DCC	float 0.125 -> 0.1	a number one lui cannot make, exact as NTSC-U's
+func_L01_003303B8	2F8	44810000	3421CCCD	its lower half	a number one lui cannot make, exact as NTSC-U's
+func_L01_003303B8	304	E6600008	AE610008	stored from at	a number one lui cannot make, exact as NTSC-U's
+func_L01_003386E0	510	3C013CA3	3C013C88	float 0.02 -> 0.0166667	a speed or turn a tick in the same statement as NTSC-U's
+func_L01_003386E0	514	3421D70B	34218889	its lower half 0xd70b -> 0x8889	a speed or turn a tick in the same statement as NTSC-U's
+func_L01_0033D780	C	3C013E19	3C013E00	float 0.15 -> 0.125, the turn a tick	PAL has it and the glow's size in one register, NTSC-U in two
+func_L01_0033D780	10	3421999A	44816800	the same: mtc1 at,f13	PAL has it and the glow's size in one register, NTSC-U in two
+func_L01_0033D780	14	4481D000	E7B80050	f24 saved here, not at 0x38	PAL has it and the glow's size in one register, NTSC-U in two
+func_L01_0033D780	20	4600D346	46006E06	f24 = f13 = 0.125	PAL has it and the glow's size in one register, NTSC-U in two
+func_L01_0033D780	38	E7B80050	3C103E19	float 0.15, the glow's size, in s0	PAL has it and the glow's size in one register, NTSC-U in two
+func_L01_0033D780	50	3C013E00	3610999A	its lower half	PAL has it and the glow's size in one register, NTSC-U in two
+func_L01_0033D780	54	4481C000	4490D000	the same: mtc1 s0,f26	PAL has it and the glow's size in one register, NTSC-U in two
+func_L01_00349998	16C	3C013D70	3C013D4C	float 0.0588235 -> 0.05	one over its count of ticks
+func_L01_00349998	170	3421F0F1	3421CCCD	its lower half 0xf0f1 -> 0xcccd	one over its count of ticks
+func_L01_00349998	188	3C013D88	3C013D70	float 0.0666667 -> 0.0588235	the same
+func_L01_00349998	18C	34218889	3421F0F1	its lower half 0x8889 -> 0xf0f1	the same
+func_L01_00349998	250	3C013DAA	3C013D88	float 0.0833333 -> 0.0666667	the same
+func_L01_00349998	254	3421AAAB	34218889	its lower half 0xaaab -> 0x8889	the same
+func_L01_00349C58	2E0	2442FFF5	2442FFF3	-11 -> -13	a count of ticks in the same statement as NTSC-U's
+func_L01_003854F8	31C	24020005	24020005	5, to compare with	PAL compares with the same register, NTSC-U's 5 and 6 are two
+func_L01_003854F8	328	A2760020	1000FFF0	goes on at 0x2EC, the same code with 6	PAL compares with the same register, NTSC-U's 5 and 6 are two
+func_L01_0038BB10	9D0	3C013E99	3C013E99	float 0.3, the step, kept on the stack	PAL has it and a step of 0.3 in one register, NTSC-U in two
+func_L01_0038BB10	9D4	3421999A	3421999A	its lower half	PAL has it and a step of 0.3 in one register, NTSC-U in two
+func_L01_0038BB10	9D8	4481B000	AFA10070	stored in sp+112	PAL has it and a step of 0.3 in one register, NTSC-U in two
+func_L01_0038BB10	9FC	27A20030	3C013E80	float 0.3 -> 0.25, a speed	PAL has it and a step of 0.3 in one register, NTSC-U in two
+func_L01_0038BB10	A04	AFA20070	4481B000	the same: mtc1 at,f22	PAL has it and a step of 0.3 in one register, NTSC-U in two
+func_L01_0038BB10	A58	4600B306	C7AC0070	the step from sp+112	PAL has it and a step of 0.3 in one register, NTSC-U in two
+func_L01_0038BB10	B04	8FA50070	27A50030	sp+48 itself, which sp+112 held	PAL has it and a step of 0.3 in one register, NTSC-U in two
+func_L01_003B2DE8	124	3403EA60	3C030001	60000 -> 72000	the limit of 72000 ticks in the place of PAL's conversion
+func_L01_003B2DE8	128	00051080	34631940	its lower half	the limit of 72000 ticks in the place of PAL's conversion
+func_L01_003B2DE8	130	00451021	00A0102D	(x * 5 + 2) / 6 -> x	the limit of 72000 ticks in the place of PAL's conversion
+func_L01_003B2DE8	134	24420002	00000000	the same	the limit of 72000 ticks in the place of PAL's conversion
+func_L01_003B2DE8	138	0047001A	00000000	the same	the limit of 72000 ticks in the place of PAL's conversion
+func_L01_003B2DE8	13C	00001012	00000000	the same	the limit of 72000 ticks in the place of PAL's conversion
+func_L01_003D0D48	1D8	3C013EDF	3C010000	float 0.4366 -> 0	the same
+func_L01_003D0D48	1DC	34218A09	34210000	its lower half 0x8a09 -> 0x0000	the same
+func_L01_003D0D48	1E4	3C013DE1	3C010000	float 0.1099 -> 0	the same
+func_L01_003D0D48	1E8	34211340	34210000	its lower half 0x1340 -> 0x0000	the same
+func_L01_003D0D48	1F4	3C013F2C	3C013F80	float 0.6743 -> 1	PAL's fit of the damping for 6/5 ticks: NTSC-U's is x
+func_L01_003D0D48	1F8	34219EED	34210000	its lower half 0x9eed -> 0x0000	PAL's fit of the damping for 6/5 ticks: NTSC-U's is x
+func_L01_003D2B50	168	24060005	24060005	5 stays	PAL has one 5 for the ticks waited and for 5 less the enemies left; NTSC-U's has 6 and 5
+func_L01_003D4C08	1D0	24030006	24030005	6 -> 5	(ticks * 5 + 2) / 6, its product made long before
+func_L01_003DBC80	1E4	24A2000C	24A2000F	12 -> 15	a count of ticks in the same statement as NTSC-U's
+func_L01_003DEB40	4C	24060006	24060005	6 -> 5	(j * 320 - 3) / 6 for j * 64 - 1, folded by the compiler
+func_L01_003DEC20	100	3C014354	3C01437F	float 212 -> 255	its timer's whole count
+func_L01_003FEA68	268	24150064	24150064	100 stays	PAL has it and three lengths of 100 in one register
+func_L01_003FEA68	4A8	24030003	38420003	v0 = v0 ^ 3	PAL has it and three lengths of 100 in one register
+func_L01_003FEA68	4AC	54430002	24030078	100 -> 120, a count of ticks	PAL has it and three lengths of 100 in one register
+func_L01_003FEA68	4B0	AFD5002C	0002180A	0 when v0 was 3	PAL has it and three lengths of 100 in one register
+func_L01_003FEA68	4B4	AFC0002C	AFC3002C	stored once	PAL has it and three lengths of 100 in one register
+func_L01_003FEA68	514	24030008	2403000A	8 -> 10	a count of ticks in the same statement as NTSC-U's
+func_L01_00465168	144	3C013E00	3C014120	float 0.125 (1/8) -> 10	NTSC-U divides by it
+func_L01_00465168	158	460C0302	460C0303	mul.s -> div.s	NTSC-U divides by it
+func_L01_00465520	88	3C014140	3C014119	float 12 -> 9.6	a number one lui cannot make, exact as NTSC-U's
+func_L01_00465520	8C	44810800	3421999A	its lower half	a number one lui cannot make, exact as NTSC-U's
+func_L01_00465520	9C	00000000	44810800	mtc1 at,f1, in place of a nop	a number one lui cannot make, exact as NTSC-U's
+func_L01_00466B78	F4	3C014140	3C014119	float 12 -> 9.6	a number one lui cannot make, exact as NTSC-U's
+func_L01_00466B78	F8	44810800	3421999A	its lower half	a number one lui cannot make, exact as NTSC-U's
+func_L01_00466B78	108	00000000	44810800	mtc1 at,f1, in place of a nop	a number one lui cannot make, exact as NTSC-U's
+func_L01_0046BF78	F4	3C013E00	3C014120	float 0.125 (1/8) -> 10	NTSC-U divides by it
+func_L01_0046BF78	13C	46140342	46140343	mul.s -> div.s	NTSC-U divides by it
+func_L01_0046EEA0	50	3C013E00	3C014120	float 0.125 (1/8) -> 10	NTSC-U divides by it
+func_L01_0046EEA0	9C	46140342	46140343	mul.s -> div.s	NTSC-U divides by it
+func_L01_00470668	D8	2442FFF4	2442FFF1	-12 -> -15	the last ticks of a life, for its fade
+func_L01_004735F0	D0	2463FFF4	2463FFF1	-12 -> -15	the last ticks of a life, for its fade
+func_L01_00475278	270	3C013F99	3C013F80	float 1.2 -> 1	PAL's factor for a speed, which NTSC-U has not
+func_L01_00475278	274	3421999A	34210000	its lower half 0x999a -> 0x0000	PAL's factor for a speed, which NTSC-U has not
+func_L01_00479AB0	68	24020033	2402003D	51 -> 61	the bolt multiplier's countdown, at NTSC-U's ticks
+func_L01_00479AB0	70	24C2FFD2	24C2FFC9	-46 -> -55	the bolt multiplier's countdown, at NTSC-U's ticks
+func_L01_00479AB0	114	24020065	24020079	101 -> 121	the bolt multiplier's countdown, at NTSC-U's ticks
+func_L01_00479AB0	11C	24C2FFA0	24C2FF8D	-96 -> -115	the bolt multiplier's countdown, at NTSC-U's ticks
+func_L01_00479AB0	150	2C420005	2C420006	5 -> 6	the bolt multiplier's countdown, at NTSC-U's ticks
+func_L01_00479AB0	188	24C2FFA3	24C2FF90	-93 -> -112	the bolt multiplier's countdown, at NTSC-U's ticks
+func_L01_00479AB0	1C0	24020097	240200B5	151 -> 181	the bolt multiplier's countdown, at NTSC-U's ticks
+func_L01_00479AB0	1C8	24C2FF6E	24C2FF51	-146 -> -175	the bolt multiplier's countdown, at NTSC-U's ticks
+func_L01_00479AB0	244	240200C9	240200F1	201 -> 241	the bolt multiplier's countdown, at NTSC-U's ticks
+func_L01_00479AB0	280	2462FF3C	2462FF15	-196 -> -235	the bolt multiplier's countdown, at NTSC-U's ticks
+func_L01_00479AB0	2BC	2C420005	2C420006	5 -> 6	the bolt multiplier's countdown, at NTSC-U's ticks
+func_L01_00479AB0	2FC	2462FF3F	2462FF18	-193 -> -232	the bolt multiplier's countdown, at NTSC-U's ticks
+func_L01_00479AB0	308	240200FB	2402012D	251 -> 301	the bolt multiplier's countdown, at NTSC-U's ticks
+func_L01_00479AB0	344	2462FF0A	2462FED9	-246 -> -295	the bolt multiplier's countdown, at NTSC-U's ticks
+func_L01_00495A98	548	24020032	2402003C	50 -> 60	a race's clock: ticks a second
+func_L01_004E0580	70	26100011	26100014	17 -> 20	a count of ticks in the same statement as NTSC-U's
+func_L01_004E3650	6C	2471FFF4	2471FFF1	-12 -> -15	the last ticks of a life, for its fade
+func_L01_004F5E98	D58	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	D5C	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	22F0	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	22F4	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	2C54	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	2C58	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	30D0	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	30D4	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	37F8	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	37FC	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	3A88	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	3A8C	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	3AD8	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	3ADC	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	49F0	3C013CA3	3C013C63	float 0.02 -> 0.0138889, a speed a tick	PAL has it and a random speed (1/60) in one register, NTSC-U in two
+func_L01_004F5E98	49F4	3421D70B	34218E39	its lower half	PAL has it and a random speed (1/60) in one register, NTSC-U in two
+func_L01_004F5E98	4A98	4600C306	3C013C88	float 0.0166667, the least random speed	PAL has it and a random speed (1/60) in one register, NTSC-U in two
+func_L01_004F5E98	4A9C	3C013D23	34218889	its lower half	PAL has it and a random speed (1/60) in one register, NTSC-U in two
+func_L01_004F5E98	4AA0	3421D70B	44816000	the same: mtc1 at,f12	PAL has it and a random speed (1/60) in one register, NTSC-U in two
+func_L01_004F5E98	4AA4	44816800	460C6340	0.0333333, the greatest: f12 + f12	PAL has it and a random speed (1/60) in one register, NTSC-U in two
+func_L01_004F5E98	559C	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	55A0	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	5F44	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	5F48	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	606C	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	6070	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	6100	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	6104	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	61B0	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	61B4	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	64E0	3C013C3C	3C013C03	float 0.01152 -> 0.008	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	64E4	3421BE63	3421126F	its lower half 0xbe63 -> 0x126f	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	6D08	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	6D0C	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	7BC4	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	7BC8	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	7D20	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	7D24	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	81FC	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L01_004F5E98	8200	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L01_005003D0	58C	24050009	2405000B	9 -> 11	the hero's pose, its ticks
+func_L01_005003D0	D98	2403000A	2403000C	10 -> 12	the hero's state's ticks
+func_L01_005003D0	2A00	24020007	24020009	7 -> 9	the hero's a pose's blend, the same as NTSC-U's
+func_L01_005003D0	2B74	24020007	24020009	7 -> 9	the hero's a pose's blend, the same as NTSC-U's
+func_L01_005003D0	2DDC	2404000C	2404000E	12 -> 14	the hero's a state's first ticks, the same as NTSC-U's
+func_L01_005003D0	2DF4	24020019	2402001E	25 -> 30	the hero's a state's whole ticks, the same as NTSC-U's
+func_L01_005003D0	2E74	2402000C	2402000E	12 -> 14	the hero's a state's first ticks, the same as NTSC-U's
+func_L01_005003D0	2E84	24040008	2404000A	8 -> 10	the hero's turn, its ticks
+func_L01_00506E30	7C	26060004	26060005	4 -> 5	a count of ticks in the same statement as NTSC-U's
+func_L01_005075D8	AC	24020011	24020014	17 -> 20	a count of ticks in the same statement as NTSC-U's
+func_L01_005075D8	E4	24020011	24020014	17 -> 20	a count of ticks in the same statement as NTSC-U's
+func_L02_00326520	4C	24050006	24050005	6 -> 5	(j * 320 - 3) / 6 for j * 64 - 1, folded by the compiler
+func_L02_00326600	12C	3C014354	3C01437F	float 212 -> 255	its timer's whole count
+func_L02_004B7370	14	24110003	24110004	3 -> 4	a count of ticks in the same statement as NTSC-U's
+func_L02_004B7370	88	00000000	24110003	3, to compare with	PAL compares with the same register, NTSC-U's 4 and 3 are two
+func_L02_004CAF58	51F0	3C013C3C	3C013C03	float 0.01152 -> 0.008	the hero's pull in the same call as NTSC-U's
+func_L02_004CAF58	51F4	3421BE63	3421126F	its lower half 0xbe63 -> 0x126f	the hero's pull in the same call as NTSC-U's
+func_L02_004D36C0	53C	24050009	2405000B	9 -> 11	the hero's pose, its ticks
+func_L02_004D36C0	D48	2403000A	2403000C	10 -> 12	the hero's state's ticks
+func_L02_004D36C0	256C	24020007	24020009	7 -> 9	the hero's a pose's blend, the same as NTSC-U's
+func_L02_004D36C0	26E0	24020007	24020009	7 -> 9	the hero's a pose's blend, the same as NTSC-U's
+func_L02_004D36C0	27FC	24020007	24020009	7 -> 9	the hero's a pose's blend, the same as NTSC-U's
+func_L02_004D36C0	2808	24070004	24070005	4 -> 5	the hero's a state's first ticks, the same as NTSC-U's
+func_L02_004D36C0	2948	2404000C	2404000E	12 -> 14	the hero's a state's first ticks, the same as NTSC-U's
+func_L02_004D36C0	2960	24020019	2402001E	25 -> 30	the hero's a state's whole ticks, the same as NTSC-U's
+func_L02_004D36C0	29E0	2402000C	2402000E	12 -> 14	the hero's a state's first ticks, the same as NTSC-U's
+func_L02_004D36C0	29F0	24040008	2404000A	8 -> 10	the hero's turn, its ticks
+func_L03_0032F038	144	3C013BC4	3C013BA3	float 0.006 -> 0.005	a turn's speed a tick
+func_L03_0032F038	148	34219BA6	3421D70A	its lower half 0x9ba6 -> 0xd70a	a turn's speed a tick
+func_L03_0032F038	254	3C013C44	3C013C23	float 0.012 -> 0.01	the same
+func_L03_0032F038	258	34219BA6	3421D70A	its lower half 0x9ba6 -> 0xd70a	the same
+func_L03_0032FAB8	0	24840031	2484003B	49 -> 59	the same, rounded up
+func_L03_0032FAB8	4	24020032	2402003C	50 -> 60	a clock: ticks a second
+func_L04_003174B8	150	00041080	3C030001	60000 -> 72000	the limit of 72000 ticks in the place of PAL's conversion
+func_L04_003174B8	154	3403EA60	34631940	its lower half	the limit of 72000 ticks in the place of PAL's conversion
+func_L04_003174B8	158	00441021	0080102D	(x * 5 + 2) / 6 -> x	the limit of 72000 ticks in the place of PAL's conversion
+func_L04_003174B8	15C	24420002	00000000	the same	the limit of 72000 ticks in the place of PAL's conversion
+func_L04_003174B8	160	0045001A	00000000	the same	the limit of 72000 ticks in the place of PAL's conversion
+func_L04_003174B8	164	00001012	00000000	the same	the limit of 72000 ticks in the place of PAL's conversion
+func_L04_00325460	21C	3C013E00	3C013DCC	float 0.125 -> 0.1	a number one lui cannot make, exact as NTSC-U's
+func_L04_00325460	220	44810000	3421CCCD	its lower half	a number one lui cannot make, exact as NTSC-U's
+func_L04_00325460	22C	E6600010	AE610010	stored from at	a number one lui cannot make, exact as NTSC-U's
+func_L04_00361208	248	3C013E99	3C013E80	float 0.3 -> 0.25, a speed	PAL has it and a size of 0.3 in one register, NTSC-U in two
+func_L04_00361208	24C	3421999A	AE21017C	stored at once	PAL has it and a size of 0.3 in one register, NTSC-U in two
+func_L04_00361208	250	44813800	3C093E99	float 0.3, the size, in t1	PAL has it and a size of 0.3 in one register, NTSC-U in two
+func_L04_00361208	2C8	E627017C	3529999A	its lower half	PAL has it and a size of 0.3 in one register, NTSC-U in two
+func_L04_00361208	3CC	E6270074	AE290074	stored from t1	PAL has it and a size of 0.3 in one register, NTSC-U in two
+func_L04_003E5250	D0	2404000C	2404000F	12 -> 15	a count of ticks in the same statement as NTSC-U's
+func_L04_003E5250	4A0	2405000C	2405000F	12 -> 15	a count of ticks in the same statement as NTSC-U's
+func_L04_00504520	B70	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L04_00504520	B74	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L04_00504520	2108	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L04_00504520	210C	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L04_00504520	295C	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L04_00504520	2960	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L04_00504520	2DD8	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L04_00504520	2DDC	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L04_00504520	33B0	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L04_00504520	33B4	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L04_00504520	3640	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L04_00504520	3644	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L04_00504520	3690	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L04_00504520	3694	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L04_00504520	4288	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L04_00504520	428C	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L04_00504520	431C	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L04_00504520	4320	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L04_00504520	43CC	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L04_00504520	43D0	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L04_00504520	46FC	3C013C3C	3C013C03	float 0.01152 -> 0.008	the hero's pull in the same call as NTSC-U's
+func_L04_00504520	4700	3421BE63	3421126F	its lower half 0xbe63 -> 0x126f	the hero's pull in the same call as NTSC-U's
+func_L04_00504520	4E88	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L04_00504520	4E8C	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L04_00504520	5C98	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L04_00504520	5C9C	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L04_00504520	5DF4	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L04_00504520	5DF8	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L04_00504520	62C8	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L04_00504520	62CC	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L04_0050CB28	3F0	24050009	2405000B	9 -> 11	the hero's pose, its ticks
+func_L04_0050CB28	B04	2403000A	2403000C	10 -> 12	the hero's state's ticks
+func_L04_0050CB28	2230	24020007	24020009	7 -> 9	the hero's a pose's blend, the same as NTSC-U's
+func_L04_0050CB28	23A4	24020007	24020009	7 -> 9	the hero's a pose's blend, the same as NTSC-U's
+func_L04_0050CB28	260C	2404000C	2404000E	12 -> 14	the hero's a state's first ticks, the same as NTSC-U's
+func_L04_0050CB28	2624	24020019	2402001E	25 -> 30	the hero's a state's whole ticks, the same as NTSC-U's
+func_L04_0050CB28	26A4	2402000C	2402000E	12 -> 14	the hero's a state's first ticks, the same as NTSC-U's
+func_L04_0050CB28	26B4	24040008	2404000A	8 -> 10	the hero's turn, its ticks
+func_L05_00358FF8	7A8	3C013EBD	3C013CF5	float 0.369333 -> 0.03	the pull before PAL's (n * 5 + 2) / 6 of it, which is gone
+func_L05_00358FF8	7AC	34211943	3421C28F	its lower half 0x1943 -> 0xc28f	the pull before PAL's (n * 5 + 2) / 6 of it, which is gone
+func_L05_00358FF8	7B8	3C013F31	3C013E99	float 0.693333 -> 0.3	the same
+func_L05_00358FF8	7BC	34217E4C	3421999A	its lower half 0x7e4c -> 0x999a	the same
+func_L05_00359C78	4C	3C013E19	3C013E00	float 0.15 -> 0.125	a speed or turn a tick in the same statement as NTSC-U's
+func_L05_00359C78	50	3421999A	34210000	its lower half 0x999a -> 0x0000	a speed or turn a tick in the same statement as NTSC-U's
+func_L05_00362810	B8	3C013FB8	3C013F80	float 1.44 -> 1	PAL's factor for a pull, which NTSC-U has not
+func_L05_00362810	BC	342151EC	34210000	its lower half 0x51ec -> 0x0000	PAL's factor for a pull, which NTSC-U has not
+func_L07_0034AC60	1D8	3C013E00	3C013DCC	float 0.125 -> 0.1	a number one lui cannot make, exact as NTSC-U's
+func_L07_0034AC60	1DC	44810000	3421CCCD	its lower half	a number one lui cannot make, exact as NTSC-U's
+func_L07_0034AC60	1E8	E6800010	AE810010	stored from at	a number one lui cannot make, exact as NTSC-U's
+func_L07_00351240	DC	3C013F19	3C013F00	float 0.6 -> 0.5	the distance a tick's speed of 0.6 (0.5 here) still reaches
+func_L07_00351240	E0	3421999A	34210000	its lower half 0x999a -> 0x0000	the distance a tick's speed of 0.6 (0.5 here) still reaches
+func_L07_003AF0B0	40	3C013F19	3C013F00	float 0.6 -> 0.5	the distance a tick's speed of 0.6 (0.5 here) still reaches
+func_L07_003AF0B0	44	3421999A	34210000	its lower half 0x999a -> 0x0000	the distance a tick's speed of 0.6 (0.5 here) still reaches
+func_L07_003AF0B0	DC	3C013F19	3C013F00	float 0.6 -> 0.5	the distance a tick's speed of 0.6 (0.5 here) still reaches
+func_L07_003AF0B0	E0	3421999A	34210000	its lower half 0x999a -> 0x0000	the distance a tick's speed of 0.6 (0.5 here) still reaches
+func_L07_003BCEE8	44	3C013F19	3C013F00	float 0.6 -> 0.5	the distance a tick's speed of 0.6 (0.5 here) still reaches
+func_L07_003BCEE8	48	3421999A	34210000	its lower half 0x999a -> 0x0000	the distance a tick's speed of 0.6 (0.5 here) still reaches
+func_L07_003BCEE8	E0	3C013F19	3C013F00	float 0.6 -> 0.5	the distance a tick's speed of 0.6 (0.5 here) still reaches
+func_L07_003BCEE8	E4	3421999A	34210000	its lower half 0x999a -> 0x0000	the distance a tick's speed of 0.6 (0.5 here) still reaches
+func_L07_003BF480	A8	3C013CA3	3C013C63	float 0.02 -> 0.0138889, the sparks' slowing	PAL has it and the sparks' speed (1/60) in one register, NTSC-U in two
+func_L07_003BF480	AC	3421D70B	34218E39	its lower half	PAL has it and the sparks' speed (1/60) in one register, NTSC-U in two
+func_L07_003BF480	148	3C013D75	4600B006	f0 = f22, the same number	PAL has it and the sparks' speed (1/60) in one register, NTSC-U in two
+func_L07_003BF480	14C	3421C290	3C103C88	float 0.0166667, the speed, in s0	PAL has it and the sparks' speed (1/60) in one register, NTSC-U in two
+func_L07_003BF480	150	44810000	36108889	its lower half	PAL has it and the sparks' speed (1/60) in one register, NTSC-U in two
+func_L07_003BF480	180	241000FE	7BA20070	moved up from 0x184	PAL has it and the sparks' speed (1/60) in one register, NTSC-U in two
+func_L07_003BF480	184	7BA20070	0C103C28	moved up from 0x188	PAL has it and the sparks' speed (1/60) in one register, NTSC-U in two
+func_L07_003BF480	188	0C103C28	7FA20060	moved up from 0x18C	PAL has it and the sparks' speed (1/60) in one register, NTSC-U in two
+func_L07_003BF480	18C	7FA20060	44906000	the speed: mtc1 s0,f12	PAL has it and the sparks' speed (1/60) in one register, NTSC-U in two
+func_L07_003BF480	190	4600A306	241000FE	moved down from 0x180	PAL has it and the sparks' speed (1/60) in one register, NTSC-U in two
+func_L08_00308C30	1CC	3C014019	3C014000	float 2.4 -> 2	a speed a tick
+func_L08_00308C30	1D0	3421999A	34210000	its lower half 0x999a -> 0x0000	a speed a tick
+func_L08_003A4E60	13F4	24070002	24070002	2 stays	both calls end in the same code on PAL, only one has 3 on NTSC-U
+func_L08_003A4E60	1984	02A0202D	24070003	2 -> 3, for this call	both calls end in the same code on PAL, only one has 3 on NTSC-U
+func_L08_003A4E60	1CC0	02A0202D	24070002	2, for the other call	both calls end in the same code on PAL, only one has 3 on NTSC-U
+func_L08_003A4E60	1CD0	24070002	02A0202D	a0 = s5, moved down from 0x1984 and 0x1CC0	both calls end in the same code on PAL, only one has 3 on NTSC-U
+func_L08_003A74A8	58	44810000	AE21019C	the size stored at once	PAL has it and a size of 0.15 in one register, NTSC-U in two
+func_L08_003A74A8	68	46000346	3C013E00	float 0.15 -> 0.125, the turn a tick	PAL has it and a size of 0.15 in one register, NTSC-U in two
+func_L08_003A74A8	6C	E620019C	44816800	the same: mtc1 at,f13	PAL has it and a size of 0.15 in one register, NTSC-U in two
+func_L08_004DD0C0	3F0	24050009	2405000B	9 -> 11	the hero's pose, its ticks
+func_L08_004DD0C0	B50	2403000A	2403000C	10 -> 12	the hero's state's ticks
+func_L08_004DD0C0	1E88	24020007	24020009	7 -> 9	the hero's a pose's blend, the same as NTSC-U's
+func_L08_004DD0C0	1FFC	24020007	24020009	7 -> 9	the hero's a pose's blend, the same as NTSC-U's
+func_L08_004DD0C0	2264	2404000C	2404000E	12 -> 14	the hero's a state's first ticks, the same as NTSC-U's
+func_L08_004DD0C0	227C	24020019	2402001E	25 -> 30	the hero's a state's whole ticks, the same as NTSC-U's
+func_L08_004DD0C0	22FC	2402000C	2402000E	12 -> 14	the hero's a state's first ticks, the same as NTSC-U's
+func_L08_004DD0C0	230C	24040008	2404000A	8 -> 10	the hero's turn, its ticks
+func_L09_003B8580	230C	3C013E00	3C013DCC	float 0.125 -> 0.1	a number one lui cannot make, exact as NTSC-U's
+func_L09_003B8580	2310	44810000	3421CCCD	its lower half	a number one lui cannot make, exact as NTSC-U's
+func_L09_003B8580	231C	E6400D3C	AE410D3C	stored from at	a number one lui cannot make, exact as NTSC-U's
+func_L09_003BF890	CC	3C0140BF	3C0140BF	float 5.9725 -> 5.97708	6 less a speed a tick
+func_L09_003BF890	D0	34211EB8	34214444	its lower half 0x1eb8 -> 0x4444	6 less a speed a tick
+func_L09_003E8DF8	11C	24A5FFF8	24A5FFF6	-8 -> -10	a count of ticks in the same statement as NTSC-U's
+func_L09_0050E198	4E40	3C013C3C	3C013C03	float 0.01152 -> 0.008	the hero's pull in the same call as NTSC-U's
+func_L09_0050E198	4E44	3421BE63	3421126F	its lower half 0xbe63 -> 0x126f	the hero's pull in the same call as NTSC-U's
+func_L09_005164C0	53C	24050009	2405000B	9 -> 11	the hero's pose, its ticks
+func_L09_005164C0	D48	2403000A	2403000C	10 -> 12	the hero's state's ticks
+func_L09_005164C0	2350	24020007	24020009	7 -> 9	the hero's a pose's blend, the same as NTSC-U's
+func_L09_005164C0	24C4	24020007	24020009	7 -> 9	the hero's a pose's blend, the same as NTSC-U's
+func_L09_005164C0	25E0	24020007	24020009	7 -> 9	the hero's a pose's blend, the same as NTSC-U's
+func_L09_005164C0	25EC	24070004	24070005	4 -> 5	the hero's a state's first ticks, the same as NTSC-U's
+func_L09_005164C0	272C	2404000C	2404000E	12 -> 14	the hero's a state's first ticks, the same as NTSC-U's
+func_L09_005164C0	2744	24020019	2402001E	25 -> 30	the hero's a state's whole ticks, the same as NTSC-U's
+func_L09_005164C0	27C4	2402000C	2402000E	12 -> 14	the hero's a state's first ticks, the same as NTSC-U's
+func_L09_005164C0	27D4	24040008	2404000A	8 -> 10	the hero's turn, its ticks
+func_L11_0034F0F0	1D0	3C013E00	3C013DCC	float 0.125 -> 0.1	a number one lui cannot make, exact as NTSC-U's
+func_L11_0034F0F0	1D4	44810000	3421CCCD	its lower half	a number one lui cannot make, exact as NTSC-U's
+func_L11_0034F0F0	1E0	E6800010	AE810010	stored from at	a number one lui cannot make, exact as NTSC-U's
+func_L12_003D37F0	4C	3C013FB8	3C014000	float 1.44 -> 2	PAL's 1.44 of a pull; NTSC-U has 2.0 there
+func_L12_003D37F0	50	342151EC	34210000	its lower half 0x51ec -> 0x0000	PAL's 1.44 of a pull; NTSC-U has 2.0 there
+func_L12_003D37F0	C8	3C013FB8	3C014000	float 1.44 -> 2	PAL's 1.44 of a pull; NTSC-U has 2.0 there
+func_L12_003D37F0	CC	342151EC	34210000	its lower half 0x51ec -> 0x0000	PAL's 1.44 of a pull; NTSC-U has 2.0 there
+func_L14_0040F408	3F8	3C013E80	3C0140A0	float 0.25 (1/4) -> 5	NTSC-U divides by it
+func_L14_0040F408	404	46010002	46010003	mul.s -> div.s	NTSC-U divides by it
+func_L16_003CB420	100	24420008	2442000A	8 -> 10	a count of ticks in the same statement as NTSC-U's
+func_L19_003B2538	1A4	4600A306	3C013E80	float 0.3 -> 0.25, a speed	PAL has it and a size of 0.3 in one register, NTSC-U in two
+func_L19_003B2538	1B8	00000000	44816000	the same: mtc1 at,f12	PAL has it and a size of 0.3 in one register, NTSC-U in two
+func_L19_004EA280	103C	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L19_004EA280	1040	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L19_004EA280	19A0	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L19_004EA280	19A4	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L19_004EA280	1E1C	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L19_004EA280	1E20	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L19_004EA280	2544	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L19_004EA280	2548	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L19_004EA280	27D4	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L19_004EA280	27D8	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L19_004EA280	2824	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L19_004EA280	2828	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L19_004EA280	3688	3C013CA3	3C013C63	float 0.02 -> 0.0138889, a speed a tick	PAL has it and a random speed (1/60) in one register, NTSC-U in two
+func_L19_004EA280	368C	3421D70B	34218E39	its lower half	PAL has it and a random speed (1/60) in one register, NTSC-U in two
+func_L19_004EA280	3730	4600C306	3C013C88	float 0.0166667, the least random speed	PAL has it and a random speed (1/60) in one register, NTSC-U in two
+func_L19_004EA280	3734	3C013D23	34218889	its lower half	PAL has it and a random speed (1/60) in one register, NTSC-U in two
+func_L19_004EA280	3738	3421D70B	44816000	the same: mtc1 at,f12	PAL has it and a random speed (1/60) in one register, NTSC-U in two
+func_L19_004EA280	373C	44816800	460C6340	0.0333333, the greatest: f12 + f12	PAL has it and a random speed (1/60) in one register, NTSC-U in two
+func_L19_004EA280	4234	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L19_004EA280	4238	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L19_004EA280	4BDC	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L19_004EA280	4BE0	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L19_004EA280	4D04	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L19_004EA280	4D08	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L19_004EA280	4D98	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L19_004EA280	4D9C	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L19_004EA280	4E48	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L19_004EA280	4E4C	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L19_004EA280	5178	3C013C3C	3C013C03	float 0.01152 -> 0.008	the hero's pull in the same call as NTSC-U's
+func_L19_004EA280	517C	3421BE63	3421126F	its lower half 0xbe63 -> 0x126f	the hero's pull in the same call as NTSC-U's
+func_L19_004EA280	58E8	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L19_004EA280	58EC	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L19_004EA280	66AC	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L19_004EA280	66B0	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L19_004EA280	6808	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L19_004EA280	680C	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L19_004EA280	6CE4	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L19_004EA280	6CE8	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L19_004F32A0	7F0	2403000A	2403000C	10 -> 12	the hero's state's ticks
+func_L19_004F32A0	2288	24020007	24020009	7 -> 9	the hero's a pose's blend, the same as NTSC-U's
+func_L19_004F32A0	23FC	24020007	24020009	7 -> 9	the hero's a pose's blend, the same as NTSC-U's
+func_L19_004F32A0	2664	2404000C	2404000E	12 -> 14	the hero's a state's first ticks, the same as NTSC-U's
+func_L19_004F32A0	267C	24020019	2402001E	25 -> 30	the hero's a state's whole ticks, the same as NTSC-U's
+func_L19_004F32A0	26FC	2402000C	2402000E	12 -> 14	the hero's a state's first ticks, the same as NTSC-U's
+func_L19_004F32A0	270C	24040008	2404000A	8 -> 10	the hero's turn, its ticks
+func_L20_003AF880	6E8	2402007D	24020096	125 -> 150	a count of ticks in the same statement as NTSC-U's
+func_L20_003EE6E8	2E4	3C013E00	3C013DCC	float 0.125 -> 0.1	a number one lui cannot make, exact as NTSC-U's
+func_L20_003EE6E8	2E8	44810000	3421CCCD	its lower half	a number one lui cannot make, exact as NTSC-U's
+func_L20_003EE6E8	2F4	E6600008	AE610008	stored from at	a number one lui cannot make, exact as NTSC-U's
+func_L20_003F5688	210	3C013F19	3C013F00	float 0.6 -> 0.5	the distance a tick's speed of 0.6 (0.5 here) still reaches
+func_L20_003F5688	214	3421999A	34210000	its lower half 0x999a -> 0x0000	the distance a tick's speed of 0.6 (0.5 here) still reaches
+func_L20_00443730	2C0	24020006	24020005	6 -> 5	((k * 5 + 0x2A8) * 5 + 2) / 6, folded by the compiler
+func_L20_00443730	9CC	3C013F99	3C013F80	float 1.2 -> 1	a speed or turn a tick in the same statement as NTSC-U's
+func_L20_00443730	9D0	3421999A	34210000	its lower half 0x999a -> 0x0000	a speed or turn a tick in the same statement as NTSC-U's
+func_L20_00443730	D20	24030011	24030014	17 -> 20	a count of ticks in the same statement as NTSC-U's
+func_L21_003AEB70	18C	3C014248	3C014270	float 50 -> 60	ticks a second
+func_L21_003AEB70	1A0	4600A346	460C6340	50 -> 25 + 25, the angle (60 is the ticks a second now)	PAL has it and the ticks a second in one register, NTSC-U in two
+func_L21_003AEB70	328	3C014248	3C014270	float 50 -> 60	ticks a second
+func_L21_003AEB70	33C	4600A346	460C6340	50 -> 25 + 25, the angle (60 is the ticks a second now)	PAL has it and the ticks a second in one register, NTSC-U in two
+func_L21_003B2688	CC	4600DB06	4619C301	0.3 -> 0.75 - 0.5, a speed	PAL has it and a size of 0.3 in one register, NTSC-U in two
+func_L21_003FD638	770	2402003D	2402004B	61 -> 75	a count of ticks in the same statement as NTSC-U's
+func_L22_003B6698	140	3C013E99	3C013E80	float 0.3 -> 0.25, a speed	PAL has it and a size of 0.3 in one register, NTSC-U in two
+func_L22_003B6698	144	3421999A	AE01017C	stored at once	PAL has it and a size of 0.3 in one register, NTSC-U in two
+func_L22_003B6698	148	44813800	3C093E99	float 0.3, the size, in t1	PAL has it and a size of 0.3 in one register, NTSC-U in two
+func_L22_003B6698	1A8	E607017C	3529999A	its lower half	PAL has it and a size of 0.3 in one register, NTSC-U in two
+func_L22_003B6698	260	E60700A4	AE0900A4	stored from t1	PAL has it and a size of 0.3 in one register, NTSC-U in two
+func_L23_003099D0	E4	3C013D21	3C013D08	float 0.0394737 -> 0.0333333	one over its count of ticks
+func_L23_003099D0	E8	3421AF28	34218889	its lower half 0xaf28 -> 0x8889	one over its count of ticks
+func_L23_003AB7F0	E8	4600AB06	46000B06	1.2 -> 1.0, which f1 holds	PAL has it and a size of 1.2 in one register, NTSC-U in two
+func_L23_003B65F0	18	44816000	3C093E80	float 0.25, a speed, in t1	PAL has it and a size of 0.3 in one register, NTSC-U in two
+func_L23_003B65F0	34	E4CC0040	ACC10040	the size stored at once	PAL has it and a size of 0.3 in one register, NTSC-U in two
+func_L23_003B65F0	114	E4CC017C	ACC9017C	the speed stored from t1	PAL has it and a size of 0.3 in one register, NTSC-U in two
+func_L23_004C2EF0	2C4	24020004	24020004	4, to compare with	PAL stores the same register, NTSC-U's 4 and 5 are two
+func_L23_004C2EF0	2D8	54400052	14400051	bnel -> bne, to 0x420	makes room for the 5
+func_L23_004C2EF0	2DC	DFB00030	24030005	the 5 that is stored	NTSC-U's number
+func_L23_004D8188	D58	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	D5C	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	22F0	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	22F4	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	2C54	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	2C58	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	30D0	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	30D4	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	37F8	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	37FC	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	3A88	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	3A8C	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	3AD8	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	3ADC	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	49F0	3C013CA3	3C013C63	float 0.02 -> 0.0138889, a speed a tick	PAL has it and a random speed (1/60) in one register, NTSC-U in two
+func_L23_004D8188	49F4	3421D70B	34218E39	its lower half	PAL has it and a random speed (1/60) in one register, NTSC-U in two
+func_L23_004D8188	4A98	4600C306	3C013C88	float 0.0166667, the least random speed	PAL has it and a random speed (1/60) in one register, NTSC-U in two
+func_L23_004D8188	4A9C	3C013D23	34218889	its lower half	PAL has it and a random speed (1/60) in one register, NTSC-U in two
+func_L23_004D8188	4AA0	3421D70B	44816000	the same: mtc1 at,f12	PAL has it and a random speed (1/60) in one register, NTSC-U in two
+func_L23_004D8188	4AA4	44816800	460C6340	0.0333333, the greatest: f12 + f12	PAL has it and a random speed (1/60) in one register, NTSC-U in two
+func_L23_004D8188	559C	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	55A0	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	5F44	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	5F48	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	606C	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	6070	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	6100	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	6104	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	61B0	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	61B4	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	64F4	3C013C3C	3C013C03	float 0.01152 -> 0.008	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	64F8	3421BE63	3421126F	its lower half 0xbe63 -> 0x126f	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	6D0C	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	6D10	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	7BC4	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	7BC8	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	7D20	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	7D24	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	81AC	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	81B0	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	8604	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	8608	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	8F54	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L23_004D8188	8F58	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L23_004E3428	58C	24050009	2405000B	9 -> 11	the hero's pose, its ticks
+func_L23_004E3428	D98	2403000A	2403000C	10 -> 12	the hero's state's ticks
+func_L23_004E3428	2ACC	24020007	24020009	7 -> 9	the hero's a pose's blend, the same as NTSC-U's
+func_L23_004E3428	2EA8	2404000C	2404000E	12 -> 14	the hero's a state's first ticks, the same as NTSC-U's
+func_L23_004E3428	2EC0	24020019	2402001E	25 -> 30	the hero's a state's whole ticks, the same as NTSC-U's
+func_L23_004E3428	2F40	2402000C	2402000E	12 -> 14	the hero's a state's first ticks, the same as NTSC-U's
+func_L23_004E3428	2F50	24040008	2404000A	8 -> 10	the hero's turn, its ticks
+func_L24_0034FE28	274	24420006	24420007	6 -> 7	a count of ticks in the same statement as NTSC-U's
+func_L27_004D1568	440	24050009	2405000B	9 -> 11	the hero's pose, its ticks
+func_L27_004D1568	B54	2403000A	2403000C	10 -> 12	the hero's state's ticks
+func_L27_004D1568	1F4C	24020007	24020009	7 -> 9	the hero's a pose's blend, the same as NTSC-U's
+func_L27_004D1568	20C0	24020007	24020009	7 -> 9	the hero's a pose's blend, the same as NTSC-U's
+func_L27_004D1568	2328	2404000C	2404000E	12 -> 14	the hero's a state's first ticks, the same as NTSC-U's
+func_L27_004D1568	2340	24020019	2402001E	25 -> 30	the hero's a state's whole ticks, the same as NTSC-U's
+func_L27_004D1568	23C0	2402000C	2402000E	12 -> 14	the hero's a state's first ticks, the same as NTSC-U's
+func_L27_004D1568	23D0	24040008	2404000A	8 -> 10	the hero's turn, its ticks
+func_L28_003421E0	510	24020003	24020004	3 -> 4	a count of ticks in the same statement as NTSC-U's
+func_L30_004AEF20	160	28420004	28420004	stays PAL's	of % 8 < 4; NTSC-U has % 10 < 5
+func_L30_004C4318	D58	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	D5C	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	22E4	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	22E8	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	2C48	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	2C4C	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	30C4	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	30C8	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	37EC	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	37F0	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	3A7C	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	3A80	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	3ACC	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	3AD0	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	49E0	3C013CA3	3C013C63	float 0.02 -> 0.0138889, a speed a tick	PAL has it and a random speed (1/60) in one register, NTSC-U in two
+func_L30_004C4318	49E4	3421D70B	34218E39	its lower half	PAL has it and a random speed (1/60) in one register, NTSC-U in two
+func_L30_004C4318	4A88	4600C306	3C013C88	float 0.0166667, the least random speed	PAL has it and a random speed (1/60) in one register, NTSC-U in two
+func_L30_004C4318	4A8C	3C013D23	34218889	its lower half	PAL has it and a random speed (1/60) in one register, NTSC-U in two
+func_L30_004C4318	4A90	3421D70B	44816000	the same: mtc1 at,f12	PAL has it and a random speed (1/60) in one register, NTSC-U in two
+func_L30_004C4318	4A94	44816800	460C6340	0.0333333, the greatest: f12 + f12	PAL has it and a random speed (1/60) in one register, NTSC-U in two
+func_L30_004C4318	558C	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	5590	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	5F08	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	5F0C	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	6030	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	6034	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	60AC	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	60B0	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	6148	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	614C	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	6478	3C013C3C	3C013C03	float 0.01152 -> 0.008	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	647C	3421BE63	3421126F	its lower half 0xbe63 -> 0x126f	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	6CA0	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	6CA4	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	7B5C	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	7B60	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	7CB8	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	7CBC	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	8194	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	8198	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	877C	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	8780	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	88C0	3C013E93	3C013E4C	float 0.288 -> 0.2	the hero's pull in the same call as NTSC-U's
+func_L30_004C4318	88C4	342174BD	3421CCCD	its lower half 0x74bd -> 0xcccd	the hero's pull in the same call as NTSC-U's
+func_L30_004CF4B0	58C	24050009	2405000B	9 -> 11	the hero's pose, its ticks
+func_L30_004CF4B0	D98	2403000A	2403000C	10 -> 12	the hero's state's ticks
+func_L30_004CF4B0	285C	2404001E	24040025	30 -> 37	a count of ticks in the same statement as NTSC-U's
+func_L30_004CF4B0	3020	2404000C	2404000E	12 -> 14	the hero's a state's first ticks, the same as NTSC-U's
+func_L30_004CF4B0	3038	24020019	2402001E	25 -> 30	the hero's a state's whole ticks, the same as NTSC-U's
+func_L30_004CF4B0	30B8	2402000C	2402000E	12 -> 14	the hero's a state's first ticks, the same as NTSC-U's
+func_L30_004CF4B0	30C8	24040008	2404000A	8 -> 10	the hero's turn, its ticks
+func_L30_004CF4B0	4378	24020025	2402002D	37 -> 45	a count of ticks in the same statement as NTSC-U's
+func_L31_00348FE8	18C	24070002	24070003	2 -> 3	a pose's blend in the same statement as NTSC-U's
+func_L34_00352718	E8	3C013E00	3C014120	float 0.125 (1/8) -> 10	NTSC-U divides by it
+func_L34_00352718	100	460C0302	460C0303	mul.s -> div.s	NTSC-U divides by it
+func_L39_0051CEF8	AC8	24070003	24070004	3 -> 4	a pose's blend in the same statement as NTSC-U's
+func_L39_0051CEF8	AEC	24070003	24070004	3 -> 4	a pose's blend in the same statement as NTSC-U's
+func_L39_00532BE0	B4	3C013FB8	3C013F80	float 1.44 -> 1	PAL's factor for a pull, which NTSC-U has not
+func_L39_00532BE0	B8	342151EC	34210000	its lower half 0x51ec -> 0x0000	PAL's factor for a pull, which NTSC-U has not
+func_L39_00532BE0	E4	3C013FB8	3C013F80	float 1.44 -> 1	PAL's factor for a pull, which NTSC-U has not
+func_L39_00532BE0	E8	342151EC	34210000	its lower half 0x51ec -> 0x0000	PAL's factor for a pull, which NTSC-U has not
+func_L39_00532BE0	124	3C013FB8	3C013F80	float 1.44 -> 1	PAL's factor for a pull, which NTSC-U has not
+func_L39_00532BE0	128	342151EC	34210000	its lower half 0x51ec -> 0x0000	PAL's factor for a pull, which NTSC-U has not
+func_L39_00533600	4C	3C0140E0	3C014100	float 7 -> 8	its count of ticks
+func_L39_00533790	88	240200A0	240200BE	160 -> 190	a count of ticks in the same statement as NTSC-U's
+func_L39_0054AC10	380	00000000	3C014185	float 20 -> 16.6667, in place of a nop	a number one lui cannot make, exact as NTSC-U's
+func_L39_0054AC10	384	00000000	34215555	its lower half, in place of a nop	a number one lui cannot make, exact as NTSC-U's
+func_L39_0054AC10	38C	3C0141A0	44810800	mtc1 at,f1	a number one lui cannot make, exact as NTSC-U's
+func_L39_0054AC10	390	44810800	00000000	(moved up)	a number one lui cannot make, exact as NTSC-U's
+func_L39_00550700	124	3C013F00	3C010000	float 0.5 -> 0	PAL rounds a count of ticks that NTSC-U cuts
+func_L39_00555548	300	24070003	24070004	3 -> 4	a pose's blend in the same statement as NTSC-U's
+func_L39_00555548	90C	24070004	24070005	4 -> 5	a pose's blend in the same statement as NTSC-U's
+func_L39_00584698	268	24150064	24150064	100 stays	PAL has it and three lengths of 100 in one register
+func_L39_00584698	4A8	24030003	38420003	v0 = v0 ^ 3	PAL has it and three lengths of 100 in one register
+func_L39_00584698	4AC	54430002	24030078	100 -> 120, a count of ticks	PAL has it and three lengths of 100 in one register
+func_L39_00584698	4B0	AFD5002C	0002180A	0 when v0 was 3	PAL has it and three lengths of 100 in one register
+func_L39_00584698	4B4	AFC0002C	AFC3002C	stored once	PAL has it and three lengths of 100 in one register
+func_L39_00584698	514	24030008	2403000A	8 -> 10	a count of ticks in the same statement as NTSC-U's
+func_L39_005D50A0	26C	3C013F99	3C013F80	float 1.2 -> 1	PAL's factor for a speed, which NTSC-U has not
+func_L39_005D50A0	270	3421999A	34210000	its lower half 0x999a -> 0x0000	PAL's factor for a speed, which NTSC-U has not
+func_L39_00621D60	238	2402002E	24020007	7 stays, for sp+16	PAL has it and a 7 that stays in one register, NTSC-U in two
+func_L39_00621D60	23C	24130007	24130009	7 -> 9, a count of ticks	PAL has it and a 7 that stays in one register, NTSC-U in two
+func_L39_00621D60	244	AFB30010	AFA20010	the 7 stored	PAL has it and a 7 that stays in one register, NTSC-U in two
+func_L39_00621D60	248	12E20003	3A030001	v1 = s0 ^ 1	PAL has it and a 7 that stays in one register, NTSC-U in two
+func_L39_00621D60	24C	24020002	24020005	4 -> 5, a count of ticks	PAL has it and a 7 that stays in one register, NTSC-U in two
+func_L39_00621D60	250	16020003	0043980A	5 when s0 is 1	PAL has it and a 7 that stays in one register, NTSC-U in two
+func_L39_00621D60	254	3A030001	3AE2002E	v0 = s7 ^ 46	PAL has it and a 7 that stays in one register, NTSC-U in two
+func_L39_00621D60	258	10000003	3A030002	v1 = s0 ^ 2	PAL has it and a 7 that stays in one register, NTSC-U in two
+func_L39_00621D60	25C	24130002	24010002	2 stays	PAL has it and a 7 that stays in one register, NTSC-U in two
+func_L39_00621D60	260	24020004	0022980A	2 when s7 is 46	PAL has it and a 7 that stays in one register, NTSC-U in two
+func_L39_00621D60	264	0043980A	0023980A	2 when s0 is 2	PAL has it and a 7 that stays in one register, NTSC-U in two
+func_L39_00621D60	270	24030009	2403000B	9 -> 11	a count of ticks in the same statement as NTSC-U's
+func_L39_00626D38	7BC	24020020	24020028	32 -> 40	a count of ticks in the same statement as NTSC-U's
+func_L39_00638C28	134	26260004	26260005	4 -> 5	a count of ticks in the same statement as NTSC-U's
+func_L39_00643B98	CC	2471FFF4	2471FFF1	-12 -> -15	the last ticks of a life, for its fade
+func_L39_0064C7E0	64C	24420003	24420004	3 -> 4	a count of ticks in the same statement as NTSC-U's
+func_L39_00664760	738	28420021	28420026	33 -> 38	a count of ticks in the same statement as NTSC-U's
+func_L39_00672DD8	6C	00000000	3C0C4185	float 20 -> 16.6667, in t4, in place of a nop	a number one lui cannot make, exact as NTSC-U's
+func_L39_00672DD8	8C	3C0141A0	35815555	its lower half	a number one lui cannot make, exact as NTSC-U's
+func_L39_00672DD8	90	44810800	44810800	mtc1 at,f1, as it was	a number one lui cannot make, exact as NTSC-U's
+func_L39_0067ABC8	4C	3C013D9F	3C013D88	float 0.0779221 -> 0.0666667	the menu's fade a tick
+func_L39_0067ABC8	50	3421959D	34218889	its lower half 0x959d -> 0x8889	the menu's fade a tick
+func_L39_0067ABC8	78	3C013D9F	3C013D88	float 0.0779221 -> 0.0666667	the menu's fade a tick
+func_L39_0067ABC8	7C	3421959D	34218889	its lower half 0x959d -> 0x8889	the menu's fade a tick
+func_L39_0067D758	74	3C013D9F	3C013D88	float 0.0779221 -> 0.0666667	the menu's fade a tick
+func_L39_0067D758	78	3421959D	34218889	its lower half 0x959d -> 0x8889	the menu's fade a tick
+func_L39_0067D758	A0	3C013D9F	3C013D88	float 0.0779221 -> 0.0666667	the menu's fade a tick
+func_L39_0067D758	A4	3421959D	34218889	its lower half 0x959d -> 0x8889	the menu's fade a tick
+func_L39_0068B058	50	3C013D9F	3C013D88	float 0.0779221 -> 0.0666667	the menu's fade a tick
+func_L39_0068B058	54	3421959D	34218889	its lower half 0x959d -> 0x8889	the menu's fade a tick
+func_L39_0068B058	78	3C013D9F	3C013D88	float 0.0779221 -> 0.0666667	the menu's fade a tick
+func_L39_0068B058	7C	3421959D	34218889	its lower half 0x959d -> 0x8889	the menu's fade a tick
+func_L39_006C40A8	4C	24027530	34028CA0	30000 -> 36000	a count of ticks in the same statement as NTSC-U's
+func_003C25D8	26C	3C013F55	3C013F80	float 0.833333 -> 1	a new object's animation speed; NTSC-U has no such factor: 1.0
+func_003C25D8	270	34215555	34210000	its lower half	a new object's animation speed; NTSC-U has no such factor: 1.0
+func_003C2990	26C	3C013F55	3C013F80	float 0.833333 -> 1	a new object's animation speed; NTSC-U has no such factor: 1.0
+func_003C2990	270	34215555	34210000	its lower half	a new object's animation speed; NTSC-U has no such factor: 1.0
+func_003F0B00	0	3C013F55	3C013F80	float 0.833333 -> 1	a menu widget's animation speed; NTSC-U has no such factor: 1.0
+func_003F0B00	4	34215555	34210000	its lower half	a menu widget's animation speed; NTSC-U has no such factor: 1.0
+func_003F0EB8	0	3C013F55	3C013F80	float 0.833333 -> 1	a menu widget's animation speed; NTSC-U has no such factor: 1.0
+func_003F0EB8	4	34215555	34210000	its lower half	a menu widget's animation speed; NTSC-U has no such factor: 1.0
+func_L01_00507AF8	281C	24020006	24020007	6 -> 7	the ticks a step of the hero's takes (6 * n + 8): NTSC-U's code makes 7 * n + 10 with a shift
+func_L02_004DA1D0	278C	24020006	24020007	6 -> 7	the ticks a step of the hero's takes (6 * n + 8): NTSC-U's code makes 7 * n + 10 with a shift
+func_L04_00513880	2168	24020006	24020007	6 -> 7	the ticks a step of the hero's takes (6 * n + 8): NTSC-U's code makes 7 * n + 10 with a shift
+func_L09_0051CD50	278C	24020006	24020007	6 -> 7	the ticks a step of the hero's takes (6 * n + 8): NTSC-U's code makes 7 * n + 10 with a shift
+func_L23_004EAE60	281C	24020006	24020007	6 -> 7	the ticks a step of the hero's takes (6 * n + 8): NTSC-U's code makes 7 * n + 10 with a shift
+func_L27_004D7CD8	2168	24020006	24020007	6 -> 7	the ticks a step of the hero's takes (6 * n + 8): NTSC-U's code makes 7 * n + 10 with a shift
+func_L30_004D7368	281C	24020006	24020007	6 -> 7	the ticks a step of the hero's takes (6 * n + 8): NTSC-U's code makes 7 * n + 10 with a shift
+func_L01_003D6218	C4	3C013DD6	3C013DB2	float 0.10472 -> 0.0872665	a thrown moby's spin a tick (class 0x1C59); NTSC-U's func_L01_003D4768 makes the same one with this
+func_L01_003D6218	C8	34217750	3421B8C3	its lower half	a thrown moby's spin a tick (class 0x1C59); NTSC-U's func_L01_003D4768 makes the same one with this
+func_L01_003D6218	D0	3C013D56	3C013D32	float 0.0523599 -> 0.0436332	a thrown moby's spin a tick (class 0x1C59); NTSC-U's func_L01_003D4768 makes the same one with this
+func_L01_003D6218	D4	34217750	3421B8C3	its lower half	a thrown moby's spin a tick (class 0x1C59); NTSC-U's func_L01_003D4768 makes the same one with this
+func_L01_003D2B50	188	00000000	24060006	5 -> 6, the ticks, after the 5 is used	PAL has one 5 for the ticks waited and for 5 less the enemies left; NTSC-U's has 6 and 5
+func_L08_00308978	194	241600D4	241600FF	212 -> 255	the same number as the float 255 beside it; NTSC-U's twin has one 255 for both
+func_L39_005614B0	58	241500D4	241500FF	212 -> 255	the same number as the float 255 beside it; NTSC-U's twin has one 255 for both
+func_L40_003D65A8	3C	241600D4	241600FF	212 -> 255	the same number as the float 255 beside it; NTSC-U's twin has one 255 for both
+func_L40_00424920	D0	241600D4	241600FF	212 -> 255	the same number as the float 255 beside it; NTSC-U's twin has one 255 for both
+func_L09_0043D900	514	24020003	24020005	3 -> 5	each so many ticks (% n) of a stretch that is 31 ticks for 26; NTSC-U's twin has this one
+func_L01_00356C98	688	38420008	3842000A	8 -> 10	a tick count compared with xori; NTSC-U's twin has this one
+func_L01_00356C98	6AC	38420008	3842000A	8 -> 10	a tick count compared with xori; NTSC-U's twin has this one
+func_L01_00356C98	6C8	38420019	3842001E	25 -> 30	a tick count compared with xori; NTSC-U's twin has this one
+func_L12_003D5A50	130	2402002A	2402003C	42 -> 60	a countdown of ticks (func_L12_003D4B18 runs it down); NTSC-U's twin has this one
+func_L22_00429B20	248	3404A400	3404C800	41 -> 50	the scene's frame something is drawn at, in the upper half of 8 bytes; NTSC-U's twin has this one

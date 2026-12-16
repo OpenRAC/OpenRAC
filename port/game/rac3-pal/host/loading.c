@@ -13,7 +13,7 @@
  * On the console the files take long to read, and the flight plays random laps of its scene
  * meanwhile (retail footage of a New Game's first load: three laps, then the approach). The port
  * reads them in a moment, so the files count as read here only once LOAD_SECONDS of the game's
- * passes (a pass is a tick, 50 a second: 0x003BDFB0 adds one to the scene's +0x34 a pass) have
+ * passes (a pass is a tick, 60 a second: 0x003BDFB0 adds one to the scene's +0x34 a pass) have
  * gone by. The game's own code then plays its laps, ends the one playing, and plays the approach
  * (a lap of 122 ticks) at its normal speed; nothing is stretched or forced.
  * OPENRAC_RAC3_LOAD_SECONDS sets the duration (0 loads at once: the approach follows the first
@@ -50,11 +50,11 @@
 #define LOADER_STATE RAC3_ADDR(0x001D4B48u)
 #define LOADER_READ 2
 
-/* How long the console takes to read a level's files, in seconds of the game's 50 passes a second.
- * Calibrated on retail's New Game load: three random laps (about 200 to 250 ticks each) play
+/* How long the console takes to read a level's files, in seconds of the game's 60 passes a second.
+ * Calibrated on retail's New Game load: three random laps (about 240 to 300 ticks each) play
  * before the approach, so the files are read after the second lap ends and before the third's. */
 #define LOAD_SECONDS 10.0
-#define PASSES_PER_SECOND 50
+#define PASSES_PER_SECOND 60
 
 /* The passes the files take to read: OPENRAC_RAC3_LOAD_SECONDS, else LOAD_SECONDS. */
 static int load_passes(void) {

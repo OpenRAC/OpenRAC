@@ -126,6 +126,7 @@
         "func_L01_0049EB78": null,
         "func_L03_00502C58": null,
         "func_L04_0051FB50": null,
+        "func_L39_00678170": null,
         "func_L39_005A43D8": "hands registers it leaves unset on to a variadic callee (the EE's leftovers): its sprintf calls (func_00120048, translated with six integer arguments) get $a3, $t0 and $t1 as the format left them; rac3-decomp's matching C is void func_L39_005A43D8(void)"
       },
       "variant_callees": null,
@@ -209,7 +210,9 @@
     "skip_why": "rac3-pal's level files Clang cannot read, and three of NTSC-U's own (func_L07_0030FC78.c and func_L07_003BDB38.c include only vu0.h, which does not give the base types; func_L39_0054D478.c declares pos twice): their functions are translated from the disc's level code (places_are_functions); and src/frontbin/3C6360.c, which rac3-pal translates: its func_003C6368 calls the front end's functions by PAL's addresses (func_0038CED8, func_0038DBA0, func_003C4B50 and others), which config/us/names.tsv does not place on NTSC-U, so it is translated from the disc's instructions src/us/levels/func_L03_003C3B00.c (rac3-decomp 0c3664f0, #252) reads D_001CCFD0, which only the C compiled before it in its unit declares (config/us/joins.txt), so Clang cannot read it alone; its function is translated from the disc until the file declares it.",
     "stub_allow": null,
     "stub_callers_left_out": null,
-    "stub_allow_why": "rac3-pal's stub guard is not on here yet: with NTSC-U's disc it finds stubs NTSC-U's code calls that PAL's does not (PAL's names NTSC-U has no function for, func_PAL_*; C reading PAL globals NTSC-U has no address for; level names no code is at; NTSC-U's own VU0 routine 0x003DBA38), which want C or a reason each before the guard can stop the build"
+    "stub_allow_why": "rac3-pal's stub guard is not on here yet: with NTSC-U's disc it finds stubs NTSC-U's code calls that PAL's does not (PAL's names NTSC-U has no function for, func_PAL_*; C reading PAL globals NTSC-U has no address for; level names no code is at; NTSC-U's own VU0 routine 0x003DBA38), which want C or a reason each before the guard can stop the build",
+    "retail_patches": null,
+    "retail_patches_why": "rac3-pal's table puts NTSC-U's 60 Hz numbers into PAL's code (tables/pal60.tsv): NTSC-U's code has them already."
   },
   "twins": {
     "about": "Functions both discs have whose code is not one (map.tsv none: each has its own C), PAL's name and NTSC-U's, the evidence: a call to the one is a call to the other. With __frontbin, the front end's own; a front-end function without it is the levels' copy.",
@@ -1450,6 +1453,10 @@
       "is": "002EB078",
       "why": "the same instruction of the same code: func_L01_00490970 (NTSC-U func_L01_0048D0C8) +0x28, 3 of 3 places agree"
     },
+    "L01:001E6D80": {
+      "is": "001E6E00",
+      "why": "the same instruction of the same code: func_L01_00423AB8 (NTSC-U func_L01_00420D88) +0x50, 12 of 12 places agree"
+    },
     "L01:004D8220": {
       "is": "004D4548",
       "why": "the loading flight's lap start, the levels' copy: 45 of its 46 words are PAL's but for addresses (Veldin's programs of both discs), and it is as far ahead of the paired lap picker func_L01_004D8360 (NTSC-U func_L01_004D4688) on both; config/us/levels/functions.tsv row func_003B8700 places it in 34 levels"
@@ -1488,7 +1495,9 @@
     },
     "level_copies": {
       "places": "config/us/levels/functions.tsv"
-    }
+    },
+    "retail_patches": null,
+    "retail_patches_why": "rac3-pal's table puts NTSC-U's 60 Hz numbers into PAL's code (tables/pal60.tsv): NTSC-U's code has them already."
   },
   "mp_addresses": {
     "about": "NTSC-U's address of a multiplayer executable global the host C writes as RAC3_MADDR(address) that rac3_mp_pairs.py does not pair: PAL's address, NTSC-U's, why.",

@@ -23,6 +23,7 @@
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "openrac/host_env.h"
+#include "pal60_data.h"
 #include "rac3_version.h"
 
 #define FRONTBIN_OVERLAY 100
@@ -154,6 +155,8 @@ gaddr func_0013AFF8(void) {
     } else {
         loaded_overlay = OPENRAC_OVERLAY_EXE;
     }
+
+    rac3_pal60_program(loaded_overlay);
 
     fprintf(
         stderr,

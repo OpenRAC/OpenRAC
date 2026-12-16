@@ -69,6 +69,15 @@
       "refs": ["port/game/rac3-pal/host/mp_fixes.c", "port/game/rac3-pal/host/mp_net.c"]
     },
     {
+      "id": "pal-60-hz",
+      "kind": "port",
+      "name": "60 Hz on the PAL disc",
+      "discs": ["pal"],
+      "original": "The PAL game runs at 50 Hz, with the timers, speeds and animations of its code and its levels set for 50 ticks a second.",
+      "port": "The port runs the PAL game at 60 ticks a second in its own 60 Hz mode, and gives the 50 Hz numbers of its code and data the NTSC-U game's values, so that both games last and move the same.",
+      "refs": ["port/game/rac3-pal/host/pal60.c", "port/game/rac3-pal/host/pal60_data.c", "port/game/rac3-pal/tables/pal60.tsv"]
+    },
+    {
       "id": "wide-picture",
       "kind": "port",
       "name": "Wider pictures",
