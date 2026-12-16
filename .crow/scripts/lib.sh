@@ -384,15 +384,15 @@ setup_pixi() {
     # missing (seen: libsoup-3.0.so). pixi install trusts its list; pixi reinstall puts them back.
     # A cache must never fail a job.
     # Twice: a damaged Python goes back first, then it checks the rest.
-    local broken env package round
+    local broken broken_env packages round
     for round in 1 2; do
         broken=$(pixi_missing "$dir/$exe") || broken=""
         [ -n "$broken" ] || break
         # One line per environment: the packages, then pixi's own messages only when it fails.
-        while read -r env packages; do
-            echo "pixi environment $env: files missing, installing again: $packages"
+        while read -r broken_env packages; do
+            echo "pixi environment $broken_env: files missing, installing again: $packages"
             # shellcheck disable=SC2086 # one word per package
-            "$dir/$exe" reinstall --locked --quiet -e "$env" $packages > "$log" 2>&1 \
+            "$dir/$exe" reinstall --locked --quiet -e "$broken_env" $packages > "$log" 2>&1 \
                 || { cat "$log" >&2; echo "pixi could not install $packages again." >&2; exit 1; }
         done <<< "$broken"
     done
