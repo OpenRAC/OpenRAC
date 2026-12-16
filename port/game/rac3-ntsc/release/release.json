@@ -1464,6 +1464,14 @@
     "L01:004DB780": {
       "is": "004D7A90",
       "why": "the loading flight's lap end, the levels' copy: all 74 words are PAL's but for addresses (Veldin's programs of both discs); config/us/levels/functions.tsv row func_003BBC48 places it in 34 levels"
+    },
+    "L01:001E15E0": {
+      "is": "001E1660",
+      "why": "the same instruction of the same code: func_L01_003B4840 (NTSC-U func_L01_003B3040) +0x264, 44 of 44 places agree"
+    },
+    "L01:001E2448": {
+      "is": "001E24C8",
+      "why": "between the same code's 0x001E2420 and 0x001E2449, both moved by +0x80 (NTSC-U 0x001E24A0, 0x001E24C9)"
     }
   },
   "mp_hostgen": {

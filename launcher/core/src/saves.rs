@@ -26,22 +26,28 @@ pub struct SaveMod {
     pub version: Option<String>,
 }
 
-/// The mark the game writes beside a save it wrote with mods loaded (port/game/common/lib/mc.c).
+/// The mark the game writes beside a save that has mods in it (port/game/common/lib/mc.c).
 /// The save file itself is never changed: its header has no room and every section carries a CRC,
 /// and a real memory card must still take the file.
 #[derive(Debug, Clone, Deserialize)]
 struct SaveMark {
     #[serde(default)]
+    format: u32,
+    #[serde(default)]
     mods: Vec<SaveMod>,
 }
 
-/// The mods a save was played with, from `<save>.mods` beside it; `None` when there is no mark
-/// (played without mods, or saved by a build from before the mark) and when it cannot be read.
+/// The mark format that names only mods that changed the game. Older marks also named the
+/// port's built-ins and input mods, so they say nothing about the save.
+const SAVE_MARK_FORMAT: u32 = 2;
+
+/// The mods a save has in it, from `<save>.mods` beside it; `None` when there is no mark
+/// (nothing modded the game), when the mark is of an older format and when it cannot be read.
 fn save_mods(save_path: &Path) -> Option<Vec<SaveMod>> {
     let mark = PathBuf::from(format!("{}.mods", save_path.to_string_lossy()));
     let text = fs::read_to_string(mark).ok()?;
     let read: SaveMark = serde_json::from_str(&text).ok()?;
-    (!read.mods.is_empty()).then_some(read.mods)
+    (read.format == SAVE_MARK_FORMAT && !read.mods.is_empty()).then_some(read.mods)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
@@ -1345,7 +1351,7 @@ mod tests {
 
         fs::write(
             card.path().join("save0.bin.mods"),
-            r#"{"format": 1, "saved": "2026-10-29T14:02:11", "mods": [{"id": "lock-strafe", "version": "1.0.0"}]}"#,
+            r#"{"format": 2, "saved": "2026-10-29T14:02:11", "mods": [{"id": "lock-strafe", "version": "1.0.0"}]}"#,
         )
         .unwrap();
         let mods = save_mods(&save).expect("the mark is read");
@@ -1354,14 +1360,21 @@ mod tests {
         assert_eq!(mods[0].version.as_deref(), Some("1.0.0"));
     }
 
-    /// A mark with no mods in it, or one that is not the file we write, is the same as no mark.
+    /// A mark with no mods in it, an older mark, or one that is not the file we write, is the
+    /// same as no mark.
     #[test]
-    fn an_empty_or_broken_mark_leaves_the_save_plain() {
+    fn an_empty_old_or_broken_mark_leaves_the_save_plain() {
         let card = tempfile::tempdir().unwrap();
         let save = card.path().join("save1.bin");
         fs::write(&save, b"not read here").unwrap();
-        fs::write(card.path().join("save1.bin.mods"), r#"{"format": 1, "mods": []}"#).unwrap();
+        fs::write(card.path().join("save1.bin.mods"), r#"{"format": 2, "mods": []}"#).unwrap();
         assert!(save_mods(&save).is_none());
+        fs::write(
+            card.path().join("save1.bin.mods"),
+            r#"{"format": 1, "mods": [{"id": "keyboard-mouse", "version": "1.0.0"}]}"#,
+        )
+        .unwrap();
+        assert!(save_mods(&save).is_none(), "format 1 also named built-ins");
         fs::write(card.path().join("save1.bin.mods"), "{ not json").unwrap();
         assert!(save_mods(&save).is_none());
     }

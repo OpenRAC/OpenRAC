@@ -1245,10 +1245,13 @@ void new_game() {
     g_save_taken = g_save_reads;
     g_save_playing = -1;
     g_save_new_game = true;
+    set_save_mods();
 }
 
 // Tells the mods that asked that the game in progress's data changed.
 void tell_save_data() {
+    set_save_mods();
+
     // In load order.
     for (const SaveDataCallback& c : g_save_data_callbacks) {
         c.fn(c.user);
@@ -1555,27 +1558,54 @@ struct Outcome {
     std::vector<std::string> hooks;  // The hook points it took.
 };
 
-/* The loaded mods as the JSON array lib/mc.c writes beside each save, so a save says what it was
- * played with (openrac_game_loaded_mods, game_host.h). Built once, after loading, and kept for the
- * run: the save path reads the pointer and never builds anything. */
+/* The mods that make a save modded, as the JSON array lib/mc.c writes beside each save
+ * (openrac_game_loaded_mods, game_host.h). Rebuilt by set_save_mods when the mods' save data
+ * changes; the save path reads the pointer and never builds anything. */
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the mods' free functions carry no state pointer (11.4)
 std::string g_loaded_mods_json = "[]";
 
-// Builds g_loaded_mods_json from the loaded mods and hands it, and the save data calls, to mc.c.
-void set_loaded_mods_json() {
+// Returns whether the loaded mod `mod` makes the saves of this run modded: a mod that can change
+// the game, or one that keeps data with the game in progress. A built-in is part of the port, and
+// an input or cosmetic mod changes nothing a save holds.
+bool counts_for_saves(const openrac_mod& mod) {
+    // The port's own built-ins (keyboard and mouse) are no mods to a save.
+    if (mod.built_in) {
+        return false;
+    }
+
+    const auto data = g_save_data.find(mod.id);
+
+    // Data the mod keeps goes beside the save, so the save holds something of the mod's.
+    if (data != g_save_data.end() && !data->second.empty()) {
+        return true;
+    }
+
+    return mod.manifest.party == OPENRAC_PARTY_MOD_GAMEPLAY
+           || mod.manifest.party == OPENRAC_PARTY_MOD_SOLO;
+}
+
+void set_save_mods() {
     std::ostringstream o;
 
     o << "[";
 
-    // A comma before each mod but the first.
-    for (std::size_t i = 0; i < g_loaded.size(); ++i) {
-        o << (i == 0 ? "" : ", ") << "{\"id\": " << quoted(g_loaded[i]->id)
-          << ", \"version\": " << quoted(g_loaded[i]->version) << "}";
+    // A comma before each counted mod but the first.
+    for (const auto& mod : g_loaded) {
+        // Only the mods that change what a save holds are named.
+        if (counts_for_saves(*mod)) {
+            o << (o.tellp() > 1 ? ", " : "") << "{\"id\": " << quoted(mod->id)
+              << ", \"version\": " << quoted(mod->version) << "}";
+        }
     }
 
     o << "]";
     g_loaded_mods_json = o.str();
     openrac_game_loaded_mods = g_loaded_mods_json.c_str();
+}
+
+// Builds the saves' mod list (set_save_mods) and hands it, and the save data calls, to mc.c.
+void set_loaded_mods_json() {
+    set_save_mods();
     // The mods' data kept with the saves (1.16): lib/mc.c tells of the saves written and read.
     openrac_game_save_written = save_written;
     openrac_game_save_read = save_read;

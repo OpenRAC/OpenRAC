@@ -543,11 +543,34 @@ static void tell_written(const char* path);
 /* ---- The save mark ---- */
 
 /* A save the game wrote keeps a small file of its own beside it, `<save>.mods`, saying which
- * mods were loaded while it was played (openrac_game_loaded_mods). The save file itself is never
- * touched: its 8-byte header has no room and every section carries a CRC (assets/disc/save_game.h),
- * and a real memory card must still take the file. Playing without mods deletes the mark, so an
- * overwritten save never keeps the one before it. The launcher reads it (core/src/saves.rs) and
- * so does the game's own memory card page. */
+ * mods changed its game (openrac_game_loaded_mods). The save file itself is never touched: its
+ * 8-byte header has no room and every section carries a CRC (assets/disc/save_game.h), and a real
+ * memory card must still take the file. The launcher reads it (core/src/saves.rs) and so does the
+ * game's own memory card page (openrac_game_save_modded).
+ *
+ * A game continued from a modded save stays modded: the mods of the save it was loaded from, or
+ * last written to, carry into the next save, even with no mods loaded now. A save with fewer
+ * seconds played than that one is another game (a new one), so nothing carries into it. A save
+ * nothing modded has no mark, so an overwritten save never keeps the one before it. Only marks of
+ * MARK_FORMAT count: older ones also named the port's built-ins and input mods. */
+
+/* The mark's format: 2 names only the mods that change a game (game_host.h). */
+#define MARK_FORMAT 2
+
+/* The most text of a mark's mod list kept: a mark names a few ids and versions. */
+#define MARK_LIST_MAX 4096
+
+/* How a mod object names its id, as mods.cpp writes it, and that text's length. */
+#define MARK_ID "\"id\": \""
+#define MARK_ID_LENGTH (sizeof MARK_ID - 1)
+
+/* What joining one more object costs past its own text: ", " and the closing NUL. */
+#define MARK_JOIN_BYTES 3
+
+/* The mods the game in progress carries from its save ("{...}, {...}", no brackets), and that
+ * save's seconds played; -1 while the game in progress came from no save. */
+static char carried_mods[MARK_LIST_MAX];
+static int32_t carried_seconds = -1;
 
 /* Which of the game's save files `name` is (a file name without its folder), -1 for none. The host
  * says what they are called (openrac_game_play_host->save_file, "save%d.bin"). */
@@ -670,12 +693,145 @@ static int is_a_players_save(const char* path) {
     return players_save(path, NULL, NULL);
 }
 
+/* Adds to the mod list `list` (of `size` bytes) each mod object of `text` whose id it lacks. The
+ * objects are the ones this file and mods.cpp write, `{"id": "...", "version": "..."}`, with no
+ * braces inside; one that does not fit is left out whole. */
+static void add_mods(char* list, size_t size, const char* text) {
+    const char* open = strchr(text, '{');
+
+    /* Each object in turn, to the end of the text. */
+    while (open != NULL) {
+        const char* close = strchr(open, '}');
+        const char* id = strstr(open, MARK_ID);
+
+        /* An object cut short ends the list. */
+        if (close == NULL) {
+            return;
+        }
+
+        char key[128]; /* `"id": "<id>"`: an id is at most 64 characters */
+        const char* id_end = id != NULL && id < close ? strchr(id + MARK_ID_LENGTH, '"') : NULL;
+        const size_t used = strlen(list);
+        const size_t length = (size_t)(close - open + 1);
+
+        /* An object with an id, not in the list yet, and room for it: it joins the list. */
+        if (id_end != NULL && id_end < close
+            && snprintf(key, sizeof key, "%.*s\"", (int)(id_end - id), id) < (int)sizeof key
+            && strstr(list, key) == NULL && used + length + MARK_JOIN_BYTES < size) {
+            snprintf(list + used, size - used, "%s%.*s", used > 0 ? ", " : "", (int)length, open);
+        }
+
+        open = strchr(close, '{');
+    }
+}
+
+/* Reads the mod list of the mark at `mark` into `list` ("" for none): only a mark of MARK_FORMAT
+ * counts. Returns 1 when it names a mod. */
+static int read_mark(const char* mark, char* list, size_t size) {
+    char text[MARK_LIST_MAX + 128];
+    FILE* f = fopen(mark, "rb");
+    size_t read = 0;
+
+    *list = '\0';
+
+    /* No mark: the save is plain. */
+    if (f == NULL) {
+        return 0;
+    }
+
+    read = fread(text, 1, sizeof text - 1, f);
+    fclose(f);
+    text[read] = '\0';
+
+    char format[32];
+    const char* mods = strstr(text, "\"mods\":");
+
+    snprintf(format, sizeof format, "\"format\": %d,", MARK_FORMAT);
+
+    /* A mark of another format, or one with no list, says nothing this build trusts. */
+    if (strstr(text, format) == NULL || mods == NULL) {
+        return 0;
+    }
+
+    add_mods(list, size, mods);
+
+    return *list != '\0';
+}
+
+int openrac_game_save_modded(int slot) {
+    const openrac_game_play* play = openrac_game_play_host;
+    const char* cards = openrac_game_card_dir != NULL ? openrac_game_card_dir : "memcard";
+    char file[64];
+    char save[1024];
+    char mark[1100];
+    char list[MARK_LIST_MAX];
+
+    /* Without the host's save names, or out of its slots, there is no save to look at. */
+    if (play == NULL || play->save_folder == NULL || play->save_file == NULL || slot < 0
+        || slot >= play->save_slots) {
+        return 0;
+    }
+
+    /* A path that does not fit its buffer is not looked at. */
+    if (snprintf(file, sizeof file, play->save_file, slot) >= (int)sizeof file
+        || snprintf(save, sizeof save, "%s/%s/%s", cards, play->save_folder, file)
+               >= (int)sizeof save) {
+        return 0;
+    }
+
+    mark_path(save, mark, sizeof mark);
+
+    /* The mark is read first, as most slots have none; a blank slot shows nothing whatever. */
+    return *mark != '\0' && read_mark(mark, list, sizeof list) && is_a_players_save(save);
+}
+
+/* The draws of a card page between two looks for its marks: about a second. */
+#define DRAWS_BETWEEN_LOOKS 60
+
+void openrac_game_save_marks_follow(int* marks, int slots, int* draws_left) {
+    /* Between looks the slots keep what the last look found. */
+    if ((*draws_left)-- > 0) {
+        return;
+    }
+
+    *draws_left = DRAWS_BETWEEN_LOOKS;
+
+    /* Each slot asks the card whether its save has mods in it. */
+    for (int s = 0; s < slots; ++s) {
+        marks[s] = openrac_game_save_modded(s);
+    }
+}
+
+/* The game in progress now comes from a save `seconds` played with the mods of `list`: they
+ * carry into the saves it writes from now on. */
+static void carry_mods(const char* list, int32_t seconds) {
+    snprintf(carried_mods, sizeof carried_mods, "%s", list);
+    carried_seconds = seconds;
+}
+
+/* The save at `path` was read whole (Load Game), `seconds` played: its mark's mods carry on. */
+static void carry_from_save(const char* path, int32_t seconds) {
+    char mark[1100];
+    char list[MARK_LIST_MAX] = "";
+
+    mark_path(path, mark, sizeof mark);
+
+    /* A save path too long for its mark has none to carry. */
+    if (*mark != '\0') {
+        read_mark(mark, list, sizeof list);
+    }
+
+    carry_mods(list, seconds);
+}
+
 /* Writes or removes the mark beside the save at `path`, which the game has written. An empty
  * slot never keeps one: the game writes all five files when it makes its folder on a fresh card,
  * and only the ones the player saved into are marked. */
 static void mark_save(const char* path) {
     const char* mods = openrac_game_loaded_mods != NULL ? openrac_game_loaded_mods : "[]";
     char mark[1100];
+    char list[MARK_LIST_MAX] = "";
+    int32_t seconds = 0;
 
     mark_path(path, mark, sizeof mark);
 
@@ -684,9 +840,23 @@ static void mark_save(const char* path) {
         return;
     }
 
-    /* Played without mods, or a blank slot: the mark goes. */
-    if (strcmp(mods, "[]") == 0 || !is_a_players_save(path)) {
-        /* Played without mods, or a slot with no game in it: the save is plain. */
+    /* A slot with no game in it: the save is plain. */
+    if (!players_save(path, NULL, &seconds)) {
+        remove(mark);
+        return;
+    }
+
+    add_mods(list, sizeof list, mods);
+
+    /* The game that came from a modded save goes on with its mods; a newer game does not. */
+    if (carried_seconds >= 0 && seconds >= carried_seconds) {
+        add_mods(list, sizeof list, carried_mods);
+    }
+
+    carry_mods(list, seconds);
+
+    /* Nothing modded this game: the save is plain. */
+    if (*list == '\0') {
         remove(mark);
         return;
     }
@@ -712,7 +882,7 @@ static void mark_save(const char* path) {
         return;
     }
 
-    fprintf(f, "{\"format\": 1, \"saved\": \"%s\", \"mods\": %s}\n", when, mods);
+    fprintf(f, "{\"format\": %d, \"saved\": \"%s\", \"mods\": [%s]}\n", MARK_FORMAT, when, list);
     fclose(f);
 }
 
@@ -1348,6 +1518,11 @@ int openrac_lib_sceMcClose(int fd) {
             && (file_written[fd] || file_read[fd] >= size)) {
             openrac_game_save_in_use = slot;
             openrac_game_save_in_use_seconds = seconds;
+
+            /* Read whole: its mark's mods carry into the game to come. */
+            if (!file_written[fd]) {
+                carry_from_save(file_paths[fd], seconds);
+            }
 
             /* Read whole: the mods' data beside it is the game's to come. */
             if (!file_written[fd] && openrac_game_save_read != NULL) {

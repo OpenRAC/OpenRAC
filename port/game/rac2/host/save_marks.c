@@ -2,11 +2,12 @@
  * Copyright (c) 2026 the OpenRAC contributors
  *
  * The memory card page's "MODS" badges, as Ratchet & Clank's (rac1/host/save_marks.c): a slot whose
- * save was written while mods were loaded says so, so a player telling two saves apart does not have
- * to open the launcher.
+ * save has mods in it says so, so a player telling two saves apart does not have to open the
+ * launcher.
  *
  * The mark is a small file beside the save, `save<N>.bin.mods`, which the port's libmc writes and
- * removes as the game saves (port/game/common/lib/mc.c). The save file itself is never changed.
+ * removes as the game saves, and which openrac_game_save_modded reads (port/game/common/lib/mc.c).
+ * The save file itself is never changed.
  *
  * save_slot_list_draw (func_002DDA10, matched C in src/game/002D5E98-g8.c) draws the four slots of
  * the Load and Save pages, at the title and in a level's pause menu, and is wrapped here
@@ -79,61 +80,13 @@ void func_0027F640(
 #define BADGE_PAST_MENU 10 /* its right edge, past the widget's: in the slot panel's corner */
 #define BADGE_RISE 9       /* up from the first line's top, into the panel's top edge */
 #define BADGE_COLOUR 0x60E0C890ull /* the panels' light blue, see-through (A, B, G, R) */
-#define FRAMES_BETWEEN_LOOKS 60 /* the page is drawn every frame, a save written far less often */
 
 /* The badge's text, copied into guest memory once for the game's printer. */
 static const char kBadge[] = "MODS";
 
 static gaddr badge_text;       /* The badge's text in guest memory, made on first use. */
-static int marks_known[SLOTS]; /* 1 for each slot whose save has a mark beside it. */
+static int marks_known[SLOTS]; /* 1 for each slot whose save has mods in it. */
 static int marks_until_look;   /* Draws left until the next look for marks. */
-
-/* Returns 1 when the file at `path` can be opened for reading. */
-static int file_is_there(const char* path) {
-    FILE* f = fopen(path, "rb");
-
-    /* No such file, or one that cannot be read: no mark. */
-    if (f == NULL) {
-        return 0;
-    }
-
-    fclose(f);
-
-    return 1;
-}
-
-/* Which slots have a mark beside their save, looked for once every FRAMES_BETWEEN_LOOKS draws. */
-static void look_for_marks(void) {
-    /* The marks are looked for once a second, not every frame. */
-    if (marks_until_look-- > 0) {
-        return;
-    }
-
-    marks_until_look = FRAMES_BETWEEN_LOOKS;
-    const openrac_game_play* play = openrac_game_play_host;
-    const char* cards = openrac_game_card_dir != NULL ? openrac_game_card_dir : "memcard";
-
-    /* Each slot's mark is looked for again; a slot with no save file name has none. */
-    for (int s = 0; s < SLOTS; ++s) {
-        marks_known[s] = 0;
-
-        /* Without the play's save names there is no file to look beside. */
-        if (play == NULL || play->save_folder == NULL || play->save_file == NULL) {
-            continue;
-        }
-
-        char file[64];
-        char mark[1100];
-
-        snprintf(file, sizeof file, play->save_file, s);
-
-        /* A path that did not fit is not looked for. */
-        if (snprintf(mark, sizeof mark, "%s/%s/%s.mods", cards, play->save_folder, file)
-            < (int)sizeof mark) {
-            marks_known[s] = file_is_there(mark);
-        }
-    }
-}
 
 /* Whether the game drew the slots' summaries this frame, as save_slot_list_draw decides. */
 static int slots_shown(void) {
@@ -218,7 +171,7 @@ int func_002DDA10(gaddr menu) {
         return drawn;
     }
 
-    look_for_marks();
+    openrac_game_save_marks_follow(marks_known, SLOTS, &marks_until_look);
 
     /* The badge's text goes into guest memory once. */
     if (badge_text == 0) {

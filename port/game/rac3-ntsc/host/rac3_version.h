@@ -17,6 +17,8 @@
 #define RAC3_MADDR(a) RAC3_MADDR_##a
 /* The boot executable SYSTEM.CNF starts, which leaving multiplayer starts again. */
 #define RAC3_BOOT_FILE "SCUS_973.53"
+/* The game's folder on the memory card (measured: the folder the game makes on a fresh card). */
+#define RAC3_SAVE_FOLDER "BASCUS-97353RATCHET"
 
 /* Frontbin's program-record entry; the boot front-end function is at 0x00381280 (measured). */
 #define RAC3_FRONTBIN_ENTRY 0x0037D200u

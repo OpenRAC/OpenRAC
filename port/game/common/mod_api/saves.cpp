@@ -19,12 +19,14 @@ int api_save_data_set(openrac_mod* mod, const void* bytes, std::uint32_t size) {
     // Size 0 drops what the mod kept.
     if (size == 0) {
         g_save_data.erase(mod->id);
+        set_save_mods();
         return OPENRAC_HOOK_OK;
     }
 
     const auto* b = static_cast<const std::uint8_t*>(bytes);
 
     g_save_data[mod->id].assign(b, b + size);
+    set_save_mods();
 
     return OPENRAC_HOOK_OK;
 }

@@ -559,8 +559,8 @@ static openrac_game_play play = {
 void rac3_install_play_host(void);
 
 void rac3_install_play_host(void) {
-    /* SCES_524.56 -> BESCES-52456RATCHET (the folder the card trace shows the game make). */
-    snprintf(save_folder, sizeof save_folder, "%s", "BESCES-52456RATCHET");
+    /* The disc's own folder: BESCES-52456RATCHET on PAL, BASCUS-97353RATCHET on NTSC-U. */
+    snprintf(save_folder, sizeof save_folder, "%s", RAC3_SAVE_FOLDER);
     snprintf(world_family, sizeof world_family, "%s", "rac3-pal-1");
     openrac_game_play_host = &play;
 }

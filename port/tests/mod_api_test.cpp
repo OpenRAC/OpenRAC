@@ -10,11 +10,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "check.h"
 #include "mod_api/internal.h"
+#include "openrac/game_host.h"
 
 // The game's play interface, which the program's main defines; mod_api/visuals.cpp reads it.
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): a frozen C symbol (openrac/game_host.h)
@@ -637,6 +639,50 @@ void test_moby_model_at_takes_an_override_off() {
     g_play = nullptr;
 }
 
+// ---- the saves' mod list ----
+
+// Adds a loaded mod `id` of party kind `party` to g_loaded, built into the port when `built_in`.
+void add_loaded(const char* id, int party, bool built_in) {
+    auto mod = std::make_unique<openrac_mod>();
+
+    mod->id = id;
+    mod->version = "1.0.0";
+    mod->built_in = built_in;
+    mod->manifest.party = party;
+    g_loaded.push_back(std::move(mod));
+}
+
+// The list names only mods that change the game or keep data: no built-in, input or cosmetic.
+void test_save_mods_name_only_mods_that_change_the_game() {
+    g_loaded.clear();
+    g_save_data.clear();
+    add_loaded("keyboard-mouse", OPENRAC_PARTY_MOD_GAMEPLAY, true);
+    add_loaded("lock-strafe", OPENRAC_PARTY_MOD_INPUT, false);
+    add_loaded("skins", OPENRAC_PARTY_MOD_COSMETIC, false);
+    set_save_mods();
+    CHECK(std::string(openrac_game_loaded_mods) == "[]");
+
+    add_loaded("randomizer", OPENRAC_PARTY_MOD_GAMEPLAY, false);
+    add_loaded("hardcore", OPENRAC_PARTY_MOD_SOLO, false);
+    set_save_mods();
+    CHECK(
+        std::string(openrac_game_loaded_mods)
+        == "[{\"id\": \"randomizer\", \"version\": \"1.0.0\"}, "
+           "{\"id\": \"hardcore\", \"version\": \"1.0.0\"}]"
+    );
+
+    // A cosmetic mod's data goes with the save, so it counts while it keeps some.
+    const std::uint8_t byte = 1;
+    openrac_mod* skins = g_loaded[2].get();
+
+    CHECK(api_save_data_set(skins, &byte, 1) == OPENRAC_HOOK_OK);
+    CHECK(std::string(openrac_game_loaded_mods).find("\"skins\"") != std::string::npos);
+    CHECK(api_save_data_set(skins, nullptr, 0) == OPENRAC_HOOK_OK);
+    CHECK(std::string(openrac_game_loaded_mods).find("\"skins\"") == std::string::npos);
+    g_loaded.clear();
+    set_save_mods();
+}
+
 }  // namespace
 
 // Runs the tests in order; returns 1 when a check failed.
@@ -663,6 +709,7 @@ int main() {
     test_moby_model_at_hides_the_native_model();
     test_moby_model_at_owners_and_stale_overrides();
     test_moby_model_at_takes_an_override_off();
+    test_save_mods_name_only_mods_that_change_the_game();
 
     return openrac::test::result();
 }

@@ -27,6 +27,7 @@
 #include "openrac/guest.h"
 #include "openrac/ui.h"
 #include "rac3_version.h"
+#include "save_marks.h"
 #include "textures.h"
 #include "ui2d.h"
 #include "ui_adapter.h"
@@ -211,6 +212,10 @@ int func_L01_00478B10(int a0) {
     const int result = func_L01_00478B10__game(a0);
 
     openrac_ui_place_end();
+
+    /* The card page's badges go over the screens drawn above, outside the HUD's placement. */
+    rac3_save_marks_draw_level();
+
     return result;
 }
 

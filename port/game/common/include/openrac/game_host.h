@@ -125,13 +125,23 @@ const char* openrac_game_destination_dir(int index);
 /* The first memory card's folder (the second is beside it, <folder>.slot2). */
 extern const char* openrac_game_card_dir;
 
-/* The mods loaded for this run, as a JSON array for the save mark:
- * [{"id":"lock-strafe","version":"1.0.0"}]. "[]" when none loaded and in purist mode (--no-mods).
- * The mod loader sets it once, before the game runs (game/common/mods.cpp); never null after that,
- * and it does not change while the game runs. lib/mc.c writes it beside each save the game
- * writes, so the launcher and the game's own memory card page can say a save was played with mods
- * (launcher/core/src/saves.rs). */
+/* The loaded mods that make a save modded, as a JSON array for the save mark:
+ * [{"id":"randomizer","version":"1.0.0"}]. Only mods that can change the game or keep data with
+ * it count: no built-in, no input or cosmetic mod. "[]" for none and in purist mode (--no-mods).
+ * The mod loader sets it (game/common/mods.cpp) and rebuilds it when the mods' save data changes,
+ * on the game's thread; never null after that. lib/mc.c writes it beside each save the game writes
+ * (launcher/core/src/saves.rs reads it). */
 extern const char* openrac_game_loaded_mods;
+
+/* Returns 1 when memory card slot `slot` holds a player's save that has mods in it: its mark names
+ * a mod that changed the game in progress, then or in a save it was continued from (lib/mc.c).
+ * 0 for a plain save, an empty slot and a slot out of range. Reads files: call it seldom. */
+int openrac_game_save_modded(int slot);
+
+/* Fills `marks[0..slots)` with openrac_game_save_modded's answers when `*draws_left` has run out,
+ * then sets it to wait about a second of draws again: a card page is drawn every frame and a save
+ * written far less often. A caller sets `*draws_left` to 0 to look again at its next draw. */
+void openrac_game_save_marks_follow(int* marks, int slots, int* draws_left);
 
 /* The memory card slot of the save the game last read whole (Load Game) or wrote (a save), and that
  * save's seconds played; -1 for none since the start. lib/mc.c keeps them; a game's

@@ -1173,27 +1173,34 @@ and the page runs and follows the `probe-bake` action that bakes the probes
 from the player's own levels. Purist mode does not turn it off: it is not a
 mod. The Rust side is `core/src/enhanced.rs`.
 
-**A save says what it was played with.** While any mod is loaded, the port
-writes a small file beside each save the game writes,
-`<card>/<save folder>/save<N>.bin.mods`:
+**A save says when mods are in it.** The port writes a small file beside a
+save when a mod changed its game, `<card>/<save folder>/save<N>.bin.mods`:
 
 ```json
-{"format": 1, "saved": "2026-10-29T14:02:11", "mods": [{"id": "lock-strafe", "version": "1.0.0"}]}
+{"format": 2, "saved": "2026-10-29T14:02:11", "mods": [{"id": "randomizer", "version": "1.0.0"}]}
 ```
 
-Saving over the slot without mods removes it, so the mark is always what the
-save was last written with. The save file itself is never touched: its header
-has no room, every section carries a CRC, and a real memory card must still
-take the file ([port/assets/disc/save_game.h](../../port/assets/disc/save_game.h)).
-The game never sees the mark: `sceMcGetDir` leaves it out of a listing. The
-mark is written by [lib/mc.c](../../port/game/common/lib/mc.c) from
-`openrac_game_loaded_mods`, which the mod loader sets once at start
-([mods.cpp](../../port/game/common/mods.cpp)). The launcher's Saves block
-shows a **Mods** badge with the names on hover (`core/src/saves.rs`), and
-Ratchet & Clank (PAL) shows the same badge on the game's own memory card page
-([rac1/host/save_marks.c](../../port/game/rac1/host/save_marks.c), the
-`Pause_DrawSaveSlots` wrap); the NTSC-U disc shows it in the launcher only,
-until that page's draw is carried over.
+A mod counts when it can change the game (its manifest's `multiplayer` is
+`gameplay`, the default, or `solo`) or when it keeps data with the save
+(`save_data_set`). The port's built-ins and `input` or `cosmetic` mods do not
+count. A game loaded from a marked save stays marked when saved again, also
+with mods off. A save with fewer seconds played than that one is a new game and
+is not marked. A save with nothing from mods has no mark. Older marks
+(`"format": 1`) are ignored: they also named built-ins.
+
+The save file itself is never touched: its header has no room, every section
+carries a CRC, and a real memory card must still take the file
+([port/assets/disc/save_game.h](../../port/assets/disc/save_game.h)). The game
+never sees the mark: `sceMcGetDir` leaves it out of a listing.
+[lib/mc.c](../../port/game/common/lib/mc.c) writes and reads it
+(`openrac_game_save_modded`); the list of mods comes from
+[mods.cpp](../../port/game/common/mods.cpp). The launcher's Saves block shows a
+**Mods** badge with the names on hover (`core/src/saves.rs`). Ratchet & Clank
+(every disc), Going Commando and Up Your Arsenal show the same badge on the
+game's own memory card page ([rac1/host/save_marks.c](../../port/game/rac1/host/save_marks.c),
+[rac2/host/save_marks.c](../../port/game/rac2/host/save_marks.c),
+[rac3-pal/host/save_marks.c](../../port/game/rac3-pal/host/save_marks.c)).
+Up Your Arsenal puts it in the top right corner of the slot's planet picture.
 
 ### A mod's page
 

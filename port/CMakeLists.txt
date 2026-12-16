@@ -699,6 +699,9 @@ openrac_add_c_test(mc_filter SOURCES tests/mc_filter_test.c game/common/lib/mc.c
 # The card kept before the game writes a player's game blank or deletes it.
 openrac_add_c_test(mc_backup SOURCES tests/mc_backup_test.c game/common/lib/mc.c
                    INCLUDES game/common/include runtime/include)
+# The save mark: only a game a mod changed is marked, and a continued game stays marked.
+openrac_add_c_test(mc_mark SOURCES tests/mc_mark_test.c game/common/lib/mc.c
+                   INCLUDES game/common/include runtime/include)
 
 if(OPENRAC_PORT_WINDOW)
   include(Window)

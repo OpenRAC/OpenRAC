@@ -428,6 +428,9 @@ extern bool g_party_replay;
 extern std::vector<SettingsCallback> g_settings_callbacks;
 extern std::vector<SaveDataCallback> g_save_data_callbacks;
 extern std::map<std::string, std::vector<std::uint8_t>, std::less<>> g_save_data;
+// Rebuilds the list of mods lib/mc.c writes beside each save (openrac_game_loaded_mods): the
+// loaded mods that can change the game or keep data with it. Game thread.
+void set_save_mods();
 // What the game gives the mods to play with (openrac_game_play); null before the game sets it.
 extern const openrac_game_play* g_play;
 

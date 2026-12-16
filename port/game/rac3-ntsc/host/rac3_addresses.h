@@ -190,6 +190,10 @@
 #define RAC3_ADDR_0x001DA6D0u 0x001DA750u
 /* D_001DA6F0 (names.tsv) */
 #define RAC3_ADDR_0x001DA6F0u 0x001DA770u
+/* D_001DA938 (names.tsv) */
+#define RAC3_ADDR_0x001DA938u 0x001DA9B8u
+/* D_001DAA08 (names.tsv) */
+#define RAC3_ADDR_0x001DAA08u 0x001DAA88u
 /* D_00222420 (names.tsv) */
 #define RAC3_ADDR_0x00222420u 0x002224A0u
 /* D_00225700 (names.tsv) */
@@ -386,6 +390,10 @@
 #define RAC3_LADDR_1_0x001E1298u 0x001E1318u
 /* between the same code's 0x001E11E8 and 0x001E13E0, both moved by +0x80 (NTSC-U 0x001E1268, 0x001E1460) */
 #define RAC3_LADDR_1_0x001E12C0u 0x001E1340u
+/* the same instruction of the same code: func_L01_003B4840 (NTSC-U func_L01_003B3040) +0x264, 44 of 44 places agree */
+#define RAC3_LADDR_1_0x001E15E0u 0x001E1660u
+/* between the same code's 0x001E2420 and 0x001E2449, both moved by +0x80 (NTSC-U 0x001E24A0, 0x001E24C9) */
+#define RAC3_LADDR_1_0x001E2448u 0x001E24C8u
 /* the same instruction of the same code: func_L01_00305D30 (NTSC-U func_L01_00305AD0) +0x68, 18 of 18 places agree */
 #define RAC3_LADDR_1_0x001E2880u 0x001E2900u
 /* the same instruction of the same code: func_L01_003649E8 (NTSC-U func_L01_00363C60) +0x74, 13 of 13 places agree */

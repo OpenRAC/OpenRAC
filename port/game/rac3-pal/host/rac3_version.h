@@ -26,6 +26,9 @@
 #define RAC3_MADDR(a) (a)
 /* The boot executable SYSTEM.CNF starts, which leaving multiplayer starts again. */
 #define RAC3_BOOT_FILE "SCES_524.56"
+/* The game's folder on the memory card: "B", the region's letter, the serial and "RATCHET"
+ * (measured: the folder the game makes on a fresh card). */
+#define RAC3_SAVE_FOLDER "BESCES-52456RATCHET"
 
 /* Frontbin's program-record entry, independent of the boot program's function map (measured). */
 #define RAC3_FRONTBIN_ENTRY 0x00381250u
