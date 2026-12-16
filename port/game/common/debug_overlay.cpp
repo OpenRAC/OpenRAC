@@ -1405,7 +1405,9 @@ bool menu_pad_event(const SDL_Event& e) {
     if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN
         || (e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION && std::abs(e.gaxis.value) > 16000)) {
         m.pad = true;
-    } else if (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+    } else if (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN
+               || (e.type == SDL_EVENT_MOUSE_WHEEL && e.wheel.which != SDL_TOUCH_MOUSEID)) {
+        // A key, a click or a real wheel's turn (photo mode zooms with it): the keyboard's.
         m.pad = false;
     }
 

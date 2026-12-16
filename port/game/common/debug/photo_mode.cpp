@@ -256,21 +256,14 @@ constexpr std::array<const char*, 16> names_of(const Table& table) {
 // The settings, in Setting's order.
 const std::array<Spec, kSettingCount> kSpecs = {{
     choice(
-        {0, "Mode", "Orbit turns round Ratchet; Free fly goes anywhere near him (F)"},
+        {0, "Mode", "Orbit turns round Ratchet; Free fly goes anywhere near him"},
         {"Orbit", "Free fly"},
         2
     ),
+    slider({0, "Field of view", "How wide the lens sees"}, {kMinFov, kMaxFov, kFovStep}, 0, "°"),
+    slider({0, "Roll", "Tilts the picture"}, {-45, 45, 1}, 0, "°"),
     slider(
-        {0, "Field of view", "How wide the lens sees. The wheel changes it too"},
-        {kMinFov, kMaxFov, kFovStep},
-        0,
-        "°"
-    ),
-    slider({0, "Roll", "Tilts the picture. Z and C turn it too"}, {-45, 45, 1}, 0, "°"),
-    slider(
-        {0,
-         "Speed",
-         "How fast the camera flies, in game units a second. Shift: faster, Ctrl: slower"},
+        {0, "Speed", "How fast the camera flies, in game units a second"},
         {kSlowest, kFastest, 1},
         kStartSpeed,
         " units/s"
@@ -290,10 +283,7 @@ const std::array<Spec, kSettingCount> kSpecs = {{
     ),
     action(0, "Reset camera", "Puts the camera back where the game's was"),
     choice(
-        {1,
-         "Focus blur",
-         "Blurs what is out of focus; Depth blurs by distance, as a real lens. Click or tap to "
-         "focus"},
+        {1, "Focus blur", "Blurs what is out of focus; Depth blurs by distance, as a real lens"},
         {"Off", "Tilt-shift", "Round", "Depth"},
         4
     ),
@@ -336,20 +326,15 @@ const std::array<Spec, kSettingCount> kSpecs = {{
     choice(
         {4,
          "Time",
-         "Live lets the game run (for filming); Still holds the moment; Slow runs it slowly (T)"},
+         "Live lets the game run (for filming); Still holds the moment; Slow runs it slowly"},
         {"Live", "Still", "Slow 1/4", "Slow 1/8", "Slow 1/16"},
         5,
         1
     ),
-    action(4, "Next tick", "Runs the game one tick on, gliding there (N)"),
+    action(4, "Next tick", "Runs the game one tick on, gliding there"),
     action(2, "Reset look", "Puts the lens, look and light back as the game draws them"),
-    slots(
-        0,
-        "Views",
-        "A full box glides back to its view, an empty one saves this one there (keys 1 to 4)",
-        4
-    ),
-    action(0, "Save view", "Saves the camera in the picked box (Shift+1 to 4; right click a box)"),
+    slots(0, "Views", "A full box glides back to its view, an empty one saves this one there", 4),
+    action(0, "Save view", "Saves the camera in the picked box"),
     slots(2, "My looks", "A full box puts its look back, an empty one saves this look there", 3),
     action(2, "Save look", "Saves the look and light in the picked box, for every game"),
     choice(
@@ -1482,14 +1467,38 @@ void draw_flash(const Shown& shown) {
     );
 }
 
-// The key or button that does something, as the device in hand names it.
-std::string key_for(const char* key, SDL_GamepadButton button) {
-    // A touch screen has no keys to name: the chips are tapped.
-    if (drawer_possible() && !s.menu_motion.pad) {
-        return "";
+// The device the player used last, whose keys photo mode names.
+enum class Hand {
+    Keys,   // the keyboard and mouse
+    Pad,    // a controller
+    Touch,  // a touch screen, with no keys
+};
+
+// Returns the device the player used last: a controller's press, else a touch screen where there
+// is one, else the keyboard and mouse.
+Hand hand() {
+    // A controller used last names its buttons, on a touch screen too.
+    if (s.menu_motion.pad) {
+        return Hand::Pad;
     }
 
-    return s.menu_motion.pad ? pad_name(pad_type(), button) : key;
+    return drawer_possible() ? Hand::Touch : Hand::Keys;
+}
+
+// The key or button that does something, as the device in hand names it.
+std::string key_for(const char* key, SDL_GamepadButton button) {
+    // Each device its own names.
+    switch (hand()) {
+        case Hand::Pad:
+            return pad_name(pad_type(), button);
+        case Hand::Keys:
+            return key;
+        // A touch screen has no keys to name: the chips are tapped.
+        case Hand::Touch:
+            return "";
+    }
+
+    return "";
 }
 
 // Returns how wide `text` is drawn in `font` at its own size, in pixels.
@@ -2325,6 +2334,47 @@ void draw_list(ImDrawList* list, const Panel& p, float top, float bottom) {
 // The id of the tip that tells the camera is at its limit (after every setting's).
 constexpr int kLimitTip = kSettingCount;
 
+// Returns the keys that change setting `setting` from outside the panel, on the device in hand
+// (photo_mode_event and the camera's keys); empty where that device has none.
+std::string tip_keys(int setting) {
+    const Hand now = hand();
+
+    // A controller: only the next tick has a button of its own.
+    if (now == Hand::Pad) {
+        return setting == kNextTick ? pad_name(pad_type(), SDL_GAMEPAD_BUTTON_RIGHT_STICK) : "";
+    }
+
+    // A touch screen: the rows are tapped, nothing else changes them.
+    if (now == Hand::Touch) {
+        return "";
+    }
+
+    // The keyboard and mouse: the settings photo_mode_event and the camera's keys change.
+    switch (setting) {
+        case kMode:
+            return "F";
+        case kFov:
+            return "the wheel";
+        case kRoll:
+            return "Z and C";
+        case kSpeed:
+            return "Shift: faster, Ctrl: slower";
+        case kBlur:
+            return "click the picture to focus";
+        case kTime:
+            return "T";
+        case kNextTick:
+            return "N";
+        case kView:
+            return "keys 1 to 4";
+        case kKeepView:
+            return "Shift+1 to 4, or right click a box";
+        // The rest are changed on the panel only.
+        default:
+            return "";
+    }
+}
+
 // The tip's words: the picked row's, or that the camera stopped at the limit.
 std::string tip_text(int tip) {
     // The limit's own line, with how far it lets the camera go.
@@ -2336,7 +2386,11 @@ std::string tip_text(int tip) {
         );
     }
 
-    return kSpecs[tip].tip;
+    const std::string keys = tip_keys(tip);
+
+    // The device's own way to do it, where it has one, after the words for every device.
+    return keys.empty() ? std::string(kSpecs[tip].tip)
+                        : std::format("{} ({})", kSpecs[tip].tip, keys);
 }
 
 // The tip at `y`: what the picked row does, or the limit's line while the camera is held there;

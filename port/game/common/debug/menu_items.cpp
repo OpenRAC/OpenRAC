@@ -1869,6 +1869,8 @@ void photo_mode_keys(std::uint8_t where) {
             {{name(SDL_GAMEPAD_BUTTON_SOUTH)}, "Take photo"},
             {{name(SDL_GAMEPAD_BUTTON_WEST)}, "Hide the panel"},
             {{name(SDL_GAMEPAD_BUTTON_NORTH)}, "Game HUD"},
+            {{r3}, "Press: next tick"},
+            {{name(SDL_GAMEPAD_BUTTON_BACK)}, "Your photos"},
             {{name(SDL_GAMEPAD_BUTTON_EAST)}, "Leave"},
             {{l3, r3}, "Both: photo mode on and off"},
         });

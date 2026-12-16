@@ -26,7 +26,8 @@ guide (sources at the end).
 9. **Saved slots are slots.** Views and looks are a row of small boxes: a full box goes back to
    what it holds, an empty one saves into it. No number to step through.
 10. **The keys shown are the device in hand.** Keyboard keys, controller buttons, or none on a
-    touch screen.
+    touch screen. This counts for the tips too. The last key, click, wheel, button or stick used
+    picks the device.
 
 ## The picture
 
