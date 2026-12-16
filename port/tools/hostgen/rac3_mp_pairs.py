@@ -180,6 +180,7 @@ def main(argv: list[str] | None = None) -> int:
     host = "".join(p.read_text() for p in sorted((PRIMARY / "host").glob("*.c")))
     names = {int(m.group(1), 16) for m in MP_NAME.finditer(text)}
     names |= {int(m.group(1), 16) for m in re.finditer(r"\bmp_func_([0-9A-F]{8})\b", host)}
+    names |= {int(m.group(1), 16) for m in MADDR.finditer(host) if int(m.group(1), 16) == 0x001959F8}
     names = sorted(a for a in names if 0x00100000 <= a < 0x01000000)
     pairer = Pairer(pal, us)
     functions = pairer.functions(names)
@@ -201,6 +202,13 @@ def main(argv: list[str] | None = None) -> int:
             if t == pa + psize and t not in data:
                 data[t] = (ua + usize, f"the end of the payload's record at PAL 0x{pa:08X} (NTSC-U 0x{ua:08X}, "
                                        f"0x{usize:X} bytes)")
+    # Inside a record of one size on both discs, an address is as far from the start on both.
+    code = program.records["pal"][1]  # core.text: its functions move by their code's size
+    for (pa, psize), (ua, usize) in zip(program.records["pal"], program.records["us"]):
+        for t in targets:
+            if psize == usize and pa != code[0] and pa < t < pa + psize and t not in data:
+                data[t] = (t - pa + ua, f"as far into the payload's record at PAL 0x{pa:08X} (NTSC-U 0x{ua:08X}), "
+                                        f"0x{psize:X} bytes on both")
     # Level 39's functions the executable's tables and host C name (the menus' program it loads):
     # the same instructions in both discs' level 39 programs, for those rac3-decomp's map does not
     # pair (release_carry_rac3.py takes the map's first).
@@ -208,6 +216,11 @@ def main(argv: list[str] | None = None) -> int:
     level_pairer = Pairer(lp.elf_segments(lp.level_file(source / "baserom/levels", 39)),
                           lp.elf_segments(lp.level_file(source / "baserom/us/levels", 39)))
     out_l39 = level_pairer.functions(l39)
+    # The thread resolving the servers' names: NTSC-U's resolves one server fewer (its update has
+    # no Australian one), so its instructions differ by that call.
+    if out_l39.get(0x0067A7E0, (None,))[0] is None:
+        out_l39[0x0067A7E0] = (0x00677D90, "the thread resolving the servers' names: the same but for one server's "
+                                           "call, started at one place of the same code (NTSC-U 0x0067884C)")
     out = {"about": "PAL's multiplayer executable's (I5BOOTN.ELF) functions and globals the port names, and "
                     "NTSC-U's, with the evidence: written by port/tools/hostgen/rac3_mp_pairs.py from both "
                     "discs; do not edit.",

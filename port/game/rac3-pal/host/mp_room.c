@@ -120,7 +120,7 @@ static int net_log(void) {
 }
 
 int rac3_room_active(void) {
-    return rac3_mp_wide_available() && rac3_mp_net_session() != 0 && rac3_mp_net_host() != 0
+    return rac3_mp_net_session() != 0 && rac3_mp_net_host() != 0
            && rac3_mp_net_client_of(rac3_mp_net_session()) >= 0;
 }
 

@@ -801,8 +801,20 @@
    "is": "func_0015D3A0",
    "why": "the same instructions, the only place they occur"
   },
+  "func_0015D6A8": {
+   "is": "func_0015D6A8",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_0015D708": {
+   "is": "func_0015D708",
+   "why": "the same instructions, the only place they occur"
+  },
   "func_0015DE18": {
    "is": "func_0015DE18",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_0015DE98": {
+   "is": "func_0015DE98",
    "why": "the same instructions, the only place they occur"
   },
   "func_0015DF38": {
@@ -813,8 +825,36 @@
    "is": "func_0015E188",
    "why": "the same instructions, the only place they occur"
   },
+  "func_0015E718": {
+   "is": "func_0015E718",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_0015E830": {
+   "is": "func_0015E830",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_0015E920": {
+   "is": "func_0015E920",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_0015EA18": {
+   "is": "func_0015EA18",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_0015EBB8": {
+   "is": "func_0015EBB8",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_0015ECC0": {
+   "is": "func_0015ECC0",
+   "why": "the same instructions, the only place they occur"
+  },
   "func_0015EFC0": {
    "is": "func_0015EFC0",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_0015F218": {
+   "is": "func_0015F218",
    "why": "the same instructions, the only place they occur"
   },
   "func_0015F478": {
@@ -1445,6 +1485,10 @@
    "is": "func_00195500",
    "why": "the same instructions, the only place they occur"
   },
+  "func_001959F8": {
+   "is": "func_00195AE8",
+   "why": "the same instructions, the only place they occur"
+  },
   "func_00195F90": {
    "is": "func_00196080",
    "why": "the same instructions, the only place they occur"
@@ -1595,9 +1639,49 @@
    "is": "0x001A3980",
    "why": "the same instruction of the same code: func 0x0027EDA8 (NTSC-U 0x0027EDE8) +0x94, 1 of 1 places agree"
   },
+  "0x001A58B4": {
+   "is": "0x001A5A34",
+   "why": "as far into the payload's record at PAL 0x0019D580 (NTSC-U 0x0019D700), 0x15D50 bytes on both"
+  },
+  "0x001A58D0": {
+   "is": "0x001A5A50",
+   "why": "as far into the payload's record at PAL 0x0019D580 (NTSC-U 0x0019D700), 0x15D50 bytes on both"
+  },
   "0x001A5CD0": {
    "is": "0x001A5E50",
-   "why": "the same instruction of the same code: func 0x001966E8 (NTSC-U 0x001967D8) +0x4, 4 of 4 places agree"
+   "why": "the same instruction of the same code: func 0x001959F8 (NTSC-U 0x00195AE8) +0x10, 5 of 5 places agree"
+  },
+  "0x001A5E18": {
+   "is": "0x001A5F98",
+   "why": "as far into the payload's record at PAL 0x0019D580 (NTSC-U 0x0019D700), 0x15D50 bytes on both"
+  },
+  "0x001A6310": {
+   "is": "0x001A6490",
+   "why": "as far into the payload's record at PAL 0x0019D580 (NTSC-U 0x0019D700), 0x15D50 bytes on both"
+  },
+  "0x001A6330": {
+   "is": "0x001A64B0",
+   "why": "as far into the payload's record at PAL 0x0019D580 (NTSC-U 0x0019D700), 0x15D50 bytes on both"
+  },
+  "0x001A635C": {
+   "is": "0x001A64DC",
+   "why": "as far into the payload's record at PAL 0x0019D580 (NTSC-U 0x0019D700), 0x15D50 bytes on both"
+  },
+  "0x001A637D": {
+   "is": "0x001A64FD",
+   "why": "as far into the payload's record at PAL 0x0019D580 (NTSC-U 0x0019D700), 0x15D50 bytes on both"
+  },
+  "0x001A6480": {
+   "is": "0x001A6600",
+   "why": "as far into the payload's record at PAL 0x0019D580 (NTSC-U 0x0019D700), 0x15D50 bytes on both"
+  },
+  "0x001A64A5": {
+   "is": "0x001A6625",
+   "why": "as far into the payload's record at PAL 0x0019D580 (NTSC-U 0x0019D700), 0x15D50 bytes on both"
+  },
+  "0x001A64AD": {
+   "is": "0x001A662D",
+   "why": "as far into the payload's record at PAL 0x0019D580 (NTSC-U 0x0019D700), 0x15D50 bytes on both"
   },
   "0x001EBE00": {
    "is": "0x001EBF80",
@@ -1606,6 +1690,10 @@
   "0x001FC6B0": {
    "is": "0x001FC830",
    "why": "the same instruction of the same code: func 0x00195010 (NTSC-U 0x00195100) +0x10, 1 of 1 places agree"
+  },
+  "0x001FD7E8": {
+   "is": "0x001FD968",
+   "why": "as far into the payload's record at PAL 0x001C2B00 (NTSC-U 0x001C2C80), 0x7DC20 bytes on both"
   },
   "0x00228580": {
    "is": "0x00228700",
@@ -1622,6 +1710,26 @@
   "0x00240310": {
    "is": "0x00240490",
    "why": "the same instruction of the same code: func 0x0027EEB8 (NTSC-U 0x0027EEF8) +0xFC, 21 of 21 places agree"
+  },
+  "0x00241128": {
+   "is": "0x002412A8",
+   "why": "the same instruction of the same code: func 0x001959F8 (NTSC-U 0x00195AE8) +0x388, 2 of 2 places agree"
+  },
+  "0x002412DC": {
+   "is": "0x0024145C",
+   "why": "as far into the payload's record at PAL 0x00240780 (NTSC-U 0x00240900), 0x1248 bytes on both"
+  },
+  "0x00241458": {
+   "is": "0x002415D8",
+   "why": "as far into the payload's record at PAL 0x00240780 (NTSC-U 0x00240900), 0x1248 bytes on both"
+  },
+  "0x00241470": {
+   "is": "0x002415F0",
+   "why": "as far into the payload's record at PAL 0x00240780 (NTSC-U 0x00240900), 0x1248 bytes on both"
+  },
+  "0x00241640": {
+   "is": "0x002417C0",
+   "why": "as far into the payload's record at PAL 0x00240780 (NTSC-U 0x00240900), 0x1248 bytes on both"
   },
   "0x00241A00": {
    "is": "0x00241B80",
@@ -1651,74 +1759,6 @@
    "is": "0x002A09C8",
    "why": "the end of the payload's record at PAL 0x0027B100 (NTSC-U 0x0027B200, 0x257C8 bytes)"
   },
-  "0x001959F8": {
-   "is": null,
-   "why": "no instruction of the same code forms it"
-  },
-  "0x001A58B4": {
-   "is": null,
-   "why": "no instruction of the same code forms it"
-  },
-  "0x001A58D0": {
-   "is": null,
-   "why": "no instruction of the same code forms it"
-  },
-  "0x001A5E18": {
-   "is": null,
-   "why": "no instruction of the same code forms it"
-  },
-  "0x001A6310": {
-   "is": null,
-   "why": "no instruction of the same code forms it"
-  },
-  "0x001A6330": {
-   "is": null,
-   "why": "no instruction of the same code forms it"
-  },
-  "0x001A635C": {
-   "is": null,
-   "why": "no instruction of the same code forms it"
-  },
-  "0x001A637D": {
-   "is": null,
-   "why": "no instruction of the same code forms it"
-  },
-  "0x001A6480": {
-   "is": null,
-   "why": "no instruction of the same code forms it"
-  },
-  "0x001A64A5": {
-   "is": null,
-   "why": "no instruction of the same code forms it"
-  },
-  "0x001A64AD": {
-   "is": null,
-   "why": "no instruction of the same code forms it"
-  },
-  "0x001FD7E8": {
-   "is": null,
-   "why": "no instruction of the same code forms it"
-  },
-  "0x00241128": {
-   "is": null,
-   "why": "no instruction of the same code forms it"
-  },
-  "0x002412DC": {
-   "is": null,
-   "why": "no instruction of the same code forms it"
-  },
-  "0x00241458": {
-   "is": null,
-   "why": "no instruction of the same code forms it"
-  },
-  "0x00241470": {
-   "is": null,
-   "why": "no instruction of the same code forms it"
-  },
-  "0x00241640": {
-   "is": null,
-   "why": "no instruction of the same code forms it"
-  },
   "0x00241CE8": {
    "is": null,
    "why": "no instruction of the same code forms it"
@@ -1732,6 +1772,10 @@
    "why": "no instruction of the same code forms it"
   },
   "0x00242824": {
+   "is": null,
+   "why": "no instruction of the same code forms it"
+  },
+  "0x00248130": {
    "is": null,
    "why": "no instruction of the same code forms it"
   }
@@ -1989,6 +2033,14 @@
    "is": "func_L39_00591820",
    "why": "the same instructions, the only place they occur"
   },
+  "func_L39_00595C18": {
+   "is": "func_L39_00594968",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_0059A660": {
+   "is": "func_L39_00599390",
+   "why": "the same instructions, the only place they occur"
+  },
   "func_L39_0059A970": {
    "is": "func_L39_00599618",
    "why": "the same instructions, the only place they occur"
@@ -2021,6 +2073,10 @@
    "is": "func_L39_0059D050",
    "why": "the same instructions, the only place they occur"
   },
+  "func_L39_005A12B8": {
+   "is": "func_L39_0059F650",
+   "why": "the same instructions, the only place they occur"
+  },
   "func_L39_005A4ED8": {
    "is": "func_L39_005A3268",
    "why": "the same instructions, the only place they occur"
@@ -2039,6 +2095,10 @@
   },
   "func_L39_005AA510": {
    "is": "func_L39_005A8630",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_005ABFE8": {
+   "is": "func_L39_005AA108",
    "why": "the same instructions, the only place they occur"
   },
   "func_L39_005ACFD0": {
@@ -2097,6 +2157,10 @@
    "is": "func_L39_005B56F8",
    "why": "the same instructions, the only place they occur"
   },
+  "func_L39_005BA0F8": {
+   "is": "func_L39_005B8140",
+   "why": "the same instructions, the only place they occur"
+  },
   "func_L39_005BC420": {
    "is": "func_L39_005BA468",
    "why": "the same instructions, the only place they occur"
@@ -2111,6 +2175,10 @@
   },
   "func_L39_005C2F50": {
    "is": "func_L39_005C0F08",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_005C2FA8": {
+   "is": "func_L39_005C0F60",
    "why": "the same instructions, the only place they occur"
   },
   "func_L39_005C32A0": {
@@ -2211,6 +2279,14 @@
   },
   "func_L39_005E0ED8": {
    "is": "func_L39_005DE930",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_005E9B28": {
+   "is": "func_L39_005E75B8",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_005EAE70": {
+   "is": "func_L39_005E8900",
    "why": "the same instructions, the only place they occur"
   },
   "func_L39_005ECB30": {
@@ -2378,8 +2454,8 @@
    "why": "the same instructions, the only place they occur"
   },
   "func_L39_0067A7E0": {
-   "is": null,
-   "why": "no place with the same instructions"
+   "is": "func_L39_00677D90",
+   "why": "the thread resolving the servers' names: the same but for one server's call, started at one place of the same code (NTSC-U 0x0067884C)"
   },
   "func_L39_0067ABC8": {
    "is": "func_L39_00678170",
@@ -2387,6 +2463,10 @@
   },
   "func_L39_0067BBE8": {
    "is": "func_L39_00679130",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_0067C110": {
+   "is": "func_L39_00679658",
    "why": "the same instructions, the only place they occur"
   },
   "func_L39_0067CEA0": {
@@ -2421,6 +2501,10 @@
    "is": "func_L39_00687358",
    "why": "the same instructions, the only place they occur"
   },
+  "func_L39_0068A4A8": {
+   "is": "func_L39_00687900",
+   "why": "the same instructions, the only place they occur"
+  },
   "func_L39_0068B2F8": {
    "is": "func_L39_00688750",
    "why": "the same instructions, the only place they occur"
@@ -2429,8 +2513,40 @@
    "is": "func_L39_00689630",
    "why": "the same instructions, the only place they occur"
   },
+  "func_L39_00699668": {
+   "is": null,
+   "why": "no place with the same instructions"
+  },
   "func_L39_00699838": {
    "is": "func_L39_00697028",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_006A80B8": {
+   "is": null,
+   "why": "no place with the same instructions"
+  },
+  "func_L39_006AB6D0": {
+   "is": "func_L39_006A8D80",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_006AE3D8": {
+   "is": "func_L39_006ABA88",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_006B6A80": {
+   "is": "func_L39_006B4118",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_006B6AA8": {
+   "is": "func_L39_006B4140",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_006B6C48": {
+   "is": "func_L39_006B42E0",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_006B7EB0": {
+   "is": "func_L39_006B54A8",
    "why": "the same instructions, the only place they occur"
   },
   "func_L39_006C30A0": {
@@ -2447,6 +2563,10 @@
   },
   "func_L39_006C4788": {
    "is": "func_L39_006C1C70",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_006CAA70": {
+   "is": "func_L39_006C7F80",
    "why": "the same instructions, the only place they occur"
   },
   "func_L39_006CD218": {

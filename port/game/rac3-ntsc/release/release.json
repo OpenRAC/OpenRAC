@@ -1532,6 +1532,10 @@
     "0x002412DC": {
       "is": "0x0024145C",
       "why": "the level whose program is loaded: read at $gp - 0x6CE4 in both cores (PAL 0x00199150, 0x002945BC, 0x00295534 with $gp 0x00247FC0; NTSC-U 0x00199290, 0x00295524 with $gp 0x00248140)"
+    },
+    "0x00248130": {
+      "is": "0x002482B0",
+      "why": "Metropolis' death height: read at $gp + 0x170 at one place of each disc's map 44 (PAL 0x005309A0 with $gp 0x00247FC0, NTSC-U 0x0052E120 with $gp 0x00248140)"
     }
   },
   "result_allow": {

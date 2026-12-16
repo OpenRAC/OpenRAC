@@ -280,6 +280,7 @@ func_L39_004B3C10	dnas	rac3MpDnasAbort	wrap	the DNAS library's abort (host/mp_ne
 func_L39_004B3D28	dnas	rac3MpDnasStatus	wrap	the DNAS library's status: passed (host/mp_net.c)
 func_L39_004B3D88	dnas	rac3MpDnasProxy	wrap	the DNAS library's proxy setting (host/mp_net.c)
 func_L39_00679130	dnas	rac3MpDnasSignature	wrap	the DNAS signature the lobby posts (host/mp_net.c)
+func_L39_00677D90	net	rac3MpResolver	wrap	the servers' names resolved, as a thread (host/mp_net.c)
 func_00198388	net	rac3MpNetModules	wrap	the network modules' load from the front end: the adaptor found, nothing loaded on an IOP (host/mp_net.c)
 func_00192550	sif	rac3MpSifMInitRpc	wrap	sceSifMInitRpc: no IOP to answer (host/mp_net.c)
 func_00192880	sif	rac3MpSifMBindRpc	wrap	sceSifMBindRpc: bound at once (host/mp_net.c)

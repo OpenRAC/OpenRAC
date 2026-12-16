@@ -88,7 +88,7 @@
 
 /* A screen object's widgets (pointers), its focused widget's index, a widget's mode (0 hidden, 2
  * disabled, 3 normal, 4 focused) and rectangle (centre x, centre y, width, height, shares of the
- * 512 x 448 picture). */
+ * picture). */
 #define SCREEN_WIDGETS 0x110u
 #define SCREEN_FOCUS 0x290u
 #define SCREEN_BYTES 0x8768u /* the largest screen object (L39_00686810: the city lobby's) */
@@ -171,7 +171,11 @@ enum {
 /* The picture the GUI works in, and the font's text colours (seen in game code: L39_00682308):
  * gold, grey for disabled, and the focused pulse's far colour, 0x25 frames a swing. */
 #define PICTURE_W 512.0f
+#ifdef RAC3_PAL
 #define PICTURE_H 448.0f
+#else
+#define PICTURE_H 416.0f /* NTSC-U's menus: every height 416/448 of PAL's */
+#endif
 #define COLOUR_NORMAL 0x8066CCFFu
 #define COLOUR_DISABLED 0x80808080u
 #define COLOUR_PULSE 0x66D6EEFAu
@@ -182,14 +186,14 @@ enum {
 /* The modal area: the middle of the picture, as the game's message boxes sit. */
 /* The results screen's rows: the first row's centre, the pitch, and the table's left edge and width
  * (its frame, 0.5 +- 0.41 of the picture's width). */
-#define RESULTS_TOP 230.0f
-#define RESULTS_PITCH 21.0f
+#define RESULTS_TOP (230.0f / 448.0f * PICTURE_H)
+#define RESULTS_PITCH (21.0f / 448.0f * PICTURE_H)
 #define RESULTS_X 46.0f
 #define RESULTS_W 420.0f
 #define MODAL_X 88.0f
-#define MODAL_Y 112.0f
+#define MODAL_Y (0.25f * PICTURE_H)
 #define MODAL_W 336.0f
-#define MODAL_H 224.0f
+#define MODAL_H (0.5f * PICTURE_H)
 /* FontPrint's flags word as the menus pass it, and the drop shadow's offset: one pixel, as the
  * staging room's column headings have it (two made small rows' text hard to read). */
 #define PRINT_FLAGS 0x80000000ull

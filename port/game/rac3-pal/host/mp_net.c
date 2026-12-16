@@ -94,7 +94,7 @@ typedef int net_socket;
 #define NET_BLOCK 0x001A5E50u
 #define DNAS_PROXY_FLAG 0x002468D0u
 #define DNAS_STATE 0x0024D1C0u
-#define PROFILES_SUBSTATE 0x00247C84u
+#define PROFILES_SUBSTATE 0x00247C64u
 #endif
 #define NET_LOBBY_HANDLE RAC3_MADDR(0x001A30DCu) /* the lobby connection's handle, 0 when none */
 #define NET_PROFILES RAC3_MADDR(0x001FC6B0u)     /* the online profiles (8 x 0x1F0) */
@@ -2917,6 +2917,16 @@ static void lobby_request(int cls, int type, const uint8_t* req, size_t size) {
                 return;
             }
 
+            /* Nor can a room of more players than this disc's tables hold (mp_wide.c). */
+            if (g->ad.max_players > 8 && !rac3_mp_wide_available()) {
+                rac3_mp_log(
+                    "[info] rac3: online: the room takes %d players, this disc 8\n",
+                    (int)g->ad.max_players
+                );
+                lobby_reply_join(M_GAME_NOT_FOUND, world);
+                return;
+            }
+
             lobby.join_waiting = 1;
             lobby.join_ms = host_ms();
             rac3_mp_wide_set_slots(g->ad.max_players);
@@ -5237,7 +5247,6 @@ int mp_func_L39_0067BBE8(int message) {
     return 0;
 }
 
-#ifdef RAC3_PAL /* NTSC-U's resolver (0x00677D90) is not paired yet (rac3_mp_pairs.py) */
 /* The thread resolving the servers' names: the OpenRAC server's, written as the original writes
  * the addresses it resolves (any non-empty string ends the DNAS screen's wait). */
 int mp_func_L39_0067A7E0(void) {
@@ -5245,7 +5254,6 @@ int mp_func_L39_0067A7E0(void) {
     GFN(int (*)(void), RAC3_MADDR(0x001260A0u))();
     return 0;
 }
-#endif
 
 /* ---- The network modules ---- */
 

@@ -67,11 +67,10 @@
  * wait on the host (the stall below needs it zero and two players or more). */
 #ifdef RAC3_PAL
 #define NET_BLOCK 0x001A5CD0u
-#define METROPOLIS_DEATH_HEIGHT 0x00248130u /* map 44's death height (a float) */
 #else
 #define NET_BLOCK 0x001A5E50u
-#define METROPOLIS_DEATH_HEIGHT 0u /* not yet found in NTSC-U's map 44 */
 #endif
+#define METROPOLIS_DEATH_HEIGHT RAC3_MADDR(0x00248130u) /* map 44's death height (a float) */
 #define NET_TIME (NET_BLOCK + 0x128u)
 #define NET_PLAYERS (NET_BLOCK + 0x12Cu)
 #define NET_NO_WAIT (NET_BLOCK + 0x170u) /* nonzero: the game never waits on the host */
@@ -355,8 +354,8 @@ static int fix_player_update(int map, int player, int (*game)(int)) {
             GREF(int16_t, p + PLAYER_NO_INPUT) = DEAD_NO_INPUT;
         }
 
-        /* Only on Metropolis, and only where its death height is known. */
-        if (MAP_IS_METROPOLIS(map) && METROPOLIS_DEATH_HEIGHT != 0) {
+        /* Only on Metropolis. */
+        if (MAP_IS_METROPOLIS(map)) {
             const float death = GREF(float, METROPOLIS_DEATH_HEIGHT);
             const float z = GREF(float, p + PLAYER_Z);
             const uint8_t in_base = GREF(uint8_t, p + PLAYER_IN_BASE);

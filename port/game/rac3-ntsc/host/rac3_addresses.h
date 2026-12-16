@@ -228,8 +228,8 @@
 #define RAC3_MADDR_0x00183BDCu 0x00183CCCu
 /* the function's pair: the executable's entry (its payload's records) */
 #define RAC3_MADDR_0x00192D18u 0x00192E08u
-/* not paired (rac3_mp_pairs.py) */
-#define RAC3_MADDR_0x001959F8u 0u
+/* the function's pair: the same instructions, the only place they occur */
+#define RAC3_MADDR_0x001959F8u 0x00195AE8u
 /* the function's pair: the same instructions, the only place they occur */
 #define RAC3_MADDR_0x001981D8u 0x00198318u
 /* the same instruction of the same code: func 0x001619B8 (NTSC-U 0x001619B8) +0x8, 4 of 4 places agree */
@@ -238,34 +238,34 @@
 #define RAC3_MADDR_0x001A30DCu 0x001A325Cu
 /* the same instruction of the same code: func 0x0027EDA8 (NTSC-U 0x0027EDE8) +0x94, 1 of 1 places agree */
 #define RAC3_MADDR_0x001A3800u 0x001A3980u
-/* not paired (rac3_mp_pairs.py) */
-#define RAC3_MADDR_0x001A58B4u 0u
+/* as far into the payload's record at PAL 0x0019D580 (NTSC-U 0x0019D700), 0x15D50 bytes on both */
+#define RAC3_MADDR_0x001A58B4u 0x001A5A34u
 /* release.json: the first of the profile's three sensitivity tables (mp_wide.c rac3_mp_wide_rowoff): the multiplayer executable's data there is 0x180 on, as its other globals around it (0x001A3800, 0x001A5CD0 are 0x180 on) */
 #define RAC3_MADDR_0x001A58D0u 0x001A5A50u
-/* the same instruction of the same code: func 0x001966E8 (NTSC-U 0x001967D8) +0x4, 4 of 4 places agree */
+/* the same instruction of the same code: func 0x001959F8 (NTSC-U 0x00195AE8) +0x10, 5 of 5 places agree */
 #define RAC3_MADDR_0x001A5CD0u 0x001A5E50u
-/* not paired (rac3_mp_pairs.py) */
-#define RAC3_MADDR_0x001A5E18u 0u
-/* not paired (rac3_mp_pairs.py) */
-#define RAC3_MADDR_0x001A6310u 0u
-/* not paired (rac3_mp_pairs.py) */
-#define RAC3_MADDR_0x001A6330u 0u
-/* not paired (rac3_mp_pairs.py) */
-#define RAC3_MADDR_0x001A635Cu 0u
-/* not paired (rac3_mp_pairs.py) */
-#define RAC3_MADDR_0x001A637Du 0u
-/* not paired (rac3_mp_pairs.py) */
-#define RAC3_MADDR_0x001A6480u 0u
-/* not paired (rac3_mp_pairs.py) */
-#define RAC3_MADDR_0x001A64A5u 0u
-/* not paired (rac3_mp_pairs.py) */
-#define RAC3_MADDR_0x001A64ADu 0u
+/* as far into the payload's record at PAL 0x0019D580 (NTSC-U 0x0019D700), 0x15D50 bytes on both */
+#define RAC3_MADDR_0x001A5E18u 0x001A5F98u
+/* as far into the payload's record at PAL 0x0019D580 (NTSC-U 0x0019D700), 0x15D50 bytes on both */
+#define RAC3_MADDR_0x001A6310u 0x001A6490u
+/* as far into the payload's record at PAL 0x0019D580 (NTSC-U 0x0019D700), 0x15D50 bytes on both */
+#define RAC3_MADDR_0x001A6330u 0x001A64B0u
+/* as far into the payload's record at PAL 0x0019D580 (NTSC-U 0x0019D700), 0x15D50 bytes on both */
+#define RAC3_MADDR_0x001A635Cu 0x001A64DCu
+/* as far into the payload's record at PAL 0x0019D580 (NTSC-U 0x0019D700), 0x15D50 bytes on both */
+#define RAC3_MADDR_0x001A637Du 0x001A64FDu
+/* as far into the payload's record at PAL 0x0019D580 (NTSC-U 0x0019D700), 0x15D50 bytes on both */
+#define RAC3_MADDR_0x001A6480u 0x001A6600u
+/* as far into the payload's record at PAL 0x0019D580 (NTSC-U 0x0019D700), 0x15D50 bytes on both */
+#define RAC3_MADDR_0x001A64A5u 0x001A6625u
+/* as far into the payload's record at PAL 0x0019D580 (NTSC-U 0x0019D700), 0x15D50 bytes on both */
+#define RAC3_MADDR_0x001A64ADu 0x001A662Du
 /* the same instruction of the same code: func 0x00192D18 (NTSC-U 0x00192E08) +0x1B0, 2 of 2 places agree */
 #define RAC3_MADDR_0x001EBE00u 0x001EBF80u
 /* the same instruction of the same code: func 0x00195010 (NTSC-U 0x00195100) +0x10, 1 of 1 places agree */
 #define RAC3_MADDR_0x001FC6B0u 0x001FC830u
-/* not paired (rac3_mp_pairs.py) */
-#define RAC3_MADDR_0x001FD7E8u 0u
+/* as far into the payload's record at PAL 0x001C2B00 (NTSC-U 0x001C2C80), 0x7DC20 bytes on both */
+#define RAC3_MADDR_0x001FD7E8u 0x001FD968u
 /* the same instruction of the same code: func 0x00299218 (NTSC-U 0x002991F8) +0xC, 1 of 1 places agree */
 #define RAC3_MADDR_0x00228580u 0x00228700u
 /* the same instruction of the same code: func 0x001998C0 (NTSC-U 0x00199A00) +0x18, 1 of 1 places agree */
@@ -276,16 +276,16 @@
 #define RAC3_MADDR_0x00240294u 0u
 /* the same instruction of the same code: func 0x0027EEB8 (NTSC-U 0x0027EEF8) +0xFC, 21 of 21 places agree */
 #define RAC3_MADDR_0x00240310u 0x00240490u
-/* not paired (rac3_mp_pairs.py) */
-#define RAC3_MADDR_0x00241128u 0u
+/* the same instruction of the same code: func 0x001959F8 (NTSC-U 0x00195AE8) +0x388, 2 of 2 places agree */
+#define RAC3_MADDR_0x00241128u 0x002412A8u
 /* release.json: the level whose program is loaded: read at $gp - 0x6CE4 in both cores (PAL 0x00199150, 0x002945BC, 0x00295534 with $gp 0x00247FC0; NTSC-U 0x00199290, 0x00295524 with $gp 0x00248140) */
 #define RAC3_MADDR_0x002412DCu 0x0024145Cu
 /* release.json: the two font headers: the multiplayer core's FontUpload and FontSelect (PAL mp_func_00280B18 / mp_func_00280D98) and level 39's and the maps' FontSelect copies (PAL mp_func_L39_00591BA0, NTSC-U mp_func_L40_0045DC68 among others) read and write it; NTSC-U's translation has it 0x180 on, as the core's other globals there (0x002412DC, 0x00241A00) (NTSC-U adds 0x15D8 to 0x00240000) */
 #define RAC3_MADDR_0x00241458u 0x002415D8u
 /* release.json: the font FontSelect chose last: the multiplayer core's FontUpload and FontSelect (PAL mp_func_00280B18 / mp_func_00280D98) and level 39's and the maps' FontSelect copies (PAL mp_func_L39_00591BA0, NTSC-U mp_func_L40_0045DC68 among others) read and write it; NTSC-U's translation has it 0x180 on, as the core's other globals there (0x002412DC, 0x00241A00) (NTSC-U's map copies store it at 0x002415F0) */
 #define RAC3_MADDR_0x00241470u 0x002415F0u
-/* not paired (rac3_mp_pairs.py) */
-#define RAC3_MADDR_0x00241640u 0u
+/* as far into the payload's record at PAL 0x00240780 (NTSC-U 0x00240900), 0x1248 bytes on both */
+#define RAC3_MADDR_0x00241640u 0x002417C0u
 /* the start of the payload's record at PAL 0x00241A00 (NTSC-U 0x00241B80) */
 #define RAC3_MADDR_0x00241A00u 0x00241B80u
 /* release.json: the core's pointer to the current font's page handles: the multiplayer core's FontUpload and FontSelect (PAL mp_func_00280B18 / mp_func_00280D98) and level 39's and the maps' FontSelect copies (PAL mp_func_L39_00591BA0, NTSC-U mp_func_L40_0045DC68 among others) read and write it; NTSC-U's translation has it 0x180 on, as the core's other globals there (0x002412DC, 0x00241A00) (NTSC-U reads 0x00241E68 beside 0x00241E6C) */
@@ -304,6 +304,8 @@
 #define RAC3_MADDR_0x0024442Cu 0x0024462Cu
 /* the same instruction of the same code: func 0x0027E360 (NTSC-U 0x0027E3A0) +0xE4, 153 of 153 places agree */
 #define RAC3_MADDR_0x002446A8u 0x002448A8u
+/* release.json: Metropolis' death height: read at $gp + 0x170 at one place of each disc's map 44 (PAL 0x005309A0 with $gp 0x00247FC0, NTSC-U 0x0052E120 with $gp 0x00248140) */
+#define RAC3_MADDR_0x00248130u 0x002482B0u
 /* the start of the payload's record at PAL 0x0027B100 (NTSC-U 0x0027B200) */
 #define RAC3_MADDR_0x0027B100u 0x0027B200u
 /* the function's pair: the front end's entry: NTSC-U's record 0x0027B200 starts with the same function (its register saves in another order) */
