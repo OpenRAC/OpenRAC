@@ -70,8 +70,9 @@ It works in two steps:
 2. **Export** rebuilds each texture from your disc and keeps it only if it
    matches. This takes about a second.
 
-Available for Ratchet & Clank NTSC-U and PAL, and Going Commando NTSC-U. The
-game must be set up and its levels ready. A run made by an older port shows as
+Available for Ratchet & Clank NTSC-U and PAL, Going Commando NTSC-U and Up Your
+Arsenal PAL (its HUD, menus and effects; not its font yet, whose text colours the
+game makes as it runs, so they are not on the disc). The game must be set up and its levels ready. A run made by an older port shows as
 out of date: make it again. Textures the game draws from code (a fade, a
 screen effect) are not on the disc, so they can't be exported.
 

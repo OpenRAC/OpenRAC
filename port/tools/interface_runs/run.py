@@ -43,7 +43,7 @@ CATEGORIES = ("font", "interface", "effects")
 # The renderer's passes of the 3D world (OPENRAC_HIDE_PASSES); its picture plays no part in the game.
 WORLD_PASSES = "sky,terrain,ties,shrubs,mobys,ratchet shadows"
 # Each game's route set: the most of its interface the routes show.
-ROUTE_SETS = {"rac1-pal": "wide", "rac1-ntsc": "wide", "rac2-ntsc": "rac2-tour"}
+ROUTE_SETS = {"rac1-pal": "wide", "rac1-ntsc": "wide", "rac2-ntsc": "rac2-tour", "rac3-pal": "rac3-tour"}
 # For each kind, the routes that draw all of it (found by a run that kept each route's part: every
 # texture of the kind is in one of them). A game not listed, or a kind, plays every route.
 # Both rac1 versions play the same routes. Each kind's routes are the union of what draws all of

@@ -136,17 +136,20 @@ std::uint64_t note_pool(
 );
 
 // An effect's or particle's texture `image`, made by convert_t8 from `indices` and `palette` (a
-// PSMCT32 CLUT, 16 x 16 in CSM1) with `texa`.
+// PSMCT32 CLUT, 16 x 16 in CSM1) with `texa`; or, with `category` Interface, an 8-bit image the
+// 2D layer draws natively (Up Your Arsenal's HUD and menus), its palette in the same order.
 void note_indexed8(
     const Rgba8Image& image,
     std::span<const std::uint8_t> indices,
     std::span<const std::uint8_t> palette,
     int width,
     int height,
-    const gs::Texa& texa
+    const gs::Texa& texa,
+    Category category = Category::Effects
 );
 
-// The texture named `name` was drawn as text: it is a font texture.
+// The texture named `name` was drawn as text: it is a font texture (a pool texture, or an 8-bit
+// image of the 2D layer).
 void mark_font(std::uint64_t name);
 
 // What a blob is known by while a run looks for it on the disc, without its bytes (a run can see

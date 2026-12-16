@@ -289,6 +289,44 @@ void indexed8_round_trip() {
     CHECK(!interface_run::rebuild(bad, read));
 }
 
+// An 8-bit image of the 2D layer (Up Your Arsenal's HUD) is noted as the interface's, and becomes
+// the font once drawn as text; an effect's texture never does.
+void indexed8_interface_and_font() {
+    std::vector<std::uint8_t> indices(std::size_t{8} * 8);
+
+    // Indices that step by 5, wrapping past 255.
+    for (std::size_t i = 0; i < indices.size(); ++i) {
+        indices[i] = static_cast<std::uint8_t>(i * 5);
+    }
+
+    const std::vector<std::uint8_t> palette = clut();
+
+    const Rgba8Image glyphs =
+        convert_t8(indices, 8, 8, clut_csm1(palette, 0x00, 16, 256, kTexa), AlphaScale::Gs);
+    std::vector<std::uint8_t> other = indices;
+
+    other[0] ^= 1;
+    const Rgba8Image effect =
+        convert_t8(other, 8, 8, clut_csm1(palette, 0x00, 16, 256, kTexa), AlphaScale::Gs);
+
+    interface_run::start();
+    interface_run::note_indexed8(
+        glyphs, indices, palette, 8, 8, kTexa, interface_run::Category::Interface
+    );
+    interface_run::note_indexed8(effect, other, palette, 8, 8, kTexa);
+    interface_run::mark_font(texture_pack::image_hash(glyphs));
+    interface_run::mark_font(texture_pack::image_hash(effect));
+    interface_run::Noted noted = interface_run::take();
+
+    CHECK(noted.recipes.size() == 2);
+    CHECK(
+        noted.recipes[texture_pack::image_hash(glyphs)].category == interface_run::Category::Font
+    );
+    CHECK(
+        noted.recipes[texture_pack::image_hash(effect)].category == interface_run::Category::Effects
+    );
+}
+
 // A blob's key holds its size, its first varied window of 8 bytes, and probes up to its end.
 void blob_keys() {
     // The anchor is a varied window, not a run of one byte.
@@ -339,6 +377,7 @@ int main() {
     pool_round_trip();
     past_fourteen_bits();
     indexed8_round_trip();
+    indexed8_interface_and_font();
     blob_keys();
     categories();
 

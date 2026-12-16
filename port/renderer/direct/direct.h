@@ -35,6 +35,7 @@
 #include <span>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -493,8 +494,10 @@ private:
     bool m_over_world = false;         // set_over_world
     bool m_over_last_picture = false;  // set_over_last_picture
     bool m_glyph = false;              // native_quad: drawing a glyph
-    bool m_shadow = false;             // native_quad: drawing a glyph's drop shadow (kUiShadow)
-    bool m_in_native = false;          // native_quad: its own vertices
+    // An interface texture run: the 2D layer's images already filed as the font (item_state).
+    std::unordered_set<std::uint64_t> m_marked_fonts;
+    bool m_shadow = false;     // native_quad: drawing a glyph's drop shadow (kUiShadow)
+    bool m_in_native = false;  // native_quad: its own vertices
     // Draws a triangle, flat shaded with `colour_from`'s colour unless PRIM's IIP is set.
     void emit_triangle(
         const GsVertex& a, const GsVertex& b, const GsVertex& c, const GsVertex& colour_from

@@ -9,6 +9,7 @@
 
 #include "game/common/frontend/game_image_sources.h"
 #include "openrac/guest.h"
+#include "renderer/textures/interface_run.h"
 #include "renderer/textures/texture.h"
 
 namespace openrac::frontend {
@@ -225,6 +226,22 @@ bool UiImageCache::keep_decoded(
     // Only a 256-colour image keeps its indices, and only while such a pack is loaded.
     if (m_keep_indexed && image.bits == 8 && palette.size() == std::size_t{256} * 4) {
         indexed = indices_of(image, pixels, palette);
+    }
+
+    // An interface texture run (renderer/textures/interface_run.h) notes a 256-colour image whose
+    // palette is in the stored (CSM1) order: rebuilt from those bytes as an effect's texture is, it
+    // is this picture, so the export can make it from the disc.
+    if (renderer::interface_run::recording() && image.bits == 8 && image.swizzled != 0
+        && palette.size() == std::size_t{256} * 4) {
+        renderer::interface_run::note_indexed8(
+            *rgba,
+            pixels,
+            palette.first(std::size_t{256} * 4),
+            static_cast<int>(image.width),
+            static_cast<int>(image.height),
+            renderer::gs::Texa{0, false, 0x80},
+            renderer::interface_run::Category::Interface
+        );
     }
 
     m_by_hash.emplace(hash, Kept{std::move(rgba), std::move(indexed), m_tick});

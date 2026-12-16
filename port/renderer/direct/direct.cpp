@@ -23,6 +23,7 @@
 #include "renderer/frame/raster_pass.h"
 #include "renderer/gl/gl.h"
 #include "renderer/textures/interface_run.h"
+#include "renderer/textures/texture_pack.h"
 #include "renderer_shaders.h"
 
 namespace openrac::renderer {
@@ -2135,6 +2136,13 @@ DirectState GifInterpreter::item_state(
     // A textured item samples its image, coloured by its corners.
     if (image != nullptr) {
         s.texture = m_textures.ui_image(image->hash, *image->image, image->indexed.get());
+
+        // An interface texture run (interface_run.h) files an image drawn as text as the font,
+        // named as the run noted it (texture_pack::image_hash), once an image.
+        if (glyph && interface_run::recording() && m_marked_fonts.insert(image->hash).second) {
+            interface_run::mark_font(texture_pack::image_hash(*image->image));
+        }
+
         s.tcc = true;
         s.combine = TextureCombine::Modulate;
         s.linear_mag = (item.flags & kUiItemNearest) == 0;
@@ -3076,6 +3084,7 @@ void GifInterpreter::texture_sampling(DirectState& s) {
                               && (m_textures.has_cropped_replacement(s.texture)
                                   || m_textures.has_pack_replacement(s.texture)
                                   || m_textures.has_pcsx2_replacement(s.texture));
+
         if (m_glyph && s.texture != m_textures.placeholder() && !replaced) {
             s.field = m_textures.distance_field(s.texture);
             s.distance_field = s.field != s.texture;
@@ -4158,6 +4167,7 @@ void DirectRenderer::make_samplers() {
         const bool clamp_s = (i & 4) != 0;
         const bool clamp_t = (i & 8) != 0;
         const bool mip_levels = (i & 16) != 0;
+
         // Mip levels are read only by a linear minify; a nearest one reads the top level alone.
         const GLenum minify =
             linear_min ? (mip_levels ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR) : GL_NEAREST;

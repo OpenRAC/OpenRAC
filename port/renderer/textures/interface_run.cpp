@@ -231,7 +231,8 @@ void note_indexed8(
     std::span<const std::uint8_t> palette,
     int width,
     int height,
-    const gs::Texa& texa
+    const gs::Texa& texa,
+    Category category
 ) {
     // Nothing is noted outside a recording run, nor for a conversion that made no picture.
     if (!recording() || image.pixels.empty()) {
@@ -250,7 +251,7 @@ void note_indexed8(
     Recipe recipe;
 
     recipe.name = name;
-    recipe.category = Category::Effects;
+    recipe.category = category;
     recipe.kind = Kind::Indexed8;
     recipe.texa = encode(texa);
     recipe.indices = keep(
@@ -274,9 +275,11 @@ void mark_font(std::uint64_t name) {
     State& s = state();
     const std::lock_guard guard(s.lock);
 
-    // Only a pool texture already noted becomes a font; the others keep their category.
+    // Only a texture already noted as the interface's becomes a font (a pool texture, or a 2D
+    // layer's image); an effect keeps its category.
     if (auto found = s.recipes.find(name);
-        found != s.recipes.end() && found->second.kind == Kind::Pool) {
+        found != s.recipes.end()
+        && (found->second.kind == Kind::Pool || found->second.category == Category::Interface)) {
         found->second.category = Category::Font;
     }
 }

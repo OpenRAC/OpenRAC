@@ -970,7 +970,8 @@ openrac_add_test(review_queue SOURCES tests/review_queue_test.cpp game/common/de
 openrac_add_test(scenery_capture SOURCES tests/scenery_capture_test.cpp
                  game/common/frontend/scenery_capture.cpp INCLUDES . runtime/include)
 openrac_add_test(ui_images SOURCES tests/ui_images_test.cpp
-                 game/common/frontend/ui_images.cpp game/common/frontend/game_image_sources.cpp INCLUDES . game/common/include runtime/include)
+                 game/common/frontend/ui_images.cpp game/common/frontend/game_image_sources.cpp INCLUDES . game/common/include runtime/include
+                 LIBS openrac_renderer)
 # A mod's sound files (frontend/mod_media.cpp): the WAV forms it decodes and the files it refuses.
 openrac_add_test(mod_media SOURCES tests/mod_media_test.cpp game/common/frontend/mod_media.cpp
                  INCLUDES . game/common/include runtime/include LIBS openrac_viewer_third_party)

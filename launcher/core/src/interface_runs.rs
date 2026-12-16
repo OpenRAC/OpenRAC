@@ -27,7 +27,7 @@ pub const CONVERTER: u32 = 1;
 pub const CATEGORIES: [&str; 3] = ["font", "interface", "effects"];
 
 /// The versions whose routes the run plays (port/tools/interface_runs/run.py ROUTE_SETS).
-pub const RUNNABLE: [&str; 3] = ["rac1-pal", "rac1-ntsc", "rac2-ntsc"];
+pub const RUNNABLE: [&str; 4] = ["rac1-pal", "rac1-ntsc", "rac2-ntsc", "rac3-pal"];
 
 /// The largest run file read: a real one is a few MB.
 const MAX_FILE: u64 = 64 * 1024 * 1024;
