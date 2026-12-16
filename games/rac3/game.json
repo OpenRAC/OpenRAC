@@ -12,9 +12,9 @@
     "repo": "https://git.openrac.dev/OpenRAC/rac3-decomp",
     "branch": "master",
     "license": "GPL-3.0",
-    "commit": "d171926d4d5931bcc20048dd060413469b2ab722",
-    "date": "2026-12-15",
-    "imported": "2026-12-15"
+    "commit": "bda452666ccf4dfe21b3a75c4ca2966a9e67129a",
+    "date": "2026-12-16",
+    "imported": "2026-12-16"
   },
   "versions": {
     "ntsc": {
@@ -48,13 +48,13 @@
         "repo": "https://git.openrac.dev/OpenRAC/rac3-decomp",
         "branch": "master",
         "license": "GPL-3.0",
-        "commit": "d171926d4d5931bcc20048dd060413469b2ab722",
-        "date": "2026-12-15",
-        "imported": "2026-12-15"
+        "commit": "bda452666ccf4dfe21b3a75c4ca2966a9e67129a",
+        "date": "2026-12-16",
+        "imported": "2026-12-16"
       },
       "build": {
-        "host": "Linux natively (wibo, binutils 2.10-ee); macOS through wibo-macos; the NTSC-U programs with tools/asm_build.py --version us (docs/versions.md)",
-        "readme": "games/rac3/decomp/docs/versions.md"
+        "host": "macOS, Linux or Windows through Docker (the same image as PAL); NTSC-U is built from PAL's C, so the PAL disc is needed too",
+        "readme": "games/rac3/decomp/tools/docker/build.sh"
       },
       "progress": {
         "report": "games/rac3/decomp/progress/us/report.json",
@@ -63,12 +63,11 @@
       },
       "inputs": [
         {
-          "from": "link",
-          "path": "toolchains/eegcc_2.95.3_sn_v1.36",
-          "target": "toolchains/sn-prodg-3.01/usr/local/sce/ee/gcc"
+          "from": "disc",
+          "path": "games/rac3/decomp/baserom/SCUS_973.53.iso"
         }
       ],
-      "setup": "in games/rac3/decomp: python3 tools/levels.py --version us dump (baserom/SCUS_973.53.iso), then python3 tools/c_objects.py and python3 tools/asm_build.py --version us --c (docs/versions.md)",
+      "setup": "in games/rac3/decomp, with both discs in baserom/: python3 tools/docker/run.py bash tools/docker/build.sh us (docs/build/versions.md)",
       "xmap": {
         "code": [
           {
@@ -131,13 +130,13 @@
         "repo": "https://git.openrac.dev/OpenRAC/rac3-decomp",
         "branch": "master",
         "license": "GPL-3.0",
-        "commit": "d171926d4d5931bcc20048dd060413469b2ab722",
-        "date": "2026-12-15",
-        "imported": "2026-12-15"
+        "commit": "bda452666ccf4dfe21b3a75c4ca2966a9e67129a",
+        "date": "2026-12-16",
+        "imported": "2026-12-16"
       },
       "build": {
-        "host": "Linux natively (wibo, binutils 2.10-ee); macOS through wibo-macos; tools/build.py for the core programs and tools/build_levels.py for the levels (README.md)",
-        "readme": "games/rac3/decomp/README.md"
+        "host": "macOS, Linux or Windows through Docker (linux/386 image with the toolchains CI uses, built from public sources); nothing to supply",
+        "readme": "games/rac3/decomp/tools/docker/build.sh"
       },
       "progress": {
         "report": "games/rac3/decomp/progress/report.json",
@@ -146,12 +145,11 @@
       },
       "inputs": [
         {
-          "from": "link",
-          "path": "toolchains/eegcc_2.95.3_sn_v1.36",
-          "target": "toolchains/sn-prodg-3.01/usr/local/sce/ee/gcc"
+          "from": "disc",
+          "path": "games/rac3/decomp/baserom/SCES_524.56.iso"
         }
       ],
-      "setup": "in games/rac3/decomp: unpack baserom/SCES_524.56.iso with Wrench and copy boot_elf.elf, frontbin.elf and i5bootn.elf into baserom/, then python3 tools/setup_asm.py --target all and python3 tools/build.py --target all (README.md); the levels with python3 tools/levels.py dump and tools/build_levels.py --setup",
+      "setup": "in games/rac3/decomp: python3 tools/docker/run.py bash tools/docker/build.sh (reads the programs from baserom/SCES_524.56.iso, then builds the core programs and the levels); natively on Linux, the README's steps",
       "xmap": {
         "code": [
           {

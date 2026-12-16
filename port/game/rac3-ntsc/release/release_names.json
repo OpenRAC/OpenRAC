@@ -1,7 +1,7 @@
 {
  "about": "The NTSC-U view of rac3-decomp: each PAL address name and NTSC-U's name for it, the PAL definitions NTSC-U has other code for, and the values of the names with no address of their own. Written by port/tools/hostgen/release_rac3.py from config/us/map.tsv and config/us/names.tsv; do not edit.",
  "source": {
-  "commit": "d171926d4d5931bcc20048dd060413469b2ab722",
+  "commit": "bda452666ccf4dfe21b3a75c4ca2966a9e67129a",
   "version": "us",
   "table": "config/us/map.tsv, config/us/names.tsv"
  },

@@ -3662,20 +3662,50 @@
       {
         "id": "setup",
         "label": "Set up",
-        "description": "Unpacks frontbin.elf, boot_elf.elf and i5bootn.elf from your disc with Wrench, then splits them into assembly.",
+        "description": "Reads NTSC-U's programs from your disc (baserom/SCUS_973.53.iso), and PAL's from the PAL disc, in the rac3-build container. The first run builds the container's toolchains (about 20 minutes, once).",
         "kind": "setup",
-        "state": "planned",
-        "docs": "games/rac3/README.md",
-        "todo": "Needs Wrench and wibo (downloaded into build/rac3/ by the README's steps) and a venv with tools/requirements.txt: a launcher 'Download helpers' action could fetch both, pinned. Then tools/setup_asm.py --target all."
+        "state": "unverified",
+        "program": "{python}",
+        "args": [
+          "tools/docker/run.py",
+          "--docker",
+          "{docker}",
+          "--",
+          "bash",
+          "tools/docker/build.sh",
+          "dump"
+        ],
+        "requires": [
+          "python",
+          "inputs",
+          "docker"
+        ],
+        "docs": "games/rac3/decomp/tools/docker/build.sh",
+        "todo": "Needs the PAL disc placed too (rac3/pal's Place inputs): NTSC-U is built from PAL's C. Run it from the desktop app with Docker running."
       },
       {
         "id": "build",
         "label": "Build the PS2 program",
-        "description": "Builds the three programs and checks them byte for byte (prints MATCH).",
+        "description": "Builds PAL, then carries its C to NTSC-U and builds NTSC-U's programs, in the rac3-build container, each checked byte for byte with retail.",
         "kind": "build",
-        "state": "planned",
-        "docs": "games/rac3/README.md",
-        "todo": "tools/build.py --target all --toolchain {root}/toolchains/eegcc_2.95.3_sn_v1.36 --runner <wibo>, with the venv's Python; needs the wibo setting."
+        "state": "unverified",
+        "program": "{python}",
+        "args": [
+          "tools/docker/run.py",
+          "--docker",
+          "{docker}",
+          "--",
+          "bash",
+          "tools/docker/build.sh",
+          "us"
+        ],
+        "requires": [
+          "python",
+          "inputs",
+          "docker"
+        ],
+        "docs": "games/rac3/decomp/tools/docker/build.sh",
+        "todo": "Needs both discs placed. tools/carry_us.sh's steps with the image's toolchains."
       },
       {
         "id": "pr-check",
@@ -4046,20 +4076,50 @@
       {
         "id": "setup",
         "label": "Set up",
-        "description": "Unpacks frontbin.elf, boot_elf.elf and i5bootn.elf from your disc with Wrench, then splits them into assembly.",
+        "description": "Reads the three core programs and the 49 level programs from your disc (baserom/SCES_524.56.iso), in the rac3-build container. The first run builds the container's toolchains (about 20 minutes, once).",
         "kind": "setup",
-        "state": "planned",
-        "docs": "games/rac3/README.md",
-        "todo": "Needs Wrench and wibo (downloaded into build/rac3/ by the README's steps) and a venv with tools/requirements.txt: a launcher 'Download helpers' action could fetch both, pinned. Then tools/setup_asm.py --target all."
+        "state": "unverified",
+        "program": "{python}",
+        "args": [
+          "tools/docker/run.py",
+          "--docker",
+          "{docker}",
+          "--",
+          "bash",
+          "tools/docker/build.sh",
+          "dump"
+        ],
+        "requires": [
+          "python",
+          "inputs",
+          "docker"
+        ],
+        "docs": "games/rac3/decomp/tools/docker/build.sh",
+        "todo": "Run it from the desktop app with Docker running. Place inputs links your disc into baserom/ (a hard link, which the container sees)."
       },
       {
         "id": "build",
         "label": "Build the PS2 program",
-        "description": "Builds the three programs and checks them byte for byte (prints MATCH).",
+        "description": "Builds the three core programs and the 49 levels with the C linked in, in the rac3-build container, and checks each byte for byte with retail (prints MATCH).",
         "kind": "build",
-        "state": "planned",
-        "docs": "games/rac3/README.md",
-        "todo": "tools/build.py --target all --toolchain {root}/toolchains/eegcc_2.95.3_sn_v1.36 --runner <wibo>, with the venv's Python; needs the wibo setting."
+        "state": "unverified",
+        "program": "{python}",
+        "args": [
+          "tools/docker/run.py",
+          "--docker",
+          "{docker}",
+          "--",
+          "bash",
+          "tools/docker/build.sh",
+          "pal"
+        ],
+        "requires": [
+          "python",
+          "inputs",
+          "docker"
+        ],
+        "docs": "games/rac3/decomp/tools/docker/build.sh",
+        "todo": "Run it from the desktop app with Docker running; CI's steps (.crow/scripts/ci.sh, job_build) with the image's toolchains."
       },
       {
         "id": "pr-check",
