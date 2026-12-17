@@ -54,6 +54,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
+#include "mouse_cameras.h"
 #include "mp/game_protos.h"
 #include "mp_log.h"
 #include "mp_wide.h"
@@ -732,6 +733,12 @@ static int fix_camera_steer(
     static const unsigned char* fix;
     const gaddr b = (gaddr)body;
 
+    /* The first local player's camera (its pad, the keyboard and mouse's): the mouse turns it
+     * first, as in single player (mouse_cameras.h). */
+    if (b != 0 && g_touch_player != 0 && (gaddr)pad == GREF(gaddr, g_touch_player + PLAYER_PAD)) {
+        openrac_rac3_mp_steer(b, mode);
+    }
+
     /* No body, or the fix off: the game's own steer. */
     if (b == 0 || !game_fix_on(&fix, "fix_mp_camera_ease")) {
         return game(body, pad, pos, target, up, mode, dt);
@@ -752,6 +759,36 @@ static int fix_camera_steer(
     fixed(FIX_CAMERA_EASE, map);
 
     return result;
+}
+
+/* The follow camera of third person (a map's copy of level 39's 0x0056DF80, the stick read, which
+ * puts its two values at `x` and `y`; seen in game code: the steer does not run in that mode).
+ * Each local screen's camera has an entry (0x460 bytes; level 39's global, each map's own copy)
+ * with the axis its arm turns about at +0x20 and the pad it reads at +0x224, the camera its screen
+ * at +0x94. The first local player's camera goes to the mouse's hook (mouse_cameras.h). */
+#define CAMERA_ENTRIES RAC3_LADDR(39, 0x0024DEE0u)
+#define CAMERA_ENTRY_SIZE 0x460u
+#define CAMERA_ENTRY_AXIS 0x20u
+#define CAMERA_ENTRY_PAD 0x224u
+#define CAMERA_SCREEN 0x94u
+#define CAMERA_SCREENS 4 /* a local screen a local player */
+
+static void follow_mouse(gaddr camera, gaddr x, gaddr y) {
+    const uint32_t screen = GREF(uint32_t, camera + CAMERA_SCREEN);
+
+    /* No local player yet, or no screen of this console: the stick turns it alone. */
+    if (g_touch_player == 0 || screen >= CAMERA_SCREENS) {
+        return;
+    }
+
+    const gaddr entry = OPENRAC_LDATA(39, CAMERA_ENTRIES) + screen * CAMERA_ENTRY_SIZE;
+
+    /* Another local player's camera: that player's own pad turns it. */
+    if (GREF(gaddr, entry + CAMERA_ENTRY_PAD) != GREF(gaddr, g_touch_player + PLAYER_PAD)) {
+        return;
+    }
+
+    openrac_rac3_mp_follow(camera, x, y, entry + CAMERA_ENTRY_AXIS);
 }
 
 /* ---- The camera's settings: a new profile's, and a match's kept in the profile ----
@@ -1000,7 +1037,9 @@ int mp_func_L39_006AE3D8(int screen) {
     pad_delay,                                                                                     \
     camera_steer,                                                                                  \
     camera_page,                                                                                   \
-    camera_commit                                                                                  \
+    camera_commit,                                                                                 \
+    gadget_equip,                                                                                  \
+    camera_stick                                                                                   \
 )                                                                                                  \
     int mp_func_L##m##_##equip(int a0) {                                                           \
         return fix_equip(m, a0, mp_func_L##m##_##equip##__game);                                   \
@@ -1076,6 +1115,45 @@ int mp_func_L39_006AE3D8(int screen) {
     }                                                                                              \
     int mp_func_L##m##_##camera_commit(void) {                                                     \
         return fix_camera_commit(m, mp_func_L##m##_##camera_commit##__game);                       \
+    }                                                                                              \
+    void mp_func_L##m##_##camera_stick(int a0, int a1, int a2) {                                   \
+        mp_func_L##m##_##camera_stick##__game(a0, a1, a2);                                         \
+        follow_mouse((gaddr)a0, (gaddr)a1, (gaddr)a2);                                             \
     }
 
 #include "mp_fixes.h"
+
+/* ---- The keyboard's weapon keys (mouse_cameras.h) ----
+ * A player's gadget equip by id (level 39's 0x00673A80, a player + 0x1A40 its gadget box) equips
+ * the gadget only when the player owns it and says whether it did; Horizon's playerEquipWeapon
+ * calls it the same way (online play keeps working). Each map's copy, by the map's number. */
+#define PLAYER_GADGET_BOX 0x1A40u /* the player's gadget box */
+#define PLAYER_HELD 0x18D0u       /* the gadget in the player's hand, 0 for none (Horizon's) */
+#define FIRST_FIX_MAP 40
+#define LAST_FIX_MAP 55
+
+#undef MP_FIX
+#define MP_FIX(                                                                                    \
+    m, a, b, c, d, e, f, g, h, i, j, k, l, n, o, p, q, r, s, t, u, v, w, x, gadget_equip, y        \
+)                                                                                                  \
+    [(m) - FIRST_FIX_MAP] = mp_func_L##m##_##gadget_equip,
+
+static int (*const k_gadget_equip[LAST_FIX_MAP - FIRST_FIX_MAP + 1])(int, int) = {
+#include "mp_fixes.h"
+};
+
+int openrac_rac3_mp_equip(int gadget) {
+    const int map = openrac_game_loaded_overlay();
+
+    /* No local player, or no map with the equip: nothing is equipped. */
+    if (g_touch_player == 0 || map < FIRST_FIX_MAP || map > LAST_FIX_MAP
+        || k_gadget_equip[map - FIRST_FIX_MAP] == NULL) {
+        return 0;
+    }
+
+    return k_gadget_equip[map - FIRST_FIX_MAP]((int)(g_touch_player + PLAYER_GADGET_BOX), gadget);
+}
+
+int openrac_rac3_mp_held(void) {
+    return g_touch_player != 0 ? GREF(int32_t, g_touch_player + PLAYER_HELD) : 0;
+}

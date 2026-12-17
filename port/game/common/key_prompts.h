@@ -122,4 +122,63 @@ private:
     std::array<std::vector<std::uint8_t>, kFontsMax> m_cells;  // the game's icon rows
 };
 
+// ---- Fonts with a glyph table (Up Your Arsenal) ----
+//
+// Each font keeps its glyphs in a 4-bit image with 16-colour palettes, and a table says where each
+// glyph is. A key goes over the game's own cell where that is a shoulder tab drawn in colours the
+// keys share; else into clear space of the image, and the caller points the icon's glyph there.
+
+// A rectangle of an image, in texels.
+struct Rect {
+    int x = 0, y = 0, w = 0, h = 0;
+};
+
+// One font image of 4 bits a texel (the low half of a byte first), and what is in it.
+struct SheetFont {
+    std::uint8_t* texels = nullptr;             // the image, in game memory
+    int width = 0, height = 0;                  // its size as the game draws it
+    int rows = 0;                               // rows the game keeps for it (clear space in these)
+    std::vector<const std::uint8_t*> palettes;  // every 16-colour palette (RGBA) it is drawn with
+    std::vector<Rect> used;                     // every glyph's cell in it
+    const std::uint8_t* key_palette = nullptr;  // the palette the keys are drawn with (L1's)
+    Rect blank;                                 // the blank key's cell (a tab with no letters)
+    Rect tab;                                   // the L1 tab's cell, with its letters
+    std::array<Rect, kCells> own{};             // each icon's cell in this image; w 0: elsewhere
+    std::array<const std::uint8_t*, kCells> own_palette{};  // and the palette it is drawn with
+    std::array<int, kCells> width_of{};                     // each icon's width as drawn (16 or 32)
+};
+
+// The game's letters keys are written in: an image of 4 bits a texel, the palette its letters are
+// drawn with, and the cell of A-Z then 0-9 in it with how far down each is drawn.
+struct SheetLetters {
+    const std::uint8_t* texels = nullptr;
+    int width = 0, height = 0;
+    const std::uint8_t* palette = nullptr;
+    std::array<Rect, 36> cells{};
+    std::array<int, 36> down{};
+};
+
+// Where a key went: its cell, and whether it moved from the game's own (the caller points the
+// icon's glyph there, drawn with SheetFont::key_palette).
+struct Placed {
+    Rect at;
+    bool moved = false;
+};
+
+using Placement = std::array<Placed, kCells>;
+
+// Paints `labels` as keys into each font (`letters`: the game's letters for them, none: the pixel
+// letters) and gives the renderer the painted cells; `out` gets each font's placement. False, and
+// nothing changed, when a font's keys cannot be made (no blank key, colours the cells do not share,
+// no clear space).
+bool paint_sheets(
+    const std::vector<SheetFont>& fonts,
+    const SheetLetters* letters,
+    const Labels& labels,
+    std::vector<Placement>& out
+);
+
+// Takes the painted cells back from the renderer, once the caller has put the game's texels back.
+void drop_pages();
+
 }  // namespace openrac::key_prompts

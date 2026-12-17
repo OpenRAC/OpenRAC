@@ -1703,14 +1703,11 @@ void load(openrac::Mod& mod) {
 namespace openrac::keyboard_mouse {
 
 void query(openrac_mod_info* info) {
-    info->api_major = OPENRAC_MOD_API_MAJOR;
-    info->api_minor = OPENRAC_MOD_API_MINOR;
-    info->id = "keyboard-mouse";
-    info->version = "2.3.0";
+    kbm::query(info);
 }
 
 int load(const openrac_api* api, openrac_mod* mod) {
-    return openrac::detail::load_built_in(api, mod, "keyboard-mouse", ::load);
+    return kbm::load(api, mod, ::load);
 }
 
 }  // namespace openrac::keyboard_mouse

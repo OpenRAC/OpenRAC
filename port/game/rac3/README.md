@@ -10,6 +10,8 @@ own disc's addresses.
 |---|---|
 | `script_binding.c` | the mods' script binding, generated from `sdk/bindings/rac3.json` by `sdk/tools/gen_binding.py`; never edited by hand |
 | `differences.json` | what the port does differently from the PS2 game ([SETTINGS.md](../../../docs/port/SETTINGS.md)) |
+| `built_in_mods.cpp` | the port's built-in mods for this game: the keyboard and mouse |
+| `keyboard_mouse/` | the built-in keyboard and mouse ([KEYBOARD_MOUSE.md](../../../docs/port/KEYBOARD_MOUSE.md)): where the game is, its cameras, its weapons, its key icons |
 | `parity.tsv` | why the discs' programs bind a function differently, where they do ([rac1](../rac1/README.md#parity)) |
 
 ## Interface
@@ -21,7 +23,9 @@ fixes' settings through `port/cmake/Differences.cmake`, and the launcher shows i
 
 ## Depends on
 
-The mod runtime of [game/common](../common/README.md), for the binding's types. The data files depend
+The mod runtime of [game/common](../common/README.md), for the binding's types; the keyboard and
+mouse on its shared code there, and on the host C's hooks in [rac3-pal](../rac3-pal/README.md)
+(`host/mouse_cameras.h`). The data files depend
 on nothing; they are read by the build (`port/cmake/Differences.cmake`, `port/cmake/Games.cmake`
 through `port/tools/versionmap/parity.py`) and by the launcher.
 

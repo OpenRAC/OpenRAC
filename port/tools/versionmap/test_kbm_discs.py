@@ -6,7 +6,8 @@ Each version folder (port/game/<game>-<version>) of a game with a keyboard_mouse
 version's entry in the game's address table, or the keyboard and mouse does not load there. Ratchet
 & Clank's carried releases (a release/ folder) must hold the PAL disc's entry as the release view
 carries it: data through release_names.json, else release/data_moves.tsv, else the release's
-rac1_version.h; functions by their release names. No disc is needed.
+rac1_version.h; functions by their release names. Up Your Arsenal's addresses are in its shared
+host C (fps_mouse.c): every version's rac3_addresses.h must carry each of them. No disc is needed.
 """
 
 import json
@@ -71,6 +72,19 @@ def rac2_discs():
     return set(re.findall(r"\{\"([a-z0-9_]+)\"", table))
 
 
+def rac3_versions():
+    """keyboard_mouse.cpp's kVersions."""
+    text = (GAMES / "rac3/keyboard_mouse/keyboard_mouse.cpp").read_text()
+    table = text[text.index("kVersions = {") : text.index("};", text.index("kVersions = {"))]
+    return set(re.findall(r"\"([a-z0-9_]+)\"", table))
+
+
+def rac3_addresses():
+    """The RAC3_ADDR addresses the keyboard and mouse's host C reads."""
+    text = (GAMES / "rac3-pal/host/fps_mouse.c").read_text()
+    return re.findall(r"RAC3_ADDR\((0x[0-9A-Fa-f]+u)\)", text)
+
+
 def data_moves(release):
     """release/data_moves.tsv: program to its (first, last, move) runs."""
     runs = {}
@@ -109,6 +123,21 @@ class KeyboardMouseDiscs(unittest.TestCase):
         for version in versions_of("rac2"):
             with self.subTest(version=version):
                 self.assertIn(version, discs, f"rac2/keyboard_mouse kDiscs has no {version} entry")
+
+    def test_every_rac3_version_has_addresses(self):
+        versions = rac3_versions()
+        addresses = rac3_addresses()
+        self.assertTrue(addresses)
+        for version in versions_of("rac3"):
+            with self.subTest(version=version):
+                self.assertIn(version, versions, f"rac3/keyboard_mouse kVersions has no {version}")
+                header = GAMES / f"rac3-{version}/host/rac3_addresses.h"
+                # PAL's shared host C names its own addresses; the others carry them.
+                if not header.exists():
+                    continue
+                text = header.read_text()
+                for a in addresses:
+                    self.assertIn(f"#define RAC3_ADDR_{a} ", text, f"{header} has no {a}")
 
     def test_rac1_releases_carry_the_pal_entry(self):
         discs = rac1_discs()

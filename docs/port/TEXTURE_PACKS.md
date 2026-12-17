@@ -131,6 +131,9 @@ plates there. Draw your own plate there and it takes the place of the game's
 plate. Make a box fully clear to keep the game's plate. A dump made before
 this has clear boxes: delete that file and dump again to see the plates.
 Alpha 128 is opaque. Any size with the same shape works.
+In UYA the keys use the same picture. Letters and digits come from its
+narrower font picture (the one with the letters), and the font's signs are
+not used. Its narrow plate is the left 16 columns of the narrow box.
 
 **The map.** The pause menu's map (rac1, rac2) shows the places you have been
 in yellow and the rest in gray. The game makes a new map picture each time you

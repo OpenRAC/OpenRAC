@@ -205,10 +205,15 @@ def all_places(source: Path) -> tuple[dict[tuple[int, str], dict[int, str]], dic
 # drops (asm.signature_check). func_L01_004513A8 and func_L01_00451700 are Veldin's C
 # (float (gaddr, gaddr, gaddr) and float (int, gaddr, int)). func_L39_005A4290 has C in level 39
 # now, so the boot program's hostgen.json types it no more; its map copies keep the signature it had.
+# func_L39_00673A80 (a gadget equip by id) is level 39's C, s32 (void *, s32); the keyboard's weapon
+# keys call its map copies (host/mp_fixes.c). func_L39_0056DF80 (the follow camera's stick read)
+# writes its two values through its pointers and returns nothing; its copies are wrapped there.
 ROW_SIGNATURES = {
     "func_L01_004513A8": "float (int, int, int)",
     "func_L01_00451700": "float (int, int, int)",
+    "func_L39_0056DF80": "void (int, int, int)",
     "func_L39_005A4290": "int (int, int, int, int, int, int)",
+    "func_L39_00673A80": "int (int, int)",
     "func_L40_003F21B8": "float (int, int, int, int, float)",
 }
 

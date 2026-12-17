@@ -1015,7 +1015,6 @@ port/game/rac1-pal1/host/water.c	port/game/rac1/host/water_surfaces.c	a067abc4f3
 port/game/rac1-pal1/host/water.c	port/game/rac3-pal/host/picture.c	b92139a4cf4be4776c7c1d33
 port/game/rac1-pal1/host/water.c	port/game/rac3-pal/host/ui2d.c	b92139a4cf4be4776c7c1d33
 port/game/rac1/editor_runtime/cutscenes.cpp	port/game/rac1/editor_runtime/timeline.hpp	dcfb3f8a8d1fe7c34892fa04
-port/game/rac1/editor_runtime/editor_runtime.cpp	port/game/rac1/keyboard_mouse/keyboard_mouse.cpp	59453304e180cc1dcf4de61f
 port/game/rac1/editor_runtime/timeline.hpp	port/game/rac1/editor_runtime/timeline.hpp	78d08891b3e28691cdd8d720	fade_at, air_at and stretch_at walk the same events, each easing its own value type
 port/game/rac1/editor_runtime/timeline.hpp	port/game/rac1/editor_runtime/timeline.hpp	94ba55e027720b1deff67ad2	fade_at, air_at and stretch_at walk the same events, each easing its own value type
 port/game/rac1/editor_runtime/timeline.hpp	port/game/rac1/editor_runtime/timeline.hpp	c59d55dc9b396d82c99e8aaf	fade_at, air_at and stretch_at walk the same events, each easing its own value type
@@ -1096,8 +1095,6 @@ port/game/rac1/host/water_surfaces.c	port/game/rac3-pal/host/ui2d.c	b92139a4cf4b
 port/game/rac1/host/world.c	port/game/rac2/host/play.c	179df857650c281c949fcad4
 port/game/rac1/host/world.c	port/game/rac3-pal/host/play.c	179df857650c281c949fcad4
 port/game/rac1/keyboard_mouse/discs.h	port/game/rac1/keyboard_mouse/discs.h	ec2b85c33a8b4688649bb659
-port/game/rac1/keyboard_mouse/keyboard_mouse.cpp	port/game/rac2/keyboard_mouse/keyboard_mouse.cpp	3135752b775c20aecc1905a4	each game's keyboard and mouse reads its own game; one shared copy is P3-02's
-port/game/rac1/keyboard_mouse/keyboard_mouse.cpp	port/game/rac2/keyboard_mouse/keyboard_mouse.cpp	b5c692d5809258c7d0affbb0	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/rac1/shrub_proc.cpp	port/game/rac2/profile.cpp	f8a31fb388f01902a1cd109e
 port/game/rac1/shrub_proc.cpp	port/game/rac3-pal/profile.cpp	36e5b7e6872b2ba5d728ade2
 port/game/rac2-ntsc/hand/core_misc.c	port/game/rac2-ntsc2/hand/core_misc.c	b79c1244cebb58995a0af4d9

@@ -91,9 +91,7 @@ void rac3_ui_view_corner(float* x, float* y) {
     *y = (float)(GREF(int32_t, rac3_ui_offset() + 4u) - oy) / 16.0f;
 }
 
-/* The running program's font header table (two fonts): the boot program's, which every
- * single-player program reads, or the multiplayer core's, which level 39 and the maps read. */
-static gaddr font_headers(void) {
+gaddr rac3_ui_font_table(void) {
     return rac3_exec_program() == RAC3_EXEC_MULTIPLAYER ? RAC3_MADDR(0x00241458u)
                                                         : RAC3_ADDR(0x001D55D0u);
 }
@@ -136,7 +134,7 @@ int rac3_ui_font_page(int font, int page, openrac_game_ui_image* out) {
         return 0;
     }
 
-    const gaddr table = font_headers();
+    const gaddr table = rac3_ui_font_table();
     const gaddr header = table != 0 ? GREF(gaddr, table + 4u * (gaddr)font) : 0;
 
     /* No header yet means the font is not loaded. */
@@ -186,7 +184,7 @@ int rac3_ui_font_page_of(
         return -1;
     }
 
-    const gaddr table = font_headers();
+    const gaddr table = rac3_ui_font_table();
     const gaddr header = table != 0 ? GREF(gaddr, table + 4u * (gaddr)font) : 0;
 
     /* No header yet means the font is not loaded. */

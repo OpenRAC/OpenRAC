@@ -1,8 +1,9 @@
 # Keyboard, mouse and gyro
 
-Ratchet & Clank (PAL v2, PAL v1, NTSC-U, NTSC-J) and Going Commando (NTSC-U,
-NTSC-U v2, PAL) work with a keyboard and mouse out of the box. It is built into
-the port and always on. (R&C PAL v1 and NTSC-J are not tested on a disc yet.)
+Ratchet & Clank (PAL v2, PAL v1, NTSC-U, NTSC-J), Going Commando (NTSC-U,
+NTSC-U v2, PAL) and Up Your Arsenal (PAL, NTSC-U) work with a keyboard and mouse
+out of the box. It is built into the port and always on. (R&C PAL v1 and NTSC-J
+are not tested on a disc yet.)
 
 ## Gamepad or keyboard
 
@@ -35,11 +36,20 @@ set *Button icons* to *Always keys* or *Always gamepad*.
 - In rac1's turrets (Batalia, Gaspar, Hoven) the mouse aims the turret
   directly, by the same angle for each pixel, within the turret's own range.
   The keys and a pad's left stick aim it as before.
-- Other cameras (scenes, GC's ship and vehicles) get the mouse as the right
-  stick. A pad's right stick always wins.
-- With GC's *Mirrored Levels* cheat on, the mouse still turns the view the way
-  it moves. The game flips the picture but not the camera's turn, so the mouse
-  and the gyro turn the other way round there.
+- In Up Your Arsenal the mouse turns the camera behind Ratchet and the
+  free-look camera (first person and lock-strafe) directly too. In
+  multiplayer it turns the first local player's camera the same way, in all
+  three camera modes.
+- In UYA multiplayer keys 1 to 8 take the weapons in the order of the match's
+  Quick Select ring (N60, Gravity Bomb, Rocket, Lava Gun, Blitz, Mine, Flux,
+  Morph-o-Ray). The wheel steps round that ring to the next weapon you have.
+  The keys use the game's own equip by weapon id, as the Horizon server's
+  patch does, so no ring opens.
+- Other cameras (scenes, GC's ship and vehicles, UYA's vehicles) get the mouse
+  as the right stick. A pad's right stick always wins.
+- With the *Mirrored Levels* cheat on (GC and UYA), the mouse still turns the
+  view the way it moves. The game flips the picture but not the camera's turn,
+  so the mouse and the gyro turn the other way round there.
 
 ## Gyro
 
@@ -106,6 +116,11 @@ key, and all key names (SPACE, SHIFT, ESC) are one size. On the pad the PS2
 icons come back. Only the font picture changes. *Key icons on screen* turns it
 off.
 
+In UYA the shoulder keys are drawn over the game's own tabs. The round buttons
+and the sticks are drawn into empty space of the same font picture, and their
+glyphs point there. Glyph sizes stay the same, so text keeps its layout. The
+gamepad puts every byte back.
+
 Keys are bound by their place on the keyboard (`KeyW` is the key above `KeyS`
 whatever it prints), and the game names them as your layout prints them: on an AZERTY
 keyboard the movement keys show as ZQSD.
@@ -154,15 +169,21 @@ strafe keeps no key: Ratchet strafes while you fire), X takes the last weapon.
 |---|---|
 | `port/game/common/keyboard_mouse/kbm.hpp` | Shared logic with no game in it: binds, keys to stick, mouse camera (`turn_orbit`), Quick Select, pad report |
 | `port/game/common/keyboard_mouse/core.hpp` | Shared glue: settings, binds per tick, menu keys, cursor, pad report, key icons |
+| `port/game/common/keyboard_mouse/direct.hpp` | Shared by games whose mouse turns the cameras itself (GC, UYA): tick state, weapon keys, follow and first-person cameras |
 | `port/game/common/keyboard_mouse/openrac-mod.json` | Settings and binds for all games (the launcher reads it too) |
 | `port/platform/gyro.h` | The gyro filter: calibration, spaces, dead zone, smoothing (no SDL) |
 | `port/platform/input.cpp` | Reads the gyro: player 1's gamepad, or the device's own |
 | `port/game/<game>/keyboard_mouse/` | Only the game's own parts: where the game is, its menus, its camera, its addresses per version |
+| `port/game/common/key_prompts.h` | Key icons: GC's fonts, and fonts with a glyph table (UYA, `paint_sheets`) |
+| `port/game/rac3/keyboard_mouse/mp_weapons.hpp` | UYA multiplayer's weapon keys |
+| `port/game/rac3/keyboard_mouse/key_icons.hpp` | UYA's fonts read from game memory, glyphs moved and put back |
+| `port/game/rac3-pal/host/mouse_cameras.h` | UYA's camera hooks and addresses, in its host C (shared by PAL and NTSC-U) |
 
 ### Adding a game
 
 1. Write `port/game/<game>/keyboard_mouse/keyboard_mouse.cpp` on top of
-   `core.hpp`.
+   `core.hpp`. If the mouse turns the game's cameras itself, use `direct.hpp`
+   (as GC and UYA do).
 2. Add addresses for **every** version of the game. CI checks this
    (`port/tools/versionmap/test_kbm_discs.py`).
 3. Turn the follow camera with `kbm::turn_orbit`.
@@ -173,4 +194,4 @@ route.
 
 ## Tests
 
-`ctest -R "keyboard_mouse|key_prompts|active_device|gyro|mod_"` (`input_gyro` reads SDL virtual gamepads with a gyro).
+`ctest -R "keyboard_mouse|key_prompts|key_icons|active_device|gyro|mod_"` (`input_gyro` reads SDL virtual gamepads with a gyro).

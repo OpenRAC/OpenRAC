@@ -82,6 +82,8 @@ allow	renderer/vulkan	renderer renderer/world
 allow	tests	viewer extract ios tools
 # The 2D layer every game shares records through the host program's recorder (openrac/frame.h).
 allow	ui	game/common
+# Up Your Arsenal's built-ins (game/rac3) hook the host C, which lives in rac3-pal for both discs.
+allow	game/rac3	game/rac3-pal
 
 # Known violations (docs/restructure/PROGRESS.md names the packages).
 # platform -> renderer/vulkan: the window opens the Vulkan backend itself; no package yet.

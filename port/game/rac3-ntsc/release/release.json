@@ -1496,6 +1496,10 @@
     "L01:001E2448": {
       "is": "001E24C8",
       "why": "between the same code's 0x001E2420 and 0x001E2449, both moved by +0x80 (NTSC-U 0x001E24A0, 0x001E24C9)"
+    },
+    "L39:0024DEE0": {
+      "is": "0024DFE0",
+      "why": "the same instruction of the same code: func_L01_003E4428 (NTSC-U func_L01_003E2638) +0x14, 7 of 7 places agree"
     }
   },
   "mp_hostgen": {

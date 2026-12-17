@@ -100,7 +100,8 @@ class Rac3MultiplayerBuildConfig(unittest.TestCase):
                     source = (GAMES / "rac3-pal/host/mp_fixes.c").read_text(encoding="utf-8").replace("\\\n", "")
                     definition = re.search(r"^#define MP_FIX\(([^)]*)\)", source, re.MULTILINE)
                     parameters = [part.strip() for part in definition[1].split(",")]
-                    columns = [parameters.index(name) for name in ("delete_moby", "delete_light")]
+                    columns = [parameters.index(name)
+                               for name in ("delete_moby", "delete_light", "gadget_equip")]
                     header = (folder.parent / "host/mp_fixes.h").read_text(encoding="utf-8")
                     for row in re.finditer(r"^MP_FIX\(([^)]*)\)", header, re.MULTILINE):
                         fields = [part.strip() for part in row[1].split(",")]

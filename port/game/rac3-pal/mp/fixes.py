@@ -65,7 +65,13 @@ FIXED = [
      "the pause menu's camera page update (its up/down, left/right and speed rows)"),
     ("005EAE70", "gameplay", "rac3CameraModeCommitMap", "wrap",
      "the pause menu's camera mode commit (the player's slot's mode, D_002410F8)"),
+    ("00673A80", "", "", "ref",
+     "a player's gadget equip by id, when the player owns it (the keyboard's weapon keys)"),
+    ("0056DF80", "gameplay", "rac3CameraStickMap", "wrap",
+     "the follow camera's stick read (third person: the keyboard's mouse turns the camera there)"),
 ]
+# The rows of FIXED that are the keyboard and mouse's, not stock-bug fixes.
+KEYBOARD_ROWS = {"00673A80", "0056DF80"}
 
 BEGIN = "# --- the stock-bug fixes' rows: written by mp/fixes.py, do not edit by hand ---"
 END = "# --- end of the stock-bug fixes' rows ---"
@@ -100,8 +106,9 @@ def build(source: Path) -> tuple[list[str], list[str]]:
                 raise SystemExit(f"fixes.py: level 39's {l39} has no place in map {m} in the catalogue")
             places.append(place)
             if port != "ref":
+                why = "the keyboard and mouse's hook" if l39 in KEYBOARD_ROWS else "a stock bug fixed"
                 lines.append(f"func_L{m}_{place}\t{lib}\t{name}{m}\t{port}\tmap {m}'s copy of {what} "
-                             f"(level 39's {l39}): a stock bug fixed (host/mp_fixes.c)")
+                             f"(level 39's {l39}): {why} (host/mp_fixes.c)")
         macros.append(f"MP_FIX({m}, " + ", ".join(places) + ")")
     return lines, macros
 

@@ -90,6 +90,8 @@
 #define RAC3_ADDR_0x001D4BD0u 0x001D4BD0u
 /* release.json: Veldin's program (rac3_level_pairs.py): the same instruction of the same code: func_L01_004CA270 (NTSC-U func_L01_004C6638) +0x138, 7 of 7 places agree */
 #define RAC3_ADDR_0x001D4C40u 0x001D4C40u
+/* D_001D4C60 (names.tsv, the same address) */
+#define RAC3_ADDR_0x001D4C60u 0x001D4C60u
 /* release.json: Veldin's program (rac3_level_pairs.py): between the same code's 0x001D4C80 and 0x001D4CA8, both moved by +0x0 (NTSC-U 0x001D4C80, 0x001D4CA8) */
 #define RAC3_ADDR_0x001D4CA0u 0x001D4CA0u
 /* D_001D4CE8 (names.tsv, the same address) */
@@ -108,6 +110,8 @@
 #define RAC3_ADDR_0x001D5458u 0x001D5458u
 /* D_001D545C (names.tsv, the same address) */
 #define RAC3_ADDR_0x001D545Cu 0x001D545Cu
+/* D_001D5477 (names.tsv, the same address) */
+#define RAC3_ADDR_0x001D5477u 0x001D5477u
 /* release.json: the two font headers (FontUpload func_0038E2B0 reads them, FontSelect func_0038E530 copies the selected one's into 0x001D55C0): NTSC-U's boot program registers a font's header at the same address (f_0038E140: lui 0x1D, addiu 0x55D0, the font's index times 4, sw), and Veldin's FontSelect reads it there too (f_0040D548) */
 #define RAC3_ADDR_0x001D55D0u 0x001D55D0u
 /* D_001D55E8 (names.tsv, the same address) */
@@ -526,6 +530,8 @@
 #define RAC3_LADDR_39_0x0024D528u 0x0024D628u
 /* the same instruction of the same code: func_L39_0067A4E0 (NTSC-U func_L39_00677AE8) +0x18, 1 of 1 places agree */
 #define RAC3_LADDR_39_0x0024DE20u 0x0024DF20u
+/* the same instruction of the same code: func_L01_003E4428 (NTSC-U func_L01_003E2638) +0x14, 7 of 7 places agree */
+#define RAC3_LADDR_39_0x0024DEE0u 0x0024DFE0u
 /* the same instruction of the same code: func_L01_00403168 (NTSC-U func_L01_00400DF8) +0xB4, 11 of 11 places agree */
 #define RAC3_LADDR_39_0x0025D6C0u 0x0025D7C0u
 /* the same instruction of the same code: func_L39_0059C910 (NTSC-U func_L39_0059B580) +0x60, 3 of 3 places agree */

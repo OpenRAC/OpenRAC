@@ -30,6 +30,7 @@
 #include "game/common/particle_texture_cache.h"
 #include "renderer/frame/ui_records.h"
 #include "renderer/textures/pcsx2_pack.h"
+#include "renderer/textures/sharp_cells.h"
 #include "renderer/textures/texture.h"
 #include "renderer/textures/texture_pack.h"
 #include "renderer/textures/texture_pool.h"
@@ -124,6 +125,26 @@ void check_ui_image(const PackIndices& indices, const PackPalette& palette) {
     Rgba8Image image(32, 16);
 
     CHECK(!pcsx2_pack::replace_indexed8(image, indices, palette, AlphaScale::Gs, true));
+}
+
+// A native 2D image a built-in painted (the key prompts, sharp_cells.h) is drawn from its sharper
+// picture, so a key stays sharp on a big screen; an image no page matches is drawn as it is.
+void test_ui_image_sharp() {
+    const Rgba8Image decoded(16, 8);
+    sharp_cells::Cell cell;
+
+    cell.w = 4;
+    cell.h = 4;
+    cell.rgb.assign(4u * 4u * 3u, 0);
+    cell.sharp.assign(8u * 8u * 3u, 200);
+    cell.game.assign(4u * 4u * 4u, 0);
+    sharp_cells::set({sharp_cells::Page{16, 8, 2, {cell}, nullptr, nullptr, nullptr}});
+    TexturePool images;
+    const TextureHandle painted = images.ui_image(77, decoded);
+
+    CHECK(images.has_mipmaps(painted));
+    sharp_cells::set({});
+    CHECK(!images.has_mipmaps(images.ui_image(78, decoded)));
 }
 
 // A level's picture is the cache's own, found again without a copy; `image` is the replaced
@@ -2083,6 +2104,7 @@ int main() {
     test_layout();
     test_pool();
     test_glyph_fields();
+    test_ui_image_sharp();
     test_resting_fields();
     test_thin_glyph_marks();
     test_absurd_sizes();

@@ -116,6 +116,16 @@
    "status": "differs",
    "port": "host C"
   },
+  "func_L01_00413138": {
+   "is": "func_L01_00410B08",
+   "status": "differs",
+   "port": "wrap"
+  },
+  "func_L01_00413138__game": {
+   "is": "func_L01_00410B08__game",
+   "status": "differs",
+   "port": "host C"
+  },
   "func_L01_0041FE80": {
    "is": "func_L01_0041D750",
    "status": "differs",

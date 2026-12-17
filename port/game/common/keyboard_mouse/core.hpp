@@ -604,6 +604,44 @@ void on_pad(
 
 // ---- The button icons ----
 
+// The keys each button icon shows (key_prompts.h Labels), `actions` being the action of each icon
+// cell where the game is now: their first binds while the player is on the keyboard and mouse,
+// all empty (the game's own icons) on the gamepad or with the icons off. The mods' button labels
+// get them too (interface 1.31).
+inline openrac::key_prompts::Labels prompt_labels(
+    const Settings& settings, const std::array<Action, 8>& actions
+) {
+    namespace kp = openrac::key_prompts;
+    kp::Labels labels{};
+
+    // The keys while the player is on the keyboard and mouse, or always or never as the player
+    // fixed them ("Button icons": a mouse or gyro beside the pad then does not flip them).
+    const bool keys = settings.prompt_device < 0 ? openrac::frontend::keyboard_mouse_in_use()
+                                                 : settings.prompt_device == 1;
+
+    // With prompts off or the gamepad's icons wanted, the labels stay empty and the game's show.
+    if (settings.prompts && keys) {
+        // Each icon cell shows its action's first bind.
+        for (std::size_t i = 0; i < actions.size(); ++i) {
+            // Action::Count marks a cell with no action where the game is now.
+            const int bind = actions[i] != Action::Count ? settings.binds.of(actions[i])[0] : 0;
+
+            // A cell with no bind keeps the game's own icon.
+            if (bind != 0) {
+                labels[i] = openrac_bind_to_name(bind);
+            }
+        }
+
+        // The sticks: the movement keys and the mouse.
+        labels[kp::kLeftStick] = move_label(settings.binds);
+        labels[kp::kRightStick] = "Mouse";
+    }
+
+    openrac::frontend::set_prompt_keys(labels.data(), static_cast<int>(labels.size()));
+
+    return labels;
+}
+
 // The game's button icons show the keys that press them while the player is on the keyboard and
 // mouse (key_prompts.h), and the game's own again on the gamepad; `actions` is the action of each
 // icon cell where the game is now. Only the fonts' pictures change, never logic. The game's fonts
@@ -630,34 +668,7 @@ inline void paint_prompts(
         return;
     }
 
-    kp::Labels labels{};
-
-    // The keys while the player is on the keyboard and mouse, or always or never as the player
-    // fixed them ("Button icons": a mouse or gyro beside the pad then does not flip them).
-    const bool keys = settings.prompt_device < 0 ? openrac::frontend::keyboard_mouse_in_use()
-                                                 : settings.prompt_device == 1;
-
-    // With prompts off or the gamepad's icons wanted, the labels stay empty and the game's show.
-    if (settings.prompts && keys) {
-        // Each icon cell shows its action's first bind.
-        for (std::size_t i = 0; i < actions.size(); ++i) {
-            // Action::Count marks a cell with no action where the game is now.
-            const int bind = actions[i] != Action::Count ? settings.binds.of(actions[i])[0] : 0;
-
-            // A cell with no bind keeps the game's own icon.
-            if (bind != 0) {
-                labels[i] = openrac_bind_to_name(bind);
-            }
-        }
-
-        // The sticks: the movement keys and the mouse.
-        labels[kp::kLeftStick] = move_label(settings.binds);
-        labels[kp::kRightStick] = "Mouse";
-    }
-
-    // The same keys for the mods' button labels (interface 1.31).
-    openrac::frontend::set_prompt_keys(labels.data(), static_cast<int>(labels.size()));
-    painter.update(fonts, labels);
+    painter.update(fonts, prompt_labels(settings, actions));
 }
 
 // ---- The frames between ticks ----
@@ -693,6 +704,36 @@ inline void direct_turn(
     out->up[1] = up.y;
     out->up[2] = up.z;
     out->pitch_limit = pitch_limit;
+}
+
+// ---- The built-in mod ----
+
+// The built-in's mod id, the same in every game.
+inline constexpr const char* kModId = "keyboard-mouse";
+// The built-in's version, the same in every game.
+inline constexpr const char* kModVersion = "2.3.0";
+
+// Hooks game `mod`'s settings (`on_settings`, run when they change) and pad reads (`on_pad`), and
+// says the keyboard and mouse loaded.
+template <class OnSettings, class OnPad>
+void hook_ticks(openrac::Mod& mod, OnSettings on_settings, OnPad on_pad) {
+    mod.on_settings(on_settings);
+    mod.on_pad(on_pad);
+    mod.info("keyboard and mouse on the " + std::string(mod.version()) + " disc");
+}
+
+// Loads every game's built-in keyboard and mouse: `load_fn(mod)` under the built-in's id.
+template <class Load>
+int load(const openrac_api* api, openrac_mod* mod, Load load_fn) {
+    return openrac::detail::load_built_in(api, mod, kModId, load_fn);
+}
+
+// Fills `info` as every game's built-in keyboard and mouse answers the port's query.
+inline void query(openrac_mod_info* info) {
+    info->api_major = OPENRAC_MOD_API_MAJOR;
+    info->api_minor = OPENRAC_MOD_API_MINOR;
+    info->id = kModId;
+    info->version = kModVersion;
 }
 
 }  // namespace kbm

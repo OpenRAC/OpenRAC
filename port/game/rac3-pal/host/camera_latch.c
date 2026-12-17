@@ -27,12 +27,17 @@
  * stepped from the camera's state, never written back. The vertical stick is left out, as in
  * Ratchet & Clank and Going Commando. The multiplayer maps' cameras (levels 39 to 53, their own
  * copies) are not latched.
+ *
+ * The same read gives the keyboard and mouse's follow hook (mouse_cameras.h) the camera, the two
+ * values and the axis, so the mouse turns the camera's offsets itself. A multiplayer map's own copy
+ * of the read (mp_fixes.c) gives it the first local player's camera the same way.
  */
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
 
 #include "game_protos.h"
+#include "mouse_cameras.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "openrac/ps2float.h"
@@ -62,6 +67,11 @@
 static gaddr s_state;     /* the stick state the last read was for */
 static unsigned s_player; /* the camera's player (the moby's +0x94) */
 static unsigned s_reads;  /* how many reads so far: the frontend sees whether one ran this tick */
+static openrac_rac3_follow_mouse_fn s_follow_mouse; /* the mouse's turn (mouse_cameras.h) */
+
+void openrac_rac3_set_follow_mouse(openrac_rac3_follow_mouse_fn fn) {
+    s_follow_mouse = fn;
+}
 
 /* abs.s and neg.s: the sign bit cleared or flipped, the rest of the pattern kept (the EE's values
  * travel as bit patterns: openrac/ps2float.h). */
@@ -91,13 +101,26 @@ static int locked(gaddr state) {
     return (GREF(uint32_t, state + STATE_FLAGS) & 1u) != 0;
 }
 
-/* Reads the sticks for the follow camera, notes which camera it was, and scales the turn by the
- * sensitivity. */
+/* Reads the sticks for the follow camera, notes which camera it was, lets the mouse turn the
+ * camera (mouse_cameras.h) and scales the turn by the sensitivity. */
 void func_L01_003E92F8(gaddr camera, gaddr x, gaddr y) {
     func_L01_003E92F8__game(camera, x, y);
     s_state = GREF(gaddr, camera + 0x70u) + 0x1E0u;
     s_player = GREF(uint32_t, camera + 0x94u);
     ++s_reads;
+
+    /* The mouse turns the camera itself, before the camera turns by the values read. */
+    if (s_follow_mouse != NULL && s_player < 8) {
+        const gaddr entry = CAMERA_AXES + s_player * CAMERA_ENTRY;
+        float up[3];
+
+        /* The axis is three floats of the player's camera entry. */
+        for (int i = 0; i < 3; ++i) {
+            up[i] = GREF(float, entry + 0x20u + 4u * (unsigned)i);
+        }
+
+        s_follow_mouse(camera, x, y, up);
+    }
 
     /* Sensitivity above 100%: scale the stick's turn, as in rac1 and rac2 (not the turn the camera
      * keeps from its state's +0x1C while the stick is centred). */
@@ -205,6 +228,22 @@ static int camera_turn(
     *radians = turned;
 
     return isfinite(turned) ? 1 : 0;
+}
+
+void openrac_rac3_mp_follow(uint32_t camera, uint32_t x, uint32_t y, uint32_t axis) {
+    /* No hook: the stick turns the camera alone. */
+    if (s_follow_mouse == NULL) {
+        return;
+    }
+
+    float up[3];
+
+    /* The axis is three floats. */
+    for (int i = 0; i < 3; ++i) {
+        up[i] = GREF(float, axis + 4u * (unsigned)i);
+    }
+
+    s_follow_mouse(camera, x, y, up);
 }
 
 /* From crt0 (entry.c), with the other host hooks: nothing else names this file. */

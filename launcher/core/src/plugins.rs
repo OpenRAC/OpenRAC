@@ -932,10 +932,8 @@ pub fn list(dir: &Path, game: &str, version: &str) -> Result<Vec<PluginView>, St
             tool: m.tool.as_ref().map(|t| t.page.clone()),
         });
     }
-    // The old keyboard-mouse mod is built into the port now, which does not load a copy of it.
-    if crate::keyboard_mouse::supported(game, version) {
-        out.retain(|v| v.id != crate::keyboard_mouse::ID);
-    }
+    // The old keyboard-mouse mod is built into the port now, so a copy of it is never listed.
+    out.retain(|v| v.id != crate::keyboard_mouse::ID);
     // So is OpenRAC Editor's editor-runtime mod (the player of a map's cutscenes and behaviours).
     if game == "rac1" {
         out.retain(|v| v.id != EDITOR_RUNTIME);
@@ -2240,6 +2238,19 @@ mod tests {
 
         std::fs::write(dir.join(LIST), r#"{"format": 2, "mods": []}"#).unwrap();
         assert!(list(dir, "rac1", "pal").unwrap_err().contains("newer format"));
+    }
+
+    #[test]
+    fn the_old_keyboard_mouse_mod_is_never_listed() {
+        // Built into the port now: a copy of the old mod is hidden in every game, with or without
+        // the built-in keyboard and mouse.
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        installed_mod(dir, crate::keyboard_mouse::ID, json!({}));
+        installed_mod(dir, "a", json!({}));
+        for (game, version) in [("rac1", "pal"), ("rac4", "ntsc")] {
+            assert_eq!(ids(&list(dir, game, version).unwrap()), ["a"], "{game} {version}");
+        }
     }
 
     #[test]

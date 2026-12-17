@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 
-//! Keyboard and mouse: the keyboard and mouse controls of Ratchet & Clank and Going Commando,
-//! built into the port (port/game/rac1/keyboard_mouse, port/game/rac2/keyboard_mouse,
+//! Keyboard and mouse: the keyboard and mouse controls of Ratchet & Clank, Going Commando and
+//! Up Your Arsenal, built into the port (port/game/rac1/keyboard_mouse, port/game/rac2/keyboard_mouse,
+//! port/game/rac3/keyboard_mouse,
 //! docs/port/KEYBOARD_MOUSE.md), as a built-in entry of the Mods tab. It was the keyboard-mouse mod of openrac-mods. It is always on: the game starts on the
 //! gamepad and switches to the keyboard and mouse when the player uses them. The entry shows the
 //! settings its manifest declares (the same file the port embeds), and keeps their values in the
@@ -139,7 +140,9 @@ mod tests {
         for v in ["ntsc", "pal", "ntsc2"] {
             assert!(supported("rac2", v));
         }
-        assert!(!supported("rac3", "ntsc"));
+        assert!(supported("rac3", "pal"));
+        assert!(supported("rac3", "ntsc"));
+        assert!(!supported("rac4", "ntsc"));
     }
 
     #[test]

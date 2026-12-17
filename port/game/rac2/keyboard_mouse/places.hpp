@@ -21,30 +21,11 @@ namespace kbm2 {
 // minigame Menu (Circle tries again, Triangle quits), anything else (a scene, a movie, a load)
 // Cutscene.
 inline kbm::Context context_of(const char* touch) {
-    const std::string_view c = touch != nullptr ? touch : "";
-
-    // The levels' play contexts and the free camera all move Ratchet or the view: play keys.
-    if (c == "foot" || c == "grind" || c == "swim" || c == "giant_clank" || c == "default"
-        || c == "ship" || c == "look_around") {
-        return kbm::Context::Play;
-    }
-
-    // The title, its menus, the pause menu, the map and a minigame take the menu keys.
-    if (c == "front_end" || c == "menu" || c == "map" || c == "minigame") {
-        return kbm::Context::Menu;
-    }
-
-    // The vendor's screen keeps the vendor's own key set (kbm.hpp's Context::Vendor).
-    if (c == "vendor") {
-        return kbm::Context::Vendor;
-    }
-
-    // A frozen game asking a question (quit?, a memory card message) is a dialog.
-    if (c == "dialog") {
-        return kbm::Context::Dialog;
-    }
-
-    return kbm::Context::Cutscene;
+    return kbm::touch_context(
+        touch,
+        {"foot", "grind", "swim", "giant_clank", "default", "ship", "look_around"},
+        {"front_end", "menu", "map", "minigame"}
+    );
 }
 
 // Whether confirming presses Start as well: only on the title's own screens (its movie's "Press

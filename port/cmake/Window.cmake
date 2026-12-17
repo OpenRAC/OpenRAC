@@ -781,6 +781,15 @@ openrac_add_test(keyboard_mouse_rac2
                          game/common/key_prompts.cpp platform/gyro.cpp
                  INCLUDES . ../sdk/include game/common/include runtime/include
                  LIBS openrac_sharp_cells)
+# Up Your Arsenal's keyboard and mouse (game/rac3/keyboard_mouse), loaded as a built-in mod.
+openrac_add_test(keyboard_mouse_rac3
+                 SOURCES tests/keyboard_mouse_rac3_test.cpp game/rac3/keyboard_mouse/keyboard_mouse.cpp
+                         game/common/key_prompts.cpp platform/gyro.cpp
+                 INCLUDES . ../sdk/include game/common/include runtime/include
+                 LIBS openrac_sharp_cells)
+# Up Your Arsenal's key icons (game/rac3/keyboard_mouse/key_icons.hpp) on made-up fonts.
+openrac_add_test(key_icons_rac3 SOURCES tests/key_icons_rac3_test.cpp game/common/key_prompts.cpp
+                                INCLUDES . ../sdk/include LIBS openrac_sharp_cells)
 # The keys painted over the game's button icons (game/common/key_prompts.h) and their labels.
 openrac_add_test(key_prompts SOURCES tests/key_prompts_test.cpp game/common/key_prompts.cpp
                              INCLUDES . ../sdk/include LIBS openrac_sharp_cells)

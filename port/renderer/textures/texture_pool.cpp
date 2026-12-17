@@ -19,6 +19,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -674,6 +675,37 @@ pcsx2_pack::Picture pcsx2_ui_picture(
     return {};
 }
 
+// A built-in's sharper picture of a texture it painted (the key prompts), with the keys drawn from
+// a pack's glyph atlas over it; only on the GPU. Null when no page matches. `what` and `id` name
+// the texture in the log.
+std::shared_ptr<const Rgba8Image> sharp_upload(
+    const Rgba8Image& image,
+    const std::vector<sharp_cells::Found>& painted,
+    bool dump,
+    std::string_view what,
+    std::uint64_t id
+) {
+    sharp_cells::Picture picture;
+
+    // Only a texture a page matches has one.
+    if (!sharp_cells::picture(image.width, image.height, image.pixels.data(), picture)) {
+        return nullptr;
+    }
+
+    auto big = std::make_shared<Rgba8Image>();
+
+    big->width = picture.width;
+    big->height = picture.height;
+    big->pixels = std::move(picture.pixels);
+    // The keys drawn from a pack's glyph atlas, over the sharper ones.
+    draw_cells(*big, image, painted, dump, true);
+    log::info(
+        "textures: {} {:#x} drawn from a sharper picture ({}x{})", what, id, big->width, big->height
+    );
+
+    return big;
+}
+
 }  // namespace
 
 TextureHandle TexturePool::ui_image(
@@ -715,8 +747,16 @@ TextureHandle TexturePool::ui_image(
         drawn = pcsx2_ui_picture(picture.width, picture.height, *indexed, pending);
     }
 
+    // A built-in's sharper picture of an image it painted (the key prompts), for one no pack
+    // replaced.
+    std::shared_ptr<const Rgba8Image> sharp =
+        !packed && !drawn && !painted.empty()
+            ? sharp_upload(image, painted, false, "the 2D image", hash)
+            : nullptr;
     const TextureHandle handle = add(std::move(picture), AlphaScale::Gs, "2D image", false, true);
     Entry& entry = m_entries[handle - 1];
+
+    entry.sharp = std::move(sharp);
 
     entry.pack_replacement = packed;
     entry.pack_queued = replaced.queued;
@@ -1367,38 +1407,6 @@ bool claims_too_much(const gs::Tex0& tex0) {
     return true;
 }
 
-// A built-in's sharper picture of a texture it painted (the key prompts), with the keys drawn from
-// a pack's glyph atlas over it; only on the GPU. Null when no page matches.
-std::shared_ptr<const Rgba8Image> sharp_upload(
-    const Rgba8Image& image,
-    const std::vector<sharp_cells::Found>& painted,
-    bool dump,
-    std::uint32_t tbp
-) {
-    sharp_cells::Picture picture;
-
-    // Only a texture a page matches has one.
-    if (!sharp_cells::picture(image.width, image.height, image.pixels.data(), picture)) {
-        return nullptr;
-    }
-
-    auto big = std::make_shared<Rgba8Image>();
-
-    big->width = picture.width;
-    big->height = picture.height;
-    big->pixels = std::move(picture.pixels);
-    // The keys drawn from a pack's glyph atlas, over the sharper ones.
-    draw_cells(*big, image, painted, dump, true);
-    log::info(
-        "textures: the upload at block {:#x} drawn from a sharper picture ({}x{})",
-        tbp,
-        big->width,
-        big->height
-    );
-
-    return big;
-}
-
 }  // namespace
 
 std::uint64_t TexturePool::note_conversion(const Conversion& c) const {
@@ -1677,8 +1685,9 @@ TextureHandle TexturePool::add_conversion(Conversion& c) {
     // A built-in's sharper picture of a texture it painted (the key prompts), for a texture no
     // pack replaced.
     std::shared_ptr<const Rgba8Image> sharp =
-        !c.packed && !c.cropped && !c.drawn ? sharp_upload(c.image, c.painted, c.dump, c.tex0.tbp0)
-                                            : nullptr;
+        !c.packed && !c.cropped && !c.drawn
+            ? sharp_upload(c.image, c.painted, c.dump, "the upload at block", c.tex0.tbp0)
+            : nullptr;
     const TextureHandle h = add(std::move(c.image), AlphaScale::Gs, "upload");
     auto& entry = m_entries[h - 1];
 

@@ -23,6 +23,7 @@
 
 #include "game/common/keyboard_mouse/controls.hpp"
 #include "game/common/keyboard_mouse/core.hpp"
+#include "game/common/keyboard_mouse/direct.hpp"
 #include "game/common/mods.h"
 #include "game/rac2/host/follow_mouse.h"
 #include "game/rac2/host/gui_texts.h"
@@ -59,10 +60,7 @@ constexpr std::array<Disc, 3> kDiscs = {{
     {"ntsc2", 0x001B1584u, 0x001B96C0u, 0x00189E20u, 0x001A73B8u, "func_002AE6C8", 0x001A7A4Cu},
 }};
 
-// The console's main RAM, 32 MiB (documented).
-constexpr std::uint32_t kRamBytes = 32u << 20;
-// A tick number that stands for none yet.
-constexpr std::uint32_t kNoTick = 0xFFFFFFFFu;
+using kbm::kNoTick;
 
 // NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the mod's free functions and the game's hooks carry no state pointer (11.4)
 // The mod's handle and the running disc's row, set at load.
@@ -74,17 +72,10 @@ kbm::Settings g_set;
 float g_last_px = -1.0f;  // the pointer's last place in a menu, game pixels
 float g_last_py = -1.0f;  // The pointer's last place in a menu, down.
 
-// What the keys and the mouse hold now.
-kbm::Virtual g_pad;
-kbm::KeyStick g_keys;
-kbm::MouseLook g_look;
-kbm::RingPointer g_ring;
-kbm::Latch g_latch;
-kbm::Pulser g_pulses;
-kbm::MenuDirections g_dirs;
-bool g_ring_open = false;                 // The Quick Select ring was open at the last tick.
-std::uint32_t g_tick = kNoTick;           // The tick now, kNoTick before the first.
-kbm::Capture g_capture;                   // Holds the cursor in the window while in play.
+// What the keys and the mouse hold now, the cameras the mouse turns and the weapon keys.
+kbm::PlayState g_play;
+kbm::DirectCameras g_cams;
+kbm::WeaponKeys g_weapons;
 openrac::key_prompts::Painter g_painter;  // Draws the keys' icons over the fonts' button icons.
 
 // The menus' texts the game drew last (gui_texts.h), kept while no frame drew any for a few ticks;
@@ -117,31 +108,10 @@ int g_strip_count = 0;                     // How many of g_strip are in use.
 std::array<kbm::PromptSpot, OPENRAC_RAC2_PROMPT_SPOTS_MAX> g_spots{};
 int g_spot_count = 0;
 
-// The follow camera turned by the mouse itself (follow_mouse.h): the motion since its last turn,
-// the tick it last turned at, and the tilt the mouse holds (the eye's elevation above Ratchet).
-// While it runs the mouse is no right stick: no spring between the mouse and the view.
-float g_follow_dx = 0.0f;
-float g_follow_dy = 0.0f;
-std::uint32_t g_follow_tick = kNoTick;
-// A camera hook seen within this many ticks is still running.
-constexpr std::uint32_t kFollowSeenTicks = 2;
-bool g_follows = false;       // the mouse turns the follow camera itself now
-bool g_gyro_on = false;       // the gyro aimed at the last tick: the frames between follow it too
-bool g_mouse_counts = false;  // the mouse counted at the last tick (cursor captured in play)
-bool g_pad_look = false;      // the pad's right stick has the camera
-kbm::OrbitTilt g_tilt;        // The tilt the mouse holds.
-kbm::OrbitLocks g_follow_locks;         // what the game locked at the camera's last turn
-kbm::Vec3 g_follow_up = kbm::kWorldUp;  // Ratchet's up at the camera's last turn.
-float g_follow_range = 0.0f;            // the game's tilt range, 0 for no tilt
-// The mouse's turn the ticks since the last frame made (frontend/mouse_turn.h's tick_yaw).
-float g_tick_yaw = 0.0f;
-// The first-person camera (L1's view, the first-person mode) turned by the mouse itself
-// (follow_mouse.h's aligned hook): the motion since its last turn, the tick it last ran at, the
-// hero's up and the game's locks then. While it runs the mouse turns it, not the follow camera.
-float g_aim_dx = 0.0f;
-float g_aim_dy = 0.0f;
-std::uint32_t g_aligned_tick = kNoTick;
-bool g_aims = false;  // the mouse turns the first-person camera itself now
+// The follow camera's tilt range (follow_mouse.h), 0 for no tilt. The first-person camera (L1's
+// view, the first-person mode; follow_mouse.h's aligned hook): the hero's up and the game's locks
+// at its last turn.
+float g_follow_range = 0.0f;
 kbm::Vec3 g_aligned_up = kbm::kWorldUp;
 kbm::OrbitLocks g_aligned_locks;
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
@@ -156,6 +126,11 @@ constexpr std::uint32_t kFollowEye = 0x170u;
 constexpr std::uint32_t kFollowTiltTarget = 0x1C8u;
 constexpr std::uint32_t kFollowTiltSpeed = 0x1CCu;
 constexpr std::uint32_t kFollowLocks = 0x1D0u;
+// The size of the follow camera's data, of the first-person camera's rows and of its state the
+// hooks read.
+constexpr std::uint32_t kFollowBytes = 0x200u;
+constexpr std::uint32_t kAlignedBytes = 0x40u;
+constexpr std::uint32_t kAlignedStateBytes = 0x20u;
 
 // A tick's input and where the game is, with the on-screen pad's context.
 struct Tick : kbm::TickInput {
@@ -331,10 +306,10 @@ void walk_to_clicked() {
     // Wait between steps, so the menu follows each press.
     if (g_click_wait > 0) {
         --g_click_wait;
-    } else if (g_pulses.idle()) {
+    } else if (g_play.pulses.idle()) {
         // Steps left press the d-pad; then Cross confirms if the click asked for it.
         if (g_click_left > 0 || g_click_confirm) {
-            g_pulses.push(g_click_left > 0 ? g_click_step : kbm::kCross);
+            g_play.pulses.push(g_click_left > 0 ? g_click_step : kbm::kCross);
         }
 
         g_click_pending = g_click_left-- > 0;
@@ -350,14 +325,14 @@ void seek_next() {
 
     // Only one seek runs at a time: the grid's frame first, then the ring's highlight.
     if (g_grid.active()) {
-        seek_press = g_grid.update(g_sprites.data(), g_sprite_count, g_pulses.idle());
+        seek_press = g_grid.update(g_sprites.data(), g_sprite_count, g_play.pulses.idle());
     } else if (g_ring_seek.active()) {
-        seek_press = g_ring_seek.update(g_sprites.data(), g_sprite_count, g_pulses.idle());
+        seek_press = g_ring_seek.update(g_sprites.data(), g_sprite_count, g_play.pulses.idle());
     }
 
     // A seek that wants a press this tick gets a whole one.
     if (seek_press != 0) {
-        g_pulses.push(seek_press);
+        g_play.pulses.push(seek_press);
     }
 }
 
@@ -374,8 +349,8 @@ bool vendor_mouse(bool click, float px, float py) {
         g_click_left = std::abs(steps);
         g_click_wait = 0;
         g_click_confirm = false;
-    } else if (click && kbm::gc_vendor_panel(px, py) && g_pulses.idle() && !g_click_pending) {
-        g_pulses.push(kbm::kCross);
+    } else if (click && kbm::gc_vendor_panel(px, py) && g_play.pulses.idle() && !g_click_pending) {
+        g_play.pulses.push(kbm::kCross);
     }
 
     return click;
@@ -392,8 +367,9 @@ bool text_mouse(const kbm::TextNav& nav, bool click, bool moved) {
     }
 
     // A click on the selected item confirms it: a whole press, however short the click.
-    if (click && nav.hit >= 0 && nav.hit == nav.selected && g_pulses.idle() && !g_click_pending) {
-        g_pulses.push(kbm::kCross);
+    if (click && nav.hit >= 0 && nav.hit == nav.selected && g_play.pulses.idle()
+        && !g_click_pending) {
+        g_play.pulses.push(kbm::kCross);
         return true;
     }
 
@@ -411,7 +387,7 @@ bool text_mouse(const kbm::TextNav& nav, bool click, bool moved) {
 
         // The mouse moved onto it: the selection walks all the way there, a step at a time (not in
         // a list that scrolls: its items would move on under the mouse).
-        if (moved && g_pulses.idle() && !g_click_pending && !nav.scrolls) {
+        if (moved && g_play.pulses.idle() && !g_click_pending && !nav.scrolls) {
             g_hover_target = nav.hit;
             g_click_pending = true;
             g_click_step = nav.step;
@@ -436,7 +412,7 @@ void drop_drag(float px, float py) {
         g_ring_seek.seek(slot);
     } else if (std::abs(px - g_drag_x) < kbm::kGridCellReach
                && std::abs(py - g_drag_y) < kbm::kGridCellReach && g_grid.confirm()) {
-        g_pulses.push(kbm::kCross);
+        g_play.pulses.push(kbm::kCross);
     }
 }
 
@@ -536,7 +512,7 @@ bool menu_mouse(const Tick& t, bool click) {
 
     // The click is that icon's button.
     if (click && icon != 0) {
-        g_pulses.push(icon);
+        g_play.pulses.push(icon);
         return true;
     }
 
@@ -557,110 +533,33 @@ bool menu_mouse(const Tick& t, bool click) {
 
 // The hero's block: the item in his hand (s32).
 constexpr std::uint32_t kHeroHeld = 0x1248u;
-// How long an item the keys asked for stands for the one in hand while he takes it out, so that a
-// second notch of the wheel goes on from it (a weapon switch takes about half a second).
-constexpr std::uint32_t kAskedTicks = 30u;
-
 // Item_Equip on this disc, null when the build has none (the keys then take nothing).
-// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the Quick Select's free functions carry no state pointer (11.4)
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): set at load, read by the tick (11.4)
 std::int32_t (*g_equip)(std::int32_t) = nullptr;
-std::int32_t g_asked = 0;  // the item the keys asked for last, and the tick they did
-std::uint32_t g_asked_tick = kNoTick;
-// The item in hand at the last tick, and the one before it (Last weapon takes it).
-std::int32_t g_seen_item = 0;
-std::int32_t g_previous_item = 0;
 
-// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
-
-// The item ids in the Quick Select's slots, 0 for an empty one.
-std::array<std::int32_t, kbm::kQuickSelectSlots> quick_select_slots() {
-    const openrac::Memory m = g_mod->memory();
-    std::array<std::int32_t, kbm::kQuickSelectSlots> slots{};
-
-    // Each slot is a 32-bit item id, one after another from the slots' address.
-    for (std::size_t i = 0; i < slots.size(); ++i) {
-        slots[i] = m.read<std::int32_t>(g_disc->quick_select + static_cast<std::uint32_t>(4 * i));
-    }
-
-    return slots;
-}
-
-// Returns the wheel's or the weapon keys' step: one slot on (1), one back (-1), or neither (0).
-// One on wins; one back is asked only when it is not pressed.
-int wheel_step(const Tick& t) {
-    // One slot on.
-    if (kbm::pressed_now(g_set.binds, t, Action::WeaponNext)) {
-        return 1;
-    }
-
-    // One slot back.
-    if (kbm::pressed_now(g_set.binds, t, Action::WeaponPrev)) {
-        return -1;
-    }
-
-    return 0;
-}
-
-// The number keys and the wheel: the item in a Quick Select slot, or the next one round, put in the
-// hero's hand as the Quick Select does (Item_Equip; he takes it out on his next update). Only on
-// foot, and not while the Quick Select is open (it picks the slot itself).
+// The number keys, the wheel and Last weapon: the Quick Select item they name, put in the hero's
+// hand as the Quick Select does (Item_Equip; he takes it out on his next update). Only on foot, and
+// not while the Quick Select is open (it picks the slot itself).
 void weapons(const Tick& t) {
     // No Item_Equip on this disc, the Quick Select open, or not on foot: the keys take nothing.
-    if (g_equip == nullptr || g_ring_open || t.touch == nullptr
+    if (g_equip == nullptr || g_play.ring_open || t.touch == nullptr
         || std::string_view(t.touch) != "foot") {
         return;
     }
 
-    const auto slots = quick_select_slots();
-    const auto held = g_mod->memory().read<std::int32_t>(g_disc->hero + kHeroHeld);
+    const openrac::Memory m = g_mod->memory();
+    const std::int32_t item = g_weapons.pick(
+        g_set.binds,
+        t,
+        kbm::slots_at(m, g_disc->quick_select),
+        m.read<std::int32_t>(g_disc->hero + kHeroHeld),
+        g_play.tick
+    );
 
-    // The item before the one in hand, for Last weapon.
-    if (held != g_seen_item) {
-        // An empty hand is no weapon to go back to.
-        if (g_seen_item != 0) {
-            g_previous_item = g_seen_item;
-        }
-
-        g_seen_item = held;
-    }
-
-    // For the wheel, the item asked for and not yet in hand stands for the one in hand: two
-    // notches go two on.
-    const bool asking = g_asked != 0 && g_asked != held && g_asked_tick != kNoTick
-                        && g_tick - g_asked_tick <= kAskedTicks;
-    const std::int32_t current = asking ? g_asked : held;
-
-    std::int32_t item = 0;
-
-    // The first number key pressed this tick names its slot's item.
-    for (int n = 0; n < kbm::kQuickSelectSlots && item == 0; ++n) {
-        const auto a = static_cast<Action>(static_cast<int>(Action::Weapon1) + n);
-
-        // Weapon1 to Weapon8 follow each other, one per slot.
-        if (kbm::pressed_now(g_set.binds, t, a)) {
-            item = slots[static_cast<std::size_t>(n)];
-        }
-    }
-
-    // The wheel or the weapon keys: one slot on, one back, or neither.
-    const int step = wheel_step(t);
-
-    // No number key: the wheel takes the next item round from the one in hand.
-    if (item == 0 && step != 0) {
-        item = kbm::cycle_item(slots, current, step);
-    }
-
-    // Neither: Last weapon takes the item held before this one.
-    if (item == 0 && kbm::pressed_now(g_set.binds, t, Action::WeaponLast)) {
-        item = g_previous_item;
-    }
-
-    // An empty slot, or the item already in hand, changes nothing. An item asked for and not in
-    // hand is asked for again: the hero drops a request made while he is still switching.
-    if (item != 0 && (item != held || asking)) {
+    // An item to take: the game is asked for it.
+    if (item != 0) {
         g_equip(item);
-        g_asked = item;
-        g_asked_tick = g_tick;
+        g_weapons.asked_for(item, g_play.tick);
     }
 }
 
@@ -772,23 +671,9 @@ void draw_aim(const openrac_overlay* o) {
     }
 }
 
-// Returns the tick's input `in` with where the game is: the on-screen pad's context, the keyboard
-// and mouse's context for it, and where the mouse counts.
+// Returns the tick's input `in` with where the game is (kbm::touch_tick).
 Tick tick_of(const openrac_input* in) {
-    Tick t;
-
-    t.in = in;
-    const char* hints[OPENRAC_TOUCH_HINTS_MAX] = {};
-
-    // No touch hook, or no context from it: where the game is stays unknown.
-    if (openrac_game_touch == nullptr || openrac_game_touch(&t.touch, hints) < 0) {
-        t.touch = nullptr;
-    }
-
-    t.where = kbm2::context_of(t.touch);
-    kbm::where_mouse_counts(t);
-
-    return t;
+    return kbm::touch_tick<Tick>(in, kbm2::context_of);
 }
 
 // Stops any click, seek or drag the menus have on their way.
@@ -800,11 +685,10 @@ void drop_seeks() {
 }
 
 // Takes what the game drew since the last tick (its quads, texts, button icons and map), after
-// dropping every press and seek still queued when the context changed from `before` to `where`.
-void take_frame(Context before, Context where) {
-    // A new context drops every press and seek still queued from the last one.
-    if (before != where) {
-        g_pulses.clear();
+// dropping every seek still on its way when the context `changed`.
+void take_frame(bool changed) {
+    // A new context drops every seek still on its way from the last one.
+    if (changed) {
         drop_seeks();
     }
 
@@ -830,7 +714,7 @@ void cancel_by_keys(kbm::ActionSet held, bool play) {
 
     // Going back: the steps still queued would move the page gone back to.
     if ((held & (kbm::bit(Action::MenuBack) | kbm::bit(Action::Pause))) != 0 && !play) {
-        g_pulses.clear();
+        g_play.pulses.clear();
     }
 }
 
@@ -867,15 +751,8 @@ void menus_mouse(const Tick& t, bool play, kbm::ActionSet& held) {
 // Start, and out of `play` the menu directions stepped by pulses.
 kbm::Virtual menu_buttons(const Tick& t, kbm::ActionSet held, bool play) {
     kbm::Virtual v;
-    // A dialog: Escape goes back (Triangle), never Cross, which could answer yes.
-    const bool dialog_escape = t.where == Context::Dialog && (held & kbm::bit(Action::Pause)) != 0;
 
-    v.held = kbm::buttons_for(t.where, dialog_escape ? held & ~kbm::bit(Action::Pause) : held, -1);
-
-    // Escape in a dialog is Triangle, which goes back.
-    if (dialog_escape) {
-        v.held = static_cast<std::uint16_t>(v.held | kbm::kTriangle);
-    }
+    v.held = kbm::buttons_with_dialog(t.where, held);
 
     // The ship swaps Square and Circle, so the fire key keeps firing.
     if (kbm2::is_ship(t.touch)) {
@@ -888,31 +765,9 @@ kbm::Virtual menu_buttons(const Tick& t, kbm::ActionSet held, bool play) {
         v.held = static_cast<std::uint16_t>(v.held | kbm::kStart);
     }
 
-    // Out of play the menu directions step by pulses; in play none are left queued.
-    if (!play) {
-        g_dirs.step(g_set.binds, t, held, !g_map_over, g_pulses, v);
-    } else {
-        g_pulses.clear();
-    }
+    g_play.menu_steps(g_set.binds, t, held, !g_map_over, play, v);
 
     return v;
-}
-
-// The Quick Select: Triangle held while its bind is, the mouse pointing the left stick into `v`,
-// else the movement keys. Returns whether the ring is open.
-bool quick_select(const Tick& t, kbm::ActionSet held, kbm::Virtual& v) {
-    const bool play = t.where == Context::Play;
-    const bool ring = play && (held & kbm::bit(Action::QuickSelect)) != 0;
-
-    // The ring opens with its pointer at the middle.
-    if (ring && !g_ring_open) {
-        g_ring.reset();
-    }
-
-    g_ring_open = ring;
-    kbm::left_stick(t, held, ring, g_set, g_ring, g_keys, v);
-
-    return ring;
 }
 
 // Aim held on foot (`aim_here`) presses L1 into `v`: the first-person view, where the shots go
@@ -1028,7 +883,7 @@ void camera_reset(const Tick& t, bool follow, bool pad_look, float dx) {
     // CameraReset pressed in play on the follow camera: the swing starts, the tilt let go.
     if (play && follow && kbm::pressed_now(g_set.binds, t, Action::CameraReset)) {
         g_reset_ticks = kResetTicks;
-        g_tilt.held = false;
+        g_cams.tilt.held = false;
     }
 
     // Out of play, off the follow camera, the pad's stick or a sideways turn stops the reset.
@@ -1042,95 +897,44 @@ bool mirrored() {
     return g_mod->memory().read<std::uint8_t>(g_disc->mirror) != 0;
 }
 
-// One camera takes the mouse's motion (`dx`, `dy`): first person, the follow camera, or the right
-// stick into `v` when the mouse `looks`.
-void turn_by_mouse(const Tick& t, bool looks, float dx, float dy, kbm::Virtual& v) {
-    // A motion that is no number (a device's bad report) turns nothing, or the camera goes NaN.
-    if (!std::isfinite(dx) || !std::isfinite(dy)) {
-        dx = 0.0f;
-        dy = 0.0f;
-    }
-
-    // First person, then the follow camera, then any other camera.
-    if (g_aims) {
-        g_aim_dx += dx;
-        g_aim_dy += dy;
-        g_follow_dx = 0.0f;
-        g_follow_dy = 0.0f;
-        g_look.reset();
-    } else if (g_follows) {
-        g_follow_dx += dx;
-        g_follow_dy += dy;
-        g_look.reset();
-    } else {
-        g_follow_dx = 0.0f;
-        g_follow_dy = 0.0f;
-        g_aim_dx = 0.0f;
-        g_aim_dy = 0.0f;
-        g_tilt.held = g_tilt.held && (t.play || g_gyro_on) && !g_pad_look;
-
-        // Any other camera gets the mouse as the right stick; out of play the stick rests.
-        if (looks) {
-            g_look.step(dx, dy, false, g_set.look);
-            v.right_x = g_look.x;
-            v.right_y = g_look.y;
-        } else if (t.where != Context::Play) {
-            g_look.reset();
-        }
-    }
-}
-
 // The mouse and the gyro on the cameras, with the `ring` closed and the pad's right stick not
 // turning them (`pad_look`): in play with the cursor captured the mouse turns the follow camera
 // itself (follow_mouse), and is the right stick into `v` for any other camera; the pad's own stick
-// (`pad_buttons` held for the gyro's aim) wins.
+// (`pad_buttons` held for the gyro's aim) wins. While aiming the mouse turns by its share of the
+// sensitivity (aim_sensitivity); the Mirrored Levels cheat turns the motion across round.
 void cameras(const Tick& t, bool ring, bool pad_look, std::uint16_t pad_buttons, kbm::Virtual& v) {
-    // The first-person camera ran lately (L1's view, the first-person mode): the mouse turns it.
-    const bool aligned = g_aligned_tick != kNoTick && g_tick - g_aligned_tick <= kFollowSeenTicks;
-    // The gyro aims (core.hpp): "only while aiming" is a strafe, L2 or R2 held, or first person.
-    const bool aiming = aligned || ((v.held | pad_buttons) & (kbm::kL2 | kbm::kR2)) != 0;
-    const kbm::GyroLook gyro = ring ? kbm::GyroLook{} : kbm::gyro_look(t, g_set, aiming);
+    const kbm::DirectCameras::Motion m = g_cams.motion(
+        t,
+        g_set,
+        ring,
+        pad_look,
+        v.held | pad_buttons,
+        g_aiming ? g_aim_sensitivity : 1.0f,
+        mirrored(),
+        g_play.tick
+    );
 
-    g_gyro_on = gyro.on;
-    g_mouse_counts = t.play;
-    // The mouse counts with the cursor captured in play; the gyro wherever it aims.
-    const bool looks = (t.play || gyro.on) && !ring && !pad_look;
-    // While aiming the mouse turns by its share of the sensitivity (aim_sensitivity).
-    const float mouse_scale = g_aiming ? g_aim_sensitivity : 1.0f;
-
-    // The Mirrored Levels cheat turns the sideways motion around (screen_turn).
-    const float dx =
-        kbm2::screen_turn((t.play ? t.in->mouse_dx * mouse_scale : 0.0f) + gyro.dx, mirrored());
-    const float dy = (t.play ? t.in->mouse_dy * mouse_scale : 0.0f) + gyro.dy;
-    // The follow camera ran lately.
-    const bool follow = g_follow_tick != kNoTick && g_tick - g_follow_tick <= kFollowSeenTicks;
-
-    camera_reset(t, follow, pad_look, dx);
+    camera_reset(t, kbm::DirectCameras::running(g_cams.follow_tick, g_play.tick), pad_look, m.dx);
 
     // The aim's look on the picture comes in over a few ticks (draw_aim), and goes as it is let go.
     g_aim_blend = kbm::clamp(g_aim_blend + (g_aiming ? 1.0f : -1.0f) / kAimBlendTicks, 0.0f, 1.0f);
-    g_pad_look = pad_look;
-    g_aims = looks && aligned;
-    g_follows = looks && follow && !aligned;
-    turn_by_mouse(t, looks, dx, dy, v);
+    g_cams.apply(t, m, pad_look, g_play.tick, g_play.look, g_set, v);
 }
 
-// The tick's pad from the keyboard and mouse.
-void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
+// The tick's pad from the keyboard and mouse, over the gamepad's `pad`.
+void step(const openrac_input* in, kbm::PadState pad) {
     const Tick t = tick_of(in);
     const bool play = t.where == Context::Play;
 
-    g_capture.update(*g_mod, g_set.capture, play, in);
+    bool changed = false;
+    kbm::ActionSet held = g_play.begin(*g_mod, g_set, t, changed);
 
-    const Context before = g_latch.last;
-    kbm::ActionSet held = g_latch.filter(t.where, kbm::actions_held(g_set.binds, t));
-
-    take_frame(before, t.where);
+    take_frame(changed);
     cancel_by_keys(held, play);
     menus_mouse(t, play, held);
 
     kbm::Virtual v = menu_buttons(t, held, play);
-    const bool ring = quick_select(t, held, v);
+    const bool ring = g_play.quick_select(t, held, g_set, v);
 
     weapons(t);
 
@@ -1140,9 +944,9 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
     aim(t, held, aim_here, v);
     dodge(t, held, aim_here, v);
     strafe(t, held, ring, v);
-    cameras(t, ring, pad_look, pad_buttons, v);
+    cameras(t, ring, pad.look, pad.buttons, v);
 
-    g_pad = v;
+    g_play.pad = v;
     kbm::paint_prompts(
         *g_mod,
         g_painter,
@@ -1153,47 +957,18 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
     );
 }
 
-// Reads the three floats at guest address `a` as a vector.
-kbm::Vec3 read_vec(std::uint32_t a) {
-    const openrac::Memory m = g_mod->memory();
-
-    return {m.read<float>(a), m.read<float>(a + 4u), m.read<float>(a + 8u)};
-}
-
-// Writes `v` as three floats at guest address `a`.
-void write_vec(std::uint32_t a, kbm::Vec3 v) {
-    const openrac::Memory m = g_mod->memory();
-
-    m.write<float>(a, v.x);
-    m.write<float>(a + 4u, v.y);
-    m.write<float>(a + 8u, v.z);
-}
-
-// Whether every part of `v` is a finite number.
-bool finite(kbm::Vec3 v) {
-    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
-}
-
 // Turns the follow camera's eye it wants and the one it eases towards (`offsets`): the camera's
 // reset swings them behind Ratchet; else the mouse's motion (`dx`, `dy`) turns and tilts them,
 // within the game's tilt `range`. Returns whether they changed.
 bool turn_follow(std::array<kbm::Vec3, 2>& offsets, float range, float dx, float dy) {
     // The reset swings the camera behind Ratchet.
     if (g_reset_ticks > 0) {
-        swing_behind(offsets, g_follow_up, g_follow_locks.turn);
+        swing_behind(offsets, g_cams.follow_up, g_cams.follow_locks.turn);
         return true;
     }
 
     // Else the mouse turns it, when it turns the follow camera itself now.
-    if (g_follows) {
-        const bool moved = kbm::turn_orbit(
-            offsets.data(), 2, g_follow_up, range, g_follow_locks, dx, dy, g_set.look, g_tilt
-        );
-        g_tick_yaw += g_follow_locks.turn ? 0.0f : kbm::DirectLook::yaw(dx, dy, g_set.look);
-        return moved;
-    }
-
-    return false;
+    return g_cams.follows && g_cams.turn_follow(offsets, range, dx, dy, g_set.look);
 }
 
 // The follow camera, before it turns by the stick (follow_mouse.h): the eye it wants and the
@@ -1204,56 +979,40 @@ bool turn_follow(std::array<kbm::Vec3, 2>& offsets, float range, float dx, float
 // whatever turns the camera.
 void follow_mouse(std::uint32_t camera, std::uint32_t turn, std::uint32_t tilt) {
     (void)turn;
-    g_follow_tick = g_tick;
-    const float dx = g_follow_dx;
-    const float dy = g_follow_dy;
-
-    g_follow_dx = 0.0f;
-    g_follow_dy = 0.0f;
+    const kbm::DirectCameras::Taken f = g_cams.take_follow(g_play.tick);
     const openrac::Memory m = g_mod->memory();
-    const std::uint32_t data = m.read<std::uint32_t>(camera + 0x70u);
+    const std::uint32_t data = kbm::moby_vars(m, camera);
     float up[3] = {0.0f, 0.0f, 1.0f};
 
     // Camera data outside RAM, or no follow axis this tick: no turn, and no tilt or reset held.
-    if (data < 0x00100000u || data >= kRamBytes - 0x200u || openrac_rac2_follow_axis(up) == 0) {
-        g_tilt.held = false;
+    if (!kbm::in_ram(data, kFollowBytes) || openrac_rac2_follow_axis(up) == 0) {
+        g_cams.tilt.held = false;
         g_reset_ticks = 0;
         return;
     }
 
-    g_follow_up = kbm::unit_or({up[0], up[1], up[2]}, kbm::kWorldUp);
+    g_cams.follow_up = kbm::unit_or({up[0], up[1], up[2]}, kbm::kWorldUp);
     const std::int32_t locks = m.read<std::int32_t>(data + kFollowLocks);
     const float range = openrac_rac2_follow_tilt_range();
 
-    g_follow_locks.turn = (locks & 1) != 0;
-    g_follow_locks.tilt = (locks & 2) != 0 || !(range > 0.1f && range < 1.5f);
-    g_follow_range = g_follow_locks.tilt ? 0.0f : range;
+    g_cams.follow_locks.turn = (locks & 1) != 0;
+    g_cams.follow_locks.tilt = (locks & 2) != 0 || !(range > 0.1f && range < 1.5f);
+    g_follow_range = g_cams.follow_locks.tilt ? 0.0f : range;
 
     std::array<kbm::Vec3, 2> offsets =
-        {read_vec(data + kFollowWanted), read_vec(data + kFollowEye)};
-    const bool moved = turn_follow(offsets, range, dx, dy);
+        {kbm::read_vec(m, data + kFollowWanted), kbm::read_vec(m, data + kFollowEye)};
 
-    // Write the turned offsets back only when they changed, and never as NaN or infinity.
-    if (moved && finite(offsets[0]) && finite(offsets[1])) {
-        write_vec(data + kFollowWanted, offsets[0]);
-        write_vec(data + kFollowEye, offsets[1]);
-    }
+    kbm::write_arms(
+        m, data + kFollowWanted, data + kFollowEye, offsets, turn_follow(offsets, range, f.dx, f.dy)
+    );
 
     // The mouse does not turn the camera now: it holds no tilt.
-    if (!g_follows) {
-        g_tilt.held = false;
+    if (!f.turns) {
+        g_cams.tilt.held = false;
         return;
     }
 
-    const float w = kbm::follow_target_of(g_tilt.elevation, range);
-
-    // The held tilt is the game's target: the stick state at it, at rest, and the value it tilts by.
-    // A target that is no number is not written.
-    if (g_tilt.held && std::isfinite(w)) {
-        m.write<float>(data + kFollowTiltTarget, w);
-        m.write<float>(data + kFollowTiltSpeed, 0.0f);
-        m.write<float>(tilt, kbm::follow_stick_for(w, false));
-    }
+    kbm::hold_tilt(m, g_cams.tilt, range, data + kFollowTiltTarget, data + kFollowTiltSpeed, tilt);
 }
 
 // The first-person camera, after it turned by the stick (follow_mouse.h): its view turned by
@@ -1263,41 +1022,39 @@ void follow_mouse(std::uint32_t camera, std::uint32_t turn, std::uint32_t tilt) 
 void aligned_mouse(
     std::uint32_t camera, std::uint32_t state, const float up[3], int turn_locked, int tilt_locked
 ) {
-    g_aligned_tick = g_tick;
-    const float dx = g_aim_dx;
-    const float dy = g_aim_dy;
+    const kbm::DirectCameras::Taken a = g_cams.take_aim(g_play.tick);
 
-    g_aim_dx = 0.0f;
-    g_aim_dy = 0.0f;
     g_aligned_up = kbm::unit_or({up[0], up[1], up[2]}, kbm::kWorldUp);
     g_aligned_locks.turn = turn_locked != 0;
     g_aligned_locks.tilt = tilt_locked != 0;
 
     // Not aiming, no motion, or the camera or state outside RAM: the game's view stands.
-    if (!g_aims || (dx == 0.0f && dy == 0.0f) || camera < 0x00100000u || camera >= kRamBytes - 0x40u
-        || state < 0x00100000u || state >= kRamBytes - 0x20u) {
+    if (!a.turns || (a.dx == 0.0f && a.dy == 0.0f) || !kbm::in_ram(camera, kAlignedBytes)
+        || !kbm::in_ram(state, kAlignedStateBytes)) {
         return;
     }
 
     const openrac::Memory m = g_mod->memory();
     const kbm::Vec3 u = g_aligned_up;
-    kbm::Vec3 view = kbm::unit_or(read_vec(camera), {1.0f, 0.0f, 0.0f});
+    kbm::Vec3 view = kbm::unit_or(kbm::read_vec(m, camera), {1.0f, 0.0f, 0.0f});
 
     // A sideways motion turns the view about the hero's up, unless the game locks the turn.
-    if (dx != 0.0f && !g_aligned_locks.turn) {
-        const float yaw = kbm::DirectLook::yaw(dx, dy, g_set.look);
+    if (a.dx != 0.0f && !g_aligned_locks.turn) {
+        const float yaw = kbm::DirectLook::yaw(a.dx, a.dy, g_set.look);
 
         view = kbm::rotate(view, u, yaw);
-        g_tick_yaw += yaw;
+        g_cams.tick_yaw += yaw;
     }
 
     const float tilt = m.read<float>(state + kAlignedTilt);
 
     // An up or down motion tilts the view, unless the game locks the tilt.
-    if (dy != 0.0f && !g_aligned_locks.tilt && std::isfinite(tilt)) {
+    if (a.dy != 0.0f && !g_aligned_locks.tilt && std::isfinite(tilt)) {
         // Looking down lowers the view: a turn about its side (view x up) looks up.
         const float now = kbm::clamp(
-            tilt - kbm::DirectLook::pitch(dx, dy, g_set.look), -kAlignedTiltLimit, kAlignedTiltLimit
+            tilt - kbm::DirectLook::pitch(a.dx, a.dy, g_set.look),
+            -kAlignedTiltLimit,
+            kAlignedTiltLimit
         );
         const kbm::Vec3 side = kbm::unit_or(kbm::cross(view, u), {0.0f, -1.0f, 0.0f});
 
@@ -1313,63 +1070,36 @@ void aligned_mouse(
     const kbm::Vec3 side = kbm::unit_or(kbm::cross(u, view), {0.0f, 1.0f, 0.0f});
 
     // A view gone NaN or infinite is not written: the game's own view stands.
-    if (!finite(view) || !finite(side)) {
+    if (!kbm::finite(view) || !kbm::finite(side)) {
         return;
     }
 
-    write_vec(camera, view);
-    write_vec(camera + 0x10u, side);
-    write_vec(camera + 0x20u, kbm::cross(view, side));
+    kbm::write_vec(m, camera, view);
+    kbm::write_vec(m, camera + 0x10u, side);
+    kbm::write_vec(m, camera + 0x20u, kbm::cross(view, side));
 }
 
 // The turn the next tick makes for mouse motion it has not read yet (frontend/mouse_turn.h), while
 // the mouse turns the follow camera or the first-person camera itself, with Low-latency mouse
 // camera on (else the frames are the interpolated camera).
 bool picture_turn(float dx, float dy, openrac::frontend::MouseTurn* out) {
-    const float tick_yaw = g_tick_yaw;
-
-    g_tick_yaw = 0.0f;
-
-    // No mod, Low-latency mouse camera off, no camera the mouse turns, the pad's stick, or a reset.
-    if (g_mod == nullptr || !g_set.low_latency || (!g_follows && !g_aims) || g_pad_look
-        || g_reset_ticks > 0) {
+    // No mod yet, or the camera's reset swings it: the frames are the interpolated camera.
+    if (g_mod == nullptr || g_reset_ticks > 0) {
+        g_cams.tick_yaw = 0.0f;
         return false;
-    }
-
-    kbm::add_pending_gyro(g_gyro_on, g_mouse_counts, g_set, dx, dy);
-    // The frames between ticks turn the way the tick will (cameras' screen_turn).
-    dx = kbm2::screen_turn(dx, mirrored());
-
-    // The first-person camera turns about the hero's up, within the game's tilt limit.
-    if (g_aims) {
-        kbm::direct_turn(
-            dx, dy, g_set.look, g_aligned_up, g_aligned_locks, kAlignedTiltLimit, true, out
-        );
-        out->tick_yaw = tick_yaw;
-        return true;
     }
 
     const float limit = g_follow_range > 0.0f ? kbm::follow_max_elevation(g_follow_range) : 0.0f;
 
-    kbm::direct_turn(dx, dy, g_set.look, g_follow_up, g_follow_locks, limit, false, out);
-    out->tick_yaw = tick_yaw;
-
-    return true;
+    return g_cams.frame_turn(
+        dx, dy, g_set, mirrored(), g_aligned_up, g_aligned_locks, kAlignedTiltLimit, limit, out
+    );
 }
 
 // Takes the host's pad read for `port`: fills the `size` bytes of `report` from this tick's keys
 // and mouse.
 void on_pad(int port, std::uint8_t* report, int size) {
-    kbm::on_pad(
-        *g_mod, port, report, size, g_tick, g_pad, [](const openrac_input* in, kbm::PadState pad) {
-            step(in, pad.buttons, pad.look);
-        }
-    );
-}
-
-// The game's ticks a second: the PAL disc's 50, the others' 60.
-float ticks_per_second(const openrac::Mod& mod) {
-    return mod.version() == "pal" ? 50.0f : 60.0f;
+    g_play.read_pad(*g_mod, port, report, size, step);
 }
 
 // Returns strafe_fire's number for its text: "always" is 2, "firing" 1, anything else off (0).
@@ -1404,7 +1134,7 @@ const char* strafe_fire_text(int fire) {
 
 // Reads the settings into the mod's state, at load and when they change.
 void read_settings(openrac::Mod& mod) {
-    g_set = kbm::read_settings(mod, ticks_per_second(mod));
+    g_set = kbm::read_settings(mod, kbm::ticks_per_second(mod));
     g_vignette = mod.setting<bool>("aim_vignette");
     g_aim_toggle = mod.setting<bool>("aim_toggle");
     const auto sensitivity = static_cast<float>(mod.setting<double>("aim_sensitivity"));
@@ -1415,7 +1145,7 @@ void read_settings(openrac::Mod& mod) {
 
     // strafe_fire's text: "always" is 2, "firing" 1, anything else off.
     g_strafe_fire = strafe_fire_of(strafe);
-    g_strafe_ticks = static_cast<int>(std::lround(kStrafeAfterFiring * ticks_per_second(mod)));
+    g_strafe_ticks = static_cast<int>(std::lround(kStrafeAfterFiring * kbm::ticks_per_second(mod)));
 }
 
 // ---- The keyboard and mouse's page in the pause menu ----
@@ -1979,16 +1709,9 @@ const Disc* disc_of(const openrac::Mod& mod) {
 
 // Resets the keyboard and mouse's state, as at a new load.
 void reset_state() {
-    g_pad = kbm::Virtual{};
-    g_keys = kbm::KeyStick{};
-    g_look.reset();
-    g_ring.reset();
-    g_latch = kbm::Latch{};
-    g_pulses.clear();
-    g_dirs.reset();
-    g_ring_open = false;
-    g_tick = kNoTick;
-    g_capture.reset();
+    g_play.reset();
+    g_cams.reset();
+    g_weapons = {};
     g_painter.forget();
     g_text_count = 0;
     g_click_pending = false;
@@ -1996,29 +1719,12 @@ void reset_state() {
     g_grid.reset();
     g_ring_seek.reset();
     g_dragging = false;
-
-    g_follow_dx = 0.0f;
-    g_follow_dy = 0.0f;
-    g_follow_tick = kNoTick;
-    g_tick_yaw = 0.0f;
-    g_follows = false;
-    g_aim_dx = 0.0f;
-    g_aim_dy = 0.0f;
-    g_aligned_tick = kNoTick;
-    g_aims = false;
     g_aligned_locks = {};
-    g_gyro_on = false;
-    g_mouse_counts = false;
-    g_tilt = {};
-    g_asked = 0;
-    g_asked_tick = kNoTick;
     g_reset_ticks = 0;
     g_aiming = false;
     g_aim_blend = 0.0f;
     g_aim_on = false;
     g_dodge_tick = -1;
-    g_seen_item = 0;
-    g_previous_item = 0;
 }
 
 // Hooks the cameras (follow_mouse.h), the picture's turn for mouse motion not yet read and the
@@ -2073,9 +1779,7 @@ void load(openrac::Mod& mod) {
     end_capture();
     g_pending_preset = -1;
     add_controls_page(mod);
-    mod.on_settings([] { read_settings(*g_mod); });
-    mod.on_pad([](int port, std::uint8_t* report, int size) { on_pad(port, report, size); });
-    mod.info("keyboard and mouse on the " + std::string(mod.version()) + " disc");
+    kbm::hook_ticks(mod, [] { read_settings(*g_mod); }, on_pad);
 }
 
 }  // namespace
@@ -2083,14 +1787,11 @@ void load(openrac::Mod& mod) {
 namespace openrac::keyboard_mouse {
 
 void query(openrac_mod_info* info) {
-    info->api_major = OPENRAC_MOD_API_MAJOR;
-    info->api_minor = OPENRAC_MOD_API_MINOR;
-    info->id = "keyboard-mouse";
-    info->version = "2.3.0";
+    kbm::query(info);
 }
 
 int load(const openrac_api* api, openrac_mod* mod) {
-    const int result = openrac::detail::load_built_in(api, mod, "keyboard-mouse", ::load);
+    const int result = kbm::load(api, mod, ::load);
 
     // Loaded: the overlay's activity follows the aim's vignette.
     if (result == 0) {

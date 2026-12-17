@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -915,6 +916,44 @@ enum class Context : int {
     Flight,     // the ship: landing, take-off, the flight between planets (mode 6)
     Slideshow,  // mode 7: Start skips
 };
+
+// The touch context `touch` (null for none) of a game that has the touch pad's names as a context:
+// a name in `play` (the levels' play contexts) is Play, in `menu` Menu, "vendor" Vendor, "dialog"
+// Dialog, anything else (a scene, a movie, a load) Cutscene.
+inline Context touch_context(
+    const char* touch,
+    std::initializer_list<std::string_view> play,
+    std::initializer_list<std::string_view> menu
+) {
+    const std::string_view c = touch != nullptr ? touch : "";
+
+    // A name in a list stands for that list's context.
+    const auto in = [c](std::initializer_list<std::string_view> names) {
+        return std::find(names.begin(), names.end(), c) != names.end();
+    };
+
+    // The levels' play contexts move the hero, a vehicle or the view: play keys.
+    if (in(play)) {
+        return Context::Play;
+    }
+
+    // The title, its menus and the pause menu take the menu keys.
+    if (in(menu)) {
+        return Context::Menu;
+    }
+
+    // The vendor's screen keeps the vendor's own key set.
+    if (c == "vendor") {
+        return Context::Vendor;
+    }
+
+    // A frozen game asking a question is a dialog.
+    if (c == "dialog") {
+        return Context::Dialog;
+    }
+
+    return Context::Cutscene;
+}
 
 // The boot program's and a level's modes (games/rac1 map_002465F8.c's dispatch).
 inline Context context_of(int loaded_level, int level_mode, int boot_mode) {
