@@ -122,7 +122,7 @@ system_webkit() {
         "$ubuntu_snapshot" "$codename" "$ubuntu_snapshot" "$codename-updates" \
         "$ubuntu_snapshot" "$codename-security" > "$list"
     apt=(apt-get -q -o "Dir::Etc::SourceList=$list" -o Dir::Etc::SourceParts=-)
-    if ! { retry "${apt[@]}" update \
+    if ! { retry "${apt[@]}" -o APT::Update::Error-Mode=any update \
         && retry "${apt[@]}" install -y --no-install-recommends curl pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev \
             librsvg2-dev libsoup-3.0-dev gcc libc6-dev; } > "$log" 2>&1; then
         tail -n 100 "$log" >&2

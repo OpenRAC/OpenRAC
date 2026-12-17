@@ -300,8 +300,9 @@ mesa_gles() {
         exit 1
     fi
     export DEBIAN_FRONTEND=noninteractive
-    if ! { apt-get -q --snapshot "$ubuntu_snapshot" update \
-        && apt-get -q --snapshot "$ubuntu_snapshot" install -y --no-install-recommends libegl-mesa0; } > "$log" 2>&1; then
+    # By default apt can return success with missing indexes after a 503.
+    if ! { retry apt-get -q --snapshot "$ubuntu_snapshot" -o APT::Update::Error-Mode=any update \
+        && retry apt-get -q --snapshot "$ubuntu_snapshot" install -y --no-install-recommends libegl-mesa0; } > "$log" 2>&1; then
         tail -n 100 "$log" >&2
         exit 1
     fi
@@ -600,6 +601,8 @@ EOF
 # The checks' programs (tests, the launcher's tests) run straight from the build: they find the
 # environment's libraries through their run path. Never for what ships.
 pixi_run_path() {
+    # The publish environment has no compiler and setup_pixi sets no linker flags there.
+    [ "${OPENRAC_PIXI_ENV:-default}" = default ] || return 0
     [ "$(uname -s)" = Linux ] || return 0
     remember LDFLAGS "$LDFLAGS -Wl,-rpath,$CONDA_PREFIX/lib"
     remember RUSTFLAGS "$RUSTFLAGS -C link-arg=-Wl,-rpath,$CONDA_PREFIX/lib"
