@@ -193,7 +193,7 @@
           report as a file
         </button>
         <button class="small ghost" onclick={() => void api.openUrl(ISSUES_URL)}>
-          <Icon name="external" size={14} />Open a GitHub issue
+          <Icon name="external" size={14} />Open an issue
         </button>
       </div>
       {#if savedTo}

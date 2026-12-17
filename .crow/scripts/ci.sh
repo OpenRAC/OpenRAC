@@ -9,7 +9,7 @@
 #
 # JOB is lint-repo, repo-tests, lint-launcher, launcher, pages, port-linux PART,
 # enhanced, port-windows PART, sdk-check, sdk-build SYSTEM, sdk-release, macos-vulkan,
-# dev-release, release-publish, stable-release, or scope (print what the run would check). A check first asks
+# dev-release, dev-publish, stable-release, or scope (print what the run would check). A check first asks
 # tools/ci_scope.py whether the change needs it, and ends with "not needed" when it does not, so
 # its status stays green.
 #
@@ -788,7 +788,7 @@ forge() { python3 tools/forge.py "$@"; }
 forge_repo() { echo "${CI_FORGE_URL:-https://git.openrac.dev}/${CI_REPO:-OpenRAC/OpenRAC}.git"; }
 
 # develop merged into master's history (-s ours: develop's tree as it is) on release/dev, and the
-# pull request to master. Its push starts the release builds, the checks and release-publish.
+# pull request to master. Its push starts the release builds, the checks and dev-publish.
 job_dev_release() {
     [ "$branch" = develop ] || { echo "start a dev release on develop" >&2; exit 1; }
     : "${FORGEJO_REPO_TOKEN:?the secret forgejo_repo_token is missing}"
@@ -819,7 +819,7 @@ for subject in subjects:
     groups[kinds.get(kind.group(1) if kind else "", "Other")].append(subject)
 head = subprocess.check_output(["git", "rev-parse", "--short", "release/develop"], text=True).strip()
 print("> [!WARNING]\n> # Do not merge by hand\n"
-      "> **The push builds every system and runs every check. `release-publish` then publishes "
+      "> **The push builds every system and runs every check. `dev-publish` then publishes "
       "the launcher on the Development channel and merges this.**\n")
 print(f"Develop at {head}: {sys.argv[1]} changes since master.\n")
 for title, items in groups.items():
@@ -834,13 +834,14 @@ PY
     say "release pull request #$number: $(dirname "$repo")/$(basename "$repo" .git)/pulls/$number"
 }
 
-gh_release() { python3 tools/github_release.py "$@"; }
+# The launcher's releases on Forgejo.
+release() { python3 tools/forge_release.py "$@"; }
 
 # The installers on the draft TAG, each signed, and the update signatures beside them in DIR:
 # what updater_manifest.py reads. A release without one system would leave its players behind.
 fetch_signatures() {
     local tag=$1 dir=$2 pattern have sigs
-    gh_release assets "$tag" > "$out/assets.txt"
+    release assets "$tag" > "$out/assets.txt"
     rm -rf "$dir" && mkdir -p "$dir"
     # The updater's file of each system, and the .sig it is checked with (the .deb and .dmg are
     # installed by hand and have none).
@@ -856,7 +857,7 @@ fetch_signatures() {
             || { echo "$have is not signed: nothing published" >&2; exit 1; }
     done
     mapfile -t sigs < <(grep '\.sig$' "$out/assets.txt")
-    gh_release files "$tag" "$dir" "${sigs[@]}"
+    release files "$tag" "$dir" "${sigs[@]}"
 }
 
 # TAG on SHA on Forgejo. A tag already on another commit stops the release.
@@ -871,32 +872,26 @@ tag_forgejo() {
     fi
 }
 
-# TAG on SHA on Forgejo, then on GitHub: the push mirror brings it (and deletes any tag Forgejo
-# lacks, so GitHub never gets one first).
-tag_both() {
-    local tag=$1 sha=$2
-    tag_forgejo "$tag" "$sha"
-    forge mirror-sync
-    gh_release wait-tag "$tag" "$sha"
-}
-
 # The version in latest.json FILE.
 manifest_version() {
     python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$1"
 }
 
-# The systems every dev release has (dev-build-*.yaml); release-publish wants all of them.
+# The systems every dev release has (dev-build-*.yaml); dev-publish wants all of them.
 dev_systems=android,linux,macos,windows
 
-# After every release build and check of a release/dev push: the staging draft launcher-staging on
-# GitHub holds every system's files of this commit, signed (dev-build.sh upload). It gets the
-# latest.json, the tag launcher-dev-develop moves to this commit on Forgejo and through the mirror
-# to GitHub, and the draft replaces the channel's release: one release, launcher-dev-develop, with
-# the newest build (github_release.py promote; the old release goes only through retire's checks).
-# Then the release pull request is merged.
-job_release_publish() {
+# Where the launcher's releases are (forge_release.py, updater_manifest.py).
+releases_url=https://git.openrac.dev/OpenRAC/OpenRAC/releases
+
+# After every release build and check of a release/dev push: the staging draft launcher-staging
+# holds every system's files of this commit, signed (dev-build.sh upload). It gets its latest.json
+# and becomes the version's release launcher-dev-X.Y.Z-dev.N; the channel launcher-dev-develop
+# then names it (forge_release.py channel), the channel's old versions go but the newest two
+# (prune), and the release pull request is merged. A run again after a failure picks up where it
+# stopped.
+job_dev_publish() {
     : "${FORGEJO_REPO_TOKEN:?the secret forgejo_repo_token is missing}"
-    local repo channel=launcher-dev-develop sha=${CI_COMMIT_SHA:-} number version staging live='' live_number rc
+    local repo channel=launcher-dev-develop sha=${CI_COMMIT_SHA:-} number version tag staging live='' live_number rc
     local dir=$out/release
     repo=$(forge_repo)
     sha=${sha:-$(git rev-parse HEAD)}
@@ -912,10 +907,9 @@ job_release_publish() {
     . "$out/env.sh"
     staging=$OPENRAC_STAGING_TAG
 
-    # Never an older build over a newer one (a wrong clock, an old commit). The same build is a
-    # run again after the publish: only the merge may be left.
+    # Never an older build over a newer one (a wrong clock, an old commit).
     rc=0
-    gh_release file "$channel" latest.json "$out/live.json" || rc=$?
+    release file "$channel" latest.json "$out/live.json" || rc=$?
     [ "$rc" = 0 ] || [ "$rc" = 3 ] || exit "$rc"
     if [ "$rc" = 0 ]; then
         live=$(manifest_version "$out/live.json")
@@ -925,27 +919,28 @@ job_release_publish() {
         fi
     fi
 
-    if [ "${live_number:-}" = "$OPENRAC_DEV_NUMBER" ]; then
-        version=$live
-        say "$channel has $version already"
-    else
+    # The version's release, when a run before this one published it already.
+    tag=$(release list "launcher-dev-*-dev.$OPENRAC_DEV_NUMBER" | awk '$2 == "published" { print $1; exit }')
+    if [ -z "$tag" ]; then
         # The builds' version: the version base may have moved on since they ran (a stable
         # release meanwhile), the number not.
-        version=$(gh_release staged "$staging" "$sha" --systems "$dev_systems")
+        version=$(release staged "$staging" "$sha" --systems "$dev_systems")
         [ "${version##*-dev.}" = "$OPENRAC_DEV_NUMBER" ] \
             || { echo "$staging holds build ${version##*-dev.}, not $OPENRAC_DEV_NUMBER" >&2; exit 1; }
+        tag=launcher-dev-$version
         say "version $version"
         fetch_signatures "$staging" "$dir"
-        python3 tools/updater_manifest.py "$dir" --tag "$channel" --version "$version" --commit "$OPENRAC_DEV_COMMIT" \
+        python3 tools/updater_manifest.py "$dir" --tag "$tag" --version "$version" --commit "$OPENRAC_DEV_COMMIT" \
             --notes "Built from the dev release at $sha." --output "$out/latest.json"
-        gh_release upload "$staging" "$out/latest.json"
-        forge tag-move "$channel" "$sha"
-        forge mirror-sync
-        gh_release wait-tag "$channel" "$sha"
-        gh_release promote "$staging" "$channel" "$sha" --systems "$dev_systems" --title "v$version (develop)"
+        release upload "$staging" "$out/latest.json"
+        release promote "$staging" "$tag" "$sha" "$channel" --systems "$dev_systems"
     fi
+    version=${tag#launcher-dev-}
+    release channel "$channel" "$tag" --title "v$version (develop)"
+    # Old versions: a failure here leaves them for the next release, never stops this one.
+    release prune "$channel" || say "old versions of $channel were left (see above)"
     forge pr-merge "$number"
-    say "published $version and merged #$number: https://github.com/OpenRAC/OpenRAC/releases/tag/$channel"
+    say "published $version and merged #$number: $releases_url/tag/$tag"
 }
 
 # A stable version's checks: X.Y.Z, newer than the last launcher-v tag, no skipped version
@@ -961,36 +956,38 @@ stable_checks() {
 }
 
 # A stable release (stable-release.yaml): after the four stable builds (dev-build-* with
-# STABLE_VERSION) filled the draft launcher-vX.Y.Z on GitHub, its latest.json and notes, the tag
-# on the dev release's commit (Forgejo, then GitHub through the mirror) and the release published
-# as the latest: stable launchers update from it. Nothing is committed and no version is bumped
-# by hand. DRY_RUN=true stops at the draft.
+# STABLE_VERSION) filled the draft launcher-vX.Y.Z, its latest.json and notes, the tag on the dev
+# release's commit, the release published, then the channel launcher-stable names it and its old
+# versions go but the newest two. Nothing is committed and no version is bumped by hand.
+# DRY_RUN=true stops at the draft.
 job_stable_release() {
     : "${FORGEJO_REPO_TOKEN:?the secret forgejo_repo_token is missing}"
     local version=${STABLE_VERSION:?} tag state sha previous number dev word dir=$out/stable
     tag=launcher-v$version
-    state=$(gh_release state "$tag")
-    [ "$state" != published ] || { say "$tag is published already: nothing to do"; exit 0; }
-    [ "$state" = draft ] || { echo "there is no draft $tag: did every build upload?" >&2; exit 1; }
-    # The dev release the builds took (dev-build.sh upload).
-    read -r word sha dev < <(gh_release notes "$tag" | head -1) || true
-    [[ ${word:-} == source && -n ${dev:-} ]] || { echo "the draft $tag does not say its dev release" >&2; exit 1; }
-    previous=$(stable_checks)
-    number=${dev##*-dev.}
-    say "stable $version: the games of $dev at $sha, after ${previous:-no release}"
+    state=$(release state "$tag")
+    if [ "$state" != published ]; then
+        [ "$state" = draft ] || { echo "there is no draft $tag: did every build upload?" >&2; exit 1; }
+        # The dev release the builds took (dev-build.sh upload).
+        read -r word sha dev < <(release notes "$tag" | head -1) || true
+        [[ ${word:-} == source && -n ${dev:-} ]] || { echo "the draft $tag does not say its dev release" >&2; exit 1; }
+        previous=$(stable_checks)
+        number=${dev##*-dev.}
+        say "stable $version: the games of $dev at $sha, after ${previous:-no release}"
 
-    fetch_signatures "$tag" "$dir"
-    python3 tools/updater_manifest.py "$dir" --tag "$tag" --version "$version" --output "$out/latest.json"
-    python3 tools/stable_release.py notes "$version" "$sha" "$previous" "$number" --output "$out/notes.md"
-    gh_release upload "$tag" "$out/latest.json"
-    if [ "${DRY_RUN:-false}" = true ]; then
-        say "dry run: the draft $tag is ready on GitHub, nothing published"; exit 0
+        fetch_signatures "$tag" "$dir"
+        python3 tools/updater_manifest.py "$dir" --tag "$tag" --version "$version" --output "$out/latest.json"
+        python3 tools/stable_release.py notes "$version" "$sha" "$previous" "$number" --output "$out/notes.md"
+        release upload "$tag" "$out/latest.json"
+        if [ "${DRY_RUN:-false}" = true ]; then
+            say "dry run: the draft $tag is ready, nothing published"; exit 0
+        fi
+        # A release made meanwhile wins: never publish an older version after a newer one.
+        stable_checks > /dev/null
+        release publish "$tag" --sha "$sha" --channel launcher-stable --title "v$version" --notes-file "$out/notes.md"
     fi
-    # A release made meanwhile wins: never publish an older version after a newer one.
-    stable_checks > /dev/null
-    tag_both "$tag" "$sha"
-    gh_release publish "$tag" --latest --title "v$version" --notes-file "$out/notes.md"
-    say "released $tag: https://github.com/OpenRAC/OpenRAC/releases/tag/$tag"
+    release channel launcher-stable "$tag" --title "v$version"
+    release prune launcher-stable || say "old versions of launcher-stable were left (see above)"
+    say "released $tag: $releases_url/tag/$tag"
 }
 
 say "$job${part:+ $part}"
@@ -1001,7 +998,7 @@ fi
 # Every tool from pixi first (a run that has them skips the install); the rest uses them. The
 # release jobs build nothing: a small environment (pixi.toml, feature publish).
 case $job in
-    release-publish | stable-release) export OPENRAC_PIXI_ENV=publish ;;
+    dev-publish | stable-release) export OPENRAC_PIXI_ENV=publish ;;
 esac
 setup_tools
 
@@ -1019,7 +1016,7 @@ case $job in
     sdk-release) job_sdk_release ;;
     macos-vulkan) job_macos_vulkan ;;
     dev-release) job_dev_release ;;
-    release-publish) job_release_publish ;;
+    dev-publish) job_dev_publish ;;
     stable-release) job_stable_release ;;
     # What a run would check, for trying the rules by hand.
     scope) scope && cat "$out/scope.txt" ;;

@@ -126,7 +126,7 @@ capstone = "==5.0.7"
 pyelftools = "==0.33"
 rabbitizer = "==1.16.2"
 
-# The release jobs (release-publish, stable-release) only talk to Forgejo and GitHub: Python, git,
+# The release jobs (dev-publish, stable-release) only talk to Forgejo and GitHub: Python, git,
 # curl, openssl and Node (the launcher's version script), not the whole build environment.
 [feature.publish.dependencies]
 python = "3.12.*"

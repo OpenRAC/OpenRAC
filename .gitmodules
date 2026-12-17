@@ -3,7 +3,7 @@
 # `python3 tools/sources.py apply` puts them in place (docs/SOURCES.md).
 [submodule "games/rac1/decomp"]
 	path = games/rac1/decomp
-	url = https://github.com/OpenRAC/rac1-decomp.git
+	url = https://git.openrac.dev/OpenRAC/rac1-decomp.git
 	branch = main
 	shallow = true
 	ignore = dirty
@@ -15,7 +15,7 @@
 	ignore = dirty
 [submodule "games/rac2/decomp"]
 	path = games/rac2/decomp
-	url = https://github.com/OpenRAC/rac2-decomp.git
+	url = https://git.openrac.dev/OpenRAC/rac2-decomp.git
 	branch = master
 	shallow = true
 	ignore = dirty
@@ -27,19 +27,19 @@
 	ignore = dirty
 [submodule "games/rac4/decomp"]
 	path = games/rac4/decomp
-	url = https://github.com/OpenRAC/rac4-decomp.git
+	url = https://git.openrac.dev/OpenRAC/rac4-decomp.git
 	branch = main
 	shallow = true
 	ignore = dirty
 [submodule "games/rac5/decomp"]
 	path = games/rac5/decomp
-	url = https://github.com/OpenRAC/rac5-sm-decomp.git
+	url = https://git.openrac.dev/OpenRAC/rac5-sm-decomp.git
 	branch = master
 	shallow = true
 	ignore = dirty
 [submodule "games/rac6/decomp"]
 	path = games/rac6/decomp
-	url = https://github.com/OpenRAC/rac-sac-decomp.git
+	url = https://git.openrac.dev/OpenRAC/rac-sac-decomp.git
 	branch = main
 	shallow = true
 	ignore = dirty

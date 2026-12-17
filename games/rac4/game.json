@@ -9,7 +9,7 @@
   "decomp": {
     "dir": "games/rac4/decomp",
     "name": "rac4-decomp",
-    "repo": "https://github.com/OpenRAC/rac4-decomp",
+    "repo": "https://git.openrac.dev/OpenRAC/rac4-decomp",
     "branch": "main",
     "license": "MIT (GPL libgcc, newlib libm)",
     "commit": "4a7372f50e345023672172c7e08a8cfba0f3170c",
@@ -58,7 +58,7 @@
       "source": {
         "shared": "decomp",
         "name": "rac4-decomp",
-        "repo": "https://github.com/OpenRAC/rac4-decomp",
+        "repo": "https://git.openrac.dev/OpenRAC/rac4-decomp",
         "branch": "main",
         "license": "MIT (GPL libgcc, newlib libm)",
         "commit": "4a7372f50e345023672172c7e08a8cfba0f3170c",
@@ -135,7 +135,7 @@
       "source": {
         "shared": "decomp",
         "name": "rac4-decomp",
-        "repo": "https://github.com/OpenRAC/rac4-decomp",
+        "repo": "https://git.openrac.dev/OpenRAC/rac4-decomp",
         "branch": "main",
         "license": "MIT (GPL libgcc, newlib libm)",
         "commit": "4a7372f50e345023672172c7e08a8cfba0f3170c",

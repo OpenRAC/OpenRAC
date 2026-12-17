@@ -181,8 +181,8 @@
             <span class="when">{when(e.time)}</span>
           </p>
           <p class="say">
-            Your saves are kept. To help us fix it, send us the report in a
-            <button class="link" onclick={() => void api.openUrl(ISSUES_URL)}>GitHub issue</button>
+            Your saves are kept. To help us fix it, send us the report in an
+            <button class="link" onclick={() => void api.openUrl(ISSUES_URL)}>issue</button>
             or on
             <button class="link" onclick={() => void api.openUrl(DISCORD_URL)}>Discord</button>, and
             say what you were doing.

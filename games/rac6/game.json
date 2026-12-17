@@ -6,7 +6,7 @@
   "decomp": {
     "dir": "games/rac6/decomp",
     "name": "rac-sac-decomp",
-    "repo": "https://github.com/OpenRAC/rac-sac-decomp",
+    "repo": "https://git.openrac.dev/OpenRAC/rac-sac-decomp",
     "branch": "main",
     "license": "GPL-3.0",
     "commit": "1718c0c0715853ceb5bd92eb36d088e6175a14e2",
@@ -43,7 +43,7 @@
       "source": {
         "shared": "decomp",
         "name": "rac-sac-decomp",
-        "repo": "https://github.com/OpenRAC/rac-sac-decomp",
+        "repo": "https://git.openrac.dev/OpenRAC/rac-sac-decomp",
         "branch": "main",
         "license": "GPL-3.0",
         "commit": "1718c0c0715853ceb5bd92eb36d088e6175a14e2",

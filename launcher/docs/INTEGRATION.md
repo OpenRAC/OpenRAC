@@ -321,7 +321,7 @@ same way and no region is named; developer mode names the version.
 
 The level editor's own steps (`editor-extract`, `editor-reexport`, `editor-import`, `editor-open`,
 `editor-pack`, `editor-preview`, `editor-show-packs`, `editor-hide-packs`) are not in this file:
-[OpenRAC Editor](https://github.com/OpenRAC/OpenRAC-Editor) brings them in its
+[OpenRAC Editor](https://git.openrac.dev/OpenRAC/openrac-editor) brings them in its
 `openrac/editor.json`, in this file's form, and the launcher lists them beside each version's
 own once the player downloaded the editor from its releases (core `editor_install.rs`). An editor
 written against another `extractor/extractor_api.json` version is refused with what to update.

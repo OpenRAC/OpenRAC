@@ -1,7 +1,9 @@
 # Releasing the OpenRAC Launcher
 
 How the OpenRAC Launcher is released for every system (Windows, Linux, macOS, Android). Releases
-are made on Crow CI and published on GitHub Releases, where the updater reads them.
+are made on Crow CI and published on [Forgejo's releases](https://git.openrac.dev/OpenRAC/OpenRAC/releases),
+where the updater reads them. Launchers from before the move still read GitHub and don't see
+these releases.
 
 ---
 
@@ -39,18 +41,17 @@ tagged by hand. It runs on Crow CI ([.crow/README.md](../../.crow/README.md)).
 2. In Crow, **Run pipeline** on any branch with `STABLE_VERSION=X.Y.Z`. Set `DRY_RUN=true` the
    first time: it stops at the draft release.
 3. Each system's build checks the version (X.Y.Z, newer than every `launcher-v` tag, the next
-   patch, minor or major unless `ALLOW_SKIP=true`), checks out the dev release's commit (the tag
-   `launcher-dev-develop`), takes that dev release's games (`openrac-games-<system>.tar`,
+   patch, minor or major unless `ALLOW_SKIP=true`), checks out the commit of the dev build that
+   `launcher-dev-develop` names, takes that dev build's games (`openrac-games-<system>.tar`,
    `tools/release_copy.py`, every file's hash checked), sets the version in the launcher's four
    files in its checkout (`tools/launcher_version.py`) and builds only the launcher. The
-   installers go on the draft GitHub release `launcher-vX.Y.Z`.
+   installers go on the draft release `launcher-vX.Y.Z`.
 4. `stable-release` adds `latest.json` and the notes: `launcher/release-notes/X.Y.Z.md` from
    the dev release's commit, or else the commits since the last release. Edit them on the draft
    if needed.
 5. To publish a dry run's draft, run a pipeline again with the same version, `DRY_RUN=false`,
-   and only the `stable-release` workflow. It tags the dev release's commit on Forgejo, waits for
-   the push mirror to bring the tag to GitHub, and makes the draft the latest release. The tag
-   starts `sdk-release`, which publishes `sdk-v1.N.0` if the mod interface grew
+   and only the `stable-release` workflow. It tags the dev release's commit, publishes the draft
+   and points the Stable channel (`launcher-stable`) at it. The tag starts `sdk-release`, which publishes `sdk-v1.N.0` if the mod interface grew
    ([MOD_API.md](../../docs/port/MOD_API.md#versions)).
 
 Every step can run again: a run after a failure goes on from where it stopped, and a published
@@ -64,8 +65,8 @@ builds after the latest `launcher-v` tag.
 1. **A dev release**: in Crow, run a pipeline on `develop` with `DEV_RELEASE=true`. It makes the
    branch `release/dev` (a snapshot of `develop` with `master` merged in by `-s ours`, so it never
    conflicts) and the pull request to `master` listing what changed. Do not merge it by hand.
-   The push builds every system and runs every check. When all pass, `release-publish`
-   publishes the GitHub release `launcher-dev-X.Y.Z-dev.N` as a pre-release, points the
+   The push builds every system and runs every check. When all pass, `dev-publish`
+   publishes the release `launcher-dev-X.Y.Z-dev.N` as a pre-release, points the
    Development channel (`launcher-dev-develop`) at it and merges the pull request. If anything
    fails, nothing is published and nothing merges.
 
@@ -93,8 +94,9 @@ builds after the latest `launcher-v` tag.
    prompt opens by itself when a launcher finds the update at start (unless a game is running);
    "Later" puts that version off for three days (`src/lib/updates.ts`, `offerUpdate`).
 
-4. **Channels.** A stable launcher reads the repository's latest release; a dev build reads
-   `launcher-dev-develop`. The player can switch in Settings. On its own channel a launcher only
+4. **Channels.** A channel is a release that holds only `latest.json`: a stable launcher reads
+   `launcher-stable`, a dev build `launcher-dev-develop`. Each channel keeps its newest two
+   versions. The player can switch in Settings. On its own channel a launcher only
    takes a newer build; on the other channel it is offered that channel's build whatever its
    version (`update.rs`, `offered`), so a development build can go back to the older latest
    release ("Switch to Stable X.Y.Z"). A desktop installs it in place; Android installs no lower
@@ -115,20 +117,21 @@ builds after the latest `launcher-v` tag.
 
 1. **Check the live updater manifest**:
    ```bash
-   curl -sSfL "https://github.com/OpenRAC/OpenRAC/releases/latest/download/latest.json"
+   curl -sSfL "https://git.openrac.dev/OpenRAC/OpenRAC/releases/download/launcher-stable/latest.json"
    ```
-   Its `version` is `X.Y.Z`, and its URLs have dots instead of spaces (GitHub turns spaces in
+   Its `version` is `X.Y.Z`, and its URLs have dots instead of spaces (the upload turns spaces in
    file names into dots, e.g. `OpenRAC.Launcher_X.Y.Z_amd64.AppImage`).
-2. **A bad release** is never deleted or moved: players may have it. Make the previous one the
-   latest again, so new installs and updates get it (installed launchers do not go back):
-   on GitHub, open the release `launcher-vPREVIOUS`, Edit, tick "Set as the latest release".
-   Then fix it on `develop`, make a dev release, and release `X.Y.(Z+1)`.
+2. **A bad release**: run `python3 tools/forge_release.py rollback launcher-stable` (or
+   `launcher-dev-develop`) with `FORGEJO_REPO_TOKEN` set. The channel goes back to its previous
+   version, so new installs and updates get that one (installed launchers do not
+   go back). Then fix it on `develop`, make a dev release, and release `X.Y.(Z+1)`.
 
 ---
 
 ## 5. Common Pitfalls & Notes
 
-- **Spaces in filenames**: GitHub Releases replaces spaces with dots when files are uploaded. `tools/updater_manifest.py` sanitizes URLs with `.replace(" ", ".")` to prevent 404 Not Found errors in the in-app updater.
+- **Spaces in filenames**: the upload (`tools/forge_release.py`) turns spaces into dots, and
+  `tools/updater_manifest.py` names the files the same way.
 - **The Android key**: Android installs an update only over an APK signed with the same key, so
   the keystore in `ANDROID_KEYSTORE` (base64 of a `.jks`, made once with
   `keytool -genkeypair -v -keystore openrac.jks -keyalg RSA -keysize 4096 -validity 10000 -alias openrac`)

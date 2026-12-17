@@ -17,8 +17,8 @@ use serde::{Deserialize, Serialize};
 use crate::actions::{Action, Platform};
 use crate::remote::{Fetch, Hosts};
 
-/// The repository whose releases carry the editor.
-pub const REPOSITORY: &str = "OpenRAC/OpenRAC-Editor";
+/// The repository whose releases carry the editor, on OpenRAC's Forgejo.
+pub const REPOSITORY: &str = "OpenRAC/openrac-editor";
 /// The editor's manifest, in its folder.
 pub const MANIFEST: &str = "openrac/editor.json";
 /// The editor's Python tools, in its folder (`{editor_tools}`).
@@ -264,7 +264,7 @@ impl Editor {
         for action in &mut out {
             if let Some(doc) = action.docs.as_mut() {
                 if !doc.starts_with("https://") {
-                    *doc = format!("https://github.com/{REPOSITORY}/blob/main/{doc}");
+                    *doc = format!("{}/{REPOSITORY}/src/branch/main/{doc}", crate::update::FORGE);
                 }
             }
         }
@@ -286,7 +286,7 @@ pub fn status(root: Option<&Path>) -> Status {
             (Ok(_), None) => None,
             (Err(_), _) => mac_apps().find(|app| app.is_dir()).map(|app| bare_app(&app)),
         },
-        repository: format!("https://github.com/{REPOSITORY}"),
+        repository: format!("{}/{REPOSITORY}", crate::update::FORGE),
     }
 }
 
@@ -316,7 +316,7 @@ struct Asset {
 }
 
 fn latest(fetch: &dyn Fetch, hosts: &Hosts) -> Result<Release, String> {
-    let url = format!("{}/repos/{REPOSITORY}/releases/latest", hosts.api);
+    let url = format!("{}/repos/{REPOSITORY}/releases/latest", hosts.forge);
     let bytes = fetch.get(&url, true).map_err(|e| format!("OpenRAC Editor's releases cannot be read: {e}"))?;
     serde_json::from_slice(&bytes).map_err(|e| format!("OpenRAC Editor's latest release: {e}"))
 }
@@ -590,7 +590,7 @@ mod tests {
         let actions = editor.actions("rac1/pal");
         assert_eq!(
             actions[0].docs.as_deref(),
-            Some("https://github.com/OpenRAC/OpenRAC-Editor/blob/main/docs/LEVEL_EDITOR.md")
+            Some("https://git.openrac.dev/OpenRAC/openrac-editor/src/branch/main/docs/LEVEL_EDITOR.md")
         );
         assert!(editor.actions("rac2/pal").is_empty());
         // No program yet: that is the problem.
@@ -628,7 +628,7 @@ mod tests {
         std::fs::write(dir.join("stale.txt"), "old").unwrap();
         let archive = zip_of(&[(MANIFEST, MANIFEST_TEXT.as_bytes(), 0o644), (program_key(), b"#!", 0o755)]);
         let sums = format!("{}  {name}\n", crate::sha256_hex(&archive));
-        let hosts = Hosts { api: "https://api.test".into(), ..Hosts::default() };
+        let hosts = Hosts { forge: "https://api.test".into(), ..Hosts::default() };
         let release = format!(
             r#"{{"tag_name": "v1.0.0", "assets": [{{"name": "{name}", "browser_download_url": "https://dl.test/{name}"}},
                 {{"name": "SHA256SUMS", "browser_download_url": "https://dl.test/SHA256SUMS"}}]}}"#

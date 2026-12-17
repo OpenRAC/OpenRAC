@@ -359,14 +359,14 @@ const STABLE = {
   repository: REPOSITORY,
   fork: REPOSITORY !== "OpenRAC/OpenRAC",
   channel: null,
-  manifest: `https://github.com/${REPOSITORY}/releases/latest/download/latest.json`,
-  page: `https://github.com/${REPOSITORY}/releases`,
+  manifest: `https://git.openrac.dev/${REPOSITORY}/releases/download/launcher-stable/latest.json`,
+  page: `https://git.openrac.dev/${REPOSITORY}/releases`,
 };
 const DEV = {
   ...STABLE,
   channel: "launcher-dev-develop",
-  manifest: `https://github.com/${REPOSITORY}/releases/download/launcher-dev-develop/latest.json`,
-  page: `https://github.com/${REPOSITORY}/releases/tag/launcher-dev-develop`,
+  manifest: `https://git.openrac.dev/${REPOSITORY}/releases/download/launcher-dev-develop/latest.json`,
+  page: `https://git.openrac.dev/${REPOSITORY}/releases`,
 };
 
 /** A fork's branches with development builds, as the preview has them (updates.ts, devBranches). */
@@ -923,7 +923,7 @@ function mockEditorInstall(): EditorInstall {
     chosen: editorChosen,
     version: editorInstalled ? "v1.0.0" : null,
     problem: null,
-    repository: "https://github.com/OpenRAC/OpenRAC-Editor",
+    repository: "https://git.openrac.dev/OpenRAC/openrac-editor",
   };
 }
 
@@ -4953,7 +4953,7 @@ export function mockUpdate(
   current: string,
   switchTo: UpdateChannel | null = null,
 ): UpdateInfo | null | Error | undefined {
-  if (query.has("offline")) return new Error("no connection to GitHub");
+  if (query.has("offline")) return new Error("git.openrac.dev could not be reached");
   if (query.has("latest")) return null;
   if (!query.has("update") && !switchTo) return undefined;
   const [major = 0, minor = 0] = current
@@ -4967,7 +4967,7 @@ export function mockUpdate(
     version,
     commit: "",
     tag: `v${version}`,
-    url: "https://github.com/OpenRAC/OpenRAC/releases",
+    url: "https://git.openrac.dev/OpenRAC/OpenRAC/releases",
     name: `OpenRAC Launcher v${version}`,
     body: [
       "- Every game has the same page; the list on the left switches between them.",

@@ -6,7 +6,7 @@
   "decomp": {
     "dir": "games/rac5/decomp",
     "name": "rac5-sm-decomp",
-    "repo": "https://github.com/OpenRAC/rac5-sm-decomp",
+    "repo": "https://git.openrac.dev/OpenRAC/rac5-sm-decomp",
     "branch": "master",
     "license": "GPL-3.0",
     "commit": "6da0c82366fc42c4ed3205539af23e570e09add1",
@@ -43,7 +43,7 @@
       "source": {
         "shared": "decomp",
         "name": "rac5-sm-decomp",
-        "repo": "https://github.com/OpenRAC/rac5-sm-decomp",
+        "repo": "https://git.openrac.dev/OpenRAC/rac5-sm-decomp",
         "branch": "master",
         "license": "GPL-3.0",
         "commit": "6da0c82366fc42c4ed3205539af23e570e09add1",
@@ -86,7 +86,7 @@
       "source": {
         "shared": "decomp",
         "name": "rac5-sm-decomp",
-        "repo": "https://github.com/OpenRAC/rac5-sm-decomp",
+        "repo": "https://git.openrac.dev/OpenRAC/rac5-sm-decomp",
         "branch": "master",
         "license": "GPL-3.0",
         "commit": "6da0c82366fc42c4ed3205539af23e570e09add1",

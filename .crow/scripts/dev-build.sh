@@ -3,7 +3,7 @@
 # Copyright (c) 2026 the OpenRAC contributors
 #
 # The steps of a dev build on Crow CI (.crow/dev-build-*.yaml): the launcher's installer for one
-# system, then uploaded to a draft release on GitHub (tools/github_release.py). Each Crow step is
+# system, then uploaded to a draft release on Forgejo (tools/forge_release.py). Each Crow step is
 # a new shell, so what one step learns goes to .crow-out/env.sh and the next step reads it back.
 #
 #   .crow/scripts/dev-build.sh COMMAND SYSTEM
@@ -16,12 +16,12 @@
 #   sources    the games' decomps at their pins, with OpenRAC's patches
 #   game       the games and their copy in the launcher's resources (on Android, its project)
 #   installer  the installers around them, signed when the keys are in the environment
-#   upload     the installers (and the games' archive) to a draft release on GitHub
+#   upload     the installers (and the games' archive) to a draft release
 #   warnings   the compiler warnings game and installer saw in OpenRAC's own files; fails on one
 #
 # With STABLE_VERSION=X.Y.Z it builds a stable release instead (.crow/stable-release.yaml): the
 # launcher of the last dev release's commit, around the very games that dev release built
-# (openrac-games-SYSTEM.tar.zst on its GitHub release, tools/release_copy.py), with version X.Y.Z. Nothing is
+# (openrac-games-SYSTEM.tar.zst on its release, tools/release_copy.py), with version X.Y.Z. Nothing is
 # committed: the version goes into this checkout only (tools/launcher_version.py).
 # ls | head picks the first match of a glob; the names it reads have no newlines.
 # shellcheck disable=SC2012
@@ -41,6 +41,7 @@ stable=${STABLE_VERSION:-}
 dev_channel=launcher-dev-develop
 forge_url=${CI_FORGE_URL:-https://git.openrac.dev}
 forge_repo=${CI_REPO:-OpenRAC/OpenRAC}
+releases_url=https://git.openrac.dev/OpenRAC/OpenRAC/releases
 
 case $system in
     windows)
@@ -153,7 +154,7 @@ do_version() {
     echo "version $base-dev.$number from $(git rev-parse HEAD)"
 }
 
-# The draft a dev build's files wait on (github_release.py stage): one for the dev release
+# The draft a dev build's files wait on (forge_release.py stage): one for the dev release
 # (release/dev), one per branch for a build uploaded by hand, so that one never mixes into the
 # other. Only letters, digits and "-": a "." would clash with the ".meta" drafts.
 staging_tag() {
@@ -165,14 +166,12 @@ staging_tag() {
     fi
 }
 
-# A stable release: the dev channel's commit (its tag on Forgejo) and build (its latest.json on
-# GitHub), checked out here. The two must agree; a half-done publish leaves them apart.
+# A stable release: the dev build the dev channel names (its latest.json) and that build's commit
+# (its version's tag), checked out here.
 stable_source() {
     local sha dev number
     [[ $stable =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] \
         || { echo "STABLE_VERSION '$stable' is not X.Y.Z" >&2; exit 1; }
-    sha=$("$(python_tools)" tools/forge.py git ls-remote "$forge_url/$forge_repo.git" "refs/tags/$dev_channel" | cut -f1)
-    [ -n "$sha" ] || { echo "no $dev_channel tag: make a dev release first" >&2; exit 1; }
     # The version's checks now, not after hours of building (ci.sh stable_checks runs them again).
     "$(python_tools)" tools/forge.py git fetch -q --depth 1 "$forge_url/$forge_repo.git" \
         '+refs/tags/launcher-v*:refs/tags/launcher-v*'
@@ -180,15 +179,17 @@ stable_source() {
     local skip=()
     [ "${ALLOW_SKIP:-false}" != true ] || skip=(--allow-skip)
     "$(python_tools)" tools/stable_release.py check "$stable" "${skip[@]}" > /dev/null
-    "$(python_tools)" tools/github_release.py file "$dev_channel" latest.json "$out/channel.json" \
-        || { echo "$dev_channel has no latest.json on GitHub: make a dev release first" >&2; exit 1; }
+    "$(python_tools)" tools/forge_release.py file "$dev_channel" latest.json "$out/channel.json" \
+        || { echo "$dev_channel has no latest.json: make a dev release first" >&2; exit 1; }
     dev=$("$(python_tools)" -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$out/channel.json")
     number=${dev##*-dev.}
     [[ $number =~ ^[0-9]+$ ]] || { echo "$dev_channel's latest.json has no -dev.N version: $dev" >&2; exit 1; }
+    sha=$("$(python_tools)" tools/forge.py git ls-remote "$forge_url/$forge_repo.git" "refs/tags/launcher-dev-$dev" | cut -f1)
+    [ -n "$sha" ] || { echo "no tag launcher-dev-$dev: publish a dev release again" >&2; exit 1; }
     "$(python_tools)" tools/forge.py git fetch -q --depth 1 "$forge_url/$forge_repo.git" "$sha"
     git checkout -q --detach FETCH_HEAD
     if [ "$(( ($(git log -1 --format=%ct HEAD) - 1735689600) / 60 ))" != "$number" ]; then
-        echo "$dev_channel is half updated: its tag is not the commit of $dev. Publish a dev release again" >&2
+        echo "the tag launcher-dev-$dev is not on the commit of $dev" >&2
         exit 1
     fi
     remember OPENRAC_DEV_BASE "$stable"
@@ -198,7 +199,19 @@ stable_source() {
     remember OPENRAC_DEV_VERSION "$dev"
     remember OPENRAC_RELEASE_TAG "launcher-v$stable"
     remember OPENRAC_PACKAGE_VERSION "$stable"
+    stable_draft
     echo "stable $stable: the launcher of $sha with the games of $dev"
+}
+
+# The stable draft OPENRAC_RELEASE_TAG, which says the dev release the builds took: all must take
+# the same, and stable-release.yaml publishes that one (the channel may move on while they build).
+# Made when the builds start, so prune keeps that dev release while they run (forge_release.py).
+stable_draft() {
+    printf 'source %s %s\n' "$OPENRAC_DEV_SHA" "$OPENRAC_DEV_VERSION" > "$out/stable-source.txt"
+    "$(python_tools)" tools/forge_release.py draft "$OPENRAC_RELEASE_TAG" --notes-file "$out/stable-source.txt"
+    [ "$("$(python_tools)" tools/forge_release.py notes "$OPENRAC_RELEASE_TAG" | tr -d '\r' | head -1)" \
+        = "$(cat "$out/stable-source.txt")" ] \
+        || { echo "the draft $OPENRAC_RELEASE_TAG was built from another dev release: delete the draft by hand and run again" >&2; exit 1; }
 }
 
 do_sources() {
@@ -316,15 +329,14 @@ keep_build_trees() {
 # A stable release's games: the dev release's archive, every file checked against its hash.
 # Dev releases made before the archive was compressed have the plain .tar.
 stable_games() {
-    # The channel's one release holds the dev build the stable is made from (unpack checks the
-    # commit, so a newer dev build published meanwhile stops it).
-    local tag=$dev_channel
+    # The release of the dev build the stable is made from (unpack checks the commit).
+    local tag=launcher-dev-$OPENRAC_DEV_VERSION
     rm -f "$out/copy.tar" "$out/copy.tar.zst"
-    if "$(python_tools)" tools/github_release.py file "$tag" "openrac-games-$system.tar.zst" "$out/copy.tar.zst"; then
+    if "$(python_tools)" tools/forge_release.py file "$tag" "openrac-games-$system.tar.zst" "$out/copy.tar.zst"; then
         zstd -d -q --rm "$out/copy.tar.zst" -o "$out/copy.tar"
     else
-        "$(python_tools)" tools/github_release.py file "$tag" "openrac-games-$system.tar" "$out/copy.tar" \
-            || { echo "$tag on GitHub has no openrac-games-$system.tar.zst" >&2; exit 1; }
+        "$(python_tools)" tools/forge_release.py file "$tag" "openrac-games-$system.tar" "$out/copy.tar" \
+            || { echo "$tag has no openrac-games-$system.tar.zst" >&2; exit 1; }
     fi
     "$(python_tools)" tools/release_copy.py unpack "$out/copy.tar" --commit "$OPENRAC_DEV_SHA" --system "$system"
 }
@@ -464,19 +476,18 @@ do_installer() {
         fi
     fi
     # Desktop packages keep X.Y.Z (an MSI takes no "-dev", RPM no "-"); a dev build's number goes
-    # into the program, which its updater compares with. Updates come from GitHub's releases: any
-    # dev build (a branch's too) from the Development channel, a stable release from the latest
-    # release.
+    # into the program, which its updater compares with. Updates come from Forgejo's releases: a
+    # dev build from launcher-dev-develop, a stable release from launcher-stable.
     version=$base
     if [ -n "$stable" ]; then
         # Its version in the launcher's four files, in this checkout only (Cargo's is the one the
         # launcher tells the games).
         "$(python_tools)" tools/launcher_version.py "$stable"
-        endpoint=https://github.com/OpenRAC/OpenRAC/releases/latest/download/latest.json
+        endpoint=$releases_url/download/launcher-stable/latest.json
     else
         # The launcher shows the commit, not the number (updates.ts, versionLabel).
         export OPENRAC_LAUNCHER_BUILD=dev.$number OPENRAC_LAUNCHER_COMMIT=$OPENRAC_DEV_COMMIT
-        endpoint=https://github.com/OpenRAC/OpenRAC/releases/download/$dev_channel/latest.json
+        endpoint=$releases_url/download/$dev_channel/latest.json
     fi
     if [ "$system" = android ]; then
         [ -n "$stable" ] || version=$base-dev.$number
@@ -669,8 +680,8 @@ check_apk() {
     rm -rf "$libs"
 }
 
-# The build's files on GitHub. A dev build's go on the staging draft OPENRAC_STAGING_TAG in place
-# of this system's files from an earlier run; release-publish publishes them. A stable build's go on
+# The build's files on Forgejo. A dev build's go on the staging draft OPENRAC_STAGING_TAG in place
+# of this system's files from an earlier run; dev-publish publishes them. A stable build's go on
 # the draft OPENRAC_RELEASE_TAG (launcher-vX.Y.Z). A published release is never changed.
 do_upload() {
     local files
@@ -683,20 +694,14 @@ do_upload() {
         # Compressed, about a third of the size: the upload is most of this step's time.
         zstd -q -f --rm -T0 -10 "$out/openrac-games-$system.tar" -o "$out/openrac-games-$system.tar.zst"
         files+=("$out/openrac-games-$system.tar.zst")
-        "$(python_tools)" tools/github_release.py stage "$OPENRAC_STAGING_TAG" "$system" \
+        "$(python_tools)" tools/forge_release.py stage "$OPENRAC_STAGING_TAG" "$system" \
             "$(git rev-parse HEAD)" "$OPENRAC_PACKAGE_VERSION" "${files[@]}"
-        echo "the build: https://github.com/OpenRAC/OpenRAC/releases (draft $OPENRAC_STAGING_TAG)"
+        echo "the build: $releases_url (draft $OPENRAC_STAGING_TAG)"
         return
     fi
-    # Which dev release the stable builds took: all must take the same, and stable-release.yaml
-    # publishes that one (the channel may move on while they build).
-    local tag=$OPENRAC_RELEASE_TAG
-    printf 'source %s %s\n' "$OPENRAC_DEV_SHA" "$OPENRAC_DEV_VERSION" > "$out/stable-source.txt"
-    "$(python_tools)" tools/github_release.py draft "$tag" --notes-file "$out/stable-source.txt"
-    [ "$("$(python_tools)" tools/github_release.py notes "$tag" | tr -d '\r' | head -1)" = "$(cat "$out/stable-source.txt")" ] \
-        || { echo "the draft $tag was built from another dev release: delete the draft by hand and run again" >&2; exit 1; }
-    "$(python_tools)" tools/github_release.py upload "$tag" "${files[@]}"
-    echo "the build: https://github.com/OpenRAC/OpenRAC/releases (draft $tag)"
+    stable_draft
+    "$(python_tools)" tools/forge_release.py upload "$OPENRAC_RELEASE_TAG" "${files[@]}"
+    echo "the build: $releases_url (draft $OPENRAC_RELEASE_TAG)"
 }
 
 say "$command, $system"

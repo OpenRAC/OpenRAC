@@ -797,7 +797,8 @@
               · <button class="link" onclick={() => void api.openUrl(source.page)}>Releases</button>
               {#if draft.developer}
                 · <span class="mono"
-                  >github.com/{source.repository} · {source.channel ?? "latest release"}</span
+                  >{source.page.replace(/^https:\/\/|\/releases.*$/g, "")} · {source.channel ??
+                    "Stable"}</span
                 >
               {/if}
             {/if}

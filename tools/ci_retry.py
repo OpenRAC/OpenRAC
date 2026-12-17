@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 the OpenRAC contributors
 """
-Network calls tried again in CI (forge.py, github_release.py): a lost name lookup, a refused or
+Network calls tried again in CI (forge.py, forge_release.py): a lost name lookup, a refused or
 broken connection, a busy server. A call that may have changed something on the server (a POST
 that timed out or got a 5xx) is not sent twice; one that never reached it is. Waits come from
 CI_RETRY_WAIT (seconds before the second try, default 10; then 3 and 6 times that).

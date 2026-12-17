@@ -252,11 +252,13 @@ fn run_curl(mut cmd: std::process::Command, url: &str, input: Option<&str>, purp
 
 /// Where GitHub answers: its API, its raw files and its site, for a repository's archive (the
 /// tests point them elsewhere). Raw files and archives do not count against the API's limit.
+/// `forge`: the API of OpenRAC's Forgejo, where OpenRAC's own releases are (the editor's).
 #[derive(Debug, Clone)]
 pub struct Hosts {
     pub api: String,
     pub raw: String,
     pub web: String,
+    pub forge: String,
 }
 
 impl Default for Hosts {
@@ -265,6 +267,7 @@ impl Default for Hosts {
             api: "https://api.github.com".into(),
             raw: "https://raw.githubusercontent.com".into(),
             web: "https://github.com".into(),
+            forge: format!("{}/api/v1", crate::update::FORGE),
         }
     }
 }
@@ -1912,7 +1915,7 @@ mod tests {
     const WEB: &str = "https://web.test";
 
     fn hosts() -> Hosts {
-        Hosts { api: API.into(), raw: RAW.into(), web: WEB.into() }
+        Hosts { api: API.into(), raw: RAW.into(), web: WEB.into(), ..Hosts::default() }
     }
 
     fn manifest(id: &str, version: &str) -> String {

@@ -1,6 +1,6 @@
 # Start a dev release: develop merged into master's history on release/dev,
 # and its pull request to master. The push to release/dev then builds every system, runs every
-# check and, when all pass, release-publish publishes and merges. Run it on develop, by hand.
+# check and, when all pass, dev-publish publishes and merges. Run it on develop, by hand.
 # .crow/scripts/ci.sh dev-release.
 labels:
   platform: linux/amd64

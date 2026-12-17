@@ -9,7 +9,7 @@
   "decomp": {
     "dir": "games/rac2/decomp",
     "name": "rac2-decomp",
-    "repo": "https://github.com/OpenRAC/rac2-decomp",
+    "repo": "https://git.openrac.dev/OpenRAC/rac2-decomp",
     "branch": "master",
     "license": "GPL-3.0",
     "commit": "c1fb081688751afe993a2d6053631d5cc4573e1b",
@@ -46,7 +46,7 @@
       "source": {
         "shared": "decomp",
         "name": "rac2-decomp",
-        "repo": "https://github.com/OpenRAC/rac2-decomp",
+        "repo": "https://git.openrac.dev/OpenRAC/rac2-decomp",
         "branch": "master",
         "license": "GPL-3.0",
         "commit": "c1fb081688751afe993a2d6053631d5cc4573e1b",
@@ -117,7 +117,7 @@
       "source": {
         "shared": "decomp",
         "name": "rac2-decomp",
-        "repo": "https://github.com/OpenRAC/rac2-decomp",
+        "repo": "https://git.openrac.dev/OpenRAC/rac2-decomp",
         "branch": "master",
         "license": "GPL-3.0",
         "commit": "c1fb081688751afe993a2d6053631d5cc4573e1b",
@@ -189,7 +189,7 @@
       "source": {
         "shared": "decomp",
         "name": "rac2-decomp",
-        "repo": "https://github.com/OpenRAC/rac2-decomp",
+        "repo": "https://git.openrac.dev/OpenRAC/rac2-decomp",
         "branch": "master",
         "license": "GPL-3.0",
         "commit": "c1fb081688751afe993a2d6053631d5cc4573e1b",

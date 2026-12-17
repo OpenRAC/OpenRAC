@@ -454,11 +454,11 @@ export const api = {
     }),
   cancelJob: (id: number) => call<null>("cancel_job", { id }),
   /** A file or folder in the checkout, relative to it (`games/rac1/decomp/README.md`). Android opens no
-   *  app's own files: a document there is read on GitHub, and a folder cannot be shown. */
+   *  app's own files: a document there is read on git.openrac.dev, and a folder cannot be shown. */
   openPath: (path: string) =>
     onAndroid
       ? /^[\w./-]+\.\w+$/.test(path) && !path.startsWith("/") && !path.includes("..")
-        ? call<null>("open_url", { url: `${REPO_URL}/blob/master/${path}` })
+        ? call<null>("open_url", { url: `${REPO_URL}/src/branch/master/${path}` })
         : Promise.reject(new Error("Android cannot show the launcher's own folders."))
       : call<null>("open_path", { path }),
   openUrl: (url: string) => call<null>("open_url", { url }),
@@ -915,12 +915,16 @@ export function updateSourceOf(info: AppInfo, config: Config | null): UpdateSour
 
   if (channel !== "dev" || !source.fork || branch === null) return source;
   const tag = devTag(branch);
+  // The repository's address on its server, Forgejo's or GitHub's (core/src/update.rs, on_branch).
+  const page = source.page.split("/releases")[0] ?? "";
+  const site = page !== "" ? page : `https://github.com/${source.repository}`;
+  const github = site.startsWith("https://github.com/");
 
   return {
     ...source,
     channel: tag,
-    manifest: `https://github.com/${source.repository}/releases/download/${tag}/latest.json`,
-    page: `https://github.com/${source.repository}/releases/tag/${tag}`,
+    manifest: `${site}/releases/download/${tag}/latest.json`,
+    page: github ? `${site}/releases/tag/${tag}` : `${site}/releases`,
   };
 }
 

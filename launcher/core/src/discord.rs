@@ -80,7 +80,7 @@ pub struct ActivityButton {
 fn buttons() -> Option<Vec<ActivityButton>> {
     Some(vec![
         ActivityButton { label: "OpenRAC".into(), url: "https://openrac.dev".into() },
-        ActivityButton { label: "GitHub".into(), url: "https://github.com/OpenRAC/OpenRAC".into() },
+        ActivityButton { label: "Source code".into(), url: "https://git.openrac.dev/OpenRAC/OpenRAC".into() },
     ])
 }
 

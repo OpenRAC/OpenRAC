@@ -3,21 +3,22 @@
 /**
  * Where a launcher looks for its updates, read from its manifest's address (tauri.conf.json's
  * `plugins.updater.endpoints`, set by the build to the repository that built it: a fork's
- * launcher reads the fork's releases). Shown on the Settings page; a fork's launcher can pick
+ * launcher reads the fork's releases). Releases are on OpenRAC's Forgejo ([`FORGE`]); launchers
+ * built before the move read GitHub's. Shown on the Settings page; a fork's launcher can pick
  * another branch for its development builds there ([`UpdateSource::chosen`]).
  */
 export type UpdateSource = { 
 /**
- * `owner/name` of the GitHub repository; the address itself when it is not one.
+ * `owner/name` of the repository; the address itself when it is not one.
  */
 repository: string, 
 /**
- * A GitHub repository other than [`UPSTREAM`].
+ * A repository other than [`UPSTREAM`].
  */
 fork: boolean, 
 /**
- * The release it reads: None for the repository's latest, else that release's tag (a
- * branch's rolling `launcher-dev-<branch>`).
+ * The release it reads: None for the Stable channel, else that release's tag (a branch's
+ * channel, `launcher-dev-<branch>`).
  */
 channel: string | null, 
 /**
@@ -25,6 +26,6 @@ channel: string | null,
  */
 manifest: string, 
 /**
- * The page of the release it reads, or of all of them.
+ * The page of the release it reads (GitHub's), or of all of them.
  */
 page: string, };
