@@ -130,6 +130,30 @@ logged() {
     "$@" 2>&1 | tee -a "$out/build-log/$name.log"
 }
 
+# Tauri runs Cargo internally. A shared registry can have a .cargo-ok marker
+# but lack source files. Retry just the installer once with a fresh Cargo home.
+# Never remove a crate from under other builds or use log text as a path.
+build_installer() {
+    local log=$out/build-log/installer.log status fresh
+    if logged installer "$@"; then
+        return 0
+    else
+        status=$?
+    fi
+    if ! grep -Fq -- "$CARGO_HOME/registry/src/" "$log" ||
+       ! grep -Eq "file not found for module|couldn.t find file|No such file or directory" "$log"; then
+        return "$status"
+    fi
+    fresh=$(mktemp -d "$out/cargo-retry.XXXXXX")
+    say "Missing Cargo sources: retrying the installer with a private registry"
+    # Reuse downloaded archives, never the incomplete unpacked sources.
+    if [ -d "$CARGO_HOME/registry/cache" ]; then
+        mkdir -p "$fresh/registry"
+        cp -R "$CARGO_HOME/registry/cache" "$fresh/registry/"
+    fi
+    CARGO_HOME="$fresh" logged installer "$@"
+}
+
 # The compiler warnings in OpenRAC's own files from the logs logged kept (tools/ci_warnings.py).
 # --fail makes a warning fail the step. The logs are removed after.
 build_warnings() {

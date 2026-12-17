@@ -123,7 +123,7 @@ system_webkit() {
         "$ubuntu_snapshot" "$codename-security" > "$list"
     apt=(apt-get -q -o "Dir::Etc::SourceList=$list" -o Dir::Etc::SourceParts=-)
     if ! { retry "${apt[@]}" update \
-        && retry "${apt[@]}" install -y --no-install-recommends curl libwebkit2gtk-4.1-dev libgtk-3-dev \
+        && retry "${apt[@]}" install -y --no-install-recommends curl pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev \
             librsvg2-dev libsoup-3.0-dev gcc libc6-dev; } > "$log" 2>&1; then
         tail -n 100 "$log" >&2
         exit 1
@@ -510,10 +510,20 @@ process.stdout.write(JSON.stringify(c));')
         # pixi): give it a small stand-in.
         if [ "$system" = linux ]; then
             shim=$(mktemp -d)
-            printf '#!/bin/sh\necho %s-linux-gnu\n' "$(uname -m)" > "$shim/dpkg-architecture"
-            chmod +x "$shim/dpkg-architecture"
+            if ! command -v dpkg-architecture > /dev/null; then
+                printf '#!/bin/sh\necho %s-linux-gnu\n' "$(uname -m)" > "$shim/dpkg-architecture"
+                chmod +x "$shim/dpkg-architecture"
+            fi
+            # pixi's relocatable pkg-config infers /usr/lib as the prefix of Ubuntu's
+            # multiarch .pc files. linuxdeploy's GTK plugin asks pkgconf first.
+            ln -s /usr/bin/pkg-config "$shim/pkg-config"
+            ln -s /usr/bin/pkg-config "$shim/pkgconf"
             PKG_CONFIG_LIBDIR=/usr/lib/$(uname -m)-linux-gnu/pkgconfig:/usr/share/pkgconfig
-            export PATH="$PATH:$shim" PKG_CONFIG_LIBDIR PKG_CONFIG_PATH="" RUSTFLAGS=""
+            export PATH="$shim:$PATH" PKG_CONFIG=/usr/bin/pkg-config PKG_CONFIG_LIBDIR PKG_CONFIG_PATH="" RUSTFLAGS=""
+            test -d "$(pkgconf --variable=schemasdir gio-2.0)" || {
+                echo "missing GLib schemas for the AppImage" >&2
+                exit 1
+            }
             export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/usr/bin/cc
         fi
         # The universal macOS app needs pixi's x86_64 Rust library. Tauri takes the targets from
@@ -540,7 +550,7 @@ process.stdout.write(JSON.stringify(c));')
                 echo "the update key went missing before Tauri" >&2
                 exit 1
             fi
-            logged installer yarn tauri "${tauri_args[@]}" --config "$config" --verbose
+            build_installer yarn tauri "${tauri_args[@]}" --config "$config" --verbose
         )
         # A desktop build of a branch is announced as X.Y.Z-dev.<number>, and the updater refuses an
         # update whose signature names another version: sign each archive again for that one.

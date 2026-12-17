@@ -206,6 +206,7 @@
     "signatures": {
       "func_L01_0034E558": "int (int, int, int, int, int)",
       "func_L01_003415F8": "int (int)",
+      "func_L01_00439430": "int (int)",
       "func_L18_00351908": "int (int)",
       "func_L18_00352288": "int (int)",
       "func_0038B500": "void (int, int, int, int, int, int, int, int, float, long long, long long)",

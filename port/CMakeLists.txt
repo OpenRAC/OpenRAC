@@ -95,6 +95,9 @@ include(Optimize)
 # Windows: version resources on the shipped programs and libraries.
 if(WIN32)
   enable_language(RC)
+  # The port uses standard C and POSIX names on every platform. The Microsoft
+  # CRT marks these as deprecated in favour of its own _s and _ names.
+  add_compile_definitions(_CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_WARNINGS)
 endif()
 include(WindowsVersionInfo)
 # Android (the android-arm64 preset, the NDK's toolchain file): docs/port/ANDROID.md.

@@ -2233,7 +2233,7 @@ async fn player_name_used(state: State<'_, AppState>, games: Vec<String>) -> Res
 #[tauri::command]
 async fn multiplayer_server_test(host: String, port: u32) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        openrac_launcher_core::multiplayer::reachable(&host, port, std::time::Duration::from_secs(5))
+        openrac_launcher_core::multiplayer::reachable(&host, port, Duration::from_secs(5))
     })
     .await
     .map_err(|e| e.to_string())?
