@@ -148,7 +148,8 @@ openrac_add_mod(my_mod MANIFEST openrac-mod.json SOURCES src/mod.c)
 
 You need CMake 3.20 or newer, a C compiler (Clang, GCC or MSVC) and Python 3.
 Ninja is the fastest generator, but any works. The template's
-`tools/fetch_sdk.py` downloads the SDK version it pins. To use another SDK,
+`tools/fetch_sdk.py` fetches the SDK version `sdk.lock` pins (`--update` pins
+a newer one). To use another SDK,
 point CMake at it:
 
 ```sh

@@ -8,7 +8,7 @@
 #   .crow/scripts/ci.sh JOB [PART]
 #
 # JOB is lint-repo, repo-tests, lint-launcher, launcher, pages, port-linux PART,
-# enhanced, port-windows PART, sdk-archive, sdk-build SYSTEM, sdk-release, macos-vulkan,
+# enhanced, port-windows PART, sdk-check, sdk-build SYSTEM, sdk-release, macos-vulkan,
 # dev-release, release-publish, stable-release, or scope (print what the run would check). A check first asks
 # tools/ci_scope.py whether the change needs it, and ends with "not needed" when it does not, so
 # its status stays green.
@@ -673,8 +673,8 @@ need_sdk() {
     [ "$(scope_value sdk true)" = true ] || { say "not needed: the change does not touch the SDK"; exit 0; }
 }
 
-# The SDK's checks and its archive in dist/.
-job_sdk_archive() {
+# The SDK's checks, and its version in .crow-out/sdk.env.
+job_sdk_check() {
     need_sdk
     # gen_api_lock.py reads the SDK headers through Clang.
     decomp_sources
@@ -692,13 +692,10 @@ job_sdk_archive() {
         python3 sdk/tools/gen_api_lock.py --check --against "$(push_base)"
     fi
     sdk_version
-    local version
-    version=$(sed -n 's/^version=//p' "$out/sdk.env")
-    python3 sdk/tools/package_sdk.py -o dist ${version:+--version "$version"}
 }
 
-# The template and the examples built against the archive, away from the checkout, on one
-# system: linux_x86_64, macos_arm64, windows_x86_64 or android_arm64.
+# The template and the examples built against a copy of sdk/ (as fetch_sdk.py fetches it), away
+# from the checkout, on one system: linux_x86_64, macos_arm64, windows_x86_64 or android_arm64.
 job_sdk_build() {
     [ -n "$part" ] || { echo "usage: ci.sh sdk-build SYSTEM" >&2; exit 2; }
     need_sdk
@@ -708,12 +705,10 @@ job_sdk_build() {
         toolchain=("-DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake"
                    -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28)
     fi
-    job_sdk_archive_quiet
     build=$out/sdk-build
-    rm -rf "$build" && mkdir -p "$build/sdk"
-    # Python's unzip: Git for Windows has none.
-    python3 -m zipfile -e "$root"/dist/openrac-mod-sdk-*.zip "$build/sdk"
-    sdk=$(ls -d "$build"/sdk/openrac-mod-sdk-*)
+    sdk=$build/sdk
+    rm -rf "$build" && mkdir -p "$build"
+    cp -R "$root/sdk" "$sdk"
     if [ "$part" = windows_x86_64 ]; then
         msvc_environment
     fi
@@ -737,16 +732,6 @@ job_sdk_build() {
     ls "$build/dist"
 }
 
-# The archive alone (no checks), for the build jobs: each workflow makes its own, since Crow
-# passes no files between workflows.
-job_sdk_archive_quiet() {
-    decomp_sources
-    sdk_version
-    local version
-    version=$(sed -n 's/^version=//p' "$out/sdk.env")
-    "$(python_tools)" sdk/tools/package_sdk.py -o dist ${version:+--version "$version"}
-}
-
 # Visual Studio's compiler environment (vcvars64) into this shell.
 msvc_environment() {
     local vs line path
@@ -763,34 +748,18 @@ msvc_environment() {
     done < <(cmd //c "\"$vs\\VC\\Auxiliary\\Build\\vcvars64.bat\" > nul && set")
 }
 
-# Publish the archive on its release sdk-vX.Y.Z on GitHub. A published release is never changed:
-# a run that finds it published (its own tag push starts one) has nothing to do.
+# Release the SDK: the tag sdk-vX.Y.Z on this commit, on Forgejo (GitHub's copy follows through
+# the push mirror). No archive: mods fetch the tag's sdk/ folder from git (fetch_sdk.py). A run
+# that finds the tag on this commit already (its own tag push starts one) has nothing to do.
 job_sdk_release() {
     : "${FORGEJO_REPO_TOKEN:?the secret forgejo_repo_token is missing}"
-    job_sdk_archive_quiet
+    sdk_version
     [ "$(sed -n 's/^release=//p' "$out/sdk.env")" = true ] || { say "nothing to publish"; exit 0; }
-    local version interface sha kind header=sdk/include/openrac/openrac_mod.h tag state
-    version=$(sed -n 's/^version=//p' "$out/sdk.env")
-    tag=sdk-v$version
-    interface="$(sed -n 's/^#define OPENRAC_MOD_API_MAJOR \([0-9]*\)$/\1/p' $header).$(sed -n 's/^#define OPENRAC_MOD_API_MINOR \([0-9]*\)$/\1/p' $header)"
-    [ -f "dist/openrac-mod-sdk-$version.zip" ] || { echo "no dist/openrac-mod-sdk-$version.zip" >&2; exit 1; }
-    sha=$(cut -d' ' -f1 dist/*.sha256)
-    if [ "${version##*.}" = 0 ]; then
-        kind="A stable release: mods built for interface $interface load in the stable launcher made with it, and every newer one."
-    else
-        kind="A dev release: mods built for interface $interface load in every OpenRAC with it or newer (the Development channel has it now)."
-    fi
-    state=$(gh_release state "$tag")
-    if [ "$state" = published ]; then
-        say "$tag is published already: nothing to do"; exit 0
-    fi
-    printf '%s\n' "The OpenRAC mod SDK $version, for the mod interface $interface (docs/port/MODS.md). $kind SHA-256 of the archive: $sha" \
-        > "$out/sdk-notes.md"
-    gh_release draft "$tag" --title "Mod SDK $version" --notes-file "$out/sdk-notes.md"
-    gh_release upload "$tag" dist/*
-    tag_both "$tag" "$(git rev-parse HEAD)"
-    gh_release publish "$tag" --title "Mod SDK $version" --notes-file "$out/sdk-notes.md"
-    say "published $tag: https://github.com/OpenRAC/OpenRAC/releases/tag/$tag"
+    local tag
+    tag=sdk-v$(sed -n 's/^version=//p' "$out/sdk.env")
+    tag_forgejo "$tag" "$(git rev-parse HEAD)"
+    forge mirror-sync
+    say "released $tag: $(forge_repo | sed 's/\.git$//')/src/tag/$tag/sdk"
 }
 
 # MoltenVK on macOS: the presentation test copies frames and presents a window through it.
@@ -890,9 +859,8 @@ fetch_signatures() {
     gh_release files "$tag" "$dir" "${sigs[@]}"
 }
 
-# TAG on SHA on Forgejo, then on GitHub: the push mirror brings it (and deletes any tag Forgejo
-# lacks, so GitHub never gets one first). A tag already on another commit stops the release.
-tag_both() {
+# TAG on SHA on Forgejo. A tag already on another commit stops the release.
+tag_forgejo() {
     local tag=$1 sha=$2 repo there
     repo=$(forge_repo)
     there=$(forge git ls-remote "$repo" "refs/tags/$tag" | cut -f1)
@@ -901,6 +869,13 @@ tag_both() {
     elif [ "$there" != "$sha" ]; then
         echo "$tag is on $there already, not on $sha" >&2; exit 1
     fi
+}
+
+# TAG on SHA on Forgejo, then on GitHub: the push mirror brings it (and deletes any tag Forgejo
+# lacks, so GitHub never gets one first).
+tag_both() {
+    local tag=$1 sha=$2
+    tag_forgejo "$tag" "$sha"
     forge mirror-sync
     gh_release wait-tag "$tag" "$sha"
 }
@@ -1039,7 +1014,7 @@ case $job in
     port-linux) job_port_linux ;;
     enhanced) job_enhanced ;;
     port-windows) job_port_windows ;;
-    sdk-archive) job_sdk_archive ;;
+    sdk-check) job_sdk_check ;;
     sdk-build) job_sdk_build ;;
     sdk-release) job_sdk_release ;;
     macos-vulkan) job_macos_vulkan ;;

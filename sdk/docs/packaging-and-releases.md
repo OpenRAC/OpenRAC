@@ -62,9 +62,20 @@ hash, so do not upload archives to a release by hand.
 
 ## The SDK your repository builds with
 
-`sdk.lock` names the SDK release (version, address, SHA-256), and
-`tools/fetch_sdk.py` downloads it into `.sdk/` and checks it. A new template's
-lock has no hash yet: the first fetch takes it from the release and writes it
-in; commit `sdk.lock` then. To move to a newer SDK, change its version, address
-and hash (each SDK release's notes give the hash). Release mods against a stable
-SDK (`1.N.0`): a dev SDK may need a newer launcher than the stable one.
+An SDK release is a git tag, `sdk-v<version>`, of OpenRAC. There is no
+archive. `sdk.lock` pins the release's commit and lists git addresses to fetch
+it from (any clone of OpenRAC works). `tools/fetch_sdk.py` fetches only the
+`sdk/` folder of that commit into `.sdk/`; git checks it against the commit.
+
+A new template's lock has no commit yet: the first fetch pins the newest stable
+release. Commit `sdk.lock` then. To move to a newer SDK, run one command and
+commit `sdk.lock`:
+
+```sh
+python3 tools/fetch_sdk.py --update          # the newest stable SDK
+python3 tools/fetch_sdk.py --update 1.44.0   # or a named one
+```
+
+An older `sdk.lock` that pins an archive (`url`, `sha256`) still works as it
+is; `--update` moves it to a commit. Release mods against a stable SDK
+(`1.N.0`): a dev SDK may need a newer launcher than the stable one.

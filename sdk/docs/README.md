@@ -68,5 +68,4 @@ the function behind it is renamed ([hooks](hooks.md#stable-ids)).
 
 How OpenRAC is built inside will get guides of its own after the port's move to
 C++. The design notes are in
-[docs/port/MODS.md](https://github.com/OpenRAC/OpenRAC/blob/master/docs/port/MODS.md)
-(`docs/MODS.md` in the SDK archive, beside these pages).
+[docs/port/MODS.md](https://github.com/OpenRAC/OpenRAC/blob/master/docs/port/MODS.md).

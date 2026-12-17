@@ -1,5 +1,5 @@
-# The template and the examples built against the SDK's archive on each system. A merge queue batch builds on Linux only. Each entry makes the archive itself: Crow
-# passes no files between workflows. .crow/scripts/ci.sh sdk-build SYSTEM.
+# The template and the examples built against a copy of sdk/ on each system. A merge queue batch
+# builds on Linux only. .crow/scripts/ci.sh sdk-build SYSTEM.
 labels:
   platform: ${PLATFORM}
   backend: ${BACKEND}

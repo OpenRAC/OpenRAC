@@ -4,11 +4,19 @@ From nothing to a mod a player installs by pasting a link. Pick a track.
 
 ## Script mod (no compiler)
 
-1. **Get the SDK.** Download `openrac-mod-sdk-<version>.zip` from
-   [OpenRAC's releases](https://github.com/OpenRAC/OpenRAC/releases) (the ones
-   named "Mod SDK") and unpack it. Script mods need SDK 1.1 or later.
-2. **Copy the template.** `template-script/` is a whole repository: copy it
-   to a new folder and make it a git repository (`git init`).
+1. **Get the SDK.** The SDK is the `sdk/` folder of OpenRAC, in git. Take
+   only that folder:
+
+   ```sh
+   git clone --depth 1 --filter=blob:none --sparse https://git.openrac.dev/OpenRAC/OpenRAC.git
+   git -C OpenRAC sparse-checkout set sdk
+   ```
+
+   Script mods need SDK 1.1 or later.
+2. **Copy the template.** `OpenRAC/sdk/template-script/` is a whole
+   repository: copy it to a new folder and make it a git repository
+   (`git init`). Then run `python3 tools/fetch_sdk.py` there: it pins the
+   newest stable SDK in `sdk.lock` and puts it in `.sdk/`. Commit `sdk.lock`.
 3. **Name your mod.** In `openrac-mod.json`, set `id` (lower case and
    hyphens, such as `big-jump`), `name`, `author`, `description` and
    `version` ([the manifest](manifest.md)).
@@ -51,7 +59,7 @@ From nothing to a mod a player installs by pasting a link. Pick a track.
 3. **Fetch the SDK it pins, and build:**
 
    ```sh
-   python3 tools/fetch_sdk.py      # the SDK sdk.lock names, into .sdk/ (commit sdk.lock after the first time)
+   python3 tools/fetch_sdk.py      # the SDK sdk.lock pins, into .sdk/ (commit sdk.lock after the first time)
    cmake -S . -B build -G Ninja
    cmake --build build
    ```

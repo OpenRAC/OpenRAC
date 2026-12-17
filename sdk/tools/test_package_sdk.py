@@ -58,8 +58,8 @@ class PackageSdk(unittest.TestCase):
             for template in package_sdk.TEMPLATES:
                 lock = json.loads(z.read(f"{top}{template}/sdk.lock"))
                 self.assertEqual(lock["version"], v)
-                self.assertEqual(lock["url"], package_sdk.URL.format(v=v))
-                self.assertEqual(lock["sha256"], "")
+                self.assertEqual(lock["commit"], "")
+                self.assertTrue(lock["git"])
                 self.assertIn("about", lock)
 
     def test_archive_is_whole_and_the_same_bytes_each_time(self):

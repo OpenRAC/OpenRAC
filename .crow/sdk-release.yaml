@@ -1,4 +1,4 @@
-# Publish the SDK on its GitHub release sdk-vX.Y.Z, after it built on every system: a master push
+# Release the SDK as the tag sdk-vX.Y.Z (no archive), after it built on every system: a master push
 # (it publishes only when the SDK changed since its last release), a stable release (its launcher-v*
 # tag), or a manual run with SDK_RELEASE=true.
 # .crow/scripts/ci.sh sdk-release.
@@ -38,9 +38,5 @@ steps:
     environment:
       FORGEJO_REPO_TOKEN:
         from_secret: forgejo_repo_token
-      GITHUB_APP_ID:
-        from_secret: github_app_id
-      GITHUB_APP_KEY:
-        from_secret: github_app_key
     commands:
       - bash .crow/scripts/ci.sh sdk-release

@@ -55,16 +55,18 @@ Tests for the SDK's tools: `python3 -m unittest discover -s sdk/tools`.
 
 ## Getting the SDK
 
-Download `openrac-mod-sdk-<version>.zip` from the
-[OpenRAC release](https://github.com/OpenRAC/OpenRAC/releases) named
-`sdk-v<version>` and unpack it anywhere. You do not need a copy of OpenRAC.
+The SDK is this `sdk/` folder. Each release is a git tag, `sdk-v<version>`;
+there is no archive. A mod's `tools/fetch_sdk.py` fetches only this folder at
+the commit its `sdk.lock` pins, from any clone of OpenRAC
+([packaging and releases](docs/packaging-and-releases.md#the-sdk-your-repository-builds-with)).
+You do not need a whole copy of OpenRAC.
 
 A stable SDK `1.N.0` has interface 1.N; a dev SDK `1.N.P` may already have the
-next minor. A mod built for interface 1.N loads in every port with 1.N or newer. Each release lists the
-archive's SHA-256, so a build can pin it (see openrac-mods' `sdk.lock` and
-`tools/fetch_sdk.py`). Below, `<SDK>` is the unpacked folder, or `sdk/` in an
-OpenRAC checkout. To build the archive from a checkout, run
-`python3 sdk/tools/package_sdk.py`.
+next minor. A mod built for interface 1.N loads in every port with 1.N or newer.
+Below, `<SDK>` is the fetched folder, or `sdk/` in an OpenRAC checkout.
+Releases before this change also have an archive on GitHub, which older
+`sdk.lock` files pin; those keep working. `python3 sdk/tools/package_sdk.py`
+still makes an archive by hand, for an offline copy.
 
 ## License
 
@@ -75,7 +77,6 @@ your own.
 
 ## Releases
 
-CI releases each SDK as `sdk-v<version>` on OpenRAC/OpenRAC: a dev SDK on each
-push to master, a stable one with each stable launcher. SDK releases are
-never marked Latest, because the launcher updates from the Latest release and
-ignores releases that are not its own.
+CI releases each SDK as the tag `sdk-v<version>` on OpenRAC/OpenRAC: a dev
+SDK on each push to master, a stable one with each stable launcher. A release
+is only the tag: no archive and no GitHub release.

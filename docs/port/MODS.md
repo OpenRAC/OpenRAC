@@ -1080,21 +1080,21 @@ game's thread.
 ## 8. The SDK
 
 `sdk/` in OpenRAC: the headers, a CMake package, a template and an example.
-No copy of OpenRAC is needed to use it: each version is published as one
-archive, `openrac-mod-sdk-<version>.zip`, on the release `sdk-v<version>`
-of OpenRAC/OpenRAC, with its SHA-256 ([sdk-release.yaml](../../.crow/sdk-release.yaml),
-[package_sdk.py](../../sdk/tools/package_sdk.py)). A stable SDK
+Each version is the git tag `sdk-v<version>` of OpenRAC/OpenRAC
+([sdk-release.yaml](../../.crow/sdk-release.yaml)); there is no archive. A mod's
+`sdk.lock` pins the tag's commit, and its `tools/fetch_sdk.py` fetches only
+`sdk/` at that commit, from any clone. Older versions also have an archive,
+`openrac-mod-sdk-<version>.zip`, which older `sdk.lock` files pin by SHA-256;
+those keep working. A stable SDK
 `1.N.0` (made with a stable launcher) has interface 1.N; a dev SDK `1.N.P`
-(made on master) may already have the next minor. The archive is the same
-bytes wherever it is made, so a mod's build can pin it (openrac-mods does:
-`sdk.lock`). To add a call to the table or see how versions are picked,
+(made on master) may already have the next minor. To add a call to the table or see how versions are picked,
 follow [MOD_API.md](https://github.com/OpenRAC/OpenRAC/blob/master/docs/port/MOD_API.md).
 
 ```sh
-unzip openrac-mod-sdk-1.0.0.zip
-cmake -S my-mod -B build -DOpenRACMod_DIR=$PWD/openrac-mod-sdk-1.0.0/cmake
+python3 my-mod/tools/fetch_sdk.py      # prints the SDK's folder, my-mod/.sdk/openrac-mod-sdk-<version>
+cmake -S my-mod -B build -DOpenRACMod_DIR=$PWD/my-mod/.sdk/openrac-mod-sdk-<version>/cmake
 cmake --build build
-python3 openrac-mod-sdk-1.0.0/tools/package_mod.py build/package/*   # dist/<id>-<version>-<platform>.zip
+python3 my-mod/.sdk/openrac-mod-sdk-<version>/tools/package_mod.py build/package/*   # dist/<id>-<version>-<platform>.zip
 ```
 
 `openrac_add_mod(<target> MANIFEST openrac-mod.json SOURCES ...)` makes the

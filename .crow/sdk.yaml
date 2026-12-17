@@ -1,5 +1,5 @@
-# The mod SDK's checks and archive: the SDK's tools, its API reference,
-# its version against the last release, and that the ABI only grows. .crow/scripts/ci.sh sdk-archive.
+# The mod SDK's checks: the SDK's tools, its API reference,
+# its version against the last release, and that the ABI only grows. .crow/scripts/ci.sh sdk-check.
 # A plain Ubuntu container per run; every tool comes from pixi (.crow/README.md, Tools).
 labels:
   platform: linux/amd64
@@ -34,4 +34,4 @@ steps:
   - name: sdk
     image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
     commands:
-      - bash .crow/scripts/ci.sh sdk-archive
+      - bash .crow/scripts/ci.sh sdk-check

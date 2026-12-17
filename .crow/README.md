@@ -91,10 +91,11 @@ Run a pipeline with `STABLE_VERSION=X.Y.Z` (any branch). Nothing to commit or ta
 ## SDK release
 
 Nothing to start by hand. A master push that changed the SDK (a merged dev release) publishes
-`sdk-vX.Y.Z` with the next patch when the archive changed, and a stable release (its
+`sdk-vX.Y.Z` with the next patch when the SDK changed, and a stable release (its
 `launcher-v*` tag) publishes the next minor when the interface grew (`sdk/tools/bump_api.py`).
-A pipeline with `SDK_RELEASE=true` publishes the branch's SDK if it changed. The release is on
-GitHub and is never the latest release.
+A pipeline with `SDK_RELEASE=true` publishes the branch's SDK if it changed. A release is only
+the tag: no archive and no GitHub release. Mods fetch the tag's `sdk/` folder from git
+(`sdk/template/tools/fetch_sdk.py`).
 
 ## Set-up
 
