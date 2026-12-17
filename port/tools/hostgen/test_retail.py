@@ -83,6 +83,34 @@ def program(words: dict[int, list[int]]) -> retail.Retail:
     return r
 
 
+class PatchWords(unittest.TestCase):
+    def test_interleaved_writes_check_the_updated_bytes_and_keep_overlays_separate(self):
+        r = program({0x100000: [1, 2], 0x200000: [3]})
+        original = r.exe[0]
+        r.levels[1] = [original]
+        r.levels[2] = r.levels[1]
+        left = r.patch([(-1, 0x100000, 1, 4), (1, 0x100000, 1, 7),
+                        (-1, 0x200000, 3, 8), (-1, 0x100000, 1, 5),
+                        (-1, 0x100000, 4, 6), (2, 0x100000, 7, 9),
+                        (3, 0x100000, 0, 1), (-1, 0x100005, 0, 1)])
+        self.assertEqual(left, [(-1, 0x100000), (3, 0x100000), (-1, 0x100005)])
+        self.assertEqual(r.exe[0].data, struct.pack("<II", 6, 2))
+        self.assertEqual(r.exe[1].word(0x200000), 8)
+        self.assertEqual(r.levels[1][0].word(0x100000), 9)
+        self.assertEqual(original.word(0x100000), 1)
+        self.assertIsInstance(r.exe[0].data, bytes)
+
+    def test_repeated_patches_copy_only_the_changed_part_once(self):
+        r = program({0x100000: [0], 0x200000: [3]})
+        unchanged = r.exe[1]
+        with unittest.mock.patch.object(retail, "bytearray", wraps=bytearray, create=True) as copies:
+            self.assertEqual(r.patch([(-1, 0x100000, i, i + 1) for i in range(1000)] +
+                                     [(-1, 0x200000, 9, 7)]), [(-1, 0x200000)])
+        self.assertEqual(copies.call_count, 1)
+        self.assertEqual(r.exe[0].word(0x100000), 1000)
+        self.assertIs(r.exe[1], unchanged)
+
+
 class Pairs(unittest.TestCase):
     def test_entry_discovery_excludes_plain_jump_labels(self):
         r = program({0x100000: [0x0C040040, 0, 0x08040080, 0],

@@ -226,16 +226,33 @@ class Retail:
         """Puts other words into the programs' code (hostgen.json "retail_patches", read_patches):
         each (program, address, the disc's word, the new word). A word the disc does not hold there
         is left as it is. The (program, address) of those left."""
+        # A PAL build can patch hundreds of thousands of words. Copy each
+        # affected part once, and check later writes against the edits so far.
+        # Several overlays can refer to the same list of parts.
+        edits: dict[tuple[int, int], tuple[list[Part], bytearray]] = {}
         left = []
         for home, address, old, new in words:
             parts = self.exe if home < 0 else self.levels.get(home, [])
             k = next((i for i, p in enumerate(parts) if p.holds(address)), None)
-            if k is None or parts[k].word(address) != old:
+            if k is None:
                 left.append((home, address))
                 continue
-            data = bytearray(parts[k].data)
-            struct.pack_into("<I", data, address - parts[k].base, new)
-            parts[k] = Part(parts[k].name, parts[k].base, bytes(data), parts[k].code)
+            part = parts[k]
+            offset = address - part.base
+            key = (id(parts), k)
+            pending = edits.get(key)
+            current = pending[1] if pending else part.data
+            if struct.unpack_from("<I", current, offset)[0] != old:
+                left.append((home, address))
+                continue
+            if pending is None:
+                pending = edits[key] = (parts, bytearray(part.data))
+            struct.pack_into("<I", pending[1], offset, new)
+
+        while edits:
+            (_, k), (parts, data) = edits.popitem()
+            part = parts[k]
+            parts[k] = Part(part.name, part.base, bytes(data), part.code)
         return left
 
     def program(self, level: int) -> list[Part]:
