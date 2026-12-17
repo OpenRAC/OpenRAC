@@ -49,6 +49,26 @@
       ]
     },
     {
+      "id": "arena-boss-release",
+      "kind": "fix",
+      "group": "gameplay",
+      "name": "Arena boss on a loss",
+      "discs": [
+        "ntsc",
+        "ntsc2",
+        "pal"
+      ],
+      "original": "Maktar's arena keeps a lost round's boss: only the Gauntlet's loss lets go of it. After Wrench Expert is lost to its boss with Ratchet alive, the next attempt's first round shows the old boss's health bar and the arena camera turns to it until that round is won. A loss in which Ratchet dies reloads the level, which hides it.",
+      "port": "Every lost attempt lets go of the boss as the Gauntlet's loss does, so the next attempt starts with no boss bar and the usual camera. Original keeps the console's old boss.",
+      "setting": {
+        "key": "fix_arena_boss_release",
+        "default": true
+      },
+      "refs": [
+        "port/game/rac2/host/arena_boss.c"
+      ]
+    },
+    {
       "id": "pal-megaturret",
       "kind": "fix",
       "group": "gameplay",
