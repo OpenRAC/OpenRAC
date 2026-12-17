@@ -81,6 +81,8 @@ esac
 # system and backend; macOS and Windows also get the system compiler no package carries.
 do_setup() {
     setup_system_compiler
+    # Install curl with WebKit before pixi can pull a newer libnghttp2 from live mirrors.
+    if [ "$system" = linux ]; then system_webkit; fi
     setup_pixi
     setup_corepack
     case $system in
@@ -91,7 +93,6 @@ do_setup() {
             remember LDFLAGS "$LDFLAGS -stdlib=libc++ -static-libstdc++ -static-libgcc -l:libc++abi.a"
             # The AppImage tools run without FUSE inside a container.
             remember APPIMAGE_EXTRACT_AND_RUN 1
-            system_webkit
             ;;
         android)
             setup_android_sdk
@@ -109,14 +110,20 @@ system_webkit() {
         echo "the launcher's WebKitGTK needs the job's Ubuntu container (root and apt-get)" >&2
         exit 1
     fi
+    # The bare image needs a trust store to reach the HTTPS snapshot. Leave curl and
+    # its libraries to the snapshot so the runtime and development packages match.
+    export DEBIAN_FRONTEND=noninteractive
+    if [ ! -s /etc/ssl/certs/ca-certificates.crt ]; then
+        retry apt-get update -qq
+        retry apt-get install -y -qq --no-install-recommends ca-certificates > /dev/null
+    fi
     # Only this list, given to apt here: the machine's own apt sources stay as they are.
     printf 'deb https://snapshot.ubuntu.com/ubuntu/%s %s main universe\n' \
         "$ubuntu_snapshot" "$codename" "$ubuntu_snapshot" "$codename-updates" \
         "$ubuntu_snapshot" "$codename-security" > "$list"
     apt=(apt-get -q -o "Dir::Etc::SourceList=$list" -o Dir::Etc::SourceParts=-)
-    export DEBIAN_FRONTEND=noninteractive
-    if ! { "${apt[@]}" update \
-        && "${apt[@]}" install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev \
+    if ! { retry "${apt[@]}" update \
+        && retry "${apt[@]}" install -y --no-install-recommends curl libwebkit2gtk-4.1-dev libgtk-3-dev \
             librsvg2-dev libsoup-3.0-dev gcc libc6-dev; } > "$log" 2>&1; then
         tail -n 100 "$log" >&2
         exit 1
