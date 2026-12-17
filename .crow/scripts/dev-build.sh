@@ -684,7 +684,7 @@ check_apk() {
 }
 
 # The build's files on Forgejo. A dev build's go on the staging draft OPENRAC_STAGING_TAG in place
-# of this system's files from an earlier run; release-publish publishes them. A stable build's go on
+# of this system's files from an earlier run; dev-publish publishes them. A stable build's go on
 # the draft OPENRAC_RELEASE_TAG (launcher-vX.Y.Z). A published release is never changed.
 do_upload() {
     local files

@@ -69,7 +69,7 @@ those can't be read, nothing is deleted.
 2. The push to `release/dev` runs every check and the signed dev build of Linux, Android,
    Windows and macOS. Each uploads to the draft release `launcher-staging`, in place of
    its own files from an earlier run.
-3. When all of them pass, `release-publish` checks the draft, adds `latest.json`, tags the commit
+3. When all of them pass, `dev-publish` checks the draft, adds `latest.json`, tags the commit
    `launcher-dev-X.Y.Z-dev.N`, publishes the draft under that tag, points `launcher-dev-develop`
    at it, deletes the channel's old versions and merges the pull request. A run again after a
    failure goes on from where it stopped.

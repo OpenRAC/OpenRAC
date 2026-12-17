@@ -9,7 +9,7 @@ labels:
 when:
   - event: manual
     evaluate: '((DEV_RELEASE ?? "false") != "true" || CI_COMMIT_BRANCH != "develop") && (SDK_RELEASE ?? "false") != "true" && (TEST_RELEASE ?? "false") != "true" && ((ONLY ?? "") == "" || CI_WORKFLOW_NAME in split(ONLY, ",") || CI_WORKFLOW_NAME + "/" + (SYSTEM ?? "") + (PART ?? "") in split(ONLY, ","))'
-  # A dev release or a test one (.crow/dev-release.yaml): signed and uploaded, for release-publish.
+  # A dev release or a test one (.crow/dev-release.yaml): signed and uploaded, for dev-publish.
   - event: push
     branch: [release/dev, release/test]
 

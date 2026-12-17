@@ -2,7 +2,7 @@
 # staging draft gets its latest.json and is published as launcher-dev-X.Y.Z-dev.N, the Development
 # channel (launcher-dev-develop) names it and the release pull request is merged. A failed build
 # or check skips it. A release/test push (dev-release with TEST_RELEASE=true) publishes to the test
-# channel launcher-dev-test, without a pull request. .crow/scripts/ci.sh release-publish.
+# channel launcher-dev-test, without a pull request. .crow/scripts/ci.sh dev-publish.
 labels:
   platform: linux/amd64
 
@@ -53,4 +53,4 @@ steps:
       FORGEJO_REPO_TOKEN:
         from_secret: forgejo_repo_token
     commands:
-      - bash .crow/scripts/ci.sh release-publish
+      - bash .crow/scripts/ci.sh dev-publish

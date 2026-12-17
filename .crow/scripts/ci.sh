@@ -9,7 +9,7 @@
 #
 # JOB is lint-repo, repo-tests, lint-launcher, launcher, pages, port-linux PART,
 # enhanced, port-windows PART, sdk-archive, sdk-build SYSTEM, sdk-release, macos-vulkan,
-# dev-release, release-publish, stable-release, or scope (print what the run would check). A check first asks
+# dev-release, dev-publish, stable-release, or scope (print what the run would check). A check first asks
 # tools/ci_scope.py whether the change needs it, and ends with "not needed" when it does not, so
 # its status stays green.
 #
@@ -819,7 +819,7 @@ forge() { python3 tools/forge.py "$@"; }
 forge_repo() { echo "${CI_FORGE_URL:-https://git.openrac.dev}/${CI_REPO:-OpenRAC/OpenRAC}.git"; }
 
 # develop merged into master's history (-s ours: develop's tree as it is) on release/dev, and the
-# pull request to master. Its push starts the release builds, the checks and release-publish.
+# pull request to master. Its push starts the release builds, the checks and dev-publish.
 job_dev_release() {
     if [ "${TEST_RELEASE:-false}" = true ] && [ "$branch" != develop ]; then
         job_test_release
@@ -854,7 +854,7 @@ for subject in subjects:
     groups[kinds.get(kind.group(1) if kind else "", "Other")].append(subject)
 head = subprocess.check_output(["git", "rev-parse", "--short", "release/develop"], text=True).strip()
 print("> [!WARNING]\n> # Do not merge by hand\n"
-      "> **The push builds every system and runs every check. `release-publish` then publishes "
+      "> **The push builds every system and runs every check. `dev-publish` then publishes "
       "the launcher on the Development channel and merges this.**\n")
 print(f"Develop at {head}: {sys.argv[1]} changes since master.\n")
 for title, items in groups.items():
@@ -925,7 +925,7 @@ manifest_version() {
     python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$1"
 }
 
-# The systems every dev release has (dev-build-*.yaml); release-publish wants all of them.
+# The systems every dev release has (dev-build-*.yaml); dev-publish wants all of them.
 dev_systems=android,linux,macos,windows
 
 # Where the launcher's releases are (forge_release.py, updater_manifest.py).
@@ -938,7 +938,7 @@ releases_url=https://git.openrac.dev/OpenRAC/OpenRAC/releases
 # (prune), and the release pull request is merged. A run again after a failure picks up where it
 # stopped. A release/test push (job_test_release) does the same for launcher-dev-test, without a
 # pull request.
-job_release_publish() {
+job_dev_publish() {
     : "${FORGEJO_REPO_TOKEN:?the secret forgejo_repo_token is missing}"
     local repo channel sha=${CI_COMMIT_SHA:-} number='' version tag staging live='' live_number rc branch
     local dir=$out/release
@@ -946,7 +946,7 @@ job_release_publish() {
     sha=${sha:-$(git rev-parse HEAD)}
     branch=${CI_COMMIT_BRANCH:-release/dev}
     if [ "$branch" != release/dev ]; then
-        [ "$branch" = release/test ] || { echo "release-publish runs on release/dev or release/test" >&2; exit 1; }
+        [ "$branch" = release/test ] || { echo "dev-publish runs on release/dev or release/test" >&2; exit 1; }
     else
         # The pull request still waits on this very commit.
         if [ "$(forge git ls-remote "$repo" refs/heads/release/dev | cut -f1)" != "$sha" ]; then
@@ -1057,7 +1057,7 @@ fi
 # Every tool from pixi first (a run that has them skips the install); the rest uses them. The
 # release jobs build nothing: a small environment (pixi.toml, feature publish).
 case $job in
-    release-publish | stable-release) export OPENRAC_PIXI_ENV=publish ;;
+    dev-publish | stable-release) export OPENRAC_PIXI_ENV=publish ;;
 esac
 setup_tools
 
@@ -1075,7 +1075,7 @@ case $job in
     sdk-release) job_sdk_release ;;
     macos-vulkan) job_macos_vulkan ;;
     dev-release) job_dev_release ;;
-    release-publish) job_release_publish ;;
+    dev-publish) job_dev_publish ;;
     stable-release) job_stable_release ;;
     # What a run would check, for trying the rules by hand.
     scope) scope && cat "$out/scope.txt" ;;

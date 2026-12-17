@@ -409,7 +409,7 @@ def wait_tag(args, auth):
 
 
 # A dev release's staging: the builds of every system put their files on one draft (TAG), which
-# release-publish checks and publishes under the release's own tag. One draft however many runs
+# dev-publish checks and publishes under the release's own tag. One draft however many runs
 # fail. Each system's list of files (SYSTEM.json: commit, version, size and SHA-256 of each file)
 # sits on a second draft, TAG.meta, so the files to publish are only the installers. A file is only
 # ever deleted from these drafts, and only a file its own system put there.

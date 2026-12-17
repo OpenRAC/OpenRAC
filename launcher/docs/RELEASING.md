@@ -65,7 +65,7 @@ builds after the latest `launcher-v` tag.
 1. **A dev release**: in Crow, run a pipeline on `develop` with `DEV_RELEASE=true`. It makes the
    branch `release/dev` (a snapshot of `develop` with `master` merged in by `-s ours`, so it never
    conflicts) and the pull request to `master` listing what changed. Do not merge it by hand.
-   The push builds every system and runs every check. When all pass, `release-publish`
+   The push builds every system and runs every check. When all pass, `dev-publish`
    publishes the release `launcher-dev-X.Y.Z-dev.N` as a pre-release, points the
    Development channel (`launcher-dev-develop`) at it and merges the pull request. If anything
    fails, nothing is published and nothing merges.
