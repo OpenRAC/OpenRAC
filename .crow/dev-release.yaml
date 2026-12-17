@@ -8,7 +8,7 @@ labels:
 when:
   - event: manual
     branch: develop
-    evaluate: 'DEV_RELEASE == "true"'
+    evaluate: 'DEV_RELEASE == "true" && (HALT ?? "") == "" && (TEST_RELEASE ?? "false") != "true"'
 
 # On by default: a run by hand on develop is a dev release. Set false there to run the checks
 # instead. On other branches it changes nothing.

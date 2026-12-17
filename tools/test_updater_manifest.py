@@ -52,7 +52,7 @@ class TestDevelopmentManifest(unittest.TestCase):
                       encoding="utf-8") as f:
                 f.write("sig\n")
             manifest = generate_manifest(tmpdir, "launcher-dev-feature-x", repo="someone/OpenRAC",
-                                         version="0.5.0-dev.42")
+                                         version="0.5.0-dev.42", server="https://github.com")
             self.assertEqual(manifest["version"], "0.5.0-dev.42")
             self.assertEqual(manifest["platforms"]["android-aarch64"]["url"],
                              "https://github.com/someone/OpenRAC/releases/download/launcher-dev-feature-x/"

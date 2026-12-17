@@ -38,6 +38,7 @@ def generate_manifest(
     pub_date: Optional[str] = None,
     version: Optional[str] = None,
     commit: Optional[str] = None,
+    server: str = "https://git.openrac.dev",
 ) -> Dict[str, Any]:
     # A release's version is its tag's; a development build's (the rolling launcher-dev-* release
     # of a branch) is given, since its tag stays the same from build to build.
@@ -56,9 +57,9 @@ def generate_manifest(
             with open(sig_path, "r", encoding="utf-8") as s:
                 sig_content = s.read().strip()
 
-            # GitHub Release asset names cannot have spaces: GitHub converts spaces to dots.
+            # Release files keep no spaces: the upload makes them dots (forge_release.py).
             archive_file = base.replace(" ", ".")
-            asset_url = f"https://github.com/{repo}/releases/download/{tag}/{archive_file}"
+            asset_url = f"{server.rstrip('/')}/{repo}/releases/download/{tag}/{archive_file}"
 
             rel = os.path.relpath(sig_path, artifacts_dir).lower()
             name = f.lower()
@@ -92,8 +93,10 @@ def generate_manifest(
 def main():
     parser = argparse.ArgumentParser(description="Generate Tauri v2 latest.json for OpenRAC Launcher")
     parser.add_argument("artifacts_dir", help="Directory containing release artifacts and .sig files")
-    parser.add_argument("--tag", required=True, help="GitHub release tag (e.g. launcher-v0.5.0)")
-    parser.add_argument("--repo", default="OpenRAC/OpenRAC", help="GitHub repo (default: OpenRAC/OpenRAC)")
+    parser.add_argument("--tag", required=True, help="The release's tag (e.g. launcher-v0.5.0)")
+    parser.add_argument("--repo", default="OpenRAC/OpenRAC", help="The repository (default: OpenRAC/OpenRAC)")
+    parser.add_argument("--server", default="https://git.openrac.dev",
+                        help="The server of the releases (default: https://git.openrac.dev)")
     parser.add_argument("--notes", default="", help="Release notes")
     parser.add_argument("--version", default=None, help="The launcher's version, when the tag does not say it")
     parser.add_argument("--commit", default=None, help="A dev build's short commit hash, shown by the launcher")
@@ -101,7 +104,7 @@ def main():
     args = parser.parse_args()
 
     manifest = generate_manifest(args.artifacts_dir, args.tag, args.repo, args.notes, version=args.version,
-                                 commit=args.commit)
+                                 commit=args.commit, server=args.server)
     with open(args.output, "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
     print(f"Wrote updater manifest with {len(manifest['platforms'])} platform(s) to {args.output}")

@@ -1,8 +1,8 @@
 # Crow CI
 
-Pipelines for [Crow CI](https://ci.openrac.dev), OpenRAC's only CI. Releases are made here and
-live on GitHub Releases; Forgejo keeps no release files. Forgejo's push mirror copies branches and
-tags to GitHub.
+Pipelines for [Crow CI](https://ci.openrac.dev), OpenRAC's only CI. The launcher's releases are
+made here and live on [Forgejo's releases](https://git.openrac.dev/OpenRAC/OpenRAC/releases)
+(`tools/forge_release.py`). The mod SDK's still go to GitHub.
 
 ## Builds on demand
 
@@ -29,7 +29,9 @@ systems, set the variables, and run. A system with no agent online waits in the 
 | Variable | Default | What it does |
 |---|---|---|
 | `SIGN` | `false` | `true` signs the updater archives (and the APK with the launcher's key) |
-| `UPLOAD` | `false` | `true` uploads the installers to the draft GitHub release `launcher-staging-branch-<branch>` (one per branch, replaced by the next upload) |
+| `UPLOAD` | `false` | `true` uploads the installers to the draft release `launcher-staging-branch-<branch>` (one per branch, replaced by the next upload) |
+| `TEST_RELEASE` | `false` | `true` on a branch other than develop: a whole dev release of that branch to its own channel (below) |
+| `HALT` | (empty) | `dev` or `stable`: only `halt` runs, and that channel goes back to its previous version (below) |
 | `ONLY` | (all) | Run only these workflows, comma separated, no spaces. `name/SYSTEM` or `name/PART` picks one matrix row, for example `repo-tests,sdk-build/windows_x86_64,port-linux/rac2-pal` |
 | `CCACHE_REMOTE` | `http://GATEWAY:8780/cc` | Windows and macOS: a ccache server; `GATEWAY` is the machine that runs the VM; no answer means no cache |
 
@@ -47,46 +49,67 @@ so updates always go forward. It is far above GitHub's old run numbers, so an An
 installs over an APK GitHub built. The APK's version code is 1,000,000,000 + `N`. The launcher
 shows `X.Y.Z-dev · <commit>` instead of the number.
 
+## Releases on Forgejo
+
+Two kinds of release:
+
+- A version's release, `launcher-dev-X.Y.Z-dev.N` or `launcher-vX.Y.Z`, holds the build's files and
+  its `latest.json`. Once published it never changes.
+- A channel's release, `launcher-dev-develop` (Development) or `launcher-stable` (Stable), holds only
+  `latest.json`, which launchers read. Publishing copies the new version's `latest.json` there.
+
+Each channel keeps its newest two versions, so it can go back one. Older ones are deleted
+(`forge_release.py prune`; the git tag stays), but never one that a channel, GitHub's old
+`latest.json` files (launchers from before the move) or a stable draft still names. When one of
+those can't be read, nothing is deleted.
+
 ## Dev release
 
 1. Run a pipeline on `develop` (`DEV_RELEASE` is `true` by default; only `dev-release` runs). It merges
    develop into master's history on `release/dev` (develop's files as they are) and opens or
    updates the pull request to master. It stops when develop has nothing new.
 2. The push to `release/dev` runs every check and the signed dev build of Linux, Android,
-   Windows and macOS. Each uploads to the draft GitHub release `launcher-staging`, in place of
+   Windows and macOS. Each uploads to the draft release `launcher-staging`, in place of
    its own files from an earlier run.
-3. When all of them pass, `release-publish` checks the draft, adds `latest.json`, pushes the tag
-   `launcher-dev-X.Y.Z-dev.N` to Forgejo, waits for the mirror to bring it to GitHub, publishes
-   the draft under that tag as a pre-release, moves the tag
-   `launcher-dev-develop` and puts the new `latest.json` on that release (the Development
-   channel), then merges the pull request.
+3. When all of them pass, `release-publish` checks the draft, adds `latest.json`, tags the commit
+   `launcher-dev-X.Y.Z-dev.N`, publishes the draft under that tag, points `launcher-dev-develop`
+   at it, deletes the channel's old versions and merges the pull request. A run again after a
+   failure goes on from where it stopped.
 
 It publishes nothing when `release/dev` moved on, the pull request is gone, a system is missing
 or unsigned, or the channel already has a newer build. Start one dev release at a time: Crow has
 no concurrency groups.
 
+To try the whole thing on a branch: run a pipeline there with `TEST_RELEASE=true`. It builds and
+signs every system, uploads to `launcher-staging-branch-<branch>`, and `release-publish`
+publishes to the branch's own channel `launcher-dev-<branch>`, with no pull request. Its
+launchers update from that channel, so a second run on a newer commit tests the update.
+
 The staging draft: a failed run leaves no new draft, the next one replaces its files. Each build
 lists its files (commit, version, size, SHA-256) on a second draft, `launcher-staging.meta`. The
 draft is published only when every file on it is in this commit's lists and whole; any other file
 (one uploaded by hand, say) stops the publish and stays. CI deletes a file only from a draft, and
-only a file the same system put there (`remove` in `tools/github_release.py`); it deletes no release and
-nothing published but the channel's `latest.json`, which it replaces. Old releases are removed by
-hand.
+only a file the same system put there (`remove` in `tools/forge_release.py`).
 
 ## Stable release
 
 Run a pipeline with `STABLE_VERSION=X.Y.Z` (any branch). Nothing to commit or tag first.
 
-1. `dev-build-*` for Linux, Android, Windows and macOS each check out the commit of the last dev
-   release (the tag `launcher-dev-develop`), take that dev release's games
-   (`openrac-games-<system>.tar.zst` on its GitHub release, every file checked) and build only the
-   launcher, with version X.Y.Z in this checkout only. The installers go to the draft
-   `launcher-vX.Y.Z`.
+1. `dev-build-*` for Linux, Android, Windows and macOS each check out the commit of the dev build
+   `launcher-dev-develop` names, take that build's games (`openrac-games-<system>.tar.zst` on its
+   release, every file checked) and build only the launcher, with version X.Y.Z in this checkout
+   only. The installers go to the draft `launcher-vX.Y.Z`.
 2. `stable-release` checks the version (newer than the last `launcher-v*`, no skipped version
    unless `ALLOW_SKIP=true`), adds `latest.json` and notes (`launcher/release-notes/X.Y.Z.md`
-   when it exists, else the commits since the last release), tags that commit on Forgejo, waits
-   for the mirror and publishes the release as GitHub's latest. Stable launchers update from
-   `releases/latest/download/latest.json`. `DRY_RUN=true` stops at the draft.
+   when it exists, else the commits since the last release), tags that commit, publishes the
+   release, points `launcher-stable` at it and deletes old stable versions. `DRY_RUN=true` stops
+   at the draft.
+
+## Stop a bad release
+
+Run a pipeline with `HALT=dev` or `HALT=stable`. That channel goes back to its previous version
+(`forge_release.py rollback`). Launchers that already updated keep the bad version until the
+next release; the others don't get it. Fix the bug and release again as usual.
 
 ## SDK release
 
@@ -102,8 +125,8 @@ GitHub and is never the latest release.
 
 | Secret | Needed for |
 |---|---|
-| `github_app_id`, `github_app_key` | `UPLOAD=true`, every release: OpenRAC's GitHub App (its id and private key, PEM), installed on OpenRAC/OpenRAC with Contents: read and write |
-| `forgejo_repo_token` (an organization secret) | `dev-release`, `release-publish`, `stable-release`, `sdk-release` and stable builds: the `openrac-ci` bot's Forgejo token with repository read and write (it pushes `release/dev` and tags, opens and merges the pull request) |
+| `github_app_id`, `github_app_key` | `sdk-release`: OpenRAC's GitHub App (its id and private key, PEM), installed on OpenRAC/OpenRAC with Contents: read and write |
+| `forgejo_repo_token` (an organization secret) | `UPLOAD=true` and every release: the `openrac-ci` bot's Forgejo token with repository read and write (it pushes `release/dev` and tags, makes the releases, opens and merges the pull request) |
 | `tauri_signing_private_key` (no password) | `SIGN=true` and every release |
 | `android_keystore` (base64), `android_keystore_password`, `android_key_password` (the key's alias, `openrac`, is in the workflow) | `SIGN=true` and releases on Android |
 
@@ -116,12 +139,12 @@ Crow stops a workflow that names a secret it does not have, so the signed steps 
 ### Forgejo and GitHub
 
 - The push mirror to GitHub (repository settings, Mirror) copies every branch and tag and
-  deletes on GitHub what Forgejo lacks. Releases wait up to 20 minutes for it. With an
+  deletes on GitHub what Forgejo lacks. SDK releases wait up to 20 minutes for it. With an
   administrator's `forgejo_repo_token` CI starts it at once; otherwise set its interval short
   (10 minutes) or tick "sync when commits are pushed". Turn it on only when Forgejo's branches
   are the ones to keep: it overwrites GitHub's.
 - `release/dev` and the `launcher-*` and `sdk-v*` tags must not be protected against the
-  release bot.
+  release bot. Releases must be on for the repository.
 - The release pull request merges fast-forward only (master moves to the released commit): allow
   "Fast-forward only" in the repository's merge styles.
 

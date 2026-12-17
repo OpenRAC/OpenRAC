@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 the OpenRAC contributors
 """
-The launcher's releases on GitHub, for CI (.crow/): signed in as OpenRAC's GitHub App, whose
-token lasts one job. The files live on GitHub; Forgejo keeps none of them.
+The mod SDK's releases on GitHub, for CI (.crow/): signed in as OpenRAC's GitHub App, whose
+token lasts one job. The launcher's are on Forgejo (forge_release.py).
 
   github_release.py draft TAG [--title T] [--notes-file F]
   github_release.py upload TAG FILE...

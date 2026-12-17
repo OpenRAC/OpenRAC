@@ -1,8 +1,8 @@
 # A stable release, started by hand with STABLE_VERSION=X.Y.Z on any branch: no version commit
 # and no tag to push first. The same pipeline builds the launcher of the last dev release for each
 # system around that dev release's very games (dev-build-* with STABLE_VERSION), then this
-# publishes launcher-vX.Y.Z on GitHub, on the dev release's commit, as the latest release: stable
-# launchers update from it. DRY_RUN=true stops at the draft. .crow/scripts/ci.sh stable-release.
+# publishes launcher-vX.Y.Z on the dev release's commit, and the channel launcher-stable names it:
+# stable launchers update from it. DRY_RUN=true stops at the draft. .crow/scripts/ci.sh stable-release.
 labels:
   platform: linux/amd64
 
@@ -48,9 +48,5 @@ steps:
     environment:
       FORGEJO_REPO_TOKEN:
         from_secret: forgejo_repo_token
-      GITHUB_APP_ID:
-        from_secret: github_app_id
-      GITHUB_APP_KEY:
-        from_secret: github_app_key
     commands:
       - bash .crow/scripts/ci.sh stable-release

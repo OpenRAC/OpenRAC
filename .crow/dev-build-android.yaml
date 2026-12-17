@@ -1,6 +1,6 @@
 # A build of the launcher for Android (arm64-v8a): every game's libraries and the copy in the
 # launcher's Android project, then the APK. By hand, or for a dev or stable release
-# (.crow/README.md), which upload it to a draft release on GitHub.
+# (.crow/README.md), which upload it to a draft release on Forgejo.
 # A plain Ubuntu container per run; every tool comes from pixi (.crow/README.md, Tools).
 labels:
   platform: linux/amd64
@@ -8,7 +8,7 @@ labels:
 
 when:
   - event: manual
-    evaluate: '((DEV_RELEASE ?? "false") != "true" || CI_COMMIT_BRANCH != "develop") && (SDK_RELEASE ?? "false") != "true" && ((ONLY ?? "") == "" || CI_WORKFLOW_NAME in split(ONLY, ",") || CI_WORKFLOW_NAME + "/" + (SYSTEM ?? "") + (PART ?? "") in split(ONLY, ","))'
+    evaluate: '((DEV_RELEASE ?? "false") != "true" || CI_COMMIT_BRANCH != "develop") && (SDK_RELEASE ?? "false") != "true" && (HALT ?? "") == "" && ((ONLY ?? "") == "" || CI_WORKFLOW_NAME in split(ONLY, ",") || CI_WORKFLOW_NAME + "/" + (SYSTEM ?? "") + (PART ?? "") in split(ONLY, ","))'
   # A dev release (.crow/dev-release.yaml): signed and uploaded, for release-publish.
   - event: push
     branch: release/dev
@@ -22,7 +22,11 @@ variables:
     options: ['false', 'true']
     default: 'false'
   UPLOAD:
-    description: Upload the installers to the staging draft release on GitHub (secrets github_app_id, github_app_key)
+    description: Upload the installers to the staging draft release on Forgejo (secret forgejo_repo_token)
+    options: ['false', 'true']
+    default: 'false'
+  TEST_RELEASE:
+    description: 'Try a whole dev release of this branch: signed, uploaded and published to its own channel launcher-dev-<branch> (release-publish.yaml). Not on develop'
     options: ['false', 'true']
     default: 'false'
 
@@ -46,7 +50,7 @@ steps:
   - name: build
     image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
     when:
-      - evaluate: 'SIGN != "true" && CI_COMMIT_BRANCH != "release/dev" && (STABLE_VERSION ?? "") == ""'
+      - evaluate: 'SIGN != "true" && CI_COMMIT_BRANCH != "release/dev" && (STABLE_VERSION ?? "") == "" && (TEST_RELEASE ?? "false") != "true"'
     commands: &build
       - bash .crow/scripts/dev-build.sh setup android
       - bash .crow/scripts/dev-build.sh version android
@@ -57,7 +61,7 @@ steps:
   - name: build-signed
     image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
     when:
-      - evaluate: 'SIGN == "true" || CI_COMMIT_BRANCH == "release/dev" || (STABLE_VERSION ?? "") != ""'
+      - evaluate: 'SIGN == "true" || CI_COMMIT_BRANCH == "release/dev" || (STABLE_VERSION ?? "") != "" || (TEST_RELEASE ?? "false") == "true"'
     environment:
       TAURI_SIGNING_PRIVATE_KEY_RAW:
         from_secret: tauri_signing_private_key
@@ -66,10 +70,6 @@ steps:
       # A stable release reads the dev release's tag, build and games (dev-build.sh, stable_source).
       FORGEJO_REPO_TOKEN:
         from_secret: forgejo_repo_token
-      GITHUB_APP_ID:
-        from_secret: github_app_id
-      GITHUB_APP_KEY:
-        from_secret: github_app_key
       ANDROID_KEYSTORE:
         from_secret: android_keystore
       OPENRAC_ANDROID_KEYSTORE_PASSWORD:
@@ -90,12 +90,10 @@ steps:
 
   - name: upload
     when:
-      - evaluate: 'UPLOAD == "true" || CI_COMMIT_BRANCH == "release/dev" || (STABLE_VERSION ?? "") != ""'
+      - evaluate: 'UPLOAD == "true" || CI_COMMIT_BRANCH == "release/dev" || (STABLE_VERSION ?? "") != "" || (TEST_RELEASE ?? "false") == "true"'
     image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
     environment:
-      GITHUB_APP_ID:
-        from_secret: github_app_id
-      GITHUB_APP_KEY:
-        from_secret: github_app_key
+      FORGEJO_REPO_TOKEN:
+        from_secret: forgejo_repo_token
     commands:
       - bash .crow/scripts/dev-build.sh upload android
