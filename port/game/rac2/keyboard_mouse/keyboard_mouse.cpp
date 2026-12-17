@@ -40,7 +40,8 @@ using kbm::Context;
 // table. Then the hero's block (D_00189E20 on NTSC-U v1.01: g_heroPos - 0x80), the Quick Select's
 // eight slots (g_equippedItemSlots: item ids, 0 for an empty one, slot 1 at the top then
 // clockwise) and Item_Equip (rac2.item.equip), which puts an item in the hero's hand as the Quick
-// Select does, by this disc's name for it.
+// Select does, by this disc's name for it. Last the Mirrored Levels cheat's byte (g_cheat_flags[0],
+// D_001A7A44 on NTSC-U v1.01), set while the cheat is on (seen in game code: cam_update_state).
 struct Disc {
     const char* version;         // The host's version name.
     std::uint32_t font_bank;     // The effect bank's word.
@@ -48,13 +49,14 @@ struct Disc {
     std::uint32_t hero;          // The hero's block.
     std::uint32_t quick_select;  // g_equippedItemSlots.
     const char* equip;           // Item_Equip's name on this disc.
+    std::uint32_t mirror;        // The Mirrored Levels cheat's byte.
 };
 
 // Each disc's row, by the host's version name: USA v1.01, PAL, USA v2.00.
 constexpr std::array<Disc, 3> kDiscs = {{
-    {"ntsc", 0x001B1604u, 0x001B9740u, 0x00189E20u, 0x001A73B8u, "func_002AD860"},
-    {"pal", 0x001B1604u, 0x001B9740u, 0x00189EA0u, 0x001A7438u, "func_002AE3C0"},
-    {"ntsc2", 0x001B1584u, 0x001B96C0u, 0x00189E20u, 0x001A73B8u, "func_002AE6C8"},
+    {"ntsc", 0x001B1604u, 0x001B9740u, 0x00189E20u, 0x001A73B8u, "func_002AD860", 0x001A7A44u},
+    {"pal", 0x001B1604u, 0x001B9740u, 0x00189EA0u, 0x001A7438u, "func_002AE3C0", 0x001A7ACCu},
+    {"ntsc2", 0x001B1584u, 0x001B96C0u, 0x00189E20u, 0x001A73B8u, "func_002AE6C8", 0x001A7A4Cu},
 }};
 
 // The console's main RAM, 32 MiB (documented).
@@ -1035,6 +1037,11 @@ void camera_reset(const Tick& t, bool follow, bool pad_look, float dx) {
     }
 }
 
+// Whether the Mirrored Levels cheat is on: the game then draws the world mirrored.
+bool mirrored() {
+    return g_mod->memory().read<std::uint8_t>(g_disc->mirror) != 0;
+}
+
 // One camera takes the mouse's motion (`dx`, `dy`): first person, the follow camera, or the right
 // stick into `v` when the mouse `looks`.
 void turn_by_mouse(const Tick& t, bool looks, float dx, float dy, kbm::Virtual& v) {
@@ -1090,7 +1097,10 @@ void cameras(const Tick& t, bool ring, bool pad_look, std::uint16_t pad_buttons,
     const bool looks = (t.play || gyro.on) && !ring && !pad_look;
     // While aiming the mouse turns by its share of the sensitivity (aim_sensitivity).
     const float mouse_scale = g_aiming ? g_aim_sensitivity : 1.0f;
-    const float dx = (t.play ? t.in->mouse_dx * mouse_scale : 0.0f) + gyro.dx;
+
+    // The Mirrored Levels cheat turns the sideways motion around (screen_turn).
+    const float dx =
+        kbm2::screen_turn((t.play ? t.in->mouse_dx * mouse_scale : 0.0f) + gyro.dx, mirrored());
     const float dy = (t.play ? t.in->mouse_dy * mouse_scale : 0.0f) + gyro.dy;
     // The follow camera ran lately.
     const bool follow = g_follow_tick != kNoTick && g_tick - g_follow_tick <= kFollowSeenTicks;
@@ -1327,6 +1337,8 @@ bool picture_turn(float dx, float dy, openrac::frontend::MouseTurn* out) {
     }
 
     kbm::add_pending_gyro(g_gyro_on, g_mouse_counts, g_set, dx, dy);
+    // The frames between ticks turn the way the tick will (cameras' screen_turn).
+    dx = kbm2::screen_turn(dx, mirrored());
 
     // The first-person camera turns about the hero's up, within the game's tilt limit.
     if (g_aims) {

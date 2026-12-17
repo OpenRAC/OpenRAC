@@ -1033,12 +1033,54 @@ void test_a_lock_or_a_menu_leaves_the_camera() {
     CHECK(mem_float(kData + 0x160u) == x);
 }
 
+// With the Mirrored Levels cheat on, the mouse turns the cameras the other way round, so the
+// mirrored picture still turns the way the mouse moves: as the right stick and on the follow camera.
+void test_mirrored_levels_turn_the_mouse_around() {
+    constexpr std::uint32_t kMirror = 0x001A7A44u;  // the cheat's byte on NTSC-U v1.01
+
+    // The right stick before the camera is seen, without the cheat and then with it.
+    g_context = "foot";
+    load_ok();
+    tick();
+    g_input.mouse_dx = 20.0f;
+    const int plain = read_pad().bytes[2] - 0x80;
+
+    load_ok();
+    g_memory[kMirror] = 1;
+    tick();
+    g_input.mouse_dx = 20.0f;
+    const int mirrored = read_pad().bytes[2] - 0x80;
+
+    CHECK(plain * mirrored < 0);
+
+    // Both of the camera's offsets start 5 units behind, level; the camera is seen.
+    for (const std::uint32_t off : {0x160u, 0x170u}) {
+        set_float(kData + off, -5.0f);
+        set_float(kData + off + 4u, 0.0f);
+        set_float(kData + off + 8u, 0.0f);
+    }
+
+    g_follow_mouse(kCamera, kTurn, kTilt);
+
+    // The follow camera turns by the other sign than test_the_mouse_turns_the_follow_camera's.
+    tick();
+    g_input.mouse_dx = 100.0f;
+    read_pad();
+    g_follow_mouse(kCamera, kTurn, kTilt);
+    const float yaw = 100.0f * kbm::kRadiansPerPixel;
+
+    CHECK(std::abs(mem_float(kData + 0x160u) - (-5.0f * std::cos(yaw))) < 1e-4f);
+    CHECK(std::abs(mem_float(kData + 0x164u) - (-5.0f * std::sin(yaw))) < 1e-4f);
+    g_memory[kMirror] = 0;
+}
+
 // The mouse turns the follow camera itself once the camera has been seen: no right stick, the
 // eye's offsets turned at once, and the tilt held through the game's target.
 void follow_camera() {
     test_the_mouse_turns_the_follow_camera();
     test_mouse_down_raises_the_eye();
     test_a_lock_or_a_menu_leaves_the_camera();
+    test_mirrored_levels_turn_the_mouse_around();
 }
 
 // The mouse turning the first-person view (L1) writes its rows as the game builds them: the side

@@ -2,8 +2,8 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Where Going Commando is, as its keyboard and mouse sees it: the on-screen pad's context
-// (game/rac2/host/touch.c) as one of the keyboard and mouse's contexts (kbm.hpp), and the ship's
-// layout. Pure, for the tests.
+// (game/rac2/host/touch.c) as one of the keyboard and mouse's contexts (kbm.hpp), the ship's
+// layout and the mirrored levels' turn. Pure, for the tests.
 
 #pragma once
 
@@ -82,6 +82,14 @@ inline std::array<kbm::Action, 8> prompt_actions(const char* touch) {
     }
 
     return a;
+}
+
+// Returns the mouse's sideways motion `dx` as the cameras take it. The Mirrored Levels cheat
+// (`mirrored`) flips the picture but not the cameras' turn, so a mouse moved right would turn the
+// view left on screen: the motion is turned around (seen in game code: cam_update_state flips the
+// view's side row; the cameras' stick reads, as cam_aligned_update_from_input, never check it).
+inline float screen_turn(float dx, bool mirrored) {
+    return mirrored ? -dx : dx;
 }
 
 }  // namespace kbm2

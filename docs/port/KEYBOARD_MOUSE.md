@@ -37,6 +37,9 @@ set *Button icons* to *Always keys* or *Always gamepad*.
   The keys and a pad's left stick aim it as before.
 - Other cameras (scenes, GC's ship and vehicles) get the mouse as the right
   stick. A pad's right stick always wins.
+- With GC's *Mirrored Levels* cheat on, the mouse still turns the view the way
+  it moves. The game flips the picture but not the camera's turn, so the mouse
+  and the gyro turn the other way round there.
 
 ## Gyro
 
