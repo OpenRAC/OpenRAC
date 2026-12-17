@@ -1,4 +1,4 @@
-// In-app and GitHub release updater for OpenRAC Launcher. On a desktop it is Tauri's updater; on
+// In-app release updater for OpenRAC Launcher. On a desktop it is Tauri's updater; on
 // Android the launcher's own (src-tauri/src/android.rs): the release's APK, checked against the
 // same key, handed to Android's installer.
 import { type DownloadEvent, Update } from "@tauri-apps/plugin-updater";
@@ -118,16 +118,40 @@ export function isNewerVersion(current: string, latest: string): boolean {
   return lPre === null || lPre > cPre;
 }
 
+/** OpenRAC's Forgejo, where the releases are (core/src/update.rs, FORGE). Launchers built before
+ *  the move read GitHub's. */
+export const FORGE = "https://git.openrac.dev";
+
+/** The release that holds a Forgejo repository's Stable `latest.json` (core/src/update.rs). */
+const STABLE_TAG = "launcher-stable";
+
 /** The releases of the repository that built this launcher (OpenRAC's when it is not known). */
 const DEFAULT_SOURCE: UpdateSource = {
   repository: "OpenRAC/OpenRAC",
   fork: false,
   channel: null,
-  manifest: "https://github.com/OpenRAC/OpenRAC/releases/latest/download/latest.json",
-  page: "https://github.com/OpenRAC/OpenRAC/releases",
+  manifest: `${FORGE}/OpenRAC/OpenRAC/releases/download/${STABLE_TAG}/latest.json`,
+  page: `${FORGE}/OpenRAC/OpenRAC/releases`,
 };
 
-interface GitHubReleaseResponse {
+/** The release API of SOURCE's server: Forgejo's, else GitHub's (a launcher from before the move). */
+function releaseServer(source: UpdateSource): { api: string; host: string; github: boolean } {
+  if ([source.page, source.manifest].some((url) => url.startsWith(`${FORGE}/`))) {
+    return {
+      api: `${FORGE}/api/v1/repos/${source.repository}`,
+      host: "git.openrac.dev",
+      github: false,
+    };
+  }
+
+  return {
+    api: `https://api.github.com/repos/${source.repository}`,
+    host: "github.com",
+    github: true,
+  };
+}
+
+interface ReleaseResponse {
   tag_name?: string;
   html_url?: string;
   name?: string;
@@ -166,6 +190,9 @@ export function switchingChannel(built: UpdateSource, source: UpdateSource): boo
  *  (the mod SDK's `sdk-v<version>`), and GitHub's "latest" can be one of those. */
 const LAUNCHER_TAG = /^launcher-v\d/;
 
+/** A channel's release, `launcher-dev-<branch>`; a version's is `launcher-dev-<version>`. */
+const CHANNEL_TAG = /^launcher-dev-[A-Za-z]/;
+
 /** Why GitHub refused RES: its hourly limit for this network (60 requests without a login, shared
  *  with the Mods tab's looks), said plainly with when it lifts, or else its status. */
 export function gitHubRefusal(res: Response, where: string, now = Date.now()): string {
@@ -185,46 +212,55 @@ export function gitHubRefusal(res: Response, where: string, now = Date.now()): s
   return `GitHub answered ${res.status} (${where})`;
 }
 
-export async function checkGitHubRelease(
+/** The newest release of SOURCE's channel from its server's API, when the updater could not say:
+ *  a release with no build for this system, or no updater at all. */
+export async function checkRelease(
   currentVersion: string,
   source: UpdateSource = DEFAULT_SOURCE,
   switching = false,
 ): Promise<UpdateInfo | null> {
   if (!/^[\w.-]+\/[\w.-]+$/.test(source.repository)) return null;
-  const release = source.channel ? `tags/${encodeURIComponent(source.channel)}` : "latest";
-  const where = `github.com/${source.repository} · ${source.channel ?? "latest release"}`;
+  const server = releaseServer(source);
+  // A channel's release says its version in its title, "vX (branch)"; Forgejo's Stable is one too.
+  const channel = source.channel ?? (server.github ? null : STABLE_TAG);
+  const release = channel ? `tags/${encodeURIComponent(channel)}` : "latest";
+  const where = `${server.host}/${source.repository} · ${source.channel ?? "latest release"}`;
   let res: Response;
 
   try {
-    res = await fetch(`https://api.github.com/repos/${source.repository}/releases/${release}`, {
-      headers: { Accept: "application/vnd.github.v3+json" },
+    res = await fetch(`${server.api}/releases/${release}`, {
+      headers: { Accept: "application/json" },
       signal: AbortSignal.timeout(4000),
     });
   } catch {
-    throw new Error(`GitHub could not be reached (${where})`);
+    throw new Error(`${server.host} could not be reached (${where})`);
   }
 
   // No release where this launcher looks is not "the latest": a fork's builds publish none until
   // it has the update key (TAURI_SIGNING_PRIVATE_KEY), and the player is told so.
   if (res.status === 404) throw new Error(`no release has been published there yet (${where})`);
-  if (!res.ok) throw new Error(gitHubRefusal(res, where));
+
+  if (!res.ok) {
+    throw new Error(
+      server.github
+        ? gitHubRefusal(res, where)
+        : `${server.host} answered ${res.status} (${where})`,
+    );
+  }
 
   try {
-    let data = (await res.json()) as GitHubReleaseResponse;
+    let data = (await res.json()) as ReleaseResponse;
 
     // GitHub's latest release that is not the launcher's (the mod SDK's, 1.0.1, was offered to every
     // launcher as "Update 1.0.1"): the newest of the launcher's own releases instead.
-    if (!source.channel && !LAUNCHER_TAG.test(data.tag_name ?? "")) {
-      const list = await fetch(
-        `https://api.github.com/repos/${source.repository}/releases?per_page=30`,
-        {
-          headers: { Accept: "application/vnd.github.v3+json" },
-          signal: AbortSignal.timeout(4000),
-        },
-      );
+    if (!channel && !LAUNCHER_TAG.test(data.tag_name ?? "")) {
+      const list = await fetch(`${server.api}/releases?per_page=30`, {
+        headers: { Accept: "application/vnd.github.v3+json" },
+        signal: AbortSignal.timeout(4000),
+      });
 
       if (!list.ok) throw new Error(`GitHub answered ${list.status} (${where})`);
-      const releases = (await list.json()) as GitHubReleaseResponse[];
+      const releases = (await list.json()) as ReleaseResponse[];
       const own = releases.find(
         (r) => !r.draft && !r.prerelease && LAUNCHER_TAG.test(r.tag_name ?? ""),
       );
@@ -234,8 +270,8 @@ export async function checkGitHubRelease(
     }
 
     const tag = data.tag_name ?? "";
-    // A branch's rolling release keeps its tag: its version is in its title, "vX (branch)".
-    const cleanVersion = source.channel
+    // A channel's release keeps its tag: its version is in its title, "vX (branch)".
+    const cleanVersion = channel
       ? ((data.name ?? "").replace(/^[^0-9]*/, "").split(" ")[0] ?? "")
       : tag.replace(/^[^0-9]*/, "");
 
@@ -244,7 +280,8 @@ export async function checkGitHubRelease(
         version: cleanVersion,
         commit: "",
         tag,
-        url: data.html_url ?? source.page,
+        // A Forgejo channel's release holds only latest.json: the list of releases instead.
+        url: server.github ? (data.html_url ?? source.page) : source.page,
         name: data.name ?? tag,
         body: data.body ?? "",
         publishedAt: data.published_at ?? "",
@@ -260,27 +297,28 @@ export async function checkGitHubRelease(
   }
 }
 
-/** The branches of SOURCE's repository with development builds (their rolling `launcher-dev-*`
- *  releases), newest first, as their tags name them: what a fork's player may follow (Settings).
- *  Empty when GitHub cannot be asked. */
+/** The branches of SOURCE's repository with development builds (their channels'
+ *  `launcher-dev-<branch>` releases), newest first, as their tags name them: what a fork's player
+ *  may follow (Settings). Empty when the server cannot be asked. */
 export async function devBranches(source: UpdateSource): Promise<string[]> {
   if (!inTauri) return (await import("./mock")).MOCK_DEV_BRANCHES;
   if (!/^[\w.-]+\/[\w.-]+$/.test(source.repository)) return [];
+  const server = releaseServer(source);
 
   try {
     const res = await fetch(
-      `https://api.github.com/repos/${source.repository}/releases?per_page=100`,
+      `${server.api}/releases?${server.github ? "per_page=100" : "limit=50"}`,
       {
-        headers: { Accept: "application/vnd.github.v3+json" },
+        headers: { Accept: "application/json" },
         signal: AbortSignal.timeout(4000),
       },
     );
 
     if (!res.ok) return [];
-    const releases = (await res.json()) as GitHubReleaseResponse[];
+    const releases = (await res.json()) as ReleaseResponse[];
 
     return releases.flatMap((r) =>
-      r.tag_name?.startsWith("launcher-dev-") ? [r.tag_name.slice(13)] : [],
+      CHANNEL_TAG.test(r.tag_name ?? "") ? [(r.tag_name ?? "").slice(13)] : [],
     );
   } catch {
     return [];
@@ -289,7 +327,7 @@ export async function devBranches(source: UpdateSource): Promise<string[]> {
 
 /**
  * Checks for updates using the official Tauri updater plugin first.
- * Falls back to checking GitHub Releases API if running in browser or if updater is unavailable.
+ * Falls back to the release server's API (checkRelease) if the updater is unavailable.
  * Null when this launcher is the newest; throws when no release could be found to compare with.
  */
 export async function checkForUpdate(
@@ -310,7 +348,7 @@ export async function checkForUpdate(
 
   if (inTauri && onAndroid) {
     // The chosen channel's manifest in the repository that built it (a fork's) is the one answer:
-    // GitHub's latest release may be another channel's, which this launcher cannot install from.
+    // The server's latest release may be another channel's, which this launcher cannot install from.
     activeAndroidRelease = null;
     const release = await api.updateCheck(channel, branch);
 
@@ -363,16 +401,16 @@ export async function checkForUpdate(
       }
     } catch (e) {
       if (String(e).includes(NO_BUILD_FOR_PLATFORM)) {
-        const release = await checkGitHubRelease(currentVersion, source, switching);
+        const release = await checkRelease(currentVersion, source, switching);
 
         return release && { ...release, missingBuild: true };
       }
 
-      console.warn("Tauri updater check failed, falling back to GitHub release check:", e);
+      console.warn("Tauri updater check failed, falling back to the release server's API:", e);
     }
   }
 
-  return checkGitHubRelease(currentVersion, source, switching);
+  return checkRelease(currentVersion, source, switching);
 }
 
 async function checkBundledPython() {

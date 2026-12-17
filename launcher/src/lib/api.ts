@@ -915,12 +915,16 @@ export function updateSourceOf(info: AppInfo, config: Config | null): UpdateSour
 
   if (channel !== "dev" || !source.fork || branch === null) return source;
   const tag = devTag(branch);
+  // The repository's address on its server, Forgejo's or GitHub's (core/src/update.rs, on_branch).
+  const page = source.page.split("/releases")[0] ?? "";
+  const site = page !== "" ? page : `https://github.com/${source.repository}`;
+  const github = site.startsWith("https://github.com/");
 
   return {
     ...source,
     channel: tag,
-    manifest: `https://github.com/${source.repository}/releases/download/${tag}/latest.json`,
-    page: `https://github.com/${source.repository}/releases/tag/${tag}`,
+    manifest: `${site}/releases/download/${tag}/latest.json`,
+    page: github ? `${site}/releases/tag/${tag}` : `${site}/releases`,
   };
 }
 

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { type AppInfo, type Config, devTag, updateSourceOf } from "./api";
 import {
-  checkGitHubRelease,
+  checkRelease,
   gitHubRefusal,
   isNewerVersion,
   offeredVersion,
@@ -92,7 +92,7 @@ describe("switching channel", () => {
   });
 });
 
-describe("checkGitHubRelease", () => {
+describe("checkRelease", () => {
   const source = {
     repository: "someone/OpenRAC",
     fork: true,
@@ -105,7 +105,7 @@ describe("checkGitHubRelease", () => {
 
   it("says so when nothing is published where the launcher looks", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("", { status: 404 })));
-    await expect(checkGitHubRelease("0.8.0-dev.3", source)).rejects.toThrow(/no release/);
+    await expect(checkRelease("0.8.0-dev.3", source)).rejects.toThrow(/no release/);
   });
 
   it("says when GitHub's hourly limit lets it look again", async () => {
@@ -123,7 +123,7 @@ describe("checkGitHubRelease", () => {
       "GitHub answered 403 (here)",
     );
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("", { status: 403, headers })));
-    await expect(checkGitHubRelease("0.8.0-dev.3", source)).rejects.toThrow(
+    await expect(checkRelease("0.8.0-dev.3", source)).rejects.toThrow(
       /limit of 60 requests an hour/,
     );
   });
@@ -138,8 +138,34 @@ describe("checkGitHubRelease", () => {
       "fetch",
       vi.fn(() => Promise.resolve(new Response(body, { status: 200 }))),
     );
-    expect((await checkGitHubRelease("0.8.0-dev.3", source))?.version).toBe("0.8.0-dev.4");
-    expect(await checkGitHubRelease("0.8.0-dev.4", source)).toBeNull();
+    expect((await checkRelease("0.8.0-dev.3", source))?.version).toBe("0.8.0-dev.4");
+    expect(await checkRelease("0.8.0-dev.4", source)).toBeNull();
+  });
+
+  it("reads Forgejo's Stable channel from its release's title", async () => {
+    const stable = {
+      repository: "OpenRAC/OpenRAC",
+      fork: false,
+      channel: null,
+      manifest:
+        "https://git.openrac.dev/OpenRAC/OpenRAC/releases/download/launcher-stable/latest.json",
+      page: "https://git.openrac.dev/OpenRAC/OpenRAC/releases",
+    };
+    const body = JSON.stringify({ tag_name: "launcher-stable", name: "v0.9.0" });
+    const fetched = vi.fn<(url: string) => Promise<Response>>(() =>
+      Promise.resolve(new Response(body, { status: 200 })),
+    );
+
+    vi.stubGlobal("fetch", fetched);
+    const update = await checkRelease("0.8.0", stable);
+
+    expect(update?.version).toBe("0.9.0");
+    expect(update?.url).toBe(stable.page);
+    expect(fetched.mock.calls[0]?.[0]).toBe(
+      "https://git.openrac.dev/api/v1/repos/OpenRAC/OpenRAC/releases/tags/launcher-stable",
+    );
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("", { status: 502 })));
+    await expect(checkRelease("0.8.0", stable)).rejects.toThrow(/git.openrac.dev answered 502/);
   });
 
   it("passes over a latest release that is not the launcher's", async () => {
@@ -163,8 +189,8 @@ describe("checkGitHubRelease", () => {
         Promise.resolve(new Response(url.endsWith("/latest") ? sdk : list, { status: 200 })),
       ),
     );
-    expect((await checkGitHubRelease("0.8.3", stable))?.version).toBe("0.8.4");
-    expect(await checkGitHubRelease("0.8.4", stable)).toBeNull();
+    expect((await checkRelease("0.8.3", stable))?.version).toBe("0.8.4");
+    expect(await checkRelease("0.8.4", stable)).toBeNull();
   });
 });
 
@@ -204,6 +230,17 @@ describe("updateSourceOf", () => {
     );
     expect(updateSourceOf(fork, config("dev", ""))).toBe(fork.updateChannels.dev);
     expect(updateSourceOf(fork, config("stable", "feature/x"))).toBe(fork.updateChannels.stable);
+  });
+
+  it("follows a branch on Forgejo", () => {
+    const fork = sources("someone/OpenRAC");
+    const forge = "https://git.openrac.dev/someone/OpenRAC/releases";
+
+    fork.updateChannels.dev = { ...fork.updateChannels.dev, page: forge };
+    const branch = updateSourceOf(fork, config("dev", "feature/x"));
+
+    expect(branch.manifest).toBe(`${forge}/download/launcher-dev-feature-x/latest.json`);
+    expect(branch.page).toBe(forge);
   });
 
   it("keeps OpenRAC's own launcher on its own branch", () => {
