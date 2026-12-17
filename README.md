@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/OpenRAC/OpenRAC/releases/latest"><img src="https://img.shields.io/github/v/release/OpenRAC/OpenRAC?filter=launcher-v*&label=download&color=e8a317" alt="Download the latest launcher"></a>
+  <a href="https://git.openrac.dev/OpenRAC/OpenRAC/releases"><img src="https://img.shields.io/badge/download-git.openrac.dev-e8a317?logo=forgejo&logoColor=white" alt="Download the launcher"></a>
   <a href="https://ci.openrac.dev/repos/1"><img src="https://ci.openrac.dev/api/v1/badges/1/status.svg?branch=develop" alt="Checks"></a>
   <a href="https://openrac.dev/"><img src="https://img.shields.io/badge/website-openrac.dev-e8a317" alt="openrac.dev"></a>
   <a href="https://discord.gg/Sfd2B54PDG"><img src="https://img.shields.io/badge/Discord-join%20us-5865F2?logo=discord&logoColor=white" alt="Join us on Discord"></a>
@@ -31,9 +31,8 @@
 > [!IMPORTANT]
 > **OpenRAC has moved to [git.openrac.dev](https://git.openrac.dev/OpenRAC/OpenRAC)**
 >
-> - **This GitHub repository** stays up to date, but it is a read-only mirror
 > - **Pull requests:** [sign in](https://git.openrac.dev/user/login) with your Discord or GitHub account
-> - **Downloads** stay on [GitHub Releases](https://github.com/OpenRAC/OpenRAC/releases/latest)
+> - **Downloads:** [releases on git.openrac.dev](https://git.openrac.dev/OpenRAC/OpenRAC/releases)
 
 <p align="center">
   <img src="docs/assets/launcher.gif" alt="The OpenRAC launcher in use: Ratchet &amp; Clank's page with its saves and help, the Mods tab and a mod's settings, and Settings" width="720">
@@ -52,7 +51,7 @@ OpenRAC brings the PlayStation 2 Ratchet & Clank games to PC as real native game
 
 ## Play
 
-1. [Download the launcher](https://github.com/OpenRAC/OpenRAC/releases/latest) and install it.
+1. [Download the launcher](https://git.openrac.dev/OpenRAC/OpenRAC/releases) and install it.
 2. Open it and pick the folder with your disc images (`.iso` or `.chd`).
 3. Press **Play**.
 
