@@ -9,7 +9,7 @@
 #
 # JOB is lint-repo, repo-tests, lint-launcher, launcher, pages, port-linux PART,
 # enhanced, port-windows PART, sdk-archive, sdk-build SYSTEM, sdk-release, macos-vulkan,
-# dev-release, release-publish, stable-release, halt, or scope (print what the run would check). A check first asks
+# dev-release, release-publish, stable-release, or scope (print what the run would check). A check first asks
 # tools/ci_scope.py whether the change needs it, and ends with "not needed" when it does not, so
 # its status stays green.
 #
@@ -988,17 +988,6 @@ job_release_publish() {
     say "published $version on $channel: $releases_url/tag/$tag"
 }
 
-# HALT=dev or HALT=stable (halt.yaml): the channel goes back to the version before the one it
-# names. Launchers that updated keep their version; the others get the one before.
-job_halt() {
-    : "${FORGEJO_REPO_TOKEN:?the secret forgejo_repo_token is missing}"
-    case ${HALT:-} in
-        dev) release rollback launcher-dev-develop ;;
-        stable) release rollback launcher-stable ;;
-        *) echo "HALT is dev or stable, not '${HALT:-}'" >&2; exit 2 ;;
-    esac
-}
-
 # A stable version's checks: X.Y.Z, newer than the last launcher-v tag, no skipped version
 # unless ALLOW_SKIP=true. Prints the previous release's tag (empty for the first). The version's own
 # tag is left out: a run again after a failure may have pushed it.
@@ -1055,7 +1044,7 @@ fi
 # Every tool from pixi first (a run that has them skips the install); the rest uses them. The
 # release jobs build nothing: a small environment (pixi.toml, feature publish).
 case $job in
-    release-publish | stable-release | halt) export OPENRAC_PIXI_ENV=publish ;;
+    release-publish | stable-release) export OPENRAC_PIXI_ENV=publish ;;
 esac
 setup_tools
 
@@ -1075,7 +1064,6 @@ case $job in
     dev-release) job_dev_release ;;
     release-publish) job_release_publish ;;
     stable-release) job_stable_release ;;
-    halt) job_halt ;;
     # What a run would check, for trying the rules by hand.
     scope) scope && cat "$out/scope.txt" ;;
     *)

@@ -121,8 +121,9 @@ builds after the latest `launcher-v` tag.
    ```
    Its `version` is `X.Y.Z`, and its URLs have dots instead of spaces (the upload turns spaces in
    file names into dots, e.g. `OpenRAC.Launcher_X.Y.Z_amd64.AppImage`).
-2. **A bad release**: run a pipeline with `HALT=stable` (or `HALT=dev`). The channel goes back
-   to its previous version, so new installs and updates get that one (installed launchers do not
+2. **A bad release**: run `python3 tools/forge_release.py rollback launcher-stable` (or
+   `launcher-dev-develop`) with `FORGEJO_REPO_TOKEN` set. The channel goes back to its previous
+   version, so new installs and updates get that one (installed launchers do not
    go back). Then fix it on `develop`, make a dev release, and release `X.Y.(Z+1)`.
 
 ---

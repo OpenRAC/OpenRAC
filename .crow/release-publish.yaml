@@ -10,7 +10,7 @@ when:
   - event: push
     branch: release/dev
   - event: manual
-    evaluate: '(TEST_RELEASE ?? "false") == "true" && (HALT ?? "") == ""'
+    evaluate: '(TEST_RELEASE ?? "false") == "true"'
 
 # The builds must all be there. A check left out of the pipeline (path filters) does not hold it.
 depends_on:

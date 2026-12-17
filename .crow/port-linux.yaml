@@ -11,7 +11,7 @@ when:
   - event: push
     branch: [release/dev, queue/develop]
   - event: manual
-    evaluate: '(STABLE_VERSION ?? "") == "" && ((DEV_RELEASE ?? "false") != "true" || CI_COMMIT_BRANCH != "develop") && (SDK_RELEASE ?? "false") != "true" && (HALT ?? "") == "" && ((ONLY ?? "") == "" || CI_WORKFLOW_NAME in split(ONLY, ",") || CI_WORKFLOW_NAME + "/" + (SYSTEM ?? "") + (PART ?? "") in split(ONLY, ","))'
+    evaluate: '(STABLE_VERSION ?? "") == "" && ((DEV_RELEASE ?? "false") != "true" || CI_COMMIT_BRANCH != "develop") && (SDK_RELEASE ?? "false") != "true" && ((ONLY ?? "") == "" || CI_WORKFLOW_NAME in split(ONLY, ",") || CI_WORKFLOW_NAME + "/" + (SYSTEM ?? "") + (PART ?? "") in split(ONLY, ","))'
 
 matrix:
   PART: [common, rac1-jp, rac1-ntsc, rac1-pal, rac1-pal1, rac2-ntsc, rac2-ntsc2, rac2-pal, rac3-ntsc,

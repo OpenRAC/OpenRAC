@@ -31,7 +31,6 @@ systems, set the variables, and run. A system with no agent online waits in the 
 | `SIGN` | `false` | `true` signs the updater archives (and the APK with the launcher's key) |
 | `UPLOAD` | `false` | `true` uploads the installers to the draft release `launcher-staging-branch-<branch>` (one per branch, replaced by the next upload) |
 | `TEST_RELEASE` | `false` | `true` on a branch other than develop: a whole dev release of that branch to its own channel (below) |
-| `HALT` | (empty) | `dev` or `stable`: only `halt` runs, and that channel goes back to its previous version (below) |
 | `ONLY` | (all) | Run only these workflows, comma separated, no spaces. `name/SYSTEM` or `name/PART` picks one matrix row, for example `repo-tests,sdk-build/windows_x86_64,port-linux/rac2-pal` |
 | `CCACHE_REMOTE` | `http://GATEWAY:8780/cc` | Windows and macOS: a ccache server; `GATEWAY` is the machine that runs the VM; no answer means no cache |
 
@@ -107,9 +106,9 @@ Run a pipeline with `STABLE_VERSION=X.Y.Z` (any branch). Nothing to commit or ta
 
 ## Stop a bad release
 
-Run a pipeline with `HALT=dev` or `HALT=stable`. That channel goes back to its previous version
-(`forge_release.py rollback`). Launchers that already updated keep the bad version until the
-next release; the others don't get it. Fix the bug and release again as usual.
+Point the channel back at its previous version by hand: `python3 tools/forge_release.py rollback
+launcher-dev-develop` (or `launcher-stable`) with `FORGEJO_REPO_TOKEN` set. Launchers that already
+updated keep the bad version until the next release; the others don't get it.
 
 ## SDK release
 
