@@ -101,7 +101,8 @@
      a narrow window and Android set them below, the same on every page. */
   /* What the navigation takes of the window: the header bar on top, or on Android the rail on
      the left or the bar at the bottom (Header.svelte). */
-  --nav-top: 50px;
+  /* 56, not 50: room above the logo's ears and the Christmas hat (Header.svelte). */
+  --nav-top: 56px;
   --nav-left: 0px;
   --nav-bottom: 0px;
   /* The systems' own window button colours (WindowControls.svelte): not the launcher's, so that

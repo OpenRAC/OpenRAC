@@ -3,8 +3,10 @@
 // draws it (Header.svelte, WindowControls.svelte).
 //
 // In the browser preview, ?windows, ?macos or neither (Linux) picks the system, ?systembar the
-// system's bar; ?inactive, ?maximized and ?hover=<button> set what the buttons show, for pictures.
+// system's bar; ?inactive, ?maximized, ?fullscreen and ?hover=<button> set what the buttons show,
+// for pictures.
 import { api, inTauri, onAndroid, type TitleBarView } from "./api";
+import { onLight } from "./snow";
 
 interface TitleBarState {
   /** What the launcher says; null until it has, and on Android. */
@@ -12,9 +14,13 @@ interface TitleBarState {
   /** The window is in front: the buttons are dimmed when it is not. */
   focused: boolean;
   maximized: boolean;
-  /** Full screen: no buttons and no room for them (macOS hides its own). */
+  /** Full screen: no buttons and no room for them (macOS hides its own). On macOS it turns as
+   *  the window starts to go in or out, so the room for the buttons opens or folds with it. */
   fullscreen: boolean;
 }
+
+/** macOS is moving the window in or out of full screen: a resize then still says the old state. */
+let moving = false;
 
 export const titleBar = $state<TitleBarState>({
   view: null,
@@ -49,6 +55,7 @@ export async function startTitleBar(): Promise<void> {
 
     titleBar.focused = !asked("inactive");
     titleBar.maximized = asked("maximized");
+    titleBar.fullscreen = asked("fullscreen");
     mark();
 
     return;
@@ -63,7 +70,7 @@ export async function startTitleBar(): Promise<void> {
     ]);
 
     titleBar.maximized = maximized;
-    titleBar.fullscreen = fullscreen;
+    if (!moving) titleBar.fullscreen = fullscreen;
     mark();
   };
 
@@ -74,6 +81,12 @@ export async function startTitleBar(): Promise<void> {
     mark();
   });
   await window.onResized(() => void look());
+  // macOS says when the move starts (title_bar.rs), long before the first resize after it.
+  await window.listen<{ fullscreen: boolean; done: boolean }>("full-screen", ({ payload }) => {
+    moving = !payload.done;
+    titleBar.fullscreen = payload.fullscreen;
+    mark();
+  });
 }
 
 /** Puts the saved setting's bar on the window. True when only a restart changes it (macOS). */
@@ -94,11 +107,44 @@ function onBar(e: MouseEvent): boolean {
   );
 }
 
+/** How far (CSS pixels) a press on a Christmas light must move before it drags the window. */
+const LIGHT_DRAG = 4;
+
+/** A press on a Christmas light (snow.ts): a click only rings it, and a double click does not
+ *  maximize. Only a press that moves drags the window, so the drag never swallows the sound. */
+function dragFromLight(down: PointerEvent): void {
+  const move = (e: PointerEvent) => {
+    if (!(e.buttons & 1)) {
+      stop();
+
+      return;
+    }
+
+    if (Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < LIGHT_DRAG) return;
+    stop();
+    void api.windowControl("drag");
+  };
+  const stop = () => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", stop);
+  };
+
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", stop);
+}
+
 /** A press on the bar: drags the window, or a double click does what the system does (maximize,
  *  or on macOS what Desktop & Dock says). */
 export function barPointerDown(e: PointerEvent): void {
   if (e.button !== 0 || !onBar(e)) return;
   e.preventDefault();
+
+  if (onLight(e)) {
+    if (e.detail === 1) dragFromLight(e);
+
+    return;
+  }
+
   void api.windowControl(e.detail === 2 ? "doubleClick" : "drag");
 }
 
@@ -116,5 +162,5 @@ export function barKeyDown(e: KeyboardEvent): void {
   e.preventDefault();
   const bar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--nav-top"));
 
-  void api.windowControl("menu", { x: 0, y: bar || 50 });
+  void api.windowControl("menu", { x: 0, y: bar || 56 });
 }

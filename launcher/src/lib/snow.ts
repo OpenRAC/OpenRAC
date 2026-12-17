@@ -7,6 +7,15 @@
 
 import { clink } from "./baubleSound";
 
+/** Whether a press lands on one of the lights along the top, while they hang there. */
+let lightUnder: ((e: MouseEvent) => boolean) | null = null;
+
+/** A press on a light along the top: the title bar then drags the window only once the press
+ *  moves, and a double click there does not maximize it (titleBar.svelte.ts). */
+export function onLight(e: MouseEvent): boolean {
+  return lightUnder?.(e) ?? false;
+}
+
 /** A stretch along the wire, [start, end] in CSS pixels. */
 export type Span = readonly [number, number];
 
@@ -682,15 +691,25 @@ export function startSnow(
     frame = null;
   };
 
-  // A click on a light along the top: it rings softly and swings (not one on a button or link).
-  const tap = (e: PointerEvent) => {
-    if (!lights.length || e.button !== 0) return;
-    if ((e.target as Element | null)?.closest("a, button, input, select, textarea, [role]")) return;
+  // The light a press lands on, and where along the wire (not one on a button or link).
+  const hit = (e: MouseEvent): { b: Bulb; x: number } | undefined => {
+    if (!lights.length || e.button !== 0) return undefined;
+    if ((e.target as Element | null)?.closest("a, button, input, select, textarea, [role]"))
+      return undefined;
     const box = canvas.getBoundingClientRect();
     const x = e.clientX - box.left - wire.left;
     const b = tapped(lights, x, e.clientY - box.top - wire.top);
 
-    if (!b) return;
+    return b && { b, x };
+  };
+
+  // A click on a light along the top: it rings softly and swings.
+  const tap = (e: PointerEvent) => {
+    const found = hit(e);
+
+    if (!found) return;
+    const { b, x } = found;
+
     clink(0.6, LIGHT_PITCH[lights.indexOf(b) % LIGHT_PITCH.length] ?? 2200);
     if (still) return;
     push(b, x);
@@ -721,7 +740,12 @@ export function startSnow(
   document.addEventListener("visibilitychange", run);
   window.addEventListener("focus", run);
   window.addEventListener("blur", run);
-  if (!rail) window.addEventListener("pointerdown", tap);
+
+  if (!rail) {
+    window.addEventListener("pointerdown", tap);
+    lightUnder = (e) => !!hit(e);
+  }
+
   size();
   run();
 
@@ -733,5 +757,6 @@ export function startSnow(
     window.removeEventListener("focus", run);
     window.removeEventListener("blur", run);
     window.removeEventListener("pointerdown", tap);
+    if (!rail) lightUnder = null;
   };
 }

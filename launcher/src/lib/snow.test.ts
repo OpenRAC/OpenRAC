@@ -13,6 +13,7 @@ import {
   glow,
   LAYERS,
   makeFlakes,
+  onLight,
   push,
   refit,
   swayed,
@@ -32,6 +33,10 @@ function one(random?: () => number): Flake {
 }
 
 describe("snow", () => {
+  it("has no light under a press while no lights hang", () => {
+    expect(onLight({ button: 0, clientX: 0, clientY: 0 } as MouseEvent)).toBe(false);
+  });
+
   it("has more flakes on a bigger window, up to a cap", () => {
     expect(flakeCount(800, 600)).toBeLessThan(flakeCount(1920, 1080));
     expect(flakeCount(7680, 4320)).toBe(160);

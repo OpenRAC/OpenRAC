@@ -13,6 +13,10 @@
   let { side }: { side: "start" | "end" } = $props();
 
   const view = $derived(customBar() ? titleBar.view : null);
+  // macOS keeps its room in full screen, folded, so that the logo glides to it and back.
+  const mac = $derived(
+    titleBar.view?.custom && titleBar.view.platform === "macos" && side === "start",
+  );
   const buttons = $derived<WindowButton[]>(view ? view.layout[side] : []);
   const kind = $derived(view?.platform === "linux" ? "gnome" : (view?.platform ?? null));
 
@@ -44,13 +48,13 @@
   }
 </script>
 
-{#if kind === "macos" && buttons.length > 0}
+{#if mac}
   {#if inTauri}
     <!-- The system's own buttons sit here. -->
-    <span class="lights-room" aria-hidden="true"></span>
+    <span class="lights-room" class:folded={titleBar.fullscreen} aria-hidden="true"></span>
   {:else}
-    <span class="lights" class:hover-all={params.has("hover")}>
-      {#each buttons as button (button)}
+    <span class="lights" class:folded={titleBar.fullscreen} class:hover-all={params.has("hover")}>
+      {#each titleBar.view?.layout.start ?? [] as button (button)}
         <button
           class={`light ${button}`}
           class:held-press={held(button, "pressed")}
@@ -293,6 +297,22 @@
     flex: none;
     width: 72px;
     margin-inline-start: -18px;
+    /* Opens and folds with macOS' own full screen move (about half a second). */
+    transition:
+      width var(--slow) var(--ease),
+      margin var(--slow) var(--ease),
+      opacity var(--medium) var(--ease);
+  }
+
+  /* Full screen: no room left, and the header's gap after it taken back too. */
+  .lights-room.folded,
+  .lights.folded {
+    width: 0;
+    margin-inline-start: 0;
+    margin-inline-end: -22px;
+    padding: 0;
+    overflow: hidden;
+    opacity: 0;
   }
 
   .lights {

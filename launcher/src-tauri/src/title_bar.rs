@@ -19,10 +19,11 @@ static CUSTOM: AtomicBool = AtomicBool::new(false);
 /// The buttons GNOME's setting asks for, read once on the main thread (Linux).
 static LAYOUT: OnceLock<ButtonLayout> = OnceLock::new();
 
-/// Where macOS' own buttons sit in the 50 px header (Header.svelte, `--nav-top`): 20 px from the
-/// left as in a window with a toolbar, centred from the top.
+/// Where macOS' own buttons sit in the 56 px header (Header.svelte, `--nav-top`): 20 px from the
+/// left as in a window with a toolbar, and centred in it. AppKit takes y as the height of the strip
+/// above the buttons' own box, and the dots sit 2 px below that box's middle, so 26 puts them at 28.
 #[cfg(target_os = "macos")]
-const TRAFFIC_LIGHTS: (f64, f64) = (20.0, 17.0);
+const TRAFFIC_LIGHTS: (f64, f64) = (20.0, 26.0);
 
 /// The desktop Linux names in `XDG_CURRENT_DESKTOP`.
 fn desktop() -> String {
@@ -50,6 +51,10 @@ pub fn open_main_window(app: &tauri::App, choice: TitleBar) -> tauri::Result<()>
     #[cfg(any(windows, target_os = "linux"))]
     let builder = builder.decorations(!custom);
     let window = builder.build()?;
+    #[cfg(target_os = "macos")]
+    if custom {
+        watch_full_screen(&window);
+    }
     #[cfg(target_os = "linux")]
     {
         let _ = LAYOUT.set(gnome_layout());
@@ -58,6 +63,61 @@ pub fn open_main_window(app: &tauri::App, choice: TitleBar) -> tauri::Result<()>
     #[cfg(not(target_os = "linux"))]
     let _ = window;
     Ok(())
+}
+
+/// What the page hears about full screen on macOS (titleBar.svelte.ts): `done` is false as the
+/// window starts to go in or out, true once it is there.
+#[cfg(target_os = "macos")]
+#[derive(Clone, serde::Serialize)]
+struct FullScreen {
+    fullscreen: bool,
+    done: bool,
+}
+
+/// Tells the page about full screen as soon as macOS starts the move, not when it ends: Tauri only
+/// says so with a resize, and only once the move is over, so the logo sat under the buttons for a
+/// moment as the window came back.
+#[cfg(target_os = "macos")]
+fn watch_full_screen(window: &WebviewWindow) {
+    use std::ptr::NonNull;
+
+    use block2::RcBlock;
+    use objc2::runtime::AnyObject;
+    use objc2_app_kit::{
+        NSWindowDidEnterFullScreenNotification, NSWindowDidExitFullScreenNotification,
+        NSWindowWillEnterFullScreenNotification, NSWindowWillExitFullScreenNotification,
+    };
+    use objc2_foundation::{NSNotification, NSNotificationCenter};
+    use tauri::Emitter;
+
+    let Ok(ns_window) = window.ns_window() else {
+        return;
+    };
+    // SAFETY: the pointer is the window's live NSWindow, which outlives these observers (they
+    // are kept for the app's whole life, as the window is).
+    let ns_window = unsafe { &*ns_window.cast::<AnyObject>() };
+    let center = NSNotificationCenter::defaultCenter();
+    // SAFETY: AppKit's constant notification names.
+    let names = unsafe {
+        [
+            (NSWindowWillEnterFullScreenNotification, true, false),
+            (NSWindowDidEnterFullScreenNotification, true, true),
+            (NSWindowWillExitFullScreenNotification, false, false),
+            (NSWindowDidExitFullScreenNotification, false, true),
+        ]
+    };
+    for (name, fullscreen, done) in names {
+        let window = window.clone();
+        let block = RcBlock::new(move |_: NonNull<NSNotification>| {
+            let _ = window.emit("full-screen", FullScreen { fullscreen, done });
+        });
+        // SAFETY: the object is this NSWindow, no queue means AppKit's own (main) thread, and the
+        // block only sends an event.
+        let observer =
+            unsafe { center.addObserverForName_object_queue_usingBlock(Some(name), Some(ns_window), None, &block) };
+        // Kept for good: the window lives as long as the app.
+        std::mem::forget(observer);
+    }
 }
 
 /// GNOME's button layout (GtkSettings `gtk-decoration-layout`, which follows
