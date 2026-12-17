@@ -163,25 +163,21 @@ staging_tag() {
     local branch=${CI_COMMIT_BRANCH:-$(git rev-parse --abbrev-ref HEAD)}
     if [ "$branch" = release/dev ]; then
         echo launcher-staging
+    elif [ "$branch" = release/test ]; then
+        echo launcher-staging-test
     else
         echo "launcher-staging-branch-$(printf '%s' "$branch" | tr -c 'A-Za-z0-9-' '-')"
     fi
 }
 
-# The channel whose launchers update to this build: develop's, or with TEST_RELEASE=true on
-# another branch that branch's own (launcher-dev-<branch>), to try a whole dev release there.
+# The channel whose launchers update to this build: develop's, or a test release's
+# launcher-dev-test (release/test, ci.sh job_test_release).
 channel_tag() {
-    local branch=${CI_COMMIT_BRANCH:-$(git rev-parse --abbrev-ref HEAD)} name
-    if [ "${TEST_RELEASE:-false}" != true ]; then
+    if [ "${CI_COMMIT_BRANCH:-$(git rev-parse --abbrev-ref HEAD)}" = release/test ]; then
+        echo launcher-dev-test
+    else
         echo "$dev_channel"
-        return
     fi
-    name=$(printf '%s' "$branch" | tr -c 'A-Za-z0-9-' '-')
-    if [ "$branch" = develop ] || [[ $branch == release/* ]] || ! [[ $name =~ ^[A-Za-z] ]]; then
-        echo "TEST_RELEASE is for another branch, not $branch" >&2
-        exit 1
-    fi
-    echo "launcher-dev-$name"
 }
 
 # A stable release: the dev build the dev channel names (its latest.json) and that build's commit
@@ -483,7 +479,7 @@ do_installer() {
     fi
     # Desktop packages keep X.Y.Z (an MSI takes no "-dev", RPM no "-"); a dev build's number goes
     # into the program, which its updater compares with. Updates come from Forgejo's releases: a
-    # dev build from its channel (develop's, or a test release's own), a stable release from
+    # dev build from its channel (develop's, or launcher-dev-test), a stable release from
     # launcher-stable.
     version=$base
     if [ -n "$stable" ]; then

@@ -821,6 +821,10 @@ forge_repo() { echo "${CI_FORGE_URL:-https://git.openrac.dev}/${CI_REPO:-OpenRAC
 # develop merged into master's history (-s ours: develop's tree as it is) on release/dev, and the
 # pull request to master. Its push starts the release builds, the checks and release-publish.
 job_dev_release() {
+    if [ "${TEST_RELEASE:-false}" = true ] && [ "$branch" != develop ]; then
+        job_test_release
+        return
+    fi
     [ "$branch" = develop ] || { echo "start a dev release on develop" >&2; exit 1; }
     : "${FORGEJO_REPO_TOKEN:?the secret forgejo_repo_token is missing}"
     local repo count number title
@@ -866,6 +870,15 @@ PY
 }
 
 # The mod SDK's releases are still on GitHub (job_sdk_release); the launcher's are on Forgejo.
+# A test release (dev-release with TEST_RELEASE=true on another branch): this commit goes to
+# release/test, whose push builds every system and publishes to launcher-dev-test, as release/dev
+# does for a dev release, without a pull request or checks.
+job_test_release() {
+    : "${FORGEJO_REPO_TOKEN:?the secret forgejo_repo_token is missing}"
+    forge git push -q --force "$(forge_repo)" HEAD:refs/heads/release/test
+    say "release/test is now $branch ($(git rev-parse --short HEAD)): its pipeline builds and publishes"
+}
+
 gh_release() { python3 tools/github_release.py "$@"; }
 release() { python3 tools/forge_release.py "$@"; }
 
@@ -923,18 +936,18 @@ releases_url=https://git.openrac.dev/OpenRAC/OpenRAC/releases
 # and becomes the version's release launcher-dev-X.Y.Z-dev.N; the channel launcher-dev-develop
 # then names it (forge_release.py channel), the channel's old versions go but the newest two
 # (prune), and the release pull request is merged. A run again after a failure picks up where it
-# stopped. TEST_RELEASE=true on another branch does the same for that branch's own channel
-# (dev-build.sh test_channel), without a pull request.
+# stopped. A release/test push (job_test_release) does the same for launcher-dev-test, without a
+# pull request.
 job_release_publish() {
     : "${FORGEJO_REPO_TOKEN:?the secret forgejo_repo_token is missing}"
     local repo channel sha=${CI_COMMIT_SHA:-} number='' version tag staging live='' live_number rc branch
     local dir=$out/release
     repo=$(forge_repo)
     sha=${sha:-$(git rev-parse HEAD)}
-    if [ "${TEST_RELEASE:-false}" = true ]; then
-        branch=${CI_COMMIT_BRANCH:?}
+    branch=${CI_COMMIT_BRANCH:-release/dev}
+    if [ "$branch" != release/dev ]; then
+        [ "$branch" = release/test ] || { echo "release-publish runs on release/dev or release/test" >&2; exit 1; }
     else
-        branch=release/dev
         # The pull request still waits on this very commit.
         if [ "$(forge git ls-remote "$repo" refs/heads/release/dev | cut -f1)" != "$sha" ]; then
             say "release/dev moved on: nothing published"; exit 0

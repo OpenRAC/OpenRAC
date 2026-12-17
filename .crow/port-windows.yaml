@@ -14,7 +14,7 @@ when:
   - event: push
     branch: release/dev
   - event: manual
-    evaluate: '(STABLE_VERSION ?? "") == "" && ((DEV_RELEASE ?? "false") != "true" || CI_COMMIT_BRANCH != "develop") && (SDK_RELEASE ?? "false") != "true" && ((ONLY ?? "") == "" || CI_WORKFLOW_NAME in split(ONLY, ",") || CI_WORKFLOW_NAME + "/" + (SYSTEM ?? "") + (PART ?? "") in split(ONLY, ","))'
+    evaluate: '(STABLE_VERSION ?? "") == "" && ((DEV_RELEASE ?? "false") != "true" || CI_COMMIT_BRANCH != "develop") && (SDK_RELEASE ?? "false") != "true" && (TEST_RELEASE ?? "false") != "true" && ((ONLY ?? "") == "" || CI_WORKFLOW_NAME in split(ONLY, ",") || CI_WORKFLOW_NAME + "/" + (SYSTEM ?? "") + (PART ?? "") in split(ONLY, ","))'
 
 matrix:
   PART: [rac1-pal, rac2-pal, rac3-pal, rac3-ntsc]

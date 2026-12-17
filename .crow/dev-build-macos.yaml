@@ -12,10 +12,10 @@ labels:
 
 when:
   - event: manual
-    evaluate: '((DEV_RELEASE ?? "false") != "true" || CI_COMMIT_BRANCH != "develop") && (SDK_RELEASE ?? "false") != "true" && ((ONLY ?? "") == "" || CI_WORKFLOW_NAME in split(ONLY, ",") || CI_WORKFLOW_NAME + "/" + (SYSTEM ?? "") + (PART ?? "") in split(ONLY, ","))'
-  # A dev release (.crow/dev-release.yaml): signed and uploaded, for release-publish.
+    evaluate: '((DEV_RELEASE ?? "false") != "true" || CI_COMMIT_BRANCH != "develop") && (SDK_RELEASE ?? "false") != "true" && (TEST_RELEASE ?? "false") != "true" && ((ONLY ?? "") == "" || CI_WORKFLOW_NAME in split(ONLY, ",") || CI_WORKFLOW_NAME + "/" + (SYSTEM ?? "") + (PART ?? "") in split(ONLY, ","))'
+  # A dev release or a test one (.crow/dev-release.yaml): signed and uploaded, for release-publish.
   - event: push
-    branch: release/dev
+    branch: [release/dev, release/test]
 
 variables:
   STABLE_VERSION:
@@ -27,10 +27,6 @@ variables:
     default: 'false'
   UPLOAD:
     description: Upload the installers to the staging draft release on Forgejo (secret forgejo_repo_token)
-    options: ['false', 'true']
-    default: 'false'
-  TEST_RELEASE:
-    description: 'Try a whole dev release of this branch: signed, uploaded and published to its own channel launcher-dev-<branch> (release-publish.yaml). Not on develop'
     options: ['false', 'true']
     default: 'false'
   CCACHE_REMOTE:
@@ -73,14 +69,14 @@ steps:
   - name: installer
     image: bash
     when:
-      - evaluate: 'SIGN != "true" && CI_COMMIT_BRANCH != "release/dev" && (STABLE_VERSION ?? "") == "" && (TEST_RELEASE ?? "false") != "true"'
+      - evaluate: 'SIGN != "true" && CI_COMMIT_BRANCH != "release/dev" && (STABLE_VERSION ?? "") == "" && CI_COMMIT_BRANCH != "release/test"'
     commands:
       - bash .crow/scripts/dev-build.sh installer macos
 
   - name: installer-signed
     image: bash
     when:
-      - evaluate: 'SIGN == "true" || CI_COMMIT_BRANCH == "release/dev" || (STABLE_VERSION ?? "") != "" || (TEST_RELEASE ?? "false") == "true"'
+      - evaluate: 'SIGN == "true" || CI_COMMIT_BRANCH == "release/dev" || (STABLE_VERSION ?? "") != "" || CI_COMMIT_BRANCH == "release/test"'
     environment:
       TAURI_SIGNING_PRIVATE_KEY_RAW:
         from_secret: tauri_signing_private_key
@@ -99,7 +95,7 @@ steps:
 
   - name: upload
     when:
-      - evaluate: 'UPLOAD == "true" || CI_COMMIT_BRANCH == "release/dev" || (STABLE_VERSION ?? "") != "" || (TEST_RELEASE ?? "false") == "true"'
+      - evaluate: 'UPLOAD == "true" || CI_COMMIT_BRANCH == "release/dev" || (STABLE_VERSION ?? "") != "" || CI_COMMIT_BRANCH == "release/test"'
     image: bash
     environment:
       FORGEJO_REPO_TOKEN:

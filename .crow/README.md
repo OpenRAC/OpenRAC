@@ -30,7 +30,6 @@ systems, set the variables, and run. A system with no agent online waits in the 
 |---|---|---|
 | `SIGN` | `false` | `true` signs the updater archives (and the APK with the launcher's key) |
 | `UPLOAD` | `false` | `true` uploads the installers to the draft release `launcher-staging-branch-<branch>` (one per branch, replaced by the next upload) |
-| `TEST_RELEASE` | `false` | `true` on a branch other than develop: a whole dev release of that branch to its own channel (below) |
 | `ONLY` | (all) | Run only these workflows, comma separated, no spaces. `name/SYSTEM` or `name/PART` picks one matrix row, for example `repo-tests,sdk-build/windows_x86_64,port-linux/rac2-pal` |
 | `CCACHE_REMOTE` | `http://GATEWAY:8780/cc` | Windows and macOS: a ccache server; `GATEWAY` is the machine that runs the VM; no answer means no cache |
 
@@ -79,10 +78,10 @@ It publishes nothing when `release/dev` moved on, the pull request is gone, a sy
 or unsigned, or the channel already has a newer build. Start one dev release at a time: Crow has
 no concurrency groups.
 
-To try the whole thing on a branch: run a pipeline there with `TEST_RELEASE=true`. It builds and
-signs every system, uploads to `launcher-staging-branch-<branch>`, and `release-publish`
-publishes to the branch's own channel `launcher-dev-<branch>`, with no pull request. Its
-launchers update from that channel, so a second run on a newer commit tests the update.
+To try the whole thing on a branch: run `dev-release` there with `TEST_RELEASE=true`. It pushes
+that commit to `release/test`, whose pipeline builds and signs every system (no checks) and
+publishes to the test channel `launcher-dev-test`, with no pull request. Launchers built there
+update from that channel, so a second run on a newer commit tests the update.
 
 The staging draft: a failed run leaves no new draft, the next one replaces its files. Each build
 lists its files (commit, version, size, SHA-256) on a second draft, `launcher-staging.meta`. The

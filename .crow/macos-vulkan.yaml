@@ -8,7 +8,7 @@ labels:
 
 when:
   - event: manual
-    evaluate: '(STABLE_VERSION ?? "") == "" && ((DEV_RELEASE ?? "false") != "true" || CI_COMMIT_BRANCH != "develop") && (SDK_RELEASE ?? "false") != "true" && ((ONLY ?? "") == "" || CI_WORKFLOW_NAME in split(ONLY, ",") || CI_WORKFLOW_NAME + "/" + (SYSTEM ?? "") + (PART ?? "") in split(ONLY, ","))'
+    evaluate: '(STABLE_VERSION ?? "") == "" && ((DEV_RELEASE ?? "false") != "true" || CI_COMMIT_BRANCH != "develop") && (SDK_RELEASE ?? "false") != "true" && (TEST_RELEASE ?? "false") != "true" && ((ONLY ?? "") == "" || CI_WORKFLOW_NAME in split(ONLY, ",") || CI_WORKFLOW_NAME + "/" + (SYSTEM ?? "") + (PART ?? "") in split(ONLY, ","))'
 
 # Only OpenRAC: the job checks out the decomps itself, shallow and with LF endings.
 clone:
