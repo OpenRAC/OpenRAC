@@ -96,9 +96,10 @@ void func_L00_002A2148(void) {
     packet_call(0x0B, RAC1_ADDR(0x0013D010u));
 }
 
-/* func_0020CC88's level copy: flags +0x20 and +0x21 of D_0013D5C8, not +0x21 and +0x1F. */
+/* This level copy of func_0020CC88 starts inside the longer mission check.
+ * It skips the first condition and reads the same two special item flags. */
 int func_L00_0024F054(void) {
-    const gaddr base = RAC1_ADDR(0x0013D5C8u);
+    const gaddr base = RAC1_ADDR(0x0013D490u);
 
     return GREF(uint8_t, base + 0x20) != 0 && GREF(uint8_t, base + 0x21) != 0;
 }

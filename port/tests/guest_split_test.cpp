@@ -1634,6 +1634,45 @@ void test_code_formed_finds_the_place_it_forms() {
     openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
 }
 
+// The caller is unique in both programs, at the same numeric address. The called
+// routines have different identities, so the usual code relocation cannot help.
+// Reproduces the RAC2 Siberius/Jamming Array pattern with invented addresses.
+void test_same_address_in_different_level_programs() {
+    constexpr gaddr caller = 0x0036'2400u;
+    constexpr gaddr a = 0x0036'2800u;
+    constexpr gaddr b = 0x0036'2C00u;
+    constexpr int first = 83;
+    constexpr int second = 84;
+    constexpr std::uint32_t size = 16;
+    const openrac_fn_entry one[] = {
+        {caller, fn<183>(), "shared_caller"},
+        {a, fn<184>(), "first_target"},
+    };
+    const openrac_fn_entry two[] = {
+        {caller, fn<183>(), "shared_caller"},
+        {b, fn<185>(), "second_target"},
+    };
+    program(first, caller, {jal(a), kNop, kJrRa, kNop});
+    program(first, a, {addiu(kA0, kZero, 7), kJrRa, kNop});
+    program(second, caller, {jal(b), kNop, kJrRa, kNop});
+    program(second, b, {lui(kA1, 0x20), kJrRa, kNop});
+    openrac_guest_register(first, one, std::size(one));
+    openrac_guest_register(second, two, std::size(two));
+    put(caller, {jal(b), kNop, kJrRa, kNop});
+    put(b, {lui(kA1, 0x20), kJrRa, kNop});
+    openrac_guest_set_overlay(second);
+    CHECK(openrac_call_in_copy(first, caller, size, caller, a) == b);
+    CHECK(openrac_call_in_copy(first, caller, size, 0, a) == b);
+    CHECK(openrac_call_in_copy(second, caller, size, caller, b) == b);
+    put(caller, {jal(a), kNop, kJrRa, kNop});
+    put(a, {addiu(kA0, kZero, 7), kJrRa, kNop});
+    openrac_guest_set_overlay(first);
+    CHECK(openrac_call_in_copy(second, caller, size, caller, b) == a);
+    CHECK(openrac_call_in_copy(second, caller, size, 0, b) == a);
+    CHECK(openrac_call_in_copy(first, caller, size, caller, a) == a);
+    openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
+}
+
 // Where the taker calls the target, its copy's call at the same instruction; else the target
 // relocated (OPENRAC_CODE from the executable, OPENRAC_LCODE from a level).
 void test_call_in_copy_reads_the_copys_call() {
@@ -2245,6 +2284,7 @@ void run_all() {
     test_code_in_copy_reads_the_copys_address();
     test_code_formed_finds_the_place_it_forms();
     test_call_in_copy_reads_the_copys_call();
+    test_same_address_in_different_level_programs();
     test_hook_in_copy_reads_the_copys_call();
     test_a_search_finds_the_code_that_forms_an_address();
     test_a_globals_own_halves_win();

@@ -18,8 +18,10 @@ returned, or the other way round, is wrong on every host.
 This reads what hostgen wrote: the functions at each code address (functions.c), their
 definitions (game_protos.h), and every GFN in the generated C whose address is known when it is
 written (OPENRAC_LCODE, OPENRAC_CODE, a literal, openrac_folded_call's places,
-openrac_call_in_copy's callee). For each, the call's parameter at every position both have must
-be of the definition's kind (integer or pointer, float, double), an integer the definition takes
+the canonical target of openrac_call_in_copy, openrac_code_in_copy or openrac_code_formed).
+With --disc, also follow the executable's hook calls into each registered level copy.
+For each, the call's parameter at every position both have must be of the definition's
+kind (integer or pointer, float, double), an integer the definition takes
 in 64 bits must be passed in 64 (the host leaves a 32-bit argument's upper half unset), and a
 result the call reads must be of the kind the definition returns. It exits 1 when one is not. Calls through an address
 the program computes (tables of update functions) are not known here and are not checked; the
@@ -198,16 +200,68 @@ def targets(expr: str, own: set[int]) -> list[tuple[int, int]] | None:
             v = int(v.strip().rstrip("uU"), 16)
             out.append(((v >> 24) - 1, v & 0xFFFFFF))
         return out
-    m = re.fullmatch(r"openrac_call_in_copy\((.*)\)", expr, re.S)
+    # All three helpers take the caller's program and the canonical target in
+    # arguments one and five. code_formed also takes a fallback in argument six.
+    m = re.fullmatch(r"openrac_(call_in_copy|code_in_copy|code_formed)\((.*)\)", expr, re.S)
     if m:
-        a = _split_top(m.group(1))
-        if len(a) == 5 and a[0].lstrip("-").isdigit():
-            if re.fullmatch(HEX, a[4]):
-                return [(int(a[0]), int(a[4].rstrip("uU"), 16))]
-            # the call the copy's own code makes, where hostgen found it through another rule (a
-            # folded name's places: openrac_folded_call)
-            return targets(a[4], own)
+        helper = m.group(1)
+        a = _split_top(m.group(2))
+        if len(a) == (6 if helper == "code_formed" else 5) and re.fullmatch(r"-?\d+", a[0]):
+            target = re.fullmatch(HEX, a[4])
+            if target:
+                return [(int(a[0]), int(target.group(1), 16))]
+            if helper == "call_in_copy":
+                # The callee may itself be a folded name's places (openrac_folded_call).
+                return targets(a[4], own)
     return None
+
+
+def hook_targets(expr: str, at: dict, disc) -> list[tuple[int, int]] | None:
+    """Follow the same jal as guest.cpp's kth_hook, including merged calls."""
+    m = re.fullmatch(r"openrac_hook_in_copy\((.*)\)", expr, re.S)
+    if not m or disc is None:
+        return None
+    args = _split_top(m.group(1))
+    if len(args) != 6 or not all(re.fullmatch(r"(?:0x[\da-fA-F]+|\d+)u?", a) for a in args):
+        return None
+    exe, size, home, caller, stub, k = (int(a.rstrip("u"), 0) for a in args)
+    names = at.get((home, caller))
+    if not names or not size or size % 4:
+        return None
+    offsets = []
+    for i in range(0, size, 4):
+        word = disc.word(-1, exe + i)
+        if word is None:
+            return None
+        if word == (3 << 26) | ((stub >> 2) & 0x03FFFFFF):
+            offsets.append(i)
+            if len(offsets) > k:
+                break
+    if not offsets:
+        return None
+    offset = offsets[k] if k < len(offsets) else offsets[0]
+    copies = {}
+    for (level, address), functions in at.items():
+        if level >= 0 and functions[0] == names[0]:
+            if level in copies:
+                return None  # A name alone does not select one copy here.
+            copies[level] = address
+    out = []
+    for level, address in copies.items():
+        word = disc.word(level, address + offset)
+        if word is None:
+            return None
+        # hook_in_copy uses the executable stub if relocation returned the home
+        # address in another level, or if the instruction there is not a jal.
+        if (level != home and address == caller) or word >> 26 != 3:
+            place = (-1, stub)
+        else:
+            target = (word & 0x03FFFFFF) << 2
+            place = (level, target) if (level, target) in at else (-1, target)
+        if place not in at:
+            return None
+        out.append(place)
+    return out or None
 
 
 def compare(call_ret: str, call_params: list[str], def_ret: str, def_params: list[str],
@@ -257,7 +311,8 @@ def registers_form(params: list[str]) -> bool:
     return params in (ints + stack, ints + ["float"] * 8 + stack)
 
 
-def check(gen: Path, include_all: bool = False) -> tuple[list[str], dict]:
+def check(gen: Path, include_all: bool = False, *, disc=None,
+          show_unknown: bool = False) -> tuple[list[str], dict]:
     """Check every call through a code address in GEN: the problems found and the call counts."""
     protos = read_protos(gen / "game_protos.h")
     at, where = read_tables(gen / "functions.c")
@@ -310,9 +365,14 @@ def check(gen: Path, include_all: bool = False) -> tuple[list[str], dict]:
                 else:
                     break
             # A wrapped or hooked function's C is <name>__game: its places are <name>'s.
-            places = targets(expr, where.get((caller or "").removesuffix("__game"), set()) or file_own)
+            own = where.get((caller or "").removesuffix("__game"), set()) or file_own
+            hook = expr.startswith("openrac_hook_in_copy(")
+            places = hook_targets(expr, at, disc) if hook else targets(expr, own)
             if places is None:
                 stats["unknown"] += 1
+                if show_unknown:
+                    line = text.count("\n", 0, m.start()) + 1
+                    print(f"{rel}:{line}: {caller or '?'}: unresolved {expr}")
                 continue
             stats["known"] += 1
             # A result the call uses: anything but a statement of its own.
@@ -334,7 +394,7 @@ def check(gen: Path, include_all: bool = False) -> tuple[list[str], dict]:
                         problems.append(f"{rel}:{line}: {caller or '?'} calls {fn} at "
                                         f"{'exe' if place[0] < 0 else f'L{place[0]:02d}'}:{place[1]:#010x} as "
                                         f"{ftype}: {'; '.join(what)}")
-                if not include_all:
+                if not include_all and not hook:
                     break
     return problems, stats
 
@@ -491,6 +551,8 @@ def main(argv: list[str] | None = None) -> int:
     yet)."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("gen", type=Path, help="a game's generated directory (port/build/<preset>/games/<id>/gen)")
+    ap.add_argument("--disc", type=Path, help="resolve the level hooks using the game's disc")
+    ap.add_argument("--show-unknown", action="store_true", help="list calls without a static target")
     ap.add_argument("--all", action="store_true",
                     help="check every place a folded call can reach, not only the first")
     ap.add_argument("--host", type=Path,
@@ -500,11 +562,15 @@ def main(argv: list[str] | None = None) -> int:
         # A game this build does not make (CI builds some games only): skipped, not failed.
         print(f"abicheck: no functions.c in {args.gen} (not generated yet): skipped", file=sys.stderr)
         return 77
-    problems, stats = check(args.gen, args.all)
+    disc = None
+    if args.disc:
+        import retail
+        disc = retail.Retail.from_image(args.disc, low=0)
+    problems, stats = check(args.gen, args.all, disc=disc, show_unknown=args.show_unknown)
     for p in problems:
         print(p)
     print(f"abicheck: {stats['calls']} calls through a code address, {stats['known']} to a known one, "
-          f"{len(problems)} whose type is not the definition's", file=sys.stderr)
+          f"{stats['unknown']} unresolved, {len(problems)} whose type is not the definition's", file=sys.stderr)
     host_problems = []
     if args.host is not None and args.host.is_dir():
         host_problems = check_host(args.host, read_protos(args.gen / "game_protos.h"))

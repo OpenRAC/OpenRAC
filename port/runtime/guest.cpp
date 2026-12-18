@@ -3916,13 +3916,20 @@ gaddr call_in_copy(CopyQuery q) {
 
     q.self = place_of(q, overlay);
 
-    // No place, or the canonical copy itself: the relocated target.
-    if (q.self == 0 || q.self == q.canon) {
+    // Two level programs can put the caller at the same address but call different
+    // functions there (Going Commando's Siberius and Jamming Array).
+    if (q.self == 0 || (q.self == q.canon && (q.from < 0 || overlay < 0 || q.from == overlay))) {
         return fallback;
     }
 
     static KeptAnswers<CopyKey> found;
     const std::scoped_lock hold(g_relocation.lock);
+
+    // A canonical address can also be a fallback supplied by the caller. Read the
+    // loaded program only if it has the unique registered copy at this address.
+    if (q.self == q.canon && own_place(q.from, q.canon, overlay) != q.self) {
+        return fallback;
+    }
 
     return found.remember(copy_key(q, overlay), [&] {
         return call_in_copy_traced(q, overlay, fallback);
