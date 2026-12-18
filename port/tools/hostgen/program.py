@@ -170,7 +170,7 @@ class Program:
     splits_keep_names: bool = False  # hostgen.json: a level's name of a split place is the variant
     level_data: dict = field(default_factory=dict)  # level -> {data name in its files: address there}
     small_copies_own_data: int = 0  # hostgen.json: level functions up to this many bytes
-    level_hooks_by_registers: bool = False  # hostgen.json: assembly calls a hook with its registers
+    level_hooks_by_registers: bool = False  # hostgen.json: call level hooks with the EE argument registers
     # hostgen.json "variadic_thunks": a variadic function called through its code address goes by
     # its thunk on every platform, not only where OPENRAC_REGS_THUNKS is on (functions.c)
     variadic_thunks: bool = False

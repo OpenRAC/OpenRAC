@@ -1493,6 +1493,46 @@ class Translate(unittest.TestCase):
         """})
         self.assertEqual(self.last_report["inline_assembly_skipped"], {"put": "sb"})
 
+    def test_level_hook_passes_full_integer_registers_to_the_selected_function(self):
+        # RAC2's hook stub takes a word. Some levels consume a doubleword, others
+        # only the low word. A pointer loaded by lw also has its sign bit extended.
+        source = """
+            int func_0026F740(int item, int amount) { return 0; }
+            int func_0026F7A0(void *slot) { return 0; }
+            int func_00201000(unsigned long long item, int amount) {
+                return item == 0xffffffff80000001ULL ? amount : -1;
+            }
+            int func_00202000(int item, int amount) { return item + amount; }
+            int func_00203000(unsigned long long slot) {
+                return slot == 0xffffffff80000002ULL;
+            }
+            void func_00310000(int item, void **slot) {
+                test_print(func_0026F740(item, 7));
+                test_print(func_0026F740(8, 2));
+                test_print(func_0026F7A0(*slot));
+            }
+            int test_main(void) {
+                void **slot = (void **)0x130000;
+                *slot = (void *)0x80000002;
+                func_00310000((int)0x80000001, slot);
+                return 0;
+            }
+        """
+        places = "func_00310000\tboot\t64\tfp\t2\t00:00320000,01:00330000\n"
+        config = {"level_hooks": ["func_0026F740", "func_0026F7A0"],
+                  "level_hooks_by_registers": True, "relocate": [0x300000, 0x500000]}
+        host = """
+            gaddr openrac_hook_in_copy(gaddr exe, uint32_t size, int home, gaddr caller, gaddr stub, uint32_t k) {
+                if (stub == 0x0026F7A0) return 0x00203000;
+                return k == 0 ? 0x00201000 : 0x00202000;
+            }
+        """
+        for thunks in (0, 1):
+            with self.subTest(thunks=thunks):
+                lines = self.run_program({"a.c": source}, places, config, host_c=host,
+                                         cflags=[f"-DOPENRAC_REGS_THUNKS={thunks}"])
+                self.assertEqual(lines, ["7", "10", "1"])
+
     def test_call_hook_runs_the_hook(self):
         # rac2-decomp's call_hook (include/common.h), with which its moby update loops (func_002B6658,
         # func_L00_0032CF60) call each object's update hook: as a barrier no hook ran, and Hrugis

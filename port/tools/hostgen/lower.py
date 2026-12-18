@@ -3133,7 +3133,15 @@ class Unit:
                     calls[sym] = k + 1
                     self.fn.report.calls.add(sym)
                     fp = f"openrac_hook_in_copy({hexaddr(exe_fn)}, {size}u, {home}, {hexaddr(home_fn)}, {hexaddr(stub)}, {k}u)"
-                    named = None  # each level fills the hook with its own function: the call site's type
+                    # As in asmc, the stub's prototype need not match the selected level.
+                    # RAC2's 0x26F750 takes an int, but six levels read all 64 bits of a0.
+                    if self.program.level_hooks_by_registers and args:
+                        classes = [self._arg_class(a) for a in args]
+                        by_kind = self._call_with_registers(fp, args, wide_ret or result_t, classes,
+                                                            level_hook=True)
+                        if by_kind is not None:
+                            return by_kind
+                    named = None
                 elif (call_copy := program_call_copy(self.program, self.fn.code if self.fn else None, sym)) is not None:
                     # A jal that differs between this function's places (call_copies.tsv): the one
                     # in the copy that runs.
@@ -3415,6 +3423,11 @@ class Unit:
         classes = [self._arg_class(a) for a in args]
         if not forwarded and (not classes or ("f" not in classes and not integers_too)):
             return None
+        return self._call_with_registers(fp, args, result_t, classes)
+
+    def _call_with_registers(self, fp: str, args: list, result_t: ctype.Type,
+                             classes: list[str], *, level_hook: bool = False) -> str | None:
+        """Pack arguments for the selected definition's register thunk when they fit."""
         if "agg" in classes or self.cls(result_t) in ("rec", "double"):
             return None
         if any(self.cls(self.ty(a)) == "double" and c == "i" for a, c in zip(args, classes)):
@@ -3426,7 +3439,10 @@ class Unit:
         locals_, ints, floats = [], [], []
         for k, (a, c) in enumerate(zip(args, classes)):
             if c == "i":
-                locals_.append(f"uint64_t a{k}_ = (uint64_t)({self.rv(a)});")
+                # Pass a hook's integers as for a known doubleword parameter. In particular,
+                # lw sign-extends a 32-bit load even when the source calls it a pointer.
+                value = self._as_param(a, ctype.Base("unsigned long long")) if level_hook else self.rv(a)
+                locals_.append(f"uint64_t a{k}_ = (uint64_t)({value});")
                 ints.append(f"a{k}_")
             else:
                 locals_.append(f"float a{k}_ = (float)({self.rv(a)});")
