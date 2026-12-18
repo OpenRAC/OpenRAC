@@ -47,6 +47,7 @@ import derived  # noqa: E402
 import release  # noqa: E402
 import retail  # noqa: E402
 import variant_check  # noqa: E402
+import level_variants  # noqa: E402
 import ctype  # noqa: E402
 import prep  # noqa: E402
 from lower import LEVEL_SHORT_MISS, Unit, UnitReport  # noqa: E402
@@ -934,6 +935,8 @@ def write_report(out: Path, reports: list[UnitReport], program: Program, extra: 
             for f in no_c + [program.functions[r.name] for r in stage.translated if r.name in program.functions]},
         **extra,
     }
+    if stage.level_variants is not None:
+        summary["level_variants"] = stage.level_variants
     summary["call_graph"].update({r.name: sorted(r.report.calls) for r in stage.translated
                                   if r.report is not None and r.report.calls})
     frontier = boot_frontier(fns_and_asm, program, extra.get("roots", []))
@@ -982,6 +985,8 @@ def write_report(out: Path, reports: list[UnitReport], program: Program, extra: 
         *[f"- {n} x {why}" for why, n in summary["stub_reasons"].items()],
         "",
     ]
+    if stage.level_variants is not None:
+        md += level_variants.markdown(stage.level_variants)
     if summary["inline_assembly_skipped"]:
         md += [
             "## Inline assembly the host does not run",

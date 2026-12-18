@@ -173,6 +173,7 @@
   "split_places": "tables/split_places.tsv",
   "asm": {
     "enabled": true,
+    "level_variants": true,
     "resident_predicates": {
       "FUN_002069a0": {
         "digest": "410b5f25debbff1dc00da100124e0860316bb630102886351b7023216368a376",

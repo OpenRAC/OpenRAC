@@ -137,6 +137,7 @@ Arsenal's SCES_524.56) is read as the game it unpacks (`packed_program`).
 |---|---|
 | `hostgen.json` `"asm"` `"retail"` | `{"exe": ..., "dump": ...}` (or `{"image": ...}`), relative to the decompilation the assembly is read from: rac1/pal's `baserom/SCES_509.16` and `baserom/overlays`, the NTSC decomp's `config/us/SCUS_971.99` and `config/us/overlays` |
 | `--retail-image ISO`, `--retail-exe ELF` and `--retail-dump DIR` | in place of those |
+| `"level_variants"` | Compare folded functions in the level programs on the disc and report differences in code, constants and call targets. See [Comparing copies across levels](#comparing-copies-across-levels). |
 | `"resident_predicates"` | For small folded flag checks, `true` recovers the order of the matching executable functions from the disc. For agents without discs, copy the generated `report.json` field of the same name here. A build with a disc checks the saved order against every level. A build without one checks the catalogue digest and signatures. Explicit splits take priority. |
 | `"retail"` `"required": true` | a game whose code is mostly translated from the disc (Up Your Arsenal's: its boot program is the loader's packed payload) stops with an error when the image is missing or is another game's (its entry is not `entry`), rather than writing a program of stubs that stops at its first frame (as #418 did for a stale derived table). `OPENRAC_HOSTGEN_NO_DISC=1` builds the stubs on purpose (the CI runners, which have no disc). CMake runs hostgen again when the linked image appears |
 | `"retail"` `"programs"` | `{NAME: OVERLAY}`: the disc's other programs, read as that overlay's retail code. Up Your Arsenal's `{"frontbin": 100}`: the front end's program in the MISC wad, the `groups` overlay `src/frontbin` is (its levels are read by their numbers, as Going Commando's) |
@@ -463,6 +464,46 @@ with C). A level function is one named `func_Lnn_...` or `FUN_Lnn_...`.
 
 Names other than `func_...` get a `game_` prefix in the generated C, so
 the game's own `memcpy` or `main` never meets the host's.
+
+### Comparing copies across levels
+
+With `asm.level_variants` enabled, a build that reads the retail level programs adds
+`level_variants` to `report.json` and a summary to `report.md`. The check runs after the
+explicit splits and resident predicates. It never changes a caller, a signature, a table or a
+replacement. Disc-free builds skip the comparison.
+
+Each finding names the shared function, the byte offset from its entry and the operation.
+`variants` groups the original copies by value or destination. Each place is the level in
+decimal and the caller's entry address in hex. The same address in two levels can refer to
+different code. The tags name existing hooks, wrappers, host functions and tables for review.
+For example, to inspect the sites where a caller occupies the same address but calls different
+functions, run this in the generated directory.
+
+```sh
+python3 - <<'PY'
+import json
+for row in json.load(open("report.json"))["level_variants"]["findings"]:
+    for site in row["sites"]:
+        if site["kind"] == "same_caller_address":
+            print(row["function"], hex(site["offset"]), site["variants"])
+PY
+```
+
+- Calls and jumps are compared by target identity. A move of the same target between levels
+  is expected. Calls covered by a call table or an executable level hook are counted separately.
+  A collision at the same caller address remains visible even if a table mentions it.
+- Literal values and resident references are reconstructed from the zero register, the game's
+  global pointer or a nearby `lui` and a compatible use within six instructions. Values in the
+  overlay range commonly move with the level. The report counts these separately. A likely
+  branch can annul its delay slot, so an upper half from that slot is not trusted.
+- The comparison includes a final `jr ra` delay slot even when the catalogue ends at the
+  return. When aliases describe different sizes at one address, the shorter size bounds
+  the comparison. Missing code, unknown targets and unresolved operands have separate counts.
+
+A finding identifies a difference to investigate. The runtime may already route a call correctly,
+or the source may already read the active level's value. Check the selected implementation and
+the behaviour in both levels before adding a split. This scan does not follow arbitrary indirect
+calls, perform full control-flow analysis or prove that every level behaves identically.
 
 ## Another release of one decompilation (`"release"`)
 

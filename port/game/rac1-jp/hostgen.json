@@ -178,6 +178,7 @@
   "data_allow": "checks/data_allow.tsv",
   "asm": {
     "enabled": true,
+    "level_variants": true,
     "dirs": [],
     "retail": {
       "exe": "baserom/jp/SCPS_150.37",

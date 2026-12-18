@@ -63,6 +63,7 @@ import asm
 import asmext
 import ctype
 import resident
+import level_variants
 import retail
 from lower import FnReport, Unit, UnitReport, Unsupported, _Fn, hexaddr, LEVEL_NAME
 from program import Function, Program, Signature, call_copy as program_call_copy, call_copy_expr, canon, cname, inherit_results, prototype
@@ -2647,6 +2648,7 @@ class Stage:
     c_drops: dict = field(default_factory=dict)  # asm.signature_check over the C (c_argument_drops)
     c_reads: dict = field(default_factory=dict)  # name -> [integer, float] argument registers its code reads
     params_from_code: list = field(default_factory=list)  # asm.params_from_code's additions
+    level_variants: dict | None = None
 
 
 def load_wide(a: dict, config_dir: Path) -> None:
@@ -2940,6 +2942,8 @@ def run(program: Program, cfg: dict, source: Path, host_text: str = "", jobs: in
     if a.get("resident_predicates"):
         resident.apply(program, source_of, a["resident_predicates"])
     if source_of is not None:
+        if a.get("level_variants") and source_of.levels:
+            stage.level_variants = level_variants.scan(program, source_of, gp)
         if a.get("discover_entries"):
             # JAL and addresses formed for callbacks identify entries missed
             # by catalogue heuristics. Plain J targets include internal

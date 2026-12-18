@@ -132,6 +132,7 @@
   "data_refs": "checks/data_refs.tsv",
   "asm": {
     "enabled": true,
+    "level_variants": true,
     "dirs": ["asm/nonmatchings", "asm/handwritten", "asm/overlays", "asm/remnants"],
     "retail": {"exe": "baserom/SCES_509.16", "dump": "baserom/overlays"},
     "gp": "0x00166D00",
