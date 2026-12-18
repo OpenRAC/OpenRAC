@@ -10,7 +10,14 @@
   import { bindLabel, parseBinds } from "$lib/keybinds";
   import * as T from "$lib/modsText";
   import { settingControl } from "$lib/plugins";
-  import { formatValue, parseTyped, percentOf, snapValue, stepOf } from "$lib/settingValues";
+  import {
+    buttonStep,
+    formatValue,
+    parseTyped,
+    percentOf,
+    snapValue,
+    stepOf,
+  } from "$lib/settingValues";
 
   import Icon from "./Icon.svelte";
   import KeyBindSetting from "./KeyBindSetting.svelte";
@@ -122,13 +129,63 @@
     }
   }
 
-  // A keybind's waiting cap and what it said, for the row's line.
-  let capturing = $state<number | null>(null);
+  /** The small up and down buttons: one step up or down (settingValues.ts, buttonStep). */
+  function step(way: 1 | -1) {
+    const n = snapValue(s, (typeof s.value === "number" ? s.value : 0) + buttonStep(s) * way);
+
+    typing = null;
+    if (n !== s.value) onchange(n, SETTLE);
+  }
+
+  const atMin = $derived(typeof s.value === "number" && s.min !== undefined && s.value <= s.min);
+  const atMax = $derived(typeof s.value === "number" && s.max !== undefined && s.value >= s.max);
+
+  // What a keybind's last change did besides binding, for the row's line.
   let note = $state<string | null>(null);
 
   // Text: what is typed shows at once, saved when it settles.
   const textValue = $derived(typeof s.value === "string" ? s.value : "");
 </script>
+
+<!-- A number's field with its small up and down buttons, one control: beside a slider, or alone. -->
+{#snippet numberBox(label: string | undefined, labelledby: string | undefined)}
+  <span class="num-box" class:invalid>
+    <input
+      class="num"
+      type="text"
+      inputmode="decimal"
+      spellcheck="false"
+      autocomplete="off"
+      aria-label={label}
+      aria-labelledby={labelledby}
+      aria-invalid={invalid}
+      value={fieldText}
+      oninput={(e) => {
+        typed(e.currentTarget.value);
+      }}
+      onkeydown={nudge}
+      onblur={() => (typing = null)}
+    />
+    <span class="steps">
+      <button
+        tabindex="-1"
+        disabled={atMax}
+        aria-label={T.SETTING.stepUp(s.name)}
+        onclick={() => {
+          step(1);
+        }}><Icon name="up" size={12} /></button
+      >
+      <button
+        tabindex="-1"
+        disabled={atMin}
+        aria-label={T.SETTING.stepDown(s.name)}
+        onclick={() => {
+          step(-1);
+        }}><Icon name="down" size={12} /></button
+      >
+    </span>
+  </span>
+{/snippet}
 
 <div
   class="setting-row"
@@ -145,11 +202,10 @@
             ><Icon name="check" size={14} />{T.SETTING.saved}</span
           >{/key}{/if}
     </div>
-    {#if control === "keybind" && capturing !== null}
-      <p class="line hint">
-        {T.KEYBIND.pressHint}
-        <button class="cancel" onclick={() => (capturing = null)}>{T.KEYBIND.cancel}</button>
-      </p>
+    <!-- One line under the name, whatever it says: what else has its key, what a change did, else
+         the line about it. A second line that came and went moved every row under it. -->
+    {#if conflicts.length}<p class="line one warn">{T.alsoBound(conflicts)}</p>
+    {:else if note}<p class="line one">{note}</p>
     {:else if s.description}
       <div class="about">
         <p class="line" class:open={unfolded} id={`${id}-about`} use:measure>{s.description}</p>
@@ -166,8 +222,6 @@
         {/if}
       </div>
     {/if}
-    {#if conflicts.length}<p class="line warn">{T.alsoBound(conflicts)}</p>{/if}
-    {#if note}<p class="line">{note}</p>{/if}
   </div>
 
   <fieldset class="control" {disabled}>
@@ -195,37 +249,9 @@
           title={T.SETTING.defaultMark(defaultText)}
         ></span>
       </div>
-      <input
-        class="num"
-        type="text"
-        inputmode="decimal"
-        spellcheck="false"
-        autocomplete="off"
-        aria-label={T.SETTING.valueAria(s.name)}
-        aria-invalid={invalid}
-        value={fieldText}
-        oninput={(e) => {
-          typed(e.currentTarget.value);
-        }}
-        onkeydown={nudge}
-        onblur={() => (typing = null)}
-      />
+      {@render numberBox(T.SETTING.valueAria(s.name), undefined)}
     {:else if control === "number"}
-      <input
-        class="num wide-num"
-        type="text"
-        inputmode="decimal"
-        spellcheck="false"
-        autocomplete="off"
-        aria-labelledby={`${id}-name`}
-        aria-invalid={invalid}
-        value={fieldText}
-        oninput={(e) => {
-          typed(e.currentTarget.value);
-        }}
-        onkeydown={nudge}
-        onblur={() => (typing = null)}
-      />
+      {@render numberBox(undefined, `${id}-name`)}
     {:else if control === "switch"}
       <input
         type="checkbox"
@@ -267,7 +293,6 @@
       <KeyBindSetting
         setting={s}
         {clashing}
-        bind:capturing
         onnote={(text) => (note = text)}
         onchange={(value) => {
           onchange(value, 0);
@@ -313,7 +338,9 @@
     flex-wrap: nowrap;
     align-items: center;
     gap: 24px;
-    min-height: 64px;
+    /* Room for the name and one line under it, so a line that comes (what else has a key) moves
+       nothing. */
+    min-height: 70px;
     padding: 12px 0;
     border-top: 1px solid var(--line);
   }
@@ -390,7 +417,8 @@
   .line {
     margin: 2px 0 0;
     font-size: 0.8125rem;
-    line-height: 1.5;
+    /* In px: every kind of line under a name is the same height, to the pixel. */
+    line-height: 20px;
     color: var(--soft);
     max-width: 72ch;
   }
@@ -429,44 +457,40 @@
     color: var(--amber);
   }
 
-  .line.warn,
-  .line.hint {
+  .line.one {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .line.warn {
     color: var(--amber);
   }
 
-  .cancel {
-    padding: 0;
-    min-height: 0;
-    margin-left: 4px;
-    border: 0;
-    background: none;
-    box-shadow: none;
-    font: inherit;
-    color: var(--lav);
-    text-decoration: underline;
-    text-underline-offset: 2px;
-  }
-
+  /* Every row's control has the same column: 320 px (two key caps), then Reset. So sliders, caps
+     and fields start and end on the same lines down the page; a switch or a choice ends on the
+     column's right edge. */
   .control {
     border: 0;
     padding: 0;
     margin: 0;
     min-width: 0;
     flex: 0 0 auto;
+    width: calc(320px + 8px + 36px);
     display: flex;
     flex-direction: row;
     flex-wrap: nowrap;
     align-items: center;
     justify-content: flex-end;
-    gap: 12px;
+    gap: 8px;
   }
 
   /* The slider: a 6 px track filled in the brand's orange up to the value, a 20 px knob, a hit area
      36 px tall; a tick where the default is, while the value is elsewhere. */
   .slider {
     position: relative;
-    flex: 0 0 auto;
-    width: 260px;
+    flex: 1 1 0;
+    min-width: 0;
     height: 36px;
     display: flex;
     align-items: center;
@@ -570,28 +594,85 @@
     display: none;
   }
 
-  /* The value beside it, a field to type in: the arrows step, Shift by ten. */
+  /* The value, a field to type in (the arrow keys step, Shift by ten), and two small buttons that
+     step it: one control, the same wherever a number is set. */
+  .num-box {
+    flex: none;
+    display: flex;
+    align-items: stretch;
+    width: 96px;
+    height: 40px;
+    border-radius: var(--radius-sm);
+    background: var(--control);
+    overflow: hidden;
+  }
+
+  .num-box:focus-within {
+    box-shadow: inset 0 0 0 2px var(--amber);
+  }
+
+  .num-box.invalid {
+    box-shadow: inset 0 0 0 2px var(--err);
+  }
+
   .num {
-    width: 76px;
-    height: 36px;
-    padding: 6px 10px;
-    text-align: right;
+    flex: 1;
+    min-width: 0;
+    width: auto;
+    min-height: 0;
+    /* The digits stand in the middle of the room left of the step buttons. */
+    padding: 0 0 0 8px;
+    background: none;
+    box-shadow: none;
+    text-align: center;
+    line-height: 40px;
     font-variant-numeric: tabular-nums;
     font-size: 0.9375rem;
     font-weight: 600;
   }
 
-  .num.wide-num {
-    width: 104px;
+  .num:focus-visible,
+  .num[aria-invalid="true"] {
+    box-shadow: none;
   }
 
-  .num[aria-invalid="true"] {
-    box-shadow: inset 0 0 0 2px var(--err);
+  .steps {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    width: 24px;
+  }
+
+  .steps button {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    min-height: 0;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    color: var(--soft);
+  }
+
+  .steps button:disabled {
+    opacity: 0.35;
+  }
+
+  @media (hover: hover) {
+    :global(html:where(:not([data-input="pad"]))) .steps button:hover:not(:disabled) {
+      background: var(--control-hi);
+      color: var(--text);
+    }
+
+    :global(html:where(:not([data-input="pad"]))) .num:hover:not(:focus):not(:disabled) {
+      background: none;
+    }
   }
 
   .field {
     flex: 0 0 auto;
-    width: 300px;
+    width: 320px;
     height: 40px;
     font-size: 0.9375rem;
   }
@@ -605,6 +686,11 @@
   .select {
     position: relative;
     display: inline-flex;
+  }
+
+  .select,
+  select {
+    width: 100%;
   }
 
   .select::after {
@@ -648,8 +734,7 @@
 
   select:focus-visible,
   .reset:focus-visible,
-  .more-about:focus-visible,
-  .cancel:focus-visible {
+  .more-about:focus-visible {
     outline: 2px solid var(--amber);
     outline-offset: 2px;
   }
@@ -671,11 +756,6 @@
     visibility: hidden;
   }
 
-  /* The keybinds: the caps keep their two columns. */
-  .binds .control {
-    gap: 8px;
-  }
-
   /* The narrowest windows only (below the launcher's 960 px floor): the control under the words. */
   @media (max-width: 599px) {
     .setting-row {
@@ -684,6 +764,10 @@
 
     .text {
       flex-basis: 100%;
+    }
+
+    .control {
+      width: 100%;
     }
   }
 </style>

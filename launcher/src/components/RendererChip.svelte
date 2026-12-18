@@ -12,6 +12,7 @@
     chooseRenderer,
     guard,
     hdrOffForOpenGl,
+    removalBlocked,
     toast,
   } from "$lib/app.svelte";
   import { gpu, readGpu } from "$lib/gpu.svelte";
@@ -123,6 +124,7 @@
   }
 
   async function removeDriver(id: string, name: string) {
+    if (removalBlocked()) return;
     if (!(await ask(`Remove ${name}?`, "Remove"))) return;
     saving = true;
     await guard(api.gpuDriverRemove(id));

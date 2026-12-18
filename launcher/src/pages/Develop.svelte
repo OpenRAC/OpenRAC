@@ -1,10 +1,10 @@
 <script lang="ts">
-  // Develop: everything a contributor runs, in one place (developer tools on). The list on the
-  // left is the checkout, every version of every game with how far its decompilation is, and the
-  // console; beside it, the one chosen (app.develop). The player's pages keep only a row of chips
-  // that lead here. Android has no list beside it: the page is for the game picked in Games (its
-  // chip at the top right goes back there), with its versions, one per region, and the console in
-  // a row of tabs. No checkout there, and only what Android runs (core/src/actions.rs, runs_on).
+  // Develop: everything a contributor runs, in one place, always in the header. The list on the
+  // left is the overview (the games in reach, the last runs, the environment), every version of
+  // every game with how far its decompilation is, and the console; beside it, the one chosen
+  // (app.develop). Android has no list beside it: the page is for the game picked in Games (its
+  // chip at the top right goes back there), with the overview, its versions, one per region, and
+  // the console in a row of tabs. Only what Android runs is there (core/src/actions.rs, runs_on).
   import DevView from "$components/DevView.svelte";
   import GameChip from "$components/GameChip.svelte";
   import Icon from "$components/Icon.svelte";
@@ -26,9 +26,9 @@
   const entries = $derived<SideEntry[]>([
     {
       key: "checkout",
-      name: "This checkout",
+      name: "Overview",
       icon: "library",
-      group: "Checkout",
+      group: "Develop",
       state: {
         text: `${games.flatMap((g) => g.versions).filter((v) => v.status.disc.state === "found").length} of ${games.flatMap((g) => g.versions).length} discs found`,
         tone: "info",
@@ -66,7 +66,7 @@
     games.find((g) => g.id === app.version?.split("/")[0]) ?? games[0] ?? null,
   );
   const tab = $derived.by(() => {
-    if (!picked || app.develop === "console") return app.develop;
+    if (!picked || app.develop === "console" || app.develop === "checkout") return app.develop;
     if (picked.versions.some((v) => v.key === app.develop)) return app.develop;
 
     return (playerVersion(picked) ?? picked.versions[0])?.key ?? "console";
@@ -82,6 +82,13 @@
     </div>
     {#if picked}
       <div class="tabs" role="tablist" aria-label="Versions and the console" use:tablist>
+        <button
+          role="tab"
+          aria-selected={tab === "checkout"}
+          tabindex={tab === "checkout" ? 0 : -1}
+          class:on={tab === "checkout"}
+          onclick={() => (app.develop = "checkout")}>Overview</button
+        >
         {#each picked.versions as v (v.key)}
           <button
             role="tab"

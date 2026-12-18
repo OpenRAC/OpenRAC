@@ -3,4 +3,4 @@
 /**
  * The player's choice in Settings, General.
  */
-export type TitleBar = "auto" | "custom" | "system";
+export type TitleBar = "custom" | "system";

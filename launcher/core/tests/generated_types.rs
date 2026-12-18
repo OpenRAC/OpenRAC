@@ -45,6 +45,7 @@ fn export_all(cfg: &Config) {
         detect::Check,
         differences::Differences,
         disc_choice::DiscChoice,
+        disc_choice::DiscRow,
         discs::FoundDisc,
         enhanced::EnhancedView,
         files::Place,

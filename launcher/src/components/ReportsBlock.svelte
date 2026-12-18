@@ -10,7 +10,16 @@
   import FoldHead from "$components/FoldHead.svelte";
   import Icon from "$components/Icon.svelte";
   import { api, type ReportEntry } from "$lib/api";
-  import { app, countCrashes, dismissCrashes, guard, saveConfig } from "$lib/app.svelte";
+  import {
+    app,
+    countCrashes,
+    dismissCrashes,
+    gameRunning,
+    guard,
+    removalBlocked,
+    saveConfig,
+    toast,
+  } from "$lib/app.svelte";
   import { copyText } from "$lib/clipboard";
   import { DISCORD_URL, ISSUES_URL } from "$lib/links";
   import { fold } from "$lib/motion";
@@ -113,12 +122,15 @@
     const where = await guard(api.reportSave(game, e.file));
 
     saving = null;
-    if (where) savedTo = where;
+    if (!where) return;
+    savedTo = where;
+    toast(`Saved as ${where}. Attach this file.`, "info");
   }
 
   const noun = (e: ReportEntry) => (e.kind === "crash" ? "crash report" : "log");
 
   async function remove(e: ReportEntry) {
+    if (removalBlocked()) return;
     deleting = true;
     const done = await guard(api.reportDelete(game, e.file));
 
@@ -132,6 +144,7 @@
   }
 
   async function removeAll() {
+    if (removalBlocked()) return;
     deleting = true;
     // Listing one disc's (PROGRAM): only those go, the other disc's stay.
     const count = program
@@ -215,13 +228,13 @@
         <div class="inside">
           <p class="intro muted">
             The game keeps a log each time you play, and writes a report when it crashes. If
-            something goes wrong, copy or save one and send it to us. Their folder is in Settings,
-            Files.
+            something goes wrong, copy or save one and send it to us. Their folder is in Storage.
           </p>
           <div class="row tools">
             {#if entries && entries.length > 0}
               <button
                 class="ghost small danger"
+                disabled={gameRunning()}
                 onclick={() => (asking = asking === "all" ? null : "all")}
               >
                 <Icon name="trash" size={14} />Delete all
@@ -294,6 +307,7 @@
                     </button>
                     <button
                       class="ghost small danger"
+                      disabled={gameRunning()}
                       onclick={() => (asking = asking === e.file ? null : e.file)}
                       aria-expanded={asking === e.file}
                       aria-label={`Delete the ${noun(e)}: ${headline(e)}, ${when(e.time)}`}

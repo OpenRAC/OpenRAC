@@ -572,6 +572,17 @@ pub fn bundle_name(file: &str) -> String {
     format!("OpenRAC-{stem}.zip")
 }
 
+/// `folder/name`, or with " (2)", " (3)"... before the extension when a file of that name is
+/// there: a report saved before is never replaced.
+pub fn free_path(folder: &std::path::Path, name: &str) -> PathBuf {
+    let (stem, ext) = name.rsplit_once('.').map_or((name, String::new()), |(s, e)| (s, format!(".{e}")));
+    (1u32..)
+        .map(|n| if n == 1 { name.to_string() } else { format!("{stem} ({n}){ext}") })
+        .map(|n| folder.join(n))
+        .find(|p| !p.exists())
+        .unwrap_or_else(|| folder.join(name))
+}
+
 // A .zip of stored (uncompressed) files: the format every system opens, with no dependency.
 
 fn crc32(bytes: &[u8]) -> u32 {
@@ -676,6 +687,18 @@ pub fn write_zip(out: &Path, files: &[(String, Vec<u8>)]) -> Result<(), String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_saved_report_is_never_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = free_path(dir.path(), "OpenRAC-log.zip");
+        assert_eq!(first, dir.path().join("OpenRAC-log.zip"));
+        std::fs::write(&first, "a").unwrap();
+        let second = free_path(dir.path(), "OpenRAC-log.zip");
+        assert_eq!(second, dir.path().join("OpenRAC-log (2).zip"));
+        std::fs::write(&second, "b").unwrap();
+        assert_eq!(free_path(dir.path(), "OpenRAC-log.zip"), dir.path().join("OpenRAC-log (3).zip"));
+    }
 
     #[test]
     fn xdg_download_dir_reads_the_desktops_name() {

@@ -370,7 +370,7 @@ void pad_hints(const ImGuiViewport* viewport, const SDL_Rect& safe, float ease) 
 // The menu's tabs are its first five.
 constexpr int kMainJumps = 5;
 constexpr const char* kMainJumpLabels[kMainJumps] =
-    {"Graphics", "Enhanced", "Game", "Controls", "Files"};
+    {"Graphics", "Enhanced", "Game", "Controls", "Storage"};
 // The room a section's label has around it in the sections' row: at least this, and the drawer
 // widens for the menu's tabs where the screen allows.
 constexpr float kJumpPad = 14.0f;

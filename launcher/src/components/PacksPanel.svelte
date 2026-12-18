@@ -18,7 +18,7 @@
     type TexturePackView,
     type VersionView,
   } from "$lib/api";
-  import { app, guardShown, progressToast, toast } from "$lib/app.svelte";
+  import { app, guardShown, progressToast, removalBlocked, toast } from "$lib/app.svelte";
   import { dragSort } from "$lib/dragSort";
   import { grouped } from "$lib/format";
   import { keepRead, lastRead } from "$lib/lastRead";
@@ -121,6 +121,7 @@
   }
 
   async function remove(pack: PackView) {
+    if (removalBlocked()) return;
     const message = `Remove "${pack.name}"? The launcher's copy is deleted; the .zip or folder you added it from is kept.`;
 
     if (!(await ask(message, PACKS.remove))) return;
@@ -200,6 +201,7 @@
     });
 
   async function removeOwn() {
+    if (removalBlocked()) return;
     if (!pack || !(await ask(TEXTURES.removeAsk(textureCount(pack.packCount)), PACKS.remove)))
       return;
     await setTextures({ removeOwn: true });
@@ -263,6 +265,7 @@
   }
 
   async function removePcsx2() {
+    if (removalBlocked()) return;
     const p = pack?.pcsx2;
 
     if (!p || !(await ask(PCSX2.removeAsk(p.name, onAndroid), PACKS.remove))) return;
@@ -299,13 +302,17 @@
 
     {#if pack && packShown}
       <!-- The player's own texture pack: one per game, above the others, made on Make your own. -->
-      <div class="pack own" class:off={!pack.ownEnabled || !pack.enabled}>
+      <!-- An empty pack is off and cannot be turned on: there is nothing to use until a texture
+           is added. -->
+      <div class="pack own" class:off={!pack.ownEnabled || !pack.enabled || pack.packCount === 0}>
         <input
           type="checkbox"
           role="switch"
           class="switch"
           aria-label={`Use ${TEXTURES.name}`}
-          checked={pack.ownEnabled}
+          title={pack.packCount === 0 ? TEXTURES.emptyHint : undefined}
+          disabled={pack.packCount === 0}
+          checked={pack.ownEnabled && pack.packCount > 0}
           onchange={(e) => void setTextures({ ownEnabled: e.currentTarget.checked })}
         />
         <div class="grow">
@@ -344,6 +351,7 @@
         {#if pack.packCount}
           <button
             class="icon remove"
+            disabled={playing}
             aria-label={`Remove ${TEXTURES.name}`}
             title={PACKS.remove}
             onclick={() => void removeOwn()}><Icon name="trash" size={14} /></button
@@ -376,6 +384,7 @@
         </div>
         <button
           class="icon remove"
+          disabled={playing}
           aria-label={`Remove ${p.name}`}
           title={PACKS.remove}
           onclick={() => void removePcsx2()}><Icon name="trash" size={14} /></button
@@ -441,6 +450,7 @@
               {/if}
               <button
                 class="icon remove"
+                disabled={playing}
                 aria-label={`Remove ${p.name}`}
                 title={PACKS.remove}
                 onclick={() => {

@@ -61,8 +61,12 @@ pub struct VersionView {
 fn version_status(root: &std::path::Path, config: &Config, version: &Version) -> VersionStatus {
     let mut status = status::version_status(root, version);
     if status.disc.state != DiscState::Found {
-        let installed =
-            config.install_dir.as_deref().and_then(|dir| install::disc_image(dir, &version.game, &version.key));
+        // The set-up's own image, else the one the player set it up from or chose (Storage).
+        let installed = config
+            .install_dir
+            .as_deref()
+            .and_then(|dir| install::disc_image(dir, &version.game, &version.key))
+            .or_else(|| crate::disc_choice::remembered_image(config, version));
         if let Some(image) = installed {
             status.disc.state = DiscState::Found;
             status.disc.message = "setup from your disc".into();

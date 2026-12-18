@@ -20,7 +20,7 @@
     type PluginPreset,
     type PluginView,
   } from "$lib/api";
-  import { guardShown } from "$lib/app.svelte";
+  import { gameRunning, guardShown } from "$lib/app.svelte";
   import { Saver, type SaveState } from "$lib/autosave";
   import { keybindConflicts, sharedBinds } from "$lib/keybinds";
   import { closeMod } from "$lib/modNav.svelte";
@@ -55,6 +55,7 @@
     builtIn = null,
     onback = closeMod,
     backTo = T.MOD_PAGE.crumbRoot,
+    plainHead = null,
   }: {
     mod: PluginView;
     source?: ModSources["mods"][string] | null;
@@ -81,6 +82,9 @@
     /** Where Back goes, and its crumb: the Mods list, or Settings for Keyboard and mouse. */
     onback?: () => void;
     backTo?: string;
+    /** A page that is not a mod's (Settings' Keyboard and mouse): only this line under the name,
+     *  no version, switch or About. */
+    plainHead?: string | null;
   } = $props();
 
   const bakeProgress = $derived(
@@ -253,173 +257,181 @@
     </ol>
   </nav>
 
-  <section class="panel head" class:off={!mod.enabled && mod.kind !== "tool"}>
-    <div class="title">
+  {#if plainHead !== null}
+    <header class="plain-head">
       <h2 bind:this={heading} tabindex="-1">{mod.name}</h2>
-      <p class="meta">
-        <span>{mod.version}</span>
-        {#if mod.author}<span>{mod.author}</span>{/if}
-        {#if source}<span
-            >{T.fromSource(sourceLabel(source.url))}{#if source.pin}, {source.pinReason === "shared"
-                ? T.pinnedShared
-                : source.pinReason === "rollback"
-                  ? T.pinnedRollback
-                  : T.keptAt(source.version)}{/if}</span
-          >{/if}
-        <span class={`kind ${kind.tone}`} title={modHint(mod.kind)}
-          ><span class="dot"></span>{kind.text}</span
-        >
-      </p>
-      {#if mod.description}<p class="desc">{mod.description}</p>{/if}
-    </div>
-    <div class="actions">
-      {#if mod.tool}
-        <button class="primary" title={T.MOD_PAGE.openToolHint(mod.name)} onclick={ontool}
-          ><Icon name="external" size={16} />{T.MOD_PAGE.openTool}</button
-        >
-      {/if}
-      {#if update && !source?.pin}
-        <button disabled={updating} onclick={onupdate}
-          >{#if updating}<span class="spinner"></span>{:else}<Icon
-              name="refresh"
-              size={16}
-            />{/if}{T.MOD_PAGE.update(update.available)}</button
-        >
-      {/if}
-      {#if mod.kind === "tool"}
-        <!-- A tool can't be off: its switch shows on, greyed, and says why. -->
-        <label class="power on" title={T.VIEW.toolAlwaysOn}>
-          <span>{T.VIEW.toolAlwaysOnShort}</span>
-          <input
-            type="checkbox"
-            role="switch"
-            class="switch"
-            aria-label={`${mod.name}: ${T.VIEW.toolAlwaysOn}`}
-            checked
-            disabled
-          />
-        </label>
-      {:else if alwaysOn}
-        <label class="power on" title={T.KEYBOARD_MOUSE.alwaysOn}>
-          <span>{T.VIEW.toolAlwaysOnShort}</span>
-          <input
-            type="checkbox"
-            role="switch"
-            class="switch"
-            aria-label={`${mod.name}: ${T.KEYBOARD_MOUSE.alwaysOn}`}
-            checked
-            disabled
-          />
-        </label>
-      {:else}
-        <label class="power" class:on={mod.enabled}>
-          <span>{mod.enabled ? T.MOD_PAGE.on : T.MOD_PAGE.off}</span>
-          <input
-            type="checkbox"
-            role="switch"
-            class="switch"
-            aria-label={T.useAria(mod.name)}
-            checked={mod.enabled}
-            disabled={!mod.enabled && mod.blocked !== ""}
-            onchange={(e) => {
-              onenable(e.currentTarget.checked);
-            }}
-          />
-        </label>
-      {/if}
-      {#if menu.length}<Menu label={T.MOD_PAGE.more(mod.name)} items={menu} />{/if}
-    </div>
-
-    {#if purist && mod.enabled && !mod.tool && !alwaysOn}
-      <p class="notice"><Icon name="info" size={16} /><span>{T.WITH_MODS.offNotice}</span></p>
-    {/if}
-    {#if cannotLoad}
-      <div class="notice err">
-        <Icon name="warn" size={16} /><Reason text={mod.reason} tone="err" />
+      <p class="desc">{plainHead}</p>
+    </header>
+  {:else}
+    <section class="panel head" class:off={!mod.enabled && mod.kind !== "tool"}>
+      <div class="title">
+        <h2 bind:this={heading} tabindex="-1">{mod.name}</h2>
+        <p class="meta">
+          <span>{mod.version}</span>
+          {#if mod.author}<span>{mod.author}</span>{/if}
+          {#if source}<span
+              >{T.fromSource(sourceLabel(source.url))}{#if source.pin}, {source.pinReason ===
+                "shared"
+                  ? T.pinnedShared
+                  : source.pinReason === "rollback"
+                    ? T.pinnedRollback
+                    : T.keptAt(source.version)}{/if}</span
+            >{/if}
+          <span class={`kind ${kind.tone}`} title={modHint(mod.kind)}
+            ><span class="dot"></span>{kind.text}</span
+          >
+        </p>
+        {#if mod.description}<p class="desc">{mod.description}</p>{/if}
       </div>
-    {:else if !mod.enabled && mod.blocked}
-      <div class="notice">
-        <Icon name="info" size={16} /><Reason text={T.cannotSwitchOn(mod.blocked)} />
+      <div class="actions">
+        {#if mod.tool}
+          <button class="primary" title={T.MOD_PAGE.openToolHint(mod.name)} onclick={ontool}
+            ><Icon name="external" size={16} />{T.MOD_PAGE.openTool}</button
+          >
+        {/if}
+        {#if update && !source?.pin}
+          <button disabled={updating} onclick={onupdate}
+            >{#if updating}<span class="spinner"></span>{:else}<Icon
+                name="refresh"
+                size={16}
+              />{/if}{T.MOD_PAGE.update(update.available)}</button
+          >
+        {/if}
+        {#if mod.kind === "tool"}
+          <!-- A tool can't be off: its switch shows on, greyed, and says why. -->
+          <label class="power on" title={T.VIEW.toolAlwaysOn}>
+            <span>{T.VIEW.toolAlwaysOnShort}</span>
+            <input
+              type="checkbox"
+              role="switch"
+              class="switch"
+              aria-label={`${mod.name}: ${T.VIEW.toolAlwaysOn}`}
+              checked
+              disabled
+            />
+          </label>
+        {:else if alwaysOn}
+          <label class="power on" title={T.KEYBOARD_MOUSE.alwaysOn}>
+            <span>{T.VIEW.toolAlwaysOnShort}</span>
+            <input
+              type="checkbox"
+              role="switch"
+              class="switch"
+              aria-label={`${mod.name}: ${T.KEYBOARD_MOUSE.alwaysOn}`}
+              checked
+              disabled
+            />
+          </label>
+        {:else}
+          <label class="power" class:on={mod.enabled}>
+            <span>{mod.enabled ? T.MOD_PAGE.on : T.MOD_PAGE.off}</span>
+            <input
+              type="checkbox"
+              role="switch"
+              class="switch"
+              aria-label={T.useAria(mod.name)}
+              checked={mod.enabled}
+              disabled={!mod.enabled && mod.blocked !== ""}
+              onchange={(e) => {
+                onenable(e.currentTarget.checked);
+              }}
+            />
+          </label>
+        {/if}
+        {#if menu.length}<Menu label={T.MOD_PAGE.more(mod.name)} items={menu} />{/if}
       </div>
-    {:else if !mod.enabled && mod.settings.length}
-      <p class="notice dim"><Icon name="info" size={16} /><span>{T.MOD_PAGE.offNote}</span></p>
-    {/if}
-    {#if builtIn}
-      <p class="notice"><Icon name="info" size={16} /><span>{T.ENHANCED.vulkan}</span></p>
-    {/if}
-    {#if shared && mod.enabled}
-      <p class="notice"><Icon name="info" size={16} /><span>{shared}</span></p>
-    {/if}
 
-    <details class="more about">
-      <summary>{T.MOD_PAGE.about}</summary>
-      <div class="about-body">
-        {#if builtIn}<p class="long">{T.ENHANCED.about}</p>
-        {:else if alwaysOn}<p class="long">{T.KEYBOARD_MOUSE.about}</p>
-        {:else if mod.description}<p class="long">{mod.description}</p>{/if}
-        <dl>
-          <dt>{T.MOD_PAGE.aboutKind}</dt>
-          <dd>{kind.text}. {modHint(mod.kind)}</dd>
-          {#if source}
-            <dt>{T.PANEL.source}</dt>
-            <dd>
-              <span class="mono">{source.url}</span>{#if source.path}&nbsp;(<span class="mono"
-                  >{source.path}/</span
-                >){/if}{#if source.tag}, {source.tag}{/if}
-            </dd>
-          {/if}
-          {#if mod.license}<dt>{T.PANEL.license}</dt>
-            <dd>{mod.license}</dd>{/if}
-          {#if !builtIn && !alwaysOn}
-            <dt>{T.PANEL.folder}</dt>
-            <dd class="folder">
-              <span class="mono">{mod.path}</span>
-            </dd>
-          {/if}
-          {#if developer}
-            <dt>{T.PANEL.id}</dt>
-            <dd><code>{mod.id}</code></dd>
-            {#if mod.hooks.length}<dt>{T.PANEL.hooks}</dt>
-              <dd class="mono">{mod.hooks.join(", ")}</dd>{/if}
-          {/if}
-        </dl>
-      </div>
-    </details>
+      {#if purist && mod.enabled && !mod.tool && !alwaysOn}
+        <p class="notice"><Icon name="info" size={16} /><span>{T.WITH_MODS.offNotice}</span></p>
+      {/if}
+      {#if cannotLoad}
+        <div class="notice err">
+          <Icon name="warn" size={16} /><Reason text={mod.reason} tone="err" />
+        </div>
+      {:else if !mod.enabled && mod.blocked}
+        <div class="notice">
+          <Icon name="info" size={16} /><Reason text={T.cannotSwitchOn(mod.blocked)} />
+        </div>
+      {:else if !mod.enabled && mod.settings.length}
+        <p class="notice dim"><Icon name="info" size={16} /><span>{T.MOD_PAGE.offNote}</span></p>
+      {/if}
+      {#if builtIn}
+        <p class="notice"><Icon name="info" size={16} /><span>{T.ENHANCED.vulkan}</span></p>
+      {/if}
+      {#if shared && mod.enabled}
+        <p class="notice"><Icon name="info" size={16} /><span>{shared}</span></p>
+      {/if}
 
-    {#if listed && !builtIn && !alwaysOn}
       <details class="more about">
-        <summary>{T.SAFETY.title}</summary>
+        <summary>{T.MOD_PAGE.about}</summary>
         <div class="about-body">
+          {#if builtIn}<p class="long">{T.ENHANCED.about}</p>
+          {:else if alwaysOn}<p class="long">{T.KEYBOARD_MOUSE.about}</p>
+          {:else if mod.description}<p class="long">{mod.description}</p>{/if}
           <dl>
-            {#if trustLabel}
-              <dt>{T.SAFETY.label}</dt>
-              <dd class="label"><TrustLabel trust={trustLabel} /> {T.TRUST_HINT[trustLabel]}</dd>
-            {/if}
-            {#if built}
-              <dt>{T.SAFETY.built}</dt>
-              <dd>{built === "ci" ? T.SAFETY.builtCi : T.SAFETY.builtHand}</dd>
-            {/if}
-            {#if listedVersion?.scan}
-              <dt>{T.SAFETY.reach}</dt>
+            <dt>{T.MOD_PAGE.aboutKind}</dt>
+            <dd>{kind.text}. {modHint(mod.kind)}</dd>
+            {#if source}
+              <dt>{T.PANEL.source}</dt>
               <dd>
-                {listedVersion.scan.labels.length > 0
-                  ? listedVersion.scan.labels.join(", ")
-                  : T.SAFETY.reachNone}
+                <span class="mono">{source.url}</span>{#if source.path}&nbsp;(<span class="mono"
+                    >{source.path}/</span
+                  >){/if}{#if source.tag}, {source.tag}{/if}
               </dd>
             {/if}
-            <dt class="mid">{T.SAFETY.problem}</dt>
-            <dd class="mid">
-              <button
-                class="small"
-                onclick={() => void guardShown(api.openUrl(T.reportUrl(mod.id)))}
-                ><Icon name="external" size={14} />{T.SAFETY.report}</button
-              >
-            </dd>
+            {#if mod.license}<dt>{T.PANEL.license}</dt>
+              <dd>{mod.license}</dd>{/if}
+            {#if !builtIn && !alwaysOn}
+              <dt>{T.PANEL.folder}</dt>
+              <dd class="folder">
+                <span class="mono">{mod.path}</span>
+              </dd>
+            {/if}
+            {#if developer}
+              <dt>{T.PANEL.id}</dt>
+              <dd><code>{mod.id}</code></dd>
+              {#if mod.hooks.length}<dt>{T.PANEL.hooks}</dt>
+                <dd class="mono">{mod.hooks.join(", ")}</dd>{/if}
+            {/if}
           </dl>
         </div>
       </details>
-    {/if}
-  </section>
+
+      {#if listed && !builtIn && !alwaysOn}
+        <details class="more about">
+          <summary>{T.SAFETY.title}</summary>
+          <div class="about-body">
+            <dl>
+              {#if trustLabel}
+                <dt>{T.SAFETY.label}</dt>
+                <dd class="label"><TrustLabel trust={trustLabel} /> {T.TRUST_HINT[trustLabel]}</dd>
+              {/if}
+              {#if built}
+                <dt>{T.SAFETY.built}</dt>
+                <dd>{built === "ci" ? T.SAFETY.builtCi : T.SAFETY.builtHand}</dd>
+              {/if}
+              {#if listedVersion?.scan}
+                <dt>{T.SAFETY.reach}</dt>
+                <dd>
+                  {listedVersion.scan.labels.length > 0
+                    ? listedVersion.scan.labels.join(", ")
+                    : T.SAFETY.reachNone}
+                </dd>
+              {/if}
+              <dt class="mid">{T.SAFETY.problem}</dt>
+              <dd class="mid">
+                <button
+                  class="small"
+                  onclick={() => void guardShown(api.openUrl(T.reportUrl(mod.id)))}
+                  ><Icon name="external" size={14} />{T.SAFETY.report}</button
+                >
+              </dd>
+            </dl>
+          </div>
+        </details>
+      {/if}
+    </section>
+  {/if}
 
   {#if builtIn}
     {@const bake = builtIn.bake}
@@ -474,8 +486,11 @@
           {/if}
           {#if bake.ready + bake.partial + bake.failed > 0}
             <!-- Under the main one, plainer: it takes away what took a while to make. -->
-            <button class="ghost small danger" onclick={builtIn.ondelete}
-              ><Icon name="trash" size={14} />{T.ENHANCED.remove}</button
+            <button
+              class="ghost small danger"
+              disabled={gameRunning()}
+              title={gameRunning() ? "Close the game first" : undefined}
+              onclick={builtIn.ondelete}><Icon name="trash" size={14} />{T.ENHANCED.remove}</button
             >
           {/if}
         </div>
@@ -923,12 +938,29 @@
   }
 
   /* Presets on the left, the saving line and Reset to defaults on the right. */
+  .plain-head h2 {
+    margin: 0;
+  }
+
+  .plain-head .desc {
+    margin: 6px 0 0;
+    max-width: 72ch;
+    color: var(--soft);
+  }
+
+  /* One line, whatever the saving line says: a line that wrapped moved the whole page under it. */
   .toolbar {
     display: flex;
     flex-direction: row;
-    flex-wrap: wrap;
     align-items: center;
     gap: 12px 16px;
+    min-height: 40px;
+  }
+
+  @media (max-width: 720px) {
+    .toolbar {
+      flex-wrap: wrap;
+    }
   }
 
   .presets {
@@ -962,6 +994,10 @@
     font-size: 0.8125rem;
     color: var(--dim);
     margin-left: auto;
+    /* As wide as its longest words, so the button beside it stays put. */
+    justify-content: flex-end;
+    min-width: 9.5em;
+    white-space: nowrap;
   }
 
   .status :global(svg) {

@@ -107,12 +107,35 @@ function onBar(e: MouseEvent): boolean {
   );
 }
 
-/** How far (CSS pixels) a press on a Christmas light must move before it drags the window. */
-const LIGHT_DRAG = 4;
+/** How far (CSS pixels) a press must move before it drags the window, where a press alone does
+ *  something else (a Christmas light rings, a tab opens). */
+const PRESS_DRAG = 4;
 
-/** A press on a Christmas light (snow.ts): a click only rings it, and a double click does not
- *  maximize. Only a press that moves drags the window, so the drag never swallows the sound. */
-function dragFromLight(down: PointerEvent): void {
+/** Whether a press on the bar's own buttons (the tabs, the logo and its version) may drag the
+ *  window: those marked `data-drag` in Header.svelte. */
+function onDragButton(e: MouseEvent): boolean {
+  return customBar() && e.target instanceof Element && !!e.target.closest("[data-drag]");
+}
+
+/** A click that ended a drag is not a press of the button it started on. */
+function swallowClick(): void {
+  const swallow = (e: MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    stop();
+  };
+  const stop = () => {
+    window.removeEventListener("click", swallow, true);
+    window.removeEventListener("pointerdown", stop, true);
+  };
+
+  window.addEventListener("click", swallow, true);
+  window.addEventListener("pointerdown", stop, true);
+}
+
+/** A press that only drags the window once it moves: a click keeps its own job (a light rings,
+ *  a tab opens) and a double click does not maximize. */
+function dragOnMove(down: PointerEvent): void {
   const move = (e: PointerEvent) => {
     if (!(e.buttons & 1)) {
       stop();
@@ -120,8 +143,9 @@ function dragFromLight(down: PointerEvent): void {
       return;
     }
 
-    if (Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < LIGHT_DRAG) return;
+    if (Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < PRESS_DRAG) return;
     stop();
+    swallowClick();
     void api.windowControl("drag");
   };
   const stop = () => {
@@ -134,13 +158,21 @@ function dragFromLight(down: PointerEvent): void {
 }
 
 /** A press on the bar: drags the window, or a double click does what the system does (maximize,
- *  or on macOS what Desktop & Dock says). */
+ *  or on macOS what Desktop & Dock says). A press on a tab or the logo drags once it moves. */
 export function barPointerDown(e: PointerEvent): void {
-  if (e.button !== 0 || !onBar(e)) return;
+  if (e.button !== 0) return;
+
+  if (onDragButton(e)) {
+    dragOnMove(e);
+
+    return;
+  }
+
+  if (!onBar(e)) return;
   e.preventDefault();
 
   if (onLight(e)) {
-    if (e.detail === 1) dragFromLight(e);
+    if (e.detail === 1) dragOnMove(e);
 
     return;
   }

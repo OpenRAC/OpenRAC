@@ -14,11 +14,10 @@ use crate::actions::Platform;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub enum TitleBar {
-    /// The launcher's bar where it looks like the system's (macOS, Windows, GNOME), else the
-    /// system's.
+    /// The launcher's bar ("Seamless"): the header with the window buttons in it. Settings from
+    /// before kept "auto", which is this one now.
     #[default]
-    Auto,
-    /// Always the launcher's bar.
+    #[serde(alias = "auto")]
     Custom,
     /// Always the system's bar.
     System,
@@ -74,30 +73,13 @@ pub struct TitleBarView {
     pub restart: bool,
 }
 
-/// Whether the window gets the launcher's bar. `desktop` is `XDG_CURRENT_DESKTOP` on Linux.
-///
-/// Auto picks it where the drawn buttons match the system's: macOS, Windows, and Linux desktops
-/// built on GNOME. Other Linux desktops (KDE, tiling window managers, a Steam Deck's game mode)
-/// draw their own frames, or none, and keep them.
-pub fn custom(choice: TitleBar, platform: Platform, desktop: &str) -> bool {
+/// Whether the window gets the launcher's bar: on every desktop, unless the player picked the
+/// system's.
+pub fn custom(choice: TitleBar, platform: Platform) -> bool {
     match choice {
         TitleBar::System => false,
         TitleBar::Custom => matches!(platform, Platform::Linux | Platform::Macos | Platform::Windows),
-        TitleBar::Auto => match platform {
-            Platform::Macos | Platform::Windows => true,
-            Platform::Linux => gnome_like(desktop),
-            Platform::Android | Platform::Ios => false,
-        },
     }
-}
-
-/// Whether a Linux desktop draws GNOME's window buttons: GNOME itself and the desktops that use
-/// its window manager and headerbars (Ubuntu's, Pop!_OS').
-fn gnome_like(desktop: &str) -> bool {
-    desktop.split(':').any(|name| {
-        let name = name.trim().to_ascii_lowercase();
-        name == "gnome" || name == "gnome-classic" || name == "ubuntu" || name == "pop"
-    })
 }
 
 /// The buttons of a GTK decoration layout (GtkSettings `gtk-decoration-layout`, GNOME's
@@ -152,23 +134,18 @@ mod tests {
     use WindowButton::{Close, Maximize, Minimize};
 
     #[test]
-    fn auto_picks_the_drawn_bar_where_it_matches_the_system() {
-        assert!(custom(TitleBar::Auto, Platform::Windows, ""));
-        assert!(custom(TitleBar::Auto, Platform::Macos, ""));
-        assert!(custom(TitleBar::Auto, Platform::Linux, "GNOME"));
-        assert!(custom(TitleBar::Auto, Platform::Linux, "ubuntu:GNOME"));
-        assert!(!custom(TitleBar::Auto, Platform::Linux, "KDE"));
-        assert!(!custom(TitleBar::Auto, Platform::Linux, "sway"));
-        assert!(!custom(TitleBar::Auto, Platform::Linux, "gamescope"));
-        assert!(!custom(TitleBar::Auto, Platform::Linux, ""));
-        assert!(!custom(TitleBar::Auto, Platform::Android, "GNOME"));
+    fn the_launchers_bar_is_on_every_desktop_unless_the_system_is_picked() {
+        assert!(custom(TitleBar::Custom, Platform::Windows));
+        assert!(custom(TitleBar::Custom, Platform::Macos));
+        assert!(custom(TitleBar::Custom, Platform::Linux));
+        assert!(!custom(TitleBar::System, Platform::Windows));
+        assert!(!custom(TitleBar::Custom, Platform::Android));
     }
 
     #[test]
-    fn the_choice_wins_over_auto() {
-        assert!(custom(TitleBar::Custom, Platform::Linux, "KDE"));
-        assert!(!custom(TitleBar::System, Platform::Windows, ""));
-        assert!(!custom(TitleBar::Custom, Platform::Android, ""));
+    fn a_kept_auto_is_the_launchers_bar() {
+        let bar: TitleBar = serde_json::from_str("\"auto\"").unwrap();
+        assert_eq!(bar, TitleBar::Custom);
     }
 
     #[test]

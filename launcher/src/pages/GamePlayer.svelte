@@ -26,7 +26,7 @@
   import SaveManagerBlock from "$components/SaveManagerBlock.svelte";
   import TexturesSwitch from "$components/TexturesSwitch.svelte";
   import { type ActionView, api, onAndroid } from "$lib/api";
-  import { app, clock, currentVersion, guard, openDevelop, run } from "$lib/app.svelte";
+  import { app, clock, currentVersion, gamePage, guard, openDevelop, run } from "$lib/app.svelte";
   import { choiceFor, programOf } from "$lib/discChoice";
   import { pct } from "$lib/format";
   import { gameMenu, pageAsks, startsPlay } from "$lib/gameMenu.svelte";
@@ -35,6 +35,7 @@
   import { gameArt, hideMissing } from "$lib/media";
   import { arrive, reduced } from "$lib/motion";
   import { isBuilt, playerAct, playerState, playerVersion, updateStep } from "$lib/player.svelte";
+  import { fitName } from "$lib/sideList.svelte";
   import { themeStyle } from "$lib/themes";
 
   // One game, whatever the region: the page plays the version your disc is (playerVersion),
@@ -74,8 +75,57 @@
     !!next && next.kind !== "play" && next.kind !== "playing" && next.kind !== "return",
   );
 
+  // The name never breaks inside a line (desktop): the list beside the page shows only its discs
+  // when the widest line of any game's name would not fit (sideList.svelte.ts).
+  const allLines = $derived(
+    (app.library?.games ?? []).flatMap((g) => {
+      const lines = titleLines(g.title);
+
+      return lines.game ? [lines.series, lines.game] : [lines.series];
+    }),
+  );
+  let hero = $state<HTMLElement | null>(null);
+  let measure = $state<HTMLElement | null>(null);
+  $effect(() => {
+    if (onAndroid || !hero || !measure) return;
+    const band = hero;
+    const lines = measure;
+    const fit = () => {
+      // The room a name has with Play's column beside it (compact.css), whether this game has
+      // that column or not: the list changes at one width for every game.
+      const style = getComputedStyle(band);
+      const inner =
+        band.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      const beside = style.gridTemplateColumns.trim().split(/\s+/).length > 1;
+      const go = parseFloat(style.getPropertyValue("--go-width")) || 0;
+      const avail = beside ? inner - go - parseFloat(style.columnGap || "0") : inner;
+      const needed = Math.max(
+        0,
+        ...[...lines.children].map((e) => e.getBoundingClientRect().width),
+      );
+
+      if (inner > 0) fitName(Math.ceil(needed), avail);
+    };
+    const resized = new ResizeObserver(fit);
+
+    resized.observe(band);
+    resized.observe(lines);
+    void document.fonts.ready.then(fit);
+
+    return () => {
+      resized.disconnect();
+    };
+  });
+
   /** The open tile under the band (GameTiles). */
   let tile = $state<Tile>("saves");
+
+  // Another page asked for a tile (openStorage).
+  $effect(() => {
+    if (!gamePage.tile) return;
+    tile = gamePage.tile;
+    gamePage.tile = null;
+  });
 
   /** The menu's way to the logs: the Logs tile, with its logs unfolded. */
   async function showLogs() {
@@ -168,7 +218,7 @@
 
         <!-- |global like the rest of the page: a local intro inside {#key} could leave the band at its
              starting opacity when the key changed (switching discs), so the band stayed invisible. -->
-        <section class="hero" aria-label={v.title} in:fly|global={arrive()}>
+        <section class="hero" aria-label={v.title} bind:this={hero} in:fly|global={arrive()}>
           {#if art}
             <div class="hero-backdrop" aria-hidden="true">
               <img
@@ -187,6 +237,9 @@
                  on the desktop it goes to a line of its own, whole, when both do not fit on one. -->
             <span class="part">{name.series}</span>
             {#if name.game}<span class="part">{name.game}</span>{/if}
+            {#if !onAndroid}<span class="measure" aria-hidden="true" bind:this={measure}
+                >{#each allLines as line, i (i)}<span>{line}</span>{/each}</span
+              >{/if}
             <small
               ><RegionChip {game} version={v} busy={!!next.job} /><RendererChip
                 game={game.id}
@@ -514,6 +567,24 @@
   .title .part:has(+ .part),
   .title .part + .part {
     white-space: nowrap;
+  }
+
+  /* Every game's name lines, unseen, in the name's own font: the widest says when the list beside
+     the page shows only its discs. */
+  .title .measure {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    visibility: hidden;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+
+  .title .measure > span {
+    width: max-content;
   }
 
   /* The year and region, then the renderer, on one line. */

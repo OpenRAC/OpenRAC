@@ -34,7 +34,7 @@
   import PluginsPanel from "$components/PluginsPanel.svelte";
   import TexturePacksBlock from "$components/TexturePacksBlock.svelte";
   import { type ActionView, api, type GameView, onAndroid, type VersionView } from "$lib/api";
-  import { app, guardShown, jobs, openFilesSettings, pickVersion, run } from "$lib/app.svelte";
+  import { app, guardShown, jobs, openStorage, pickVersion, run } from "$lib/app.svelte";
   import { changeSet } from "$lib/deepLink.svelte";
   import type { EntryState } from "$lib/labels";
   import { EDITOR_DOCS_URL, SITE_URL } from "$lib/links";
@@ -457,7 +457,8 @@
                 />
               {:else if current === "editor"}
                 <EditorFlow game={shown} version={v} onchanged={() => reload++} />
-                {#if v.game === "rac1"}
+                <!-- Play with Mods on prepares them itself: the report is a contributor's. -->
+                {#if v.game === "rac1" && developer}
                   <ModLoadSummary
                     version={v}
                     refreshKey={`${reload}:${jobsOf(v, ["editor-pack", "overrides-stack"])
@@ -511,7 +512,7 @@
                 ]}
               />
               <div class="row">
-                <button class="small" onclick={openFilesSettings}
+                <button class="small" onclick={openStorage}
                   ><Icon name="folder" size={14} />{EDITOR.folders}</button
                 >
                 <button class="small" onclick={() => void guardShown(api.openUrl(EDITOR_DOCS_URL))}

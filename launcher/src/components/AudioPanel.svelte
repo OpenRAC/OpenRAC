@@ -6,7 +6,7 @@
   // extractor/AUDIO_MODDING.md is the modder's guide.
   import Icon from "$components/Icon.svelte";
   import { type ActionView, api, inTauri, pickFolder, type VersionView } from "$lib/api";
-  import { app, guardShown, jobs, openFilesSettings, runChain, toast } from "$lib/app.svelte";
+  import { app, guardShown, jobs, openStorage, runChain, toast } from "$lib/app.svelte";
   import { importOutcome } from "$lib/audioImport";
   import { levelsOf } from "$lib/labels";
   import { AUDIO } from "$lib/modsText";
@@ -154,7 +154,7 @@
             {#each WHATS as w (w)}<option value={w}>{AUDIO.what[w]}</option>{/each}
           </select>
           {#if folder && busy !== "export"}
-            <button class="ghost" onclick={openFilesSettings}
+            <button class="ghost" onclick={openStorage}
               ><Icon name="folder" size={16} />{AUDIO.openFolder}</button
             >
           {/if}
@@ -233,7 +233,6 @@
           <div class="text">
             <h3>{AUDIO.recipeTitle}</h3>
             <p class="muted">{AUDIO.recipeLine}</p>
-            <p class="muted">{AUDIO.recipeHelp}</p>
           </div>
           <div class="controls">
             <label

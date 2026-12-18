@@ -6,7 +6,7 @@ import type { StoragePart } from "./StoragePart";
  */
 export type StorageView = { 
 /**
- * The game's own parts, largest first; empty ones left out.
+ * The game's own parts, the most needed first (`ORDER`); empty ones left out.
  */
 parts: Array<StoragePart>, total: number, 
 /**

@@ -439,45 +439,43 @@
     flex: none;
   }
 
-  /* A narrow window: the pictures only. */
-  @media (max-width: 1000px) {
-    .list {
-      padding: 16px 8px;
-    }
+  /* Discs only (SideFrame.svelte): the pictures, the names in their tooltips. */
+  :global(.frame.narrow) .list {
+    padding: 16px 8px;
+  }
 
-    .marker {
-      left: 8px;
-      right: 8px;
-    }
+  :global(.frame.narrow) .marker {
+    left: 8px;
+    right: 8px;
+  }
 
-    .group {
-      display: none;
-    }
+  :global(.frame.narrow) .group {
+    display: none;
+  }
 
-    .entry {
-      justify-content: center;
-      padding: 6px;
-    }
+  :global(.frame.narrow) .entry {
+    justify-content: center;
+    padding: 6px;
+  }
 
-    .text {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-    }
+  :global(.frame.narrow) .text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 
-    .thumb {
-      width: 52px;
-      height: 40px;
-    }
+  :global(.frame.narrow) .thumb {
+    width: 52px;
+    height: 40px;
+  }
 
-    .disc,
-    .entry.on .disc {
-      width: 48px;
-      height: 48px;
-      margin: -2px 0;
-    }
+  :global(.frame.narrow) .disc,
+  :global(.frame.narrow) .entry.on .disc {
+    width: 48px;
+    height: 48px;
+    margin: -2px 0;
   }
 
   :global(html[data-platform="android"]) .list {

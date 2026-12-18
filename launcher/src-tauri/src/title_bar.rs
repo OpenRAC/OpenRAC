@@ -25,11 +25,6 @@ static LAYOUT: OnceLock<ButtonLayout> = OnceLock::new();
 #[cfg(target_os = "macos")]
 const TRAFFIC_LIGHTS: (f64, f64) = (20.0, 26.0);
 
-/// The desktop Linux names in `XDG_CURRENT_DESKTOP`.
-fn desktop() -> String {
-    std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default()
-}
-
 /// Opens the main window from tauri.conf.json (where it is not created by itself), with the bar
 /// the settings ask for. macOS can only set its bar up here, so a change there needs a restart.
 pub fn open_main_window(app: &tauri::App, choice: TitleBar) -> tauri::Result<()> {
@@ -37,7 +32,7 @@ pub fn open_main_window(app: &tauri::App, choice: TitleBar) -> tauri::Result<()>
         return Ok(());
     };
     let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?;
-    let custom = title_bar::custom(choice, Platform::current(), &desktop());
+    let custom = title_bar::custom(choice, Platform::current());
     CUSTOM.store(custom, Ordering::Relaxed);
     #[cfg(target_os = "macos")]
     let builder = if custom {
@@ -153,7 +148,7 @@ fn windows_11() -> bool {
 
 fn view(choice: TitleBar) -> TitleBarView {
     let custom = CUSTOM.load(Ordering::Relaxed);
-    let wanted = title_bar::custom(choice, Platform::current(), &desktop());
+    let wanted = title_bar::custom(choice, Platform::current());
     TitleBarView {
         custom,
         platform: Platform::current(),
@@ -177,7 +172,7 @@ pub fn title_bar_apply(window: WebviewWindow, state: State<'_, AppState>) -> Tit
     // Android's window has no decorations to set (no set_decorations there).
     #[cfg(any(windows, target_os = "linux"))]
     {
-        let custom = title_bar::custom(choice, Platform::current(), &desktop());
+        let custom = title_bar::custom(choice, Platform::current());
         if window.set_decorations(!custom).is_ok() {
             CUSTOM.store(custom, Ordering::Relaxed);
         }

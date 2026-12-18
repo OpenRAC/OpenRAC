@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The menu's Files tab: a row for each folder OpenRAC keeps the player's files in
-// (program/file_places.h), with how many files it holds. A press opens the folder in the system's
+// The menu's Storage tab: a row for each folder OpenRAC keeps the player's files in
+// (program/file_places.h), this game's first and then the ones every game shares, with the
+// launcher's colour for it and how many files it holds. A press opens the folder in the system's
 // file manager (the Files app on Android); when nothing can open it, its path is copied instead
 // and a notification says where it is. This is the only place in the game that opens a folder.
+// Nothing is removed here: the game is running, and the launcher removes nothing meanwhile either.
 
 #include <chrono>
 #include <filesystem>
 #include <format>
 #include <imgui.h>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -25,14 +28,47 @@ namespace openrac::frontend::debug_overlay {
 
 namespace {
 
-// One row of the Files tab: the place, its path as text and how many files it holds.
+// One row of the Storage tab: the place, its path as text and how many files it holds.
 struct FileRow {
     program::FilePlace place;  // The folder, its title and its help text.
     std::string path;          // UTF-8, whatever the player's name
     std::string count;         // "12 files", "Empty"
+    bool empty = false;        // It holds no file.
 };
 
-// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the Files tab's free functions
+// A place's colour, as the launcher's Storage tile has it (StorageBlock.svelte COLORS).
+struct PlaceColor {
+    std::string_view id;  // FilePlace::id
+    ImU32 color;          // the square before the row's name
+};
+
+constexpr PlaceColor kColors[] = {
+    {.id = "saves", .color = IM_COL32(0xd9, 0xa0, 0x5b, 0xff)},
+    {.id = "texture-packs", .color = IM_COL32(0xb9, 0x71, 0x6b, 0xff)},
+    {.id = "overrides", .color = IM_COL32(0xb9, 0x71, 0x6b, 0xff)},
+    {.id = "mods", .color = IM_COL32(0x9c, 0x82, 0xb5, 0xff)},
+    {.id = "mod-files", .color = IM_COL32(0x9c, 0x82, 0xb5, 0xff)},
+    {.id = "exports", .color = IM_COL32(0xa5, 0x9a, 0x7f, 0xff)},
+    {.id = "logs", .color = IM_COL32(0x7d, 0x74, 0x68, 0xff)},
+    {.id = "screenshots", .color = IM_COL32(0x6f, 0x9c, 0x97, 0xff)},
+    {.id = "settings", .color = IM_COL32(0x8e, 0x76, 0x55, 0xff)},
+    {.id = "controls", .color = IM_COL32(0xc9, 0x8a, 0x4b, 0xff)},
+    {.id = "recordings", .color = IM_COL32(0x7d, 0x94, 0x66, 0xff)},
+};
+
+// Returns the colour of the place `id`; a place with none gets the launcher's grey.
+ImU32 color_of(std::string_view id) {
+    // The first entry with this id.
+    for (const PlaceColor& c : kColors) {
+        if (c.id == id) {
+            return c.color;
+        }
+    }
+
+    return IM_COL32(0x5d, 0x58, 0x52, 0xff);
+}
+
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the Storage tab's free functions
 // carry no state pointer; only the window thread touches these (11.4)
 
 // The rows the tab shows, read again by refresh().
@@ -91,6 +127,14 @@ void refresh() {
     for (program::FilePlace& place : program::file_places()) {
         FileRow row{.place = {}, .path = utf8(place.folder), .count = count_of(place.folder)};
 
+        row.empty = row.count == "Empty";
+
+        // As the launcher: a contributor's folder shows with the developer tools only, and one
+        // the player rarely fills shows once it holds a file.
+        if ((place.contributor || (place.when_used && row.empty)) && !s.developer) {
+            continue;
+        }
+
         row.place = std::move(place);
         g_rows.push_back(std::move(row));
     }
@@ -128,8 +172,32 @@ void file_places_panel() {
     const int entry = static_cast<int>(menu::Id::FilePlaces);
     const char* section = menu::entry(menu::Id::FilePlaces).section;
 
+    bool shared = false;  // The shared places' heading is drawn.
+
     // One row a place, its file count drawn at the right, centred on the row's middle.
     for (const FileRow& row : g_rows) {
+        // The first shared place starts their group, as in the launcher's Storage tile.
+        if (row.place.shared && !shared) {
+            shared = true;
+            menu_heading("Shared by all games");
+        }
+
+        // The launcher's square before the name: filled, or a ring for a folder with no file.
+        const RowExtra extra{
+            .icon = [&row](ImDrawList* list, ImVec2 a, float size) {
+                const float side = size * 0.5f;
+                const ImVec2 from(a.x + (size - side) * 0.5f, a.y + (size - side) * 0.5f);
+                const ImVec2 to(from.x + side, from.y + side);
+                const ImU32 color = color_of(row.place.id);
+
+                // An empty folder: the colour as a ring, as in the launcher.
+                if (row.empty) {
+                    list->AddRect(from, to, color, side * 0.25f, 0, side * 0.17f);
+                } else {
+                    list->AddRectFilled(from, to, color, side * 0.25f);
+                }
+            },
+        };
         const bool pressed = menu_row(
             row.place.title.c_str(),
             ui().text,
@@ -140,7 +208,8 @@ void file_places_panel() {
                 );
             },
             0.0f,
-            row.place.id.c_str()
+            row.place.id.c_str(),
+            &extra
         );
         note_hover_row(entry, section, row.place.title, row.place.help + "\n\n" + row.path);
 

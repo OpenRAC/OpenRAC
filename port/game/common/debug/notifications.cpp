@@ -566,7 +566,7 @@ bool press_notification(ImVec2 at) {
             continue;
         }
 
-        // A press only puts a timed card away: a saved file is found in the menu's Files tab.
+        // A press only puts a timed card away: a saved file is found in the menu's Storage tab.
         if (card.n.seconds > 0.0) {
             card.going = true;
         }

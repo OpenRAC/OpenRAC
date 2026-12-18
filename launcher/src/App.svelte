@@ -62,7 +62,7 @@
     const later = setTimeout(() => {
       void modsPage();
       void tasksPage();
-      if (app.config?.developer) void developPage();
+      void developPage();
     }, 2000);
 
     return () => {

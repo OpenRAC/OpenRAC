@@ -1,6 +1,6 @@
 <script lang="ts">
   // A key-binding setting's control (a "keybind" setting, docs/settings.md in the SDK), in its row
-  // of ModSetting.svelte, which says what a waiting cap wants and what else has its key: one key cap
+  // of ModSetting.svelte, which says what else has its key: one key cap
   // per bind it may have (one or two), each a button. Pressed, a cap waits for the next key, mouse
   // button or turn of the wheel and takes it; any key counts, Escape and Tab too, so cancelling is a
   // click elsewhere (or Cancel). The cross clears a bind. A bind the setting already has in its other
@@ -26,20 +26,19 @@
   let {
     setting: s,
     clashing = [],
-    capturing = $bindable(null),
     onnote = () => undefined,
     onchange,
   }: {
     setting: PluginSetting;
     /** Its binds that one of those has too. */
     clashing?: string[];
-    /** The cap waiting for an input, or null: the row then says to press one. */
-    capturing?: number | null;
     /** What the last change did besides binding (a swap), for the row's line; null to clear it. */
     onnote?: (note: string | null) => void;
     onchange: (value: string) => void;
   } = $props();
 
+  /** The cap waiting for an input, or null. */
+  let capturing = $state<number | null>(null);
   const binds = $derived(parseBinds(s.value));
   const slots = $derived(Array.from({ length: mostBinds(s) }, (_, i) => i));
 
@@ -158,11 +157,15 @@
       </span>
     {/if}
   {/each}
+  <!-- What a waiting cap wants, in a note over the page under the caps: it takes no room, so
+       nothing moves when a cap starts or stops waiting. -->
+  {#if capturing !== null}<p class="hint" role="status">{T.KEYBIND.pressHint}</p>{/if}
 </div>
 
 <style>
   /* Two columns of caps, the same on every row, so the bindings read as a table. */
   .caps {
+    position: relative;
     flex: none;
     display: grid;
     grid-template-columns: repeat(2, 156px);
@@ -210,18 +213,45 @@
     }
   }
 
-  /* An empty cap: a dashed edge all round. Buttons have no border (app.css), so it is set whole. */
+  /* An empty cap: a dashed edge all round, drawn inside it (an outline), so the cap is the same
+     size empty, waiting and bound. */
   .cap.empty {
     background: transparent;
     box-shadow: none;
-    border: 1px dashed var(--line-field);
+    outline: 1px dashed var(--line-field);
+    outline-offset: -1px;
+  }
+
+  .hint {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 5;
+    margin: 0;
+    padding: 8px 12px;
+    width: max-content;
+    max-width: 320px;
+    border-radius: var(--radius-sm);
+    background: var(--ink-deep);
+    box-shadow: var(--shadow-sm);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+    color: var(--amber);
+    pointer-events: none;
+    animation: hint-in var(--fast) var(--ease) both;
+  }
+
+  @keyframes hint-in {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
   }
 
   .cap.waiting {
     font-family: var(--font-sans);
     font-weight: 500;
-    color: var(--bar-ink);
-    background: var(--amber);
+    color: var(--amber);
     box-shadow: none;
     background: var(--on-fill);
     animation: pulse 1.2s ease-in-out infinite;
@@ -230,6 +260,10 @@
   .cap.clash {
     background: var(--on-fill);
     color: var(--amber);
+  }
+
+  .cap.clash + .clear {
+    background: var(--on-fill);
   }
 
   .add {
@@ -251,8 +285,23 @@
     cursor: pointer;
   }
 
+  /* The focus rings the whole cap, its cross included: a ring round the key's half alone was cut
+     by the cross beside it. */
   .cap:focus-visible,
   .clear:focus-visible {
+    outline: none;
+  }
+
+  .cap.empty:focus-visible {
+    outline: 2px solid var(--amber);
+    outline-offset: 2px;
+  }
+
+  .cap-wrap {
+    border-radius: var(--radius-sm);
+  }
+
+  .cap-wrap:has(:focus-visible):not(:has(.empty)) {
     outline: 2px solid var(--amber);
     outline-offset: 2px;
   }

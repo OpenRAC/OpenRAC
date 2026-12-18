@@ -340,7 +340,7 @@ void draw_controls_panel(menu::Id id);
 bool keyboard_mouse_shown();
 void keyboard_mouse_panel();
 
-// The Files tab's rows (debug/menu_files.cpp): each folder OpenRAC writes to, opened when pressed.
+// The Storage tab's rows (debug/menu_files.cpp): each folder OpenRAC writes to, opened when pressed.
 void file_places_panel();
 // The built-in's gyro settings, a heading and a card of their own (the Gamepad sub tab).
 void keyboard_mouse_gyro();

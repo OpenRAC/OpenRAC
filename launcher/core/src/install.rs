@@ -103,11 +103,12 @@ pub const SECTOR_MAP: &str = "sectors.tsv";
 pub fn state(install: &Path, game: &str) -> InstallState {
     let dir = data_dir(install, game);
     let iso_data = dir.join("iso_data").join(game);
-    // A set-up whose image is gone is none: on Android the image is a link to the copy in the
-    // Disc images folder, which the player can delete in the Files app. One made before the
-    // extractor wrote the disc's files (no SECTOR_MAP) is still one: Play waits for its files,
-    // which the step "disc-files" (actions.json) writes from the image it kept.
-    let extracted = build_info(&iso_data).filter(|_| iso_data.join("disc.iso").is_file());
+    // The game reads the disc's files by their map (SECTOR_MAP), so a set-up with them stays one
+    // when its image is gone (on Android a link to the Disc images folder, which the player can
+    // empty). One made before the extractor wrote the files needs its image: the step
+    // "disc-files" (actions.json) writes them from it.
+    let extracted =
+        build_info(&iso_data).filter(|_| iso_data.join("disc.iso").is_file() || iso_data.join(SECTOR_MAP).is_file());
     let filled = |sub: &str| std::fs::read_dir(dir.join(sub).join(game)).is_ok_and(|mut d| d.next().is_some());
     let place = crate::places::of(install, game);
     InstallState { decompiled: filled("decompiler_out"), compiled: filled("out"), extracted, dir, place }
@@ -408,6 +409,17 @@ mod tests {
         extracted(dir.path(), "rac1", "SCES_509.16");
         std::fs::remove_file(data_dir(dir.path(), "rac1").join("iso_data/rac1/disc.iso")).unwrap();
         assert_eq!(state(dir.path(), "rac1").extracted, None);
+    }
+
+    #[test]
+    fn a_set_up_with_the_disc_files_needs_no_image() {
+        let dir = tempfile::tempdir().unwrap();
+        extracted(dir.path(), "rac1", "SCES_509.16");
+        let iso_data = data_dir(dir.path(), "rac1").join("iso_data/rac1");
+        std::fs::write(iso_data.join(SECTOR_MAP), "").unwrap();
+        std::fs::remove_file(iso_data.join("disc.iso")).unwrap();
+        assert!(state(dir.path(), "rac1").extracted.is_some());
+        assert_eq!(disc_image(dir.path(), "rac1", "rac1/pal"), None);
     }
 
     #[test]

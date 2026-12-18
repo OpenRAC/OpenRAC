@@ -1,4 +1,4 @@
-// The browser preview's Settings > Files places (core/src/files.rs) and keyboard shortcuts
+// The browser preview's Storage places (core/src/files.rs) and keyboard shortcuts
 // (core/src/key_shortcuts.rs), kept in memory. Values are taken as given; the real checks are the
 // core's.
 

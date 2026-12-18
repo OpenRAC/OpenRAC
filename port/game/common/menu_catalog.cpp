@@ -282,7 +282,7 @@ constexpr Entry kEntries[] = {
      "Records while you play, for the length below. Use it to catch stutters or a slow place or "
      "moment. It starts a moment after the menu closes; opening the menu ends it, and its "
      "report is copied and saved. A key starts and stops one too (Controls, Hotkeys). "
-     "Recordings are in the Files tab."},
+     "Recordings are in the Storage tab."},
     {Id::RecordLength, Tab::Developer, "Record diagnostics", kChoice, kA, "Recording length",
      "How long a gameplay recording runs, or until it is stopped."},
     {Id::RecordSweep, Tab::Developer, "Record diagnostics", kAction, kA, "Graphics sweep",
@@ -292,8 +292,8 @@ constexpr Entry kEntries[] = {
     {Id::SlowCpu, Tab::Developer, "Performance", kChoice, kA, "Simulate slow CPU",
      "Makes each frame's work take longer, as on a weaker device's processor, to test how the "
      "game copes."},
-    // ---- Files ----
-    {Id::FilePlaces, Tab::Files, "Your files", kPanel, kA, "Your files",
+    // ---- Storage ----
+    {Id::FilePlaces, Tab::Files, "This game's folders", kPanel, kA, "Folders",
      "Where OpenRAC keeps what it saves. Pick a row to open its folder; when it cannot be "
      "opened, its path is copied."},
 
@@ -305,7 +305,7 @@ constexpr Entry kEntries[] = {
 
 // Each tab's name on the bar, in Tab's order.
 constexpr std::array<const char*, kTabs> kTabNames =
-    {"Graphics", "Enhanced", "Game", "Controls", "Developer", "Files", "Program"};
+    {"Graphics", "Enhanced", "Game", "Controls", "Developer", "Storage", "Program"};
 
 // The entries by Id, checked as the program is compiled: each Id once, in order.
 constexpr bool in_order() {

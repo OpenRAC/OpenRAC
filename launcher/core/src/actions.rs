@@ -512,34 +512,34 @@ impl Action {
             });
         }
         for need in &self.requires {
-            let missing =
-                match need {
-                    Requirement::Disc => (ctx.status.map(|s| s.disc.state) != Some(DiscState::Found))
-                        .then_some("your disc image (baserom/)"),
-                    Requirement::Inputs => (!ctx.status.is_some_and(|s| s.inputs_ready))
-                        .then_some("the inputs Place inputs puts in the game"),
-                    Requirement::Toolchains => (!ctx.toolchains).then_some("the compilers in toolchains/"),
-                    Requirement::Python => ctx.config.python.is_none().then_some("Python (Settings)"),
-                    Requirement::Editor => {
-                        match crate::editor_install::find() {
-                            None => out.push("needs OpenRAC Editor (Mods, Level editor: Download)".to_string()),
-                            Some(editor) => out.extend(editor.problem(ctx.root)),
-                        }
-                        None
+            let missing = match need {
+                Requirement::Disc => (ctx.status.map(|s| s.disc.state) != Some(DiscState::Found))
+                    .then_some("your disc image (choose it in Storage)"),
+                Requirement::Inputs => {
+                    (!ctx.status.is_some_and(|s| s.inputs_ready)).then_some("the inputs Place inputs puts in the game")
+                }
+                Requirement::Toolchains => (!ctx.toolchains).then_some("the compilers in toolchains/"),
+                Requirement::Python => ctx.config.python.is_none().then_some("Python (Settings)"),
+                Requirement::Editor => {
+                    match crate::editor_install::find() {
+                        None => out.push("needs OpenRAC Editor (Mods, Level editor: Download)".to_string()),
+                        Some(editor) => out.extend(editor.problem(ctx.root)),
                     }
-                    Requirement::Docker => {
-                        (ctx.config.docker.is_none() && crate::detect::which("docker").is_none()).then_some("Docker")
+                    None
+                }
+                Requirement::Docker => {
+                    (ctx.config.docker.is_none() && crate::detect::which("docker").is_none()).then_some("Docker")
+                }
+                Requirement::Artifact => {
+                    if !self.artifact_path(ctx).is_ok_and(|p| p.exists()) {
+                        // As written in actions.json, with its placeholders filled ({level}).
+                        let named = self.artifact.as_deref().unwrap_or("its artifact");
+                        let what = fill(named, ctx, None).unwrap_or_else(|_| named.to_string());
+                        out.push(format!("needs {what}, which an earlier step makes"));
                     }
-                    Requirement::Artifact => {
-                        if !self.artifact_path(ctx).is_ok_and(|p| p.exists()) {
-                            // As written in actions.json, with its placeholders filled ({level}).
-                            let named = self.artifact.as_deref().unwrap_or("its artifact");
-                            let what = fill(named, ctx, None).unwrap_or_else(|_| named.to_string());
-                            out.push(format!("needs {what}, which an earlier step makes"));
-                        }
-                        None
-                    }
-                };
+                    None
+                }
+            };
             if let Some(what) = missing {
                 out.push(format!("needs {what}"));
             }
@@ -633,7 +633,7 @@ impl Action {
                 crate::theme::ui_colors(&ctx.config.theme, game, ctx.config.game_colors),
             ));
         }
-        // Settings, "Save folder": the game keeps its memory card in the player's own folder
+        // The save folder (Saves, Move): the game keeps its memory card in the player's own folder
         // (`--cards`, port/game/common/program/options.cpp), the one the save manager reads too.
         // Only for the port's own program (it takes --data); Android keeps its files in one place.
         if self.kind == Kind::Play && !matches!(ctx.platform, Platform::Android) && args.iter().any(|a| a == "--data") {

@@ -38,6 +38,7 @@ import type { DifferenceKind } from "./generated/DifferenceKind";
 import type { Differences } from "./generated/Differences";
 import type { DifferenceView } from "./generated/DifferenceView";
 import type { DiscChoice } from "./generated/DiscChoice";
+import type { DiscRow } from "./generated/DiscRow";
 import type { DiscState } from "./generated/DiscState";
 import type { EditorInstall } from "./generated/EditorInstall";
 import type { EditorState } from "./generated/EditorState";
@@ -212,7 +213,7 @@ export type { FixGroup };
 
 export type { Differences };
 
-export type { DiscChoice };
+export type { DiscChoice, DiscRow };
 
 export type { DiscState };
 
@@ -478,6 +479,10 @@ export const api = {
   moveGame: (game: string, place: string) => call<null>("move_game", { game, place }),
   /** How much space a game takes, by part, and what every game shares. */
   gameStorage: (game: string) => call<StorageView>("game_storage", { game }),
+  /** The discs of a game the launcher knows, with where each image is (Storage). */
+  gameDiscs: (game: string) => call<DiscRow[]>("game_discs", { game }),
+  /** Remembers `image` as the disc image of the version of `game` it is. */
+  setDiscImage: (game: string, image: string) => call<Config>("set_disc_image", { game, image }),
   /** Takes a game off a place that is gone (an SD card taken out). */
   forgetGamePlace: (game: string) => call<null>("forget_game_place", { game }),
   /** The games OpenRAC knows among the images in the games folder, and a developer's disc choices. */
@@ -522,7 +527,7 @@ export const api = {
   /** The other disc's saves onto this one's card, after a backup: all of them, or the chosen slots. */
   copySaves: (from: string, serial: string, choice: SaveImportChoice) =>
     call<ImportedSaves>("copy_saves", { from, serial, choice }),
-  /** Settings, Files: every folder of the player's files, with a game version's own when given. */
+  /** Every folder of the player's files, with a game version's own when given (Storage). */
   filePlaces: (game: string | null, version: string | null) =>
     call<FilePlace[]>("file_places", { game, version }),
   /** Opens one of those folders, by its id (made if it is not there yet). */

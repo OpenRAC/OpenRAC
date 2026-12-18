@@ -382,7 +382,7 @@
 
   .start-over :global(li > button) {
     flex: none;
-    min-width: 120px;
+    min-width: 124px;
     justify-content: center;
   }
 

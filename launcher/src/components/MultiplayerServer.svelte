@@ -14,6 +14,8 @@
     serverAddress,
   } from "$lib/multiplayerServer";
 
+  import Icon from "./Icon.svelte";
+
   let { host = $bindable(), port = $bindable() }: { host: string; port: number } = $props();
 
   const hostError = $derived(hostProblem(host));
@@ -34,9 +36,9 @@
 
     try {
       await api.multiplayerServerTest(host.trim(), port);
-      tested = { address: at, ok: true, text: `Reachable: ${at} answered.` };
+      tested = { address: at, ok: true, text: `Connected to ${at}.` };
     } catch (e) {
-      tested = { address: at, ok: false, text: `Unreachable: ${errorText(e)}` };
+      tested = { address: at, ok: false, text: `No answer: ${errorText(e)}` };
     }
 
     testing = false;
@@ -48,9 +50,24 @@
   }
 </script>
 
-<div class="field">
-  <label for="multiplayer-server-host">Multiplayer server</label>
-  <div class="row">
+<!-- A row as every setting: its name and one line on the left, the address on the right. The line
+     is the note, a problem with what was typed, or what the test found; it never adds a line. -->
+<div class="setting server">
+  <span class="text">
+    <strong id="multiplayer-server-label">Multiplayer server</strong>
+    <small
+      id="multiplayer-server-note"
+      class:ok={!problem && shown?.ok}
+      class:err={!!problem || shown?.ok === false}
+    >
+      {#if problem}{problem}
+      {:else if testing}Connecting…
+      {:else if shown}{shown.text}
+      {:else if official}The official OpenRAC server for online play.
+      {:else}Your own server. Everyone you play with uses the same one.{/if}
+    </small>
+  </span>
+  <div class="address" role="group" aria-labelledby="multiplayer-server-label">
     <input
       id="multiplayer-server-host"
       type="text"
@@ -65,90 +82,58 @@
       placeholder={OFFICIAL_HOST}
       bind:value={host}
     />
-    <span class="colon" aria-hidden="true">:</span>
     <input
       id="multiplayer-server-port"
-      type="number"
+      type="text"
       class="mono port"
-      min="1"
-      max="65535"
-      step="1"
       inputmode="numeric"
+      maxlength="5"
+      autocomplete="off"
       aria-label="Port"
       aria-invalid={!!portError}
       aria-describedby="multiplayer-server-note"
       placeholder={String(OFFICIAL_PORT)}
-      bind:value={port}
+      value={Number.isFinite(port) ? String(port) : ""}
+      oninput={(e) => {
+        const digits = e.currentTarget.value.replace(/\D/g, "");
+
+        e.currentTarget.value = digits;
+        port = digits ? Number(digits) : NaN;
+      }}
     />
-  </div>
-  <p id="multiplayer-server-note" class="dim note">
-    {problem ??
-      (official
-        ? "The official OpenRAC hub. Online play in every game logs in here and picks a game server from its list."
-        : "Your own hub: online play in every game logs in here and picks a game server from its list. Everyone you play with uses the same one.")}
-  </p>
-  <p class="dim note actions">
-    <button class="link" disabled={official} onclick={reset}>Reset to official</button>
-    ·
-    <button class="link" disabled={!!problem || testing} onclick={() => void test()}
-      >Test connection</button
+    <button disabled={!!problem || testing} onclick={() => void test()}>Test</button>
+    <button
+      class="icon"
+      disabled={official}
+      onclick={reset}
+      aria-label="Reset to the official server"
+      title="Reset to the official server"><Icon name="reset" size={16} /></button
     >
-    {#if testing}<span role="status">· Connecting…</span>{:else if shown}<span
-        role="status"
-        class:ok={shown.ok}
-        class:err={!shown.ok}>· {shown.text}</span
-      >{/if}
-  </p>
+  </div>
 </div>
 
 <style>
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 12px 0 2px;
-    border-top: 1px solid var(--line);
-  }
-
-  .field label {
-    font-size: 0.8125rem;
-    font-weight: 600;
-  }
-
-  .row {
+  .address {
     display: flex;
     align-items: center;
     gap: 6px;
-    max-width: 400px;
-  }
-
-  .host {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .port {
-    width: 6.5em;
     flex: none;
   }
 
-  .note {
-    font-size: 0.8125rem;
+  .host {
+    width: 220px;
   }
 
-  .link {
-    border: 0;
-    background: none;
-    box-shadow: none;
+  /* Five digits. */
+  .port {
+    width: 76px;
+    text-align: center;
+  }
+
+  .icon {
+    width: 40px;
     padding: 0;
-    min-height: 0;
-    color: var(--amber);
-    font-size: 0.8125rem;
-  }
-
-  .link:disabled {
-    opacity: 0.5;
-    cursor: default;
+    justify-content: center;
   }
 
   .ok {
@@ -157,5 +142,26 @@
 
   .err {
     color: var(--err);
+  }
+
+  /* A narrow window: the address under the name, as wide as the row. */
+  @media (max-width: 720px) {
+    .server {
+      flex-wrap: wrap;
+    }
+
+    .server > .text {
+      flex-basis: 100%;
+    }
+
+    .address {
+      flex: 1;
+    }
+
+    .host {
+      flex: 1;
+      width: auto;
+      min-width: 0;
+    }
   }
 </style>

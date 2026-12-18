@@ -186,7 +186,7 @@ impl Default for Config {
             game_renderers: BTreeMap::new(),
             game_gpu_drivers: BTreeMap::new(),
             safe_rendering: false,
-            title_bar: crate::title_bar::TitleBar::Auto,
+            title_bar: crate::title_bar::TitleBar::Custom,
             play_with_mods: false,
             crashes_seen: BTreeMap::new(),
             disc_choice: BTreeMap::new(),

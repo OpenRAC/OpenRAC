@@ -267,6 +267,9 @@ export const KEYBOARD_MOUSE = {
   tabsLabel: "Keyboard and mouse or gyro",
   tabKeys: "Keyboard and mouse",
   tabGyro: "Gyro",
+  /** The page's own head (Settings, Controls): what it is, with no word of mods. */
+  line: (game: string) =>
+    `OpenRAC's keyboard and mouse framework for ${game}. The game switches to it when you press a key or move the mouse.`,
   about:
     "Play with a keyboard and mouse like a PC game. The mouse turns the camera with raw input (no acceleration) and the picture follows it at your display's rate. The game starts on the gamepad and switches the moment you press a key or move the mouse, and back when you press the gamepad. Every key can be changed below.",
 } as const;
@@ -330,16 +333,18 @@ export const MOD_PAGE = {
 
 /** Saving as you go, at the top of a mod's settings (lib/autosave.ts). */
 export const SAVE = {
-  idle: "Changes save as you make them",
+  idle: "Saves as you go",
   waiting: "Saving…",
   saving: "Saving…",
-  saved: "Saved. Used from the game's next start",
+  saved: "Saved",
   failed: "Not saved",
   retry: "Try again",
 } as const;
 
 /** One setting's control (ModSetting.svelte). */
 export const SETTING = {
+  stepUp: (name: string) => `${name}: one step up`,
+  stepDown: (name: string) => `${name}: one step down`,
   reset: (name: string, value: string) => `Reset ${name} to ${value}`,
   resetShort: "Reset",
   more: (name: string) => `More about ${name}`,
@@ -355,8 +360,7 @@ export const SETTING = {
 /** A key-binding setting (KeyBindSetting.svelte) and a mod's presets of them. */
 export const KEYBIND = {
   press: "Press a key…",
-  pressHint: "A key, a mouse button or the wheel. Click elsewhere to cancel.",
-  cancel: "Cancel",
+  pressHint: "Press a key, a mouse button or turn the wheel. Click elsewhere to cancel.",
   none: "Not bound",
   add: "Add",
   swapped: "That one was its other bind: the two swapped.",
@@ -399,6 +403,7 @@ export const TEXTURES = {
   badge: "Texture pack",
   badgeHint: "Pictures that replace the game's own by their name, at any size.",
   make: "Make your own",
+  emptyHint: "Add a texture first.",
   import: "Import",
   importZip: "A texture pack (.zip)…",
   share: "Share my pack…",
@@ -416,12 +421,10 @@ export const TEXTURES = {
       ? `Added ${n} to your texture pack, ${replaced} of them in place of yours.`
       : `Added ${n} to your texture pack.`,
   makeTitle: "Make a texture pack",
-  makeLead: "Save the game's pictures, repaint or upscale them, and they become your texture pack.",
-  whereItIs:
-    "Your pack is in My mods, with the other packs, where you switch it on, share it or replace it.",
+  makeLead: "Save the game's pictures, change them, and they become your pack.",
+  whereItIs: "Your pack is in My mods. Its folders are in the game's Storage.",
   goToMine: "Show it in My mods",
-  foldersAre: "The saved textures and your pack are folders in Settings, Files.",
-  goToFiles: "Settings, Files",
+  goToFiles: "Storage",
 } as const;
 
 /** Mods, the switch beside Play on the game's page (GamePlayer.svelte): off,
@@ -493,7 +496,7 @@ export const EDITOR = {
     `Packed ${edits} changed object${edits === 1 ? "" : "s"} in ${levels} level${levels === 1 ? "" : "s"}. Turn on Mods under Play to try them.`,
   packedNone: "Nothing to pack: your levels are as on the disc.",
   docs: "Editor documentation",
-  folders: "Their folders: Settings, Files",
+  folders: "Folders",
 } as const;
 
 // ---- Sentences with a name or a number in them ----
@@ -635,10 +638,10 @@ export const crashModsLine = (ids: string[]) =>
 
 /** Models and textures (AssetsPanel.svelte). */
 export const ASSETS = {
-  lead: "Export a level's models and textures, edit them in Blender or an image editor, then import them back as a pack.",
+  lead: "Export models and textures, edit them, and import them back as a pack.",
   howItWorks: "How it works",
   exportTitle: "Export",
-  exportLine: "Writes a folder of glTF models and PNG textures, in Exports (Settings, Files).",
+  exportLine: "glTF models and PNG textures, in Exports.",
   exporting: "Writing the files…",
   readFirst: "Read the levels from your disc first: a few minutes, once.",
   readyFirst: "Get the levels ready first, on the game's page.",
@@ -646,9 +649,9 @@ export const ASSETS = {
   whatLabel: "What to export",
   read: "Read the levels",
   export: "Export",
-  openFolder: "Settings, Files",
+  openFolder: "Storage",
   importTitle: "Import your edits",
-  importLine: "Choose the folder you edited: your changes become a pack in My mods.",
+  importLine: "Your changes become a pack in My mods.",
   importing: "Checking what you changed…",
   import: "Import…",
   pickImport: "Choose the export folder you edited",
@@ -658,7 +661,7 @@ export const ASSETS = {
   importStopped: "The import stopped. The activity log has what it said.",
   exportStopped: "The export stopped. The activity log has what it said.",
   readStopped: "Reading the levels stopped. The activity log has what it said.",
-  exported: (level: string) => `Exported ${level}: it is in Exports, in Settings, Files.`,
+  exported: (level: string) => `Exported ${level}: it is in Exports, in Storage.`,
   weaponsNote:
     "Weapons and gadgets come from whichever level has each one; the level chosen does not matter.",
 } as const;
@@ -667,7 +670,7 @@ export const ASSETS = {
  *  font and the effects exported from the player's disc, from the project's run or their own. */
 export const INTERFACE = {
   title: "Interface textures",
-  lead: "The HUD, menus, font and effects from your disc, named the way texture packs name them.",
+  lead: "The HUD, menus, font and effects, as PNG files.",
   font: "Font",
   hud: "HUD and menus",
   effects: "Effects",
@@ -682,13 +685,13 @@ export const INTERFACE = {
   exportKind: (kind: string) => `Export ${kind}`,
   export: "Export",
   exporting: "Making the pictures from your disc…",
-  exportLine: "Writes a folder of them, in Exports (Settings, Files). A few seconds.",
+  exportLine: "PNG files, in Exports. A few seconds.",
   exported: (written: number, skipped: number) =>
-    `Exported ${written}${skipped ? `; ${skipped} not on your disc` : ""}. They are in Exports, in Settings, Files.`,
+    `Exported ${written}${skipped ? `; ${skipped} not on your disc` : ""}. They are in Exports, in Storage.`,
   exportStopped: "The export stopped. The activity log says why.",
   notReady: "Run Setup and build the game first.",
   nothingYet: "Not available for this version yet.",
-  nothingYetRun: "Make one first: the game plays a few routes hidden.",
+  nothingYetRun: "Press Make first. The game plays a few routes, hidden.",
   runAsk:
     "The game plays the routes these textures need, hidden, and notes what it draws. A few minutes to a quarter of an hour; you can use the computer meanwhile and stop it any time.",
   runYes: "Start",
@@ -790,10 +793,10 @@ export const MOD_CODES = {
 
 /** Audio (AudioPanel.svelte). */
 export const AUDIO = {
-  lead: "Export the game's sounds as WAV files, edit or replace them, then import them back as a pack.",
+  lead: "Export sounds, edit them, and import them back as a pack.",
   howItWorks: "How it works",
   exportTitle: "Export",
-  exportLine: "Writes a folder of WAV files, in Exports (Settings, Files).",
+  exportLine: "WAV files, in Exports.",
   exporting: "Writing the files…",
   readyFirst: "Set the game up from your disc first, on its page.",
   levelLabel: "Level to export",
@@ -807,11 +810,11 @@ export const AUDIO = {
     all: "Everything is about 2.1 GB.",
   },
   export: "Export",
-  openFolder: "Settings, Files",
+  openFolder: "Storage",
   exportStopped: "The export stopped. The activity log has what it said.",
-  exported: "Exported: it is in Exports, in Settings, Files.",
+  exported: "Exported: it is in Exports, in Storage.",
   importTitle: "Import your edits",
-  importLine: "Choose the folder you edited: the files you changed become a pack in My mods.",
+  importLine: "The files you changed become a pack in My mods.",
   importing: "Checking what you changed…",
   import: "Import…",
   pickImport: "Choose the audio export you edited",
@@ -822,16 +825,13 @@ export const AUDIO = {
     `Nothing imported: ${n} file${n === 1 ? " was" : "s were"} refused.`,
   openActivityLog: "Open activity log",
   nothing: "No file in that folder differs from what was exported, so no pack is left from it.",
-  recipeTitle: "Share audio adjustments",
-  recipeLine:
-    "Make a small recipe instead of sharing recordings. Each player generates the sounds from their own disc.",
+  recipeTitle: "Share a speed or volume change",
+  recipeLine: "A small recipe. Each player makes the sounds from their own disc.",
   recipeName: "Pack name",
   recipeDefaultName: "Audio adjustments",
-  recipeSpeed: "Speed (%)",
-  recipeGain: "Volume (dB)",
-  recipeHelp:
-    "Speed changes pitch and duration together. Positive volume can clip loud sounds. Uses the level and sounds selected above.",
-  recipeCreate: "Create shareable recipe",
+  recipeSpeed: "Speed %",
+  recipeGain: "Volume dB",
+  recipeCreate: "Make recipe",
   recipeBusy: "Preparing the recipe…",
   recipeReady:
     "Recipe installed: share its ZIP. The sounds will be prepared when you play with mods.",

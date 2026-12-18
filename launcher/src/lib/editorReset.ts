@@ -32,12 +32,10 @@ export const RESET = {
   title: "Your levels",
   lead: "When levels look wrong, or for a clean editor. Your disc, saves and gameplay mods are never touched.",
   levelsTitle: "Repair the game's levels",
-  levelsLine:
-    "When a level looks wrong in the game. Reads the levels the game plays from your disc again; your edits are kept.",
+  levelsLine: "When a level looks wrong in the game. Your edits are kept.",
   levelsButton: "Repair…",
   editorTitle: "Delete your level projects",
-  editorLine:
-    "For a clean start in OpenRAC Editor. Changes you did not pack are lost; packed levels stay unless you tick them.",
+  editorLine: "A clean start. Changes you did not pack are lost.",
   editorButton: "Delete…",
   busy: "Wait for the game and the tasks running to end first.",
   noDisc: "Set the game up from your disc first.",

@@ -5,13 +5,14 @@
   import type { Snippet } from "svelte";
 
   import { onAndroid } from "$lib/api";
+  import { sideList } from "$lib/sideList.svelte";
 
   let { list, children }: { list: Snippet; children: Snippet } = $props();
 </script>
 
 <!-- A controller's moves between the two columns (pad.ts, steer): right from the list goes to the
      page's main button, left from the page to the entry open; up and down stay in their column. -->
-<div class="frame">
+<div class="frame" class:narrow={sideList.narrow && !onAndroid}>
   {#if onAndroid}
     <aside>{@render list()}</aside>
     <div class="content">{@render children()}</div>
@@ -72,10 +73,9 @@
     view-transition-name: side;
   }
 
-  @media (max-width: 1000px) {
-    .frame {
-      grid-template-columns: 76px minmax(0, 1fr);
-    }
+  /* Discs only, when a game's name would not fit beside the whole list (sideList.svelte.ts). */
+  .frame.narrow {
+    grid-template-columns: 76px minmax(0, 1fr);
   }
 
   /* One column, and <main> scrolls the two together. */

@@ -12,13 +12,15 @@
     api,
     ask,
     type GameSaveStatus,
+    onAndroid,
+    pickFolder,
     pickMemoryCard,
     pickSavesFile,
     type SaveBackupInfo,
     type SaveCopySource,
     type VersionView,
   } from "$lib/api";
-  import { app, toast } from "$lib/app.svelte";
+  import { app, moveSaves, toast } from "$lib/app.svelte";
   import { supports } from "$lib/capabilities";
   import { grouped, size } from "$lib/format";
   import { hasRead, keepRead, lastRead } from "$lib/lastRead";
@@ -225,6 +227,35 @@
       : []),
   ]);
 
+  /** Move's menu: the folder every game's saves are kept in, say one the player syncs between
+   *  computers. The saves are copied there. Android keeps them in the app's own storage. */
+  const moveItems = $derived<MenuItem[]>(
+    onAndroid
+      ? []
+      : [
+          {
+            label: "Choose a folder…",
+            icon: "folder" as const,
+            run: () => void chooseSaveFolder(),
+          },
+          ...(app.config?.saveDir
+            ? [
+                {
+                  label: "Back to the default folder",
+                  icon: "reset" as const,
+                  run: () => void moveSaves(null),
+                },
+              ]
+            : []),
+        ],
+  );
+
+  async function chooseSaveFolder() {
+    const folder = await pickFolder("Keep every game's saves in this folder");
+
+    if (folder) await moveSaves(folder);
+  }
+
   $effect(() => {
     onstatus?.(status);
   });
@@ -321,6 +352,9 @@
       {/if}
       {#if importItems.length}
         <Menu text="Import" icon="download" label="Import saves" compact items={importItems} />
+      {/if}
+      {#if moveItems.length}
+        <Menu text="Move" icon="folder" label="Move the save folder" compact items={moveItems} />
       {/if}
       {#if copySources.length}
         <!-- The same game's saves on another disc's card (PAL and US): their own card each. -->

@@ -1,6 +1,6 @@
-//! The folders OpenRAC keeps the player's files in, as one list: Settings > Files shows them on
-//! the desktop and on Android, and no other page opens a folder. The game's menu lists the same
-//! places in its Files tab (port/game/common/program/file_places.cpp).
+//! The folders OpenRAC keeps the player's files in, as one list: the Storage tile on a game's
+//! page shows them on the desktop and on Android, and no other page opens a folder. The game's
+//! menu lists the same places in its Storage tab (port/game/common/program/file_places.cpp).
 //!
 //! Each place has an id; the page asks to open a place by its id, never by a path, so it cannot
 //! open anything else.

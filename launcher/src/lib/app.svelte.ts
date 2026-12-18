@@ -841,18 +841,32 @@ export async function saveConfig(config: Config): Promise<boolean> {
 
 // ---- navigation ---------------------------------------------------------------------------
 
-/** Settings, Files: the one place every folder of the player's files opens from (FilesBlock.svelte);
- *  other pages point here rather than open a folder. */
-export function openFilesSettings() {
-  settingsView.tab = "files";
-  app.page = "settings";
+/** A page asks the game page for one of its tiles (GamePlayer.svelte takes it and clears it). */
+export const gamePage = $state<{ tile: "storage" | null }>({ tile: null });
+
+/** Storage, on the game's page: the one place every folder of the player's files opens from
+ *  (StorageBlock.svelte); other pages point here rather than open a folder. */
+export function openStorage() {
+  gamePage.tile = "storage";
+  if (app.version) openVersion(app.version);
+  else app.page = "library";
 }
 
 /** Settings' tabs (Settings.svelte), the same on desktop and Android. */
-export type SettingsTab = "general" | "games" | "controls" | "files" | "updates" | "advanced";
+export type SettingsTab = "general" | "controls" | "updates" | "advanced";
 
 /** The Settings tab open; kept while the player visits other pages. */
 export const settingsView = $state<{ tab: SettingsTab }>({ tab: "general" });
+
+/** The Games tab (the logo and the tab). On a desktop it opens the game shown last straight away,
+ *  and a press while a game's page is open changes nothing (no page drawn again). */
+export function openGames() {
+  if (!onAndroid && app.page === "game") return;
+  const known = app.library?.games.some((g) => g.versions.some((v) => v.key === app.version));
+
+  if (!onAndroid && app.version && known) openVersion(app.version);
+  else app.page = "library";
+}
 
 export function openVersion(key: string) {
   app.version = key;
@@ -921,6 +935,22 @@ export function gameRunning(): boolean {
   if (onAndroid) return !!app.game?.running;
 
   return jobs.list.some((j) => PLAY_ACTIONS.includes(j.actionId) && j.state === "running");
+}
+
+/** Nothing is removed while a game runs: it may be reading the files. Says so; true when it runs. */
+export function removalBlocked(): boolean {
+  if (!gameRunning()) return false;
+  toast(
+    "Close the game first. Nothing can be removed while it runs.",
+    "info",
+    undefined,
+    undefined,
+    {
+      key: "removal-blocked",
+    },
+  );
+
+  return true;
 }
 
 export function updateDiscordPresence(page: Page = app.page, version: string | null = app.version) {
@@ -1327,6 +1357,49 @@ export async function chooseDisc(version: string) {
   }
 }
 
+/** Sets up another region of `game` from an image the player picks (the region chip, Storage),
+ *  then plays it. The region set up before is kept aside (core disc_choice.rs). */
+export async function addRegion(game: string, title: string) {
+  if (!(await installGame(game, title))) return;
+  await refresh();
+  const now = app.library?.games.find((g) => g.id === game)?.install?.extracted?.version;
+
+  if (now) await chooseDisc(now);
+}
+
+/** Keeps every game's saves in `folder` from now on (null: the default again). The saves come
+ *  along: they are copied, never replacing one already there. */
+export async function moveSaves(folder: string | null): Promise<boolean> {
+  if (!app.config) return false;
+  const ok = await saveConfig({ ...app.config, saveDir: folder });
+
+  if (ok) {
+    app.savesChanged++;
+    toast(
+      folder ? `Saves are now kept in ${folder}.` : "Saves are back in the default folder.",
+      "info",
+    );
+  }
+
+  return ok;
+}
+
+/** The player points at where a disc image of `game` is now (Storage). True when it was taken. */
+export async function findDiscImage(game: string, title: string): Promise<boolean> {
+  const picked = await copyingDisc((progress) =>
+    guard(pickIso(`Select your disc image of ${title}`, progress)),
+  );
+
+  if (!picked) return false;
+  const saved = await guard(api.setDiscImage(game, picked));
+
+  if (!saved) return false;
+  app.config = saved;
+  await refresh();
+
+  return true;
+}
+
 /** The renderer `game` starts with from its next start, or null for the default (RendererChip). */
 export async function chooseRenderer(game: string, renderer: Config["renderer"] | null) {
   const saved = await guard(api.chooseRenderer(game, renderer));
@@ -1346,6 +1419,7 @@ export async function chooseGpuDriver(game: string, driver: string | null) {
 }
 
 export async function uninstallGame(game: string) {
+  if (removalBlocked()) return;
   await guard(api.uninstallGame(game));
   await refresh();
 }

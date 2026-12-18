@@ -2,7 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // The places of the player's files (program/file_places.h): the folders made on first use, and the
-// list the menu's Files tab shows, read from the command line's paths.
+// list the menu's Storage tab shows, read from the command line's paths.
 
 #include "program/file_places.h"
 
@@ -57,13 +57,8 @@ std::vector<FilePlace> file_places() {
     const Options& o = g_options;
     std::vector<FilePlace> places;
 
-    places.push_back({"screenshots", "Screenshots", "Pictures you took.", screenshots_dir()});
+    // This game's own, as the launcher's Storage tile lists them.
     places.push_back({"saves", "Saves", "This game's memory card.", o.cards});
-    places.push_back(
-        {"settings", "Settings", "Each game's settings file.", o.settings.parent_path()}
-    );
-    places.push_back({"controls", "Controls", "Your controls and shortcuts.", o.controls});
-    places.push_back({"mod-files", "Mod files", "Each mod's own files.", o.mod_data});
     places.push_back(
         {"texture-packs",
          "Texture packs",
@@ -72,13 +67,18 @@ std::vector<FilePlace> file_places() {
     );
     places.push_back({"mods", "Mods", "This game's mods, a folder each.", o.plugins.parent_path()});
     places.push_back(
-        {"exports", "Exports", "Models, textures and sounds you exported.", o.data / "exports"}
+        {.id = "exports",
+         .title = "Exports",
+         .help = "Models, textures and sounds you exported.",
+         .folder = o.data / "exports",
+         .when_used = true}
     );
     places.push_back(
-        {"overrides",
-         "Overrides",
-         "Replaced files the game reads over the disc's.",
-         o.data / "overrides"}
+        {.id = "overrides",
+         .title = "Overrides",
+         .help = "Replaced files the game reads over the disc's.",
+         .folder = o.data / "overrides",
+         .contributor = true}
     );
     places.push_back(
         {"logs",
@@ -86,11 +86,32 @@ std::vector<FilePlace> file_places() {
          "The game's folder: a log each time you play, crash reports in crashes.",
          o.data}
     );
+    // Shared by every game.
+    places.push_back({"screenshots", "Screenshots", "Pictures you took.", screenshots_dir(), true});
     places.push_back(
-        {"recordings",
-         "Diagnostics recordings",
-         "Gameplay recordings and their reports.",
-         recordings_dir()}
+        {.id = "settings",
+         .title = "Settings",
+         .help = "Each game's settings file.",
+         .folder = o.settings.parent_path(),
+         .shared = true,
+         .contributor = true}
+    );
+    places.push_back(
+        {.id = "controls",
+         .title = "Controls",
+         .help = "Your controls and shortcuts.",
+         .folder = o.controls,
+         .shared = true,
+         .contributor = true}
+    );
+    places.push_back({"mod-files", "Mod files", "Each mod's own files.", o.mod_data, true});
+    places.push_back(
+        {.id = "recordings",
+         .title = "Diagnostics recordings",
+         .help = "Gameplay recordings and their reports.",
+         .folder = recordings_dir(),
+         .shared = true,
+         .when_used = true}
     );
     // A folder the command line left out (a test's run): no row rather than one that opens the
     // working folder.

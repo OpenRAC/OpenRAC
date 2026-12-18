@@ -1147,7 +1147,8 @@ async fn report_text(app: AppHandle, state: State<'_, AppState>, game: String, f
         .map_err(|e| e.to_string())?
 }
 
-/// Saves the .zip for `file` in the player's Downloads folder and shows it there; returns its path.
+/// Saves the .zip for `file` in the player's Downloads folder, under a name no file there has,
+/// and shows it there; returns its path.
 #[tauri::command]
 async fn report_save(app: AppHandle, state: State<'_, AppState>, game: String, file: String) -> Result<String, String> {
     let data = game_data(&state, &game)?;
@@ -1161,7 +1162,7 @@ async fn report_save(app: AppHandle, state: State<'_, AppState>, game: String, f
         reports::save_folder().ok_or("no folder to save in")?
     };
     let name = reports::bundle_name(&file);
-    let out = folder.join(&name);
+    let out = if cfg!(target_os = "android") { folder.join(&name) } else { reports::free_path(&folder, &name) };
     let target = out.clone();
     tauri::async_runtime::spawn_blocking(move || {
         reports::bundle(&data, &file, launcher_log::path().as_deref(), &version, &target)
@@ -1383,6 +1384,39 @@ async fn choose_disc(state: State<'_, AppState>, version: String) -> Result<Conf
     .map_err(|e| e.to_string())??;
     *state.config.lock().unwrap() = config.clone();
     Ok(config)
+}
+
+/// The discs of `game` the launcher knows, with where each image is (the Storage tile).
+#[tauri::command]
+async fn game_discs(state: State<'_, AppState>, game: String) -> Result<Vec<disc_choice::DiscRow>, String> {
+    let config = state.config.lock().unwrap().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (catalog, found) = scan(&config)?;
+        Ok(disc_choice::rows(&config, &catalog, &found, &game))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The player points at a disc image of `game` (the Storage tile): remembered as the image of
+/// the version it is, so the steps that read the disc find it there.
+#[tauri::command]
+async fn set_disc_image(state: State<'_, AppState>, game: String, image: PathBuf) -> Result<Config, String> {
+    let file = state.config_file.clone().ok_or("no per-user config folder")?;
+    let root = state.config.lock().unwrap().root()?.to_path_buf();
+    let (version, image) = tauri::async_runtime::spawn_blocking(move || {
+        let catalog = openrac_launcher_core::catalog::load(&root)?;
+        let mut scratch = Config::default();
+        let version = disc_choice::set_image(&mut scratch, &catalog, &game, &image)?;
+        let image = scratch.disc_images.remove(&version).unwrap_or(image);
+        Ok::<_, String>((version, image))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let mut config = state.config.lock().unwrap();
+    config.disc_images.insert(version, image);
+    config::save(&file, &config)?;
+    Ok(config.clone())
 }
 
 /// An SD card takes no links, so the disc copied onto it for `game` (android.rs pick_disc, in
@@ -3341,7 +3375,7 @@ fn open_level_in_editor(state: State<'_, AppState>, version: String, level: u32)
     state.jobs.start(&plan, config.root.as_deref(), |_| {})
 }
 
-/// Settings, Files: the folders the player's files are in (core files.rs), with `game`/`version`'s
+/// Storage: the folders the player's files are in (core files.rs), with `game`/`version`'s
 /// own when one is picked. Opening goes through [`open_file_place`], by a place's id only.
 fn with_file_places<T>(
     state: &State<'_, AppState>,
@@ -3389,7 +3423,7 @@ async fn file_places(
     with_file_places(&state, game, version, openrac_launcher_core::files::places)
 }
 
-/// Opens one place of Settings, Files, made if it is not there yet.
+/// Opens one place of Storage, made if it is not there yet.
 #[tauri::command]
 fn open_file_place(
     app: AppHandle,
@@ -3622,6 +3656,8 @@ pub fn run() {
             game_storage,
             scan_discs,
             choose_disc,
+            game_discs,
+            set_disc_image,
             sync_progress_from_web,
             apply_progress_json,
             set_discord_status,

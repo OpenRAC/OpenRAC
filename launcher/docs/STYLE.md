@@ -80,13 +80,14 @@ follows the same rules.
   darkened at the top and fading out below, with no edge (never shown at a
   page's top). The game's menu bar on the desktop looks the same (see below),
   without icons.
-- The title bar (Settings, General, Title bar): by default the header is the
-  window's title bar on Windows, macOS and GNOME. The window buttons sit at its
+- The title bar (Settings, General, Title bar: Seamless or System): by default
+  (Seamless) the header is the window's title bar on every desktop. The window
+  buttons sit at its
   ends and look like the system's own, not the launcher's: Windows 11's caption
   buttons (46 × 32 px in the top right corner, red Close), GNOME's round buttons in the
   layout GNOME is set to, and macOS' real buttons. Their colours are the
-  systems' (`--system-glyph`, `--windows-close`, `--mac-*` in app.css). Other
-  Linux desktops keep the system's bar. Code: WindowControls.svelte,
+  systems' (`--system-glyph`, `--windows-close`, `--mac-*` in app.css). A
+  press on a tab or the logo drags the window once it moves. Code: WindowControls.svelte,
   titleBar.svelte.ts, src-tauri/src/title_bar.rs.
 - A main button (Play, the drawer's Resume over the game) is a flat
   `--amber` fill with dark text, no stripes, no edge.
@@ -410,7 +411,18 @@ there when it is added.
 - A state is a dot and a few words, or a tick; a pill only where a list of
   states has to be scanned (the developer pages, Tasks).
 - What only a contributor reads (serials, percentages, file names, paths) is
-  shown with developer tools on.
+  shown with Developer details on (Develop, Environment). Develop is always in
+  the header.
+- Settings has four tabs: General, Controls, Updates, Advanced. Folders are
+  not there: a game's Storage tile lists its space, its disc image per region
+  and every folder, and the game's menu has the same Storage tab. A new view
+  slides in when a tab or page inside Settings changes.
+- Storage rows keep one order: what the game needs, then what the player
+  added, then logs. Nothing is removed while a game runs: delete buttons are
+  off, and the game's own Storage tab has none.
+- A setting's row keeps its height when a note, a problem or a hint shows: the
+  one small line under the name changes, nothing moves. A number has a field
+  with small up and down buttons beside its slider.
 - A task done in a few steps in order is a numbered list (`ol.steps` in
   `app.css`: the Mods tab's level editor, models and textures): each step a
   row, its name and one line on the left, its controls on the right.

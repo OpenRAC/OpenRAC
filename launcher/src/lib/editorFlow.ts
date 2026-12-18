@@ -344,12 +344,12 @@ export type LevelTool = "new-planet" | "export-again";
 export const LEVEL_TOOL_TEXT = {
   "new-planet": {
     title: "Add a level as a new planet",
-    line: "Puts the level you pick in the game as an extra planet the ship can fly to; the original stays. Name it in OpenRAC Editor first (Project Settings, OpenRAC, Planet).",
+    line: "An extra planet the ship can fly to. Name it in OpenRAC Editor first.",
     button: "Add planet",
   },
   "export-again": {
     title: "Rebuild your level projects",
-    line: "When a level will not open or pack in OpenRAC Editor. Makes them again from your disc and puts your changes back; a backup is kept.",
+    line: "When a level will not open or pack. Your changes are put back.",
     button: "Rebuild…",
   },
 } as const;

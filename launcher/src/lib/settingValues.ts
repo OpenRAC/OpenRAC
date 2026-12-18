@@ -35,6 +35,20 @@ export function stepOf(s: PluginSetting): number {
   return nice * power;
 }
 
+/** The step of the small up and down buttons beside a number: about a hundredth of the range as a
+ *  plain number (0.1 for 0.1 to 10), never under the setting's own step and always a whole number
+ *  of them. A number without both ends takes its own step. */
+export function buttonStep(s: PluginSetting): number {
+  const step = stepOf(s);
+
+  if (s.min === undefined || s.max === undefined || s.max <= s.min) return step;
+  const raw = (s.max - s.min) / 100;
+  const power = 10 ** Math.floor(Math.log10(raw));
+  const nice = ([1, 2, 5, 10].find((m) => m * power >= raw * 0.999) ?? 10) * power;
+
+  return Math.max(step, Math.round(nice / step) * step);
+}
+
 /** The decimals a setting's values are written with: its step's, its ends' and its default's. */
 export function settingDecimals(s: PluginSetting): number {
   if (s.type === "int") return 0;

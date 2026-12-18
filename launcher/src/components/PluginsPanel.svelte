@@ -27,7 +27,7 @@
     type PluginView,
     type VersionView,
   } from "$lib/api";
-  import { app, guardShown, jobs, run } from "$lib/app.svelte";
+  import { app, guardShown, jobs, removalBlocked, run } from "$lib/app.svelte";
   import { copyText } from "$lib/clipboard";
   import { openChangeSet } from "$lib/deepLink.svelte";
   import { dragSort } from "$lib/dragSort";
@@ -156,7 +156,7 @@
   async function deleteBakes() {
     const b = enhanced?.bake;
 
-    if (!b || bakeJob) return;
+    if (!b || bakeJob || removalBlocked()) return;
     if (!(await ask(T.ENHANCED.removeAsk(b.ready + b.partial + b.failed), T.ENHANCED.removeYes)))
       return;
 
@@ -439,6 +439,7 @@
   }
 
   async function remove(mod: PluginView) {
+    if (removalBlocked()) return;
     if (!(await ask(T.removeConfirm(mod.name), T.PANEL.remove))) return;
     if (modNav.mod === mod.id) closeMod();
     // What only it needed: the launcher's own installs go (Clean up unused dependencies), the

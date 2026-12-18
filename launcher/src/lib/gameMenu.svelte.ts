@@ -10,6 +10,7 @@ import {
   gameWindow,
   moveGame,
   openVersion,
+  removalBlocked,
   run,
   saveConfig,
   uninstallGame,
@@ -21,6 +22,7 @@ import { isBuilt, type PlayerState, rebuild, rebuildSteps } from "./player.svelt
 export const pageAsks = $state({ logs: false });
 
 async function removeSetUp(v: VersionView) {
+  if (removalBlocked()) return;
   const sure = await ask(
     `Remove the ${shortName(app.library, v.game)} setup? Your disc image and saves stay. You can run Setup again any time.`,
     "Remove",
@@ -70,7 +72,7 @@ export function gameMenu(
 
   if (setUp) items.push({ label: "Logs and crash reports", icon: "book", run: showLogs });
 
-  // The game's folders are in Settings, Files. Android: the activity log is the rail's running job.
+  // The game's folders are in its Storage tile. Android: the activity log is the rail's running job.
   if (!onAndroid) {
     items.push({ label: "Activity log", icon: "terminal", run: () => (app.page = "tasks") });
   }

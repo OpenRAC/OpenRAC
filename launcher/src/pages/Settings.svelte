@@ -1,11 +1,12 @@
 <script lang="ts">
+  import { fly } from "svelte/transition";
+
   // Settings in tabs: General, Games (where they are; not on Android, which keeps them in one
   // place), Controls, Files, Updates, Advanced. How a game draws is on its own page in Games. Edits stay local until saved; the bar that
   // saves them stays in view at the bottom of the window. With `setup`,
   // the first-run screen: one question (the games folder), and what was found by itself, folded.
   import AddToSteam from "$components/AddToSteam.svelte";
   import ControlsBlock from "$components/ControlsBlock.svelte";
-  import FilesBlock from "$components/FilesBlock.svelte";
   import Icon from "$components/Icon.svelte";
   import KeyboardMousePage from "$components/KeyboardMousePage.svelte";
   import Logo from "$components/Logo.svelte";
@@ -28,6 +29,7 @@
   import { supports } from "$lib/capabilities";
   import { DISCORD_URL, PYTHON_URL, REPO_URL, SITE_URL } from "$lib/links";
   import { SETTINGS_TEXT } from "$lib/modsText";
+  import { tabIn } from "$lib/motion";
   import { nameProblem } from "$lib/multiplayerName";
   import { serverProblem } from "$lib/multiplayerServer";
   import { applyPalette, PALETTES } from "$lib/palettes";
@@ -44,23 +46,36 @@
   interface Tab {
     id: SettingsTab;
     label: string;
-    icon: "gear" | "disc" | "bolt" | "folder" | "download" | "terminal";
+    icon: "gear" | "bolt" | "download" | "terminal";
   }
-  const ALL_TABS: Tab[] = [
+  // Folders are not here: where a game is, its disc images and every folder of its files are on
+  // the game's page, under Storage; the save folder is under Saves there.
+  const TABS: Tab[] = [
     { id: "general", label: "General", icon: "gear" },
-    { id: "games", label: "Games", icon: "disc" },
     { id: "controls", label: "Controls", icon: "bolt" },
-    { id: "files", label: "Files", icon: "folder" },
     { id: "updates", label: "Updates", icon: "download" },
     { id: "advanced", label: "Advanced", icon: "terminal" },
   ];
-  /** Android keeps its games in one place: no Games tab there. */
-  const TABS = ALL_TABS.filter((t) => !(onAndroid && t.id === "games"));
-  // ?tab=files (or another tab's id) opens that tab at start: handy for screenshots, as ?page= is.
+  // ?tab=updates (or another tab's id) opens that tab at start: handy for screenshots, as ?page= is.
   const askedTab =
     typeof location === "undefined" ? null : new URLSearchParams(location.search).get("tab");
   if (TABS.some((t) => t.id === askedTab)) settingsView.tab = askedTab as SettingsTab;
   const tab = $derived(TABS.some((t) => t.id === settingsView.tab) ? settingsView.tab : "general");
+  // A tab's panel comes in from the side its tab is on; Keyboard and mouse from the right, and
+  // Settings from the left on the way back.
+  let way = $state<1 | -1>(1);
+  function openTab(id: SettingsTab) {
+    way = TABS.findIndex((t) => t.id === id) >= TABS.findIndex((t) => t.id === tab) ? 1 : -1;
+    settingsView.tab = id;
+  }
+  /** Keyboard and mouse was open: Settings comes back in from the left, once. */
+  let back = $state(false);
+  function openKeyboard(key: string | null) {
+    back = key === null;
+    way = 1;
+    keyboardPage = key;
+    document.querySelector("main")?.scrollTo({ top: 0 });
+  }
 
   /** The saved settings; this page only shows once they are loaded. */
   function saved(): Config {
@@ -74,10 +89,8 @@
   const EDITED = [
     "root",
     "python",
-    "docker",
     "discsDir",
     "installDir",
-    "saveDir",
     "theme",
     "gameColors",
     "christmasTheme",
@@ -89,9 +102,6 @@
     "safeRendering",
     "titleBar",
     "saveEditorAdvanced",
-    "developer",
-    "incrementalBuilds",
-    "discordClientId",
     "multiplayerName",
     "multiplayerServerHost",
     "multiplayerServerPort",
@@ -221,15 +231,8 @@
   const serverError = $derived(
     isIos ? null : serverProblem(draft.multiplayerServerHost, draft.multiplayerServerPort),
   );
-  /** A Discord application ID is a number of 17 to 20 digits (empty: OpenRAC's own); another one
-   *  would show nothing in Discord, and say nothing. */
-  const discordIdError = $derived(
-    /^(\d{17,20})?$/.test(draft.discordClientId?.trim() ?? "")
-      ? null
-      : "An application ID is a number of 17 to 20 digits.",
-  );
   /** Anything typed that cannot be saved yet. */
-  const formError = $derived(nameError ?? serverError ?? discordIdError);
+  const formError = $derived(nameError ?? serverError);
   /** The Multiplayer name shows only while a mod that uses it (the multiplayer mod) is on in one
    *  of the games; hidden, it keeps its value. */
   let nameUsed = $state(false);
@@ -270,7 +273,7 @@
   $effect(() => () => {
     if (kept() && !saving) void save(false);
   });
-  const tool = (t: "python" | "docker") => (path: string) => api.checkTool(t, path);
+  const tool = (t: "python") => (path: string) => api.checkTool(t, path);
   const root = (path: string): Promise<Check> => api.checkRoot(path);
   /** A folder field's check (core detect.rs check_folder), then what it is used for. */
   const folderCheck =
@@ -284,21 +287,14 @@
   const installFolder = folderCheck(true, (path) => `Setups go in ${path}/active/<game>/data`);
   /** The games folder is looked through when it is saved; what it holds shows on the Games page. */
   const gamesFolder = folderCheck(false, (path) => `Disc images (.iso) are looked for in ${path}`);
-  /** The save folder only has to be a place to write; the games make a folder per disc in it. */
-  const saveFolder = folderCheck(true, (path) => `Saves are kept in ${path}/<disc serial>`);
-
   async function save(finish: boolean) {
     saving = true;
-    let customId: string | null = draft.discordClientId?.trim() ?? null;
-
-    if (customId === "") customId = null;
     const before = app.info ? updateSourceOf(app.info, app.config).manifest : null;
     const barChanged = draft.titleBar !== saved().titleBar;
     let restart = draft.safeRendering !== saved().safeRendering;
     const written = await saveConfig({
       ...saved(),
       ...edited(draft),
-      discordClientId: customId,
       updateBranch: updateBranchOf(draft),
       setupComplete: (app.config?.setupComplete ?? false) || finish,
     });
@@ -436,529 +432,411 @@
       >
     </div>
   {:else if keyboardPage}
-    <KeyboardMousePage version={keyboardPage} onback={() => (keyboardPage = null)} />
-  {:else}
-    <h1>Settings</h1>
-
-    <div class="tabs" role="tablist" aria-label="Settings" use:tablist>
-      {#each TABS as t (t.id)}
-        <button
-          role="tab"
-          id={`settings-tab-${t.id}`}
-          aria-controls="settings-panel"
-          aria-selected={tab === t.id}
-          tabindex={tab === t.id ? 0 : -1}
-          class:on={tab === t.id}
-          onclick={() => (settingsView.tab = t.id)}
-          ><Icon name={t.icon} size={16} />{t.label}</button
-        >
-      {/each}
+    <div class="inner" in:fly={tabIn(1)}>
+      <KeyboardMousePage
+        version={keyboardPage}
+        onback={() => {
+          openKeyboard(null);
+        }}
+      />
     </div>
+  {:else}
+    <div class="inner" in:fly={back ? tabIn(-1) : { duration: 0 }}>
+      <h1>Settings</h1>
 
-    <div
-      id="settings-panel"
-      class="tabpanel"
-      role="tabpanel"
-      aria-labelledby={`settings-tab-${tab}`}
-    >
-      {#if tab === "games"}
-        <!-- Android has no folders to choose: the app keeps its files in one place, which the Files app
-         shows (FilesProvider.kt, Files below), and its picker copies discs there. -->
-        {#if !onAndroid}
-          <section class="panel">
-            <h2>Your games</h2>
-            {#if rootHere}
-              <PathField
-                label="OpenRAC folder"
-                hint="Your copy of OpenRAC: the folder with games/ and tools/ in it."
-                folder
-                bind:value={draft.root}
-                candidates={found?.roots}
-                detail={draft.developer}
-                check={root}
-              />
-              {#if !draft.root}
-                <p class="dim note">
-                  No copy yet? <button class="link" onclick={() => void api.openUrl(REPO_URL)}
-                    >Get OpenRAC</button
-                  >, then choose its folder here.
-                </p>
-              {/if}
-            {/if}
-            <PathField
-              label="Games folder"
-              hint="The folder with your PlayStation 2 disc images (.iso). OpenRAC finds its games in it."
-              folder
-              bind:value={draft.discsDir}
-              detail={draft.developer}
-              check={gamesFolder}
-            />
-            <PathField
-              label="Install folder"
-              hint="Where game setups go. A few GB per game."
-              folder
-              bind:value={draft.installDir}
-              detail={draft.developer}
-              check={installFolder}
-            />
-            <!-- The games' memory cards, in a folder the player can sync (Syncthing, a cloud drive). The
-             saves already made are copied there when it is saved (save_config); Play gives the
-             game --cards. Empty: the default, beside the games' settings. -->
-            <PathField
-              label="Save folder"
-              hint="Where your games keep their saves, for example a folder you sync between computers. Your saves are copied there when you save. Empty: the default."
-              folder
-              bind:value={draft.saveDir}
-              detail
-              check={saveFolder}
-            />
-          </section>
-        {/if}
-        <!-- A player is asked for Python only when none was found; contributors find it in Developer. -->
-        {#if !app.info?.standalone && !onAndroid && !draft.developer && !app.config?.python}
-          <section class="panel">
-            <h2>Programs</h2>
-            <PathField
-              label="Python"
-              hint="Python 3.10 or newer: OpenRAC's tools run with it."
-              bind:value={draft.python}
-              candidates={found?.pythons}
-              detail={draft.developer}
-              check={tool("python")}
-            />
-          </section>
-        {/if}
-      {:else if tab === "controls"}
-        <ControlsBlock onkeyboard={(key) => (keyboardPage = key)} />
-      {:else if tab === "files"}
-        <FilesBlock />
-      {:else if tab === "general"}
-        <section class="panel">
-          <h2>General</h2>
-          <div class="setting theme">
-            <span class="text">
-              <strong id="theme-label">Theme</strong>
-              <small
-                >The colours of the launcher and of the game's menu. The accent is the game's.</small
-              >
-            </span>
-            <div class="themes" role="radiogroup" aria-labelledby="theme-label" use:tablist>
-              {#each PALETTES as p (p.id)}
-                <button
-                  role="radio"
-                  aria-checked={draft.theme === p.id}
-                  tabindex={draft.theme === p.id ? 0 : -1}
-                  class:on={draft.theme === p.id}
-                  onclick={() => (draft.theme = p.id)}
-                  ><span
-                    class="swatch"
-                    style={`--s-ink: ${p.swatch[0]}; --s-panel: ${p.swatch[1]}; --s-text: ${p.swatch[2]}`}
-                    aria-hidden="true"><i></i></span
-                  >{p.name}</button
-                >
-              {/each}
-            </div>
-          </div>
-          <!-- The window's title bar (titleBar.svelte.ts): the launcher's, drawn as the system
+      <div class="tabs" role="tablist" aria-label="Settings" use:tablist>
+        {#each TABS as t (t.id)}
+          <button
+            role="tab"
+            id={`settings-tab-${t.id}`}
+            aria-controls="settings-panel"
+            aria-selected={tab === t.id}
+            tabindex={tab === t.id ? 0 : -1}
+            class:on={tab === t.id}
+            onclick={() => {
+              openTab(t.id);
+            }}><Icon name={t.icon} size={16} />{t.label}</button
+          >
+        {/each}
+      </div>
+
+      {#key tab}
+        <div
+          id="settings-panel"
+          class="tabpanel"
+          role="tabpanel"
+          aria-labelledby={`settings-tab-${tab}`}
+          in:fly={tabIn(way)}
+        >
+          {#if tab === "controls"}
+            <ControlsBlock onkeyboard={openKeyboard} />
+          {:else if tab === "general"}
+            <section class="panel">
+              <h2>General</h2>
+              <div class="setting theme">
+                <span class="text">
+                  <strong id="theme-label">Theme</strong>
+                  <small
+                    >The colours of the launcher and of the game's menu. The accent is the game's.</small
+                  >
+                </span>
+                <div class="themes" role="radiogroup" aria-labelledby="theme-label" use:tablist>
+                  {#each PALETTES as p (p.id)}
+                    <button
+                      role="radio"
+                      aria-checked={draft.theme === p.id}
+                      tabindex={draft.theme === p.id ? 0 : -1}
+                      class:on={draft.theme === p.id}
+                      onclick={() => (draft.theme = p.id)}
+                      ><span
+                        class="swatch"
+                        style={`--s-ink: ${p.swatch[0]}; --s-panel: ${p.swatch[1]}; --s-text: ${p.swatch[2]}`}
+                        aria-hidden="true"><i></i></span
+                      >{p.name}</button
+                    >
+                  {/each}
+                </div>
+              </div>
+              <!-- The window's title bar (titleBar.svelte.ts): the launcher's, drawn as the system
                draws its own, or the system's. -->
-          {#if onDesktop}
-            <div class="setting">
-              <span class="text">
-                <strong id="title-bar-label">Title bar</strong>
-                <small
-                  >{draft.titleBar === "system"
-                    ? "The system's own title bar above the launcher."
-                    : draft.titleBar === "custom"
-                      ? "The window buttons sit in the launcher's top bar, as your system draws them."
-                      : "The window buttons sit in the launcher's top bar on Windows, macOS and GNOME. Other Linux desktops keep their own."}
-                  {#if app.info?.platform === "macos"}The launcher restarts.{/if}</small
-                >
-              </span>
-              <div class="segmented" role="radiogroup" aria-labelledby="title-bar-label">
-                <button
-                  role="radio"
-                  aria-checked={draft.titleBar === "auto"}
-                  onclick={() => (draft.titleBar = "auto")}>Auto</button
-                >
-                <button
-                  role="radio"
-                  aria-checked={draft.titleBar === "custom"}
-                  onclick={() => (draft.titleBar = "custom")}>OpenRAC</button
-                >
-                <button
-                  role="radio"
-                  aria-checked={draft.titleBar === "system"}
-                  onclick={() => (draft.titleBar = "system")}>System</button
-                >
-              </div>
-            </div>
-          {/if}
-          <label class="setting">
-            <span class="text">
-              <strong>Game colours</strong>
-              <small
-                >The bar, buttons and panels in each game's own colour instead of the gold, here and
-                in the game's menu.</small
-              >
-            </span>
-            <input type="checkbox" role="switch" class="switch" bind:checked={draft.gameColors} />
-          </label>
-          <label class="setting">
-            <span class="text">
-              <strong>Christmas mode</strong>
-              <small
-                >Gentle snow, gold lights and a Santa hat. The snow stands still when your system
-                asks for less motion.</small
-              >
-            </span>
-            <input
-              type="checkbox"
-              role="switch"
-              class="switch"
-              bind:checked={draft.christmasTheme}
-            />
-          </label>
-          <!-- Android has neither: its Games tab is a shelf of discs, and no Discord app on the
-           device reads a desktop's rich presence. -->
-          {#if !onAndroid}
-            <AddToSteam />
-            <label class="setting">
-              <span class="text">
-                <strong>Show in Discord</strong>
-                <small>Your status says when you are playing.</small>
-              </span>
-              <input type="checkbox" role="switch" class="switch" bind:checked={draft.discordRpc} />
-            </label>
-          {/if}
-          <!-- The name online mods show the other players; the game gets it as OPENRAC_PLAYER_NAME. -->
-          {#if nameUsed}
-            <div class="field">
-              <label for="multiplayer-name">Multiplayer name</label>
-              <input
-                id="multiplayer-name"
-                type="text"
-                class="mono"
-                autocomplete="off"
-                spellcheck="false"
-                maxlength="16"
-                aria-invalid={!!nameError}
-                aria-describedby="multiplayer-name-note"
-                bind:value={draft.multiplayerName}
-              />
-              <p id="multiplayer-name-note" class="dim note">
-                {nameError ??
-                  "What other players see in online mods. 3 to 16 letters, digits and underscores."}
-              </p>
-            </div>
-          {/if}
-          <!-- Where every game's online play goes; the game gets it as OPENRAC_SERVER. -->
-          {#if !isIos}
-            <MultiplayerServer
-              bind:host={draft.multiplayerServerHost}
-              bind:port={draft.multiplayerServerPort}
-            />
-          {/if}
-        </section>
-      {:else if tab === "updates"}
-        <section class="panel">
-          <h2>Updates</h2>
-          {#if !supports(app.info, "updates")}<p class="muted">
-              This build receives updates through its distribution channel, such as the App Store.
-            </p>{/if}
-          <label class="setting">
-            <span class="text">
-              <strong>Look for updates at start</strong>
-              <small>Nothing is installed without your click.</small>
-            </span>
-            <input
-              type="checkbox"
-              role="switch"
-              class="switch"
-              disabled={!supports(app.info, "updates")}
-              bind:checked={draft.checkUpdates}
-            />
-          </label>
-          <label class="setting">
-            <span class="text">
-              <strong>Look for mod updates at start</strong>
-              <small
-                >Once a day, for the mods you added from a link. The Mods tab still looks when you
-                ask.</small
-              >
-            </span>
-            <input
-              type="checkbox"
-              role="switch"
-              class="switch"
-              disabled={!supports(app.info, "updates")}
-              bind:checked={draft.checkModUpdates}
-            />
-          </label>
-          <label class="setting">
-            <span class="text">
-              <strong>{SETTINGS_TEXT.autoUpdate}</strong>
-              <small>{SETTINGS_TEXT.autoUpdateLine}</small>
-            </span>
-            <input
-              type="checkbox"
-              role="switch"
-              class="switch"
-              disabled={!supports(app.info, "updates")}
-              bind:checked={draft.autoUpdateMods}
-            />
-          </label>
-          <label class="setting">
-            <span class="text">
-              <strong>{SETTINGS_TEXT.cleanUp}</strong>
-              <small>{SETTINGS_TEXT.cleanUpLine}</small>
-            </span>
-            <input
-              type="checkbox"
-              role="switch"
-              class="switch"
-              bind:checked={draft.cleanupUnusedDeps}
-            />
-          </label>
-          {#if app.info?.updateChannels && supports(app.info, "updates")}
-            <div class="setting">
-              <span class="text">
-                <strong>Channel</strong>
-                <small>
-                  {#if channel === "dev"}
-                    The newest build of <span class="mono">{devBranch}</span>, tried less.
-                  {:else}
-                    The released versions.
-                  {/if}
-                </small>
-              </span>
-              <div class="segmented" role="radiogroup" aria-label="Update channel">
-                <button
-                  role="radio"
-                  aria-checked={channel === "stable"}
-                  onclick={() => (draft.updateChannel = "stable")}>Stable</button
-                >
-                <button
-                  role="radio"
-                  aria-checked={channel === "dev"}
-                  onclick={() => (draft.updateChannel = "dev")}>Development</button
-                >
-              </div>
-            </div>
-            <!-- A fork's launcher may follow any branch of the fork that CI builds (launcher.yml publishes
-             each one's rolling launcher-dev-<branch> release); OpenRAC's own follows master. -->
-            {#if channel === "dev" && app.info.updateChannels.dev.fork}
-              <div class="field">
-                <label for="update-branch">Branch</label>
-                <input
-                  id="update-branch"
-                  type="text"
-                  class="mono"
-                  list="update-branches"
-                  autocomplete="off"
-                  spellcheck="false"
-                  placeholder={`Empty: ${builtBranch}`}
-                  bind:value={draft.updateBranch}
-                />
-                <datalist id="update-branches">
-                  {#each branches as branch (branch)}<option value={branch}></option>{/each}
-                </datalist>
-                <p class="dim note">
-                  Development builds of this branch of <span class="mono"
-                    >{app.info.updateChannels.dev.repository}</span
-                  >; only a build newer than yours installs.
-                </p>
-              </div>
-            {/if}
-          {/if}
-          <p class="dim note status">
-            <button
-              class="link"
-              disabled={looked === "looking" || !supports(app.info, "updates")}
-              onclick={() => void checkNow()}>Check now</button
-            >
-            {#if looked === "looking"}· Looking…{:else if app.update?.missingBuild}· {versionLabel(
-                app.update.version,
-                app.update.commit,
-              )}
-              is out, but not yet for this system.
-              <button class="link" onclick={() => (app.showUpdateModal = true)}>Details</button
-              >{:else if app.update?.switchTo}· {channelName(app.update.switchTo)}
-              {versionLabel(app.update.version, app.update.commit)} can replace this build.
-              <button class="link" onclick={() => (app.showUpdateModal = true)}>Switch</button
-              >{:else if looked === "found" || app.update}· {app.update
-                ? versionLabel(app.update.version, app.update.commit)
-                : "A new version"} is out.
-              <button class="link" onclick={() => (app.showUpdateModal = true)}>Update</button
-              >{:else if looked === "none"}· You have the latest ({versionLabel(
-                app.info?.version ?? "",
-                app.info?.commit,
-              )}).{:else if looked === "failed"}· Could not check: {lookError}.{/if}
-            {#if source && supports(app.info, "updates")}
-              · <button class="link" onclick={() => void api.openUrl(source.page)}>Releases</button>
-              {#if draft.developer}
-                · <span class="mono"
-                  >{source.page.replace(/^https:\/\/|\/releases.*$/g, "")} · {source.channel ??
-                    "Stable"}</span
-                >
+              {#if onDesktop}
+                <div class="setting">
+                  <span class="text">
+                    <strong id="title-bar-label">Title bar</strong>
+                    <small
+                      >Window buttons in the launcher's top bar, or the system's own bar.
+                      {#if app.info?.platform === "macos"}The launcher restarts.{/if}</small
+                    >
+                  </span>
+                  <div class="segmented" role="radiogroup" aria-labelledby="title-bar-label">
+                    <button
+                      role="radio"
+                      aria-checked={draft.titleBar === "custom"}
+                      onclick={() => (draft.titleBar = "custom")}>Seamless</button
+                    >
+                    <button
+                      role="radio"
+                      aria-checked={draft.titleBar === "system"}
+                      onclick={() => (draft.titleBar = "system")}>System</button
+                    >
+                  </div>
+                </div>
               {/if}
-            {/if}
-          </p>
-        </section>
-      {:else}
-        <section class="panel">
-          <h2>Advanced</h2>
-          <label class="setting">
-            <span class="text">
-              <strong>Detailed game logs</strong>
-              <small
-                >More detail in the game's log, for a bug report. Turn on when we ask you to. The
-                logs are in Files.</small
-              >
-            </span>
-            <input
-              type="checkbox"
-              role="switch"
-              class="switch"
-              bind:checked={draft.detailedGameLog}
-            />
-          </label>
-          {#if app.info?.platform === "linux"}
-            <!-- The launcher's own window without WebKitGTK's accelerated compositing
-               (core/src/webkit.rs); on by itself after a start that crashed. -->
-            <label class="setting">
-              <span class="text">
-                <strong>Safe rendering</strong>
-                <small
-                  >For a launcher that crashes or stays blank. No page slides. The launcher
-                  restarts.</small
-                >
-              </span>
-              <input
-                type="checkbox"
-                role="switch"
-                class="switch"
-                bind:checked={draft.safeRendering}
-              />
-            </label>
-          {/if}
-          <label class="setting">
-            <span class="text">
-              <strong>Advanced save editing</strong>
-              <small
-                >An Advanced tab in the save editor: story flags, and raw bytes where a game has
-                them. Your memory card is backed up first.</small
-              >
-            </span>
-            <input
-              type="checkbox"
-              role="switch"
-              class="switch"
-              bind:checked={draft.saveEditorAdvanced}
-            />
-          </label>
-          <label class="setting">
-            <span class="text">
-              <strong>Developer tools</strong>
-              <small
-                >The Develop tab (builds, checks, decompilation, the console), disc serials and file
-                names.</small
-              >
-            </span>
-            <input type="checkbox" role="switch" class="switch" bind:checked={draft.developer} />
-          </label>
-          {#if draft.developer}
-            <!-- What developer tools add: under the switch, set in from it. -->
-            <div class="dev">
               <label class="setting">
                 <span class="text">
-                  <strong>Incremental builds (for developers)</strong>
+                  <strong>Game colours</strong>
                   <small
-                    >After a change to OpenRAC, build only what changed instead of the game from
-                    scratch. A build folder OpenRAC cannot vouch for (another OpenRAC version, no
-                    build stamp) is still built from scratch. The Rebuild from scratch action stays.</small
+                    >The bar, buttons and panels in each game's own colour instead of the gold, here
+                    and in the game's menu.</small
                   >
                 </span>
                 <input
                   type="checkbox"
                   role="switch"
                   class="switch"
-                  bind:checked={draft.incrementalBuilds}
+                  bind:checked={draft.gameColors}
                 />
               </label>
-              {#if !rootHere && !onAndroid}
+              <label class="setting">
+                <span class="text">
+                  <strong>Christmas mode</strong>
+                  <small
+                    >Gentle snow, gold lights and a Santa hat. The snow stands still when your
+                    system asks for less motion.</small
+                  >
+                </span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  class="switch"
+                  bind:checked={draft.christmasTheme}
+                />
+              </label>
+              <!-- Android has neither: its Games tab is a shelf of discs, and no Discord app on the
+           device reads a desktop's rich presence. -->
+              {#if !onAndroid}
+                <AddToSteam />
+                <label class="setting">
+                  <span class="text">
+                    <strong>Show in Discord</strong>
+                    <small>Your status says when you are playing.</small>
+                  </span>
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    class="switch"
+                    bind:checked={draft.discordRpc}
+                  />
+                </label>
+              {/if}
+              <!-- The name online mods show the other players; the game gets it as OPENRAC_PLAYER_NAME. -->
+              {#if nameUsed}
+                <div class="setting">
+                  <span class="text">
+                    <strong><label for="multiplayer-name">Multiplayer name</label></strong>
+                    <small id="multiplayer-name-note" class:err={!!nameError}>
+                      {nameError ?? "What other players see. 3 to 16 letters, digits or _."}
+                    </small>
+                  </span>
+                  <input
+                    id="multiplayer-name"
+                    type="text"
+                    class="mono name"
+                    autocomplete="off"
+                    spellcheck="false"
+                    maxlength="16"
+                    aria-invalid={!!nameError}
+                    aria-describedby="multiplayer-name-note"
+                    bind:value={draft.multiplayerName}
+                  />
+                </div>
+              {/if}
+              <!-- Where every game's online play goes; the game gets it as OPENRAC_SERVER. -->
+              {#if !isIos}
+                <MultiplayerServer
+                  bind:host={draft.multiplayerServerHost}
+                  bind:port={draft.multiplayerServerPort}
+                />
+              {/if}
+            </section>
+          {:else if tab === "updates"}
+            <section class="panel">
+              <h2>Updates</h2>
+              {#if !supports(app.info, "updates")}<p class="muted">
+                  This build receives updates through its distribution channel, such as the App
+                  Store.
+                </p>{/if}
+              <label class="setting">
+                <span class="text">
+                  <strong>Look for updates at start</strong>
+                  <small>Nothing is installed without your click.</small>
+                </span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  class="switch"
+                  disabled={!supports(app.info, "updates")}
+                  bind:checked={draft.checkUpdates}
+                />
+              </label>
+              <label class="setting">
+                <span class="text">
+                  <strong>Look for mod updates at start</strong>
+                  <small
+                    >Once a day, for the mods you added from a link. The Mods tab still looks when
+                    you ask.</small
+                  >
+                </span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  class="switch"
+                  disabled={!supports(app.info, "updates")}
+                  bind:checked={draft.checkModUpdates}
+                />
+              </label>
+              <label class="setting">
+                <span class="text">
+                  <strong>{SETTINGS_TEXT.autoUpdate}</strong>
+                  <small>{SETTINGS_TEXT.autoUpdateLine}</small>
+                </span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  class="switch"
+                  disabled={!supports(app.info, "updates")}
+                  bind:checked={draft.autoUpdateMods}
+                />
+              </label>
+              <label class="setting">
+                <span class="text">
+                  <strong>{SETTINGS_TEXT.cleanUp}</strong>
+                  <small>{SETTINGS_TEXT.cleanUpLine}</small>
+                </span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  class="switch"
+                  bind:checked={draft.cleanupUnusedDeps}
+                />
+              </label>
+              {#if app.info?.updateChannels && supports(app.info, "updates")}
+                <div class="setting">
+                  <span class="text">
+                    <strong>Channel</strong>
+                    <small>
+                      {#if channel === "dev"}
+                        The newest build of <span class="mono">{devBranch}</span>, tried less.
+                      {:else}
+                        The released versions.
+                      {/if}
+                    </small>
+                  </span>
+                  <div class="segmented" role="radiogroup" aria-label="Update channel">
+                    <button
+                      role="radio"
+                      aria-checked={channel === "stable"}
+                      onclick={() => (draft.updateChannel = "stable")}>Stable</button
+                    >
+                    <button
+                      role="radio"
+                      aria-checked={channel === "dev"}
+                      onclick={() => (draft.updateChannel = "dev")}>Development</button
+                    >
+                  </div>
+                </div>
+                <!-- A fork's launcher may follow any branch of the fork that CI builds (launcher.yml publishes
+             each one's rolling launcher-dev-<branch> release); OpenRAC's own follows master. -->
+                {#if channel === "dev" && app.info.updateChannels.dev.fork}
+                  <div class="field">
+                    <label for="update-branch">Branch</label>
+                    <input
+                      id="update-branch"
+                      type="text"
+                      class="mono"
+                      list="update-branches"
+                      autocomplete="off"
+                      spellcheck="false"
+                      placeholder={`Empty: ${builtBranch}`}
+                      bind:value={draft.updateBranch}
+                    />
+                    <datalist id="update-branches">
+                      {#each branches as branch (branch)}<option value={branch}></option>{/each}
+                    </datalist>
+                    <p class="dim note">
+                      Development builds of this branch of <span class="mono"
+                        >{app.info.updateChannels.dev.repository}</span
+                      >; only a build newer than yours installs.
+                    </p>
+                  </div>
+                {/if}
+              {/if}
+              <p class="dim note status">
+                <button
+                  class="link"
+                  disabled={looked === "looking" || !supports(app.info, "updates")}
+                  onclick={() => void checkNow()}>Check now</button
+                >
+                {#if looked === "looking"}· Looking…{:else if app.update?.missingBuild}· {versionLabel(
+                    app.update.version,
+                    app.update.commit,
+                  )}
+                  is out, but not yet for this system.
+                  <button class="link" onclick={() => (app.showUpdateModal = true)}>Details</button
+                  >{:else if app.update?.switchTo}· {channelName(app.update.switchTo)}
+                  {versionLabel(app.update.version, app.update.commit)} can replace this build.
+                  <button class="link" onclick={() => (app.showUpdateModal = true)}>Switch</button
+                  >{:else if looked === "found" || app.update}· {app.update
+                    ? versionLabel(app.update.version, app.update.commit)
+                    : "A new version"} is out.
+                  <button class="link" onclick={() => (app.showUpdateModal = true)}>Update</button
+                  >{:else if looked === "none"}· You have the latest ({versionLabel(
+                    app.info?.version ?? "",
+                    app.info?.commit,
+                  )}).{:else if looked === "failed"}· Could not check: {lookError}.{/if}
+                {#if source && supports(app.info, "updates")}
+                  · <button class="link" onclick={() => void api.openUrl(source.page)}
+                    >Releases</button
+                  >
+                  {#if app.config?.developer}
+                    · <span class="mono"
+                      >{source.page.replace(/^https:\/\/|\/releases.*$/g, "")} · {source.channel ??
+                        "Stable"}</span
+                    >
+                  {/if}
+                {/if}
+              </p>
+            </section>
+          {:else}
+            <section class="panel">
+              <h2>Advanced</h2>
+              <label class="setting">
+                <span class="text">
+                  <strong>Detailed game logs</strong>
+                  <small
+                    >More detail in the game's log. Turn on when we ask for it in a bug report.</small
+                  >
+                </span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  class="switch"
+                  bind:checked={draft.detailedGameLog}
+                />
+              </label>
+              {#if app.info?.platform === "linux"}
+                <!-- The launcher's own window without WebKitGTK's accelerated compositing
+               (core/src/webkit.rs); on by itself after a start that crashed. -->
+                <label class="setting">
+                  <span class="text">
+                    <strong>Safe rendering</strong>
+                    <small>For a launcher that crashes or stays blank. The launcher restarts.</small
+                    >
+                  </span>
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    class="switch"
+                    bind:checked={draft.safeRendering}
+                  />
+                </label>
+              {/if}
+              <label class="setting">
+                <span class="text">
+                  <strong>Advanced save editing</strong>
+                  <small
+                    >Story flags and raw bytes in the save editor. Your saves are backed up first.</small
+                  >
+                </span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  class="switch"
+                  bind:checked={draft.saveEditorAdvanced}
+                />
+              </label>
+              <!-- Asked for here only while missing (an installed launcher carries both); a
+               contributor sets them on the Develop tab. -->
+              {#if rootHere}
                 <PathField
                   label="OpenRAC folder"
                   hint="Your copy of OpenRAC: the folder with games/ and tools/ in it."
                   folder
                   bind:value={draft.root}
                   candidates={found?.roots}
-                  detail={draft.developer}
                   check={root}
                 />
+                {#if !draft.root}
+                  <p class="dim note">
+                    No copy yet? <button class="link" onclick={() => void api.openUrl(REPO_URL)}
+                      >Get OpenRAC</button
+                    >, then choose its folder here.
+                  </p>
+                {/if}
               {/if}
-              {#if !onAndroid}
+              {#if !app.info?.standalone && !onAndroid && !app.config?.python}
                 <PathField
                   label="Python"
                   hint="Python 3.10 or newer: OpenRAC's tools run with it."
                   bind:value={draft.python}
                   candidates={found?.pythons}
-                  detail={draft.developer}
                   check={tool("python")}
                 />
-                <PathField
-                  label="Docker"
-                  hint="The build container of Ratchet & Clank (PAL) and Deadlocked runs in it, on Linux and macOS. Optional."
-                  bind:value={draft.docker}
-                  candidates={found?.dockers}
-                  detail={draft.developer}
-                  check={tool("docker")}
-                />
               {/if}
-              {#if app.info}
-                <dl class="facts">
-                  <dt>System</dt>
-                  <dd>{app.info.platform}</dd>
-                  {#if app.info.configFile}<dt>Settings file</dt>
-                    <dd class="mono">{app.info.configFile}</dd>{/if}
-                </dl>
-              {/if}
-            </div>
+            </section>
           {/if}
-          {#if draft.developer && draft.discordRpc && !onAndroid}
-            <div class="field">
-              <label for="discord-client-id">Discord application ID</label>
-              <input
-                id="discord-client-id"
-                type="text"
-                class="mono"
-                placeholder="Empty: OpenRAC's own"
-                aria-invalid={!!discordIdError}
-                bind:value={draft.discordClientId}
-              />
-              {#if discordIdError}<p class="err note" role="alert">{discordIdError}</p>{/if}
-              <p class="dim note">
-                To show your own name and art, create an app at
-                <button
-                  class="link"
-                  onclick={() => void api.openUrl("https://discord.com/developers/applications")}
-                >
-                  discord.com/developers/applications
-                </button>.
-              </p>
-            </div>
-          {/if}
-        </section>
-      {/if}
-    </div>
+        </div>
+      {/key}
 
-    <p class="dim about">
-      OpenRAC Launcher {versionLabel(app.info?.version ?? "", app.info?.commit)}
-      <!-- The header's links, which Android's navigation has no room for. -->
-      {#if onAndroid}
-        · <button class="link" onclick={() => void api.openUrl(SITE_URL)}>openrac.dev</button>
-        · <button class="link" onclick={() => void api.openUrl(DISCORD_URL)}>Discord</button>
-      {/if}
-    </p>
+      <p class="dim about">
+        OpenRAC Launcher {versionLabel(app.info?.version ?? "", app.info?.commit)}
+        <!-- The header's links, which Android's navigation has no room for. -->
+        {#if onAndroid}
+          · <button class="link" onclick={() => void api.openUrl(SITE_URL)}>openrac.dev</button>
+          · <button class="link" onclick={() => void api.openUrl(DISCORD_URL)}>Discord</button>
+        {/if}
+      </p>
+    </div>
   {/if}
 </div>
 
@@ -1012,6 +890,8 @@
     outline-offset: 2px;
   }
 
+  /* The view that slides in keeps the page's own spacing between its parts. */
+  .inner,
   .tabpanel {
     display: flex;
     flex-direction: column;
@@ -1125,37 +1005,23 @@
     border-top: 1px solid var(--line);
   }
 
-  .dev {
-    display: flex;
-    flex-direction: column;
-    margin: 4px 0 6px;
-    padding-left: 16px;
-    border-left: 1px solid var(--line);
-  }
-
-  .facts {
-    display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
-    gap: 4px 14px;
-    margin: 12px 0 4px;
-    font-size: 0.8125rem;
-  }
-
-  .facts dt {
-    color: var(--dim);
-  }
-
-  .facts dd {
-    margin: 0;
-    overflow-wrap: anywhere;
-  }
-
   details.more > summary h2 {
     margin: 0;
   }
 
   details.more[open] > summary {
     margin-bottom: 6px;
+  }
+
+  /* As wide as the server's host and port under it, so the two fields line up. */
+  .setting .name {
+    flex: none;
+    width: 413px;
+    max-width: 50%;
+  }
+
+  .setting small.err {
+    color: var(--err);
   }
 
   .field {

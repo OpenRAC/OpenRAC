@@ -77,6 +77,67 @@ fn version_of_image(catalog: &Catalog, game: &str, image: &Path) -> Option<Strin
     catalog.version_of_disc(Some(game), &id.serial, id.version.as_deref()).map(|v| v.key.clone())
 }
 
+/// The image `version` was set up from or the player chose for it (`disc_images`), while it is
+/// still there and still that disc.
+pub fn remembered_image(config: &Config, version: &crate::catalog::Version) -> Option<PathBuf> {
+    let path = config.disc_images.get(&version.key).filter(|path| path.is_file())?;
+    let id = discs::identity_of(path)?;
+    let stated = version.disc.as_ref().and_then(|d| d.version.as_deref());
+    (id.serial == version.serial && (stated.is_none() || stated == id.version.as_deref())).then(|| path.clone())
+}
+
+/// One disc of a game in the Storage tile: where its image is and how big.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscRow {
+    /// `rac1/pal`.
+    pub version: String,
+    pub serial: String,
+    /// Where the image is, as the player reads it. None: no image is known.
+    pub image: Option<String>,
+    #[ts(type = "number")]
+    pub bytes: u64,
+    /// This version has a set-up, in place or kept aside.
+    pub set_up: bool,
+}
+
+/// The discs of `game` the launcher knows ([`known`]), for the Storage tile. A set-up's own
+/// copy of the image counts when no other is known.
+pub fn rows(config: &Config, catalog: &Catalog, found: &[FoundDisc], game: &str) -> Vec<DiscRow> {
+    let Some(entry) = catalog.games.iter().find(|g| g.id == game) else { return Vec::new() };
+    let install = config.install_dir.as_deref();
+    let mut out = Vec::new();
+    for (key, image) in known(config, catalog, found, game) {
+        let Some(v) = entry.versions.iter().find(|v| v.key == key) else { continue };
+        let own = install.and_then(|dir| {
+            let active = install::data_dir(dir, game).join("iso_data").join(game);
+            [active, kept(dir, "iso_data", game, &key)]
+                .into_iter()
+                .filter(|d| install::build_info(d).is_some_and(|b| b.version == key))
+                .map(|d| d.join("disc.iso"))
+                .find(|p| p.is_file())
+        });
+        let image = image.or(own);
+        out.push(DiscRow {
+            bytes: image.as_deref().and_then(|p| std::fs::metadata(p).ok()).map_or(0, |m| m.len()),
+            image: image.map(|p| p.display().to_string()),
+            set_up: install.is_some_and(|dir| has_set_up(dir, game, &key)),
+            version: key,
+            serial: v.serial.clone(),
+        });
+    }
+    out
+}
+
+/// The player says `image` is a disc of `game`: remembered as the image of the version it is.
+/// Returns that version; the caller saves `config`. An error when it is not a disc of the game.
+pub fn set_image(config: &mut Config, catalog: &Catalog, game: &str, image: &Path) -> Result<String, String> {
+    let version = version_of_image(catalog, game, image)
+        .ok_or_else(|| format!("{} is not a disc image of this game", image.display()))?;
+    remember(config, catalog, game, image);
+    Ok(version)
+}
+
 /// Every disc of `game` the launcher knows, by version in the catalogue's order, with its image
 /// when one is known: one found in the games folder (`found`), else the one the version was set
 /// up from (`disc_images`) while it is still that disc; a version with a set-up and neither is

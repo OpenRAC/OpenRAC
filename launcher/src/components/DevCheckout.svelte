@@ -1,10 +1,9 @@
 <script lang="ts">
-  // Develop's "This checkout": the OpenRAC folder, how many of the games' disc images are in
+  // Develop's checkout steps: the OpenRAC folder, how many of the games' disc images are in
   // baserom/, and the checkout's own actions (identify discs, place inputs, the tools' tests).
-  import { app, refresh } from "$lib/app.svelte";
+  import { app } from "$lib/app.svelte";
 
   import ActionRow from "./ActionRow.svelte";
-  import Icon from "./Icon.svelte";
 
   const repo = { kind: "repository" } as const;
   const lib = $derived(app.library);
@@ -17,10 +16,7 @@
 {#if lib}
   <section class="panel">
     <div class="row">
-      <h2 class="grow">This checkout</h2>
-      <button class="ghost small" onclick={() => void refresh()}
-        ><Icon name="refresh" size={14} />Refresh</button
-      >
+      <h2 class="grow">Checkout steps</h2>
     </div>
     <p class="where">
       <span class="mono">{lib.root}</span>

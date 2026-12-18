@@ -1,9 +1,10 @@
 <script lang="ts">
-  // Settings, Controls, Keyboard and mouse: the built-in entry's page (core keyboard_mouse.rs) for
-  // one game version, the keys, mouse and gyro tabs as ModPage.svelte draws them. Back returns to
-  // Settings.
+  // Settings, Controls, Keyboard and mouse: the game's keyboard and mouse framework (core
+  // keyboard_mouse.rs) for one game version, its keys, mouse and gyro tabs drawn with the settings
+  // rows of ModPage.svelte. Back returns to Settings.
   import { api, errorText, type PluginView } from "$lib/api";
   import { app } from "$lib/app.svelte";
+  import * as T from "$lib/modsText";
 
   import ModPage from "./ModPage.svelte";
   import Reason from "./Reason.svelte";
@@ -56,6 +57,7 @@
     onremove={none}
     {onback}
     backTo="Settings"
+    plainHead={T.KEYBOARD_MOUSE.line(v?.title ?? "this game")}
   />
 {:else if failed}
   <Reason text={failed} tone="err" />

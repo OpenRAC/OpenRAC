@@ -20,6 +20,7 @@ import type { ControlsView } from "./generated/ControlsView";
 import type { Detected } from "./generated/Detected";
 import type { Differences } from "./generated/Differences";
 import type { DifferenceView } from "./generated/DifferenceView";
+import type { DiscRow } from "./generated/DiscRow";
 import type { EditorInstall } from "./generated/EditorInstall";
 import type { EditorState } from "./generated/EditorState";
 import type { ExportedSaves } from "./generated/ExportedSaves";
@@ -431,7 +432,7 @@ let config: Config = {
   gameRenderers: {},
   gameGpuDrivers: {},
   safeRendering: false,
-  titleBar: "auto",
+  titleBar: "custom",
   // ?mods: the Mods switch under Play is on.
   playWithMods: new URLSearchParams(typeof location === "undefined" ? "" : location.search).has(
     "mods",
@@ -664,15 +665,25 @@ function mockStorage(game: string): StorageView {
   });
   const parts = installs[game]
     ? [
-        part("image", "Disc image", "A copy of your disc. The game reads it.", 4310),
-        part("levels", "Game levels", "The levels read from your disc, in the game's format.", 950),
-        part("disc-files", "Disc files", "Files from your disc the game reads directly.", 610),
-        part("textures", "Texture packs", "Texture and model packs.", 820),
+        part("image", "Disc image", "A copy of your disc, kept to read its levels again.", 4310),
+        part(
+          "levels",
+          "Game levels",
+          "The levels from your disc, changed into the format OpenRAC plays.",
+          950,
+        ),
+        part(
+          "disc-files",
+          "Game program",
+          "The game's own program and files, unpacked from your disc.",
+          610,
+        ),
         part("lighting", "Enhanced lighting", "Lighting baked for Enhanced graphics.", 96),
+        part("saves", "Saves", "Your memory cards for this game.", 0.25),
+        part("textures", "Texture packs", "Texture and model packs.", 820),
         part("mods", "Mods", "This game's mods.", 41),
         part("logs", "Logs and crash reports", "A log each time you play, and crash reports.", 6.4),
-        part("saves", "Saves", "Your memory cards for this game.", 0.25),
-      ].sort((a, b) => b.bytes - a.bytes)
+      ]
     : [];
 
   return {
@@ -772,7 +783,7 @@ function view(action: RawAction, st: VersionStatus | null, version?: string): Ac
         artifact: artifactMissing,
       };
       const words: Record<string, string> = {
-        disc: "your disc image (baserom/)",
+        disc: "your disc image (choose it in Storage)",
         inputs: "the inputs Place inputs puts in the game",
         toolchains: "the compilers in toolchains/",
         python: "Python (Settings)",
@@ -3759,6 +3770,55 @@ export async function mockCall(
           : [];
 
       return delay<DiscScan>({ found, choices });
+    }
+
+    case "game_discs": {
+      // The set-up region with its image; ?discs=both adds a second; ?nodisc: its image is gone.
+      const game = args.game as string;
+      const params = new URLSearchParams(location.search);
+      const set = installs[game];
+
+      if (!set) return delay<DiscRow[]>([]);
+      const gone = params.has("nodisc");
+      const rows: DiscRow[] = [
+        {
+          version: set.version,
+          serial: set.serial,
+          image: gone
+            ? null
+            : (config.discImages[set.version] ??
+              `/home/you/Games/PlayStation 2/Ratchet and Clank/${set.serial}.iso`),
+          bytes: gone ? 0 : 4310 * (1 << 20),
+          setUp: true,
+        },
+      ];
+
+      if (game === "rac1" && params.get("discs") === "both") {
+        const other = set.version === "rac1/pal" ? "rac1/ntsc" : "rac1/pal";
+
+        rows.push({
+          version: other,
+          serial: other === "rac1/pal" ? "SCES_509.16" : "SCUS_971.99",
+          image: `${config.discsDir ?? "/home/you/Games"}/Ratchet & Clank (${other === "rac1/pal" ? "Europe" : "USA"}).iso`,
+          bytes: 3980 * (1 << 20),
+          setUp: false,
+        });
+      }
+
+      return delay<DiscRow[]>(rows);
+    }
+
+    case "set_disc_image": {
+      const set = installs[args.game as string];
+
+      if (set) {
+        config = {
+          ...config,
+          discImages: { ...config.discImages, [set.version]: args.image as string },
+        };
+      }
+
+      return delay<Config>(config);
     }
 
     case "choose_disc": {

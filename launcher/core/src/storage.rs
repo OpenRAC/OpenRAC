@@ -26,7 +26,7 @@ pub struct StoragePart {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct StorageView {
-    /// The game's own parts, largest first; empty ones left out.
+    /// The game's own parts, the most needed first (`ORDER`); empty ones left out.
     pub parts: Vec<StoragePart>,
     #[ts(type = "number")]
     pub total: u64,
@@ -53,7 +53,7 @@ pub struct Inputs<'a> {
 
 /// The parts of the game folder: (id, label, help, the top-level folders in it).
 const PARTS: [(&str, &str, &str, &[&str]); 8] = [
-    ("levels", "Game levels", "The levels read from your disc, in the game's format.", &["port"]),
+    ("levels", "Game levels", "The levels from your disc, changed into the format OpenRAC plays.", &["port"]),
     ("built", "Built game", "The game built on this computer.", &["out", "decompiler_out"]),
     ("lighting", "Enhanced lighting", "Lighting baked for Enhanced graphics.", &["probes", "probe"]),
     ("textures", "Texture packs", "Texture and model packs.", &["texture_packs", "overrides"]),
@@ -61,6 +61,24 @@ const PARTS: [(&str, &str, &str, &[&str]); 8] = [
     ("editor", "Editor projects", "Levels from the level editor.", &["levels", "packed"]),
     ("exports", "Exports", "Models, textures and sounds you exported.", &["exports", "interface_runs"]),
     ("logs", "Logs and crash reports", "A log each time you play, and crash reports.", &["crashes"]),
+];
+
+/// The parts in the order the page lists them: what the game needs first, then what the player
+/// added, then what only piles up.
+const ORDER: [&str; 13] = [
+    "image",
+    "levels",
+    "disc-files",
+    "built",
+    "lighting",
+    "saves",
+    "textures",
+    "mods",
+    "editor",
+    "exports",
+    "dumps",
+    "logs",
+    "other",
 ];
 
 fn part(id: &str, label: &str, help: &str, bytes: u64) -> StoragePart {
@@ -71,8 +89,13 @@ fn part(id: &str, label: &str, help: &str, bytes: u64) -> StoragePart {
 pub fn of(inputs: &Inputs) -> StorageView {
     let mut parts = Vec::new();
     let (image, disc_files) = iso_data(&inputs.data.join("iso_data"));
-    parts.push(part("image", "Disc image", "A copy of your disc. The game reads it.", image));
-    parts.push(part("disc-files", "Disc files", "Files from your disc the game reads directly.", disc_files));
+    parts.push(part("image", "Disc image", "A copy of your disc, kept to read its levels again.", image));
+    parts.push(part(
+        "disc-files",
+        "Game program",
+        "The game's own program and files, unpacked from your disc.",
+        disc_files,
+    ));
 
     let mut other = 0;
     let mut logs = 0;
@@ -102,7 +125,7 @@ pub fn of(inputs: &Inputs) -> StorageView {
     parts.push(part("other", "Other", "Anything else in the game's folder.", other));
 
     parts.retain(|p| p.bytes > 0);
-    parts.sort_by_key(|p| std::cmp::Reverse(p.bytes));
+    parts.sort_by_key(|p| ORDER.iter().position(|id| *id == p.id).unwrap_or(ORDER.len()));
     let total = parts.iter().map(|p| p.bytes).sum();
 
     let mut shared = Vec::new();
@@ -176,7 +199,7 @@ mod tests {
     }
 
     #[test]
-    fn each_folder_counts_in_its_part_largest_first() {
+    fn each_folder_counts_in_its_part_in_the_fixed_order() {
         let dir = tempfile::tempdir().unwrap();
         let data = dir.path().join("data");
         write(&data.join("iso_data/rac1/disc.iso"), 5000);
@@ -206,8 +229,8 @@ mod tests {
                 ("levels", 2000),
                 ("disc-files", 300),
                 ("lighting", 100),
-                ("mods", 50),
                 ("saves", 40),
+                ("mods", 50),
                 ("logs", 10),
                 ("other", 7)
             ]

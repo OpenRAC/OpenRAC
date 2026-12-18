@@ -6,7 +6,15 @@
   // On Android the same places are a navigation rail on the left, or a bar at the bottom when
   // the window is narrow, as Android's own apps have them (Material's navigation rail and bar).
   import { api, inTauri, onAndroid } from "$lib/api";
-  import { app, jobs, openDevelop, type Page, pendingJobs, runningJob } from "$lib/app.svelte";
+  import {
+    app,
+    jobs,
+    openDevelop,
+    openGames,
+    type Page,
+    pendingJobs,
+    runningJob,
+  } from "$lib/app.svelte";
   import { supports } from "$lib/capabilities";
   import { DISCORD_URL, SITE_URL } from "$lib/links";
   import { barContextMenu, barKeyDown, barPointerDown } from "$lib/titleBar.svelte";
@@ -22,17 +30,15 @@
   let { setup = false, shown }: { setup?: boolean; shown?: Page } = $props();
 
   // A player has three places to be: the games, modding and the settings. What the launcher
-  // ran (Activity) opens from the running job here and from a game's menu. With
-  // developer tools on, Develop is a tab of its own: the checkout, each version and the jobs.
+  // ran (Activity) opens from the running job here and from a game's menu. Develop is the
+  // contributor's tab: the overview, each version and the jobs.
   const tabs = $derived<{ page: Page; label: string; icon: IconName }[]>([
     { page: "library", label: "Games", icon: "library" },
     // Every launcher, installed or on a checkout (an installed one mods in its data folder,
     // tools/bundle_standalone.py). Android's has the mods, Enhanced graphics and the packs, without
     // the level editor (no OpenRAC Editor there: Mods.svelte).
     { page: "mods", label: "Mods", icon: "edit" },
-    ...(app.config?.developer
-      ? [{ page: "develop" as Page, label: "Develop", icon: "terminal" as IconName }]
-      : []),
+    { page: "develop", label: "Develop", icon: "terminal" },
     { page: "settings", label: "Settings", icon: "gear" },
   ]);
 
@@ -183,7 +189,8 @@
   {:else}
     <button
       class="brand"
-      onclick={() => (app.page = "library")}
+      data-drag
+      onclick={openGames}
       aria-label="OpenRAC: your games"
       title={app.info?.version
         ? `OpenRAC Launcher ${versionLabel(app.info.version, app.info.commit)}`
@@ -219,13 +226,17 @@
             <button
               class="tab"
               class:on
+              data-drag
               disabled={tab.page === "mods" && !supports(app.info, "mods")}
               title={tab.page === "mods" && !supports(app.info, "mods")
                 ? "Mods are not available in this build"
                 : undefined}
               data-page={tab.page}
               aria-current={on ? "page" : undefined}
-              onclick={() => (app.page = tab.page)}
+              onclick={() => {
+                if (tab.page === "library") openGames();
+                else app.page = tab.page;
+              }}
             >
               <span class="icon">
                 <Icon name={tab.icon} size={onAndroid ? 22 : 17} />
@@ -425,6 +436,16 @@
 
   button.brand:active {
     filter: none;
+  }
+
+  /* A press dims a tab's own fill, not the tab: a filter on the tab would lift its fill over the
+     open tab's pill, so the open tab went dark while held. */
+  .tab:active {
+    filter: none;
+  }
+
+  .tab:active:not(.on)::before {
+    filter: brightness(0.88);
   }
 
   /* Its mark alone, for a window too narrow for the name (below). */

@@ -10,6 +10,7 @@ import {
   cancel,
   copyingDisc,
   failedKey,
+  findDiscImage,
   forgetWarning,
   gameWindow,
   guard,
@@ -42,6 +43,7 @@ export type PlayerKind =
   | "build"
   | "levels" // built, but the levels the game draws are not read from the disc yet
   | "rebuild" // not built, and Rebuild can make it again (rebuildSteps)
+  | "find-disc" // a step that reads the disc image is next, and the image is gone
   | "blocked"; // a port exists but something it needs is missing
 
 export interface PlayerState {
@@ -519,6 +521,24 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
     };
   }
 
+  // The game is set up, and what is next reads the disc image, which is not where it was.
+  const discGone = [files, levels].some(
+    (a) => a && !a.done && !a.runnable && a.blockers.some((b) => b.includes("disc image")),
+  );
+
+  if (discGone && game.install?.extracted) {
+    return {
+      ...base,
+      kind: "find-disc",
+      label: "Find disc image",
+      icon: "disc",
+      hint: "The next step reads your disc image, and it is not where it was. Choose where it is now.",
+      primary: true,
+      status: "Disc image not found",
+      tone: "warn",
+    };
+  }
+
   if (!isBuilt(game, v) && rebuildSteps(v)) {
     return {
       ...base,
@@ -744,6 +764,12 @@ async function act(v: VersionView, state: PlayerState): Promise<void> {
     } finally {
       forgetWarning(scope, "play");
     }
+
+    return;
+  }
+
+  if (state.kind === "find-disc") {
+    await findDiscImage(v.game, v.title);
 
     return;
   }

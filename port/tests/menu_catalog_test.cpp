@@ -76,7 +76,7 @@ constexpr Old kOld[] = {
     {kDesktop, "Record diagnostics: Gameplay recording", Id::RecordGameplay},
     {kDesktop, "Record diagnostics: Recording length", Id::RecordLength},
     {kDesktop, "Record diagnostics: Graphics sweep", Id::RecordSweep},
-    // The recordings' folder is a row of the Files tab, with every other folder.
+    // The recordings' folder is a row of the Storage tab, with every other folder.
     {kDesktop, "Record diagnostics: Open recordings folder", Id::FilePlaces},
     {kTouch, "Recordings folder", Id::FilePlaces},
     {kDesktop, "Simulate slow CPU", Id::SlowCpu},

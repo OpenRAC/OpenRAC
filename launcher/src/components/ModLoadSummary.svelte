@@ -73,14 +73,9 @@
 </script>
 
 <section class="panel load-summary" aria-label="Level and asset pack summary">
-  <div class="summary-head">
-    <div class="eyebrow">
-      LEVELS &amp; ASSET PACKS {#if !inTauri}<span> · PREVIEW DATA</span>{/if}
-    </div>
-    <div class="title">
-      <h2>Before you play <span class="badge">{edition}</span></h2>
-      <span class="badge status" class:ready={enabled && current && !hasNotes}>{statusLabel}</span>
-    </div>
+  <div class="title">
+    <h2>Prepared mods <span class="badge">{edition}</span></h2>
+    <span class="badge status" class:ready={enabled && current && !hasNotes}>{statusLabel}</span>
   </div>
   {#if error}
     <p class="notice">The pack summary could not be read. {error}</p>
@@ -89,14 +84,11 @@
     </div>
   {:else if summary}
     <p class="notice" class:quiet={enabled && current && !hasNotes}>
-      {#if !enabled}The next launch uses the original levels. Turn on <strong>Mods</strong> under Play
-        to use your edits.
-      {:else if !prepared}Your packs are selected, but no prepared content is recorded for {edition} yet.
-      {:else if summary.stale}Your selection or packed files changed. Prepare again to confirm the
-        next launch.
-      {:else if hasNotes}The files are prepared for {edition}, with notes to review below.
-      {:else}These are the files prepared for {edition}. Launch with <strong>Mods</strong> enabled to
-        use them.{/if}
+      {#if !enabled}Plays the original levels. Turn on <strong>Mods</strong> under Play to use your edits.
+      {:else if !prepared}Nothing is prepared yet.
+      {:else if summary.stale}Your mods changed. Prepare again.
+      {:else if hasNotes}Prepared, with notes in the details.
+      {:else}Your edits and packs are ready.{/if}
     </p>
     <div class="metrics" class:previous={!enabled || !current}>
       {#each [{ label: "Objects & gameplay", levels: summary.gameplayLevels }, { label: "Scenery", levels: summary.sceneryLevels }, { label: "Terrain", levels: summary.terrainLevels }, { label: "Collision", levels: summary.collisionLevels }] as item (item.label)}
@@ -142,7 +134,7 @@
               : "not confirmed in the prepared content"}.
           </p>{/if}
       </div>
-      <details class="more recorded-edits" open>
+      <details class="more recorded-edits">
         <summary>Edits recorded by the packer</summary>
         <p class="caption">
           The latest packing report. It can include object, gameplay and collision edits.
@@ -165,12 +157,12 @@
     <div class="summary-foot">
       <span class="caption"
         >{summary.preparedAt
-          ? `Last prepared for ${summary.preparedVersion ? regionLabel(summary.preparedVersion) : "an unknown edition"} · ${new Date(summary.preparedAt * 1000).toLocaleString()}`
-          : "Preparing a pack does not start the game."}</span
+          ? `Prepared ${new Date(summary.preparedAt * 1000).toLocaleString()}`
+          : ""}</span
       >
       <div class="actions">
-        <button class="ghost" disabled={loading} onclick={() => void refresh()}>Refresh</button
-        ><button disabled={!canPrepare || !inTauri} onclick={prepare}>Prepare current mods</button>
+        <button class="small" disabled={loading} onclick={() => void refresh()}>Refresh</button>
+        <button class="small" disabled={!canPrepare || !inTauri} onclick={prepare}>Prepare</button>
       </div>
     </div>
   {:else}<p class="muted">Reading your pack selection…</p>{/if}
@@ -182,19 +174,6 @@
     display: flex;
     flex-direction: column;
     gap: 16px;
-  }
-
-  .summary-head {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .eyebrow {
-    font-size: 0.75rem;
-    font-weight: 600;
-    letter-spacing: 0.1em;
-    color: var(--brand);
   }
 
   .title {
@@ -417,7 +396,12 @@
   .actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 8px;
+  }
+
+  .actions button {
+    min-width: 96px;
+    justify-content: center;
   }
 
   @media (max-width: 800px) {

@@ -166,5 +166,12 @@ export function arrive(delay = 0): FlyParams {
   return slides ? { duration: 0 } : enter(delay);
 }
 
+/** A tab's panel inside a page (Settings, Mods), or a page inside one (Keyboard and mouse): in
+ *  from the side it lies on, fading in. WAY is 1 for a tab further along (from the right), -1 for
+ *  one before it. */
+export function tabIn(way: 1 | -1): FlyParams {
+  return { x: 24 * way, opacity: 0, duration: reduced ? 0 : 240, easing: cubicOut };
+}
+
 /** What unfolds and folds away. */
 export const fold: SlideParams = { duration: reduced ? 0 : 180, easing: cubicOut };

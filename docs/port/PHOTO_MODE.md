@@ -112,7 +112,7 @@ word Resolution turns gold. A long exposure is always the window's size.
 
 ## Photos
 
-Photos go to the screenshots folder (Files tab). The panel, the grid and the frame counter are
+Photos go to the screenshots folder (Storage tab). The panel, the grid and the frame counter are
 not in them. The HUD is in
 them only when Game HUD is on. The gallery shows that folder, newest first. It never deletes.
 

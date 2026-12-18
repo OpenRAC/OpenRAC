@@ -892,7 +892,7 @@ void panel(const Shown& shown) {
 }
 
 // A screenshot's file: in OpenRAC's screenshots folder (program/file_places.h), which the menu's
-// Files tab opens, ending in `extension`. A second one of the same tick (a held game, photo mode)
+// Storage tab opens, ending in `extension`. A second one of the same tick (a held game, photo mode)
 // gets _2, _3 and so on. A name given out is not given again in this run, even before its file is
 // written (a large photo is written on a thread of its own, seconds later).
 std::string shot_name(std::uint64_t tick, bool enhanced, const char* extension = ".png") {

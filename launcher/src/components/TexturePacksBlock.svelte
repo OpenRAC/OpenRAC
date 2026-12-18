@@ -4,10 +4,10 @@
   // a player follows: save the game's pictures while playing, then repaint or upscale them into their
   // pack. The pack itself is a row of My mods' packs (PacksPanel.svelte), where it is switched on,
   // shared or replaced; a line here says so, with the way there. Counts per folder (Interface,
-  // Shared, each planet); the folders themselves open from Settings, Files. Hashes, paths and the
+  // Shared, each planet); the folders themselves open from Storage. Hashes, paths and the
   // environment the game is started with stay out of sight: they are in the docs.
   import { api, type TexturePackView, type VersionView } from "$lib/api";
-  import { openFilesSettings, toast } from "$lib/app.svelte";
+  import { openStorage, toast } from "$lib/app.svelte";
   import { grouped } from "$lib/format";
   import { keepRead, lastRead } from "$lib/lastRead";
   import { TEXTURES } from "$lib/modsText";
@@ -117,10 +117,10 @@
     <ol class="steps">
       <li>
         <div>
-          <h3>Save the game's textures while you play</h3>
+          <h3>Save textures while you play</h3>
           <p class="muted">
-            Every picture the game shows is saved once, sorted into Interface, Shared and a folder
-            for each planet. They come from your disc: keep them to yourself.
+            Each picture the game shows is saved once. They come from your disc: keep them to
+            yourself.
           </p>
         </div>
         <div class="controls">
@@ -148,20 +148,21 @@
       </li>
       <li>
         <div>
-          <h3>Make your own pictures</h3>
+          <h3>Change the pictures</h3>
           <p class="muted">
-            Open a saved picture in any image editor, upscale or repaint it at any size, and keep
-            its file name. Put it in your pack, in any folder.
+            Edit a saved picture at any size, keep its file name, and put it in your pack's folder.
           </p>
-          <p class="muted">
-            PNG works everywhere. For sharp icons, text and logos an SVG works too. For a smaller
-            pack that takes a quarter of the graphics memory, KTX2 in Basis Universal (UASTC or
-            ETC1S; world textures with mip levels).
-          </p>
-          <p class="muted">
-            Animated: put numbered pictures (0001.png, 0002.png…) in a folder named like the saved
-            picture, without .png.
-          </p>
+          <details class="more formats">
+            <summary>Formats and animation</summary>
+            <p class="muted">
+              PNG works everywhere. SVG suits icons, text and logos. KTX2 in Basis Universal (UASTC
+              or ETC1S, world textures with mip levels) takes a quarter of the graphics memory.
+            </p>
+            <p class="muted">
+              Animated: numbered pictures (0001.png, 0002.png…) in a folder named like the saved
+              picture, without .png.
+            </p>
+          </details>
         </div>
         {#if view.packCount}
           <div class="span counts" aria-label="Your pack by folder">
@@ -174,11 +175,8 @@
       </li>
     </ol>
     <p class="where">
-      <Icon name="folder" size={14} /><span class="grow">{TEXTURES.foldersAre}</span>
-      <button class="small" onclick={openFilesSettings}>{TEXTURES.goToFiles}</button>
-    </p>
-    <p class="where">
       <Icon name="info" size={14} /><span class="grow">{TEXTURES.whereItIs}</span>
+      <button class="small" onclick={openStorage}>{TEXTURES.goToFiles}</button>
       {#if onshow}<button class="small" onclick={onshow}>{TEXTURES.goToMine}</button>{/if}
     </p>
   {/if}
@@ -263,6 +261,25 @@
 
   h2 {
     font-size: 1rem;
+  }
+
+  .formats {
+    margin-top: 6px;
+  }
+
+  .formats > summary {
+    justify-content: flex-start;
+    color: var(--soft);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+
+  .formats > summary::after {
+    margin-left: 4px;
+  }
+
+  .formats p {
+    margin: 6px 0 0;
   }
   /* Where the pack is: My mods, with the other packs. */
   .where {

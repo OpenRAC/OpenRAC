@@ -100,6 +100,8 @@
    and a job's strip take the band's full width below. A narrow window puts the column under
    the name. */
 :root:root:not([data-platform="android"]) .hero {
+  /* Play's column (below); GamePlayer reads it to fit the name. */
+  --go-width: 320px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -121,8 +123,18 @@
   color: var(--on-game);
   text-shadow: 0 2px 18px rgb(0 0 0 / 0.45);
 }
+:root:root:not([data-platform="android"]) .hero > .title {
+  /* The column's whole width, so the page knows how much room the name has (GamePlayer). */
+  justify-self: stretch;
+  min-width: 0;
+  position: relative;
+}
+/* A line never breaks: in a window too narrow even for the list's discs, it ends in "...". */
 :root:root:not([data-platform="android"]) .hero > .title .part {
-  white-space: normal;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 :root:root:not([data-platform="android"]) .hero > .title small {
   order: -1;
@@ -142,7 +154,7 @@
   flex-wrap: wrap;
   align-items: stretch;
   gap: 8px;
-  width: 320px;
+  width: var(--go-width);
   max-width: 100%;
 }
 @media (max-width: 900px) {
