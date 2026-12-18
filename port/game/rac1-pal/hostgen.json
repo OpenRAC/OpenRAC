@@ -22,6 +22,7 @@
   "defines": ["OPENRAC_HAS_DISC=1"],
   "aliases": ["include/names.h"],
   "places": "config/overlays/functions.tsv",
+  "params_from_declarations": ["func_L02_002A59D8"],
   "split_places": "tables/split_places.tsv",
   "symbols": ["config/port_symbols.txt"],
   "libraries": "libraries.tsv",

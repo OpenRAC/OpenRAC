@@ -3054,6 +3054,7 @@ class Unit:
         if c.get("kind") == "ImplicitCastExpr" and c.get("castKind") == "BuiltinFnToFnPtr":
             return self.builtin_call(_strip_parens(_inner(c)[0]), args)
         named = None  # the function a call by name reaches through a code address
+        forward_registers = False
         folded = False  # through a place of a name the catalogue folded (openrac_folded_call)
         call_copy = None  # runtime-selected target of a shared caller's own call
         exe_call = None  # a call_copies row's executable target and the function there
@@ -3150,6 +3151,7 @@ class Unit:
                         exe_call = (f"(gaddr)0x{call_copy[4]:08X}u",
                                     self._function_at(-1, call_copy[4]))
                 elif not places and callee_places:
+                    forward_registers = bool(self.fn.extra_params)
                     # Inside a function the catalogue folded (copies that differ in what they
                     # call): the function this copy's own call at that place calls (guest.h).
                     home, canon, size = copy
@@ -3218,6 +3220,8 @@ class Unit:
                     fp = (f"openrac_folded_call((const uint32_t[]){{{literal}}}, {len(places)}, "
                           f"{own}, {own_size}u, {k})")
                     folded = True
+                    wrapper = self.program.lookup(self.unit, sym)
+                    forward_registers = bool(wrapper and wrapper.extra)
                     if copies is not None and self._shared_level() is None:
                         # This function is itself one of several copies in one level's program, and a
                         # copy may call another function at that place than the first copy does (Drek's
@@ -3268,6 +3272,14 @@ class Unit:
         recast = self._recast_call(c, ft, args, result_t, fp)
         if recast is not None:
             return recast
+        if forward_registers:
+            # A folded wrapper can forward a register that only one of its copies takes.
+            # Use the selected definition's thunk on both sides, even at a no-argument
+            # call site. On PAL Aridia the init copy passes f12 with a scratch pointer
+            # while the draw copy reaches a function taking neither.
+            by_kind = self._call_by_kind(fp, args, result_t, forwarded=True)
+            if by_kind is not None:
+                return by_kind
         if named is not None:
             defined = self._call_as_defined(named, fp, args, result_t)
             if defined is not None:
@@ -3387,7 +3399,8 @@ class Unit:
             return f"(gaddr)({text})"
         return f"(({self.host(ctype.strip_quals(result_t))})({text}))"
 
-    def _call_by_kind(self, fp: str, args: list, result_t: ctype.Type, integers_too: bool = False) -> str | None:
+    def _call_by_kind(self, fp: str, args: list, result_t: ctype.Type, integers_too: bool = False,
+                      *, forwarded: bool = False) -> str | None:
         """A call through a folded name's place that passes a float: with the EE's registers, each
         kind in its order (openrac_guest_call_regs). The place is often a small wrapper that the
         runtime resolves to the function it calls (guest.cpp), whose type hostgen does not know, so
@@ -3396,10 +3409,11 @@ class Unit:
         Batalia's bomber tank explosions garbage (blue debris). The callee's thunk gives the
         registers to its own parameters there; elsewhere the call is the same cast as before.
         integers_too: a call that passes integers only goes so as well (a call through a computed
-        address, whose callee may take a float before them). None when nothing passed is a float
-        (or nothing at all, with integers_too), or the arguments do not fit the registers."""
+        address, whose callee may take a float before them). With forwarded, even an empty
+        argument list can leave the caller's registers for a folded wrapper. Return None
+        when the arguments do not fit the registers."""
         classes = [self._arg_class(a) for a in args]
-        if not classes or ("f" not in classes and not integers_too):
+        if not forwarded and (not classes or ("f" not in classes and not integers_too)):
             return None
         if "agg" in classes or self.cls(result_t) in ("rec", "double"):
             return None

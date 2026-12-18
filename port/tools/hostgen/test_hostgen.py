@@ -3324,6 +3324,44 @@ class Places(unittest.TestCase):
             self.assertIn("0x00238128u", text)
             self.assertIn("0x00237B70u", text)
 
+    def test_a_folded_wrapper_forwards_a_float_only_one_copy_needs(self):
+        # PAL Aridia calls one copy with a scale and a second copy with no arguments.
+        # The matched wrapper names only the scratch buffer it passes to its helper.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "game" / "src"
+            src.mkdir(parents=True)
+            (src / "wrapper.c").write_text(
+                "extern void func_L02_002A52B0(void *);\n"
+                "void func_L02_002A59D8(void) { char scratch[64]; func_L02_002A52B0(scratch); }\n")
+            (src / "init.c").write_text(
+                "extern void func_L02_002A59D8(float);\n"
+                "void func_L02_002A52B0(void *dst, float scale) { *(float *)dst = scale; }\n"
+                "void func_L02_002EB5D0(void) { func_L02_002A59D8(1.0f / 6.0f); }\n")
+            (src / "draw.c").write_text(
+                "extern void func_L02_002A59D8(void);\n"
+                "void func_L02_002EB480(void) { func_L02_002A59D8(); }\n")
+            (src.parent / "places.tsv").write_text(
+                "func_L02_002A59D8\tlevel\t28\ta\t1\t02:002A59D8,02:002A5A60\n"
+                "func_L02_002A52B0\tlevel\t28\tb\t1\t02:002A52B0\n"
+                "func_L02_002EB5D0\tlevel\t116\tc\t1\t02:002EB5D0\n"
+                "func_L02_002EB480\tlevel\t336\td\t1\t02:002EB480\n")
+            config = root / "hostgen.json"
+            config.write_text(json.dumps({
+                "sources": ["src"], "includes": [], "places": "places.tsv",
+                "relocate": [0x150000, 0x500000],
+                "params_from_declarations": ["func_L02_002A59D8"],
+            }))
+            out = root / "gen"
+            self.assertEqual(hostgen.main(["--game", str(config), "--source", str(src.parent),
+                                           "--out", str(out), "--jobs", "1", "--quiet"]), 0)
+            body = (out / "wrapper.c").read_text()
+            self.assertIn("openrac_guest_call_regs(openrac_call_in_copy(", body)
+            self.assertIn("(const float[8]){pass_0,", body)
+            for unit in ("init.c", "draw.c"):
+                self.assertIn("openrac_guest_call_regs(openrac_folded_call(", (out / unit).read_text())
+            self.assertIn("func_L02_002A59D8(f[0])", (out / "functions.c").read_text())
+
     def test_a_call_through_a_folded_wrapper_that_passes_a_float_goes_by_kind(self):
         # rac1's Batalia bomber tank calls the colour tween through its level's place of the folded
         # wrapper func_L00_00237B70, declared (float, int, int); the tween there takes (unsigned,
