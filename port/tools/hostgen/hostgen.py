@@ -1942,6 +1942,8 @@ def write_outputs(out: Path, args: argparse.Namespace, cfg: dict, program: Progr
     extra["candidates_used"] = sorted(used)
     extra["overrides_used"] = sorted(overridden)
     extra["results_inherited"] = sorted(inherited)
+    if getattr(program, "resident_predicates", None):
+        extra["resident_predicates"] = program.resident_predicates
     extra["params_widened"] = sorted(getattr(program, "widened", []))
     extra["params_from_declarations"] = sorted(getattr(program, "params_added", []))
     extra["results_widened"] = sorted(getattr(program, "results_widened", []))
@@ -2329,6 +2331,8 @@ def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = Non
              "names": cfg["names"], "groups": cfg["groups"], "prefix": cfg.get("prefix", "")}
 
     program = new_program(cfg, source)
+    if (cfg.get("asm") or {}).get("resident_predicates"):
+        program.resident_excluded = set(used) | set(overridden)
     # The first translation writes every VU0 statement it can as C (vu0asm.py); those it cannot move
     # their functions to the assembly in a second one (users_of_vu0_assembly).
     program.vu0_refused = vu0_refused or frozenset()

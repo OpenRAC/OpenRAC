@@ -1578,6 +1578,17 @@ def call_copy_expr(row: tuple[int, int, int, int, int]) -> str:
     return expr
 
 
+def split_places(program: Program, name: str, variant: str, places: list[tuple[int, int]]) -> None:
+    """Give a folded function's distinct copies their own implementation."""
+    if name in program.places:
+        program.places[name] = [p for p in program.places[name] if p not in places]
+    program.places[variant] = places
+    if name in program.sizes:
+        program.sizes[variant] = program.sizes[name]
+    program.splits.setdefault(name, []).extend(places)
+    program.split_parent[variant] = name
+
+
 def read_split_places(path: Path, program: Program) -> int:
     """Places the catalogue folded into a function by its fingerprint although their code differs
     in a constant or a field offset (port/game/<id>/split_places.tsv: function, the variant's name,
@@ -1603,15 +1614,9 @@ def read_split_places(path: Path, program: Program) -> int:
                 places.append((int(level), int(addr, 16)))
         if not places:
             continue
-        if name in program.places:
-            program.places[name] = [p for p in program.places[name] if p not in places]
-        program.places[variant] = places
-        if name in program.sizes:
-            program.sizes[variant] = program.sizes[name]
-        program.splits.setdefault(name, []).extend(places)
+        split_places(program, name, variant, places)
         if len(cols) > 3 and cols[3].strip():
             program.split_twin[cols[3].strip()] = variant
-        program.split_parent[variant] = name
         count += 1
     return count
 

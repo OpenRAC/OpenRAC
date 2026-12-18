@@ -173,6 +173,26 @@
   "split_places": "tables/split_places.tsv",
   "asm": {
     "enabled": true,
+    "resident_predicates": {
+      "FUN_002069a0": {
+        "digest": "410b5f25debbff1dc00da100124e0860316bb630102886351b7023216368a376",
+        "order": [
+          "func_002069A0", "func_002069B0", "func_002069C0", "func_00206B88",
+          "func_00206B98", "func_00206BA8", "func_00206BB8", "func_00206BC8",
+          "func_00207630", "func_00207640", "func_00207650", "func_00207660",
+          "func_00207670", "func_00207680", "func_002076D0", "func_002076E0",
+          "func_002076F0", "func_00207700", "func_00207710", "func_002079C8",
+          "func_00207AB8", "func_00207AC8", "func_00207AD8", "func_00207AE8",
+          "func_00207AF8", "FUN_0020bf58"
+        ]
+      },
+      "FUN_0020bd30": {
+        "digest": "7ab001648efe586cc8c2dfec34e5beb85ffbb36c39eb04d16fcb097118e6aaeb",
+        "order": [
+          "FUN_0020bd30", "FUN_0020bdc0", "FUN_0020bde8", "FUN_0020be10"
+        ]
+      }
+    },
     "dirs": ["config/us/overlays/asm", "config/us/expected/asm", "config/us/asm",
              "build/baseline/config/us/expected/asm", "build/baseline/config/us/asm"],
     "retail": {"exe": "config/us/SCUS_971.99", "dump": "config/us/overlays"},

@@ -62,6 +62,7 @@ from pathlib import Path
 import asm
 import asmext
 import ctype
+import resident
 import retail
 from lower import FnReport, Unit, UnitReport, Unsupported, _Fn, hexaddr, LEVEL_NAME
 from program import Function, Program, Signature, call_copy as program_call_copy, call_copy_expr, canon, cname, inherit_results, prototype
@@ -2936,6 +2937,8 @@ def run(program: Program, cfg: dict, source: Path, host_text: str = "", jobs: in
     # The retail program's own instructions (retail.py), where the player's executable and level
     # programs are given: everything the assembly files do not have, or all of it without them.
     source_of = retail_source(a, program, base)
+    if a.get("resident_predicates"):
+        resident.apply(program, source_of, a["resident_predicates"])
     if source_of is not None:
         if a.get("discover_entries"):
             # JAL and addresses formed for callbacks identify entries missed
