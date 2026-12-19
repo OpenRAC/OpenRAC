@@ -27,15 +27,15 @@ pub const FORMAT: u32 = 1;
 /// Where the indexes are, in order: the first wins when two list the same id. Settings may name
 /// others (`Config::mod_indexes`).
 pub const INDEXES: &[&str] =
-    &["https://github.com/OpenRAC/openrac-mods/releases/download/index/index.json", COMMUNITY, MAPS];
+    &["https://git.openrac.dev/OpenRAC/openrac-mods/releases/download/index/index.json", COMMUNITY, MAPS];
 
 /// New Not checked mods, signed with the same key, with a serial of their own. It is published
 /// only while there are such mods, so a failed fetch of it is not an error.
-pub const COMMUNITY: &str = "https://github.com/OpenRAC/openrac-mods/releases/download/index/community.json";
+pub const COMMUNITY: &str = "https://git.openrac.dev/OpenRAC/openrac-mods/releases/download/index/community.json";
 
 /// The shared maps (type `map`), signed with the same key, with a serial of their own. Only
 /// launchers that install maps read it; a failed fetch of it is not an error.
-pub const MAPS: &str = "https://github.com/OpenRAC/openrac-mods/releases/download/index/maps.json";
+pub const MAPS: &str = "https://git.openrac.dev/OpenRAC/openrac-mods/releases/download/index/maps.json";
 
 /// Whether a failed fetch of `url` is no error: the side lists, beside index.json.
 fn optional(url: &str) -> bool {

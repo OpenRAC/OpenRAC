@@ -81,7 +81,8 @@ export const MODS_INTRO = {
   understand: "I understand",
 } as const;
 
-export const READ_MORE_URL = "https://github.com/OpenRAC/openrac-mods#labels";
+export const READ_MORE_URL =
+  "https://git.openrac.dev/OpenRAC/openrac-mods/src/branch/master/docs/INDEX.md#labels";
 
 /** The filter on the Mods tab's list. */
 export const CHECKED_ONLY = "Checked by OpenRAC only";
@@ -117,7 +118,7 @@ export const SAFETY = {
 
 /** The openrac-mods form for reporting a mod. */
 export const reportUrl = (id: string) =>
-  `https://github.com/OpenRAC/openrac-mods/issues/new?template=report-mod.yml&mod=${encodeURIComponent(id)}&title=${encodeURIComponent(`Report: ${id}`)}`;
+  `https://git.openrac.dev/OpenRAC/openrac-mods/issues/new?template=.github%2fISSUE_TEMPLATE%2freport-mod.yml&mod=${encodeURIComponent(id)}&title=${encodeURIComponent(`Report: ${id}`)}`;
 
 /** An update's reach: what it adds, and what the installed version could already do. */
 export const reachNew = (label: string) => `New: ${label}`;

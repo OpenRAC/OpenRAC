@@ -252,13 +252,15 @@ fn run_curl(mut cmd: std::process::Command, url: &str, input: Option<&str>, purp
 
 /// Where GitHub answers: its API, its raw files and its site, for a repository's archive (the
 /// tests point them elsewhere). Raw files and archives do not count against the API's limit.
-/// `forge`: the API of OpenRAC's Forgejo, where OpenRAC's own releases are (the editor's).
+/// `forge` and `forge_web`: the API and the site of OpenRAC's Forgejo, where OpenRAC's own
+/// releases are (the editor's, openrac-mods').
 #[derive(Debug, Clone)]
 pub struct Hosts {
     pub api: String,
     pub raw: String,
     pub web: String,
     pub forge: String,
+    pub forge_web: String,
 }
 
 impl Default for Hosts {
@@ -268,7 +270,82 @@ impl Default for Hosts {
             raw: "https://raw.githubusercontent.com".into(),
             web: "https://github.com".into(),
             forge: format!("{}/api/v1", crate::update::FORGE),
+            forge_web: crate::update::FORGE.into(),
         }
+    }
+}
+
+/// Where a repository with releases is: GitHub, or OpenRAC's Forgejo. Forgejo answers in GitHub's
+/// shapes, at a few other paths.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Site {
+    #[default]
+    GitHub,
+    Forge,
+}
+
+impl Site {
+    /// The site's address, as a repository's address starts.
+    pub fn web(self) -> &'static str {
+        match self {
+            Site::GitHub => "https://github.com",
+            Site::Forge => crate::update::FORGE,
+        }
+    }
+
+    /// What [`Preview::host`] says.
+    fn name(self) -> &'static str {
+        match self {
+            Site::GitHub => "github",
+            Site::Forge => "forge",
+        }
+    }
+}
+
+impl Hosts {
+    /// A repository's API.
+    fn repo_api(&self, site: Site, owner: &str, repo: &str) -> String {
+        match site {
+            Site::GitHub => format!("{}/repos/{owner}/{repo}", self.api),
+            Site::Forge => format!("{}/repos/{owner}/{repo}", self.forge),
+        }
+    }
+
+    /// The newest releases of a repository: as many as one request gives.
+    fn releases_url(&self, site: Site, owner: &str, repo: &str) -> String {
+        let base = self.repo_api(site, owner, repo);
+        match site {
+            Site::GitHub => format!("{base}/releases?per_page=100"),
+            Site::Forge => format!("{base}/releases?limit=50"),
+        }
+    }
+
+    /// The commit a branch, tag or commit names.
+    fn commit_url(&self, site: Site, owner: &str, repo: &str, at: &str) -> String {
+        let base = self.repo_api(site, owner, repo);
+        match site {
+            Site::GitHub => format!("{base}/commits/{at}"),
+            Site::Forge => format!("{base}/git/commits/{at}?stat=false&verification=false&files=false"),
+        }
+    }
+
+    /// A file of a repository at a commit or tag.
+    fn raw_url(&self, site: Site, owner: &str, repo: &str, at: &str, path: &str) -> String {
+        match site {
+            Site::GitHub => format!("{}/{owner}/{repo}/{at}/{path}", self.raw),
+            Site::Forge => format!("{}/{owner}/{repo}/raw/{at}/{path}", self.forge_web),
+        }
+    }
+
+    /// A repository's archive at `at` (a commit, a tag), from the site rather than its API, whose
+    /// limit it does not count against.
+    fn archive_url(&self, site: Site, owner: &str, repo: &str, at: &str) -> String {
+        let web = match site {
+            Site::GitHub => &self.web,
+            Site::Forge => &self.forge_web,
+        };
+        format!("{web}/{owner}/{repo}/archive/{at}.zip")
     }
 }
 
@@ -283,9 +360,16 @@ pub const NOT_FOUND: &str =
 #[serde(rename_all = "camelCase", tag = "host")]
 pub enum Source {
     /// `https://github.com/<owner>/<repo>`, maybe at a branch or commit (`/tree/<ref>`) or a
-    /// release (`/releases/tag/<tag>`).
+    /// release (`/releases/tag/<tag>`). With `site` Forge: the same on OpenRAC's Forgejo.
     #[serde(rename = "github")]
-    GitHub { owner: String, repo: String, reference: Option<String>, tag: Option<String> },
+    GitHub {
+        #[serde(default)]
+        site: Site,
+        owner: String,
+        repo: String,
+        reference: Option<String>,
+        tag: Option<String>,
+    },
     /// Any other git host: the address git clones.
     #[serde(rename = "git")]
     Git { url: String },
@@ -295,7 +379,7 @@ impl Source {
     /// The repository's address without a version: what sources.json keeps.
     pub fn url(&self) -> String {
         match self {
-            Source::GitHub { owner, repo, .. } => format!("https://github.com/{owner}/{repo}"),
+            Source::GitHub { site, owner, repo, .. } => format!("{}/{owner}/{repo}", site.web()),
             Source::Git { url } => url.clone(),
         }
     }
@@ -333,7 +417,12 @@ pub fn parse_url(text: &str) -> Result<Source, String> {
         }
         _ => bare,
     };
-    if let Some(path) = bare.strip_prefix("github.com/") {
+    let forge = format!("{}/", crate::update::FORGE.trim_start_matches("https://"));
+    let hosted = bare
+        .strip_prefix("github.com/")
+        .map(|path| (Site::GitHub, path))
+        .or_else(|| bare.strip_prefix(forge.as_str()).map(|path| (Site::Forge, path)));
+    if let Some((site, path)) = hosted {
         let path = path.split(['?', '#']).next().unwrap_or_default().trim_end_matches('/');
         let parts: Vec<&str> = path.split('/').collect();
         if parts.len() < 2 {
@@ -348,11 +437,15 @@ pub fn parse_url(text: &str) -> Result<Source, String> {
         let (reference, tag) = match rest {
             [] => (None, None),
             ["tree", r @ ..] if !r.is_empty() => (Some(r.join("/")), None),
+            // Forgejo's own links to a branch, a tag or a commit.
+            ["src", "branch" | "tag" | "commit", r @ ..] if site == Site::Forge && !r.is_empty() => {
+                (Some(r.join("/")), None)
+            }
             ["releases", "tag", t @ ..] if !t.is_empty() => (None, Some(t.join("/"))),
             ["releases"] | ["releases", "latest"] => (None, None),
             _ => return Err(format!("{text}: open the repository's main page and copy its address")),
         };
-        return Ok(Source::GitHub { owner, repo, reference, tag });
+        return Ok(Source::GitHub { site, owner, repo, reference, tag });
     }
     let git = text.starts_with("https://") || text.starts_with("ssh://") || text.starts_with("git@");
     if git && !text.contains(char::is_whitespace) {
@@ -460,8 +553,8 @@ pub struct Preview {
     pub url: String,
     /// "owner/repo", or the address.
     pub label: String,
-    /// "github" or "git".
-    #[ts(type = "\"github\" | \"git\"")]
+    /// "github", "forge" (OpenRAC's Forgejo) or "git".
+    #[ts(type = "\"github\" | \"forge\" | \"git\"")]
     pub host: String,
     /// The owner, who publishes it (GitHub).
     pub owner: String,
@@ -755,16 +848,17 @@ struct GitHubRead {
 fn read_github(
     fetch: &dyn Fetch,
     hosts: &Hosts,
-    owner: &str,
-    repo: &str,
+    (site, owner, repo): (Site, &str, &str),
     reference: Option<&str>,
     tag: Option<&str>,
     ctx: (&str, &str, Option<&str>, &Path),
 ) -> Result<GitHubRead, String> {
     let (game, version, platform, dir) = ctx;
-    let base = format!("{}/repos/{owner}/{repo}", hosts.api);
+    let base = hosts.repo_api(site, owner, repo);
+    let label = format!("{}/{owner}/{repo}", site.web().trim_start_matches("https://"));
+    let commit_of = |at: &str| commit_of(fetch, &hosts.commit_url(site, owner, repo, at));
     let releases: Vec<Release> = json(
-        &fetch.get(&format!("{base}/releases?per_page=100"), true).map_err(|e| {
+        &fetch.get(&hosts.releases_url(site, owner, repo), true).map_err(|e| {
             // GitHub answers a private repository and one that is not there alike (404) without a
             // login, so the message cannot tell them apart.
             if e.ends_with("not found") {
@@ -777,10 +871,7 @@ fn read_github(
     )?;
     let mut eligible: Vec<Release> = match tag {
         Some(t) => {
-            let r = releases
-                .iter()
-                .find(|r| r.tag_name == t)
-                .ok_or_else(|| format!("github.com/{owner}/{repo} has no release {t}"))?;
+            let r = releases.iter().find(|r| r.tag_name == t).ok_or_else(|| format!("{label} has no release {t}"))?;
             vec![r.clone()]
         }
         // The mod index's own release (openrac-mods' `index` tag) holds no mod: never a mod's release.
@@ -797,13 +888,13 @@ fn read_github(
     // A link to a folder, /tree/<branch>/<folder>: the branch is the shortest start of the path the
     // repository knows (a branch's name may hold slashes), the rest the folder whose mods are shown.
     let (at, commit, subdir) = match (tag, reference, eligible.first()) {
-        (Some(t), _, _) => (t.to_string(), commit_of(fetch, &base, t)?, None),
+        (Some(t), _, _) => (t.to_string(), commit_of(t)?, None),
         (None, Some(r), _) => {
             let parts: Vec<&str> = r.split('/').collect();
             let mut found = None;
             for n in 1..=parts.len() {
                 let branch = parts[..n].join("/");
-                match commit_of(fetch, &base, &branch) {
+                match commit_of(&branch) {
                     Ok(c) => {
                         let rest = parts[n..].join("/");
                         found = Some((branch, c, (!rest.is_empty()).then_some(rest)));
@@ -813,10 +904,10 @@ fn read_github(
                     Err(_) => {}
                 }
             }
-            found.ok_or_else(|| format!("github.com/{owner}/{repo} has no branch {r}"))?
+            found.ok_or_else(|| format!("{label} has no branch {r}"))?
         }
-        (None, None, Some(r)) => (r.tag_name.clone(), commit_of(fetch, &base, &r.tag_name)?, None),
-        (None, None, None) => ("HEAD".to_string(), commit_of(fetch, &base, "HEAD")?, None),
+        (None, None, Some(r)) => (r.tag_name.clone(), commit_of(&r.tag_name)?, None),
+        (None, None, None) => ("HEAD".to_string(), commit_of("HEAD")?, None),
     };
     let tree_at = commit.clone().unwrap_or_else(|| at.clone());
     let tree: Value =
@@ -831,7 +922,7 @@ fn read_github(
                 .collect()
         })
         .unwrap_or_default();
-    let raw_at = |path: &str| format!("{}/{owner}/{repo}/{tree_at}/{path}", hosts.raw);
+    let raw_at = |path: &str| hosts.raw_url(site, owner, repo, &tree_at, path);
     let index = if paths.iter().any(|p| p == INDEX) {
         Some(json::<Value>(&fetch.get(&raw_at(INDEX), false)?, INDEX)?)
     } else {
@@ -846,7 +937,7 @@ fn read_github(
         Some(d) => found.iter().filter(|p| p.starts_with(&format!("{d}/"))).cloned().collect(),
     };
     if !found.is_empty() && shown.is_empty() {
-        return Err(format!("github.com/{owner}/{repo} has no mod in {}", subdir.unwrap_or_default()));
+        return Err(format!("{label} has no mod in {}", subdir.unwrap_or_default()));
     }
     for path in shown {
         let raw: Value = json(&fetch.get(&raw_at(&path), false)?, &path)?;
@@ -857,7 +948,7 @@ fn read_github(
             let name = asset_name(&m.id, &m.version, p);
             if !eligible.iter().any(|r| r.asset(&name).is_some()) {
                 if let Some(r) = eligible.iter().find(|r| r.tag_name != at && r.builds(&m.id, p)) {
-                    let url = format!("{}/{owner}/{repo}/{}/{path}", hosts.raw, r.tag_name);
+                    let url = hosts.raw_url(site, owner, repo, &r.tag_name, &path);
                     let own = fetch
                         .get(&url, false)
                         .and_then(|bytes| json::<Value>(&bytes, &path))
@@ -932,9 +1023,9 @@ fn read_github(
     let note = releases.is_empty().then(|| "This repository has no release yet.".to_string());
     Ok(GitHubRead {
         preview: Preview {
-            url: format!("https://github.com/{owner}/{repo}"),
+            url: format!("{}/{owner}/{repo}", site.web()),
             label: format!("{owner}/{repo}"),
-            host: "github".into(),
+            host: site.name().into(),
             owner: owner.into(),
             reference: at,
             commit,
@@ -946,8 +1037,8 @@ fn read_github(
 }
 
 /// The commit `at` names (a tag, a branch, HEAD), or none when the answer has no sha.
-fn commit_of(fetch: &dyn Fetch, base: &str, at: &str) -> Result<Option<String>, String> {
-    Ok(json::<Value>(&fetch.get(&format!("{base}/commits/{at}"), true)?, "the repository's commit")?
+fn commit_of(fetch: &dyn Fetch, url: &str) -> Result<Option<String>, String> {
+    Ok(json::<Value>(&fetch.get(url, true)?, "the repository's commit")?
         .get("sha")
         .and_then(Value::as_str)
         .map(str::to_string))
@@ -1215,10 +1306,15 @@ impl Context<'_> {
 /// What an address holds, for the Mods tab to show before anything is installed.
 pub fn preview(ctx: &Context, url: &str) -> Result<Preview, String> {
     match parse_url(url)? {
-        Source::GitHub { owner, repo, reference, tag } => {
-            Ok(read_github(ctx.fetch, &ctx.hosts, &owner, &repo, reference.as_deref(), tag.as_deref(), ctx.parts())?
-                .preview)
-        }
+        Source::GitHub { site, owner, repo, reference, tag } => Ok(read_github(
+            ctx.fetch,
+            &ctx.hosts,
+            (site, &owner, &repo),
+            reference.as_deref(),
+            tag.as_deref(),
+            ctx.parts(),
+        )?
+        .preview),
         Source::Git { url } => Ok(read_git(&url, ctx.parts())?.0),
     }
 }
@@ -1268,8 +1364,15 @@ pub fn install_checked(
     let source = parse_url(url)?;
     std::fs::create_dir_all(ctx.dir).map_err(|e| format!("{}: {e}", ctx.dir.display()))?;
     let (preview, releases, clone) = match &source {
-        Source::GitHub { owner, repo, reference, tag } => {
-            let r = read_github(ctx.fetch, &ctx.hosts, owner, repo, reference.as_deref(), tag.as_deref(), ctx.parts())?;
+        Source::GitHub { site, owner, repo, reference, tag } => {
+            let r = read_github(
+                ctx.fetch,
+                &ctx.hosts,
+                (*site, owner, repo),
+                reference.as_deref(),
+                tag.as_deref(),
+                ctx.parts(),
+            )?;
             (r.preview, r.releases, None)
         }
         Source::Git { url } => {
@@ -1343,9 +1446,9 @@ pub fn install_checked(
             scratch.0.join("repo").join(&m.path)
         } else {
             // The repository's archive at the commit shown: one top folder, then the mod's.
-            let Source::GitHub { owner, repo, .. } = &source else { unreachable!() };
+            let Source::GitHub { site, owner, repo, .. } = &source else { unreachable!() };
             let at = preview.commit.clone().unwrap_or_else(|| preview.reference.clone());
-            let bytes = ctx.fetch.get(&archive_url(&ctx.hosts, owner, repo, &at), false)?;
+            let bytes = ctx.fetch.get(&ctx.hosts.archive_url(*site, owner, repo, &at), false)?;
             let zip = staging.0.join("repo.zip");
             std::fs::write(&zip, &bytes).map_err(|e| e.to_string())?;
             let out = staging.0.join("repo");
@@ -1603,24 +1706,18 @@ pub struct Staged {
     path: std::path::PathBuf,
 }
 
-fn github_parts(url: &str) -> Result<(String, String), String> {
+fn github_parts(url: &str) -> Result<(Site, String, String), String> {
     match parse_url(url)? {
-        Source::GitHub { owner, repo, reference: None, tag: None } => Ok((owner, repo)),
-        _ => Err(format!("{url} is not a repository on GitHub")),
+        Source::GitHub { site, owner, repo, reference: None, tag: None } => Ok((site, owner, repo)),
+        _ => Err(format!("{url} is not a repository on GitHub or OpenRAC's Forgejo")),
     }
-}
-
-/// A repository's archive at `at` (a commit, a tag), from GitHub's site rather than its API, whose
-/// limit it does not count against.
-fn archive_url(hosts: &Hosts, owner: &str, repo: &str, at: &str) -> String {
-    format!("{}/{owner}/{repo}/archive/{at}.zip", hosts.web)
 }
 
 /// The release tagged `tag`: from the list of the newest releases, which every mod of a repository
 /// shares (one request for a code of ten mods, through [`Cached`]), else asked for by its tag.
-fn release_by_tag(ctx: &Context, owner: &str, repo: &str, tag: &str) -> Result<Release, String> {
-    let base = format!("{}/repos/{owner}/{repo}", ctx.hosts.api);
-    let listed = ctx.fetch.get(&format!("{base}/releases?per_page=100"), true).ok();
+fn release_by_tag(ctx: &Context, site: Site, owner: &str, repo: &str, tag: &str) -> Result<Release, String> {
+    let base = ctx.hosts.repo_api(site, owner, repo);
+    let listed = ctx.fetch.get(&ctx.hosts.releases_url(site, owner, repo), true).ok();
     if let Some(r) = listed
         .and_then(|bytes| serde_json::from_slice::<Vec<Release>>(&bytes).ok())
         .and_then(|list| list.into_iter().find(|r| r.tag_name == tag))
@@ -1644,14 +1741,14 @@ fn pin_fetch_error(e: String) -> PinError {
 /// anonymous limit (60 an hour) counts, and raw files, which it does not. No tree: a code of ten
 /// mods from one repository must not read it ten times.
 pub fn read_pinned(ctx: &Context, pin: &Pin) -> Result<Pinned, PinError> {
-    let (owner, repo) = github_parts(&pin.url).map_err(PinError::Failed)?;
+    let (site, owner, repo) = github_parts(&pin.url).map_err(PinError::Failed)?;
     let (at, release) = match (&pin.tag, &pin.commit) {
-        (Some(tag), _) => (tag.clone(), Some(release_by_tag(ctx, &owner, &repo, tag).map_err(pin_fetch_error)?)),
+        (Some(tag), _) => (tag.clone(), Some(release_by_tag(ctx, site, &owner, &repo, tag).map_err(pin_fetch_error)?)),
         (None, Some(commit)) => (commit.clone(), None),
         (None, None) => return Err(PinError::Failed(format!("{} names no version to fetch", pin.id))),
     };
     let manifest_path = if pin.path.is_empty() { MANIFEST.to_string() } else { format!("{}/{MANIFEST}", pin.path) };
-    let raw_url = format!("{}/{owner}/{repo}/{at}/{manifest_path}", ctx.hosts.raw);
+    let raw_url = ctx.hosts.raw_url(site, &owner, &repo, &at, &manifest_path);
     let raw: Value =
         json(&ctx.fetch.get(&raw_url, false).map_err(pin_fetch_error)?, MANIFEST).map_err(PinError::Failed)?;
     let described = describe(&raw, &manifest_path, &repo, ctx.game, ctx.version, ctx.platform, &BTreeMap::new())
@@ -1698,17 +1795,16 @@ pub fn read_pinned(ctx: &Context, pin: &Pin) -> Result<Pinned, PinError> {
     } else if kind == "native" {
         return Err(PinError::Unfit("A native mod is installed built, from a release.".into()));
     }
-    let zipball = asset.is_none().then(|| archive_url(&ctx.hosts, &owner, &repo, &at));
+    let zipball = asset.is_none().then(|| ctx.hosts.archive_url(site, &owner, &repo, &at));
     Ok(Pinned { pin: pin.clone(), name: described.name, kind, manifest, published, asset, zipball })
 }
 
 /// The newest version of mod `id` a repository's releases have an archive of, for "ask the host to
 /// update": a release's assets are `<id>-<version>[-<platform>].zip`.
 pub fn newest_release(ctx: &Context, url: &str, id: &str) -> Option<String> {
-    let (owner, repo) = github_parts(url).ok()?;
+    let (site, owner, repo) = github_parts(url).ok()?;
     let releases: Vec<Release> =
-        json(&ctx.fetch.get(&format!("{}/repos/{owner}/{repo}/releases?per_page=100", ctx.hosts.api), true).ok()?, "")
-            .ok()?;
+        json(&ctx.fetch.get(&ctx.hosts.releases_url(site, &owner, &repo), true).ok()?, "").ok()?;
     let prefix = format!("{id}-");
     let mut best: Option<(String, (u64, u64, u64, bool))> = None;
     for release in releases.iter().filter(|r| !r.draft && !r.prerelease) {
@@ -1727,8 +1823,8 @@ pub fn newest_release(ctx: &Context, url: &str, id: &str) -> Option<String> {
 /// The SHA-256 of a release's `SHA256SUMS`: what a mod code pins a release by. It holds every
 /// platform's hash, so one code serves them all, and a rebuilt release changes it.
 pub fn sums_hash(ctx: &Context, url: &str, tag: &str) -> Result<String, String> {
-    let (owner, repo) = github_parts(url)?;
-    let release = release_by_tag(ctx, &owner, &repo, tag)?;
+    let (site, owner, repo) = github_parts(url)?;
+    let release = release_by_tag(ctx, site, &owner, &repo, tag)?;
     let asset = release.asset(SUMS).ok_or_else(|| format!("{tag} has no {SUMS}"))?;
     Ok(crate::sha256_hex(&ctx.fetch.get(&asset.browser_download_url, false)?))
 }
@@ -2168,6 +2264,7 @@ mod tests {
     #[test]
     fn addresses() {
         let gh = |o: &str, r: &str, reference: Option<&str>, tag: Option<&str>| Source::GitHub {
+            site: Site::GitHub,
             owner: o.into(),
             repo: r.into(),
             reference: reference.map(Into::into),
@@ -2203,8 +2300,63 @@ mod tests {
     }
 
     #[test]
+    fn addresses_on_openracs_forgejo() {
+        let forge = |reference: Option<&str>, tag: Option<&str>| Source::GitHub {
+            site: Site::Forge,
+            owner: "OpenRAC".into(),
+            repo: "openrac-mods".into(),
+            reference: reference.map(Into::into),
+            tag: tag.map(Into::into),
+        };
+        let base = "https://git.openrac.dev/OpenRAC/openrac-mods";
+        assert_eq!(parse_url(base).unwrap(), forge(None, None));
+        assert_eq!(parse_url(base).unwrap().url(), base);
+        assert_eq!(parse_url("git.openrac.dev/OpenRAC/openrac-mods.git").unwrap(), forge(None, None));
+        assert_eq!(parse_url(&format!("{base}/releases/tag/x-v1.0.0")).unwrap(), forge(None, Some("x-v1.0.0")));
+        assert_eq!(parse_url(&format!("{base}/tree/x-v1.0.0/x")).unwrap(), forge(Some("x-v1.0.0/x"), None));
+        assert_eq!(parse_url(&format!("{base}/src/branch/master/x")).unwrap(), forge(Some("master/x"), None));
+        assert!(parse_url(&format!("{base}/issues/3")).is_err());
+        // GitHub has no such link.
+        assert!(parse_url("https://github.com/a/b/src/branch/main").is_err());
+    }
+
+    #[test]
+    fn forgejo_is_asked_at_its_own_paths() {
+        let hosts = Hosts::default();
+        let (o, r) = ("OpenRAC", "openrac-mods");
+        let api = "https://git.openrac.dev/api/v1/repos/OpenRAC/openrac-mods";
+        assert_eq!(hosts.releases_url(Site::Forge, o, r), format!("{api}/releases?limit=50"));
+        assert_eq!(
+            hosts.commit_url(Site::Forge, o, r, "x-v1.0.0"),
+            format!("{api}/git/commits/x-v1.0.0?stat=false&verification=false&files=false")
+        );
+        assert_eq!(
+            hosts.raw_url(Site::Forge, o, r, "abc", "x/openrac-mod.json"),
+            "https://git.openrac.dev/OpenRAC/openrac-mods/raw/abc/x/openrac-mod.json"
+        );
+        assert_eq!(
+            hosts.archive_url(Site::Forge, o, r, "abc"),
+            "https://git.openrac.dev/OpenRAC/openrac-mods/archive/abc.zip"
+        );
+        assert_eq!(
+            hosts.releases_url(Site::GitHub, o, r),
+            "https://api.github.com/repos/OpenRAC/openrac-mods/releases?per_page=100"
+        );
+        assert_eq!(
+            hosts.raw_url(Site::GitHub, o, r, "abc", "x.json"),
+            "https://raw.githubusercontent.com/OpenRAC/openrac-mods/abc/x.json"
+        );
+    }
+
+    #[test]
     fn every_common_link_form() {
-        let plain = Source::GitHub { owner: "OpenRAC".into(), repo: "openrac-mods".into(), reference: None, tag: None };
+        let plain = Source::GitHub {
+            site: Site::GitHub,
+            owner: "OpenRAC".into(),
+            repo: "openrac-mods".into(),
+            reference: None,
+            tag: None,
+        };
         for text in [
             "https://github.com/OpenRAC/openrac-mods",
             "http://github.com/OpenRAC/openrac-mods",
@@ -2222,6 +2374,7 @@ mod tests {
         assert_eq!(
             parse_url("https://github.com/OpenRAC/openrac-mods/tree/master/lock-strafe").unwrap(),
             Source::GitHub {
+                site: Site::GitHub,
                 owner: "OpenRAC".into(),
                 repo: "openrac-mods".into(),
                 reference: Some("master/lock-strafe".into()),
@@ -2231,6 +2384,7 @@ mod tests {
         assert_eq!(
             parse_url("https://github.com/OpenRAC/openrac-mods/releases/tag/v1.0.0").unwrap(),
             Source::GitHub {
+                site: Site::GitHub,
                 owner: "OpenRAC".into(),
                 repo: "openrac-mods".into(),
                 reference: None,
@@ -3006,6 +3160,30 @@ mod tests {
             Ok(p) => assert!(p.mods.iter().any(|m| m.id == "lock-strafe"), "{p:#?}"),
             Err(e) => eprintln!("OpenRAC/openrac-mods: {e}"),
         }
+    }
+
+    /// OpenRAC's real Forgejo, once by hand:
+    /// `cargo test -p openrac-launcher-core live_forge_mods -- --ignored`.
+    #[test]
+    #[ignore = "network"]
+    fn live_forge_mods() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = Context {
+            dir: dir.path(),
+            game: "rac1",
+            version: "pal",
+            platform: plugins::platform_key(),
+            fetch: &Curl,
+            hosts: Hosts::default(),
+            maps: None,
+        };
+        let url = "https://git.openrac.dev/OpenRAC/openrac-mods";
+        let p = preview(&c, url).unwrap();
+        assert_eq!((p.host.as_str(), p.url.as_str()), ("forge", url));
+        let m = p.mods.iter().find(|m| m.id == "lock-strafe").unwrap();
+        assert!(m.compatible && m.asset.is_some() && m.tag.is_some(), "{m:#?}");
+        install(&c, url, "lock-strafe").unwrap();
+        assert!(dir.path().join("lock-strafe").join(MANIFEST).is_file());
     }
 
     /// Two mods in folders a/ and b/, each released on its own tag: `releases` as listed, and the

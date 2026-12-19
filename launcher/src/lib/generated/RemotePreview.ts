@@ -14,9 +14,9 @@ url: string,
  */
 label: string, 
 /**
- * "github" or "git".
+ * "github", "forge" (OpenRAC's Forgejo) or "git".
  */
-host: "github" | "git", 
+host: "github" | "forge" | "git", 
 /**
  * The owner, who publishes it (GitHub).
  */

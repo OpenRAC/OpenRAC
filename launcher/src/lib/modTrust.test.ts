@@ -28,6 +28,6 @@ describe("the labels", () => {
     expect(trustAuthor(["new-modder"])).toBe("I trust new-modder (asked once for each author)");
     expect(holdText({ kind: "newReach", new: ["Network"], had: [] })).toContain("Network");
     expect(whyText("HUD", { kind: "held", version: "1.1.0" })).toContain("waiting for OpenRAC");
-    expect(reportUrl("a b")).toContain("template=report-mod.yml&mod=a%20b");
+    expect(reportUrl("a b")).toContain("report-mod.yml&mod=a%20b");
   });
 });
