@@ -260,6 +260,7 @@ struct Stream {
     std::int32_t volume = audio::kFullVolume;       // The game's volume for it.
     std::int32_t group = 1;                         // Its volume group.
     bool paused = false;                            // True while the game has it paused.
+    bool group_paused = false;                      // True while its group is paused.
     bool held_paused = false;                       // Its pause while the music is held.
     std::int32_t held_volume = audio::kFullVolume;  // Its volume while the music is held.
     // The output frames in which it has moved on (to count its share of the frames not heard).
@@ -285,6 +286,20 @@ std::uint32_t g_next_stream = 1;
 bool g_music_held = false;
 // openrac_sound_hold: the game is held by the port's menu.
 std::atomic<bool> g_sound_held = false;
+
+// Pauses or continues the streams of the groups in `mask`, as 989snd's group calls do: Going
+// Commando's pause menu pauses group 2, its dialogue, this way (seen in PCSX2). A pause by handle
+// is kept apart, so continuing a group does not start a stream the game paused itself. Under g_lock.
+void set_streams_group_paused(std::uint32_t mask, bool paused) {
+    // A group can hold more than one stream, so every stream is checked.
+    for (auto& s : g_streams) {
+        // Other groups are left alone, as SoundPlayer::pause_groups leaves sounds. The mask has
+        // 32 bits, so & 31 keeps the shift inside it.
+        if ((mask >> (s->group & 31) & 1) != 0) {
+            s->group_paused = paused;
+        }
+    }
+}
 
 // Returns the stream `handle` names, or null. Under g_lock.
 Stream* find_stream(std::uint32_t handle) {
@@ -460,7 +475,7 @@ void mix_streams(std::span<float> out) {
             frames > 0 ? (gain_to[group] - eased_from) / static_cast<double>(frames) : 0.0;
 
         // Fills the buffer part after part; `f` moves in the inner loop; a part not ready stops it.
-        for (std::size_t f = 0; f < frames && !s.parts.empty() && !s.paused;) {
+        for (std::size_t f = 0; f < frames && !s.parts.empty() && !s.paused && !s.group_paused;) {
             const Track& t = *s.parts.front().track;
             const Track* left = s.parts.front().left.get();
 
@@ -1155,12 +1170,14 @@ void openrac_sound_pause_groups(uint32_t mask) {
     std::lock_guard lock(g_lock);
 
     player().pause_groups(mask);
+    set_streams_group_paused(mask, true);
 }
 
 void openrac_sound_continue_groups(uint32_t mask) {
     std::lock_guard lock(g_lock);
 
     player().continue_groups(mask);
+    set_streams_group_paused(mask, false);
 }
 
 uint32_t openrac_sound_command(uint32_t command, const void* data, uint32_t size) {
@@ -1425,7 +1442,7 @@ int32_t openrac_stream_remaining_ms(uint32_t stream) {
 
     // Only a stream that moved on in the frames not heard yet has any of them still to come.
     const double ahead_ms =
-        t.ready && !s->paused && !(g_music_held && s->group == 1)
+        t.ready && !s->paused && !s->group_paused && !(g_music_held && s->group == 1)
             ? static_cast<double>(std::min(unheard, s->mixed)) * 1000.0 / audio::kOutputRate
             : 0.0;
 

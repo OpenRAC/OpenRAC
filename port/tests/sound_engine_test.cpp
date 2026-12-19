@@ -572,6 +572,37 @@ void test_a_streams_time_left_counts_unheard_frames() {
     openrac_sound_set_unheard(nullptr, nullptr);
 }
 
+// Checks that pausing a group pauses its streams, as Going Commando's pause menu pauses its
+// dialogue (group 2), and that continuing the group leaves a stream paused by its handle paused.
+void test_a_group_pause_holds_its_streams() {
+    // The voice group (2) and the music group (1), the groups Going Commando gives them.
+    constexpr std::int32_t kVoice = 2;
+    constexpr std::int32_t kMusic = 1;
+    openrac_stream_read_at_once(1);
+    const std::uint32_t voice = openrac_stream_play(4, 0x400, kVoice, 0, 0x20);
+    const std::uint32_t music = openrac_stream_play(4, 0x400, kMusic, 0, 0x20);
+
+    CHECK(openrac_stream_buffered(voice) && openrac_stream_buffered(music));
+    // While its group is paused, the voice does not move on; the music does.
+    openrac_sound_pause_groups(1u << kVoice);
+    render_ms(200);
+    CHECK(openrac_stream_remaining_ms(voice) == kWholeMs);
+    CHECK(openrac_stream_remaining_ms(music) < kWholeMs - 150);
+    // Continued, the voice moves on again from where it stopped.
+    openrac_sound_continue_groups(1u << kVoice);
+    render_ms(200);
+    const std::int32_t moved = openrac_stream_remaining_ms(voice);
+
+    CHECK(moved <= kWholeMs - 199 && moved >= kWholeMs - 201);
+    // Paused by its handle, it stays paused when its group is paused and continued.
+    openrac_stream_pause(voice, 1);
+    openrac_sound_pause_groups(1u << kVoice);
+    openrac_sound_continue_groups(1u << kVoice);
+    render_ms(200);
+    CHECK(openrac_stream_remaining_ms(voice) == moved);
+    openrac_stream_stop(0);
+}
+
 // Checks that the readers stop when the program is leaving, and no track is read after that.
 void test_the_readers_stop_at_exit() {
     // The program is leaving: the readers are stopped and waited for, and no track is read
@@ -654,6 +685,7 @@ int main() {
     test_a_wav_file_replaces_a_stream(disc, disc_folder, path, first_run);
     test_sounds_mixed_ahead(bank);
     test_a_streams_time_left_counts_unheard_frames();
+    test_a_group_pause_holds_its_streams();
     test_the_readers_stop_at_exit();
     test_the_reverb_leaves_a_tail();
     std::error_code ignored;
