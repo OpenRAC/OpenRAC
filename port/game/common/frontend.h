@@ -352,6 +352,11 @@ bool store_image(
 // window was closed.
 bool show_picture(const std::uint8_t* rgba, int width, int height, float black);
 
+// A play the launcher started opens with OpenRAC's logo on black, faded in and out (intro.h),
+// while the launcher hides behind the window. Any key, button, click or touch ends it early. Does
+// nothing for a run the launcher did not start. Pushes the quit again when the window was closed.
+void play_intro();
+
 // A movie the game draws with its own list (openrac_game_play_movie_over) is playing: its ticks
 // start from a cleared frame and their 2D fills the window's whole width, as a wide television
 // stretches the game's 16:9 picture (the movies are anamorphic).

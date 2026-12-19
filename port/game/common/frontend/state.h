@@ -474,6 +474,7 @@ struct State {
     // The renderer owns the HUD, which consumes uploads on skipped ticks.
     renderer::DirectRenderer* hud = nullptr;
     renderer::FrameBuffer picture;  // show_picture's: a movie frame, a boot still
+    bool intro_playing = false;     // play_intro's pictures: no touch pad or overlay over the logo
     // The mods' prop meshes held for this level (interface 1.12, mods::prop_meshes): each one's
     // model in `level` and in `scene` (the same index in both, LevelScene::align_models). Read
     // with the level for the props that exist when it is read, and added to the scene by

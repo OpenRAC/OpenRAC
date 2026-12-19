@@ -470,7 +470,7 @@ export async function start() {
       .then((found) => {
         const up = app.update;
 
-        if (!found || !up || !app.config?.setupComplete || app.game?.running) return;
+        if (!found || !up || !app.config?.setupComplete || gameRunning()) return;
         if (offerUpdate(up.version, readPutOff(), Date.now())) app.showUpdateModal = true;
       })
       .catch(() => undefined);

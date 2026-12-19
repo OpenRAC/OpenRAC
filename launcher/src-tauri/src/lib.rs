@@ -10,6 +10,7 @@ use std::time::Duration;
 
 mod android;
 mod mod_tool;
+mod play_window;
 mod title_bar;
 
 use openrac_launcher_core::actions::{Platform, Scope};
@@ -464,6 +465,11 @@ async fn run_action(
         state.discord.status(play.status.clone());
     }
     let play_game = play.map(|p| p.game);
+    // A play's session (core session.rs): the game opens with the logo, and the window steps aside.
+    let session = is_play.then(openrac_launcher_core::session::new_id);
+    if let Some(id) = &session {
+        plan.env.extend(openrac_launcher_core::session::env(id, std::process::id()));
+    }
     // On Android the game is an activity of the launcher's own, not a program it runs.
     if is_play && Platform::current() == Platform::Android {
         launcher_log::line(&format!("play: {}", openrac_launcher_core::jobs::command_line(&plan)));
@@ -473,11 +479,17 @@ async fn run_action(
     let title = plan.title.clone();
     launcher_log::line(&format!("run: {}", openrac_launcher_core::jobs::command_line(&plan)));
     let emit = emit_job_events(app);
+    let play_window = play_window::Play::default();
     let started = state.jobs.start(&plan, config.root.as_deref(), move |event| {
         // Keep the assembled files alive through native baking, including cancellation.
         let _snapshot = &bake_mods;
         match &event {
             Event::Output { line, .. } => {
+                match session.as_deref().and_then(|id| openrac_launcher_core::session::read(line, id)) {
+                    Some(openrac_launcher_core::session::Mark::Shown) => play_window.step_aside(&app_handle),
+                    Some(openrac_launcher_core::session::Mark::Leaving) => play_window.come_back(&app_handle),
+                    None => {}
+                }
                 // The planet, the bolts and the multiplayer the game logs.
                 if let Some(log) =
                     play_game.as_deref().and_then(|game| openrac_launcher_core::discord::read_game_log(game, line))
@@ -497,6 +509,8 @@ async fn run_action(
                     }
                 ));
                 if is_play {
+                    // A game that crashed wrote no "leaving": its end brings the window back.
+                    play_window.come_back(&app_handle);
                     if let Some(st) = app_handle.try_state::<AppState>() {
                         st.discord.end_play();
                     }
@@ -2797,7 +2811,9 @@ fn play_from_shortcut<R: tauri::Runtime>(
     let catalog = catalog::load(&root).map_err(|e| (None, e))?;
     let key = shortcut::version_to_play(&config, &catalog, arg).ok_or_else(|| (None, format!("no game {arg}")))?;
     let shown = |e: String| (Some(key.clone()), e);
-    let plan = library::direct_play(&config, &key).map_err(shown)?;
+    let mut plan = library::direct_play(&config, &key).map_err(shown)?;
+    // The game opens with the logo here too; nobody reads its lines, so the window stays as it is.
+    plan.env.extend(openrac_launcher_core::session::env(&openrac_launcher_core::session::new_id(), std::process::id()));
     launcher_log::line(&format!("play: {}", jobs::command_line(&plan)));
     let mut child = jobs::spawn_detached(&plan, Some(&root)).map_err(shown)?;
     let app = app.clone();
@@ -3795,7 +3811,12 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("the launcher failed to start")
-        .run(|_, event| {
+        .run(|_app, event| {
+            // macOS: the Dock's icon brings back a window hidden for a game.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                play_window::reopen(_app);
+            }
             // A quit before any click: nothing was drawn that could have crashed.
             if matches!(event, tauri::RunEvent::Exit) && !CLICKED.load(Ordering::Relaxed) {
                 if let Some(check) = DRAW_CHECK.get() {

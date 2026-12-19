@@ -58,6 +58,7 @@
 #include "platform/gpu_driver.h"
 #include "platform/input.h"
 #include "platform/key_layout.h"
+#include "platform/launcher_session.h"
 #include "platform/performance_hint.h"
 #include "platform/pump.h"
 #include "platform/window.h"
@@ -1080,8 +1081,11 @@ bool show_picture(const std::uint8_t* rgba, int width, int height, float black) 
 
     shoot_picture(index, width, height, pixels);
 
-    draw_touch_pad(window_width, window_height);
-    draw_picture_overlay(window_width, window_height, width, height);
+    // The intro's logo stands alone on black.
+    if (!g->intro_playing) {
+        draw_touch_pad(window_width, window_height);
+        draw_picture_overlay(window_width, window_height, width, height);
+    }
     swap_rendered_frame(frame);
 
     return true;
@@ -1114,6 +1118,8 @@ std::int64_t since_control() {
 }
 
 void close() {
+    // The launcher comes back while the window is let go, and may take the focus.
+    platform::launcher_session::leaving();
 #if defined(OPENRAC_IOS)
     platform::set_background_handler(nullptr);
 #endif

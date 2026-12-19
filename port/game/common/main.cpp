@@ -81,6 +81,7 @@
 #include "options_menu.h"
 #include "platform/bindings.h"
 #include "platform/input.h"
+#include "platform/launcher_session.h"
 #include "platform/pump.h"
 #include "platform/window.h"
 #include "renderer/gl/gl.h"
@@ -1246,6 +1247,8 @@ bool open_window() {
         frontend::debug_overlay::request();
     }
 
+    // A play the launcher started opens with OpenRAC's logo while the launcher hides.
+    frontend::play_intro();
     start_sound();
 
     return mods_loaded;
@@ -1417,6 +1420,10 @@ int main(int argc, char** argv) {
     // The session's log first, so that a game that cannot start says why in it (on Android the
     // only place the player can read it, through the launcher).
     open_session(argc, argv);
+#ifdef OPENRAC_FRONTEND
+    // A play the launcher started: its session, and a game that outlives a closed launcher.
+    platform::launcher_session::start();
+#endif
     // The part of the game built from the disc, before any of its code runs, and after the log is
     // open so that one that does not load says why there.
     load_asm_part(g_options);

@@ -68,6 +68,7 @@ add_library(openrac_platform STATIC
   platform/gyro.cpp
   platform/input.cpp
   platform/key_layout.cpp
+  platform/launcher_session.cpp
   platform/menu_chord.cpp
   platform/modifier_keys.cpp
   platform/pad.cpp
@@ -92,6 +93,8 @@ openrac_add_test(bindings SOURCES tests/bindings_test.cpp INCLUDES . LIBS openra
 openrac_add_test(shortcut_keys SOURCES tests/shortcut_keys_test.cpp INCLUDES . LIBS openrac_platform)
 # Modifiers SDL still holds after the system took their key-up (platform/modifier_keys.h).
 openrac_add_test(modifier_keys SOURCES tests/modifier_keys_test.cpp INCLUDES . LIBS openrac_platform)
+# The session a play the launcher started reads and writes (platform/launcher_session.h).
+openrac_add_test(launcher_session SOURCES tests/launcher_session_test.cpp INCLUDES . LIBS openrac_platform)
 # What the desktop is given to open a folder (platform/show_folder.h).
 openrac_add_test(show_folder SOURCES tests/show_folder_test.cpp INCLUDES . LIBS openrac_platform)
 # The controls files and the store that layers them (platform/controls_file.h,
@@ -1026,6 +1029,9 @@ openrac_add_test(interface_run LIBS openrac_renderer)
 openrac_add_test(pack_pictures LIBS openrac_pack_pictures
   DEFINITIONS "PACK_PICTURES_DATA=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/pack_pictures\""
               "PACK_PICTURES_FONT=\"${CMAKE_CURRENT_SOURCE_DIR}/game/common/fonts/Inter-Regular.ttf\"")
+# The launcher play's logo intro: its fade, and the repository's logo over black (game/common/intro.h).
+openrac_add_test(intro SOURCES tests/intro_test.cpp game/common/intro.cpp INCLUDES . LIBS openrac_pack_pictures
+  DEFINITIONS "INTRO_LOGO=\"${CMAKE_CURRENT_SOURCE_DIR}/../docs/assets/openrac-logo-dark.svg\"")
 # And kept on the GPU in blocks (TexturePool::set_blocks): BC7, else ASTC 4x4 (BC7 hidden), else
 # RGBA8 (all hidden, S3TC too).
 openrac_add_test(texture_blocks_gl LIBS openrac_renderer openrac_platform openrac_pack_pictures

@@ -5,6 +5,7 @@ package dev.openrac.launcher
 
 import android.app.Activity
 import android.app.ActivityManager
+import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.PackageInstaller
@@ -413,7 +414,9 @@ class OpenracPlugin(private val activity: Activity) : Plugin(activity) {
     // animation, with the WebView's layers going away, it showed black blocks. Its card shows
     // the window's coal and the icon instead, until the launcher is back (MainActivity.onResume).
     if (Build.VERSION.SDK_INT >= 33) activity.setRecentsScreenshotEnabled(false)
-    activity.startActivity(intent)
+    // The game's black window fades in over the launcher, and its logo intro fades in on it.
+    val fade = ActivityOptions.makeCustomAnimation(activity, android.R.anim.fade_in, android.R.anim.fade_out)
+    activity.startActivity(intent, fade.toBundle())
     invoke.resolve()
   }
 

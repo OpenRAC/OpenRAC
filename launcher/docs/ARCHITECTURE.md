@@ -102,6 +102,13 @@ and every game's end) marks the game in the list after a recent crash.
 Every command run and every exit is written to `launcher.log`
 (`core/src/launcher_log.rs`), which goes in the report's .zip.
 
+**The switch to the game.** Play gives the game `OPENRAC_SESSION`
+(`core/src/session.rs`). The game opens with the OpenRAC logo on black and
+writes `openrac-session: shown <id>` once its window draws: the launcher's
+window hides then (`src-tauri/src/play_window.rs`). It
+comes back on `leaving <id>` (the player quit) or when the job ends (a crash).
+See [docs/port/LAUNCHER_SESSION.md](../../docs/port/LAUNCHER_SESSION.md).
+
 **Cancelling.** `cancel_job` stops the job's whole process tree (its own
 process group on Linux and macOS, `taskkill /T` on Windows): a build's
 container or compiler goes with it.

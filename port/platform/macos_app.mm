@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// macOS only: the program's name in the menu bar, and menus of its own there.
+// macOS only: the program's name in the menu bar, and menus of its own there; the focus handed
+// back to the launcher when a play it started quits (launcher_session.h).
 
 #include <SDL3/SDL.h>
 
+#include "platform/launcher_session.h"
 #include "platform/window.h"
 
 #import <Cocoa/Cocoa.h>
@@ -148,5 +150,27 @@ void install_app_menus(bool developer) {
         add_menu(@"Developer", tools, developer ? 10 : 8);
     }
 }
+
+namespace launcher_session {
+
+void yield_activation_to(int pid) {
+    @autoreleasepool {
+        NSRunningApplication* launcher =
+            [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+
+        // The launcher is gone already: nobody to yield to.
+        if (launcher == nil) {
+            return;
+        }
+
+        // macOS 14 asks the active app to yield before another may activate; before 14 the
+        // launcher takes the focus by itself.
+        if (@available(macOS 14.0, *)) {
+            [NSApp yieldActivationToApplication:launcher];
+        }
+    }
+}
+
+}  // namespace launcher_session
 
 }  // namespace openrac::platform

@@ -102,6 +102,21 @@ public class GameActivity extends SDLActivity {
         super.onCreate(savedInstanceState);
         preferFastestRefresh();
         coverScreen();
+        // The game fades out to the launcher as it faded in (OpenracPlugin.launchGame).
+        if (Build.VERSION.SDK_INT >= 34) {
+            overrideActivityTransition(
+                    OVERRIDE_TRANSITION_CLOSE, android.R.anim.fade_in, android.R.anim.fade_out);
+        }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void finish() {
+        super.finish();
+        // Before Android 14 the fade out is asked for at the finish.
+        if (Build.VERSION.SDK_INT < 34) {
+            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+        }
     }
 
     /**

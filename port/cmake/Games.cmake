@@ -614,6 +614,9 @@ function(openrac_add_game config)
       # The window's icon: the game's own or the launcher's, embedded as PNG bytes.
       openrac_window_icon("${config_dir}" "${target_id}" icon_c)
       target_sources(${target} PRIVATE "${icon_c}")
+      # The launcher play's logo intro (game/common/intro.h, frontend/logo_intro.cpp).
+      openrac_intro_logo(intro_c)
+      target_sources(${target} PRIVATE "${intro_c}" "${OPENRAC_GAME_DIR}/common/intro.cpp")
       # The in-game menu's typefaces (debug/menu_ui.cpp).
       openrac_menu_fonts(fonts_c)
       target_sources(${target} PRIVATE "${fonts_c}")
@@ -696,6 +699,23 @@ function(openrac_window_icon game_dir target_id out)
   file(CONFIGURE OUTPUT "${c}" CONTENT "/* Generated from ${png} by cmake/Games.cmake. */
 const unsigned char openrac_icon_png[] = {${bytes}};
 const unsigned int openrac_icon_png_size = ${size}u;
+")
+  set(${out} "${c}" PARENT_SCOPE)
+endfunction()
+
+# The logo the launcher play's intro draws, as bytes (openrac_intro_logo_svg,
+# openrac_intro_logo_svg_size): OpenRAC's logo for dark backgrounds, docs/assets/openrac-logo-dark.svg.
+function(openrac_intro_logo out)
+  set(svg "${OPENRAC_REPO_DIR}/docs/assets/openrac-logo-dark.svg")
+  set(c "${CMAKE_BINARY_DIR}/generated/openrac_intro_logo.cpp")
+  set_property(DIRECTORY "${PROJECT_SOURCE_DIR}" APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${svg}")
+  file(READ "${svg}" hex HEX)
+  string(LENGTH "${hex}" n)
+  math(EXPR size "${n} / 2")
+  string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," bytes "${hex}")
+  file(CONFIGURE OUTPUT "${c}" CONTENT "/* Generated from ${svg} by cmake/Games.cmake. */
+extern const unsigned char openrac_intro_logo_svg[] = {${bytes}};
+extern const unsigned int openrac_intro_logo_svg_size = ${size}u;
 ")
   set(${out} "${c}" PARENT_SCOPE)
 endfunction()

@@ -56,6 +56,7 @@
 #include "mods.h"
 #include "openrac/game_host.h"
 #include "openrac/sound_engine.h"
+#include "platform/launcher_session.h"
 #include "platform/performance_hint.h"
 #include "platform/pump.h"
 #include "platform/window.h"
@@ -286,6 +287,8 @@ void swap_with_overlay(std::int64_t frame, const ImDrawData* overlay) {
         },
         frame
     );
+    // The launcher hides once the window shows frames.
+    platform::launcher_session::frame_shown(g->window->sdl());
 }
 
 // Counts the frame's work from `started` to `before` (the swap) into the pacing's cost and its
