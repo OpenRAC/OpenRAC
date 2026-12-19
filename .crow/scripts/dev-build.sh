@@ -529,6 +529,15 @@ process.stdout.write(JSON.stringify(c));')
             # multiarch .pc files. linuxdeploy's GTK plugin asks pkgconf first.
             ln -s /usr/bin/pkg-config "$shim/pkg-config"
             ln -s /usr/bin/pkg-config "$shim/pkgconf"
+            # The plugin writes the AppImage's GTK caches with the first of these on PATH. pixi's
+            # list pixi's modules (its SVG loader has another name), and GTK aborts on the first
+            # SVG icon, as in the folder dialog: use Ubuntu's, which match what it packs.
+            for tool in /usr/lib/"$(uname -m)"-linux-gnu/gdk-pixbuf-2.0/gdk-pixbuf-query-loaders \
+                /usr/lib/"$(uname -m)"-linux-gnu/libgtk-3-0*/gtk-query-immodules-3.0 \
+                /usr/bin/glib-compile-schemas; do
+                [ -x "$tool" ] || { echo "missing for the AppImage: $tool" >&2; exit 1; }
+                ln -s "$tool" "$shim/${tool##*/}"
+            done
             PKG_CONFIG_LIBDIR=/usr/lib/$(uname -m)-linux-gnu/pkgconfig:/usr/share/pkgconfig
             export PATH="$shim:$PATH" PKG_CONFIG=/usr/bin/pkg-config PKG_CONFIG_LIBDIR PKG_CONFIG_PATH="" RUSTFLAGS=""
             test -d "$(pkgconf --variable=schemasdir gio-2.0)" || {
