@@ -60,6 +60,10 @@
 #define TEXT_PAUSE (TEXT_FIRST + OPENRAC_UI_MAIN_ITEMS_MAX)
 #define TEXT_PAUSE_HELP (TEXT_PAUSE + OPENRAC_UI_PAUSE_ITEMS_MAX)
 #define TEXT_PAUSE_TITLE (TEXT_PAUSE_HELP + OPENRAC_UI_PAUSE_ITEMS_MAX)
+/* The Specials item's label and description. */
+#define TEXT_SPECIALS (TEXT_PAUSE_TITLE + 1)
+#define TEXT_SPECIALS_HELP (TEXT_SPECIALS + 1)
+#define TEXT_LAST TEXT_SPECIALS_HELP
 /* The room for one label or description in guest memory, terminator included. */
 #define LABEL_BYTES 48u
 
@@ -80,6 +84,9 @@
 static gaddr main_items; /* the game's items and the mods', ended by a zero item */
 static gaddr pages[OPENRAC_UI_MAIN_ITEMS_MAX];        /* Each mod item's page copy, 0 for none. */
 static gaddr pause_pages[OPENRAC_UI_PAUSE_ITEMS_MAX]; /* Each pause item's page, 0 for none. */
+static gaddr specials_page;                           /* The mod's Specials page copy. */
+/* The original Specials page restored by Triangle instead of the copied Camera page's parent. */
+static gaddr specials_back;
 static gaddr labels;      /* each mod item's label, LABEL_BYTES apiece */
 static gaddr pause_texts; /* the pause items' labels, their descriptions, a page's title */
 static gaddr line;        /* a line being printed */
@@ -101,8 +108,8 @@ static int pause_up(void) {
 static gaddr pause_text(int id) {
     /* The buffers are taken once and kept for the rest of the run. */
     if (pause_texts == 0) {
-        pause_texts = openrac_guest_static(LABEL_BYTES * (2 * OPENRAC_UI_PAUSE_ITEMS_MAX + 1));
-        memset(G(pause_texts), 0, LABEL_BYTES * (2 * OPENRAC_UI_PAUSE_ITEMS_MAX + 1));
+        pause_texts = openrac_guest_static(LABEL_BYTES * (gaddr)(TEXT_LAST - TEXT_PAUSE + 1));
+        memset(G(pause_texts), 0, LABEL_BYTES * (gaddr)(TEXT_LAST - TEXT_PAUSE + 1));
     }
 
     return pause_texts + LABEL_BYTES * (gaddr)(id - TEXT_PAUSE);
@@ -138,6 +145,39 @@ void rac2_mod_pause_page(int index, gaddr page) {
 
 uint32_t rac2_mod_pause_title(void) {
     return pause_text(TEXT_PAUSE_TITLE);
+}
+
+int rac2_mod_specials_items(void) {
+    return openrac_mod_pages_items(3) > 0;
+}
+
+int rac2_mod_specials_label_text(void) {
+    return TEXT_SPECIALS;
+}
+
+int rac2_mod_specials_help_text(void) {
+    return TEXT_SPECIALS_HELP;
+}
+
+void rac2_mod_specials_page(gaddr page) {
+    specials_page = page;
+}
+
+/* The page shown while the item's row is chosen, or as the item's page comes in, is the Specials
+ * page: none other is moving in, or the item's is. */
+static void specials_from_shown(void) {
+    const gaddr now = GREF(gaddr, MENU_SCREEN + 0x14u);
+    const gaddr next = GREF(gaddr, MENU_SCREEN + 0x18u);
+
+    /* Remember the real parent before opening the copied Camera page. */
+    if (specials_page != 0 && now != 0 && now != specials_page
+        && (next == 0 || next == now || next == specials_page)) {
+        specials_back = now;
+    }
+}
+
+void rac2_mod_specials_chosen(void) {
+    specials_from_shown();
 }
 
 /* The game's items with the mods' after the ones they name, once (the mods' items are made at
@@ -230,6 +270,17 @@ int func_002D5748(void) {
 }
 
 uint32_t rac2_mod_pages_text(int id) {
+    /* The Specials item's label, and as its description its page's title (its label without). */
+    if ((id == TEXT_SPECIALS || id == TEXT_SPECIALS_HELP) && rac2_mod_specials_items() > 0) {
+        const gaddr text = pause_text(id);
+
+        return openrac_mod_pages_label(
+                   id == TEXT_SPECIALS ? 3 : 4, 0, (char*)G(text), (int)LABEL_BYTES
+               )
+                   ? text
+                   : 0;
+    }
+
     /* A pause item's label or description, made from the mod's label. */
     if (id >= TEXT_PAUSE && id < TEXT_PAUSE_HELP + rac2_mod_pause_items()) {
         /* Labels and descriptions are two runs of ids; each gives the same item index. */
@@ -286,6 +337,11 @@ static int shown(void) {
             }
         }
 
+        /* A Specials page copy identifies the mod item independently of Options. */
+        if (page_is(specials_page, 0x14u)) {
+            return OPENRAC_MOD_PAGES_SPECIALS;
+        }
+
         return -1;
     }
 
@@ -315,6 +371,11 @@ static int drawn(void) {
             if (page_is(pause_pages[i], 0x14u) || page_is(pause_pages[i], 0x18u)) {
                 return OPENRAC_MOD_PAGES_PAUSE + i;
             }
+        }
+
+        /* A transition to or from Specials still belongs to the mod page. */
+        if (page_is(specials_page, 0x14u) || page_is(specials_page, 0x18u)) {
+            return OPENRAC_MOD_PAGES_SPECIALS;
         }
 
         return -1;
@@ -363,13 +424,16 @@ static void open_main(int index) {
 static void go_back(void) {
     const int item = shown();
 
-    /* A pause item's page, else a main menu item's, else none. */
-    const gaddr page = item >= OPENRAC_MOD_PAGES_PAUSE ? pause_pages[item - OPENRAC_MOD_PAGES_PAUSE]
-                       : item >= 0                     ? pages[item]
-                                                       : 0;
+    const gaddr page = item >= OPENRAC_MOD_PAGES_SPECIALS ? specials_page
+                       : item >= OPENRAC_MOD_PAGES_PAUSE
+                           ? pause_pages[item - OPENRAC_MOD_PAGES_PAUSE]
+                       : item >= 0 ? pages[item]
+                                   : 0;
 
-    /* With no mod page shown there is nothing to go back from. */
-    if (page != 0) {
+    /* The Specials copy returns to its original list instead of the Camera parent. */
+    if (page == specials_page && specials_back != 0) {
+        GREF(gaddr, MENU_SCREEN + 0x18u) = specials_back;
+    } else if (page != 0) {
         GREF(gaddr, MENU_SCREEN + 0x18u) = GREF(gaddr, page + PAGE_PARENT);
     }
 }
@@ -402,6 +466,11 @@ void rac2_install_mod_pages(void) {
 /* The 16:9 page object's (the title's) or the Camera page object's (a level's pause menu) update
  * while a mod's page is drawn: 1 when it is (the panel's move only, the buttons are the port's). */
 int rac2_mod_pages_tick(void) {
+    /* Capture the source list while the transition still exposes it. */
+    if (page_is(specials_page, 0x18u)) {
+        specials_from_shown();
+    }
+
     return drawn() >= 0;
 }
 
@@ -475,6 +544,18 @@ int rac2_mod_pages_draw(char* title, unsigned title_bytes) {
         const int at = top + slot;
         const openrac_mod_pages_row* row = &view.row[at];
 
+        /* A list: the label on the left and the value on the right, the cursor's brighter. */
+        if (view.list) {
+            rac2_page_pair_draw(
+                slot,
+                shown,
+                at == view.cursor ? RAC2_PAGE_ROW_CHOSEN : RAC2_PAGE_ROW_OTHER,
+                row->label,
+                row->value
+            );
+            continue;
+        }
+
         /* A row with a value shows it after its label; a row without shows the label alone. */
         if (row->value[0] != 0) {
             snprintf(text, sizeof text, "%s: %s", row->label, row->value);
@@ -509,6 +590,13 @@ int rac2_mod_pages_draw(char* title, unsigned title_bytes) {
             );
         }
 
+        return 1;
+    }
+
+    /* A list reads: Left and Right a screen of rows, Triangle back. */
+    if (view.list) {
+        hint(0, view.rows > RAC2_PAGE_SHOWN ? "Left/Right Scroll" : "");
+        hint(1, "\x12 Back");
         return 1;
     }
 
