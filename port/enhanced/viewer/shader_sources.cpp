@@ -40,11 +40,6 @@ std::string probe_shader_source(std::string source, const Options& options) {
         source.insert(source.find('\n') + 1, "#define OPENRAC_SHADOW_FILTER_REFERENCE 1\n");
     }
 
-    // The zero-weight reference is for tests of probe weights.
-    if (options.zero_weight_reference) {
-        source.insert(source.find('\n') + 1, "#define OPENRAC_PROBE_ZERO_WEIGHT_REFERENCE 1\n");
-    }
-
     return source;
 }
 

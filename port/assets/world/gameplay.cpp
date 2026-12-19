@@ -802,6 +802,36 @@ EnvTransitions read_env_transitions(const GameplayFile& file) {
     return out;
 }
 
+EnvTransitionView closest_env_transition(
+    std::span<const EnvTransition> transitions, const std::array<float, 3>& position
+) {
+    EnvTransitionView closest;
+    float best = std::numeric_limits<float>::infinity();
+    for (const auto& volume : transitions) {
+        std::array<float, 3> local{};
+        float distance_squared = 0;
+        for (std::size_t axis = 0; axis < local.size(); ++axis) {
+            const auto& inv = volume.inverse;
+            const float x = inv[0][axis], y = inv[1][axis], z = inv[2][axis];
+            const float norm_squared = x * x + y * y + z * z;
+            local[axis] = position[0] * x + position[1] * y + position[2] * z + inv[3][axis];
+            if (!(norm_squared > 0) || !std::isfinite(norm_squared)
+                || !std::isfinite(local[axis])) {
+                distance_squared = std::numeric_limits<float>::infinity();
+                break;
+            }
+            // Convert the gap on each orthogonal cuboid axis back to world units.
+            const float excess = local[axis] - std::clamp(local[axis], -1.f, 1.f);
+            distance_squared += excess * excess / norm_squared;
+        }
+        if (distance_squared < best && (volume.lerps_fog() || volume.lerps_hero_light())) {
+            best = distance_squared;
+            closest = {&volume, std::clamp((local[0] + 1.f) * .5f, 0.f, 1.f)};
+        }
+    }
+    return closest;
+}
+
 // The point light records and the grid that indexes them; both sections are optional.
 GameplayPointLights read_point_lights(const GameplayFile& file) {
     GameplayPointLights out;

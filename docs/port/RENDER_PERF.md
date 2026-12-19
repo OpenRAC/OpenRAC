@@ -89,7 +89,6 @@ select Normal. `set()` in the tests switches a registry entry on at any detail.
 | `fsr-palette-reuse` | on | none (exact) | Previous displayed joint matrices retain texture storage and skip unchanged uploads. |
 | `water-step-barriers` | on | none (exact) | Adjacent water solver substeps share one memory dependency instead of recording it twice. |
 | `shadow-dry-shaders` | on | none (exact) | Dry casters use shadow vertex variants without unused water attachment code. |
-| `probe-translucent-tiles` | on | none (exact) | Blended lighting uses depth-independent tile masks over the same selected probe regions. |
 | `shadow-frame-reuse` | on | none (exact) | Early lighting uses the current shadows already rendered before atmospheric transport. |
 | `motion-blur-unique-seeds` | on | none (exact) | Later jump-flood passes test each distinct propagated source once per receiver. |
 | `motion-blur-setup-reuse` | on | none (exact) | Unchanged flood uniforms persist between frames without setup-only program switches. |
@@ -1390,7 +1389,7 @@ Projection scale/depth stay fixed during reuse. Sun, geometry or required extent
 each cache; moves beyond map width redraw it fully. Cached projections can sample differently
 from the ordinary atlas. A hold interval up to one texel, limited by coverage margin, prevents jitter
 updates. Quality changes recreate targets. Extra colour/depth and combined-depth textures cost
-84–112 MiB on High or 21–28 MiB on Medium, depending on depth format. Merges process every texel.
+84â€“112 MiB on High or 21â€“28 MiB on Medium, depending on depth format. Merges process every texel.
 
 `OPENRAC_RENDER_OPT_OFF=shadow-scroll-reuse` redraws all maps with the same projections.
 `render_equivalence_test --opt shadow-scroll-reuse` checks exact pixels and four active compositions
@@ -1402,7 +1401,7 @@ Debug counters: `shadow scroll active` (all four), `shadow scroll active cascade
 `shadow scroll 3 updated texels`. CPU/GPU scopes separate updates from composition.
 
 Novalis opening view on Radeon 780M: enhanced rendering, FSR Performance, GI/GTAO 1,
-1960×1470, VSync off, 500 settled ticks. Mean complete shadow-pass GPU time, including composition:
+1960x1470, VSync off, 500 settled ticks. Mean complete shadow-pass GPU time, including composition:
 
 | Quality | Ordinary atlas | Four cached cascades |
 |---|---:|---:|
@@ -1927,12 +1926,11 @@ No caster bounds, map resolution, filter, bias or distance is reduced by these s
 Native compute imports declare renderer-owned images to the render graph.
 Read-only images reuse established states; writable resources receive their required dependency.
 
-`probe-translucent-tiles` supplies conservative, depth-independent region masks to blended
-receivers. The same resident volumes, ordering, three-volume limit and visibility rules apply.
-Opaque receivers retain depth-aware selection. This avoids copying an opaque depth assumption
-onto water or particles that occupy a different depth in the same tile.
+A flat perfect spatial hash of 16-, 8- and 4-unit bricks provides the same world-space lookup
+for opaque and blended GI receivers.
+The local probes blend into the level-wide sparse fallback at coverage boundaries.
 
-`early-probe-setup` prepares receiver-invariant normal/oct-map and atlas terms outside probe-corner
+Probe sampling prepares receiver-invariant normal/oct-map and atlas terms outside probe-corner
 loops. Corner visibility and distance terms stay inside. Probe formats, weights, filtering and
 leak rejection are unchanged. Exact CPU/GPU comparisons include rotated grids, wide atlases,
 nonlinear irradiance, invalid probes and biased receivers.

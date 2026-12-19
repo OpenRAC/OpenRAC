@@ -4,9 +4,11 @@
 // Semantic native cache identities and recoverable publication of complete verified level directories.
 
 #include <stdexcept>
+#include <utility>
 
 #include "assets/disc/checksum.h"
 #include "common/profiler.h"
+#include "enhanced/lighting/probe_bricks.h"
 #include "enhanced/tools/baker/output/gi_hint_report.h"
 #include "enhanced/tools/baker/output/report.h"
 #include "enhanced/tools/baker/pipeline/bake_json.h"
@@ -116,6 +118,58 @@ bool assets_present(const std::filesystem::path& output, const std::vector<std::
 
     return true;
 }
+
+json::Value stamp_file_hash(const std::filesystem::path& path) {
+    return parsed(coordinator_string(bake_json::file_hash(path)));
+}
+
+// Record optional inputs only when they contribute to the native bake.
+void stamp_lighting_sources(
+    bake_json::Object& fields,
+    const std::filesystem::path& level,
+    const std::filesystem::path& overrides,
+    const std::filesystem::path& profiles
+) {
+    for (const auto& [key, path] : {
+             std::pair{"lighting_environments_sha256", level / "lighting-environments.json"},
+             std::pair{"cutscene_cameras_sha256", level / "bake-inputs/cutscene-cameras.json"},
+         }) {
+        if (std::filesystem::is_regular_file(path)) {
+            fields.emplace(key, stamp_file_hash(path));
+        }
+    }
+
+    const auto directional = level / "directional-lighting.json";
+    if (directional_lighting_affects_bake(directional)) {
+        fields.emplace("directional_lighting_sha256", stamp_file_hash(directional));
+    }
+
+    if (!overrides.empty()) {
+        fields.emplace("modded", parsed("true"));
+        const auto mod_directional = overrides / "directional-lighting.json";
+        if (directional_lighting_affects_bake(mod_directional)) {
+            fields.emplace("mod_directional_lighting_sha256", stamp_file_hash(mod_directional));
+        }
+    }
+
+    if (directional_lighting_masks_base(level, overrides)) {
+        fields.emplace("mod_directional_lighting_masks_base", parsed("true"));
+    }
+
+    if (const auto emission = emission_texture_fingerprint(level, profiles); !emission.empty()) {
+        fields.emplace("emission_textures_sha256", parsed(coordinator_string(emission)));
+    }
+
+    if (const auto hints = structure_hints_hash(level); !hints.empty()) {
+        fields.emplace("structure_hints_sha256", parsed(coordinator_string(hints)));
+        fields.emplace(
+            "structure_placement_version", parsed(std::to_string(kStructurePlacementVersion))
+        );
+        if (has_structure_render_picks(level)) {
+            fields.emplace("structure_render_placement_version", parsed("2"));
+        }
+    }
+}
 }  // namespace
 
 json::Value stamp(
@@ -137,45 +191,40 @@ json::Value stamp(
     assets::disc::Sha256 profile_digest;
 
     profile_digest.update(description);
-    const auto emission = emission_texture_fingerprint(level, options.profiles);
+    const auto profile_path = level / "probe-bake.json";
+    bake_json::Object fields{
+        {"version", parsed("5")},
+        {"pipeline", parsed("1")},
+        {"planner", parsed("6")},
+        {"environment_algorithm", parsed("63")},
+        {"source",
+         parsed(coordinator_string(
+             std::to_string(source ? *source : probe_input_hash(level, overrides))
+         ))},
+        {"manifest_sha256", stamp_file_hash(level / "manifest.json")},
+        {"baker_profile_sha256",
+         parsed(coordinator_string(assets::disc::to_hex(profile_digest.finish())))},
+        {"profile_sha256",
+         std::filesystem::is_regular_file(profile_path) ? stamp_file_hash(profile_path)
+                                                        : json::Value{}},
+        {"moby_whitelist_sha256", parsed(moby_hash)},
+        {"profile", parsed(description)},
+        {"regions", settings},
+        {"interior", parsed(interior_stage_profile())},
+        {"reflections", parsed(resolved.environment.enabled ? "true" : "false")},
+    };
 
-    return parsed(
-        "{\"version\":5,\"pipeline\":1,\"planner\":6,\"environment_algorithm\":63,\"source\":"
-        + coordinator_string(std::to_string(source ? *source : probe_input_hash(level, overrides)))
-        + (overrides.empty() ? "" : ",\"modded\":true") + ",\"manifest_sha256\":"
-        + coordinator_string(bake_json::file_hash(level / "manifest.json"))
-        + ",\"baker_profile_sha256\":"
-        + coordinator_string(assets::disc::to_hex(profile_digest.finish())) + ",\"profile_sha256\":"
-        + (std::filesystem::is_regular_file(level / "probe-bake.json")
-               ? coordinator_string(bake_json::file_hash(level / "probe-bake.json"))
-               : "null")
-        + (std::filesystem::is_regular_file(level / "lighting-environments.json")
-               ? ",\"lighting_environments_sha256\":"
-                     + coordinator_string(
-                         bake_json::file_hash(level / "lighting-environments.json")
-                     )
-               : "")
-        + (emission.empty() ? "" : ",\"emission_textures_sha256\":" + coordinator_string(emission))
-        + (std::filesystem::is_regular_file(level / "structure-hints.json")
-               ? ",\"structure_hints_sha256\":"
-                     + coordinator_string(bake_json::file_hash(level / "structure-hints.json"))
-                     + ",\"structure_placement_version\":"
-                     + std::to_string(kStructurePlacementVersion)
-               : "")
-        + ",\"moby_whitelist_sha256\":" + moby_hash + ",\"profile\":" + description
-        + ",\"regions\":" + bake_json::json_text(settings)
-        + (settings["enabled"].boolean() ? ",\"dense_surface_coverage_version\":1" : "")
-        + (settings["enabled"].boolean()
-                   && (resolved.environment.enabled || settings["adaptive_density"].boolean())
-               ? ",\"dense_probe_selection_version\":1"
-               : "")
-        + (settings["coverage_hints"].items().empty()
-               ? ""
-               : ",\"gi_hint_fit_version\":" + std::to_string(kGiHintFitVersion))
-        + ",\"interior\":" + interior_stage_profile()
-        + ",\"reflections\":" + (resolved.environment.enabled ? "true" : "false")
-        + (options.lz4_assets ? ",\"asset_storage\":\"lz4-v1\"" : "") + '}'
-    );
+    stamp_lighting_sources(fields, level, overrides, options.profiles);
+
+    if (!settings["coverage_hints"].items().empty()) {
+        fields.emplace("gi_hint_fit_version", parsed(std::to_string(kGiHintFitVersion)));
+    }
+
+    if (options.lz4_assets) {
+        fields.emplace("asset_storage", parsed("\"lz4-v1\""));
+    }
+
+    return bake_json::object_value(fields);
 }
 
 void update_partial_sources(const std::filesystem::path& output, std::uint64_t source) {
@@ -195,6 +244,11 @@ void update_partial_sources(const std::filesystem::path& output, std::uint64_t s
 bool current(const std::filesystem::path& output, const json::Value& identity) {
     // Unreadable or incomplete caches are misses and retain their old files until replacement.
     try {
+        // Runtime packages omit data needed by the authoring pipeline.
+        if (std::filesystem::exists(output / kRuntimeBakeMarker)) {
+            return false;
+        }
+
         // Only an identical semantic identity can reuse verified lighting.
         if (!bake_json::equivalent(bake_json::document(output / "openrac-bake.json"), identity)) {
             return false;
@@ -222,6 +276,12 @@ bool current(const std::filesystem::path& output, const json::Value& identity) {
         }
 
         std::vector<std::string> assets{"sparse.orpg"};
+
+        if (result["brick_lookup"].string() == kProbeBrickSidecar) {
+            assets.emplace_back(kProbeBrickSidecar);
+        } else if (result["brick_lookup"].string() == kStandaloneProbeBricks) {
+            assets.emplace_back(kStandaloneProbeBricks);
+        }
 
         // Coverage hints add their report.
         if (!identity["regions"]["coverage_hints"].items().empty()) {

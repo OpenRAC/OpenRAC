@@ -67,6 +67,7 @@ struct CameraDebugPlacement {
     std::uint64_t serial;
     std::optional<int> lighting = std::nullopt;  // Probe view override for this review session.
     bool follow_local_gravity = false;
+    bool use_environment_volume = true;  // Preview the environment at the saved camera position.
 };
 
 // Photo mode's camera (debug/photo_mode.cpp): the freecam held near the hero, with its own lens.

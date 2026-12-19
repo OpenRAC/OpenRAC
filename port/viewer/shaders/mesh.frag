@@ -604,6 +604,10 @@ vec3 probe_surface(vec4 texel, vec3 original) {
     vec3 eye_position = (view * vec4(v_world_position, 1.0)).xyz;
     vec3 eye_normal = orient_shading_normal(mat3(view) * n, mat3(view) * geometric, -eye_position);
     n = transpose(mat3(view)) * eye_normal;
+    if (probe_has_bricks != 0 && probe_brick_debug != 0 && probe_receiver != 0) {
+        vec3 bias = probe_surface_bias(n, transpose(mat3(view)) * (-eye_position));
+        return probe_brick_debug_colour(v_world_position, n, bias);
+    }
 #ifdef OPENRAC_PROBE_COVERAGE
     // Only the coverage view's shaders carry this second probe lookup and its registers.
     if (probe_mode == 4) {
@@ -682,10 +686,11 @@ vec3 probe_surface(vec4 texel, vec3 original) {
 #ifdef OPENRAC_HERO_FUR
     if (v_hero_fur != 0 && hero_fur_lighting_enabled != 0 && probe_mode <= 3 && probe_mode != 2) {
         vec4 fur_selector = probe_receiver == 1 ? vec4(0.) : v_probe_selector;
-        fur_direct = fur_direct_lighting(fur_surface, v_world_position, fur_selector, visibility, albedo);
+        fur_direct = fur_direct_lighting(
+            fur_surface, v_world_position, fur_selector, visibility, fill_visibility, albedo);
     }
 #endif
-    // Classic or unavailable Enhanced lighting retains the authored diffuse and shadow floor.
+    // Classic or unavailable Enhanced lighting uses the authored diffuse.
     // Legacy prelighting may already contain authored brightness. Preserve that
     // component while shadowing the remaining diffuse, without adding it twice.
     vec3 fallback_diffuse = max(probe_linear(original) - emitted, vec3(0.0))
@@ -741,7 +746,7 @@ vec3 probe_surface(vec4 texel, vec3 original) {
     if (shade_foliage) {
         vec4 foliage_selector = fallback && probe_receiver != 2 ? vec4(0.) : selector;
         foliage_colour = foliage_surface(v_world_position, n, toward_camera,
-            albedo, fallback ? vec3(0.) : indirect, foliage_selector, visibility, leaf, v_uv,
+            albedo, fallback ? vec3(0.) : indirect, foliage_selector, visibility, fill_visibility, leaf, v_uv,
             directional_terrain);
         if (!fallback) {
             return probe_display(probe_mode == 1 && foliage_debug == 0
@@ -751,28 +756,23 @@ vec3 probe_surface(vec4 texel, vec3 original) {
 #endif
     if (!fallback) {
         // Fine fur changes material response; shadow tests, probe lookup bias and cached GI keep smooth normals.
-        vec3 directional, local, cloud_loss, fill;
-        probe_direct_parts(v_world_position, surface_n, selector, directional, local, cloud_loss, fill);
+        vec3 sun, local, cloud_loss, fill;
+        probe_direct_parts(v_world_position, surface_n, selector, sun, local, cloud_loss, fill);
         vec3 direct = probe_shadowed_directional_pair(
-            directional, fill, cloud_loss, visibility, fill_visibility, 0.1
+            sun, fill, cloud_loss, visibility, fill_visibility
         ) + local;
         vec3 illumination = probe_mode == 2
                                 ? indirect / 3.14159265359
                                 : (probe_mode == 3 ? direct : direct + indirect / 3.14159265359);
         // Anchored terrain: its vertex colours already hold the original lighting, sunlight included, so
         // it takes the enhanced lighting as a ratio to the same point in unshadowed sunlight. Sunlit
-        // ground keeps its original brightness instead of taking the sun twice; shade, GI and occlusion
-        // darken or tint it from there. The original lighting has no cast shadows, so cast shade keeps
-        // about a third of the sun (0.1 + 0.9 x 0.28) instead of a tenth: the shapes stay, the level's
-        // brightness stays near the original's.
+        // ground keeps its original brightness; shade, GI and occlusion darken or tint it from there.
         if (probe_retail_anchor != 0 && probe_receiver == 1 && probe_terrain_albedo > 0.0
             && probe_mode == 1) {
             // The same lights at two visibilities, from the one loop above.
-            vec3 open = directional + local + open_indirect / 3.14159265359;
-            vec3 shaded = probe_shadowed_directional_pair(
-                directional, fill, cloud_loss, visibility, fill_visibility, mix(0.1, 1.0, 0.28)
-            ) + local + indirect / 3.14159265359;
-            illumination = (shaded + 0.02) / (open + 0.02);
+            vec3 open = sun + fill + local + open_indirect / 3.14159265359;
+            vec3 shaded = direct + indirect / 3.14159265359;
+            illumination = shaded / max(open, vec3(1e-5));
         }
         if (probe_mode != 2) {
             illumination *= hero_cue;

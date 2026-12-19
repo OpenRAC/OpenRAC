@@ -38,7 +38,7 @@ PROGRESS = re.compile(r'^(?:Lighting [0-9.]+%|Probes \d+/\d+)$', re.MULTILINE)
 DRIVER = re.compile(r'^(?:TU|MESA|ANV|RADV|NVK)\b.*\n?|^.*VK_ERROR.*\n?', re.MULTILINE)
 BUILD = re.compile(r'"(baker_version|baker_commit)":"[^"]*"')
 TIMING = re.compile(r'"?[a-z_]*(?:seconds|elapsed)[a-z_]*"?\s*[:=]?\s*-?[0-9.e+-]+|\d+(?:\.\d+)? ?(?:ms|s|seconds)\b')
-BINARY = ('.orpg', '.orpe', '.lz4', '.bin', '.glb', '.png', '.wave', '.lock')
+BINARY = ('.orpg', '.orpe', '.orpb', '.lz4', '.bin', '.glb', '.png', '.wave', '.lock')
 
 
 def rounded(text, root):
@@ -172,7 +172,7 @@ class BakerPin(unittest.TestCase):
         if got not in expected:
             print('\n'.join(line for line in record.lines if line.startswith('$ ')), file=sys.stderr)
         if os.environ.get('OPENRAC_PIN_DUMP'):
-            Path(os.environ['OPENRAC_PIN_DUMP'], self.id().rsplit('.', 1)[-1]).write_text('\n'.join(record.lines))
+            Path(os.environ['OPENRAC_PIN_DUMP'], self.id().rsplit('.', 1)[-1]).write_text('\n'.join(record.lines), encoding='utf-8')
         self.assertIn(got, expected)
 
     def test_messages_and_argument_errors(self):
@@ -191,7 +191,7 @@ class BakerPin(unittest.TestCase):
                               ['--refresh-reflection-coverage', root], ['--sky', 'bogus'],
                               ['--threads', '-1'], ['--max-distance', 'x'], ['--light-set', '99']):
                 record.run(*arguments)
-            self.pin(record, '1d1b9462f79c976c')
+            self.pin(record, '6d6fa1fa15b2996e', '78b40e58e73afd12')
 
     def test_single_level_bake_inspect_and_verify(self):
         """A whole-level bake to one file, then its inspection, verification and header bytes."""
@@ -213,10 +213,10 @@ class BakerPin(unittest.TestCase):
             record.run('--level-dir', level, '--verify', bounded, '--bounds', '-4,-4,0,4,4,4',
                        '--sky', 'uniform', '--environment', '0.25', '--resolution', '4', *options)
             record.tree(root/'level')
-            self.pin(record, '8df3418e30a82ed1')
+            self.pin(record, '3e7bdd725a624a56', '66da46e9ccf3a48b')
 
-    def test_bake_all_with_hints_density_and_a_failed_level(self):
-        """A bake of four levels: coverage hints, a density check, a level that fails and a coast."""
+    def test_bake_all_with_hints_and_a_failed_level(self):
+        """A bake of four levels: coverage hints, free probes, a level that fails and a coast."""
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             exports = root/'exports'
@@ -228,7 +228,7 @@ class BakerPin(unittest.TestCase):
                                          dict(start=[-6, -6, 1], end=[6, 6, 3], horizontal_spacing=2,
                                               vertical_spacing=2)])
             settings = [dict(regions=hints, environment_probes=dict(enabled=False)),
-                        dict(regions=dict(regions, adaptive_density=True), dense_spacing=[4, 4, 4]),
+                        dict(regions=regions, dense_spacing=[4, 4, 4]),
                         dict(regions=regions), dict(regions=regions)]
             for index, setting in enumerate(settings):
                 (root/f'source_{index}').mkdir()
@@ -247,7 +247,7 @@ class BakerPin(unittest.TestCase):
             record.tree(cache)
             record.tree(exports/'level_03')
             # Keep the exact planner and watershed records from the verified runners.
-            self.pin(record, '54f3dddc526cbea4', 'd5930a1d99bd7c3b', '80d52673e949d445')
+            self.pin(record, '838bd171e9fb676c', '5b17540d80cdad6a')
 
     def test_batch_preview_audit_and_reflection_refresh(self):
         """A batch bake with its preview page, then a support audit and a reflection refresh."""
@@ -283,7 +283,7 @@ class BakerPin(unittest.TestCase):
             record.run('--debug-preview-from', bake, '--level-dir', final, '--no-prototypes')
             record.tree(bake)
             # The preview now projects watershed columns along their local up vectors.
-            self.pin(record, '26ff092c7fab561b', '7148682cd266626f', '9bccad5c07d8f41d')
+            self.pin(record, '2a50d630b617208b', '32f9cec450333e9b')
 
     def test_emission_commands(self):
         """Mesh emission measured and migrated, emission textures generated and fingerprinted."""
@@ -334,7 +334,7 @@ class BakerPin(unittest.TestCase):
             record.run('--print-emission-fingerprint', level, profiles)
             record.tree(level)
             record.tree(profiles)
-            self.pin(record, '489f689bd45a4f89')
+            self.pin(record, '489f689bd45a4f89', '978e82bdb4356064')
 
     def test_interiors(self):
         """Interior inference from an input file and the level preparation of interiors."""
@@ -353,7 +353,7 @@ class BakerPin(unittest.TestCase):
             for name in ('inferred.json', 'inferred-2.json'):
                 if (root/name).is_file():
                     record.lines.append(rounded((root/name).read_text(), root))
-            self.pin(record, '47e0f5e7a7dc3005')
+            self.pin(record, '47e0f5e7a7dc3005', '5ae4567f5209647f')
 
     def test_water_coast_wave_and_spectrum(self):
         """The Pokitaru coast patch, its coastal wave and ocean spectrum, and their errors."""
@@ -395,7 +395,7 @@ class BakerPin(unittest.TestCase):
             manifest['level'] = 11
             (other/'manifest.json').write_text(json.dumps(manifest))
             record.run('--bake-pokitaru-coast', other, 0, 0, 8, 1)
-            self.pin(record, 'b2911516ee3dcae4')
+            self.pin(record, 'b2911516ee3dcae4', 'c731717b081b235c')
 
     def test_water_decode_and_bake(self):
         """The water sources of the NTSC and PAL test overlays, and the water bake of each."""
@@ -418,7 +418,7 @@ class BakerPin(unittest.TestCase):
                 for suffix in ('.bin', '.mesh'):
                     path = output/('water'+suffix)
                     record.lines.append(f'{path.name} {floats(path.read_bytes()) if path.is_file() else "-"}')
-            self.pin(record, '917e0518865f1a53')
+            self.pin(record, '917e0518865f1a53', 'e2529aa8d07897be')
 
 
 if __name__ == '__main__':

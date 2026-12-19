@@ -33,8 +33,6 @@ struct EnvironmentStageInput {
     const BakeScene& scene;               // Immutable transport geometry and lighting.
     const BakeSettings& settings;         // Shared transport and traversal settings.
     std::span<const EnvironmentFloorSample> floors;  // Prepared playable floors, without copying.
-    std::span<const ProbeVolume>
-        verified_field{};             // Optional completed density field, borrowed until return.
     std::filesystem::path overrides;  // Folder of the player's level overrides.
     // Spatial placement, or null for floor placement.
     const bake_detail::SpatialPlacement* spatial = nullptr;

@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cmath>
 #include <iomanip>
 #include <limits>
@@ -20,15 +19,18 @@
 #include <stdexcept>
 
 #include "enhanced/lighting/bake_scene.h"
+#include "enhanced/lighting/environment_bake.h"
 #include "enhanced/lighting/interior_inference_internal.h"
 #include "enhanced/lighting/spatial_volume_fit.h"
 #include "enhanced/tools/baker/pipeline/bake_json.h"
 #include "enhanced/tools/baker/pipeline/stage_file.h"
+#include "enhanced/tools/baker/planning/structure_hint_fields.h"
 #include "enhanced/tools/baker/sources/activation.h"
 #include "enhanced/tools/baker/sources/interior_inputs.h"
 
 namespace openrac::lighting {
 namespace {
+using namespace structure_hint_detail;
 using interiors::Triangle;
 using interiors::detail::add;
 using interiors::detail::cross;
@@ -547,50 +549,8 @@ Enclosure enclosure(const Mesh& mesh, const std::set<unsigned>& member, Float3 p
     return result;
 }
 
-float number(const json::Value& value, float lower, float upper) {
-    const auto n = value.number(std::numeric_limits<double>::quiet_NaN());
-
-    // A value out of range is a bad hint file.
-    if (!(n >= lower && n <= upper)) {
-        throw std::runtime_error("invalid numeric structure hint field");
-    }
-
-    return static_cast<float>(n);
-}
-
-Float3 point(const json::Value& value) {
-    // A point has three coordinates.
-    if (value.items().size() != 3) {
-        throw std::runtime_error("structure point requires XYZ");
-    }
-
-    return {
-        number(value[0], -1e6f, 1e6f), number(value[1], -1e6f, 1e6f), number(value[2], -1e6f, 1e6f)
-    };
-}
-
 void write_point(std::ostream& out, Float3 p) {
     out << '[' << p[0] << ',' << p[1] << ',' << p[2] << ']';
-}
-
-// Match the debugger's FNV-1a fingerprint of ordered little-endian float vertex bytes.
-std::uint32_t triangle_fingerprint(const std::array<Float3, 3>& vertices) {
-    std::uint32_t hash = 2166136261u;
-
-    // FNV-1a over the vertices' bits, with -0 folded into 0.
-    for (const auto& vertex : vertices) {
-        // Each coordinate.
-        for (const float coordinate : vertex) {
-            const auto bits = std::bit_cast<std::uint32_t>(coordinate == 0 ? 0.f : coordinate);
-
-            // Hash the four bytes.
-            for (unsigned shift = 0; shift < 32; shift += 8) {
-                hash = (hash ^ ((bits >> shift) & 255u)) * 16777619u;
-            }
-        }
-    }
-
-    return hash;
 }
 
 struct Domain {
@@ -1352,17 +1312,7 @@ void place_box(SideFit& side, const bake_detail::SpatialFittedVolume& box) {
 
     // Only grids with valid probes join the plan.
     if (marked.valid) {
-        context.plan.result.grids.push_back(
-            {grid,
-             std::move(marked.mask),
-             [domain = side.domain](Float3 nominal, Float3 actual) {
-                 return nominal == actual
-                        || (domain->mesh->scene.clear(nominal, actual) && domain->contains(actual));
-             },
-             {},
-             context.group,
-             side.domain->interior}
-        );
+        context.plan.result.grids.push_back({grid, std::move(marked.mask)});
     }
 }
 
@@ -1575,21 +1525,6 @@ void sample_receivers(
     }
 }
 
-// Throws unless hint document `doc` is version 1, holds at most 128 hints and names the level of
-// `manifest`.
-void check_hint_target(const json::Value& doc, const json::Value& manifest) {
-    // The hints must be version 1, at most 128, and for this level.
-    if (doc["version"].number() != 1 || !doc["hints"].is_array()
-        || doc["hints"].items().size() > 128
-        || doc["target"]["game"].string() != manifest["game"].string()
-        || doc["target"]["version"].string() != manifest["version"].string()
-        || doc["target"]["level"].number(-1) != manifest["level"].number(-2)) {
-        throw std::runtime_error(
-            "structure hints belong to a different level or have an invalid version"
-        );
-    }
-}
-
 // Loads the collision the hints of `level` and its `overrides` were picked on. Throws when it
 // cannot be loaded or is empty.
 std::shared_ptr<const Mesh> load_hint_mesh(
@@ -1743,36 +1678,6 @@ void sample_members(const Mesh& mesh, HintGroup& structure) {
     }
 }
 
-// The spacings and distances one hint asks for.
-struct HintSpacing {
-    float spacing;                // Probe spacing outside; the outside lattice is half of it.
-    float interior_cell_spacing;  // Lattice step inside.
-    float interior_spacing;       // Probe spacing inside.
-    float exterior_spacing;       // Probe spacing of the outside grids.
-    float exterior_band;          // How far outside air reaches from the structure.
-    float reach;                  // How far a seed may be from the structure.
-};
-
-// Reads the spacings of `hint`, with their defaults. Throws on a value out of range.
-HintSpacing read_spacing(const json::Value& hint) {
-    const auto spacing =
-        hint.members().contains("spacing") ? number(hint["spacing"], .1f, 128) : 8.f;
-    const auto interior_cell_spacing = std::clamp(spacing * .5f, .5f, 4.f) * .5f;
-
-    const auto interior_spacing = hint.members().contains("interior_spacing")
-                                      ? number(hint["interior_spacing"], .1f, 128)
-                                      : interior_cell_spacing * 1.5f;
-    const auto exterior_spacing = hint.members().contains("exterior_spacing")
-                                      ? number(hint["exterior_spacing"], .1f, 128)
-                                      : spacing;
-    const auto exterior_band = number(hint["exterior_band"], .1f, 256);
-    const auto reach = std::max(32.f, spacing * 4);
-
-    return {
-        spacing, interior_cell_spacing, interior_spacing, exterior_spacing, exterior_band, reach
-    };
-}
-
 // Writes the bounds of `structure` to `report`; null for an empty structure.
 void write_bounds(std::ostream& report, const HintGroup& structure) {
     report << "],\"bounds\":";
@@ -1869,8 +1774,8 @@ void add_seed(
 // Plans hint `group`, `hint`: its structure, seeds, grids and receivers. Throws on a bad hint.
 void plan_group(const PlanContext& context, const json::Value& hint, unsigned group) {
     // Picks and seeds are bounded lists.
-    if (!hint["picks"].is_array() || hint["picks"].items().size() > 256 || !hint["seeds"].is_array()
-        || hint["seeds"].items().size() > 256) {
+    if (!hint["picks"].is_array() || hint["picks"].items().size() > kMaxStructurePicks
+        || !hint["seeds"].is_array() || hint["seeds"].items().size() > 256) {
         throw std::runtime_error("structure hints require bounded picks and seeds arrays");
     }
 
@@ -1917,6 +1822,7 @@ void plan_group(const PlanContext& context, const json::Value& hint, unsigned gr
     sample_receivers(*sides.outside, triangle_samples, {}, group, context.result.receivers);
     report << '}';
 }
+
 }  // namespace
 
 std::string structure_hints_hash(const std::filesystem::path& level) {
@@ -1954,6 +1860,12 @@ StructurePlan plan_structure_hints(  // NOLINT(readability-function-size): arity
     if (doc["hints"].items().empty()) {
         return result;
     }
+    if (std::ranges::all_of(doc["hints"].items(), [](const auto& hint) {
+            return hint["picks"].is_array() && hint["picks"].items().empty()
+                   && !hint["render_picks"].items().empty();
+        })) {
+        return result;
+    }
 
     const auto mesh = load_hint_mesh(level, overrides, manifest);
     const auto visibility = visibility_geometry(*mesh);
@@ -1963,9 +1875,6 @@ StructurePlan plan_structure_hints(  // NOLINT(readability-function-size): arity
         {},
         {.threads = execution.threads, .pool = execution.pool, .prepare_emission_averages = false}
     );
-    result.visible = [mesh](Float3 a, Float3 b) {
-        return mesh->scene.clear(a, b);
-    };
     std::ostringstream report;
 
     report << std::setprecision(std::numeric_limits<float>::max_digits10)

@@ -613,7 +613,7 @@ void select_probes(SceneFrame& frame) {
 
     const bool had_probes = owner.scene.probe_data_available();
 
-    owner.scene.update_probe_regions(input.camera);
+    owner.scene.update_lighting();
 
     // Background bakes can become usable here, after initial level setup skipped modern shadows.
     if (!had_probes && owner.scene.probe_data_available()) {
@@ -623,10 +623,10 @@ void select_probes(SceneFrame& frame) {
     // This hook only prepares declared probe/light selection kernels and stable uploads.
     input.prepares_world_depth = true;
     input.after_world_depth =
-        owner.scene.compute_probe_selection()
+        owner.scene.needs_local_light_selection()
             ? std::function<void(renderer::WorldDepth)>([&owner,
                                                          &input](renderer::WorldDepth world_depth) {
-                  owner.scene.select_visible_probe_regions(world_depth, input.camera);
+                  owner.scene.select_local_lights(world_depth, input.camera);
               })
             : std::function<void(renderer::WorldDepth)>{};
 }
@@ -680,6 +680,38 @@ void set_camera(SceneFrame& frame) {
         visibility_camera.projection
     );
     select_probes(frame);
+}
+
+// The saved eye selects the volume for the whole stop, as the game holds its last transition.
+void set_review_environment(SceneFrame& frame) {
+    const auto& camera = frame.output.camera_debug;
+    if (frame.scene.has_camera && camera.settings.enabled && !camera.photo && camera.placement
+        && camera.placement->level == frame.scene.level
+        && camera.placement->use_environment_volume) {
+        frame.review_environment = assets::closest_env_transition(
+            frame.owner.level.environment_transitions, camera.placement->position
+        );
+    }
+
+    std::optional<renderer::world::WorldFog> fog;
+    const auto [volume, blend] = frame.review_environment;
+    if (volume && volume->lerps_fog()) {
+        const auto& first = volume->side[0];
+        const auto& last = volume->side[1];
+        fog.emplace();
+        fog->near_dist = std::lerp(first.near_distance, last.near_distance, blend) * 1024.f;
+        fog->far_dist = std::lerp(first.far_distance, last.far_distance, blend) * 1024.f;
+        fog->near_intensity =
+            (1.f - std::lerp(first.near_density, last.near_density, blend)) * 255.f;
+        fog->far_intensity = (1.f - std::lerp(first.far_density, last.far_density, blend)) * 255.f;
+        const auto a = volume->fog_rgb(0);
+        const auto b = volume->fog_rgb(1);
+        for (std::size_t i = 0; i < fog->colour.size(); ++i) {
+            const float channel = std::lerp(float(a[i]), float(b[i]), blend);
+            fog->colour[i] = static_cast<std::uint8_t>(std::lround(channel));
+        }
+    }
+    frame.owner.scene.set_review_fog(fog);
 }
 
 // ---- World recording ----
@@ -1189,6 +1221,7 @@ void render_scene(
     SceneFrame frame{owner, snapshot, graphics, output};
 
     frame.temporal = prepare_temporal(frame);
+    set_review_environment(frame);
     {
         const profiling::Zone trace("Upload scene");
         crash::breadcrumb("scene upload");

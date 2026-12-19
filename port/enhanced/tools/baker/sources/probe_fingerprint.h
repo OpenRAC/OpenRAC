@@ -26,6 +26,14 @@ struct ProbeSourceHashes {
     std::optional<std::uint64_t> verified;  // Snapshot checked before tracing and after output.
 };
 
+// True when the level loader can use a directional-lighting profile.
+[[nodiscard]] bool directional_lighting_affects_bake(const std::filesystem::path& profile);
+
+// An invalid mod profile still masks the base file during level loading.
+[[nodiscard]] bool directional_lighting_masks_base(
+    const std::filesystem::path& level, const std::filesystem::path& overrides
+);
+
 // Fingerprints canonical inputs; file errors propagate to the tool or activation error boundary.
 // Names a lighting variant from the same packed and renderer files available in the game.
 [[nodiscard]] std::string probe_variant_key(const std::filesystem::path& overrides);

@@ -48,17 +48,12 @@ inline std::pair<std::string, std::string> gtao(
 
 // Returns the early lighting compute source for `s` by `s` cells.
 inline std::string early_lighting(
-    int s, bool fast, bool setup, const lighting::shader_sources::Options& options
+    int s, bool fast, const lighting::shader_sources::Options& options
 ) {
     std::string source = lighting::shaders::early_lighting_comp;
 
     source = lighting::shader_sources::probe_shader_source(std::move(source), options);
     source.insert(source.find('\n') + 1, lighting::shaders::cloud_shadows_glsl);
-
-    // Receiver setup is a variant of its own.
-    if (setup) {
-        source.insert(source.find('\n') + 1, "#define OPENRAC_PROBE_RECEIVER_SETUP 1\n");
-    }
 
     // The cheap shadow variant.
     if (fast) {

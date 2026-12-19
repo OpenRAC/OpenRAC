@@ -42,6 +42,15 @@ struct GameplayTriangle {
     bool swimmable = false;  // True for a water surface.
 };
 
+struct PlayableSurfaceSample {
+    Float3 position, normal, view;
+    unsigned basin;
+    bool water = false;
+    float view_distance = 0;  // Distance from the viewing position for visibility samples.
+    bool cutscene = false;    // Seen from a cutscene camera position.
+    bool authored = false;    // Selected as a render surface in a Structure Hint.
+};
+
 // Extend reachable land samples over authored swimmable surfaces, with separate submerged receivers.
 void append_swimming_surfaces(
     std::span<const GameplayTriangle> triangles,
@@ -156,6 +165,8 @@ struct EnvironmentPlacementReport {
     unsigned ownership_conflicts = 0;
     unsigned unpruned_probes = 0;
     unsigned pruned_probes = 0;
+    unsigned visible_surface_receivers = 0, visible_surface_reflection_misses = 0;
+    unsigned visible_surface_gi_misses = 0, visible_surface_gi_sparse = 0;
 
     // A capture that broke a placement limit.
     struct PlacementConflict {
@@ -249,6 +260,8 @@ EnvironmentAsset bake_environment(
     const BakeExecution& execution = {},
     EnvironmentPlacementReport* placement = nullptr,
     const BakeScene* gameplay_collision = nullptr,
-    const bake_detail::SpatialPlacement* spatial = nullptr
+    const bake_detail::SpatialPlacement* spatial = nullptr,
+    const struct ProbeBricks* bricks = nullptr,
+    const ProbeVolume* captures = nullptr
 );
 }  // namespace openrac::lighting

@@ -1,4 +1,18 @@
 {
   "version": 1,
-  "strategy": "scene"
+  "strategy": "scene",
+  "area_lights": [
+    {
+      "position": [146.45, 92.6, 39.7],
+      "axis_u": [1.75, 0, 0],
+      "axis_v": [0, -2.25, 0],
+      "radiance": [150, 96, 45]
+    },
+    {
+      "position": [147.435287, 97.367615, 38.22],
+      "axis_u": [1.75, 0, 0],
+      "axis_v": [0, -2.25, 0],
+      "radiance": [150, 96, 45]
+    }
+  ]
 }

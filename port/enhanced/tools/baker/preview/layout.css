@@ -122,6 +122,19 @@ kbd { padding: 1px 4px; border: 1px solid var(--line); border-radius: 4px; backg
   overscroll-behavior-y: contain;
   scrollbar-width: thin;
 }
+.structure-heading { display: grid; grid-template-columns: minmax(0, 1fr) 58px; gap: 8px; }
+.structure-heading input { min-width: 0; width: 100%; }
+.structure-heading input[type="color"] { min-height: 29px; padding: 2px; }
+.structure-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; margin-top: 10px; }
+.structure-actions button[aria-pressed="true"] { border-color: var(--accent); }
+.hint-editor .structure-pick-help { background: var(--inset); padding: 7px 8px; border-radius: 5px; }
+.hint-editor .structure-count { color: var(--text); font-variant-numeric: tabular-nums; }
+.structure-disclosure { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 8px; }
+.structure-disclosure summary { cursor: pointer; color: var(--secondary); font-size: 12px; }
+.structure-disclosure > :not(summary) { margin-top: 8px; }
+[data-structure-members] > div { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 11px; }
+[data-structure-members] button { font-size: 11px; padding: 3px 5px; }
+.structure-delete { margin-top: 10px; }
 .hint-editor label { font-size: 11px; color: var(--secondary); }
 .hint-editor label > input[type="number"] { display: block; width: 100%; padding: 4px; border: 1px solid var(--line); border-radius: 5px; background: var(--inset); color: var(--text); }
 [data-hint-frame] { margin-top: 8px; }

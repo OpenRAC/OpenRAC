@@ -16,6 +16,7 @@
 #include "common/json.h"
 #include "common/profiler.h"
 #include "enhanced/lighting/interiors.h"
+#include "enhanced/tools/baker/output/report_storage.h"
 #include "enhanced/tools/baker/pipeline/stage_file.h"
 #include "enhanced/tools/baker/sources/activation.h"
 
@@ -297,7 +298,12 @@ Result<void> write_interior_report(
     const interiors::Settings& settings,
     const interiors::Result& result
 ) {
-    return write_stage_file(output, describe_report(input, settings, result));
+    try {
+        write_report(output, describe_report(input, settings, result));
+        return {};
+    } catch (const std::exception& error) {
+        return unexpected(Error{error.what()});
+    }
 }
 
 Result<void> infer_interior_file(
@@ -312,13 +318,8 @@ Result<void> infer_interior_file(
             return unexpected(Error{"refusing to overwrite interior inference output"});
         }
 
-        json::Value data;
-        std::string error;
-
         // The report must describe the same validated source as the planner's inputs.
-        if (!json::parse_file(input.string(), data, error)) {
-            return unexpected(Error{error});
-        }
+        const auto data = read_report_object(input);
 
         validate_identity(data);
         const auto triangles = read_triangles(data);
@@ -333,7 +334,7 @@ Result<void> infer_interior_file(
         input_record.level = static_cast<int>(data["level"].number());
         input_record.source_sha256 = data["source_sha256"].string();
         input_record.transitions = transitions;
-        return write_interior_report(output, input_record, settings, result);
+        return write_stage_file(output, describe_report(input_record, settings, result));
     } catch (const std::exception& error) {
         return unexpected(Error{error.what()});
     }

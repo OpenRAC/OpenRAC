@@ -2,6 +2,7 @@
 # Copyright (c) 2026 the OpenRAC contributors
 """Read-only summaries of completed native lighting bakes, without inferring GI support."""
 from pathlib import Path
+import gzip
 import json
 import math
 import re
@@ -12,16 +13,33 @@ from seed_regions import coarse_header
 
 def document(directory, name):
     value = json.loads((directory / name).read_text(encoding="utf-8-sig"))
+    return _object(value, name)
+
+
+def _object(value, name):
+    """Validate the object shape shared by plain and compressed reports."""
     if not isinstance(value, dict):
         raise ValueError(f"expected an object in {name}")
     return value
 
 
+def report_path(directory, name):
+    """Use a compressed report when present, retaining support for plain reports."""
+    compressed = directory / (name + ".gz")
+    return compressed if compressed.is_file() else directory / name
+
+
+def report_bytes(directory, name):
+    """Read the original report bytes regardless of their storage format."""
+    path = report_path(directory, name)
+    with (gzip.open(path, "rb") if path.suffix == ".gz" else path.open("rb")) as stream:
+        return stream.read()
+
+
 def optional_report(directory, name, version_key="version", versions=(1,)):
-    path = directory / name
-    if not path.exists():
+    if not report_path(directory, name).exists():
         return None
-    value = document(directory, name)
+    value = _object(json.loads(report_bytes(directory, name)), name)
     if value.get(version_key) not in versions:
         raise ValueError(f"unsupported {name} version")
     return value
@@ -48,6 +66,11 @@ def audit_bake(directory, baker=None, gi_receivers=None):
     result = document(directory, "bake-result.json")
     if result.get("version") != 1 or result.get("verified") is not True:
         raise ValueError("audit requires a verified version 1 bake-result.json")
+    brick_lookup = result.get("brick_lookup")
+    if brick_lookup is not None:
+        asset(directory, brick_lookup, r"probe-bricks(?:-standalone)?\.orpb")
+        if gi_receivers is not None:
+            raise ValueError("GI audit cannot sample the packaged brick lookup; use the full authoring bake for a regional GI audit")
     names = result.get("regions")
     if (not isinstance(names, list) or not all(isinstance(name, str) for name in names)
             or len(set(names)) != len(names)):
@@ -65,7 +88,11 @@ def audit_bake(directory, baker=None, gi_receivers=None):
 
     stamp = document(directory, "openrac-bake.json") if (directory/"openrac-bake.json").exists() else None
     scene_mode = scene_uses_sparse_baseline(stamp)
+    expected_support = "sparse" if scene_mode else "dense"
     warnings = []
+    if brick_lookup is not None:
+        expected_support = "bricks"
+        warnings.append("Registered probe grids describe the fallback; this audit cannot sample the packaged brick lookup.")
     islands = optional_report(directory, "placement-islands.json")
     watershed = optional_report(directory, "spatial-watershed.json", versions=(3,))
     if islands is not None and islands.get("method") != "layered_watershed":
@@ -159,7 +186,7 @@ def audit_bake(directory, baker=None, gi_receivers=None):
                          "grid_headers_inspected": baker is not None, "payloads_reverified": False},
         "gi": {"registered_dense_grids": len(names), "grids": grids, "usable_support": support,
                "structure_placement": structure,
-               "expected_support": "sparse" if scene_mode else "dense"},
+               "expected_support": expected_support},
         "watershed": None if watershed is None else {
             "basins": len(watershed["basins"]), "portals": len(watershed["portals"]),
             "placement_source": watershed.get("placement_source"),

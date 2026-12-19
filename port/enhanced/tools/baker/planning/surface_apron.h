@@ -5,29 +5,47 @@
 
 #pragma once
 
+#include <optional>
+
 #include "enhanced/lighting/environment_bake.h"
 
 namespace openrac::lighting {
+struct BrickProbe;
 
-// A dense grid the surface pass may grow.
-struct DenseSurfaceGrid {
-    ProbeGrid& grid;  // The grid; borrowed and grown in place.
-    bool automatic;   // True for a grid placed automatically.
-};
+// Decodes authored water interfaces as receivers without adding opaque occluders.
+BakeScene water_receivers(const std::filesystem::path& level);
 
-// What the surface pass added.
-struct DenseSurfaceGrowth {
-    std::size_t grids = 0;   // Grids grown.
-    std::size_t probes = 0;  // Probes added.
-};
+Float3 receiver_up(Float3 position, const std::optional<Float3>& gravity_centre);
 
-// Extend automatic lattices where playable surface samples land in their blend bands.
-DenseSurfaceGrowth extend_dense_surface_coverage(
+std::vector<PlayableSurfaceSample> sample_playable_surfaces(
     const BakeScene& scene,
+    const BakeScene& water,
     std::span<const EnvironmentFloorSample> floors,
-    std::span<const DenseSurfaceGrid> grids,
-    std::size_t maximum_probes,
-    unsigned threads
+    unsigned threads,
+    const std::optional<Float3>& gravity_centre = {}
+);
+
+// The distance beyond which the baker uses sparser surface coverage.
+inline constexpr float kSurfaceApronDistance = 24;
+
+// Share nearby camera samples only when no surface separates their positions.
+std::vector<Float3> select_cutscene_viewpoints(
+    const bake_detail::Scene& scene, std::span<const Float3> positions
+);
+
+// Find visible background surfaces from playable floors, plus near and far surfaces seen from
+// cutscene cameras. Cast in every direction at each sampled camera position to cover camera turns.
+std::vector<PlayableSurfaceSample> sample_visible_surfaces(
+    const bake_detail::Scene& scene,
+    const BakeScene& water,
+    std::span<const EnvironmentFloorSample> floors,
+    std::span<const Float3> cutscene_cameras = {},
+    const std::optional<Float3>& gravity_centre = {}
+);
+
+// Sample rendered surfaces visible from structure hint placement witnesses.
+std::vector<PlayableSurfaceSample> sample_structure_surfaces(
+    const bake_detail::Scene& scene, std::span<const BrickProbe> witnesses
 );
 
 }  // namespace openrac::lighting

@@ -9,12 +9,13 @@
 #include <cmath>
 #include <iomanip>
 #include <limits>
-#include <set>
 #include <sstream>
 #include <stdexcept>
 
+#include "enhanced/lighting/bake_math.h"
 #include "enhanced/lighting/environment_gi.h"
-#include "enhanced/lighting/probe_density.h"
+#include "enhanced/tools/baker/output/probe_output.h"
+#include "enhanced/tools/baker/output/probe_packaging.h"
 #include "enhanced/tools/baker/pipeline/bake_json.h"
 
 namespace openrac::lighting {
@@ -65,42 +66,11 @@ void vector_json(std::ostream& out, Float3 p) {
     out << '[' << p[0] << ',' << p[1] << ',' << p[2] << ']';
 }
 
-// Reject aliases and paths outside the selected bake before decoding owned asset bytes.
-fs::path asset(const fs::path& root, const std::string& name) {
-    const fs::path relative(name);
-
-    // A plain .orpg file name only.
-    if (name.empty() || name.find_first_of("/\\:") != std::string::npos
-        || relative.extension() != ".orpg" || relative != relative.filename()) {
-        throw std::runtime_error("invalid registered GI asset name");
-    }
-
-    const auto path = fs::canonical(root / relative);
-
-    // The file must stay inside the bake folder.
-    if (path.parent_path() != root) {
-        throw std::runtime_error("registered GI asset escapes bake directory");
-    }
-
-    return path;
-}
-
 // Names of the four support kinds, in the order of their counts.
 constexpr std::array<const char*, 4> kSupportLabels{"missing", "sparse", "dense", "mixed"};
 
-// Checks that the bake's registration is verified and matches `registry`, and that `request`
-// names 1 to 16384 receivers of the registered game and level; throws when not.
-void check_audit_inputs(
-    const json::Value& result, const json::Value& registry, const json::Value& request
-) {
-    // The registration must be verified and match the registry.
-    if (result["version"].number() != 1 || !result["verified"].boolean()
-        || !result["regions"].is_array() || result["regions"].items().size() > 1024
-        || !bake_json::equivalent(result["regions"], registry["regions"])) {
-        throw std::runtime_error("GI audit requires consistent verified final registration");
-    }
-
-    // 1 to 16384 receivers for the registered game and level.
+// Validates receiver count and identity before sampling the registered field.
+void check_receivers(const json::Value& result, const json::Value& request) {
     if (request["version"].number() != 1 || !request["receivers"].is_array()
         || request["receivers"].items().empty() || request["receivers"].items().size() > 16384
         || request["game_version"].string() != result["game_version"].string()
@@ -109,52 +79,6 @@ void check_audit_inputs(
             "GI audit needs 1..16384 receivers matching the registered game and level"
         );
     }
-}
-
-// Decodes the registered sparse field and dense regions of the bake in `root`, sparse first.
-std::vector<ProbeVolume> load_registered_volumes(const fs::path& root, const json::Value& result) {
-    std::vector<ProbeVolume> volumes;
-    std::set<fs::path> seen;
-
-    // Expand quantized payloads exactly as offline reflection and density validation do.
-    auto load = [&](const std::string& name) {
-        const auto path = asset(root, name);
-
-        // Each asset is loaded once.
-        if (!seen.insert(path).second) {
-            throw std::runtime_error("duplicate registered GI asset");
-        }
-
-        volumes.push_back(decode_probes(bake_json::source_bytes(path)));
-        const auto& grid = volumes.back().grid;
-
-        // Every grid must match the bake's identity.
-        if (grid.game_version != result["game_version"].string()
-            || grid.level != result["level"].number(-1)
-            || grid.scene_hash != volumes.front().grid.scene_hash
-            || std::to_string(grid.scene_hash) != result["scene_hash"].string()) {
-            throw std::runtime_error("registered GI grid identity disagrees with bake");
-        }
-    };
-
-    // The sparse field must be registered.
-    if (result["sparse"].string() != "sparse.orpg") {
-        throw std::runtime_error("GI audit requires the registered sparse field");
-    }
-
-    load("sparse.orpg");
-
-    // Load each dense region.
-    for (const auto& name : result["regions"].items()) {
-        // Each must be a region file name.
-        if (!name.is_string() || !name.string().starts_with("region-")) {
-            throw std::runtime_error("invalid dense GI registration");
-        }
-
-        load(name.string());
-    }
-
-    return volumes;
 }
 
 // Returns the index in `kSupportLabels` of a view's support: missing when not `sampled`, else
@@ -185,13 +109,27 @@ struct AuditSampling {
     std::array<std::size_t, 4>& counts;      // Views per support kind, added to.
 };
 
+std::array<Float3, 5> receiver_views(Float3 n) {
+    using namespace bake_detail;
+    const auto tangent = unit(cross(n, std::abs(n[2]) < .9f ? Float3{0, 0, 1} : Float3{0, 1, 0}));
+    const auto bitangent = cross(n, tangent);
+
+    return {
+        n,
+        unit(add(n, tangent)),
+        unit(add(n, mul(tangent, -1))),
+        unit(add(n, bitangent)),
+        unit(add(n, mul(bitangent, -1)))
+    };
+}
+
 // Writes receiver number `index` and its five sampled views to `samples`.
 void write_receiver(
     std::ostream& samples, const json::Value& receiver, unsigned index, const AuditSampling& audit
 ) {
     const auto p = point(receiver["position"]);
     const auto n = bake_detail::unit(point(receiver["normal"]));
-    const auto views = bake_detail::probe_density_views(n);
+    const auto views = receiver_views(n);
 
     samples << (index ? ",{" : "{") << "\"index\":" << index << ",\"position\":";
     vector_json(samples, p);
@@ -223,17 +161,36 @@ void write_receiver(
 std::string audit_gi_support(const fs::path& directory, const fs::path& receivers) {
     const auto root = fs::canonical(directory);
     const auto result = bake_json::document(root / "bake-result.json");
-    const auto registry = bake_json::document(root / "sparse.orpg.regions.json");
+    const bool standalone = result["brick_lookup"].string() == kStandaloneProbeBricks;
+    if (!standalone && fs::is_regular_file(root / "runtime-bake.json")
+        && !result["brick_lookup"].is_null()) {
+        throw std::runtime_error(
+            "GI audit cannot sample the packaged brick lookup; use the full authoring bake "
+            "for a regional GI audit"
+        );
+    }
+    verify_probe_registry(root, result);
     const auto request = bake_json::document(receivers);
 
-    check_audit_inputs(result, registry, request);
+    check_receivers(result, request);
     EnvironmentBakeSettings options;
 
     options.normal_bias = bias(request, "normal_bias");
     options.view_bias = bias(request, "view_bias");
-    const auto volumes = load_registered_volumes(root, result);
+    const auto volumes = load_registered_probes(registered_probe_files(root, result), result);
+    if (volumes.size() != 1) {
+        throw std::runtime_error("GI audit requires a free-probe bake; prepare lighting again");
+    }
+    std::optional<FreeProbeField> free_field;
+    if (standalone) {
+        free_field = read_free_probe_field(root);
+    }
 
-    const bake_detail::CaptureGi field(volumes);
+    const bake_detail::CaptureGi field(
+        volumes,
+        free_field ? &free_field->lookup : nullptr,
+        free_field ? &free_field->captures : nullptr
+    );
     std::array<std::size_t, 4> counts{};
     const AuditSampling audit{field, options, counts};
     std::ostringstream samples;
@@ -270,4 +227,5 @@ std::string audit_gi_support(const fs::path& directory, const fs::path& receiver
 
     return out.str();
 }
+
 }  // namespace openrac::lighting

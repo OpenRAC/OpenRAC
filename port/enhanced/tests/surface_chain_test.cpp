@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Synthetic geometry drives the real GTAO, probe selection and early GI through Renderer::render.
+// Synthetic geometry drives the real GTAO and early GI through Renderer::render.
 
 #include <algorithm>
 #include <array>
@@ -16,7 +16,6 @@
 #include "enhanced/tests/gpu_probe_fixture.h"
 #include "enhanced/viewer/early_lighting.h"
 #include "enhanced/viewer/probe_lighting.h"
-#include "enhanced/viewer/probe_selection.h"
 #include "renderer/frame/colour_graph.h"
 #include "renderer/frame/surface_chain.h"
 #include "renderer/gl/gl.h"
@@ -104,7 +103,6 @@ private:
 struct Fixture {
     renderer::Renderer renderer;         // Owns the minimal terrain and actual GTAO implementation.
     lighting::ProbeLighting probes;      // GPU-quantized constant irradiance, with no retail data.
-    lighting::ProbeSelection selection;  // Real shortlist and tile-mask kernels.
     lighting::EarlyLighting early;       // Real fused GI/AO kernel.
     renderer::FrameBuffer shadow_cache;  // Static depth producer for native combination.
     renderer::FrameBuffer shadow_atlas;  // Copy plus dynamic shadow overlay.
@@ -129,7 +127,7 @@ struct Fixture {
     Fixture();
     // Releases providers while the graphics context is current.
     ~Fixture();
-    // Uploads constant GI and selection metadata before constructing any frame graph.
+    // Uploads constant GI before constructing any frame graph.
     void prepare_probes();
     // Allocates tiny shadow resources before any chain imports.
     void prepare_shadow_targets();
@@ -141,7 +139,7 @@ struct Fixture {
     Fixture& operator=(Fixture&&) = delete;
     // Resizes targets before any graph import.
     void resize(int width, int height, bool half, int samples = 1);
-    // Binds the actual early kernel's GI, selection and raw AO inputs.
+    // Binds the actual early kernel's GI and raw AO inputs.
     void bind(const renderer::Shader&, const renderer::FrameInput&, const renderer::RenderState&);
 };
 
@@ -202,9 +200,8 @@ void main(){value=123u;})",
     CHECK(renderer.add(std::make_unique<Terrain>(*this), error));
     input.gtao = true;
     input.prepares_world_depth = true;
-    input.after_world_depth = [this](renderer::WorldDepth world_depth) {
-        const auto [source, width, height] = world_depth;
-        selection.dispatch(source, input.camera, width, height);
+    input.after_world_depth = [](renderer::WorldDepth world_depth) {
+        CHECK(world_depth.texture != 0);
     };
 }
 
@@ -233,13 +230,17 @@ void Fixture::prepare_probes() {
     }
 
     lighting::update_probe_gutters(volume);
-    CHECK(probes.upload(test::gpu_probes(volume), error));
+    auto local_grid = grid;
+    local_grid.origin = {-8, -8, -8};
+    local_grid.spacing = {8, 8, 8};
+    auto local = lighting::ProbeVolume::allocate(local_grid);
+    local.probes = volume.probes;
+    local.irradiance = volume.irradiance;
+    local.distance_moments = volume.distance_moments;
+    const auto captures = test::gpu_probes(local);
+    CHECK(probes.upload(test::gpu_probes(volume), error, &captures));
     probes.normal_bias = 0;
     probes.view_bias = 0;
-    const std::array grids{grid};
-    const std::array offsets{0u};
-
-    CHECK(selection.prepare(grids, offsets, error));
 }
 
 // Clears binary-exact synthetic depth while matching the production shadow attachment state.
@@ -349,7 +350,6 @@ Fixture::~Fixture() {
     validation_buffer.release();
     renderer.release();
     early.release();
-    selection.release();
     probes.release();
     glDeleteVertexArrays(1, &vao);
 }
@@ -375,7 +375,6 @@ void Fixture::bind(
     const renderer::RenderState& state
 ) {
     probes.bind(shader, scene::Layer::Terrain, true, &frame.camera);
-    selection.bind(shader, &frame.camera, true);
     glUniform1i(
         shader.uniform("early_ao_enabled"),
         state.surface_lighting.raw_ambient_visibility != 0 ? 1 : 0

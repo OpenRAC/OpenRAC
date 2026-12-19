@@ -17,6 +17,7 @@
 #include "enhanced/tools/baker/output/debug_preview.h"
 #include "enhanced/tools/baker/output/environment_stage.h"
 #include "enhanced/tools/baker/output/report.h"
+#include "enhanced/tools/baker/output/report_storage.h"
 #include "enhanced/tools/baker/pipeline/bake_json.h"
 #include "enhanced/tools/baker/sources/activation.h"
 #include "enhanced/tools/baker/sources/interior_inputs.h"
@@ -181,7 +182,7 @@ unsigned nearest_floor(
 void write_debug_medial(const std::filesystem::path& level, const std::filesystem::path& bake) {
     // Both saved files are needed.
     if (!std::filesystem::exists(bake / "placement-islands.json")
-        || !std::filesystem::exists(bake / "interior-inference.json")) {
+        || !report_exists(bake / "interior-inference.json")) {
         return;
     }
 
@@ -211,7 +212,7 @@ void write_debug_medial(const std::filesystem::path& level, const std::filesyste
     // Only the collision-floor graph was reached from gameplay evidence. Water receivers
     // are all marked as placement anchors, including disconnected parts of an authored pool.
     const auto collision_floors =
-        saved_collision_floors(bake_json::document(bake / "interior-inference.json"));
+        saved_collision_floors(read_report_object(bake / "interior-inference.json"));
     const auto islands = add_saved_floors(layout, partition, columns, floors, collision_floors);
     const auto geometry = support_geometry(level);
     auto settings = profile.activation.bake;

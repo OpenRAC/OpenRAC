@@ -9,6 +9,7 @@
 #include <stdexcept>
 
 #include "common/profiler.h"
+#include "enhanced/lighting/probe_bricks.h"
 #include "enhanced/tools/baker/batch.h"
 #include "enhanced/tools/baker/output/gi_hint_report.h"
 #include "enhanced/tools/baker/pipeline/bake_json.h"
@@ -26,28 +27,6 @@ void require_asset(const std::filesystem::path& path) {
     }
 }
 
-// Checks every fixed grid name while constructing the runtime region registry.
-std::string region_registry(const std::filesystem::path& directory, std::size_t count) {
-    require_asset(directory / "sparse.orpg");
-    std::string regions = "[";
-
-    // Final plan order fixes registry order independently of worker completion.
-    for (std::size_t index = 0; index < count; ++index) {
-        const auto name = std::format("region-{:03}.orpg", index);
-
-        require_asset(directory / name);
-
-        // JSON separators belong between fixed filenames only.
-        if (index) {
-            regions += ',';
-        }
-
-        regions += coordinator_string(name);
-    }
-
-    return regions + ']';
-}
-
 // Stages each complete report before replacing its existing resume copy.
 void publish(const std::filesystem::path& path, const std::string& text) {
     const auto result = write_stage_file(path, text + '\n');
@@ -62,23 +41,17 @@ void publish(const std::filesystem::path& path, const std::string& text) {
 void register_outputs(
     const ProbeBatchOptions& options, const json::Value& plan, const ProbeBatchResult& batch
 ) {
-    const auto regions = region_registry(options.output_directory, batch.dense_regions);
+    require_asset(options.output_directory / "sparse.orpg");
     const auto& report = plan["registration"];
     const auto& profile = report["bake_profile"];
 
     std::string text =
         "{\"version\":1,\"game_version\":" + bake_json::json_text(plan["coarse"]["game_version"])
-        + ",\"level\":" + bake_json::json_text(plan["coarse"]["level"])
-        + ",\"scene_hash\":" + bake_json::json_text(plan["scene_hash"])
-        + ",\"sparse\":\"sparse.orpg\",\"regions\":" + regions
+        + ",\"level\":" + bake_json::json_text(plan["coarse"]["level"]) + ",\"scene_hash\":"
+        + bake_json::json_text(plan["scene_hash"]) + ",\"sparse\":\"sparse.orpg\",\"regions\":[]"
         + ",\"probe_format_version\":" + bake_json::json_text(profile["probe_format_version"])
         + ",\"bake_version\":" + bake_json::json_text(profile["bake_version"])
         + ",\"verified\":true,\"emission\":" + bake_json::json_text(report["emission"]);
-
-    // Adaptive validation publishes a report only when requested for this completed run.
-    if (std::filesystem::is_regular_file(options.output_directory / "probe-density-report.json")) {
-        text += ",\"density_report\":\"probe-density-report.json\"";
-    }
 
     // Coverage hints register their report.
     if (!plan["coverage_hints"].items().empty()) {
@@ -98,7 +71,12 @@ void register_outputs(
         text += ",\"environment\":\"environment.orpe\"";
     }
 
-    const std::string registry = "{\"regions\":" + regions + '}';
+    if (std::filesystem::is_regular_file(options.output_directory / kStandaloneProbeBricks)) {
+        require_asset(options.output_directory / kStandaloneProbeBricks);
+        text += ",\"brick_lookup\":" + coordinator_string(kStandaloneProbeBricks);
+    }
+
+    const std::string registry = "{\"regions\":[]}";
 
     publish(options.output_directory / "sparse.orpg.regions.json", registry);
     publish(options.output_directory / "regions.json", registry);

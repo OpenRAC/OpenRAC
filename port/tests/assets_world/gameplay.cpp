@@ -575,6 +575,26 @@ void dobbo_building_scenery() {
     CHECK(asset_error([&] { read_dobbo_building_scenery(w.bytes()); }));
 }
 
+// A rotated, wide portal can be closer than a narrower portal with a nearer centre.
+void test_review_transition() {
+    std::array<EnvTransition, 2> volumes{};
+    volumes[0].flags = 2;
+    volumes[0].inverse = {{{0, 1, 0, 0}, {.25f, 0, 0, 0}, {0, 0, 1, 0}, {-1, 0, 0, 1}}};
+    volumes[1].flags = 1;
+    volumes[1].inverse = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {-3, -3, 0, 1}}};
+
+    const auto inside = closest_env_transition(volumes, {0, 6, 0});
+    CHECK(inside.volume == &volumes[0]);
+    CHECK(inside.blend == .75f);
+    const auto outside = closest_env_transition(volumes, {0, 9, 0});
+    CHECK(outside.volume == &volumes[0]);
+    CHECK(outside.blend == 1.f);
+    const auto nearer = closest_env_transition(volumes, {3, 3, 0});
+    CHECK(nearer.volume == &volumes[1]);
+    CHECK(nearer.blend == .5f);
+    CHECK(closest_env_transition({}, {0, 0, 0}).volume == nullptr);
+}
+
 }  // namespace
 
 // Runs each group of checks.
@@ -584,6 +604,7 @@ int main() {
     pvars();
     cameras();
     going_commando();
+    test_review_transition();
     dobbo_building_scenery();
     test_moby_instances_absent_or_malformed();
     test_pvar_blocks_out_of_range_stay_empty();

@@ -84,6 +84,9 @@ Notes:
 
 `Shift` moves faster, `Ctrl` slower.
 
+With **Developer > Moby picker** enabled, left-click the picture to select an object. Hold the
+right mouse button or `Alt` to look around.
+
 ## Filming
 
 Photo mode replaces the old Developer > Freecam. For video: set Scene > Time to **Live**, Limit

@@ -14,8 +14,8 @@
 #include <string_view>
 
 #include "common/profiler.h"
-#include "enhanced/lighting/probe_density.h"
 #include "enhanced/tools/baker/batch.h"
+#include "enhanced/tools/baker/output/report_storage.h"
 #include "enhanced/tools/baker/pipeline/bake_json.h"
 #include "enhanced/tools/baker/pipeline/coordinator_protocol.h"
 #include "enhanced/tools/baker/pipeline/stage_file.h"
@@ -119,7 +119,7 @@ json::Value seed_plan(const ProbeBatchOptions& options, const json::Value& reque
 
     // Local allocation policy must not control reflection anchor density or availability.
     const bool watershed =
-        coverage && std::filesystem::exists(options.output_directory / "interior-inference.json");
+        coverage && report_exists(options.output_directory / "interior-inference.json");
     const auto purpose =
         coverage && !watershed ? RegionPlanPurpose::Coverage : RegionPlanPurpose::FloorAnchors;
     auto plan = planned_seeds(options, query, purpose);
@@ -295,20 +295,6 @@ void validate_metadata(const json::Value& request) {
     }
 
     coordinator_integer(request["coarse"]["level"], 1'000'000);
-
-    // Missing numeric limits must not silently become a different adaptive policy.
-    if (settings["adaptive_density"].type() != json::Value::Type::Bool
-        || !settings["adaptive_relative_error"].is_number()
-        || !settings["adaptive_absolute_error"].is_number()) {
-        throw std::runtime_error("invalid automatic density policy");
-    }
-
-    bake_detail::ProbeDensitySettings density;
-
-    density.enabled = settings["adaptive_density"].boolean();
-    density.relative_error = static_cast<float>(settings["adaptive_relative_error"].number());
-    density.absolute_error = static_cast<float>(settings["adaptive_absolute_error"].number());
-    density.validate();
 }
 
 // Returns the probe count of authored `bounds` at spacing `axes`; throws when an axis is not
@@ -426,16 +412,10 @@ std::string transport_plan(
 ) {
     const auto& settings = request["region_settings"];
 
-    const auto density = parsed(
-        "{\"enabled\":" + bake_json::json_text(settings["adaptive_density"])
-        + ",\"relative_error\":" + bake_json::json_text(settings["adaptive_relative_error"])
-        + ",\"absolute_error\":" + bake_json::json_text(settings["adaptive_absolute_error"]) + "}"
-    );
     bake_json::Object fields{
         {"version", parsed("1")},
         {"scene_hash", request["scene_hash"]},
         {"regions", parsed(transport_regions(report))},
-        {"adaptive_density", density},
         {"island_policy",
          bake_json::object_value(
              {{"enabled", settings["enabled"]},

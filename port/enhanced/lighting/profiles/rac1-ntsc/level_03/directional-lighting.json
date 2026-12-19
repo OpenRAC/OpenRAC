@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "bake": true,
+  "fill_light": false,
+  "main": {
+    "intensity": 1.26,
+    "colour": [0.92569, 0.7548152, 0.15919511],
+    "direction": [-0.42819673, 0.246224, -0.86949486],
+    "shadow_distance": 322
+  },
+  "fill": {
+    "intensity": 1,
+    "colour": [0.25, 0.25, 0.25],
+    "direction": [-0.7071068, 0, -0.7071068]
+  }
+}

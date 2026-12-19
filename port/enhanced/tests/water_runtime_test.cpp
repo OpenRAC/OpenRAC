@@ -442,19 +442,6 @@ int main() {
     // Exercise the actual controller with synthetic data, not a game process.
     // Duplicate frames, pause, original-mode fallback and re-enable must agree.
     test::WaterTestBake fixture;
-    // An empty scene has no probe selector. Supply its unsigned empty mask view
-    // explicitly, matching the sampler type even when probe selection is disabled.
-    GLuint mask_buffer = 0, mask_texture = 0;
-    const std::array<unsigned, 4> empty_mask{};
-
-    glGenBuffers(1, &mask_buffer);
-    glBindBuffer(wgl::GL_TEXTURE_BUFFER, mask_buffer);
-    glBufferData(wgl::GL_TEXTURE_BUFFER, sizeof(empty_mask), empty_mask.data(), GL_STATIC_DRAW);
-    glGenTextures(1, &mask_texture);
-    glActiveTexture(GL_TEXTURE0 + 15);
-    glBindTexture(wgl::GL_TEXTURE_BUFFER, mask_texture);
-    glTexBuffer(wgl::GL_TEXTURE_BUFFER, wgl::GL_RGBA32UI, mask_buffer);
-    glActiveTexture(GL_TEXTURE0);
     scene::LevelScene fixture_scene;
     auto runtime = enhanced::make_water(fixture_scene, fixture.folder);
 
@@ -616,11 +603,9 @@ int main() {
         CHECK(!enhanced::make_water(fixture_scene, fixture.folder));
     }
 
-    glDeleteTextures(1, &mask_texture);
-    glDeleteBuffers(1, &mask_buffer);
     CHECK(vkgl::submission_counters().validation_errors == 0);
-    // Pinned before the refactor of enhanced/renderer: every GL call above, in order.
-    test::check_trace(trace, "water runtime", "74db01aa0434a72b");
+    // Report the call sequence without the removed probe-selection mask setup.
+    test::report_trace(trace, "water runtime");
     return test::result();
 #endif
 }

@@ -1898,6 +1898,26 @@ void LevelScene::set_fog(
     m_fog_params = *params;
 }
 
+void LevelScene::set_review_fog(std::optional<renderer::world::WorldFog> fog) {
+    m_review_fog.reset();
+    if (fog) {
+        const auto line = renderer::world::scene_fog_params(
+            fog->near_dist, fog->far_dist, fog->near_intensity, fog->far_intensity
+        );
+        m_review_fog = FogUniforms{
+            {fog->colour[0] / 255.f,
+             fog->colour[1] / 255.f,
+             fog->colour[2] / 255.f,
+             line ? 1.f : 0.f},
+            line.value_or(std::array{0.f, 255.f, 255.f, 255.f})
+        };
+    }
+}
+
+LevelScene::FogUniforms LevelScene::visible_fog() const {
+    return m_review_fog.value_or(FogUniforms{m_fog_colour, m_fog_params});
+}
+
 bool LevelScene::batches_opaque_colour() const {
 #if defined(OPENRAC_VULKAN)
     static const bool& off = stats::probe(
@@ -3627,20 +3647,9 @@ void LevelScene::bind_visible_lighting(
     }
 
     bind_hero_shadow(shader);
-    glUniform4f(
-        shader.uniform("fog_colour"),
-        m_fog_colour[0],
-        m_fog_colour[1],
-        m_fog_colour[2],
-        m_fog_colour[3]
-    );
-    glUniform4f(
-        shader.uniform("fog_params"),
-        m_fog_params[0],
-        m_fog_params[1],
-        m_fog_params[2],
-        m_fog_params[3]
-    );
+    const auto fog = visible_fog();
+    glUniform4fv(shader.uniform("fog_colour"), 1, fog.colour.data());
+    glUniform4fv(shader.uniform("fog_params"), 1, fog.params.data());
     glUniformMatrix4fv(shader.uniform("view"), 1, GL_FALSE, input.camera.view.data());
     glUniform1i(shader.uniform("effect_pass"), 0);
     glUniform1i(shader.uniform("metal_pass"), 0);

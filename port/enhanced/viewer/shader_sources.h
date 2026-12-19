@@ -14,7 +14,6 @@ struct Options {
     bool water_local = true;             // Local water displacement and lighting support.
     bool gather = true;                  // Probe texture-gather support.
     bool filter_reference = false;       // Reference probe filtering.
-    bool zero_weight_reference = false;  // Reference handling for zero probe weights.
 };
 
 // Reads the active renderer's supported options and opt-in diagnostic references.

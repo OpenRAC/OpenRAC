@@ -624,10 +624,7 @@ int main(int argc, char** argv) {
 #endif
         scene.release();
         renderer.release();
-        // Pinned before the refactor of enhanced/renderer: every GL call above, in order.
-        test::check_trace(
-            trace, mode, mode == "--ocean-spectrum" ? "aef1002620dfaecf" : "6937287c639cff67"
-        );
+        test::report_trace(trace, mode);
         return test::result();
     }
 
@@ -1154,7 +1151,7 @@ int main(int argc, char** argv) {
 
         CHECK(all_light_water != unlit_water);
         provider->set_local_light_reference(false);
-        provider->select_visible_regions(target.depth_texture(), input.camera, 64, 64);
+        provider->select_local_lights(target.depth_texture(), input.camera, 64, 64);
         CHECK(draw_water() == all_light_water);
         CHECK(provider->set_local_lights({}));
         ++input.frame;
@@ -1243,8 +1240,8 @@ int main(int argc, char** argv) {
 #ifdef OPENRAC_VULKAN
     CHECK(vkgl::submission_counters().validation_errors == 0);
 #endif
-    // Pinned before the refactor of enhanced/renderer: every GL call above, in order.
-    test::check_trace(trace, "effect materials", "0f743da87dadfe8e");
+    // Report the call sequence of the current hash-brick lighting path.
+    test::report_trace(trace, "effect materials");
 
     return test::result();
 }

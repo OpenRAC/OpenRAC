@@ -21,8 +21,6 @@ README](../README.md)) or the baker program ([tools/baker/](../tools/baker/READM
   it is compressed or not, with size limits on both.
 - `bake_material.h`: Alpha-only material queries shared by traversal and emitter sampling.
 - `bake_math.h`: Shared arithmetic for offline scene, material and transport code.
-- `bake_output_queue.h`: Bounded asynchronous output work with caller-owned, submission-ordered
-  diagnostics.
 - `bake_scene.h`: Embree acceleration shared by the offline level bake.
 - `bake_transport.h`: Deterministic two-sided transport and occupancy for offline probes.
 - `bake_workers.h`: Persistent offline workers shared by GI grids and environment capture stages.
@@ -62,17 +60,11 @@ README](../README.md)) or the baker program ([tools/baker/](../tools/baker/READM
   in.
 - `probe_bc6.h`: Offline BC6H tiles with a shared endpoint palette for octahedral border pairs.
 - `probe_compression_tile.h`: Shared bordered-tile addressing for both offline HDR encoders.
-- `probe_density.h`: Offline simplification against full-density directional lighting and
-  visibility.
-- `probe_depth.h`: Local mean/spread decoding shared by CPU asset checks and legacy ASTC upload
-  fallback.
+- `probe_depth.h`: Local mean/spread decoding and conversion to filterable runtime moments.
 - `probe_depth_encode.h`: Offline local mean/spread packing; native RG16 UNORM channels are the
   default.
-- `probe_field_sampling.h`: Bounded receiver batches shared by adaptive reference sampling and
-  candidate-field comparison.
 - `probe_fit.h`: Searches for the rotation of a probe grid that best fits a set of points.
-- `probe_regions.h`: Probe regions: the selector that picks the dense probe grids near the camera
-  each frame, and sampling that blends the grids a receiver falls in.
+- `probe_regions.h`: Distance to probe grid bounds for the debug overlay.
 - `probe_texture.h`: GPU texture formats shared by probe files, CPU verification and GPU uploads.
 - `probe_texture_encode.h`: Offline HDR encoding; encoded planes remain directly uploadable by the
   game.
@@ -182,7 +174,7 @@ running games to load new data. `batch.log` contains diagnostics; each probe fil
 Automatic bakes record the launcher version and compiled baker version/commit in `probe-bake.log`
 and each level's `batch.log`. CLI runs without a launcher report its version as unknown.
 
-Outputs include `sparse.orpg`, `region-NNN.orpg`, `sparse.orpg.regions.json`,
+Outputs include `sparse.orpg`, `probe-bricks-standalone.orpb` when free probes exist, `sparse.orpg.regions.json`,
 planning reports, logs and `bake-result.json` with format/bake versions.
 `--rays` and `--bounces` set quality for the whole batch.
 
@@ -378,6 +370,8 @@ The renderer initializes both lights from the level's first authored set.
 Optional `main` and `fill` objects set level defaults for `colour` (linear RGB, 0 through 1),
 `intensity` (0 through 64) and `direction` (world-space ray travel). Use **Copy directional lights
 JSON** in Enhanced Developer Settings to export the current values.
+Probe lighting uses the level's directional-lighting file, including its fill switch. Levels
+without a directional override use the directional lights from the disc's selected light set.
 The developer intensity sliders multiply the level defaults. With a colour override active, the
 slider scales the override colour directly.
 Each light also accepts `shadow_distance` in world units from 16 through 1024. Without a level
@@ -395,6 +389,9 @@ same camera and check adjacent surfaces for spill and leaks.
 For authored fill, `area_lights` takes bake-only rectangles with a world-space `position`,
 perpendicular half-edges `axis_u` and `axis_v`, and linear RGB `radiance`. The cross product
 of the half-edges points toward the lit side. Geometry occludes these lights during the bake.
+
+Use `ceiling_light_regions` with world-space `minimum` and `maximum` bounds and a linear `scale`
+to adjust inferred ceiling lights whose centres lie inside a box. The last matching box wins.
 
 ## Formats and compatibility
 
@@ -438,11 +435,10 @@ Reflection faces and roughness levels start on block boundaries; the 64x64 BRDF 
 Canonical 6x6 depth maps use an 8x8 RG16 UNORM tile with exact octahedral gutters: 256 bytes
 plus 16 bytes of FP32 ranges per probe, compared with 512 bytes for raw RG32F moments.
 A symmetric square-root mean curve and square-root spread curve preserve endpoint and small-variance
-precision within each probe's fitted ranges. The shader inverts them with quadratic arithmetic.
-Two hardware gathers supply the four mean/spread samples without bit unpacking.
-The sampler applies the law of total variance in FP32 and bounds each tap's variance by
-mean * (ray cap - mean). Version 6 raw moments and version 7 RG8/ASTC depth files remain
-readable; noncanonical maps keep raw moments.
+precision within each probe's fitted ranges. Upload converts every stored depth format to RG16
+UNORM local first and second moments, restoring seam gutters for compressed maps and bounding
+variance by mean * (ray cap - mean). One hardware bilinear sample reconstructs mean and variance
+in FP32. Older raw, RG8 and ASTC files use the same runtime representation.
 
 Reflection BC6H uses a bounded 0.2-quality endpoint search; ASTC uses the medium preset.
 ASTC 8x8 can lose more directional colour detail than BC6H, especially near strong emitters.
@@ -463,8 +459,9 @@ memory. This avoids a second complete file buffer; it does not measure lighting 
 
 ## Bake lighting
 
-Default sky light is `0.3 * primary directional colour + 0.7 * sky_intensity * sky`.
-`sky_weight` changes that mix. Terrain, ties, shrubs and selected static mobys
+Default baked sky light is `sky_intensity * (0.3 * primary directional colour + 0.7 * sky)`.
+`sky_weight` changes the mix, and `sky_intensity` scales both contributions.
+Terrain, ties, shrubs and selected static mobys
 block and bounce light. Moving objects receive GI without updating the bake.
 
 Runtime and bake share emission textures and colours for lamps, energy
@@ -640,9 +637,9 @@ F4 toggles enhanced lighting. The Enhanced menu also provides:
 - Ceiling area lights: source-coloured rectangles and cyan emitting-direction
   arrows from the completed bake report, with faint hidden edges.
 
-GTAO mainly darkens indirect light. Modern shadows retain 10% directional/fill
-light. Ratchet casts along sunlight when grounded and downward when airborne,
-with an extra footprint cue in shade. See the
+GTAO mainly darkens indirect light. Full shadow blocks direct light from the
+occluded source. Ratchet casts along sunlight when grounded and downward when
+airborne, with an extra footprint cue in shade. See the
 [debugging guide](../../../docs/port/DEBUGGING.md) for environment options.
 
 ## Checks and references
@@ -786,8 +783,7 @@ point lights are used in the original rendering mode.
   bounces, emitters, lava) stays as baked.
 - Up Your Arsenal terrain with `terrain_vertex_albedo` uses the ratio of shaded lighting to
   unshadowed sunlight and unoccluded GI at the same point. Sunlit ground keeps its original
-  brightness. Cast shade keeps about a third of the sun (`0.1 + 0.9 x 0.28`) instead of a tenth,
-  as the original lighting had no cast shadows.
+  brightness. Occluded direct light drops out of the shaded lighting ratio.
 
 Both apply to the combined view only; the diagnostic views (`OPENRAC_PROBE_VIEW`) are unchanged.
 

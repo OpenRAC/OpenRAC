@@ -2076,10 +2076,11 @@ void start_level(
     }
 }
 
-// Sets the fill light switch and the main and fill lights' defaults from `lighting`, a good
+// Sets the bake and fill switches and the main and fill lights' defaults from `lighting`, a good
 // directional-lighting.json at `path`; a light that does not read is logged and keeps the defaults.
 void read_lighting_defaults(const json::Value& lighting, const fs::path& path, LevelData& out) {
     out.fill_light = lighting["fill_light"].boolean();
+    out.bake_directional_lights = true;
     out.ship_shadows = lighting["ship_shadows"].boolean(out.fill_light);
     if (const auto& cascades = lighting["shadow_cascades"]; !cascades.is_null()) {
         const double main = cascades["main"].number(-1);
@@ -2161,6 +2162,29 @@ void read_gravity_centre(const fs::path& dir, LevelData& out) {
     };
     if (std::ranges::all_of(centre, [](float axis) { return std::isfinite(axis); })) {
         out.gravity_centre = centre;
+    }
+}
+
+// The review camera evaluates the same authored fog and hero-light volumes as the game.
+void read_environment_transitions(const fs::path& dir, LevelData& out, std::string_view version) {
+    const auto* disc = assets::find_version(out.game + "/" + std::string(version));
+    if (!disc || disc->game == assets::Game::Rac4) {
+        return;
+    }
+    const auto path = override_of(dir / "bake-inputs/gameplay.bin", out, nullptr);
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    const auto size = file.tellg();
+    if (size <= 0 || size > 64 * 1024 * 1024 || !file.seekg(0)) {
+        return;
+    }
+    std::vector<assets::u8> bytes(static_cast<std::size_t>(size));
+    if (!file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(size))) {
+        return;
+    }
+    try {
+        out.environment_transitions = assets::read_env_transitions({disc->game, bytes}).transitions;
+    } catch (const assets::AssetError& error) {
+        log::warn("{}: could not read review environment volumes: {}", path.string(), error.what());
     }
 }
 
@@ -3770,6 +3794,7 @@ bool load_level(
 
     out.level = static_cast<int>(load.manifest["level"].number(-1));
     read_gravity_centre(dir, out);
+    read_environment_transitions(dir, out, load.manifest["version"].string());
     if (options.exclude_destructible_scenery && !read_destructible_scenery(load)) {
         return false;
     }

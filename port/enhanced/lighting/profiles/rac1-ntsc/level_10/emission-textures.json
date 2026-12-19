@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "textures": [
+    {
+      "output": "orxon-green-lamp-emission.png",
+      "mask": "orxon-green-lamp-mask.png",
+      "mode": "source",
+      "source": "textures/terrain_0059.png"
+    }
+  ]
+}

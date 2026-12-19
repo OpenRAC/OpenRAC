@@ -56,8 +56,10 @@ if(OPENRAC_PROBE_BAKER)
     # Planning.
     enhanced/tools/baker/planning/automatic_plan.cpp
     enhanced/tools/baker/planning/batch_grids.cpp
+    enhanced/tools/baker/planning/brick_placement.cpp
     enhanced/tools/baker/planning/coverage_hints.cpp
     enhanced/tools/baker/planning/structure_hints.cpp
+    enhanced/tools/baker/planning/structure_render_picks.cpp
     enhanced/tools/baker/planning/coverage_stage.cpp
     enhanced/tools/baker/planning/final_plan.cpp
     enhanced/tools/baker/planning/floor_matching.cpp
@@ -75,16 +77,16 @@ if(OPENRAC_PROBE_BAKER)
     enhanced/tools/baker/output/gi_hint_report.cpp
     enhanced/tools/baker/output/gi_support_audit.cpp
     enhanced/tools/baker/output/structure_placement_report.cpp
-    enhanced/tools/baker/output/batch_output.cpp
     enhanced/tools/baker/output/batch_registration.cpp
     enhanced/tools/baker/output/debug_preview.cpp
     enhanced/tools/baker/output/debug_medial.cpp
     enhanced/tools/baker/output/debug_spatial.cpp
-    enhanced/tools/baker/output/density_stage.cpp
     enhanced/tools/baker/output/environment_stage.cpp
     enhanced/tools/baker/output/environment_water_inputs.cpp
     enhanced/tools/baker/output/probe_output.cpp
+    enhanced/tools/baker/output/probe_packaging.cpp
     enhanced/tools/baker/output/report.cpp
+    enhanced/tools/baker/output/report_storage.cpp
     # Water.
     enhanced/tools/water/water_bake.cpp
     enhanced/tools/water/water_fields.cpp

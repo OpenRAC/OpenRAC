@@ -16,8 +16,8 @@
 #include "assets/disc/checksum.h"
 #include "assets/world/gameplay.h"
 #include "common/json.h"
+#include "enhanced/tools/baker/output/report_storage.h"
 #include "enhanced/tools/baker/pipeline/bake_json.h"
-#include "enhanced/tools/baker/pipeline/stage_file.h"
 #include "enhanced/tools/baker/sources/activation.h"
 #include "scene/level.h"
 
@@ -371,6 +371,11 @@ Result<InteriorInput> load_interior_input(
 }
 
 Result<void> write_interior_input(const std::filesystem::path& output, const InteriorInput& input) {
-    return write_stage_file(output, describe_input(input));
+    try {
+        write_report(output, describe_input(input));
+        return {};
+    } catch (const std::exception& error) {
+        return unexpected(Error{error.what()});
+    }
 }
 }  // namespace openrac::lighting

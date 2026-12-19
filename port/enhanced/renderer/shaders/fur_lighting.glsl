@@ -48,7 +48,8 @@ vec3 fur_light_response(FurSurfaceData surface, vec3 eye, vec3 light, vec3 albed
     return vec3(sheen_tint) * sheen + vec3(scatter_tint) * scatter;
 }
 
-vec3 fur_direct_lighting(FurSurfaceData surface, vec3 p, vec4 selector, float visibility, vec3 albedo) {
+vec3 fur_direct_lighting(FurSurfaceData surface, vec3 p, vec4 selector, float visibility,
+                         float fill_visibility, vec3 albedo) {
     // Eye direction is supplied separately from positions; point-light subtraction stays wide.
     vec3 eye = surface.eye;
     if (hero_fur_lighting_enabled == 0 || surface.coverage <= 0. || dot(eye, eye) < 1e-12) return vec3(0.);
@@ -65,8 +66,7 @@ vec3 fur_direct_lighting(FurSurfaceData surface, vec3 p, vec4 selector, float vi
             correction *= cloud_sun_attenuation;
         }
 #endif
-        // Added sheen/scattering has no legacy 10% floor: occluded directional lights cannot glow.
-        result += max(colour.rgb, vec3(0.)) * correction * clamp(visibility, 0., 1.)
+        result += max(colour.rgb, vec3(0.)) * correction * (light == 0 ? visibility : fill_visibility)
             * fur_light_response(surface, eye, -direction, albedo);
     }
     LOCAL_LIGHT_LOOP(i) {

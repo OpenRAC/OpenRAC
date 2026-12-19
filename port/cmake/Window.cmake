@@ -540,12 +540,12 @@ add_library(openrac_enhanced_viewer STATIC
   enhanced/renderer/water_mesh_gpu.cpp
   enhanced/viewer/early_lighting.cpp
   enhanced/viewer/probe_lighting.cpp
+  enhanced/viewer/probe_lighting_atlas.cpp
+  enhanced/viewer/probe_lighting_load.cpp
   enhanced/viewer/environment_lighting.cpp
   enhanced/viewer/environment_overlay.cpp
   enhanced/viewer/environment_selection.cpp
   enhanced/renderer/reflection_material.cpp
-  enhanced/viewer/probe_selection.cpp
-  enhanced/viewer/probe_selection_graph.cpp
   enhanced/viewer/probe_sphere_culling.cpp
   enhanced/viewer/probe_sphere_instances.cpp
   enhanced/renderer/local_lights.cpp
@@ -599,7 +599,6 @@ openrac_embed_shaders(openrac_enhanced_viewer enhanced_viewer openrac::lighting
   "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/water_window.comp"
   "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/viewer/shaders/early_lighting.comp"
   "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/viewer/shaders/cloud_shadows.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/viewer/shaders/probe_selection.comp"
   "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/viewer/shaders/early_lighting.glsl"
   "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/lighting/probes.glsl"
   "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/viewer/shaders/probe_spheres.vert"
@@ -885,11 +884,12 @@ if(OPENRAC_VULKAN AND OPENRAC_ENHANCED_RENDERING)
 endif()
 if(OPENRAC_VULKAN AND OPENRAC_ENHANCED_RENDERING)
   openrac_add_test_run(probe_gpu_vulkan probe_gpu)
+  openrac_add_test_run(probe_bricks_vulkan probe_gpu --brick-reference)
   openrac_add_test_run(probe_sphere_overlay_vulkan probe_gpu --sphere-overlays)
   openrac_add_test_run(probe_glass_cutout_vulkan probe_gpu --glass-cutouts)
   openrac_add_test_run(probe_chrome_original_vulkan probe_gpu --chrome-original)
   target_compile_definitions(probe_gpu_test PRIVATE OPENRAC_VULKAN=1)
-  set_tests_properties(probe_gpu_vulkan probe_sphere_overlay_vulkan probe_glass_cutout_vulkan probe_chrome_original_vulkan PROPERTIES SKIP_RETURN_CODE 77
+  set_tests_properties(probe_gpu_vulkan probe_bricks_vulkan probe_sphere_overlay_vulkan probe_glass_cutout_vulkan probe_chrome_original_vulkan PROPERTIES SKIP_RETURN_CODE 77
     ENVIRONMENT "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
 endif()
 

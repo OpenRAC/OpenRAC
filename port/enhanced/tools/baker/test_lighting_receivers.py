@@ -2,6 +2,7 @@
 # Copyright (c) 2026 the OpenRAC contributors
 """Receiver selection must retain geometric provenance and expose unsampled domains."""
 import copy
+import gzip
 import hashlib
 import json
 from pathlib import Path
@@ -103,6 +104,10 @@ class LightingReceiversTest(unittest.TestCase):
                 self.assertEqual(result["selection"]["scene_hash"], "123")
                 self.assertEqual(result["selection"]["collision_sha256"],
                                  hashlib.sha256(b"collision fixture").hexdigest())
+                watershed = bake / "spatial-watershed.json"
+                watershed.with_suffix(".json.gz").write_bytes(gzip.compress(watershed.read_bytes()))
+                watershed.unlink()
+                self.assertEqual(make_receivers(level, bake), result)
                 (level/"manifest.json").write_text((level/"manifest.json").read_text()+"\n")
                 with self.assertRaisesRegex(ValueError, "matching"):
                     make_receivers(level, bake)

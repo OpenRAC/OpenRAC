@@ -148,12 +148,8 @@ renderer::Shader* EarlyLighting::compute_variant(bool fast, int s, std::string& 
 
     // Each variant is built on first use.
     if (!compute.id()) {
-        const auto source = enhanced::recipe_sources::early_lighting(
-            s,
-            fast,
-            renderer::render_opt::enabled(renderer::render_opt::Opt::EarlyProbeSetup),
-            shader_sources::runtime_options()
-        );
+        const auto source =
+            enhanced::recipe_sources::early_lighting(s, fast, shader_sources::runtime_options());
 
         // A failed build turns the pass off for the session.
         if (!compute.build_compute(
@@ -244,7 +240,7 @@ bool EarlyLighting::dispatch(const CacheLayout& layout, std::string& error) cons
             );
         },
         error,
-        enhanced::ComputeInputs::All,
+        enhanced::ComputeInputs::WithReadOnlyStorage,
         enhanced::SampledInputExports::Continuation
     );
 }

@@ -15,6 +15,7 @@
 
 #include "common/float_encoding.h"
 #include "enhanced/lighting/bake_lz4.h"
+#include "enhanced/lighting/probe_bricks.h"
 
 namespace openrac::lighting {
 Float3 AuthoredEnvironmentVolume::bounded_origin() const {
@@ -508,7 +509,7 @@ std::vector<std::filesystem::path> environment_gi_files(const std::filesystem::p
         const auto name = entry.path().filename().string();
 
         // The sparse grid and the region grids.
-        if (name == "sparse.orpg"
+        if (name == "sparse.orpg" || name == kStandaloneProbeBricks
             || (name.starts_with("region-") && entry.path().extension() == ".orpg")) {
             files.push_back(entry.path());
         }
@@ -534,9 +535,12 @@ void hash_gi_file(Fnv1a& hash, const std::filesystem::path& path) {
         && is_lz4_bake_asset(prefix)) {
         file.close();
         // Reflections identify the GI payload independently of its storage encoding.
-        const auto frame = read_bake_asset(path, kMaxProbeAssetBytes);
+        const auto limit = path.filename().string() == kStandaloneProbeBricks
+                               ? kMaxProbeAssetBytes + kMaxBrickLookupBytes + 8
+                               : kMaxProbeAssetBytes;
+        const auto frame = read_bake_asset(path, limit);
 
-        hash.bytes(decompress_bake_asset(frame, kMaxProbeAssetBytes));
+        hash.bytes(decompress_bake_asset(frame, limit));
         return;
     }
 

@@ -16,7 +16,8 @@ import zlib
 import bake_level
 import diagnostics
 import seed_regions
-from test_baker_cli import exported_room
+from lighting_audit import report_bytes
+from test_baker_cli import emission_mesh, exported_room
 
 BAKER = Path(sys.argv.pop(1)).resolve() if __name__ == '__main__' and len(sys.argv) > 1 else None
 ROOT = Path(__file__).resolve().parents[4]
@@ -86,10 +87,225 @@ class NativePipeline(unittest.TestCase):
         self.assertEqual(result.stdout.count('up to date'),2)
         records = json.loads((self.cache/'bake-all-result.json').read_text())['levels']
         self.assertTrue(all(row['verified'] and row['kept'] for row in records))
+
+        # The launcher checks the digest of --print-profile to decide whether lighting is ready.
+        profile = subprocess.check_output([
+            str(BAKER), '--level-dir', str(self.levels[0]), '--print-profile',
+            '--rays', '16', '--bounces', '0',
+        ], text=True, timeout=20).strip()
+        self.assertEqual(json.loads(profile)['playable_surface_coverage_version'], 1)
+        stamp_path = paths[0].parent/'openrac-bake.json'
+        stamp = json.loads(stamp_path.read_text())
+        self.assertEqual(stamp['baker_profile_sha256'], hashlib.sha256(profile.encode()).hexdigest())
+        old_profile = profile.replace(',"playable_surface_coverage_version":1', '')
+        stamp['profile'] = json.loads(old_profile)
+        stamp['baker_profile_sha256'] = hashlib.sha256(old_profile.encode()).hexdigest()
+        stamp_path.write_text(json.dumps(stamp))
+        self.assertIn('level_00: baked', self.run_bake().stdout)
+        self.assertEqual(before[1], paths[1].stat().st_mtime_ns)
+        before[0] = paths[0].stat().st_mtime_ns
+
         (self.levels[0]/'placements.json').write_text('{"ties":[],"shrubs":[],"mobys":[]}\n')
         self.run_bake()
         self.assertNotEqual(before[0],paths[0].stat().st_mtime_ns)
         self.assertEqual(before[1],paths[1].stat().st_mtime_ns)
+
+    def test_directional_override_is_always_used_and_stamped(self):
+        directional = self.levels[0]/'directional-lighting.json'
+        profile = dict(version=1, fill_light=False, main=dict(intensity=1, colour=[1, 1, 1],
+                                                              direction=[0, 0, -1]))
+        self.run_bake()
+        stamp_path = self.cache/'level_00/openrac-bake.json'
+        self.assertNotIn('directional_lighting_sha256', json.loads(stamp_path.read_text()))
+
+        for intensity in (1, 2):
+            profile['main']['intensity'] = intensity
+            if intensity == 2:
+                profile['bake'] = False  # Legacy opt-outs no longer suppress the override.
+            directional.write_text(json.dumps(profile))
+            result = self.run_bake()
+            self.assertIn('level_00: baked', result.stdout)
+            self.assertIn('level_01: up to date', result.stdout)
+            stamp = json.loads(stamp_path.read_text())
+            self.assertEqual(stamp['directional_lighting_sha256'],
+                             hashlib.sha256(directional.read_bytes()).hexdigest())
+            self.assertIn(f'primary_directional_colour {intensity} {intensity} {intensity}',
+                          (stamp_path.parent/'batch.log').read_text(encoding='utf-8'))
+
+    def test_runtime_package_omits_diagnostics_by_default(self):
+        self.run_bake()
+        (self.cache/'level_00'/'extra-preview.txt').write_text('debug details')
+        for keep_diagnostics in (False, True):
+            output = self.root/f'runtime-{keep_diagnostics}'
+            extra = ['--with-diagnostics'] if keep_diagnostics else []
+            packed = subprocess.run(
+                [str(BAKER), '--pack-runtime-bake', str(self.cache), str(output), *extra],
+                capture_output=True, text=True, timeout=20)
+            self.assertEqual(packed.returncode, 0, packed.stdout + packed.stderr)
+            level = output/'level_00'
+            self.assertTrue((level/'runtime-bake.json').is_file())
+            self.assertEqual((level/'extra-preview.txt').exists(), keep_diagnostics)
+            self.assertEqual((level/'sparse.orpg').read_bytes(),
+                             (self.cache/'level_00'/'sparse.orpg').read_bytes())
+
+    def test_runtime_package_keeps_verified_mod_destinations(self):
+        mods = self.root/'mods'
+        destination = mods/'destinations'/'test-ship'/'level_00'
+        destination.mkdir(parents=True)
+        shutil.copyfile(self.levels[0]/'probe-bake.json', destination/'probe-bake.json')
+        campaign = mods/'level_01'
+        campaign.mkdir()
+        shutil.copyfile(self.levels[1]/'probe-bake.json', campaign/'probe-bake.json')
+        (mods/'destinations.json').write_text(json.dumps({
+            'destinations': [{'id': 'test-ship', 'level': 0}],
+        }))
+        self.run_bake('--mods-dir', mods)
+        key = subprocess.check_output([str(BAKER), '--print-mod-key', str(destination)],
+                                      text=True, timeout=20).strip()
+        relative = Path('variants')/key/'level_00'
+        campaign_key = subprocess.check_output([str(BAKER), '--print-mod-key', str(campaign)],
+                                               text=True, timeout=20).strip()
+        campaign_relative = Path('variants')/campaign_key/'level_01'
+        report = self.cache/'bake-all-result.json'
+        batch = json.loads(report.read_text())
+        row = next(row for row in batch['levels'] if row['level'] == 'test-ship/level_00')
+        self.assertEqual(row['variant'], key)
+        for legacy in (False, True):
+            output = self.root/f'runtime-mods-{legacy}'
+            if legacy:
+                for item in batch['levels']:
+                    item.pop('variant', None)
+                report.write_text(json.dumps(batch))
+            packed = subprocess.run([str(BAKER), '--pack-runtime-bake', str(self.cache), str(output)],
+                                    capture_output=True, text=True, timeout=20)
+            self.assertEqual(packed.returncode, 0, packed.stdout + packed.stderr)
+            self.assertEqual((output/relative/'sparse.orpg').read_bytes(),
+                             (self.cache/relative/'sparse.orpg').read_bytes())
+            self.assertTrue((output/relative/'runtime-bake.json').is_file())
+            self.assertTrue((output/campaign_relative/'runtime-bake.json').is_file())
+
+    def test_mod_directional_profile_overrides_baked_base_lights(self):
+        level = self.levels[0]
+        mods = self.root/'mods'
+        override = mods/'level_00'
+        override.mkdir(parents=True)
+        name = 'directional-lighting.json'
+        (level/name).write_text('{"version":1,"fill_light":false,"main":{"colour":[1,0,0]}}')
+        self.run_bake('--mods-dir', mods)
+        key = subprocess.check_output([str(BAKER), '--print-mod-key', str(override)], text=True).strip()
+        asset = self.cache/'variants'/key/'level_00/sparse.orpg'
+        verify = [str(BAKER), '--level-dir', str(level), '--level-overrides', str(override),
+                  '--rays', '16', '--bounces', '0', '--verify', str(asset)]
+        self.assertEqual(subprocess.run(verify, capture_output=True, timeout=20).returncode, 0)
+
+        (override/name).write_text('{"version":1,"fill_light":false,"main":{"colour":[0,1,0]}}')
+        stale = subprocess.run(verify, capture_output=True, text=True, timeout=20)
+        self.assertIn('stale probe scene', stale.stderr)
+        self.assertIn('level_00: baked', self.run_bake('--mods-dir', mods).stdout)
+        updated_key = subprocess.check_output([str(BAKER), '--print-mod-key', str(override)],
+                                              text=True).strip()
+        self.assertNotEqual(updated_key, key)
+        updated_asset = self.cache/'variants'/updated_key/'level_00/sparse.orpg'
+        stamp = json.loads((updated_asset.parent/'openrac-bake.json').read_text())
+        self.assertEqual(stamp['mod_directional_lighting_sha256'],
+                         hashlib.sha256((override/name).read_bytes()).hexdigest())
+        self.assertEqual(subprocess.run([*verify[:-1], str(updated_asset)], capture_output=True,
+                                        timeout=20).returncode, 0)
+        (override/name).unlink()
+        self.assertIn('level_00: up to date', self.run_bake('--mods-dir', mods).stdout)
+
+    def test_cutscene_camera_changes_rebuild_bricks_and_preserve_views_across_a_wall(self):
+        level = self.levels[0]
+        room_root = self.root/'camera-room'
+        room_root.mkdir()
+        wall = [((2,-5,0),(2,5,0),(2,5,5)), ((2,-5,0),(2,5,5),(2,-5,5))]
+        room, _, _ = exported_room(room_root, extra_triangles=wall)
+        shutil.copyfile(room/'collision.glb', level/'collision.glb')
+        matrix = [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]
+        (level/'placements.json').write_text(json.dumps(dict(ties=[],shrubs=[],mobys=[
+            dict(index=0,**{'class':0},matrix=matrix)])))
+        (level/'probe-bake.json').write_text(json.dumps(dict(version=1,
+            regions=dict(enabled=False,interior_lighting=False),
+            environment_probes=dict(resolution=4,filter_samples=1,maximum_probes=16))))
+        cameras = level/'bake-inputs/cutscene-cameras.json'
+        cameras.write_text('{"positions":[[1,1,2],[1,2,2],[3,1,2]]}')
+
+        result = self.run_bake()
+        self.assertIn('"cutscene_views":2', result.stdout)
+        source = self.cache/'level_00'
+        lookup = source/'probe-bricks-standalone.orpb'
+        before = lookup.read_bytes()
+        baked = json.loads((source/'bake-result.json').read_text())
+        self.assertEqual(baked['brick_lookup'], lookup.name)
+        stamp = json.loads((source/'openrac-bake.json').read_text())
+        self.assertEqual(stamp['cutscene_cameras_sha256'], hashlib.sha256(cameras.read_bytes()).hexdigest())
+        self.assertIn('level_00: up to date', self.run_bake().stdout)
+
+        cameras.write_text('{"positions":[[3,1,2]]}')
+        result = self.run_bake()
+        self.assertIn('level_00: baked', result.stdout)
+        self.assertIn('"cutscene_views":1', result.stdout)
+        self.assertNotEqual(before, lookup.read_bytes())
+        lookup.unlink()
+        self.assertIn('level_00: baked', self.run_bake().stdout)
+        self.assertTrue(lookup.is_file())
+
+    def test_free_brick_package_inherits_base_settings_and_publishes_as_one_file(self):
+        cameras = self.levels[0]/'bake-inputs/cutscene-cameras.json'
+        cameras.write_text('{"positions":[[0,0,2]]}')
+        self.run_bake('--no-lz4-assets')
+        source = self.cache/'level_00'
+        (source/'placement-islands.json').write_text(json.dumps({'samples': [[0, 0, 0, 0, 4, False]]}))
+        output = self.root/'probe-bricks.orpb'
+        command = [str(BAKER), '--bake-free-bricks', str(source), str(self.levels[0]), str(output), '1.25']
+        result = subprocess.run(command, capture_output=True, text=True, timeout=40)
+        self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report['cutscene_views'], 1)
+        self.assertGreater(report['cutscene_surfaces']['samples'], 0)
+        previous = output.read_bytes()
+        magic, lookup_bytes = struct.unpack_from('<4sI', previous)
+        self.assertEqual(magic, b'OPB1')
+        self.assertGreater(lookup_bytes, 24 * 4)
+        captures = self.root/'extracted.orpg'
+        captures.write_bytes(previous[8 + lookup_bytes:])
+        self.assertFalse(output.with_suffix('.orpg').exists())
+        verify = [str(BAKER), '--level-dir', str(self.levels[0]), '--rays', '16', '--bounces', '0',
+                  '--verify', str(captures)]
+        result = subprocess.run(verify, capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+        if os.name == 'nt':
+            # An open Windows file denies replacement of the complete package.
+            with output.open('rb'):
+                result = subprocess.run([*command[:-1], '1.6'], capture_output=True, text=True, timeout=40)
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn('cannot move staged bake output', result.stderr)
+                self.assertEqual(output.read_bytes(), previous)
+                self.assertFalse(output.with_suffix('.orpg').exists())
+
+        packed = self.root/'compact'
+        subprocess.run([str(BAKER), '--pack-runtime-bake', str(self.cache), str(packed)],
+                       check=True, capture_output=True, timeout=20)
+        level = packed/'level_00'
+        lookup = level/'probe-bricks-standalone.orpb'
+        previous = lookup.read_bytes()
+        receivers = self.root/'receivers.json'
+        receivers.write_text(json.dumps(dict(version=1, game_version='rac1-ntsc', level=8,
+            receivers=[dict(position=[0,0,1], normal=[0,0,1])])))
+        audited = subprocess.run([str(BAKER), '--audit-gi', str(level), '--receivers', str(receivers)],
+                                 capture_output=True, text=True, timeout=20)
+        self.assertEqual(audited.returncode, 0, audited.stdout + audited.stderr)
+        self.assertEqual(json.loads(audited.stdout)['dense_grids'], 0)
+
+        self.cache = packed
+        manifest = (packed/'bake-all-result.json').read_bytes()
+        for legacy in (False, True):
+            if legacy:
+                (packed/'runtime-bake.json').unlink()
+            rejected = self.run_bake(success=False)
+            self.assertIn('Cannot rebake a runtime package in place', rejected.stdout)
+            self.assertEqual((packed/'bake-all-result.json').read_bytes(), manifest)
+            self.assertEqual(lookup.read_bytes(), previous)
 
     def test_radial_placement_migrates_only_legacy_defaults(self):
         profiles = self.root/'profiles'
@@ -244,7 +460,7 @@ class NativePipeline(unittest.TestCase):
         self.run_bake()
         baked = self.cache/'level_00'
         self.assertTrue((baked/'environment.orpe').is_file())
-        report = json.loads((baked/'environment-placement-report.json').read_text())
+        report = json.loads(report_bytes(baked, 'environment-placement-report.json'))
         self.assertEqual(report['placement_source'], 'authored_volumes')
         self.assertEqual(report['authored_volumes'], 3)
         self.assertEqual(report['global_capture'], 2)
@@ -441,6 +657,76 @@ class NativePipeline(unittest.TestCase):
         self.assertIn('structure pick vertices changed; re-pick the piece', failed_log)
         self.assertEqual(report.read_bytes(), published)
 
+    def test_structure_render_pick_places_free_probes_without_collision_or_cutscene_seeds(self):
+        level = self.levels[0]
+        manifest_path = level/'manifest.json'
+        manifest = json.loads(manifest_path.read_text())
+        manifest['terrain'] = 'panel.glb'
+        del manifest['collision']
+        manifest_path.write_text(json.dumps(manifest))
+        (level/'collision.glb').unlink()
+        emission_mesh(level, split_primitives=True)
+        pick = dict(triangle_index=0, triangle_vertices=[[-2,-2,0],[2,-2,0],[2,2,0]],
+                    barycentric=[.25,.25], view=[0,0,1])
+        group = dict(name='Ceiling', colour='#43d9f3', exterior_band=12,
+                     picks=[], seeds=[], render_picks=[pick])
+        hints = dict(version=1, target=dict(game='rac1', version='ntsc', level=8), hints=[group])
+        hint_path = level/'structure-hints.json'
+        hint_path.write_text(json.dumps(hints))
+
+        result = self.run_bake('--compression', 'none')
+        report_line = next((line for line in result.stdout.splitlines()
+                            if '"authored_surfaces"' in line), None)
+        self.assertIsNotNone(report_line, result.stdout + result.stderr)
+        report = json.loads(report_line[report_line.index('{"placement"'):])
+        # One pick covers both edge-connected triangles across their primitive boundary.
+        self.assertEqual(report['authored_surfaces']['samples'], 7)
+        self.assertEqual(report['authored_surfaces']['missing_after'], 0)
+        # A lighting-only mod leaves the picked render geometry intact.
+        mods = self.root/'render-pick-mods'
+        override = mods/'level_00'
+        override.mkdir(parents=True)
+        (override/'directional-lighting.json').write_text('{"version":1,"fill_light":false}')
+        modified = self.run_bake('--mods-dir', mods, '--compression', 'none')
+        modified_line = next(line for line in modified.stdout.splitlines() if '"authored_surfaces"' in line)
+        modified_report = json.loads(modified_line[modified_line.index('{"placement"'):])
+        self.assertEqual(modified_report['authored_surfaces'], report['authored_surfaces'])
+        fingerprint = 2166136261
+        for vertex in pick.pop('triangle_vertices'):
+            for byte in struct.pack('<3f', *vertex):
+                fingerprint = ((fingerprint ^ byte) * 16777619) & 0xffffffff
+        pick['triangle_fingerprint'] = fingerprint
+        hint_path.write_text(json.dumps(hints))
+        compact = self.run_bake('--compression', 'none')
+        compact_line = next(line for line in compact.stdout.splitlines() if '"authored_surfaces"' in line)
+        compact_report = json.loads(compact_line[compact_line.index('{"placement"'):])
+        self.assertEqual(compact_report['authored_surfaces'], report['authored_surfaces'])
+        output = self.cache/'level_00'
+        self.assertTrue((output/'probe-bricks-standalone.orpb').is_file())
+        stamp = output/'openrac-bake.json'
+        previous = json.loads(stamp.read_text())
+        previous['structure_render_placement_version'] = 1
+        stamp.write_text(json.dumps(previous))
+        rebuilt = self.run_bake('--compression', 'none')
+        self.assertIn('level_00: baked', rebuilt.stdout)
+        self.assertIn('level_01: up to date', rebuilt.stdout)
+        preview = subprocess.run([
+            str(BAKER), '--debug-preview-from', str(output), '--level-dir', str(level),
+            '--no-prototypes', '--render-geometry',
+        ], capture_output=True, text=True, timeout=20)
+        self.assertEqual(preview.returncode, 0, preview.stdout + preview.stderr)
+        html = (output/'bake-preview.html').read_text(encoding='utf-8')
+        self.assertIn('"render_primitive_ends":[1,2]', html)
+        self.assertIn('"render_object_ranges":[[0,1],[1,2]]', html)
+        self.assertIn('"render_components":[0,0]', html)
+
+        original = (output/'probe-bricks-standalone.orpb').read_bytes()
+        pick['triangle_fingerprint'] ^= 1
+        hint_path.write_text(json.dumps(hints))
+        failed = self.run_bake('--compression', 'none', success=False)
+        self.assertIn('structure render pick changed', failed.stdout + failed.stderr)
+        self.assertEqual((output/'probe-bricks-standalone.orpb').read_bytes(), original)
+
     def test_lz4_storage_defaults_on_and_is_part_of_the_cache_identity(self):
         check = subprocess.run(self.command('--lz4-assets', '--dry-run'),
                                capture_output=True, text=True, timeout=40)
@@ -472,17 +758,26 @@ class NativePipeline(unittest.TestCase):
         name = 'lighting-environments.json'
         profile = {'version': 1, 'barriers': [], 'sources': []}
         (tracked/name).write_text(json.dumps(profile))
+        directional = 'directional-lighting.json'
+        lighting = dict(version=1, fill_light=False, main=dict(intensity=2))
+        (tracked/directional).write_text(json.dumps(lighting))
         self.run_bake('--profiles-dir', profiles)
         self.assertEqual((self.levels[0]/name).read_bytes(), (tracked/name).read_bytes())
+        self.assertEqual((self.levels[0]/directional).read_bytes(), (tracked/directional).read_bytes())
         self.assertIn('up to date', self.run_bake('--profiles-dir', profiles).stdout)
 
         local_edit = json.dumps(profile, indent=3)
         (self.levels[1]/name).write_text(local_edit)
+        (self.levels[1]/directional).write_text(json.dumps(lighting, indent=3))
+        lighting['main']['intensity'] = 3
+        (tracked/directional).write_text(json.dumps(lighting))
         (tracked/name).write_text(json.dumps(profile, indent=2))
         result = self.run_bake('--profiles-dir', profiles)
         self.assertIn('level_00: baked', result.stdout)
         self.assertEqual((self.levels[0]/name).read_bytes(), (tracked/name).read_bytes())
         self.assertEqual((self.levels[1]/name).read_text(), local_edit)
+        self.assertEqual(json.loads((self.levels[0]/directional).read_text())['main']['intensity'], 3)
+        self.assertEqual(json.loads((self.levels[1]/directional).read_text())['main']['intensity'], 2)
         self.assertEqual(self.run_bake('--profiles-dir', profiles).stdout.count('up to date'), 2)
 
     def test_interior_authoring_rejects_zero_area_barriers(self):
@@ -768,12 +1063,17 @@ class NativePipeline(unittest.TestCase):
                 self.run_bake()
                 output = self.cache/level.name
                 self.assertTrue((output/'environment.orpe').is_file())
+                self.assertEqual(
+                    json.loads((output/'bake-result.json').read_text())['brick_lookup'],
+                    'probe-bricks-standalone.orpb')
+                self.assertTrue((output/'probe-bricks-standalone.orpb').is_file())
                 self.assertFalse((level/'probe-interiors.json').exists())
-                self.assertEqual(bool(json.loads((output/'regions.json').read_text())['regions']),local_regions)
+                self.assertEqual(json.loads((output/'regions.json').read_text())['regions'], [])
+                self.assertFalse(list(output.glob('region-*.orpg')))
                 evidence = json.loads((output/'seed-plan.json').read_text())
                 self.assertTrue(evidence.get('floor_anchors',evidence['moby_seeds']))
                 shared = json.loads((output/'placement-islands.json').read_text())
-                placement = json.loads((output/'environment-placement-report.json').read_text())
+                placement = json.loads(report_bytes(output, 'environment-placement-report.json'))
                 ids = {sample[3] for sample in shared['samples']}
                 self.assertTrue(ids)
                 self.assertTrue(set(placement['owners']) <= ids)
@@ -788,7 +1088,7 @@ class NativePipeline(unittest.TestCase):
                     # A bake from before support-weighted selection must redo its reflections.
                     stamp_path = output/'openrac-bake.json'
                     stamp = json.loads(stamp_path.read_text())
-                    del stamp['dense_probe_selection_version']
+                    stamp['profile']['free_probe_placement_version'] = 0
                     stamp_path.write_text(json.dumps(stamp))
                     result = self.run_bake()
                     self.assertIn('Verified environment probes', result.stdout)
@@ -828,15 +1128,16 @@ class NativePipeline(unittest.TestCase):
         self.assertIn('wall', rejected['issue'])
         self.assertEqual(rejected['position'][:2], [20, 20])
         registry = json.loads((output/'regions.json').read_text())['regions']
-        self.assertIn(fitted['asset'], registry)
-        self.assertIn('probe_spacing 4 4 1', (output/(fitted['asset']+'.txt')).read_text())
+        self.assertEqual(registry, [])
+        self.assertEqual(fitted['asset'], 'probe-bricks-standalone.orpb')
+        self.assertTrue((output/fitted['asset']).is_file())
         self.assertIn('level_00: up to date', self.run_bake().stdout)
 
         report_path.unlink()
         self.assertIn('level_00: baked', self.run_bake().stdout)
         self.assertTrue(report_path.is_file())
 
-    def test_authored_probe_spacing_does_not_change_automatic_grids(self):
+    def test_authored_probe_spacing_adds_free_captures_without_regional_grids(self):
         level = self.levels[0]
         matrix = [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]
         (level/'placements.json').write_text(json.dumps(dict(ties=[],shrubs=[],mobys=[
@@ -850,27 +1151,17 @@ class NativePipeline(unittest.TestCase):
         output = self.cache/level.name
         registry = output/'regions.json'
         automatic = json.loads(registry.read_text())['regions']
-        self.assertTrue(automatic)
-
-        def grid_placement(name):
-            report = (output/(name+'.txt')).read_text().splitlines()
-            return [line for line in report if line.startswith((
-                'probe_origin ', 'probe_orientation ', 'probe_pitch ', 'probe_roll ',
-                'probe_spacing ', 'probe_dimensions '))]
-
-        original = {name: grid_placement(name) for name in automatic}
+        self.assertEqual(automatic, [])
+        original = (output/'probe-bricks-standalone.orpb').read_bytes()
 
         settings['regions']['authored'] = [
             dict(bounds=[-4,-4,1,4,4,4], spacing=[2,2,1], fit_to_floor=True)]
         profile.write_text(json.dumps(settings))
         self.run_bake()
         regions = json.loads(registry.read_text())['regions']
-        self.assertEqual(regions[:-1], automatic)
-        self.assertEqual({name: grid_placement(name) for name in automatic}, original)
-        text = grid_placement(regions[-1])
-        self.assertIn('probe_origin -4 -4 1', text)
-        self.assertIn('probe_spacing 2 2 1', text)
-        self.assertIn('probe_dimensions 5 5 4', text)
+        self.assertEqual(regions, [])
+        self.assertFalse(list(output.glob('region-*.orpg')))
+        self.assertNotEqual((output/'probe-bricks-standalone.orpb').read_bytes(), original)
 
     def test_background_scene_without_collision_skips_gameplay_floor_analysis(self):
         level = self.levels[0]
@@ -879,6 +1170,9 @@ class NativePipeline(unittest.TestCase):
         manifest.update(level=99,terrain='terrain.glb',collision=None)
         (level/'manifest.json').write_text(json.dumps(manifest))
         (level/'probe-bake.json').write_text('{"version":1}')
+        # The synthetic title scene has none of the shipped title scene's render triangles.
+        (level/'structure-hints.json').write_text(json.dumps(dict(version=1,
+            target=dict(game='rac1', version='ntsc', level=99), hints=[])))
         self.run_bake()
         output = self.cache/level.name
         self.assertTrue((output/'sparse.orpg').is_file())

@@ -3,7 +3,7 @@
   "strategy": "scene",
   "light_set": 1,
   "sky_weight": 1.0,
-  "sky_intensity": 0.38,
+  "sky_intensity": 0.05,
   "look_regions": [
     {
       "bounds": [

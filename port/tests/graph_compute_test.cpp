@@ -631,6 +631,43 @@ void test_reflected_reads(Fixture& fixture) {
               .has_value());
     check_colour(buffers[2]);
 }
+
+// Early lighting and water opt into capturing the immutable probe lookup as a storage read.
+void test_reflected_storage_read(Fixture& fixture) {
+    constexpr auto kStorageKernel = R"(#version 430 core
+layout(local_size_x=1) in;
+layout(std140) uniform Inputs { vec4 parameters; };
+layout(std430,binding=10) readonly buffer Lookup { vec4 values[]; };
+layout(std430,binding=11) writeonly buffer Output { uint colour; };
+void main(){colour=packUnorm4x8((parameters+values[0])/16.0);}
+)";
+    renderer::Shader shader;
+    std::string error;
+    CHECK(shader.build_compute("reflected storage read", kStorageKernel, error));
+    shader.use();
+    glUniformBlockBinding(shader.id(), glGetUniformBlockIndex(shader.id(), "Inputs"), 3);
+    unsigned lookup = 0;
+    glGenBuffers(1, &lookup);
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, lookup);
+    glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(kTexels), kTexels.data(), GL_STATIC_DRAW);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 10, lookup);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 11, fixture.buffers[2]);
+    const std::array outputs{enhanced::ComputeOutput{fixture.buffers[2], sizeof(unsigned)}};
+
+    CHECK(
+        enhanced::run_compute_graph(
+            "read lookup",
+            outputs,
+            [] { glDispatchCompute(1, 1, 1); },
+            error,
+            enhanced::ComputeInputs::WithReadOnlyStorage
+        )
+    );
+    check_colour(fixture.buffers[2]);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 10, 0);
+    glDeleteBuffers(1, &lookup);
+    fixture.shader.use();
+}
 }  // namespace
 
 // Keeps optional Vulkan setup and unexpected failures inside the regression executable.
@@ -651,6 +688,7 @@ int main() {
         test_dispatch_rejects_undeclared_output(fixture);
         test_dispatch_rejects_rebound_output(fixture);
         test_reflected_reads(fixture);
+        test_reflected_storage_read(fixture);
         test_input_capture_is_atomic(fixture);
         test_attachment_aspects();
         test_callback_failure();

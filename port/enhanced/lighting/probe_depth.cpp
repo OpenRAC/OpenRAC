@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <cstring>
+#include <limits>
 #include <stdexcept>
 
 #include "enhanced/lighting/probe_compression_tile.h"
@@ -15,11 +17,9 @@
 namespace openrac::lighting {
 namespace {
 // Addresses canonical eight-texel tiles in the file's fixed-width atlas.
-std::size_t depth_pixel(std::size_t probe, unsigned local) {
-    constexpr unsigned kSide = 8;
-
-    return (probe / kProbeAtlasTilesX * kSide + local / kSide) * kProbeAtlasTilesX * kSide
-           + probe % kProbeAtlasTilesX * kSide + local % kSide;
+std::size_t depth_pixel(std::size_t probe, unsigned local, unsigned side = 8) {
+    return (probe / kProbeAtlasTilesX * side + local / side) * kProbeAtlasTilesX * side
+           + probe % kProbeAtlasTilesX * side + local % side;
 }
 
 // Restores linear normalized scalars before visibility interpolation or CPU moment reconstruction.
@@ -198,26 +198,76 @@ std::vector<Float2> decode_probe_depth(const ProbeVolume& volume) {
     return result;
 }
 
-std::vector<Float2> decode_probe_depth_moment_atlas(const ProbeVolume& volume) {
-    const auto codes = decode_probe_depth(volume);
-    std::vector<Float2> result(codes.size());
-    constexpr unsigned kTileSide = 8;
-    constexpr unsigned kTilePixels = kTileSide * kTileSide;
+// Store the inverse scale once for runtime visibility. A constant-depth tile has
+// zero local moments and needs only the sign of the receiver's distance from its offset.
+static std::array<float, 4> runtime_depth_parameters(float offset, float scale) {
+    if (scale == 0.f) {
+        return {offset, 1.f, 0.f, 0.f};
+    }
+    scale = std::max(scale, std::numeric_limits<float>::min());
+    return {offset, 1.f / scale, scale, 0.f};
+}
 
-    // Expand each probe.
+// Convert raw world moments to the same local representation used by compressed bakes.
+static std::vector<Float2> decode_raw_local_moments(
+    const ProbeVolume& volume, std::span<std::array<float, 4>> parameters
+) {
+    const auto bytes = volume.gpu_plane(1);
+    std::vector<Float2> moments(bytes.size() / sizeof(Float2));
+    std::memcpy(moments.data(), bytes.data(), bytes.size());
+    const unsigned side = volume.grid.map_resolution + 2;
     for (std::size_t probe = 0; probe < volume.atlas_capacity(); ++probe) {
-        const auto ranges = probe_depth_parameters(volume, probe);
-
-        // Each texel.
-        for (unsigned p = 0; p < kTilePixels; ++p) {
-            const auto interior = compression::gutter_source(p);
-            const auto source = depth_pixel(probe, interior);
-            const auto target = depth_pixel(probe, p);
-
-            result[target] = probe_depth_moments(codes[source], ranges);
+        float minimum = std::numeric_limits<float>::max(), maximum = 0, spread = 0;
+        for (unsigned p = 0; p < side * side; ++p) {
+            const auto m = moments[depth_pixel(probe, p, side)];
+            minimum = std::min(minimum, m[0]);
+            maximum = std::max(maximum, m[0]);
+            spread = std::max(
+                spread, float(std::sqrt(std::max(0.0, double(m[1]) - double(m[0]) * m[0])))
+            );
+        }
+        parameters[probe] = runtime_depth_parameters(minimum, std::max(maximum - minimum, spread));
+        const double scale = parameters[probe][2];
+        for (unsigned p = 0; p < side * side; ++p) {
+            auto& m = moments[depth_pixel(probe, p, side)];
+            const double mean = scale > 0 ? (double(m[0]) - minimum) / scale : 0;
+            const double variance =
+                scale > 0 ? std::max(0.0, double(m[1]) - double(m[0]) * m[0]) / (scale * scale) : 0;
+            m = {float(mean), float(mean * mean + variance)};
         }
     }
+    return moments;
+}
 
+std::vector<Float2> decode_probe_depth_local_moment_atlas(
+    const ProbeVolume& volume, std::span<std::array<float, 4>> parameters
+) {
+    if (parameters.size() != volume.atlas_capacity()) {
+        throw std::runtime_error("invalid runtime probe depth range count");
+    }
+    if (volume.depth_format == ProbeDepthFormat::Moments) {
+        return decode_raw_local_moments(volume, parameters);
+    }
+    const auto codes = decode_probe_depth(volume);
+    std::vector<Float2> result(codes.size());
+    for (std::size_t probe = 0; probe < volume.atlas_capacity(); ++probe) {
+        const auto ranges = probe_depth_parameters(volume, probe);
+        parameters[probe] = runtime_depth_parameters(ranges[0], std::max(ranges[1], ranges[2]));
+        const double scale = parameters[probe][2];
+        if (scale <= 0) {
+            continue;
+        }
+        for (unsigned p = 0; p < 64; ++p) {
+            const auto code = codes[depth_pixel(probe, compression::gutter_source(p))];
+            const double local_mean = double(ranges[1]) * code[0] / scale;
+            const double world_mean = double(ranges[0]) + double(ranges[1]) * code[0];
+            const double spread = double(ranges[2]) * code[1];
+            const double variance =
+                std::min(spread * spread, std::max(0.0, world_mean * (ranges[3] - world_mean)));
+            result[depth_pixel(probe, p)] =
+                {float(local_mean), float(local_mean * local_mean + variance / (scale * scale))};
+        }
+    }
     return result;
 }
 
@@ -228,5 +278,106 @@ Float2 probe_depth_moments(Float2 encoded, const std::array<float, 4>& parameter
     const float variance = std::min(spread * spread, std::max(0.f, mean * (parameters[3] - mean)));
 
     return {mean, mean * mean + variance};
+}
+
+std::vector<ProbeOcclusionBounds> bake_probe_occlusion_bounds(const ProbeVolume& volume) {
+    // Conservative pruning uses the canonical UNORM mean/spread encoding.
+    if (volume.depth_format != ProbeDepthFormat::Rg8
+        && volume.depth_format != ProbeDepthFormat::Rg16) {
+        return {};
+    }
+    const auto codes = decode_probe_depth(volume);
+    std::vector<ProbeOcclusionBounds> result(volume.probes.size());
+    for (std::size_t probe = 0; probe < result.size(); ++probe) {
+        const auto ranges = probe_depth_parameters(volume, probe);
+        auto& bounds = result[probe];
+        for (unsigned y = 0; y < 7; ++y) {
+            for (unsigned x = 0; x < 7; ++x) {
+                double low = ranges[3], high = 0, variance = 0;
+                for (unsigned corner = 0; corner < 4; ++corner) {
+                    const auto local = (y + (corner >> 1)) * 8 + x + (corner & 1);
+                    const auto value = codes[depth_pixel(probe, local)];
+                    const double mean = double(ranges[0]) + double(ranges[1]) * value[0];
+                    const double spread = double(ranges[2]) * value[1];
+                    low = std::min(low, mean);
+                    high = std::max(high, mean);
+                    variance = std::max(variance, spread * spread);
+                }
+                // Between-texel variance is bounded by one quarter of the mean range squared.
+                // A variance/distance^2 ratio below .048 implies Chebyshev visibility < 1e-4.
+                // The margins cover FP32 reconstruction and filtering roundoff.
+                const double range = high - low;
+                const double cutoff =
+                    high + std::sqrt((variance + .25 * range * range + .0001) / .048);
+                bounds.distances[y * 7 + x] = float(cutoff + .001);
+            }
+        }
+        const auto [nearest, farthest] = std::ranges::minmax(bounds.distances);
+        bounds.nearest = nearest;
+        bounds.farthest = farthest;
+    }
+    return result;
+}
+
+bool probe_box_occluded(
+    const ProbeOcclusionBounds& bounds, Float3 probe, Float3 lower, Float3 upper
+) {
+    std::array<double, 3> minimum{}, maximum{};
+    double distance_squared = 0;
+    for (unsigned axis = 0; axis < 3; ++axis) {
+        minimum[axis] = double(lower[axis]) - probe[axis];
+        maximum[axis] = double(upper[axis]) - probe[axis];
+        const double gap = std::max({minimum[axis], -maximum[axis], 0.0});
+        distance_squared += gap * gap;
+    }
+    const double distance = std::sqrt(distance_squared);
+    if (distance <= bounds.nearest) {
+        return false;
+    }
+    if (distance > bounds.farthest) {
+        return true;
+    }
+
+    // Within each sign octant the octahedral map is linear-fractional. Bound its
+    // two coordinates over the entire clipped box, including seam footprints.
+    for (unsigned octant = 0; octant < 8; ++octant) {
+        std::array<double, 3> lo{}, hi{};
+        bool intersects = true;
+        for (unsigned axis = 0; axis < 3; ++axis) {
+            const bool negative = (octant & (1u << axis)) != 0;
+            lo[axis] = std::max(0.0, negative ? -maximum[axis] : minimum[axis]);
+            hi[axis] = negative ? -minimum[axis] : maximum[axis];
+            intersects &= hi[axis] >= lo[axis];
+        }
+        if (!intersects) {
+            continue;
+        }
+        const auto ratio = [&](unsigned axis, bool maximum_ratio) {
+            const double numerator = maximum_ratio ? hi[axis] : lo[axis];
+            const auto& other = maximum_ratio ? lo : hi;
+            return numerator / (numerator + other[(axis + 1) % 3] + other[(axis + 2) % 3]);
+        };
+        std::array<int, 2> first{}, last{};
+        for (unsigned axis = 0; axis < 2; ++axis) {
+            const bool folded = (octant & 4u) != 0;
+            double a = folded ? 1 - ratio(1 - axis, true) : ratio(axis, false);
+            double b = folded ? 1 - ratio(1 - axis, false) : ratio(axis, true);
+            if (octant & (1u << axis)) {
+                std::swap(a, b);
+                a = -a;
+                b = -b;
+            }
+            first[axis] = std::clamp(int(std::floor(3.5 + 3 * a - .0001)), 0, 6);
+            last[axis] = std::clamp(int(std::floor(3.5 + 3 * b + .0001)), 0, 6);
+        }
+        for (int y = first[1]; y <= last[1]; ++y) {
+            for (int x = first[0]; x <= last[0]; ++x) {
+                if (distance <= bounds.distances[y * 7 + x]) {
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
 }
 }  // namespace openrac::lighting

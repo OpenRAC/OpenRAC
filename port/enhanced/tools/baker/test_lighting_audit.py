@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 the OpenRAC contributors
 """Final-asset audits must not turn preliminary bounds or missing evidence into GI coverage."""
+import gzip
 import json
 from pathlib import Path
 import struct
@@ -122,6 +123,25 @@ class LightingAuditTest(unittest.TestCase):
         self.assertIsNone(compared["dense_bounds"])
         self.assertEqual(compared["matched_cells"], 1)
         self.assertEqual(compared["unmatched_cells"]["candidate_only"], [(1, 0, 0)])
+
+    def test_compressed_diagnostics_preserve_the_audit(self):
+        expected = audit_bake(self.root)
+        for name in ("spatial-watershed.json", "environment-placement-report.json"):
+            path = self.root / name
+            path.with_suffix(".json.gz").write_bytes(gzip.compress(path.read_bytes()))
+            path.unlink()
+        self.assertEqual(audit_bake(self.root), expected)
+
+    def test_runtime_brick_audit_does_not_report_fallback_as_live_support(self):
+        self.result["brick_lookup"] = "probe-bricks-standalone.orpb"
+        self.write("bake-result.json", self.result)
+        (self.root / self.result["brick_lookup"]).write_bytes(b"registered brick lookup")
+        audit = audit_bake(self.root)
+        self.assertEqual(audit["gi"]["expected_support"], "bricks")
+        self.assertIsNone(audit["gi"]["usable_support"])
+        self.assertTrue(any("fallback" in warning for warning in audit["warnings"]))
+        with self.assertRaisesRegex(ValueError, "cannot sample the packaged brick lookup"):
+            audit_bake(self.root, gi_receivers=self.root / "receivers.json")
 
     def test_rejects_inconsistent_or_unverified_registration(self):
         self.write("sparse.orpg.regions.json", {"regions": []})

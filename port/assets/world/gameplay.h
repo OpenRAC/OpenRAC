@@ -332,6 +332,18 @@ struct EnvTransitions {
 // 0xb applied.
 EnvTransitions read_env_transitions(const GameplayFile& file);
 
+// A volume and its authored blend at the closest point in it to the review camera.
+struct EnvTransitionView {
+    const EnvTransition* volume = nullptr;
+    float blend = 0;
+};
+
+// Select by distance to the cuboid, preserving file order for ties. The returned view borrows
+// from `transitions`. Outside a cuboid, the blend is clamped to its authored range.
+EnvTransitionView closest_env_transition(
+    std::span<const EnvTransition> transitions, const std::array<float, 3>& position
+);
+
 // ---- Point lights ----
 
 // Sections 0x7c and 0x78.

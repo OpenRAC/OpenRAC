@@ -11,22 +11,26 @@
 #include <future>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
+#include "enhanced/lighting/probe_bricks.h"
 #include "enhanced/lighting/probe_regions.h"
 #include "enhanced/lighting/probes.h"
 #include "enhanced/tools/baker/sources/activation.h"
 #include "enhanced/viewer/area_light_overlay.h"
 #include "enhanced/viewer/environment_lighting.h"
 #include "enhanced/viewer/medial_axis_overlay.h"
-#include "enhanced/viewer/probe_selection.h"
 #include "enhanced/viewer/probe_sphere_culling.h"
 #include "renderer/gl/shader.h"
 #include "renderer/renderer.h"
 #include "scene/level.h"
 
 namespace openrac::lighting {
+
+// Matches the ProbeBrickLookup storage block in probes.glsl.
+inline constexpr unsigned kProbeBrickStorageBinding = 11;
 // The scene's mesh fragment shader `source` (viewer/shaders/mesh.frag) with the probe lighting's
 // GLSL put in, and its early-lit variant; unchanged where enhanced rendering is unavailable.
 std::string probe_mesh_fragment(std::string source);
@@ -41,7 +45,7 @@ void set_probe_root(std::filesystem::path root);
 const std::filesystem::path& probe_root();
 
 // Whether ProbeLighting::load reads a level's bake on another thread, the level drawn with its
-// original lighting until the bake is uploaded (update_regions), instead of before load returns.
+// original lighting until the bake is uploaded (update_lighting), instead of before load returns.
 // The game turns it on; tools and tests that look at the result of a load leave it off.
 void set_probe_background_load(bool background);
 
@@ -54,12 +58,14 @@ struct ProbeBakeRead {
     std::optional<std::array<float, 2>> directional_light_gains;
     lighting::ProbeVolume volume;                      // The sparse volume.
     std::vector<lighting::ProbeVolume> regions;        // The dense regions.
+    lighting::ProbeBricks bricks;                      // Optional lookup over the final atlas.
+    std::optional<lighting::ProbeVolume> free_captures;  // Dedicated atlas for free-only lookup.
     std::optional<std::uint64_t> environment_gi_hash;  // GI hash the reflections must match.
     double seconds = 0;                                // How long the read took.
     std::string error;  // Why the bake was refused; nothing else is set then.
 };
 
-// The baked probe lighting of the loaded level: its GPU atlas, region streaming and debug views.
+// The baked probe lighting of the loaded level: its GPU atlas, hash lookup and debug views.
 // Only the render thread uses it.
 class ProbeLighting {
 public:
@@ -76,34 +82,16 @@ public:
         std::vector<lighting::ProbeVolume> regions,
         std::string& error
     );
-    // Streams the regions near `camera`; `seconds` is the frame time, or -1 to measure it.
-    void update_regions(
-        lighting::Float3 camera, float seconds = -1, const renderer::Mat4* world_to_clip = nullptr
-    );
-
-    // Returns the region in each dense slot.
-    const auto& region_slots() const { return m_selector.slots; }
-
-    // Returns true when the GPU picks the visible regions.
-    bool compute_selection() const { return active() && m_selection.available(); }
+    // Publishes completed background bake reads on the render thread.
+    void update();
 
     // True when the most recent sphere draw consumed device-generated instances and arguments.
     bool gpu_spheres_active() const { return m_sphere_indirect; }
 
-    // Runs the GPU region selection on the `depth` texture of the frame.
-    void select_visible_regions(
-        unsigned depth, const renderer::Camera& camera, int width, int height
-    ) {
-        // The GPU selection runs only when compute selection is on.
-        if (compute_selection()) {
-            m_selection.dispatch(depth, camera, width, height);
-        }
-    }
-
     // Activation through OPENRAC_PROBE_GI, else the level's bake under probe_root(). Missing or
     // invalid assets report why and leave the original lighting active. With
     // set_probe_background_load, the bake is read on another thread and uploaded by the first
-    // update_regions after it is ready.
+    // update after it is ready.
     void load(const scene::LevelData& level);
 
     // Whether a bake is still being read in the background.
@@ -114,8 +102,7 @@ public:
         const renderer::Shader& shader,
         scene::Layer layer,
         bool all_static_receivers = false,
-        const renderer::Camera* camera = nullptr,
-        bool depth_matched = true
+        const renderer::Camera* camera = nullptr
     ) const;
     // Frees the GPU resources and forgets the bake.
     void release();
@@ -198,6 +185,7 @@ private:
     EnvironmentLighting m_environment;  // Reflection captures matching the active diffuse bake.
     // Two baked rows share each runtime row before further widening for device height limits.
     static constexpr unsigned kMinimumAtlasTilesX = 128;
+    static constexpr std::array<unsigned, 4> kProbeUnits{3, 4, 5, 31};
     // Draws nominal boxes around the supplied snapshot player, never around the camera.
     void draw_volume_bounds(
         const renderer::FrameInput& input,
@@ -227,6 +215,14 @@ private:
     // Uploads the volume and regions of `read`, or the volume alone when the regions do not fit,
     // and loads the reflections lit with them. Throws when the volume does not upload.
     void upload_read(ProbeBakeRead& read);
+    // Uploads an atlas whose final entry may be captures with no world-space grid.
+    bool upload_atlas(
+        const lighting::ProbeVolume& volume,
+        std::span<const lighting::ProbeVolume> regions,
+        std::string& error,
+        bool last_atlas_only,
+        const lighting::ProbeBricks* bricks = nullptr
+    );
     // Loads the optional medial axis and area light reports beside the bake at `path`.
     void load_overlays(const std::string& path);
     // Packs the look `regions` into the uniform array.
@@ -252,8 +248,11 @@ private:
     void release_spheres();
     // Frees the atlas and forgets the regions; part of release.
     void release_atlas();
-    // Throws unless `volume` and every dense region carry GPU-ready data.
-    void require_gpu_data(const lighting::ProbeVolume& volume) const;
+    void upload_bricks(
+        const lighting::ProbeBricks& bricks,
+        std::span<const std::array<float, 4>> depth_ranges,
+        std::span<const std::uint32_t> destinations
+    );
     // Makes and fills the atlas texture of every probe map. Throws when an upload fails.
     void upload_maps(const lighting::ProbeVolume& volume, AtlasUpload& atlas);
     // Logs the atlas `atlas` made of `volume`, with `probe_bytes` per probe.
@@ -263,25 +262,16 @@ private:
     // Binds the atlas texture of probe map `map` and sets its sampling.
     void bind_map(unsigned map) const;
     // Uploads the packed pixels of probe map `map`: blocks of side `block`, or texels at `scale`.
-    void store_map(
-        unsigned map,
-        const AtlasUpload& atlas,
-        unsigned block,
-        unsigned scale,
-        bool compressed_depth
-    ) const;
+    void store_map(unsigned map, const AtlasUpload& atlas, unsigned block, unsigned scale) const;
     // Sets the sunlight scale and direction of `shader`, and the normal bias between them.
     void bind_sunlight(const renderer::Shader& shader) const;
-    // Sets the grid, weight and atlas offset of each dense slot of `shader`.
-    void bind_dense_slots(const renderer::Shader& shader) const;
     // Releases the lighting and reports `why` as the load error.
     void fail_load(std::string why);
     bool m_volume_bounds_failed = false;  // Suppresses repeated shader errors until release.
     MedialAxisOverlay m_medial_axis;      // The medial axis debug view.
     AreaLightOverlay m_area_lights;  // Companion report geometry, owned by the rendering thread.
     // The probe atlas textures.
-    std::array<unsigned, 5> m_textures{};
-    int m_depth_mode = 0;  // Legacy moments, decoded ASTC, native ASTC, or packed RG8 scalars.
+    std::array<unsigned, 4> m_textures{};
     unsigned m_atlas_tiles_x = kMinimumAtlasTilesX;  // Runtime width in probe tiles.
     lighting::ProbeGrid m_grid;                      // Grid of the sparse volume.
     int m_early_ambient_probe = 0;  // Representative base probe index plus one, or zero.
@@ -293,31 +283,22 @@ private:
     std::optional<lighting::Float3> m_sunlight_direction;
     float m_terrain_vertex_albedo = 0;   // Authored terrain tint strength of the loaded bake.
     std::vector<float> m_look_uniforms;  // Two packed vec4 values per look region.
-    std::vector<lighting::ProbeVolume> m_regions;     // The dense regions.
-    std::vector<lighting::ProbeGrid> m_region_grids;  // Their grids.
-    lighting::ProbeRegionSelector m_selector;         // Picks the regions for the dense slots.
-    // Region in each GPU slot; -1 for none.
-    std::array<int, lighting::kDenseProbeSlots> m_gpu_regions{-1, -1, -1};
-    std::size_t m_region_capacity = 0;                      // Largest region, in atlas tiles.
-    ProbeSelection m_selection;                             // GPU region selection.
-    bool m_full_residency = false;                          // True when every region is resident.
-    std::vector<unsigned> m_region_offsets;                 // Atlas offset of each resident region.
-    bool m_camera_started = false;                          // True once the camera has moved once.
-    std::chrono::steady_clock::time_point m_region_time{};  // Time of the last region update.
-    // Picks how depth is read from the volume's depth format and the device.
-    void choose_depth_mode(const lighting::ProbeVolume& volume);
-    // Checks `regions` against `volume` and keeps them with their grids and atlas offsets.
+    std::vector<lighting::ProbeGrid> m_region_grids;  // Capture grids for the bounds overlay.
+    unsigned m_brick_buffer = 0;
+    std::array<std::uint32_t, 2> m_brick_hash_reciprocals{};
+    int m_brick_debug = 0;
+    // Checks `regions` against `volume` and keeps their debug grids.
     // Returns their atlas tiles; throws when they do not match.
-    std::size_t adopt_regions(
-        const lighting::ProbeVolume& volume, std::vector<lighting::ProbeVolume> regions
+    std::size_t validate_regions(
+        const lighting::ProbeVolume& volume,
+        std::span<const lighting::ProbeVolume> regions,
+        bool last_atlas_only
     );
-    // Keeps every region resident when they fit the budget and the GPU selection. Returns the
-    // bytes of one probe of `side` texels.
-    std::size_t choose_residency(
+    // Checks the capture residency budget and returns the bytes of one probe.
+    std::size_t check_atlas_budget(
         const lighting::ProbeVolume& volume, unsigned side, std::size_t total_regions
     );
-    // Widens the atlas until it fits the device's `limit`. Returns its rows; throws when even
-    // streamed slots do not fit.
+    // Widens the atlas until it fits the device's limit. Returns its rows.
     std::size_t size_atlas(
         const lighting::ProbeVolume& volume, unsigned side, std::size_t total_regions, int limit
     );
@@ -326,14 +307,9 @@ private:
     // Finds the valid probe near the middle of `volume` that seeds missing early lighting.
     void seed_early_ambient(const lighting::ProbeVolume& volume);
     // Lists the spheres of `volume` and the dense regions, valid ones first.
-    void list_spheres(const lighting::ProbeVolume& volume);
-    // Uploads `region` into dense `slot`.
-    void upload_region(unsigned slot, int region);
-    // Uploads complete canonical rows at `offset` without changing the packed probe bytes.
-    void upload_volume(const lighting::ProbeVolume& volume, std::size_t offset);
-    std::size_t m_sparse_capacity = 0;  // Atlas size of the sparse volume.
-    // Returns the atlas offset of `region` in `slot`.
-    std::size_t region_offset(unsigned slot, int region) const;
+    void list_spheres(
+        const lighting::ProbeVolume& volume, std::span<const lighting::ProbeVolume> regions
+    );
 
     // Shared packed CPU/compute instance record.
     using Sphere = ProbeSphere;

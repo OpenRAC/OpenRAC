@@ -2,6 +2,96 @@
   "version": 1,
   "overrides": [
     {
+      "id": "rilgar-moby-1511-lamp-emission",
+      "match": {
+        "model": "moby_1511.glb",
+        "material_slot": 1,
+        "texture_path": "textures/moby_0115.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "use_base_texture": true,
+          "runtime_intensity": 1.0,
+          "bake_intensity": 20.0,
+          "bake_mode": "texture",
+          "vertex_colour": false
+        }
+      }
+    },
+    {
+      "id": "rilgar-tie-927-emission",
+      "match": {
+        "model": "tie_927.glb",
+        "material_slot": 5,
+        "texture_path": "textures/tie_0069.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "use_base_texture": true,
+          "runtime_intensity": 2.0,
+          "bake_intensity": 20.0,
+          "bake_mode": "texture",
+          "vertex_colour": false
+        }
+      }
+    },
+    {
+      "id": "rilgar-shrub-283-emission",
+      "match": {
+        "model": "shrub_283.glb",
+        "material_slot": 0,
+        "texture_path": "textures/shrub_0039.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "use_base_texture": true,
+          "runtime_intensity": 2.0,
+          "bake_intensity": 10.0,
+          "bake_mode": "texture",
+          "vertex_colour": true
+        }
+      }
+    },
+    {
+      "id": "rilgar-tie-781-emission",
+      "match": {
+        "model": "tie_781.glb",
+        "material_slot": 6,
+        "texture_path": "textures/tie_0019.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "use_base_texture": true,
+          "runtime_intensity": 2.0,
+          "bake_intensity": 20.0,
+          "bake_mode": "texture",
+          "vertex_colour": false
+        }
+      }
+    },
+    {
+      "id": "rilgar-terrain-0069-emission",
+      "match": {
+        "model": "terrain.glb",
+        "material_slot": 2,
+        "texture_path": "textures/terrain_0069.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "use_base_texture": true,
+          "runtime_intensity": 2.0,
+          "bake_intensity": 20.0,
+          "bake_mode": "texture",
+          "vertex_colour": true
+        }
+      }
+    },
+    {
       "id": "mesh-emission-shrub_231.glb-0",
       "match": {
         "model": "shrub_231.glb",

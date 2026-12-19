@@ -10,6 +10,7 @@
 #include <sstream>
 #include <stdexcept>
 
+#include "enhanced/tools/baker/output/probe_packaging.h"
 #include "enhanced/tools/baker/pipeline/bake_json.h"
 #include "enhanced/tools/baker/pipeline/stage_file.h"
 #include "enhanced/tools/baker/planning/coverage_hints.h"
@@ -21,19 +22,34 @@ void write_point(std::ostream& out, Float3 point) {
 }
 
 // Count all misses and retain a bounded set of markers for the offline preview.
-void write_baked_coverage(std::ostream& report, const GiHintFit& fit, std::ostream& log) {
-    const auto volume = decode_probes(bake_json::source_bytes(fit.asset));
+void write_baked_coverage(
+    std::ostream& report, const GiHintFit& fit, std::ostream& log, const FreeProbeField& free_field
+) {
+    const auto asset = kStandaloneProbeBricks;
+    const auto count = free_field.lookup.words.empty() ? 0u : free_field.lookup.probe_count();
 
-    report << ",\"asset\":\"" << fit.asset.filename().string()
-           << "\",\"probes\":" << volume.grid.probe_count() << ",\"samples\":" << fit.samples.size()
+    report << ",\"asset\":\"" << asset << "\",\"probes\":" << count
+           << ",\"samples\":" << fit.samples.size()
            << ",\"inferred_wall_samples\":" << fit.inferred_wall_samples << ",\"uncovered\":[";
     unsigned missed = 0;
 
     // Check each sample.
     for (const auto& sample : fit.samples) {
-        const auto lit = sample_local_probes(volume, sample.position, sample.normal);
+        float local_weight = 1;
+        const auto lit = count ? sample_free_probe_bricks(
+                                     free_field.lookup,
+                                     free_field.sparse,
+                                     free_field.captures,
+                                     sample.position,
+                                     sample.normal,
+                                     .02f,
+                                     {},
+                                     local_weight
+                                 )
+                               : std::nullopt;
 
-        const bool missing = !lit || lit->coverage <= 0 || lit->visibility <= 0;
+        const bool missing =
+            !lit || local_weight <= 0 || lit->coverage <= 0 || lit->visibility <= 0;
 
         // Lit samples are fine.
         if (!missing) {
@@ -55,12 +71,15 @@ void write_baked_coverage(std::ostream& report, const GiHintFit& fit, std::ostre
 
     report << "],\"missed\":" << missed;
     log << fit.samples.size() - missed << '/' << fit.samples.size() << " samples covered by "
-        << fit.asset.filename().string() << '\n';
+        << asset << '\n';
 }
 }  // namespace
 
 void report_gi_hints(
-    const std::filesystem::path& output, std::span<const GiHintFit> fits, std::ostream& log
+    const std::filesystem::path& output,
+    std::span<const GiHintFit> fits,
+    std::ostream& log,
+    const FreeProbeField& free_field
 ) {
     const auto path = output / kGiHintReportName;
 
@@ -95,7 +114,7 @@ void report_gi_hints(
 
             log << fit.issue << '\n';
         } else {
-            write_baked_coverage(report, fit, log);
+            write_baked_coverage(report, fit, log, free_field);
         }
 
         report << '}';

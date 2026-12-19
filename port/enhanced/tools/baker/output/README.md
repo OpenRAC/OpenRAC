@@ -1,29 +1,23 @@
 # Baker output
 
-Owns encoded GI output, adaptive-density verification, reflection capture and final registration.
-`batch_output.h` consumes traced grids without copying their maps. Every pending output finishes
-before `batch_registration.cpp` can register the level.
+Owns verified sparse GI output, free-probe placement, reflection capture and final registration.
 
 It is one part of the baker program, not a library of its own.
 
 ## Interface
 
-- `batch_output.h`: Owned grid preparation for bounded compression, density validation and verified
-  publication.
 - `batch_registration.h`: Runtime registries for a fully verified probe batch.
 - `debug_preview.h`: The baker's debug outputs: the HTML preview of a bake and the spatial placement
   report.
-- `density_stage.h`: The baker's probe density stage: checks the reduced probe field against its
-  receivers.
 - `environment_stage.h`: Optional per-level reflection bake following successful GI read-back
   verification.
-- `gi_hint_report.h`: Coverage report published after the hinted grids have been verified.
+- `gi_hint_report.h`: Coverage report published after the free captures have been verified.
 - `gi_support_audit.h`: Audits the GI support of a finished bake at chosen surface points.
 - `probe_output.h`: Owned probe-file payloads and unchanged runtime-rounding verification for
-  synchronous or queued output.
+  synchronous output.
 - `report.h`: Coverage reports and output files for offline probe tools.
 - `structure_placement_report.h`: The report of a structure bake: the GI support that the baked
-  structure grids give.
+  free captures give.
 
 ## Depends on
 

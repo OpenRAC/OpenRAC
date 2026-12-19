@@ -8,14 +8,17 @@
 #include <filesystem>
 #include <functional>
 #include <ostream>
+#include <span>
 #include <vector>
 
 #include "enhanced/lighting/bake.h"
 #include "enhanced/lighting/bake_workers.h"
 
 namespace openrac::lighting {
+struct PlayableSurfaceSample;
+struct RenderPrimitiveRange;
 // Version of the structure placement; a change makes cached bakes stale.
-inline constexpr unsigned kStructurePlacementVersion = 10;
+inline constexpr unsigned kStructurePlacementVersion = 11;
 // Name of the placement report file.
 inline constexpr const char* kStructurePlacementReport = "structure-placement.json";
 
@@ -23,11 +26,6 @@ inline constexpr const char* kStructurePlacementReport = "structure-placement.js
 struct StructureGrid {
     ProbeGrid grid;                  // The grid.
     std::vector<std::uint8_t> mask;  // Nonzero for each probe the grid keeps.
-    // True when a probe may move from the first point to the second.
-    std::function<bool(Float3, Float3)> relocation_clear;
-    std::filesystem::path asset;  // File the grid is baked to.
-    unsigned group = 0;           // Hint group it belongs to.
-    bool interior = false;        // True for a grid inside a structure.
 };
 
 // The grids and receivers planned from a level's `structure-hints.json`.
@@ -43,14 +41,21 @@ struct StructurePlan {
     };
 
     std::vector<Receiver> receivers;  // Every receiver.
-    // True when the first point can see the second.
-    std::function<bool(Float3, Float3)> visible;
     std::string source_sha256;  // Hash of the hint file.
     std::string preview;        // Text of the placement report; empty without hints.
 };
 
 // Returns the hash of the level's hint file; empty when it has none.
 std::string structure_hints_hash(const std::filesystem::path& level);
+bool has_structure_render_picks(const std::filesystem::path& level);
+// One component ID per render triangle. Full shared edges connect across primitive boundaries.
+std::vector<std::uint32_t> render_surface_components(const BakeScene& scene);
+std::vector<PlayableSurfaceSample> sample_structure_render_picks(
+    const std::filesystem::path& level,
+    const BakeScene& scene,
+    std::span<const RenderPrimitiveRange> primitives,
+    bool allow_changed_geometry = false
+);
 
 // Plans the grids for the level's hints, inside the `base` grid and the grid and probe budgets.
 // Logs to `log`; an empty plan when the level has no hints.

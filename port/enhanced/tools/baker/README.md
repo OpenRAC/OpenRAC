@@ -86,12 +86,30 @@ Use the following evidence for each level:
 | Evidence | What to inspect |
 |---|---|
 | `bake-all-result.json`, `openrac-bake.json`, `bake-result.json` | Completion, identity and registered assets. Check scene-specific feature availability. |
-| `sparse.orpg.regions.json` and its registered `.orpg` files | Actual final dense grids, including their orientation, dimensions and valid probes. Decode compressed assets through the native readers. |
+| `sparse.orpg.regions.json` and its registered `.orpg` files | Sparse fallback and legacy data import metadata. Decode compressed assets through the native readers. |
 | `spatial-watershed.json` and its connection chunks | Reachable layered basins, portals, rejected spans and fitted volumes. Check that the report describes production placement rather than an experimental preview. |
 | `placement-islands.json` | Sample positions, basin ownership and the association between basins and final grids. |
 | `environment-placement-report.json` | Reflection receiver misses, ownership conflicts, tolerated misses, and the separate area-weighted surface audit. |
 | `gi-coverage-hints.json`, when produced | Verified support at samples used to fit authored GI hints. |
-| Interior inference, emission and density reports, when produced | Lighting-label ambiguity, emitter candidates and adaptive-density decisions. Missing optional reports mean unavailable evidence, not zero defects. |
+| Interior inference and emission reports, when produced | Lighting-label ambiguity, emitter candidates. Missing optional reports mean unavailable evidence, not zero defects. |
+
+The baker stores large `spatial-watershed.json` and
+`environment-placement-report.json` reports as `.json.gz` siblings. Small reports
+and bake manifests stay as plain JSON. The preview and audit tools accept either
+form, and the preview decompresses watershed connection chunks on demand.
+Large interior inference and prepared collision reports use the same format.
+The baker reuses them in either form.
+
+`openrac-enhanced-baker --pack-runtime-bake BAKE_ROOT OUTPUT [--with-diagnostics]`
+publishes a separate gameplay cache from a completed full-game bake. By default
+it leaves the detailed diagnostics in the source bake. New game bakes contain the
+sparse fallback and standalone free-placement lookup, which also lights the
+reflection captures. Legacy bakes can still be packaged with their regional assets.
+The port automatically selects the packaged lookup.
+Verified mod variants retain their original cache keys and are included in the
+package. Update the full source bake and publish a new package after a change.
+The baker refuses in-place updates of a runtime package. The GI audit samples
+the standalone free lookup in either an authoring bake or runtime package.
 
 `seed-plan.json` remains useful for inputs and planning diagnostics. Its `regions` list is not
 the authoritative list of final watershed grids: it can be empty while the verified bake
@@ -311,7 +329,7 @@ to build without the codec. Cache readiness follows the current baker's storage 
 GI and reflection placement share the **Layered watershed** graph. Each reachable free-space
 basin owns its GI allocations and one reflection photograph. The production graph and fitted
 volumes are described in `spatial-watershed.json`. Its `connections` index points at
-`spatial-connections-…` chunks, which the preview loads when picking cells. Keep that directory
+`spatial-connections-â€¦` chunks, which the preview loads when picking cells. Keep that directory
 beside `bake-preview.html` for offline picking. Older bakes can still supply inline edges or
 generate an explicitly labelled prototype for comparison.
 
@@ -352,6 +370,23 @@ pieces** to add surfaces to the selected group, choose its viewport colour, and 
 or exterior seeds at the perspective camera position. Seed coordinates are editable. **Frame
 structure** centres the grouped pieces and seeds. Drafts can be imported or downloaded as
 `structure-hints.json`, and previews load that file from the level export when present.
+For visible surfaces missing from collision, generate a preview with
+`--debug-preview-from BAKE_DIR --level-dir LEVEL_DIR --render-geometry`. Choose **Geometry
+source â†’ Render mesh**, add a structure and click a surface. Each click selects the whole placed
+tie, shrub or static moby, or the terrain primitive, and expands the selection across shared
+triangle edges and material boundaries. Render picks mark the side facing the camera for
+free-probe coverage. Each structure can
+contain up to 4,096 collision or render picks. New picks store compact triangle fingerprints so
+re-exported geometry can be checked without storing all vertex coordinates. Render picks do not
+require interior or exterior seeds. The editor removes redundant render selections while preserving
+their combined connected-surface coverage. Put the downloaded
+`structure-hints.json` beside the level manifest
+or in the tracked level profile and rebake. The free-placement report lists these receivers
+under `authored_surfaces`. Collision picks continue to supply the structure grid planner.
+Use **Edit selection** to pick geometry. Hold the left mouse button and drag to paint selections.
+Hover shows the triangles that will be added in green;
+Alt-click removes the selected connected surface, with the affected triangles highlighted in red.
+Alt-drag still orbits the viewport. Individual selection seeds can also be removed in the list.
 Set **Interior probe spacing** and **Exterior probe spacing** independently in world units.
 Smaller spacing means denser probes. The JSON fields are `interior_spacing` and
 `exterior_spacing`. Both are optional. A legacy `spacing` value supplies the previous defaults
@@ -378,7 +413,7 @@ around the supported lattice and drop empty outer planes beyond it. Probes requi
 support from their assigned cells, and relocations must stay on the approved side. `structure-placement.json` records
 the cells, basins, boxes and same-side support sampled after transport.
 
-For a straight vertical shaft, open **GI probes** → **GI coverage hints**.
+For a straight vertical shaft, open **GI probes** â†’ **GI coverage hints**.
 
 1. Set two points inside the openings and choose horizontal and vertical spacing in world units.
    **Pick start** and **Pick end** use collision. In top view, enter Z first to pick XY in that
@@ -443,7 +478,7 @@ placements, so confirm animated or scripted surfaces in the rendered capture.
 | `pipeline/` | Scheduling, progress, JSON, cache ownership and atomic publication |
 | `sources/` | Profiles, scene conversion, emission, interiors and source fingerprints |
 | `planning/` | Gameplay evidence, coverage, region partitioning and floor matching |
-| `output/` | Compression handoff, density checks, GI/reflection files and reports |
+| `output/` | Verified GI/reflection files and reports |
 | `probe_device.cpp` | Headless compression-format selection using local Vulkan dispatch |
 | `../water/` | Native water decoding and numerical baking |
 | `../../lighting/` | Embree traversal, sampling, map integration, codecs and shared asset formats |
@@ -459,7 +494,7 @@ interior inference, single-grid verification and water baking; see `--help`.
 2. Check source/profile identities and admit levels within the memory budget.
 3. Infer enclosed spaces, interior emission boosts and ceiling lights.
 4. Load one transport scene and plan local GI coverage from gameplay evidence.
-5. Bake the coarse grid, then local grids; verify density reductions against the fine field.
+5. Bake and verify the sparse fallback, then place and capture free probes.
 6. Capture reflections using the verified GI field, then generate GGX roughness mips.
 7. Check source content again, verify all registered assets and publish the level atomically.
 
@@ -512,7 +547,108 @@ bake intensity. Bright-material audits do not automatically create emitters. Gen
 lights use enclosure and lighting-set evidence with configurable brightness limits. See the
 [interior lighting description](../../../../docs/port/RAC1_INTERIOR_INFERENCE.md).
 
+## Brick diffuse GI
+
+Terrain and moving receivers use the same flat perfect spatial hash. Bricks are 16, 8, 4 or
+2 world units wide. A brick with more than 16 overlapping candidates subdivides during
+baking, with crowded 4-unit bricks splitting into 2-unit subcells. Each occupied brick points
+to a shared candidate list. At most three exact hash queries find the leaf; radial weights,
+facing and depth visibility use the actual receiver.
+
+To build and inspect the lookup separately from the verified bake,
+
+From the repository root on Windows, with the Vulkan development build and Novalis already baked:
+
+```powershell
+$baker = 'port/build/release/openrac-enhanced-baker.exe'
+$base = 'build/rac1-ntsc-data/probes/ntsc'
+$level = 'assets/port/rac1/ntsc/level_01'
+$out = 'build/rac1-ntsc-data/brick-gi-prototype'
+New-Item -ItemType Directory -Force $out | Out-Null
+& $baker --bake-bricks "$base/level_01" "$out/imported-r095.orpb" 0.95
+& $baker --bake-free-bricks "$base/level_01" $level "$out/free-r125.orpb" 1.25
+```
+
+The imported run keeps the existing captures. The free run places new captures over floor
+witnesses at varying spacing, checks headroom, and adds elevated captures where space allows.
+It also samples rendered surfaces visible from playable floors. Where a receiver has no
+nearby capture on its visible side with a clear ray to it, the baker seeds a local capture.
+Long sightlines sample the skyline and other distant surfaces beyond the local apron. Their
+captures cover a wider area as viewing distance increases, with the same line-of-sight test.
+Going Commando level exports retain sampled positions from their streamed in-engine cutscenes
+in `bake-inputs/cutscene-cameras.json`. The free-placement bake traces from these positions to
+cover nearby sets and distant backgrounds, with separate cutscene coverage counts in its report.
+The automatic bake builds this lookup from available playable floors, cutscene cameras and
+authored render picks, including spherical levels. The camera file is part of the bake identity,
+so replacing it rebuilds the captures. Re-export older levels to include their camera positions.
+The free bake uses the base bake's transport settings and publishes the relocated world positions,
+radii, and captured atlas tiles together in one `.orpb`. The runtime also accepts earlier
+free-placement bakes with a sibling `.orpg`. A checksum covers
+the lookup, and a separate fingerprint binds it to the exact sparse and registered dense captures.
+The runtime needs the addressed atlas tiles resident in the Vulkan Enhanced build. Free placement
+uploads its own captures, the sparse grid and the storage-buffer lookup.
+The runtime interpolates that sparse grid in open space and blends to it at the edges of local
+probe influence. A fully supported local result retains its depth-based occlusion.
+Reflection capture and verification sample the free-probe field and sparse fallback. The game
+loads brick lookups from both authoring and packaged bakes. Older regional-only bakes are imported
+into a brick lookup for compatibility; the sparse level grid provides the fallback for a failed
+lookup.
+
+Set `OPENRAC_PROBE_BRICKS` to the absolute path of the sidecar to override automatic lookup and
+launch with the original `--probes` directory. Use `OPENRAC_PROBE_BRICKS=0` for sparse-only GI. Reflection captures
+continue to use the original bake. `OPENRAC_PROBE_BRICK_DEBUG` selects candidate count (1),
+contributors within radius (2), coverage (3), overflow above sixteen (4), or brick faces (5).
+Coverage is green for local probe influence, blue for sparse fallback, and magenta for neither.
+`OPENRAC_PROBE_SPHERES=1` shows capture centres, with marker size scaled by influence radius.
+
+The baker includes probes overlapping a 0.375-unit apron around each brick. Complete candidate
+lists may contain up to 48 probes. Crowded lists exceeding that limit are reduced to 32, prioritizing
+the strongest visible lighting support to sampled surface receivers and filling spare entries using
+radial weight at the centre and corners. Neighbouring leaves of clipped lists are marked at bake
+time. Only these leaves require tetrahedral interpolation across their boundaries, with at most
+four lists. The shader merges duplicate IDs and evaluates each unique probe once. Complete lists
+elsewhere use a single lookup and the usual distance, facing and visibility weights. Version 7
+lookups preserve their original boundary interpolation until rebaked.
+To convert older, pre-variable-brick packages offline without repeating light transport:
+
+```sh
+openrac-enhanced-baker --hash-bricks probe-bricks.orpb hashed.orpb
+```
+
+The converter reports the lookup and packed asset sizes before and after conversion.
+
+```powershell
+$env:OPENRAC_DIRECT = '1'
+$env:OPENRAC_ENHANCED = '1'
+$env:OPENRAC_GL_API = 'vulkan'
+$env:OPENRAC_PROBE_BRICKS = (Resolve-Path "$out/free-r125.orpb").Path
+& port/build/release/openrac-rac1-ntsc.exe --data build/rac1-ntsc-data --levels assets/port/rac1/ntsc --probes $base --window --no-card --skip-movies --level 1
+```
+
+```powershell
+ctest --test-dir port/build/release --output-on-failure -R '^(probe_bricks|probe_bricks_vulkan|probe_gpu_vulkan)$'
+```
+
+The CPU test compares the index with brute force at random and boundary points. The Vulkan
+test compares shader output with an exhaustive loop and checks that missing and occluded
+receivers remain distinct. Both baker commands write a JSON summary to stdout with candidate
+counts for occupied cells, the uncapped maximum and capped share, lookup and atlas bytes, bake time, and coverage at three heights
+above floor witnesses. The free report also counts surface samples without nearby line-of-sight
+support on floors, walls, ceilings, and authored water, before adding surface captures and after
+baking and relocating all captures. It reports distant surfaces separately. These offline ray tests
+approximate the shader's depth visibility.
+
 ## Reflection surface coverage
+
+For planar levels, the native batch traces a bounded set of views from playable floor samples and uses the
+same visible surface points for dense GI fitting and reflection placement. Prepared water
+strips supply additional interface hits without blocking rays to the bed. Automatic GI grids
+can grow by a probe layer. A reflection volume can grow by up to two units per face for a
+surface its basin's capture can see, provided the expansion does not claim another basin's
+sampled space. A bounded number of smaller influence boxes can reuse that same capture where
+growing the original box would cross a basin boundary. Capture positions and parallax boxes
+stay fixed. The placement report counts weak or missing reflection support and missing or
+sparse-only GI on these sampled points.
 
 After choosing reflection captures, the baker samples rendered triangles and water interfaces.
 Collision and render visibility from reachable floor columns identify the relevant side of each
@@ -520,7 +656,7 @@ surface; sealed cavities and unseen background surfaces do not become coverage t
 Adaptive triangle subdivision, alpha-cutout checks and conservative sample footprints reduce
 missed narrow faces. This is sampled coverage, rather than a proof over every rendered pixel.
 
-This pass is read-only. It never refits, subdivides, adds or moves influence boxes, photographs,
+This audit is read-only. It never refits, subdivides, adds or moves influence boxes, photographs,
 projection proxies or GI allocations. Gaps remain visible in the report instead of generating
 independent surface patches. Opaque surfaces select influences half a unit toward the visible
 geometric side; projection uses the actual surface position.
@@ -545,22 +681,16 @@ Reservations control admission, not a hard resident-memory limit.
 baking, verification and publication. Times begin at admission, exclude scheduler queue time, and
 can overlap when multiple levels run together. Failed levels also retain their elapsed time.
 
-The coarse grid verifies before local grids begin. Up to two joined output controllers per level
-own traced grids while compression and density checks share the compute pool with later tracing.
-The one-worker case serialises compute without nested pool waits. Reports retain submission order;
-all work drains before whole-field verification, reflection capture or publication.
-
-Each original grid and trial lattice is encoded once. Final output reuses the selected bytes;
-only reduced grids retain a fine reference for whole-field checks. Source identities are shared
-between stages, with full content checks before tracing and after baking. Metadata-only changes
-cannot hide a source edit.
+The sparse grid verifies before free captures begin. Source identities are shared between stages,
+with full content checks before tracing and after baking.
 
 ## Assets, verification and failure recovery
 
 GI colour uses BC6H on supporting desktop adapters or ASTC HDR 8x8 on supporting adapters such as
 Android devices. Unsupported hardware uses packed R11G11B10F. `--compression auto|bc6h|astc|none`
 selects the policy. Canonical depth maps use RG16 UNORM mean/spread: 256 bytes per probe,
-plus 16 bytes of FP32 ranges. Two hardware gathers retain stable FP32 variance interpolation;
+plus 16 bytes of FP32 ranges. Upload converts depth to local moments for hardware bilinear
+filtering and FP32 variance reconstruction;
 relocation/classification remains RGBA16F.
 
 A GI probe has a 6x6 interior plus one border texel on each side. BC6H shares endpoints across its
@@ -569,8 +699,8 @@ error relative to source luminance, with a floor for dark colours. Reflection fa
 padding, box-projection metadata and a separate uncompressed BRDF lookup. Stored payloads are
 ready for GPU upload; the port does not recompress them.
 
-Each level publishes `sparse.orpg`, `region-NNN.orpg`, `sparse.orpg.regions.json`, `environment.orpe`
-when enabled, `bake-result.json` and `openrac-bake.json`. Diagnostic JSON, per-grid text reports,
+Each level publishes `sparse.orpg`, `sparse.orpg.regions.json`, `probe-bricks-standalone.orpb`
+when free probes exist, `environment.orpe` when enabled, `bake-result.json` and `openrac-bake.json`. Diagnostic JSON, probe text reports,
 `batch.log` and the version-wide `probe-bake.log` remain available for inspection. Format and
 algorithm versions invalidate old caches; there is no result migration.
 
@@ -598,8 +728,7 @@ ctest --test-dir port/build/release -R 'probe_|bake_|baker_tool_pin|enhanced_bak
 
 The native launcher-flow tests use synthetic exports to cover source preparation, water, emission,
 cache invalidation, interruption, background scenes and publication. Codec tests compare worker
-counts, paired borders, runtime rounding and malformed input. Output-queue tests cover bounded
-ownership, ordered completion, shared one-worker execution and failure draining.
+counts, paired borders, runtime rounding and malformed input.
 Two characterisation tests pin today's results for a refactor: `enhanced_baker_pin`
 (`test_baker_pin.py`) hashes what the commands print and write, and `baker_tool_pin`
 (`enhanced/tests/tools/baker_pin.cpp`) hashes the liquid surfaces and the fingerprints.

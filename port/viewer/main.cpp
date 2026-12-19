@@ -554,10 +554,10 @@ void render_frame(
     // render() calls this once the world's depth is drawn, so the probes are chosen on the GPU;
     // without GPU selection there is no hook.
     input.after_world_depth =
-        session.scene.compute_probe_selection()
+        session.scene.needs_local_light_selection()
             ? std::function<void(renderer::WorldDepth)>([&scene = session.scene,
                                                          &input](renderer::WorldDepth world_depth) {
-                  scene.select_visible_probe_regions(world_depth, input.camera);
+                  scene.select_local_lights(world_depth, input.camera);
               })
             : std::function<void(renderer::WorldDepth)>{};
     session.renderer.render(input, {frame.id(), width, height});
@@ -642,7 +642,7 @@ int draw_frames(Session& session, const scene::LevelData& level, Flight& flight)
         input.frame = index;
         // Seconds since the viewer started, from the clock's nanoseconds.
         input.seconds = static_cast<double>(now - start) / 1e9;
-        session.scene.update_probe_regions(input.camera, seconds);
+        session.scene.update_lighting();
         render_frame(session, input, frame, width, height);
 
         // The last frame of a screenshot is written, and the program ends.

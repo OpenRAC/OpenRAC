@@ -587,7 +587,7 @@ int main() {
 
         // Pinned before the refactor of enhanced/fsr3: every GL call above, in order.
         if (trace) {
-            test::check_trace(*trace, "fsr3_motion", "2fd811a33098024d");
+            test::check_trace(*trace, "fsr3_motion", "d755a1a502b76140");
         }
 
         return test::result();

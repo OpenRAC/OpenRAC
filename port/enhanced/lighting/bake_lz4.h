@@ -23,7 +23,9 @@ bool bake_lz4_available();
 // Returns true when `bytes` start with an LZ4 frame.
 bool is_lz4_bake_asset(std::span<const std::uint8_t> bytes);
 // Returns an empty vector when a frame would not reduce the file size.
-std::vector<std::uint8_t> compress_bake_asset(std::span<const std::uint8_t> bytes);
+std::vector<std::uint8_t> compress_bake_asset(
+    std::span<const std::uint8_t> bytes, int compression_level = 0
+);
 // Decompresses `frame`. Throws when it is bad or larger than `max_bytes`.
 std::vector<std::uint8_t> decompress_bake_asset(
     std::span<const std::uint8_t> frame, std::size_t max_bytes

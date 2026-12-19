@@ -23,6 +23,7 @@ struct ComputeOutput {
 // Shortlist branches consume metadata but do not sample the image bindings of a combined kernel.
 enum class ComputeInputs : std::uint8_t {
     All,
+    WithReadOnlyStorage,
     UniformBlocks
 };
 

@@ -10,9 +10,13 @@
 
 namespace openrac::lighting {
 struct StructurePlan;
+struct FreeProbeField;
 
 // Record same-side usable GI support from the final baked structure grids.
 void report_structure_bake(
-    const std::filesystem::path& output, const StructurePlan& plan, std::ostream& log
+    const std::filesystem::path& output,
+    const StructurePlan& plan,
+    std::ostream& log,
+    const FreeProbeField& free_field
 );
 }  // namespace openrac::lighting

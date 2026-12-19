@@ -278,13 +278,20 @@ void directional_sky() {
     scene.primary_directional_colour = {0.2f, 0.4f, 0.6f};
     const auto mixed = sample_bake_environment(scene, centres[0], settings);
 
-    CHECK(std::abs(mixed[0] - 0.74f) < .00001f);
-    CHECK(std::abs(mixed[1] - 0.28f) < .00001f);
-    CHECK(std::abs(mixed[2] - 0.42f) < .00001f);
+    CHECK(std::abs(mixed[0] - 0.88f) < .00001f);
+    CHECK(std::abs(mixed[1] - 0.56f) < .00001f);
+    CHECK(std::abs(mixed[2] - 0.84f) < .00001f);
     // Primary tint changes the environment, never the analytic sun source.
     scene.suns.push_back({{0, 0, -1}, {9, 8, 7}});
     CHECK(sample_bake_environment(scene, centres[0], settings) == mixed);
     scene.suns.clear();
+    settings.sky_intensity = 0.5f;
+    const auto dimmed = sample_bake_environment(scene, centres[0], settings);
+    for (unsigned c = 0; c < 3; ++c) {
+        CHECK(std::abs(dimmed[c] - 0.25f * mixed[c]) < .00001f);
+    }
+    settings.sky_intensity = 0;
+    CHECK(sample_bake_environment(scene, centres[0], settings) == Float3{});
     settings.sky_intensity = 1;
     settings.sky_weight = 0.7f;
     const auto sky_dominant = sample_bake_environment(scene, centres[0], settings);

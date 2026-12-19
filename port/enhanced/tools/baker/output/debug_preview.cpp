@@ -23,10 +23,14 @@
 #include "enhanced/lighting/probes.h"
 #include "enhanced/tools/baker/output/environment_stage.h"
 #include "enhanced/tools/baker/output/gi_hint_report.h"
+#include "enhanced/tools/baker/output/report_storage.h"
 #include "enhanced/tools/baker/pipeline/bake_json.h"
 #include "enhanced/tools/baker/pipeline/stage_file.h"
+#include "enhanced/tools/baker/planning/structure_hints.h"
 #include "enhanced/tools/baker/sources/activation.h"
 #include "enhanced/tools/baker/sources/interior_inputs.h"
+#include "enhanced/tools/baker/sources/level_scene.h"
+#include "enhanced/tools/baker/sources/scene_geometry.h"
 
 namespace openrac::lighting {
 namespace {
@@ -500,6 +504,38 @@ void write_level_mesh(std::ostream& page, const std::filesystem::path& level) {
     for (unsigned i = 0; i < water_triangles.size(); ++i) {
         page << (i ? "," : "") << water_triangles[i];
     }
+    page << ']';
+}
+
+// Include the static transport geometry on request, with the same primitive ranges used by the baker.
+void write_render_mesh(std::ostream& page, const std::filesystem::path& level) {
+    const auto scene = load_bake_scene_level(level);
+    BakeSceneExport transport;
+    transport.bounds_min.fill(std::numeric_limits<float>::max());
+    transport.bounds_max.fill(std::numeric_limits<float>::lowest());
+    std::vector<RenderPrimitiveRange> primitives;
+    append_probe_geometry(scene, transport, nullptr, &primitives);
+    page << ",\"render_mesh\":\"";
+    for (const auto& triangle : transport.scene.triangles) {
+        for (const auto& p : triangle.vertices) {
+            write_base64_vertex(page, p);
+        }
+    }
+    page << "\",\"render_primitive_ends\":[";
+    for (std::size_t i = 0; i < primitives.size(); ++i) {
+        page << (i ? "," : "") << primitives[i].end;
+    }
+    page << "],\"render_object_ranges\":[";
+    for (std::size_t i = 0; i < primitives.size(); ++i) {
+        page << (i ? "," : "") << '[' << primitives[i].object_first << ','
+             << primitives[i].object_end << ']';
+    }
+    page << "],\"render_components\":[";
+    const auto components = render_surface_components(transport.scene);
+    for (std::size_t i = 0; i < components.size(); ++i) {
+        page << (i ? "," : "") << components[i];
+    }
+    page << ']';
 }
 
 // Writes the page's bake data object from the placement `report`, whether placement `failed`, and
@@ -509,7 +545,8 @@ void write_bake_data(
     const std::filesystem::path& level,
     const std::filesystem::path& bake,
     const json::Value& report,
-    bool failed
+    bool failed,
+    bool render_geometry
 ) {
     write_uncovered_receivers(page, report);
     write_reflection_placement(page, report);
@@ -527,7 +564,7 @@ void write_bake_data(
     page << ",\"evidence\":[";
 
     // The floor graph is shown when the inputs exist.
-    if (std::filesystem::exists(bake / "interior-inference.json")
+    if (report_exists(bake / "interior-inference.json")
         && std::filesystem::exists(bake / "seed-plan.json")) {
         write_floor_evidence(page, level, bake, islands);
     }
@@ -542,16 +579,22 @@ void write_bake_data(
                  : "null");
     write_profiles(page, level, bake);
     write_level_mesh(page, level);
+    if (render_geometry) {
+        write_render_mesh(page, level);
+    }
 }
 }  // namespace
 
 std::filesystem::path write_debug_preview(
-    const std::filesystem::path& level, const std::filesystem::path& bake, bool generate_prototypes
+    const std::filesystem::path& level,
+    const std::filesystem::path& bake,
+    bool generate_prototypes,
+    bool render_geometry
 ) {
     const auto report_path = bake / "environment-placement-report.json";
 
     const auto report =
-        std::filesystem::exists(report_path) ? bake_json::document(report_path) : json::Value{};
+        report_exists(report_path) ? read_report_object(report_path) : json::Value{};
     const bool failed = !report["uncovered"].items().empty()
                         || report["locality_conflicts"].number() > 0
                         || report["ownership_conflicts"].number() > 0;
@@ -575,8 +618,8 @@ std::filesystem::path write_debug_preview(
             "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n"
             "<title>OpenRAC bake preview</title>\n"
          << kDebugPreviewHtml.substr(0, kSplit);
-    write_bake_data(page, level, bake, report, failed);
-    page << "]}" << kDebugPreviewHtml.substr(kSplit + kMarker.size());
+    write_bake_data(page, level, bake, report, failed, render_geometry);
+    page << '}' << kDebugPreviewHtml.substr(kSplit + kMarker.size());
 
     const auto output = bake / "bake-preview.html";
 

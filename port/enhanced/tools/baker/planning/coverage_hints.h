@@ -28,7 +28,6 @@ struct GiHintSample {
 struct GiHintFit {
     json::Value request;                   // The hint as written.
     std::optional<ProbeGrid> grid;         // Fitted grid; unset when the fit failed.
-    std::filesystem::path asset;           // File the grid is baked to.
     std::vector<GiHintSample> samples;     // Points it must light.
     unsigned inferred_wall_samples = 0;    // Wall points found by inference instead of rays.
     std::string issue;                     // Why the fit failed; empty when it did not.

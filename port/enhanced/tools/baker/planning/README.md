@@ -25,7 +25,7 @@ It is one part of the baker program, not a library of its own.
   planning stages.
 - `structure_hints.h`: Structure hints: the grids planned over a level's structures, their hash, and
   their preview.
-- `surface_apron.h`: Extends dense probe lattices over playable surfaces near their edges.
+- `surface_apron.h`: Samples playable and visible surfaces for free probe placement.
 
 ## Depends on
 

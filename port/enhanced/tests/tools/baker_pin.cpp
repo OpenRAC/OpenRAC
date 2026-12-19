@@ -391,10 +391,10 @@ void test_default_settings_fingerprint() {
     const LegacyProbeSampling legacy{false, false, true};
 
     check_value(
-        "settings_default", probe_bake_settings_hash(grid, settings), 0xC75FBAC432A9B643ull
+        "settings_default", probe_bake_settings_hash(grid, settings), 0x1B6A833BE5304075ull
     );
     check_value(
-        "settings_legacy", probe_bake_settings_hash(grid, settings, &legacy), 0xCCDE875F07F1FF11ull
+        "settings_legacy", probe_bake_settings_hash(grid, settings, &legacy), 0xB983A2533F49B7AFull
     );
 }
 }  // namespace

@@ -602,8 +602,8 @@ void SceneLighting::set_area_lights(bool shown) {
     m_probes.show_area_lights = shown;
 }
 
-bool SceneLighting::compute_selection() const {
-    return m_probes.compute_selection() || (active() && gl::is_vulkan());
+bool SceneLighting::needs_local_light_selection() const {
+    return active() && gl::is_vulkan();
 }
 
 void SceneLighting::set_medial_axis_debug(bool shown) {
@@ -614,17 +614,14 @@ void SceneLighting::set_environment_probe_debug(bool shown) {
     m_probes.show_environment_probes = shown;
 }
 
-void SceneLighting::select_visible_regions(
+void SceneLighting::select_local_lights(
     unsigned depth, const renderer::Camera& camera, int width, int height
 ) {
-    m_probes.select_visible_regions(depth, camera, width, height);
     m_local_lights.dispatch(depth, camera, width, height);
 }
 
-void SceneLighting::update_regions(const renderer::Camera& camera, float seconds) {
-    const auto clip = renderer::multiply(camera.projection, camera.view);
-
-    m_probes.update_regions(camera.position, seconds, &clip);
+void SceneLighting::update_lighting() {
+    m_probes.update();
 }
 
 void SceneLighting::draw_spheres(
@@ -642,7 +639,7 @@ void SceneLighting::bind(
     const renderer::Camera* camera,
     bool depth_matched
 ) const {
-    m_probes.bind(shader, layer, all_static_receivers, camera, depth_matched);
+    m_probes.bind(shader, layer, all_static_receivers, camera);
     m_local_lights.bind(shader, camera, depth_matched);
     m_atmosphere.bind(shader);
 }

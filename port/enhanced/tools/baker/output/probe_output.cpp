@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <format>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
@@ -19,33 +20,30 @@
 
 namespace openrac::lighting {
 namespace {
-// Applies the same fine-reference cleanup before publishing a reduced or unchanged local grid.
-void write_reference(const ProbeFileOutput& file) {
-    // Cached references are retained when this output does not replace a local grid.
-    if (!file.reset_reference) {
-        return;
+namespace fs = std::filesystem;
+
+// Reject aliases and paths outside the selected bake before decoding owned asset bytes.
+fs::path checked_probe_path(const fs::path& root, const std::string& name) {
+    const fs::path relative(name);
+
+    // A plain .orpg file name only.
+    if (name.empty() || name.find_first_of("/\\:") != std::string::npos
+        || relative.extension() != ".orpg" || relative != relative.filename()) {
+        throw std::runtime_error("invalid registered GI asset name");
     }
 
-    const auto reference = file.path.parent_path() / "adaptive-reference" / file.path.filename();
+    const auto path = fs::canonical(root / relative);
 
-    std::filesystem::remove(reference);
-    std::filesystem::remove(reference.string() + ".txt");
-
-    // Only reduced grids retain a fine field for later density verification.
-    if (file.reference) {
-        std::filesystem::create_directories(reference.parent_path());
-        write_bake_file(reference, file.reference->bytes);
-        const auto& report = file.reference->report;
-
-        write_bake_file(
-            reference.string() + ".txt",
-            std::span(reinterpret_cast<const std::uint8_t*>(report.data()), report.size())
-        );
+    // The file must stay inside the bake folder.
+    if (path.parent_path() != root) {
+        throw std::runtime_error("registered GI asset escapes bake directory");
     }
+
+    return path;
 }
 
 // Retains runtime arithmetic and geometric diagnostics before any output is reported as verified.
-std::optional<ProbeVolume> verify_output(
+void verify_output(
     const ProbeFileOutput& file, const ProbeOutputContext& context, std::ostream& diagnostics
 ) {
     const RuntimeProbeRounding rounding;
@@ -61,19 +59,7 @@ std::optional<ProbeVolume> verify_output(
         throw std::runtime_error("probe batch settings differ under runtime rounding");
     }
 
-    // Local fields must remain compatible with their verified coarse field.
-    if (context.coarse) {
-        validate_probe_pair(*context.coarse, *checked);
-    }
-
-    report_terrain_coverage(context.level, *checked, context.coarse, diagnostics);
-
-    // The first decoded field is needed by all subsequent local-grid bakes.
-    if (!context.coarse) {
-        return std::move(*checked);
-    }
-
-    return std::nullopt;
+    report_terrain_coverage(context.level, *checked, nullptr, diagnostics);
 }
 
 // Writes the original metadata after verification, using completion time rather than submission time.
@@ -125,25 +111,72 @@ Result<ProbeVolume> verify_probe_file(
     }
 }
 
-Result<ProbeOutputCompletion> write_probe_output(
+Result<std::string> write_probe_output(
     const ProbeFileOutput& file, const ProbeOutputContext& context
 ) {
     // File and format errors return to the owning batch controller.
     try {
         const profiling::Zone timing("Write and verify probe output");
 
-        write_reference(file);
         write_bake_file(file.path, file.bytes);
         std::ostringstream diagnostics;
-        ProbeOutputCompletion completed;
-
-        completed.coarse = verify_output(file, context, diagnostics);
+        verify_output(file, context, diagnostics);
         write_report(file);
         diagnostics << "Verified " << file.path.filename().string() << '\n';
-        completed.diagnostics = diagnostics.str();
-        return completed;
+        return diagnostics.str();
     } catch (const std::exception& error) {
         return unexpected(Error{error.what()});
     }
+}
+
+json::Value verify_probe_registry(const fs::path& root, const json::Value& result) {
+    const auto registry = bake_json::document(root / "sparse.orpg.regions.json");
+    const auto& regions = result["regions"];
+    if (result["version"].number() != 1 || !result["verified"].boolean()
+        || result["sparse"].string() != "sparse.orpg" || !regions.is_array()
+        || regions.items().size() > 1024 || !bake_json::equivalent(regions, registry["regions"])) {
+        throw std::runtime_error("invalid or unverified probe registration: " + root.string());
+    }
+    return registry;
+}
+
+std::vector<fs::path> registered_probe_files(const fs::path& root, const json::Value& result) {
+    std::vector<fs::path> files;
+    std::set<fs::path> checked;
+    const auto add = [&](const std::string& name) {
+        const auto path = checked_probe_path(root, name);
+        if (!checked.insert(path).second) {
+            throw std::runtime_error("duplicate registered GI asset");
+        }
+        files.push_back(path);
+    };
+
+    add("sparse.orpg");
+    for (const auto& name : result["regions"].items()) {
+        if (!name.is_string() || !name.string().starts_with("region-")) {
+            throw std::runtime_error("invalid dense GI registration");
+        }
+        add(name.string());
+    }
+    return files;
+}
+
+std::vector<ProbeVolume> load_registered_probes(
+    std::span<const fs::path> files, const json::Value& result, bool gpu_only
+) {
+    std::vector<ProbeVolume> volumes;
+    volumes.reserve(files.size());
+    for (const auto& file : files) {
+        auto bytes = bake_json::source_bytes(file);
+        volumes.push_back(gpu_only ? decode_gpu_probes(std::move(bytes)) : decode_probes(bytes));
+        const auto& grid = volumes.back().grid;
+        if (grid.game_version != result["game_version"].string()
+            || grid.level != result["level"].number(-1)
+            || grid.scene_hash != volumes.front().grid.scene_hash
+            || std::to_string(grid.scene_hash) != result["scene_hash"].string()) {
+            throw std::runtime_error("registered GI grid identity disagrees with bake");
+        }
+    }
+    return volumes;
 }
 }  // namespace openrac::lighting

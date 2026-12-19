@@ -3,10 +3,11 @@
 """Bounded surface receiver selection for production GI audits."""
 from collections import defaultdict
 import hashlib
+import json
 import math
 from pathlib import Path
 
-from lighting_audit import document, scene_uses_sparse_baseline
+from lighting_audit import document, report_bytes, scene_uses_sparse_baseline
 from lighting_scene_receivers import select_scene_receivers, static_surfaces, triangle_geometry
 from moby_seeds import Ground
 
@@ -128,13 +129,14 @@ def make_receivers(level, bake, per_basin=32, scene_samples=1024):
         if manifest.get("collision") != "collision.glb":
             raise ValueError("watershed receiver selection requires the exported collision.glb")
         collision = level / "collision.glb"
+        watershed = report_bytes(bake, "spatial-watershed.json")
         receivers, selection = select_receivers(
             Ground.read_triangles(collision), document(bake, "placement-islands.json"),
-            document(bake, "spatial-watershed.json"), per_basin)
+            json.loads(watershed), per_basin)
         selection.update(
             collision_sha256=hashlib.sha256(collision.read_bytes()).hexdigest(),
             placement_sha256=hashlib.sha256((bake / "placement-islands.json").read_bytes()).hexdigest(),
-            watershed_sha256=hashlib.sha256((bake / "spatial-watershed.json").read_bytes()).hexdigest())
+            watershed_sha256=hashlib.sha256(watershed).hexdigest())
     selection.update(manifest_sha256=manifest_hash, scene_hash=result["scene_hash"])
     return dict(version=1, game_version=result["game_version"], level=result["level"],
                 normal_bias=.5, view_bias=.5, selection=selection, receivers=receivers)

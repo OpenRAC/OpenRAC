@@ -83,6 +83,9 @@ Float3 segment_emission(
     double direction_pdf,
     const ProbeLightDistribution* distribution = nullptr
 );
+// Fixed hemisphere pairs used by both placement and bake relocation.
+using PlacementDirections = std::array<std::array<Float3, 2>, 32>;
+PlacementDirections placement_directions();
 // Classify a probe with paired rays so winding cannot decide occupancy.
 Placement classify(
     const Scene& scene,

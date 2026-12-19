@@ -4,10 +4,8 @@
 // Writes the spatial placement's debug report and puts it in the HTML preview.
 
 #include <algorithm>
-#include <array>
 #include <bit>
 #include <format>
-#include <fstream>
 #include <iomanip>
 #include <limits>
 #include <locale>
@@ -22,6 +20,7 @@
 #include "enhanced/lighting/spatial_watershed.h"
 #include "enhanced/tools/baker/output/debug_preview.h"
 #include "enhanced/tools/baker/output/environment_stage.h"
+#include "enhanced/tools/baker/output/report_storage.h"
 #include "enhanced/tools/baker/pipeline/bake_json.h"
 #include "enhanced/tools/baker/pipeline/stage_file.h"
 #include "enhanced/tools/baker/sources/activation.h"
@@ -29,19 +28,9 @@
 
 namespace openrac::lighting {
 namespace {
-std::string_view spatial_file_kind(std::ifstream& input) {
-    std::array<char, 128> prefix;
-
-    input.read(prefix.data(), prefix.size());
-    const std::string_view text(prefix.data(), static_cast<std::size_t>(input.gcount()));
-
-    // A read error is an error.
-    if (input.bad()) {
-        throw std::runtime_error("cannot read watershed debug output");
-    }
-
-    input.clear();
-    input.seekg(0);
+// Identifies the compact, versioned JSON emitted by the spatial report writer.
+std::string_view spatial_file_kind(std::string_view text) {
+    text = text.substr(0, 128);
 
     // Only versioned JSON files have a kind.
     if (!text.starts_with("{\"version\":")) {
@@ -74,14 +63,14 @@ void write_inline_json(std::ostream& out, std::string_view text) {
 // Returns true when `spatial_file` exists and is a layered watershed report, which is kept.
 bool keeps_layered_report(const std::filesystem::path& spatial_file) {
     // A layered watershed report is kept as it is.
-    if (std::filesystem::exists(spatial_file)) {
-        std::ifstream input(spatial_file, std::ios::binary);
-        const auto kind = spatial_file_kind(input);
+    if (report_exists(spatial_file)) {
+        const auto text = read_report(spatial_file);
+        const auto kind = spatial_file_kind(text);
 
         // Only a layered watershed report is kept.
         if (kind == "layered_watershed"
             || (kind.empty()
-                && bake_json::document(spatial_file)["placement_source"].string()
+                && read_report_object(spatial_file)["placement_source"].string()
                        == "layered_watershed")) {
             return true;
         }
@@ -113,38 +102,26 @@ BakeScene solid_geometry(const std::vector<interiors::Triangle>& collision) {
 
 void embed_spatial_preview(std::ostream& out, const std::filesystem::path& spatial_file) {
     // Without a spatial report the preview has none.
-    if (!std::filesystem::exists(spatial_file)) {
+    if (!report_exists(spatial_file)) {
         out << "null";
         return;
     }
 
-    std::ifstream input(spatial_file, std::ios::binary);
+    const auto text = read_report(spatial_file);
 
     // A file without a kind is read as a whole document.
-    if (spatial_file_kind(input).empty()) {
-        write_inline_json(out, bake_json::json_text(bake_json::document(spatial_file)));
+    if (spatial_file_kind(text).empty()) {
+        write_inline_json(out, bake_json::json_text(read_report_object(spatial_file)));
         return;
     }
 
-    // The exporter already writes compact JSON. Copy it without materializing the graph
-    // again, including older exports that exceed the general bake-input size limit.
-    std::array<char, static_cast<std::size_t>(64 * 1024)> buffer;
-
-    // Copy the file into the page in 64 KiB pieces.
-    while (input.read(buffer.data(), buffer.size()) || input.gcount()) {
-        write_inline_json(out, {buffer.data(), static_cast<std::size_t>(input.gcount())});
-    }
-
-    // A read that stopped early is an error.
-    if (!input.eof() || input.bad()) {
-        throw std::runtime_error("cannot read watershed debug output: " + spatial_file.string());
-    }
+    write_inline_json(out, text);
 }
 
 void write_debug_spatial(const std::filesystem::path& level, const std::filesystem::path& bake) {
     // The debug report needs the islands and the floor inference.
     if (!std::filesystem::exists(bake / "placement-islands.json")
-        || !std::filesystem::exists(bake / "interior-inference.json")) {
+        || !report_exists(bake / "interior-inference.json")) {
         return;
     }
 
@@ -175,10 +152,8 @@ void write_debug_spatial(const std::filesystem::path& level, const std::filesyst
         geometry, field, outdoor_height, settings.ray_bias
     );
     placement.air_height = settings.traversal.player_height * options.air_height_scale;
-    placement.gi.settings.kind = bake_detail::SpatialVolumeKind::Gi;
     {
         const bake_detail::SpatialVolumeFitData fit_data(field);
-        placement.gi = bake_detail::fit_spatial_volumes(fit_data, placement.gi.settings);
         placement.reflection = bake_detail::fit_spatial_volumes(fit_data, {});
         bake_detail::extend_spatial_reflection_coverage(
             fit_data, placement.reflection, reflection_tops
@@ -230,6 +205,8 @@ std::uint64_t connections_key(const bake_detail::SpatialWatershed& field) {
     const auto mix = [&](std::uint32_t word) {
         key = (key ^ word) * 0x100000001B3ull;
     };
+    // Keep uncompressed chunks addressable by previews generated before gzip support.
+    mix(1);
     mix(unsigned(field.cells.size()));
     const auto link_count = field.link_count();
 
@@ -325,16 +302,20 @@ std::string write_spatial_connections(
     // Write the connections in chunks of cells.
     for (unsigned first = 0; first < field.cells.size(); first += kConnectionChunkCells) {
         const auto end = std::min(unsigned(field.cells.size()), first + kConnectionChunkCells);
-        const auto bytes = connection_chunk(field, first, end);
         const auto chunk = first / kConnectionChunkCells;
+        const auto path = bake / name / std::format("{}.js", chunk);
 
-        const auto result =
-            write_stage_stream(bake / name / std::format("{}.js", chunk), [&](std::ostream& out) {
-                out << "globalThis.openracWatershedConnections(\"" << name << "\"," << chunk
-                    << ",\"";
-                write_base64(out, bytes);
-                out << "\");\n";
-            });
+        // The preliminary and final reports can share the same completed chunk.
+        if (std::filesystem::exists(path)) {
+            continue;
+        }
+
+        const auto bytes = gzip_report(connection_chunk(field, first, end));
+        const auto result = write_stage_stream(path, [&](std::ostream& out) {
+            out << "globalThis.openracWatershedConnections(\"" << name << "\"," << chunk << ",\"";
+            write_base64(out, bytes);
+            out << "\",true);\n";
+        });
 
         // A failed write is an error.
         if (!result) {
@@ -631,14 +612,8 @@ void write_spatial_json(
     write_cells_and_basins(out, field);
     write_portals(out, field);
     write_visibility(out, field);
-    out << "],\"gi_rejected\":" << (placement.gi_rejected ? "true" : "false")
-        << ",\"volume_fits\":{";
-
-    // Write the reflection fit, then the GI fit.
-    for (unsigned kind = 0; kind < 2; ++kind) {
-        out << (kind ? ",\"gi\":{" : "\"reflection\":{");
-        write_volume_fit(out, kind ? placement.gi : placement.reflection, production);
-    }
+    out << "],\"volume_fits\":{\"reflection\":{";
+    write_volume_fit(out, placement.reflection, production);
 
     out << "}}\n";
 }
@@ -651,13 +626,8 @@ void write_spatial_placement(
 ) {
     const auto connections = write_spatial_connections(bake, placement.field);
 
-    const auto result = write_stage_stream(bake / "spatial-watershed.json", [&](std::ostream& out) {
+    write_report(bake / "spatial-watershed.json", [&](std::ostream& out) {
         write_spatial_json(out, placement, production, connections);
     });
-
-    // A failed write is an error.
-    if (!result) {
-        throw std::runtime_error(result.error().message);
-    }
 }
 }  // namespace openrac::lighting

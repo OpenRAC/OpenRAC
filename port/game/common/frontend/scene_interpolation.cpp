@@ -4,6 +4,7 @@
 // Interpolates owned camera, instance, joint and shadow values for one displayed frame.
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <optional>
 #include <vector>
 
@@ -187,6 +188,30 @@ void hide_hero_instances(const SceneFrame& frame, std::vector<scene::Instance>& 
     }
 }
 
+// The transition's hero-light blend is drawn on the review copy of the hero and his attachments.
+void light_review_hero(assets::EnvTransitionView transition, std::span<scene::Instance> live) {
+    const auto [volume, blend] = transition;
+    if (!volume || !volume->lerps_hero_light()) {
+        return;
+    }
+    for (auto& instance : live) {
+        if (!instance.hero || instance.moby_light[3] != 1.f) {
+            continue;
+        }
+        // The upper part of channel zero selects the local point light and stays intact.
+        const float point_light = std::floor(instance.moby_light[0] / 256.f) * 256.f;
+        instance.moby_light[0] = point_light + float(std::clamp(volume->hero_light[0], 0, 15));
+        instance.moby_light[1] = float(std::clamp(volume->hero_light[1], 0, 15));
+        instance.moby_light[2] = std::floor(blend * 255.f) / 256.f;
+        for (unsigned channel = 0; channel < 3; ++channel) {
+            const unsigned shift = channel * 8;
+            const float first = float((volume->hero_colour[0] >> shift) & 255);
+            const float last = float((volume->hero_colour[1] >> shift) & 255);
+            instance.moby_ambient[channel] = std::lerp(first, last, blend) / 128.f;
+        }
+    }
+}
+
 // Returns where the moved scenery instance `i` of pass `k` is drawn, `alpha` of the way from its
 // matrix in `prev` (the last tick's, 3 by 4) to `now`: `now` at a tick, or with no last matrix.
 renderer::Mat4 moved_scenery_matrix(
@@ -310,6 +335,7 @@ void upload_instances(SceneFrame& frame) {
 
     auto live = blend_instances(frame.scene, frame.output.alpha);
 
+    light_review_hero(frame.review_environment, live);
     hide_hero_instances(frame, live);
     hide_photo_mobys(frame, live);
     std::vector<scene::LevelScene::JointColumns> blended;

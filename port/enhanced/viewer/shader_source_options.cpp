@@ -20,9 +20,6 @@ Options runtime_options() {
     );
     out.filter_reference =
         stats::probe("OPENRAC_SHADOW_FILTER_REFERENCE", "Reference: nine bilinear shadow taps");
-    out.zero_weight_reference = stats::probe(
-        "OPENRAC_PROBE_ZERO_WEIGHT_REFERENCE", "Reference: fetch zero-weight probe corners"
-    );
 
     return out;
 }

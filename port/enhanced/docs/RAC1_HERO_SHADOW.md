@@ -34,8 +34,8 @@ bits, keeping the cache at 12 bytes per half-resolution cell. Reconstruction
 uses the same surface-aware weights as GI and cascades. Other draws sample
 in the fragment shader; the caster map is always rasterised.
 
-- Both grounded and airborne visibility combine with cascades using `min`; both directional
-  lights retain 10% in shadow. This remains a normal shadow beyond cascade coverage.
+- Grounded and airborne visibility combine with cascades using `min`. The hero shadow
+  remains visible beyond cascade coverage.
 - The airborne footprint additionally darkens existing cascade shade by up to 45%, including
   GI, so it remains readable for platforming. Ratchet, his attachments and near-vertical
   receivers are excluded from the airborne footprint. Emission, alpha and fog are unchanged.

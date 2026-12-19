@@ -234,16 +234,16 @@ public:
     // Shows the environment probes when the provider supports them.
     virtual void set_environment_probe_debug(bool /*shown*/) {}
 
-    // Returns whether the probe regions are chosen on the GPU from the frame's depth.
-    [[nodiscard]] virtual bool compute_selection() const = 0;
+    // Returns whether the local lights are selected from the frame's depth on the GPU.
+    [[nodiscard]] virtual bool needs_local_light_selection() const = 0;
 
-    // Chooses the probe regions the frame's `depth` sees, on the GPU.
-    virtual void select_visible_regions(
+    // Builds the local-light lists for the frame's depth.
+    virtual void select_local_lights(
         unsigned depth, const renderer::Camera& camera, int width, int height
     ) = 0;
 
-    // Streams the probe regions around `camera`; `seconds` since the last call, or -1 at a jump.
-    virtual void update_regions(const renderer::Camera& camera, float seconds) = 0;
+    // Publishes completed background lighting loads.
+    virtual void update_lighting() = 0;
 
     // ---- Drawing ----
 

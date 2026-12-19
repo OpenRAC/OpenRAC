@@ -54,7 +54,10 @@
       <h2 id="display-title">Display</h2>
       <div class="panel-group">
         <h3>Scene overlays</h3>
-        <label class="select-field">Collision geometry
+        <label class="select-field" data-geometry-source-field hidden>Geometry source
+          <select data-geometry-source><option value="collision">Collision mesh</option><option value="render">Render mesh</option></select>
+        </label>
+        <label class="select-field">Geometry
           <select data-geometry><option value="features">Solid + feature edges</option><option value="solid">Solid</option><option value="wire">Wireframe</option><option value="off">Hidden</option></select>
         </label>
         <div class="checks">
@@ -98,7 +101,6 @@
             <summary>Volume fits</summary>
             <div class="checks">
               <label><input type="checkbox" data-fit-reflection> Fitted reflection (preview)</label>
-              <label><input type="checkbox" data-fit-gi> Fitted GI (preview)</label>
             </div>
           </details>
         </div>
@@ -163,31 +165,40 @@
           <button type="button" data-structure-export>Download JSON</button>
           <input type="file" accept=".json,application/json" data-structure-file hidden>
         </div>
-        <p data-structure-status role="status"></p>
         <label class="select-field" data-structure-list hidden>Structure <select data-structure-select></select></label>
         <div data-structure-fields hidden>
-          <label class="select-field">Name <input type="text" data-structure-name></label>
-          <div class="hint-spacing">
-            <label>Colour <input type="color" data-structure-colour></label>
-            <label>Interior probe spacing <input type="number" min="0.1" max="128" step="any" data-structure-interior-spacing></label>
-            <label>Exterior probe spacing <input type="number" min="0.1" max="128" step="any" data-structure-exterior-spacing></label>
-            <label>Exterior band <input type="number" min="0.1" max="256" step="any" data-structure-band></label>
+          <div class="structure-heading">
+            <label class="select-field">Name <input type="text" data-structure-name></label>
+            <label class="select-field">Colour <input type="color" data-structure-colour></label>
           </div>
-          <div class="button-row">
-            <button type="button" data-structure-pick>Pick pieces</button>
-            <button type="button" data-structure-frame>Frame structure</button>
+          <div class="structure-actions">
+            <button type="button" data-structure-pick aria-pressed="false">Edit selection</button>
+            <button type="button" data-structure-frame>Frame</button>
           </div>
-          <div data-structure-members role="region" aria-label="Structure pieces" tabindex="0" hidden></div>
-          <p data-structure-placement></p>
-          <label><input type="checkbox" data-structure-show-probes> Show fitted boxes and planned probes</label>
-          <p>Fly to a point in free space to add a seed. Interior seeds are circles and exterior seeds are diamonds.</p>
-          <div class="button-row">
-            <button type="button" data-structure-seed="interior">Add interior seed at camera</button>
-            <button type="button" data-structure-seed="exterior">Add exterior seed at camera</button>
-          </div>
-          <div data-structure-seeds></div>
-          <button type="button" data-structure-remove>Remove structure</button>
+          <p class="structure-pick-help" data-structure-pick-help hidden>Click or drag to paint · Alt-click to remove · Alt-drag to orbit</p>
+          <p class="structure-count" data-structure-placement></p>
+          <details class="structure-disclosure" data-structure-member-list hidden>
+            <summary data-structure-members-summary>Selection seeds</summary>
+            <div data-structure-members role="region" aria-label="Structure selections" tabindex="0"></div>
+          </details>
+          <details class="structure-disclosure">
+            <summary>Probe placement</summary>
+            <div class="hint-spacing">
+              <label>Interior spacing <input type="number" min="0.1" max="128" step="any" data-structure-interior-spacing></label>
+              <label>Exterior spacing <input type="number" min="0.1" max="128" step="any" data-structure-exterior-spacing></label>
+              <label>Exterior band <input type="number" min="0.1" max="256" step="any" data-structure-band></label>
+            </div>
+            <label><input type="checkbox" data-structure-show-probes> Show planned probes and boxes</label>
+            <div class="button-row">
+              <button type="button" data-structure-seed="interior">Add interior seed</button>
+              <button type="button" data-structure-seed="exterior">Add exterior seed</button>
+            </div>
+            <p>Seeds are placed at the perspective camera.</p>
+            <div data-structure-seeds></div>
+          </details>
+          <button class="structure-delete" type="button" data-structure-remove>Delete structure</button>
         </div>
+        <p data-structure-status role="status"></p>
       </details>
       <details class="panel-group hint-editor" data-gi-hint-editor hidden>
         <summary>GI coverage hints</summary>
@@ -321,6 +332,7 @@ __PREVIEW_STYLE__
   const regionDetail = root.querySelector("[data-region-detail]");
   const copyStatus = root.querySelector("[data-copy-status]");
   const geometry = root.querySelector("[data-geometry]");
+  const geometrySource = root.querySelector("[data-geometry-source]");
   const alphaGroups = {
     "Geometry and evidence": [
       ["geometryWire","Collision edges / wireframe",100],
@@ -415,7 +427,7 @@ __PREVIEW_STYLE__
   const isReflection = () => mode === "reflection";
   const isSpatial = () => mode === "spatial";
   const spatialDisplay = root.querySelector("[data-spatial-display]");
-  const {points, captures, owners, boxes, influence_captures = [], influence_owners = [], projection_bounds = [], projection_bounds_are_regions = false, global_capture = null, authored_reflection_count = 0, mesh, spaces = [], watershed: reflectionWatershed = [], water = [], water_triangles = [], gi = [], islands = [], island_samples = [], evidence = [], playable_areas = [], medial = {segments:[],markers:[]}, spatial = null, surface_coverage = null, placement_failures = null, bake_profile = {}, bake_profile_target = null, gi_hint_report = {}, structure_hints = {}, structure_placement = {}} = JSON.parse(root.querySelector("[data-bake]").textContent);
+  const {points, captures, owners, boxes, influence_captures = [], influence_owners = [], projection_bounds = [], projection_bounds_are_regions = false, global_capture = null, authored_reflection_count = 0, mesh, render_mesh = "", render_primitive_ends = [], render_object_ranges = [], render_components = [], spaces = [], watershed: reflectionWatershed = [], water = [], water_triangles = [], gi = [], islands = [], island_samples = [], evidence = [], playable_areas = [], medial = {segments:[],markers:[]}, spatial = null, surface_coverage = null, placement_failures = null, bake_profile = {}, bake_profile_target = null, gi_hint_report = {}, structure_hints = {}, structure_placement = {}} = JSON.parse(root.querySelector("[data-bake]").textContent);
   const surfaceToggle = root.querySelector('[data-surface-coverage]');
   const surfaceCovered = root.querySelector('[data-surface-covered]');
   const surfaceDetail = root.querySelector('[data-surface-detail]');
@@ -426,22 +438,31 @@ __PREVIEW_STYLE__
 
   const spatialData=spatial??{spans:[],cells:[],basins:[],portals:[],edges:[]};
   const connectionIndex=spatialData.connections;
-  const connectionChunks=new Map(),connectionLoads=new Set(),connectionErrors=new Set();
+  const connectionChunks=new Map(),connectionLoads=new Map(),connectionErrors=new Set();
   const connectionChunk=cell=>Math.floor(cell/connectionIndex.cells_per_chunk);
   function connectionChunkSize(chunk) {
     return Math.min(connectionIndex.cells_per_chunk,spatialData.cells.length-chunk*connectionIndex.cells_per_chunk);
   }
   if(connectionIndex) {
-    globalThis.openracWatershedConnections=(directory,chunk,encoded)=>{
-      if(directory!==connectionIndex.directory||!connectionLoads.has(chunk))return;
-      let decoded;
-      try { decoded=atob(encoded); } catch { return; }
+    async function decodeConnections(chunk,encoded,compressed) {
+      const decoded=atob(encoded);
       const bytes=new Uint8Array(decoded.length);
       for(let i=0;i<decoded.length;++i)bytes[i]=decoded.charCodeAt(i);
-      const view=new DataView(bytes.buffer),count=connectionChunkSize(chunk),header=4*(count+1);
-      if(header>bytes.length||header+4*view.getUint32(header-4,true)>bytes.length)return;
+      let payload=bytes.buffer;
+      if(compressed) {
+        const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+        payload=await new Response(stream).arrayBuffer();
+      }
+      const view=new DataView(payload),header=4*(connectionChunkSize(chunk)+1);
+      if(header>view.byteLength||header+4*view.getUint32(header-4,true)>view.byteLength)return;
       connectionChunks.set(chunk,view);
       if(connectionChunks.size>8)connectionChunks.delete(connectionChunks.keys().next().value);
+    }
+    globalThis.openracWatershedConnections=(directory,chunk,encoded,compressed=false)=>{
+      if(directory!==connectionIndex.directory||!connectionLoads.has(chunk))return;
+      connectionLoads.set(chunk,decodeConnections(chunk,encoded,compressed).catch(()=>{
+        connectionErrors.add(chunk);
+      }));
     };
   }
   function spatialConnections(cell) {
@@ -460,9 +481,10 @@ __PREVIEW_STYLE__
     }
     if(connectionErrors.has(chunk))return {error:true};
     if(!connectionLoads.has(chunk)) {
-      connectionLoads.add(chunk);
+      connectionLoads.set(chunk,null);
       const script=document.createElement('script');
-      const complete=()=>{
+      const complete=async()=>{
+        await connectionLoads.get(chunk);
         script.remove();
         connectionLoads.delete(chunk);
         if(!connectionChunks.has(chunk))connectionErrors.add(chunk);
@@ -479,12 +501,11 @@ __PREVIEW_STYLE__
     label.title='Shared production regions used by GI and reflection placement';
     label.lastChild.textContent=' Show watershed overlay';
     root.querySelector('[data-fit-reflection]').parentElement.lastChild.textContent=' Fitted reflection volumes';
-    root.querySelector('[data-fit-gi]').parentElement.lastChild.textContent=' Fitted GI grids';
   }
 
   const volumeFits=spatialData.volume_fits??{};
-  const fitHeading=spatialData.gi_rejected?'Rejected GI fit':spatialData.experimental===false?'Production volume fit':'Unbaked fit preview';
-  const fitToggles={reflection:root.querySelector('[data-fit-reflection]'),gi:root.querySelector('[data-fit-gi]')};
+  const fitHeading=spatialData.experimental===false?'Production volume fit':'Unbaked fit preview';
+  const fitToggles={reflection:root.querySelector('[data-fit-reflection]')};
   const fitDetail=root.querySelector('[data-fit-detail]'),fitJsonPanel=root.querySelector('[data-fit-json]'),fitCopyStatus=root.querySelector('[data-fit-copy-status]');
   let pickedFit=null,fitJson='',fitHitLines=[];
   for(const [kind,toggle] of Object.entries(fitToggles)){toggle.disabled=!volumeFits[kind]?.volumes?.length;toggle.addEventListener('change',()=>{updateFit();requestDraw();});}
@@ -497,7 +518,7 @@ __PREVIEW_STYLE__
     if(box){const degrees=pair=>(Math.atan2(pair[1],pair[0])*180/Math.PI).toFixed(1);
       fitDetail.textContent+=` · Selected ${pickedFit.kind} ${pickedFit.index}, basin ${box.basin} · yaw ${degrees(box.axis)}°, pitch ${degrees(box.pitch)}°, roll ${degrees(box.roll)}°`;
       if(box.estimated_occupied_volume!==undefined)fitDetail.textContent+=` · estimated fill ${(100*box.estimated_occupied_volume/box.volume).toFixed(0)}%`;
-      fitJson=JSON.stringify({source:'spatial-watershed.json',experimental:spatialData.experimental!==false,type:'fitted_volume',kind:pickedFit.kind,volume_index:pickedFit.index,...box,spacing:pickedFit.kind==='gi'?volumeFits.gi.spacing:undefined},null,2);fitJsonPanel.querySelector('pre').textContent=fitJson;
+      fitJson=JSON.stringify({source:'spatial-watershed.json',experimental:spatialData.experimental!==false,type:'fitted_volume',kind:pickedFit.kind,volume_index:pickedFit.index,...box},null,2);fitJsonPanel.querySelector('pre').textContent=fitJson;
     }
   }
   function selectFit(kind,index){pickedFit=index<0?null:{kind,index};updateFit();requestDraw();}
@@ -640,6 +661,16 @@ __PREVIEW_STYLE__
     watershedDetail.textContent = "Watershed samples are unavailable in this bake report.";
   }
   const vertices = new Float32Array(Uint8Array.from(atob(mesh), c => c.charCodeAt(0)).buffer);
+  let renderVertices, renderBuffer;
+  const showingRender = () => geometrySource.value === "render" && render_mesh.length > 0;
+  const renderGeometry = () => {
+    if (!renderVertices) {
+      const bytes = Uint8Array.fromBase64 ? Uint8Array.fromBase64(render_mesh)
+        : Uint8Array.from(atob(render_mesh), c => c.charCodeAt(0));
+      renderVertices = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
+    }
+    return {vertices: renderVertices, ends: render_primitive_ends, components: render_components, objects: render_object_ranges};
+  };
   let hintEditor, hintPickRay, structureEditor, reflectionEditor;
   const pickTarget = root.querySelector("[data-pick-target]");
   pickTarget.querySelector('[value="fit"]').disabled=!Object.values(volumeFits).some(plan=>plan.volumes?.length);
@@ -945,7 +976,10 @@ __PREVIEW_STYLE__
       end() {gl.disableVertexAttribArray(point);gl.disableVertexAttribArray(height);}
     };
   }
-  if (gl && vertices.length) {
+  if (gl && (vertices.length || render_mesh.length)) {
+    root.querySelector("[data-geometry-source-field]").hidden = !render_mesh.length;
+    geometrySource.querySelector('option[value="collision"]').disabled = !vertices.length;
+    if (!vertices.length) geometrySource.value = "render";
     const derivatives=gl.getExtension("OES_standard_derivatives");
     program = gl.createProgram();
     const shader = (type, source) => {
@@ -1349,7 +1383,8 @@ __PREVIEW_STYLE__
     const origin = top ? pivot : offset(pivot, depth, -distance);
     const scale = top ? focal()/distance : focal();
     const near = radius * 0.00005, far = Math.max(radius * 8, distance * 2);
-    const depthKey=JSON.stringify([w,h,origin,right,up,near,far,scale,top]);
+    const render = showingRender();
+    const depthKey=JSON.stringify([w,h,origin,right,up,near,far,scale,top,render]);
     let hasCollisionDepth=false;
     if (program) {
       if (meshCanvas.width !== canvas.width || meshCanvas.height !== canvas.height) {
@@ -1370,19 +1405,26 @@ __PREVIEW_STYLE__
       }
       const showGeometry = geometry.value !== "off";
       if (showGeometry || structures?.length) {
-        const lines = geometry.value === "wire";
-        const features = geometry.value === "features";
+        const lines = !render && geometry.value === "wire";
+        const features = !render && geometry.value === "features";
+        if (render && !renderBuffer) {
+          renderBuffer = gl.createBuffer();
+          gl.bindBuffer(gl.ARRAY_BUFFER, renderBuffer);
+          gl.bufferData(gl.ARRAY_BUFFER, renderGeometry().vertices, gl.STATIC_DRAW);
+        }
+        const solidGeometry = render ? renderBuffer : solid;
+        const geometryVertices = render ? renderGeometry().vertices : vertices;
         if(features) buildFeatureEdges();
         const dark = colorScheme.matches;
         gl.useProgram(program);
         gl.uniform1i(gl.getUniformLocation(program,"depthOnly"),0);
         gl.enable(gl.DEPTH_TEST);
-        gl.bindBuffer(gl.ARRAY_BUFFER, lines ? wire : solid);
+        gl.bindBuffer(gl.ARRAY_BUFFER, lines ? wire : solidGeometry);
         const position = gl.getAttribLocation(program, "position");
         gl.enableVertexAttribArray(position);
         gl.vertexAttribPointer(position,3,gl.FLOAT,false,0,0);
         const shade = gl.getAttribLocation(program, "shade");
-        if (lines) {
+        if (lines || render) {
           gl.disableVertexAttribArray(shade);
           gl.vertexAttrib1f(shade, 1);
         } else {
@@ -1391,8 +1433,12 @@ __PREVIEW_STYLE__
           gl.vertexAttribPointer(shade,1,gl.FLOAT,false,0,0);
         }
         const wet=gl.getAttribLocation(program,"wet");
-        gl.bindBuffer(gl.ARRAY_BUFFER,lines?wireWater:solidWater);
-        gl.enableVertexAttribArray(wet);gl.vertexAttribPointer(wet,1,gl.FLOAT,false,0,0);
+        if (render) {
+          gl.disableVertexAttribArray(wet);gl.vertexAttrib1f(wet,0);
+        } else {
+          gl.bindBuffer(gl.ARRAY_BUFFER,lines?wireWater:solidWater);
+          gl.enableVertexAttribArray(wet);gl.vertexAttribPointer(wet,1,gl.FLOAT,false,0,0);
+        }
         const uniform = name => gl.getUniformLocation(program,name);
         gl.uniform3fv(uniform("waterTint"),dark?[.20,.52,1]:[.12,.40,.90]);
         gl.uniform1i(uniform("directionalLighting"),!lines);
@@ -1416,7 +1462,7 @@ __PREVIEW_STYLE__
           gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,1);
         }
         if (showGeometry) {
-          gl.drawArrays(lines ? gl.LINES : gl.TRIANGLES, 0, vertices.length / (lines ? 1.5 : 3));
+          gl.drawArrays(lines ? gl.LINES : gl.TRIANGLES, 0, geometryVertices.length / (lines ? 1.5 : 3));
         }
         gl.disable(gl.POLYGON_OFFSET_FILL);
         if (structures?.length) {
@@ -1455,7 +1501,7 @@ __PREVIEW_STYLE__
           gl.depthMask(false);gl.depthFunc(gl.LEQUAL);gl.drawArrays(gl.LINES,0,featureVertices);
           gl.depthMask(true);gl.depthFunc(gl.LESS);
         }
-        if (showGeometry && meshSelectionBuffer && pickTarget.value === "mesh") {
+        if (showGeometry && !render && meshSelectionBuffer && pickTarget.value === "mesh") {
           gl.disableVertexAttribArray(wet);gl.vertexAttrib1f(wet,0);
           gl.uniform1i(uniform("directionalLighting"),0);
           gl.bindBuffer(gl.ARRAY_BUFFER,meshSelectionBuffer);
@@ -1496,12 +1542,12 @@ __PREVIEW_STYLE__
             gl.disable(gl.BLEND);
             gl.viewport(0,0,dw,dh);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
             gl.disable(gl.DITHER);
-            gl.bindBuffer(gl.ARRAY_BUFFER,solid);gl.vertexAttribPointer(position,3,gl.FLOAT,false,0,0);
+            gl.bindBuffer(gl.ARRAY_BUFFER,solidGeometry);gl.vertexAttribPointer(position,3,gl.FLOAT,false,0,0);
             gl.disableVertexAttribArray(shade);gl.vertexAttrib1f(shade,1);
             gl.disableVertexAttribArray(wet);gl.vertexAttrib1f(wet,0);
             gl.uniform1i(uniform("depthOnly"),1);
             gl.uniform2f(uniform("depthRange"),top?1/(2*far):1/far,top?.5:0);
-            gl.drawArrays(gl.TRIANGLES,0,vertices.length/3);
+            gl.drawArrays(gl.TRIANGLES,0,geometryVertices.length/3);
             gl.readPixels(0,0,dw,dh,gl.RGBA,gl.UNSIGNED_BYTE,depthPixels);
             gl.enable(gl.DITHER);hasCollisionDepth=true;collisionDepthKey=depthKey;
           }
@@ -1604,7 +1650,7 @@ __PREVIEW_STYLE__
     };
     hintPickRay = (x, y) => ({...rayForScreen(x, y), near: top ? 0 : near, far: top ? 2 * far : far});
     pickCollision = (x, y) => {
-      if (geometry.value === "off") return null;
+      if (geometry.value === "off" || showingRender()) return null;
       const ray = hintPickRay(x, y);
       return tracePreviewCollision(vertices, ray.start, ray.ray, ray.near, ray.far);
     };
@@ -2159,9 +2205,18 @@ __PREVIEW_STYLE__
   root.querySelector("[data-island-copy]").addEventListener("click", () => copyJson(islandJson,islandJsonPanel,islandCopyStatus));
   bounds.addEventListener("change", draw);
   evidenceToggle.addEventListener("change",draw);
-  geometry.addEventListener("change", draw);
+  geometry.addEventListener("change", () => { structureEditor?.clearHover(); draw(); });
+  geometrySource.addEventListener("change", () => {
+    structureEditor?.clearHover();
+    for (const value of ["features", "wire"]) {
+      geometry.querySelector(`option[value="${value}"]`).disabled = showingRender();
+    }
+    if (showingRender() && geometry.value !== "off") geometry.value = "solid";
+    draw();
+  });
   medialToggle.addEventListener("change", draw);
   pickTarget.addEventListener("change",()=>{
+    structureEditor?.clearHover();
     if(pickTarget.value==='failures'){failureToggle.checked=true;updateFailures();}
     const active=pickTarget.value === "mesh";
     meshDetail.hidden=!active;meshJsonPanel.hidden=!active || pickedMesh<0;
@@ -2289,6 +2344,7 @@ __PREVIEW_STYLE__
   }
   function stopDrag() {
     if (drag?.mode === "hint") hintEditor.endMove();
+    if (drag?.mode === "paint") structureEditor.endPaint();
     drag = undefined;
     keys.clear();
     cancelAnimationFrame(animation);
@@ -2312,10 +2368,67 @@ __PREVIEW_STYLE__
     distance = initialDistance;
     draw();
   }
+  let structureRenderPicker, structureCollisionPicker, structureHoverFrame = 0, structurePointer;
+  function structureHit(x, y) {
+    if (!hintPickRay || geometry.value === "off") return null;
+    const ray = hintPickRay(x, y);
+    if (showingRender()) {
+      structureRenderPicker ??= createPreviewRayPicker(renderGeometry().vertices);
+      const hit = structureRenderPicker(ray);
+      return hit ? {hit, ray: ray.ray, render: true} : null;
+    }
+    buildMeshPieces();
+    structureCollisionPicker ??= createPreviewRayPicker(vertices);
+    const hit = structureCollisionPicker(ray);
+    return hit ? {hit, piece: trianglePieces[hit.triangle], render: false} : null;
+  }
+  function paintStructure(fromX, fromY, toX, toY) {
+    const box = canvas.getBoundingClientRect();
+    // Interpolate fast pointer movement so narrow surfaces between events are also picked.
+    const steps = Math.max(1, Math.min(64, Math.ceil(Math.hypot(toX-fromX, toY-fromY) / 6)));
+    for (let step = 1; step <= steps; ++step) {
+      const t = step / steps;
+      const x = fromX + (toX-fromX)*t - box.left, y = fromY + (toY-fromY)*t - box.top;
+      if (x < 0 || x >= box.width || y < 0 || y >= box.height) continue;
+      const hit = structureHit(x, y);
+      if (hit?.render) structureEditor.paintRender(hit.hit, hit.ray);
+      else if (hit) structureEditor.paintCollision(hit.piece, hit.hit.triangle);
+    }
+  }
+  function stopStructureHover() {
+    if (structureHoverFrame) cancelAnimationFrame(structureHoverFrame);
+    structureHoverFrame = 0;
+    structureEditor?.clearHover();
+  }
+  function queueStructureHover(event) {
+    if (event) structurePointer = {x: event.clientX, y: event.clientY, remove: event.altKey};
+    if (!structurePointer || drag || pickTarget.value !== "structure" ||
+        !structureEditor?.canPreview(structurePointer.remove)) {
+      stopStructureHover();
+      return;
+    }
+    if (structureHoverFrame) return;
+    structureHoverFrame = requestAnimationFrame(() => {
+      structureHoverFrame = 0;
+      if (!structurePointer || drag || pickTarget.value !== "structure" ||
+          !structureEditor.canPreview(structurePointer.remove)) return;
+      if (pendingDraw) draw();
+      const box = canvas.getBoundingClientRect();
+      const hit = structureHit(structurePointer.x - box.left, structurePointer.y - box.top);
+      if (!hit) structureEditor.clearHover();
+      else if (hit.render) structureEditor.previewRender(hit.hit, structurePointer.remove);
+      else structureEditor.previewCollision(hit.piece, structurePointer.remove);
+    });
+  }
   canvas.addEventListener("pointerenter", () => { hovered = true; });
-  canvas.addEventListener("pointerleave", () => { hovered = false; });
+  canvas.addEventListener("pointerleave", () => { hovered = false; structurePointer = null; stopStructureHover(); });
   canvas.addEventListener("contextmenu", e => e.preventDefault());
   window.addEventListener("keydown", e => {
+    if (e.key === "Alt" && structurePointer && pickTarget.value === "structure") {
+      structurePointer.remove = true;
+      queueStructureHover();
+      e.preventDefault();
+    }
     if (drag?.mode === "fly" && ["KeyW","KeyA","KeyS","KeyD","KeyQ","KeyE","ShiftLeft","ShiftRight"].includes(e.code)) {
       keys.add(e.code);
       e.preventDefault();
@@ -2348,23 +2461,34 @@ __PREVIEW_STYLE__
       e.preventDefault();
     }
   });
-  window.addEventListener("keyup", e => keys.delete(e.code));
-  window.addEventListener("blur", stopDrag);
+  window.addEventListener("keyup", e => {
+    keys.delete(e.code);
+    if (e.key === "Alt" && structurePointer) {
+      structurePointer.remove = false;
+      queueStructureHover();
+    }
+  });
+  window.addEventListener("blur", () => { stopDrag(); structurePointer = null; stopStructureHover(); });
   canvas.addEventListener("pointerdown", e => {
     if (drag || e.button > 2) return;
+    stopStructureHover();
     if (pendingDraw) draw();
     e.preventDefault();
     canvas.focus({preventScroll:true});
     canvas.setPointerCapture(e.pointerId);
     const box = canvas.getBoundingClientRect();
     const x = e.clientX - box.left, y = e.clientY - box.top;
-    const moveHint = e.button === 0 && !e.altKey && hintPickRay
+    const moveHint = e.button === 0 && !e.altKey && pickTarget.value !== "structure" && hintPickRay
       && hintEditor.beginMove(x, y, hintPickRay(x, y));
-    const mode = moveHint ? "hint"
+    const paint = e.button === 0 && e.pointerType !== "touch" && !e.altKey && !e.ctrlKey && !e.metaKey
+      && pickTarget.value === "structure" && structureEditor.beginPaint();
+    const mode = paint ? "paint" : moveHint ? "hint"
       : e.button === 1 || (e.button === 0 && e.altKey && (e.ctrlKey || e.metaKey)) ? "pan"
       : e.button === 2 ? (e.altKey ? "zoom" : "fly")
       : e.altKey || e.pointerType === "touch" ? "orbit" : "pick";
-    drag = {x:e.clientX,y:e.clientY,moved:false,mode,id:e.pointerId};
+    const remove = e.button === 0 && e.altKey && !e.ctrlKey && !e.metaKey && pickTarget.value === "structure";
+    drag = {x:e.clientX,y:e.clientY,moved:false,mode,id:e.pointerId,remove};
+    if (mode === "paint") paintStructure(e.clientX,e.clientY,e.clientX,e.clientY);
     if (mode === "fly") {
       showCameraSpeed();
       if (top) { top = false; view.textContent = "Top view"; draw(); }
@@ -2372,7 +2496,16 @@ __PREVIEW_STYLE__
     }
   });
   canvas.addEventListener("pointermove", e => {
+    if (!drag) {
+      if (e.pointerType !== "touch") queueStructureHover(e);
+      return;
+    }
     if (drag?.id !== e.pointerId) return;
+    if (drag.mode === "paint") {
+      paintStructure(drag.x,drag.y,e.clientX,e.clientY);
+      Object.assign(drag,{x:e.clientX,y:e.clientY,moved:true});
+      return;
+    }
     const dx=e.clientX-drag.x, dy=e.clientY-drag.y;
     if (!drag.moved && Math.hypot(dx,dy)<3) return;
     Object.assign(drag,{x:e.clientX,y:e.clientY,moved:true});
@@ -2402,14 +2535,20 @@ __PREVIEW_STYLE__
   }
   canvas.addEventListener("pointerup", e => {
     if (drag?.id !== e.pointerId) return;
+    if (drag.mode === "paint") {
+      if (drag.x !== e.clientX || drag.y !== e.clientY) paintStructure(drag.x,drag.y,e.clientX,e.clientY);
+      stopDrag();
+      queueStructureHover(e);
+      return;
+    }
     if (drag.mode === "hint") {
       stopDrag();
       return;
     }
     if(pendingDraw) draw();
-    if (!drag.moved && (drag.mode === "pick" || e.pointerType === "touch")) {
+    if (!drag.moved && (drag.mode === "pick" || drag.remove || e.pointerType === "touch")) {
       const r=canvas.getBoundingClientRect();
-      if (hintPickRay && hintEditor.pick(hintPickRay(e.clientX - r.left, e.clientY - r.top), top)) {
+      if (pickTarget.value !== "structure" && hintPickRay && hintEditor.pick(hintPickRay(e.clientX - r.left, e.clientY - r.top), top)) {
         stopDrag();
         return;
       }
@@ -2462,10 +2601,12 @@ __PREVIEW_STYLE__
         stopDrag();return;
       }
       if (pickTarget.value === "structure") {
-        buildMeshPieces();
-        const hit = pickCollision(e.clientX-r.left, e.clientY-r.top);
-        if (hit) structureEditor.pick(trianglePieces[hit.triangle], hit.triangle, hit.position);
-        stopDrag();return;
+        const hit = structureHit(e.clientX-r.left, e.clientY-r.top);
+        if (hit?.render) structureEditor.pickRender(hit.hit, hit.ray, drag.remove);
+        else if (hit) structureEditor.pick(hit.piece, hit.hit.triangle, hit.hit.position, drag.remove);
+        stopDrag();
+        if (e.pointerType !== "touch") queueStructureHover(e);
+        return;
       }
       if(pickTarget.value === "mesh") {
         const hit=pickCollision(e.clientX-r.left,e.clientY-r.top);
@@ -2507,6 +2648,7 @@ __PREVIEW_STYLE__
   });
   canvas.addEventListener("wheel", e => {
     e.preventDefault();
+    stopStructureHover();
     if (drag?.mode === "hint") return;
     const delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? canvas.clientHeight : 1);
     if (drag?.mode === "fly") {
@@ -2525,6 +2667,7 @@ __PREVIEW_STYLE__
   structureEditor = createStructureEditor(
     root, structure_hints, structure_placement, bake_profile_target, vertices,
     () => { buildMeshPieces(); return {pieces: meshPieces, trianglePieces}; },
+    renderGeometry,
     () => top ? null : offset(pivot, axes().depth, -distance),
     () => { pickTarget.value = "structure"; pickTarget.dispatchEvent(new Event("change")); },
     requestDraw, framePoints
@@ -2544,17 +2687,9 @@ __PREVIEW_STYLE__
   } catch {}
   const showReflectionFailure = failureRecords.length && placement_failures.failed
     && (!savedMode || savedMode.value === "reflection");
-  const showRejectedFit = !showReflectionFailure && spatialData.gi_rejected
-    && (!savedMode || savedMode.value === "spatial") && !modeInput("spatial").disabled;
-  const initialMode = savedMode ?? modeInput(showRejectedFit ? "spatial" :
-    structure_hints.hints?.length ? "gi" : "reflection");
+  const initialMode = savedMode ?? modeInput(structure_hints.hints?.length ? "gi" : "reflection");
   initialMode.checked = true;
-  if (showRejectedFit) fitToggles.gi.checked = true;
   updateMode();
-  if (showRejectedFit) {
-    pickTarget.value='fit';
-    pickTarget.dispatchEvent(new Event('change'));
-  }
   if (showReflectionFailure) {
     pickTarget.value='failures';
     selectFailure(failureUncovered.length?failureConflicts.length:0);updateMode();

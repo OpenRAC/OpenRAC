@@ -16,7 +16,7 @@ It is not the original renderer ([port/renderer](../renderer/README.md)) or the 
 | `lighting/` | Probe data, sampling, emission and transport |
 | `renderer/` | GTAO, water, wetness, texture upscaling and shaders |
 | `fsr3/` | Temporal world reconstruction, motion and reactive masks |
-| `viewer/` | Probe lighting, probe selection and early lighting of a level, library `openrac_enhanced_viewer`, namespace `openrac::lighting`; `scene_lighting.h` registers them with the scene's lighting hook ([scene/README.md](../scene/README.md)) |
+| `viewer/` | Hash-brick probe lighting and early lighting of a level, library `openrac_enhanced_viewer`, namespace `openrac::lighting`; `scene_lighting.h` registers them with the scene's lighting hook ([scene/README.md](../scene/README.md)) |
 | `game/` | Authored brightness tracking |
 | `tools/baker/` | Offline baker and bake tools |
 | `tests/`, `docs/` | Tests and feature documentation |
@@ -81,7 +81,7 @@ It is not the original renderer ([port/renderer](../renderer/README.md)) or the 
   shared by the viewer and build recipes.
 - `viewer/probe_lighting.h`: The probe lighting of the viewer and the game: the baked probes on the
   GPU and the GLSL that samples them.
-- `viewer/probe_selection.h`: Picks the probe volumes that can reach each screen tile, on the GPU.
+- `lighting/probe_bricks.h`: Perfect spatial hash of occupied GI bricks and their candidate lists.
 - `viewer/probe_sphere_culling.h`: Resident diagnostic spheres and GPU-generated visible instances
   and draw arguments.
 - `viewer/probe_texture_upload.h`: Shared device-format validation before direct uploads of

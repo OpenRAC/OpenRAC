@@ -37,7 +37,7 @@ def write_bake_profile(level, directory: Path) -> None:
         # Unconfigured levels use the baker and runtime's built-in defaults.
         if source.is_file():
             shutil.copyfile(source, directory / source.name)
-            if filename in ("lighting-environments.json", "structure-hints.json"):
+            if filename in ("directional-lighting.json", "lighting-environments.json", "structure-hints.json"):
                 digest = hashlib.sha256((directory / filename).read_bytes()).hexdigest()
                 (directory / f".{source.stem}.sha256").write_text(digest, encoding="ascii")
             if filename == "probe-bake.json":

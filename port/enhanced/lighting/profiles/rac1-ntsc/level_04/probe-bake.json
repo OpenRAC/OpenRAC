@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "sky_intensity": 2.5,
   "regions": {
     "authored": [
       {

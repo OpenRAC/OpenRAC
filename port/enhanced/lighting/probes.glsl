@@ -4,14 +4,12 @@
 // is full irradiance, not E/pi. Sampling returns linear E.
 uniform sampler2D probe_irradiance;
 uniform sampler2D probe_moments;
-uniform sampler2D probe_spread;
 uniform sampler2D probe_depth_ranges;
 // Zero reads moments, one local ASTC, two linear RG8 and three curved RG16 UNORM.
 // The switches every Vulkan pipeline fixes as constants (pipeline variants).
-// openrac_mode: probe_depth_mode probe_retail_anchor probe_gpu_selection probe_mode probe_receiver
+// openrac_mode: probe_retail_anchor probe_has_bricks probe_mode probe_receiver
 // openrac_mode: probe_backlight sun_shadow_separate_maps shadow_atlas_enabled sun_shadow_enabled
 // openrac_mode: hero_shadow_enabled sun_shadow_fast
-uniform int probe_depth_mode;
 uniform sampler2D probe_metadata;
 uniform vec3 probe_origin;
 uniform vec3 probe_spacing;
@@ -30,20 +28,14 @@ uniform int probe_terrain_directional_only;
 uniform int probe_retail_anchor;
 uniform float probe_normal_bias;
 uniform float probe_view_bias;
-uniform vec3 probe_dense_origin[3];
-uniform vec3 probe_dense_spacing[3];
-uniform vec4 probe_dense_frame[3];
-uniform vec3 probe_dense_dimensions[3];
-uniform int probe_dense_offset[3];
-uniform float probe_dense_weight[3];
-uniform int probe_gpu_selection;
-uniform int probe_region_count;
-uniform vec2 probe_tile_extent;
-uniform usamplerBuffer probe_region_masks;
-
-layout(std140) uniform ProbeRegions {
-    vec4 probe_regions[4096];
+uniform int probe_has_bricks;
+// The resident lookup has one parent hash followed by quarter-cell tables.
+layout(std430, binding = 11) readonly buffer ProbeBrickLookup {
+    uvec4 probe_brick_words[];
 };
+uniform int probe_brick_debug;
+uniform uint probe_bucket_reciprocal;
+uniform uint probe_slot_reciprocal;
 
 uniform int probe_mode;      // 0 original, 1 combined, 2 indirect, 3 direct, 4 coverage
 uniform int probe_receiver;  // 0 unchanged, 1 terrain, 2 moby
@@ -92,96 +84,28 @@ uniform vec4 probe_point_colour[8];
 vec2 probe_oct(vec3 n) {
     n /= abs(n.x) + abs(n.y) + abs(n.z);
     vec2 p = n.xy;
-    if (n.z < 0.0) {
-        p = (1.0 - abs(p.yx)) * mix(vec2(-1.0), vec2(1.0), greaterThanEqual(p, vec2(0.0)));
-    }
+    vec2 folded = (1.0 - abs(p.yx)) * mix(vec2(-1.0), vec2(1.0), greaterThanEqual(p, vec2(0.0)));
+    p = mix(p, folded, bvec2(n.z < 0.0));
     return p * 0.5 + 0.5;
 }
 
 vec2 probe_map_uv(ivec2 tile, vec3 direction) {
-    vec2 pixel =
-        vec2(tile) * (probe_resolution + 2.0) + 1.0 + probe_oct(direction) * probe_resolution;
+    vec2 pixel = vec2(tile) * (probe_resolution + 2.0) + 1.0 + probe_oct(direction) * probe_resolution;
     return pixel / vec2(textureSize(probe_irradiance, 0));
 }
 
-
-// Map seam taps to their interior copy before reading independently compressed blocks.
-ivec2 probe_depth_wrap(ivec2 p) {
-    bool x = p.x == 0 || p.x == 7;
-    bool y = p.y == 0 || p.y == 7;
-    if (x && y) return ivec2(p.x == 0 ? 6 : 1, p.y == 0 ? 6 : 1);
-    if (x) return ivec2(p.x == 0 ? 1 : 6, 7 - p.y);
-    if (y) return ivec2(7 - p.x, p.y == 0 ? 1 : 6);
-    return p;
-}
-
-// Retain FP32: local mean differences and the total-variance identity avoid moment cancellation.
-vec2 probe_depth_sample(ivec2 tile, vec3 direction, float receiver_distance, vec2 atlas_extent) {
-    vec2 oct = probe_oct(direction);
-    if (probe_depth_mode == 0) {
-        // Raw maps share the irradiance atlas extent cached by receiver setup.
-        vec2 pixel = vec2(tile) * (probe_resolution + 2.0) + 1.0 + oct * probe_resolution;
-        vec2 m = texture(probe_moments, pixel / atlas_extent).rg;
-        return vec2(m.x, max(0.0, m.y - m.x * m.x));
-    }
-    vec2 p = .5 + oct * 6.;
-    ivec2 base = ivec2(floor(p));
-    vec2 f = fract(p);
-    vec4 w = vec4((1.-f.x)*(1.-f.y), f.x*(1.-f.y), (1.-f.x)*f.y, f.x*f.y);
-    vec4 mean, spread;
-    vec2 gather_uv = vec2(0);
-    if (probe_depth_mode >= 2) {
-        // RG8 stores exact gutter copies. Center the gather footprint so atlas-coordinate rounding
-        // cannot select different neighbours; retain the original local interpolation fractions.
-        gather_uv = (vec2(tile * 8 + base) + 1.) / atlas_extent;
-        mean = textureGather(probe_moments, gather_uv, 0).wzxy;
-    } else {
-        // Legacy ASTC gutters were fitted independently, so read their interior copies explicitly.
-        for (int i = 0; i < 4; ++i) {
-            ivec2 at = tile * 8 + probe_depth_wrap(base + ivec2(i & 1, i >> 1));
-            mean[i] = texelFetch(probe_moments, at, 0).r;
-            spread[i] = texelFetch(probe_spread, at, 0).r;
-        }
-    }
-    // Native RG16 gathers retain endpoint precision without bit unpacking or extra texture reads.
-    if (probe_depth_mode == 3) {
-        mean = mix(1. - 2. * (1. - mean) * (1. - mean),
-                   2. * mean * mean, lessThanEqual(mean, vec4(.5)));
-    }
-    vec4 ranges = texelFetch(probe_depth_ranges, tile, 0);
-    float average = dot(w, mean);
-    float world_average = ranges.x + ranges.y * average;
-    // The caller applies variance only behind the mean blocker; front receivers need no spread read.
-    if (receiver_distance <= world_average) {
-        return vec2(world_average, 0);
-    }
-    if (probe_depth_mode >= 2) {
-        spread = textureGather(probe_moments, gather_uv, 1).wzxy;
-    }
-    // Decode each spread before applying the law of total variance.
-    if (probe_depth_mode == 3) {
-        spread *= spread;
-    }
-    vec4 delta = mean - vec4(average);
-    vec4 world_mean = vec4(ranges.x) + ranges.y * mean;
-    // Independent scalar quantization must not create impossible variance beyond the ray cap.
-    vec4 within = min(ranges.z * ranges.z * spread * spread,
-                      max(vec4(0), world_mean * (vec4(ranges.w) - world_mean)));
-    float variance = ranges.y * ranges.y * dot(w, delta * delta) + dot(w, within);
-    return vec2(world_average, variance);
+// Hardware-filtered normalized mean and variance.
+vec2 probe_depth_sample(ivec2 tile, vec3 direction, vec2 atlas_extent) {
+    vec2 pixel = vec2(tile) * (probe_resolution + 2.0) + 1.0 + probe_oct(direction) * probe_resolution;
+    vec2 moments = textureLod(probe_moments, pixel / atlas_extent, 0.0).rg;
+    return vec2(moments.x, max(0.0, 2.0 * moments.y - moments.x * moments.x));
 }
 
 // Standalone callers have no receiver setup from which to reuse the atlas extent.
-vec2 probe_depth_sample(ivec2 tile, vec3 direction, float receiver_distance) {
-    return probe_depth_sample(tile, direction, receiver_distance, vec2(textureSize(probe_irradiance, 0)));
-}
-
-// Diagnostic callers can request the complete distribution independently of receiver visibility.
 vec2 probe_depth_sample(ivec2 tile, vec3 direction) {
-    return probe_depth_sample(tile, direction, 1e30);
+    return probe_depth_sample(tile, direction, vec2(textureSize(probe_irradiance, 0)));
 }
 
-vec2 probe_axis(vec2 axis) { return dot(axis,axis)>.5 ? axis : vec2(1,0); }
 vec3 probe_world(vec3 p,vec4 q) { if(dot(q,q)<.5)q=vec4(0,0,0,1);return p+2.*cross(q.xyz,cross(q.xyz,p)+q.w*p); }
 vec3 probe_local(vec3 p,vec4 q) { return probe_world(p,vec4(-q.xyz,q.w)); }
 
@@ -203,8 +127,8 @@ float probe_corner_weight(mp_vec3 fraction, ivec3 high) {
     return float(f.x * f.y * f.z);
 }
 
-ivec2 probe_metadata_tile(ivec3 at, vec3 dimensions, int index_offset) {
-    int index = index_offset + at.x + int(dimensions.x) * (at.y + int(dimensions.y) * at.z);
+ivec2 probe_metadata_tile(ivec3 at) {
+    int index = at.x + int(probe_dimensions.x) * (at.y + int(probe_dimensions.y) * at.z);
     return ivec2(index % probe_tiles_x, index / probe_tiles_x);
 }
 
@@ -216,53 +140,27 @@ float probe_wrap_weight(vec3 delta, float distance, vec3 n) {
     return wrap * wrap;
 }
 
-// Use the same normal-weighted validity as sampling, before any occlusion tests.
-float probe_grid_support(
-    vec3 receiver, vec3 n, vec3 origin, vec3 spacing, vec4 frame, vec3 dimensions,
-    int index_offset
-) {
-    ivec3 cell;
-    mp_vec3 fraction;
-    probe_grid_cell(receiver, origin, spacing, frame, dimensions, cell, fraction);
-    float support = 0.0;
-    float valid_support = 0.0;
-    for (int corner = 0; corner < 8; ++corner) {
-        ivec3 high = probe_corner_offset(corner);
-        float weight = probe_corner_weight(fraction, high);
-        if (weight <= 0.0) {
-            continue;
-        }
-        ivec3 at = cell + high;
-        vec4 metadata = texelFetch(probe_metadata, probe_metadata_tile(at, dimensions, index_offset), 0);
-        vec3 position = origin + probe_world(vec3(at) * spacing + metadata.xyz, frame);
-        vec3 delta = receiver - position;
-        weight *= probe_wrap_weight(delta, length(delta), n);
-        support += weight;
-        if (metadata.w >= 0.5) {
-            valid_support += weight;
-        }
-    }
-    return support > 0.0 ? clamp(valid_support / support, 0.0, 1.0) : 0.0;
+float probe_visibility_weight(float distance, vec2 moments, vec2 ranges, bool sparse) {
+    // Preserve open-direction fill. Reduce sparse uncertainty behind the mean blocker.
+    float variance = moments.y * (sparse ? 0.5 : 1.0);
+    // Both world variance and the squared distance from the mean contain the same scale².
+    // Normalize the receiver using the precomputed reciprocal and cancel that factor.
+    float difference = (distance - ranges.x) * ranges.y - moments.x;
+    float denominator = variance + difference * difference;
+    float visibility = variance / mix(1.0, denominator, denominator > 0.0);
+    return mix(1.0, visibility * visibility * visibility, difference > 0.0);
 }
 
 // Keep the irradiance power decode FP32: half SFU/conversion overhead regresses GI passes.
-bool sample_probe_grid(
+bool sample_probe_sparse(
     vec3 p,
     vec3 n,
     vec3 surface_bias,
-    vec3 origin,
-    vec3 spacing,
-    vec4 frame,
-    vec3 dimensions,
-    int index_offset,
-    bool preserve_occlusion,
-    out vec3 irradiance,
-    out float confidence
+    out vec3 irradiance
 ) {
     irradiance = vec3(0.0);
-    confidence = 0.0;
-    vec3 coordinate = probe_local(p - origin,frame) / spacing;
-    if (any(lessThan(coordinate, vec3(0.0))) || any(greaterThan(coordinate, dimensions - 1.0))) {
+    vec3 coordinate = probe_local(p - probe_origin, probe_frame) / probe_spacing;
+    if (any(lessThan(coordinate, vec3(0.0))) || any(greaterThan(coordinate, probe_dimensions - 1.0))) {
         return false;
     }
     vec3 receiver = p + surface_bias;
@@ -270,41 +168,30 @@ bool sample_probe_grid(
     // Keep volume membership and the behind-surface guard at the real surface.
     ivec3 cell;
     mp_vec3 fraction;
-    probe_grid_cell(receiver, origin, spacing, frame, dimensions, cell, fraction);
+    probe_grid_cell(receiver, probe_origin, probe_spacing, probe_frame, probe_dimensions, cell, fraction);
 #ifdef OPENRAC_USE_FP16
     mp_vec3 short_irradiance = mp_vec3(0);
 #endif
     float total = 0.0;
-    float support = 0.0;
     float valid_support = 0.0;
     float facing_support = 0.0;
-#ifdef OPENRAC_PROBE_RECEIVER_SETUP
     // These operands are identical for every corner. Preserve the original
     // tile-origin + 1 + offset, then divide ordering at each atlas lookup.
     vec2 irradiance_offset = probe_oct(n) * probe_resolution;
     vec2 atlas_extent = vec2(textureSize(probe_irradiance, 0));
-#endif
     for (int corner = 0; corner < 8; ++corner) {
         ivec3 high = probe_corner_offset(corner);
         float weight = probe_corner_weight(fraction, high);
         ivec3 at = cell + high;
-        ivec2 tile = probe_metadata_tile(at, dimensions, index_offset);
-#ifndef OPENRAC_PROBE_ZERO_WEIGHT_REFERENCE
+        ivec2 tile = probe_metadata_tile(at);
         if (weight <= 0.0) {
             continue;
         }
-#endif
         vec4 metadata = texelFetch(probe_metadata, tile, 0);
-#ifdef OPENRAC_PROBE_ZERO_WEIGHT_REFERENCE
-        if (weight <= 0.0) {
-            continue;
-        }
-#endif
-        vec3 position = origin + probe_world(vec3(at) * spacing + metadata.xyz,frame);
+        vec3 position = probe_origin + probe_world(vec3(at) * probe_spacing + metadata.xyz, probe_frame);
         vec3 delta = receiver - position;
         float distance = length(delta);
         weight *= probe_wrap_weight(delta, distance, n);
-        support += weight;
         if (metadata.w < 0.5) {
             continue;
         }
@@ -313,43 +200,24 @@ bool sample_probe_grid(
         // depth moments miss a thin floor. Coplanar probes retain support.
         weight *= smoothstep(-0.1, 0.0, dot(position - p, n));
         facing_support += weight;
-#ifndef OPENRAC_PROBE_ZERO_WEIGHT_REFERENCE
         // Coverage counters above must include valid but blocked probes.
         // Their zero weight cannot contribute light, so skip both atlas reads.
         if (weight <= 0.0) {
             continue;
         }
-#endif
 #ifndef OPENRAC_PROBE_FAST
         if (distance > 1e-6) {
-#ifdef OPENRAC_PROBE_RECEIVER_SETUP
-            vec2 moments = probe_depth_sample(tile, delta / distance, distance, atlas_extent);
-#else
-            vec2 moments = probe_depth_sample(tile, delta / distance, distance);
-#endif
-            if (distance > moments.x) {
-                // Preserve open-direction fill; reduce sparse uncertainty only behind the mean blocker.
-                float variance = moments.y
-                                 * (index_offset == 0 ? 0.5 : 1.0);
-                float difference = distance - moments.x;
-                float denominator = variance + difference * difference;
-                float visibility = denominator > 0.0 ? variance / denominator : 0.0;
-                weight *= visibility * visibility * visibility;
-            }
+            vec2 moments = probe_depth_sample(tile, delta, atlas_extent);
+            vec2 ranges = texelFetch(probe_depth_ranges, tile, 0).xy;
+            weight *= probe_visibility_weight(distance, moments, ranges, true);
         }
 #endif
-#ifndef OPENRAC_PROBE_ZERO_WEIGHT_REFERENCE
         if (weight <= 0.0) {
             continue;
         }
-#endif
         // Partially decode to sqrt(E) for interpolation between probes.
-#ifdef OPENRAC_PROBE_RECEIVER_SETUP
         vec2 irradiance_pixel = vec2(tile) * (probe_resolution + 2.0) + 1.0 + irradiance_offset;
         vec3 encoded = texture(probe_irradiance, irradiance_pixel / atlas_extent).rgb;
-#else
-        vec3 encoded = texture(probe_irradiance, probe_map_uv(tile, n)).rgb;
-#endif
 #ifdef OPENRAC_USE_FP16
         vec3 contribution=pow(max(encoded,vec3(0)),vec3(2.5))*weight;
         // Eight bounded taps fit FP16; preserve exceptional imported HDR in a wide side sum.
@@ -366,205 +234,376 @@ bool sample_probe_grid(
     if (valid_support <= 0.0) {
         return false;
     }
-    confidence = clamp(valid_support / support, 0.0, 1.0);
     // Occluded probes must not pull in brighter fallback lighting. Only
     // missing probes affect cross-volume coverage blending.
     if (total <= 1e-8) {
         irradiance = vec3(0.0);
-        return preserve_occlusion;
+        return true;
     }
     irradiance /= total;
     irradiance *= irradiance;  // Return to linear before visibility and volume fades.
-    if (preserve_occlusion) {
-        irradiance *= smoothstep(0.0, 0.1, total / facing_support);
-    }
+    irradiance *= smoothstep(0.0, 0.1, total / facing_support);
     return true;
 }
 
-uint probe_candidate_word(ivec2 pixel, int word) {
-    if (probe_gpu_selection == 2 || any(lessThan(pixel, ivec2(0)))
-        || any(greaterThanEqual(pixel, ivec2(probe_tile_extent)))) {
-        return ~0u;
+uint probe_brick_word(uint at) {
+    return probe_brick_words[at >> 2u][at & 3u];
+}
+
+uint probe_brick_id(uint at, uint index, bool narrow) {
+    uint packed_id = probe_brick_word(at + (narrow ? index / 2u : index));
+    return narrow ? (packed_id >> ((index & 1u) * 16u)) & 65535u : packed_id;
+}
+
+uint probe_region_hash(uint key) {
+    key ^= key >> 16u;
+    key *= 0x7feb352du;
+    key ^= key >> 15u;
+    key *= 0x846ca68bu;
+    return key ^ (key >> 16u);
+}
+
+// The high half of value * floor((2^32 - 1) / divisor) underestimates the
+// quotient by at most one. Correct the remainder once to obtain exact modulo.
+uint probe_hash_modulo(uint value, uint divisor, uint reciprocal) {
+    uint quotient, low;
+    umulExtended(value, reciprocal, quotient, low);
+    uint remainder = value - quotient * divisor;
+    return remainder >= divisor ? remainder - divisor : remainder;
+}
+
+uint probe_brick_region(uint base, uint key, out uint parent_slot) {
+    uint buckets = probe_brick_word(22u), count = probe_brick_word(23u);
+    uint seed = probe_brick_word(base + probe_hash_modulo(probe_region_hash(key), buckets,
+                                                        probe_bucket_reciprocal));
+    uint slot = (seed & 0x80000000u) != 0u
+                    ? seed & 0x7fffffffu
+                    : probe_hash_modulo(probe_region_hash(key ^ (seed * 0x9e3779b9u)), count,
+                                        probe_slot_reciprocal);
+    uint at = base + buckets + 2u * slot;
+    bool found = probe_brick_word(at) == key + 1u;
+    parent_slot = found ? slot : 0xffffffffu;
+    return found ? probe_brick_word(at + 1u) : 0u;
+}
+
+uvec2 probe_brick_list(vec3 receiver, out float brick_size, out bool needs_blend, out uint parent_slot,
+                       out bool incomplete) {
+    brick_size = 16.0;
+    incomplete = false;
+    uvec4 grid = probe_brick_words[1];
+    needs_blend = (grid.w & 1u) != 0u;
+    parent_slot = 0xffffffffu;
+    uvec4 bounds = probe_brick_words[2];
+    vec3 local = floor(receiver * .5) - vec3(ivec3(grid.xyz) * 8);
+    if (any(lessThan(local, vec3(0))) || any(greaterThanEqual(local, vec3(bounds.xyz * 8u)))) {
+        return uvec2(0);
     }
-    ivec2 tile = pixel / 16;
-    int tiles_x = (int(probe_tile_extent.x) + 15) / 16;
-    int broad_offset = probe_gpu_selection == 3
-        ? tiles_x * ((int(probe_tile_extent.y) + 15) / 16) * 4 : 0;
-    return texelFetch(
-               probe_region_masks,
-               129 + broad_offset + (tile.y * tiles_x + tile.x) * 4 + word
-    )
-        .r;
+    uvec3 cell = uvec3(local);
+    uvec3 brick = cell / 8u;
+    uint address = brick.x + bounds.x * (brick.y + bounds.y * brick.z);
+    uvec4 tables = probe_brick_words[3];
+    uvec3 fine = cell % 8u;
+    uint code = probe_brick_region(bounds.w, address, parent_slot);
+    if ((code & 0x40000000u) != 0u) {
+        brick_size = 4.0;
+        uvec3 quarter = fine / 2u;
+        uint index = quarter.x + 4u * (quarter.y + 4u * quarter.z);
+        code = probe_brick_word(tables.x + (code & 0x3fffffffu) + index);
+        if ((code & 0x40000000u) != 0u) {
+            brick_size = 8.0;
+            code &= 0x3fffffffu;
+        }
+    } else if (code == 0u) {
+        // Preserve the fine-cell boundary for empty parents in legacy interpolation.
+        brick_size = 4.0;
+    }
+    if ((code & 0x80000000u) != 0u) {
+        brick_size = 2.0;
+        uvec3 subcell = fine % 2u;
+        code = (code & 0x7fffffffu) + subcell.x + 2u * (subcell.y + 2u * subcell.z);
+    }
+    uint list = tables.y + code * 2u;
+    uint length = probe_brick_word(list + 1u);
+    needs_blend = needs_blend || (length & 0x80000000u) != 0u;
+    incomplete = (length & 0x40000000u) != 0u;
+    return uvec2(probe_brick_word(list), min(length & 0x3fffffffu, 48u));
 }
 
-bool probe_region_precedes(float score, int id, float other_score, int other_id) {
-    return score > other_score || (score == other_score && id < other_id);
+uvec2 probe_brick_list(vec3 receiver, out float brick_size, out bool needs_blend, out uint parent_slot) {
+    bool incomplete;
+    return probe_brick_list(receiver, brick_size, needs_blend, parent_slot, incomplete);
 }
 
-float probe_region_boundary(vec3 coordinate, vec3 dimensions) {
-    vec3 edge = min(coordinate, (dimensions - 1.0 - coordinate) * vec3(1.0, 1.0, 0.5));
-    return smoothstep(0.0, 1.0, min(edge.x, min(edge.y, edge.z)));
+uvec2 probe_brick_list(vec3 receiver, out float brick_size, out bool needs_blend) {
+    uint ignored_slot;
+    return probe_brick_list(receiver, brick_size, needs_blend, ignored_slot);
 }
 
-ivec3 probe_choose_regions(vec3 p, vec3 n, vec3 receiver) {
-#ifdef OPENRAC_PROBE_FAST
-    const int last = 0;
-#else
-    const int last = 2;
-#endif
-    int count = int(texelFetch(probe_region_masks, 0).r);
-    ivec3 best = ivec3(-1);
-    // Read probe metadata for ranking only when more grids overlap than we can sample.
-    for (int pass = 0; pass < 2; ++pass) {
-        best = ivec3(-1);
-        vec3 scores = vec3(0);
-        bool overflow = false;
-        for (int word = 0; word < (count + 31) / 32 && !overflow; ++word) {
-#ifdef OPENRAC_PROBE_PIXEL
-            uint bits = probe_candidate_word(OPENRAC_PROBE_PIXEL, word);
-#else
-            uint bits = probe_candidate_word(ivec2(gl_FragCoord.xy), word);
-#endif
-            while (bits != 0u) {
-                int slot = word * 32 + findLSB(bits);
-                bits &= bits - 1u;
-                if (slot >= count) {
-                    continue;
+float probe_coverage_row(uint address, uint x, float fraction) {
+    vec4 samples = unpackUnorm4x8(probe_brick_word(address));
+    return mix(samples[x], samples[x + 1u], fraction);
+}
+
+// The parent hash already resolved the coverage tile. All tiles share world-aligned
+// four-unit samples, so their trilinear fallback weights agree at shared faces.
+float probe_spatial_coverage(vec3 receiver, uint parent_slot) {
+    if (parent_slot == 0xffffffffu) return 0.0;
+    uvec2 tables = probe_brick_words[5].xy;
+    uint reference = probe_brick_word(tables.x + parent_slot);
+    if ((reference & 0x80000000u) != 0u) {
+        return smoothstep(0.0, 1.0, float(reference & 255u) / 255.0);
+    }
+    vec3 coordinate = mod(receiver, 16.0) * .25;
+    uvec3 base = min(uvec3(coordinate), uvec3(3));
+    vec3 fraction = clamp(coordinate - vec3(base), vec3(0), vec3(1));
+    uint address = tables.y + reference + 2u * (base.z * 5u + base.y) + base.x / 2u;
+    uint x = base.x & 1u;
+    float a = mix(probe_coverage_row(address, x, fraction.x),
+                  probe_coverage_row(address + 2u, x, fraction.x), fraction.y);
+    float b = mix(probe_coverage_row(address + 10u, x, fraction.x),
+                  probe_coverage_row(address + 12u, x, fraction.x), fraction.y);
+    return smoothstep(0.0, 1.0, mix(a, b, fraction.z));
+}
+
+vec4 probe_brick_record(uint records, uint id) {
+    return uintBitsToFloat(probe_brick_words[records / 4u + 2u * id]);
+}
+
+// Tetrahedral interpolation of the finest cell centres is continuous across cube faces and
+// needs at most four lists. A narrow remapped interval keeps interior pixels on one list.
+uint probe_brick_blend(vec3 receiver, out uvec4 starts, out uvec4 lengths, out vec4 weights,
+                       out uint parent_slot, out float incomplete_weight) {
+    float brick_size;
+    bool needs_blend;
+    bool current_incomplete;
+    uvec2 current = probe_brick_list(receiver, brick_size, needs_blend, parent_slot, current_incomplete);
+    incomplete_weight = float(current_incomplete);
+    starts = uvec4(current.x, 0, 0, 0);
+    lengths = uvec4(current.y, 0, 0, 0);
+    weights = vec4(1, 0, 0, 0);
+    if (!needs_blend) return uint(current.y > 0u);
+    vec3 local = mod(receiver, brick_size);
+    vec3 edge = min(local, brick_size - local);
+    // Every contributing cell centre is in the same leaf away from its boundary.
+    if (min(min(edge.x, edge.y), edge.z) >= .375) return uint(current.y > 0u);
+
+    vec3 origin = receiver - local;
+    vec3 coordinate = receiver * .5 - .5;
+    vec3 base = floor(coordinate);
+    vec3 t = smoothstep(vec3(.3125), vec3(.6875), fract(coordinate));
+    ivec3 order = ivec3(0, 1, 2);
+    if (t[order.x] < t[order.y]) order.xy = order.yx;
+    if (t[order.y] < t[order.z]) order.yz = order.zy;
+    if (t[order.x] < t[order.y]) order.xy = order.yx;
+    vec3 sorted_t = vec3(t[order.x], t[order.y], t[order.z]);
+    vec4 factors = vec4(1.0 - sorted_t.x, sorted_t.x - sorted_t.y,
+                       sorted_t.y - sorted_t.z, sorted_t.z);
+    starts = uvec4(0);
+    lengths = uvec4(0);
+    weights = vec4(0);
+    incomplete_weight = 0.0;
+    vec3 node = vec3(0);
+    uint count = 0u;
+    for (int k = 0; k < 4; ++k) {
+        if (factors[k] > 0.0) {
+            vec3 centre = (base + node + .5) * 2.0;
+            vec3 relative = centre - origin;
+            uvec2 list = current;
+            bool incomplete = current_incomplete;
+            if (any(lessThan(relative, vec3(0))) || any(greaterThanEqual(relative, vec3(brick_size)))) {
+                float ignored_size;
+                bool ignored_blend;
+                uint ignored_slot;
+                list = probe_brick_list(centre, ignored_size, ignored_blend, ignored_slot, incomplete);
+            }
+            incomplete_weight += factors[k] * float(incomplete);
+            if (list.y > 0u) {
+                uint at = count;
+                for (uint i = 0u; i < count; ++i) {
+                    if (starts[i] == list.x && lengths[i] == list.y) at = i;
                 }
-                int id = int(texelFetch(probe_region_masks, 1 + slot).r);
-                vec4 origin = probe_regions[id * 4];
-                vec3 step = probe_regions[id * 4 + 1].xyz;
-                vec3 dimensions = probe_regions[id * 4 + 2].xyz;
-                vec4 frame = probe_regions[id * 4 + 3];
-                vec3 coordinate = probe_local(p - origin.xyz, frame) / step;
-                float influence = probe_region_boundary(coordinate, dimensions);
-                float score = influence / (step.x * step.y * step.z);
-                if (score <= 0.0) {
-                    continue;
+                if (at == count) {
+                    starts[at] = list.x;
+                    lengths[at] = list.y;
+                    ++count;
                 }
-                if (pass == 0 && best[last] >= 0) {
-                    overflow = true;
-                    break;
-                }
-                // The geometric score is an upper bound, even if every tap is valid.
-                if (!probe_region_precedes(score, id, scores[last], best[last])) {
-                    continue;
-                }
-                if (pass != 0) {
-                    float support = probe_grid_support(
-                        receiver, n, origin.xyz, step, frame, dimensions, int(origin.w)
-                    );
-                    score *= smoothstep(0.0, 1.0, support);
-                    if (score <= 0.0 || !probe_region_precedes(score, id, scores[last], best[last])) {
-                        continue;
-                    }
-                }
-                if (probe_region_precedes(score, id, scores.x, best.x)) {
-                    best.z = best.y;
-                    scores.z = scores.y;
-                    best.y = best.x;
-                    scores.y = scores.x;
-                    best.x = id;
-                    scores.x = score;
-                } else if (probe_region_precedes(score, id, scores.y, best.y)) {
-                    best.z = best.y;
-                    scores.z = scores.y;
-                    best.y = id;
-                    scores.y = score;
-                } else {
-                    best.z = id;
-                    scores.z = score;
-                }
+                weights[at] += factors[k];
             }
         }
-        if (!overflow) {
-            break;
+        if (k < 3) node[order[k]] = 1.0;
+    }
+    return count;
+}
+
+// Accumulate one capture in sqrt(E). The baked spatial field controls sparse fallback.
+void accumulate_brick_probe(
+    vec3 p, vec3 n, vec3 receiver, uint id, float membership, uvec4 tables,
+    vec2 atlas_extent, vec2 normal_pixel, inout vec3 irradiance, inout float total,
+    inout float facing_support, inout float radial_support
+) {
+    vec4 record = probe_brick_record(tables.w, id);
+    vec3 delta = receiver - record.xyz;
+    float distance_squared = dot(delta, delta);
+    if (distance_squared >= record.w * record.w) return;
+    // Share the reciprocal square root between distance and direction, including coincident probes.
+    float inverse_distance = inversesqrt(max(distance_squared, 1e-30));
+    float distance = distance_squared * inverse_distance;
+    float radial = max(0.0, 1.0 - distance / record.w);
+    radial_support = max(radial_support, radial);
+    float facing = smoothstep(-0.1, 0.0, dot(record.xyz - p, n));
+    if (facing <= 0.0) return;
+    vec3 direction = delta * inverse_distance;
+    float wrap = distance > 1e-6 ? max(0.05, (1.0 - dot(direction, n)) * 0.5) : 1.0;
+    wrap *= wrap;
+    float weight = radial * radial * facing * wrap * membership;
+    uvec4 depth_source = probe_brick_words[tables.w / 4u + 2u * id + 1u];
+    uint source = depth_source.w;
+    bool authored = (source & 0x40000000u) != 0u;
+    bool sparse = (source & 0x80000000u) != 0u;
+    uint tile_id = source & 0x3fffffffu;
+    // Runtime atlas widths are powers of two, including when extra rows are folded into columns.
+    uint tiles_x = uint(probe_tiles_x);
+    ivec2 tile = ivec2(tile_id & (tiles_x - 1u), tile_id >> uint(findLSB(tiles_x)));
+    // The irradiance lookup does not depend on the depth result. Issue it first so
+    // both texture reads can be in flight while visibility is evaluated.
+    vec2 uv = (vec2(tile) * (probe_resolution + 2.0) + normal_pixel) / atlas_extent;
+    vec3 encoded = max(textureLod(probe_irradiance, uv, 0.0).rgb, vec3(0));
+    float visibility_weight = 1.0;
+    if (distance > 1e-6) {
+        vec2 ranges = uintBitsToFloat(depth_source.xy);
+        // Octahedral encoding is invariant to vector length; avoid the direction dependency.
+        vec2 moments = probe_depth_sample(tile, delta, atlas_extent);
+        visibility_weight = probe_visibility_weight(distance, moments, ranges, sparse);
+    }
+    // Visibility extends an authored probe beyond the original four-unit support.
+    if (authored) {
+        float core = max(0.0, 1.0 - distance / min(record.w, 4.0));
+        facing_support += mix(core * core * facing * wrap * membership, weight, visibility_weight);
+    } else {
+        facing_support += weight;
+    }
+    weight *= visibility_weight;
+    irradiance += encoded * encoded * sqrt(encoded) * weight;
+    total += weight;
+}
+
+// Accumulate in sqrt(E), with the same facing and depth tests as the grid sampler.
+bool sample_probe_bricks(
+    vec3 p, vec3 n, vec3 receiver, out vec3 irradiance, out float coverage
+) {
+    irradiance = vec3(0);
+    coverage = 0.0;
+    uvec4 tables = probe_brick_words[3];
+    bool narrow = (probe_brick_word(7u) & 2u) != 0u;
+    uvec4 starts, lengths;
+    vec4 blend;
+    uint parent_slot;
+    float incomplete_weight;
+    uint active_lists = probe_brick_blend(receiver, starts, lengths, blend, parent_slot, incomplete_weight);
+    coverage = probe_spatial_coverage(receiver, parent_slot);
+    if (coverage <= 0.0) return false;
+    if (active_lists == 0u) {
+        coverage *= incomplete_weight;
+        return coverage > 0.0;
+    }
+    vec2 atlas_extent = vec2(textureSize(probe_irradiance, 0));
+    vec2 normal_pixel = 1.0 + probe_oct(n) * probe_resolution;
+    float total = 0.0, facing_support = 0.0, radial_support = 0.0;
+    if (active_lists == 1u) {
+        // Complete apron lists need no merge or vector membership tracking.
+        for (uint i = 0u; i < lengths.x; ++i) {
+            uint id = probe_brick_id(tables.z, starts.x + i, narrow);
+            accumulate_brick_probe(p, n, receiver, id, blend.x, tables,
+                       atlas_extent, normal_pixel, irradiance, total, facing_support, radial_support);
+        }
+    } else {
+        uvec4 cursor = uvec4(0);
+        uvec4 head = uvec4(0xffffffffu);
+        for (uint k = 0u; k < active_lists; ++k) {
+            head[k] = probe_brick_id(tables.z, starts[k], narrow);
+        }
+        // Merge the sorted lists. Duplicate probes accumulate membership and are sampled once.
+        while (true) {
+            uint id = min(min(head.x, head.y), min(head.z, head.w));
+            if (id == 0xffffffffu) break;
+            bvec4 present = equal(head, uvec4(id));
+            float membership = dot(blend, mix(vec4(0), vec4(1), present));
+            for (uint k = 0u; k < active_lists; ++k) {
+                if (present[k]) {
+                    ++cursor[k];
+                    head[k] = cursor[k] >= lengths[k] ? 0xffffffffu
+                        : probe_brick_id(tables.z, starts[k] + cursor[k], narrow);
+                }
+            }
+            accumulate_brick_probe(p, n, receiver, id, membership, tables,
+                            atlas_extent, normal_pixel, irradiance, total, facing_support, radial_support);
         }
     }
-    return best;
+    // The coarse coverage lattice can extend past a probe's sphere. Complete lists
+    // give exact radial support; pruned lists still rely on the baked coverage.
+    coverage = mix(min(coverage, smoothstep(0.0, 1.0, 3.0 * radial_support)), coverage, incomplete_weight);
+    if (coverage <= 0.0) return false;
+    if (total <= 0.0 || facing_support <= 0.0) {
+        return true;
+    }
+    irradiance /= total;
+    float visibility = smoothstep(0.0, .1, total / facing_support);
+    irradiance *= irradiance * visibility;
+    return true;
+}
+
+vec3 probe_brick_debug_colour(vec3 p, vec3 n, vec3 surface_bias) {
+    vec3 receiver = p + surface_bias;
+    float brick_size;
+    bool ignored_blend;
+    uvec2 list = probe_brick_list(receiver, brick_size, ignored_blend);
+    if (probe_brick_debug == 5) {
+        if (list.y == 0u) return vec3(.12);
+        vec3 edge = min(mod(receiver, brick_size), brick_size - mod(receiver, brick_size));
+        return min(min(edge.x, edge.y), edge.z) < .15 ? vec3(1, .8, 0) : vec3(.12);
+    }
+    if (probe_brick_debug == 4) return list.y > 16u ? vec3(1, .2, 0) : vec3(.12);
+    uint count = list.y;
+    if (probe_brick_debug != 1) {
+        uvec4 tables = probe_brick_words[3];
+        bool narrow = (probe_brick_word(7u) & 2u) != 0u;
+        count = 0u;
+        for (uint i = 0u; i < list.y; ++i) {
+            uint id = probe_brick_id(tables.z, list.x + i, narrow);
+            vec4 record = probe_brick_record(tables.w, id);
+            count += uint(distance(receiver, record.xyz) < record.w);
+        }
+    }
+    if (count == 0u) {
+        vec3 ignored;
+        if (probe_brick_debug == 3 && sample_probe_sparse(p, n, surface_bias, ignored)) {
+            return vec3(0, .5, 1);
+        }
+        return vec3(1, 0, 1);
+    }
+    if (probe_brick_debug == 3) return vec3(0, .8, .3);
+    return mix(vec3(0, .5, 1), vec3(1, .2, 0), min(float(count) / 16.0, 1.0));
 }
 
 bool sample_probe_irradiance(
     vec3 p, vec3 n, vec3 surface_bias, out vec3 irradiance, out float dense_weight
 ) {
-    vec3 locals = vec3(0.0);
-    float total = 0.0;
-    float confidence = 0.0;
-    ivec3 chosen = ivec3(-1);
-    if (probe_gpu_selection != 0) {
-        chosen = probe_choose_regions(p, n, p + surface_bias);
-    }
-#ifdef OPENRAC_PROBE_FAST
-    // Blended surfaces read only the best volume (Enhanced, lossy).
-    const int slots = 1;
-#else
-    const int slots = 3;
-#endif
-    for (int slot = 0; slot < slots; ++slot) {
-        int id = chosen[slot];
-        if (probe_gpu_selection != 0 && id < 0) {
-            continue;
-        }
-        vec3 origin = probe_dense_origin[slot];
-        float weight = probe_dense_weight[slot];
-        vec3 spacing = probe_dense_spacing[slot];
-        vec4 frame = probe_dense_frame[slot];
-        vec3 dimensions = probe_dense_dimensions[slot];
-        int offset = probe_dense_offset[slot];
-        if (probe_gpu_selection != 0) {
-            origin = probe_regions[id * 4].xyz;
-            weight = 1.0;
-            spacing = probe_regions[id * 4 + 1].xyz;
-            dimensions = probe_regions[id * 4 + 2].xyz;
-            offset = int(probe_regions[id * 4].w);
-            frame = probe_regions[id*4+3];
-        }
-        if (weight <= 0.0) {
-            continue;
-        }
-        vec3 coordinate = probe_local(p - origin,frame) / spacing;
-        float boundary = probe_region_boundary(coordinate, dimensions) * weight;
-        // Zero-influence borders cannot contribute even when their probes are valid.
-        if (boundary <= 0.0) {
-            continue;
-        }
-        vec3 local;
-        bool local_valid = sample_probe_grid(
-            p, n, surface_bias, origin, spacing, frame, dimensions, offset, true, local, confidence
-        );
-        if (local_valid) {
-            float blend = boundary * smoothstep(0.0, 1.0, confidence);
-            locals += local * blend;
-            total += blend;
-        }
-    }
-    dense_weight = min(total, 1.0);
-    if (total >= 1.0) {
-        irradiance = locals / total;
-        return true;
-    }
-    bool base_valid = sample_probe_grid(
-        p,
-        n,
-        surface_bias,
-        probe_origin,
-        probe_spacing,
-        probe_frame,
-        probe_dimensions,
-        0,
-        true,
-        irradiance,
-        confidence
-    );
-    if (total > 0.0) {
-        if (!base_valid) {
-            irradiance = locals / total;
-            dense_weight = 1.0;
+    if (probe_has_bricks != 0) {
+        bool local_valid = sample_probe_bricks(p, n, p + surface_bias, irradiance, dense_weight);
+        // A fully supported brick, including a blocked black sample, must keep its local result.
+        if (local_valid && dense_weight >= 1.0) {
             return true;
         }
-        irradiance = mix(irradiance, locals / total, dense_weight);
+        vec3 sparse;
+        if (sample_probe_sparse(p, n, surface_bias, sparse)) {
+            irradiance = local_valid ? mix(sparse, irradiance, dense_weight) : sparse;
+            return true;
+        }
+        dense_weight = local_valid ? 1.0 : 0.0;
+        return local_valid;
     }
-    return base_valid;
+    dense_weight = 0.0;
+    return sample_probe_sparse(p, n, surface_bias, irradiance);
 }
 
 bool sample_probe_irradiance(vec3 p, vec3 n, vec3 surface_bias, out vec3 irradiance) {
@@ -577,15 +616,14 @@ bool sample_probe_irradiance(vec3 p, vec3 n, out vec3 irradiance) {
     return sample_probe_irradiance(p, n, n * 0.02, irradiance);
 }
 
-vec3 probe_surface_bias(vec3 normal, vec3 toward_camera) {
-    float squared = dot(toward_camera, toward_camera);
-    vec3 view_direction = squared > 1e-12 ? toward_camera * inversesqrt(squared) : vec3(0.0);
-    return probe_normal_bias * normal + probe_view_bias * view_direction;
-}
-
 vec3 probe_unit(vec3 v) {
     float squared = dot(v, v);
-    return squared > 1e-12 ? v * inversesqrt(squared) : vec3(0.0);
+    vec3 normalized = v * inversesqrt(max(squared, 1e-12));
+    return mix(vec3(0.0), normalized, bvec3(squared > 1e-12));
+}
+
+vec3 probe_surface_bias(vec3 normal, vec3 toward_camera) {
+    return probe_normal_bias * normal + probe_view_bias * probe_unit(toward_camera);
 }
 
 // Interpolate comparison results, never raw depths: a nearest-depth PCF
@@ -884,28 +922,25 @@ float fill_shadow_visibility(vec3 p, vec3 n) {
     return visibility;
 }
 
-// Legacy diffuse has no separate direct light channel. Its floor keeps authored ambient light.
+// Legacy diffuse has no separate direct light channel.
 float probe_fallback_diffuse_shadow(float visibility) {
 #ifdef OPENRAC_CLOUD_SHADOWS
     visibility *= cloud_sun_attenuation;
 #endif
-    return mix(0.1, 1.0, visibility);
+    return visibility;
 }
 
-// Clouds attenuate the visible sun above the artistic shadow floor.
-vec3 probe_shadowed_directional(
-    vec3 directional, vec3 cloud_loss, float visibility, float shadow_floor
-) {
-    return directional * shadow_floor
-           + (directional - cloud_loss) * ((1.0 - shadow_floor) * visibility);
+// Clouds attenuate the visible portion of the sun.
+vec3 probe_shadowed_directional(vec3 directional, vec3 cloud_loss, float visibility) {
+    return (directional - cloud_loss) * visibility;
 }
 
 vec3 probe_shadowed_directional_pair(
-    vec3 directional, vec3 fill, vec3 cloud_loss, float sun_visibility,
-    float fill_visibility, float shadow_floor
+    vec3 sun, vec3 fill, vec3 cloud_loss, float sun_visibility,
+    float fill_visibility
 ) {
-    return probe_shadowed_directional(directional, cloud_loss, sun_visibility, shadow_floor)
-           + fill * ((1.0 - shadow_floor) * (fill_visibility - sun_visibility));
+    return probe_shadowed_directional(sun, cloud_loss, sun_visibility)
+           + fill * fill_visibility;
 }
 
 // Classic receivers retain the game's per-object selection. Enhanced uses the level-wide pair.
@@ -943,7 +978,7 @@ vec3 surface_specular_direct(vec3 p,vec3 n,vec3 eye,vec4 selector,float visibili
 #endif
         }
         result += probe_shadowed_directional(
-                      radiance, cloud_loss, light == 0 ? visibility : fill_visibility, .1
+                      radiance, cloud_loss, light == 0 ? visibility : fill_visibility
                   )
                   * ggx_specular(n, eye, -travel, roughness, f0);
     }
@@ -960,12 +995,12 @@ vec3 surface_specular_direct(vec3 p,vec3 n,vec3 eye,vec4 selector,float visibili
 }
 #endif
 
-// Split full directional and local radiance, and report how much of the primary light clouds remove.
+// Split the main, fill and local radiance, and report how much of the main light clouds remove.
 void probe_direct_parts(
-    vec3 p, vec3 n, vec4 selector, out vec3 directional, out vec3 local, out vec3 cloud_loss,
+    vec3 p, vec3 n, vec4 selector, out vec3 sun, out vec3 local, out vec3 cloud_loss,
     out vec3 fill
 ) {
-    directional = vec3(0.0);
+    sun = vec3(0.0);
     local = vec3(0.0);
     cloud_loss = vec3(0.0);
     fill = vec3(0.0);
@@ -976,21 +1011,19 @@ void probe_direct_parts(
         direction = probe_unit(direction);
         float d = float(dot(mp_vec3(-direction), mp_vec3(n)));
         float response = probe_backlight != 0 ? max(d, -abs(colour.w) * d) : max(d, 0.0);
-        // Both the primary sun and secondary directional fill retain 10%.
         vec3 correction = light == 0 ? probe_sunlight_scale : vec3(1.0);
         // Authored light colours are byte-scaled and sunlight correction is bounded to 0..4.
         // Keep the multi-light sum and all positions/distances/visibility decisions FP32.
         mp_vec3 contribution = max(mp_vec3(colour.rgb), mp_vec3(0)) * mp_vec3(correction)
             * mp_float(response);
-        directional += vec3(contribution);
-        if (light == 1) {
+        if (light == 0) {
+            sun = vec3(contribution);
+#ifdef OPENRAC_CLOUD_SHADOWS
+            cloud_loss = sun * (1.0 - cloud_sun_attenuation);
+#endif
+        } else {
             fill = vec3(contribution);
         }
-#ifdef OPENRAC_CLOUD_SHADOWS
-        if (light == 0) {
-            cloud_loss = vec3(contribution) * (1.0 - cloud_sun_attenuation);
-        }
-#endif
     }
     if (probe_terrain_directional_only != 0) return;
     LOCAL_LIGHT_LOOP(i) {
@@ -1019,9 +1052,9 @@ void probe_direct_parts(
 }
 
 vec3 probe_direct(vec3 p, vec3 n, vec4 selector, float visibility) {
-    vec3 directional, local, cloud_loss, fill;
-    probe_direct_parts(p, n, selector, directional, local, cloud_loss, fill);
-    return probe_shadowed_directional(directional, cloud_loss, visibility, 0.1) + local;
+    vec3 sun, local, cloud_loss, fill;
+    probe_direct_parts(p, n, selector, sun, local, cloud_loss, fill);
+    return probe_shadowed_directional_pair(sun, fill, cloud_loss, visibility, visibility) + local;
 }
 
 // Keep the display transfer curves FP32: chained half powers amplify byte-level banding.

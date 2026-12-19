@@ -553,8 +553,20 @@ if(OPENRAC_ENHANCED_RENDERING OR OPENRAC_PROBE_BAKER)
 endif()
 
 # Probe assets and CPU sampling need neither a graphics context nor Embree.
-add_library(openrac_lighting STATIC enhanced/lighting/probes.cpp enhanced/lighting/probe_fit.cpp enhanced/lighting/probe_texture.cpp enhanced/lighting/probe_depth.cpp enhanced/lighting/probe_atlas.cpp enhanced/lighting/probe_regions.cpp
-  enhanced/lighting/environment.cpp enhanced/lighting/environment_filter.cpp enhanced/lighting/bake_lz4.cpp)
+add_library(openrac_lighting STATIC
+  enhanced/lighting/probes.cpp
+  enhanced/lighting/probe_fit.cpp
+  enhanced/lighting/probe_texture.cpp
+  enhanced/lighting/probe_depth.cpp
+  enhanced/lighting/probe_atlas.cpp
+  enhanced/lighting/probe_regions.cpp
+  enhanced/lighting/probe_bricks.cpp
+  enhanced/lighting/probe_brick_build.cpp
+  enhanced/lighting/probe_brick_candidates.cpp
+  enhanced/lighting/probe_brick_gpu.cpp
+  enhanced/lighting/environment.cpp
+  enhanced/lighting/environment_filter.cpp
+  enhanced/lighting/bake_lz4.cpp)
 target_include_directories(openrac_lighting PUBLIC .)
 option(OPENRAC_BAKE_LZ4 "Enable LZ4 bake asset storage" ON)
 if(OPENRAC_BAKE_LZ4)
@@ -570,6 +582,7 @@ endif()
 target_link_libraries(openrac_lighting PRIVATE openrac_common)
 openrac_warnings(openrac_lighting)
 openrac_add_test(environment SOURCES enhanced/tests/environment_test.cpp LIBS openrac_lighting)
+openrac_add_test(probe_bricks SOURCES enhanced/tests/probe_bricks_test.cpp LIBS openrac_lighting)
 foreach(name IN ITEMS probes probe_atlas probe_regions probe_decode pin)
   openrac_add_test(lighting_${name} SOURCES enhanced/tests/lighting/${name}.cpp
                                     LIBS openrac_lighting)

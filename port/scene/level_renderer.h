@@ -21,6 +21,7 @@
 #include <chrono>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -35,6 +36,7 @@
 #include "renderer/gl/shader.h"
 #include "renderer/renderer.h"
 #include "renderer/settings/render_opt.h"
+#include "renderer/world/fog.h"
 #include "renderer/world/gpu.h"
 #include "scene/level.h"
 #include "scene/level_lighting.h"
@@ -311,14 +313,15 @@ public:
     // Returns whether probe lighting is registered, on and has data.
     bool probes_active() const { return m_lighting && m_lighting->active(); }
 
-    // Returns whether the probe regions are chosen on the GPU from the frame's depth.
-    bool compute_probe_selection() const { return m_lighting && m_lighting->compute_selection(); }
+    // Returns whether local lights are selected from the frame's depth on the GPU.
+    bool needs_local_light_selection() const {
+        return m_lighting && m_lighting->needs_local_light_selection();
+    }
 
-    // Chooses the probe regions `camera` sees from the frame's `depth`.
-    void select_visible_probe_regions(renderer::WorldDepth depth, const renderer::Camera& camera) {
-        // Without registered lighting there are no probe regions to choose.
+    // Builds local-light lists from the frame's depth.
+    void select_local_lights(renderer::WorldDepth depth, const renderer::Camera& camera) {
         if (m_lighting) {
-            m_lighting->select_visible_regions(depth.texture, camera, depth.width, depth.height);
+            m_lighting->select_local_lights(depth.texture, camera, depth.width, depth.height);
         }
     }
 
@@ -397,11 +400,10 @@ public:
         }
     }
 
-    // Streams the probe regions around `camera`; `seconds` since the last call, or -1 at a jump.
-    void update_probe_regions(const renderer::Camera& camera, float seconds = -1) {
-        // Without registered lighting there are no probe regions to stream.
+    // Publishes completed background lighting loads.
+    void update_lighting() {
         if (m_lighting) {
-            m_lighting->update_regions(camera, seconds);
+            m_lighting->update_lighting();
         }
     }
 
@@ -469,6 +471,8 @@ public:
         float near_f,
         float far_f
     );
+    // Picture-only fog from the saved review camera, cleared when the camera is released.
+    void set_review_fog(std::optional<renderer::world::WorldFog> fog);
 
     // Shared lighting for optional world materials outside the mesh renderer.
     std::string atmosphere_source() const;
@@ -1338,6 +1342,15 @@ private:
     ) const;
     std::array<float, 4> m_fog_colour{0, 0, 0, 0};        // w = 1: fog on
     std::array<float, 4> m_fog_params{0, 255, 255, 255};  // slope, offset, lower, upper clamp
+
+    struct FogUniforms {
+        std::array<float, 4> colour;
+        std::array<float, 4> params;
+    };
+
+    std::optional<FogUniforms> m_review_fog;
+    // The selected fog feeds both mesh draws and the volumetric transport pass.
+    [[nodiscard]] FogUniforms visible_fog() const;
     // The joint palettes as the texture holds them, padded with zeros to whole rows.
     std::vector<JointColumns> m_palette_data;
     // The colour shaders: the main mesh shader, its probe fallback (alpha, solid), its early-lit

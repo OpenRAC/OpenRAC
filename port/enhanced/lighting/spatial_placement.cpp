@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <map>
 #include <numeric>
 #include <queue>
 #include <set>
@@ -21,66 +22,6 @@
 
 namespace openrac::lighting::bake_detail {
 namespace {
-// Returns the GI fit settings for probes `spacing` apart, within the probe and grid limits.
-SpatialVolumeFitSettings gi_fit_settings(
-    Float3 spacing, unsigned maximum_probes, unsigned maximum_grids
-) {
-    SpatialVolumeFitSettings gi;
-
-    gi.kind = SpatialVolumeKind::Gi;
-    gi.spacing = spacing;
-    gi.maximum_dimension =
-        std::min(16u, unsigned(std::floor(std::cbrt(double(maximum_probes)) + 1e-5)));
-    gi.maximum_parts = 0;
-    gi.maximum_volumes = maximum_grids;
-
-    return gi;
-}
-
-// Reports the GI fit of `result` that failed, lets the caller see it, then throws.
-[[noreturn]] void reject_gi(
-    SpatialPlacement& result,
-    const SpatialVolumeFitSettings& gi,
-    unsigned maximum_grids,
-    const std::function<void(const SpatialPlacement&)>& on_gi_failure
-) {
-    result.gi_rejected = true;
-
-    // Report each infeasible volume.
-    for (const auto& box : result.gi.volumes) {
-        // Only infeasible ones.
-        if (!box.feasible) {
-            log::info(
-                "layered GI fit: basin {}, {} cells in oversized grid {} x {} x {}",
-                box.basin,
-                box.cells.size(),
-                box.dimensions[0],
-                box.dimensions[1],
-                box.dimensions[2]
-            );
-        }
-    }
-
-    // Let the caller handle the failure.
-    if (on_gi_failure) {
-        on_gi_failure(result);
-    }
-
-    throw std::runtime_error(
-        std::format(
-            "layered GI fit exceeds allocation limits: {} of {} cells uncovered, "
-            "{} oversized grids (maximum {} probes per axis), {} grids (level limit {}); "
-            "no partial plan published",
-            result.gi.uncovered,
-            result.field.cells.size(),
-            result.gi.over_budget,
-            gi.maximum_dimension,
-            result.gi.volumes.size(),
-            maximum_grids
-        )
-    );
-}
-
 // Throws when the reflection fit of `result` is uncovered or over its limits.
 void check_reflection_fit(const SpatialPlacement& result) {
     // Reflections must be covered and within budget.
@@ -286,6 +227,230 @@ Float3 box_corner(Float3 extent, unsigned corner) {
     return local;
 }
 
+float surface_margin(const EnvironmentInfluence& box, Float3 p) {
+    p = box.frame.to_local(p);
+    return std::min(
+        {p[0] - box.minimum[0],
+         p[1] - box.minimum[1],
+         p[2] - box.minimum[2],
+         box.maximum[0] - p[0],
+         box.maximum[1] - p[1],
+         box.maximum[2] - p[2]}
+    );
+}
+
+bool sees_surface(
+    const Scene& scene,
+    const Scene& collision,
+    Float3 camera,
+    const PlayableSurfaceSample& surface,
+    float bias
+) {
+    // Trace to the actual hit and stop just short of it to avoid hitting the surface itself.
+    const auto ray = add(surface.position, mul(camera, -1));
+    const float distance = std::sqrt(dot(ray, ray));
+    if (distance <= 2 * bias) {
+        return true;
+    }
+    const auto direction = mul(ray, 1 / distance);
+    return !scene.occluded(camera, direction, bias, distance - bias)
+           && !collision.occluded(camera, direction, bias, distance - bias);
+}
+
+// Extend an existing influence over visible surfaces of its basin within a small apron.
+// Its photograph and parallax box stay tied to the already fitted free space.
+void fit_visible_reflection_surfaces(
+    const SpatialPlacement& spatial,
+    const Scene& scene,
+    const Scene& collision,
+    std::span<const EnvironmentProbe> captures,
+    const BakeSettings& settings,
+    std::span<EnvironmentInfluence> influences
+) {
+    constexpr float blend = .75f;
+    constexpr float apron = 2.f;
+    const std::vector<EnvironmentInfluence> original(influences.begin(), influences.end());
+    const auto& volumes = spatial.reflection.volumes;
+    for (const auto& surface : spatial.surface_receivers) {
+        if (surface.basin == ~0u) {
+            continue;
+        }
+        const auto point = add(surface.position, mul(surface.normal, .5f));
+        float best = -apron;
+        auto selected = influences.size();
+        for (std::size_t i = 0; i < influences.size(); ++i) {
+            if (volumes[i].basin != surface.basin
+                || surface_margin(original[i], point) < blend - apron) {
+                continue;
+            }
+            const float margin = surface_margin(influences[i], point);
+            if (margin > best) {
+                best = margin;
+                selected = i;
+            }
+        }
+        if (selected == influences.size() || best >= blend) {
+            continue;
+        }
+        auto& influence = influences[selected];
+        if (!sees_surface(
+                scene, collision, captures[influence.capture].position, surface, settings.ray_bias
+            )) {
+            continue;
+        }
+        const auto local = influence.frame.to_local(point);
+        for (unsigned axis = 0; axis < 3; ++axis) {
+            influence.minimum[axis] = std::min(influence.minimum[axis], local[axis] - blend);
+            influence.maximum[axis] = std::max(influence.maximum[axis], local[axis] + blend);
+        }
+    }
+    for (std::size_t i = 0; i < influences.size(); ++i) {
+        auto& box = influences[i];
+        if (box.minimum == original[i].minimum && box.maximum == original[i].maximum) {
+            continue;
+        }
+        for (const auto& cell : spatial.field.cells) {
+            constexpr float ownership_margin = .25f;
+            if (cell.basin == volumes[i].basin
+                || surface_margin(box, cell.position) < ownership_margin
+                || surface_margin(original[i], cell.position) >= ownership_margin) {
+                continue;
+            }
+            // Clip only the face needed to keep this cell outside strong foreign coverage.
+            // Later clips can only shrink the box, so earlier ownership checks stay valid.
+            const auto local = box.frame.to_local(cell.position);
+            float best_cut = INFINITY;
+            float* edge = nullptr;
+            float limit = 0;
+            for (unsigned axis = 0; axis < 3; ++axis) {
+                const float lower = local[axis] - ownership_margin + .001f;
+                const float upper = local[axis] + ownership_margin - .001f;
+                if (lower <= original[i].minimum[axis] + .001f
+                    && lower - box.minimum[axis] < best_cut) {
+                    best_cut = lower - box.minimum[axis];
+                    edge = &box.minimum[axis];
+                    limit = std::min(lower, original[i].minimum[axis]);
+                }
+                if (upper >= original[i].maximum[axis] - .001f
+                    && box.maximum[axis] - upper < best_cut) {
+                    best_cut = box.maximum[axis] - upper;
+                    edge = &box.maximum[axis];
+                    limit = std::max(upper, original[i].maximum[axis]);
+                }
+            }
+            if (edge) {
+                *edge = limit;
+            }
+        }
+    }
+}
+
+// Large influence boxes cannot always grow safely. Cover coherent missing patches with
+// smaller influences that reuse the basin's capture and its original parallax proxy.
+void fit_local_reflection_patches(
+    const SpatialPlacement& spatial,
+    const Scene& scene,
+    const Scene& collision,
+    std::span<const EnvironmentProbe> captures,
+    std::span<const unsigned> capture,
+    const BakeSettings& settings,
+    std::vector<EnvironmentInfluence>& influences,
+    std::vector<unsigned>& owners
+) {
+    constexpr float blend = .75f;
+    constexpr unsigned maximum_patches = 128;
+
+    struct Patch {
+        Float3 minimum, maximum;
+        unsigned basin, samples = 0;
+        bool water = false;
+    };
+
+    std::map<std::array<int, 4>, Patch> patches;
+    for (const auto& surface : spatial.surface_receivers) {
+        if (surface.basin == ~0u) {
+            continue;
+        }
+        const auto point = add(surface.position, mul(surface.normal, .5f));
+        if (std::ranges::any_of(influences, [&](const auto& box) {
+                return surface_margin(box, point) >= blend;
+            })) {
+            continue;
+        }
+        const auto& photo = captures[capture[surface.basin]];
+        if (!sees_surface(scene, collision, photo.position, surface, settings.ray_bias)) {
+            continue;
+        }
+        const std::array key{
+            int(surface.basin),
+            int(std::floor(point[0] / 2)),
+            int(std::floor(point[1] / 2)),
+            int(std::floor(point[2] / 2))
+        };
+        auto& patch = patches.try_emplace(key, Patch{point, point, surface.basin}).first->second;
+        for (unsigned axis = 0; axis < 3; ++axis) {
+            patch.minimum[axis] = std::min(patch.minimum[axis], point[axis]);
+            patch.maximum[axis] = std::max(patch.maximum[axis], point[axis]);
+        }
+        ++patch.samples;
+        patch.water |= surface.water;
+    }
+    std::vector<Patch> ranked;
+    ranked.reserve(patches.size());
+    for (const auto& [key, patch] : patches) {
+        if (patch.samples >= 2 || patch.water) {
+            ranked.push_back(patch);
+        }
+    }
+    std::stable_sort(ranked.begin(), ranked.end(), [](const Patch& a, const Patch& b) {
+        return std::pair{a.water, a.samples} > std::pair{b.water, b.samples};
+    });
+    const auto limit =
+        std::min<std::size_t>(kEnvironmentProbeLimit, influences.size() + maximum_patches);
+    for (const auto& patch : ranked) {
+        if (influences.size() >= limit) {
+            break;
+        }
+        if (std::ranges::any_of(influences, [&](const auto& region) {
+                for (unsigned corner = 0; corner < 8; ++corner) {
+                    Float3 p{};
+                    for (unsigned axis = 0; axis < 3; ++axis) {
+                        p[axis] = corner & (1u << axis) ? patch.maximum[axis] : patch.minimum[axis];
+                    }
+                    if (surface_margin(region, p) < blend) {
+                        return false;
+                    }
+                }
+                return true;
+            })) {
+            continue;
+        }
+        EnvironmentInfluence box;
+        box.capture = capture[patch.basin];
+        const auto& photo = captures[box.capture];
+        box.projection =
+            EnvironmentProjection{photo.frame, photo.projection_minimum, photo.projection_maximum};
+        const auto crosses_basin = [&] {
+            return std::ranges::any_of(spatial.field.cells, [&](const auto& cell) {
+                return cell.basin != patch.basin && surface_margin(box, cell.position) >= .25f;
+            });
+        };
+        // Leave room for receiver positions between the view-ray hits.
+        constexpr float padded_blend = 1.375f;
+        box.minimum = add(patch.minimum, {-padded_blend, -padded_blend, -padded_blend});
+        box.maximum = add(patch.maximum, {padded_blend, padded_blend, padded_blend});
+        if (crosses_basin()) {
+            box.minimum = add(patch.minimum, {-blend, -blend, -blend});
+            box.maximum = add(patch.maximum, {blend, blend, blend});
+        }
+        if (crosses_basin()) {
+            continue;
+        }
+        influences.push_back(box);
+        owners.push_back(patch.basin);
+    }
+}
+
 // The inputs of capture placement besides the scenes and GI.
 struct CaptureInputs {
     std::span<const EnvironmentFloorSample> floors;  // Source floors.
@@ -302,11 +467,13 @@ struct CapturePlacer {
         const BakeScene& geometry,
         std::span<const ProbeVolume> gi,
         const CaptureInputs& inputs,
-        EnvironmentPlacementReport& report
+        EnvironmentPlacementReport& report,
+        const ProbeBricks* bricks,
+        const ProbeVolume* captures
     )
         : scene(render, {}, {.prepare_emission_averages = false}),
           collision(geometry, {}, {.prepare_emission_averages = false}),
-          lighting(gi),
+          lighting(gi, bricks, captures),
           field(inputs.spatial.field),
           plan(inputs.spatial.reflection),
           floors(inputs.floors),
@@ -350,8 +517,10 @@ struct CapturePlacer {
         }
     }
 
-    // Make an influence region for each volume.
-    void add_influences(std::vector<EnvironmentInfluence>& influences) {
+    // Fit influence regions and report the final bounds.
+    void add_influences(
+        const SpatialPlacement& spatial, std::vector<EnvironmentInfluence>& influences
+    ) {
         influences.clear();
 
         // Make an influence region for each volume.
@@ -368,8 +537,23 @@ struct CapturePlacer {
                 photo.frame, photo.projection_minimum, photo.projection_maximum
             };
             influences.push_back(region);
-            report.influence_captures.push_back(region.capture);
             report.influence_owners.push_back(v.basin);
+        }
+
+        fit_visible_reflection_surfaces(spatial, scene, collision, captures, settings, influences);
+        fit_local_reflection_patches(
+            spatial,
+            scene,
+            collision,
+            captures,
+            capture,
+            settings,
+            influences,
+            report.influence_owners
+        );
+        for (const auto& region : influences) {
+            const auto& photo = captures[region.capture];
+            report.influence_captures.push_back(region.capture);
             EnvironmentProbe bounds;
 
             bounds.frame = region.frame;
@@ -385,6 +569,30 @@ struct CapturePlacer {
         report.unpruned_probes = unsigned(influences.size());
     }
 
+    // Measure support at the shared surface receivers with the final reflection and GI fields.
+    void report_surface_coverage(
+        std::span<const PlayableSurfaceSample> surfaces,
+        std::span<const EnvironmentInfluence> influences
+    ) {
+        for (const auto& surface : surfaces) {
+            if (surface.basin == ~0u) {
+                continue;
+            }
+            ++report.visible_surface_receivers;
+            const auto receiver = add(surface.position, mul(surface.normal, .5f));
+            report.visible_surface_reflection_misses +=
+                std::ranges::none_of(influences, [&](const auto& box) {
+                    return surface_margin(box, receiver) >= .75f;
+                });
+            ProbeRegionSupport support;
+            const auto sample = lighting.sample_result(
+                surface.position, surface.normal, surface.view, options, &support
+            );
+            report.visible_surface_gi_misses += !sample;
+            report.visible_surface_gi_sparse += sample.has_value() && support.dense == 0;
+        }
+    }
+
     // Every cell must be covered.
     void check_coverage(const std::vector<EnvironmentInfluence>& influences) {
         // Check each cell.
@@ -396,7 +604,7 @@ struct CapturePlacer {
             // Each region.
             for (unsigned i = 0; i < influences.size(); ++i) {
                 // Its basin's region that covers it.
-                if (plan.volumes[i].basin == cell.basin
+                if (report.influence_owners[i] == cell.basin
                     && environment_probe_coverage(report.capture_bounds[i], cell.position) >= .2f) {
                     receiver.probes.push_back(influences[i].capture);
                 }
@@ -678,11 +886,10 @@ SpatialPlacement build_spatial_placement(
     std::span<const EnvironmentFloorSample> floors,
     const BakeSettings& settings,
     const SpatialPlacementSettings& placement,
-    const BakeExecution& execution,
-    const std::function<void(const SpatialPlacement&)>& on_gi_failure
+    const BakeExecution& execution
 ) {
     SpatialPlacement result;
-    const auto& [watershed, gi_request, reflection_box_distance] = placement;
+    const auto& [watershed, reflection_box_distance] = placement;
 
     result.air_height = settings.traversal.player_height * watershed.air_height_scale;
     result.field = build_spatial_watershed(geometry, floors, settings, watershed, execution);
@@ -697,20 +904,10 @@ SpatialPlacement build_spatial_placement(
         result.field.cells.size(),
         result.field.basins.size()
     );
-    if (!gi_request && !reflection_box_distance) {
+    if (!reflection_box_distance) {
         return result;
     }
     const SpatialVolumeFitData fit_data(result.field);
-    if (gi_request) {
-        const auto& [spacing, maximum_probes, maximum_grids] = *gi_request;
-        const auto gi = gi_fit_settings(spacing, maximum_probes, maximum_grids);
-        result.gi = fit_spatial_volumes(fit_data, gi, execution);
-        if (result.gi.uncovered || result.gi.over_budget
-            || result.gi.volumes.size() > maximum_grids) {
-            reject_gi(result, gi, maximum_grids, on_gi_failure);
-        }
-    }
-
     if (reflection_box_distance) {
         SpatialVolumeFitSettings reflection;
         reflection.maximum_extent = 2 * *reflection_box_distance;
@@ -773,7 +970,9 @@ std::vector<EnvironmentProbe> place_spatial_environment_probes(
     const EnvironmentBakeSettings& options,
     const SpatialPlacement& spatial,
     EnvironmentPlacementReport& report,
-    std::vector<EnvironmentInfluence>& influences
+    std::vector<EnvironmentInfluence>& influences,
+    const ProbeBricks* bricks,
+    const ProbeVolume* captures
 ) {
     report = {};
     report.layered_regions = true;
@@ -783,11 +982,14 @@ std::vector<EnvironmentProbe> place_spatial_environment_probes(
         throw std::runtime_error("layered basins exceed reflection photograph budget");
     }
 
-    CapturePlacer placer(render, geometry, gi, {floors, settings, options, spatial}, report);
+    CapturePlacer placer(
+        render, geometry, gi, {floors, settings, options, spatial}, report, bricks, captures
+    );
 
     placer.count_floors();
     placer.place_all();
-    placer.add_influences(influences);
+    placer.add_influences(spatial, influences);
+    placer.report_surface_coverage(spatial.surface_receivers, influences);
     placer.check_coverage(influences);
     report.coverage_hash = environment_capture_hash(placer.captures, 0, influences);
     placer.scene.check_error();

@@ -43,8 +43,10 @@ enum class BufferVisibility : std::uint8_t {
 
 // Combined shortlist kernels can capture metadata without declaring inactive sampler branches.
 enum class ComputeInputs : std::uint8_t {
-    // Every sampler and buffer the program reflects.
+    // Sampled resources and uniform buffers.
     All,
+    // Also capture storage blocks declared readonly. Writes still require explicit uses.
+    WithReadOnlyStorage,
     // Only the uniform blocks.
     UniformBlocks
 };
@@ -234,8 +236,7 @@ private:
     [[nodiscard]] Result<void> transfer_buffer(
         const renderer::graph::BufferCopy& copy, bool encode
     );
-    // Adds the bound program's uniform, sampler and, for graphics, storage reads to `pass`, read by
-    // `stages`. `pass` is left as it was when a capture fails.
+    // Adds reflected reads at `stages` to `pass`. Leaves `pass` untouched on failure.
     [[nodiscard]] Result<void> capture_shader_reads(
         renderer::graph::Pass& pass, renderer::graph::Stage stages, ComputeInputs inputs
     );
@@ -247,9 +248,9 @@ private:
     [[nodiscard]] Result<void> capture_sampled_reads(
         renderer::graph::Pass& reads, const detail::Program& program, renderer::graph::Stage stages
     );
-    // Captures the bound graphics program's read-only storage allocation ranges.
-    [[nodiscard]] Result<void> capture_graphics_storage_reads(
-        renderer::graph::Pass& reads, const detail::Program& program
+    // Captures storage allocation ranges, with compute restricted to readonly blocks.
+    [[nodiscard]] Result<void> capture_storage_reads(
+        renderer::graph::Pass& reads, const detail::Program& program, renderer::graph::Stage stages
     );
     // Owns declarations and borrowed allocation bindings until this synchronous recording ends.
     struct Recording;

@@ -47,12 +47,10 @@
       },
       "set": {
         "emission": {
-          "bake_mesh_rgb": [
-            3.59852165,
-            0.102025233,
-            0.0244561443
-          ],
-          "bake_mode": "mesh"
+          "runtime_intensity": 2,
+          "bake_intensity": 20,
+          "bake_mode": "texture",
+          "use_base_texture": true
         }
       }
     },

@@ -99,7 +99,8 @@ void LevelScene::prepare_atmosphere_inputs(
         state.world_shadows_prepared = true;
     }
 
-    m_lighting->prepare_atmosphere(*this, input, state.target, m_fog_colour, m_fog_params);
+    const auto fog = visible_fog();
+    m_lighting->prepare_atmosphere(*this, input, state.target, fog.colour, fog.params);
     state.atmosphere_prepared = true;
 }
 

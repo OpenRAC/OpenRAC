@@ -31,6 +31,7 @@ void embed_spatial_preview(std::ostream& out, const std::filesystem::path& spati
 std::filesystem::path write_debug_preview(
     const std::filesystem::path& level,
     const std::filesystem::path& bake,
-    bool generate_prototypes = true
+    bool generate_prototypes = true,
+    bool render_geometry = false
 );
 }  // namespace openrac::lighting

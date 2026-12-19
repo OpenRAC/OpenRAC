@@ -73,7 +73,6 @@ enum class Opt : std::uint8_t {
     FsrObjectHistoryReuse,
     FsrFloat16,        // fsr-float16: vendor half-precision history filtering
     ShadowFrameReuse,  // shadow-frame-reuse: atmosphere and early lighting share this frame's maps
-    ProbeTranslucentTiles,  // probe-translucent-tiles: depth-independent region masks for blending
     ShadowDryShaders,       // shadow-dry-shaders: omit unused water deformation for dry casters
     MotionBlurUniqueSeeds,  // motion-blur-unique-seeds: skip already-tested flood sources
     MotionBlurSetupReuse,   // motion-blur-setup-reuse: retain unchanged flood uniforms
@@ -87,8 +86,6 @@ enum class Opt : std::uint8_t {
     PrepassRigid,     // prepass-rigid: static dry depth/normal shaders without skinning
     EffectStaticControls,    // effect-static-controls: omit unused effect fragment paths
     WaterLocalShader,        // water-local-shader: specialise local-window water sampling
-    ProbeSelectionVariants,  // probe-selection-variants: separate shortlist and tile kernels
-    EarlyProbeSetup,         // early-probe-setup: prepare receiver atlas coordinates once per grid
     VkDrawUniform,           // vk-draw-uniform: opt-in vertex draw integer as a push constant
     ShaderFloat16,           // shader-float16: audited local mixed-precision arithmetic
     CameraVisibilityReuse,   // camera-visibility-reuse: depth and colour share GPU visibility

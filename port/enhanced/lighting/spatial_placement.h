@@ -16,21 +16,13 @@ namespace openrac::lighting::bake_detail {
 struct SpatialPlacement {
     SpatialWatershed field;  // The spatial watershed.
     // GI grids, and reflection boxes.
-    SpatialVolumePlan gi;
     SpatialVolumePlan reflection;
-    float air_height = 0;      // Air reach above the floors.
-    bool gi_rejected = false;  // True when the GI fit broke a limit.
-};
-
-struct SpatialGiFit {
-    Float3 spacing;
-    unsigned maximum_probes;
-    unsigned maximum_grids;
+    std::vector<PlayableSurfaceSample> surface_receivers;
+    float air_height = 0;  // Air reach above the floors.
 };
 
 struct SpatialPlacementSettings {
     SpatialWatershedSettings watershed{};
-    std::optional<SpatialGiFit> gi = std::nullopt;
     std::optional<float> reflection_box_distance = std::nullopt;
 };
 
@@ -40,14 +32,12 @@ std::vector<EnvironmentFloorSample> spherical_terrain_floors(
 );
 
 // Builds the field over `floors` and fits requested GI grids and automatic reflection boxes.
-// Calls `on_gi_failure` before throwing when the GI fit fails.
 SpatialPlacement build_spatial_placement(
     const BakeScene& geometry,
     std::span<const EnvironmentFloorSample> floors,
     const BakeSettings& settings,
     const SpatialPlacementSettings& placement,
-    const BakeExecution& execution = {1},
-    const std::function<void(const SpatialPlacement&)>& on_gi_failure = {}
+    const BakeExecution& execution = {1}
 );
 // Returns the rooms of the field's basins, giving each floor the island of its nearest cell.
 RoomLayout spatial_floor_layout(
@@ -64,6 +54,8 @@ std::vector<EnvironmentProbe> place_spatial_environment_probes(
     const EnvironmentBakeSettings& options,
     const SpatialPlacement& spatial,
     EnvironmentPlacementReport& report,
-    std::vector<EnvironmentInfluence>& influences
+    std::vector<EnvironmentInfluence>& influences,
+    const ProbeBricks* bricks = nullptr,
+    const ProbeVolume* captures = nullptr
 );
 }  // namespace openrac::lighting::bake_detail

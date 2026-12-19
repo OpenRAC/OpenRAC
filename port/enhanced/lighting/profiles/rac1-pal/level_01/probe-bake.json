@@ -3,9 +3,6 @@
   "playable_space": {
     "minimum_swim_depth": 0.85
   },
-  "regions": {
-    "adaptive_density": true
-  },
   "environment_probes": {
     "enabled": true,
     "resolution": 64,

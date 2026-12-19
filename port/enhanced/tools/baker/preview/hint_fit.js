@@ -2,7 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 
 function tracePreviewCollision(vertices, start, ray, near, far, ignored) {
-  let triangle = -1, distance = far;
+  let triangle = -1, distance = far, barycentric;
   for (let t = 0; t < vertices.length; t += 9) {
     if (ignored?.[t / 9]) continue;
     if (ray[2] === 0 && (start[2] < Math.min(vertices[t+2], vertices[t+5], vertices[t+8])
@@ -22,9 +22,47 @@ function tracePreviewCollision(vertices, start, ray, near, far, ignored) {
     if (hit >= near && hit < distance) {
       distance = hit;
       triangle = t / 9;
+      barycentric = [u, v];
     }
   }
-  return triangle < 0 ? null : {triangle, distance, position: start.map((value, i) => value + distance * ray[i])};
+  return triangle < 0 ? null : {triangle, distance, barycentric,
+    position: start.map((value, i) => value + distance * ray[i])};
+}
+
+// Bounds over consecutive triangles keep hover picking inexpensive on large exported scenes.
+function createPreviewRayPicker(vertices) {
+  const chunks = [];
+  const chunkSize = 64 * 9;
+  for (let first = 0; first < vertices.length; first += chunkSize) {
+    const data = vertices.subarray(first, first + chunkSize);
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < data.length; ++i) {
+      const axis = i % 3;
+      lo[axis] = Math.min(lo[axis], data[i]);
+      hi[axis] = Math.max(hi[axis], data[i]);
+    }
+    chunks.push({data, first: first / 9, lo, hi});
+  }
+  return ({start, ray, near, far}) => {
+    let hit = null;
+    for (const chunk of chunks) {
+      let enter = near, exit = hit?.distance ?? far;
+      for (let axis = 0; axis < 3 && enter <= exit; ++axis) {
+        if (ray[axis] === 0) {
+          if (start[axis] < chunk.lo[axis] || start[axis] > chunk.hi[axis]) exit = -Infinity;
+        } else {
+          const a = (chunk.lo[axis] - start[axis]) / ray[axis];
+          const b = (chunk.hi[axis] - start[axis]) / ray[axis];
+          enter = Math.max(enter, Math.min(a, b));
+          exit = Math.min(exit, Math.max(a, b));
+        }
+      }
+      if (enter > exit) continue;
+      const candidate = tracePreviewCollision(chunk.data, start, ray, near, hit?.distance ?? far);
+      if (candidate) { candidate.triangle += chunk.first; hit = candidate; }
+    }
+    return hit;
+  };
 }
 
 function validHintPoint(point) {

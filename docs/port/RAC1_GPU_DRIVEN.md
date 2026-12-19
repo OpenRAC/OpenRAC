@@ -85,10 +85,8 @@ Opaque colour batches across layers when GPU visibility/materials and reusable
 prepass depth are available. It tests `EQUAL` with depth writes off. Runs stop
 at translucent, glow, metal or effect work to preserve pass order. Visibility
 is calculated once per layer. Otherwise original scheduling applies.
-Blended receivers use a second conservative probe-region mask built from each tile's four
-side planes, without opaque depth bounds. Their surfaces may occupy any depth, including
-empty opaque tiles. Secondary views and mismatched viewports retain the full selected lookup.
-The `probe-translucent-tiles` registry switch keeps that full lookup as its reference.
+Opaque and blended receivers both use the world-space perfect hash to retrieve the local GI
+brick and its candidate probe list, with sparse fallback beyond local coverage.
 
 Specialised static solid, static cutout, opaque moby and static translucent
 programs reduce unused controls. Solid shaders have no discard; static shaders
@@ -172,7 +170,7 @@ visibility A) plus an eight-byte surface guide: 12 bytes per half-resolution cel
 Hero-shadow visibility uses spare guide bits. GTAO's 3x3 filter is fused
 into early lighting and attenuates GI before encoding; colour shaders do not
 apply AO again. Albedo, GI strength, direct light and emission stay in materials.
-The 10% directional/fill shadow floor remains.
+Full occlusion blocks the main and fill lights independently.
 
 ### Compute GTAO and depth reuse
 

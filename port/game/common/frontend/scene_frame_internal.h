@@ -20,6 +20,7 @@ struct SceneFrame {
     const settings::Settings& graphics;  // Settings copied with that job.
     FramePresentation& output;           // Shared result, published by the worker handoff mutex.
     renderer::FrameInput input{};        // Views into scene and the shadow storage below.
+    assets::EnvTransitionView review_environment{};  // Selected at a saved review camera pose.
     std::vector<renderer::ShadowCapsule> shadows{};  // Interpolated capsule storage for input.
     std::vector<renderer::ShadowSet> shadow_sets{};  // Interpolated further casters for input.
     bool temporal = false;    // Temporal reconstruction is active for this scene.

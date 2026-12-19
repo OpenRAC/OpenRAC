@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "textures": [
+    {
+      "output": "tie-0070-blue-emission.png",
+      "mode": "source",
+      "source": "textures/tie_0070.png",
+      "cyan_range": [14, 80]
+    },
+    {
+      "output": "terrain-0032-blue-emission.png",
+      "mode": "source",
+      "source": "textures/terrain_0032.png",
+      "cyan_range": [14, 80]
+    }
+  ]
+}

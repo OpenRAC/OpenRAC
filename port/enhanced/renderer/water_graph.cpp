@@ -24,7 +24,10 @@ constexpr graph::Stage kShaders =
 
 // Builds explicit storage accesses before capturing the bound kernel's sampler and uniform inputs.
 Result<graph::Pass> water_pass(
-    vkgl::GraphExecution& execution, std::string_view name, std::span<const WaterBufferUse> buffers
+    vkgl::GraphExecution& execution,
+    std::string_view name,
+    std::span<const WaterBufferUse> buffers,
+    ComputeInputs inputs
 ) {
     graph::Pass pass{std::string(name)};
 
@@ -46,7 +49,11 @@ Result<graph::Pass> water_pass(
         );
     }
 
-    const auto captured = execution.capture_compute_reads(pass);
+    const auto captured = execution.capture_compute_reads(
+        pass,
+        inputs == ComputeInputs::WithReadOnlyStorage ? vkgl::ComputeInputs::WithReadOnlyStorage
+                                                     : vkgl::ComputeInputs::All
+    );
 
     // Invalid sampler or uniform imports must fail before dispatch.
     if (!captured) {
@@ -61,7 +68,8 @@ Result<graph::Pass> water_pass(
 Result<void> water_compute_pass(
     std::string_view name,
     std::span<const WaterBufferUse> buffers,
-    const std::function<void()>& record
+    const std::function<void()>& record,
+    ComputeInputs inputs
 ) {
     // An absent callback cannot produce the declared water data.
     if (!record) {
@@ -71,7 +79,7 @@ Result<void> water_compute_pass(
     // Vulkan declares the water kernel dependencies before recording.
     if (gl::is_vulkan()) {
         vkgl::GraphExecution execution;
-        auto pass = water_pass(execution, name, buffers);
+        auto pass = water_pass(execution, name, buffers, inputs);
 
         // Do not publish partially declared water outputs after an input failure.
         if (!pass) {
@@ -88,6 +96,7 @@ Result<void> water_compute_pass(
 #else
     (void)name;
     (void)buffers;
+    (void)inputs;
 #endif
     // Reference kernels originally used one trailing storage/texel dependency.
     try {

@@ -64,6 +64,8 @@ void write_profile_settings(std::ostream& output, const LevelBakeProfile& profil
            << ",\"texture_compression\":\"" << probe_texture_name(settings.texture_format) << '"'
            << ",\"depth_compression\":\"RG16 UNORM local mean/spread (canonical maps)\""
            << ",\"emission_averaging_version\":1"
+           // Both native cache validation and launcher readiness compare this profile.
+           << ",\"playable_surface_coverage_version\":1"
            << ",\"probe_format_version\":" << kProbeFormatVersion
            << ",\"bake_version\":" << kProbeBakeVersion << ",\"sparse_spacing\":[" << spacing[0]
            << ',' << spacing[1] << ',' << spacing[2] << "],\"dense_spacing\":["
@@ -463,6 +465,7 @@ std::string describe_level_bake_profile(const LevelBakeProfile& profile) {
 
     write_transport_settings(output, profile);
     write_playable_space(output, profile);
+    output << ",\"free_probe_placement_version\":13";
     if (profile.dobbo_building_transport_version != 0) {
         output << ",\"dobbo_building_transport_version\":"
                << profile.dobbo_building_transport_version;
@@ -572,8 +575,8 @@ void write_scene_report(
            << "\nsurface_emission_scale " << settings.surface_emission_scale << "\nsky_intensity "
            << settings.sky_intensity << "\npoint_emitters " << exported.scene.point_emitters.size()
            << "\nemission_vertex_colour_triangles " << vertex_emitters << "\nsky_model "
-           << (1 - settings.sky_weight) << " * primary directional colour + " << settings.sky_weight
-           << " * sky_intensity * sky"
+           << "sky_intensity * (" << (1 - settings.sky_weight) << " * primary directional colour + "
+           << settings.sky_weight << " * sky)"
            << "\nprimary_directional_colour " << exported.scene.primary_directional_colour[0] << ' '
            << exported.scene.primary_directional_colour[1] << ' '
            << exported.scene.primary_directional_colour[2]

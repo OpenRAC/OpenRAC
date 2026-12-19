@@ -260,6 +260,7 @@ bool face_the_hero() {
 
     place_review_camera(s.level, eye, forward);
     s.review_placement->follow_local_gravity = true;
+    s.review_placement->use_environment_volume = false;
 
     return true;
 }

@@ -65,7 +65,7 @@ void main() {
         }
         if(test==11) surface.coverage=0.;
         if(test==12) surface.eye=vec3(0);
-        value=fur_direct_lighting(surface,vec3(0),vec4(0),test==5?0.:(test==7?.5:1.),vec3(.8,.4,.1)).r;
+        value=fur_direct_lighting(surface,vec3(0),vec4(0),test==5?0.:(test==7?.5:1.),1.,vec3(.8,.4,.1)).r;
     } else if(test==13) {
         value=fur_scattering(n,eye,-light);
     } else if(test>=14 && test<=16) {
@@ -95,7 +95,7 @@ void main() {
         value=fur_indirect_lighting(surface,vec3(1e6),vec3(.5)).r;
     } else if(test==27 || test==28) {
         light_sets[0]=vec4(1e6);light_sets[1]=vec4(-light,0);
-        value=fur_direct_lighting(surface,vec3(0),vec4(0),test==28?0.:1.,vec3(.8,.4,.1)).r;
+        value=fur_direct_lighting(surface,vec3(0),vec4(0),test==28?0.:1.,1.,vec3(.8,.4,.1)).r;
     }
     if(test==29 || test==30) {
         vec3 response=fur_indirect_lighting(surface,vec3(1),vec3(.8,.4,.1));

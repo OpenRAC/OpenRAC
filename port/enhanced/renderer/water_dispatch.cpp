@@ -20,7 +20,6 @@ namespace wgl = renderer::world::gl;
 
 void Water::update_lighting(const renderer::FrameInput& input) {
     m_light.use();
-    glUniform1i(m_light.uniform("probe_region_masks"), 15);
     m_scene.bind_surface_lighting(m_light, input.camera);
     glUniform1i(m_light.uniform("water_coast"), 12);
     glUniform1i(m_light.uniform("water_bodies"), 11);
@@ -35,9 +34,12 @@ void Water::update_lighting(const renderer::FrameInput& input) {
         m_buffers[kLighting], m_light_count * sizeof(Texel), renderer::graph::Access::Write
     }};
     // Inputs are captured after surface lighting has bound the current probe/shadow resources.
-    const auto result = water_compute_pass("water lighting cache", uses, [&] {
-        glDispatchCompute((m_light_count + 63) / 64, 1, 1);
-    });
+    const auto result = water_compute_pass(
+        "water lighting cache",
+        uses,
+        [&] { glDispatchCompute((m_light_count + 63) / 64, 1, 1); },
+        ComputeInputs::WithReadOnlyStorage
+    );
 
     // Incomplete water outputs cannot be published to later shader consumers.
     if (!result) {

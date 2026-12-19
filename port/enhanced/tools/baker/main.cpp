@@ -40,6 +40,7 @@
 #include "enhanced/tools/baker/output/debug_preview.h"
 #include "enhanced/tools/baker/output/environment_stage.h"
 #include "enhanced/tools/baker/output/gi_support_audit.h"
+#include "enhanced/tools/baker/output/probe_packaging.h"
 #include "enhanced/tools/baker/output/report.h"
 #include "enhanced/tools/baker/pipeline/bake_json.h"
 #include "enhanced/tools/baker/pipeline/coordinator.h"
@@ -109,6 +110,11 @@ void usage() {
            "support)\n"
         << "openrac-enhanced-baker --level-dir DIR [--inspect | --output FILE | --verify FILE]\n"
         << "openrac-enhanced-baker --audit-gi BAKE_DIR --receivers RECEIVERS.json\n"
+        << "openrac-enhanced-baker --bake-bricks BAKE_DIR OUTPUT.orpb [RADIUS_MULTIPLIER]\n"
+        << "openrac-enhanced-baker --hash-bricks INPUT.orpb OUTPUT.orpb\n"
+        << "openrac-enhanced-baker --pack-runtime-bake BAKE_ROOT OUTPUT [--with-diagnostics]\n"
+        << "openrac-enhanced-baker --bake-free-bricks BAKE_DIR LEVEL_DIR OUTPUT.orpb "
+           "[RADIUS_MULTIPLIER]\n"
         << "openrac-enhanced-baker --probe-header-bytes FILE (hex prefix, unwraps LZ4)\n"
         << "openrac-enhanced-baker --infer-interiors INPUT.json OUTPUT.json [SPACING]\n"
         << "openrac-enhanced-baker --prepare-level-interiors LEVEL_DIR GAMEPLAY.bin OUTPUT_DIR\n"
@@ -126,7 +132,8 @@ void usage() {
         << "  --debug-preview (with --batch-output: write bake-preview.html)\n"
         << "  --structure-preview DIR --level-dir LEVEL_DIR (preview structure placement without "
            "baking)\n"
-        << "  --debug-preview-from BAKE_DIR --level-dir LEVEL_DIR [--no-prototypes] (preview an "
+        << "  --debug-preview-from BAKE_DIR --level-dir LEVEL_DIR [--no-prototypes] "
+           "[--render-geometry] (preview an "
            "existing bake)\n"
         << "  --refresh-reflection-coverage BAKE_DIR --level-dir LEVEL_DIR (read-only surface "
            "audit)\n"
@@ -561,6 +568,45 @@ int audit_gi(int argc, char** argv) {
     return 0;
 }
 
+int bake_bricks(int argc, char** argv) {
+    if (argc < 4 || argc > 5) {
+        throw std::runtime_error("--bake-bricks requires BAKE_DIR OUTPUT.orpb [RADIUS_MULTIPLIER]");
+    }
+    std::cout << bake_probe_brick_sidecar(argv[2], argv[3], argc == 5 ? real(argv[4]) : 1.25f);
+    return 0;
+}
+
+int hash_bricks(int argc, char** argv) {
+    if (argc != 4) {
+        throw std::runtime_error("--hash-bricks requires INPUT.orpb OUTPUT.orpb");
+    }
+    std::cout << hash_probe_brick_sidecar(argv[2], argv[3]);
+    return 0;
+}
+
+int bake_free_bricks(int argc, char** argv) {
+    if (argc < 5 || argc > 6) {
+        throw std::runtime_error(
+            "--bake-free-bricks requires BAKE_DIR LEVEL_DIR OUTPUT.orpb [RADIUS_MULTIPLIER]"
+        );
+    }
+    std::cout
+        << bake_probe_brick_sidecar(argv[2], argv[4], argc == 6 ? real(argv[5]) : 1.6f, argv[3]);
+    return 0;
+}
+
+// Builds a standalone gameplay cache from a complete authoring bake.
+int pack_runtime(int argc, char** argv) {
+    if (argc < 4 || argc > 5 || (argc == 5 && std::string_view(argv[4]) != "--with-diagnostics")) {
+        throw std::runtime_error(
+            "--pack-runtime-bake requires BAKE_ROOT OUTPUT [--with-diagnostics]"
+        );
+    }
+    pack_runtime_bake(argv[2], argv[3], argc == 5);
+    std::cout << "Runtime bake: " << argv[3] << '\n';
+    return 0;
+}
+
 // Refreshes a bake's reflection coverage report. Returns the exit code, 0.
 int refresh_reflection_coverage(int argc, char** argv) {
     // The refresh takes a bake and a level.
@@ -599,16 +645,29 @@ int structure_preview(int argc, char** argv) {
 
 // Writes a debug preview from a finished bake. Returns the exit code, 0.
 int debug_preview_from(int argc, char** argv) {
-    const bool no_prototypes = argc == 6 && std::string_view(argv[5]) == "--no-prototypes";
-
-    // The preview takes a bake and a level, and an optional flag.
-    if ((argc != 5 && !no_prototypes) || std::string_view(argv[3]) != "--level-dir") {
+    const auto usage = [] {
         throw std::runtime_error(
-            "--debug-preview-from requires BAKE_DIR --level-dir LEVEL_DIR [--no-prototypes]"
+            "--debug-preview-from requires BAKE_DIR --level-dir LEVEL_DIR "
+            "[--no-prototypes] [--render-geometry]"
         );
+    };
+    if (argc < 5 || std::string_view(argv[3]) != "--level-dir") {
+        usage();
+    }
+    bool prototypes = true, render_geometry = false;
+    for (int i = 5; i < argc; ++i) {
+        const std::string_view flag = argv[i];
+        if (flag == "--no-prototypes" && prototypes) {
+            prototypes = false;
+        } else if (flag == "--render-geometry" && !render_geometry) {
+            render_geometry = true;
+        } else {
+            usage();
+        }
     }
 
-    std::cout << "Bake preview: " << write_debug_preview(argv[4], argv[2], !no_prototypes).string()
+    std::cout << "Bake preview: "
+              << write_debug_preview(argv[4], argv[2], prototypes, render_geometry).string()
               << '\n';
 
     return 0;
@@ -649,6 +708,10 @@ constexpr Command kCommands[] = {
     // Version-specific decoding supplies bounded generic inputs to the numerical water pipeline.
     {"--bake-water", 0, water_command},
     {"--audit-gi", 0, audit_gi},
+    {"--bake-bricks", 0, bake_bricks},
+    {"--hash-bricks", 0, hash_bricks},
+    {"--bake-free-bricks", 0, bake_free_bricks},
+    {"--pack-runtime-bake", 0, pack_runtime},
     {"--refresh-reflection-coverage", 0, refresh_reflection_coverage},
     {"--probe-header-bytes", 3, print_header_bytes},
     {"--structure-preview", 0, structure_preview},

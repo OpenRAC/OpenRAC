@@ -117,7 +117,7 @@
       }
     },
     {
-      "id": "mesh-emission-tie_2701.glb-5",
+      "id": "maktar-blue-tie-2701",
       "match": {
         "model": "tie_2701.glb",
         "material_slot": 5,
@@ -126,12 +126,29 @@
       },
       "set": {
         "emission": {
-          "bake_mesh_rgb": [
-            0.255126089,
-            3.0214889,
-            3.18613601
-          ],
-          "bake_mode": "mesh"
+          "texture": "materials/level/textures/tie-0070-blue-emission.png",
+          "runtime_intensity": 2.0,
+          "bake_intensity": 20.0,
+          "bake_mode": "texture",
+          "vertex_colour": false
+        }
+      }
+    },
+    {
+      "id": "maktar-blue-tie-2718",
+      "match": {
+        "model": "tie_2718.glb",
+        "material_slot": 8,
+        "texture_path": "textures/tie_0085.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "use_base_texture": true,
+          "runtime_intensity": 2.0,
+          "bake_intensity": 20.0,
+          "bake_mode": "texture",
+          "vertex_colour": false
         }
       }
     },
@@ -214,9 +231,9 @@
       },
       "set": {
         "emission": {
-          "use_base_texture": true,
-          "runtime_intensity": 0.1,
-          "bake_intensity": 1.0,
+          "texture": "materials/level/textures/terrain-0032-blue-emission.png",
+          "runtime_intensity": 2.0,
+          "bake_intensity": 20.0,
           "bake_mode": "texture",
           "vertex_colour": false
         }

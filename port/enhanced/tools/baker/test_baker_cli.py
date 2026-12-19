@@ -3,6 +3,7 @@
 """Native enhanced-baker CLI smoke checks; run with the executable path, without game data."""
 import json
 import base64
+import gzip
 import os
 import hashlib
 from pathlib import Path
@@ -81,7 +82,7 @@ def exported_room(root, *, wall_opening=False, extra_triangles=(), extra_colour=
     return level, path, output
 
 
-def emission_mesh(level, authored=False, pixel=b'\xff\xff\xff\xff'):
+def emission_mesh(level, authored=False, pixel=b'\xff\xff\xff\xff', split_primitives=False):
     """Two synthetic bright triangles with valid and invalid static light slots, plus one PNG."""
     (level/'textures').mkdir(exist_ok=True)
     def chunk(kind, data):
@@ -106,6 +107,14 @@ def emission_mesh(level, authored=False, pixel=b'\xff\xff\xff\xff'):
         'images':[{'uri':'textures/panel.png'}],'textures':[{'source':0}],
         'materials':[material],'meshes':[{'primitives':[{'material':0,
             'attributes':{'POSITION':0,'COLOR_0':1,'_LIGHT_SLOT':2}}]}],'nodes':[{'mesh':0}]}
+    if split_primitives:
+        first = document['meshes'][0]['primitives'][0]
+        second = {'material': 0, 'attributes': {}}
+        for key, accessor, stride in [('POSITION', 0, 12), ('COLOR_0', 1, 16), ('_LIGHT_SLOT', 2, 4)]:
+            document['accessors'][accessor]['count'] = 3
+            second['attributes'][key] = len(document['accessors'])
+            document['accessors'].append(dict(document['accessors'][accessor], byteOffset=3*stride))
+        document['meshes'][0]['primitives'] = [first, second]
     text=json.dumps(document).encode(); text+=b' '*((-len(text))%4)
     payload=struct.pack('<II',len(text),0x4e4f534a)+text+struct.pack('<II',len(binary),0x004e4942)+binary
     (level/'panel.glb').write_bytes(struct.pack('<4sII',b'glTF',2,12+len(payload))+payload)
@@ -115,6 +124,49 @@ def emission_mesh(level, authored=False, pixel=b'\xff\xff\xff\xff'):
 class BakerCli(unittest.TestCase):
     def run_baker(self, *arguments):
         return subprocess.run([str(BAKER), *map(str, arguments)], capture_output=True, text=True)
+
+    def test_hash_bricks_embeds_legacy_sibling_captures(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root/'legacy.orpb'
+            output = root/'hashed.orpb'
+            # A minimal version-2 lookup with a single occupied brick and capture.
+            words = [0] * 40
+            words[0:2] = [0x4B424749, 2]
+            words[7:20] = [3, 1, 1, 1, 24, 25, 25, 29, 32, 1, 2, 1, 1]
+            words[24:30] = [1, 0, 0, 0, 1, 0]
+            words[32:35] = [struct.unpack('<I', struct.pack('<f', 8.0))[0]] * 3
+            words[35] = struct.unpack('<I', struct.pack('<f', 2.0))[0]
+            checksum = 14695981039346656037
+            for index, word in enumerate(words):
+                if index not in (20, 21):
+                    checksum = ((checksum ^ word) * 1099511628211) & ((1 << 64) - 1)
+            words[20:22] = [checksum & 0xffffffff, checksum >> 32]
+            source.write_bytes(struct.pack('<40I', *words))
+
+            missing = self.run_baker('--hash-bricks', source, output)
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertFalse(output.exists())
+
+            captures = b'legacy capture payload'
+            source.with_suffix('.orpg').write_bytes(captures)
+            converted = self.run_baker('--hash-bricks', source, output)
+            self.assertEqual(converted.returncode, 0, converted.stderr)
+            header = self.run_baker('--probe-header-bytes', output)
+            self.assertEqual(header.returncode, 0, header.stderr)
+            package = bytes.fromhex(header.stdout.strip())
+            magic, lookup_bytes = struct.unpack_from('<2I', package)
+            self.assertEqual(magic, 0x3142504F)
+            self.assertEqual(struct.unpack_from('<I', package, 12)[0], 10)
+            self.assertEqual(lookup_bytes, json.loads(converted.stdout)['lookup_bytes_after'])
+
+            # The header command only returns a prefix. Repack without the legacy
+            # sibling to verify the capture payload is embedded in the package.
+            source.with_suffix('.orpg').unlink()
+            repacked = root/'repacked.orpb'
+            converted = self.run_baker('--hash-bricks', output, repacked)
+            self.assertEqual(converted.returncode, 0, converted.stderr)
+            self.assertEqual(repacked.read_bytes(), output.read_bytes())
 
     def test_structure_preview_checks_seeds_and_one_hop_contacts(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -360,6 +412,12 @@ class BakerCli(unittest.TestCase):
             mesh = base64.b64decode(data['mesh'], validate=True)
             self.assertEqual(len(mesh), 12 * 3 * 3 * 4)
             self.assertEqual(struct.unpack_from('<3f', mesh), (-8, -8, 0))
+            path = output/'environment-placement-report.json'
+            path.with_suffix('.json.gz').write_bytes(gzip.compress(path.read_bytes()))
+            path.unlink()
+            result = self.run_baker('--debug-preview-from', output, '--level-dir', level)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((output/'bake-preview.html').read_text(encoding='utf-8'), html)
 
     def test_medial_debug_topology_ignores_watershed_labels(self):
         with tempfile.TemporaryDirectory(prefix='medial islands ') as temporary:
@@ -630,7 +688,7 @@ class BakerCli(unittest.TestCase):
                         {'bounds':[-4,-4,0,4,4,4], 'spacing':[4]*3, 'max_distance':12},
                         {'bounds':[0,-4,0,8,4,4], 'spacing':[4]*3, 'max_distance':12}]}
                     native.finish(plan)
-                names = ['sparse.orpg', 'region-000.orpg', 'region-001.orpg']
+                names = ['sparse.orpg']
                 verified = [line.split()[1] for line in (output/'batch.log').read_text().splitlines()
                             if line.startswith('Verified ')]
                 self.assertEqual(verified, names)
@@ -645,16 +703,15 @@ class BakerCli(unittest.TestCase):
                     self.assertEqual(len(volume['probes']), x*y*z)
                     self.assertEqual(volume['axis'], [1, 0])
                     self.assertTrue(all(p[3] in (0, 1, 2) for p in volume['probes']))
-                self.assertEqual(gi[1]['origin'], [-4, -4, 0])
-                self.assertEqual(gi[1]['spacing'], [4, 4, 4])
-                self.assertEqual(gi[1]['dimensions'], [3, 3, 2])
-                before = {name:(output/name).read_bytes() for name in names}
+                files = names + ['probe-bricks-standalone.orpb']
+                self.assertFalse(list(output.glob('region-*.orpg')))
+                before = {name:(output/name).read_bytes() for name in files}
                 assets.append(before)
                 for name in names:
                     self.assertIn('verified_runtime_rounding 1', (output/(name+'.txt')).read_text())
                 with NativeBatch(command+['--resume'], output/'resume.log') as native:
                     native.finish(plan)
-                self.assertEqual(before, {name:(output/name).read_bytes() for name in names})
+                self.assertEqual(before, {name:(output/name).read_bytes() for name in files})
                 kept = [line.split()[1] for line in (output/'resume.log').read_text().splitlines()
                         if line.startswith('Kept ')]
                 self.assertEqual(kept, names)
@@ -700,14 +757,14 @@ class BakerCli(unittest.TestCase):
                             native.finish(request)
                     report = json.loads((directory/'seed-plan.json').read_text())
                     reports.append(report)
-                    names = ['sparse.orpg']+[f'region-{i:03d}.orpg' for i in range(len(report['regions']))]
+                    names = ['sparse.orpg']
                     assets.append({name:(directory/name).read_bytes() for name in names})
                     if mode == 'native':
                         registry = dict(regions=names[1:])
                         for filename in ('regions.json','sparse.orpg.regions.json'):
                             self.assertEqual(json.loads((directory/filename).read_text()),registry)
                         result = json.loads((directory/'bake-result.json').read_text())
-                        self.assertEqual(result,dict(version=1,game_version=coarse['game_version'],level=coarse['level'],
+                        self.assertEqual({k:v for k,v in result.items() if k != 'brick_lookup'},dict(version=1,game_version=coarse['game_version'],level=coarse['level'],
                             scene_hash=identity,sparse='sparse.orpg',**registry,verified=True,emission=emission,
                             probe_format_version=4,bake_version=1))
                         with NativeBatch(command,directory/'resume.log') as native:

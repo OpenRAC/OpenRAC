@@ -89,7 +89,8 @@ vec3 water_transmittance(float depth,float nv) {
     return exp(-vec3(.85,.24,.12)*max(depth,0.)/transmitted_cosine);
 #endif
 }
-vec3 water_direct_specular(vec3 p,vec3 n,vec3 eye,float roughness,float shadow,out vec3 irradiance) {
+vec3 water_direct_specular(vec3 p,vec3 n,vec3 eye,float roughness,float shadow,
+                           float fill_visibility,out vec3 irradiance) {
     vec3 result=vec3(0);
     irradiance=vec3(0);
     for(int light=0;light<2;++light) {
@@ -99,6 +100,7 @@ vec3 water_direct_specular(vec3 p,vec3 n,vec3 eye,float roughness,float shadow,o
         if(dot(direction,direction)<1e-8) continue;
         vec3 radiance=max(colour.rgb,vec3(0));
         if(light==0) radiance*=probe_sunlight_scale*shadow;
+        else radiance*=fill_visibility;
         vec3 light_direction=-normalize(direction);
         irradiance+=radiance*float(max(dot(mp_vec3(n),mp_vec3(light_direction)),mp_float(0)));
         result+=radiance*water_specular(n,eye,light_direction,roughness);
@@ -322,8 +324,9 @@ vec3 effect_material(vec3 painted) {
     vec3 eye=normalize(water_eye-v_world);
     vec3 n=dot(smooth_normal,eye)<0.?-smooth_normal:smooth_normal;
     vec4 cached=water_cached_light(int(flow.w),(size+3)/4+1,uv/4.);
-    // Shadow the actual displaced receiver; do not retain the opaque shader's 10% sun floor.
+    // Shadow the actual displaced receiver.
     float visibility=sun_shadow_visibility(v_world,n,surface_normal);
+    float fill_visibility=fill_shadow_visibility(v_world,n);
     float roughness=water_material.x;
 #ifdef OPENRAC_OCEAN_SPECTRUM
     // Add unresolved slope variance to the microfacet width instead of dropping that energy.
@@ -331,7 +334,7 @@ vec3 effect_material(vec3 painted) {
     roughness=pow(clamp(alpha*alpha+water_ocean_unresolved_variance,0.,1.),.25);
 #endif
     vec3 direct;
-    vec3 specular=water_direct_specular(v_world,n,eye,roughness,visibility,direct);
+    vec3 specular=water_direct_specular(v_world,n,eye,roughness,visibility,fill_visibility,direct);
     vec3 illumination=max(cached.rgb/3.14159265+direct,vec3(0));
     float nv=max(dot(n,eye),.001),fresnel=water_fresnel(nv);
     vec3 view_position=(water_scene_view*vec4(v_world,1.)).xyz;

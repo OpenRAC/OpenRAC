@@ -35,9 +35,9 @@ copy costs more than the draws it saves
 
 Tent filtering uses reverse-Z comparisons, receiver-plane depth correction,
 normal offset and a 0.01-world-unit depth bias. The next cascade is sampled
-only during transitions. Full shadow retains 10% of primary directional and
-secondary fill light; point lights and probe GI stay independent. GI-only and
-coverage views omit modern shadows. Without usable probes, visibility affects
+only during transitions. Full shadow blocks the corresponding directional light.
+Point lights and probe GI stay independent. GI-only and coverage views omit
+modern shadows. Without usable probes, visibility affects
 authored prelighting, whose direct and ambient components cannot be separated.
 
 [Ratchet's map](RAC1_HERO_SHADOW.md) is enabled alongside cascades. When ready,

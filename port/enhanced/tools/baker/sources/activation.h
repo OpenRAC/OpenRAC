@@ -80,6 +80,7 @@ struct LevelBakeProfile {
     std::optional<std::array<float, 2>> directional_light_gains;
     std::vector<PlayableArea> playable_areas;  // Areas the player can reach.
     std::vector<BakeAreaEmitter> area_lights;  // Authored area lights.
+    std::vector<SurfaceEmissionRegion> ceiling_light_regions;  // Generated ceiling light gains.
     // Probe spacing of the sparse grid.
     Float3 sparse_spacing{256, 256, 256};
     // Probe spacing of the dense grids.
@@ -104,6 +105,8 @@ public:
     [[nodiscard]] ProbeVolume load(
         const std::filesystem::path& path, bool expand_linear_maps = false
     ) const;
+    // Checks GPU captures stored inside an asset that the caller already opened.
+    [[nodiscard]] ProbeVolume load(std::vector<std::uint8_t> bytes) const;
     // Accept a bake made before the implicit defaults changed, then require its policy for regions.
     ProbeVolume load_with_previous_defaults(
         const std::filesystem::path& path,
@@ -116,6 +119,8 @@ private:
     [[nodiscard]] ProbeVolume read(
         const std::filesystem::path& path, bool expand_linear_maps
     ) const;
+    // Throws when the game, level or transport scene does not match.
+    void validate_scene(const ProbeVolume& volume) const;
     // Throws when the bake's settings do not match.
     void validate_settings(const ProbeVolume& volume) const;
 

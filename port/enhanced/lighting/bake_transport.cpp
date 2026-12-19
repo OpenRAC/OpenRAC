@@ -181,6 +181,18 @@ struct BounceLighting {
 
 }  // namespace
 
+PlacementDirections placement_directions() {
+    PlacementDirections pairs;
+    for (unsigned i = 0; i < pairs.size(); ++i) {
+        const float z = (static_cast<float>(i) + 0.5f) / static_cast<float>(pairs.size());
+        const float r = std::sqrt(1 - z * z);
+        const float angle = static_cast<float>(i) * 2.39996323f;
+        const Float3 direction{r * std::cos(angle), r * std::sin(angle), z};
+        pairs[i] = {direction, mul(direction, -1.f)};
+    }
+    return pairs;
+}
+
 Placement classify(
     const Scene& scene,
     Float3 position,

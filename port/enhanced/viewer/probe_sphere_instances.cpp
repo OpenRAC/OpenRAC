@@ -57,15 +57,7 @@ bool ProbeLighting::prepare_gpu_spheres(const renderer::FrameInput& input, float
         return false;
     }
 
-    m_sphere_culling.shader().use();
-    m_selection.bind(m_sphere_culling.shader(), &input.camera);
-    m_sphere_culling.dispatch(
-        input.camera,
-        range,
-        m_selector.slots,
-        m_selection.active(),
-        static_cast<unsigned>(sources.size())
-    );
+    m_sphere_culling.dispatch(input.camera, range, static_cast<unsigned>(sources.size()));
 
     return true;
 }
@@ -158,29 +150,8 @@ bool ProbeLighting::draw_gpu_spheres(renderer::RenderState& state) const {
 void ProbeLighting::prepare_cpu_spheres(const renderer::FrameInput& input, float range) {
     m_visible_spheres.clear();
 
-    // Keep the spheres in range of the camera, with their region's fade.
-    for (auto sphere : sphere_sources()) {
-        // CPU-selected dense regions retain their temporal fade.
-        if (!all_volume_bounds && sphere.region >= 0 && !m_selection.active()) {
-            const auto selected = std::find_if(
-                m_selector.slots.begin(), m_selector.slots.end(), [&](const auto& slot) {
-                    return slot.region == sphere.region && slot.weight > 0;
-                }
-            );
-
-            // A region not selected this frame is not shown.
-            if (selected == m_selector.slots.end()) {
-                continue;
-            }
-
-            sphere.opacity = selected->weight;
-        }
-
-        // Showing every volume shows every sphere at full strength.
-        if (all_volume_bounds) {
-            sphere.opacity = 1;
-        }
-
+    // Keep every probe sphere in range of the camera.
+    for (const auto& sphere : sphere_sources()) {
         float squared = 0;
 
         // Squared distance from the camera.
@@ -215,16 +186,6 @@ void ProbeLighting::bind_sphere_attributes(unsigned buffer) {
         1, 3, GL_FLOAT, GL_FALSE, sizeof(Sphere), attribute_offset(offsetof(Sphere, colour))
     );
     glVertexAttribDivisor(1, 1);
-    glEnableVertexAttribArray(2);
-    glVertexAttribPointer(
-        2, 1, GL_FLOAT, GL_FALSE, sizeof(Sphere), attribute_offset(offsetof(Sphere, opacity))
-    );
-    glVertexAttribDivisor(2, 1);
-    glEnableVertexAttribArray(3);
-    glVertexAttribIPointer(
-        3, 1, GL_INT, sizeof(Sphere), attribute_offset(offsetof(Sphere, region))
-    );
-    glVertexAttribDivisor(3, 1);
 }
 
 }  // namespace openrac::lighting

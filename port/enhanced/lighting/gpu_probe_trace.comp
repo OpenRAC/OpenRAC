@@ -495,11 +495,12 @@ vec3 environment(vec3 direction) {
         for (int i = 0; i < 2; ++i) {
             const uint sx = uint((ix + i + int(width)) % int(width));
             const uint sy = min(uint(iy + j), height - 1u);
-            const float weight = (i == 1 ? fx : 1.0 - fx) * (j == 1 ? fy : 1.0 - fy) * params.sunlight_scale.w;
+            const float weight = (i == 1 ? fx : 1.0 - fx) * (j == 1 ? fy : 1.0 - fy);
             result += sky[sy * width + sx].rgb * weight;
         }
     }
-    return params.primary_colour.w * result + (1.0 - params.primary_colour.w) * params.primary_colour.rgb;
+    return params.sunlight_scale.w * (params.primary_colour.w * result
+        + (1.0 - params.primary_colour.w) * params.primary_colour.rgb);
 }
 
 // ---- Transport (bake_transport.cpp radiance) ----

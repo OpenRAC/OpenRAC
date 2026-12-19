@@ -149,7 +149,7 @@ struct BakeSettings {
     ProbeTextureFormat texture_format = ProbeTextureFormat::R11G11B10;  // Offline storage policy.
     BakeTraversalSettings traversal{};    // Player limits for floor planning.
     bool use_level_sky = true;            // True to light misses with the level's sky.
-    float sky_intensity = 1.0f;           // Scale on the sky.
+    float sky_intensity = 1.0f;           // Scale on the blended sky and ambient tint.
     float surface_emission_scale = 1.0f;  // Bake-only gain for geometric emissive surfaces.
     std::vector<SurfaceEmissionRegion> surface_emission_regions;  // Optional local gain overrides.
     float sky_weight = 0.7f;         // remaining environment colour comes from the primary light
@@ -172,7 +172,7 @@ struct BakeSettings {
 };
 
 // Bilinear linear-light filtering, wrapping longitude and clamping latitude.
-// Sky misses blend sky_intensity * sky with primary_directional_colour using sky_weight.
+// Sky misses blend sky with primary_directional_colour using sky_weight, then scale by sky_intensity.
 // Uniform scene.environment is used if disabled or no panorama is available.
 Float3 sample_bake_environment(
     const BakeScene& scene, Float3 direction, const BakeSettings& settings
@@ -202,7 +202,8 @@ public:
     ProbeVolume bake(
         const ProbeGrid& grid,
         const std::function<void(std::size_t, std::size_t)>& progress = {},
-        std::uint32_t thread_count = 0
+        std::uint32_t thread_count = 0,
+        std::span<const Float3> positions = {}
     ) const;
 
 private:

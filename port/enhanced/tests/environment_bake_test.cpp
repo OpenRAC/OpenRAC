@@ -1198,19 +1198,12 @@ int main() {
     // Disconnected watershed islands retain their captures even within the spacing radius.
     CHECK(first.probes.size() == 2);
 
-    const bake_detail::SpatialGiFit gi{volume.grid.spacing, 4096, 1024};
-    const auto spatial = bake_detail::build_spatial_placement(
-        scene, seeds, {}, {.gi = gi, .reflection_box_distance = options.box_distance}
-    );
-    const auto reflections_only = bake_detail::build_spatial_placement(
+    auto spatial = bake_detail::build_spatial_placement(
         scene, seeds, {}, {.reflection_box_distance = options.box_distance}
     );
-    CHECK(reflections_only.gi.volumes.empty());
-    CHECK(reflections_only.reflection.volumes.size() == spatial.reflection.volumes.size());
-
-    const auto gi_only = bake_detail::build_spatial_placement(scene, seeds, {}, {.gi = gi});
-    CHECK(gi_only.gi.volumes.size() == spatial.gi.volumes.size());
-    CHECK(gi_only.reflection.volumes.empty());
+    const auto watershed_only = bake_detail::build_spatial_placement(scene, seeds, {}, {});
+    CHECK(watershed_only.field.cells.size() == spatial.field.cells.size());
+    CHECK(watershed_only.reflection.volumes.empty());
 
     CHECK(first.probes.size() == spatial.field.basins.size());
     CHECK(first.influences.size() == spatial.reflection.volumes.size());
@@ -1241,6 +1234,98 @@ int main() {
     CHECK(production_report.surface_coverage.added_regions == 0);
     CHECK(production_report.watershed.size() == spatial.field.cells.size());
     CHECK(encode_environment(first) == encode_environment(shared));
+    // A surface just beyond the sampled space can use its basin's photograph
+    // without changing the capture position or box used for parallax.
+    const auto& old_region = first.influences.front();
+    auto surface = old_region.frame.to_world(
+        {old_region.minimum[0] - .25f,
+         (old_region.minimum[1] + old_region.maximum[1]) * .5f,
+         (old_region.minimum[2] + old_region.maximum[2]) * .5f}
+    );
+    surface[2] -= .5f;
+    spatial.surface_receivers.push_back({surface, {0, 0, 1}, {0, 0, 1}, 0});
+    EnvironmentPlacementReport surface_report;
+    std::vector<EnvironmentInfluence> surface_regions;
+    const auto surface_captures = bake_detail::place_spatial_environment_probes(
+        scene,
+        scene,
+        std::span(&volume, 1),
+        seeds,
+        {},
+        options,
+        spatial,
+        surface_report,
+        surface_regions
+    );
+    CHECK(surface_report.visible_surface_receivers == 1);
+    CHECK(surface_report.visible_surface_reflection_misses == 0);
+    CHECK(surface_captures.front().position == first.probes.front().position);
+    CHECK(surface_captures.front().projection_minimum == first.probes.front().projection_minimum);
+    CHECK(surface_captures.front().projection_maximum == first.probes.front().projection_maximum);
+    CHECK(surface_regions.front().minimum[0] < old_region.minimum[0]);
+    // A low ledge blocks the surface ray while the offset lookup point is still visible.
+    // Exercise both growth of an existing volume and creation of a local water patch.
+    for (const float gap : {.25f, 1.5f}) {
+        auto& receiver = spatial.surface_receivers.front();
+        receiver.position = old_region.frame.to_world(
+            {old_region.minimum[0] - gap,
+             (old_region.minimum[1] + old_region.maximum[1]) * .5f,
+             (old_region.minimum[2] + old_region.maximum[2]) * .5f}
+        );
+        receiver.position[2] -= .5f;
+        receiver.water = true;
+        const auto clear_captures = bake_detail::place_spatial_environment_probes(
+            scene,
+            scene,
+            std::span(&volume, 1),
+            seeds,
+            {},
+            options,
+            spatial,
+            surface_report,
+            surface_regions
+        );
+        CHECK(clear_captures.front().position == first.probes.front().position);
+        CHECK(surface_report.visible_surface_reflection_misses == 0);
+        CHECK(surface_regions.size() == first.influences.size() + (gap > 1.f));
+
+        const auto camera = first.probes.front().position;
+        const auto target = receiver.position;
+        const Float3 mid{
+            (camera[0] + target[0]) * .5f,
+            (camera[1] + target[1]) * .5f,
+            (camera[2] + target[2]) * .5f,
+        };
+        const float dx = target[0] - camera[0], dy = target[1] - camera[1];
+        const float length = std::hypot(dx, dy);
+        CHECK(length > .5f);
+        const Float3 left{mid[0] - dy / length, mid[1] + dx / length, mid[2] - .125f};
+        const Float3 right{mid[0] + dy / length, mid[1] - dx / length, left[2]};
+        const Float3 top_left{left[0], left[1], mid[2] + .125f};
+        const Float3 top_right{right[0], right[1], top_left[2]};
+        auto blocked = scene;
+        BakeTriangle ledge;
+        ledge.vertices = {left, right, top_right};
+        blocked.triangles.push_back(ledge);
+        ledge.vertices = {left, top_right, top_left};
+        blocked.triangles.push_back(ledge);
+        const auto blocked_captures = bake_detail::place_spatial_environment_probes(
+            blocked,
+            scene,
+            std::span(&volume, 1),
+            seeds,
+            {},
+            options,
+            spatial,
+            surface_report,
+            surface_regions
+        );
+        CHECK(blocked_captures.front().position == camera);
+        CHECK(surface_report.visible_surface_reflection_misses == 1);
+        CHECK(surface_regions.size() == first.influences.size());
+        CHECK(surface_regions.front().minimum == old_region.minimum);
+    }
+    spatial.surface_receivers.clear();
     // A visible-mesh seam can obstruct every sampled camera while collision
     // still permits a bounded subcell relocation; it must not create more regions.
     auto seam_scene = scene;

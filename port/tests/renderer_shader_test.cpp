@@ -22,6 +22,7 @@
 
 #include "check.h"
 #include "enhanced/viewer/probe_lighting.h"
+#include "gl_trace.h"
 #include "renderer/gl/framebuffer.h"
 #include "renderer/gl/gl.h"
 #include "renderer/gl/shader.h"
@@ -39,6 +40,23 @@
 #endif
 
 namespace {
+
+const openrac::gl::GLubyte* OPENRAC_GLAPI trace_renderer_name(openrac::gl::GLenum) {
+    return reinterpret_cast<const openrac::gl::GLubyte*>("llvmpipe test renderer");
+}
+
+// The device-name query must not enter the hash compared to a saved reference.
+void test_trace_snapshot() {
+    auto previous = openrac::gl::glGetString;
+    openrac::gl::glGetString = trace_renderer_name;
+    {
+        const openrac::test::GlTrace trace;
+        const auto expected = trace.hash();
+        openrac::test::check_trace(trace, "trace snapshot", expected);
+        CHECK(trace.calls() == 1);
+    }
+    openrac::gl::glGetString = previous;
+}
 
 using openrac::renderer::es_source;
 using openrac::renderer::Shader;
@@ -294,14 +312,6 @@ void test_specialised_bytecode() {
           {"probe_effect", 0}},
          "#define OPENRAC_COLOUR_SPECIALISED 1\n#define OPENRAC_STATIC_COLOUR 1\n"}
     );
-    report(
-        {"probe tile kernel",
-         "",
-         "",
-         openrac::lighting::shaders::probe_selection_comp,
-         {{"select_regions", 0}},
-         "#define OPENRAC_PROBE_TILES 1\n"}
-    );
 }
 
 // Returns the names of the functions in the SPIR-V `code`, from OpName (opcode 5).
@@ -372,7 +382,7 @@ void walk_probe_instruction(
     const bool depth_sample = names[walk.function].starts_with("probe_depth_sample(");
 
     // Only calls inside the grid sampler and the depth helper count.
-    if (!names[walk.function].starts_with("sample_probe_grid(") && !depth_sample) {
+    if (!names[walk.function].starts_with("sample_probe_sparse(") && !depth_sample) {
         return;
     }
 
@@ -422,44 +432,20 @@ void test_probe_call_placement() {
                                       + R"(layout(local_size_x=1) in;
 layout(std430,binding=0) buffer Output { vec4 sample_result[]; };
 uniform vec3 receiver_position,receiver_normal;
-void main(){vec3 light;float confidence;
-bool valid=sample_probe_grid(receiver_position,receiver_normal,vec3(0,0,.02),
-    vec3(0),vec3(4),vec4(0,0,0,1),vec3(2),0,false,light,confidence);
-sample_result[0]=vec4(light,valid?confidence:0.);})";
-    openrac::vkgl::CompiledProgram original_probe;
+void main(){vec3 light;
+bool valid=sample_probe_sparse(receiver_position,receiver_normal,vec3(0,0,.02),light);
+sample_result[0]=vec4(light,valid?1.:0.);})";
     openrac::vkgl::CompiledProgram prepared_probe;
     std::string probe_error;
-    std::string prepared_source(probe_fixture);
-
-    prepared_source
-        .insert(prepared_source.find('\n') + 1, "#define OPENRAC_PROBE_RECEIVER_SETUP 1\n");
     CHECK(
         openrac::vkgl::compiler_detail::compile_compute_for_analysis(
             openrac::renderer::shader_precision_source(probe_fixture, false),
-            original_probe.compute,
-            probe_error
-        )
-    );
-    CHECK(
-        openrac::vkgl::compiler_detail::compile_compute_for_analysis(
-            openrac::renderer::shader_precision_source(prepared_source, false),
             prepared_probe.compute,
             probe_error
         )
     );
-    const auto original_calls = calls(original_probe.compute);
     const auto prepared_calls = calls(prepared_probe.compute);
-
-    std::printf(
-        "Probe loop atlas-map calls %u -> %u; prepared oct calls inside/outside loop %u/%u\n",
-        original_calls[0],
-        prepared_calls[0],
-        prepared_calls[1],
-        prepared_calls[2]
-    );
-    // The depth helper computes its octahedral direction once; only irradiance uses the map helper.
-    CHECK(original_calls[0] == 1 && prepared_calls[0] == 0);
-    CHECK(prepared_calls[1] == 1 && prepared_calls[2] == 1);
+    CHECK(prepared_calls[0] == 0 && prepared_calls[1] == 1 && prepared_calls[2] == 1);
 
     // Print the compiler's text, so a failure shows why.
     if (!probe_error.empty()) {
@@ -571,6 +557,7 @@ void test_standalone_programs() {
 // Checks the constant pass and the bytecode of fixed programs, then builds every standalone program
 // on the test's context.
 int main() {
+    test_trace_snapshot();
     test_translation();
     test_shader_constants();
 #ifdef OPENRAC_VULKAN

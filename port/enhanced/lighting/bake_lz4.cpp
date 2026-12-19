@@ -43,9 +43,12 @@ std::size_t checked(std::size_t result) {
 }
 }  // namespace
 
-std::vector<std::uint8_t> compress_bake_asset(std::span<const std::uint8_t> bytes) {
+std::vector<std::uint8_t> compress_bake_asset(
+    std::span<const std::uint8_t> bytes, int compression_level
+) {
     LZ4F_preferences_t options{};
 
+    options.compressionLevel = compression_level;
     options.frameInfo.contentSize = bytes.size();
     options.frameInfo.contentChecksumFlag = LZ4F_contentChecksumEnabled;
     std::vector<std::uint8_t> frame(checked(LZ4F_compressFrameBound(bytes.size(), &options)));
@@ -112,7 +115,7 @@ std::vector<std::uint8_t> decompress_bake_asset(
     }
 }
 #else
-std::vector<std::uint8_t> compress_bake_asset(std::span<const std::uint8_t>) {
+std::vector<std::uint8_t> compress_bake_asset(std::span<const std::uint8_t>, int) {
     throw std::runtime_error("LZ4 bake assets require OPENRAC_BAKE_LZ4");
 }
 

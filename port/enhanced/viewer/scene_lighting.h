@@ -152,11 +152,11 @@ public:
     void set_area_lights(bool shown) override;
     void set_medial_axis_debug(bool shown) override;
     void set_environment_probe_debug(bool shown) override;
-    bool compute_selection() const override;
-    void select_visible_regions(
+    bool needs_local_light_selection() const override;
+    void select_local_lights(
         unsigned depth, const renderer::Camera& camera, int width, int height
     ) override;
-    void update_regions(const renderer::Camera& camera, float seconds) override;
+    void update_lighting() override;
 
     void draw_spheres(
         const renderer::FrameInput& input,

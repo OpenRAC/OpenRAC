@@ -144,12 +144,10 @@
       },
       "set": {
         "emission": {
-          "bake_mesh_rgb": [
-            0.211684555,
-            0.323570162,
-            0.0014758812
-          ],
-          "bake_mode": "mesh"
+          "use_base_texture": true,
+          "runtime_intensity": 2,
+          "bake_intensity": 20,
+          "bake_mode": "texture"
         }
       }
     },
@@ -182,12 +180,9 @@
       },
       "set": {
         "emission": {
-          "bake_mesh_rgb": [
-            0.237904891,
-            0.274488688,
-            0.215745226
-          ],
-          "bake_mode": "mesh"
+          "texture": "materials/level/textures/orxon-green-lamp-emission.png",
+          "bake_mode": "texture",
+          "bake_intensity": 1
         }
       }
     },
@@ -258,12 +253,9 @@
       },
       "set": {
         "emission": {
-          "bake_mesh_rgb": [
-            0.248668715,
-            0.289004207,
-            0.222712085
-          ],
-          "bake_mode": "mesh"
+          "runtime_intensity": 0,
+          "bake_intensity": 0,
+          "bake_mode": "texture"
         }
       }
     },
@@ -296,12 +288,9 @@
       },
       "set": {
         "emission": {
-          "bake_mesh_rgb": [
-            0.247462958,
-            0.2887806,
-            0.220530093
-          ],
-          "bake_mode": "mesh"
+          "runtime_intensity": 0,
+          "bake_intensity": 0,
+          "bake_mode": "texture"
         }
       }
     },
@@ -334,12 +323,9 @@
       },
       "set": {
         "emission": {
-          "bake_mesh_rgb": [
-            0.238056421,
-            0.274618268,
-            0.215928674
-          ],
-          "bake_mode": "mesh"
+          "runtime_intensity": 0,
+          "bake_intensity": 0,
+          "bake_mode": "texture"
         }
       }
     },
@@ -410,12 +396,9 @@
       },
       "set": {
         "emission": {
-          "bake_mesh_rgb": [
-            0.238056645,
-            0.27461192,
-            0.215935752
-          ],
-          "bake_mode": "mesh"
+          "runtime_intensity": 0,
+          "bake_intensity": 0,
+          "bake_mode": "texture"
         }
       }
     },
@@ -448,12 +431,9 @@
       },
       "set": {
         "emission": {
-          "bake_mesh_rgb": [
-            0.247439042,
-            0.288699329,
-            0.220568314
-          ],
-          "bake_mode": "mesh"
+          "runtime_intensity": 0,
+          "bake_intensity": 0,
+          "bake_mode": "texture"
         }
       }
     },
@@ -467,12 +447,9 @@
       },
       "set": {
         "emission": {
-          "bake_mesh_rgb": [
-            0.238361642,
-            0.270658821,
-            0.22101368
-          ],
-          "bake_mode": "mesh"
+          "runtime_intensity": 0,
+          "bake_intensity": 0,
+          "bake_mode": "texture"
         }
       }
     },
@@ -486,12 +463,9 @@
       },
       "set": {
         "emission": {
-          "bake_mesh_rgb": [
-            0.238056421,
-            0.274618268,
-            0.215928659
-          ],
-          "bake_mode": "mesh"
+          "runtime_intensity": 0,
+          "bake_intensity": 0,
+          "bake_mode": "texture"
         }
       }
     },
@@ -505,12 +479,9 @@
       },
       "set": {
         "emission": {
-          "bake_mesh_rgb": [
-            0.238056421,
-            0.274618268,
-            0.215928674
-          ],
-          "bake_mode": "mesh"
+          "runtime_intensity": 0,
+          "bake_intensity": 0,
+          "bake_mode": "texture"
         }
       }
     },
@@ -524,12 +495,9 @@
       },
       "set": {
         "emission": {
-          "bake_mesh_rgb": [
-            0.236681983,
-            0.272043109,
-            0.215816826
-          ],
-          "bake_mode": "mesh"
+          "runtime_intensity": 0,
+          "bake_intensity": 0,
+          "bake_mode": "texture"
         }
       }
     },
@@ -562,12 +530,9 @@
       },
       "set": {
         "emission": {
-          "bake_mesh_rgb": [
-            0.249447122,
-            0.289831519,
-            0.223442554
-          ],
-          "bake_mode": "mesh"
+          "runtime_intensity": 0,
+          "bake_intensity": 0,
+          "bake_mode": "texture"
         }
       }
     },
@@ -600,12 +565,9 @@
       },
       "set": {
         "emission": {
-          "bake_mesh_rgb": [
-            0.238592461,
-            0.275588244,
-            0.216022924
-          ],
-          "bake_mode": "mesh"
+          "runtime_intensity": 0,
+          "bake_intensity": 0,
+          "bake_mode": "texture"
         }
       }
     }

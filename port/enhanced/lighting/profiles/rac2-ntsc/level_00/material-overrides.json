@@ -133,6 +133,24 @@
           "bake_mode": "mesh"
         }
       }
+    },
+    {
+      "id": "aranos-red-tie-3168",
+      "match": {
+        "model": "tie_3168.glb",
+        "material_slot": 0,
+        "texture_path": "textures/tie_0057.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 2,
+          "bake_intensity": 20,
+          "bake_mode": "texture",
+          "use_base_texture": true,
+          "vertex_colour": true
+        }
+      }
     }
   ]
 }

@@ -78,9 +78,8 @@ float ambient_visibility(ivec2 pixel, vec3 centre, vec3 normal) {
             vec3 delta = position_at(tap, depth) - centre;
             vec2 oct = guide.ba * 2.0 - 1.0;
             vec3 n = vec3(oct, 1.0 - abs(oct.x) - abs(oct.y));
-            if (n.z < 0.0) {
-                n.xy = (1.0 - abs(n.yx)) * mix(vec2(-1), vec2(1), greaterThanEqual(n.xy, vec2(0)));
-            }
+            vec2 folded = (1.0 - abs(n.yx)) * mix(vec2(-1), vec2(1), greaterThanEqual(n.xy, vec2(0)));
+            n.xy = mix(n.xy, folded, bvec2(n.z < 0.0));
             float plane = abs(dot(normal, delta));
             float agreement = max(dot(normal, normalize(n)), 0.0);
             if (agreement < 0.85 || plane > 0.025) {
@@ -116,11 +115,10 @@ void main() {
             continue;
         }
         float d = texelFetch(early_depth, p, 0).r;
-        if (d > depth) {
-            depth = d;
-            early_pixel = p;
-            selected = i;
-        }
+        bool nearer = d > depth;
+        depth = nearer ? d : depth;
+        early_pixel = nearer ? p : early_pixel;
+        selected = nearer ? i : selected;
     }
     if (depth <= 0.0) {
         // A cell without depth still supplies indirect light and unoccluded visibility.

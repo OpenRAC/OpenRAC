@@ -11,6 +11,7 @@
 #include "assets/bytes.h"
 #include "common/json.h"
 #include "enhanced/tools/baker/output/environment_stage.h"
+#include "enhanced/tools/baker/output/report_storage.h"
 
 namespace openrac::lighting {
 namespace {
@@ -143,16 +144,15 @@ void append_exported_water(
     const auto path = output / "interior-input.json";
 
     // Without prepared collision there is nothing to add.
-    if (!std::filesystem::exists(path)) {
+    if (!report_exists(path)) {
         return;
     }
 
-    json::Value document;
-    std::string error;
+    const auto document = read_report_object(path);
 
     // The collision is format 1 with at most 2 million triangles.
-    if (!json::parse_file(path.string(), document, error) || document["format"].number() != 1
-        || !document["triangles"].is_array() || document["triangles"].items().size() > 2000000) {
+    if (document["format"].number() != 1 || !document["triangles"].is_array()
+        || document["triangles"].items().size() > 2000000) {
         throw std::runtime_error("invalid prepared gameplay collision");
     }
 

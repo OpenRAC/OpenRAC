@@ -37,7 +37,6 @@ struct ProbeBatchOptions {
 
 // Completed output counts for registration, after transport and read-back verification.
 struct ProbeBatchResult {
-    std::size_t dense_regions;     // Dense regions written.
     bool environment_unavailable;  // True when reflections could not be baked.
 };
 

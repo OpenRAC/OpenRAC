@@ -74,10 +74,10 @@ std::optional<Float3> read_sunlight_direction(const json::Value& value) {
 }
 
 // Reads room-local absolute surface gains without changing shared texture emission definitions.
-std::vector<SurfaceEmissionRegion> read_surface_emission_regions(const json::Value& value) {
+std::vector<SurfaceEmissionRegion> read_emission_regions(const json::Value& value) {
     // Profiles replace the full override list, including an explicit empty array.
     if (!value.is_array()) {
-        throw std::runtime_error("surface_emission_regions requires an array");
+        throw std::runtime_error("emission regions require an array");
     }
 
     std::vector<SurfaceEmissionRegion> regions;
@@ -89,7 +89,7 @@ std::vector<SurfaceEmissionRegion> read_surface_emission_regions(const json::Val
             || entry["minimum"].items().size() != 3 || entry["maximum"].items().size() != 3
             || !entry["scale"].is_number() || !std::isfinite(entry["scale"].number())
             || entry["scale"].number() < 0 || entry["scale"].number() > 1e6) {
-            throw std::runtime_error("invalid surface emission region");
+            throw std::runtime_error("invalid emission region");
         }
 
         SurfaceEmissionRegion region;
@@ -105,7 +105,7 @@ std::vector<SurfaceEmissionRegion> read_surface_emission_regions(const json::Val
             if (!low.is_number() || !high.is_number() || !std::isfinite(low.number())
                 || !std::isfinite(high.number()) || std::abs(low.number()) > 1e6
                 || std::abs(high.number()) > 1e6 || low.number() > high.number()) {
-                throw std::runtime_error("invalid surface emission region bounds");
+                throw std::runtime_error("invalid emission region bounds");
             }
 
             region.minimum[axis] = static_cast<float>(low.number());
@@ -546,7 +546,9 @@ private:
 
             bake.use_level_sky = value.string() == "level";
         } else if (key == "surface_emission_regions") {
-            bake.surface_emission_regions = read_surface_emission_regions(value);
+            bake.surface_emission_regions = read_emission_regions(value);
+        } else if (key == "ceiling_light_regions") {
+            m_profile.ceiling_light_regions = read_emission_regions(value);
         } else if (key == "surface_emission_scale") {
             bake.surface_emission_scale = number(value, 0, 1e6);
         } else if (key == "area_lights") {
@@ -973,7 +975,11 @@ ProbeVolume ProbeAssetLoader::read(
     }
 
     auto volume = expand_linear_maps ? decode_probes(bytes) : decode_gpu_probes(std::move(bytes));
+    validate_scene(volume);
+    return volume;
+}
 
+void ProbeAssetLoader::validate_scene(const ProbeVolume& volume) const {
     // The asset must be for this game version and level.
     if (volume.grid.game_version != m_version
         || volume.grid.level != static_cast<std::uint32_t>(m_level)) {
@@ -986,8 +992,6 @@ ProbeVolume ProbeAssetLoader::read(
             "stale probe scene or different lighting inputs; rebake this level"
         );
     }
-
-    return volume;
 }
 
 void ProbeAssetLoader::validate_settings(const ProbeVolume& volume) const {
@@ -1006,6 +1010,13 @@ ProbeVolume ProbeAssetLoader::load(
 ) const {
     auto volume = read(path, expand_linear_maps);
 
+    validate_settings(volume);
+    return volume;
+}
+
+ProbeVolume ProbeAssetLoader::load(std::vector<std::uint8_t> bytes) const {
+    auto volume = decode_gpu_probes(std::move(bytes));
+    validate_scene(volume);
     validate_settings(volume);
     return volume;
 }

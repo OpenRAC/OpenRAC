@@ -77,6 +77,8 @@ const char* const rac2_level_names[RAC2_LEVELS] = {
     (OPENRAC_DATA(RAC2_g_weaponTable)                                                              \
      + ITEM_SIZE * GREF(uint8_t, RAC2_g_itemEquippedSlot + (unsigned)(id)))
 #define ITEM_WEAPON(r) GREF(int32_t, (r) + 0x00u) /* set for a weapon, whatever else it is */
+#define ITEM_STAGE(r) GREF(uint8_t, (r) + 0x04u)
+#define ITEM_NAME(r) GREF(uint16_t, (r) + 0x08u) /* text ID, zero for unused entries */
 #define ITEM_KIND(r) GREF(int32_t, (r) + 0x0Cu) /* 1 to 4 a gadget's or an item's group, -1 none */
 #define ITEM_CLASS(r) GREF(uint16_t, (r) + 0x3Cu)      /* 0: nothing the ring could show */
 #define ITEM_AMMO_PRICE(r) GREF(uint16_t, (r) + 0x88u) /* 0 for an item with no ammunition */
@@ -645,7 +647,7 @@ static int give_kind(int weapons, int gadgets) {
     for (int id = 1; id < ITEMS; ++id) {
         const gaddr record = ITEM(id);
         const int weapon = ITEM_WEAPON(record) != 0;
-        const int gadget = !weapon && ITEM_KIND(record) > 0;
+        const int gadget = !weapon && (ITEM_NAME(record) != 0 || ITEM_KIND(record) > 0);
 
         /* Only the kinds asked for are given. */
         if ((weapon && weapons) || (gadget && gadgets)) {
@@ -656,9 +658,115 @@ static int give_kind(int weapons, int gadgets) {
     return changed;
 }
 
-/* Gives what `what` names: "all", "weapons", "gadgets", "bolts:N" or an item number. Returns how
- * many items were new (1 for bolts), or -1 for a name it does not know. */
+/* The game's texture routines in each release. The wrench packet routine is from level 0
+ * and has a copy in each playable level. */
+typedef struct {
+    const char* release;
+    gaddr armor_pack;
+    gaddr wrench_texture;
+    gaddr wrench_packet;
+    gaddr relocate_pack;
+    gaddr class_banks;
+} GearTextures;
+
+static const GearTextures gear_textures[] = {
+    {"rac2-ntsc", 0x002923C0u, 0x00292408u, 0x002FE268u, 0x002934B8u, 0x001D9F00u},
+    {"rac2-ntsc2", 0x00292C70u, 0x00292CB8u, 0x002FEEF0u, 0x00293D68u, 0x001D9E80u},
+    {"rac2-pal", 0x00292CD0u, 0x00292D18u, 0x002FFE00u, 0x00293DC8u, 0x001D9F40u},
+};
+
+/* These fields of the save block have the same offsets from XP on all three releases. */
+#define CHALLENGE_MODE (RAC2_g_nanotech - 2u)
+#define OWNED_ARMOR (RAC2_g_nanotech + 0x0Cu)
+#define NANOTECH_BOOSTS (RAC2_g_nanotech + 0x1Cu)
+#define ITEM_WRENCH 10
+#define ARMOR_ELECTROSTEEL 3
+#define BOOST_COUNT 10
+/* The 66 XP upgrades require 80555 XP. The game stores XP multiplied by 32. */
+#define MAX_NANOTECH_XP (80555 * 32)
+#define MAX_NANOTECH (4 + 66 + BOOST_COUNT)
+
+/* Reload the wrench's texture and mesh in the order the retail wrench pickup uses. */
+static void reload_wrench(const GearTextures* textures) {
+    const uint8_t pack = ITEM_STAGE(ITEM(ITEM_WRENCH));
+    const gaddr banks = OPENRAC_LDATA(0, textures->class_banks);
+    const uint8_t wrench_bank = GREF(uint8_t, RAC2_g_levelStagingState + 0x44u);
+    const gaddr context = OPENRAC_LDATA(0, RAC2_LADDR(00, 0x001BF140u));
+    const uint64_t args[8] = {
+        GREF(gaddr, banks + 4u * wrench_bank),
+        GREF(gaddr, context + 0x74u),
+    };
+    const float floats[8] = {0};
+    float result;
+
+    openrac_guest_call_a0(OPENRAC_CODE(textures->wrench_texture), pack);
+    openrac_guest_call_a0(OPENRAC_LCODE(0, textures->wrench_packet), pack);
+    (void)openrac_guest_call_regs(OPENRAC_CODE(textures->relocate_pack), args, floats, &result, 0);
+}
+
+static int give_everything(void) {
+    if (!in_level() || game_state() != STATE_PLAY || GREF(int32_t, RAC2_g_health) <= 0) {
+        return 0;
+    }
+
+    int changed = give_kind(1, 1);
+    const int armor_upgrade = GREF(int16_t, OWNED_ARMOR) < ARMOR_ELECTROSTEEL;
+    const int wrench_stage = GREF(uint8_t, CHALLENGE_MODE) ? 5 : 2;
+    const gaddr wrench_slot = RAC2_g_itemEquippedSlot + ITEM_WRENCH;
+    const gaddr table = OPENRAC_DATA(RAC2_g_weaponTable);
+    /* Follow the game's upgrade links from the current wrench to the final form. */
+    const int old_wrench = GREF(uint8_t, wrench_slot);
+    int wrench = old_wrench;
+    for (int step = 0; step < 5 && ITEM_STAGE(table + ITEM_SIZE * (unsigned)wrench) < wrench_stage;
+         ++step) {
+        const int next = GREF(int16_t, table + ITEM_SIZE * (unsigned)wrench + 0x4Au);
+        if (next <= 0 || next > UINT8_MAX) {
+            break;
+        }
+        wrench = next;
+    }
+
+    if (armor_upgrade) {
+        GREF(int16_t, OWNED_ARMOR) = ARMOR_ELECTROSTEEL;
+        ++changed;
+    }
+    const int wrench_upgrade = wrench != old_wrench;
+    if (wrench_upgrade) {
+        GREF(uint8_t, wrench_slot) = (uint8_t)wrench;
+        ++changed;
+    }
+    for (size_t i = 0; i < sizeof(gear_textures) / sizeof(*gear_textures); ++i) {
+        const GearTextures* textures = &gear_textures[i];
+        if (strcmp(openrac_game.id, textures->release) != 0) {
+            continue;
+        }
+        if (armor_upgrade) {
+            openrac_guest_call_a0(OPENRAC_CODE(textures->armor_pack), ARMOR_ELECTROSTEEL);
+        }
+        if (wrench_upgrade) {
+            reload_wrench(textures);
+        }
+        break;
+    }
+
+    if (GREF(int32_t, RAC2_g_nanotech) < MAX_NANOTECH_XP) {
+        GREF(int32_t, RAC2_g_nanotech) = MAX_NANOTECH_XP;
+        ++changed;
+    }
+    for (unsigned i = 0; i < BOOST_COUNT; ++i) {
+        GREF(uint8_t, NANOTECH_BOOSTS + i) = 1;
+    }
+    GREF(int32_t, RAC2_g_health) = MAX_NANOTECH;
+    return changed;
+}
+
+/* Gives the requested items or debug loadout. Returns how many grants were new (1 for bolts),
+ * or -1 for a name it does not know. */
 static int give(const char* what) {
+    if (strcmp(what, "everything") == 0) {
+        return give_everything();
+    }
+
     /* Every weapon and gadget. */
     if (strcmp(what, "all") == 0) {
         return give_kind(1, 1);

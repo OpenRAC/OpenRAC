@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "fill_light": false,
+  "main": {
+    "intensity": 1,
+    "direction": [0.18720338, -0.54367816, -0.8181496]
+  },
+  "fill": {
+    "intensity": 1,
+    "colour": [0.25, 0.25, 0.25],
+    "direction": [-0.70710677, 0, -0.70710677]
+  }
+}

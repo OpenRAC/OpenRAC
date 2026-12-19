@@ -1076,73 +1076,6 @@ void frame_search() {
     );
 }
 
-// Returns five grids laid out along X, 40 apart, one of them turned.
-std::vector<ProbeGrid> region_grids() {
-    std::vector<ProbeGrid> grids(5);
-
-    // Each grid along X.
-    for (std::size_t i = 0; i < grids.size(); ++i) {
-        grids[i].origin = {float(i) * 40, 0, 0};
-        grids[i].spacing = {4, 4, 4};
-        grids[i].dimensions = {3, 3, 3};
-    }
-
-    grids[3].frame = kYawed;
-    return grids;
-}
-
-// The region selector over a camera path, with and without a frustum.
-void region_selector() {
-    const auto grids = region_grids();
-    ProbeRegionSelector selector;
-    std::vector<double> numbers;
-    // A column-major clip matrix whose w is world X, so grids behind X = 0 fall outside.
-    const std::array<float, 16> clip{0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, -1, 0};
-    const auto record = [&] {
-        // Each slot.
-        for (const auto& slot : selector.slots) {
-            numbers.push_back(slot.region);
-            numbers.push_back(slot.weight);
-        }
-    };
-
-    // A walk along X and back.
-    for (const float x : {0.f, 10.f, 50.f, 90.f, 130.f, 170.f, 60.f}) {
-        selector.update(grids, {x, 4, 4}, 0.2f);
-        record();
-    }
-
-    selector.update(grids, {100, 4, 4}, 0.1f, &clip);
-    record();
-    selector.update(grids, {-100, 4, 4}, 1.f, &clip);
-    record();
-
-    std::string errors;
-
-    selector.fade_seconds = 0;
-    errors += outcome([&] { selector.update(grids, {}, 0.1f); }) + "\n";
-    selector.fade_seconds = 1;
-    errors += outcome([&] { selector.update(grids, {}, NAN); }) + "\n";
-    pin_near(
-        "region selector",
-        numbers,
-        R"(0.000000 0.400000 1.000000 0.400000 2.000000 0.156250
-0.000000 0.800000 1.000000 0.800000 2.000000 0.361023
-0.000000 0.934387 1.000000 1.000000 2.000000 0.761023
-0.000000 0.534387 1.000000 0.934387 2.000000 1.000000
-0.000000 0.134387 1.000000 0.534387 2.000000 0.934387
-4.000000 0.400000 1.000000 0.134387 2.000000 0.534387
-0.000000 0.400000 1.000000 0.534387 2.000000 0.934387
-0.000000 0.200000 1.000000 0.734387 2.000000 1.000000
--1.000000 0.000000 -1.000000 0.000000 -1.000000 0.000000
-)",
-        1e-5
-    );
-    pin("region selector errors", errors, R"(invalid probe region fade settings
-invalid probe region fade settings
-)");
-}
-
 // Appends a sample as numbers, a leading 0 when there is none.
 void add_sample(std::vector<double>& out, const std::optional<ProbeSample>& sample) {
     out.push_back(sample ? 1 : 0);
@@ -1241,123 +1174,6 @@ void samplers() {
 }
 
 // Returns a dense volume inside `probe_volume`'s grid, with its own light.
-ProbeVolume dense_volume() {
-    ProbeGrid grid;
-
-    grid.origin = {1.5f, 3, 4};
-    grid.frame = kYawed;
-    grid.spacing = {2, 2, 2};
-    grid.dimensions = {3, 3, 3};
-    grid.max_distance = 20;
-    auto volume = ProbeVolume::allocate(grid);
-
-    // Each probe is valid but one.
-    for (std::size_t p = 0; p < volume.probes.size(); ++p) {
-        volume.probes[p].valid = p != 13;
-    }
-
-    // Each texel's light and moments.
-    for (std::size_t i = 0; i < volume.irradiance.size(); ++i) {
-        const float mean = 0.5f + float(i % 23) * 0.5f;
-
-        volume.irradiance[i] = {float(i % 5) * 0.4f, 0.25f, float(i % 9) * 0.1f};
-        volume.distance_moments[i] = {mean, mean * mean + 0.25f};
-    }
-
-    update_probe_gutters(volume);
-    return volume;
-}
-
-// Sampling across a sparse volume and dense volumes and regions.
-void volumes_and_regions() {
-    auto coarse = probe_volume();
-
-    update_probe_gutters(coarse);
-    const auto dense = dense_volume();
-    std::vector<double> numbers;
-    const std::vector<WeightedProbeRegion> one{{&dense, 1}};
-    const std::vector<WeightedProbeRegion> mixed{{&dense, 0.5f}, {nullptr, 1}, {&dense, 0}};
-    const std::vector<WeightedProbeRegion> over{{&dense, 2}, {&dense, 0.75f}};
-
-    // Each receiver.
-    for (const auto& r : receivers()) {
-        add_sample(numbers, sample_probe_volumes(coarse, nullptr, r.position, r.normal));
-        add_sample(numbers, sample_probe_volumes(coarse, &dense, r.position, r.normal));
-        add_sample(
-            numbers, sample_probe_volumes(coarse, &dense, r.position, r.normal, 0.2f, {0, 0.1f, 0})
-        );
-
-        // Each set of regions, with its support.
-        for (const auto* regions : {&one, &mixed, &over}) {
-            ProbeRegionSupport support;
-
-            add_sample(
-                numbers, sample_probe_regions(coarse, *regions, r.position, r.normal, {}, &support)
-            );
-            numbers.push_back(support.dense);
-            numbers.push_back(support.sparse);
-        }
-    }
-
-    const std::vector<WeightedProbeRegion> four(4, {&dense, 1});
-    const auto error =
-        outcome([&] { (void)sample_probe_regions(coarse, four, {3, 6, 5}, {0, 0, 1}); });
-
-    pin_near(
-        "volumes and regions",
-        numbers,
-        R"(1.000000 0.881792 1.118168 0.154420 0.266273 0.831431
-0.885090 1.000000 1.000000 0.755179 0.934071 0.159246
-0.275128 0.839661 0.892444 1.000000 1.000000 0.758265
-0.925624 0.163882 0.293209 0.844325 0.886751 1.000000
-1.000000 0.755179 0.934071 0.159246 0.275128 0.839661
-0.892444 1.000000 0.212052 0.787948 1.000000 0.818485
-1.026119 0.156833 0.270701 0.835546 0.888767 1.000000
-0.106026 0.893974 1.000000 0.660219 0.795998 0.162866
-0.281769 0.845833 0.897961 1.000000 0.371092 0.628908
-1.000000 1.014231 1.231533 0.062250 0.314774 0.852354
-0.972324 0.899238 1.000000 0.987111 1.078338 0.168638
-0.339081 0.872368 0.973626 0.899238 1.000000 0.917287
-1.079497 0.181428 0.321245 0.856306 0.980197 0.867772
-1.000000 0.987111 1.078338 0.168638 0.339081 0.872368
-0.973626 0.899238 0.156077 0.843923 1.000000 1.000671
-1.154936 0.115444 0.326927 0.862361 0.972975 0.899238
-0.078038 0.921961 1.000000 0.966771 0.963442 0.248429
-0.357310 0.887378 0.974602 0.899238 0.273135 0.726865
-1.000000 0.410563 1.151850 0.342102 0.136714 0.684998
-0.823693 0.999095 1.000000 0.410563 1.151850 0.342102
-0.136714 0.684998 0.823693 0.999095 1.000000 0.359735
-1.185109 0.289576 0.162776 0.739332 0.806565 0.997216
-1.000000 0.410563 1.151850 0.342102 0.136714 0.684998
-0.823693 0.999095 0.000000 1.000000 1.000000 0.410563
-1.151850 0.342102 0.136714 0.684998 0.823693 0.999095
-0.000000 1.000000 1.000000 0.410563 1.151850 0.342102
-0.136714 0.684998 0.823693 0.999095 0.000000 1.000000
-0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
-0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
-1.000000 0.788061 1.619248 0.915257 0.192271 0.673018
-0.766202 1.000000 1.000000 0.788061 1.619248 0.915257
-0.192271 0.673018 0.766202 1.000000 1.000000 0.809824
-1.615220 0.932059 0.210224 0.691802 0.758394 1.000000
-1.000000 0.788061 1.619248 0.915257 0.192271 0.673018
-0.766202 1.000000 0.000000 1.000000 1.000000 0.788061
-1.619248 0.915257 0.192271 0.673018 0.766202 1.000000
-0.000000 1.000000 1.000000 0.788061 1.619248 0.915257
-0.192271 0.673018 0.766202 1.000000 0.000000 1.000000
-0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
-0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
-0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
-0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
-0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
-0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
-0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
-0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
-)",
-        1e-4
-    );
-    pin("regions error", error + "\n", R"(too many active probe regions
-)");
-}
 }  // namespace
 
 int main() {
@@ -1372,8 +1188,6 @@ int main() {
     probe_files();
     depth();
     frame_search();
-    region_selector();
     samplers();
-    volumes_and_regions();
     return openrac::test::result();
 }

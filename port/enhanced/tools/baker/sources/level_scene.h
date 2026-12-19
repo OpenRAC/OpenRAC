@@ -11,6 +11,7 @@
 #include "scene/level.h"
 
 namespace openrac::lighting {
+struct RenderPrimitiveRange;
 
 // A level with nothing for light to bounce off (the flight between planets, level 98: only its
 // sky): no bake to make, not a failure. The tool exits with kNothingToBake for it.
@@ -55,7 +56,8 @@ BakeSceneExport export_probe_scene(
     const scene::LevelData& level,
     unsigned light_set,
     Float3 environment,
-    bool analyze_liquids = true
+    bool analyze_liquids = true,
+    std::vector<RenderPrimitiveRange>* render_primitives = nullptr
 );
 
 // export_probe_scene's scene_hash without building the transport scene, for runtime activation:

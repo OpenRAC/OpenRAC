@@ -212,6 +212,28 @@ int main() {
         CHECK(e.scene.primary_directional_colour[0] == 1.0f);
     }
     CHECK(exported.scene.suns[0].irradiance[0] == std::numbers::pi_v<float>);
+    {
+        auto relit = level;
+        relit.light_sets[8] = .25f;
+        relit.light_sets[14] = -1.f;
+        relit.directional_lights[0].colour = Float3{.5f, .25f, .125f};
+        relit.directional_lights[0].direction = Float3{0, 0, -1};
+        relit.directional_lights[0].intensity = 2;
+
+        // Rendering defaults leave disc-authored light in the bake until the level opts in.
+        const auto authored = export_probe_scene(relit, 0, {.1f, .1f, .1f});
+        CHECK(authored.scene.suns.size() == 2);
+        relit.bake_directional_lights = true;
+        const auto adjusted = export_probe_scene(relit, 0, {.1f, .1f, .1f});
+        CHECK(adjusted.scene.suns.size() == 1);
+        CHECK((adjusted.scene.suns.front().direction == Float3{0, 0, -1}));
+        CHECK((adjusted.scene.primary_directional_colour == Float3{1, .5f, .25f}));
+        CHECK(adjusted.scene.suns.front().irradiance[1] == .5f * std::numbers::pi_v<float>);
+        CHECK(adjusted.scene_hash != authored.scene_hash);
+
+        relit.fill_light = true;
+        CHECK(export_probe_scene(relit, 0, {.1f, .1f, .1f}).scene.suns.size() == 2);
+    }
     CHECK((exported.bounds_max == Float3{100, 200, 300}));
     {
         auto props = level;
@@ -639,10 +661,10 @@ int main() {
     {
         const auto file = root / "directional-lighting.json";
 
-        // Both fill light states.
+        // Directional lighting overrides affect baked transport in both fill light states.
         for (const auto state : {"true", "false"}) {
             std::ofstream(file) << "{\"version\":1,\"fill_light\":" << state << '}';
-            CHECK(probe_activation_hash(level, 0, expected.environment) == volume.grid.scene_hash);
+            CHECK(probe_activation_hash(level, 0, expected.environment) != volume.grid.scene_hash);
         }
 
         std::filesystem::remove(file);

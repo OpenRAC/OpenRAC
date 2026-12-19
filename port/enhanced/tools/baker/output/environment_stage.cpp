@@ -19,9 +19,10 @@
 #include "common/json.h"
 #include "common/profiler.h"
 #include "enhanced/lighting/probe_texture_encode.h"
+#include "enhanced/tools/baker/output/probe_packaging.h"
 #include "enhanced/tools/baker/output/report.h"
+#include "enhanced/tools/baker/output/report_storage.h"
 #include "enhanced/tools/baker/pipeline/bake_json.h"
-#include "enhanced/tools/baker/pipeline/stage_file.h"
 #include "enhanced/tools/baker/planning/floor_matching.h"
 #include "enhanced/tools/baker/sources/activation.h"
 #include "enhanced/tools/baker/sources/interior_inputs.h"
@@ -112,66 +113,21 @@ std::vector<std::uint8_t> read(const std::filesystem::path& path) {
     return bytes;
 }
 
-// Loads one field only when no completed density field was supplied by the batch controller.
-std::vector<ProbeVolume> read_environment_field(const std::filesystem::path& output) {
-    const profiling::Zone timing("Read reflection GI field");
-    std::vector<ProbeVolume> loaded_volumes;
-    std::vector<std::filesystem::path> paths;
-
-    // Retain the former filename order and coarse-first field layout.
-    const auto islands_path = output / "placement-islands.json";
-
-    // The islands file lists the local grids when there is one.
-    if (std::filesystem::exists(islands_path)) {
-        const auto islands = bake_json::document(islands_path);
-
-        // Each listed grid except the sparse one.
-        for (const auto& [name, owner] : islands["volumes"].members()) {
-            // The sparse grid is not a local grid.
-            if (name != "sparse.orpg") {
-                paths.push_back(output / name);
-            }
-        }
-    } else {
-        // Otherwise every region file in the folder is a local grid.
-        for (const auto& entry : std::filesystem::directory_iterator(output)) {
-            // Only final local-grid assets participate in reflection lighting.
-            if (entry.path().filename().string().starts_with("region-")
-                && entry.path().extension() == ".orpg") {
-                paths.push_back(entry.path());
-            }
-        }
-    }
-
-    std::sort(paths.begin(), paths.end());
-    paths.insert(paths.begin(), output / "sparse.orpg");
-
-    // CPU sampling requires expansion when no density stage supplied decoded maps.
-    for (const auto& path : paths) {
-        auto volume = decode_probes(read(path));
-
-        loaded_volumes.push_back(std::move(volume));
-    }
-
-    return loaded_volumes;
-}
-
 // Reads interior-inference.json in `output`, checked to be format 1 with at most 2 million cells.
 json::Value read_floor_inference(const std::filesystem::path& output) {
     const auto path = output / "interior-inference.json";
 
     // Placement needs the floor inference.
-    if (!std::filesystem::exists(path)) {
+    if (!report_exists(path)) {
         throw std::runtime_error("environment placement requires interior-inference.json");
     }
 
-    json::Value document;
-    std::string error;
+    const auto document = read_report_object(path);
 
     // The inference must be format 1 with at most 2 million cells.
-    if (!json::parse_file(path.string(), document, error) || document["format"].number() != 1
-        || !document["cells"].is_array() || document["cells"].items().size() > 2'000'000) {
-        throw std::runtime_error("invalid environment floor inference: " + error);
+    if (document["format"].number() != 1 || !document["cells"].is_array()
+        || document["cells"].items().size() > 2'000'000) {
+        throw std::runtime_error("invalid environment floor inference");
     }
 
     return document;
@@ -521,6 +477,11 @@ void write_placement_counts(
         << ",\n  \"playable_floors\": " << report.playable_floors
         << ",\n  \"rejected_floors\": " << report.rejected_floors
         << ",\n  \"unsupported_floors\": " << report.unsupported_floors
+        << ",\n  \"visible_surface_receivers\": " << report.visible_surface_receivers
+        << ",\n  \"visible_surface_reflection_misses\": "
+        << report.visible_surface_reflection_misses
+        << ",\n  \"visible_surface_gi_misses\": " << report.visible_surface_gi_misses
+        << ",\n  \"visible_surface_gi_sparse\": " << report.visible_surface_gi_sparse
         << ",\n  \"receiver_only_floors\": " << report.receiver_only_floors
         << ",\n  \"spaces_before_merge\": " << report.spaces_before_merge
         << ",\n  \"merged_fragments\": " << report.merged_fragments
@@ -763,22 +724,17 @@ void placement_report(
     const auto covered_fraction =
         samples ? std::to_string(1.0 - static_cast<double>(report.uncovered.size()) / samples)
                 : "null";
-    std::ofstream out(output / "environment-placement-report.json");
-
-    write_placement_counts(out, report, covered_fraction);
-    write_floor_lists(out, report);
-    write_capture_lists(out, report);
-    write_space_lists(out, report);
-    write_miss_lists(out, report);
-    write_receiver_lists(out, report);
-    out << "],\"surface_coverage\":";
-    surface_report(out, report.surface_coverage);
-    out << "}\n";
-
-    // A failed write is an error.
-    if (!out) {
-        throw std::runtime_error("cannot write environment placement diagnostics");
-    }
+    write_report(output / "environment-placement-report.json", [&](std::ostream& out) {
+        write_placement_counts(out, report, covered_fraction);
+        write_floor_lists(out, report);
+        write_capture_lists(out, report);
+        write_space_lists(out, report);
+        write_miss_lists(out, report);
+        write_receiver_lists(out, report);
+        out << "],\"surface_coverage\":";
+        surface_report(out, report.surface_coverage);
+        out << "}\n";
+    });
 }
 
 // Returns the support triangles of `level`'s collision as a scene for visibility tests.
@@ -847,28 +803,9 @@ struct EnvironmentBake {
     std::span<const ProbeVolume> volumes;   // The verified GI field.
     const BakeExecution& execution;         // Worker threads.
     std::ostream& log;                      // Progress lines.
+    const ProbeBricks* bricks;
+    const ProbeVolume* captures;
 };
-
-// Returns the verified GI field the reflections sample: the input's, or the one in the output
-// folder read into `loaded_volumes`; each grid is checked against the sparse one.
-std::span<const ProbeVolume> environment_field(
-    const EnvironmentStageInput& input, std::vector<ProbeVolume>& loaded_volumes
-) {
-    auto volumes = input.verified_field;
-
-    // Standalone or density-disabled bakes still load their complete verified GI field.
-    if (volumes.empty()) {
-        loaded_volumes = read_environment_field(input.output);
-        volumes = loaded_volumes;
-    }
-
-    // Reused fields retain the same identity and containment checks as freshly loaded inputs.
-    for (std::size_t index = 1; index < volumes.size(); ++index) {
-        validate_probe_pair(volumes[0], volumes[index]);
-    }
-
-    return volumes;
-}
 
 // Places and photographs the reflection captures into `asset`, filling `placement`; writes the
 // placement report when it fails. False when the level has no playable floors to place on.
@@ -887,7 +824,7 @@ bool bake_captures(
         if (config.uses_floor_placement() && floors.empty()) {
             // Without floors, a level that does not need full coverage goes without captures.
             if (!config.require_full_coverage
-                && !std::filesystem::is_regular_file(input.output / "interior-inference.json")) {
+                && !report_exists(input.output / "interior-inference.json")) {
                 bake.log << "No playable floors available for reflection probes\n";
                 return false;
             }
@@ -915,7 +852,9 @@ bool bake_captures(
             bake.execution,
             &placement,
             collision ? &*collision : nullptr,
-            input.spatial
+            input.spatial,
+            bake.bricks,
+            bake.captures
         );
     } catch (...) {
         placement_report(input.output, placement);
@@ -1018,7 +957,8 @@ void write_environment_report(
 void refresh_level_environment_coverage(
     const std::filesystem::path& level, const std::filesystem::path& output
 ) {
-    const auto previous = bake_json::document(output / "environment-placement-report.json");
+    const auto path = output / "environment-placement-report.json";
+    const auto previous = read_report_object(path);
     const auto& placement = previous["placement_source"].string();
 
     // Authored influences do not depend on the playable-floor graph.
@@ -1044,13 +984,9 @@ void refresh_level_environment_coverage(
     const auto surface = measure_environment_surface_coverage(
         rendered.scene, collision, floors, settings, asset.influences, asset.probes
     );
-    const auto text = replace_surface_coverage(previous, surface);
-    const auto saved = write_stage_file(output / "environment-placement-report.json", text);
-
-    // A failed write is an error.
-    if (!saved) {
-        throw std::runtime_error(saved.error().message);
-    }
+    write_report(path, [&](std::ostream& out) {
+        out << replace_surface_coverage(previous, surface);
+    });
 }
 
 bool bake_level_environment(
@@ -1069,15 +1005,30 @@ bool bake_level_environment(
     }
 
     const auto start = std::chrono::steady_clock::now();
-    std::vector<ProbeVolume> loaded_volumes;
-    const auto volumes = environment_field(input, loaded_volumes);
+    FreeProbeField field;
+    const bool has_bricks = std::filesystem::is_regular_file(output / kStandaloneProbeBricks);
+    if (has_bricks) {
+        field = read_free_probe_field(output);
+    } else {
+        field.sparse = decode_probes(read(output / "sparse.orpg"));
+    }
 
     log << "Baking environment probes after GI\n" << std::flush;
     EnvironmentPlacementReport placement;
     EnvironmentAsset asset;
 
     // A level without playable floors goes without captures.
-    if (!bake_captures({input, config, volumes, execution, log}, placement, asset)) {
+    if (!bake_captures(
+            {input,
+             config,
+             std::span(&field.sparse, 1),
+             execution,
+             log,
+             has_bricks ? &field.lookup : nullptr,
+             has_bricks ? &field.captures : nullptr},
+            placement,
+            asset
+        )) {
         return true;
     }
 

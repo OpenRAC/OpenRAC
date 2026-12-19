@@ -18,6 +18,7 @@
 #include "common/log.h"
 #include "common/profiler.h"
 #include "enhanced/lighting/interior_lights.h"
+#include "enhanced/tools/baker/output/report_storage.h"
 #include "enhanced/tools/baker/pipeline/bake_json.h"
 #include "enhanced/tools/baker/pipeline/stage_file.h"
 #include "enhanced/tools/baker/sources/interior_inputs.h"
@@ -392,16 +393,19 @@ std::string source_plan(
 
 // Existing reports are reusable only with matching source/algorithm identity and geometry diagnostics.
 bool current_reports(const std::filesystem::path& output, std::string_view identity) {
-    json::Value report;
-    json::Value geometry;
-    std::string error;
-
-    return json::parse_file((output / "interior-inference.json").string(), report, error)
-           && report["format"].number() == 1 && report["cells"].is_array()
-           && report["generation_sha256"].string() == identity
-           && json::parse_file((output / "interior-input.json").string(), geometry, error)
-           && geometry["format"].number() == 1 && geometry["triangles"].is_array()
-           && geometry["source_sha256"].string() == report["source_sha256"].string();
+    // Unreadable cached reports are regenerated.
+    try {
+        const auto report = read_report_object(output / "interior-inference.json");
+        if (report["format"].number() != 1 || !report["cells"].is_array()
+            || report["generation_sha256"].string() != identity) {
+            return false;
+        }
+        const auto geometry = read_report_object(output / "interior-input.json");
+        return geometry["format"].number() == 1 && geometry["triangles"].is_array()
+               && geometry["source_sha256"].string() == report["source_sha256"].string();
+    } catch (const std::exception&) {
+        return false;
+    }
 }
 
 // Requires a successful native stage before its dependent output may be published.

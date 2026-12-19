@@ -26,17 +26,10 @@ scene_hash 42
 
 
 class LevelBake(unittest.TestCase):
-    def test_adaptive_density_settings_are_explicit_and_bounded(self):
-        self.assertFalse(batch.RegionSettings().adaptive_density)
-        for fields in ({'adaptive_density': 1}, {'adaptive_relative_error': .3},
-                       {'adaptive_absolute_error': -.1}, {'adaptive_absolute_error': .2}):
-            (self.level/'probe-bake.json').write_text(json.dumps({'version': 1, 'regions': fields}))
-            with self.assertRaises(ValueError):
-                batch.RegionSettings.load(self.level)
+    def test_legacy_density_settings_are_ignored(self):
         (self.level/'probe-bake.json').write_text(json.dumps({
             'version': 1, 'regions': {'adaptive_density': True, 'adaptive_relative_error': .08}}))
-        self.assertTrue(batch.RegionSettings.load(self.level).adaptive_density)
-        self.assertEqual(batch.RegionSettings.load(self.level).adaptive_relative_error, .08)
+        self.assertEqual(batch.RegionSettings.load(self.level), batch.RegionSettings())
 
     def test_coarse_bounds_mode_and_padding_are_validated(self):
         for fields in ({'coarse_bounds': 'invalid'}, {'coarse_bounds': 1}, {'coarse_padding': -1}):

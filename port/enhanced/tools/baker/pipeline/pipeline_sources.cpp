@@ -514,6 +514,9 @@ void prepare_sources(
         refresh_radial_placement_default(level, shipped_profile);
     }
     refresh_global_probe_default(level, shipped_profile);
+    refresh_tracked_level_file(
+        level, shared_directory / name / "directional-lighting.json", ".directional-lighting.sha256"
+    );
 
     const auto profile = bake_json::optional_object(level / "probe-bake.json");
     const bool water = profile.contains("water_sources");

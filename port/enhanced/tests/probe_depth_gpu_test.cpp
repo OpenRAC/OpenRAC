@@ -34,7 +34,7 @@ void main() {
 // Encodes the sampler result as float bits for independent CPU comparison.
 constexpr const char* kDepthFragment = R"(
 uniform int sample_probe;
-uniform float fixture_distance;
+uniform int fixture_check;
 layout(location=0) out vec4 result;
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
@@ -45,14 +45,33 @@ void main() {
         direction.xy = (1.-abs(direction.yx)) * mix(vec2(-1),vec2(1),greaterThanEqual(direction.xy,vec2(0)));
     }
     ivec2 tile = ivec2(sample_probe % probe_tiles_x, sample_probe / probe_tiles_x);
-    float value = probe_depth_sample(tile, direction, fixture_distance)[pixel.x % 2];
+    vec2 moments = probe_depth_sample(tile, direction);
+    vec3 ranges = texelFetch(probe_depth_ranges, tile, 0).xyz;
+    vec2 world = vec2(ranges.x + ranges.z * moments.x, ranges.z * ranges.z * moments.y);
+    bool sparse = pixel.x % 2 != 0;
+    float value = world[pixel.x % 2];
+    if (fixture_check == 1) {
+        value = probe_visibility_weight(0.0, moments, ranges.xy, sparse);
+    } else if (fixture_check == 2) {
+        // Compare normalized visibility to the previous world-space evaluation using
+        // the same hardware-filtered moments, including the constant-depth tiles.
+        float distance = world.x + max(.01, .5 * sqrt(world.y));
+        float difference = distance - world.x;
+        float variance = world.y * (sparse ? .5 : 1.0);
+        float denominator = variance + difference * difference;
+        float reference = variance / max(denominator, 1e-30);
+        reference = reference * reference * reference;
+        value = abs(probe_visibility_weight(distance, moments, ranges.xy, sparse) - reference);
+        if (ranges.z == 0.0) {
+            value = max(value, abs(1.0 - probe_visibility_weight(world.x, moments, ranges.xy, sparse)));
+        }
+    }
     uint bits = floatBitsToUint(value);
     result = vec4(bits & 255u, (bits>>8)&255u, (bits>>16)&255u, bits>>24)/255.;
 })";
 
 // Owns fixture objects until all reads have completed or setup has failed.
 struct Fixture {
-    std::array<unsigned, 3> scalar_textures{};  // Independent raw scalar fixture for ASTC-less CI.
     unsigned vao = 0;                           // Fullscreen triangle has no vertex buffer.
     renderer::FrameBuffer frame;
     renderer::Shader shader;
@@ -63,10 +82,7 @@ struct Fixture {
     Fixture& operator=(const Fixture&) = delete;
 
     // Releases the VAO while the hidden Vulkan context still exists.
-    ~Fixture() {
-        glDeleteTextures(static_cast<GLsizei>(scalar_textures.size()), scalar_textures.data());
-        glDeleteVertexArrays(1, &vao);
-    }
+    ~Fixture() { glDeleteVertexArrays(1, &vao); }
 };
 
 // Builds open, shallow low-spread and ordinary mixed fields without exceeding the ray cap.
@@ -174,25 +190,13 @@ float read_float(std::span<const std::uint8_t> pixels, std::size_t offset) {
     return std::bit_cast<float>(bits);
 }
 
-// Allows FP32 arithmetic error between paths reading identical codes, without hiding codec errors.
-void check_moments(std::span<const std::uint8_t> pixels, lighting::Float2 expected) {
-    constexpr float kAbsoluteTolerance = .0000001f, kRelativeTolerance = .00002f;
-
-    // Mean and variance have different units, so each uses its own magnitude for relative error.
-    for (std::size_t channel = 0; channel < expected.size(); ++channel) {
-        const float tolerance =
-            kAbsoluteTolerance + kRelativeTolerance * std::abs(expected[channel]);
-        CHECK(std::abs(read_float(pixels, channel * 4) - expected[channel]) < tolerance);
-    }
-}
-
 // Checks seam and interior directions independently of the shader's filter implementation.
 void check_pixels(
     const lighting::ProbeVolume& volume,
     const std::vector<lighting::Float2>& codes,
     unsigned probe,
     std::span<const std::uint8_t> pixels,
-    bool front_guard
+    int fixture_check
 ) {
     // Check each pixel.
     for (unsigned pixel = 0; pixel < kSide * kSide; ++pixel) {
@@ -205,25 +209,38 @@ void check_pixels(
             {static_cast<float>(x) / (kSide - 1), static_cast<float>(y) / (kSide - 1)}
         );
 
-        // A receiver at zero distance is before every fixture mean, so variance is unused.
-        if (front_guard) {
-            expected[1] = 0;
+        const auto offset = pixel * 2 * 4;
+        // A receiver before every mean must remain fully visible regardless of variance.
+        if (fixture_check == 1) {
+            CHECK(read_float(pixels, offset) == 1.f);
+            CHECK(read_float(pixels, offset + 4) == 1.f);
+            continue;
+        }
+        if (fixture_check == 2) {
+            CHECK(read_float(pixels, offset) <= .0002f);
+            CHECK(read_float(pixels, offset + 4) <= .0002f);
+            continue;
         }
 
-        const auto offset = pixel * 2 * 4;
-
-        check_moments(pixels.subspan(offset, 8), expected);
+        // Fixed-function interpolation may round each fractional coordinate to 8 bits.
+        const auto ranges = lighting::probe_depth_parameters(volume, probe);
+        const float scale = std::max(ranges[1], ranges[2]);
+        const float mean = read_float(pixels, offset);
+        const float variance = read_float(pixels, offset + 4);
+        CHECK(std::abs(mean - expected[0]) <= scale / 128 + .0001f);
+        CHECK(variance >= 0);
+        CHECK(std::abs(variance - expected[1]) <= scale * scale / 64 + .0001f);
     }
 }
 
-// Exercises the real upload first and an independent scalar upload second on ASTC-less CI.
+// Exercises the production upload and hardware filtering against the CPU reference.
 void draw_and_check(
     Fixture& fixture,
     const lighting::ProbeVolume& volume,
     const std::vector<lighting::Float2>& codes,
-    bool front_guard = false
+    int fixture_check
 ) {
-    glUniform1f(fixture.shader.uniform("fixture_distance"), front_guard ? 0.f : 1e30f);
+    glUniform1i(fixture.shader.uniform("fixture_check"), fixture_check);
 
     // Draw each probe.
     for (unsigned probe = 0; probe < volume.probes.size(); ++probe) {
@@ -232,64 +249,11 @@ void draw_and_check(
         std::vector<std::uint8_t> pixels(std::size_t{kSide} * 2 * kSide * 4);
 
         glReadPixels(0, 0, kSide * 2, kSide, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
-        check_pixels(volume, codes, probe, pixels, front_guard);
+        check_pixels(volume, codes, probe, pixels, fixture_check);
     }
 }
 
-// Forces the native ASTC arithmetic using decoded scalar texels without requiring ASTC hardware.
-void prepare_manual_filter(
-    Fixture& fixture,
-    const lighting::ProbeVolume& volume,
-    const std::vector<lighting::Float2>& codes
-) {
-    constexpr std::array<unsigned, 3> kUnits{4, 30, 31};
-    constexpr unsigned kTileSide = 8;
-    std::vector<lighting::Float2> spread(codes.size());
-
-    // Spread each code.
-    for (std::size_t p = 0; p < codes.size(); ++p) {
-        spread[p] = {codes[p][1], 0};
-    }
-
-    glGenTextures(static_cast<GLsizei>(kUnits.size()), fixture.scalar_textures.data());
-
-    // Bind each unit.
-    for (unsigned i = 0; i < kUnits.size(); ++i) {
-        glActiveTexture(GL_TEXTURE0 + kUnits[i]);
-        glBindTexture(GL_TEXTURE_2D, fixture.scalar_textures[i]);
-        const bool ranges = i == 2;
-        const auto width = lighting::kProbeAtlasTilesX * (ranges ? 1 : kTileSide);
-        const auto height = static_cast<unsigned>(volume.atlas_rows()) * (ranges ? 1 : kTileSide);
-        const void* data = codes.data();
-
-        // The spread texture's first channel must be independent of the mean texture.
-        if (i == 1) {
-            data = spread.data();
-        } else if (ranges) {
-            data = volume.gpu_plane(4).data();
-        }
-
-        glTexImage2D(
-            GL_TEXTURE_2D,
-            0,
-            ranges ? GL_RGBA32F : GL_RG32F,
-            static_cast<GLsizei>(width),
-            static_cast<GLsizei>(height),
-            0,
-            ranges ? GL_RGBA : GL_RG,
-            GL_FLOAT,
-            data
-        );
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    }
-
-    // Independent scalar textures retain file width rather than the runtime's widened atlas.
-    glUniform1i(fixture.shader.uniform("probe_tiles_x"), lighting::kProbeAtlasTilesX);
-    glUniform1i(fixture.shader.uniform("probe_depth_mode"), 1);
-}
-
-// Directly invokes the production shader helper, including its native or expanded format selection.
+// Directly invokes the production shader helper for decoded baked depth.
 void test_depth_sampler(lighting::ProbeDepthFormat format) {
     const auto source = source_volume();
 
@@ -324,15 +288,14 @@ void test_depth_sampler(lighting::ProbeDepthFormat format) {
     glDisable(GL_BLEND);
     fixture.shader.use();
     fixture.probes.bind(fixture.shader, scene::Layer::Terrain);
-    draw_and_check(fixture, volume, codes);
-    draw_and_check(fixture, volume, codes, true);
-    prepare_manual_filter(fixture, volume, codes);
-    draw_and_check(fixture, volume, codes);
+    draw_and_check(fixture, volume, codes, 0);
+    draw_and_check(fixture, volume, codes, 1);
+    draw_and_check(fixture, volume, codes, 2);
     CHECK(glGetError() == GL_NO_ERROR);
 }
 }  // namespace
 
-// Both fallback sampling and native scalar arithmetic run on desktop GPUs without ASTC support.
+// The same local-moment representation is used for every encoded depth format.
 int main() {
     // Report any exception.
     try {
@@ -347,6 +310,7 @@ int main() {
 
         test_depth_sampler(lighting::ProbeDepthFormat::Rg8);
         test_depth_sampler(lighting::ProbeDepthFormat::Rg16);
+        test_depth_sampler(lighting::ProbeDepthFormat::Astc4x4);
         return test::result();
     } catch (const std::exception& failure) {
         std::fprintf(stderr, "%s\n", failure.what());

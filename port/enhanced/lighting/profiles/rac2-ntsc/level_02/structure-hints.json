@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "target": {
+    "game": "rac2",
+    "level": 2,
+    "version": "ntsc"
+  },
+  "hints": [
+    {
+      "name": "Structure 1",
+      "colour": "#43d9f3",
+      "exterior_band": 12,
+      "picks": [],
+      "seeds": [],
+      "render_picks": [
+        {"triangle_index":34997,"triangle_fingerprint":525133461,"barycentric":[0.35378159176178847,0.5938432030462302],"view":[0.41572559740084575,-0.9063405473423682,-0.07562433410514335]}
+      ]
+    }
+  ]
+}

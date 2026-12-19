@@ -23,6 +23,7 @@
 #include "enhanced/tools/baker/output/debug_preview.h"
 #include "enhanced/tools/baker/output/environment_stage.h"
 #include "enhanced/tools/baker/output/report.h"
+#include "enhanced/tools/baker/output/report_storage.h"
 #include "enhanced/tools/baker/pipeline/bake_json.h"
 #include "enhanced/tools/baker/pipeline/stage_file.h"
 #include "enhanced/tools/baker/planning/surface_apron.h"
@@ -35,25 +36,27 @@ namespace fs = std::filesystem;
 
 namespace openrac::lighting {
 namespace {
-// Dense names follow allocation order so registration can use the verified job count.
-BatchJob& append_dense_job(
-    std::vector<BatchJob>& jobs,
-    ProbeGrid grid,
-    BatchGridKind kind,
-    std::vector<unsigned> islands = {}
+// Explicit bounding grids are placement guidance. Their probes join the free capture list.
+void append_guidance(
+    const ProbeGrid& grid,
+    std::vector<BrickProbe>& positions,
+    std::span<const std::uint8_t> mask = {}
 ) {
-    const auto filename = std::format("region-{:03}.orpg", jobs.size() - 1);
-    const auto path = jobs.front().path.parent_path() / filename;
-
-    return jobs.emplace_back(BatchJob{path, std::move(grid), std::move(islands), kind});
+    ProbeVolume volume;
+    volume.grid = grid;
+    volume.probes.resize(grid.probe_count());
+    const float radius = std::clamp(1.6f * *std::ranges::max_element(grid.spacing), .5f, 18.f);
+    for (std::size_t i = 0; i < volume.probes.size(); ++i) {
+        if (mask.empty() || mask[i]) {
+            positions.push_back({volume.position(i), radius, 0, true});
+        }
+    }
 }
-
 // One source-of-truth floor partition, plus ownership of the final GI allocations.
 void write_islands(
     const fs::path& directory,
     std::span<const EnvironmentFloorSample> floors,
-    const bake_detail::SpatialWatershed& field,
-    std::span<const BatchJob> jobs
+    const bake_detail::SpatialWatershed& field
 ) {
     std::ostringstream out;
 
@@ -88,51 +91,13 @@ void write_islands(
             << ",\"water_surface\":false}";
     }
 
-    out << "],\"volumes\":{";
-
-    // Write each volume's islands.
-    for (unsigned i = 0; i < jobs.size(); ++i) {
-        out << (i ? ",\"" : "\"") << jobs[i].path.filename().string() << "\":";
-        out << '[';
-
-        // Each island it covers.
-        for (unsigned j = 0; j < jobs[i].islands.size(); ++j) {
-            out << (j ? "," : "") << jobs[i].islands[j];
-        }
-
-        out << ']';
-    }
-
-    out << "}}\n";
+    out << "],\"volumes\":{\"sparse.orpg\":[]}}\n";
     const auto written = write_stage_file(directory / "placement-islands.json", out.str());
 
     // A failed write is an error.
     if (!written) {
         throw std::runtime_error(written.error().message);
     }
-}
-
-// Allocation policy is level-local and participates in resume through the report identity.
-bake_detail::ProbeDensitySettings density_settings(const json::Value& plan) {
-    const auto& value = plan["adaptive_density"];
-    bake_detail::ProbeDensitySettings settings;
-
-    // Adaptive settings are optional.
-    if (!value.is_null()) {
-        // They need a switch and two error bounds.
-        if (value["enabled"].type() != json::Value::Type::Bool
-            || !value["relative_error"].is_number() || !value["absolute_error"].is_number()) {
-            throw std::runtime_error("invalid adaptive probe settings");
-        }
-
-        settings.enabled = value["enabled"].boolean();
-        settings.relative_error = float(value["relative_error"].number());
-        settings.absolute_error = float(value["absolute_error"].number());
-    }
-
-    settings.validate();
-
-    return settings;
 }
 
 // Reject malformed vector settings before any volume output is written.
@@ -207,92 +172,6 @@ ProbeGrid batch_coarse_grid(
         coarse.max_distance = sparse.max_distance;
         coarse.settings_hash = probe_bake_settings_hash(coarse, settings);
     }
-
-    return coarse;
-}
-
-// Expand only automatic grids and fingerprint the final lattice used by transport.
-DenseSurfaceGrowth fit_dense_jobs(
-    std::span<BatchJob> jobs,
-    const BakeScene& scene,
-    std::span<const EnvironmentFloorSample> floors,
-    const ProbeBatchOptions& options,
-    std::size_t maximum_probes
-) {
-    std::vector<DenseSurfaceGrid> grids;
-
-    grids.reserve(jobs.size());
-
-    // Check every job's grid and mark automatic ones.
-    for (auto& job : jobs) {
-        job.grid.validate();
-        grids.push_back({job.grid, job.kind == BatchGridKind::Automatic});
-    }
-
-    const auto growth =
-        extend_dense_surface_coverage(scene, floors, grids, maximum_probes, options.threads);
-
-    // Hash and check every job's grid again after growth.
-    for (auto& job : jobs) {
-        job.grid.settings_hash = probe_bake_settings_hash(job.grid, options.settings);
-        job.grid.validate();
-    }
-
-    return growth;
-}
-
-// Grows the bounds `lo` and `hi` over the world-space corners of the lattice of `grid`.
-void grow_over_corners(const ProbeGrid& grid, Float3& lo, Float3& hi) {
-    // Each corner.
-    for (unsigned corner = 0; corner < 8; ++corner) {
-        Float3 local{};
-
-        // The corner's offset per axis.
-        for (unsigned axis = 0; axis < 3; ++axis) {
-            // The far side on this axis.
-            if (corner & (1u << axis)) {
-                local[axis] = grid.spacing[axis] * float(grid.dimensions[axis] - 1);
-            }
-        }
-
-        const auto point = grid.frame.to_world(local);
-
-        // Grow the bounds.
-        for (unsigned axis = 0; axis < 3; ++axis) {
-            lo[axis] = std::min(lo[axis], grid.origin[axis] + point[axis]);
-            hi[axis] = std::max(hi[axis], grid.origin[axis] + point[axis]);
-        }
-    }
-}
-
-// Bound the coarse field around the final watershed lattices, including rotated grids.
-ProbeGrid island_coarse_grid(
-    const BakeSceneExport& exported,
-    const ProbeGrid& sparse,
-    const BakeSettings& settings,
-    std::span<const BatchJob> dense_jobs,
-    float padding
-) {
-    constexpr float kInfinity = std::numeric_limits<float>::infinity();
-    Float3 lo{kInfinity, kInfinity, kInfinity};
-    Float3 hi{-kInfinity, -kInfinity, -kInfinity};
-
-    // The bounds of every dense grid's corners.
-    for (const auto& job : dense_jobs) {
-        grow_over_corners(job.grid, lo, hi);
-    }
-
-    // Pad the bounds.
-    for (unsigned axis = 0; axis < 3; ++axis) {
-        lo[axis] -= padding;
-        hi[axis] += padding;
-    }
-
-    auto coarse = bounded_probe_grid(exported, lo, hi, sparse.spacing, sparse.map_resolution);
-
-    coarse.game_version = sparse.game_version;
-    coarse.level = sparse.level;
-    coarse.settings_hash = probe_bake_settings_hash(coarse, settings);
 
     return coarse;
 }
@@ -378,10 +257,7 @@ std::optional<BakeScene> support_collision(const fs::path& level) {
 // Reads the floors and builds the spatial placement, its room layout and its reports into
 // `result`, under the `environment` settings.
 void place_spatial(
-    const GridInputs& in,
-    const json::Value& plan,
-    const EnvironmentBakeSettings& environment,
-    BatchGridPlan& result
+    const GridInputs& in, const EnvironmentBakeSettings& environment, BatchGridPlan& result
 ) {
     const auto& options = in.options;
 
@@ -399,15 +275,6 @@ void place_spatial(
         placement.watershed.horizontal_step = 3;
     }
     const auto collision = support_collision(options.level_directory);
-    const auto& policy = plan["island_policy"];
-
-    if (policy["enabled"].boolean()) {
-        placement.gi = bake_detail::SpatialGiFit{
-            plan_vector<3>(policy["spacing"]),
-            unsigned(policy["maximum_probes"].number(4096)),
-            unsigned(policy["maximum_regions"].number(1024)),
-        };
-    }
     if (environment.uses_floor_placement()) {
         placement.reflection_box_distance = environment.box_distance;
     }
@@ -424,11 +291,10 @@ void place_spatial(
         result.floors,
         options.settings,
         placement,
-        in.execution,
-        save_spatial_debug
+        in.execution
     );
-    result.layout = bake_detail::spatial_floor_layout(result.spatial->field, result.floors);
-    write_medial_axis_report(options.output_directory, result.layout, result.floors);
+    const auto layout = bake_detail::spatial_floor_layout(result.spatial->field, result.floors);
+    write_medial_axis_report(options.output_directory, layout, result.floors);
     save_spatial_debug(*result.spatial);
 }
 
@@ -447,197 +313,127 @@ void place_when_needed(const GridInputs& in, const json::Value& plan, BatchGridP
         islands || environment.uses_floor_placement() || !plan["regions"].items().empty();
     if (needs_floors
         && (spherical
-            || (fs::exists(options.output_directory / "interior-inference.json")
+            || (report_exists(options.output_directory / "interior-inference.json")
                 && fs::exists(options.output_directory / "seed-plan.json")))) {
-        place_spatial(in, plan, environment, result);
+        place_spatial(in, environment, result);
     }
 }
 
-// Adds a dense job for each GI volume of the island placement `fit`, from the `sparse` grid.
-void add_island_jobs(
-    std::vector<BatchJob>& jobs, const ProbeGrid& sparse, const bake_detail::SpatialVolumePlan& fit
+// Authored regions supplied by a profile or an explicit client seed the free capture field.
+std::size_t add_region_guidance(
+    const GridInputs& in, const json::Value& plan, BatchGridPlan& result
 ) {
-    // One job per volume.
-    for (const auto& allocation : fit.volumes) {
-        auto grid = sparse;
-
-        grid.origin = allocation.origin;
-        grid.frame = allocation.frame;
-        grid.spacing = fit.settings.spacing;
-        grid.dimensions = allocation.dimensions;
-        grid.max_distance =
-            1.5f
-            * std::sqrt(
-                grid.spacing[0] * grid.spacing[0] + grid.spacing[1] * grid.spacing[1]
-                + grid.spacing[2] * grid.spacing[2]
-            );
-        append_dense_job(jobs, std::move(grid), BatchGridKind::Automatic, {allocation.basin});
-    }
-}
-
-// Adds a dense job for each region of `plan`; with `island_fit`, only the authored ones.
-void add_region_jobs(
-    const GridInputs& in, const json::Value& plan, bool island_fit, BatchGridPlan& result
-) {
-    // Add the plan's regions.
+    std::size_t count = 0;
     for (const auto& region : plan["regions"].items()) {
-        const bool authored = region["authored"].boolean();
-
-        // With island placement only authored regions are added.
-        if (island_fit && !authored) {
+        if (in.options.register_outputs && !region["authored"].boolean()) {
             continue;
         }
-
         auto grid = batch_region_grid(in.exported, in.sparse, region);
-
-        // Automatic regions fit their room's floor.
-        if (!result.floors.empty() && !authored) {
-            grid = bake_detail::fit_room_grid(
-                grid, in.exported.scene, result.floors, result.layout, result.density.enabled
-            );
-        }
-
-        // A region needs its moment distance.
         if (!region["max_distance"].is_number()) {
             throw std::runtime_error("probe batch moment distance missing");
         }
-
         grid.max_distance = static_cast<float>(region["max_distance"].number());
         grid.game_version = in.sparse.game_version;
         grid.level = in.sparse.level;
-        append_dense_job(
-            result.jobs,
-            std::move(grid),
-            authored ? BatchGridKind::Authored : BatchGridKind::Automatic
-        );
+        grid.validate();
+        append_guidance(grid, result.authored_positions);
+        ++count;
     }
+    return count;
 }
 
-// Grows the automatic `dense_jobs` over the surfaces visible from `floors`, each within
-// `maximum_probes`, and reports the growth.
-void grow_dense_jobs(
-    const GridInputs& in,
-    std::span<BatchJob> dense_jobs,
-    std::span<const EnvironmentFloorSample> floors,
-    std::size_t maximum_probes
-) {
-    const auto growth =
-        fit_dense_jobs(dense_jobs, in.exported.scene, floors, in.options, maximum_probes);
-
-    // Report dense growth.
-    if (growth.grids) {
-        in.output << "Dense GI surface coverage: extended " << growth.grids << " grids with "
-                  << growth.probes << " additional probes\n";
-    }
-}
-
-// Checks the island volumes `dense_jobs` against the region limit of `policy`, and bounds the
-// `coarse` job around them when the policy asks for local coarse bounds.
-void bound_islands(
-    const GridInputs& in,
-    const json::Value& policy,
-    std::span<const BatchJob> dense_jobs,
-    BatchJob& coarse
-) {
-    // Too many volumes for the configured limit is an error.
-    if (dense_jobs.size() > static_cast<std::size_t>(policy["maximum_regions"].number())) {
-        throw std::runtime_error("watershed GI volumes exceed the configured region limit");
-    }
-
-    // A local coarse grid covers only the dense regions.
-    if (policy["coarse_bounds"].string() == "local_regions" && !dense_jobs.empty()) {
-        coarse.grid = island_coarse_grid(
-            in.exported,
-            in.sparse,
-            in.options.settings,
-            dense_jobs,
-            static_cast<float>(policy["coarse_padding"].number())
-        );
-    }
-}
-
-// Fits the plan's GI coverage hints in the regions left of `max_regions` and adds a dense job for
-// each hint with a grid of at most `maximum_probes`.
-void add_hint_jobs(
+std::size_t add_hint_guidance(
     const GridInputs& in,
     const json::Value& plan,
     std::size_t maximum_probes,
-    std::size_t max_regions,
+    std::size_t available_regions,
     BatchGridPlan& result
 ) {
-    const auto dense = result.jobs.size() - 1;
-
     result.hints = fit_gi_hints(
         plan["coverage_hints"],
         in.options.level_directory,
         in.sparse,
         maximum_probes,
-        max_regions - std::min(max_regions, dense)
+        available_regions
     );
-
-    // Each hint with a grid becomes a dense job.
-    for (auto& hint : result.hints) {
-        // Hints without a grid add nothing.
+    std::size_t count = 0;
+    for (const auto& hint : result.hints) {
         if (hint.grid) {
-            hint.grid->settings_hash = probe_bake_settings_hash(*hint.grid, in.options.settings);
-            hint.asset = append_dense_job(result.jobs, *hint.grid, BatchGridKind::Hint).path;
+            append_guidance(*hint.grid, result.authored_positions);
+            ++count;
+        }
+        for (const auto& sample : hint.samples) {
+            result.authored_surfaces.push_back(
+                {sample.position, sample.normal, sample.normal, 0, false, 0, false, true}
+            );
         }
     }
+    return count;
 }
 
-// Plans the structure hints' grids in the regions left of `max_regions` and adds a dense job for
-// each, of at most `maximum_probes`.
-void add_structure_jobs(
-    const GridInputs& in, std::size_t maximum_probes, std::size_t max_regions, BatchGridPlan& result
+void add_structure_guidance(
+    const GridInputs& in,
+    std::size_t maximum_probes,
+    std::size_t available_regions,
+    BatchGridPlan& result
 ) {
-    auto& jobs = result.jobs;
-    auto& structures = result.structures;
-
-    structures = plan_structure_hints(
+    result.structures = plan_structure_hints(
         in.options.level_directory,
         in.options.level_overrides,
         in.sparse,
-        max_regions - std::min(max_regions, jobs.size() - 1),
+        available_regions,
         in.output,
         static_cast<unsigned>(maximum_probes),
         in.execution,
         in.options.settings
     );
-
-    // Each structure grid becomes a dense job.
-    for (std::size_t index = 0; index < structures.grids.size(); ++index) {
-        auto& structure = structures.grids[index];
-
-        structure.grid.settings_hash =
-            probe_bake_settings_hash(structure.grid, in.options.settings);
-        auto& job = append_dense_job(jobs, structure.grid, BatchGridKind::Hint);
-
-        job.structure = index;
-        structure.asset = job.path;
+    for (const auto& structure : result.structures.grids) {
+        append_guidance(structure.grid, result.authored_positions, structure.mask);
+    }
+    for (const auto& sample : result.structures.receivers) {
+        result.authored_surfaces.push_back(
+            {sample.position, sample.normal, sample.normal, 0, false, 0, false, true}
+        );
     }
 }
 
-// Removes what is left of each job's outputs: a cut-off write when resuming. Throws when a fresh
-// bake finds an output that already exists.
-void clear_outputs(const std::vector<BatchJob>& jobs, bool resume) {
-    // Remove any leftovers of each job's outputs.
-    for (const auto& job : jobs) {
-        // Each output form.
-        for (const auto& suffix : {"", ".txt", ".tmp", ".txt.tmp"}) {
-            const auto path = job.path.string() + suffix;
-
-            // Nothing to remove.
-            if (!fs::exists(path)) {
-                continue;
-            }
-
-            // Resuming: a write that was cut off is thrown away; a finished grid is checked later.
-            if (resume && std::string_view(suffix).ends_with(".tmp")) {
-                fs::remove(path);
-            } else if (!resume) {
-                throw std::runtime_error("probe batch output already exists");
-            }
+// A fresh bake never overwrites an existing asset. On resume, discard obsolete grid outputs
+// so reflection hashes and the registry cannot retain a former regional field.
+void clear_outputs(const BatchJob& sparse, bool resume) {
+    for (const auto& suffix : {"", ".txt", ".tmp", ".txt.tmp"}) {
+        const auto path = sparse.path.string() + suffix;
+        if (!fs::exists(path)) {
+            continue;
         }
+        if (!resume) {
+            throw std::runtime_error("probe batch output already exists");
+        }
+        if (std::string_view(suffix).ends_with(".tmp")) {
+            fs::remove(path);
+        }
+    }
+    for (const auto& entry : fs::directory_iterator(sparse.path.parent_path())) {
+        const auto name = entry.path().filename().string();
+        if (!entry.is_regular_file() || !name.starts_with("region-")) {
+            continue;
+        }
+        const auto dot = name.find('.', 7);
+        if (dot == std::string::npos || dot == 7) {
+            continue;
+        }
+        const auto number = std::string_view(name).substr(7, dot - 7);
+        const auto suffix = std::string_view(name).substr(dot);
+        if (!std::ranges::all_of(number, [](char c) { return c >= '0' && c <= '9'; })) {
+            continue;
+        }
+        if (suffix != ".orpg" && suffix != ".orpg.txt" && suffix != ".orpg.tmp"
+            && suffix != ".orpg.txt.tmp") {
+            continue;
+        }
+        if (!resume) {
+            throw std::runtime_error("legacy probe batch output already exists");
+        }
+        fs::remove(entry.path());
     }
 }
 }  // namespace
@@ -653,61 +449,49 @@ BatchGridPlan plan_batch_grids(
     BatchGridPlan result;
     const GridInputs in{exported, sparse, options, execution, output};
 
-    auto& [jobs, floors, layout, spatial, hints, density, structures] = result;
-    const profiling::Zone timing("Prepare batch grids");
-
+    const profiling::Zone timing("Prepare free probe plan");
     const auto plan = read_plan(in);
-    auto coarse = batch_coarse_grid(exported, sparse, plan, options.settings);
-
-    density = density_settings(plan);
-    density.texture_format = options.settings.texture_format;
+    result.sparse =
+        {options.output_directory / "sparse.orpg",
+         batch_coarse_grid(exported, sparse, plan, options.settings)};
     place_when_needed(in, plan, result);
 
-    jobs.push_back({options.output_directory / "sparse.orpg", std::move(coarse)});
-
     const auto& policy = plan["island_policy"];
-    const auto* island_fit = policy["enabled"].boolean() && spatial ? &spatial->gi : nullptr;
-
-    // Island placement turns each GI volume into a dense job.
-    if (island_fit) {
-        add_island_jobs(jobs, sparse, *island_fit);
-    }
-
-    add_region_jobs(in, plan, island_fit != nullptr, result);
     const auto maximum_probes = static_cast<std::size_t>(policy["maximum_probes"].number(4096));
-
     const auto max_regions =
         static_cast<std::size_t>(policy["maximum_regions"].number(kMaximumRegions));
-
-    // Hints are appended later so they keep their explicit density and separate coverage report.
-    const auto dense_jobs = std::span(jobs).subspan(1);
+    const auto region_count = add_region_guidance(in, plan, result);
+    const auto hint_count = add_hint_guidance(
+        in, plan, maximum_probes, max_regions - std::min(max_regions, region_count), result
+    );
+    add_structure_guidance(
+        in, maximum_probes, max_regions - std::min(max_regions, region_count + hint_count), result
+    );
 
     // Radial grids already cover their local shell. The planar receiver pass uses world Z.
     const auto growth_floors = in.exported.gravity_centre
                                    ? std::span<const EnvironmentFloorSample>{}
-                                   : std::span<const EnvironmentFloorSample>(floors);
-    grow_dense_jobs(in, dense_jobs, growth_floors, maximum_probes);
-
-    // Island volumes must fit the region limit.
-    if (island_fit) {
-        bound_islands(in, policy, dense_jobs, jobs.front());
+                                   : std::span<const EnvironmentFloorSample>(result.floors);
+    auto receivers = sample_playable_surfaces(
+        in.exported.scene,
+        growth_floors.empty() ? BakeScene{} : water_receivers(in.options.level_directory),
+        growth_floors,
+        in.options.threads
+    );
+    if (result.spatial) {
+        result.spatial->surface_receivers = std::move(receivers);
     }
 
-    add_hint_jobs(in, plan, maximum_probes, max_regions, result);
-    add_structure_jobs(in, maximum_probes, max_regions, result);
-
     // Write the islands, or remove a stale file.
-    if (spatial) {
-        write_islands(options.output_directory, floors, spatial->field, jobs);
+    if (result.spatial) {
+        write_islands(options.output_directory, result.floors, result.spatial->field);
     } else {
         fs::remove(options.output_directory / "placement-islands.json");
     }
 
-    clear_outputs(jobs, options.resume);
+    clear_outputs(result.sparse, options.resume);
 
     return result;
 }
 
-// A grid a stopped bake already wrote, with its report: its bytes, or nothing when either file
-// is missing.
 }  // namespace openrac::lighting

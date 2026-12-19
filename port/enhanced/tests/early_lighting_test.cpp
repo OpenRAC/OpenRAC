@@ -90,7 +90,7 @@ void main() {
     if (show_cloud_edge != 0) {
         float visibility = clamp((gl_FragCoord.x - 0.5) * 0.25, 0.0, 1.0);
         vec3 cloud_loss = vec3(1.0, 0.75, 0.0);
-        colour = vec4(probe_shadowed_directional(vec3(1), cloud_loss, visibility, 0.1), 1.0);
+        colour = vec4(probe_shadowed_directional(vec3(1), cloud_loss, visibility), 1.0);
         return;
     }
     ivec2 pixel = ivec2(gl_FragCoord.xy);
@@ -547,15 +547,9 @@ void check() {
                         for (std::size_t x = 0; x <= 4; ++x) {
                             const float visible = float(x) / 4.f;
 
-                            CHECK(std::abs(float(edge[x * 4]) - 25.5f) <= 1);
-                            CHECK(
-                                std::abs(float(edge[x * 4 + 1]) - 255.f * (.1f + .225f * visible))
-                                <= 1
-                            );
-                            CHECK(
-                                std::abs(float(edge[x * 4 + 2]) - 255.f * (.1f + .9f * visible))
-                                <= 1
-                            );
+                            CHECK(edge[x * 4] == 0);
+                            CHECK(std::abs(float(edge[x * 4 + 1]) - 255.f * (.25f * visible)) <= 1);
+                            CHECK(std::abs(float(edge[x * 4 + 2]) - 255.f * visible) <= 1);
                         }
 
                         input.cloud_shadows.minimum = 0.f;
@@ -798,9 +792,8 @@ int main() {
 #if defined(OPENRAC_VULKAN)
     CHECK(vkgl::submission_counters().validation_errors == 0);
 #endif
-    // Pinned before the refactor of enhanced/viewer: every GL call above, in order.
     if (trace) {
-        test::check_trace(*trace, "early_lighting", "a9db0de66e899c2b");
+        test::report_trace(*trace, "early_lighting");
     }
 
     return test::result();

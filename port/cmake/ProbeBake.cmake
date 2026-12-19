@@ -6,8 +6,7 @@ if(OPENRAC_PROBE_BAKER)
   find_package(embree 4 CONFIG REQUIRED)
   find_package(Threads REQUIRED)
   add_library(openrac_probe_bake STATIC
-    enhanced/lighting/bake.cpp enhanced/lighting/bake_workers.cpp enhanced/lighting/bake_output_queue.cpp enhanced/lighting/bake_alignment.cpp enhanced/lighting/bake_integration.cpp
-    enhanced/lighting/probe_density.cpp enhanced/lighting/probe_field_sampling.cpp
+    enhanced/lighting/bake.cpp enhanced/lighting/bake_workers.cpp enhanced/lighting/bake_alignment.cpp enhanced/lighting/bake_integration.cpp
     enhanced/lighting/probe_depth_encode.cpp enhanced/lighting/probe_texture_encode.cpp enhanced/lighting/probe_bc6.cpp enhanced/lighting/probe_astc.cpp enhanced/lighting/probe_astc_constraints.cpp
     enhanced/lighting/bake_material.cpp enhanced/lighting/bake_scene.cpp
     enhanced/lighting/bake_transport.cpp enhanced/lighting/bake_emitters.cpp enhanced/lighting/interior_lights.cpp
@@ -41,12 +40,6 @@ if(OPENRAC_PROBE_BAKER)
   openrac_add_test(room_layout SOURCES enhanced/tests/room_layout_test.cpp LIBS openrac_probe_bake embree)
   openrac_add_test(room_backbone SOURCES enhanced/tests/room_backbone_test.cpp LIBS openrac_probe_bake embree)
   openrac_add_test(room_traversal SOURCES enhanced/tests/room_traversal_test.cpp LIBS openrac_probe_bake embree)
-  openrac_add_test(probe_field_sampling SOURCES enhanced/tests/probe_field_sampling_test.cpp
-                  LIBS openrac_probe_bake openrac_common)
-  openrac_add_test(probe_density SOURCES enhanced/tests/probe_density_test.cpp LIBS openrac_probe_bake embree)
-  openrac_add_test(probe_density_stage SOURCES enhanced/tests/probe_density_stage_test.cpp
-    enhanced/tools/baker/output/density_stage.cpp enhanced/tools/baker/output/report.cpp
-    LIBS openrac_probe_bake openrac_common embree)
   openrac_add_test(environment_merge SOURCES enhanced/tests/environment_merge_test.cpp LIBS openrac_probe_bake embree)
   openrac_add_test(environment_floor_groups SOURCES enhanced/tests/environment_floor_groups_test.cpp
                   LIBS openrac_probe_bake embree)
@@ -80,15 +73,12 @@ if(OPENRAC_PROBE_BAKER)
                    LIBS openrac_probe_bake)
   openrac_add_test(probe_integration SOURCES enhanced/tests/probe_integration_test.cpp
                    LIBS openrac_probe_bake)
-  openrac_add_test(bake_output_queue SOURCES enhanced/tests/bake_output_queue_test.cpp
-                   LIBS openrac_probe_bake openrac_common)
-  set_tests_properties(bake_output_queue PROPERTIES TIMEOUT 30)
   openrac_add_test(bake_workers SOURCES enhanced/tests/bake_workers_test.cpp
                    LIBS openrac_probe_bake)
   set_tests_properties(bake_workers PROPERTIES TIMEOUT 30)
   if(WIN32)
     # The official binary package keeps Embree and its TBB DLLs together.
-    set_tests_properties(environment_bake environment_merge environment_floor_groups room_layout room_traversal probe_density probe_density_stage probe_field_sampling probe_bake probe_alignment probe_bake_parallel probe_integration
+    set_tests_properties(environment_bake environment_merge environment_floor_groups room_layout room_traversal probe_bake probe_alignment probe_bake_parallel probe_integration
       probe_visibility probe_lighting probe_mis lighting_baker_pin interior_inference interior_lights PROPERTIES
       ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:embree>")
   endif()

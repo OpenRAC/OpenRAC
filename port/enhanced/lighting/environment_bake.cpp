@@ -306,6 +306,8 @@ struct EnvironmentInputs {
     const BakeExecution& execution;                  // Workers.
     const BakeScene* gameplay_collision;             // Collision, or null for `source`.
     const bake_detail::SpatialPlacement* spatial;    // Shared placement, or null to build one.
+    const ProbeBricks* bricks;
+    const ProbeVolume* captures;
 };
 
 // Throws when an environment bake setting is out of range.
@@ -377,7 +379,7 @@ void place_authored_probes(
 void place_spatial_probes(
     const EnvironmentInputs& in, EnvironmentAsset& asset, EnvironmentPlacementReport& report
 ) {
-    const auto& [source, settings, gi, floors, options, execution, gameplay_collision, spatial_input] =
+    const auto& [source, settings, gi, floors, options, execution, gameplay_collision, spatial_input, bricks, captures] =
         in;
     const auto* spatial = spatial_input;
 
@@ -397,7 +399,17 @@ void place_spatial_probes(
     }
 
     asset.probes = place_spatial_environment_probes(
-        source, collision, gi, floors, settings, options, *spatial, report, asset.influences
+        source,
+        collision,
+        gi,
+        floors,
+        settings,
+        options,
+        *spatial,
+        report,
+        asset.influences,
+        bricks,
+        captures
     );
     report.surface_coverage = measure_environment_surface_coverage(
         source, collision, floors, settings, asset.influences, asset.probes, execution
@@ -415,7 +427,9 @@ EnvironmentAsset bake_environment(
     const BakeExecution& execution,
     EnvironmentPlacementReport* placement,
     const BakeScene* gameplay_collision,
-    const bake_detail::SpatialPlacement* spatial
+    const bake_detail::SpatialPlacement* spatial,
+    const ProbeBricks* bricks,
+    const ProbeVolume* captures
 ) {
     const profiling::Zone trace("Bake environment probes");
 
@@ -434,7 +448,7 @@ EnvironmentAsset bake_environment(
         settings.sunlight_direction,
         {.threads = threads, .prepare_emission_averages = false}
     );
-    const CaptureGi field(gi);
+    const CaptureGi field(gi, bricks, captures);
     EnvironmentAsset asset;
 
     asset.colour_format = settings.texture_format;
@@ -450,7 +464,16 @@ EnvironmentAsset bake_environment(
         place_authored_probes(source, gi, options, asset, report);
     } else {
         place_spatial_probes(
-            {source, settings, gi, floors, options, execution, gameplay_collision, spatial},
+            {source,
+             settings,
+             gi,
+             floors,
+             options,
+             execution,
+             gameplay_collision,
+             spatial,
+             bricks,
+             captures},
             asset,
             report
         );

@@ -138,13 +138,13 @@ struct PrimaryDirection {
 
 // Small immutable tables shared across volumes with the same resolution and rounding mode.
 struct BakeDirections {
-    static constexpr unsigned kPlacementPairs = 32;  // paired occupancy rays over a hemisphere
     std::vector<PrimaryDirection> primary;
-    std::array<std::array<Float3, 2>, kPlacementPairs> placement;
+    bake_detail::PlacementDirections placement;
     std::vector<bake_detail::DirectionBlock> texels;
 
     BakeDirections(std::uint32_t rays, std::uint32_t resolution)
-        : texels(integration_directions(resolution)) {
+        : placement(bake_detail::placement_directions()),
+          texels(integration_directions(resolution)) {
         primary.reserve(rays);
 
         // Spread the rays over the sphere.
@@ -154,16 +154,6 @@ struct BakeDirections {
             primary.push_back(
                 {z, std::sqrt(std::max(0.0f, 1 - z * z)), static_cast<float>(i) * 2.39996323f}
             );
-        }
-
-        // The placement pairs over a hemisphere.
-        for (unsigned i = 0; i < kPlacementPairs; ++i) {
-            const float z = (static_cast<float>(i) + 0.5f) / kPlacementPairs;
-            const float r = std::sqrt(1 - z * z);
-            const float angle = static_cast<float>(i) * 2.39996323f;
-            const Float3 direction{r * std::cos(angle), r * std::sin(angle), z};
-
-            placement[i] = {mul(direction, 1.0f), mul(direction, -1.0f)};
         }
     }
 };
@@ -176,6 +166,12 @@ struct ProbeWork {
     const BakeSettings& settings;      // Immutable bake controls.
     const BakeDirections& directions;  // Immutable cached tables.
     ProbeVolume& out;                  // Workers write only their claimed probe's storage.
+    std::span<const Float3> positions;  // Explicit positions for brick captures.
+
+    Float3 position(std::size_t probe) const {
+        return positions.empty() ? out.position(probe)
+                                 : add(positions[probe], out.probes[probe].offset);
+    }
 
     // Seeks a nearby geometric exit without moving a probe out of its nominal cell.
     void relocate_from_current(std::size_t probe) const {
@@ -187,7 +183,7 @@ struct ProbeWork {
         const float relocation_limit =
             settings.relocation_max_fraction
             * *std::min_element(grid.spacing.begin(), grid.spacing.end());
-        auto placement = classify(scene, out.position(probe), settings, directions.placement);
+        auto placement = classify(scene, position(probe), settings, directions.placement);
 
         // Stop relocation after the configured attempts or a candidate outside this cell.
         for (std::uint32_t iteration = 0;
@@ -203,7 +199,7 @@ struct ProbeWork {
             }
 
             out.probes[probe].offset = candidate;
-            placement = classify(scene, out.position(probe), settings, directions.placement);
+            placement = classify(scene, position(probe), settings, directions.placement);
         }
 
         out.probes[probe].valid = !placement.inside;
@@ -239,7 +235,7 @@ struct ProbeWork {
     ) const {
         const profiling::Zone trace("Trace probe lighting");
 
-        const auto origin = out.position(probe);
+        const auto origin = position(probe);
         const ProbeLightDistribution nearby(scene, origin);
         const auto* distribution = nearby.local() ? &nearby : nullptr;
         Random random{settings.seed ^ (static_cast<std::uint32_t>(probe) * 747796405u)};
@@ -428,7 +424,7 @@ struct ProbeWork {
     [[nodiscard]] std::pair<unsigned, unsigned> bake_adaptive(
         std::size_t probe, std::span<RaySample> rays, std::span<EmissionSample> emission
     ) const {
-        const auto origin = out.position(probe);
+        const auto origin = position(probe);
         const ProbeLightDistribution nearby(scene, origin);
         const auto seed = settings.seed ^ (static_cast<std::uint32_t>(probe) * 747796405u);
 
@@ -930,8 +926,7 @@ private:
 
     ProbeVolume& m_out;              // The probes moved.
     const BakeSettings& m_settings;  // Relocation limits.
-    const std::array<std::array<Float3, 2>, BakeDirections::kPlacementPairs>&
-        m_pairs;                       // Placement pairs.
+    const bake_detail::PlacementDirections& m_pairs;  // Placement pairs.
     bake_detail::GpuTransport& m_gpu;  // Ray-query device.
     float m_limit;                     // Longest move from the aligned position.
 };
@@ -1229,11 +1224,15 @@ ProbeBaker::~ProbeBaker() = default;
 ProbeVolume ProbeBaker::bake(
     const ProbeGrid& grid,
     const std::function<void(std::size_t, std::size_t)>& progress,
-    std::uint32_t thread_count
+    std::uint32_t thread_count,
+    std::span<const Float3> positions
 ) const {
     const profiling::Zone trace("Bake probe volume");
 
     grid.validate();
+    if (!positions.empty() && positions.size() != grid.probe_count()) {
+        throw std::runtime_error("explicit probe positions must match the storage grid");
+    }
     const auto& settings = m_impl->settings;
 
     // A grid's moment range must still leave room for the configured ray bias.
@@ -1262,15 +1261,14 @@ ProbeVolume ProbeBaker::bake(
 #if OPENRAC_GPU_BAKE
     execution.gpu = m_impl->gpu.get();
 #endif
-    const auto alignment = bake_detail::align_probe_grid(scene, settings, out, execution);
-
-    report_alignment(alignment);
-
-    const ProbeWork work{scene, settings, m_impl->directions(grid.map_resolution), out};
+    if (positions.empty()) {
+        report_alignment(bake_detail::align_probe_grid(scene, settings, out, execution));
+    }
+    const ProbeWork work{scene, settings, m_impl->directions(grid.map_resolution), out, positions};
 
 #if OPENRAC_GPU_BAKE
     // GPU path: relocation and integration on the CPU workers, every probe ray on the device.
-    if (m_impl->gpu) {
+    if (m_impl->gpu && positions.empty()) {
         bake_on_gpu(work, *m_impl->gpu, execution, progress);
     } else
 #endif

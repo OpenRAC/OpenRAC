@@ -159,13 +159,17 @@ Result<void> GraphExecution::capture_sampled_reads(
     return {};
 }
 
-Result<void> GraphExecution::capture_graphics_storage_reads(
-    graph::Pass& pass, const detail::Program& program
+Result<void> GraphExecution::capture_storage_reads(
+    graph::Pass& pass, const detail::Program& program, graph::Stage stages
 ) {
     using namespace detail;
 
     // Each storage block the program reads is read through its GL binding.
     for (const auto& block : program.compiled.storage) {
+        if (stages == graph::Stage::ComputeShader && !block.read_only) {
+            continue;
+        }
+
         const unsigned name =
             block.binding >= 0 && block.binding < static_cast<int>(kUniformBindings)
                 ? g->state.storage_bindings[block.binding]
@@ -177,7 +181,7 @@ Result<void> GraphExecution::capture_graphics_storage_reads(
             continue;
         }
 
-        const auto read = read_buffer(block.name, name, kGraphics);
+        const auto read = read_buffer(block.name, name, stages);
 
         // A buffer that cannot be read stops the capture.
         if (!read) {
@@ -232,7 +236,7 @@ Result<void> GraphExecution::capture_shader_reads(
 
     // Metadata-only branches must not advertise samplers that the selected kernel branch never
     // reads.
-    if (inputs == ComputeInputs::All) {
+    if (inputs != ComputeInputs::UniformBlocks) {
         const auto sampled = capture_sampled_reads(reads, *program, stages);
 
         // Sampler reads that cannot be captured stop the capture.
@@ -241,9 +245,9 @@ Result<void> GraphExecution::capture_shader_reads(
         }
     }
 
-    // Graphics programs also read their storage blocks here.
-    if (graphics) {
-        const auto storage = capture_graphics_storage_reads(reads, *program);
+    // Graphics and opt-in compute passes also read their reflected storage blocks.
+    if (graphics || inputs == ComputeInputs::WithReadOnlyStorage) {
+        const auto storage = capture_storage_reads(reads, *program, stages);
 
         // Storage reads that cannot be captured stop the capture.
         if (!storage) {

@@ -467,15 +467,10 @@ inline GlTrace::~GlTrace() {
     OPENRAC_WORLD_GL_FUNCTIONS(OPENRAC_GL_TRACE_WORLD_REMOVE)
 }
 
-// Prints the calls `trace` recorded under `label` and checks their hash is `expected`, the hash a
-// run of the code made before a refactor. The hashes were taken on Mesa's software Vulkan device
-// (llvmpipe); another device may pick other paths by its features, so there it is only printed.
-inline void check_trace(const GlTrace& trace, std::string_view label, std::string_view expected) {
-    constexpr gl::GLenum kRenderer = 0x1F01;  // GL_RENDERER
+// Reports the GL call sequence for a test whose rendering path has intentionally changed.
+inline void report_trace(const GlTrace& trace, std::string_view label) {
     const auto hash = trace.hash();
     const auto calls = trace.calls();
-    const auto* name = reinterpret_cast<const char*>(gl::glGetString(kRenderer));
-    const std::string_view device = name != nullptr ? name : "";
 
     std::printf(
         "gl trace %.*s: %llu calls, %s\n",
@@ -484,6 +479,16 @@ inline void check_trace(const GlTrace& trace, std::string_view label, std::strin
         static_cast<unsigned long long>(calls),
         hash.c_str()
     );
+}
+
+// Checks a preserved call sequence against its software Vulkan reference.
+inline void check_trace(const GlTrace& trace, std::string_view label, std::string_view expected) {
+    // Snapshot the trace before querying the device, which is itself a traced GL call.
+    const auto hash = trace.hash();
+    report_trace(trace, label);
+    constexpr gl::GLenum kRenderer = 0x1F01;  // GL_RENDERER
+    const auto* name = reinterpret_cast<const char*>(gl::glGetString(kRenderer));
+    const std::string_view device = name != nullptr ? name : "";
 
     // Only the device the hashes were taken on is checked.
     if (device.find("llvmpipe") == std::string_view::npos) {

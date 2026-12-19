@@ -50,12 +50,7 @@ void lighting_recipes(ShaderRecipes& recipes) {
     for (const int scale : {2, 4}) {
         // With full and cheap shadows.
         for (const bool fast : {false, true}) {
-            // With and without receiver setup.
-            for (const bool setup : {false, true}) {
-                recipes.compute(
-                    "early GI and cascades", sources::early_lighting(scale, fast, setup, options)
-                );
-            }
+            recipes.compute("early GI and cascades", sources::early_lighting(scale, fast, options));
         }
     }
 
@@ -92,7 +87,7 @@ void water_recipes(ShaderRecipes& recipes) {
     }
 }
 
-// Enumerates probe placement, reflection and shortlist kernels.
+// Enumerates probe placement and reflection kernels.
 void probe_recipes(ShaderRecipes& recipes) {
     recipes.compute("probe sphere compaction", ls::probe_spheres_comp);
     recipes.graphics("probe placement spheres", ls::probe_spheres_vert, ls::probe_spheres_frag);
@@ -102,16 +97,6 @@ void probe_recipes(ShaderRecipes& recipes) {
         ls::environment_preview_vert,
         std::string("#version 410 core\n") + ls::environment_glsl + ls::environment_preview_frag
     );
-    recipes.compute("tiled probe-volume culling", ls::probe_selection_comp);
-
-    // The shortlist and tiles variants of probe selection.
-    for (auto definition :
-         {"#define OPENRAC_PROBE_SHORTLIST 1\n", "#define OPENRAC_PROBE_TILES 1\n"}) {
-        std::string source(ls::probe_selection_comp);
-
-        source.insert(source.find('\n') + 1, definition);
-        recipes.compute("probe selection", source);
-    }
 }
 
 // Adds tested, fixed and untextured forms of one assembled effect material.

@@ -12,6 +12,7 @@
 
 #include "common/json.h"
 #include "enhanced/lighting/interior_lights.h"
+#include "enhanced/tools/baker/sources/activation.h"
 #include "scene/level.h"
 
 namespace openrac::lighting {
@@ -240,6 +241,27 @@ Result<std::string> apply_interior_sources(
             return unexpected(report.error());
         }
 
+        const auto profile = load_level_bake_profile(level.dir, level.overrides);
+        // Scale generated radiance after ambient matching and capping, preserving the fitted sources.
+        const auto first = scene.area_emitters.size() - report->lights.size();
+        for (std::size_t i = 0; i < report->lights.size(); ++i) {
+            auto& light = report->lights[i];
+            float scale = 1;
+            for (const auto& region : profile.ceiling_light_regions) {
+                bool inside = true;
+                for (unsigned axis = 0; axis < 3; ++axis) {
+                    inside = inside && light.position[axis] >= region.minimum[axis]
+                             && light.position[axis] <= region.maximum[axis];
+                }
+                if (inside) {
+                    scale = region.scale;
+                }
+            }
+            for (auto& channel : light.radiance) {
+                channel *= scale;
+            }
+            scene.area_emitters[first + i].radiance = light.radiance;
+        }
         return describe(*report);
     } catch (const std::exception& error) {
         return unexpected(Error{error.what()});

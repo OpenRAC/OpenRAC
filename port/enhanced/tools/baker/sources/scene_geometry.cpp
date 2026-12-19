@@ -29,11 +29,13 @@ public:
     GeometryExporter(
         const scene::LevelData& level,
         BakeSceneExport& out,
-        std::vector<TriangleMaterial>* triangle_materials
+        std::vector<TriangleMaterial>* triangle_materials,
+        std::vector<RenderPrimitiveRange>* render_primitives
     )
         : m_level(level),
           m_out(out),
           m_triangle_materials(triangle_materials),
+          m_render_primitives(render_primitives),
           m_texture_indices(level.images.size(), -1) {}
 
     // Visits terrain, ties, shrubs, static mobys and authored bake surfaces in source order.
@@ -321,14 +323,30 @@ private:
         }
 
         // Add each primitive.
+        const auto object_first = m_out.scene.triangles.size();
+        const auto first_range = m_render_primitives ? m_render_primitives->size() : 0;
         for (const auto& primitive : model.primitives) {
+            const auto first = m_out.scene.triangles.size();
             append_primitive(instance, primitive, layer);
+            const auto end = m_out.scene.triangles.size();
+            if (m_render_primitives && first != end) {
+                m_render_primitives->push_back({first, end, first, end});
+            }
+        }
+        // Terrain is often the entire level, so its selection remains surface-based.
+        if (m_render_primitives && layer != 0) {
+            for (std::size_t i = first_range; i < m_render_primitives->size(); ++i) {
+                auto& range = (*m_render_primitives)[i];
+                range.object_first = object_first;
+                range.object_end = m_out.scene.triangles.size();
+            }
         }
     }
 
     const scene::LevelData& m_level;  // Input assets outlive this conversion.
     BakeSceneExport& m_out;           // Caller-owned transport and statistics.
     std::vector<TriangleMaterial>* m_triangle_materials;
+    std::vector<RenderPrimitiveRange>* m_render_primitives;
     std::vector<int> m_texture_indices;  // First-use image-to-transport remapping.
 };
 
@@ -337,14 +355,15 @@ private:
 void append_probe_geometry(
     const scene::LevelData& level,
     BakeSceneExport& out,
-    std::vector<TriangleMaterial>* triangle_materials
+    std::vector<TriangleMaterial>* triangle_materials,
+    std::vector<RenderPrimitiveRange>* render_primitives
 ) {
     // Invalid authoring must never silently bake original materials instead of the requested overrides.
     if (!level.material_error.empty()) {
         throw std::runtime_error(level.material_error);
     }
 
-    GeometryExporter(level, out, triangle_materials).run();
+    GeometryExporter(level, out, triangle_materials, render_primitives).run();
 }
 
 }  // namespace openrac::lighting

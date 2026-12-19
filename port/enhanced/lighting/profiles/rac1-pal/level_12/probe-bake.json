@@ -1,8 +1,5 @@
 {
   "version": 1,
-  "regions": {
-    "adaptive_density": true
-  },
   "environment_probes": {
     "enabled": true
   },

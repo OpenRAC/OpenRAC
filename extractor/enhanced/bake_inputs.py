@@ -45,6 +45,11 @@ def write_bake_inputs(level, directory):
         metadata["water"] = "profile-v1"
     # Gaspar's lava (Ratchet & Clank's level 9) alone needs more of the disc.
     if level.game == "rac2":
+        cameras = directory / "cutscene-cameras.json"
+        if level.cutscene_cameras:
+            cameras.write_text(json.dumps({"positions": level.cutscene_cameras}), encoding="utf-8")
+        else:
+            cameras.unlink(missing_ok=True)
         # Going Commando's liquid surfaces (enhanced/liquids.py), lit by the reviewed ones.
         reviewed_path = profiles.PROFILE_ROOT / profiles.profile_name(level.game, level.version) / "liquids.json"
         reviewed = json.loads(reviewed_path.read_text()) if reviewed_path.is_file() else {}

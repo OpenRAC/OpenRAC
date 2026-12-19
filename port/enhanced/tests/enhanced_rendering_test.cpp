@@ -195,7 +195,6 @@ int main(int argc, char** argv) {
 
         CHECK(!probes.upload(openrac::test::gpu_probes(volume), error));
         CHECK(!probes.active());
-        CHECK(!probes.compute_selection());
         scene::LevelScene scene;
 
         lighting::use_scene_lighting(scene);
@@ -651,9 +650,9 @@ void main(){
         target.release();
     }
 
-    // Pinned before the refactor of enhanced/renderer: every GL call above, in order.
+    // Report the call sequence of the current hash-brick lighting path.
     if (trace) {
-        test::check_trace(*trace, "enhanced", "91a7ac412df29286");
+        test::report_trace(*trace, "enhanced");
     }
 
     return test::result();

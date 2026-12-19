@@ -64,9 +64,9 @@ private:
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the process's pmr default.
 CountingResource g_profiling_storage;
 
-// The variables the port's modules declare through stats::probe, all 31: what probe accepted
+// The variables the port's modules declare through stats::probe: what probe accepted
 // while it called getenv, on when set to anything, is what each row of the table must keep.
-constexpr std::array<std::string_view, 31> kProbedVariables = {
+constexpr std::array<std::string_view, 28> kProbedVariables = {
     "OPENRAC_CAMERA_INSTANCE_CULL_OFF",
     "OPENRAC_CAM_LOG",
     "OPENRAC_DEBUG",
@@ -81,9 +81,6 @@ constexpr std::array<std::string_view, 31> kProbedVariables = {
     "OPENRAC_OPAQUE_COLOUR_BATCH_OFF",
     "OPENRAC_OPAQUE_SPECIALISE_OFF",
     "OPENRAC_PACING",
-    "OPENRAC_PROBE_COMPUTE_OFF",
-    "OPENRAC_PROBE_TILED_REFERENCE",
-    "OPENRAC_PROBE_ZERO_WEIGHT_REFERENCE",
     "OPENRAC_PVS_OFF",
     "OPENRAC_SHADOW_ATLAS_OFF",
     "OPENRAC_SHADOW_BATCH_OFF",

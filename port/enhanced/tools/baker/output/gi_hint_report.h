@@ -11,12 +11,16 @@
 
 namespace openrac::lighting {
 struct GiHintFit;
+struct FreeProbeField;
 
 // Name of the GI hint report file.
 inline constexpr char kGiHintReportName[] = "gi-coverage-hints.json";
 
 // Check sampled positions against the finished assets, including resumed grids.
 void report_gi_hints(
-    const std::filesystem::path& output, std::span<const GiHintFit> fits, std::ostream& log
+    const std::filesystem::path& output,
+    std::span<const GiHintFit> fits,
+    std::ostream& log,
+    const FreeProbeField& free_field
 );
 }  // namespace openrac::lighting

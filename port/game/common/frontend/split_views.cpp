@@ -146,7 +146,7 @@ void render_view(SceneFrame& frame, const renderer::FrameView& v, renderer::Fram
     owner.scene.choose_scenery(
         frame.graphics.draw_distance_scale(), input.camera.position, input.camera.projection
     );
-    owner.scene.update_probe_regions(input.camera);
+    owner.scene.update_lighting();
 
     renderer::RenderTarget target{picture.id(), picture.width(), picture.height(), 1.0f};
 

@@ -19,10 +19,9 @@ from pathlib import Path
 import struct
 import subprocess
 import sys
-import tempfile
 
 sys.path.insert(1, str(next(p for p in Path(__file__).resolve().parents if (p / "tools/openrac_common").is_dir()) / "tools"))
-from openrac_common import digest, files as file_ops, paths  # noqa: E402
+from openrac_common import digest, paths  # noqa: E402
 
 ROOT = paths.repo_root(__file__)
 DEFAULT_BAKER = ROOT/'port/build/release'/('openrac-enhanced-baker.exe' if os.name == 'nt' else 'openrac-enhanced-baker')
@@ -181,34 +180,6 @@ def coarse_header(path: Path, baker: Path = DEFAULT_BAKER) -> dict:
     }
 
 
-def register_regions(coarse: Path, assets: list[Path], backup_dir: Path | None = None) -> Path | None:
-    if not assets:
-        return None  # No seeds: preserve every existing region choice.
-    sidecar = Path(str(coarse) + '.regions.json')
-    payload = json.dumps({'regions': [os.path.relpath(file.resolve(), sidecar.parent.resolve())
-                                     for file in assets]}, indent=2)
-    if backup_dir is None:
-        with sidecar.open('x') as out:
-            out.write(payload)
-        return sidecar
-    # Explicit regeneration only, called after every bake and pair check succeeds.
-    # Keep the old registration alongside the new experiment; old assets survive.
-    if sidecar.exists():
-        with (backup_dir/'previous-regions.json').open('xb') as out:
-            out.write(sidecar.read_bytes())
-    with tempfile.NamedTemporaryFile(mode='w', dir=sidecar.parent, prefix=sidecar.name+'.',
-                                     suffix='.tmp', delete=False) as out:
-        temporary = Path(out.name)
-        out.write(payload)
-        out.flush()
-        os.fsync(out.fileno())
-    try:
-        file_ops.replace(temporary, sidecar)
-    finally:
-        temporary.unlink(missing_ok=True)
-    return sidecar
-
-
 def profile_spacing(profile: dict, horizontal=None, vertical=None) -> list[float]:
     """Resolved C++ profile defaults, then explicit planner overrides."""
     spacing = axis_spacing(profile['dense_spacing'])
@@ -333,10 +304,6 @@ def main() -> None:
                         help='height beyond nearby surfaces; at least one vertical cell')
     parser.add_argument('--no-moby-seeds', action='store_true')
     parser.add_argument('--moby-whitelist', type=Path, help='override the game-wide moby seed profile')
-    parser.add_argument('--replace-registration', action='store_true',
-                        help='activate verified replacement bakes, saving the previous registry in the new output directory')
-    parser.add_argument('--bake', action='store_true')
-    parser.add_argument('--threads', type=int, default=0, help='CPU bake threads; 0 uses all, 1 is serial')
     parser.add_argument('--baker', type=Path, default=DEFAULT_BAKER)
     args = parser.parse_args()
     manifest = json.loads((args.level_dir/'manifest.json').read_text())
@@ -346,9 +313,6 @@ def main() -> None:
         [str(args.baker.resolve()), '--level-dir', str(args.level_dir.resolve()), '--print-profile'], text=True))
     report = plan_level(args.level_dir, coarse, profile, gameplay, args)
     regions, markers, coverage = report['regions'], report['moby_seeds'], report['geometry_coverage']
-    spacing = profile_spacing(profile, args.spacing, args.vertical_spacing)
-    if args.bake and regions and not args.replace_registration and Path(str(args.coarse) + '.regions.json').exists():
-        raise ValueError("region sidecar already exists; choose a new coarse asset or explicit manifest")
     # New folders only: generated data never overwrites an earlier experiment.
     args.output_dir.mkdir(parents=True, exist_ok=False)
     (args.output_dir/'seed-plan.json').write_text(json.dumps(report, indent=2))
@@ -358,36 +322,5 @@ def main() -> None:
         print(f"Geometry coverage: {sum(r['changed'] for r in coverage)} seed regions extended; "
               f"{sum(r['limited_surfaces'] for r in coverage)} surface candidates hit height limits "
               '(inspect seed-plan.json)', flush=True)
-    if not args.bake:
-        return
-    common = [str(args.baker.resolve()), '--level-dir', str(args.level_dir.resolve())]
-    common += ['--threads', str(args.threads)]
-    with (args.output_dir/'coarse.verify.log').open('x') as log:
-        subprocess.run(common+['--verify', str(args.coarse.resolve()), '--game-rounding'],
-                       stdout=log, stderr=subprocess.STDOUT, check=True)
-    files = []
-    for i, region in enumerate(regions):
-        file = args.output_dir/f'region-{i:03d}.orpg'
-        bounds_option = '--lattice-bounds' if 'lattice_bounds' in region else '--bounds'
-        bounds = region.get('lattice_bounds', region['bounds'])
-        options = ['--spacing', ','.join(map(str, spacing)), bounds_option, ','.join(map(str, bounds)),
-                   '--max-distance', str(1.5 * math.sqrt(sum(s*s for s in spacing)))]
-        with (args.output_dir/f'region-{i:03d}.bake.log').open('x') as log:
-            subprocess.run(common+options+['--output', str(file.resolve())],
-                           stdout=log, stderr=subprocess.STDOUT, check=True)
-        with (args.output_dir/f'region-{i:03d}.verify.log').open('x') as log:
-            subprocess.run(common+options+['--verify', str(file.resolve()), '--game-rounding',
-                                           '--compare-coarse', str(args.coarse.resolve())],
-                           stdout=log, stderr=subprocess.STDOUT, check=True)
-        files.append(file.name)
-        print(f"Baked and verified {i+1}/{len(regions)}", flush=True)
-    (args.output_dir/'regions.json').write_text(json.dumps({'regions': files}, indent=2))
-    registered = register_regions(args.coarse, [args.output_dir/file for file in files],
-                                  args.output_dir if args.replace_registration else None)
-    if registered:
-        print('Automatic region sidecar:', registered, flush=True)
-    print('Region manifest:', args.output_dir/'regions.json', flush=True)
-
-
 if __name__ == '__main__':
     main()

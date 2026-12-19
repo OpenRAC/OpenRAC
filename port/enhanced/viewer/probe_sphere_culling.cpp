@@ -25,10 +25,9 @@ constexpr unsigned kOutputBinding = 10;
 constexpr unsigned kCommandBinding = 11;
 constexpr unsigned kWorkgroupSize = 128;
 constexpr unsigned kCommandWords = 5;  // VkDrawIndexedIndirectCommand.
-constexpr unsigned kRegionCapacity = 1024;
 constexpr GLbitfield kDrawBarrier =
     GL_SHADER_STORAGE_BARRIER_BIT | GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT | GL_COMMAND_BARRIER_BIT;
-static_assert(sizeof(ProbeSphere) == 9 * sizeof(unsigned));
+static_assert(sizeof(ProbeSphere) == 7 * sizeof(unsigned));
 }  // namespace
 
 ProbeSphereCulling::~ProbeSphereCulling() {
@@ -57,7 +56,7 @@ bool ProbeSphereCulling::prepare(std::span<const ProbeSphere> spheres, std::stri
     const GLsizeiptr sizes[] =
         {static_cast<GLsizeiptr>(spheres.size_bytes()),
          static_cast<GLsizeiptr>(spheres.size_bytes()),
-         static_cast<GLsizeiptr>((kCommandWords + kRegionCapacity) * sizeof(unsigned))};
+         static_cast<GLsizeiptr>(kCommandWords * sizeof(unsigned))};
 
     // Size each buffer: sources, output and the indirect command.
     for (unsigned n = 0; n < m_buffers.size(); ++n) {
@@ -79,15 +78,11 @@ bool ProbeSphereCulling::prepare(std::span<const ProbeSphere> spheres, std::stri
 }
 
 void ProbeSphereCulling::dispatch(
-    const renderer::Camera& camera,
-    float range,
-    const std::array<ProbeRegionSlot, kDenseProbeSlots>& slots,
-    bool gpu_selection,
-    std::optional<unsigned> prefix_count
+    const renderer::Camera& camera, float range, std::optional<unsigned> prefix_count
 ) {
     const auto source_count = std::min(prefix_count.value_or(m_count), m_count);
 
-    bind_inputs(camera, range, slots, source_count);
+    bind_inputs(camera, range, source_count);
     const auto compact = [&] {
         glUniform1i(m_shader.uniform("reset_command"), 1);
         glDispatchCompute(1, 1, 1);
@@ -102,22 +97,18 @@ void ProbeSphereCulling::dispatch(
 #if defined(OPENRAC_VULKAN)
     // On Vulkan the compaction runs inside a graph pass.
     if (is_vulkan()) {
-        compact_in_graph(gpu_selection, compact);
+        compact_in_graph(compact);
         return;
     }
 #endif
     // Compatibility barriers retain ordering outside Vulkan's declared pass graph.
-    (void)gpu_selection;
     glMemoryBarrier(kDrawBarrier);
     compact();
     glMemoryBarrier(kDrawBarrier);
 }
 
 void ProbeSphereCulling::bind_inputs(
-    const renderer::Camera& camera,
-    float range,
-    const std::array<ProbeRegionSlot, kDenseProbeSlots>& slots,
-    unsigned source_count
+    const renderer::Camera& camera, float range, unsigned source_count
 ) {
     const unsigned bindings[] = {kSourceBinding, kOutputBinding, kCommandBinding};
 
@@ -139,14 +130,6 @@ void ProbeSphereCulling::bind_inputs(
     glUniform1f(m_shader.uniform("draw_range"), range);
     glUniform1i(m_shader.uniform("source_count"), static_cast<int>(source_count));
     glUniform1i(m_shader.uniform("index_count"), static_cast<int>(kProbeSphereVertices));
-
-    // Each slot's region and fade go to the shader.
-    for (unsigned slot = 0; slot < slots.size(); ++slot) {
-        const auto suffix = "[" + std::to_string(slot) + "]";
-
-        glUniform1i(m_shader.uniform(("cpu_regions" + suffix).c_str()), slots[slot].region);
-        glUniform1f(m_shader.uniform(("cpu_weights" + suffix).c_str()), slots[slot].weight);
-    }
 }
 #if defined(OPENRAC_VULKAN)
 
@@ -182,9 +165,7 @@ auto draw_consumers(
 }
 }  // namespace
 
-void ProbeSphereCulling::compact_in_graph(
-    bool gpu_selection, const std::function<void()>& compact
-) const {
+void ProbeSphereCulling::compact_in_graph(const std::function<void()>& compact) const {
     namespace graph = renderer::graph;
     vkgl::GraphExecution execution;
 
@@ -199,7 +180,7 @@ void ProbeSphereCulling::compact_in_graph(
     }
 
     const auto vertex_bytes = std::uint64_t{m_count} * sizeof(ProbeSphere);
-    constexpr auto kArgumentBytes = (kCommandWords + kRegionCapacity) * sizeof(unsigned);
+    constexpr auto kArgumentBytes = kCommandWords * sizeof(unsigned);
     auto pass = execution.make_pass("probe sphere compaction");
 
     pass.buffers.push_back(*source);
@@ -213,10 +194,7 @@ void ProbeSphereCulling::compact_in_graph(
          {0, kArgumentBytes},
          {graph::Stage::ComputeShader, graph::Access::ReadWrite, graph::Layout::Buffer}}
     );
-    // The CPU-selected branch never samples a mask; unit zero may hold an unrelated buffer view.
-    const auto inputs = execution.capture_compute_reads(
-        pass, gpu_selection ? vkgl::ComputeInputs::All : vkgl::ComputeInputs::UniformBlocks
-    );
+    const auto inputs = execution.capture_compute_reads(pass, vkgl::ComputeInputs::UniformBlocks);
 
     // The pass cannot run without its inputs.
     if (!inputs) {

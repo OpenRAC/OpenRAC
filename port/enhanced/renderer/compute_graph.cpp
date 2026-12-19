@@ -52,8 +52,12 @@ Result<graph::Pass> compute_pass(
     }
 
     // Combined shortlist kernels declare image samplers that their shortlist branch never reads.
-    const auto capture = inputs == ComputeInputs::UniformBlocks ? vkgl::ComputeInputs::UniformBlocks
-                                                                : vkgl::ComputeInputs::All;
+    auto capture = vkgl::ComputeInputs::All;
+    if (inputs == ComputeInputs::UniformBlocks) {
+        capture = vkgl::ComputeInputs::UniformBlocks;
+    } else if (inputs == ComputeInputs::WithReadOnlyStorage) {
+        capture = vkgl::ComputeInputs::WithReadOnlyStorage;
+    }
     const auto captured = execution.capture_compute_reads(pass, capture);
 
     // Invalid descriptors must fail before the output dispatch is recorded.

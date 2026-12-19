@@ -2894,9 +2894,8 @@ void reset_motion() {
     g_motion.shoot_armed = false;
 }
 
-// Holds the game, turns the freecam on and aims it at the hero's chest. Needs a hero and the
-// level's world in the last tick: the game's own pause menu draws only its menu, and photo mode
-// would frame that (black boxes, its far camera).
+// Holds the game and turns the freecam on. Needs a world in the last tick. Developer mode
+// also permits a scene without a playable hero, using the drawn camera as its starting point.
 void enter_photo_mode() {
     float position[3]{};
     float rotation[3]{};
@@ -2907,8 +2906,11 @@ void enter_photo_mode() {
         return;
     }
 
-    // No hero now (a loading screen, a movie): photo mode has nothing to frame.
-    if (openrac_game_hero == nullptr || openrac_game_hero(position, rotation, &state) == 0) {
+    const bool has_hero =
+        openrac_game_hero != nullptr && openrac_game_hero(position, rotation, &state) != 0;
+    // Developer tools can inspect a world such as the title screen without a playable hero.
+    const auto scene_eye = !has_hero && s.developer ? DebugCamera::drawn_game_eye() : std::nullopt;
+    if (!has_hero && !scene_eye) {
         notify({.id = "photo", .title = "Photo mode works in a level", .seconds = 3.0});
         return;
     }
@@ -2936,8 +2938,14 @@ void enter_photo_mode() {
     s.held_frames = 0;
     s.photo.on = true;
     s.photo.level = s.level;
-    s.photo.pivot = scene::Vec3{position[0], position[1], position[2] + kChest};
-    start_from_game_view();
+    if (scene_eye) {
+        s.photo.pivot = *scene_eye;
+        value(kMode) = 1.0f;
+        value(kLimit) = 2.0f;
+    } else {
+        s.photo.pivot = scene::Vec3{position[0], position[1], position[2] + kChest};
+        start_from_game_view();
+    }
     s.photo.hidden = false;
     s.photo.zoom = 1.0f;
     value(kRoll) = 0.0f;
@@ -3226,21 +3234,24 @@ bool move_key(SDL_Keycode key, int b) {
 bool left_button_event(const SDL_Event& e, bool over_bar) {
     const bool press = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
 
-    // A press on the bar is the bar's; a release always lets the turn go.
-    if (press && over_bar) {
-        return false;
-    }
-
-    s.camera_right_mouse = press;
-
-    // The press: where it was, to tell a click from a drag.
     if (press) {
+        // The picker needs the left press in ImGui. Right drag and Alt still turn the camera.
+        if (over_bar || picker_enabled()) {
+            return false;
+        }
+
+        s.camera_right_mouse = true;
         s.photo.press = ImVec2(e.button.x, e.button.y);
         return true;
     }
 
+    if (!s.photo.press) {
+        return false;
+    }
+
+    s.camera_right_mouse = false;
     // A click that did not move, with the blur on: the sharp point goes there.
-    if (s.photo.press && choice(kBlur) != 0 && s.photo.box_size.x > 0.0f
+    if (choice(kBlur) != 0 && s.photo.box_size.x > 0.0f
         && std::hypot(e.button.x - s.photo.press->x, e.button.y - s.photo.press->y) < kTapSlop) {
         s.photo.focus = {
             std::clamp((e.button.x - s.photo.box_at.x) / s.photo.box_size.x, 0.0f, 1.0f),

@@ -183,24 +183,34 @@ void export_sky(const scene::LevelData& level, BakeScene& target) {
     }
 }
 
-// Converts the selected authored directional lights to transport irradiance.
+// Converts the selected directional lights to transport irradiance, with per-level bake defaults.
 void export_suns(const scene::LevelData& level, unsigned light_set, BakeScene& target) {
-    // The primary light's colour.
-    for (unsigned c = 0; c < 3; ++c) {
-        target.primary_directional_colour[c] = level.light_sets[light_set * 16 + c];
-    }
-
-    // The level's two suns: light 0 and light 2.
-    for (const unsigned which : {0u, 2u}) {
-        const auto at = light_set * 16 + which * 4;
+    // Each light occupies a colour and a direction in the selected set.
+    for (unsigned light = 0; light < level.directional_lights.size(); ++light) {
+        if (light == 1 && level.bake_directional_lights && !level.fill_light) {
+            continue;
+        }
+        const auto at = light_set * 16 + light * 8;
+        const auto defaults = level.bake_directional_lights ? level.directional_lights[light]
+                                                            : scene::DirectionalLightDefaults{};
         BakeSun sun;
-
-        sun.primary = which == 0;
+        sun.primary = light == 0;
+        const Float3 original_colour{
+            level.light_sets[at], level.light_sets[at + 1], level.light_sets[at + 2]
+        };
+        const Float3 original_direction{
+            level.light_sets[at + 4], level.light_sets[at + 5], level.light_sets[at + 6]
+        };
+        const auto colour = defaults.colour.value_or(original_colour);
+        sun.direction = defaults.direction.value_or(original_direction);
 
         // Direction and irradiance, scaled by pi.
         for (unsigned c = 0; c < 3; ++c) {
-            sun.direction[c] = level.light_sets[at + 4 + c];
-            sun.irradiance[c] = level.light_sets[at + c] * std::numbers::pi_v<float>;
+            const float radiance = colour[c] * defaults.intensity;
+            sun.irradiance[c] = radiance * std::numbers::pi_v<float>;
+            if (sun.primary) {
+                target.primary_directional_colour[c] = radiance;
+            }
         }
 
         // A sun without a direction or light is dropped.
@@ -367,7 +377,11 @@ scene::LevelData load_bake_scene_level(
 }
 
 BakeSceneExport export_probe_scene(
-    const scene::LevelData& level, unsigned light_set, Float3 environment, bool analyze_liquids
+    const scene::LevelData& level,
+    unsigned light_set,
+    Float3 environment,
+    bool analyze_liquids,
+    std::vector<RenderPrimitiveRange>* render_primitives
 ) {
     const profiling::Zone trace("Export bake scene");
 
@@ -389,7 +403,7 @@ BakeSceneExport export_probe_scene(
     out.scene.environment = environment;
     export_sky(level, out.scene);
     export_suns(level, light_set, out.scene);
-    append_probe_geometry(level, out);
+    append_probe_geometry(level, out, nullptr, render_primitives);
     const std::uint32_t liquid_record = automatic_liquids(level);
     const bool surfaces = rac2_liquids(level);
     const bool liquid_source = liquid_record != 0 || surfaces;

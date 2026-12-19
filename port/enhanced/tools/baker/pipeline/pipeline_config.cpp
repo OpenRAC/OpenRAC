@@ -130,9 +130,7 @@ void validate_regions(const json::Value& settings, const json::Value& defaults) 
     const auto regions = coordinator_integer(settings["max_regions"], 1024);
 
     // Bounds match native planning and adaptive validation budgets.
-    if (probes < 64 || !regions || settings["geometry_max_rise"].number() <= 0
-        || settings["adaptive_relative_error"].number() > .25
-        || settings["adaptive_absolute_error"].number() > .1) {
+    if (probes < 64 || !regions || settings["geometry_max_rise"].number() <= 0) {
         throw std::runtime_error("region planning limits exceed supported budgets");
     }
 }
@@ -378,7 +376,7 @@ json::Value region_settings(
     const std::filesystem::path& level, const std::filesystem::path& overrides
 ) {
     const auto defaults = parsed(
-        R"({"enabled":true,"interior_lighting":true,"coarse_bounds":"local_regions","coarse_padding":128,"padding":8,"vertical_padding":4,"max_probes":4096,"max_regions":1024,"no_geometry_coverage":false,"geometry_max_rise":32,"geometry_padding":3,"no_moby_seeds":false,"adaptive_density":false,"adaptive_relative_error":0.1,"adaptive_absolute_error":0.02})"
+        R"({"enabled":true,"interior_lighting":true,"coarse_bounds":"local_regions","coarse_padding":128,"padding":8,"vertical_padding":4,"max_probes":4096,"max_regions":1024,"no_geometry_coverage":false,"geometry_max_rise":32,"geometry_padding":3,"no_moby_seeds":false})"
     );
     auto settings = defaults.members();
     const auto path = level / "probe-bake.json";
@@ -397,6 +395,10 @@ json::Value region_settings(
 
         // Preserve each explicit local control; unknown keys are rejected below.
         for (const auto& [key, value] : profile["regions"].members()) {
+            if (key == "adaptive_density" || key == "adaptive_relative_error"
+                || key == "adaptive_absolute_error") {
+                continue;
+            }
             settings[key] = value;
         }
     }

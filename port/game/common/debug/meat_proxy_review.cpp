@@ -10,6 +10,7 @@
 #include "common/log.h"
 #include "debug/overlay.h"
 #include "debug/review_queue.h"
+#include "frontend/tick_picture.h"
 #include "openrac/game_host.h"
 
 namespace openrac::frontend::debug_overlay {
@@ -144,8 +145,11 @@ void meat_proxy_review_update() {
 
     const auto& task = *g_review.destination;
 
-    // The destination level is playing: the view is placed and the trip ends.
-    if (level == task.level && phase == OPENRAC_GAME_PHASE_PLAYING) {
+    const bool playing_destination = level == task.level && phase == OPENRAC_GAME_PHASE_PLAYING;
+    // The game can report the new level before the camera overlay has seen its first world tick.
+    // Applying a saved pose earlier lets the overlay discard it as a pose for another level.
+    const bool camera_ready = s.level == task.level && (s.draws & kLevelLayers) != 0;
+    if (playing_destination && (!task.camera || camera_ready)) {
         finish_view(task);
         g_review.destination.reset();
         return;
@@ -163,7 +167,7 @@ void meat_proxy_review_update() {
     set_freecam_enabled(false);
 
     // Wait while the trip is on its way, a level loads, or the destination plays a scene.
-    if (g_review.travel_started || phase == OPENRAC_GAME_PHASE_LOADING
+    if (playing_destination || g_review.travel_started || phase == OPENRAC_GAME_PHASE_LOADING
         || phase == OPENRAC_GAME_PHASE_NONE
         || (level == task.level && phase == OPENRAC_GAME_PHASE_SCENE)) {
         return;

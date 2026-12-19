@@ -104,7 +104,7 @@ float foliage_sun_visibility(vec3 position, vec3 normal, vec3 light, float front
 
 // Uses the same directional lights and Forward+ light list as ordinary materials.
 vec3 foliage_direct(vec3 position, vec3 geometric, vec4 selector, float visibility,
-                    FoliageSurfaceData surface, bool directional_only) {
+                    float fill_visibility, FoliageSurfaceData surface, bool directional_only) {
     vec3 result = vec3(0.);
     for (int i = 0; i < 2; ++i) {
         vec4 colour;
@@ -114,6 +114,8 @@ vec3 foliage_direct(vec3 position, vec3 geometric, vec4 selector, float visibili
         vec3 radiance = max(colour.rgb, vec3(0.));
         if (i == 0) {
             radiance *= probe_sunlight_scale * foliage_sun_visibility(position, geometric, light, visibility);
+        } else {
+            radiance *= fill_visibility;
         }
         result += radiance * foliage_response(surface, light);
     }
@@ -133,7 +135,8 @@ vec3 foliage_direct(vec3 position, vec3 geometric, vec4 selector, float visibili
 
 // Front GI retains its own AO. Direct backside transmission never receives front-side AO or emission.
 vec3 foliage_surface(vec3 position, vec3 normal, vec3 eye, vec3 albedo, vec3 indirect,
-                     vec4 selector, float visibility, vec4 material, vec2 uv, bool directional_only) {
+                     vec4 selector, float visibility, float fill_visibility, vec4 material, vec2 uv,
+                     bool directional_only) {
     vec3 shaped = foliage_normal(normal, position, uv, material.z);
     if (foliage_debug == 1) return vec3(.1, 1., .15);
     if (foliage_debug == 3) return shaped * .5 + .5;
@@ -144,7 +147,8 @@ vec3 foliage_surface(vec3 position, vec3 normal, vec3 eye, vec3 albedo, vec3 ind
         * surface_fresnel(max(dot(shaped, eye), 0.), surface.f0) * surface.reflection_gain;
     vec3 direct = vec3(0.);
     if (probe_mode != 2) {
-        direct = foliage_direct(position, normal, selector, visibility, surface, directional_only);
+        direct = foliage_direct(position, normal, selector, visibility, fill_visibility, surface,
+                                directional_only);
     }
     if (foliage_debug == 2) return direct;
     return direct + (probe_mode == 3 ? vec3(0.) : reflected);

@@ -240,20 +240,21 @@ Float3 sample_bake_environment(
                 (ix + i + static_cast<int>(scene.sky_width)) % static_cast<int>(scene.sky_width)
             );
             const auto sy = std::min(static_cast<std::uint32_t>(iy + j), scene.sky_height - 1);
-            const float weight = (i ? fx : 1 - fx) * (j ? fy : 1 - fy) * settings.sky_intensity;
+            const float weight = (i ? fx : 1 - fx) * (j ? fy : 1 - fy);
             const auto& pixel = scene.sky_radiance[std::size_t{sy} * scene.sky_width + sx];
 
-            // Scale sky radiance before mixing it with the authored light colour.
+            // Filter the sky in linear light.
             for (unsigned c = 0; c < 3; ++c) {
                 result[c] += pixel[c] * weight;
             }
         }
     }
 
-    // The ambient colour mix is independent of direct-sun correction.
+    // Scale the entire ambient mix independently of direct-sun correction.
     for (unsigned c = 0; c < 3; ++c) {
-        result[c] = settings.sky_weight * result[c]
-                    + (1 - settings.sky_weight) * scene.primary_directional_colour[c];
+        result[c] = settings.sky_intensity
+                    * (settings.sky_weight * result[c]
+                       + (1 - settings.sky_weight) * scene.primary_directional_colour[c]);
     }
 
     return result;

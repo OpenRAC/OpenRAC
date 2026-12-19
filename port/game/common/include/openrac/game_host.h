@@ -355,7 +355,8 @@ extern const openrac_front_end* openrac_game_front_end;
  * tools' switches do nothing. Every call on the game's thread, at a vertical blank; a member a game
  * has not got is NULL. */
 typedef struct openrac_game_tools {
-    /* Gives the hero what `what` names: all, weapons, gadgets, bolts:N, or an item's number.
+    /* Gives the hero what `what` names: everything (the debug loadout), all, weapons, gadgets,
+     * bolts:N, or an item's number.
      * Returns how many things changed, -1 when the word means nothing to this game. */
     int (*give)(const char* what);
     /* Puts the hero back at full health (each tick while OPENRAC_INVINCIBLE is on). */

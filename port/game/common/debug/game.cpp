@@ -177,7 +177,8 @@ void cheat_buttons() {
     // The cheats a game's host C offers; each button shows only when the game has it.
     if (const openrac_game_tools* tools = openrac_game_tools_host; tools != nullptr) {
         // Gives everything the game can give.
-        if (tools->give != nullptr && ImGui::Button("give everything")) {
+        if (tools->give != nullptr && ImGui::Button("give everything")
+            && tools->give("everything") < 0) {
             tools->give("all");
         }
 

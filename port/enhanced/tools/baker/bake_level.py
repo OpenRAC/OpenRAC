@@ -46,9 +46,6 @@ class RegionSettings:
     geometry_max_rise: float = 32
     geometry_padding: float = 3
     no_moby_seeds: bool = False
-    adaptive_density: bool = False
-    adaptive_relative_error: float = 0.1
-    adaptive_absolute_error: float = 0.02
     coverage_hints: list = field(default_factory=list)
 
     @classmethod
@@ -60,6 +57,8 @@ class RegionSettings:
         values = data.get('regions', {})
         if not isinstance(values, dict):
             raise ValueError('regions requires an object')
+        values = {key: value for key, value in values.items() if key not in (
+            "adaptive_density", "adaptive_relative_error", "adaptive_absolute_error")}
         if values.keys() - cls.__dataclass_fields__.keys():
             raise ValueError('unknown region planning setting')
         settings = cls(**values)
@@ -84,8 +83,6 @@ class RegionSettings:
             raise ValueError('max_regions must be between 1 and 1024')
         if settings.geometry_max_rise <= 0:
             raise ValueError('geometry_max_rise must be positive')
-        if settings.adaptive_relative_error > 0.25 or settings.adaptive_absolute_error > 0.1:
-            raise ValueError('adaptive error limits must not exceed 0.25 relative or 0.1 absolute')
         return settings
 
     def planner_options(self):

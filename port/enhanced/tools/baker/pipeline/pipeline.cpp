@@ -10,6 +10,7 @@
 #include <stdexcept>
 
 #include "common/profiler.h"
+#include "enhanced/lighting/probe_bricks.h"
 #include "enhanced/tools/baker/pipeline/bake_json.h"
 #include "enhanced/tools/baker/pipeline/coordinator.h"
 #include "enhanced/tools/baker/pipeline/coordinator_protocol.h"
@@ -18,6 +19,18 @@
 
 namespace openrac::lighting {
 namespace {
+// Identifies both current packages and older packages marked only at level scope.
+bool runtime_package(const std::filesystem::path& output) {
+    if (std::filesystem::is_regular_file(output / kRuntimeBakeMarker)) {
+        return true;
+    }
+
+    return std::ranges::any_of(std::filesystem::directory_iterator(output), [](const auto& item) {
+        return item.path().filename().string().starts_with("level_") && item.is_directory()
+               && std::filesystem::is_regular_file(item.path() / kRuntimeBakeMarker);
+    });
+}
+
 // Builds the same bounded admission records consumed by the existing protocol coordinator.
 json::Value schedule(const pipeline::Options& options, const std::vector<pipeline::Level>& levels) {
     std::string records = "[";
@@ -64,6 +77,18 @@ int run_bake_pipeline(std::span<const std::string> arguments, std::ostream& outp
             }
 
             return 0;
+        }
+
+        // A runtime package is a publication target, never a working bake cache.
+        if (std::filesystem::is_directory(options.output) && runtime_package(options.output)) {
+            output << "openrac-bake-error: {\"version\":1,\"code\":\"runtime-package\","
+                      "\"title\":\"Cannot rebake a runtime package in place\","
+                      "\"explanation\":\"This folder contains a published gameplay package.\","
+                      "\"suggestion\":\"Update the full authoring bake, then run "
+                      "--pack-runtime-bake into a new output path.\",\"detail\":"
+                   << coordinator_string(options.output.string()) << "}\n"
+                   << std::flush;
+            return 1;
         }
 
         // Adapter discovery precedes worker admission and is shared by every level's cache identity.

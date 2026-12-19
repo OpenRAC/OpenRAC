@@ -125,12 +125,11 @@
       },
       "set": {
         "emission": {
-          "bake_mesh_rgb": [
-            1.0,
-            0.973825812,
-            0.293847978
-          ],
-          "bake_mode": "mesh"
+          "use_base_texture": true,
+          "runtime_intensity": 2.0,
+          "bake_intensity": 20.0,
+          "bake_mode": "texture",
+          "vertex_colour": true
         }
       }
     },
@@ -239,12 +238,11 @@
       },
       "set": {
         "emission": {
-          "bake_mesh_rgb": [
-            0.0433528684,
-            0.721590877,
-            0.720207393
-          ],
-          "bake_mode": "mesh"
+          "use_base_texture": true,
+          "runtime_intensity": 2.0,
+          "bake_intensity": 20.0,
+          "bake_mode": "texture",
+          "vertex_colour": true
         }
       }
     },
@@ -448,12 +446,11 @@
       },
       "set": {
         "emission": {
-          "bake_mesh_rgb": [
-            0.302421808,
-            0.999864757,
-            0.976107836
-          ],
-          "bake_mode": "mesh"
+          "use_base_texture": true,
+          "runtime_intensity": 2.0,
+          "bake_intensity": 20.0,
+          "bake_mode": "texture",
+          "vertex_colour": true
         }
       }
     },
@@ -511,6 +508,24 @@
             0.268744409
           ],
           "bake_mode": "mesh"
+        }
+      }
+    },
+    {
+      "id": "title-screen-shrub-593-emission",
+      "match": {
+        "model": "shrub_593.glb",
+        "material_slot": 0,
+        "texture_path": "textures/shrub_0068.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "use_base_texture": true,
+          "runtime_intensity": 2.0,
+          "bake_intensity": 20.0,
+          "bake_mode": "texture",
+          "vertex_colour": true
         }
       }
     }

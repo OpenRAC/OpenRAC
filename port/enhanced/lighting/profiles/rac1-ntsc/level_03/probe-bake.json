@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "sky_intensity": 2.0,
+  "ceiling_light_regions": [
+    {
+      "minimum": [290, 237, 37],
+      "maximum": [303, 247, 42],
+      "scale": 2
+    }
+  ]
+}

@@ -12,11 +12,12 @@
       "set": {
         "emission": {
           "bake_mesh_rgb": [
-            1.0,
-            0.48909086,
-            0.0824471861
+            10.0,
+            4.8909086,
+            0.824471861
           ],
-          "bake_mode": "mesh"
+          "bake_mode": "mesh",
+          "vertex_colour": true
         }
       }
     }

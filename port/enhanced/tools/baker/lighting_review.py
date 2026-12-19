@@ -19,7 +19,7 @@ import math
 from pathlib import Path
 import subprocess
 
-from lighting_audit import audit_bake
+from lighting_audit import audit_bake, report_bytes
 from lighting_batch import audit_batch
 from lighting_receivers import make_receivers
 
@@ -32,7 +32,7 @@ def read_json(path):
 
 
 def read_inference(directory):
-    report = read_json(directory / "interior-inference.json")
+    report = json.loads(report_bytes(directory, "interior-inference.json"))
     if report["format"] != 1:
         raise ValueError("unsupported interior inference report")
     return report

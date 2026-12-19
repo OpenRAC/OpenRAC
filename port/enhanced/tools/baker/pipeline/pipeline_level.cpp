@@ -227,13 +227,18 @@ void report_failure(
 // Records a verified level `label` after `elapsed_seconds`; `kept` is true when its cache was
 // kept.
 void report_verified(
-    LevelEvents report, const std::string& label, bool kept, double elapsed_seconds
+    LevelEvents report,
+    const std::string& label,
+    bool kept,
+    double elapsed_seconds,
+    const std::string& variant
 ) {
     report.events.finish(
         report.id,
         parsed(
             "{\"level\":" + coordinator_string(label)
             + ",\"verified\":true,\"kept\":" + (kept ? "true" : "false")
+            + (variant.empty() ? "" : ",\"variant\":" + coordinator_string(variant))
             + ",\"elapsed_seconds\":" + std::to_string(elapsed_seconds) + '}'
         )
     );
@@ -343,6 +348,7 @@ void run_level(
         const auto overrides = level_overrides(options, level.path);
         const auto cache = level_cache(options, overrides);
         const auto final = cache / name;
+        const auto variant = overrides.empty() ? std::string{} : cache.filename().string();
 
         events.line(id, "Bake stage: Prepare sources");
         prepare_sources(options, level.path, pool);
@@ -352,7 +358,7 @@ void run_level(
 
         // Only a complete matching cache can bypass native transport verification.
         if (options.update && current(final, identity)) {
-            report_verified(report, level.label, true, elapsed());
+            report_verified(report, level.label, true, elapsed(), variant);
             return;
         }
 
@@ -370,10 +376,16 @@ void run_level(
             throw std::runtime_error("mod inputs changed during lighting preparation");
         }
 
-        save(work / "openrac-bake.json", stamp(options, level.path, sources.verified));
+        const auto completed = stamp(options, level.path, sources.verified);
+        if (!bake_json::equivalent(
+                identity["structure_hints_sha256"], completed["structure_hints_sha256"]
+            )) {
+            throw std::runtime_error("structure hints changed during lighting preparation");
+        }
+        save(work / "openrac-bake.json", completed);
         publish(work, final);
         std::filesystem::remove(final / "openrac-bake.partial.json");
-        report_verified(report, level.label, false, elapsed());
+        report_verified(report, level.label, false, elapsed(), variant);
     } catch (const std::exception& error) {
         report_failure(report, level.label, error, options.output / "probe-bake.log", elapsed());
     }

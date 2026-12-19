@@ -11,6 +11,7 @@ import struct
 
 from disc import LEVEL_HEADER_SIZE, SECTOR, Disc
 from formats import FormatError, Texture, overlay_sections, span, unpack, wad
+from scene_cameras import rac2_scene_cameras
 import games
 
 # The level data header: eleven (offset, size) pairs, names from Wrench's
@@ -102,6 +103,7 @@ class Level:
     # Up Your Arsenal: the moby classes its scenes load (scene_classes): class number to (class
     # blob, the texture numbers of its slots).
     scene_classes: dict[int, tuple[bytes, list[int]]] = field(default_factory=dict)
+    cutscene_cameras: list[tuple[float, float, float]] = field(default_factory=list)
     # The sky's core block where the index cannot name it: Up Your Arsenal's loading screen keeps
     # its sky at the data base itself (offset 0, which the index's +0x10 reads as no sky).
     sky_at: int | None = None
@@ -365,6 +367,13 @@ def load_wad_level(source, entry: dict) -> Level:
         hero_files(level, source)
     if version.scene_classes:
         scene_classes(level, source.scene_class_lumps(entry))
+    scene = entry.get(wads.SCENE)
+    if level.game == "rac2" and scene is not None:
+        level.cutscene_cameras = rac2_scene_cameras(
+            scene["header"], scene["sectors"],
+            lambda start, count: disc.sectors(scene["lba"] + start, count),
+            pal=version.key == "pal",
+        )
     return level
 
 

@@ -1367,14 +1367,14 @@ bool make_frame_commands(Frame& f) {
     return true;
 }
 
-// Makes the buffer that stands in for unbound vertex, uniform and texel buffers: zeros, with
+// Makes the buffer that stands in for unbound vertex, uniform, storage and texel buffers: zeros, with
 // (0, 0, 0, 1) as floats and as integers, and a texel view per format a shader may read it as.
 bool make_dummy_buffer() {
     VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
 
     info.size = 512;
     info.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT
-                 | VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT;
+                 | VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     VmaAllocationCreateInfo alloc{};
 
     alloc.usage = VMA_MEMORY_USAGE_AUTO;
@@ -1384,7 +1384,7 @@ bool make_dummy_buffer() {
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     VmaAllocationInfo got{};
 
-    // The buffer that stands in for unbound vertex, uniform and texel buffers.
+    // The buffer that stands in for unbound vertex, uniform, storage and texel buffers.
     if (!check(
             vmaCreateBuffer(
                 g->allocator, &info, &alloc, &g->dummy_buffer, &g->dummy_allocation, &got

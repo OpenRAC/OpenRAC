@@ -10,6 +10,7 @@
 #include <span>
 #include <string_view>
 
+#include "enhanced/renderer/compute_graph.h"
 #include "renderer/graph/frame_graph.h"
 
 namespace openrac::enhanced {
@@ -24,7 +25,8 @@ struct WaterBufferUse {
 [[nodiscard]] Result<void> water_compute_pass(
     std::string_view name,
     std::span<const WaterBufferUse> buffers,
-    const std::function<void()>& record
+    const std::function<void()>& record,
+    ComputeInputs inputs = ComputeInputs::All
 );
 
 namespace water_detail {

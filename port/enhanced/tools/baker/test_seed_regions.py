@@ -141,36 +141,6 @@ class AuthoredSeeds(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     seeds.coarse_header(file)
 
-    def test_optional_registration(self):
-        with tempfile.TemporaryDirectory() as folder:
-            coarse = Path(folder)/'coarse.orpg'
-            self.assertIsNone(seeds.register_regions(coarse, []))
-            self.assertFalse(Path(str(coarse) + '.regions.json').exists())
-            sidecar = seeds.register_regions(coarse, [Path(folder)/'bakes'/'region.orpg'])
-            import json
-            value = json.loads(sidecar.read_text())
-            self.assertEqual(Path(value['regions'][0]), Path('bakes/region.orpg'))
-            with self.assertRaises(FileExistsError):
-                seeds.register_regions(coarse, [Path(folder)/'other.orpg'])
-
-    def test_explicit_registration_replacement(self):
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            coarse = root/'coarse.orpg'
-            sidecar = seeds.register_regions(coarse, [root/'old.orpg'])
-            previous = sidecar.read_bytes()
-            new = root/'new'
-            new.mkdir()
-            seeds.register_regions(coarse, [new/'region.orpg'], new)
-            self.assertEqual((new/'previous-regions.json').read_bytes(), previous)
-            self.assertEqual(Path(json.loads(sidecar.read_text())['regions'][0]), Path('new/region.orpg'))
-            # A failed backup must leave the currently active registry untouched.
-            current = sidecar.read_bytes()
-            with self.assertRaises(FileExistsError):
-                seeds.register_regions(coarse, [root/'bad.orpg'], new)
-            self.assertEqual(sidecar.read_bytes(), current)
-
-
 class MobySeeds(unittest.TestCase):
     def test_incremental_merges_match_exhaustive_selection(self):
         # Independent exhaustive selection guards tie order and stale pair scores.

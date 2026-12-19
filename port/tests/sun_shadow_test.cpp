@@ -4,8 +4,7 @@
 // The sun's shadow (scene/sun_shadow.h, renderer/effects/shadows.h): the cascades and caster hulls
 // on the CPU, the shadow filters on the GPU, and a block over a plane drawn through the renderer,
 // whose shadow, culling, batching and static cache are checked against their reference paths. The
-// expected values come from the fixture's geometry and lights: the shadow floor of 0.1, the cascade
-// ends and the light levels of the fixture's probes.
+// expected values come from the fixture's geometry and lights: full occlusion, the cascade ends and the light levels of the fixture's probes.
 
 #include <cmath>
 #include <cstring>
@@ -680,7 +679,7 @@ void main() {
 }
 
 // Keep the tested shadow interior several half-resolution samples wide,
-// including the far cascade; this tests the 0.1 floor rather than its edge.
+// including the far cascade; this samples the shadow interior.
 constexpr int kSize = 512;
 constexpr int kMiddle = kSize / 2;
 
@@ -916,9 +915,9 @@ void set_culling_reference(bool off) {
     CHECK(false);
 }
 
-// Checks that the main light reaches its shadow floor with the camera `height` above the plane,
+// Checks that the main light is fully blocked with the camera `height` above the plane,
 // the same with each culling and shader reference, and that the fill has no cascades.
-void check_cascade_floor(ShadowScene& s, float height) {
+void check_cascade_occlusion(ShadowScene& s, float height) {
     renderer::Renderer& renderer = s.renderer;
     const scene::LevelScene& scene = s.scene;
     const renderer::FrameBuffer& target = s.target;
@@ -962,14 +961,14 @@ void check_cascade_floor(ShadowScene& s, float height) {
     const auto at = (static_cast<std::size_t>(kMiddle) * kSize + x) * 4;
     const float main = linear(shadow[at]) / linear(lit[at]);
 
-    CHECK(main > .08f && main < .13f);
+    CHECK(main < .01f);
     CHECK(shadow[at + 1] == lit[at + 1]);
 }
 
-// Checks the shadow floor in each cascade.
-void test_cascade_floors(ShadowScene& s) {
+// Checks full occlusion in each cascade.
+void test_cascade_occlusion(ShadowScene& s) {
     set_solid_reference(false);
-    // The main light reaches its shadow floor in each cascade. The fill has no cascades.
+    // The main light is fully blocked in each cascade. The fill has no cascades.
     const auto cascade_ends =
         scene::sun_cascades(camera(12), {1, 0, -1}, {-300, -300, 0}, {300, 300, 8}).ends;
 
@@ -980,7 +979,7 @@ void test_cascade_floors(ShadowScene& s) {
           (cascade_ends[0] + cascade_ends[1]) * .5f,
           (cascade_ends[1] + cascade_ends[2]) * .5f,
           (cascade_ends[2] + cascade_ends[3]) * .5f}) {
-        check_cascade_floor(s, height);
+        check_cascade_occlusion(s, height);
     }
 }
 
@@ -1006,7 +1005,7 @@ void test_shared_slots(ShadowScene& s) {
     CHECK(std::abs(linear(shared[shared_at]) - linear(main_only[shared_at])) < .01f);
     const float fill = linear(shared[shared_at + 1]) / linear(main_only[shared_at + 1]);
 
-    CHECK(fill > .08f && fill < .13f);
+    CHECK(fill < .01f);
     input.shadow_cascades = {};
     renderer.render(input, rt);
     CHECK(target.read_rgba() == main_only);
@@ -1025,7 +1024,7 @@ void check_split_side(ShadowScene& s, float height) {
     const int x = static_cast<int>(kMiddle + 8 / height * kMiddle);
     const auto at = (static_cast<std::size_t>(kMiddle) * kSize + x) * 4;
 
-    CHECK(linear(rgba[at]) > .035f && linear(rgba[at]) < .055f);
+    CHECK(linear(rgba[at]) < .01f);
 }
 
 // Checks that the cascades blend without a seam at each split, and that the last one fades out.
@@ -1085,7 +1084,7 @@ void test_probe_views_and_offscreen(ShadowScene& s) {
         std::abs(
             linear(target.read_rgba()
                        [(static_cast<std::size_t>(kMiddle) * kSize + kSize * 106 / 128) * 4])
-            - (.2f + .6f / std::sqrt(2.f) * .1f)
+            - .2f
         )
         < .015f
     );
@@ -1354,11 +1353,9 @@ void test_alpha_tested_depth(ShadowScene& s) {
     CHECK(scene.enable_sun_shadow(true, error));
     renderer.render(input, rt);
     CHECK(
-        std::abs(
-            linear(target.read_rgba()
-                       [(static_cast<std::size_t>(kMiddle) * kSize + kSize * 106 / 128) * 4])
-            - .1f
-        )
+        std::abs(linear(
+            target.read_rgba()[(static_cast<std::size_t>(kMiddle) * kSize + kSize * 106 / 128) * 4]
+        ))
         < .01f
     );
 }
@@ -1835,7 +1832,7 @@ void test_gpu() {
     }
 
     test_stencil_is_skipped(s);
-    test_cascade_floors(s);
+    test_cascade_occlusion(s);
     test_shared_slots(s);
     test_split_blends(s);
     test_probe_views_and_offscreen(s);

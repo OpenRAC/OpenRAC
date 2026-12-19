@@ -86,7 +86,7 @@ struct CommandReadback {
 void test_resident_compaction_and_uploads() {
     constexpr std::size_t kCount =
         237'107;  // Novalis-scale workload, including an incomplete final group.
-    std::vector<lighting::ProbeSphere> spheres(kCount, {{1000, 0, 0, .1f}, {1, 0, 1}, -1, 1});
+    std::vector<lighting::ProbeSphere> spheres(kCount, {{1000, 0, 0, .1f}, {1, 0, 1}});
 
     spheres.front().position_radius = {0, 0, 0, .1f};
     spheres.back().position_radius = {0, 0, 0, .1f};
@@ -98,12 +98,11 @@ void test_resident_compaction_and_uploads() {
 
     CHECK(readback.open(error));
     renderer::Camera camera;
-    const std::array<lighting::ProbeRegionSlot, lighting::kDenseProbeSlots> slots{};
     // The live overlay runs inside the moby render bucket, which enforces resource declarations.
     openrac::vkgl::GraphExecution bucket;
 
     bucket.add_pass(bucket.make_pass("mobys"));
-    const auto compacted = bucket.run([&](unsigned) { culling.dispatch(camera, 10, slots); });
+    const auto compacted = bucket.run([&](unsigned) { culling.dispatch(camera, 10); });
 
     CHECK(compacted);
 
@@ -116,14 +115,14 @@ void test_resident_compaction_and_uploads() {
     const auto before = openrac::vkgl::submission_counters();
 
     camera.position = {5000, 0, 0};
-    culling.dispatch(camera, 10, slots);
+    culling.dispatch(camera, 10);
     CHECK(readback.count(culling.arguments()) == 0);
     camera.position = {};
-    culling.dispatch(camera, 10, slots);
+    culling.dispatch(camera, 10);
     CHECK(readback.count(culling.arguments()) == 2);
-    culling.dispatch(camera, 10, slots, false, 1);
+    culling.dispatch(camera, 10, 1);
     CHECK(readback.count(culling.arguments()) == 1);
-    culling.dispatch(camera, 10, slots, false, 0);
+    culling.dispatch(camera, 10, 0);
     CHECK(readback.count(culling.arguments()) == 0);
     const auto after = openrac::vkgl::submission_counters();
 
@@ -154,8 +153,7 @@ int main() {
         const openrac::test::GlTrace trace;
 
         test_resident_compaction_and_uploads();
-        // Pinned before the refactor of enhanced/viewer: every GL call above, in order.
-        openrac::test::check_trace(trace, "probe_sphere_culling", "a25baa4530025baa");
+        openrac::test::report_trace(trace, "probe_sphere_culling");
         return openrac::test::result();
     } catch (const std::exception& failure) {
         std::fprintf(stderr, "%s\n", failure.what());

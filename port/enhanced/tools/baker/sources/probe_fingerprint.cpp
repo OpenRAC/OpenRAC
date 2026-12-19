@@ -72,11 +72,16 @@ std::vector<std::filesystem::path> source_paths(
         // Files that do not change transport are left out.
         if ((overlay && name.starts_with("bake-inputs/")) || name == "pvs.json"
             || name == "sunlight-calibration.json" || name == "foliage-materials.json"
-            || name == "directional-lighting.json" || name == "atmosphere.json"
-            || name == "ocean-profile.json" || name == "structure-hints.json"
-            || name == "ocean.wave" || name == "ocean-bake.json"
+            || name == "atmosphere.json" || name == "ocean-profile.json"
+            || name == "structure-hints.json" || name == "ocean.wave" || name == "ocean-bake.json"
             || entry.path().filename() == "material-overrides.json"
             || name.starts_with(".water-native-")) {
+            continue;
+        }
+
+        // Keep malformed directional profiles out of the transport identity.
+        if (name == "directional-lighting.json"
+            && !directional_lighting_affects_bake(entry.path())) {
             continue;
         }
 
@@ -369,6 +374,7 @@ void light_settings_hash(Hash& hash, const BakeSettings& settings) {
     hash.u32(settings.use_level_sky ? 1u : 0u);
     hash.f32(settings.sky_intensity);
     hash.f32(settings.sky_weight);
+    hash.u32(2);  // Sky intensity scales the entire environment blend.
 
     // Unit gain retains physical fixture identities; other gains invalidate existing bakes.
     if (settings.surface_emission_scale != 1) {
@@ -457,6 +463,22 @@ void sampling_settings_hash(
 }
 }  // namespace
 
+bool directional_lighting_affects_bake(const std::filesystem::path& profile) {
+    json::Value lighting;
+    std::string error;
+    return json::parse_file(profile.string(), lighting, error) && lighting["version"].number() == 1
+           && lighting["fill_light"].type() == json::Value::Type::Bool;
+}
+
+bool directional_lighting_masks_base(
+    const std::filesystem::path& level, const std::filesystem::path& overrides
+) {
+    const auto profile = overrides / "directional-lighting.json";
+    return !overrides.empty() && std::filesystem::is_regular_file(profile)
+           && directional_lighting_affects_bake(level / "directional-lighting.json")
+           && !directional_lighting_affects_bake(profile);
+}
+
 std::string probe_variant_key(const std::filesystem::path& overrides) {
     // Without overrides there is no variant.
     if (overrides.empty()) {
@@ -504,6 +526,9 @@ std::uint64_t probe_input_hash(
     // Overrides add their own files.
     if (!overrides.empty()) {
         source_files(hash, overrides, "override");
+        if (directional_lighting_masks_base(directory, overrides)) {
+            hash.u32(0x444C4D31u);  // DLM1: an invalid mod profile masks the base profile.
+        }
         // Packed mods determine the runtime variant. Structure planning also reads the
         // prepared collision, which can change independently of the packed files.
         const auto prepared_collision = overrides / "bake-inputs/collision.glb";
@@ -594,6 +619,9 @@ std::uint64_t probe_scene_hash(
         // Overrides add their own files.
         if (!level.overrides.empty() && level.overrides != level.dir) {
             source_files(hash, level.overrides, "override");
+            if (directional_lighting_masks_base(level.dir, level.overrides)) {
+                hash.u32(0x444C4D31u);
+            }
         }
 
         // Resolved transport changes participate; catalog formatting and runtime fields do not.
