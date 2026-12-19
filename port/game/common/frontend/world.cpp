@@ -1310,6 +1310,8 @@ void forget_frame_pictures() {
     g->render.frame.release();
     g->picture.release();
     g->render.last_world.release();
+    g->render.shown_before.release();
+    g->render.shown_before_tick = 0;
 
     // Each split view's picture is made again.
     for (renderer::FrameBuffer& view : g->render.views) {

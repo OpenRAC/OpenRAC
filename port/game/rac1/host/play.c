@@ -1033,6 +1033,7 @@ const openrac_game_play rac1_play = {
     .scene_start = rac1_scene_start,
     .pickup_animation = rac1_pickup_animation,
     .pickup_background = rac1_pickup_background,
+    .world_read_back = rac1_world_read_back,
     .infobot_presentation = rac1_infobot_presentation,
     /* Both discs: the port ticks them alike, and their levels, classes, items, scenes and saves
      * mean the same. A disc or a change of this code that breaks that takes a new number. */

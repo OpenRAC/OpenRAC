@@ -6116,6 +6116,13 @@ void keep_pause_camera(bool under_menu, bool world_ran) {
     }
 }
 
+// Returns whether the game says it drew this tick's world only to read its frame back
+// (openrac_game_play's world_read_back); false for a game that never does.
+bool world_read_back() {
+    return openrac_game_play_host != nullptr && openrac_game_play_host->world_read_back != nullptr
+           && openrac_game_play_host->world_read_back() != 0;
+}
+
 // Keeps the tick's 2D path (`packets`) and where its world goes; `under_menu`: a level's world
 // under a menu.
 void keep_packets(TickPackets& packets, bool under_menu) {
@@ -6186,6 +6193,7 @@ bool pose_and_finish(
     part.emplace("tick kept");
     keep_tick(tick.ram, tick.state, tick.draws, std::move(mobys));
     g->kept->world_under_menu = tick.under_menu;
+    g->kept->world_read_back = tick.world_ran && world_read_back();
     g->kept->overlay_phase = mods::overlay_phase();
     keep_pause_camera(tick.under_menu, tick.world_ran);
     keep_packets(packets, tick.under_menu);

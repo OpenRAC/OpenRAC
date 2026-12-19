@@ -167,6 +167,11 @@ no window keep the game's own):
   list cursor in the runs); no image store or load is sent. Checked in hidden runs on Novalis: the pause
   menu (Start) and the Gadgetron vendor (Triangle) look as before (the vendor frames differ by a mean of
   0.0 to 0.6 of 255, `r2-progress/rac1-pause-*`, `rac1-vendor-*`).
+  The vendor draws the world once more without itself, sends that list and reads the frame back, all
+  in one pass of the level loop. The console never shows that frame. The game says so
+  (`openrac_game_play.world_read_back`, `rac1/host/screen_copy.c`): the window draws the world for the
+  read and then puts the picture it showed before back on the frame (`keep_shown_picture`,
+  `frontend/scene_frame.cpp`).
 
 Off-screen panels (`func_001FB608` `setup_render_target` and the monitors' background `func_001FB908` on
 rac1; `func_00280510`, `func_00285030` and `func_0027B9C0`, a cutscene's object preview, on rac2) are recorded panels

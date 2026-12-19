@@ -298,6 +298,9 @@ int32_t rac1_scene_playing(int32_t* frame);
 int rac1_scene_start(int32_t scene);
 int rac1_pickup_animation(int kind, int item);
 int rac1_pickup_background(void);
+/* screen_copy.c: whether this tick's world is the one the vendor draws to read back (play.c's
+ * table). */
+int rac1_world_read_back(void);
 int rac1_infobot_presentation(openrac_infobot_presentation* out);
 void rac1_pickup_tick(void);
 /* camera_script.c: the game's camera scripts for the mods (interface 1.14; play.c's table), and

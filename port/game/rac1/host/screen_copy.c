@@ -26,6 +26,22 @@
 #include "openrac/host_env.h"
 #include "rac1.h"
 
+/* The game mode word (D_L00_0015F6A8), 5 at the vendor's screen, and the vendor screen's block
+ * (D_L00_001CA7C0), whose word at +8 is its draw step. */
+#define LEVEL_MODE OPENRAC_LDATA(0, RAC1_LADDR(00, 0x0015F6A8u))
+#define MODE_VENDOR 5
+#define VENDOR_SCREEN OPENRAC_LDATA(0, RAC1_LADDR(00, 0x001CA7C0u))
+#define VENDOR_DRAW_STEP 8
+
+/* openrac_game_play.world_read_back: the vendor's screen draws the world once more without the
+ * vendor, sends that list and reads the frame back as its background, all in one pass of the level
+ * loop, and the console's display never gets that frame. The draw step is 1 from that pass on, and
+ * no later pass of the screen draws a world (seen in game code: draw_vendor_screen). */
+int rac1_world_read_back(void) {
+    return rac1_level_running() && GREF(int, LEVEL_MODE) == MODE_VENDOR
+           && GREF(int, VENDOR_SCREEN + VENDOR_DRAW_STEP) == 1;
+}
+
 #if !RAC1_OMIT(func_L00_002A21A8)
 #if !RAC1_OMIT(func_L00_002A2258)
 /* The port picture the frame is kept as. */

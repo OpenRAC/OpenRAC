@@ -1065,6 +1065,65 @@ bool draw_world(SceneFrame& frame) {
     return true;
 }
 
+// Keeps the picture on the screen in `owner.shown_before`, on the first frame of a tick whose
+// world the game drew only to read back (Kept::world_read_back). Returns whether that picture is
+// kept for this tick. On the render path, before the frame is drawn.
+bool keep_shown_picture(SceneFrame& frame) {
+    SceneRenderState& owner = frame.owner;
+    const Kept& scene = frame.scene;
+    const int width = frame.output.width;
+    const int height = frame.output.height;
+
+    // Any other tick's frame is shown as it is drawn, and its first frame frees the kept picture.
+    if (!scene.world_read_back) {
+        // The picture was only for the frames of the tick that kept it.
+        if (frame.output.first && owner.shown_before.id() != 0) {
+            owner.shown_before.release();
+            owner.shown_before_tick = 0;
+        }
+
+        return false;
+    }
+
+    // With no frame drawn yet there is no picture to keep.
+    if (owner.frame.id() == 0 || width <= 0 || height <= 0) {
+        return false;
+    }
+
+    // The tick's later frames, between ticks, find the picture its first frame kept.
+    if (!frame.output.first) {
+        return owner.shown_before_tick == scene.frame;
+    }
+
+    owner.shown_before_tick = 0;
+
+    // Size changes invalidate the kept picture's attachment.
+    if (owner.shown_before.width() != width || owner.shown_before.height() != height) {
+        std::string error;
+
+        // A target that cannot be made leaves the frame shown as it is drawn.
+        if (!owner.shown_before.create_colour(width, height, error)) {
+            log::warn("picture before a read-back world unavailable: {}", error);
+            return false;
+        }
+    }
+
+    // The frame still holds the last picture shown: nothing has drawn into it since.
+    owner.frame.blit_to(owner.shown_before.id(), width, height);
+    owner.shown_before_tick = scene.frame;
+
+    return true;
+}
+
+// Puts the picture keep_shown_picture kept back on the frame, over the world drawn for the game's
+// read: the console's screen never showed that world. On the render path, after the frame is drawn.
+void show_kept_picture(SceneFrame& frame) {
+    SceneRenderState& owner = frame.owner;
+
+    owner.shown_before.blit_to(owner.frame.id(), frame.output.width, frame.output.height);
+    owner.frame.samples_written();
+}
+
 // Waits for the GPU when the frame's cost is measured, lets the frame's samples go on Vulkan, and
 // publishes what the frame drew and its timings (`scene_done`, `recorded`: when each step ended).
 void finish_output(
@@ -1151,7 +1210,13 @@ void render_scene(
     }
 
     retain_background(frame);
+    const bool shown_kept = keep_shown_picture(frame);
     const bool world = draw_world(frame);
+
+    // A world drawn only for the game's read is not shown: the picture before it goes back on.
+    if (shown_kept && world) {
+        show_kept_picture(frame);
+    }
 
     // A mod's views (a headset's eyes), from the same scene; nothing without a mod's.
     if (views_wanted()) {

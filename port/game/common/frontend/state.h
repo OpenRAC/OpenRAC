@@ -198,6 +198,9 @@ struct Kept {
     // The world was drawn under a menu (State::world_under_menu): the menu's picture of the frame
     // is this tick's world.
     bool world_under_menu = false;
+    // The game drew this tick's world only to read its frame back (openrac_game_play's
+    // world_read_back): the frame is drawn for the read, then shows the picture before it.
+    bool world_read_back = false;
     // A movie's tick (frontend::set_movie_playing).
     bool movie = false;
     // The scene crop this tick and the tick before (frontend::set_scene_crop, 0-1): frames between
@@ -408,6 +411,9 @@ struct SceneRenderState {
     renderer::FrameBuffer frame;
     // The last frame the game drew its world in, for menus and background readbacks.
     renderer::FrameBuffer last_world;
+    // The picture on the screen before a world the game drew only to read back
+    // (Kept::world_read_back), put back on the frame once that world is drawn.
+    renderer::FrameBuffer shown_before;
     // The mod's additional views and the OpenGL framebuffers around their output textures.
     std::array<renderer::FrameBuffer, 4> views;
     // Each view's output texture and the framebuffer around it.
@@ -438,6 +444,8 @@ struct SceneRenderState {
     int refused_camera_logs = 0;
     // The tick whose world was last kept in `last_world`, 0 for none.
     std::uint64_t last_world_tick = 0;
+    // The tick whose first frame kept `shown_before`, 0 for none.
+    std::uint64_t shown_before_tick = 0;
     // The last tick drew a page menu's read-back picture.
     bool last_tick_menu = false;
     // Frames are drawn over `last_world` while a page menu's picture is not there yet.
