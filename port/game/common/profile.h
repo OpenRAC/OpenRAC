@@ -419,9 +419,10 @@ public:
     // heights (Ratchet & Clank: +0x84, +0x88; scene::moby_shadow_state).
     [[nodiscard]] virtual bool shadow_slab_on_up_axis() const { return false; }
 
-    // Whether every moby MobyProc queues casts its shadow (Going Commando: Clank, platforms,
-    // crates), not only the hero's class 0 (Ratchet & Clank's port).
-    [[nodiscard]] virtual bool every_moby_casts_shadow() const { return false; }
+    // Every moby MobyProc queues casts its shadow. Whether the hero's is one of those sets too
+    // (Going Commando: Clank, platforms, crates), or goes on its own with his props and
+    // interpolation (Ratchet & Clank, where scene actors and enemies are the sets).
+    [[nodiscard]] virtual bool hero_shadow_in_sets() const { return false; }
 
     // Returns the executable's address of the hero's state record (relocated when read); 0 for a
     // game without one.

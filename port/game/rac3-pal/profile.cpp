@@ -867,7 +867,7 @@ public:
         return essential_moby(class_id);
     }
 
-    [[nodiscard]] bool every_moby_casts_shadow() const override { return true; }
+    [[nodiscard]] bool hero_shadow_in_sets() const override { return true; }
 
     // A level's game mode (host/tools.c): 2 a level's scene, as Going Commando numbers them and
     // hero_camera_allowed refuses the hero camera in; 4 the overlay modes (the pause menus and the

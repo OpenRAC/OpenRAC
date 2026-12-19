@@ -24,8 +24,8 @@ struct ShadowCapsule {
     int segments_a = 0, segments_b = 0;  // The ring size of each end (see above).
 };
 
-// One more caster with its own direction and slab, for a game in which any moby may cast one
-// (GameProfile::every_moby_casts_shadow); `moby` identifies it from one tick to the next.
+// One more caster with its own direction and slab: any moby the game queues a shadow for (and the
+// hero where GameProfile::hero_shadow_in_sets); `moby` identifies it from one tick to the next.
 struct ShadowSet {
     std::uint32_t moby = 0;                       // The caster's identity across ticks.
     std::vector<ShadowCapsule> capsules;          // Its proxies.

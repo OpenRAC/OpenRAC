@@ -300,7 +300,7 @@ void casts_going_commandos_shadows() {
     const host::GameProfile& profile = host::game_profile("rac3-pal");
 
     CHECK(profile.shadow_slab_on_up_axis());
-    CHECK(profile.every_moby_casts_shadow());
+    CHECK(profile.hero_shadow_in_sets());
     g_overlay = 1;
     CHECK(profile.shadow_directions() == 0x001E0070u);
     g_overlay = 2;

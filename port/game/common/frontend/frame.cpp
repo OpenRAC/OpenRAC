@@ -2856,7 +2856,7 @@ TickMobys pose_mobys(
     std::uint32_t shadow_moby = 0;
     scene::MobyShadowState shadow_state;
     std::vector<renderer::ShadowSet> shadow_sets;
-    const bool every_shadow = g->render.profile->every_moby_casts_shadow();
+    const bool hero_in_sets = g->render.profile->hero_shadow_in_sets();
     std::vector<Kept::TargetMoby> target_mobys;
     // The point lights' third light of each moby they reach, where the game lights mobys by them;
     // as many as the shader's moby_point_lights holds (mesh.vert).
@@ -4018,11 +4018,11 @@ TickMobys pose_mobys(
 
         live_joints.push_back(instance.palette >= 0 ? joints : 0);
 
-        // Each lit level moby casts its own shadow, where the profile casts every moby's
-        // (moby_light w over 1.5 is UI).
-        if (every_shadow && g->render.profile->shadow_directions() != 0
-            && openrac_game_has_level(g->loaded) && animate && !extra
-            && instance.moby_light[3] < 1.5f && instance.tint[3] > 0.0f) {
+        // Each lit level moby casts its own shadow (moby_light w over 1.5 is UI); the hero's goes
+        // here too only where the profile says so, else on its own below.
+        if ((hero_in_sets || !instance.hero_shadow_anchor)
+            && g->render.profile->shadow_directions() != 0 && openrac_game_has_level(g->loaded)
+            && animate && !extra && instance.moby_light[3] < 1.5f && instance.tint[3] > 0.0f) {
             const auto directions = OPENRAC_DATA(g->render.profile->shadow_directions());
 
             const auto cast =
@@ -4066,8 +4066,8 @@ TickMobys pose_mobys(
             }
         }
 
-        // Else only the hero's anchor casts the one shadow the game draws.
-        if (!every_shadow && g->render.profile->shadow_directions() != 0
+        // Else the hero's anchor casts his shadow, with his props and interpolation.
+        if (!hero_in_sets && g->render.profile->shadow_directions() != 0
             && openrac_game_has_level(g->loaded) && animate && instance.hero_shadow_anchor
             && instance.moby_light[3] < 1.5f && instance.tint[3] > 0.0f) {
             const auto directions = OPENRAC_DATA(g->render.profile->shadow_directions());

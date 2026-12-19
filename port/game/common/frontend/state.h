@@ -111,7 +111,7 @@ struct Kept {
     std::uint32_t shadow_moby = 0, prev_shadow_moby = 0;
     // The shadow's direction and heights, this tick and the last.
     scene::MobyShadowState shadow_state, prev_shadow_state;
-    std::vector<renderer::ShadowSet> shadow_sets, prev_shadow_sets;  // every_moby_casts_shadow
+    std::vector<renderer::ShadowSet> shadow_sets, prev_shadow_sets;  // Other casters'
     // Whether the hero is in the air, when the game profile can tell.
     std::optional<bool> hero_airborne;
     // Where each of the hero's two hands meets the water this tick, if it does.

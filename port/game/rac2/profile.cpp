@@ -843,7 +843,7 @@ public:
 
     // MobyProc queues every moby with mode 0x400 and a slab: Clank (class 87) where he is the
     // hero (Aranos Prison), the platforms and crates that carry one.
-    [[nodiscard]] bool every_moby_casts_shadow() const override { return true; }
+    [[nodiscard]] bool hero_shadow_in_sets() const override { return true; }
 
     [[nodiscard]] bool has_levels() const override { return true; }
 
