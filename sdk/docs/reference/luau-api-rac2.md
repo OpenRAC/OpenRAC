@@ -526,3 +526,27 @@ rac2.moby.item_reward_trigger.update (Moby_ItemRewardTrigger_Update) void(u32): 
 ```lua
 type Moby_ItemRewardTrigger_UpdateFn = (moby: number) -> ()
 ```
+
+### `Hud_QuickSelect_InitFn`
+
+rac2.hud.quick_select.init (Hud_QuickSelect_Init) void(u32): Sets up the paused quick select's panel (menu_init_panel_layout): its eight slots from the player's quick select (weapon_menu_init_slots), its size and fades.
+
+```lua
+type Hud_QuickSelect_InitFn = (panel: number) -> ()
+```
+
+### `Hud_QuickSelect_UpdateFn`
+
+rac2.hud.quick_select.update (Hud_QuickSelect_Update) void(u32): The paused quick select each tick (weapon_wheel_update_select): the stick or the d-pad picks a slot, the weapon's class is loaded into the cache, and letting go of Triangle equips it.
+
+```lua
+type Hud_QuickSelect_UpdateFn = (selector: number) -> ()
+```
+
+### `Hud_QuickSelect_DrawFn`
+
+rac2.hud.quick_select.draw (Hud_QuickSelect_Draw) i32(u32): Draws the paused quick select (weapon_wheel_draw): the slots' icons, the chosen weapon's name and ammo. Returns the panel's width.
+
+```lua
+type Hud_QuickSelect_DrawFn = (panel: number) -> number
+```

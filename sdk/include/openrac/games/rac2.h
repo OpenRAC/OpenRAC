@@ -450,6 +450,25 @@ typedef void (*openrac_rac2_Moby_BoldanClock_Update)(uint32_t moby);
 #define OPENRAC_RAC2_SIG_Moby_ItemRewardTrigger_Update "void(u32)"
 typedef void (*openrac_rac2_Moby_ItemRewardTrigger_Update)(uint32_t moby);
 
+/* Hud_QuickSelect_Init: Sets up the paused quick select's panel (menu_init_panel_layout): its
+ * eight slots from the player's quick select (weapon_menu_init_slots), its size and fades. */
+#define OPENRAC_RAC2_HOOK_Hud_QuickSelect_Init "Hud_QuickSelect_Init"
+#define OPENRAC_RAC2_SIG_Hud_QuickSelect_Init "void(u32)"
+typedef void (*openrac_rac2_Hud_QuickSelect_Init)(uint32_t panel);
+
+/* Hud_QuickSelect_Update: The paused quick select each tick (weapon_wheel_update_select): the
+ * stick or the d-pad picks a slot, the weapon's class is loaded into the cache, and letting go
+ * of Triangle equips it. */
+#define OPENRAC_RAC2_HOOK_Hud_QuickSelect_Update "Hud_QuickSelect_Update"
+#define OPENRAC_RAC2_SIG_Hud_QuickSelect_Update "void(u32)"
+typedef void (*openrac_rac2_Hud_QuickSelect_Update)(uint32_t selector);
+
+/* Hud_QuickSelect_Draw: Draws the paused quick select (weapon_wheel_draw): the slots' icons,
+ * the chosen weapon's name and ammo. Returns the panel's width. */
+#define OPENRAC_RAC2_HOOK_Hud_QuickSelect_Draw "Hud_QuickSelect_Draw"
+#define OPENRAC_RAC2_SIG_Hud_QuickSelect_Draw "i32(u32)"
+typedef int32_t (*openrac_rac2_Hud_QuickSelect_Draw)(uint32_t panel);
+
 /* ---- end of the generated hook points ---- */
 
 #ifdef __cplusplus

@@ -859,6 +859,48 @@
         "ntsc2": "func_003342A8"
       },
       "about": "Updates a reward trigger (item_reward_trigger_update): the scene of a story or reward spot on any level. It waits for the hero in its region, plays its scenes, then puts its planet on the ship's map (Planet_Unlock) and marks its moby group done. At its first update it deletes itself, unplayed, when its planet is on the map already (the byte at 0x1A7BC8 + planet, NTSC-U v1.01) or its group is done, so a replacement can show it another state of the map around the original."
+    },
+    {
+      "id": "rac2.hud.quick_select.init",
+      "name": "Hud_QuickSelect_Init",
+      "signature": "void(u32)",
+      "params": [
+        "panel"
+      ],
+      "symbols": {
+        "ntsc": "func_0028BDB0",
+        "pal": "func_0028C778",
+        "ntsc2": "func_0028C7F0"
+      },
+      "about": "Sets up the paused quick select's panel (menu_init_panel_layout): its eight slots from the player's quick select (weapon_menu_init_slots), its size and fades."
+    },
+    {
+      "id": "rac2.hud.quick_select.update",
+      "name": "Hud_QuickSelect_Update",
+      "signature": "void(u32)",
+      "params": [
+        "selector"
+      ],
+      "symbols": {
+        "ntsc": "func_0028BE00",
+        "pal": "func_0028C7C8",
+        "ntsc2": "func_0028C840"
+      },
+      "about": "The paused quick select each tick (weapon_wheel_update_select): the stick or the d-pad picks a slot, the weapon's class is loaded into the cache, and letting go of Triangle equips it."
+    },
+    {
+      "id": "rac2.hud.quick_select.draw",
+      "name": "Hud_QuickSelect_Draw",
+      "signature": "i32(u32)",
+      "params": [
+        "panel"
+      ],
+      "symbols": {
+        "ntsc": "func_0028C6D0",
+        "pal": "func_0028D0C0",
+        "ntsc2": "func_0028D110"
+      },
+      "about": "Draws the paused quick select (weapon_wheel_draw): the slots' icons, the chosen weapon's name and ammo. Returns the panel's width."
     }
   ]
 }

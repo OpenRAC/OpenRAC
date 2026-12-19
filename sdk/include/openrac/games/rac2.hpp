@@ -475,6 +475,30 @@ struct Moby_ItemRewardTrigger_Update {
     using fn = void (*)(uint32_t);
 };
 
+// Sets up the paused quick select's panel (menu_init_panel_layout): its eight slots from the player's quick select (weapon_menu_init_slots), its size and fades.
+struct Hud_QuickSelect_Init {
+    static constexpr const char* id = "rac2.hud.quick_select.init";
+    static constexpr const char* name = "Hud_QuickSelect_Init";
+    static constexpr const char* signature = "void(u32)";
+    using fn = void (*)(uint32_t);
+};
+
+// The paused quick select each tick (weapon_wheel_update_select): the stick or the d-pad picks a slot, the weapon's class is loaded into the cache, and letting go of Triangle equips it.
+struct Hud_QuickSelect_Update {
+    static constexpr const char* id = "rac2.hud.quick_select.update";
+    static constexpr const char* name = "Hud_QuickSelect_Update";
+    static constexpr const char* signature = "void(u32)";
+    using fn = void (*)(uint32_t);
+};
+
+// Draws the paused quick select (weapon_wheel_draw): the slots' icons, the chosen weapon's name and ammo. Returns the panel's width.
+struct Hud_QuickSelect_Draw {
+    static constexpr const char* id = "rac2.hud.quick_select.draw";
+    static constexpr const char* name = "Hud_QuickSelect_Draw";
+    static constexpr const char* signature = "i32(u32)";
+    using fn = int32_t (*)(uint32_t);
+};
+
 namespace hooks {
     namespace arena {
         using prize = rac2::Arena_Prize;
@@ -504,6 +528,13 @@ namespace hooks {
     namespace hero {
         using update_collection_progress = rac2::Hero_UpdateCollectionProgress;
     }  // namespace hero
+    namespace hud {
+        namespace quick_select {
+            using draw = rac2::Hud_QuickSelect_Draw;
+            using init = rac2::Hud_QuickSelect_Init;
+            using update = rac2::Hud_QuickSelect_Update;
+        }  // namespace quick_select
+    }  // namespace hud
     namespace item {
         using colors = rac2::Item_Colors;
         using equip = rac2::Item_Equip;

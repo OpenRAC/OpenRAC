@@ -64,6 +64,9 @@ type HookPoint =
     | "rac2.camera.follow.read_stick"
     | "rac2.moby.boldan_clock.update"
     | "rac2.moby.item_reward_trigger.update"
+    | "rac2.hud.quick_select.init"
+    | "rac2.hud.quick_select.update"
+    | "rac2.hud.quick_select.draw"
     | "Arena_Prize"
     | "ArmorVendor_BuildList"
     | "ArmorVendor_Buy"
@@ -76,6 +79,9 @@ type HookPoint =
     | "Hero_TakeDamage"
     | "Hero_Update"
     | "Hero_UpdateCollectionProgress"
+    | "Hud_QuickSelect_Draw"
+    | "Hud_QuickSelect_Init"
+    | "Hud_QuickSelect_Update"
     | "Item_Colors"
     | "Item_Equip"
     | "Item_Give"
@@ -243,6 +249,12 @@ type FollowCamera_ReadStickFn = (camera: number, turn: number, tilt: number) -> 
 type Moby_BoldanClock_UpdateFn = (moby: number) -> ()
 -- rac2.moby.item_reward_trigger.update (Moby_ItemRewardTrigger_Update) void(u32): Updates a reward trigger (item_reward_trigger_update): the scene of a story or reward spot on any level. It waits for the hero in its region, plays its scenes, then puts its planet on the ship's map (Planet_Unlock) and marks its moby group done. At its first update it deletes itself, unplayed, when its planet is on the map already (the byte at 0x1A7BC8 + planet, NTSC-U v1.01) or its group is done, so a replacement can show it another state of the map around the original.
 type Moby_ItemRewardTrigger_UpdateFn = (moby: number) -> ()
+-- rac2.hud.quick_select.init (Hud_QuickSelect_Init) void(u32): Sets up the paused quick select's panel (menu_init_panel_layout): its eight slots from the player's quick select (weapon_menu_init_slots), its size and fades.
+type Hud_QuickSelect_InitFn = (panel: number) -> ()
+-- rac2.hud.quick_select.update (Hud_QuickSelect_Update) void(u32): The paused quick select each tick (weapon_wheel_update_select): the stick or the d-pad picks a slot, the weapon's class is loaded into the cache, and letting go of Triangle equips it.
+type Hud_QuickSelect_UpdateFn = (selector: number) -> ()
+-- rac2.hud.quick_select.draw (Hud_QuickSelect_Draw) i32(u32): Draws the paused quick select (weapon_wheel_draw): the slots' icons, the chosen weapon's name and ammo. Returns the panel's width.
+type Hud_QuickSelect_DrawFn = (panel: number) -> number
 
 declare openrac: {
     game: string,
