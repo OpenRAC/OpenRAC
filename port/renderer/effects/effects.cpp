@@ -896,14 +896,41 @@ void EffectRenderer::append_strips(
     }
 }
 
-void EffectRenderer::append_quads(
-    const FrameInput& input, const RenderState& state, const std::vector<QuadPair>& quad_pairs
-) {
+void EffectRenderer::push_quad_piece(std::span<const EffectVertex, 4> corners, std::uint8_t pair) {
     constexpr std::array kCorners{0, 1, 2, 1, 2, 3};
     constexpr std::array kIndexedCorners{0, 1, 2, 3};
 
     const std::span<const int> order =
         m_quad_indices ? std::span<const int>(kIndexedCorners) : std::span<const int>(kCorners);
+
+    // The strip's two triangles, 0-1-2 and 1-2-3 (the faces are not culled).
+    for (const int k : order) {
+        const EffectVertex& v = corners[static_cast<std::size_t>(k)];
+
+        m_vertices.push_back(
+            {v.x,
+             v.y,
+             v.z,
+             v.s,
+             v.t,
+             static_cast<std::uint8_t>(v.rgba & 0xFF),
+             static_cast<std::uint8_t>((v.rgba >> 8) & 0xFF),
+             static_cast<std::uint8_t>((v.rgba >> 16) & 0xFF),
+             static_cast<std::uint8_t>(v.rgba >> 24),
+             pair}
+        );
+    }
+}
+
+void EffectRenderer::append_quads(
+    const FrameInput& input, const RenderState& state, const std::vector<QuadPair>& quad_pairs
+) {
+    const Mat4 clip = multiply(input.camera.projection, input.camera.view);
+    // A material that moves vertices in the shader is cut by GL, as the CPU cannot see the move.
+    const bool cut = !m_material || m_material->vertex_source().empty();
+
+    m_quad_pieces.assign(input.effects.size(), 1);
+    m_quad_piece_total = 0;
 
     // Each quad this part draws goes into the buffer after the strips.
     for (std::size_t i = 0; i < input.effects.size(); ++i) {
@@ -923,9 +950,10 @@ void EffectRenderer::append_quads(
         // A native quad's image is its own, whatever its zero words would name.
         // A frame-copy quad samples the pass's native snapshot (frame_copy_st) instead.
         const bool target = !q.native && !q.frame_copy && offscreen_texture(q.tex0, q.tbp) != 0;
+        std::array<EffectVertex, 4> corners{};
 
-        // The strip's two triangles, 0-1-2 and 1-2-3 (the faces are not culled).
-        for (const int k : order) {
+        // Each corner with the ST it samples at.
+        for (std::size_t k = 0; k < 4; ++k) {
             std::array<float, 2> st{q.st[k][0], q.st[k][1]};
 
             // A frame copy and an offscreen target read their texture at places of their own.
@@ -935,24 +963,28 @@ void EffectRenderer::append_quads(
                 st = offscreen_target_st(q.tex0, q.st[k][0], q.st[k][1]);
             }
 
-            const auto [s, t] = st;
-            m_vertices.push_back(
-                {q.corner[k][0],
-                 q.corner[k][1],
-                 q.corner[k][2],
-                 s,
-                 t,
-                 static_cast<std::uint8_t>(q.rgba[k] & 0xFF),
-                 static_cast<std::uint8_t>((q.rgba[k] >> 8) & 0xFF),
-                 static_cast<std::uint8_t>((q.rgba[k] >> 16) & 0xFF),
-                 static_cast<std::uint8_t>(q.rgba[k] >> 24),
-                 pair}
-            );
+            corners[k] = {q.corner[k][0], q.corner[k][1], q.corner[k][2], st[0], st[1], q.rgba[k]};
         }
+
+        m_cut_quad.clear();
+
+        // A quad with only some corners behind the eye is cut here, else it goes in whole.
+        if (cut && clip_quad_near(clip, corners, m_cut_quad)) {
+            m_quad_pieces[i] = static_cast<std::uint8_t>(m_cut_quad.size() / 4);
+
+            // Each piece of the cut quad.
+            for (std::size_t at = 0; at < m_cut_quad.size(); at += 4) {
+                push_quad_piece(std::span<const EffectVertex, 4>(m_cut_quad.data() + at, 4), pair);
+            }
+        } else {
+            push_quad_piece(corners, pair);
+        }
+
+        m_quad_piece_total += m_quad_pieces[i];
     }
 }
 
-void EffectRenderer::upload_vertices(const FrameInput& input, bool quads) {
+void EffectRenderer::upload_vertices(bool quads) {
     // Optional material uploads may bind their own ARRAY_BUFFER. Restore the
     // core stream before writing the expanded strips/quads into it.
     glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
@@ -965,7 +997,7 @@ void EffectRenderer::upload_vertices(const FrameInput& input, bool quads) {
 
     // The index buffer must cover every quad before the quads are drawn indexed.
     if (quads && m_quad_indices) {
-        reserve_quad_indices(input.effects.size());
+        reserve_quad_indices(m_quad_piece_total);
     }
 }
 
@@ -986,22 +1018,18 @@ EffectRenderer::PreparedEffects EffectRenderer::prepare_geometry(
 
     const std::size_t quads_from = m_vertices.size();
 
-    // The size of the quads' vertices, for the stats overlay.
+    std::vector<QuadPair> quad_pairs = quads ? pair_quads(input, state) : std::vector<QuadPair>{};
+
+    // The quads go in after the strips, when this part draws any, and their size goes to the
+    // stats overlay.
     if (quads) {
+        append_quads(input, state, quad_pairs);
         stats::gauge(
-            "effect quad vertex bytes",
-            double(input.effects.size() * (m_quad_indices ? 4 : 6) * sizeof(Vertex))
+            "effect quad vertex bytes", double((m_vertices.size() - quads_from) * sizeof(Vertex))
         );
     }
 
-    std::vector<QuadPair> quad_pairs = quads ? pair_quads(input, state) : std::vector<QuadPair>{};
-
-    // The quads go in after the strips, when this part draws any.
-    if (quads) {
-        append_quads(input, state, quad_pairs);
-    }
-
-    upload_vertices(input, quads);
+    upload_vertices(quads);
 
     return PreparedEffects{
         std::move(strip_counts),

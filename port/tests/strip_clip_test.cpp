@@ -2,7 +2,8 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Checks clip_strip_triangle (renderer/effects/strip_clip.h) against the rules of rac1's strip
-// program: drawn whole, dropped, or cut at the planes, with the colour cut to whole numbers.
+// program: drawn whole, dropped, or cut at the planes, with the colour cut to whole numbers. Also
+// checks clip_quad_near, the port's near cut of effect quads.
 
 #include <array>
 #include <vector>
@@ -12,6 +13,7 @@
 
 namespace {
 
+using openrac::renderer::clip_quad_near;
 using openrac::renderer::clip_strip_triangle;
 using openrac::renderer::EffectVertex;
 
@@ -31,9 +33,59 @@ std::vector<EffectVertex> cut(const std::array<EffectVertex, 3>& triangle) {
     return out;
 }
 
+// Returns what clip_quad_near adds for `quad` (near plane at z = 1), or nothing if it is not cut.
+std::vector<EffectVertex> cut_quad(const std::array<EffectVertex, 4>& quad) {
+    std::vector<EffectVertex> out;
+
+    clip_quad_near(kClip, quad, out);
+    return out;
+}
+
+// Whether every corner of `out` sits on or in front of the near plane z = 1.
+bool in_front(const std::vector<EffectVertex>& out) {
+    bool front = true;
+
+    // Each corner against the plane, with room for float error.
+    for (const EffectVertex& v : out) {
+        front = front && v.z <= 1.0001f;
+    }
+
+    return front;
+}
+
+// The quad checks: whole, dropped to GL, or cut into one or two pieces.
+void check_quads() {
+    // All in front, or all behind: not cut.
+    CHECK(cut_quad({at(0, 0, 0), at(1, 0, 0), at(0, 1, 0), at(1, 1, 0)}).empty());
+    CHECK(cut_quad({at(0, 0, 3), at(1, 0, 3), at(0, 1, 3), at(1, 1, 3)}).empty());
+    // The far side behind: one piece, its new corners a third of the way, the colour mixed in a
+    // straight line (green 0x30 to 0 is 0x20, red 0 to 0x60 is 0x20).
+    {
+        const auto out = cut_quad(
+            {at(0, 0, 0, 0x50003000),
+             at(1, 0, 0, 0x50003000),
+             at(0, 1, 3, 0x00000060),
+             at(1, 1, 3, 0x00000060)}
+        );
+        CHECK(out.size() == 4);
+        CHECK(in_front(out));
+        CHECK(out.size() == 4 && (out[2].rgba & 0xFFFF) == 0x201F);
+    }
+    // One corner behind: five corners, two pieces. Three behind: three corners, one piece.
+    {
+        const auto five = cut_quad({at(0, 0, 0), at(1, 0, 0), at(0, 1, 0), at(1, 1, 3)});
+        const auto three = cut_quad({at(0, 0, 0), at(1, 0, 3), at(0, 1, 3), at(1, 1, 3)});
+        CHECK(five.size() == 8);
+        CHECK(three.size() == 4);
+        CHECK(in_front(five) && in_front(three));
+    }
+}
+
 }  // namespace
 
 int main() {
+    check_quads();
+
     // Inside every plane: the triangle as it came.
     {
         const auto out = cut({at(0, 0, 0), at(0.5f, 0, 0), at(0, 0.5f, 0)});

@@ -752,6 +752,13 @@ struct EffectRenderer::DrawPass {
         quad_shader = r.m_active_shader;
     }
 
+    // The vertices (or indices) quad `q` takes: six for each of its pieces (append_quads).
+    GLsizei quad_count(const EffectQuad& q) const {
+        const auto i = static_cast<std::size_t>(&q - input.effects.data());
+
+        return 6 * static_cast<GLsizei>(r.m_quad_pieces[i]);
+    }
+
     // Adds a native quad with its material's state, by the shader its alpha test needs.
     void add_native_quad(const EffectQuad& q) {
         DrawState wanted{};
@@ -776,8 +783,10 @@ struct EffectRenderer::DrawPass {
             switch_shader(*shader);
         }
 
-        add(wanted, at, 6, !q.untextured);
-        at += 6;
+        const GLsizei count = quad_count(q);
+
+        add(wanted, at, count, !q.untextured);
+        at += count;
     }
 
     // The shader a listed quad draws with, putting its list's TEST and ZBUF in `wanted` when the
@@ -846,8 +855,10 @@ struct EffectRenderer::DrawPass {
             blend_splits += wanted.alpha != set->alpha;
         }
 
-        add(wanted, at, 6, !q.untextured);
-        at += 6;
+        const GLsizei count = quad_count(q);
+
+        add(wanted, at, count, !q.untextured);
+        at += count;
     }
 
     // Draws the quads in their captured order, which keeps back-to-front blending across shader

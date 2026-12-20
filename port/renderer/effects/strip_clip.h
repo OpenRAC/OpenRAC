@@ -28,4 +28,17 @@ void clip_strip_triangle(
     std::vector<EffectVertex>& out
 );
 
+// Cuts the quad `quad` (the strip 0 1 2, 1 2 3) at the port's near plane on the CPU, as the
+// game's quad clipper cuts at its own: a new corner mixes position, ST and colour by the place the
+// plane cuts its edge in clip space. GL's own cut there goes wrong: effect.vert shades by w (to be
+// linear on the screen), and an edge to a corner behind the eye pushes the colour far out of its
+// range. `clip` is the camera's view_projection. With every corner in front, or every corner
+// behind, nothing is added and false is returned. Else the cut quad goes into `out` as one or two
+// pieces of four corners in strip order, and true is returned.
+bool clip_quad_near(
+    const std::array<float, 16>& clip,
+    const std::array<EffectVertex, 4>& quad,
+    std::vector<EffectVertex>& out
+);
+
 }  // namespace openrac::renderer

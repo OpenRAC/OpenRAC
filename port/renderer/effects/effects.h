@@ -336,7 +336,9 @@ private:
     void append_quads(
         const FrameInput& input, const RenderState& state, const std::vector<QuadPair>& quad_pairs
     );
-    void upload_vertices(const FrameInput& input, bool quads);
+    // append_quads' step: one quad piece of four corners, in the buffer's corner order.
+    void push_quad_piece(std::span<const EffectVertex, 4> corners, std::uint8_t pair);
+    void upload_vertices(bool quads);
     // The strips' and quads' triangles in m_vertices, sent, and what draw_prepared needs of them.
     PreparedEffects prepare_geometry(const FrameInput& input, RenderState& state, bool quads);
 
@@ -477,6 +479,7 @@ private:
     int m_fog_enable = -1, m_alpha_test = -1, m_alpha_ref = -1, m_alpha_keep_failing = -1;
     int m_view = -1, m_fog_colour = -1, m_fog_line = -1;
     std::vector<EffectVertex> m_cut_vertices;  // A cut strip's triangles (strip_clip.h).
+    std::vector<EffectVertex> m_cut_quad;      // A quad cut at the near plane (strip_clip.h).
     int m_near_cut = -1;                       // The near_cut uniform's location.
     bool m_quads_near_cut = false;  // The value of effect.vert's near_cut for the shader in use.
     // The blend's source scale and FIX uniforms' locations.
@@ -486,7 +489,11 @@ private:
     // The quads' vertex array and index buffer; made only on Vulkan (init).
     unsigned m_quad_vao = 0, m_quad_indices = 0;
     std::size_t m_quad_capacity = 0;  // The quads the index buffer covers.
-    std::vector<Vertex> m_vertices;   // The frame's triangles, kept for their storage.
+    // Per input quad, the four-corner pieces it went into the buffer as (1, or 2 when cut at the
+    // near plane), and all of them added up.
+    std::vector<std::uint8_t> m_quad_pieces;
+    std::size_t m_quad_piece_total = 0;
+    std::vector<Vertex> m_vertices;  // The frame's triangles, kept for their storage.
 };
 
 }  // namespace openrac::renderer

@@ -12,6 +12,11 @@ namespace openrac::renderer {
 
 namespace {
 
+// effect.vert's depth push: z gains this times w before GL tests it (seen in effect.vert).
+constexpr float kNearBias = 6.0e-7f;
+// The plane number of the port's near plane, after the strip program's five.
+constexpr int kPortNear = 5;
+
 // A vertex while it is cut: its place in clip space, its world position, ST and colour.
 struct ClipVertex {
     std::array<float, 4> p{};                 // Its place in clip space: x, y, z, w.
@@ -60,6 +65,8 @@ float inside(const ClipVertex& v, int plane) {
             return v.p[3] - v.p[0];  // x = w
         case 3:
             return v.p[3] + v.p[1];  // y = -w
+        case kPortNear:
+            return v.p[3] - (v.p[2] + kNearBias * v.p[3]);  // the GL test of effect.vert
         default:
             return v.p[3] - v.p[1];  // y = w
     }
@@ -68,6 +75,11 @@ float inside(const ClipVertex& v, int plane) {
 // Whether CLIP calls a vertex past one plane.
 bool outside(const ClipVertex& v, int plane) {
     static constexpr std::array<unsigned, 5> kBit = {32, 2, 1, 8, 4};
+
+    // The port's near plane is GL's test, not a CLIP bit.
+    if (plane == kPortNear) {
+        return inside(v, plane) < 0.0f;
+    }
 
     return (clip_flags(v.p, 1.0f) & kBit[static_cast<std::size_t>(plane)]) != 0;
 }
@@ -121,7 +133,68 @@ EffectVertex effect_vertex(const ClipVertex& v) {
     return {v.x, v.y, v.z, v.s, v.t, rgba};
 }
 
+// Returns `e` put in clip space by `clip`, with its colour as floats.
+ClipVertex clip_vertex(const std::array<float, 16>& clip, const EffectVertex& e) {
+    ClipVertex v;
+
+    // One row of the matrix and one colour byte per step.
+    for (int r = 0; r < 4; ++r) {
+        v.p[r] = clip[r] * e.x + clip[4 + r] * e.y + clip[8 + r] * e.z + clip[12 + r];
+        v.rgba[r] = static_cast<float>((e.rgba >> (8 * r)) & 0xFF);
+    }
+
+    v.x = e.x;
+    v.y = e.y;
+    v.z = e.z;
+    v.s = e.s;
+    v.t = e.t;
+
+    return v;
+}
+
 }  // namespace
+
+bool clip_quad_near(
+    const std::array<float, 16>& clip,
+    const std::array<EffectVertex, 4>& quad,
+    std::vector<EffectVertex>& out
+) {
+    // The strip 0 1 2, 1 2 3 walks its edge as 0 1 3 2.
+    std::vector<ClipVertex> polygon{
+        clip_vertex(clip, quad[0]),
+        clip_vertex(clip, quad[1]),
+        clip_vertex(clip, quad[3]),
+        clip_vertex(clip, quad[2])
+    };
+    int behind = 0;
+
+    // Count the corners behind the near plane.
+    for (const ClipVertex& v : polygon) {
+        behind += outside(v, kPortNear) ? 1 : 0;
+    }
+
+    // All in front is drawn as it is; all behind is left for GL to drop.
+    if (behind == 0 || behind == 4) {
+        return false;
+    }
+
+    const std::vector<ClipVertex> cut_polygon = cut(polygon, kPortNear);
+
+    // The cut polygon's corners as pieces of four, in strip order. A cut convex quad has 3 to 5
+    // corners: 3 as one piece with its last corner twice, 4 as one, 5 as one and a triangle.
+    static constexpr std::array<std::array<std::size_t, 8>, 3> kPieces{
+        {{0, 1, 2, 2, 0, 0, 0, 0}, {0, 1, 3, 2, 0, 0, 0, 0}, {0, 1, 4, 2, 2, 3, 4, 4}}
+    };
+    const std::size_t n = cut_polygon.size();
+    const auto& order = kPieces[n - 3];
+
+    // Each corner of the one or two pieces.
+    for (std::size_t i = 0; i < (n == 5 ? 8u : 4u); ++i) {
+        out.push_back(effect_vertex(cut_polygon[order[i]]));
+    }
+
+    return true;
+}
 
 void clip_strip_triangle(
     const std::array<float, 16>& clip,
@@ -135,20 +208,7 @@ void clip_strip_triangle(
 
     // Each vertex into clip space, with its CLIP bits gathered for the whole triangle.
     for (std::size_t i = 0; i < 3; ++i) {
-        const EffectVertex& e = triangle[i];
-        ClipVertex& v = polygon[i];
-
-        // One row of the matrix and one colour byte per step.
-        for (int r = 0; r < 4; ++r) {
-            v.p[r] = clip[r] * e.x + clip[4 + r] * e.y + clip[8 + r] * e.z + clip[12 + r];
-            v.rgba[r] = static_cast<float>((e.rgba >> (8 * r)) & 0xFF);
-        }
-
-        v.x = e.x;
-        v.y = e.y;
-        v.z = e.z;
-        v.s = e.s;
-        v.t = e.t;
+        const ClipVertex& v = polygon[i] = clip_vertex(clip, triangle[i]);
         const unsigned flags = clip_flags(v.p, 1.0f);
 
         any |= flags;
