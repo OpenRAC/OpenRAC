@@ -947,13 +947,16 @@ void main() {
         // FP32 inputs and only two multiplies: narrowing adds packing cost on the measured GPU.
         vec4 c = mod_colour(texel * v_colour * material_colour);
 #ifndef OPENRAC_COLOUR_SPECIALISED
-        if (opacity_split != 0 && (c.a >= 1.0) != (opacity_split > 0)) {
+        // The splits compare the texel's side with the split as ints: AMD's Vulkan driver got
+        // the bool form `(c.a >= ref) != (split == 1)` wrong (glow faces vanished).
+        int opacity_side = c.a >= 1.0 ? 1 : -1;
+        if (opacity_split != 0 && opacity_side != opacity_split) {
             discard;
         }
         if (effect_pass != 0) {
             // An added moby skips the first half (it writes no depth), so the second draws all of it.
-            if (glow_split != 0 && effect_additive == 0
-                && (c.a >= effect_reference) != (glow_split == 1)) {
+            int effect_half = c.a >= effect_reference ? 1 : 2;
+            if (glow_split != 0 && effect_additive == 0 && effect_half != glow_split) {
                 discard;
             }
             rgb = min(c.rgb, vec3(1.0));
@@ -964,7 +967,8 @@ void main() {
         {
 #ifndef OPENRAC_COLOUR_SPECIALISED
             // Glow blends every texel at its alpha; the solid pass omits part-transparent texels.
-            if (glow_pass != 0 && glow_split != 0 && (c.a >= kWorldAlphaReference) != (glow_split == 1)) {
+            int glow_half = c.a >= kWorldAlphaReference ? 1 : 2;
+            if (glow_pass != 0 && glow_split != 0 && glow_half != glow_split) {
                 discard;
             }
 #endif
