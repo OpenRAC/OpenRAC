@@ -6428,6 +6428,20 @@ class CandidateFolders(unittest.TestCase):
             cfg["candidate_gates_left_out"] = {"differs-fuzz": "behaves otherwise", "not-checkable": "unchecked"}
             self.assertEqual(sorted(hostgen.read_candidates(root, cfg)), ["func_A", "func_D"])
 
+    def test_a_left_out_row_with_no_candidate_is_stale(self):
+        # Up Your Arsenal's rows for drafts rac3-decomp has matched since: they leave nothing out.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "f").mkdir()
+            (root / "f" / "A.c").write_text("void func_A(void) {}\n")
+            (root / "functional.tsv").write_text("# name\tfile\nfunc_A\tf/A.c\nfunc_B\tf/B.c\n")
+            cfg = {"candidates": "functional.tsv",
+                   "candidates_left_out": {"func_A": "why", "func_B": "its file is gone", "func_C": "matched"}}
+            self.assertEqual(hostgen.stale_candidates_left_out(root, cfg), ["func_B", "func_C"])
+            self.assertEqual(sorted(hostgen.read_candidates(root, cfg)), [])
+            # Without the table (no decompilation here) nothing can be judged.
+            self.assertEqual(hostgen.stale_candidates_left_out(root, {**cfg, "candidates": "none.tsv"}), [])
+
 
 class PortHeaders(unittest.TestCase):
     """hostgen.json "headers": the port's own copy of a decompilation header, found first (Up Your

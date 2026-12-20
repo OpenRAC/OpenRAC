@@ -327,6 +327,27 @@ def read_candidates(source: Path, cfg: dict, files: dict[str, str] | None = None
     return out
 
 
+def stale_candidates_left_out(source: Path, cfg: dict) -> list[str]:
+    """The hostgen.json "candidates_left_out" rows that leave nothing out: the candidates table has
+    no row of that name whose file is there (the decompilation matched the function, or dropped its
+    draft, since the row was written). Such a row is inert, as an "asm" "signatures" entry for a
+    function with C is (asmc.apply_signatures); hostgen says so, so the table can shrink with the
+    decompilation. Without the table (a build without the decompilation's candidates) nothing is
+    stale."""
+    table = cfg.get("candidates")
+    left_out = cfg.get("candidates_left_out", {})
+    if not left_out or not table or not (source / table).is_file():
+        return []
+    present: set[str] = set()
+    for line in (source / table).read_text().splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        name, _, rest = line.partition("\t")
+        if (source / rest.split("\t")[0].strip()).is_file():
+            present.add(name.strip())
+    return sorted(name for name in left_out if name not in present)
+
+
 def library_api(config_dir: Path, cfg: dict) -> dict[str, str]:
     """The library functions every game shares (port/game/common/libraries.tsv):
     name -> signature, implemented by the port as openrac_lib_<name>."""
@@ -1447,6 +1468,15 @@ def read_replacements(args: argparse.Namespace, cfg: dict, source: Path) -> dict
     # candidate for the same function stands aside.
     files: dict[str, str] = {}
     decomp = read_candidates(source, cfg, files)
+    if RELEASE is None:
+        # Another release's rows are carried from its primary's (release_carry*.py): checked there.
+        # A row that leaves nothing out any more: the table stays true, so it goes with the change.
+        stale = stale_candidates_left_out(source, cfg)
+        for name in stale:
+            print(f"hostgen: error: {name} has no candidate in {cfg['candidates']}: its "
+                  "\"candidates_left_out\" row leaves nothing out: remove the row", file=sys.stderr)
+        if stale:
+            raise SystemExit(1)
     if RELEASE is not None:
         # The decompilation's own candidates name the primary's addresses; the port's (hand/) are
         # the release's already. Renamed apart, before the two are put together: a name of one
