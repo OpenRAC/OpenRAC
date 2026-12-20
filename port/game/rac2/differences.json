@@ -113,6 +113,17 @@
       "refs": ["port/game/rac2/host/wide_board.c"]
     },
     {
+      "id": "wide-gorn-mist",
+      "kind": "fix",
+      "group": "widescreen",
+      "name": "Gorn's mist",
+      "discs": ["ntsc", "pal", "ntsc2"],
+      "original": "Gorn's mist in the ship battle is four quads in front of the camera, as wide as a 4:3 picture. A wider picture, or a wider Field of View, shows their sides as two seams.",
+      "port": "The quads are drawn wider and taller by as much as the picture opens past the game's view, their texture spread with them, so the mist reaches the picture's sides. Off draws the console's 4:3 quads.",
+      "setting": {"key": "fix_wide_gorn_mist", "default": true},
+      "refs": ["port/game/rac2/host/gorn_mist.c", "port/game/rac2/host/render.c"]
+    },
+    {
       "id": "electrolyzer-text",
       "kind": "fix",
       "group": "hud",

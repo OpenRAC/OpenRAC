@@ -28,6 +28,12 @@ void rac2_strips_forget(void);
  * A frame between ticks moves a quad with an id from where the last tick had it. */
 extern uint32_t rac2_effect_quad_id;
 
+/* How many times wider (along corners 0 to 2 and 1 to 3) and taller (0 to 1, 2 to 3) the next
+ * world quads are drawn about their middle, their texture spread as far; 1 and 1 for the game's
+ * own. A quad that covers the console's 4:3 picture (gorn_mist.c) sets them while it draws. */
+extern float rac2_effect_quad_wider;
+extern float rac2_effect_quad_taller;
+
 /* Returns the nanotech ball's position anchor while its body is drawn, otherwise 0.
  * Class +0xAA and state +0x20 are shared by the releases
  * (seen in game code: func_003136D0 and func_003146C0). */

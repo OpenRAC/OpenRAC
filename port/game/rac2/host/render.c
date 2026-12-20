@@ -331,6 +331,32 @@ gaddr rac2_draw_owner;
 /* draw_owner.h: the next world quad's id, 0 for none (ship_glass.c sets it). */
 uint32_t rac2_effect_quad_id;
 
+/* draw_owner.h: how much wider and taller the next world quads are drawn (gorn_mist.c sets them). */
+float rac2_effect_quad_wider = 1.0f;
+float rac2_effect_quad_taller = 1.0f;
+
+/* Moves corners `a` and `b` of `q` (and their texture places) apart about their middle until they
+ * are `times` as far apart. */
+static void spread_corners(openrac_game_quad* q, int a, int b, float times) {
+    const float more = (times - 1.0f) * 0.5f;
+
+    /* Each of the corners' four components. */
+    for (int i = 0; i < 4; ++i) {
+        const float half = (q->corner[a][i] - q->corner[b][i]) * more;
+
+        q->corner[a][i] += half;
+        q->corner[b][i] -= half;
+    }
+
+    /* Both texture coordinates. */
+    for (int i = 0; i < 2; ++i) {
+        const float half = (q->st[a][i] - q->st[b][i]) * more;
+
+        q->st[a][i] += half;
+        q->st[b][i] -= half;
+    }
+}
+
 /* Returns where the effect texture `tex0` comes from, its pixels and palette put in `pixels` and
  * `clut`. */
 static uint32_t effect_texture_source(uint64_t tex0, uint32_t* pixels, uint32_t* clut) {
@@ -372,6 +398,14 @@ static void world_quad(gaddr a0, gaddr a1) {
 
     memcpy(q.rgba, r + 0x40, sizeof(q.rgba));
     memcpy(q.st, r + 0x50, sizeof(q.st));
+
+    /* A quad asked wider or taller is spread about its middle, its texture with it. */
+    if (rac2_effect_quad_wider != 1.0f || rac2_effect_quad_taller != 1.0f) {
+        spread_corners(&q, 0, 2, rac2_effect_quad_wider);
+        spread_corners(&q, 1, 3, rac2_effect_quad_wider);
+        spread_corners(&q, 0, 1, rac2_effect_quad_taller);
+        spread_corners(&q, 2, 3, rac2_effect_quad_taller);
+    }
     memcpy(&q.clamp, r + 0x70, 8);
     memcpy(&q.tex0, r + 0x78, 8);
     memcpy(&q.tex1, r + 0x80, 8);
