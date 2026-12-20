@@ -236,10 +236,10 @@ def has_part(game: str) -> bool:
 
 
 def ndk_toolchain(ndk: Path) -> Path:
-    found = sorted(ndk.glob("toolchains/llvm/prebuilt/*/bin/clang"))
-    if not found:
-        sys.exit(f"{ndk} has no prebuilt Clang")
-    return found[0].parent.parent
+    for tools in sorted(ndk.glob("toolchains/llvm/prebuilt/*")):
+        if (tools / "bin/clang").is_file() or (tools / "bin/clang.exe").is_file():
+            return tools
+    sys.exit(f"{ndk} has no prebuilt Clang")
 
 
 def zig(platform: str = "aarch64-linux") -> Path:
@@ -274,7 +274,8 @@ def part_kit(game: str, ndk: Path, tools: Path) -> Path:
     if not builtins:
         sys.exit(f"{toolchain} has no libclang_rt.builtins for aarch64")
     out = BUILD / "asm-part" / game
-    env = dict(os.environ, CC=str(toolchain / "bin/clang"))
+    clang = toolchain / "bin/clang"
+    env = dict(os.environ, CC=str(clang if clang.is_file() else clang.with_suffix(".exe")))
     proc.run([sys.executable, ROOT / "tools/asm_part.py", "kit", game, "--build", PORT_BUILD, "--out", out,
               "--sysroot", sysroot, "--resource-dir", tools / "lib",
               "--libs", *[libs / n for n in ("crtbegin_so.o", "crtend_so.o", "libc.so", "libm.so")], builtins[-1]],

@@ -251,7 +251,7 @@ class PlayerActions(unittest.TestCase):
                 self.assertEqual([a["id"] for a in actions].count("port-part"), 1)
                 by_id = {a["id"]: a for a in actions}
                 made = by_id["port-part"]["makes"]
-                for name in ("play", "play-edited"):
+                for name in ("play", "play-edited", "interface-run"):
                     launch = by_id[name]
                     self.assertEqual(launch["args"][-2:], ["--asm-part", made])
                     self.assertEqual([n["path"] for n in launch["needs"]].count(made), 1)
@@ -266,6 +266,16 @@ class PlayerActions(unittest.TestCase):
         self.assertEqual(by_id["port-part"]["platforms"], ["android"])
         self.assertIn("android", by_id["play"]["platforms"])
         self.assertEqual(by_id["play"]["args"][-2:], ["--asm-part", by_id["port-part"]["makes"]])
+
+    def test_up_your_arsenal_ntsc_on_android_builds_its_part_on_the_device(self):
+        # NTSC-U ships the same way: its own part, built from the player's NTSC-U disc.
+        actions = bundle.player_actions(True, {"rac3-ntsc"}, {"rac3-ntsc": "0123456789abcdef"})["versions"]["rac3/ntsc"]
+        by_id = {a["id"]: a for a in actions}
+        self.assertEqual(by_id["port-part"]["platforms"], ["android"])
+        self.assertEqual(by_id["port-part"]["args"][2], "rac3-ntsc")
+        for name in ("play", "play-edited"):
+            self.assertIn("android", by_id[name]["platforms"])
+            self.assertEqual(by_id[name]["args"][-2:], ["--asm-part", by_id["port-part"]["makes"]])
 
     def test_the_copy_carries_zig_and_on_macos_what_its_linker_reads(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -368,6 +378,11 @@ class Bundle(unittest.TestCase):
                                   capture_output=True, text=True)
             self.assertNotIn("Traceback", done.stderr)
             self.assertTrue((out / "port/tools/regress/routes.json").is_file())
+            self.assertTrue((out / "port/tools/regress/routes_rac3.json").is_file())
+            routes = subprocess.run([sys.executable, "-B", "-c",
+                                     "import routes; assert 'rac3-tour' in routes.load()['sets']"],
+                                    cwd=out / "port/tools/regress", capture_output=True, text=True)
+            self.assertEqual(routes.returncode, 0, routes.stderr)
             for tool in ("openrac.py", "extractor.py"):
                 done = subprocess.run([sys.executable, str(out / "tools" / tool), "--help"], cwd=tmp,
                                       capture_output=True, text=True)

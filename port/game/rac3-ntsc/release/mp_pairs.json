@@ -1519,11 +1519,67 @@
   },
   "func_00198A38": {
    "is": "func_00198B78",
-   "why": "the same instructions (15 places), at the distance the nearest paired function 0x00198660 moved by (+0x140)"
+   "why": "the same instructions (15 places), at the distance the nearest paired function 0x00198D98 moved by (+0x140)"
+  },
+  "func_00198A98": {
+   "is": "func_00198BD8",
+   "why": "the same instructions (15 places), at the distance the nearest paired function 0x00198D98 moved by (+0x140)"
+  },
+  "func_00198AF8": {
+   "is": "func_00198C38",
+   "why": "the same instructions (15 places), at the distance the nearest paired function 0x00198D98 moved by (+0x140)"
+  },
+  "func_00198B58": {
+   "is": "func_00198C98",
+   "why": "the same instructions (15 places), at the distance the nearest paired function 0x00198D98 moved by (+0x140)"
+  },
+  "func_00198BB8": {
+   "is": "func_00198CF8",
+   "why": "the same instructions (15 places), at the distance the nearest paired function 0x00198D98 moved by (+0x140)"
   },
   "func_00198C18": {
    "is": "func_00198D58",
-   "why": "the same instructions (15 places), at the distance the nearest paired function 0x00198660 moved by (+0x140)"
+   "why": "the same instructions (15 places), at the distance the nearest paired function 0x00198D98 moved by (+0x140)"
+  },
+  "func_00198C78": {
+   "is": "func_00198DB8",
+   "why": "the same instructions (15 places), at the distance the nearest paired function 0x00198D98 moved by (+0x140)"
+  },
+  "func_00198CD8": {
+   "is": "func_00198E18",
+   "why": "the same instructions (15 places), at the distance the nearest paired function 0x00198D98 moved by (+0x140)"
+  },
+  "func_00198D38": {
+   "is": "func_00198E78",
+   "why": "the same instructions (15 places), at the distance the nearest paired function 0x00198D98 moved by (+0x140)"
+  },
+  "func_00198D98": {
+   "is": "func_00198ED8",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_00198E10": {
+   "is": "func_00198F50",
+   "why": "the same instructions (15 places), at the distance the nearest paired function 0x00198D98 moved by (+0x140)"
+  },
+  "func_00198E70": {
+   "is": "func_00198FB0",
+   "why": "the same instructions (15 places), at the distance the nearest paired function 0x00198D98 moved by (+0x140)"
+  },
+  "func_00198ED0": {
+   "is": "func_00199010",
+   "why": "the same instructions (15 places), at the distance the nearest paired function 0x00198D98 moved by (+0x140)"
+  },
+  "func_00198F30": {
+   "is": "func_00199070",
+   "why": "the same instructions (15 places), at the distance the nearest paired function 0x00198D98 moved by (+0x140)"
+  },
+  "func_00198F90": {
+   "is": "func_001990D0",
+   "why": "the same instructions (15 places), at the distance the nearest paired function 0x00198D98 moved by (+0x140)"
+  },
+  "func_00198FF0": {
+   "is": "func_00199130",
+   "why": "the same instructions (15 places), at the distance the nearest paired function 0x00198D98 moved by (+0x140)"
   },
   "func_001998C0": {
    "is": "func_00199A00",
@@ -1649,7 +1705,7 @@
   },
   "0x001A5CD0": {
    "is": "0x001A5E50",
-   "why": "the same instruction of the same code: func 0x001959F8 (NTSC-U 0x00195AE8) +0x10, 5 of 5 places agree"
+   "why": "the same instruction of the same code: func 0x001959F8 (NTSC-U 0x00195AE8) +0x10, 19 of 19 places agree"
   },
   "0x001A5E18": {
    "is": "0x001A5F98",

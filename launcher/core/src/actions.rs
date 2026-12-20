@@ -133,6 +133,10 @@ pub struct Action {
     /// expect of a step that is far from finished.
     #[serde(default)]
     pub warning: Option<String>,
+    /// Taken from the installed launcher's copy (installed_copy.rs): its program, or its step that
+    /// builds the part from the disc. Never in actions.json.
+    #[serde(skip)]
+    pub from_copy: bool,
 }
 
 /// What an action works on. A game has two builds, and the launcher keeps them apart.
@@ -327,9 +331,15 @@ pub struct Inputs {
 }
 
 /// The checkout's actions, and the level editor's when OpenRAC Editor is downloaded
-/// (editor_install.rs): it brings its own, beside each version's.
+/// (editor_install.rs): it brings its own, beside each version's. A checkout plays the games the
+/// installed launcher carries when it has not built them itself (installed_copy.rs).
 pub fn load(root: &Path) -> Result<ActionFile, String> {
     let mut file = load_own(root)?;
+    if !standalone(root) {
+        if let Some(copy) = crate::installed_copy::find() {
+            crate::installed_copy::apply(&mut file, root, &copy);
+        }
+    }
     if let Some(editor) = crate::editor_install::find() {
         for (key, list) in file.versions.iter_mut() {
             for action in editor.actions(key) {

@@ -90,7 +90,7 @@ def level_file(folder: Path, level: int) -> Path | None:
 def catalogue(path: Path) -> dict[str, tuple[int, dict[int, int]]]:
     """The catalogue's functions: size and places by level, by name."""
     out = {}
-    for line in path.read_text().splitlines():
+    for line in path.read_text(encoding="utf-8").splitlines():
         cols = line.split("\t")
         if line.startswith("#") or len(cols) < 7:
             continue
@@ -105,7 +105,7 @@ def catalogue(path: Path) -> dict[str, tuple[int, dict[int, int]]]:
 
 def level_gp(source: Path, version: str, level: int) -> int:
     """The level's $gp in a version (config/gp.tsv), or the default."""
-    for line in (source / "config/gp.tsv").read_text().splitlines():
+    for line in (source / "config/gp.tsv").read_text(encoding="utf-8").splitlines():
         cols = line.split("\t")
         if len(cols) >= 3 and cols[0] == version and cols[1] == f"level_{level:02d}":
             return int(cols[2], 16)
@@ -119,7 +119,7 @@ def pair(source: Path, level: int, targets: list[int]) -> dict[int, tuple[int, s
     pal_cat = catalogue(source / "config/levels/functions.tsv")
     us_cat = catalogue(source / "config/us/levels/functions.tsv")
     twins = {}
-    for line in (source / "config/us/map.tsv").read_text().splitlines():
+    for line in (source / "config/us/map.tsv").read_text(encoding="utf-8").splitlines():
         cols = line.split("\t")
         if not line.startswith("#") and len(cols) >= 7 and cols[1] == "levels" and cols[6] in ("match", "asm"):
             twins.setdefault(cols[0], cols[2])
@@ -197,9 +197,9 @@ def main(argv: list[str] | None = None) -> int:
     if not args.addresses:
         files = [*(PORT / "game/rac3-pal/host").glob("*.c"), PORT / "game/rac3-pal/profile.cpp"]
         for path in files:
-            for m in LADDR.finditer(path.read_text()):
+            for m in LADDR.finditer(path.read_text(encoding="utf-8")):
                 todo[int(m.group(1))].add(int(m.group(2), 16))
-    hand = json.loads(RELEASE.read_text())
+    hand = json.loads(RELEASE.read_text(encoding="utf-8"))
     rows = hand.setdefault("level_addresses", {"about": "NTSC-U's address of a PAL level's global the "
                            "shared host C writes as RAC3_LADDR(level, address): Lnn:PAL's address, NTSC-U's, "
                            "the evidence (rac3_level_pairs.py)."})

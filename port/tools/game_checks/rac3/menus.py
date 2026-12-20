@@ -19,6 +19,7 @@ has a table of every step's result, OUT/report.json the same for a program.
 
     python3 port/tools/game_checks/rac3/menus.py --exe "<the built app's program>" --data <data folder>
         [--version pal|ntsc] [--out build/rac3-menus] [--only ROUTE,...] [--jobs N]
+        [--asm-part <the disc library used by Play>] [--levels <levels>] [--mods <test stack>]
 
 The data folder holds iso_data/rac3/SCES_524.56 (PAL) or SCUS_973.53 (NTSC-U, openrac-rac3-ntsc) and
 iso_data/rac3/disc.iso, as for a run by hand (README.md). Both versions tick 60 times a second (PAL
@@ -302,7 +303,8 @@ def image_hash(p: Path | None) -> str | None:
     return hashlib.sha1(p.read_bytes()).hexdigest() if p and p.exists() else None
 
 
-def run_route(route: Route, exe: Path, data: Path, out: Path, timeout: float) -> dict:
+def run_route(route: Route, exe: Path, data: Path, out: Path, timeout: float,
+              extra: tuple[str, ...] = ()) -> dict:
     """Play one route hidden, check each step and return the route's result with one entry per
     step."""
     rdir = out / route.name
@@ -310,18 +312,21 @@ def run_route(route: Route, exe: Path, data: Path, out: Path, timeout: float) ->
         shutil.rmtree(rdir)
     (rdir / "shots").mkdir(parents=True)
     (rdir / "card").mkdir()
+    (rdir / "controls").mkdir()
     card = ["--cards", str(rdir / "card")] if route.card else ["--no-card"]
     press, timeline = press_spec(route)
     end = timeline[-1][2] + 10
     env = {k: v for k, v in os.environ.items() if not k.startswith("OPENRAC_")}
     env.update({
         "OPENRAC_HIDDEN": "1", "SDL_AUDIO_DRIVER": "dummy", "SDL_AUDIODRIVER": "dummy",
+        "OPENRAC_SERVER": "127.0.0.1:0",
         "OPENRAC_PRESS": press, "OPENRAC_RAC3_MENU_LOG": str(rdir / "menu.log"),
         "OPENRAC_SHOT": f"{SHOT_EVERY}:{rdir / 'shots' / 'shot'}",
     })
     # A small window: its pictures are written as fast as they come, so a crash loses none.
     (rdir / "settings.ini").write_text("window_size = 640x480\n")
-    cmd = [str(exe), "--data", str(data), *card, "--window", "--skip-movies",
+    cmd = [str(exe), "--data", str(data), *card, "--controls", str(rdir / "controls"),
+           *extra, "--window", "--skip-movies",
            "--settings", str(rdir / "settings.ini"), "--frames", str(end)]
     started = time.monotonic()
     with (rdir / "run.log").open("w") as log:
@@ -415,6 +420,9 @@ def main() -> int:
     ap.add_argument("--version", choices=sorted(TICKS), default="pal",
                     help="the disc the program is built for: pal (openrac-rac3-pal) or ntsc (openrac-rac3-ntsc)")
     ap.add_argument("--data", type=Path, required=True)
+    ap.add_argument("--asm-part", type=Path, help="installed game's disc library")
+    ap.add_argument("--levels", type=Path, help="exported levels of the same version")
+    ap.add_argument("--mods", type=Path, help="use a prepared test stack, otherwise disable mods")
     ap.add_argument("--out", type=Path, default=Path("build/rac3-menus"))
     ap.add_argument("--only", default="")
     ap.add_argument("--jobs", type=int, default=3)
@@ -426,10 +434,20 @@ def main() -> int:
         for r in todo:
             print(r.name + ": " + ", ".join(s.name for s in r.steps))
         return 0
+    if not todo:
+        ap.error("no matching menu routes")
+    extra = []
+    for option, path in (("--asm-part", a.asm_part), ("--levels", a.levels), ("--mods", a.mods)):
+        if path is not None:
+            if not (path.is_file() if option == "--asm-part" else path.is_dir()):
+                ap.error(f"{option} path is missing or has the wrong type: {path}")
+            extra.extend((option, str(path.resolve())))
+    if not a.mods:
+        extra.append("--no-mods")
     a.out.mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(a.jobs) as pool:
         results = list(pool.map(lambda r: run_route(r, a.exe.resolve(), a.data.resolve(), a.out.resolve(),
-                                                     a.timeout), todo))
+                                                     a.timeout, tuple(extra)), todo))
     ok = report(results, a.out)
     print((a.out / "report.md").read_text())
     return 0 if ok else 1

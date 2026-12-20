@@ -172,12 +172,12 @@ def main(argv: list[str] | None = None) -> int:
     source = args.source.resolve()
     pal, pal_entry = program(source, "pal")
     us, us_entry = program(source, "us")
-    cfg = json.loads((PRIMARY / "mp/hostgen.json").read_text())
+    cfg = json.loads((PRIMARY / "mp/hostgen.json").read_text(encoding="utf-8"))
     text = json.dumps({k: cfg.get(k) for k in ("entry", "roots", "from_assembly")}) + json.dumps(
         list(cfg.get("asm", {}).get("signatures", {})))
-    text += "\n".join(line.split("\t")[0] for line in (PRIMARY / "mp/libraries.tsv").read_text().splitlines()
+    text += "\n".join(line.split("\t")[0] for line in (PRIMARY / "mp/libraries.tsv").read_text(encoding="utf-8").splitlines()
                       if not line.startswith("#"))
-    host = "".join(p.read_text() for p in sorted((PRIMARY / "host").glob("*.c")))
+    host = "".join(p.read_text(encoding="utf-8") for p in sorted((PRIMARY / "host").glob("*.c")))
     names = {int(m.group(1), 16) for m in MP_NAME.finditer(text)}
     names |= {int(m.group(1), 16) for m in re.finditer(r"\bmp_func_([0-9A-F]{8})\b", host)}
     names |= {int(m.group(1), 16) for m in MADDR.finditer(host) if int(m.group(1), 16) == 0x001959F8}

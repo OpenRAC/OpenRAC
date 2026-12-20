@@ -93,7 +93,7 @@ fn is_sha(text: &str) -> bool {
 
 /// What a game's build reads in the checkout (port/cmake/Games.cmake, tools/build_port.py), besides
 /// its own `games/<game>/` and the version, which is compared on its own.
-const BUILT_FROM: &[&str] = &[
+pub const BUILT_FROM: &[&str] = &[
     "port",
     "tools/build_port.py",
     "tools/build_port_tools.py",

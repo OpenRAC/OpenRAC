@@ -152,6 +152,7 @@ def run(args) -> int:
     # Absolute: each route's game runs in a folder of its own.
     exe = Path(exe).resolve()
     data, levels = Path(args.data or data).resolve(), Path(args.levels or levels).resolve()
+    disc_part = ["--asm-part", str(args.asm_part.resolve())] if args.asm_part else []
     for path, what in ((exe, "the game"), (data, "the game's data"), (levels, "the levels")):
         if not path.exists():
             say("error", message=f"{path} is missing: {what} must be set up first")
@@ -208,7 +209,7 @@ def run(args) -> int:
         out = work / r.key
         try:
             res = runner.run_level(game, r, exe, data, levels, out, env, settings,
-                                   ["--no-mods", "--interface-run", str(out / "part.json")], cards)
+                                   ["--no-mods", "--interface-run", str(out / "part.json"), *disc_part], cards)
         except (OSError, SystemExit, subprocess.SubprocessError) as e:
             # One route that cannot start (a folder not writable, the program gone) is one failed
             # route, not the end of the run.
@@ -221,7 +222,7 @@ def run(args) -> int:
         nonlocal cards, card_tried
         if any(r.card for r in chosen) and cards is None and not card_tried:
             card_tried = True
-            cards = make_card(game, base_route(game), exe, data, levels, work, env, settings)
+            cards = make_card(game, base_route(game), exe, data, levels, work, env, settings, disc_part)
         if cards is None:
             # Without a card of its own, those routes are left out (not failed).
             left = [r.key for r in chosen if r.card]
@@ -229,12 +230,18 @@ def run(args) -> int:
             chosen = [r for r in chosen if not r.card]
             count += len(left)
         from concurrent.futures import ThreadPoolExecutor, as_completed, wait
-        pool = ThreadPoolExecutor(max_workers=max(1, args.jobs))
-        futures = []
+        workers = max(1, args.jobs)
+        pool = ThreadPoolExecutor(max_workers=workers)
+        futures = set()
         try:
-            futures = [pool.submit(one, r) for r in chosen]
-            # In the order they end, so the launcher's count moves as routes finish.
-            for future in as_completed(futures):
+            # Submit the next route only after reporting one. A stop at that point
+            # must not let a fast worker start the rest of the queue.
+            remaining = iter(chosen)
+            for _ in range(min(workers, len(chosen))):
+                futures.add(pool.submit(one, next(remaining)))
+            while futures:
+                future = next(as_completed(futures))
+                futures.remove(future)
                 r, status = future.result()
                 part = read_part(work / r.key / "part.json")
                 # A route that did not play to its end still gave what it drew, if its part was written.
@@ -245,6 +252,9 @@ def run(args) -> int:
                 count += 1
                 say("route", key=r.key, name=r.name, status=status if part is not None else "no-part",
                     done=count, of=total)
+                more = next(remaining, None)
+                if more is not None:
+                    futures.add(pool.submit(one, more))
         except BaseException:
             # Stopped (SIGTERM, Ctrl+C): the routes waiting are not started, and those playing were
             # sent the same signal. Waiting for the pool here would play every route left.
@@ -340,7 +350,7 @@ def base_route(game: str) -> routes_mod.Route | None:
 
 
 def make_card(game: str, route: routes_mod.Route | None, exe: Path, data: Path, levels: Path, work: Path,
-              env: dict, settings: dict) -> Path | None:
+              env: dict, settings: dict, disc_part: list[str]) -> Path | None:
     """The prepared card (a folder holding `card`) the routes that load a game play on, made in WORK;
     None (said) when it cannot be made."""
     if route is None:
@@ -348,7 +358,7 @@ def make_card(game: str, route: routes_mod.Route | None, exe: Path, data: Path, 
         return None
     out = work / route.key
     try:
-        runner.run_level(game, route, exe, data, levels, out, env, settings, ["--no-mods"])
+        runner.run_level(game, route, exe, data, levels, out, env, settings, ["--no-mods", *disc_part])
         card_mod.prepare(game, out / "card", work / "prepared")
     except (OSError, SystemExit, ValueError, subprocess.SubprocessError) as e:
         say("card", made=False, message=f"the memory card could not be made: {e}")
@@ -395,6 +405,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--out", type=Path, required=True, help="the run file to write")
     r.add_argument("--exe", type=Path, help="the game program (default: port/build/release's)")
     r.add_argument("--data", type=Path, help="the game's data folder")
+    r.add_argument("--asm-part", type=Path, help="disc library for an installed game (the same path as Play)")
     r.add_argument("--levels", type=Path, help="the extracted levels")
     r.add_argument("--jobs", type=int, default=max(1, min(4, (os.cpu_count() or 2) // 2)))
     r.add_argument("--kinds", type=kinds_arg, help="the kinds to make, by commas (font,interface,effects; default all)")

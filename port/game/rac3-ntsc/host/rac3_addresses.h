@@ -258,7 +258,7 @@
 #define RAC3_MADDR_0x001A58B4u 0x001A5A34u
 /* release.json: the first of the profile's three sensitivity tables (mp_wide.c rac3_mp_wide_rowoff): the multiplayer executable's data there is 0x180 on, as its other globals around it (0x001A3800, 0x001A5CD0 are 0x180 on) */
 #define RAC3_MADDR_0x001A58D0u 0x001A5A50u
-/* the same instruction of the same code: func 0x001959F8 (NTSC-U 0x00195AE8) +0x10, 5 of 5 places agree */
+/* the same instruction of the same code: func 0x001959F8 (NTSC-U 0x00195AE8) +0x10, 19 of 19 places agree */
 #define RAC3_MADDR_0x001A5CD0u 0x001A5E50u
 /* as far into the payload's record at PAL 0x0019D580 (NTSC-U 0x0019D700), 0x15D50 bytes on both */
 #define RAC3_MADDR_0x001A5E18u 0x001A5F98u

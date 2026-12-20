@@ -171,7 +171,7 @@ def with_part(actions: list[dict], key: str, game: str, tag: str, system: str) -
     """ACTIONS of version KEY for a copy that carries GAME built without the disc and the kit that
     builds the rest from the player's disc on SYSTEM: its step that does (port-part, the same for
     every such game), into a folder named by what it is built from (part_tag), since a new launcher
-    carries another game it may not fit. Both Play actions wait for the same part and name it to the game."""
+    carries another game it may not fit. Play and the interface routes need the same part."""
     title = json.loads((ROOT / "port/game" / game / "hostgen.json").read_text(encoding="utf-8"))["title"]
     folder = f"{{data}}/asm-part/{tag}"
     made = f"{folder}/{asm_part.part_name(game, system)}"
@@ -194,7 +194,7 @@ def with_part(actions: list[dict], key: str, game: str, tag: str, system: str) -
     }
     out = []
     for action in actions:
-        if action["id"] in ("play", "play-edited") and system in action.get("platforms", []):
+        if action["id"] in ("play", "play-edited", "interface-run") and system in action.get("platforms", []):
             if action["id"] == "play":
                 out.append(part)
             action = dict(action)
@@ -447,7 +447,8 @@ def main() -> int:
     files.copy_tree(ROOT / "port/tools/interface_runs", out / "port/tools/interface_runs",
                     lambda rel: rel.suffix == ".py" and not rel.name.startswith("test_"))
     files.copy_tree(ROOT / "port/tools/regress", out / "port/tools/regress",
-                    lambda rel: rel.name in {"card.py", "routes.py", "runner.py", "routes.json", "routes_rac2.json"})
+                    lambda rel: rel.name in {"card.py", "routes.py", "runner.py", "routes.json",
+                                             "routes_rac2.json", "routes_rac3.json"})
     parts = {}
     if args.asm_part_kit:
         # The part of a game built from the player's disc (tools/asm_part.py): hostgen's translation

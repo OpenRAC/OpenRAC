@@ -209,6 +209,15 @@ def all_places(source: Path) -> tuple[dict[tuple[int, str], dict[int, str]], dic
 # keys call its map copies (host/mp_fixes.c). func_L39_0056DF80 (the follow camera's stick read)
 # writes its two values through its pointers and returns nothing; its copies are wrapped there.
 ROW_SIGNATURES = {
+    # These seven rows now have C in the boot program. Its old assembly
+    # declarations also supplied the prototypes for all 14 map copies.
+    "func_00382C58": "float (int, float, float, float, float, float)",
+    "func_L39_0059FC80": "void (int, int, int, int, int, int)",
+    "func_L39_005A4C78": "void (int, int, int, int, int, int)",
+    "func_L39_005A6020": "void (int, int, int, int, int)",
+    "func_L39_006086F8": "int (int, int, int, int, int, int)",
+    "func_L39_00608778": "void (int, int, int, int, int, int)",
+    "func_L39_0066C828": "int (int, int, int)",
     "func_L01_004513A8": "float (int, int, int)",
     "func_L01_00451700": "float (int, int, int)",
     "func_L39_0056DF80": "void (int, int, int)",

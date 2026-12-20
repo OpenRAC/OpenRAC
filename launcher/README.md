@@ -254,25 +254,30 @@ the packs: on or off, order, remove, add a `.zip` or folder, or drop one on
 the page. With the **Mods** switch under Play on, Play first combines the packed
 levels with the packs that are on ([extractor/MODDING.md](../extractor/MODDING.md)).
 
-Going Commando (any of its three discs: USA v1.01, USA v2.00 and Europe's) is
-playable; Up Your Arsenal and Deadlocked (NTSC-U) are early access. Their
-levels open in OpenRAC Editor and **Models and textures** works, but level edits are
-not packed back yet. Their packs wait in Your mods
-([OpenRAC Editor's guide](https://git.openrac.dev/OpenRAC/openrac-editor/src/branch/main/docs/LEVEL_EDITOR.md)). Up
-Your Arsenal and Deadlocked are not playable yet. Going Commando's decompilation
-is whole, so every installer carries its three programs built as Ratchet &
-Clank's are: pick the disc, get the levels ready, Play. Nothing is built on
-your computer.
+Going Commando is playable on all three discs (USA v1.01, USA v2.00 and Europe).
+The installer carries the fully compiled programs. Pick the disc, get the levels
+ready and choose **Play**.
 
-Up Your Arsenal's (Europe's disc) is still partly in assembly. The Windows,
-Linux and macOS installers carry it built without that part, and **Build the
-game from your disc** builds the rest from your disc on your computer, with
-the Python and the Zig compiler the installer carries
-([tools/asm_part.py](../tools/asm_part.py)): some minutes and a few GB of
-memory, once for each update that changes the game. Nothing is downloaded.
-The Android app does not carry it yet.
+Up Your Arsenal is playable in early access with the **PAL** (`SCES_524.56`)
+and **NTSC-U** (`SCUS_973.53`) discs. The Windows, Linux, macOS and Android
+builds include a separate kit for each disc. **Build the game from your disc**
+uses the bundled Python and Zig tools to build the remaining code locally
+([tools/asm_part.py](../tools/asm_part.py)). This takes several minutes and a
+few GB of memory. Repeat it when an update changes the kit. Both Play actions
+use the same library for that disc.
+
+Up Your Arsenal and Deadlocked levels open in OpenRAC Editor. **Models and
+textures** works, but level edits are not packed back yet. Their packs wait
+in Your mods ([OpenRAC Editor's guide](https://git.openrac.dev/OpenRAC/openrac-editor/src/branch/main/docs/LEVEL_EDITOR.md)).
+Deadlocked is not playable yet.
 
 ## Develop
+
+When the checkout has no current build, the desktop launcher can use an
+installed copy built from matching game and extractor sources. Set
+`OPENRAC_INSTALLED_COPY` to the folder containing `STANDALONE` if the
+installation is outside the usual locations. **Build** still builds from
+source. Once that build is current, Play uses it again.
 
 With **developer tools** on (Settings → Launcher), the app also shows
 decompilation progress, disc serials, the Tasks tab, save file names and

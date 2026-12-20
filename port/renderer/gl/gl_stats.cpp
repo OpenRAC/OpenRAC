@@ -48,7 +48,6 @@ using GLuint64 = std::uint64_t;
 // clang-format off
 #define OPENRAC_GL_STATS_FUNCTIONS(X)                                                              \
     X(void, glGenQueries, (GLsizei n, GLuint *ids))                                                \
-    X(void, glDeleteQueries, (GLsizei n, const GLuint *ids))                                       \
     X(void, glBeginQuery, (GLenum target, GLuint id))                                              \
     X(void, glEndQuery, (GLenum target))                                                           \
     X(void, glGetQueryObjectuiv, (GLuint id, GLenum pname, GLuint *params))                        \

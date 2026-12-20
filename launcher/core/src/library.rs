@@ -124,7 +124,13 @@ pub fn library(config: &Config) -> Result<Library, String> {
                         option: None,
                     };
                     let actions = views(file.as_ref().and_then(|f| f.versions.get(&version.key)), &ctx);
-                    let built = actions.iter().any(|a| a.id == "play" && a.this_platform && a.done);
+                    // The installed launcher's game (installed_copy.rs) is built from what the
+                    // checkout has: the checkout's own build folder says nothing about it.
+                    let from_copy = file
+                        .as_ref()
+                        .and_then(|f| f.find(&Scope::Version(version.key.clone()), "play"))
+                        .is_some_and(|a| a.from_copy);
+                    let built = !from_copy && actions.iter().any(|a| a.id == "play" && a.this_platform && a.done);
                     let why =
                         if built { port_build::outdated_why(&root, &version.key.replace('/', "-")) } else { None };
                     let port_outdated = why.is_some();

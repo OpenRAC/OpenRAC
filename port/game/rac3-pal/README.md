@@ -339,6 +339,16 @@ vertical blank callback (`func_0013D208`).
     never by hand). hostgen puts them into the disc's code before it translates those functions
     from it (`hostgen.json` `retail_patches`). The levels run their own copies of many of the
     front end's functions, which have the same rows under the copy's name.
+  - `tables/pal60_c.tsv` lists the functions among them that keep their C: hostgen writes the
+    same new numbers into the C's literals ([`patched_c.py`](../../tools/hostgen/patched_c.py)),
+    where it can show that every word of the code holding such a number comes from a literal of
+    the C and is changed alike (a float `0.02f` the code loads, `x = 150`, `x - 25`, `x <= 149`,
+    `/ 6`). The rest, and every row that changes an instruction ("x * 5 -> x"), are translated
+    from the patched code as before. A row holds a fingerprint of the function's literals: when
+    the C changes, the build stops and says to write the table again, with the disc:
+    `python3 port/tools/hostgen/hostgen.py --game port/game/rac3-pal/hostgen.json --source
+    games/rac3/decomp --out <work> --retail-image <iso> --patched-c-out
+    port/game/rac3-pal/tables/pal60_c.tsv` (then the interfaces below).
   - `tables/pal60_by_hand.tsv` holds what the tool cannot prove by itself, with a reason a row.
     Where PAL's code has a timing number and another one in one register, its rows move a few
     instructions, so that each gets its own.
@@ -358,7 +368,7 @@ vertical blank callback (`func_0013D208`).
   - After a sync of `games/rac3/decomp`, write the tables again and check them (both discs' dumps
     in the decompilation's `baserom/`):
     `python3 port/tools/hostgen/rac3_pal60.py --source games/rac3/decomp --write`, then the same
-    with `rac3_pal60_check.py` and without `--write`.
+    with `rac3_pal60_check.py` and without `--write`, then `tables/pal60_c.tsv` (above).
 - **Input**: read at the end of each tick (or just before the next one, with the player's
   Responsive controls, which reads the pads as the tick starts: `frontend::refresh_pads`). The
   game reads them early in its pass. Measured with `OPENRAC_INPUT_LATENCY` (a virtual pad

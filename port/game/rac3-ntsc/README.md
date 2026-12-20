@@ -24,6 +24,28 @@ SDL_AUDIODRIVER=dummy port/build/release/openrac-rac3-ntsc --data <data> --windo
 The launcher builds and plays it from a player's NTSC-U disc as it does PAL's (launcher/actions.json,
 `rac3/ntsc`).
 
+Installers and the Android APK carry it built without the disc, as PAL
+([rac3-pal: the part built from the disc](../rac3-pal/README.md)). The player's launcher builds the
+rest from their NTSC-U disc (`tools/asm_part.py build rac3-ntsc`). Its interfaces
+(`asm_interface.json`, `mp/asm_interface.json`) and `asm_part_exports.def` files are written with
+the NTSC-U disc, by the same commands as PAL's.
+
+After editing assembly signatures, regenerate the affected interface even
+when the C prototypes have stayed the same. The fingerprint includes the
+assembly settings. Check the multiplayer map signatures with
+`python3 port/game/rac3-pal/mp/maps.py --references-only --check` before
+regenerating the carried tables.
+
+For an offline menu check of a packaged copy, run the following from the
+checkout with a disposable data folder and the NTSC-U library from Play.
+Add `--mods <test-stack>` for Play with your edits.
+
+```sh
+python3 port/tools/game_checks/rac3/menus.py --version ntsc --exe <program> \
+    --data <test-data> --levels <levels> --asm-part <library> \
+    --only new-game-no,multiplayer --jobs 1 --out <fresh-output>
+```
+
 ## One tree for both discs
 
 Nothing of PAL's port is copied here. The NTSC-U program is built from:

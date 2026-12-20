@@ -41,6 +41,7 @@ import re
 from dataclasses import dataclass, field
 
 import ctype
+import patched_c
 from program import level_unit as program_level_unit  # noqa: E402
 from program import BUILTINS, Program, call_copy as program_call_copy, call_copy_expr, canon, cname, has_body, symbol_of
 
@@ -171,6 +172,9 @@ class UnitReport:
     functions: list[FnReport] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
     fixes: list[str] = field(default_factory=list)
+    # hostgen.py --patched-c-out: the literals of its functions the table's words change, read
+    # (patched_c.py): name -> (fingerprint, literals).
+    patched_c_uses: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -550,6 +554,10 @@ class Unit:
             elif kind == "VarDecl":
                 self.file_var(decl)
             elif kind == "FunctionDecl" and has_body(decl):
+                if decl.get("_file") == self.unit and self._defined_symbol(decl) in getattr(self.program, "patched_c_probe", ()):
+                    uses = patched_c.literal_uses(next(c for c in _inner(decl) if c.get("kind") == "CompoundStmt"))
+                    self.report.patched_c_uses[self._defined_symbol(decl)] = (
+                        patched_c.fingerprint(uses), patched_c.serial(uses))
                 if not self._mine(decl):
                     continue
                 proto, text = self.function(decl)
@@ -793,6 +801,17 @@ class Unit:
         self.fn.wide_params = {params[i].get("id") for i in widened if i < len(params)}
         self.fn.wide_result = wide_result
         body = next(c for c in _inner(decl) if c.get("kind") == "CompoundStmt")
+        if (inline is None and not static and sym in getattr(self.program, "patched_c", {})
+                and not body.get("_patched_c")):
+            # hostgen.json "retail_patches" words in this C's literals (patched_c.py)
+            fp, change = self.program.patched_c[sym]
+            uses = patched_c.literal_uses(body)
+            if patched_c.fingerprint(uses) != fp:
+                raise SystemExit(f"{self.unit}: {sym}: its C is not the one the retail_patches \"c\" table "
+                                 f"was written from: write the table again with the disc (hostgen.py "
+                                 f"--patched-c-out)")
+            patched_c.apply(uses, change)
+            body["_patched_c"] = True
         self.fn.body_node = body
         self.fn.sibling_named = self._sibling_named(body)
         if inherits:

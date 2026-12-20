@@ -2645,6 +2645,7 @@ class Stage:
     inherited: list[str] = field(default_factory=list)  # results_before_calls's names
     external: list[str] = field(default_factory=list)  # built from the disc apart (asmext.py)
     program: "Program | None" = None             # for the external functions' trampolines
+    patched: object = None                        # the retail program with the retail_patches words in
     c_drops: dict = field(default_factory=dict)  # asm.signature_check over the C (c_argument_drops)
     c_reads: dict = field(default_factory=dict)  # name -> [integer, float] argument registers its code reads
     params_from_code: list = field(default_factory=list)  # asm.params_from_code's additions
@@ -2762,15 +2763,24 @@ def patch_words(program: Program, found: "retail.Retail") -> list[tuple[int, int
 def patched_functions(program: Program) -> set[str]:
     """The functions hostgen.json "retail_patches" changes in a program this build loads, by the
     names hostgen knows them by (a group's copy where both programs have the address: the front
-    end's func_X__frontbin); translated from their assembly, which holds the new words."""
+    end's func_X__frontbin); translated from their assembly, which holds the new words. Those of
+    the "c" table (patched_c.py) keep their C, its literals changed alike."""
+    in_c =getattr(program, "patched_c", {})
+    return {n for n in patched_rows(program) if n in program.functions and n not in in_c}
+
+
+def patched_rows(program: Program) -> dict[str, list[tuple[str, str, int, int, int]]]:
+    """hostgen.json "retail_patches"'s rows of the programs this build loads, by the names hostgen
+    knows their functions by (patched_functions)."""
     homes = getattr(program, "retail_patch_programs", {})
-    out = set()
-    for prog, name, *_ in getattr(program, "retail_patches", []):
+    out: dict[str, list] = {}
+    for row in getattr(program, "retail_patches", []):
+        prog, name = row[0], row[1]
         if prog != "levels" and prog not in homes:
             continue
         own = f"{name}__{prog}"
-        out.add(own if own in program.functions else name)
-    return {n for n in out if n in program.functions}
+        out.setdefault(own if own in program.functions else name, []).append(row)
+    return out
 
 
 def retail_required(r: dict, named: Path | None, found: "retail.Retail | None", program: Program) -> None:
@@ -2941,6 +2951,7 @@ def run(program: Program, cfg: dict, source: Path, host_text: str = "", jobs: in
     source_of = retail_source(a, program, base)
     if a.get("resident_predicates"):
         resident.apply(program, source_of, a["resident_predicates"])
+    stage.patched = source_of
     if source_of is not None:
         if a.get("level_variants") and source_of.levels:
             stage.level_variants = level_variants.scan(program, source_of, gp)

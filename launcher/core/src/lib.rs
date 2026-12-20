@@ -16,6 +16,7 @@
 //! - [`editor_install`]: OpenRAC Editor, the level editor, downloaded from its releases.
 //! - [`desktop`]: the Linux desktop's menu entries and icons for the launcher and the games.
 //! - [`install`]: setting a game up from the player's disc, OpenGOAL's way.
+//! - [`installed_copy`]: a checkout playing the games the installed launcher carries, instead of building them.
 //! - [`places`]: where a game lives: the install folder, another drive or an SD card, and moving it.
 //! - [`storage`]: how much space a game takes, by part.
 //! - [`disc_choice`]: for developers with two discs of a game, which one is played.
@@ -65,6 +66,7 @@ pub mod hook_ids;
 pub mod index;
 pub mod index_apply;
 pub mod install;
+pub mod installed_copy;
 pub mod interface_runs;
 pub mod jobs;
 #[cfg(windows)]

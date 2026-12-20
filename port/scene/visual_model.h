@@ -349,9 +349,9 @@ inline bool valid_indices(const LevelData& level, const Model& model) {
 
 // Returns a private vertex with the caller's tint and colour ramp multiplied into its original colour.
 inline Vertex styled_vertex(
-    const Vertex& original, const Model& model, const openrac_visual_definition& style
+    const Vertex& source, const Model& model, const openrac_visual_definition& style
 ) {
-    auto vertex = original;
+    auto vertex = source;
     const float range = model.max[style.colour_axis] - model.min[style.colour_axis];
     const auto ramp = colour(
         style,

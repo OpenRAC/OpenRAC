@@ -7,6 +7,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import menus
 
@@ -42,6 +43,32 @@ class VerdictTest(unittest.TestCase):
             self.assertEqual(menus.nearest_shot(shots, 100), shots / "shot100.png")
             self.assertIsNone(menus.nearest_shot(shots, 99))
             self.assertIsNone(menus.nearest_shot(shots, 100 + 2 * menus.SHOT_EVERY))
+
+
+class InstalledMenusTest(unittest.TestCase):
+    def test_packaged_game_uses_its_own_inputs_and_isolated_controls(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            library = root / "disc part.dll"
+            library.touch()
+            for version, mods in (("pal", False), ("ntsc", True)):
+                args = ["menus.py", "--version", version, "--exe", "app", "--data", temp,
+                        "--levels", str(root), "--out", str(root / version), "--jobs", "1",
+                        "--only", "multiplayer", "--asm-part", str(library)]
+                if mods:
+                    args.extend(["--mods", str(root)])
+                with mock.patch("sys.argv", args), mock.patch.object(menus.subprocess, "run") as run, \
+                        mock.patch.object(menus, "report", return_value=True), \
+                        mock.patch.object(Path, "read_text", return_value=""), mock.patch("builtins.print"):
+                    run.return_value.returncode = 0
+                    self.assertEqual(menus.main(), 0)
+                cmd = run.call_args.args[0]
+                self.assertEqual(cmd[cmd.index("--asm-part") + 1], str(library))
+                self.assertEqual(cmd[cmd.index("--levels") + 1], str(root))
+                self.assertEqual("--mods" in cmd, mods)
+                self.assertEqual("--no-mods" in cmd, not mods)
+                self.assertEqual(run.call_args.kwargs["env"]["OPENRAC_SERVER"], "127.0.0.1:0")
+                self.assertEqual(Path(cmd[cmd.index("--controls") + 1]), root / version / "multiplayer" / "controls")
 
 
 if __name__ == "__main__":

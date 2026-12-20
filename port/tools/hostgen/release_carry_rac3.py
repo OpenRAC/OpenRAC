@@ -440,9 +440,13 @@ def main(argv: list[str] | None = None) -> int:
     own_rows = {k: out[k] for k in ("asm", "from_assembly") if k in out}
     own_rows = leave_out_absent(own_rows, names, report["hostgen_left_out"])
     out.update(own_rows)
-    # An interface (asmext.py) is the PAL disc's program, written with that disc: NTSC-U has none,
-    # and a build without its disc that names one stops.
-    out.get("asm", {}).pop("interface", None)
+    # An interface (asmext.py) is one disc's program, written with that disc: NTSC-U's own, written
+    # with the NTSC-U disc beside this hostgen.json (port/game/rac3-ntsc/README.md), never PAL's.
+    if "asm" in out:
+        out["asm"]["interface"] = "asm_interface.json"
+    # PAL's levels' copies of frontbin functions that run frontbin's C (frontbin_copies_rac3.py)
+    # are paired from PAL's programs: NTSC-U translates every level function from its own disc.
+    out.pop("frontbin_copies", None)
     # NTSC-U's own functions of the executable and frontbin, which no PAL function is the twin of
     # (the Options page's PROGRESSIVE SCAN and LANGUAGE actions, 0x003B6430 and 0x003B64D8, which
     # its items table points at): roots, translated from the disc's instructions. An inventory row
@@ -725,7 +729,8 @@ def main(argv: list[str] | None = None) -> int:
         # The 24-player widening (mp/wide.json) is PAL's: its sites are PAL's instructions, and NTSC-U's
         # rooms stay at 8 players, so the carry leaves the sites out rather than name a file it lacks.
         mp_cfg.get("asm", {}).pop("wide", None)
-        mp_cfg.get("asm", {}).pop("interface", None)
+        if "asm" in mp_cfg:
+            mp_cfg["asm"]["interface"] = "asm_interface.json"
         mp_out = {"about": "Written by port/tools/hostgen/release_carry_rac3.py from port/game/rac3-pal/mp/hostgen.json "
                            "and release/mp_pairs.json; do not edit by hand."}
         mp_out.update(merge(mp_cfg, hand.get("mp_hostgen", {})))

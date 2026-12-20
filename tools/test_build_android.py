@@ -43,6 +43,14 @@ class BuildAndroidTests(unittest.TestCase):
         (path / "build/cmake/android.toolchain.cmake").write_text("")
         return path
 
+    def test_disc_kits_find_clang_on_windows_and_unix(self):
+        for platform, binary in (("windows-x86_64", "clang.exe"), ("linux-x86_64", "clang")):
+            ndk = self.dir / platform
+            tools = ndk / "toolchains/llvm/prebuilt" / platform
+            (tools / "bin").mkdir(parents=True)
+            (tools / "bin" / binary).touch()
+            self.assertEqual(build_android.ndk_toolchain(ndk), tools)
+
     def test_build_requests_the_unified_baker(self):
         for enabled in (False, True):
             defines = [f"-DOPENRAC_PROBE_BAKER={'ON' if enabled else 'OFF'}"]

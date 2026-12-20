@@ -1186,6 +1186,12 @@ def tail_callee(program: Program, f: Function) -> Function | None:
     sym = program.aliases.get((f.unit, f.tail), f.tail)
     sym = program.level_copy_named(f.unit, sym) or sym
     sym = program.level_short_name(f.unit, sym, f.symbol)
+    # A level unit's bare name of a front-end function is the level's copy (kind_renames), when that
+    # copy has C (frontbin_copies.tsv): its result is the copy's C's (L16_003E6D40.c's closing
+    # func_00382760 is func_L01_00443E10, void, not the boot program's s32 func_00382760).
+    renamed = program.kind_renames.get(sym) if level_unit(f.unit) else None
+    if renamed is not None and getattr(program.functions.get(renamed), "unit", None) is not None:
+        sym = renamed
     g = program.statics.get((f.unit, sym))
     if g is None:
         own = program.grouped(f.unit, sym)

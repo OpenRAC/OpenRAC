@@ -19,6 +19,12 @@
   "versions": {
     "ntsc": {
       "region": "NTSC-U (North America)",
+      "ship": [
+        "windows",
+        "linux",
+        "macos",
+        "android"
+      ],
       "serial": "SCUS_973.53",
       "bytematch": "OpenRAC/rac3-decomp",
       "disc": {

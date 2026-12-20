@@ -121,6 +121,7 @@ class KindsTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def fake_level(self, game, route, exe, data, levels, out, env, settings, extra, cards=None):
+        self.route_args = extra
         self.played.append(route.key)
         out.mkdir(parents=True, exist_ok=True)
         category = "font" if route.key == "title-new" else "interface" if route.key in ("00-long", "title-load-0") \
@@ -141,9 +142,25 @@ class KindsTests(unittest.TestCase):
         self.assertEqual(code, 0)
         return json.loads(self.out.read_text())
 
+    def test_routes_forward_the_installed_games_disc_part(self):
+        library = Path(self.tmp.name) / "disc part.dll"
+        library.touch()
+        self.make("--kinds", "font", "--asm-part", str(library))
+        self.assertEqual(self.route_args[-2:], ["--asm-part", str(library.resolve())])
+        self.make("--kinds", "font")
+        self.assertNotIn("--asm-part", self.route_args)
+
+    def test_card_boot_uses_the_same_disc_part(self):
+        library = ["--asm-part", "disc part.dll"]
+        root = Path(self.tmp.name)
+        with unittest.mock.patch.object(run.runner, "run_level") as play, \
+                unittest.mock.patch.object(run.card_mod, "prepare"), unittest.mock.patch.object(run, "say"):
+            run.make_card("rac1-ntsc", run.base_route("rac1-ntsc"), self.exe, root, root, root, {}, {}, library)
+        self.assertEqual(play.call_args.args[-1], ["--no-mods", *library])
+
     def test_a_stopped_run_plays_no_more_routes(self):
         # Stop (SIGTERM, raised as KeyboardInterrupt in the main thread) once the first route ended:
-        # the routes waiting are not played (one may have started meanwhile), the run file is not
+        # the routes waiting are not played with one worker, the run file is not
         # written, and the routes' folder goes.
         def say(event, **fields):
             if event == "route":
@@ -156,7 +173,7 @@ class KindsTests(unittest.TestCase):
             code = run.main(["run", "--game", "rac1-ntsc", "--out", str(self.out), "--exe", str(self.exe),
                              "--data", self.tmp.name, "--levels", self.tmp.name, "--jobs", "1"])
         self.assertEqual(code, 130)
-        self.assertIn(len(self.played), (1, 2))
+        self.assertEqual(len(self.played), 1)
         self.assertFalse(self.out.exists())
         self.assertEqual(list((self.out.parent / "work").iterdir()), [])
 
