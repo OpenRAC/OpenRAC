@@ -11,8 +11,10 @@ is copied between them, and the game draws as it always does.
    `OPENRAC_LAUNCHER_PID` in the game's environment. The id is letters and
    digits. The protocol is 1.
 2. The game opens its window and plays the intro: the logo fades in, stays,
-   and fades out softly to black (about 1.5 s). The window stays black while
-   the game loads, and the game starts from that black. Any key, button,
+   and fades out softly to black (about 1.5 s). On Windows with OpenGL, 2 s
+   of black come first: there the GPU driver takes the screen over a few
+   frames in, and the monitor can stay dark meanwhile. The window stays black
+   while the game loads, and the game starts from that black. Any key, button,
    click or touch jumps to the fade out.
 3. After its second frame on screen, the game writes this line on stderr:
    `openrac-session: shown <id>`. The launcher hides its window then.

@@ -19,6 +19,7 @@
 #include "game/common/frontend/state.h"
 #include "game/common/intro.h"
 #include "platform/launcher_session.h"
+#include "platform/window.h"
 
 // The logo's bytes (cmake/Games.cmake, openrac_intro_logo).
 // NOLINTBEGIN(readability-identifier-naming): CMake-generated symbols, frozen names (Games.cmake)
@@ -72,6 +73,19 @@ std::vector<std::uint8_t> logo_picture() {
     return picture;
 }
 
+// The seconds of black before the fade in: intro::kOpenGlLead on Windows' desktop OpenGL, where
+// the screen can stay dark while the driver takes it over; none elsewhere.
+double lead() {
+#if defined(_WIN32)
+    // Windows' desktop OpenGL waits for the screen; Vulkan's frames reach it at once.
+    if (g->window->gl_api() == platform::GlApi::Desktop) {
+        return intro::kOpenGlLead;
+    }
+#endif
+
+    return 0.0;
+}
+
 }  // namespace
 
 void play_intro() {
@@ -89,8 +103,14 @@ void play_intro() {
 
     const double fade_out_at = intro::kFadeIn + intro::kHold;
     const double length = fade_out_at + intro::kFadeOut;
-    auto started = std::chrono::steady_clock::now();
-    auto next = started;
+    const auto now = std::chrono::steady_clock::now();
+
+    // The intro's time starts after the lead's black: before it, the picture is black.
+    auto started = now
+                   + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                       std::chrono::duration<double>(lead())
+                   );
+    auto next = now;
     bool closed = false;
     bool skipping = false;
 
@@ -103,7 +123,8 @@ void play_intro() {
         double seconds =
             std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
 
-        // A press goes straight to the fade out, from as bright as the picture is now.
+        // A press goes straight to the fade out, from as bright as the picture is now (during the
+        // lead's black, to the intro's end).
         if (g_skipped && !skipping && seconds < fade_out_at) {
             const double into_fade = intro::fade_out_time(intro::black_at(seconds));
 

@@ -25,6 +25,13 @@ inline constexpr double kFadeIn = 0.4;
 inline constexpr double kHold = 0.6;
 inline constexpr double kFadeOut = 0.5;
 
+// The black held before the fade in on Windows' desktop OpenGL, in seconds. A few frames after a
+// borderless window covering the screen starts showing, the GPU driver takes the screen over from
+// the desktop, and the monitor can stay dark a second or more then. On an NVIDIA card with a
+// 280 Hz monitor, none of the intro showed without this black, part of it after 1 second and all
+// of it after 2.
+inline constexpr double kOpenGlLead = 2.0;
+
 // Returns how far to black the picture is `seconds` into the intro: 1 at the start, 0 in the
 // hold, 1 again at the end and after. The fades ease in and out, so they start and end softly.
 [[nodiscard]] float black_at(double seconds);
