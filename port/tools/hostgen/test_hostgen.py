@@ -4013,6 +4013,28 @@ class Preparation(unittest.TestCase):
         program.level_names = {"ref_L02_003CC7B0_01": (2, 0x002F3158)}
         self.assertEqual(program.code_places("ref_L02_003CC7B0_01"), program.code_places("func_00283CF0"))
 
+    def test_a_name_of_a_split_function_is_the_variant_at_its_own_place(self):
+        # Going Commando USA v2.00 spells level 0's draw callback register func_L00_002E7920_local.
+        # split_places.tsv gives that function's places to two variants: the overlay list's
+        # register (func_0027D640) in most levels, the late list's (func_L08_002F3618) in levels 8,
+        # 9, 19 and 30. The name's own place, level 0's 0x002E7920, is the overlay list's,
+        # whichever row the table lists last: taken as the late list's, every level's callers
+        # registered their callbacks into the late list.
+        for rows in ((("func_0027D640", [(0, 0x002E7920), (1, 0x002DCF08)]), ("func_L08_002F3618", [(8, 0x002F3618)])),
+                     (("func_L08_002F3618", [(8, 0x002F3618)]), ("func_0027D640", [(0, 0x002E7920), (1, 0x002DCF08)]))):
+            program = hostgen.Program()
+            program.splits_keep_names = True
+            program.places["func_L00_002E7920"] = [(0, 0x002E7920), (1, 0x002DCF08), (8, 0x002F3618)]
+            for variant, places in rows:
+                program_module.split_places(program, "func_L00_002E7920", variant, places)
+            self.assertEqual(program.code_places("func_L00_002E7920_local"), [(0, 0x002E7920), (1, 0x002DCF08)])
+        # A variant split off a name whose own place no variant took keeps that name's address.
+        program = hostgen.Program()
+        program.splits_keep_names = True
+        program.places["func_L00_002E6CF0"] = [(1, 0x002DC438)]
+        program_module.split_places(program, "func_L00_002E6CF0", "func_0027CDC8", [(1, 0x002DC438)])
+        self.assertEqual(program.code_places("func_L00_002E6CF0_local"), [(1, 0x002DC438)])
+
     def test_a_family_name_is_where_the_build_put_it(self):
         # Going Commando's F<hash>_FUN_ names state v1.01's address; another release's build puts
         # the function elsewhere (USA v2.00's F081de6c9_FUN_00335FC8 is its func_00336DD0).

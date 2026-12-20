@@ -325,14 +325,24 @@ class Program:
                         owner.setdefault((int(overlay) if overlay is not None else -1, int(m.group("addr"), 16)), sym)
                         break
             # A catalogue name that gave all its places to another function (split_places.tsv): a
-            # level's name for that address is that function.
+            # level's name for that address is that function. Split between several, it is the one
+            # that took the name's own place: Going Commando's draw callback register gave level 0's
+            # place to the overlay list's register and four levels' to the late list's, and USA
+            # v2.00's func_L00_002E7920_local, read as the last row's, put every level's callbacks
+            # in the late list.
+            held = set()
             for variant, parent in self.split_parent.items():
                 if self.splits_keep_names and not self.places.get(parent):
                     for pattern in self.code_names:
                         m = pattern.match(parent)
                         if m:
                             overlay = m.groupdict().get("overlay")
-                            owner[(int(overlay) if overlay is not None else -1, int(m.group("addr"), 16))] = variant
+                            place = (int(overlay) if overlay is not None else -1, int(m.group("addr"), 16))
+                            if place in {tuple(p) for p in self.places.get(variant, ())}:
+                                owner[place] = variant
+                                held.add(place)
+                            elif place not in held:
+                                owner[place] = variant
                             break
             self._owner_cache = owner
         return owner
