@@ -425,7 +425,8 @@ vertical blank callback (`func_0013D208`).
   images, and a tick's frame with images is never left out (`frame.cpp`, `retain_tick_uploads`;
   in a level the HUD keeps them). Without `OPENRAC_FOCUSED_PACING` a hidden window is never
   focused, and the window's background throttle holds it to a frame a tick (48 a second at
-  `unlimited`).
+  `unlimited` here, when the throttle counted each tick from the end of its last sleep; on
+  Windows at the port's 60, 52.7 ticks a second then and 59.8 with the throttle's own clock).
 - **Frames between ticks in a level**: the camera, the mobys and their poses move from one tick to
   the next as in the menus' description above. The effect quads and particles that carry an id
   (PartProc's pool slot, `host/render.c`) move with them (`interpolates_effect_quads`, as Going

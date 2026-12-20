@@ -304,8 +304,9 @@ void measure_frame_work(
     pacing.cost = 0.8 * pacing.cost + 0.2 * cost;
 }
 
-// Holds a frame drawn in the background to the game's tick: sleeps until a tick after the last
-// background frame. Returns when the swap counts as finished: `after`, or the end of the sleep.
+// Holds a frame drawn in the background to the game's tick: sleeps until the frame's time on a
+// clock that moves one tick a frame. Returns when the swap counts as finished: `after`, or the end
+// of the sleep.
 std::chrono::steady_clock::time_point hold_in_background(
     std::chrono::steady_clock::time_point after
 ) {
@@ -315,24 +316,36 @@ std::chrono::steady_clock::time_point hold_in_background(
     // compositor stops pacing the swap: it returns at once, the frames run unbounded and take the
     // whole machine's GPU and CPU with them. There the frames are held to the game's tick by a real
     // sleep (never a spin), so the game keeps its speed and the rest of the system its frames.
-    static steady_clock::time_point last_background;
+    // The frames keep to a clock of their own that moves a tick a frame, not to a tick after the
+    // last frame's sleep ended: a sleep ends up to a millisecond late, and counted from its end
+    // that lateness added up to a game about 8% slow in the background (55 ticks a second for 60),
+    // which left a movie's sound, handed to the device a tick at a time, short: a crackle.
+    static steady_clock::time_point background_due;
     // OPENRAC_FOCUSED_PACING: not for a hidden run measuring the frame rate a player gets.
     static const bool focused_pacing = env::flag(env::Var::FocusedPacing);
 
     // Unfocused, the frames are held to one a tick, unless a test asked for focused pacing.
     if (!focused_pacing && !g->window->focused() && pacing.period.count() > 0.0) {
-        const auto due = last_background + duration_cast<steady_clock::duration>(pacing.period);
+        const auto now = steady_clock::now();
+        // A lateness up to what the sound plays on is caught up, as the tick clock catches it up
+        // (program/vsync.cpp, set_next_tick).
+        const nanoseconds catch_up(openrac_sound_stall_ns());
 
-        // A frame earlier than a tick after the last waits for it.
-        if (due > steady_clock::now()) {
-            std::this_thread::sleep_until(due);
+        // The first background frame, or one further behind than that, starts the clock from now.
+        if (now > background_due + catch_up) {
+            background_due = now;
+        }
+
+        // A frame earlier than its time waits for it.
+        if (background_due > now) {
+            std::this_thread::sleep_until(background_due);
             after = steady_clock::now();
         }
 
-        last_background = steady_clock::now();
+        background_due += duration_cast<steady_clock::duration>(pacing.period);
     } else {
-        // Focused again, the next background frame starts its count afresh.
-        last_background = {};
+        // Focused again, the next background frame starts the clock afresh.
+        background_due = {};
     }
 
     return after;
