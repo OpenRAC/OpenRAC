@@ -17,6 +17,81 @@ namespace {
 // Maximum per-tick displacement accepted as retained particle history, in world units.
 constexpr float kMaximumEffectStep = 4.0f;
 
+// How far a corner may move apart from the quad's centre in a tick, as a share of the quad's
+// diagonal, for the last tick's corners to be the same quad's (a turn of up to 60 degrees).
+// A callback numbers its quads in draw order, so when the game skips one, the next quad takes its
+// id. Blarg's tube panes then take the corners of a pane at an angle to them, which move apart by
+// about the whole diagonal (measured).
+constexpr float kMaximumCornerSpread = 0.5f;
+
+// The squared distance within which two corners are one point: a thousandth of a unit.
+constexpr float kSameCorner = 1e-6f;
+
+// Returns the squared length of the XYZ difference of `a` and `b`.
+float distance_squared(const renderer::Vec3& a, const renderer::Vec3& b) {
+    float sum = 0.0f;
+
+    // Only XYZ counts; the homogeneous coordinate is not a place.
+    for (std::size_t axis = 0; axis < a.size(); ++axis) {
+        sum += (a[axis] - b[axis]) * (a[axis] - b[axis]);
+    }
+
+    return sum;
+}
+
+// Returns the XYZ of `corner`.
+renderer::Vec3 place_of(const float (&corner)[4]) {
+    return {corner[0], corner[1], corner[2]};
+}
+
+// Returns the XYZ of `corner`.
+renderer::Vec3 place_of(const std::array<float, 4>& corner) {
+    return {corner[0], corner[1], corner[2]};
+}
+
+// Whether `previous` holds the corners of `quad` itself, moved by `step` (its centre's move). It
+// is another quad when a corner moves apart from the centre by more than kMaximumCornerSpread of
+// the diagonal, or when a last corner lies on another of this tick's corners: a neighbour that
+// shares an edge with the quad (the panes of a ring of glass, each turned a little from the last).
+bool same_shaped_quad(
+    const renderer::EffectQuad& quad,
+    const std::array<std::array<float, 4>, 4>& previous,
+    const renderer::Vec3& step
+) {
+    const float diagonal = distance_squared(place_of(quad.corner[0]), place_of(quad.corner[3]));
+    const float limit = kMaximumCornerSpread * kMaximumCornerSpread * diagonal;
+
+    // Each corner's own move, less the centre's, is how far it moved apart from the rest.
+    for (std::size_t corner = 0; corner < previous.size(); ++corner) {
+        const renderer::Vec3 now = place_of(quad.corner[corner]);
+        const renderer::Vec3 last = place_of(previous[corner]);
+        const renderer::Vec3 moved{now[0] - last[0], now[1] - last[1], now[2] - last[2]};
+
+        // A corner that left the others is a corner of another quad.
+        if (distance_squared(moved, step) > limit) {
+            return false;
+        }
+
+        // A last corner on another corner of this tick belongs to a neighbour sharing that point.
+        for (std::size_t other = 0; other < previous.size(); ++other) {
+            const renderer::Vec3 point = place_of(quad.corner[other]);
+
+            // A corner on itself, or on a point it shares with this one (a quad folded into a
+            // line), says nothing about a neighbour.
+            if (other == corner || distance_squared(point, now) < kSameCorner) {
+                continue;
+            }
+
+            // The last corner sits on a corner of this tick that it is not.
+            if (distance_squared(last, point) < kSameCorner) {
+                return false;
+            }
+        }
+    }
+
+    return true;
+}
+
 }  // namespace
 
 std::optional<EffectParent> captured_effect_parent(
@@ -108,6 +183,11 @@ void blend_effect_quad(
             }
         }
 
+        return;
+    }
+
+    // An id that moved to another quad of the same callback names a quad of another shape.
+    if (!same_shaped_quad(quad, previous, step)) {
         return;
     }
 

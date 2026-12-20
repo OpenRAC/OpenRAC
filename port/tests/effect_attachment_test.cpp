@@ -5,6 +5,7 @@
 // captures without renderer instances. Expected positions come from a two-unit interpolated step.
 #include <array>
 #include <cmath>
+#include <cstddef>
 
 #include "game/common/frontend/effect_attachment.h"
 #include "game/common/frontend/geometry.h"
@@ -185,17 +186,46 @@ void test_quad_history_blends_shaped_effects() {
     };
     openrac::renderer::EffectQuad quad{};
 
-    quad.corner[0][0] = 2;
-    quad.corner[0][1] = 1;
-    quad.corner[0][3] = 2;
-    quad.corner[3][0] = 3;
-    quad.corner[3][1] = 2;
-    quad.corner[3][3] = 2;
+    // The same quad, two units along X and one along Y, its homogeneous coordinate doubled.
+    for (std::size_t c = 0; c < previous.size(); ++c) {
+        quad.corner[c][0] = previous[c][0] + 2;
+        quad.corner[c][1] = previous[c][1] + 1;
+        quad.corner[c][3] = 2;
+    }
+
     openrac::frontend::blend_effect_quad(quad, previous, 0.25f);
     CHECK(quad.corner[0][0] == 2 * 0.25f);
     CHECK(quad.corner[0][1] == 0.25f);
     CHECK(quad.corner[0][3] == 1 + 0.25f);
     CHECK(quad.corner[3][0] == 1 + 2 * 0.25f);
+}
+
+// A shaped quad whose id last named its neighbour (an edge shared, corners in another order) is
+// drawn where the tick has it, not twisted between the two.
+void test_quad_history_rejects_another_quads_corners() {
+    const std::array<std::array<float, 4>, 4> previous{
+        {{0, 0, 0, 1}, {0, 1, 0, 1}, {1, 0, 0, 1}, {1, 1, 0, 1}}
+    };
+    const std::array<std::array<float, 4>, 4> neighbour{
+        {{1, 0, 0, 1}, {1, 0, 1, 1}, {1, 1, 0, 1}, {1, 1, 1, 1}}
+    };
+    openrac::renderer::EffectQuad quad{};
+
+    // The quad takes the neighbour's corners, a pane turned about their shared edge.
+    for (std::size_t c = 0; c < neighbour.size(); ++c) {
+        // Each coordinate, the homogeneous one too.
+        for (std::size_t axis = 0; axis < neighbour[c].size(); ++axis) {
+            quad.corner[c][axis] = neighbour[c][axis];
+        }
+    }
+
+    openrac::frontend::blend_effect_quad(quad, previous, 0.5f);
+
+    // Every corner stays where the tick put it.
+    for (std::size_t c = 0; c < neighbour.size(); ++c) {
+        CHECK(quad.corner[c][0] == neighbour[c][0]);
+        CHECK(quad.corner[c][2] == neighbour[c][2]);
+    }
 }
 
 // Pins the existing four-unit slot-reuse cutoff instead of blending unrelated particles.
@@ -208,6 +238,34 @@ void test_quad_history_rejects_reused_slots() {
     openrac::frontend::blend_effect_quad(quad, previous, 0.0f);
     CHECK(quad.corner[0][0] == 4);
     CHECK(quad.corner[3][0] == 4);
+}
+
+// A shaped quad whose id last named the next pane of a ring (a shared edge, a small turn) is
+// drawn where the tick has it.
+void test_quad_history_rejects_a_neighbour_on_a_ring() {
+    const std::array<std::array<float, 4>, 4> previous{
+        {{0, 0, 1, 1}, {0, 0.1f, 2, 1}, {6, 0, 1, 1}, {6, 0.1f, 2, 1}}
+    };
+    const std::array<std::array<float, 4>, 4> current{
+        {{0, 0, 0, 1}, {0, 0, 1, 1}, {6, 0, 0, 1}, {6, 0, 1, 1}}
+    };
+    openrac::renderer::EffectQuad quad{};
+
+    // The quad this tick, the pane below the one its id named last tick.
+    for (std::size_t c = 0; c < current.size(); ++c) {
+        // Each coordinate, the homogeneous one too.
+        for (std::size_t axis = 0; axis < current[c].size(); ++axis) {
+            quad.corner[c][axis] = current[c][axis];
+        }
+    }
+
+    openrac::frontend::blend_effect_quad(quad, previous, 0.5f);
+
+    // Every corner stays where the tick put it.
+    for (std::size_t c = 0; c < current.size(); ++c) {
+        CHECK(quad.corner[c][1] == current[c][1]);
+        CHECK(quad.corner[c][2] == current[c][2]);
+    }
 }
 
 }  // namespace
@@ -223,6 +281,8 @@ int main() {
     test_attached_mesh_quads_follow_rotation();
     test_quad_history_preserves_rigid_sprite_shape();
     test_quad_history_blends_shaped_effects();
+    test_quad_history_rejects_another_quads_corners();
+    test_quad_history_rejects_a_neighbour_on_a_ring();
     test_quad_history_rejects_reused_slots();
 
     return openrac::test::result();

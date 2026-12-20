@@ -47,7 +47,8 @@ void follow_effect_parent(renderer::EffectQuad& quad, const EffectParent& parent
 void follow_strip_parent(float point[3], const EffectParent& parent, bool position_only);
 
 // Blends retained world-space quad history, preserving rigid sprites' current shape.
-// Displacements of four world units or more are treated as reused slots and left unchanged.
+// Displacements of four world units or more are treated as reused slots and left unchanged, and so
+// is a shaped quad whose last corners do not move with its centre (another quad's corners).
 void blend_effect_quad(
     renderer::EffectQuad& quad, const std::array<std::array<float, 4>, 4>& previous, float alpha
 );
