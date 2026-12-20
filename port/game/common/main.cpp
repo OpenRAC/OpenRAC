@@ -972,6 +972,42 @@ void check_disc_files(const fs::path& iso, const fs::path& exe) {
             g_options.data.string()
         );
     }
+
+    // The disc's files of another version of the game with the same executable's name (Going
+    // Commando's v1.01 and v2.00 both boot SCUS_972.68) start, but every read lands in the other
+    // disc's data: textures and models go missing, and a level's WAD stops the game later. The
+    // extractor records the version it unpacked (buildinfo.json: "version": "rac2/ntsc2").
+    std::ifstream info(iso / "buildinfo.json");
+    const std::string text{std::istreambuf_iterator<char>(info), std::istreambuf_iterator<char>()};
+    const std::string_view needle = "\"version\": \"";
+    const std::size_t at = text.find(needle);
+
+    // An older set-up without the record is not checked.
+    if (at == std::string::npos) {
+        return;
+    }
+
+    const std::size_t start = at + needle.size();
+    const std::string version = text.substr(start, text.find('"', start) - start);
+    const std::string_view id = openrac_game.id;
+    const std::size_t game_length = std::strlen(openrac_game.game);
+    // "rac2-ntsc" is the extractor's "rac2/ntsc".
+    const std::string wanted =
+        std::format("{}/{}", openrac_game.game, id.substr(std::min(id.size(), game_length + 1)));
+
+    // The disc's files of another version stop the program before the game reads them.
+    if (version != wanted) {
+        log::fatalf(
+            "{} holds the disc's files of {}, not of {} ({}): set the game up from its own disc "
+            "again (python3 tools/extractor.py <image> --game {} --extract --proj-path {})",
+            iso.string(),
+            version,
+            wanted,
+            openrac_game.title,
+            openrac_game.game,
+            g_options.data.string()
+        );
+    }
 }
 
 // --interface-run: notes what the game uses this run and writes its file, for the disc at `iso`,
