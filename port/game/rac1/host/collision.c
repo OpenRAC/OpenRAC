@@ -111,21 +111,40 @@ static inline float fbits(uint32_t u) {
     return f;
 }
 
+/* Set while the ship's landing shadow probes for the ground (ship_shadow.c): the adds and
+ * multiplies are then plain floats cut toward zero, as PCSX2 computes them. */
+int rac1_coll_pcsx2_rounding;
+
 /* The units' add, subtract and multiply: openrac/ps2float.h's (the model of assets/ps2_float.h):
  * the adder cuts the smaller operand to one bit below the larger one's last place (25 or more
  * places below, it is dropped whole) and every result is cut to 24 bits; an exponent of 0 is zero,
  * one of 255 an ordinary number, an overflow saturates. */
 static inline float fadd(float a, float b) {
+    /* The ship shadow's probe rounds as PCSX2 does (rac1_coll_pcsx2_rounding). */
+    if (rac1_coll_pcsx2_rounding) {
+        return a + b;
+    }
+
     return openrac_ps2_add(a, b);
 }
 
 /* The units' subtract (fadd's rules). */
 static inline float fsub(float a, float b) {
+    /* The ship shadow's probe rounds as PCSX2 does (rac1_coll_pcsx2_rounding). */
+    if (rac1_coll_pcsx2_rounding) {
+        return a - b;
+    }
+
     return openrac_ps2_sub(a, b);
 }
 
 /* The units' multiply (fadd's rules). */
 static inline float fmul(float a, float b) {
+    /* The ship shadow's probe rounds as PCSX2 does (rac1_coll_pcsx2_rounding). */
+    if (rac1_coll_pcsx2_rounding) {
+        return a * b;
+    }
+
     return openrac_ps2_mul(a, b);
 }
 
