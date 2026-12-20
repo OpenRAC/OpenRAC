@@ -138,6 +138,15 @@ func_0011F5E0	kernel	DIntr	host	same instructions as rac1-pal's
 func_0011F628	kernel	EIntr	host	same instructions as rac1-pal's
 func_0011FC48	libgcc	__main	host	the host runs no global constructors for the game: it has none
 func_001234F0	libgcc	__extendsfdf2	host	same instructions as rac1-pal's
+func_00122A40	libgcc	__adddf3	host	libgcc's soft-float double (dp-bit), done in host doubles: the game's own copy compiled from C gave 0 for products and differences (19 x 0.75 was 0), so the Ship Help strip's icons were drawn with alpha 0
+func_00122A98	libgcc	__subdf3	host	libgcc's soft-float double (dp-bit), done in host doubles: the game's own copy compiled from C gave 0 for products and differences (19 x 0.75 was 0), so the Ship Help strip's icons were drawn with alpha 0
+func_00122B00	libgcc	__muldf3	host	libgcc's soft-float double (dp-bit), done in host doubles: the game's own copy compiled from C gave 0 for products and differences (19 x 0.75 was 0), so the Ship Help strip's icons were drawn with alpha 0
+func_00122DA8	libgcc	__divdf3	host	libgcc's soft-float double (dp-bit), done in host doubles: the game's own copy compiled from C gave 0 for products and differences (19 x 0.75 was 0), so the Ship Help strip's icons were drawn with alpha 0
+func_00123028	libgcc	__cmpdf2	host	libgcc's soft-float double (dp-bit), done in host doubles: the game's own copy compiled from C gave 0 for products and differences (19 x 0.75 was 0), so the Ship Help strip's icons were drawn with alpha 0
+func_00123078	libgcc	__floatsidf	host	libgcc's soft-float double (dp-bit), done in host doubles: the game's own copy compiled from C gave 0 for products and differences (19 x 0.75 was 0), so the Ship Help strip's icons were drawn with alpha 0
+func_00123130	libgcc	__fixdfsi	host	libgcc's soft-float double (dp-bit), done in host doubles: the game's own copy compiled from C gave 0 for products and differences (19 x 0.75 was 0), so the Ship Help strip's icons were drawn with alpha 0
+func_001231C8	libgcc	__fixunsdfsi	host	libgcc's soft-float double (dp-bit), done in host doubles: the game's own copy compiled from C gave 0 for products and differences (19 x 0.75 was 0), so the Ship Help strip's icons were drawn with alpha 0
+func_00123298	libgcc	__truncdfsf2	host	libgcc's soft-float double (dp-bit), done in host doubles: the game's own copy compiled from C gave 0 for products and differences (19 x 0.75 was 0), so the Ship Help strip's icons were drawn with alpha 0
 func_00124B88	cdvd	sceCdSync	host	same instructions as rac1-pal's
 func_00125588	cdvd	sceCdGetError	host	same instructions as rac1-pal's and rac4's
 func_00125620	cdvd	sceCdBreak	host	same instructions as rac1-pal's and rac4's
