@@ -28,6 +28,24 @@ class ReadLogTest(unittest.TestCase):
 
 
 class VerdictTest(unittest.TestCase):
+    def test_a_dropped_fade_fails_even_when_the_menu_draws(self):
+        placed = "frame recorder: command 0 Fill anchor 003f3090 at tag 5"
+        dropped = "frame recorder: command 1 Fill anchor 005b3090 dropped: no tag reached"
+        route = menus.Route("boot", [menus.Step("main", wait=1)], boot_wait=0)
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+
+            def play(*args, stdout, **kwargs):
+                (root / "boot/menu.log").write_text("1\tpage=main\t40,80|NEW GAME\n")
+                print(message, file=stdout)
+                return mock.Mock(returncode=0)
+
+            for message, expected in [(placed, True), (placed + "\n" + dropped, False)]:
+                with mock.patch.object(menus.subprocess, "run", side_effect=play):
+                    result = menus.run_route(route, root / "game", root, root, 1)
+                self.assertEqual(result["steps"][0]["problems"], [])
+                self.assertEqual(menus.report([result], root), expected)
+
     def test_a_step_is_ok_without_problems_and_says_when_a_failure_is_known(self):
         self.assertEqual(menus.result({"problems": [], "known": ""}), "ok")
         self.assertEqual(menus.result({"problems": ["no change after up"], "known": ""}),

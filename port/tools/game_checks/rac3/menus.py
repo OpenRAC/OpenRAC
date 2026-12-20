@@ -16,6 +16,7 @@ page must:
 
 The picture of the window at the end of each step is kept as OUT/ROUTE/NN-step.png. OUT/report.md
 has a table of every step's result, OUT/report.json the same for a program.
+The route also fails if the frame recorder drops a fill between the sampled pages.
 
     python3 port/tools/game_checks/rac3/menus.py --exe "<the built app's program>" --data <data folder>
         [--version pal|ntsc] [--out build/rac3-menus] [--only ROUTE,...] [--jobs N]
@@ -335,6 +336,11 @@ def run_route(route: Route, exe: Path, data: Path, out: Path, timeout: float,
             exit_code = proc.returncode
         except subprocess.TimeoutExpired:
             exit_code = "timeout"
+    # A fade can lose a fill before the first page or between two checks. Keep the first
+    # diagnostic for the route even if all the sampled pages drew correctly.
+    with (rdir / "run.log").open(errors="replace") as log:
+        dropped_fill = next((line.strip() for line in log if "frame recorder: command " in line
+                             and " Fill anchor " in line and " dropped:" in line), None)
     frames = read_log(rdir / "menu.log")
     last = max(frames) if frames else -1
     results = []
@@ -381,7 +387,7 @@ def run_route(route: Route, exe: Path, data: Path, out: Path, timeout: float,
         })
     shutil.rmtree(rdir / "shots", ignore_errors=True)
     (rdir / "pages.txt").write_text("\n".join(transitions(rdir / "menu.log")) + "\n")
-    return {"route": route.name, "exit": exit_code, "last_frame": last,
+    return {"route": route.name, "exit": exit_code, "last_frame": last, "dropped_fill": dropped_fill,
             "seconds": round(time.monotonic() - started, 1), "steps": results}
 
 
@@ -395,10 +401,13 @@ def result(s: dict) -> str:
 
 
 def report(results: list[dict], out: Path) -> bool:
-    """report.md and report.json; True when every step passes, or fails only as known."""
+    """Write both reports. Require no dropped fills and no unexpected step failures."""
     ok = True
     lines = ["| route | step | press | result | state | strings |", "|---|---|---|---|---|---|"]
     for r in results:
+        if r.get("dropped_fill"):
+            ok = False
+            lines.append(f"| {r['route']} | recorder | | FAIL: {r['dropped_fill']} | | |")
         for s in r["steps"]:
             good = not s["problems"]
             ok &= good or bool(s["known"])
@@ -413,8 +422,7 @@ def report(results: list[dict], out: Path) -> bool:
 
 
 def main() -> int:
-    """Run the routes, write and print report.md, and return 1 when a step has a problem not
-    known."""
+    """Run the routes and return 1 for dropped fills or unexpected step failures."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--exe", type=Path, required=True)
     ap.add_argument("--version", choices=sorted(TICKS), default="pal",

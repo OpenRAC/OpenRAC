@@ -1549,6 +1549,9 @@ void func_L01_004CA8C8(void) {
 static void fade_black(gaddr cursor, int alpha) {
     /* A fade step the window draws sends nothing of the game's. */
     if (darken(cursor, FADE_PACKET, 0, 0, 0, alpha)) {
+        /* A vertical blank with no new list keeps the previous picture without closing the
+         * recording. End this step here so the next buffer gets its own fade fill. */
+        openrac_frame_end();
         return;
     }
 
