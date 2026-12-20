@@ -13,6 +13,7 @@
 #include <set>
 #include <stdexcept>
 
+#include "common/profiler.h"
 #include "enhanced/lighting/bake_math.h"
 #include "enhanced/lighting/bake_scene.h"
 #include "enhanced/lighting/bake_transport.h"
@@ -20,6 +21,7 @@
 #include "enhanced/lighting/probe_texture_encode.h"
 #include "enhanced/tools/baker/batch.h"
 #include "enhanced/tools/baker/pipeline/bake_json.h"
+#include "enhanced/tools/baker/planning/batch_grids.h"
 #include "enhanced/tools/baker/planning/structure_hints.h"
 #include "enhanced/tools/baker/planning/surface_apron.h"
 #include "enhanced/tools/baker/sources/activation.h"
@@ -98,6 +100,7 @@ std::vector<BrickProbe> place_free_probes(
     const std::optional<Float3>& gravity_centre
 ) {
     using namespace bake_detail;
+    const profiling::Zone timing("Place floor probes");
     if (floors.empty() || !std::isfinite(multiplier) || multiplier <= 0 || multiplier > 4) {
         throw std::runtime_error(
             "free brick bake needs playable floors and a radius multiplier in (0, 4]"
@@ -137,11 +140,40 @@ std::vector<BrickProbe> place_free_probes(
             }
         }
     }
+    // Index every probe's influence bounds, so a witness checks only nearby captures. Keep the
+    // original witness order when adding missing coverage, and include each newly placed probe.
+    using Cell = std::array<int, 3>;
+    constexpr double cell_size = 16;
+    const auto coordinate = [](double value) {
+        return int(std::floor(value / cell_size));
+    };
+    std::map<Cell, std::vector<std::size_t>> support;
+    const auto add_support = [&](std::size_t i) {
+        const auto& probe = probes[i];
+        Cell lower{}, upper{};
+        for (unsigned axis = 0; axis < 3; ++axis) {
+            lower[axis] = coordinate(double(probe.position[axis]) - probe.radius);
+            upper[axis] = coordinate(double(probe.position[axis]) + probe.radius);
+        }
+        for (int z = lower[2]; z <= upper[2]; ++z) {
+            for (int y = lower[1]; y <= upper[1]; ++y) {
+                for (int x = lower[0]; x <= upper[0]; ++x) {
+                    support[{x, y, z}].push_back(i);
+                }
+            }
+        }
+    };
+    for (std::size_t i = 0; i < probes.size(); ++i) {
+        add_support(i);
+    }
     for (const auto& witness : witnesses) {
-        if (std::ranges::none_of(probes, [&](const auto& probe) {
-                return contributes(probe, witness.position);
+        const auto& p = witness.position;
+        const auto found = support.find({coordinate(p[0]), coordinate(p[1]), coordinate(p[2])});
+        if (found == support.end() || std::ranges::none_of(found->second, [&](std::size_t i) {
+                return contributes(probes[i], p);
             })) {
             probes.push_back(witness);
+            add_support(probes.size() - 1);
         }
     }
     geometry.check_error();
@@ -168,7 +200,8 @@ bool has_surface_support(
     std::span<const BrickProbe> probes,
     const PlayableSurfaceSample& surface
 ) {
-    return std::ranges::any_of(bricks.candidates(surface.position), [&](auto id) {
+    std::array<std::uint32_t, kMaxExpandedBrickCandidates> storage;
+    return std::ranges::any_of(bricks.candidate_ids(surface.position, storage), [&](auto id) {
         return reaches_surface(scene, probes[id], surface);
     });
 }
@@ -214,8 +247,10 @@ void place_surface_probes(
     std::span<const PlayableSurfaceSample> surfaces,
     float multiplier,
     std::vector<BrickProbe>& probes,
-    FreeSurfaceReport& report
+    FreeSurfaceReport& report,
+    const BakeExecution& execution
 ) {
+    const profiling::Zone timing("Place surface probes");
     using Cell = std::array<int, 3>;
     constexpr float cell_size = 8;
     const float local_radius = std::clamp(3 * multiplier, .5f, 4.f);
@@ -230,14 +265,22 @@ void place_surface_probes(
     ProbeBrickStats stats;
     const auto initial =
         probes.empty() ? ProbeBricks{} : build_probe_bricks(probes, 0, stats, true);
+    std::vector<std::uint8_t> supported(surfaces.size());
+    if (initial_count) {
+        parallel_bake_indices(surfaces.size(), execution, [&](std::size_t i) {
+            supported[i] = has_surface_support(scene, initial, probes, surfaces[i]);
+            scene.check_error();
+        });
+    }
     std::map<Cell, std::vector<std::size_t>> added;
     const auto directions = bake_detail::placement_directions();
 
-    for (const auto& surface : surfaces) {
+    for (std::size_t i = 0; i < surfaces.size(); ++i) {
+        const auto& surface = surfaces[i];
         auto& coverage = report.for_surface(surface);
         ++coverage.samples;
         report.farthest_surface = std::max(report.farthest_surface, surface.view_distance);
-        if (initial_count && has_surface_support(scene, initial, probes, surface)) {
+        if (supported[i]) {
             continue;
         }
         ++coverage.missing_before;
@@ -387,6 +430,28 @@ std::vector<BrickFloor> brick_floors(const fs::path& root) {
     return floors;
 }
 
+std::vector<BrickFloor> brick_floors(std::span<const EnvironmentFloorSample> floors) {
+    std::vector<BrickFloor> result;
+    result.reserve(floors.size());
+    for (const auto& floor : floors) {
+        if (!floor.island) {
+            continue;
+        }
+        if (!std::ranges::all_of(floor.position, [](float x) {
+                return std::isfinite(x) && std::abs(x) < 100'000.f;
+            })) {
+            throw std::runtime_error("invalid playable floor coordinates");
+        }
+        result.push_back(
+            {floor.position,
+             int(*floor.island),
+             floor.island_clearance,
+             floor.swimming_surface && !floor.underwater}
+        );
+    }
+    return result;
+}
+
 // Bake the floor and surface positions, then measure the surviving relocated captures.
 std::vector<BrickProbe> bake_free_captures(
     std::span<const BrickFloor> floors,
@@ -402,23 +467,17 @@ std::vector<BrickProbe> bake_free_captures(
     const fs::path& overrides,
     std::span<const BrickProbe> authored_positions,
     std::span<const PlayableSurfaceSample> authored_surfaces,
-    const ProbeBatchOptions* batch
+    const PreparedProbeBatch* batch
 ) {
+    const profiling::Zone timing("Place and bake free probes");
     bool render_picks = has_structure_render_picks(level_path);
     const auto camera_positions = read_cutscene_cameras(level_path);
     if (automatic && floors.empty() && !render_picks && camera_positions.empty()
         && authored_positions.empty() && authored_surfaces.empty()) {
         return {};
     }
-    scene::LevelData level;
-    std::string error;
-    if (render_picks || !overrides.empty()) {
-        level = load_bake_scene_level(level_path, overrides);
-    } else if (!scene::load_level(level_path, level, error)) {
-        throw std::runtime_error(error);
-    }
     auto profile = load_level_bake_profile(level_path, overrides);
-    auto settings = batch ? batch->settings : profile.activation.bake;
+    auto settings = batch ? batch->options.settings : profile.activation.bake;
     if (batch) {
         settings.texture_format = volumes.front().colour_format;
         if (probe_bake_settings_hash(volumes.front().grid, settings)
@@ -431,26 +490,48 @@ std::vector<BrickProbe> bake_free_captures(
         apply_base_bake_settings(root, volumes.front(), settings);
     }
     std::vector<RenderPrimitiveRange> primitives;
-    auto exported = export_probe_scene(
-        level,
-        batch ? batch->light_set : profile.activation.light_set,
-        profile.activation.environment,
-        true,
-        render_picks ? &primitives : nullptr
-    );
+    const bool reuse_export = batch && !render_picks;
+    std::optional<BakeSceneExport> owned_export;
+    if (!reuse_export) {
+        scene::LevelData level;
+        std::string error;
+        if (render_picks || !overrides.empty()) {
+            level = load_bake_scene_level(level_path, overrides);
+        } else if (!scene::load_level(level_path, level, error)) {
+            throw std::runtime_error(error);
+        }
+        owned_export = export_probe_scene(
+            level,
+            batch ? batch->options.light_set : profile.activation.light_set,
+            profile.activation.environment,
+            true,
+            render_picks ? &primitives : nullptr
+        );
+        const auto interiors = apply_interior_sources(level, owned_export->scene);
+        if (!interiors) {
+            throw std::runtime_error(interiors.error().message);
+        }
+    }
+    const auto& exported = reuse_export ? batch->exported : *owned_export;
     if (exported.scene_hash != volumes.front().grid.scene_hash) {
         throw std::runtime_error("free brick bake requires a matching level export");
     }
     report.gravity_centre = exported.gravity_centre;
-    const auto interiors = apply_interior_sources(level, exported.scene);
-    if (!interiors) {
-        throw std::runtime_error(interiors.error().message);
+    std::optional<bake_detail::Scene> owned_geometry;
+    const auto* geometry_view = reuse_export && batch->baker ? &batch->baker->geometry() : nullptr;
+    if (!geometry_view) {
+        owned_geometry.emplace(
+            exported.scene,
+            std::nullopt,
+            bake_detail::SceneOptions{
+                .threads = execution.threads,
+                .pool = execution.pool,
+                .prepare_emission_averages = false
+            }
+        );
+        geometry_view = &*owned_geometry;
     }
-    const bake_detail::Scene geometry(
-        exported.scene,
-        {},
-        {.threads = execution.threads, .pool = execution.pool, .prepare_emission_averages = false}
-    );
+    const auto& geometry = *geometry_view;
     auto probes =
         floors.empty()
             ? std::vector<BrickProbe>{}
@@ -498,16 +579,30 @@ std::vector<BrickProbe> bake_free_captures(
         surfaces.insert(surfaces.end(), structure_surfaces.begin(), structure_surfaces.end());
     }
     surfaces.insert(surfaces.end(), authored_surfaces.begin(), authored_surfaces.end());
-    const auto playable = sample_playable_surfaces(
-        exported.scene, water, surface_floors, execution.threads, exported.gravity_centre
-    );
-    surfaces.insert(surfaces.end(), playable.begin(), playable.end());
+    if (reuse_export && batch->plan.spatial && !exported.gravity_centre
+        && !batch->plan.floors.empty()) {
+        // The planar reflection planner already traced these floors. The registered GI floors
+        // retain only witnesses with an assigned island; basin is part of the receiver key.
+        for (const auto& sample : batch->plan.spatial->surface_receivers) {
+            if (sample.basin != ~0u) {
+                surfaces.push_back(sample);
+            }
+        }
+    } else {
+        const auto playable = sample_playable_surfaces(
+            geometry, water, surface_floors, execution, exported.gravity_centre
+        );
+        surfaces.insert(surfaces.end(), playable.begin(), playable.end());
+    }
     const auto cameras = select_cutscene_viewpoints(geometry, camera_positions);
     report.cutscene_views = cameras.size();
-    const auto visible =
-        sample_visible_surfaces(geometry, water, surface_floors, cameras, exported.gravity_centre);
+    const auto visible = sample_visible_surfaces(
+        geometry, water, surface_floors, execution, cameras, exported.gravity_centre
+    );
     surfaces.insert(surfaces.end(), visible.begin(), visible.end());
-    place_surface_probes(geometry, settings, surfaces, radius_multiplier, probes, report);
+    place_surface_probes(
+        geometry, settings, surfaces, radius_multiplier, probes, report, execution
+    );
     if (probes.empty()) {
         if (automatic && !render_picks) {
             return {};
@@ -527,15 +622,20 @@ std::vector<BrickProbe> bake_free_captures(
         positions.push_back(probe.position);
     }
     positions.resize(grid.probe_count(), positions.back());
-    auto captured = ProbeBaker(exported.scene, settings, execution.threads, execution.pool)
-                        .bake(grid, {}, execution.threads, positions);
+    const std::function<void(std::size_t, std::size_t)> no_progress;
+    const auto& progress = batch ? batch->free_progress : no_progress;
+    auto captured = reuse_export && batch->baker
+                        ? batch->baker->bake(grid, progress, execution.threads, positions)
+                        : ProbeBaker(exported.scene, settings, execution.threads, execution.pool)
+                              .bake(grid, progress, execution.threads, positions);
     std::size_t offset = 0;
     for (const auto& volume : volumes) {
         offset += volume.atlas_capacity();
     }
     pack_spatially(captured, probes, offset);
-    auto encoded =
-        encode_baked_probes(captured, settings.texture_format, {0}, volumes.front().depth_format);
+    auto encoded = encode_baked_probes(
+        captured, settings.texture_format, execution, volumes.front().depth_format
+    );
     auto decoded = decode_gpu_probes(std::move(encoded));
     for (std::size_t i = 0; i < probes.size(); ++i) {
         const auto& capture = decoded.probes[probes[i].tile - offset];
@@ -575,10 +675,19 @@ std::vector<BrickProbe> bake_free_captures(
             lighting, probe.tile - offset, probe, receiver.position, receiver.normal, biased
         );
     };
+    selection.parallel = [&](std::size_t count, const std::function<void(std::size_t)>& task) {
+        parallel_bake_indices(count, execution, [&](std::size_t index) {
+            task(index);
+            geometry.check_error();
+        });
+    };
     lookup = build_probe_bricks(probes, 0, stats, true, selection);
-    for (const auto& surface : surfaces) {
-        auto& coverage = report.for_surface(surface);
-        coverage.missing_after += !has_surface_support(geometry, lookup, probes, surface);
+    {
+        const profiling::Zone audit_timing("Audit free probe surface support");
+        for (const auto& surface : surfaces) {
+            auto& coverage = report.for_surface(surface);
+            coverage.missing_after += !has_surface_support(geometry, lookup, probes, surface);
+        }
     }
     geometry.check_error();
     if (render_picks && report.authored.samples == report.authored.missing_after) {

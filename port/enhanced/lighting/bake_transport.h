@@ -22,7 +22,7 @@ struct Random {
     }
 };
 
-// Paired crossing parity and the nearest exit candidate.
+// Paired crossing parity and the nearest exit candidate for an inside placement.
 struct Placement {
     bool inside = false;  // Paired crossings vote for a closed interior.
     float nearest = std::numeric_limits<float>::infinity();  // Nearest accepted crossing.
@@ -69,7 +69,8 @@ EmissionSample sample_emitter(
     float bias,
     Random& random,
     const BakeSettings& settings = {},
-    const ProbeLightDistribution* distribution = nullptr
+    const ProbeLightDistribution* distribution = nullptr,
+    const Float3* receiver_normal = nullptr
 );
 // Returns the power heuristic for equal sample counts, without squaring large densities.
 float emission_mis_weight(double sampled_pdf, double competing_pdf);

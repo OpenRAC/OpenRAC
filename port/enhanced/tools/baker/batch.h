@@ -6,12 +6,14 @@
 #pragma once
 #include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <ostream>
 #include <string>
 
 #include "enhanced/tools/baker/sources/level_scene.h"
 
 namespace openrac::lighting {
+struct BatchGridPlan;
 
 // One request from the planner; transport options remain fixed for the whole level.
 struct ProbeBatchOptions {
@@ -33,6 +35,15 @@ struct ProbeBatchOptions {
     // and started again): it is read back and checked against this plan, and baked again only
     // when it does not match.
     bool resume = false;
+};
+
+// Prepared level transport borrowed by the automatic brick stage.
+struct PreparedProbeBatch {
+    const ProbeBatchOptions& options;
+    const BakeSceneExport& exported;
+    const ProbeBaker* baker;
+    const BatchGridPlan& plan;
+    std::function<void(std::size_t, std::size_t)> free_progress;
 };
 
 // Completed output counts for registration, after transport and read-back verification.

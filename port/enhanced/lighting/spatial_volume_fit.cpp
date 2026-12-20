@@ -1032,27 +1032,42 @@ SpatialVolumePlan fit_spatial_volumes(
 std::vector<float> spatial_reflection_coverage_tops(
     const BakeScene& geometry, const SpatialWatershed& field, float outdoor_height, float ray_bias
 ) {
+    const Scene scene(geometry);
+    return spatial_reflection_coverage_tops(scene, field, outdoor_height, ray_bias, {1});
+}
+
+std::vector<float> spatial_reflection_coverage_tops(
+    const Scene& scene,
+    const SpatialWatershed& field,
+    float outdoor_height,
+    float ray_bias,
+    const BakeExecution& execution
+) {
     // The height and the bias must be finite and positive.
     if (!std::isfinite(outdoor_height) || outdoor_height <= 0 || !std::isfinite(ray_bias)
         || ray_bias <= 0) {
         throw std::runtime_error("invalid reflection coverage query");
     }
 
-    const Scene scene(geometry);
     float maximum_z = -INFINITY;
 
     // Find the highest vertex.
-    for (const auto& triangle : geometry.triangles) {
+    for (const auto& triangle : scene.input.triangles) {
         // Each corner.
         for (const auto& p : triangle.vertices) {
             maximum_z = std::max(maximum_z, p[2]);
         }
     }
 
-    std::vector<float> tops;
+    std::vector<float> tops(field.spans.size());
 
     // Find each span's top.
-    for (const auto& span : field.spans) {
+    parallel_bake_indices(field.spans.size(), execution, [&](std::size_t i) {
+        const auto& span = field.spans[i];
+        if (span.underwater) {
+            tops[i] = span.top;
+            return;
+        }
         const float floor = span.height(span.floor);
         const float start_height = floor + std::max(.05f, ray_bias * 2);
         const auto start = span.point(start_height);
@@ -1066,8 +1081,9 @@ std::vector<float> spatial_reflection_coverage_tops(
                                    ? start_height + roof.ray.tfar
                                    : floor + outdoor_height;
 
-        tops.push_back(span.underwater ? span.top : open_top);
-    }
+        tops[i] = open_top;
+        scene.check_error();
+    });
 
     return tops;
 }

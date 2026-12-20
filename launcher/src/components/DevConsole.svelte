@@ -5,6 +5,7 @@
   import { app, cancel, clearFinished, clock, jobs, run } from "$lib/app.svelte";
   import { copyText } from "$lib/clipboard";
   import { jobDuration, jobTranscript, TRANSCRIPT_REFUSED } from "$lib/jobText";
+  import { jobOutputLines, readProgress } from "$lib/progress";
   import type { Job, JobState } from "$lib/queue";
 
   import Icon from "./Icon.svelte";
@@ -126,12 +127,17 @@
   <section class="panel out">
     {#if selected}
       {@const action = again(selected)}
+      {@const bake = selected.actionId === "probe-bake"}
+      {@const bakeProgress = bake ? readProgress(selected.actionId, selected.lines).percent : null}
       <div class="row top">
         <div class="grow">
           <h2 class="clip">{selected.title}</h2>
           <p class="mono dim clip" title={selected.command}>{selected.command || "not started"}</p>
         </div>
         <span class="dim time">{jobDuration(selected, clock.now)}</span>
+        {#if bakeProgress !== null && selected.state === "running"}
+          <span class="time bake-percent">{Math.round(bakeProgress)}%</span>
+        {/if}
         {#if selected.code !== null}<span class="dim">exit {selected.code}</span>{/if}
         <button class="small" onclick={() => void copy(selected)}>Copy</button>
         {#if action}
@@ -151,9 +157,15 @@
           const el = e.currentTarget;
 
           follow = el.scrollTop + el.clientHeight >= el.scrollHeight - 8;
-        }}>{#each selected.lines as l, i (i)}<span class:err={l.stream === "stderr"}
-            >{l.line}
-</span>{/each}</pre>
+        }}>{#if bake}{#each jobOutputLines(selected.lines, selected.actionId, selected.scope.kind === "version" ? (selected.scope.key.split("/")[0] ?? "") : "") as line, i (i)}<span
+              class:success={line.startsWith("✓ ")}
+              class:err={line.startsWith("× ") ||
+                line.startsWith("Error:") ||
+                line.includes("· Error:")}
+              >{line}
+</span>{/each}{:else}{#each selected.lines as l, i (i)}<span class:err={l.stream === "stderr"}
+              >{l.line}
+</span>{/each}{/if}</pre>
     {:else}
       <p class="muted">Choose a job to see what it printed.</p>
     {/if}
@@ -269,6 +281,14 @@
      set apart, not alarming; a failure shows in the job's state. */
   .err {
     color: var(--gold);
+  }
+
+  .success {
+    color: var(--ok);
+  }
+
+  .bake-percent {
+    color: var(--amber);
   }
 
   @media (max-width: 1000px) {

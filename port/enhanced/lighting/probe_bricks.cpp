@@ -289,6 +289,17 @@ void ProbeBricks::rebind_source(std::uint64_t fingerprint) {
 std::vector<Word> ProbeBricks::candidates(
     Float3 receiver, bool* needs_blend, bool* incomplete
 ) const {
+    std::array<Word, kMaxExpandedBrickCandidates> storage;
+    const auto ids = candidate_ids(receiver, storage, needs_blend, incomplete);
+    return {ids.begin(), ids.end()};
+}
+
+std::span<const Word> ProbeBricks::candidate_ids(
+    Float3 receiver,
+    std::span<Word, kMaxExpandedBrickCandidates> storage,
+    bool* needs_blend,
+    bool* incomplete
+) const {
     if (words.size() < kHeader || !variable_layout(words[1])) {
         throw std::runtime_error("probe candidates require variable-sized bricks");
     }
@@ -334,7 +345,11 @@ std::vector<Word> ProbeBricks::candidates(
     if (incomplete) {
         *incomplete = (length & kIncompleteList) != 0;
     }
-    std::vector<Word> result(length & ~kListFlags);
+    const auto count = length & ~kListFlags;
+    if (count > storage.size()) {
+        throw std::runtime_error("probe candidate list exceeds storage");
+    }
+    const auto result = storage.first(count);
     for (Word i = 0; i < result.size(); ++i) {
         result[i] = packed_at(words, words[14], words[entry] + i, words[7] & 2);
     }

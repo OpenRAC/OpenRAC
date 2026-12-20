@@ -162,10 +162,10 @@ struct BakeDirections {
 
 // Disjoint per-probe writes sharing immutable scene, settings and direction tables.
 struct ProbeWork {
-    const Scene& scene;                // Prepared scene outlives all workers.
-    const BakeSettings& settings;      // Immutable bake controls.
-    const BakeDirections& directions;  // Immutable cached tables.
-    ProbeVolume& out;                  // Workers write only their claimed probe's storage.
+    const Scene& scene;                 // Prepared scene outlives all workers.
+    const BakeSettings& settings;       // Immutable bake controls.
+    const BakeDirections& directions;   // Immutable cached tables.
+    ProbeVolume& out;                   // Workers write only their claimed probe's storage.
     std::span<const Float3> positions;  // Explicit positions for brick captures.
 
     Float3 position(std::size_t probe) const {
@@ -266,6 +266,7 @@ struct ProbeWork {
         Random& random,
         const ProbeLightDistribution* distribution
     ) const {
+        const profiling::Zone timing("Trace probe emitter samples");
         // Scale each light.
         for (auto& light : emission) {
             light =
@@ -348,6 +349,7 @@ struct ProbeWork {
         std::span<const EmissionSample> emission,
         bool check_lighting
     ) const {
+        const profiling::Zone timing("Check adaptive probe convergence");
         const auto half = rays.size() / 2;
         const auto emitter_half = emission.size() / 2;
         const auto range = out.grid.max_distance;
@@ -355,25 +357,25 @@ struct ProbeWork {
         const auto texel_count = std::size_t{resolution} * resolution;
         constexpr auto kLanes = bake_detail::kIntegrationLanes;
         ConvergenceState state;
+        const auto error_limit = static_cast<float>(texel_count);
 
         // Each block of texels.
         for (std::size_t block = 0; block < directions.texels.size(); ++block) {
             const auto& texels = directions.texels[block];
 
-            const auto a = bake_detail::integrate_probe_block(
-                texels,
-                rays.first(half),
-                emission.first(emitter_half),
-                settings.distance_exponent,
-                range
-            );
-            const auto b = bake_detail::integrate_probe_block(
-                texels,
-                rays.last(half),
-                emission.last(emitter_half),
-                settings.distance_exponent,
-                range
-            );
+            const auto integrate_half = [&](std::span<const RaySample> samples,
+                                            std::span<const EmissionSample> lights) {
+                if (check_lighting && state.result.lighting) {
+                    return bake_detail::integrate_probe_block(
+                        texels, samples, lights, settings.distance_exponent, range
+                    );
+                }
+                return bake_detail::integrate_probe_visibility_block(
+                    texels, samples, settings.distance_exponent, range
+                );
+            };
+            const auto a = integrate_half(rays.first(half), emission.first(emitter_half));
+            const auto b = integrate_half(rays.last(half), emission.last(emitter_half));
 
             const auto lanes = std::min(kLanes, texel_count - block * kLanes);
 
@@ -381,13 +383,14 @@ struct ProbeWork {
             if (!compare_halves(a, b, lanes, check_lighting, state)) {
                 return {false, false};
             }
+            // Squared errors only increase, so a failed map cannot recover in later blocks.
+            state.result.lighting &= state.light_error <= 3 * error_limit;
+            state.result.visibility &=
+                state.depth_error <= error_limit && state.spread_error <= error_limit;
+            if (!state.result.visibility && (!state.result.lighting || !check_lighting)) {
+                return {false, false};
+            }
         }
-
-        // Test the whole map while bounding individual directions above.
-        const auto texels = static_cast<float>(texel_count);
-
-        state.result.lighting &= state.light_error <= 3 * texels;
-        state.result.visibility &= state.depth_error <= texels && state.spread_error <= texels;
 
         return state.result;
     }
@@ -405,6 +408,7 @@ struct ProbeWork {
 
     // Traces rays up to `target`; once lighting has settled, only the first hit contributes.
     void add_adaptive_rays(AdaptiveState& state, unsigned target, std::span<RaySample> rays) const {
+        const profiling::Zone timing("Trace adaptive ray batch");
         // Add rays up to the target.
         for (; state.count < target; ++state.count) {
             const auto direction = adaptive_direction(state.count, state.shift);
@@ -424,6 +428,7 @@ struct ProbeWork {
     [[nodiscard]] std::pair<unsigned, unsigned> bake_adaptive(
         std::size_t probe, std::span<RaySample> rays, std::span<EmissionSample> emission
     ) const {
+        const profiling::Zone trace("Trace adaptive probe lighting");
         const auto origin = position(probe);
         const ProbeLightDistribution nearby(scene, origin);
         const auto seed = settings.seed ^ (static_cast<std::uint32_t>(probe) * 747796405u);
@@ -924,11 +929,11 @@ private:
         }
     }
 
-    ProbeVolume& m_out;              // The probes moved.
-    const BakeSettings& m_settings;  // Relocation limits.
+    ProbeVolume& m_out;                               // The probes moved.
+    const BakeSettings& m_settings;                   // Relocation limits.
     const bake_detail::PlacementDirections& m_pairs;  // Placement pairs.
-    bake_detail::GpuTransport& m_gpu;  // Ray-query device.
-    float m_limit;                     // Longest move from the aligned position.
+    bake_detail::GpuTransport& m_gpu;                 // Ray-query device.
+    float m_limit;                                    // Longest move from the aligned position.
 };
 
 // Runs GpuRelocation over every probe of `work`.
@@ -1218,6 +1223,10 @@ ProbeBaker::ProbeBaker(
 }
 
 ProbeBaker::~ProbeBaker() = default;
+
+const Scene& ProbeBaker::geometry() const {
+    return m_impl->scene;
+}
 
 // ---- Probe workers ----
 

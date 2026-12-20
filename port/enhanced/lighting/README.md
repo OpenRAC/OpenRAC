@@ -146,7 +146,8 @@ openrac-enhanced-baker --bake-all --levels-dir <levels> \
   --output-dir <data>/probes/<version> --jobs 0 --update
 ```
 
-`--jobs 0` admits up to one level per four available bake threads. One native process shares its
+`--jobs 0` admits up to one level per four available bake threads on desktop, or one per three
+on Android (rounded up). One native process shares its
 tracing workers across admitted levels; estimated scene reservations are capped by half physical
 RAM, or `--memory-mib`. This controls admission rather than enforcing a hard resident-memory cap.
 `--update` compares exports, level format, baker and options against `openrac-bake.json`, replacing

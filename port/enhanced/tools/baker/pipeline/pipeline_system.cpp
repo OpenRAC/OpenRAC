@@ -56,15 +56,25 @@ std::uint64_t physical_memory() {
 void background(Options& options) {
     const unsigned cpus = std::max(1u, std::thread::hardware_concurrency());
 
-    // Reserve an eighth of the cores, at least two, for the desktop.
     if (!options.threads) {
+#if defined(__ANDROID__)
+        // The handheld bake is a background-priority job and can use all tracing workers.
+        options.threads = std::min(256u, cpus);
+#else
+        // Reserve an eighth of the cores, at least two, for the desktop.
         options.threads =
             std::min(256u, std::max(1u, cpus - std::min(cpus - 1, std::max(2u, cpus / 8))));
+#endif
     }
 
-    // Automatic concurrency matches one level per four tracing workers.
     if (!options.jobs) {
+#if defined(__ANDROID__)
+        // Overlap serial geometry and packaging stages with the shared tracing pool.
+        options.jobs = std::max(1u, (options.threads + 2) / 3);
+#else
+        // Automatic concurrency matches one level per four tracing workers.
         options.jobs = std::max(1u, options.threads / 4);
+#endif
     }
 
     const auto ram = physical_memory();

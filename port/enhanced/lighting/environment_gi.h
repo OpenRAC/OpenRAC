@@ -30,6 +30,20 @@ public:
         }
     }
 
+    // Classify support for placement reports without sampling local lighting.
+    [[nodiscard]] std::optional<float> support(
+        Float3 p, Float3 n, Float3 view, const EnvironmentBakeSettings& options
+    ) const {
+        const auto view_offset = mul(view, options.view_bias);
+        if (m_bricks) {
+            return free_probe_support(
+                *m_bricks, *m_sparse, *m_captures, p, n, options.normal_bias, view_offset
+            );
+        }
+        return sample_probes(*m_sparse, p, n, options.normal_bias, view_offset) ? std::optional{0.f}
+                                                                                : std::nullopt;
+    }
+
     std::optional<ProbeSample> sample_result(
         Float3 p,
         Float3 n,

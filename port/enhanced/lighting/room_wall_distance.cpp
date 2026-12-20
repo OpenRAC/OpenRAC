@@ -38,6 +38,12 @@ unsigned section(
         dot(triangle.vertices[2], up) - height,
     };
 
+    // Point-query candidates can be entirely above or below this cross-section.
+    if (std::ranges::all_of(distances, [](float d) { return d >= 1e-5f; })
+        || std::ranges::all_of(distances, [](float d) { return d <= -1e-5f; })) {
+        return 0;
+    }
+
     // A triangle lying in the plane has no section.
     if (std::ranges::all_of(distances, [](float distance) { return std::abs(distance) < 1e-5f; })) {
         return 0;
@@ -126,13 +132,13 @@ bool closest_section(RTCPointQueryFunctionArguments* args) {
                 continue;
             }
 
-            const auto u = points[a].uv[0] + t * (points[b].uv[0] - points[a].uv[0]);
-            const auto v = points[a].uv[1] + t * (points[b].uv[1] - points[a].uv[1]);
-
             // Cut-out texels are skipped.
-            if (args->geomID == 1
-                && material_opacity(scene.input, triangle, u, v) < triangle.alpha_cutoff) {
-                continue;
+            if (args->geomID == 1) {
+                const auto u = points[a].uv[0] + t * (points[b].uv[0] - points[a].uv[0]);
+                const auto v = points[a].uv[1] + t * (points[b].uv[1] - points[a].uv[1]);
+                if (material_opacity(scene.input, triangle, u, v) < triangle.alpha_cutoff) {
+                    continue;
+                }
             }
 
             query.result = {distance, p, true};

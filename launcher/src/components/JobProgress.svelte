@@ -60,7 +60,7 @@
   const queued = $derived(job.state === "queued");
   /** The game itself has nothing to count: a bar would only wait for the end of the session. */
   const bar = $derived(!isGame(job));
-  const text = $derived(tailLines(job.lines).join("\n"));
+  const text = $derived(tailLines(job.lines, 8, job.actionId, game).join("\n"));
   const percent = $derived(progress.percent === null ? null : Math.round(progress.percent));
 
   // The newest line is in view while the box is open.

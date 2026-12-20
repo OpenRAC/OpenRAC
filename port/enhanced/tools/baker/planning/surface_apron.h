@@ -18,10 +18,10 @@ BakeScene water_receivers(const std::filesystem::path& level);
 Float3 receiver_up(Float3 position, const std::optional<Float3>& gravity_centre);
 
 std::vector<PlayableSurfaceSample> sample_playable_surfaces(
-    const BakeScene& scene,
+    const bake_detail::Scene& scene,
     const BakeScene& water,
     std::span<const EnvironmentFloorSample> floors,
-    unsigned threads,
+    const BakeExecution& execution,
     const std::optional<Float3>& gravity_centre = {}
 );
 
@@ -39,6 +39,7 @@ std::vector<PlayableSurfaceSample> sample_visible_surfaces(
     const bake_detail::Scene& scene,
     const BakeScene& water,
     std::span<const EnvironmentFloorSample> floors,
+    const BakeExecution& execution,
     std::span<const Float3> cutscene_cameras = {},
     const std::optional<Float3>& gravity_centre = {}
 );

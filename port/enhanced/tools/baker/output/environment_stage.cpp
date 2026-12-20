@@ -731,8 +731,11 @@ void placement_report(
         write_space_lists(out, report);
         write_miss_lists(out, report);
         write_receiver_lists(out, report);
-        out << "],\"surface_coverage\":";
-        surface_report(out, report.surface_coverage);
+        out << ']';
+        if (!report.surface_coverage.skipped) {
+            out << ",\"surface_coverage\":";
+            surface_report(out, report.surface_coverage);
+        }
         out << "}\n";
     });
 }
@@ -887,6 +890,10 @@ void log_placement(
         << placement.unsupported_floors << " samples without playable render-floor support\n";
     const auto& surface = placement.surface_coverage;
 
+    if (surface.skipped) {
+        log << "Reflection surface audit deferred; refresh coverage separately\n";
+        return;
+    }
     log << "Reflection surfaces: " << surface.covered_area << "/" << surface.relevant_area
         << " area strongly covered, " << surface.weak_area << " weak, " << surface.uncovered_area
         << " uncovered; " << surface.added_regions << " added regions (read-only audit)\n";

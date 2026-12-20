@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   backgroundStatus,
   isGame,
+  jobOutputLines,
   parseProgress,
   phaseLabel,
   PROGRESS_LINE,
@@ -76,6 +77,20 @@ describe("readProgress", () => {
     expect(readProgress("probe-bake", out("Lighting 0.0%")).left).toBeNull();
   });
 
+  it("keeps aggregate bake progress ahead of per-level diagnostic percentages", () => {
+    const p = readProgress(
+      "probe-bake",
+      out(
+        "Lighting 42.5%",
+        "level_01 | Coverage 100%",
+        "[1/3] level_03: baked (18.2 s)",
+        "level_05 | Baking free GI | 12000 probes",
+      ),
+    );
+
+    expect(p.percent).toBe(42.5);
+  });
+
   it("reads ninja's [n/m] counter", () => {
     const p = readProgress(
       "port-build",
@@ -122,6 +137,31 @@ describe("tailLines", () => {
 
     expect(tailLines(lines)).toEqual(["l12", "l13", "l14", "l15", "l16", "l17", "l18", "l19"]);
     expect(tailLines(out("a"))).toEqual(["a"]);
+  });
+
+  it("shows named bake milestones and failures without progress or protocol noise", () => {
+    const lines = out(
+      "Enhanced lighting | 3 levels",
+      'Probe build context: {"baker_version":"1.2.0"}',
+      "level_01 | Baking free GI | 7230 probes",
+      "Lighting 42.5%",
+      "[info] adaptive probe rays: 64=5",
+      "[1/3] level_03: baked (18.2 s)",
+      'openrac-bake-error: {"level":"level_05","detail":"Could not read texture"}',
+      "openrac-output: /cache",
+    );
+
+    expect(jobOutputLines(lines, "probe-bake", "rac1")).toEqual([
+      "Enhanced lighting · 3 levels",
+      "Novalis · Baking free GI · 7230 probes",
+      "✓ Kerwan · baked (18.2 s) [1/3]",
+      "Rilgar · Error: Could not read texture",
+    ]);
+    expect(tailLines(lines, 2, "probe-bake", "rac1")).toEqual([
+      "✓ Kerwan · baked (18.2 s) [1/3]",
+      "Rilgar · Error: Could not read texture",
+    ]);
+    expect(jobOutputLines(lines, "port-build")).toEqual(lines.map(({ line }) => line));
   });
 });
 

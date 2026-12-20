@@ -209,11 +209,13 @@ void test_free_capture_sampling() {
     const auto local =
         sample_free_probe_bricks(lookup, sparse, captures, {4, 4, 4}, {0, 0, 1}, 0, {}, weight);
     CHECK(local && local->irradiance[1] > .99f && local->irradiance[0] == 0 && weight == 1);
+    CHECK(free_probe_support(lookup, sparse, captures, {4, 4, 4}, {0, 0, 1}, 0, {}) == weight);
     const auto fallback =
         sample_free_probe_bricks(lookup, sparse, captures, {10, 4, 4}, {0, 0, 1}, 0, {}, weight);
     CHECK(
         fallback && fallback->irradiance[0] > .99f && fallback->irradiance[1] == 0 && weight == 0
     );
+    CHECK(free_probe_support(lookup, sparse, captures, {10, 4, 4}, {0, 0, 1}, 0, {}) == weight);
     // Interpolated coverage extends beyond the sphere, but cannot suppress sparse light there.
     CHECK(lookup.spatial_coverage({7.5f, 4, 4}) > 0);
     const auto fringe =
@@ -224,6 +226,7 @@ void test_free_capture_sampling() {
     CHECK(
         blend && weight > 0 && weight < 1 && blend->irradiance[0] > 0 && blend->irradiance[1] > 0
     );
+    CHECK(free_probe_support(lookup, sparse, captures, {6.5f, 4, 4}, {0, 0, 1}, 0, {}) == weight);
     BrickSelection selection{};
     selection.occluded = [](const BrickProbe&, Float3, Float3) {
         return true;
@@ -232,6 +235,8 @@ void test_free_capture_sampling() {
     const auto black =
         sample_free_probe_bricks(blocked, sparse, captures, {4, 4, 4}, {0, 0, 1}, 0, {}, weight);
     CHECK(black && black->irradiance == Float3{} && weight == 1);
+    CHECK(free_probe_support(blocked, sparse, captures, {4, 4, 4}, {0, 0, 1}, 0, {}) == weight);
+    CHECK(!free_probe_support(lookup, sparse, captures, {100, 100, 100}, {0, 0, 1}, 0, {}));
 }
 
 void test_capped_brick_boundary_blend() {

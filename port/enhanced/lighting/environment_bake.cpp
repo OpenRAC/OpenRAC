@@ -82,18 +82,14 @@ void add_sunlight(const Capture& context, Float3 n, Float3 receiver, Float3& irr
 }
 
 // Visible geometry receives runtime GI and shadowed sun; emission retains its visible intensity.
-Float3 capture(const Capture& context, Float3 origin, Float3 direction) {
+Float3 capture(const Capture& context, Float3 origin, Float3 direction, Float3 sky_colour) {
     const auto& [scene, settings, gi, options] = context;
     const auto hit =
         scene.trace(origin, direction, settings.ray_bias, std::numeric_limits<float>::infinity());
 
     // A miss sees the sky.
     if (hit.hit.geomID == RTC_INVALID_GEOMETRY_ID) {
-        auto sky = settings;
-
-        sky.sky_intensity = 1;
-        sky.sky_weight = 1;
-        return sample_bake_environment(scene.input, direction, sky);
+        return sky_colour;
     }
 
     auto n = unit({hit.hit.Ng_x, hit.hit.Ng_y, hit.hit.Ng_z});
@@ -119,11 +115,13 @@ Float3 capture(const Capture& context, Float3 origin, Float3 direction) {
     add_sunlight(context, n, receiver, irradiance);
 
     // Reuse emission texture/vertex modulation with the visible, rather than bake-boosted, colour.
-    auto visible = triangle;
-
-    visible.emission = triangle.visible_emission;
-    visible.mesh_emission = false;
-    auto result = bake_emission(scene.input, visible, hit.hit.u, hit.hit.v);
+    Float3 result{};
+    if (triangle.visible_emission != Float3{}) {
+        auto visible = triangle;
+        visible.emission = triangle.visible_emission;
+        visible.mesh_emission = false;
+        result = bake_emission(scene.input, visible, hit.hit.u, hit.hit.v);
+    }
 
     // Each channel.
     for (unsigned c = 0; c < 3; ++c) {
@@ -133,24 +131,40 @@ Float3 capture(const Capture& context, Float3 origin, Float3 direction) {
     return result;
 }
 
-// Capture six source faces before integrating any roughness levels.
-std::vector<Float3> capture_faces(const Capture& context, Float3 origin, unsigned size) {
-    const profiling::Zone zone("Capture environment faces");
-    std::vector<Float3> faces(std::size_t(6) * size * size);
+struct CaptureRay {
+    Float3 direction;
+    Float3 sky;
+};
 
-    // Each face.
+std::vector<CaptureRay> capture_rays(const Capture& context, unsigned size) {
+    auto sky = context.settings;
+    sky.sky_intensity = 1;
+    sky.sky_weight = 1;
+    std::vector<CaptureRay> rays;
+    rays.reserve(std::size_t(6) * size * size);
     for (unsigned face = 0; face < 6; ++face) {
-        // Each row.
         for (unsigned y = 0; y < size; ++y) {
-            // Each texel.
             for (unsigned x = 0; x < size; ++x) {
                 const auto direction = environment_direction(
                     face, {(float(x) + .5f) / float(size), (float(y) + .5f) / float(size)}
                 );
-                faces[(std::size_t(face) * size + y) * size + x] =
-                    capture(context, origin, direction);
+                rays.push_back(
+                    {direction, sample_bake_environment(context.scene.input, direction, sky)}
+                );
             }
         }
+    }
+    return rays;
+}
+
+// Capture six source faces with directions shared by all probes of this resolution.
+std::vector<Float3> capture_faces(
+    const Capture& context, Float3 origin, std::span<const CaptureRay> rays
+) {
+    const profiling::Zone zone("Capture environment faces");
+    std::vector<Float3> faces(rays.size());
+    for (std::size_t i = 0; i < rays.size(); ++i) {
+        faces[i] = capture(context, origin, rays[i].direction, rays[i].sky);
     }
 
     return faces;
@@ -180,6 +194,8 @@ void capture_parallel(
     if (std::fegetenv(&environment) != 0) {
         throw std::runtime_error("cannot read reflection floating-point environment");
     }
+    const auto filter_plan = prepare_environment_filter(asset, context.options.filter_samples);
+    const auto rays = capture_rays(context, asset.resolution);
 
     // Tasks borrow capture state until run() drains them, including failed captures.
     const auto result = pool.run(count, [&] {
@@ -193,9 +209,10 @@ void capture_parallel(
             // Each worker takes the next capture.
             for (unsigned id = next.fetch_add(1); id < asset.probes.size();
                  id = next.fetch_add(1)) {
-                const auto faces =
-                    capture_faces(context, asset.probes[id].position, asset.resolution);
-                filter_environment(asset, id, faces, context.options.filter_samples);
+                const auto faces = capture_faces(context, asset.probes[id].position, rays);
+                filter_environment(
+                    asset, id, faces, context.options.filter_samples, filter_plan.get()
+                );
             }
         } catch (...) {
             next.store(static_cast<unsigned>(asset.probes.size()));
@@ -377,7 +394,10 @@ void place_authored_probes(
 // Places captures over the playable floors with the spatial watershed and measures how well they
 // cover the surfaces.
 void place_spatial_probes(
-    const EnvironmentInputs& in, EnvironmentAsset& asset, EnvironmentPlacementReport& report
+    const EnvironmentInputs& in,
+    EnvironmentAsset& asset,
+    EnvironmentPlacementReport& report,
+    const Scene& render
 ) {
     const auto& [source, settings, gi, floors, options, execution, gameplay_collision, spatial_input, bricks, captures] =
         in;
@@ -409,11 +429,18 @@ void place_spatial_probes(
         report,
         asset.influences,
         bricks,
-        captures
+        captures,
+        &render,
+        execution
     );
+#if defined(__ANDROID__)
+    // The surface audit does not affect reflection placement or captured lighting.
+    report.surface_coverage.skipped = true;
+#else
     report.surface_coverage = measure_environment_surface_coverage(
         source, collision, floors, settings, asset.influences, asset.probes, execution
     );
+#endif
 }
 }  // namespace
 
@@ -475,7 +502,8 @@ EnvironmentAsset bake_environment(
              bricks,
              captures},
             asset,
-            report
+            report,
+            scene
         );
     }
 

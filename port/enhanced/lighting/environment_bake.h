@@ -138,6 +138,7 @@ struct EnvironmentPlacementReport {
         double initial_distinct_overlaps = 0;
         unsigned added_regions = 0;   // Regions the refinement added.
         bool budget_limited = false;  // True when the region budget stopped the refinement.
+        bool skipped = false;         // Read-only surface audit was deferred.
     } surface_coverage;
 
     // One floor cell of the watershed, for the viewer.

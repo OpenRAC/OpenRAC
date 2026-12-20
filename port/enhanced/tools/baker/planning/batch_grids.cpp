@@ -19,6 +19,7 @@
 
 #include "common/log.h"
 #include "common/profiler.h"
+#include "enhanced/lighting/bake_scene.h"
 #include "enhanced/tools/baker/batch.h"
 #include "enhanced/tools/baker/output/debug_preview.h"
 #include "enhanced/tools/baker/output/environment_stage.h"
@@ -52,6 +53,7 @@ void append_guidance(
         }
     }
 }
+
 // One source-of-truth floor partition, plus ownership of the final GI allocations.
 void write_islands(
     const fs::path& directory,
@@ -279,6 +281,7 @@ void place_spatial(
         placement.reflection_box_distance = environment.box_distance;
     }
     const auto save_spatial_debug = [&](const bake_detail::SpatialPlacement& fitted) {
+        const profiling::Zone timing("Write spatial placement report");
         // A failed debug write is only a warning.
         try {
             write_spatial_placement(options.output_directory, fitted);
@@ -472,14 +475,15 @@ BatchGridPlan plan_batch_grids(
     const auto growth_floors = in.exported.gravity_centre
                                    ? std::span<const EnvironmentFloorSample>{}
                                    : std::span<const EnvironmentFloorSample>(result.floors);
-    auto receivers = sample_playable_surfaces(
-        in.exported.scene,
-        growth_floors.empty() ? BakeScene{} : water_receivers(in.options.level_directory),
-        growth_floors,
-        in.options.threads
-    );
-    if (result.spatial) {
-        result.spatial->surface_receivers = std::move(receivers);
+    if (result.spatial && !growth_floors.empty()) {
+        const bake_detail::Scene geometry(
+            in.exported.scene,
+            {},
+            {.threads = in.execution.threads, .prepare_emission_averages = false}
+        );
+        result.spatial->surface_receivers = sample_playable_surfaces(
+            geometry, water_receivers(in.options.level_directory), growth_floors, in.execution
+        );
     }
 
     // Write the islands, or remove a stale file.

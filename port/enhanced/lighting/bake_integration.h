@@ -63,4 +63,12 @@ struct IntegratedSample {
         0  // Zero uses every ray; otherwise the rest are visibility only.
 );
 
+// Integrate only distance moments when convergence no longer needs irradiance.
+[[nodiscard]] std::array<IntegratedSample, kIntegrationLanes> integrate_probe_visibility_block(
+    const DirectionBlock& directions,
+    std::span<const RaySample> rays,
+    float distance_exponent,
+    float max_distance
+);
+
 }  // namespace openrac::lighting::bake_detail

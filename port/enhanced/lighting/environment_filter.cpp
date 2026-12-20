@@ -13,6 +13,24 @@
 #include "common/profiler.h"
 
 namespace openrac::lighting {
+struct EnvironmentFilterPlan {
+    struct Tap {
+        std::array<std::uint32_t, 4> indices;
+        std::array<float, 4> weights;
+        float normal_weight;
+    };
+
+    struct Level {
+        std::vector<Tap> taps;
+        std::vector<std::uint32_t> offsets;
+        std::vector<float> weights;
+    };
+
+    unsigned resolution = 0;
+    unsigned samples = 0;
+    std::vector<Level> levels;
+};
+
 namespace {
 constexpr float kPi = std::numbers::pi_v<float>;
 
@@ -83,7 +101,7 @@ Float3 half_vector(Float3 n, float roughness, Float2 sample) {
 }
 
 // Cross a cube edge before reading the neighbouring source face.
-Float3 source_texel(std::span<const Float3> faces, unsigned size, unsigned face, int x, int y) {
+std::uint32_t source_texel_index(unsigned size, unsigned face, int x, int y) {
     // Texels past the edge come from the next face.
     if (x < 0 || y < 0 || x >= int(size) || y >= int(size)) {
         const auto mapped = environment_face(environment_direction(
@@ -94,11 +112,11 @@ Float3 source_texel(std::span<const Float3> faces, unsigned size, unsigned face,
         y = std::clamp(int(mapped.second[1] * float(size)), 0, int(size) - 1);
     }
 
-    return faces[(std::size_t(face) * size + std::size_t(y)) * size + std::size_t(x)];
+    return (face * size + unsigned(y)) * size + unsigned(x);
 }
 
 // Bilinear cube sampling is seam-aware before convolution and at mip gutters.
-Float3 source_sample(std::span<const Float3> faces, unsigned size, Float3 direction) {
+EnvironmentFilterPlan::Tap source_tap(unsigned size, Float3 direction, float normal_weight) {
     const auto [face, uv] = environment_face(direction);
     const float x = uv[0] * float(size) - .5f;
     const float y = uv[1] * float(size) - .5f;
@@ -106,22 +124,29 @@ Float3 source_sample(std::span<const Float3> faces, unsigned size, Float3 direct
     const int iy = int(std::floor(y));
     const float fx = x - float(ix);
     const float fy = y - float(iy);
-    Float3 result{};
+    EnvironmentFilterPlan::Tap tap{};
+    tap.normal_weight = normal_weight;
 
     // Blend the four nearest texels.
     for (int row = 0; row < 2; ++row) {
         // Each column.
         for (int column = 0; column < 2; ++column) {
-            const auto value = source_texel(faces, size, face, ix + column, iy + row);
-            const float weight = (column ? fx : 1 - fx) * (row ? fy : 1 - fy);
-
-            // Each channel.
-            for (unsigned c = 0; c < 3; ++c) {
-                result[c] += value[c] * weight;
-            }
+            const auto index = 2 * row + column;
+            tap.indices[index] = source_texel_index(size, face, ix + column, iy + row);
+            tap.weights[index] = (column ? fx : 1 - fx) * (row ? fy : 1 - fy);
         }
     }
+    return tap;
+}
 
+Float3 source_sample(std::span<const Float3> faces, const EnvironmentFilterPlan::Tap& tap) {
+    Float3 result{};
+    for (unsigned i = 0; i < tap.indices.size(); ++i) {
+        const auto value = faces[tap.indices[i]];
+        for (unsigned c = 0; c < 3; ++c) {
+            result[c] += value[c] * tap.weights[i];
+        }
+    }
     return result;
 }
 
@@ -141,21 +166,17 @@ std::vector<HalfVectorTerms> half_vector_terms(float roughness, std::span<const 
     return terms;
 }
 
-// Split-sum environment convolution with the reflected direction centred on N = V.
-Float3 filtered(
-    std::span<const Float3> faces,
-    unsigned size,
-    Float3 n,
-    float roughness,
-    std::span<const HalfVectorTerms> terms
+// Generate the same GGX sample sequence for either immediate or prepared convolution.
+template <typename Store>
+void filter_taps(
+    unsigned size, Float3 n, float roughness, std::span<const HalfVectorTerms> terms, Store store
 ) {
     // Smooth surfaces take the source.
     if (roughness == 0) {
-        return source_sample(faces, size, n);
+        store(source_tap(size, n, 1));
+        return;
     }
 
-    Float3 sum{};
-    float weight = 0;
     const auto tangent = unit(cross(std::abs(n[2]) < .99f ? Float3{0, 0, 1} : Float3{0, 1, 0}, n));
     const auto bitangent = cross(n, tangent);
 
@@ -178,15 +199,27 @@ Float3 filtered(
             continue;
         }
 
-        const auto value = source_sample(faces, size, light);
-
-        // Each channel.
-        for (unsigned c = 0; c < 3; ++c) {
-            sum[c] += value[c] * nl;
-        }
-
-        weight += nl;
+        store(source_tap(size, light, nl));
     }
+}
+
+// Split-sum environment convolution with the reflected direction centred on N = V.
+Float3 filtered(
+    std::span<const Float3> faces,
+    unsigned size,
+    Float3 n,
+    float roughness,
+    std::span<const HalfVectorTerms> terms
+) {
+    Float3 sum{};
+    float weight = 0;
+    filter_taps(size, n, roughness, terms, [&](const auto& tap) {
+        const auto value = source_sample(faces, tap);
+        for (unsigned c = 0; c < 3; ++c) {
+            sum[c] += value[c] * tap.normal_weight;
+        }
+        weight += tap.normal_weight;
+    });
 
     // Normalise each channel.
     for (auto& c : sum) {
@@ -233,6 +266,14 @@ Float3 brdf(float nv, float roughness, std::span<const Float2> samples) {
 }  // namespace
 
 namespace {
+Float3 filter_direction(unsigned face, unsigned size, unsigned x, unsigned y) {
+    return environment_direction(
+        face,
+        {(float(std::min(x, size + 1)) - .5f) / float(size),
+         (float(std::min(y, size + 1)) - .5f) / float(size)}
+    );
+}
+
 // Filters capture `probe`'s faces into GGX level `mip` of the atlas.
 void filter_level(
     EnvironmentAsset& asset,
@@ -257,11 +298,7 @@ void filter_level(
         for (unsigned y = 0; y < side; ++y) {
             // Each texel.
             for (unsigned x = 0; x < side; ++x) {
-                const auto direction = environment_direction(
-                    face,
-                    {(float(std::min(x, size + 1)) - .5f) / float(size),
-                     (float(std::min(y, size + 1)) - .5f) / float(size)}
-                );
+                const auto direction = filter_direction(face, size, x, y);
                 const std::size_t at =
                     std::size_t(row + y) * asset.width() + column + std::size_t{face} * side + x;
 
@@ -272,10 +309,105 @@ void filter_level(
         }
     }
 }
+
+void filter_prepared_level(
+    EnvironmentAsset& asset,
+    unsigned probe,
+    std::span<const Float3> faces,
+    unsigned mip,
+    const EnvironmentFilterPlan::Level& level
+) {
+    const auto column = asset.probe_x(probe);
+    const unsigned side = asset.face_pitch(mip);
+    const unsigned row = asset.probe_y(probe) + asset.level_row(mip);
+    std::size_t texel = 0;
+    for (unsigned face = 0; face < 6; ++face) {
+        for (unsigned y = 0; y < side; ++y) {
+            for (unsigned x = 0; x < side; ++x, ++texel) {
+                Float3 sum{};
+                for (auto i = level.offsets[texel]; i < level.offsets[texel + 1]; ++i) {
+                    const auto& tap = level.taps[i];
+                    const auto value = source_sample(faces, tap);
+                    for (unsigned c = 0; c < 3; ++c) {
+                        sum[c] += value[c] * tap.normal_weight;
+                    }
+                }
+                for (auto& c : sum) {
+                    c /= std::max(level.weights[texel], 1e-6f);
+                }
+                const auto at =
+                    std::size_t(row + y) * asset.width() + column + std::size_t(face) * side + x;
+                asset.pixels[at] = pack_environment_colour(sum);
+            }
+        }
+    }
+}
 }  // namespace
 
+std::shared_ptr<const EnvironmentFilterPlan> prepare_environment_filter(
+    const EnvironmentAsset& asset, unsigned samples
+) {
+    const profiling::Zone zone("Prepare shared GGX filter taps");
+    std::uint64_t total_texels = 0;
+    for (unsigned mip = 0; mip < asset.levels(); ++mip) {
+        const auto side = asset.face_pitch(mip);
+        total_texels += 6ull * side * side;
+    }
+    constexpr std::uint64_t budget = 32ull * 1024 * 1024;
+    if (samples == 0 || asset.probes.size() < 2
+        || total_texels
+               > budget / (std::uint64_t(samples) * sizeof(EnvironmentFilterPlan::Tap) + 8)) {
+        return {};
+    }
+    auto plan = std::make_shared<EnvironmentFilterPlan>();
+    plan->resolution = asset.resolution;
+    plan->samples = samples;
+    plan->levels.resize(asset.levels());
+    std::vector<Float2> directions(samples);
+    for (unsigned i = 0; i < samples; ++i) {
+        directions[i] = sequence(i, samples);
+    }
+    for (unsigned mip = 0; mip < asset.levels(); ++mip) {
+        auto& level = plan->levels[mip];
+        const unsigned size = asset.face_resolution(mip);
+        const unsigned side = asset.face_pitch(mip);
+        const float roughness =
+            float(mip + kEnvironmentFirstMip) / float(asset.levels() + kEnvironmentFirstMip - 1);
+        const auto terms = half_vector_terms(roughness, directions);
+        const auto texels = std::size_t(6) * side * side;
+        level.taps.reserve(texels * samples);
+        level.offsets.reserve(texels + 1);
+        level.weights.reserve(texels);
+        for (unsigned face = 0; face < 6; ++face) {
+            for (unsigned y = 0; y < side; ++y) {
+                for (unsigned x = 0; x < side; ++x) {
+                    float weight = 0;
+                    level.offsets.push_back(static_cast<std::uint32_t>(level.taps.size()));
+                    filter_taps(
+                        asset.resolution,
+                        filter_direction(face, size, x, y),
+                        roughness,
+                        terms,
+                        [&](auto tap) {
+                            weight += tap.normal_weight;
+                            level.taps.push_back(tap);
+                        }
+                    );
+                    level.weights.push_back(weight);
+                }
+            }
+        }
+        level.offsets.push_back(static_cast<std::uint32_t>(level.taps.size()));
+    }
+    return plan;
+}
+
 void filter_environment(
-    EnvironmentAsset& asset, unsigned probe, std::span<const Float3> faces, unsigned samples
+    EnvironmentAsset& asset,
+    unsigned probe,
+    std::span<const Float3> faces,
+    unsigned samples,
+    const EnvironmentFilterPlan* plan
 ) {
     const profiling::Zone zone("Filter environment GGX mips");
 
@@ -283,6 +415,16 @@ void filter_environment(
     if (samples == 0 || faces.size() != std::size_t(6) * asset.resolution * asset.resolution
         || probe >= asset.probes.size()) {
         throw std::runtime_error("invalid environment filter input");
+    }
+    if (plan) {
+        if (plan->resolution != asset.resolution || plan->samples != samples
+            || plan->levels.size() != asset.levels()) {
+            throw std::runtime_error("prepared environment filter does not match the capture");
+        }
+        for (unsigned mip = 0; mip < asset.levels(); ++mip) {
+            filter_prepared_level(asset, probe, faces, mip, plan->levels[mip]);
+        }
+        return;
     }
 
     std::vector<Float2> directions(samples);

@@ -70,7 +70,12 @@ struct SelectedEmitter {
 
 // Samples a finite one-sided rectangle with an area PDF and ordinary shadow visibility.
 EmissionSample sample_rectangle(
-    const Scene& scene, const SelectedEmitter& selected, Float3 origin, float bias, Random& random
+    const Scene& scene,
+    const SelectedEmitter& selected,
+    Float3 origin,
+    float bias,
+    Random& random,
+    const Float3* receiver_normal
 ) {
     const auto index = selected.emitter.triangle - scene.input.triangles.size()
                        - scene.input.point_emitters.size();
@@ -91,7 +96,8 @@ EmissionSample sample_rectangle(
     const float cosine = std::max(0.0f, -dot(selected.emitter.normal, direction));
 
     // Only the emitting side contributes, and real geometry still blocks it.
-    if (cosine <= 0 || scene.occluded(origin, direction, bias, distance - 2 * bias)) {
+    if (cosine <= 0 || (receiver_normal && dot(*receiver_normal, direction) <= 0)
+        || scene.occluded(origin, direction, bias, distance - 2 * bias)) {
         return {};
     }
 
@@ -102,7 +108,11 @@ EmissionSample sample_rectangle(
 
 // Samples inverse-square point lighting over a finite visibility segment.
 EmissionSample sample_point_emitter(
-    const Scene& scene, const SelectedEmitter& selected, Float3 origin, float bias
+    const Scene& scene,
+    const SelectedEmitter& selected,
+    Float3 origin,
+    float bias,
+    const Float3* receiver_normal
 ) {
     const auto& light =
         scene.input.point_emitters.at(selected.emitter.triangle - scene.input.triangles.size());
@@ -118,7 +128,8 @@ EmissionSample sample_point_emitter(
     const auto direction = mul(delta, 1 / distance);
 
     // Stop at any accepted blocker before the sampled light.
-    if (scene.occluded(origin, direction, bias, distance - 2 * bias)) {
+    if ((receiver_normal && dot(*receiver_normal, direction) <= 0)
+        || scene.occluded(origin, direction, bias, distance - 2 * bias)) {
         return {};
     }
 
@@ -132,7 +143,12 @@ EmissionSample sample_point_emitter(
 
 // Samples a two-sided triangle with uniform area barycentrics.
 EmissionSample sample_area_emitter(
-    const Scene& scene, const SelectedEmitter& selected, Float3 origin, float bias, Random& random
+    const Scene& scene,
+    const SelectedEmitter& selected,
+    Float3 origin,
+    float bias,
+    Random& random,
+    const Float3* receiver_normal
 ) {
     const double pdf_area = selected.probability / selected.emitter.area;
     const auto& triangle = scene.input.triangles[selected.emitter.triangle];
@@ -167,7 +183,8 @@ EmissionSample sample_area_emitter(
     const float cosine = std::abs(dot(selected.emitter.normal, direction));
 
     // Two-sided emitters use the absolute geometric receiving angle.
-    if (cosine <= 0 || scene.occluded(origin, direction, bias, distance - 2 * bias)) {
+    if (cosine <= 0 || (receiver_normal && dot(*receiver_normal, direction) <= 0)
+        || scene.occluded(origin, direction, bias, distance - 2 * bias)) {
         return {};
     }
 
@@ -557,7 +574,8 @@ EmissionSample sample_emitter(
     float bias,
     Random& random,
     const BakeSettings& settings,
-    const ProbeLightDistribution* distribution
+    const ProbeLightDistribution* distribution,
+    const Float3* receiver_normal
 ) {
     // A scene without emitters consumes no emitter random samples.
     if (scene.emitters.empty()) {
@@ -574,15 +592,15 @@ EmissionSample sample_emitter(
 
     // Non-geometric rectangles occupy indices after the original surface and point sources.
     if (it->triangle >= scene.input.triangles.size() + scene.input.point_emitters.size()) {
-        return sample_rectangle(scene, selected, origin, bias, random);
+        return sample_rectangle(scene, selected, origin, bias, random, receiver_normal);
     }
 
     // Point lights use inverse-square falloff instead of an area PDF.
     if (it->area == 0) {
-        return sample_point_emitter(scene, selected, origin, bias);
+        return sample_point_emitter(scene, selected, origin, bias, receiver_normal);
     }
 
-    auto sample = sample_area_emitter(scene, selected, origin, bias, random);
+    auto sample = sample_area_emitter(scene, selected, origin, bias, random, receiver_normal);
 
     const float scale =
         surface_emission_scale(scene.input.triangles[selected.emitter.triangle], settings);

@@ -77,6 +77,34 @@ class NativePipeline(unittest.TestCase):
             self.assertIn(prefix, log)
             self.assertIn('0.9-test', log)
 
+    def test_launcher_log_presents_level_milestones_and_keeps_diagnostics(self):
+        env = dict(os.environ, OPENRAC_LAUNCHER_VERSION='test-launcher')
+        result = subprocess.run(self.command(), capture_output=True, text=True, env=env, timeout=40)
+        self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+        self.assertIn('Enhanced lighting | 2 levels', result.stdout)
+        for index in range(2):
+            label = f'level_{index:02}'
+            self.assertIn(f'{label} | Preparing level data', result.stdout)
+            self.assertIn(f'{label} | Scene ready', result.stdout)
+            self.assertIn(f'{label} | Baking sparse GI', result.stdout)
+            self.assertIn(f'{label}: baked', result.stdout)
+            log = (self.cache/label/'batch.log').read_text(encoding='utf-8')
+            self.assertIn('probe_format_version ', log)
+            self.assertIn('Probes ', log)
+        self.assertNotIn('probe_format_version ', result.stdout)
+        self.assertNotIn('Terrain centroid coverage ', result.stdout)
+        self.assertIn('Lighting ready | 2 baked | ', result.stdout)
+        self.assertEqual(result.stdout.count('openrac-output: '), 1)
+        progress = [float(line.removeprefix('Lighting ').removesuffix('%'))
+                    for line in result.stdout.splitlines()
+                    if line.startswith('Lighting ') and line.endswith('%')]
+        self.assertEqual(progress[0], 0)
+        self.assertEqual(progress[-1], 100)
+        self.assertEqual(progress, sorted(progress))
+        log = (self.cache/'probe-bake.log').read_text(encoding='utf-8')
+        self.assertIn('probe_format_version ', log)
+        self.assertIn('Terrain centroid coverage ', log)
+
     def test_native_flow_never_starts_python_for_normal_exports_and_reuses_cache(self):
         (self.levels[0]/'bake-inputs/gameplay.bin').unlink()
         self.run_bake()

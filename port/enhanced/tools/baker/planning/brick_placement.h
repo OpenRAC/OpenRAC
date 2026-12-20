@@ -11,8 +11,9 @@
 #include "enhanced/lighting/probe_bricks.h"
 
 namespace openrac::lighting {
-struct ProbeBatchOptions;
+struct PreparedProbeBatch;
 struct PlayableSurfaceSample;
+struct EnvironmentFloorSample;
 
 struct BrickFloor {
     Float3 position;
@@ -46,6 +47,7 @@ struct FreeSurfaceReport {
 
 // Load the registered playable floor witnesses, if any.
 std::vector<BrickFloor> brick_floors(const std::filesystem::path& root);
+std::vector<BrickFloor> brick_floors(std::span<const EnvironmentFloorSample> floors);
 // Append a new capture volume and return its surviving relocated probes.
 std::vector<BrickProbe> bake_free_captures(
     std::span<const BrickFloor> floors,
@@ -61,7 +63,7 @@ std::vector<BrickProbe> bake_free_captures(
     const std::filesystem::path& overrides = {},
     std::span<const BrickProbe> authored_positions = {},
     std::span<const PlayableSurfaceSample> authored_surfaces = {},
-    const ProbeBatchOptions* batch = nullptr
+    const PreparedProbeBatch* batch = nullptr
 );
 // Count uncovered floor queries and compare a subset with a brute force reference.
 std::size_t audit_brick_floors(

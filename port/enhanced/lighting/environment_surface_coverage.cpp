@@ -14,6 +14,8 @@
 #include <utility>
 
 #include "common/log.h"
+#include "common/profiler.h"
+#include "enhanced/lighting/bake_material.h"
 #include "enhanced/lighting/bake_math.h"
 #include "enhanced/lighting/bake_scene.h"
 #include "enhanced/lighting/environment_bake.h"
@@ -228,6 +230,7 @@ public:
 
     // Adds the witness anchors above each floor of `floors`, under the roof or below `maximum_z`.
     void add_anchors(std::span<const EnvironmentFloorSample> floors, float maximum_z) {
+        const profiling::Zone timing("Reflection witness anchors");
         // Add an anchor for each floor.
         for (const auto& f : floors) {
             add_floor_anchors(f, maximum_z);
@@ -236,6 +239,7 @@ public:
 
     // Samples both sides of each render triangle of `render`.
     void sample_render(const BakeScene& render) {
+        const profiling::Zone timing("Sample reflection surfaces");
         // Split each render triangle.
         for (const auto& t : render.triangles) {
             sample_triangle(render, t);
@@ -264,6 +268,7 @@ public:
     // cavities and distant background surfaces cannot claim a local probe: finds each sample's
     // owner, dropping those without one.
     void find_witnesses(const BakeExecution& execution) {
+        const profiling::Zone timing("Find reflection surface witnesses");
         auto& samples = m_samples;
         const auto& collision = m_collision;
         const auto& visible = m_visible;
@@ -294,6 +299,7 @@ public:
         std::span<const EnvironmentInfluence> influences,
         EnvironmentPlacementReport::SurfaceCoverage& report
     ) {
+        const profiling::Zone timing("Measure reflection surface coverage");
         auto& samples = m_samples;
 
         samples.sorted.resize(samples.cloud.size());
@@ -580,7 +586,7 @@ private:
 
             // Cut-out texels are skipped.
             if (t.texture >= 0
-                && bake_material(render, t, sample.bary[0], sample.bary[1])[3] < t.alpha_cutoff) {
+                && material_opacity(render, t, sample.bary[0], sample.bary[1]) < t.alpha_cutoff) {
                 continue;
             }
 
@@ -877,6 +883,7 @@ EnvironmentPlacementReport::SurfaceCoverage measure_environment_surface_coverage
     const BakeExecution& execution
 ) {
     using namespace bake_detail;
+    const profiling::Zone timing("Reflection surface coverage audit");
     EnvironmentPlacementReport::SurfaceCoverage report;
 
     // No regions or floors, nothing to measure.

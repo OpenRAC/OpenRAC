@@ -22,6 +22,7 @@
 #include "enhanced/tools/baker/pipeline/coordinator_protocol.h"
 #include "enhanced/tools/baker/pipeline/pipeline_internal.h"
 #include "enhanced/tools/baker/pipeline/stage_file.h"
+#include "enhanced/tools/baker/planning/batch_grids.h"
 #include "enhanced/tools/baker/planning/brick_placement.h"
 #include "enhanced/tools/baker/planning/structure_hints.h"
 
@@ -59,7 +60,7 @@ std::string bake_brick_lookup(
     const fs::path& overrides = {},
     std::span<const BrickProbe> authored_positions = {},
     std::span<const PlayableSurfaceSample> authored_surfaces = {},
-    const ProbeBatchOptions* batch = nullptr
+    const PreparedProbeBatch* batch = nullptr
 ) {
     const auto start = std::chrono::steady_clock::now();
     const auto root = fs::canonical(directory);
@@ -70,7 +71,13 @@ std::string bake_brick_lookup(
             "use an .orpb output; free captures need a separate output directory"
         );
     }
-    const auto floors = brick_floors(root);
+    const auto floors =
+        batch
+            ? brick_floors(
+                  batch->plan.spatial ? std::span<const EnvironmentFloorSample>(batch->plan.floors)
+                                      : std::span<const EnvironmentFloorSample>{}
+              )
+            : brick_floors(root);
     std::vector<ProbeVolume> volumes;
     if (batch) {
         // The batch has already verified its sparse output against the transport settings.
@@ -245,20 +252,20 @@ std::string hash_probe_brick_sidecar(const fs::path& source, const fs::path& out
 }
 
 std::string bake_automatic_bricks(
-    const ProbeBatchOptions& batch,
+    const PreparedProbeBatch& batch,
     bool compress,
     BakeExecution execution,
     std::span<const BrickProbe> authored_positions,
     std::span<const PlayableSurfaceSample> authored_surfaces
 ) {
     return bake_brick_lookup(
-        batch.output_directory,
-        batch.output_directory / kStandaloneProbeBricks,
+        batch.options.output_directory,
+        batch.options.output_directory / kStandaloneProbeBricks,
         1.6f,
-        batch.level_directory,
+        batch.options.level_directory,
         compress,
         execution,
-        batch.level_overrides,
+        batch.options.level_overrides,
         authored_positions,
         authored_surfaces,
         &batch

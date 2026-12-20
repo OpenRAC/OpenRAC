@@ -96,6 +96,7 @@ struct BatchProgress {
     std::ostream& output;   // Where the progress lines go.
     std::size_t total = 0;  // Probes of every grid.
     std::size_t shown = 0;  // Probes in the last progress line.
+    std::string_view label = "Probes ";
 };
 
 // Prints `now` probes done when it moved far enough since the last line.
@@ -103,7 +104,7 @@ void report_done(BatchProgress& progress, std::size_t now) {
     // Each half per cent at most: a level has up to a few million probes.
     if (progress.total > 0
         && (now == progress.total || (now - progress.shown) * 200 >= progress.total)) {
-        progress.output << "Probes " << now << '/' << progress.total << '\n' << std::flush;
+        progress.output << progress.label << now << '/' << progress.total << '\n' << std::flush;
         progress.shown = now;
     }
 }
@@ -141,6 +142,7 @@ void bake_sparse(
     const ProbeBatchOptions& options,
     BakeThreadPool& workers,
     bake_detail::EmissionAverageCache& emission_cache,
+    std::unique_ptr<ProbeBaker>& baker,
     std::ostream& output
 ) {
     BatchProgress progress{output, job.grid.probe_count()};
@@ -152,17 +154,14 @@ void bake_sparse(
 
     output << "Baking sparse.orpg\n" << std::flush;
     const auto started = std::chrono::steady_clock::now();
-    ProbeVolume volume;
-    {
-        ProbeBaker baker(
-            exported.scene, options.settings, options.threads, &workers, &emission_cache
-        );
-        volume = baker.bake(
-            job.grid,
-            [&](std::size_t baked, std::size_t) { report_done(progress, baked); },
-            options.threads
-        );
-    }
+    baker = std::make_unique<ProbeBaker>(
+        exported.scene, options.settings, options.threads, &workers, &emission_cache
+    );
+    auto volume = baker->bake(
+        job.grid,
+        [&](std::size_t baked, std::size_t) { report_done(progress, baked); },
+        options.threads
+    );
     report_done(progress, progress.total);
     if (volume.grid.settings_hash != probe_bake_settings_hash(volume.grid, options.settings)) {
         throw std::runtime_error("sparse probe payload has stale grid settings");
@@ -227,19 +226,37 @@ ProbeBatchResult run_probe_batch(
         }
         fs::remove(path);
     }
-    bake_sparse(level, exported, plan.sparse, options, workers, emission_cache, output);
+    std::unique_ptr<ProbeBaker> baker;
+    bake_sparse(level, exported, plan.sparse, options, workers, emission_cache, baker, output);
+    // An authored render pick needs a separate export with primitive ranges.
+    if (has_structure_render_picks(level.dir)) {
+        baker.reset();
+    }
 
     const auto stamp_path = options.output_directory / "openrac-bake.partial.json";
     const auto stamp =
         fs::is_regular_file(stamp_path) ? bake_json::document(stamp_path) : json::Value{};
     output << "Bake stage: Place free probes\n";
+    BatchProgress free_progress{output, 0, 0, "Free probes "};
     output << bake_automatic_bricks(
-        options,
+        {options,
+         exported,
+         baker.get(),
+         plan,
+         [&](std::size_t done, std::size_t total) {
+             free_progress.total = total;
+             if (!done) {
+                 output << "Free probes 0/" << total << '\n' << std::flush;
+             } else {
+                 report_done(free_progress, done);
+             }
+         }},
         stamp["asset_storage"].string() == "lz4-v1",
         {options.threads, &workers},
         plan.authored_positions,
         plan.authored_surfaces
     );
+    baker.reset();
     FreeProbeField field;
     if ((!plan.hints.empty() || !plan.structures.receivers.empty())
         && fs::is_regular_file(options.output_directory / kStandaloneProbeBricks)) {

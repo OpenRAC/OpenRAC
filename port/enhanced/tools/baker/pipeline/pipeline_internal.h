@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -13,6 +14,7 @@
 #include <span>
 #include <streambuf>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "common/json.h"
@@ -29,7 +31,7 @@ struct Options {
     std::filesystem::path output;  // Cache root outside exports.
     std::filesystem::path profiles =
         "port/enhanced/lighting/profiles";  // Reviewed shared authoring.
-    unsigned jobs = 0;         // Zero uses one admitted level per four tracing workers.
+    unsigned jobs = 0;         // Zero selects the platform's automatic admission limit.
     unsigned threads = 0;      // Resolved background CPU budget.
     std::uint64_t memory = 0;  // Resolved resident scene admission budget in bytes.
     ProbeTextureFormat texture_format =
@@ -83,6 +85,11 @@ public:
 private:
     // Writes console and transcript with m_mutex held.
     void write(const std::string& text);
+    void console(std::string_view text);
+    void transcript(std::string_view text);
+    // Present player-facing milestones while retaining the complete diagnostic transcript.
+    void present(unsigned id, const std::string& text);
+    void update_progress(unsigned id, const std::string& text);
     // Stages the current complete-run summary with m_mutex held.
     void summary();
     // Publishes one weighted progress line with m_mutex held.
@@ -93,6 +100,9 @@ private:
     std::ofstream m_log;                 // Owned session transcript.
     mutable std::mutex m_mutex;          // Guards output, fractions and results.
     std::vector<double> m_fractions;     // Fraction per level, capped until verified publication.
+    std::vector<bool> m_inspection;      // Detailed scene inspection is open for this level.
+    bool m_launcher;                     // Compact output for the launcher; CLI keeps diagnostics.
+    const std::chrono::steady_clock::time_point m_started = std::chrono::steady_clock::now();
     std::vector<json::Value> m_results;  // Current summary records in numeric level order.
     unsigned m_finished = 0;             // Completed or failed controllers; guarded by m_mutex.
     double m_shown = -1;                 // Last reported percentage; guarded by m_mutex.

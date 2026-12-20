@@ -28,7 +28,7 @@ struct Accumulator {
 };
 
 // Each iteration updates an independent texel, never a cross-lane sum.
-template <bool Power32>
+template <bool Power32, bool Lighting>
 RayWeights ray_weights(const DirectionBlock& block, Float3 direction, float exponent) {
     RayWeights result;
     constexpr float kSampleWeight = 1 / static_cast<float>(kIntegrationDirections);
@@ -42,7 +42,9 @@ RayWeights ray_weights(const DirectionBlock& block, Float3 direction, float expo
                 block.x[sample][lane] * direction[0] + block.y[sample][lane] * direction[1]
                     + block.z[sample][lane] * direction[2]
             );
-            result.cosine[lane] += cosine * kSampleWeight;
+            if constexpr (Lighting) {
+                result.cosine[lane] += cosine * kSampleWeight;
+            }
             double weight = 0;
 
             // Exact exponent dispatch leaves other configured exponents on their original kernel.
@@ -95,7 +97,7 @@ void accumulate_rays(
 ) {
     // Add each ray.
     for (const auto& ray : rays) {
-        const auto weights = ray_weights<Power32>(directions, ray.direction, exponent);
+        const auto weights = ray_weights<Power32, Lighting>(directions, ray.direction, exponent);
 
         // Each lane.
         for (std::size_t lane = 0; lane < kIntegrationLanes; ++lane) {
@@ -139,6 +141,21 @@ std::array<IntegratedSample, kIntegrationLanes> finish_rays(
 
 }  // namespace
 
+std::array<IntegratedSample, kIntegrationLanes> integrate_probe_visibility_block(
+    const DirectionBlock& directions,
+    std::span<const RaySample> rays,
+    float distance_exponent,
+    float max_distance
+) {
+    Accumulator sums;
+    if (distance_exponent == 32) {
+        accumulate_rays<true, false>(sums, directions, rays, distance_exponent);
+    } else {
+        accumulate_rays<false, false>(sums, directions, rays, distance_exponent);
+    }
+    return finish_rays(sums, rays.size(), max_distance);
+}
+
 // NOLINTNEXTLINE(readability-function-size): six inputs, a public API the baker and tests call
 std::array<IntegratedSample, kIntegrationLanes> integrate_probe_block(
     const DirectionBlock& directions,
@@ -170,6 +187,9 @@ std::array<IntegratedSample, kIntegrationLanes> integrate_probe_block(
 
     // Add each light.
     for (const auto& light : emission) {
+        if (light.radiance_weight == Float3{}) {
+            continue;
+        }
         const auto weights = emission_weights(directions, light.direction);
 
         // Each lane.

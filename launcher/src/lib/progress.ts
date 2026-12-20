@@ -1,6 +1,7 @@
 // What a running job tells a player: a plain name for the step it is on, and how far along it is
 // when its output says so. No Svelte or Tauri here, so it can be tested. The raw output stays
 // behind "Details" (JobProgress.svelte).
+import { levelName } from "./labels";
 import type { Job, Line } from "./queue";
 
 /** How long after it began the game still counts as "starting", in milliseconds. */
@@ -76,6 +77,7 @@ const PERCENT = /(?:^|[\s[(])(\d{1,3}(?:\.\d+)?)\s?%/; // "[ 45%] Building ...",
 const LEVEL = /^level \d+:/; // extractor/extract.py, one line for each level it finished
 // "Lighting 42.5% (about 12 minutes left)": the probe bake (bake_all.py, show_progress).
 const LEFT = /\(((?:about|less than) [^)]* left)\)\s*$/;
+const LIGHTING = /^Lighting (\d{1,3}(?:\.\d+)?)%(?:\s|$)/;
 
 const clamp = (n: number) => Math.min(100, Math.max(0, n));
 
@@ -176,6 +178,33 @@ export function timeLeft(
 
 /** How far along a job is, from what it printed. The newest counter wins. */
 export function readProgress(actionId: string, lines: Pick<Line, "line">[]): JobProgress {
+  // A bake emits a single aggregate counter. Per-level coverage percentages and diagnostic
+  // counts must never replace it, even while another level is producing output.
+  if (actionId === "probe-bake") {
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const text = lines[i]?.line ?? "";
+      const percent = LIGHTING.exec(text);
+
+      if (percent) {
+        return {
+          percent: clamp(Number(percent[1])),
+          note: null,
+          left: LEFT.exec(text)?.[1] ?? null,
+        };
+      }
+    }
+
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const count = NINJA.exec(lines[i]?.line ?? "");
+
+      if (count && Number(count[2]) > 0) {
+        return { percent: clamp((Number(count[1]) / Number(count[2])) * 100), note: null };
+      }
+    }
+
+    return { percent: null, note: null };
+  }
+
   for (let i = lines.length - 1; i >= Math.max(0, lines.length - 200); i--) {
     const text = lines[i]?.line ?? "";
 
@@ -205,12 +234,90 @@ export function readProgress(actionId: string, lines: Pick<Line, "line">[]): Job
   return { percent: null, note: null };
 }
 
+/** Player-facing output. The raw protocol, including diagnostic metadata, remains available to Copy. */
+export function jobOutputLines(lines: Pick<Line, "line">[], actionId = "", game = ""): string[] {
+  const result: string[] = [];
+  const bake = actionId === "probe-bake";
+  const named = (line: string) => {
+    const completed = /^(\[\d+\/\d+\]) level_(\d+): (baked|up to date|failed)(.*)$/.exec(line);
+
+    if (completed && game) {
+      const [, count, level, status, elapsed] = completed;
+      const mark = status === "failed" ? "×" : "✓";
+
+      return `${mark} ${levelName(game, Number(level))} · ${status}${elapsed} ${count}`;
+    }
+
+    const stage = /^level_(\d+) \| (.*)$/.exec(line);
+
+    if (stage && game) {
+      return `${levelName(game, Number(stage[1]))} · ${stage[2]?.replaceAll(" | ", " · ")}`;
+    }
+
+    if (/^(Enhanced lighting|Lighting ready|Lighting finished) \|/.test(line)) {
+      return line.replaceAll(" | ", " · ");
+    }
+
+    return line;
+  };
+
+  for (const { line } of lines) {
+    if (!bake) {
+      result.push(line);
+      continue;
+    }
+
+    if (
+      LIGHTING.test(line) ||
+      line.startsWith(PROGRESS_LINE) ||
+      line.startsWith("Probe build context: ") ||
+      line.startsWith("openrac-output: ") ||
+      line.startsWith("[info] GPU driver:") ||
+      line.startsWith("[info] adaptive probe rays:") ||
+      line.startsWith("[info] adaptive visibility-only rays:") ||
+      line.startsWith("[info] layered placement:") ||
+      /^\[info\] level \d+: baked PVS loaded/.test(line)
+    )
+      continue;
+
+    if (line.startsWith("openrac-bake-error: ")) {
+      try {
+        const data: unknown = JSON.parse(line.slice("openrac-bake-error: ".length));
+
+        if (data === null || typeof data !== "object") {
+          result.push(line);
+          continue;
+        }
+
+        const record = data as Record<string, unknown>;
+
+        if (typeof record.detail === "string") {
+          const prefix = typeof record.level === "string" ? `${record.level} | ` : "";
+
+          result.push(named(`${prefix}Error: ${record.detail}`));
+          continue;
+        }
+      } catch {
+        // A malformed diagnostic remains visible as text.
+      }
+    }
+
+    result.push(named(line));
+  }
+
+  return result;
+}
+
 /** The last COUNT lines of output, for the Details box. */
-export function tailLines(lines: Pick<Line, "line">[], count = 8): string[] {
-  return lines
-    .filter((l) => !l.line.startsWith(PROGRESS_LINE))
-    .slice(-count)
-    .map((l) => l.line);
+export function tailLines(
+  lines: Pick<Line, "line">[],
+  count = 8,
+  actionId = "",
+  game = "",
+): string[] {
+  return jobOutputLines(lines, actionId, game)
+    .filter((line) => !line.startsWith(PROGRESS_LINE))
+    .slice(-count);
 }
 
 /** What the Android notification says while the launcher works with its window closed. */

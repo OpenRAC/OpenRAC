@@ -141,4 +141,11 @@ void extend_spatial_reflection_coverage(
 std::vector<float> spatial_reflection_coverage_tops(
     const BakeScene& geometry, const SpatialWatershed& field, float outdoor_height, float ray_bias
 );
+std::vector<float> spatial_reflection_coverage_tops(
+    const Scene& scene,
+    const SpatialWatershed& field,
+    float outdoor_height,
+    float ray_bias,
+    const BakeExecution& execution
+);
 }  // namespace openrac::lighting::bake_detail

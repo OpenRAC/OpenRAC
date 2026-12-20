@@ -7,7 +7,7 @@
   import { app, cancel, clearFinished, clock, jobs } from "$lib/app.svelte";
   import { copyText } from "$lib/clipboard";
   import { jobDuration, jobTranscript, TRANSCRIPT_REFUSED } from "$lib/jobText";
-  import { isGame, phaseLabel, readProgress } from "$lib/progress";
+  import { isGame, jobOutputLines, phaseLabel, readProgress } from "$lib/progress";
   import type { Job } from "$lib/queue";
 
   const developer = $derived(app.config?.developer ?? false);
@@ -142,14 +142,16 @@
                 <button class="small" onclick={() => void copy(job)}>Copy</button>
               </div>
               {#if showOutput(job)}
+                {@const lines = jobOutputLines(
+                  job.lines,
+                  job.actionId,
+                  job.scope.kind === "version" ? (job.scope.key.split("/")[0] ?? "") : "",
+                )}
                 <!-- Only while open, and the last lines only: a long build prints thousands. -->
-                {#if job.lines.length > SHOWN}<p class="dim cut">
-                    The first {job.lines.length - SHOWN} lines are left out here; Copy takes them all.
+                {#if lines.length > SHOWN}<p class="dim cut">
+                    The first {lines.length - SHOWN} lines are left out here; Copy takes them all.
                   </p>{/if}
-                <pre>{job.lines
-                    .slice(-SHOWN)
-                    .map((l) => l.line)
-                    .join("\n") || "Nothing has been printed yet."}</pre>
+                <pre>{lines.slice(-SHOWN).join("\n") || "Nothing has been printed yet."}</pre>
               {/if}
             </details>
           {/if}

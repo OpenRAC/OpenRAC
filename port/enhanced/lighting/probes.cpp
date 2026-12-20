@@ -67,13 +67,12 @@ std::size_t product(std::size_t a, std::size_t b) {
     return a * b;
 }
 
-template <std::size_t N, bool EncodeIrradiance = false>
-std::array<float, N> map_sample(
-    const std::vector<std::array<float, N>>& maps,
-    const ProbeGrid& grid,
-    std::size_t probe,
-    Float3 direction
-) {
+struct MapFootprint {
+    std::array<std::size_t, 4> offsets;
+    std::array<float, 4> weights;
+};
+
+MapFootprint map_footprint(const ProbeGrid& grid, Float3 direction) {
     const Float2 uv = oct_encode(direction);
     const std::size_t side = grid.map_resolution + 2;
     const float px = uv[0] * static_cast<float>(grid.map_resolution) + 0.5f;
@@ -82,14 +81,29 @@ std::array<float, N> map_sample(
     const auto y = static_cast<std::size_t>(py);
     const float tx = px - static_cast<float>(x);
     const float ty = py - static_cast<float>(y);
-    std::array<float, N> result{};
-
-    // Blend the four nearest texels, row by row.
+    MapFootprint result;
     for (std::size_t texel = 0; texel < 4; ++texel) {
         const std::size_t j = texel / 2;
         const std::size_t i = texel % 2;
-        const float w = (i ? tx : 1 - tx) * (j ? ty : 1 - ty);
-        const auto& value = maps[probe * side * side + (y + j) * side + x + i];
+        result.weights[texel] = (i ? tx : 1 - tx) * (j ? ty : 1 - ty);
+        result.offsets[texel] = (y + j) * side + x + i;
+    }
+    return result;
+}
+
+template <std::size_t N, bool EncodeIrradiance = false>
+std::array<float, N> map_sample(
+    const std::vector<std::array<float, N>>& maps,
+    const ProbeGrid& grid,
+    std::size_t probe,
+    const MapFootprint& footprint
+) {
+    std::array<float, N> result{};
+    const auto offset = probe * grid.texels_per_probe();
+    // Blend the four nearest texels, row by row.
+    for (std::size_t texel = 0; texel < 4; ++texel) {
+        const float w = footprint.weights[texel];
+        const auto& value = maps[offset + footprint.offsets[texel]];
 
         // Each channel.
         for (std::size_t c = 0; c < N; ++c) {
@@ -103,6 +117,16 @@ std::array<float, N> map_sample(
     }
 
     return result;
+}
+
+template <std::size_t N, bool EncodeIrradiance = false>
+std::array<float, N> map_sample(
+    const std::vector<std::array<float, N>>& maps,
+    const ProbeGrid& grid,
+    std::size_t probe,
+    Float3 direction
+) {
+    return map_sample<N, EncodeIrradiance>(maps, grid, probe, map_footprint(grid, direction));
 }
 
 void write_u32(std::vector<std::uint8_t>& out, std::uint32_t v) {
@@ -816,21 +840,22 @@ std::optional<ProbeSample> sample_probes(
     return sample_probe_grid(v, {p, n, bias, true, view_offset});
 }
 
-BrickLightingContribution sample_brick_contribution(
+namespace {
+BrickLightingContribution sample_brick_contribution_at_distance(
     const ProbeVolume& captures,
     std::size_t index,
     const BrickProbe& probe,
     Float3 p,
     Float3 n,
-    Float3 receiver,
-    float membership
+    Float3 delta,
+    float distance,
+    float membership,
+    const MapFootprint* normal_footprint
 ) {
     BrickLightingContribution result;
     if (index >= captures.probes.size() || !captures.probes[index].valid) {
         return result;
     }
-    const auto delta = subtract(receiver, probe.position);
-    const float distance = std::sqrt(dot(delta, delta));
     const float radial = std::max(0.f, 1 - distance / probe.radius);
     const float side = std::clamp((dot(subtract(probe.position, p), n) + .1f) / .1f, 0.f, 1.f);
     const float facing = side * side * (3 - 2 * side);
@@ -860,16 +885,36 @@ BrickLightingContribution sample_brick_contribution(
     if (result.weight <= 0) {
         return result;
     }
-    const auto encoded = captures.encoded_irradiance.size() == captures.irradiance.size()
-                             ? map_sample(captures.encoded_irradiance, captures.grid, index, n)
-                             : map_sample<3, true>(captures.irradiance, captures.grid, index, n);
+    const auto footprint = normal_footprint ? *normal_footprint : map_footprint(captures.grid, n);
+    const auto encoded =
+        captures.encoded_irradiance.size() == captures.irradiance.size()
+            ? map_sample(captures.encoded_irradiance, captures.grid, index, footprint)
+            : map_sample<3, true>(captures.irradiance, captures.grid, index, footprint);
     for (unsigned c = 0; c < 3; ++c) {
         result.irradiance[c] = std::pow(encoded[c], kProbeIrradianceGamma * .5f) * result.weight;
     }
     return result;
 }
+}  // namespace
 
-std::optional<ProbeSample> sample_free_probe_bricks(
+BrickLightingContribution sample_brick_contribution(
+    const ProbeVolume& captures,
+    std::size_t index,
+    const BrickProbe& probe,
+    Float3 p,
+    Float3 n,
+    Float3 receiver,
+    float membership
+) {
+    const auto delta = subtract(receiver, probe.position);
+    return sample_brick_contribution_at_distance(
+        captures, index, probe, p, n, delta, std::sqrt(dot(delta, delta)), membership, nullptr
+    );
+}
+
+namespace {
+template <bool SampleLighting>
+std::optional<ProbeSample> sample_free_probe_bricks_impl(
     const ProbeBricks& lookup,
     const ProbeVolume& sparse,
     const ProbeVolume& captures,
@@ -889,16 +934,17 @@ std::optional<ProbeSample> sample_free_probe_bricks(
         x = std::clamp(x, 0.f, 1.f);
         return x * x * (3 - 2 * x);
     };
-    std::array<std::vector<std::uint32_t>, 4> lists;
+    std::array<std::array<std::uint32_t, kMaxExpandedBrickCandidates>, 4> storage;
+    std::array<std::span<const std::uint32_t>, 4> lists;
     std::array<float, 4> blend{};
     std::size_t active_lists = 0;
     bool needs_blend, incomplete;
-    auto current = lookup.candidates(receiver, &needs_blend, &incomplete);
+    const auto current = lookup.candidate_ids(receiver, storage[0], &needs_blend, &incomplete);
     float incomplete_weight = 0;
     if (!needs_blend) {
         incomplete_weight = incomplete ? 1.f : 0.f;
         if (!current.empty()) {
-            lists[active_lists++] = std::move(current);
+            lists[active_lists++] = current;
             blend[0] = 1;
         }
     } else {
@@ -922,16 +968,19 @@ std::optional<ProbeSample> sample_free_probe_bricks(
                 for (unsigned axis = 0; axis < 3; ++axis) {
                     position[axis] = (base[axis] + node[axis] + .5f) * 2;
                 }
-                auto list = lookup.candidates(position, nullptr, &incomplete);
+                const auto list =
+                    lookup.candidate_ids(position, storage[active_lists], nullptr, &incomplete);
                 if (incomplete) {
                     incomplete_weight += factors[k];
                 }
                 if (!list.empty()) {
                     const auto active = std::span(lists).first(active_lists);
-                    const auto found = std::ranges::find(active, list);
+                    const auto found = std::ranges::find_if(active, [&](auto existing) {
+                        return std::ranges::equal(existing, list);
+                    });
                     const auto index = std::size_t(found - active.begin());
                     if (index == active_lists) {
-                        lists[active_lists++] = std::move(list);
+                        lists[active_lists++] = list;
                     }
                     blend[index] += factors[k];
                 }
@@ -942,6 +991,10 @@ std::optional<ProbeSample> sample_free_probe_bricks(
         }
     }
     ProbeSample local;
+    MapFootprint normal_footprint{};
+    if constexpr (SampleLighting) {
+        normal_footprint = map_footprint(captures.grid, n);
+    }
     float facing_support = 0, radial_support = 0;
     constexpr auto end = std::numeric_limits<std::uint32_t>::max();
     std::array<std::size_t, 4> cursor{};
@@ -964,16 +1017,19 @@ std::optional<ProbeSample> sample_free_probe_bricks(
         }
         const auto probe = lookup.probe(id);
         const auto delta = subtract(receiver, probe.position);
-        radial_support =
-            std::max(radial_support, 1.f - std::sqrt(dot(delta, delta)) / probe.radius);
-        const auto index = probe.tile - sparse.atlas_capacity();
-        const auto contribution =
-            sample_brick_contribution(captures, index, probe, p, n, receiver, membership);
-        facing_support += contribution.facing_support;
-        for (unsigned c = 0; c < 3; ++c) {
-            local.irradiance[c] += contribution.irradiance[c];
+        const float distance = std::sqrt(dot(delta, delta));
+        radial_support = std::max(radial_support, 1.f - distance / probe.radius);
+        if constexpr (SampleLighting) {
+            const auto index = probe.tile - sparse.atlas_capacity();
+            const auto contribution = sample_brick_contribution_at_distance(
+                captures, index, probe, p, n, delta, distance, membership, &normal_footprint
+            );
+            facing_support += contribution.facing_support;
+            for (unsigned c = 0; c < 3; ++c) {
+                local.irradiance[c] += contribution.irradiance[c];
+            }
+            local.weight += contribution.weight;
         }
-        local.weight += contribution.weight;
     }
     local_weight = std::lerp(
         std::min(local_weight, smooth(3 * radial_support)), local_weight, incomplete_weight
@@ -981,12 +1037,14 @@ std::optional<ProbeSample> sample_free_probe_bricks(
     if (local_weight <= 0) {
         return sample_probes(sparse, p, n, bias, view_offset);
     }
-    if (local.weight > 0 && facing_support > 0) {
-        local.confidence = std::clamp(local.weight / facing_support, 0.f, 1.f);
-        local.visibility = smooth(local.weight / facing_support / .1f);
-        for (auto& c : local.irradiance) {
-            c /= local.weight;
-            c = c * c * local.visibility;
+    if constexpr (SampleLighting) {
+        if (local.weight > 0 && facing_support > 0) {
+            local.confidence = std::clamp(local.weight / facing_support, 0.f, 1.f);
+            local.visibility = smooth(local.weight / facing_support / .1f);
+            for (auto& c : local.irradiance) {
+                c /= local.weight;
+                c = c * c * local.visibility;
+            }
         }
     }
     local.coverage = local_weight;
@@ -995,9 +1053,11 @@ std::optional<ProbeSample> sample_free_probe_bricks(
     }
     auto fallback = sample_probes(sparse, p, n, bias, view_offset);
     if (fallback) {
-        for (unsigned c = 0; c < 3; ++c) {
-            fallback->irradiance[c] =
-                std::lerp(fallback->irradiance[c], local.irradiance[c], local_weight);
+        if constexpr (SampleLighting) {
+            for (unsigned c = 0; c < 3; ++c) {
+                fallback->irradiance[c] =
+                    std::lerp(fallback->irradiance[c], local.irradiance[c], local_weight);
+            }
         }
         return fallback;
     }
@@ -1006,6 +1066,38 @@ std::optional<ProbeSample> sample_free_probe_bricks(
         return local;
     }
     return {};
+}
+}  // namespace
+
+std::optional<ProbeSample> sample_free_probe_bricks(
+    const ProbeBricks& lookup,
+    const ProbeVolume& sparse,
+    const ProbeVolume& captures,
+    Float3 p,
+    Float3 n,
+    float bias,
+    Float3 view_offset,
+    float& local_weight
+) {
+    return sample_free_probe_bricks_impl<true>(
+        lookup, sparse, captures, p, n, bias, view_offset, local_weight
+    );
+}
+
+std::optional<float> free_probe_support(
+    const ProbeBricks& lookup,
+    const ProbeVolume& sparse,
+    const ProbeVolume& captures,
+    Float3 p,
+    Float3 n,
+    float bias,
+    Float3 view_offset
+) {
+    float local_weight = 0;
+    const auto sample = sample_free_probe_bricks_impl<false>(
+        lookup, sparse, captures, p, n, bias, view_offset, local_weight
+    );
+    return sample ? std::optional{local_weight} : std::nullopt;
 }
 
 void validate_probe_pair(const ProbeVolume& coarse, const ProbeVolume& dense) {

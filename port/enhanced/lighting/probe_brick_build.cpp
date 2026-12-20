@@ -7,13 +7,38 @@
 #include <limits>
 #include <map>
 #include <numeric>
-#include <set>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
+#include "common/profiler.h"
 #include "enhanced/lighting/probe_brick_layout.h"
 
 namespace openrac::lighting {
 using namespace brick_detail;
+
+namespace {
+// These tables are only queried by key. Their iteration order never affects the bake.
+struct CellHash {
+    std::size_t operator()(const Cell& cell) const noexcept {
+        std::uint64_t hash = 14695981039346656037ull;
+        for (int coordinate : cell) {
+            hash = (hash ^ static_cast<Word>(coordinate)) * 1099511628211ull;
+        }
+        return static_cast<std::size_t>(hash);
+    }
+};
+
+struct CandidateListHash {
+    std::size_t operator()(const std::pair<std::vector<Word>, bool>& list) const noexcept {
+        std::uint64_t hash = 14695981039346656037ull ^ std::uint64_t(list.second);
+        for (Word id : list.first) {
+            hash = (hash ^ id) * 1099511628211ull;
+        }
+        return static_cast<std::size_t>(hash);
+    }
+};
+}  // namespace
 
 namespace brick_detail {
 bool overlaps_cell(const BrickProbe& probe, Cell cell, float size) {
@@ -209,6 +234,7 @@ ProbeBricks build_probe_bricks(
     bool free_placement,
     const BrickSelection& selection
 ) {
+    const profiling::Zone timing("Build probe brick lookup");
     if (probes.empty() || probes.size() > 500'000) {
         throw std::runtime_error("unsupported probe brick count");
     }
@@ -239,7 +265,7 @@ ProbeBricks build_probe_bricks(
         throw std::runtime_error("world bounds exceed variable brick key range");
     }
     const auto roots = parent_candidates(probes, origin, dimensions);
-    std::map<Cell, std::vector<const BrickReceiver*>> receiver_cells;
+    std::unordered_map<Cell, std::vector<const BrickReceiver*>, CellHash> receiver_cells;
     if (selection.visible) {
         for (const auto& receiver : selection.receivers) {
             Cell cell{}, neighbour{};
@@ -271,7 +297,7 @@ ProbeBricks build_probe_bricks(
         }
     }
     std::vector<std::array<Word, 2>> entries;
-    std::map<std::pair<std::vector<Word>, bool>, Word> interned;
+    std::unordered_map<std::pair<std::vector<Word>, bool>, Word, CandidateListHash> interned;
     std::vector<Word> lists{0, 0}, ids;
 
     struct Leaf {
@@ -294,13 +320,34 @@ ProbeBricks build_probe_bricks(
         }
         return found->second;
     };
-    const auto make_leaf = [&](Cell cell, unsigned level, const std::vector<Word>& local) {
+
+    struct PlannedLeaf {
+        Cell cell;
+        unsigned level;
+        std::size_t local_count;
+        std::size_t visibility_pruned = 0;
+        std::size_t lighting_pruned = 0;
+        bool capped = false;
+        std::vector<Word> selected{};
+    };
+
+    struct PlannedEntry {
+        Word key;
+        std::size_t first;
+        bool subcells;
+    };
+
+    struct RootPlan {
+        std::vector<PlannedEntry> entries;
+        std::vector<PlannedLeaf> leaves;
+    };
+
+    const auto choose_leaf = [&](Cell cell, unsigned level, const std::vector<Word>& local) {
+        PlannedLeaf plan{cell, level, local.size()};
         if (local.empty()) {
-            return Word{0};
+            return plan;
         }
-        const std::size_t cells = 512 >> (3 * level);
         auto filtered = local;
-        stats.candidate_assignments += cells * local.size();
         if (selection.occluded) {
             const float size = float(16 >> level);
             Float3 lower{}, upper{};
@@ -311,32 +358,43 @@ ProbeBricks build_probe_bricks(
             std::erase_if(filtered, [&](Word id) {
                 return selection.occluded(probes[id], lower, upper);
             });
-            stats.visibility_pruned_candidates += cells * (local.size() - filtered.size());
+            plan.visibility_pruned = local.size() - filtered.size();
         }
         std::span<const BrickReceiver* const> receivers;
-        const bool capped = filtered.size() > kMaxExpandedBrickCandidates;
+        plan.capped = filtered.size() > kMaxExpandedBrickCandidates;
         const bool clipped = local.size() > kMaxExpandedBrickCandidates;
-        if (capped || (clipped && selection.lighting)) {
+        if (plan.capped || (clipped && selection.lighting)) {
             if (const auto found = receiver_cells.find(cell); found != receiver_cells.end()) {
                 receivers = found->second;
             }
         }
-        auto selected = capped ? select_candidates(probes, filtered, cell, receivers, selection)
-                               : std::move(filtered);
-        // A shortened complete apron would require a new runtime blend. Restrict
-        // the experiment to already clipped leaves, where that cost is paid anyway.
-        if (selection.lighting && clipped && selected.size() >= 8) {
+        plan.selected = plan.capped
+                            ? select_candidates(probes, filtered, cell, receivers, selection)
+                            : std::move(filtered);
+        // Only already clipped leaves need interpolation when pruning changes their lists.
+        if (selection.lighting && clipped && plan.selected.size() >= 8) {
             auto reduced = prune_lighting_candidates(
-                probes, selected, cell, float(16 >> level), receivers, selection
+                probes, plan.selected, cell, float(16 >> level), receivers, selection
             );
-            stats.lighting_pruned_candidates += cells * (selected.size() - reduced.size());
-            selected = std::move(reduced);
+            plan.lighting_pruned = plan.selected.size() - reduced.size();
+            plan.selected = std::move(reduced);
         }
-        const auto code = intern_list(selected, selected.size() != local.size());
-        leaves.push_back({cell, level, code, clipped});
+        return plan;
+    };
+    const auto make_leaf = [&](const PlannedLeaf& plan) {
+        const auto& [cell, level, local_count, visibility_pruned, lighting_pruned, capped, selected] =
+            plan;
+        if (!local_count) {
+            return Word{0};
+        }
+        const std::size_t cells = 512 >> (3 * level);
+        stats.candidate_assignments += cells * local_count;
+        stats.visibility_pruned_candidates += cells * visibility_pruned;
+        stats.lighting_pruned_candidates += cells * lighting_pruned;
+        const auto code = intern_list(selected, selected.size() != local_count);
+        leaves.push_back({cell, level, code, local_count > kMaxExpandedBrickCandidates});
         ++stats.bricks_by_size[level];
-        // Weight the histogram by covered 2-unit cells.
-        stats.uncapped_max = std::max(stats.uncapped_max, local.size());
+        stats.uncapped_max = std::max(stats.uncapped_max, local_count);
         if (capped) {
             stats.capped_cells += cells;
         }
@@ -345,7 +403,7 @@ ProbeBricks build_probe_bricks(
         );
         stats.candidate_histogram[selected.size()] += cells;
         stats.occupied_cells += cells;
-        if (local.size() > target) {
+        if (local_count > target) {
             stats.overflow_cells += cells;
         }
         return code;
@@ -366,7 +424,8 @@ ProbeBricks build_probe_bricks(
         }
         return filtered;
     };
-    for (const auto& [key, candidates] : roots) {
+    const auto plan_root = [&](const auto& entry, RootPlan& plan) {
+        const auto& [key, candidates] = entry;
         const Cell root = parent_cell(key, origin, dimensions);
         const auto split =
             [&](auto&& self, Cell cell, unsigned level, const std::vector<Word>& local) -> void {
@@ -374,38 +433,27 @@ ProbeBricks build_probe_bricks(
                 return;
             }
             if (local.size() <= target || level == 2) {
-                Word code;
-                if (level == 2 && local.size() > kMaxBrickCandidates) {
-                    const Word first = Word(lists.size() / 2);
-                    lists.resize(lists.size() + 16);
-                    for (unsigned child = 0; child < 8; ++child) {
-                        const auto next = child_cell(cell, child);
-                        const auto child_code =
-                            make_leaf(next, 3, child_candidates(next, kCellSize, local));
-                        lists[2 * (first + child)] = lists[2 * child_code];
-                        lists[2 * (first + child) + 1] = lists[2 * child_code + 1];
-                        if (child_code) {
-                            leaves.back().code = first + child;
-                        }
-                    }
-                    code = first | kSubcellLists;
-                } else {
-                    code = make_leaf(cell, level, local);
-                }
+                const bool subcells = level == 2 && local.size() > kMaxBrickCandidates;
                 const int scale = 1 << level;
                 const Cell offset{
                     cell[0] - root[0] * scale, cell[1] - root[1] * scale, cell[2] - root[2] * scale
                 };
                 constexpr Word starts[]{0, 1, 9};
-                entries.push_back(
+                plan.entries.push_back(
                     {key * kVariableKeys + starts[level]
                          + Word(flatten(offset, {scale, scale, scale})),
-                     code}
+                     plan.leaves.size(),
+                     subcells}
                 );
-                const auto packed_ids = narrow_probes ? (ids.size() + 1) / 2 : ids.size();
-                if (kHeader + 2 * entries.size() + lists.size() + packed_ids + 5 * probes.size()
-                    > kMaxWords) {
-                    throw std::runtime_error("probe brick lookup exceeds storage budget");
+                if (subcells) {
+                    for (unsigned child = 0; child < 8; ++child) {
+                        const auto next = child_cell(cell, child);
+                        plan.leaves.push_back(
+                            choose_leaf(next, 3, child_candidates(next, kCellSize, local))
+                        );
+                    }
+                } else {
+                    plan.leaves.push_back(choose_leaf(cell, level, local));
                 }
                 return;
             }
@@ -416,11 +464,57 @@ ProbeBricks build_probe_bricks(
             }
         };
         split(split, root, 0, candidates);
+    };
+    // Bound temporary storage and publish in original root order so list IDs and hashes are stable.
+    constexpr std::size_t kRootBatch = 32;
+    auto next_root = roots.begin();
+    while (next_root != roots.end()) {
+        std::vector<ParentCandidates::const_iterator> batch;
+        for (; next_root != roots.end() && batch.size() < kRootBatch; ++next_root) {
+            batch.push_back(next_root);
+        }
+        std::vector<RootPlan> plans(batch.size());
+        const auto task = [&](std::size_t index) {
+            plan_root(*batch[index], plans[index]);
+        };
+        if (selection.parallel) {
+            selection.parallel(batch.size(), task);
+        } else {
+            for (std::size_t i = 0; i < batch.size(); ++i) {
+                task(i);
+            }
+        }
+        for (const auto& plan : plans) {
+            for (const auto& entry : plan.entries) {
+                Word code;
+                if (entry.subcells) {
+                    const Word first = Word(lists.size() / 2);
+                    lists.resize(lists.size() + 16);
+                    for (unsigned child = 0; child < 8; ++child) {
+                        const auto child_code = make_leaf(plan.leaves[entry.first + child]);
+                        lists[2 * (first + child)] = lists[2 * child_code];
+                        lists[2 * (first + child) + 1] = lists[2 * child_code + 1];
+                        if (child_code) {
+                            leaves.back().code = first + child;
+                        }
+                    }
+                    code = first | kSubcellLists;
+                } else {
+                    code = make_leaf(plan.leaves[entry.first]);
+                }
+                entries.push_back({entry.key, code});
+                const auto packed_ids = narrow_probes ? (ids.size() + 1) / 2 : ids.size();
+                if (kHeader + 2 * entries.size() + lists.size() + packed_ids + 5 * probes.size()
+                    > kMaxWords) {
+                    throw std::runtime_error("probe brick lookup exceeds storage budget");
+                }
+            }
+        }
     }
 
     // Only leaves touching a clipped fine cell need runtime interpolation. Complete apron lists
     // contain every nonzero contributor throughout the transition, so direct sampling is seamless.
-    std::set<Cell> blend_cells;
+    std::unordered_set<Cell, CellHash> blend_cells;
     for (const auto& leaf : leaves) {
         if (!leaf.clipped) {
             continue;

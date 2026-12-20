@@ -19,6 +19,14 @@ struct TextureTap {
     float weight;        // bilinear contribution, accumulated in row order
 };
 
+// Bilinear taps are at most one texel outside the wrapped image.
+std::uint32_t wrap_tap(int index, std::uint32_t extent) {
+    const auto size = static_cast<int>(extent);
+    return static_cast<std::uint32_t>(
+        index < 0 ? index + size : (index >= size ? index - size : index)
+    );
+}
+
 // Repeat wrapping matches the exported materials, including UVs outside the unit square.
 std::array<TextureTap, 4> texture_taps(
     const BakeTexture& texture, const BakeTriangle& triangle, float u, float v
@@ -39,12 +47,8 @@ std::array<TextureTap, 4> texture_taps(
     for (int j = 0; j < 2; ++j) {
         // Repeat wrapping applies independently to the two horizontal neighbours.
         for (int i = 0; i < 2; ++i) {
-            const auto px = static_cast<std::uint32_t>(
-                (ix + i + static_cast<int>(texture.width)) % static_cast<int>(texture.width)
-            );
-            const auto py = static_cast<std::uint32_t>(
-                (iy + j + static_cast<int>(texture.height)) % static_cast<int>(texture.height)
-            );
+            const auto px = wrap_tap(ix + i, texture.width);
+            const auto py = wrap_tap(iy + j, texture.height);
             taps[tap_index++] =
                 {(std::size_t{py} * texture.width + px) * 4, (i ? tx : 1 - tx) * (j ? ty : 1 - ty)};
         }
@@ -236,9 +240,7 @@ Float3 sample_bake_environment(
     for (int j = 0; j < 2; ++j) {
         // Both longitude neighbours contribute to the sky sample.
         for (int i = 0; i < 2; ++i) {
-            const auto sx = static_cast<std::uint32_t>(
-                (ix + i + static_cast<int>(scene.sky_width)) % static_cast<int>(scene.sky_width)
-            );
+            const auto sx = wrap_tap(ix + i, scene.sky_width);
             const auto sy = std::min(static_cast<std::uint32_t>(iy + j), scene.sky_height - 1);
             const float weight = (i ? fx : 1 - fx) * (j ? fy : 1 - fy);
             const auto& pixel = scene.sky_radiance[std::size_t{sy} * scene.sky_width + sx];

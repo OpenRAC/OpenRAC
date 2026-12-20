@@ -56,6 +56,8 @@ struct BrickSelection {
     std::function<bool(const BrickProbe&, const BrickReceiver&)> visible;
     std::function<bool(const BrickProbe&, Float3, Float3)> occluded = {};
     std::function<BrickLightingContribution(const BrickProbe&, const BrickReceiver&)> lighting = {};
+    // Offline callers may distribute independent roots on their shared worker pool.
+    std::function<void(std::size_t, const std::function<void(std::size_t)>&)> parallel = {};
 };
 
 struct ProbeBrickStats {
@@ -97,6 +99,12 @@ struct ProbeBricks {
     [[nodiscard]] std::vector<std::uint32_t> candidates(
         Float3 receiver, bool* needs_blend = nullptr, bool* incomplete = nullptr
     ) const;
+    [[nodiscard]] std::span<const std::uint32_t> candidate_ids(
+        Float3 receiver,
+        std::span<std::uint32_t, kMaxExpandedBrickCandidates> storage,
+        bool* needs_blend = nullptr,
+        bool* incomplete = nullptr
+    ) const;
     [[nodiscard]] float spatial_coverage(Float3 receiver) const;
     [[nodiscard]] BrickProbe probe(std::uint32_t id) const;
     // Reorder records and candidate IDs to match atlas tile order, retaining selection.
@@ -128,6 +136,17 @@ std::optional<ProbeSample> sample_free_probe_bricks(
     float normal_bias,
     Float3 view_offset,
     float& local_weight
+);
+
+// Dense fraction of a supported receiver without evaluating its irradiance or visibility maps.
+std::optional<float> free_probe_support(
+    const ProbeBricks& lookup,
+    const ProbeVolume& sparse,
+    const ProbeVolume& captures,
+    Float3 position,
+    Float3 normal,
+    float normal_bias,
+    Float3 view_offset
 );
 
 // Read a packed asset or a legacy raw lookup from one open file.

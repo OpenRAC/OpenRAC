@@ -198,6 +198,9 @@ public:
     ProbeBaker(const ProbeBaker&) = delete;
     ProbeBaker& operator=(const ProbeBaker&) = delete;
 
+    // Borrow the read-only geometry for placement queries between probe bakes.
+    [[nodiscard]] const bake_detail::Scene& geometry() const;
+
     // Bake one grid with the prepared settings; invalid grids and tracing failures throw.
     ProbeVolume bake(
         const ProbeGrid& grid,

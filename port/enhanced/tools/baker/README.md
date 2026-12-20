@@ -670,11 +670,14 @@ the complete sample set.
 
 `--refresh-reflection-coverage BAKE_DIR --level-dir LEVEL_DIR` refreshes only the coverage audit report. It leaves the encoded reflection asset and all
 placement metadata unchanged. Use the matching, unchanged level export for that bake.
+Android defers this read-only surface audit during normal baking. Run the refresh command to
+generate the surface coverage diagnostics when needed.
 
 ## Threads and memory
 
 One fixed worker pool serves all admitted levels. `--jobs 0` admits up to one level per four
-workers; reservations are bounded by half physical RAM unless `--memory-mib` is supplied.
+workers on desktop. Android defaults to using all CPU cores and admits one level per three
+workers, rounded up. Reservations are bounded by half physical RAM unless `--memory-mib` is supplied.
 Reservations control admission, not a hard resident-memory limit.
 
 `bake-all-result.json` records `elapsed_seconds` for each completed level, including preparation,

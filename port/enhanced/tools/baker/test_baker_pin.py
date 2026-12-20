@@ -34,7 +34,7 @@ os.environ['OPENRAC_EMBREE_MAX_ISA'] = 'sse2'
 BAKER = Path(sys.argv.pop(1)).resolve() if __name__ == '__main__' and len(sys.argv) > 1 else None
 PROFILES = Path(__file__).resolve().parents[2]/'lighting'/'profiles'
 FRACTION = re.compile(r'(?<![\w.])-?(?:\d+\.\d+(?:[eE][-+]?\d+)?|\d+[eE][-+]?\d+)(?![\w.])')
-PROGRESS = re.compile(r'^(?:Lighting [0-9.]+%|Probes \d+/\d+)$', re.MULTILINE)
+PROGRESS = re.compile(r'^(?:Lighting [0-9.]+%|(?:Probes|Free probes) \d+/\d+)$', re.MULTILINE)
 DRIVER = re.compile(r'^(?:TU|MESA|ANV|RADV|NVK)\b.*\n?|^.*VK_ERROR.*\n?', re.MULTILINE)
 BUILD = re.compile(r'"(baker_version|baker_commit)":"[^"]*"')
 TIMING = re.compile(r'"?[a-z_]*(?:seconds|elapsed)[a-z_]*"?\s*[:=]?\s*-?[0-9.e+-]+|\d+(?:\.\d+)? ?(?:ms|s|seconds)\b')
@@ -114,7 +114,14 @@ class Record:
             elif path.suffix in BINARY:
                 self.lines.append(name)
             else:
-                self.lines.append(f'{name}\n{rounded(path.read_text(errors="replace"), self.root)}')
+                self.lines.append(f'{name}\n{rounded(path.read_text(encoding="utf-8", errors="replace"), self.root)}')
+
+    def portable_batch(self):
+        """The batch reports pin actual coverage, without platform paths or CPU-dependent hashes."""
+        paths = re.compile(r'<(?:ROOT|PROFILES)>(?:\\+[^\s"\\]+)+')
+        self.lines = [re.sub(r'"coverage_hash":\s*"\d+"', '"coverage_hash": "HASH"',
+                             paths.sub(lambda match: re.sub(r'\\+', '/', match.group()), line))
+                      for line in self.lines]
 
     def digest(self):
         """The first 16 hex digits of the SHA-256 of the record."""
@@ -246,8 +253,9 @@ class BakerPin(unittest.TestCase):
                        '--profiles-dir', PROFILES, '--no-lz4-assets', threaded=True)
             record.tree(cache)
             record.tree(exports/'level_03')
-            # Keep the exact planner and watershed records from the verified runners.
-            self.pin(record, '838bd171e9fb676c', '5b17540d80cdad6a')
+            # Scene loading is reused across GI and reflections; the planner records are unchanged.
+            record.portable_batch()
+            self.pin(record, '466c26732e1185a0', '7d0e379c4661b928')
 
     def test_batch_preview_audit_and_reflection_refresh(self):
         """A batch bake with its preview page, then a support audit and a reflection refresh."""
@@ -283,7 +291,8 @@ class BakerPin(unittest.TestCase):
             record.run('--debug-preview-from', bake, '--level-dir', final, '--no-prototypes')
             record.tree(bake)
             # The preview now projects watershed columns along their local up vectors.
-            self.pin(record, '2a50d630b617208b', '32f9cec450333e9b')
+            record.portable_batch()
+            self.pin(record, '37e28f7c1a733919', '6064661d59c49396')
 
     def test_emission_commands(self):
         """Mesh emission measured and migrated, emission textures generated and fingerprinted."""

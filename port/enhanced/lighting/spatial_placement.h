@@ -56,6 +56,8 @@ std::vector<EnvironmentProbe> place_spatial_environment_probes(
     EnvironmentPlacementReport& report,
     std::vector<EnvironmentInfluence>& influences,
     const ProbeBricks* bricks = nullptr,
-    const ProbeVolume* captures = nullptr
+    const ProbeVolume* captures = nullptr,
+    const Scene* prepared_render = nullptr,
+    const BakeExecution& execution = {1}
 );
 }  // namespace openrac::lighting::bake_detail

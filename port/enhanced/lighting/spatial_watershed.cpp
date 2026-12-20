@@ -16,7 +16,9 @@
 #include <queue>
 #include <stdexcept>
 #include <tuple>
+#include <unordered_map>
 
+#include "common/profiler.h"
 #include "enhanced/lighting/bake_math.h"
 #include "enhanced/lighting/bake_scene.h"
 #include "enhanced/lighting/room_distance_field.h"
@@ -24,6 +26,17 @@
 namespace openrac::lighting::bake_detail {
 namespace {
 using Bin = std::array<int, 3>;
+
+// Column lookup is by key only; insertion order within a column defines the traversal order.
+struct BinHash {
+    std::size_t operator()(const Bin& bin) const noexcept {
+        std::uint64_t hash = 14695981039346656037ull;
+        for (int coordinate : bin) {
+            hash = (hash ^ static_cast<std::uint32_t>(coordinate)) * 1099511628211ull;
+        }
+        return static_cast<std::size_t>(hash);
+    }
+};
 
 float distance(Float3 a, Float3 b) {
     const auto d = add(a, mul(b, -1));
@@ -391,10 +404,14 @@ struct WatershedBuilder {
             // Work out each pending cell.
             for (auto i = start; i < end; ++i) {
                 auto& cell = pending_cells[i];
-                cell.lateral_clearance = std::min(
-                    options.maximum_clearance,
-                    room_wall_distance(scene, cell.position, 32, field.spans[cell.span].up).distance
-                );
+                // The field never uses distances beyond its configured clearance cap.
+                cell.lateral_clearance = room_wall_distance(
+                                             scene,
+                                             cell.position,
+                                             std::min(32.f, options.maximum_clearance),
+                                             field.spans[cell.span].up
+                )
+                                             .distance;
             }
         });
 
@@ -440,19 +457,19 @@ struct WatershedBuilder {
         publish_links(true);
     }
 
-    const Scene& scene;                              // Collision.
-    std::span<const EnvironmentFloorSample> floors;  // Source floors.
-    const BakeSettings& settings;                    // Ray bias and body size.
-    const SpatialWatershedSettings& options;         // Steps and limits.
-    float margin;                                    // Gap kept from surfaces.
-    SpatialWatershed field;                          // The result.
-    std::map<Bin, std::vector<unsigned>> columns;    // Spans of each column.
-    BakeExecution collision_execution;               // Query threads.
-    std::unique_ptr<BakeThreadPool> local_pool;      // A pool made here, if any.
-    std::size_t chunk_size = kBatchSize;             // Queries per task.
-    std::vector<SpatialCell> pending_cells;          // Cells awaiting clearance.
-    std::vector<MidpointCache> midpoint_caches;      // One per chunk.
-    std::vector<SpatialLink> pending_links;          // Links awaiting checks.
+    const Scene& scene;                                               // Collision.
+    std::span<const EnvironmentFloorSample> floors;                   // Source floors.
+    const BakeSettings& settings;                                     // Ray bias and body size.
+    const SpatialWatershedSettings& options;                          // Steps and limits.
+    float margin;                                                     // Gap kept from surfaces.
+    SpatialWatershed field;                                           // The result.
+    std::unordered_map<Bin, std::vector<unsigned>, BinHash> columns;  // Spans of each column.
+    BakeExecution collision_execution;                                // Query threads.
+    std::unique_ptr<BakeThreadPool> local_pool;                       // A pool made here, if any.
+    std::size_t chunk_size = kBatchSize;                              // Queries per task.
+    std::vector<SpatialCell> pending_cells;                           // Cells awaiting clearance.
+    std::vector<MidpointCache> midpoint_caches;                       // One per chunk.
+    std::vector<SpatialLink> pending_links;                           // Links awaiting checks.
 
 private:
     [[nodiscard]] Float3 up_at(Float3 p) const {
@@ -605,18 +622,22 @@ private:
         const auto& a = field.cells[link.a];
         const auto& b = field.cells[link.b];
 
+        // A blocked segment cannot be linked. Avoid the more expensive cross-section query.
+        if (!clear(scene, a.position, b.position, settings.ray_bias)) {
+            link.aperture = -1;
+            return;
+        }
+
         // Lateral links take the tighter endpoint's clearance.
         if (lateral) {
             // The graph caps aperture at the tighter of the two usable endpoints.
             const auto midpoint = mul(add(a.position, b.position), .5f);
             const float radius = std::min(a.lateral_clearance, b.lateral_clearance);
-
             link.aperture = midpoint_clearance(cache, midpoint, radius);
         }
 
-        // A gap narrower than the player, or a blocked line, drops the link.
-        if (link.aperture + .001f < settings.traversal.player_radius
-            || !clear(scene, a.position, b.position, settings.ray_bias)) {
+        // A gap narrower than the player drops the link.
+        if (link.aperture + .001f < settings.traversal.player_radius) {
             link.aperture = -1;
         }
     }
@@ -738,27 +759,38 @@ SpatialWatershed build_spatial_watershed(
     const SpatialWatershedSettings& options,
     const BakeExecution& execution
 ) {
+    const profiling::Zone timing("Build spatial watershed");
     validate(options);
 
     check_clearance_settings(settings);
 
     WatershedBuilder builder(scene, floors, settings, options);
 
-    builder.add_spans(reached_floors(floors));
-    scene.check_error();
-    builder.prepare_queries(execution);
-    builder.stack_cells();
-    builder.publish_cells();
-    builder.field.prepare_link_storage(options, 0);
-    builder.link_layers();
-    builder.link_columns();
+    {
+        const profiling::Zone phase("Collect watershed spans and cells");
+        builder.add_spans(reached_floors(floors));
+        scene.check_error();
+        builder.prepare_queries(execution);
+        builder.stack_cells();
+        builder.publish_cells();
+    }
+    {
+        const profiling::Zone phase("Link watershed cells");
+        builder.field.prepare_link_storage(options, 0);
+        builder.link_layers();
+        builder.link_columns();
+    }
 
     auto field = std::move(builder.field);
 
-    segment_spatial_watershed(field, options);
+    {
+        const profiling::Zone phase("Segment watershed basins");
+        segment_spatial_watershed(field, options);
+    }
 
     // Refine with visibility when asked.
     if (options.refine_visibility) {
+        const profiling::Zone phase("Refine watershed visibility");
         refine_spatial_visibility(scene, field, settings, options);
     }
 

@@ -9,11 +9,12 @@
 #include <cmath>
 #include <limits>
 #include <map>
-#include <set>
 #include <stdexcept>
 #include <tuple>
+#include <unordered_set>
 
 #include "common/profiler.h"
+#include "enhanced/lighting/bake_material.h"
 #include "enhanced/lighting/bake_math.h"
 #include "enhanced/lighting/bake_scene.h"
 #include "enhanced/lighting/probe_bricks.h"
@@ -31,6 +32,21 @@ unsigned facing_side(Float3 normal) {
     );
     return axis * 2 + unsigned(normal[axis] < 0);
 }
+
+using SurfaceKey = std::tuple<Float3, unsigned, unsigned, bool>;
+
+struct SurfaceKeyHash {
+    std::size_t operator()(const SurfaceKey& key) const noexcept {
+        const auto& [position, basin, side, water] = key;
+        std::uint64_t hash = 14695981039346656037ull;
+        for (const float coordinate : position) {
+            hash = (hash ^ std::hash<float>{}(coordinate)) * 1099511628211ull;
+        }
+        hash = (hash ^ basin) * 1099511628211ull;
+        hash = (hash ^ side) * 1099511628211ull;
+        return static_cast<std::size_t>((hash ^ unsigned(water)) * 1099511628211ull);
+    }
+};
 
 // Face a two-sided hit toward the viewing position.
 Float3 facing_normal(const RTCHit& hit, Float3 view) {
@@ -50,6 +66,40 @@ std::array<Float3, 256> distant_view_directions(unsigned phase) {
         result[i] = {horizontal * std::cos(azimuth), horizontal * std::sin(azimuth), z};
     }
     return result;
+}
+
+// Bound temporary receiver storage and merge worker results in their original viewpoint order.
+template <typename Samples, typename Trace, typename Merge>
+void sample_in_order(
+    std::size_t count,
+    const Scene& scene,
+    const std::optional<Scene>& water,
+    const BakeExecution& execution,
+    Trace trace,
+    Merge merge
+) {
+    constexpr std::size_t kViewsPerChunk = 16;
+    constexpr std::size_t kChunksPerBatch = 32;
+    std::array<Samples, kChunksPerBatch> samples;
+    for (std::size_t start = 0; start < count; start += kViewsPerChunk * kChunksPerBatch) {
+        const auto chunks =
+            std::min(kChunksPerBatch, (count - start + kViewsPerChunk - 1) / kViewsPerChunk);
+        parallel_bake_indices(chunks, execution, [&](std::size_t chunk) {
+            auto& local = samples[chunk];
+            local.clear();
+            const auto first = start + chunk * kViewsPerChunk;
+            for (auto index = first; index < std::min(first + kViewsPerChunk, count); ++index) {
+                trace(index, local);
+            }
+            scene.check_error();
+            if (water) {
+                water->check_error();
+            }
+        });
+        for (std::size_t chunk = 0; chunk < chunks; ++chunk) {
+            merge(samples[chunk]);
+        }
+    }
 }
 
 }  // namespace
@@ -96,19 +146,19 @@ Float3 receiver_up(Float3 position, const std::optional<Float3>& gravity_centre)
 }
 
 std::vector<PlayableSurfaceSample> sample_playable_surfaces(
-    const BakeScene& source,
+    const Scene& scene,
     const BakeScene& water,
     std::span<const EnvironmentFloorSample> floors,
-    unsigned threads,
+    const BakeExecution& execution,
     const std::optional<Float3>& gravity_centre
 ) {
+    const profiling::Zone timing("Sample playable surfaces");
     if (floors.empty()) {
         return {};
     }
-    Scene scene(source, {}, {.threads = threads, .prepare_emission_averages = false});
     std::optional<Scene> water_scene;
     if (!water.triangles.empty()) {
-        water_scene.emplace(water, Float3{}, SceneOptions{.threads = threads});
+        water_scene.emplace(water, Float3{}, SceneOptions{.threads = execution.threads});
     }
     std::vector<Float3> directions;
 
@@ -125,11 +175,13 @@ std::vector<PlayableSurfaceSample> sample_playable_surfaces(
         }
     }
 
-    std::set<std::tuple<Float3, unsigned, unsigned, bool>> visited;
+    // Only membership is queried; receiver insertion order remains floor and direction order.
+    std::unordered_set<SurfaceKey, SurfaceKeyHash> visited;
     std::vector<PlayableSurfaceSample> result;
 
-    // Look around from each floor.
-    for (const auto& floor : floors) {
+    // Trace independently, then keep the first sample in the original floor and direction order.
+    const auto sample_floor = [&](std::size_t index, std::vector<PlayableSurfaceSample>& samples) {
+        const auto& floor = floors[index];
         const auto up = receiver_up(floor.position, gravity_centre);
         const auto eye = add(floor.position, mul(up, 1.25f));
         const unsigned basin = floor.island.value_or(~0u);
@@ -144,11 +196,7 @@ std::vector<PlayableSurfaceSample> sample_playable_surfaces(
                 const auto point = add(eye, mul(direction, ray.ray.tfar));
                 const auto view = mul(direction, -1);
                 const auto normal = facing_normal(ray.hit, view);
-                const unsigned side = facing_side(normal);
-                const Float3 cell{std::floor(point[0]), std::floor(point[1]), std::floor(point[2])};
-                if (visited.emplace(cell, basin, side, liquid).second) {
-                    result.push_back({point, normal, view, basin, liquid});
-                }
+                samples.push_back({point, normal, view, basin, liquid});
             };
             record(hit, false);
             // Water is transparent: keep the visible bed, and also sample the interface
@@ -157,7 +205,20 @@ std::vector<PlayableSurfaceSample> sample_playable_surfaces(
                 record(water_scene->trace(eye, direction, .01f, hit.ray.tfar), true);
             }
         }
-    }
+    };
+
+    sample_in_order<std::vector<PlayableSurfaceSample>>(
+        floors.size(), scene, water_scene, execution, sample_floor, [&](const auto& samples) {
+            for (const auto& sample : samples) {
+                const auto& p = sample.position;
+                const Float3 cell{std::floor(p[0]), std::floor(p[1]), std::floor(p[2])};
+                if (visited.emplace(cell, sample.basin, facing_side(sample.normal), sample.water)
+                        .second) {
+                    result.push_back(sample);
+                }
+            }
+        }
+    );
 
     scene.check_error();
     if (water_scene) {
@@ -198,9 +259,11 @@ std::vector<PlayableSurfaceSample> sample_visible_surfaces(
     const Scene& scene,
     const BakeScene& water,
     std::span<const EnvironmentFloorSample> floors,
+    const BakeExecution& execution,
     std::span<const Float3> cutscene_cameras,
     const std::optional<Float3>& gravity_centre
 ) {
+    const profiling::Zone timing("Sample distant and cutscene surfaces");
     std::optional<Scene> water_scene;
     if (!water.triangles.empty()) {
         water_scene.emplace(water, Float3{}, SceneOptions{.prepare_emission_averages = false});
@@ -213,57 +276,78 @@ std::vector<PlayableSurfaceSample> sample_visible_surfaces(
 
     constexpr float patch_size = 4;
     // Keep gameplay and cutscene witnesses separate so both report their measured coverage.
-    std::map<std::tuple<bool, Float3, unsigned, bool>, PlayableSurfaceSample> patches;
-    const auto sample_view = [&](Float3 eye, unsigned basin, std::size_t index, bool cutscene) {
-        const float minimum_distance = cutscene ? 0.f : kSurfaceApronDistance;
+    using Patches = std::map<std::tuple<bool, Float3, unsigned, bool>, PlayableSurfaceSample>;
+    Patches patches;
+    const auto sample_view =
+        [&](Patches& local, Float3 eye, unsigned basin, std::size_t index, bool cutscene) {
+            const float minimum_distance = cutscene ? 0.f : kSurfaceApronDistance;
 
-        // Use the first hit so foreground objects still occlude the background.
-        for (const auto direction : directions[index % directions.size()]) {
-            const auto hit =
-                scene.trace(eye, direction, .01f, std::numeric_limits<float>::infinity());
-            const auto record = [&](const RTCRayHit& ray, bool liquid) {
-                if (ray.hit.geomID == RTC_INVALID_GEOMETRY_ID || ray.ray.tfar <= minimum_distance) {
-                    return;
-                }
-                const auto position = add(eye, mul(direction, ray.ray.tfar));
-                const auto view = mul(direction, -1);
-                const auto normal = facing_normal(ray.hit, view);
-                const Float3 cell{
-                    std::floor(position[0] / patch_size),
-                    std::floor(position[1] / patch_size),
-                    std::floor(position[2] / patch_size)
-                };
-                const PlayableSurfaceSample sample{
-                    position, normal, view, basin, liquid, ray.ray.tfar, cutscene
-                };
-                const auto [it, inserted] =
-                    patches.try_emplace({cutscene, cell, facing_side(normal), liquid}, sample);
+            // Use the first hit so foreground objects still occlude the background.
+            for (const auto direction : directions[index % directions.size()]) {
+                const auto hit =
+                    scene.trace(eye, direction, .01f, std::numeric_limits<float>::infinity());
+                const auto record = [&](const RTCRayHit& ray, bool liquid) {
+                    if (ray.hit.geomID == RTC_INVALID_GEOMETRY_ID
+                        || ray.ray.tfar <= minimum_distance) {
+                        return;
+                    }
+                    const auto position = add(eye, mul(direction, ray.ray.tfar));
+                    const auto view = mul(direction, -1);
+                    const auto normal = facing_normal(ray.hit, view);
+                    const Float3 cell{
+                        std::floor(position[0] / patch_size),
+                        std::floor(position[1] / patch_size),
+                        std::floor(position[2] / patch_size)
+                    };
+                    const PlayableSurfaceSample sample{
+                        position, normal, view, basin, liquid, ray.ray.tfar, cutscene
+                    };
+                    const auto [it, inserted] =
+                        local.try_emplace({cutscene, cell, facing_side(normal), liquid}, sample);
 
-                // Prefer the closest confirmed viewpoint so patch density follows the visible scale.
-                if (!inserted && sample.view_distance < it->second.view_distance) {
-                    it->second = sample;
+                    // Prefer the closest confirmed viewpoint so patch density follows the visible scale.
+                    if (!inserted && sample.view_distance < it->second.view_distance) {
+                        it->second = sample;
+                    }
+                };
+                record(hit, false);
+                if (water_scene && hit.ray.tfar > minimum_distance) {
+                    record(water_scene->trace(eye, direction, .01f, hit.ray.tfar), true);
                 }
-            };
-            record(hit, false);
-            if (water_scene && hit.ray.tfar > minimum_distance) {
-                record(water_scene->trace(eye, direction, .01f, hit.ray.tfar), true);
             }
-        }
-    };
+        };
 
-    for (std::size_t index = 0; index < floors.size(); ++index) {
+    const auto trace = [&](std::size_t index, Patches& local) {
+        if (index >= floors.size()) {
+            const auto camera = index - floors.size();
+            sample_view(local, cutscene_cameras[camera], ~0u, camera, true);
+            return;
+        }
         const auto& floor = floors[index];
         const auto up = receiver_up(floor.position, gravity_centre);
         const auto foot = add(floor.position, mul(up, .08f));
         const float roof = scene.trace(foot, up, .02f, 2.75f).ray.tfar;
         if (roof >= .75f) {
             const auto eye = add(foot, mul(up, std::min(2.5f, roof - .15f)));
-            sample_view(eye, floor.island.value_or(~0u), index, false);
+            sample_view(local, eye, floor.island.value_or(~0u), index, false);
         }
-    }
-    for (std::size_t index = 0; index < cutscene_cameras.size(); ++index) {
-        sample_view(cutscene_cameras[index], ~0u, index, true);
-    }
+    };
+    sample_in_order<Patches>(
+        floors.size() + cutscene_cameras.size(),
+        scene,
+        water_scene,
+        execution,
+        trace,
+        [&](const Patches& local) {
+            // Keep the earliest witness when distances tie.
+            for (const auto& [key, sample] : local) {
+                const auto [it, inserted] = patches.try_emplace(key, sample);
+                if (!inserted && sample.view_distance < it->second.view_distance) {
+                    it->second = sample;
+                }
+            }
+        }
+    );
 
     scene.check_error();
     if (water_scene) {
@@ -358,7 +442,7 @@ std::vector<PlayableSurfaceSample> sample_structure_surfaces(
         }
         const auto cross_normal = cross(add(b, mul(a, -1)), add(c, mul(a, -1)));
         if (dot(cross_normal, cross_normal) < 1e-12f
-            || bake_material(scene.input, triangle, 1.f / 3, 1.f / 3)[3] < triangle.alpha_cutoff) {
+            || material_opacity(scene.input, triangle, 1.f / 3, 1.f / 3) < triangle.alpha_cutoff) {
             continue;
         }
         const auto normal = unit(cross_normal);

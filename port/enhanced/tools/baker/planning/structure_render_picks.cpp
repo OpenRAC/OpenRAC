@@ -10,6 +10,7 @@
 #include <stdexcept>
 
 #include "common/log.h"
+#include "enhanced/lighting/bake_material.h"
 #include "enhanced/lighting/bake_scene.h"
 #include "enhanced/lighting/environment_bake.h"
 #include "enhanced/lighting/interior_inference_internal.h"
@@ -49,7 +50,7 @@ void sample_render_triangle(
     auto normal = cross(ab, ac);
     normal = mul(normal, (dot(normal, pick.view) < 0 ? -1.f : 1.f) / length(normal));
     const auto sample = [&](float u, float v) {
-        if (bake_material(scene, triangle, u, v)[3] < triangle.alpha_cutoff) {
+        if (bake_detail::material_opacity(scene, triangle, u, v) < triangle.alpha_cutoff) {
             return;
         }
         if (samples.size() >= 524'288) {

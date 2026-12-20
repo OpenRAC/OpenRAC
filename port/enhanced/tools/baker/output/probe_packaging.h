@@ -13,7 +13,7 @@
 
 namespace openrac::lighting {
 struct PlayableSurfaceSample;
-struct ProbeBatchOptions;
+struct PreparedProbeBatch;
 
 // Expanded CPU maps and the verified free lookup, shared by reflection and hint sampling.
 struct FreeProbeField {
@@ -38,7 +38,7 @@ std::string hash_probe_brick_sidecar(
 // Adds free brick coverage on a supported, staged authoring bake.
 // Returns the coverage report, or an empty string when the sparse fallback is sufficient.
 std::string bake_automatic_bricks(
-    const ProbeBatchOptions& batch,
+    const PreparedProbeBatch& batch,
     bool compress,
     BakeExecution execution,
     std::span<const BrickProbe> authored_positions = {},

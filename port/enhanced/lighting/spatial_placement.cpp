@@ -16,6 +16,7 @@
 #include <stdexcept>
 
 #include "common/log.h"
+#include "common/profiler.h"
 #include "enhanced/lighting/bake_math.h"
 #include "enhanced/lighting/bake_scene.h"
 #include "enhanced/lighting/environment_gi.h"
@@ -271,6 +272,10 @@ void fit_visible_reflection_surfaces(
     constexpr float apron = 2.f;
     const std::vector<EnvironmentInfluence> original(influences.begin(), influences.end());
     const auto& volumes = spatial.reflection.volumes;
+    std::vector<std::vector<std::size_t>> by_basin(spatial.field.basins.size());
+    for (std::size_t i = 0; i < influences.size(); ++i) {
+        by_basin[volumes[i].basin].push_back(i);
+    }
     for (const auto& surface : spatial.surface_receivers) {
         if (surface.basin == ~0u) {
             continue;
@@ -278,9 +283,8 @@ void fit_visible_reflection_surfaces(
         const auto point = add(surface.position, mul(surface.normal, .5f));
         float best = -apron;
         auto selected = influences.size();
-        for (std::size_t i = 0; i < influences.size(); ++i) {
-            if (volumes[i].basin != surface.basin
-                || surface_margin(original[i], point) < blend - apron) {
+        for (const auto i : by_basin[surface.basin]) {
+            if (surface_margin(original[i], point) < blend - apron) {
                 continue;
             }
             const float margin = surface_margin(influences[i], point);
@@ -461,18 +465,18 @@ struct CaptureInputs {
 
 // Places one reflection capture per basin of a spatial placement.
 struct CapturePlacer {
-    // Prepares the scenes of `render` and `geometry`, and the GI of `gi`.
+    // Borrows the prepared render and collision scenes and the GI field.
     CapturePlacer(
-        const BakeScene& render,
-        const BakeScene& geometry,
+        const Scene& render,
+        const Scene& geometry,
         std::span<const ProbeVolume> gi,
         const CaptureInputs& inputs,
         EnvironmentPlacementReport& report,
         const ProbeBricks* bricks,
         const ProbeVolume* captures
     )
-        : scene(render, {}, {.prepare_emission_averages = false}),
-          collision(geometry, {}, {.prepare_emission_averages = false}),
+        : scene(render),
+          collision(geometry),
           lighting(gi, bricks, captures),
           field(inputs.spatial.field),
           plan(inputs.spatial.reflection),
@@ -572,29 +576,50 @@ struct CapturePlacer {
     // Measure support at the shared surface receivers with the final reflection and GI fields.
     void report_surface_coverage(
         std::span<const PlayableSurfaceSample> surfaces,
-        std::span<const EnvironmentInfluence> influences
+        std::span<const EnvironmentInfluence> influences,
+        const BakeExecution& execution
     ) {
-        for (const auto& surface : surfaces) {
-            if (surface.basin == ~0u) {
-                continue;
-            }
-            ++report.visible_surface_receivers;
-            const auto receiver = add(surface.position, mul(surface.normal, .5f));
-            report.visible_surface_reflection_misses +=
-                std::ranges::none_of(influences, [&](const auto& box) {
+        const profiling::Zone timing("Report reflection surface support");
+
+        struct Counts {
+            unsigned receivers = 0, reflection_misses = 0, gi_misses = 0, gi_sparse = 0;
+        };
+
+        constexpr std::size_t chunk_size = 256;
+        std::vector<Counts> chunks((surfaces.size() + chunk_size - 1) / chunk_size);
+        parallel_bake_indices(chunks.size(), execution, [&](std::size_t index) {
+            auto& counts = chunks[index];
+            for (const auto& surface : surfaces.subspan(
+                     index * chunk_size, std::min(chunk_size, surfaces.size() - index * chunk_size)
+                 )) {
+                if (surface.basin == ~0u) {
+                    continue;
+                }
+                ++counts.receivers;
+                const auto receiver = add(surface.position, mul(surface.normal, .5f));
+                counts.reflection_misses += std::ranges::none_of(influences, [&](const auto& box) {
                     return surface_margin(box, receiver) >= .75f;
                 });
-            ProbeRegionSupport support;
-            const auto sample = lighting.sample_result(
-                surface.position, surface.normal, surface.view, options, &support
-            );
-            report.visible_surface_gi_misses += !sample;
-            report.visible_surface_gi_sparse += sample.has_value() && support.dense == 0;
+                const auto support =
+                    lighting.support(surface.position, surface.normal, surface.view, options);
+                counts.gi_misses += !support;
+                counts.gi_sparse += support.has_value() && *support == 0;
+            }
+        });
+        for (const auto& counts : chunks) {
+            report.visible_surface_receivers += counts.receivers;
+            report.visible_surface_reflection_misses += counts.reflection_misses;
+            report.visible_surface_gi_misses += counts.gi_misses;
+            report.visible_surface_gi_sparse += counts.gi_sparse;
         }
     }
 
     // Every cell must be covered.
     void check_coverage(const std::vector<EnvironmentInfluence>& influences) {
+        std::vector<std::vector<unsigned>> by_basin(field.basins.size());
+        for (unsigned i = 0; i < influences.size(); ++i) {
+            by_basin[report.influence_owners[i]].push_back(i);
+        }
         // Check each cell.
         for (const auto& cell : field.cells) {
             EnvironmentCoverageReceiver receiver;
@@ -602,10 +627,9 @@ struct CapturePlacer {
             receiver.position = cell.position;
 
             // Each region.
-            for (unsigned i = 0; i < influences.size(); ++i) {
+            for (const auto i : by_basin[cell.basin]) {
                 // Its basin's region that covers it.
-                if (report.influence_owners[i] == cell.basin
-                    && environment_probe_coverage(report.capture_bounds[i], cell.position) >= .2f) {
+                if (environment_probe_coverage(report.capture_bounds[i], cell.position) >= .2f) {
                     receiver.probes.push_back(influences[i].capture);
                 }
             }
@@ -628,8 +652,8 @@ struct CapturePlacer {
         }
     }
 
-    Scene scene;                                     // Render geometry.
-    Scene collision;                                 // Collision geometry.
+    const Scene& scene;                              // Render geometry.
+    const Scene& collision;                          // Collision geometry.
     const CaptureGi lighting;                        // GI at the captures.
     const SpatialWatershed& field;                   // Basins.
     const SpatialVolumePlan& plan;                   // Reflection volumes.
@@ -644,14 +668,25 @@ private:
     // Places the capture of `basin`, trying its cells `basin_cells` nearest the centre first.
     void place_basin(unsigned basin, const std::vector<unsigned>& basin_cells) {
         const auto& domain = field.basins[basin];
-        auto ordered = basin_cells;
-
-        std::stable_sort(ordered.begin(), ordered.end(), [&](unsigned a, unsigned b) {
+        const auto nearer = [&](unsigned a, unsigned b) {
             const auto da = add(field.cells[a].position, mul(domain.centre, -1));
             const auto db = add(field.cells[b].position, mul(domain.centre, -1));
             return dot(da, da) < dot(db, db);
-        });
-        const auto [selected, camera] = choose_camera(basin, ordered);
+        };
+        // Most basin centres accept their nearest cell. Sort the full sequence only on retry.
+        const auto nearest = std::min_element(basin_cells.begin(), basin_cells.end(), nearer);
+        const auto first_camera =
+            nearest == basin_cells.end() ? std::nullopt : camera_in_cell(*nearest, 0);
+        unsigned selected = ~0u;
+        Float3 camera;
+        if (first_camera) {
+            selected = *nearest;
+            camera = *first_camera;
+        } else {
+            auto ordered = basin_cells;
+            std::stable_sort(ordered.begin(), ordered.end(), nearer);
+            std::tie(selected, camera) = choose_camera(basin, ordered);
+        }
 
         EnvironmentProbe probe;
 
@@ -888,11 +923,13 @@ SpatialPlacement build_spatial_placement(
     const SpatialPlacementSettings& placement,
     const BakeExecution& execution
 ) {
+    const profiling::Zone timing("Build spatial placement");
     SpatialPlacement result;
     const auto& [watershed, reflection_box_distance] = placement;
 
     result.air_height = settings.traversal.player_height * watershed.air_height_scale;
-    result.field = build_spatial_watershed(geometry, floors, settings, watershed, execution);
+    const Scene scene(geometry);
+    result.field = build_spatial_watershed(scene, floors, settings, watershed, execution);
 
     // Report tiled link storage.
     if (result.field.uses_tiled_links()) {
@@ -909,12 +946,13 @@ SpatialPlacement build_spatial_placement(
     }
     const SpatialVolumeFitData fit_data(result.field);
     if (reflection_box_distance) {
+        const profiling::Zone phase("Fit reflection volumes");
         SpatialVolumeFitSettings reflection;
         reflection.maximum_extent = 2 * *reflection_box_distance;
         reflection.maximum_parts = 64;
         result.reflection = fit_spatial_volumes(fit_data, reflection, execution);
         const auto tops = spatial_reflection_coverage_tops(
-            geometry, result.field, settings.traversal.player_height * 12, settings.ray_bias
+            scene, result.field, settings.traversal.player_height * 12, settings.ray_bias, execution
         );
         extend_spatial_reflection_coverage(fit_data, result.reflection, tops, execution);
         check_reflection_fit(result);
@@ -926,6 +964,7 @@ SpatialPlacement build_spatial_placement(
 RoomLayout spatial_floor_layout(
     const SpatialWatershed& field, std::vector<EnvironmentFloorSample>& floors
 ) {
+    const profiling::Zone timing("Map floors and draw medial paths");
     RoomLayout layout;
 
     layout.owners.assign(floors.size(), ~0u);
@@ -972,7 +1011,9 @@ std::vector<EnvironmentProbe> place_spatial_environment_probes(
     EnvironmentPlacementReport& report,
     std::vector<EnvironmentInfluence>& influences,
     const ProbeBricks* bricks,
-    const ProbeVolume* captures
+    const ProbeVolume* captures,
+    const Scene* prepared_render,
+    const BakeExecution& execution
 ) {
     report = {};
     report.layered_regions = true;
@@ -982,14 +1023,32 @@ std::vector<EnvironmentProbe> place_spatial_environment_probes(
         throw std::runtime_error("layered basins exceed reflection photograph budget");
     }
 
+    std::optional<Scene> owned_render, owned_collision;
+    if (!prepared_render) {
+        owned_render
+            .emplace(render, std::nullopt, SceneOptions{.prepare_emission_averages = false});
+        prepared_render = &*owned_render;
+    }
+    const auto* collision = prepared_render;
+    if (&geometry != &render) {
+        owned_collision
+            .emplace(geometry, std::nullopt, SceneOptions{.prepare_emission_averages = false});
+        collision = &*owned_collision;
+    }
     CapturePlacer placer(
-        render, geometry, gi, {floors, settings, options, spatial}, report, bricks, captures
+        *prepared_render,
+        *collision,
+        gi,
+        {floors, settings, options, spatial},
+        report,
+        bricks,
+        captures
     );
 
     placer.count_floors();
     placer.place_all();
     placer.add_influences(spatial, influences);
-    placer.report_surface_coverage(spatial.surface_receivers, influences);
+    placer.report_surface_coverage(spatial.surface_receivers, influences, execution);
     placer.check_coverage(influences);
     report.coverage_hash = environment_capture_hash(placer.captures, 0, influences);
     placer.scene.check_error();

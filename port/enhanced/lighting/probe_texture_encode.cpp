@@ -8,7 +8,10 @@
 #include <algorithm>
 #include <atomic>
 #include <cfenv>
+#include <cstring>
 #include <stdexcept>
+#include <string_view>
+#include <unordered_map>
 
 #include "common/profiler.h"
 #include "enhanced/lighting/environment.h"
@@ -110,6 +113,71 @@ struct TextureJob {
     bool probe_gutters;              // Keeps paired borders inside each eight-texel tile.
 };
 
+// Exact duplicates can share physical compressed blocks, including unused atlas tiles.
+struct TileBatch {
+    std::vector<unsigned> unique;
+    std::vector<std::pair<unsigned, unsigned>> duplicates;
+};
+
+TileBatch collect_tiles(const TextureJob& job, unsigned count) {
+    const profiling::Zone timing("Deduplicate probe tiles");
+    TileBatch batch;
+    batch.unique.reserve(count);
+    const unsigned columns = (job.width + 7) / 8;
+    const auto read = [&](unsigned index) {
+        return image_tile(
+            job.width, job.height, job.pixels, index % columns * 8, index / columns * 8
+        );
+    };
+    std::unordered_map<std::size_t, unsigned> first;
+    first.reserve(count);
+    for (unsigned index = 0; index < count; ++index) {
+        // A partial BC6H tile may have fewer physical blocks than an identical full tile.
+        if (job.format == ProbeTextureFormat::Bc6h
+            && (index % columns * 8 + 8 > job.width || index / columns * 8 + 8 > job.height)) {
+            batch.unique.push_back(index);
+            continue;
+        }
+        const auto tile = read(index);
+        const auto hash = std::hash<std::string_view>{}(
+            {reinterpret_cast<const char*>(tile.data()), sizeof(tile)}
+        );
+        const auto [entry, inserted] = first.try_emplace(hash, index);
+        if (!inserted) {
+            const auto original = read(entry->second);
+            if (std::memcmp(tile.data(), original.data(), sizeof(tile)) == 0) {
+                batch.duplicates.emplace_back(index, entry->second);
+                continue;
+            }
+        }
+        batch.unique.push_back(index);
+    }
+    return batch;
+}
+
+void copy_duplicate(const TextureJob& job, unsigned duplicate, unsigned original) {
+    if (job.format == ProbeTextureFormat::Astc8x8) {
+        std::copy_n(
+            job.output.begin() + std::size_t(original) * 16,
+            16,
+            job.output.begin() + std::size_t(duplicate) * 16
+        );
+        return;
+    }
+    const unsigned columns = (job.width + 7) / 8;
+    const std::size_t stride = std::size_t((job.width + 3) / 4) * 16;
+    const auto offset = [&](unsigned index) {
+        return std::size_t(index / columns) * 2 * stride + std::size_t(index % columns) * 32;
+    };
+    for (unsigned row = 0; row < 2; ++row) {
+        std::copy_n(
+            job.output.begin() + offset(original) + row * stride,
+            32,
+            job.output.begin() + offset(duplicate) + row * stride
+        );
+    }
+}
+
 // Encodes one complete tile; its output bytes never overlap another tile's blocks.
 void encode_tile(const TextureJob& job, unsigned tile_index, compression::AstcEncoder* astc) {
     const unsigned columns = (job.width + 7) / 8;
@@ -150,7 +218,8 @@ void encode_tiles(const TextureJob& job, const BakeExecution& execution) {
     // Expensive ASTC tiles vary in search cost; single-tile claims keep the whole worker pool busy.
     const unsigned tiles_per_batch =
         job.format == ProbeTextureFormat::Astc8x8 ? 1 : kBc6TilesPerBatch;
-    const unsigned tiles = ((job.width + 7) / 8) * ((job.height + 7) / 8);
+    const auto batch = collect_tiles(job, ((job.width + 7) / 8) * ((job.height + 7) / 8));
+    const auto tiles = static_cast<unsigned>(batch.unique.size());
     std::unique_ptr<BakeThreadPool> local;
 
     // Standalone callers own their budget; controllers lend the existing process-wide worker pool.
@@ -192,7 +261,7 @@ void encode_tiles(const TextureJob& job, const BakeExecution& execution) {
              begin = next.fetch_add(tiles_per_batch)) {
             // Encode each tile of the batch.
             for (unsigned tile = begin; tile < std::min(begin + tiles_per_batch, tiles); ++tile) {
-                encode_tile(job, tile, astc);
+                encode_tile(job, batch.unique[tile], astc);
             }
         }
     });
@@ -200,6 +269,9 @@ void encode_tiles(const TextureJob& job, const BakeExecution& execution) {
     // Every submitted task has drained before borrowed input storage can be released.
     if (!result) {
         throw std::runtime_error(result.error().message);
+    }
+    for (auto [duplicate, original] : batch.duplicates) {
+        copy_duplicate(job, duplicate, original);
     }
 }
 }  // namespace

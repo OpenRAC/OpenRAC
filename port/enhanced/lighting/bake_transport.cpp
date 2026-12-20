@@ -122,7 +122,9 @@ struct BounceLighting {
             add(surface.position, mul(surface.normal, settings.ray_bias)),
             settings.ray_bias,
             random,
-            settings
+            settings,
+            nullptr,
+            &surface.normal
         );
         const float cosine = std::max(0.0f, dot(surface.normal, light.direction));
 
@@ -204,6 +206,7 @@ Placement classify(
     // Trace beyond the moment range: it is not an occupancy boundary.
     Placement result;
     unsigned inside = 0;
+    std::size_t remaining = directions.size();
 
     // Paired crossing counts distinguish closed solids from open sheets.
     for (const auto& pair : directions) {
@@ -212,6 +215,13 @@ Placement classify(
         const bool reverse = crossing_parity(scene, position, pair[1], settings.ray_bias, result);
 
         inside += forward && reverse ? 1u : 0u;
+        --remaining;
+        // Outside placements do not use an exit. Stop once even unanimous remaining votes
+        // cannot reach the inside threshold; inside placements still find every possible exit.
+        if (static_cast<float>(inside + remaining) / static_cast<float>(directions.size())
+            < settings.min_inside_fraction) {
+            return {};
+        }
     }
 
     result.inside = static_cast<float>(inside) / static_cast<float>(directions.size())
