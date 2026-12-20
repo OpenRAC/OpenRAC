@@ -5,12 +5,14 @@
 // part as hostgen's asmc translates it, register for register, run on random scenes in synthetic
 // memory. The oracle is the expected value; the scenes' numbers are made up around level 0's view.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <random>
 #include <vector>
 
+#include "assets/geometry/shrub.h"
 #include "game/common/profile.h"
 #include "game/rac1/game_state.h"
 #include "game/rac1/shrub_proc.h"
@@ -666,11 +668,98 @@ void test_billboard_corners() {
         CHECK(std::fabs(left_top[2] - 4.5f) < 1e-4f);  // 4 high, 0.5 up
     }
 }
+
+// A class with sway mode 2 leans by the wind of its block, the frame counter and the eye; a class
+// whose mode does not sway gives no lean at all.
+void test_sway_reads_the_frame_counter() {
+    Ram ram;
+    std::mt19937 rng(2);
+    constexpr u32 kTick = 1234;              // a made-up frame count
+    constexpr std::uint16_t kSwayMode2 = 4;  // mode bit 2 alone: sway mode 2
+    const std::array<float, 3> origin = {10.0f, 5.0f, 2.0f};
+
+    build(ram, rng, {1, 1, false});
+    ram.put<std::uint16_t>(kInstances + 0x18, 0);
+    const u32 counter = game::rac1::sway_frame_counter(true, -1);
+
+    ram.put<u32>(counter, kTick);
+
+    // The eye at the origin, the shrub's block at `origin`.
+    for (int i = 0; i < 3; ++i) {
+        ram.put<float>(kBlock + 0x140 + 4 * static_cast<u32>(i), 0.0f);
+        ram.put<float>(kMatrices + 0x30 + 4 * static_cast<u32>(i), origin[static_cast<u32>(i)]);
+    }
+
+    const u32 table = game::rac1::shrub_class_table(true, -1);
+
+    ram.put<std::uint16_t>(kClassData + 0x14, 0);
+    CHECK(game::rac1::shrub_sway(ram.bytes, ntsc(), table, counter).empty());
+
+    ram.put<std::uint16_t>(kClassData + 0x14, kSwayMode2);
+    const auto got = game::rac1::shrub_sway(ram.bytes, ntsc(), table, counter);
+    const auto want = assets::rac1::wind_sway(2, kMatrices, kTick, origin);
+
+    CHECK(got.size() == 1 && want.has_value());
+
+    // The lean is only read when there is the one instance and the wind reaches it.
+    if (got.size() == 1 && want) {
+        CHECK(got[0] == *want);
+        CHECK(got[0][0] != 0.0f);
+    }
+}
+
+// A tie class with sway mode 1 leans its tie by the wind, with TieProc's phase from bits 9 to 17
+// of the tie's block address; the lean lands at the tie's place in the block array.
+void test_tie_sway_finds_the_tie() {
+    Ram ram;
+    constexpr u32 kTick = 77;                    // a made-up frame count
+    constexpr u32 kTieClass = 0x1300000;         // the tie class record
+    constexpr u32 kTieRecords = 0x1310000;       // its instance records
+    constexpr u32 kTieBlocks = 0x1400000;        // the tie block array
+    constexpr u32 kBlockSize = 0x1C0;            // one tie's block
+    constexpr u32 kGlobals = 0x15FF20 + 0x102C;  // NTSC-U boot: moby_end + the class count's place
+    constexpr std::uint16_t kSwayMode1 = 2;      // mode bit 1 alone: sway mode 1
+    const u32 block = kTieBlocks + 2 * kBlockSize;
+    const std::array<float, 3> origin = {-3.0f, 4.0f, 1.0f};
+    const u32 counter = game::rac1::sway_frame_counter(true, -1);
+
+    ram.put<u32>(counter, kTick);
+    ram.put<s32>(kGlobals, 1);
+    ram.put<u32>(kGlobals + 0xC, kTieBlocks);
+    ram.put<s32>(kGlobals + 0x10, 3);
+    ram.put<u32>(game::rac1::tie_class_table(true, -1), kTieClass);
+    ram.put<std::uint16_t>(kTieClass + 0x24, kSwayMode1);
+    ram.put<std::uint16_t>(kTieClass + 0x26, 1);
+    ram.put<u32>(kTieClass + 0x28, kTieRecords);
+    ram.put<u32>(kTieRecords + 0x10, block);
+
+    // The eye at the origin, the tie's origin at `origin`.
+    for (u32 i = 0; i < 3; ++i) {
+        ram.put<float>(kBlock + 0x140 + 4 * i, 0.0f);
+        ram.put<float>(block + 0x30 + 4 * i, origin[i]);
+    }
+
+    const auto got =
+        game::rac1::tie_sway(ram.bytes, ntsc(), game::rac1::tie_class_table(true, -1), counter, -1);
+    const auto want = assets::rac1::wind_sway(1, (block >> 9) & 0x1FF, kTick, origin);
+
+    CHECK(got.size() == 3 && want.has_value());
+
+    // The lean is only read when every tie has a place and the wind reaches the tie.
+    if (got.size() == 3 && want) {
+        CHECK(got[2] == *want);
+        constexpr std::array<float, 2> kStill{};
+
+        CHECK(got[0] == kStill && got[1] == kStill);
+    }
+}
 }  // namespace
 
-// Checks the replay against the translation, then the billboard's corners.
+// Checks the replay against the translation, then the billboard's corners, then the wind.
 int main() {
     test_matches_the_asm();
     test_billboard_corners();
+    test_sway_reads_the_frame_counter();
+    test_tie_sway_finds_the_tie();
     return openrac::test::result();
 }

@@ -318,6 +318,19 @@ public:
         return shrub_proc(ram, addresses(level), shrub_class_table(&m_boot == &kRac1Ntsc, level));
     }
 
+    [[nodiscard]] std::array<std::vector<std::array<float, 2>>, 2> scenery_sway(
+        std::span<const std::uint8_t> ram, int level
+    ) const override {
+        const bool ntsc = &m_boot == &kRac1Ntsc;
+        const GameAddresses& a = addresses(level);
+        const std::uint32_t frames = sway_frame_counter(ntsc, level);
+
+        return {
+            tie_sway(ram, a, tie_class_table(ntsc, level), frames, level),
+            shrub_sway(ram, a, shrub_class_table(ntsc, level), frames),
+        };
+    }
+
     [[nodiscard]] std::uint32_t shown_chain(
         std::span<const std::uint8_t> ram, int level
     ) const override {

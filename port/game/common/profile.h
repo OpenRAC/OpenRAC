@@ -238,6 +238,15 @@ public:
         return {};
     }
 
+    // The wind lean the game's tie (0) and shrub (1) renderers give each instance this frame, in
+    // the game's instance order (scene::GameScenery::sway), (0, 0) for one standing still; a layer
+    // is empty when none of it sways or it is not known. `level` as for read_state().
+    [[nodiscard]] virtual std::array<std::vector<std::array<float, 2>>, 2> scenery_sway(
+        std::span<const std::uint8_t> /*ram*/, int /*level*/
+    ) const {
+        return {};
+    }
+
     // Returns the game address of the display list of the frame being shown: the one of the
     // game's two list buffers it is not building; 0 when none is known. `level` as for
     // read_state(). Not asked of a game that sends_display_list().

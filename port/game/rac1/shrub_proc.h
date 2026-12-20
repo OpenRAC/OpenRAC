@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -27,6 +28,37 @@ std::uint32_t shrub_class_table(bool ntsc, int level);
 // `class_table` are not usable.
 std::vector<host::ShrubDraw> shrub_proc(
     std::span<const std::uint8_t> ram, const GameAddresses& a, std::uint32_t class_table
+);
+
+// The class pointer table TieProc walks in the program loaded: `level` 0..18, or the boot
+// program's for any other.
+std::uint32_t tie_class_table(bool ntsc, int level);
+
+// The frame counter TieProc's and ShrubProc's wind reads in the program loaded: `level` 0..18, or the boot
+// program's for any other.
+std::uint32_t sway_frame_counter(bool ntsc, int level);
+
+// ShrubProc's wind lean for the frame (assets/geometry/shrub.h wind_sway), one per shrub instance
+// in the game's order, (0, 0) for one that stands still now; empty when no class of the level
+// sways or the shrub globals or `class_table` are not usable. `frame_counter` as
+// sway_frame_counter() gives it.
+std::vector<std::array<float, 2>> shrub_sway(
+    std::span<const std::uint8_t> ram,
+    const GameAddresses& a,
+    std::uint32_t class_table,
+    std::uint32_t frame_counter
+);
+
+// TieProc's wind lean for the frame (the same shear as the shrubs', its phase from the tie's block
+// address), one per tie in the game's order, (0, 0) for one that stands still now; empty when no
+// class of the level sways or the tie globals or `class_table` are not usable. `frame_counter` as
+// sway_frame_counter() gives it; `level` as for tie_class_table().
+std::vector<std::array<float, 2>> tie_sway(
+    std::span<const std::uint8_t> ram,
+    const GameAddresses& a,
+    std::uint32_t class_table,
+    std::uint32_t frame_counter,
+    int level
 );
 
 }  // namespace openrac::game::rac1

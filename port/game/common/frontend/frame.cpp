@@ -2671,9 +2671,24 @@ std::optional<scene::GameScenery> scenery_matrices(
 ) {
     const auto words = g->render.profile->scenery_matrices();
 
-    // The world did not run, or the game never moves its scenery.
-    if (!world_ran || (words[0] == 0 && words[1] == 0)) {
+    // The world did not run: the last tick's scenery stays.
+    if (!world_ran) {
         return std::nullopt;
+    }
+
+    auto sway = g->render.profile->scenery_sway(ram, openrac_game_loaded_overlay());
+
+    // A game that never moves its scenery gives the wind alone, when anything sways.
+    if (words[0] == 0 && words[1] == 0) {
+        // No sway and no moves: nothing to give.
+        if (sway[0].empty() && sway[1].empty()) {
+            return std::nullopt;
+        }
+
+        scene::GameScenery swaying;
+
+        swaying.sway = std::move(sway);
+        return swaying;
     }
 
     auto captured = capture_scenery(
@@ -2702,6 +2717,7 @@ std::optional<scene::GameScenery> scenery_matrices(
 
     log_scenery_culls(result, mask.has_value(), tie_cap, shrub_cap);
     log_scenery_left_out(result, mask, tie_cap, shrub_cap);
+    captured.scenery.sway = std::move(sway);
 
     return std::move(captured.scenery);
 }

@@ -966,9 +966,11 @@ std::vector<Instance> LevelScene::resident_scenery(std::size_t k) const {
 
     // Keep each instance that is drawn, not moved by the game and not hidden by a mod.
     for (std::size_t i = 0; i < scenery.source.size(); ++i) {
-        // An instance left out by distance, moved to the mobys, or hidden by a mod is not resident.
+        // An instance left out by distance, moved or swayed with the mobys, or hidden by a mod is
+        // not resident.
         if ((!scenery.drawn.empty() && scenery.drawn[i] == 0)
-            || (i < moved.state.size() && moved.state[i] != 0) || mod_hidden(k, i)) {
+            || (i < moved.state.size() && moved.state[i] != 0) || mod_hidden(k, i)
+            || swaying(k, i)) {
             continue;
         }
 
@@ -1016,7 +1018,61 @@ void LevelScene::move_scenery(const GameScenery& game) {
         }
     }
 
+    m_swaying = 0;
+
+    // A layer is grouped again when the set of its swaying instances changes.
+    for (std::size_t k = 0; k < m_scenery.size(); ++k) {
+        // Only a change of who sways regroups the layer.
+        if (sway_layer(k, game.sway[k])) {
+            set_instances(kSceneryLayers[k], resident_scenery(k));
+        }
+    }
+
     flush_light_colours();
+}
+
+bool LevelScene::sway_layer(std::size_t k, const std::vector<std::array<float, 2>>& sway) {
+    constexpr std::array<float, 2> kStill{};
+    const std::size_t count = m_scenery[k].source.size();
+    // A lean for another number of instances (an edited level) sways none.
+    std::vector<std::array<float, 2>> next =
+        sway.size() == count ? sway : std::vector<std::array<float, 2>>{};
+    std::size_t swaying_now = 0;
+    bool changed = false;
+
+    // Count the swaying instances and see whether any started or stopped.
+    for (std::size_t i = 0; i < count; ++i) {
+        const bool now = i < next.size() && next[i] != kStill;
+
+        swaying_now += now ? 1 : 0;
+        changed = changed || now != swaying(k, i);
+    }
+
+    m_sway[k] = std::move(next);
+    m_swaying += swaying_now;
+
+    return changed;
+}
+
+bool LevelScene::swaying(std::size_t k, std::size_t i) const {
+    return i < m_sway[k].size() && m_sway[k][i] != std::array<float, 2>{};
+}
+
+Mat4 LevelScene::swayed(std::size_t k, std::size_t i, Mat4 matrix) const {
+    // An instance that does not sway keeps its matrix.
+    if (!swaying(k, i)) {
+        return matrix;
+    }
+
+    const auto [sx, sy] = m_sway[k][i];
+
+    // TieProc's and ShrubProc's shear: each of the three columns' x and y move by its z times the lean.
+    for (std::size_t c = 0; c < 3; ++c) {
+        matrix[(c * 4) + 0] += sx * matrix[(c * 4) + 2];
+        matrix[(c * 4) + 1] += sy * matrix[(c * 4) + 2];
+    }
+
+    return matrix;
 }
 
 int LevelScene::drawn_terrain_chunk(std::size_t fragment_count) const {
@@ -1537,18 +1593,28 @@ void LevelScene::add_moved_scenery(
         const Scenery& scenery = m_scenery[k];
         const MovedScenery& moved = m_moved[k];
 
-        // Each instance the game moved and that is drawn.
-        for (std::size_t i = 0; i < moved.state.size() && i < scenery.source.size(); ++i) {
-            // Only moved (state 1), drawn and not mod-hidden instances join the mobys.
-            if (moved.state[i] != 1 || (!scenery.drawn.empty() && scenery.drawn[i] == 0)
-                || mod_hidden(k, i)) {
+        // Each instance the game moved or the wind sways, and that is drawn.
+        for (std::size_t i = 0; i < scenery.source.size(); ++i) {
+            const std::uint8_t state = i < moved.state.size() ? moved.state[i] : 0;
+            const bool sway = swaying(k, i);
+
+            // Only moved (state 1) or swaying, drawn and not mod-hidden instances join the mobys.
+            if ((state != 1 && !sway) || state == 2
+                || (!scenery.drawn.empty() && scenery.drawn[i] == 0) || mod_hidden(k, i)) {
                 continue;
             }
 
             Instance instance = scenery.source[i];
+            const Mat4& now = state == 1 ? moved.matrix[i] : instance.matrix;
 
-            instance.matrix = at ? at(k, i, moved.matrix[i]) : moved.matrix[i];
-            instance.occlusion = Pvs::kAlways;
+            // Between ticks the place is blended and the tick's lean put on it.
+            instance.matrix = swayed(k, i, at ? at(k, i, now) : now);
+
+            // Only a moved instance leaves its place in the visibility grid.
+            if (state == 1) {
+                instance.occlusion = Pvs::kAlways;
+            }
+
             // A stable identity for the motion history: layer and place, apart from the mobys'
             // addresses (below 0x2000000).
             instance.temporal_id = (std::uint64_t{k + 1} << 40) | i;
@@ -1585,6 +1651,7 @@ void LevelScene::add_shrub_effects(std::vector<Instance>& live) const {
         if (draw.mesh != 0 && draw.mesh < 0x80) {
             Instance mesh = source[i];
 
+            mesh.matrix = swayed(1, i, mesh.matrix);
             mesh.tint[3] = static_cast<float>(draw.mesh) / 128.0f;
             mesh.blend = 4;
             live.push_back(mesh);

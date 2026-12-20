@@ -955,6 +955,9 @@ void LevelScene::keep_scenery(const LevelData& level) {
         scenery.drawn.clear();
         m_moved[k] = {};
     }
+
+    m_sway = {};
+    m_swaying = 0;
 }
 
 // Keeps the shrubs' billboards and their colours.
@@ -1873,6 +1876,8 @@ void LevelScene::release_culling() {
     m_scenery = {};
     m_moved = {};
     m_moved_count = 0;
+    m_sway = {};
+    m_swaying = 0;
     m_shrub_draws.clear();
     m_shrub_billboards.clear();
     m_shrub_colours.clear();

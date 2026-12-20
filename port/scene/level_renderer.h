@@ -82,6 +82,10 @@ struct GameScenery {
     // The ties a mod hides (openrac_api.tie_hide), sorted: for every game, with or without the
     // records above.
     std::vector<int> mod_hidden_ties;
+    // Per tie (0) and per shrub (1), TieProc's and ShrubProc's wind lean this tick
+    // (GameProfile::scenery_sway): x and y move by these times the height above the instance's
+    // origin. Empty: none of the layer sways.
+    std::array<std::vector<std::array<float, 2>>, 2> sway;
 };
 
 // Which of the sky's shells a sky pass draws. The game draws its sky's sprites (stars, glows)
@@ -262,6 +266,7 @@ public:
     // puts it; one whose matrix the game zeroed, or that its record hides, is not drawn. A layer
     // is grouped again only when the set of moved instances changes.
     // A tie that a point light reaches (its list) is lit again with it each tick, as the game does.
+    // A tie or shrub the wind sways (GameScenery::sway) leaves its layer the same way.
     void move_scenery(const GameScenery& scenery);
 
     // The instances move_scenery found moved, at their place now, appended to `live`, of the
@@ -274,8 +279,8 @@ public:
         const std::function<Mat4(std::size_t, std::size_t, const Mat4&)>& at = {}
     ) const;
 
-    // Returns whether move_scenery found any tie or shrub moved.
-    bool has_moved_scenery() const { return m_moved_count > 0; }
+    // Returns whether move_scenery found any tie or shrub moved or swayed.
+    bool has_moved_scenery() const { return m_moved_count > 0 || m_swaying > 0; }
 
     // Draws depth-tested rigid and skinned velocities into the caller's target, without changing history.
     void draw_motion(
@@ -1060,6 +1065,17 @@ private:
     std::array<MovedScenery, kSceneryLayers.size()> m_moved;  // One per scenery layer.
     std::vector<int> m_mod_hidden_ties;  // GameScenery::mod_hidden_ties, sorted
     std::size_t m_moved_count = 0;       // instances moved now, over both layers
+    // GameScenery::sway as move_scenery last took it, and how many instances sway now.
+    std::array<std::vector<std::array<float, 2>>, kSceneryLayers.size()> m_sway;
+    std::size_t m_swaying = 0;
+    // Takes scenery layer `k`'s wind lean `sway` for the tick, adding its swaying instances to
+    // m_swaying; returns whether the set of its swaying instances changed.
+    bool sway_layer(std::size_t k, const std::vector<std::array<float, 2>>& sway);
+    // Returns whether instance `i` of scenery layer `k` sways now.
+    [[nodiscard]] bool swaying(std::size_t k, std::size_t i) const;
+    // Returns `matrix` leaned by the sway of instance `i` of scenery layer `k`: each column's x
+    // and y move by its z times it.
+    [[nodiscard]] Mat4 swayed(std::size_t k, std::size_t i, Mat4 matrix) const;
     // A layer's instances as the scene draws them: its chosen ones (choose_scenery) or all of
     // them, without the ones the game moved or removed.
     std::vector<Instance> resident_scenery(std::size_t k) const;
