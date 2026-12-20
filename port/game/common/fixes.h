@@ -5,7 +5,7 @@
 // Each is an entry of kind "fix" in the game's list of differences
 // (port/game/<game>/differences.json), a setting of its own in the settings file (`fix_... = 1`,
 // settings.cpp) and a switch on the launcher's page for the game. The game's own menus do not list
-// them. docs/port/SETTINGS.md section 8 says how one is added.
+// them. docs/port/SETTINGS.md section 7 says how one is added.
 //
 // The table is the program's disc's fixes, written at configure time from that file
 // (cmake/Differences.cmake). The code a fix changes asks for its flag once

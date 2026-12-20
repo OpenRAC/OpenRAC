@@ -110,12 +110,14 @@
 
 <style>
   /* The Mods switch off: said above the lists, with the way to turn it on. */
+  /* Inset as the cards around it (their text at 22 px), and the button 8 px from three edges. */
   .notice {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 8px 10px 8px 12px;
-    border-radius: var(--radius-sm);
+    min-height: 56px;
+    padding: 8px 8px 8px 22px;
+    border-radius: var(--radius);
     /* Warm, as the Get mods card: a hint about the game, not a grey slab. */
     background: color-mix(in srgb, var(--amber) 9%, var(--panel));
     --control: color-mix(in srgb, var(--amber) 16%, var(--panel));

@@ -9,10 +9,6 @@ run of the port (its `OPENRAC_RAC3_NET_LOG` trace or the server's log), **C** re
 only (disassembly or the decomp's matched C), **I** inferred (section 6 gives each reason and a
 plan to confirm it).
 
-Working material: `~/RACSwarm/rac3-mp-work/` (the unpacked images `pal/`, `us/`; the query tools in
-`tools/`; each part's regenerating scripts in `transport/`, `lobby/`, `ingame/`). The three detailed
-parts this document merges are kept as written in `parts/`.
-
 Contents:
 - [Naming](#naming) (our id names, one prefix per layer)
 - [Opcode index](#index) (every item, its layer, marker and section; V/C/I counts per layer)
@@ -24,11 +20,7 @@ Contents:
    [4.6 the port's payloads](#l6)
 5. [Flows, roles and timing](#s5)
 6. [What is still inferred, and how to confirm it](#s6); [6.1 the cross-check with Horizon](#s6-horizon)
-7. The port: what it did, and stage 2 (7.6: protocol findings that affect it)
-
-The three analysis parts this document grew from are kept unchanged in `parts/` (`transport.md`,
-`lobby.md`, `ingame.md`); start-up, IOP modules, sockets, DNAS and the hook points live there.
-Verification scripts and notes of this version: `~/RACSwarm/rac3-mp-work/protocol-v2/` (names: `names.tsv`).
+7. What the port depends on (7.3: protocol findings that affect it)
 
 **Names.** Every packet, frame and message carries our name, defined in [Naming](#naming); the
 column "Horizon name" gives the public name only to recognise an item.
@@ -612,7 +604,7 @@ Failed, -981 NumFiltersAtMax, -980 FilterNotFound, -979 InvalidRequestMsg, -978 
 GameNameNotFound, -972 PlayerBanned, -971 ClanNotFound, -970 ClanNameInUse, -969 SessionKeyInvalid,
 -968 TextStringInvalid, -967 FilterFailed, -966 Fail. API return codes (MediusErrorCode, 0x001A3270):
 0 None, -5 SendingMessage, -11 SessionInactive, -14 NoResult, -15 NotInitialized, -16
-NotConnected, -17 AlreadyConnected, -19 CallMediusCloseBareBeforeReinitializing (others in parts/lobby.md).
+NotConnected, -17 AlreadyConnected, -19 CallMediusCloseBareBeforeReinitializing.
 
 **How many messages.** The library registers 267 (class, type) handlers (0x00182610). It can send
 **77 requests** (one per (class, type); the "79" is not a count in the binary: 77 requests plus
@@ -1169,7 +1161,7 @@ owner client (-1 none), +0x08 **creator client index**, +0x0C name, +0x1C data, 
 ### 4.6 Layer 6: the port's own payloads (`mp_net.c`)
 
 The port replaces Medius at `MediusSendLobbyMessage` (its lobby answers from `lobby_request`) and DME
-at its API (section 7.2), so between consoles only the OpenRAC server's `PACKET_RELAY` (packet 7) and the
+at its API (the rac3 [README](../README.md), "Online play"), so between consoles only the OpenRAC server's `PACKET_RELAY` (packet 7) and the
 party's advert (`PARTY_ADVERT`) carry game bytes. A `PACKET_RELAY` payload starts with a one-byte kind; the
 integers the port adds are big-endian (`srv_i32`), the game's own bytes inside stay little-endian.
 Reliability and order: TCP through the server (`PACKET_RELAY` never goes over UDP), so every kind is
@@ -1197,7 +1189,7 @@ channel, named `CY` + the picked city's place in the city list as `%08X` + ` 00`
 NetConnectionInfo `127.0.0.1:10075`; AccountID = the server session id; DME client index = the
 member's `PARTY_SLOTS` slot (else the party's join order).
 
-Differences from the game's own DME semantics, found by this verification (C, details in 7.6):
+Differences from the game's own DME semantics, found by this verification (C, details in 7.3):
 kind 2 carries no creator index and calls on_update with -2 (the game's callbacks ignore -2: whole
 objects come with -1); kind 3 destroys where the game only releases ownership; nothing relays
 nwobj_send 0x0016EF40 (the game's "send the whole object") or DME's per-field updates (0x03).
@@ -1291,10 +1283,8 @@ player stream (ch 9) and the events it causes (ch 0, 1, 4, 10, 14, 15).
 
 ### 5.5 Below the protocol
 
-The rest of the network start-up is kept in `parts/transport.md` (unchanged): the IOP modules and
-RPC servers (1.2, 1.3), ezNetCnf/ezNetCtl (2), the socket layers libnet / libnetb / rt_comm's 25-slot
-table 0x001D3970 and the DNAS insock shim (3), DNAS (4), the rt_msg_client API table 0x001D7E30 and
-rt_crypt (5.4, 5.5), and the hook points. Server addresses (C, `mp_level_boot` 0x0059DEB8 fills
+The socket layers are libnet / libnetb / rt_comm's 25-slot table 0x001D3970 and the DNAS insock
+shim; the rt_msg_client API table is at 0x001D7E30. Server addresses (C, `mp_level_boot` 0x0059DEB8 fills
 net+0x180..): +0x180 crypto byte (1), +0x182 the IP string in use, +0x1A2 `randc3-master.online.scee.com`,
 +0x202 `nightcrawler.insomniacgames.com` (unused), +0x262 `randc3-prod.rt.au.playstation.com`,
 +0x2C4 port 10075 (0x275B); the resolver L39_0067A7E0 fills the IP strings; L39_0068C210 picks the
@@ -1375,120 +1365,11 @@ for application ids 10683/10684 (`PadLegacyConnectionInfo`).
 
 ---
 
-## 7. The port: what it did, and stage 2
+## 7. What the port depends on
 
-### 7.1 Before (OpenRAC develop at d426aa129)
+How the port routes the game onto the OpenRAC server is in the rac3 [README](../README.md), "Online play".
 
-Measured in hidden runs on box1 (menu log), not only read:
-
-| Step | What the port did | What the game showed |
-| --- | --- | --- |
-| MULTIPLAYER | I5BOOTN.ELF runs natively (`host/exec.c`, prefix `mp_`) | the menus, with "No network adaptor detected" |
-| adaptor check | `sceSifSearchModuleByName("dev9")` (0x0012C220) went to the IOP's loadfile RPC, whose reply the port never writes | ONLINE PLAY unavailable |
-| (adaptor found) front end's module load 0x00198248 | `sceSifMInitRpc` (0x00192460) waits for an IOP answer forever | the game froze on LOADING |
-| network configuration (L39 0x0067D758) | ezNetCnf/ezNetCtl RPCs "succeed" with untouched buffers; the screen's clock (L39 0x0067CEA0, timer 0 through 0x0012DCB0) never advances in the port | "Checking for Network Configurations..." for ever |
-| DNAS (L39 0x0067ABC8) | the DNAS library's RPC (0x80000F03) answers nothing | would stay at "authenticating" |
-| net_lib_start 0x00198478 | lgAudInit (0x0018E628, the USB headset) halts in a loop with no IOP | frozen |
-| SCE-RT, Medius, DME | rt_comm's sockets go through libnetb to an IOP that does not exist; MSIF bind loops | no lobby could start |
-
-### 7.2 Stage 2: what routes where (OpenRAC `feat/rac3-online`, `port/game/rac3-pal/host/mp_net.c`)
-
-See `port/game/rac3-pal/README.md`, "Online play", for the cut points. Server side (OpenRAC/Server,
-master): `PACKET_RELAY` (packet 7, any member to any member or all) and `PARTY_ADVERT` (party opcode 13, the
-host's opaque game settings, returned by `PARTY_LIST` with the adverts flag), both in the README.
-
-How the Medius lobby maps onto the server:
-
-| Medius (game) | Port's lobby (`mp_net.c`) | OpenRAC server |
-| --- | --- | --- |
-| MediusConnect (x3: auth, lobby, channel) | connected at once; the game's callback at the next pump | none |
-| LOBBY_SESSION_OPEN_REQUEST / LOBBY_LOCALE_SET_REQUEST / LOBBY_LICENCE_TEXT_REQUEST / announcements / LOBBY_CHAT_TOGGLE_REQUEST / LOBBY_KEEP_ALIVE_REQUEST | answered locally (key `OPENRACSESSION01`, no texts) | none |
-| LOBBY_LOGIN_REQUEST (name) | connects, says hello with the account name; replies when the session id comes | `PACKET_HELLO` |
-| LOBBY_CHANNEL_LIST_REQUEST / LOBBY_CHANNEL_JOIN_REQUEST / LOBBY_CHANNEL_INFO_REQUEST | one numbered city channel, `CY00000000 00` for the first city listed | none |
-| LOBBY_CHANNEL_PLAYER_LIST_REQUEST | this player alone (the server keeps no city lobby list): +0x1C the account, +0x20 the name, +0x40 the online state (2 in the chat world, the lobby's world and name) | none |
-| LOBBY_GAME_LIST_REQUEST | the parties of the discs' shared family that carry an advert, one record each | `PARTY_LIST` with adverts (family `rac3-60-1`) |
-| LOBBY_GAME_INFO_REQUEST | from the last list, or this console's own game (its latest LOBBY_GAME_REPORT) | none |
-| LOBBY_GAME_CREATE_REQUEST | hosts a party named after the game; its settings become the advert; world id 900 | `PARTY_CREATE`, `PARTY_ADVERT` |
-| LOBBY_GAME_REPORT | updates the advert when it changed | `PARTY_ADVERT` |
-| LOBBY_GAME_JOIN_REQUEST | own world: at once; another: joins that party, then replies with a connection info naming the world | `PARTY_JOIN` |
-| LOBBY_GAME_PLAYER_LIST_REQUEST | the party's members | none |
-| LOBBY_PRESENCE_UPDATE(LeftGameWorld) | leaves the party | `PARTY_LEAVE` |
-| clans, buddies, ladders, stats | empty lists / success | none |
-
-How DME maps: the DME connection's client indices are the party order (host 0, members as they
-joined, the same on every console); dme_join_session calls the game's join, client and host
-callbacks; every DME message (`0x0014AD08` app messages, `0x0014CAB8` / `0x0014C950` all others)
-goes out as `PACKET_RELAY` with a one-byte kind (1) before the DME packet `[class][id][payload]`, to the
-member of the destination index or to every other member; received ones go to `0x0014CE48`.
-
-Further cuts the runs needed (all in `mp_net.c`, rows in `mp/libraries.tsv`):
-
-| Function | Why |
-| --- | --- |
-| `0x00198248` the front end's network module load | only looks for the adaptor; nothing is loaded on an IOP |
-| `0x00192460` / `0x00192790` sceSifMInitRpc / sceSifMBindRpc | no IOP to answer; the client is marked bound |
-| L39 `0x0067CEA0` the lobby screens' millisecond clock | timer 0 (through `0x0012DCB0`) does not run in the port; the host's clock |
-| `0x0018E628` lgAudInit | the USB headset library loops on its RPC; no headset |
-| L39 `0x0067ABC8` the DNAS screen | its resolver thread never runs (the screen never blocks); the addresses are written in its state 10 |
-| `0x00198608` / `0x00198660` DME's malloc/free hooks | newlib's heap fails DME's registry allocations; a 0xC4000-byte heap in the port's statics |
-| `0x00195410` the lobby's pump | its hook runs MediusUpdate only on some screens; the lobby's replies are delivered here too |
-| `0x00195010` the profiles' reset, L39 `0x0068C0E0` the PROFILES screen | `OPENRAC_RAC3_PROFILE=Name[:password]` gives a scripted run (empty card, no on-screen keyboard) a profile and logs in with it once |
-| `0x00125F50` AddIntcHandler2 (common/lib/kernel.c) | the network's vblank timer `0x0019BC10` reads its handler argument; the port called it without one and it faulted |
-| hostgen roots (113 core, 103 level 39) | SCE-RT's, DME's and the lobby's function tables are filled at run time, so hostgen never saw those functions; every one formed in code at a function boundary is now a root |
-
-### 7.3 Status (2026-11-22, two hidden PAL clients on box1, OpenRAC server on box1:7790)
-
-Reached, verified in the menu logs and the server log:
-
-1. MULTIPLAYER > ONLINE PLAY: network adaptor found, NETWORK STARTUP lists the "OpenRAC server"
-   configuration, the interface comes up, DNAS passes, the server's address is "resolved".
-2. PROFILES > LOGIN: MediusConnect, LOBBY_SESSION_OPEN_REQUEST, LOBBY_LOCALE_SET_REQUEST, LOBBY_LOGIN_REQUEST: the port
-   says `PACKET_HELLO` to the server under the profile's name ("Session 21 (Ratchet, version
-   rac3-online-1)"); "Login succeeded"; city select, licence (LOBBY_LICENCE_TEXT_REQUEST), announcements.
-3. The ONLINE PLAY lobby (QUICK PLAY, CREATE GAME, FIND GAME, CITIES, BUDDIES, CLAN, STATS).
-4. Client A, CREATE GAME (Bakisi Isles, Siege, 8 players): LOBBY_GAME_CREATE_REQUEST hosts party `J5877H`
-   (family `rac3-60-1`) with its settings as the advert, LOBBY_GAME_JOIN_REQUEST of its own world, the DME room
-   joined as client 0 (host 0), LOBBY_GAME_REPORT and the LOBBY_GAME_INFO_REQUEST poll agree: the STAGING room shows.
-5. Client B, QUICK PLAY: the game list (the server's `PARTY_LIST` with adverts) gives A's game, GAME INFO
-   shows "Bakisi Isles / Siege", JOIN: the server logs "Session 22 (Clank) joined party J5877H
-   (2/4)"; B's DME room is joined as client 1 (host 0) and told client 0 is there; A is told
-   "Clank joined the party" and "room client 1 joined". B then shows "Joining Game..." and sends
-   DME app id 19 to the host every frame through `PACKET_RELAY` (that id is the talking flag 0x00240644,
-   not the join request, which is id 16: see 7.6).
-
-So two local clients reach the same game room through a locally run server.
-
-Since then (runs s2, s3, f2 on box1, 2026-11-22 night, OpenRAC `feat/rac3-online` 3ac9f2842):
-
-6. The joiner sends the room join request (ch 16, `CHANNEL_ROOM_JOIN_REQUEST`, dest -1 = every member); the
-   host answers (ch 18, `CHANNEL_ROOM_JOIN_ANSWER`), fills OBJECT_GAME_SETTINGS and sends it whole: both STAGING rooms
-   show PLAYER 2/8 with both names. The port had dropped dest -1 as "the DME server".
-7. READY (Circle) on both: `CHANNEL_SLOT_UPDATE` (ch 17) and OBJECT_GAME_SETTINGS changes flow; the host's START
-   shows "Starting...1" and releases OBJECT_GAME_SETTINGS (owner -1 on the joiner). Both consoles then go
-   to the map load, which stops at `func_00126D00` (no C yet): the maps work's part.
-8. The talking flag (ch 19) now goes every 60th vblank (0x00241704 follows the host clock: the
-   game's vblank handler 0x0019BC10 is installed with the voice code, which the port never starts).
-9. FIND GAME lists the server's games (SEARCH with every option at Any); the city only filters
-   when one is picked (GenericField1 == the city id, 40 + region index).
-
-Not yet:
-
-1. The map load after START (maps agent), then the in-game channels (section 4.5) through the
-   relay.
-2. A crashed or hung client keeps its party until its TCP connection drops (seen: a hung pair
-   kept party LW36GH listed); the server could expire members that stop sending.
-3. NTSC-U was not run; voice, clans, buddies, ladders and stats are answered empty.
-4. A profile without `OPENRAC_RAC3_PROFILE` needs the multiplayer save on the card (net.bin).
-
-How to run it: build `openrac-rac3-pal` from `feat/rac3-online`; start the server
-(`./gradlew :server:run`, or the jar with `--port 7790`); run two clients with
-`OPENRAC_SERVER=127.0.0.1:7790 OPENRAC_RAC3_PROFILE=<name>` (and `OPENRAC_RAC3_NET_LOG=1` for the
-trace), each with its own `--cards` folder; the scripted presses used are in
-box1 `~/RACSwarm/rac3-online/pair.sh` / the runs' command lines (MULTIPLAYER, ONLINE PLAY, the
-configuration, city, licence (Square), announcements, then CREATE GAME + Circle on A and QUICK
-PLAY, Any, JOIN on B).
-
-### 7.4 Player-count limits in the game's net code (for rooms larger than 8)
+### 7.1 Player-count limits in the game's net code (for rooms larger than 8)
 
 The server's rooms go up to 24 players (`FAMILY_PARTY_SIZES`, default 8 for the rac3 families) and
 the port's relay and slot tables hold 24 (`ROOM_MAX`); the port tells the game only of slots 0-7
@@ -1524,7 +1405,7 @@ Widening past 8 means: the net block arrays (or moving them), the net-player tab
 (a second object type for players 9-24), the talking mask, channel 5's per-player bytes, and the
 staging and scoreboard pages. The relay, the slots and the port's object store need no change.
 
-### 7.5 Hub and regions: where the game's services land
+### 7.2 Hub and regions: where the game's services land
 
 The retail service is split the same way the OpenRAC server now is (Server README, "Hub and
 regions"): an authentication server, then a choice of lobby servers, then the game rooms of the
@@ -1543,20 +1424,20 @@ to find where the chosen location id travels; LOBBY_CHANNEL_JOIN_REQUEST then op
 region (`PACKET_HELLO` again under the same name) and the lobby's party requests go there, the hub
 connection staying for the session.
 
-### 7.6 Protocol findings that affect the port (static verification, 2026-11-22)
+### 7.3 Protocol findings that affect the port
 
 Found while verifying layers 3-6 above; nothing here was run. Each is C (read in the code).
 
 | # | Finding | Where | What the port should do |
 |---|---|---|---|
-| 1 | The room join request is DME app id **16** (0x00240648), sent once by L39_006D34D8; app id **19** is the talking flag (0x00240644), sent to the host when `[0x00241704] % 60 == 0`; that word is the vblank counter of the handler 0x0019BC10 (every 1.2 s on a console). Every frame in the port: most likely the port never runs that VBLANK_S handler, so the counter stays 0 (I) | layer 5 | read 7.3's "join request (DME app id 19)" as the talking flag; look at id 16 for the join; run 0x0019BC10 once per vblank (or per frame) |
+| 1 | The room join request is DME app id **16** (0x00240648), sent once by L39_006D34D8; app id **19** is the talking flag (0x00240644), sent to the host when `[0x00241704] % 60 == 0`; that word is the vblank counter of the handler 0x0019BC10 (every 1.2 s on a console). Every frame in the port: most likely the port never runs that VBLANK_S handler, so the counter stays 0 (I) | layer 5 | read app id 19 as the talking flag; look at id 16 for the join; run 0x0019BC10 once per vblank (or per frame) |
 | 2 | `0x0016EF40` is **nwobj_send** (the whole object, DME 0x04), not "set target". The game calls it after creating OBJECT_GAME_SETTINGS, after accepting a join, at START, and after creating OBJECT_PLAYER_DATA | layer 4 0x04, layer 5 objects | relay the object (kind 2) in the port's 0x0016EF40 to the target (-1 = all) |
 | 3 | DME's object tick (dme_update → 0x00171B78) sends **changed fields** (0x03) every frame; the port replaces dme_update, so in-place edits (slot states, ready, team, start times, the talking mask, OBJECT_PLAYER_DATA +0x86) never leave the console | layer 4 0x03 | diff each owned object against its last relayed copy in the port's dme_update and relay the changed object (whole is fine) |
 | 4 | `0x0016ED68` sets the console's player object in its client record (DME 0x0F); it sends no object data | layer 4 0x0F | keep relaying at nwobj_send instead (item 2) |
 | 5 | `0x0016EDD0` **releases ownership** (DME 0x0D: owner := -1, the object stays). The port sends kind 3 and calls on_destroy, so at START (0x00199A20 releases OBJECT_GAME_SETTINGS) the others would lose OBJECT_GAME_SETTINGS | layer 4 0x0D | send an ownership change instead (owner -1) and call on_update(-1, id, -2) |
 | 6 | The object callbacks take the **creator's client index** first, and on_update's field argument is -1 for a whole object; -2 means "ownership only" and both game callbacks return at once on it. The port calls on_create(0, id) and on_update(0, id, -2), so a joiner never copies OBJECT_GAME_SETTINGS +0x178/+0x17E into net+0x130/net+0x638 | layer 4 0x04 | on_create(creator, id), on_update(creator, id, -1) |
 | 7 | The object record's +0x08 is the **creator's client index** (on_create 0x00199A60 copies it to the net-player's +0); the port writes the object id there | layer 5 objects | +0x08 = the owner's client index |
-| 8 | LOBBY_CITY_LIST_ENTRY ids must be **40..99** (L39_006D7138 drops others and falls back to its five cities); the port numbers regions 1..n | layer 3 LOBBY_CITY_LIST_REQUEST | ids 40 + region index; the chosen city then comes back as bit (id-40) in LOBBY_CHANNEL_FILTER_SET_REQUEST's FilterMask2/3, which answers 7.5's "where the location id travels" |
+| 8 | LOBBY_CITY_LIST_ENTRY ids must be **40..99** (L39_006D7138 drops others and falls back to its five cities); the port numbers regions 1..n | layer 3 LOBBY_CITY_LIST_REQUEST | ids 40 + region index; the chosen city then comes back as bit (id-40) in LOBBY_CHANNEL_FILTER_SET_REQUEST's FilterMask2/3, which answers 7.2's "where the location id travels" |
 | 9 | At START the voice stop 0x0019BF20 (from L39_006C4448) waits in `while ([0x002416E4])` for the vblank timer's alarm chain (handler 0x0019BCD0, re-armed through the kernel library's timer alarm 0x0012E3E8) to count down; the port has no timer interrupt, so the game spun there (V, gdb on box1) | in game | wrap 0x0012E3E8: run the handler at once |
 | 10 | DME delivers a message to the sender's own index locally: the host's own `CHANNEL_SLOT_UPDATE` (state 8 in slot 0 after its map load) opens the start barrier (V) | layers 4/5 | deliver dest == own index into the room inbox |
 | 11 | After START GameSettings is released (owner -1) and still changes (+0x170 start time, slot states): its changes go out from whoever makes them (V) | layer 4 0x03 | send the changes of owned and of released objects |

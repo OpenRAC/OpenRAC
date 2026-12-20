@@ -23,7 +23,7 @@ int32_t rac3_mp_ui_screen(gaddr* object);
 /* mp_ui.c: the game's settings object, 0 outside a game being set up or played. */
 gaddr rac3_mp_ui_settings(void);
 
-/* The settings object's fields (docs/handoff/notes/rac3-mp-protocol.md, OBJECT_GAME_SETTINGS). */
+/* The settings object's fields (port/game/rac3-pal/docs/MP_PROTOCOL.md, OBJECT_GAME_SETTINGS). */
 #define SETTINGS_STATE 0x0F0u     /* each slot's state, slot 0 the host's */
 #define SETTINGS_PLAYERS 0x178u   /* the player count */
 #define SETTINGS_LEVEL 0x17Cu     /* the map's level, 40 to 55 */

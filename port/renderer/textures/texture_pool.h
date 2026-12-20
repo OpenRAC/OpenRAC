@@ -2,7 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Every texture the renderer draws with, converted to RGBA8 and uploaded to
-// the GPU once. After OpenGOAL's TexturePool (OPENGOAL_NOTES.md, section 5.2),
+// the GPU once. After OpenGOAL's TexturePool (jak-project, TexturePool.cpp),
 // with its central rule: a texture's base pointer in the chip's memory (TBP)
 // is an identifier, not an address. Ratchet & Clank streams each pass's
 // textures into the same area of that memory (RENDERER.md, section 5), so

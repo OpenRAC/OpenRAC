@@ -3,10 +3,8 @@
 How to reproduce what a player reports without playing: start any level,
 put Ratchet where the bug is, press buttons on a schedule, skip what is in
 the way, take screenshots and read game memory, then check a fix the same
-way. It complements [RAC1_PAL_BUGFIX_GUIDE.md](RAC1_PAL_BUGFIX_GUIDE.md)
-(build, switches, addresses, finding a cause) with the procedures that work
-and the traps met on the way. Everything here runs the port's own
-development switches; nothing in it emulates the console.
+way. Finding the cause is in [WORKFLOW.md](WORKFLOW.md), every switch in
+[DEBUGGING.md](DEBUGGING.md). Nothing here emulates the console.
 
 To check a change across every level of both versions at once (hidden
 windows, a trace per tick, compared with another build or a baseline), use
@@ -155,6 +153,9 @@ in ReRAC's `docs/plan/class_census.md` and the planet pages.
   `OPENRAC_LDATA(0, addr)` (a level-0 name) or `OPENRAC_DATA(addr)` (an
   executable name), as the generated code does: look at how
   `build/release/games/rac1-pal/gen/...` addresses the symbol.
+- PAL addresses: the hero `0x13F450` (`+0x80` position, `+0x90` rotation with z the yaw,
+  `+0x2080` its moby, `+0x2084` state id; the decompilation's `include/hero.h` names it by its US
+  address, PAL is 0x100 higher), the bolt count `0x15EE98`, free mobys left `0x16007C` (level 0).
 - Moby fields: `+0x10` position, `+0x20` state, `+0x23` alpha, `+0x30` update
   distance, `+0x32` draw distance, `+0x34` mode bits, `+0x50..0x54` animation,
   `+0x64` joint-modifier list, `+0x73` shine distance, `+0x78` pvars, `+0x90`

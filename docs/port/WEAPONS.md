@@ -7,7 +7,7 @@ right thing while it fires. This document is the practical half of that: how
 to put any weapon in Ratchet's hands on demand, how to fire it from a
 script, and what to look at. It complements
 [RAC1_PAL_TESTING.md](RAC1_PAL_TESTING.md) (the run line, the scripted
-switches, reading game memory), [CONTROLLERS.md](CONTROLLERS.md) (what the
+switches, reading game memory), [CONTROLS.md](CONTROLS.md) (what the
 game asks a controller for) and [MODS.md](MODS.md) (a mod's view of the
 same).
 

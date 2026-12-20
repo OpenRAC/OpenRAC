@@ -707,7 +707,7 @@ Captures sit near floor-space centres, normally 3 units above their actual suppo
 Low ceilings can lower them to 2.55 units. The shared playable-floor analysis keeps walls,
 separate storeys, authored lighting boundaries and above/below swimming-water domains separate.
 It connects supported walking and jumping routes; shallow wading water shares dry-floor spaces.
-See [placement and adaptive density](../tools/baker/README.md#environment-captures).
+See [placement and adaptive density](../tools/baker/README.md).
 
 Placement and pruning retain coverage at floor, body and head height. Close visible captures
 must merge or relocate until at least `minimum_capture_spacing` (6 units) apart. Walls, separate

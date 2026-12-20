@@ -7,7 +7,7 @@
 # "always" (a fix that is always on: a soft lock, a missing feature) or a
 # "port" (a PC difference, for the record). A fix and an always name their "group" (widescreen, hud,
 # gameplay or limits), which the launcher lists them by. The launcher reads the same file
-# (launcher/core/src/differences.rs); docs/port/SETTINGS.md section 8 says how to add an entry.
+# (launcher/core/src/differences.rs); docs/port/SETTINGS.md section 7 says how to add an entry.
 #
 # openrac_write_fixes(GAME VERSION OUT [READERS files...]) checks the file and writes OUT, a C++
 # table of the fixes that apply to that disc (game/common/fixes.h: key, name, default). A game

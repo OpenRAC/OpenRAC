@@ -16,7 +16,7 @@ directory lists its own in its `THIRD_PARTY_NOTICES.md` and source comments:
 (`game/sound/989snd`; ISC License, Copyright (c) 2020-2026 OpenGOAL Team),
 as do the grain type names in `port/assets/sound/sound_bank.h`.
 
-[docs/port/OPENGOAL_NOTES.md](docs/port/OPENGOAL_NOTES.md) describes how
+The port's design follows how
 [OpenGOAL](https://github.com/open-goal/jak-project) (ISC, Copyright (c)
 2020-2026 OpenGOAL Team) works, and the launcher's disc set-up and
 `tools/extractor.py` follow how OpenGOAL's launcher and extractor behave
@@ -285,8 +285,7 @@ SOFTWARE.
 
 The renderer's conventions (colour 0x80 as 1.0, reversed depth, the double
 draw for alpha-test fail modes, textures identified by the game's base
-pointer) follow OpenGOAL's renderer as
-[docs/port/OPENGOAL_NOTES.md](docs/port/OPENGOAL_NOTES.md) describes it; no
+pointer) follow OpenGOAL's renderer; no
 code from OpenGOAL or from any emulator is in the port.
 
 ## Tracy

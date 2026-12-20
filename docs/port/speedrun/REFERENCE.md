@@ -229,10 +229,8 @@ A gamepad is mapped by position, so the bottom face button is always Cross
 it — but mods can read it, and the `keyboard-mouse` mod turns it into a
 camera.
 
-A PlayStation 5 DualSense works through the same path. The port does not ask
-what kind of pad it is, does not use the touchpad, the gyroscope or the light
-bar, and gives the game no rumble (the retail game asks for none either).
-See [CONTROLLERS.md](../CONTROLLERS.md).
+A PlayStation 5 DualSense works through the same path. Ratchet & Clank asks
+for no rumble. See [CONTROLS.md](../CONTROLS.md), section 9.
 
 The PS2 pad's button word is **active low**: a held button reads 0
 (`port/platform/pad.h:14-17`, `:48-65`).

@@ -3,7 +3,7 @@
 //
 // The direct renderer: the GIF packets the game builds for its 2D path (HUD,
 // text, fades, letterbox, the screen clears) turned into GPU draw calls, after
-// OpenGOAL's DirectRenderer (OPENGOAL_NOTES.md, sections 4.4 and 5.1).
+// OpenGOAL's DirectRenderer (jak-project, DirectRenderer.cpp).
 //
 // Two halves:
 //

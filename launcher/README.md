@@ -135,7 +135,7 @@ the game you used last.
   switched here only, not in the game's menus. **Kept from crashing** and **Playing on a PC** are
   listed for the record. The list is
   `port/game/<game>/differences.json`
-  ([docs/port/SETTINGS.md](../docs/port/SETTINGS.md#8-game-fixes-and-the-differences-from-the-original)).
+  ([docs/port/SETTINGS.md](../docs/port/SETTINGS.md#7-game-fixes-and-the-differences-from-the-original)).
 - **Two discs of a game**: with developer tools on and both the PAL and
   NTSC-U images of a game present, a small **Disc** switch under Play picks
   the one the page uses. Each disc keeps its own set-up, levels and build.
@@ -243,7 +243,7 @@ still looks whenever you ask.
 
 The disc image is never changed. With developer tools on, the page also shows
 the folders and commands behind the buttons
-([OpenRAC Editor's guide](https://github.com/OpenRAC/OpenRAC-Editor/blob/main/docs/LEVEL_EDITOR.md)).
+([OpenRAC Editor's guide](https://git.openrac.dev/OpenRAC/openrac-editor/src/branch/main/docs/LEVEL_EDITOR.md)).
 
 **Audio** exports the game's music, speech and effects as WAV files, and imports
 edited ones back as a pack ([extractor/AUDIO_MODDING.md](../extractor/AUDIO_MODDING.md)).
@@ -258,7 +258,7 @@ Going Commando (any of its three discs: USA v1.01, USA v2.00 and Europe's) is
 playable; Up Your Arsenal and Deadlocked (NTSC-U) are early access. Their
 levels open in OpenRAC Editor and **Models and textures** works, but level edits are
 not packed back yet. Their packs wait in Your mods
-([OpenRAC Editor's guide](https://github.com/OpenRAC/OpenRAC-Editor/blob/main/docs/LEVEL_EDITOR.md)). Up
+([OpenRAC Editor's guide](https://git.openrac.dev/OpenRAC/openrac-editor/src/branch/main/docs/LEVEL_EDITOR.md)). Up
 Your Arsenal and Deadlocked are not playable yet. Going Commando's decompilation
 is whole, so every installer carries its three programs built as Ratchet &
 Clank's are: pick the disc, get the levels ready, Play. Nothing is built on

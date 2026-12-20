@@ -3,9 +3,8 @@
 What the port adds to a game's own options for a PC's display: the settings,
 their keys in the settings file, how the window paces its frames against the
 game's tick, what was found about the PAL game's 50/60 Hz option, the graphics
-card checks, and where a frame's time goes. Section 6 compares the
-settings with what OpenGOAL and ReRAC give their players; section 8 the game
-fixes, which switch the port's changes back to the console's behaviour.
+card checks, and where a frame's time goes. Section 7 is the game fixes, which
+switch the port's changes back to the console's behaviour.
 
 Code: [settings.h](../../port/game/common/settings.h) (the settings and the
 file), [options_menu.cpp](../../port/game/common/options_menu.cpp) (the rows
@@ -36,7 +35,7 @@ like a console's: Display mode (desktop only), Picture, Field of View, HUD
 (with a picture wider than 4:3), Render scale, Anti-aliasing, Anisotropic
 filtering, Draw distance, Frame rate, VSync, Frame counter, HDR and Enhanced
 graphics (when it can be used). The game fixes are not in the game's menus:
-they are switched in the launcher (section 8).
+they are switched in the launcher (section 7).
 Both read one list ([menu_catalog.cpp](../../port/game/common/menu_catalog.cpp),
 the entries marked `kGamePage`), so a row shows the same value and steps the
 same way in both. The page scrolls with the cursor. **Cross** or **Right**
@@ -128,7 +127,7 @@ The legacy `probe_lighting` key is accepted but ignored and is omitted when savi
 | (Photo mode, Shape) | `photo_shape` | `Picture` (default), `16:9`, `16:10`, `4:3`, `3:2`, `1:1`, `4:5`, `9:16`, `21:9`, `32:9` | The photo's shape |
 | (Photo mode, File) | `photo_file` | `PNG` (default), `JPG`, `BMP`, `TGA` | The photo's file type |
 | Cutscenes in 16:9 | `cutscene_widescreen` | `0` (default), `1` | Going Commando, with a picture wider than 4:3: while the game wants its letterbox bars (cutscenes, some cameras), the picture zooms to the 4:3 view's width with no bars. It changes at a camera cut, or eases when there is none. The picture only; the game's own 16:9 option stays off ([RAC2_WIDE_SCENES.md](RAC2_WIDE_SCENES.md)). `0` keeps the 4:3 bars with the wider view |
-| (launcher only) Game fixes: one row each | `fix_...` | `1` (the port's fix), `0` (the console's behaviour) | What the port changes from the console that a player may switch back (section 8). Ratchet & Clank: `fix_wide_moby_effects`, `fix_wide_nanotech_orbs`, `fix_wide_liquids` |
+| (launcher only) Game fixes: one row each | `fix_...` | `1` (the port's fix), `0` (the console's behaviour) | What the port changes from the console that a player may switch back (section 7). Ratchet & Clank: `fix_wide_moby_effects`, `fix_wide_nanotech_orbs`, `fix_wide_liquids` |
 | (F9, F10) | `volume` | `100`, `0` to `100` | How loud everything the port plays is |
 | Keyboard and mouse | `kbm_<key>` | the manifest's defaults | Ratchet & Clank and Going Commando: the built-in Keyboard and mouse's binds and settings ([KEYBOARD_MOUSE.md](KEYBOARD_MOUSE.md)), `kbm_mouse_sensitivity = 1.5`, `kbm_jump = Space,MouseRight`. Written by the game's menu (Controls, Keyboard and mouse) and the launcher's Mods tab (its entry under Built in); used at once, also while the game runs. A value that cannot be read is its default |
 | Touch controls: Action buttons | `touch_style` | `0` (on), `1` (off) | On: the touch pad shows action buttons with icons that follow what the game is doing (on foot, Clank, swimming, a menu; [touch_controls.h](../../port/game/common/frontend/touch_controls.h)). Off: the DualShock's buttons |
@@ -414,80 +413,7 @@ Left, with what it costs:
 | The direct renderer sets four texture parameters before every 2D draw | not measured apart from `submit` | A sampler object per state would do it; it is in a file another branch is changing |
 | `Kept`'s instance and palette vectors are copied every frame between ticks | inside `scene`, 0.07 ms | Small |
 
-## 6. OpenGOAL and ReRAC beside OpenRAC
-
-OpenGOAL: `goal_src/jak1/pc/pckernel-h.gc`, `pckernel-common.gc`,
-`progress-pc.gc`, `goal_src/jak2/pc/progress/progress-static-pc.gc`,
-`game/system/hid/display_manager.cpp`, `game/graphics/pipelines/opengl.cpp`,
-`game/settings/settings.cpp`, as of its commit efb21c3e8. ReRAC:
-`crates/rc-engine/src/graphics.rs`, `display.rs`, `render_settings.rs`,
-`frame_pace.rs`, `crates/rc-game/src/menus/pause/port.rs`, as of a46d260.
-Both are ISC licensed. Nothing of either is copied here; the HUD placement
-follows ReRAC's idea and says so in
-[rac1/host/hud.c](../../port/game/rac1/host/hud.c).
-
-"Now" is this work. "Had" was there before it.
-
-### Display
-
-| Setting | OpenGOAL | ReRAC | OpenRAC | |
-|---|---|---|---|---|
-| Windowed / borderless / exclusive fullscreen | all three | borderless only | windowed and borderless | exclusive dropped again: borderless as DX12 games do it |
-| Monitor | yes (not while windowed) | no | yes | **now**; with one display here, a second was not tried |
-| Fullscreen resolution | the display's modes at its refresh rate | no | the desktop's (render scale sets the game's) | dropped with exclusive fullscreen |
-| Game (internal) resolution | a resolution list in fullscreen | 416p to 2160p, or the window's | a scale of the window's, 50% to 200% | **now**, as a scale: one setting that stays right when the window or display changes |
-| Window size remembered | yes, and its position | no | size | **now**; position **later** (SDL's own placement is kept; it needs a check that the saved place is still on a display) |
-| VSync | on / off (off by itself when the display is slower than the frame rate) | always (Bevy's default) | off / on / adaptive | **now**, apart from the frame rate |
-| Frame rate | 60 to 150 (Jak 1), 60 to 240 (Jak 2); the game's tick changes with it | none: 60 ticks, one a frame | original, display, 30 to 360, any number, unlimited; the tick never changes | **had** in part; **now** any number and unlimited beside vsync |
-| Frame-rate counter | in its debug overlay | a line in the log | yes | **now** |
-| Aspect ratio | fit, 4:3, 16:9, 16:10, 21:9, 64:27, custom | 4:3, 16:10, 16:9 | 4:3, 16:10, 16:9, 21:9, 32:9, window, custom | **had**; 32:9 and custom **now** |
-| Letterbox on or off | in the file | always | always: the picture keeps its shape with bars | **never** as a switch: stretching the picture is `aspect = window` done wrong |
-| HUD placement in a wide picture | pulled toward the middle by the aspect | side-anchored slots out to the frame's sides | centre or edges | **now** |
-| HUD scale, sharp or smooth HUD | no | original / sharp pixels | no: the 2D layer is drawn at the frame's resolution, glyphs from a distance field | **never** (nothing to choose between) |
-| Brightness, contrast | Jak 3 | no | no | **later**: a pass over the frame as it is shown |
-| Auto-hide the cursor | yes | no | no | **later**, with mouse input |
-
-### Graphics
-
-| Setting | OpenGOAL | ReRAC | OpenRAC | |
-|---|---|---|---|---|
-| MSAA | 2, 4, 8, 16 | 2, 4, 8, and the game's own softening | 2, 4, 8, 16 | **now** |
-| The game's own anti-aliasing blits | not applicable | "Original" | no | **later**: the port does not draw the console's two soft blits at all yet |
-| Texture filtering | no (keys parsed, unused) | original / smooth / sharp (anisotropic) | trilinear, anisotropic 2 to 16 | **now**; the console's own mip rule **later**, with the world renderers that replay it |
-| Level of detail | high / low / PS2, background and foreground | original / far / farther / maximum | no | **now** for ties and shrubs: Draw distance (Original: the game's tie and shrub distances; larger steps farther; Unlimited every model however far), every model at full detail |
-| Shadows | Jak 2: normal / extended | on / off | no | **later**: the port has no shadow renderer yet |
-| Presets | no | original / enhanced / custom | no | **later**, when there are enough graphics settings to group |
-| PS2 parity switches (particles, actor visibility, envmap, hi-res sky) | yes | no | no | **never** as such: they undo OpenGOAL's own enhancements, which the port does not have |
-| Renderer choice | parsed, unused | `WGPU_BACKEND` | the launcher's Settings, Advanced: Vulkan (the default), OpenGL 4.1, and on macOS Metal (`OPENRAC_GL_API`, [DEBUGGING.md](DEBUGGING.md)); not in the game's own menus | **had**, in the launcher |
-
-### Input
-
-| Setting | OpenGOAL | ReRAC | OpenRAC | |
-|---|---|---|---|---|
-| Choose the controller, port mapping | yes | first pad only | each player's controller by its id, or the next free one ([CONTROLS.md](CONTROLS.md)) | **now** |
-| Rebind controller, keyboard, mouse | yes | no | the controller's buttons and sticks, chords, every game's and each game's own, in their own files and a window in the game ([CONTROLS.md](CONTROLS.md)); keys and mouse buttons for every action of the built-in Keyboard and mouse ([KEYBOARD_MOUSE.md](KEYBOARD_MOUSE.md)) | **now** |
-| Stick deadzone, sensitivity | yes | fixed scale 1.33 | the game's own, and the port's per stick if set, with inversion | **now** |
-| Vibration on or off | yes | no rumble | rumble as the game drives it, no switch | **later**: a row on the game's own options |
-| Camera inverted, speed | its own page | the game's Camera page | the game's Camera page | **never** in the port: the game has it |
-| Keyboard, mouse camera and movement | yes | mouse as right stick | raw mouse camera (rac1), mouse as right stick (rac2), WASD with walk ([KEYBOARD_MOUSE.md](KEYBOARD_MOUSE.md)) | **now** |
-| Ignore the controller while unfocused | yes | no | `pad_background = 0` ([CONTROLS.md](CONTROLS.md)) | **now** |
-| Controller LED, trigger effects, pressure | yes | no | no | **never** for the LED and triggers (nothing in the game drives them); pressure **later** |
-
-### Other
-
-| Setting | OpenGOAL | ReRAC | OpenRAC | |
-|---|---|---|---|---|
-| Music, effects and speech volume, mono | its own | the game's Sound page | the game's Sound page, and `volume` over everything | **had** |
-| Mute in the background | no | no | yes | **now** |
-| Subtitles, languages | its own pages | the game's | the game's Language page | **never** in the port: the game has it |
-| Discord presence | on / off | no | the launcher's | **never** here: it is the launcher's setting |
-| Speedrunner mode, cutscene skips, fast elevators | yes | no | `--skip-movies` for development | **later**, if wanted: they change the game, not the display |
-| Territory | Jak 2 | no | the version built | **never** |
-| The game's 50 Hz / 60 Hz mode | `video-mode` follows the frame rate | none (NTSC only) | removed (section 3) | **now** |
-| Graphics card: prefer the discrete one | Windows exports | no | Windows exports, Linux variables | **now** |
-| Graphics card: refuse a software rasteriser | no (the strings are logged) | no | yes | **now** |
-
-## 7. Strafe (Ratchet & Clank)
+## 6. Strafe (Ratchet & Clank)
 
 The strafe of the later games (Going Commando's Hold L2-R2, Up Your
 Arsenal's lock-strafe), which was a row of this page until 2026-10-21, is
@@ -512,7 +438,7 @@ report into its state (`Pad_ProcessReport`), the hero's motion input
 (`Hero_AdvanceAnimation`). Without the mod the game strafes only as the
 console does.
 
-## 8. Game fixes and the differences from the original
+## 7. Game fixes and the differences from the original
 
 Players see everything the port does otherwise than the PS2 game, and a
 purist can switch some of it back. One list per game holds it:

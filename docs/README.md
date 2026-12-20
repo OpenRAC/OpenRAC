@@ -20,7 +20,7 @@ Where to find what. Start with the first table.
 
 | Document | For |
 |---|---|
-| [docs/port](port/README.md) | The port, OpenGOAL's way: the design ([DESIGN.md](port/DESIGN.md)) and the order of work ([ROADMAP.md](port/ROADMAP.md)) |
+| [docs/port](port/README.md) | The port, OpenGOAL's way, and its design ([DESIGN.md](port/DESIGN.md)) |
 | [port/](../port/README.md) | The code: how it fits together, building and testing it |
 | [docs/CODING_CONVENTIONS.md](CODING_CONVENTIONS.md) | How the port's C++ and C are written, and what CI checks |
 | [port/WORKFLOW.md](port/WORKFLOW.md) | From a player's report to a fix and a release |
@@ -30,7 +30,6 @@ Where to find what. Start with the first table.
 | [port/SETTINGS.md](port/SETTINGS.md), [port/DEBUGGING.md](port/DEBUGGING.md) | The settings file and where it lives; options and variables for debugging |
 | [port/RENDERER.md](port/RENDERER.md), [port/VU_PROGRAMS.md](port/VU_PROGRAMS.md) | How the game builds a frame; its vector unit programs |
 | [port/MODS.md](port/MODS.md), [port/ANDROID.md](port/ANDROID.md) | The mod SDK; the Android build |
-| [port/OPENGOAL_NOTES.md](port/OPENGOAL_NOTES.md) | How OpenGOAL's renderer and platform layer work, and what carries over |
 
 ## The launcher and the editor
 
@@ -38,7 +37,7 @@ Where to find what. Start with the first table.
 |---|---|
 | [launcher/README.md](../launcher/README.md) | The launcher: using it, developing it, [connecting a game](../launcher/docs/INTEGRATION.md) |
 | [extractor/README.md](../extractor/README.md) | The extractor: reading your disc's levels, models, textures and sounds for the port and for packs |
-| [OpenRAC Editor](https://github.com/OpenRAC/OpenRAC-Editor) | The level editor, a program of its own: the launcher downloads it from its releases ([its guide](https://github.com/OpenRAC/OpenRAC-Editor/blob/main/docs/LEVEL_EDITOR.md)) |
+| [OpenRAC Editor](https://git.openrac.dev/OpenRAC/openrac-editor) | The level editor, a program of its own: the launcher downloads it from its releases ([its guide](https://git.openrac.dev/OpenRAC/openrac-editor/src/branch/main/docs/LEVEL_EDITOR.md)) |
 
 ## The decompilations
 

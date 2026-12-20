@@ -67,8 +67,7 @@ std::string_view error_text(ErrorCode code) {
         case ErrorCode::ImageTooSmall:
             return "the image is too small to be a PlayStation 2 disc";
         case ErrorCode::NotYet:
-            return "this step does not exist yet: the native port is being built "
-                   "(docs/port/ROADMAP.md)";
+            return "this step does not exist yet: the native port is being built";
         case ErrorCode::NoSpace:
             return "there is not enough free space where the files go";
         case ErrorCode::CannotWrite:

@@ -478,7 +478,7 @@ vertical blank callback (`func_0013D208`).
 | `host/ui2d.c` | the 2D layer's routines, wrapped as Going Commando's (rac2/host/ui2d.c): boxes, glyph quads, turned sprites, ring segments, the font's glyphs (drawn from its distance field) and the menus' Widget3D sprites become window records; the levels' copies of them too (below) |
 | `host/mp_ui.c` | the native multiplayer screens over level 39's lobby ([MULTIPLAYER_UI.md](../../../docs/port/MULTIPLAYER_UI.md)): the game lists, the staging room's players (the port's room's, in the game's own rows), the scoreboard of rooms past 8 players, and the player's own dialog, drawn with the game's own print, colours, highlight bar and sounds; a game list's choice made through the game's own cursor and Cross; and the player's keyboard typing into the game's on-screen keyboard (the USB keyboard's keys it reads, `D_L39_0024D158`) |
 | `host/mp_keyboard.c` | the delete key of level 39's on-screen keyboard: the first letter is deleted alone, without the byte before the text |
-| `host/mp_room.c` | the online room, the port's own (up to 24 players): members from the server's party, each player's name, clan, team, skin and READY, the host's START, the countdown and the results; the host's room writes the settings object the map reads, and answers level 39's slot update and slot searches ([rac3-mp-wide-rooms.md](../../../docs/handoff/notes/rac3-mp-wide-rooms.md) section 9) |
+| `host/mp_room.c` | the online room, the port's own (up to 24 players): members from the server's party, each player's name, clan, team, skin and READY, the host's START, the countdown and the results; the host's room writes the settings object the map reads, and answers level 39's slot update and slot searches ([MP_ROOMS.md](docs/MP_ROOMS.md) section 3) |
 | `host/hud.c` | the level HUD's sprites as records, and its slots out at the picture's sides with "HUD: Edges" (Going Commando's rac2/host/hud.c) |
 | `host/chain_census.c` | `OPENRAC_RAC3_CHAINS` (a rough census: it reads image data inside DIRECT as VIF codes) |
 | `host/menu_log.c` | `OPENRAC_RAC3_MENU_LOG`: the front end's state and printed strings a frame, for `menus.py` |
@@ -495,12 +495,12 @@ and input. It covers one sample/mod report per ready update, quiet setup and rec
 disconnects, unopened slots, game callback/reader ordering, and motor forwarding. It does not run
 the game or decode input through its retail reader. `rac3_pad_ntsc` carries that real host source
 and fixture to NTSC-U's names and checks its boot-only initialization and retained overlay state
-([native pad lifecycle](../../../docs/port/NATIVE_PADS.md)). The MP library path remains in use;
+([pads](docs/PROGRAMS.md#single-player-pads)). The MP library path remains in use;
 full game generation and runtime behavior are unverified.
 
 `rac3_program` and `rac3_program_ntsc` test the real loader dispatch wrapper with synthetic
 records. Frontbin's program entry is release-specific metadata, not the boot front-end function's
-address ([program lifecycle](../../../docs/port/PROGRAM_LIFECYCLE.md)); the tests do not run
+address ([program entry](docs/PROGRAMS.md)); the tests do not run
 LoadExec or the real function registry.
 
 `hostgen.json` also lists `from_assembly` (C that forwards registers or has VU0 inline assembly,

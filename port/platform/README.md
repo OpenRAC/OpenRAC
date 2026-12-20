@@ -133,10 +133,9 @@ settings ([docs/port/SETTINGS.md](../../docs/port/SETTINGS.md),
 ## Further reading
 
 - [docs/port/DESIGN.md](../../docs/port/DESIGN.md), section 2: where the platform layer sits.
-- [docs/port/OPENGOAL_NOTES.md](../../docs/port/OPENGOAL_NOTES.md), section 6: OpenGL 4.1 core
-  everywhere, as in OpenGOAL, so macOS gets the same context as the other platforms, and the
-  renderer loads its functions through the context (`Window::gl_loader`), never through SDL
-  headers.
+- OpenGL 4.1 core everywhere, as in OpenGOAL, so macOS gets the same context as the other
+  platforms. The renderer loads its functions through the context (`Window::gl_loader`), never
+  through SDL headers.
 - [docs/port/CONTROLS.md](../../docs/port/CONTROLS.md): the controls files, bindings and players.
 - [docs/port/KEYBOARD_MOUSE.md](../../docs/port/KEYBOARD_MOUSE.md): the captured mouse.
 - [docs/port/ANDROID.md](../../docs/port/ANDROID.md), "GPU drivers": the player's own driver.

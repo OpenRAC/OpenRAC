@@ -171,7 +171,7 @@ The staging room and the scoreboard are the room's, in every room on the PAL dis
 (their names, clans, teams, skins and READY), READY on Circle, START (the Start button, or Cross on
 the game's START widget, which the room grants when every joiner is ready and then hands to the
 game's own START), the countdown and the results. The room's design is in
-[rac3-mp-wide-rooms.md](../handoff/notes/rac3-mp-wide-rooms.md) section 9. The binding's game
+[MP_ROOMS.md](../../port/game/rac3-pal/docs/MP_ROOMS.md) section 3. The binding's game
 actions for it: `game:select` on a staging row (the player's own row opens the description's
 `player` screen modally), `game:team` and `game:skin` (choices, their value the room's) and
 `game:ready`. A text item with a `key` is one the binding writes: the staging screen's `status`

@@ -8,10 +8,9 @@ console's graphics chip a GPU renderer has to reproduce in its shaders.
 The renderer described here does **not** model the console. It does what
 each of the game's renderers does, on the GPU, from the data the game
 prepares and the assets extracted from the player's disc. That is how
-OpenGOAL draws Jak and Daxter ([OPENGOAL_NOTES.md](OPENGOAL_NOTES.md)).
+OpenGOAL draws Jak and Daxter.
 
-Sources: [RAC1_PAL_SURVEY.md](RAC1_PAL_SURVEY.md) (sections 1 to 4 and 10),
-[VU_PROGRAMS.md](VU_PROGRAMS.md), [OPENGOAL_NOTES.md](OPENGOAL_NOTES.md),
+Sources: [VU_PROGRAMS.md](VU_PROGRAMS.md),
 [ASSETS.md](../../games/rac1/decomp/docs/ASSETS.md), the editor's readers
 ([extractor/](../../extractor/README.md)) and the C in `games/rac1/decomp/src/game`
 (`vuchain.c`, `draw.c`, `framebuf.c`, `tfragfunc.c`, `tiefunc.c`,
@@ -174,7 +173,7 @@ experiment, operation for operation in the console's order
   So **an address in the chip's memory is not a stable texture identity**:
   a native renderer identifies textures by pass and texture-table index,
   converts them once when the level loads, and never models the chip's
-  memory ([OPENGOAL_NOTES.md](OPENGOAL_NOTES.md), section 9, item 2).
+  memory, as OpenGOAL does.
 
 ## 6. OpenGOAL's approach, applied
 

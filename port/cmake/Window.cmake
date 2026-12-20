@@ -7,7 +7,7 @@
 #   openrac_renderer   the GPU renderer (OpenGL, loaded through the context;
 #                      no SDL): per-subsystem renderers, the direct renderer,
 #                      the texture pool
-#   openrac-viewer     the native level viewer (docs/port/ROADMAP.md, P3)
+#   openrac-viewer     the native level viewer
 #
 # Included from port/CMakeLists.txt when OPENRAC_PORT_WINDOW is on.
 

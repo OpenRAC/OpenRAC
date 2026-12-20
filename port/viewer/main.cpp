@@ -2,8 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // openrac-viewer: one extracted level, drawn natively on the GPU with a free
-// camera (docs/port/ROADMAP.md, P3). No game code runs; the level comes from
-// the editor's port export:
+// camera. No game code runs; the level comes from the editor's port export:
 //
 //   python3 extractor/extract.py port baserom/SCES_509.16.iso build/port --level 0
 //   openrac-viewer build/port/level_00

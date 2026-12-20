@@ -127,11 +127,10 @@
     gamePage.tile = null;
   });
 
-  /** The menu's way to the logs: the Logs tile, with its logs unfolded. */
+  /** The menu's way to the logs: the Logs tile. */
   async function showLogs() {
     tile = "logs";
     await tick();
-    document.getElementById("logs-list")?.setAttribute("open", "");
     const logs = document.getElementById("logs");
 
     logs?.scrollIntoView({ behavior: "smooth", block: "start" });

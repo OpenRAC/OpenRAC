@@ -19,7 +19,7 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) first for how the parts fit.
 | The app: window, header, Games, game pages, Tasks, Settings, first run                        | done; `yarn tauri dev`                                                                                                                                                                                                            |
 | Browser preview with mock data                                                                | done; `yarn dev`                                                                                                                                                                                                                  |
 | Catalogue from `games/*/game.json` and `progress/summary.json`                                | done, tested against this checkout                                                                                                                                                                                                |
-| Disc and input status (names, sizes, links)                                                   | done; checksums are `openrac.py discs`'s, see [Disc verification](#disc-verification)                                                                                                                                             |
+| Disc and input status (names, sizes, links)                                                   | done; checksums are `openrac.py discs`'s, see [Disc verification](#1-disc-verification)                                                                                                                                           |
 | Detecting the checkout, Python, Docker                                                        | done                                                                                                                                                                                                                              |
 | Setting a game up from the player's disc (OpenGOAL's extract and validate)                    | done; the extractor is tested on synthetic images, not yet run on a real disc from the desktop app                                                                                                                                |
 | Play (the native port)                                                                        | **unverified** for rac1/pal on Windows: `port-build` builds the port (tools/build_port.py), `play` runs it; rac2/ntsc's for developers only (`developer`, with a `warning`: it reaches the main menu); **planned** for the others |
@@ -149,8 +149,8 @@ OpenRAC's are:
 | The player picks | "Install via ISO": their own disc image                                         | **Set up from your disc**: the same, `.iso` only                                                                                    |
 | Extract          | `extractor <iso> --extract --validate --proj-path <install>/active/<game>/data` | `tools/extractor.py <iso> --game <game> --extract --validate --proj-path <install>/active/<game>/data`                              |
 | Validate         | the boot executable's serial and hash against its database of known builds      | against `games/<game>/game.json` (serial, SHA-1 of the boot executable); file count and contents hash too once game.json lists them |
-| Decompile        | the assets into the port's formats                                              | **not available yet** ([docs/port/ROADMAP.md](../../docs/port/ROADMAP.md), P2)                                                      |
-| Compile          | build the game                                                                  | **not available yet** (P5)                                                                                                          |
+| Decompile        | the assets into the port's formats                                              | **not available yet**                                                                                                               |
+| Compile          | build the game                                                                  | **not available yet**                                                                                                               |
 | Play             | `gk -boot -fakeiso --proj-path …`                                               | the native port, when it exists: the `play` action (planned)                                                                        |
 | Uninstall        | removes `iso_data`, `decompiler_out` and `out` for the game                     | **Remove the set-up**: the same three folders                                                                                       |
 
@@ -188,8 +188,7 @@ decompile step, which is the port's asset pipeline.
 
 Every version has a `play` action: the native port, built from the
 decompiled C, drawn by OpenRAC's own renderer, from the assets the set-up
-prepared. [docs/port/ROADMAP.md](../../docs/port/ROADMAP.md) says what each
-needs and in which order. A version whose port can be started gets two
+prepared. A version whose port can be started gets two
 actions, as rac1/pal has on Windows:
 
 - `port-build`, "Build the game": `tools/build_port.py <id> --disc {disc}`, which

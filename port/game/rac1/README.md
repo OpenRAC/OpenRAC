@@ -151,7 +151,6 @@ The keyboard and mouse mod reads the controls file
 
 ## Further reading
 
-[RAC1_PAL_CAMPAIGN.md](../../../docs/port/RAC1_PAL_CAMPAIGN.md),
 [RAC1_COVERS.md](../../../docs/port/RAC1_COVERS.md),
 [KEYBOARD_MOUSE.md](../../../docs/port/KEYBOARD_MOUSE.md),
 [DEBUGGING.md](../../../docs/port/DEBUGGING.md), and [LAYOUT.md](../../../docs/LAYOUT.md) for

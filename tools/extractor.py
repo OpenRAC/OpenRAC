@@ -62,7 +62,7 @@ ERRORS = {
     4020: "the image is not an ISO 9660 disc image",
     4040: "the file is not a disc image (.iso)",
     4041: "the image is too small to be a PlayStation 2 disc",
-    4060: "this step does not exist yet: the native port is being built (docs/port/ROADMAP.md)",
+    4060: "this step does not exist yet: the native port is being built",
 }
 
 MIN_IMAGE_SIZE = 1_000_000_000  # OpenGOAL's is_iso_file: a PS2 DVD image is larger

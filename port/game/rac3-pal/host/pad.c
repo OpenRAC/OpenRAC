@@ -20,8 +20,8 @@
  * start-up and the update, with their own readers.
  *
  * PAL repeats pad start-up in its overlays; NTSC-U initializes the retained core records only in
- * the boot program (docs/port/NATIVE_PADS.md), then changes readers without reinitializing them.
- * The native start-up sets each record
+ * the boot program (port/game/rac3-pal/docs/PROGRAMS.md), then changes readers without
+ * reinitializing them. The native start-up sets each record
  * up as the game's does, with no library to start and no multitap. The update keeps the record's
  * state where the game's would have it, but a controller is ready as soon as it is there: state 0
  * for the frame it is found, then 99, the analog mode with pressures (id 0x79) and the motors

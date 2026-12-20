@@ -32,8 +32,8 @@ stay hidden. Nothing moves.
 ## The panel
 
 One panel on the right, on every device. Tabs on top, the open tab's rows in the middle, what the
-picked row does under them, what Enter saves, then the actions and **Take photo** at the foot. The UI rules are in
-[PHOTO_MODE_UI.md](PHOTO_MODE_UI.md).
+picked row does under them, what Enter saves, then the actions and **Take photo** at the foot. The rules it follows are in
+[UI rules](#ui-rules).
 
 - Switch tabs with `Tab` / `Shift+Tab` (L1 / R1), their keys at the top, or a click.
 - Pick a row with Up / Down, change it with Left / Right.
@@ -143,6 +143,31 @@ sliders by number. `pose` and `pose_frame` are photo mode's pose (`0`: the game'
 `hero_state` and the tick).
 
 Nothing personal goes in: no names, no folders, no device.
+
+## UI rules
+
+Keep these when changing the panel.
+
+1. One panel on the right on every device, so the middle of the picture stays free.
+2. Tabs on top, one list under them, the main button at the foot. Same places in every tab.
+3. Settings in one list. A long tab scrolls; faded edges show there is more.
+4. A slider always shows its track. The whole track can be grabbed.
+5. Up / Down pick a setting, Left / Right change it, on every input. The list wraps round.
+6. Tab / Shift+Tab or LB / RB switch tabs. Their keys sit at the two ends of the tab strip.
+7. One key does one thing, always: Enter or A takes the photo, H or X hides the panel, Esc or B
+   leaves.
+8. A choice shows its arrows: `‹ Value ›`.
+9. Saved views and looks are boxes, not numbers to step through.
+10. Key hints show the device in hand (keyboard, controller, or none on touch).
+11. Nothing of the port's is in the photo: no FPS counter, panel or grid. The HUD only if asked.
+12. The game never sees photo mode's keys, also not the key that leaves it.
+13. Clear feedback: the shutter flashes, the last photo shows, a failure says so.
+14. Steps, slow motion and long exposure run with the game's sound muted.
+
+Sources: [Xbox Accessibility Guideline 112](https://learn.microsoft.com/en-us/gaming/accessibility/xbox-accessibility-guidelines/112)
+(tabs on LB / RB, focus that wraps), the photo modes of Marvel's Spider-Man 2 and Cyberpunk 2077,
+[Fitts's law](https://www.nngroup.com/articles/fitts-law/) (screen edges are fast to reach), and
+touch target sizes of 44 pt (Apple) and 48 dp (Material).
 
 ## Code
 

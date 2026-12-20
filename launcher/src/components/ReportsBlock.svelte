@@ -79,8 +79,6 @@
     onsummary?.({ read: entries !== null, logs: entries?.length ?? 0, crashed: !!latest });
   });
 
-  /** The logs' fold; the game's menu opens it ("Logs and crash reports"). */
-  let open = $state(false);
   const shown = $derived(entries ? (all ? entries : entries.slice(0, FIRST)) : []);
 
   /** The list read in flight: only the newest answer is kept, so that a list read before a
@@ -165,6 +163,18 @@
   }
 </script>
 
+{#snippet deleteAll()}
+  {#if entries && entries.length > 0}
+    <button
+      class="small danger"
+      disabled={gameRunning()}
+      onclick={() => (asking = asking === "all" ? null : "all")}
+    >
+      <Icon name="trash" size={14} />Delete all
+    </button>
+  {/if}
+{/snippet}
+
 <section class="panel reports" id="logs" tabindex="-1" aria-labelledby="logs-title">
   {#if foldable}
     <FoldHead
@@ -178,8 +188,10 @@
     </FoldHead>
   {:else}
     <div class="row top">
-      <h2 id="logs-title" class="grow">{title}</h2>
+      <h2 id="logs-title">{title}</h2>
       {#if latest}<span class="badge">Crashed recently</span>{/if}
+      <span class="grow"></span>
+      {@render deleteAll()}
     </div>
   {/if}
 
@@ -221,125 +233,112 @@
         </div>
       {/if}
 
-      <details id="logs-list" bind:open>
-        <summary>
-          Logs and crash reports{entries ? (entries.length ? `: ${count}` : ": none yet") : ""}
-        </summary>
-        <div class="inside">
-          <p class="intro muted">
-            The game keeps a log each time you play, and writes a report when it crashes. If
-            something goes wrong, copy or save one and send it to us. Their folder is in Storage.
-          </p>
-          <div class="row tools">
-            {#if entries && entries.length > 0}
-              <button
-                class="ghost small danger"
-                disabled={gameRunning()}
-                onclick={() => (asking = asking === "all" ? null : "all")}
-              >
-                <Icon name="trash" size={14} />Delete all
-              </button>
-            {/if}
-          </div>
+      <p class="intro">
+        The game keeps a log each time you play, and a report when it crashes. Their folder is in
+        Storage.
+      </p>
+      <div id="logs-list" class="list">
+        {#if foldable && entries && entries.length > 0}
+          <div class="row tools">{@render deleteAll()}</div>
+        {/if}
 
-          {#if asking === "all" && entries}
-            <div class="ask" role="alertdialog" aria-label="Delete all logs and crash reports">
-              <p>
-                Delete all {entries.length} logs and crash reports of this game? They can't be undone.
-                Your saves are not touched.
-              </p>
-              <span class="choices">
-                <button
-                  class="danger-solid small"
-                  onclick={() => void removeAll()}
-                  disabled={deleting}>Delete all</button
-                >
-                <button class="ghost small" onclick={() => (asking = null)}>Keep them</button>
-              </span>
-            </div>
-          {/if}
-
-          {#if entries === null}
-            <p class="muted row"><span class="spinner"></span>Reading the logs…</p>
-          {:else if entries.length === 0}
-            <p class="empty">
-              {#if cleared}
-                All cleared. A new log is kept here each time you play, and if the game ever
-                crashes, its report too.
-              {:else}
-                Nothing here yet. After you play, each session is listed here, and if the game ever
-                crashes, its report too, ready to send to us.
-              {/if}
+        {#if asking === "all" && entries}
+          <div class="ask" role="alertdialog" aria-label="Delete all logs and crash reports">
+            <p>
+              Delete all {entries.length} logs and crash reports of this game? They can't be undone. Your
+              saves are not touched.
             </p>
-            {#if failed && developer}<p class="dim mono">{failed}</p>{/if}
-          {:else}
-            <ul>
-              {#each shown as e (e.file)}
-                <li class:crash={e.kind === "crash"}>
-                  <span class="kind" aria-hidden="true">
-                    <Icon name={e.kind === "crash" ? "warn" : "book"} size={16} />
-                  </span>
-                  <span class="what">
-                    <strong>{headline(e)}</strong>
-                    <span class="when">{when(e.time)}</span>
-                    {#if developer}<span class="file mono dim">{e.file}</span>{/if}
-                  </span>
-                  <span class="acts">
-                    <button
-                      class="ghost small"
-                      onclick={() => void copy(e)}
-                      aria-label={`Copy the report: ${headline(e)}, ${when(e.time)}`}
-                      title="Copy"
-                    >
-                      <Icon name={copied === e.file ? "check" : "book"} size={14} />
-                    </button>
-                    <button
-                      class="ghost small"
-                      onclick={() => void save(e)}
-                      disabled={saving === e.file}
-                      aria-label={`Save the report as a file: ${headline(e)}, ${when(e.time)}`}
-                      title="Save as a file"
-                    >
-                      {#if saving === e.file}<span class="spinner"></span>{:else}<Icon
-                          name="save"
-                          size={14}
-                        />{/if}
-                    </button>
-                    <button
-                      class="ghost small danger"
-                      disabled={gameRunning()}
-                      onclick={() => (asking = asking === e.file ? null : e.file)}
-                      aria-expanded={asking === e.file}
-                      aria-label={`Delete the ${noun(e)}: ${headline(e)}, ${when(e.time)}`}
-                      title="Delete"
-                    >
-                      <Icon name="trash" size={14} />
-                    </button>
-                  </span>
-                  {#if asking === e.file}
-                    <div class="ask" role="alertdialog" aria-label={`Delete this ${noun(e)}?`}>
-                      <p>Delete this {noun(e)}? It can't be undone.</p>
-                      <span class="choices">
-                        <button
-                          class="danger-solid small"
-                          onclick={() => void remove(e)}
-                          disabled={deleting}>Delete</button
-                        >
-                        <button class="ghost small" onclick={() => (asking = null)}>Keep it</button>
-                      </span>
-                    </div>
-                  {/if}
-                </li>
-              {/each}
-            </ul>
-            {#if entries.length > FIRST}
-              <button class="ghost small more" onclick={() => (all = !all)} aria-expanded={all}>
-                {all ? "Show fewer" : `Show all ${entries.length}`}
-              </button>
+            <span class="choices">
+              <button
+                class="danger-solid small"
+                onclick={() => void removeAll()}
+                disabled={deleting}>Delete all</button
+              >
+              <button class="ghost small" onclick={() => (asking = null)}>Keep them</button>
+            </span>
+          </div>
+        {/if}
+
+        {#if entries === null}
+          <p class="muted row"><span class="spinner"></span>Reading the logs…</p>
+        {:else if entries.length === 0}
+          <p class="empty">
+            {#if cleared}
+              All cleared. A new log is kept here each time you play, and if the game ever crashes,
+              its report too.
+            {:else}
+              Nothing here yet. After you play, each session is listed here, and if the game ever
+              crashes, its report too, ready to send to us.
             {/if}
+          </p>
+          {#if failed && developer}<p class="dim mono">{failed}</p>{/if}
+        {:else}
+          <ul>
+            {#each shown as e (e.file)}
+              <li class:crash={e.kind === "crash"}>
+                <span class="kind" aria-hidden="true">
+                  <Icon name={e.kind === "crash" ? "warn" : "book"} size={16} />
+                </span>
+                <span class="what">
+                  <strong>{headline(e)}</strong>
+                  <span class="when">{when(e.time)}</span>
+                  {#if developer}<span class="file mono dim">{e.file}</span>{/if}
+                </span>
+                <span class="acts">
+                  <button
+                    class="ghost small"
+                    onclick={() => void copy(e)}
+                    aria-label={`Copy the report: ${headline(e)}, ${when(e.time)}`}
+                    title="Copy"
+                  >
+                    <Icon name={copied === e.file ? "check" : "book"} size={14} />
+                  </button>
+                  <button
+                    class="ghost small"
+                    onclick={() => void save(e)}
+                    disabled={saving === e.file}
+                    aria-label={`Save the report as a file: ${headline(e)}, ${when(e.time)}`}
+                    title="Save as a file"
+                  >
+                    {#if saving === e.file}<span class="spinner"></span>{:else}<Icon
+                        name="save"
+                        size={14}
+                      />{/if}
+                  </button>
+                  <button
+                    class="ghost small danger"
+                    disabled={gameRunning()}
+                    onclick={() => (asking = asking === e.file ? null : e.file)}
+                    aria-expanded={asking === e.file}
+                    aria-label={`Delete the ${noun(e)}: ${headline(e)}, ${when(e.time)}`}
+                    title="Delete"
+                  >
+                    <Icon name="trash" size={14} />
+                  </button>
+                </span>
+                {#if asking === e.file}
+                  <div class="ask" role="alertdialog" aria-label={`Delete this ${noun(e)}?`}>
+                    <p>Delete this {noun(e)}? It can't be undone.</p>
+                    <span class="choices">
+                      <button
+                        class="danger-solid small"
+                        onclick={() => void remove(e)}
+                        disabled={deleting}>Delete</button
+                      >
+                      <button class="ghost small" onclick={() => (asking = null)}>Keep it</button>
+                    </span>
+                  </div>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+          {#if entries.length > FIRST}
+            <button class="ghost small more" onclick={() => (all = !all)} aria-expanded={all}>
+              {all ? "Show fewer" : `Show all ${entries.length}`}
+            </button>
           {/if}
-        </div>
-      </details>
+        {/if}
+      </div>
 
       <span class="live" aria-live="polite">
         {copied ? "Copied: paste it in your message." : ""}{savedTo
@@ -347,16 +346,18 @@
           : ""}
       </span>
 
-      <label class="option">
-        <input
-          type="checkbox"
-          checked={app.config?.detailedGameLog ?? false}
-          onchange={(ev) => void setDetailed(ev.currentTarget.checked)}
-        />
-        <span>
+      <label class="setting option">
+        <span class="text">
           <strong>Detailed logs</strong>
           <small>Turn this on when we ask you to: the game writes more about what it does.</small>
         </span>
+        <input
+          type="checkbox"
+          role="switch"
+          class="switch"
+          checked={app.config?.detailedGameLog ?? false}
+          onchange={(ev) => void setDetailed(ev.currentTarget.checked)}
+        />
       </label>
     </div>
   {/if}
@@ -400,14 +401,17 @@
     background: color-mix(in srgb, var(--err) 10%, transparent);
   }
 
-  /* The last crash: first in Help, its mark in the crash colour, with its two ways to send the
-     report; a rule under it, not a box in the panel's box. */
+  /* The last crash: first, a card tinted in the crash colour (as the Mods page's notices), with
+     its two ways to send the report. */
   .latest {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 2px 0 14px;
-    border-bottom: 1px solid var(--line);
+    gap: 10px;
+    padding: 14px 16px;
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--err) 9%, var(--panel));
+    --control: color-mix(in srgb, var(--err) 14%, var(--panel));
+    --control-hi: color-mix(in srgb, var(--err) 22%, var(--panel));
   }
 
   .latest .head {
@@ -435,30 +439,10 @@
     gap: 6px;
   }
 
-  details > summary {
-    cursor: pointer;
-    color: var(--lav);
-    font-weight: 600;
-    font-size: 0.875rem;
-    padding: 2px 0;
-  }
-
-  details[open] .inside {
-    animation: unfold 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-  }
-
-  @keyframes unfold {
-    from {
-      opacity: 0;
-      transform: translateY(-6px);
-    }
-  }
-
-  details .inside {
+  .list {
     display: flex;
     flex-direction: column;
     gap: 10px;
-    padding: 10px 0 0 14px;
   }
 
   .tools {
@@ -468,9 +452,13 @@
   .intro,
   .empty {
     margin: 0;
-    font-size: 0.875rem;
+    font-size: 0.8125rem;
     line-height: 1.5;
     max-width: 72ch;
+  }
+
+  .intro {
+    color: var(--dim);
   }
 
   .empty {
@@ -506,8 +494,8 @@
     grid-template-columns: 22px minmax(0, 1fr) auto;
     align-items: center;
     gap: 12px;
-    padding: 10px 2px;
-    border-top: 1px solid var(--line);
+    padding: 9px 2px;
+    border-bottom: 1px solid var(--line);
   }
 
   .kind {
@@ -603,28 +591,8 @@
     display: none;
   }
 
+  /* Detailed logs: a Settings row (app.css .setting), the panel's last line. */
   .option {
-    display: flex;
-    gap: 10px;
-    align-items: flex-start;
-    padding-top: 12px;
-    border-top: 1px solid var(--line);
-    font-size: 0.875rem;
-    cursor: pointer;
-  }
-
-  .option input {
-    margin-top: 3px;
-  }
-
-  .option span {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .option small {
-    color: var(--soft);
-    font-size: 0.8125rem;
+    padding-bottom: 0;
   }
 </style>

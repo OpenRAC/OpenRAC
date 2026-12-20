@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The renderer's shape, after OpenGOAL's (OPENGOAL_NOTES.md, section 3): a
+// The renderer's shape, after OpenGOAL's bucket renderers (jak-project): a
 // frame is a list of per-subsystem renderers run in the order the game draws
 // (RENDERER.md, section 1: sky, terrain, ties, shrubs, mobys, particles, then
 // the 2D), each one drawing its own kind of thing on the GPU from what the

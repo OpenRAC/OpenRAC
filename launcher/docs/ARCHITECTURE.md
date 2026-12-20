@@ -48,7 +48,7 @@
    data is written only by the extractor, into the install folder; the
    launcher's own files are `launcher.json` in the per-user config folder,
    the progress copy and the Linux desktop files (`core/src/desktop.rs`)
-   ([README.md](../README.md#what-it-writes-and-what-it-connects-to)).
+   ([README.md](../README.md)).
 6. **No emulation.** Nothing the launcher runs interprets the console's
    code or models its hardware; Play is the native port
    ([docs/port](../../docs/port/README.md)).

@@ -399,6 +399,9 @@ there when it is added.
   its name, a number in `--font-head` and one line. The picked tile is
   `--on-fill` with its name in `--amber`; its panel opens under the row, full
   width.
+- The Logs panel reads like Saves: Delete all in its header, the last crash in
+  a card tinted `--err`, the list always open, Detailed logs as a settings
+  switch row. A notice beside cards has their 22 px inset.
 - The desktop's band (user decision): the name on the left, the actions in a
   column on the right: Play and its menu (48 px), under them Mods and Textures,
   half the column each (40 px, short names). No "Last played" line. On

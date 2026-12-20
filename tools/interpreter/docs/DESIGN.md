@@ -3,7 +3,7 @@
 How OpenRAC gets from decompiled games to games that run on a PC, starting
 with a renderer on macOS. This page records what is decided, what is proposed
 and why. The evidence is in [RAC1_PAL_SURVEY.md](../../../docs/port/RAC1_PAL_SURVEY.md) (what
-the game does) and [OPENGOAL_NOTES.md](../../../docs/port/OPENGOAL_NOTES.md) (how a comparable
+the game does) and [OpenGOAL](https://github.com/open-goal/jak-project) (how a comparable
 port did it).
 
 Status words used below: **decided** (by the maintainer), **proposed** (the
@@ -157,7 +157,7 @@ proportion; the answer for high resolution is 4.3 and 4.4.
 
 Behind the same interface as the software GS. OpenGL 4.1 core is what
 OpenGOAL uses on every platform and what macOS still offers, and it would
-let the GS conventions in OPENGOAL_NOTES.md be reused directly; it is
+let OpenGOAL's GS conventions be reused directly; it is
 deprecated on macOS. SDL3's GPU API targets Metal, Vulkan and Direct3D 12
 from one code base. Both were confirmed to work on the target machine
 (SDL 3.4, OpenGL 4.1 on Metal). The choice can wait until the software model

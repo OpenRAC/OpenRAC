@@ -160,8 +160,7 @@ cosine, the matrix builders).
 ## 5. The platform layer
 
 The game calls Sony's libraries by address name (`include/names.h` gives
-405 readable names). [DECOMP_STATUS.md](DECOMP_STATUS.md), section 7, lists
-them. Beyond the calls:
+405 readable names). Beyond the calls:
 
 - **Threads and interrupts.** The game is single-threaded and polls.
   Threads and semaphores appear only in the movie player. The interrupt

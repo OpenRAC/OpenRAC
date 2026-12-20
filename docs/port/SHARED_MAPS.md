@@ -17,8 +17,8 @@ the signed list, checks the map id, then adds it as above (`launcher/core/src/re
 `install_map`). Updates replace the pack; removing the pack in **Mods** forgets the map.
 
 **Cutscenes and moving objects.** The game has their player built in (Ratchet & Clank,
-`port/game/rac1/editor_runtime`; the editor's formats are in [CUTSCENE_FORMAT.md](https://github.com/OpenRAC/OpenRAC-Editor/blob/main/docs/CUTSCENE_FORMAT.md) and
-[BEHAVIOUR_FORMAT.md](https://github.com/OpenRAC/OpenRAC-Editor/blob/main/docs/BEHAVIOUR_FORMAT.md)). It reads only what a map's pack holds, so it does
+`port/game/rac1/editor_runtime`; the editor's formats are in [CUTSCENE_FORMAT.md](https://git.openrac.dev/OpenRAC/openrac-editor/src/branch/main/docs/CUTSCENE_FORMAT.md) and
+[BEHAVIOUR_FORMAT.md](https://git.openrac.dev/OpenRAC/openrac-editor/src/branch/main/docs/BEHAVIOUR_FORMAT.md)). It reads only what a map's pack holds, so it does
 nothing on the game's own levels.
 
 ## The file

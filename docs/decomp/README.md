@@ -26,7 +26,7 @@ These come on top of [CONTRIBUTING.md](../../CONTRIBUTING.md).
   `python3 tools/claims.py` ([AGENT_WORKFLOW.md](../../games/rac1/decomp/docs/AGENT_WORKFLOW.md)).
 - **Imports from a project's own repository** go through
   `tools/sources.py update`, are reviewed against the sourcing policy, and are
-  committed as `chore(import)` ([SOURCES.md](../SOURCES.md#updating-a-project)).
+  committed as `chore(import)` ([SOURCES.md](../SOURCES.md#bumping-a-pin)).
 
 ## Each game's documents
 

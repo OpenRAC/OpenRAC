@@ -12,7 +12,7 @@ The details live in the guides this one links:
 |---|---|
 | [RAC1_PAL_TESTING.md](RAC1_PAL_TESTING.md) | Running the game by script: starting a level, teleporting Ratchet, pressing buttons, screenshots, memory watches, the routes to every menu |
 | [DEBUGGING.md](DEBUGGING.md) | The debug overlay and every `OPENRAC_*` switch |
-| [RAC1_PAL_BUGFIX_GUIDE.md](RAC1_PAL_BUGFIX_GUIDE.md) | Build, the pieces of a level's code, measuring a gameplay bug, backfilling C for a function |
+| [BACKFILL.md](BACKFILL.md) | Writing C for a function that has none, and the check that says it is right |
 | [RENDERER.md](RENDERER.md) | How the game builds a frame and what each renderer draws |
 | [../LAYOUT.md](../LAYOUT.md) | Where things go, and the direction for the port's per-version files |
 | [../../launcher/docs/RELEASING.md](../../launcher/docs/RELEASING.md) | Cutting a release |
@@ -171,8 +171,20 @@ answer:
 
 ### Kinds of cause met so far
 
-From the week of 2026-10-16, each found by the steps above. The bug-fix
-guide's own list covers gameplay code.
+Gameplay code:
+
+- **Wrong C that never ran before.** `func_0022DD68` copied a voice's position into its moby, not
+  the other way round. It showed once sounds started to play. Turning a path on often shows the
+  next bug in it: debug that, do not revert.
+- **A translation that is not what the C says.** Clang dropped `mode(TI)` from a cast, so a
+  16-byte copy moved 4. Read the generated C under `port/build/release/games/<id>/gen/` before
+  doubting the source.
+- **A result read from the wrong place**, or **two functions the catalogue folded into one**
+  (`port/game/rac1-pal/tables/split_places.tsv` splits them).
+- **Random numbers.** Sounds use the same generator as everything else, so a change in which
+  sounds play moves every later random event. Do not trust a check that depends on them.
+
+Drawing:
 
 | What the player saw | The cause | How it showed |
 |---|---|---|

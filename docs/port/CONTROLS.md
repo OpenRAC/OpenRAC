@@ -235,8 +235,7 @@ N as every player" takes their own controls away):
 - The game never sees pressure: the port's pad report
   ([lib/pad.c](../../port/game/common/lib/pad.c)) rebuilds it from the
   buttons. A trigger's travel presses a button past the press point; its
-  depth goes no further ([CONTROLLERS.md](CONTROLLERS.md), section 8).
-- No game asks for rumble, so there is no vibration setting.
+  depth goes no further (section 9).
 - Keyboard keys on the sticks, chords of keys, the mouse: later, with
   keyboard remapping. The `keyboard-mouse` mod does them now.
 - A controller SDL does not know as a gamepad, and that no mapping in
@@ -278,3 +277,22 @@ launcher's Settings, Controls change them.
 
 Resetting every game's controls leaves the shortcuts as they are; Hotkeys back
 to the defaults removes their lines.
+
+## 9. What the games ask of a controller
+
+- **Pressure.** Ratchet & Clank reads the DualShock 2's button pressure in one place only: the
+  swimming turn rate, from Cross and Square (`games/rac1/decomp/src/game/pad.c`). The port's pad
+  says it has pressure and sends 0 or 1. With a digital pad the game uses a time ramp instead.
+  A DualSense has no pressure on its face buttons, and the game never reads trigger travel.
+- **Rumble.** Ratchet & Clank has none, on the console too (the motor call is not linked).
+  Going Commando, Up Your Arsenal and Deadlocked rumble, and the port plays it through
+  `openrac_game_set_motors` and `platform::Input::play_rumble` (`pad_rumble`,
+  `pad_rumble_style`). A mod can add its own (`set_motors`).
+- **Steam Input** hides a DualSense behind an emulated Xbox pad. Turn it off for OpenRAC to get the
+  pad's own features.
+- **Steam Controller** works without Steam: SDL's HIDAPI driver reads it
+  (`SDL_JOYSTICK_HIDAPI_STEAM=1` on desktop, `=0` turns it off; off on Android).
+- **Linux** needs udev rules for hidraw to read a DualSense or a Steam Controller (Valve's
+  `steam-devices` package has them).
+- **Adaptive triggers** are not in SDL's gamepad API (only the raw `SDL_SendGamepadEffect`).
+  Resistance over the range the game reads stops the trigger's travel, so never put it there.

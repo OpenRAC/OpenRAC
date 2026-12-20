@@ -459,7 +459,7 @@ from frontbin "donor" functions with the donor's flags
 
 The OpenRAC rule is in [SOURCING.md, "Credit"](../policy/SOURCING.md#credit).
 Where each game's code was imported from, and how later work is brought in, is
-in [docs/SOURCES.md](../SOURCES.md#updating-a-project).
+in [docs/SOURCES.md](../SOURCES.md#bumping-a-pin).
 
 ## 7. Practices worth sharing
 

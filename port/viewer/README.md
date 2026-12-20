@@ -1,7 +1,6 @@
 # viewer
 
-`openrac-viewer`, the native level viewer (roadmap P3,
-[docs/port/ROADMAP.md](../../docs/port/ROADMAP.md)): one level extracted from
+`openrac-viewer`, the native level viewer: one level extracted from
 your own disc, drawn on the GPU through the port's renderer, with a free
 camera. No game code runs.
 
@@ -113,4 +112,4 @@ such as `OPENRAC_GL_API` ([DEBUGGING.md](../../docs/port/DEBUGGING.md)).
 
 ## Further reading
 
-[ROADMAP.md](../../docs/port/ROADMAP.md) (P3), [scene/README.md](../scene/README.md).
+[scene/README.md](../scene/README.md).

@@ -3,7 +3,7 @@
  *
  * Up Your Arsenal's online room, owned by the port: up to 24 players, their names, clans, teams,
  * skins and READY, the host's START and its countdown, and the match's results. The design is in
- * docs/handoff/notes/rac3-mp-wide-rooms.md, section 9.
+ * port/game/rac3-pal/docs/MP_ROOMS.md, section 3.
  *
  * Who is in the room is the server's (its party: PARTY_INFO, JOINED, LEFT, SLOTS, HOST_CHANGED);
  * each member's DME client index is its stable slot there. The slot of the settings object a client

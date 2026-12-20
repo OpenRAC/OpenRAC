@@ -147,7 +147,7 @@ history advances only after the complete temporal scope succeeds.
 graphics thread. The existing executors append declarations at pass entry and after
 nested work. Presentation compiles the capture, independently of the GPU submission.
 `OPENRAC_RENDER_GRAPH_DUMP=1` logs one nonempty capture. Disabled capture retains no
-source declarations. See [frame-wide diagnostics](../graph/README.md#frame-wide-diagnostics)
+source declarations. See [frame-wide diagnostics](../graph/README.md)
 for opaque boundaries and the limits of the captured model.
 
 ### Prepared surface recording

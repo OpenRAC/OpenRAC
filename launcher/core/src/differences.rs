@@ -3,7 +3,7 @@
 
 //! A game's differences from the original: what the native port does otherwise than the PS2 game,
 //! from `port/game/<game>/differences.json`, the same file the port's build reads
-//! (port/cmake/Differences.cmake; docs/port/SETTINGS.md section 8).
+//! (port/cmake/Differences.cmake; docs/port/SETTINGS.md section 7).
 //!
 //! Each entry is a `fix` (the player may switch it back to the console's behaviour: a setting
 //! `fix_... = 1|0` in the port's settings file), an `always` (a fix that is always on), a `guard`

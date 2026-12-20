@@ -5,7 +5,7 @@
  * each player's name, clan, team, skin and READY, the host's START and its countdown, and the
  * match's results. mp_net.c drives it with the server's party packets and the port's relay
  * messages; mp_ui.c draws it; at START it writes what the map and the match read into the game's
- * settings object (docs/handoff/notes/rac3-mp-wide-rooms.md, section 9). */
+ * settings object (port/game/rac3-pal/docs/MP_ROOMS.md, section 3). */
 #ifndef OPENRAC_RAC3_MP_ROOM_H
 #define OPENRAC_RAC3_MP_ROOM_H
 

@@ -1,13 +1,13 @@
 # Developing OpenRAC
 
 How to work on OpenRAC from a checkout. To play, use the launcher from the
-[releases page](https://github.com/OpenRAC/OpenRAC/releases/latest) instead
+[releases page](https://git.openrac.dev/OpenRAC/OpenRAC/releases) instead
 ([README.md](../README.md#play)).
 
 ## Your checkout and your discs
 
 ```sh
-git clone https://github.com/OpenRAC/OpenRAC.git && cd OpenRAC
+git clone https://git.openrac.dev/OpenRAC/OpenRAC.git && cd OpenRAC
 python3 tools/sources.py init      # each game's decomp at its pinned commit, with OpenRAC's patches
 ```
 
@@ -80,7 +80,7 @@ The checks run on merge queue batches (`queue/develop`) and on pushes to
 
 ## The level editor
 
-The level editor is [OpenRAC Editor](https://github.com/OpenRAC/OpenRAC-Editor), a program of its own.
+The level editor is [OpenRAC Editor](https://git.openrac.dev/OpenRAC/openrac-editor), a program of its own.
 It edits levels of all four Ratchet & Clank discs (Europe v2.00 and v1.00, USA,
 Japan); the later games open in early access.
 The launcher's **Mods** tab does all of this for you. By hand, with `<editor>` the
@@ -98,7 +98,7 @@ python3 <editor>/openrac/tools/openrac_editor.py pack baserom/SCES_509.16.iso as
 ```
 
 The port plays the packed levels with `--mods assets/packed/rac1/pal`. More in
-[the editor's guide](https://github.com/OpenRAC/OpenRAC-Editor/blob/main/docs/LEVEL_EDITOR.md); to change how things behave, use the
+[the editor's guide](https://git.openrac.dev/OpenRAC/openrac-editor/src/branch/main/docs/LEVEL_EDITOR.md); to change how things behave, use the
 mod SDK ([docs/port/MODS.md](port/MODS.md)).
 
 ## The decompilations

@@ -275,8 +275,7 @@ nothing waits on another IOP thread.
 
 The fixes of items 3, 8, 9 and 10 turn functions that were stubs (logged as missing when they
 ran) into translations that run. That is what they are for, and it can also bring out the next
-bug in the code they feed ([RAC1_PAL_BUGFIX_GUIDE.md](RAC1_PAL_BUGFIX_GUIDE.md), "making a dead
-path live"). On 2026-10-20, with the owner's discs and decompilations, they were:
+bug in the code they feed ([WORKFLOW.md](WORKFLOW.md), "kinds of cause"). On 2026-10-20, with the owner's discs and decompilations, they were:
 
 - rac1/pal: `func_L00_001FD428` and `func_L01_002A0D78` (`vclipw`); a third, `func_L00_00257EBC`,
   now stops at an input register no caller passes instead.

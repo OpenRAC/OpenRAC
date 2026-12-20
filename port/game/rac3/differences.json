@@ -1,5 +1,5 @@
 {
-  "about": "What the port of Up Your Arsenal does differently from the PS2 game. Read by the port's build (port/cmake/Differences.cmake: the game fixes' settings). docs/port/SETTINGS.md section 8 says how to add an entry.",
+  "about": "What the port of Up Your Arsenal does differently from the PS2 game. Read by the port's build (port/cmake/Differences.cmake: the game fixes' settings). docs/port/SETTINGS.md section 7 says how to add an entry.",
   "game": "rac3",
   "differences": [
     {

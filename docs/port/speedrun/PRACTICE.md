@@ -171,7 +171,7 @@ variables, not by a file the game reads while you play.
 The port reads any SDL3 gamepad: buttons by position (the bottom face button
 is Cross on a DualSense and A on an Xbox pad), both sticks, and both
 triggers. What the game does with the controller is the interesting part, and
-it is documented in [CONTROLLERS.md](../CONTROLLERS.md):
+it is documented in [CONTROLS.md](../CONTROLS.md), section 9:
 
 - **Ratchet & Clank 1 uses analog button pressure in exactly one place** — the
   hero's swimming turn rate, scaled by the **Cross** and **Square** buttons.

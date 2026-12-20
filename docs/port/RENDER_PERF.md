@@ -46,9 +46,9 @@ not a promise of identical pixels; strict algebraic GTAO references run in FP32.
 The twelve older `*_OFF` switches of [RAC1_GPU_DRIVEN.md](RAC1_GPU_DRIVEN.md) stay what they are;
 no optimisation adds an environment variable of its own.
 
-A new entry is an enumerator of `render_opt::Opt` and a row of the table in `render_opt.cpp` at the
-same place, and a section on this page: what it changes, the counter it lowers with its numbers
-before and after, and how its frames are shown to be the same.
+A new entry is an enumerator of `render_opt::Opt`, a row of the table in `render_opt.cpp` at the
+same place, and a short section on this page that says what it changes. The counter it lowers,
+its numbers before and after, and how its frames are shown to be the same go in the pull request.
 
 A lossy entry also follows the Enhanced setting "Effects detail" (the presets set it): it is on
 only at its highest detail or below. `probe-fast-blended`,
@@ -223,60 +223,6 @@ counters of `vkgl::SubmissionCounters` and their gauges, the four CPU sections a
 timestamp line. No draw, submit or image changes: every count is an add beside the call it counts,
 and the gauges are written only while the debug tools measure.
 
-**Equivalence.** Nothing draws differently, so the proof is the existing image tests passing
-unchanged: on the Mac every Vulkan test of the release preset (`viewer_vulkan`, whose fixtures
-compare CPU and GPU frames byte for byte with their draw and triangle counts, `vulkan_uniform`,
-`vulkan_uniform_reference`, `renderer_*_vulkan`, `sun_shadow_*`, `hero_shadow_vulkan`, `gtao_*`,
-`early_lighting_vulkan`, `probe_gpu_vulkan`, `enhanced_rendering_*`), and the same again with
-`OPENRAC_RENDER_OPT_OFF=all`; on box1 the whole release preset, the OpenGL tests included (they
-skip on the Mac, which has no GL context in an agent's session).
-
-**The counters on `render_opt_vulkan`'s scene** (six triangles a frame, three frames, 64 by 64).
-Before R-01 none of these existed; the older gauges are unchanged. The counts are the same on both
-machines; the attachment bytes differ because each device has its own depth format
-(`VK_FORMAT_D32_SFLOAT_S8_UINT`, 8 bytes, on MoltenVK; `VK_FORMAT_D24_UNORM_S8_UINT`, 4 bytes, on
-the NVIDIA driver), so a counter is compared on one machine, before against after.
-
-| Counter | Mac (M5 Max, MoltenVK 1.4.2, macOS 27.0) | box1 (GTX 1070, NVIDIA 580.178.04, Vulkan 1.4.312, Manjaro) |
-|---|---|---|
-| `vk_cmds_recorded` | 165 | 165 |
-| `vk_cmds_draw` | 18 | 18 |
-| `vk_cmds_dynamic_state` | 108 | 108 |
-| `vk_cmds_bind_descriptors` | 18 | 18 |
-| `vk_cmds_bind_pipeline` | 3 | 3 |
-| `vk_cmds_barrier` | 9 | 9 |
-| `vk_cmds_render_pass` | 6 | 6 |
-| `vk_cmds_query` | 3 | 3 |
-| `vk_render_passes` | 3 | 3 |
-| `vk_attachment_load_bytes` | 98,304 | 49,152 |
-| `vk_attachment_store_bytes` | 147,456 | 98,304 |
-| `vk_barriers`, of them `ALL_COMMANDS` | 9, 9 | 9, 9 |
-| `vk_submits` | 3 | 3 |
-| `vk_descriptor_sets_allocated`, `vk_descriptor_writes` | 3, 0 | 3, 0 |
-| `vk_pipelines_created` (total) | 1 | 1 |
-| `vk_texture_creations` (total: the dummy image, the default colour and depth) | 3 | 3 |
-| `vk_shader_compiles` (total) | 3 | 3 |
-
-Already visible: of 165 commands for 18 draws, 108 are dynamic state set again before every draw
-(six a draw) and 18 descriptor binds of an unchanged set, which is what R-03 removes.
-
-**Milliseconds, as information.** The five image tests `vulkan_uniform`, `viewer_vulkan`,
-`renderer_shader_vulkan`, `renderer_direct_vulkan` and `world_gl_smoke_vulkan`, one after another,
-five runs each (the first run on the Mac starts with a cold pipeline cache): on the Mac 0.93 s
-before and 0.93 s after (median; 0.91 to 2.05 and 0.91 to 1.95), on box1 1.46 s before and 1.44 s
-after (1.45 to 1.49 and 1.43 to 1.45). No change beyond the noise.
-
-Measured with:
-
-```sh
-cd port && cmake --preset release && cmake --build --preset release
-OPENRAC_GL_API=vulkan OPENRAC_VULKAN_VALIDATION=1 ./build/release/render_opt_test --vulkan
-ctest --preset release -R '^(vulkan_uniform|viewer_vulkan|renderer_shader_vulkan|renderer_direct_vulkan|world_gl_smoke_vulkan)$'
-```
-
-The synthetic benchmark and the equivalence test, with the baseline table and the commands for
-real levels, are R-02's, below.
-
 ## The synthetic scene, the benchmark and the equivalence test
 
 Three test programs on one synthetic scene, all in a hidden window: nothing is shown, no picture is
@@ -371,27 +317,6 @@ descriptors. Cache/compilation/lifecycle comparisons bypass the pool, and player
 enable it. Ordinary frames are copied exactly into an RGBA8 snapshot atlas, then read back once
 per scenario. The deliberate depth-pass readback remains to exercise recording splits.
 
-Rendering test logs report phase wall time, glslang time, driver pipeline creation time,
-compile counts and test program reuse. Drawing includes readback; it is not a GPU-only timing.
-Driver compilation may overlap on prewarm workers, so its durations need not add up to wall time.
-Driver calls include speculative prewarming; `pipelines` counts drawing-thread creations.
-Enhanced CI prints these timings from its JUnit report, including successful tests.
-
-Local WSL software Vulkan (Mesa 26.0.8/LLVM 21.1.8), cold Mesa caches, validation,
-`GALLIVM_PERF=nopt` and two CTest slots: the equivalence command took 1,351.09 s before and
-765.63 s after. The latter includes the shared setup and required feature fixtures, replacing
-scene runs that did not exercise those features. The longest scene shard fell from 1,350.32 s
-to 222.31 s; its partner took 205.20 s. These are single samples of test wall time, not game GPU
-timings or a cross-driver guarantee. Scene-owned entries keep all seven scenarios, eight frames
-and both rendering modes, with their existing tolerances.
-
-The spatial GTAO matrix also opts into immutable program retention after its fresh-driver
-lazy-quality compilation assertions. `gtao_test --fresh-programs` runs the same rendering checks
-without retention for paired timings. Two alternating cold-cache software Vulkan pairs with
-validation, `GALLIVM_PERF=nopt` and two Mesa workers averaged 107.62 s fresh versus 66.11 s
-retained. Driver creation calls fell from 253-254 to 49; all scene assertions were preserved.
-These local test timings varied with host load and are not game GPU measurements.
-
 Linux CI also retains Mesa's driver-keyed shader cache between runs, capped at 1 GiB per job.
 The enhanced Ubuntu job uses `GALLIVM_PERF=nopt` to reduce Mesa's LLVM compilation cost for
 these short runs. Shaders, geometry, validation and image comparisons still execute. Its cache
@@ -409,117 +334,14 @@ unaffected by that switch run in the normal test.
 Probe receiver-normal checks share shaders and probe textures across six separate meshes,
 retaining both windings, all authored normal signs and both camera sides.
 
-A one-pixel negative-control error at 80 by 45 was rejected in all 14 scenario/mode comparisons.
-
-## The baseline
-
-`python3 port/tools/perf/render_bench.py --synthetic --reduced --sections`, release preset
-(RelWithDebInfo), 1920x1080, 60 measured frames after 10, five runs a setting, on 2026-10-23:
-
-- **Mac**: Apple M5 Max, macOS 27.0, MoltenVK 1.4.2 (Vulkan 1.4.357 in `vulkaninfo`).
-- **box1**: NVIDIA GeForce GTX 1070, driver 580.178.04, Vulkan 1.4.312, Manjaro Linux (kernel 6.18).
-
-The counts are the same on both machines and in every run, except where a device's own choices
-enter: the attachment bytes (MoltenVK's depth format is `D32_SFLOAT_S8_UINT`, 8 bytes a texel;
-NVIDIA's `D24_UNORM_S8_UINT`, 4) and the heap allocations (the C++ libraries differ: libc++ on the
-Mac, libstdc++ on box1). Each counter is compared on one machine, before against after.
-
-Per measured frame, both machines (Mac / box1 where they differ):
-
-| Counter | base (walk, cold) | enhanced | gpu-driven off | materials off |
-|---|---|---|---|---|
-| draw calls (the renderer's) | 1,460 | 2,934 | 1,459.6 | 1,460 |
-| triangles | 1,390,692 | 6,996,294 | 767,778 | 1,390,692 |
-| `vk_cmds_recorded` | 174 | 287 | 17,554.6 | 14,654 |
-| `vk_cmds_draw` | 10 | 16 | 1,459.6 | 1,460 |
-| `vk_cmds_dynamic_state` | 60 | 96 | 8,757.8 | 8,760 |
-| `vk_cmds_bind_descriptors` | 31 | 45 | 4,378.9 | 1,461 |
-| `vk_render_passes` | 1 | 4 | 1 | 1 |
-| `vk_attachment_store_bytes` | 24,883,200 / 16,588,800 | 187,895,808 / 125,263,872 | as base | as base |
-| `vk_barriers`, of them `ALL_COMMANDS` | 10, 5 | 27, 22 | 5, 5 | 10, 5 |
-| `vk_fullscreen_copies` | 0 | 2 | 0 | 0 |
-| `vk_ring_bytes` | 169,984 | 181,096 | 482,102 | 175,504 |
-| `vk_descriptor_sets_allocated`, `vk_descriptor_writes` | 5, 615 | 13, 676 | 4, 612 | 939, 3,755 |
-| `vk_texture_upload_bytes` (the moby palette) | 163,840 | 163,840 | 163,840 | 163,840 |
-| `vk_gpu_payload_bytes` | 2,839,984 | 9,824,307 | 0 | 2,839,984 |
-| `bench_heap_allocs` | 7,103 / 7,118 | 16,191 / 16,231 | 7,102 / 7,117 | 12,787 / 12,802 |
-
-Per run, both machines:
-
-| Counter | base (walk, cold) | enhanced | warm cache | materials off |
-|---|---|---|---|---|
-| pipelines made in the load and warm-up | 7 | 16 | 4 | 6 |
-| pipelines made in the measured frames | 0 | 0 | 0 | 0 |
-| `vk_texture_creations` in the warm-up (each texture twice: its image, then its mip chain) | 1,201 | 1,208 | 1,201 | 1,201 |
-| texel bytes uploaded in the warm-up | 58,949,632 | 58,949,636 | 58,949,632 | 58,949,632 |
-| glslang runs in the load | 38 | 69 | 38 | 15 |
-
-The static camera, the pictures between ticks and the half size give the base's counts, but the
-attachment bytes at half size (a quarter).
-
-Milliseconds, information only (median of five runs, lowest to highest):
-
-| Timing | Mac base | Mac enhanced | box1 base | box1 enhanced |
-|---|---|---|---|---|
-| picture (CPU: the render call and present) | 0.81 (0.79 to 0.82) | 1.86 (1.85 to 1.87) | 1.10 (1.09 to 1.11) | 3.12 (3.12 to 3.17) |
-| first picture after the upload | 71.9 (70.2 to 75.5) | 123.2 (122.9 to 124.3) | 116.0 (115.2 to 116.7) | 190.3 (189.3 to 1,613.9) |
-| the upload | 108.8 (108.0 to 114.5) | 547.6 (542.3 to 578.2) | 185.1 (184.6 to 191.8) | 644.3 (639.1 to 653.5) |
-| glslang in the load, seconds | 0.07 | 0.19 | 0.14 | 0.36 |
-
-On a warm cache the first picture is 43.8 ms on the Mac and 95.0 ms on box1 (cold: 71.9 and 116.0).
-
-GPU time per pass, box1 (median of the first run's frames; a dash where the pass is timed by its
-parts): ties solid 0.092 ms, shrubs 0.091, terrain 0.078, mobys opaque 0.076, mobys glow 0.065,
-GPU instance visibility 0.035; with Enhanced, the depth prepass 0.152, the shadow atlas 0.267,
-early GI and cascades 0.135, world opaque colour 0.112, GTAO 1.30 (depth copy 0.378, horizons
-0.530, filter 0.387). At half size (960x540) the world passes take the same GPU time (ties solid
-0.090 against 0.092, mobys opaque 0.072 against 0.076): on this scene they are bound by vertices,
-not by pixels. The frame wait is 0.001 ms in the base setting and 0.29 ms with Enhanced: the GPU
-keeps up with the CPU except in Enhanced mode on box1. On the Mac the GPU column is only meaningful
-for a pass of its own (the shadow atlas 0.162 ms, GTAO's horizons 0.138 and filter 0.119, the
-culling 0.025): MoltenVK's timestamps inside one render pass read about 0.002 ms whatever the pass
-draws, since a tiled GPU runs a pass's draws together.
-
-CPU time per pass, Mac / box1 (base): mobys 0.357 / 0.640 ms, ties 0.086 / 0.143, shrubs 0.072 /
-0.112, terrain 0.004 / 0.009, GPU instance visibility 0.018 / 0.124.
-
-### Which numbers decide which gate
-
-- **G1** (R-22, R-23, R-24) is not decided by the synthetic scene: it needs the maintainers' E1
-  numbers from a real level (the submit and present share of the game thread's frame). The bench
-  gives the CPU side here: the render call and present take 0.81 ms (Mac) and 1.10 ms (box1) at
-  1,460 draws, far from 6 ms.
-- **G2** (R-20, Hi-Z occlusion) asks for world passes bound by vertices with many instances hidden,
-  or overdraw above two fragments a pixel. The half-size test shows the world passes vertex-bound
-  on box1; how many instances are hidden needs a real level (level_12) and an indoor one, with
-  Enhanced on.
-- **G4** (R-17) is R-16's report: the moby layer's CPU per between-frame. The base gives mobys
-  0.357 ms (Mac) and 0.640 ms (box1) of CPU per picture at 300 mobys, and the `between x3`
-  setting the same per picture; R-16 measures it again.
-- Each firm package's own counter is in the tables above: `vk_cmds_recorded` and its kinds (R-03),
-  `bench_heap_allocs` (R-04), `vk_ring_bytes` and the host-visible bytes (R-05),
-  `vk_attachment_store_bytes` (R-06), `vk_fullscreen_copies` (R-07), `vk_barriers_all_commands`
-  (R-08), the pipelines after the warm-up (R-10, R-11), the glslang runs (R-12), the textures made
-  in the warm-up (R-13), the descriptor sets and writes with materials off (R-14),
-  `vk_gpu_payload_bytes` (R-15).
-
-### The maintainers' commands for real levels
-
-The level is the editor's port export of it (`manifest.json` beside `placements.json`,
-`extractor/port.py`); with the release preset built:
+**Real levels.** With the release preset built, on the editor's port export of a level:
 
 ```sh
-python3 port/tools/perf/render_bench.py --level assets/port/rac1/pal/level_01 --reduced --sections --label level_01
 python3 port/tools/perf/render_bench.py --level assets/port/rac1/pal/level_12 --reduced --sections --label level_12
-# one setting by hand, as JSON lines
-port/build/release/openrac_render_bench --level assets/port/rac1/pal/level_12 --enhanced on --frames 300
-# a package's entry on and off on a real level
 python3 port/tools/perf/render_bench.py --level assets/port/rac1/pal/level_12 --compare-opt NAME
 ```
 
-On a real level the camera walks its bounds from one corner to the other, and the live mobys are
-300 of the level's own classes, each walking a circle the seed places (the game's own mobys need
-the game running, which the benchmark does not).
+The camera walks the level's bounds, and 300 of the level's own moby classes walk circles.
 
 ## R-03: no clock per draw, state and binds recorded when they change
 
@@ -542,59 +364,6 @@ the game running, which the benchmark does not).
 - The `OPENRAC_GPU_MARKERS` read in the timed scopes (REPORT C4) already goes through
   `common/env.h` since P2-20, and is compiled only with `-DOPENRAC_GPU_MARKERS=ON`; nothing changed
   there.
-
-**The counter**, per measured frame of `render_bench.py --synthetic --compare-opt vk-state-skip`
-(the entry off, then on), 1920x1080, five runs a setting. The counts are the same on the Mac and on
-box1, and in every run:
-
-| Setting | `vk_cmds_recorded` | `vk_cmds_dynamic_state` | `vk_cmds_bind_descriptors` |
-|---|---|---|---|
-| base (walk, cold; also warm, static, between, half size) | 174 to 98 (-43.7%) | 60 to 6 (-90.0%) | 31 to 27 (-12.9%) |
-| enhanced | 287 to 194 (-32.4%) | 96 to 24 (-75.0%) | 45 to 44 (-2.2%) |
-| gpu-driven off | 17,554.6 to 3,293.1 (-81.2%) | 8,757.8 to 6 (-99.9%) | 4,378.9 to 1,475.6 (-66.3%) |
-| materials off | 14,654 to 2,982 (-79.7%) | 8,760 to 6 (-99.9%) | 1,461 to 1,461 (0%) |
-
-Draw commands, draw calls, triangles, render passes, barriers, submits, ring bytes, descriptor sets
-and writes, and pipelines are the same with the entry on and off. With materials off every draw
-has a descriptor set of its own (one per texture binding), so its binds stay: that is R-14's.
-`bench_heap_allocs` is unchanged (the per-draw allocations are R-04's). `vk-draw-clock` changes no
-counter.
-
-**Milliseconds, as information** (the picture's CPU time, median of five runs, entry off to on):
-
-| Setting | Mac | box1 |
-|---|---|---|
-| base | 0.81 to 0.82 | 1.09 to 1.06 |
-| enhanced | 1.95 to 1.99 | 3.23 to 3.31 |
-| gpu-driven off | 1.28 to 0.93 (-27%) | 1.69 to 1.17 (-31%) |
-| materials off | 1.32 to 1.11 (-16%) | 1.64 to 1.28 (-22%) |
-
-Where the GPU-driven batches already merge the draws (base, enhanced) the difference is in the
-noise; on the per-draw paths a quarter of the picture's CPU time goes. `vk-draw-clock` on against
-off is within the noise on both machines (Mac within 1%, box1 between -11% and +14% on pictures of
-about 1.1 ms).
-
-**Equivalence.** `render_equivalence_vulkan` compares both entries on and off in every scenario,
-Enhanced off and on, byte for byte, under the validation layer: identical, no validation message,
-on both machines, and again with `OPENRAC_GPU_DRIVEN_OFF=1` and with `OPENRAC_GPU_MATERIALS_OFF=1`
-(run by hand, the per-draw paths where the tracker skips most). The tracker's risk is a wrong
-viewport, scissor or stencil state in some draw; the image tests that exercise those passed
-unchanged with the entries on and with `OPENRAC_RENDER_OPT_OFF=all`: `vulkan_uniform`,
-`renderer_direct_vulkan` (2D, scissor-heavy), `sun_shadow_vulkan` (indexed viewports) and the
-rest of the Vulkan set. The fixture gained no scenario: the per-draw modes above are its scene
-with thousands of state changes a frame.
-
-Measured with:
-
-```sh
-python3 port/tools/perf/render_bench.py --synthetic --compare-opt vk-state-skip
-python3 port/tools/perf/render_bench.py --synthetic --compare-opt vk-draw-clock
-OPENRAC_GL_API=vulkan OPENRAC_VULKAN_PIPELINE_CACHE=off OPENRAC_VULKAN_VALIDATION=1 \
-  OPENRAC_GPU_DRIVEN_OFF=1 ./port/build/release/render_equivalence_test
-```
-
-On real levels the maintainers' command is
-`python3 port/tools/perf/render_bench.py --level assets/port/rac1/pal/level_12 --compare-opt vk-state-skip`.
 
 ## R-04: an allocation-free draw
 
@@ -628,55 +397,6 @@ viewports (set in `vkgl.cpp`, outside R-04's paths). A missed bump draws with a 
 a stale set; the allocation the brief targets is gone without that risk. For the same reason the
 per-program sampler list and the vertex-input description are not cached: neither allocated.
 
-**The counters**, per measured frame of `render_bench.py --synthetic --compare-opt vk-draw-cache`
-(the entry off, then on), 1920x1080, five runs a setting:
-
-| Setting | `bench_heap_allocs`, Mac | per draw, Mac | `bench_heap_allocs`, box1 | per draw, box1 |
-|---|---|---|---|---|
-| base (walk, cold; also warm, static, between, half size) | 7,103 to 1,235 | 4.87 to 0.85 | 7,118 to 1,250 | 4.88 to 0.86 |
-| enhanced | 16,917 to 2,272 | 5.77 to 0.77 | 16,957 to 2,312 | 5.78 to 0.79 |
-| gpu-driven off | 7,102 to 1,235 | 4.87 to 0.85 | 7,117 to 1,250 | 4.88 to 0.86 |
-| materials off | 12,787 to 33 | 8.76 to 0.02 | 12,802 to 48 | 8.77 to 0.03 |
-
-On the individual path (materials off) the draw allocates nothing: what is left is about 30 a
-frame outside the draws. With the native material path about 1,200 a frame are left, less than one
-a draw; they are made outside R-04's files (`gpu_materials.inc`'s page of material records, filled
-again each frame, and the GPU-driven batches of `gpu_draw.inc`), and PROGRESS.md lists them.
-
-`vk_pipelines_created` (7 in the load and warm-up, 16 Enhanced, 0 in the measured frames),
-`vk_descriptor_sets_allocated` (5 a frame, 13 Enhanced, 939 materials off) and
-`vk_descriptor_writes` (615, 681, 3,755) are the same with the entry on and off on both machines:
-the same keys give the same pipelines and sets, and no two keys were merged. Every other counter
-is unchanged too.
-
-**Time, as information.** `vk_draw_us_each` (the backend's CPU time a draw, median of 3 runs of 60
-frames), off to on: Mac 0.344 to 0.258 microseconds (base), 0.490 to 0.324 (materials off); box1
-0.610 to 0.485, 0.673 to 0.544. The picture's CPU time, median of five runs, off to on: Mac 0.87 to
-0.76 ms (base), 2.03 to 1.79 (Enhanced), 1.15 to 0.93 (materials off); box1 1.29 to 1.18 ms
-(GPU-driven off) and 1.41 to 1.21 (materials off).
-
-**Equivalence.** `render_equivalence_vulkan` compares the entry on and off in every scenario,
-Enhanced off and on: identical on both machines, with no validation message, and again by hand
-with `OPENRAC_GPU_DRIVEN_OFF=1` and with `OPENRAC_GPU_MATERIALS_OFF=1`. `vulkan_uniform` gained the
-cache's own test, written before the change and passing on the code before it: for a blend factor,
-a depth function, a vertex attribute's format and a bound texture, states A and B draw different
-pixels and, after A, B, A with no draw between, the draw is A's again and makes no new pipeline;
-then a program whose pipeline was made before the others' is deleted and every state is drawn
-again (the validation layer reports a destroyed pipeline bound: a first version of
-`erase_program` built on `std::remove_if` destroyed the wrong pipelines, and this check is what
-fails on it). `vulkan_uniform`, `vulkan_uniform_reference` (`OPENRAC_VK_UNIFORM_REUSE_OFF`) and
-the rest of the Vulkan set pass with the entry on and with `OPENRAC_RENDER_OPT_OFF=all`.
-
-Measured with:
-
-```sh
-python3 port/tools/perf/render_bench.py --synthetic --compare-opt vk-draw-cache
-./port/build/release/openrac_render_bench --materials off --opt-off vk-draw-cache
-```
-
-On real levels the maintainers' command is
-`python3 port/tools/perf/render_bench.py --level assets/port/rac1/pal/level_12 --compare-opt vk-draw-cache`.
-
 ## R-05: static buffers in device memory
 
 **What changed.** A GL buffer filled by `glBufferData` with a static usage (`GL_STATIC_DRAW`,
@@ -709,62 +429,6 @@ middle of a draw. The backend has no `glGetBufferSubData`, `glMapBuffer` or `glC
 Registry: `static-buffers-device-local` (on); `static-buffers-force-staging` (off) takes the staging
 path on a mappable device too, wherever the device has device-only memory (MoltenVK has).
 
-**The counters.** `openrac_render_bench --warmup 3 --frames 10` (1920x1080, the base setting), the
-load, the three frames after it and the ten measured frames, master at `51188bc3` against R-05; the
-same in all five runs on each machine:
-
-| Counter | Mac before | Mac after | box1 before | box1 after |
-|---|---|---|---|---|
-| `vk_ring_bytes`, three frames after the upload | 73,402,848 | 57,821,184 | 73,402,848 | 57,821,184 |
-| `vk_cpu_mirror_bytes` after those frames | 5,710,008 | 516,120 | 5,710,008 | 516,120 |
-| `vk_buffer_static_bytes_host_visible` added in those three frames | 0 | 5,193,888 | 0 | 0 |
-| the same added in the measured frames (the old three-frame rule) | 5,193,888 | 0 | 5,193,888 | 0 |
-| `vk_ring_bytes`, `vk_submits`, `vk_barriers` per measured frame | 169,984, 1, 10 | the same | 169,984, 1, 10 | the same |
-
-The ring takes 15,581,664 bytes fewer in the first three frames: three copies of the scene's
-5,193,888 bytes of static vertices and indices. The mirror falls by the same 5,193,888 bytes; the
-516,120 left are the dynamic and instance buffers. On box1 (no resizable BAR) the static buffers
-are now in device-only memory: 0 host-visible bytes, against 5,193,888 before. On the Mac
-(unified memory) the same bytes are host-visible before and after, as expected; they arrive
-three frames earlier. The gain is RAM everywhere and bus traffic on a discrete GPU without
-resizable BAR; nothing on Apple GPUs. With Enhanced on the mirror falls from 14,010,556 to
-8,816,668 bytes and the ring by the same 15,581,664. Once the scene has settled the per-frame
-counters are the same as before, so `render_bench.py --synthetic --compare-opt
-static-buffers-force-staging` (and `static-buffers-device-local`) show +0.0 percent on every
-counter of their tables; the table does not list the mirror and host-visible totals, which the
-bench's summary line carries.
-
-Milliseconds, information only (median of five runs, lowest to highest), the picture's CPU time,
-against master at `51188bc3`: Mac 1.93 (1.58 to 2.13) before, 2.09 (1.70 to 2.43) after, with the
-Mac under other load; box1 1.12 (1.11 to 1.13) before, 1.13 (1.12 to 1.28) after. Within the
-spread; the `--compare-opt` runs on box1 agree within 3 percent but for one row (14 percent, its
-own spread).
-
-**Equivalence.** `render_equivalence_vulkan` draws both entries on and off in every scenario,
-Enhanced off and on, the level re-upload included: identical frames (0 pixels differ) on both
-machines. `vulkan_buffer` (new) draws a 128 KiB static vertex buffer and index buffer and reads
-the picture back after the first frames, after `glBufferSubData` in the first frame and later,
-after `glBufferData` again, through 8-bit indices and as a uniform block, under the reference
-path, the change and the staged change; it checks that the change's first frame takes neither
-buffer through the ring and keeps no mirror, and that the staged path puts nothing in host-visible
-memory. Its pixel checks passed before the change. `viewer_vulkan` and the other Vulkan image
-tests pass unchanged, with `OPENRAC_RENDER_OPT_OFF=all` too; on box1 the OpenGL tests ran and
-pass.
-
-Commands:
-
-```sh
-cd port && cmake --preset release && cmake --build --preset release
-ctest --preset release -R "vulkan|viewer|renderer|render_" --output-on-failure
-python3 tools/perf/render_bench.py --synthetic --compare-opt static-buffers-force-staging
-./build/release/openrac_render_bench --warmup 3 --frames 10
-./build/release/openrac_render_bench --warmup 3 --frames 10 --opt-off static-buffers-device-local
-```
-
-On real levels (the maintainers'): `openrac_render_bench --level assets/port/rac1/pal/level_12
---warmup 3 --frames 10`, with and without `--opt-off static-buffers-device-local`, and the summary
-line's `warmup` counters.
-
 ## R-10: pipelines made ahead on a worker
 
 **What changed** (`renderer/vulkan/pipelines/vkgl_pipelines.cpp`, `vkgl_internal.h`, `vkgl_device.cpp`,
@@ -795,51 +459,6 @@ line's `warmup` counters.
   `vkgl::wait_for_pipeline_prewarm()` (`vkgl.h`): both outside the package's listed files, for the
   maintainers to note.
 
-**The counter.** On the synthetic scene `vk_pipelines_created_after_warmup` is 0 before and after
-in every setting: the warm-up of ten pictures already holds every first use. What the pre-warm
-moves is the pipelines the drawing thread makes in the load and the warm-up, per run, of
-`render_bench.py --synthetic --compare-opt pipeline-prewarm` (the entry off, then on; five runs):
-
-| Setting | Mac | box1 |
-|---|---|---|
-| warm cache (the run drawn twice in one process; the second reported) | 4 to 0 | 4 to 0 |
-| base, cold (a new process with no cache and no manifest) | 7 to 7 | 7 to 7 |
-| enhanced, cold | 16 to 16 | 16 to 16 |
-
-A first run on a new machine (cold) has nothing to make ahead, and says so. In the warm run the
-four pipelines of the programs linked again are made on the worker. Every other counter is the
-same with the entry on and off. `vulkan_prewarm` covers a new process: a first run draws three
-states of a program and closes, and the second run's draws make none of the three.
-
-**Time, as information** (the first picture after the upload, median of five runs, off to on):
-warm cache Mac 14.5 to 13.7 ms, box1 6.7 to 6.7 ms; cold base Mac 22.4 to 22.5, box1 30.4 to
-30.6; the upload itself is unchanged (Mac 142.6 to 142.3 ms warm). On the synthetic scene the
-saving is small because the pipeline cache already makes the warm compiles cheap; a real level
-with its tens of programs is the maintainers' measurement (below).
-
-**Equivalence.** `render_equivalence_vulkan` compares the entry on and off in every scenario,
-Enhanced off and on, byte for byte: identical on both machines, no validation message, and again
-by hand with `OPENRAC_GPU_DRIVEN_OFF=1` and `OPENRAC_GPU_MATERIALS_OFF=1`. The pipelines are made
-by the same function from the same keys. `vulkan_prewarm` (new) checks the second run, a run of
-another program (nothing made ahead), the entry switched off (nothing made ahead) and a damaged
-manifest (dropped, the draws make their own); it passed ten runs in a row on both machines.
-`pipeline_cache_file` gained the manifest's checks (read back; another key size, cut short or
-another magic dropped; a key of the wrong size not saved). Built with `-fsanitize=thread` on the
-Mac, `vulkan_prewarm_test`, `vulkan_uniform_test`, `render_opt_test --vulkan` and
-`pipeline_cache_file_test` ran with no ThreadSanitizer report.
-
-Measured with:
-
-```sh
-python3 port/tools/perf/render_bench.py --synthetic --compare-opt pipeline-prewarm
-ctest --preset release -R '^vulkan_prewarm$' --repeat until-fail:10
-```
-
-On real levels the maintainers' commands are two runs of the game on the same build (the first
-writes the manifest), or
-`python3 port/tools/perf/render_bench.py --level assets/port/rac1/pal/level_12 --compare-opt pipeline-prewarm`
-(its warm-cache setting).
-
 ## R-11: fixed state as dynamic state, shipped off
 
 **What changed** (`renderer/vulkan/pipelines/vkgl_pipelines.cpp`, `vkgl_draw.cpp`, `vkgl_internal.h`,
@@ -858,35 +477,6 @@ writes the manifest), or
   EDS2 and EDS3). The GPU-driven batches compare the fixed state before they merge two draws.
 - The manifest's format is 2 (the key changed), so an R-10 manifest is dropped once.
 
-**The counter.** `vk_pipelines_created` on a cold cache, per run, entry off to on, the same on both
-machines:
-
-| Setting | Pipelines (load and warm-up) | `vk_cmds_dynamic_state` per frame | `vk_cmds_recorded` per frame |
-|---|---|---|---|
-| base | 7 to 7 | 6 to 18 | 99 to 111 |
-| enhanced | 16 to 16 | 24 to 57 | 198 to 231 |
-| gpu-driven off | 4 to 4 | 6 to 18 | 3,294 to 3,306 |
-| materials off | 6 to 6 | 6 to 18 | 2,983 to 2,995 |
-
-No program of the synthetic scene is drawn with two different cull, depth or stencil states, so
-the key had no such multiplicity to remove; the draws then record the state as commands too. As
-the brief says for that case, the entry ships off. The per-program split of the keys was not
-measured (the benchmark reports totals). A real level, whose shadow and depth-prepass passes may
-draw one program with several depth states, is the maintainers' run:
-`python3 port/tools/perf/render_bench.py --level assets/port/rac1/pal/level_12 --compare-opt vk-extended-dynamic-state`.
-If it lowers the pipelines there, the entry's default can change in one line of `render_opt.cpp`.
-
-**Time, as information.** The first picture after the upload and the picture time are within the
-noise with the entry on and off on both machines (cold base: Mac 19.5 to 20.7 ms, box1 24.0 to
-24.3 ms; picture Mac 0.717 to 0.712 ms, box1 0.981 to 1.004 ms).
-
-**Equivalence.** `render_equivalence_vulkan` compares the entry on and off in every scenario,
-Enhanced off and on: identical on both machines, no validation message (a dynamic state left unset
-is one), and again by hand with `OPENRAC_GPU_DRIVEN_OFF=1` and `OPENRAC_GPU_MATERIALS_OFF=1`.
-`vulkan_uniform` gained a case that draws one triangle a pixel five times in one pass with culling
-and the front face toggled between the draws, with the entry on and off, and requires the same
-pixels and the ones each winding gives.
-
 ## R-12: SPIR-V kept between runs
 
 **What changed** (`renderer/vulkan/pipelines/shader_compiler.cpp`, the new `spirv_cache_file.*`, two calls in
@@ -904,48 +494,6 @@ pixels and the ones each winding gives.
   pipeline cache), and written back at close when anything was added, never in a frame. With the
   pipeline cache off (`OPENRAC_VULKAN_PIPELINE_CACHE=off`) it keeps none. Only sources the port
   itself compiles are kept.
-
-**The counter.** `vk_shader_compiles` (glslang runs) in the load, per run, of
-`render_bench.py --synthetic --compare-opt spirv-disk-cache` (entry off, then on), the same on both
-machines:
-
-| Setting | glslang runs | `shader_compile_s`, Mac | `shader_compile_s`, box1 |
-|---|---|---|---|
-| warm cache (the second run in one process) | 38 to 0 | 0.03 to 0 | 0.05 to 0 |
-| base, cold | 41 to 36 | 0.08 to 0.07 | 0.16 to 0.18 |
-| enhanced, cold | 72 to 60 | 0.21 to 0.21 | 0.47 to 0.35 |
-| materials off, cold | 18 to 17 | 0.05 to 0.05 | 0.10 to 0.10 |
-
-A warm start runs no glslang. Even a cold run compiles fewer, because one load links some programs
-more than once. **Time, as information** (median of five runs): the warm load takes 139 to 106 ms
-on the Mac and 194 to 141 ms on box1; the first picture is unchanged (Mac 14.0 to 13.9 ms). On the
-synthetic scene glslang's own time is small (R-02's baseline: 0.07 s on the Mac cold); a real
-level's twenty-odd variants of `mesh.frag`, doubled for early lighting, are the maintainers'
-measurement: two runs of the game on one build, comparing `vk_shader_compiles` and
-`shader_compile_s` in `--debug-dump`.
-
-**Equivalence**, in its strongest form here:
-
-- `spirv_cache` (new, no GPU): a vertex and fragment pair, again with a define spliced in, and a
-  compute stage, compiled by glslang, encoded as the cache keeps them and decoded, are the same
-  program word for word and field for field, and compiling again gives the same words; a damaged
-  encoding is no program; a saved cache reads back; a file cut short, with a byte changed or made
-  by another compiler, and an entry whose key matches without its check, give nothing, so the
-  program is compiled afresh.
-- The Vulkan test set run twice in a row on one cache file (the second run's programs all from the
-  cache, a 5.7 MB `.spirv`): every test passed both times on both machines, but
-  `render_opt_vulkan`, whose check that the counters count a compile met a cache with nothing to
-  compile; it now switches the entry (and R-10's pre-warm, which had the same effect on its
-  pipeline count) off for its own draws.
-- `render_equivalence_vulkan` uses a private cache, so its `spirv-disk-cache` comparison exercises
-  cache hits against fresh compilation while requiring the same output pixels.
-
-Measured with:
-
-```sh
-python3 port/tools/perf/render_bench.py --synthetic --compare-opt spirv-disk-cache
-OPENRAC_VULKAN_PIPELINE_CACHE=/tmp/warm/pipelines.bin ctest --preset release -R "_vulkan$|vulkan_" -E render_equivalence -j 1   # twice
-```
 
 ## R-14: descriptor sets kept across frames
 
@@ -968,44 +516,6 @@ the backend.
   handle may be given out again, is made each frame as before.
 - Push descriptors (`VK_KHR_push_descriptor`) were the brief's alternative; they still write every
   descriptor at every draw, so `vk_descriptor_writes` would not fall, and kept sets were chosen.
-
-**The counters**, per measured frame, entry off to on, 1920x1080; the counts are the same on the
-Mac and box1:
-
-| Setting | `vk_descriptor_sets_allocated` | `vk_descriptor_writes` | `vk_descriptor_reuses` (Mac) |
-|---|---|---|---|
-| materials off, Enhanced off | 939 to 1 | 3,756 to 4 | 522 to 1,460 |
-| materials off, Enhanced on | 1,688 to 1,198 | 16,864 to 14,923 | 1,249 to 1,739 |
-| base (materials on) | 5 to 1 | 616 to 604 | 1,456 to 1,460 |
-
-With Enhanced the sets that stay are those of the passes that bind a GL uniform or storage buffer
-(the probes' and the cascades' blocks), which may die with their handles reused, so they are made
-each frame as before. `vk_cmds_bind_descriptors` and `bench_heap_allocs` are unchanged.
-
-**Time, as information** (the picture's CPU time, median of five runs, off to on): materials off,
-Enhanced off, Mac 0.88 to 0.81 ms, box1 1.107 to 1.044 ms; with Enhanced Mac 2.15 to 2.15, box1
-3.111 to 3.089; base unchanged on both.
-
-**Equivalence.** `render_equivalence_vulkan` compares the entry on and off in every scenario,
-Enhanced off and on, byte for byte, in the default configuration and by hand with
-`OPENRAC_GPU_MATERIALS_OFF=1` (the path the entry acts on) and `OPENRAC_GPU_DRIVEN_OFF=1`:
-identical on both machines, no validation message. `vulkan_uniform` gained the case this design
-risks, written before the change: eight rounds of a texture drawn, deleted and destroyed, and a
-texture of another colour made and drawn, each requiring the new colour. `vulkan_uniform` and
-`vulkan_uniform_reference` (`OPENRAC_VK_UNIFORM_REUSE_OFF`) pass; `vulkan_uniform`'s count of
-sets made in a frame now allows a later round to find its sets kept.
-
-Measured with:
-
-```sh
-python3 port/tools/perf/render_bench.py --synthetic --compare-opt vk-persistent-descriptors
-./port/build/release/openrac_render_bench --materials off --opt-off vk-persistent-descriptors
-OPENRAC_GL_API=vulkan OPENRAC_VULKAN_PIPELINE_CACHE=off OPENRAC_VULKAN_VALIDATION=1 \
-  OPENRAC_GPU_MATERIALS_OFF=1 ./port/build/release/render_equivalence_test
-```
-
-On a real level, on a device without bindless or with `OPENRAC_GPU_MATERIALS_OFF=1`:
-`python3 port/tools/perf/render_bench.py --level assets/port/rac1/pal/level_12 --compare-opt vk-persistent-descriptors`.
 
 ## R-13: a level's textures made at its load
 
@@ -1035,63 +545,6 @@ On a real level, on a device without bindless or with `OPENRAC_GPU_MATERIALS_OFF
   the materials drew the first ones. `SceneRenderer::reupload` now makes a new `LevelScene`, as the
   frontend's `use_level` does, so the scenario makes the level's textures again (1,201 images in its
   reload frame, before 1).
-
-**The counter.** The benchmark publishes the counters once a present, so a frame's gauges also hold
-whatever the load did since the last present; the summary's `load` and `warmup` counters are taken
-by `vkgl::submission_counters()` around `SceneRenderer::open` and are exact. The warm-up is the
-level's first ten frames. `render_bench.py --synthetic --compare-opt texture-prepare` (entry off,
-then on), 1920x1080, five runs a setting, the same on the Mac and box1 and in every run:
-
-| Setting | textures created in the first ten frames | texel bytes uploaded in them |
-|---|---|---|
-| base (walk, cold), warm cache, static camera, between x3, gpu-driven off, materials off, half size | 1,201 to 1 (the moby palette) | 58,949,632 to 1,638,400 (the palette, ten frames) |
-| enhanced | 1,208 to 7 (the palette and six images of the Enhanced passes, made at their first frame) | 58,949,636 to 1,638,400 |
-
-The level textures made inside the first ten frames go from 600 (1,200 images: each texture's
-image, then its mip chain's) to 0, and their bytes from 57,311,236 to 0; the load makes them
-instead (load counters: 3 images to 1,203). Every per-frame counter of the measured frames is the
-same with the entry on and off (draws, triangles, commands, ring bytes, descriptor writes, heap
-allocations).
-
-On the `reupload` scenario (`openrac_render_bench --scenario reupload --warmup 0 --frames 40`,
-the level uploaded again before frame 20), no frame after a load's first made a texture, entry on
-or off: the synthetic camera sees all 600 materials in its first frame, so the whole cost is in that
-frame. On a real level the camera finds materials as it moves, so with the entry off textures are
-also made in later frames; with it on none are.
-
-**Milliseconds, as information** (median of five runs, lowest to highest; entry off to on):
-
-| Timing | Mac (M5 Max, MoltenVK) | box1 (GTX 1070) |
-|---|---|---|
-| the level's upload | 117.6 (116.1 to 121.0) to 206.1 (203.3 to 208.3) | 187.6 (186.1 to 194.9) to 303.2 (300.7 to 308.8) |
-| its first picture | 76.4 (71.0 to 81.5) to 22.2 (22.0 to 22.9) | 133.1 (123.3 to 136.7) to 29.8 (28.8 to 30.4) |
-| upload and first picture | 194.0 to 228.3 | 320.7 to 333.0 |
-| the first picture after the reupload | 40.0 (39.7 to 43.2) to 13.9 (13.5 to 14.0) | 98.6 (89.5 to 103.2) to 6.8 (6.8 to 8.9) |
-
-The first picture of a level loses 54 ms on the Mac and 103 ms on box1, and the load gains about
-88 and 116 ms: the same work moved out of the frame loop, plus the two batches' `glFinish` waits.
-The picture time of the measured frames is unchanged (within the noise on both machines).
-
-**Equivalence.** `render_equivalence_vulkan` draws `texture-prepare` on and off in every scenario,
-Enhanced off and on, the `reupload` one included (its first frames after the load are compared),
-byte for byte under the validation layer: identical, no validation message, on the Mac and box1.
-The whole release preset passes on both (the OpenGL tests, `viewer`, `viewer_es` and
-`renderer_texture` among them, on box1; they skip on the Mac), and the headless preset on the Mac.
-The change reaches the GL and GLES paths through the pool: `viewer`, `viewer_es` and
-`renderer_texture` are the tests to run on a machine with a GL context.
-
-Measured with:
-
-```sh
-python3 port/tools/perf/render_bench.py --synthetic --compare-opt texture-prepare
-OPENRAC_GL_API=vulkan port/build/release/openrac_render_bench --scenario reupload --warmup 0 --frames 40
-OPENRAC_GL_API=vulkan port/build/release/openrac_render_bench --scenario reupload --warmup 0 --frames 40 --opt-off texture-prepare
-OPENRAC_LOG=verbose OPENRAC_GL_API=vulkan port/build/release/openrac_render_bench --frames 1 --warmup 0
-```
-
-On real levels the maintainers' commands are
-`python3 port/tools/perf/render_bench.py --level assets/port/rac1/pal/level_01 --compare-opt texture-prepare`
-(the warm-up rows) and the same for level_12.
 
 ## R-06: attachments a pass does not keep
 
@@ -1140,57 +593,6 @@ have no attachments here. The present copy reads the frame's colour (R-07).
 The scene renderer owns world and shadow attachments; see its
 [module guide](../../port/scene/README.md#renderer-implementation).
 
-**The counters.** `openrac_render_bench --warmup 3 --frames 10`, the registry entry off and on,
-per measured frame, the same in all five runs (the counts are the same on both machines; the bytes
-follow each machine's depth format):
-
-| Setting | Mac store bytes, off / on | box1 store bytes, off / on | load bytes (both, unchanged) | passes |
-|---|---|---|---|---|
-| Enhanced off | 24,883,200 / 8,294,400 | 16,588,800 / 8,294,400 | 0 | 1 |
-| Enhanced on | 187,895,808 / 171,307,008 | 125,263,872 / 116,969,472 | Mac 163,012,608, box1 108,675,072 | 4 |
-| MSAA 4 | 99,532,800 / 33,177,600 | 66,355,200 / 33,177,600 | 0 | 1 |
-| Enhanced on, MSAA 4 | 577,732,608 / 511,377,408 | 357,507,072 / 324,329,472 | Mac 445,022,208, box1 274,563,072 | 6 |
-
-The depth and stencil stores of the passes nothing reads later are gone: 66.7 percent of the
-frame's stores on the Mac and 50 percent on box1 without Enhanced, 8.8 and 6.6 percent with it,
-where the shadow atlas and the passes before the last keep theirs. The loads do not change on this
-scene: every pass that loads reads what an earlier pass of the frame stored for it.
-`vk_cmds_recorded` grows by one a pass (98 to 99 a frame; 194 to 198 with Enhanced). A desktop
-GPU gains nothing from this; a tiled one (Apple, Adreno) writes that much less to memory, which
-the maintainers confirm with a capture (below).
-
-Milliseconds, information only (median of five runs, lowest to highest), the picture's CPU time
-off / on: Mac 0.87 (0.82 to 0.89) / 0.84 (0.82 to 0.87), Enhanced 2.01 / 2.13; box1 1.13 (1.12 to
-1.27) / 1.12 (1.11 to 1.16), Enhanced 3.16 / 3.16. No change beyond the noise from recording each
-pass into a secondary buffer.
-
-**Discard validation.** Attachment discard is unconditional. The baseline fixture renders
-every scenario in compatibility and enhanced modes, verifies deterministic pixels, and compares
-those pixels against fresh runs with `vkgl::test_poison_discards(true)`. Poisoning replaces
-discarded contents with garbage so later reads change the output and fail the comparison.
-The Vulkan image tests (`renderer_*_vulkan`, `gtao_vulkan`,
-`early_lighting_vulkan`, `enhanced_rendering_vulkan`, `sun_shadow_*`, `probe_gpu_vulkan`,
-`viewer_vulkan`) pass with the entry on and with `OPENRAC_RENDER_OPT_OFF=all`. On box1 the OpenGL
-tests ran too; R-06's one change in shared code (`renderer/gl/gl.cpp`) loads nothing new on an OpenGL
-context.
-
-Commands:
-
-```sh
-cd port && cmake --preset release && cmake --build --preset release
-ctest --preset release -R "vulkan|viewer|renderer|gtao|early_lighting|enhanced_rendering|shadow|render_" --output-on-failure
-```
-
-**On a tiled GPU (the maintainers').** The gain is bandwidth on Apple GPUs and Adreno, which the
-counters model but cannot measure. With Xcode on the Mac: build the release preset, run
-`openrac_render_bench --enhanced on --frames 300` (or the game on level_12) under Instruments' Metal
-System Trace or an Xcode GPU frame capture (Product, Profile, Metal System Trace; or the Debug
-Navigator's Capture GPU Workload on the running program), once as is and once with
-`OPENRAC_RENDER_OPT_OFF=attachment-discard`, and compare the render encoders' store actions (the
-depth attachment's `Don't Care` against `Store`) and the memory-bandwidth counters (bytes written
-by the GPU per frame). On Android, AGI's frame profiler shows the same as each render pass's
-store operations and the GPU's external write bandwidth.
-
 ## R-15: static instances resident on the GPU
 
 **What changed** (`renderer/vulkan/draw/gpu_draw.inc`, `vkgl.h`, `vkgl.cpp`, `vkgl_internal.h`,
@@ -1214,60 +616,6 @@ store operations and the GPU's external write bandwidth.
   another buffer.
 - The instance vertex buffers stay (the CPU path and the per-instance shadow paths draw from them),
   and so does the AMD persistent-buffer workaround of `vkgl_draw.cpp`.
-
-**The counter**, per measured frame of `render_bench.py --synthetic --compare-opt
-gpu-resident-instances` (entry off, then on), 1920x1080, five runs a setting, the same on the Mac
-and box1 and in every run:
-
-| Setting | `vk_gpu_payload_bytes` |
-|---|---|
-| base (walk, cold; also warm, static, between x3, materials off, half size) | 2,839,984 to 407,376 (-85.7%) |
-| enhanced (camera, PVS pass and four sun cascades) | 9,824,306.9 to 1,310,295.5 (-86.7%) |
-| gpu-driven off | 0 to 0 |
-
-What is left is the views' 58 words and the moby layer's copied instances. Draw calls, triangles,
-`vk_gpu_instance_batches`, `vk_gpu_instance_candidates`, `vk_gpu_completed_draws`,
-`vk_gpu_completed_visible_instances` and `vk_gpu_completed_triangles` are the same with the entry on
-and off: the same set is drawn. `vk_ring_bytes` per frame is unchanged (169,984; Enhanced 181,108):
-the payload goes into the mapped input pages, not the ring; the resident copy is staged through the
-ring once, in the first frame that draws (about 0.6 MB on this scene). `vk_descriptor_writes` is one
-more per page with the entry on or off (616 base, before 615): the fourth binding is always written,
-the input page standing in when no resident words are read. The glslang runs counted in the load go
-from 38 to 41 with the entry on (cold cache): registering asks whether GPU-driven drawing is
-active, which builds the three culling programs at the load instead of at the first frame. The
-scene has 4,000 static instances; a scene of 8,000, as the brief named, needs the bench's instance
-count, which `openrac_render_bench` does not offer yet.
-
-**Milliseconds, as information** (the picture's CPU time, median of five runs, entry off to on):
-
-| Setting | Mac (M5 Max, MoltenVK) | box1 (GTX 1070) |
-|---|---|---|
-| base | 0.84 to 0.80 | 1.15 to 1.00 |
-| enhanced | 2.03 to 1.80 | 3.22 to 3.22 |
-| static camera | 0.84 to 0.78 | 1.15 to 0.99 |
-| materials off | 1.12 to 1.07 | 1.30 to 1.17 |
-
-**Equivalence.** `render_equivalence_vulkan` draws the entry on and off in every scenario, Enhanced
-off and on, the `reupload` one included (the level released and uploaded again while two frames are
-in flight, the lifetime this design must get right), byte for byte under the validation layer:
-identical, no validation message, on the Mac and box1. `viewer_vulkan`'s fixtures (stable
-compaction, PVS changes, descriptor rollover, CPU against the GPU reference of
-`tests/gpu_draw_reference.h`) and `hero_shadow_vulkan`, `sun_shadow_vulkan`,
-`early_lighting_vulkan` and `probe_gpu_vulkan`, which consume the same batches, pass with the entry
-on and with `OPENRAC_RENDER_OPT_OFF=all`. The whole release preset passes on both machines (the
-OpenGL tests on box1), the headless preset on the Mac. The change is Vulkan's only: no GL test is
-reached.
-
-Measured with:
-
-```sh
-python3 port/tools/perf/render_bench.py --synthetic --compare-opt gpu-resident-instances
-OPENRAC_GL_API=vulkan OPENRAC_VULKAN_PIPELINE_CACHE=off OPENRAC_VULKAN_VALIDATION=1 ./port/build/release/render_equivalence_test
-```
-
-On real levels the maintainers' command is
-`python3 port/tools/perf/render_bench.py --level assets/port/rac1/pal/level_12 --compare-opt gpu-resident-instances`
-(level_12's 7,468 instances: the research's 1.1 MB a view).
 
 ## R-18: a static shadow cache, shipped off
 
@@ -1298,72 +646,6 @@ On real levels the maintainers' command is
 - New gauges, published by the atlas each frame with the entry on or off: `vk_shadow_draws` and
   `vk_shadow_triangles` (the atlas's draws and triangles) and `shadow_static_rerenders` (cascades
   whose static casters were drawn: 4 without the cache).
-
-**The counters and the GPU time**, Enhanced on, 1920x1080, 60 measured frames after 10, five runs a
-setting, the entry switched on in a measurement build (`openrac_render_bench` can only switch an
-entry off, so `render_bench.py --compare-opt` cannot show a default-off entry on):
-
-| Scenario | `vk_shadow_draws` | `vk_shadow_triangles` | `shadow_static_rerenders` | shadow atlas GPU ms, Mac | box1 |
-|---|---|---|---|---|---|
-| static camera, mobys moving (`static-mobys`), off | 755 | 3,976,950 | 4 | 0.131 (0.130 to 0.132) | 0.236 (0.235 to 0.236) |
-| the same, on (every cascade a hit) | 184 | 432,000 | 0 | 0.237 (0.236 to 0.237) | 2.259 (2.259 to 2.259) |
-| walk, off | 844 | 4,440,140 | 4 | 0.159 (0.158 to 0.159) | 0.316 (0.315 to 0.318) |
-| walk, on (every cascade a miss) | 844 | 4,440,140 | 4 | 0.399 (0.398 to 0.401) | 2.433 (2.424 to 2.552) |
-| `creep` (a hundredth of a unit a tick), on | 755 to 756 | | 4 | | |
-
-The draws and triangles fall by 76 and 89 percent on a hit, the same on both machines, but the
-copy of the whole depth image (3072 by 3072: 75.5 MB each way at the Mac's 8-byte depth, 37.7 MB at
-box1's 4-byte depth and stencil) costs more than the draws: the atlas's GPU time grows 1.8 times on
-the Mac and 9.6 times on box1, where copying the NVIDIA depth-stencil image is slow. With a moving
-camera every cascade misses and the copy is added to the full redraw. The picture's CPU time
-(information) on the static camera falls from 1.50 to 1.35 ms on the Mac and grows from 3.44 to
-5.03 ms on box1 (its frame waits for the GPU). So the entry ships off, as the brief requires when
-the GPU time is not lower. What could make a cache pay is a cheaper composition (copying only the
-four cascade rectangles, or a depth pass that samples the cache) and a cache key without the
-camera-dependent caster volume (drawing the cached static layer against the snapped square map,
-which changes the atlas's content outside the receiver footprint and so needs the maintainers'
-acceptance): follow-ups in PROGRESS.md.
-
-**Equivalence.** `render_equivalence_vulkan` compares the entry on against off in every scenario,
-the new `creep` one included (cascades that stay or move by a texel), static camera with moving
-mobys, the reupload, Enhanced off and on, byte for byte under the validation layer: identical, no
-validation message, on the Mac and box1. The frames compared are the final pictures, which sample
-every cascade; reading the atlas back in the test is not done (the test program is outside R-18's
-paths). `sun_shadow_vulkan`, `sun_shadow_filter_reference_vulkan`, `hero_shadow_vulkan` and the
-whole release preset pass on both machines (on box1 one GLES test, `renderer_shader_es`, failed once
-in a full run and passed alone twice, beside NVIDIA Xid faults; see R-05's note), the headless preset
-on the Mac.
-
-The benchmark now accepts `--opt-on shadow-static-cache` as well as
-`--opt-off shadow-static-cache`, without changing the renderer's default.
-
-Static shadow caching remains disabled by default. On Radeon 780M (AMD driver 26.5.2),
-a synthetic 1920x1080 Vulkan run with Enhanced enabled gave these shadow-stage GPU medians:
-
-| Camera | Cache off | Cache on | Cascades rebuilt with cache on |
-|---|---:|---:|---:|
-| Static, moving mobys | 1.176 ms | 1.523 ms | 0 of 4 |
-| Walk | 1.469 ms | 2.569 ms | 4 of 4 |
-| Creep | 0.857 ms | 1.890 ms | 4 of 4 |
-
-Three runs per setting, 10 warm-up and 60 measured frames, alternating on/off order.
-Times sum cache updates, depth copy, dynamic atlas and completion; the parent timer was
-unavailable. Static-camera draws fell from 934 to 184, but composition outweighed that
-saving. These synthetic results do not establish performance on other scenes or devices.
-Empty animated-layer submissions preserve cache keys; real caster removal still invalidates them.
-
-```sh
-OPENRAC_GL_API=vulkan port/build/release/openrac_render_bench --enhanced on --scenario static-mobys --frames 60 --warmup 10 --opt-on shadow-static-cache
-# Repeat with --opt-off shadow-static-cache and with walk / creep.
-```
-
-**Profiling reminder.** Whenever static shadow caching is enabled, check how often it is
-invalidated alongside GPU timings. Inspect `shadow_static_rerenders` (0 means all four
-cascades were reused; 4 means all were rebuilt), and the `shadow static matrix changes`,
-`shadow static volume changes`, `shadow static generation changes`, and
-`shadow static fresh target` gauges to identify why it misses. Report hit/miss behaviour
-with the camera movement and scene changes: a cache enabled for every frame may still
-save no rendering work if it is repeatedly invalidated.
 
 ## Prepared static shadow draws
 
@@ -1442,36 +724,6 @@ The waiting copy needs a pass that can be dropped, which only `attachment-discar
 passes are (R-06): with that entry off, the copy never waits. The picture's image is held by the
 waiting copy, so a picture made again before the present stays alive until then.
 
-**The counters.** `vk_fullscreen_copies` counts the copy to the screen, which exists only where
-the window has a swapchain: none of the headless tests or the benchmark's hidden window has one,
-so a normal frame's 2 to 1 (the box's blit, when it fills the window, and the window's copy, now
-one blit) is the maintainers' to see, and with an overlay drawn after the blit the frame stays at 2
-(the waiting copy is made first). On the synthetic scene's benchmark every counter is unchanged,
-on and off (`render_bench.py --synthetic --compare-opt present-single-copy`, Mac and box1): it
-presents nothing to a screen. `vulkan_present` prints the copies of one frame, on and off: 0 and
-0 on both machines, for the same reason. The picture's CPU time on that bench, as information:
-Mac within 1.5 percent either way, box1 within the spread of its runs. The bytes a frame no longer copies are the window's: 8,294,400 at
-1080p (one read and one write of an RGBA8 image).
-
-**Equivalence.** The headless default framebuffer has no swapchain and `glReadPixels` reads it:
-`renderer_direct_vulkan`, `imgui_gl_vulkan` and `touch_overlay_vulkan`, which draw into it after
-blits, pass unchanged. `vulkan_present` (new) has the backend draw the copy that waits into two
-`B8G8R8A8` stand-ins of the screen, the single way and the two-step way, and compares them byte for
-byte: a picture of four flat colours scaled into an inset box, flipped with LINEAR and not flipped
-with NEAREST; then an overlay drawn into the window after the blit makes the copy at once, and the
-window reads back as it does with the entry off. `render_equivalence_vulkan` compares the entry on
-and off in every scenario: identical on the Mac and on box1 (its scenarios present nothing to a
-screen, so this shows that the entry changes nothing else).
-
-The real swapchain path is covered only by this stand-in and by a maintainer's look at the window:
-the letterbox bars black, the picture the right way up, the overlays (F3, the pause menu, the touch
-controls) drawn over it, a window resized and moved between displays of other scales, and
-fullscreen.
-
-**Not done: the MSAA resolve inside its pass** (the brief's part 2, `msaa-resolve-in-pass`). It is
-left for a package of its own: [PROGRESS.md](../restructure/PROGRESS.md)'s follow-ups say what it
-needs.
-
 ## R-08: barriers that name their stages
 
 **What changed.** Five barriers waited on and for every stage (`ALL_COMMANDS`), and the frame's
@@ -1507,115 +759,6 @@ case of `scope_of` that no layout the backend uses reaches. An imported image in
 earlier use is not known still waits on every stage (two a frame on Novalis with Enhanced
 graphics); `vk_barrier_all <site> in <section>` says where each such barrier was recorded.
 
-**The counters.** `openrac_render_bench --warmup 3 --frames 10` (1920x1080), per measured frame, off
-/ on:
-
-| Setting | `vk_barriers` | `vk_barriers_all_commands` | `vk_submits` | `vk_cmds_recorded` | picture CPU ms (information) |
-|---|---|---|---|---|---|
-| Enhanced off, before (master) | 10 | 5 | 1 | 99 | 0.77 |
-| Enhanced off, R-08 | 10 | 0 | 1 | 99 | 0.77 |
-| Enhanced off, R-08 with the entry off | 10 | 5 | 1 | 99 | 0.76 |
-| Enhanced on, before | 27 | 22 | 1 | 198 | 1.77 |
-| Enhanced on, R-08 | 27 | 0 | 1 | 198 | 1.78 |
-| Enhanced on, R-08 with the entry off | 27 | 22 | 1 | 198 | 1.77 |
-
-On the Mac; the counts are the same on box1 (R-02's baseline gives box1 the same 5 and 22, and
-the barriers do not depend on the device), where the benchmark could not run once the logged-in
-session it draws in had ended. `render_bench.py --synthetic --compare-opt vk-tight-sync` on the
-Mac: `vk_barriers_all_commands` -100 percent in every setting, every other counter +0.0 percent,
-the picture's CPU time within 2.3 percent either way.
-
-`vk_submits` stays 1 a frame: the copy to the screen, where there is one, is a second batch of the
-same submit. The real gain, the GPU no longer idle at the start of a frame waiting for the
-presentation engine and up to a frame less latency in the vsync modes, cannot be counted headless.
-
-The maintainers measure it: with RenderDoc on box1 (or Xcode's Metal System Trace on the Mac),
-capture a few frames of the game on level_12 at vsync on, once as is and once with
-`OPENRAC_RENDER_OPT_OFF=vk-tight-sync`, and read the time between the queue's wait on the acquire
-semaphore and the first dispatch or draw of the frame (RenderDoc's Timeline and its event list;
-in Xcode, the gap before the first compute encoder of the frame's command buffer). With the entry
-on, the frame's work starts before the acquire completes and only the last blit waits.
-
-**Equivalence.** A synchronisation change is not proven by images alone: (a) the Vulkan tests ran
-with the validation layer and its synchronisation validation (`VK_LAYER_ENABLES=
-VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT`) on the Mac, with no `SYNC-HAZARD`
-and no validation error reported; box1 has no validation layer installed (`vulkaninfo` lists
-none), so there the tests ran without it and the table is the review, and (b) `render_equivalence_vulkan` draws the entry on and off in every
-scenario: identical frames. The table above is the review that a reader repeats line by line.
-
-## R-19: the zero-coverage cull, measured and not landed
-
-The CPU reference of the test and its test landed; the cull in the GPU culling did not, because
-its frames are not byte-identical on MoltenVK. Its code (the cull shader's test, the view's matrix
-and viewport, the camera and shadow views filling them in, a registry entry
-`cull-zero-coverage`) is kept as a patch outside the repository for the maintainers
-(`~/RACSwarm/api-agents/restructure/R-19-zero-coverage-gpu.patch`, three commits on top of
-`ca9bf0d5`); the numbers below are that patch's.
-
-**What landed** (`renderer/gl/gpu_draw.h`, `tests/cull_coverage_test.cpp`, `cmake/Render.cmake`):
-
-- The argument. An instance's triangles lie inside its bounds. With all eight corners in front of
-  the eye (clip w above 1e-6) the projection keeps them inside the convex hull of the projected
-  corners, so inside their rectangle in the view's pixels. With one sample a pixel the samples are
-  the pixel centres (k + 0.5); widened by 1/8 pixel for the vertex snapping (Vulkan guarantees at
-  least a sixteenth) and the projection's float error, a rectangle that holds no centre on one axis
-  lights nothing, so dropping the instance changes no pixel. Bounds reaching behind the eye and
-  multisampled views (samples may sit anywhere in a pixel) are kept; the GPU-driven path draws only
-  triangle lists (`gpu_submit_draw`), and the UI bypass and the transparent order would be
-  unchanged (the test comes after the PVS and plane tests; the ordered compaction drops without
-  reordering).
-- `covers_a_sample` in `gpu_draw.h` is the CPU reference, and `GpuCullView` carries what it needs
-  (`coverage`, `clip`, `viewport`, `samples`; nothing fills them in yet, and the payload is
-  unchanged).
-- `cull_coverage` (new, every preset, no GPU): of 20,000 random bounds of a hundredth to two pixels
-  over a 1080p picture, 3,442 are dropped, and a software rasteriser (pixel centres, edges
-  included) lights no centre with any of 6 random triangles inside each.
-
-**What the patch does**: the cull shader's `coversSample` makes the reference's operations in the
-same order after the PVS and plane tests; a view's payload grows from 58 to 79 words (the clip
-matrix, the viewport, a flag); the camera's view gets the frame's view-projection and the target's
-size (none on a multisampled target), each shadow map its matrix and its atlas rectangle or own
-target; vkgl leaves the test out when the bound target has more than one sample.
-
-**The counters** (per frame, mean of 60 measured frames of the walk at 1080p, the same on the Mac
-and box1 and in every run: the decisions are the compute shader's, the same on both devices):
-
-| Setting | `vk_gpu_completed_visible_instances` | `vk_gpu_completed_triangles` | `vk_gpu_completed_draws` |
-|---|---|---|---|
-| Enhanced off, MSAA 1 | 6,184.6 to 4,649.7 (-24.8%) | 782,988 to 576,074 (-26.4%) | 1,459.7 to 1,426.6 |
-| Enhanced on (camera and four cascades), MSAA 1 | 9,274.5 to 7,002.8 (-24.5%) | 2,002,775 to 1,610,382 (-19.6%) | 2,378.2 to 2,324.4 |
-| MSAA 4, Enhanced off and on | unchanged | unchanged | unchanged |
-
-That is the fixture's mix (a fifth of its static instances sub-pixel at the walk's end), not a
-level's: on real levels expect a few percent of instances, more in the far cascades. Picture CPU
-time (information, median of 60 frames): Mac 0.679 to 0.691 ms, box1 0.970 to 0.985 ms (base);
-Enhanced Mac 1.556 to 1.546, box1 3.774 to 3.608.
-
-**Equivalence: exact on box1, not on the Mac.** With the patch, `render_equivalence_vulkan`
-compares the entry on against off in all twelve scenarios under the validation layer. On box1 (NVIDIA) every frame is
-byte-identical. On the Mac (MoltenVK) most scenarios differ by 1 to 10 pixels of 57,600 (worst
-channel 4 base, up to 27 with Enhanced), the same with the cull applied to the static camera layers
-only, and the same at a margin of 3/8 pixel; at 1/2 pixel nothing differs, because at that margin
-every rectangle holds a centre and nothing is culled. The CPU reference finds no culled bounds with
-a lit centre, and the two devices cull the same instances, so on Apple's GPU fragments are made at
-positions the argument does not allow (a rasteriser whose effective sample positions are about half
-a pixel from the centres the Vulkan specification gives). The brief counts such a failure as a bug
-in the argument, not a tolerance to widen. A default-off entry would still fail
-`render_equivalence_vulkan` on every Mac (the test switches each entry on), so the GPU part is not
-landed until the MoltenVK behaviour is understood (follow-up in PROGRESS.md).
-
-Measured with:
-
-```sh
-./port/build/release/cull_coverage_test
-OPENRAC_GL_API=vulkan OPENRAC_VULKAN_PIPELINE_CACHE=off OPENRAC_VULKAN_VALIDATION=1 ./port/build/release/render_equivalence_test
-# the counters, with the patch applied, per setting
-OPENRAC_GL_API=vulkan port/build/release/openrac_render_bench --frames 60 --warmup 10 --camera walk --msaa 1 [--enhanced on] [--opt-off cull-zero-coverage]
-```
-
-On real levels (the maintainers', with the patch applied):
-`port/build/release/openrac_render_bench --level assets/port/rac1/pal/level_12 --enhanced on --frames 300`,
-with and without `--opt-off cull-zero-coverage`, reading the `vk_gpu_completed_*` gauges.
 ## R-09: presentation timing
 
 **What changed** (the backend; the frontend's use of it is not done, below):
@@ -1642,34 +785,6 @@ with and without `--opt-off cull-zero-coverage`, reading the `vk_gpu_completed_*
 whether that is smoother is for the maintainers to measure. With it off nothing is numbered and
 the present modes are as before; the extensions are still asked of the device, which changes
 nothing a frame does.
-
-**Counters.** None of the draw counters moves; this package is not about them. The gauges exist
-and read 0 on both machines in the tests, whose hidden windows have no surface, so no device there
-is given the extensions. `render_equivalence_vulkan` draws the entry on and off in every scenario:
-identical on the Mac and box1.
-
-**The frontend's use of it is not done.** The pacing (`game/common/frontend/interpolation.cpp`,
-`swapped`) would take the visible time as its display phase where it is known, in place of
-nothing (it keeps no phase on Vulkan today and paces by the shared deadline), with the cost EMA as
-before. `game/common` does not include or link the Vulkan backend: it sees the renderer only
-through `renderer/gl/gl.h` and `platform/window.h`, so the time has to reach it through one of them
-(a `platform::Window` call that asks the backend, say), which is outside this package's paths.
-[PROGRESS.md](../restructure/PROGRESS.md)'s follow-ups record it with the pure function and test
-it needs.
-
-**Tests.** `vulkan_present_timing` (new) opens the backend five times, with the three extensions
-allowed, each switched off in turn and none, presents three frames each time, asks for the timing
-after each (nothing known, and asking never blocks) and closes: passes on the Mac and box1 under
-the validation layer.
-
-**What the maintainers measure.** With a window on a 60, 144 and 240 Hz display, the game run on
-Vulkan with `OPENRAC_PACING=1` logs each frame shown, its time, its alpha, its kind, the refresh
-interval and the draw cost: once as is and once with the entry switched on (a build where
-`present-timing` defaults on, or a test hook; `OPENRAC_RENDER_OPT_OFF` only switches entries
-off), read the spread of the frame-to-frame times and of the alphas at a steady camera, and the F3
-overlay's `present_wait_supported`, `present_time_known` and `acquire_wait_s`. A smaller spread with
-the entry on is the gain; no number is claimed here.
-
 
 ## R-16: mobys posed in place
 
@@ -1707,63 +822,6 @@ the entry on is the gain; no number is claimed here.
 - The fixture gained the scenario `churn` (three pictures between ticks; a seventh of the mobys left
   out at each tick, a different seventh each tick, none between), the case the in-place path must
   hand back to the regrouping; the equivalence test applies it.
-
-**The counters**, `render_bench.py --synthetic --compare-opt moby-pose-in-place` (entry off, then
-on), 1920x1080, five runs a setting, every counter the same in every run:
-
-| Setting | `bench_heap_allocs` per frame, Mac | box1 |
-|---|---|---|
-| base (walk, cold), between x3, warm cache, static camera, half size | 1,304 to 1,235 (-69) | not taken (box1's GPU was held by another lane's run) |
-| enhanced, three pictures between ticks | 2,337 to 2,268 (-69) | 2,383 to 2,314 (-69) |
-| materials off | 102 to 33 (-69) | not taken |
-
-The 69 allocations a frame were the moby layer's (the whole frame's difference: every other
-counter is +0.0 percent); with the entry on the in-place path makes none once its vectors have their
-size. The bytes sent for the mobys are the same (each group's buffer is sent whole, as before:
-`glBufferData` keeps the GL driver's orphaning, which a partial write would lose); what goes is the
-second copy, the regrouping and the bounds of unmoved mobys.
-
-`shadow-atlas-discard`, per Enhanced frame (60 measured frames, five runs):
-
-| Counter | Mac (MoltenVK, 8-byte depth) | box1 (NVIDIA, 4-byte depth) |
-|---|---|---|
-| `vk_attachment_load_bytes` | 163,013,000 to 49,766,400 (-69.5%) | 108,675,000 to 33,177,600 (-69.5%) |
-| `vk_attachment_store_bytes` | 171,307,000 to 133,558,000 (-22.0%) | 116,969,000 to 79,220,700 (-32.3%) |
-
-**Milliseconds, as information** (Enhanced on, three pictures between ticks, median of five runs,
-lowest to highest; entry off to on):
-
-| Timing | Mac | box1 |
-|---|---|---|
-| `moby instances` (CPU) | 0.0144 (0.0125 to 0.0230) to 0.0056 (0.0053 to 0.0062) | 0.0228 (0.0225 to 0.0232) to 0.0120 (0.0118 to 0.0122) |
-| `moby palette` (CPU) | 0.0059 to 0.0060 | 0.0201 to 0.0201 |
-| `shadow atlas` (GPU), `shadow-atlas-discard` | 0.0877 (0.0860 to 0.0881) to 0.0708 (0.0702 to 0.0754) | 0.2662 (0.2657 to 0.2673) to 0.2678 (0.2673 to 0.2683) |
-| the picture (CPU) | 1.57 to 1.61 | 3.07 to 3.07 |
-
-The moby layer's CPU cost on this scene (300 mobys of 46 classes) was already small: 0.014 ms
-(Mac) and 0.023 ms (box1) a between-frame, now 0.006 and 0.012. That is far under G4's 0.1 ms, so
-on the synthetic scene R-17's gate stays closed; the maintainers' machine and a real level decide
-it. On the tiled Apple GPU the atlas pass is a fifth faster without the colour and stencil traffic;
-on the discrete NVIDIA GPU it is the same.
-
-**Equivalence.** `render_equivalence_vulkan` compares both entries on against off in every
-scenario, the new `churn` (membership changing at ticks) and `between` (rewrites between ticks)
-included, translucent mobys (one in ten) among them, Enhanced off and on, byte for byte under the
-validation layer: identical, no validation message, on the Mac and box1. The whole release preset
-passes on the Mac (`gtao_vulkan`, whose test changes `OPENRAC_MOBY_SPHERE_CULL_OFF` between two
-`set_instances` of the same mobys, found that the switch must force a regrouping; it does), the
-headless preset too. The change reaches the GL path through the scene: `viewer` and `viewer_es`
-are the tests to run on a machine with a GL context.
-
-Measured with:
-
-```sh
-python3 port/tools/perf/render_bench.py --synthetic --compare-opt moby-pose-in-place
-OPENRAC_GL_API=vulkan port/build/release/openrac_render_bench --frames 60 --warmup 10 --enhanced on --between 3 [--opt-off moby-pose-in-place|shadow-atlas-discard]
-```
-
-On real levels: `python3 port/tools/perf/render_bench.py --level assets/port/rac1/pal/level_12 --compare-opt moby-pose-in-place`
-(the `moby instances` section with `--sections`), and the same with `shadow-atlas-discard`.
 
 ## vk-last-pipeline: a program's last pipeline
 

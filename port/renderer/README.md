@@ -1,9 +1,8 @@
 # renderer
 
 The port's GPU renderer, library `openrac_renderer`: OpenGL 4.1 core,
-shaped after OpenGOAL's renderer
-([docs/port/OPENGOAL_NOTES.md](../../docs/port/OPENGOAL_NOTES.md), sections 3
-to 5) and built on what [docs/port/RENDERER.md](../../docs/port/RENDERER.md)
+shaped after the renderer of
+[OpenGOAL](https://github.com/open-goal/jak-project) and built on what [docs/port/RENDERER.md](../../docs/port/RENDERER.md)
 records about how Ratchet & Clank draws. **No emulation**: nothing here models
 the console's GS, vector units, VIF or DMA. Each of the game's subsystems has
 a renderer that draws its kind of thing on the GPU.
@@ -175,8 +174,6 @@ The main groups, beyond those:
 
 - [docs/port/RENDERER.md](../../docs/port/RENDERER.md): how Ratchet & Clank draws, and the
   conventions above (section 5).
-- [docs/port/OPENGOAL_NOTES.md](../../docs/port/OPENGOAL_NOTES.md), sections 3 to 5: OpenGOAL's
-  renderer, which this one is shaped after.
 - [docs/port/RENDER_PERF.md](../../docs/port/RENDER_PERF.md): the optimisation registry, texture
   preparation and shader variants.
 - [docs/port/FRAME_RECORDER.md](../../docs/port/FRAME_RECORDER.md): the frame recorder.

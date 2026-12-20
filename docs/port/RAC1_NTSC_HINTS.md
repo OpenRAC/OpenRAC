@@ -7,9 +7,8 @@ in a window knows where to look first. Nothing here was reproduced in OpenRAC:
 each entry is a lead (a symptom a player would see, the cause in the game's
 code as far as it is understood, and the files and functions in this tree
 where the cause would show up or is already dealt with). Where the cause is
-only a guess, the entry says so. The practical side (build, run, find the
-cause of a gameplay bug) is [RAC1_PAL_BUGFIX_GUIDE.md](RAC1_PAL_BUGFIX_GUIDE.md);
-the switches for looking inside a running game are [DEBUGGING.md](DEBUGGING.md).
+only a guess, the entry says so. Finding the cause of a gameplay bug is
+[WORKFLOW.md](WORKFLOW.md); the switches for looking inside a running game are [DEBUGGING.md](DEBUGGING.md).
 
 ## How addresses are given
 
@@ -75,7 +74,7 @@ Levels are numbered as the discs number them. The ones named here: 0 Veldin,
   terrain part and has no level-of-detail raise yet
   ([SETTINGS.md](SETTINGS.md), section 5), so the trigger may not exist until
   the game's own visibility is carried over. Try the scene at 4:3 and at
-  `aspect = 21:9` with `OPENRAC_GUARD` (RAC1_PAL_BUGFIX_GUIDE) when it can be
+  `aspect = 21:9` with `OPENRAC_GUARD` ([DEBUGGING.md](DEBUGGING.md)) when it can be
   reached.
 
 ### 1.3 Hoven: the ice around Ratchet is cut open (level 12)
@@ -221,7 +220,7 @@ See 4.3.
   from the decomp does not, and nothing clamps. For a jumpy camera, trace
   the camera block's words (`FUN_001edaa8`, US 0x1ED0A8, update_camera, and its
   collision sweep `FUN_L00_001ed6a8`, US 0x1ED6A8) for a NaN first
-  (RAC1_PAL_BUGFIX_GUIDE: `OPENRAC_WATCH` and `OPENRAC_GUARD`).
+  (`OPENRAC_WATCH` and `OPENRAC_GUARD`, [DEBUGGING.md](DEBUGGING.md)).
 
 ### 2.3 The camera stops following for a second after a strafe
 
