@@ -2878,6 +2878,34 @@ class Places(unittest.TestCase):
             self.assertNotIn("0x0031FC28u", text)
             self.assertIn("{0x0031FC60u, (openrac_host_fn)func_0031FC28,", (out / "functions.c").read_text())
 
+    def test_more_places_reach_the_level_hooks_of_a_function_the_level_catalogue_names_apart(self):
+        # USA v2.00's pause menu choices (func_002CBED0) are the release's own C; the level catalogue
+        # lists their copies under another name (func_L00_00345740), so hostgen.json "more_places"
+        # gives them, and the size openrac_hook_in_copy needs is the executable catalogue's. Without
+        # it the menu's hook calls ran as the empty stubs: space combat showed the on-foot menu.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "game"
+            (src / "src" / "game").mkdir(parents=True)
+            (src / "src" / "game" / "p.c").write_text(
+                "extern unsigned int func_0026F7E0(void);\n"
+                "int func_002CBED0(void) { return func_0026F7E0() ? 5 : 7; }\n")
+            (src / "functions.tsv").write_text(
+                "func_L00_00345740\tshared\t1488\tfingerprint\t2\t00:00345740,05:00357CA0\n")
+            (src / "boot.tsv").write_text("func_0026F7E0\t0026F7E0\t8\nfunc_002CBED0\t002CBED0\t1488\n")
+            (root / "hostgen.json").write_text(json.dumps({
+                "sources": ["src"], "includes": [], "places": "functions.tsv",
+                "executable_functions": "boot.tsv", "relocate": [0x1A7C80, 0x500000],
+                "level_hooks": ["func_0026F7E0"],
+                "more_places": {"func_002CBED0": "00:00345740,05:00357CA0"},
+            }))
+            out = root / "gen"
+            self.assertEqual(hostgen.main(["--game", str(root / "hostgen.json"),
+                                           "--source", str(src), "--out", str(out),
+                                           "--jobs", "1", "--quiet"]), 0)
+            text = (out / "game" / "p.c").read_text()
+            self.assertIn("openrac_hook_in_copy(0x002CBED0u, 1488u, 0, 0x00345740u, 0x0026F7E0u, 0u)", text)
+
     @unittest.skipUnless(have_compiler(), "needs Clang on a POSIX host")
     def test_a_level_function_takes_a_twins_level_copy(self):
         # Going Commando v2.00's thruster beam: a level function hands the beam's draw (an

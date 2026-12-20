@@ -1718,6 +1718,15 @@ def configure_program(program: Program, args: argparse.Namespace, cfg: dict, sou
                 m = shared.fullmatch(RELEASE.name(row[0]))
             if m is not None and int(m.group(1), 16) != int(row[1], 16):
                 program.executable_entry_at[int(m.group(1), 16)] = int(row[1], 16)
+        # A function "more_places" gives level copies whose own name has no row in the level
+        # catalogue (a release's own C for an engine function the levels carry, its copies listed
+        # apart: USA v2.00's func_002CBED0, the pause menu's choices) has no size from it; its
+        # calls to the level hooks need one (openrac_hook_in_copy), so it is the executable's.
+        more = cfg.get("more_places", {})
+        for row in rows:
+            name = RELEASE.name(row[0]) if RELEASE is not None else row[0]
+            if name in more and name not in program.sizes and len(row) >= 3 and row[2].isdigit():
+                program.sizes[name] = int(row[2])
     table = derived.resolve(source, args.game.parent, cfg)
     if table is not None and table.suffix == ".json":
         for name, value in json.loads(table.read_text(encoding="utf-8")).get("values", {}).items():
