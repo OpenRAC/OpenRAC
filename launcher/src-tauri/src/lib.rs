@@ -549,19 +549,28 @@ async fn enhanced_view(
     .map_err(|e| e.to_string())
 }
 
-/// Switches Enhanced graphics on or off for a version, in its settings file.
+/// Switches Enhanced graphics on or off for a version, in its settings file; switched on with a
+/// `preset` (classic, balanced, cinematic), that preset's values too.
 #[tauri::command]
 async fn enhanced_set_enabled(
     state: State<'_, AppState>,
     game: String,
     version: String,
     enabled: bool,
+    preset: Option<String>,
 ) -> Result<Option<openrac_launcher_core::enhanced::EnhancedView>, String> {
+    use openrac_launcher_core::enhanced;
     let home = openrac_launcher_core::saves::data_home();
     let (g, v) = (game.clone(), version.clone());
-    tauri::async_runtime::spawn_blocking(move || openrac_launcher_core::enhanced::set_enabled(&home, &g, &v, enabled))
-        .await
-        .map_err(|e| e.to_string())??;
+    tauri::async_runtime::spawn_blocking(move || {
+        enhanced::set_enabled(&home, &g, &v, enabled)?;
+        match preset.filter(|_| enabled) {
+            Some(name) => enhanced::apply_preset(&home, &g, &v, &name),
+            None => Ok(()),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     launcher_log::line(&format!("{game}/{version}: enhanced graphics {}", if enabled { "on" } else { "off" }));
     enhanced_view(state, game, version).await
 }

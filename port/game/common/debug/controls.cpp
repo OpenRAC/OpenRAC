@@ -1586,6 +1586,12 @@ void change_setting(int row, int by) {
 // The saved Enhanced choices and this session's tuning back to their defaults; the caller saves.
 void reset_enhanced() {
     settings::get().reset_enhanced();
+
+    // The defaults need the level's lighting; without it the reset lands on Classic.
+    if (!bounced_light_available()) {
+        settings::get().apply_enhanced_preset(settings::EnhancedPreset::Classic);
+    }
+
     enhanced::set_wetness_material_settings({});
     frontend::reset_foliage_controls();
     frontend::reset_materials();
@@ -1615,8 +1621,8 @@ void enhanced_settings_window(const Shown& shown) {
     auto& graphics = settings::get();
     const bool available = enhanced_graphics_available();
 
-    // Without compatible probe data the settings are greyed, and the user is told why.
-    if (!available) {
+    // Without compatible probe data the user is told why bounced light is off.
+    if (available && !bounced_light_available()) {
         probe_data_message();
     }
 

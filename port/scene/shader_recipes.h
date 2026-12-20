@@ -3,11 +3,13 @@
 //
 // Scene shader assembly shared by runtime upload and the CPU-only variant compiler.
 #pragma once
+#include <algorithm>
 #include <cstring>
 #include <string>
 
 #include "renderer/gl/shader.h"
 #include "renderer_shaders.h"
+#include "scene/shader_slots.h"
 #include "scene_shaders.h"
 
 namespace openrac::scene {
@@ -22,6 +24,9 @@ struct SceneShaderInputs {
     bool enhanced = false;          // Matching surface-normal output is required.
     bool materials = false;         // Native batch material paths are supported.
     bool bake_probe_modes = false;  // Vulkan enhanced scene colour programs.
+    // The mesh stages that draw only the game's own light; empty when there is no such form.
+    std::string game_vertex;
+    std::string game_fragment;
 };
 
 namespace shader_recipe_detail {
@@ -353,6 +358,36 @@ bool depth_recipes(const SceneShaderInputs& input, Emit& emit, std::string& erro
 
     return true;
 }
+
+// Emits the forms for the game's own light alone: the same recipes over the leaner stages, each
+// program into the slot kGameLightSlots gives its source slot. The other slots have no such form.
+template <class Emit>
+bool game_light_recipes(const SceneShaderInputs& input, Emit& emit, std::string& error) {
+    SceneShaderInputs lean = input;
+
+    lean.vertex = input.game_vertex;
+    lean.fragment = input.game_fragment;
+    lean.early = false;
+    std::string solid(lean.fragment);
+
+    solid.insert(solid.find('\n') + 1, "#define OPENRAC_SOLID 1\n");
+    auto to_slot = [&emit](
+                       unsigned slot,
+                       std::string_view name,
+                       const std::string& vertex,
+                       const std::string& fragment,
+                       std::string& why
+                   ) {
+        const auto at =
+            std::ranges::find(kGameLightSlots, slot, [](const auto& pair) { return pair.first; });
+
+        return at == kGameLightSlots.end()
+               || emit(at->second, std::string(name) + ", game light", vertex, fragment, why);
+    };
+
+    return base_recipes(lean, solid, to_slot, error) && batch_recipes(lean, to_slot, error)
+           && colour_recipes(lean, to_slot, error) && translucent_recipes(lean, to_slot, error);
+}
 }  // namespace shader_recipe_detail
 
 // Emits stable destination slots for LevelScene and build recipes; stops at the first failure.
@@ -369,6 +404,8 @@ bool scene_shader_recipes(const SceneShaderInputs& input, Emit emit, std::string
            && shader_recipe_detail::batch_recipes(input, emit, error)
            && shader_recipe_detail::colour_recipes(input, emit, error)
            && shader_recipe_detail::translucent_recipes(input, emit, error)
-           && shader_recipe_detail::depth_recipes(input, emit, error);
+           && shader_recipe_detail::depth_recipes(input, emit, error)
+           && (input.game_fragment.empty()
+               || shader_recipe_detail::game_light_recipes(input, emit, error));
 }
 }  // namespace openrac::scene

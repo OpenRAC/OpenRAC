@@ -42,6 +42,7 @@
 #include "scene/level_lighting.h"
 #include "scene/motion.h"
 #include "scene/point_light_rules.h"
+#include "scene/shader_slots.h"
 #include "scene/shadow_atlas.h"
 #include "scene/shadow_draws.h"
 #include "scene/shadow_scroll.h"
@@ -1378,6 +1379,8 @@ private:
         m_static_translucent_full, m_static_translucent_early;
     // Static solid, static alpha-tested, then opaque mobys (optional skinning).
     std::array<renderer::Shader, 3> m_colour_specialised, m_early_colour_specialised;
+    // The forms for the game's own light alone, in kGameLightSlots' order (game_light_shader).
+    std::array<renderer::Shader, kGameLightSlots.size()> m_game_light;
     // mesh.frag's opaque path alone, without discard (the static layers' opaque pass; draw_layer).
     renderer::Shader m_solid;
     // The probe coverage view's colour shaders (OPENRAC_PROBE_COVERAGE), alpha and solid.
@@ -1438,7 +1441,8 @@ private:
         std::uint32_t first, count;        // The index range.
         bool solid, skinning;              // Solid shader; skinned mesh.
         bool floats_on_water;              // Drawn with the water deformation.
-        int material, view;                // Its material; its atlas view (-1 none).
+        int material, view;                // Its material and atlas view (-1 none).
+        std::uint32_t buffers;             // Its mesh buffers (0 the level's).
     };
 
     // The queued draws in three buckets: solid, alpha-tested, and alpha-tested skinned.
@@ -1469,7 +1473,8 @@ private:
         const ShadowDraw& draw,
         std::span<const renderer::GpuIndexRange> ranges = {}
     );
-    // Draws `draw` with the program bound: whole, or as the GPU-culled `ranges`.
+    // Draws `draw` with the program bound: whole, or as the GPU-culled `ranges`, which may be
+    // of other groups with the same buffers.
     void draw_shadow_command(
         ShadowMapPass& pass, const ShadowDraw& draw, std::span<const renderer::GpuIndexRange> ranges
     );
@@ -1483,15 +1488,15 @@ private:
     [[nodiscard]] bool primitive_casts(
         const ShadowMapPass& pass, const ShadowGroupDraw& draw, std::uint32_t model, std::size_t pi
     ) const;
-    // True when `next` shares every state of `command` but its index range, so the two merge.
+    // True when `next` shares every state of `command` but its index range and its instance
+    // group, so the two merge.
     static bool same_draw_state(const ShadowDraw& command, const ShadowDraw& next);
-    // Returns one past the run of commands from `at` in bucket `index`, drawn in one call: only
-    // GPU-culled opaque commands merge, with geometry culling on.
-    static std::size_t shadow_run_end(
-        const std::vector<ShadowDraw>& bucket, std::size_t index, std::size_t at
-    );
+    // Returns one past the run of commands from `at` in `bucket`, drawn in one call: only
+    // GPU-culled commands merge, with geometry culling on.
+    static std::size_t shadow_run_end(const std::vector<ShadowDraw>& bucket, std::size_t at);
     // Draws every queued command, bucket by bucket (opaque, unskinned alpha, skinned alpha),
-    // merging runs of opaque commands that differ only in their index range, and empties them.
+    // merging runs of commands that differ only in their index range and instance group, and
+    // empties them. The alpha-tested commands of a view are put in material order first.
     void flush_shadow_buckets(ShadowMapPass& pass);
     // True when `pass`'s map takes nothing from `layer`: the hero's map holds the mobys alone,
     // the static shadow cache the static layers, the atlas over it the mobys.
@@ -1808,7 +1813,7 @@ private:
     // with `error` set, when a scene shader cannot be built.
     bool build_scene_shaders(std::string& error);
     // The scene shaders, in the order of their recipes' slots (scene_shader_recipes).
-    std::array<renderer::Shader*, 25> shader_destinations();
+    std::array<renderer::Shader*, kSceneShaderSlots> shader_destinations();
     // Keeps the level's models, its animated scenery and spins, and each scenery layer's loaded
     // instances with their draw distances and centres.
     void keep_scenery(const LevelData& level);
@@ -1902,6 +1907,7 @@ private:
         const VisibleLayer& drawn, VisibleStep& step
     ) const;
     // The colour shader `flags` pick for `step`, before the baked probe fallback.
+    const renderer::Shader* game_light_shader(const renderer::Shader* full) const;
     const renderer::Shader* pick_colour_shader(
         const VisibleLayer& drawn, const VisibleStep& step, const ColourShaderFlags& flags
     ) const;
@@ -2076,7 +2082,7 @@ public:
     }
 
     [[nodiscard]] bool enhanced_lighting_available() const override {
-        return m_scene.probe_data_available();
+        return m_scene.level_lighting() != nullptr;
     }
 
     [[nodiscard]] bool needs_early_lighting(const renderer::FrameInput& input) const override {

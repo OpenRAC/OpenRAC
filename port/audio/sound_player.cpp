@@ -246,12 +246,20 @@ BankHandle SoundPlayer::load_bank(
 BankHandle SoundPlayer::load_bank_at(
     BankHandle handle, std::span<const std::uint8_t> file, const BankReplacements& replaced
 ) {
-    // 0 means no bank, the largest handle leaves no next one, and a handle in use is refused.
-    if (handle == 0 || handle == std::numeric_limits<BankHandle>::max()
-        || m_banks.contains(handle)) {
-        throw assets::AssetError("invalid or duplicate sound bank handle");
-    }
+    return add_bank_at(handle, prepare_bank(file, replaced));
+}
 
+SoundPlayer::PreparedBank::PreparedBank(std::unique_ptr<Bank> bank) : m_bank(std::move(bank)) {}
+
+SoundPlayer::PreparedBank::PreparedBank(PreparedBank&&) noexcept = default;
+
+SoundPlayer::PreparedBank& SoundPlayer::PreparedBank::operator=(PreparedBank&&) noexcept = default;
+
+SoundPlayer::PreparedBank::~PreparedBank() = default;
+
+SoundPlayer::PreparedBank SoundPlayer::prepare_bank(
+    std::span<const std::uint8_t> file, const BankReplacements& replaced
+) {
     auto b = std::make_unique<Bank>();
 
     b->bank = assets::parse_sound_bank(file);
@@ -287,7 +295,22 @@ BankHandle SoundPlayer::load_bank_at(
     }
 
     b->grain_state.assign(b->bank.grains.size(), 0);
-    m_banks.emplace(handle, std::move(b));
+
+    return PreparedBank(std::move(b));
+}
+
+BankHandle SoundPlayer::add_bank(PreparedBank bank) {
+    return add_bank_at(m_next_bank, std::move(bank));
+}
+
+BankHandle SoundPlayer::add_bank_at(BankHandle handle, PreparedBank bank) {
+    // 0 means no bank, the largest handle leaves no next one, and a handle in use is refused.
+    if (handle == 0 || handle == std::numeric_limits<BankHandle>::max()
+        || m_banks.contains(handle)) {
+        throw assets::AssetError("invalid or duplicate sound bank handle");
+    }
+
+    m_banks.emplace(handle, std::move(bank.m_bank));
     m_next_bank = std::max(m_next_bank, handle + 1);
 
     return handle;

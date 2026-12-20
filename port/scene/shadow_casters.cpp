@@ -7,10 +7,12 @@
 // ranges with no cutout use the solid program, which reads no texture.
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <iterator>
 #include <stdexcept>
+#include <tuple>
 
 #include "common/env.h"
 #include "common/log.h"
@@ -394,33 +396,28 @@ void LevelScene::draw_shadow_command(
 
     stats::gauge("shadow opaque bulk ranges", double(ranges.size()));
     frame_stats.draw_calls += static_cast<int>(ranges.size());
-
-    // Count each range's triangles.
-    for (const auto range : ranges) {
-        frame_stats.triangles += std::uint64_t{range.count / 3} * draw.instances;
-    }
 #endif
 }
 
-// True when `next` shares every state of `command` but its index range, so the two merge.
+// True when `next` shares every state of `command` but its index range and its instance group, so
+// the two merge. Groups with the same buffers have vertex arrays that read the same vertices, and
+// a GPU-driven draw takes its instances from the page.
 bool LevelScene::same_draw_state(const ShadowDraw& command, const ShadowDraw& next) {
-    return next.vao == command.vao && next.view == command.view
-           && next.instances == command.instances && next.skinning == command.skinning
+    return next.buffers == command.buffers && next.view == command.view
+           && next.material == command.material && next.skinning == command.skinning
            && next.floats_on_water == command.floats_on_water
            && next.batch.recording == command.batch.recording
-           && next.batch.page == command.batch.page && next.batch.group == command.batch.group;
+           && next.batch.page == command.batch.page;
 }
 
-// Returns one past the run of commands from `at` in `bucket` (bucket `index`) drawn in one call:
-// only GPU-culled opaque commands merge, with geometry culling on.
-std::size_t LevelScene::shadow_run_end(
-    const std::vector<ShadowDraw>& bucket, std::size_t index, std::size_t at
-) {
+// Returns one past the run of commands from `at` in `bucket` drawn in one call: only GPU-culled
+// commands merge, with geometry culling on.
+std::size_t LevelScene::shadow_run_end(const std::vector<ShadowDraw>& bucket, std::size_t at) {
     const auto& command = bucket[at];
     std::size_t end = at + 1;
 
-    // Only GPU-culled opaque commands merge, with geometry culling on.
-    if (index == 0 && command.batch
+    // Only GPU-culled commands merge, with geometry culling on.
+    if (command.batch
         && renderer::render_opt::enabled(renderer::render_opt::Opt::ShadowGeometryCull)) {
         // Extend the run while the next command shares every state but its range.
         while (end < bucket.size() && same_draw_state(command, bucket[end])) {
@@ -442,9 +439,12 @@ void LevelScene::submit_shadow_run(
 
     m_shadow_ranges.clear();
 
-    // Gather the run's index ranges.
+    // Gather the run's index ranges, each with its group, and count their triangles.
     for (auto n = at; n < end; ++n) {
-        m_shadow_ranges.push_back({bucket[n].first, bucket[n].count});
+        const auto& command = bucket[n];
+
+        m_shadow_ranges.push_back({command.first, command.count, command.batch.group});
+        pass.state.stats.triangles += std::uint64_t{command.count / 3} * command.instances;
     }
 
     submit_shadow_draw(pass, bucket[at], m_shadow_ranges);
@@ -464,9 +464,18 @@ void LevelScene::flush_shadow_buckets(ShadowMapPass& pass) {
             timing.emplace(kNames[i], stats::kGpu, std::source_location::current());
         }
 
+        // Depth does not depend on the order: a view's alpha-tested commands with one material are
+        // put together, so that they merge.
+        if (i != 0
+            && renderer::render_opt::enabled(renderer::render_opt::Opt::ShadowGeometryCull)) {
+            std::ranges::sort(bucket, {}, [](const ShadowDraw& draw) {
+                return std::tuple(draw.view, draw.buffers, draw.floats_on_water, draw.material);
+            });
+        }
+
         // Take one command and any that can be merged with it; `at` steps past them.
         for (std::size_t at = 0; at < bucket.size();) {
-            const std::size_t end = shadow_run_end(bucket, i, at);
+            const std::size_t end = shadow_run_end(bucket, at);
 
             submit_shadow_run(pass, bucket, at, end);
             at = end;
@@ -679,8 +688,9 @@ void LevelScene::queue_shadow_draw(
         range.solid,
         draw.skinning,
         draw.group.floats_on_water,
-        range.material,
-        pass.map.atlas_view
+        range.solid ? -1 : range.material,
+        pass.map.atlas_view,
+        draw.group.model < m_model_chunk.size() ? m_model_chunk[draw.group.model] : 0
     };
 
     // Count for the culling report.

@@ -139,6 +139,7 @@ MaterialResponse material_response(
     result.original = type == "original";
     result.glass_surface = type == "glass-lit";
     result.wet_fur = type == "lit-wet-fur";
+    result.typed = !type.empty();
 
     // An original material keeps the retail look in every channel.
     if (result.original) {

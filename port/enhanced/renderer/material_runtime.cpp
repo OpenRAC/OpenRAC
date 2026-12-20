@@ -12,6 +12,7 @@
 #include "assets/disc/checksum.h"
 #include "common/log.h"
 #include "enhanced/renderer/water.h"
+#include "scene/level.h"
 
 namespace openrac::enhanced {
 namespace {
@@ -174,6 +175,7 @@ void MaterialRuntime::clear() {
     m_baseline.reset();
     m_editor.reset();
     m_responses.clear();
+    m_slots.clear();
     set_ocean_optics_defaults({}, {});
     m_author = {};
     m_edits = {};
@@ -185,7 +187,28 @@ void MaterialRuntime::clear() {
 }
 
 const scene::MaterialBinding* MaterialRuntime::find(std::uint32_t model, int material) const {
-    return m_editor && m_editor->bindings ? m_editor->bindings->find(model, material) : nullptr;
+    // Without bindings no slot has one.
+    if (!m_editor || !m_editor->bindings) {
+        return nullptr;
+    }
+
+    // A slot the index holds is found there; any other in the bindings' map.
+    if (const std::optional<std::int32_t> index = indexed_slot(model, material)) {
+        return *index < 0 ? nullptr
+                          : &m_editor->bindings->bindings[static_cast<std::size_t>(*index)];
+    }
+
+    return m_editor->bindings->find(model, material);
+}
+
+std::optional<std::int32_t> MaterialRuntime::indexed_slot(std::uint32_t model, int material) const {
+    // Only a model and slot within the index are in it.
+    if (model >= m_slots.size() || material < 0
+        || static_cast<std::size_t>(material) >= m_slots[model].size()) {
+        return std::nullopt;
+    }
+
+    return m_slots[model][static_cast<std::size_t>(material)];
 }
 
 const MaterialResponse* MaterialRuntime::response(std::uint32_t model, int material) const {
@@ -194,9 +217,45 @@ const MaterialResponse* MaterialRuntime::response(std::uint32_t model, int mater
         return nullptr;
     }
 
+    // A slot the index holds is found there; any other in the bindings' map.
+    if (const std::optional<std::int32_t> index = indexed_slot(model, material)) {
+        return *index < 0 ? nullptr : &m_responses[static_cast<std::size_t>(*index)];
+    }
+
     const auto found = m_editor->bindings->lookup.find({model, material});
 
     return found == m_editor->bindings->lookup.end() ? nullptr : &m_responses[found->second];
+}
+
+void MaterialRuntime::index_slots(const scene::MaterialBindings& bindings) {
+    // A model or slot past what the level holds is left to the bindings' map.
+    constexpr std::size_t kMostModels = 1 << 16;
+    constexpr int kMostSlots = 1 << 10;
+
+    m_slots.clear();
+
+    // Each slot of a model in range, at its response's index.
+    for (const auto& [key, index] : bindings.lookup) {
+        const auto [model, slot] = key;
+
+        // Out of range: found through the map.
+        if (model >= kMostModels || slot < 0 || slot >= kMostSlots) {
+            continue;
+        }
+
+        // A new model or slot grows the index, with -1 for the slots between.
+        if (model >= m_slots.size()) {
+            m_slots.resize(model + 1);
+        }
+
+        auto& slots = m_slots[model];
+
+        if (static_cast<std::size_t>(slot) >= slots.size()) {
+            slots.resize(static_cast<std::size_t>(slot) + 1, -1);
+        }
+
+        slots[static_cast<std::size_t>(slot)] = static_cast<std::int32_t>(index);
+    }
 }
 
 void MaterialRuntime::publish(std::shared_ptr<const scene::MaterialBindings> bindings) {
@@ -206,9 +265,12 @@ void MaterialRuntime::publish(std::shared_ptr<const scene::MaterialBindings> bin
 
     // One response per binding.
     for (std::size_t n = 0; n < bindings->bindings.size(); ++n) {
+        const scene::Material& surface = bindings->bindings[n].surface();
+
         responses.push_back(
             material_response(bindings->assets->sources[n], bindings->bindings[n].values.properties)
         );
+        responses.back().retail_chrome = scene::is_retail_chrome(surface.metal, surface.name);
     }
 
     auto editor = std::make_shared<MaterialEditor>();
@@ -227,6 +289,7 @@ void MaterialRuntime::publish(std::shared_ptr<const scene::MaterialBindings> bin
     editor->transport_dirty = editor->bindings->transport_stamp != m_transport_baseline;
     apply_water_material(*editor->bindings, responses);
     m_responses = std::move(responses);
+    index_slots(*editor->bindings);
     m_editor = std::move(editor);
 }
 

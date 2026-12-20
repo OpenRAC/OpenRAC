@@ -98,16 +98,17 @@ inline constexpr int kGameplayFovStep = 5;
 // The presets of Enhanced graphics: the options that cost the most, set together. Custom is any
 // other mix of them.
 enum class EnhancedPreset {
-    Low,     // weak phones and integrated graphics: every effect at its cheapest, motion blur off
-    Medium,  // handhelds and Apple Silicon: fewer rendered pixels and smaller sun maps
-    High,    // desktop graphics cards
+    Classic,    // the game's own light with modern shadows: no bounced light, the cheapest
+    Balanced,   // bounced light, fewer rendered pixels and smaller sun maps
+    Cinematic,  // bounced light with every effect at its best
     Custom
 };
 // The presets' names on the options page, in EnhancedPreset's order.
-inline constexpr const char* kEnhancedPresetNames[] = {"Low", "Medium", "High", "Custom"};
+inline constexpr const char* kEnhancedPresetNames[] =
+    {"Classic", "Balanced", "Cinematic", "Custom"};
 
-// Where Enhanced graphics start at the Medium preset: phones, handhelds and Apple Silicon. The
-// same effects at a lower cost; players can still pick High.
+// Where Enhanced graphics start at the Balanced preset: phones, handhelds and Apple Silicon. The
+// same effects at a lower cost; players can still pick Cinematic.
 #if defined(__ANDROID__) || (defined(__APPLE__) && defined(__aarch64__))
 inline constexpr bool kHandheldDefaults = true;
 #else
@@ -173,6 +174,12 @@ struct Settings {
     // only. Off, nothing of it is made and the game draws as a build without it.
     bool enhanced_rendering = false;
     bool enhanced_graphics = true;  // F4 within it; retains individual feature preferences
+    // Bounced light from the baked probes. Off keeps the game's own light (the Classic preset).
+    bool bounced_light = true;
+    // Reflections from the baked captures (the Cinematic preset). Off keeps the game's own chrome.
+    bool reflection_probes = !kHandheldDefaults;
+    // Enhanced water with waves and ripples. Off keeps the game's own water (the Classic preset).
+    bool modern_water = true;
     std::optional<renderer::CloudShadowSettings> cloud_shadow_override;  // Session tuning.
     bool enhanced_shadows = true;  // cascades and Ratchet map; off restores original shadows
     // The enhanced shadows' quality, a step lower on handhelds where they cost more.
@@ -258,8 +265,8 @@ struct Settings {
     // enablement.
     void reset_enhanced();
     // Sets the options a preset covers (upscaling, shadow quality and filtering, occlusion
-    // quality, motion blur, texture upscaling, effects detail) and leaves the rest alone; Custom
-    // changes nothing.
+    // quality, motion blur, texture upscaling, effects detail, bounced light, colour correction)
+    // and leaves the rest alone; Custom changes nothing.
     void apply_enhanced_preset(EnhancedPreset preset);
     // The preset those options match now, or Custom.
     [[nodiscard]] EnhancedPreset enhanced_preset() const;

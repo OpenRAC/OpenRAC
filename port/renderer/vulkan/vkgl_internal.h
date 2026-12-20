@@ -294,6 +294,12 @@ struct MaterialPage {
     MaterialIndex<std::uint64_t, 2> textures;                // The page's texture slots.
     MaterialIndex<std::uint32_t, kMaterialWords> materials;  // The page's material records.
     unsigned draws = 0;                                      // The draws the page holds.
+    // The last draw's texture keys, record and record index, to give the next draw the same
+    // index without hashing when it has the same material.
+    std::array<std::array<std::uint64_t, 2>, 3> last_textures{};
+    std::array<std::uint32_t, kMaterialWords> last_record{};
+    unsigned last_index = 0;
+    bool has_last = false;  // False until the page has a draw.
 };
 
 // One page of GPU-driven instances in a frame: the culling input and output, the indirect
@@ -814,7 +820,18 @@ struct Program {
     std::array<std::int32_t, kModeConstants> key_modes{};
     std::uint32_t key_mode_count = 0;
     bool key_modes_stale = true;
-    std::vector<int> units;              // per entry of compiled.uniforms: a sampler's unit
+    std::vector<int> units;  // per entry of compiled.uniforms: a sampler's unit
+
+    // The entries of compiled.uniforms a draw resolves, listed at link so no draw walks them all:
+    // the samplers with a binding, and the ones moved into the material array with their place in
+    // kMaterialSamplers.
+    struct MaterialSampler {
+        std::uint32_t uniform = 0;  // Its entry in compiled.uniforms.
+        std::uint32_t slot = 0;     // Its place in kMaterialSamplers.
+    };
+
+    std::vector<std::uint32_t> bound_samplers;
+    std::vector<MaterialSampler> material_samplers;
     std::vector<GLuint> block_bindings;  // per entry of compiled.blocks: its GL binding point
     // The default block's copy on the GPU: whether `uniforms` changed since, where it is, and the
     // frame it was written in (it is written again in each frame that draws).
@@ -967,6 +984,7 @@ struct State {
 };
 
 // GL's names for one kind of object: a map from name to object, and the next name to give.
+// Erase only through erase(): find() keeps the last object it found.
 template <class T>
 struct Names {
     std::unordered_map<GLuint, T> objects;  // The objects by name.
@@ -987,10 +1005,39 @@ struct Names {
             return nullptr;
         }
 
+        // Most lookups ask for the object the last one found: a uniform call for the program in
+        // use, a draw for the bound buffer.
+        if (name == m_last_name) {
+            return m_last;
+        }
+
         auto it = objects.find(name);
 
-        return it == objects.end() ? nullptr : &it->second;
+        // Only a found object is kept: a name not made yet may be made later.
+        if (it == objects.end()) {
+            return nullptr;
+        }
+
+        m_last_name = name;
+        m_last = &it->second;
+
+        return m_last;
     }
+
+    // Removes the object named `name`, if there is one.
+    void erase(GLuint name) {
+        // find() must not return the removed object.
+        if (name == m_last_name) {
+            m_last_name = 0;
+            m_last = nullptr;
+        }
+
+        objects.erase(name);
+    }
+
+private:
+    GLuint m_last_name = 0;  // The name find() last found; 0 none.
+    T* m_last = nullptr;     // Its object.
 };
 
 // Which memory a static buffer's copy of its own goes into, worked out once from the device's
@@ -2242,7 +2289,7 @@ void gpu_release_resident();
 bool gpu_submit_draw(renderer::GpuInstanceBatch batch, unsigned first, unsigned count);
 
 // draw_gpu_instance_ranges (vkgl.h) carried out. False for a batch of another recording, an
-// empty list or a range with no indices.
+// empty list, or a range with no indices or no group in the page.
 bool gpu_submit_ranges(
     renderer::GpuInstanceBatch batch, std::span<const renderer::GpuIndexRange> ranges
 );

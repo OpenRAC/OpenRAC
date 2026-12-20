@@ -161,6 +161,7 @@ public:
     std::optional<lighting::Float3> runtime_sunlight_colour;  // Sun colour set at run time.
     bool enabled = true;                                      // False to turn probe lighting off.
     float gi_multiplier = 1.0f;                               // Scale on the probe light.
+    bool reflections = true;                                  // False to leave the captures out.
     float normal_bias = 0.5f;               // Offsets along the normal and towards the eye.
     float view_bias = 0.5f;                 // See `normal_bias`.
     int mode = 1;                           // View mode: 1 normal; 2, 3 and 4 are debug views.

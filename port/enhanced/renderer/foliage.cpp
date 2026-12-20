@@ -6,6 +6,7 @@
 #include "enhanced/renderer/foliage.h"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <filesystem>
@@ -20,6 +21,16 @@
 
 namespace openrac::enhanced {
 namespace {
+
+// The uniforms FoliageMaterials::bind sets for each material, in the order it reads their
+// locations.
+constexpr std::array<const char*, 4> kFoliageUniforms = {
+    "foliage_reflectivity",
+    "foliage_parameters0",
+    "foliage_parameters1",
+    "foliage_debug",
+};
+
 // Overrides follow the same priority as meshes and object-light profiles.
 Result<std::filesystem::path> profile_path(const scene::LevelData& level) {
     std::vector<std::filesystem::path> roots = level.mod_roots;
@@ -316,10 +327,12 @@ void FoliageMaterials::bind(
 ) const {
     const auto words = parameters(material, active);
 
-    gl::glUniform1f(shader.uniform("foliage_reflectivity"), .04f);
-    gl::glUniform1i(shader.uniform("foliage_parameters0"), std::bit_cast<std::int32_t>(words[0]));
-    gl::glUniform1i(shader.uniform("foliage_parameters1"), std::bit_cast<std::int32_t>(words[1]));
-    gl::glUniform1i(shader.uniform("foliage_debug"), active ? m_controls.debug : 0);
+    const auto at = shader.uniforms(kFoliageUniforms);
+
+    gl::glUniform1f(at[0], .04f);
+    gl::glUniform1i(at[1], std::bit_cast<std::int32_t>(words[0]));
+    gl::glUniform1i(at[2], std::bit_cast<std::int32_t>(words[1]));
+    gl::glUniform1i(at[3], active ? m_controls.debug : 0);
 }
 
 void FoliageMaterials::update_parameters() {

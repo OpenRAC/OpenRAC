@@ -20,6 +20,7 @@
 #include "common/log.h"
 #include "common/precise_wait.h"
 #include "openrac/game_host.h"
+#include "openrac/sound_engine.h"
 #include "program/program.h"
 
 #if defined(OPENRAC_FRONTEND) && defined(OPENRAC_MOVIES)
@@ -223,6 +224,9 @@ void draw_blank(MovieRun& run) {
             leave();
         }
     }
+
+    // The game is not stalled while its movie plays, so its own sound plays on under the movie.
+    openrac_sound_ticked();
 
     // The list the game's player sends each blank (the picture and what it draws over it), as
     // a tick of the game: end_game_tick draws it, reads the window and paces the blank.

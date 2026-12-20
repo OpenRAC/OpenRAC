@@ -160,8 +160,8 @@ void check_scene_quality(
             direct.release();
         }
 
-        // Legacy colour shares a depth/normal prepass before its colour and AO composite draws.
-        CHECK(renderer.last_stats().draw_calls == 3);
+        // Legacy colour has no prepass: its colour draw, then the AO composite over it.
+        CHECK(renderer.last_stats().draw_calls == 2);
         int darkened = 0;
 
         // Check each pixel.

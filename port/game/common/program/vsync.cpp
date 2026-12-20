@@ -548,6 +548,7 @@ void say_presence() {
 // scripted runs, the level line, the game's and the tools' work, and the files written each 600.
 void frame_work() {
     g_frame++;
+    openrac_sound_ticked();
     audio_tick();
     sample_state();
     crash_test();
@@ -775,15 +776,27 @@ void log_fps(bool fps, std::chrono::steady_clock::time_point now) {
 
 // Sets when the next tick is due, one tick period after this one's; `now` is this frame's time.
 void set_next_tick(std::chrono::steady_clock::time_point now) {
-    // On the first tick, or more than 100 ms behind, the clock starts again from now.
-    if (g_next_frame.time_since_epoch().count() == 0
-        || now > g_next_frame + std::chrono::milliseconds(100)) {
+    using std::chrono::nanoseconds;
+    // The sound stood silent this long while the game stood (a load, a hitch, the port's menu):
+    // the ticks drop the same time, so the picture and the sound stay in step.
+    const nanoseconds held(openrac_sound_take_held_ns());
+    // The rest of a lateness up to what the sound plays on is caught up; past it the game runs
+    // slower than real time, and the clock starts again from now.
+    const nanoseconds catch_up(openrac_sound_stall_ns());
+
+    // On the first tick the clock starts from now.
+    if (g_next_frame.time_since_epoch().count() == 0) {
         g_next_frame = now;
+    } else {
+        g_next_frame += std::chrono::duration_cast<std::chrono::steady_clock::duration>(held);
+
+        // Still further behind than the catch-up.
+        if (now > g_next_frame + catch_up) {
+            g_next_frame = now;
+        }
     }
 
-    const auto period = tick_period();
-
-    g_next_frame += period;
+    g_next_frame += tick_period();
 }
 
 #ifdef OPENRAC_FRONTEND

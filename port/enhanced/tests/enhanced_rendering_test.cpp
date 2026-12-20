@@ -301,8 +301,11 @@ int main(int argc, char** argv) {
             CHECK(!unbaked.has_data() && !unbaked.active());
             lighting::set_probe_root({});
         }
-        CHECK(!scene.enable_sun_shadow(true, error));
-        CHECK(!scene.enable_hero_shadow(true, error));
+        // Shadows need no probes (Classic): they can be switched on, and off again here.
+        CHECK(scene.enable_sun_shadow(true, error));
+        CHECK(scene.enable_hero_shadow(true, error));
+        CHECK(scene.enable_sun_shadow(false, error));
+        CHECK(scene.enable_hero_shadow(false, error));
         CHECK(
             renderer.add(std::make_unique<scene::LayerRenderer>(scene, scene::Layer::Sky), error)
         );
@@ -324,26 +327,27 @@ int main(int argc, char** argv) {
         const renderer::RenderTarget rt{target.id(), 32, 32};
 
         renderer.render(frame, rt);
-        const auto plain = target.read_rgba();
         const auto draws = renderer.last_stats().draw_calls;
 
+        // Without probe data, AO is drawn over the world: one more draw, no prepass.
         frame.gtao = true;
         renderer.render(frame, rt);
-        CHECK(target.read_rgba() == plain);
-        CHECK(renderer.last_stats().draw_calls == draws);  // No AO passes without probe data.
+        CHECK(renderer.last_stats().draw_calls == draws + 1);
+        frame.gtao = false;
 
         CHECK(test::shadow_probe_fixture(scene, error));
         CHECK(scene.probe_data_available());
         CHECK(scene.enable_sun_shadow(true, error));
         CHECK(!scene.needs_early_lighting(frame));
+        // Without probe lighting, shadows are looked up per pixel: no early pass, no prepass.
         frame.sun_pixel_shadow = true;
-        CHECK(scene.needs_early_lighting(frame));
+        CHECK(!scene.needs_early_lighting(frame));
         frame.sun_pixel_shadow = false;
         scene.set_probe_lighting(false, 1);
         CHECK(!scene.needs_early_lighting(frame));  // Allocated maps do not request a pass.
         CHECK(scene.enable_hero_shadow(true, error));
         frame.hero_pixel_shadow = true;
-        CHECK(scene.needs_early_lighting(frame));  // Hero-only shadows still use compute.
+        CHECK(!scene.needs_early_lighting(frame));  // Hero-only shadows too.
         frame.hero_pixel_shadow = false;
         CHECK(!scene.needs_early_lighting(frame));
         // Sky atmosphere and early lighting consume identical current-frame shadows.
@@ -645,7 +649,6 @@ void main(){
 #endif
         scene.release();
         CHECK(!scene.probe_data_available());
-        CHECK(!scene.enable_sun_shadow(true, error));
         renderer.release();
         target.release();
     }

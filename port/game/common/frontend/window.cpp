@@ -104,20 +104,20 @@ void window_event(const SDL_Event& event) {
     settings::set_muted(muted);
 }
 
-// The enhanced graphics key: turns them on or off, unless a mod greys the option out or the level
-// has no data for them.
+// The enhanced graphics key: turns them on or off, unless a mod greys the option out or the
+// renderer cannot draw them.
 void toggle_enhanced_graphics() {
     // A mod greys the option out: the key is taken and does nothing.
     if (debug_overlay::option_off(menu::Id::EnhancedGraphics)) {
         return;
     }
 
-    // The level has no data for them: the player is told why nothing changes.
+    // The renderer cannot draw them: the player is told why nothing changes.
     if (!enhanced_graphics_available()) {
         debug_overlay::notify({
             .id = "enhanced",
-            .title = "Enhanced lighting is not available here",
-            .text = "This level has no compatible probe data.",
+            .title = "Enhanced graphics are not available",
+            .text = "They need the Vulkan renderer.",
             .tone = debug_overlay::Tone::Warning,
             .seconds = 6.0,
         });

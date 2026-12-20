@@ -96,6 +96,18 @@ void openrac_sound_render(int16_t* interleaved, size_t frames);
 /* While held (the port's menu holds the game), the sounds and the streams stop where they are and
  * the mix is silence: no voice, envelope or stream moves on, so they stay in step with the game. */
 void openrac_sound_hold(int held);
+/* The game ran a tick. While no tick has come for a while (a level or a scene loading, any long
+ * hitch), the mix is held as openrac_sound_hold holds it, so the sound waits for the picture and
+ * stays in step with it. Before the first tick nothing is held. */
+void openrac_sound_ticked(void);
+/* How long, in nanoseconds, the mix plays on after the game's last tick before it holds: 50 ms, or
+ * two ticks when the game runs slower than that, so a slow game's sound does not stop between
+ * ticks. The tick clock catches up a lateness up to this. */
+int64_t openrac_sound_stall_ns(void);
+/* The silence, in nanoseconds, the mix played since the last call because the game stood (a stall
+ * or the port's menu). The tick clock drops the same time, so the picture and the sound stay in
+ * step after any stall. */
+int64_t openrac_sound_take_held_ns(void);
 /* The output's limiter turned `limited` frames down since its last word, to `lowest` at most: for
  * OPENRAC_AUDIO_STATS's report of the mix. */
 void openrac_sound_limited(size_t limited, float lowest);

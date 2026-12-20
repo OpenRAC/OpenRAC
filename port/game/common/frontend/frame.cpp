@@ -4165,8 +4165,8 @@ TickMobys pose_mobys(
         // In rac1's level 1 with enhanced graphics, the hero's palms disturb the water (assumed:
         // joints 56 and 76).
         if (animate && instance.hero_shadow_anchor && g->render.game.starts_with("rac1-")
-            && g->loaded == 1 && enhanced_graphics_available()
-            && settings::get().enhanced_graphics) {
+            && g->loaded == 1 && enhanced_graphics_available() && settings::get().enhanced_graphics
+            && settings::get().modern_water) {
             const auto pose = scene::moby_pose_matrices(ram, m.address);
             // Ratchet's two palm roots, identified by their finger children in the
             // extracted class-0 skeleton; joint 56 also carries the wrench attachment.

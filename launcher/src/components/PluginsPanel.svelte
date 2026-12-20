@@ -21,6 +21,7 @@
   import {
     api,
     ask,
+    choose,
     type EnhancedView,
     type ModSources,
     type ModUpdate,
@@ -172,9 +173,19 @@
   }
 
   async function setEnhanced(on: boolean) {
+    // Switched on with levels not prepared: Classic at once; better lighting once the bake is done.
+    // Without a baker here there is no choice: Classic. All prepared: the settings stay.
+    const before = enhanced?.bake;
+    const unbaked = on && !!before && before.ready < before.levels;
+    const better =
+      unbaked && before.available
+        ? await choose(T.ENHANCED.chooseAsk, T.ENHANCED.chooseBetter, T.ENHANCED.chooseClassic)
+        : false;
+    const preset = unbaked ? "classic" : null;
+
     try {
       const request = ++enhancedRequest;
-      const view = await api.enhancedSetEnabled(v.game, v.name, on);
+      const view = await api.enhancedSetEnabled(v.game, v.name, on, preset);
 
       if (request === enhancedRequest) enhanced = view;
       said = null;
@@ -184,18 +195,41 @@
       return;
     }
 
-    // Switched on: the lighting is baked for the levels that have none yet.
-    const b = enhanced?.bake;
-
-    if (on && b && b.available && b.ready < b.levels) bake();
+    // Better lighting: the lighting is baked for the levels that have none yet.
+    if (better) {
+      betterFor = v.key;
+      bake();
+    }
   }
 
-  // The bake ended: its status again.
+  /** The version better lighting was picked for: it gets Balanced once its bake is whole. */
+  let betterFor: string | null = null;
+
+  // The bake ended: its status again. Classic stays unless every level's lighting is ready.
+  async function bakeEnded() {
+    const wanted = betterFor === v.key;
+
+    betterFor = null;
+    await loadEnhanced();
+    const b = enhanced?.bake;
+
+    if (!wanted || !b || b.ready < b.levels) return;
+
+    try {
+      const request = ++enhancedRequest;
+      const view = await api.enhancedSetEnabled(v.game, v.name, true, "balanced");
+
+      if (request === enhancedRequest) enhanced = view;
+    } catch (e) {
+      said = { text: message(e), failed: true };
+    }
+  }
+
   let wasBaking = false;
   $effect(() => {
     const now = bakeJob !== null;
 
-    if (wasBaking && !now) void loadEnhanced();
+    if (wasBaking && !now) void bakeEnded();
     wasBaking = now;
   });
   let loaded = $state(false);

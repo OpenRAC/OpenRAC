@@ -469,7 +469,7 @@ void add_sky_renderers(std::string& error) {
 
 }  // namespace
 
-// Sets up modern shadow passes once the level has validated probe lighting.
+// Sets up the modern shadow passes for the level, with or without its probe lighting.
 void configure_level_shadows(SceneRenderState& owner, int level) {
     std::string error;
 
@@ -3078,7 +3078,7 @@ extern "C" int openrac_game_enhanced_water(void) {
             frontend::g
             && frontend::supports_enhanced_water(frontend::g->render.game, frontend::g->loaded)
             && frontend::enhanced_graphics_available() && settings::get().enhanced_graphics
-            && enhanced::water_available();
+            && settings::get().modern_water && enhanced::water_available();
 
         // 2 on Pokitaru (level 11) when the enhanced ocean also replaces the horizon.
         if (available && frontend::g->loaded == 11 && enhanced::ocean_replaces_horizon()) {

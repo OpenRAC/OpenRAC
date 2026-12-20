@@ -643,7 +643,7 @@ void OPENRAC_VKGL delete_textures(GLsizei n, const GLuint* names) {
         }
 
         retire(std::move(it->second.image));
-        g->textures.objects.erase(it);
+        g->textures.erase(names[i]);
 
         // Unbind the name from the units' 2D slots.
         for (GLuint& b : g->state.unit_2d) {
@@ -1047,7 +1047,7 @@ void OPENRAC_VKGL delete_buffers(GLsizei n, const GLuint* names) {
         if (it != g->buffers.objects.end()) {
             g->submission.cpu_mirror_bytes -= it->second.data.size();
             destroy_buffer(it->second);
-            g->buffers.objects.erase(it);
+            g->buffers.erase(names[i]);
         }
     }
 }
@@ -1196,7 +1196,7 @@ void OPENRAC_VKGL gen_vertex_arrays(GLsizei n, GLuint* names) {
 void OPENRAC_VKGL delete_vertex_arrays(GLsizei n, const GLuint* names) {
     // Delete each named vertex array.
     for (GLsizei i = 0; i < n; ++i) {
-        g->vertex_arrays.objects.erase(names[i]);
+        g->vertex_arrays.erase(names[i]);
 
         // A deleted vertex array that is bound leaves the default one bound.
         if (g->state.vertex_array == names[i]) {
@@ -1329,7 +1329,7 @@ void OPENRAC_VKGL gen_samplers(GLsizei n, GLuint* names) {
 void OPENRAC_VKGL delete_samplers(GLsizei n, const GLuint* names) {
     // Delete each named sampler object.
     for (GLsizei i = 0; i < n; ++i) {
-        g->samplers.objects.erase(names[i]);
+        g->samplers.erase(names[i]);
     }
 }
 
@@ -1387,7 +1387,7 @@ void OPENRAC_VKGL gen_framebuffers(GLsizei n, GLuint* names) {
 void OPENRAC_VKGL delete_framebuffers(GLsizei n, const GLuint* names) {
     // Delete each named framebuffer, leaving the default one bound where it was bound.
     for (GLsizei i = 0; i < n; ++i) {
-        g->framebuffers.objects.erase(names[i]);
+        g->framebuffers.erase(names[i]);
 
         // The draw framebuffer was the deleted one.
         if (g->state.draw_framebuffer == names[i]) {
@@ -1499,7 +1499,7 @@ void OPENRAC_VKGL delete_renderbuffers(GLsizei n, const GLuint* names) {
         // The name is a renderbuffer: its image is freed once the GPU is done with it.
         if (it != g->renderbuffers.objects.end()) {
             retire(std::move(it->second.image));
-            g->renderbuffers.objects.erase(it);
+            g->renderbuffers.erase(names[i]);
         }
     }
 }

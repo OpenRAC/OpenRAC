@@ -14,6 +14,7 @@ struct Options {
     bool water_local = true;             // Local water displacement and lighting support.
     bool gather = true;                  // Probe texture-gather support.
     bool filter_reference = false;       // Reference probe filtering.
+    bool game_light = false;             // Only the game's own light: no probe, fog or float code.
 };
 
 // Reads the active renderer's supported options and opt-in diagnostic references.

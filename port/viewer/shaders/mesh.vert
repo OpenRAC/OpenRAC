@@ -107,6 +107,11 @@ flat out int v_mod_material;
 flat out vec3 v_mod_rgb;
 out vec3 v_script_emission;
 flat out vec3 v_probe_ambient;
+#ifdef OPENRAC_ENHANCED_RENDERING
+// The part of the vertex colour the sun's light (light A of its set) gave, for the sun shadow over
+// the game's own light; x below 0 when unknown.
+out vec3 v_key_share;
+#endif
 out vec3 v_emission_colour;
 // GS F / 255, interpolated in screen space as the GS does: F times the clip w and w, both
 // interpolated perspective-correctly, whose ratio mesh.frag takes. A noperspective F gave NaN
@@ -158,6 +163,21 @@ vec3 merged_point_light(vec3 slot, vec3 centre, vec3 nw) {
     f = max(f, merged.w * f);
     return min(slot + merged.rgb * f, vec3(243.0 / 128.0));
 }
+
+#ifdef OPENRAC_ENHANCED_RENDERING
+// The part `key` of a vertex's `lit` colour, both 0x80 = 1.0: what a shadow takes from it.
+vec3 key_light_share(vec3 key, vec3 lit) {
+    return clamp(key / max(lit, vec3(1.0 / 128.0)), 0.0, 1.0);
+}
+
+// Light A of light set 0 (the sun, as the probe bake takes it) on the world normal `nw`, with the
+// leaky back clamp the game's world lighting uses (LightTfrags, LightTies).
+vec3 world_key_light(vec3 nw) {
+    vec4 c = light_sets[0];
+    float f = dot(-light_sets[1].xyz, nw);
+    return c.rgb * max(f, -abs(c.w) * f);
+}
+#endif
 
 void main() {
     vec4 p = vec4(position, 1.0);
@@ -239,6 +259,9 @@ void main() {
     v_colour = colour * tint;
     v_lit = 0;
     v_glow = 0;
+#ifdef OPENRAC_ENHANCED_RENDERING
+    vec3 moby_key_share = vec3(-1.0);
+#endif
     // A lit tie's vertex takes its instance's colour for its light slot, as VU1 does
     // (0x80 = 1.0 under the GS's MODULATE).
     if (lights >= 0.0 && light_slot >= 0.0) {
@@ -321,6 +344,10 @@ void main() {
             lit += moby_point_lights[2 * point].rgb * max(dot(-dp, nw), 0.0);
         }
         v_colour = vec4(min(lit * colour.rgb, vec3(255.0 / 128.0)), colour.a) * tint;
+#ifdef OPENRAC_ENHANCED_RENDERING
+        // The moby's own light A is its sun: the multiplier and the tint scale both parts alike.
+        moby_key_share = key_light_share(ca.rgb * fa, lit);
+#endif
         // A glow packet's vertex (slot -2) of a moby whose mode has 0x10: its glow RGB, unlit,
         // with no multiplier (MobyProc's glow list overwrites the lit colours).
         if (light_slot < -1.5 && moby_ambient.w > 0.5) {
@@ -338,6 +365,13 @@ void main() {
     if ((probe_mode != 0 || sun_shadow_enabled != 0 || hero_shadow_enabled != 0)
         && probe_receiver != 0) {
         v_normal = transpose(inverse(normal_model)) * n;
+    }
+    v_key_share = moby_key_share;
+    // Only the game's own light under a sun shadow needs the share (the Classic preset).
+    if (probe_mode == 0 && sun_shadow_enabled != 0 && abs(moby_light.w) <= 0.5) {
+        // The world's colours were lit with light set 0's sun; the tint scales both parts alike.
+        vec3 nw = normalize(normal_model * n);
+        v_key_share = key_light_share(world_key_light(nw) * tint.rgb, v_colour.rgb);
     }
 #endif
 #ifndef OPENRAC_COLOUR_SPECIALISED

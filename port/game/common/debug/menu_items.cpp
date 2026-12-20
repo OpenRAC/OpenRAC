@@ -55,11 +55,11 @@ struct Item {
     bool can_raise = true;
 };
 
-// Returns the preset of the Enhanced preset entry `id`: the three entries follow EnhancedLow in the
-// preset's order.
+// Returns the preset of the Enhanced preset entry `id`: the three entries follow EnhancedClassic in
+// the preset's order.
 settings::EnhancedPreset enhanced_preset(Id id) {
     return static_cast<settings::EnhancedPreset>(
-        static_cast<int>(id) - static_cast<int>(Id::EnhancedLow)
+        static_cast<int>(id) - static_cast<int>(Id::EnhancedClassic)
     );
 }
 
@@ -77,8 +77,8 @@ void changed() {
     s.settings_changed = true;
 }
 
-// Whether the enhanced graphics' own rows can be used now: built, started with Vulkan, the level's
-// lighting prepared.
+// Whether the enhanced graphics' own rows can be used now: built and started with Vulkan. Classic
+// needs nothing more; bounced light also needs the level's lighting (bounced_light_available).
 bool enhanced_ready() {
     return kEnhancedBuilt && gl::enhanced_rendering_enabled() && gl::enhanced_rendering_available()
            && enhanced_graphics_available();
@@ -201,11 +201,10 @@ const char* enhanced_reason() {
                "start on this device or driver.";
     }
 
-    // The level's lighting has not been baked by the launcher yet.
-    if (!enhanced_graphics_available()) {
-        return "This level's lighting is not prepared yet. In the launcher, Mods, Enhanced "
-               "graphics "
-               "prepares it from your levels; the game shows the original lighting until then.";
+    // The level's lighting has not been prepared by the launcher: Classic only.
+    if (settings::get().enhanced_graphics && !bounced_light_available()) {
+        return "Classic only: this level's lighting is not prepared. Bounced light, Balanced and "
+               "Cinematic need it: in the launcher, Mods, Enhanced graphics, Prepare lighting.";
     }
 
     return nullptr;
@@ -391,14 +390,31 @@ std::optional<Item> enhanced_quality_item(Id id, std::uint8_t /*where*/) {
             it.can_raise = filter < static_cast<int>(renderer::ShadowFilter::Count) - 1;
             return it;
         }
-        case Id::EnhancedLow:
-        case Id::EnhancedMedium:
-        case Id::EnhancedHigh: {
+        case Id::EnhancedClassic:
+        case Id::EnhancedBalanced:
+        case Id::EnhancedCinematic: {
             const auto preset = enhanced_preset(id);
             it.shown = enhanced_on();
+            // Balanced and Cinematic light with the probes.
+            it.enabled = preset == settings::EnhancedPreset::Classic || bounced_light_available();
             it.selected = set.enhanced_preset() == preset;
             return it;
         }
+        case Id::BouncedLight:
+            it.shown = enhanced_on();
+            it.enabled = bounced_light_available();
+            it.on = set.bounced_light && it.enabled;
+            return it;
+        case Id::ReflectionProbes:
+            it.shown = enhanced_on();
+            // The captures come with the level's lighting and show only with bounced light.
+            it.enabled = bounced_light_available() && set.bounced_light;
+            it.on = set.reflection_probes && it.enabled;
+            return it;
+        case Id::ModernWater:
+            it.shown = enhanced_on();
+            it.on = set.modern_water;
+            return it;
         case Id::ShadowQuality: {
             it.shown = enhanced_on();
             const int quality = set.shadow_quality_choice();
@@ -458,6 +474,7 @@ std::optional<Item> enhanced_detail_item(Id id, std::uint8_t /*where*/) {
         }
         case Id::EarlyLightingQuality: {
             it.shown = enhanced_on();
+            it.enabled = bounced_light_available();
             const bool high = set.early_lighting_quality == renderer::EarlyLightingQuality::High;
             it.value = renderer::kEarlyLightingQualityNames[high ? 1 : 0];
             it.can_lower = high;
@@ -860,9 +877,12 @@ ItemPart item_part(Id id) {
         case Id::EnhancedStatus:
         case Id::EnhancedGraphics:
         case Id::ShadowFilter:
-        case Id::EnhancedLow:
-        case Id::EnhancedMedium:
-        case Id::EnhancedHigh:
+        case Id::EnhancedClassic:
+        case Id::EnhancedBalanced:
+        case Id::EnhancedCinematic:
+        case Id::BouncedLight:
+        case Id::ReflectionProbes:
+        case Id::ModernWater:
         case Id::ShadowQuality:
         case Id::OcclusionQuality:
             return &enhanced_quality_item;
@@ -1176,13 +1196,42 @@ std::optional<bool> enhanced_quality_act(Id id, int by) {
             changed();
             return false;
         }
-        case Id::EnhancedLow:
-        case Id::EnhancedMedium:
-        case Id::EnhancedHigh: {
-            set.apply_enhanced_preset(enhanced_preset(id));
+        case Id::EnhancedClassic:
+        case Id::EnhancedBalanced:
+        case Id::EnhancedCinematic: {
+            const auto preset = enhanced_preset(id);
+
+            // Balanced and Cinematic wait for the level's lighting.
+            if (preset != settings::EnhancedPreset::Classic && !bounced_light_available()) {
+                return false;
+            }
+
+            set.apply_enhanced_preset(preset);
             changed();
             return false;
         }
+        case Id::BouncedLight:
+            // Bounced light waits for the level's lighting.
+            if (!bounced_light_available()) {
+                return false;
+            }
+
+            set.bounced_light = !set.bounced_light;
+            changed();
+            return false;
+        case Id::ReflectionProbes:
+            // Reflections wait for the level's lighting and bounced light.
+            if (!bounced_light_available() || !set.bounced_light) {
+                return false;
+            }
+
+            set.reflection_probes = !set.reflection_probes;
+            changed();
+            return false;
+        case Id::ModernWater:
+            set.modern_water = !set.modern_water;
+            changed();
+            return false;
         case Id::ShadowQuality: {
             const int last = static_cast<int>(renderer::ShadowQuality::Count);
             set.set_shadow_quality_choice(std::clamp(set.shadow_quality_choice() + by, 0, last));
@@ -1554,9 +1603,12 @@ ActPart act_part(Id id) {
         case Id::EnhancedStatus:
         case Id::EnhancedGraphics:
         case Id::ShadowFilter:
-        case Id::EnhancedLow:
-        case Id::EnhancedMedium:
-        case Id::EnhancedHigh:
+        case Id::EnhancedClassic:
+        case Id::EnhancedBalanced:
+        case Id::EnhancedCinematic:
+        case Id::BouncedLight:
+        case Id::ReflectionProbes:
+        case Id::ModernWater:
         case Id::ShadowQuality:
         case Id::OcclusionQuality:
         case Id::OcclusionHiZ:

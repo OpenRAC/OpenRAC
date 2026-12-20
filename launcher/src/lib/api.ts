@@ -749,8 +749,13 @@ export const api = {
   modToolOpen: (extension: string) => call<ArrayBuffer>("mod_tool_open", { extension }),
   enhancedView: (game: string, version: string) =>
     call<EnhancedView | null>("enhanced_view", { game, version }),
-  enhancedSetEnabled: (game: string, version: string, enabled: boolean) =>
-    call<EnhancedView | null>("enhanced_set_enabled", { game, version, enabled }),
+  /** Switched on with a `preset` (classic, balanced, cinematic), that preset's values too. */
+  enhancedSetEnabled: (
+    game: string,
+    version: string,
+    enabled: boolean,
+    preset: string | null = null,
+  ) => call<EnhancedView | null>("enhanced_set_enabled", { game, version, enabled, preset }),
   enhancedSetSetting: (game: string, version: string, key: string, value: unknown) =>
     call<EnhancedView | null>("enhanced_set_setting", { game, version, key, value }),
   /** The built-in Keyboard and mouse entry (core keyboard_mouse.rs), null for a version without it. */
@@ -990,6 +995,19 @@ export async function ask(message: string, yes: string): Promise<boolean> {
     kind: "warning",
     okLabel: yes,
     cancelLabel: "Cancel",
+  });
+}
+
+/** Asks the player to pick one of two ways: true for `first`, false for `second` (also when the
+ *  dialog is closed, so `second` should be the safe one). */
+export async function choose(message: string, first: string, second: string): Promise<boolean> {
+  if (!inTauri) return window.confirm(message);
+
+  return confirm(message, {
+    title: "OpenRAC",
+    kind: "info",
+    okLabel: first,
+    cancelLabel: second,
   });
 }
 

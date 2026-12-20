@@ -672,6 +672,8 @@ private:
     std::size_t record_colour_from(FrameWalk& walk, std::size_t i);
     // Batches the opaque colour from renderer `i` that no prepass batched.
     void batch_opaque_colour(FrameWalk& walk, std::size_t i);
+    // Draws AO over the finished world; without the prepass it reads a copy of the depth.
+    void draw_ao_over_world(FrameWalk& walk);
     // Draws the frame's AO right after the last world pass.
     void apply_world_ao(FrameWalk& walk, std::size_t i);
     // Captures the particle background at the first particle bucket.

@@ -20,6 +20,9 @@ flat in int v_mod_material;  // a mod's material on the moby (mesh.vert): 2 plat
 flat in vec3 v_mod_rgb;      // the moby's tint (mesh.vert), the mod's rgb: obsidian's glow colour
 in vec3 v_script_emission;
 flat in vec3 v_probe_ambient;
+#ifdef OPENRAC_ENHANCED_RENDERING
+in vec3 v_key_share;  // the part of the colour the sun gave (mesh.vert); x below 0 when unknown
+#endif
 in vec3 v_emission_colour;
 // GS F / 255 times the vertex's clip w, and that w (mesh.vert): their ratio is F interpolated in
 // screen space, as the GS does.
@@ -695,14 +698,25 @@ vec3 probe_surface(vec4 texel, vec3 original) {
     // component while shadowing the remaining diffuse, without adding it twice.
     vec3 fallback_diffuse = max(probe_linear(original) - emitted, vec3(0.0))
         * fur_grain * probe_fallback_diffuse_shadow(visibility) * hero_cue;
+    // With the sun's part of the game's colour known, a shadow takes only that part (Classic).
+    if (original_sun_share(v_key_share)) {
+        vec3 kept = original * sun_shadow_keep(v_key_share, visibility);
+        fallback_diffuse = max(probe_linear(kept) - emitted, vec3(0.0)) * fur_grain * hero_cue;
+    }
     vec3 toward_camera = transpose(mat3(view)) * (-eye_position);
     vec3 receiver_normal = dot(geometric, geometric) > 0. ? normalize(geometric) : n;
     if (dot(receiver_normal, toward_camera) < 0.) receiver_normal = -receiver_normal;
     vec4 selector = probe_receiver == 1 ? vec4(0.) : v_probe_selector;
 
+#ifdef OPENRAC_GAME_LIGHT
+    // This program draws only the game's own light: the probe-lit parts below are left out.
+    const bool original_lighting = true;
+#else
     bool original_lighting = probe_mode == 0;
+#endif
     vec3 indirect = vec3(0.);
     bool covered = false;
+#ifndef OPENRAC_GAME_LIGHT
     if (!original_lighting) {
 #ifdef OPENRAC_EARLY_LIGHTING
         indirect = cached_lighting.rgb;
@@ -712,6 +726,7 @@ vec3 probe_surface(vec4 texel, vec3 original) {
         covered = sample_probe_irradiance(v_world_position, n, bias, indirect);
 #endif
     }
+#endif
     // The indirect debug view shows black without coverage. Direct lighting needs no GI.
     if (!covered && probe_mode == 2) {
         return vec3(0.);
@@ -722,6 +737,7 @@ vec3 probe_surface(vec4 texel, vec3 original) {
     vec3 diffuse = fallback_diffuse;
     vec3 rim = vec3(0.);
     vec3 open_indirect;
+#ifndef OPENRAC_GAME_LIGHT
     if (!fallback) {
         // Artistic GI exposure; keep the bake and direct-light energy unchanged.
         indirect *= probe_gi_multiplier;
@@ -739,6 +755,7 @@ vec3 probe_surface(vec4 texel, vec3 original) {
         }
 #endif
     }
+#endif
 #ifdef OPENRAC_FOLIAGE
     // Probe-lit and original-lit leaves use the same shading with different GI and light sets.
     bool shade_foliage = foliage && (!fallback || (original_lighting && !original_metal));

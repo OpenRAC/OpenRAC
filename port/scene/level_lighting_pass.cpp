@@ -58,12 +58,12 @@ std::array<float, 20> packed_atlas_rects(const ShadowAtlasLayout& layout) {
 
 }  // namespace
 
-bool LevelScene::needs_early_lighting(const renderer::FrameInput& input) const {
+bool LevelScene::needs_early_lighting(const renderer::FrameInput& /*input*/) const {
     // The indirect and coverage views inspect actual probes, including gaps filled by the cache.
+    // Without probe lighting the shadows are looked up per pixel instead: the early pass would
+    // need the depth prepass, which costs more than the lookups.
     return probe_data_available() && m_early_capable && m_lighting->early_supported()
-           && m_lighting->mode() != 2 && m_lighting->mode() != 4
-           && (m_lighting->active() || (m_sun_enabled && input.sun_pixel_shadow)
-               || (m_hero_enabled && input.hero_pixel_shadow));
+           && m_lighting->mode() != 2 && m_lighting->mode() != 4 && m_lighting->active();
 }
 
 std::span<const unsigned> LevelScene::opaque_colour_buffers(

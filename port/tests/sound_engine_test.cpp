@@ -651,6 +651,37 @@ void test_the_reverb_leaves_a_tail() {
     openrac_sound_unload_bank(reverb_bank);
 }
 
+// Checks that a stall holds the sound and says how long it held, and that a game slower than the
+// stall time does not stop its sound between ticks.
+void test_a_stall_holds_the_sound() {
+    using namespace std::chrono_literals;
+    constexpr std::int64_t kStallNs = 50'000'000;
+
+    openrac_sound_take_held_ns();
+    openrac_sound_ticked();
+    CHECK(openrac_sound_stall_ns() == kStallNs);
+    render_ms(10);
+    CHECK(openrac_sound_take_held_ns() == 0);
+
+    // Past the stall time without a tick: 20 ms of silence, counted.
+    std::this_thread::sleep_for(60ms);
+    render_ms(20);
+    CHECK(openrac_sound_take_held_ns() == 20'000'000);
+
+    // A tick ends the hold.
+    openrac_sound_ticked();
+    render_ms(10);
+    CHECK(openrac_sound_take_held_ns() == 0);
+
+    // Ticks 40 ms apart: the sound plays on for longer than two of them would need at 50 ms.
+    for (int i = 0; i < 24; ++i) {
+        std::this_thread::sleep_for(40ms);
+        openrac_sound_ticked();
+    }
+
+    CHECK(openrac_sound_stall_ns() > kStallNs);
+}
+
 }  // namespace
 
 // Checks the streams on one disc made in a temporary folder, case by case in blocks of their own.
@@ -688,6 +719,7 @@ int main() {
     test_a_group_pause_holds_its_streams();
     test_the_readers_stop_at_exit();
     test_the_reverb_leaves_a_tail();
+    test_a_stall_holds_the_sound();
     std::error_code ignored;
 
     std::filesystem::remove_all(disc_folder, ignored);

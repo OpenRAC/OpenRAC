@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -286,6 +287,33 @@ std::uint32_t g_next_stream = 1;
 bool g_music_held = false;
 // openrac_sound_hold: the game is held by the port's menu.
 std::atomic<bool> g_sound_held = false;
+// When the game last ran a tick (openrac_sound_ticked), in steady clock nanoseconds; 0 before the
+// first.
+std::atomic<std::int64_t> g_last_tick_ns = 0;
+// The time between the game's ticks, averaged from 0, in nanoseconds.
+std::atomic<std::int64_t> g_tick_ns = 0;
+// The silence the mix played because the game stood, in output frames (openrac_sound_take_held_ns).
+std::atomic<std::uint64_t> g_held_frames = 0;
+// The mix plays on for at least this long without a tick: three 60 Hz ticks, two and a half at
+// 50 Hz. A slow frame plays on; a load or a hitch past this holds the sound.
+constexpr std::int64_t kStallNs = 50'000'000;
+// A gap between ticks longer than this counts as this in the average, so a load barely moves it.
+constexpr std::int64_t kTickCapNs = 250'000'000;
+
+// The steady clock now, in nanoseconds.
+std::int64_t now_ns() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+               std::chrono::steady_clock::now().time_since_epoch()
+    )
+        .count();
+}
+
+// True while the game has gone openrac_sound_stall_ns without a tick, after its first.
+bool game_stalled() {
+    const std::int64_t last = g_last_tick_ns.load(std::memory_order_relaxed);
+
+    return last != 0 && now_ns() - last > openrac_sound_stall_ns();
+}
 
 // Pauses or continues the streams of the groups in `mask`, as 989snd's group calls do: Going
 // Commando's pause menu pauses group 2, its dialogue, this way (seen in PCSX2). A pause by handle
@@ -820,12 +848,16 @@ uint32_t openrac_sound_load_bank(const void* bytes, size_t size) {
     }
 
     const audio::BankReplacements replaced = replacements_of_bank(std::span(p, whole));
-    std::lock_guard lock(g_lock);
 
     // A bank the player refuses is not loaded; the game gets handle 0.
     try {
+        // Parsed and decoded before the lock: the output's thread mixes on meanwhile, so a level's
+        // banks loading no longer leave the device without sound.
+        audio::SoundPlayer::PreparedBank prepared =
+            audio::SoundPlayer::prepare_bank(std::span(p, whole), replaced);
         std::vector<std::uint8_t> saved_file(p, p + whole);
-        const audio::BankHandle bank = player().load_bank(std::span(p, whole), replaced);
+        std::lock_guard lock(g_lock);
+        const audio::BankHandle bank = player().add_bank(std::move(prepared));
 
         // The player's bank and its kept file go together: one without the other is undone.
         try {
@@ -1525,13 +1557,40 @@ void openrac_sound_hold(int held) {
     g_sound_held = held != 0;
 }
 
+void openrac_sound_ticked(void) {
+    const std::int64_t now = now_ns();
+    const std::int64_t last = g_last_tick_ns.exchange(now, std::memory_order_relaxed);
+
+    // The first tick has no gap before it.
+    if (last == 0) {
+        return;
+    }
+
+    // Only the game's thread writes the average: a sixteenth of each new gap moves it.
+    const std::int64_t gap = std::min(now - last, kTickCapNs);
+    const std::int64_t average = g_tick_ns.load(std::memory_order_relaxed);
+
+    g_tick_ns.store(average + (gap - average) / 16, std::memory_order_relaxed);
+}
+
+int64_t openrac_sound_stall_ns(void) {
+    return std::max(kStallNs, 2 * g_tick_ns.load(std::memory_order_relaxed));
+}
+
+int64_t openrac_sound_take_held_ns(void) {
+    const std::uint64_t frames = g_held_frames.exchange(0, std::memory_order_relaxed);
+
+    return static_cast<int64_t>(frames * 1'000'000'000 / audio::kOutputRate);
+}
+
 void openrac_sound_render_float(float* interleaved, size_t frames) {
     std::lock_guard lock(g_lock);
     const std::span out(interleaved, frames * 2);
 
-    // While the port's menu holds the game, the device plays silence.
-    if (g_sound_held) {
+    // While the port's menu holds the game, or the game stalls, the device plays silence.
+    if (g_sound_held || game_stalled()) {
         std::fill(out.begin(), out.end(), 0.0f);
+        g_held_frames.fetch_add(frames, std::memory_order_relaxed);
         return;
     }
 

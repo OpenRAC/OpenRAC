@@ -29,6 +29,9 @@ void Settings::reset_enhanced() {
 
     enhanced_graphics = defaults.enhanced_graphics;
     enhanced_shadows = defaults.enhanced_shadows;
+    bounced_light = defaults.bounced_light;
+    reflection_probes = defaults.reflection_probes;
+    modern_water = defaults.modern_water;
     shadow_quality = defaults.shadow_quality;
     shadow_filter = defaults.shadow_filter;
     early_lighting_quality = defaults.early_lighting_quality;
@@ -68,8 +71,85 @@ namespace {
 struct PresetValues {
     // Each is the Settings member of its name or the one it stands for (render_scale,
     // temporal_quality, shadow_quality, shadow_filter, gtao_settings.quality, motion_blur,
-    // texture_filter, effects_detail).
+    // texture_filter, effects_detail, bounced_light, agx_preview, gtao, modern_water,
+    // reflection_probes).
     int render_scale;
+    renderer::TemporalQuality temporal;
+    renderer::ShadowQuality shadows;
+    renderer::ShadowFilter shadow_filter;
+    renderer::GtaoQuality occlusion;
+    bool motion_blur;
+    renderer::TextureFilter textures;
+    renderer::render_opt::EffectsDetail detail;
+    bool bounced_light;
+    bool colour_correction;
+    bool ambient_occlusion;
+    bool water;
+    bool reflections;
+};
+
+// Classic, Balanced and Cinematic, in EnhancedPreset's order; render scales in percent. Classic
+// draws every pixel with no upscaler and keeps the game's own light and colours, with sun shadows
+// and ambient occlusion drawn over the world: without the probes, the world needs no depth
+// prepass, and it needs no lighting bake.
+constexpr PresetValues kPresets[] = {
+    {100,
+     renderer::TemporalQuality::Off,
+     renderer::ShadowQuality::Medium,
+     renderer::ShadowFilter::Soft,
+     renderer::GtaoQuality::Low,
+     false,
+     renderer::TextureFilter::Normal,
+     renderer::render_opt::EffectsDetail::Low,
+     false,
+     false,
+     true,
+     false,
+     false},
+    {100,
+     renderer::TemporalQuality::Balanced,
+     renderer::ShadowQuality::Medium,
+     renderer::ShadowFilter::Soft,
+     renderer::GtaoQuality::Performance,
+     true,
+     renderer::TextureFilter::EdgeAware,
+     renderer::render_opt::EffectsDetail::Medium,
+     true,
+     true,
+     true,
+     true,
+     false},
+    {100,
+     renderer::TemporalQuality::Quality,
+     renderer::ShadowQuality::High,
+     renderer::ShadowFilter::Soft,
+     renderer::GtaoQuality::Performance,
+     true,
+     renderer::TextureFilter::EdgeAware,
+     renderer::render_opt::EffectsDetail::High,
+     true,
+     true,
+     true,
+     true,
+     true},
+};
+
+// Returns whether `settings` has the preset's options other than the render scale and detail.
+bool matches_preset_quality(const Settings& settings, const PresetValues& values) {
+    return settings.temporal_quality == values.temporal && settings.shadow_quality == values.shadows
+           && settings.shadow_filter == values.shadow_filter
+           && settings.gtao_settings.quality == values.occlusion
+           && settings.motion_blur == values.motion_blur
+           && settings.texture_filter == values.textures
+           && settings.bounced_light == values.bounced_light
+           && settings.agx_preview == values.colour_correction
+           && settings.gtao == values.ambient_occlusion && settings.modern_water == values.water
+           && settings.reflection_probes == values.reflections;
+}
+
+// The options of the presets a file from before effects_detail could hold (Low, Medium and High,
+// before Classic, Balanced and Cinematic), with the detail each stood for.
+struct OlderPreset {
     renderer::TemporalQuality temporal;
     renderer::ShadowQuality shadows;
     renderer::ShadowFilter shadow_filter;
@@ -79,26 +159,22 @@ struct PresetValues {
     renderer::render_opt::EffectsDetail detail;
 };
 
-// Low, Medium and High, in EnhancedPreset's order; render scales in percent.
-constexpr PresetValues kPresets[] = {
-    {75,
-     renderer::TemporalQuality::Performance,
+constexpr OlderPreset kOlderPresets[] = {
+    {renderer::TemporalQuality::Performance,
      renderer::ShadowQuality::Low,
      renderer::ShadowFilter::Fast,
      renderer::GtaoQuality::Low,
      false,
      renderer::TextureFilter::Normal,
      renderer::render_opt::EffectsDetail::Low},
-    {100,
-     renderer::TemporalQuality::Balanced,
+    {renderer::TemporalQuality::Balanced,
      renderer::ShadowQuality::Medium,
      renderer::ShadowFilter::Soft,
      renderer::GtaoQuality::Performance,
      true,
      renderer::TextureFilter::EdgeAware,
      renderer::render_opt::EffectsDetail::Medium},
-    {100,
-     renderer::TemporalQuality::Quality,
+    {renderer::TemporalQuality::Quality,
      renderer::ShadowQuality::High,
      renderer::ShadowFilter::Soft,
      renderer::GtaoQuality::Performance,
@@ -107,9 +183,8 @@ constexpr PresetValues kPresets[] = {
      renderer::render_opt::EffectsDetail::High},
 };
 
-// Returns whether `settings` has the preset's options other than the render scale and detail.
-// Older settings files used these options to identify a preset.
-bool matches_preset_quality(const Settings& settings, const PresetValues& values) {
+// Returns whether `settings` has the older preset's options.
+bool matches_older_preset(const Settings& settings, const OlderPreset& values) {
     return settings.temporal_quality == values.temporal && settings.shadow_quality == values.shadows
            && settings.shadow_filter == values.shadow_filter
            && settings.gtao_settings.quality == values.occlusion
@@ -134,6 +209,11 @@ void Settings::apply_enhanced_preset(EnhancedPreset preset) {
     motion_blur = values.motion_blur;
     texture_filter = values.textures;
     effects_detail = values.detail;
+    bounced_light = values.bounced_light;
+    agx_preview = values.colour_correction;
+    gtao = values.ambient_occlusion;
+    modern_water = values.water;
+    reflection_probes = values.reflections;
     early_lighting_quality = renderer::EarlyLightingQuality::Normal;
 }
 
@@ -615,6 +695,7 @@ struct FileKeys {
     bool has_menu_button = false;  // menu_button read: an older menu_bar_button does not count
     bool has_frame_rate = false;
     bool has_effects_detail = false;  // a file from before it follows the preset it matches
+    bool has_reflection_probes = false;  // a file from before it had them with bounced light
     // A file from before the strafe was a mod: its `strafe` or `lock_strafe` is left out, and said
     // once.
     bool old_strafe = false;
@@ -688,6 +769,13 @@ bool read_key(const std::string& key, const std::string& value, Settings& s, Fil
         known = parse(value, renderer::kShadowFilterKeys, s.shadow_filter);
     } else if (key == "enhanced_shadows") {
         known = parse_bool(value, s.enhanced_shadows);
+    } else if (key == "bounced_light") {
+        known = parse_bool(value, s.bounced_light);
+    } else if (key == "reflection_probes") {
+        known = parse_bool(value, s.reflection_probes);
+        seen.has_reflection_probes = true;
+    } else if (key == "modern_water") {
+        known = parse_bool(value, s.modern_water);
     } else if (key == "texture_pack") {
         known = parse_bool(value, s.texture_pack);
     } else if (key == "own_texture_pack") {
@@ -966,13 +1054,19 @@ void settle_older_file(Settings& s, const FileKeys& seen, const std::filesystem:
     // A file from before effects_detail takes the detail of the preset its other options match.
     if (!seen.has_effects_detail) {
         // The first matching preset wins.
-        for (const auto& preset : kPresets) {
+        for (const auto& preset : kOlderPresets) {
             // Only a full match of the preset's options says which preset the file meant.
-            if (matches_preset_quality(s, preset)) {
+            if (matches_older_preset(s, preset)) {
                 s.effects_detail = preset.detail;
                 break;
             }
         }
+    }
+
+    // A file from before reflection_probes keeps Cinematic as Cinematic; the rest draw without.
+    if (!seen.has_reflection_probes) {
+        s.reflection_probes = true;
+        s.reflection_probes = s.enhanced_preset() == EnhancedPreset::Cinematic;
     }
 
     // An older file waited for the display only at the display frame rate.
@@ -1173,6 +1267,9 @@ void write_picture_lighting(std::ostream& out, const Settings& s) {
         << "shadow_filter = " << renderer::kShadowFilterKeys[static_cast<int>(s.shadow_filter)]
         << "\n"
         << "enhanced_shadows = " << (s.enhanced_shadows ? 1 : 0) << "\n"
+        << "bounced_light = " << (s.bounced_light ? 1 : 0) << "\n"
+        << "reflection_probes = " << (s.reflection_probes ? 1 : 0) << "\n"
+        << "modern_water = " << (s.modern_water ? 1 : 0) << "\n"
         << "texture_pack = " << (s.texture_pack ? 1 : 0) << "\n"
         << "own_texture_pack = " << (s.own_texture_pack ? 1 : 0) << "\n"
         << "pcsx2_pack_background = " << (s.pcsx2_pack_background ? 1 : 0) << "\n"

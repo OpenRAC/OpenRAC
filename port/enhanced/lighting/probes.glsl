@@ -930,6 +930,29 @@ float probe_fallback_diffuse_shadow(float visibility) {
     return visibility;
 }
 
+// How much of the sun a full shadow hides from the game's own light; the rest stands for the
+// sky's light in the shade (assumed, tuned by eye on Novalis and Kerwan: more made the picture
+// a fifth darker than the game's).
+const float kOriginalSunShadowStrength = 0.55;
+// The least a full shadow darkens, where the game baked little sun into a colour (Novalis's grass
+// under the big trees): else the shadow there all but vanishes.
+const float kOriginalSunShadowFloor = 0.3;
+
+// Whether mesh.vert knew the part of the game's colour the sun gave.
+bool original_sun_share(vec3 share) {
+    return share.x >= 0.0;
+}
+
+// What a sun shadow of `visibility` keeps of a colour whose part `share` is sunlight: mostly that
+// part is taken (no less than the floor), so ambient and fill light stay as the game lit them.
+vec3 sun_shadow_keep(vec3 share, float visibility) {
+#ifdef OPENRAC_CLOUD_SHADOWS
+    visibility *= cloud_sun_attenuation;
+#endif
+    vec3 strength = max(share * kOriginalSunShadowStrength, vec3(kOriginalSunShadowFloor));
+    return vec3(1.0) - strength * (1.0 - visibility);
+}
+
 // Clouds attenuate the visible portion of the sun.
 vec3 probe_shadowed_directional(vec3 directional, vec3 cloud_loss, float visibility) {
     return (directional - cloud_loss) * visibility;

@@ -481,6 +481,10 @@ bool enhanced_graphics_available() {
     return g && g->render.enhanced_graphics_available();
 }
 
+bool bounced_light_available() {
+    return g && g->render.bounced_light_available();
+}
+
 namespace {
 
 // The time spent writing shots, until take_shot_time asks (both on the window's thread).

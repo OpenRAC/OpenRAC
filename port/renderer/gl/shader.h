@@ -11,9 +11,11 @@
 
 #include <cstdint>
 #include <initializer_list>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
 namespace openrac::renderer {
 
@@ -72,6 +74,11 @@ public:
     // Name lookups are cached because renderers ask for the same uniforms every frame.
     int uniform(const char* name) const;
 
+    // Returns the locations of `names`, in their order, as uniform() gives them. `names` must be a
+    // constant array at namespace scope: its address finds the locations again without any name
+    // lookup. The result stays valid until the program is built again, released or moved.
+    std::span<const int> uniforms(std::span<const char* const> names) const;
+
     // Stable logical program handle; feature variants can bind a different native executable.
     unsigned id() const { return m_program; }
 
@@ -89,6 +96,12 @@ private:
         int location = -1;  // Its location; -1 for an absent declaration.
     };
 
+    // The locations of one list of names given to uniforms().
+    struct LocationList {
+        const char* const* names;    // The list's address, which names it.
+        std::vector<int> locations;  // Its names' locations, in the list's order.
+    };
+
     // libc++ hashes a pointer's bytes with its general hash; the address itself is enough.
     struct AddressHash {
         // Returns the hash of `name`'s address, with its higher bits folded into the low ones.
@@ -101,6 +114,8 @@ private:
 
     // The locations uniform() has looked up, by the name's address.
     mutable std::unordered_map<const char*, Location, AddressHash> m_locations;
+    // The lists uniforms() has looked up; a program is asked for a few.
+    mutable std::vector<LocationList> m_lists;
 };
 
 }  // namespace openrac::renderer

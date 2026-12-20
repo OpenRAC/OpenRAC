@@ -113,7 +113,7 @@ void ProbeLighting::bind(
     glUniform1i(shader.uniform("probe_brick_debug"), m_brick_debug);
     glUniform1ui(shader.uniform("probe_bucket_reciprocal"), m_brick_hash_reciprocals[0]);
     glUniform1ui(shader.uniform("probe_slot_reciprocal"), m_brick_hash_reciprocals[1]);
-    m_environment.bind(shader, active(), camera);
+    m_environment.bind(shader, active() && reflections, camera);
     const int receiver = receiver_for_layer(layer, all_static_receivers);
 
     bind_controls(shader, layer, all_static_receivers);

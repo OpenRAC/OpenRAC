@@ -28,6 +28,7 @@
 #include "renderer/settings/render_opt.h"
 #include "renderer/vulkan/pipelines/clamped_shader_source.h"
 #include "renderer/vulkan/pipelines/draw_uniform_source.h"
+#include "renderer/vulkan/pipelines/material_shader_sources.h"
 #include "renderer/vulkan/pipelines/mode_shader_sources.h"
 #include "renderer/vulkan/pipelines/shader_compiler.h"
 #include "renderer/vulkan/pipelines/spirv_bindings.h"
@@ -128,7 +129,7 @@ void OPENRAC_GLAPI get_shader_info_log(GLuint name, GLsizei size, GLsizei* lengt
 
 // Releases the stage text after its owning program has linked.
 void OPENRAC_GLAPI delete_shader(GLuint name) {
-    g->shaders.objects.erase(name);
+    g->shaders.erase(name);
 }
 
 // Creates an owned program before attaching its stages.
@@ -456,6 +457,39 @@ bool make_program_layouts(Program& program) {
     return true;
 }
 
+// Lists the samplers a draw resolves: the ones with a binding, and the ones moved into the
+// material array (binding -2).
+void list_program_samplers(Program& program) {
+    const auto& uniforms = program.compiled.uniforms;
+
+    program.bound_samplers.clear();
+    program.material_samplers.clear();
+
+    // Each sampler goes to the list its binding puts it in.
+    for (std::size_t i = 0; i < uniforms.size(); ++i) {
+        const auto& u = uniforms[i];
+
+        // Samplers with no binding are not used by the shader.
+        if (!u.sampler) {
+            continue;
+        }
+
+        const auto index = static_cast<std::uint32_t>(i);
+
+        // A bound sampler, or one of the material array's.
+        if (u.binding >= 0) {
+            program.bound_samplers.push_back(index);
+        } else if (u.binding == shader_transforms::kMaterialSamplerBinding) {
+            const auto& names = shader_transforms::kMaterialSamplers;
+            const auto slot = std::ranges::find(names, u.name);
+
+            program.material_samplers.push_back(
+                {index, static_cast<std::uint32_t>(slot - names.begin())}
+            );
+        }
+    }
+}
+
 // Sets the program's GL uniforms to zero, as GL's start, and forgets its descriptor sets: a relink
 // keeps nothing, as GL's does.
 void reset_program_uniforms(Program& program) {
@@ -476,6 +510,7 @@ void reset_program_uniforms(Program& program) {
         0
     );
     program.units.assign(c.uniforms.size(), 0);
+    list_program_samplers(program);
     program.block_bindings.assign(c.blocks.size(), 0);
     program.uniforms_dirty = true;
     program.last_set = VK_NULL_HANDLE;
@@ -902,7 +937,7 @@ void OPENRAC_GLAPI delete_program(GLuint name) {
         release_program(it->second);
     }
 
-    g->programs.objects.erase(it);
+    g->programs.erase(name);
 
     // Deleting the bound program unbinds it.
     if (g->state.program == name) {

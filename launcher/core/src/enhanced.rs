@@ -293,6 +293,83 @@ pub fn set_enabled(data_home: &Path, game: &str, version: &str, on: bool) -> Res
     write_settings(&file, &with_value(&text, SWITCH, if on { "1" } else { "0" }))
 }
 
+/// The game's Enhanced presets (port/game/common/settings.cpp kPresets), as settings file lines.
+/// Classic keeps the game's own light and needs no lighting bake; Balanced and Cinematic light
+/// with the bake (bounced light).
+const PRESETS: [(&str, [(&str, &str); 15]); 3] = [
+    (
+        "classic",
+        [
+            ("render_scale", "100"),
+            ("temporal_quality", "off"),
+            ("enhanced_shadows", "1"),
+            ("shadow_quality", "medium"),
+            ("shadow_filter", "soft"),
+            ("gtao_quality", "low"),
+            ("motion_blur", "0"),
+            ("texture_filter", "normal"),
+            ("effects_detail", "low"),
+            ("bounced_light", "0"),
+            ("reflection_probes", "0"),
+            ("agx_preview", "0"),
+            ("gtao", "1"),
+            ("modern_water", "0"),
+            ("early_lighting_quality", "normal"),
+        ],
+    ),
+    (
+        "balanced",
+        [
+            ("render_scale", "100"),
+            ("temporal_quality", "balanced"),
+            ("enhanced_shadows", "1"),
+            ("shadow_quality", "medium"),
+            ("shadow_filter", "soft"),
+            ("gtao_quality", "performance"),
+            ("motion_blur", "1"),
+            ("texture_filter", "edge-aware"),
+            ("effects_detail", "medium"),
+            ("bounced_light", "1"),
+            ("reflection_probes", "0"),
+            ("agx_preview", "1"),
+            ("gtao", "1"),
+            ("modern_water", "1"),
+            ("early_lighting_quality", "normal"),
+        ],
+    ),
+    (
+        "cinematic",
+        [
+            ("render_scale", "100"),
+            ("temporal_quality", "quality"),
+            ("enhanced_shadows", "1"),
+            ("shadow_quality", "high"),
+            ("shadow_filter", "soft"),
+            ("gtao_quality", "performance"),
+            ("motion_blur", "1"),
+            ("texture_filter", "edge-aware"),
+            ("effects_detail", "high"),
+            ("bounced_light", "1"),
+            ("reflection_probes", "1"),
+            ("agx_preview", "1"),
+            ("gtao", "1"),
+            ("modern_water", "1"),
+            ("early_lighting_quality", "normal"),
+        ],
+    ),
+];
+
+/// Writes the Enhanced preset `name` (classic, balanced or cinematic) into the version's settings.
+pub fn apply_preset(data_home: &Path, game: &str, version: &str, name: &str) -> Result<(), String> {
+    let (_, lines) = PRESETS.iter().find(|(n, _)| *n == name).ok_or_else(|| format!("{name} is not a preset"))?;
+    let file = settings_file(data_home, game, version);
+    let mut text = std::fs::read_to_string(&file).unwrap_or_default();
+    for (key, value) in lines {
+        text = with_value(&text, key, value);
+    }
+    write_settings(&file, &text)
+}
+
 /// Sets one of the entry's settings, checked as the port would read it.
 pub fn set_setting(data_home: &Path, game: &str, version: &str, key: &str, value: &Value) -> Result<(), String> {
     let all = settings();
@@ -367,6 +444,26 @@ mod tests {
                 assert_ne!(read_value(&text, "shadow_quality"), Some("off".into()));
             }
         }
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn presets_write_the_games_values_and_keep_the_rest() {
+        let home = temp("presets");
+        let file = settings_file(&home, "rac1", "ntsc");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "msaa = 4\nbounced_light = 1\nshadow_quality = high\n").unwrap();
+        apply_preset(&home, "rac1", "ntsc", "classic").unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(read_value(&text, "msaa"), Some("4".into()));
+        assert_eq!(read_switch(&text, "bounced_light"), Some(false));
+        assert_eq!(read_value(&text, "shadow_quality"), Some("medium".into()));
+        assert_eq!(read_switch(&text, "gtao"), Some(true));
+        apply_preset(&home, "rac1", "ntsc", "balanced").unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(read_switch(&text, "bounced_light"), Some(true));
+        assert_eq!(read_value(&text, "temporal_quality"), Some("balanced".into()));
+        assert!(apply_preset(&home, "rac1", "ntsc", "low").is_err());
         let _ = std::fs::remove_dir_all(home);
     }
 

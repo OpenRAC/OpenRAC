@@ -367,7 +367,7 @@ void set_packets(SceneFrame& frame) {
     input.gtao = enhanced && graphics.gtao && has_camera && (scene.draws & 0x1Fu) != 0;
     input.frame = scene.frame;
     input.tick_rate = program::tick_rate();
-    input.enhanced_water = enhanced;
+    input.enhanced_water = enhanced && graphics.modern_water;
     input.lily_momentum = graphics.lily_momentum;
     input.water_hands = scene.water_hands;
     input.water_impulses = scene.water_impulses;

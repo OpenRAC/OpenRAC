@@ -575,9 +575,9 @@ bool draw_gpu_instances(renderer::GpuInstanceBatch batch, unsigned first, unsign
 }
 
 bool draw_gpu_instance_ranges(
-    renderer::GpuInstanceBatch batch, std::span<const renderer::GpuIndexRange> ranges
+    renderer::GpuInstanceBatch page, std::span<const renderer::GpuIndexRange> ranges
 ) {
-    return active() && gpu_submit_ranges(batch, ranges);
+    return active() && gpu_submit_ranges(page, ranges);
 }
 
 bool draw_indexed_indirect(unsigned arguments, unsigned index_count) {

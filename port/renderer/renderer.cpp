@@ -320,8 +320,9 @@ Renderer::FramePlan Renderer::plan_frame(const FrameInput& input) const {
     plan.early_lighting = std::any_of(m_renderers.begin(), m_renderers.end(), [&](const auto& r) {
         return r->enabled && r->needs_early_lighting(input);
     });
+    // AO drawn over the world (no renderer lights with it) reads the world's own depth after it.
     plan.prepass_needed = plan.early_lighting || input.after_world_depth
-                          || (plan.gtao && input.gtao_settings.strength > 0);
+                          || (plan.gtao && plan.scoped_ao && input.gtao_settings.strength > 0);
 
     static const bool& discard_prepass = stats::probe(
         "OPENRAC_DEPTH_REUSE_OFF",
@@ -524,16 +525,29 @@ void Renderer::batch_opaque_colour(FrameWalk& walk, std::size_t i) {
     }
 }
 
+void Renderer::draw_ao_over_world(FrameWalk& walk) {
+    auto target = walk.state.target;
+
+    // Without the prepass the depth is the target's own: AO reads a copy, never the attachment.
+    if (!walk.prepass_done) {
+        target.depth_texture = 0;
+    }
+
+    // The composite is one draw.
+    if (m_ambient_occlusion->render(walk.input, target, true, false)) {
+        walk.state.stats.draw_calls += 1;
+        walk.state.stats.triangles += 1;
+    }
+}
+
 void Renderer::apply_world_ao(FrameWalk& walk, std::size_t i) {
     const FramePlan& plan = walk.plan;
 
     // AO is drawn once, right after the last world pass.
     if (plan.ao_before != 0 && i == plan.ao_before) {
         // AO no renderer took into its own lighting is drawn here over the world.
-        if (!plan.scoped_ao && plan.gtao
-            && m_ambient_occlusion->render(walk.input, walk.state.target, true, false)) {
-            walk.state.stats.draw_calls += 1;
-            walk.state.stats.triangles += 1;
+        if (!plan.scoped_ao && plan.gtao) {
+            draw_ao_over_world(walk);
         }
 
         walk.ao_applied = true;
@@ -651,10 +665,8 @@ void Renderer::finish_frame(FrameWalk& walk) {
     }
 
     // AO the loop did not reach is drawn after the last pass.
-    if (!plan.scoped_ao && !walk.ao_applied && plan.ao_before != 0 && plan.gtao
-        && m_ambient_occlusion->render(walk.input, walk.state.target, true, false)) {
-        walk.state.stats.draw_calls += 1;
-        walk.state.stats.triangles += 1;
+    if (!plan.scoped_ao && !walk.ao_applied && plan.ao_before != 0 && plan.gtao) {
+        draw_ao_over_world(walk);
     }
 
     // Nothing reads the frame's depth and stencil after it (the next frame clears them): a tiled

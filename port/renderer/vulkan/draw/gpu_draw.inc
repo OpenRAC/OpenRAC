@@ -575,13 +575,15 @@ bool gpu_submit_ranges(
         return false;
     }
     auto& page = frame().gpu.pages[batch.page];
-    if (batch.group >= page.groups.size()
-        || std::any_of(ranges.begin(), ranges.end(), [](auto range) { return range.count == 0; })) {
+    if (std::any_of(ranges.begin(), ranges.end(), [&](auto range) {
+            return range.count == 0 || range.group >= page.groups.size();
+        })) {
         return false;
     }
     if (!g->features.multiDrawIndirect
         || ranges.size() > g->properties.limits.maxDrawIndirectCount) {
         for (const auto range : ranges) {
+            batch.group = range.group;
             if (!gpu_submit_draw(batch, range.first, range.count)) {
                 return false;
             }
@@ -593,10 +595,10 @@ bool gpu_submit_ranges(
     }
     const auto first = static_cast<unsigned>(page.commands.size());
     for (const auto range : ranges) {
-        page.commands.push_back({range.count, range.first, batch.group, 0});
+        page.commands.push_back({range.count, range.first, range.group, 0});
         stats::count(stats::Counter::DrawCalls);
         stats::count(
-            stats::Counter::Triangles, std::uint64_t(range.count / 3) * page.groups[batch.group][2]
+            stats::Counter::Triangles, std::uint64_t(range.count / 3) * page.groups[range.group][2]
         );
     }
     draw(

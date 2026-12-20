@@ -33,6 +33,7 @@
 #include "common/zip_writer.h"
 #include "debug/overlay.h"
 #include "enhanced/fsr3/fsr3.h"
+#include "game/common/frontend.h"
 #include "game/common/frontend/effects_dump.h"
 #include "openrac/game_host.h"
 #include "options_menu.h"
@@ -216,12 +217,12 @@ constexpr SweepStep kSweep[] = {
      [](settings::Settings& g) { g.effects_detail = renderer::render_opt::EffectsDetail::High; }},
     {"as set, effects detail low",
      [](settings::Settings& g) { g.effects_detail = renderer::render_opt::EffectsDetail::Low; }},
-    {"preset high",
-     [](settings::Settings& g) { g.apply_enhanced_preset(settings::EnhancedPreset::High); }},
-    {"preset medium",
-     [](settings::Settings& g) { g.apply_enhanced_preset(settings::EnhancedPreset::Medium); }},
-    {"preset low",
-     [](settings::Settings& g) { g.apply_enhanced_preset(settings::EnhancedPreset::Low); }},
+    {"preset cinematic",
+     [](settings::Settings& g) { g.apply_enhanced_preset(settings::EnhancedPreset::Cinematic); }},
+    {"preset balanced",
+     [](settings::Settings& g) { g.apply_enhanced_preset(settings::EnhancedPreset::Balanced); }},
+    {"preset classic",
+     [](settings::Settings& g) { g.apply_enhanced_preset(settings::EnhancedPreset::Classic); }},
     {"as set (again)", [](settings::Settings&) {}},
 };
 
@@ -750,7 +751,10 @@ void add_enhanced_line(perf_capture::Context& ctx) {
                 "rim {}",
                 graphics.enhanced_graphics ? "on" : "off",
                 graphics.enhanced_shadows ? ", modern shadows" : "",
-                graphics.enhanced_graphics ? ", probe lighting" : "",
+                graphics.enhanced_graphics && graphics.bounced_light
+                        && frontend::bounced_light_available()
+                    ? ", probe lighting"
+                    : "",
                 renderer::kTemporalKeys[static_cast<int>(graphics.temporal_quality)],
                 enhanced::Fsr3::active_upscaler(),
                 renderer::kShadowQualityKeys[static_cast<int>(graphics.shadow_quality)],

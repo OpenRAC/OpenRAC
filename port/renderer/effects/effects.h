@@ -244,8 +244,10 @@ private:
         unsigned frame_copy = 0;    // Background for the game's frame-copy strips and quads.
     };
 
-    // The texture unit of a pair run's second texture (tex_T2 in m_shader).
+    // The texture unit of a pair run's second texture (tex_T2 in the quads' shader).
     static constexpr unsigned kPairUnit = 2;
+    // The vertex input location of the pair byte (effect.vert's `pair`).
+    static constexpr unsigned kPairLocation = 4;
 
     // Finds runs of quads that take turns with two textures and differ in nothing else (a field of
     // sparks paging two images through one block): each run is then one draw, its second texture
@@ -273,6 +275,9 @@ private:
     struct DrawState;
     // The steps of one draw_prepared and what they share (effects_draw.cpp).
     struct DrawPass;
+
+    // True when the shader that draws the quads (begin_quads) reads the pair runs' second texture.
+    [[nodiscard]] bool quads_read_pairs() const;
 
     // Binds the second texture of `wanted`'s pair run (its `pair`, with its CLUT block) on
     // kPairUnit with its TEX1's filtering and CLAMP's wrapping.
@@ -314,6 +319,9 @@ private:
     // shader from a material's plain source, the alpha-tested quads' and the untextured quads'.
     bool build_effect_shader(const std::string& original_fragment, std::string& error);
     void build_quad_shader(const std::string& original_fragment, std::string& error);
+    // True when the material's quads need a program of their own: its plain quad source differs
+    // from its full one, or it has a vertex stage.
+    [[nodiscard]] bool quad_shader_needed() const;
     void build_tested_shader(const std::string& tested_fragment, std::string& error);
     void build_untextured_shader(std::string& error);
 
@@ -455,6 +463,7 @@ private:
     // The opaque part's depth-only shader (render_depth).
     Shader m_depth_shader;
     // The quads' shader from the material's plain quad source; 0 when the quads use m_shader.
+    // It reads the pair runs' second texture too.
     Shader m_quad_shader;
     // The quads drawn with the list's TEST (EffectQuad::registers) that test alpha: the quads'
     // shader with the alpha test kept (the others compile it out, EffectStaticControls).

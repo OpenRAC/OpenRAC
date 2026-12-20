@@ -102,7 +102,7 @@ bool material_program(Program& p, const std::string& vertex, const std::string& 
     for (auto u : original.uniforms) {
         // Preserve GL sampler locations while moving their bindings into the material array.
         if (u.sampler && material_sampler(u.name)) {
-            u.binding = -2;
+            u.binding = kMaterialSamplerBinding;
             compiled.uniforms.push_back(std::move(u));
             continue;
         }
@@ -124,6 +124,7 @@ void material_reset(Frame& f) {
     f.material_pages_used = 0;
     for (auto& page : f.material_pages) {
         page.draws = 0;
+        page.has_last = false;
         page.materials.clear();
         page.textures.clear();
     }
@@ -274,19 +275,14 @@ MaterialBinding material_binding(
     }
     // Declare the effective sampled images before publishing native descriptors.
     std::array<Sampled, kMaterialSamplers.size()> textures{};
-    for (std::size_t i = 0; i < p.compiled.uniforms.size(); ++i) {
-        const auto& u = p.compiled.uniforms[i];
-        if (!u.sampler || u.binding != -2) {
-            continue;
-        }
-        auto sample = sampled(p, i, false, reuse_sampled_images, profile);
+    for (const auto& material : p.material_samplers) {
+        auto sample = sampled(p, material.uniform, false, reuse_sampled_images, profile);
         if (sample.image == target.colour || sample.image == target.depth) {
             sample.image = g->dummy_image.get();
             sample.view = sample_view(*sample.image, 0, 0);
             sample.range = sampled_range(*sample.image, 0, 0);
         }
-        const auto slot = std::find(kMaterialSamplers.begin(), kMaterialSamplers.end(), u.name);
-        textures[static_cast<std::size_t>(slot - kMaterialSamplers.begin())] = sample;
+        textures[material.slot] = sample;
     }
     GraphImmediateWork::prepare_material_reads(textures);
     const auto record_start = profile ? Clock::now() : Clock::time_point{};
@@ -295,12 +291,41 @@ MaterialBinding material_binding(
     auto& page = material_page(textures, draws, fast_path);
     std::array<std::uint32_t, kMaterialWords> record;
     std::memcpy(record.data(), p.uniforms.data() + p.material_start, kMaterialBytes);
-    // Depth/shadow programs can omit emission and upscaled colour sampling.
+    std::array<std::array<std::uint64_t, 2>, kMaterialSamplers.size()> keys{};
+
+    // A role with no image keeps the zero key.
     for (std::size_t n = 0; n < textures.size(); ++n) {
-        record[kMaterialTextureWords[n]] =
-            textures[n].image ? material_texture(page, textures[n]) : 0;
+        if (textures[n].image) {
+            keys[n] = material_texture_key(textures[n]);
+        }
     }
-    const auto [index, added] = page.materials.intern(record);
+
+    // The same textures have the same slots in this page as in its last draw.
+    const bool same_textures = fast_path && page.has_last && keys == page.last_textures;
+
+    if (same_textures) {
+        for (const unsigned word : kMaterialTextureWords) {
+            record[word] = page.last_record[word];
+        }
+    }
+
+    unsigned index = page.last_index;
+    bool added = false;
+
+    // A draw with the last draw's whole record takes its index; any other is looked up.
+    if (!same_textures || record != page.last_record) {
+        // Depth/shadow programs can omit emission and upscaled colour sampling.
+        for (std::size_t n = 0; n < textures.size(); ++n) {
+            record[kMaterialTextureWords[n]] =
+                textures[n].image ? material_texture(page, textures[n]) : 0;
+        }
+
+        std::tie(index, added) = page.materials.intern(record);
+        page.last_textures = keys;
+        page.last_record = record;
+        page.last_index = index;
+        page.has_last = true;
+    }
 
     // A record new to the page is written into it.
     if (added) {

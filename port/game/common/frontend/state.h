@@ -458,8 +458,10 @@ struct SceneRenderState {
     // This tick's 2D is drawn over the last picture (TickPicture::Overdraw).
     bool overdraw = false;
 
-    // Returns whether enhanced graphics can draw: the GPU allows it and the level has probe data.
+    // Returns whether enhanced graphics can draw: the GPU allows it. Classic needs nothing more.
     [[nodiscard]] bool enhanced_graphics_available() const;
+    // Returns whether the level's probe lighting is ready too, for bounced light.
+    [[nodiscard]] bool bounced_light_available() const;
 };
 
 // Window, input and tick capture live on the producer thread.

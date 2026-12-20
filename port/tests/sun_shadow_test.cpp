@@ -1352,10 +1352,14 @@ void test_alpha_tested_depth(ShadowScene& s) {
     CHECK(test::shadow_probe_fixture(scene, error));
     CHECK(scene.enable_sun_shadow(true, error));
     renderer.render(input, rt);
+    // Full shadow takes 55% of the red sun's part of the white floor (probes.glsl
+    // sun_shadow_keep), not all the light: 0.67, linear 0.406.
     CHECK(
-        std::abs(linear(
-            target.read_rgba()[(static_cast<std::size_t>(kMiddle) * kSize + kSize * 106 / 128) * 4]
-        ))
+        std::abs(
+            linear(target.read_rgba()
+                       [(static_cast<std::size_t>(kMiddle) * kSize + kSize * 106 / 128) * 4])
+            - .406f
+        )
         < .01f
     );
 }
@@ -1502,7 +1506,8 @@ void check_alpha_mode(ShadowScene& s, unsigned mode) {
             maximum = std::max(maximum, static_cast<unsigned>(alpha_reference[i]));
         }
 
-        CHECK(minimum < 100 && maximum > 240);
+        // The shadow takes 55% of the red sun's part (0.6) of the floor: 0.67, 171 of 255.
+        CHECK(minimum < 180 && maximum > 240);
     }
 
     check_alpha_draws(s, mode);

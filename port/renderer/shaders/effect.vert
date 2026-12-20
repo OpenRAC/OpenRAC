@@ -9,7 +9,8 @@ layout(location = 0) in vec3 position;
 layout(location = 1) in vec2 st;
 layout(location = 2) in vec4 colour;  // normalised bytes
 #ifdef OPENRAC_EFFECT_PAIR
-layout(location = 3) in float pair;  // 1: the quad samples its batch's second texture (tex_T2)
+// Location 3 is left to a material's vertex stage (the water's).
+layout(location = 4) in float pair;  // 1: the quad samples its batch's second texture (tex_T2)
 flat out float v_pair;
 #endif
 

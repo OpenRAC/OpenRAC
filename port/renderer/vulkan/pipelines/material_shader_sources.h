@@ -19,6 +19,8 @@ namespace openrac::vkgl::shader_transforms {
 // Material samplers share one indexed texture array; slots match kMaterialTextureWords.
 inline constexpr std::array<std::string_view, 3> kMaterialSamplers =
     {"tex_T0", "emission_texture", "upscaled_texture_colours"};
+// The binding a material sampler's uniform carries: it reads the indexed array, not set 0.
+inline constexpr int kMaterialSamplerBinding = -2;
 // Texture indices occupy resources.xy and texture_indices.x in the GLSL material record.
 inline constexpr std::array<unsigned, 3> kMaterialTextureWords = {12, 13, 20};
 

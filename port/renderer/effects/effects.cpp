@@ -532,8 +532,10 @@ bool EffectRenderer::build_effect_shader(const std::string& original_fragment, s
         }
     }
 
-    // Without a material the quads are drawn by m_shader and may go in pair runs (pair_quads).
-    m_pair_shader = !m_material;
+    // The quads are drawn by m_shader, and may go in pair runs (pair_quads), without a material or
+    // when the material is only its plain quad source (no quad shader of its own).
+    m_pair_shader =
+        !m_material || (m_material->quad_fragment_source().has_value() && !quad_shader_needed());
 
     // The pair shader reads a second texture for quads in pair runs; both stages get the define.
     if (m_pair_shader) {
@@ -565,22 +567,41 @@ bool EffectRenderer::build_effect_shader(const std::string& original_fragment, s
     return true;
 }
 
+bool EffectRenderer::quad_shader_needed() const {
+    const auto plain = m_material ? m_material->quad_fragment_source() : std::nullopt;
+
+    // A plain source that differs from the full one, or a material vertex stage, needs its own
+    // program.
+    return plain
+           && (*plain != m_material->fragment_source() || !m_material->vertex_source().empty());
+}
+
+bool EffectRenderer::quads_read_pairs() const {
+    // The quads' own shader always reads pairs; else m_shader draws them.
+    if (m_quad_shader.id() && render_opt::enabled(render_opt::Opt::EffectQuadShader)) {
+        return true;
+    }
+
+    return m_pair_shader;
+}
+
 void EffectRenderer::build_quad_shader(const std::string& original_fragment, std::string& error) {
     // Only a material can have a plain quad source.
     if (!m_material) {
         return;
     }
 
-    const auto plain = m_material->quad_fragment_source();
-
-    // A plain source that differs from the full one, or a material vertex stage, needs its own
-    // program.
-    if (plain
-        && (*plain != m_material->fragment_source() || !m_material->vertex_source().empty())) {
-        const auto quad_fragment = effect_sources::fragment(original_fragment, *plain);
+    // The quads' own program reads the pair runs' second texture, as the plain effect shader does.
+    if (quad_shader_needed()) {
+        const auto quad_fragment = effect_sources::with_define(
+            effect_sources::fragment(original_fragment, *m_material->quad_fragment_source()),
+            "OPENRAC_EFFECT_PAIR"
+        );
+        const auto quad_vertex =
+            effect_sources::with_define(std::string(shaders::effect_vert), "OPENRAC_EFFECT_PAIR");
 
         // Without the quad shader the quads keep the material's full shader.
-        if (!m_quad_shader.build("effect quads", shaders::effect_vert, quad_fragment, error)) {
+        if (!m_quad_shader.build("effect quads", quad_vertex, quad_fragment, error)) {
             log::warn("Original effect quad shader retained: {}", error);
             error.clear();
         }
@@ -669,19 +690,18 @@ void EffectRenderer::bind_vertex_stream(unsigned vao, std::size_t first) {
         reinterpret_cast<const void*>(offset + offsetof(Vertex, r))
     );
 
-    // Only m_shader reads the pair byte; a material's shaders may have their own location 3.
-    if (m_pair_shader) {
-        glEnableVertexAttribArray(3);
-        glVertexAttribPointer(
-            3,
-            1,
-            GL_UNSIGNED_BYTE,
-            GL_TRUE,
-            kStride,
-            // NOLINTNEXTLINE(performance-no-int-to-ptr): GL takes the buffer offset as a pointer
-            reinterpret_cast<const void*>(offset + offsetof(Vertex, pair))
-        );
-    }
+    // The pair byte, for the shaders that read it. A material's vertex stage may take location 3
+    // (the water's), so the byte has the next one.
+    glEnableVertexAttribArray(kPairLocation);
+    glVertexAttribPointer(
+        kPairLocation,
+        1,
+        GL_UNSIGNED_BYTE,
+        GL_TRUE,
+        kStride,
+        // NOLINTNEXTLINE(performance-no-int-to-ptr): GL takes the buffer offset as a pointer
+        reinterpret_cast<const void*>(offset + offsetof(Vertex, pair))
+    );
 }
 
 void EffectRenderer::reserve_quad_indices(std::size_t quads) {
@@ -1495,11 +1515,10 @@ bool EffectRenderer::pairs_allowed(const FrameInput& input, RenderState& state) 
         "OPENRAC_EFFECT_PAIRS_OFF", "Reference: effect quads of two textures in turn, a draw each"
     );
 
-    // Only where the quads are drawn by m_shader in the declared quad pass (draw_prepared), and
+    // Only where the quads' shader reads pairs in the declared quad pass (draw_prepared), and
     // tex_T0 is sampled as it lies (no upscaled colours, which only the first texture has).
     return !(
-        pairs_off || !m_pair_shader || m_part == EffectPart::Opaque
-        || enhanced_rendering_available() || texture_pack::dumping()
+        pairs_off || !quads_read_pairs() || m_part == EffectPart::Opaque || texture_pack::dumping()
         || (input.texture_filter != TextureFilter::Normal
             && state.textures.has_upscaled_texture_colours())
     );

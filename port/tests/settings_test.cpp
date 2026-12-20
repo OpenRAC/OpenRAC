@@ -221,35 +221,40 @@ void test_enhanced_presets() {
     s.gtao_settings.half_resolution = false;
     s.volumetric_quality = renderer::VolumetricQuality::High;
 
-    // A new file starts at a preset: Medium where the GPU is a low-power one, High elsewhere.
+    // A new file starts at a preset: Balanced on a low-power GPU, Cinematic elsewhere.
     CHECK(
         settings::Settings{}.enhanced_preset()
-        == (settings::kHandheldDefaults ? settings::EnhancedPreset::Medium
-                                        : settings::EnhancedPreset::High)
+        == (settings::kHandheldDefaults ? settings::EnhancedPreset::Balanced
+                                        : settings::EnhancedPreset::Cinematic)
     );
 
     // Each preset sets its options and is then the one the settings match.
     for (const auto preset :
-         {settings::EnhancedPreset::Low,
-          settings::EnhancedPreset::Medium,
-          settings::EnhancedPreset::High}) {
+         {settings::EnhancedPreset::Classic,
+          settings::EnhancedPreset::Balanced,
+          settings::EnhancedPreset::Cinematic}) {
         s.early_lighting_quality = renderer::EarlyLightingQuality::High;
         s.apply_enhanced_preset(preset);
         CHECK(s.enhanced_preset() == preset);
-        CHECK(s.render_scale == (preset == settings::EnhancedPreset::Low ? 75 : 100));
+        CHECK(s.render_scale == 100);
+        CHECK(s.bounced_light == (preset != settings::EnhancedPreset::Classic));
+        CHECK(s.gtao);
+        CHECK(s.modern_water == (preset != settings::EnhancedPreset::Classic));
+        CHECK(s.reflection_probes == (preset == settings::EnhancedPreset::Cinematic));
         CHECK(s.early_lighting_quality == renderer::EarlyLightingQuality::Normal);
     }
 
-    s.apply_enhanced_preset(settings::EnhancedPreset::Low);
-    CHECK(s.temporal_quality == renderer::TemporalQuality::Performance);
-    CHECK(s.shadow_quality == renderer::ShadowQuality::Low);
-    CHECK(s.shadow_filter == renderer::ShadowFilter::Fast);
+    s.apply_enhanced_preset(settings::EnhancedPreset::Classic);
+    CHECK(s.temporal_quality == renderer::TemporalQuality::Off);
+    CHECK(s.shadow_quality == renderer::ShadowQuality::Medium);
+    CHECK(s.shadow_filter == renderer::ShadowFilter::Soft);
     CHECK(s.gtao_settings.quality == renderer::GtaoQuality::Low);
     CHECK(!s.motion_blur);
     CHECK(s.effects_detail == renderer::render_opt::EffectsDetail::Low);
+    CHECK(!s.agx_preview);
 
     // What a preset does not cover stays as the player set it.
-    CHECK(s.gtao && s.enhanced_shadows && s.agx_preview);
+    CHECK(s.enhanced_shadows);
     CHECK(!s.gtao_settings.half_resolution);
     CHECK(s.volumetric_quality == renderer::VolumetricQuality::High);
 
@@ -258,7 +263,7 @@ void test_enhanced_presets() {
     CHECK(s.enhanced_preset() == settings::EnhancedPreset::Custom);
     s.apply_enhanced_preset(settings::EnhancedPreset::Custom);
     CHECK(s.render_scale == 50);
-    CHECK(s.shadow_quality == renderer::ShadowQuality::Low);
+    CHECK(s.shadow_quality == renderer::ShadowQuality::Medium);
 }
 
 // A file from before effects detail takes the detail of the preset its other values match.
@@ -273,17 +278,38 @@ void test_effects_detail_default(const std::filesystem::path& file) {
     CHECK(settings::get().effects_detail == renderer::render_opt::EffectsDetail::Low);
     CHECK(settings::get().render_scale == 50);
     CHECK(settings::get().enhanced_preset() == settings::EnhancedPreset::Custom);
-    settings::get().apply_enhanced_preset(settings::EnhancedPreset::Low);
+    settings::get().apply_enhanced_preset(settings::EnhancedPreset::Classic);
     settings::save();
     settings::load(file);
-    CHECK(settings::get().render_scale == 75);
-    CHECK(settings::get().enhanced_preset() == settings::EnhancedPreset::Low);
+    CHECK(settings::get().render_scale == 100);
+    CHECK(!settings::get().bounced_light);
+    CHECK(settings::get().enhanced_preset() == settings::EnhancedPreset::Classic);
     CHECK(settings::get().early_lighting_quality == renderer::EarlyLightingQuality::Normal);
     settings::get().early_lighting_quality = renderer::EarlyLightingQuality::High;
     CHECK(settings::get().enhanced_preset() == settings::EnhancedPreset::Custom);
     settings::save();
     settings::load(file);
     CHECK(settings::get().early_lighting_quality == renderer::EarlyLightingQuality::High);
+}
+
+// A file from before reflection_probes keeps them only when its other values are Cinematic's.
+void test_reflection_probes_default(const std::filesystem::path& file) {
+    using namespace openrac;
+    std::ofstream(
+        file
+    ) << "temporal_quality = quality\nshadow_quality = high\neffects_detail = high\n";
+    settings::load(file);
+    CHECK(settings::get().enhanced_preset() == settings::EnhancedPreset::Cinematic);
+    CHECK(settings::get().reflection_probes);
+    std::ofstream(
+        file
+    ) << "temporal_quality = balanced\nshadow_quality = medium\neffects_detail = medium\n";
+    settings::load(file);
+    CHECK(settings::get().enhanced_preset() == settings::EnhancedPreset::Balanced);
+    CHECK(!settings::get().reflection_probes);
+    std::ofstream(file) << "reflection_probes = 1\nshadow_quality = medium\n";
+    settings::load(file);
+    CHECK(settings::get().reflection_probes);
 }
 
 // Checks that the loaded AgX exposure of 1.5 and `brightness` survive two saves and loads of
@@ -930,6 +956,9 @@ std::vector<std::string> picture_keys() {
         "shadow_quality",
         "shadow_filter",
         "enhanced_shadows",
+        "bounced_light",
+        "reflection_probes",
+        "modern_water",
         "texture_pack",
         "own_texture_pack",
         "pcsx2_pack_background",
@@ -1814,6 +1843,7 @@ void test_each_setting(const std::filesystem::path& file) {
     test_reset_enhanced();
     test_enhanced_presets();
     test_effects_detail_default(file);
+    test_reflection_probes_default(file);
     test_agx_preview(file);
     test_motion_blur_tuning(file);
     test_shadow_quality(file);

@@ -111,14 +111,10 @@ Result<void> GraphExecution::capture_sampled_reads(
 ) {
     using namespace detail;
 
-    // Reflected samplers include only bindings used by the linked shader.
-    for (std::size_t index = 0; index < program.compiled.uniforms.size(); ++index) {
+    // Reflected samplers include only bindings used by the linked shader. Bindless selections
+    // declare their reads when the material is resolved.
+    for (const auto index : program.bound_samplers) {
         const auto& uniform = program.compiled.uniforms[index];
-
-        // Bindless selections declare their reads when the material is resolved.
-        if (!uniform.sampler || uniform.binding < 0) {
-            continue;
-        }
 
         const auto* texture = sampled_texture(program, index);
 

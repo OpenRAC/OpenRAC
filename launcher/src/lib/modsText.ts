@@ -280,14 +280,19 @@ export const ENHANCED = {
   id: "enhanced-graphics",
   vulkan: "Plays with the Vulkan renderer while on.",
   about:
-    "Light that bounces off the world, sharp sun shadows and Ratchet's own, and soft shade in corners, drawn by the game's Vulkan renderer. The bounced light is baked on this computer from your own levels: once, and again after they are read from your disc again.",
+    "Sharp sun shadows and Ratchet's own, soft shade in corners and, with the lighting prepared, light that bounces off the world, drawn by the game's Vulkan renderer. Classic keeps the game's own light and is ready at once. Balanced and Cinematic add the bounced light, prepared on this computer from your own levels: once, and again after they are read from your disc again.",
+  chooseAsk:
+    "Classic: the game's own light with modern shadows. Ready now, and the fastest.\n\nBetter lighting: light that bounces off the world. First the lighting is prepared from your levels, which takes a while; until then, and if it fails, the game plays in Classic.",
+  chooseBetter: "Better lighting",
+  chooseClassic: "Classic now",
   lightingTitle: "Lighting",
   baking: "Preparing the lighting",
   ready: (n: number) => `Ready for all ${n} levels.`,
   some: (ready: number, n: number) => `Ready for ${ready} of ${n} levels.`,
   failed: (n: number) =>
     n === 1 ? "1 level could not be prepared." : `${n} levels could not be prepared.`,
-  fallback: "A level without it keeps its original lighting.",
+  fallback:
+    "A level without it keeps the game's own light: Balanced, Cinematic and bounced light wait for it.",
   noLevels: "Get the levels ready on the game's page first.",
   noBaker: "This copy of the game has no lighting baker.",
   noBakerHere:

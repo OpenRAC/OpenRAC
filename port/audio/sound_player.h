@@ -92,7 +92,25 @@ std::int16_t group_volume(std::int16_t volume, std::int32_t master);
 // The player: owns the loaded banks, the playing sounds and the mixer their tones go to. It is not
 // thread-safe: the caller serialises the calls and render().
 class SoundPlayer {
+    // A loaded bank, with its samples decoded and envelopes read.
+    struct Bank;
+
 public:
+    // A bank file parsed, the sounds packs replace swapped in and its samples decoded: the slow
+    // part of a load, made with no player, so it can run while another thread plays (add_bank).
+    class PreparedBank {
+    public:
+        PreparedBank(PreparedBank&&) noexcept;
+        PreparedBank& operator=(PreparedBank&&) noexcept;
+        ~PreparedBank();
+
+    private:
+        friend class SoundPlayer;
+        explicit PreparedBank(std::unique_ptr<Bank> bank);
+
+        std::unique_ptr<Bank> m_bank;  // never null until moved from
+    };
+
     // Makes the library's 48 voices, every group at full volume.
     SoundPlayer();
     ~SoundPlayer();
@@ -107,6 +125,14 @@ public:
     BankHandle load_bank_at(
         BankHandle handle, std::span<const std::uint8_t> file, const BankReplacements& replaced = {}
     );
+    // Prepares a bank file for add_bank(), as load_bank() reads it; throws assets::AssetError.
+    static PreparedBank prepare_bank(
+        std::span<const std::uint8_t> file, const BankReplacements& replaced = {}
+    );
+    // Adds a prepared bank under the next handle and returns it. Cheap: nothing is decoded here.
+    BankHandle add_bank(PreparedBank bank);
+    // Adds a prepared bank under `handle`; throws as load_bank_at() does for the handle.
+    BankHandle add_bank_at(BankHandle handle, PreparedBank bank);
     // Sets the next bank and sound handles to give out; 0 counts as 1.
     void set_next_handles(BankHandle bank, SoundHandle sound);
     // Swaps the banks, sounds, voices, volumes, registers, handles and ticks with `other`. The
@@ -174,8 +200,6 @@ public:
     const std::map<std::string, std::uint32_t>& unsupported() const { return m_unsupported; }
 
 private:
-    // A loaded bank, with its samples decoded and envelopes read.
-    struct Bank;
     // A playing sound: its grain script, its settings and its LFOs.
     struct Script;
     // One LFO of a sound: its settings and where it is in its cycle.

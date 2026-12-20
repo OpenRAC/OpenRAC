@@ -55,6 +55,9 @@ public:
 
     std::string mesh_fragment(std::string source) const override;
     std::string mesh_vertex(std::string source) const override;
+    std::string game_light_vertex(std::string source) const override;
+    std::string game_light_fragment(std::string source) const override;
+    bool game_light_only() const override;
 
     std::optional<std::string> rigid_depth_vertex(std::string source) const override {
         return source;
@@ -145,6 +148,7 @@ public:
     void set_coverage_view(std::optional<bool> shown) override;
     void set_lighting(bool enabled, float multiplier) override;
     void set_material_overrides(bool enabled) override;
+    void set_reflection_probes(bool enabled) override;
     void set_bias(float normal, float view) override;
     void set_sunlight_direction(std::optional<renderer::Vec3> direction) override;
     void set_sunlight_colour(std::optional<renderer::Vec3> colour) override;
@@ -209,11 +213,10 @@ private:
     void bind_dielectric(
         const renderer::Shader& shader, int dielectric, const enhanced::MaterialResponse* response
     ) const;
-    // Binds the wetness and fur of `response` for slot `slot` of `model`.
+    // Binds the wetness and fur of `response`, a slot's of `model`.
     void bind_response_wetness(
         const renderer::Shader& shader,
         std::uint32_t model,
-        int slot,
         const enhanced::MaterialResponse& response
     ) const;
     // Sets the reflection, and the glass of a glass surface, of `source` on `model`.

@@ -124,9 +124,10 @@ struct GpuInstanceBatch {
     explicit operator bool() const { return recording != 0; }
 };
 
-// A run of indices to draw: the first index and how many.
+// A run of indices to draw for one instance group of a GPU-driven page.
 struct GpuIndexRange {
     unsigned first, count;  // The first index and the index count.
+    std::uint32_t group;    // The instance group in the page.
 };
 
 }  // namespace openrac::renderer

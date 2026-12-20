@@ -99,15 +99,24 @@ void probe_recipes(ShaderRecipes& recipes) {
     );
 }
 
-// Adds tested, fixed and untextured forms of one assembled effect material.
-void emit_effect(ShaderRecipes& recipes, const std::string& vertex, const std::string& material) {
+// Adds tested, fixed and untextured forms of one assembled effect material. `pairs`: the fixed
+// and animated forms draw the quads, so they read the pair runs' second texture.
+void emit_effect(
+    ShaderRecipes& recipes, const std::string& vertex, const std::string& material, bool pairs
+) {
     // Fixed and animated effect vertices.
     for (const bool fixed : {false, true}) {
-        recipes.graphics(
-            "effect material",
-            effect_sources::vertex(vertex),
-            effect_sources::fragment(effect_sources::base_fragment(fixed), material)
-        );
+        auto vertex_source = effect_sources::vertex(vertex);
+        auto fragment = effect_sources::fragment(effect_sources::base_fragment(fixed), material);
+
+        // The quads' shader takes the define in both stages (EffectRenderer::build_quad_shader).
+        if (pairs) {
+            vertex_source =
+                effect_sources::with_define(std::move(vertex_source), "OPENRAC_EFFECT_PAIR");
+            fragment = effect_sources::with_define(std::move(fragment), "OPENRAC_EFFECT_PAIR");
+        }
+
+        recipes.graphics("effect material", vertex_source, fragment);
     }
 
     recipes.graphics(
@@ -138,7 +147,8 @@ void water_effect_recipes(ShaderRecipes& recipes, const std::string& medium) {
                 emit_effect(
                     recipes,
                     sources::water_vertex_source(ocean, spectrum, local),
-                    sources::water_fragment_source(ocean, spectrum, local) + medium
+                    sources::water_fragment_source(ocean, spectrum, local) + medium,
+                    false
                 );
             }
         }
@@ -154,7 +164,7 @@ void effect_recipes(ShaderRecipes& recipes) {
         const auto medium = atmosphere ? "#define OPENRAC_EFFECT_ATMOSPHERE 1\n"
                                              + lighting::shader_sources::sampling_source()
                                        : std::string{};
-        emit_effect(recipes, {}, plain + medium);
+        emit_effect(recipes, {}, plain + medium, true);
 
         water_effect_recipes(recipes, medium);
     }

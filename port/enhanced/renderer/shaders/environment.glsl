@@ -104,6 +104,10 @@ vec3 environment_project(int probe,vec3 p,vec3 direction) {
 vec3 environment_specular_surface_frame(vec3 p,vec3 receiver,vec3 geometric_normal,vec3 n,vec3 view,float nv,float roughness,vec3 f0,vec3 fallback) {
     vec3 offset=receiver-p;
     receiver=p+offset*min(1.,.5/max(length(offset),1e-6));
+#ifdef OPENRAC_GAME_LIGHT
+    // The game's own light has no reflection captures.
+    return fallback;
+#else
     if(environment_count==0) return fallback;
     vec3 facing_normal=geometric_normal*inversesqrt(max(dot(geometric_normal,geometric_normal),1e-12));
     ivec2 best=ivec2(-1);vec2 weights=vec2(0);float coverage=0.;
@@ -163,6 +167,7 @@ vec3 environment_specular_surface_frame(vec3 p,vec3 receiver,vec3 geometric_norm
     vec2 coordinate=(vec2(clamp(nv,0.,1.),roughness)*63.+.5);
     vec2 brdf=textureLod(environment_brdf,coordinate/64.,0.).rg;
     return mix(fallback,radiance*(f0*brdf.x+brdf.y),coverage);
+#endif
 }
 
 // Callers without a separate geometric normal use their surface normal.

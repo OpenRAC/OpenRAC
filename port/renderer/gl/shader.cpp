@@ -8,6 +8,7 @@
 #include "renderer/gl/shader.h"
 
 #include <algorithm>
+#include <cstring>
 #include <format>
 #include <span>
 #include <utility>
@@ -437,14 +438,19 @@ Shader::~Shader() = default;
 
 Shader::Shader(Shader&& other) noexcept
     : m_program(std::exchange(other.m_program, 0)),
-      m_locations(std::move(other.m_locations)) {}
+      m_locations(std::move(other.m_locations)),
+      m_lists(std::move(other.m_lists)) {
+    other.m_lists.clear();
+}
 
 Shader& Shader::operator=(Shader&& other) noexcept {
     // Moving into itself leaves the shader as it is.
     if (this != &other) {
         m_program = std::exchange(other.m_program, 0);
         m_locations = std::move(other.m_locations);
+        m_lists = std::move(other.m_lists);
         other.m_locations.clear();
+        other.m_lists.clear();
     }
 
     return *this;
@@ -473,6 +479,7 @@ bool Shader::build(
     release();
     m_program = program;
     m_locations.clear();
+    m_lists.clear();
 
     // Only programs with feature modes need logical uniform locations and selection hooks.
     if (!modes.empty()) {
@@ -515,8 +522,9 @@ void Shader::use() const {
 int Shader::uniform(const char* name) const {
     const auto found = m_locations.find(name);
 
-    // A cached location counts only if the name at that address is still the same.
-    if (found != m_locations.end() && found->second.name == name) {
+    // A cached location counts only if the name at that address is still the same. One pass over
+    // the two texts: the name's length is not counted first.
+    if (found != m_locations.end() && std::strcmp(found->second.name.c_str(), name) == 0) {
         return found->second.location;
     }
 
@@ -527,6 +535,26 @@ int Shader::uniform(const char* name) const {
     return location;
 }
 
+std::span<const int> Shader::uniforms(std::span<const char* const> names) const {
+    // A list asked for before has its locations.
+    for (const LocationList& list : m_lists) {
+        if (list.names == names.data()) {
+            return list.locations;
+        }
+    }
+
+    LocationList& list = m_lists.emplace_back(names.data());
+
+    list.locations.reserve(names.size());
+
+    // Each name is looked up as uniform() does.
+    for (const char* name : names) {
+        list.locations.push_back(uniform(name));
+    }
+
+    return list.locations;
+}
+
 void Shader::release() {
     // Only a built program has anything to delete.
     if (m_program != 0) {
@@ -535,6 +563,7 @@ void Shader::release() {
     }
 
     m_locations.clear();
+    m_lists.clear();
 }
 
 }  // namespace openrac::renderer

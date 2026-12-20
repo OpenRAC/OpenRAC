@@ -205,7 +205,7 @@ struct EffectRenderer::DrawPass {
         reuse_uploads = gl::is_vulkan() && !upload_reference;
         // The pair unit holds nothing outside a pair run's draws: a draw declares only its own
         // textures.
-        pair_bound = r.m_pair_shader;
+        pair_bound = r.m_pair_shader || r.m_quad_shader.id() != 0;
 
         // A pair texture left bound by the last pass is cleared before the first draw.
         if (pair_bound) {

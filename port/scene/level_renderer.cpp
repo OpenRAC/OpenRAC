@@ -851,6 +851,12 @@ bool LevelScene::build_scene_shaders(std::string& error) {
     recipe_input.enhanced = gl::enhanced_rendering_available();
     recipe_input.bake_probe_modes =
         gl::is_vulkan() && recipe_input.enhanced && recipe_input.lighting;
+
+    // The forms for the game's own light alone go with the baked probe modes.
+    if (recipe_input.bake_probe_modes) {
+        recipe_input.game_vertex = m_lighting->game_light_vertex(shaders::mesh_vert);
+        recipe_input.game_fragment = m_lighting->game_light_fragment(shaders::mesh_frag);
+    }
     m_early_capable = recipe_input.early = m_lighting && m_lighting->early_supported();
 
     // The early fragment shader is built only when the lighting supports the early pass.
@@ -892,7 +898,7 @@ bool LevelScene::build_scene_shaders(std::string& error) {
 }
 
 // The scene shaders, in the order of their recipes' slots (scene_shader_recipes).
-std::array<renderer::Shader*, 25> LevelScene::shader_destinations() {
+std::array<renderer::Shader*, kSceneShaderSlots> LevelScene::shader_destinations() {
     return {
         &m_mesh,
         &m_solid,
@@ -919,7 +925,40 @@ std::array<renderer::Shader*, 25> LevelScene::shader_destinations() {
         &m_surface_depth_solid,
         &m_probe_fallback,
         &m_probe_fallback_solid,
+        &m_game_light[0],
+        &m_game_light[1],
+        &m_game_light[2],
+        &m_game_light[3],
+        &m_game_light[4],
+        &m_game_light[5],
+        &m_game_light[6],
+        &m_game_light[7],
     };
+}
+
+// The form of `full` for the game's own light alone, or `full` when it has none.
+const renderer::Shader* LevelScene::game_light_shader(const renderer::Shader* full) const {
+    // The shaders of kGameLightSlots' source slots, in its order.
+    const std::array<const renderer::Shader*, kGameLightSlots.size()> sources = {
+        &m_mesh_fast,
+        &m_colour_opaque,
+        &m_colour_specialised[0],
+        &m_colour_specialised[1],
+        &m_colour_specialised[2],
+        &m_static_translucent,
+        &m_probe_fallback,
+        &m_probe_fallback_solid,
+    };
+
+    // The form of the source that matches, once it is built.
+    for (std::size_t i = 0; i < sources.size(); ++i) {
+        // A match with a built form.
+        if (sources[i] == full && m_game_light[i].id()) {
+            return &m_game_light[i];
+        }
+    }
+
+    return full;
 }
 
 // Keeps the level's models, animated scenery and spins, and the scenery layers' instances.
@@ -1823,6 +1862,12 @@ void LevelScene::release_colour_shaders() {
     m_mesh.release();
     m_probe_fallback.release();
     m_probe_fallback_solid.release();
+
+    // Free the forms for the game's own light.
+    for (auto& shader : m_game_light) {
+        shader.release();
+    }
+
     m_static_translucent.release();
     m_static_translucent_full.release();
     m_static_translucent_early.release();
@@ -3853,6 +3898,17 @@ const renderer::Shader* LevelScene::choose_colour_shader(
         }
     }
 
+    static const bool& game_light_off = stats::probe(
+        "OPENRAC_GAME_LIGHT_SHADERS_OFF",
+        "Reference: the full mesh shaders where only the game's own light is drawn"
+    );
+
+    // Only the game's own light in this frame: the forms without the code it never runs.
+    if (flags.baked_probe_fallback && !step.force_probe_fallback && !game_light_off
+        && m_lighting->game_light_only()) {
+        selected = game_light_shader(selected);
+    }
+
     return selected;
 }
 
@@ -4689,6 +4745,19 @@ void LevelScene::bind_run_material(
     drawn.set_variant = run.variant;
 }
 
+namespace {
+
+// The uniforms bind_run_emission sets for each run, in the order it reads their locations.
+constexpr std::array<const char*, 5> kRunEmissionUniforms = {
+    "material_emission",
+    "emission_vertex_colour",
+    "material_diffuse_scale",
+    "material_emission_contrast",
+    "emission_texture",
+};
+
+}  // namespace
+
 // The run material's authored properties and emission uniforms, and its emission image on unit 12
 // when it changes.
 void LevelScene::bind_run_emission(
@@ -4705,11 +4774,13 @@ void LevelScene::bind_run_emission(
         m_lighting->bind_material(program, group.g.model, group.run_material, m);
     }
 
-    glUniform3f(program.uniform("material_emission"), m.emission[0], m.emission[1], m.emission[2]);
-    glUniform1i(program.uniform("emission_vertex_colour"), m.emission_vertex_colour ? 1 : 0);
-    glUniform1f(program.uniform("material_diffuse_scale"), m.diffuse_scale);
-    glUniform1f(program.uniform("material_emission_contrast"), m.emission_contrast);
-    glUniform1i(program.uniform("emission_texture"), 12);
+    const auto at = program.uniforms(kRunEmissionUniforms);
+
+    glUniform3f(at[0], m.emission[0], m.emission[1], m.emission[2]);
+    glUniform1i(at[1], m.emission_vertex_colour ? 1 : 0);
+    glUniform1f(at[2], m.diffuse_scale);
+    glUniform1f(at[3], m.emission_contrast);
+    glUniform1i(at[4], 12);
     unsigned gl_emission = 0;
 
     // A prepared material holds its emission texture; else it is looked up now.

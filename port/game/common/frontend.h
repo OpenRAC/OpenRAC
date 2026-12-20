@@ -476,8 +476,11 @@ void stop_step_glide();
 // and the window's events read. False once the window was closed.
 bool keep_picture();
 
-// Current level has validated, uploaded probes and a supported renderer.
+// The renderer can draw Enhanced graphics (Vulkan, an enhanced build). Classic needs nothing more.
 bool enhanced_graphics_available();
+// The current level's lighting is prepared (validated, uploaded probes): bounced light and the
+// presets and options that need it can be used.
+bool bounced_light_available();
 // Returns why the level's enhanced lighting did not load; empty when there is no error.
 std::string enhanced_graphics_error();
 

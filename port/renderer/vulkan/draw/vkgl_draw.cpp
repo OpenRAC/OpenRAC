@@ -612,12 +612,9 @@ void gather_samplers(const DrawContext& c, std::vector<Sampled>& samplers) {
 
     samplers.clear();
 
-    // Each sampler uniform the compiler gave a binding.
-    for (std::size_t i = 0; i < p.compiled.uniforms.size(); ++i) {
-        // A sampler with a binding: what its unit holds now.
-        if (p.compiled.uniforms[i].sampler && p.compiled.uniforms[i].binding >= 0) {
-            samplers.push_back(sampled(p, i, false, c.reuse_sampled_images, c.stages->profile()));
-        }
+    // Each sampler uniform the compiler gave a binding: what its unit holds now.
+    for (const auto i : p.bound_samplers) {
+        samplers.push_back(sampled(p, i, false, c.reuse_sampled_images, c.stages->profile()));
     }
 
     // Each sampled image is checked against the target and moved to a readable layout.

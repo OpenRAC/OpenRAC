@@ -20,6 +20,32 @@ vec3 position_at(ivec2 pixel, float depth) {
            * distance;
 }
 
+// One screen axis's step along the face at `pixel`: the neighbour nearer in depth is on that face.
+vec3 face_edge(ivec2 pixel, ivec2 step, vec3 centre) {
+    ivec2 ahead = pixel + step, behind = pixel - step;
+    float ahead_depth = any(greaterThanEqual(ahead, textureSize(tex_T0, 0))) ? 0.0 : depth_at(ahead);
+    float behind_depth = any(lessThan(behind, ivec2(0))) ? 0.0 : depth_at(behind);
+    vec3 forward = position_at(ahead, ahead_depth) - centre;
+    vec3 back = centre - position_at(behind, behind_depth);
+    // Sky and the picture's edge have no surface to step to.
+    if (behind_depth <= 0.0) {
+        return ahead_depth > 0.0 ? forward : vec3(0);
+    }
+    return ahead_depth > 0.0 && abs(forward.z) < abs(back.z) ? forward : back;
+}
+
+// The view-space face normal from depth alone, for a frame without the normal prepass.
+vec3 face_normal_at(ivec2 pixel, vec3 centre) {
+    vec3 normal = cross(face_edge(pixel, ivec2(1, 0), centre), face_edge(pixel, ivec2(0, 1), centre));
+    float size = length(normal);
+    // A pixel with no neighbours on its face has no normal and takes no AO.
+    if (size <= 0.0) {
+        return vec3(0);
+    }
+    normal /= size;
+    return dot(normal, centre) > 0.0 ? -normal : normal;
+}
+
 ivec2 source_pixel(ivec2 cell, out int selected) {
 #if defined(OPENRAC_GTAO_SCALE) && OPENRAC_GTAO_SCALE == 1
     selected = 0;

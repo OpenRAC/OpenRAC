@@ -7,8 +7,10 @@
 #include "enhanced/viewer/scene_lighting.h"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <memory>
+#include <optional>
 #include <utility>
 
 #include "common/log.h"
@@ -22,6 +24,21 @@
 namespace openrac::lighting {
 
 namespace {
+
+// The uniforms bind_surface_material sets for each material, in the order it reads their
+// locations.
+constexpr std::array<const char*, 3> kSurfaceUniforms = {
+    "material_fallback",
+    "material_dielectric",
+    "material_metallic",
+};
+
+// The uniforms bind_material sets for each material, in the order it reads their locations.
+constexpr std::array<const char*, 2> kObjectUniforms = {
+    "object_thin_glass",
+    "object_reflection_enabled",
+};
+
 const enhanced::MaterialResponse* retail_response(const scene::Material& source) {
     static const auto response =
         enhanced::material_response({}, {{"type", std::string("original")}});
@@ -58,6 +75,42 @@ std::string SceneLighting::mesh_vertex(std::string source) const {
 
 std::string SceneLighting::mesh_fragment(std::string source) const {
     return shader_sources::mesh_fragment(std::move(source), shader_sources::runtime_options());
+}
+
+namespace {
+
+// The source options of the stages for the game's own light alone; unset where there is no such
+// form: it is made for the Vulkan renderer's enhanced programs.
+std::optional<shader_sources::Options> game_light_options() {
+    auto options = shader_sources::runtime_options();
+
+    // Only the Vulkan renderer's enhanced programs have the form.
+    if (!options.vulkan || !options.enhanced) {
+        return std::nullopt;
+    }
+
+    options.game_light = true;
+
+    return options;
+}
+
+}  // namespace
+
+std::string SceneLighting::game_light_vertex(std::string source) const {
+    const auto options = game_light_options();
+
+    return options ? shader_sources::mesh_vertex(std::move(source), *options) : std::string{};
+}
+
+std::string SceneLighting::game_light_fragment(std::string source) const {
+    const auto options = game_light_options();
+
+    return options ? shader_sources::mesh_fragment(std::move(source), *options) : std::string{};
+}
+
+bool SceneLighting::game_light_only() const {
+    // No probe light means no reflection captures and no fog; no water means nothing floats.
+    return !active() && !enhanced::water_available();
 }
 
 void SceneLighting::prepare_wetness(
@@ -187,14 +240,12 @@ void SceneLighting::bind_surface_material(
             response = m_materials.response(model, slot);
         }
 
-        gl::glUniform1i(
-            shader.uniform("material_fallback"), response ? response->fallback_channels : 0
-        );
-        const auto dielectric = shader.uniform("material_dielectric");
+        const auto at = shader.uniforms(kSurfaceUniforms);
 
-        gl::glUniform1f(
-            shader.uniform("material_metallic"), response ? response->metallic + 1.f : 0.f
-        );
+        gl::glUniform1i(at[0], response ? response->fallback_channels : 0);
+        const auto dielectric = at[1];
+
+        gl::glUniform1f(at[2], response ? response->metallic + 1.f : 0.f);
 
         bind_dielectric(shader, dielectric, response);
 
@@ -215,7 +266,7 @@ void SceneLighting::bind_surface_material(
 
         // Wetness applies to models with a material response.
         if (response) {
-            bind_response_wetness(shader, model, slot, *response);
+            bind_response_wetness(shader, model, *response);
         }
     }
 }
@@ -245,15 +296,18 @@ void SceneLighting::bind_material(
     const bool glass_surface = response && response->glass_surface;
 
     // The generated pane has no original-mode draw.
-    gl::glUniform1i(shader.uniform("object_thin_glass"), thin_glass_mode(glass_surface, visor));
-    const auto location = shader.uniform("object_reflection_enabled");
+    const auto at = shader.uniforms(kObjectUniforms);
+
+    gl::glUniform1i(at[0], thin_glass_mode(glass_surface, visor));
+    const auto location = at[1];
     // Static glass variants omit the retail reflection gate but still need their optics.
     // Explicit optics can use the original reflective colour when no probes are available.
     constexpr int kAuthoredReflection = 2;
     const int reflection = response && response->reflection_override ? kAuthoredReflection : 1;
 
-    const bool enabled = m_material_overrides && source.metal && !(response && response->original)
-                         && (active() || reflection == kAuthoredReflection);
+    const bool enabled =
+        m_material_overrides && source.metal && !(response && response->original)
+        && ((active() && m_probes.reflections) || reflection == kAuthoredReflection);
     gl::glUniform1i(location, enabled ? reflection : 0);
 
     // Only reflective packets consume these uniforms.
@@ -293,18 +347,12 @@ void SceneLighting::bind_dielectric(
 }
 
 void SceneLighting::bind_response_wetness(
-    const renderer::Shader& shader,
-    std::uint32_t model,
-    int slot,
-    const enhanced::MaterialResponse& response
+    const renderer::Shader& shader, std::uint32_t model, const enhanced::MaterialResponse& response
 ) const {
     m_wetness.bind_model(shader, model);
 
     // Original materials, and typed ones other than wet fur, stay dry.
-    if (response.original
-        || (!response.wet_fur
-            && !materials::text_value(m_materials.find(model, slot)->values.properties, "type")
-                    .empty())) {
+    if (response.original || (!response.wet_fur && response.typed)) {
         gl::glUniform1i(shader.uniform("hero_wetness_enabled"), 0);
     }
 
@@ -391,16 +439,10 @@ bool SceneLighting::material_glass(std::uint32_t model, int slot) const {
     const auto* response =
         enhanced_materials_enabled() ? m_materials.response(model, slot) : nullptr;
 
-    // Only a response marked as a glass surface is glass.
-    if (!response || !response->glass_surface) {
-        return false;
-    }
-
-    const auto* binding = m_materials.find(model, slot);
-
-    // Restored retail chrome always uses its original reflective packet, even if its hidden
-    // catalog entry was edited. The visible colour/replacement slot owns the material choice.
-    return binding && !scene::is_retail_chrome(binding->surface().metal, binding->surface().name);
+    // Only a response marked as a glass surface is glass. Restored retail chrome always uses its
+    // original reflective packet, even if its hidden catalog entry was edited. The visible
+    // colour/replacement slot owns the material choice.
+    return response && response->glass_surface && !response->retail_chrome;
 }
 
 std::array<float, 3> SceneLighting::sky_tint(std::uint32_t model, int slot) const {
@@ -586,6 +628,10 @@ void SceneLighting::set_sunlight_colour(std::optional<renderer::Vec3> colour) {
 // A missing bake changes lighting, while this switch follows the submitted graphics settings.
 void SceneLighting::set_material_overrides(bool enabled) {
     m_material_overrides = enabled;
+}
+
+void SceneLighting::set_reflection_probes(bool enabled) {
+    m_probes.reflections = enabled;
 }
 
 void SceneLighting::set_bias(float normal, float view) {

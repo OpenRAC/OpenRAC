@@ -100,6 +100,7 @@ enum class Var : std::uint16_t {
     FurView,
     FxDump,
     GamesRoot,
+    GameLightShadersOff,
     Give,
     GlApi,
     GlHideExtensions,

@@ -46,6 +46,9 @@ file here includes it. No third-party library.
 - `SoundPlayer` owns its banks, its playing sounds and its `Mixer`, which owns the voices and the
   `ReverbEffect`. Its owner (`sound_engine.cpp`) makes it. It holds no lock: the caller serialises
   the calls and `render()`.
+- `SoundPlayer::prepare_bank` touches no player, so it can run on any thread. `sound_engine.cpp`
+  parses and decodes a bank there before it takes its lock, and only `add_bank` runs under the
+  lock, so the output's thread keeps mixing while a level's banks load.
 - `Limiter` and `SoundReplacements` hold no lock either. `SoundReplacements` caches each sample it
   encodes, in a `const` call.
 - `ui_sounds` keeps one state for the program behind a mutex: `play()` is called from the window's

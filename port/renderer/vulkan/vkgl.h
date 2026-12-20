@@ -194,9 +194,10 @@ bool draw_gpu_instances(
     renderer::GpuInstanceBatch batch, unsigned first_index, unsigned index_count
 );
 
-// Consecutive ranges sharing all current state and one instance batch. No per-draw materials.
+// Consecutive ranges sharing all current state, each for its own instance group of `page`'s
+// page. No per-draw materials.
 bool draw_gpu_instance_ranges(
-    renderer::GpuInstanceBatch batch, std::span<const renderer::GpuIndexRange> ranges
+    renderer::GpuInstanceBatch page, std::span<const renderer::GpuIndexRange> ranges
 );
 
 // Draws triangles with uint32 indices from the current vertex array using a compute-written

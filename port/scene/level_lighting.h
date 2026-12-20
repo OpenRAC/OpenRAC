@@ -44,6 +44,15 @@ public:
     // Enhanced surface history uses the already submitted hero pose and joint palette.
     [[nodiscard]] virtual std::string mesh_vertex(std::string source) const { return source; }
 
+    // Return the mesh stages that draw only the game's own light, with no probe, reflection, fog
+    // or floating code; empty when the lighting has no such form.
+    [[nodiscard]] virtual std::string game_light_vertex(std::string) const { return {}; }
+
+    [[nodiscard]] virtual std::string game_light_fragment(std::string) const { return {}; }
+
+    // Returns whether this frame draws nothing those stages leave out.
+    [[nodiscard]] virtual bool game_light_only() const { return false; }
+
     // Optional prepass specialisation for static, dry groups. Unknown providers retain their
     // complete vertex shader; approving this source promises identical positions and normals.
     // NOLINTNEXTLINE(performance-unnecessary-value-param): an override keeps the source it takes
@@ -212,6 +221,9 @@ public:
 
     // Switches authored appearance independently of probe availability.
     virtual void set_material_overrides(bool enabled) = 0;
+
+    // Turns the baked reflection captures on or off. Off keeps the game's own chrome.
+    virtual void set_reflection_probes(bool /*enabled*/) {}
 
     // Sets the normal and view biases of the probe lookups, in scene units.
     virtual void set_bias(float normal, float view) = 0;

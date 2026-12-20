@@ -14,6 +14,9 @@ void main() {
     }
     vec3 centre = position_at(pixel, depth);
     vec3 normal = smooth_normal_at(pixel, -centre);
+#if defined(OPENRAC_SURFACE_NORMALS) && OPENRAC_SURFACE_NORMALS == 0
+    normal = face_normal_at(pixel, centre);
+#endif
     if (dot(normal, normal) < 0.1) {
         result = vec4(1);
         return;

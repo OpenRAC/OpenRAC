@@ -39,6 +39,16 @@ scene::SceneShaderInputs mesh_inputs(
             lighting::shader_sources::early_fragment(scene::shaders::mesh_frag, options);
     }
 
+    // Vulkan's enhanced programs also have a form for the game's own light alone.
+    if (input.bake_probe_modes) {
+        auto lean = options;
+
+        lean.game_light = true;
+        input.game_vertex = lighting::shader_sources::mesh_vertex(scene::shaders::mesh_vert, lean);
+        input.game_fragment =
+            lighting::shader_sources::mesh_fragment(scene::shaders::mesh_frag, lean);
+    }
+
     return input;
 }
 

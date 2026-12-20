@@ -82,7 +82,7 @@ select Normal. `set()` in the tests switches a registry entry on at any detail.
 | `vk-last-pipeline` | on | none (exact) | Each program keeps its last graphics pipeline and the whole key it was found by; a draw with the same key takes it back before hashing the key or looking it up ([vk-last-pipeline](#vk-last-pipeline-a-programs-last-pipeline)). |
 | `vk-draw-check-reuse` | on | none (exact) | A draw with the same pass, attachments and attachment use as the last checked draw skips the check against the pass's declaration ([vk-draw-check-reuse](#vk-draw-check-reuse-one-check-per-draw-state)). |
 | `vk-sampled-image-reuse` | on | none (exact) | Graphics draws reuse the resolved view and sampler for a texture unit when its image allocation, mip range and sampler parameters match. Layout checks and image read tracking still run for each draw. |
-| `vk-material-record-fast-path` | on | none (exact) | Native material pages skip texture capacity lookups when all sampler roles fit. Packed records hash two 32-bit words at a time while retaining exact record comparison and one index per indirect draw. |
+| `vk-material-record-fast-path` | on | none (exact) | Native material pages skip texture capacity lookups when all sampler roles fit. Packed records hash two 32-bit words at a time while retaining exact record comparison and one index per indirect draw. A draw with the last draw's textures and record takes its index without a lookup. |
 | `fsr-motion-batch` | on | none (exact) | Enhanced Vulkan with FSR only: the object-motion pass instances consecutive objects of one geometry and material from one pose buffer instead of one draw per object ([fsr-motion-batch](#fsr-motion-batch-object-motion-in-batches)). |
 | `gtao-direct-depth` | on | none (exact) | GTAO's colour composite (levels without an active probe bake) samples the prepass's own depth instead of a copy of it ([gtao-direct-depth](#gtao-direct-depth-the-composite-without-a-depth-copy)). |
 | `vk-buffer-direct-fill` | on | none (exact) | Supplied buffer data replaces the CPU mirror without a preceding zero fill; complete subdata replacements do not recover obsolete bytes. |
@@ -92,7 +92,7 @@ select Normal. `set()` in the tests switches a registry entry on at any detail.
 | `shadow-frame-reuse` | on | none (exact) | Early lighting uses the current shadows already rendered before atmospheric transport. |
 | `motion-blur-unique-seeds` | on | none (exact) | Later jump-flood passes test each distinct propagated source once per receiver. |
 | `motion-blur-setup-reuse` | on | none (exact) | Unchanged flood uniforms persist between frames without setup-only program switches. |
-| `shadow-geometry-cull` | on | none (exact) | Opaque terrain omits conservative chunks outside the shadow map and submits compatible ranges together. |
+| `shadow-geometry-cull` | on | none (exact) | Opaque terrain omits conservative chunks outside the shadow map. Shadow ranges that share buffers, a view and a material are submitted together. |
 | `effect-quad-shader` | on | none (exact) | Material-approved surface-zero quads omit water vertex, reflection and probe machinery while retaining atmosphere. |
 | `effect-setup-reuse` | on | none (exact) | Water constants and per-program atmosphere bindings are set once per effects pass. |
 | `water-mesh-reuse` | on | none (exact) | Reuses immutable rest-height candidates and bit-matching water subdivision plans; Z selection, UVs and colours stay live. |
@@ -1918,7 +1918,9 @@ storage, optional-program failure and switching between material and ordinary dr
 and early lighting. It does not reuse older poses or cascade transforms.
 `shadow-dry-shaders` omits water attachment work for dry casters. Wet/deformed casters retain their
 full programs. `shadow-geometry-cull` rejects conservative terrain chunks outside each map and
-submits compatible opaque ranges together. Alpha-tested ranges retain material order and coverage.
+submits compatible ranges together: ranges of any groups that share buffers, a view and a material
+go in one call. A view's alpha-tested ranges are put in material order first; depth does not depend
+on the order. Coverage is unchanged.
 No caster bounds, map resolution, filter, bias or distance is reduced by these switches.
 
 ## Compute setup and probe lookup

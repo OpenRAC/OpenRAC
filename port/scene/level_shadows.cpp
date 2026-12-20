@@ -88,9 +88,10 @@ bool LevelScene::make_dry_shadow_programs(bool atlas, std::string& error) {
 }
 
 bool LevelScene::enable_hero_shadow(bool enabled, std::string& error) {
-    // The modern shadows need Vulkan, an enhanced build and the probe data.
-    if (enabled && (!enhanced_rendering_available() || !probe_data_available())) {
-        error = "Modern shadows require Vulkan, an enhanced build and validated probe data";
+    // The modern shadows need Vulkan, an enhanced build and the level's lighting registered (its
+    // probes are not needed).
+    if (enabled && (!enhanced_rendering_available() || !m_lighting)) {
+        error = "Modern shadows require Vulkan and an enhanced build";
         return false;
     }
 
@@ -155,7 +156,7 @@ void LevelScene::prepare_shadows(const renderer::FrameInput& input, renderer::Re
 
     // Atmosphere needs completed maps before sky; disabled shadows need no separate executable
     // plan.
-    if (requested && probe_data_available() && renderer::surface_chain_enabled()
+    if (requested && m_lighting && renderer::surface_chain_enabled()
         && !renderer::collecting_surface_chain()) {
         const auto prepared = renderer::run_surface_chain([this, &input, &state] {
             prepare_shadow_passes(input, state);
@@ -210,8 +211,8 @@ void LevelScene::prepare_shadow_passes(
 
     // The atlas needs the GPU-driven path and five indexed viewports, and is off for the
     // reference and detailed-timing probes.
-    if (!atlas_off && !layer_reference && !detail && (m_sun_enabled || m_hero_enabled)
-        && probe_data_available() && gpu_driven() && vkgl::indexed_viewports_supported(5)) {
+    if (!atlas_off && !layer_reference && !detail && (m_sun_enabled || m_hero_enabled) && m_lighting
+        && gpu_driven() && vkgl::indexed_viewports_supported(5)) {
         std::string error;
 
         m_shadow_atlas_active = make_shadow_atlas(error);
@@ -271,8 +272,8 @@ void LevelScene::prepare_hero_shadow(
 
     // No map this frame: off, no hero or ship to centre on, or the indirect or coverage probe
     // view, which shows no direct light.
-    if (!probe_data_available() || !m_hero_enabled || !input.hero_pixel_shadow
-        || (!ship && !m_hero_centre) || m_lighting->mode() == 2 || m_lighting->mode() == 4) {
+    if (!m_lighting || !m_hero_enabled || !input.hero_pixel_shadow || (!ship && !m_hero_centre)
+        || m_lighting->mode() == 2 || m_lighting->mode() == 4) {
         m_hero_transition = {};
         return;
     }
@@ -368,9 +369,10 @@ bool LevelScene::draw_separate_hero_map(renderer::RenderState& state) {
 }
 
 bool LevelScene::enable_sun_shadow(bool enabled, std::string& error) {
-    // The modern shadows need Vulkan, an enhanced build and the probe data.
-    if (enabled && (!enhanced_rendering_available() || !probe_data_available())) {
-        error = "Modern shadows require Vulkan, an enhanced build and validated probe data";
+    // The modern shadows need Vulkan, an enhanced build and the level's lighting registered (its
+    // probes are not needed).
+    if (enabled && (!enhanced_rendering_available() || !m_lighting)) {
+        error = "Modern shadows require Vulkan and an enhanced build";
         return false;
     }
 
@@ -435,8 +437,8 @@ void LevelScene::prepare_sun_shadow(
     m_sun_culling = {};
 
     // No cascades this frame: off, or the indirect or coverage probe view.
-    if (!probe_data_available() || !m_sun_enabled || !input.sun_pixel_shadow
-        || m_lighting->mode() == 2 || m_lighting->mode() == 4) {
+    if (!m_lighting || !m_sun_enabled || !input.sun_pixel_shadow || m_lighting->mode() == 2
+        || m_lighting->mode() == 4) {
         return;
     }
 

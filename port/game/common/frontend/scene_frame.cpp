@@ -45,7 +45,11 @@
 namespace openrac::frontend {
 
 bool SceneRenderState::enhanced_graphics_available() const {
-    return gl::enhanced_rendering_available() && scene.probe_data_available();
+    return gl::enhanced_rendering_available();
+}
+
+bool SceneRenderState::bounced_light_available() const {
+    return enhanced_graphics_available() && scene.probe_data_available();
 }
 
 namespace {
@@ -336,7 +340,8 @@ void set_shadow_inputs(
 // turn passes off, the gameplay rim and the probe bias; some need `enhanced` graphics.
 void set_scene_options(SceneRenderState& owner, const settings::Settings& graphics, bool enhanced) {
     owner.scene.set_probe_lighting(
-        enhanced && !graphics.sweep_probe_lighting_off, graphics.probe_gi_multiplier
+        enhanced && graphics.bounced_light && !graphics.sweep_probe_lighting_off,
+        graphics.probe_gi_multiplier
     );
     owner.scene.set_sweep_translucent(
         graphics.sweep_translucent_off,
@@ -379,6 +384,7 @@ void set_lighting(SceneFrame& frame) {
     // Material overrides follow enhanced graphics.
     if (auto* lighting = owner.scene.level_lighting()) {
         lighting->set_material_overrides(enhanced);
+        lighting->set_reflection_probes(graphics.reflection_probes);
     }
 
     set_scene_options(owner, graphics, enhanced);

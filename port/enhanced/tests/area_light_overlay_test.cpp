@@ -613,7 +613,7 @@ int test_vulkan_marker_drawing() {
     test_environment_previews(input, state, target);
     test_reflection_model_selection(target);
     // Pinned before the refactor of enhanced/viewer: every GL call above, in order.
-    openrac::test::check_trace(trace, "area_light_overlay", "e1299e8cbe398ddd");
+    openrac::test::check_trace(trace, "area_light_overlay", "a96fab2986d55f07");
 
     return openrac::test::result();
 }

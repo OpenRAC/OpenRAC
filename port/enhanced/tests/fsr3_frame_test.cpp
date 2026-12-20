@@ -740,7 +740,7 @@ int main() {
 
         // Pinned before the refactor of enhanced/fsr3: every GL call above, in order.
         if (trace) {
-            test::check_trace(*trace, "fsr3_frame", "424348f3c08dfc02");
+            test::check_trace(*trace, "fsr3_frame", "422458771c3fd552");
         }
 
         std::cout << "Compared " << compared_frames

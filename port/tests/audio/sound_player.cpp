@@ -3,13 +3,14 @@
 //
 // The sound player on banks made here: volumes and pans, a tone keyed on a
 // voice and released, the register and skipping grains, instance limits,
-// pausing, group volumes and unloading.
+// pausing, group volumes, unloading and banks prepared away from the player.
 
 #include "audio/sound_player.h"
 
 #include <algorithm>
 #include <cmath>
 
+#include "assets/bytes.h"
 #include "tests/check.h"
 
 using namespace openrac;
@@ -345,6 +346,36 @@ void pausing_keeps_envelopes() {
     CHECK(!p.playing(sound) && active_voices(p) == 0);
 }
 
+// Checks that a bank prepared away from the player plays as load_bank() would load it, and that
+// add_bank_at() refuses a handle in use.
+void prepared_bank_plays_as_loaded() {
+    SoundPlayer p;
+    SoundPlayer reference;
+    const auto bytes = make_bank({{127, 3, 0, 0, {{kTone}}}});
+    const BankHandle bank = p.add_bank(SoundPlayer::prepare_bank(bytes));
+
+    CHECK(bank == reference.load_bank(bytes) && p.bank(bank) != nullptr);
+    p.play(bank, 0);
+    reference.play(bank, 0);
+    std::vector<float> played(64);
+    std::vector<float> expected(played.size());
+
+    p.render(played);
+    reference.render(expected);
+    CHECK(played == expected);
+
+    bool refused = false;
+
+    // The handle is taken, so the second bank under it is refused.
+    try {
+        p.add_bank_at(bank, SoundPlayer::prepare_bank(bytes));
+    } catch (const assets::AssetError&) {
+        refused = true;
+    }
+
+    CHECK(refused);
+}
+
 }  // namespace
 
 // Runs each check; the exit code is 1 when any of them failed.
@@ -356,6 +387,7 @@ int main() {
     instance_limits();
     pausing_and_groups();
     pausing_keeps_envelopes();
+    prepared_bank_plays_as_loaded();
 
     return openrac::test::result();
 }

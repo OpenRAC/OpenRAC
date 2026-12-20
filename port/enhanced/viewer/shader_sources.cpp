@@ -171,15 +171,22 @@ std::string hero_fragment(std::string source, const Options& options) {
 }
 
 std::string mesh_vertex(std::string source, const Options& options) {
-    return water_vertex(
-        hero_shader(std::move(source), shaders::fur_vertex_glsl, false, options), options
-    );
+    source = hero_shader(std::move(source), shaders::fur_vertex_glsl, false, options);
+
+    // The game's own light floats nothing on the water.
+    return options.game_light ? source : water_vertex(std::move(source), options);
 }
 
 std::string mesh_fragment(std::string source, const Options& options) {
-    return atmosphere_fragment(
-        hero_fragment(probe_mesh_fragment(std::move(source), options), options), options
-    );
+    source = hero_fragment(probe_mesh_fragment(std::move(source), options), options);
+
+    // The game's own light: the define leaves the probe and reflection code out, and no fog.
+    if (options.game_light) {
+        source.insert(source.find('\n') + 1, "#define OPENRAC_GAME_LIGHT 1\n");
+        return source;
+    }
+
+    return atmosphere_fragment(std::move(source), options);
 }
 
 std::string motion_fragment(std::string source, const Options& options) {
