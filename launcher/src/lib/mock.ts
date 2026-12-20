@@ -4381,11 +4381,13 @@ export async function mockCall(
 
     case "deeplink_parse":
       return delay(mockParse(String(args.url)));
-    // `?steam=noSteam`, `noUser`, `added`, `outdated`, or `open` for a Steam that is running.
+    // `?steam=noSteam`, `noUser`, `added`, `outdated`, `startedBySteam`, or `stuck` for a Steam
+    // that does not close.
     case "steam_state":
-      return delay(steamAsked() === "open" ? "notAdded" : (steamAsked() ?? "notAdded"));
+      return delay(steamAsked() === "stuck" ? "notAdded" : (steamAsked() ?? "notAdded"));
     case "steam_add":
-      if (steamAsked() === "open") throw new Error("Close Steam, then try again.");
+      if (steamAsked() === "stuck")
+        throw new Error("Steam did not close. Close Steam, then try again.");
 
       return delay("added");
     case "shortcut_create":

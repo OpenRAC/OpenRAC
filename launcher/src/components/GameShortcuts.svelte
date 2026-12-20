@@ -31,14 +31,21 @@
   });
 
   async function addToSteam() {
+    const key = version;
+
     busy = "steam";
     said = null;
 
     try {
-      steam = await api.steamAdd(version);
-      said = { text: S.added, failed: false };
+      const found = await api.steamAdd(key);
+
+      // The page may show another version by now.
+      if (key === version) {
+        steam = found;
+        said = { text: S.added, failed: false };
+      }
     } catch (e) {
-      said = { text: errorText(e), failed: true };
+      if (key === version) said = { text: errorText(e), failed: true };
     }
 
     busy = null;
@@ -65,16 +72,19 @@
       <small
         >{steam === "flatpakSteam"
           ? S.flatpak
-          : steam === "noUser"
-            ? S.noUser
-            : steam === "added"
-              ? T.steamIn
-              : T.steamLine}</small
+          : steam === "startedBySteam"
+            ? S.startedBySteam
+            : steam === "noUser"
+              ? S.noUser
+              : steam === "added"
+                ? T.steamIn
+                : T.steamLine}</small
       >
     </span>
     <button
       disabled={busy !== null ||
         steam === "flatpakSteam" ||
+        steam === "startedBySteam" ||
         steam === "noUser" ||
         steam === "added"}
       onclick={() => void addToSteam()}

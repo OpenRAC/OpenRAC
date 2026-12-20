@@ -2653,36 +2653,48 @@ fn steam_roots() -> Vec<std::path::PathBuf> {
     openrac_launcher_core::steam::roots(home.as_deref(), registry)
 }
 
-/// A game's entry in Steam: what it is, its icon (from the checkout the launcher plays from) and
-/// its own pictures, if it has them.
+/// A Steam entry's target and pictures: the launcher's, or with `version` that game's (its title,
+/// its id and its own pictures from scripts/steam_art.mjs).
 #[cfg(not(target_os = "android"))]
-type SteamGame = (openrac_launcher_core::steam::Target, Vec<u8>, Option<[&'static [u8]; 4]>);
-
-/// What a Steam entry is for: the launcher, or the game `version` names (its title, its id, its
-/// icon and its pictures).
-#[cfg(not(target_os = "android"))]
-fn steam_target(config: &Config, version: Option<&str>) -> Result<SteamGame, String> {
-    use openrac_launcher_core::steam::Target;
-    let Some(key) = version else { return Ok((Target::launcher(), Vec::new(), None)) };
-    let (title, id, icon) = game_for_shortcut(config, key)?;
-    let pictures = game_pictures(&id);
+fn steam_target(
+    config: &Config,
+    version: Option<&str>,
+) -> Result<(openrac_launcher_core::steam::Target, openrac_launcher_core::steam::Art<'static>), String> {
+    use openrac_launcher_core::steam::{Art, Target};
+    let Some(key) = version else {
+        let art = Art {
+            cover: include_bytes!("../steam/cover.jpg"),
+            wide: include_bytes!("../steam/wide.jpg"),
+            hero: include_bytes!("../steam/hero.jpg"),
+            logo: include_bytes!("../steam/logo.png"),
+            icon: include_bytes!("../icons/icon.png"),
+        };
+        return Ok((Target::launcher(), art));
+    };
+    let (title, id, _) = game_for_shortcut(config, key)?;
     let target = Target::game(&title, &id);
-    let target = if pictures.is_some() { target.with_pictures() } else { target };
-    Ok((target, icon.unwrap_or_default(), pictures))
+    match game_pictures(&id) {
+        Some(art) => Ok((target.with_pictures(), art)),
+        // A game without its own pictures still gets an icon: the launcher's.
+        None => {
+            Ok((target, Art { cover: &[], wide: &[], hero: &[], logo: &[], icon: include_bytes!("../icons/icon.png") }))
+        }
+    }
 }
 
-/// A game's own pictures for Steam's library (scripts/steam_game_art.sh): cover, wide, hero and
-/// logo, by the game of the id (`rac2-ntsc`: rac2). None for a game without them.
+/// A game's own pictures for Steam's library (scripts/steam_art.mjs), by the game of the id
+/// (`rac2-ntsc`: rac2). None for a game without them.
 #[cfg(not(target_os = "android"))]
-fn game_pictures(id: &str) -> Option<[&'static [u8]; 4]> {
+fn game_pictures(id: &str) -> Option<openrac_launcher_core::steam::Art<'static>> {
     macro_rules! pictures {
         ($game:literal) => {
-            [
-                include_bytes!(concat!("../steam/games/", $game, "/cover.jpg")).as_slice(),
-                include_bytes!(concat!("../steam/games/", $game, "/wide.jpg")).as_slice(),
-                include_bytes!(concat!("../steam/games/", $game, "/hero.jpg")).as_slice(),
-                include_bytes!(concat!("../steam/games/", $game, "/logo.png")).as_slice(),
-            ]
+            openrac_launcher_core::steam::Art {
+                cover: include_bytes!(concat!("../steam/games/", $game, "/cover.jpg")),
+                wide: include_bytes!(concat!("../steam/games/", $game, "/wide.jpg")),
+                hero: include_bytes!(concat!("../steam/games/", $game, "/hero.jpg")),
+                logo: include_bytes!(concat!("../steam/games/", $game, "/logo.png")),
+                icon: include_bytes!(concat!("../steam/games/", $game, "/icon.png")),
+            }
         };
     }
     match id.split('-').next()? {
@@ -2710,7 +2722,7 @@ fn game_for_shortcut(config: &Config, key: &str) -> Result<(String, String, Opti
 /// Where the launcher, or with `version` that game, stands in the player's Steam library. Android
 /// has no Steam.
 #[tauri::command]
-fn steam_state(
+async fn steam_state(
     state: State<'_, AppState>,
     version: Option<String>,
 ) -> Result<openrac_launcher_core::steam::State, String> {
@@ -2721,19 +2733,24 @@ fn steam_state(
     }
     #[cfg(not(target_os = "android"))]
     {
+        use openrac_launcher_core::steam;
         let config = state.config.lock().unwrap().clone();
-        let (target, _, _) = steam_target(&config, version.as_deref())?;
-        let program = openrac_launcher_core::desktop::LauncherProgram::from_env().path;
-        Ok(openrac_launcher_core::steam::state_for(&steam_roots(), &program, &target))
+        tauri::async_runtime::spawn_blocking(move || {
+            let (target, _) = steam_target(&config, version.as_deref())?;
+            let program = openrac_launcher_core::desktop::LauncherProgram::from_env().path;
+            Ok(steam::state(&steam_roots(), &program, &target, &steam::Installed))
+        })
+        .await
+        .map_err(|e| e.to_string())?
     }
 }
 
-/// Adds the launcher, or with `version` that game, to Steam's library, with its pictures
-/// (scripts/steam_art.mjs; a game's own from scripts/steam_game_art.sh, and its icon), or
-/// updates it. Steam may be open. A game's entry starts this launcher with `--play`, by the
-/// same stable path as the launcher's own.
+/// Adds the launcher, or with `version` that game, to Steam's library with its pictures, or
+/// updates it. An open Steam is closed for it and opened again, which takes a while, so it runs
+/// off the window's thread. A game's entry starts this launcher with `--play`, by the same stable
+/// path as the launcher's own.
 #[tauri::command]
-fn steam_add(
+async fn steam_add(
     state: State<'_, AppState>,
     version: Option<String>,
 ) -> Result<openrac_launcher_core::steam::State, String> {
@@ -2746,21 +2763,13 @@ fn steam_add(
     {
         use openrac_launcher_core::steam;
         let config = state.config.lock().unwrap().clone();
-        let (target, icon, pictures) = steam_target(&config, version.as_deref())?;
-        let program = openrac_launcher_core::desktop::LauncherProgram::from_env().path;
-        if version.is_some() {
-            let [cover, wide, hero, logo] = pictures.unwrap_or([&[]; 4]);
-            let art = steam::Art { cover, wide, hero, logo, icon: &icon };
-            return steam::add_for(&steam_roots(), &program, &target, &art);
-        }
-        let art = steam::Art {
-            cover: include_bytes!("../steam/cover.jpg"),
-            wide: include_bytes!("../steam/wide.jpg"),
-            hero: include_bytes!("../steam/hero.jpg"),
-            logo: include_bytes!("../steam/logo.png"),
-            icon: include_bytes!("../icons/icon.png"),
-        };
-        steam::add(&steam_roots(), &program, &art)
+        tauri::async_runtime::spawn_blocking(move || {
+            let (target, art) = steam_target(&config, version.as_deref())?;
+            let program = openrac_launcher_core::desktop::LauncherProgram::from_env().path;
+            steam::add(&steam_roots(), &program, &target, &art, &steam::Installed)
+        })
+        .await
+        .map_err(|e| e.to_string())?
     }
 }
 

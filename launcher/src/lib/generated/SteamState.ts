@@ -3,4 +3,4 @@
 /**
  * Where the launcher stands in the player's Steam.
  */
-export type SteamState = "noSteam" | "flatpakSteam" | "noUser" | "notAdded" | "added" | "outdated";
+export type SteamState = "noSteam" | "flatpakSteam" | "noUser" | "notAdded" | "added" | "outdated" | "startedBySteam";

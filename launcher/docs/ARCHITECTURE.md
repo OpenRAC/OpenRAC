@@ -532,11 +532,15 @@ platform runs only if it is a `play` action (`runs_on`), and the others are not
 listed.
 
 **Steam.** Settings' Add to Steam (Linux, macOS, Windows) adds the launcher as one
-non-Steam game with its pictures (`core/src/steam.rs`). Steam reads
-`shortcuts.vdf` when it starts and may write over it, so nothing is written
-while Steam runs: the player closes it and clicks again. Other entries stay
-byte for byte, and the first write keeps `shortcuts.vdf.openrac-bak`. Flathub's
-Steam is refused: its sandbox has no way to start a program outside it.
+non-Steam game with its pictures (`core/src/steam.rs`). Steam keeps its own copy
+of `shortcuts.vdf` while it runs and writes it back when it closes, so an open
+Steam is closed (`-shutdown`), the list written, and Steam opened again. A
+Steam that started the launcher can't be closed: then nothing is added (Start
+OpenRAC outside Steam; Desktop Mode on a Steam Deck). Other entries stay byte
+for byte, and each write keeps a dated copy (the last three). A picture or icon
+the player chose stays; OpenRAC's own old pictures (`steam_retired.txt`) are
+replaced. Flathub's Steam is refused: its sandbox has no way to start a program
+outside it.
 
 **One game from a shortcut.** `openrac-launcher --play <id>` (`rac1-pal`, or the
 key `rac1/pal`), or `openrac-launcher --rac1` (a game by its name alone, for
@@ -557,8 +561,8 @@ it cannot start, the window opens on that game. An open launcher gets the
 argument through single instance and starts the game itself; otherwise the
 launcher hides its window and ends with the game. A game's page offers Add to
 Steam (its own entry: the launcher's stable path, `--play <id>`, the game's
-title, icon and library pictures, found again by name and launch options, never mistaken for the
-launcher's) and, on Linux, Create shortcut (a `.desktop` on the Desktop). Both
+title, icon and library pictures, found again by its launch options, so a
+name the player gives it in Steam stays, never mistaken for the launcher's) and, on Linux, Create shortcut (a `.desktop` on the Desktop). Both
 are hidden on Android and macOS, and the shortcut on Windows.
 
 ### What Linux gets

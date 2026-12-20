@@ -367,10 +367,15 @@ faded edges, so it only adds light.
 pictures; `python3 scripts/media.py still RECORDING GAME --at S` writes a
 picture, its tile (without a logo) and its thumbnail from a frame of a
 recording of your own play. `node scripts/steam_art.mjs` makes Steam's pictures
-of the launcher (`src-tauri/steam/`) again after `rac1-bg.webp` or the logo
-changes; `bash scripts/steam_game_art.sh` (ffmpeg) makes each game's own, for
-its entry from the game's page (`src-tauri/steam/games/<game>/`), from its
-picture and its name in Orbitron, after a game's picture changes.
+(`src-tauri/steam/`) again after a game's name, a colour or the logo changes.
+They look like openrac.dev, with no game pictures (user decision): the
+launcher's coal with the game's light (`--glow`) soft from the top, OpenRAC's
+logo, the lombax faint behind, and the game's name as the site writes a
+headline (Audiowide, its first part in gold). Only these pictures use
+Audiowide (`scripts/fonts/`); the launcher stays Inter only. A hero is the
+ground alone (Steam puts the logo picture on it: OpenRAC's logo over the
+game's name); a game's icon is the gold lombax on its ground. The script lists the old
+pictures' hashes in `core/src/steam_retired.txt`, so a player's Steam gets the new ones.
 
 The band shows no moving clip: one was planned (an animated WebP under the
 picture), and taken out on 2026-10-20 with the old `*-gameplay.gif` files,

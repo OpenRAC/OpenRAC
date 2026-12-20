@@ -1067,20 +1067,21 @@ export const rolledBack = (name: string, version: string) => `${name} is back at
 /** Settings: the launcher in Steam's library (AddToSteam.svelte). */
 export const STEAM_TEXT = {
   title: "Steam",
-  line: "Add OpenRAC to your Steam library, with its name and pictures.",
+  line: "Add OpenRAC to your Steam library, with its name and pictures. An open Steam restarts.",
+  startedBySteam: "Steam started OpenRAC. Start OpenRAC outside Steam to add it.",
   inLibrary: "In your Steam library.",
   noUser: "Sign in to Steam once to add OpenRAC to it.",
   flatpak: "Flatpak Steam can't start OpenRAC. Use Steam's normal package to add it.",
   add: "Add to Steam",
   update: "Update in Steam",
   inSteam: "In Steam",
-  added: "Added. If Steam is open and does not show it, restart Steam.",
+  added: "Added. Steam shows it the next time it opens.",
 } as const;
 
 /** A game's page: its own Steam entry and desktop shortcut (GameShortcuts.svelte). */
 export const SHORTCUT_TEXT = {
   steamLine:
-    "Add this game to your Steam library as its own entry. It starts without the launcher's window.",
+    "Add this game to your Steam library as its own entry. It starts without the launcher's window. An open Steam restarts.",
   steamIn: "In your Steam library.",
   desktopTitle: "Desktop shortcut",
   desktopLine: "A shortcut on your Desktop that starts this game without the launcher's window.",

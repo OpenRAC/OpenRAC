@@ -1,0 +1,28 @@
+# The SHA-256 of each picture OpenRAC once put in Steam's library and has since made anew
+# (steam.rs `retired`). A file in Steam's grid folder with one of these is OpenRAC's own old
+# picture: it is replaced by the new one. scripts/steam_art.mjs adds the old ones' lines when it
+# makes the pictures again.
+1d2a80b64ebe84b46576052f981865564b7b33df64f062bc4279eca010deab23  launcher cover.jpg
+d8be8667f8e8203d187151514a26c3ec626fad03d5b0c2de86041f55196493c7  launcher hero.jpg
+13e982c987e09779cf092edcd0897f84c5b062fd6cb184bcf0da9987139bf2c3  launcher wide.jpg
+23d22180f657612a68ac9a3961894ae6674c71f05b8cba4140df0d2daf62844d  launcher logo.png
+84ca0fdc04e57d2e5773a6887c096c89b145b0e91e44cf46cddba9e2bf4af392  rac1 cover.jpg
+7cab4a1a88ff2631c6dba03242a63938b77697983c165dbac75fc851765eb163  rac1 hero.jpg
+8c40f68d038e058bbbad50ba5931489d0c20ff8da07f82ba2f1e1ffbdc14606b  rac1 logo.png
+c82ab465e2ce78ecfb0e8d30a2d9b39923eaad8371c7032951d87c5213fa5b3a  rac1 wide.jpg
+d523095c5ef7b6b707a117c8baa26d15704c12694da063f0fe74758594865a47  rac2 cover.jpg
+84db7d84bf0d43bb2349e00f4ce7772935d00f6725c7c14643eda8e601e70e6e  rac2 hero.jpg
+25fa2abdc75fb72cebab1bfb6e43d4d08b6921a186cf02f813965e38acbb0da0  rac2 logo.png
+8a9aa246cc9535afa3136be3baa9595606e4717230b5dea9de9b6a8359c24d24  rac2 wide.jpg
+98b6963bed0c5aaa96334d9c41599f76adf4a8469079d87a455b731fae559f42  rac3 cover.jpg
+886f19d7a3417b2d56b49ca7ffce50ba754d30fdaa55bfc9d1caf82c29397565  rac3 hero.jpg
+35c8c34b21cbe8ddf91992193a7b30a6225bccab5f46935f2bc02fc2e01dc285  rac3 logo.png
+768da7fc057a8dd5d3ab6c27dc29210820044b47ffd96d1858bc0462b944d4d2  rac3 wide.jpg
+a977b7c90e928317bcb0b905650755bd4cd16d30a0985026fe9c69c98860b8fc  rac4 cover.jpg
+6ac47f2e5a63177280fd7847812dee3aa97b0dd0b22f978180464d52d4944c72  rac4 hero.jpg
+b626ef5a34d55ff6696db783db5bfa28c17ced2e17741d915ad7fdcc18f3b44e  rac4 logo.png
+da201487be85359a6f4d01b1059d517cd883ebb7aaf365d5c4bfc30143ac276a  rac4 wide.jpg
+b76c94d037b6cb9822ea19baca385a2408ab1929b699371e4aa1234cdacbd35b  rac1 icon.png (port/game)
+3b6571853f8c119db714b7cd537cdabd7c95c8c6a1c6a236bd11e7acffa4352a  rac2 icon.png (port/game)
+e81f62924c3728554f3837d5ab1ddfa5b6cddf9207df8d334c07fb760cb1a7d0  rac3 icon.png (port/game)
+a6ff41ddd859ca0a3412b4ff0f6a34d835a4210a2d7ec35fc6d0e2e28ad4b7bb  rac4 icon.png (port/game)

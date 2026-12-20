@@ -2,10 +2,12 @@
 //! entry in `userdata/<id>/config/shortcuts.vdf` and its pictures in `config/grid/`. A game's
 //! entry starts the same launcher with `--play <id>` (shortcut.rs) under the game's own name.
 //!
-//! Steam may be open: it picks up a changed file, and may write its own copy at any moment, so a
-//! write that Steam overtakes is made again on top of Steam's copy. Every other entry and every
-//! field this file does not know stays as it was: a file that cannot be read is an error, never
-//! overwritten, and each write keeps a dated copy (the last three).
+//! Steam keeps its own copy of the list while it runs and writes it back when it closes, so a
+//! change made under a running Steam is lost. An open Steam is closed first and opened again after
+//! the write ([`Client`]); a Steam that started this launcher can't be closed, so nothing is added
+//! then. A write that Steam overtakes anyway is made again on top of Steam's copy. Every other
+//! entry and every field this file does not know stays as it was: a file that cannot be read is
+//! an error, never overwritten, and each write keeps a dated copy (the last three).
 //!
 //! No controller configuration is written. The entry allows the Desktop Layout in the launcher's
 //! window (Steam's "Allow Desktop Configuration in Launcher"), and the game it starts gets Steam's
@@ -22,6 +24,12 @@ use serde::Serialize;
 pub const NAME: &str = "OpenRAC";
 /// What `add` says when the only Steam is Flathub's.
 pub const FLATPAK_STEAM: &str = "Flatpak Steam can't start OpenRAC. Use Steam's normal package to add it.";
+/// What `add` says when Steam started this launcher.
+pub const STARTED_BY_STEAM: &str =
+    "Steam started OpenRAC, so Steam can't be changed now. Start OpenRAC outside Steam to add it.";
+
+/// How long a closing Steam is waited for.
+const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(40);
 
 /// SteamID64 of account 0: a `loginusers.vdf` id minus this is the `userdata` folder's name.
 const STEAM_ID_BASE: u64 = 76_561_197_960_265_728;
@@ -41,12 +49,16 @@ pub enum State {
     NoUser,
     NotAdded,
     Added,
-    /// Added, but starting a launcher at another path.
+    /// Added, but starting a launcher at another path, or with old pictures.
     Outdated,
+    /// Steam started this launcher (Game Mode on a Steam Deck), and the entry is not added yet:
+    /// Steam can't be closed for the write, so nothing is added.
+    StartedBySteam,
 }
 
-/// Which entry: the launcher's own, or one game's. Told apart by name and launch options, so
-/// finding the launcher's entry never lands on a game's.
+/// Which entry: the launcher's own, or one game's. A game's is found by its launch options, so a
+/// player may rename it in Steam; the launcher's by its name or its program, never with `--play`,
+/// so finding the launcher's entry never lands on a game's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target {
     pub name: String,
@@ -76,21 +88,24 @@ impl Target {
         self.options.is_empty()
     }
 
-    fn matches(&self, entry: &Value) -> bool {
+    /// Whether `entry` is this one. `exe` is the entry's program as the list writes it.
+    fn matches(&self, entry: &Value, exe: &str) -> bool {
         let Value::Map(fields) = entry else { return false };
-        if !matches!(get(fields, "AppName"), Some(Value::Text(name)) if name == self.name.as_bytes()) {
-            return false;
-        }
-        let options = match get(fields, "LaunchOptions") {
+        let text = |name| match get(fields, name) {
             Some(Value::Text(text)) => text.as_slice(),
             _ => b"",
         };
-        if self.is_launcher() {
-            // The player may have added options of their own to it; a game's entry has this one.
-            !options.windows(6).any(|w| w == b"--play")
-        } else {
-            options == self.options.as_bytes()
+        let options = text("LaunchOptions");
+        if !self.is_launcher() {
+            // The player may add options of their own after ours.
+            let ours = self.options.as_bytes();
+            return options.starts_with(ours) && matches!(options.get(ours.len()), None | Some(b' '));
         }
+        // A game's entry has this one; a shortcut the player made for a game has a game's flag.
+        if options.windows(6).any(|w| w == b"--play" || (w.starts_with(b"--rac") && w[5].is_ascii_digit())) {
+            return false;
+        }
+        text("AppName") == self.name.as_bytes() || (options.is_empty() && text("Exe") == exe.as_bytes())
     }
 }
 
@@ -105,6 +120,109 @@ pub struct Art<'a> {
     /// Transparent, shown over the hero.
     pub logo: &'a [u8],
     pub icon: &'a [u8],
+}
+
+/// The Steam program: whether it runs, and closing and opening it. [`Installed`] is this
+/// computer's; the tests play their own, so they never close a real Steam.
+pub trait Client {
+    /// Whether Steam started this launcher: from its own entry or a game's.
+    fn started_us(&self) -> bool;
+    /// Whether the Steam of the folder `root` runs.
+    fn running(&self, root: &Path) -> bool;
+    /// Asks Steam to close. It may take a while to go.
+    fn close(&self, root: &Path) -> Result<(), String>;
+    /// Starts Steam again.
+    fn open(&self, root: &Path);
+}
+
+/// The Steam installed on this computer.
+pub struct Installed;
+
+impl Client for Installed {
+    fn started_us(&self) -> bool {
+        // Steam sets these for every program it starts, non-Steam games too.
+        ["SteamGameId", "SteamClientLaunch"].iter().any(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty()))
+    }
+
+    fn running(&self, _root: &Path) -> bool {
+        steam_runs()
+    }
+
+    fn close(&self, root: &Path) -> Result<(), String> {
+        start(steam_command(root, true))
+            .map_err(|e| format!("Steam can't be closed: {e}. Close Steam, then try again."))
+    }
+
+    fn open(&self, root: &Path) {
+        let _ = start(steam_command(root, false));
+    }
+}
+
+/// The command that closes (`close`) or starts Steam: its own program with `-shutdown`, and on
+/// macOS its `steam://exit` link.
+fn steam_command(root: &Path, close: bool) -> std::process::Command {
+    let mut cmd;
+    if cfg!(windows) {
+        cmd = crate::detect::quiet(&root.join("steam.exe"));
+    } else if cfg!(target_os = "macos") {
+        cmd = crate::detect::quiet(Path::new("open"));
+        cmd.arg(if close { "steam://exit" } else { "-a" });
+        if !close {
+            cmd.arg("Steam");
+        }
+        return cmd;
+    } else {
+        // The `steam` on the PATH is the distribution's (and SteamOS's) starter; Valve's own
+        // `steam.sh` in its folder does the same where there is none.
+        let on_path = std::env::var_os("PATH")
+            .map(|paths| std::env::split_paths(&paths).map(|dir| dir.join("steam")).find(|p| p.is_file()));
+        cmd = crate::detect::quiet(&on_path.flatten().unwrap_or_else(|| root.join("steam.sh")));
+    }
+    if close {
+        cmd.arg("-shutdown");
+    }
+    cmd
+}
+
+/// Starts `cmd` so that it lives on after the launcher, with none of its output, and is reaped
+/// when it ends.
+fn start(mut cmd: std::process::Command) -> std::io::Result<()> {
+    use std::process::Stdio;
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    let mut child = cmd.spawn()?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
+/// Whether Steam's client runs on this computer.
+fn steam_runs() -> bool {
+    if cfg!(windows) {
+        let out = crate::detect::quiet(Path::new("tasklist"))
+            .args(["/FI", "IMAGENAME eq steam.exe", "/FO", "CSV", "/NH"])
+            .output();
+        out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).to_ascii_lowercase().contains("\"steam.exe\""))
+    } else if cfg!(target_os = "macos") {
+        let out = crate::detect::quiet(Path::new("pgrep")).args(["-x", "steam_osx"]).output();
+        out.is_ok_and(|o| o.status.success())
+    } else {
+        linux_steam_runs(Path::new("/proc"))
+    }
+}
+
+/// Whether the normal Steam runs, from the processes in `proc`: one named `steam` (its client
+/// and its starter), outside Flathub's sandbox, whose Steam is not this one.
+fn linux_steam_runs(proc: &Path) -> bool {
+    let Ok(procs) = std::fs::read_dir(proc) else { return false };
+    procs.flatten().any(|p| {
+        let path = p.path();
+        std::fs::read(path.join("comm")).is_ok_and(|comm| comm == b"steam\n")
+            && !std::fs::read_to_string(path.join("cgroup")).is_ok_and(|cgroup| cgroup.contains("flatpak"))
+    })
 }
 
 /// A value of Steam's binary VDF. Text is bytes: Steam does not promise UTF-8.
@@ -238,9 +356,11 @@ pub fn roots(home: Option<&Path>, registry: Option<PathBuf>) -> Vec<PathBuf> {
     roots
 }
 
-/// The account `loginusers.vdf` (Steam's text form) last signed in with, as a `userdata` folder name.
+/// The account `loginusers.vdf` (Steam's text form) last signed in with, as a `userdata` folder
+/// name: the one marked `MostRecent`, else the one with the latest `Timestamp`.
 fn most_recent(text: &str) -> Option<String> {
     let mut current = None;
+    let mut latest: Option<(u64, u64)> = None;
     for line in text.lines() {
         let parts: Vec<&str> = line.split('"').collect();
         match parts.as_slice() {
@@ -250,10 +370,17 @@ fn most_recent(text: &str) -> Option<String> {
             [_, key, _, "1", _] if key.eq_ignore_ascii_case("MostRecent") => {
                 return current.and_then(|id| id.checked_sub(STEAM_ID_BASE)).map(|id| id.to_string());
             }
+            [_, key, _, value, _] if key.eq_ignore_ascii_case("Timestamp") => {
+                if let (Some(id), Ok(time)) = (current, value.parse::<u64>()) {
+                    if latest.is_none_or(|(_, best)| time > best) {
+                        latest = Some((id, time));
+                    }
+                }
+            }
             _ => {}
         }
     }
-    None
+    latest.and_then(|(id, _)| id.checked_sub(STEAM_ID_BASE)).map(|id| id.to_string())
 }
 
 /// The folder of the account to add to: the last one signed in, the only one, or the one whose
@@ -288,18 +415,38 @@ fn state_of(user: &Path, program: &Path, target: &Target) -> State {
     let Ok(bytes) = std::fs::read(user.join("config/shortcuts.vdf")) else { return State::NotAdded };
     let Ok(file) = parse(&bytes) else { return State::NotAdded };
     let Some(Value::Map(entries)) = get(&file, "shortcuts") else { return State::NotAdded };
-    let Some((_, Value::Map(fields))) = entries.iter().find(|(_, entry)| target.matches(entry)) else {
+    let exe = quoted(program);
+    let Some((_, Value::Map(fields))) = entries.iter().find(|(_, entry)| target.matches(entry, &exe)) else {
         return State::NotAdded;
     };
     // An entry that turned the Desktop Layout off in the launcher's window is updated too.
     let desktop = matches!(get(fields, "AllowDesktopConfig"), Some(Value::Int(1)));
     // And one that should have its pictures and has no cover (added before it had them).
-    let pictured = !target.pictures
-        || matches!(get(fields, "appid"), Some(Value::Int(id)) if has_cover(&user.join("config/grid"), *id));
+    let grid = user.join("config/grid");
+    let id = match get(fields, "appid") {
+        Some(Value::Int(id)) => Some(*id),
+        _ => None,
+    };
+    let pictured = !target.pictures || id.is_some_and(|id| has_cover(&grid, id));
+    // And one whose pictures are ones OpenRAC has since made anew.
+    let current =
+        id.is_none_or(|id| !art_names(id).iter().any(|(stem, ext)| retired(&grid.join(format!("{stem}.{ext}")))));
     match get(fields, "Exe") {
-        Some(Value::Text(exe)) if exe == quoted(program).as_bytes() && desktop && pictured => State::Added,
+        Some(Value::Text(found)) if found == exe.as_bytes() && desktop && pictured && current => State::Added,
         _ => State::Outdated,
     }
+}
+
+/// The SHA-256 of every picture OpenRAC put in Steam before its current ones (steam_retired.txt).
+const RETIRED: &str = include_str!("steam_retired.txt");
+
+/// Whether the file at `path` is a picture OpenRAC put there and has since made anew: such a
+/// picture is replaced, never one the player chose.
+fn retired(path: &Path) -> bool {
+    use sha2::{Digest, Sha256};
+    let Ok(bytes) = std::fs::read(path) else { return false };
+    let hash: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+    RETIRED.lines().any(|line| line.split_whitespace().next() == Some(hash.as_str()))
 }
 
 /// Whether Steam has a cover for the entry `id`: ours, or one the player chose, in any format.
@@ -318,22 +465,19 @@ fn is_flatpak(root: &Path) -> bool {
     real.components().any(|part| part.as_os_str() == "com.valvesoftware.Steam")
 }
 
-/// Where the launcher at `program` stands in the first Steam of `roots` that is there.
-pub fn state(roots: &[PathBuf], program: &Path) -> State {
-    state_for(roots, program, &Target::launcher())
-}
-
 /// Where the entry `target`, started through `program`, stands in the first Steam of `roots`.
-pub fn state_for(roots: &[PathBuf], program: &Path, target: &Target) -> State {
+pub fn state(roots: &[PathBuf], program: &Path, target: &Target, steam: &dyn Client) -> State {
     let Some(root) = found(roots) else {
         return State::NoSteam;
     };
     if is_flatpak(root) {
         return State::FlatpakSteam;
     }
-    match user_dir(root) {
-        Some(user) => state_of(&user, program, target),
+    match user_dir(root).map(|user| state_of(&user, program, target)) {
         None => State::NoUser,
+        Some(State::Added) => State::Added,
+        Some(_) if steam.started_us() => State::StartedBySteam,
+        Some(state) => state,
     }
 }
 
@@ -356,7 +500,8 @@ fn with_entry(
         return Err("Steam's list of shortcuts can't be read: it has no list.".into());
     };
 
-    if !entries.iter().any(|(_, entry)| target.matches(entry)) {
+    let exe = quoted(program);
+    if !entries.iter().any(|(_, entry)| target.matches(entry, &exe)) {
         let next = entries
             .iter()
             .filter_map(|(key, _)| std::str::from_utf8(key).ok()?.parse::<u64>().ok())
@@ -381,11 +526,10 @@ fn with_entry(
         ];
         entries.push((next.to_string().into_bytes(), Value::Map(fields)));
     }
-    let Some((_, Value::Map(fields))) = entries.iter_mut().find(|(_, entry)| target.matches(entry)) else {
+    let Some((_, Value::Map(fields))) = entries.iter_mut().find(|(_, entry)| target.matches(entry, &exe)) else {
         return Err("Steam's list of shortcuts can't be read: the new entry is not in it.".into());
     };
 
-    let exe = quoted(program);
     // An entry keeps its id across a moved launcher: the player's collections hang on it.
     let id = match get(fields, "appid") {
         Some(Value::Int(id)) => *id,
@@ -395,7 +539,14 @@ fn with_entry(
     set(fields, "appid", Value::Int(id));
     set(fields, "Exe", text(exe));
     set(fields, "StartDir", text(quoted(&start_dir(program))));
-    set(fields, "icon", text(icon(id).display().to_string()));
+    // An icon the player chose in Steam stays; one that is gone is ours again.
+    let chosen = match get(fields, "icon") {
+        Some(Value::Text(path)) => std::str::from_utf8(path).ok().filter(|p| !p.is_empty() && Path::new(p).is_file()),
+        _ => None,
+    };
+    if chosen.is_none() {
+        set(fields, "icon", text(icon(id).display().to_string()));
+    }
     // The launcher's window keeps Steam's Desktop Layout (mouse and keys); only the game gets the
     // game configuration.
     set(fields, "AllowDesktopConfig", Value::Int(1));
@@ -414,10 +565,11 @@ fn mark(path: &Path) -> Option<(u64, std::time::SystemTime)> {
     Some((meta.len(), meta.modified().ok()?))
 }
 
-/// Whether a list about to replace Steam's reads back, with the entry in it.
-fn valid(bytes: &[u8], target: &Target) -> bool {
+/// Whether a list about to replace Steam's reads back, with the entry for `program` in it.
+fn valid(bytes: &[u8], program: &Path, target: &Target) -> bool {
     let Ok(file) = parse(bytes) else { return false };
-    matches!(get(&file, "shortcuts"), Some(Value::Map(entries)) if entries.iter().any(|(_, e)| target.matches(e)))
+    let exe = quoted(program);
+    matches!(get(&file, "shortcuts"), Some(Value::Map(entries)) if entries.iter().any(|(_, e)| target.matches(e, &exe)))
 }
 
 /// Keeps a dated copy of the list and drops the oldest past `BACKUPS`.
@@ -467,16 +619,17 @@ fn art_names(id: u32) -> [(String, &'static str); 5] {
     ]
 }
 
-/// Puts each picture Steam does not have yet. A picture the player chose, in any format, stays.
+/// Puts each picture Steam does not have yet, and replaces OpenRAC's old ones. A picture the
+/// player chose, in any format, stays.
 fn write_art(grid: &Path, id: u32, art: &Art) -> std::io::Result<()> {
     std::fs::create_dir_all(grid)?;
     let bytes = [art.cover, art.wide, art.hero, art.logo, art.icon];
     for ((stem, ext), bytes) in art_names(id).into_iter().zip(bytes) {
-        if bytes.is_empty() || ["png", "jpg", "jpeg", "webp"].iter().any(|e| grid.join(format!("{stem}.{e}")).exists())
-        {
+        let target = grid.join(format!("{stem}.{ext}"));
+        let taken = ["png", "jpg", "jpeg", "webp"].iter().any(|e| grid.join(format!("{stem}.{e}")).exists());
+        if bytes.is_empty() || (taken && !retired(&target)) {
             continue;
         }
-        let target = grid.join(format!("{stem}.{ext}"));
         let partial = grid.join(format!("{stem}.{ext}.openrac-new"));
         let done = std::fs::write(&partial, bytes).and_then(|()| std::fs::rename(&partial, &target));
         if done.is_err() {
@@ -509,7 +662,7 @@ fn add_to(user: &Path, program: &Path, target: &Target, art: &Art, before_write:
         seen = mark(&list);
         (new, id) = with_entry(old.as_deref(), program, target, icon)?;
     }
-    if !valid(&new, target) {
+    if !valid(&new, program, target) {
         return Err("Steam's list of shortcuts can't be written: the new list does not read back.".into());
     }
     std::fs::create_dir_all(&config).map_err(failed)?;
@@ -523,28 +676,90 @@ fn add_to(user: &Path, program: &Path, target: &Target, art: &Art, before_write:
     write_art(&grid, id, art).map_err(failed)
 }
 
-/// Adds the launcher to the first Steam of `roots`, or updates its entry. What it stands at now.
-/// Steam may be open; if it does not show the entry, it shows it after a restart.
-pub fn add(roots: &[PathBuf], program: &Path, art: &Art) -> Result<State, String> {
-    add_for(roots, program, &Target::launcher(), art)
+/// Adds the entry `target`, which starts `program` (a game's with `--play`), to the first Steam of
+/// `roots`, or updates it. What it stands at now. An open Steam is closed for the write and
+/// opened again after it.
+pub fn add(roots: &[PathBuf], program: &Path, target: &Target, art: &Art, steam: &dyn Client) -> Result<State, String> {
+    add_waiting(roots, program, target, art, steam, CLOSE_WAIT)
 }
 
-/// The same for the entry `target`: a game's own, which starts `program` with `--play`.
-pub fn add_for(roots: &[PathBuf], program: &Path, target: &Target, art: &Art) -> Result<State, String> {
+/// [`add`], waiting at most `wait` for Steam to close.
+fn add_waiting(
+    roots: &[PathBuf],
+    program: &Path,
+    target: &Target,
+    art: &Art,
+    steam: &dyn Client,
+    wait: std::time::Duration,
+) -> Result<State, String> {
     let Some(root) = found(roots) else {
         return Err("Steam isn't installed here.".into());
     };
     if is_flatpak(root) {
         return Err(FLATPAK_STEAM.into());
     }
+    if program.to_string_lossy().contains('"') {
+        return Err("Steam can't start a program whose path has a \" in it. Move OpenRAC, then try again.".into());
+    }
     let user = user_dir(root).ok_or("Sign in to Steam once, then try again.")?;
-    add_to(&user, program, target, art, |_| ())?;
+    let open = steam.running(root);
+    if open {
+        if steam.started_us() {
+            return Err(STARTED_BY_STEAM.into());
+        }
+        steam.close(root)?;
+        let start = std::time::Instant::now();
+        while steam.running(root) {
+            if start.elapsed() > wait {
+                return Err("Steam did not close. Close Steam, then try again.".into());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+    }
+    let added = add_to(&user, program, target, art, |_| ());
+    if open {
+        steam.open(root);
+    }
+    added?;
     Ok(state_of(&user, program, target))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::RefCell;
+
+    /// A Steam that is closed, so the tests never close a real one.
+    struct Closed;
+
+    impl Client for Closed {
+        fn started_us(&self) -> bool {
+            false
+        }
+        fn running(&self, _: &Path) -> bool {
+            false
+        }
+        fn close(&self, _: &Path) -> Result<(), String> {
+            Ok(())
+        }
+        fn open(&self, _: &Path) {}
+    }
+
+    fn state(roots: &[PathBuf], program: &Path) -> State {
+        super::state(roots, program, &Target::launcher(), &Closed)
+    }
+
+    fn state_for(roots: &[PathBuf], program: &Path, target: &Target) -> State {
+        super::state(roots, program, target, &Closed)
+    }
+
+    fn add(roots: &[PathBuf], program: &Path, art: &Art) -> Result<State, String> {
+        super::add(roots, program, &Target::launcher(), art, &Closed)
+    }
+
+    fn add_for(roots: &[PathBuf], program: &Path, target: &Target, art: &Art) -> Result<State, String> {
+        super::add(roots, program, target, art, &Closed)
+    }
 
     const ART: Art = Art { cover: b"cover", wide: b"wide", hero: b"hero", logo: b"logo", icon: b"icon" };
 
@@ -601,7 +816,7 @@ mod tests {
         assert_eq!(entries.len(), 3);
         assert_eq!(entries[1].0, b"9");
         assert_eq!(entries[2].0, b"10");
-        assert!(Target::launcher().matches(&entries[2].1));
+        assert!(Target::launcher().matches(&entries[2].1, "\"/opt/openrac\""));
         assert_eq!(backups(&user), vec![theirs]);
     }
 
@@ -849,7 +1064,8 @@ mod tests {
         assert_eq!(add(&roots, program, &ART), Ok(State::Added));
         let ours = |list: &Path| {
             let entries = entries_of(list);
-            let Some((_, Value::Map(fields))) = entries.into_iter().find(|(_, e)| Target::launcher().matches(e)) else {
+            let Some((_, Value::Map(fields))) = entries.into_iter().find(|(_, e)| Target::launcher().matches(e, ""))
+            else {
                 panic!("no entry")
             };
             fields
@@ -862,7 +1078,7 @@ mod tests {
         let Some((_, Value::Map(entries))) = file.iter_mut().find(|(k, _)| is_key(k, "shortcuts")) else {
             panic!("no list")
         };
-        let Some((_, Value::Map(fields))) = entries.iter_mut().find(|(_, e)| Target::launcher().matches(e)) else {
+        let Some((_, Value::Map(fields))) = entries.iter_mut().find(|(_, e)| Target::launcher().matches(e, "")) else {
             panic!("no entry")
         };
         set(fields, "AllowDesktopConfig", Value::Int(0));
@@ -1060,5 +1276,215 @@ mod tests {
             .collect();
         assert_eq!(grid.len(), 1, "{grid:?}");
         assert!(grid[0].ends_with("_icon.png"));
+    }
+
+    /// A Steam that runs until it is closed, and notes what happened in which order.
+    struct Open {
+        started_us: bool,
+        closes: bool,
+        list: PathBuf,
+        seen: RefCell<Vec<String>>,
+    }
+
+    impl Open {
+        fn new(list: &Path) -> Open {
+            Open { started_us: false, closes: true, list: list.to_path_buf(), seen: RefCell::new(Vec::new()) }
+        }
+        fn note(&self, what: &str) {
+            let has = std::fs::read(&self.list).is_ok_and(|b| b.windows(7).any(|w| w == b"OpenRAC"));
+            self.seen.borrow_mut().push(format!("{what} {}", if has { "with" } else { "without" }));
+        }
+    }
+
+    impl Client for Open {
+        fn started_us(&self) -> bool {
+            self.started_us
+        }
+        fn running(&self, _: &Path) -> bool {
+            let seen = self.seen.borrow();
+            !(self.closes && seen.iter().any(|s| s.starts_with("close")) && !seen.iter().any(|s| s.starts_with("open")))
+        }
+        fn close(&self, _: &Path) -> Result<(), String> {
+            self.note("close");
+            Ok(())
+        }
+        fn open(&self, _: &Path) {
+            self.note("open");
+        }
+    }
+
+    #[test]
+    fn an_open_steam_is_closed_for_the_write_and_opened_after() {
+        let dir = tempfile::tempdir().unwrap();
+        let roots = [dir.path().to_path_buf()];
+        let user = steam(dir.path());
+        let list = user.join("config/shortcuts.vdf");
+        let steam = Open::new(&list);
+        assert_eq!(super::add(&roots, Path::new("/opt/openrac"), &Target::launcher(), &ART, &steam), Ok(State::Added));
+        assert_eq!(*steam.seen.borrow(), ["close without", "open with"]);
+    }
+
+    #[test]
+    fn a_steam_that_started_the_launcher_is_not_closed_and_nothing_is_added() {
+        let dir = tempfile::tempdir().unwrap();
+        let roots = [dir.path().to_path_buf()];
+        let user = steam(dir.path());
+        let list = user.join("config/shortcuts.vdf");
+        std::fs::write(&list, steams_list()).unwrap();
+        let steam = Open { started_us: true, ..Open::new(&list) };
+        let program = Path::new("/opt/openrac");
+        let game = Target::game("Ratchet & Clank", "rac1-pal");
+        assert_eq!(super::state(&roots, program, &game, &steam), State::StartedBySteam);
+        assert_eq!(super::add(&roots, program, &game, &ART, &steam), Err(STARTED_BY_STEAM.to_string()));
+        assert!(steam.seen.borrow().is_empty());
+        assert_eq!(std::fs::read(&list).unwrap(), steams_list());
+        // An entry already there is simply Added.
+        add_for(&roots, program, &game, &ART).unwrap();
+        assert_eq!(super::state(&roots, program, &game, &steam), State::Added);
+    }
+
+    #[test]
+    fn a_steam_that_does_not_close_leaves_the_list_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let roots = [dir.path().to_path_buf()];
+        let user = steam(dir.path());
+        let list = user.join("config/shortcuts.vdf");
+        std::fs::write(&list, steams_list()).unwrap();
+        let steam = Open { closes: false, ..Open::new(&list) };
+        let wait = std::time::Duration::from_millis(300);
+        let err = add_waiting(&roots, Path::new("/opt/openrac"), &Target::launcher(), &ART, &steam, wait);
+        assert_eq!(err, Err("Steam did not close. Close Steam, then try again.".to_string()));
+        assert_eq!(std::fs::read(&list).unwrap(), steams_list());
+        assert_eq!(*steam.seen.borrow(), ["close without"], "not opened again: it never closed");
+    }
+
+    /// `bytes` with the first `from` made `to`.
+    fn swap(bytes: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
+        let at = bytes.windows(from.len()).position(|w| w == from).unwrap();
+        [&bytes[..at], to, &bytes[at + from.len()..]].concat()
+    }
+
+    #[test]
+    fn a_game_renamed_in_steam_is_found_by_its_options() {
+        let dir = tempfile::tempdir().unwrap();
+        let roots = [dir.path().to_path_buf()];
+        let user = steam(dir.path());
+        let program = Path::new("/opt/openrac");
+        let game = Target::game("Ratchet & Clank", "rac1-pal");
+        add_for(&roots, program, &game, &ART).unwrap();
+        let list = user.join("config/shortcuts.vdf");
+        let renamed = swap(&std::fs::read(&list).unwrap(), b"Ratchet & Clank", b"My R&C");
+        std::fs::write(&list, swap(&renamed, b"--play rac1-pal", b"--play rac1-pal --update-mods")).unwrap();
+        assert_eq!(state_for(&roots, program, &game), State::Added);
+        add_for(&roots, program, &game, &ART).unwrap();
+        let entries = entries_of(&list);
+        assert_eq!(entries.len(), 1);
+        let Value::Map(fields) = &entries[0].1 else { panic!("not a map") };
+        assert_eq!(get(fields, "AppName"), Some(&Value::Text(b"My R&C".to_vec())), "the player's name stays");
+        // Not another version's entry, nor a longer id.
+        assert_eq!(state_for(&roots, program, &Target::game("Ratchet & Clank", "rac1-pa")), State::NotAdded);
+    }
+
+    #[test]
+    fn a_renamed_launcher_is_found_by_its_program_but_not_a_games_shortcut() {
+        let entry = |name: &str, options: &str| {
+            let mut fields = vec![(b"AppName".to_vec(), Value::Text(name.as_bytes().to_vec()))];
+            fields.push((b"Exe".to_vec(), Value::Text(b"\"/opt/openrac\"".to_vec())));
+            fields.push((b"LaunchOptions".to_vec(), Value::Text(options.as_bytes().to_vec())));
+            Value::Map(fields)
+        };
+        let launcher = Target::launcher();
+        assert!(launcher.matches(&entry("R&C launcher", ""), "\"/opt/openrac\""));
+        assert!(!launcher.matches(&entry("R&C launcher", ""), "\"/elsewhere\""));
+        assert!(!launcher.matches(&entry("Going Commando", "--rac2"), "\"/opt/openrac\""));
+        assert!(!launcher.matches(&entry("OpenRAC", "--play rac1-pal"), "\"/opt/openrac\""));
+        assert!(launcher.matches(&entry("OpenRAC", "--update-mods"), "\"/x\""));
+    }
+
+    #[test]
+    fn the_players_icon_stays_and_a_lost_one_is_ours_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let roots = [dir.path().to_path_buf()];
+        let user = steam(dir.path());
+        let list = user.join("config/shortcuts.vdf");
+        let icon = |list: &Path| {
+            let entries = entries_of(list);
+            let Value::Map(fields) = &entries[0].1 else { panic!("not a map") };
+            get(fields, "icon").cloned()
+        };
+        add(&roots, Path::new("/opt/openrac"), &ART).unwrap();
+        let ours = icon(&list);
+        let mine = dir.path().join("mine.png");
+        std::fs::write(&mine, b"mine").unwrap();
+        let Some(Value::Text(path)) = &ours else { panic!("no icon") };
+        std::fs::write(&list, swap(&std::fs::read(&list).unwrap(), path, mine.to_string_lossy().as_bytes())).unwrap();
+        add(&roots, Path::new("/opt/openrac"), &ART).unwrap();
+        assert_eq!(icon(&list), Some(Value::Text(mine.to_string_lossy().as_bytes().to_vec())));
+        std::fs::remove_file(&mine).unwrap();
+        add(&roots, Path::new("/opt/openrac"), &ART).unwrap();
+        assert_eq!(icon(&list), ours);
+    }
+
+    #[test]
+    fn openracs_old_pictures_are_replaced_and_the_players_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let roots = [dir.path().to_path_buf()];
+        let user = steam(dir.path());
+        let program = Path::new("/opt/openrac");
+        add(&roots, program, &ART).unwrap();
+        let entries = entries_of(&user.join("config/shortcuts.vdf"));
+        let Value::Map(fields) = &entries[0].1 else { panic!("not a map") };
+        let Some(Value::Int(id)) = get(fields, "appid") else { panic!("no id") };
+        let grid = user.join("config/grid");
+        let old = b"a hero the player chose";
+        // A picture the list holds: rac1's icon from before the Steam icons.
+        let Ok(old_icon) = std::fs::read("../../port/game/rac1-pal/icon.png") else { return };
+        assert!(retired_bytes(&old_icon), "the port's icon changed: update this test");
+        std::fs::write(grid.join(format!("{id}_icon.png")), &old_icon).unwrap();
+        std::fs::write(grid.join(format!("{id}_hero.jpg")), old).unwrap();
+        assert_eq!(state(&roots, program), State::Outdated);
+        assert_eq!(add(&roots, program, &ART), Ok(State::Added));
+        assert_eq!(std::fs::read(grid.join(format!("{id}_icon.png"))).unwrap(), b"icon");
+        assert_eq!(std::fs::read(grid.join(format!("{id}_hero.jpg"))).unwrap(), old, "not ours: it stays");
+    }
+
+    fn retired_bytes(bytes: &[u8]) -> bool {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f");
+        std::fs::write(&path, bytes).unwrap();
+        retired(&path)
+    }
+
+    #[test]
+    fn without_a_most_recent_mark_the_latest_sign_in_is_the_account() {
+        let text = "\"users\"\n{\n\t\"76561197960265770\"\n\t{\n\t\t\"Timestamp\"\t\t\"100\"\n\t}\n\t\"76561197960265771\"\n\t{\n\t\t\"MostRecent\"\t\t\"0\"\n\t\t\"Timestamp\"\t\t\"200\"\n\t}\n}\n";
+        assert_eq!(most_recent(text), Some("43".to_string()));
+    }
+
+    #[test]
+    fn a_path_with_a_quote_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let roots = [dir.path().to_path_buf()];
+        let user = steam(dir.path());
+        assert!(add(&roots, Path::new("/home/a\"b/openrac"), &ART).unwrap_err().contains("path"));
+        assert!(!user.join("config/shortcuts.vdf").exists());
+    }
+
+    #[test]
+    fn a_running_steam_is_the_normal_one_not_flathubs() {
+        let dir = tempfile::tempdir().unwrap();
+        let process = |pid: &str, comm: &str, cgroup: &str| {
+            let p = dir.path().join(pid);
+            std::fs::create_dir_all(&p).unwrap();
+            std::fs::write(p.join("comm"), comm).unwrap();
+            std::fs::write(p.join("cgroup"), cgroup).unwrap();
+        };
+        process("1", "systemd\n", "0::/init.scope\n");
+        process("7", "steamwebhelper\n", "0::/user.slice\n");
+        assert!(!linux_steam_runs(dir.path()));
+        process("9", "steam\n", "0::/user.slice/app-flatpak-com.valvesoftware.Steam-1.scope\n");
+        assert!(!linux_steam_runs(dir.path()), "Flathub's");
+        process("12", "steam\n", "0::/user.slice/app-steam@x.service\n");
+        assert!(linux_steam_runs(dir.path()));
     }
 }
