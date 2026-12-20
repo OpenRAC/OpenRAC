@@ -1792,7 +1792,71 @@ typedef struct openrac_particle_texture {
  * Render-only identity, not an inventory item or gameplay moby class. Since 1.32. */
 #define OPENRAC_RAC1_OTHER_GAME_VISUAL 0x7FF
 
+/* Generic visual definitions: copied from the mod, retained until it unloads. Since 1.43. */
+#define OPENRAC_VISUAL_FRAMES 5
+#define OPENRAC_VISUAL_COLOURS_MAX 8
+#define OPENRAC_VISUAL_DEFINITIONS_MAX 64
+#define OPENRAC_VISUAL_IMAGE_MAX 512
+#define OPENRAC_VISUAL_ID_FIRST 65536
+/* Framing paths, Ratchet & Clank only (other games keep the game's placing): world, inset picture,
+ * preview model, animated pickup, display case. */
+#define OPENRAC_VISUAL_WORLD 0
+#define OPENRAC_VISUAL_INSET 1
+#define OPENRAC_VISUAL_PREVIEW 2
+#define OPENRAC_VISUAL_ANIMATED_PICKUP 3
+#define OPENRAC_VISUAL_DISPLAY_CASE 4
+/* Frame flags: preserve spin, and enable the local pivot. Zero holds the model still. */
+#define OPENRAC_VISUAL_SPIN 1u
+#define OPENRAC_VISUAL_PIVOT 2u
+/* Material options: remove texture hue, and remove material tint/metal reflection. */
+#define OPENRAC_VISUAL_NEUTRAL_TEXTURE 1u
+#define OPENRAC_VISUAL_NEUTRAL_MATERIAL 2u
+/* Replace original vertex RGB with the tint/ramp instead of multiplying it; vertex alpha is preserved. */
+#define OPENRAC_VISUAL_REPLACE_COLOUR 4u
+
+typedef struct openrac_visual_frame {
+    /* Offset in world units; inset and preview X/Y are screen pixels at the model's depth. */
+    float x, y, z;
+    /* Multiplier, at most 1000; rotation in degrees about local X/Y/Z. Scale 0 keeps the game's
+     * framing for this path (the rest of the frame is then ignored), so a zeroed frame is valid. */
+    float scale, pitch, yaw, roll;
+    /* Optional local rotation pivot and OPENRAC_VISUAL_SPIN/PIVOT flags. */
+    float pivot[3];
+    uint32_t flags;
+} openrac_visual_frame;
+
+typedef struct openrac_visual_overlay {
+    /* Straight-alpha RGBA8, row-major, copied during registration. Both dimensions zero disables it. */
+    uint32_t width, height;
+    const uint8_t* rgba;
+    /* Crop of the original texture beneath the overlay: left, top, right, bottom in 0..1 UVs. */
+    float source_uv[4];
+    /* The model's box faces to put the image on: bits 2*axis (negative) and 2*axis+1 (positive),
+     * axes X/Y/Z. A face takes the triangles that lie flat on it and cover most of it; the image is
+     * laid upright on each (local Z up, Y up on the Z faces). */
+    uint32_t faces;
+} openrac_visual_overlay;
+
+typedef struct openrac_visual_definition {
+    /* sizeof(openrac_visual_definition); source_class names an extracted native class, never another definition. */
+    uint32_t size;
+    int32_t source_class;
+    /* Multiplicative RGBA tint, each 0..1, and OPENRAC_VISUAL_NEUTRAL_* / OPENRAC_VISUAL_REPLACE_COLOUR flags. */
+    float tint[4];
+    uint32_t flags;
+    /* Optional piecewise-linear vertex colour ramp along a bounds-normalised local axis (0=X, 1=Y, 2=Z).
+     * Stops are strictly increasing in 0..1; multiple stops begin at 0 and end at 1. Count 0 disables it. */
+    uint32_t colour_axis, colour_count;
+    float positions[OPENRAC_VISUAL_COLOURS_MAX];
+    float colours[OPENRAC_VISUAL_COLOURS_MAX][4];
+    /* Caller-defined transparent overlay and framing for each display path (OPENRAC_VISUAL_WORLD
+     * and on). A frame left at scale 0 keeps the game's framing for the source class. */
+    openrac_visual_overlay overlay;
+    openrac_visual_frame frames[OPENRAC_VISUAL_FRAMES];
+} openrac_visual_definition;
+
 /* A render-only replacement: the live moby's address and a class from the extracted game (-1 hides it).
+ * oclass may also be an id returned by moby_visual_register for this mod.
  * height 0 preserves the original model's displayed height; positive values set world units.
  * Neither the moby's class, animation, collision nor update state is modified. Since 1.22. */
 typedef struct openrac_moby_visual {
@@ -3520,6 +3584,11 @@ typedef struct openrac_api {
      * OPENRAC_UI_SPECIALS_ITEMS_MAX, or OPENRAC_HOOK_TOO_LATE after openrac_mod_load. A game without such a page shows none.
      * Since 1.43. */
     int (*ui_specials_item)(openrac_mod* mod, const char* label, int page);
+    /* Registers a private render-only variant of a native model with caller-defined colours,
+     * texture overlay and framing. Copies all input, including image pixels. Returns an id for
+     * moby_visuals, stable across level loads until the mod unloads, or OPENRAC_HOOK_UNKNOWN for
+     * invalid input or the per-mod limit. Gameplay and native classes stay unchanged. Since 1.43. */
+    int (*moby_visual_register)(openrac_mod* mod, const openrac_visual_definition* definition);
 } openrac_api;
 
 /* ------------------------------------------------------------------------------------------ *

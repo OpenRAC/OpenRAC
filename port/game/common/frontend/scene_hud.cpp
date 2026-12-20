@@ -17,6 +17,7 @@
 #include "renderer/direct/direct.h"
 #include "renderer/gl/gl.h"
 #include "scene/vendor_preview.h"
+#include "scene/visual_frame.h"
 #if defined(OPENRAC_VULKAN)
 #include "renderer/vulkan/vkgl.h"
 #endif
@@ -99,7 +100,9 @@ void draw_preview_items(
         }
 
         auto inset = panel;
-        const auto& adjustment = scene::vendor_preview::get(moby.preview_item_class);
+        const auto adjustment = moby.visual_frame
+                                    ? scene::visual_frame(*moby.visual_frame).model
+                                    : scene::vendor_preview::get(moby.preview_item_class);
 
         inset.camera.projection =
             scene::vendor_preview::projection(panel.camera.projection, adjustment);

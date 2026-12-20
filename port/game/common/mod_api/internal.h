@@ -71,6 +71,9 @@ struct openrac_mod {
     fs::path dir;                                 // its folder (1.12: props' meshes, sounds)
     openrac_mod_unload_fn unload = nullptr;       // Its openrac_mod_unload, or null for none.
 
+    // Immutable render definitions owned until this mod unloads; guarded by g_props_lock.
+    std::vector<std::shared_ptr<const openrac::mods::VisualDefinition>> visual_definitions;
+
     // What a party needs of it (interface 1.14): its settings as text, made when first asked and
     // kept for the life of the mod (the table hands out their strings), the rules it published
     // (none yet: not published), how often, and who takes the host's rules.
@@ -959,5 +962,7 @@ int api_play_card(openrac_mod* mod, const char* key, const openrac_card* card);
 void drop_texts(const openrac_mod* mod);
 
 int api_text_table(openrac_mod* mod, const openrac_text* texts, int count);
+
+int api_moby_visual_register(openrac_mod* mod, const openrac_visual_definition* definition);
 
 }  // namespace openrac::mods::detail

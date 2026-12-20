@@ -1513,6 +1513,7 @@ void fill_api(const Host& host) {
     g_api.service_find = api_service_find;
     g_api.play_card = api_play_card;
     g_api.text_table = api_text_table;
+    g_api.moby_visual_register = api_moby_visual_register;
     g_api_without_native_vulkan = g_api;
     g_api_without_native_vulkan.graphics = api_graphics_without_native_vulkan;
 }

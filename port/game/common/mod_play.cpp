@@ -982,6 +982,22 @@ std::uint32_t sprite_tint() {
     return g_sprite_tint;
 }
 
+std::shared_ptr<const VisualDefinition> visual_definition(int id) {
+    // Native classes require no registry lookup.
+    if (id < OPENRAC_VISUAL_ID_FIRST) {
+        return {};
+    }
+    const std::lock_guard<std::mutex> lock(g_props_lock);
+    for (const auto& mod : g_loaded) {
+        for (const auto& definition : mod->visual_definitions) {
+            if (definition->id == id) {
+                return definition;
+            }
+        }
+    }
+    return {};
+}
+
 std::vector<int> visual_classes() {
     const std::lock_guard<std::mutex> lock(g_props_lock);
 
@@ -1606,6 +1622,20 @@ void drop_mod_outputs(const openrac_mod* mod) {
     {
         const std::lock_guard<std::mutex> lock(g_props_lock);
         std::erase_if(g_visuals, [&](const auto& set) { return set.mod == mod; });
+        // Remove private import ids with their output; an in-flight snapshot still owns its data.
+        bool removed = false;
+        for (const auto& owner : g_loaded) {
+            if (owner.get() != mod) {
+                continue;
+            }
+            for (const auto& definition : owner->visual_definitions) {
+                removed |= std::erase(g_visual_classes, definition->id) != 0;
+            }
+        }
+        if (removed) {
+            ++g_visual_generation;
+        }
+
         std::erase_if(g_materials, [&](const MaterialEntry& e) { return e.mod == mod; });
         std::erase_if(g_class_materials, [&](const auto& c) { return c.second.mod == mod; });
     }

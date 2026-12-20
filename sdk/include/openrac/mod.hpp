@@ -1262,6 +1262,18 @@ public:
                && m_api->moby_visuals(m_handle, visuals, count) == OPENRAC_HOOK_OK;
     }
 
+    // Since 1.43: whether a private visual definition can be registered on this port.
+    bool has_visual_definitions() const {
+        return m_api->api_minor >= 43
+            && m_api->size >= offsetof(openrac_api, moby_visual_register) + sizeof(void*)
+            && m_api->moby_visual_register != nullptr;
+    }
+
+    // Copies a private render definition; returns its moby_visuals identity, or -1 when refused.
+    int moby_visual_register(const openrac_visual_definition& definition) const {
+        return has_visual_definitions() ? m_api->moby_visual_register(m_handle, &definition) : -1;
+    }
+
     // Since 1.22: a lasting copy of `text` (UTF-8) in game memory, for a text hook to return;
     // 0 at the limit or on a port without it.
     gaddr guest_text(const char* text) const {

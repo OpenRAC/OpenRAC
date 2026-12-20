@@ -281,6 +281,21 @@ checks api->api_minor before it uses anything newer than the minor it was built 
 | `OPENRAC_PARTICLE_TEXTURE_FIRST` | `128` | The ids particle_texture_register returns: the value a particle record's texture byte takes. Since 1.33. |
 | `OPENRAC_PARTICLE_TEXTURE_COUNT` | `128` |  |
 | `OPENRAC_RAC1_OTHER_GAME_VISUAL` | `0x7FF` | RAC1: another game's reward, drawn as a Gold Bolt with its own vendor framing. Render-only identity, not an inventory item or gameplay moby class. Since 1.32. |
+| `OPENRAC_VISUAL_FRAMES` | `5` | Generic visual definitions: copied from the mod, retained until it unloads. Since 1.43. |
+| `OPENRAC_VISUAL_COLOURS_MAX` | `8` |  |
+| `OPENRAC_VISUAL_DEFINITIONS_MAX` | `64` |  |
+| `OPENRAC_VISUAL_IMAGE_MAX` | `512` |  |
+| `OPENRAC_VISUAL_ID_FIRST` | `65536` |  |
+| `OPENRAC_VISUAL_WORLD` | `0` | Framing paths, Ratchet & Clank only (other games keep the game's placing): world, inset picture, preview model, animated pickup, display case. |
+| `OPENRAC_VISUAL_INSET` | `1` |  |
+| `OPENRAC_VISUAL_PREVIEW` | `2` |  |
+| `OPENRAC_VISUAL_ANIMATED_PICKUP` | `3` |  |
+| `OPENRAC_VISUAL_DISPLAY_CASE` | `4` |  |
+| `OPENRAC_VISUAL_SPIN` | `1u` | Frame flags: preserve spin, and enable the local pivot. Zero holds the model still. |
+| `OPENRAC_VISUAL_PIVOT` | `2u` |  |
+| `OPENRAC_VISUAL_NEUTRAL_TEXTURE` | `1u` | Material options: remove texture hue, and remove material tint/metal reflection. |
+| `OPENRAC_VISUAL_NEUTRAL_MATERIAL` | `2u` |  |
+| `OPENRAC_VISUAL_REPLACE_COLOUR` | `4u` | Replace original vertex RGB with the tint/ramp instead of multiplying it; vertex alpha is preserved. |
 | `OPENRAC_MOBY_VISUALS_MAX` | `512` | Maximum replacements a mod submits for one frame. Since 1.22. |
 | `OPENRAC_MOBY_MATERIAL_NONE` | `0` | None: the moby drawn as the game draws it again (clears the mod's material on it). |
 | `OPENRAC_MOBY_MATERIAL_TINT` | `1` | Its colours times rgb (0xRRGGBB, 0xFF a channel as it is). |
@@ -1273,9 +1288,42 @@ the kind does not use is ignored. Zero-fill the struct, then set what the effect
 | `uint8_t indices[OPENRAC_PARTICLE_TEXTURE_SIDE * OPENRAC_PARTICLE_TEXTURE_SIDE]` |  |
 | `uint8_t clut[1024]` |  |
 
+## `openrac_visual_frame`
+
+| Member | |
+|---|---|
+| `float x, y, z` | Offset in world units; inset and preview X/Y are screen pixels at the model's depth. |
+| `float scale, pitch, yaw, roll` | Multiplier, at most 1000; rotation in degrees about local X/Y/Z. Scale 0 keeps the game's framing for this path (the rest of the frame is then ignored), so a zeroed frame is valid. |
+| `float pivot[3]` | Optional local rotation pivot and OPENRAC_VISUAL_SPIN/PIVOT flags. |
+| `uint32_t flags` |  |
+
+## `openrac_visual_overlay`
+
+| Member | |
+|---|---|
+| `uint32_t width, height` | Straight-alpha RGBA8, row-major, copied during registration. Both dimensions zero disables it. |
+| `const uint8_t* rgba` |  |
+| `float source_uv[4]` | Crop of the original texture beneath the overlay: left, top, right, bottom in 0..1 UVs. |
+| `uint32_t faces` | The model's box faces to put the image on: bits 2*axis (negative) and 2*axis+1 (positive), axes X/Y/Z. A face takes the triangles that lie flat on it and cover most of it; the image is laid upright on each (local Z up, Y up on the Z faces). |
+
+## `openrac_visual_definition`
+
+| Member | |
+|---|---|
+| `uint32_t size` | sizeof(openrac_visual_definition); source_class names an extracted native class, never another definition. |
+| `int32_t source_class` |  |
+| `float tint[4]` | Multiplicative RGBA tint, each 0..1, and OPENRAC_VISUAL_NEUTRAL_* / OPENRAC_VISUAL_REPLACE_COLOUR flags. |
+| `uint32_t flags` |  |
+| `uint32_t colour_axis, colour_count` | Optional piecewise-linear vertex colour ramp along a bounds-normalised local axis (0=X, 1=Y, 2=Z). Stops are strictly increasing in 0..1; multiple stops begin at 0 and end at 1. Count 0 disables it. |
+| `float positions[OPENRAC_VISUAL_COLOURS_MAX]` |  |
+| `float colours[OPENRAC_VISUAL_COLOURS_MAX][4]` |  |
+| `openrac_visual_overlay overlay` | Caller-defined transparent overlay and framing for each display path (OPENRAC_VISUAL_WORLD and on). A frame left at scale 0 keeps the game's framing for the source class. |
+| `openrac_visual_frame frames[OPENRAC_VISUAL_FRAMES]` |  |
+
 ## `openrac_moby_visual`
 
 A render-only replacement: the live moby's address and a class from the extracted game (-1 hides it).
+oclass may also be an id returned by moby_visual_register for this mod.
 height 0 preserves the original model's displayed height; positive values set world units.
 Neither the moby's class, animation, collision nor update state is modified. Since 1.22.
 
@@ -1584,3 +1632,4 @@ which thread, is the provider's to say. Since 1.42.
 | `int (*play_card)(openrac_mod* mod, const char* key, const openrac_card* card)` | Shows a card at the top of the screen, as the port's own messages (openrac_card: a title, a quieter line, an icon, a time and a bar). `key` is the mod's name for the card: a later call with the same key updates it in place, and a null card or an empty title takes it away. Cards wait while the menu is out; they go with the mod when it unloads. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN for no key, an icon this port lacks or a card of a size it cannot read. Since 1.43. |
 | `int (*text_table)(openrac_mod* mod, const openrac_text* texts, int count)` | The game's texts as the mod gives them (openrac_text): replaces the mod's table with `texts` (count 0 clears it; the port copies them). Each text is in the game's own bytes, as the game's text has them, at most 1,023 bytes. Wherever the game shows a text the table has, by its id or by its original line, it shows the mod's, copied into game memory at its first showing (the game's own when the port's string region is nearly full); a text of two mods' tables is the one of the mod that set its table first. Ratchet & Clank only for now: its msg_string, help window and travel scenes' subtitles. Any time. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN for no mod, another game, a count below 0, a null array with a count, a null or too long text or an unknown kind (nothing changes then). Since 1.43. |
 | `int (*ui_specials_item)(openrac_mod* mod, const char* label, int page)` | Adds an item named `label` at the bottom of the pause menu's Specials page in a level, under the game's own items, which opens the mod's `page` (ui_page) as ui_pause_item's items do. Going Commando: the mods' items share one row with the Help page's Gadgets icon; one item names the row and opens its page, several are named "Mods" and open a list of them to pick from. The page is drawn as a pause item's (OPENRAC_UI_LIST suits a log). Returns OPENRAC_HOOK_OK, OPENRAC_HOOK_UNKNOWN for no label, a page that is not the mod's, or past OPENRAC_UI_SPECIALS_ITEMS_MAX, or OPENRAC_HOOK_TOO_LATE after openrac_mod_load. A game without such a page shows none. Since 1.43. |
+| `int (*moby_visual_register)(openrac_mod* mod, const openrac_visual_definition* definition)` | Registers a private render-only variant of a native model with caller-defined colours, texture overlay and framing. Copies all input, including image pixels. Returns an id for moby_visuals, stable across level loads until the mod unloads, or OPENRAC_HOOK_UNKNOWN for invalid input or the per-mod limit. Gameplay and native classes stay unchanged. Since 1.43. |

@@ -140,7 +140,13 @@ int api_moby_visuals(openrac_mod* mod, const openrac_moby_visual* visuals, int c
         const auto& v = visuals[i];
 
         // A moby record is 0x100 bytes, a class 16 bits (assumed), a height 0 to 100 units.
-        if (!v.moby || v.moby > UINT32_MAX - 0x100u || v.oclass < -1 || v.oclass > 0xFFFF
+        if (!v.moby || v.moby > UINT32_MAX - 0x100u || v.oclass < -1
+            || (v.oclass > 0xFFFF
+                && std::none_of(
+                    mod->visual_definitions.begin(),
+                    mod->visual_definitions.end(),
+                    [&](const auto& definition) { return definition->id == v.oclass; }
+                ))
             || !std::isfinite(v.height) || v.height < 0 || v.height > 100) {
             return OPENRAC_HOOK_UNKNOWN;
         }
@@ -1467,6 +1473,26 @@ int api_text_table(openrac_mod* mod, const openrac_text* texts, int count) {
     }
 
     return OPENRAC_OK;
+}
+
+// openrac_api.moby_visual_register. Since 1.43.
+int api_moby_visual_register(openrac_mod* mod, const openrac_visual_definition* definition) {
+    return c_boundary::call("visual registration", OPENRAC_HOOK_UNKNOWN, [&] {
+        // Bad input changes no definitions or renderer state.
+        if (!mod || !definition || !valid_visual_definition(*definition)) {
+            return OPENRAC_HOOK_UNKNOWN;
+        }
+        const std::lock_guard<std::mutex> lock(g_props_lock);
+        // Each mod has a bounded number of immutable definitions, and ids never wrap.
+        if (mod->visual_definitions.size() >= OPENRAC_VISUAL_DEFINITIONS_MAX
+            || g_visual_generation > static_cast<unsigned>(INT32_MAX - OPENRAC_VISUAL_ID_FIRST)) {
+            return OPENRAC_HOOK_UNKNOWN;
+        }
+        const int id = OPENRAC_VISUAL_ID_FIRST + static_cast<int>(g_visual_generation);
+        mod->visual_definitions.push_back(copy_visual_definition(id, *definition));
+        ++g_visual_generation;
+        return id;
+    });
 }
 
 }  // namespace openrac::mods::detail

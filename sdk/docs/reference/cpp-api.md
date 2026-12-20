@@ -229,6 +229,8 @@ One of the mod's pages of the game's own menus (Mod::ui_page): set what it shows
 | `bool developer_menu_set_label(std::uint32_t action, const char* label) const` | Since 1.10: the row `action`'s label, copied. False when refused or the port has none. |
 | `bool has_presentation() const` | Since 1.22: whether the port has moby_visuals(), guest_text(), sprite_tint() and pickup_animation(). |
 | `bool moby_visuals(const openrac_moby_visual* visuals, int count) const` | Since 1.22: the mod's render-only moby looks for this level load (`count` 0 clears them). False for bad input or a port without it. |
+| `bool has_visual_definitions() const` | Since 1.43: whether a private visual definition can be registered on this port. |
+| `int moby_visual_register(const openrac_visual_definition& definition) const` | Copies a private render definition; returns its moby_visuals identity, or -1 when refused. |
 | `gaddr guest_text(const char* text) const` | Since 1.22: a lasting copy of `text` (UTF-8) in game memory, for a text hook to return; 0 at the limit or on a port without it. |
 | `bool has_text_table() const` | Since 1.43: whether the port has text_table(). |
 | `bool text_table(const openrac_text* texts, int count) const` | Since 1.43: the game's texts as the mod gives them (openrac_text, in the game's own bytes): replaces the mod's table, an empty one clears it. False for bad input or a port without it. |

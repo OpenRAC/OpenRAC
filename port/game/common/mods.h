@@ -27,6 +27,7 @@
 #include "openrac/guest.h"
 #include "openrac/openrac_mod.h"
 #include "openrac/script_binding.h"
+#include "visual_definition.h"
 
 namespace openrac::mods {
 
@@ -345,6 +346,9 @@ std::vector<PropDraw> props_drawn();
 void prop_placed(int id, const std::array<float, 16>& matrix);
 
 // Render-only appearances, kept separately from game memory and scoped to one level load.
+// Returns an immutable mod-owned render definition, or null for a native/unknown identity.
+std::shared_ptr<const VisualDefinition> visual_definition(int id);
+
 // Returns the classes the mods' moby looks (openrac_api.moby_visuals) ask the renderer to import.
 std::vector<int> visual_classes();
 // Returns a count that grows whenever visual_classes changes.

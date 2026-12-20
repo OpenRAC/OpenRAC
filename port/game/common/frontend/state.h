@@ -38,6 +38,7 @@
 #include "game/common/frontend/tick_picture.h"
 #include "game/common/profile.h"
 #include "openrac/guest.h"
+#include "openrac/openrac_mod.h"
 #include "platform/input.h"
 #include "platform/window.h"
 #include "renderer/effects/haze.h"
@@ -185,6 +186,8 @@ struct Kept {
         bool on_screen = false;
         // The vendor preview item it shows, -1 for none.
         int preview_item_class = -1;
+        // Copied on the game thread; graphics never reads a live mod registry.
+        std::optional<openrac_visual_frame> visual_frame{};
     };
 
     std::vector<TargetMoby> target_mobys;

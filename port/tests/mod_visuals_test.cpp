@@ -197,6 +197,62 @@ void test_texts_are_checked_shown_and_dropped(openrac_mod* first, openrac_mod* s
     mods::detail::g_host = nullptr;
 }
 
+// Registers a copied variant, rejects cross-mod ids and invalid inputs, and releases ownership on unload.
+void test_visual_definitions_are_owned_and_checked() {
+    auto first = std::make_unique<openrac_mod>();
+    auto second = std::make_unique<openrac_mod>();
+    auto* owner = first.get();
+    auto* other = second.get();
+    mods::detail::g_loaded.push_back(std::move(first));
+    mods::detail::g_loaded.push_back(std::move(second));
+    openrac_visual_definition style{};
+    style.size = sizeof style;
+    style.source_class = 7;
+    std::fill_n(style.tint, 4, 1.0f);
+    // Every frame but the last is the mod's; the last, left zero, keeps the game's framing.
+    for (int path = 0; path + 1 < OPENRAC_VISUAL_FRAMES; ++path) {
+        style.frames[path].scale = 1;
+    }
+    std::uint8_t pixel[] = {30, 90, 180, 255};
+    style.overlay = {1, 1, pixel, {0, 0, 1, 1}, 63};
+    const int id = mods::detail::api_moby_visual_register(owner, &style);
+    CHECK(id >= OPENRAC_VISUAL_ID_FIRST);
+    auto snapshot = mods::visual_definition(id);
+    CHECK(snapshot && snapshot->pixels[0] == 30 && snapshot->style.overlay.rgba == nullptr);
+    pixel[0] = 200;
+    style.frames[0].x = 99;
+    CHECK(snapshot->pixels[0] == 30 && snapshot->style.frames[0].x == 0);
+    const openrac_moby_visual visual{0x10000, id, 1};
+    CHECK(mods::detail::api_moby_visuals(owner, &visual, 1) == OPENRAC_HOOK_OK);
+    CHECK(mods::detail::api_moby_visuals(other, &visual, 1) == OPENRAC_HOOK_UNKNOWN);
+    ++load_count();
+    CHECK(mods::moby_visuals().empty() && mods::visual_definition(id) == snapshot);
+    CHECK(mods::detail::api_moby_visuals(owner, &visual, 1) == OPENRAC_HOOK_OK);
+    style.source_class = id;
+    CHECK(mods::detail::api_moby_visual_register(owner, &style) == OPENRAC_HOOK_UNKNOWN);
+    style.source_class = 7;
+    style.overlay.width = OPENRAC_VISUAL_IMAGE_MAX + 1;
+    CHECK(mods::detail::api_moby_visual_register(owner, &style) == OPENRAC_HOOK_UNKNOWN);
+    style.overlay.width = 1;
+    style.frames[0].scale = std::numeric_limits<float>::quiet_NaN();
+    CHECK(mods::detail::api_moby_visual_register(owner, &style) == OPENRAC_HOOK_UNKNOWN);
+    style.frames[0].scale = -1;
+    CHECK(mods::detail::api_moby_visual_register(owner, &style) == OPENRAC_HOOK_UNKNOWN);
+    style.frames[0].scale = 1;
+    style.colour_count = 2;
+    CHECK(mods::detail::api_moby_visual_register(owner, &style) == OPENRAC_HOOK_UNKNOWN);
+    style.colour_count = 0;
+    for (int n = 1; n < OPENRAC_VISUAL_DEFINITIONS_MAX; ++n) {
+        CHECK(mods::detail::api_moby_visual_register(owner, &style) >= OPENRAC_VISUAL_ID_FIRST);
+    }
+    CHECK(mods::detail::api_moby_visual_register(owner, &style) == OPENRAC_HOOK_UNKNOWN);
+    mods::drop_figures(owner);
+    const auto classes = mods::visual_classes();
+    CHECK(std::find(classes.begin(), classes.end(), id) == classes.end());
+    mods::detail::g_loaded.clear();
+    CHECK(!mods::visual_definition(id) && snapshot->pixels[0] == 30);
+}
+
 // The sprite tint call returns the tint it replaces, UINT32_MAX for none.
 void test_sprite_tint_returns_the_one_before(const openrac_api& api, openrac_mod* first) {
     CHECK(api.sprite_tint(first, 0x20647Fu) == UINT32_MAX);
@@ -226,6 +282,7 @@ int main() {
     test_guest_text_survives_a_restore(api, first, address);
     test_texts_are_checked_shown_and_dropped(first, second);
     test_sprite_tint_returns_the_one_before(api, first);
+    test_visual_definitions_are_owned_and_checked();
     mods::reset_play();
 
     return test::result();

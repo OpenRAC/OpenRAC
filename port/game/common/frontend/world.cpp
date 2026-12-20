@@ -82,6 +82,7 @@
 #include "scene/level.h"
 #include "scene/level_renderer.h"
 #include "scene/pickup_preview.h"
+#include "scene/visual_model.h"
 #include "settings.h"
 #if defined(OPENRAC_VULKAN)
 #include "renderer/vulkan/vkgl.h"
@@ -612,6 +613,16 @@ gaddr occlusion_in_ram() {
                       : openrac_relocate_data(occlusion_address());
 }
 
+// Installs an imported model after applying its mod-owned options to its private scene copy.
+void install_visual_model(scene::LevelData& level, int id, std::uint32_t model) {
+    if (const auto definition = mods::visual_definition(id)) {
+        if (!scene::visual_model::apply(level, model, definition->style, definition->pixels)) {
+            log::warn("cannot apply visual definition {}", id);
+        }
+    }
+    level.moby_classes[id] = {model, false};
+}
+
 // Uploads a level's geometry; while the boot program runs (the title and the main menu), the title
 // world's, or level 0's when the title world was not extracted.
 // NOLINTNEXTLINE(readability-function-size): its steps hold rac1's game-id branches, owned by P3-02
@@ -854,12 +865,14 @@ void use_level(int number) {
     // Each render-only class the mods draw.
     for (const int id : visual_classes) {
         // rac1's vendor previews draw some classes with another class's mesh.
-        const int mesh_class =
+        const auto definition = mods::visual_definition(id);
+        const int native_class =
             g->render.level.game == "rac1" ? scene::vendor_preview::model_class(id) : id;
+        const int mesh_class = definition ? definition->style.source_class : native_class;
 
         // Gold meshes have their own display skeleton and seq_00 pose. A base
         // weapon's native joint palette must never be applied to a gold mesh.
-        if (g->render.level.game == "rac1" && id >= 0x5B0 && id < 0x5BA) {
+        if (g->render.level.game == "rac1" && mesh_class >= 0x5B0 && mesh_class < 0x5BA) {
             bool loaded = false;
 
             // rac1's levels 0 to 19, the first one that has the gold mesh.
@@ -883,7 +896,7 @@ void use_level(int number) {
                         log::warn("Gold weapon {}: cannot load its own display pose", id);
                     }
 
-                    g->render.level.moby_classes[id] = {*model, false};
+                    install_visual_model(g->render.level, id, *model);
                     loaded = true;
                     break;
                 }
@@ -896,7 +909,7 @@ void use_level(int number) {
         }
 
         // Infobot reward previews use Kerwan's train/elevator bot and its idle loop.
-        if (g->render.level.game == "rac1" && id == 0x2EE) {
+        if (g->render.level.game == "rac1" && mesh_class == 0x2EE) {
             const auto mesh = g->levels / "level_03/mobys/moby_750.glb";
             std::string why;
 
@@ -915,7 +928,7 @@ void use_level(int number) {
                     );
                 }
 
-                g->render.level.moby_classes[id] = {*model, false};
+                install_visual_model(g->render.level, id, *model);
                 continue;
             }
         }
@@ -940,7 +953,7 @@ void use_level(int number) {
 
             // A mesh that cannot be read leaves the search going.
             if (const auto model = scene::load_model(mesh, g->render.level, why)) {
-                g->render.level.moby_classes[id] = {*model, false};
+                install_visual_model(g->render.level, id, *model);
                 break;
             }
         }

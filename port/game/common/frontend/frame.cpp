@@ -81,6 +81,7 @@
 #include "scene/moby_pose.h"
 #include "scene/moby_shadow.h"
 #include "scene/preview_transform.h"
+#include "scene/visual_frame.h"
 
 namespace openrac::frontend {
 
@@ -2722,6 +2723,14 @@ std::optional<scene::GameScenery> scenery_matrices(
     return std::move(captured.scenery);
 }
 
+// A mod definition's framing for display path `path`, or null for the game's own framing: no
+// definition, or a frame the mod left at scale 0.
+const openrac_visual_frame* definition_frame(const mods::VisualDefinition* definition, int path) {
+    return definition != nullptr && definition->style.frames[path].scale > 0
+               ? &definition->style.frames[path]
+               : nullptr;
+}
+
 // Reads the live mobys this tick: which are drawn, how (blend, light, colour, the camera they
 // were drawn with) and in what pose, and the hero's shadow. Mobys the game drew but did not list
 // are added to `state`. `world_ran`, `only_own_camera`: the world renderers ran this tick, and
@@ -3236,16 +3245,26 @@ TickMobys pose_mobys(
             std::find_if(replacements.rbegin(), replacements.rend(), [&](const auto& v) {
                 return v.moby == m.address && g->render.level.moby_classes.contains(v.oclass);
             });
+        const auto definition = replacement == replacements.rend()
+                                    ? nullptr
+                                    : mods::visual_definition(replacement->oclass);
         // NOLINTBEGIN(readability-avoid-nested-conditional-operator): its rac1 branch is owned by P3-02
-        const int replacement_class = replacement == replacements.rend() ? -1
-                                      : g->render.level.game == "rac1"
-                                          ? scene::vendor_preview::model_class(replacement->oclass)
-                                          : replacement->oclass;
+        const int native_replacement_class =
+            replacement == replacements.rend() ? -1
+            : g->render.level.game == "rac1"
+                ? scene::vendor_preview::model_class(replacement->oclass)
+                : replacement->oclass;
         // NOLINTEND(readability-avoid-nested-conditional-operator)
+        const int replacement_class =
+            definition ? definition->style.source_class : native_replacement_class;
+        // The class whose preview framing applies where a definition keeps the game's framing.
+        const int preview_class = definition ? definition->style.source_class
+                                  : replacement != replacements.rend() ? replacement->oclass
+                                                                       : -1;
         const bool replaced =
             replacement != replacements.rend()
             && (scene::preview_replaces_class(
-                    replacement_class, m.model_class, m.class_id, into_texture.contains(m.address)
+                    replacement->oclass, m.model_class, m.class_id, into_texture.contains(m.address)
                 )
                 || (cases::source(m.class_id) && replacement->height > 0));
         auto cls =
@@ -3286,13 +3305,19 @@ TickMobys pose_mobys(
             replaced && replacement->height == 0
             && scene::vendor_preview::normal_weapon_class(replacement_class) != replacement_class
             && scene::vendor_preview::normal_weapon_class(replacement_class) == m.class_id;
-        const bool custom_pose = replaced && !native_gold;
+        // A styled copy of a world moby's own mesh retains the game's native pose and size.
+        const bool native_variant = definition && replacement_class == m.model_class
+                                    && replacement->height == 0 && !m.model_only && !own_camera
+                                    && !into_texture.contains(m.address)
+                                    && !on_screen.contains(m.address);
+        const bool custom_pose = replaced && !native_gold && !native_variant;
         const bool replacement_pose = custom_pose || native_gold;
         const std::optional<host::GoldBoltReads> bolt_reads = g->render.profile->gold_bolt_reads();
 
-        const bool native_bolt_pickup =
-            bolt_reads && replaced && replacement->height > 0 && replacement_class == 0x46E
-            && scene::pickup_preview::equipment_source(m.class_id) && !own_camera;
+        const bool native_bolt_pickup = bolt_reads && replaced && !definition
+                                        && replacement->height > 0 && replacement_class == 0x46E
+                                        && scene::pickup_preview::equipment_source(m.class_id)
+                                        && !own_camera;
 
         // A rac1 Gold Bolt pickup (class 0x46E) is posed as the game's GoldBoltUpdate poses it
         // (assumed).
@@ -3523,10 +3548,17 @@ TickMobys pose_mobys(
             }
         }
 
+        const bool case_preview = g->render.level.game == "rac1" && replaced
+                                  && cases::source(m.class_id) && replacement->height > 0
+                                  && !own_camera;
+
         // A rac1 pickup replaced by another item takes the pickup preview's pose.
         if (g->render.level.game == "rac1" && replaced && !native_bolt_pickup
             && scene::pickup_preview::should_adjust(
-                m.class_id, replacement_class, replacement->height, own_camera
+                m.class_id,
+                definition ? replacement->oclass : replacement_class,
+                replacement->height,
+                own_camera
             )) {
             namespace pickup = scene::pickup_preview;
             const auto& shape = g->render.level.models[instance.model];
@@ -3567,15 +3599,19 @@ TickMobys pose_mobys(
                 }
             }
 
-            instance.matrix = pickup::apply(
-                instance.matrix, center, angle, pickup::get(replacement_class, m.class_id == 750)
+            const auto* frame = definition_frame(
+                definition.get(),
+                m.class_id == 750 ? OPENRAC_VISUAL_ANIMATED_PICKUP : OPENRAC_VISUAL_WORLD
             );
+            const auto adjustment = frame != nullptr
+                                        ? scene::visual_frame(*frame)
+                                        : pickup::get(replacement_class, m.class_id == 750);
+            instance.matrix = pickup::apply(instance.matrix, center, angle, adjustment);
             instance.world_sphere = {};
         }
 
         // A rac1 gold weapon case shows its replacement item at the case's anchor.
-        if (g->render.level.game == "rac1" && replaced && cases::source(m.class_id)
-            && replacement->height > 0 && !own_camera) {
+        if (case_preview) {
             const auto& shape = g->render.level.models[instance.model];
 
             const renderer::Vec3 center{
@@ -3583,7 +3619,9 @@ TickMobys pose_mobys(
                 (shape.min[1] + shape.max[1]) * .5f,
                 (shape.min[2] + shape.max[2]) * .5f
             };
-            auto entry = cases::get(replacement_class);
+            const auto* frame = definition_frame(definition.get(), OPENRAC_VISUAL_DISPLAY_CASE);
+            auto entry =
+                frame != nullptr ? scene::visual_frame(*frame) : cases::get(replacement_class);
 
             // Every item uses the case's axes and center, independently of the
             // gold weapon originally displayed in this slot.
@@ -3766,7 +3804,9 @@ TickMobys pose_mobys(
             && replacement->height == 0 && !into_texture.contains(m.address)
             && !on_screen.contains(m.address)) {
             namespace preview = scene::vendor_preview;
-            const auto& a = preview::get(preview::key(replacement->oclass, true));
+            const auto* frame = definition_frame(definition.get(), OPENRAC_VISUAL_PREVIEW);
+            const auto a = frame != nullptr ? scene::visual_frame(*frame).model
+                                            : preview::get(preview::key(preview_class, true));
             const auto& shape = g->render.level.models[instance.model];
 
             const renderer::Vec3 pivot{
@@ -3981,7 +4021,13 @@ TickMobys pose_mobys(
             // A rac1 vendor preview (no height) keeps the item class its picture shows.
             if (g->render.level.game == "rac1" && replacement != replacements.rend()
                 && replacement->height == 0) {
-                target_mobys.back().preview_item_class = replacement->oclass;
+                const auto* frame = definition_frame(definition.get(), OPENRAC_VISUAL_INSET);
+
+                target_mobys.back().preview_item_class =
+                    frame != nullptr ? replacement->oclass : preview_class;
+                if (frame != nullptr) {
+                    target_mobys.back().visual_frame = *frame;
+                }
             }
 
             target_mobys.back().camera.focal_x = frame_focal[0];
@@ -4016,7 +4062,9 @@ TickMobys pose_mobys(
         if (g->render.level.game == "rac1" && own_camera && replacement != replacements.rend()
             && replacement->height == 0) {
             namespace preview = scene::vendor_preview;
-            const auto& a = preview::get(preview::key(replacement->oclass, true));
+            const auto* frame = definition_frame(definition.get(), OPENRAC_VISUAL_PREVIEW);
+            const auto a = frame != nullptr ? scene::visual_frame(*frame).model
+                                            : preview::get(preview::key(preview_class, true));
 
             const auto eye = renderer::transform_point(
                 state.view(), {instance.matrix[12], instance.matrix[13], instance.matrix[14]}

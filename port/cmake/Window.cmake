@@ -454,6 +454,7 @@ target_link_libraries(openrac_scene PUBLIC openrac_materials openrac_renderer op
 openrac_warnings(openrac_scene)
 openrac_add_test(material_bindings SOURCES tests/material_bindings_test.cpp LIBS openrac_scene)
 openrac_add_test(prop_rig LIBS openrac_scene)
+openrac_add_test(visual_model LIBS openrac_scene INCLUDES "${PROJECT_SOURCE_DIR}/../sdk/include")
 openrac_add_test(moby_skin LIBS openrac_scene)
 
 # Scene conversion/fingerprinting is shared by activation checks and the

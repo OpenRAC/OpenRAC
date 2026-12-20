@@ -208,3 +208,19 @@ checked by the maintainers' regression comparison of the game programs
   visibility, which `pvs.h` reads.
 - [viewer/README.md](../viewer/README.md): the export the level comes from and how the viewer draws
   it.
+
+### Mod-defined visual variants
+
+`visual_model.h` applies an SDK caller's tint, colour ramp, optional neutralisation and box-face
+image overlay to a private imported model. It contains no source-class choices, glyphs, palettes,
+texture crop values or calibration defaults. `visual_frame.h` converts the caller's frame values
+for the existing preview transforms. Native class data and frame tables are unchanged.
+
+The mod owns the definition through `moby_visual_register`; registration copies its pixels and
+validates sizes, flags, finite transforms and ordered colour stops. Import uses an immutable
+snapshot. Inset framing is captured with the frame before graphics work, so rendering does not
+read live mod memory. Definitions last until mod unload, including across level loads.
+
+`mod_visuals` covers registration, input rejection, ownership, limits and lifetime. `visual_model`
+checks six-face reading directions, alpha composition, colour-copy isolation and frame conversion
+with synthetic data. The existing `preview_animation` checks retain the native defaults.

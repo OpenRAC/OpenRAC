@@ -441,6 +441,33 @@ openrac_view_source	user	8	void *
 openrac_view_source	begin	16	int (*)(void *, openrac_view *, int)
 openrac_view_source	end	24	void (*)(void *, const openrac_view *, int)
 openrac_view_source	closing	32	void (*)(void *)
+openrac_visual_definition	(size)	464	-
+openrac_visual_definition	size	0	uint32_t
+openrac_visual_definition	source_class	4	int32_t
+openrac_visual_definition	tint	8	float[4]
+openrac_visual_definition	flags	24	uint32_t
+openrac_visual_definition	colour_axis	28	uint32_t
+openrac_visual_definition	colour_count	32	uint32_t
+openrac_visual_definition	positions	36	float[8]
+openrac_visual_definition	colours	68	float[8][4]
+openrac_visual_definition	overlay	200	openrac_visual_overlay
+openrac_visual_definition	frames	240	openrac_visual_frame[5]
+openrac_visual_frame	(size)	44	-
+openrac_visual_frame	x	0	float
+openrac_visual_frame	y	4	float
+openrac_visual_frame	z	8	float
+openrac_visual_frame	scale	12	float
+openrac_visual_frame	pitch	16	float
+openrac_visual_frame	yaw	20	float
+openrac_visual_frame	roll	24	float
+openrac_visual_frame	pivot	28	float[3]
+openrac_visual_frame	flags	40	uint32_t
+openrac_visual_overlay	(size)	40	-
+openrac_visual_overlay	width	0	uint32_t
+openrac_visual_overlay	height	4	uint32_t
+openrac_visual_overlay	rgba	8	const uint8_t *
+openrac_visual_overlay	source_uv	16	float[4]
+openrac_visual_overlay	faces	32	uint32_t
 openrac_vulkan_setup	(size)	40	-
 openrac_vulkan_setup	size	0	uint32_t
 openrac_vulkan_setup	user	8	void *
