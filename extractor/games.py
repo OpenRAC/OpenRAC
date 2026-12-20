@@ -99,11 +99,14 @@ class TieHeader:
     # Each vertex takes its own colour of the instance's (gc_tie_colours): a vertex's light slot is
     # its place in the class's colour run, packets in order (Going Commando)
     vertex_colours: bool = False
+    # A packet may draw its faces a second time with another material ("multipass", packet byte
+    # 0xb): the glowing lamps of Hrugis Cloud's struts (Going Commando)
+    multipass: bool = False
 
 
 RAC1_TIE = TieHeader(packet_count=0x20, texture_count=0x23, ad_gifs=0x2c, normals=0x0c, light_slots=True)
 GC_TIE = TieHeader(packet_count=0x0c, texture_count=0x0f, ad_gifs=0x1c, normals=0x34, light_slots=False,
-                   vertex_colours=True)
+                   vertex_colours=True, multipass=True)
 UYA_DL_TIE = TieHeader(packet_count=0x0c, texture_count=0x0f, ad_gifs=0x1c, normals=0x34, light_slots=False,
                        winding_flag=True)
 # Up Your Arsenal's ties take their colours per vertex as Going Commando's: its PatchTieVertexLighting

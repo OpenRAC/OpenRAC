@@ -62,8 +62,9 @@ inline constexpr int kManifestFormat = 4;
 // (probe-emission.json) and the levels' sky and sun profiles (probe-bake.json); 20 with the liquid
 // surfaces the baker lights from (bake-inputs/liquids.json); 21 with the flight's flagged ship parts
 // bound to the selected paint even when their texture slots are occupied; 22 with his other looks
-// in the flights too; 23 with the skeleton of a class whose bind pose has a sheared joint.
-inline constexpr int kManifestFormatNewest = 23;
+// in the flights too; 23 with the skeleton of a class whose bind pose has a sheared joint; 24 with
+// the ties' second pass that covers their faces (Hrugis Cloud's strut lamps).
+inline constexpr int kManifestFormatNewest = 24;
 
 // One vertex of the level's shared vertex array, as every model's primitives index it.
 struct Vertex {
@@ -91,6 +92,10 @@ struct Material {
     bool metal = false;   // a metal packet's chrome or glass map (metal_*): drawn in the shine pass
     bool cutout = false;  // glTF alphaMode MASK: alpha test at 0.5
     bool blend = false;   // glTF alphaMode BLEND
+    // Added to the picture times this (extras "added", the GS's FIX / 128), over faces drawn first:
+    // a Going Commando tie's second pass (Hrugis Cloud's blue lamps). 0: not added. Such a material
+    // is a cutout, so that it draws in the cutout pass, after every solid face.
+    float added = 0.0f;
     // The texture's sampler clamps across (S) or down (T): the GS CLAMP_1 of the game's setup. A
     // clamped texture repeated pulls its far edge into the near one under bilinear filtering.
     bool clamp_s = false;

@@ -66,6 +66,15 @@ def gs_alpha_opaque(data: bytes, offset: int) -> bool:
     return (a == b and d == 0) or (c == 2 and hi & 0xff == 0x80 and a == 0 and b == d)
 
 
+def gs_alpha_added(data: bytes, offset: int) -> int:
+    """The FIX of an A+D ALPHA_1 quadword at offset that adds the source colour times FIX to the
+    picture: (Cs - 0) * FIX + Cd, as 0x68. 0 for any other blend or register."""
+    lo, hi, address = unpack("<iiB", data, offset)
+    if address != ALPHA_1 or lo & 0xff != 0x68:
+        return 0
+    return hi & 0xff
+
+
 def wad(data: bytes, limit: int = 64 << 20) -> bytes:
     """Decompress a WAD stream the way func_0020C468 does.
 

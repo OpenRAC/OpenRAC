@@ -432,6 +432,33 @@ void test_without_the_view_block_the_sides_cull() {
     CHECK(host::moby_proc_distance_fade(moby, state) == std::uint8_t{0x80});
 }
 
+// A sphere never built (all zero) keeps the game's own reach at every Draw distance: Hrugis Cloud's
+// turret boxes (class 0x134F, draw distance 511) 600 units from the origin, looking at it.
+void test_an_unbuilt_sphere_keeps_the_game_reach() {
+    std::uint8_t moby[0x100] = {};
+    const float unbuilt[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    const float built[4] = {0.0f, 0.0f, 0.0f, 1024.0f};
+
+    // 4 (400%), 2 and Unlimited, then Original.
+    for (const float scale : {4.0f, 2.0f, 0.0f, 1.0f}) {
+        host::GameState state = scaled_view(scale);
+
+        state.camera_position = {-600.0f, 0.0f, 0.0f};
+        place(moby, unbuilt, 511);
+        CHECK(!host::moby_proc_distance_fade(moby, state));
+        // Nearer than its 511 units: drawn, as MobyProc draws it.
+        state.camera_position = {-300.0f, 0.0f, 0.0f};
+        CHECK(host::moby_proc_distance_fade(moby, state) == std::uint8_t{0x80});
+    }
+
+    // A built sphere at the same place still takes the setting's reach.
+    host::GameState state = scaled_view(4.0f);
+
+    state.camera_position = {-600.0f, 0.0f, 0.0f};
+    place(moby, built, 511);
+    CHECK(host::moby_proc_distance_fade(moby, state) == std::uint8_t{0x80});
+}
+
 // The freecam's reach: the draw distance alone without the view block (no cap), scaled with it.
 void test_the_free_camera_reach_follows_the_scale() {
     std::uint8_t moby[0x100] = {};
@@ -494,6 +521,7 @@ int main() {
     test_unlimited_reaches_4096_units_whole();
     test_without_the_view_block_the_host_decides();
     test_without_the_view_block_the_sides_cull();
+    test_an_unbuilt_sphere_keeps_the_game_reach();
     test_the_free_camera_reach_follows_the_scale();
     test_nanotech_orb_without_mesh(game::rac1::kRac1PalLevels[0]);
     test_nanotech_orb_without_mesh(game::rac1::kRac1NtscLevels[0]);

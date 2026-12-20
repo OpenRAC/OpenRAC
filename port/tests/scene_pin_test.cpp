@@ -800,10 +800,10 @@ constexpr std::string_view kLevelMaterialsPin =
     "14 16 17 18 17 19 18 20 21 22 21 23 22 24 25 26 25 27 26 28 29 30 29 31 30 32 33 34 33 35 "
     "34 36 37 38 37 39 38 40 41 42 43 \n"
     "bad emission false 'DIR/bad.gltf: probe emission requires untransformed TEXCOORD_0'\n"
-    "format 3 terrain.gltf false 'DIR: manifest format 3 (this viewer reads 23)' models 0\n"
-    "format 24 terrain.gltf false 'DIR: manifest format 24, newer than this game reads (23): "
+    "format 3 terrain.gltf false 'DIR: manifest format 3 (this viewer reads 24)' models 0\n"
+    "format 25 terrain.gltf false 'DIR: manifest format 25, newer than this game reads (24): "
     "build the game again' models 0\n"
-    "format 23 terrain.gltf true '' models 1\n"
+    "format 24 terrain.gltf true '' models 1\n"
     "format 4 none.gltf false 'cannot read glTF DIR/none.gltf' models 0\n"
     "no manifest false 'cannot read DIR/manifest.json'\n";
 
@@ -816,8 +816,8 @@ std::string manifest_formats_text(const fs::path& dir) {
     // Manifest formats either side of what is read, a missing terrain and a missing manifest.
     for (const auto& [format, terrain] : {
              std::pair{3, "terrain.gltf"},
+             std::pair{25, "terrain.gltf"},
              std::pair{24, "terrain.gltf"},
-             std::pair{23, "terrain.gltf"},
              std::pair{4, "none.gltf"},
          }) {
         scene::LevelData other;

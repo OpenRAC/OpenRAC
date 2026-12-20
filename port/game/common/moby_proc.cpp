@@ -215,11 +215,22 @@ std::optional<std::uint8_t> moby_proc_distance_fade(
     // 0x134F mobys of scale 16 at their arms (func_L10_00417CE0); nothing updates them but their
     // copied rows and position, so the console never draws them. Drawn whole, they showed as
     // giant orange boxes turning with the turrets.
+    // The Draw distance setting does not stretch that test: past Original, the turrets' camera
+    // reached the origin and the boxes came back (the reach is 511 units at 100%, 2044 at 400%).
     const auto& eye = state.camera_position;
+    const bool unbuilt =
+        sphere[0] == 0.0f && sphere[1] == 0.0f && sphere[2] == 0.0f && sphere[3] == 0.0f;
 
     // A program with the view block known runs MobyProc's own tests, then the port's side cull.
     if (state.moby_view) {
-        const auto pass = moby_proc_distance(moby, eye, *state.moby_view);
+        GameState::MobyView view = *state.moby_view;
+
+        // An unbuilt sphere is tested at the game's own reach, whatever the setting.
+        if (unbuilt) {
+            view.scale = 1.0f;
+        }
+
+        const auto pass = moby_proc_distance(moby, eye, view);
 
         // MobyProc culled it.
         if (!pass) {

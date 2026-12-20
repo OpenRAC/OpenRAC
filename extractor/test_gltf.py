@@ -42,6 +42,12 @@ class GltfTests(unittest.TestCase):
         self.assertEqual(gltf.doc["materials"][opaque]["extras"], {"opaque": True})
         self.assertNotIn("alphaMode", gltf.doc["materials"][opaque])
 
+    def test_added_materials_give_their_fix_in_extras(self):
+        gltf = Gltf()
+        added = gltf.material("a", "a.png", added=0x40)
+        self.assertNotEqual(added, gltf.material("a", "a.png"))
+        self.assertEqual(gltf.doc["materials"][added]["extras"], {"added": 0.5})
+
     def test_clamped_materials_sample_clamped(self):
         gltf = Gltf()
         doc = gltf.doc

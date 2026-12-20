@@ -623,8 +623,9 @@ int image_index(const fs::path& requested, LevelData& level) {
     return read ? static_cast<int>(level.images.size() - 1) : -1;
 }
 
-// Reads glTF material `source` into `m`: its name, alpha mode, emission and colour, and its
-// textures from beside `base` into `level`'s images. Returns the export's extras "opaque".
+// Reads glTF material `source` into `m`: its name, alpha mode, emission and colour, the extras'
+// "added", and its textures from beside `base` into `level`'s images. Returns the export's extras
+// "opaque".
 bool read_material(
     const cgltf_material& source, const fs::path& base, LevelData& level, Material& m
 ) {
@@ -635,12 +636,17 @@ bool read_material(
     m.metal = source.name != nullptr && std::strncmp(source.name, "metal_", 6) == 0;
     m.blend = source.alpha_mode == cgltf_alpha_mode_blend;
 
-    // The export's extras are JSON; only "opaque" is read.
+    // The export's extras are JSON; "opaque" and "added" are read.
     if (source.extras.data != nullptr) {
         json::Value extras;
         std::string ignored;
 
-        opaque = json::parse(source.extras.data, extras, ignored) && extras["opaque"].boolean();
+        // Extras that do not parse say neither.
+        if (json::parse(source.extras.data, extras, ignored)) {
+            opaque = extras["opaque"].boolean();
+            m.added = static_cast<float>(extras["added"].number(0));
+            m.cutout = m.cutout || m.added > 0.0f;
+        }
     }
 
     const float strength =
@@ -696,10 +702,10 @@ int find_material(const LevelData& level, const Material& m) {
 
         // Shared materials must also agree on the emission intent retained for offline auditing.
         if (o.image == m.image && o.cutout == m.cutout && o.blend == m.blend && o.metal == m.metal
-            && o.clamp_s == m.clamp_s && o.clamp_t == m.clamp_t && o.colour == m.colour
-            && o.emission == m.emission && o.emission_image == m.emission_image
-            && o.authored_emission == m.authored_emission && o.name == m.name
-            && o.source_slot == m.source_slot) {
+            && o.added == m.added && o.clamp_s == m.clamp_s && o.clamp_t == m.clamp_t
+            && o.colour == m.colour && o.emission == m.emission
+            && o.emission_image == m.emission_image && o.authored_emission == m.authored_emission
+            && o.name == m.name && o.source_slot == m.source_slot) {
             return static_cast<int>(i);
         }
     }

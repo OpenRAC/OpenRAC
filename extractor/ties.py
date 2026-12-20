@@ -7,10 +7,32 @@ confirms the GIF table pointer, material count and 80-byte stride.
 import math
 import struct
 
-from formats import FormatError, gs_alpha_opaque, gs_clamp, span, unpack
+from formats import FormatError, gs_alpha_added, gs_alpha_opaque, gs_clamp, span, unpack
 import games
 from gc_tie_colours import vertex_normals
 from mesh import Mesh, texture_key, unit_normal
+
+
+# Full bright: the colour a multipass layer is drawn with (its block's second qword, 0xFF over
+# 0x80 = 1.0 under the GS's MODULATE), unlit.
+MULTIPASS_COLOUR = (255 / 128, 255 / 128, 255 / 128, 1.0)
+
+
+def multipass_layer(data: bytes, start: int, entry: bytes, shaders: int, vertices: int):
+    """A Going Commando packet's second pass (packet byte 0xb, its block's place in qwords from
+    the packet's start): the AD GIF source of each shader's second material, then one s16 ST
+    per vertex (regular, then extended) at the block's 0x30. None for no pass, or for a kind
+    not read here: only kind 1 (byte 0xe) is, whose STs TieProc maps by the identity (its UV
+    table's entry 0, read in Hrugis Cloud with PCSX2)."""
+    if not entry[11] or entry[14] != 1:
+        return None
+    block = start + entry[11] * 16
+    sources = unpack(f"<{shaders}i", data, block)
+    regular, extended = unpack("<2I", data, block + 0x20)
+    if regular + extended != vertices or entry[15] * 4 < vertices:
+        raise FormatError("tie multipass vertex count mismatch")
+    sts = list(struct.iter_unpack("<2h", span(data, block + 0x30, vertices * 4)))
+    return sources, [(s / 4096, t / 4096) for s, t in sts]
 
 
 def tie_mesh(data: bytes, remap: bytes, name: str, fmt: games.Format = games.RAC1) -> Mesh:
@@ -39,6 +61,7 @@ def tie_mesh(data: bytes, remap: bytes, name: str, fmt: games.Format = games.RAC
     # whatever their texels' alpha. The Galactic Rangers' dropship's hull (Veldin's ties 6759, 6760
     # and 6762) is textured with pictures at alpha 0x0B to 0x1E: weighed by it, it was see-through.
     opaque = [gs_alpha_opaque(ad_gifs, i * 80 + 64) for i in range(material_count)]
+    added = [gs_alpha_added(ad_gifs, i * 80 + 64) for i in range(material_count)]
     packet_count = header[layout.packet_count]
     table = span(data, packet_table, packet_count * 16)
     mesh = Mesh(name, light_slots=[])
@@ -94,31 +117,64 @@ def tie_mesh(data: bytes, remap: bytes, name: str, fmt: games.Format = games.RAC
             slots = [0] * len(raw)
         if layout.vertex_colours and len(raw) != entry[10]:
             raise FormatError("tie packet vertex count differs from its colour count")
-        writes, colours = {}, {}
+        writes, colours, order = {}, {}, {}
         for k, ((x, y, z, first, s, t, q, second), slot) in enumerate(zip(raw, slots)):
             for address in {first, second} - {0}:
                 if writes.setdefault(address, (x, y, z, s, t, q, slot)) != (x, y, z, s, t, q, slot):
                     raise FormatError("conflicting tie vertex writes")
                 colours.setdefault(address, colour_base + k)
+                order.setdefault(address, k)
         if layout.vertex_colours:
             colour_base += entry[10]
+        layer = multipass_layer(data, start, entry, entry[4], len(raw)) if layout.multipass else None
         address, shader, strip_index = 6, 1, 0
-        material, primitive, expected, winding = sources[0], [], 0, 0
+        primitive, raw_of, expected, winding = [], [], 0, 0
 
         def check_material(source):
             if source < 0 or source % 80 or source // 80 >= material_count:
                 raise FormatError("invalid tie material source")
             return source // 80
 
+        def second_pass_vertex(v, k):
+            """A copy of vertex v with the second pass's ST (of packet vertex k) and its unlit
+            colour; slot -1 keeps the colour."""
+            if mesh.colours is None:
+                mesh.colours = [(1.0, 1.0, 1.0, 1.0)] * len(mesh.positions)
+            mesh.positions.append(mesh.positions[v])
+            mesh.uvs.append(layer[1][k])
+            mesh.colours.append(MULTIPASS_COLOUR)
+            mesh.light_slots.append(-1)
+            if mesh.normals is not None:
+                mesh.normals.append(mesh.normals[v])
+            return len(mesh.positions) - 1
+
         def finish():
             if len(primitive) != expected:
                 raise FormatError("tie strip vertex count mismatch")
+            copies = [second_pass_vertex(v, k) for v, k in zip(primitive, raw_of)] if adds is not None else []
             for i in range(2, len(primitive)):
                 face = tuple(primitive[i - 2:i + 1])
-                mesh.add_face(texture_key("tie", textures[material], clamps[material], opaque[material]),
+                mesh.add_face(texture_key("tie", textures[drawn], clamps[drawn], opaque[drawn]),
                               face if i % 2 == winding else face[::-1])
+                if adds is not None:
+                    face = tuple(copies[i - 2:i + 1])
+                    mesh.add_face(texture_key("tie", textures[adds], clamps[adds], added=added[adds]),
+                                  face if i % 2 == winding else face[::-1])
 
-        material = check_material(material)
+        def pick(source):
+            """The material a shader's faces show, whether its second pass covers them, and the
+            material that pass adds over them, if it does. The pass covers them with an opaque
+            blend such as 0xA8 (Cs x FIX 0x80, over equal depths): they show its material. It
+            adds to them with 0x68 (Cs x FIX + Cd): its faces are drawn again over them."""
+            own = check_material(source)
+            if layer is None:
+                return own, False, None
+            other = check_material(layer[0][shader - 1])
+            if opaque[other]:
+                return other, True, None
+            return own, False, other if added[other] else None
+
+        drawn, covered, adds = pick(sources[0])
         while writes or strip_index < len(strips):
             if strip_index < len(strips) and strips[strip_index][2] == address:
                 if expected:
@@ -130,7 +186,7 @@ def tie_mesh(data: bytes, remap: bytes, name: str, fmt: games.Format = games.RAC
                     winding = int(winding != 0)
                 if expected < 3 or pad or winding not in (0, 1):
                     raise FormatError(f"unsupported tie strip descriptor {strips[strip_index]}")
-                primitive = []
+                primitive, raw_of = [], []
                 strip_index += 1
                 address += 1
             elif address in writes:
@@ -141,9 +197,19 @@ def tie_mesh(data: bytes, remap: bytes, name: str, fmt: games.Format = games.RAC
                 if q != 4096:
                     raise FormatError("unsupported tie perspective texture coordinate")
                 primitive.append(len(mesh.positions))
+                raw_of.append(order[address])
                 mesh.positions.append((x * scale / 1024, y * scale / 1024, z * scale / 1024))
-                mesh.uvs.append((s / 4096, t / 4096))
-                mesh.light_slots.append(colour)
+                if covered:
+                    # The second pass's ST and its unlit colour; slot -1 keeps the colour.
+                    if mesh.colours is None:
+                        mesh.colours = [(1.0, 1.0, 1.0, 1.0)] * (len(mesh.positions) - 1)
+                    mesh.uvs.append(layer[1][order[address]])
+                    mesh.colours.append(MULTIPASS_COLOUR)
+                else:
+                    mesh.uvs.append((s / 4096, t / 4096))
+                    if mesh.colours is not None:
+                        mesh.colours.append((1.0, 1.0, 1.0, 1.0))
+                mesh.light_slots.append(-1 if covered else colour)
                 if normal_table is not None:
                     mesh.normals.append(normal_table[colour] if colour < len(normal_table)
                                         else (0.0, 0.0, 0.0))
@@ -151,9 +217,9 @@ def tie_mesh(data: bytes, remap: bytes, name: str, fmt: games.Format = games.RAC
             elif shader < 4 and destinations[shader - 1] == address:
                 if expected:
                     finish()
-                    primitive, expected = [], 0
-                material = check_material(sources[shader])
+                    primitive, raw_of, expected = [], [], 0
                 shader += 1
+                drawn, covered, adds = pick(sources[shader - 1])
                 address += 6
             else:
                 raise FormatError(f"tie packet {packet_id}: missing GS event at {address}")

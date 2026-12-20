@@ -106,8 +106,9 @@ FORMAT = 4
 # screen's chrome and glass maps (level 97's metal parts: his armour, Clank, the ship's trim and
 # canopy), grey before: the chrome map from its pack, the glass map from the first level's.
 # Going Commando 23: the skeleton of a class whose bind pose has a sheared joint (the arms of Barlow's
-# turning platforms), drawn as one stiff mesh before.
-GAME_FORMATS = {"rac2": 23, "rac3": 21}
+# turning platforms), drawn as one stiff mesh before. 24: the ties' second pass where it covers their
+# faces (ties.multipass_layer): Hrugis Cloud's red and yellow strut lamps, missing before.
+GAME_FORMATS = {"rac2": 24, "rac3": 21}
 
 
 def levels_format(game: str) -> int:

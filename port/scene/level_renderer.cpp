@@ -4478,6 +4478,11 @@ bool LevelScene::step_draws_primitive(
         return false;
     }
 
+    // An added material draws in the cutout pass alone, after every solid face it adds to.
+    if (material.added > 0.0f && !step.cutouts) {
+        return false;
+    }
+
     // The solid pass draws no cutout material.
     return !(step.solid && is_cutout);
 }
@@ -4538,7 +4543,27 @@ void LevelScene::flush_run(VisibleLayer& drawn, VisibleStep& step, VisibleGroup&
     }
 
     material_bindings.stop();
+    // An added material (Hrugis Cloud's blue lamps): Cs x FIX + Cd, as the GS's ALPHA 0x68, over
+    // the faces below at their depth, which it does not write.
+    const bool added = original.added > 0.0f && !drawn.draw.state.depth_prepass;
+
+    // The run adds its colour to the picture.
+    if (added) {
+        glEnable(GL_BLEND);
+        glBlendEquation(GL_FUNC_ADD);
+        glBlendColor(original.added, original.added, original.added, 0.0f);
+        glBlendFuncSeparate(GL_CONSTANT_COLOR, GL_ONE, GL_ZERO, GL_ONE);
+        glDepthMask(GL_FALSE);
+    }
+
     draw_run(drawn, step, group, glass);
+
+    // The cutout pass goes on unblended, writing depth unless it reuses the prepass's.
+    if (added) {
+        glDisable(GL_BLEND);
+        glDepthMask(step.reused ? GL_FALSE : GL_TRUE);
+    }
+
     group.run_count = 0;
 }
 
