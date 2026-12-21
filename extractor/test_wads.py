@@ -157,6 +157,28 @@ class LoadingScreenTests(unittest.TestCase):
         self.assertEqual((chrome.pixels, chrome.palette), (bytes(range(256)) * 0x40, bytes([7]) * 0x400))
         self.assertEqual(loading.textures[("metal", -3)], "a level's glass")
 
+    def test_a_trips_own_scene_is_the_pack_its_number_names_with_its_terrain(self):
+        # Level 27's (scene 0, under water): five packs before the ship's, with a terrain (bit 1).
+        gs_at, base = 0x100, 0x500
+        lump = bytearray(base + 0x40)
+        struct.pack_into("<3i", lump, 0, 2, gs_at, base)
+        struct.pack_into("<i", lump, 6 * 4, 0x20)          # its terrain block
+        asked = []
+
+        class Source:
+            version = wads.Version("rac3", "pal", "", "", "", 0, "", 0x60, loading_ship_pack=11)
+
+            @staticmethod
+            def loading_pack(number):
+                asked.append(number)
+                return bytes(lump)
+
+        with mock.patch.object(level, "first_level_maps", return_value={}):
+            water, ship = level.load_wad_loading(Source, 0), level.load_wad_loading(Source)
+        self.assertEqual((asked, water.id, ship.id), ([6, 11], 92, 97))
+        self.assertFalse(water.no_terrain)
+        self.assertEqual(struct.unpack_from("<I", water.index, 0x08), (0x20,))
+
     def test_the_first_levels_maps_come_from_its_stash(self):
         index = bytearray(0xc0)
         struct.pack_into("<II", index, 0x00, 0, 0xa0)      # no GS RAM entries, the table at 0xa0

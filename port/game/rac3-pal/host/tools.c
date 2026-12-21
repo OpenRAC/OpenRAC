@@ -170,7 +170,7 @@ static int loaded_level(void) {
  * and drew the planet being left (its sky, and its terrain, which the flight's DrawTfrag copy,
  * Veldin's 0x004B1728, marks) round the ship with the flight's camera: Veldin's sky over the loading
  * screen. It is the loading screen's world instead, as the boot program's flight is
- * (GameProfile::loading_world, level 97: the ship's scene's mobys, no terrain and no sky). The
+ * (GameProfile::loading_world, level 97 for the ship's scene: its mobys, no terrain and no sky). The
  * multiplayer maps have no flight. */
 int rac3_level_flight(void);
 
@@ -193,6 +193,20 @@ int rac3_level_flight(void) {
  * back), a full-screen picture and two turning sprites that no world is under. */
 #define LOADING_VALUE (RAC3_ADDR(0x0016C580u) + 0x2Eu)
 #define LOADING_VIDCOMIC 6
+
+/* The scenes with mobys: the ship's (value 5, most trips), and before it those of the trips to and
+ * from levels 16, 20, 26, 27, 28 and 29 (0 is level 27's, under water). 0x003BBDC0 reads the
+ * scene's pack by the value. */
+#define LOADING_SHIP 5
+
+/* Returns the chosen scene, 0 to LOADING_SHIP: the ship's for a transition with no such scene. */
+int rac3_loading_scene(void);
+
+int rac3_loading_scene(void) {
+    const int value = GREF(int16_t, LOADING_VALUE);
+
+    return value >= 0 && value < LOADING_SHIP ? value : LOADING_SHIP;
+}
 
 /* Returns 1 when the chosen transition is the flight, 0 for the Vid-comic one. */
 static int loading_draws_world(void) {

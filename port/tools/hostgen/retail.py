@@ -815,6 +815,10 @@ class RetailCode:
         return relocs, tables
 
 
+    # How many instructions _follow goes on for a register calls keep, with `far`: Up Your Arsenal's
+    # func_L01_003854F8 completes `lui $fp, %hi(callback)` 238 instructions later.
+    FAR_LIMIT = 1024
+
     @staticmethod
     def _follow(insns: list, writes: list, k: int, reg: int, value: int, limit: int = 48,
                 far: bool = False) -> int | None:
@@ -822,8 +826,12 @@ class RetailCode:
         load or store through `reg` before something writes it, a jr or j ends the way. `far`
         (hostgen.json asm.follow_saved_registers): a j goes on at its target, and a call keeps a
         register it must save, so a base set once for a whole function (rac2's level loop has
-        `lui $s6, %hi(table)` and the %lo two calls later) is still a base."""
+        `lui $s6, %hi(table)` and the %lo two calls later) is still a base. Such a register's other
+        half may be hundreds of instructions on (FAR_LIMIT)."""
         start = insns[0].addr
+        saved = 16 <= reg <= 23 or reg == 30       # $s0-$s7 and $fp: a call keeps them
+        if far and saved:
+            limit = RetailCode.FAR_LIMIT
 
         def formed(d):
             if d.rs == reg and (d.op in LOADS_STORES or d.op in ("addiu", "daddiu", "ori")):
@@ -857,7 +865,7 @@ class RetailCode:
                     if far and reg not in writes[i + 1]:
                         if ins.op == "j":
                             todo.append(((ins.target - start) // 4, n + 1))
-                        elif ins.op in ("jal", "jalr") and (16 <= reg <= 23 or reg == 30):
+                        elif ins.op in ("jal", "jalr") and saved:
                             todo.append((i + 2, n + 1))
                 continue
             if ins.is_branch:

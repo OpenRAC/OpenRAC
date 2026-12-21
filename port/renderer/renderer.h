@@ -417,6 +417,9 @@ struct RenderTarget {
     unsigned depth_texture = 0;
     // Borrowed resolved view-space smooth normals from the depth/normal prepass, or zero.
     unsigned normal_texture = 0;
+    // The world camera's depth terms, its projection's entries 10 and 14 (perspective_reversed):
+    // where a distance lies in this target's depth buffer. Zeros without a world.
+    std::array<float, 2> depth_lens{};
 };
 
 // The framebuffer to read `target` from (glReadPixels, glCopyTexSubImage2D, a scaled blit): the

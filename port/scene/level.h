@@ -142,6 +142,8 @@ struct Primitive {
     // The streamed chunk the fragment belongs to (Going Commando's levels, node Terrain_cN_MMM):
     // 0 the level's own terrain. The game draws one chunk's fragments at a time.
     int terrain_chunk = 0;
+    // The middle of the box around its vertices, set for a terrain primitive only (terrain_chunk.h).
+    Vec3 terrain_middle{};
     // The fragment's visibility word in the PVS mask (Pvs::visible); Pvs::kAlways for anything
     // unmapped.
     std::uint16_t occlusion = Pvs::kAlways;

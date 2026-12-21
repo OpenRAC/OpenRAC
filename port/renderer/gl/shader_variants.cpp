@@ -409,7 +409,11 @@ void OPENRAC_GLAPI watch_glDeleteProgram(gl::GLuint program) {
         // A failed compile left no native handle to delete.
         if (variant.program != 0) {
             s.native.erase(variant.program);
-            s.real.glDeleteProgram(variant.program);
+
+            // Kept for the next level's build of these sources, where the cache can.
+            if (!program_cache::park(variant.program)) {
+                s.real.glDeleteProgram(variant.program);
+            }
         }
     }
 

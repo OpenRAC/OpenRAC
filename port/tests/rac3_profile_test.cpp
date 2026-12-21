@@ -29,6 +29,11 @@ extern "C" int openrac_guest_overlay(void) {
     return g_overlay;
 }
 
+// The loading scene playing (host/tools.c): the ship's.
+extern "C" int rac3_loading_scene(void) {
+    return 5;
+}
+
 // Returns `address` as is for the loaded level, and 0x100 further for any other.
 extern "C" std::uint32_t openrac_relocate_level_data(int from, std::uint32_t address) {
     return g_overlay == from ? address : address + 0x100;

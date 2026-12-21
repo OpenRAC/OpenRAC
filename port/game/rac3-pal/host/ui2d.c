@@ -50,6 +50,7 @@
  */
 #include "ui2d.h"
 
+#include <math.h>
 #include <rac3_version.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -294,6 +295,52 @@ static int send_quad(const openrac_game_ui_rect* q, gaddr cursor) {
     return openrac_frame_ui_quad(q);
 }
 
+/* The pause menu's map (func_L01_0042EBF0) is a sprite the page writes into the list itself: its
+ * packet (a tag and DIRECT, then a GIF tag of PRIM, TEX0, RGBAQ and two corners), when it is the
+ * last thing in the list, is drawn through the 2D layer in its place and emptied. A packet whose
+ * image is not known stays the game's. */
+void rac3_ui2d_map_packet(void) {
+    const gaddr cursor = rac3_ui2d_level().cursor;
+    const gaddr packet = GREF(gaddr, cursor) - 0x50u;
+    openrac_game_ui_image image;
+
+    /* The GIF tag, its registers, and a handle that names the map. */
+    if (GREF(uint64_t, packet) != 0x7400000000008001ull
+        || GREF(uint64_t, packet + 0x08u) != 0x5353106u
+        || !rac3_texture_image(GREF(uint64_t, packet + 0x10u), hud_tables_of(cursor), &image)) {
+        return;
+    }
+
+    const uint64_t uv0 = GREF(uint64_t, packet + 0x28u), xyz0 = GREF(uint64_t, packet + 0x30u);
+    const uint64_t uv1 = GREF(uint64_t, packet + 0x38u), xyz1 = GREF(uint64_t, packet + 0x40u);
+    openrac_game_ui_rect q;
+
+    memset(&q, 0, sizeof(q));
+
+    /* The sprite's corners in strip order: x and u change every corner, y and v every second. */
+    for (int i = 0; i < 4; ++i) {
+        const uint64_t across = (i & 1) != 0 ? xyz1 : xyz0, down = (i & 2) != 0 ? xyz1 : xyz0;
+        const uint64_t u = (i & 1) != 0 ? uv1 : uv0, v = (i & 2) != 0 ? uv1 : uv0;
+
+        q.x[i] = (uint32_t)(across & 0xFFFFu);
+        q.y[i] = (uint32_t)(down >> 16) & 0xFFFFu;
+        q.u[i] = (uint32_t)(u & 0xFFFFu);
+        q.v[i] = (uint32_t)(v >> 16) & 0xFFFFu;
+    }
+
+    q.z = (uint32_t)(xyz0 >> 32);
+    q.rgba = GREF(uint32_t, packet + 0x20u);
+    q.tex0 = GREF(uint64_t, packet + 0x10u);
+
+    /* Drawn by the window: the packet's five quadwords become empty GIF tags. */
+    if (send_textured(&q, cursor)) {
+        for (gaddr at = packet; at < packet + 0x50u; at += 16u) {
+            GREF(uint64_t, at) = 0x8000u;
+            GREF(uint64_t, at + 8u) = 0;
+        }
+    }
+}
+
 /* The image of the glyph page a glyph is drawn from, given the TEX0 the font's getter returned for
  * it: the image FontTex0 kept against that handle (the font page its own tables named). Else, for
  * a print whose getter is not wrapped (the multiplayer executable's), the page whose table words
@@ -414,8 +461,23 @@ void func_003A9500__frontbin(int x0, int x1, int y0, int y1) {
     func_003A9500__frontbin__game(x0, x1, y0, y1);
 }
 
+/* Lines the level's scissor reaches further down than the game asks. */
+static int s_scissor_down;
+
+/* Draws the armour vendor's strip. Its scissor ends 176 lines below a place scaled to the picture's
+ * height, those 176 unscaled: at 448 lines it cuts off the bottom of the chosen item's frame. They
+ * are scaled here too (differences.json, armour-frame). */
+void func_L01_004C3EB8(void) {
+#ifndef RAC3_NTSC
+    s_scissor_down = 176 * 448 / 416 - 176;
+#endif /* RAC3_NTSC */
+    func_L01_004C3EB8__game();
+    s_scissor_down = 0;
+}
+
 /* Records the level's scissor, then sets the game's; returns the game's result. */
 int func_L01_004C5C50(int x0, int x1, int y0, int y1) {
+    y1 += s_scissor_down;
     record_scissor(rac3_ui2d_level().cursor, x0, x1, y0, y1);
     return func_L01_004C5C50__game(x0, x1, y0, y1);
 }
@@ -1040,12 +1102,15 @@ void func_0038B8B0(
     }
 }
 
+/* Set while a screen warp runs, whose quads go out as the game's packets (warp_begin, below). */
+static int g_warp_packets;
+
 /* Wraps the level's glyph quad, as func_0038B8B0. */
 void func_L01_00406078(
     int x, int y, int w, int h, int u, int v, int uw, int vh, long long a8, long long a9
 ) {
     /* A quad the window does not draw goes out as the game's packet. */
-    if (!glyph_quad(rac3_ui2d_level().cursor, x, y, w, h, u, v, uw, vh, a8, a9)) {
+    if (g_warp_packets || !glyph_quad(rac3_ui2d_level().cursor, x, y, w, h, u, v, uw, vh, a8, a9)) {
         func_L01_00406078__game(x, y, w, h, u, v, uw, vh, a8, a9);
     }
 }
@@ -1296,8 +1361,9 @@ void func_L01_00406F70(gaddr xyz, gaddr uv, gaddr colours, long long tex0, int c
 
 /* A box shaded from one colour on its left to another on its right (func_0038C6F0's: the menus'
  * separators and the highlighted row): four XYZ2 doublewords, sent in the strip order 0, 2, 1, 3,
- * and two colours, the first for corners 0 and 2, untextured: Going Commando's func_0027EA28. */
-static int shaded_box(gaddr cursor, gaddr xyz, gaddr colours) {
+ * and two colours, the first for corners 0 and 2, untextured: Going Commando's func_0027EA28.
+ * `down` moves it down the screen, in sixteenths of a line. */
+static int shaded_box_down(gaddr cursor, gaddr xyz, gaddr colours, uint32_t down) {
     static const int order[4] = {0, 2, 1, 3};
     openrac_game_ui_rect q;
 
@@ -1308,7 +1374,7 @@ static int shaded_box(gaddr cursor, gaddr xyz, gaddr colours) {
         const uint64_t w = GREF(uint64_t, xyz + 8u * (gaddr)order[i]);
 
         q.x[i] = (uint32_t)(w & 0xFFFFu);
-        q.y[i] = (uint32_t)((w >> 16) & 0xFFFFu);
+        q.y[i] = (uint32_t)((w >> 16) & 0xFFFFu) + down;
         q.corners[i] = GREF(uint32_t, colours + 4u * (i < 2 ? 0u : 1u));
     }
 
@@ -1316,6 +1382,11 @@ static int shaded_box(gaddr cursor, gaddr xyz, gaddr colours) {
     q.flags = 4u | 8u | 32u;
 
     return send_quad(&q, cursor);
+}
+
+/* The same box where the game puts it. */
+static int shaded_box(gaddr cursor, gaddr xyz, gaddr colours) {
+    return shaded_box_down(cursor, xyz, colours, 0);
 }
 
 /* Wraps the boot program's shaded box: through the window, else the game's packet. */
@@ -1326,10 +1397,57 @@ void func_0038C628(gaddr xyz, gaddr colours) {
     }
 }
 
+/* How far down the HUD bar being drawn goes, in sixteenths of a line; 0 outside one. */
+static uint32_t s_bar_down;
+
+/* What a bar whose top is at line `top` lost: the game cuts its place to whole lines and
+ * func_0038C310 takes half a line more, in sixteenths of a line. */
+static uint32_t bar_lost(float top) {
+    return 8u + (uint32_t)((top - floorf(top)) * 16.0f);
+}
+
+/* Draws a HUD bar's box and its fill (frontbin's func_003AB570): the bar in the middle of the quick
+ * select. The game cuts the bar's place, while the frame around it keeps its exact place, so the
+ * fill sat above the middle of its slot, on the console too. Here the bar gets back what it lost
+ * (differences.json, "centred-bars"). */
+int func_L01_004CCE80(int widget) {
+#ifndef RAC3_NTSC
+    s_bar_down = bar_lost(GREF(float, GREF(gaddr, (gaddr)widget) + 4u));
+#endif /* RAC3_NTSC */
+
+    const int result = func_L01_004CCE80__game(widget);
+
+    s_bar_down = 0;
+
+    return result;
+}
+
+/* Draws a box of the GUI's screens, whose place (+0x10 x, +0x14 y of its middle, +0x18 width, +0x1C
+ * height) is in parts of the screen. One of them is the fill of the EXP bar under the health, told
+ * by its layout's own height and line: it gets back what it lost, as the bar above. The other boxes
+ * (the health's, the ammunition's, the menus') stay where the game puts them. */
+float func_L01_0051F100(int box, int state) {
+#ifndef RAC3_NTSC
+    const float y = GREF(float, (gaddr)box + 0x14u);
+    const float height = GREF(float, (gaddr)box + 0x1Cu);
+
+    /* The screen's lines are the port's 448. */
+    if (y == 0.13f && height == 0.009f) {
+        s_bar_down = bar_lost((y - height * 0.5f) * 448.0f);
+    }
+#endif /* RAC3_NTSC */
+
+    const float result = func_L01_0051F100__game(box, state);
+
+    s_bar_down = 0;
+
+    return result;
+}
+
 /* Wraps the level's shaded box, as func_0038C628. */
 void func_L01_00407080(gaddr xyz, gaddr colours) {
     /* A box the window does not draw goes out as the game's packet. */
-    if (!shaded_box(rac3_ui2d_level().cursor, xyz, colours)) {
+    if (!shaded_box_down(rac3_ui2d_level().cursor, xyz, colours, s_bar_down)) {
         func_L01_00407080__game(xyz, colours);
     }
 }
@@ -1451,14 +1569,20 @@ void func_0038B200(int r, int g, int b, int a) {
  * the whole of its screen, which the window keeps at its shape in the picture's middle: on a
  * wider window the warp and its flash stopped at the 4:3 sides. Drawn inside openrac_frame_wide,
  * its quads cover the whole window, as the darkening's fill and the flashes' (blended_box) do.
+ *
+ * The quarters are drawn with ALPHA_1 0x6A, which keeps the picture's colours and writes its alpha
+ * alone; the frame then goes over by that alpha (0x54). The 2D layer mixes by the source's alpha, so
+ * it painted the quarters grey: the quads go out as the game's packets instead, whose blend is read.
  */
 static void warp_begin(void) {
     anchor_at(rac3_ui2d_level().cursor);
     openrac_frame_wide(1);
+    g_warp_packets = 1;
 }
 
 /* Ends a warp's drawing: back to the screen's 2D pixels. */
 static void warp_end(void) {
+    g_warp_packets = 0;
     anchor_at(rac3_ui2d_level().cursor);
     openrac_frame_wide(0);
 }
@@ -1498,13 +1622,33 @@ void func_L20_003D7220(gaddr position, int tex, int alpha, float a, float b, flo
     warp_end();
 }
 
-/* Set while the weapon upgrade's frame routine runs (func_L01_004CA8C8, below). */
-static int g_upgrade_frame;
+void func_L01_003EB750__game(void);
+void func_L01_003ECB58__game(void);
 
-/* Wraps the level's darkening, as func_0038B200, leaving out the weapon upgrade's clear. */
+/* Wraps the warp of the view through an enemy's eyes, as Tyhrranosis's boss comes in and chases. */
+void func_L01_003EB750(void) {
+    warp_begin();
+    func_L01_003EB750__game();
+    warp_end();
+}
+
+/* Wraps the second camera's copy of it. */
+void func_L01_003ECB58(void) {
+    warp_begin();
+    func_L01_003ECB58__game();
+    warp_end();
+}
+
+/* Set from the start of a frame routine that clears to black and draws the mobys alone, until that
+ * clear (func_L01_004CA8C8 and func_L01_00403C48, below). */
+static int g_frame_clear;
+
+/* Wraps the level's darkening, as func_0038B200, leaving out the clear of a frame of mobys. */
 void func_L01_004059C8(int r, int g, int b, int a) {
-    /* The upgrade's black at full strength is its frame's clear, not a fill (below). */
-    if (g_upgrade_frame && a >= 0x80) {
+    /* The black at full strength is the frame's clear, not a fill (below). Only the first: a fill
+     * the frame's own callbacks draw later goes over its picture. */
+    if (g_frame_clear && (r | g | b) == 0 && a >= 0x80) {
+        g_frame_clear = 0;
         return;
     }
 
@@ -1526,9 +1670,21 @@ void func_L01_004059C8(int r, int g, int b, int a) {
  * direct.cpp, emit_sprite: "fills in a tick of mobys alone are clears"). A fade at less than full
  * strength is still drawn. */
 void func_L01_004CA8C8(void) {
-    g_upgrade_frame = 1;
+    g_frame_clear = 1;
     func_L01_004CA8C8__game();
-    g_upgrade_frame = 0;
+    g_frame_clear = 0;
+}
+
+/* The frame of a moby's own screen (game mode 7: the Hacker's puzzle, class 0x1AE0): black at full
+ * strength, then DrawFrame with the mobys and effects alone (layer mask 0xF0). The puzzle's tunnel,
+ * its targets and its beam are those mobys and effects; the black sent as a fill went over them,
+ * and only the puzzle's panels, drawn later, were seen. Left out as the upgrade's above. */
+void func_L01_00403C48__game(void);
+
+void func_L01_00403C48(void) {
+    g_frame_clear = 1;
+    func_L01_00403C48__game();
+    g_frame_clear = 0;
 }
 
 /*

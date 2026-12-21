@@ -27,8 +27,9 @@ typedef struct Rac3Glow {
 int rac3_screen_glow(const Rac3Glow* glow);
 /* The glow's second half: the word cleared (the add-back is part of the recorded pass). */
 int rac3_screen_glow_end(const Rac3Glow* glow);
-/* The second effect: the frame blurred and mixed back, at the list's place. */
-int rac3_screen_soften(gaddr list);
+/* The second effect: the frame blurred and mixed back with the distance, at the list's place;
+ * `view` is the program's view context, whose near and far planes the game's depth is made from. */
+int rac3_screen_soften(gaddr list, gaddr view);
 
 /* The port pictures the frame copies are kept as (GetEffectTex's handles -1 and -2). */
 #define RAC3_FRAME_COPY_LARGE 0x52330010u

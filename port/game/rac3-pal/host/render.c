@@ -30,6 +30,7 @@
 #include "openrac/host_env.h"
 #include "rac3_version.h"
 #include "textures.h"
+#include "ui2d.h"
 
 /* Shared with the multiplayer maps' copies (mp_maps.c), which pass their own globals. */
 int rac3_sky_draw_shell(int shell, gaddr matrix);
@@ -136,6 +137,36 @@ int func_L39_005F4690(void) {
     draw_tfrag(&kMultiplayer);
     return 0;
 }
+
+/* The boot program's DrawTfrag, which its loading screen runs (0x003BCEB0) for a scene with a
+ * terrain: the sea floor of the trip to level 27 (level 92). Returns 0. */
+int func_003CF4A8(void) {
+    draw_tfrag(&kBoot);
+    return 0;
+}
+
+/* frontbin's copy, on the boot program's globals as its moby pass (func_003CB300). Returns 0. */
+int func_003CF0F0__frontbin(void) {
+    return func_003CF4A8();
+}
+
+/* The boot program's per-frame lighting of that terrain's vertices (the levels' 0x004B27B8 below):
+ * the export carries it, and the jobs it walks are the replaced DrawTfrag's. */
+void func_003D0538(gaddr a0) {
+    (void)a0;
+}
+
+/* frontbin's copy (func_003D0180), as the boot program's. Returns 0. */
+int func_003D0180__frontbin(int a0) {
+    (void)a0;
+    return 0;
+}
+
+/* The boot program's PatchTfragGifs and frontbin's copy (the levels' 0x004B1688 below): the
+ * replaced DrawTfrag queues no texture packets to patch. */
+void func_003CF408(void) {}
+
+void func_003CF050__frontbin(void) {}
 
 /* The tie pass of DrawFrame (func_002F0EF8). */
 int func_L01_004B3238(void) {
@@ -408,10 +439,22 @@ int func_L01_004417E8(int a0) {
     return 0;
 }
 
-/* MobyAnimProc's draw side for the levels: nothing to do, the window draws the mobys. Returns 0. */
+int rac3_level_flight(void); /* tools.c */
+
+/* MobyAnimProc's draw side for the levels: nothing to do in play, the window draws the mobys. In a
+ * planet's own flight it runs after the stars and before the planet's name, as the boot program's
+ * copy: the world's marker goes here, else the stars were drawn over the name. Returns 0. */
 int func_L01_00441A98(int a0, int a1) {
     (void)a0;
     (void)a1;
+
+    /* Only the flight has no other pass that marks the world's place. */
+    if (rac3_level_flight() == 0) {
+        anchor(&kVeldin);
+        openrac_frame_world(OPENRAC_DRAW_MOBYS);
+        openrac_frame_world_mobys();
+    }
+
     return 0;
 }
 
@@ -488,6 +531,17 @@ int func_L01_00461CB8(void) {
     );
 }
 
+/* The boot program's PartProc, for its loading screen: the bubbles behind the submarine on the trip
+ * to level 27. Its pool and the highest slot are $gp - 0x22F0 and $gp - 0x22E8. Returns 0. */
+int func_003CD790(void) {
+    return rac3_part_proc(RAC3_ADDR(0x001DA5C0u), RAC3_ADDR(0x001DA5C8u), RAC3_ADDR(0x002FC840u));
+}
+
+/* frontbin's copy (func_003CD3D8), on the boot program's globals. Returns 0. */
+int func_003CD3D8__frontbin(void) {
+    return func_003CD790();
+}
+
 /* The screen glow and the second screen effect (func_L01_004DE670, 004DE6F0, 004DF310) are in
  * screen.c. */
 
@@ -516,6 +570,11 @@ void func_L01_004C5B90__game(int reg, unsigned long long value);
 void func_L01_004C5B90(int reg, unsigned long long value) {
     const gaddr list = at_copy(&kVeldin, kVeldin.list_pointer);
     const gaddr before = GREF(gaddr, list);
+
+    /* The map's page restores TEST_1 so right after the map's packet, before its labels. */
+    if (reg == 0x47 && value == 0x360Bu) {
+        rac3_ui2d_map_packet();
+    }
 
     func_L01_004C5B90__game(reg, value);
     rac3_effect_state_set(&s_effects, list, before, GREF(gaddr, list), reg, value);

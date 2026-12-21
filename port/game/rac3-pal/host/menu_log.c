@@ -90,9 +90,17 @@ void rac3_menu_log_text(float x, float y, gaddr text, int length) {
     }
 }
 
+/* The frame hook another part set before the log's, which runs first (loading.c's skip). */
+static void (*g_previous)(unsigned frame);
+
 /* Writes the frame's line: the front end's state words and the strings printed since the last
  * one. */
 static void on_frame(unsigned frame) {
+    /* The log only watches: the hook that was there keeps running. */
+    if (g_previous != NULL) {
+        g_previous(frame);
+    }
+
     /* With the log off there is nothing to write. */
     if (!open_log()) {
         return;
@@ -120,6 +128,7 @@ static void on_frame(unsigned frame) {
 void rac3_menu_log_install(void) {
     /* The frame hook is set only when the log opened. */
     if (open_log()) {
+        g_previous = openrac_game_on_frame;
         openrac_game_on_frame = on_frame;
     }
 }

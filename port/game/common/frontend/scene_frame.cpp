@@ -1074,6 +1074,11 @@ bool draw_world(SceneFrame& frame) {
     const bool split = split_screen(scene) && frame.has_camera;
     const bool enhanced = graphics.enhanced_graphics && owner.enhanced_graphics_available();
     renderer::RenderTarget target = world_target(frame, enhanced);
+
+    // A screen effect that weighs by distance reads the world's depth through its camera.
+    if (frame.scene.has_camera) {
+        target.depth_lens = {frame.input.camera.projection[10], frame.input.camera.projection[14]};
+    }
     ColourFinish finish = colour_finish(frame, enhanced);
 
     const bool colour_finished_by_temporal =

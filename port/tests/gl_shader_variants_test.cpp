@@ -189,11 +189,12 @@ void test_observed_variants_are_prewarmed(renderer::Shader& shader) {
 
     // Drivers without program binaries still select exact variants synchronously.
     if (renderer::program_cache::enabled()) {
+        const auto now = renderer::program_cache::counts();
+
         CHECK(variants::counts().selected - before.selected == kFeatureValues.size() - 1);
-        CHECK(
-            renderer::program_cache::counts().loaded - binaries.loaded
-            >= static_cast<int>(kFeatureValues.size())
-        );
+        // The programs just let go of are taken again, with no work for the driver.
+        CHECK(now.reused - binaries.reused >= static_cast<int>(kFeatureValues.size()));
+        CHECK(now.loaded == binaries.loaded && now.compiled == binaries.compiled);
     }
 }
 

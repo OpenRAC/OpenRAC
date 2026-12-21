@@ -13,6 +13,10 @@
 // binary as it takes it: one it refuses (a driver updated under the same version, a damaged file)
 // is forgotten, and the program is compiled and kept again. Files nobody loaded for 30 days go.
 //
+// Some drivers take as long over a binary as over a compile (50 to 80 ms each on AMD's, three
+// seconds for a level's programs). So a program a level lets go of is not deleted but parked, its
+// uniforms back at zero, and the next level's build of the same sources takes it as it is.
+//
 // OpenGL and OpenGL ES with at least one binary format; the Vulkan backend keeps its own SPIR-V
 // and pipeline caches. OPENRAC_GL_PROGRAM_CACHE names another folder, or off for none at all.
 
@@ -44,9 +48,15 @@ Key key(std::string_view vertex, std::string_view fragment);
 // True when programs are kept: a GL context with binary formats, and the cache not turned off.
 bool enabled();
 
-// Returns a new program loaded from the binary kept under `key` and linked; 0 when there is none,
-// or the driver refused it (which forgets it).
+// Returns a linked program of `key`'s sources, its uniforms at zero: a parked one, else a new one
+// loaded from the binary kept under `key`. 0 when there is neither, or the driver refused the
+// binary (which forgets it).
 gl::GLuint load(const Key& key);
+
+// Keeps `program`, which its owner is done with, for the next load() of the same sources. False
+// when it cannot be kept (made without this cache, or too many kept already): the caller deletes
+// it.
+bool park(gl::GLuint program);
 
 // Asks the driver to keep the program's binary retrievable. Call it before glLinkProgram.
 void prepare(gl::GLuint program);
@@ -56,6 +66,7 @@ void store(const Key& key, gl::GLuint program);
 
 // What load() and store() did since the start (the tests, and the log at the first level).
 struct Counts {
+    int reused = 0;    // Parked programs taken again.
     int loaded = 0;    // Programs made from a binary.
     int compiled = 0;  // Binaries kept after a compile.
     int refused = 0;   // Binaries the driver did not take.

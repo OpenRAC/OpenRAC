@@ -131,7 +131,7 @@ static inline int glow_add(void) {
 
 /* Draws the map's second screen effect. */
 static inline int soften(void) {
-    return rac3_screen_soften(L39(MAP_LIST_POINTER));
+    return rac3_screen_soften(L39(MAP_LIST_POINTER), L39(RAC3_LADDR(39, 0x0025D6C0u)));
 }
 
 /* ---- Mobys ---- */

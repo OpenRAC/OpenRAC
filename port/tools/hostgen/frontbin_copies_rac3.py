@@ -64,6 +64,11 @@ LEFT_OUT = {
     "func_L01_004989F8": "calls func_L01_00518D40 without its arguments 2 to 4",
     "func_L01_00516350": "calls func_L01_004126A8 without its argument 4",
     "func_L01_004A4090": "reads an int result of func_L01_004A3D10 and func_L01_004A3EC0, which return void in C",
+    "func_L01_005160B0": "calls a menu page's function without the page, which its $a0 still holds",
+    "func_L01_005160D8": "calls a menu page's function without the page, which its $a0 still holds",
+    "func_L01_00516100": "calls a menu page's function without the page, which its $a0 still holds",
+    "func_L01_00516128": "calls a menu page's function without the page, which its $a0 still holds",
+    "func_L01_00516150": "calls a menu page's function without the page, which its $a0 still holds",
 }
 NAME = re.compile(r"\b(func|D)_([0-9A-F]{6,8})\w*")
 HEX = re.compile(r"\b0[xX]([0-9A-Fa-f]+)\b")

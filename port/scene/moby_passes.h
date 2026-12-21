@@ -30,8 +30,8 @@ enum MobyPass : int {
 // One draw of the mobys' colour passes.
 struct MobyPassStep {
     int pass = kMobySolid;  // the MobyPass drawn
-    // mesh.frag's glow_split, for the glow and the blended mobys' passes: 1 the texels at or above
-    // the reference, 2 the rest; 0 all.
+    // mesh.frag's glow_split, for the glow, translucent and blended mobys' passes: 1 the texels at
+    // or above the reference, 2 the rest; 0 all.
     int glow_split = 0;
     // True when the draw writes depth.
     bool depth_write = false;
@@ -40,26 +40,28 @@ struct MobyPassStep {
 };
 
 // The draws in order.
-inline constexpr std::array<MobyPassStep, 7> kMobyPassSteps{{
+inline constexpr std::array<MobyPassStep, 8> kMobyPassSteps{{
     {kMobySolid, 0, true},
     {kMobyGlow, 1, true},
     {kMobyEffects, 1, true},
+    {kMobyTranslucent, 1, true},
     {kMobyGlow, 2, false},
-    {kMobyTranslucent, 0, false},
+    {kMobyTranslucent, 2, false},
     {kMobyEffects, 2, false},
     {kMobyMetal, 0, false},
 }};
 
 // The draws in order when the effects are drawn opaque: the glow and the blended mobys' depth draws
 // each split in two, the fully opaque fragments first, then the rest.
-inline constexpr std::array<MobyPassStep, 9> kMobyOpaqueSplitSteps{{
+inline constexpr std::array<MobyPassStep, 10> kMobyOpaqueSplitSteps{{
     {kMobySolid, 0, true},
     {kMobyGlow, 1, true, 1},
     {kMobyEffects, 1, true, 1},
     {kMobyGlow, 1, true, -1},
     {kMobyEffects, 1, true, -1},
+    {kMobyTranslucent, 1, true},
     {kMobyGlow, 2, false},
-    {kMobyTranslucent, 0, false},
+    {kMobyTranslucent, 2, false},
     {kMobyEffects, 2, false},
     {kMobyMetal, 0, false},
 }};

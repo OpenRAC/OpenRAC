@@ -200,6 +200,25 @@ unsigned long long func_L01_0042D898__game(int header) {
     return 0;
 }
 
+/* The map page's lister: an 8-bit handle of the place and sides it is given, no palette. */
+unsigned long long func_L01_0042D9C0__game(
+    int log2_width,
+    int log2_height,
+    unsigned int palette,
+    unsigned int pixels,
+    int palette_place,
+    int place
+) {
+    (void)palette, (void)pixels, (void)palette_place;
+    return ((unsigned)place >> 8) | (0x13ull << 20) | ((unsigned long long)log2_width << 26)
+           | ((unsigned long long)log2_height << 30);
+}
+
+/* A menu's groups unpacked: the bank is in memory already here. */
+void func_L01_0041C170__game(int kind, gaddr to, gaddr work) {
+    (void)kind, (void)to, (void)work;
+}
+
 /* ---- The game's memory ---- */
 
 /* Writes `v` at the game address `at`. */
@@ -315,6 +334,49 @@ static void multiplayer_hud_banks(void) {
     CHECK(image.pixels == 0x00D00000u && image.palette == 0x00D10000u && image.height == 32);
 }
 
+/* The pause menu's map: the page lists its pixels with no palette and draws it by a handle made of
+ * the map's place and a palette of the HUD bank's. */
+static void pause_map(void) {
+    const gaddr tables = 0x001DFD20u, header = 0x00A03000u;
+    openrac_game_ui_image image;
+
+    g_program = RAC3_EXEC_BOOT;
+    hud_bank(tables, 0x00E00000u, 0x00E10000u);
+    put_u32(tables - 8u, header);
+    put_u16(header + 0x24u, 2);
+
+    const unsigned long long listed =
+        func_L01_0042D9C0(9, 9, 0x00E20000u, 0x00E20000u, 0, 0x2C00 << 8);
+    const unsigned long long drawn = listed | (0x3FC0ull << 37);
+
+    CHECK(rac3_texture_image(drawn, tables, &image));
+    CHECK(image.pixels == 0x00E20000u && image.palette == 0x00E10000u);
+    CHECK(image.width == 512 && image.height == 512 && image.bits == 8);
+    /* Another place, or a palette the bank does not have, is not the map. */
+    CHECK(!rac3_texture_image(drawn + 1u, tables, &image));
+    CHECK(!rac3_texture_image(listed | (0x3FC1ull << 37), tables, &image));
+    rac3_textures_forget();
+    CHECK(!rac3_texture_image(drawn, tables, &image));
+}
+
+/* A menu's groups are kept again when it unpacks them, the loaded ones alone: another level's menu
+ * had other images at the same places. */
+static void menu_groups_kept(void) {
+    const gaddr header = 0x00A03000u;
+    const int keeps = g_keeps;
+
+    /* The bank's image 2 is in group 2; group 3 has one more and is not loaded. */
+    put_u32(header + 0x34u, 0);
+    put_u32(header + 0x38u, 2);
+    put_u32(header + 0x3Cu, 3);
+    put_u32(header + 0x40u, 4);
+    put_u32(header + 0x44u, 4);
+    put_u32(header + 0x74u + 4u * 2u, 0x00E00000u);
+    func_L01_0041C170(0, 0x00E00000u, 0x00F00000u);
+    CHECK(g_keeps == keeps + 1);
+    CHECK(g_kept_data == 0x00E00000u && g_kept_bytes == 64u * 32u);
+}
+
 /* Checks the 2D screen, its offset and a view's corner in the boot program and split screens. */
 static void screens(void) {
     float w = 0.0f, h = 0.0f, x = -1.0f, y = -1.0f;
@@ -384,6 +446,8 @@ int main(void) {
     multiplayer_send_image();
     another_executable_forgets();
     multiplayer_hud_banks();
+    pause_map();
+    menu_groups_kept();
     screens();
     picture_hits();
     free(openrac_guest_base);

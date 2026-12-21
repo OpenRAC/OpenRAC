@@ -9,7 +9,6 @@
 #include <cmath>
 #include <cstring>
 #include <iterator>
-#include <map>
 #include <stdexcept>
 
 #include "assets/geometry/shrub_lighting.h"
@@ -24,6 +23,7 @@
 #include "scene/level_renderer_internal.h"
 #include "scene/moby_passes.h"
 #include "scene/shadow_atlas.h"
+#include "scene/terrain_chunk.h"
 #include "scene_shaders.h"
 #if defined(OPENRAC_VULKAN)
 #include "renderer/vulkan/vkgl.h"
@@ -1075,39 +1075,11 @@ Mat4 LevelScene::swayed(std::size_t k, std::size_t i, Mat4 matrix) const {
     return matrix;
 }
 
-int LevelScene::drawn_terrain_chunk(std::size_t fragment_count) const {
-    // The streamed chunk the game's records are (Going Commando: the level's own terrain, or a
-    // chunk it loaded in its place): the one with as many fragments. Only that one is drawn.
-    std::map<int, std::size_t> fragments;
-
-    // Count the fragments of each streamed chunk, from the largest fragment number seen.
-    for (const Model& model : m_models) {
-        // Only terrain primitives carry a fragment number.
-        for (const Primitive& p : model.primitives) {
-            // A terrain primitive counts towards its chunk.
-            if (p.terrain_fragment >= 0) {
-                auto& n = fragments[p.terrain_chunk];
-
-                n = std::max(n, static_cast<std::size_t>(p.terrain_fragment) + 1);
-            }
-        }
-    }
-
-    int chunk = -1;
-
-    // The first chunk with as many fragments as the game's records is the one drawn.
-    for (const auto& [c, n] : fragments) {
-        // Only the first match is taken.
-        if (n == fragment_count && chunk < 0) {
-            chunk = c;
-        }
-    }
-
-    return chunk;
-}
-
 void LevelScene::apply_terrain_occlusion(const GameScenery& game) {
-    const int chunk = drawn_terrain_chunk(game.terrain_occlusion.size());
+    // Only the streamed chunk the game's records are is drawn (Going Commando: the level's own
+    // terrain, or a chunk it loaded in its place).
+    const int chunk =
+        loaded_terrain_chunk(m_models, game.terrain_occlusion.size(), game.terrain_spheres);
     bool changed = chunk != m_terrain_chunk;
 
     m_terrain_chunk = chunk;

@@ -177,10 +177,15 @@ def refinement(data, start, header, vu, origin, positions, infos):
     return indices, strips
 
 
+# The `lights` of a terrain the game draws in the colours its fragments are stored with, unlit.
+STORED = "stored"
+
+
 def fragment(data: bytes, table_offset: int, header: bytes, lod: int, name: str, lights=None) -> Mesh:
     """One tfrag: common vertices, then LOD-2 strips or both refinements. With `lights`
     (the level's light bank and the normal table, lighting.py), each vertex gets the colour
-    the game lights it with at level load, as RGBA / 128 (0x80 = 1.0 under MODULATE)."""
+    the game lights it with at level load, as RGBA / 128 (0x80 = 1.0 under MODULATE); with
+    STORED, the colour the disc holds for it."""
     start = table_offset + unpack("<I", header, 0x10)[0]
     low, shared, high = unpack("<3H", header, 0x14)
     if not low < shared < high:
@@ -232,7 +237,14 @@ def fragment(data: bytes, table_offset: int, header: bytes, lod: int, name: str,
     mesh = Mesh(name)
     normal_records = []
     colours = None
-    if lights is not None:
+    if lights == STORED:
+        # One RGBA colour per position, where the level load's lighting would write its own.
+        colours_at, = unpack("<H", header, 0x1e)
+        colours = list(struct.iter_unpack("<4B", span(data, start + colours_at, header[0x3c] * 4)))
+        if len(colours) < len(positions):
+            raise FormatError("terrain colours do not cover the positions")
+        mesh.colours = []
+    elif lights is not None:
         # One light record per position (common, LOD-01, LOD-0), after the origin quadword.
         light_offset, = unpack("<H", header, 0x30)
         records = span(data, start + light_offset + 0x10, header[0x3c] * 8)

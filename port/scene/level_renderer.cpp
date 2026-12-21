@@ -2462,9 +2462,9 @@ void LevelScene::add_moby_step(
 
     masks.passes |= bit;
 
-    // The translucent step is kept on its own.
+    // The translucent steps are kept on their own.
     if (step.pass == kMobyTranslucent) {
-        masks.translucent = bit;
+        masks.translucent |= bit;
     }
 
     // A glow step with an opacity split draws in the opaque pass.
@@ -3808,12 +3808,15 @@ void LevelScene::time_visible_step(const VisibleLayer& drawn, VisibleStep& step)
         {"mobys opaque", "mobys glow", "mobys translucent", "mobys effects", "mobys metal"};
     step.moby_pass_name = mobys ? kMobyPassNames[pass] : "";
 
-    // The glow and effect steps are named for whether they write depth.
+    // The glow, effect and translucent steps are named for whether they write depth.
     if (mobys && pass == kMobyGlow) {
         step.moby_pass_name = step.moby_step.depth_write ? "mobys glow depth" : "mobys glow blend";
     } else if (step.effects) {
         step.moby_pass_name =
             step.moby_step.depth_write ? "mobys effects depth" : "mobys effects blend";
+    } else if (mobys && pass == kMobyTranslucent) {
+        step.moby_pass_name =
+            step.moby_step.depth_write ? "mobys translucent depth" : "mobys translucent blend";
     }
 
     // Moby steps are timed on their own in the late round, and the glow and effect steps always.
@@ -4832,7 +4835,7 @@ void LevelScene::draw_run(
     // back faces before its front faces with the same blend state.
     const bool back_faces_first =
         drawn.draw.input.transparent_back_faces_first && !state.depth_prepass
-        && (step.translucent || glass
+        && ((step.translucent && !step.moby_step.depth_write) || glass
             || (step.effects && sorts_moby_effect_faces(step.moby_step, g.blend)));
     const bool repaired = back_faces_first && group.repair;
 

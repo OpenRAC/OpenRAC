@@ -556,11 +556,17 @@ def hero_files(level: Level, source) -> None:
 # the boot program's: three shells, the stars and the galaxy, turned by SkyDraw (0x003CE568) each
 # pass. Exported as level 97 with those classes, that sky and Ratchet's pack, for the window to draw
 # the loading screen's sky and mobys with (rac3-pal/profile.cpp); the caption is the game's draw.
+# The trips to and from levels 16, 20, 26, 27, 28 and 29 have scenes of their own: level_load
+# (0x003BD3E8) picks one by the trip, and 0x003BBDC0 reads the pack its number names, five of them
+# before the ship's. Exported as levels 92 to 96. Level 27's, under water, has a terrain (bit 1): word 6
+# its block at the data base, 7 and 8 its textures.
 LOADING_ID = 97
+LOADING_SCENES = 6  # the ship's is the last
 
 
-def load_wad_loading(source) -> Level:
-    lump = decoded(source.loading_pack(source.version.loading_ship_pack))
+def load_wad_loading(source, scene: int = LOADING_SCENES - 1) -> Level:
+    before_ship = LOADING_SCENES - 1 - scene
+    lump = decoded(source.loading_pack(source.version.loading_ship_pack - before_ship))
 
     def h(i: int) -> int:
         return unpack("<i", lump, i * 4)[0]
@@ -582,10 +588,13 @@ def load_wad_loading(source) -> Level:
     table(0x18, 0xa, 0xc)      # moby classes
     table(0x38, 0xe, 0xf)      # moby textures
     put(0x60, h(0x17))         # texture data
+    if h(0) & 2:
+        put(0x08, h(6))        # tfrags
+        table(0x30, 7, 8)      # tfrag textures
     data = lump[base:]
     put(0x8c, len(data))
     index = bytes(header) + lump[:base]
-    level = Level(LOADING_ID, b"", {}, index, data, bytes(0x100), {"entry_point": 0, "sections": []})
+    level = Level(LOADING_ID - before_ship, b"", {}, index, data, bytes(0x100), {"entry_point": 0, "sections": []})
     level.game, level.version = source.version.game, source.version.key
     level.boundaries = core_boundaries(level)
     gs = lump[gs_at:base]
@@ -600,7 +609,8 @@ def load_wad_loading(source) -> Level:
         level.textures[("metal", -2)] = Texture(128, 128, span(gs, chrome, 128 * 128), span(gs, palette, 1024))
     level.textures.update((key, texture) for key, texture in first_level_maps(source).items()
                           if key not in level.textures)
-    level.no_terrain = True
+    level.no_terrain = not h(0) & 2
+    level.terrain_as_stored = True  # 0x003BBDC0 lights no terrain, unlike a level's load
     if h(0) & 1:
         level.sky_at = h(9)
     if source.version.hero_packs:

@@ -808,6 +808,7 @@ level through its bangle word (+0x7C), which `profile.cpp` `add_drawn_parts` dra
 100000 + class * 16 + bangle. The Shock Blaster (class 6243) sets it to 2 at V2 and 3 at V3 and V4
 (`shock_blaster_update`, Veldin's `func_L01_0036B670`), and the export had no such classes for the
 held guns, so from V2 its front prongs were missing; twelve other guns' classes have bangles too.
+(22) adds levels 92 to 96, the other trips' loading scenes (below).
 
 ## The loading screen
 
@@ -823,6 +824,15 @@ core (`extractor/level.py` `load_wad_loading`: GS RAM at word 1, data base at wo
 and writes it as level 97, with Ratchet's pack. The profile names that level the loading screen's
 world (`loading_world`), and `0x003CB6B8` puts the world's and the mobys' markers in the list, so the
 window draws those mobys natively with the boot program's camera.
+
+The ship's is one of six such scenes. The trip's row (below) names its own with its `value`
+(`0x0016C580 + 0x2E`), which is the pack 6 + `value`: 0 the submarine to and from Aquatos's
+sewers (levels 27 and 28), 1 the trip from 27 to 28, 2 to 4 the flights of levels 29, 26 and 20,
+5 the ship. The export writes each as level 92 + `value`, and `loading_world` asks `host/tools.c`
+(`rac3_loading_scene`) for the one playing. The first two have a terrain, the sea floor (bit 1 of
+the pack's word 0; the tfrags at word 6, their textures at 7 and 8), which DrawTfrag's copy
+(`0x003CF4A8`) draws, and their bubbles are particles, which PartProc's copy (`0x003CD790`) draws:
+both are native (`host/render.c`), in frontbin's copies too.
 
 The stars and the galaxy are a sky of the scene's own: the pack's word 0 holds the parts it has
 (`0x003BBDC0` keeps it at `0x001D8CD4`), and with bit 0 its word 9 is a sky, at the data base itself
@@ -843,7 +853,7 @@ loading screen (the catalogue's frontbin rows `func_003BD4B8`, the loop, and `fu
 level_load; Veldin's `0x004D7AE0` and `0x004D7658`), which runs before the next program is copied
 in. level_load sets level_current (`0x001D545C`) to the level asked for as the loop starts, so
 `host/tools.c` (`openrac_game_flight`) names the loading world while it differs from the level
-loaded: the window draws level 97 then too, not the planet being left (whose sky, and terrain, the
+loaded: the window draws the trip's scene then too, not the planet being left (whose sky, and terrain, the
 flight's DrawTfrag copy marks, were drawn round the ship). The boot program's wrap of the hold is
 at its own addresses; the levels' copy of the ship's glass is wrapped too (`func_L01_004B04D8`, the
 catalogue's frontbin row `func_003A7AF8`), and their planet quads go through the levels'
@@ -874,10 +884,11 @@ smoothly moving ship. The flames are now owned by the ship (as the glass, levels
 frames between ticks move both. The sky's shells, which turn about 0.04 degrees a tick there, are
 turned part way too (`Kept::prev_sky_shells`).
 
-Not drawn yet: the planet (class 7683, a picture on a quad the ship flies towards, past its draw
-distance until the scene's last part, which the port's quicker loading never reaches) and the
-level's name ("Veldin" at `0x002D2018`, which `0x003C1890` prints through FontPrint fading in with
-the timer at `0x00225734` once `0x002D2008 + 0x51` is set; no string is printed in our runs).
+The last lap is the approach: the planet (class 7683) and the level's name ("Veldin" at `0x002D2018`),
+which `0x003C1890` prints through FontPrint, fading in over the lap's last 75 ticks. The name goes over
+the stars because the moby pass's draw side marks the world's place before it: `0x003CB6B8` in the boot
+program, `func_L01_00441A98` in a planet's own flight. The files count as read only after the console's
+load time (`host/loading.c`), in a planet's own flight too.
 
 To look at a level without the game (no game code runs; the viewer's own camera):
 

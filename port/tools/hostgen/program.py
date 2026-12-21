@@ -300,6 +300,17 @@ class Program:
             return []
         return named
 
+    def size_of(self, symbol: str) -> int | None:
+        """A function's size in bytes, by any spelling code_places knows (func_L01_004B8ED0_003F08C8,
+        a caller's own declaration of func_L01_004B8ED0, is that function), or None."""
+        if symbol in self.sizes:
+            return self.sizes[symbol]
+        for place in self.code_places(symbol):
+            owner = self._place_owner().get(place)
+            if owner in self.sizes:
+                return self.sizes[owner]
+        return None
+
     def level_copy_named(self, unit: str, name: str) -> str | None:
         """A level unit's name of another program's function with the calling function's address
         after it (rac3-decomp's per-function spellings: func_003EDB08_0051BC88 in func_L01_0051BC88

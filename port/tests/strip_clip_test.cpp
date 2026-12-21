@@ -80,12 +80,14 @@ void check_quads() {
         CHECK(three.size() == 4);
         CHECK(in_front(five) && in_front(three));
     }
-    // A twisted quad (corners 0 and 3 behind, 1 and 2 in front) cuts to six corners: a fan of four
-    // pieces, every corner in front. It once indexed past the piece table.
+    // A twisted quad, two opposite corners behind (rac3's Marcadia: the cut read past its table and
+    // stopped the game): each triangle cut on its own, one piece each.
     {
-        const auto out = cut_quad({at(0, 0, 3), at(1, 0, 0), at(0, 1, 0), at(1, 1, 3)});
-        CHECK(!out.empty() && out.size() % 4 == 0);
-        CHECK(in_front(out));
+        const auto ends = cut_quad({at(0, 0, 3), at(1, 0, 0), at(0, 1, 0), at(1, 1, 3)});
+        const auto middle = cut_quad({at(0, 0, 0), at(1, 0, 3), at(0, 1, 3), at(1, 1, 0)});
+        CHECK(ends.size() == 8);
+        CHECK(middle.size() == 8);
+        CHECK(in_front(ends) && in_front(middle));
     }
     // A corner at NaN or infinity is dropped, not cut.
     {

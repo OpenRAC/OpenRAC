@@ -16,7 +16,9 @@
  *
  * The port keeps what SendImage was given, as it was then (openrac_game_image_keep): an image the
  * 2D layer draws from that address is what the game sent. SendImage itself still runs for the
- * routines that hand the window TEX0 records, until they are native. The multiplayer executable's
+ * routines that hand the window TEX0 records, until they are native. A menu unpacks its groups again
+ * (func_L01_0041C170), at a place of its level's own, and draws from there without a SendImage: they
+ * are kept then too, over what an earlier level's menu had at the same places. The multiplayer executable's
  * banks are the same (the table pointers of its core's at 0x00244428, level 39's at 0x0024BD00, a
  * map's at its own place of level 39's), sent by its own copies of SendImage. What was kept, and
  * the handles' images below, go when another executable starts over the game's memory
@@ -326,6 +328,57 @@ static int hud_image_of(unsigned long long handle, gaddr tables, openrac_game_ui
     return 1;
 }
 
+/* The pause menu's map (func_L01_0042D9C0): its pixels, the place it was sent to (0 before the first
+ * one) and its log2 sides. */
+static struct {
+    gaddr pixels;
+    unsigned tbp;
+    unsigned log2_width;
+    unsigned log2_height;
+} s_map;
+
+/* The map's picture by its handle: the pixels the map page sent, the palette the HUD bank's at the
+ * handle's CBP. */
+static int map_image_of(unsigned long long handle, gaddr tables, openrac_game_ui_image* out) {
+    /* Only the map's own place and sides name it. */
+    if (tables == 0 || s_map.tbp == 0 || (handle & 0x3FFFu) != s_map.tbp
+        || ((handle >> 26) & 0xFu) != s_map.log2_width
+        || ((handle >> 30) & 0xFu) != s_map.log2_height) {
+        return 0;
+    }
+
+    const gaddr header = GREF(gaddr, tables - 8u);
+    const gaddr palettes = GREF(gaddr, tables + 8u);
+
+    /* A bank not loaded yet has no palettes. */
+    if (header == 0 || palettes == 0) {
+        return 0;
+    }
+
+    const unsigned count = GREF(uint16_t, header + 0x24u);
+    const unsigned cbp = (unsigned)((handle >> 37) & 0x3FFFu);
+
+    /* The bank's palette stored at the handle's CBP; 4096 caps a junk count. */
+    for (unsigned i = 0; i < count && i < 4096u; ++i) {
+        const gaddr e = palettes + 8u * i;
+
+        /* The first one stored there, with data. */
+        if (GREF(uint16_t, e + 4u) == cbp && GREF(gaddr, e) != 0) {
+            out->pixels = s_map.pixels;
+            out->palette = GREF(gaddr, e);
+            out->width = (uint16_t)(1u << s_map.log2_width);
+            out->height = (uint16_t)(1u << s_map.log2_height);
+            out->bits = 8;
+            out->swizzled = 1;
+            out->reserved[0] = out->reserved[1] = 0;
+
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
 int rac3_texture_image(unsigned long long handle, gaddr hud_tables, openrac_game_ui_image* out) {
     const unsigned long long key = handle & HANDLE_KEY_MASK;
 
@@ -368,7 +421,7 @@ int rac3_texture_image(unsigned long long handle, gaddr hud_tables, openrac_game
         }
     }
 
-    return hud_image_of(handle, hud_tables, out);
+    return hud_image_of(handle, hud_tables, out) || map_image_of(handle, hud_tables, out);
 }
 
 int rac3_effect_image(unsigned long long handle, openrac_game_ui_image* out) {
@@ -582,6 +635,92 @@ unsigned long long func_L01_0042D898(int header) {
     return handle;
 }
 
+/* The game's own, which the two wrappers below run. */
+unsigned long long func_L01_0042D9C0__game(
+    int log2_width,
+    int log2_height,
+    unsigned int palette,
+    unsigned int pixels,
+    int palette_place,
+    int place
+);
+void func_L01_0041C170__game(int kind, gaddr to, gaddr work);
+
+/* Lists one of the map page's images for sending and returns its handle: the page's three 128 x 128
+ * textures, kept against it, and the map, listed with its pixels for a palette (it is drawn with one
+ * of the HUD bank's, by a handle the page makes itself). */
+unsigned long long func_L01_0042D9C0(
+    int log2_width,
+    int log2_height,
+    unsigned int palette,
+    unsigned int pixels,
+    int palette_place,
+    int place
+) {
+    const unsigned long long handle =
+        func_L01_0042D9C0__game(log2_width, log2_height, palette, pixels, palette_place, place);
+
+    /* Sides past the GS's 1024 or no pixels name no image. */
+    if (pixels == 0 || log2_width < 0 || log2_width > 10 || log2_height < 0 || log2_height > 10) {
+        return handle;
+    }
+
+    /* The map has no palette of its own. */
+    if (palette == pixels) {
+        s_map.pixels = pixels;
+        s_map.tbp = ((unsigned)place >> 8) & 0x3FFFu;
+        s_map.log2_width = (unsigned)log2_width;
+        s_map.log2_height = (unsigned)log2_height;
+        return handle;
+    }
+
+    const openrac_game_ui_image image = {
+        .pixels = pixels,
+        .palette = palette,
+        .width = (uint16_t)(1u << log2_width),
+        .height = (uint16_t)(1u << log2_height),
+        .bits = 8,
+        .swizzled = 1,
+    };
+
+    keep_handle(handle, &image, 0);
+
+    return handle;
+}
+
+/* Keeps group `n` of the bank at `tables` as it is in memory now, when it is loaded. */
+static void keep_group(gaddr tables, unsigned n) {
+    const gaddr header = GREF(gaddr, tables - 8u);
+    const gaddr images = GREF(gaddr, tables + 4u);
+
+    /* The header holds where each group is loaded at +0x74 (0 for not) and its images' end at
+     * +0x34. */
+    if (header == 0 || images == 0 || GREF(gaddr, header + 0x74u + 4u * n) == 0) {
+        return;
+    }
+
+    const int32_t end = GREF(int32_t, header + 0x34u + 4u * n);
+
+    /* Each image of the group, one byte a pixel; 4096 caps a junk count. */
+    for (int32_t i = n != 0 ? GREF(int32_t, header + 0x30u + 4u * n) : 0; i < end && i < 4096;
+         ++i) {
+        const gaddr e = images + 8u * (gaddr)i;
+
+        keep_sent_image((int)GREF(gaddr, e), 0x13, GREF(uint8_t, e + 6u), GREF(uint8_t, e + 7u));
+    }
+}
+
+/* Unpacks the HUD bank's groups for a menu (all but group 1, which stays loaded) and keeps them. */
+void func_L01_0041C170(int kind, gaddr to, gaddr work) {
+    func_L01_0041C170__game(kind, to, work);
+    keep_group(LEVEL_HUD_TABLES, 0);
+
+    /* Groups 2 to 4, those the menu loaded. */
+    for (unsigned n = 2; n <= 4; ++n) {
+        keep_group(LEVEL_HUD_TABLES, n);
+    }
+}
+
 void rac3_texture_keep_font(unsigned long long handle, const openrac_game_ui_image* image) {
     keep_handle(handle, image, 0);
 }
@@ -589,5 +728,6 @@ void rac3_texture_keep_font(unsigned long long handle, const openrac_game_ui_ima
 void rac3_textures_forget(void) {
     memset(s_handles, 0, sizeof s_handles);
     s_next_handle = 0;
+    memset(&s_map, 0, sizeof s_map);
     openrac_game_images_forget();
 }

@@ -25,8 +25,8 @@
  * starts at once. Skipping only the hold left the lap playing and the whole approach to run: some
  * 5 s more of the flight, and Start looked as if it did nothing.
  *
- * Leaving a planet, the flight is the level's own copy (tools.c, rac3_level_flight), which this
- * file's wrap of the boot program's update does not reach: the skip there ends the laps of the
+ * Leaving a planet, the flight is the level's own copy (tools.c, rac3_level_flight), whose update
+ * (Veldin's 0x004D7070) is wrapped and held the same way, LEVEL_LOAD_SECONDS long: the skip there ends the laps of the
  * level's copy of the flight's scene from the frame hook, found in the level's copy of the lap
  * (0x003BDFB0's, Veldin's 0x004D8220) by the address its first instructions form.
  */
@@ -54,26 +54,21 @@
  * Calibrated on retail's New Game load: three random laps (about 240 to 300 ticks each) play
  * before the approach, so the files are read after the second lap ends and before the third's. */
 #define LOAD_SECONDS 10.0
+/* The same for a planet's own flight to another, measured in PCSX2 with the disc's own speed
+ * (Tyhrranosis to Daxx, two runs: read 8.3 s after leaving, landing after 13.0 and 14.1 s). */
+#define LEVEL_LOAD_SECONDS 8.0
 #define PASSES_PER_SECOND 60
 
-/* The passes the files take to read: OPENRAC_RAC3_LOAD_SECONDS, else LOAD_SECONDS. */
-static int load_passes(void) {
-    static int passes = -1;
+/* The passes the files take to read: OPENRAC_RAC3_LOAD_SECONDS, else `seconds`. */
+static int load_passes(double seconds) {
+    const char* v = openrac_env_string("OPENRAC_RAC3_LOAD_SECONDS");
 
-    /* The first call reads the setting; later calls reuse it. */
-    if (passes < 0) {
-        double seconds = LOAD_SECONDS;
-        const char* v = openrac_env_string("OPENRAC_RAC3_LOAD_SECONDS");
-
-        /* An empty setting keeps the default. */
-        if (v != NULL && *v != 0) {
-            seconds = atof(v);
-        }
-
-        passes = seconds > 0.0 ? (int)(seconds * PASSES_PER_SECOND) : 0;
+    /* An empty setting keeps the default. */
+    if (v != NULL && *v != 0) {
+        seconds = atof(v);
     }
 
-    return passes;
+    return seconds > 0.0 ? (int)(seconds * PASSES_PER_SECOND) : 0;
 }
 
 /* The game's own flight update, translated, which func_003BCE00 wraps. */
@@ -134,7 +129,7 @@ static void flight_log(int loaded, int over) {
  * next lap is the approach only when `loaded` says so. With the two disagreeing, the port's held
  * stars went on with a random scene whose sound bank had been freed: its sound did not play,
  * and the loading screen was silent from about 5 s in until the approach. */
-static int flight_pass(int loaded) {
+static int flight_pass(int loaded, int (*pass)(int loaded)) {
     const int32_t state = GREF(int32_t, LOADER_STATE);
     const int hide = !loaded && state >= LOADER_READ;
 
@@ -144,12 +139,19 @@ static int flight_pass(int loaded) {
         GREF(int32_t, LOADER_STATE) = LOADER_READ - 1;
     }
 
-    const int over = func_003BCE00__game(loaded);
+    const int over = pass(loaded);
 
     /* The state goes back unless the game moved the loader on itself during the pass. */
     if (hide && GREF(int32_t, LOADER_STATE) == LOADER_READ - 1) {
         GREF(int32_t, LOADER_STATE) = state;
     }
+
+    return over;
+}
+
+/* One pass of the boot program's flight. */
+static int boot_pass(int loaded) {
+    const int over = flight_pass(loaded, func_003BCE00__game);
 
     flight_log(loaded, over);
 
@@ -188,10 +190,10 @@ int func_003BCE00(int loaded) {
     /* Skipping, or once the approach has begun, the hold is over and the files' real state goes
      * on. */
     if (s_skipping || GREF(uint8_t, FLIGHT_STATE + FLIGHT_APPROACH) != 0) {
-        return flight_pass(loaded);
+        return boot_pass(loaded);
     }
 
-    return flight_pass(loaded && s_passes >= load_passes());
+    return boot_pass(loaded && s_passes >= load_passes(LOAD_SECONDS));
 }
 
 /* The address the first lui and the first addiu from its register form in the loaded level's copy
@@ -407,6 +409,35 @@ void rac3_loading_skip(void) {
     } else if (s_active) {
         s_skipping = 1;
     }
+}
+
+int func_L01_004D7070__game(int loaded);
+
+/* One pass of a planet's own flight (the levels' copy of 0x003BCE00): the ship's is held for the
+ * console's load time as the boot program's, else the port's quick loading leaves one lap before
+ * the approach. The other trips play as they come. Returns 1 on its last pass. */
+int func_L01_004D7070(int loaded) {
+    static int passes;
+    static int was_loaded = 1;
+    const gaddr state = level_formed(LEVEL_LAP_END);
+
+    /* A pass with the files unread after one with them read is the start of a new load. */
+    if (!loaded && was_loaded) {
+        passes = 0;
+    }
+
+    was_loaded = loaded;
+    ++passes;
+
+    /* Another scene, a skip, a copy whose state is not found, or the approach begun: no hold. */
+    if (GREF(int16_t, LOADING_VALUE) != LOADING_SHIP || s_level_skipping || state == 0
+        || GREF(uint8_t, state + FLIGHT_APPROACH) != 0) {
+        return flight_pass(loaded, func_L01_004D7070__game);
+    }
+
+    return flight_pass(
+        loaded && passes >= load_passes(LEVEL_LOAD_SECONDS), func_L01_004D7070__game
+    );
 }
 
 /* Once a frame: a level's own flight skipped ends its laps once the files are read (the level's

@@ -69,6 +69,26 @@
       "refs": ["port/game/rac3-pal/host/mp_fixes.c", "port/game/rac3-pal/host/mp_standins.c"]
     },
     {
+      "id": "centred-bars",
+      "kind": "always",
+      "group": "hud",
+      "name": "Centred EXP bars",
+      "discs": ["pal"],
+      "original": "The fill of the EXP bar and of the bar in the middle of the quick select sits above the middle of its slot: the game places it on whole lines, half a line high, and the frame around it at its exact place.",
+      "port": "The fill keeps its exact place too, so it sits in the middle of its slot.",
+      "refs": ["port/game/rac3-pal/host/ui2d.c"]
+    },
+    {
+      "id": "armour-frame",
+      "kind": "always",
+      "group": "hud",
+      "name": "Whole frame in the armor vendor",
+      "discs": ["pal"],
+      "original": "The armor vendor cuts off the bottom of the frame around the chosen item: the PAL game scales the frame to its taller picture, but only a part of the area it draws the items in.",
+      "port": "The whole area is scaled, so the frame is drawn to its end.",
+      "refs": ["port/game/rac3-pal/host/ui2d.c"]
+    },
+    {
       "id": "pal-60-hz",
       "kind": "port",
       "name": "60 Hz on the PAL disc",

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -46,6 +47,9 @@ struct Context {
     int passes = 0;                                  // Raster callbacks invoked.
     int copies = 0;                                  // Input frame copies made.
     int builds = 0;                                  // Shader builds attempted.
+    std::vector<std::array<float, 2>> layers;        // Clip depth and share of each tested draw.
+    std::array<float, 2> uniforms{};                 // Last layer_depth and strength given.
+    bool depth_test = false;                         // Whether draws are cut by the depth.
     bool reject_shader = false;                      // Injects shader creation failure.
 };
 
@@ -95,6 +99,36 @@ void copy_texture(unsigned, int, int, int, int, int, int width, int height) {
 // Tracks the local viewport that each scheduler pass declares to the raster layer.
 void viewport(int x, int y, int width, int height) {
     g_context->viewport = {x, y, width, height};
+}
+
+// The fake locations of the two uniforms a distance layer is made of.
+constexpr int kLayerDepth = 1;
+constexpr int kStrength = 2;
+
+// Keeps the layer uniforms' last values.
+void uniform_float(int location, float value) {
+    // Every other uniform has location 0.
+    if (location == kLayerDepth || location == kStrength) {
+        g_context->uniforms.at(static_cast<std::size_t>(location - kLayerDepth)) = value;
+    }
+}
+
+// Tracks the depth test alone: it is what separates a distance layer from a whole-frame pass.
+void enable(unsigned capability) {
+    g_context->depth_test |= capability == openrac::gl::GL_DEPTH_TEST;
+}
+
+// Clears what enable() tracks.
+void disable(unsigned capability) {
+    g_context->depth_test &= capability != openrac::gl::GL_DEPTH_TEST;
+}
+
+// Records each depth-tested draw with the uniforms it is drawn with.
+void draw_arrays(unsigned, int, int) {
+    // Whole-frame passes have no depth.
+    if (g_context->depth_test) {
+        g_context->layers.push_back(g_context->uniforms);
+    }
 }
 
 // Accepts GL calls whose state does not affect texture feedback, on the test thread.
@@ -189,6 +223,57 @@ void test_independent_view_targets() {
     effects.release();
 }
 
+// Up Your Arsenal's distance blur: sharp up to the game's depth, then more with the distance, up to
+// the game's farthest weight (0x7F of 0x80). Its planes are 32 and 1048576 of its units.
+void test_distance_layers_follow_the_game() {
+    Context context;
+
+    g_context = &context;
+    openrac::renderer::ScreenEffects effects;
+    openrac::renderer::ScreenEffect effect;
+
+    effect.kind = openrac::renderer::ScreenEffectKind::Soften;
+    effect.depth = 0x7D00;
+    effect.near_plane = 32.0f / 1024.0f;
+    effect.far_plane = 1024.0f;
+    openrac::renderer::RenderTarget target{10'000, 64, 32};
+
+    // No world in the target: nothing is behind the depth, so its pixels are left alone.
+    effects.apply(effect, target, target.framebuffer);
+    CHECK(context.layers.empty());
+    CHECK(std::count(context.outputs.begin(), context.outputs.end(), target.framebuffer) == 0);
+
+    constexpr float kNear = 0.05f;
+    constexpr float kFar = 2000.0f;
+    target.depth_lens = {(kFar + kNear) / (kFar - kNear), 2.0f * kFar * kNear / (kFar - kNear)};
+    effects.apply(effect, target, target.framebuffer);
+    CHECK(!context.layers.empty());
+    CHECK(!context.depth_test);  // The caller's 2D does not inherit the test.
+
+    // How much of the blurred copy a pixel `distance` units away ends with.
+    const auto weight_at = [&](float distance) {
+        const float depth = target.depth_lens[1] / distance - target.depth_lens[0];
+        float left = 1.0f;
+
+        // The depth is reversed: a layer covers what is at its depth or below it.
+        for (const std::array<float, 2>& layer : context.layers) {
+            left *= layer[0] >= depth ? 1.0f - layer[1] : 1.0f;
+        }
+
+        return 1.0f - left;
+    };
+
+    // The game's own weights: 127 less the chip's depth over 256, over 128; within one layer.
+    constexpr float kStep = 1.0f / 32.0f;
+    CHECK(weight_at(1.0f) == 0.0f);
+    CHECK(weight_at(15.0f) == 0.0f);
+    CHECK(std::abs(weight_at(21.4f) - 0.26f) < kStep);
+    CHECK(std::abs(weight_at(31.8f) - 0.50f) < kStep);
+    CHECK(std::abs(weight_at(61.8f) - 0.75f) < kStep);
+    CHECK(std::abs(weight_at(1900.0f) - 127.0f / 128.0f) < 0.001f);
+    effects.release();
+}
+
 }  // namespace
 
 namespace openrac::gl {
@@ -209,11 +294,15 @@ PFN_glTexImage2D glTexImage2D =
 PFN_glTexParameteri glTexParameteri = ignore<unsigned, unsigned, int>;
 PFN_glViewport glViewport = viewport;
 PFN_glUniform1i glUniform1i = ignore<int, int>;
-PFN_glUniform1f glUniform1f = ignore<int, float>;
+PFN_glUniform1f glUniform1f = uniform_float;
 PFN_glUniform2f glUniform2f = ignore<int, float, float>;
 PFN_glUniform4f glUniform4f = ignore<int, float, float, float, float>;
-PFN_glDrawArrays glDrawArrays = ignore<unsigned, int, int>;
-PFN_glDisable glDisable = ignore<unsigned>;
+PFN_glDrawArrays glDrawArrays = draw_arrays;
+PFN_glEnable glEnable = enable;
+PFN_glDisable glDisable = disable;
+PFN_glDepthFunc glDepthFunc = ignore<unsigned>;
+PFN_glBlendEquation glBlendEquation = ignore<unsigned>;
+PFN_glBlendFuncSeparate glBlendFuncSeparate = ignore<unsigned, unsigned, unsigned, unsigned>;
 PFN_glDepthMask glDepthMask = ignore<unsigned char>;
 PFN_glColorMask glColorMask = ignore<unsigned char, unsigned char, unsigned char, unsigned char>;
 PFN_glBindSampler glBindSampler = ignore<unsigned, unsigned>;
@@ -273,9 +362,11 @@ void Shader::release() {
 
 void Shader::use() const {}
 
-// Returns location 0 for every uniform; the fake GL ignores uniforms.
-int Shader::uniform(const char*) const {
-    return 0;
+// Returns the layer uniforms' fake locations, and 0 for the uniforms the fake GL ignores.
+int Shader::uniform(const char* name) const {
+    const std::string_view wanted = name;
+
+    return wanted == "layer_depth" ? kLayerDepth : wanted == "strength" ? kStrength : 0;
 }
 
 // Checks resource declarations and GL feedback before invoking each real scheduler callback.
@@ -324,5 +415,6 @@ int main() {
     test_consecutive_effects_do_not_sample_the_output();
     test_disabled_and_failed_effects_do_not_draw();
     test_independent_view_targets();
+    test_distance_layers_follow_the_game();
     return openrac::test::result();
 }

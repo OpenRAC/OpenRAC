@@ -270,6 +270,8 @@ openrac_add_test(picture_lists INCLUDES .)
 openrac_add_test(view_mobys INCLUDES .)
 # The mobys' colour passes and their depth writes (scene/moby_passes.h).
 openrac_add_test(moby_passes INCLUDES .)
+# Which streamed terrain chunk is drawn, of several with as many fragments (scene/terrain_chunk.h).
+openrac_add_test(terrain_chunk INCLUDES .)
 # How each tick's frames start: cleared, the last picture, or under the tick's 2D
 # (game/common/frontend/tick_picture.h).
 openrac_add_test(tick_picture INCLUDES .)

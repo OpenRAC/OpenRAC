@@ -19,9 +19,10 @@
  * The second effect (0x004DF310, while 0x001DBCBC is set, which DrawFrame clears after; 0x004D94C0
  * sets it): two more packets (0x004DF070 and 0x004DF1B0, rows func_003D8FC0 and func_003D9100):
  * the frame copied at 256 x 256, blurred twice, and mixed back over the frame by an alpha the
- * game makes from the depth buffer (the depth read as a texture, against the depth 0xFF82FF). The
- * window mixes the blurred copy over the whole frame: it has no depth in the chip's units at that
- * point of the frame.
+ * game makes from the depth buffer: the depth turned over (0xFFFFFF less it), its bits 8 to 14 as
+ * the alpha, cleared where the turned depth is under 0xFF82FF. So what is nearer than the depth
+ * 0x7D00 stays sharp, and behind it the blur grows with the distance. The window does the same
+ * from the world's depth and the game's near and far planes.
  *
  * Each copy reads its own globals: the single-player levels' here, level 39's and the maps' (mp.c,
  * mp_maps.c) through the same calls. */
@@ -39,6 +40,12 @@
 /* After the glow word: the tint's red, green, blue and alpha words, then the add-back weight. */
 #define TINT_OFFSET 0x04u
 #define ADD_OFFSET 0x14u
+/* The nearest depth the second effect blurs: 0xFFFFFF less the 0xFF82FF its packet tests. */
+#define SOFTEN_DEPTH (0xFFFFFFu - 0xFF82FFu)
+/* The view context's near and far planes, and the game's units in one of the world's. */
+#define NEAR_OFFSET 0xA0u
+#define FAR_OFFSET 0xA4u
+#define WORLD_UNIT 1024.0f
 /* The value the glow word holds for the frame: the chip's memory the glow's buffers take. */
 #define GLOW_ROOM 0x6000
 
@@ -77,12 +84,15 @@ int rac3_screen_glow_end(const Rac3Glow* glow) {
     return 0;
 }
 
-int rac3_screen_soften(gaddr list) {
+int rac3_screen_soften(gaddr list, gaddr view) {
     openrac_screen_effect effect = {0};
 
     effect.kind = OPENRAC_SCREEN_SOFTEN;
     effect.tint = FULL | FULL << 8 | FULL << 16 | FULL << 24;
     effect.strength = FULL;
+    effect.depth = SOFTEN_DEPTH;
+    effect.near_plane = GREF(float, view + NEAR_OFFSET) / WORLD_UNIT;
+    effect.far_plane = GREF(float, view + FAR_OFFSET) / WORLD_UNIT;
     anchor_at(list);
     openrac_frame_screen_effect(&effect);
 
@@ -120,7 +130,9 @@ int func_L01_004DE6F0(void) {
 
 /* Draws the levels' second screen effect. */
 int func_L01_004DF310(void) {
-    return rac3_screen_soften(OPENRAC_LDATA(1, kLevels.list));
+    return rac3_screen_soften(
+        OPENRAC_LDATA(1, kLevels.list), OPENRAC_LDATA(1, RAC3_LADDR(1, 0x001E7580u))
+    );
 }
 
 /* The boot program's and frontbin's copies (the catalogue's func_003D85C0, func_003D8640 and
@@ -131,6 +143,8 @@ int func_L01_004DF310(void) {
  * 0x001DA050. */
 static const Rac3Glow kBoot =
     {RAC3_ADDR(0x001D934Cu), RAC3_ADDR(0x001D936Cu), RAC3_ADDR(0x001DA050u)};
+/* Both programs' view context. */
+static const gaddr kBootView = RAC3_ADDR(0x00225900u);
 
 /* Starts the boot program's screen glow for the frame. */
 int func_003D8978(void) {
@@ -144,7 +158,7 @@ int func_003D89F8(void) {
 
 /* Draws the boot program's second screen effect. */
 int func_003D9618(void) {
-    return rac3_screen_soften(kBoot.list);
+    return rac3_screen_soften(kBoot.list, kBootView);
 }
 
 /* Starts frontbin's screen glow for the frame. */
@@ -159,7 +173,7 @@ int func_003D8640__frontbin(void) {
 
 /* Draws frontbin's second screen effect. */
 int func_003D9260__frontbin(void) {
-    return rac3_screen_soften(kBoot.list);
+    return rac3_screen_soften(kBoot.list, kBootView);
 }
 
 /* The frame copies GetEffectTex hands out for its handles -1 and -2 (Veldin's 0x00404040, the boot

@@ -151,6 +151,7 @@ void render_view(SceneFrame& frame, const renderer::FrameView& v, renderer::Fram
     renderer::RenderTarget target{picture.id(), picture.width(), picture.height(), 1.0f};
 
     target.depth_texture = picture.depth_texture();
+    target.depth_lens = {input.camera.projection[10], input.camera.projection[14]};
 
     // The world alone, with only the layers this player recorded; the 2D bucket is the frame's.
     const std::vector<std::pair<renderer::BucketRenderer*, bool>> kept =

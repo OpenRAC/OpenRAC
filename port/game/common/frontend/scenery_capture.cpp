@@ -194,6 +194,7 @@ struct Capture {
 
         output.scenery.terrain_occlusion.resize(*count);
         output.scenery.terrain_far.resize(*count);
+        output.scenery.terrain_spheres.resize(*count);
 
         // Copy the occlusion word and compare each sphere's near side with the scaled far cap.
         for (std::size_t i = 0; i < *count; ++i) {
@@ -205,12 +206,13 @@ struct Capture {
 
             // The record's sphere, in 1/1024 world units, as world units.
             std::memcpy(sphere_units, r, sizeof(sphere_units));
-            const float sphere[4] =
-                {sphere_units[0] / 1024.0f,
-                 sphere_units[1] / 1024.0f,
-                 sphere_units[2] / 1024.0f,
-                 sphere_units[3] / 1024.0f};
-            const auto z = depth(sphere);
+            std::array<float, 4>& sphere = output.scenery.terrain_spheres[i];
+
+            // Each of its four numbers.
+            for (std::size_t k = 0; k < 4; ++k) {
+                sphere[k] = sphere_units[k] / 1024.0f;
+            }
+            const auto z = depth(sphere.data());
 
             // Far only with a cap and a limit, and a view to measure along.
             output.scenery.terrain_far[i] =

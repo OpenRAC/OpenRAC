@@ -33,6 +33,15 @@ namespace {
 
 // Bounds the number of exact combinations loaded and recorded per program.
 constexpr std::size_t kMostFeatureSets = 256;
+// Bounds the programs parked at once: a level builds about 40.
+constexpr std::size_t kMostParked = 128;
+
+// What glGetProgramiv and glGetIntegerv are asked while a program is parked.
+constexpr GLenum kActiveUniforms = 0x8B86;
+constexpr GLenum kActiveUniformBlocks = 0x8A36;
+constexpr GLenum kCurrentProgram = 0x8B8D;
+// The longest uniform name read, with its terminator. No shader here comes near it.
+constexpr std::size_t kUniformName = 256;
 
 // A file: the magic, the binary's format, a word of nothing, the key's check, the binary's length
 // and its hash, all little-endian as the machine writes them (a cache never leaves the machine),
@@ -67,13 +76,21 @@ struct Entry {
     std::vector<std::uint8_t> binary;  // The program binary as the driver gave it.
 };
 
+// One program nobody uses, kept for the next build of its sources.
+struct Parked {
+    std::uint64_t check = 0;  // The key's check, compared on taking it.
+    GLuint program = 0;       // The linked program, its uniforms at zero.
+};
+
 // The cache's state for the current GL context.
 struct State {
     bool decided = false;          // True once decide() has run.
     bool on = false;               // True when programs are kept.
     std::filesystem::path folder;  // This driver's folder; empty when kept in memory only.
     std::unordered_map<std::uint64_t, Entry> memory;  // The entries loaded or stored, by name.
-    Counts counts;                                    // What load() and store() did.
+    std::unordered_map<GLuint, Key> keys;             // The keys of the programs in use.
+    std::unordered_multimap<std::uint64_t, Parked> parked;  // The programs not in use, by name.
+    Counts counts;                                          // What load() and store() did.
     // Variant tracking outlives binary cache resets while the GL context remains current.
     std::unique_ptr<shader_variants::Context> variants;
 };
@@ -268,6 +285,140 @@ void write_file(std::uint64_t name, const Entry& e) {
     }
 }
 
+// Whether a uniform of GL type `type` is a sampler, whose value is a texture unit.
+bool is_sampler(GLenum type) {
+    // The GL headers number the sampler types in these runs: the plain ones, the arrays and
+    // buffers, the integer ones, and the multisampled ones.
+    return (type >= 0x8B5D && type <= 0x8B64) || (type >= 0x8DC0 && type <= 0x8DC5)
+           || (type >= 0x8DC9 && type <= 0x8DD8) || (type >= 0x9108 && type <= 0x910D);
+}
+
+// Sets the uniform at `location` of the bound program to zero. False for a type no shader here
+// uses.
+bool clear_uniform(GLint location, GLenum type) {
+    constexpr std::array<GLfloat, 16> kZero{};
+
+    // The types' numbers are GL's own.
+    switch (type) {
+        case 0x1404:  // GL_INT
+        case 0x8B56:  // GL_BOOL
+            glUniform1i(location, 0);
+            return true;
+        case 0x1405:  // GL_UNSIGNED_INT
+            glUniform1ui(location, 0);
+            return true;
+        case GL_FLOAT:
+            glUniform1f(location, 0.0f);
+            return true;
+        case 0x8B50:  // GL_FLOAT_VEC2
+            glUniform2f(location, 0.0f, 0.0f);
+            return true;
+        case 0x8B51:  // GL_FLOAT_VEC3
+            glUniform3f(location, 0.0f, 0.0f, 0.0f);
+            return true;
+        case 0x8B52:  // GL_FLOAT_VEC4
+            glUniform4fv(location, 1, kZero.data());
+            return true;
+        case 0x8B5C:  // GL_FLOAT_MAT4
+            glUniformMatrix4fv(location, 1, GL_FALSE, kZero.data());
+            return true;
+        default:
+            break;
+    }
+
+    // A sampler reads unit 0 in a new program.
+    if (is_sampler(type)) {
+        glUniform1i(location, 0);
+        return true;
+    }
+
+    return false;
+}
+
+// Sets every element of the bound `program`'s uniform `index` to zero. False when it cannot.
+bool clear_active_uniform(GLuint program, GLuint index) {
+    std::array<GLchar, kUniformName> text{};
+    GLsizei length = 0;
+    GLint size = 0;
+    GLenum type = 0;
+
+    glGetActiveUniform(program, index, kUniformName, &length, &size, &type, text.data());
+
+    // A name that fills the buffer may be cut short.
+    if (length <= 0 || static_cast<std::size_t>(length) + 1 >= kUniformName) {
+        return false;
+    }
+
+    // An array is named by its first element.
+    const std::string name(text.data(), static_cast<std::size_t>(length));
+    const std::string base = name.substr(0, name.rfind("[0]"));
+
+    // Each element has a location of its own.
+    for (GLint n = 0; n < size; ++n) {
+        const std::string element = n == 0 ? name : std::format("{}[{}]", base, n);
+        const GLint location = glGetUniformLocation(program, element.c_str());
+
+        // A uniform block's member has no location: its value is in the buffer.
+        if (location >= 0 && !clear_uniform(location, type)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+// Puts `program`'s uniforms and block bindings back to zero, as linking leaves them (no shader
+// here gives a uniform another start). False when one of them cannot be.
+bool clear_uniforms(GLuint program) {
+    // The calls are for this very program, not for the logical one a feature shader stands for.
+    const shader_variants::ReplayScope native_programs;
+    GLint previous = 0;
+    GLint uniforms = 0;
+    GLint blocks = 0;
+    bool cleared = true;
+
+    glGetIntegerv(kCurrentProgram, &previous);
+    glGetProgramiv(program, kActiveUniforms, &uniforms);
+    glGetProgramiv(program, kActiveUniformBlocks, &blocks);
+    glUseProgram(program);
+
+    // The first uniform that cannot be cleared ends it.
+    for (GLint n = 0; cleared && n < uniforms; ++n) {
+        cleared = clear_active_uniform(program, static_cast<GLuint>(n));
+    }
+
+    // A block reads binding point 0 in a new program.
+    for (GLint n = 0; n < blocks; ++n) {
+        glUniformBlockBinding(program, static_cast<GLuint>(n), 0);
+    }
+
+    glUseProgram(static_cast<GLuint>(previous));
+
+    return cleared;
+}
+
+// Takes a parked program of `key`'s sources, or returns 0.
+GLuint take_parked(const Key& key) {
+    auto& parked = state().parked;
+    const auto [first, last] = parked.equal_range(key.name);
+    const auto found = std::ranges::find(first, last, key.check, [](const auto& entry) {
+        return entry.second.check;
+    });
+
+    // Nothing of these sources is waiting.
+    if (found == last) {
+        return 0;
+    }
+
+    const GLuint program = found->second.program;
+
+    parked.erase(found);
+    state().keys[program] = key;
+    ++state().counts.reused;
+
+    return program;
+}
+
 }  // namespace
 
 Key key(std::string_view vertex, std::string_view fragment) {
@@ -290,6 +441,11 @@ GLuint load(const Key& key) {
     // With the cache off there is never a binary to load.
     if (!enabled()) {
         return 0;
+    }
+
+    // One the last level let go of needs nothing of the driver.
+    if (const GLuint parked = take_parked(key); parked != 0) {
+        return parked;
     }
 
     auto found = state().memory.find(key.name);
@@ -344,8 +500,33 @@ GLuint load(const Key& key) {
     }
 
     ++state().counts.loaded;
+    state().keys[program] = key;
 
     return program;
+}
+
+bool park(GLuint program) {
+    auto& s = state();
+    const auto found = s.keys.find(program);
+
+    // A program this cache did not make is its owner's to delete.
+    if (found == s.keys.end()) {
+        return false;
+    }
+
+    const Key key = found->second;
+
+    s.keys.erase(found);
+
+    // Without the uniform query a kept program would start with the last level's values.
+    if (s.parked.size() >= kMostParked || glGetActiveUniform == nullptr
+        || !clear_uniforms(program)) {
+        return false;
+    }
+
+    s.parked.emplace(key.name, Parked{key.check, program});
+
+    return true;
 }
 
 void prepare(GLuint program) {
@@ -361,6 +542,7 @@ void store(const Key& key, GLuint program) {
         return;
     }
 
+    state().keys[program] = key;
     GLint length = 0;
 
     glGetProgramiv(program, GL_PROGRAM_BINARY_LENGTH, &length);

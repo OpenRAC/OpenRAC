@@ -21,6 +21,11 @@ extern "C" int openrac_guest_overlay(void) {
     return -1;
 }
 
+// The loading scene playing (host/tools.c): the ship's.
+extern "C" int rac3_loading_scene(void) {
+    return 5;
+}
+
 extern "C" std::uint32_t openrac_relocate_level_data(int /*from*/, std::uint32_t address) {
     return address;
 }

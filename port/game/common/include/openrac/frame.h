@@ -59,6 +59,13 @@ typedef struct openrac_screen_effect {
     uint32_t strength;
     /* Extra blur passes at the copy's largest size (0 to 2). */
     uint32_t blur;
+    /* SOFTEN: the chip's 24-bit depth (bigger is nearer) the blur starts behind, growing with the
+     * distance; 0 blurs the whole frame alike. */
+    uint32_t depth;
+    /* SOFTEN with a depth: the game's near and far planes in world units, which its depth is made
+     * from. */
+    float near_plane;
+    float far_plane;
 } openrac_screen_effect;
 
 /* A view's rectangle in the game's 2D screen pixels (openrac_frame_screen's), from the top left. */

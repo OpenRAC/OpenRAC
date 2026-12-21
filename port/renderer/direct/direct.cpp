@@ -78,6 +78,47 @@ PixelRect native_clip(
     };
 }
 
+// The point `part` of the way from `a` to `b` along a quad's edge.
+DirectVertex between(const DirectVertex& a, const DirectVertex& b, float part) {
+    DirectVertex v = a;
+
+    v.x = a.x + (b.x - a.x) * part;
+    v.s = a.s + (b.s - a.s) * part;
+    v.t = a.t + (b.t - a.t) * part;
+
+    // Each colour channel, rounded.
+    for (int i = 0; i < 4; ++i) {
+        const float from = a.rgba[i];
+
+        v.rgba[i] = static_cast<std::uint8_t>(std::lround(from + (b.rgba[i] - from) * part));
+    }
+
+    return v;
+}
+
+// Cuts an upright quad (its corners in a strip's order: left, right, left, right) to what lies
+// between `left` and `right` in clip space. Returns whether anything is left of it.
+bool cut_sides(DirectVertex (&corners)[4], float left, float right) {
+    const float x0 = corners[0].x;
+    const float x1 = corners[1].x;
+
+    // Wholly past one of the sides.
+    if (std::max(x0, x1) <= left || std::min(x0, x1) >= right) {
+        return false;
+    }
+
+    // Both rows' ends come in to the sides.
+    for (int row = 0; row < 4; row += 2) {
+        const DirectVertex a = corners[row];
+        const DirectVertex b = corners[row + 1];
+
+        corners[row] = between(a, b, (std::clamp(x0, left, right) - x0) / (x1 - x0));
+        corners[row + 1] = between(a, b, (std::clamp(x1, left, right) - x0) / (x1 - x0));
+    }
+
+    return true;
+}
+
 // A frame buffer is read back as a texture only in a colour format; an indexed texture (PSMT8,
 // PSMT4) at the same address is a texture of its own that the game pages in there.
 // The first pixel at or after a 12.4 position: the chip samples a pixel at its integer coordinates.
@@ -783,6 +824,7 @@ void GifInterpreter::copy_in_chip() {
     // follow yet.
     int x = 0;
     int y = 0;
+    int lines = 0;
 
     overwritten(
         m_bitbltbuf.dbp,
@@ -793,7 +835,7 @@ void GifInterpreter::copy_in_chip() {
     );  // copied over, as an upload (image_data)
 
     // A copy out of the frame is kept as where the texture is in the frame.
-    if (frame_source(m_bitbltbuf.sbp, x, y)) {
+    if (frame_source(m_bitbltbuf.sbp, x, y, lines)) {
         static log::Capped told(100);
 
         // Logged at most 100 times, and only with verbose logging.
@@ -809,7 +851,8 @@ void GifInterpreter::copy_in_chip() {
         m_frame_copies.push_back(
             {m_bitbltbuf.dbp,
              x + static_cast<int>(m_trxpos.ssax) - static_cast<int>(m_trxpos.dsax),
-             y + static_cast<int>(m_trxpos.ssay) - static_cast<int>(m_trxpos.dsay)}
+             y + static_cast<int>(m_trxpos.ssay) - static_cast<int>(m_trxpos.dsay),
+             lines}
         );
     } else {
         log::debug(
@@ -2095,14 +2138,44 @@ void GifInterpreter::native_item(const UiItem& item, std::span<const UiImage> im
     }
 
     const std::uint32_t target = item_target();
-    const DirectState s = item_state(item, image, target);
+    DirectState s = item_state(item, image, target);
+    DirectVertex corners[4]{};
+
+    item_corners(item, image, target, corners);
+
+    // An item of a HUD placement may go out to the side (place_items), and what it is cut to goes
+    // with it: Up Your Arsenal's texts are cut to their own box, and left behind in the picture's
+    // middle the box cut off the text that had moved out of it. So the item is cut here, where the
+    // game put it, and its draw is not cut at the sides.
+    const bool upright = corners[0].x == corners[2].x && corners[1].x == corners[3].x
+                         && corners[0].x != corners[1].x;
+
+    if (item.place != 0 && item.side != 0.0f && target == 0 && upright) {
+        const std::uint32_t last = static_cast<std::uint32_t>(m_config.screen_width) - 1;
+        const float scale = 2.0f / static_cast<float>(m_config.screen_width);
+
+        // A box the whole screen wide cuts nothing.
+        if (s.scissor.x0 > 0 || s.scissor.x1 < last) {
+            // Nothing of the item is inside its box.
+            if (!cut_sides(
+                    corners,
+                    static_cast<float>(s.scissor.x0) * scale - 1.0f,
+                    static_cast<float>(s.scissor.x1 + 1) * scale - 1.0f
+                )) {
+                return;
+            }
+
+            s.scissor.x0 = 0;
+            s.scissor.x1 = last;
+        }
+    }
 
     // A new draw starts unless the last one has the same state and vertices to add to.
     if (m_draws.empty() || !(m_draws.back().state == s) || m_draws.back().vertexless()) {
         m_draws.push_back({s, static_cast<std::uint32_t>(m_vertices.size()), 0});
     }
 
-    append_item(item, image, target);
+    append_item(item, corners, target);
 }
 
 std::uint32_t GifInterpreter::item_target() const {
@@ -2203,7 +2276,9 @@ PixelRect GifInterpreter::item_scissor(const UiItem& item, std::uint32_t target)
     return clip;
 }
 
-void GifInterpreter::append_item(const UiItem& item, const UiImage* image, std::uint32_t target) {
+void GifInterpreter::append_item(
+    const UiItem& item, const DirectVertex (&corners)[4], std::uint32_t target
+) {
     // A new place ends the last one: its items are moved before the new one starts.
     if (item.place != m_place) {
         place_items();
@@ -2215,10 +2290,6 @@ void GifInterpreter::append_item(const UiItem& item, const UiImage* image, std::
     if (m_place != 0 && target == 0) {
         m_place_first.push_back(static_cast<std::uint32_t>(m_vertices.size()));
     }
-
-    DirectVertex corners[4]{};
-
-    item_corners(item, image, target, corners);
 
     // An unshaded item is two triangles each of one colour; a shaded one blends its corners.
     if ((item.flags & kUiItemShaded) == 0) {
@@ -2764,7 +2835,7 @@ void GifInterpreter::note_texture_kind(std::uint32_t tbp, std::uint8_t psm, Text
     at->second = kind;
 }
 
-bool GifInterpreter::frame_source(std::uint32_t tbp, int& x, int& y) const {
+bool GifInterpreter::frame_source(std::uint32_t tbp, int& x, int& y, int& lines) const {
     // A picture put in a frame buffer outside the list (a movie's frame where the console's
     // decoder leaves it, frontend::upload_picture) is what that memory holds: the list's sprites
     // draw it as a texture.
@@ -2778,6 +2849,7 @@ bool GifInterpreter::frame_source(std::uint32_t tbp, int& x, int& y) const {
         if (f.dbp == tbp) {
             x = f.x;
             y = f.y;
+            lines = f.lines;
             return true;
         }
     }
@@ -2802,6 +2874,10 @@ bool GifInterpreter::frame_source(std::uint32_t tbp, int& x, int& y) const {
         if (tbp >= f.block && tbp < f.block + row * rows && (tbp - f.block) % row == 0) {
             x = 0;
             y = static_cast<int>((tbp - f.block) / row * 32);
+            // The display buffer holds the frame stretched over its own lines: Up Your Arsenal's
+            // view through a boss's eyes reads lines 8 to 500 of PAL's 512.
+            lines =
+                f.block == m_config.display_block ? display_buffer_lines() : m_config.screen_height;
             return true;
         }
     }
@@ -2883,6 +2959,7 @@ void GifInterpreter::texel_coordinates(const GsVertex& v, bool offscreen, Direct
     const Context& c = context();
     int frame_x = 0;
     int frame_y = 0;
+    int frame_lines = 0;
 
     // A texel of an off-screen target maps onto the target's square.
     if (attributes().tme && sampled_target(c.tex0.tbp0) != 0) {
@@ -2894,7 +2971,7 @@ void GifInterpreter::texel_coordinates(const GsVertex& v, bool offscreen, Direct
         out.t = 1.0f - w / static_cast<float>(kOffscreenPixels);
         out.q = 1.0f;
     } else if (attributes().tme && is_colour_format(c.tex0.psm)
-               && frame_source(c.tex0.tbp0, frame_x, frame_y)) {
+               && frame_source(c.tex0.tbp0, frame_x, frame_y, frame_lines)) {
         // A texel of the frame: its pixel, over the frame's size; the copy of the render target
         // the draw samples has its first row at the bottom, as GL keeps it.
         const auto [u, w] = texel_position(v);
@@ -2911,8 +2988,7 @@ void GifInterpreter::texel_coordinates(const GsVertex& v, bool offscreen, Direct
             out.s = 0.5f + (out.s - 0.5f) * m_picture_scale_x;
         }
 
-        out.t =
-            1.0f - (w + static_cast<float>(frame_y)) / static_cast<float>(m_config.screen_height);
+        out.t = 1.0f - (w + static_cast<float>(frame_y)) / static_cast<float>(frame_lines);
         out.q = 1.0f;
     } else if (attributes().fst) {
         // Texel coordinates in 12.4 fixed point, over the texture's size.
@@ -2989,6 +3065,7 @@ DirectState GifInterpreter::draw_state() {
     s.unclipped = m_unclipped;
     int frame_x = 0;
     int frame_y = 0;
+    int frame_lines = 0;
 
     s.target = offscreen_target();
     s.source = s.textured ? sampled_target(c.tex0.tbp0) : 0;
@@ -2996,7 +3073,7 @@ DirectState GifInterpreter::draw_state() {
     alias_recorded_panel();
 
     s.frame_source = s.source == 0 && s.textured && is_colour_format(c.tex0.psm)
-                     && frame_source(c.tex0.tbp0, frame_x, frame_y);
+                     && frame_source(c.tex0.tbp0, frame_x, frame_y, frame_lines);
 
     texture_sampling(s);
 

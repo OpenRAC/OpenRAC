@@ -8,6 +8,7 @@
 // game-facing state (state.h).
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <memory>
 #include <optional>
@@ -656,6 +657,15 @@ void screen_effect(const openrac_screen_effect& effect) {
     e.threshold = std::min(effect.threshold, 0xFFu);
     e.strength = std::min(effect.strength, 0x100u);
     e.blur = static_cast<std::uint8_t>(std::min(effect.blur, 2u));
+
+    // Without two usable planes the game's depth says nothing: the whole frame is blurred alike.
+    if (effect.near_plane > 0.0f && std::isfinite(effect.far_plane)
+        && effect.far_plane > effect.near_plane) {
+        e.depth = std::min(effect.depth, 0xFFFFFFu);
+        e.near_plane = effect.near_plane;
+        e.far_plane = effect.far_plane;
+    }
+
     g->recorder.push_screen_effect(e);
 }
 

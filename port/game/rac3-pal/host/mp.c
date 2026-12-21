@@ -582,5 +582,5 @@ int mp_func_L39_0060E048(void) {
 
 /* Draws level 39's second screen effect. */
 int mp_func_L39_0060EC68(void) {
-    return rac3_screen_soften(kMenusGlow.list);
+    return rac3_screen_soften(kMenusGlow.list, RAC3_LADDR(39, 0x0025D6C0u));
 }

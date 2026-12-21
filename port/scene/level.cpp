@@ -1135,6 +1135,27 @@ void read_node_name(const cgltf_node& node, Primitive& out) {
     }
 }
 
+// Returns the middle of the box around `level`'s vertices from `first` to the last.
+Vec3 middle_of(const LevelData& level, std::size_t first) {
+    Vec3 middle{};
+
+    // Each axis on its own.
+    for (std::size_t axis = 0; first < level.vertices.size() && axis < 3; ++axis) {
+        float low = level.vertices[first].position[axis];
+        float high = low;
+
+        // Grow the range by every vertex.
+        for (std::size_t i = first; i < level.vertices.size(); ++i) {
+            low = std::min(low, level.vertices[i].position[axis]);
+            high = std::max(high, level.vertices[i].position[axis]);
+        }
+
+        middle[axis] = (low + high) / 2.0f;
+    }
+
+    return middle;
+}
+
 // Adds triangle primitive `prim` of `node` to the model, its vertices placed by `world`. False,
 // with the error set, when its material cannot be read.
 bool add_primitive(
@@ -1167,6 +1188,12 @@ bool add_primitive(
     }
 
     read_node_name(node, out);
+
+    // A terrain primitive's middle, by which its chunk is told from another of the same size.
+    if (out.terrain_fragment >= 0) {
+        out.terrain_middle = middle_of(read.level, base_vertex);
+    }
+
     read.model.primitives.push_back(out);
 
     return true;

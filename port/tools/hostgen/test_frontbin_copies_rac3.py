@@ -7,6 +7,7 @@ front-end functions that run the front end's C, renamed.
 """
 from __future__ import annotations
 
+import re
 import sys
 import tempfile
 import unittest
@@ -16,6 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import frontbin_copies_rac3 as fc  # noqa: E402
 import hostgen  # noqa: E402
+import lower  # noqa: E402
+import program  # noqa: E402
 
 GP = 0x001DC8B0
 NOP, JR_RA = 0, 0x03E00008
@@ -135,6 +138,40 @@ class UnitsTest(unittest.TestCase):
             self.assertIn("extern u8 D_L01_001F4B40[];", text)
             self.assertNotIn("func_00399999", text)  # a declaration the block does not use
             self.assertNotIn("func_003822C8", text)
+
+
+class LevelFileTest(unittest.TestCase):
+    def test_a_copys_static_helpers_read_the_loaded_levels_data(self):
+        # func_L01_005153A8's helper read the menu's root at Veldin's 0x001E15E0 on every planet, so
+        # the pause menu never closed on Florana (0x001DFF60 there).
+        unit = lower.Unit.__new__(lower.Unit)
+        unit.program = program.Program()
+        unit.program.level_short_names = re.compile("x")
+        for name, level in (("src/levels/frontbin_copies/func_L01_005153A8.c", True),
+                            ("src/levels/shared/L01_00500000.c", True),
+                            ("src/frontbin/3E5DC0.c", False)):
+            unit.unit = name
+            self.assertEqual(unit._in_a_level_file(), level, name)
+
+
+class SizeTest(unittest.TestCase):
+    def test_a_callers_own_spelling_of_a_function_has_its_size(self):
+        # func_L01_004B8ED0_003F08C8 is func_L01_004B8ED0 (2072 bytes). Taken as 1024, its call at
+        # +0x740 was not looked for in Florana's copy, and Ratchet stood still there.
+        p = program.Program()
+        p.code_names = [re.compile(r"func_L(?P<overlay>\d\d)_(?P<addr>[0-9A-F]{8})")]
+        p.places = {"func_L01_004B8ED0": [(1, 0x4B8ED0), (2, 0x48F428)]}
+        p.sizes = {"func_L01_004B8ED0": 2072}
+        self.assertEqual(p.size_of("func_L01_004B8ED0"), 2072)
+        self.assertEqual(p.size_of("func_L01_004B8ED0_003F08C8"), 2072)
+        self.assertIsNone(p.size_of("func_L01_00400000"))
+
+
+class TableTest(unittest.TestCase):
+    def test_copies_left_out_by_hand_are_not_in_the_table(self):
+        table = Path(__file__).resolve().parents[2] / "game/rac3-pal/tables/frontbin_copies.tsv"
+        copies = {line.split("\t")[0] for line in table.read_text().splitlines()}
+        self.assertEqual(sorted(copies & set(fc.LEFT_OUT)), [])
 
 
 if __name__ == "__main__":

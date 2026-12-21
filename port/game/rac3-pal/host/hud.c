@@ -32,6 +32,8 @@
 #include "ui2d.h"
 #include "ui_adapter.h"
 
+int rac3_level_mode(uint32_t* mode); /* tools.c */
+
 /* Draws the HUD's slots through the game's own routine. */
 static void draw_slots(void) {
     func_L01_0041FE80__game();
@@ -188,6 +190,26 @@ void func_L01_00420498(int tex, int x, int y, int w, int h, gaddr colours) {
     }
 }
 
+/* How far out the GUI's screens go: the HUD's width in play, 0 under a page that fills the screen
+ * (the pause menu and the ship's galactic map, the vendor). Such a page is one picture: its parts,
+ * told apart by their boxes, went out on their own, and the galactic map's went right as a whole,
+ * its picture being wider than the window it is cut to. */
+static int screens_side(void) {
+    enum {
+        MODE_PAUSE = 3,
+        MODE_VENDOR = 5
+    };
+
+    uint32_t mode = 0;
+
+    /* Without a mode word the HUD's setting stands. */
+    if (rac3_level_mode(&mode) && (mode == MODE_PAUSE || mode == MODE_VENDOR)) {
+        return 0;
+    }
+
+    return openrac_game_hud_side();
+}
+
 /*
  * The weapon, ammunition, health and bolts are not slots: as Going Commando's func_0034E4F8, Veldin's
  * func_L01_004D24C0 (the same calls one for one: the bolts counter func_L01_004D1700, Going
@@ -208,7 +230,7 @@ void func_L01_00420498(int tex, int x, int y, int w, int h, gaddr colours) {
  * func_L01_0041FE80 moves) and does not stay at its 4:3 place.
  */
 int func_L01_00478B10(int a0) {
-    openrac_ui_place_begin(openrac_game_hud_side());
+    openrac_ui_place_begin(screens_side());
     const int result = func_L01_00478B10__game(a0);
 
     openrac_ui_place_end();
@@ -221,9 +243,77 @@ int func_L01_00478B10(int a0) {
 
 /* Updates the HUD's widget tree inside the same placement as its draw. */
 void func_L01_004D24C0(gaddr a0) {
-    openrac_ui_place_begin(openrac_game_hud_side());
+    openrac_ui_place_begin(screens_side());
     func_L01_004D24C0__game(a0);
     openrac_ui_place_end();
+}
+
+/* The battles' radar: its arrow and dots, which an object draws by itself, go where the GUI's
+ * screens put its frame. */
+void func_L01_003287D8(void) {
+    openrac_ui_place_begin(screens_side());
+    func_L01_003287D8__game();
+    openrac_ui_place_end();
+}
+
+/* Tyhrranosis has a radar of its own, drawn the same way. */
+void func_L09_00317D00(void) {
+    openrac_ui_place_begin(screens_side());
+    func_L09_00317D00__game();
+    openrac_ui_place_end();
+}
+
+/* The Aquatos sewers' count of crystals, at the bottom right, which draws itself too. */
+int func_L28_00309958(void) {
+    openrac_ui_place_begin(screens_side());
+    const int result = func_L28_00309958__game();
+
+    openrac_ui_place_end();
+
+    return result;
+}
+
+/* The gauge at the right (the Suck Cannon's hold, among others), which draws itself too: its frame
+ * and its bar go out to the side together. */
+unsigned char func_L01_00421A30(void) {
+    openrac_ui_place_begin(screens_side());
+    const unsigned char result = func_L01_00421A30__game();
+
+    openrac_ui_place_end();
+
+    return result;
+}
+
+/*
+ * Some of the 2D code has its places for NTSC-U's 416 lines and scales them to the picture's height
+ * by the 50 Hz flag: 1.0769 (448 lines over 416) with it, else 1. The port runs PAL's 448 lines at
+ * 60 Hz, so it is 1.0769 here too; 1 left those parts too high, away from the frames, whose places
+ * are PAL's own.
+ */
+
+/* The height of the quick select's ring (func_003AB398): its icons and ammunition bars keep NTSC-U's
+ * places on both discs, so the ring keeps NTSC-U's 416-line height too, less the frames' own
+ * factor at 60 Hz (rac3_pal60.py, FULL_HEIGHT). PAL at 50 Hz has 0.9. */
+#define RING_HEIGHT (416.0f / 448.0f / 1.00463f)
+
+/* Sets the HUD's scale as a level starts: the gauge at the right (func_L01_00421A30), the troops'
+ * wheel (frontbin's func_00395478) and the other readers of 0x001E11A4. */
+void func_L01_00436718(int a0) {
+    func_L01_00436718__game(a0);
+
+#ifndef RAC3_NTSC
+    GREF(float, OPENRAC_LDATA(1, (gaddr)RAC3_LADDR(1, 0x001E11A4u))) = 448.0f / 416.0f;
+    GREF(float, OPENRAC_LDATA(1, (gaddr)RAC3_LADDR(1, 0x001E11A8u))) = RING_HEIGHT;
+#endif /* RAC3_NTSC */
+}
+
+/* Opens a vendor (0 weapons, 2 ship upgrades, 3 armour, 5 skins), which sets its item strip's. */
+void func_L01_004BB4E0(int kind) {
+    func_L01_004BB4E0__game(kind);
+
+#ifndef RAC3_NTSC
+    GREF(float, OPENRAC_LDATA(1, (gaddr)RAC3_LADDR(1, 0x001E0FD0u))) = 448.0f / 416.0f;
+#endif /* RAC3_NTSC */
 }
 
 /* The multiplayer executable's level 39 (the menus, the map's loading screen: the weapons' icons)

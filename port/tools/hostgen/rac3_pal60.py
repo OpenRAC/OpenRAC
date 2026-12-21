@@ -1053,6 +1053,15 @@ CLOCK_STEP = (0x26420014, 0x26420010)
 HANDLING = (0x3B24B5BE, 0x3B24B5BE, 0x3E00ADFD, 0x3A9D4952, 0x3A9D4952, 0x3D75C28F, 0x3C03126F)
 
 
+# The height of the 2D shapes (the HUD's and the menus' frames), D_001D8060 in the front end, and the
+# words before it in every program that draws them. A shape is as tall as this over the view's height
+# (func_003AA3C8), which func_003873C0 makes 0.756 of its width at 50 Hz and 0.775 at 60 Hz: PAL's
+# 0.98 is for the first. At 60 Hz this gives the same height, the one PAL's places for the texts,
+# icons and bars were made for; with 0.98 each frame was 2.5% shorter than what it holds.
+FRAME_HEIGHT = (0x33001, 0, 0x47, 0, 0x3F7AE148)
+FULL_HEIGHT = 0x3F8097B4  # 0.98 * 0.775 / 0.756 = 1.00463
+
+
 def float_bits(value: float) -> int:
     """VALUE's bits as a float."""
     return struct.unpack("<I", struct.pack("<f", value))[0]
@@ -1119,6 +1128,12 @@ def data_words(pal: list, us: list) -> dict[int, int]:
     return out
 
 
+def frame_height(pal: list) -> dict[int, int]:
+    """{word index in PAL's data: FULL_HEIGHT} for the height factor of the 2D shapes (FRAME_HEIGHT)."""
+    last = len(FRAME_HEIGHT) - 1
+    return {k + last: FULL_HEIGHT for k in range(len(pal) - last) if tuple(pal[k:k + last + 1]) == FRAME_HEIGHT}
+
+
 def unpacked(body: bytes) -> list:
     """The words of BODY, None for an address."""
     return [None if w in POINTERS else w for w in struct.unpack_from(f"<{len(body) // 4}I", body)]
@@ -1161,11 +1176,12 @@ def program_words(source: Path) -> list[tuple[int, int, int, int]]:
         if ours is None or theirs is None:
             continue
         base, data = level_data(ours, pal_cat, level)
-        found = data_words(data, level_data(theirs, us_cat, level)[1])
+        found = data_words(data, level_data(theirs, us_cat, level)[1]) | frame_height(data)
         out += [(level, base + 4 * k, data[k], word) for k, word in sorted(found.items())]
     for program, name in ((FRONT_END, "frontbin"), (BOOT, "boot_elf")):
         addresses, data = core_data(pal / CORE[name], source / "config/inventory.tsv", name)
         found = data_words(data, core_data(us / CORE[name], source / "config/us/inventory.tsv", name)[1])
+        found |= frame_height(data)
         out += [(program, addresses[k], data[k], word) for k, word in sorted(found.items())]
     return out
 

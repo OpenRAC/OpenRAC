@@ -452,8 +452,8 @@ public:
 
     // The extracted level the loading screen between levels (the game mode the window takes for a
     // flight between planets, world -2) is drawn with, or -1 for the flight world: Up Your
-    // Arsenal's loading screen is its ship's scene, exported as level 97 (extractor/level.py
-    // load_wad_loading).
+    // Arsenal's loading screen is the trip's own scene, exported as level 92 to 97, 97 its ship's
+    // (extractor/level.py load_wad_loading).
     [[nodiscard]] virtual int loading_world() const { return -1; }
 
     // A level whose program draws no world of the extracted levels, its picture the 2D path alone

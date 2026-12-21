@@ -96,6 +96,16 @@
    "status": "differs",
    "port": "host C"
   },
+  "func_L01_003287D8": {
+   "is": "func_L01_003282D8",
+   "status": "differs",
+   "port": "wrap"
+  },
+  "func_L01_003287D8__game": {
+   "is": "func_L01_003282D8__game",
+   "status": "differs",
+   "port": "host C"
+  },
   "func_L01_003E4580": {
    "is": "func_L01_003E2790",
    "status": "differs",
@@ -185,6 +195,36 @@
    "is": "func_L02_00310500",
    "status": "differs",
    "port": "host"
+  },
+  "func_L09_00317D00": {
+   "is": "func_L09_003179E0",
+   "status": "differs",
+   "port": "wrap"
+  },
+  "func_L09_00317D00__game": {
+   "is": "func_L09_003179E0__game",
+   "status": "differs",
+   "port": "host C"
+  },
+  "func_L18_00352350": {
+   "is": "func_L18_00351750",
+   "status": "differs",
+   "port": "wrap"
+  },
+  "func_L18_00352350__game": {
+   "is": "func_L18_00351750__game",
+   "status": "differs",
+   "port": "host C"
+  },
+  "func_L28_00309958": {
+   "is": "func_L28_003095F8",
+   "status": "differs",
+   "port": "wrap"
+  },
+  "func_L28_00309958__game": {
+   "is": "func_L28_003095F8__game",
+   "status": "differs",
+   "port": "host C"
   }
  },
  "left_out": {
@@ -193,6 +233,9 @@
   "func_003AA3C8__frontbin": "DrawWidgetSpriteFrontbin: since rac3-decomp f9ea1754 NTSC-U's release view names PAL's frontbin func_003AA3C8 func_003A4E70 without its program's suffix, so frontbin's C calls a stub and the row would bind the boot program's address (inside func_003A4688); left out until the release view names it as frontbin's again"
  },
  "addresses_not_found": [
+  "L01:001E11A4",
+  "L01:001E11A8",
+  "L01:001E0FD0",
   "L39:00310900",
   "L40:00315040",
   "L41:00315180",
@@ -277,6 +320,10 @@
   "0x001A71A4": {
    "is": "0x001A71A4",
    "why": "Veldin's program (rac3_level_pairs.py): the same instruction of the same code: func_L01_003261E8 (NTSC-U func_L01_00325CE8) +0x100, 8 of 8 places agree"
+  },
+  "0x001DA5C0": {
+   "is": "0x001DA640",
+   "why": "the boot program's particle pool (PartProc's copy func_003CD790, a match with NTSC-U's func_003CD628, reads it 8 bytes before the highest slot D_001DA5C8, which is 0x001DA648 in names.tsv); names.tsv pairs D_001DA5C0 with 0x001DA640 in frontbin too"
   },
   "0x001A4C70": {
    "is": "0x001A4C70",

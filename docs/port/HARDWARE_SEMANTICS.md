@@ -126,6 +126,7 @@ A local the original keeps in a stack slot across calls holds only the sign-exte
 after its `lw`; nothing in the C tells it apart from one kept in a saved register, so hostgen.json
 `spilled_locals` names it (rac1-pal's freeze screen). Tests
 (`Translate`, `Preparation`, `Places`): `test_a_long_long_copy_of_the_games_compiler_moves_a_quadword`,
+`test_a_128_bit_copy_ignores_the_address_low_bits` (`lq` and `sq` drop them; lower.py `gref`),
 `test_a_mode_ti_cast_on_any_integer_type_is_128_bit`,
 `test_a_32_bit_argument_to_a_64_bit_parameter_is_sign_extended`,
 `test_a_parameter_only_passed_on_to_64_bits_is_64_bit`,

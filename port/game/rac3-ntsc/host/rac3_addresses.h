@@ -190,6 +190,10 @@
 #define RAC3_ADDR_0x001DA290u 0x001DA310u
 /* D_001DA4D0 (names.tsv) */
 #define RAC3_ADDR_0x001DA4D0u 0x001DA550u
+/* release.json: the boot program's particle pool (PartProc's copy func_003CD790, a match with NTSC-U's func_003CD628, reads it 8 bytes before the highest slot D_001DA5C8, which is 0x001DA648 in names.tsv); names.tsv pairs D_001DA5C0 with 0x001DA640 in frontbin too */
+#define RAC3_ADDR_0x001DA5C0u 0x001DA640u
+/* D_001DA5C8 (names.tsv) */
+#define RAC3_ADDR_0x001DA5C8u 0x001DA648u
 /* D_001DA5F0 (names.tsv) */
 #define RAC3_ADDR_0x001DA5F0u 0x001DA670u
 /* D_001DA610 (names.tsv) */
@@ -230,6 +234,8 @@
 #define RAC3_ADDR_0x002D2008u 0x002D2088u
 /* D_002DA100 (names.tsv) */
 #define RAC3_ADDR_0x002DA100u 0x002DA180u
+/* D_002FC840 (names.tsv) */
+#define RAC3_ADDR_0x002FC840u 0x002FC8C0u
 /* D_0037F830 (names.tsv) */
 #define RAC3_ADDR_0x0037F830u 0x0037F8B0u
 
@@ -394,12 +400,18 @@
 #define RAC3_LADDR_1_0x001E0DB0u 0x001E0E30u
 /* between the same code's 0x001E0DF0 and 0x001E0E90, both moved by +0x80 (NTSC-U 0x001E0E70, 0x001E0F10) */
 #define RAC3_LADDR_1_0x001E0E10u 0x001E0E90u
+/* not paired (rac3_level_pairs.py) */
+#define RAC3_LADDR_1_0x001E0FD0u 0u
 /* the same instruction of the same code: func_L01_003F8820 (NTSC-U func_L01_003F6678) +0x44, 8 of 8 places agree */
 #define RAC3_LADDR_1_0x001E1060u 0x001E10E0u
 /* the same instruction of the same code: func_L01_003F8820 (NTSC-U func_L01_003F6678) +0x6C, 96 of 96 places agree */
 #define RAC3_LADDR_1_0x001E1068u 0x001E10E8u
 /* the same instruction of the same code: func_L01_003F8820 (NTSC-U func_L01_003F6678) +0x3C, 8 of 8 places agree */
 #define RAC3_LADDR_1_0x001E1074u 0x001E10F4u
+/* not paired (rac3_level_pairs.py) */
+#define RAC3_LADDR_1_0x001E11A4u 0u
+/* not paired (rac3_level_pairs.py) */
+#define RAC3_LADDR_1_0x001E11A8u 0u
 /* between the same code's 0x001E11E8 and 0x001E13E0, both moved by +0x80 (NTSC-U 0x001E1268, 0x001E1460) */
 #define RAC3_LADDR_1_0x001E1298u 0x001E1318u
 /* between the same code's 0x001E11E8 and 0x001E13E0, both moved by +0x80 (NTSC-U 0x001E1268, 0x001E1460) */

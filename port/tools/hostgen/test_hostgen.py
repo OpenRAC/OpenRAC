@@ -683,6 +683,24 @@ class Translate(unittest.TestCase):
         self.assertEqual(self.run_program(files, config={"long_long_128": {"except_compilers": []}}), ["10", "0"])
         self.assertEqual(self.run_program(files), ["3", "7"])
 
+    def test_a_128_bit_copy_ignores_the_address_low_bits(self):
+        # lq and sq drop the address's low four bits. Up Your Arsenal's func_L09_003CE7A0 copies its
+        # object's position (+ 0x10) from + 0x18; the host's aligned load stopped the game there.
+        out = self.run_program({"a.c": """
+            typedef int TI __attribute__((mode(TI)));
+            typedef unsigned char u8;
+            void copy(u8 *to, u8 *from) { *(TI *)(to + 0x14) = *(TI *)(from + 0x8); }
+            int test_main(void) {
+                int *words = (int *)0x200000;
+                int i;
+                for (i = 0; i < 12; i++) { words[i] = i < 4 ? i + 1 : 0; }
+                copy((u8 *)words, (u8 *)words);
+                for (i = 0; i < 12; i++) { test_print(words[i]); }
+                return 0;
+            }
+        """})
+        self.assertEqual(out, ["1", "2", "3", "4", "1", "2", "3", "4", "0", "0", "0", "0"])
+
     def test_pass_through(self):
         out = self.run_program({
             "callee.c": "int two(int a, int b) { return a * 10 + b; }",
@@ -3757,6 +3775,24 @@ class Places(unittest.TestCase):
             self.assertNotIn("game_twice__in_", text)
             self.assertIn("0u, 0u, 0)", text)                              # the helper itself, for unplaced
             self.assertRegex(text, r"int game_unplaced\(int n\)\s*\{\s*return \(int\)\(\(\(int\)\(game_frames\(")
+
+    def test_a_static_helpers_cast_call_goes_where_its_callers_level_has_the_function(self):
+        # rac3/pal's func_L01_004C44D8 (the ship vendor) shows its button's text through a static inline
+        # helper that calls func_L01_00516D60 through a cast. The helper has no place, so it called
+        # Veldin's address on every planet: each call site's copy looks it up from the caller's place.
+        with tempfile.TemporaryDirectory() as tmp:
+            out = self.generate(Path(tmp),
+                "extern int func_L01_00516000();\n"
+                "static void enable(int id, unsigned char on) { ((int (*)(int, int))func_L01_00516000)(id, on); }\n"
+                "static int plain(int n) { return n * 2; }\n"
+                "void func_L01_004C4000(int n) { enable(plain(n), 1); }\n",
+                "func_L01_00516000\tshared\t172\tfp\t2\t01:00516000,03:00504000\n"
+                "func_L01_004C4000\tshared\t96\tfp2\t2\t01:004C4000,03:004B1000\n",
+                {"relocate": [0x15F000, 0x600000]})
+            text = (out / "a.c").read_text()
+            self.assertRegex(text, r"game_enable__in_func_L01_004C4000_0\(")
+            self.assertIn("openrac_code_in_copy(1, 0x004C4000u, 96u, openrac_self_, 0x00516000u)", text)
+            self.assertNotIn("game_plain__in_", text)
 
     def test_a_larger_function_placed_twice_in_a_level_calls_its_copys_own_callee(self):
         # rac1's func_L02_002D75F8 (76 bytes) is two of Eudora's circular saw hooks: 04:002C53B0

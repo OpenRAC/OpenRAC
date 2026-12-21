@@ -1045,6 +1045,41 @@ void test_texture_under_draw_buffer() {
     }
 }
 
+// The finished frame read back from the display buffer, which holds it stretched over its own lines:
+// 512 for PAL's 448-line frame, 448 for a 416-line one (Up Your Arsenal's view through a boss's eyes
+// reads lines 8 to 500 of the 512). The draw buffer's lines are the frame's own.
+void test_display_buffer_read_over_its_lines() {
+    TexturePool textures;
+
+    // The t that line `line` of the buffer at `block` samples.
+    auto sampled = [&](std::uint32_t block, int line) {
+        GifInterpreter gif(textures);
+        GifBuilder b;
+        b.ad(
+            {{gs::kFrame1, std::uint64_t{0x1E00 / 32} | (std::uint64_t{8} << 16)},
+             {gs::kFrame1, std::uint64_t{8} << 16},
+             {gs::kTex0_1, openrac::test::tex0(block, 8, gs::kPsmct32, 9, 9, true)},
+             {gs::kPrim, prim(gs::PrimKind::Sprite, false, true, false, true)},
+             {gs::kUv, openrac::test::uv(0, line)},
+             {gs::kXyz2, xyz2(0, 0, 0)},
+             {gs::kUv, openrac::test::uv(256, line)},
+             {gs::kXyz2, xyz2(256, 200, 0)}}
+        );
+        CHECK(gif.gif(b.bytes));
+        CHECK(!gif.draws().empty() && gif.draws().back().state.frame_source);
+        return gif.vertices().empty() ? -1.0f : gif.vertices().front().t;
+    };
+
+    set_draw_buffer_block(0x1E00, 448);
+    CHECK(near(sampled(0, 256), 0.5f));
+    CHECK(near(sampled(0, 500), 1.0f - 500.0f / 512.0f));
+    CHECK(near(sampled(0x1E00, 224), 0.5f));
+
+    set_draw_buffer_block(0x1E00, 416);
+    CHECK(near(sampled(0, 224), 0.5f));
+    set_draw_buffer_block(0x1000, 448);
+}
+
 // The frame drawn into an off-screen target (Going Commando's frame copy, which the Aranos Prison
 // energy fields refract): on a target wider than the game's picture, the copy is of the picture,
 // the target's middle, where the world draws the game's view; on a 4:3 target, the whole frame.
@@ -1782,6 +1817,63 @@ void test_recorded_native_hud_placement() {
     CHECK(near(gif.vertices()[0].x, shifted));
 }
 
+// What a HUD part is cut to goes out to the side with it: a part is cut where the game put it, and
+// its draw is not cut at the sides. Up Your Arsenal's texts are cut to their own boxes.
+void test_hud_placement_takes_its_scissor_along() {
+    TexturePool textures;
+    GifInterpreter gif(textures);
+    FrameRecording r;
+    constexpr float kSide = 32.0f;  // Synthetic HUD shift, in the item's 512-wide screen pixels.
+    FrameCommand scissor;
+
+    scissor.op = FrameOp::Scissor;
+    scissor.whole = false;
+    scissor.rect[0] = 20.0f;
+    scissor.rect[1] = 0.0f;
+    scissor.rect[2] = 100.0f;
+    scissor.rect[3] = 200.0f;
+    scissor.screen_width = 512.0f;
+    scissor.screen_height = 448.0f;
+    r.commands.push_back(scissor);
+    // Over the box's left edge, wholly past its right edge, and over its left edge but not placed.
+    r.ui_items =
+        {placed_item({8.0f, 0.0f, 40.0f, 10.0f}, 1, kSide),
+         placed_item({120.0f, 0.0f, 140.0f, 10.0f}, 1, kSide),
+         placed_item({8.0f, 0.0f, 40.0f, 10.0f}, 0, 0.0f)};
+    std::vector<FrameSplice> splices{{0, 0}};
+
+    // Each item is a command after the scissor.
+    for (std::uint32_t i = 0; i < r.ui_items.size(); ++i) {
+        FrameCommand command;
+
+        command.op = FrameOp::UiItem;
+        command.index = i;
+        r.commands.push_back(command);
+        splices.push_back({0, i + 1});
+    }
+
+    gif.set_commands(&r, splices, 0);
+    CHECK(gif.vif({}));
+    gif.finish_commands();
+    CHECK(gif.vertices().size() == 12 && gif.draws().size() == 2);
+
+    // The vertices are only read when both items' are there.
+    if (gif.vertices().size() != 12 || gif.draws().size() != 2) {
+        return;
+    }
+
+    const auto x = [](float value) {
+        return 2.0f * value / 512.0f - 1.0f;
+    };
+    CHECK(near(gif.vertices()[0].x, x(20.0f - kSide)));
+    CHECK(near(gif.vertices()[1].x, x(40.0f - kSide)));
+    CHECK(gif.draws()[0].state.scissor.x0 == 0 && gif.draws()[0].state.scissor.x1 == 511);
+    CHECK(gif.draws()[0].state.scissor.y1 == 199);
+    // The part no placement moves keeps its corners and is cut by the scissor as before.
+    CHECK(near(gif.vertices()[6].x, x(8.0f)));
+    CHECK(gif.draws()[1].state.scissor.x0 == 20 && gif.draws()[1].state.scissor.x1 == 99);
+}
+
 // Checks that the text frame drawn by `gif` became one fan around the middle, from the bars'
 // outer edges.
 void check_the_fan(const GifInterpreter& gif) {
@@ -2128,6 +2220,8 @@ int main() {
     test_recorded_screen_scissor();
     test_empty_recorded_scissors();
     test_recorded_native_hud_placement();
+    test_hud_placement_takes_its_scissor_along();
+    test_display_buffer_read_over_its_lines();
     test_prepared_view_effect_is_not_replayed_on_composite();
 
     return openrac::test::result();

@@ -556,9 +556,13 @@ std::span<const int> Shader::uniforms(std::span<const char* const> names) const 
 }
 
 void Shader::release() {
-    // Only a built program has anything to delete.
+    // Only a built program has anything to delete. One with feature modes is deleted through the
+    // hook, which parks each of its native programs; another is parked here for the next build.
     if (m_program != 0) {
-        glDeleteProgram(m_program);
+        if (shader_variants::owns(m_program) || !program_cache::park(m_program)) {
+            glDeleteProgram(m_program);
+        }
+
         m_program = 0;
     }
 

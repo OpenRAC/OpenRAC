@@ -6,7 +6,7 @@ from unittest import mock
 
 from formats import FormatError
 from gltf import Gltf
-from terrain import packets, strip_faces, terrain
+from terrain import STORED, packets, strip_faces, terrain
 from glb_check import attribute
 
 
@@ -108,6 +108,16 @@ class TerrainTests(unittest.TestCase):
         self.assertEqual(len(exported), 4)
         self.assertIn("indices", primitive)
         self.assertAlmostEqual(exported[0][2], 2 ** -0.5)
+
+    def test_stored_colours_are_the_fragments_own(self):
+        data = fixture()
+        struct.pack_into("<H", data, 64 + 0x1e, len(data) - 128)
+        data[64 + 0x3c] = 4
+        data += b"".join(struct.pack("<4B", 32 * i, 64, 128, 128) for i in range(4))
+        mesh, = terrain(data, 2, lights=STORED)
+        self.assertEqual(len(mesh.colours), len(mesh.positions))
+        self.assertEqual({c[1:] for c in mesh.colours}, {(0.5, 1, 1)})
+        self.assertEqual({c[0] for c in mesh.colours}, {0, 0.25, 0.5, 0.75})
 
     def test_fine_positions_uvs_and_faces(self):
         for migration in (False, True):

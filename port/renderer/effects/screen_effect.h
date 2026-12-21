@@ -76,6 +76,9 @@ private:
     void blur(Level& level, int times);
     // Draws `from`'s current picture into `into` with one bilinear read.
     void resample(const Level& from, Level& into);
+    // The blurred half mixed over the part of the target behind the effect's depth, more with the
+    // distance, as the game weighs it. Needs the target's own depth and its depth_lens.
+    void mix_by_distance(const RenderTarget& target);
     // The copy put back over the target, from the frame's copy and the blurred half.
     void put_back(int mode, const RenderTarget& target);
     // Copies only `target`'s local extent from `readable`, through texture unit zero.

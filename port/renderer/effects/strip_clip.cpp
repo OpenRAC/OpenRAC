@@ -152,6 +152,27 @@ ClipVertex clip_vertex(const std::array<float, 16>& clip, const EffectVertex& e)
     return v;
 }
 
+// Adds the two triangles of the strip `quad` to `out`, each cut at the near plane on its own, as
+// pieces of four corners in strip order.
+void cut_quad_triangles(const std::array<ClipVertex, 4>& quad, std::vector<EffectVertex>& out) {
+    // The triangles 0 1 2 and 1 2 3.
+    for (std::size_t first = 0; first < 2; ++first) {
+        const std::vector<ClipVertex> part =
+            cut({quad[first], quad[first + 1], quad[first + 2]}, kPortNear);
+
+        // A triangle wholly behind leaves nothing.
+        if (part.size() < 3) {
+            continue;
+        }
+
+        // A cut triangle has 3 corners (the last one twice) or 4.
+        out.push_back(effect_vertex(part[0]));
+        out.push_back(effect_vertex(part[1]));
+        out.push_back(effect_vertex(part.size() > 3 ? part[3] : part[2]));
+        out.push_back(effect_vertex(part[2]));
+    }
+}
+
 }  // namespace
 
 bool clip_quad_near(
@@ -159,13 +180,14 @@ bool clip_quad_near(
     const std::array<EffectVertex, 4>& quad,
     std::vector<EffectVertex>& out
 ) {
-    // The strip 0 1 2, 1 2 3 walks its edge as 0 1 3 2.
-    std::vector<ClipVertex> polygon{
+    const std::array<ClipVertex, 4> corners{
         clip_vertex(clip, quad[0]),
         clip_vertex(clip, quad[1]),
-        clip_vertex(clip, quad[3]),
-        clip_vertex(clip, quad[2])
+        clip_vertex(clip, quad[2]),
+        clip_vertex(clip, quad[3])
     };
+    // The strip 0 1 2, 1 2 3 walks its edge as 0 1 3 2.
+    const std::vector<ClipVertex> polygon{corners[0], corners[1], corners[3], corners[2]};
     int behind = 0;
 
     // A corner at a NaN or infinite place (a teleport, an unset position) cannot be cut: drop the
@@ -192,20 +214,11 @@ bool clip_quad_near(
 
     const std::size_t n = cut_polygon.size();
 
-    // A twisted quad (a strip across a jump, its edge walk crossing itself) can cut to 6 corners
-    // or more, and a degenerate one to fewer than 3. Fewer is dropped; more is drawn as a fan of
-    // triangles, each a piece of four with its last corner twice.
-    if (n < 3) {
-        return true;
-    }
-
-    if (n > 5) {
-        for (std::size_t i = 1; i + 1 < n; ++i) {
-            out.push_back(effect_vertex(cut_polygon[0]));
-            out.push_back(effect_vertex(cut_polygon[i]));
-            out.push_back(effect_vertex(cut_polygon[i + 1]));
-            out.push_back(effect_vertex(cut_polygon[i + 1]));
-        }
+    // A twisted quad (a strip across a jump, its edge walk crossing itself) can cut to 6 corners, no
+    // single polygon in front, and a degenerate one to fewer than 3. Its two triangles are cut apart;
+    // what is wholly behind is dropped.
+    if (n < 3 || n > 5) {
+        cut_quad_triangles(corners, out);
 
         return true;
     }

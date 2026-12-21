@@ -86,6 +86,11 @@ gaddr rac3_draw_owner;
 gaddr rac3_draw_callback;
 unsigned rac3_draw_ordinal;
 
+/* Returns -1: the test's level is played, not flown to (tools.c gives 0 in a flight). */
+int rac3_level_flight(void) {
+    return -1;
+}
+
 /* Returns `address`: the level's data is not moved. */
 gaddr openrac_relocate_level_data(int from, gaddr address) {
     (void)from;
@@ -506,6 +511,27 @@ long long func_0039ACA8__frontbin__game(gaddr header) {
 unsigned long long func_L01_0042D898__game(int header) {
     return (unsigned long long)header;
 }
+
+/* Another game body the host C reaches that the test does not run: nothing here. */
+unsigned long long func_L01_0042D9C0__game(
+    int log2_width,
+    int log2_height,
+    unsigned int palette,
+    unsigned int pixels,
+    int palette_place,
+    int place
+) {
+    (void)log2_width, (void)log2_height, (void)palette, (void)pixels, (void)palette_place;
+    return (unsigned long long)place;
+}
+
+/* Another game body the host C reaches that the test does not run: nothing here. */
+void func_L01_0041C170__game(int kind, gaddr to, gaddr work) {
+    (void)kind, (void)to, (void)work;
+}
+
+/* The 2D layer's map quad (ui2d.c): no map is drawn here. */
+void rac3_ui2d_map_packet(void) {}
 
 /* One DrawFrame drawing `quads` quads under `test`, OPENRAC_UI_SKIP `skip` (from the second quad
  * on `later`, when given). */

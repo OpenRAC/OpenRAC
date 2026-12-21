@@ -272,6 +272,12 @@ inline int g_draw_buffer_lines = 448;
 // The draw buffer's width, in 64-pixel units.
 inline constexpr std::uint32_t kDrawBufferWidth = 8;
 
+// The display buffer's height in lines, which the finished frame is stretched over: 512 for a 448-line
+// frame, 448 for a 416-line one.
+inline int display_buffer_lines() {
+    return g_draw_buffer_lines >= 448 ? 512 : 448;
+}
+
 // Sets where the draw buffer starts and how many lines it has.
 inline void set_draw_buffer_block(std::uint32_t block, int lines) {
     g_draw_buffer_block = block;
@@ -592,6 +598,7 @@ private:
     struct FrameCopy {
         std::uint32_t dbp;  // where the copy went
         int x, y;           // where its texel (0, 0) is in the frame
+        int lines;          // how many lines the frame has in the buffer it was copied from
     };
 
     std::vector<FrameBuffer> m_frame_buffers;  // the frame buffers, each once
@@ -688,8 +695,9 @@ private:
     DirectState item_state(const UiItem& item, const UiImage* image, std::uint32_t target);
     // Returns a UiItem's scissor: its clip (inside the recorder's), the recorder's, or the target.
     PixelRect item_scissor(const UiItem& item, std::uint32_t target) const;
-    // Adds a UiItem's two triangles to the last draw, noting it for its HUD placement.
-    void append_item(const UiItem& item, const UiImage* image, std::uint32_t target);
+    // Adds a UiItem's two triangles, between its four corners, to the last draw, noting it for its
+    // HUD placement.
+    void append_item(const UiItem& item, const DirectVertex (&corners)[4], std::uint32_t target);
     // Sets a UiItem's four corners, in clip space.
     void item_corners(
         const UiItem& item, const UiImage* image, std::uint32_t target, DirectVertex (&corners)[4]
@@ -751,8 +759,8 @@ private:
     std::uint32_t sampled_target(std::uint32_t tbp) const;
     bool is_offscreen(const gs::Frame& f) const;  // a target that is not one of the frame buffers
     // Whether a texture at `tbp` is a frame buffer or a copy of one; if so, where its texel (0, 0)
-    // is in the frame.
-    bool frame_source(std::uint32_t tbp, int& x, int& y) const;
+    // is in the frame, and how many lines the whole frame has there.
+    bool frame_source(std::uint32_t tbp, int& x, int& y, int& lines) const;
     // A transfer has put a rectangle of `height` lines from line `y` at `dbp`: the off-screen
     // targets and frame copies in the memory it covers are gone.
     void overwritten(

@@ -77,6 +77,8 @@ struct GameScenery {
     // +0x3B byte and +0x3A bit), for a game whose frame mask stands in for a baked grid
     // (LevelScene::set_game_pvs). Empty: the words as loaded.
     std::vector<std::uint16_t> terrain_occlusion;
+    // Each terrain fragment's bounding sphere, in the same order, in world units.
+    std::vector<std::array<float, 4>> terrain_spheres;
     // Per terrain fragment, nonzero where it is past the terrain's far cull this tick (the
     // level's, 960 units, times Draw distance). Empty: none.
     std::vector<std::uint8_t> terrain_far;
@@ -1080,9 +1082,6 @@ private:
     // A layer's instances as the scene draws them: its chosen ones (choose_scenery) or all of
     // them, without the ones the game moved or removed.
     std::vector<Instance> resident_scenery(std::size_t k) const;
-    // Returns the streamed terrain chunk the game's records are: the first with `fragment_count`
-    // fragments; -1 when none has.
-    [[nodiscard]] int drawn_terrain_chunk(std::size_t fragment_count) const;
     // Gives the drawn terrain chunk's primitives the game's occlusion words, and makes the cached
     // visible lists stale when they or the far cull changed.
     void apply_terrain_occlusion(const GameScenery& game);

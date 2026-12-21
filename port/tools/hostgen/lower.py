@@ -530,6 +530,10 @@ class Unit:
         r = self.resolve(t)
         if isinstance(r, (ctype.Arr, ctype.Func)):
             return f"(*({self.declare(t, '(*)')})G({addr}))"
+        if isinstance(r, ctype.Base) and r.name in ("__int128", "unsigned __int128"):
+            # lq and sq ignore the address's low four bits; the host's aligned load faults on them
+            # (rac3's func_L09_003CE7A0 copies a position from its object + 0x18, which reads + 0x10).
+            return f"GREF({self.host(t)}, (gaddr)({addr}) & ~15u)"
         return f"GREF({self.host(t)}, {addr})"
 
     # ---- Emission of the unit ----
@@ -2817,7 +2821,7 @@ class Unit:
                 # level's copy builds as an address (rac3's bolts_drop limit, D_L01_00000258, is
                 # `lui v1, 0; addiu t0, v1, LIMIT`: 600 in Veldin, 360 in Florana).
                 home, canon = self._copy_named_in(symbol, level)
-                size = getattr(self.program, "sizes", {}).get(self.fn.code) or 0x400
+                size = self._copy_size()
                 self.fn.uses_self = True
                 addr = f"openrac_data_in_copy({home}, {hexaddr(canon)}, {size}u, openrac_self_, {addr})"
             elif (level is not None and low <= address < high and (size := self._small_copy_size()) is not None):
@@ -2856,7 +2860,9 @@ class Unit:
         list cursor 0x001B22A8 as D_L06_001B22A8, which level 6 uses for something else."""
         if getattr(self.program, "level_short_names", None) is None:
             return True     # a game whose files aren't named for their level: rac1's overlays
-        return UNIT_LEVEL.search(self.unit) is not None
+        # Or the levels' copy of a front-end function (hostgen.py frontbin_copy_units), named for its
+        # first level.
+        return UNIT_LEVEL.search(self.unit) is not None or "/levels/frontbin_copies/" in f"/{self.unit}"
 
     @staticmethod
     def _named_at(symbol: str | None, address: int) -> bool:
@@ -2903,7 +2909,13 @@ class Unit:
             return None
         canon = next(a for o, a in caller if o == home)
         own = next(a for o, a in callee if o == home)
-        return home, canon, getattr(self.program, "sizes", {}).get(fn.code) or 0x400, own
+        return home, canon, self._copy_size(), own
+
+    def _copy_size(self) -> int:
+        """This function's size, up to which its running copy is searched for a call or a datum.
+        Too short, a call past it was not found and kept the first level's target (Florana's
+        func_L01_004B8ED0 calls its own hero tick at +0x740: Ratchet stood still)."""
+        return self.program.size_of(self.fn.code) or 0x400
 
     def _small_copy_size(self) -> int | None:
         """This function's size, when hostgen.json's "small_copies_own_data" covers it."""
@@ -2945,7 +2957,7 @@ class Unit:
         level = self._shared_level()
         home = level if level is not None else places[0][0]
         canon = next((a for o, a in places if o == home), places[0][1])
-        return home, canon, getattr(self.program, "sizes", {}).get(fn.code) or 0x400
+        return home, canon, self._copy_size()
 
     def _static_constant(self, d: dict) -> str | None:
         """A file's `static const double huge = 1.0e300;` (fdlibm's): a scalar constant with no address of its
@@ -3031,7 +3043,7 @@ class Unit:
         level = self._shared_level()
         home = level if level is not None else places[0][0]
         canon = next((a for o, a in places if o == home), places[0][1])
-        size = getattr(self.program, "sizes", {}).get(fn.code) or 0x400
+        size = self._copy_size()
         return home, canon, size
 
     def _code_symbol(self, sym: str) -> int | None:
@@ -3617,8 +3629,9 @@ class Unit:
     def _inline_helpers(self) -> dict[str, dict]:
         """The unit's static helpers that the console's compiler inlined into their callers and whose
         calls go where the caller's code goes: static definitions with no place of their own in the
-        catalogue that call a folded function (_folded_places), themselves or through another such
-        helper. symbol -> definition."""
+        catalogue that call a folded function (_folded_places) or take the address of a level's function
+        (a call through a cast of its name), themselves or through another such helper.
+        symbol -> definition."""
         if self._helpers is not None:
             return self._helpers
         defs: dict[str, dict] = {}
@@ -3629,8 +3642,10 @@ class Unit:
                 if not self.program.code_places(sym):
                     defs[sym] = decl
         calls: dict[str, set[str]] = {}
+        needed: set[str] = set()
         for sym, decl in defs.items():
             out: set[str] = set()
+            called: set[int] = set()
             stack = [decl]
             while stack:
                 n = stack.pop()
@@ -3641,9 +3656,17 @@ class Unit:
                         if (target.get("kind") == "DeclRefExpr"
                                 and target["referencedDecl"].get("kind") == "FunctionDecl"):
                             out.add(self._callee_symbol(target))
+                            called.add(id(target))
+                elif (n.get("kind") == "DeclRefExpr" and id(n) not in called
+                      and n["referencedDecl"].get("kind") == "FunctionDecl"
+                      and self._in_levels(self._callee_symbol(n))):
+                    # Each level has the function at another address, which only code with a place finds:
+                    # Up Your Arsenal's ship vendor showed its button's text through a helper that called
+                    # Veldin's address on every planet.
+                    needed.add(sym)
                 stack.extend(_inner(n))
             calls[sym] = out
-        needed = {sym for sym, out in calls.items() if any(c not in defs and self._folded_places(c) for c in out)}
+        needed |= {sym for sym, out in calls.items() if any(c not in defs and self._folded_places(c) for c in out)}
         grew = True
         while grew:
             more = {sym for sym, out in calls.items() if sym not in needed and out & needed}
@@ -3651,6 +3674,12 @@ class Unit:
             grew = bool(more)
         self._helpers = {sym: defs[sym] for sym in needed}
         return self._helpers
+
+    def _in_levels(self, sym: str) -> bool:
+        """Whether sym is a level function that more than one level's program carries."""
+        if not getattr(self.program, "relocate", None):
+            return False
+        return len({o for o, _ in self.program.code_places(sym) if o >= 0}) > 1
 
     def _inline_copy(self, sym: str) -> str | None:
         """For a call of a static helper the console's compiler inlined (_inline_helpers) from a

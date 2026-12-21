@@ -46,7 +46,7 @@ from moby_class import BANGLE_CLASSES, MobyClass, moby_classes
 from mobys import moby_class_names, moby_instances
 from shrubs import billboard_mesh, shrub_billboard_fades, shrub_class_normals, shrub_classes, shrub_instances
 from sky import Sky, level_sky, panorama
-from terrain import terrain
+from terrain import STORED, terrain
 from occlusion import export_pvs
 from ties import tie_classes, tie_instances, tie_slot_normals
 
@@ -104,11 +104,13 @@ FORMAT = 4
 # 20: the bangles of the classes he holds (level.items, from the item banks), as the level classes'
 # (9): the parts a gun adds by its level, such as the Shock Blaster's from V2. 21: the loading
 # screen's chrome and glass maps (level 97's metal parts: his armour, Clank, the ship's trim and
-# canopy), grey before: the chrome map from its pack, the glass map from the first level's.
+# canopy), grey before: the chrome map from its pack, the glass map from the first level's. 22: the
+# loading screens of the trips to and from levels 16, 20, 26, 27, 28 and 29 (levels 92 to 96), which
+# had the ship's stars, without what flies there.
 # Going Commando 23: the skeleton of a class whose bind pose has a sheared joint (the arms of Barlow's
 # turning platforms), drawn as one stiff mesh before. 24: the ties' second pass where it covers their
 # faces (ties.multipass_layer): Hrugis Cloud's red and yellow strut lamps, missing before.
-GAME_FORMATS = {"rac2": 24, "rac3": 21}
+GAME_FORMATS = {"rac2": 24, "rac3": 22}
 
 
 def levels_format(game: str) -> int:
@@ -205,10 +207,13 @@ class PortLevelWriter(LevelWriter):
         lights = (light_bank(level.gameplay), self.normals) if self.normals is not None and fmt.lighting else None
         terrain_lights = (lights if lights is not None or not fmt.world_lighting or self.normals is None
                           else (light_bank(level.gameplay), self.normals))
+        stored = getattr(level, "terrain_as_stored", False)
+        if stored:
+            terrain_lights = None
         # The terrain block (usually at the core's start, offset 0); the flight world has none.
         tfrags, = unpack("<I", level.index, 0x08)
         has_terrain = not getattr(level, "no_terrain", False)
-        self.write_terrain(terrain(level.block(tfrags), lod, terrain_lights, problems)
+        self.write_terrain(terrain(level.block(tfrags), lod, STORED if stored else terrain_lights, problems)
                            + chunk_terrain(level, lod, terrain_lights, problems)
                            if has_terrain else [], lod)
         ties = tie_classes(level)

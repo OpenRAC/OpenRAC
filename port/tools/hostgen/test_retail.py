@@ -232,6 +232,32 @@ class Pairs(unittest.TestCase):
         code = self.code(program({0x00100000: words}), {0x00100000: "func_00100000"})
         self.assertEqual(code.get((-1, 0x00100004))[0].reloc, ("hi", "D_00300040", 0))
 
+    def test_a_kept_register_pairs_far_after_its_lui_with_follow_saved_registers(self):
+        # Up Your Arsenal's func_L01_003854F8: `lui $fp, %hi(draw)` in a branch's delay slot, the
+        # other half 238 instructions and several calls later. Unpaired, the shot handed Veldin's
+        # address of its draw callback to Mylon, which has no function there.
+        source = f"""
+            bne $4, $0, there
+            lui $30, %hi(D_00300040)
+            jr $31
+            daddu $2, $0, $0
+        there:
+            {"addu $5, $5, $6\n" * 120}
+            jal func_00100000
+            nop
+            {"addu $5, $5, $6\n" * 120}
+            jr $31
+            addiu $4, $30, %lo(D_00300040)
+        """
+        words = words_of(assembler.assemble(
+            "func_00100000", 0x00100000, source, {"D_00300040": 0x00300040, "func_00100000": 0x00100000}
+        ))
+        code = self.code(program({0x00100000: words}), {0x00100000: "func_00100000"})
+        self.assertIsNone(code.get((-1, 0x00100004))[0].reloc)
+        code = self.code(program({0x00100000: words}), {0x00100000: "func_00100000"})
+        code.follow_far = True
+        self.assertEqual(code.get((-1, 0x00100004))[0].reloc, ("hi", "D_00300040", 0))
+
     def test_a_lui_moved_to_another_register_pairs_with_asm_pair_through_moves(self):
         # Up Your Arsenal's func_L01_00462978 registers particle updates: `lui $s6, %hi(f)` early,
         # then `daddu $a2, $s6, $zero` and `addiu $a2, $a2, %lo(f)` later. Unpaired, the level's

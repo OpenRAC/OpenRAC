@@ -2,12 +2,15 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // OpenGL's program binaries (renderer/gl/program_cache.h): a program built again from the same
-// sources is loaded from the binary kept in memory, a later run's from the binary's file, and it
-// draws the pixels the compiled program draws; a damaged file is compiled again and kept over.
+// sources is the one let go of before, or loaded from the binary kept in memory while that one is
+// in use, a later run's from the binary's file, and it draws the pixels the compiled program
+// draws, with none of the last user's uniforms; a damaged file is compiled again and kept over.
 // The cache is a folder of the test's own. Skipped (exit 77) where no context can be made, or the
 // context gives no program binaries.
 
+#include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -29,6 +32,10 @@ namespace {
 using namespace openrac::gl;
 using openrac::renderer::Shader;
 namespace program_cache = openrac::renderer::program_cache;
+
+// The queries the renderer itself has no use for, from the context's loader.
+void(OPENRAC_GLAPI* read_uniform)(GLuint, GLint, GLfloat*) = nullptr;
+void(OPENRAC_GLAPI* read_block)(GLuint, GLuint, GLenum, GLint*) = nullptr;
 
 // A triangle over the whole frame, coloured by the pixel's place and a uniform.
 constexpr const char* kVertex = R"(#version 410 core
@@ -111,9 +118,20 @@ std::vector<std::uint8_t> test_a_binary_is_kept_and_loaded() {
     CHECK(compiled.size() == std::size_t{16} * 16 * 4);
     CHECK(program_cache::counts().compiled == 1 && program_cache::counts().loaded == 0);
 
-    // Built again in this run: from the binary in memory, drawing the same pixels.
+    // Built again in this run: the program let go of, drawing the same pixels.
+    CHECK(build_and_draw() == compiled);
+    CHECK(program_cache::counts().compiled == 1 && program_cache::counts().loaded == 0);
+    CHECK(program_cache::counts().reused == 1);
+
+    // Built while another of its sources is in use: from the binary in memory.
+    Shader in_use;
+    std::string error;
+
+    CHECK(in_use.build("cache test", kVertex, kFragment, error));
+    CHECK(program_cache::counts().reused == 2);
     CHECK(build_and_draw() == compiled);
     CHECK(program_cache::counts().compiled == 1 && program_cache::counts().loaded == 1);
+    in_use.release();
 
     // A later run (nothing in memory): from the binary's file.
     program_cache::reset();
@@ -121,6 +139,82 @@ std::vector<std::uint8_t> test_a_binary_is_kept_and_loaded() {
     CHECK(program_cache::counts().loaded == 1 && program_cache::counts().compiled == 0);
 
     return compiled;
+}
+
+// Uniforms of each kind the shaders use, an array and a block among them.
+constexpr const char* kUniformFragment = R"(#version 410 core
+layout(std140) uniform Place { vec4 offset; };
+uniform vec4 tint[3];
+uniform mat4 turn;
+uniform vec3 three;
+uniform vec2 two;
+uniform float one;
+uniform int whole;
+uniform uint natural;
+uniform sampler2D tex_T3;
+out vec4 colour;
+void main() {
+    colour = turn * tint[0] + tint[1] + tint[2] + offset + vec4(three, one) + vec4(two, 0.0, 0.0)
+             + vec4(float(whole) + float(natural)) + texture(tex_T3, vec2(0.0));
+}
+)";
+
+// Returns the sum of the magnitudes of all the values `program`'s uniforms and block hold.
+float held_values(const Shader& shader) {
+    float sum = 0.0f;
+
+    // Each uniform by its name; a matrix gives sixteen values, the others fewer.
+    for (const char* name :
+         {"tint[0]", "tint[1]", "tint[2]", "turn", "three", "two", "one", "whole", "natural"}) {
+        std::array<GLfloat, 16> values{};
+        const GLint location = shader.uniform(name);
+
+        CHECK(location >= 0);
+        read_uniform(shader.id(), location, values.data());
+
+        // Any value left over counts, whatever its sign.
+        for (const GLfloat value : values) {
+            sum += std::abs(value);
+        }
+    }
+
+    GLint binding = -1;
+
+    read_block(shader.id(), glGetUniformBlockIndex(shader.id(), "Place"), 0x8A3F, &binding);
+
+    return sum + static_cast<float>(binding);
+}
+
+// Checks that a program taken again holds none of the values its last user gave it.
+void test_a_kept_program_starts_at_zero() {
+    Shader shader;
+    std::string error;
+
+    CHECK(shader.build("uniform test", kVertex, kUniformFragment, error));
+    CHECK(held_values(shader) == 0.0f);
+
+    constexpr std::array<GLfloat, 16> kOnes = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+
+    shader.use();
+    glUniform4fv(shader.uniform("tint"), 3, kOnes.data());
+    glUniformMatrix4fv(shader.uniform("turn"), 1, GL_FALSE, kOnes.data());
+    glUniform3f(shader.uniform("three"), 1.0f, 1.0f, 1.0f);
+    glUniform2f(shader.uniform("two"), 1.0f, 1.0f);
+    glUniform1f(shader.uniform("one"), 1.0f);
+    glUniform1i(shader.uniform("whole"), 1);
+    glUniform1ui(shader.uniform("natural"), 1);
+    glUniformBlockBinding(shader.id(), glGetUniformBlockIndex(shader.id(), "Place"), 2);
+    CHECK(held_values(shader) == 38.0f);
+
+    const GLuint before = shader.id();
+    const int reused = program_cache::counts().reused;
+
+    shader.release();
+    CHECK(shader.build("uniform test", kVertex, kUniformFragment, error));
+    CHECK(shader.id() == before && program_cache::counts().reused == reused + 1);
+    CHECK(held_values(shader) == 0.0f);
+    CHECK(glGetError() == GL_NO_ERROR);
+    shader.release();
 }
 
 // Checks that other sources are another program, compiled and drawing other pixels than
@@ -195,6 +289,20 @@ int main() {
 
     test_other_sources_are_compiled(compiled);
     test_a_damaged_file_is_compiled_again(folder, compiled);
+
+    read_uniform = reinterpret_cast<decltype(read_uniform)>(
+        openrac::platform::Window::gl_loader()("glGetUniformfv")
+    );
+    read_block = reinterpret_cast<decltype(read_block)>(
+        openrac::platform::Window::gl_loader()("glGetActiveUniformBlockiv")
+    );
+
+    // A context with binaries has both queries.
+    CHECK(read_uniform != nullptr && read_block != nullptr);
+
+    if (read_uniform != nullptr && read_block != nullptr) {
+        test_a_kept_program_starts_at_zero();
+    }
 
     std::error_code ignored;
 

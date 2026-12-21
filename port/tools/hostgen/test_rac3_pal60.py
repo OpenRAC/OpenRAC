@@ -6,6 +6,7 @@
 Run with python3 -m unittest discover -s port/tools/hostgen -p test_rac3_pal60.py.
 No disc is needed: the words are made here.
 """
+import re
 import struct
 import sys
 import tempfile
@@ -19,11 +20,15 @@ import rac3_pal60  # noqa: E402
 import rac3_pal60_check  # noqa: E402
 import retail  # noqa: E402
 from rac3_pal60 import (  # noqa: E402
+    FRAME_HEIGHT,
+    FULL_HEIGHT,
+    WORDS,
     address_half,
     aligned_timing_words,
     confirmed,
     data_words,
     fifths,
+    frame_height,
     left_alone,
     lone_ratio,
     number_words,
@@ -309,6 +314,18 @@ class DataWords(unittest.TestCase):
     def test_a_part_of_another_size_is_left(self):
         run = [0x11111, 0x22222, 0x33333, 0x44444]
         self.assertEqual(data_words([*run, 50, *(w + 1 for w in run)], [*run, 60, 0, *(w + 1 for w in run)]), {})
+
+
+class FrameHeight(unittest.TestCase):
+    def test_the_height_of_the_2d_shapes_is_pals_at_60_hz(self):
+        pal = [7, *FRAME_HEIGHT, 1, 0x3F7AE148]  # another 0.98 is left
+        self.assertEqual(frame_height(pal), {5: FULL_HEIGHT})
+
+    def test_every_program_has_it(self):
+        rows = re.findall(r"\{(-?\d+), 0x\w+u, 0x3F7AE148u, 0x3F8097B4u\}", WORDS.read_text(encoding="utf-8"))
+        programs = {int(p) for p in rows}
+        self.assertEqual(len(rows), len(programs))
+        self.assertLessEqual({-1, 100, 1, 2, 14, 36, 39, 40, 55}, programs)
 
 
 class LevelCopies(unittest.TestCase):

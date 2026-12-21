@@ -176,10 +176,10 @@ bool texture_pack_save(
 
 // A level's planet name for the dump's folders (renderer/textures/texture_pack.h): the game's own
 // table, and the port's own worlds (frontend/world.cpp): the title screen's (99) and the flights
-// between planets (98, and Going Commando's 95 to 97).
+// between planets (98, Going Commando's 95 to 97 and Up Your Arsenal's 92 to 97).
 std::string texture_pack_level_name(int level) {
     constexpr int kTitleWorld = 99;
-    constexpr int kFirstFlightWorld = 95;
+    constexpr int kFirstFlightWorld = 92;
 
     // The title screen is a port world the game's table does not know.
     if (level == kTitleWorld) {
@@ -188,7 +188,7 @@ std::string texture_pack_level_name(int level) {
 
     const char* name = openrac_game_has_level(level) ? openrac_game_level_name(level) : nullptr;
 
-    // Levels 95 to 98 with no name in the game's table are the port's flights between planets.
+    // Levels 92 to 98 with no name in the game's table are the port's flights between planets.
     if (name == nullptr && level >= kFirstFlightWorld && level < kTitleWorld) {
         return "Flights";
     }

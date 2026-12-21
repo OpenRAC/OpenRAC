@@ -30,7 +30,7 @@ frame. The supported ordering and explicit residual-2D/composite-colour blockers
 | Kind | Passes |
 |---|---|
 | `OPENRAC_SCREEN_GLOW` | the frame copied at half size: each channel times `tint`, and a pixel kept only when the frame's alpha times the tint's alpha is above `threshold` (the game's alpha test, 0x80 = 1.0; the world writes the game's alpha into the frame, clamped at 1); blurred `blur` more times; shrunk to a quarter (blurred once more, twice with `blur`) and an eighth (blurred five times); made large again, blurred once, and **added** over the frame times `strength` / 0x80 |
-| `OPENRAC_SCREEN_SOFTEN` | the frame at half size, blurred twice (more with `blur`), and **mixed** over the frame by `strength` / 0x80 |
+| `OPENRAC_SCREEN_SOFTEN` | the frame at half size, blurred twice (more with `blur`), and **mixed** over the frame by `strength` / 0x80; with a `depth`, only behind that depth of the game's and more with the distance |
 
 Each blur is a 3 x 3 binomial (four bilinear reads half a texel off each corner), the same filter
 the console's four offset sprites give. Sizes are fractions of the window's target, so the effect
@@ -56,9 +56,10 @@ looks the same at any resolution and on a wide target covers it all.
 - **The second effect** (0x004DF310, while 0x001DBCBC is set; 0x004D94C0 sets it, DrawFrame clears
   it after): the frame copied at 256 x 256, blurred twice and mixed back over the frame by an alpha
   the game makes from the depth buffer (the depth turned over, read as a texture in 32 strips, the
-  alpha cleared in front of depth 0xFF82FF; 0x004DF1B0). The window mixes the blurred copy over the
-  whole frame (`strength` 0x80): the depth at that point of the frame is the native renderer's,
-  not the chip's 24-bit depth, so the per-pixel weight is not reproduced.
+  alpha cleared in front of depth 0xFF82FF; 0x004DF1B0). So the frame is sharp up to the depth
+  0x7D00 (about 16 world units) and the blur's weight then grows to 127 / 128 at the farthest. The
+  window draws that weight in 32 layers, each cut by the world's depth at the distance the game's
+  near and far planes give its depth, so it works on a multisampled target too.
 
 Level 39 and the maps have the same globals at their own addresses (glow word 0x00245BB4, the blur
 byte 0x24 after it); the boot program and frontbin share theirs (glow word 0x001D934C, enable
@@ -112,8 +113,8 @@ The integration tests also cover submitted-view filtering, owner retention at ro
 post-pass source/output targets and local viewports, and no second execution on the composite.
 They do not prove residual-packet ordering, composite bloom/grading order or multiplayer pixels.
 
-Runtime and visual behavior remain unverified. In particular, the soften pass is the whole-frame
-approximation described above, not the game's depth-weighted effect. These passes do not finish
+Runtime and visual behavior remain unverified. In particular, the depth-weighted soften was not compared
+with a PS2 picture. These passes do not finish
 native effect textures/materials or liquid strips, and do not permit retiring the residual chain.
 
 ## 5. Ratchet & Clank (PAL v2.00): the tint and the AA pass

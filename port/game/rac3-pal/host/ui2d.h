@@ -37,3 +37,6 @@ void rac3_ui2d_hud_size(const Rac3Ui2d* u, int tex, int* tw, int* th);
 /* A marker (an A+D write of `value` to the NOP register) at the list's cursor, the word at
  * `cursor`. */
 void rac3_ui2d_marker(gaddr cursor, uint64_t value);
+/* The pause menu's map, which its page has just written into the level's list as a sprite of its
+ * own, drawn through the 2D layer instead; nothing when the list does not end with it. */
+void rac3_ui2d_map_packet(void);

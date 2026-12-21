@@ -235,7 +235,9 @@ inline constexpr GLenum GL_FRAMEBUFFER_COMPLETE = 0x8CD5;
     X(void, glGetProgramBinary, (GLuint program, GLsizei size, GLsizei *length, GLenum *format,    \
                                  void *binary))                                                    \
     X(void, glProgramBinary, (GLuint program, GLenum format, const void *binary, GLsizei length))  \
-    X(void, glProgramParameteri, (GLuint program, GLenum pname, GLint value))
+    X(void, glProgramParameteri, (GLuint program, GLenum pname, GLint value))                      \
+    X(void, glGetActiveUniform, (GLuint program, GLuint index, GLsizei room, GLsizei *length,      \
+                                 GLint *size, GLenum *type, GLchar *name))
 // clang-format on
 
 // The functions: return type, name, parameters.

@@ -637,6 +637,10 @@ bool essential_moby(int class_id) {
            || class_id == 0xCDB;
 }
 
+// The scene of the loading screen the game chose, 0 to kShipScene (host/tools.c).
+extern "C" int rac3_loading_scene(void);
+constexpr int kShipScene = 5;
+
 // His ship's paint job: texture_slot_load (frontbin func_00398C80, Veldin's 0x00425E10) loads paint
 // n of 32 (ship_config bits 16-20) over the ship's picture and keeps n at 0x0016C5B0 (sw s0,
 // 0x30 of 0x0016C580, on both discs); the export writes every paint (extractor/port.py
@@ -713,8 +717,13 @@ public:
 
     // The loading screen (the boot program in mode 6, 0x003C3BB8) draws the ship's scene's mobys of
     // the boot program's table through MobyProc's draw side (host/render.c): their classes are the
-    // scene pack's, exported as level 97 (extractor/level.py load_wad_loading).
-    [[nodiscard]] int loading_world() const override { return 97; }
+    // scene pack's, exported as level 97 (extractor/level.py load_wad_loading). The trips to and
+    // from some levels have scenes of their own (rac3_loading_scene), exported before it.
+    [[nodiscard]] int loading_world() const override {
+        constexpr int kShipWorld = 97;
+
+        return kShipWorld - kShipScene + rac3_loading_scene();
+    }
 
     // Level 39 is the multiplayer menus (the multiplayer executable's, host/mp.c): its picture is
     // the 2D path alone, as the title's.

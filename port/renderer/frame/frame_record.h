@@ -74,6 +74,9 @@ struct ScreenEffect {
     std::uint32_t threshold = 0;    // Glow: alpha (0x80 = 1.0) a pixel must be above
     std::uint32_t strength = 0x80;  // how much of the blurred copy goes back, 0x80 = all
     std::uint8_t blur = 0;          // extra blur passes at the largest size (0 to 2)
+    std::uint32_t depth = 0;  // Soften: the game's depth the blur starts behind; 0: the whole frame
+    // With a depth: the game's near and far planes, in world units.
+    float near_plane = 0.0f, far_plane = 0.0f;
 
     bool operator==(const ScreenEffect&) const = default;
 };

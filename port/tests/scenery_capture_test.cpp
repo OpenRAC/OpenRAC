@@ -148,6 +148,9 @@ void test_terrain_capture_and_distance_units() {
 
     CHECK(captured.scenery.terrain_occlusion == std::vector<std::uint16_t>({0x3412, 0x7856}));
     CHECK(captured.scenery.terrain_far == std::vector<std::uint8_t>({0, 1}));
+    const std::array<float, 4> second{200, 0, 0, 1};  // The stored sphere in world units.
+
+    CHECK(captured.scenery.terrain_spheres[1] == second);
     CHECK(fixture.capture(0.0f).scenery.terrain_far == std::vector<std::uint8_t>({0, 0}));
 }
 

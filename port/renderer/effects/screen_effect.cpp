@@ -28,6 +28,7 @@ constexpr int kBlur = 1;      // a 3 x 3 binomial blur, from four bilinear reads
 constexpr int kResample = 2;  // one bilinear read: a size from the next
 constexpr int kAdd = 3;       // the frame with the blurred copy added
 constexpr int kMix = 4;       // the frame mixed toward the blurred copy
+constexpr int kLayer = 5;     // one distance layer of that mix, blended over the target
 
 // The game's units: a colour or alpha of 0x80 is 1.0.
 constexpr float kUnit = 128.0f;
@@ -41,6 +42,26 @@ constexpr int kEighthBlurs = 5;
 constexpr int kHalfBlursAfter = 1;
 // The second effect (rac3 0x004DF070): the half-size copy blurred twice.
 constexpr int kSoftenBlurs = 2;
+
+// The second effect's weight (rac3 0x004DF1B0): the depth turned over, its bits 8 to 14 the alpha
+// (0x80 = 1.0), so 0x7F at the farthest, one less each 256 steps of the chip's depth nearer.
+constexpr float kFarthestAlpha = 127.0f;
+constexpr float kDepthPerAlpha = 256.0f;
+// The chip's depth at the game's far plane, and what the near plane is above it (func_003873C0).
+constexpr float kChipFar = 32.0f;
+constexpr float kChipRange = 16776160.0f;
+// The steps the weight is drawn in: triangles at fixed depths, which the depth test cuts by each
+// sample, so the target may be multisampled and its depth need not be a texture.
+constexpr int kDistanceLayers = 32;
+
+// The distance, in world units, at which the game's planes give the chip's depth `chip`.
+float chip_distance(float chip, const ScreenEffect& effect) {
+    const float near_z = effect.near_plane;
+    const float far_z = effect.far_plane;
+    const float share = std::max(0.0f, chip - kChipFar) / kChipRange;
+
+    return near_z * far_z / (share * (far_z - near_z) + near_z);
+}
 
 // The bytes of a 0xAABBGGRR colour as 0x80 = 1.0.
 std::array<float, 4> channels(std::uint32_t rgba) {
@@ -217,6 +238,61 @@ void ScreenEffects::put_back(int mode, const RenderTarget& target) {
     });
 }
 
+void ScreenEffects::mix_by_distance(const RenderTarget& target) {
+    const unsigned blurred = m_levels[0].texture();
+
+    glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
+    glViewport(0, 0, target.width, target.height);
+    glActiveTexture(GL_TEXTURE0 + 1);
+    glBindTexture(GL_TEXTURE_2D, blurred);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, blurred);
+    glUniform1i(m_shader.uniform("mode"), kLayer);
+    // The world's depth is reversed: a layer covers what is at its distance or behind it.
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_GEQUAL);
+    glEnable(GL_BLEND);
+    glBlendEquation(GL_FUNC_ADD);
+    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+    const RasterTexture read{blurred};
+
+    raster_pass("screen effect", target, {{}, {&read, 1}, ColourAttachments::ColourDepthRead}, [&] {
+        const float most = kFarthestAlpha / kUnit * static_cast<float>(m_effect.strength) / kUnit;
+        float before = 0.0f;
+
+        // From the nearest layer to the farthest: each brings what is behind it to its weight.
+        for (int layer = 1; layer <= kDistanceLayers; ++layer) {
+            const float weight = static_cast<float>(layer) / static_cast<float>(kDistanceLayers);
+            // The layer starts where the game's weight is halfway to its own.
+            const float middle = weight - 0.5f / static_cast<float>(kDistanceLayers);
+            const float chip = kFarthestAlpha * (1.0f - middle) * kDepthPerAlpha;
+
+            // In front of the effect's depth the game clears the weight.
+            if (chip > static_cast<float>(m_effect.depth)) {
+                continue;
+            }
+
+            const float now = std::min(most * weight, 1.0f);
+            const float distance = chip_distance(chip, m_effect);
+
+            glUniform1f(
+                m_shader.uniform("layer_depth"),
+                target.depth_lens[1] / distance - target.depth_lens[0]
+            );
+            // What is left of the frame goes from 1 - before to 1 - now.
+            glUniform1f(
+                m_shader.uniform("strength"),
+                before < 1.0f ? 1.0f - (1.0f - now) / (1.0f - before) : 0.0f
+            );
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            before = now;
+        }
+    });
+    glUniform1f(m_shader.uniform("layer_depth"), 0.0f);
+    glDisable(GL_BLEND);
+    glDisable(GL_DEPTH_TEST);
+}
+
 void ScreenEffects::copy_frame(const RenderTarget& target, unsigned readable) {
     // World renderers may leave another unit active; the post pass owns only units zero and one.
     glActiveTexture(GL_TEXTURE0);
@@ -241,6 +317,7 @@ void ScreenEffects::bind_state(const ScreenEffect& effect) {
     m_shader.use();
     glUniform1i(m_shader.uniform("tex_T0"), 0);
     glUniform1i(m_shader.uniform("tex_T1"), 1);
+    glUniform1f(m_shader.uniform("layer_depth"), 0.0f);
     const std::array<float, 4> tint = channels(effect.tint);
 
     glUniform4f(m_shader.uniform("tint"), tint[0], tint[1], tint[2], tint[3]);
@@ -263,10 +340,21 @@ void ScreenEffects::draw_effect(const ScreenEffect& effect, const RenderTarget& 
         blur(half, kHalfBlursAfter);
         put_back(kAdd, target);
     } else {
+        // A depth to weigh by but no world in the target: nothing lies behind it.
+        if (effect.depth != 0 && target.depth_lens[1] <= 0.0f) {
+            return;
+        }
+
         // The second effect: the whole frame at half size, blurred, mixed back.
         pass(kResample, m_frame, target.width, target.height, half);
         blur(half, kSoftenBlurs + effect.blur);
-        put_back(kMix, target);
+
+        // By distance where the game gives a depth, else over the whole frame.
+        if (effect.depth != 0) {
+            mix_by_distance(target);
+        } else {
+            put_back(kMix, target);
+        }
     }
 }
 

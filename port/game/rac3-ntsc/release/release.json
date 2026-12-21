@@ -481,6 +481,10 @@
   },
   "addresses": {
     "about": "NTSC-U's value of a PAL address the shared host C writes as RAC3_ADDR() that no global of names.tsv gives: PAL's address, NTSC-U's, the evidence.",
+    "0x001DA5C0": {
+      "is": "0x001DA640",
+      "why": "the boot program's particle pool (PartProc's copy func_003CD790, a match with NTSC-U's func_003CD628, reads it 8 bytes before the highest slot D_001DA5C8, which is 0x001DA648 in names.tsv); names.tsv pairs D_001DA5C0 with 0x001DA640 in frontbin too"
+    },
     "0x001D4CF4": {
       "is": "0x001D4CF4",
       "why": "the active pad's not-ready flag the pad update writes ($gp - 0x7BBC: NTSC-U's func_003A3A00 stores to it as PAL's func_003A3B40 does, asm/us/boot_elf/13_text/f_003A3A00.s at 0x003A3A64, and both programs' $gp is 0x001DC8B0, config/gp.tsv)"

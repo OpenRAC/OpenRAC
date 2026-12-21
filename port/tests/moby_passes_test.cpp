@@ -27,6 +27,11 @@ void check_step_depth(const MobyPassStep& step, int& glow_draws, int& effect_dra
         ++effect_draws;
         CHECK(step.glow_split != 0);
         CHECK(step.depth_write == (step.glow_split == 1));
+    } else if (step.pass == kMobyTranslucent) {
+        // So are the part-transparent texels of the solid mobys (the sewer crystals' mounds, which
+        // the water behind them covered).
+        CHECK(step.glow_split != 0);
+        CHECK(step.depth_write == (step.glow_split == 1));
     } else if (step.pass == kMobySolid) {
         // The solid faces always write depth and are not split.
         CHECK(step.depth_write);

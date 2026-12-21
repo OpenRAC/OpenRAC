@@ -983,9 +983,11 @@ void main() {
 #endif
         {
 #ifndef OPENRAC_COLOUR_SPECIALISED
-            // Glow blends every texel at its alpha; the solid pass omits part-transparent texels.
+            // Glow blends every texel at its alpha; the solid pass omits part-transparent texels,
+            // which the mobys' translucent pass blends, split at the same reference.
             int glow_half = c.a >= kWorldAlphaReference ? 1 : 2;
-            if (glow_pass != 0 && glow_split != 0 && glow_half != glow_split) {
+            if ((glow_pass != 0 || translucent_pass != 0) && glow_split != 0
+                && glow_half != glow_split) {
                 discard;
             }
 #endif
