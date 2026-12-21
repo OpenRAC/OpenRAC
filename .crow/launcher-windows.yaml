@@ -20,7 +20,7 @@ variables:
 # Only OpenRAC: the job checks out the decomps itself, shallow and with LF endings.
 clone:
   - name: clone
-    image: codefloe.com/crow-plugins/clone:1.2.3@sha256:928b804d6a397a222479020221b7ff1621ef322ed33b7b4b3f389fb6de3b03c7
+    image: codefloe.com/crow-plugins/clone:1.3.1@sha256:caaaeba9760cbe90fea2205eb1ce529642bf1edc57af82ec4e91fc93f4954b69
     settings:
       recursive: false
       lfs: false

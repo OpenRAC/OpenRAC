@@ -35,7 +35,7 @@ workspace:
 # come in the sources command, shallow and with LF endings.
 clone:
   - name: clone
-    image: codefloe.com/crow-plugins/clone:1.2.3@sha256:928b804d6a397a222479020221b7ff1621ef322ed33b7b4b3f389fb6de3b03c7
+    image: codefloe.com/crow-plugins/clone:1.3.1@sha256:caaaeba9760cbe90fea2205eb1ce529642bf1edc57af82ec4e91fc93f4954b69
     settings:
       recursive: false
       lfs: false
@@ -44,7 +44,7 @@ steps:
   # One step, each command a stage of dev-build.sh; setup installs pixi's tools first. The signed
   # build is the same step with the keys.
   - name: build
-    image: ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
+    image: ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
     when:
       - evaluate: 'SIGN != "true" && CI_COMMIT_BRANCH != "release/dev" && (STABLE_VERSION ?? "") == ""'
     commands: &build
@@ -55,7 +55,7 @@ steps:
       - bash .crow/scripts/dev-build.sh installer linux
 
   - name: build-signed
-    image: ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
+    image: ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
     when:
       - evaluate: 'SIGN == "true" || CI_COMMIT_BRANCH == "release/dev" || (STABLE_VERSION ?? "") != ""'
     environment:
@@ -79,7 +79,7 @@ steps:
   - name: upload
     when:
       - evaluate: 'UPLOAD == "true" || CI_COMMIT_BRANCH == "release/dev" || (STABLE_VERSION ?? "") != ""'
-    image: ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
+    image: ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
     environment:
       FORGEJO_REPO_TOKEN:
         from_secret: forgejo_repo_token

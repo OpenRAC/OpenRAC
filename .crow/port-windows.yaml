@@ -31,7 +31,7 @@ variables:
 clone:
   - name: clone
     # Windows' own image: Crow does not add the Windows tag to an image pinned by digest.
-    image: codefloe.com/crow-plugins/clone:1.2.3-windows-ltsc2022@sha256:bdecfd7def8f503c8476156d9d41f6e35c5779db57b720b56527fafbdc7410e8
+    image: codefloe.com/crow-plugins/clone:1.3.1-windows-ltsc2022@sha256:76122891284bf425a16d13978e96bb56629ca34a76009fe2b990acc7aae0a9a3
     settings:
       recursive: false
       lfs: false
