@@ -218,6 +218,25 @@ class Translate(unittest.TestCase):
         self.run_program({"a.c": files["a.c"].replace("test_print(page[2]);", "(void)page;")})
         self.assertIn("GFN(void (*)(), fn)()", self.last_generated)
 
+    def test_a_computed_call_through_a_void_prototype_hands_on_the_callers_registers(self):
+        # Annihilation Nation's func_L07_003B89C0(self, fn) calls a `void (*)(void)` with the moby
+        # still in $a0, and the one callback stored there (func_L07_003B8AE0) reads it.
+        files = {"a.c": """
+            void func_00100000(int *self) { test_print(self[2]); }
+            void func_00100040(int self, void (*fn)(void)) {
+                if (fn) fn();
+            }
+            int test_main(void) {
+                int *self = (int *)0x00200000;
+                self[2] = 42;
+                func_00100040((int)self, (void (*)(void))func_00100000);
+                return 0;
+            }
+        """}
+        self.assertEqual(self.run_program(files, config={"unpassed_registers": True}), ["42"])
+        self.assertIn("openrac_guest_call_regs(fn, (const uint64_t[8]){(uint64_t)self, (uint64_t)fn,",
+                      self.last_generated)
+
     def test_a_caller_of_another_units_record_by_value_function_is_left_to_its_assembly(self):
         # The shared prototypes have no form for a record by value, so a.c's generated C would call
         # func_00100000 and func_00100040 undeclared (rac4's net/01EB8488.c, core/00120378.c): its two

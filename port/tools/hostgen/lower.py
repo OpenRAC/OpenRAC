@@ -3381,12 +3381,14 @@ class Unit:
         return f"GFN({ctype.fn_pointer(hostft)}, {fp})({', '.join(values)})"
 
     def _forwards_unpassed(self, ft: ctype.Func) -> bool:
-        """Whether a call through a computed address of the K&R type FT hands on the caller's own
-        argument registers (hostgen.json "unpassed_registers"), as a call by name to a K&R function
-        does (_match_args). The callee is known only at run time, so it may read registers the call
-        site's type leaves out: Up Your Arsenal's page callbacks are called `fn()` with the page
-        still in $a0 (func_003E7420), and the LOAD GAME page's update stored through it."""
-        if not getattr(self.program, "unpassed_registers", False) or ft.prototyped or self.fn is None:
+        """Whether a call through a computed address of type FT hands on the caller's own argument
+        registers (hostgen.json "unpassed_registers"), as a call by name to a K&R function does
+        (_match_args). The callee is known only at run time, so it may read registers the call
+        site's type leaves out, K&R or a prototype the decompilation wrote: Up Your Arsenal's page
+        callbacks are called `fn()` with the page still in $a0 (func_003E7420), and the LOAD GAME
+        page's update stored through it; Annihilation Nation's func_L07_003B89C0 calls a
+        `void (*)(void)` with the moby still in $a0, which func_L07_003B8AE0 reads."""
+        if not getattr(self.program, "unpassed_registers", False) or ft.variadic or self.fn is None:
             return False
         return any(r not in self.fn.record_params for r in self.fn.int_params) or bool(self.fn.float_params)
 
