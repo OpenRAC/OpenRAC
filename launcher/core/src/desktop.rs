@@ -11,6 +11,9 @@
 //! window's app id is the program's name (`openrac-launcher`, `openrac-rac1-pal`), elsewhere the
 //! window class names the bundle's identifier (`dev.openrac.launcher`, `dev.openrac.rac1-pal`).
 //! Only one of the two shows in the menu (the other is `NoDisplay`), so nothing is listed twice.
+//! When another entry of the player's already starts the launcher (an AppImage manager such as
+//! Gear Lever or AppImageLauncher writes one), the launcher's own stays hidden too: that entry is
+//! only read, never changed.
 //!
 //! A game's entries carry the name the port gives its window and its own entries
 //! (`port/cmake/Games.cmake`): the game's title in the catalogue (`games/<game>/game.json`), with
@@ -126,6 +129,10 @@ impl LauncherProgram {
     }
 }
 
+/// The launcher's one-line description in the menu. The bundles' own entries (deb, rpm, AppImage)
+/// take the package's description, `src-tauri/Cargo.toml`, which says the same.
+pub const LAUNCHER_COMMENT: &str = "Play the Ratchet & Clank games from your own discs";
+
 /// The URL scheme the website's Install buttons open (deeplink.rs).
 pub const SCHEME_MIME: &str = "x-scheme-handler/openrac";
 
@@ -134,16 +141,79 @@ pub const SCHEME_MIME: &str = "x-scheme-handler/openrac";
 /// one can never be read as an option (deeplink::link_from_args takes only that one argument).
 pub fn launcher_entry(program: &Path, wm_class: &str, hidden: bool) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=OpenRAC Launcher\nComment=Set up, build and play the decompiled Ratchet & Clank games\nExec={} -- %u\nIcon=dev.openrac.launcher\nTerminal=false\nCategories=Game;Development;\nMimeType={SCHEME_MIME};\nStartupNotify=true\nStartupWMClass={}\n{}",
+        "[Desktop Entry]\nType=Application\nName=OpenRAC Launcher\nComment={LAUNCHER_COMMENT}\nExec={} -- %u\nIcon=dev.openrac.launcher\nTerminal=false\nCategories=Game;Development;\nMimeType={SCHEME_MIME};\nStartupNotify=true\nStartupWMClass={}\n{}",
         detect::desktop_exec(program),
         wm_class,
         no_display(hidden)
     )
 }
 
+/// The launcher's own two entries in `<data>/applications`.
+const LAUNCHER_ENTRIES: [&str; 2] = ["dev.openrac.launcher.desktop", "openrac-launcher.desktop"];
+
+/// The largest entry [`listed_elsewhere`] reads; anything bigger is no menu entry.
+const MAX_ENTRY_BYTES: u64 = 64 * 1024;
+
+/// The words of an entry's `Exec` line, with the quotes of the desktop entry spec taken off.
+fn exec_words(exec: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut quoted = false;
+    let mut chars = exec.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => quoted = !quoted,
+            '\\' if quoted => word.extend(chars.next()),
+            ' ' | '\t' if !quoted => words.extend((!word.is_empty()).then(|| std::mem::take(&mut word))),
+            _ => word.push(c),
+        }
+    }
+    words.extend((!word.is_empty()).then_some(word));
+    words
+}
+
+/// Whether the entry `text` shows in the menu and its `Exec` starts `program`.
+fn entry_starts(text: &str, program: &Path) -> bool {
+    let mut in_main = false;
+    let mut starts = false;
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_main = line == "[Desktop Entry]";
+            continue;
+        }
+        if !in_main {
+            continue;
+        }
+        match line.split_once('=').map(|(key, value)| (key.trim(), value.trim())) {
+            Some(("Hidden" | "NoDisplay", "true")) => return false,
+            Some(("Exec", exec)) => starts = exec_words(exec).iter().any(|word| Path::new(word) == program),
+            _ => {}
+        }
+    }
+    starts
+}
+
+/// Whether an entry in `applications` other than the launcher's own shows in the menu and starts
+/// `program`: one an AppImage manager wrote. Only read, never changed.
+fn listed_elsewhere(applications: &Path, program: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(applications) else { return false };
+    entries.flatten().any(|entry| {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !name.ends_with(".desktop") || LAUNCHER_ENTRIES.contains(&name.as_ref()) {
+            return false;
+        }
+        if !entry.metadata().is_ok_and(|meta| meta.is_file() && meta.len() <= MAX_ENTRY_BYTES) {
+            return false;
+        }
+        std::fs::read_to_string(entry.path()).is_ok_and(|text| entry_starts(&text, program))
+    })
+}
+
 /// Writes the launcher's icons (each of `icons` under both ids) and its two entries into
-/// `places`: `dev.openrac.launcher` (in the menu, unless a package lists the launcher there) and
-/// `openrac-launcher` (always hidden). What it wrote, for [`refresh`].
+/// `places`: `dev.openrac.launcher` (in the menu, unless a package or another entry of the
+/// player's lists the launcher there) and `openrac-launcher` (always hidden). What it wrote, for
+/// [`refresh`].
 pub fn write_launcher(places: &Places, icons: &[Icon], program: &LauncherProgram) -> Changed {
     let _ = std::fs::create_dir_all(&places.applications);
     let mut changed = Changed::default();
@@ -153,12 +223,13 @@ pub fn write_launcher(places: &Places, icons: &[Icon], program: &LauncherProgram
         changed.icons |= write_if_changed(&dir.join("dev.openrac.launcher.png"), bytes);
         changed.icons |= write_if_changed(&dir.join("openrac-launcher.png"), bytes);
     }
+    let hidden = program.packaged || listed_elsewhere(&places.applications, &program.path);
     changed.entries |= write_if_changed(
-        &places.applications.join("dev.openrac.launcher.desktop"),
-        launcher_entry(&program.path, "dev.openrac.launcher", program.packaged).as_bytes(),
+        &places.applications.join(LAUNCHER_ENTRIES[0]),
+        launcher_entry(&program.path, "dev.openrac.launcher", hidden).as_bytes(),
     );
     changed.entries |= write_if_changed(
-        &places.applications.join("openrac-launcher.desktop"),
+        &places.applications.join(LAUNCHER_ENTRIES[1]),
         launcher_entry(&program.path, "openrac-launcher", true).as_bytes(),
     );
     changed
@@ -331,7 +402,7 @@ mod tests {
             }
         }
         let shown = "[Desktop Entry]\nType=Application\nName=OpenRAC Launcher\n\
-            Comment=Set up, build and play the decompiled Ratchet & Clank games\n\
+            Comment=Play the Ratchet & Clank games from your own discs\n\
             Exec=\"/opt/OpenRAC Launcher/run\" -- %u\nIcon=dev.openrac.launcher\nTerminal=false\n\
             Categories=Game;Development;\nMimeType=x-scheme-handler/openrac;\nStartupNotify=true\n\
             StartupWMClass=dev.openrac.launcher\n";
@@ -368,6 +439,40 @@ mod tests {
         for name in ["dev.openrac.launcher.desktop", "openrac-launcher.desktop"] {
             assert!(read(places.applications.join(name)).ends_with("\nNoDisplay=true\n"), "{name}");
         }
+    }
+
+    #[test]
+    fn another_entry_for_the_same_appimage_hides_the_launchers_own() {
+        let home = tempfile::tempdir().unwrap();
+        let places = Places::in_home(home.path());
+        let program =
+            LauncherProgram { path: PathBuf::from("/home/p/Apps/OpenRAC Launcher.AppImage"), packaged: false };
+        std::fs::create_dir_all(&places.applications).unwrap();
+        let theirs = places.applications.join("gearlever_openrac.desktop");
+        let text = "[Desktop Entry]\nName=OpenRAC Launcher\nExec=\"/home/p/Apps/OpenRAC Launcher.AppImage\" %U\n";
+        std::fs::write(&theirs, text).unwrap();
+        write_launcher(&places, ICONS, &program);
+        assert!(read(places.applications.join("dev.openrac.launcher.desktop")).ends_with("\nNoDisplay=true\n"));
+        assert_eq!(read(theirs.clone()), text, "the other entry is not changed");
+
+        // Gone again (or hidden by the player): the launcher's own shows once more.
+        std::fs::write(&theirs, format!("{text}NoDisplay=true\n")).unwrap();
+        assert_eq!(write_launcher(&places, ICONS, &program), Changed { icons: false, entries: true });
+        assert!(!read(places.applications.join("dev.openrac.launcher.desktop")).contains("NoDisplay"));
+    }
+
+    #[test]
+    fn an_entry_for_another_program_changes_nothing() {
+        let program = Path::new("/home/p/OpenRAC.AppImage");
+        assert!(!entry_starts("[Desktop Entry]\nExec=/home/p/Other.AppImage\n", program));
+        assert!(!entry_starts("[Desktop Action x]\nExec=/home/p/OpenRAC.AppImage\n", program));
+        assert!(entry_starts("[Desktop Entry]\nExec=env A=1 /home/p/OpenRAC.AppImage -- %u\n", program));
+    }
+
+    #[test]
+    fn the_bundles_description_is_the_menus() {
+        let manifest = include_str!("../../src-tauri/Cargo.toml");
+        assert!(manifest.contains(&format!("description = \"{LAUNCHER_COMMENT}\"")));
     }
 
     #[test]

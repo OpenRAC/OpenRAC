@@ -1,6 +1,6 @@
 [package]
 name = "openrac-launcher"
-description = "OpenRAC Launcher: set up, build and play the Ratchet & Clank decompilations"
+description = "Play the Ratchet & Clank games from your own discs"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
