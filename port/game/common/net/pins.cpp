@@ -16,6 +16,12 @@
 #include <string>
 #include <system_error>
 
+#ifdef _WIN32
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
 #include "program/options.h"
 
 namespace {
@@ -23,18 +29,48 @@ namespace {
 // Returned even on a full disk. A private login requires a durable pin.
 constexpr const char* kStorageError = "Cannot read or save the server certificate in tls-pins.";
 
+// The first SIZE bytes of FILE, fewer when it is shorter, none when it cannot be read.
+[[nodiscard]] std::string read_start(const std::filesystem::path& file, std::size_t size) {
+    std::string data(size, '\0');
+#ifdef _WIN32
+    // The attempt that renames the pin into place holds it open for deletion a moment longer, and
+    // Windows refuses a reader that does not share that. The C++ streams do not.
+    const HANDLE input = CreateFileW(
+        file.c_str(),
+        GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr,
+        OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL,
+        nullptr
+    );
+    if (input == INVALID_HANDLE_VALUE) {
+        return {};
+    }
+    DWORD count = 0;
+    const bool read = ReadFile(input, data.data(), static_cast<DWORD>(size), &count, nullptr) != 0;
+    CloseHandle(input);
+    data.resize(read ? count : 0);
+#else
+    std::ifstream input(file, std::ios::binary);
+    input.read(data.data(), static_cast<std::streamsize>(size));
+    data.resize(static_cast<std::size_t>(input.gcount()));
+#endif
+    return data;
+}
+
 // Reads exactly the SHA-256 line. A truncated or damaged file also blocks login.
 [[nodiscard]] const char* compare_pin(const std::filesystem::path& file, const std::string& line) {
-    std::ifstream input(file, std::ios::binary);
-    std::string saved(line.size(), '\0');
+    // One byte more than the line, to see a file that goes on after it.
+    const auto saved = read_start(file, line.size() + 1);
 
     // An unreadable file must never look like a first visit.
-    if (!input.read(saved.data(), static_cast<std::streamsize>(saved.size()))) {
+    if (saved.size() < line.size()) {
         return kStorageError;
     }
 
     // A previously pinned endpoint stays pinned until the player verifies a rotation.
-    if (saved != line || input.peek() != std::char_traits<char>::eof()) {
+    if (saved != line) {
         return "Server certificate changed. Verify the new fingerprint with the operator.";
     }
 

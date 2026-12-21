@@ -40,10 +40,11 @@ def exchange(listener, context, home, mode):
                     echo(raw)
                 elif mode == "issuer":
                     # A private server's unknown CA must not qualify for first-use trust.
+                    # On Windows the client's close can reset the socket during the handshake.
                     try:
                         with context.wrap_socket(raw, server_side=True):
                             raise AssertionError("Accepted a leaf issued by an unknown CA")
-                    except ssl.SSLError:
+                    except (ssl.SSLError, ConnectionResetError):
                         pass
                 else:
                     with context.wrap_socket(raw, server_side=True) as peer:
