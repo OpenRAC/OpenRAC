@@ -20,6 +20,11 @@ function(openrac_transport_dependencies)
   set(MBEDTLS_FATAL_WARNINGS OFF)
   set(USE_SHARED_MBEDTLS_LIBRARY OFF)
   set(USE_STATIC_MBEDTLS_LIBRARY ON)
+  # Clang's GNU driver on Windows simulates MSVC, so mbedTLS takes it for MSVC and adds /W3 /utf-8,
+  # which that driver reads as files. Without the simulated name, mbedTLS sees Clang.
+  if(CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "GNU")
+    set(CMAKE_C_SIMULATE_ID "")
+  endif()
   FetchContent_MakeAvailable(mbedtls openrac_ca)
   configure_file("${mbedtls_SOURCE_DIR}/LICENSE" "${CMAKE_BINARY_DIR}/licenses/mbedtls/LICENSE.txt" COPYONLY)
   # A byte array avoids string literal size limits and needs no installed path on phones.
