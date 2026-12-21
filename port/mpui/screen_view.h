@@ -40,6 +40,10 @@ enum class Event : std::uint8_t {
     R1,
     START,
     SELECT,
+    HOME,
+    END,
+    NEXT,
+    PREVIOUS,
 };
 
 // Whether the game's own screen is under this one.
@@ -81,6 +85,21 @@ public:
     // no sound: the game plays its own when the binding hands the choice on.
     Outcome handle(Event event, const Model& model, Skin& skin);
 
+    // True from a press on the scrollbar thumb until release or loss of the table.
+    bool drag(float x, float y, bool pressed, bool held, const Model& model, Skin& skin);
+
+    // Focuses the control under the pointer and returns the event a click there would send.
+    Event point(float x, float y, const Model& model, Skin& skin);
+
+    // Scroll the table under the pointer, keeping a pad selection on the page.
+    bool scroll(float x, float y, int rows, const Model& model, Skin& skin);
+
+    // Moving to another input owner ends a drag even if no release arrives.
+    void cancel_drag() { m_drag_offset = -1.0f; }
+
+    // Whether the measured items fit inside their host panel.
+    bool fits(const Skin& skin, const Model& model) const;
+
     // Draws the screen through `skin`.
     void draw(Skin& skin, const Model& model);
 
@@ -88,8 +107,22 @@ public:
     // last, a table on its first or last row. For a press that comes in from the game's widgets.
     void enter(bool from_top, const Model& model);
 
+    // Selects a stable row even if its slot has no corresponding game widget.
+    bool select_row(std::uint32_t key, const Model& model);
+
+    // Synchronizes a table before an external widget pass, using the same page as draw().
+    std::size_t prepare(const Skin& skin, const Model& model);
+
+    // A table between game controls hands navigation back at its boundaries.
+    void set_wrap(bool wrap) { m_wrap = wrap; }
+
     // Says whether the screen has the cursor; inactive, it draws no highlight bar or focused text.
-    void set_active(bool active) { m_active = active; }
+    void set_active(bool active) {
+        m_active = active;
+        if (!active) {
+            cancel_drag();
+        }
+    }
 
     // Returns where every item lands with `skin`'s measures and `model`'s rows.
     std::vector<Placed> layout(const Skin& skin, const Model& model) const;
@@ -109,6 +142,9 @@ public:
     // Sets the value the choice item `key` shows (clamped to its choices), as the binding knows it.
     // False when the screen has no such choice.
     bool set_value(std::string_view key, int value);
+
+    // Supplies a default for a heading the description left to the game.
+    void set_heading(std::string_view field, std::string_view label);
 
     // Sets the text of the text item `key`. False when the screen has no such text.
     bool set_text(std::string_view key, std::string_view text);
@@ -165,6 +201,8 @@ private:
     std::uint32_t m_cursor_key = 0;  // The key of the row under the cursor.
     bool m_has_cursor_key = false;   // False until the cursor has been on a row.
     std::vector<int> m_values;       // Each choice item's value, by item index.
+    float m_drag_offset = -1.0f;     // Distance from the thumb's top, negative when released.
+    bool m_wrap = true;              // Wrap a sole table when there are no adjacent game controls.
     bool m_active = true;            // False while the game's cursor is elsewhere.
 };
 

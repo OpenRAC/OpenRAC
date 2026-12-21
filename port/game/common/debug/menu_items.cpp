@@ -28,6 +28,7 @@
 #include "game/common/frontend/active_input.h"
 #include "mod_touch.h"
 #include "mods.h"
+#include "openrac/game_host.h"
 #include "options_menu.h"
 #include "renderer/gl/gl.h"
 #include "renderer/textures/pcsx2_pack.h"
@@ -686,6 +687,10 @@ std::optional<Item> touch_item(Id id, std::uint8_t /*where*/) {
         case Id::KeyboardMouse:
             it.shown = keyboard_mouse_shown();
             return it;
+        case Id::MultiplayerChat:
+        case Id::ChatControls:
+            it.shown = openrac_online.active;
+            return it;
         case Id::Shortcuts:
             return it;  // its panel (debug/menu_controls.cpp)
         case Id::TouchActionButtons:
@@ -932,6 +937,8 @@ ItemPart item_part(Id id) {
         case Id::ControlsReset:
             return &controls_item;
         case Id::KeyboardMouse:
+        case Id::MultiplayerChat:
+        case Id::ChatControls:
         case Id::Shortcuts:
         case Id::TouchActionButtons:
         case Id::TouchButtonSize:
@@ -1435,6 +1442,8 @@ std::optional<bool> controls_entry_act(Id id, int by) {
             controls_act(id, by);
             return false;
         case Id::KeyboardMouse:  // its rows (debug/menu_keyboard_mouse.cpp)
+        case Id::MultiplayerChat:
+        case Id::ChatControls:
         case Id::Shortcuts:      // its panel (debug/menu_controls.cpp)
         case Id::PhotoModeKeys:  // a note: its keys are drawn as a list
             return false;
@@ -1656,6 +1665,8 @@ ActPart act_part(Id id) {
         case Id::MenuOpen:
         case Id::ControlsReset:
         case Id::KeyboardMouse:
+        case Id::MultiplayerChat:
+        case Id::ChatControls:
         case Id::Shortcuts:
         case Id::PhotoModeKeys:
         case Id::TouchActionButtons:
@@ -2098,7 +2109,11 @@ void draw_entry(Id id, std::uint8_t where) {
             note_entry(id, it, where);
             return;
         case menu::Kind::Panel:
-            draw_controls_panel(id);
+            if (id == Id::MultiplayerChat || id == Id::ChatControls) {
+                chat_panel(id == Id::ChatControls);
+            } else {
+                draw_controls_panel(id);
+            }
             return;
     }
 

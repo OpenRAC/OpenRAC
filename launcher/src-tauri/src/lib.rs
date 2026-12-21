@@ -42,8 +42,10 @@ pub(crate) struct AppState {
     config: Mutex<Config>,
     config_file: Option<PathBuf>,
     jobs: Jobs,
+    player: Arc<Mutex<openrac_launcher_core::player::Player>>,
     /// Discord's presence (core discord.rs), shared by the commands that change it.
     discord: openrac_launcher_core::discord::Presence,
+    visible: AtomicBool,
     /// The copy of OpenRAC this launcher carries, if it was built with one (detect::bundled_root).
     bundled: Option<PathBuf>,
     /// A mod code's link that came before the page could listen (modset_take_link).
@@ -318,7 +320,7 @@ fn save_config(state: State<'_, AppState>, mut config: Config) -> Result<Config,
     saves::set_card_root(config.save_dir.clone());
     *state.config.lock().unwrap() = config.clone();
 
-    state.discord.settings(config.discord_rpc, discord_client_id(&config));
+    state.discord.settings(config.share_activity(state.visible.load(Ordering::Relaxed)), discord_client_id(&config));
 
     Ok(config)
 }
@@ -470,17 +472,36 @@ async fn run_action(
     if let Some(id) = &session {
         plan.env.extend(openrac_launcher_core::session::env(id, std::process::id()));
     }
-    // On Android the game is an activity of the launcher's own, not a program it runs.
+    let signer = if is_play && matches!(&scope, Scope::Version(key) if key.starts_with("rac3/")) {
+        state.player.lock().unwrap().signer(&config.multiplayer_key)
+    } else {
+        None
+    };
+    // Android runs the game in a separate app process.
     if is_play && Platform::current() == Platform::Android {
+        #[cfg(target_os = "android")]
+        if let Some(signer) = signer {
+            let path = state.config_file.as_deref().ok_or("No launcher folder.")?;
+            plan.env.push((openrac_launcher_core::player::SIGNER_ENV.into(), signer.listen(path)?));
+        }
         launcher_log::line(&format!("play: {}", openrac_launcher_core::jobs::command_line(&plan)));
         return android::launch(&app, &plan);
     }
+    let signer = signer.map(|signer| {
+        use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+        let window = app.clone();
+        signer.with_prompt(move |server, reply| {
+            window.dialog().message(format!(
+                "You're already playing on server {server}. Close that game? If you choose Yes, join the same server again within a minute."
+            )).title("Online play").buttons(MessageDialogButtons::YesNo).show(reply);
+        })
+    });
     let app_handle = app.clone();
     let title = plan.title.clone();
     launcher_log::line(&format!("run: {}", openrac_launcher_core::jobs::command_line(&plan)));
     let emit = emit_job_events(app);
     let play_window = play_window::Play::default();
-    let started = state.jobs.start(&plan, config.root.as_deref(), move |event| {
+    let started = state.jobs.start_with_signer(&plan, config.root.as_deref(), signer, move |event| {
         // Keep the assembled files alive through native baking, including cancellation.
         let _snapshot = &bake_mods;
         match &event {
@@ -2285,8 +2306,19 @@ async fn player_name_used(state: State<'_, AppState>, games: Vec<String>) -> Res
     .map_err(|e| e.to_string())
 }
 
-/// Settings, "Test connection": whether a multiplayer server answers at `host:port` (a TCP
-/// connection within 5 seconds), or why not.
+/// The browser uses the saved hub alongside independent server sources.
+#[tauri::command]
+async fn server_list(
+    state: State<'_, AppState>,
+    request: openrac_launcher_core::server_list::Request,
+) -> Result<openrac_launcher_core::server_list::View, String> {
+    let hub = openrac_launcher_core::multiplayer::server(&state.config.lock().unwrap());
+    tauri::async_runtime::spawn_blocking(move || openrac_launcher_core::server_list::run(&hub, request))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Check transport reachability without logging in.
 #[tauri::command]
 async fn multiplayer_server_test(host: String, port: u32) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -2294,6 +2326,69 @@ async fn multiplayer_server_test(host: String, port: u32) -> Result<(), String> 
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// Private launcher dialog only. Do not log the request, reply or parsing details.
+#[tauri::command]
+async fn player_account(
+    state: State<'_, AppState>,
+    request: openrac_launcher_core::player::Request,
+) -> Result<openrac_launcher_core::player::View, String> {
+    let file = state.config_file.as_deref().ok_or("No launcher folder.")?.with_file_name("player.key");
+    let config = state.config.lock().unwrap().clone();
+    let player = state.player.clone();
+    let (view, visibility) = tauri::async_runtime::spawn_blocking(move || {
+        let mut player = player.lock().map_err(|_| "Restart the launcher to unlock your player key.")?;
+        let host = config.multiplayer_server_host.trim();
+        let port = config.multiplayer_server_port;
+        let poll = request.refresh_social();
+        let view = player.run(&file, host, port, request)?;
+        let visibility = if !player.unlocked() {
+            Some(!file.exists())
+        } else if poll {
+            // Older or unavailable homes must not prevent a local unlock.
+            let result = player.social(&file, host, port, openrac_launcher_core::social::Request::poll());
+            Some(result.is_ok_and(|view| view.visible()))
+        } else {
+            None
+        };
+        Ok::<_, String>((view, visibility))
+    })
+    .await
+    .map_err(|_| "Unable to open the player key.".to_owned())??;
+    if let Some(visible) = visibility {
+        social_visibility(&state, visible);
+    }
+    Ok(view)
+}
+
+fn social_visibility(state: &AppState, visible: bool) {
+    state.visible.store(visible, Ordering::Relaxed);
+    let config = state.config.lock().unwrap();
+    state.discord.settings(config.share_activity(visible), discord_client_id(&config));
+}
+
+/// Neither a backup password nor an invitation belongs in a launcher or game log.
+#[tauri::command]
+async fn player_social(
+    state: State<'_, AppState>,
+    request: openrac_launcher_core::social::Request,
+) -> Result<openrac_launcher_core::social::View, String> {
+    let file = state.config_file.as_deref().ok_or("No launcher folder.")?.with_file_name("player.key");
+    let config = state.config.lock().unwrap().clone();
+    let player = state.player.clone();
+    let view = tauri::async_runtime::spawn_blocking(move || {
+        player.lock().map_err(|_| "Restart the launcher.")?.social(
+            &file,
+            config.multiplayer_server_host.trim(),
+            config.multiplayer_server_port,
+            request,
+        )
+    })
+    .await
+    .map_err(|_| "Could not open social data.".to_owned())?;
+    social_visibility(&state, view.as_ref().is_ok_and(|v| v.visible()));
+    view
 }
 
 /// The launcher's Multiplayer name, for the mod settings that default to it (empty when invalid).
@@ -3727,7 +3822,10 @@ pub fn run() {
             reset_apply,
             plugins_list,
             player_name_used,
+            player_account,
+            player_social,
             multiplayer_server_test,
+            server_list,
             enhanced_view,
             enhanced_set_enabled,
             hdr_off_for_opengl,
@@ -3945,7 +4043,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     }
     let bundled = bundled_copy(app, &mut config);
     settle_root(&mut config, bundled.as_deref());
-    let discord = openrac_launcher_core::discord::Presence::start(config.discord_rpc, discord_client_id(&config));
+    let visible = !config_file.as_ref().is_some_and(|file| file.with_file_name("player.key").is_file());
+    let discord =
+        openrac_launcher_core::discord::Presence::start(config.share_activity(visible), discord_client_id(&config));
     start_log(app, config_file.as_deref());
     migrate_install_saves(&config);
     tidy_set_ups(&config);
@@ -3955,6 +4055,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         config: Mutex::new(config),
         config_file,
         jobs: Jobs::default(),
+        player: Arc::default(),
+        visible: AtomicBool::new(visible),
         discord,
         bundled,
         modset_link,

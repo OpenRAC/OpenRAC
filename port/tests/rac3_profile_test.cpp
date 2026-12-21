@@ -410,6 +410,45 @@ void draws_inferno_mode_as_infernox() {
     g_overlay = 0;
 }
 
+// The multiplayer heroes (func_L39_00661A40): each is spawned as its skin's class (5916 for the
+// first skin, 7811 for the last) with its team's palette in +0x7E (bit 7 set, the team in bits 4
+// to 6), and drawn in them whatever this console's armour (0x001D4B60) and skin (0x001427AB),
+// which name Ratchet's look (class 0) alone. A byte without bit 7 keeps the class's own textures.
+void draws_multiplayer_heroes_in_their_skin_and_team() {
+    const host::GameProfile& profile = host::game_profile("rac3-pal");
+    auto ram = memory(kMultiplayerMenu);
+
+    put_moby(ram, kTable, 5916, 10.0f);          // a blue player in the first skin
+    put_moby(ram, kTable + 0x100, 7811, 20.0f);  // a red player in the last
+    put_moby(ram, kTable + 0x200, 0, 30.0f);     // Ratchet, with the same byte as the red player
+    ram[kTable + 0x7E] = 0x82;
+    ram[kTable + 0x100 + 0x7E] = 0x92;
+    ram[kTable + 0x200 + 0x7E] = 0x92;
+    ram[0x001D4B60] = 3;   // this console's armour
+    ram[0x001427AB] = 12;  // and skin
+    const host::GameState s = profile.read_state(ram, 39);
+
+    CHECK(s.mobys.size() == 3u);
+
+    // The checks below index three mobys, so a wrong count ends them.
+    if (s.mobys.size() == 3u) {
+        CHECK(s.mobys[0].class_id == 5916);
+        CHECK(s.mobys[0].model_class == -1);  // drawn as its own class, its skin's
+        CHECK(s.mobys[0].palette == 0);       // blue
+        CHECK(s.mobys[1].class_id == 7811);
+        CHECK(s.mobys[1].model_class == -1);
+        CHECK(s.mobys[1].palette == 1);         // red
+        CHECK(s.mobys[2].model_class == 6012);  // Ratchet in this console's skin
+        CHECK(s.mobys[2].palette == 0);         // in his pack's own textures
+    }
+
+    // Bit 7 clear: the class's own textures, whatever the palette bits.
+    ram[kTable + 0x100 + 0x7E] = 0x12;
+    const host::GameState clear = profile.read_state(ram, 39);
+
+    CHECK(clear.mobys.size() == 3u && clear.mobys[1].palette == 0);
+}
+
 }  // namespace
 
 // Runs the tests in order; returns 1 when a check failed.
@@ -422,6 +461,7 @@ int main() {
     casts_going_commandos_shadows();
     lights_from_each_programs_bank();
     draws_inferno_mode_as_infernox();
+    draws_multiplayer_heroes_in_their_skin_and_team();
 
     return openrac::test::result();
 }

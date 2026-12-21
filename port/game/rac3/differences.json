@@ -42,7 +42,7 @@
       "name": "Multiplayer input lag",
       "discs": ["pal", "ntsc"],
       "original": "In a multiplayer match the pads of the console's own players reach the game late: 5 ticks with one or two players on the console (100 ms on PAL, 83 ms on NTSC-U), 2 with three or four. The pad's reader keeps its last seven samples and hands the game the one that many ticks old, and a local shot's event is stamped that much later for the other consoles.",
-      "port": "The console's own players' pads reach the game with no delay, as in the single-player levels, and their shots' events are stamped now (a remote event runs as it arrives on the port in any case). Off, the delay comes back.",
+      "port": "Local input reaches the game immediately. Turning this off restores the original pad delay. In both modes shots keep the original lead time and receivers queue them by the sender's timestamp.",
       "setting": {"key": "fix_mp_input_delay", "default": true},
       "refs": ["port/game/rac3-pal/host/mp_fixes.c"]
     },
@@ -66,7 +66,7 @@
       "original": "A new multiplayer profile starts in third-person mode with the camera's up/down and left/right movement inverted. A camera setting changed in a match's pause menu lasts that match only: the next match takes the profile's again, and only the profile editor changes those.",
       "port": "A new profile, local or online, starts in lock-strafe mode with up/down and left/right movement normal in every mode. A camera setting changed in a match's pause menu (mode, movement, rotation speed) is written into the player's profile, so the next match keeps it; it reaches the memory card the next time the profile is saved. A guest player's changes last the match. Off, the game's defaults, and the pause menu's changes last the match.",
       "setting": {"key": "fix_mp_camera_profile", "default": true},
-      "refs": ["port/game/rac3-pal/host/mp_fixes.c", "port/game/rac3-pal/host/mp_net.c"]
+      "refs": ["port/game/rac3-pal/host/mp_fixes.c", "port/game/rac3-pal/host/mp_standins.c"]
     },
     {
       "id": "pal-60-hz",

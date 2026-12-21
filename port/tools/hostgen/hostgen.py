@@ -24,6 +24,7 @@ The decompilation is never changed; hostgen works on prepared copies under
 from __future__ import annotations
 
 import argparse
+import bisect
 import hashlib
 import json
 import os
@@ -45,6 +46,7 @@ import data_refs  # noqa: E402
 import asmext  # noqa: E402
 import clangast  # noqa: E402
 import derived  # noqa: E402
+import rac3_source  # noqa: E402
 import release  # noqa: E402
 import retail  # noqa: E402
 import variant_check  # noqa: E402
@@ -52,8 +54,8 @@ import level_variants  # noqa: E402
 import ctype  # noqa: E402
 import patched_c  # noqa: E402
 import prep  # noqa: E402
-from lower import LEVEL_SHORT_MISS, Unit, UnitReport  # noqa: E402
-from program import Function, Program, Signature, callers_of_unprototyped, users_of_unresolved_derived, users_of_vu0_assembly, vu0_moves, _vu0_op, canon, cname, index_unit, prototype, inherit_results, uninherit_void_results, unbacked_results, merge, read_call_copies, read_level_twins, read_places, read_split_places, read_symbols, read_catalogue, params_from_declarations, widen_forwarded, widen_returns  # noqa: E402
+from lower import LEVEL_SHORT_MISS, OTHER_LEVEL, Unit, UnitReport  # noqa: E402
+from program import Function, Program, Signature, callers_of_unprototyped, foreign_level, keep_place_levels, named_level, users_of_unresolved_derived, users_of_vu0_assembly, vu0_moves, _vu0_op, canon, cname, index_unit, prototype, inherit_results, uninherit_void_results, unbacked_results, merge, read_call_copies, read_level_twins, read_places, read_split_places, read_symbols, read_catalogue, params_from_declarations, widen_forwarded, widen_returns  # noqa: E402
 import program as program_module  # noqa: E402  (its NAME_PREFIX)
 
 HERE = Path(__file__).resolve().parent
@@ -152,10 +154,43 @@ def _lower_one(rel: str):
         return report
     report.fixes = unit.fixes
     text = protos_include(Unit(s["program"], rel, unit.ast, report).emit(), generated_name(rel))
+    report.problems += other_level_references(s["program"], text)
     out.parent.mkdir(parents=True, exist_ok=True)
     if not out.exists() or out.read_text() != text:
         out.write_text(text)
     return report
+
+
+# What a translation writes for a level's function or global (OPENRAC_LDATA(1, ...), a call of
+# mp_func_L01_..., openrac_call_in_copy(1, ...)): the level it is that level's.
+LEVEL_REFERENCE = re.compile(r"\bOPENRAC_L(?:DATA|CODE)\(\s*(\d+)\s*,\s*\w+\)"
+                             r"|\bopenrac_(?:call|code|data)_in_copy\(\s*(\d+)\s*,\s*\w+"
+                             r"|\b\w*?(?:func|FUN)_L(\d\d)_[0-9A-Fa-f]{8}(?:_[0-9A-Fa-f]{8})?(?![0-9A-Za-z])")
+
+
+DEFINITION = re.compile(r"^(?!static const|typedef|struct|union|enum)[A-Za-z_][\w \t*]*?\b(\w+)\([^;]*$")
+
+
+def other_level_references(program: Program, text: str) -> list[str]:
+    """What a translated unit takes from a level this executable does not load (hostgen.json
+    "place_levels"), one problem each: another executable's level function or global, at that
+    executable's address. The multiplayer program ran the story's C at its own places and wrote level
+    1's globals (0x001DFD00) into its own data (#1408): its menus' guber table read 0 and a WAD header
+    broke. Such a function goes in "from_assembly" (its instructions, at this program's addresses)."""
+    if getattr(program, "place_levels", None) is None:
+        return []
+    found = {}
+    fn = None
+    for line in text.splitlines():
+        head = DEFINITION.match(line)
+        if head:
+            fn = head.group(1)
+        for m in LEVEL_REFERENCE.finditer(line):
+            level = int(next(g for g in m.groups() if g is not None))
+            if level not in program.place_levels and m.group(0) != fn:
+                found.setdefault((fn or "the unit", m.group(0)), level)
+    return [f"{OTHER_LEVEL}{fn}: {what} is level {level}'s, which this executable does not load"
+            for (fn, what), level in sorted(found.items())]
 
 
 def protos_include(text: str, name: str) -> str:
@@ -259,7 +294,7 @@ def read_long_long_128(source: Path, cfg: dict) -> set[str]:
     for src in cfg["sources"]:
         for p in (source / src).rglob("*.c"):
             rel = p.relative_to(source).as_posix()
-            if any(rel == s or rel.startswith(s.rstrip("/") + "/") for s in cfg["skip"]):
+            if any(rel == s or rel.startswith(s.rstrip("/") + "/") for s in cfg["skip"]) or other_levels_unit(rel, cfg):
                 continue
             if any(rel == f"{s.rstrip('/')}/{o}" for s in cfg["sources"] for o in others):
                 continue
@@ -585,13 +620,23 @@ def write_hooks(program: Program, out: Path, game: str) -> list[str]:
     return skipped
 
 
+def other_levels_unit(rel: str, cfg: dict) -> bool:
+    """A level's unit (src/levels/shared/L01_0041BFE8.c, src/levels/01_veldin/...) named after a
+    level that this executable does not load (hostgen.json "place_levels"): its C is written with
+    another executable's addresses, so this one translates its copies from their instructions
+    (program.keep_place_levels)."""
+    levels = cfg.get("place_levels")
+    level = named_level(rel) if levels is not None and "levels/" in rel else None
+    return level is not None and level not in levels
+
+
 def units_of(root: Path, cfg: dict) -> list[str]:
     """The decompilation's C files to translate: those under the sources, less the skipped ones."""
     units = []
     for src in cfg["sources"]:
         for p in sorted((root / src).rglob("*.c")):
             rel = p.relative_to(root).as_posix()
-            if any(rel == s or rel.startswith(s.rstrip("/") + "/") for s in cfg["skip"]):
+            if any(rel == s or rel.startswith(s.rstrip("/") + "/") for s in cfg["skip"]) or other_levels_unit(rel, cfg):
                 continue
             units.append(rel)
     # The levels' copies that run the front end's C (frontbin_copy_units): the prepared copy has
@@ -1237,6 +1282,14 @@ def inputs_digest(source: Path, config: Path, cfg: dict, options: list[str], cac
     between runs (_file_digests)."""
     paths = [source / d for d in sorted(set(cfg["sources"] + cfg["includes"]))]
     paths += [source / t for t in cfg["symbols"]]
+    # Fingerprint the address view's inputs, never its temporary files. An include
+    # of "." already covers the entire checkout (including the exporter).
+    if cfg.get("game") == "rac3" and source not in paths:
+        paths.append(source / "config/names.tsv")
+        paths += sorted(source.glob("config/mp_core/*.txt"))
+        paths += sorted(source.glob("tests/mp_*.c"))
+        paths += [source / "tools" / name for name in
+                  ("rename.py", "symbols.py", "names.py", "srcfiles.py", "targets.py", "gp.py")]
     # Aliases and catalogues outside the include directories count too.
     paths += [source / t for t in cfg.get("aliases", []) + cfg.get("catalogues", [])]
     for key in ("places", "candidates", "executable_functions"):
@@ -1350,6 +1403,8 @@ def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
     ap.add_argument("--asm-interface-out", type=Path, metavar="FILE",
                     help="with the disc: write what the assembly stage gave the program (asmext.py), the "
                          "interface a build without the disc is given")
+    ap.add_argument("--asm-interface-base", type=Path, metavar="FILE",
+                    help="with --asm-interface-out: keep the address-named source's interface too")
     ap.add_argument("--patched-c-out", type=Path, metavar="FILE",
                     help="with the disc: write which functions hostgen.json \"retail_patches\" changes "
                          "can keep their C, its literals changed alike (patched_c.py)")
@@ -1362,6 +1417,8 @@ def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
     ap.add_argument("--asm-console-names", type=Path, metavar="FILE",
                     help="with --asm-console: the functions to write (one a line), whether or not they have C")
     args = ap.parse_args(argv)
+    if args.asm_interface_base and not args.asm_interface_out:
+        ap.error("--asm-interface-base requires --asm-interface-out")
     if args.jobs <= 0:
         args.jobs = resources.hostgen_workers(args.share, args.reserve_mb)
         # On stderr: --list's stdout is the build's list of hostgen's files (cmake/Games.cmake).
@@ -1577,7 +1634,7 @@ def scoped_candidates(candidates: dict[str, str], scopes: dict[str, str], source
 
 
 def prepare_sources(args: argparse.Namespace, cfg: dict, source: Path, root: Path,
-                    replacements: dict) -> tuple[set[str], set[str]]:
+                    replacements: dict, address_files: dict[str, Path]) -> tuple[set[str], set[str]]:
     """The prepared copy of the decompilation under root (prep.py), with the port's C put in.
     Returns the candidates used and the overrides used."""
     used: set[str] = set()
@@ -1589,7 +1646,7 @@ def prepare_sources(args: argparse.Namespace, cfg: dict, source: Path, root: Pat
             prep.copy_tree(source / d, root / d, candidates=candidates, used=used, drafts=drafts,
                            prefix=d, aliases=replacements["aliases"], long_long_128=replacements["long_long_128"],
                            overrides=replacements["overrides"], overridden=overridden, release=RELEASE,
-                           jobs=args.jobs)
+                           jobs=args.jobs, address_files=address_files)
     return used, overridden
 
 
@@ -1733,10 +1790,11 @@ def override_problems(root: Path, replacements: dict, overridden: set[str]) -> l
     return problems
 
 
-def new_program(cfg: dict, source: Path) -> Program:
+def new_program(cfg: dict, source: Path, address_files: dict[str, Path]) -> Program:
     """The program's names, groups and symbol tables, read before any unit."""
     program = Program()
     program.release_view = RELEASE is not None
+    program.address_view = bool(address_files)
     program.set_names(cfg["names"].get("code"), cfg["names"].get("data"))
     program.groups = cfg["groups"]
     program.expanded_target_table_addresses = {
@@ -1746,7 +1804,7 @@ def new_program(cfg: dict, source: Path) -> Program:
         int(str(address), 0) for address in cfg.get("expanded_ram_top_addresses", [])
     }
     for table in cfg["symbols"]:
-        read_symbols(source / table, program)
+        read_symbols(address_files.get(table, source / table), program)
     return program
 
 
@@ -1769,6 +1827,61 @@ def read_level_copies(path: Path, source: int, levels: set) -> list:
         for level in sorted(levels & set(places)):
             out.append((level, places[level], source, places[source]))
     return out
+
+
+def split_named_copies(program: Program, cfg: dict) -> set[str]:
+    """Keep a map's named entries distinct when its C is shared with another level.
+
+    RAC3's func_L39_0063FDA8, for instance, also has a place on each map. The map wrappers
+    call their own originals. Give those places to their own names before indexing, so a
+    shared caller follows its own jal and both the address table and __game agree on the body.
+    """
+    copies = cfg.get("level_copies")
+    if not copies or not program.places:
+        return set()
+    maps = set(copies["levels"])
+    levels = maps | {copies["from"]}
+    named = program.host | program.wrap | program.ps2_float | set(cfg.get("roots", []))
+    for parent, places in list(program.places.items()):
+        for level, address in places:
+            if level not in levels:
+                continue
+            name = f"func_L{level:02}_{address:08X}"
+            if name in named and name != parent:
+                program_module.split_places(program, parent, name, [(level, address)])
+    # A map can itself own the shared C (func_L40_0053F570). Its wrapper has the same
+    # register prototype on every map, including this one, as given in copy_signatures.
+    return {name for name in cfg["asm"].get("copy_signatures", {}) if name in program.wrap
+            and any(level in maps for level, _ in program.places.get(name, []))}
+
+
+def wide_functions(program: Program, cfg: dict, source: Path) -> set[str]:
+    """Functions containing asm.wide instructions, which need asmc's address and bound edits.
+
+    A matched C loop (e.g. func_L39_006C30A0) would still use eight slots. Look up sites in
+    the catalogue after splitting copies and in the same core inventory used for PAL60.
+    """
+    wide = (cfg.get("asm") or {}).get("wide")
+    if not wide or not program.places:
+        return set()
+    sites = {-1 if home == "core" else int(home): sorted(int(pc, 16) for pc in rows)
+             for home, rows in wide["sites"].items()}
+
+    def contains(home: int, start: int, size: int) -> bool:
+        pcs = sites.get(home, ())
+        i = bisect.bisect_left(pcs, start)
+        return i < len(pcs) and pcs[i] < start + size
+
+    names = {name for name, places in program.places.items()
+             if any(contains(level, address, program.sizes.get(name, 0)) for level, address in places)}
+    patches = cfg.get("retail_patches") or {}
+    if -1 in sites and patches.get("sizes"):
+        cores = {patches.get("sizes_programs", {}).get(key, key)
+                 for key, home in patches["programs"].items() if home == -1}
+        for row in tables.read_tsv(source / patches["sizes"]):
+            if row[0] in cores and contains(-1, int(row[2], 16), int(row[3])):
+                names.add(f"func_{int(row[2], 16):08X}")
+    return names
 
 
 def configure_program(program: Program, args: argparse.Namespace, cfg: dict, source: Path) -> dict:
@@ -1816,6 +1929,11 @@ def configure_program(program: Program, args: argparse.Namespace, cfg: dict, sou
     for sym, text in cfg.get("more_places", {}).items():
         program.places.setdefault(sym, []).extend(
             (int(level), int(address, 16)) for level, address in (item.split(":") for item in text.split(",")))
+    # hostgen.json "place_levels": only the places in the levels this executable loads, each function
+    # under a name of its own levels (program.keep_place_levels).
+    if cfg.get("place_levels") is not None:
+        program.place_levels = frozenset(int(n) for n in cfg["place_levels"])
+        keep_place_levels(program)
     # Words put into the disc's code before the assembly stage reads it (hostgen.json
     # "retail_patches": {"table": TSV, "programs": {NAME: PROGRAM}, "places": CATALOGUE},
     # retail.read_patches): rac3-pal's 50 Hz numbers as NTSC-U's (tables/pal60.tsv). NAME is the
@@ -1859,6 +1977,10 @@ def configure_program(program: Program, args: argparse.Namespace, cfg: dict, sou
     program.aliases.update({(unit, name): symbol for unit, names in cfg.get("unit_aliases", {}).items()
                             for name, symbol in names.items()})
     program.global_views = bool(cfg.get("global_views", False))
+    # hostgen.json "sda": {"story_gp": ..., "gp": ...}: $gp slots named under another program's $gp
+    # (rac3-decomp's D_XXXXXXXX_sda) are at this program's (Program.data_address).
+    sda = cfg.get("sda")
+    program.sda = (int(sda["story_gp"], 0), int(sda["gp"], 0)) if sda else None
     # Keyed by the primary's names, as release_carry.py writes them; a release's C says the release's
     # (USA v2.00's D_001F0000, the particle textures' pointers, is D_001EFF80 there): unmatched, the
     # name went to OPENRAC_DATA alone and read another word, so the trail puffs took texture 0, the
@@ -1868,6 +1990,9 @@ def configure_program(program: Program, args: argparse.Namespace, cfg: dict, sou
     # level's address with no copy of the function there to find its own from (lower.py _copy_named_in).
     program.cross_level_data = dict(cfg.get("cross_level_data", {}))
     program.returns_64 = set(cfg.get("returns_64", []))
+    # hostgen.json "own_level_first": in a level's table of functions, the level's own function at an
+    # address before another level's function the catalogue places there (program.py _table_order).
+    program.own_level_first = bool(cfg.get("own_level_first"))
     # hostgen.json "jump_tables": the labels a computed goto's table in the game's data holds, by table and index
     # (lower.py _indirect_goto); a file beside hostgen.json when it is a name (jumptables.py writes it).
     jump_tables = cfg.get("jump_tables", {})
@@ -1953,6 +2078,8 @@ def configure_program(program: Program, args: argparse.Namespace, cfg: dict, sou
     # Functions whose float arithmetic is the EE's, computed in software (hostgen.json "ps2_float";
     # openrac/ps2float.h): lower.py.
     program.ps2_float = set(cfg.get("ps2_float", []))
+    program.map_wrappers = split_named_copies(program, cfg)
+    program.wide_functions = wide_functions(program, cfg, source)
     # The scratchpad's copies (asm.spr_copies, asmc.py): C's volatile word stores to a scratchpad
     # DMA channel's registers stop the game, as the kernels' stores outside their copies do (lower.py).
     program.spr_copies = bool((cfg.get("asm") or {}).get("spr_copies"))
@@ -2009,6 +2136,8 @@ def settle_signatures(program: Program, cfg: dict, source: Path, host_sigs: dict
     levels = ((cfg.get("asm") or {}).get("retail") or {}).get("levels")
     program.retail_patch_levels = {int(n) for n in levels} if levels is not None else None
     program.from_assembly = set(cfg.get("from_assembly", [])) | asmc.patched_functions(program)
+    program.from_assembly.update(getattr(program, "map_wrappers", ()))
+    program.from_assembly.update(getattr(program, "wide_functions", ()))
     # VU0 inline assembly in the C (vu0asm.py) flushes as the assembly's translation does.
     program.vu_flush = bool((cfg.get("asm") or {}).get("vu_flush"))
     program.c_left_out = set()
@@ -2566,7 +2695,8 @@ def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = Non
     else:
         digest = inputs_digest(source, args.game.resolve(), cfg, args.only + ["--allow-unreadable"] * args.allow_unreadable,
                                cache=out / "inputs.cache")
-        if is_up_to_date(out, digest, source, cfg) and not (args.program_out and not args.program_out.is_file()):
+        if not args.asm_interface_out and is_up_to_date(out, digest, source, cfg) and not (
+                args.program_out and not args.program_out.is_file()):
             if not args.quiet:
                 print(f"hostgen: {out} is up to date")
             return 0
@@ -2580,22 +2710,23 @@ def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = Non
     started = time.time()
     if first is not None and prep_state(root) != first["prep"]:
         first = None
-    if first is not None:
-        used, overridden, units = first["used"], first["overridden"], first["units"]
-    else:
-        replacements = read_replacements(args, cfg, source)
-        used, overridden = prepare_sources(args, cfg, source, root, replacements)
-        frontbin_copy_units(cfg, root)
-        units = units_of(root, cfg)
-        if args.only:
-            units = [u for u in units if u in args.only]
+    with rac3_source.address_view(source, cfg.get("game", "")) as address_files:
+        if first is not None:
+            used, overridden, units = first["used"], first["overridden"], first["units"]
+        else:
+            replacements = read_replacements(args, cfg, source)
+            used, overridden = prepare_sources(args, cfg, source, root, replacements, address_files)
+            frontbin_copy_units(cfg, root)
+            units = units_of(root, cfg)
+            if args.only:
+                units = [u for u in units if u in args.only]
+        program = new_program(cfg, source, address_files)
     # hostgen.json "headers": the port's own copies of headers of the decompilation, found first.
     headers = [(args.game.parent / cfg["headers"]).resolve()] if cfg.get("headers") else []
     flags = clangast.base_flags(headers + [Path(i) for i in cfg["includes"]] + [HERE / "include"], cfg["defines"])
     state = {"clang": clangast.clang_binary(), "root": root, "flags": flags, "out": out,
              "names": cfg["names"], "groups": cfg["groups"], "prefix": cfg.get("prefix", "")}
 
-    program = new_program(cfg, source)
     if (cfg.get("asm") or {}).get("resident_predicates"):
         program.resident_excluded = set(used) | set(overridden)
     # The first translation writes every VU0 statement it can as C (vu0asm.py); those it cannot move
@@ -2620,6 +2751,16 @@ def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = Non
         # while it still is.
         keep["prep"] = prep_state(root)
     problems += merge_units(program, indexed)
+    # hostgen.json "place_levels": a unit of this executable's levels that defines another one's
+    # function (other_levels_unit leaves out the units named after those levels).
+    strays = sorted(f"{sym} ({f.unit})" for sym, f in program.functions.items()
+                    if f.unit is not None and foreign_level(program, sym) is not None)
+    for stray in strays:
+        print(f"hostgen: error: {stray} is a function of a level this executable does not load "
+              "(hostgen.json \"place_levels\"): its C is written with that executable's addresses",
+              file=sys.stderr)
+    if strays:
+        return 1
     host_sigs = {sym: sig for sym, (_name, sig) in host_rows.items()}
     if cfg.get("params_from_declarations"):
         # What the port's own C calls keeps the signature it calls it by (params_from_declarations leaves it).
@@ -2639,8 +2780,19 @@ def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = Non
             print("hostgen: error: --asm-interface-out needs the disc (no function was translated from it)",
                   file=sys.stderr)
             return 1
-        asmext.write(args.asm_interface_out, asmext.interface(program, before))
-    elif asm_stage is not None and asm_stage.external and asmext.stale(asmext.read(Path(interface_path)), before):
+        data = asmext.interface(program, before)
+        if args.asm_interface_base:
+            if not program.address_view:
+                print("hostgen: error: --asm-interface-base needs a source with an address view", file=sys.stderr)
+                return 1
+            try:
+                data = asmext.with_type_names(asmext.read(args.asm_interface_base), data)
+            except (OSError, ValueError) as e:
+                print(f"hostgen: error: {e}", file=sys.stderr)
+                return 1
+        asmext.write(args.asm_interface_out, data)
+    elif asm_stage is not None and asm_stage.external and asmext.stale(
+            asmext.read(Path(interface_path), named=program.address_view), before):
         # The part built from the player's disc starts from this program: one the interface was not
         # made from would translate to other signatures there, and the player's build would stop.
         print(f"hostgen: error: {interface_path} was made from another program than this one (the "
@@ -2683,6 +2835,15 @@ def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = Non
     summary = write_outputs(out, args, cfg, program, units, reports, problems, host_rows, used, overridden,
                             inherited, asm_stage, asm_results)
     if summary is None:
+        return 1
+    strays = [(r.unit, p) for r in reports for p in r.problems if p.startswith(OTHER_LEVEL)]
+    for unit, problem in strays:
+        # A level's function or global of another executable, at that executable's address (#1408:
+        # the multiplayer program wrote level 1's globals into its own data). The function's
+        # instructions say where this program has it: list it in "from_assembly".
+        print(f"hostgen: error: {unit}: {problem}; list its function in hostgen.json \"from_assembly\"",
+              file=sys.stderr)
+    if strays:
         return 1
     misses = [(r.unit, p) for r in reports for p in r.problems if p.startswith(LEVEL_SHORT_MISS)]
     if misses:

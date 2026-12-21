@@ -289,6 +289,12 @@ func_L01_00433EA0	wad	rac3WadDecompressLevel	host	the levels' copies of 0x003A0B
 func_003D3F00	collision	rac3CollLine	wrap	coll_line (hand-written, IDENTIFIED.tsv), the boot program's copy: its gather of the cells a line crosses bounded to the scratchpad's 16 KB (host/coll_line.c)	int (int, int, int, int, int)
 func_003CE740__frontbin	collision	rac3CollLineFrontbin	wrap	frontbin's copy of coll_line (0x003D4068), bounded the same (host/coll_line.c)	int (int, int, int, int, int)
 func_L01_003F8448	collision	rac3CollLineLevel	wrap	the levels' copies of coll_line (the catalogue's frontbin row func_003D3CB0, named after Veldin's place), bounded the same (host/coll_line.c)	int (int, int, int, int, int)
+func_003A9378	draw	rac3ListInit	wrap	the display list's initialization (swap_frame_lists' twin, IDENTIFIED.tsv): the real reset, then recorder ownership of the buffer it selected (host/frame_list_owner.c)	void (void)
+func_003A93C0	draw	rac3ListSwap	wrap	swap_frame_lists: the real buffer swap, then recorder ownership of the buffer it selected (host/frame_list_owner.c)	void (void)
+func_003A3BB8__frontbin	draw	rac3ListInitFrontbin	wrap	frontbin's copy of the list initialization (0x003A94C0), then recorder ownership (host/frame_list_owner.c)	void (void)
+func_003A3C00__frontbin	draw	rac3ListSwapFrontbin	wrap	frontbin's copy of swap_frame_lists (0x003A9508), then recorder ownership (host/frame_list_owner.c)	void (void)
+func_L01_004C1C68	draw	rac3ListInitLevel	wrap	the levels' copies of the list initialization (the catalogue's frontbin row func_003A9108, named after Veldin's place), then recorder ownership (host/frame_list_owner.c)	void (void)
+func_L01_004C1CB0	draw	rac3ListSwapLevel	wrap	the levels' copies of swap_frame_lists (the catalogue's frontbin row func_003A9150), then recorder ownership (host/frame_list_owner.c)	void (void)
 func_0038EB10	draw	FontPrint	wrap	a string, glyph by glyph (frontbin's func_0038E7E8): its quads are marked as glyphs (host/ui2d.c), drawn from the font's distance field
 func_0038B998	draw	DrawGlyph	wrap	a glyph of float corners in one colour, its cell a region clamp: drawn natively inside a print (host/ui2d.c)
 func_0038F3A0	draw	FontPrintShaded	wrap	func_0038EBC8 with a colour a corner (four RGBAQ doublewords; no caller in the boot program or frontbin, whose twin is func_0038F078): its quads are marked as glyphs (host/ui2d.c)

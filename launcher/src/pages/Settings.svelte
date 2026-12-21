@@ -12,6 +12,7 @@
   import Logo from "$components/Logo.svelte";
   import MultiplayerServer from "$components/MultiplayerServer.svelte";
   import PathField from "$components/PathField.svelte";
+  import PlayerAccount from "$components/PlayerAccount.svelte";
   import {
     api,
     type Check,
@@ -593,6 +594,7 @@
               {/if}
               <!-- Where every game's online play goes; the game gets it as OPENRAC_SERVER. -->
               {#if !isIos}
+                <PlayerAccount />
                 <MultiplayerServer
                   bind:host={draft.multiplayerServerHost}
                   bind:port={draft.multiplayerServerPort}

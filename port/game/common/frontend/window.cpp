@@ -310,6 +310,9 @@ std::string hdr_status() {
 // True when the event was one of them.
 bool window_key(const SDL_Event& event) {
     window_event(event);
+    if (debug_overlay::chat_captures()) {
+        return false;
+    }
 
     // Only a key's first press: a held key's repeats do not toggle again.
     if (event.type != SDL_EVENT_KEY_DOWN || event.key.repeat) {
@@ -327,7 +330,9 @@ bool window_key(const SDL_Event& event) {
     }
 
     // The frame counter steps to its next mode, saved at once.
-    if (hit(SId::FrameCounter, event.key)) {  // the frame counter, as the Video options' row
+    // The frame counter, as the Video options' row. During an online match F2 is the Players
+    // roster's (debug_overlay::event opens it), so a frame counter left on F2 waits for the end.
+    if (hit(SId::FrameCounter, event.key) && !debug_overlay::chat_roster_key(event)) {
         // A mod greys the option out: the key is taken and does nothing.
         if (option_off(menu::Id::FrameCounter)) {
             return true;

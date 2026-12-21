@@ -250,13 +250,10 @@ EXPORTS
   func_003820C8__frontbin
   func_003823D0
   func_00382468
-  func_00382468__frontbin
   func_00382490
   func_00382498
   func_00382498__frontbin
   func_003824A8
-  func_003824E0__frontbin
-  func_00382538__frontbin
   func_00382848
   func_00382878
   func_00384D88__frontbin
@@ -281,12 +278,17 @@ EXPORTS
   func_0038B8B0
   func_0038C3B0__frontbin
   func_0038C790
+  func_0038CAD0__frontbin
+  func_0038CB78__frontbin
+  func_0038CEB0
+  func_0038CF58
   func_0038D098__frontbin
   func_0038D0B0__frontbin
-  func_0038D308__frontbin
   func_0038D478
   func_0038D490
+  func_0038D5B0__frontbin
   func_0038D810__frontbin
+  func_0038D990
   func_0038DBF0
   func_0038E150__frontbin
   func_0038E530
@@ -318,7 +320,6 @@ EXPORTS
   func_003931D0
   func_00393348__frontbin
   func_00393728
-  func_00396A38__frontbin
   func_00396D48
   func_00396E18
   func_00397040
@@ -405,7 +406,6 @@ EXPORTS
   func_003B6090
   func_003B63D0
   func_003B67F0
-  func_003B6860
   func_003B69F8__frontbin
   func_003B6AC0__frontbin
   func_003B6B90__frontbin
@@ -426,7 +426,6 @@ EXPORTS
   func_003B9B68
   func_003B9C48
   func_003B9F88
-  func_003BA1E8
   func_003BA8B0
   func_003BB3A8__frontbin
   func_003BB478
@@ -439,7 +438,6 @@ EXPORTS
   func_003BBA30
   func_003BD4B8__frontbin
   func_003BD870
-  func_003BE658__frontbin
   func_003C29B0__frontbin
   func_003C2A70__frontbin
   func_003C2D68
@@ -459,17 +457,13 @@ EXPORTS
   func_003C4A40__frontbin
   func_003C4BB0__frontbin
   func_003C4C60
-  func_003C4D58__frontbin
-  func_003C4DA8__frontbin
   func_003C4DF8
   func_003C4E80__frontbin
   func_003C4F08
   func_003C4F68
-  func_003C5060__frontbin
   func_003C50E8__frontbin
   func_003C5180__frontbin
   func_003C5238
-  func_003C52F8__frontbin
   func_003C54A0
   func_003C5538
   func_003C6068__frontbin
@@ -513,7 +507,6 @@ EXPORTS
   func_003E66A0__frontbin
   func_003E73B0
   func_003E7770
-  func_003E8048
   func_003E8780
   func_L01_002F7808
   func_L01_002F88E0
@@ -701,10 +694,6 @@ EXPORTS
   func_L01_00366DE0
   func_L01_00366E48
   func_L01_00366EA8
-  func_L01_00366FC8
-  func_L01_00367080
-  func_L01_00367260
-  func_L01_00367430
   func_L01_00367590
   func_L01_00367658
   func_L01_00367688
@@ -763,10 +752,10 @@ EXPORTS
   func_L01_0039E0C8
   func_L01_0039E158
   func_L01_003A0528
+  func_L01_003A33C0
   func_L01_003A3EC8
   func_L01_003A3F68
   func_L01_003A4180
-  func_L01_003A4320
   func_L01_003A4810
   func_L01_003A62F8
   func_L01_003A6898
@@ -939,7 +928,6 @@ EXPORTS
   func_L01_003F2278
   func_L01_003F2988
   func_L01_003F2A50
-  func_L01_003F2AF8
   func_L01_003F2B58
   func_L01_003F3438
   func_L01_003F34E0
@@ -950,6 +938,7 @@ EXPORTS
   func_L01_003F3EA8
   func_L01_003F40A0
   func_L01_003F41D0
+  func_L01_003F4B90
   func_L01_003F5498
   func_L01_003F54E8
   func_L01_003F55D0
@@ -963,6 +952,7 @@ EXPORTS
   func_L01_003FE938
   func_L01_003FEA00
   func_L01_00400100
+  func_L01_004001C8
   func_L01_004001E8
   func_L01_00400430
   func_L01_004006C8
@@ -1014,6 +1004,8 @@ EXPORTS
   func_L01_0040CA60
   func_L01_0040CC30
   func_L01_0040D338
+  func_L01_0040E020
+  func_L01_0040E050
   func_L01_0040E4C0
   func_L01_0040E548
   func_L01_0040E570
@@ -1021,6 +1013,7 @@ EXPORTS
   func_L01_0040E910
   func_L01_0040EB68
   func_L01_0040EB88
+  func_L01_0040EE50
   func_L01_0040F0B0
   func_L01_0040F0D0
   func_L01_0040F1D0
@@ -1065,6 +1058,7 @@ EXPORTS
   func_L01_00419188
   func_L01_00419318
   func_L01_00419D48
+  func_L01_00419FB0
   func_L01_0041A008
   func_L01_0041A018
   func_L01_0041A4F0
@@ -1175,6 +1169,7 @@ EXPORTS
   func_L01_00437610
   func_L01_00437AF8
   func_L01_00438EA0
+  func_L01_00438F30
   func_L01_004393C8
   func_L01_004395E0
   func_L01_00439880
@@ -1207,7 +1202,7 @@ EXPORTS
   func_L01_0043B510
   func_L01_0043B5C8
   func_L01_0043B980
-  func_L01_0043B988
+  func_L01_0043B9E8
   func_L01_0043C710
   func_L01_0043C8B0
   func_L01_00440090
@@ -1243,6 +1238,7 @@ EXPORTS
   func_L01_00445F40
   func_L01_00446058
   func_L01_004461B8
+  func_L01_004463D0
   func_L01_004463F8
   func_L01_004464C8
   func_L01_00446630
@@ -1340,7 +1336,6 @@ EXPORTS
   func_L01_00451700
   func_L01_00451738
   func_L01_00451768
-  func_L01_00451C98
   func_L01_00451E78
   func_L01_00451F60
   func_L01_00451FE0
@@ -1481,6 +1476,7 @@ EXPORTS
   func_L01_00474680
   func_L01_004749C8
   func_L01_00475128
+  func_L01_00475C60
   func_L01_00476440
   func_L01_00476498
   func_L01_00476B98
@@ -1973,7 +1969,6 @@ EXPORTS
   func_L01_00512A30
   func_L01_00512DF8
   func_L01_00512E68
-  func_L01_00513800
   func_L01_005138F8
   func_L01_00513EF0
   func_L01_00513FD8
@@ -2073,7 +2068,7 @@ EXPORTS
   func_L01_0051D498
   func_L01_0051D4E0
   func_L01_0051D5F8
-  func_L01_0051DA68
+  func_L01_0051D860
   func_L01_0051E068
   func_L01_0051EA18
   func_L01_0051EAC0
@@ -2133,6 +2128,7 @@ EXPORTS
   func_L02_004B6308
   func_L02_004B8AE0
   func_L02_004BDA00
+  func_L02_004BDFD8
   func_L02_004C2D20
   func_L02_004C2ED8
   func_L02_004C4938
@@ -2202,6 +2198,7 @@ EXPORTS
   func_L03_003CBC28
   func_L03_003CBD50
   func_L03_003F6A80
+  func_L03_003FB6C8
   func_L03_00411778
   func_L03_00411C40
   func_L03_00411E60
@@ -2215,13 +2212,6 @@ EXPORTS
   func_L03_004641C8
   func_L03_004657D0
   func_L04_003553F0
-  func_L04_0035A158
-  func_L04_0035A528
-  func_L04_0035A5B8
-  func_L04_0035A660
-  func_L04_0035A6A0
-  func_L04_0035B838
-  func_L04_0035BC10
   func_L04_00361948
   func_L04_00361BD0
   func_L04_00361D20
@@ -2229,10 +2219,7 @@ EXPORTS
   func_L04_00362568
   func_L04_003627C8
   func_L04_00362DF0
-  func_L04_003796C8
   func_L04_003796E0
-  func_L04_00379CC0
-  func_L04_0037A5B8
   func_L04_003CE120
   func_L04_003CE5A8
   func_L04_003CE660
@@ -2350,22 +2337,12 @@ EXPORTS
   func_L06_0034F670
   func_L06_0034FCC8
   func_L06_0034FDA8
-  func_L06_00350FD0
-  func_L06_00351220
-  func_L06_003517C0
-  func_L06_00351930
-  func_L06_00351A08
-  func_L06_00351A68
-  func_L06_00352E20
-  func_L06_00353210
   func_L06_003532B8
   func_L06_003584D0
   func_L06_00358938
   func_L06_003597A0
   func_L06_00359A88
   func_L06_004591F8
-  func_L06_0045B1F8
-  func_L06_0045B290
   func_L06_004F7AC8
   func_L07_0030FFE8
   func_L07_003303B0
@@ -2674,7 +2651,6 @@ EXPORTS
   func_L13_003B4618
   func_L13_003D2690
   func_L13_004429F0
-  func_L13_004A9378
   func_L14_0035E0E8
   func_L14_0035F2F8
   func_L14_0035F7B8
@@ -2707,6 +2683,7 @@ EXPORTS
   func_L18_003537E8
   func_L18_00353F58
   func_L18_00354250
+  func_L18_00457C10
   func_L19_0030D8F8
   func_L19_0030D928
   func_L19_0030D9A8
@@ -2758,7 +2735,6 @@ EXPORTS
   func_L19_003D81D0
   func_L19_003DF530
   func_L19_0044B008
-  func_L19_0045E1A8
   func_L19_00501FE0
   func_L20_003B1E58
   func_L20_003B24B0
@@ -2820,7 +2796,6 @@ EXPORTS
   func_L22_003B7A70
   func_L22_003B83A0
   func_L22_003BD410
-  func_L22_003F21E8
   func_L22_0041FCC8
   func_L23_00309798
   func_L23_003098F8
@@ -3194,6 +3169,7 @@ EXPORTS
   func_L39_00530DE0
   func_L39_00531668
   func_L39_00533790
+  func_L39_00537908
   func_L39_00539268
   func_L39_0053B6B0
   func_L39_0053BB08
@@ -3408,6 +3384,7 @@ EXPORTS
   func_L39_00621D30
   func_L39_00622288
   func_L39_006223B0
+  func_L39_006233A8
   func_L39_00626910
   func_L39_00626998
   func_L39_00626D18
@@ -3429,7 +3406,6 @@ EXPORTS
   func_L39_00630548
   func_L39_006314E0
   func_L39_00631A88
-  func_L39_00632100
   func_L39_00632180
   func_L39_00632298
   func_L39_00632328
@@ -3554,7 +3530,6 @@ EXPORTS
   func_L39_006B7520
   func_L39_006B8458
   func_L39_006B8698
-  func_L39_006BBBE0
   func_L39_006BD788
   func_L39_006C3778
   func_L39_006CC120
@@ -3571,10 +3546,7 @@ EXPORTS
   func_L39_006D8AD8
   func_L39_006D8B88
   func_L39_006D9328
-  func_L39_006DAFC8
   func_L39_006DB750
-  func_L39_006DBD58
-  func_L39_006DC148
   func_L40_003ECFA0
   func_L40_003ED268
   func_L40_003ED308

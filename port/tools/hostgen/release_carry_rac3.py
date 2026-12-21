@@ -81,6 +81,8 @@ class Names:
             if line.startswith("#") or len(cols) < 7:
                 continue
             pal, program, us, _place, _size, _state, status = cols[:7]
+            if program not in ("boot_elf", "i5bootn", "frontbin", "levels"):
+                continue
             which = {"frontbin": self.front, "levels": self.levels}.get(program, self.boot)
             kind = "frontbin" if program == "frontbin" else "levels" if program == "levels" else "boot"
             if pal in which and (us == "-" or not which[pal].startswith("func_PAL_")):
@@ -116,6 +118,8 @@ class Names:
                 self.levels[first] = us_first[twin]
                 self.status[("levels", first)] = self.status.get(("frontbin", row))
         self.data = {k: v for k, v in table["names"].items() if k.startswith("D_")}
+        # Reviewed counterparts also identify the steering routine's copies on each map.
+        self.twins = {k: v["is"] for k, v in hand.get("twins", {}).items() if not k.startswith("about")}
         self.pairs = {k: v["is"] for k, v in hand.get("pairs", {}).items() if not k.startswith("about")}
 
     def function(self, name: str) -> tuple[str, str | None]:
@@ -229,7 +233,7 @@ class MpNames:
         # Level 39's and the maps' (40 and up, the same numbers on both discs) places, PAL's -> NTSC-U's.
         self.levels: dict[int, dict[int, int]] = {}
         for pal, (kind, places) in pal_rows.items():
-            twin = names.front.get(pal) if kind == "frontbin" else names.levels.get(pal)
+            twin = names.front.get(pal) if kind == "frontbin" else names.twins.get(pal, names.levels.get(pal))
             if not twin or twin not in us_rows:
                 continue
             for level, address in places.items():
@@ -239,7 +243,7 @@ class MpNames:
         # Every PAL place of a twinned row -> NTSC-U's places of that row (own_map).
         self.us_places: dict[tuple[int, int], dict[int, int]] = {}
         for pal, (kind, places) in pal_rows.items():
-            twin = names.front.get(pal) if kind == "frontbin" else names.levels.get(pal)
+            twin = names.front.get(pal) if kind == "frontbin" else names.twins.get(pal, names.levels.get(pal))
             if twin and twin in us_rows:
                 for level, address in places.items():
                     self.us_places[(level, address)] = us_rows[twin][1]
@@ -726,7 +730,7 @@ def main(argv: list[str] | None = None) -> int:
                         own = mp.own_map(n, us_level)
                         if own:
                             sigs[own] = sig
-        # The 24-player widening (mp/wide.json) is PAL's: its sites are PAL's instructions, and NTSC-U's
+        # The wide-room patch (mp/wide.json) is PAL's: its sites are PAL's instructions, and NTSC-U's
         # rooms stay at 8 players, so the carry leaves the sites out rather than name a file it lacks.
         mp_cfg.get("asm", {}).pop("wide", None)
         if "asm" in mp_cfg:
@@ -815,6 +819,10 @@ def main(argv: list[str] | None = None) -> int:
         def fixes_row_left(cols: list[str], level: int) -> bool:
             return level in fixes_left and len(cols) > 4 and cols[4].endswith("(host/mp_fixes.c)")
 
+        # NTSC-U retains the translated eight-slot builders, including on 54 and 55.
+        def pal_only(cols: list[str]) -> bool:
+            return len(cols) >= 3 and cols[2].startswith("rac3LiveScoresMap")
+
         mp_rows = ["# Written by port/tools/hostgen/release_carry_rac3.py from port/game/rac3-pal/mp/libraries.tsv in",
                    "# NTSC-U's names (release/mp_pairs.json); do not edit. The notes are PAL's."]
         for line in (PRIMARY / "mp/libraries.tsv").read_text(encoding="utf-8").splitlines():
@@ -823,6 +831,8 @@ def main(argv: list[str] | None = None) -> int:
                     mp_rows.append(line)
                 continue
             cols = line.split("\t")
+            if pal_only(cols):
+                continue
             new = mp.function(cols[0])
             mm = re.match(r"func_L(\d\d)_", cols[0])
             if mm and int(mm.group(1)) in maps_left:
@@ -840,7 +850,7 @@ def main(argv: list[str] | None = None) -> int:
                 cols = line.split("\t")
                 if line.startswith("#") or not cols[0].startswith(f"func_L{pal_level}_"):
                     continue
-                if fixes_row_left(cols, us_level):
+                if pal_only(cols) or fixes_row_left(cols, us_level):
                     continue
                 own = mp.own_map(cols[0], us_level)
                 if own is None:

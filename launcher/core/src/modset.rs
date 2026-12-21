@@ -398,6 +398,8 @@ pub enum StoreError {
     Refused,
     /// It could not be reached.
     Unreachable,
+    /// Certificate and pin failures must reach the player.
+    Security(String),
 }
 
 /// The store on the server, which the tests answer from memory.
@@ -406,8 +408,7 @@ pub trait Store {
     fn get(&self, code: &str) -> Result<Vec<u8>, StoreError>;
 }
 
-/// The real one: HTTP over a plain socket, on every platform (Android has no curl). A set is public
-/// metadata and nothing in it is believed; the review and the hashes do the protecting.
+/// The real store speaks HTTP over the shared game-server transport on every platform.
 pub struct HttpStore {
     /// `host:port`.
     pub address: String,
@@ -423,13 +424,18 @@ impl Default for HttpStore {
 impl HttpStore {
     /// One request, one connection: the status and the body.
     fn request(&self, method: &str, path: &str, body: &[u8]) -> Result<(u16, Vec<u8>), StoreError> {
-        use std::net::{TcpStream, ToSocketAddrs};
         let wait = Duration::from_secs(8);
         let unreachable = |_| StoreError::Unreachable;
-        let target = self.address.to_socket_addrs().map_err(unreachable)?.next().ok_or(StoreError::Unreachable)?;
-        let mut stream = TcpStream::connect_timeout(&target, wait).map_err(unreachable)?;
-        stream.set_read_timeout(Some(wait)).map_err(unreachable)?;
-        stream.set_write_timeout(Some(wait)).map_err(unreachable)?;
+        let (name, port) = self.address.rsplit_once(':').ok_or(StoreError::Unreachable)?;
+        let name = name.strip_prefix('[').and_then(|s| s.strip_suffix(']')).unwrap_or(name);
+        let port = port.parse().map_err(|_| StoreError::Unreachable)?;
+        if !crate::multiplayer::is_valid_host(name) {
+            return Err(StoreError::Unreachable);
+        }
+        let mut stream = crate::transport::connect(name, port, wait).map_err(|e| match e.kind() {
+            std::io::ErrorKind::InvalidData => StoreError::Security(e.to_string()),
+            _ => StoreError::Unreachable,
+        })?;
         let host = self.address.as_str();
         let head = format!(
             "{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nContent-Length: {}\r\nContent-Type: application/octet-stream\r\nUser-Agent: openrac-launcher/{}\r\n\r\n",
@@ -493,6 +499,7 @@ pub fn resolve(store: &dyn Store, text: &str) -> Result<(ModSet, Option<String>)
         Entered::Long(long) => Ok((from_long(&long)?, None)),
         Entered::Short(code) => {
             let bytes = store.get(&code).map_err(|e| match e {
+                StoreError::Security(message) => message,
                 StoreError::NotFound => "That code isn't known, or it expired. Ask for a new one.".to_string(),
                 StoreError::Refused => "The server is busy. Try again in a minute.".to_string(),
                 StoreError::Unreachable => {
@@ -745,7 +752,11 @@ fn link_for(code: Option<&str>, long: &str) -> String {
 /// that cannot be reached is no failure: the long code works without it.
 pub fn share(dir: &Path, store: &dyn Store, set: &ModSet) -> Result<Shared, String> {
     let long = to_long(set)?;
-    let code = store.put(&compress(set)?).ok().map(|c| show_code(&c));
+    let code = match store.put(&compress(set)?) {
+        Ok(code) => Some(show_code(&code)),
+        Err(StoreError::Security(message)) => return Err(message),
+        Err(_) => None,
+    };
     write_game_file(dir, set, code.as_deref(), &long)?;
     let link = link_for(code.as_deref(), &long);
     Ok(Shared { code, long, link })
@@ -1754,29 +1765,29 @@ mod tests {
         use std::net::TcpListener;
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap().to_string();
-        let server = std::thread::spawn(move || {
-            let mut seen = Vec::new();
-            for answer in [
-                "HTTP/1.1 200 OK\r\nContent-Length: 19\r\n\r\n{\"code\":\"K7M29QXR\"}".as_bytes().to_vec(),
-                b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc".to_vec(),
-                b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_vec(),
-                b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\n\r\n".to_vec(),
-                b"HTTP/1.1 200 OK\r\nContent-Length: 30\r\n\r\ncut".to_vec(),
-            ] {
-                let (mut stream, _) = listener.accept().unwrap();
-                let mut buffer = [0u8; 1024];
-                let got = stream.read(&mut buffer).unwrap();
-                seen.push(String::from_utf8_lossy(&buffer[..got]).into_owned());
-                stream.write_all(&answer).unwrap();
-            }
-            seen
+        let mut answers = [
+            "HTTP/1.1 200 OK\r\nContent-Length: 19\r\n\r\n{\"code\":\"K7M29QXR\"}".as_bytes().to_vec(),
+            b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc".to_vec(),
+            b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_vec(),
+            b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\n\r\n".to_vec(),
+            b"HTTP/1.1 200 OK\r\nContent-Length: 30\r\n\r\ncut".to_vec(),
+        ]
+        .into_iter();
+        let server = crate::transport::tests::serve(listener, answers.len(), move |stream| {
+            let mut buffer = [0u8; 1024];
+            let got = stream.read(&mut buffer).unwrap();
+            stream.write_all(&answers.next().unwrap()).unwrap();
+            String::from_utf8_lossy(&buffer[..got]).into_owned()
         });
-        let store = HttpStore { address };
-        assert_eq!(store.put(b"xyz"), Ok("K7M29QXR".to_string()));
-        assert_eq!(store.get("K7M29QXR"), Ok(b"abc".to_vec()));
-        assert_eq!(store.get("AAAAAAAA"), Err(StoreError::NotFound));
-        assert_eq!(store.get("AAAAAAAA"), Err(StoreError::Refused));
-        assert_eq!(store.get("AAAAAAAA"), Err(StoreError::Unreachable));
+        let home = tempfile::tempdir().unwrap();
+        crate::saves::with_data_home(home.path(), || {
+            let store = HttpStore { address };
+            assert_eq!(store.put(b"xyz"), Ok("K7M29QXR".to_string()));
+            assert_eq!(store.get("K7M29QXR"), Ok(b"abc".to_vec()));
+            assert_eq!(store.get("AAAAAAAA"), Err(StoreError::NotFound));
+            assert_eq!(store.get("AAAAAAAA"), Err(StoreError::Refused));
+            assert_eq!(store.get("AAAAAAAA"), Err(StoreError::Unreachable));
+        });
         let seen = server.join().unwrap();
         assert!(seen[0].starts_with("PUT /v1/modsets HTTP/1.1\r\n") && seen[0].contains("Content-Length: 3"));
         assert!(seen[1].starts_with("GET /v1/modsets/K7M29QXR HTTP/1.1\r\n"));

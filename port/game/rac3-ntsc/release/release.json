@@ -724,6 +724,14 @@
       "is": "0025D7C0",
       "why": "the same instruction of the same code: func_L01_00403168 (NTSC-U func_L01_00400DF8) +0xB4, 11 of 11 places agree"
     },
+    "L39:0025F740": {
+      "is": "0025F840",
+      "why": "coll_line hit record, between the verified +0x100 pairs at 0025F580 and 00268F00"
+    },
+    "L39:0024BF5C": {
+      "is": "0024C05C",
+      "why": "moby pool bounds, between the verified +0x100 pairs at 0024BD04 and 0024BF90"
+    },
     "L39:0025F580": {
       "is": "0025F680",
       "why": "the same instruction of the same code: func_L39_005B25C8 (NTSC-U func_L39_005B06C8) +0xE8, 1 of 1 places agree"
@@ -1577,21 +1585,40 @@
     "skip": null,
     "from_assembly": null,
     "vu0_assembly_from_retail": null,
+    "result_allow": null,
+    "returns_64": null,
+    "calls_as": null,
+    "caller_aliases": null,
     "call_copies": null,
     "call_copies_same_shape": null,
     "data_copies": null,
     "split_places": null,
     "more_places": null,
     "places": null,
+    "place_kinds_as_levels": null,
+    "place_levels": null,
+    "sda": null,
     "places_are_functions": null,
+    "own_level_first": null,
     "level_extents": null,
     "level_short_names": null,
     "asm": {
       "gp": "0x00248140",
+      "signature_check": null,
+      "params_from_code": null,
+      "stack_arguments": null,
       "retail": {
         "image": "baserom/SCUS_973.53.iso"
       },
       "signatures": {
+        "func_L39_004DE950": null,
+        "func_L39_00504950": null,
+        "func_L39_00510878": null,
+        "func_L39_00585820": null,
+        "func_L39_005BA488": null,
+        "func_L39_006D46C0": null,
+        "func_L39_006D9680": null,
+        "func_L39_006DEAE8": null,
         "func_0012B610": "int (void *, int, void *, unsigned int, void *, unsigned int)",
         "func_0012C220": "int (void *)",
         "func_00136ED0": "int (void *, int, void *)",
@@ -1690,9 +1717,17 @@
   },
   "mp_addresses": {
     "about": "NTSC-U's address of a multiplayer executable global the host C writes as RAC3_MADDR(address) that rac3_mp_pairs.py does not pair: PAL's address, NTSC-U's, why.",
+    "0x001A5815": {
+      "is": "0x001A5995",
+      "why": "the options' HELPDESK TEXT byte, which the game mode's update clears when a match loses its connection (mp_dme.c keep_players_begin): rac3-decomp's NTSC-U func_L39_005F9780 (src/us/levels/func_L39_005F9780.c) stores 0 to D_001A5995 where PAL's func_L39_005FBF18 stores it to D_001A5815; the options block is 0x180 on, as 0x001A5810 (0x001A5990)"
+    },
     "0x001A58D0": {
       "is": "0x001A5A50",
       "why": "the first of the profile's three sensitivity tables (mp_wide.c rac3_mp_wide_rowoff): the multiplayer executable's data there is 0x180 on, as its other globals around it (0x001A3800, 0x001A5CD0 are 0x180 on)"
+    },
+    "0x00241128": {
+      "is": "0x002412A8",
+      "why": "the game state word the maps' main loop switches on (mp_probe.c's GAME_STATE, a test-only reader): release_names.json carries D_00241128 and D_L39_00241128 to 0x002412A8, 0x180 on, as the core's other globals there (0x00241458, 0x00241640)"
     },
     "0x00241458": {
       "is": "0x002415D8",
@@ -1718,9 +1753,17 @@
       "is": "0x002429A4",
       "why": "level 39's (and the maps') pointer to the palette handles, beside 0x00242820: the multiplayer core's FontUpload and FontSelect (PAL mp_func_00280B18 / mp_func_00280D98) and level 39's and the maps' FontSelect copies (PAL mp_func_L39_00591BA0, NTSC-U mp_func_L40_0045DC68 among others) read and write it; NTSC-U's translation has it 0x180 on, as the core's other globals there (0x002412DC, 0x00241A00)"
     },
+    "0x00242A04": {
+      "is": "0x00242B84",
+      "why": "level 39's lost-connection flag, which the game mode's update raises when a match loses its connection and the HUD pass (PAL func_L39_00635270) draws the network-error box for (mp_dme.c keep_players_begin, relocated to the map's copy): rac3-decomp's NTSC-U func_L39_005F9780 (src/us/levels/func_L39_005F9780.c) stores 1 to D_L39_00242B84 where PAL's func_L39_005FBF18 stores it to D_L39_00242A04, 0x180 on, as D_L39_00242A00 beside it (release_names.json 0x00242B80)"
+    },
     "0x002412DC": {
       "is": "0x0024145C",
       "why": "the level whose program is loaded: read at $gp - 0x6CE4 in both cores (PAL 0x00199150, 0x002945BC, 0x00295534 with $gp 0x00247FC0; NTSC-U 0x00199290, 0x00295524 with $gp 0x00248140)"
+    },
+    "0x004B0A98": {
+      "is": "0x004B0918",
+      "why": "level 39 keyboard pages selected by func_L39_006AA0F0. Verified the 45 English keys at 0x004B0918 in the US level ELF and the four following 0x208-byte tables by unique byte matches on both discs"
     },
     "0x00248130": {
       "is": "0x002482B0",

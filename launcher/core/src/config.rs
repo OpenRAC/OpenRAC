@@ -45,7 +45,7 @@ pub struct Config {
     pub setup_complete: bool,
     /// The version the launcher showed last (`rac1/pal`).
     pub last_version: Option<String>,
-    /// Discord Rich Presence enabled (default true).
+    /// Discord Rich Presence enabled only after explicit consent.
     pub discord_rpc: bool,
     /// Look for a new launcher when it starts (default true). Off, it looks only when asked
     /// (Settings, "Check now"); an update is never installed without the player's click.
@@ -172,7 +172,7 @@ impl Default for Config {
             incremental_builds: false,
             setup_complete: false,
             last_version: None,
-            discord_rpc: true,
+            discord_rpc: false,
             check_updates: true,
             check_mod_updates: true,
             update_channel: None,
@@ -209,6 +209,11 @@ impl Default for Config {
 }
 
 impl Config {
+    /// Invisible mode overrides even a saved Discord opt-in.
+    pub fn share_activity(&self, visible: bool) -> bool {
+        self.discord_rpc && visible
+    }
+
     pub fn root(&self) -> Result<&Path, String> {
         self.root.as_deref().ok_or_else(|| "the OpenRAC folder is not set (Settings)".to_string())
     }
@@ -232,8 +237,18 @@ impl Config {
 /// official game server from before the hub (every launcher saved its default) reads as the
 /// official hub.
 pub fn load(path: &Path) -> Config {
-    let mut config: Config =
-        std::fs::read_to_string(path).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+    // Older launchers saved true on every install. Only an explicit choice on
+    // a version with opt-in presence may enable sharing.
+    let mut config: Config = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| {
+            let mut saved: serde_json::Value = serde_json::from_str(&text).ok()?;
+            let consent = saved.get("discordOptIn").and_then(|v| v.as_bool()).unwrap_or(false);
+            let object = saved.as_object_mut()?;
+            object.insert("discordRpc".into(), consent.into());
+            serde_json::from_value(saved).ok()
+        })
+        .unwrap_or_default();
     if config.multiplayer_server_host.trim().eq_ignore_ascii_case(crate::multiplayer::FORMER_OFFICIAL_HOST)
         && config.multiplayer_server_port == crate::multiplayer::FORMER_OFFICIAL_PORT
     {
@@ -279,7 +294,9 @@ pub fn save(path: &Path, config: &Config) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     }
-    let text = serde_json::to_string_pretty(config).map_err(|e| e.to_string())?;
+    let mut saved = serde_json::to_value(config).map_err(|e| e.to_string())?;
+    saved["discordOptIn"] = config.discord_rpc.into();
+    let text = serde_json::to_string_pretty(&saved).map_err(|e| e.to_string())?;
     let tmp = path.with_extension("json.tmp");
     if let Err(e) = std::fs::write(&tmp, text) {
         let _ = std::fs::remove_file(&tmp);
@@ -295,6 +312,19 @@ pub fn save(path: &Path, config: &Config) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn presence_needs_explicit_opt_in_even_for_legacy_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("launcher.json");
+        assert!(!Config::default().discord_rpc);
+        std::fs::write(&file, r#"{"discordRpc":true}"#).unwrap();
+        assert!(!load(&file).discord_rpc);
+        save(&file, &Config { discord_rpc: true, ..Config::default() }).unwrap();
+        assert!(load(&file).share_activity(true));
+        assert!(!load(&file).share_activity(false));
+        assert!(!Config::default().share_activity(true));
+    }
 
     #[test]
     fn round_trips_and_tolerates_a_broken_file() {

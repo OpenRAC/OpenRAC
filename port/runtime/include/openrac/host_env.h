@@ -17,6 +17,9 @@
 extern "C" {
 #endif
 
+/* The running build's short commit ID, or "unknown" for a source archive. */
+const char* openrac_build_commit(void);
+
 /* The value the variable `name` (its whole name, "OPENRAC_TRACE_CD") was set to, or NULL when it
  * is unset. A variable set to the empty string gives "", not NULL. The string lives as long as
  * the program, and the same variable gives the same pointer at each call.

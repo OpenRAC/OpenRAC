@@ -49,6 +49,7 @@ module	scene/	scene
 module	enhanced/tests/	tests
 module	enhanced/	enhanced
 module	game/common/	game/common
+module	voice/	voice
 module	ui/	ui
 module	game/*/	game/*
 module	viewer/	viewer
@@ -67,7 +68,7 @@ layer	2	platform assets audio media mpui
 layer	3	renderer renderer/vulkan renderer/world materials
 layer	4	scene
 layer	5	enhanced
-layer	6	game/common ui
+layer	6	game/common ui voice
 layer	7	game/*
 layer	8	viewer extract tools android ios tests
 
@@ -82,6 +83,9 @@ allow	renderer/vulkan	renderer renderer/world
 allow	tests	viewer extract ios tools
 # The 2D layer every game shares records through the host program's recorder (openrac/frame.h).
 allow	ui	game/common
+# The host drives the secure datagram session. It supplies the peer address via openrac/transport.h.
+allow	game/common	voice
+allow	voice	game/common
 # Up Your Arsenal's built-ins (game/rac3) hook the host C, which lives in rac3-pal for both discs.
 allow	game/rac3	game/rac3-pal
 

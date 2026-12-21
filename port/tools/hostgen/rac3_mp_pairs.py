@@ -3,8 +3,8 @@
 # Copyright (c) 2026 the OpenRAC contributors
 """NTSC-U's places of PAL's multiplayer executable's functions and globals (I5BOOTN.ELF).
 
-rac3-pal's multiplayer program (port/game/rac3-pal/mp) is translated from the disc's I5BOOTN.ELF
-alone: rac3-decomp has no tables for it. Its tables and the shared host C name it by PAL's
+rac3-pal's multiplayer program (port/game/rac3-pal/mp) is translated from the disc's I5BOOTN.ELF.
+Its tables and the shared host C name it by PAL's
 addresses (mp/hostgen.json's roots and signatures, mp/libraries.tsv, the host C's mp_func_ names,
 RAC3_MADDR()). This pairs each with NTSC-U's from both discs' executables:
 
@@ -164,6 +164,12 @@ class Pairer:
         return out
 
 
+def host_addresses(folder: Path) -> set[int]:
+    """RAC3_MADDR constants also live in headers shared by the split network modules."""
+    return {int(m.group(1), 16) for pattern in ("*.c", "*.h") for path in folder.glob(pattern)
+            for m in MADDR.finditer(path.read_text(encoding="utf-8"))}
+
+
 def main(argv: list[str] | None = None) -> int:
     """Pair PAL's multiplayer functions and globals with NTSC-U's and write mp_pairs.json."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
@@ -173,14 +179,17 @@ def main(argv: list[str] | None = None) -> int:
     pal, pal_entry = program(source, "pal")
     us, us_entry = program(source, "us")
     cfg = json.loads((PRIMARY / "mp/hostgen.json").read_text(encoding="utf-8"))
-    text = json.dumps({k: cfg.get(k) for k in ("entry", "roots", "from_assembly")}) + json.dumps(
-        list(cfg.get("asm", {}).get("signatures", {})))
+    text = json.dumps({k: cfg.get(k) for k in ("entry", "roots", "from_assembly", "ps2_float")})
+    # PAL's C prototypes are still needed by NTSC-U's translation from the disc.
+    for table in ("signatures", "c_signatures"):
+        text += json.dumps(list(cfg.get("asm", {}).get(table, {})))
     text += "\n".join(line.split("\t")[0] for line in (PRIMARY / "mp/libraries.tsv").read_text(encoding="utf-8").splitlines()
                       if not line.startswith("#"))
     host = "".join(p.read_text(encoding="utf-8") for p in sorted((PRIMARY / "host").glob("*.c")))
     names = {int(m.group(1), 16) for m in MP_NAME.finditer(text)}
     names |= {int(m.group(1), 16) for m in re.finditer(r"\bmp_func_([0-9A-F]{8})\b", host)}
-    names |= {int(m.group(1), 16) for m in MADDR.finditer(host) if int(m.group(1), 16) == 0x001959F8}
+    targets = host_addresses(PRIMARY / "host")
+    names |= targets & {0x001959F8}
     names = sorted(a for a in names if 0x00100000 <= a < 0x01000000)
     pairer = Pairer(pal, us)
     functions = pairer.functions(names)
@@ -191,7 +200,6 @@ def main(argv: list[str] | None = None) -> int:
     if functions.get(0x0027B1C0, (None,))[0] is None:
         functions[0x0027B1C0] = (0x0027B200, "the front end's entry: NTSC-U's record 0x0027B200 starts with the "
                                              "same function (its register saves in another order)")
-    targets = {int(m.group(1), 16) for m in MADDR.finditer(host)}
     paired = {a: b for a, (b, _) in functions.items() if b is not None}
     data = pairer.data(paired, targets - set(paired))
     # A record's start or end: the same record of NTSC-U's payload (the records come in one order).

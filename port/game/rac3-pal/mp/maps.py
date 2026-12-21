@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 the OpenRAC contributors
-"""The multiplayer maps (levels 40 to 53 on PAL) in the multiplayer executable's port: what
+"""The multiplayer maps (levels 40 to 53 in PAL's current catalogue) in the multiplayer port: what
 hostgen translates and which of each map's functions the port's host C stands for.
 
 Each map's program is translated from its own instructions at its own addresses, as level 39's (the
@@ -41,9 +41,11 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # fixes.py sits beside this file; tests import it from elsewhere
 
-from fixes import FIXED  # noqa: E402
+from fixes import FIXED, add_network_references  # noqa: E402
 
 ROOT = HERE.parents[3]
+# func_L39_006C4448 also selects 54 and 55. Their PAL WAD headers lie beyond the
+# decompilation's TOC read. They need their own catalogue places (rac3-ntsc/README.md).
 MAPS = range(40, 54)
 SECOND_ENTRY = 0x484  # main (0x001932A0) also calls the routine this far past a map's entry
 
@@ -99,12 +101,27 @@ CARRIED = [
     ("00580220", "collision", "rac3CollLineMap", "wrap",
      "coll_line (func_L01_003FA5F0): its gather bounded to the scratchpad (host/coll_line.c)",
      "int (int, int, int, int, int)"),
+    ("005BA0F8", "timing", "rac3MpLevelSixtyHzMap", "wrap",
+     "the level load's speed scales at 60 Hz, as in the menu", "void (int)"),
+    ("005FCD30", "draw", "rac3ListInitMap", "wrap",
+     "the display list's initialization (the catalogue's frontbin row func_003A9108): the real "
+     "reset, then recorder ownership of the buffer it selected (host/mp_maps.c)", "void (void)"),
+    ("005FCD78", "draw", "rac3ListSwapMap", "wrap",
+     "swap_frame_lists (the catalogue's frontbin row func_003A9150): the real swap, then recorder "
+     "ownership of the buffer it selected (host/mp_maps.c)", "void (void)"),
 ]
 
 # Level 39's 2D layer (the wrap rows ui2d.c's MP_MAP_UI stands for; "ref" ones it only calls). A
 # row may carry the host C's signature, when level 39's has none in "asm" "signatures" for
 # map_signatures to give the maps' copies: a build without the disc declares them from it.
 CARRIED_UI = [
+    ("0057C4D8", "draw", "DrawReticlesMap", "wrap",
+     "the local view's reticle pass, followed by team markers", "void (int)"),
+    ("0057BF40", "", "", "ref", "draw one reticle marker"),
+    ("00591BA0", "", "", "ref", "select the player label font"),
+    ("00591F98", "", "", "ref", "measure player labels in the current font"),
+    ("0059A970", "", "", "ref", "read localised HUD text"),
+    ("0066C788", "", "", "ref", "player name colour by team"),
     ("00592238", "draw", "FontPrintMap", "wrap", "FontPrint (the boot program's func_0038EBC8)"),
     ("00592AC8", "draw", "FontPrintShadedMap", "wrap", "FontPrintShaded (func_0038F458)"),
     ("0058BBB0", "draw", "DrawGlyphMap", "wrap", "DrawGlyph (func_0038BA50)"),
@@ -209,6 +226,7 @@ def all_places(source: Path) -> tuple[dict[tuple[int, str], dict[int, str]], dic
 # keys call its map copies (host/mp_fixes.c). func_L39_0056DF80 (the follow camera's stick read)
 # writes its two values through its pointers and returns nothing; its copies are wrapped there.
 ROW_SIGNATURES = {
+    "func_00385398": "void (int, float, float)",
     # These seven rows now have C in the boot program. Its old assembly
     # declarations also supplied the prototypes for all 14 map copies.
     "func_00382C58": "float (int, float, float, float, float, float)",
@@ -297,6 +315,8 @@ def entry(source: Path, level: int) -> int:
 
 
 def build(source: Path) -> tuple[dict, list[str], list[str]]:
+    """Returns the maps' entry points, the rows for mp/libraries.tsv and the macro lines of
+    host/mp_maps.h, each map's places taken from the catalogue in the order of the CARRIED lists."""
     rows = catalogue(source)
     entries, lines, macros = {}, [], []
     for m in MAPS:
@@ -405,10 +425,12 @@ def write_signatures(source: Path, cfg: dict) -> None:
         source, {"asm": {"signatures": own, "c_signatures": cfg["asm"].get("c_signatures", {})}}).items())
         if k not in host_rows}
     refresh_references(cfg, source)
+    add_network_references(cfg, source)
     keep_wrap_signatures(cfg)
 
 
 def main() -> int:
+    """Writes the generated files, or with --check only reports those that are out of date."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--source", type=Path, default=ROOT / "games/rac3/decomp")
     ap.add_argument("--check", action="store_true", help="fail if a written file would change")

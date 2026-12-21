@@ -26,6 +26,11 @@ const ALL: &[(&str, &str, &str, &str)] = &[
     ("slower", "Slower", "Developer", "F7"),
     ("faster", "Faster", "Developer", "F8"),
     ("level_select", "Level select", "Developer", "F1"),
+    ("chat", "Open chat", "Multiplayer", "Enter"),
+    ("team_chat", "Team chat", "Multiplayer", "KeyT"),
+    ("quick_chat", "Quick chat", "Multiplayer", "KeyY"),
+    ("push_to_talk", "Push to talk", "Multiplayer", "KeyB"),
+    ("team_ping", "Team ping", "Multiplayer", "KeyG"),
 ];
 
 const MODIFIERS: [&str; 3] = ["Ctrl+", "Shift+", "Alt+"];
@@ -37,7 +42,7 @@ const MODIFIERS: [&str; 3] = ["Ctrl+", "Shift+", "Alt+"];
 pub struct Row {
     pub id: String,
     pub name: String,
-    /// "Game" or "Developer".
+    /// Game, Developer or Multiplayer.
     pub section: String,
     /// The keys bound now, as the file writes them; empty: none.
     pub keys: String,
@@ -126,6 +131,23 @@ pub fn reset(data_home: &Path) -> Result<Vec<Row>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn multiplayer_hotkeys_share_the_games_controls_file() {
+        let home = tempfile::tempdir().unwrap();
+        let rows = view(home.path()).unwrap();
+        let chat: Vec<_> =
+            rows.iter().filter(|row| row.section == "Multiplayer").map(|row| row.keys.as_str()).collect();
+        assert_eq!(chat, ["Enter", "KeyT", "KeyY", "KeyB", "KeyG"]);
+        set(home.path(), "team_chat", Some("Ctrl+KeyT")).unwrap();
+        set(home.path(), "team_ping", Some("KeyP")).unwrap();
+        set(home.path(), "push_to_talk", Some("KeyU")).unwrap();
+        let file = std::fs::read_to_string(home.path().join("controls/global.ini")).unwrap();
+        assert!(file.contains("shortcut_team_ping = KeyP"));
+        assert!(file.contains("shortcut_push_to_talk = KeyU"));
+        assert!(file.contains("shortcut_team_chat = Ctrl+KeyT"));
+        assert_eq!(reset(home.path()).unwrap(), rows);
+    }
 
     #[test]
     fn defaults_then_set_and_back() {

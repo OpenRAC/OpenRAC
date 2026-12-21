@@ -9,6 +9,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../mpui/edit.h"
+#include "../mpui/pointer.h"
 #include "mp/game_protos.h"
 #include "openrac/guest.h"
 
@@ -80,6 +82,53 @@ int main(void) {
     check_delete("a\x82\xA0", "a");
     check_delete("\x82\xA0", "");
 
+    /* A pad letter inserted at the physical keyboard's selection consumes
+     * the entire two-byte disc glyph and keeps the caller's pointer. */
+    set_text("a\x82\xA0z");
+    int caret = 3, anchor = 3;
+    mpui_edit disc = {G(TEXT), 4, &caret, &anchor, 1};
+    mpui_edit_key(disc, MPUI_LEFT, 1);
+    CHECK(caret == 1 && anchor == 3);
+    CHECK(!mpui_replace(disc, "XYZ", 3));
+    CHECK(mpui_replace(disc, "k", 1) && !strcmp(disc.text, "akz"));
+    mpui_edit_key(disc, MPUI_BACKSPACE, 0);
+    CHECK(!strcmp(disc.text, "az") && caret == 1);
+    mpui_edit_key(disc, MPUI_HOME, 0);
+    mpui_edit_key(disc, MPUI_BACKSPACE, 0);
+    CHECK(caret == 0 && GREF(uint32_t, POINTER) == STACK_POINTER);
+    CHECK(mpui_back(1, 0, 1) && mpui_back(0, 1, 0) && !mpui_back(1, 1, 0));
+
+    /* Clipboard input is text only. A partial last character never fits. */
+    char text[8] = "old";
+    mpui_edit chat = {text, 7, &caret, &anchor, 0};
+    mpui_edit_key(chat, MPUI_ALL, 0);
+    CHECK(!mpui_insert_utf8(
+        chat,
+        "\r\n\x1b\x08"
+        "a\xc3\xa9\t\xf0\x9f\x98\x80!"
+    ));
+    CHECK(!strcmp(text, "a\xc3\xa9\xf0\x9f\x98\x80"));
+    mpui_edit_key(chat, MPUI_LEFT, 0);
+    CHECK(caret == 3);
+    mpui_edit_key(chat, MPUI_DELETE, 0);
+    CHECK(mpui_insert_utf8(chat, "b\xf0\x9f"));
+    CHECK(!strcmp(
+        text,
+        "a\xc3\xa9"
+        "b"
+    ));
+    mpui_edit_key(chat, MPUI_HOME, 0);
+    mpui_edit_key(chat, MPUI_RIGHT, 1);
+    CHECK(
+        mpui_insert_utf8(chat, "c")
+        && !strcmp(
+            text,
+            "c\xc3\xa9"
+            "b"
+        )
+    );
+    mpui_edit_key(chat, MPUI_END, 0);
+    CHECK(!mpui_insert_utf8(chat, "\xf0\x9f\x98\x80") && caret == 4);
     free(openrac_guest_base);
 
     return 0;

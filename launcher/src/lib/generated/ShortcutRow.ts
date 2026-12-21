@@ -5,7 +5,7 @@
  */
 export type ShortcutRow = { id: string, name: string, 
 /**
- * "Game" or "Developer".
+ * Game, Developer or Multiplayer.
  */
 section: string, 
 /**

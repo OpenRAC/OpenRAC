@@ -10,6 +10,7 @@ import { listen as tauriListen, type UnlistenFn } from "@tauri-apps/api/event";
 import { confirm as tauriConfirm, open as tauriOpen } from "@tauri-apps/plugin-dialog";
 
 import { iosConfirm, iosInvoke, iosListen, iosOpen, onIOS } from "./ios";
+import type { DiscoveryRequest, DiscoveryView } from "./serverList";
 
 const invoke: typeof tauriInvoke = onIOS ? iosInvoke : tauriInvoke;
 const listen: typeof tauriListen = onIOS ? (iosListen as typeof tauriListen) : tauriListen;
@@ -414,7 +415,76 @@ async function callRaw<T>(
   return mockCall(command, { headers, size: body.byteLength }) as Promise<T>;
 }
 
+export interface SocialPerson {
+  root: string;
+  id: number;
+  name: string;
+  online: boolean;
+  since: number;
+}
+
+export interface SocialView {
+  root: string;
+  name: string;
+  now: number;
+  ready: number;
+  blocked: number;
+  backup: boolean;
+  locked: boolean;
+  homes: string[];
+  favourites: string[];
+  recent: string[];
+  output: string;
+  roster: {
+    visible: boolean;
+    friends: SocialPerson[];
+    blocks: SocialPerson[];
+    trusted: string[];
+    unsynced: number;
+    clan?: {
+      id: number;
+      name: string;
+      leader: string;
+      members: SocialPerson[];
+      invited: SocialPerson[];
+      message: string;
+    };
+    inbox: { from: SocialPerson; id: string; kind: string; text: string; expires: number }[];
+  };
+}
+
+export interface PlayerView {
+  state: "guest" | "locked" | "active" | "revoked" | "setup";
+  name: string;
+  tag: string;
+  device: string;
+  devices: string[];
+  words: string[];
+  positions: number[];
+  message: string;
+  code: string;
+  recovered: number;
+  ready: number;
+  blocked: number;
+  replace: boolean;
+}
+
 export const api = {
+  playerSocial: (request: {
+    action: string;
+    value?: string;
+    passphrase?: string;
+    extra?: string;
+    password?: string;
+  }) => call<SocialView>("player_social", { request }),
+  playerAccount: (request: {
+    action: string;
+    value?: string;
+    passphrase?: string;
+    extra?: string;
+    password?: string;
+    answers?: string[];
+  }) => call<PlayerView>("player_account", { request }),
   appInfo: () => call<AppInfo>("app_info"),
   /** The window's title bar: the launcher's or the system's, and its buttons (titleBar.svelte.ts). */
   titleBarView: () => call<TitleBarView>("title_bar_view"),
@@ -635,6 +705,7 @@ export const api = {
   playerNameUsed: (games: string[]) => call<boolean>("player_name_used", { games }),
   /** Settings, "Test connection": resolves when a multiplayer server answers at host:port (a TCP
    *  connection within 5 seconds); rejects with why not (core multiplayer.rs). */
+  serverList: (request: DiscoveryRequest) => call<DiscoveryView>("server_list", { request }),
   multiplayerServerTest: (host: string, port: number) =>
     call<null>("multiplayer_server_test", { host, port }),
   pluginsSetEnabled: (game: string, version: string, id: string, enabled: boolean) =>

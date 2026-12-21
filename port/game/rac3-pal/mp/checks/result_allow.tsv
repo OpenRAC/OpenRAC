@@ -1,0 +1,8 @@
+# Calls whose C reads a result the callee's definition does not return in that register, which the
+# translation takes as 0 (hostgen.json "result_allow", hostgen.py result_guard). Each row says why 0
+# is right here. A callee that does hand a result back gets its real type instead: an "asm"
+# "signatures" entry (with "from_assembly" when its C says void). Retail checked from the disc's
+# assembly.
+# caller	callee	reason
+func_0013A348	func_001265A0	GsPutIMR, a host function of the kernel (libraries.tsv): the port has no GS interrupt mask, so the old mask the caller saves and puts back is of no use
+func_0019BF20	func_00126D00	DisableIntc(INTC_VBLANK_S), a kernel call the program leaves a stub (as the build from assembly did): with no interrupt controller there is no handler for RemoveIntcHandler to take away

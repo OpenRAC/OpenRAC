@@ -569,7 +569,9 @@ impl Action {
             return Err(format!("{}: {}", self.label, blockers.join("; ")));
         }
         let program = self.program.as_deref().ok_or_else(|| format!("{} has no program", self.label))?;
-        if let Some(option) = ctx.option {
+        // Only the stock Play action accepts the per-launch online policy.
+        let online = self.kind == Kind::Play && self.id == "play" && ctx.option == Some("online");
+        if let Some(option) = ctx.option.filter(|_| !online) {
             if !self.free_option && !self.options.iter().any(|o| o == option) {
                 return Err(format!("{}: {option:?} is not one of {}", self.label, self.options.join(", ")));
             }
@@ -588,7 +590,18 @@ impl Action {
         // port never guesses it: the same in a checkout and in an installed launcher, whose own
         // folder is read-only.
         if self.kind == Kind::Play {
-            if !ctx.config.play_with_mods {
+            let with_mods = ctx.config.play_with_mods && !online;
+            if online {
+                let mut skip_path = false;
+                args.retain(|arg| {
+                    if std::mem::take(&mut skip_path) {
+                        return false;
+                    }
+                    skip_path = matches!(arg.as_str(), "--mods" | "--plugins");
+                    !skip_path && !matches!(arg.as_str(), "--map" | "--destinations" | "--ship-map" | "--no-mods")
+                });
+            }
+            if !with_mods {
                 args.push("--no-mods".to_string());
             } else if let Ok(data) = fill("{data}") {
                 args.push("--plugins".to_string());
@@ -596,12 +609,12 @@ impl Action {
             }
             // An older port must refuse a map session rather than play its files as a campaign
             // replacement (which would also allow it to save over the campaign's card).
-            if ctx.config.play_with_mods
+            if with_mods
                 && args.windows(2).any(|pair| pair[0] == "--mods" && Path::new(&pair[1]).join("map.json").is_file())
             {
                 args.push("--map".to_string());
             }
-            if ctx.config.play_with_mods
+            if with_mods
                 && args
                     .windows(2)
                     .any(|pair| pair[0] == "--mods" && Path::new(&pair[1]).join("destinations.json").is_file())
@@ -667,6 +680,9 @@ impl Action {
         // server unless the player named another (multiplayer.rs).
         if self.kind == Kind::Play {
             env.push((crate::multiplayer::SERVER_ENV.to_string(), crate::multiplayer::server(ctx.config)));
+            if ctx.version.is_some_and(|v| v.game == "rac3") {
+                env.push(("OPENRAC_SERVER_CATALOG".into(), crate::server_list::catalog()?));
+            }
         }
         // Settings, "Detailed game logs": the port's verbose log (port/common/log.h).
         if self.kind == Kind::Play && ctx.config.detailed_game_log {
@@ -1119,6 +1135,7 @@ mod tests {
         let base = catalog.version("rac1/pal").unwrap();
         let status = crate::status::version_status(&root, base);
         let config = Config::default();
+        let home = tempfile::tempdir().unwrap();
         for (key, game) in [
             ("rac3/pal", "rac3"),
             ("rac3/ntsc", "rac3"),
@@ -1141,7 +1158,11 @@ mod tests {
             let view = action.view(&ctx);
             assert!(view.runnable, "{key}: {:?}", view.blockers);
             assert!(view.blockers.is_empty(), "{key}");
-            assert!(action.plan(&ctx).is_ok(), "{key}");
+            crate::saves::with_data_home(home.path(), || {
+                let plan = action.plan(&ctx).unwrap();
+                let catalog = plan.env.iter().find(|(name, _)| name == "OPENRAC_SERVER_CATALOG");
+                assert_eq!(catalog.map(|(_, value)| value.as_str()), (game == "rac3").then_some("1\t0"), "{key}");
+            });
         }
     }
 
@@ -1327,6 +1348,18 @@ mod tests {
         assert!(added.args.iter().any(|a| a == "--destinations"));
         assert!(!added.args.iter().any(|a| a == "--map"));
         assert!(!map_play.plan(&ctx(&installed)).unwrap().args.iter().any(|a| a == "--destinations"));
+        let mut online_play = map_play.clone();
+        online_play.id = "play".into();
+        online_play
+            .args
+            .extend(["--plugins", "external.json", "--destinations", "--ship-map", "--map"].map(String::from));
+        for config in [&with_mods, &installed] {
+            let online = Context { option: Some("online"), ..ctx(config) };
+            let args = online_play.plan(&online).unwrap().args;
+            assert_eq!(args, ["--data", data.to_str().unwrap(), "--no-mods"]);
+            assert!(map_play.plan(&online).is_err());
+        }
+        assert_eq!(map_play.plan(&ctx(&with_mods)).unwrap().args, added.args);
         // Settings, "Save folder": unset, the game's own default card; set, its card in that folder.
         assert!(!plan.args.iter().any(|a| a == "--cards"), "{:?}", plan.args);
         let synced = Config { save_dir: Some("/sync/openrac".into()), ..installed.clone() };

@@ -237,6 +237,8 @@ constexpr Entry kEntries[] = {
      "The keys for the port's own actions: a screenshot, full screen, the volume, the texture "
      "pack and the developer's tools. Pick a row and press the new key; Ctrl, Shift or Alt may be held with "
      "it. Esc cancels, Delete leaves it with no key. A mark: another shortcut has that key too."},
+    {Id::ChatControls, Tab::Controls, "Hotkeys", kPanel, kA, "Quick chat, push to talk and pings",
+     "Hold the button and move the right stick to pick a message. Release to send."},
     {Id::PhotoModeKeys, Tab::Controls, "Photo mode", kNote, kA, "Photo mode keys",
      "How to move photo mode's camera (Game tab), with the keyboard or the controller."},
     {Id::TouchActionButtons, Tab::Controls, "Touch controls", kSwitch, kT, "Action buttons",
@@ -251,6 +253,10 @@ constexpr Entry kEntries[] = {
     {Id::ControlsReset, Tab::Controls, "Reset", kAction, kA, "Reset these controls",
      "This game's controls go back to every game's, or every game's to the defaults. Pressed "
      "twice: the first asks."},
+
+    // ---- Multiplayer ----
+    {Id::MultiplayerChat, Tab::Multiplayer, "Voice, chat, pings and player cards", kPanel, kA, "Multiplayer",
+     "Choose voice, chat and player card settings. Mute pings for each player in the room."},
 
     // ---- Developer ----
     {Id::DebugOverlay, Tab::Developer, "Inspect", kSwitch, kA, "Debug overlay",
@@ -311,7 +317,7 @@ constexpr Entry kEntries[] = {
 
 // Each tab's name on the bar, in Tab's order.
 constexpr std::array<const char*, kTabs> kTabNames =
-    {"Graphics", "Enhanced", "Game", "Controls", "Developer", "Storage", "Program"};
+    {"Graphics", "Enhanced", "Game", "Controls", "Multiplayer", "Developer", "Storage", "Program"};
 
 // The entries by Id, checked as the program is compiled: each Id once, in order.
 constexpr bool in_order() {
@@ -423,12 +429,14 @@ constexpr std::array<const char*, kIds> kOptionNames = {
     "menu_open",
     "keyboard_mouse",
     "shortcuts",
+    "chat_controls",
     "photo_mode_keys",
     "touch_action_buttons",
     "touch_button_size",
     "touch_camera_speed",
     "touch_move_controls",
     "controls_reset",
+    "multiplayer_chat",
     "debug_overlay",
     "moby_picker",
     "object_viewer",

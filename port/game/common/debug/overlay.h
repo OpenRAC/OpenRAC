@@ -498,6 +498,10 @@ struct State {
 // NOLINTNEXTLINE(readability-identifier-naming,cppcoreguidelines-avoid-non-const-global-variables): used by debug_overlay.cpp and program/game_host.cpp outside this pass; renamed when the overlay's state becomes an object (11.4)
 extern State s;
 
+// Match HUD and the keyboard shown while composing.
+void update_chat();
+bool chat_event(const SDL_Event& event);
+
 // The last second of frames, averaged (averages()): how many there were, their rates, and where
 // their time went. Times are in milliseconds, per tick or per frame as marked.
 struct Averages {

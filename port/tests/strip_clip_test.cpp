@@ -6,6 +6,7 @@
 // checks clip_quad_near, the port's near cut of effect quads.
 
 #include <array>
+#include <limits>
 #include <vector>
 
 #include "check.h"
@@ -78,6 +79,20 @@ void check_quads() {
         CHECK(five.size() == 8);
         CHECK(three.size() == 4);
         CHECK(in_front(five) && in_front(three));
+    }
+    // A twisted quad (corners 0 and 3 behind, 1 and 2 in front) cuts to six corners: a fan of four
+    // pieces, every corner in front. It once indexed past the piece table.
+    {
+        const auto out = cut_quad({at(0, 0, 3), at(1, 0, 0), at(0, 1, 0), at(1, 1, 3)});
+        CHECK(!out.empty() && out.size() % 4 == 0);
+        CHECK(in_front(out));
+    }
+    // A corner at NaN or infinity is dropped, not cut.
+    {
+        const float nan = std::numeric_limits<float>::quiet_NaN();
+        const float inf = std::numeric_limits<float>::infinity();
+        CHECK(cut_quad({at(nan, 0, 0), at(1, 0, 3), at(0, 1, 0), at(1, 1, 0)}).empty());
+        CHECK(cut_quad({at(0, 0, inf), at(1, 0, 0), at(0, 1, 0), at(1, 1, 0)}).empty());
     }
 }
 

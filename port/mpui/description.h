@@ -2,7 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // A multiplayer UI description: which screens a lobby shows, their tables' columns, their items,
-// the modes, maps, options and text a server offers. A server sends one as JSON (schema 1); the
+// and the limits and text a server offers. A server sends one as JSON (schema 1 or 2). The
 // client validates it whole and keeps the game's own layout (the vanilla description its binding
 // gives) when it is missing or invalid. The schema is in docs/port/MULTIPLAYER_UI.md.
 
@@ -10,6 +10,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -19,8 +20,8 @@
 
 namespace openrac::mpui {
 
-// The schema version this client reads; a description with another one is refused.
-constexpr int SCHEMA_VERSION = 1;
+// Version 1 remains the default. Version 2 adds named native controls.
+constexpr int SCHEMA_VERSION = 2;
 
 // The largest description accepted, in bytes of JSON.
 constexpr std::size_t MAX_DESCRIPTION_BYTES = 32'768;
@@ -30,7 +31,7 @@ enum class ActionKind : std::uint8_t {
     NONE,    // Nothing; the component is shown only.
     BACK,    // Leaves the screen, as Triangle does.
     OPEN,    // Opens the native screen `target`.
-    GAME,    // Runs the game binding's action `target` (join, ready, start, leave, team, create).
+    GAME,    // Runs the game binding's action `target` (join, select, ready, start, leave, create).
     SERVER,  // Sends the server the action `target` with the component's value.
 };
 
@@ -75,40 +76,17 @@ struct ScreenSpec {
     std::vector<Item> items;      // The components, top to bottom.
 };
 
-// A game mode or map the server offers: the game's own, or a custom one on a stock base.
-struct Entry {
-    int id = 0;              // The server's number for it (the game's own for a stock one).
-    std::string name;        // Its name as the lobby shows it.
-    int base = -1;           // A custom mode or map: the stock one it runs on; -1 for a stock one.
-    std::vector<int> modes;  // A map's modes; empty for a mode.
-};
-
-// Who an option belongs to.
-enum class OptionScope : std::uint8_t {
-    SERVER,  // The player's own choice, sent to the server (a vote, a preference).
-    GAME,    // A rule of one game: its host sets it in the staging room, every member gets it.
-};
-
-// An option the server offers beside the game's own (a rule, a vote).
-struct Option {
-    std::string key;                          // What ACTION names it by.
-    std::string label;                        // Its name on the screen.
-    std::vector<std::string> choices;         // Its values, in order.
-    int value = 0;                            // The value in force.
-    OptionScope scope = OptionScope::SERVER;  // Whose choice it is.
-};
-
-// A whole description: limits, text, modes, maps, options and screens.
+// A whole description contains limits, lobby text and screen layouts.
 struct Description {
     std::string name;                        // The server's name, for the title line.
     int revision = 0;                        // The server's own number for this description.
     int max_players = 0;                     // Players a room holds; 0 keeps the game's.
     std::string motd;                        // A message shown on the lobby; empty for none.
     std::vector<std::string> announcements;  // Lines shown under the message.
-    std::vector<Entry> modes;                // Modes offered; empty keeps the game's.
-    std::vector<Entry> maps;                 // Maps offered; empty keeps the game's.
-    std::vector<Option> options;             // Server options beside the game's.
     std::vector<ScreenSpec> screens;         // The screens, bound and native.
+
+    // Preferred Tab order by surface. Omitted controls follow in disc order.
+    std::map<std::string, std::vector<std::string>, std::less<>> navigation;
 
     // Returns the screen with `id`, or null when the description has none.
     const ScreenSpec* screen(std::string_view id) const;
@@ -118,7 +96,7 @@ struct Description {
 // is none of those or the target is missing.
 std::optional<Action> parse_action(std::string_view text);
 
-// Parses and validates `json` as a description of schema 1. The error names the first key or value
+// Parses either supported schema. The error names the first key or value
 // that breaks the schema; nothing of a refused description is kept.
 [[nodiscard]] Result<Description> parse_description(std::string_view json);
 

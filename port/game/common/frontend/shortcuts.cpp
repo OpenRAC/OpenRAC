@@ -36,6 +36,11 @@ constexpr std::array<Shortcut, static_cast<std::size_t>(Id::Count)> kAll = {{
     {Id::Slower, "slower", "Slower", "Developer", "F7"},
     {Id::Faster, "faster", "Faster", "Developer", "F8"},
     {Id::LevelSelect, "level_select", "Level select", "Developer", "F1"},
+    {Id::Chat, "chat", "Open chat", "Multiplayer", "Enter"},
+    {Id::TeamChat, "team_chat", "Team chat", "Multiplayer", "KeyT"},
+    {Id::QuickChat, "quick_chat", "Quick chat", "Multiplayer", "KeyY"},
+    {Id::PushToTalk, "push_to_talk", "Push to talk", "Multiplayer", "KeyB"},
+    {Id::TeamPing, "team_ping", "Team ping", "Multiplayer", "KeyG"},
 }};
 // clang-format on
 

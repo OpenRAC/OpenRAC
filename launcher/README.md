@@ -40,6 +40,7 @@ after [openrac.dev](https://openrac.dev).
 | -------------------------------------------------------------- | -------------------------------------------- |
 | Connect a game's set-up, build, checks or play to the launcher | [docs/INTEGRATION.md](docs/INTEGRATION.md)   |
 | Understand how the parts fit, add a command or a page          | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| Set up a player key, link a device or recover an account       | [docs/PLAYER_KEYS.md](docs/PLAYER_KEYS.md)   |
 | Change the look, add a game's colours                          | [docs/STYLE.md](docs/STYLE.md)               |
 | Know where the native port stands                              | [docs/port](../docs/port/README.md)          |
 | Build, package and publish a new launcher release              | [docs/RELEASING.md](docs/RELEASING.md)       |
@@ -155,6 +156,12 @@ the game you used last.
 
 ### Multiplayer server
 
+For Up Your Arsenal, **Settings > General > Browse servers** combines the hub with
+signed lists, typed addresses, DNS, LAN discovery and one-hop recommendations. Review a
+server's rules and privacy to add it to City Select and log in directly, even with the hub
+offline. **Use hub** restores the saved hub route. See [server discovery](docs/SERVER_DISCOVERY.md)
+for publishing lists and setting up local play.
+
 Settings, General, has a **Multiplayer server**: the address of the hub
 online play starts at, a host name or an IP address and a port,
 `hub.openrac.dev` and `7177` (the official OpenRAC hub) unless changed. The
@@ -162,10 +169,20 @@ hub logs players in to their accounts and lists the game servers they pick
 from. Anyone can host one (the
 [OpenRAC/Server](https://github.com/OpenRAC/Server) repository, "The hub" and
 "Self-hosting"); everyone playing together names the same one. **Reset to
-official** puts the official hub back, and **Test connection** says whether
-a server answers there. A
-host that is not a host name or an IP address, or a port outside 1 to 65535,
-is not saved.
+official** puts the official hub back. **Test connection** verifies the TLS
+connection without sending a login. Only host names, IP addresses and ports
+from 1 to 65535 can be saved.
+
+The launcher and Up Your Arsenal use TLS 1.3. Official hosts under `openrac.dev`
+require a public certificate for the requested name. For a private server with a
+self-signed certificate, the first connection saves the certificate fingerprint
+in the [shared pin folder](../port/game/common/net/README.md). A change blocks
+the connection. Verify the new fingerprint with the operator over a trusted
+channel before removing that host and port's pin.
+
+For a legacy private server, set `OPENRAC_PLAIN_SERVER` to its exact lowercase
+`host:port` (bracket IPv6 addresses). This exposes logins to the network.
+A failed TLS connection never triggers a clear-text retry.
 
 Play gives it to every game as `OPENRAC_SERVER=host:port` (`[v6]:port` for
 an IPv6 address): Up Your Arsenal's online play and the
@@ -406,10 +423,11 @@ Online:
   used.
 - **GitHub**, only when adding a mod from a link or checking for updates:
   `api.github.com`, raw files and release downloads.
-- **Test connection** (Settings, General, Multiplayer server), only when
-  pressed: one TCP connection to the server named there, closed at once, to
-  say whether it answers (5 seconds at most). The launcher itself never
-  talks to the server; the games do, while they play online.
+- **Test connection** (Settings, General, Multiplayer server) contacts the
+  selected endpoint only when pressed. It closes after checking the connection.
+- **Mod sets** use HTTPS on `game.openrac.dev:7771` to share or look up a short
+  code. Set `OPENRAC_MODSET_SERVER=host:port` to use a private store. The store
+  uses the same trust rules as the multiplayer server.
 - **Discord**, unless switched off in Settings: Rich Presence over Discord's
   local socket (Linux, macOS) or named pipe (Windows). While a game plays it
   shows the game, planet, bolts and time, and links to openrac.dev and

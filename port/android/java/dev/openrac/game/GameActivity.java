@@ -3,11 +3,15 @@
 
 package dev.openrac.game;
 
+import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Insets;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -66,6 +70,84 @@ public class GameActivity extends SDLActivity {
     private String debugLibrary;
     /** The activity's thread, where SDL's commands run (coverScreen after a style change). */
     private final Handler uiThread = new Handler(Looper.getMainLooper());
+
+    private static final int VOICE_PERMISSION = 701;
+    private volatile boolean voicePaused = true;
+    private volatile boolean voicePending;
+    private volatile boolean voiceDenied;
+
+    /** The audio worker polls even while SDL has paused the game thread. */
+    @Override
+    protected void onPause() {
+        voicePaused = true;
+        super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        voicePaused = false;
+    }
+
+    /**
+     * AAudio exposes only the default route to miniaudio. Return the built-in mic ID
+     * followed by ID and display name pairs for explicit device choices. Do not put
+     * Bluetooth headphones into call mode merely because they are connected.
+     */
+    public String[] voiceDevices(boolean input) {
+        AudioManager manager = getSystemService(AudioManager.class);
+        AudioDeviceInfo[] list = manager.getDevices(input
+                ? AudioManager.GET_DEVICES_INPUTS : AudioManager.GET_DEVICES_OUTPUTS);
+        String[] result = new String[1 + list.length * 2];
+        result[0] = "0";
+        int at = 1;
+        for (AudioDeviceInfo device : list) {
+            String id = Integer.toString(device.getId());
+            int type = device.getType();
+            if (input && type == AudioDeviceInfo.TYPE_BUILTIN_MIC && result[0].equals("0")) {
+                result[0] = id;
+            }
+            String name = switch (type) {
+                case AudioDeviceInfo.TYPE_BUILTIN_MIC -> "Built-in mic";
+                case AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Speaker";
+                case AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "Earpiece";
+                case AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "Bluetooth headset";
+                case AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "Bluetooth stereo";
+                default -> "Audio " + type;
+            };
+            result[at++] = id;
+            result[at++] = name + " (" + device.getProductName() + ")";
+        }
+        return result;
+    }
+
+    /** Called through JNI. A denial leaves playback active and never loops the prompt. */
+    public int voicePermission(boolean request) {
+        if (voicePaused) return 3;
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return 1;
+        if (voiceDenied) return 2;
+        if (request && !voicePending) {
+            voicePending = true;
+            uiThread.post(() -> {
+                if (voicePaused || isFinishing()) {
+                    voicePending = false;
+                    return;
+                }
+                requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, VOICE_PERMISSION);
+            });
+        }
+        return 0;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] names, int[] results) {
+        if (code == VOICE_PERMISSION) {
+            voiceDenied = results.length == 0 || results[0] != PackageManager.PERMISSION_GRANTED;
+            voicePending = false;
+            return;
+        }
+        super.onRequestPermissionsResult(code, names, results);
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {

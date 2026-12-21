@@ -3,8 +3,10 @@
 Up Your Arsenal's NTSC-U disc (`SCUS_973.53`): rac3-pal's program at this disc's addresses, read
 through the NTSC-U view of [games/rac3](../../../games/rac3/decomp) (`src/` and `src/us/`), as Going
 Commando's PAL and USA v2.00 are rac2-ntsc's ([rac2: carried releases](../rac2/README.md#carried-releases)).
-PAL is the primary release here: rac3-decomp's C is named by PAL's addresses, and the port's tables
-and host C are written for PAL first.
+PAL is the primary release. The port's tables and host C use PAL address keys.
+For rac3-decomp revisions with readable multiplayer identifiers, hostgen reads the
+[PAL address view](../../tools/hostgen/README.md#preparing-the-sources) before applying
+the NTSC-U names. The same keys work with older checkouts.
 
 **Runs as far as PAL does**: the boot screens (the legal notice, the credit screen), the main
 menu with its labels, frames and background picture, and a level: Veldin loads and is drawn
@@ -110,13 +112,61 @@ exceptions).
   0x003F0168's `jr ra; li v0, 2`). Without them the main menu's labels were never set (the setter
   is looked up by that type id): paired by hand in release.json.
 
-- **Level programs**: the same 49 single-player and multiplayer levels plus two split-screen maps
-  of NTSC-U's own (54, 55: builds of 44 and 45). Veldin's globals sit 0x80 higher (its `.lit` is
+- **Level programs** include two split-screen maps missing from the current PAL catalogue
+  (54 and 55, builds of 44 and 45). Both discs contain them. Veldin's globals sit 0x80 higher (its `.lit` is
   0x40 longer); the multiplayer levels' `$gp` is 0x00248140 (PAL 0x00247FC0). Of Veldin's
   functions whose catalogue rows start there, 2,161 are PAL's C (`match`), 1,251 assembly on both
   discs and 781 other code on NTSC-U (`differs`).
 - **The editor's export** reads Ratchet's looks, wrench, items and ship where PAL's does (the
   same table of contents): extractor/wads.py.
+
+## Multiplayer maps on the two discs
+
+With at least two local players, `func_L39_006C4448` (NTSC-U `006C1930`) adds ten to maps
+40 through 45. The level number reaches `func_00194F58` and selects its own WAD header.
+The NTSC-U program carries the wrappers and both entry points for all 16 maps. The PAL
+program currently ends at 53. With `OPENRAC_RAC3_NET_LOG=1`, `mp overlay` records the
+requested and selected levels, client, entry, registration and 50 Hz flag before dispatch.
+
+| Split-screen program | PAL header sector | PAL entry | NTSC-U entry |
+|---|---:|---|---|
+| 54 Metropolis | 1515 | `00448E48` | `00448208` |
+| 55 Blackwater City | 1525 | `00446648` | `00445988` |
+
+In rac3-decomp at `c022e47`, `tools/levels.py` reads 1 MiB starting at sector 1001. The
+last sector it reads is 1512. Read the headers by sector and enable both names for PAL
+before rebuilding the PAL catalogue. The split-screen programs have larger BSS sections
+and code linked 0x11000 above the corresponding 44 and 45 programs. Aliasing their IDs
+would dispatch to the wrong addresses. Extending PAL needs those catalogue places in
+`mp/maps.py` and `mp/fixes.py`, new timing and wide-room coverage, and a carry that skips
+the extra `MP_OWN_MAPS` copies when PAL already supplies them.
+
+### Initial moby indices
+
+The class loader `func_L39_005A4290` (NTSC-U `005A2628`) walks the core index in file
+order, using count +0x18 and offset +0x1C. Each 0x20-byte entry goes through
+`func_00399D68` (`00394F78`), which assigns separate indices to classes with and without
+data. The instance loader `func_L39_005A12B8` (`0059F650`) walks gameplay section 0x4C,
+maps skipped records to -1 and packs the rest into consecutive 0x100-byte slots.
+`func_003C25D8` (`003BD0D8`) resolves the class and puts the slot index in the high half
+of +0xAC. The loader sets the UID at +0xB2 and resolves references through the index table.
+The port translates all four routines on each map. The PAL speed conversion edits gameplay
+settings in section 0x60 without changing the record order.
+
+The two retail images yield the same class sequence and identical instance, group,
+reference and PVar directory sections on maps 40 through 55, including each split-screen
+pair. All 2,500 records per disc across these maps pass the loader's filters.
+This matters because `func_L40_0053F7F0` chooses an owner by index modulo client count
+with a fallback for missing clients, and `func_L40_0053F570` resolves a received index
+as base + (index << 8). An index of -1 asks for a new moby. Check client membership and
+subsequent creates and destroys separately in a running match.
+
+Run the disc comparison with the images in the decompilation's `baserom/` directory,
+or set `OPENRAC_RAC3_PAL_RETAIL_IMAGE` and `OPENRAC_RAC3_NTSC_RETAIL_IMAGE`.
+
+```sh
+python3 -m unittest discover -s port/tools/hostgen -p test_rac3_mp_discs.py
+```
 
 ## What is left
 

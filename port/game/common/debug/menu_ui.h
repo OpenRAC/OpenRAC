@@ -282,6 +282,11 @@ bool controller_section(std::string_view section);
 // else draw_tab's one page. False when nothing of it is shown.
 bool draw_controls_tab(std::uint8_t where);
 
+// The multiplayer panel is shared by the desktop menu and mobile drawer.
+void chat_panel(bool controls);
+void open_chat_controls();
+void drawer_chat_controls();
+
 // Says whether `tab` has anything to show on `where` now.
 bool tab_shown(menu::Tab tab, std::uint8_t where);
 

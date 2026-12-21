@@ -321,11 +321,11 @@ void test_each_entry_keeps_its_screens() {
 
     CHECK(per_where[1] == 13);
     CHECK(per_where[2] == 5);
-    CHECK(per_where[3] == 71);
+    CHECK(per_where[3] == 73);
     CHECK(per_where[5] == 1);
     CHECK(per_where[7] == 12);
     CHECK(per_where[0] == 0 && per_where[4] == 0 && per_where[6] == 0);
-    CHECK(h == 0x20d850b1u);
+    CHECK(h == 0x9C0ED77Fu);
 }
 
 // Checks that `name` is lower case letters, digits and _ only.
@@ -362,6 +362,9 @@ void names_each_option_once() {
 
 // Runs every check of the catalog.
 int main() {
+    for (const Id id : {Id::ChatControls, Id::MultiplayerChat}) {
+        CHECK(offered(entry(id), kDesktop) && offered(entry(id), kTouch));
+    }
     keeps_game_pages_short();
     keeps_every_old_option();
     offers_hdr_look_everywhere();

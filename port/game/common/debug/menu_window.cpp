@@ -1251,4 +1251,15 @@ void menu_window(const Shown& shown) {
     draw_window(bar, ease, tab, static_cast<int>(tabs.size()));
 }
 
+void open_chat_controls() {
+    const auto tabs = bar_tabs();
+    for (std::size_t i = 0; i < tabs.size(); ++i) {
+        if (tabs[i].catalog == static_cast<int>(menu::Tab::Controls)) {
+            s.menu_tab = static_cast<int>(i);
+            s.controls_sub_tab = 2;
+            return;
+        }
+    }
+}
+
 }  // namespace openrac::frontend::debug_overlay

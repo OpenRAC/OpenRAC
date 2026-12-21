@@ -1,0 +1,14 @@
+[
+  {
+    "body": "{\"format\":\"openrac-servers-1\",\"serial\":1,\"expires\":2000,\"servers\":[{\"name\":\"Test\",\"address\":\"one.test:7770\",\"key\":\"1111111111111111111111111111111111111111111111111111111111111111\"}]}",
+    "signature": "untrusted comment: test\nRURmaXh0dXJlMWbC11sA8eoaCqEdw4JNMpqG48FjOZXKMnRAsegVMBMuPUhMRtNjPk2XXHrA1aL6crk8vCEPmQoUCDjdWc/cgAE=\ntrusted comment: fixture\nrgcyHMHhLq9BI7CKR/eFjCwdVk/aX2phXVrwbs6Rg2TPeoCmSQWehT/fcHIO4IRnLyMisrg5f3QjGpHJKP7EAw=="
+  },
+  {
+    "body": "{\"format\":\"openrac-servers-1\",\"serial\":2,\"expires\":2000,\"servers\":[{\"name\":\"Test\",\"address\":\"two.test:7770\",\"key\":\"1111111111111111111111111111111111111111111111111111111111111111\"}]}",
+    "signature": "untrusted comment: test\nRURmaXh0dXJlMb6OvAzagYdxgHcYX3MfAGiUIPowj3VEFvGfkMsxeILvq8DB66hHhul0smIzi+sAk5BUUhaMhQhHiZJTYhxg7gc=\ntrusted comment: fixture\nx02YmGMdAsGBL0aWnAHUhiNWLz5HFNojhdHTwLYW1uu9WvmQ2ovIH7Y7cMoRE69je+8rKScuGC2aSciiOAO2DQ=="
+  },
+  {
+    "body": "{\"format\":\"openrac-servers-1\",\"serial\":2,\"expires\":2000,\"servers\":[{\"name\":\"Test\",\"address\":\"fork.test:7770\",\"key\":\"1111111111111111111111111111111111111111111111111111111111111111\"}]}",
+    "signature": "untrusted comment: test\nRURmaXh0dXJlMaosK2sXfAeAbxEBck0y3gNDAZnYytaJ3C+SQp8DVS/ndv5mdPE/f3UAUKMpuAwdfOtaC/HuAA97NrBSBJNokwI=\ntrusted comment: fixture\nmrEcJ11GMfC2eVyIumCrWjFkKyVvhIGMTM7Kvsfqs/mhd8/3mB+rI2NiJfvVscES9FlPDBw/C//QsSWuxsbQCQ=="
+  }
+]

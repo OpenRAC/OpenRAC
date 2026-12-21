@@ -372,6 +372,13 @@ WorldShrubs and UiQuad commands, and every command is placed: 0 dropped. The tit
 identical to `OPENRAC_UI_REPLAY=1`. The earlier report of two drops out of three predates #779's list
 ownership (`openrac_frame_list_begin`), which retires a rebuilt buffer's old recording.
 
+rac3 announces its lists the same way (`rac3-pal/host/frame_list_owner.h`): the boot program's reset
+and swap (`func_003A94C0`, `func_003A9508`), frontbin's and the single-player levels' copies, the
+multiplayer core's, level 39's and each map's (`mp.c`, `mp_maps.c`) call it after the game's own.
+Before that, the commands recorded for a buffer waited for tags the rebuilt list never reached, and a
+frame the multiplayer match left was logged as `Fill anchor ... dropped: no tag reached` (every
+frame of a map's list was dropped as well).
+
 ## 9. Tests
 
 - `frame_record_test`: a recorded frame ordered without any DMA data; the game's screen stamped on

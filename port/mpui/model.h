@@ -23,6 +23,9 @@ struct Row {
     bool enabled = true;    // A disabled row is drawn dim and refuses Cross.
     std::map<std::string, std::string, std::less<>> cells;  // The row's texts, by column field.
 
+    std::uint32_t accent = 0;  // Optional team stripe on the left.
+    bool local = false;
+
     // Returns the cell of `field`, or an empty text when the row has none.
     std::string_view cell(std::string_view field) const;
 };
@@ -41,6 +44,9 @@ public:
 
     // Returns the most rows the table can hold, 0 when none is known.
     std::size_t capacity() const { return m_capacity; }
+
+    // Scroll and pointer capture follow a stable key even when focus leaves the table.
+    std::size_t follow(std::uint32_t key, std::size_t fallback) const;
 
     // Returns the index of the row with `key`, or rows().size() when there is none.
     std::size_t find(std::uint32_t key) const;

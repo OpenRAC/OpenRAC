@@ -21,6 +21,14 @@ std::size_t Table::find(std::uint32_t key) const {
     return static_cast<std::size_t>(it - m_rows.begin());
 }
 
+std::size_t Table::follow(std::uint32_t key, std::size_t fallback) const {
+    const auto found = find(key);
+    if (found < m_rows.size()) {
+        return found;
+    }
+    return m_rows.empty() ? 0 : std::min(fallback, m_rows.size() - 1);
+}
+
 Table& Model::table(std::string_view name) {
     auto it = m_tables.find(name);
 

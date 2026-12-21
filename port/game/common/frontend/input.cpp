@@ -345,9 +345,11 @@ void after_scripts(int port, std::uint16_t* buttons, std::uint8_t analog[4]) {
         menus_after_mods(port, *buttons);
     }
 
+    debug_overlay::ping_controls(port, *buttons, analog);
+
     // Keep the game at its own camera/player pose while the developer flies independently.
     // Nothing pressed (0xffff, active low) and both sticks at the centre, 128.
-    if (debug_overlay::free_camera_enabled()) {
+    if (debug_overlay::chat_captures(port) || debug_overlay::free_camera_enabled()) {
         *buttons = 0xffff;
         std::fill_n(analog, 4, std::uint8_t{128});
     }
@@ -537,7 +539,8 @@ KeyboardMouseView keyboard_mouse() {
 
     KeyboardMouseView view{
         &g->input.keyboard_mouse(),
-        debug_overlay::visible() || debug_menu::is_open() || debug_overlay::free_camera_enabled()
+        debug_overlay::visible() || debug_overlay::chat_captures(0) || debug_menu::is_open()
+            || debug_overlay::free_camera_enabled()
     };
 
     // The keyboard is player 2's (players.h): the port's own keyboard table presses its pad, and

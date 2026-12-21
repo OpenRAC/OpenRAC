@@ -1,0 +1,56 @@
+kind	class	channel	variant	bytes	publisher	condition
+1	2	*	original	2+payload	member	one complete item
+10	2	*	typed	3+payload	member	flags & ~0xD0 == 0
+1,10	2	0	change	28	slot[0]	finite vec3 at 4 and 16
+1,10	2	1	damage	32	member	finite hit position
+1,10	2	2	proximity	3	member	command[1] in 1..4
+1,10	2	3	vehicle	36	member	UID type 3 and finite vectors
+1,10	2	4	killed	12	slot[2]	killer in room or -1 and random < 16
+1,10	2	5	state	104	host	command[12] in 0..7
+1,10	2	5	probe	104	member	command[12] in 128..129
+1,10	2	5	end	104	host	command[12] == 130 and paired kind 5 if width > 8
+1,10	2	7	0/109A	52	creator	index at 48 or -1
+1,10	2	7	0/109D	68	creator	index at 64 or -1
+1,10	2	7	0/109F	32	creator	index at 24
+1,10	2	7	0/19F6	28	creator	index at 24
+1,10	2	7	0/1A1B	40	creator	index at 24
+1,10	2	7	0/1A91	28	creator	index at 24
+1,10	2	7	1/target	24	owner	argument may be target UID
+1,10	2	7	1/0	28,36,40	owner	state or vector
+1,10	2	7	1/1	28	owner	state
+1,10	2	7	1/2	28,76	owner	state or three vectors and time
+1,10	2	7	1/3	28,32	owner	state
+1,10	2	7	1/5	36	owner	position
+1,10	2	7	1/7	40	owner	vector
+1,10	2	7	2	24	owner	destroy argument equals UID
+1,10	2	7	3	24+4*count	creator	group of 0..10 matching unit UIDs
+1,10	2	7	4	28	requester	argument equals sender
+1,10	2	7	5	28	owner	handoff to live client
+1,10	2	7	6	24	successor	claim argument equals sender
+1,10	2	9	pad	32+ceil(bits/8)+17*extension	local[25]	four changes of 0,5,10,15,19 bits
+1,10	2	10	spawn	32	slot[0]	finite vectors
+1,10	2	11	link	8	member	map in 41,42,45,51,52,55 and placed index < 256
+1,10	2	12	directed	12+count	member	count = (LE32[0] >> 4) & 63 and sender in bits 10..12
+1,10	2	12	vehicle	16	member	count == 4
+1,10	2	12	player/5..8	14	member	count == 2
+1,10	2	12	script	12+count	member	count in 0,1,2,4,5,6,7,8,12,13,16,28,40
+1,10	2	12	objective/1,2	12+count	member	count in 8,12,width,width+4
+1,10	2	14	fire	36	slot[2]&15	LE16[0] < 25
+1,10	2	15	impulse	16	member	target[13]&15 in room and finite vector
+1,10	2	16	join	88	member	one account and one or two terminated local identities
+1,10	2	17	edit	32	local[0]	state 0 or 6 and terminated identity
+1,10	2	17	leave	32	local[0]	state 1
+1,10	2	17	release	32	host	state 2,3,4 to recipient local ordinal
+1,10	2	17	loaded	32	local[0]	state 8 after START
+1,10	2	18	answer	4	host	LE32[0] in 0..5
+1,10	2	19	talk	4	member	LE32[0] in 0..1
+2	-	-	player	160	owner	type 0 and creator owns slot
+2	-	-	settings	436,440,444	host	type 1 and owner host or -1
+3	-	-	destroy	4	publisher	known object
+4	-	-	wide	740,744	host	width > 8 and companion matches id and revision
+5	-	-	scores	1+9*(width-8)	host	width > 8
+6	-	-	roster	3+30*count,3+38*count	host	version 1 and distinct member and ordinal pairs
+7	-	-	request	8,37	local[1]	op 1 with optional nonzero sequence and edit mask
+8	-	-	replay	0	member	empty
+9	-	-	kinds	0	member	empty
+9	-	-	controls	1	host	value 1

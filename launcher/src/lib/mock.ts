@@ -401,7 +401,7 @@ let config: Config = {
     ? "/home/you/Games/PS2"
     : null,
   lastVersion: null,
-  discordRpc: true,
+  discordRpc: false,
   checkUpdates: true,
   // ?modupdates: the mods are looked at when the launcher starts, and the lock-strafe has an update.
   // Off otherwise, so its prompt does not cover every page of the preview.
@@ -4264,6 +4264,11 @@ export async function mockCall(
         path: "",
       });
     }
+    case "server_list": {
+      const { mockDiscovery } = await import("./serverList");
+
+      return delay(mockDiscovery(args.request as import("./serverList").DiscoveryRequest));
+    }
     case "multiplayer_server_test":
       // The official hub answers; any other does not, so both results can be seen.
       await delay(null);
@@ -4272,6 +4277,16 @@ export async function mockCall(
         throw new Error(`no answer from ${String(args.host)}:${String(args.port)}`);
 
       return null;
+    case "player_social":
+      throw new Error("Open the launcher to use your social profile.");
+    case "player_account": {
+      const action = (args.request as { action: string }).action;
+
+      if (action !== "state" && action !== "refresh")
+        throw new Error("Open the launcher to manage your player key.");
+
+      return { state: "guest", words: [], positions: [], devices: [] };
+    }
     case "player_name_used":
       // A mod that uses the Multiplayer name is on, unless ?nomods.
       return delay(!query.has("nomods"));

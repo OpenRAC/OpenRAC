@@ -35,6 +35,8 @@ ASM_MARK = "openrac_asm_"
 _SYMBOL_OFFSET = re.compile(r"^\s*([A-Za-z_]\w*)\s*([+-])\s*(0[xX][0-9A-Fa-f]+|\d+)\s*$")
 # The suffix of a global's $gp view (common.h's SDATA): the same global under another label.
 _GP_VIEW = "__gp"
+# A $gp slot's name (rac3-decomp's D_001E1B48_sda): its address under another program's $gp.
+SDA_VIEW = re.compile(r"D_([0-9A-Fa-f]{8})_sda")
 
 # Helpers whose bodies are the decompilation's inline assembly
 # (include/common.h): the runtime has host versions (guest.h).
@@ -152,6 +154,10 @@ class Program:
     # Another release's view of the primary's C: at one address, the release's own C answers before
     # the primary's C under the release's name for that place (FUN_..., an F<hash>_FUN_...).
     release_view: bool = False
+    # An address view restores symbol keys but keeps the source's local type names.
+    # The part built later from the disc needs the same spellings as the port.
+    address_view: bool = False
+    own_level_first: bool = False  # hostgen.json "own_level_first": a level's own function first at its address
     caller_aliases: bool = False  # hostgen.json "caller_aliases": per-caller declarations of wrapped functions are them
     from_assembly: set = field(default_factory=set)  # C left out for C from the instructions (hostgen.json "from_assembly")
     vu_flush: bool = False  # hostgen.json asm.vu_flush, for VU0 inline assembly written as C (vu0asm.py)
@@ -165,6 +171,9 @@ class Program:
     # hostgen.json "place_kinds_as_levels": another program's name the catalogue gives the levels'
     # copies -> the levels' own name for them, which a level's unit means by it (read_places).
     kind_renames: dict = field(default_factory=dict)
+    # hostgen.json "place_levels": the levels whose programs this executable loads, or None for every
+    # level the catalogue has (keep_place_levels).
+    place_levels: frozenset | None = None
     by_place: dict = field(default_factory=dict)  # (overlay, address) -> the symbol defined there
     level_names: dict = field(default_factory=dict)  # a level's build's name -> (overlay, address)
     splits_keep_names: bool = False  # hostgen.json: a level's name of a split place is the variant
@@ -181,6 +190,10 @@ class Program:
     # hostgen.json "global_views": a datum's name with a word after its number (D_001A7390_sda) is
     # that datum's (lower.py GLOBAL_VIEW). Only Going Commando sets it.
     global_views: bool = False
+    # hostgen.json "sda": {"story_gp": ..., "gp": ...}: a $gp slot named after its address under
+    # another program's $gp (rac3-decomp's D_001E1B48_sda, $gp + 0x5298) is at this program's $gp
+    # plus the same offset (data_address). None: the name's number is the address.
+    sda: tuple[int, int] | None = None
     executable_starts: set = field(default_factory=set)  # hostgen.json "executable_functions"
     # hostgen.json "level_twins": functions of the executable that the levels' programs carry, entered
     # away from the address their name says (Going Commando's func_0031FC28, the ammo pickup's update,
@@ -236,6 +249,14 @@ class Program:
                 overlay = m.groupdict().get("overlay")
                 named = [(int(overlay) if overlay is not None else -1, int(m.group("addr"), 16))]
                 break
+        low = (getattr(self, "relocate", None) or (0, 0))[0]
+        if (named and self.place_levels is not None and named[0][0] in self.place_levels
+                and named[0][1] < low and symbol not in self.places):
+            # hostgen.json "place_levels": one of this program's levels named with an address below
+            # every level's program, which is the executable's function there. rac3-decomp spells the
+            # multiplayer core's functions so in level 39's C (func_L39_0011D534 is memset,
+            # func_L39_001959F8 0x001959F8): as level 39's they had no code, and memset did nothing.
+            named = [(-1, named[0][1])]
         if symbol in self.level_names:
             # A level's build knows this name: its pattern's address may be another game's.
             named = [self.level_names[symbol]]
@@ -274,6 +295,9 @@ class Program:
             # its place in the executable too, first, as its own address.
             exe = [p for p in named if p[0] < 0 and p not in self.places[symbol]]
             return exe + self.places[symbol]
+        if named and self.place_levels is not None and named[0][0] >= 0 and named[0][0] not in self.place_levels:
+            # A place in a level this executable does not load (hostgen.json "place_levels"): none here.
+            return []
         return named
 
     def level_copy_named(self, unit: str, name: str) -> str | None:
@@ -296,10 +320,16 @@ class Program:
         if fe:
             bare = f"func_{fe.group(2).upper()}"
             return self.kind_renames.get(bare, bare)
-        m = re.fullmatch(r"(func|FUN)_([0-9A-Fa-f]{8})_[0-9A-Fa-f]{8}", name)
+        m = re.fullmatch(r"(?:func|FUN)_((?:L\d\d_)?[0-9A-Fa-f]{8})_[0-9A-Fa-f]{8}", name)
         if not m:
             return None
-        return self.kind_renames.get(f"func_{m.group(2).upper()}")
+        bare = f"func_{m.group(1).upper()}"
+        # Shared multiplayer C declares the same callee separately for each caller
+        # (func_0038AF30_003FF9F0). Resolve the catalogue name before lower.py follows
+        # the running map's jal to a split copy. The suffixed name has no body.
+        if getattr(self, "level_copies", ()) and bare in self.splits:
+            return bare
+        return self.kind_renames.get(bare)
 
     def _any_place_owner(self) -> dict:
         """The catalogue's functions by every place they have: (overlay, address) -> name."""
@@ -348,6 +378,13 @@ class Program:
         return owner
 
     def data_address(self, symbol: str) -> int | None:
+        sda = SDA_VIEW.fullmatch(symbol) if self.sda is not None else None
+        if sda:
+            # A $gp slot (hostgen.json "sda"): the offset its number has from the other program's
+            # $gp, from this one's. The multiplayer program read the story's 0x001E1B48, its core's
+            # data, for its menus' camera moby (0x0024D258).
+            story_gp, gp = self.sda
+            return (gp + int(sda.group(1), 16) - story_gp) & 0xFFFFFFFF
         if symbol in self.symbols:
             return self.symbols[symbol]
         if symbol in self.level_names:
@@ -443,16 +480,22 @@ class Program:
                 continue
             tables.setdefault(place[0], []).append((place[1], sym))
             taken.add(place)
-        for entries in tables.values():
-            entries.sort(key=self._table_order)
+        for overlay, entries in tables.items():
+            entries.sort(key=lambda entry, overlay=overlay: self._table_order(entry, overlay))
         self._code_tables = tables
         return tables
 
-    def _table_order(self, entry: tuple[int, str]) -> tuple:
+    def _table_order(self, entry: tuple[int, str], overlay: int = -1) -> tuple:
         """By address; in a release view the release's own function first (the runtime keeps the
-        first, guest.cpp), not whichever name sorts first."""
+        first, guest.cpp), not whichever name sorts first. With hostgen.json "own_level_first", a
+        level's own function (func_L40_… in level 40's table) before another level's function
+        placed at the same address ("places_are_functions"): Up Your Arsenal's multiplayer maps
+        carry copies of level 39's code, and level 39's translation run in level 40 calls level
+        39's functions by name, where level 40's own copies are the port's (libraries.tsv: the
+        maps' draw passes); level 40's tie pass ran level 39's VU code and faulted."""
         addr, sym = entry
-        return (addr, self.release_view and _TWIN.match(sym) is not None, sym)
+        own = self.own_level_first and overlay >= 0 and sym.startswith(f"func_L{overlay:02d}_")
+        return (addr, self.own_level_first and not own, self.release_view and _TWIN.match(sym) is not None, sym)
 
     def places_without_function(self) -> list[str]:
         """The catalogue's places of functions with C that no table entry answers: a call through
@@ -1451,6 +1494,76 @@ def read_places(path: Path, program: Program) -> int:
                 program.sizes[name] = int(cols[2])
             count += 1
     return count
+
+
+def named_level(name: str) -> int | None:
+    """The level a catalogue name gives (func_L39_005189A0, D_L01_001DFD00, a unit's
+    src/levels/shared/L01_0041BFE8.c or src/levels/39_multiplayer_menu/...), or None."""
+    m = re.match(r"(?:func|FUN|D)_L(\d\d)_", name) or _UNIT_LEVEL.search(name)
+    return int(m.group(1)) if m else None
+
+
+def foreign_level(program: Program, name: str) -> int | None:
+    """The level NAME gives when it is not one this program loads (hostgen.json "place_levels"):
+    a name of another executable's level, whose C is written with that executable's addresses."""
+    levels = getattr(program, "place_levels", None)
+    level = named_level(name) if levels is not None else None
+    if level is None or level in levels:
+        return None
+    # A folded function whose copies here are all variants (split_places.tsv) is called through
+    # them: the caller's own jal picks one (lower.py _folded_places).
+    return None if program.splits.get(name) else level
+
+
+def keep_place_levels(program: Program) -> dict[str, str]:
+    """hostgen.json "place_levels": the levels whose programs this executable loads. rac3-decomp's
+    catalogue names a function after its first place, so the engine code that the multiplayer
+    executable's levels (39-53) share with the story levels is func_L01_...: its C is written with
+    the story's addresses, below the multiplayer executable's level programs (0x001DFD00 is a level
+    1 global there, and the multiplayer executable's own data here). The places in other levels are
+    dropped, and a function named after another executable's level is named after its first place
+    here (func_L01_0041BFE8 is func_L39_0059BD60), as a front end's function is (read_places): it is
+    translated from this program's own instructions, and a level's unit that calls it by the other
+    name calls this one (kind_renames). Returns the renames."""
+    levels = program.place_levels
+    if levels is None:
+        return {}
+    places = {}
+    for name, where in program.places.items():
+        own = [p for p in where if p[0] in levels]
+        if own:
+            places[name] = own
+    renames = {}
+    for name in sorted(places):
+        level = named_level(name)
+        if level is None or level in levels:
+            continue
+        first_level, first = min(places[name])
+        new = f"func_L{first_level:02d}_{first:08X}"
+        moved = places.pop(name)
+        places[new] = sorted(set(places.get(new, [])) | set(moved))
+        if name in program.sizes:
+            program.sizes.setdefault(new, program.sizes[name])
+        renames[name] = new
+    program.places = places
+    # The variants split off a folded function (split_places.tsv) keep their places here; a name left
+    # with none of its own (func_L01_00422FE0, whose one multiplayer copy is its variant
+    # func_L39_005189F8) is still called by that name, and the caller's own jal picks the variant
+    # (lower.py _folded_places, foreign_level).
+    splits: dict[str, list] = {}
+    for name, where in program.splits.items():
+        own = [p for p in where if p[0] in levels]
+        if own:
+            key = renames.get(name, name)
+            splits[key] = sorted(set(splits.get(key, [])) | set(own))
+    program.splits = splits
+    program.split_parent = {v: renames.get(p, p) for v, p in program.split_parent.items() if v in places}
+    # A front end's function read_places named after a story level's place: this program's name.
+    for other, name in list(program.kind_renames.items()):
+        if name in renames:
+            program.kind_renames[other] = renames[name]
+    program.kind_renames.update(renames)
+    return renames
 
 
 def read_level_twins(path: Path, program: Program) -> int:

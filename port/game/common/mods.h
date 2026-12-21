@@ -20,6 +20,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "mod_manifest.h"
@@ -114,6 +115,8 @@ struct Host {
     int hook_count = 0;                // How many `hooks` holds.
     std::filesystem::path list;        // plugins.json; the mods' folders are beside it
     std::filesystem::path stack;  // the stacked data packs' stack.json; empty: none in this run
+    // The mounted map, destination and replacement packs to report at online admission.
+    std::vector<std::pair<std::string, std::string>> overrides;
     bool purist = false;          // --no-mods: nothing is read or loaded
     int (*loaded_level)(void) = nullptr;  // The level loaded now (openrac_api.loaded_level).
     // Where the pad library looks for a callback on each report (game_host.h,

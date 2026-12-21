@@ -115,6 +115,8 @@ CONDITIONAL = {"beq", "bne", "blez", "bgtz", "bltz", "bgez", "beql", "bnel", "bl
                "bgezl", "bc1f", "bc1t", "bc1fl", "bc1tl"}
 
 
+_OTHER_LEVEL = re.compile(r"^func_L(\d\d)_")  # a level's function by its name (own_level_first)
+
 class AsmUnsupported(Exception):
     """An instruction or a shape of code this does not write; the function stays a stub."""
 
@@ -1404,6 +1406,20 @@ class Translator:
     # ---- Calls ----
 
     def _callee(self, target: int, name: str | None) -> str | None:
+        sym = self._callee_any(target, name)
+        p = self.program
+        if sym is not None and getattr(p, "own_level_first", False) and self.home >= 0:
+            # hostgen.json "own_level_first": a jal into the level's own code calls the level's own
+            # function there, not another level's that the catalogue places at that address (Up Your
+            # Arsenal's level 40 called level 39's C of its copies, which read level 39's data and
+            # faulted on 0xCDCDCD00).
+            other = _OTHER_LEVEL.match(sym)
+            own = f"func_L{self.home:02d}_{target:08X}"
+            if other is not None and int(other.group(1)) != self.home and own in p.functions:
+                return own
+        return sym
+
+    def _callee_any(self, target: int, name: str | None) -> str | None:
         p = self.program
         if name and (name in p.functions or any(pt.match(name) for pt in p.code_names)):
             sym = p.canonical(name)
@@ -2913,6 +2929,11 @@ def apply_signatures(program: Program, a: dict, discovered: bool, host_text: str
         f = program.functions.get(sym)
         if sym in a.get("signatures", {}) or sym in program.host:
             continue
+        # The lobby's original still takes its C arguments when the wide-room edits require
+        # its instructions. Only the per-map wrappers use the copies' register prototype.
+        if (sym in getattr(program, "wide_functions", ()) and sym in program.c_left_out
+                and sym not in program.map_wrappers):
+            continue
         if (f is None and not discovered) or (f is not None and f.unit is None):
             copies[sym] = text
     for sym, text in {**a.get("signatures", {}), **copies}.items():
@@ -3025,7 +3046,8 @@ def run(program: Program, cfg: dict, source: Path, host_text: str = "", jobs: in
         # With the port's interface ("interface", asmext.py): what the disc would have given, the
         # translated functions called through slots the part built from the disc fills.
         if a.get("interface_path") and Path(a["interface_path"]).is_file():
-            stage.external = asmext.apply(program, asmext.read(Path(a["interface_path"])))
+            interface = asmext.read(Path(a["interface_path"]), named=program.address_view)
+            stage.external = asmext.apply(program, interface)
             stage.program = program
             # As below: a C wrapper's result from one of them, known now.
             if a.get("results_before_calls"):

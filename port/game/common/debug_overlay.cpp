@@ -36,6 +36,9 @@
 #include "common/stats.h"
 #include "debug/menu_ui.h"
 #include "debug/overlay.h"
+#ifdef OPENRAC_VOICE
+#include "debug/voice.h"
+#endif
 #include "debug/ui_scale.h"
 #include "frontend.h"
 #include "frontend/shortcuts.h"
@@ -1185,8 +1188,8 @@ bool visible() {
 }
 
 bool wants_cursor() {
-    return s.menu_open || s.menu_at > 0.0f || visible() || s.object_viewer.open || picker_enabled()
-           || s.touch_editing || (s.photo.on && !s.photo.hidden);
+    return chat_captures() || s.menu_open || s.menu_at > 0.0f || visible() || s.object_viewer.open
+           || picker_enabled() || s.touch_editing || (s.photo.on && !s.photo.hidden);
 }
 
 namespace {
@@ -1617,6 +1620,9 @@ bool overlay_keeps(const SDL_Event& e) {
 bool event(const SDL_Event& e) {
     configure();
     release_scripted_pointer(e);
+    if (chat_event(e)) {
+        return true;
+    }
 
     // A press awaited for a binding (the Controls tab) takes the controllers and the keyboard.
     if (binding_capture_event(e)) {
@@ -1996,6 +2002,7 @@ void finish_prepared_screenshot(const Shown& shown) {
 
 bool needs_present(SDL_Window* window, const ImDrawData* prepared) {
     s.window = window;
+    update_chat();
     const bool capture = capture_busy() || s.shot_tick || !program::control::take_shot().empty();
 
     const bool scene_tools = s.enhanced_settings || s.material_settings || s.meat_proxy_review
@@ -2029,6 +2036,9 @@ void draw_windows(const Shown& shown) {
     // Photo mode's look goes on the game's picture, under everything the port draws.
     photo_mode_look(shown);
     begin_ui_frame(shown);
+#ifdef OPENRAC_VOICE
+    voice_menu_tick();
+#endif
     enhanced_settings_window(shown);
     meat_proxy_review_window(shown);
     material_settings_window(shown);

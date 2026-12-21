@@ -263,7 +263,7 @@ launcher's Settings, Controls change them.
 | Full screen | `shortcut_full_screen` | `F11,Alt+Enter` |
 | Volume down | `shortcut_volume_down` | `F9` |
 | Volume up | `shortcut_volume_up` | `F10` |
-| Frame counter | `shortcut_frame_counter` | `F2` |
+| Frame counter (during an online match F2 opens the Players roster instead) | `shortcut_frame_counter` | `F2` |
 | Enhanced graphics | `shortcut_enhanced_graphics` | `F4` |
 | Show or hide the texture pack | `shortcut_texture_pack` | `Ctrl+F2` |
 | Photo mode ([PHOTO_MODE.md](PHOTO_MODE.md)) | `shortcut_photo_mode` | `Ctrl+F12` |

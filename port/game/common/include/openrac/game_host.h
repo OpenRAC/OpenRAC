@@ -131,6 +131,14 @@ extern const char* openrac_game_card_dir;
  * (launcher/core/src/saves.rs reads it). */
 extern const char* openrac_game_loaded_mods;
 
+/* Borrowed until loader shutdown. Enumerate on the game thread from zero to the first null id.
+ * Online counts all external modules and data mounts, even ones that leave saves unmarked. */
+struct openrac_online_mod {
+    const char* id;
+    const char* name;
+};
+struct openrac_online_mod openrac_game_online_mod(unsigned index);
+
 /* Returns 1 when memory card slot `slot` holds a player's save that has mods in it: its mark names
  * a mod that changed the game in progress, then or in a save it was continued from (lib/mc.c).
  * 0 for a plain save, an empty slot and a slot out of range. Reads files: call it seldom. */
@@ -157,6 +165,187 @@ extern void (*openrac_game_save_read)(const char* path, int slot);
  * rac1/host/boot.c), before the save it may write right after: the mods' data starts empty. A game
  * without it is still seen starting one once it plays with no save of its own (save_slot_current). */
 extern void (*openrac_game_new_game)(void);
+
+/* Online chat is installed by the game at login and removed when the game link closes.
+ * All access runs on the game/window thread. The frontend owns input and version. */
+struct openrac_player_card {
+    int visibility, platform, input, official;
+    char other[17], version[33], build[33], mods[5];
+};
+
+struct openrac_chat_member {
+    int32_t session;
+    uint64_t account;
+    int32_t game_id; /* Medius id shown in Players and Player Details. */
+    int client, team, muted;
+    unsigned ping_muted; /* One bit per local player on this console. */
+    int voice, speaking; /* 0 absent, 1 ineligible, 2 eligible. Speaking is local playout. */
+    char name[129];
+    struct openrac_player_card card;
+};
+
+struct openrac_chat_line {
+    int64_t time;
+    int32_t sender;
+    int team, channel, quick;
+    char name[129], text[129];
+    struct openrac_player_card card;
+};
+
+/* ROSTER is indexed by game slot. Session zero means empty, team -1 individual. */
+struct openrac_online_seat {
+    int32_t session;
+    int local, team;
+};
+
+/* Rendered camera and the first local character of each speaking console. The window
+ * consumes these values synchronously, before the next overlay can replace the map. */
+struct openrac_transport;
+
+struct openrac_voice_scene {
+    uint32_t revision;
+    int mode, spatial, admitted;
+    float eye[3], left[3];
+
+    struct {
+        int valid;
+        float position[3];
+    } heroes[24];
+};
+
+/* Map controls use the same indices for pad navigation and hit testing. Only the
+ * window edits a draft. The map publishes the hit areas it actually drew, in
+ * fractions of the 4:3 picture including both players' views. */
+enum openrac_chat_action {
+    OPENRAC_CHAT_SHIFT = 45,
+    OPENRAC_CHAT_CAPS,
+    OPENRAC_CHAT_SPACE,
+    OPENRAC_CHAT_DONE,
+    OPENRAC_CHAT_DELETE,
+    OPENRAC_CHAT_CANCEL,
+    OPENRAC_CHAT_CHANNEL,
+    OPENRAC_CHAT_SWITCH,
+    OPENRAC_CHAT_OLDER,
+    OPENRAC_CHAT_NEWER,
+    OPENRAC_CHAT_PLAYERS,
+    OPENRAC_CHAT_MUTE,
+    OPENRAC_CHAT_MUTE_VOICE,
+    OPENRAC_CHAT_OPEN,
+    OPENRAC_CHAT_TALK,
+    OPENRAC_CHAT_ACTIONS
+};
+
+struct openrac_chat_editor {
+    int open, team, quick, wheel, rejected, page, caps, choice, offset;
+    int32_t player; /* The displayed session, independent of the roster's order. */
+    uint64_t account;
+    int order[8];
+    char text[129];
+    /* The window owns the byte selection. The HUD publishes the measured
+     * caret stops and the draft's row in the same picture as its buttons. */
+    int caret, anchor;
+    float edit_x[129], edit_y, edit_half_h;
+    /* A menu sound the map plays with its next picture: 3 a cursor move, 4 a choice. */
+    int sound;
+};
+
+struct openrac_chat_hit {
+    float x, y, half_w, half_h;
+};
+
+struct openrac_match_hud {
+    int visible, touch, views;
+    /* Live scoreboard, published only by the map's drawing callback. */
+    uint32_t score_tick;
+    int score_pages, score_step;
+    int voice, talk, held, waiting;
+    int pressed;         /* Any talk control (key, pad button or finger) is down. */
+    int permission;      /* 1 requests microphone help, 2 already shown for this denial. */
+    const char* warning; /* Static status text published with the voice snapshot. */
+    struct openrac_chat_editor editor[2];
+    struct openrac_chat_hit hit[2][OPENRAC_CHAT_ACTIONS];
+    int pages;
+    char keys[4][45][4]; /* Each disc key as one UTF-8 character. */
+    uint16_t glyphs[256];
+};
+
+struct openrac_online_session {
+    int active, match, staging, extended, input;
+    struct openrac_match_hud hud;
+
+    /* The lobby consumes a compose request on its next screen update. */
+    struct {
+        int pending, quick, order[8];
+    } room_chat;
+
+    int32_t session, host;
+    const char* version;
+    const char* quick[8];
+    int count, lines;
+    struct openrac_chat_member members[32];
+    struct openrac_online_seat seats[24];
+
+    /* The scoring slots stop changing when the match ends. */
+    struct {
+        int32_t session;
+        int local;
+        uint64_t account;
+    } results[24];
+    struct openrac_chat_line history[64];
+    /* A negative quick id sends text. Zero return means the line was refused. */
+    int (*send)(int team, int quick, const char* text);
+    void (*mute)(int32_t session);
+    int64_t (*now)(void);
+
+    /* Team markers. The frontend only selects a kind (1..4); the game owns the ray and HUD. */
+    struct {
+        unsigned players;
+        int selection[2], release[2], touch;
+    } ping;
+
+    void (*mute_ping)(int32_t session, int local);
+    struct openrac_voice_scene voice;
+    void (*voice_setup)(const struct openrac_transport* link, const uint8_t* body, size_t size);
+    void (*voice_tick)(int log);
+    int (*voice_mute)(const struct openrac_chat_member* player, int toggle);
+    void (*voice_close)(int logout);
+    /* The game thread owns relay framing. A failed send queues the same body on TCP. */
+    int (*state_send)(const uint8_t* body, size_t size);
+    size_t (*state_receive)(uint8_t* body, size_t capacity, unsigned* dropped);
+
+    /* A negotiated game server supplies the available actions for each current session.
+     * `trusted`: host for trusted players only (the server checks scores; none go on the wire). */
+    struct {
+        int platform, available, voice, same_input, same_platform, hidden, actions;
+        int trusted;
+        int32_t selected;
+        int action;
+        const char* (*label)(int32_t session, int action);
+        int (*run)(int32_t session, int action);
+    } filters;
+};
+
+extern struct openrac_online_session openrac_online;
+
+/* The in-match Players panel's entries, in order. An entry that does not apply to the shown
+ * player is greyed and the cursor passes over it, as the pause menu's are (func_L39_005E4150). */
+enum {
+    OPENRAC_ROSTER_MUTE,
+    OPENRAC_ROSTER_MUTE_VOICE,
+    OPENRAC_ROSTER_CANCEL,
+    OPENRAC_ROSTER_ROWS
+};
+
+static inline int openrac_roster_row(const struct openrac_chat_member* player, int row) {
+    if (row == OPENRAC_ROSTER_CANCEL) {
+        return 1;
+    }
+    if (!player || player->session == openrac_online.session) {
+        return 0;
+    }
+    return row == OPENRAC_ROSTER_MUTE ? openrac_online.mute != 0
+                                      : player->voice == 2 && openrac_online.voice_mute != 0;
+}
 
 /* The console's language setting (sceScfGetLanguage): 1 English, 2 French,
  * 3 Spanish, 4 German, 5 Italian. */

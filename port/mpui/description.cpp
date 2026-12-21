@@ -31,12 +31,10 @@ constexpr std::size_t MAX_SCREENS = 16;
 constexpr std::size_t MAX_COLUMNS = 8;
 constexpr std::size_t MAX_ITEMS = 24;
 constexpr std::size_t MAX_CHOICES = 16;
-constexpr std::size_t MAX_ENTRIES = 32;
-constexpr std::size_t MAX_OPTIONS = 16;
 constexpr std::size_t MAX_ANNOUNCEMENTS = 8;
 
 // The most players a room may claim, and the most rows a table may show at once.
-constexpr int MAX_PLAYERS = 64;
+constexpr int MAX_PLAYERS = 24;
 constexpr int MAX_ROWS = 32;
 
 // The share of a table's width, in percent, that all its columns may take.
@@ -67,10 +65,20 @@ void check_keys(
     // Every key is checked, so a typo is refused as well as a newer schema's key.
     for (const auto& [key, value] : object.members()) {
         // A key this schema does not know is a newer schema's, which this client cannot show.
-        if (std::find(allowed.begin(), allowed.end(), key) == allowed.end()) {
+        if (value.is_null() || std::find(allowed.begin(), allowed.end(), key) == allowed.end()) {
             refuse(std::format("{} has an unknown key {}", where, key));
         }
     }
+}
+
+// A C string must survive transport without a hidden tail or a font control.
+bool valid_text(const json::Value& value, std::size_t limit) {
+    if (!value.is_string() || value.string().size() > limit) {
+        return false;
+    }
+    return std::none_of(value.string().begin(), value.string().end(), [](unsigned char c) {
+        return c < 0x20 || c == 0x7F;
+    });
 }
 
 // Returns the string `key` of `object`, refused when it is not a string or longer than `limit`.
@@ -86,7 +94,7 @@ std::string read_text(
     }
 
     // A present text must be a string the screen can hold.
-    if (!value.is_string() || value.string().size() > limit) {
+    if (!valid_text(value, limit)) {
         refuse(std::format("{} is not a string of at most {} bytes", key, limit));
     }
 
@@ -162,7 +170,7 @@ std::vector<std::string> read_texts(
     // Every text of the list, in order.
     for (const json::Value& item : read_list(object, key, count)) {
         // Every entry of a list of texts is a bounded string.
-        if (!item.is_string() || item.string().size() > limit) {
+        if (!valid_text(item, limit)) {
             refuse(
                 std::format("{} holds an item that is not a string of at most {} bytes", key, limit)
             );
@@ -205,15 +213,14 @@ Column read_column(const json::Value& object) {
 
 // Reads one item of a screen.
 Item read_item(const json::Value& object) {
-    check_keys(object, "an item", {"kind", "label", "action", "key", "choices", "value"});
     const std::string kind = read_text(object, "kind", MAX_NAME, true);
     Item item;
-    item.label = read_text(object, "label", MAX_TEXT);
+    item.label = read_text(object, "label", kind == "text" ? MAX_TEXT : MAX_LABEL);
     item.action = read_action(object, "action");
-    item.choices = read_texts(object, "choices", MAX_CHOICES, MAX_LABEL);
 
     // The kind decides which of the other keys mean something.
     if (kind == "text") {
+        check_keys(object, "text", {"kind", "label", "key"});
         item.kind = ItemKind::TEXT;
 
         // A text with a key is one the binding writes (a count, a countdown).
@@ -221,8 +228,11 @@ Item read_item(const json::Value& object) {
             item.key = read_identifier(object, "key");
         }
     } else if (kind == "button") {
+        check_keys(object, "a button", {"kind", "label", "action"});
         item.kind = ItemKind::BUTTON;
     } else if (kind == "choice") {
+        check_keys(object, "a choice", {"kind", "label", "action", "key", "choices", "value"});
+        item.choices = read_texts(object, "choices", MAX_CHOICES, MAX_LABEL);
         item.kind = ItemKind::CHOICE;
         item.key = read_identifier(object, "key");
 
@@ -233,6 +243,7 @@ Item read_item(const json::Value& object) {
 
         item.value = read_int(object, "value", 0, static_cast<int>(item.choices.size()) - 1, 0);
     } else if (kind == "table") {
+        check_keys(object, "a table", {"kind", "action", "key"});
         item.kind = ItemKind::TABLE;
         item.key = read_identifier(object, "key");
     } else {
@@ -253,8 +264,14 @@ ScreenSpec read_screen(const json::Value& object) {
 
     // The columns' widths add up across the table.
     for (const json::Value& column : read_list(object, "columns", MAX_COLUMNS)) {
-        screen.columns.push_back(read_column(column));
-        width += screen.columns.back().width;
+        Column next = read_column(column);
+        if (std::any_of(screen.columns.begin(), screen.columns.end(), [&](const Column& existing) {
+                return existing.field == next.field;
+            })) {
+            refuse(std::format("duplicate column {} on {}", next.field, screen.id));
+        }
+        width += next.width;
+        screen.columns.push_back(std::move(next));
     }
 
     // Columns past the table's width would draw over its edge.
@@ -280,79 +297,153 @@ ScreenSpec read_screen(const json::Value& object) {
     return screen;
 }
 
-// Reads a mode or a map.
-Entry read_entry(const json::Value& object, bool is_map) {
-    check_keys(object, is_map ? "a map" : "a mode", {"id", "name", "base", "modes"});
-    Entry entry;
-    entry.id = read_int(object, "id", 0, 0xFFFF, -1);
-    entry.name = read_text(object, "name", MAX_LABEL, true);
-    entry.base = read_int(object, "base", 0, 0xFFFF, -1);
-
-    // Every entry is named by the game's own number.
-    if (entry.id < 0) {
-        refuse(std::format("{} '{}' has no id", is_map ? "map" : "mode", entry.name));
+// Game actions belong to specific controls. An untrusted screen can never
+// address a private dialog action or turn a button into a row selection.
+void validate_binding(const ScreenSpec& screen, const Description& description) {
+    const bool games = screen.id == "game_list";
+    const bool staging = screen.id == "staging";
+    const bool scores = screen.id == "scoreboard";
+    const bool bound = games || staging || scores;
+    bool table = false;
+    const auto has_column = [&](std::string_view field) {
+        return std::any_of(screen.columns.begin(), screen.columns.end(), [&](const Column& column) {
+            return column.field == field;
+        });
+    };
+    // One results layout serves every mode. Never hide the values that determine
+    // rank or the contributions whose headings the binding replaces.
+    if (scores
+        && (!has_column("score") || !has_column("deaths") || !has_column("objective")
+            || !has_column("detail"))) {
+        refuse("scoreboard requires score, deaths, objective and detail");
     }
-
-    // A map lists the modes it can be played in.
-    for (const json::Value& mode : read_list(object, "modes", MAX_ENTRIES)) {
-        // A map's modes are the game's mode numbers.
-        if (!is_map || !mode.is_number()) {
-            refuse(std::format("entry '{}' has modes that are not numbers of a map", entry.name));
+    for (const Column& column : screen.columns) {
+        const auto& field = column.field;
+        const bool valid =
+            field == "name" || (games && field == "players")
+            || (staging
+                && (field == "clan" || field == "team" || field == "skin" || field == "ready"))
+            || (scores
+                && (field == "score" || field == "kills" || field == "deaths" || field == "suicides"
+                    || field == "team" || field == "objective" || field == "detail"));
+        if (!valid || column.width <= 0) {
+            refuse(std::format("invalid column {} on {}", field, screen.id));
         }
-
-        entry.modes.push_back(static_cast<int>(mode.number()));
     }
-
-    return entry;
+    for (const Item& item : screen.items) {
+        const auto kind = item.action.kind;
+        const auto& target = item.action.target;
+        if (item.kind == ItemKind::TABLE) {
+            table = true;
+            if ((games && item.key == "games" && kind == ActionKind::GAME && target == "join")
+                || (staging && item.key == "players" && kind == ActionKind::GAME
+                    && target == "select")
+                || (scores && item.key == "scores" && kind == ActionKind::NONE)) {
+                continue;
+            }
+            refuse(std::format("invalid table on {}", screen.id));
+        }
+        if (item.kind == ItemKind::TEXT) {
+            if (kind != ActionKind::NONE
+                || (!item.key.empty() && !(staging && item.key == "status"))) {
+                refuse("invalid text binding");
+            }
+            continue;
+        }
+        if (item.label.empty() || (item.kind == ItemKind::CHOICE && kind != ActionKind::SERVER)) {
+            refuse("a choice needs a server action and controls need labels");
+        }
+        if (kind == ActionKind::SERVER || (!bound && kind == ActionKind::BACK)) {
+            continue;
+        }
+        if (kind == ActionKind::OPEN && description.screen(target) && target != "game_list"
+            && target != "staging" && target != "scoreboard") {
+            continue;
+        }
+        if (kind == ActionKind::GAME
+            && ((games && target == "create")
+                || (staging && (target == "start" || target == "leave" || target == "ready")))) {
+            continue;
+        }
+        refuse(std::format("invalid action {} on {}", target, screen.id));
+    }
+    if (table != bound || (bound && !has_column("name"))
+        || (!bound && (!screen.columns.empty() || screen.rows || screen.items.empty()))) {
+        refuse(std::format("invalid table or missing names on {}", screen.id));
+    }
 }
 
-// Reads a server option.
-Option read_option(const json::Value& object) {
-    check_keys(object, "an option", {"key", "label", "choices", "value", "scope"});
-    Option option;
-    option.key = read_identifier(object, "key");
-    option.label = read_text(object, "label", MAX_LABEL, true);
-    option.choices = read_texts(object, "choices", MAX_CHOICES, MAX_LABEL);
-
-    // An option is a choice; with no values it has nothing to show.
-    if (option.choices.empty()) {
-        refuse(std::format("option {} has no choices", option.key));
+// Controls are references to local widgets. No event code, action, arbitrary
+// widget index or edit contents can come from the server.
+void read_navigation(const json::Value& navigation, Description& description) {
+    static constexpr std::string_view controls[] =
+        {"online_play:button:connect", "online_play:button:create",
+         "online_play:button:find",    "online_play:button:city",
+         "online_play:button:stats",   "online_play:button:tips",
+         "online_play:list:players",   "city_select:list:cities",
+         "lobby:button:city",          "lobby:edit:chat",
+         "lobby:button:find",          "lobby:button:create",
+         "lobby:button:games",         "lobby:button:players",
+         "create_game:edit:name",      "create_game:choice:map",
+         "create_game:choice:mode",    "create_game:choice:players",
+         "create_game:choice:friends", "create_game:choice:clan",
+         "create_game:choice:local",   "create_game:choice:time",
+         "create_game:button:options", "create_game:button:create",
+         "player:button:join",         "player:button:actions",
+         "staging:button:start",       "staging:button:details",
+         "staging:list:players",       "picker:choice:team",
+         "picker:choice:skin",         "chat:button:shift",
+         "chat:button:caps",           "chat:button:space",
+         "chat:button:done",           "chat:button:delete"};
+    if (!navigation.is_object() || navigation.members().empty()) {
+        refuse("schema 2 requires a nonempty navigation object");
     }
-
-    option.value = read_int(object, "value", 0, static_cast<int>(option.choices.size()) - 1, 0);
-    const std::string scope = read_text(object, "scope", MAX_NAME);
-
-    // A game's rule is the host's to set; anything else is the player's own.
-    if (scope == "game") {
-        option.scope = OptionScope::GAME;
-    } else if (!scope.empty() && scope != "server") {
-        refuse(std::format("option {} has scope '{}', not server or game", option.key, scope));
+    for (const auto& [surface, items] : navigation.members()) {
+        if (!is_identifier(surface) || !items.is_array() || items.items().empty()
+            || items.items().size() > MAX_ITEMS) {
+            refuse("invalid navigation list");
+        }
+        auto& keys = description.navigation[surface];
+        for (const auto& item : items.items()) {
+            check_keys(item, "a native control", {"kind", "key"});
+            const auto kind = read_identifier(item, "kind");
+            const auto key = read_identifier(item, "key");
+            const auto reference = std::format("{}:{}:{}", surface, kind, key);
+            if (std::find(std::begin(controls), std::end(controls), reference) == std::end(controls)
+                || std::find(keys.begin(), keys.end(), key) != keys.end()) {
+                refuse(std::format("invalid or repeated native control {}", reference));
+            }
+            keys.push_back(key);
+        }
     }
-
-    return option;
 }
 
 // Reads the whole description from its parsed top value.
 Description read_description(const json::Value& top) {
-    check_keys(
-        top,
-        "the description",
-        {"schema", "name", "revision", "limits", "text", "modes", "maps", "options", "screens"}
-    );
-
-    // A description of another schema means keys this client reads otherwise.
-    if (read_int(top, "schema", 0, 0xFFFF, 0) != SCHEMA_VERSION) {
-        refuse(std::format("schema is not {}", SCHEMA_VERSION));
+    Description description;
+    const int schema = read_int(top, "schema", 1, SCHEMA_VERSION, 0);
+    if (schema == 1) {
+        check_keys(
+            top, "the description", {"schema", "name", "revision", "limits", "text", "screens"}
+        );
+    } else if (schema == SCHEMA_VERSION) {
+        check_keys(
+            top,
+            "the description",
+            {"schema", "name", "revision", "limits", "text", "screens", "navigation"}
+        );
+        read_navigation(top["navigation"], description);
+    } else {
+        refuse("missing schema");
     }
 
-    Description description;
     description.name = read_text(top, "name", MAX_TITLE);
     description.revision = read_int(top, "revision", 0, 0x7FFFFFFF, 0);
 
     // Limits and text are optional blocks of their own.
     if (!top["limits"].is_null()) {
         check_keys(top["limits"], "limits", {"max_players"});
-        description.max_players = read_int(top["limits"], "max_players", 1, MAX_PLAYERS, 0);
+        description.max_players = read_int(top["limits"], "max_players", 2, MAX_PLAYERS, 0);
     }
 
     // The lobby's text block.
@@ -361,21 +452,6 @@ Description read_description(const json::Value& top) {
         description.motd = read_text(top["text"], "motd", MAX_TEXT);
         description.announcements =
             read_texts(top["text"], "announcements", MAX_ANNOUNCEMENTS, MAX_TEXT);
-    }
-
-    // The modes the server offers, in its order.
-    for (const json::Value& mode : read_list(top, "modes", MAX_ENTRIES)) {
-        description.modes.push_back(read_entry(mode, false));
-    }
-
-    // The maps the server offers, in its order.
-    for (const json::Value& map : read_list(top, "maps", MAX_ENTRIES)) {
-        description.maps.push_back(read_entry(map, true));
-    }
-
-    // The server's own options, beside the game's.
-    for (const json::Value& option : read_list(top, "options", MAX_OPTIONS)) {
-        description.options.push_back(read_option(option));
     }
 
     // The screens, each checked whole before it is kept.
@@ -390,6 +466,9 @@ Description read_description(const json::Value& top) {
         description.screens.push_back(std::move(spec));
     }
 
+    for (const auto& screen : description.screens) {
+        validate_binding(screen, description);
+    }
     return description;
 }
 
@@ -424,7 +503,9 @@ std::optional<Action> parse_action(std::string_view text) {
     }
 
     // The game binding's own actions.
-    if (kind == "game") {
+    if (kind == "game"
+        && (target == "join" || target == "select" || target == "ready" || target == "start"
+            || target == "leave" || target == "create")) {
         return Action{ActionKind::GAME, target};
     }
 

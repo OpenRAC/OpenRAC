@@ -245,8 +245,6 @@
 /* the function's pair: the executable's entry (its payload's records) */
 #define RAC3_MADDR_0x00192D18u 0x00192E08u
 /* the function's pair: the same instructions, the only place they occur */
-#define RAC3_MADDR_0x001959F8u 0x00195AE8u
-/* the function's pair: the same instructions, the only place they occur */
 #define RAC3_MADDR_0x001981D8u 0x00198318u
 /* the same instruction of the same code: func 0x001619B8 (NTSC-U 0x001619B8) +0x8, 4 of 4 places agree */
 #define RAC3_MADDR_0x001A2A58u 0x001A2BD8u
@@ -254,11 +252,13 @@
 #define RAC3_MADDR_0x001A30DCu 0x001A325Cu
 /* the same instruction of the same code: func 0x0027EDA8 (NTSC-U 0x0027EDE8) +0x94, 1 of 1 places agree */
 #define RAC3_MADDR_0x001A3800u 0x001A3980u
+/* release.json: the options' HELPDESK TEXT byte, which the game mode's update clears when a match loses its connection (mp_dme.c keep_players_begin): rac3-decomp's NTSC-U func_L39_005F9780 (src/us/levels/func_L39_005F9780.c) stores 0 to D_001A5995 where PAL's func_L39_005FBF18 stores it to D_001A5815; the options block is 0x180 on, as 0x001A5810 (0x001A5990) */
+#define RAC3_MADDR_0x001A5815u 0x001A5995u
 /* as far into the payload's record at PAL 0x0019D580 (NTSC-U 0x0019D700), 0x15D50 bytes on both */
 #define RAC3_MADDR_0x001A58B4u 0x001A5A34u
 /* release.json: the first of the profile's three sensitivity tables (mp_wide.c rac3_mp_wide_rowoff): the multiplayer executable's data there is 0x180 on, as its other globals around it (0x001A3800, 0x001A5CD0 are 0x180 on) */
 #define RAC3_MADDR_0x001A58D0u 0x001A5A50u
-/* the same instruction of the same code: func 0x001959F8 (NTSC-U 0x00195AE8) +0x10, 19 of 19 places agree */
+/* the same instruction of the same code: func 0x001966E8 (NTSC-U 0x001967D8) +0x4, 24 of 24 places agree */
 #define RAC3_MADDR_0x001A5CD0u 0x001A5E50u
 /* as far into the payload's record at PAL 0x0019D580 (NTSC-U 0x0019D700), 0x15D50 bytes on both */
 #define RAC3_MADDR_0x001A5E18u 0x001A5F98u
@@ -284,15 +284,15 @@
 #define RAC3_MADDR_0x001FD7E8u 0x001FD968u
 /* the same instruction of the same code: func 0x00299218 (NTSC-U 0x002991F8) +0xC, 1 of 1 places agree */
 #define RAC3_MADDR_0x00228580u 0x00228700u
-/* the same instruction of the same code: func 0x001998C0 (NTSC-U 0x00199A00) +0x18, 1 of 1 places agree */
+/* the same instruction of the same code: func 0x001998C0 (NTSC-U 0x00199A00) +0x18, 5 of 5 places agree */
 #define RAC3_MADDR_0x0022F3D0u 0x0022F550u
 /* the same instruction of the same code: func 0x00192D18 (NTSC-U 0x00192E08) +0x254, 2 of 2 places agree */
 #define RAC3_MADDR_0x00240290u 0x00240410u
-/* not paired (rac3_mp_pairs.py) */
-#define RAC3_MADDR_0x00240294u 0u
+/* as far into the payload's record at PAL 0x001C2B00 (NTSC-U 0x001C2C80), 0x7DC20 bytes on both */
+#define RAC3_MADDR_0x00240294u 0x00240414u
 /* the same instruction of the same code: func 0x0027EEB8 (NTSC-U 0x0027EEF8) +0xFC, 21 of 21 places agree */
 #define RAC3_MADDR_0x00240310u 0x00240490u
-/* the same instruction of the same code: func 0x001959F8 (NTSC-U 0x00195AE8) +0x388, 2 of 2 places agree */
+/* release.json: the game state word the maps' main loop switches on (mp_probe.c's GAME_STATE, a test-only reader): release_names.json carries D_00241128 and D_L39_00241128 to 0x002412A8, 0x180 on, as the core's other globals there (0x00241458, 0x00241640) */
 #define RAC3_MADDR_0x00241128u 0x002412A8u
 /* release.json: the level whose program is loaded: read at $gp - 0x6CE4 in both cores (PAL 0x00199150, 0x002945BC, 0x00295534 with $gp 0x00247FC0; NTSC-U 0x00199290, 0x00295524 with $gp 0x00248140) */
 #define RAC3_MADDR_0x002412DCu 0x0024145Cu
@@ -300,7 +300,7 @@
 #define RAC3_MADDR_0x00241458u 0x002415D8u
 /* release.json: the font FontSelect chose last: the multiplayer core's FontUpload and FontSelect (PAL mp_func_00280B18 / mp_func_00280D98) and level 39's and the maps' FontSelect copies (PAL mp_func_L39_00591BA0, NTSC-U mp_func_L40_0045DC68 among others) read and write it; NTSC-U's translation has it 0x180 on, as the core's other globals there (0x002412DC, 0x00241A00) (NTSC-U's map copies store it at 0x002415F0) */
 #define RAC3_MADDR_0x00241470u 0x002415F0u
-/* as far into the payload's record at PAL 0x00240780 (NTSC-U 0x00240900), 0x1248 bytes on both */
+/* the same instruction of the same code: func 0x001970F8 (NTSC-U 0x001971E8) +0xD0, 18 of 18 places agree */
 #define RAC3_MADDR_0x00241640u 0x002417C0u
 /* the start of the payload's record at PAL 0x00241A00 (NTSC-U 0x00241B80) */
 #define RAC3_MADDR_0x00241A00u 0x00241B80u
@@ -312,6 +312,8 @@
 #define RAC3_MADDR_0x00242820u 0x002429A0u
 /* release.json: level 39's (and the maps') pointer to the palette handles, beside 0x00242820: the multiplayer core's FontUpload and FontSelect (PAL mp_func_00280B18 / mp_func_00280D98) and level 39's and the maps' FontSelect copies (PAL mp_func_L39_00591BA0, NTSC-U mp_func_L40_0045DC68 among others) read and write it; NTSC-U's translation has it 0x180 on, as the core's other globals there (0x002412DC, 0x00241A00) */
 #define RAC3_MADDR_0x00242824u 0x002429A4u
+/* release.json: level 39's lost-connection flag, which the game mode's update raises when a match loses its connection and the HUD pass (PAL func_L39_00635270) draws the network-error box for (mp_dme.c keep_players_begin, relocated to the map's copy): rac3-decomp's NTSC-U func_L39_005F9780 (src/us/levels/func_L39_005F9780.c) stores 1 to D_L39_00242B84 where PAL's func_L39_005FBF18 stores it to D_L39_00242A04, 0x180 on, as D_L39_00242A00 beside it (release_names.json 0x00242B80) */
+#define RAC3_MADDR_0x00242A04u 0x00242B84u
 /* the same instruction of the same code: func 0x00285318 (NTSC-U 0x00285358) +0x1D8, 4 of 4 places agree */
 #define RAC3_MADDR_0x00244414u 0x00244614u
 /* the same instruction of the same code: func 0x00284D30 (NTSC-U 0x00284D70) +0x4, 2 of 2 places agree */
@@ -324,10 +326,10 @@
 #define RAC3_MADDR_0x00248130u 0x002482B0u
 /* the start of the payload's record at PAL 0x0027B100 (NTSC-U 0x0027B200) */
 #define RAC3_MADDR_0x0027B100u 0x0027B200u
-/* the function's pair: the front end's entry: NTSC-U's record 0x0027B200 starts with the same function (its register saves in another order) */
-#define RAC3_MADDR_0x0027B1C0u 0x0027B200u
 /* the end of the payload's record at PAL 0x0027B100 (NTSC-U 0x0027B200, 0x257C8 bytes) */
 #define RAC3_MADDR_0x002A0A38u 0x002A09C8u
+/* release.json: level 39 keyboard pages selected by func_L39_006AA0F0. Verified the 45 English keys at 0x004B0918 in the US level ELF and the four following 0x208-byte tables by unique byte matches on both discs */
+#define RAC3_MADDR_0x004B0A98u 0x004B0918u
 
 /* Levels' own globals (release.json's level_addresses). */
 /* the same instruction of the same code: func_L01_003424B0 (NTSC-U func_L01_00341C10) +0x8, 46 of 46 places agree */
@@ -500,6 +502,8 @@
 #define RAC3_LADDR_39_0x0024BD00u 0x0024BE00u
 /* the same instruction of the same code: func_L39_00589538 (NTSC-U func_L39_005883C8) +0x9C, 5 of 5 places agree */
 #define RAC3_LADDR_39_0x0024BD04u 0x0024BE04u
+/* moby pool bounds, between the verified +0x100 pairs at 0024BD04 and 0024BF90 */
+#define RAC3_LADDR_39_0x0024BF5Cu 0x0024C05Cu
 /* the same instruction of the same code: func_L39_005B25C8 (NTSC-U func_L39_005B06C8) +0x1B8, 1 of 1 places agree */
 #define RAC3_LADDR_39_0x0024BF90u 0x0024C090u
 /* the same instruction of the same code: func_L01_004C97C8 (NTSC-U func_L01_004C5C08) +0x28, 4 of 4 places agree */
@@ -538,6 +542,8 @@
 #define RAC3_LADDR_39_0x0025D9C0u 0x0025DAC0u
 /* the same instruction of the same code: func_L39_005B25C8 (NTSC-U func_L39_005B06C8) +0xE8, 1 of 1 places agree */
 #define RAC3_LADDR_39_0x0025F580u 0x0025F680u
+/* coll_line hit record, between the verified +0x100 pairs at 0025F580 and 00268F00 */
+#define RAC3_LADDR_39_0x0025F740u 0x0025F840u
 /* the same instruction of the same code: func_L39_005AAD08 (NTSC-U func_L39_005A8E28) +0x10, 1 of 1 places agree */
 #define RAC3_LADDR_39_0x00268F00u 0x00269000u
 /* the same instruction of the same code: func_L01_00444F38 (NTSC-U func_L01_00441E00) +0xEC, 2 of 2 places agree */

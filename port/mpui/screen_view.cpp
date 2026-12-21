@@ -6,6 +6,7 @@
 #include "mpui/screen_view.h"
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include <string>
 #include <string_view>
@@ -128,6 +129,21 @@ void arrow(Skin& skin, const Rect& track, float tip_y, bool up, std::uint32_t co
     }
 }
 
+// Draw and hit-test the same thumb, including its minimum height on long lists.
+Rect scroll_thumb(const Rect& track, std::size_t first, std::size_t shown, std::size_t count) {
+    // The thumb runs between the arrows' spaces.
+    const float run_y = track.y + SCROLL_ARROW_SPACE;
+    const float run = std::max(track.h - 2.0f * SCROLL_ARROW_SPACE, 1.0f);
+    const float share = static_cast<float>(shown) / static_cast<float>(count);
+    const float thumb = std::min(std::max(run * share, SCROLL_ARROW_SPACE), run);
+    const std::size_t span = count - shown;
+    const float at = (run - thumb) * static_cast<float>(first) / static_cast<float>(span);
+
+    return Rect{
+        track.x + SCROLL_THUMB_INSET, run_y + at, track.w - 2.0f * SCROLL_THUMB_INSET, thumb
+    };
+}
+
 // Draws the scroll bar of a table showing `shown` of its `count` rows from `first`, over `track`
 // (the rows' height): the panel's field framed by its edge, an arrow at each end that has rows
 // past it, and between them a thumb the size of the page's share at the page's place.
@@ -150,18 +166,7 @@ void scroll_bar(
         arrow(skin, track, track.y + track.h - PANEL_EDGE - 1.0f, false, edge);
     }
 
-    // The thumb runs between the arrows' spaces.
-    const float run_y = track.y + SCROLL_ARROW_SPACE;
-    const float run = std::max(track.h - 2.0f * SCROLL_ARROW_SPACE, 1.0f);
-    const float share = static_cast<float>(shown) / static_cast<float>(count);
-    const float thumb = std::min(std::max(run * share, SCROLL_ARROW_SPACE), run);
-    const std::size_t span = count - shown;
-    const float at = (run - thumb) * static_cast<float>(first) / static_cast<float>(span);
-
-    skin.rect(
-        Rect{track.x + SCROLL_THUMB_INSET, run_y + at, track.w - 2.0f * SCROLL_THUMB_INSET, thumb},
-        edge
-    );
+    skin.rect(scroll_thumb(track, first, shown, count), edge);
 }
 
 }  // namespace
@@ -310,36 +315,31 @@ bool ScreenView::move_focus(int step, const Model& model) {
 }
 
 void ScreenView::follow_rows(const Model& model) {
-    const Table* table = rows_of(m_focus, model);
-
-    // No table under the cursor: the cursor is the focus alone.
-    if (table == nullptr) {
-        // An empty table that held the focus gives it to the next item that takes it.
-        if (m_focus < m_spec.items.size() && !focusable(m_focus, model)) {
-            move_focus(1, model);
+    const auto* table = rows_of(m_focus, model);
+    if (!table) {
+        // Keep the table's selection up to date while another item has focus.
+        for (std::size_t n = 0; n < m_spec.items.size(); ++n) {
+            if ((table = rows_of(n, model))) {
+                break;
+            }
         }
-
-        return;
+        if (!table) {
+            return;
+        }
     }
-
-    const std::size_t count = table->rows().size();
-    const std::size_t found = m_has_cursor_key ? table->find(m_cursor_key) : count;
-
-    // The row the cursor was on moved: follow it, so a refresh never changes the player's choice.
-    if (found < count) {
-        m_cursor = found;
-    }
-
-    // The list shrank under the cursor: stay on its last row.
-    if (count != 0 && m_cursor >= count) {
-        m_cursor = count - 1;
+    const auto count = table->rows().size();
+    if (m_has_cursor_key) {
+        m_cursor = table->follow(m_cursor_key, m_cursor);
     }
 
     // An empty table gives the focus up.
     if (count == 0) {
         m_cursor = 0;
         m_first = 0;
-        move_focus(1, model);
+        cancel_drag();
+        if (rows_of(m_focus, model) && !move_focus(1, model)) {
+            move_focus(-1, model);
+        }
         return;
     }
 
@@ -420,19 +420,214 @@ std::vector<Placed> ScreenView::layout(const Skin& skin, const Model& model) con
     return placed;
 }
 
-Outcome ScreenView::handle(Event event, const Model& model, Skin& skin) {
-    follow_rows(model);
-
-    // Lays the screen out to learn how many rows a page holds.
-    for (const Placed& placed : layout(skin, model)) {
-        // The table's page size is what the last layout shows.
-        if (m_spec.items[placed.item].kind == ItemKind::TABLE) {
-            scroll_to_cursor(placed.shown_rows);
+bool ScreenView::select_row(std::uint32_t key, const Model& model) {
+    for (std::size_t n = 0; n < m_spec.items.size(); ++n) {
+        const Table* table = rows_of(n, model);
+        if (table != nullptr && table->find(key) < table->rows().size()) {
+            m_focus = n;
+            m_cursor_key = key;
+            m_has_cursor_key = true;
+            follow_rows(model);
+            return true;
         }
     }
 
+    return false;
+}
+
+std::size_t ScreenView::prepare(const Skin& skin, const Model& model) {
+    follow_rows(model);
+    for (const Placed& placed : layout(skin, model)) {
+        if (m_spec.items[placed.item].kind == ItemKind::TABLE) {
+            m_first = placed.first_row;
+            scroll_to_cursor(placed.shown_rows);
+            return placed.shown_rows;
+        }
+    }
+
+    return 0;
+}
+
+bool ScreenView::drag(float x, float y, bool pressed, bool held, const Model& model, Skin& skin) {
+    if (!std::isfinite(x) || !std::isfinite(y)) {
+        cancel_drag();
+        return false;
+    }
+    if (pressed || !held) {
+        m_drag_offset = -1.0f;
+    }
+    if (!pressed && m_drag_offset < 0.0f) {
+        return false;
+    }
+    prepare(skin, model);
+    if (!pressed && m_drag_offset < 0.0f) {
+        return false;
+    }
+    for (const Placed& place : layout(skin, model)) {
+        const Table* table = rows_of(place.item, model);
+        if (!table || table->rows().size() <= place.shown_rows) {
+            continue;
+        }
+        const auto count = table->rows().size();
+        const float line = skin.line_height();
+        const Rect track{
+            place.rect.x + place.rect.w - SCROLL_BAR_W,
+            place.rect.y + (has_headings(m_spec) ? line : 0.0f),
+            SCROLL_BAR_W,
+            line * static_cast<float>(place.shown_rows)
+        };
+        const auto thumb = scroll_thumb(track, m_first, place.shown_rows, count);
+        if (pressed) {
+            // Include the thumb's horizontal padding so it is easy to grab.
+            if (x < track.x || x >= track.x + track.w || y < thumb.y || y >= thumb.y + thumb.h) {
+                return false;
+            }
+            m_drag_offset = y - thumb.y;
+            m_focus = place.item;
+        }
+        const float travel = track.h - 2.0f * SCROLL_ARROW_SPACE - thumb.h;
+        if (travel > 0.0f) {
+            const float offset = y - m_drag_offset - track.y - SCROLL_ARROW_SPACE;
+            const float share = std::clamp(offset / travel, 0.0f, 1.0f);
+            m_first = static_cast<std::size_t>(
+                share * static_cast<float>(count - place.shown_rows) + 0.5f
+            );
+            // Keep the same player until that row leaves the window.
+            const auto row = std::clamp(m_cursor, m_first, m_first + place.shown_rows - 1);
+            if (row != m_cursor) {
+                m_cursor = row;
+                m_cursor_key = table->rows()[row].key;
+                m_has_cursor_key = true;
+                skin.sound(Sound::MOVE);
+            }
+        }
+        return true;
+    }
+    m_drag_offset = -1.0f;
+    return false;
+}
+
+Event ScreenView::point(float x, float y, const Model& model, Skin& skin) {
+    prepare(skin, model);
+    const auto old_focus = m_focus;
+    const auto old_cursor = m_cursor;
+    for (const Placed& place : layout(skin, model)) {
+        const auto& rect = place.rect;
+        if (!rect.contains(x, y) || !focusable(place.item, model)) {
+            continue;
+        }
+        Event event = Event::CROSS;
+        const auto& item = m_spec.items[place.item];
+        if (item.kind == ItemKind::TABLE) {
+            const Table* table = rows_of(place.item, model);
+            const float top = rect.y + (has_headings(m_spec) ? skin.line_height() : 0);
+            if (!table || y < top) {
+                return Event::NONE;
+            }
+            const auto line = static_cast<std::size_t>((y - top) / skin.line_height());
+            const auto row = place.first_row + line;
+            if (line >= place.shown_rows || row >= table->rows().size()) {
+                return Event::NONE;
+            }
+            if (table->rows().size() > place.shown_rows && x >= rect.x + rect.w - SCROLL_BAR_W) {
+                const Rect track{
+                    rect.x + rect.w - SCROLL_BAR_W,
+                    top,
+                    SCROLL_BAR_W,
+                    skin.line_height() * static_cast<float>(place.shown_rows)
+                };
+                const auto thumb =
+                    scroll_thumb(track, place.first_row, place.shown_rows, table->rows().size());
+                event = y < thumb.y ? Event::L1 : Event::R1;
+            } else {
+                m_cursor = row;
+                m_cursor_key = table->rows()[row].key;
+                m_has_cursor_key = true;
+            }
+        } else if (item.kind == ItemKind::CHOICE) {
+            event = x < rect.x + rect.w * CHOICE_VALUE_AT ? Event::LEFT : Event::RIGHT;
+        }
+        m_focus = place.item;
+        if (m_focus != old_focus || m_cursor != old_cursor) {
+            skin.sound(Sound::MOVE);
+        }
+        return event;
+    }
+    return Event::NONE;
+}
+
+bool ScreenView::fits(const Skin& skin, const Model& model) const {
+    if (m_area.w <= 0 || m_area.h <= 0 || !(skin.line_height() > 0)) {
+        return false;
+    }
+    for (const auto& place : layout(skin, model)) {
+        if (place.rect.y + place.rect.h > m_area.y + m_area.h + ROUNDING) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool ScreenView::scroll(float x, float y, int rows, const Model& model, Skin& skin) {
+    prepare(skin, model);
+    for (const auto& place : layout(skin, model)) {
+        const auto* table = rows_of(place.item, model);
+        if (!table || table->rows().empty() || !place.rect.contains(x, y)) {
+            continue;
+        }
+        // Scrolling a table never wraps onto a button or snaps to the mouse's row.
+        const auto count = table->rows().size();
+        const auto last = count - std::min(count, place.shown_rows);
+        const auto old = m_first;
+        const auto cursor = m_cursor;
+        const auto shift = [rows](std::size_t at, std::size_t limit) {
+            const auto next = static_cast<std::int64_t>(at) + rows;
+            return std::min(limit, static_cast<std::size_t>(std::max<std::int64_t>(next, 0)));
+        };
+        m_focus = place.item;
+        m_first = shift(place.first_row, last);
+        m_cursor = shift(m_cursor, count - 1);
+        scroll_to_cursor(place.shown_rows);
+        m_cursor_key = table->rows()[m_cursor].key;
+        m_has_cursor_key = true;
+        if (m_first != old || m_cursor != cursor) {
+            skin.sound(Sound::MOVE);
+        }
+        return true;
+    }
+    return false;
+}
+
+Outcome ScreenView::handle(Event event, const Model& model, Skin& skin) {
+    prepare(skin, model);
+
+    // A physical navigation event takes over the current selection.
+    if (event != Event::NONE) {
+        cancel_drag();
+    }
     // Each event moves the cursor, steps a choice or chooses.
     switch (event) {
+        case Event::HOME:
+        case Event::END: {
+            enter(event == Event::HOME, model);
+            prepare(skin, model);
+            Outcome out;
+            out.consumed = m_focus < m_spec.items.size() || m_mode == Mode::MODAL;
+            return out;
+        }
+        case Event::NEXT:
+        case Event::PREVIOUS: {
+            Outcome out;
+            out.consumed = move_focus(event == Event::NEXT ? 1 : -1, model);
+            if (out.consumed) {
+                follow_rows(model);
+                skin.sound(Sound::MOVE);
+            } else if (m_mode == Mode::MODAL) {
+                enter(event == Event::NEXT, model);
+                out.consumed = true;
+            }
+            return out;
+        }
         case Event::UP:
             return handle_vertical(-1, model, skin);
         case Event::DOWN:
@@ -489,7 +684,7 @@ Outcome ScreenView::handle_vertical(int step, const Model& model, Skin& skin) {
         } else if (!move_focus(step, model)) {
             // A table alone on its screen (or modal) wraps round, as the games' lists do; else the
             // press leaves it for the game's own widgets around it.
-            if (m_mode == Mode::OVERLAY && focusable_count(model) > 1) {
+            if (m_mode == Mode::OVERLAY && (!m_wrap || focusable_count(model) > 1)) {
                 return outcome;
             }
 
@@ -599,7 +794,9 @@ Outcome ScreenView::handle_cross(const Model& model, Skin& skin) {
     const Table* table = rows_of(m_focus, model);
 
     // A table's action names the row under the cursor; a disabled row refuses.
-    if (table != nullptr && m_cursor < table->rows().size()) {
+    if (item.kind == ItemKind::TABLE && (table == nullptr || m_cursor >= table->rows().size())) {
+        outcome.action = {};
+    } else if (table != nullptr && m_cursor < table->rows().size()) {
         const Row& row = table->rows()[m_cursor];
 
         outcome.row_key = row.key;
@@ -631,13 +828,19 @@ void ScreenView::draw(Skin& skin, const Model& model) {
 
     // The title line, when the description gives one.
     if (!m_spec.title.empty()) {
-        skin.text(m_area.x, m_area.y, m_spec.title, TextStyle::TITLE);
+        skin.text(
+            m_area.x,
+            m_area.y,
+            fit(skin, m_spec.title, m_area.w, TextStyle::TITLE),
+            TextStyle::TITLE
+        );
     }
 
     // Each item is drawn at the place the layout gives it.
     for (const Placed& placed : layout(skin, model)) {
         // Scroll before drawing, so the cursor's row is on the picture.
         if (m_spec.items[placed.item].kind == ItemKind::TABLE) {
+            m_first = placed.first_row;
             scroll_to_cursor(placed.shown_rows);
         }
 
@@ -665,7 +868,7 @@ void ScreenView::draw_item(Skin& skin, const Model& model, const Placed& placed)
 
             // A text wraps at the screen's width, a line a row.
             for (const std::string_view line : wrap(skin, item.label, rect.w)) {
-                skin.text(rect.x, y, line, TextStyle::NORMAL);
+                skin.text(rect.x, y, fit(skin, line, rect.w, TextStyle::NORMAL), TextStyle::NORMAL);
                 y += skin.line_height();
             }
 
@@ -677,7 +880,10 @@ void ScreenView::draw_item(Skin& skin, const Model& model, const Placed& placed)
                 skin.highlight(rect);
             }
 
-            skin.text(rect.x, rect.y, item.label, focused ? TextStyle::FOCUSED : TextStyle::NORMAL);
+            {
+                const auto style = focused ? TextStyle::FOCUSED : TextStyle::NORMAL;
+                skin.text(rect.x, rect.y, fit(skin, item.label, rect.w, style), style);
+            }
             break;
         case ItemKind::CHOICE: {
             const TextStyle style = focused ? TextStyle::FOCUSED : TextStyle::NORMAL;
@@ -688,13 +894,27 @@ void ScreenView::draw_item(Skin& skin, const Model& model, const Placed& placed)
                 skin.highlight(rect);
             }
 
-            skin.text(rect.x, rect.y, item.label, style);
-            skin.text(rect.x + rect.w * CHOICE_VALUE_AT, rect.y, item.choices[choice], style);
+            const float split = rect.w * CHOICE_VALUE_AT;
+            skin.text(rect.x, rect.y, fit(skin, item.label, split - COLUMN_GAP, style), style);
+            skin.text(
+                rect.x + split,
+                rect.y,
+                fit(skin, item.choices[choice], rect.w - split, style),
+                style
+            );
             break;
         }
         case ItemKind::TABLE:
             draw_table(skin, rows_of(placed.item, model), placed);
             break;
+    }
+}
+
+void ScreenView::set_heading(std::string_view field, std::string_view label) {
+    for (auto& column : m_spec.columns) {
+        if (column.field == field && column.label.empty()) {
+            column.label = label;
+        }
     }
 }
 
@@ -721,18 +941,18 @@ void ScreenView::draw_table(Skin& skin, const Table* table, const Placed& placed
 
     column_x.push_back(rect.x + rows_w);
 
-    // The headings line, with the page's place in a list longer than one page on its right.
+    // Leave the entire last heading legible when there is no room for the count.
+    float heading_end = rect.x;
     if (has_headings(m_spec)) {
         // Each heading is cut to its column.
         for (std::size_t n = 0; n < m_spec.columns.size(); ++n) {
             const float width = column_x[n + 1] - column_x[n] - COLUMN_GAP;
 
-            skin.text(
-                column_x[n],
-                y,
-                fit(skin, m_spec.columns[n].label, width, TextStyle::HEADING),
-                TextStyle::HEADING
-            );
+            const auto heading = fit(skin, m_spec.columns[n].label, width, TextStyle::HEADING);
+            if (!heading.empty()) {
+                heading_end = column_x[n] + skin.text_width(heading, TextStyle::HEADING);
+                skin.text(column_x[n], y, heading, TextStyle::HEADING);
+            }
         }
 
         y += line;
@@ -763,7 +983,10 @@ void ScreenView::draw_table(Skin& skin, const Table* table, const Placed& placed
         const float count_y = has_headings(m_spec) ? rect.y : rows_end;
 
         // On the headings line when there is one, else on the line the layout gave under the rows.
-        skin.text(rect.x + rect.w - width, count_y, where, TextStyle::HEADING);
+        if (count_y + line <= rect.y + rect.h + ROUNDING && width <= rect.w
+            && (!has_headings(m_spec) || heading_end + COLUMN_GAP <= rect.x + rect.w - width)) {
+            skin.text(rect.x + rect.w - width, count_y, where, TextStyle::HEADING);
+        }
     }
 
     // A list longer than its page has a scroll bar on its right, the rows' height.
@@ -791,6 +1014,13 @@ void ScreenView::draw_table(Skin& skin, const Table* table, const Placed& placed
         // The bar behind the row under the cursor.
         if (under_cursor) {
             skin.highlight(Rect{rect.x, y, rows_w, line});
+        }
+
+        if (row.local) {
+            style = TextStyle::LOCAL;
+        }
+        if (row.accent) {
+            skin.rect(Rect{rect.x - 6.0f, y + 1.0f, 4.0f, line - 2.0f}, row.accent);
         }
 
         // Each cell is cut to its column.

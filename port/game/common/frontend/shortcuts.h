@@ -36,6 +36,11 @@ enum class Id : std::uint8_t {
     Slower,
     Faster,
     LevelSelect,
+    Chat,
+    TeamChat,
+    QuickChat,
+    PushToTalk,
+    TeamPing,
     Count  // the number of shortcuts, not one of them
 };
 

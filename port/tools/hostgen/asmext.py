@@ -154,11 +154,50 @@ def write(path: Path, data: dict) -> None:
         path.write_text(text, encoding="utf-8", newline="\n")
 
 
-def read(path: Path) -> dict:
-    """The interface file's JSON (ValueError when its format is not the one this hostgen reads)."""
+def with_type_names(base: dict, named: dict) -> dict:
+    """Keep both disc-verified spellings of an interface during a decompilation rename.
+
+    A typedef can have different names in different units. Store only the affected
+    signatures, by function, with the second program's exact fingerprint. Refuse
+    differences outside the base names in the C types (type_json's "b").
+    """
+    def same_shape(a, b) -> bool:
+        if a == b:
+            return True
+        if isinstance(a, dict) and isinstance(b, dict) and a.keys() == b.keys():
+            if a.keys() == {"b", "q"}:
+                return a["q"] == b["q"] and all(t["b"].isidentifier() and t["b"] not in ctype.BUILTIN_WORDS
+                                                for t in (a, b))
+            return all(same_shape(v, b[k]) for k, v in a.items())
+        if isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+            return all(same_shape(x, y) for x, y in zip(a, b))
+        return False
+
+    if base == named:
+        return base
+    if not all(same_shape(base[k], named[k]) for k in ("functions", "statics")):
+        raise ValueError("the two assembly interfaces differ beyond C type names")
+    out = dict(base, named_program=named["program"])
+    changed = {key: row for key, row in named["functions"].items() if row != base["functions"][key]}
+    if changed:
+        out["named_functions"] = changed
+    if named["statics"] != base["statics"]:
+        out["named_statics"] = named["statics"]
+    return out
+
+
+def read(path: Path, *, named: bool = False) -> dict:
+    """Read the matching C spellings before applying or checking the interface."""
     data = json.loads(path.read_text())
     if data.get("format") != FORMAT:
         raise ValueError(f"{path}: interface format {data.get('format')}, this hostgen reads {FORMAT}")
+    program = data.pop("named_program", None)
+    functions = data.pop("named_functions", {})
+    statics = data.pop("named_statics", data["statics"])
+    if named and program is not None:
+        data["program"] = program
+        data["functions"].update(functions)
+        data["statics"] = statics
     return data
 
 

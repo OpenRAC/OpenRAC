@@ -79,6 +79,18 @@ Each interface holds a fingerprint of the program it was written from and of the
 settings (`"program"`): a build without the disc stops when either is no longer that one, so CI
 says when they are stale. It also carries the parameters the asm stage gives a function with C
 (`"extra"`, read from the disc's code), so the build without the disc writes the same C.
+
+During the transition to readable C names, the [address view](../../tools/hostgen/README.md#preparing-the-sources)
+preserves local typedef names. These can differ even for two callers of the same function.
+To support both revisions, first run the command above with the older source and save
+its interface in a work directory. Run it again for the same disc and program with the
+new source, adding `--asm-interface-base <older-interface.json>`. The second run writes
+both fingerprints and the differing signatures. The build without the disc checks
+the full fingerprint. The part built later from the player's disc checks the matching
+set of signatures.
+Use this procedure for the main and multiplayer programs on both discs. A single
+run without `--asm-interface-base` writes a single revision's interface.
+
 Then write the `asm_part_exports.def` files again from a Windows build without the disc:
 `tools/asm_part.py kit rac3-pal --build <build> --out <kit> --zig <zig>`, then
 `tools/asm_part.py exports rac3-pal --disc <iso> --kit <kit> --out <work>` (names only).
@@ -282,7 +294,9 @@ match's setup copies it from). `OPENRAC_RAC3_MP_STOCK=1` runs the stock code,
 ### Online play
 
 ONLINE PLAY goes to the OpenRAC server (the OpenRAC/Server repository) instead of the retail
-Medius, DME and DNAS servers: `host/mp_net.c` and the rows of `mp/libraries.tsv` that name it.
+Medius, DME and DNAS servers: `host/mp_net.c` and its parts (`mp_link.c`, `mp_party.c`, `mp_cities.c`,
+`mp_lobby.c`, `mp_stats.c`, `mp_dme.c`, `mp_netobj.c`, `mp_packets.c`, `mp_standins.c`, with their shared
+`mp_net_internal.h`) and the rows of `mp/libraries.tsv` that name them.
 The retail stack (SCE-RT's rt_comm, rt_msg_client and rt_crypt, the Medius client 2.7.1 and DME
 2.7.10 in the executable's core, DNAS in level 39) talks to the IOP's network modules, which the
 port does not have, so it is cut at four places:
@@ -292,7 +306,7 @@ port does not have, so it is cut at four places:
 - DNAS (level 39's `0x004B3910`..`0x004B3F88`, the signature `0x0067BBE8`): passed at once; the
   resolver thread (`0x0067A7E0`) writes the server's address;
 - Medius at the message level: every request the library sends (`MediusSendLobbyMessage`
-  `0x0017DFA8`: class, type and the struct) is answered by a small lobby in `mp_net.c`, whose
+  `0x0017DFA8`: class, type and the struct) is answered by a small lobby in `mp_lobby.c`, whose
   replies go through the library's own dispatcher (`0x00152FB8`) in MediusUpdate
   (`0x0017E1A0`/`0x0017E208`/`0x0017E2D0`), so the library and the menus run as retail. Logging in
   says hello to the server under the account name; the game list is the server's party list of
@@ -305,7 +319,13 @@ port does not have, so it is cut at four places:
   (the server's `RELAY`); what comes back goes to DME's receive path (`0x0014CE48`) in its update
   (`0x0014B118`), which runs the game's handlers.
 
-`OPENRAC_SERVER=host[:port]` (`[v6]:port` for IPv6; the launcher sets it) names the hub (`hub.openrac.dev:7177` when unset): the game's login is the hub's account login (a new name registers), its city list the hub's game servers, and the city picked the game server the lobby and the rooms run on (a second connection, proving the login with the hub's session token); a plain game server named there is played on directly, without accounts;
+`OPENRAC_SERVER=host[:port]` (or `[v6]:port` for IPv6) names the hub. The launcher sets it and
+the default is `hub.openrac.dev:7177`. A hub login gives the live list and account stats.
+Choosing a server in the [launcher](../../../launcher/docs/SERVER_DISCOVERY.md) supplies
+`OPENRAC_SERVER_CATALOG` for a direct login and up to 32 approved cities. Each game service
+issues its own login challenge. Both routes use the [shared TLS client](../common/net/README.md).
+The port
+sends each tick's queued packets together at the vertical blank.
 `OPENRAC_RAC3_NET_LOG=1` logs every lobby message and room packet. The protocol analysis these
 cuts come from (every layer, message and struct, with addresses) is kept with the port's planning
 notes (`rac3-mp/protocol.md`). NTSC-U carries the rows rac3_mp_pairs.py pairs; its resolver thread

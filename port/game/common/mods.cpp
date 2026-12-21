@@ -2705,7 +2705,8 @@ std::string load(const Host& host) {
             write_status(kept, {});
         }
 
-        g_host = nullptr;
+        // Loose game data can be mounted even when no module loads.
+        g_host = host.overrides.empty() ? nullptr : &kept;
         // The session header says why none.
         return host.purist ? "none (purist mode)" : "none";
     }
@@ -3258,6 +3259,23 @@ void reset() {
 }
 
 }  // namespace openrac::mods
+
+// The inventory follows the actual load, independently of counts_for_saves and party categories.
+// The built_in flag belongs to the loader. An external manifest cannot opt out.
+openrac_online_mod openrac_game_online_mod(unsigned index) {
+    using namespace openrac::mods::detail;
+
+    for (const auto& mod : g_loaded) {
+        if (!mod->built_in && index-- == 0) {
+            return {mod->id.c_str(), mod->manifest.name.c_str()};
+        }
+    }
+    if (g_host != nullptr && index < g_host->overrides.size()) {
+        const auto& [id, name] = g_host->overrides[index];
+        return {id.c_str(), name.c_str()};
+    }
+    return {};
+}
 
 // Called only by the native query points, never from the matching console source.
 extern "C" int32_t openrac_mod_play_query(

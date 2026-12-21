@@ -1034,6 +1034,9 @@ void shortcuts_panel() {
 
     // A row each shortcut, with a line for each section as it starts.
     for (const shortcuts::Shortcut& sc : shortcuts::all()) {
+        if (!openrac_online.active && std::string_view(sc.section) == "Multiplayer") {
+            continue;
+        }
         // A new section starts: its name above its rows.
         if (section != sc.section) {
             section = sc.section;

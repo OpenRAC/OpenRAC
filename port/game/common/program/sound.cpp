@@ -35,6 +35,9 @@
 
 #include "audio/limiter.h"
 #include "audio/ui_sounds.h"
+#ifdef OPENRAC_VOICE
+#include "debug/voice.h"
+#endif
 #include "platform/audio.h"
 #include "settings.h"
 #endif
@@ -63,7 +66,7 @@ struct SoundState {
     // The frame from which watch_sound next tries to open a device that could not be opened.
     long retry_frame = 0;
 
-    // OPENRAC_AUDIO_DUMP=FILE: the mix as the device gets it, as a WAV file. The header's sizes
+    // OPENRAC_AUDIO_DUMP=FILE: the game and UI mix without chat, as a WAV file. The header's sizes
     // are written when the output closes; a run killed before that leaves them 0, with the samples
     // there.
     std::FILE* dump = nullptr;
@@ -282,11 +285,26 @@ void open_sound(bool report) {
                 }
             }
 
+#ifdef OPENRAC_VOICE
+            // Dumps get their own limiter history. Even its gain envelope must not carry
+            // microphone or remote voice into a recording.
+            if (g_sound.dump) {
+                static audio::Limiter dump_limiter;
+                static std::vector<float> clean;
+                clean = mix;
+                dump_limiter.process(clean);
+                audio::to_int16(clean, samples);
+                write_dump(samples);
+            }
+            frontend::debug_overlay::mix_voice(mix, settings::output_gain());
+#endif
             limiter.process(mix);
             audio::to_int16(mix, samples);
             const audio::Limiter::Taken taken = limiter.take();
             openrac_sound_limited(taken.limited, taken.lowest);
+#ifndef OPENRAC_VOICE
             write_dump(samples);
+#endif
         },
         ahead
     );

@@ -72,6 +72,9 @@
 
 #include "built_in_mods.h"
 #include "debug_overlay.h"
+#ifdef OPENRAC_VOICE
+#include "debug/voice.h"
+#endif
 #include "enhanced/renderer/fur.h"
 #include "enhanced/viewer/probe_lighting.h"
 #include "frontend.h"
@@ -336,6 +339,7 @@ const char* openrac_game_destination_dir(int index) {
                : nullptr;
 }
 
+struct openrac_online_session openrac_online{};
 int openrac_game_language = 1;
 int openrac_game_no_card = 0;
 int openrac_game_start_level = -1;
@@ -562,6 +566,17 @@ void load_mods() {
     host.list = g_options.plugins;
     host.stack = g_options.mods.empty() ? std::filesystem::path() : g_options.mods / "stack.json";
     host.purist = g_options.no_mods;
+
+    // The --mods mount also works without a plugin list or stack.json (loose replacements).
+    if (g_options.custom_map) {
+        host.overrides.emplace_back(g_options.custom_map->id, g_options.custom_map->name);
+    } else if (!g_options.mods.empty()) {
+        const auto folder = g_options.mods.filename().string();
+        host.overrides.emplace_back("game-data", folder.empty() ? "Game data overrides" : folder);
+    }
+    for (const auto& map : g_options.destinations) {
+        host.overrides.emplace_back(map.id, map.name);
+    }
     host.loaded_level = openrac_game_loaded_overlay;
     host.pad_hook = &openrac_game_pad_report_hook;
     host.scripts = openrac_game_script_binding();  // generated (sdk/tools/gen_binding.py), or none
@@ -1131,6 +1146,12 @@ void load_settings() {
     constexpr int kLastLanguage = 5;
 
     // The language the game last had (game_host.h): what the console's setting says at start.
+    openrac_online.version = build_info::version();
+#if defined(__ANDROID__) || defined(OPENRAC_IOS)
+    openrac_online.input = 5;
+#else
+    openrac_online.input = 4;
+#endif
     openrac_game_language = std::clamp(
         settings::game_option("game_language", kFirstLanguage), kFirstLanguage, kLastLanguage
     );
@@ -1145,13 +1166,9 @@ void load_settings() {
 // Chooses enhanced rendering now, before the window makes its first shader, with the fur view and
 // the light probes that exist only with it.
 void choose_enhanced_rendering() {
-    // Enhanced rendering is chosen now, before the window makes its first shader: the
-    // setting (the launcher's Mods entry, so --no-mods leaves it off), else OPENRAC_ENHANCED.
-    // Off, none of it is made.
-    if (settings::get().enhanced_rendering && !g_options.no_mods) {
+    // Purist mode disables game modifications. The renderer and texture packs stay independent.
+    if (settings::get().enhanced_rendering) {
         gl::set_enhanced_rendering(true);
-    } else if (settings::get().enhanced_rendering) {
-        log::info("enhanced rendering off: no mods are loaded (--no-mods)");
     }
 
     // The fur view and the light probes exist only with enhanced rendering.
@@ -1347,6 +1364,9 @@ int run_game() {
     if (g_window) {
         // Beside the window's event pump, so the game goes on while the system holds the pump (a
         // window being dragged or sized on Windows: platform/pump.h).
+#ifdef OPENRAC_VOICE
+        frontend::debug_overlay::install_voice();
+#endif
         ran = platform::run_pumped([](void*) { return run_game_as_the_ee(); }, nullptr);
     } else {
         ran = run_game_as_the_ee();
@@ -1357,6 +1377,9 @@ int run_game() {
 #ifdef OPENRAC_FRONTEND
     // A returning game must join rendering before process-static graphics state is destroyed.
     if (g_window) {
+#ifdef OPENRAC_VOICE
+        frontend::debug_overlay::close_voice();
+#endif
         frontend::close();
     }
 #endif

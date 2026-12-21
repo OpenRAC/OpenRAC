@@ -31,7 +31,9 @@
   );
 
   const developer = $derived(app.config?.developer ?? false);
-  const sections = $derived(["Game", "Developer"].filter((s) => s === "Game" || developer));
+  const sections = $derived(
+    ["Game", "Multiplayer", "Developer"].filter((s) => s !== "Developer" || developer),
+  );
   const clashes = $derived(shortcutClashes(rows));
 
   async function save(id: string, keys: string | null) {
@@ -131,7 +133,7 @@
   {/if}
 
   {#each sections as section (section)}
-    <h3>{section === "Game" ? "Hotkeys" : "Developer hotkeys"}</h3>
+    <h3>{section === "Game" ? "Hotkeys" : section + " hotkeys"}</h3>
     {#each rows.filter((r) => r.section === section) as row (row.id)}
       {@const keys = shortcutKeys(row.keys)}
       <div class="setting shortcut">

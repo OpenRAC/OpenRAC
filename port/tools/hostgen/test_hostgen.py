@@ -185,7 +185,7 @@ class Translate(unittest.TestCase):
                                        "200000", "292424", "292424", "305419896"])
 
     def test_an_enum_declared_in_a_member_keeps_its_constants(self):
-        # rac3-decomp's mp_core/137BA0.c: `enum { REPLY_ERROR = 0x12D } value;` in a struct. The
+        # rac3-decomp's mp_core/net/status.c: `enum { REPLY_ERROR = 0x12D } value;` in a struct. The
         # constants belong to the file in C; written before the record, the function can use them.
         out = self.run_program({"a.c": """
             typedef struct { int code; enum { REPLY_ERROR = 0x12D, REPLY_USE_DETAIL = 0x12E } value; } Reply;
@@ -2514,11 +2514,11 @@ class ProtosInclude(unittest.TestCase):
         was = hostgen.program_module.NAME_PREFIX
         try:
             hostgen.program_module.set_name_prefix("mp_")
-            self.assertIn('#include "../game_protos.h"', hostgen.protos_include(text, "mp_core/118E80.c"))
+            self.assertIn('#include "../../game_protos.h"', hostgen.protos_include(text, "mp_core/libc/abort.c"))
             self.assertIn('#include "../../game_protos.h"', hostgen.protos_include(text, "levels/39/a.c"))
             self.assertEqual(hostgen.protos_include(text, "top.c"), text)
             hostgen.program_module.set_name_prefix("")
-            self.assertEqual(hostgen.protos_include(text, "mp_core/118E80.c"), text)
+            self.assertEqual(hostgen.protos_include(text, "mp_core/libc/abort.c"), text)
         finally:
             hostgen.program_module.set_name_prefix(was)
 
@@ -2729,6 +2729,165 @@ class Places(unittest.TestCase):
         call = "openrac_call_in_copy(1, 0x00400000u, 28u, openrac_self_, 0x00410000u)"
         self.assertRegex(text, re.escape(call) + r"[^;]*&fr_, 1\); f0 = fr_; \}")
         self.assertRegex(text, r"f0 = GFN\(float \(\*\)\([^;]*" + re.escape(call))
+
+    def test_place_levels_names_another_executables_function_after_its_place_here(self):
+        # Up Your Arsenal's multiplayer executable loads levels 39-53. rac3-decomp names the engine
+        # code they share with the story after its first place, level 1's: that C is written with
+        # the story's addresses (#1408: it wrote level 1's globals into the multiplayer core's data).
+        from program import Program, keep_place_levels
+        program = Program()
+        program.places["func_L01_00400000"] = [(1, 0x00400000), (2, 0x003F0000), (39, 0x00510000),
+                                               (40, 0x00460000)]
+        program.places["func_L01_00410000"] = [(1, 0x00410000), (2, 0x00400000)]
+        program.places["func_L39_00500000"] = [(39, 0x00500000), (40, 0x00450000)]
+        # A front end's function, named after its first place by read_places.
+        program.places["func_L01_00420000"] = [(1, 0x00420000), (39, 0x00520000)]
+        program.kind_renames["func_00392DF0"] = "func_L01_00420000"
+        program.sizes["func_L01_00400000"] = 28
+        program.place_levels = frozenset(range(39, 54))
+        renames = keep_place_levels(program)
+        self.assertEqual(renames, {"func_L01_00400000": "func_L39_00510000",
+                                   "func_L01_00420000": "func_L39_00520000"})
+        self.assertEqual(program.places, {
+            "func_L39_00510000": [(39, 0x00510000), (40, 0x00460000)],
+            "func_L39_00500000": [(39, 0x00500000), (40, 0x00450000)],
+            "func_L39_00520000": [(39, 0x00520000)]})
+        self.assertEqual(program.sizes["func_L39_00510000"], 28)
+        self.assertEqual(program.kind_renames["func_00392DF0"], "func_L39_00520000")
+        self.assertEqual(program.kind_renames["func_L01_00400000"], "func_L39_00510000")
+
+    def test_place_levels_names_the_executables_function_by_a_level_name_below_its_programs(self):
+        # rac3-decomp's level 39 C calls the multiplayer core's functions as func_L39_<address>
+        # (func_L39_0011D534 is memset): an address below every level's program ("relocate") is the
+        # executable's function there, not a level 39 function with no code, which did nothing.
+        from program import Program
+        program = Program()
+        program.relocate = [0x00241A00, 0x00700000]
+        self.assertEqual(program.code_places("func_L39_0011D534"), [(39, 0x0011D534)])
+        program.place_levels = frozenset(range(39, 54))
+        self.assertEqual(program.code_places("func_L39_0011D534"), [(-1, 0x0011D534)])
+        self.assertEqual(program.code_places("func_L39_00500000"), [(39, 0x00500000)])
+        program.by_place[(-1, 0x0011D534)] = "func_0011D534"
+        self.assertEqual(program.canonical("func_L39_0011D534"), "func_0011D534")
+
+    def test_a_gp_slot_follows_the_programs_gp(self):
+        # rac3-decomp's D_XXXXXXXX_sda names a $gp slot by its address under the story's $gp
+        # (0x001DC8B0); the multiplayer executable's $gp is 0x00247FC0, so D_001E1B48_sda is its
+        # 0x0024D258 (the story's address is the multiplayer core's own data).
+        from program import Program
+        program = Program()
+        self.assertEqual(program.data_address("D_001E1B48_sda"), 0x001E1B48)
+        program.sda = (0x001DC8B0, 0x00247FC0)
+        self.assertEqual(program.data_address("D_001E1B48_sda"), 0x0024D258)
+        self.assertEqual(program.data_address("D_001DA700_sda"), 0x00245E10)
+        self.assertEqual(program.data_address("D_001E1B48"), 0x001E1B48)
+
+    def test_place_levels_keeps_the_variants_split_off_in_its_levels(self):
+        # split_places.tsv gives func_L01_00422FE0's multiplayer copy a variant of its own
+        # (func_L39_005189F8): the name keeps no place here, and is called through its variants.
+        from program import Program, foreign_level, keep_place_levels, split_places
+        program = Program()
+        program.places["func_L01_00422FE0"] = [(1, 0x00422FE0), (10, 0x004066B0), (39, 0x005189F8)]
+        split_places(program, "func_L01_00422FE0", "func_L10_004066B0", [(10, 0x004066B0)])
+        split_places(program, "func_L01_00422FE0", "func_L39_005189F8", [(39, 0x005189F8)])
+        program.place_levels = frozenset(range(39, 54))
+        self.assertEqual(keep_place_levels(program), {})
+        self.assertEqual(program.places, {"func_L39_005189F8": [(39, 0x005189F8)]})
+        self.assertEqual(program.splits, {"func_L01_00422FE0": [(39, 0x005189F8)]})
+        self.assertEqual(program.split_parent, {"func_L39_005189F8": "func_L01_00422FE0"})
+        self.assertIsNone(foreign_level(program, "func_L01_00422FE0"))
+        self.assertEqual(foreign_level(program, "func_L01_00430110"), 1)
+        self.assertEqual(program.code_places("func_L01_00430110"), [])
+
+    def test_without_place_levels_every_level_is_the_programs(self):
+        from program import Program, keep_place_levels
+        program = Program()
+        program.places["func_L01_00400000"] = [(1, 0x00400000), (39, 0x00510000)]
+        self.assertEqual(keep_place_levels(program), {})
+        self.assertEqual(program.places["func_L01_00400000"], [(1, 0x00400000), (39, 0x00510000)])
+
+    def test_place_levels_leaves_out_another_executables_level_units(self):
+        cfg = {"place_levels": [39, 40]}
+        self.assertTrue(hostgen.other_levels_unit("src/levels/shared/L01_0041BFE8.c", cfg))
+        self.assertTrue(hostgen.other_levels_unit("src/levels/01_veldin/L01_0041BFE8.c", cfg))
+        self.assertFalse(hostgen.other_levels_unit("src/levels/shared/L39_005A8D48.c", cfg))
+        self.assertFalse(hostgen.other_levels_unit("src/levels/39_multiplayer_menu/5A0000.c", cfg))
+        self.assertFalse(hostgen.other_levels_unit("src/mp_core/libc/abort.c", cfg))
+        self.assertFalse(hostgen.other_levels_unit("src/levels/shared/L01_0041BFE8.c", {}))
+
+    def test_place_levels_finds_another_executables_level_in_a_translation(self):
+        from program import Program
+        program = Program()
+        program.place_levels = frozenset(range(39, 54))
+        text = ("void mp_func_L39_00500000(void)\n{\n"
+                "    (GREF(s32, OPENRAC_LDATA(1, 0x001DFD00u)) = (s32)(0));\n"
+                "    (GREF(s32, OPENRAC_LDATA(39, 0x0024BD58u)) = (s32)(0));\n"
+                "    mp_func_L01_00410000();\n"
+                "    mp_func_L40_00450000();\n"
+                "    GFN(void (*)(int), openrac_call_in_copy(1, 0x0041BFE8u, 388u, openrac_self_, 0x0041D150u))(0);\n"
+                "}\n")
+        self.assertEqual(hostgen.other_level_references(program, text), [
+            "place_levels: mp_func_L39_00500000: OPENRAC_LDATA(1, 0x001DFD00u) is level 1's, which this "
+            "executable does not load",
+            "place_levels: mp_func_L39_00500000: mp_func_L01_00410000 is level 1's, which this executable "
+            "does not load",
+            "place_levels: mp_func_L39_00500000: openrac_call_in_copy(1, 0x0041BFE8u is level 1's, which "
+            "this executable does not load"])
+        program.place_levels = None
+        self.assertEqual(hostgen.other_level_references(program, text), [])
+
+    @unittest.skipUnless(have_compiler(), "needs Clang on a POSIX host")
+    def test_place_levels_translates_another_executables_copies_from_their_place(self):
+        # The multiplayer menus' entry calls the story's func_L01_0041BFE8 at its level 39 place:
+        # that C is not this executable's, so the call goes to the function at that place here.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "game"
+            (src / "src" / "levels" / "shared").mkdir(parents=True)
+            (src / "src" / "levels" / "shared" / "L01_00400000.c").write_text(
+                "extern int D_L01_001DFD00;\n"
+                "void func_L01_00400000(void) { D_L01_001DFD00 = 0; }\n")
+            # A per-caller alias (func_L01_00400000_00500020) is the same function.
+            (src / "src" / "levels" / "shared" / "L39_00500000.c").write_text(
+                "extern void func_L01_00400000(void);\n"
+                "extern void func_L01_00400000_00500020(void);\n"
+                "void func_L39_00500000(void) { func_L01_00400000(); }\n"
+                "void func_L39_00500020(void) { func_L01_00400000_00500020(); }\n")
+            (src / "functions.tsv").write_text(
+                "func_L01_00400000\tshared\t12\tfp\t2\t01:00400000,39:00510000\n"
+                "func_L39_00500000\tlevel\t16\tfp2\t1\t39:00500000\n"
+                "func_L39_00500020\tlevel\t16\tfp3\t1\t39:00500020\n"
+                "func_L39_00500100\tlevel\t16\tfp4\t1\t39:00500100\n")
+            # So is a variable that names its code (func_L39_00611AC8 calls func_L01_00519990 so).
+            (src / "src" / "levels" / "shared" / "L39_00500100.c").write_text(
+                "extern unsigned char func_L01_00400000[];\n"
+                "void func_L39_00500100(void) { ((void (*)(void))func_L01_00400000)(); }\n")
+            cfg = {"sources": ["src"], "includes": [], "places": "functions.tsv", "place_levels": [39],
+                   "places_are_functions": True, "relocate": [0x241E00, 0x700000]}
+            (root / "hostgen.json").write_text(json.dumps(cfg))
+            out = root / "gen"
+            self.assertEqual(hostgen.main(["--game", str(root / "hostgen.json"), "--source", str(src),
+                                           "--out", str(out), "--jobs", "1", "--quiet"]), 0)
+            self.assertFalse((out / "levels" / "shared" / "L01_00400000.c").exists())
+            text = (out / "levels" / "shared" / "L39_00500000.c").read_text()
+            self.assertIn("func_L39_00510000", text)
+            self.assertNotIn("L01", text)
+            self.assertNotIn("0x001DFD00", (out / "functions.c").read_text())
+            text = (out / "levels" / "shared" / "L39_00500100.c").read_text()
+            self.assertIn("0x00510000", text)
+            self.assertNotIn("0x00400000", text)
+
+            # A function of this executable's levels that names another's global is refused.
+            (src / "src" / "levels" / "shared" / "L39_00500000.c").write_text(
+                "extern int D_L01_001DFD00;\n"
+                "void func_L39_00500000(void) { D_L01_001DFD00 = 0; }\n")
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                rc = hostgen.main(["--game", str(root / "hostgen.json"), "--source", str(src),
+                                   "--out", str(out), "--jobs", "1", "--quiet"])
+            self.assertEqual(rc, 1)
+            self.assertIn("func_L39_00500000: D_L01_001DFD00 is level 1's", err.getvalue())
+            self.assertIn('"from_assembly"', err.getvalue())
 
     def test_an_executable_function_the_levels_carry_keeps_its_address(self):
         import re
@@ -3504,6 +3663,24 @@ class Places(unittest.TestCase):
             # Integers alone keep the call site's type.
             self.assertRegex(text, r"GFN\(void \(\*\)\(int\), openrac_folded_call\(")
 
+    def test_a_tail_call_by_kind_passes_its_result_on(self):
+        # A `void` wrapper whose last call, through a folded place with a float (by kind), returns
+        # a value its callers read (inherit_results): the call's result, not its `(void)`
+        # statement. Up Your Arsenal's func_L39_00532550 in the multiplayer's level copies did not
+        # compile.
+        with tempfile.TemporaryDirectory() as tmp:
+            out = self.generate(Path(tmp),
+                "int func_L00_00237B70(void) { return 3; }\n"
+                "extern void tween(float, int, int) __asm__(\"func_L08_00264930\");\n"
+                "void func_L08_002DC9A8(float t) { tween(t, 1, 2); }\n",
+                "func_L00_00237B70\tshared\t28\tfp\t3\t00:00237B70,08:00264378,08:00264930\n"
+                "func_L08_002DC9A8\tlevel\t64\tfp2\t1\t08:002DC9A8\n",
+                {"relocate": [0x15F000, 0x500000]})
+            text = (out / "a.c").read_text()
+            self.assertIn("return (int)(({ float fr_; float a0_ = (float)(t);", text)
+            self.assertIn("(int)openrac_guest_call_regs(openrac_folded_call(", text)
+            self.assertNotIn("(void)openrac_guest_call_regs(", text)
+
     def test_the_address_of_a_folded_wrapper_is_the_one_the_code_forms(self):
         # rac1's Umbris sea classes register func_00216270 as their draw callback: the catalogue
         # folds 32-byte wrappers that each call another function into that name, and each class's
@@ -3632,6 +3809,43 @@ class Places(unittest.TestCase):
         self.assertEqual(sorted(entries, key=p._table_order),
                          [(0x00270000, "func_00270000"), (0x00270000, "Fb1bbe20c_FUN_00270000"),
                           (0x003468F8, "func_003468F8"), (0x003468F8, "FUN_003468F8")])
+
+    def test_own_level_first_puts_the_levels_own_function_first(self):
+        # Up Your Arsenal's multiplayer maps: level 39's func_L39_005F61A0 is placed in level 40 at
+        # 0x004C88E8, where level 40's own func_L40_004C88E8 is the port's tie pass. The runtime
+        # keeps the first entry at an address, so level 40's must come first in level 40's table.
+        import program as program_mod
+        p = program_mod.Program()
+        entries = [(0x004C88E8, "func_L40_004C88E8"), (0x004C88E8, "func_L39_005F61A0"), (0x004C8000, "func_L39_005F6000")]
+        self.assertEqual(sorted(entries, key=lambda e: p._table_order(e, 40))[1:],
+                         [(0x004C88E8, "func_L39_005F61A0"), (0x004C88E8, "func_L40_004C88E8")])
+        p.own_level_first = True
+        self.assertEqual(sorted(entries, key=lambda e: p._table_order(e, 40)),
+                         [(0x004C8000, "func_L39_005F6000"), (0x004C88E8, "func_L40_004C88E8"),
+                          (0x004C88E8, "func_L39_005F61A0")])
+        # The executable's table and level 39's own are as before.
+        self.assertEqual(sorted(entries, key=lambda e: p._table_order(e, 39))[1:],
+                         [(0x004C88E8, "func_L39_005F61A0"), (0x004C88E8, "func_L40_004C88E8")])
+
+    def test_own_level_first_calls_the_levels_own_function(self):
+        # Level 40's func_L40_004425C8 jals 0x004C88E8; the catalogue places level 39's
+        # func_L39_005F61A0 there too, and its C read level 39's data (a fault on 0xCDCDCD00). With
+        # own_level_first the jal calls level 40's own function; elsewhere the call is as before.
+        import asmc
+        import program as program_mod
+        p = program_mod.Program()
+        p.functions = {"func_L40_004C88E8": None, "func_L39_005F61A0": None}
+        t = asmc.Translator.__new__(asmc.Translator)
+        t.program, t.home = p, 40
+        t._callee_any = lambda target, name: "func_L39_005F61A0"
+        self.assertEqual(t._callee(0x004C88E8, None), "func_L39_005F61A0")
+        p.own_level_first = True
+        self.assertEqual(t._callee(0x004C88E8, None), "func_L40_004C88E8")
+        t.home = 39
+        self.assertEqual(t._callee(0x004C88E8, None), "func_L39_005F61A0")
+        t.home = 40
+        t._callee_any = lambda target, name: "func_0011D534"
+        self.assertEqual(t._callee(0x0011D534, None), "func_0011D534")
 
     def test_abicheck_finds_v1_c_beside_the_releases_own(self):
         # The primary's C at the release's place beside the release's own C there is an error;

@@ -3473,28 +3473,9 @@ struct UpperHalves {
     }
 };
 
-// Returns the one place of the function `fn` in `loaded`'s functions; 0 when it has none, or
-// several.
-gaddr one_place(const Table& loaded, openrac_host_fn fn) {
-    gaddr place = 0;
-    int count = 0;
-
-    // Count the loaded program's places of the same function.
-    for (const auto& [address, e] : loaded) {
-        // Another place of the same function.
-        if (e.fn == fn) {
-            place = address;
-            ++count;
-        }
-    }
-
-    // None, or several: no one place.
-    return count == 1 ? place : 0;
-}
-
 // Returns the one place in overlay `overlay`'s program of the function at `canon` in level
-// `from`'s; 0 when either level has no functions, `canon` is none of `from`'s, or it has no one
-// place.
+// `from`'s (where its table has that function, or a copy translated apart); 0 when either level
+// has no functions, `canon` is none of `from`'s, or it has no one place.
 gaddr one_place_in(int from, gaddr canon, int overlay) {
     auto source = g_functions.overlays.find(from);
     auto loaded = g_functions.overlays.find(overlay);
@@ -3511,7 +3492,31 @@ gaddr one_place_in(int from, gaddr canon, int overlay) {
         return 0;
     }
 
-    return one_place(loaded->second, entry->second.fn);
+    gaddr place = 0;
+    int count = 0;
+
+    // The loaded program's places of the same function.
+    for (const auto& [address, e] : loaded->second) {
+        // Another place of the same function.
+        if (e.fn == entry->second.fn) {
+            place = address;
+            ++count;
+        }
+    }
+
+    // And the copies the port translated apart, whose place holds the loaded level's own function
+    // (Up Your Arsenal's multiplayer maps run level 39's code at places their own names come first
+    // at: called from C, level 39's weapon select in level 40 took level 39's addresses).
+    for (const openrac_level_copy& c : g_relocation.level_copies) {
+        // A copy of `canon` in the loaded level, at a place not counted yet.
+        if (c.level == overlay && c.from == from && c.from_address == canon && c.address != place) {
+            place = c.address;
+            ++count;
+        }
+    }
+
+    // None, or several: no one place.
+    return count == 1 ? place : 0;
 }
 
 // Returns the place of `canon`'s function (a level function at `canon` in level `from`'s program)

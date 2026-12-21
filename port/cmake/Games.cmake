@@ -16,6 +16,7 @@
 
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 include(MacApp)
+include(Transport)
 if(OPENRAC_IOS)
   include(IosApp)
 endif()
@@ -220,6 +221,15 @@ function(openrac_add_game config)
   file(GLOB_RECURSE inputs CONFIGURE_DEPENDS
     "${game_source}/src/*.c" "${game_source}/src/*.h" "${game_source}/include/*.h"
     "${game_source}/candidates/*.c" "${game_source}/nonmatching/*.tsv" "${game_source}/nonmatching/*.c")
+  # rac3-decomp's optional address view reads these in addition to src/ and include/.
+  # Track the appearance of the exporter when switching from an address-named pin.
+  if(id MATCHES "^rac3-")
+    file(GLOB address_inputs CONFIGURE_DEPENDS
+      "${game_source}/config/names.tsv" "${game_source}/config/mp_core/*.txt" "${game_source}/tests/mp_*.c"
+      "${game_source}/tools/rename.py" "${game_source}/tools/symbols.py" "${game_source}/tools/names.py"
+      "${game_source}/tools/srcfiles.py" "${game_source}/tools/targets.py" "${game_source}/tools/gp.py")
+    list(APPEND inputs ${address_inputs})
+  endif()
   # The decompilation's own tables that hostgen.json names.
   string(JSON catalogue_count ERROR_VARIABLE no_catalogues LENGTH "${json}" catalogues)
   if(NOT no_catalogues AND catalogue_count GREATER 0)
@@ -512,6 +522,18 @@ function(openrac_add_game config)
   target_include_directories(openrac_${target_id}_game PRIVATE "${config_dir}/host" ${shared_includes}
                              "${PROJECT_SOURCE_DIR}/../sdk/include")
   target_link_libraries(openrac_${target_id}_game PUBLIC openrac_game_common)
+  # The PAL host and the NTSC release generated from it both carry the server wire.
+  if(host MATCHES "(^|/|;)mp_net[.]c(;|$)")
+    target_link_libraries(openrac_${target_id}_game PUBLIC openrac_transport)
+    # Supply the build target only to the card writer, including its generated regional copy.
+    foreach(source IN LISTS host)
+      if(source MATCHES "(^|/)mp_chat[.]c$")
+        set_property(SOURCE "${source}" APPEND PROPERTY COMPILE_DEFINITIONS
+          "OPENRAC_CARD_TARGET=\"${CMAKE_SYSTEM_NAME} ${CMAKE_SYSTEM_PROCESSOR}\""
+          "OPENRAC_CARD_OFFICIAL=$<BOOL:${OPENRAC_OFFICIAL_BUILD}>")
+      endif()
+    endforeach()
+  endif()
   if(UNIX)
     target_link_libraries(openrac_${target_id}_game PUBLIC m)  # host maths the games call (fabsf...)
   endif()
@@ -612,6 +634,13 @@ function(openrac_add_game config)
       openrac_moby_class_names(names_cpp)
       target_sources(${target} PRIVATE "${names_cpp}")
       target_compile_definitions(${target} PRIVATE OPENRAC_FRONTEND=1)
+      if(host MATCHES "(^|/|;)mp_net[.]c(;|$)")
+        if(NOT TARGET openrac_voice)
+          include(Voice)
+        endif()
+        target_link_libraries(${target} PRIVATE openrac_voice)
+        target_compile_definitions(${target} PRIVATE OPENRAC_VOICE=1)
+      endif()
       # The debug tools ask the Vulkan backend itself (vkgl.h) for its tile-based guess and split
       # pass timing; openrac_fsr3 links it wherever Vulkan is built.
       if(OPENRAC_VULKAN)

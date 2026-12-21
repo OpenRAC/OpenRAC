@@ -347,9 +347,12 @@ std::int32_t hero_class(std::span<const std::uint8_t> ram, const ClassTables& ta
 // (multiplayer map 40's copy: the read at 0x0047F670) lists for 0x004784E8 to upload over the
 // textures' CLUTs before the moby is drawn. The multiplayer troopers (class 4255, and the part at
 // its +0x270, class 4254) set it to their team every frame (0x0040BDB0): pvar +0x2F0 when it is
-// 0 (blue) or 1 (red), else the neutral palette 2 (grey; the word at gp-0xD7C). 0 for the class's
-// own textures, palette 0, which the export draws them with; the others are the export's
-// (extractor/moby_class.py, class_palettes; format 19).
+// 0 (blue) or 1 (red), else the neutral palette 2 (grey; the word at gp-0xD7C). The players'
+// heroes take their team's once, as they are spawned (func_L39_00661A40, level 39's code that the
+// maps run: bit 7 and the slot's team, settings +0xD0, in the palette bits); the Siege Rangers
+// as the troopers (L40_0040A4D0); the profile editor's skin preview its colour (L39_006B7EB0). 0
+// for the class's own textures, palette 0, which the export draws them with; the others are the
+// export's (extractor/moby_class.py, class_palettes; format 19).
 constexpr std::uint32_t kMobyPalette = 0x7E;
 
 // Returns the palette moby `m` is drawn with: 0 for the class's own textures.
@@ -421,6 +424,11 @@ std::optional<host::LiveMoby> read_live_moby(
     live.class_id = at<std::int16_t>(ram, m + kMobyClass);
 
     // Ratchet (class 0) is drawn by his look's class; any other moby by the class its slot names.
+    // Only the single-player levels have class 0. A multiplayer map has none: each player's hero,
+    // this console's and the others' alike, is spawned as the class of the skin its slot chose
+    // (func_L39_00661A40: D_L39_0047A6C0[settings +0xC0], 22 classes from 5916; NTSC-U's table is
+    // D_L39_0047A780), with its team's palette in +0x7E, so the armour and skin globals that
+    // hero_class reads, this console's own, are not theirs.
     if (live.class_id == 0) {
         live.model_class = hero_class(ram, tables);
     } else {

@@ -46,6 +46,12 @@ function(openrac_macos_app target)
 ")
   endif()
 
+  if(app_GAME AND target MATCHES "^openrac-rac3-")
+    string(APPEND game_keys "\t<key>NSMicrophoneUsageDescription</key>
+\t<string>Use the microphone for party voice chat and local microphone tests.</string>
+")
+  endif()
+
   string(REPLACE "&" "&amp;" name "${title}")
   string(REPLACE "<" "&lt;" name "${name}")
   file(CONFIGURE OUTPUT "${bundle}/Contents/Info.plist" CONTENT [[<?xml version="1.0" encoding="UTF-8"?>

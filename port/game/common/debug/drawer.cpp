@@ -443,6 +443,9 @@ float wanted_drawer_width() {
 // Fills the sections' row: the main sections, then `developer_sections`.
 void collect_jumps(const std::vector<std::string_view>& developer_sections) {
     g_jumps.assign(std::begin(kMainJumpLabels), std::end(kMainJumpLabels));
+    if (tab_shown(menu::Tab::Multiplayer, menu::kTouch)) {
+        g_jumps.emplace_back("Multiplayer");
+    }
     g_jumps.insert(g_jumps.end(), developer_sections.begin(), developer_sections.end());
     const int jump_count = static_cast<int>(g_jumps.size());
 
@@ -1031,11 +1034,16 @@ void draw_rows(const DrawerFrame& frame, const std::vector<std::string_view>& de
     // The player's files, each folder opened in the Files app.
     mark_section(4);
     draw_tab(Tab::Files, menu::kTouch);
+    const bool multiplayer = tab_shown(Tab::Multiplayer, menu::kTouch);
+    if (multiplayer) {
+        mark_section(kMainJumps);
+        draw_tab(Tab::Multiplayer, menu::kTouch);
+    }
 
     // The developer's tools, each section with its mark for the sections' row. Shown, not
     // folded: the row above lists them anyway.
     for (std::size_t k = 0; k < developer_sections.size(); ++k) {
-        mark_section(kMainJumps + static_cast<int>(k));
+        mark_section(kMainJumps + static_cast<int>(multiplayer) + static_cast<int>(k));
         draw_tab(Tab::Developer, menu::kTouch, [&](std::string_view section) {
             return section == developer_sections[k];
         });
@@ -1157,6 +1165,13 @@ float right_notch(SDL_Window* window, SDL_Rect& safe) {
 }
 
 }  // namespace
+
+void drawer_chat_controls() {
+    g_jump_section = 3;
+    g_jump_focus = 3;
+    g_jump_hold = 0.3f;
+    s.menu_scroll.velocity = 0.0f;
+}
 
 void drawer(const Shown& shown) {
     const ImGuiIO& io = ImGui::GetIO();

@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 
+#include "common/build_info.h"
 #include "common/env.h"
 #include "common/log.h"
 
@@ -39,6 +40,10 @@ void report_unknown(std::string_view name) {
 
 }  // namespace
 }  // namespace openrac::runtime
+
+extern "C" const char* openrac_build_commit(void) {
+    return openrac::build_info::commit();
+}
 
 extern "C" const char* openrac_env_string(const char* name) {
     // A null name names no variable; it is the same programming error as an unknown one.

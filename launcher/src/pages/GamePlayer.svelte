@@ -20,6 +20,7 @@
   import JobProgress from "$components/JobProgress.svelte";
   import Menu from "$components/Menu.svelte";
   import ModsSwitch from "$components/ModsSwitch.svelte";
+  import PlayerAccount from "$components/PlayerAccount.svelte";
   import ProgressBar from "$components/ProgressBar.svelte";
   import RegionChip from "$components/RegionChip.svelte";
   import RendererChip from "$components/RendererChip.svelte";
@@ -302,6 +303,21 @@
             </ol>
           {/if}
         </section>
+
+        {#if v.game === "rac3" && app.info?.platform !== "ios"}
+          <section class="panel">
+            {#if startsGame}
+              <button
+                class="primary"
+                disabled={next.disabled}
+                onclick={() => void playerAct(v, next, true)}
+              >
+                <Icon name="play" />Play online
+              </button>
+            {/if}
+            <PlayerAccount />
+          </section>
+        {/if}
 
         {#if developer}
           <!-- A contributor's facts about this disc, as chips; the rest is in Develop. -->

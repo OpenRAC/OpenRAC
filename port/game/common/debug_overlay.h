@@ -82,6 +82,13 @@ void set_picker_report_folder(const std::string& folder);
 // Any desktop overlay window holding the mouse, including Enhanced Settings.
 bool visible();
 
+// While chat owns the controls, pass no buttons or sticks to gameplay.
+bool chat_captures(int port = -1);
+// F2 during an online match: the Players roster's key (MULTIPLAYER_UI.md), which the window's
+// own shortcut bound to the same key (the frame counter's, by default) leaves to chat.
+bool chat_roster_key(const SDL_Event& event);
+void ping_controls(int port, std::uint16_t& buttons, std::uint8_t* right);
+
 // Whether the mouse's pointer is shown: only while one of the overlay's windows or menus that
 // a pointer uses is out (the menu, the debug panel, Enhanced Settings, the object viewer, the
 // picker, the on-screen buttons' editor). Hidden over the game otherwise.

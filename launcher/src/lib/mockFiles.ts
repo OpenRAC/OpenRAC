@@ -123,6 +123,11 @@ const SHORTCUTS: [string, string, string, string][] = [
   ["slower", "Slower", "Developer", "F7"],
   ["faster", "Faster", "Developer", "F8"],
   ["level_select", "Level select", "Developer", "F1"],
+  ["chat", "Open chat", "Multiplayer", "Enter"],
+  ["team_chat", "Team chat", "Multiplayer", "KeyT"],
+  ["quick_chat", "Quick chat", "Multiplayer", "KeyY"],
+  ["push_to_talk", "Push to talk", "Multiplayer", "KeyB"],
+  ["team_ping", "Team ping", "Multiplayer", "KeyG"],
 ];
 
 const bound = new Map<string, string>();

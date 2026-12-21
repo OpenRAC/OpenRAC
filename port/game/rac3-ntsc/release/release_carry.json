@@ -207,8 +207,7 @@
   "L50:00326040",
   "L51:00326180",
   "L52:0031E080",
-  "L53:0031DF00",
-  "mp:00240294"
+  "L53:0031DF00"
  ],
  "hand_addresses": {
   "0x001439F4": {
@@ -354,7 +353,7 @@
    "func_PAL_L39_005189A0",
    "func_PAL_00391210",
    "func_1488A8",
-   "func_00193680",
+   "func_00193590",
    "func_L39_005187A0"
   ],
   "asm.signature_allow": [
@@ -365,7 +364,7 @@
    "func_PAL_L39_0059DCD8",
    "func_PAL_00391210",
    "func_PAL_L39_0067A7E0",
-   "func_00193680"
+   "func_00193590"
   ]
  },
  "own_functions": [
@@ -557,6 +556,12 @@
   "func_003F0D38",
   "func_003F0D48",
   "func_003F0D58"
+ ],
+ "mp_not_paired": [
+  "mp_func_L39_006A6660",
+  "mp_func_L39_006A67A0",
+  "mp_func_L39_006A9130",
+  "mp_func_L39_006C7FF8"
  ],
  "unwrapped": {}
 }

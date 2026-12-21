@@ -14,7 +14,7 @@
   import UpdateModal from "$components/UpdateModal.svelte";
   import WaveBackdrop from "$components/WaveBackdrop.svelte";
   import WindowControls from "$components/WindowControls.svelte";
-  import { errorText, onAndroid } from "$lib/api";
+  import { api, errorText, onAndroid } from "$lib/api";
   import {
     app,
     openDevelop,
@@ -23,6 +23,7 @@
     refresh,
     showLaunch,
     start,
+    toast,
     updateDiscordPresence,
   } from "$lib/app.svelte";
   import { startDeepLinks } from "$lib/deepLink.svelte";
@@ -50,6 +51,34 @@
 
     return () => (loaded ??= load());
   };
+  // A recovered or removed device may be playing with Settings closed.
+  $effect(() => {
+    if (!app.info || app.info.platform === "ios") return;
+    let previous = "";
+    const timer = setInterval(() => {
+      void api
+        .playerAccount({ action: "refresh" })
+        .then((v) => {
+          const change = [v.state, v.recovered, v.ready, v.blocked].join(":");
+
+          if (change !== previous) {
+            if (v.state === "revoked")
+              toast("This device was removed. Open Player key in Settings.", "error");
+            else if (v.ready)
+              toast("Account recovery started. You can cancel it in Player key.", "error");
+            else if (v.blocked * 1000 > Date.now())
+              toast("Recovery cancelled. Password and friend recovery are locked for seven days.");
+            else if (v.recovered) toast("Your account was recovered. Check your linked devices.");
+            previous = change;
+          }
+        })
+        .catch(() => undefined);
+    }, 60000);
+
+    return () => {
+      clearInterval(timer);
+    };
+  });
   const modsPage = once(() => import("./pages/Mods.svelte"));
   const tasksPage = once(() => import("./pages/Tasks.svelte"));
   const developPage = once(() => import("./pages/Develop.svelte"));

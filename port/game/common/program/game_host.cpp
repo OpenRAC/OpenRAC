@@ -1071,12 +1071,21 @@ void openrac_game_pad_after_mods(int port, uint8_t* report, int size) {
             frontend::skip_after_mods(port, buttons);
             const uint16_t skipped = buttons;
             frontend::menus_after_mods(port, buttons);
+            frontend::debug_overlay::ping_controls(port, buttons, size >= 4 ? report + 2 : nullptr);
             report[0] = static_cast<uint8_t>(buttons);
             report[1] = static_cast<uint8_t>(buttons >> 8);
 
             // What the skip pressed is pressed hard, as the pad library gives a pressed button;
             // what a menu took is let go.
             press_after_mods(report, size, before, skipped, buttons);
+            // A keyboard mod can have changed the report since the frontend read the pad.
+            if (frontend::debug_overlay::chat_captures(port)) {
+                report[0] = report[1] = 0xFF;
+                std::fill(report + 2, report + std::min(size, 6), 128);
+                if (size > 6) {
+                    std::fill(report + 6, report + size, 0);
+                }
+            }
         }
 #endif
         (void)port;

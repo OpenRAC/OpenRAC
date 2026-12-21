@@ -933,7 +933,7 @@ and removes on its next start to join that party.
 | | Short code | Full code |
 |---|---|---|
 | Looks like | `K7M2-9QXR` | `ORMS1.` + base64url of the zlib-compressed JSON |
-| Lives | on the Server's HTTP side-port (7771), 30 days from its last read | in itself |
+| Lives | on the server's HTTPS port (7771), 30 days from its last read | in itself |
 | Needs | that server | nothing but GitHub for the downloads |
 
 One parser reads both. The same set gets the same short code, whenever it is made. A short code's

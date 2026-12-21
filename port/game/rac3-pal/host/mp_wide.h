@@ -10,14 +10,29 @@
 
 #include "openrac/guest.h"
 
-/* Whether this disc's tables can grow (both discs' sites are known: mp/wide.json). */
+#define RAC3_WIDE_LIVE_SCORES 1
+
+/* Discs without the complete set of table redirects retain eight slots. */
 int rac3_mp_wide_available(void);
-/* The room's count of players (8-24; below 8 is 8): the game's tables hold that many. */
+/* Four-bit creators limit PAL to sixteen. NTSC-U has eight. */
+int rac3_mp_wide_limit(void);
+/* Each overlay load invalidates the relocated tables, even a same-map reload. */
+void rac3_mp_wide_program_reset(int overlay);
+/* Live hero in the active overlay, or zero for an empty slot. */
+gaddr rac3_mp_wide_player(int slot);
+/* The room's active table width, at least eight. */
 void rac3_mp_wide_set_slots(int slots);
 /* Returns the room's count of players the tables hold. */
 int rac3_mp_wide_slots(void);
 /* A new session: the port's entries 8-23 cleared. */
 void rac3_mp_wide_reset(void);
+/* A match whose room is lost plays on offline (func_L39_005FBF18): keep the settings' slots 8
+ * and up beside the game's copy before the teardown, then end the session keeping the local
+ * players' tables and the room's width until another program than level 39 loads. */
+void rac3_mp_wide_keep_settings(void);
+void rac3_mp_wide_play_offline(void);
+/* Nonzero while a match played on offline holds the room's width. */
+int rac3_mp_wide_offline(void);
 /* OBJECT_GAME_SETTINGS_WIDE: its size, a new one's empty slots, and where this console keeps it. */
 uint32_t rac3_mp_wide_object_size(void);
 /* Fills a new OBJECT_GAME_SETTINGS_WIDE's data with empty slots. */
@@ -33,6 +48,11 @@ gaddr rac3_mp_wide_results(uint32_t offset, int slot);
 /* The game-mode struct's array at `offset`, slots first..first+count-1, copied into `bytes` (out)
  * or from it; the bytes copied (0: no such array in this program). */
 int rac3_mp_wide_mode_copy(uint32_t offset, int first, int count, uint8_t* bytes, int out);
+
+/* Settings slot `slot`'s hero struct and NetPlayer, whether in the game's own table or the port's
+ * (0: none): for the test-only probe (mp_probe.c), which reads and never writes through them. */
+gaddr rac3_mp_wide_hero(int slot);
+gaddr rac3_mp_wide_net_player(int slot);
 
 /* The end of a match, in a room of more than 8: the results for slots 8 and up (the wrap of each
  * map's end routine runs it after the game's, `profile_reset` the game's own profile reset), and

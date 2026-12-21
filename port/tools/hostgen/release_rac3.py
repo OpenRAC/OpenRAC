@@ -97,7 +97,7 @@ def read_names(source: Path) -> dict[str, dict[str, int]]:
     out: dict[str, dict[str, int]] = {p: {} for p in PROGRAMS}
     for line in (source / "config/us/names.tsv").read_text().splitlines():
         cols = line.split("\t")
-        if line.startswith("#") or len(cols) < 3:
+        if line.startswith("#") or len(cols) < 3 or cols[0] not in out:
             continue
         out[cols[0]][cols[1]] = int(cols[2], 16)
     return out
@@ -169,6 +169,9 @@ def units_of(source: Path, roots: list[str], skip: list[str]) -> dict[str, str]:
             if path.suffix not in (".c", ".h") or not path.is_file():
                 continue
             rel = path.relative_to(source).as_posix()
+            # The multiplayer executable has its own address space and release map.
+            if rel.startswith(("src/mp_core/", "src/us/mp_core/", "nonmatching/mp_core/")):
+                continue
             if any(rel == s or rel.startswith(s.rstrip("/") + "/") for s in skip):
                 continue
             out[rel] = ("frontbin" if rel.startswith(tuple(f + "/" for f in FRONT))
@@ -270,6 +273,8 @@ def build(source: Path, cfg: dict, pairs: dict[str, str] | None = None,
     # src/us/'s own names, with NTSC-U addresses already.
     us_own = set()
     for path in sorted((source / "src/us").rglob("*.c")):
+        if path.is_relative_to(source / "src/us/mp_core"):
+            continue
         for m in release.NAME.finditer(path.read_text(errors="replace")):
             if m.group(2) == "U":
                 us_own.add(m.group(0))

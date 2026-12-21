@@ -690,6 +690,36 @@ openrac_add_c_test(rac2_save INCLUDES game/rac2/host
 # Up Your Arsenal's saves as the play calls read them, on a slot the game wrote.
 openrac_add_c_test(rac3_save INCLUDES game/rac3-pal/host
   DEFINITIONS "RAC3_SAVE_FIXTURE=\"${PROJECT_SOURCE_DIR}/../launcher/core/tests/fixtures/rac3/save-empty.bin\"")
+# Retail channel 5 and its wide companion, without the game or a network connection.
+openrac_add_c_test(rac3_mp_results
+  INCLUDES tests/rac3_host game/common/include runtime/include game/rac3-pal/host)
+openrac_add_c_test(rac3_mp_filters INCLUDES game/rac3-pal/host)
+# Exercise the real stream, lobby, chat and party implementations without linking a disc.
+if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  openrac_add_c_test(rac3_mp_netcore NO_STRICT_ALIASING WRAPV NO_FP_CONTRACT MATH
+    INCLUDES tests/rac3_host game/rac3-pal/host game/common/include runtime/include . ../sdk/include)
+  target_compile_options(rac3_mp_netcore_test PRIVATE -ffunction-sections -fdata-sections)
+  if(APPLE)
+    target_link_options(rac3_mp_netcore_test PRIVATE -Wl,-dead_strip)
+  else()
+    target_link_options(rac3_mp_netcore_test PRIVATE -Wl,--gc-sections)
+    target_link_libraries(rac3_mp_netcore_test PRIVATE pthread)
+  endif()
+endif()
+openrac_add_c_test(rac3_mp_text SOURCES tests/rac3_mp_text_test.c game/rac3-pal/host/mp_text.c
+  INCLUDES game/rac3-pal/host)
+# Build the disc's login code against the same generated-prototype stand-in as the keyboard.
+add_library(rac3_mp_login_host OBJECT EXCLUDE_FROM_ALL
+  game/rac3-pal/host/mp_link.c game/rac3-pal/host/mp_packets.c)
+target_include_directories(rac3_mp_login_host PRIVATE tests/rac3_host game/rac3-pal/host game/common/include runtime/include)
+openrac_add_test(player_login
+  SOURCES tests/player_login_test.cpp game/common/lib/player_login.cpp assets/disc/checksum.cpp common/staged_file.cpp
+  INCLUDES . game/common/include runtime/include)
+add_dependencies(player_login_test rac3_mp_login_host)
+# Native buddy, ignore and clan replies on the inherited launcher pipe.
+openrac_add_c_test(rac3_mp_social
+  SOURCES tests/rac3_mp_social_test.c game/rac3-pal/host/mp_social.c
+  INCLUDES tests/rac3_host game/rac3-pal/host game/common/include runtime/include)
 # Up Your Arsenal's online lines in the port's log: whole lines, warnings apart, the long ones in
 # pieces.
 openrac_add_c_test(rac3_mp_log SOURCES tests/rac3_mp_log_test.c game/rac3-pal/host/mp_log.c
@@ -705,6 +735,15 @@ openrac_add_c_test(rac3_mp_keyboard
 # Up Your Arsenal's multiplayer images as each copy of SendImage hands them over, let go with the
 # executable, and its 2D screen from the frame block a split-screen view does not move.
 openrac_add_c_test(rac3_mp_images NO_STRICT_ALIASING
+  INCLUDES game/common/include runtime/include game/rac3-pal/host)
+# The map camera, collision state, split view and native reticle records.
+openrac_add_c_test(rac3_mp_ping NO_STRICT_ALIASING MATH
+  INCLUDES game/common/include runtime/include game/rac3-pal/host)
+# Read-only fair-play observation against held-out traces and synthetic guest memory.
+openrac_add_c_test(rac3_mp_fairplay NO_STRICT_ALIASING MATH
+  INCLUDES tests/rac3_host game/common/include runtime/include game/rac3-pal/host)
+# The multiplayer identity ceiling, replicated fields and per-program table reset.
+openrac_add_c_test(rac3_mp_wide NO_STRICT_ALIASING
   INCLUDES game/common/include runtime/include game/rac3-pal/host)
 # Up Your Arsenal's alpha-fail masks through the levels' host C (render.c, textures.c,
 # effect_state.c) on a synthetic level: native, or the older call when OPENRAC_UI_SKIP names

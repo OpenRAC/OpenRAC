@@ -145,13 +145,28 @@ impl Jobs {
         root: Option<&std::path::Path>,
         sink: impl Fn(Event) + Send + Sync + 'static,
     ) -> Result<Started, String> {
-        if plan.detached {
+        self.start_with_signer(plan, root, None, sink)
+    }
+
+    /// Only a game may receive a private reply pipe. Login requests never become log events.
+    pub fn start_with_signer(
+        &self,
+        plan: &Plan,
+        root: Option<&std::path::Path>,
+        signer: Option<crate::player::GameSigner>,
+        sink: impl Fn(Event) + Send + Sync + 'static,
+    ) -> Result<Started, String> {
+        if plan.detached && signer.is_none() {
             return launch(plan, root);
         }
         let mut cmd = crate::detect::quiet(&plan.program);
         cmd.args(&plan.args).current_dir(&plan.cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         environment(&mut cmd, root);
         cmd.envs(plan.env.iter().map(|(k, v)| (k, v)));
+        cmd.env_remove(crate::player::SIGNER_ENV);
+        if signer.is_some() {
+            cmd.stdin(Stdio::piped()).env(crate::player::SIGNER_ENV, "pipe");
+        }
         own_group(&mut cmd);
         let mut child = cmd.spawn().map_err(|e| format!("cannot start {}: {e}", plan.program.display()))?;
 
@@ -173,10 +188,10 @@ impl Jobs {
         };
         let mut pumps = Vec::new();
         if let Some(out) = child.stdout.take() {
-            pumps.push(pump(id, Stream::Stdout, out, sink.clone()));
+            pumps.push(pump(id, Stream::Stdout, out, sink.clone(), None));
         }
         if let Some(err) = child.stderr.take() {
-            pumps.push(pump(id, Stream::Stderr, err, sink.clone()));
+            pumps.push(pump(id, Stream::Stderr, err, sink.clone(), signer.zip(child.stdin.take())));
         }
         let declared = plan.output.as_ref().map(|p| p.display().to_string());
         let child = Arc::new(Mutex::new(child));
@@ -459,6 +474,7 @@ fn pump(
     stream: Stream,
     reader: impl Read + Send + 'static,
     sink: Arc<impl Fn(Event) + Send + Sync + 'static>,
+    mut signer: Option<(crate::player::GameSigner, std::process::ChildStdin)>,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         let mut reader = BufReader::new(reader);
@@ -470,6 +486,13 @@ fn pump(
                 Ok(_) => {
                     let text = String::from_utf8_lossy(&buf);
                     for line in text.trim_end_matches(['\r', '\n']).split('\r') {
+                        if line.starts_with(crate::player::REQUEST) {
+                            if let Some((signer, reply)) = &mut signer {
+                                use std::io::Write;
+                                let _ = writeln!(reply, "{}", signer.answer(line));
+                            }
+                            continue;
+                        }
                         sink(Event::Output { id, stream, line: plain(line) });
                     }
                 }

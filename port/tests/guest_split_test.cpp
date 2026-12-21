@@ -2251,6 +2251,42 @@ void test_globals_added_during_a_call_wait_for_the_next() {
     openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
 }
 
+// A copy called from C (no place of its own) whose place in the loaded level holds that level's own
+// function, translated apart (level_copies): its calls are the copy's there. Up Your Arsenal's
+// level 40 runs level 39's weapon select from C, and its call went to level 39's address.
+void test_a_copy_called_from_c_finds_its_place_translated_apart() {
+    constexpr gaddr caller = 0x0036'6400u;
+    constexpr gaddr a = 0x0036'6800u;
+    constexpr gaddr copy = 0x0036'7400u;
+    constexpr gaddr b = 0x0036'7800u;
+    constexpr int from = 88;
+    constexpr int loaded = 89;
+    constexpr std::uint32_t size = 16;
+    const openrac_fn_entry source[] = {
+        {caller, fn<188>(), "caller"},
+        {a, fn<189>(), "target"},
+    };
+    const openrac_fn_entry own[] = {
+        {copy, fn<190>(), "own caller"},
+        {b, fn<191>(), "own target"},
+    };
+    const openrac_level_copy copies[] = {{loaded, copy, from, caller}};
+
+    program(from, caller, {jal(a), kNop, kJrRa, kNop});
+    program(from, a, {addiu(kA0, kZero, 7), kJrRa, kNop});
+    program(loaded, copy, {jal(b), kNop, kJrRa, kNop});
+    program(loaded, b, {lui(kA1, 0x20), kJrRa, kNop});
+    openrac_guest_register(from, source, std::size(source));
+    openrac_guest_register(loaded, own, std::size(own));
+    openrac_guest_add_level_copies(copies, std::size(copies));
+    put(copy, {jal(b), kNop, kJrRa, kNop});
+    put(b, {lui(kA1, 0x20), kJrRa, kNop});
+    openrac_guest_set_overlay(loaded);
+    CHECK(openrac_call_in_copy(from, caller, size, 0, a) == b);
+    CHECK(openrac_call_in_copy(from, caller, size, copy, a) == b);
+    openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
+}
+
 // Runs every test of the suite, in the order they are written.
 void run_all() {
     test_metadata_save_refuses_what_does_not_fit();
@@ -2296,6 +2332,7 @@ void run_all() {
     test_a_program_with_data_over_its_code_swaps_whole();
     test_globals_added_during_a_call_wait_for_the_next();
     test_metadata_save_refuses_a_map_past_four_mib();
+    test_a_copy_called_from_c_finds_its_place_translated_apart();
 }
 
 #if !defined(_WIN32)

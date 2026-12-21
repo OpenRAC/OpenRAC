@@ -2,19 +2,61 @@
  * Copyright (c) 2026 the OpenRAC contributors
  *
  * Up Your Arsenal's online protocol: the names of its ids, one enumerator per item of the layers
- * in rac3-mp/protocol.md ("Naming", "Opcode index"). Every name is ALL UPPERCASE with underscores
- * and carries its layer's prefix:
+ * in port/game/rac3-pal/docs/MP_PROTOCOL.md ("Naming", "Opcode index"). Every name is ALL UPPERCASE
+ * with underscores and carries its layer's prefix:
  *
- * - PACKET_*, PARTY_*, ERROR_*, DATAGRAM_*   layer 1, the OpenRAC server's wire (in mp_net.c)
+ * - PACKET_*, PARTY_*, ERROR_*, DATAGRAM_*   layer 1, the OpenRAC server's wire
  * - TRANSPORT_*  layer 2, SCE-RT frame ids
  * - LOBBY_*      layer 3, Medius lobby exchanges as (class << 8 | type); a request and its answer
  * - ROOM_*       layer 4, DME room message ids
  * - CHANNEL_*    layer 5, the game's application channels
  * - RELAY_*      layer 6, the kinds of the port's PACKET_RELAY payload
  *
- * Layer 1 is the server's own enums and constants and stays in mp_net.c. */
+ * The other layer 1 enums and constants live in mp_net_internal.h. */
 #ifndef OPENRAC_RAC3_MP_PROTOCOL_H
 #define OPENRAC_RAC3_MP_PROTOCOL_H
+
+/* Layer 1: PACKET_ACCOUNT. Keep the original password and token opcodes for old peers. */
+enum rac3_mp_account {
+    ACCOUNT_LOGIN,
+    ACCOUNT_LOGGED_IN,
+    ACCOUNT_TOKEN,
+    ACCOUNT_LOGOUT,
+    ACCOUNT_BEGIN,
+    ACCOUNT_CHALLENGE,
+    ACCOUNT_PROOF,
+    ACCOUNT_GUEST,
+    ACCOUNT_IDENTITY,
+    ACCOUNT_REPLY
+};
+
+/* PACKET_ERROR's reasons. */
+enum rac3_mp_error {
+    ERROR_PARTY_NOT_FOUND,
+    ERROR_PARTY_FULL,
+    ERROR_ALREADY_IN_PARTY,
+    ERROR_NOT_IN_PARTY,
+    ERROR_NOT_HOST,
+    ERROR_RESUME_REFUSED,
+    ERROR_OTHER_GAME,
+    ERROR_REGION_KEY,
+    ERROR_HUB_FULL,
+    HUB_ERROR_WRONG_PASSWORD,
+    ERROR_INVALID_ACCOUNT,
+    ERROR_SESSION_INVALID,
+    ERROR_TRY_LATER,
+    ERROR_NOT_LOGGED_IN,
+    ERROR_MATCH_STARTED,
+    ERROR_INCOMPATIBLE,
+    ERROR_ALREADY_PLAYING,
+    ERROR_MODS,
+    ERROR_GAME_DATA,
+    ERROR_ROOM_PASSWORD,
+    ERROR_POLICY_CHANGED,
+    ERROR_FILTERED,
+    ERROR_SECURE_ONLY,
+    ERROR_RESERVATION_EXPIRED
+};
 
 /* Layer 2: SCE-RT transport frame ids. */
 enum rac3_mp_transport_frame {
@@ -260,10 +302,15 @@ enum rac3_mp_channel {
     CHANNEL_TALKING_FLAG = 19,
 };
 
-/* Layer 6: the port's PACKET_RELAY payload kinds. */
+/* Layer 6: the port's PACKET_RELAY payload kinds. The relay preserves the payload
+ * and can classify it for queueing. A member is named by its server session id on the wire (the relay's
+ * target and the sender), and by its DME client index inside a kind's bytes (MP_ROOMS.md, 2). */
 enum rac3_mp_relay_kind {
+    /* A DME message as the game sends it: [class][id][payload], to one member or to all. */
     RELAY_ROOM_PACKET = 1,
+    /* Object id, type, owner, creator and data. Settings may append revision and epoch. */
     RELAY_OBJECT = 2,
+    /* A net object destroyed: its id. */
     RELAY_OBJECT_RELEASE = 3,
     /* OBJECT_GAME_SETTINGS_WIDE: slots 8-23 of the settings object's arrays (host/mp_wide.c), sent
      * right before the settings object itself, and only in a room of more than 8 players. */
@@ -273,12 +320,21 @@ enum rac3_mp_relay_kind {
      * before the end message itself, only in a room of more than 8 players. */
     RELAY_MATCH_END_WIDE = 5,
     /* The port's room (host/mp_room.c), from its host to every member: u8 version (1), u8 the
-     * room's width, u8 count, then per player u8 DME client, u8 READY, s16 team, s16 skin (little
-     * endian), clan[8], name[16]. Sent when it changes, when the members change, and every 3 s. */
+     * room's width, u8 count, then per player u8 client (bit 7 selects local 1), u8 READY, s16 team, s16 skin (little
+     * endian), clan[8], name[16]. Optional LE session and acknowledged sequence pairs follow
+     * the complete array. Refreshed every 150 DME updates and on changes. */
     RELAY_ROOM_STATE = 6,
     /* A member's request to the host's room: u8 op (1: a slot's change), u8 the sender's local
-     * slot, s16 team, s16 skin, s16 slot state (0 joined, 6 ready). */
+     * index (which of its own slots, 0 or 1, as the game's channel 17 slot update numbers them),
+     * s16 team, s16 skin, s16 slot state (0 joined, 6 ready). Optional edit mask, LE u32
+     * sequence, name[16] and clan[8] follow the original eight bytes. */
     RELAY_ROOM_REQUEST = 7,
+    /* Empty request for a directed replay of the publisher's current objects. */
+    RELAY_REPLAY = 8,
+    /* Capable senders advertise once on admission. Until all targets opt in, use kind 1. */
+    RELAY_KINDS = 9,
+    /* DME send flags followed by the same bytes as RELAY_ROOM_PACKET. */
+    RELAY_TYPED = 10,
 };
 
 #endif /* OPENRAC_RAC3_MP_PROTOCOL_H */

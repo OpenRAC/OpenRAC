@@ -1,142 +1,127 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (c) 2026 the OpenRAC contributors
  *
- * Up Your Arsenal's multiplayer maps: stock bugs of the game's own code, fixed in C around it.
- * Each is a stock bug, also worked around by the Horizon Private Server project (its UYA patch,
- * read for reference only, CREDITS.md); the fixes here are the port's own. Each map carries its
- * own copy of the engine (mp/maps.py), so each map's copy of each function is wrapped: mp/fixes.py
- * writes the rows (mp/libraries.tsv) and host/mp_fixes.h, one MP_FIX line a map with each
- * function's place in it, which the end of this file expands.
+ * Up Your Arsenal's multiplayer maps: the port's fixes to the game's own functions, made in C
+ * around them. Most are stock bugs of the retail game that show in online play (the Horizon
+ * Private Server project's UYA patch works around many of them; read for reference only,
+ * CREDITS.md; the fixes here are the port's own). Three are player game fixes and two serve the
+ * keyboard and mouse.
  *
- * - A gadget moby whose class the map never loaded: the hero's gadget equip creates the gadget's
- *   mobys, and CreateMoby gives one with no class (+0x24 zero) when the map's class table lacks
- *   it; the moby's update then reads through that class and the game crashes (Marcadia Palace,
- *   equipping weapons). Inside the equip, such a moby is deleted and none returned, which the
- *   equip already takes as "not yet"; the class is not tried again on this map.
- * - Kill stealing: a hit on a player already dead (no hit points left) still credited the player
- *   who hit; inside the hit, the credit is skipped for a dead target.
- * - Dead shooting: a dead player's weapon update still read its pad and fired; it reads nothing.
- * - Dead jumping: a dead local player could still jump and crouch; its no-input timer is held.
- * - The flux rifle's muzzle light: each shot creates a red point light and keeps its id for the
- *   light's life, over the id of a light still lit, which nothing then deletes: two shots within a
- *   light's life left one on the ground for good. The light still lit is deleted first.
- * - Wall sniping: a remote player's sniper shot with a declared target ran its collision line
- *   without the flag that lets it through the thin walls the shooter's own client let it through,
- *   so the victim's client stopped the shot at a wall the shooter shot through.
- * - Metropolis's base: the flag that keeps a player in the base below the death height from
- *   dying followed the base's triggers only, so a player falling off the map could keep it and
- *   be teleported into a base; it follows the player's height against the death height.
- * - Turrets waited for a remote player's state to be younger than 126 ms of net time, which a
- *   relayed peer's net time is not: the state is taken as recent.
- * - A remote player whose last state is older than 7.2 s of net time was dropped as lagging; on
- *   a relay a late packet is a slow one, not a lost player: it is kept.
- * - The local player stalled ("waiting for response", no input) when the host had been silent
- *   for 3 s of net time: the stall is left out, the room's own drop handles a host that left.
- * - Game time: in some states of the map's main loop (a jump table on the game state word, its
- *   values 3, 5, 6 and 16) the loop updates the pads but never the net (NWUpdate), so the net time
- *   and the room's messages stand still while the others' run on; when the net time has not moved
- *   since the last frame in such a state, the net is updated before the pads.
- * - A remote gadget event (a shot; the local ones come with no message) arrives with the net time
- *   it should run at, which on a relay is in the future or the past of this client's clock: it
- *   runs now.
- * - Input lag: the console's own players' pads reach the game 5 ticks late (2 with three or four
- *   players on the console); they reach it at once (game fix fix_mp_input_delay).
- * - The camera's slow ease-in: a right-stick turn takes 15 ticks to reach full tilt's speed; its
- *   steps are three times as large (game fix fix_mp_camera_ease).
- * - The camera's settings: a new profile starts in third person with its up/down and left/right
- *   movement inverted, and a change made in a match's pause menu lasted that match only. A new
- *   profile starts in lock-strafe with both normal, and a change made in a match is kept in the
- *   player's profile (game fix fix_mp_camera_profile).
+ * Each map carries its own copy of the engine (mp/maps.py), so each map's copy of each function is
+ * wrapped. mp/fixes.py writes the rows (mp/libraries.tsv) and mp_fixes.h, one MP_FIX line a map
+ * with each function's place in it, in FIXED then NETWORK order. The end of this file expands it.
+ * A wrap calls the game's copy (`mp_func_L<map>_<place>__game`) before, after or around its code.
+ * Functions of level 39 (the menus) are wrapped by name, at the end of the camera section.
+ *
+ * The sections, one a fix: the gadget moby with no class, kill stealing, dead shooting and dead
+ * jumping, the flux rifle's muzzle light, collision flags, the net clock (turret targets, lagging
+ * out, a silent host), unit spawns and movement, gadget event times, the end of a match in a
+ * wide room, the camera's first frame, input lag, the camera's ease-in, and
+ * the camera's settings. Each says which game function it wraps (rac3-decomp's name, source file
+ * and level 39's address), what that function does, what the fix changes, and whether it can make
+ * one client's world differ from another's.
+ *
+ * Every wrap runs on every client, for local and remote players alike, unless its section says it
+ * acts on this console's players only. The fixes keep their state in this file, and the translated
+ * game runs on one thread (assumed), so none is locked. The wrappers also pass read-only
+ * observations to mp_fairplay.c after the game's work and any temporary restoration.
  *
  * OPENRAC_RAC3_MP_STOCK=1 runs the game's own code with none of these; OPENRAC_RAC3_MP_FIXES_LOG=1
- * logs each fix the first times it acts. The last three are also the player's game fixes
- * (port/game/rac3/differences.json): on by default, and the launcher can turn each off. */
+ * logs each fix the first times it acts. The last three of the fixes above are also the player's
+ * game fixes (port/game/rac3/differences.json): on by default, and the launcher can turn each
+ * off. */
+#include <rac3_version.h>
 #include <stdint.h>
 #include <stdio.h>
 
 #include "mouse_cameras.h"
 #include "mp/game_protos.h"
+#include "mp_fairplay.h"
 #include "mp_log.h"
+#include "mp_net_internal.h"
+#include "mp_probe.h"
 #include "mp_wide.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "openrac/host_env.h"
-#include "rac3_version.h"
 
-/* The game's net state block (mp_net.c's NET_BLOCK): its net time, in milliseconds, and the
- * time the host was last heard from; the players in the game, and the word that has the game never
- * wait on the host (the stall below needs it zero and two players or more). */
-#ifdef RAC3_PAL
-#define NET_BLOCK 0x001A5CD0u
-#else
-#define NET_BLOCK 0x001A5E50u
-#endif
-#define METROPOLIS_DEATH_HEIGHT RAC3_MADDR(0x00248130u) /* map 44's death height (a float) */
-#define NET_TIME (NET_BLOCK + 0x128u)
-#define NET_PLAYERS (NET_BLOCK + 0x12Cu)
-#define NET_NO_WAIT (NET_BLOCK + 0x170u) /* nonzero: the game never waits on the host */
-#define NET_HOST_HEARD (NET_BLOCK + 0x7D0u)
+/* ---- The game's net state ---- */
 
-/* The executable's net update (NWUpdate) and the game state word the maps' main loop switches on. */
-#define NET_UPDATE RAC3_MADDR(0x001959F8u)
-#define GAME_STATE RAC3_MADDR(0x00241128u)
+/* Members of the Session, as offsets from NET_BLOCK (seen in game code: src/mp_core/net/update.c). */
+#define NET_TIME (NET_BLOCK + 0x128u)       /* `time`: the net time in milliseconds */
+#define NET_PLAYERS (NET_BLOCK + 0x12Cu)    /* `clientCount`: the players in the game */
+#define NET_NO_WAIT (NET_BLOCK + 0x170u)    /* `offline`: nonzero, never wait on the host */
+#define NET_HOST_HEARD (NET_BLOCK + 0x7D0u) /* `lastStream`: the net time of the last arrival */
 
-/* The game's times, in milliseconds of net time (the stock code's own constants). */
-#define LAG_OUT_TIME 7200
-#define HOST_SILENT_TIME 3000
+/* func_L39_00575CC8 leaves modes 3, 5, 6 and 16 at a pad poll (func_L01_00461818).
+ * In func_L01_003F08C8 these are pause, vendor, scene playback and return to play.
+ * Multiplayer has no such world ticks. Mode 3 follows a menu transition (L39_00598E80),
+ * 6 also covers the scene loop (L39_0060B948.c), which calls NWUpdate itself. Do not hook
+ * the poll. Messages stay queued until the game's next NWUpdate reads the server clock
+ * (func_0014B008) and drains the DME inbox (func_0014B118), even on the first frame. */
 
-/* A player (the hero's struct, one per player). */
+/* Map 44's (Metropolis's) death height: a player below it dies (a float) (seen in game code: the
+ * hero's update, func_L39_00656F28). */
+#define METROPOLIS_DEATH_HEIGHT RAC3_MADDR(0x00248130u)
+
+/* ---- The hero's struct ---- */
+
+/* A player is the game's hero struct, one per player (seen in game code: the hero's update,
+ * func_L39_00656F28, and the gadget equip, func_L39_0063FDA8). Offsets from its address. */
 #define PLAYER_Z 0xA8u            /* its position's height (a float) */
 #define PLAYER_NO_INPUT 0x320u    /* frames left with no input (a short) */
 #define PLAYER_IS_LOCAL 0x1A14u   /* a byte: this console's player */
 #define PLAYER_IN_BASE 0x1A15u    /* a byte: below the death height but in a base, not dying */
-#define PLAYER_MOBY 0x2524u       /* its moby */
+#define PLAYER_ATTACKER 0x24CCu   /* last damaging player's id */
+#define PLAYER_WEAPON 0x24D0u     /* weapon kind credited for that damage */
 #define PLAYER_PAD 0x2534u        /* its pad */
+#define PLAYER_SLOT 0x2544u       /* this hero's settings slot */
 #define PLAYER_NET 0x2558u        /* its net player (tNW_Player) */
 #define NET_PLAYER_DATA 0x4u      /* the net player's replicated data (tNW_PlayerData) */
 #define NET_DATA_HIT_POINTS 0x44u /* a float */
 #define NET_DATA_RECEIVED 0x4Cu   /* the net time its last state was stamped with */
-#define DEAD_NO_INPUT 10          /* the no-input frames a dead local player is held at */
 
-/* A moby. */
-#define MOBY_CLASS 0x24u /* its class, 0 when the map has none of its kind */
-#define MOBY_VARS 0x68u  /* its variables */
+/* A moby's variables (CreateMoby, func_003C24B0). */
+#define MOBY_VARS 0x68u
 
-/* A sniper shot's moby variables and the flux rifle's. */
-#define SHOT_SHOOTER 0x3Cu     /* the player who fired */
-#define SHOT_TARGET 0x4Cu      /* the moby the shooter's client said it hit, or 0 */
+/* The flux rifle's moby variables (func_L39_0054F4E0). */
 #define FLUX_LIGHT 0x10u       /* the muzzle light's id, -1 when none */
 #define FLUX_LIGHT_TIMER 0x14u /* the muzzle light's frames left, 0 when out */
 #define POINT_LIGHTS 8         /* the point light slots */
-#define COLL_THROUGH_WALLS 1   /* the collision line's flag that lets a shot past thin walls */
 
-/* A gadget event message (tNW_GadgetEventMessage): the net time it runs at. */
+/* func_L39_00672DD8's gadget box, list of events and pad. The queued message follows next. */
+#define GADGET_COUNT 0x360u
+#define GADGET_HEAD 0x364u
+#define GADGET_PLAYER 0x368u
+#define GADGET_CAPACITY 10
 #define GADGET_EVENT_TIME 0x4u
-
-/* The classes a gadget equip found missing on the map loaded now. */
-#define MISSING_CLASSES_MAX 16
+#define GADGET_NEXT 0x20u
+#define GADGET_MESSAGE 0x24u
+#define PAD_DELAY 0x568u
+#define LOCAL_PLAYERS 4
 
 /* Metropolis's map: on PAL 44 (NTSC-U's 54 is a build of it). */
 #define MAP_IS_METROPOLIS(m) ((m) == 44 || (m) == 54)
 
-/* The fixes, one a stock bug, by which the log names each. */
+/* ---- The fixes' log ---- */
+
+/* The fixes, by which the log names each. */
 enum fix_kind {
     FIX_GADGET_CLASS,
     FIX_KILL_STEALING,
     FIX_DEAD_SHOOTING,
     FIX_DEAD_JUMPING,
     FIX_FLUX_LIGHT,
-    FIX_WALL_SNIPING,
     FIX_METROPOLIS_BASE,
     FIX_TURRET_DELAY,
     FIX_LAG_OUT,
     FIX_HOST_STALL,
     FIX_GADGET_EVENT_TIME,
-    FIX_GAME_TIME,
     FIX_HEAD_POINT,
     FIX_INPUT_DELAY,
     FIX_CAMERA_EASE,
     FIX_CAMERA_PROFILE,
+    FIX_DROID_HANDOVER,
     FIX_KINDS
 };
 
@@ -147,20 +132,20 @@ static const char* const FIX_NAMES[FIX_KINDS] = {
     "dead player firing",
     "dead player moving",
     "flux muzzle light still lit",
-    "remote sniper shot through a thin wall",
     "Metropolis base flag",
     "turret waiting on a remote state",
     "remote player lagged out",
     "stall on a silent host",
     "remote gadget event time",
-    "net updated in a state that skips it",
     "camera head point from an empty camera matrix",
     "a local player's input delay",
     "the camera's slow ease-in",
     "a camera setting kept in the player's profile",
+    "Shock Droid handed to its target's console on one console only",
 };
 
-/* Returns 0 when OPENRAC_RAC3_MP_STOCK asks for the game's own code, 1 otherwise. */
+/* Returns 0 when OPENRAC_RAC3_MP_STOCK asks for the game's own code, 1 otherwise. The setting is
+ * read on the first call and kept. */
 static int fixes_on(void) {
     static int on = -1;
 
@@ -174,7 +159,16 @@ static int fixes_on(void) {
     return on;
 }
 
-/* Logs a fix's first few acts. */
+/* Compare the switches that affect simulation. Camera easing and profiles only change the view.
+ * Use the same cached stock switch as the wrappers and the input delay hook. */
+int rac3_mp_fix_flags(void) {
+    if (!fixes_on()) {
+        return 0;
+    }
+    return 1 | (*openrac_game_fix("fix_mp_input_delay") != 0 ? 2 : 0);
+}
+
+/* Logs a fix's first few acts, when OPENRAC_RAC3_MP_FIXES_LOG asks for it. */
 static void fixed(enum fix_kind kind, int map) {
     static int log = -1;
     static int count[FIX_KINDS];
@@ -194,7 +188,13 @@ static void fixed(enum fix_kind kind, int map) {
     }
 }
 
-/* A player's hit points as the net data has them, or 1 when it has none (alive). */
+/* ---- Reading a player's hit points ---- */
+
+/* Returns a player's hit points as its net data has them, or 1 when it has none (alive).
+ *
+ * A local player's net data is its own; a remote player's is the last state this client received
+ * from it, so two clients can see the same remote player dead at different times (assumed: the
+ * game's func_L39_00666160 copies the net data's fields into the remote hero). */
 static float hit_points(gaddr player) {
     /* No player has no net data, so it counts as alive. */
     if (player == 0) {
@@ -207,111 +207,142 @@ static float hit_points(gaddr player) {
     return data != 0 ? GREF(float, data + NET_DATA_HIT_POINTS) : 1.0f;
 }
 
-/* Returns nonzero when the player's net data has no hit points left. */
+/* Returns nonzero when the player's net data has no hit points left (see hit_points). */
 static int is_dead(gaddr player) {
     return hit_points(player) <= 0.0f;
 }
 
 /* ---- The gadget moby with no class ----
- * Stock bug, also worked around by the Horizon Private Server project; the port's own fix. */
+ * func_L39_0063FDA8 tries to equip on each hero's update. Returning zero leaves that gadget
+ * unset for a later retry. Creating a moby with no class crashes its update, and deleting it
+ * after allocation still ties up the slot for two frames (func_003C2880). The high half of
+ * moby +0xAC and the level index in unit creates both come from positions in the moby array.
+ * Check the live class table first so a failed equip doesn't affect anyone's slot selection. */
 
-/* How deep the hero's gadget equip runs; nonzero while CreateMoby runs inside it. */
-static int g_equip_depth;
-/* The map the missing classes were found on, -1 for none yet. */
-static int g_missing_map = -1;
-/* How many classes g_missing holds. */
-static int g_missing_count;
-/* The classes the map's class table lacks, which are not tried again. */
-static int16_t g_missing[MISSING_CLASSES_MAX];
+/* func_003C25D8 (39:005AA268) reads these arrays in the same block as the default poses
+ * (trig.c). Level 39's pointers, reverse ids and class indices are at 271B40, 2723B0 and
+ * 272590. Both discs keep these offsets from the poses in every map. */
+#define CLASS_POSES OPENRAC_LDATA(39, (gaddr)RAC3_LADDR(39, 0x00271500u))
+#define CLASS_POINTERS 0x640u
+#define CLASS_IDS 0xEB0u
+#define CLASS_INDICES 0x1090u
+#define CLASS_SLOTS 240u
+#define CLASS_COUNT 0x2000u
 
-/* Runs the hero's gadget equip with CreateMoby's check on, the missing classes forgotten when the
- * map changes. */
-static int fix_equip(int map, int hero, int (*game)(int)) {
-    /* Another map has another class table, so its missing classes are found afresh. */
-    if (map != g_missing_map) {
-        g_missing_map = map;
-        g_missing_count = 0;
-    }
+/* The hero currently in func_L39_0063FDA8, zero outside its calls to CreateMoby. */
+static gaddr g_equip_player;
 
-    g_equip_depth++;
+static int fix_equip(int hero, int (*game)(int)) {
+    const gaddr outer = g_equip_player;
+    g_equip_player = (gaddr)hero;
     const int result = game(hero);
-
-    g_equip_depth--;
-
+    g_equip_player = outer;
     return result;
 }
 
-/* Runs CreateMoby; inside the gadget equip, a moby with no class is deleted and 0 returned, which
- * the equip takes as not yet. */
-static int fix_create_moby(
-    int map, int oclass, int vars_size, int (*game)(int, int), int (*delete_moby)(int)
-) {
-    /* Outside the gadget equip, or with the fixes off, CreateMoby runs as it is. */
-    if (g_equip_depth == 0 || !fixes_on()) {
-        return game(oclass, vars_size);
-    }
-
-    /* A class found missing before is not tried again on this map. */
-    for (int i = 0; i < g_missing_count; i++) {
-        /* A class already known to be missing. */
-        if (g_missing[i] == (int16_t)oclass) {
-            return 0;
-        }
-    }
-
-    const int moby = game(oclass, vars_size);
-
-    /* A moby with a class, or no moby at all, is the game's to handle. */
-    if (moby == 0 || GREF(gaddr, (gaddr)moby + MOBY_CLASS) != 0) {
-        return moby;
-    }
-
-    delete_moby(moby);
-
-    /* The class is remembered while there is room; past that it is tried again each time. */
-    if (g_missing_count < MISSING_CLASSES_MAX) {
-        g_missing[g_missing_count++] = (int16_t)oclass;
-    }
-
-    fixed(FIX_GADGET_CLASS, map);
-
-    return 0;
-}
-
-/* ---- Kill stealing ----
- * Stock bug, also worked around by the Horizon Private Server project; the port's own fix. */
-
-/* How deep the player hit routine runs; the credit is skipped only inside it. */
-static int g_hit_depth;
-
-/* Runs the player hit routine, marking that a hit is being handled. */
-static int fix_player_hit(int player, int source, int (*game)(int, int)) {
-    g_hit_depth++;
-    const int result = game(player, source);
-
-    g_hit_depth--;
-    return result;
-}
-
-/* Credits `source` with the hit on `target`, unless inside a hit the target is already dead. */
-static int fix_who_hit_me(int map, int target, int source, int a2, int (*game)(int, int, int)) {
-    /* Inside a hit, a dead target credits no one. */
-    if (g_hit_depth > 0 && fixes_on() && is_dead((gaddr)target)) {
-        fixed(FIX_KILL_STEALING, map);
+/* func_003C25D8 sets moby +0x24 only for a matching reverse id. A class whose data was
+ * omitted can share an index with a different loaded class (func_00399D68). */
+static int gadget_class_loaded(int oclass) {
+    if ((unsigned)oclass >= CLASS_COUNT) {
         return 0;
     }
 
-    return game(target, source, a2);
+    const gaddr poses = CLASS_POSES;
+    const unsigned slot = GREF(uint8_t, poses + CLASS_INDICES + (unsigned)oclass);
+
+    return slot < CLASS_SLOTS && GREF(int16_t, poses + CLASS_IDS + slot * 2) == oclass
+           && GREF(gaddr, poses + CLASS_POINTERS + slot * 4);
 }
 
-/* ---- Dead shooting and dead jumping ----
- * Stock bug, also worked around by the Horizon Private Server project; the port's own fix. */
+/* Report each missing class once per map. This bitset controls logging only. Even on the
+ * same map, a later successful class registration must take effect immediately. */
+static void log_missing_gadget(int map, int oclass) {
+    static int last_map = -1;
+    static uint8_t seen[CLASS_COUNT / 8 + 1];
+    const unsigned id = (unsigned)oclass < CLASS_COUNT ? (unsigned)oclass : CLASS_COUNT;
+    const unsigned bit = 1u << (id & 7);
+
+    if (last_map != map) {
+        memset(seen, 0, sizeof seen);
+        last_map = map;
+    }
+
+    if (!(seen[id / 8] & bit)) {
+        const gaddr net = GREF(gaddr, g_equip_player + PLAYER_NET);
+        seen[id / 8] |= bit;
+        rac3_mp_log(
+            "[warning] rac3: gadget_moby_drop map=%d slot=%d client=%d type=%04x reason=class\n",
+            map,
+            GREF(int32_t, g_equip_player + PLAYER_SLOT),
+            net ? GREF(int32_t, net) : -1,
+            (unsigned)oclass
+        );
+    }
+}
+
+/* Only the gadget equip needs a loaded class. Other callers of func_003C24B0 can use the
+ * game's classless mobys, including ones that have collision but no model. */
+static int fix_create_moby(int map, int oclass, int vars_size, int (*game)(int, int)) {
+    if (!g_equip_player || !fixes_on() || gadget_class_loaded(oclass)) {
+        return game(oclass, vars_size);
+    }
+
+    if (mp_net_log()) {
+        log_missing_gadget(map, oclass);
+    }
+
+    fixed(FIX_GADGET_CLASS, map);
+    return 0;
+}
+
+/* ---- Kill credit ----
+ * func_L39_00626D38 (L39_00626D38.c) consults func_L39_00626998 to identify the attacker.
+ * Forcing that call to fail rejects the whole hit. The rest of the hit also uses the new weapon
+ * and attacker to decide damage and effects. Let it finish with both intact. If the victim was
+ * already dead on entry, restore only its previous kill credit, even on a remote hero whose HP
+ * might be out of date. A killing blow on a living hero still earns credit. */
+static int fix_player_hit(int map, int player, int source, int (*game)(int, int)) {
+    const gaddr p = (gaddr)player;
+
+    /* Most hits can keep whatever credit the game assigns. */
+    if (!fixes_on() || !is_dead(p)) {
+        return game(player, source);
+    }
+
+    const int32_t attacker = GREF(int32_t, p + PLAYER_ATTACKER);
+    const int32_t weapon = GREF(int32_t, p + PLAYER_WEAPON);
+    const int result = game(player, source);
+
+    GREF(int32_t, p + PLAYER_ATTACKER) = attacker;
+    GREF(int32_t, p + PLAYER_WEAPON) = weapon;
+    fixed(FIX_KILL_STEALING, map);
+    return result;
+}
+
+/* ---- Dead shooting ----
+ * Stock bug, also worked around by the Horizon Private Server project; the port's own fix.
+ *
+ * Game: a player's weapon update (func_L39_006606E0, src/levels/shared/L39_0065D0A0.c,
+ * 39:006606E0) reads the player's pad (func_L39_005C2F50, 39:005C2F50: the newest of the pad's
+ * seven samples) against the gadget's button mask. A press starts the gadget (it queues a gadget
+ * event of type 1 through func_L39_00672DD8), and a release or no press stops it (type 2). Other
+ * states hold fire (no-input frames at +0x320, a death state), but a player with no hit points
+ * left still reached the press test (seen in game code).
+ *
+ * Fix: during a dead player's weapon update, that player's pad reads as nothing pressed, so the
+ * update takes its stop branch. The pad is marked in g_dead_pad for the length of the update.
+ *
+ * Clients: a gadget event goes to the other clients and starts a shot there (the event of a local
+ * shot is sent in func_L39_00672DD8), so a dead player's shot appeared on other clients as a shot
+ * the shooter's own client did not fire. The fix stops those events at their source. The test is
+ * the player's own hit points, so it differs between clients only by the net data's age. */
 
 /* The pad of the dead player whose weapon update runs now, 0 for none; it reads as nothing pressed.
  */
 static gaddr g_dead_pad;
 
-/* Runs a player's weapon update; a dead player's pad reads as nothing pressed meanwhile. */
+/* Runs a player's weapon update for gadget slot `slot`; a dead player's pad reads as nothing
+ * pressed meanwhile. */
 static int fix_weapon_update(int player, int slot, int (*game)(int, int)) {
     const gaddr outer = g_dead_pad;
 
@@ -327,7 +358,8 @@ static int fix_weapon_update(int player, int slot, int (*game)(int, int)) {
     return result;
 }
 
-/* Returns the presses on `pad`, none for the pad a dead player's weapon update reads. */
+/* Returns the presses on `pad` (the game's func_L39_005C2F50), none for the pad a dead player's
+ * weapon update reads. */
 static int fix_pad_pressed(int map, int pad, int (*game)(int)) {
     /* The dead player's pad reads as nothing pressed. */
     if (pad != 0 && (gaddr)pad == g_dead_pad) {
@@ -338,11 +370,18 @@ static int fix_pad_pressed(int map, int pad, int (*game)(int)) {
     return game(pad);
 }
 
-/* The on-screen pad's player (touch.c): the first local player whose update ran, and how many
- * times its update ran; the pad lets go of it when the count stops (the match ended). */
+/* ---- The on-screen pad's player ---- */
+
+/* The player the on-screen pad (touch.c), the keyboard and the mouse follow: the first local
+ * player whose update ran. 0 for none. */
 static gaddr g_touch_player;
+
+/* How many times that player's update ran; the pad lets go of the player when the count stops (the
+ * match ended). */
 static uint32_t g_touch_updates;
-#define TOUCH_IDLE_FRAMES 30 /* frames with no update before the pad lets go of the player */
+
+/* The frames with no update before the pad lets go of the player. */
+#define TOUCH_IDLE_FRAMES 30
 
 /* Returns the local player the on-screen pad follows, or 0 when none has updated for a while.
  * Asked once a frame (touch.c). */
@@ -363,14 +402,15 @@ gaddr rac3_mp_touch_player(void) {
     return g_touch_player;
 }
 
-/* Returns nonzero when multiplayer player `player` has no hit points left (touch.c). */
+/* Returns nonzero when multiplayer player `player` has no hit points left (asked by touch.c). */
 int rac3_mp_player_dead(gaddr player);
 
 int rac3_mp_player_dead(gaddr player) {
     return is_dead(player);
 }
 
-/* Notes local player `p`'s update for the on-screen pad. */
+/* Notes local player `p`'s update for the on-screen pad: the first local player is kept until its
+ * updates stop. */
 static void touch_player_update(gaddr p) {
     /* The first local player is kept until its updates stop. */
     if (g_touch_player == 0) {
@@ -383,10 +423,27 @@ static void touch_player_update(gaddr p) {
     }
 }
 
-/* Each player's update: the dead local player's input held, Metropolis's base flag.
- * Stock bugs, also worked around by the Horizon Private Server project; the port's own fixes. */
+/* ---- Dead jumping and Metropolis's base ----
+ * Stock bugs, also worked around by the Horizon Private Server project; the port's own fixes.
+ *
+ * Game: the hero's update (func_L39_00656F28, src/levels/shared/L39_00656F28.c, 39:00656F28, 24,952
+ * bytes) is each player's state machine, run every frame. A hero below the map's death height
+ * (a global, 0x00248130 on Metropolis) with its base flag (+0x1A15) clear enters the falling
+ * death state (0x76). That flag is set for a local player by the base's triggers, and for a
+ * remote player copied from its replicated state (func_L39_00666160). The no-input frames (+0x320)
+ * hold a player's pad off while they count down (seen in game code).
+ *
+ * Fixes, for a local player only: a dead one with no input lock gets one just for this
+ * call, so it cannot jump or crouch. A longer lock set by the game counts down normally. On
+ * Metropolis, the base flag follows the player's height against the death height instead
+ * of the base's triggers alone, so a player who falls off the map dies, not teleports into a base.
+ *
+ * Clients: both change this console's player only, which the other clients learn through the
+ * player's own state as always, never from a rule they apply themselves. A remote hero is
+ * untouched. The flag reaches the other clients in the state the local player sends (assumed). */
 static int fix_player_update(int map, int player, int (*game)(int)) {
     const gaddr p = (gaddr)player;
+    int block_input = 0;
 
     /* The on-screen pad follows a local player, with or without the fixes. */
     if (p != 0 && GREF(uint8_t, p + PLAYER_IS_LOCAL) != 0) {
@@ -395,14 +452,11 @@ static int fix_player_update(int map, int player, int (*game)(int)) {
 
     /* Both fixes act on this console's own player only. */
     if (fixes_on() && p != 0 && GREF(uint8_t, p + PLAYER_IS_LOCAL) != 0) {
-        /* A dead player's no-input timer is held, so it cannot jump or crouch. */
-        if (is_dead(p)) {
-            /* Logged only when the timer was not held already. */
-            if (GREF(int16_t, p + PLAYER_NO_INPUT) < DEAD_NO_INPUT) {
-                fixed(FIX_DEAD_JUMPING, map);
-            }
-
-            GREF(int16_t, p + PLAYER_NO_INPUT) = DEAD_NO_INPUT;
+        /* The jump and crouch tests read this as a boolean. Do not extend a real timer. */
+        if (is_dead(p) && GREF(int16_t, p + PLAYER_NO_INPUT) == 0) {
+            GREF(int16_t, p + PLAYER_NO_INPUT) = 1;
+            block_input = 1;
+            fixed(FIX_DEAD_JUMPING, map);
         }
 
         /* Only on Metropolis. */
@@ -422,13 +476,33 @@ static int fix_player_update(int map, int player, int (*game)(int)) {
         }
     }
 
-    return game(player);
+    const int result = game(player);
+
+    /* A respawn can happen inside the update. Leave any new game-imposed lock alone. */
+    if (block_input && GREF(int16_t, p + PLAYER_NO_INPUT) == 1) {
+        GREF(int16_t, p + PLAYER_NO_INPUT) = 0;
+    }
+
+    return result;
 }
 
 /* ---- The flux rifle's muzzle light ----
- * Stock bug, also worked around by the Horizon Private Server project; the port's own fix. */
+ * Stock bug, also worked around by the Horizon Private Server project; the port's own fix.
+ *
+ * Game: the flux rifle's shot (func_L39_0054F4E0, src/levels/shared/L39_0054D5F8.c, 39:0054F4E0)
+ * adds a red point light at the muzzle (func_L39_0059EA90) and keeps its id at +0x10 of the gadget
+ * moby's variables, with a timer of 25 frames at +0x14; the light's expiry deletes it by that id
+ * (light_remove, func_L01_00424D88, 39:0059ECB8). A second shot inside the 25 frames overwrote
+ * the id of the light still lit, which nothing then deleted (seen in game code).
+ *
+ * Fix: while the timer is nonzero, the light still lit is deleted and the id cleared before the
+ * game's shot runs.
+ *
+ * Clients: a point light is a lighting effect that no rule reads; it does not change what spawns
+ * or simulates. The shot runs on the remote clients too, from the gadget event. */
 
-/* Fires the flux rifle, deleting its muzzle light first while one is still lit. */
+/* Fires the flux rifle from the gadget moby `moby` (`a1` to `a4` are the game's own arguments),
+ * deleting its muzzle light first while one is still lit. */
 static int fix_flux_fire(
     int map,
     int moby,
@@ -456,97 +530,165 @@ static int fix_flux_fire(
     return game(moby, a1, a2, a3, a4);
 }
 
-/* ---- Wall sniping ----
- * Stock bug, also worked around by the Horizon Private Server project; the port's own fix. */
+/* ---- The net clock and the room ---- */
 
-/* The start of a remote shot's collision line, 0 while none with a declared target runs. */
-static gaddr g_remote_shot_from;
-/* The remote shooter's moby, which that collision line is given. */
-static gaddr g_remote_shot_moby;
+/* func_L39_0061CF78 checks Session.clients, including widened slots. The net player's first
+ * word is its DME client, shared by split-screen heroes. A departing client can disappear from
+ * either list first, so a remote hero needs both membership and a registered game client. */
+static int player_present(int map, gaddr player, gaddr net, int (*in_session)(int)) {
+    const int client = GREF(int32_t, net);
 
-/* Runs a sniper shot's collision; a remote shot with a declared target is marked to pass thin
- * walls. */
-static int fix_shot_collision(int moby, int from, int (*game)(int, int)) {
-    const gaddr outer_from = g_remote_shot_from;
-    const gaddr outer_moby = g_remote_shot_moby;
-    const gaddr vars = moby != 0 ? GREF(gaddr, (gaddr)moby + MOBY_VARS) : 0;
-    const gaddr shooter = vars != 0 ? GREF(gaddr, vars + SHOT_SHOOTER) : 0;
-
-    /* A remote shot that declared a target passed thin walls on the shooter's client. */
-    if (fixes_on() && shooter != 0 && GREF(uint8_t, shooter + PLAYER_IS_LOCAL) == 0
-        && GREF(gaddr, vars + SHOT_TARGET) != 0) {
-        g_remote_shot_from = (gaddr)from;
-        g_remote_shot_moby = GREF(gaddr, shooter + PLAYER_MOBY);
+    if (client < 0 || client >= rac3_mp_wide_slots() || client >= RAC3_ROOM_MAX) {
+        return 0;
     }
 
-    const int result = game(moby, from);
+    const int room = rac3_room_player_of(client) != NULL;
+    const int session = in_session(client) != 0;
 
-    g_remote_shot_from = outer_from;
-    g_remote_shot_moby = outer_moby;
+    /* A turret can ask many times per tick. Log the first observation and each membership
+     * change seen by gameplay, including which list noticed a departure first. */
+    if (mp_net_log()) {
+        static struct {
+            int map;
+            int room;
+            int session;
+        } last[RAC3_ROOM_MAX];
 
-    return result;
-}
-
-/* The flags the collision line runs with, asked by mp_maps.c's wrap of each map's copy. */
-int rac3_mp_fix_coll_flags(int map, int from, int flags, int moby) {
-    /* The marked line, run with no flags of its own, gets the through-walls flag. */
-    if (g_remote_shot_from != 0 && (gaddr)from == g_remote_shot_from
-        && (gaddr)moby == g_remote_shot_moby && flags == 0) {
-        fixed(FIX_WALL_SNIPING, map);
-        return COLL_THROUGH_WALLS;
+        if (last[client].map != map || last[client].room != room
+            || last[client].session != session) {
+            last[client].map = map;
+            last[client].room = room;
+            last[client].session = session;
+            rac3_mp_log(
+                "[info] rac3: hero_membership map=%d client=%d slot=%d room=%d session=%d now=%d\n",
+                map,
+                client,
+                GREF(int32_t, player + PLAYER_SLOT),
+                room,
+                session,
+                GREF(int32_t, NET_TIME)
+            );
+        }
     }
 
-    return flags;
+    return room && session;
 }
 
-/* ---- The net clock's stalls ----
- * Stock bug, also worked around by the Horizon Private Server project; the port's own fix. */
+/* func_L39_006481F8 (L39_00647A20.c) filters turret, homing and lock-on targets. An empty seat
+ * or departed client never qualifies. Keep its local and offline rules. For a remote hero give
+ * channel 9 half a second to arrive over the relay. The game reads Session.lastState through
+ * slotByClient (both widened by mp_wide.c), independently of PlayerData's lag-out stamp. */
+static int fix_state_fresh(int map, int player, int (*game)(int), int (*in_session)(int)) {
+    const gaddr p = (gaddr)player;
 
-/* Returns 1: a remote player's state is taken as recent, whatever its net time says. */
-static int fix_state_fresh(int map, int player, int (*game)(int)) {
-    /* With the fixes off the game's own test decides. */
     if (!fixes_on()) {
         return game(player);
     }
 
-    /* Logged only when the game's own test would have said stale. */
-    if (!game(player)) {
+    /* Check the seat even offline, where the game would accept a null pointer. */
+    if (p == 0) {
+        return 0;
+    }
+
+    if (GREF(uint8_t, p + PLAYER_IS_LOCAL) || GREF(int32_t, NET_NO_WAIT)) {
+        return 1;
+    }
+
+    const gaddr net = GREF(gaddr, p + PLAYER_NET);
+
+    if (!net || !GREF(gaddr, net + NET_PLAYER_DATA) || !player_present(map, p, net, in_session)) {
+        return 0;
+    }
+
+    if (game(player)) {
+        return 1;
+    }
+
+    /* This leaf only reads the clock. Shift its cutoff for one comparison and restore it before
+     * returning to the caller. That keeps the game's client-to-slot lookup on both discs. */
+    const uint32_t now = GREF(uint32_t, NET_TIME);
+
+    GREF(uint32_t, NET_TIME) = now - (MP_RELAY_FRESH_MS - MP_STOCK_FRESH_MS);
+    const int fresh = game(player);
+    GREF(uint32_t, NET_TIME) = now;
+
+    if (fresh) {
         fixed(FIX_TURRET_DELAY, map);
     }
 
-    return 1;
+    return fresh;
 }
 
-/* Applies a remote player's state, its stamp held to the lag-out time at most so it is not dropped.
- */
-static int fix_net_apply(int map, int player, int (*game)(int)) {
-    const gaddr net = player != 0 ? GREF(gaddr, (gaddr)player + PLAYER_NET) : 0;
-    const gaddr data = net != 0 ? GREF(gaddr, net + NET_PLAYER_DATA) : 0;
-
-    /* Only with the fixes on and net data to read. */
-    if (fixes_on() && data != 0) {
-        const int32_t oldest = GREF(int32_t, NET_TIME) - LAG_OUT_TIME;
-
-        /* A stamp older than the lag-out time is moved up to it. */
-        if (GREF(int32_t, data + NET_DATA_RECEIVED) < oldest) {
-            GREF(int32_t, data + NET_DATA_RECEIVED) = oldest;
-            fixed(FIX_LAG_OUT, map);
-        }
+/* func_L39_00666160 (L39_00665C18.c) applies a remote hero's replicated state. After 30 s
+ * a stamp over 7.2 s old sets the lag-out bit at +0x4D84, which stops a turret with that rider.
+ * Tolerate a delayed member only while the room and game still list it. Restore the real stamp
+ * after the test so a departure can take the game's lag-out path immediately. */
+static int fix_net_apply(int map, int player, int (*game)(int), int (*in_session)(int)) {
+    if (!fixes_on()) {
+        return game(player);
     }
 
-    return game(player);
+    const gaddr net = player ? GREF(gaddr, (gaddr)player + PLAYER_NET) : 0;
+
+    /* A partially detached hero has no net player for the game's first dereference. */
+    if (!net) {
+        return 0;
+    }
+
+    const gaddr data = GREF(gaddr, net + NET_PLAYER_DATA);
+    const int32_t oldest = GREF(int32_t, NET_TIME) - MP_LAG_OUT_MS;
+
+    if (!data || GREF(int32_t, data + NET_DATA_RECEIVED) >= oldest || GREF(int32_t, NET_NO_WAIT)
+        || !player_present(map, (gaddr)player, net, in_session)) {
+        return game(player);
+    }
+
+    const int32_t stamp = GREF(int32_t, data + NET_DATA_RECEIVED);
+    GREF(int32_t, data + NET_DATA_RECEIVED) = oldest;
+    const int result = game(player);
+
+    /* Keep a newer stamp if the game supplied one. */
+    if (GREF(int32_t, data + NET_DATA_RECEIVED) == oldest) {
+        GREF(int32_t, data + NET_DATA_RECEIVED) = stamp;
+    }
+
+    fixed(FIX_LAG_OUT, map);
+    return result;
 }
 
+/* Stalling on a silent host.
+ *
+ * Game: the local player's update (func_L39_0065F4B8, src/levels/shared/L39_0065D0A0.c,
+ * 39:0065F4B8) also sends the player's state to the others (the DME message at D_L39_002405CC).
+ * With two players or more, no `offline` mode, more than 25 s into the match and the host not
+ * heard for 3 s (Session.lastStream, NET_HOST_HEARD), it stalls the player: no input
+ * (+0x320 set to 2), the "waiting for response" message (0x18D2) shown, and the game's own host
+ * handling expected to drop a host that left (seen in game code).
+ *
+ * Fix: for the length of the update, the host's last-heard time is held at 3 s of net time ago at
+ * most, so the stall test fails, and put back after it unless the update itself moved it.
+ *
+ * Clients: this changes this console's player only. The others see a player that keeps sending
+ * its state, which is the stock behaviour for a player that is not stalled. */
+
+static void droid_handovers_due(int map);
+
 /* Runs the local player's update with the host taken as heard 3 s ago at most, so it does not
- * stall. */
+ * stall. `player` is the local hero struct; the result is the game's. */
 static float fix_local_update(int map, int player, float (*game)(int)) {
+    /* The test-only probe (OPENRAC_RAC3_MP_PROBE) looks at the net's state before the update. */
+    rac3_mp_probe_tick(map, player);
+
+    /* Before the frame's unit updates (func_L39_0061CC70 runs the players first). */
+    droid_handovers_due(map);
+
     /* With the fixes off the game's own code runs. */
     if (!fixes_on()) {
         return game(player);
     }
 
     const int32_t heard = GREF(int32_t, NET_HOST_HEARD);
-    const int32_t oldest = GREF(int32_t, NET_TIME) - HOST_SILENT_TIME;
+    const int32_t oldest = GREF(int32_t, NET_TIME) - MP_HOST_SILENT_MS;
 
     const int silent =
         heard < oldest && GREF(int32_t, NET_NO_WAIT) == 0 && GREF(int32_t, NET_PLAYERS) >= 2;
@@ -567,65 +709,620 @@ static float fix_local_update(int map, int player, float (*game)(int)) {
     return result;
 }
 
-/* Runs a gadget event; a remote one's net time is moved to now, so it runs at once. */
+/* ---- Channel 7 units ----
+ * func_L39_0066C110 (L39_0066C038.c) runs on local sends too. The first six words of each
+ * receive node are the message header. func_L39_0066B700 initializes two pools of 100 nodes
+ * and clears the pending head on every map load. The head's address varies by map and disc. */
+#define FIRST_FIX_MAP 40
+#define LAST_FIX_MAP 55
+#define UNIT_NODES 100
+#define UNIT_SENDER 0x04u
+#define UNIT_TYPE 0x08u
+#define UNIT_UID 0x0Cu
+#define UNIT_TIME 0x10u
+#define UNIT_CLASS 0x14u
+#define UNIT_NEXT 0x84u
+#define UNIT_REGISTRATION_MS 5000 /* one Ranger respawn interval */
+#define MOBY_UNIT 0x90u
+#define MOBY_OCLASS 0xAAu
+#define UNIT_ACTIVE 0x31u
+#define UNIT_OWNER 0x3Cu
+
+/* Only func_L39_0066C110 calls func_L39_0066C370. Capture its actual list argument on a
+ * successful allocation. This avoids copying overlay addresses or maintaining a second queue. */
+static gaddr g_receive_head;
+static gaddr g_pending_heads[LAST_FIX_MAP - FIRST_FIX_MAP + 1];
+
+/* A zero return means the receive pool is exhausted and the message was not linked. */
+static int fix_unit_allocate(int head, int (*game)(int)) {
+    const int node = game(head);
+
+    g_receive_head = node ? (gaddr)head : 0;
+    return node;
+}
+
+/* Count drops at the game's receive pool separately from drops at the relay. */
+static void log_unit_drop(int map, gaddr msg, const char* reason) {
+    if (mp_net_log()) {
+        rac3_mp_log(
+            "[warning] rac3: unit_drop map=%d uid=%08x kind=%d type=%04x owner=%d "
+            "stamp=%d now=%d reason=%s\n",
+            map,
+            GREF(uint32_t, msg + UNIT_UID),
+            GREF(int32_t, msg + UNIT_TYPE),
+            GREF(uint32_t, msg + UNIT_CLASS),
+            GREF(int32_t, msg + UNIT_SENDER),
+            GREF(int32_t, msg + UNIT_TIME),
+            GREF(int32_t, NET_TIME),
+            reason
+        );
+    }
+}
+
+/* ---- The Shock Droid's hand-over to its target ----
+ *
+ * Game: a Shock Droid's update (func_L40_003F4080, src/levels/shared/L40_003F2E88.c) applies its
+ * owner's type-1 message with sub-state 1 (attack; data word 0 the target's UID) on every console
+ * at the message's time. It looks for the target among this console's local players
+ * (func_L39_0061BF38(i) for i < 4, the hero structs D_L39_002FB000 that func_L39_0061CC70 updates
+ * as local) and, when one matches, takes the droid: kind byte (+0x30) set, owner (+0x3C) this
+ * client, claim time (+0x40) the message's (func_L40_0053F038). The branch after that loop that
+ * tells every other console the new owner (func_L40_0053F068 with the target's client, the same
+ * call the Ranger and the Ball Bot make for their type-5 hand-over) tests `i == 8` after a loop
+ * that ends at 4, so it never runs. The target's console then owns the droid while every other
+ * console, its old owner included, keeps the old owner: two consoles run its think and send its
+ * updates and its destroy, and the probe saw owner 3 on one console and 0 on the others for up to
+ * 175 s. After a departure the others' claims (func_L39_0066C5B0) and the double destroy follow
+ * from the same split.
+ *
+ * Fix: on every console but the target's, the unreachable branch is done at the message's time:
+ * kind byte 0, owner the target's client, claim time the message's (func_L40_0053F068's writes).
+ * The target's console still takes the droid through the game's own code. Messages are seen as
+ * they arrive (func_L39_0066C110, the sender's own included) and applied before the frame's unit
+ * updates once due, as the droid's update applies its message.
+ *
+ * Clients: every console ends with the same single owner, the attacked player's console. */
+#define SHOCK_DROID_CLASS 0x1A1B
+#define DROID_ATTACK 1         /* a type-1 message's sub-state: attack, data word 0 the target */
+#define UNIT_DATA 0x18u        /* a message's first data word */
+#define UNIT_KIND 0x30u        /* a unit entry's kind byte: this console runs its think */
+#define UNIT_CLAIM_TIME 0x40u  /* a unit entry's claim time */
+#define UNIT_MOBY 0x1Cu        /* a unit entry's moby */
+#define HERO_UID 0x0u          /* a hero struct's UID */
+#define NET_PLAYER_CLIENT 0x0u /* a NetPlayer's DME client */
+#define HANDOVER_MAX 16
+#define HANDOVER_SLOTS 24 /* settings slots looked through for the target (RAC3_ROOM_MAX) */
+
+/* Hand-overs seen and not yet due: the unit entry, its UID, the new owner and the time. */
+static struct {
+    gaddr unit;
+    int32_t uid, client, time;
+    int map;
+} g_handovers[HANDOVER_MAX];
+
+static int g_handover_count;
+
+/* Notes the hand-over a Shock Droid attack message makes on this console (see above). */
+static void droid_handover_seen(int map, gaddr msg, int (*find_unit)(int)) {
+    if (!fixes_on() || GREF(int32_t, msg + UNIT_TYPE) != 1
+        || GREF(int32_t, msg + UNIT_CLASS) != DROID_ATTACK) {
+        return;
+    }
+    const int32_t uid = GREF(int32_t, msg + UNIT_UID);
+    const gaddr unit = (gaddr)find_unit(uid);
+    const gaddr moby = unit ? GREF(gaddr, unit + UNIT_MOBY) : 0;
+    const int32_t target = GREF(int32_t, msg + UNIT_DATA);
+    if (!moby || GREF(uint16_t, moby + MOBY_OCLASS) != SHOCK_DROID_CLASS || target == -1) {
+        return;
+    }
+    for (int slot = 0; slot < HANDOVER_SLOTS; slot++) {
+        const gaddr hero = rac3_mp_wide_hero(slot);
+        if (!hero || GREF(int32_t, hero + HERO_UID) != target) {
+            continue;
+        }
+        const gaddr net = GREF(gaddr, hero + PLAYER_NET);
+        /* The target's own console takes the droid in the game's code. */
+        if (!net || GREF(uint8_t, hero + PLAYER_IS_LOCAL)) {
+            return;
+        }
+        if (g_handover_count < HANDOVER_MAX) {
+            g_handovers[g_handover_count].unit = unit;
+            g_handovers[g_handover_count].uid = uid;
+            g_handovers[g_handover_count].client = GREF(int32_t, net + NET_PLAYER_CLIENT);
+            g_handovers[g_handover_count].time = GREF(int32_t, msg + UNIT_TIME);
+            g_handovers[g_handover_count].map = map;
+            g_handover_count++;
+        }
+        return;
+    }
+}
+
+/* Applies the hand-overs that are due: func_L40_0053F068's writes, for a unit still the same. */
+static void droid_handovers_due(int map) {
+    const int32_t now = GREF(int32_t, NET_TIME);
+    int kept = 0;
+    for (int i = 0; i < g_handover_count; i++) {
+        const gaddr unit = g_handovers[i].unit;
+        if (g_handovers[i].map != map) {
+            continue; /* another map's: dropped */
+        }
+        if (g_handovers[i].time > now) {
+            g_handovers[kept++] = g_handovers[i];
+            continue;
+        }
+        if (GREF(int32_t, unit) == g_handovers[i].uid && GREF(uint8_t, unit + UNIT_ACTIVE) == 1) {
+            GREF(int32_t, unit + UNIT_CLAIM_TIME) = g_handovers[i].time;
+            GREF(int32_t, unit + UNIT_OWNER) = g_handovers[i].client;
+            GREF(uint8_t, unit + UNIT_KIND) = 0;
+            fixed(FIX_DROID_HANDOVER, map);
+        }
+    }
+    g_handover_count = kept;
+}
+
+/* func_L39_0066C110 allocates on the pending list for creates of unknown units. A duplicate
+ * for a known uid goes to its private inbox instead. Remember only the former list's address. */
+static int fix_unit_receive(
+    int map,
+    int a0,
+    int a1,
+    int a2,
+    int message,
+    int (*game)(int, int, int, int),
+    int (*find_unit)(int),
+    int (*find_class)(int)
+) {
+    const gaddr msg = (gaddr)message;
+    const int type = GREF(int32_t, msg + UNIT_TYPE);
+    g_receive_head = 0;
+    const int result = game(a0, a1, a2, message);
+
+    droid_handover_seen(map, msg, find_unit);
+
+    if (type == 0 && g_receive_head && !find_unit(GREF(int32_t, msg + UNIT_UID))) {
+        g_pending_heads[map - FIRST_FIX_MAP] = g_receive_head;
+
+        /* Log once on receipt, not every frame while registration is pending. */
+        if (mp_net_log() && find_class(GREF(int32_t, msg + UNIT_CLASS)) < 0) {
+            rac3_mp_log(
+                "[info] rac3: unit_wait map=%d uid=%08x type=%04x owner=%d stamp=%d now=%d\n",
+                map,
+                GREF(uint32_t, msg + UNIT_UID),
+                GREF(uint32_t, msg + UNIT_CLASS),
+                GREF(int32_t, msg + UNIT_SENDER),
+                GREF(int32_t, msg + UNIT_TIME),
+                GREF(int32_t, NET_TIME)
+            );
+        }
+    }
+
+    /* Claims run immediately. A destroy without a unit cancels a pending create. */
+    if (!g_receive_head && mp_net_log() && type != 6) {
+        if (type == 0 || type == 3 || find_unit(GREF(int32_t, msg + UNIT_UID))) {
+            log_unit_drop(map, msg, "pool");
+        } else if (type != 2) {
+            log_unit_drop(map, msg, "unknown_unit");
+        }
+    }
+
+    return result;
+}
+
+/* func_L39_0066BBB8 (L39_0066BB58.c) retries the same node forever on a failed class
+ * lookup. Spawners register on their first update, so let a late one catch up. Give only
+ * those due creates the switch's skip case for this pass. Restore them before returning so
+ * func_L39_0066BB58 can still cancel them. A disabled class cannot hold pool space forever.
+ * func_L39_0066C3C8 unlinks an expired node, recycles it and returns the original successor. */
+static int fix_unit_pending(
+    int map, int (*game)(void), int (*find_class)(int), int (*release)(int, int)
+) {
+    const gaddr head = g_pending_heads[map - FIRST_FIX_MAP];
+
+    if (!fixes_on() || !head || !GREF(gaddr, head)) {
+        return game();
+    }
+
+    const int now = GREF(int32_t, NET_TIME);
+    gaddr deferred[UNIT_NODES];
+    int count = 0;
+    gaddr node = GREF(gaddr, head);
+
+    while (node) {
+        const int stamp = GREF(int32_t, node + UNIT_TIME);
+        const int type = GREF(int32_t, node + UNIT_CLASS);
+
+        /* Class zero matches unused table entries, which have no create callback. */
+        if (GREF(int32_t, node + UNIT_TYPE) == 0 && stamp <= now
+            && (!type || find_class(type) < 0)) {
+            if ((int64_t)now - stamp >= UNIT_REGISTRATION_MS || !type) {
+                log_unit_drop(map, node, "unregistered");
+                node = (gaddr)release((int)node, (int)head);
+                continue;
+            }
+
+            deferred[count++] = node;
+            GREF(int32_t, node + UNIT_TYPE) = -1;
+        }
+
+        node = GREF(gaddr, node + UNIT_NEXT);
+    }
+
+    const int result = game();
+
+    while (count) {
+        GREF(int32_t, deferred[--count] + UNIT_TYPE) = 0;
+    }
+
+    return result;
+}
+
+/* func_L39_0066BBB8 unlinks the create only after the callback, so the diagnostic can
+ * report the sender's scheduled time alongside the local attach time. */
+static int create_stamp(int map, int uid) {
+    const gaddr head = g_pending_heads[map - FIRST_FIX_MAP];
+    gaddr node = head ? GREF(gaddr, head) : 0;
+
+    while (node) {
+        if (!GREF(int32_t, node + UNIT_TYPE) && GREF(int32_t, node + UNIT_UID) == uid) {
+            return GREF(int32_t, node + UNIT_TIME);
+        }
+
+        node = GREF(gaddr, node + UNIT_NEXT);
+    }
+
+    return -1;
+}
+
+/* ---- Shared unit movement ----
+ * func_L39_0066BE40 runs think on the owner and update on every console. The Ranger's
+ * path choices and the Shock Droid spawner's offsets come from think. Replica draws for
+ * idle animations (0040CEF8, 003EFD50), beam offsets (00421C08, 003F47B0 state 4) and
+ * particles can stay local. The droid's hover and the Ball Bot's state timers affect play. */
+#define SHOCK_DROID 0x1A1B
+#define BALL_BOT 0x109A
+#define DROID_PHASE 0x234u
+#define UNIT_COUNT 50u
+#define UNIT_STRIDE 0x44u
+
+struct unit_random {
+    uint32_t seed;
+    int phase_pending;
+};
+
+/* func_L40_0053F570 allocates from one contiguous array of 50 GuberUnits. Dividing by the
+ * stride and reducing modulo 50 gives each live entry a distinct local storage slot, even
+ * when the base differs by map. Neither the slot nor any local address enters the seed. */
+static struct unit_random* unit_random_for(gaddr moby) {
+    static struct unit_random draws[UNIT_COUNT];
+    const gaddr unit = GREF(gaddr, moby + MOBY_UNIT);
+
+    return &draws[(unit / UNIT_STRIDE) % UNIT_COUNT];
+}
+
+/* func_0019D510's 15-bit draw on a private stream. Gameplay still consumes each stock random
+ * draw, so these choices neither reseed the console nor depend on other units' update order. */
+static int unit_draw(struct unit_random* random) {
+    random->seed = random->seed * 0x343FDu + 0x269EC3u;
+    return (int)((random->seed >> 16) & 0x7FFFu);
+}
+
+/* func_L40_003F47B0 state 0 initializes the phase with func_L39_005B44C8. Replace it just
+ * before func_L40_003F52E0 advances it and computes vertical velocity (+0x2B8) for the first
+ * time. The game's angle distribution, movement step, collisions and later ticks are intact. */
+static int fix_droid_motion(int map, int moby, int (*game)(int)) {
+    if (!fixes_on() || GREF(int32_t, NET_NO_WAIT)) {
+        return game(moby);
+    }
+
+    struct unit_random* random = unit_random_for((gaddr)moby);
+
+    if (random->phase_pending) {
+        const gaddr vars = GREF(gaddr, (gaddr)moby + MOBY_VARS);
+        const int draw = unit_draw(random);
+
+        random->phase_pending = 0;
+        GREF(float, vars + DROID_PHASE) = (float)(draw - 0x4000) * 3.1415927f * 0.00006103515625f;
+
+        if (mp_net_log()) {
+            const gaddr unit = GREF(gaddr, (gaddr)moby + MOBY_UNIT);
+
+            rac3_mp_log(
+                "[info] rac3: droid_phase map=%d uid=%08x draw=%d now=%d\n",
+                map,
+                GREF(uint32_t, unit),
+                draw,
+                GREF(int32_t, NET_TIME)
+            );
+        }
+    }
+
+    return game(moby);
+}
+
+/* The Ball Bot whose timer is being reset, or zero outside its online update. */
+static gaddr g_ball_bot;
+
+/* func_L40_003EC320 calls func_L39_005B43C8 only for the two state timer resets. Limit the
+ * override to this unit's update so other users of the range helper keep their own draws. */
+static int fix_ball_update(int moby, int (*game)(int)) {
+    const gaddr outer = g_ball_bot;
+
+    g_ball_bot = fixes_on() && !GREF(int32_t, NET_NO_WAIT) ? (gaddr)moby : 0;
+    const int result = game(moby);
+    g_ball_bot = outer;
+    return result;
+}
+
+/* func_L39_005B43C8 draws an inclusive range. The PAL60 patches align the 300-frame test
+ * with NTSC-U but leave the integer (n * 5 + 2) / 6 store at Ball Bot variables +0x250. Supply
+ * its inverse on PAL so both builds store the drawn 60 Hz ticks before the same decrement. */
+static int fix_ball_timer(int map, int low, int high, int (*game)(int, int)) {
+    const int local = game(low, high);
+
+    if (!g_ball_bot || high != 600 || (low != 480 && low != 580)) {
+        return local;
+    }
+
+    const int ticks = low + unit_draw(unit_random_for(g_ball_bot)) % (high - low + 1);
+
+    if (mp_net_log()) {
+        const gaddr unit = GREF(gaddr, g_ball_bot + MOBY_UNIT);
+
+        rac3_mp_log(
+            "[info] rac3: ball_timer map=%d uid=%08x low=%d ticks=%d now=%d\n",
+            map,
+            GREF(uint32_t, unit),
+            low,
+            ticks,
+            GREF(int32_t, NET_TIME)
+        );
+    }
+
+#ifdef RAC3_PAL
+    return (ticks * 6 + 2) / 5;
+#else
+    return ticks;
+#endif
+}
+
+/* func_L40_0053F570 receives the decoded index from each class's create callback. The index
+ * sits at different message offsets for Rangers, Ball Bots and 0x109D. Log the requested
+ * class and the actual moby's +0xAA here so mixed discs can compare successful attachments. */
+static int fix_unit_attach(
+    int map,
+    int type,
+    int uid,
+    int owner,
+    int local,
+    int index,
+    int (*game)(int, int, int, int, int)
+) {
+    const int moby = game(type, uid, owner, local, index);
+
+    const int synced = moby && (type == SHOCK_DROID || type == BALL_BOT) && fixes_on()
+                       && !GREF(int32_t, NET_NO_WAIT);
+    const int stamp = synced || mp_net_log() ? create_stamp(map, uid) : -1;
+
+    /* The uid includes the creating client. Fold the high bits down before the first draw
+     * and use the shared create time, never the local frame of attachment. Reuse resets it. */
+    if (synced) {
+        struct unit_random* random = unit_random_for((gaddr)moby);
+        const uint32_t seed = (uint32_t)uid ^ (uint32_t)stamp;
+
+        random->seed = seed ^ (seed >> 16) ^ ((uint32_t)type << 8);
+        random->phase_pending = type == SHOCK_DROID;
+        unit_draw(random); /* mix adjacent uids before using the first value */
+    }
+
+    if (mp_net_log()) {
+        rac3_mp_log(
+            "[info] rac3: %s map=%d index=%d type=%04x actual=%04x uid=%08x owner=%d stamp=%d "
+            "now=%d\n",
+            moby ? "unit_spawn" : "unit_drop reason=attach",
+            map,
+            index,
+            (unsigned)type,
+            moby ? GREF(uint16_t, (gaddr)moby + MOBY_OCLASS) : 0,
+            (unsigned)uid,
+            owner,
+            stamp,
+            GREF(int32_t, NET_TIME)
+        );
+    }
+
+    return moby;
+}
+
+/* func_L40_0053F6E0 can fail to get a send node and return with the unit still active.
+ * Log a destroy only when the game actually retires the entry. */
+static int fix_unit_destroy(int map, int moby, int (*game)(int)) {
+    const gaddr unit = mp_net_log() ? GREF(gaddr, (gaddr)moby + MOBY_UNIT) : 0;
+    const int active = unit && GREF(uint8_t, unit + UNIT_ACTIVE);
+    const int result = game(moby);
+
+    if (active) {
+        rac3_mp_log(
+            "[info] rac3: %s map=%d uid=%08x owner=%d now=%d\n",
+            GREF(uint8_t, unit + UNIT_ACTIVE) ? "unit_drop reason=destroy_pool" : "unit_destroy",
+            map,
+            GREF(uint32_t, unit),
+            GREF(int32_t, unit + UNIT_OWNER),
+            GREF(int32_t, NET_TIME)
+        );
+    }
+
+    return result;
+}
+
+/* ---- Gadget event enqueue ---- */
+
+/* func_L39_00661A40 sets the delay once per local pad at construction. Remember the requested
+ * delays even when the input option makes the sample reader use the current tick. Keep the most
+ * recent four calls, newest first, so reusing a pad next match replaces its old delay. */
+static struct {
+    gaddr pad;
+    int ticks;
+} g_pad_delays[LOCAL_PLAYERS];
+
+/* Restore the constructor's lead for online shots only. Let func_L39_00672DD8 perform its own
+ * frame-to-ms conversion and weapon callback so the local and transmitted events agree. */
+static int event_delay(gaddr pad) {
+    for (int i = 0; i < LOCAL_PLAYERS; i++) {
+        if (g_pad_delays[i].pad == pad) {
+            return g_pad_delays[i].ticks;
+        }
+    }
+
+    return 0;
+}
+
+/* func_L39_00672DD8 overwrites the predecessor's next pointer without linking the old tail.
+ * Tied or out-of-order stamps can orphan entries forever, exhausting the ten slots. Splice the
+ * new node into the intact old list, keeping arrival order for ties (start before stop). */
+static void insert_gadget_event(gaddr box, gaddr event) {
+    const int32_t stamp = GREF(int32_t, event + GADGET_EVENT_TIME);
+    gaddr link = box + GADGET_HEAD;
+    gaddr next = GREF(gaddr, link);
+
+    while (next && GREF(int32_t, next + GADGET_EVENT_TIME) <= stamp) {
+        link = next + GADGET_NEXT;
+        next = GREF(gaddr, link);
+    }
+
+    GREF(gaddr, event + GADGET_NEXT) = next;
+    GREF(gaddr, link) = event;
+}
+
+/* func_L39_00672DD8 (L39_00672828.c) stamps local events with net time plus the pad delay.
+ * func_L39_00677A20 passes the sender's stamp back here on the other consoles. They already
+ * share DME's server clock. Preserve even late stamps for ordering and func_L39_00672C30's
+ * expiry check. Only a remote -1 (the local sentinel) or an implausible future stamp could
+ * block playback. Keep the incoming message intact and correct just the queued copy. */
 static float fix_gadget_event(
     int map,
-    int player,
+    int gadgets,
     int type,
     int time,
     int gadget,
-    int kind,
+    int slot,
     int message,
     float (*game)(int, int, int, int, int, int)
 ) {
-    /* Only a remote event comes with a message. */
-    if (message != 0 && fixes_on()) {
-        const int32_t now = GREF(int32_t, NET_TIME);
+    const gaddr box = (gaddr)gadgets;
+    const gaddr player = GREF(gaddr, box + GADGET_PLAYER);
+    const int32_t now = GREF(int32_t, NET_TIME);
+    const int logging = mp_net_log();
+    const gaddr net = logging && player ? GREF(gaddr, player + PLAYER_NET) : 0;
+    const int client = net ? GREF(int32_t, net) : -1;
 
-        /* An event stamped for later runs now; one from the past runs a millisecond before now. */
-        if (time != now) {
-            time = time > now ? now : now - 1;
-            GREF(int32_t, (gaddr)message + GADGET_EVENT_TIME) = time;
-            fixed(FIX_GADGET_EVENT_TIME, map);
+    /* The native queue drops a full-box event before the local send or remote copy. */
+    if (GREF(uint8_t, box + GADGET_COUNT) >= GADGET_CAPACITY) {
+        if (logging) {
+            rac3_mp_log(
+                "[warning] rac3: gadget_drop map=%d client=%d slot=%d gadget=%d type=%d "
+                "stamp=%d now=%d reason=full\n",
+                map,
+                client,
+                player ? GREF(int32_t, player + PLAYER_SLOT) : -1,
+                gadget,
+                type,
+                time,
+                now
+            );
+        }
+
+        return game(gadgets, type, time, gadget, slot, message);
+    }
+
+    if (!fixes_on()) {
+        const float result = game(gadgets, type, time, gadget, slot, message);
+        if (message && type == 8) {
+            mp_fairplay_fire(player, gadget, (uint32_t)time);
+        }
+        return result;
+    }
+
+    if (message && (time == -1 || (int64_t)time - now > MP_MAX_EVENT_LEAD_MS)) {
+        if (logging) {
+            rac3_mp_log(
+                "[warning] rac3: gadget_clamp map=%d client=%d slot=%d type=%d stamp=%d now=%d\n",
+                map,
+                client,
+                GREF(int32_t, player + PLAYER_SLOT),
+                type,
+                time,
+                now
+            );
+        }
+
+        time = now;
+        fixed(FIX_GADGET_EVENT_TIME, map);
+    }
+
+    const gaddr pad = !message && time == -1 && !GREF(int32_t, NET_NO_WAIT)
+                          ? GREF(gaddr, player + PLAYER_PAD)
+                          : 0;
+    const int lead = pad && !GREF(int32_t, pad + PAD_DELAY) ? event_delay(pad) : 0;
+
+    if (lead > 0) {
+        GREF(int32_t, pad + PAD_DELAY) = lead;
+    }
+
+    /* Allocation scans the ten slot bytes, independent of the list. Give the game an empty
+     * head so its insert yields exactly the new node, with the final weapon-specific stamp. */
+    const gaddr head = GREF(gaddr, box + GADGET_HEAD);
+    GREF(gaddr, box + GADGET_HEAD) = 0;
+    const float result = game(gadgets, type, time, gadget, slot, message);
+    const gaddr event = GREF(gaddr, box + GADGET_HEAD);
+    GREF(gaddr, box + GADGET_HEAD) = head;
+
+    if (lead > 0) {
+        GREF(int32_t, pad + PAD_DELAY) = 0;
+    }
+
+    if (event) {
+        if (message) {
+            GREF(int32_t, event + GADGET_MESSAGE + GADGET_EVENT_TIME) = time;
+        }
+
+        insert_gadget_event(box, event);
+        if (message && type == 8) {
+            mp_fairplay_fire(
+                player, GREF(int16_t, event), GREF(uint32_t, event + GADGET_EVENT_TIME)
+            );
+        }
+
+        /* Compare the final stamp after the weapon callback with each replica's copy. */
+        if (logging && !GREF(int32_t, NET_NO_WAIT)) {
+            rac3_mp_log(
+                "[info] rac3: gadget_enqueue map=%d client=%d slot=%d gadget=%d type=%d "
+                "remote=%d stamp=%d now=%d\n",
+                map,
+                client,
+                GREF(int32_t, player + PLAYER_SLOT),
+                GREF(int16_t, event),
+                type,
+                message != 0,
+                GREF(int32_t, event + GADGET_EVENT_TIME),
+                now
+            );
         }
     }
 
-    return game(player, type, time, gadget, kind, message);
-}
-
-/* The main loop's states that update the pads with no net update. */
-static int state_skips_net(int32_t state) {
-    return state == 3 || state == 5 || state == 6 || state == 16;
-}
-
-/* The net time at the last pad update, to see whether the net has moved since. */
-static int g_last_net_time;
-
-/* Updates the pads, first updating the net in a state that skips it when the net time has not
- * moved. */
-static int fix_pad_update(int map, int (*game)(void)) {
-    /* Only with the fixes on and both places known for this release. */
-    if (fixes_on() && NET_UPDATE != 0 && GAME_STATE != 0) {
-        const int32_t now = GREF(int32_t, NET_TIME);
-
-        /* In a state that skips the net, a net time that has not moved means the net needs its
-         * update. */
-        if (state_skips_net(GREF(int32_t, GAME_STATE)) && now == g_last_net_time) {
-            GFN(int (*)(void), NET_UPDATE)();
-            fixed(FIX_GAME_TIME, map);
-        }
-
-        g_last_net_time = GREF(int32_t, NET_TIME);
-    }
-
-    return game();
+    return result;
 }
 
 /* ---- The end of a match in a room of more than 8 players ----
- * Each map's end routine (level 39's 0x00670D90) fills the results block for the game's eight
- * slots and names the winner among them; in a wide room the port's wrap then fills slots 8 and up
- * (host/mp_wide.c, from the port's companions of the settings and the game-mode struct) and names
- * the winner again over every slot. A room of 8 is the game's own. */
+ * Game: each map's end routine (func_L39_00670D90, src/levels/shared/L39_00670968.c, 39:00670D90)
+ * is given the reason the match ended. It clears the results block (D_001FD7E8, 0x82C bytes) and
+ * fills it for the game's eight slots: the names, the teams, each player's scores, the match time
+ * and the winner (seen in game code).
+ *
+ * Fix: in a wide room the port's wrap then fills slots 8 and up (host/mp_wide.c, from the port's
+ * companions of the settings and the game-mode struct) and names the winner again over every
+ * slot. A room of 8 is the game's own.
+ *
+ * Clients: the block is local to each client and is read by the results screen only. */
 static int fix_end_results(int reason, int (*game)(int), int (*profile_reset)(int)) {
     const int result = game(reason);
 
@@ -633,23 +1330,34 @@ static int fix_end_results(int reason, int (*game)(int), int (*profile_reset)(in
     return result;
 }
 
-/* One map's wraps, in mp/fixes.py FIXED's order. */
 /* ---- The camera's first frame: the head point from an empty camera matrix ----
- * The spawn (0x005271F0 in map 48) computes the head point the camera follows, player +0x1180 =
- * position + up * height (0x0050C348, level 39's 0x00646B98), with up the third row of the matrix
- * that +0x1288 names. A local player's is its camera matrix (+0x1100), which only the player's
- * camera update (0x0050A4B8) fills, and that does not run before the match starts: up is zero and
- * the head point is the feet. On the first gameplay frame the focus body starts from it, the
- * camera is placed there, and in Aquatos Sewers (48) the feet are under a puddle's surface: the
- * camera's underwater flag is set and never cleared, the picture stays blue. While the camera
- * matrix is still empty, the head point is taken from the moby's own matrix (+0x20), as the game
- * does for a player without a camera. */
-#define PLAYER_HEAD_MATRIX 0x1288u /* the matrix whose third row is up (+0x20 or +0x1100) */
+ * Game: the head point's update (func_L39_00646B98, src/levels/shared/L39_00646980.c, 39:00646B98;
+ * map 48's copy is 0x0050C348) is called by the spawn (0x005271F0 in map 48) and computes the head
+ * point the camera follows, player +0x1180 = position + up * height, with up the third row of the
+ * matrix that +0x1288 names (seen in game code).
+ *
+ * A local player's matrix is its camera matrix (+0x1100), which only the player's camera update
+ * (0x0050A4B8) fills, and that does not run before the match starts: up is zero and the head point
+ * is the feet. On the first gameplay frame the focus body starts from it, the camera is placed
+ * there, and in Aquatos Sewers (48) the feet are under a puddle's surface: the camera's underwater
+ * flag is set and never cleared, the picture stays blue.
+ *
+ * Fix: while the camera matrix is still empty, the head point is taken from the moby's own matrix
+ * (+0x20), as the game does for a player without a camera.
+ *
+ * Clients: it changes this console's player only, and only for the frames before its camera matrix
+ * is filled. A remote player's head point already follows its moby's matrix, so the test
+ * leaves it alone. Who else reads the head point is unknown (assumed: the camera). */
+
+/* The pointer to the matrix whose third row is up: the moby's (+0x20) or the camera's (+0x1100). */
+#define PLAYER_HEAD_MATRIX 0x1288u
+
+/* The camera matrix and the moby's matrix, in the player's struct. */
 #define PLAYER_CAMERA_MATRIX 0x1100u
 #define PLAYER_MOBY_MATRIX 0x20u
 
-/* Works out the head point; while the camera matrix is still empty, from the moby's matrix instead.
- */
+/* Works out the head point of the player `player`; while the camera matrix is still empty, from the
+ * moby's matrix instead. */
 static float fix_head_point(int map, int player, float (*game)(int)) {
     const gaddr p = (gaddr)player;
 
@@ -674,7 +1382,8 @@ static float fix_head_point(int map, int player, float (*game)(int)) {
     return result;
 }
 
-/* A game fix the player can turn off (port/game/rac3/differences.json), on only with the others. */
+/* Returns nonzero when the game fix `key` (port/game/rac3/differences.json) is on, which needs the
+ * fixes on too. `flag` caches the switch's address, looked up on the first call. */
 static int game_fix_on(const unsigned char** flag, const char* key) {
     /* The switch is looked up on first use. */
     if (*flag == NULL) {
@@ -684,19 +1393,19 @@ static int game_fix_on(const unsigned char** flag, const char* key) {
     return fixes_on() && **flag != 0;
 }
 
-/* ---- Input lag: a local player's pad delay ----
- * The pad's reader (level 39's 0x005C34A8) keeps the last seven samples of the pad (a ring at
- * pad +0x34C, its analog values +0x38C) and hands the game the one pad +0x568 ticks old: every
- * button and both sticks. The local player's constructor (0x00661A40) sets that delay through
- * 0x005C2FA8: 2 with three or four players on the console, else the word the map's start
- * (0x0061C118) sets to 5 (0x001D5A50): 100 ms on PAL. A local gadget event (a shot) is stamped
- * with the net time it runs at, now + the delay * 20 ms (0x00672DD8), so the other consoles run
- * it when the shooter's own does; on the port a remote event runs as it arrives (above). The delay
- * is set to none: the sample read is this tick's, the event's time now. */
+/* func_L39_005C2FA8 (L39_005C2F48.c) sets pad +0x568 to five samples, or two with three
+ * or four local heroes. Zero keeps the immediate pad samples requested by fix_mp_input_delay.
+ * Save the original for online event scheduling, which uses the same word. */
 static int fix_pad_delay(int map, int pad, int delay, int (*game)(int, int)) {
     static const unsigned char* fix;
 
-    /* Any delay at all, with the fix on, is made none. */
+    for (int i = LOCAL_PLAYERS - 1; i > 0; i--) {
+        g_pad_delays[i] = g_pad_delays[i - 1];
+    }
+
+    g_pad_delays[0].pad = (gaddr)pad;
+    g_pad_delays[0].ticks = delay;
+
     if (delay > 0 && game_fix_on(&fix, "fix_mp_input_delay")) {
         delay = 0;
         fixed(FIX_INPUT_DELAY, map);
@@ -712,13 +1421,24 @@ static int fix_pad_delay(int map, int pad, int delay, int (*game)(int, int)) {
  * +0x4C * x|x| by +0x54 * |x|, the pitch rate toward +0x68 * y|y| by +0x6C; the steps and tops
  * both times the camera speed setting's scale. Full tilt reaches its speed in 15 ticks (0.3 s on
  * PAL), the rest in about 11, the pitch in 20. The body's init (level 1's 0x00412E70) sets these
- * once; around each steer the three steps are three times as large, put back after it. */
+ * once; around each steer the three steps are three times as large, put back after it.
+ *
+ * Game: the steer is func_L39_00595C18 (src/levels/shared/L39_00595C18.c, 39:00595C18). The fix
+ * is the player's own game fix (fix_mp_camera_ease), for every local camera alike.
+ *
+ * Clients: this console's own camera. What the player aims at follows from the camera, and the
+ * player's own state carries that to the others as it always did. */
 #define CAMERA_YAW_STEP_FULL 0x50u /* a float: the yaw rate's step at full tilt */
 #define CAMERA_YAW_STEP 0x54u      /* a float: below full tilt, times |x| */
 #define CAMERA_PITCH_STEP 0x6Cu    /* a float: the pitch rate's step, times |y| */
+
+/* How many times larger the three steps are made: the ease-in takes a third of the ticks. */
 #define CAMERA_EASE 3.0f
 
-/* The steer with its three steps made three times as large, put back after it. */
+/* Runs the camera's steer by the right stick (`body` is the camera's body, `pad` the player's pad,
+ * `mode` the camera mode, `dt` the frame's scale) with its three steps made three times as large,
+ * put back after it. Before the steer, the first local player's camera is offered to the mouse's
+ * hook (mouse_cameras.h). */
 static int fix_camera_steer(
     int map,
     int body,
@@ -761,11 +1481,18 @@ static int fix_camera_steer(
     return result;
 }
 
-/* The follow camera of third person (a map's copy of level 39's 0x0056DF80, the stick read, which
- * puts its two values at `x` and `y`; seen in game code: the steer does not run in that mode).
- * Each local screen's camera has an entry (0x460 bytes; level 39's global, each map's own copy)
- * with the axis its arm turns about at +0x20 and the pad it reads at +0x224, the camera its screen
- * at +0x94. The first local player's camera goes to the mouse's hook (mouse_cameras.h). */
+/* ---- The mouse in third person ----
+ * Game: the follow camera of third person reads the right stick in a map's copy of
+ * func_L39_0056DF80 (src/levels/shared/L39_0056DF80.c, 39:0056DF80), which puts the two values (the
+ * turn and the tilt) at `x` and `y`, flipped by the player's inverted settings. The camera's steer
+ * does not run in that mode (seen in game code).
+ *
+ * Hook: after the game's read, the first local player's camera goes to the mouse's hook
+ * (mouse_cameras.h), which overwrites the two values. Each local screen's camera has an entry
+ * (0x460 bytes; level 39's global, each map's own copy) with the axis its arm turns about at +0x20,
+ * the pad it reads at +0x224 and, in the camera, its screen at +0x94.
+ *
+ * Clients: this console's camera only. */
 #define CAMERA_ENTRIES RAC3_LADDR(39, 0x0024DEE0u)
 #define CAMERA_ENTRY_SIZE 0x460u
 #define CAMERA_ENTRY_AXIS 0x20u
@@ -773,6 +1500,8 @@ static int fix_camera_steer(
 #define CAMERA_SCREEN 0x94u
 #define CAMERA_SCREENS 4 /* a local screen a local player */
 
+/* Hands the follow camera `camera`, whose stick values are at `x` and `y`, to the mouse when it is
+ * the first local player's. */
 static void follow_mouse(gaddr camera, gaddr x, gaddr y) {
     const uint32_t screen = GREF(uint32_t, camera + CAMERA_SCREEN);
 
@@ -811,7 +1540,16 @@ static void follow_mouse(gaddr camera, gaddr x, gaddr y) {
  * D_0024C890, is not the mode it opened on, D_0024C880: each map's copy, OPENRAC_LDATA), which
  * goes into the profile then. A local player with no profile (a guest: the local setup, level
  * 39's 0x006AE3D8, copies none) keeps the match's own. The profile reaches the memory card the
- * next time the game saves the profiles (the profile editor's save). */
+ * next time the game saves the profiles (the profile editor's save).
+ *
+ * Game: the functions are func_L39_006B6C48 (src/levels/39_multiplayer_menu/L39_006B6A80.c, the
+ * new profile), func_L39_0059A660 (L39_0059A5F8.c, the profile given to a local player),
+ * func_L39_006AE3D8 (L39_006AE3D8.c, the local setup),
+ * func_L39_005E9B28 (src/levels/shared/L39_005E9B28.c, the camera page's update) and
+ * func_L39_005EAE70 (src/levels/shared/L39_005EAD50.c, its commit) (seen in game code). The fix
+ * is the player's own game fix (fix_mp_camera_profile).
+ *
+ * Clients: this console's profiles and camera settings only; no rule of the match reads them. */
 #define PROFILES RAC3_MADDR(0x001FC6B0u)
 #define PROFILE_SIZE 0x1F0u
 #define PROFILE_COUNT 8
@@ -826,10 +1564,11 @@ static void follow_mouse(gaddr camera, gaddr x, gaddr y) {
 /* Level 39's words [local player] of the camera page (the pause menu's), each map's own copy. */
 #define CAMERA_PAGE_MODE RAC3_LADDR(39, 0x0024C890u)
 #define CAMERA_PAGE_MODE_OPENED RAC3_LADDR(39, 0x0024C880u)
-#define LOCAL_PLAYERS 4
 
-/* Each local player's profile (-1: none), and whether the camera page's mode row has moved. */
+/* Each local player's profile index, -1 for none (a guest). */
 static int g_local_profile[LOCAL_PLAYERS] = {-1, -1, -1, -1};
+
+/* Whether each local player's camera page's mode row has moved since the page opened. */
 static int g_mode_chosen[LOCAL_PLAYERS];
 
 /* Whether the profile keeps the camera: the fix on, the profiles' and settings' places known. */
@@ -981,15 +1720,18 @@ static int fix_camera_commit(int map, int (*game)(void)) {
     return result;
 }
 
-/* Level 39's: a new profile (the profile editor's new record), the profile given to a local
- * player, and the local setup's update (each frame: it gives those with a profile theirs). */
+/* ---- Level 39's wraps ---- */
+
+/* Fills a new profile record (the profile editor's new record) as the game does, then gives it the
+ * camera defaults. */
 void mp_func_L39_006B6C48(gaddr record) {
     mp_func_L39_006B6C48__game(record);
 
-    rac3_mp_profile_camera_defaults((gaddr)record);
+    rac3_mp_profile_camera_defaults(record);
 }
 
-/* The profile given to a local player, kept as the player's (none when out of range). */
+/* Gives profile `profile` to local player `local` as the game does (before each match), and keeps
+ * which profile it is (none when out of range). */
 void mp_func_L39_0059A660(int profile, int local) {
     mp_func_L39_0059A660__game(profile, local);
 
@@ -1000,34 +1742,44 @@ void mp_func_L39_0059A660(int profile, int local) {
     }
 }
 
-/* The local setup's update: every local player without a profile until it gives them theirs. */
+/* Runs the local setup's update (each frame: it gives each local player with a profile theirs),
+ * with every local player without a profile until it does. */
 void mp_func_L39_006AE3D8(gaddr screen) {
     /* The local setup gives the profiles again: each local player starts with none. */
     for (int k = 0; k < LOCAL_PLAYERS; k++) {
         g_local_profile[k] = -1;
     }
 
-    return mp_func_L39_006AE3D8__game(screen);
+    mp_func_L39_006AE3D8__game(screen);
 }
 
+/* ---- The maps' wraps ---- */
+
+/* The last argument of MP_FIX is present only on maps with Shock Droids. */
+#define DROID_WRAP(m, motion)                                                                      \
+    int mp_func_L##m##_##motion(int a0) {                                                          \
+        return fix_droid_motion(m, a0, mp_func_L##m##_##motion##__game);                           \
+    }
+
+/* Writes one map's wraps: the functions mp/fixes.py lists for map `m` (the parameters name
+ * them in FIXED then NETWORK order). mp_fixes.h supplies the places in each map. Each wrap's
+ * name in mp/libraries.tsv is mp_func_L<m>_<place>. The rows marked "ref" are called directly.
+ * Keep gadget_equip first for the keyboard table below. */
 #define MP_FIX(                                                                                    \
     m,                                                                                             \
+    gadget_equip,                                                                                  \
     equip,                                                                                         \
     create_moby,                                                                                   \
-    delete_moby,                                                                                   \
     player_hit,                                                                                    \
-    who_hit_me,                                                                                    \
     weapon_update,                                                                                 \
     pad_pressed,                                                                                   \
     flux_fire,                                                                                     \
     delete_light,                                                                                  \
-    shot_collision,                                                                                \
     state_fresh,                                                                                   \
     net_apply,                                                                                     \
     local_update,                                                                                  \
     player_update,                                                                                 \
     gadget_event,                                                                                  \
-    pad_update,                                                                                    \
     head_point,                                                                                    \
     end_results,                                                                                   \
     profile_reset,                                                                                 \
@@ -1035,22 +1787,31 @@ void mp_func_L39_006AE3D8(gaddr screen) {
     camera_steer,                                                                                  \
     camera_page,                                                                                   \
     camera_commit,                                                                                 \
-    gadget_equip,                                                                                  \
-    camera_stick                                                                                   \
+    camera_stick,                                                                                  \
+    in_session,                                                                                    \
+    unit_receive,                                                                                  \
+    unit_allocate,                                                                                 \
+    find_unit,                                                                                     \
+    unit_pending,                                                                                  \
+    find_class,                                                                                    \
+    release_node,                                                                                  \
+    unit_attach,                                                                                   \
+    unit_destroy,                                                                                  \
+    ball_update,                                                                                   \
+    random_range,                                                                                  \
+    ...                                                                                            \
 )                                                                                                  \
     int mp_func_L##m##_##equip(int a0) {                                                           \
-        return fix_equip(m, a0, mp_func_L##m##_##equip##__game);                                   \
+        return fix_equip(a0, mp_func_L##m##_##equip##__game);                                      \
     }                                                                                              \
     int mp_func_L##m##_##create_moby(int a0, int a1) {                                             \
-        return fix_create_moby(                                                                    \
-            m, a0, a1, mp_func_L##m##_##create_moby##__game, mp_func_L##m##_##delete_moby          \
-        );                                                                                         \
+        return fix_create_moby(m, a0, a1, mp_func_L##m##_##create_moby##__game);                   \
     }                                                                                              \
     int mp_func_L##m##_##player_hit(int a0, int a1) {                                              \
-        return fix_player_hit(a0, a1, mp_func_L##m##_##player_hit##__game);                        \
-    }                                                                                              \
-    int mp_func_L##m##_##who_hit_me(int a0, int a1, int a2) {                                      \
-        return fix_who_hit_me(m, a0, a1, a2, mp_func_L##m##_##who_hit_me##__game);                 \
+        const float before = hit_points((gaddr)a0);                                                \
+        const int result = fix_player_hit(m, a0, a1, mp_func_L##m##_##player_hit##__game);         \
+        mp_fairplay_hit((gaddr)a0, before);                                                        \
+        return result;                                                                             \
     }                                                                                              \
     int mp_func_L##m##_##weapon_update(int a0, int a1) {                                           \
         return fix_weapon_update(a0, a1, mp_func_L##m##_##weapon_update##__game);                  \
@@ -1070,26 +1831,28 @@ void mp_func_L39_006AE3D8(gaddr screen) {
             mp_func_L##m##_##delete_light                                                          \
         );                                                                                         \
     }                                                                                              \
-    int mp_func_L##m##_##shot_collision(int a0, int a1) {                                          \
-        return fix_shot_collision(a0, a1, mp_func_L##m##_##shot_collision##__game);                \
-    }                                                                                              \
     int mp_func_L##m##_##state_fresh(int a0) {                                                     \
-        return fix_state_fresh(m, a0, mp_func_L##m##_##state_fresh##__game);                       \
+        return fix_state_fresh(                                                                    \
+            m, a0, mp_func_L##m##_##state_fresh##__game, mp_func_L##m##_##in_session               \
+        );                                                                                         \
     }                                                                                              \
     int mp_func_L##m##_##net_apply(int a0) {                                                       \
-        return fix_net_apply(m, a0, mp_func_L##m##_##net_apply##__game);                           \
+        const int pending = mp_fairplay_placement((gaddr)a0);                                      \
+        const int result =                                                                         \
+            fix_net_apply(m, a0, mp_func_L##m##_##net_apply##__game, mp_func_L##m##_##in_session); \
+        mp_fairplay_remote(m, (gaddr)a0, pending);                                                 \
+        return result;                                                                             \
     }                                                                                              \
     float mp_func_L##m##_##local_update(int a0) {                                                  \
-        return fix_local_update(m, a0, mp_func_L##m##_##local_update##__game);                     \
+        const float result = fix_local_update(m, a0, mp_func_L##m##_##local_update##__game);       \
+        mp_fairplay_local((gaddr)a0);                                                              \
+        return result;                                                                             \
     }                                                                                              \
     int mp_func_L##m##_##player_update(int a0) {                                                   \
         return fix_player_update(m, a0, mp_func_L##m##_##player_update##__game);                   \
     }                                                                                              \
     float mp_func_L##m##_##gadget_event(int a0, int a1, int a2, int a3, int a4, int a5) {          \
         return fix_gadget_event(m, a0, a1, a2, a3, a4, a5, mp_func_L##m##_##gadget_event##__game); \
-    }                                                                                              \
-    int mp_func_L##m##_##pad_update(void) {                                                        \
-        return fix_pad_update(m, mp_func_L##m##_##pad_update##__game);                             \
     }                                                                                              \
     float mp_func_L##m##_##head_point(int a0) {                                                    \
         return fix_head_point(m, a0, mp_func_L##m##_##head_point##__game);                         \
@@ -1113,6 +1876,42 @@ void mp_func_L39_006AE3D8(gaddr screen) {
     int mp_func_L##m##_##camera_commit(void) {                                                     \
         return fix_camera_commit(m, mp_func_L##m##_##camera_commit##__game);                       \
     }                                                                                              \
+    int mp_func_L##m##_##unit_receive(int a0, int a1, int a2, int a3) {                            \
+        return fix_unit_receive(                                                                   \
+            m,                                                                                     \
+            a0,                                                                                    \
+            a1,                                                                                    \
+            a2,                                                                                    \
+            a3,                                                                                    \
+            mp_func_L##m##_##unit_receive##__game,                                                 \
+            mp_func_L##m##_##find_unit,                                                            \
+            mp_func_L##m##_##find_class                                                            \
+        );                                                                                         \
+    }                                                                                              \
+    int mp_func_L##m##_##unit_allocate(int a0) {                                                   \
+        return fix_unit_allocate(a0, mp_func_L##m##_##unit_allocate##__game);                      \
+    }                                                                                              \
+    int mp_func_L##m##_##unit_pending(void) {                                                      \
+        return fix_unit_pending(                                                                   \
+            m,                                                                                     \
+            mp_func_L##m##_##unit_pending##__game,                                                 \
+            mp_func_L##m##_##find_class,                                                           \
+            mp_func_L##m##_##release_node                                                          \
+        );                                                                                         \
+    }                                                                                              \
+    int mp_func_L##m##_##unit_attach(int a0, int a1, int a2, int a3, int a4) {                     \
+        return fix_unit_attach(m, a0, a1, a2, a3, a4, mp_func_L##m##_##unit_attach##__game);       \
+    }                                                                                              \
+    int mp_func_L##m##_##unit_destroy(int a0) {                                                    \
+        return fix_unit_destroy(m, a0, mp_func_L##m##_##unit_destroy##__game);                     \
+    }                                                                                              \
+    int mp_func_L##m##_##ball_update(int a0) {                                                     \
+        return fix_ball_update(a0, mp_func_L##m##_##ball_update##__game);                          \
+    }                                                                                              \
+    int mp_func_L##m##_##random_range(int a0, int a1) {                                            \
+        return fix_ball_timer(m, a0, a1, mp_func_L##m##_##random_range##__game);                   \
+    }                                                                                              \
+    __VA_OPT__(DROID_WRAP(m, __VA_ARGS__))                                                         \
     void mp_func_L##m##_##camera_stick(int a0, int a1, int a2) {                                   \
         mp_func_L##m##_##camera_stick##__game(a0, a1, a2);                                         \
         follow_mouse((gaddr)a0, (gaddr)a1, (gaddr)a2);                                             \
@@ -1126,19 +1925,19 @@ void mp_func_L39_006AE3D8(gaddr screen) {
  * calls it the same way (online play keeps working). Each map's copy, by the map's number. */
 #define PLAYER_GADGET_BOX 0x1A40u /* the player's gadget box */
 #define PLAYER_HELD 0x18D0u       /* the gadget in the player's hand, 0 for none (Horizon's) */
-#define FIRST_FIX_MAP 40
-#define LAST_FIX_MAP 55
 
+/* Collects each map's copy of the gadget equip by id, indexed by the map's number. */
 #undef MP_FIX
-#define MP_FIX(                                                                                    \
-    m, a, b, c, d, e, f, g, h, i, j, k, l, n, o, p, q, r, s, t, u, v, w, x, gadget_equip, y        \
-)                                                                                                  \
-    [(m) - FIRST_FIX_MAP] = mp_func_L##m##_##gadget_equip,
+#define MP_FIX(m, gadget_equip, ...) [(m) - FIRST_FIX_MAP] = mp_func_L##m##_##gadget_equip,
 
 static int (*const k_gadget_equip[LAST_FIX_MAP - FIRST_FIX_MAP + 1])(int, int) = {
 #include "mp_fixes.h"
 };
 
+/* Equips gadget number `gadget` on the first local player (the keyboard's weapon keys), through
+ * the loaded map's copy of the game's equip by id (func_L39_00673A80, src/levels/shared/
+ * L39_00672828.c). That function tests the gadget's bit in the player's owned gadgets and, when it
+ * is set, runs the equip and returns 1. Returns 0 when there is no local player or no such map. */
 int openrac_rac3_mp_equip(int gadget) {
     const int map = openrac_game_loaded_overlay();
 
@@ -1151,6 +1950,7 @@ int openrac_rac3_mp_equip(int gadget) {
     return k_gadget_equip[map - FIRST_FIX_MAP]((int)(g_touch_player + PLAYER_GADGET_BOX), gadget);
 }
 
+/* Returns the gadget the first local player holds, 0 for none or when there is no local player. */
 int openrac_rac3_mp_held(void) {
     return g_touch_player != 0 ? GREF(int32_t, g_touch_player + PLAYER_HELD) : 0;
 }

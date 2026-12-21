@@ -136,7 +136,7 @@ bool finger_down(const SDL_TouchFingerEvent& finger, Uint32 type) {
 
     // The game's on-screen pad has the finger unless the menu, the editor's bar or one of
     // the overlay's windows is under it.
-    if (!s.menu_open && !on_bar && !(windows && on_overlay_window(at))) {
+    if (!s.menu_open && !chat_captures(0) && !on_bar && !(windows && on_overlay_window(at))) {
         return false;
     }
 

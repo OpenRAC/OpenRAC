@@ -20,6 +20,7 @@
 
 #include "../game/rac3-pal/host/textures.c"
 #include "../game/rac3-pal/host/ui_adapter.c"
+#include "../mpui/pointer.h"
 
 /* The runtime's globals the host C links against: 32 MiB of game memory, no relocation. */
 uint8_t* openrac_guest_base;
@@ -361,6 +362,21 @@ static void screens(void) {
     CHECK(x == 320.0f && y == 0.0f);
 }
 
+/* The 4:3 image occupies the middle 1440 pixels on a 1920x1080 display.
+ * A finger in either margin must miss, including with a letterboxed picture. */
+static void picture_hits(void) {
+    const mpui_point tv = mpui_picture(0.25f, 0.75f, 1440, 1080, 0, 0, 1440, 1080);
+    const mpui_point wide = mpui_picture(0.3125f, 0.75f, 1920, 1080, 0, 0, 1920, 1080);
+    CHECK(tv.x == wide.x && tv.y == wide.y);
+    CHECK(wide.x * 512 == 128 && wide.y * 416 == 312 && wide.y * 448 == 336);
+    CHECK(mpui_picture(0.1f, 0, 1920, 1080, 0, 0, 1920, 1080).x < 0);
+    CHECK(mpui_picture(0, 0.01f, 1920, 1200, 0, 60, 1920, 1080).y < 0);
+    CHECK(mpui_picture(0, 0, 0, 0, 0, 0, 0, 0).x < 0);
+    CHECK(mpui_list_hit(tv.y, 3, 4, 7) == 6);
+    CHECK(mpui_list_hit(tv.y, 3, 4, 6) < 0);
+    CHECK(mpui_list_hit(1, 3, 4, 10) < 0);
+}
+
 /* Runs the image and screen checks on zeroed game memory. */
 int main(void) {
     openrac_guest_base = calloc(1, openrac_guest_ram_size);
@@ -369,6 +385,7 @@ int main(void) {
     another_executable_forgets();
     multiplayer_hud_banks();
     screens();
+    picture_hits();
     free(openrac_guest_base);
     printf("rac3_mp_images: ok\n");
 

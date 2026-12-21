@@ -18,6 +18,11 @@ struct Rect {
     float y = 0.0f;  // Top edge.
     float w = 0.0f;  // Width.
     float h = 0.0f;  // Height.
+
+    // Adjacent rows share an edge, never a hit.
+    bool contains(float px, float py) const {
+        return px >= x && px < x + w && py >= y && py < y + h;
+    }
 };
 
 // How a text is drawn: the game decides the font, size and colour of each.
@@ -27,6 +32,7 @@ enum class TextStyle : std::uint8_t {
     NORMAL,    // A row, a label, a button not under the cursor.
     FOCUSED,   // The component under the cursor (the game's pulsing colour).
     DISABLED,  // A component or row that refuses Cross.
+    LOCAL,     // A local player on the results screen.
 };
 
 // The menu sounds a screen plays.

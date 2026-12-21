@@ -22,10 +22,6 @@ constexpr const char* kFull = R"({
   "schema": 1, "name": "OpenRAC", "revision": 4,
   "limits": { "max_players": 24 },
   "text": { "motd": "Welcome", "announcements": ["Double XP", "New maps"] },
-  "modes": [ { "id": 2, "name": "SIEGE" }, { "id": 101, "name": "KING OF THE HILL", "base": 2 } ],
-  "maps": [ { "id": 40, "name": "BAKISI ISLES", "modes": [1, 2, 3] } ],
-  "options": [ { "key": "friendly_fire", "label": "FRIENDLY FIRE", "choices": ["OFF", "ON"], "value": 1, "scope": "game" },
-               { "key": "vote_map", "label": "NEXT MAP", "choices": ["A", "B"] } ],
   "screens": [
     { "id": "game_list", "title": "FIND GAME", "rows": 10,
       "columns": [ { "field": "name", "label": "GAME", "width": 60 },
@@ -58,12 +54,6 @@ void test_a_full_description_is_read() {
     CHECK(description->revision == 4);
     CHECK(description->max_players == 24);
     CHECK(description->announcements.size() == 2);
-    CHECK(description->maps.size() == 1 && description->maps[0].modes.size() == 3);
-    CHECK(description->modes.size() == 2 && description->modes[0].base == -1);
-    CHECK(description->modes[1].base == 2);
-    CHECK(description->options.size() == 2 && description->options[0].value == 1);
-    CHECK(description->options[0].scope == openrac::mpui::OptionScope::GAME);
-    CHECK(description->options[1].scope == openrac::mpui::OptionScope::SERVER);
     const auto* list = description->screen("game_list");
 
     CHECK(list != nullptr && list->rows == 10 && list->columns.size() == 2);
@@ -89,11 +79,48 @@ void test_actions_are_a_closed_set() {
     CHECK(!parse_action("run:rm"));
     CHECK(!parse_action("open:"));
     CHECK(!parse_action("game:Join Now"));
+    CHECK(!parse_action("game:kick"));
+    CHECK(!parse_action("game:skin"));
+    CHECK(refused(R"({"schema":1,"modes":[]})"));
+    CHECK(refused(R"({"schema":1,"maps":[]})"));
+    CHECK(refused(R"({"schema":1,"options":[]})"));
+    CHECK(refused(R"({"schema":1,"screens":[{"id":"x","on":"lobby"}]})"));
+    CHECK(refused(R"({"schema":1,"screens":[{"id":"x","items":[
+          {"kind":"button","label":"X","action":"open:missing"}]}]})"));
+    const std::string stage = R"({"schema":1,"screens":[{"id":"staging",
+        "columns":[{"field":"name","width":70}],
+        "items":[{"kind":"table","key":"players","action":"game:select"},
+                 {"kind":"button","label":"X","action":"game:)";
+    const std::string end = R"("}]}]})";
+    for (const auto* key : {"ready", "start", "leave"}) {
+        CHECK(!refused(stage + key + end));
+    }
+    for (const auto* key : {"select", "join", "create", "kick", "unknown"}) {
+        CHECK(refused(stage + key + end));
+    }
+    CHECK(!refused(R"({"schema":1,"screens":[{"id":"game_list",
+        "columns":[{"field":"name","width":100}],
+        "items":[{"kind":"table","key":"games","action":"game:join"},
+                 {"kind":"button","label":"CREATE","action":"game:create"}]}]})"));
 }
 
-// A description of another schema, or not JSON, is refused.
+// A custom results layout replaces every original heading and body cell.
+void test_bound_columns_and_item_fields() {
+    const std::string scores = R"({"schema":1,"screens":[{"id":"scoreboard",
+        "items":[{"kind":"table","key":"scores"}],"columns":[
+        {"field":"name","width":30},{"field":"score","width":15},
+        {"field":"deaths","width":15},{"field":"objective","width":15})";
+    CHECK(!refused(scores + R"(,{"field":"detail","width":25}]}]})"));
+    CHECK(refused(scores + R"(,{"field":"kills","width":25}]}]})"));
+    CHECK(refused(scores + R"(,{"field":"detail","width":10},{"field":"score","width":10}]}]})"));
+    CHECK(refused(R"({"schema":1,"screens":[{"id":"rules","items":[
+        {"kind":"button","label":"VOTE","choices":["A","B"],"action":"server:vote"}]}]})"));
+}
+
+// Schema 2 requires native references. Unknown versions and malformed JSON fail closed.
 void test_other_schemas_and_bad_json_are_refused() {
     CHECK(refused(R"({"schema": 2})"));
+    CHECK(refused(R"({"schema": 3})"));
     CHECK(refused(R"({"name": "no schema"})"));
     CHECK(refused("{"));
     CHECK(refused(R"({"schema": 1, "schema": 1})"));
@@ -129,6 +156,30 @@ void test_limits_are_enforced() {
     CHECK(refused(std::string(R"({"schema": 1, "name": ")") + std::string(40'000, 'x') + "\"}"));
 }
 
+// Version 2 can order the game's controls but cannot program or relabel them.
+void test_native_controls() {
+    const std::string prefix = R"({"schema":2,"navigation":{"lobby":[)";
+    const std::string end = "]}}";
+    const std::string edit = R"({"kind":"edit","key":"chat"})";
+    const auto valid =
+        parse_description(prefix + edit + R"(,{"kind":"button","key":"find"})" + end);
+    CHECK(valid && valid->navigation.at("lobby").front() == "chat");
+    CHECK(refused(prefix + end));
+    CHECK(refused(prefix + edit + "," + edit + end));
+    CHECK(refused(prefix + R"({"kind":"button","key":"chat"})" + end));
+    CHECK(refused(prefix + R"({"kind":"edit","key":"chat","action":"server:kick"})" + end));
+    CHECK(refused(prefix + R"({"kind":"edit","key":"password"})" + end));
+    CHECK(refused(R"({"schema":1,"navigation":{}})"));
+    CHECK(refused(R"({"schema":1,"screens":null})"));
+    CHECK(refused(R"({"schema":1,"text":{"motd":"a\u0000b"}})"));
+    CHECK(refused(R"({"schema":2,"navigation":{"lobby":null}})"));
+    CHECK(refused(prefix + R"({"kind":"edit","key":"chat","value":"preset"})" + end));
+    CHECK(refused(R"({"schema":2,"navigation":{"unknown":[{"kind":"list","key":"players"}]}})"));
+    CHECK(!refused(
+        R"({"schema":2,"navigation":{"create_game":[{"kind":"choice","key":"map"},{"kind":"edit","key":"name"}]}})"
+    ));
+}
+
 }  // namespace
 
 // Runs each case in turn.
@@ -136,8 +187,10 @@ void test_limits_are_enforced() {
 int main() {
     test_a_full_description_is_read();
     test_actions_are_a_closed_set();
+    test_bound_columns_and_item_fields();
     test_other_schemas_and_bad_json_are_refused();
     test_unknown_keys_are_refused();
+    test_native_controls();
     test_limits_are_enforced();
 
     return openrac::test::result();

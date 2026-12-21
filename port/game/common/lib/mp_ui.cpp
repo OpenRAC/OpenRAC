@@ -7,6 +7,9 @@
 
 #include "openrac/mp_ui.h"
 
+#include <algorithm>
+#include <cmath>
+#include <cstring>
 #include <memory>
 #include <optional>
 #include <string>
@@ -20,8 +23,37 @@
 #include "mpui/model.h"
 #include "mpui/screen_view.h"
 
+#ifdef OPENRAC_HAS_DISC
+// main.cpp supplies the same normalized picture coordinates to the input API even
+// with no external mods loaded. The standalone menu tests have no frontend.
+namespace openrac::mods::detail {
+const openrac_input* api_input(void);
+}
+#endif
+
+static openrac_mp_ui_input_source window_source = nullptr;
+
+extern "C" void openrac_mp_ui_set_input_source(openrac_mp_ui_input_source source) {
+    window_source = source;
+}
+
+extern "C" const openrac_input* openrac_mp_ui_input(void) {
+    if (window_source) {
+        if (const auto* input = window_source()) {
+            return input;
+        }
+    }
+#ifdef OPENRAC_HAS_DISC
+    return openrac::mods::detail::api_input();
+#else
+    return nullptr;
+#endif
+}
+
 // The context a binding holds: the C name of the contract, a C++ object behind it.
 struct openrac_mp_ui {
+    openrac::mpui::Description base;                 // Screens supplied by the binding.
+    std::size_t overrides = 0;                       // Server screens precede the inherited ones.
     openrac::mpui::Description description;          // The screens shown.
     openrac::mpui::Model model;                      // The tables the binding fills.
     std::optional<openrac::mpui::ScreenView> view;   // The screen open, if any.
@@ -31,7 +63,132 @@ struct openrac_mp_ui {
     std::vector<openrac::mpui::Row> rows;            // Its rows so far.
     std::size_t capacity = 0;                        // Its capacity, 0 when unknown.
     std::string target;                              // The last outcome's target, kept for C.
+    bool own_screens = false;                        // The binding shows open: screens itself.
 };
+
+namespace {
+
+// One frontend feeds the current game. Never keep references to a replaced
+// screen, clipboard allocation or SDL event across calls into the manager.
+struct InputOwner {
+    openrac_mp_ui* ui = nullptr;
+    int overlay = -1;
+    std::uint32_t screen = 0;
+    bool editing = false;
+    std::uint64_t finger = 0;
+    openrac_mp_ui_contact contact{};
+    bool pending = false;
+    bool moved = false;
+    bool on_table = false;
+    float previous_y = 0;
+    char paste[801]{};  // Up to 200 UTF-8 input characters.
+};
+
+InputOwner input;
+
+// A modal can open and close between two polls of the underlying screen.
+void cancel_input(openrac_mp_ui* ui) {
+    if (ui->view) {
+        ui->view->cancel_drag();
+    }
+    if (ui->modal) {
+        ui->modal->cancel_drag();
+    }
+    if (input.ui == ui) {
+        input = {};
+    }
+}
+
+}  // namespace
+
+extern "C" void openrac_mp_ui_bind(openrac_mp_ui* ui, int overlay, uint32_t owner, int editing) {
+    if (input.ui != ui || input.overlay != overlay || input.screen != owner
+        || input.editing != (editing != 0)) {
+        openrac_mp_ui_blur();
+        if (ui && owner) {
+            input.ui = ui;
+            input.screen = owner;
+            input.overlay = overlay;
+            input.editing = editing != 0;
+        }
+    }
+}
+
+extern "C" void openrac_mp_ui_blur(void) {
+    if (input.ui) {
+        cancel_input(input.ui);
+    }
+}
+
+extern "C" int openrac_mp_ui_touch(int overlay, uint64_t finger, int phase, float x, float y) {
+    if (!input.ui || overlay != input.overlay) {
+        return 0;
+    }
+    auto& c = input.contact;
+    if (phase == OPENRAC_MP_UI_DOWN_TOUCH) {
+        if (c.held || input.pending || !(x >= 0 && x < 1 && y >= 0 && y < 1)) {
+            return 0;
+        }
+        input.finger = finger;
+        input.moved = input.on_table = false;
+        input.previous_y = y;
+        c = {x, y, x, y, 1, 1, 0, 0, 0};
+    } else if (!c.held || finger != input.finger) {
+        return 0;
+    } else if (phase == OPENRAC_MP_UI_CANCEL_TOUCH || !std::isfinite(x) || !std::isfinite(y)) {
+        c = {};
+    } else {
+        c.x = std::clamp(x, -1.0f, 2.0f);
+        c.y = std::clamp(y, -1.0f, 2.0f);
+        const float dx = c.x - c.start_x, dy = c.y - c.start_y;
+        // About a third of a line is tap slop. A full line pans one row.
+        input.moved |= std::abs(dx) > 0.016f || std::abs(dy) > 0.016f;
+        const int rows = static_cast<int>((input.previous_y - c.y) / 0.05f);
+        input.previous_y -= static_cast<float>(rows) * 0.05f;
+        c.rows += rows;
+        if (phase == OPENRAC_MP_UI_UP_TOUCH) {
+            c.held = 0;
+            c.tap = !input.moved && x >= 0 && x < 1 && y >= 0 && y < 1;
+            c.back = dx > 0.22f && std::abs(dy) < 0.05f;
+        }
+    }
+    input.pending = true;
+    return 1;
+}
+
+extern "C" int openrac_mp_ui_contact_read(
+    openrac_mp_ui* ui, uint32_t owner, openrac_mp_ui_contact* out
+) {
+    if (input.ui != ui || input.screen != owner || (!input.pending && !input.contact.held)) {
+        return 0;
+    }
+    *out = input.contact;
+    input.pending = false;
+    input.contact.rows = input.contact.tap = input.contact.pressed = input.contact.back = 0;
+    return 1;
+}
+
+extern "C" int openrac_mp_ui_editing(int overlay) {
+    return input.ui && input.overlay == overlay && input.editing;
+}
+
+extern "C" void openrac_mp_ui_paste(int overlay, const char* utf8) {
+    if (openrac_mp_ui_editing(overlay) && utf8) {
+        const auto size = std::min(std::strlen(utf8), sizeof(input.paste) - 1);
+        std::memcpy(input.paste, utf8, size);
+        input.paste[size] = 0;
+    }
+}
+
+extern "C" int openrac_mp_ui_take_paste(openrac_mp_ui* ui, uint32_t owner, char* text, int size) {
+    if (input.ui != ui || input.screen != owner || !input.paste[0] || size <= 0) {
+        return 0;
+    }
+    const auto length = std::min(std::strlen(input.paste), static_cast<std::size_t>(size - 1));
+    std::memcpy(text, input.paste, length);
+    text[length] = input.paste[0] = 0;
+    return static_cast<int>(length);
+}
 
 namespace openrac::mpui {
 namespace {
@@ -78,7 +235,7 @@ private:
 // The contract's events in the order of mpui::Event, which the header's enumeration follows.
 Event event_of(int event) {
     // A number past the last event is none.
-    if (event < OPENRAC_MP_UI_NONE || event > OPENRAC_MP_UI_SELECT) {
+    if (event < OPENRAC_MP_UI_NONE || event > OPENRAC_MP_UI_PREVIOUS) {
         return Event::NONE;
     }
 
@@ -101,6 +258,7 @@ void open_modal(openrac_mp_ui& ui, const std::string& id) {
         return;
     }
 
+    cancel_input(&ui);
     ui.modal.emplace(*spec, ui.modal_area, openrac::mpui::Mode::MODAL);
 }
 
@@ -117,6 +275,9 @@ extern "C" openrac_mp_ui* openrac_mp_ui_create(void) {
 }
 
 extern "C" void openrac_mp_ui_destroy(openrac_mp_ui* ui) {
+    if (ui) {
+        cancel_input(ui);
+    }
     // Takes the context back from the binding, which frees it here.
     const std::unique_ptr<openrac_mp_ui> owned(ui);
 }
@@ -139,7 +300,7 @@ int put_description(openrac_mp_ui* ui, const char* json, size_t size, bool over)
     std::size_t kept = 0;
 
     if (over) {
-        for (const mpui::ScreenSpec& screen : ui->description.screens) {
+        for (const mpui::ScreenSpec& screen : ui->base.screens) {
             // A screen the new one describes is the new one's.
             if (next.screen(screen.id) == nullptr) {
                 next.screens.push_back(screen);
@@ -148,8 +309,15 @@ int put_description(openrac_mp_ui* ui, const char* json, size_t size, bool over)
         }
     }
 
+    // Every update overlays the same binding. Finish all allocations before replacing live views.
+    if (!over) {
+        mpui::Description base = next;
+        ui->base = std::move(base);
+    }
+
+    ui->overrides = over ? next.screens.size() - kept : 0;
     ui->description = std::move(next);
-    ui->view.reset();
+    openrac_mp_ui_close(ui);
     openrac::log::info(
         "multiplayer screens: description {} revision {}, {} screens ({} kept)",
         ui->description.name,
@@ -168,6 +336,26 @@ extern "C" int openrac_mp_ui_describe(openrac_mp_ui* ui, const char* json, size_
 
 extern "C" int openrac_mp_ui_describe_over(openrac_mp_ui* ui, const char* json, size_t size) {
     return call("mp_ui", 0, [&] { return put_description(ui, json, size, true); });
+}
+
+extern "C" int openrac_mp_ui_overrides(openrac_mp_ui* ui, const char* id) {
+    for (std::size_t i = 0; i < ui->overrides; ++i) {
+        if (ui->description.screens[i].id == id) {
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+extern "C" const char* openrac_mp_ui_navigation(openrac_mp_ui* ui, const char* surface, int index) {
+    const auto& navigation = ui->description.navigation;
+    const auto order = navigation.find(surface);
+    if (order == navigation.end() || index < 0
+        || static_cast<std::size_t>(index) >= order->second.size()) {
+        return nullptr;
+    }
+    return order->second[static_cast<std::size_t>(index)].c_str();
 }
 
 extern "C" const char* openrac_mp_ui_text(openrac_mp_ui* ui, int n) {
@@ -190,11 +378,12 @@ extern "C" int openrac_mp_ui_open(
     openrac_mp_ui* ui, const char* id, float x, float y, float w, float h, int mode
 ) {
     return call("mp_ui", 0, [&] {
-        const mpui::ScreenSpec* spec = ui->description.screen(id);
+        openrac_mp_ui_close(ui);
+        const auto& description = mode == OPENRAC_MP_UI_BASE_OVERLAY ? ui->base : ui->description;
+        const mpui::ScreenSpec* spec = description.screen(id);
 
         // A screen the description leaves out stays the game's own.
         if (spec == nullptr) {
-            ui->view.reset();
             return 0;
         }
 
@@ -206,6 +395,8 @@ extern "C" int openrac_mp_ui_open(
 }
 
 extern "C" void openrac_mp_ui_close(openrac_mp_ui* ui) {
+    cancel_input(ui);
+    ui->modal.reset();
     ui->view.reset();
 }
 
@@ -225,6 +416,21 @@ extern "C" void openrac_mp_ui_table_row(openrac_mp_ui* ui, uint32_t key, int ena
     call("mp_ui", [&] { ui->rows.push_back(mpui::Row{key, enabled != 0, {}}); });
 }
 
+extern "C" void openrac_mp_ui_table_mark(openrac_mp_ui* ui, uint32_t accent, int local) {
+    if (!ui->rows.empty()) {
+        ui->rows.back().accent = accent;
+        ui->rows.back().local = local != 0;
+    }
+}
+
+extern "C" void openrac_mp_ui_heading(openrac_mp_ui* ui, const char* field, const char* text) {
+    call("mp_ui", [&] {
+        if (ui->view) {
+            ui->view->set_heading(field, text);
+        }
+    });
+}
+
 extern "C" void openrac_mp_ui_table_cell(openrac_mp_ui* ui, const char* field, const char* text) {
     call("mp_ui", [&] {
         // A cell before any row has no row to go in.
@@ -237,6 +443,16 @@ extern "C" void openrac_mp_ui_table_cell(openrac_mp_ui* ui, const char* field, c
 extern "C" void openrac_mp_ui_table_end(openrac_mp_ui* ui) {
     call("mp_ui", [&] {
         mpui::Table& table = ui->model.table(ui->table);
+        // A join or departure can replace the row during a finger press.
+        // Keep pad focus by key, but never tap a different game or player.
+        if (input.ui == ui && input.on_table && input.contact.held && ui->view) {
+            const auto row = ui->view->cursor();
+            if (row >= table.rows().size() || row >= ui->rows.size()
+                || ui->rows[row].key != table.rows()[row].key
+                || ui->rows[row].enabled != table.rows()[row].enabled) {
+                input.moved = true;
+            }
+        }
         table.set_rows(std::move(ui->rows));
         table.set_capacity(ui->capacity);
     });
@@ -265,12 +481,14 @@ extern "C" void openrac_mp_ui_event(
 
         // Back on a modal screen closes it; the game's screen under it never sees the press.
         if (ui->modal && action.kind == mpui::ActionKind::BACK) {
+            cancel_input(ui);
             ui->modal.reset();
             action = {};
         }
 
-        // An open: action shows its screen modally, when the description has it.
-        if (action.kind == mpui::ActionKind::OPEN) {
+        // An open: action shows its screen modally, when the description has it, unless the
+        // binding shows it in its game's own forms: then the action is the binding's.
+        if (action.kind == mpui::ActionKind::OPEN && !ui->own_screens) {
             open_modal(*ui, action.target);
             action = {};
         }
@@ -287,6 +505,66 @@ extern "C" void openrac_mp_ui_event(
     });
 }
 
+extern "C" void openrac_mp_ui_own_screens(openrac_mp_ui* ui, int own) {
+    ui->own_screens = own != 0;
+}
+
+namespace {
+
+// Item `n` of the description's screen `id`, or null.
+const mpui::Item* screen_item(const openrac_mp_ui* ui, const char* id, int n) {
+    const mpui::ScreenSpec* spec = ui->description.screen(id);
+
+    // No such screen, or no such item on it.
+    if (spec == nullptr || n < 0 || static_cast<std::size_t>(n) >= spec->items.size()) {
+        return nullptr;
+    }
+
+    return &spec->items[static_cast<std::size_t>(n)];
+}
+
+}  // namespace
+
+extern "C" const char* openrac_mp_ui_screen_title(openrac_mp_ui* ui, const char* id) {
+    const mpui::ScreenSpec* spec = ui->description.screen(id);
+
+    return spec != nullptr ? spec->title.c_str() : nullptr;
+}
+
+extern "C" int openrac_mp_ui_screen_item(
+    openrac_mp_ui* ui, const char* id, int n, openrac_mp_ui_item* out
+) {
+    const mpui::Item* item = screen_item(ui, id, n);
+
+    // Past the last item: nothing to read.
+    if (item == nullptr) {
+        return 0;
+    }
+
+    *out = openrac_mp_ui_item{
+        static_cast<int>(item->kind),
+        item->label.c_str(),
+        static_cast<int>(item->action.kind),
+        item->action.target.c_str(),
+        static_cast<int>(item->choices.size()),
+        item->value
+    };
+    return 1;
+}
+
+extern "C" const char* openrac_mp_ui_screen_choice(
+    openrac_mp_ui* ui, const char* id, int n, int c
+) {
+    const mpui::Item* item = screen_item(ui, id, n);
+
+    // Not a choice, or past its last value.
+    if (item == nullptr || c < 0 || static_cast<std::size_t>(c) >= item->choices.size()) {
+        return nullptr;
+    }
+
+    return item->choices[static_cast<std::size_t>(c)].c_str();
+}
+
 extern "C" void openrac_mp_ui_set_modal_area(
     openrac_mp_ui* ui, float x, float y, float w, float h
 ) {
@@ -295,12 +573,51 @@ extern "C" void openrac_mp_ui_set_modal_area(
 
 extern "C" void openrac_mp_ui_notice(openrac_mp_ui* ui, const char* text) {
     call("mp_ui", [&] {
+        cancel_input(ui);
         ui->modal.emplace(mpui::notice_screen(text), ui->modal_area, mpui::Mode::MODAL);
     });
 }
 
 extern "C" int openrac_mp_ui_modal(openrac_mp_ui* ui) {
     return ui->modal ? 1 : 0;
+}
+
+extern "C" void openrac_mp_ui_dismiss(openrac_mp_ui* ui) {
+    cancel_input(ui);
+    ui->modal.reset();
+}
+
+extern "C" int openrac_mp_ui_dialog(
+    openrac_mp_ui* ui, const char* title, const openrac_mp_ui_control* controls, int count
+) {
+    return call("mp_ui", 0, [&] {
+        mpui::ScreenSpec spec;
+        spec.title = title;
+        for (int n = 0; n < count; ++n) {
+            const auto& control = controls[n];
+            mpui::Item item;
+            item.label = control.label;
+            item.kind = mpui::ItemKind::BUTTON;
+            if (control.action == nullptr) {
+                item.action.kind = mpui::ActionKind::BACK;
+            } else {
+                item.action = {mpui::ActionKind::GAME, control.action};
+                item.key = control.action;
+            }
+            if (control.count > 0) {
+                if (control.value < 0 || control.value >= control.count || !control.choices) {
+                    return 0;
+                }
+                item.kind = mpui::ItemKind::CHOICE;
+                item.value = control.value;
+                item.choices.assign(control.choices, control.choices + control.count);
+            }
+            spec.items.push_back(std::move(item));
+        }
+        cancel_input(ui);
+        ui->modal.emplace(std::move(spec), ui->modal_area, mpui::Mode::MODAL);
+        return 1;
+    });
 }
 
 extern "C" int openrac_mp_ui_open_modal(openrac_mp_ui* ui, const char* id) {
@@ -352,6 +669,65 @@ extern "C" void openrac_mp_ui_enter(openrac_mp_ui* ui, int from_top) {
         if (ui->view) {
             ui->view->enter(from_top != 0, ui->model);
         }
+    });
+}
+
+extern "C" int openrac_mp_ui_select_row(openrac_mp_ui* ui, uint32_t key) {
+    return call("mp_ui", 0, [&] {
+        return ui->view && ui->view->select_row(key, ui->model) ? 1 : 0;
+    });
+}
+
+extern "C" void openrac_mp_ui_set_wrap(openrac_mp_ui* ui, int wrap) {
+    if (ui->view) {
+        ui->view->set_wrap(wrap != 0);
+    }
+}
+
+extern "C" int openrac_mp_ui_scroll(
+    openrac_mp_ui* ui, const openrac_mp_ui_skin* skin, float x, float y, int rows
+) {
+    return call("mp_ui", 0, [&] {
+        auto& target = ui->modal ? ui->modal : ui->view;
+        mpui::CSkin wrapped(*skin);
+        return target && target->scroll(x, y, rows, ui->model, wrapped) ? 1 : 0;
+    });
+}
+
+extern "C" int openrac_mp_ui_fits(openrac_mp_ui* ui, const openrac_mp_ui_skin* skin) {
+    return call("mp_ui", 0, [&] {
+        return ui->view && ui->view->fits(mpui::CSkin(*skin), ui->model) ? 1 : 0;
+    });
+}
+
+extern "C" int openrac_mp_ui_drag(
+    openrac_mp_ui* ui, const openrac_mp_ui_skin* skin, float x, float y, int pressed, int held
+) {
+    return call("mp_ui", 0, [&] {
+        mpui::CSkin wrapped(*skin);
+        auto& target = ui->modal ? ui->modal : ui->view;
+        return target && target->drag(x, y, pressed, held, ui->model, wrapped) ? 1 : 0;
+    });
+}
+
+extern "C" int openrac_mp_ui_point(
+    openrac_mp_ui* ui, const openrac_mp_ui_skin* skin, float x, float y
+) {
+    return call("mp_ui", 0, [&] {
+        auto& target = ui->modal ? ui->modal : ui->view;
+        mpui::CSkin wrapped(*skin);
+        const int event = target ? static_cast<int>(target->point(x, y, ui->model, wrapped)) : 0;
+        if (input.ui == ui && input.contact.held && !ui->modal && event == OPENRAC_MP_UI_CROSS) {
+            input.on_table = target->spec().items[target->focus()].kind == mpui::ItemKind::TABLE;
+        }
+        return event;
+    });
+}
+
+extern "C" int openrac_mp_ui_prepare(openrac_mp_ui* ui, const openrac_mp_ui_skin* skin) {
+    return call("mp_ui", 0, [&] {
+        mpui::CSkin wrapped(*skin);
+        return ui->view ? static_cast<int>(ui->view->prepare(wrapped, ui->model)) : 0;
     });
 }
 

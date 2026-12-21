@@ -59,7 +59,6 @@ def main(argv: list[str] | None = None) -> int:
     if not a.get("interface"):
         print(f"asmdev: {args.game} names no interface: its build translates the assembly itself", file=sys.stderr)
         return 1
-    expected = asmext.read(args.game.resolve().parent / a["interface"])
     # The disc in place of the decompilation's dumps (what it reads of the disc stays: the
     # multiplayer game's "executable" and "levels"), and no interface: the translation itself.
     cfg["asm"] = {k: v for k, v in a.items() if k not in ("interface", "interface_path")}
@@ -75,6 +74,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"asmdev: {args.program} is format {saved.get('format')}, this reads {asmext.FORMAT}", file=sys.stderr)
         return 1
     program = saved["program"]
+    expected = asmext.read(args.game.resolve().parent / a["interface"], named=program.address_view)
     before = asmext.snapshot(program)
     # As hostgen.py translate_from_assembly does, in its order.
     inherit_results(program)

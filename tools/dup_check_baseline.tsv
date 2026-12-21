@@ -203,8 +203,8 @@ port/game/common/frontend/world.cpp	port/game/common/main.cpp	54fc688eacb9b30694
 port/game/common/frontend/world.cpp	port/scene/level_renderer.cpp	76d04a3ea8e821633d48a20c	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/include/openrac/game_host.h	sdk/include/openrac/openrac_mod.h	3b6e791344930210f43e348e
 port/game/common/key_labels.h	port/game/common/key_labels.h	5f5ca29efbae200e44011d77
-port/game/common/key_labels.h	port/game/rac3-pal/host/mp_net.c	d1eed3805711a282e4d6e094
-port/game/common/key_labels.h	port/game/rac3-pal/host/mp_net.c	e71fbeffdc7be7cd810789c9
+port/game/common/key_labels.h	port/game/rac3-pal/host/mp_cities.c	d1eed3805711a282e4d6e094
+port/game/common/key_labels.h	port/game/rac3-pal/host/mp_cities.c	e71fbeffdc7be7cd810789c9
 port/game/common/key_prompts.cpp	port/game/common/keyboard_mouse/controls.hpp	526108a996026a6affa37618	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/key_prompts.cpp	port/game/common/keyboard_mouse/controls.hpp	635cc254acb10b27e9d1f513	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/key_prompts.cpp	port/game/common/keyboard_mouse/controls.hpp	8e8c32ea00e923f2ae4001c1	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
@@ -1468,7 +1468,7 @@ port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	48c34c0145370e
 port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	76d8e789a0dbf979ebec1e35
 port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	82873bbb1bcc5ff0ac0414fb
 port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	fb4e3170efec19d17e237d65
-port/game/rac3-pal/host/mp_net.c	port/game/rac3-pal/host/mp_net.c	5c1ba22ffc83106f9e7fcbea
+port/game/rac3-pal/host/mp_dme.c	port/game/rac3-pal/host/mp_dme.c	5c1ba22ffc83106f9e7fcbea
 port/game/rac3-pal/host/mp_wide.c	port/renderer/textures/texture.cpp	153a229f146827934a15629e
 port/game/rac3-pal/host/mp_wide.c	port/renderer/textures/texture.cpp	f4cd3941701856bc76fdc133
 port/game/rac3-pal/host/pad.c	port/game/rac4-ntsc/host/pad.c	21ba0efc7f98b5320bb404fc

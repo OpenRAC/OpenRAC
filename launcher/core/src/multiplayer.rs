@@ -122,10 +122,8 @@ pub fn server(config: &crate::config::Config) -> String {
     }
 }
 
-/// Whether a server answers at `host:port`: a TCP connection made within `timeout` (for each
-/// address the name resolves to), and closed at once. Says why not otherwise.
+/// Checks the same TLS handshake and pin that a login uses. Closes without sending a login.
 pub fn reachable(host: &str, port: u32, timeout: std::time::Duration) -> Result<(), String> {
-    use std::net::{TcpStream, ToSocketAddrs};
     let host = host.trim();
     if !is_valid_host(host) {
         return Err(format!("\"{host}\" is not a host name or an IP address"));
@@ -133,19 +131,9 @@ pub fn reachable(host: &str, port: u32, timeout: std::time::Duration) -> Result<
     if !is_valid_port(port) {
         return Err(format!("{port} is not a port (1 to 65535)"));
     }
-    let addrs: Vec<_> =
-        (host, port as u16).to_socket_addrs().map_err(|e| format!("cannot find {host}: {e}"))?.collect();
-    if addrs.is_empty() {
-        return Err(format!("cannot find {host}"));
-    }
-    let mut last = String::new();
-    for addr in addrs {
-        match TcpStream::connect_timeout(&addr, timeout) {
-            Ok(_) => return Ok(()),
-            Err(e) => last = e.to_string(),
-        }
-    }
-    Err(format!("no answer from {}: {last}", address(host, port as u16)))
+    crate::transport::connect(host, port as u16, timeout)
+        .map(|_| ())
+        .map_err(|e| format!("Cannot connect to {}: {e}", address(host, port as u16)))
 }
 
 /// Whether a key could be one of [`new_key`]'s: what the game sends and a save's note keeps.
@@ -209,12 +197,14 @@ mod tests {
     }
 
     #[test]
-    fn a_listening_server_is_reachable_and_a_closed_port_is_not() {
+    fn a_tls_server_is_reachable_and_a_closed_port_is_not() {
         let timeout = std::time::Duration::from_secs(2);
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = u32::from(listener.local_addr().unwrap().port());
-        assert_eq!(reachable("127.0.0.1", port, timeout), Ok(()));
-        drop(listener);
+        let server = crate::transport::tests::serve(listener, 1, |_| {});
+        let home = tempfile::tempdir().unwrap();
+        crate::saves::with_data_home(home.path(), || assert_eq!(reachable("127.0.0.1", port, timeout), Ok(())));
+        server.join().unwrap();
         // Another test may take the freed port at once (tests run side by side): one of a few
         // freed ports must answer nothing.
         let closed = std::iter::once(port)

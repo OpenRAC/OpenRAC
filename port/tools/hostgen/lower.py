@@ -43,7 +43,7 @@ from dataclasses import dataclass, field
 import ctype
 import patched_c
 from program import level_unit as program_level_unit  # noqa: E402
-from program import BUILTINS, Program, call_copy as program_call_copy, call_copy_expr, canon, cname, has_body, symbol_of
+from program import BUILTINS, SDA_VIEW, Program, call_copy as program_call_copy, call_copy_expr, canon, cname, foreign_level, has_body, symbol_of
 
 VA_NAMES = {"va_list", "__builtin_va_list", "__gnuc_va_list"}
 # The EE's float operations in software (openrac/ps2float.h), by C operator: the functions
@@ -57,8 +57,13 @@ LEVEL_RELOCATE = (0x0015F000, 0x00400000)
 LEVEL_NAME = re.compile(r"(?:func|FUN)_L(\d\d)_")
 # A function name with a suffix after its address: a per-caller alias of that function (rac3).
 CALLER_ALIAS = re.compile(r"(func_[0-9A-Fa-f]{8})_\w+$")
+# A per-caller alias of a level function (rac3's func_L01_0047C518_0059A4A8 in func_L39_0059A4A8).
+LEVEL_CALLER_ALIAS = re.compile(r"((?:func|FUN)_L\d\d_[0-9A-Fa-f]{8})_[0-9A-Fa-f]{8}")
 # The start of a unit problem that stops the build (hostgen.py): a six-digit name its level lacks.
 LEVEL_SHORT_MISS = "level_short_names: "
+# The start of a unit problem that stops the build (hostgen.py): a function or global of a level the
+# executable does not load (hostgen.json "place_levels").
+OTHER_LEVEL = "place_levels: "
 # A call_copies row with an executable target: the executable's call, else the level copy's.
 _EXE_OR_COPY = "(openrac_guest_overlay() == OPENRAC_OVERLAY_EXE ? "
 UNIT_LEVEL = re.compile(r"(?:^|/)(?:L|levels/)(\d\d)_")
@@ -1259,6 +1264,15 @@ class Unit:
                 # A call_copies row's two calls (the executable's target, the level copy's): each so.
                 call = call.replace(f"{_EXE_OR_COPY}GFN(void (*)", f"{_EXE_OR_COPY}GFN({ret} (*)", 1)
                 call = call.replace(" : GFN(void (*)", f" : GFN({ret} (*)", 1)
+            elif call.startswith("({ float fr_;") and call.endswith(", &fr_, 0); })"):
+                # With the EE's registers (_call_with_registers, a call through a computed address):
+                # the result openrac_guest_call_regs gives, the statement's own value being void.
+                # Up Your Arsenal's func_L39_00532550 in the multiplayer's level copies.
+                head, _, rest = call.rpartition("(void)openrac_guest_call_regs(")
+                if self.cls(self.fn.sig.ret) == "float":
+                    call = f"{head}(void)openrac_guest_call_regs({rest[:-len('0); })')]}1); fr_; }})"
+                else:
+                    call = f"{head}({ret})openrac_guest_call_regs({rest}"
             return [pad + f"return ({ret})({call});"]
         if k == "ReturnStmt":
             kids = _inner(n)
@@ -2173,6 +2187,19 @@ class Unit:
                 return hexaddr(here)
         return hexaddr(places[0][1])
 
+    def _own_level_name(self, sym: str) -> str:
+        """hostgen.json "place_levels": another executable's level function as this program names
+        it (keep_place_levels: func_L01_00519990 is func_L39_00613F20 here), a per-caller alias of
+        one (func_L01_00484A80_0067EF00) too, or the name whose variants it has (split_places.tsv);
+        any other name as it is."""
+        if foreign_level(self.program, sym) is None:
+            return sym
+        alias = LEVEL_CALLER_ALIAS.fullmatch(sym)
+        base = alias.group(1) if alias else sym
+        if base in self.program.kind_renames:
+            return self.program.kind_renames[base]
+        return base if self.program.splits.get(base) else sym
+
     def _code_variable(self, n: dict) -> bool:
         """A variable that names code: `extern char f[] __asm__("func_L06_00300AB0")`, the way matched
         C takes a function's address. Its address is the function's, found as for a function
@@ -2183,7 +2210,7 @@ class Unit:
         d = self.decls.get(n["referencedDecl"]["id"])
         if d is None or d.get("storageClass") != "extern":
             return False
-        sym = self.program.canonical(symbol_of(d))
+        sym = self.program.canonical(self._own_level_name(symbol_of(d)))
         return sym in self.program.functions and bool(self.program.code_places(sym))
 
     def _folded_place_name(self, ref: dict, sym: str) -> str:
@@ -2231,6 +2258,8 @@ class Unit:
         d = self.decls.get(ref["referencedDecl"]["id"])
         sym = symbol_of(d) if d is not None else ref["referencedDecl"].get("name", "")
         sym = self.program.aliases.get((self.unit, sym), sym)
+        if (self.unit, sym) not in self.program.statics:
+            sym = self._own_level_name(sym)
         if program_level_unit(self.unit) and sym in self.program.kind_renames and \
                 (self.unit, sym) not in self.program.statics:
             sym = self.program.kind_renames[sym]
@@ -2251,6 +2280,7 @@ class Unit:
             if problem not in self.report.problems:
                 self.report.problems.append(problem)
         sym = self._level_short_name(sym)
+        self._other_level(sym)
         alias = CALLER_ALIAS.match(sym) if self.program.caller_aliases else None
         if alias and (alias.group(1) in self.program.wrap or alias.group(1) in self.program.host):
             # hostgen.json "caller_aliases": a per-caller declaration of a function the port wraps
@@ -2670,6 +2700,14 @@ class Unit:
         # A level function's datum by its name, where the build's derived table holds the address of
         # the executable's copy (D_L00_001B043C as 0x001B00FC): the name's own place in that level.
         named = re.fullmatch(r"D_L(\d\d)_([0-9A-Fa-f]{8})(?:_\d+)?", symbol or "")
+        if symbol:
+            # Another executable's level function or global, by its name: its address is that
+            # executable's (func_L01_00519990 is level 39's 0x00613F20, not 0x00519990).
+            self._other_level(symbol)
+        if symbol and self.program.sda is not None and SDA_VIEW.fullmatch(symbol):
+            # A $gp slot (hostgen.json "sda", Program.data_address): at the same address in every
+            # level program with this $gp, so not paired between levels.
+            return hexaddr(address)
         formed_level = getattr(self.program, "formed_as", {}).get(symbol or "") if named and not code else None
         if formed_level is not None:
             # A level's datum the code only forms with something added (hostgen.json "formed_as",
@@ -2951,6 +2989,17 @@ class Unit:
         own = int(m.group(1)) if m else None
         level = own if own in found else min(found)
         return level, found[level]
+
+    def _other_level(self, symbol: str) -> None:
+        """Says when SYMBOL is a function or global of a level this executable does not load
+        (hostgen.json "place_levels"): its address is that executable's (hostgen.py stops)."""
+        level = foreign_level(self.program, symbol)
+        if level is None:
+            return
+        problem = (f"{OTHER_LEVEL}{self.fn.code if self.fn is not None else 'the unit'}: {symbol} is level "
+                   f"{level}'s, which this executable does not load")
+        if problem not in self.report.problems:
+            self.report.problems.append(problem)
 
     def _shared_level(self) -> int | None:
         """For a function several levels' programs carry (func_LNN_..., placed in more than one

@@ -168,6 +168,16 @@ bool clip_quad_near(
     };
     int behind = 0;
 
+    // A corner at a NaN or infinite place (a teleport, an unset position) cannot be cut: drop the
+    // quad, as the GL path would draw garbage from it.
+    for (const ClipVertex& v : polygon) {
+        for (const float c : v.p) {
+            if (!std::isfinite(c)) {
+                return true;
+            }
+        }
+    }
+
     // Count the corners behind the near plane.
     for (const ClipVertex& v : polygon) {
         behind += outside(v, kPortNear) ? 1 : 0;
@@ -180,12 +190,31 @@ bool clip_quad_near(
 
     const std::vector<ClipVertex> cut_polygon = cut(polygon, kPortNear);
 
+    const std::size_t n = cut_polygon.size();
+
+    // A twisted quad (a strip across a jump, its edge walk crossing itself) can cut to 6 corners
+    // or more, and a degenerate one to fewer than 3. Fewer is dropped; more is drawn as a fan of
+    // triangles, each a piece of four with its last corner twice.
+    if (n < 3) {
+        return true;
+    }
+
+    if (n > 5) {
+        for (std::size_t i = 1; i + 1 < n; ++i) {
+            out.push_back(effect_vertex(cut_polygon[0]));
+            out.push_back(effect_vertex(cut_polygon[i]));
+            out.push_back(effect_vertex(cut_polygon[i + 1]));
+            out.push_back(effect_vertex(cut_polygon[i + 1]));
+        }
+
+        return true;
+    }
+
     // The cut polygon's corners as pieces of four, in strip order. A cut convex quad has 3 to 5
     // corners: 3 as one piece with its last corner twice, 4 as one, 5 as one and a triangle.
     static constexpr std::array<std::array<std::size_t, 8>, 3> kPieces{
         {{0, 1, 2, 2, 0, 0, 0, 0}, {0, 1, 3, 2, 0, 0, 0, 0}, {0, 1, 4, 2, 2, 3, 4, 4}}
     };
-    const std::size_t n = cut_polygon.size();
     const auto& order = kPieces[n - 3];
 
     // Each corner of the one or two pieces.

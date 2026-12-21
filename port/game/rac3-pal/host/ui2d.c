@@ -50,6 +50,7 @@
  */
 #include "ui2d.h"
 
+#include <rac3_version.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -59,12 +60,12 @@
 #include "exec.h"
 #include "game_protos.h"
 #include "mp/game_protos.h"
+#include "mp_ping.h"
 #include "openrac/frame.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "openrac/host_env.h"
 #include "openrac/ui.h"
-#include "rac3_version.h"
 #include "textures.h"
 #include "ui_adapter.h"
 
@@ -2190,7 +2191,7 @@ void mp_func_L39_00592238(
 MP_GLYPH(mp_func_0027F7A0)
 
 /* Wraps the multiplayer core's glyph with a colour a corner, as func_0038BC30. */
-/* Its C names the floats first (rac3-decomp's mp_core/27F7A0.c). */
+/* Its C names the floats first (rac3-decomp's mp_core/font/glyph_draw.c). */
 int mp_func_0027F980(
     float x,
     float y,
@@ -2271,7 +2272,7 @@ void mp_func_L39_00592AC8(
         return r >= 0 ? r : name##__game(x, y, w, h, t0, t1, t2, snap, sx, sy, sw, sh, dx, dy);    \
     }
 
-/* The core's has C, which names the floats first (rac3-decomp's mp_core/27F7A0.c). */
+/* The core's has C, which names the floats first (rac3-decomp's mp_core/font/glyph_draw.c). */
 int mp_func_0027FB60(
     float sx,
     float sy,
@@ -2523,6 +2524,12 @@ MP_HUD_QUAD_TURNED(mp_func_L39_0059D368, mp_func_L39_00590A80, mp_func_L39_00590
 #define MP_MAP_HUD(...)
 #define MP_MAP_UI(                                                                                 \
     m,                                                                                             \
+    reticles,                                                                                      \
+    marker,                                                                                        \
+    select_font,                                                                                   \
+    text_width,                                                                                    \
+    text_get,                                                                                      \
+    team_colour,                                                                                   \
     font_print,                                                                                    \
     font_print_shaded,                                                                             \
     glyph_one,                                                                                     \
@@ -2542,6 +2549,19 @@ MP_HUD_QUAD_TURNED(mp_func_L39_0059D368, mp_func_L39_00590A80, mp_func_L39_00590
     float_glyph_quad_one,                                                                          \
     scissor                                                                                        \
 )                                                                                                  \
+    void mp_func_L##m##_##reticles(int local) {                                                    \
+        mp_func_L##m##_##reticles##__game(local);                                                  \
+        const MpHud hud =                                                                          \
+            {mp_func_L##m##_##marker,                                                              \
+             mp_func_L##m##_##select_font,                                                         \
+             mp_func_L##m##_##font_print,                                                          \
+             mp_func_L##m##_##text_width,                                                          \
+             mp_func_L##m##_##text_get,                                                            \
+             mp_func_L##m##_##team_colour,                                                         \
+             mp_func_L##m##_##flat_box_one};                                                       \
+        mp_ping_view(m, local, &hud);                                                              \
+        mp_chat_view(local, &hud);                                                                 \
+    }                                                                                              \
     int mp_func_L##m##_##scissor(int x0, int x1, int y0, int y1) {                                 \
         record_scissor(MP_MAP_CURSOR, x0, x1, y0, y1);                                             \
         return mp_func_L##m##_##scissor##__game(x0, x1, y0, y1);                                   \

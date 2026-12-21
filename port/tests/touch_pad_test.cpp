@@ -1346,7 +1346,9 @@ void test_up_your_arsenals_contexts() {
     CHECK(look != nullptr && look->press == bit(Button::L2));
 
     // Third person has the strafe toggle on L2, as Going Commando's; lock-strafe strafes itself.
-    const TouchAction* strafe = find_action(sets.actions("foot"), "strafe");
+    // actions() returns a copy: keep each set alive while pointers into it are used.
+    const std::vector<TouchAction> foot = sets.actions("foot");
+    const TouchAction* strafe = find_action(foot, "strafe");
 
     CHECK(strafe != nullptr && strafe->toggle && strafe->press == bit(Button::L2));
     CHECK(find_action(strafe_set, "strafe") == nullptr);
@@ -1367,13 +1369,14 @@ void test_up_your_arsenals_contexts() {
     CHECK(qwark_fire != nullptr && qwark_fire->press == bit(Button::Circle));
 
     // The Turboslider slides with L1; the Hacker's puzzle turns with L1 and R1.
-    const TouchAction* slide = find_action(sets.actions("turboslider"), "slide");
+    const std::vector<TouchAction> turboslider = sets.actions("turboslider");
+    const TouchAction* slide = find_action(turboslider, "slide");
 
     CHECK(slide != nullptr && slide->press == bit(Button::L1));
     CHECK(find_action(sets.actions("hacker"), "next") != nullptr);
 
     // The seat swap shows only with its hint (multiplayer).
-    const TouchAction* seat = find_action(sets.actions("turboslider"), "seat");
+    const TouchAction* seat = find_action(turboslider, "seat");
 
     CHECK(seat != nullptr && seat->when == "seats" && seat->press == bit(Button::R2));
 

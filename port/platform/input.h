@@ -264,10 +264,10 @@ public:
     // shape and draws it while it is visible.
     TouchPad& touch_pad() { return m_touch; }
 
-private:
     // The gamepad `port` reads, null for none.
     [[nodiscard]] SDL_Gamepad* gamepad(int port) const;
 
+private:
     // Plays the game's motor commands (update()): each port's shaper, then its gamepad, or for
     // port 0 without one the device's vibrator.
     void play_rumble();

@@ -503,12 +503,51 @@ void test_a_table_without_action_leaves_cross_to_the_game() {
     CHECK(view.cursor() == 8);
 }
 
+// A wheel belongs to the table under it even when a button held focus.
+void test_pointer_and_focus() {
+    RecordingSkin skin;
+    Model model;
+    fill_players(model, 12);
+    auto spec = player_screen(4);
+    Item button;
+    button.kind = ItemKind::BUTTON;
+    button.label = "OK";
+    button.action.kind = ActionKind::BACK;
+    spec.items.push_back(button);
+    ScreenView view(spec, {0, 0, 400, 140}, Mode::OVERLAY);
+    CHECK(view.fits(skin, model));
+    CHECK(!ScreenView(spec, {0, 0, 400, 48}, Mode::OVERLAY).fits(skin, model));
+    CHECK(view.point(50, 30, model, skin) == Event::NONE);
+    CHECK(view.point(50, 72, model, skin) == Event::CROSS);
+    CHECK(view.cursor() == 2);
+    CHECK(view.handle(Event::DOWN, model, skin).consumed);
+    CHECK(view.handle(Event::CROSS, model, skin).row_key == 103);
+    CHECK(view.handle(Event::NEXT, model, skin).consumed);
+    CHECK(!view.scroll(50, 110, 3, model, skin));
+    CHECK(view.scroll(50, 46, 3, model, skin));
+    CHECK(view.first_row() == 3 && view.cursor() == 6);
+    CHECK(view.scroll(50, 46, 1000, model, skin));
+    CHECK(view.cursor() == 11 && view.first_row() == 8);
+    CHECK(view.scroll(50, 46, -1000, model, skin));
+    CHECK(view.cursor() == 0 && view.first_row() == 0);
+    CHECK(view.drag(398, 50, true, true, model, skin));
+    CHECK(view.drag(20, 200, false, true, model, skin));
+    CHECK(view.first_row() == 8);
+    CHECK(view.handle(Event::HOME, model, skin).consumed);
+    CHECK(!view.drag(398, 90, false, true, model, skin));
+    CHECK(view.first_row() == 0);
+    CHECK(view.handle(Event::END, model, skin).consumed && view.focus() == 1);
+    CHECK(view.handle(Event::PREVIOUS, model, skin).consumed);
+    CHECK(view.focus() == 0);
+}
+
 }  // namespace
 }  // namespace openrac::mpui
 
 // Runs the tests in order; returns 1 when a check failed.
 int main() {
     using namespace openrac::mpui;
+    test_pointer_and_focus();
     test_a_table_shows_the_rows_that_fit();
     test_the_spec_rows_cap_a_table();
     test_down_scrolls_past_the_page();

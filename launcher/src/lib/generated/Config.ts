@@ -62,7 +62,7 @@ setupComplete: boolean,
  */
 lastVersion: string | null, 
 /**
- * Discord Rich Presence enabled (default true).
+ * Discord Rich Presence enabled only after explicit consent.
  */
 discordRpc: boolean, 
 /**

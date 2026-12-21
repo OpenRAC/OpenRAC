@@ -42,7 +42,7 @@ gaddr rac3_mp_ui_settings(void);
 #define SCREEN_ADVANCED 13     /* its advanced options */
 #define SCREEN_RESULTS 18      /* the scoreboard after a match */
 #define SCREEN_LOCAL_CREATE 21 /* the LOCAL PLAY page: map and mode */
-#define SCREEN_LOCAL_TEAMS 22  /* its team and skin picker */
+#define SCREEN_LOCAL_TEAMS 22  /* alternate local staging */
 #define SCREEN_LOCAL_START 23  /* its players, with START */
 #define SCREEN_STAGING 33      /* the staging room */
 
@@ -64,16 +64,18 @@ static int online_screen(int32_t id) {
         case 5:  /* clan challenges */
         case 6:  /* another clan */
         case 7:  /* clan messages */
-        case 8:  /* invites */
+        case 8:  /* clan */
         case 9:  /* the player's clan */
         case 10: /* invite a buddy */
         case 15: /* find a game */
         case 16: /* a listed game */
-        case 25: /* ONLINE PLAY's menu */
+        case 25: /* Online Play hub */
+        case 26: /* game password */
         case 27: /* a player */
         case 28: /* a private message */
         case 30: /* recent players */
         case 31: /* a city's lobby */
+        case 32: /* clan lobby alias */
         case 35: /* stats */
         case 36: /* the cities */
             return 1;
