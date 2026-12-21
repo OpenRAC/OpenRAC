@@ -132,10 +132,6 @@
     "D_L00_00262260": "0x00262262"
   },
   "global_views": true,
-  "candidates_left_out": {
-    "func_L03_003CA4B0": "includes common.h after its unit's own qcopy",
-    "func_L03_003E4680": "includes common.h after its unit's own qcopy; stays assembly"
-  },
   "derived": {
     "build": "build/boot/placed.json",
     "table": "tables/derived_names.json"
