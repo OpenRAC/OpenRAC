@@ -195,6 +195,29 @@ class Translate(unittest.TestCase):
         """})
         self.assertEqual(out, [str(0x12D + 0x12E)])
 
+    def test_a_computed_k_and_r_call_hands_on_the_callers_registers(self):
+        # Up Your Arsenal's page dispatcher (func_003E7420) calls a page's callback `fn()` with the
+        # page still in $a0, and the callback takes it (func_003B8040, the LOAD GAME page's update).
+        # Without "unpassed_registers" the call stays as written.
+        files = {"a.c": """
+            void func_00100000(int *page) { test_print(page[2]); }
+            void func_00100040(void *p) {
+                void (*fn)() = *(void (**)())((char *)p + 4);
+                if (fn != 0) fn();
+            }
+            int test_main(void) {
+                int *page = (int *)0x00200000;
+                page[1] = (int)func_00100000;
+                page[2] = 42;
+                func_00100040(page);
+                return 0;
+            }
+        """}
+        self.assertEqual(self.run_program(files, config={"unpassed_registers": True}), ["42"])
+        self.assertIn("openrac_guest_call_regs(fn, (const uint64_t[8]){(uint64_t)p, 0,", self.last_generated)
+        self.run_program({"a.c": files["a.c"].replace("test_print(page[2]);", "(void)page;")})
+        self.assertIn("GFN(void (*)(), fn)()", self.last_generated)
+
     def test_a_caller_of_another_units_record_by_value_function_is_left_to_its_assembly(self):
         # The shared prototypes have no form for a record by value, so a.c's generated C would call
         # func_00100000 and func_00100040 undeclared (rac4's net/01EB8488.c, core/00120378.c): its two

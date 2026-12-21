@@ -3324,11 +3324,22 @@ class Unit:
             # so too: a moby's update is called (Moby *), and a level registers 77 functions that
             # take a float before an integer, which would read their integers a register late.
             # A cast of a named function (wide_ret) reaches a definition hostgen knows: not computed.
-            by_kind = self._call_by_kind(fp, args, result_t, integers_too=computed and wide_ret is None)
+            by_kind = self._call_by_kind(fp, args, result_t, integers_too=computed and wide_ret is None,
+                                         forwarded=computed and self._forwards_unpassed(ft))
             if by_kind is not None:
                 return by_kind
         values = [self.rv(a) for a in args]
         return f"GFN({ctype.fn_pointer(hostft)}, {fp})({', '.join(values)})"
+
+    def _forwards_unpassed(self, ft: ctype.Func) -> bool:
+        """Whether a call through a computed address of the K&R type FT hands on the caller's own
+        argument registers (hostgen.json "unpassed_registers"), as a call by name to a K&R function
+        does (_match_args). The callee is known only at run time, so it may read registers the call
+        site's type leaves out: Up Your Arsenal's page callbacks are called `fn()` with the page
+        still in $a0 (func_003E7420), and the LOAD GAME page's update stored through it."""
+        if not getattr(self.program, "unpassed_registers", False) or ft.prototyped or self.fn is None:
+            return False
+        return any(r not in self.fn.record_params for r in self.fn.int_params) or bool(self.fn.float_params)
 
     def _cast_exe_call(self, callee: dict, wide_ret) -> str | None:
         """The function a call through a cast of a plain executable function names (PAL's
