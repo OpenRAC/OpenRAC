@@ -296,7 +296,9 @@ in the port tables and `mp_func_XXXXXXXX` in the host C on both discs.
 moving a line: `long` becomes `long long` (the EE's long is 64-bit; `long
 double` stays), a unit's own `long long` becomes the 128-bit `openrac_ti` where
 the game's compiler had it so (`long_long_128`), file-scope `__asm__` (padding for the matching build) is
-blanked, and strings that run across lines are split.
+blanked, strings that run across lines are split, and an `#include "data_inc/..."`
+in an initializer is written `0` (values the decompilation's build writes from the
+disc: a checkout does not have them, and the port reads them from the player's disc).
 [clangast.py](clangast.py) has Clang read each file for a 32-bit MIPS
 target, so every type has the console's size and layout. Where Clang
 refuses what GCC 2.95 accepted, the copy is fixed from Clang's own

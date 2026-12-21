@@ -16,6 +16,9 @@ where it was:
   a 64-bit one.
 - File-scope `__asm__(...)` statements are blanked: they only lay out the
   matching build's object files (padding, sections).
+- An `#include "data_inc/<block>.inc"` is written `0`: the block's values, which
+  the decompilation's own build writes from the disc and its repository leaves
+  out. The port has a global's values from the player's disc (without_disc_values).
 - A string literal that runs across lines, which GCC 2.95 accepted, becomes
   one literal per line, concatenated: the same string, the same lines.
 - A struct or union defined inside a cast, `((struct { ... } *)p)->field`,
@@ -139,6 +142,27 @@ def blank_file_scope_asm(text: str) -> str:
                 continue
         i += 1
     return "".join(chars)
+
+
+_DISC_VALUES = re.compile(r'^[ \t]*#[ \t]*include[ \t]*"data_inc/[^"\n]*"', re.M)
+
+
+def without_disc_values(text: str) -> str:
+    """Writes `0` for each `#include "data_inc/<block>.inc"`, the values of a global's initializer.
+
+    A decompilation with its data in C keeps the values out of its repository: its build writes
+    these files from the disc, and a checkout has none of them. Clang then refused the whole file
+    and its functions were lost with it. The declaration keeps its type and its size, which it
+    names itself; the values come from the player's disc. It is `0` whether or not the file is
+    there, so a checkout where the decompilation was built gives the same port.
+
+    A `static` one keeps its #include: hostgen reads a static constant's value from the C
+    (lower.py _static_constant), and a 0 in its place would be wrong without a word."""
+    def value(m: re.Match) -> str:
+        declaration = text[text.rfind(";", 0, m.start()) + 1:m.start()]
+        return m.group(0) if re.search(r"\bstatic\b", declaration) else "0"
+
+    return _DISC_VALUES.sub(value, text)
 
 
 _ASM_START = re.compile(r"\b(?:__asm__|__asm|asm)\b(?:\s*(?:__volatile__|volatile))*\s*\(")
@@ -624,7 +648,7 @@ def unalias(text: str, aliases: dict[str, str]) -> str:
 def prepare(text: str) -> str:
     """The decompilation's C text with every fix this module makes, in order, for Clang and
     hostgen."""
-    text = vu0_register_operands(rename_va_builtins(own_va_list(name_lvalue_casts(name_wide_casts(name_cast_records(expand_cast_macros(widen_long(split_multiline_strings(blank_file_scope_asm(text))))))))))
+    text = vu0_register_operands(rename_va_builtins(own_va_list(name_lvalue_casts(name_wide_casts(name_cast_records(expand_cast_macros(widen_long(split_multiline_strings(blank_file_scope_asm(without_disc_values(text)))))))))))
     return vu0_register_clobbers(text)
 
 

@@ -1133,6 +1133,19 @@ class Translate(unittest.TestCase):
             clangast._write(dst / "f.c", "void f(int n) {\n    unsigned int s__vlan = (n * 4); char s[s__vlan];\n}\n")
             self.assertNotIn(b"\r", (dst / "f.c").read_bytes())
 
+    def test_a_file_with_generated_values_keeps_its_functions(self):
+        out = self.run_program({"a.c": """
+            int f(int a) { return a + 1; }
+            short halves[4] = {
+            #include "data_inc/D_00100000.inc"
+            };
+            const unsigned short one = {
+            #include "data_inc/D_00100008.inc"
+            };
+            int test_main(void) { test_print(f(1)); test_print(sizeof halves + sizeof one); return 0; }
+        """})
+        self.assertEqual(out, ["2", "10"])
+
     def test_function_pointers_by_code_address(self):
         out = self.run_program({"a.c": """
             int func_00110000(int x) { return x + 1; }
@@ -4478,6 +4491,22 @@ class Preparation(unittest.TestCase):
         self.assertEqual(out.count("\n"), src.count("\n"))
         self.assertNotIn("nop", out)
         self.assertIn('__asm__("sync")', out)
+
+    def test_values_the_decompilation_generates_from_the_disc_are_left_out(self):
+        # A checkout has no data_inc/: Lombyte's memcard_restore_game.c includes a block's values
+        # after its functions, and Clang refused the file with them.
+        src = ('#include "types.h"\nint table[3] = {\n#include "data_inc/D_00100000.inc"\n};\n'
+               'const struct { char m0[8]; int m8[2]; } rec = {\n  # include "data_inc/l00/D_L00_00200000.inc"\n};\n'
+               'char *s = "#include \\"data_inc/x.inc\\"";\n'
+               'static const int own = {\n#include "data_inc/D_00100010.inc"\n};\n')
+        out = prep.prepare(src)
+        self.assertEqual(out.count("\n"), src.count("\n"))
+        self.assertIn("int table[3] = {\n0\n};", out)
+        self.assertIn("rec = {\n0\n};", out)
+        self.assertIn('#include "types.h"', out)
+        self.assertIn('char *s = "#include \\"data_inc/x.inc\\"";', out)
+        # hostgen reads a static constant's value from the C: no 0 in its place, Clang says so.
+        self.assertIn('own = {\n#include "data_inc/D_00100010.inc"\n};', out)
 
     def test_vu0_register_operands_reach_clang_as_memory(self):
         # GCC's "j" (a VU0 register) is "m" for Clang, in statements with VU0 instructions only and
