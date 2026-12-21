@@ -1,0 +1,76 @@
+# The port's own C for Up Your Arsenal's (PAL) hand-written assembly: routines the decompilation
+# keeps as ASM_FUNC, which no C compiles to (hostgen.json "hand"). Each file says what its routines
+# do and how it was checked (handdiff.py against hostgen's translation of the retail routine). A
+# file holds the routines of one unit of the decompilation: hostgen puts it in the unit that has
+# their ASM_FUNC lines.
+# name	file (relative to this table)
+func_00132EC8	mpeg.c
+func_00132F40	mpeg.c
+func_00132FD8	mpeg.c
+func_00133090	mpeg.c
+func_00133160	mpeg.c
+func_00133210	mpeg.c
+func_001332C8	mpeg.c
+func_001333C0	mpeg.c
+func_001334C0	mpeg.c
+func_00133560	mpeg.c
+func_00133610	mpeg.c
+func_001336F0	mpeg.c
+func_001337D8	mpeg.c
+func_001338B0	mpeg.c
+func_00133980	mpeg.c
+func_00133AA0	mpeg.c
+func_00132B98	func_00132B98.c
+func_00137228	func_00137228.c
+func_0038CE30	boot_fastfunc.c
+func_0038CE58	boot_fastfunc.c
+func_0038CEA0	boot_fastfunc.c
+func_0038CEB0	boot_fastfunc.c
+func_0038CEE0	boot_fastfunc.c
+func_0038CF10	boot_fastfunc.c
+func_0038CF30	boot_fastfunc.c
+func_0038CF58	boot_fastfunc.c
+func_0038CF80	boot_fastfunc.c
+func_0038CFA8	boot_fastfunc.c
+func_0038D068	boot_fastfunc.c
+func_0038D108	boot_fastfunc.c
+func_0038D130	boot_fastfunc.c
+func_0038D950	boot_matrix.c
+func_0038D970	boot_matrix.c
+func_0038D990	boot_matrix.c
+func_0038CA08	frontbin_fastfunc.c
+func_0038CA18	frontbin_fastfunc.c
+func_0038CA40	frontbin_fastfunc.c
+func_0038CA50	frontbin_fastfunc.c
+func_0038CA78	frontbin_fastfunc.c
+func_0038CA88	frontbin_fastfunc.c
+func_0038CAB0	frontbin_fastfunc.c
+func_0038CAC0	frontbin_fastfunc.c
+func_0038CAD0	frontbin_fastfunc.c
+func_0038CB00	frontbin_fastfunc.c
+func_0038CB30	frontbin_fastfunc.c
+func_0038CB50	frontbin_fastfunc.c
+func_0038CB78	frontbin_fastfunc.c
+func_0038CBA0	frontbin_fastfunc.c
+func_0038CBC8	frontbin_fastfunc.c
+func_0038CC88	frontbin_fastfunc.c
+func_0038CD28	frontbin_fastfunc.c
+func_0038CD50	frontbin_fastfunc.c
+func_0038D570	frontbin_matrix.c
+func_0038D58C	frontbin_matrix.c
+func_0038D590	frontbin_matrix.c
+func_0038D5B0	frontbin_matrix.c
+func_L01_0040DF08	levels_fastfunc.c
+func_L01_0040DF30	levels_fastfunc.c
+func_L01_0040DF40	levels_fastfunc.c
+func_L01_0040DF68	levels_fastfunc.c
+func_L01_0040DF78	levels_fastfunc.c
+func_L01_0040DFA0	levels_fastfunc.c
+func_L01_0040DFB0	levels_fastfunc.c
+func_L01_0040E020	levels_timer.c
+func_L01_0040E050	levels_timer.c
+func_L01_0040EE50	func_L01_0040EE50.c
+func_L01_0043B9E8	func_L01_0043B9E8.c
+func_L01_003FE908	func_L01_003FE908.c
+func_L03_003FB6C8	func_L03_003FB6C8.c
+func_L05_003F88B0	func_L05_003F88B0.c

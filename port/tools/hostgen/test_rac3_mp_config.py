@@ -46,6 +46,16 @@ def map_exports(source: str, header: str, macro: str) -> list[str]:
     return exports
 
 
+
+def defined_in_c(decomp: Path, folders: list[str]) -> set[str]:
+    """The function names the C files under FOLDERS define (a name, parameters, then a body)."""
+    out: set[str] = set()
+    rx = re.compile(r"^[A-Za-z_][^;\n=]*?\b(func_\w+)\s*\([^;]*?\)\s*\{", re.M)
+    for folder in folders:
+        for f in (decomp / folder).rglob("*.c"):
+            out |= set(rx.findall(f.read_text(errors="replace")))
+    return out
+
 class Rac3MultiplayerBuildConfig(unittest.TestCase):
     def test_protocol_password_error_keeps_its_wire_value_without_a_windows_name(self):
         # winsock2.h defines ERROR_WRONG_PASSWORD as 1323, but the server sends reason 9.
@@ -65,7 +75,8 @@ class Rac3MultiplayerBuildConfig(unittest.TestCase):
                 asmc.parse_wide(config["asm"].get("wide"))
 
     def test_multiplayer_wraps_exist_without_the_disc(self):
-        # Multiplayer has no C units: its wrappers must also exist in a disc-less build.
+        # Its wrappers must also exist in a disc-less build: from the assembly's signatures, or
+        # from C ("sources": the executable's and level 39's, since rac3-decomp has them whole).
         self.addCleanup(program.set_name_prefix, program.NAME_PREFIX)
         with tempfile.TemporaryDirectory() as temp:
             for region in ("pal", "ntsc"):
@@ -78,7 +89,13 @@ class Rac3MultiplayerBuildConfig(unittest.TestCase):
                     compiled.spilled_locals = config.get("spilled_locals", {})
                     hostgen.settle_signatures(compiled, config, Path(temp), {})
                     self.assertTrue(compiled.wrap)
-                    self.assertEqual(sorted(compiled.wrap - compiled.functions.keys()), [])
+                    missing = compiled.wrap - compiled.functions.keys()
+                    if config.get("sources") and missing:
+                        decomp = GAMES.parents[1] / config["source"]
+                        if not (decomp / config["sources"][0]).is_dir():
+                            self.skipTest(f"{config['source']} is not checked out: its C is not read")
+                        missing -= defined_in_c(decomp, config["sources"])
+                    self.assertEqual(sorted(missing), [])
 
     def test_map_macro_references_exist_without_the_disc(self):
         # HUD's TEX0 getter and VU0's grid relink are calls, not host replacements.

@@ -311,10 +311,15 @@ def harness_text(name: str, ret: str, kinds: list[str], specs: list[str]) -> str
 def build_runtime(work: Path) -> list[Path]:
     """Compile the runtime files the harness links with, in WORK; return the objects."""
     objs = []
+    # The harness records a reach of a scratchpad DMA register (openrac_ee_dma_register): ee.cpp's,
+    # which stops the game, is kept under another name.
+    rename = work / "dma_register_runtime.h"
+    rename.write_text('extern "C" void openrac_ee_dma_register_runtime(const char*, unsigned, unsigned);\n')
     for src in ("runtime/ps2float.cpp", "runtime/ee.cpp", "common/ps2_float.cpp", "common/env.cpp",
                 "common/log.cpp"):
         o = work / (Path(src).name + ".o")
         run(["clang++", "-std=c++20", "-O2", "-fno-pic", "-I", str(PORT / "runtime/include"), "-I", str(PORT),
+             "-Dopenrac_ee_dma_register=openrac_ee_dma_register_runtime", "-include", str(rename),
              "-c", str(PORT / src), "-o", str(o)])
         objs.append(o)
     # log.cpp's fatal path reports a crash: the test has none to report.

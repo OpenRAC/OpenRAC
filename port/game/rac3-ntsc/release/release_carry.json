@@ -354,7 +354,7 @@
    "func_PAL_L39_005189A0",
    "func_PAL_00391210",
    "func_1488A8",
-   "func_00193590",
+   "func_00193680",
    "func_L39_005187A0"
   ],
   "asm.signature_allow": [
@@ -365,8 +365,7 @@
    "func_PAL_L39_0059DCD8",
    "func_PAL_00391210",
    "func_PAL_L39_0067A7E0",
-   "func_00193590",
-   "func_1488A8"
+   "func_00193680"
   ]
  },
  "own_functions": [

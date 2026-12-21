@@ -31,7 +31,7 @@
 uint8_t* openrac_guest_base;
 
 /* The game's delete: the last byte, then the first half of a two-byte letter. */
-void mp_func_L39_006AB8A8__game(int keyboard) {
+void mp_func_L39_006AB8A8__game(gaddr keyboard) {
     uint8_t* text = G((gaddr)keyboard + 0x2C8u);
     int32_t* length = G((gaddr)keyboard + 0x390u);
 
@@ -59,7 +59,7 @@ static void set_text(const char* text) {
 /* Deletes once and checks what is left, and that the pointer stays. */
 static void check_delete(const char* before, const char* after) {
     set_text(before);
-    mp_func_L39_006AB8A8((int)KEYBOARD);
+    mp_func_L39_006AB8A8((gaddr)KEYBOARD);
     CHECK(strcmp((const char*)G(TEXT), after) == 0);
     CHECK(GREF(int32_t, LENGTH) == (int32_t)strlen(after));
     CHECK(GREF(uint32_t, POINTER) == STACK_POINTER);
@@ -71,7 +71,7 @@ int main(void) {
 
     /* The game's delete alone shows the fault the hook is for. */
     set_text("k");
-    mp_func_L39_006AB8A8__game((int)KEYBOARD);
+    mp_func_L39_006AB8A8__game((gaddr)KEYBOARD);
     CHECK(GREF(int32_t, LENGTH) == -1);
 
     check_delete("k", "");

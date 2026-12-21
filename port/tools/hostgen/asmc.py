@@ -50,6 +50,7 @@ the player's disc.
 
 from __future__ import annotations
 
+import bisect
 import functools
 import json
 import os
@@ -2760,6 +2761,10 @@ def patch_words(program: Program, found: "retail.Retail") -> list[tuple[int, int
     return out
 
 
+# An executable's address name: func_ and eight hex digits.
+_EXECUTABLE_NAME = re.compile(r"func_([0-9A-F]{8})")
+
+
 def patched_functions(program: Program) -> set[str]:
     """The functions hostgen.json "retail_patches" changes in a program this build loads, by the
     names hostgen knows them by (a group's copy where both programs have the address: the front
@@ -2774,12 +2779,32 @@ def patched_rows(program: Program) -> dict[str, list[tuple[str, str, int, int, i
     knows their functions by (patched_functions)."""
     homes = getattr(program, "retail_patch_programs", {})
     out: dict[str, list] = {}
+    starts: list[tuple[int, str]] | None = None
+    loaded = getattr(program, "retail_patch_levels", None)
     for row in getattr(program, "retail_patches", []):
-        prog, name = row[0], row[1]
+        prog, name, offset = row[0], row[1], row[2]
         if prog != "levels" and prog not in homes:
             continue
         own = f"{name}__{prog}"
-        out.setdefault(own if own in program.functions else name, []).append(row)
+        if prog == "levels" and loaded is not None and not any(
+                home in loaded for home, _ in (getattr(program, "retail_patch_places", None)
+                                               or program.places).get(name, [])):
+            continue   # no place in the levels this program loads: it patches nothing here
+        if own in program.functions or name in program.functions or prog == "levels":
+            out.setdefault(own if own in program.functions else name, []).append(row)
+            continue
+        # A row named for an address inside a function (the multiplayer executable's: its
+        # func_00195C7C is a word of func_001959F8): the function that holds it, else that
+        # function's C would be translated without the new word. The row is that function's
+        # then, its offset from the function's start.
+        if starts is None:
+            starts = sorted((int(m.group(1), 16), n) for n in program.functions
+                            if (m := _EXECUTABLE_NAME.fullmatch(n)))
+        at = int(name.split("_")[1], 16) + offset
+        i = bisect.bisect_right(starts, (at, "\uffff")) - 1
+        if i >= 0:
+            start, holder = starts[i]
+            out.setdefault(holder, []).append((prog, holder, at - start, *row[3:]))
     return out
 
 

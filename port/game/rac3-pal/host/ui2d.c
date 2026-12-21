@@ -2115,7 +2115,7 @@ float func_L01_00421278(
 /* The multiplayer executable's SetScissor, its core's and level 39's (each map's below): the
  * screen's size at +0x150 of its frame block 0x00228580 (rac3_ui_frame), which each reads (seen in
  * game code). The split-screen maps' view layout calls it with each view's rectangle. */
-int mp_func_00299218(int x0, int x1, int y0, int y1) {
+void mp_func_00299218(int x0, int x1, int y0, int y1) {
     record_scissor(MP_CURSOR, x0, x1, y0, y1);
     return mp_func_00299218__game(x0, x1, y0, y1);
 }
@@ -2132,8 +2132,8 @@ void mp_func_00281240(
     float a1,
     float a2,
     float a3,
-    int a4,
-    int a5,
+    unsigned long long a4,
+    gaddr a5,
     int a6,
     int a7,
     int a8,
@@ -2190,22 +2190,23 @@ void mp_func_L39_00592238(
 MP_GLYPH(mp_func_0027F7A0)
 
 /* Wraps the multiplayer core's glyph with a colour a corner, as func_0038BC30. */
+/* Its C names the floats first (rac3-decomp's mp_core/27F7A0.c). */
 int mp_func_0027F980(
+    float x,
+    float y,
+    float fw,
+    float fh,
     int u,
     int v,
     int w,
     int h,
     gaddr colours,
     long long t1,
-    int flag,
-    float x,
-    float y,
-    float fw,
-    float fh
+    int flag
 ) {
     const int r = glyph_shaded(u, v, w, h, colours, t1, flag, x, y, fw, fh);
 
-    return r >= 0 ? r : mp_func_0027F980__game(u, v, w, h, colours, t1, flag, x, y, fw, fh);
+    return r >= 0 ? r : mp_func_0027F980__game(x, y, fw, fh, u, v, w, h, colours, t1, flag);
 }
 
 /* Wraps level 39's glyph with a colour a corner, as func_0038BC30. */
@@ -2269,7 +2270,28 @@ void mp_func_L39_00592AC8(
         const int r = glyph_shadowed(x, y, w, h, t0, t1, t2, snap, sx, sy, sw, sh, dx, dy);        \
         return r >= 0 ? r : name##__game(x, y, w, h, t0, t1, t2, snap, sx, sy, sw, sh, dx, dy);    \
     }
-MP_GLYPH_SHADOWED(mp_func_0027FB60)
+
+/* The core's has C, which names the floats first (rac3-decomp's mp_core/27F7A0.c). */
+int mp_func_0027FB60(
+    float sx,
+    float sy,
+    float sw,
+    float sh,
+    float dx,
+    float dy,
+    int x,
+    int y,
+    int w,
+    int h,
+    long long t0,
+    long long t1,
+    long long t2,
+    int snap
+) {
+    const int r = glyph_shadowed(x, y, w, h, t0, t1, t2, snap, sx, sy, sw, sh, dx, dy);
+    return r >= 0 ? r
+                  : mp_func_0027FB60__game(sx, sy, sw, sh, dx, dy, x, y, w, h, t0, t1, t2, snap);
+}
 
 #define MP_GLYPH_QUAD(name, cursor)                                                                \
     void name(                                                                                     \
@@ -2287,18 +2309,9 @@ MP_GLYPH_QUAD(mp_func_L39_0058B868, MP_MENUS_CURSOR)
  * size, the colour and the TEX0, then x, y, w and h in pixels, scaled by 16 and cut to whole
  * sixteenths as glyph_quad's are. It draws the map loading screen's weapon icons; from the game's
  * packets they drew with no texture. */
-#define MP_FLOAT_GLYPH_QUAD(name, cursor)                                                          \
+#define MP_FLOAT_GLYPH_QUAD(name, cursor, word)                                                    \
     void name(                                                                                     \
-        int u,                                                                                     \
-        int v,                                                                                     \
-        int uw,                                                                                    \
-        int vh,                                                                                    \
-        long long rgba,                                                                            \
-        long long tex0,                                                                            \
-        float x,                                                                                   \
-        float y,                                                                                   \
-        float w,                                                                                   \
-        float h                                                                                    \
+        int u, int v, int uw, int vh, word rgba, word tex0, float x, float y, float w, float h     \
     ) {                                                                                            \
         openrac_game_ui_rect q;                                                                    \
         memset(&q, 0, sizeof(q));                                                                  \
@@ -2321,8 +2334,10 @@ MP_GLYPH_QUAD(mp_func_L39_0058B868, MP_MENUS_CURSOR)
             name##__game(u, v, uw, vh, rgba, tex0, x, y, w, h);                                    \
         }                                                                                          \
     }
-MP_FLOAT_GLYPH_QUAD(mp_func_0027F5E8, MP_CURSOR)
-MP_FLOAT_GLYPH_QUAD(mp_func_L39_0058B9F8, MP_MENUS_CURSOR)
+/* The core's and level 39's have C, whose words are unsigned; the maps' copies keep the
+ * assembly's. */
+MP_FLOAT_GLYPH_QUAD(mp_func_0027F5E8, MP_CURSOR, unsigned long long)
+MP_FLOAT_GLYPH_QUAD(mp_func_L39_0058B9F8, MP_MENUS_CURSOR, unsigned long long)
 
 #define MP_TURNED_GLYPH_QUAD(name, cursor, sine, cosine)                                           \
     void name(                                                                                     \
@@ -2431,15 +2446,16 @@ void mp_func_L39_0059CFD0(int tex, gaddr colours, float x, float y, float w, flo
 /* The core's turned HUD quad (0x00285318, the boot program's func_00397A18 instruction for
  * instruction, its HUD depth word 0x00244414 where the boot program's is 0x001D9E94): the map
  * loading screen's weapon icons, which the game's packets drew with no texture. */
+/* Its C names the integers first. */
 void mp_func_00285318(
-    float x, float y, float w, float h, float ang, int tw, int th, long long tex0
+    int tw, int th, unsigned long long tex0, float x, float y, float w, float h, float ang
 ) {
     const float s = mp_func_002804B0(ang), c = mp_func_00280498(ang);
     const uint32_t z = GREF(uint32_t, RAC3_MADDR(0x00244414u));
 
     /* A quad the window does not draw goes out as the game's packet. */
     if (!hud_quad_turned(MP_CURSOR, x, y, w, h, s, c, tw, th, (unsigned long long)tex0, z)) {
-        mp_func_00285318__game(x, y, w, h, ang, tw, th, tex0);
+        mp_func_00285318__game(tw, th, tex0, x, y, w, h, ang);
     }
 }
 
@@ -2530,7 +2546,7 @@ MP_HUD_QUAD_TURNED(mp_func_L39_0059D368, mp_func_L39_00590A80, mp_func_L39_00590
         record_scissor(MP_MAP_CURSOR, x0, x1, y0, y1);                                             \
         return mp_func_L##m##_##scissor##__game(x0, x1, y0, y1);                                   \
     }                                                                                              \
-    MP_FLOAT_GLYPH_QUAD(mp_func_L##m##_##float_glyph_quad_one, MP_MAP_CURSOR)                      \
+    MP_FLOAT_GLYPH_QUAD(mp_func_L##m##_##float_glyph_quad_one, MP_MAP_CURSOR, long long)           \
     MP_ROTATED_SPRITE(                                                                             \
         mp_func_L##m##_##rotated_sprite_one, mp_func_L##m##_##sine, mp_func_L##m##_##cosine        \
     )                                                                                              \

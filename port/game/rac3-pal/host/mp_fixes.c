@@ -983,28 +983,25 @@ static int fix_camera_commit(int map, int (*game)(void)) {
 
 /* Level 39's: a new profile (the profile editor's new record), the profile given to a local
  * player, and the local setup's update (each frame: it gives those with a profile theirs). */
-int mp_func_L39_006B6C48(int record) {
-    const int result = mp_func_L39_006B6C48__game(record);
+void mp_func_L39_006B6C48(gaddr record) {
+    mp_func_L39_006B6C48__game(record);
 
     rac3_mp_profile_camera_defaults((gaddr)record);
-    return result;
 }
 
 /* The profile given to a local player, kept as the player's (none when out of range). */
-int mp_func_L39_0059A660(int profile, int local) {
-    const int result = mp_func_L39_0059A660__game(profile, local);
+void mp_func_L39_0059A660(int profile, int local) {
+    mp_func_L39_0059A660__game(profile, local);
 
     /* A local player in range: the profile given, or none, and no mode chosen yet. */
     if (local >= 0 && local < LOCAL_PLAYERS) {
         g_local_profile[local] = profile >= 0 && profile < PROFILE_COUNT ? profile : -1;
         g_mode_chosen[local] = 0;
     }
-
-    return result;
 }
 
 /* The local setup's update: every local player without a profile until it gives them theirs. */
-int mp_func_L39_006AE3D8(int screen) {
+void mp_func_L39_006AE3D8(gaddr screen) {
     /* The local setup gives the profiles again: each local player starts with none. */
     for (int k = 0; k < LOCAL_PLAYERS; k++) {
         g_local_profile[k] = -1;

@@ -1661,7 +1661,7 @@ static int32_t net_host_max_players(int32_t game) {
 static gaddr create_players; /* the page's players spinner, from its constructor */
 
 /* Builds the CREATE page as the game does, then keeps its players spinner for create_page_sync. */
-int mp_func_L39_00699838(int screen) {
+gaddr mp_func_L39_00699838(gaddr screen) {
     const int r = mp_func_L39_00699838__game(screen);
 
     create_players = GREF(gaddr, (gaddr)screen + CREATE_WIDGETS + 4u * CREATE_PLAYERS_WIDGET);
@@ -4525,7 +4525,7 @@ static void netcnf_server_host(char* out, size_t size) {
 
 /* sceSifSearchModuleByName: the network adaptor's modules are loaded (the menus' "no network
  * adaptor" test, ezNetCnf's and ezNetCtl's inits). */
-int mp_func_0012C220(int name) {
+int mp_func_0012C220(gaddr name) {
     (void)name;
     return 1;
 }
@@ -4537,7 +4537,12 @@ int mp_func_0012C220(int name) {
  * 0 and returned -11 every time, so the game spun there and drew no frame again. The adaptor that
  * 0x0012C220 says is loaded is switched off at once. */
 int mp_func_0012B610(
-    int device, int command, int argument, int argument_size, int buffer, int buffer_size
+    gaddr device,
+    int command,
+    gaddr argument,
+    unsigned int argument_size,
+    gaddr buffer,
+    unsigned int buffer_size
 ) {
     (void)device;
     (void)command;
@@ -4552,7 +4557,7 @@ int mp_func_0012B610(
 /* ezNetCnfGetCombinationList(name, type, list): one configuration, the OpenRAC server, in the first
  * of the page's four slots; the other three are empty, so the page shows one row. Returns the
  * configurations' count. */
-int mp_func_00136ED0(int a0, int a1, int list) {
+int mp_func_00136ED0(gaddr a0, int a1, gaddr list) {
     (void)a0;
     (void)a1;
     memset(G(list), 0, 0x30 + NETCNF_SLOTS * NETCNF_SLOT);
@@ -4609,7 +4614,7 @@ void mp_func_L39_0067CED8(void) {
 
 /* Stands in for ezNetCnfGetProperties: the one configuration needs no properties, so it succeeds
  * with 0. */
-int mp_func_001370B8(int a0, int a1, int a2) {
+int mp_func_001370B8(gaddr a0, gaddr a1, gaddr a2) {
     (void)a0;
     (void)a1;
     (void)a2;
@@ -4617,10 +4622,8 @@ int mp_func_001370B8(int a0, int a1, int a2) {
 }
 
 /* Stands in for ezNetCtlSetProperties: there is no adaptor to set up, so it succeeds with 0. */
-int mp_func_00137370(int a0, int a1, int a2) {
+int mp_func_00137370(gaddr a0) {
     (void)a0;
-    (void)a1;
-    (void)a2;
     return 0;
 }
 
@@ -4632,10 +4635,7 @@ static int32_t netctl_state = NETCTL_UP;
 
 /* ezNetCtlUpInterface: up at once (the connection screen 0x0067D758, the only caller, then waits
  * for 3). */
-int mp_func_00137490(int a0, int a1, int a2) {
-    (void)a0;
-    (void)a1;
-    (void)a2;
+int mp_func_00137490(void) {
     netctl_state = NETCTL_UP;
 
     return 0;
@@ -4644,10 +4644,7 @@ int mp_func_00137490(int a0, int a1, int a2) {
 /* ezNetCtlDownInterface: down at once. The disconnect (level 39's 0x00688108, Yes to "Disconnect"
  * on the PROFILES page or a logout) waits for the status to read 5, or 30 s: with the status
  * always 3, every disconnect took those 30 s. */
-int mp_func_00137520(int a0, int a1, int a2) {
-    (void)a0;
-    (void)a1;
-    (void)a2;
+int mp_func_00137520(void) {
     netctl_state = NETCTL_DOWN;
 
     return 0;
@@ -4655,7 +4652,7 @@ int mp_func_00137520(int a0, int a1, int a2) {
 
 /* ezNetCtlGetStatus(out, ...): the interface's state (+0x30, NETCTL_UP or NETCTL_DOWN), no error
  * (+0x28 = 0). */
-int mp_func_001375B0(int out, int a1, int a2) {
+int mp_func_001375B0(gaddr out, gaddr a1, gaddr a2) {
     (void)a1;
     (void)a2;
     memset(G(out), 0, 0x38);
@@ -4665,10 +4662,8 @@ int mp_func_001375B0(int out, int a1, int a2) {
 }
 
 /* Stands in for ezNetCtlWaitEventTO: no adaptor event is waited for, so it returns 0 at once. */
-int mp_func_00137700(int a0, int a1, int a2) {
+int mp_func_00137700(int a0) {
     (void)a0;
-    (void)a1;
-    (void)a2;
     return 0;
 }
 
@@ -4682,8 +4677,8 @@ int mp_func_0015FA00(void) {
 
 /* Stands in for SCE-RT's platform net_shutdown: the network has nothing to stop, so it returns
  * 0. */
-int mp_func_0015FA68(void) {
-    return 0;
+void mp_func_0015FA68(void) {
+    return;
 }
 
 /* Stands in for SCE-RT's platform net_poll: no socket is open, so it returns 0. */
@@ -4693,7 +4688,7 @@ int mp_func_0015FAA8(void) {
 
 /* Stands in for SCE-RT's platform sock_create: `sock` gets a placeholder socket record, and nothing
  * is opened. */
-int mp_func_0015FB40(int sock, int ip, int port, int desc) {
+int mp_func_0015FB40(gaddr sock, unsigned int ip, int port, gaddr desc) {
     static gaddr dummy;
 
     (void)ip;
@@ -4718,20 +4713,19 @@ int mp_func_0015FB40(int sock, int ip, int port, int desc) {
 }
 
 /* Stands in for SCE-RT's platform sock_close: the placeholder socket has nothing to close. */
-int mp_func_0015FC18(int sock) {
+void mp_func_0015FC18(gaddr sock) {
     (void)sock;
-    return 0;
 }
 
 /* Stands in for SCE-RT's platform resolve: every name resolves to 127.0.0.1, written at `ip`. */
-int mp_func_00161A18(int name, int ip) {
+int mp_func_00161A18(gaddr name, gaddr ip) {
     (void)name;
     GREF(uint32_t, ip) = 0x0100007Fu;
     return 0;
 }
 
 /* Runs the game's rt_msg_client startup and logs its result. */
-int mp_func_0016A778(int params) {
+int mp_func_0016A778(gaddr params) {
     const int r = mp_func_0016A778__game(params);
 
     /* The result is logged only when OPENRAC_RAC3_NET_LOG asks for it. */
@@ -4745,7 +4739,7 @@ int mp_func_0016A778(int params) {
 /* ---- Medius ---- */
 
 /* MediusSendLobbyMessage(class, type, size, data): every request of the library. */
-int mp_func_0017DFA8(int cls, int type, int size, int data) {
+int mp_func_0017DFA8(int cls, int type, int size, gaddr data) {
     /* A request too big for the lobby's buffer is dropped. */
     if (size > 0 && size <= LOBBY_REPLY_MAX) {
         uint8_t req[LOBBY_REPLY_MAX];
@@ -4759,7 +4753,7 @@ int mp_func_0017DFA8(int cls, int type, int size, int data) {
 
 /* MediusConnect(params, out[2], user data): connected at once; the game's callback (params +0xF4)
  * at the next update, as the library's completion would call it. */
-int mp_func_0017DFE0(int params, int out, int ud) {
+int mp_func_0017DFE0(gaddr params, gaddr out, gaddr ud) {
     const int32_t handle = 0x4F52;
 
     GREF(int32_t, NET_LOBBY_HANDLE) = handle;
@@ -4873,7 +4867,7 @@ static void vblank_count(void) {
  * net + 0x128 each frame and the start barrier of a map compares with GameSettings +0x170 and
  * +0x174. DME's own (0x0014C6B0) is synchronised by its server; here it is the OpenRAC server's
  * clock, the same on every console of the room. */
-int mp_func_0014B008(int out) {
+int mp_func_0014B008(gaddr out) {
     static int64_t last;
 
     /* The game may pass no place for the time. */
@@ -5018,7 +5012,7 @@ void rac3_mp_net_slot_update(int local, int team, int skin, int state, gaddr nam
 }
 
 /* Stands in for DME's set timeouts: the room has no timeouts of DME's to set, so it returns 0. */
-int mp_func_0014AAB0(int conn, int a, int b) {
+int mp_func_0014AAB0(gaddr conn, int a, int b) {
     (void)conn;
     (void)a;
     (void)b;
@@ -5026,14 +5020,14 @@ int mp_func_0014AAB0(int conn, int a, int b) {
 }
 
 /* dme_send_app(kind, conn, dest, id, len, data): the app message [2][id][data] to the room. */
-int mp_func_0014AD08(int kind, int conn, int dest, int id, int len, int data) {
+int mp_func_0014AD08(signed char kind, gaddr conn, int dest, int id, int len, gaddr data) {
     (void)kind;
     (void)conn;
     return dme_send_one(dest, 2, id, len, data);
 }
 
 /* dme_connect_world(params, out): the room's connection, connected at once. */
-int mp_func_0014ADD0(int params, int out) {
+int mp_func_0014ADD0(gaddr params, gaddr out) {
     (void)params;
 
     /* The connection's guest memory is made on the first connect and kept. */
@@ -5062,14 +5056,14 @@ int mp_func_0014ADD0(int params, int out) {
 }
 
 /* Writes this console's DME client index to `out`, or 0x100 before the room's connection exists. */
-int mp_func_0014AF70(int out, int conn) {
+int mp_func_0014AF70(gaddr out, gaddr conn) {
     (void)conn;
     GREF(int32_t, out) = dme.conn != 0 ? GREF(int32_t, dme.conn + CONN_MY_INDEX) : 0x100;
     return 0;
 }
 
 /* Writes DME's connect status to `status`: 1 while connected, 2 otherwise. */
-int mp_func_0014B040(int status, int conn) {
+int mp_func_0014B040(gaddr status, gaddr conn) {
     (void)conn;
     GREF(int32_t, status) = dme.connected ? 1 : 2;
     return 0;
@@ -5124,8 +5118,8 @@ static void timer1_feed(void) {
 }
 
 /* sceGsSyncV (the library's, game_lib.h): the port's tick, then timer 1's count of the time it took. */
-int mp_func_00139E08(int mode) {
-    const int field = openrac_lib_sceGsSyncV(mode);
+int mp_func_00139E08(void) {
+    const int field = openrac_lib_sceGsSyncV(0); /* its mode is not read */
 
     timer1_feed();
     return field;
@@ -5156,14 +5150,14 @@ int mp_func_0014B118(void) {
 }
 
 /* Stands in for DME's leave of the peer session: the game is no longer joined. */
-int mp_func_0014B1B8(int conn) {
+int mp_func_0014B1B8(gaddr conn) {
     (void)conn;
     dme.joined = 0;
     return 0;
 }
 
 /* Stands in for DME's disconnect: the game is neither joined nor connected. */
-int mp_func_0014B218(int conn) {
+int mp_func_0014B218(gaddr conn) {
     (void)conn;
     dme.joined = 0;
     dme.connected = 0;
@@ -5172,7 +5166,7 @@ int mp_func_0014B218(int conn) {
 
 /* dme_join_session(params, out): joined at the next update, with the game's callbacks for the
  * join (+0x20), each client (+0x28) and the host (+0x30). */
-int mp_func_0014B448(int params, int out) {
+int mp_func_0014B448(gaddr params, gaddr out) {
     (void)out;
     dme.cb_joined = GREF(int32_t, params + 0x20);
     dme.cb_client = GREF(int32_t, params + 0x28);
@@ -5183,21 +5177,21 @@ int mp_func_0014B448(int params, int out) {
 }
 
 /* Stands in for DME's send of one message through the server: it goes to the room. */
-int mp_func_0014CAB8(int kind, int conn, int dest, int cls, int id, int len, int data) {
+int mp_func_0014CAB8(signed char kind, gaddr conn, int dest, int cls, int id, int len, gaddr data) {
     (void)kind;
     (void)conn;
     return dme_send_one(dest, cls, id, len, data);
 }
 
 /* Stands in for DME's send of one message to a peer: it goes to the room. */
-int mp_func_0014C950(int kind, int conn, int dest, int cls, int id, int len, int data) {
+int mp_func_0014C950(signed char kind, gaddr conn, int dest, int cls, int id, int len, gaddr data) {
     (void)kind;
     (void)conn;
     return dme_send_one(dest, cls, id, len, data);
 }
 
 /* Writes the host's DME client index to `out`, or 0 before the room's connection exists. */
-int mp_func_0016EFB0(int out, int conn) {
+int mp_func_0016EFB0(gaddr out, gaddr conn) {
     (void)conn;
     GREF(int32_t, out) = dme.conn != 0 ? GREF(int32_t, dme.conn + CONN_HOST_INDEX) : 0;
     return 0;
@@ -5206,7 +5200,12 @@ int mp_func_0016EFB0(int out, int conn) {
 /* ---- DNAS (level 39): passed ---- */
 
 /* Stands in for the DNAS library's init: no proxy is used. */
-int mp_func_L39_004B3910(void) {
+int mp_func_L39_004B3910(int a0, int a1, int a2, int a3, int a4) {
+    (void)a0;
+    (void)a1;
+    (void)a2;
+    (void)a3;
+    (void)a4;
     GREF(uint8_t, DNAS_PROXY_FLAG) = 0;
     return 0;
 }
@@ -5227,9 +5226,8 @@ static void net_write_addresses(void) {
 }
 
 /* Stands in for the DNAS library's shutdown: the servers' addresses are written then. */
-int mp_func_L39_004B3B18(void) {
+void mp_func_L39_004B3B18(void) {
     net_write_addresses();
-    return 0;
 }
 
 /* Stands in for the DNAS library's abort: there is nothing to abort. */
@@ -5238,14 +5236,14 @@ int mp_func_L39_004B3E10(void) {
 }
 
 /* The status the DNAS screen polls: type 5, authenticated. */
-int mp_func_L39_004B3F28(int status) {
+int mp_func_L39_004B3F28(gaddr status) {
     memset(G(status), 0, 0x10);
     GREF(int32_t, status) = 5;
     return 0;
 }
 
 /* Stands in for the DNAS library's proxy setting: no proxy is used. */
-int mp_func_L39_004B3F88(int a0, int a1, int a2) {
+int mp_func_L39_004B3F88(int a0, gaddr a1, unsigned short a2) {
     (void)a0;
     (void)a1;
     (void)a2;
@@ -5253,17 +5251,15 @@ int mp_func_L39_004B3F88(int a0, int a1, int a2) {
 }
 
 /* The DNAS signature the lobby posts after its session begins: none. */
-int mp_func_L39_0067BBE8(int message) {
+void mp_func_L39_0067BBE8(gaddr message) {
     (void)message;
-    return 0;
 }
 
 /* The thread resolving the servers' names: the OpenRAC server's, written as the original writes
  * the addresses it resolves (any non-empty string ends the DNAS screen's wait). */
-int mp_func_L39_0067A7E0(void) {
+void mp_func_L39_0067A7E0(void) {
     net_write_addresses();
     GFN(int (*)(void), RAC3_MADDR(0x001260A0u))();
-    return 0;
 }
 
 /* ---- The network modules ---- */
@@ -5271,7 +5267,7 @@ int mp_func_L39_0067A7E0(void) {
 /* The front end's load of the network modules (DEV9.IRX, then the pack's NETCNF, INET, ... and
  * the USB keyboard's): the adaptor is looked for (0x001981D8 sets byte +0x2C9 of the net block),
  * nothing is loaded, and the block's state says the modules are in (2). */
-int mp_func_00198248(int pack, int iop) {
+int mp_func_00198248(gaddr pack, gaddr iop) {
     (void)pack;
     (void)iop;
     GFN(int (*)(void), RAC3_MADDR(0x001981D8u))();
@@ -5281,12 +5277,12 @@ int mp_func_00198248(int pack, int iop) {
 }
 
 /* sceSifMInitRpc and sceSifMBindRpc (the libnet RPC's): no IOP; the client is bound (+0x24). */
-int mp_func_00192460(void) {
-    return 0;
+void mp_func_00192460(int a0) {
+    (void)a0;
 }
 
 /* Stands in for sceSifMBindRpc: the client at `client` is marked bound, as no IOP answers. */
-int mp_func_00192790(int client, int number, int mode, int a3, int a4, int a5) {
+int mp_func_00192790(gaddr client, int number, int mode, int a3, int a4, int a5) {
     (void)number;
     (void)mode;
     (void)a3;
@@ -5360,7 +5356,7 @@ static void net_profile_from_env(void) {
 /* The DNAS screen's update (level 39's 0x0067ABC8). In its state 10 it waits for the resolver
  * thread it started to write the server's address; the port runs that thread only when the game
  * blocks, which this screen never does, so the addresses are written before it looks. */
-int mp_func_L39_0067ABC8(void) {
+void mp_func_L39_0067ABC8(void) {
     /* The addresses are written before the screen's state 10 looks for them, as no resolver thread
      * runs. */
     if (GREF(int32_t, DNAS_STATE) == 10 && GREF(uint8_t, NET_SERVER_IP) == 0) {
@@ -5372,7 +5368,7 @@ int mp_func_L39_0067ABC8(void) {
 
 /* lgAudInit (the USB headset's library, for voice chat): no headset. Its RPC server would answer
  * with the driver's version; with no IOP the library halts in a loop. */
-int mp_func_0018E628(int a0, int a1) {
+int mp_func_0018E628(gaddr a0, gaddr a1) {
     (void)a0;
     (void)a1;
     return -1;
@@ -5381,8 +5377,8 @@ int mp_func_0018E628(int a0, int a1) {
 /* The online profiles' reset to defaults (0x00195010), which the PROFILES screen runs every frame
  * while the memory card holds no multiplayer save: each record's camera made the port's new
  * profile's (host/mp_fixes.c), then OPENRAC_RAC3_PROFILE's profile. */
-int mp_func_00195010(void) {
-    const int r = mp_func_00195010__game();
+void mp_func_00195010(void) {
+    mp_func_00195010__game();
 
     /* Each of the eight records. */
     for (gaddr i = 0; i < 8; i++) {
@@ -5390,14 +5386,12 @@ int mp_func_00195010(void) {
     }
 
     net_profile_from_env();
-
-    return r;
 }
 
 /* The PROFILES screen's update (level 39's 0x0068C0E0, event 5 back, 6 LOGIN, 7 select; its
  * substate 3 is the list). A scripted run's card holds no multiplayer save, and the screen then
  * takes no SELECT or LOGIN, so with OPENRAC_RAC3_PROFILE the list logs in on its own, once. */
-int mp_func_L39_0068C0E0(int screen, int event) {
+int mp_func_L39_0068C0E0(gaddr screen, int event) {
     static int done, shown;
     const char* env = openrac_env_string("OPENRAC_RAC3_PROFILE");
 
@@ -5419,7 +5413,7 @@ int mp_func_L39_0068C0E0(int screen, int event) {
  * runs MediusUpdate only on some screens (the level's net update 0x001959F8), so the host lobby's
  * replies and the connect callback are delivered here too, as the console's library would have
  * delivered them by then. */
-int mp_func_00195410(void) {
+void mp_func_00195410(void) {
     medius_update();
     return mp_func_00195410__game();
 }
@@ -5487,7 +5481,7 @@ int mp_func_00198608(int size) {
 
 /* Frees DME's block at `pointer`, merging it with free neighbours; a pointer the heap did not give
  * is ignored. */
-int mp_func_00198660(int pointer) {
+void mp_func_00198660(gaddr pointer) {
     /* The block that starts at the pointer is searched for; a null pointer frees nothing. */
     for (int i = 0; pointer != 0 && i < dme_heap.count; i++) {
         /* Only the block that starts at the pointer is freed. */
@@ -5521,14 +5515,12 @@ int mp_func_00198660(int pointer) {
 
         break;
     }
-
-    return 0;
 }
 
 /* ---- Net objects (the store above) ---- */
 
 /* Ends DME's net object type as the game does, and keeps its size for the port's object store. */
-int mp_func_0016EE30(int type_out, int name, int size) {
+int mp_func_0016EE30(gaddr type_out, gaddr name, int size) {
     const int r = mp_func_0016EE30__game(type_out, name, size);
     const int32_t type = GREF(int32_t, type_out);
 
@@ -5547,7 +5539,7 @@ int mp_func_0016EE30(int type_out, int name, int size) {
 
 /* Keeps a net object type's callbacks for the port's object store, then registers them as the game
  * does. */
-int mp_func_0016EEB0(int type, int on_create, int on_update, int on_destroy) {
+int mp_func_0016EEB0(int type, gaddr on_create, gaddr on_update, gaddr on_destroy) {
     /* A type past the store's table is left to the game alone. */
     if (type >= 0 && type < OBJ_TYPES) {
         obj_type[type].on_create = on_create;
@@ -5558,16 +5550,18 @@ int mp_func_0016EEB0(int type, int on_create, int on_update, int on_destroy) {
     return mp_func_0016EEB0__game(type, on_create, on_update, on_destroy);
 }
 
-/* create(&id, ..., t3 the initial data; on the caller's stack +0 the name, +8 the type). The id
- * carries the owner's client index, so the consoles' ids never meet. */
-int mp_func_0016EC18(int id_out, int a1, int a2, int a3, int a4, int a5, int a6, int initial) {
+/* create(&id, ..., t3 the initial data, the name, the type; the last two were on the caller's
+ * stack, +0 and +8). The id carries the owner's client index, so the consoles' ids never meet. */
+int mp_func_0016EC18(
+    int id_out, int a1, int a2, int a3, int a4, int a5, int a6, int initial, int name, int type
+) {
     (void)a1;
     (void)a2;
     (void)a3;
     (void)a4;
     (void)a5;
     (void)a6;
-    const int32_t type = GREF(int32_t, openrac_guest_sp + 8u);
+    (void)name;
     const int me = room_index_of(srv.session) < 0 ? 0 : room_index_of(srv.session);
     const int32_t id = (int32_t)((uint32_t)me << 16 | (uint32_t)obj_next++);
     const int i = obj_new(id, type, me, me);
@@ -5602,7 +5596,7 @@ int mp_func_0016EC18(int id_out, int a1, int a2, int a3, int a4, int a5, int a6,
 
 /* Writes the guest address of object `id`'s record to `record_out`; 1 when there is no such
  * object. */
-int mp_func_0016ED00(int record_out, int id) {
+int mp_func_0016ED00(gaddr record_out, int id) {
     const int i = obj_find(id);
 
     /* An unknown object fails the lookup. */

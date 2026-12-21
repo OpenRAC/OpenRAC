@@ -638,6 +638,10 @@ class Unit:
                     i += 2
                     continue
                 before.extend(self.record(c, indent, hoist=before))
+            elif k == "EnumDecl":
+                # An enum declared in a member's type (`enum { A = 1 } value;`): its constants
+                # are the enclosing scope's in C, so it is written before the record too.
+                before.extend(self.enum(c))
             elif k == "FieldDecl":
                 lines.append(indent + "    " + self.field(c) + ";")
             i += 1

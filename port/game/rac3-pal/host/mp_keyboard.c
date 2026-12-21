@@ -20,7 +20,7 @@
 
 /* L39_006AB8A8(keyboard): the last letter deleted. The game's own runs while a byte stays before
  * the last one; the only byte left is cleared here. */
-void mp_func_L39_006AB8A8(int keyboard) {
+void mp_func_L39_006AB8A8(gaddr keyboard) {
     const gaddr length = (gaddr)keyboard + KEYBOARD_LENGTH;
 
     /* Two bytes or more: what the game reads before the last one is text. */

@@ -12,8 +12,8 @@
     "repo": "https://git.openrac.dev/OpenRAC/rac3-decomp",
     "branch": "master",
     "license": "GPL-3.0",
-    "commit": "bda452666ccf4dfe21b3a75c4ca2966a9e67129a",
-    "date": "2026-12-16",
+    "commit": "c022e47021d65a6062f8820a8614f12ee0f49d30",
+    "date": "2026-12-20",
     "imported": "2026-12-16"
   },
   "versions": {
@@ -54,8 +54,8 @@
         "repo": "https://git.openrac.dev/OpenRAC/rac3-decomp",
         "branch": "master",
         "license": "GPL-3.0",
-        "commit": "bda452666ccf4dfe21b3a75c4ca2966a9e67129a",
-        "date": "2026-12-16",
+        "commit": "c022e47021d65a6062f8820a8614f12ee0f49d30",
+        "date": "2026-12-20",
         "imported": "2026-12-16"
       },
       "build": {
@@ -136,8 +136,8 @@
         "repo": "https://git.openrac.dev/OpenRAC/rac3-decomp",
         "branch": "master",
         "license": "GPL-3.0",
-        "commit": "bda452666ccf4dfe21b3a75c4ca2966a9e67129a",
-        "date": "2026-12-16",
+        "commit": "c022e47021d65a6062f8820a8614f12ee0f49d30",
+        "date": "2026-12-20",
         "imported": "2026-12-16"
       },
       "build": {

@@ -881,7 +881,35 @@ def use_overrides(text: str, overrides: dict[str, str], used: set[str]) -> str:
     return text + "".join(tail)
 
 
-def use_candidates(text: str, candidates: dict[str, str], used: set[str]) -> str:
+# The functions a file defines in a file-scope asm statement: `".globl NAME\\n"` in its text.
+def without_if0(text: str) -> str:
+    """TEXT without its `#if 0` blocks (to their own #endif or #else, the #if lines inside them
+    counted), each line of one left empty: what the compiler reads of it."""
+    out, depth = [], 0
+    for line in text.split("\n"):
+        word = re.match(r"[ \t]*#[ \t]*(\w+)(?:[ \t]+(\S+))?", line)
+        kind = word.group(1) if word else ""
+        if depth:
+            if kind in ("if", "ifdef", "ifndef"):
+                depth += 1
+            elif kind == "endif":
+                depth -= 1
+            elif depth == 1 and kind in ("else", "elif"):
+                depth = 0   # what follows is read (its #endif is no definition)
+            out.append("")
+        elif kind == "if" and word.group(2) == "0":
+            depth = 1
+            out.append("")
+        else:
+            out.append(line)
+    return "\n".join(out)
+
+
+_ASM_BODY = re.compile(r'"\s*\.globl\s+(\w+)\s*\\n"')
+
+
+def use_candidates(text: str, candidates: dict[str, str], used: set[str],
+                   asm_bodies: list[str] | None = None) -> str:
     """Puts candidate C in place of the assembly stubs it is written for.
 
     A candidate is C for a function the decompilation still has as assembly:
@@ -890,12 +918,11 @@ def use_candidates(text: str, candidates: dict[str, str], used: set[str]) -> str
     file, after every declaration it may rely on, so no line of the file moves."""
     tail = []
     added: set[int] = set()
-    matched = set(_DEFINED.findall(text))   # what this file has as C of its own
+    # What this file has as C of its own: not what is under `#if 0` (rac3-decomp keeps the best C
+    # of a function it matches with an asm body there), which the compiler never reads.
+    matched = set(_DEFINED.findall(without_if0(text)))
 
-    def blank(m: re.Match) -> str:
-        name = m.group(1)
-        if name not in candidates:
-            return m.group(0)
+    def put(name: str) -> None:
         used.add(name)
         text = candidates[name]
         if id(text) not in added:   # one file of C for several functions goes in once
@@ -903,9 +930,21 @@ def use_candidates(text: str, candidates: dict[str, str], used: set[str]) -> str
             suffix = f'_hc{len(added)}'
             tail.append(f"\n/* hostgen: {name} from a candidate, not the matched C */\n"
                         f"{own_records(own_statics(own_declarations(without_definitions(prepare(text), matched), suffix), suffix), suffix)}")
+
+    def blank(m: re.Match) -> str:
+        name = m.group(1)
+        if name not in candidates:
+            return m.group(0)
+        put(name)
         return "\n" * m.group(0).count("\n")   # a stub over several lines: the lines stay
 
     text = _INCLUDE_ASM.sub(blank, text)
+    # A whole function written as a file-scope asm body (rac3-decomp's FAKEMATCH asm bodies) is
+    # not read at all under M2CTX, so it has no stub to blank: its candidate goes at the end too.
+    # ASM_BODIES: the names, read before prepare blanked the file-scope asm statements.
+    for name in (_ASM_BODY.findall(text) if asm_bodies is None else asm_bodies):
+        if name in candidates and name not in matched:
+            put(name)
     return text + "".join(tail)
 
 
@@ -1133,9 +1172,11 @@ def _prepare_file(path: Path) -> tuple[set[str], set[str]]:
         # Another release's names for every address name (release.py), before anything reads
         # them; the aliases' names are the release's already.
         text = release.text(text, rel)
-    text = prepare(unalias(text, aliases or {}))
+    text = unalias(text, aliases or {})
+    asm_bodies = _ASM_BODY.findall(text)   # prepare blanks them (blank_file_scope_asm)
+    text = prepare(text)
     if candidates and path.suffix == ".c":
-        text = use_candidates(text, candidates, used)
+        text = use_candidates(text, candidates, used, asm_bodies)
     if overrides and path.suffix == ".c":
         text = use_overrides(text, overrides, overridden)
     if drafts and rel in drafts[1]:

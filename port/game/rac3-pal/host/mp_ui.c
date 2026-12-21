@@ -1361,8 +1361,8 @@ int32_t rac3_mp_ui_screen(gaddr* object) {
 #define STAGING_LINES_Y 0.48677778f
 #define STAGING_LINES_PITCH 0.045777798f
 
-int mp_func_L39_0068A4A8(
-    int screen, int group, int count, int colour, float x, float y, float pitch, float width
+void mp_func_L39_0068A4A8(
+    gaddr screen, int group, int count, int colour, float x, float y, float pitch, float width
 ) {
     /* The staging room's row lines stop at its panel's foot. */
     if (y == STAGING_LINES_Y && pitch == STAGING_LINES_PITCH && count > STAGING_LINES) {
@@ -1373,7 +1373,7 @@ int mp_func_L39_0068A4A8(
 }
 
 /* The menu event read (L39_00686138): the native screen's, while it has the cursor. */
-int mp_func_L39_00686138(int mgr, int pad) {
+int mp_func_L39_00686138(gaddr mgr, gaddr pad) {
     int event = mp_func_L39_00686138__game(mgr, pad);
 
     /* Each event the game read goes to the screen log while it is on. */
@@ -1462,7 +1462,7 @@ int mp_func_L39_00686138(int mgr, int pad) {
  * START byte): the game enables the host's START when the ready players it counts, slots 1 to 7 and
  * itself, are all the players (GameSettings +0x178). In the room the byte (screen +0x2A8) is the
  * room's: every joiner of every slot ready. */
-int mp_func_L39_006C30A0(int screen_object) {
+int mp_func_L39_006C30A0(gaddr screen_object) {
     const int result = mp_func_L39_006C30A0__game(screen_object);
 
     /* Only the host's room enables START; without a room the game's own check stands. */
@@ -1544,20 +1544,20 @@ static void keyboard_typing(int mgr) {
 
 /* The screen manager's update (L39_006862D0): afterwards, the native screen follows the game's.
  * Before it, the keys typed go to the game's on-screen keyboard (keyboard_typing). */
-int mp_func_L39_006862D0(int mgr) {
+void mp_func_L39_006862D0(gaddr mgr) {
     keyboard_typing(mgr);
     {
         const int32_t now = GREF(int32_t, (gaddr)mgr + MGR_CURRENT);
         g_on_staging =
             now >= 0 && GREF(int32_t, (gaddr)mgr + MGR_IDS + 4u * (gaddr)now) == SCREEN_STAGING;
     }
-    const int result = mp_func_L39_006862D0__game(mgr);
+    mp_func_L39_006862D0__game(mgr);
 
     screen_log(mgr);
 
     /* Without memory there are no native screens; the game's run as ever. */
     if (!make_ui()) {
-        return result;
+        return;
     }
 
     const int32_t current = GREF(int32_t, (gaddr)mgr + MGR_CURRENT);
@@ -1575,7 +1575,7 @@ int mp_func_L39_006862D0(int mgr) {
 
     /* No native screen over this one. */
     if (g_bound < 0) {
-        return result;
+        return;
     }
 
     /* Each bound screen reads its own rows. */
@@ -1587,29 +1587,26 @@ int mp_func_L39_006862D0(int mgr) {
     } else {
         fill_games(g_screen);
     }
-
-    return result;
 }
 
 /* The screen manager's draw (L39_00686768), where the screens' widgets update their elements: the
  * game widgets a native screen replaces are hidden for it alone. */
-int mp_func_L39_00686768(int mgr) {
+void mp_func_L39_00686768(gaddr mgr) {
     /* Nothing replaced while no native screen is up, or under a game popup. */
     if (g_ui == NULL || g_bound < 0 || g_hidden) {
-        return mp_func_L39_00686768__game(mgr);
+        mp_func_L39_00686768__game(mgr);
+        return;
     }
 
     gaddr widgets[HIDDEN_MAX];
     int32_t saved[HIDDEN_MAX];
     const int count = hide_replaced(widgets, saved);
-    const int result = mp_func_L39_00686768__game(mgr);
+    mp_func_L39_00686768__game(mgr);
 
     /* Their modes back, before the next update reads them. */
     for (int n = 0; n < count; n++) {
         GREF(int32_t, widgets[n] + WIDGET_MODE) = saved[n];
     }
-
-    return result;
 }
 
 /* The GUI elements' render (L39_005D69C0): the native screen is drawn twice, its highlight bar

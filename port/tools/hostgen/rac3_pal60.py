@@ -376,7 +376,9 @@ def pairs(source: Path) -> list[tuple[str, str, str, int, list[int]]]:
     out = []
     table = [line.split("\t") for line in (source / "config/us/map.tsv").read_text().splitlines()
              if not line.startswith("#")]
-    table = [cols for cols in table if len(cols) >= 7]
+    # The multiplayer executable's rows (program mp_core, since rac3-decomp carries it to NTSC-U)
+    # are not read here: its words are matched from the two discs' programs (mp_boot_words).
+    table = [cols for cols in table if len(cols) >= 7 and (cols[1] in CORE or cols[1] == "levels")]
     # The functions the map has no pair for, each disc's: matched by their instructions. (One may be
     # there twice, its C with a pair and a draft without.)
     paired = {(c[1], c[0]) for c in table if c[2] != "-"}

@@ -734,6 +734,13 @@ def main(argv: list[str] | None = None) -> int:
         mp_out = {"about": "Written by port/tools/hostgen/release_carry_rac3.py from port/game/rac3-pal/mp/hostgen.json "
                            "and release/mp_pairs.json; do not edit by hand."}
         mp_out.update(merge(mp_cfg, hand.get("mp_hostgen", {})))
+        # PAL's "c_signatures": the prototypes of functions PAL has C for. A release that reads none
+        # of that C ("sources" empty) translates them from its disc: they are its "signatures" then.
+        c_signatures = mp_out.get("asm", {}).pop("c_signatures", {})
+        if not mp_out.get("sources"):
+            signatures = mp_out["asm"].setdefault("signatures", {})
+            for name, sig in c_signatures.items():
+                signatures.setdefault(name, sig)
         put("mp/hostgen.json", json.dumps(mp_out, indent=2) + "\n")
         # host/mp_maps.h: each multiplayer map's places of the functions its host C stands for
         # (rac3-pal/mp/maps.py), NTSC-U's. A map whose places are not all known is left out, its

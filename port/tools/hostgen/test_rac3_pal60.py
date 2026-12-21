@@ -376,5 +376,32 @@ class RetailPatches(unittest.TestCase):
                          {"func_00380000__frontbin", "func_00390000", "func_L01_00001000"})
 
 
+    def test_patched_functions_hold_a_row_named_inside_them(self):
+        # The multiplayer executable's rows name a word's own address (func_00195C7C, a word of
+        # func_001959F8): its function is translated from the patched assembly, not from its C.
+        rows = [("mp_boot", "func_00195C7C", 0, 0, 0), ("mp_boot", "func_0027B428", 0, 0, 0),
+                ("mp_boot", "func_00180000", 8, 0, 0)]
+        program = SimpleNamespace(retail_patches=rows, retail_patch_programs={"mp_boot": -1},
+                                  functions={"func_001959F8": 1, "func_00195D00": 1, "func_0027B410": 1,
+                                             "func_00180000": 1, "func_L39_00195C00": 1})
+        self.assertEqual(asmc.patched_functions(program),
+                         {"func_001959F8", "func_0027B410", "func_00180000"})
+        # The rows are the holder's, measured from its start (what patched_c reads the code by).
+        held = asmc.patched_rows(program)
+        self.assertEqual(held["func_001959F8"], [("mp_boot", "func_001959F8", 0x284, 0, 0)])
+        self.assertEqual(held["func_0027B410"], [("mp_boot", "func_0027B410", 0x18, 0, 0)])
+        self.assertEqual(held["func_00180000"], [("mp_boot", "func_00180000", 8, 0, 0)])
+
+    def test_a_level_row_patches_only_the_levels_a_program_loads(self):
+        # The multiplayer loads maps 39-53: a story level's function there keeps its C.
+        rows = [("levels", "func_L01_00300000", 0, 0, 0), ("levels", "func_L01_00310000", 4, 0, 0)]
+        program = SimpleNamespace(retail_patches=rows, retail_patch_programs={}, retail_patch_levels={40},
+                                  retail_patch_places={"func_L01_00300000": [(1, 0x300000)],
+                                                       "func_L01_00310000": [(1, 0x310000), (40, 0x3C0000)]},
+                                  places={}, functions={"func_L01_00300000": 1, "func_L01_00310000": 1})
+        self.assertEqual(set(asmc.patched_rows(program)), {"func_L01_00310000"})
+        program.retail_patch_levels = None   # a program that names none: every level's row
+        self.assertEqual(set(asmc.patched_rows(program)), {"func_L01_00300000", "func_L01_00310000"})
+
 if __name__ == "__main__":
     unittest.main()

@@ -184,6 +184,17 @@ class Translate(unittest.TestCase):
                 self.assertEqual(out, ["200000", "4040c8", "4040c8", "305419896",
                                        "200000", "292424", "292424", "305419896"])
 
+    def test_an_enum_declared_in_a_member_keeps_its_constants(self):
+        # rac3-decomp's mp_core/137BA0.c: `enum { REPLY_ERROR = 0x12D } value;` in a struct. The
+        # constants belong to the file in C; written before the record, the function can use them.
+        out = self.run_program({"a.c": """
+            typedef struct { int code; enum { REPLY_ERROR = 0x12D, REPLY_USE_DETAIL = 0x12E } value; } Reply;
+            int func_00100000(Reply* reply) { reply->value = REPLY_ERROR; return reply->value + REPLY_USE_DETAIL; }
+            int func_00100040(void) { Reply r; return func_00100000(&r); }
+            int test_main(void) { test_print(func_00100040()); return 0; }
+        """})
+        self.assertEqual(out, [str(0x12D + 0x12E)])
+
     def test_a_caller_of_another_units_record_by_value_function_is_left_to_its_assembly(self):
         # The shared prototypes have no form for a record by value, so a.c's generated C would call
         # func_00100000 and func_00100040 undeclared (rac4's net/01EB8488.c, core/00120378.c): its two
@@ -2472,6 +2483,23 @@ class InputsDigest(unittest.TestCase):
                 self.assertEqual(changed, hostgen.inputs_digest(source, config, cfg, [], cache=cache))
 
 
+class ProtosInclude(unittest.TestCase):
+    def test_a_second_executables_unit_names_its_own_protos(self):
+        # The game's library has the first program's generated folder on its include path: a unit
+        # of the multiplayer executable in gen/mp/mp_core/ must name gen/mp/game_protos.h itself.
+        text = '#include "openrac/guest.h"\n#include "game_protos.h"\n'
+        was = hostgen.program_module.NAME_PREFIX
+        try:
+            hostgen.program_module.set_name_prefix("mp_")
+            self.assertIn('#include "../game_protos.h"', hostgen.protos_include(text, "mp_core/118E80.c"))
+            self.assertIn('#include "../../game_protos.h"', hostgen.protos_include(text, "levels/39/a.c"))
+            self.assertEqual(hostgen.protos_include(text, "top.c"), text)
+            hostgen.program_module.set_name_prefix("")
+            self.assertEqual(hostgen.protos_include(text, "mp_core/118E80.c"), text)
+        finally:
+            hostgen.program_module.set_name_prefix(was)
+
+
 class SupersededDeclarations(unittest.TestCase):
     def test_header_declaration_a_definition_contradicts_takes_its_prototype(self):
         # Other files that take f from the header still have it, now with its real type.
@@ -4351,6 +4379,43 @@ class Preparation(unittest.TestCase):
         self.assertEqual(used, {"FUN_00100000"})
         self.assertEqual(out.split("\n")[3], "int after;")
         self.assertIn("int FUN_00100000(void) { return 1; }", out)
+
+    def test_a_function_under_if_0_is_not_the_files_own_c(self):
+        # rac3-decomp keeps the best C of a function it matches with an asm body under #if 0: the
+        # candidate is still used, and keeps its own definition.
+        text = ('#if 0\nint func_00100000(int a) {\n#ifdef X\n    a++;\n#endif\n    return a;\n}\n#endif\n'
+                '__asm__(".globl func_00100000\\n" "jr $ra\\n");\n'
+                '#if 0\n#else\nint func_00100100(void) { return 2; }\n#endif\n')
+        used = set()
+        out = prep.use_candidates(text, {"func_00100000": "int func_00100000(int a) { return a + 1; }\n"}, used)
+        self.assertEqual(used, {"func_00100000"})
+        self.assertIn("return a + 1;", out)
+        self.assertNotIn("a++", prep.without_if0(text))
+        self.assertIn("int func_00100100(void)", prep.without_if0(text))
+        # As a unit is prepared: the asm statement is blanked first, its name read before that.
+        used = set()
+        out = prep.use_candidates(prep.prepare(text), {"func_00100000": "int func_00100000(int a) { return a + 1; }\n"},
+                                  used, prep._ASM_BODY.findall(text))
+        self.assertEqual(used, {"func_00100000"})
+
+    def test_candidate_takes_the_place_of_a_whole_function_asm_body(self):
+        # rac3-decomp's FAKEMATCH asm bodies: the function is a file-scope asm statement that
+        # M2CTX hides, so it has no stub; its candidate is appended, and a function the file
+        # defines in C keeps its own C.
+        src = ('int func_00100008(void) { return 2; }\n'
+               '#if !defined(M2CTX) && !defined(PERMUTER)\n'
+               '__asm__(\n'
+               '    ".globl func_00100000\\n"\n'
+               '    ".globl func_00100008\\n"\n'
+               ');\n'
+               '#endif\n')
+        used: set[str] = set()
+        out = prep.use_candidates(src, {"func_00100000": "int func_00100000(void) { return 1; }\n",
+                                        "func_00100008": "int func_00100008(void) { return 3; }\n"}, used)
+        self.assertEqual(used, {"func_00100000"})
+        self.assertIn("int func_00100000(void) { return 1; }", out)
+        self.assertNotIn("return 3;", out)
+        self.assertTrue(out.startswith(src))
 
     def test_draft_is_read_where_the_stub_stands(self):
         stub = ('#ifndef NON_MATCHING\n'

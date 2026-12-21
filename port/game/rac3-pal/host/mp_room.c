@@ -803,7 +803,7 @@ int mp_func_L39_006C4788(int screen, int n) {
 /* L39_006C46F0(screen, row): the slot of a staging row (the game matches the row's name text
  * against the slots' names; the room's rows are the filled slots in order, as the game fills its
  * rows, and go past the game's eight). */
-int mp_func_L39_006C46F0(int screen, int row) {
+int mp_func_L39_006C46F0(gaddr screen, int row) {
     /* Outside a room the game's own row match runs. */
     if (!rac3_room_active() || gs() == 0) {
         return mp_func_L39_006C46F0__game(screen, row);
@@ -816,7 +816,7 @@ int mp_func_L39_006C46F0(int screen, int row) {
 
 /* L39_006C45C8(screen, row, &local): whether a staging row is one of this console's slots; `local`
  * gets which of them (-1 when it is not). */
-int mp_func_L39_006C45C8(int screen, int row, int local_out) {
+int mp_func_L39_006C45C8(gaddr screen, int row, gaddr local_out) {
     /* Outside a room the game's own check runs. */
     if (!rac3_room_active() || gs() == 0) {
         return mp_func_L39_006C45C8__game(screen, row, local_out);
@@ -851,7 +851,9 @@ int mp_func_L39_006C45C8(int screen, int row, int local_out) {
  * host's room. A state the room does not hold (a leave, a kick) still goes as the game's channel 17
  * message, which the host's core handler (0x0019A4D0) applies. Returns 1 when sent, 0 when the
  * console has no such slot (the game's own refusal). */
-int mp_func_L39_006D4ED8(int screen, int local, int name, int skin, int team, int state, int clan) {
+int mp_func_L39_006D4ED8(
+    gaddr screen, int local, gaddr name, int skin, int team, int state, gaddr clan
+) {
     /* Outside a room the game's own slot update runs. */
     if (!rac3_room_active() || gs() == 0) {
         return mp_func_L39_006D4ED8__game(screen, local, name, skin, team, state, clan);

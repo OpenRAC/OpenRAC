@@ -151,11 +151,21 @@ def _lower_one(rel: str):
                     " * Its functions are stubs (stubs.c) until it reads. */\n")
         return report
     report.fixes = unit.fixes
-    text = Unit(s["program"], rel, unit.ast, report).emit()
+    text = protos_include(Unit(s["program"], rel, unit.ast, report).emit(), generated_name(rel))
     out.parent.mkdir(parents=True, exist_ok=True)
     if not out.exists() or out.read_text() != text:
         out.write_text(text)
     return report
+
+
+def protos_include(text: str, name: str) -> str:
+    """A unit's TEXT with its game_protos.h named from the unit's own folder (NAME, generated_name)
+    when it is a second executable's ("prefix"): the game's library compiles it with the first
+    program's generated folder on its include path, whose game_protos.h is the first program's."""
+    depth = name.count("/")
+    if not program_module.NAME_PREFIX or not depth:
+        return text
+    return text.replace('#include "game_protos.h"', f'#include "{"../" * depth}game_protos.h"', 1)
 
 
 def generated_name(rel: str) -> str:
@@ -1994,6 +2004,10 @@ def settle_signatures(program: Program, cfg: dict, source: Path, host_sigs: dict
     # wrapper that hands its second and third arguments on without naming them). Its definition
     # is left out and the function is a stub, which the assembly stage then writes, reading those
     # registers as parameters.
+    # The levels this program loads ("asm" "retail" "levels", the multiplayer's maps): a "levels"
+    # row of a function with no place among them patches nothing it runs (asmc.patched_rows).
+    levels = ((cfg.get("asm") or {}).get("retail") or {}).get("levels")
+    program.retail_patch_levels = {int(n) for n in levels} if levels is not None else None
     program.from_assembly = set(cfg.get("from_assembly", [])) | asmc.patched_functions(program)
     # VU0 inline assembly in the C (vu0asm.py) flushes as the assembly's translation does.
     program.vu_flush = bool((cfg.get("asm") or {}).get("vu_flush"))
@@ -2648,9 +2662,12 @@ def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = Non
         sizes = {}
         table = (cfg.get("retail_patches") or {}).get("sizes")
         if table:
-            # program, section, address, size (rac3-decomp's config/inventory.tsv)
-            sizes = {(row[0], int(row[2], 16)): int(row[3]) for row in tables.read_tsv(source / table, strip=True)
-                     if len(row) >= 4}
+            # program, section, address, size (rac3-decomp's config/inventory.tsv); "sizes_programs":
+            # the table's program names for the inventory's where they differ (the multiplayer
+            # executable is the table's mp_boot, the inventory's mp_core).
+            spelled = {v: k for k, v in (cfg.get("retail_patches") or {}).get("sizes_programs", {}).items()}
+            sizes = {(spelled.get(row[0], row[0]), int(row[2], 16)): int(row[3])
+                     for row in tables.read_tsv(source / table, strip=True) if len(row) >= 4}
         write_patched_c(args.patched_c_out, program, asm_stage.patched, reports, sizes,
                         (cfg.get("retail_patches") or {}).get("c_left_out", {}))
     if cfg.get("vu0_assembly_from_retail") and vu0_refused is None:
@@ -2718,7 +2735,11 @@ def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = Non
     # The guard judges code translated from the disc: a build without it (OPENRAC_HOSTGEN_NO_DISC,
     # CI) translates none, its functions stubs with no derived signature, so its findings and its
     # allow list's use would be those of the stubs, not the game's.
-    if a_cfg.get("signature_check") and summary.get("functions_from_assembly"):
+    # Nor the run that writes the 60 Hz table again (--patched-c-out): it translates every patched
+    # function from its code only to read that code, so a call between one of them and a function
+    # with C disagrees there as it does in no build (rac3-pal's level 01 and 18 callers of
+    # func_L01_003415F8 and func_L18_00351908, whose C returns nothing).
+    if a_cfg.get("signature_check") and summary.get("functions_from_assembly") and not args.patched_c_out:
         # signature_guard: before the stamp, so the next build says it again.
         sig_allow = a_cfg.get("signature_allow", {})
         drops = summary.get("assembly_signature_drops", {})

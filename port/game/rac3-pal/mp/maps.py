@@ -259,7 +259,9 @@ def map_signatures(source: Path, mp_cfg: dict) -> dict[str, str]:
                 rows[f"func_L{m_}_{place}"] = sig
     boot = json.loads((HERE.parent / "hostgen.json").read_text())["asm"]["signatures"]
     out: dict[str, str] = {}
-    for table in (boot, mp_cfg["asm"]["signatures"]):
+    # "c_signatures": level 39's prototypes for functions it now has C for (hostgen takes no
+    # "signatures" for those), kept so their copies in the other maps are typed the same.
+    for table in (boot, mp_cfg["asm"]["signatures"], mp_cfg["asm"].get("c_signatures", {})):
         for name, sig in table.items():
             m = re.fullmatch(r"func_L(\d\d)_([0-9A-F]{8})", name)
             if m:
@@ -400,7 +402,8 @@ def write_signatures(source: Path, cfg: dict) -> None:
     own = {k: v for k, v in cfg["asm"]["signatures"].items() if not re.match(r"func_L(4\d|5\d)_", k)}
     cfg["asm"]["signatures"] = own
     cfg["asm"]["copy_signatures"] = {k: v for k, v in sorted(map_signatures(
-        source, {"asm": {"signatures": own}}).items()) if k not in host_rows}
+        source, {"asm": {"signatures": own, "c_signatures": cfg["asm"].get("c_signatures", {})}}).items())
+        if k not in host_rows}
     refresh_references(cfg, source)
     keep_wrap_signatures(cfg)
 
