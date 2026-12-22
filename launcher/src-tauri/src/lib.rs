@@ -331,7 +331,7 @@ fn start_folders() -> Vec<PathBuf> {
     exe.into_iter().chain(std::env::current_dir().ok()).collect()
 }
 
-/// The file the launcher keeps its own copy of the figures it fetched from bytematch.dev in:
+/// The file the launcher keeps its own copy of the figures it fetched from the OpenRAC site in:
 /// in the per-user folder beside its settings, which the launcher can always write. A
 /// checkout it does not own (the copy an installed launcher carries) is read-only.
 fn progress_cache(config_file: Option<&std::path::Path>) -> Option<PathBuf> {
@@ -1617,7 +1617,7 @@ async fn sync_progress_from_web(state: State<'_, AppState>) -> Result<Library, S
     let root = config.root.clone().ok_or("the OpenRAC folder is not set")?;
     let cache = config.progress_cache.clone().ok_or("no per-user folder for the launcher's own files")?;
 
-    // Every project's latest progress from bytematch.dev, with curl (core progress_sync.rs).
+    // Every project's latest progress from openrac.dev, with curl (core progress_sync.rs).
     // Offline, or when the site cannot be read, the kept copy is read as it was.
     tauri::async_runtime::spawn_blocking(move || {
         let _ = openrac_launcher_core::progress_sync::sync(&root, &cache, &remote::QuickCurl);
@@ -1633,7 +1633,7 @@ async fn apply_progress_json(state: State<'_, AppState>, json: String) -> Result
     let config = state.config.lock().unwrap().clone();
     let root = config.root.clone().ok_or("the OpenRAC folder is not set")?;
     let cache = config.progress_cache.clone().ok_or("no per-user folder for the launcher's own files")?;
-    openrac_launcher_core::catalog::update_progress_from_bytematch(&root, &cache, &json, &Default::default())?;
+    openrac_launcher_core::catalog::update_progress_from_site(&root, &cache, &json)?;
     tauri::async_runtime::spawn_blocking(move || library::library(&config)).await.map_err(|e| e.to_string())?
 }
 

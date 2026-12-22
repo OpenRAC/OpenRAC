@@ -38,7 +38,7 @@
 //! - [`editor_state`]: where a player is with the level editor: outdated projects, edits not packed, the last update's notes.
 //! - [`library`]: all of the above, put together for the UI.
 //! - [`multiplayer`]: the player's name for online mods, and the variable the game gets it in.
-//! - [`progress_sync`]: the decompilations' latest progress from bytematch.dev, kept for offline starts.
+//! - [`progress_sync`]: the decompilations' latest progress from openrac.dev, kept for offline starts.
 //! - [`reports`]: a game's session logs and crash reports, the text and the .zip players send.
 //! - [`launcher_log`]: the launcher's own log, which goes in that .zip.
 //! - [`update`]: the launcher's own updates on Android: the manifest and the signature check.

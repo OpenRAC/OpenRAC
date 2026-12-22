@@ -18,7 +18,7 @@
  │ library: all of these for the UI; plan(scope, id) -> command line   │
  │ jobs: child processes, output lines, cancel     detect, config      │
  │ discord: Rich Presence over Discord's local socket                  │
- │ desktop: Linux menu entries, icons    progress_sync: bytematch.dev  │
+ │ desktop: Linux menu entries, icons    progress_sync: openrac.dev    │
  └──────────────────────────────┬──────────────────────────────────────┘
                                 ▼
        the checkout's own tools: tools/extractor.py, tools/openrac.py,
@@ -192,7 +192,7 @@ camelCase) and generated from there into `src/lib/generated/` (below).
 | `cancel_job`                                                                                       | `{id}`                                                                             |                                                                                                                                                                             |
 | `open_path`                                                                                        | `{path}` relative to the checkout                                                  | opens it with the system; refuses paths outside the checkout                                                                                                                |
 | `open_url`                                                                                         | `{url}`                                                                            | opens an `https://` address in the browser                                                                                                                                  |
-| `sync_progress_from_web`                                                                           |                                                                                    | fetches bytematch.dev's progress (`core/src/progress_sync.rs`), keeps it in the launcher's progress copy (never the checkout's `progress/summary.json`), returns `Library`  |
+| `sync_progress_from_web`                                                                           |                                                                                    | fetches openrac.dev's progress (`core/src/progress_sync.rs`), keeps it in the launcher's progress copy (never the checkout's `progress/summary.json`), returns `Library`    |
 | `apply_progress_json`                                                                              | `{json}`                                                                           | the same from JSON the page fetched                                                                                                                                         |
 | `set_discord_status`                                                                               | `{status}`                                                                         | sets Discord Rich Presence (idle, viewing, playing)                                                                                                                         |
 | `pick_disc` (Android)                                                                              |                                                                                    | the system's picker; the image copied into the app (`disc-copy` events), its path or null                                                                                   |

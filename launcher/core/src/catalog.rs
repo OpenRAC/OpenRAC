@@ -208,7 +208,7 @@ pub fn load(root: &Path) -> Result<Catalog, String> {
 }
 
 /// The catalogue from the checkout at `root`, with the launcher's own copy of the figures
-/// from bytematch.dev in `cache` (the file the launcher keeps them in, so that it can show
+/// from the OpenRAC site in `cache` (the file the launcher keeps them in, so that it can show
 /// them without a network; none when it keeps no copy).
 pub fn load_with(root: &Path, cache: Option<&Path>) -> Result<Catalog, String> {
     let games_dir = root.join("games");
@@ -258,7 +258,7 @@ fn read_rows(path: &Path) -> BTreeMap<String, RawSummaryRow> {
         .collect()
 }
 
-/// The checkout's own figures, with bytematch.dev's in their place wherever the site has a
+/// The checkout's own figures, with the OpenRAC site's in their place wherever the site has a
 /// version: the site is what every project's CI last reported, so it is the current figure.
 fn read_summary(root: &Path, cache: Option<&Path>) -> BTreeMap<String, RawSummaryRow> {
     let mut rows = read_rows(&root.join("progress").join("summary.json"));
@@ -315,87 +315,64 @@ fn game(raw: RawGame, summary: &BTreeMap<String, RawSummaryRow>) -> Result<Game,
     Ok(Game { id: raw.id, title: raw.title, short, year: raw.year, titles: raw.titles, videos, versions })
 }
 
-/// One project of bytematch.dev's /api/v1/projects: where it is, the version its figures are for,
-/// when, and its measures (objdiff's names).
+/// openrac.dev/progress.json: the progress the OpenRAC site shows, which it reads from each
+/// project's own report (progress/report.json on its progress branch).
 #[derive(Deserialize)]
-struct ByteMatchProject {
-    owner: String,
-    repo: String,
+struct SiteFeed {
     #[serde(default)]
-    version: Option<String>,
-    #[serde(default)]
-    timestamp: Option<String>,
-    #[serde(default)]
-    measures: Option<ByteMatchMeasures>,
+    projects: Vec<SiteProject>,
 }
 
+/// One project of the site's feed: where its repository is and what it has matched.
 #[derive(Deserialize)]
-struct ByteMatchMeasures {
+struct SiteProject {
+    repository: String,
     #[serde(default)]
-    matched_code: u64,
-    #[serde(default)]
-    total_code: u64,
-    #[serde(default)]
-    matched_functions: Option<u64>,
-    #[serde(default)]
-    total_functions: Option<u64>,
-    #[serde(default)]
-    fuzzy_match_percent: Option<f64>,
-    #[serde(default)]
-    matched_code_percent: f64,
-}
-
-/// The functional summary in a project's own JSON (bytematch.dev/{owner}/{repo}.json).
-#[derive(Deserialize)]
-struct ByteMatchProjectJson {
-    #[serde(default)]
-    measures: Option<ByteMatchMeasures>,
-    #[serde(default)]
-    commit: Option<ByteMatchCommit>,
-    #[serde(default)]
-    functional: Option<ByteMatchFunctional>,
+    progress: Option<SiteProgress>,
 }
 
 #[derive(Deserialize)]
-struct ByteMatchCommit {
+struct SiteProgress {
     #[serde(default)]
-    timestamp: Option<String>,
+    code: Option<SiteCount>,
+    #[serde(default)]
+    functions: Option<SiteCount>,
 }
 
 #[derive(Deserialize)]
-struct ByteMatchFunctional {
-    #[serde(default)]
-    functions: u64,
-    #[serde(default)]
-    code: u64,
-    #[serde(default)]
-    code_percent: f64,
+struct SiteCount {
+    done: u64,
+    total: u64,
 }
 
-/// Where the website publishes every project's progress (ByteMatch, bytematch.dev).
-pub const BYTEMATCH_PROJECTS: &str = "https://bytematch.dev/api/v1/projects?per_page=500";
+/// Where the OpenRAC site publishes every project's progress.
+pub const OPENRAC_PROGRESS: &str = "https://openrac.dev/progress.json";
 
-/// A project's own JSON on bytematch.dev, which also carries its functional C summary.
-pub fn bytematch_project_url(slug: &str) -> String {
-    format!("https://bytematch.dev/{slug}.json")
+/// "owner/repo" from a repository's address (https://git.openrac.dev/OpenRAC/rac1-decomp).
+fn repository_slug(repository: &str) -> Option<String> {
+    let path = repository.trim_end_matches('/').trim_end_matches(".git");
+    let mut parts = path.rsplit('/');
+    let repo = parts.next().filter(|p| !p.is_empty())?;
+    let owner = parts.next().filter(|p| !p.is_empty() && !p.contains(':'))?;
+    Some(format!("{owner}/{repo}"))
 }
 
-/// RAC5's checkout is the US disc. Its ByteMatch project also contains a PAL
-/// report, which can become the project's default without changing this disc.
-pub fn bytematch_project_url_for(key: &str, slug: &str) -> String {
-    if key == "rac5/ntsc" && slug.eq_ignore_ascii_case("OpenRAC/rac5-sm-decomp") {
-        format!("https://bytematch.dev/{slug}/SCUS_976.15.json")
-    } else {
-        bytematch_project_url(slug)
-    }
+/// The site's projects in FEED_JSON, by their "owner/repo".
+fn site_projects(feed_json: &str) -> Result<BTreeMap<String, SiteProject>, String> {
+    let feed: SiteFeed =
+        serde_json::from_str(feed_json).map_err(|e| format!("invalid progress from openrac.dev: {e}"))?;
+    Ok(feed
+        .projects
+        .into_iter()
+        .filter_map(|p| repository_slug(&p.repository).map(|slug| (slug.to_ascii_lowercase(), p)))
+        .collect())
 }
 
-/// The game versions of the checkout and the bytematch.dev project each takes from PROJECTS_JSON
-/// (the one game.json names, else the one project whose version is the disc's serial):
-/// [(version key, "owner/repo")].
-pub fn bytematch_projects_for(root: &Path, projects_json: &str) -> Result<Vec<(String, String)>, String> {
-    let projects: Vec<ByteMatchProject> =
-        serde_json::from_str(projects_json).map_err(|e| format!("invalid project list from bytematch.dev: {e}"))?;
+/// The game versions of the checkout `root` and the project of the site's feed each takes: the
+/// one its game.json names ("bytematch": "owner/repo", the project's repository). [(version
+/// key, "owner/repo")].
+pub fn site_projects_for(root: &Path, feed_json: &str) -> Result<Vec<(String, String)>, String> {
+    let projects = site_projects(feed_json)?;
     let mut out = Vec::new();
     let games_dir = root.join("games");
     let manifests = std::fs::read_dir(&games_dir).map_err(|e| format!("cannot read {}: {e}", games_dir.display()))?;
@@ -404,82 +381,44 @@ pub fn bytematch_projects_for(root: &Path, projects_json: &str) -> Result<Vec<(S
         let Ok(raw) = serde_json::from_str::<serde_json::Value>(&text) else { continue };
         let (Some(id), Some(versions)) = (raw["id"].as_str(), raw["versions"].as_object()) else { continue };
         for (name, version) in versions {
-            let named = version["bytematch"].as_str();
-            let serial = version["serial"].as_str().unwrap_or_default();
-            let mut found = projects.iter().filter(|p| match named {
-                Some(slug) => format!("{}/{}", p.owner, p.repo).eq_ignore_ascii_case(slug),
-                None => !serial.is_empty() && p.version.as_deref() == Some(serial),
-            });
-            if let (Some(project), None) = (found.next(), found.next()) {
-                out.push((format!("{id}/{name}"), format!("{}/{}", project.owner, project.repo)));
+            let Some(slug) = version["bytematch"].as_str() else { continue };
+            if projects.contains_key(&slug.to_ascii_lowercase()) {
+                out.push((format!("{id}/{name}"), slug.to_string()));
             }
         }
     }
     Ok(out)
 }
 
-/// Keeps the latest figures from bytematch.dev's project list, with the functional C summary of
-/// each project's own JSON in PROJECT_JSONS (version key -> its JSON), in `cache` (the file
-/// the launcher keeps them in, for the next start without a network), and returns the reloaded
-/// Catalog. A version takes the project bytematch_projects_for gives it. The checkout's
-/// progress/summary.json is read, never written.
-pub fn update_progress_from_bytematch(
-    root: &Path,
-    cache: &Path,
-    projects_json: &str,
-    project_jsons: &BTreeMap<String, String>,
-) -> Result<Catalog, String> {
-    let projects: Vec<ByteMatchProject> =
-        serde_json::from_str(projects_json).map_err(|e| format!("invalid project list from bytematch.dev: {e}"))?;
-    let previous = std::fs::read_to_string(cache)
-        .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&text).ok())
-        .unwrap_or_default();
+/// Keeps the latest figures from the site's feed (FEED_JSON, openrac.dev/progress.json) in
+/// `cache` (the file the launcher keeps them in, for the next start without a network), and
+/// returns the reloaded Catalog. A version takes the project site_projects_for gives it; one
+/// whose project has no figures keeps the checkout's. The checkout's progress/summary.json is
+/// read, never written.
+pub fn update_progress_from_site(root: &Path, cache: &Path, feed_json: &str) -> Result<Catalog, String> {
+    let projects = site_projects(feed_json)?;
     let mut rows = serde_json::Map::new();
-    for (key, slug) in bytematch_projects_for(root, projects_json)? {
-        let Some(project) = projects.iter().find(|p| format!("{}/{}", p.owner, p.repo) == slug) else { continue };
-        let own = project_jsons.get(&key).and_then(|text| serde_json::from_str::<ByteMatchProjectJson>(text).ok());
-        let us = key == "rac5/ntsc" && slug.eq_ignore_ascii_case("OpenRAC/rac5-sm-decomp");
-        let Some(m) = (if us { own.as_ref().and_then(|p| p.measures.as_ref()) } else { project.measures.as_ref() })
-        else {
-            // A transient failure of the versioned request keeps only a prior
-            // US value. Never substitute the project's PAL default measures.
-            let us_source = format!("bytematch.dev/{slug}/SCUS_976.15");
-            if us {
-                if let Some(old) = previous.get(&key).filter(|row| row["source"].as_str() == Some(us_source.as_str())) {
-                    rows.insert(key, old.clone());
-                }
-            }
+    for (key, slug) in site_projects_for(root, feed_json)? {
+        let Some(progress) = projects.get(&slug.to_ascii_lowercase()).and_then(|p| p.progress.as_ref()) else {
             continue;
         };
-        let timestamp = if us {
-            own.as_ref().and_then(|p| p.commit.as_ref()).and_then(|c| c.timestamp.as_deref())
-        } else {
-            project.timestamp.as_deref()
-        };
-        let functional = own
-            .as_ref()
-            .and_then(|p| p.functional.as_ref())
-            .map(|f| serde_json::json!({"functions": f.functions, "code": f.code, "percent": f.code_percent}));
-        // The US report uses 0/0 to say its function denominator is unknown.
-        // Do not present that placeholder as "0 of 0 functions" in Develop.
-        let (matched_functions, total_functions) =
-            if us && m.total_functions == Some(0) { (None, None) } else { (m.matched_functions, m.total_functions) };
+        let Some(code) = progress.code.as_ref().filter(|c| c.total > 0) else { continue };
+        // From the counts: the feed's codePercent is rounded to two decimals.
+        let percent = code.done as f64 * 100.0 / code.total as f64;
         rows.insert(
             key,
             serde_json::json!({
                 "progress": {
-                    "matched_code": m.matched_code,
-                    "total_code": m.total_code,
-                    "matched_functions": matched_functions,
-                    "total_functions": total_functions,
-                    "fuzzy_percent": m.fuzzy_match_percent,
-                    "percent": m.matched_code_percent,
-                    "date": timestamp.map(|t| t.get(..10).unwrap_or(t)),
-                    "functional": functional,
+                    "matched_code": code.done,
+                    "total_code": code.total,
+                    "matched_functions": progress.functions.as_ref().map(|f| f.done),
+                    "total_functions": progress.functions.as_ref().map(|f| f.total),
+                    "fuzzy_percent": null,
+                    "percent": percent,
+                    "date": null,
+                    "functional": null,
                 },
-                "source": if us { format!("bytematch.dev/{slug}/SCUS_976.15") }
-                          else { format!("bytematch.dev/{slug}") },
+                "source": format!("openrac.dev/progress.json ({slug})"),
             }),
         );
     }
@@ -637,59 +576,74 @@ mod tests {
     }
 
     #[test]
-    fn updates_progress_from_bytematch_and_caches_offline() {
+    fn updates_progress_from_the_site_and_caches_offline() {
         let dir = tempfile::tempdir().unwrap();
         let game = dir.path().join("games").join("rac1");
         std::fs::create_dir_all(&game).unwrap();
         std::fs::write(
             game.join("game.json"),
             r#"{"id": "rac1", "title": "Ratchet & Clank", "versions": {
-                "pal": {"region": "PAL", "serial": "SCES_509.16"},
-                "ntsc": {"region": "NTSC-U", "serial": "SCUS_971.99", "bytematch": "lombyte-project/Lombyte"}}}"#,
+                "pal": {"region": "PAL", "serial": "SCES_509.16", "bytematch": "OpenRAC/rac1-decomp"},
+                "ntsc": {"region": "NTSC-U", "serial": "SCUS_971.99", "bytematch": "lombyte-project/Lombyte"},
+                "jp": {"region": "NTSC-J", "serial": "SCPS_150.37", "bytematch": "OpenRAC/rac1-jp"},
+                "pal1": {"region": "PAL", "serial": "SCES_509.16"}}}"#,
         )
         .unwrap();
         std::fs::create_dir_all(dir.path().join("progress")).unwrap();
         std::fs::write(
             dir.path().join("progress").join("summary.json"),
-            r#"{"rac1/pal": {"progress": {"matched_code": 99, "total_code": 100, "percent": 99.0}}}"#,
+            r#"{"rac1/pal": {"progress": {"matched_code": 99, "total_code": 100, "percent": 99.0}},
+                "rac1/jp": {"progress": {"matched_code": 1, "total_code": 4, "percent": 25.0}},
+                "rac1/pal1": {"progress": {"matched_code": 3, "total_code": 4, "percent": 75.0}}}"#,
         )
         .unwrap();
 
-        let site_json = r#"[
-            {"owner": "OpenRAC", "repo": "rac1-decomp", "version": "SCES_509.16", "timestamp": "2026-10-16T01:00:00.000Z",
-             "measures": {"matched_code": 3199668, "total_code": 3712808, "matched_functions": 4595,
-                          "total_functions": 5109, "fuzzy_match_percent": 88.9, "matched_code_percent": 86.18}},
-            {"owner": "lombyte-project", "repo": "Lombyte", "version": "SCUS_971.99",
-             "measures": {"matched_code": 3300000, "total_code": 3677000, "matched_code_percent": 89.75}},
-            {"owner": "someone", "repo": "fork", "version": "SCUS_971.99",
-             "measures": {"matched_code": 1, "total_code": 2, "matched_code_percent": 50.0}}
-        ]"#;
+        let site_json = r#"{"about": "...", "projects": [
+            {"id": "rac1", "repository": "https://git.openrac.dev/OpenRAC/rac1-decomp",
+             "progress": {"codePercent": 86.18, "code": {"done": 3199668, "total": 3712808},
+                          "functions": {"done": 4595, "total": 5109}, "snapshot": false}},
+            {"id": "rac1us", "repository": "https://github.com/lombyte-project/Lombyte/",
+             "progress": {"codePercent": 89.75, "code": {"done": 3300000, "total": 3677000}, "functions": null}},
+            {"id": "jp", "repository": "https://git.openrac.dev/OpenRAC/rac1-jp", "progress": null}
+        ]}"#;
 
-        let mut jsons = BTreeMap::new();
-        jsons.insert(
-            "rac1/pal".to_string(),
-            r#"{"functional": {"code": 370968, "code_percent": 9.99, "functions": 389}}"#.to_string(),
-        );
         // The launcher's own folder, beside its settings: where it can always write, unlike
         // a checkout it does not own (the copy an installed launcher carries).
         let mine = tempfile::tempdir().unwrap();
         let cache = mine.path().join("progress.json");
-        let catalog = update_progress_from_bytematch(dir.path(), &cache, site_json, &jsons).unwrap();
-        // By serial, and the site's figure wins over the checkout's.
+        let catalog = update_progress_from_site(dir.path(), &cache, site_json).unwrap();
+        // The site's figure wins over the checkout's, its percent from the counts.
         let pal = catalog.version("rac1/pal").unwrap().progress.as_ref().unwrap();
-        assert_eq!(pal.percent, 86.18);
-        assert_eq!(pal.matched_functions, Some(4595));
-        assert_eq!(pal.date.as_deref(), Some("2026-10-16"));
-        let functional = pal.functional.as_ref().unwrap();
-        assert_eq!((functional.functions, functional.code, functional.percent), (389, 370968, 9.99));
-        // By the project game.json names, though another project has the same serial.
-        assert_eq!(catalog.version("rac1/ntsc").unwrap().progress.as_ref().unwrap().percent, 89.75);
+        assert_eq!((pal.matched_code, pal.total_code), (3199668, 3712808));
+        assert!((pal.percent - 86.179).abs() < 0.001, "{}", pal.percent);
+        assert_eq!((pal.matched_functions, pal.total_functions), (Some(4595), Some(5109)));
+        assert!(pal.functional.is_none());
+        // By the repository game.json names, whatever its host and a trailing slash.
+        let ntsc = catalog.version("rac1/ntsc").unwrap().progress.as_ref().unwrap();
+        assert_eq!((ntsc.matched_code, ntsc.matched_functions), (3300000, None));
+        // A project without figures, and a version naming none, keep the checkout's.
+        assert_eq!(catalog.version("rac1/jp").unwrap().progress.as_ref().unwrap().percent, 25.0);
+        assert_eq!(catalog.version("rac1/pal1").unwrap().progress.as_ref().unwrap().percent, 75.0);
 
         // The checkout's own file is not changed, and nothing is written in the checkout;
         // offline, the kept copy is read again.
         assert!(std::fs::read_to_string(dir.path().join("progress").join("summary.json")).unwrap().contains("99.0"));
         assert!(!dir.path().join("build").exists(), "the copy is not written in the checkout");
         let offline = load_with(dir.path(), Some(&cache)).unwrap();
-        assert_eq!(offline.version("rac1/pal").unwrap().progress.as_ref().unwrap().percent, 86.18);
+        assert_eq!(offline.version("rac1/pal").unwrap().progress.as_ref().unwrap().matched_code, 3199668);
+    }
+
+    #[test]
+    fn a_repository_address_gives_its_owner_and_name() {
+        assert_eq!(
+            repository_slug("https://git.openrac.dev/OpenRAC/rac5-sm-decomp").as_deref(),
+            Some("OpenRAC/rac5-sm-decomp")
+        );
+        assert_eq!(
+            repository_slug("https://github.com/lombyte-project/Lombyte.git/").as_deref(),
+            Some("lombyte-project/Lombyte")
+        );
+        assert_eq!(repository_slug("https://example.org/"), None);
+        assert_eq!(repository_slug(""), None);
     }
 }

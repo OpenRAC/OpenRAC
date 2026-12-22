@@ -129,7 +129,7 @@ pub struct Config {
     /// The server's port, 1 to 65535; a saved value out of range reads as the official port.
     #[serde(deserialize_with = "deserialize_port")]
     pub multiplayer_server_port: u16,
-    /// Where the launcher keeps its own copy of the figures it fetched from bytematch.dev: in
+    /// Where the launcher keeps its own copy of the figures it fetched from openrac.dev: in
     /// the per-user folder beside its settings, which the launcher can always write (a
     /// checkout it does not own, as an installed launcher carries one, is read-only).
     /// Not saved with the settings: the app sets it at every start.

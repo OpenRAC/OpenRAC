@@ -206,7 +206,7 @@ impl<F: Fetch> Fetch for Cached<'_, F> {
     }
 }
 
-/// A short fetch that must not hold the launcher's start up: bytematch.dev's progress figures
+/// A short fetch that must not hold the launcher's start up: openrac.dev's progress figures
 /// (progress_sync.rs). `curl` with 4 seconds to connect and 10 in all, no redirects and no
 /// headers of its own; `api` is ignored.
 pub struct QuickCurl;

@@ -374,7 +374,7 @@ What the launcher writes, and when it goes online:
   `~/Library/Application Support/dev.openrac.launcher/` on macOS,
   `%APPDATA%\dev.openrac.launcher\` on Windows. Settings shows the path.
 - **Progress cache**: `progress.json` beside `launcher.json`, the latest
-  figures from [bytematch.dev](https://bytematch.dev), kept for the next start
+  figures from [openrac.dev](https://openrac.dev/progress.json), kept for the next start
   without a network. The launcher never writes the checkout's
   `progress/summary.json`.
 - **Game installs**: the install folder (Settings; by default `~/OpenRAC` or
@@ -418,9 +418,9 @@ What the launcher writes, and when it goes online:
 
 Online:
 
-- **ByteMatch**, at start-up: the project list and each mapped project's
-  JSON, to show current progress. Without a network the cached figures are
-  used.
+- **openrac.dev**, at start-up: `progress.json`, the progress the OpenRAC
+  site shows, read from each project's own report. Without a network the
+  cached figures are used.
 - **GitHub**, only when adding a mod from a link or checking for updates:
   `api.github.com`, raw files and release downloads.
 - **Test connection** (Settings, General, Multiplayer server) contacts the
