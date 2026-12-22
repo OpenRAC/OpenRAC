@@ -823,12 +823,18 @@ if(OPENRAC_PORT_GAMES)
            COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/versionmap/test_parity.py")
   # No translated C calls a function hostgen has no C for (an empty body that does nothing), or
   # checks/stub_calls.tsv says why. Skipped (77) for a version not built here. rac1 and rac2: rac3
-  # and rac4 have thousands (most of their code has no C yet).
+  # and rac4 have thousands (most of their code has no C yet). rac2 also fails on a direct call to a
+  # level hook (--game), which skips the level's own function.
   foreach(version rac1-pal rac1-ntsc rac1-pal1 rac1-jp rac2-ntsc rac2-pal rac2-ntsc2)
+    set(stub_calls_args "")
+    if(version MATCHES "^rac2-")
+      set(stub_calls_args --game "${PROJECT_SOURCE_DIR}/game/${version}/hostgen.json")
+    endif()
     add_test(NAME ${version}_stub_calls
              COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/hostgen/stub_calls.py"
                      --gen "${CMAKE_BINARY_DIR}/games/${version}/gen"
-                     --allow "${PROJECT_SOURCE_DIR}/game/${version}/checks/stub_calls.tsv")
+                     --allow "${PROJECT_SOURCE_DIR}/game/${version}/checks/stub_calls.tsv"
+                     ${stub_calls_args})
     set_tests_properties(${version}_stub_calls PROPERTIES SKIP_RETURN_CODE 77 LABELS game-${version})
   endforeach()
 endif()

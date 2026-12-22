@@ -12,6 +12,11 @@ such a call when it happens; this finds them all from the generated C, with no d
     python3 port/tools/hostgen/stub_calls.py --gen port/build/release/games/rac1-ntsc/gen \\
         --allow port/game/rac1-ntsc/checks/stub_calls.tsv
 
+--game HOSTGEN_JSON also finds direct calls to its "level_hooks": empty functions of the executable
+that each level fills with its own. Called straight, the level's never runs. A call from a function
+with level copies goes through openrac_hook_in_copy instead; when hostgen does not know the copies,
+hostgen.json "more_places" gives them.
+
 Exit 1 when a call is found that the allow table does not list (name, caller, why), or when a
 row of the table no longer matches a call. Exit 77 (skipped) when the generated C is missing.
 
@@ -45,6 +50,11 @@ def from_disc(gen: Path) -> set[str]:
     build without the disc."""
     path = gen / "report.json"
     return set(json.loads(path.read_text()).get("from_assembly", {})) if path.is_file() else set()
+
+
+def level_hooks(game: Path | None) -> set[str]:
+    """The level hooks hostgen.json names; none without the file."""
+    return set(json.loads(game.read_text(encoding="utf-8")).get("level_hooks", [])) if game else set()
 
 
 def calls(gen: Path, names: set[str]) -> dict[tuple[str, str], str]:
@@ -87,29 +97,32 @@ def read_allow(path: Path | None) -> dict[tuple[str, str], str]:
 
 
 def main() -> int:
-    """Print the calls to functions with no C not allowed, and stale allow rows; 1 on either, 77 when
-    not generated."""
+    """Print the calls to functions with no C (and to level hooks) not allowed, and stale allow rows;
+    1 on either, 77 when not generated."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--gen", type=Path, required=True, help="hostgen's output folder")
     ap.add_argument("--allow", type=Path, help="calls known and allowed: name, caller, why")
+    ap.add_argument("--game", type=Path, help="hostgen.json: also find direct calls to its level_hooks")
     args = ap.parse_args()
     if not (args.gen / "stubs.c").is_file():
         print(f"{args.gen}: no generated C (skipped)")
         return 77
-    found = calls(args.gen, stubs(args.gen))
+    hooks = level_hooks(args.game)
+    found = calls(args.gen, stubs(args.gen) | hooks)
     # A row for a call the disc's assembly answers here is still needed by a build without it.
     disc = calls(args.gen, from_disc(args.gen))
     allow = read_allow(args.allow)
     bad = sorted(k for k in found if k not in allow)
     stale = sorted(k for k in allow if k not in found and k not in disc)
     for name, caller in bad:
-        print(f"{caller} calls {name}, which has no C ({found[(name, caller)]})")
+        what = "a level hook, straight" if name in hooks else "which has no C"
+        print(f"{caller} calls {name}, {what} ({found[(name, caller)]})")
     for name, caller in stale:
         print(f"{args.allow}: {name} from {caller} is no longer called: remove the row")
     if bad or stale:
-        print(f"{len(bad)} call(s) to functions with no C, {len(stale)} stale allow row(s)")
+        print(f"{len(bad)} call(s) not allowed, {len(stale)} stale allow row(s)")
         return 1
-    print(f"{len(found)} call(s) to functions with no C, all allowed")
+    print(f"{len(found)} call(s) to functions with no C or to level hooks, all allowed")
     return 0
 
 

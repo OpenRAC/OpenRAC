@@ -272,7 +272,10 @@
   },
   "more_places": {
    "func_0029DE68": "01:00305C50,04:00330D70,06:0034F968,08:0031C9F8,18:0032A980,20:00324A58",
-   "#": "the WAD decompressor's level copies, which this release's catalogue names apart (func_PAL_/func_US2_L01_...): the same 720 bytes as func_0029D4D0's, and a tail"
+   "#": "the WAD decompressor's level copies, which this release's catalogue names apart (func_PAL_/func_US2_L01_...): the same 720 bytes as func_0029D4D0's, and a tail",
+   "# own functions": "this release's own C for an engine function the levels carry (func_PAL_002FEF98, CalculateAimedLaunchVelocity_pal, and func_PAL_0032B730, hero_check_under_falling_object_pal): the catalogue lists their level copies apart, under v1.01's names (func_002FDF40's same 1628 bytes, func_00329F40's same 496), so hostgen saw no copies and their calls to the level hooks ran as the empty stubs. Their level places, from those rows",
+   "func_002FEF98": "00:0037FC20,01:00375CE0,02:003874D0,03:00381208,04:003A5950,05:00394DD0,06:003C3388,07:00375B20,08:003905C0,09:0037D0D8,10:00396AB0,11:00394430,12:00385358,13:00389550,14:0038A3D8,15:0039B808,16:003777D0,17:00383298,18:0039DFD0,19:0037DAD0,20:00397E80,22:00383318,23:00387A30,24:00376DA8,25:0038EC40,26:0037F468,30:00380270",
+   "func_0032B730": "00:003E6200,01:003E7EB0,02:00408C78,03:003EF890,04:00421618,05:003EE808,06:00427B90,07:003D0AA8,08:003F4F80,09:003E1CA8,10:003EED40,11:004111A8,12:003EA038,13:003E71C0,14:003F3950,15:003F8C58,16:003D55E0,17:003EF6A0,18:00404020,19:003E8068,20:00407C00,22:003E2800,23:003E9DB0,24:003C9398,25:003E73F8,26:003D6A00,30:003E0280"
   },
   "libraries": [
    "func_00307CE8\tweapon\tMegaturretUpdatePal\twrap\tPAL's own Mega Turret update: with the game fix fix_pal_megaturret a turret still unfolding past 1.0 targets, as PCSX2's patch has it; the disc's never reaches its 6.5 (host/megaturret_pal.c)",

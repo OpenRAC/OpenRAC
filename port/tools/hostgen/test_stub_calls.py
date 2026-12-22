@@ -81,9 +81,9 @@ class StubCalls(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 stub_calls.read_allow(allow)
 
-    def run_main(self, gen: Path, allow: Path) -> tuple[int, str]:
+    def run_main(self, gen: Path, allow: Path, *more: str) -> tuple[int, str]:
         out = io.StringIO()
-        argv = ["stub_calls.py", "--gen", str(gen), "--allow", str(allow)]
+        argv = ["stub_calls.py", "--gen", str(gen), "--allow", str(allow), *more]
         with mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(out):
             status = stub_calls.main()
         return status, out.getvalue()
@@ -102,6 +102,27 @@ class StubCalls(unittest.TestCase):
             status, text = self.run_main(gen, allow)
             self.assertEqual(status, 1)
             self.assertIn("func_00100000 from func_L15_00435800 is no longer called", text)
+
+    def test_direct_calls_to_level_hooks(self):
+        # A level hook is a real, empty function: only --game's "level_hooks" shows a direct call.
+        with tempfile.TemporaryDirectory() as tmp:
+            gen = Path(tmp)
+            (gen / "stubs.c").write_text("")
+            (gen / "aim.c").write_text(
+                "int func_0026F5A8(int a0)\n{\n    return 0;\n}\n"
+                "int func_002FEF98(void)\n{\n    return func_0026F5A8(1);\n}\n"
+                "int func_00310108(void)\n{\n"
+                "    return ((int (*)(int))openrac_hook_in_copy(1u, 2u, 0, 3u, 0x0026F5A8u, 0u))(1);\n}\n")
+            game = gen / "hostgen.json"
+            game.write_text(json.dumps({"level_hooks": ["func_0026F5A8"]}))
+            allow = gen / "allow.tsv"
+            self.assertEqual(self.run_main(gen, allow)[0], 0)
+            status, text = self.run_main(gen, allow, "--game", str(game))
+            self.assertEqual(status, 1)
+            self.assertIn("func_002FEF98 calls func_0026F5A8, a level hook, straight (aim.c)", text)
+            self.assertIn("1 call(s) not allowed", text)
+            allow.write_text("func_0026F5A8\tfunc_002FEF98\tas on the disc\n")
+            self.assertEqual(self.run_main(gen, allow, "--game", str(game))[0], 0)
 
 
 if __name__ == "__main__":
