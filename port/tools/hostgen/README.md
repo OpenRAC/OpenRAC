@@ -382,7 +382,7 @@ describes every key). What hostgen itself reads:
 
 | Key | |
 |---|---|
-| `sources`, `skip` | the C to translate (`src`, without `src/libgcc`: the host compiler has its own) |
+| `sources`, `skip` | the C to translate (`src`, without `src/libgcc`: the host compiler has its own; and without `src/data`: the port reads those values from the player's disc) |
 | `long_long_128` | `{"except_objects": TABLE, "except_compilers": [...]}`: the units whose `long long` is the 128-bit integer of the game's own compiler (SN's GCC 2.95.3: `*(long long *)p = 0` is `por` + `sq`), every unit of `sources` but `skip` and the objects TABLE (in the decompilation: object, address, compiler) gives one of `except_compilers`. Their `long long` is written `openrac_ti` / `openrac_uti` in hostgen's copy ([prep.py](prep.py)); candidates and the port's own C keep a 64-bit one. rac1/pal's leaves out `config/core_text.objects`' `ee29` objects, the libraries Sony's compiler built |
 | `includes`, `defines` | how to read it, relative to the decompilation |
 | `headers` | a directory beside the configuration with the port's own copies of headers of the decompilation, found before its own (`-I` first) when hostgen reads it: the same names in C the host compiles, where the decompilation's are inline assembly Clang refuses. Up Your Arsenal's `headers/vu0.h` writes the vector-library helpers of its `include/vu0.h` (VU0 macro-mode asm on GCC's `"j"` register class, `abs.s`, `sqrt.s`, `pextlh`...) as C, which hostgen then inlines where they are called like any static helper |

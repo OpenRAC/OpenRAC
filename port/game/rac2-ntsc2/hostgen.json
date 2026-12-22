@@ -97,6 +97,7 @@
     "src"
   ],
   "skip": [
+    "src/data",
     "src/jp",
     "src/kr",
     "src/pal",
