@@ -292,7 +292,9 @@ virtual_screen() {
 # pixi's Mesa has no OpenGL ES; Ubuntu's has (the *_es tests). Its EGL comes from
 # snapshot.ubuntu.com at a fixed date, in the job's throwaway container, and only EGL uses it:
 # GLX and Vulkan stay pixi's.
-ubuntu_snapshot=20261201T000000Z
+# Not older than the ubuntu images the workflows pin: apt cannot install beside newer packages than
+# the snapshot has. Move it along with them.
+ubuntu_snapshot=20261215T000000Z
 mesa_gles() {
     local log=$out/mesa-gles.log vendor=$out/egl-mesa.json lib
     if [ "$(id -u)" != 0 ] || ! command -v apt-get > /dev/null; then
