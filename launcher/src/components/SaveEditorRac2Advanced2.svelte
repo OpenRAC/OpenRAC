@@ -95,13 +95,13 @@
     <section aria-labelledby="se2x-where-h">
       <h4 id="se2x-where-h">Where the save starts</h4>
       <div class="line">
-        <label for="se2x-level"
-          >Planet{#if fields.level !== view.fields.level}<span
+        <label for="se2x-level">
+          Planet{#if fields.level !== view.fields.level}<span
               class="mark"
               role="img"
               aria-label="changed"
-            ></span>{/if}</label
-        >
+            ></span>{/if}
+        </label>
         <div class="field">
           <select id="se2x-level" bind:value={fields.level}>
             {#each view.levels as l (l.id)}
@@ -112,13 +112,14 @@
             <button
               class="ghost small"
               onclick={() => fields && view && (fields.level = view.fields.level)}
-              >Back to {levelName(view.fields.level)}</button
             >
+              Back to {levelName(view.fields.level)}
+            </button>
           {/if}
-          <span class="hint"
-            >Loading the save puts Ratchet at this planet's landing spot. The game keeps no position
-            in the save, so he always starts there, wherever he saved.</span
-          >
+          <span class="hint">
+            Loading the save puts Ratchet at this planet's landing spot. The game keeps no position
+            in the save, so he always starts there, wherever he saved.
+          </span>
         </div>
       </div>
     </section>
@@ -126,13 +127,13 @@
     <section aria-labelledby="se2x-gems-h">
       <h4 id="se2x-gems-h">Platinum bolts, crystals and moonstones</h4>
       <div class="line">
-        <label for="se2x-spent"
-          >Platinum bolts spent{#if fields.platinumSpent !== view.fields.platinumSpent}<span
+        <label for="se2x-spent">
+          Platinum bolts spent{#if fields.platinumSpent !== view.fields.platinumSpent}<span
               class="mark"
               role="img"
               aria-label="changed"
-            ></span>{/if}</label
-        >
+            ></span>{/if}
+        </label>
         <div class="field">
           <input
             id="se2x-spent"
@@ -143,24 +144,24 @@
             bind:value={fields.platinumSpent}
             aria-invalid={!!errors.platinumSpent}
           />
-          <span class="hint"
-            >Of {view.platinumFound} found. The game lets you spend the rest on weapon mods: {Math.max(
+          <span class="hint">
+            Of {view.platinumFound} found. The game lets you spend the rest on weapon mods: {Math.max(
               0,
               view.platinumFound - fields.platinumSpent,
-            )} left.</span
-          >
+            )} left.
+          </span>
           {#if errors.platinumSpent}<span class="err-text">{errors.platinumSpent}</span>{/if}
         </div>
       </div>
       {#each [["crystals", "Crystals", "Found on Tabora, where they sell for bolts."], ["moonstones", "Moonstones", "Found on Grelbin, where they sell for bolts."]] as const as [key, label, hint] (key)}
         <div class="line">
-          <label for={`se2x-${key}`}
-            >{label}{#if fields[key] !== view.fields[key]}<span
+          <label for={`se2x-${key}`}>
+            {label}{#if fields[key] !== view.fields[key]}<span
                 class="mark"
                 role="img"
                 aria-label="changed"
-              ></span>{/if}</label
-          >
+              ></span>{/if}
+          </label>
           <div class="field">
             <input
               id={`se2x-${key}`}
@@ -180,23 +181,22 @@
 
     <section aria-labelledby="se2x-mods-h">
       <h4 id="se2x-mods-h">
-        Weapon mods <span class="count"
-          >{fields.mods.filter((m) => m.bought).length} of {fields.mods.length}</span
-        >
+        Weapon mods <span class="count">
+          {fields.mods.filter((m) => m.bought).length} of {fields.mods.length}
+        </span>
       </h4>
       <ul class="mods">
         {#each groups as g (g.item)}
           <li>
-            <span class="weapon" class:off={!g.owned}
-              >{g.name}{#if !g.owned}<span class="dim not-owned">not in the inventory</span
-                >{/if}</span
-            >
+            <span class={["weapon", { off: !g.owned }]}>
+              {g.name}{#if !g.owned}<span class="dim not-owned">not in the inventory</span>{/if}
+            </span>
             <span class="chips">
               {#each g.mods as k (k)}
-                {@const m = fields.mods[k]}
-                {@const info = view.mods[k]}
+                {const m = $derived(fields.mods[k])}
+                {const info = $derived(view.mods[k])}
                 {#if m && info}
-                  <label class="chip" class:on={m.bought}>
+                  <label class={["chip", { on: m.bought }]}>
                     <input type="checkbox" bind:checked={m.bought} />
                     {info.name}
                     <span class="price" title="Its price at the mod vendor">{info.price} PB</span>
@@ -223,13 +223,13 @@
       <h4 id="se2x-ship-h">Ship parts</h4>
       {#each view.ship as part, k (part.name)}
         <div class="line">
-          <label for={`se2x-ship-${String(k)}`}
-            >{part.name}{#if fields.ship[k] !== view.fields.ship[k]}<span
+          <label for={`se2x-ship-${String(k)}`}>
+            {part.name}{#if fields.ship[k] !== view.fields.ship[k]}<span
                 class="mark"
                 role="img"
                 aria-label="changed"
-              ></span>{/if}</label
-          >
+              ></span>{/if}
+          </label>
           <div class="field">
             <select id={`se2x-ship-${String(k)}`} bind:value={fields.ship[k]}>
               {#if view.fields.ship[k] === null}
@@ -260,9 +260,9 @@
         <p class="ok"><Icon name="save" size={16} />{savedNote}</p>
       {/if}
       <div class="row">
-        <span class="grow dim"
-          >{dirty ? "These fields save on their own." : "No changes here."}</span
-        >
+        <span class="grow dim">
+          {dirty ? "These fields save on their own." : "No changes here."}
+        </span>
         <button class="ghost" onclick={reset} disabled={!dirty || busy}>Reset</button>
         <button class="primary" onclick={save} disabled={!canSave}>
           {#if busy}<span class="spinner"></span>{:else}<Icon name="save" size={16} />{/if}Save

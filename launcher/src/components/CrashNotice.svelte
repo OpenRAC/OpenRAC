@@ -99,7 +99,7 @@
 
 {#if notice.playedSince}
   <!-- Played to the end since: a line, the report still a click away. -->
-  <section class="notice short" class:quiet={closed} aria-labelledby="stopped-title">
+  <section class={["notice short", { quiet: closed }]} aria-labelledby="stopped-title">
     <span class="mark" aria-hidden="true"><Icon name={closed ? "info" : "warn"} size={18} /></span>
     <p id="stopped-title" class="grow">
       {title}
@@ -121,14 +121,14 @@
 {:else}
   <!-- An alert only as it arrives: coming back to the page does not announce it again. -->
   <section
-    class="notice rise"
-    class:quiet={closed}
+    class={["notice rise", { quiet: closed }]}
     role={fresh ? "alert" : undefined}
     aria-labelledby="stopped-title"
   >
     <div class="head">
-      <span class="mark" aria-hidden="true"><Icon name={closed ? "info" : "warn"} size={22} /></span
-      >
+      <span class="mark" aria-hidden="true">
+        <Icon name={closed ? "info" : "warn"} size={22} />
+      </span>
       <h2 id="stopped-title" class="grow">
         {crash ? "The game crashed" : signalled ? "The game was closed" : "The game stopped"}
       </h2>
@@ -159,9 +159,9 @@
       <p class="say">{crashAfterUpdate(lastUpdate.mods.map((m) => m.name))}</p>
       <div class="actions">
         {#each lastUpdate.mods as m (m.id)}
-          <button onclick={() => void rollBack(m.id, m.name, m.from)}
-            ><Icon name="reset" size={16} />{rollBackTo(m.name, m.from)}</button
-          >
+          <button onclick={() => void rollBack(m.id, m.name, m.from)}>
+            <Icon name="reset" size={16} />{rollBackTo(m.name, m.from)}
+          </button>
         {/each}
       </div>
     {/if}
@@ -180,9 +180,9 @@
           <Icon name="external" size={16} />Open Discord
         </button>
       {/if}
-      <span class="live" aria-live="polite"
-        >{copied ? "The report is copied: paste it in your message." : ""}</span
-      >
+      <span class="live" aria-live="polite">
+        {copied ? "The report is copied: paste it in your message." : ""}
+      </span>
     </div>
 
     <details>

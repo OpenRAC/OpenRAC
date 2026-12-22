@@ -289,20 +289,23 @@
     <div class="top">
       <div class="sum">
         <span class="total">{sizeText(view.total)}</span>
-        <span class="dim"
-          >{where}{#if view.free !== null}, {sizeText(view.free)} free{/if}</span
-        >
+        <span class="dim">
+          {where}{#if view.free !== null}, {sizeText(view.free)} free{/if}
+        </span>
       </div>
       <div class="acts">
         {#if game && discs.length < game.versions.length}
-          <button disabled={locked} onclick={() => void during(addRegion(version.game, game.title))}
-            ><Icon name="plus" size={16} />Add a disc</button
+          <button
+            disabled={locked}
+            onclick={() => void during(addRegion(version.game, game.title))}
           >
+            <Icon name="plus" size={16} />Add a disc
+          </button>
         {/if}
         {#if game?.install?.extracted}
-          <button disabled={locked} onclick={() => void moveGame(version.game, game.title)}
-            >Move</button
-          >
+          <button disabled={locked} onclick={() => void moveGame(version.game, game.title)}>
+            Move
+          </button>
         {/if}
       </div>
     </div>
@@ -323,7 +326,7 @@
         {#each rows as r (r.key)}
           <li>
             <span class="lead">
-              <span class="dot" class:faint={r.faint} style:--c={r.color}></span>
+              <span class={["dot", { faint: r.faint }]} style:--c={r.color}></span>
             </span>
             <span class="what">
               <b>{r.title}</b>
@@ -341,22 +344,25 @@
                 disabled={locked}
                 aria-label={`${r.path ? "Change" : "Find"} the disc image of ${r.title}`}
                 onclick={() => void during(findDiscImage(version.game, game?.title ?? ""))}
-                >{r.path ? "Change" : "Find"}</button
               >
+                {r.path ? "Change" : "Find"}
+              </button>
             {:else if r.place}
-              {@const place = r.place}
+              {const place = $derived(r.place)}
               <button
                 class="small"
                 disabled={!supports(app.info, "openFolders")}
                 aria-label={`Open ${r.title}`}
                 onclick={() => {
                   open(place);
-                }}>Open</button
+                }}
               >
+                Open
+              </button>
             {:else if r.manage}
-              <button class="small" aria-label={`Manage ${r.title}`} onclick={r.manage}
-                >Manage</button
-              >
+              <button class="small" aria-label={`Manage ${r.title}`} onclick={r.manage}>
+                Manage
+              </button>
             {:else}
               <span></span>
             {/if}
@@ -368,21 +374,23 @@
     {/if}
 
     {#each GROUPS as group (group.id)}
-      {@const list = places.filter((f) => f.group === group.id && !used.has(f.id) && wanted(f))}
+      {const list = $derived(
+        places.filter((f) => f.group === group.id && !used.has(f.id) && wanted(f)),
+      )}
       {#if list.length}
         <div class="head"><h3>{group.title}</h3></div>
         <ul class="rows">
           {#each list as f (f.id)}
-            {@const bytes = sharedSize(f.id)}
+            {const bytes = $derived(sharedSize(f.id))}
             <li>
               <span class="lead">
-                <span class="dot" class:faint={!bytes} style:--c={placeColor(f.id)}></span>
+                <span class={["dot", { faint: !bytes }]} style:--c={placeColor(f.id)}></span>
               </span>
               <span class="what">
                 <b>{f.title}</b>
-                <small class="mono path" title={`${f.help} ${f.path}`}
-                  ><bdo dir="ltr">{f.path}</bdo></small
-                >
+                <small class="mono path" title={`${f.help} ${f.path}`}>
+                  <bdo dir="ltr">{f.path}</bdo>
+                </small>
               </span>
               <span class="size">{bytes ? sizeText(bytes) : counted(f.count)}</span>
               <span></span>
@@ -392,8 +400,10 @@
                 aria-label={`Open ${f.title}`}
                 onclick={() => {
                   open(f);
-                }}>Open</button
+                }}
               >
+                Open
+              </button>
             </li>
           {/each}
           {#if group.id === "yours"}

@@ -127,8 +127,9 @@
       <button
         class="link"
         onclick={() => void guardShown(api.openPath("extractor/AUDIO_MODDING.md"))}
-        >{AUDIO.howItWorks}</button
       >
+        {AUDIO.howItWorks}
+      </button>
     </p>
     <ol class="steps">
       <li>
@@ -147,16 +148,17 @@
         <div class="controls">
           <select aria-label={AUDIO.levelLabel} bind:value={level} disabled={!exporter.runnable}>
             <option value={WHOLE_GAME}>{AUDIO.allLevels}</option>
-            {#each levelsOf(v.game) as l (l.number)}<option value={l.number}>{l.name}</option
-              >{/each}
+            {#each levelsOf(v.game) as l (l.number)}<option value={l.number}>
+                {l.name}
+              </option>{/each}
           </select>
           <select aria-label={AUDIO.whatLabel} bind:value={what} disabled={!exporter.runnable}>
             {#each WHATS as w (w)}<option value={w}>{AUDIO.what[w]}</option>{/each}
           </select>
           {#if folder && busy !== "export"}
-            <button class="ghost" onclick={openStorage}
-              ><Icon name="folder" size={16} />{AUDIO.openFolder}</button
-            >
+            <button class="ghost" onclick={openStorage}>
+              <Icon name="folder" size={16} />{AUDIO.openFolder}
+            </button>
           {/if}
           <button
             disabled={!exporter.runnable || busy !== null}
@@ -185,10 +187,14 @@
         <div class="text">
           <h3>{AUDIO.importTitle}</h3>
           <p
-            class="muted"
-            class:failed={said?.tone === "err"}
-            class:warning={said?.tone === "warn"}
-            class:done={said?.tone === "ok"}
+            class={[
+              "muted",
+              {
+                failed: said?.tone === "err",
+                warning: said?.tone === "warn",
+                done: said?.tone === "ok",
+              },
+            ]}
             role="status"
           >
             {#if busy === "import"}
@@ -201,8 +207,10 @@
                   onclick={() => {
                     jobs.selected = imported.key;
                     app.page = "tasks";
-                  }}>{AUDIO.openActivityLog}</button
+                  }}
                 >
+                  {AUDIO.openActivityLog}
+                </button>
               {/if}
             {:else}
               {AUDIO.importLine}
@@ -235,34 +243,34 @@
             <p class="muted">{AUDIO.recipeLine}</p>
           </div>
           <div class="controls">
-            <label
-              >{AUDIO.recipeName}<input
+            <label>
+              {AUDIO.recipeName}<input
                 type="text"
                 bind:value={recipeName}
                 maxlength="120"
                 disabled={busy !== null}
-              /></label
-            >
-            <label
-              >{AUDIO.recipeSpeed}<input
+              />
+            </label>
+            <label>
+              {AUDIO.recipeSpeed}<input
                 type="number"
                 bind:value={speed}
                 min="50"
                 max="200"
                 step="0.1"
                 disabled={busy !== null}
-              /></label
-            >
-            <label
-              >{AUDIO.recipeGain}<input
+              />
+            </label>
+            <label>
+              {AUDIO.recipeGain}<input
                 type="number"
                 bind:value={gain}
                 min="-24"
                 max="12"
                 step="0.1"
                 disabled={busy !== null}
-              /></label
-            >
+              />
+            </label>
             <button
               disabled={!recipeCreator.runnable || busy !== null || !validRecipe}
               onclick={() => void createRecipe()}

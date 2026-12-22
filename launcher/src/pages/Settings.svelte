@@ -359,9 +359,9 @@
         />
         {#if !draft.root}
           <p class="dim note">
-            No copy yet? <button class="link" onclick={() => void api.openUrl(REPO_URL)}
-              >Get OpenRAC</button
-            >, then choose its folder here.
+            No copy yet? <button class="link" onclick={() => void api.openUrl(REPO_URL)}>
+              Get OpenRAC
+            </button>, then choose its folder here.
           </p>
         {/if}
       {/if}
@@ -374,9 +374,9 @@
         />
         {#if !draft.python}
           <p class="dim note">
-            No Python yet? <button class="link" onclick={() => void api.openUrl(PYTHON_URL)}
-              >Get Python</button
-            >, then choose it here.
+            No Python yet? <button class="link" onclick={() => void api.openUrl(PYTHON_URL)}>
+              Get Python
+            </button>, then choose it here.
           </p>
         {/if}
       {/if}
@@ -429,8 +429,10 @@
         class="primary"
         disabled={saving || !draft.root}
         aria-describedby={!draft.root && found ? "start-why" : undefined}
-        onclick={() => void save(true)}>{saving ? "Starting…" : "Start"}</button
+        onclick={() => void save(true)}
       >
+        {saving ? "Starting…" : "Start"}
+      </button>
     </div>
   {:else if keyboardPage}
     <div class="inner" in:fly={tabIn(1)}>
@@ -445,7 +447,7 @@
     <div class="inner" in:fly={back ? tabIn(-1) : { duration: 0 }}>
       <h1>Settings</h1>
 
-      <div class="tabs" role="tablist" aria-label="Settings" use:tablist>
+      <div class="tabs" role="tablist" aria-label="Settings" {@attach tablist}>
         {#each TABS as t (t.id)}
           <button
             role="tab"
@@ -453,11 +455,13 @@
             aria-controls="settings-panel"
             aria-selected={tab === t.id}
             tabindex={tab === t.id ? 0 : -1}
-            class:on={tab === t.id}
+            class={{ on: tab === t.id }}
             onclick={() => {
               openTab(t.id);
-            }}><Icon name={t.icon} size={16} />{t.label}</button
+            }}
           >
+            <Icon name={t.icon} size={16} />{t.label}
+          </button>
         {/each}
       </div>
 
@@ -477,24 +481,32 @@
               <div class="setting theme">
                 <span class="text">
                   <strong id="theme-label">Theme</strong>
-                  <small
-                    >The colours of the launcher and of the game's menu. The accent is the game's.</small
-                  >
+                  <small>
+                    The colours of the launcher and of the game's menu. The accent is the game's.
+                  </small>
                 </span>
-                <div class="themes" role="radiogroup" aria-labelledby="theme-label" use:tablist>
+                <div
+                  class="themes"
+                  role="radiogroup"
+                  aria-labelledby="theme-label"
+                  {@attach tablist}
+                >
                   {#each PALETTES as p (p.id)}
                     <button
                       role="radio"
                       aria-checked={draft.theme === p.id}
                       tabindex={draft.theme === p.id ? 0 : -1}
-                      class:on={draft.theme === p.id}
+                      class={{ on: draft.theme === p.id }}
                       onclick={() => (draft.theme = p.id)}
-                      ><span
+                    >
+                      <span
                         class="swatch"
                         style={`--s-ink: ${p.swatch[0]}; --s-panel: ${p.swatch[1]}; --s-text: ${p.swatch[2]}`}
-                        aria-hidden="true"><i></i></span
-                      >{p.name}</button
-                    >
+                        aria-hidden="true"
+                      >
+                        <i></i>
+                      </span>{p.name}
+                    </button>
                   {/each}
                 </div>
               </div>
@@ -504,32 +516,36 @@
                 <div class="setting">
                   <span class="text">
                     <strong id="title-bar-label">Title bar</strong>
-                    <small
-                      >Window buttons in the launcher's top bar, or the system's own bar.
-                      {#if app.info?.platform === "macos"}The launcher restarts.{/if}</small
-                    >
+                    <small>
+                      Window buttons in the launcher's top bar, or the system's own bar.
+                      {#if app.info?.platform === "macos"}The launcher restarts.{/if}
+                    </small>
                   </span>
                   <div class="segmented" role="radiogroup" aria-labelledby="title-bar-label">
                     <button
                       role="radio"
                       aria-checked={draft.titleBar === "custom"}
-                      onclick={() => (draft.titleBar = "custom")}>Seamless</button
+                      onclick={() => (draft.titleBar = "custom")}
                     >
+                      Seamless
+                    </button>
                     <button
                       role="radio"
                       aria-checked={draft.titleBar === "system"}
-                      onclick={() => (draft.titleBar = "system")}>System</button
+                      onclick={() => (draft.titleBar = "system")}
                     >
+                      System
+                    </button>
                   </div>
                 </div>
               {/if}
               <label class="setting">
                 <span class="text">
                   <strong>Game colours</strong>
-                  <small
-                    >The bar, buttons and panels in each game's own colour instead of the gold, here
-                    and in the game's menu.</small
-                  >
+                  <small>
+                    The bar, buttons and panels in each game's own colour instead of the gold, here
+                    and in the game's menu.
+                  </small>
                 </span>
                 <input
                   type="checkbox"
@@ -541,10 +557,10 @@
               <label class="setting">
                 <span class="text">
                   <strong>Christmas mode</strong>
-                  <small
-                    >Gentle snow, gold lights and a Santa hat. The snow stands still when your
-                    system asks for less motion.</small
-                  >
+                  <small>
+                    Gentle snow, gold lights and a Santa hat. The snow stands still when your system
+                    asks for less motion.
+                  </small>
                 </span>
                 <input
                   type="checkbox"
@@ -575,7 +591,7 @@
                 <div class="setting">
                   <span class="text">
                     <strong><label for="multiplayer-name">Multiplayer name</label></strong>
-                    <small id="multiplayer-name-note" class:err={!!nameError}>
+                    <small id="multiplayer-name-note" class={{ err: !!nameError }}>
                       {nameError ?? "What other players see. 3 to 16 letters, digits or _."}
                     </small>
                   </span>
@@ -624,10 +640,10 @@
               <label class="setting">
                 <span class="text">
                   <strong>Look for mod updates at start</strong>
-                  <small
-                    >Once a day, for the mods you added from a link. The Mods tab still looks when
-                    you ask.</small
-                  >
+                  <small>
+                    Once a day, for the mods you added from a link. The Mods tab still looks when
+                    you ask.
+                  </small>
                 </span>
                 <input
                   type="checkbox"
@@ -678,13 +694,17 @@
                     <button
                       role="radio"
                       aria-checked={channel === "stable"}
-                      onclick={() => (draft.updateChannel = "stable")}>Stable</button
+                      onclick={() => (draft.updateChannel = "stable")}
                     >
+                      Stable
+                    </button>
                     <button
                       role="radio"
                       aria-checked={channel === "dev"}
-                      onclick={() => (draft.updateChannel = "dev")}>Development</button
+                      onclick={() => (draft.updateChannel = "dev")}
                     >
+                      Development
+                    </button>
                   </div>
                 </div>
                 <!-- A fork's launcher may follow any branch of the fork that CI builds (launcher.yml publishes
@@ -706,9 +726,9 @@
                       {#each branches as branch (branch)}<option value={branch}></option>{/each}
                     </datalist>
                     <p class="dim note">
-                      Development builds of this branch of <span class="mono"
-                        >{app.info.updateChannels.dev.repository}</span
-                      >; only a build newer than yours installs.
+                      Development builds of this branch of <span class="mono">
+                        {app.info.updateChannels.dev.repository}
+                      </span>; only a build newer than yours installs.
                     </p>
                   </div>
                 {/if}
@@ -717,34 +737,39 @@
                 <button
                   class="link"
                   disabled={looked === "looking" || !supports(app.info, "updates")}
-                  onclick={() => void checkNow()}>Check now</button
+                  onclick={() => void checkNow()}
                 >
+                  Check now
+                </button>
                 {#if looked === "looking"}· Looking…{:else if app.update?.missingBuild}· {versionLabel(
                     app.update.version,
                     app.update.commit,
                   )}
                   is out, but not yet for this system.
-                  <button class="link" onclick={() => (app.showUpdateModal = true)}>Details</button
-                  >{:else if app.update?.switchTo}· {channelName(app.update.switchTo)}
+                  <button class="link" onclick={() => (app.showUpdateModal = true)}>
+                    Details
+                  </button>{:else if app.update?.switchTo}· {channelName(app.update.switchTo)}
                   {versionLabel(app.update.version, app.update.commit)} can replace this build.
-                  <button class="link" onclick={() => (app.showUpdateModal = true)}>Switch</button
-                  >{:else if looked === "found" || app.update}· {app.update
+                  <button class="link" onclick={() => (app.showUpdateModal = true)}>
+                    Switch
+                  </button>{:else if looked === "found" || app.update}· {app.update
                     ? versionLabel(app.update.version, app.update.commit)
                     : "A new version"} is out.
-                  <button class="link" onclick={() => (app.showUpdateModal = true)}>Update</button
-                  >{:else if looked === "none"}· You have the latest ({versionLabel(
+                  <button class="link" onclick={() => (app.showUpdateModal = true)}>
+                    Update
+                  </button>{:else if looked === "none"}· You have the latest ({versionLabel(
                     app.info?.version ?? "",
                     app.info?.commit,
                   )}).{:else if looked === "failed"}· Could not check: {lookError}.{/if}
                 {#if source && supports(app.info, "updates")}
-                  · <button class="link" onclick={() => void api.openUrl(source.page)}
-                    >Releases</button
-                  >
+                  · <button class="link" onclick={() => void api.openUrl(source.page)}>
+                    Releases
+                  </button>
                   {#if app.config?.developer}
-                    · <span class="mono"
-                      >{source.page.replace(/^https:\/\/|\/releases.*$/g, "")} · {source.channel ??
-                        "Stable"}</span
-                    >
+                    · <span class="mono">
+                      {source.page.replace(/^https:\/\/|\/releases.*$/g, "")} · {source.channel ??
+                        "Stable"}
+                    </span>
                   {/if}
                 {/if}
               </p>
@@ -755,9 +780,9 @@
               <label class="setting">
                 <span class="text">
                   <strong>Detailed game logs</strong>
-                  <small
-                    >More detail in the game's log. Turn on when we ask for it in a bug report.</small
-                  >
+                  <small>
+                    More detail in the game's log. Turn on when we ask for it in a bug report.
+                  </small>
                 </span>
                 <input
                   type="checkbox"
@@ -772,8 +797,9 @@
                 <label class="setting">
                   <span class="text">
                     <strong>Safe rendering</strong>
-                    <small>For a launcher that crashes or stays blank. The launcher restarts.</small
-                    >
+                    <small>
+                      For a launcher that crashes or stays blank. The launcher restarts.
+                    </small>
                   </span>
                   <input
                     type="checkbox"
@@ -786,9 +812,9 @@
               <label class="setting">
                 <span class="text">
                   <strong>Advanced save editing</strong>
-                  <small
-                    >Story flags and raw bytes in the save editor. Your saves are backed up first.</small
-                  >
+                  <small>
+                    Story flags and raw bytes in the save editor. Your saves are backed up first.
+                  </small>
                 </span>
                 <input
                   type="checkbox"
@@ -810,9 +836,9 @@
                 />
                 {#if !draft.root}
                   <p class="dim note">
-                    No copy yet? <button class="link" onclick={() => void api.openUrl(REPO_URL)}
-                      >Get OpenRAC</button
-                    >, then choose its folder here.
+                    No copy yet? <button class="link" onclick={() => void api.openUrl(REPO_URL)}>
+                      Get OpenRAC
+                    </button>, then choose its folder here.
                   </p>
                 {/if}
               {/if}
@@ -846,9 +872,9 @@
   <div class="save-bar" role="status">
     <span class="grow">You have unsaved changes.</span>
     <button disabled={saving} onclick={() => (draft = saved())}>Discard</button>
-    <button class="primary" disabled={saving || !!formError} onclick={() => void save(false)}
-      >Save</button
-    >
+    <button class="primary" disabled={saving || !!formError} onclick={() => void save(false)}>
+      Save
+    </button>
   </div>
 {/if}
 

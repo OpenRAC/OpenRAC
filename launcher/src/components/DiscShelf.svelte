@@ -565,9 +565,7 @@
 {#if game && v && next}
   <div class="shelf" bind:this={root} style={glow ? `--glow: ${glow}` : undefined}>
     <div
-      class="stage"
-      class:twisting
-      class:snap
+      class={["stage", { twisting, snap }]}
       bind:this={stage}
       onpointerdown={down}
       onpointermove={move}
@@ -590,13 +588,13 @@
         role="group"
       >
         {#each games as g, i (g.id)}
-          {@const gv = playerVersion(g)}
-          {@const near = Math.abs(i - at) <= 1}
+          {const gv = $derived(playerVersion(g))}
+          {const near = $derived(Math.abs(i - at) <= 1)}
           <button
-            class="slot"
-            class:on={i === at}
-            class:far={Math.abs(i - at) >= 2}
-            class:away={i === at && !!launching}
+            class={[
+              "slot",
+              { on: i === at, far: Math.abs(i - at) >= 2, away: i === at && !!launching },
+            ]}
             aria-current={i === at ? "true" : undefined}
             style={place(i)}
             inert={!near}
@@ -657,7 +655,7 @@
               <p class="save">Not playable yet · <b>{pct(rebuilt)}</b> of its code rebuilt</p>
             {:else}
               <!-- Not a class from the tone: "info" would match the .info box above. -->
-              <p class="save" class:ok={next.tone === "ok"} class:warn={next.tone === "warn"}>
+              <p class={["save", { ok: next.tone === "ok", warn: next.tone === "warn" }]}>
                 {next.status}
               </p>
             {/if}
@@ -683,24 +681,23 @@
                   aria-label={`${shortPhase(work)}${workPercent === null ? "" : `, ${workPercent} %`}: open the game's page`}
                 >
                   {#each [false, true] as ink (ink)}
-                    <span class="fill" class:ink aria-hidden="true"
-                      ><span class="label">{shortPhase(work)}</span><span class="num"
-                        >{workPercent === null ? "" : `${workPercent} %`}</span
-                      ></span
-                    >
+                    <span class={["fill", { ink }]} aria-hidden="true">
+                      <span class="label">{shortPhase(work)}</span><span class="num">
+                        {workPercent === null ? "" : `${workPercent} %`}
+                      </span>
+                    </span>
                   {/each}
                 </button>
               {:else if offers}
-                <button class="go" class:primary={next.primary} onclick={primary}>
-                  <span class="glyph a" aria-hidden="true">A</span><span class="label"
-                    >{continues ? "Continue" : next.label}</span
-                  >
+                <button class={["go", { primary: next.primary }]} onclick={primary}>
+                  <span class="glyph a" aria-hidden="true">A</span><span class="label">
+                    {continues ? "Continue" : next.label}
+                  </span>
                 </button>
               {/if}
-              <button onclick={openPage}
-                ><span class="glyph" aria-hidden="true">Y</span><span class="label">Game page</span
-                ></button
-              >
+              <button onclick={openPage}>
+                <span class="glyph" aria-hidden="true">Y</span><span class="label">Game page</span>
+              </button>
               {#if menu.length}<Menu items={menu} />{/if}
             </div>
             {#if startsGame && playable}
@@ -736,16 +733,19 @@
                 class="main"
                 onclick={() => {
                   follow(n);
-                }}><i></i>{n.title}</button
+                }}
               >
+                <i></i>{n.title}
+              </button>
               {#if n.kind === "crash" && n.game}
-                {@const crashedGame = n.game}
+                {const crashedGame = $derived(n.game)}
                 <button
                   class="x"
                   aria-label="Dismiss"
                   onclick={() => void dismissCrashes(crashedGame)}
-                  ><Icon name="x" size={12} /></button
                 >
+                  <Icon name="x" size={12} />
+                </button>
               {/if}
             </span>
           {/each}
@@ -756,13 +756,13 @@
     <footer class="foot">
       <div class="hints" aria-hidden="true">
         <!-- Up and down on the pad: two solid arrows, plainer than a ↕ in the font. -->
-        <span
-          ><span class="glyph"
-            ><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"
-              ><path d="M12 2.5l5.5 6.5h-11zM12 21.5l5.5-6.5h-11z" /></svg
-            ></span
-          >Games</span
-        >
+        <span>
+          <span class="glyph">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 2.5l5.5 6.5h-11zM12 21.5l5.5-6.5h-11z" />
+            </svg>
+          </span>Games
+        </span>
         <span><span class="glyph wide">LB</span><span class="glyph wide">RB</span>Tabs</span>
       </div>
     </footer>

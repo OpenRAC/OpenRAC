@@ -70,9 +70,9 @@
         }}
       />
       {#if modsView.query}
-        <button class="clear" aria-label={VIEW.clear} onclick={() => (modsView.query = "")}
-          ><Icon name="x" size={14} /></button
-        >
+        <button class="clear" aria-label={VIEW.clear} onclick={() => (modsView.query = "")}>
+          <Icon name="x" size={14} />
+        </button>
       {/if}
     </label>
     <div class="kinds" role="radiogroup" aria-label={VIEW.label}>
@@ -80,9 +80,11 @@
         <button
           role="radio"
           aria-checked={modsView.filter === f.id}
-          class:on={modsView.filter === f.id}
-          onclick={() => (modsView.filter = f.id)}>{f.label}<b>{total(f.id)}</b></button
+          class={{ on: modsView.filter === f.id }}
+          onclick={() => (modsView.filter = f.id)}
         >
+          {f.label}<b>{total(f.id)}</b>
+        </button>
       {/each}
     </div>
     <div class="kinds" role="radiogroup" aria-label={VIEW.sortLabel}>
@@ -90,9 +92,11 @@
         <button
           role="radio"
           aria-checked={modsView.sort === o.id}
-          class:on={modsView.sort === o.id}
-          onclick={() => (modsView.sort = o.id)}>{o.label}</button
+          class={{ on: modsView.sort === o.id }}
+          onclick={() => (modsView.sort = o.id)}
         >
+          {o.label}
+        </button>
       {/each}
     </div>
     <label class="checked">

@@ -25,7 +25,7 @@
   });
 </script>
 
-<div class="disc" class:idle class:small style={themeStyle(game)}>
+<div class={["disc", { idle, small }]} style={themeStyle(game)}>
   <div class="face">
     {#if print && !failed}
       <img
@@ -40,9 +40,9 @@
     {:else}
       <div class="label">
         {#if art}<img class="art" src={art} alt="" draggable="false" />{/if}
-        <span class="band"
-          ><b>{name.series}</b>{#if name.game}<small>{name.game}</small>{/if}</span
-        >
+        <span class="band">
+          <b>{name.series}</b>{#if name.game}<small>{name.game}</small>{/if}
+        </span>
         <span class="hub"></span>
       </div>
     {/if}

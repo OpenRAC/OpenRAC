@@ -249,8 +249,10 @@
       class="back"
       aria-label={T.MOD_PAGE.back}
       title={T.MOD_PAGE.back}
-      onclick={() => void back()}><Icon name="arrow" size={18} /></button
+      onclick={() => void back()}
     >
+      <Icon name="arrow" size={18} />
+    </button>
     <ol>
       <li><button class="crumb" onclick={() => void back()}>{backTo}</button></li>
       <li aria-current="page"><Icon name="next" size={14} /><span>{mod.name}</span></li>
@@ -263,39 +265,39 @@
       <p class="desc">{plainHead}</p>
     </header>
   {:else}
-    <section class="panel head" class:off={!mod.enabled && mod.kind !== "tool"}>
+    <section class={["panel head", { off: !mod.enabled && mod.kind !== "tool" }]}>
       <div class="title">
         <h2 bind:this={heading} tabindex="-1">{mod.name}</h2>
         <p class="meta">
           <span>{mod.version}</span>
           {#if mod.author}<span>{mod.author}</span>{/if}
-          {#if source}<span
-              >{T.fromSource(sourceLabel(source.url))}{#if source.pin}, {source.pinReason ===
+          {#if source}<span>
+              {T.fromSource(sourceLabel(source.url))}{#if source.pin}, {source.pinReason ===
                 "shared"
                   ? T.pinnedShared
                   : source.pinReason === "rollback"
                     ? T.pinnedRollback
-                    : T.keptAt(source.version)}{/if}</span
-            >{/if}
-          <span class={`kind ${kind.tone}`} title={modHint(mod.kind)}
-            ><span class="dot"></span>{kind.text}</span
-          >
+                    : T.keptAt(source.version)}{/if}
+            </span>{/if}
+          <span class={`kind ${kind.tone}`} title={modHint(mod.kind)}>
+            <span class="dot"></span>{kind.text}
+          </span>
         </p>
         {#if mod.description}<p class="desc">{mod.description}</p>{/if}
       </div>
       <div class="actions">
         {#if mod.tool}
-          <button class="primary" title={T.MOD_PAGE.openToolHint(mod.name)} onclick={ontool}
-            ><Icon name="external" size={16} />{T.MOD_PAGE.openTool}</button
-          >
+          <button class="primary" title={T.MOD_PAGE.openToolHint(mod.name)} onclick={ontool}>
+            <Icon name="external" size={16} />{T.MOD_PAGE.openTool}
+          </button>
         {/if}
         {#if update && !source?.pin}
-          <button disabled={updating} onclick={onupdate}
-            >{#if updating}<span class="spinner"></span>{:else}<Icon
+          <button disabled={updating} onclick={onupdate}>
+            {#if updating}<span class="spinner"></span>{:else}<Icon
                 name="refresh"
                 size={16}
-              />{/if}{T.MOD_PAGE.update(update.available)}</button
-          >
+              />{/if}{T.MOD_PAGE.update(update.available)}
+          </button>
         {/if}
         {#if mod.kind === "tool"}
           <!-- A tool can't be off: its switch shows on, greyed, and says why. -->
@@ -323,7 +325,7 @@
             />
           </label>
         {:else}
-          <label class="power" class:on={mod.enabled}>
+          <label class={["power", { on: mod.enabled }]}>
             <span>{mod.enabled ? T.MOD_PAGE.on : T.MOD_PAGE.off}</span>
             <input
               type="checkbox"
@@ -374,9 +376,9 @@
             {#if source}
               <dt>{T.PANEL.source}</dt>
               <dd>
-                <span class="mono">{source.url}</span>{#if source.path}&nbsp;(<span class="mono"
-                    >{source.path}/</span
-                  >){/if}{#if source.tag}, {source.tag}{/if}
+                <span class="mono">{source.url}</span>{#if source.path}&nbsp;(<span class="mono">
+                    {source.path}/
+                  </span>){/if}{#if source.tag}, {source.tag}{/if}
               </dd>
             {/if}
             {#if mod.license}<dt>{T.PANEL.license}</dt>
@@ -423,8 +425,9 @@
                 <button
                   class="small"
                   onclick={() => void guardShown(api.openUrl(T.reportUrl(mod.id)))}
-                  ><Icon name="external" size={14} />{T.SAFETY.report}</button
                 >
+                  <Icon name="external" size={14} />{T.SAFETY.report}
+                </button>
               </dd>
             </dl>
           </div>
@@ -434,8 +437,8 @@
   {/if}
 
   {#if builtIn}
-    {@const bake = builtIn.bake}
-    {@const job = builtIn.job}
+    {const bake = $derived(builtIn.bake)}
+    {const job = $derived(builtIn.job)}
     <section class="panel bake" aria-labelledby={`${mod.id}-bake`}>
       <div class="bake-text">
         <h3 id={`${mod.id}-bake`}>{T.ENHANCED.lightingTitle}</h3>
@@ -476,13 +479,13 @@
       {#if !job && (bake.available || bake.ready + bake.partial + bake.failed > 0)}
         <div class="bake-actions">
           {#if bake.available}
-            <button class:ghost={bake.ready >= bake.levels} onclick={builtIn.onbake}
-              ><Icon name="refresh" size={16} />{bake.ready >= bake.levels
+            <button class={{ ghost: bake.ready >= bake.levels }} onclick={builtIn.onbake}>
+              <Icon name="refresh" size={16} />{bake.ready >= bake.levels
                 ? T.ENHANCED.again
                 : bake.partial
                   ? T.ENHANCED.goOn
-                  : T.ENHANCED.prepare}</button
-            >
+                  : T.ENHANCED.prepare}
+            </button>
           {/if}
           {#if bake.ready + bake.partial + bake.failed > 0}
             <!-- Under the main one, plainer: it takes away what took a while to make. -->
@@ -490,8 +493,10 @@
               class="ghost small danger"
               disabled={gameRunning()}
               title={gameRunning() ? "Close the game first" : undefined}
-              onclick={builtIn.ondelete}><Icon name="trash" size={14} />{T.ENHANCED.remove}</button
+              onclick={builtIn.ondelete}
             >
+              <Icon name="trash" size={14} />{T.ENHANCED.remove}
+            </button>
           {/if}
         </div>
       {/if}
@@ -500,16 +505,17 @@
 
   {#if mod.settings.length}
     {#if split}
-      <div class="tabs" role="tablist" aria-label={T.KEYBOARD_MOUSE.tabsLabel} use:tablist>
+      <div class="tabs" role="tablist" aria-label={T.KEYBOARD_MOUSE.tabsLabel} {@attach tablist}>
         {#each [false, true] as gyro (gyro)}
           <button
             role="tab"
             aria-selected={gyroTab === gyro}
             tabindex={gyroTab === gyro ? 0 : -1}
-            class:on={gyroTab === gyro}
+            class={{ on: gyroTab === gyro }}
             onclick={() => (gyroTab = gyro)}
-            >{gyro ? T.KEYBOARD_MOUSE.tabGyro : T.KEYBOARD_MOUSE.tabKeys}</button
           >
+            {gyro ? T.KEYBOARD_MOUSE.tabGyro : T.KEYBOARD_MOUSE.tabKeys}
+          </button>
         {/each}
       </div>
     {/if}
@@ -524,13 +530,15 @@
                 aria-checked={isPreset(shown, presets, p)}
                 onclick={() => {
                   applyPreset(p);
-                }}>{p?.name ?? T.KEYBIND.defaults}</button
+                }}
               >
+                {p?.name ?? T.KEYBIND.defaults}
+              </button>
             {/each}
           </div>
         </div>
       {/if}
-      <div class="status" class:failed={saveState === "failed"} role="status" aria-live="polite">
+      <div class={["status", { failed: saveState === "failed" }]} role="status" aria-live="polite">
         {#if saveState === "waiting" || saveState === "saving"}
           <span class="spinner"></span>{T.SAVE.saving}
         {:else if saveState === "failed"}
@@ -541,9 +549,9 @@
           <Icon name="check" size={15} />{T.SAVE.idle}
         {/if}
       </div>
-      <button class="small reset-all" disabled={!changed.length} onclick={() => void resetAll()}
-        ><Icon name="reset" size={14} />{T.MOD_PAGE.resetAll}</button
-      >
+      <button class="small reset-all" disabled={!changed.length} onclick={() => void resetAll()}>
+        <Icon name="reset" size={14} />{T.MOD_PAGE.resetAll}
+      </button>
     </div>
     {#if failure}<div class="failure"><Reason text={failure} tone="err" role="alert" /></div>{/if}
 

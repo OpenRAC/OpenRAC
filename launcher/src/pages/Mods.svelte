@@ -298,7 +298,7 @@
       <div class="page" style={themeStyle(shown.id)} in:fly={arrive()}>
         <div class="intro">
           <div class="grow">
-            <h1 class:plain={onAndroid}>{onAndroid ? "Mods" : shown.title}</h1>
+            <h1 class={{ plain: onAndroid }}>{onAndroid ? "Mods" : shown.title}</h1>
             {#if v ? !early(v) : played}<p class="muted lead">{PAGE.lead}</p>{/if}
           </div>
           {#if onAndroid}
@@ -365,16 +365,16 @@
             <h2>{PAGE.noneTitle}</h2>
             <p class="muted">{PAGE.noneLine}</p>
             <p>
-              <button class="link" onclick={() => void guardShown(api.openUrl(SITE_URL))}
-                >{PAGE.noneLink}<Icon name="external" size={14} /></button
-              >
+              <button class="link" onclick={() => void guardShown(api.openUrl(SITE_URL))}>
+                {PAGE.noneLink}<Icon name="external" size={14} />
+              </button>
             </p>
           </section>
         {:else}
-          {@const scope = { kind: "version" as const, key: v.key }}
-          {@const adder = action(v, "overrides-add")}
-          {@const dirs = folders(v)}
-          {@const current = shownTab(v)}
+          {const scope = $derived({ kind: "version" as const, key: v.key })}
+          {const adder = $derived(action(v, "overrides-add"))}
+          {const dirs = $derived(folders(v))}
+          {const current = $derived(shownTab(v))}
 
           {#if early(v) && !playable(v)}
             <!-- Honest about early access, in a line: what works, what comes later. -->
@@ -386,7 +386,12 @@
             <p class="muted">{PAGE.packLaterLine}</p>
           {/if}
 
-          {#if !onModPage}<div class="tabs" role="tablist" aria-label={PAGE.tabsLabel} use:tablist>
+          {#if !onModPage}<div
+              class="tabs"
+              role="tablist"
+              aria-label={PAGE.tabsLabel}
+              {@attach tablist}
+            >
               {#snippet tabButton(t: (typeof TABS)[number])}
                 <button
                   role="tab"
@@ -394,9 +399,11 @@
                   aria-controls="mods-panel"
                   aria-selected={current === t.id}
                   tabindex={current === t.id ? 0 : -1}
-                  class:on={current === t.id}
-                  onclick={() => (tab = t.id)}><Icon name={t.icon} size={16} />{t.label}</button
+                  class={{ on: current === t.id }}
+                  onclick={() => (tab = t.id)}
                 >
+                  <Icon name={t.icon} size={16} />{t.label}
+                </button>
               {/snippet}
               <!-- My mods is the hub for every mod (textures and sounds too); the rest are tools
                    that make them, set apart behind a line and their own label. -->
@@ -512,12 +519,12 @@
                 ]}
               />
               <div class="row">
-                <button class="small" onclick={openStorage}
-                  ><Icon name="folder" size={14} />{EDITOR.folders}</button
-                >
-                <button class="small" onclick={() => void guardShown(api.openUrl(EDITOR_DOCS_URL))}
-                  ><Icon name="book" size={14} />{EDITOR.docs}</button
-                >
+                <button class="small" onclick={openStorage}>
+                  <Icon name="folder" size={14} />{EDITOR.folders}
+                </button>
+                <button class="small" onclick={() => void guardShown(api.openUrl(EDITOR_DOCS_URL))}>
+                  <Icon name="book" size={14} />{EDITOR.docs}
+                </button>
               </div>
             </details>
           {/if}

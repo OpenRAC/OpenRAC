@@ -167,12 +167,7 @@
 
 <svelte:window {onkeydown} />
 
-<section
-  class="start-over"
-  class:panel={!bare}
-  class:bare
-  aria-label={bare ? undefined : RESET.title}
->
+<section class={["start-over", { panel: !bare, bare }]} aria-label={bare ? undefined : RESET.title}>
   {#if !bare}
     <h2>{RESET.title}</h2>
     <p class="muted lead">{RESET.lead}</p>
@@ -225,9 +220,9 @@
 </section>
 
 {#if asking}
-  {@const kind = asking.kind}
-  {@const sum = total(chosen)}
-  <div class="overlay" role="presentation" use:modal>
+  {const kind = $derived(asking.kind)}
+  {const sum = $derived(total(chosen))}
+  <div class="overlay" role="presentation" {@attach modal}>
     <button class="backdrop" onclick={close} tabindex="-1" aria-label={RESET.cancel}></button>
     <div
       class="dialog rise"
@@ -264,11 +259,9 @@
             <input type="checkbox" bind:checked={asking.withEdits} disabled={asking.working} />
             <span>
               <strong>{RESET.withEdits}</strong>
-              <span class="muted"
-                >{theirs
-                  .map((p) => `${PART_TEXT[p.part].title} (${partSize(p)})`)
-                  .join(", ")}.</span
-              >
+              <span class="muted">
+                {theirs.map((p) => `${PART_TEXT[p.part].title} (${partSize(p)})`).join(", ")}.
+              </span>
             </span>
           </label>
         {/if}
@@ -283,9 +276,9 @@
 
       <div class="actions">
         {#if asking.preview}
-          <span class="muted grow"
-            >{anything(chosen) ? RESET.inAll(size(sum.bytes)) : RESET.nothing}</span
-          >
+          <span class="muted grow">
+            {anything(chosen) ? RESET.inAll(size(sum.bytes)) : RESET.nothing}
+          </span>
         {/if}
         <button class="ghost" onclick={close} disabled={asking.working}>{RESET.cancel}</button>
         <button
@@ -303,7 +296,7 @@
 {/if}
 
 {#if exporting}
-  <div class="overlay" role="presentation" use:modal>
+  <div class="overlay" role="presentation" {@attach modal}>
     <button class="backdrop" onclick={closeExport} tabindex="-1" aria-label={EXPORT_AGAIN.cancel}
     ></button>
     <div
@@ -322,9 +315,9 @@
       <p class="muted"><Icon name="info" size={14} /> {EXPORT_AGAIN.closeEditor}</p>
       <div class="actions">
         <button class="ghost" onclick={closeExport}>{EXPORT_AGAIN.cancel}</button>
-        <button class="primary" onclick={confirmExport}
-          ><Icon name="refresh" size={16} />{EXPORT_AGAIN.confirm}</button
-        >
+        <button class="primary" onclick={confirmExport}>
+          <Icon name="refresh" size={16} />{EXPORT_AGAIN.confirm}
+        </button>
       </div>
     </div>
   </div>

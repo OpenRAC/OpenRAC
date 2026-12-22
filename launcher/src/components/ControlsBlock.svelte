@@ -114,18 +114,20 @@
   <div class="setting">
     <span class="text">
       <strong>Keyboard and mouse</strong>
-      <small
-        >Your keys, the mouse and the gyro{version ? ` for ${version.title}` : ""}. A controller's
-        buttons are set in the game's menu, under Controls.</small
-      >
+      <small>
+        Your keys, the mouse and the gyro{version ? ` for ${version.title}` : ""}. A controller's
+        buttons are set in the game's menu, under Controls.
+      </small>
     </span>
     <button
       class="small"
       disabled={!version}
       onclick={() => {
         if (version) onkeyboard(version.key);
-      }}>Open<Icon name="next" size={14} /></button
+      }}
     >
+      Open<Icon name="next" size={14} />
+    </button>
   </div>
 
   {#if failed}
@@ -135,46 +137,48 @@
   {#each sections as section (section)}
     <h3>{section === "Game" ? "Hotkeys" : section + " hotkeys"}</h3>
     {#each rows.filter((r) => r.section === section) as row (row.id)}
-      {@const keys = shortcutKeys(row.keys)}
+      {const keys = $derived(shortcutKeys(row.keys))}
       <div class="setting shortcut">
         <span class="text">
           <strong>{row.name}</strong>
           {#if waiting?.id === row.id}
-            <small class="warn" role="status"
-              >Press a key, with Ctrl, Shift or Alt if you like. Escape cancels, Delete clears.</small
-            >
+            <small class="warn" role="status">
+              Press a key, with Ctrl, Shift or Alt if you like. Escape cancels, Delete clears.
+            </small>
           {:else if clashes[row.id]}
             <small class="warn">Also {clashes[row.id]?.join(", ")}</small>
           {/if}
         </span>
         <div class="caps" role="group" aria-label={row.name}>
           {#each [0, 1] as slot (slot)}
-            {@const key = keys[slot]}
-            {@const busy = waiting?.id === row.id && waiting.slot === slot}
+            {const key = $derived(keys[slot])}
+            {const busy = $derived(waiting?.id === row.id && waiting.slot === slot)}
             {#if key !== undefined || slot === keys.length || busy}
               <span class="cap-wrap">
                 <button
-                  class="cap"
-                  class:waiting={busy}
-                  class:empty={!key && !busy}
-                  class:clash={!!key && !!clashes[row.id]}
+                  class={[
+                    "cap",
+                    { waiting: busy, empty: !key && !busy, clash: !!key && !!clashes[row.id] },
+                  ]}
                   aria-label={busy
                     ? "Press a key"
                     : key
                       ? `${row.name}: ${shortcutLabel(key)}. Change`
                       : `${row.name}: add a key`}
                   onclick={() => (waiting = { id: row.id, slot })}
-                  >{#if busy}Press a key…{:else if key}{shortcutLabel(key)}{:else}<span class="add"
-                      >{slot === 0 ? "None" : "Add"}</span
-                    >{/if}</button
-                >{#if key && !busy}<button
+                >
+                  {#if busy}Press a key…{:else if key}{shortcutLabel(key)}{:else}<span class="add">
+                      {slot === 0 ? "None" : "Add"}
+                    </span>{/if}
+                </button>{#if key && !busy}<button
                     class="clear"
                     aria-label={`Remove ${shortcutLabel(key)} from ${row.name}`}
                     title={`Remove ${shortcutLabel(key)}`}
                     onclick={() =>
                       void save(row.id, shortcutValue(keys.filter((_, i) => i !== slot)))}
-                    ><Icon name="x" size={14} /></button
-                  >{/if}
+                  >
+                    <Icon name="x" size={14} />
+                  </button>{/if}
               </span>
             {:else}
               <span></span>
@@ -187,8 +191,10 @@
             title={row.keys === row.defaults
               ? "The default"
               : `Back to ${row.defaults.split(",").map(shortcutLabel).join(" or ")}`}
-            onclick={() => void save(row.id, null)}><Icon name="reset" size={16} /></button
+            onclick={() => void save(row.id, null)}
           >
+            <Icon name="reset" size={16} />
+          </button>
         </div>
       </div>
     {/each}

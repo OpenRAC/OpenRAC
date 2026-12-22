@@ -12,7 +12,7 @@
 
 <!-- A controller's moves between the two columns (pad.ts, steer): right from the list goes to the
      page's main button, left from the page to the entry open; up and down stay in their column. -->
-<div class="frame" class:narrow={sideList.narrow && !onAndroid}>
+<div class={["frame", { narrow: sideList.narrow && !onAndroid }]}>
   {#if onAndroid}
     <aside>{@render list()}</aside>
     <div class="content">{@render children()}</div>

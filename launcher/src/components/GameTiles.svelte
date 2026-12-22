@@ -106,8 +106,7 @@
   {#each tiles as t (t.id)}
     <button
       id={`tile-${t.id}`}
-      class="tile"
-      class:alert={t.alert}
+      class={["tile", { alert: t.alert }]}
       role="tab"
       aria-selected={tab === t.id}
       aria-controls={`tile-panel-${t.id}`}

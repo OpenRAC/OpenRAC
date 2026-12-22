@@ -24,7 +24,7 @@
 </script>
 
 {#if shown}
-  <div class="overlay" role="presentation" use:modal>
+  <div class="overlay" role="presentation" {@attach modal}>
     <div class="backdrop"></div>
     <div class="modal rise" role="dialog" aria-modal="true" aria-labelledby="mods-intro-title">
       <div class="header">
@@ -42,9 +42,9 @@
         <p class="fine"><b>{T.noResponsibility}</b> {T.responsibility}</p>
       </div>
       <div class="actions">
-        <button class="ghost grow" onclick={() => void guardShown(api.openUrl(READ_MORE_URL))}
-          >{T.readMore}</button
-        >
+        <button class="ghost grow" onclick={() => void guardShown(api.openUrl(READ_MORE_URL))}>
+          {T.readMore}
+        </button>
         <button onclick={() => void close(true)}>{T.checkedOnly}</button>
         <button class="primary" onclick={() => void close(false)}>{T.understand}</button>
       </div>

@@ -14,11 +14,12 @@
   onclick={() => (app.page = "library")}
   title={`The ${what} of this game. Choose another in Games.`}
   aria-label={`${title}: choose another game in Games`}
-  ><span class="mark" aria-hidden="true"></span><span class="name">{title}</span><Icon
+>
+  <span class="mark" aria-hidden="true"></span><span class="name">{title}</span><Icon
     name="library"
     size={16}
-  /></button
->
+  />
+</button>
 
 <style>
   .game {

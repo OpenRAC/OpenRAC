@@ -52,7 +52,7 @@
   <p class="problem"><Icon name="warn" size={16} />{store.loadError}</p>
 {:else if store.mods && store.mods.length > 0}
   {#each store.mods.filter((m) => own(m).length > 0) as m (m.id)}
-    {@const dirty = changedKeys(m).length > 0}
+    {const dirty = $derived(changedKeys(m).length > 0)}
     <section class="mod" aria-labelledby={`msd-${m.id}-h`}>
       <h3 id={`msd-${m.id}-h`}>{m.title || m.name} <span class="from">{m.name}</span></h3>
       {#if !m.found}
@@ -61,13 +61,13 @@
       <ul class="rows">
         {#each own(m) as f (f.key)}
           <li class="line">
-            <label for={`msd-${m.id}-${f.key}`}
-              >{f.name}{#if get(m.id, f.key) !== f.value}<span
+            <label for={`msd-${m.id}-${f.key}`}>
+              {f.name}{#if get(m.id, f.key) !== f.value}<span
                   class="mark"
                   role="img"
                   aria-label="changed"
-                ></span>{/if}</label
-            >
+                ></span>{/if}
+            </label>
             {#if f.choices && f.choices.length > f.max - f.min}
               <select
                 id={`msd-${m.id}-${f.key}`}
@@ -113,18 +113,20 @@
           <p class="ok"><Icon name="save" size={16} />{savedNote[m.id]}</p>
         {/if}
         <div class="row">
-          <span class="grow dim"
-            >{dirty
+          <span class="grow dim">
+            {dirty
               ? `These save into ${m.name}'s file, not the card (with its fields in the weapon list).`
-              : "No changes here."}</span
-          >
+              : "No changes here."}
+          </span>
           <button
             class="ghost"
             onclick={() => {
               reset(m);
             }}
-            disabled={!dirty || store.busy !== null}>Reset</button
+            disabled={!dirty || store.busy !== null}
           >
+            Reset
+          </button>
           <button
             class="primary"
             onclick={() => save(m)}

@@ -91,8 +91,10 @@
       <small class="status">
         {#if installed}
           {#if app.editor?.chosen}{installed}, from
-            <span class="mono">{app.editor.folder}</span
-            >{:else if app.editor?.installedApp}{installed}, installed{:else}{installed}, downloaded{/if}
+            <span class="mono">
+              {app.editor.folder}
+            </span>{:else if app.editor?.installedApp}{installed}, installed{:else}{installed},
+            downloaded{/if}
         {:else}
           Not downloaded
         {/if}

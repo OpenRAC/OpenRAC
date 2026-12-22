@@ -126,15 +126,19 @@
 
 <div class="caps" role="group" aria-label={s.name}>
   {#each slots as slot (slot)}
-    {@const name = binds[slot]}
+    {const name = $derived(binds[slot])}
     {#if name !== undefined || slot === binds.length || capturing === slot}
       <span class="cap-wrap">
         <button
           bind:this={caps[slot]}
-          class="cap"
-          class:waiting={capturing === slot}
-          class:empty={!name && capturing !== slot}
-          class:clash={!!name && clashing.includes(name)}
+          class={[
+            "cap",
+            {
+              waiting: capturing === slot,
+              empty: !name && capturing !== slot,
+              clash: !!name && clashing.includes(name),
+            },
+          ]}
           aria-label={capturing === slot
             ? T.KEYBIND.press
             : name
@@ -143,17 +147,22 @@
           onclick={() => {
             start(slot);
           }}
-          >{#if capturing === slot}{T.KEYBIND.press}{:else if name}{bindLabel(name)}{:else}<span
-              class="add">{slot === 0 ? T.KEYBIND.none : T.KEYBIND.add}</span
-            >{/if}</button
-        >{#if name && capturing !== slot}<button
+        >
+          {#if capturing === slot}{T.KEYBIND.press}{:else if name}{bindLabel(name)}{:else}<span
+              class="add"
+            >
+              {slot === 0 ? T.KEYBIND.none : T.KEYBIND.add}
+            </span>{/if}
+        </button>{#if name && capturing !== slot}<button
             class="clear"
             aria-label={T.clearBindAria(s.name, bindSpoken(name))}
             title={T.clearBindAria(s.name, bindSpoken(name))}
             onclick={() => {
               clear(slot);
-            }}><Icon name="x" size={14} /></button
-          >{/if}
+            }}
+          >
+            <Icon name="x" size={14} />
+          </button>{/if}
       </span>
     {/if}
   {/each}

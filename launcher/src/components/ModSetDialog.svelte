@@ -39,7 +39,7 @@
   }}
 />
 
-<div class="overlay" role="presentation" use:modal>
+<div class="overlay" role="presentation" {@attach modal}>
   <button class="backdrop" onclick={close} tabindex="-1" aria-label={T.close}></button>
   <div
     class="modal rise"

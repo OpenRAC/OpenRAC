@@ -6,6 +6,8 @@
   // its grip drags it, or Up and Down), remove one. Every change is instant. Adding is AddMod's
   // (lib/addMods.ts), a texture pack's .zip too. The packs are the game's, shared by its discs. With
   // many mods, My mods' toolbar (lib/modsView.svelte.ts) finds them and sorts them by name.
+  import { fromAction } from "svelte/attachments";
+
   import {
     api,
     ask,
@@ -293,9 +295,9 @@
       <div class="grow">
         <h2>{PACKS.title}</h2>
         <p class="dim sub">
-          {PACKS.sub}{#if packs.length > 1}<span title={PACKS.moveDownTitle}
-              >&nbsp;· {PACKS.orderHint}</span
-            >{/if}
+          {PACKS.sub}{#if packs.length > 1}<span title={PACKS.moveDownTitle}>
+              &nbsp;· {PACKS.orderHint}
+            </span>{/if}
         </p>
       </div>
     </div>
@@ -304,7 +306,7 @@
       <!-- The player's own texture pack: one per game, above the others, made on Make your own. -->
       <!-- An empty pack is off and cannot be turned on: there is nothing to use until a texture
            is added. -->
-      <div class="pack own" class:off={!pack.ownEnabled || !pack.enabled || pack.packCount === 0}>
+      <div class={["pack own", { off: !pack.ownEnabled || !pack.enabled || pack.packCount === 0 }]}>
         <input
           type="checkbox"
           role="switch"
@@ -317,9 +319,9 @@
         />
         <div class="grow">
           <div class="name">
-            {TEXTURES.name}<span class="tag" title={TEXTURES.badgeHint}
-              ><Icon name="image" size={12} />{TEXTURES.badge}</span
-            >
+            {TEXTURES.name}<span class="tag" title={TEXTURES.badgeHint}>
+              <Icon name="image" size={12} />{TEXTURES.badge}
+            </span>
           </div>
           <div class="dim small-text">{packSummary(pack)}</div>
         </div>
@@ -354,17 +356,19 @@
             disabled={playing}
             aria-label={`Remove ${TEXTURES.name}`}
             title={PACKS.remove}
-            onclick={() => void removeOwn()}><Icon name="trash" size={14} /></button
+            onclick={() => void removeOwn()}
           >
+            <Icon name="trash" size={14} />
+          </button>
         {/if}
       </div>
     {/if}
 
     {#if pack?.pcsx2 && pcsx2Shown}
-      {@const p = pack.pcsx2}
+      {const p = $derived(pack.pcsx2)}
       <!-- The PCSX2 pack: its own switch; removing it forgets the folder (desktop) or deletes the
            unpacked copy (Android). -->
-      <div class="pack" class:off={!p.enabled || !pack.enabled || p.broken}>
+      <div class={["pack", { off: !p.enabled || !pack.enabled || p.broken }]}>
         <input
           type="checkbox"
           role="switch"
@@ -375,11 +379,11 @@
         />
         <div class="grow">
           <div class="name">
-            {p.name}<span class="tag" title={PCSX2.badgeHint}
-              ><Icon name="image" size={12} />{PCSX2.badge}</span
-            >
+            {p.name}<span class="tag" title={PCSX2.badgeHint}>
+              <Icon name="image" size={12} />{PCSX2.badge}
+            </span>
           </div>
-          <div class="dim small-text" class:warn={p.broken}>{pcsx2Summary(pack)}</div>
+          <div class={["dim small-text", { warn: p.broken }]}>{pcsx2Summary(pack)}</div>
           {#if p.warning && !p.broken}<div class="dim small-text">{p.warning}</div>{/if}
         </div>
         <button
@@ -387,8 +391,10 @@
           disabled={playing}
           aria-label={`Remove ${p.name}`}
           title={PACKS.remove}
-          onclick={() => void removePcsx2()}><Icon name="trash" size={14} /></button
+          onclick={() => void removePcsx2()}
         >
+          <Icon name="trash" size={14} />
+        </button>
       </div>
     {/if}
 
@@ -400,17 +406,17 @@
       <!-- The search found only the texture pack: nothing more to say. -->
     {:else}
       <ul
-        use:dragSort={{
+        {@attach fromAction(dragSort, () => ({
           enabled: movable() && !moving,
           onmove: (from, to) => void moveTo(shown[from], shown[to]),
-        }}
+        }))}
       >
         {#each shown as p, i (p.id)}
-          <li class="pack" class:off={!p.enabled}>
+          <li class={["pack", { off: !p.enabled }]}>
             {#if movable() && shown.length > 1}
-              <span class="grip" data-grip title={VIEW.grip(p.name)} aria-hidden="true"
-                ><Icon name="grip" size={16} /></span
-              >
+              <span class="grip" data-grip title={VIEW.grip(p.name)} aria-hidden="true">
+                <Icon name="grip" size={16} />
+              </span>
             {/if}
             <input
               type="checkbox"
@@ -437,16 +443,19 @@
                   aria-label={`Move ${p.name} up`}
                   title={PACKS.moveUpTitle}
                   disabled={moving || i === 0}
-                  onclick={() => void moveTo(p, shown[i - 1])}><Icon name="up" size={14} /></button
+                  onclick={() => void moveTo(p, shown[i - 1])}
                 >
+                  <Icon name="up" size={14} />
+                </button>
                 <button
                   class="icon"
                   aria-label={`Move ${p.name} down`}
                   title={PACKS.moveDownTitle}
                   disabled={moving || i === shown.length - 1}
                   onclick={() => void moveTo(p, shown[i + 1])}
-                  ><Icon name="down" size={14} /></button
                 >
+                  <Icon name="down" size={14} />
+                </button>
               {/if}
               <button
                 class="icon remove"
@@ -455,8 +464,10 @@
                 title={PACKS.remove}
                 onclick={() => {
                   void remove(p);
-                }}><Icon name="trash" size={14} /></button
+                }}
               >
+                <Icon name="trash" size={14} />
+              </button>
             </div>
           </li>
         {/each}

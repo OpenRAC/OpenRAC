@@ -173,7 +173,7 @@
 
 <svelte:window {onkeydown} />
 
-<div class="overlay" role="presentation" use:modal>
+<div class="overlay" role="presentation" {@attach modal}>
   <button class="backdrop" onclick={close} tabindex="-1" aria-label={TRANSFER.cancel}></button>
   <div
     class="dialog rise"
@@ -240,10 +240,10 @@
               checked={pick === null}
               onchange={() => (pick = null)}
             />
-            <span
-              ><strong>{TRANSFER.exportAll}</strong>
-              <span class="muted">({savesCount(used.length)})</span></span
-            >
+            <span>
+              <strong>{TRANSFER.exportAll}</strong>
+              <span class="muted">({savesCount(used.length)})</span>
+            </span>
           </label>
           {#each used as s (s.slotIndex)}
             <label class="choice">
@@ -283,10 +283,10 @@
               checked={!replaceAll}
               onchange={() => (replaceAll = false)}
             />
-            <span
-              ><strong>{TRANSFER.merge}</strong>
-              <span class="muted">{TRANSFER.mergeLine}</span></span
-            >
+            <span>
+              <strong>{TRANSFER.merge}</strong>
+              <span class="muted">{TRANSFER.mergeLine}</span>
+            </span>
           </label>
           <label class="choice">
             <input
@@ -295,19 +295,19 @@
               checked={replaceAll}
               onchange={() => (replaceAll = true)}
             />
-            <span
-              ><strong>{TRANSFER.replace}</strong>
-              <span class="muted"
-                >{mode === "copy" ? TRANSFER.copyReplaceLine : TRANSFER.replaceLine}</span
-              ></span
-            >
+            <span>
+              <strong>{TRANSFER.replace}</strong>
+              <span class="muted">
+                {mode === "copy" ? TRANSFER.copyReplaceLine : TRANSFER.replaceLine}
+              </span>
+            </span>
           </label>
         </div>
         <ul class="slots">
           {#each preview.slots as s (slotKey(s.slot))}
-            {@const key = slotKey(s.slot)}
+            {const key = $derived(slotKey(s.slot))}
             <li>
-              <label class:off={replaceAll}>
+              <label class={{ off: replaceAll }}>
                 <input
                   type="checkbox"
                   checked={replaceAll || ticked.has(key)}
@@ -318,7 +318,7 @@
                 />
                 <span class="named">
                   <strong>{slotLine(s.slot)}</strong>
-                  <span class:replaces={!!s.replaces} class="muted">{replacesLine(s)}</span>
+                  <span class={["muted", { replaces: !!s.replaces }]}>{replacesLine(s)}</span>
                 </span>
               </label>
             </li>

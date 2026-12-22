@@ -438,13 +438,13 @@
         <p>{failure.line}</p>
         <div class="row">
           {#if failure.next !== "none" && NEXT_LABEL[failure.next]}
-            <button class="small primary" onclick={() => void take(failure.next)}
-              >{NEXT_LABEL[failure.next]}</button
-            >
+            <button class="small primary" onclick={() => void take(failure.next)}>
+              {NEXT_LABEL[failure.next]}
+            </button>
           {/if}
-          <button class="small ghost" aria-expanded={details} onclick={() => (details = !details)}
-            >{details ? "Hide details" : "Show details"}</button
-          >
+          <button class="small ghost" aria-expanded={details} onclick={() => (details = !details)}>
+            {details ? "Hide details" : "Show details"}
+          </button>
           <button class="small ghost" onclick={() => (dismissed = failed.key)}>Dismiss</button>
         </div>
         {#if details}<pre class="details">{failure.details || "It printed nothing."}</pre>{/if}
@@ -464,9 +464,9 @@
               onchange={(e) => (picked = Number(e.currentTarget.value))}
               disabled={!!busy || !!extracting}
             >
-              {#each levelsOf(version.game) as l (l.number)}<option value={l.number}
-                  >{l.name}</option
-                >{/each}
+              {#each levelsOf(version.game) as l (l.number)}<option value={l.number}>
+                  {l.name}
+                </option>{/each}
             </select>
           {/if}
           <button
@@ -536,9 +536,9 @@
                   onchange={(e) => (planetPicked = Number(e.currentTarget.value))}
                   disabled={toolDisabled(tool)}
                 >
-                  {#each planetLevels as n (n)}<option value={n}
-                      >{levelName(version.game, n)}</option
-                    >{/each}
+                  {#each planetLevels as n (n)}<option value={n}>
+                      {levelName(version.game, n)}
+                    </option>{/each}
                 </select>
               {/if}
               <button class="small" disabled={toolDisabled(tool)} onclick={() => takeTool(tool)}>

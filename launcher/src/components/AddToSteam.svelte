@@ -38,8 +38,8 @@
   <div class="setting">
     <span class="text">
       <strong>{T.title}</strong>
-      <small
-        >{steam === "flatpakSteam"
+      <small>
+        {steam === "flatpakSteam"
           ? T.flatpak
           : steam === "startedBySteam"
             ? T.startedBySteam
@@ -47,8 +47,8 @@
               ? T.noUser
               : steam === "added"
                 ? T.inLibrary
-                : T.line}</small
-      >
+                : T.line}
+      </small>
     </span>
     <button
       disabled={busy ||

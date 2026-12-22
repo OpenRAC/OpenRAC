@@ -32,9 +32,9 @@
   </div>
   <div class="buttons">
     <button class="hub" onclick={openHub}><Icon name="external" size={16} />{T.hub}</button>
-    <button class="publish" onclick={() => void guardShown(api.openUrl(T.publishUrl))}
-      ><Icon name="external" size={16} />{T.publish}</button
-    >
+    <button class="publish" onclick={() => void guardShown(api.openUrl(T.publishUrl))}>
+      <Icon name="external" size={16} />{T.publish}
+    </button>
   </div>
 </section>
 

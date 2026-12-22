@@ -87,11 +87,11 @@
         <button
           role="radio"
           aria-checked={filter === f.id}
-          class:on={filter === f.id}
+          class={{ on: filter === f.id }}
           onclick={() => (filter = f.id)}
-          >{f.label}{#if f.id !== "all" && count(f) > 0}<span class="n">{count(f)}</span
-            >{/if}</button
         >
+          {f.label}{#if f.id !== "all" && count(f) > 0}<span class="n">{count(f)}</span>{/if}
+        </button>
       {/each}
     </div>
     {#if !jobs.list.length}
@@ -105,8 +105,7 @@
     {/if}
     {#each shown as job (job.key)}
       <button
-        class="job"
-        class:on={selected?.key === job.key}
+        class={["job", { on: selected?.key === job.key }]}
         onclick={() => (jobs.selected = job.key)}
       >
         <span class="row">
@@ -114,9 +113,9 @@
           <strong class="grow clip">{job.title}</strong>
         </span>
         <span class="row">
-          <span class={`pill ${STATES[job.state].tone}`}
-            ><span class="dot"></span>{STATES[job.state].text}</span
-          >
+          <span class={`pill ${STATES[job.state].tone}`}>
+            <span class="dot"></span>{STATES[job.state].text}
+          </span>
           <span class="dim small clip grow mono">{where(job)}</span>
           <span class="dim small">{jobDuration(job, clock.now)}</span>
         </span>
@@ -126,9 +125,11 @@
 
   <section class="panel out">
     {#if selected}
-      {@const action = again(selected)}
-      {@const bake = selected.actionId === "probe-bake"}
-      {@const bakeProgress = bake ? readProgress(selected.actionId, selected.lines).percent : null}
+      {const action = $derived(again(selected))}
+      {const bake = $derived(selected.actionId === "probe-bake")}
+      {const bakeProgress = $derived(
+        bake ? readProgress(selected.actionId, selected.lines).percent : null,
+      )}
       <div class="row top">
         <div class="grow">
           <h2 class="clip">{selected.title}</h2>
@@ -141,14 +142,14 @@
         {#if selected.code !== null}<span class="dim">exit {selected.code}</span>{/if}
         <button class="small" onclick={() => void copy(selected)}>Copy</button>
         {#if action}
-          <button class="small" onclick={() => void run(selected.scope, action)}
-            ><Icon name="refresh" size={14} />Run again</button
-          >
+          <button class="small" onclick={() => void run(selected.scope, action)}>
+            <Icon name="refresh" size={14} />Run again
+          </button>
         {/if}
         {#if selected.state === "running" || selected.state === "queued"}
-          <button class="small" onclick={() => void cancel(selected)}
-            ><Icon name="x" size={14} />Cancel</button
-          >
+          <button class="small" onclick={() => void cancel(selected)}>
+            <Icon name="x" size={14} />Cancel
+          </button>
         {/if}
       </div>
       <pre
@@ -158,12 +159,13 @@
 
           follow = el.scrollTop + el.clientHeight >= el.scrollHeight - 8;
         }}>{#if bake}{#each jobOutputLines(selected.lines, selected.actionId, selected.scope.kind === "version" ? (selected.scope.key.split("/")[0] ?? "") : "") as line, i (i)}<span
-              class:success={line.startsWith("✓ ")}
-              class:err={line.startsWith("× ") ||
-                line.startsWith("Error:") ||
-                line.includes("· Error:")}
+              class={{
+                success: line.startsWith("✓ "),
+                err:
+                  line.startsWith("× ") || line.startsWith("Error:") || line.includes("· Error:"),
+              }}
               >{line}
-</span>{/each}{:else}{#each selected.lines as l, i (i)}<span class:err={l.stream === "stderr"}
+</span>{/each}{:else}{#each selected.lines as l, i (i)}<span class={{ err: l.stream === "stderr" }}
               >{l.line}
 </span>{/each}{/if}</pre>
     {:else}

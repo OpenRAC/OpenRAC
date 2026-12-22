@@ -42,8 +42,7 @@
 <!-- data-pad-aside: a controller's d-pad comes here only when the page has nothing further that
      way (pad.ts), not as it passes the corner the toasts float over. -->
 <div
-  class="toasts"
-  class:held
+  class={["toasts", { held }]}
   role="presentation"
   data-pad-aside
   onpointerenter={() => {
@@ -66,8 +65,7 @@
   <div class="list" role="alert">
     {#each errors as t (t.id)}
       <div
-        class="toast error"
-        class:rise={!onAndroid}
+        class={["toast error", { rise: !onAndroid }]}
         in:fly={into}
         out:fade={away}
         animate:flip={move}
@@ -90,20 +88,23 @@
                   class="small"
                   onclick={() => {
                     openLog(t.bake);
-                  }}>Open log</button
+                  }}
                 >
+                  Open log
+                </button>
               {/if}
               <button
                 class="ghost small"
                 onclick={() => {
                   app.page = "tasks";
-                }}>View details</button
+                }}
               >
+                View details
+              </button>
             </div>
-            <small
-              >{t.bake.failure.level ? `${t.bake.failure.level} - ` : ""}{t.bake.failure
-                .code}</small
-            >
+            <small>
+              {t.bake.failure.level ? `${t.bake.failure.level} - ` : ""}{t.bake.failure.code}
+            </small>
           {:else if t.reason}
             <p class="reason">{t.reason}</p>
             <div class="actions">
@@ -111,8 +112,10 @@
                 class="small"
                 onclick={() => {
                   app.page = "tasks";
-                }}>View details</button
+                }}
               >
+                View details
+              </button>
             </div>
           {/if}
         </div>
@@ -121,14 +124,21 @@
           onclick={() => {
             dismissToast(t.id);
           }}
-          aria-label="Dismiss"><Icon name="x" size={14} /></button
+          aria-label="Dismiss"
         >
+          <Icon name="x" size={14} />
+        </button>
       </div>
     {/each}
   </div>
   <div class="list" role="status" aria-live="polite">
     {#each infos as t (t.id)}
-      <div class="toast" class:rise={!onAndroid} in:fly={into} out:fade={away} animate:flip={move}>
+      <div
+        class={["toast", { rise: !onAndroid }]}
+        in:fly={into}
+        out:fade={away}
+        animate:flip={move}
+      >
         <i class="timer" style:--ms="{t.ms}ms" aria-hidden="true"></i>
         <Icon name="info" size={16} />
         <span class="grow">{t.text}</span>
@@ -137,8 +147,10 @@
           onclick={() => {
             dismissToast(t.id);
           }}
-          aria-label="Dismiss"><Icon name="x" size={14} /></button
+          aria-label="Dismiss"
         >
+          <Icon name="x" size={14} />
+        </button>
       </div>
     {/each}
   </div>

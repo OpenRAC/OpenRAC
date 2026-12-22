@@ -17,15 +17,15 @@
 
 <ul class="list" aria-label="Skill points">
   {#each on as earned, k (k)}
-    {@const p = points[k]}
-    {@const name = p?.name ?? `Skill point ${String(k + 1)}`}
+    {const p = $derived(points[k])}
+    {const name = $derived(p?.name ?? `Skill point ${String(k + 1)}`)}
     <li>
-      <label class:on={earned} title={p?.goal ? `${name}: ${p.goal}` : name}>
+      <label class={{ on: earned }} title={p?.goal ? `${name}: ${p.goal}` : name}>
         <input type="checkbox" bind:checked={on[k]} />
-        <span class="name"
-          >{name}{#if earned !== was[k]}<span class="mark" role="img" aria-label="changed"
-            ></span>{/if}</span
-        >
+        <span class="name">
+          {name}{#if earned !== was[k]}<span class="mark" role="img" aria-label="changed"
+            ></span>{/if}
+        </span>
         {#if p?.goal}<span class="goal">{p.goal}</span>{/if}
       </label>
     </li>

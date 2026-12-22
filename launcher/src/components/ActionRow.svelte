@@ -52,14 +52,14 @@
   }
 </script>
 
-<li class:planned class:open>
+<li class={{ planned, open }}>
   <button class="what" aria-expanded={open} onclick={() => (open = !open)}>
     <span class="name">{action.label}</span>
-    {#if action.description}<span class="desc" class:clip={!open}>{action.description}</span>{/if}
+    {#if action.description}<span class={["desc", { clip: !open }]}>{action.description}</span>{/if}
   </button>
-  <span class={`pill ${status.tone}`} title={status.text}
-    ><span class="dot"></span><span class="clip">{status.text}</span></span
-  >
+  <span class={`pill ${status.tone}`} title={status.text}>
+    <span class="dot"></span><span class="clip">{status.text}</span>
+  </span>
   {#if planned}
     <span></span>
   {:else if busy || (last && last.state !== "cancelled" && !action.runnable)}
@@ -80,12 +80,12 @@
         </p>{/if}
       <div class="row links">
         {#if last}
-          <button class="ghost small" onclick={output}
-            ><Icon name="terminal" size={14} />Last output</button
-          >
+          <button class="ghost small" onclick={output}>
+            <Icon name="terminal" size={14} />Last output
+          </button>
         {/if}
         {#if action.docs}
-          {@const docs = action.docs}
+          {const docs = $derived(action.docs)}
           <button
             class="ghost small mono"
             onclick={() =>

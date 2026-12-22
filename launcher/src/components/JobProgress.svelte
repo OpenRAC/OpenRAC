@@ -69,7 +69,7 @@
   });
 </script>
 
-<div class="job" class:plain aria-live="off">
+<div class={["job", { plain }]} aria-live="off">
   <div class="top">
     <span class="phase" role="status">{phase}{queued ? "…" : ""}</span>
     {#if count}
@@ -85,8 +85,9 @@
       aria-expanded={open}
       aria-controls="job-details"
     >
-      Details<span class="caret" class:open aria-hidden="true"><Icon name="arrow" size={13} /></span
-      >
+      Details<span class={["caret", { open }]} aria-hidden="true">
+        <Icon name="arrow" size={13} />
+      </span>
     </button>
   </div>
 

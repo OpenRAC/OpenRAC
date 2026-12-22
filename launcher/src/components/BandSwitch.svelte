@@ -47,8 +47,7 @@
      grows smoothly, not in a jump. -->
 <button
   type="button"
-  class={`${kind} band-switch`}
-  class:on
+  class={[`${kind} band-switch`, { on }]}
   role="switch"
   aria-checked={on}
   aria-label={label}
@@ -62,11 +61,11 @@
     {#if compact}
       <span>{label}</span>
     {:else}
-      <span class:hidden={on}>{enable}</span>
-      <span class:hidden={!on}>{disable}</span>
+      <span class={{ hidden: on }}>{enable}</span>
+      <span class={{ hidden: !on }}>{disable}</span>
     {/if}
   </span>
-  <span class="room" class:shown>
+  <span class={["room", { shown }]}>
     <span class="clip"><span class="badge" aria-hidden={!shown}>{text}</span></span>
   </span>
 </button>

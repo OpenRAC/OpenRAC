@@ -51,7 +51,7 @@
         </p>
       {/if}
     </div>
-    <button class:primary disabled={looking} onclick={() => void choose()}>
+    <button class={{ primary }} disabled={looking} onclick={() => void choose()}>
       {#if looking}<span class="spinner"></span>{/if}{onAndroid
         ? "Choose disc image"
         : askFolder

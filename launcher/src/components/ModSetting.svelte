@@ -6,6 +6,8 @@
   // settle), a switch, a choice or a key at once. A number with both ends is a slider with its
   // value in a field beside it, on the manifest's steps (lib/settingValues.ts), and a mark where its
   // default is; text is a field the row's width.
+  import { untrack } from "svelte";
+
   import type { PluginSetting } from "$lib/api";
   import { bindLabel, parseBinds } from "$lib/keybinds";
   import * as T from "$lib/modsText";
@@ -95,12 +97,10 @@
     const watch = new ResizeObserver(check);
 
     watch.observe(node);
-    check();
+    untrack(check);
 
-    return {
-      destroy: () => {
-        watch.disconnect();
-      },
+    return () => {
+      watch.disconnect();
     };
   }
 
@@ -149,7 +149,7 @@
 
 <!-- A number's field with its small up and down buttons, one control: beside a slider, or alone. -->
 {#snippet numberBox(label: string | undefined, labelledby: string | undefined)}
-  <span class="num-box" class:invalid>
+  <span class={["num-box", { invalid }]}>
     <input
       class="num"
       type="text"
@@ -173,24 +173,26 @@
         aria-label={T.SETTING.stepUp(s.name)}
         onclick={() => {
           step(1);
-        }}><Icon name="up" size={12} /></button
+        }}
       >
+        <Icon name="up" size={12} />
+      </button>
       <button
         tabindex="-1"
         disabled={atMin}
         aria-label={T.SETTING.stepDown(s.name)}
         onclick={() => {
           step(-1);
-        }}><Icon name="down" size={12} /></button
+        }}
       >
+        <Icon name="down" size={12} />
+      </button>
     </span>
   </span>
 {/snippet}
 
 <div
-  class="setting-row"
-  class:child={childOf !== undefined}
-  class:binds={control === "keybind"}
+  class={["setting-row", { child: childOf !== undefined, binds: control === "keybind" }]}
   role="group"
   aria-labelledby={`${id}-name`}
   aria-describedby={childOf}
@@ -198,9 +200,9 @@
   <div class="text">
     <div class="name-line">
       <span class="name" id={`${id}-name`}>{s.name}</span>
-      {#if saved}{#key saved}<span class="tick" aria-hidden="true"
-            ><Icon name="check" size={14} />{T.SETTING.saved}</span
-          >{/key}{/if}
+      {#if saved}{#key saved}<span class="tick" aria-hidden="true">
+            <Icon name="check" size={14} />{T.SETTING.saved}
+          </span>{/key}{/if}
     </div>
     <!-- One line under the name, whatever it says: what else has its key, what a change did, else
          the line about it. A second line that came and went moved every row under it. -->
@@ -208,7 +210,9 @@
     {:else if note}<p class="line one">{note}</p>
     {:else if s.description}
       <div class="about">
-        <p class="line" class:open={unfolded} id={`${id}-about`} use:measure>{s.description}</p>
+        <p class={["line", { open: unfolded }]} id={`${id}-about`} {@attach measure}>
+          {s.description}
+        </p>
         {#if clamps}
           <button
             class="more-about"
@@ -217,8 +221,9 @@
             aria-label={unfolded ? T.SETTING.less(s.name) : T.SETTING.more(s.name)}
             title={unfolded ? T.SETTING.less(s.name) : T.SETTING.more(s.name)}
             onclick={() => (unfolded = !unfolded)}
-            ><Icon name={unfolded ? "up" : "info"} size={15} /></button
           >
+            <Icon name={unfolded ? "up" : "info"} size={15} />
+          </button>
         {/if}
       </div>
     {/if}
@@ -226,8 +231,8 @@
 
   <fieldset class="control" {disabled}>
     {#if control === "slider"}
-      {@const at = percentOf(s, s.value)}
-      {@const mark = percentOf(s, s.default)}
+      {const at = $derived(percentOf(s, s.value))}
+      {const mark = $derived(percentOf(s, s.default))}
       <div class="slider" style={`--at: ${at}%; --mark: ${mark}%`}>
         <input
           type="range"
@@ -243,8 +248,7 @@
           }}
         />
         <span
-          class="mark"
-          class:hidden={atDefault}
+          class={["mark", { hidden: atDefault }]}
           aria-hidden="true"
           title={T.SETTING.defaultMark(defaultText)}
         ></span>
@@ -271,8 +275,10 @@
             aria-checked={s.value === c.value}
             onclick={() => {
               onchange(c.value, 0);
-            }}>{c.name}</button
+            }}
           >
+            {c.name}
+          </button>
         {/each}
       </div>
     {:else if control === "select"}
@@ -314,8 +320,7 @@
       />
     {/if}
     <button
-      class="reset"
-      class:hidden={atDefault}
+      class={["reset", { hidden: atDefault }]}
       aria-hidden={atDefault}
       tabindex={atDefault ? -1 : 0}
       aria-label={T.SETTING.reset(s.name, defaultText)}
@@ -323,8 +328,10 @@
       onclick={() => {
         typing = null;
         onchange(s.default, 0);
-      }}><Icon name="reset" size={16} /></button
+      }}
     >
+      <Icon name="reset" size={16} />
+    </button>
   </fieldset>
 </div>
 

@@ -336,7 +336,7 @@
   }}
 />
 
-<div class="overlay" role="presentation" use:portal>
+<div class="overlay" role="presentation" {@attach portal}>
   <button class="backdrop" onclick={close} tabindex="-1" aria-label="Close the save editor"
   ></button>
   <div
@@ -377,13 +377,13 @@
             <h3 id="se2-ratchet-h">Ratchet</h3>
             {#each [["bolts", "Bolts"], ["raritanium", "Raritanium"]] as const as [key, label] (key)}
               <div class="line">
-                <label for={`se2-${key}`}
-                  >{label}{#if fields[key] !== view.fields[key]}<span
+                <label for={`se2-${key}`}>
+                  {label}{#if fields[key] !== view.fields[key]}<span
                       class="mark"
                       role="img"
                       aria-label="changed"
-                    ></span>{/if}</label
-                >
+                    ></span>{/if}
+                </label>
                 <div class="field">
                   <input
                     id={`se2-${key}`}
@@ -399,20 +399,22 @@
                     onclick={() => {
                       if (view && fields) fields[key] = view.maxBolts;
                     }}
-                    disabled={fields[key] === view.maxBolts}>Max</button
+                    disabled={fields[key] === view.maxBolts}
                   >
+                    Max
+                  </button>
                   {#if errors[key]}<span class="err-text">{errors[key]}</span>{/if}
                 </div>
               </div>
             {/each}
             <div class="line">
-              <label for="se2-nanotech"
-                >Nanotech XP{#if fields.nanotechXp !== view.fields.nanotechXp}<span
+              <label for="se2-nanotech">
+                Nanotech XP{#if fields.nanotechXp !== view.fields.nanotechXp}<span
                     class="mark"
                     role="img"
                     aria-label="changed"
-                  ></span>{/if}</label
-              >
+                  ></span>{/if}
+              </label>
               <div class="field">
                 <input
                   id="se2-nanotech"
@@ -423,63 +425,63 @@
                   bind:value={fields.nanotechXp}
                   aria-invalid={!!errors.nanotechXp}
                 />
-                <span class="hint"
-                  >Health in the save: {view.maxHealth}. The game works it out again from the XP and
-                  the boosts.</span
-                >
+                <span class="hint">
+                  Health in the save: {view.maxHealth}. The game works it out again from the XP and
+                  the boosts.
+                </span>
                 {#if errors.nanotechXp}<span class="err-text">{errors.nanotechXp}</span>{/if}
               </div>
             </div>
             <div class="line">
-              <span id="se2-boosts"
-                >Nanotech Boosts{#if changedMark(fields.boosts, view.fields.boosts)}<span
+              <span id="se2-boosts">
+                Nanotech Boosts{#if changedMark(fields.boosts, view.fields.boosts)}<span
                     class="mark"
                     role="img"
                     aria-label="changed"
-                  ></span>{/if}</span
-              >
+                  ></span>{/if}
+              </span>
               <div class="skills" role="group" aria-labelledby="se2-boosts">
                 {#each fields.boosts as on, k (k)}
                   <button
-                    class="skill"
-                    class:on
-                    class:edited={on !== view.fields.boosts[k]}
+                    class={["skill", { on, edited: on !== view.fields.boosts[k] }]}
                     aria-pressed={on}
                     aria-label={`Nanotech Boost ${String(k + 1)}`}
                     onclick={() => {
                       if (fields) fields.boosts[k] = !on;
-                    }}>{k + 1}</button
+                    }}
                   >
+                    {k + 1}
+                  </button>
                 {/each}
               </div>
             </div>
             <div class="line">
-              <label for="se2-armor"
-                >Armour{#if fields.armor !== view.fields.armor}<span
+              <label for="se2-armor">
+                Armour{#if fields.armor !== view.fields.armor}<span
                     class="mark"
                     role="img"
                     aria-label="changed"
-                  ></span>{/if}</label
-              >
+                  ></span>{/if}
+              </label>
               <div class="field">
                 <select id="se2-armor" bind:value={fields.armor}>
                   {#each Array.from({ length: ARMOR_LEVELS }, (_, k) => k) as k (k)}
                     <option value={k}>{k === 0 ? "None" : `Level ${String(k)}`}</option>
                   {/each}
                 </select>
-                <span class="hint"
-                  >The armour worn, {armorName(view.fields.armor)} in the save.</span
-                >
+                <span class="hint">
+                  The armour worn, {armorName(view.fields.armor)} in the save.
+                </span>
               </div>
             </div>
             <div class="line">
-              <label for="se2-hand"
-                >Weapon in hand{#if fields.hand !== view.fields.hand}<span
+              <label for="se2-hand">
+                Weapon in hand{#if fields.hand !== view.fields.hand}<span
                     class="mark"
                     role="img"
                     aria-label="changed"
-                  ></span>{/if}</label
-              >
+                  ></span>{/if}
+              </label>
               <div class="field">
                 <select
                   id="se2-hand"
@@ -490,20 +492,20 @@
                     <option value={c.id}>{c.name}</option>
                   {/each}
                 </select>
-                <span class="hint"
-                  >What Ratchet holds when the save loads. It can't be taken away, and its version
-                  stays as saved.</span
-                >
+                <span class="hint">
+                  What Ratchet holds when the save loads. It can't be taken away, and its version
+                  stays as saved.
+                </span>
               </div>
             </div>
             <div class="line">
-              <label for="se2-pack"
-                >Pack{#if fields.pack !== view.fields.pack}<span
+              <label for="se2-pack">
+                Pack{#if fields.pack !== view.fields.pack}<span
                     class="mark"
                     role="img"
                     aria-label="changed"
-                  ></span>{/if}</label
-              >
+                  ></span>{/if}
+              </label>
               <div class="field">
                 <select
                   id="se2-pack"
@@ -514,20 +516,20 @@
                     <option value={view.fields.pack}>{itemName(view, view.fields.pack)}</option>
                   {/if}
                   <option value={HELI_PACK}>Heli-Pack</option>
-                  <option value={THRUSTER_PACK} disabled={!item(THRUSTER_PACK)?.owned}
-                    >Thruster-Pack{item(THRUSTER_PACK)?.owned ? "" : " (not owned)"}</option
-                  >
+                  <option value={THRUSTER_PACK} disabled={!item(THRUSTER_PACK)?.owned}>
+                    Thruster-Pack{item(THRUSTER_PACK)?.owned ? "" : " (not owned)"}
+                  </option>
                 </select>
               </div>
             </div>
             <div class="line">
-              <label for="se2-boots"
-                >Boots{#if fields.chargeBoots !== view.fields.chargeBoots}<span
+              <label for="se2-boots">
+                Boots{#if fields.chargeBoots !== view.fields.chargeBoots}<span
                     class="mark"
                     role="img"
                     aria-label="changed"
-                  ></span>{/if}</label
-              >
+                  ></span>{/if}
+              </label>
               <div class="field">
                 <select
                   id="se2-boots"
@@ -538,20 +540,20 @@
                     : "Ratchet has boots on that the game put on for the moment: change them in the game"}
                 >
                   <option value={false}>Plain boots</option>
-                  <option value={true} disabled={!item(CHARGE_BOOTS)?.owned}
-                    >Charge Boots{item(CHARGE_BOOTS)?.owned ? "" : " (not owned)"}</option
-                  >
+                  <option value={true} disabled={!item(CHARGE_BOOTS)?.owned}>
+                    Charge Boots{item(CHARGE_BOOTS)?.owned ? "" : " (not owned)"}
+                  </option>
                 </select>
               </div>
             </div>
             <div class="line">
-              <label for="se2-paint"
-                >Ship paint{#if fields.shipPaint !== view.fields.shipPaint}<span
+              <label for="se2-paint">
+                Ship paint{#if fields.shipPaint !== view.fields.shipPaint}<span
                     class="mark"
                     role="img"
                     aria-label="changed"
-                  ></span>{/if}</label
-              >
+                  ></span>{/if}
+              </label>
               <div class="field">
                 <select id="se2-paint" bind:value={fields.shipPaint}>
                   {#each Array.from({ length: SHIP_PAINTS }, (_, k) => k) as k (k)}
@@ -564,34 +566,36 @@
         {:else if current === "weapons"}
           <section id="se2-weapons" aria-labelledby="se2-weapons-h">
             <h3 id="se2-weapons-h">
-              Weapons <span class="count"
-                >{ownedCount(view, fields, "weapon")[0]} of {ownedCount(
-                  view,
-                  fields,
-                  "weapon",
-                )[1]}</span
-              >
+              Weapons <span class="count">
+                {ownedCount(view, fields, "weapon")[0]} of {ownedCount(view, fields, "weapon")[1]}
+              </span>
               <span class="grow"></span>
               <span class="actions">
                 <button
                   class="ghost small"
                   onclick={() => {
                     if (view && fields) giveAll(view, fields, "weapon");
-                  }}>Give all</button
+                  }}
                 >
+                  Give all
+                </button>
                 <button
                   class="ghost small"
                   onclick={() => {
                     if (view && fields) fillAllAmmo(view, fields);
-                  }}>Fill all ammo</button
+                  }}
                 >
+                  Fill all ammo
+                </button>
                 <button
                   class="ghost small"
                   title="What Ratchet has in hand stays"
                   onclick={() => {
                     if (view && fields) takeAll(view, fields, "weapon");
-                  }}>Take all</button
+                  }}
                 >
+                  Take all
+                </button>
               </span>
             </h3>
             <p class="note">
@@ -604,9 +608,9 @@
                 <span>Weapon</span><span>Version</span><span>Ammo</span><span>XP</span>
               </li>
               {#each weapons as w (w.id)}
-                {@const s = item(w.id)}
+                {const s = $derived(item(w.id))}
                 {#if s}
-                  {@const at = attached.get(w.id)}
+                  {const at = $derived(attached.get(w.id))}
                   <li>
                     <label
                       class="own"
@@ -627,16 +631,17 @@
                         ></span>{/if}
                     </label>
                     {#if (at?.version.length ?? 0) > 0 && at}
-                      {@const v = selectedVersion(view, fields, w.id)}
-                      {@const tiers = activeTiers(mods.values, at.version)}
-                      {@const lastVersion =
-                        w.versions.length === 0 || s.version === w.versions.length - 1}
+                      {const v = $derived(selectedVersion(view, fields, w.id))}
+                      {const tiers = $derived(activeTiers(mods.values, at.version))}
+                      {const lastVersion = $derived(
+                        w.versions.length === 0 || s.version === w.versions.length - 1,
+                      )}
                       <span class="version-stack">
                         <select
-                          class="version"
-                          class:mega={v?.challengeOnly}
-                          class:modded={tiers.length > 0}
-                          class:off={!s.owned}
+                          class={[
+                            "version",
+                            { mega: v?.challengeOnly, modded: tiers.length > 0, off: !s.owned },
+                          ]}
                           aria-label={`${w.name} version`}
                           title={held(w.id) && !lastVersion
                             ? "In Ratchet's hand: put another weapon in his hand to change its version"
@@ -667,10 +672,11 @@
                             <option
                               value={`g:${String(k)}`}
                               disabled={held(w.id) && k !== savedVersion(w.id)}
-                              >{versionLabel(option)}{option.name !== w.name
-                                ? ` ${option.name}`
-                                : ""}</option
                             >
+                              {versionLabel(option)}{option.name !== w.name
+                                ? ` ${option.name}`
+                                : ""}
+                            </option>
                           {/each}
                           {#each at.version as a (`${a.mod.id}:${a.field.key}`)}
                             <optgroup label={a.mod.name}>
@@ -680,26 +686,24 @@
                             </optgroup>
                           {/each}
                         </select>
-                        <span class="mod-tag" title={`Tiers from ${modNames(at.version)}`}
-                          >{modNames(at.version)}</span
-                        >
+                        <span class="mod-tag" title={`Tiers from ${modNames(at.version)}`}>
+                          {modNames(at.version)}
+                        </span>
                         {#if tiers.length > 1}
-                          <span class="err-text small"
-                            >Mods disagree: {tiers
+                          <span class="err-text small">
+                            Mods disagree: {tiers
                               .map(
                                 (t) =>
                                   `${t.attached.mod.name} ${choiceName(t.attached.field, t.tier)}`,
                               )
-                              .join(", ")}</span
-                          >
+                              .join(", ")}
+                          </span>
                         {/if}
                       </span>
                     {:else if w.versions.length > 1 && s.version !== null}
-                      {@const v = selectedVersion(view, fields, w.id)}
+                      {const v = $derived(selectedVersion(view, fields, w.id))}
                       <select
-                        class="version"
-                        class:mega={v?.challengeOnly}
-                        class:off={!s.owned}
+                        class={["version", { mega: v?.challengeOnly, off: !s.owned }]}
                         aria-label={`${w.name} version`}
                         title={held(w.id)
                           ? "In Ratchet's hand: put another weapon in his hand to change its version"
@@ -715,20 +719,19 @@
                         }}
                       >
                         {#each w.versions as option, k (k)}
-                          <option value={k}
-                            >{versionLabel(option)}{option.name !== w.name
-                              ? ` ${option.name}`
-                              : ""}</option
-                          >
+                          <option value={k}>
+                            {versionLabel(option)}{option.name !== w.name ? ` ${option.name}` : ""}
+                          </option>
                         {/each}
                       </select>
                     {:else}
                       <span></span>
                     {/if}
                     {#if (selectedVersion(view, fields, w.id)?.maxAmmo ?? w.maxAmmo) !== null && s.ammo !== null}
-                      {@const maxAmmo =
-                        selectedVersion(view, fields, w.id)?.maxAmmo ?? w.maxAmmo ?? 0}
-                      <span class="ammo" class:off={!s.owned}>
+                      {const maxAmmo = $derived(
+                        selectedVersion(view, fields, w.id)?.maxAmmo ?? w.maxAmmo ?? 0,
+                      )}
+                      <span class={["ammo", { off: !s.owned }]}>
                         <input
                           type="number"
                           min="0"
@@ -742,18 +745,19 @@
                         <button
                           class="ghost small"
                           onclick={() => (s.ammo = maxAmmo)}
-                          disabled={s.ammo === maxAmmo}>Fill</button
+                          disabled={s.ammo === maxAmmo}
                         >
+                          Fill
+                        </button>
                       </span>
                     {:else}
                       <span class="dim no-ammo">No ammo</span>
                     {/if}
                     {#if w.maxXp !== null && s.xp !== null}
-                      {@const v = selectedVersion(view, fields, w.id)}
-                      {@const next = v ? w.versions[(s.version ?? 0) + 1] : undefined}
+                      {const v = $derived(selectedVersion(view, fields, w.id))}
+                      {const next = $derived(v ? w.versions[(s.version ?? 0) + 1] : undefined)}
                       <span
-                        class="ammo xp"
-                        class:off={!s.owned}
+                        class={["ammo xp", { off: !s.owned }]}
                         title={next?.how === "experience"
                           ? `Becomes ${next.name} ${versionLabel(next)} at ${(next.stepXp ?? 0).toLocaleString("en-US")} XP`
                           : undefined}
@@ -767,11 +771,11 @@
                           bind:value={s.xp}
                           aria-invalid={!!errors[`xp-${String(w.id)}`]}
                         />
-                        <span class="dim"
-                          >{next?.how === "experience" && next.stepXp !== null
+                        <span class="dim">
+                          {next?.how === "experience" && next.stepXp !== null
                             ? `/ ${next.stepXp.toLocaleString("en-US")} XP`
-                            : "XP"}</span
-                        >
+                            : "XP"}
+                        </span>
                       </span>
                     {:else}
                       <span></span>
@@ -788,9 +792,9 @@
                             }}
                           >
                             {#each a.field.choices as c, i (i)}
-                              {#if i >= a.field.min && i <= a.field.max}<option value={i}
-                                  >{a.field.name}: {c}</option
-                                >{/if}
+                              {#if i >= a.field.min && i <= a.field.max}<option value={i}>
+                                  {a.field.name}: {c}
+                                </option>{/if}
                             {/each}
                           </select>
                         {:else}
@@ -827,27 +831,26 @@
         {:else if current === "gadgets"}
           <section id="se2-gadgets" aria-labelledby="se2-gadgets-h">
             <h3 id="se2-gadgets-h">
-              Gadgets and items <span class="count"
-                >{ownedCount(view, fields, "gadget")[0]} of {ownedCount(
-                  view,
-                  fields,
-                  "gadget",
-                )[1]}</span
-              >
+              Gadgets and items <span class="count">
+                {ownedCount(view, fields, "gadget")[0]} of {ownedCount(view, fields, "gadget")[1]}
+              </span>
               <span class="grow"></span>
               <span class="actions">
                 <button
                   class="ghost small"
                   onclick={() => {
                     if (view && fields) giveAll(view, fields, "gadget");
-                  }}>Give all</button
+                  }}
                 >
+                  Give all
+                </button>
                 <button
                   class="ghost small"
                   onclick={() => (confirmTake = true)}
                   disabled={confirmTake || ownedCount(view, fields, "gadget")[0] === 0}
-                  >Take all</button
                 >
+                  Take all
+                </button>
               </span>
             </h3>
             {#if confirmTake}
@@ -859,23 +862,29 @@
               >
                 <Icon name="warn" size={16} />
                 <span class="grow">{storyWarning} Take away every gadget and item?</span>
-                <button class="ghost small" use:focusOnShow onclick={() => (confirmTake = false)}
-                  >Keep them</button
+                <button
+                  class="ghost small"
+                  {@attach focusOnShow}
+                  onclick={() => (confirmTake = false)}
                 >
+                  Keep them
+                </button>
                 <button
                   class="small"
                   onclick={() => {
                     if (view && fields) takeAll(view, fields, "gadget");
                     confirmTake = false;
-                  }}>Take all</button
+                  }}
                 >
+                  Take all
+                </button>
               </div>
             {/if}
             <div class="chips">
               {#each gadgets as g (g.id)}
-                {@const s = item(g.id)}
+                {const s = $derived(item(g.id))}
                 {#if s}
-                  <label class="chip" class:on={s.owned}>
+                  <label class={["chip", { on: s.owned }]}>
                     <input
                       type="checkbox"
                       checked={s.owned}
@@ -896,38 +905,42 @@
         {:else if current === "planets"}
           <section id="se2-planets" aria-labelledby="se2-planets-h">
             <h3 id="se2-planets-h">
-              Planets <span class="count"
-                >{platinumCount(view, fields)[0]} of {platinumCount(view, fields)[1]} platinum bolts</span
-              >
+              Planets <span class="count">
+                {platinumCount(view, fields)[0]} of {platinumCount(view, fields)[1]} platinum bolts
+              </span>
               <span class="grow"></span>
               <span class="actions">
                 <button
                   class="ghost small"
                   onclick={() => {
                     if (fields && view) setAllPlatinum(view, fields, true);
-                  }}>All platinum bolts</button
+                  }}
                 >
+                  All platinum bolts
+                </button>
                 <button
                   class="ghost small"
                   onclick={() => {
                     if (fields && view) setAllPlatinum(view, fields, false);
-                  }}>No platinum bolts</button
+                  }}
                 >
+                  No platinum bolts
+                </button>
               </span>
             </h3>
             <ul class="rows planets">
               {#each view.planets as p (p.id)}
-                {@const s = fields.planets.find((x) => x.id === p.id)}
+                {const s = $derived(fields.planets.find((x) => x.id === p.id))}
                 {#if s}
                   <li>
                     <span class="planet">
-                      <b
-                        >{p.name}{#if planetEdited(p.id)}<span
+                      <b>
+                        {p.name}{#if planetEdited(p.id)}<span
                             class="mark"
                             role="img"
                             aria-label="changed"
-                          ></span>{/if}</b
-                      >
+                          ></span>{/if}
+                      </b>
                     </span>
                     <label class="own">
                       <input type="checkbox" bind:checked={s.available} />
@@ -939,10 +952,9 @@
                     </label>
                     <span class="bolts" role="group" aria-label={`Platinum bolts on ${p.name}`}>
                       {#each p.platinumPlaces as k, n (k)}
-                        {@const found = s.platinum[k]}
+                        {const found = $derived(s.platinum[k])}
                         <button
-                          class="goldbolt"
-                          class:on={found}
+                          class={["goldbolt", { on: found }]}
                           aria-pressed={found}
                           aria-label={`Platinum bolt ${String(n + 1)} on ${p.name}`}
                           onclick={() => (s.platinum[k] = !found)}
@@ -951,10 +963,10 @@
                         </button>
                       {/each}
                       {#if p.platinumPlaces.length}
-                        <span class="bolt-count"
-                          >{p.platinumPlaces.filter((k) => s.platinum[k]).length}/{p.platinumPlaces
-                            .length}</span
-                        >
+                        <span class="bolt-count">
+                          {p.platinumPlaces.filter((k) => s.platinum[k]).length}/{p.platinumPlaces
+                            .length}
+                        </span>
                       {/if}
                     </span>
                   </li>
@@ -969,22 +981,26 @@
         {:else if current === "skills"}
           <section id="se2-skills" aria-labelledby="se2-skills-h">
             <h3 id="se2-skills-h">
-              Skill points <span class="count"
-                >{fields.skillPoints.filter(Boolean).length} of {fields.skillPoints.length}</span
-              >
+              Skill points <span class="count">
+                {fields.skillPoints.filter(Boolean).length} of {fields.skillPoints.length}
+              </span>
               <span class="grow"></span>
               <button
                 class="ghost small"
                 onclick={() => {
                   if (fields) fields.skillPoints = fields.skillPoints.map(() => true);
-                }}>All</button
+                }}
               >
+                All
+              </button>
               <button
                 class="ghost small"
                 onclick={() => {
                   if (fields) fields.skillPoints = fields.skillPoints.map(() => false);
-                }}>None</button
+                }}
               >
+                None
+              </button>
             </h3>
             <SkillPointGrid
               bind:on={fields.skillPoints}
@@ -1006,7 +1022,7 @@
               <h4 class="group">{group.planet}</h4>
               <ul class="rows flags">
                 {#each group.flags as info (info.id)}
-                  {@const s = fields.flags.find((x) => x.id === info.id)}
+                  {const s = $derived(fields.flags.find((x) => x.id === info.id))}
                   {#if s}
                     <li>
                       <label class="own">
@@ -1017,13 +1033,14 @@
                             aria-label="changed"
                           ></span>{/if}
                       </label>
-                      <span class="hint"
-                        >{#if info.confidence === "fromCode"}<span
+                      <span class="hint">
+                        {#if info.confidence === "fromCode"}<span
                             class="unverified"
                             title="Read from the game's code; this one flag was not tried in the game"
-                            >unverified</span
-                          >{/if}{info.description}</span
-                      >
+                          >
+                            unverified
+                          </span>{/if}{info.description}
+                      </span>
                     </li>
                   {/if}
                 {/each}
@@ -1056,29 +1073,38 @@
                 class="ghost small"
                 onclick={() => {
                   jump(e.section);
-                }}><span class="where">{sectionLabel[e.section]}</span>{e.text}</button
+                }}
               >
+                <span class="where">{sectionLabel[e.section]}</span>{e.text}
+              </button>
             </li>
           {/each}
         </ul>
       {/if}
       {#if asking}
         <div class="row" role="alertdialog" aria-label="Close without saving?">
-          <span class="grow"
-            >Close without saving your {changeCount === 1
+          <span class="grow">
+            Close without saving your {changeCount === 1
               ? "change"
-              : `${String(changeCount)} changes`}?</span
+              : `${String(changeCount)} changes`}?
+          </span>
+          <button
+            class="ghost"
+            {@attach focusOnShow}
+            onclick={() => (asking = false)}
+            disabled={busy}
           >
-          <button class="ghost" use:focusOnShow onclick={() => (asking = false)} disabled={busy}
-            >Keep editing</button
-          >
+            Keep editing
+          </button>
           <button
             class="discard"
             onclick={() => {
               onclose(touchedCard);
             }}
-            disabled={busy}>Discard</button
+            disabled={busy}
           >
+            Discard
+          </button>
           {#if canSave}
             <button class="primary" onclick={saveAndClose} disabled={busy}>
               {#if busy}<span class="spinner"></span>{:else}<Icon name="save" size={16} />{/if}Save
@@ -1088,16 +1114,18 @@
         </div>
       {:else if saved && !dirty}
         <div class="row">
-          <span class="grow ok"
-            ><Icon name="save" size={16} />Saved. Your card was backed up first: Undo puts it back.</span
-          >
+          <span class="grow ok">
+            <Icon name="save" size={16} />Saved. Your card was backed up first: Undo puts it back.
+          </span>
           <button class="ghost" onclick={undo} disabled={busy}>Undo</button>
           <button
             onclick={() => {
               onclose(true);
             }}
-            disabled={busy}>Close</button
+            disabled={busy}
           >
+            Close
+          </button>
         </div>
       {:else}
         <div class="row">
@@ -1107,26 +1135,29 @@
               aria-expanded={reviewing}
               onclick={() => (reviewing = !reviewing)}
               title={reviewing ? "Hide the list" : "See what you changed"}
-              ><span class="mark" aria-hidden="true"></span>{changeCount === 1
+            >
+              <span class="mark" aria-hidden="true"></span>{changeCount === 1
                 ? "1 change"
                 : `${String(changeCount)} changes`}<span
-                class="caret"
-                class:open={reviewing}
+                class={["caret", { open: reviewing }]}
                 aria-hidden="true"
-              ></span></button
-            >
+              ></span>
+            </button>
             <span class="grow dim backup">Backed up before writing</span>
             <button
               class="ghost"
               onclick={reset}
               disabled={busy}
-              title="Undo every change you made here">Reset</button
+              title="Undo every change you made here"
             >
+              Reset
+            </button>
           {:else}
             <span class="grow dim">Your memory card is backed up before anything is written.</span>
           {/if}
-          <button class="ghost" onclick={close} disabled={busy}>{dirty ? "Cancel" : "Close"}</button
-          >
+          <button class="ghost" onclick={close} disabled={busy}>
+            {dirty ? "Cancel" : "Close"}
+          </button>
           <button
             class="primary"
             onclick={save}

@@ -83,9 +83,7 @@
 
 <!-- A disc that grows as its game is picked changes its entry's height: the highlight follows. -->
 <nav
-  class="list"
-  class:discs={entries.some((e) => e.disc)}
-  class:still
+  class={["list", { discs: entries.some((e) => e.disc), still }]}
   aria-label={label}
   bind:this={list}
   ontransitionend={(e) => {
@@ -93,18 +91,14 @@
   }}
 >
   <span
-    class="marker"
-    class:shown={marker.shown}
-    class:moving={marker.moving}
+    class={["marker", { shown: marker.shown, moving: marker.moving }]}
     style={`transform: translateY(${marker.top}px); height: ${marker.height}px`}
     aria-hidden="true"
   ></span>
   {#each entries as e, i (e.key)}
     {#if e.group}<span class="group">{e.group}</span>{/if}
     <button
-      class="entry"
-      class:intro
-      class:on={selected === e.key}
+      class={["entry", { intro, on: selected === e.key }]}
       data-key={e.key}
       aria-current={selected === e.key ? "page" : undefined}
       title={e.state ? `${e.name}: ${e.state.text}` : e.name}
@@ -119,7 +113,7 @@
           {#if e.mark}<span class="mark" aria-hidden="true"></span>{/if}
         </span>
       {:else}
-        <span class="thumb" class:icon={!e.art}>
+        <span class={["thumb", { icon: !e.art }]}>
           {#if e.art}<img
               src={e.art}
               alt=""
@@ -134,12 +128,14 @@
           <span class="name">{shortTitle(e.name)}</span>
         {:else}
           <!-- The game's own name goes to a line of its own when the whole does not fit on one. -->
-          {@const lines = titleLines(e.name)}
-          <span class="name"
-            ><!-- The space stays in the name a screen reader says; the gap is padding. --><span
-              class="part">{lines.game ? `${lines.series} ` : lines.series}</span
-            >{#if lines.game}<span class="part">{lines.game}</span>{/if}</span
-          >
+          {const lines = $derived(titleLines(e.name))}
+          <span class="name">
+            <!-- The space stays in the name a screen reader says; the gap is padding. --><span
+              class="part"
+            >
+              {lines.game ? `${lines.series} ` : lines.series}
+            </span>{#if lines.game}<span class="part">{lines.game}</span>{/if}
+          </span>
         {/if}
         {#if e.mark}<span class="sr-only">, crashed recently</span>{/if}
         {#if e.state}

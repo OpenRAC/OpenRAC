@@ -234,7 +234,7 @@
     {/each}
     <ul class="kinds">
       {#each CATEGORIES as c, at (c.id)}
-        {@const s = status(at)}
+        {const s = $derived(status(at))}
         <li>
           <input
             type="checkbox"
@@ -245,7 +245,7 @@
             onchange={(e) => (chosen[c.id] = e.currentTarget.checked)}
             disabled={!available(at) || working !== null}
           />
-          <span class="name" class:off={!available(at)}>{c.label}</span>
+          <span class={["name", { off: !available(at) }]}>{c.label}</span>
           <span class="state {s.tone}">
             {#if s.tone === "ok"}<Icon name="check" size={14} />{:else}<span class="dot"
               ></span>{/if}{s.text}
@@ -255,8 +255,9 @@
               class="small"
               disabled={!runner?.runnable || working !== null}
               onclick={() => void makeRun([c.id])}
-              >{view?.local?.counts[at] ? INTERFACE.finish : INTERFACE.make}</button
             >
+              {view?.local?.counts[at] ? INTERFACE.finish : INTERFACE.make}
+            </button>
           {/if}
         </li>
       {/each}
@@ -272,16 +273,17 @@
           />{/if}{INTERFACE.export}
       </button>
       {#if working === "run"}
-        <button class="ghost" onclick={() => void stopRun()}
-          ><Icon name="x" size={16} />{INTERFACE.stop}</button
-        >
+        <button class="ghost" onclick={() => void stopRun()}>
+          <Icon name="x" size={16} />{INTERFACE.stop}
+        </button>
       {:else if missing.length > 1}
         <button
           class="ghost"
           disabled={!runner?.runnable || working !== null}
           onclick={() => void makeRun(missing)}
-          ><Icon name="build" size={16} />{INTERFACE.makeMissing(missing.length)}</button
         >
+          <Icon name="build" size={16} />{INTERFACE.makeMissing(missing.length)}
+        </button>
       {/if}
       {#if canRun && view?.local && working === null && runner?.runnable}
         <Menu
@@ -291,7 +293,7 @@
         />
       {/if}
     </div>
-    <p class="muted line" class:failed={said?.failed} class:done={said && !said.failed}>
+    <p class={["muted line", { failed: said?.failed, done: said && !said.failed }]}>
       {#if working === "export"}
         {INTERFACE.exporting}
       {:else if working === "run"}

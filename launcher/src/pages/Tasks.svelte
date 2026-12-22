@@ -85,22 +85,28 @@
           <h2>Nothing has run yet</h2>
           <p>When the launcher sets a game up, builds it or starts it, what it did shows here.</p>
         </div>
-        <button onclick={() => (app.page = "library")}
-          ><Icon name="library" size={16} />Your games</button
-        >
+        <button onclick={() => (app.page = "library")}>
+          <Icon name="library" size={16} />Your games
+        </button>
       </section>
     {/if}
 
     <ul>
       {#each list as job (job.key)}
-        {@const progress = live(job) && !isGame(job) ? readProgress(job.actionId, job.lines) : null}
-        <li class="panel job" class:failed={job.state === "failed"}>
+        {const progress = $derived(
+          live(job) && !isGame(job) ? readProgress(job.actionId, job.lines) : null,
+        )}
+        <li class={["panel job", { failed: job.state === "failed" }]}>
           <div class="row">
             <span
-              class="mark"
-              class:ok={job.state === "succeeded"}
-              class:err={job.state === "failed"}
-              class:warn={job.state === "running"}
+              class={[
+                "mark",
+                {
+                  ok: job.state === "succeeded",
+                  err: job.state === "failed",
+                  warn: job.state === "running",
+                },
+              ]}
             >
               {#if job.state === "running"}<span class="spinner"></span>
               {:else if job.state === "succeeded"}<Icon name="check" size={16} />
@@ -142,10 +148,12 @@
                 <button class="small" onclick={() => void copy(job)}>Copy</button>
               </div>
               {#if showOutput(job)}
-                {@const lines = jobOutputLines(
-                  job.lines,
-                  job.actionId,
-                  job.scope.kind === "version" ? (job.scope.key.split("/")[0] ?? "") : "",
+                {const lines = $derived(
+                  jobOutputLines(
+                    job.lines,
+                    job.actionId,
+                    job.scope.kind === "version" ? (job.scope.key.split("/")[0] ?? "") : "",
+                  ),
                 )}
                 <!-- Only while open, and the last lines only: a long build prints thousands. -->
                 {#if lines.length > SHOWN}<p class="dim cut">

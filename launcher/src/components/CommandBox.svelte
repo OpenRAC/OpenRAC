@@ -30,9 +30,9 @@
   {#if open}
     <div class="box" transition:slide={fold}>
       <pre>{text}</pre>
-      <button class="small" onclick={() => void copy()}
-        >{#if copied}<Icon name="check" size={14} />Copied{:else}Copy{/if}</button
-      >
+      <button class="small" onclick={() => void copy()}>
+        {#if copied}<Icon name="check" size={14} />Copied{:else}Copy{/if}
+      </button>
     </div>
   {/if}
 </div>

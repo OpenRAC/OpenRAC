@@ -157,11 +157,11 @@
           }}
         >
           {#each levelIds.slice(0, 19) as id (id)}
-            <option value={id}
-              >{String(id)} · {levelLabel(id)}{view.levels.find((l) => l.id === id)?.canLand
+            <option value={id}>
+              {String(id)} · {levelLabel(id)}{view.levels.find((l) => l.id === id)?.canLand
                 ? ""
-                : " (story)"}</option
-            >
+                : " (story)"}
+            </option>
           {/each}
         </select>
       </label>
@@ -206,39 +206,39 @@
         {#each itemIds as id (id)}
           <tr>
             <td class="dim">{id}</td>
-            <td class:unknown={itemName(id).includes("not decoded")}>{itemName(id)}</td>
-            <td
-              ><input
+            <td class={{ unknown: itemName(id).includes("not decoded") }}>{itemName(id)}</td>
+            <td>
+              <input
                 type="checkbox"
                 aria-label={`${itemName(id)} owned`}
                 checked={u8(g(10), id) !== 0}
                 onchange={(e) => {
                   setU8(g(10), id, e.currentTarget.checked ? 1 : 0);
                 }}
-              /></td
-            >
-            <td
-              ><input
+              />
+            </td>
+            <td>
+              <input
                 type="checkbox"
                 aria-label={`${itemName(id)} ever had`}
                 checked={u8(g(11), id) !== 0}
                 onchange={(e) => {
                   setU8(g(11), id, e.currentTarget.checked ? 1 : 0);
                 }}
-              /></td
-            >
-            <td
-              ><input
+              />
+            </td>
+            <td>
+              <input
                 type="checkbox"
                 aria-label={`${itemName(id)} gold`}
                 checked={u8(g(30), id) !== 0}
                 onchange={(e) => {
                   setU8(g(30), id, e.currentTarget.checked ? 1 : 0);
                 }}
-              /></td
-            >
-            <td
-              ><input
+              />
+            </td>
+            <td>
+              <input
                 type="number"
                 step="1"
                 aria-label={`${itemName(id)} ammo`}
@@ -246,8 +246,8 @@
                 onchange={(e) => {
                   setI32(g(9), id, e.currentTarget.value);
                 }}
-              /></td
-            >
+              />
+            </td>
           </tr>
         {/each}
       </tbody>
@@ -296,7 +296,7 @@
     <h4>Vendor stock</h4>
     <div class="grid">
       {#each Array.from({ length: 12 }, (_, i) => i) as i (i)}
-        {@const b = u8(g(12), i)}
+        {const b = $derived(u8(g(12), i))}
         <div class="cell">
           <span>Place {i + 1}</span>
           <div class="row tight">
@@ -312,16 +312,16 @@
               <option value={-1}>Empty</option>
               {#each itemIds as id (id)}<option value={id}>{itemName(id)}</option>{/each}
             </select>
-            <label class="tiny"
-              ><input
+            <label class="tiny">
+              <input
                 type="checkbox"
                 disabled={b === 0xff}
                 checked={b !== 0xff && (b & 0x40) !== 0}
                 onchange={(e) => {
                   setU8(g(12), i, e.currentTarget.checked ? b | 0x40 : b & ~0x40);
                 }}
-              />Owned</label
-            >
+              />Owned
+            </label>
           </div>
         </div>
       {/each}
@@ -334,50 +334,52 @@
     <div class="toggles">
       {#each Array.from({ length: 32 }, (_, i) => i) as i (i)}
         <button
-          class="t"
-          class:on={u8(g(8), i) !== 0}
-          class:unused={i >= 30}
+          class={["t", { on: u8(g(8), i) !== 0, unused: i >= 30 }]}
           aria-pressed={u8(g(8), i) !== 0}
           aria-label={`Skill point ${String(i + 1)}`}
           onclick={() => {
             setU8(g(8), i, u8(g(8), i) ? 0 : 1);
-          }}>{i + 1}</button
+          }}
         >
+          {i + 1}
+        </button>
       {/each}
     </div>
     <h4>Story flags <span class="dim">(raw: only 4, 5 and 8 are decoded)</span></h4>
     <div class="toggles">
       {#each Array.from({ length: 128 }, (_, i) => i) as i (i)}
         <button
-          class="t"
-          class:on={u8(g(5), i) !== 0}
-          class:known={i in knownFlags}
+          class={["t", { on: u8(g(5), i) !== 0, known: i in knownFlags }]}
           aria-pressed={u8(g(5), i) !== 0}
           title={knownFlags[i] ?? "Not decoded"}
           aria-label={`Story flag ${String(i)}${knownFlags[i] ? `: ${knownFlags[i]}` : ""}`}
           onclick={() => {
             setU8(g(5), i, u8(g(5), i) ? 0 : 1);
-          }}>{i}</button
+          }}
         >
+          {i}
+        </button>
       {/each}
     </div>
     <p class="note">
-      {#each Object.entries(knownFlags) as [i, name] (i)}<span class="legend">{i}: {name}</span
-        >{/each}
+      {#each Object.entries(knownFlags) as [i, name] (i)}<span class="legend">
+          {i}: {name}
+        </span>{/each}
     </p>
     {#each [[7, "Cheats on"], [37, "Cheats ever used"]] as [id, label] (id)}
       <h4>{label} <span class="dim">(raw: which cheat each is is not decoded)</span></h4>
       <div class="toggles">
         {#each Array.from({ length: 12 }, (_, i) => i) as i (i)}
           <button
-            class="t"
-            class:on={u8(g(Number(id)), i) !== 0}
+            class={["t", { on: u8(g(Number(id)), i) !== 0 }]}
             aria-pressed={u8(g(Number(id)), i) !== 0}
             aria-label={`${String(label)} ${String(i)}`}
             onclick={() => {
               setU8(g(Number(id)), i, u8(g(Number(id)), i) ? 0 : 1);
-            }}>{i}</button
+            }}
           >
+            {i}
+          </button>
         {/each}
       </div>
     {/each}
@@ -396,8 +398,9 @@
               setI32(g(20), i, e.currentTarget.value);
             }}
           >
-            {#each levelIds as id (id)}<option value={id}>{String(id)} · {levelLabel(id)}</option
-              >{/each}
+            {#each levelIds as id (id)}<option value={id}>
+                {String(id)} · {levelLabel(id)}
+              </option>{/each}
           </select>
         </label>
       {/each}
@@ -427,9 +430,9 @@
               <option value={0}>0 · Never</option>
               <option value={1}>1 · Visited</option>
               <option value={2}>2 · Left (completed)</option>
-              {#if u8(lv(l, 3001)) > 2}<option value={u8(lv(l, 3001))}
-                  >{u8(lv(l, 3001))} · raw</option
-                >{/if}
+              {#if u8(lv(l, 3001)) > 2}<option value={u8(lv(l, 3001))}>
+                  {u8(lv(l, 3001))} · raw
+                </option>{/if}
             </select>
           </label>
           {#each [[4000, "Bolts collected here"], [4001, "Hits taken here"], [4002, "Deaths here"]] as [id, label] (id)}
@@ -447,36 +450,37 @@
           {/each}
         </div>
         <h4>
-          Gold bolts <span class="dim"
-            >({goldTotal(l)} on this planet; the others are not used)</span
-          >
+          Gold bolts <span class="dim">
+            ({goldTotal(l)} on this planet; the others are not used)
+          </span>
         </h4>
         <div class="toggles">
           {#each [0, 1, 2, 3] as k (k)}
             <button
-              class="t"
-              class:on={u8(lv(l, 3003), k) !== 0}
-              class:unused={k >= goldTotal(l)}
+              class={["t", { on: u8(lv(l, 3003), k) !== 0, unused: k >= goldTotal(l) }]}
               aria-pressed={u8(lv(l, 3003), k) !== 0}
               aria-label={`Gold bolt ${String(k + 1)}`}
               onclick={() => {
                 setU8(lv(l, 3003), k, u8(lv(l, 3003), k) ? 0 : 1);
-              }}>{k + 1}</button
+              }}
             >
+              {k + 1}
+            </button>
           {/each}
         </div>
         <h4>Missions <span class="dim">(on: done, 0xff; what each is is not decoded)</span></h4>
         <div class="toggles">
           {#each Array.from({ length: 16 }, (_, i) => i) as k (k)}
             <button
-              class="t"
-              class:on={u8(lv(l, 3004), k) === 0xff}
+              class={["t", { on: u8(lv(l, 3004), k) === 0xff }]}
               aria-pressed={u8(lv(l, 3004), k) === 0xff}
               aria-label={`Mission ${String(k)}`}
               onclick={() => {
                 setU8(lv(l, 3004), k, u8(lv(l, 3004), k) === 0xff ? 0 : 0xff);
-              }}>{k}</button
+              }}
             >
+              {k}
+            </button>
           {/each}
         </div>
         <p class="note">
@@ -493,8 +497,9 @@
       <label for="raw-section">Section</label>
       <select id="raw-section" bind:value={rawSection}>
         <option value="g">Global</option>
-        {#each levelIds as l (l)}<option value={String(l)}>{String(l)} · {levelLabel(l)}</option
-          >{/each}
+        {#each levelIds as l (l)}<option value={String(l)}>
+            {String(l)} · {levelLabel(l)}
+          </option>{/each}
       </select>
     </div>
     <p class="note">
@@ -502,14 +507,14 @@
       decoded.
     </p>
     {#each rawChunks as c (chunkKey(c.section, c.id))}
-      {@const key = chunkKey(c.section, c.id)}
-      {@const err = draftError(key, c.size)}
+      {const key = $derived(chunkKey(c.section, c.id))}
+      {const err = $derived(draftError(key, c.size))}
       <details class="chunk">
         <summary>
           <span class="mono">{c.id}</span>
           <span class="grow">{c.name}</span>
           <span class="dim">{c.size} bytes</span>
-          <span class="tag" class:raw={!c.known}>{c.known ? "decoded" : "raw"}</span>
+          <span class={["tag", { raw: !c.known }]}>{c.known ? "decoded" : "raw"}</span>
         </summary>
         <textarea
           class="mono"

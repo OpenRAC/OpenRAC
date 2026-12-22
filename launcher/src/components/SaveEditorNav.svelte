@@ -25,11 +25,11 @@
 </script>
 
 <div class="parts">
-  <div class="tabs" role="tablist" aria-label="Parts of the save" use:tablist>
+  <div class="tabs" role="tablist" aria-label="Parts of the save" {@attach tablist}>
     {#each parts as p (p.key)}
       <button
         role="tab"
-        class:on={current === p.key}
+        class={{ on: current === p.key }}
         aria-selected={current === p.key}
         aria-controls={panel}
         tabindex={current === p.key ? 0 : -1}
@@ -40,12 +40,13 @@
           current = p.key;
           onopen?.(p.key);
         }}
-        >{p.label}{#if p.detail}<span class="detail">{p.detail}</span>{/if}{#if p.edited}<span
+      >
+        {p.label}{#if p.detail}<span class="detail">{p.detail}</span>{/if}{#if p.edited}<span
             class="mark"
             role="img"
             aria-label="changed"
-          ></span>{/if}</button
-      >
+          ></span>{/if}
+      </button>
     {/each}
   </div>
   {#if children}<div class="extra">{@render children()}</div>{/if}

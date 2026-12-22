@@ -69,27 +69,27 @@
 <section class="panel" aria-labelledby="dev-games-title">
   <div class="row">
     <h2 id="dev-games-title" class="grow">Your games</h2>
-    <button class="ghost small" onclick={() => void refresh()}
-      ><Icon name="refresh" size={14} />Refresh</button
-    >
+    <button class="ghost small" onclick={() => void refresh()}>
+      <Icon name="refresh" size={14} />Refresh
+    </button>
   </div>
   {#if rows.length}
     <ul class="list">
       {#each rows as { game, v } (v.key)}
-        {@const state = playerState(game, v)}
-        {@const builds = step(v, "port-build")}
+        {const state = $derived(playerState(game, v))}
+        {const builds = $derived(step(v, "port-build"))}
         <li>
           <span class="what">
             <b>{shortTitle(game.title)} <span class="region">{regionLabel(v.name)}</span></b>
-            <small
-              >{[
+            <small>
+              {[
                 state.status,
                 v.progress ? `${pct(v.progress.percent)} decompiled` : "",
                 v.portCleanReason ?? "",
               ]
                 .filter(Boolean)
-                .join(" · ")}</small
-            >
+                .join(" · ")}
+            </small>
           </span>
           {#if builds}
             <button
@@ -98,8 +98,10 @@
               title={builds.runnable ? undefined : builds.blockers.join(", ")}
               onclick={() => {
                 build(v);
-              }}><Icon name="build" size={14} />Build</button
+              }}
             >
+              <Icon name="build" size={14} />Build
+            </button>
           {/if}
           <button
             class="small"
@@ -107,15 +109,19 @@
             title={state.hint || undefined}
             onclick={() => {
               play(game, v);
-            }}><Icon name={state.icon} size={14} />{state.label}</button
+            }}
           >
+            <Icon name={state.icon} size={14} />{state.label}
+          </button>
           <button
             class="small"
             aria-label={`All steps of ${game.title} ${regionLabel(v.name)}`}
             onclick={() => {
               openDevelop(v.key);
-            }}>Steps<Icon name="next" size={14} /></button
+            }}
           >
+            Steps<Icon name="next" size={14} />
+          </button>
         </li>
       {/each}
     </ul>
@@ -131,8 +137,10 @@
       class="ghost small"
       onclick={() => {
         openDevelop("console");
-      }}><Icon name="terminal" size={14} />Console</button
+      }}
     >
+      <Icon name="terminal" size={14} />Console
+    </button>
   </div>
   {#if recent.length}
     <ul class="list">
@@ -140,8 +148,8 @@
         <li>
           <span class="what">
             <b>{job.title}</b>
-            <small
-              ><span class={TONE[job.state]}>{WORD[job.state]}</span>{[
+            <small>
+              <span class={TONE[job.state]}>{WORD[job.state]}</span>{[
                 "",
                 (job.endedAt ?? job.startedAt)
                   ? when((job.endedAt ?? job.startedAt ?? 0) / 1000)
@@ -149,16 +157,18 @@
                 job.state === "failed" && job.code !== null ? `exit ${job.code}` : "",
               ]
                 .filter((part, i) => i === 0 || part)
-                .join(" · ")}</small
-            >
+                .join(" · ")}
+            </small>
           </span>
           <button
             class="small"
             onclick={() => {
               jobs.selected = job.key;
               openDevelop("console");
-            }}>Output</button
+            }}
           >
+            Output
+          </button>
         </li>
       {/each}
     </ul>

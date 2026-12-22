@@ -54,16 +54,16 @@
       <h1 id="running-title">{title}</h1>
       <p class="muted">It waits where you left it while the launcher is open.</p>
       <div class="actions">
-        <button class="primary" onclick={() => void act(false)} disabled={busy} use:focus>
+        <button class="primary" onclick={() => void act(false)} disabled={busy} {@attach focus}>
           <Icon name="play" size={18} />Return to game
         </button>
-        <button onclick={() => void act(true)} disabled={busy}
-          ><Icon name="x" size={18} />Quit game</button
-        >
+        <button onclick={() => void act(true)} disabled={busy}>
+          <Icon name="x" size={18} />Quit game
+        </button>
       </div>
-      <button class="aside" onclick={() => (app.runningAside = true)}
-        >Use the launcher meanwhile</button
-      >
+      <button class="aside" onclick={() => (app.runningAside = true)}>
+        Use the launcher meanwhile
+      </button>
     </div>
   </div>
 {/if}

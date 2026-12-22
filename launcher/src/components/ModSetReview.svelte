@@ -180,13 +180,13 @@
           <h3>{group.title}</h3>
           <ul>
             {#each group.mods as m (m.id)}
-              <li class:gone={group.key === "unavailable"}>
+              <li class={{ gone: group.key === "unavailable" }}>
                 <div class="row">
                   <span class="name">{m.name}</span>
                   {#if m.native && group.key !== "unavailable" && group.key !== "enable"}
-                    <span class="runs" title={KIND_HINT.native}
-                      ><span class="dot"></span>{KIND_LABEL.native.text}</span
-                    >
+                    <span class="runs" title={KIND_HINT.native}>
+                      <span class="dot"></span>{KIND_LABEL.native.text}
+                    </span>
                   {/if}
                   <span class="version">{versions(m)}</span>
                 </div>
@@ -304,14 +304,14 @@
 
     {#snippet actions()}
       {#if applied}
-        <button class="ghost small grow" disabled={working || running} onclick={() => void undo()}
-          >{T.undo}</button
-        >
+        <button class="ghost small grow" disabled={working || running} onclick={() => void undo()}>
+          {T.undo}
+        </button>
         {#if review?.party}
           <button class="ghost" disabled={working} onclick={closeCode}>{T.close}</button>
-          <button class="primary" disabled={working} onclick={() => void playAndJoin()}
-            >{T.playAndJoin(review.party)}</button
-          >
+          <button class="primary" disabled={working} onclick={() => void playAndJoin()}>
+            {T.playAndJoin(review.party)}
+          </button>
         {:else}
           <button class="primary" disabled={working} onclick={closeCode}>{T.close}</button>
         {/if}
@@ -324,9 +324,9 @@
       {:else if review?.party && review.nothing && !review.wrongGame}
         <!-- Everything already matches: nothing to apply, the party can be joined at once. -->
         <button class="ghost" onclick={closeCode}>{T.close}</button>
-        <button class="primary" disabled={working} onclick={() => void playAndJoin()}
-          >{T.playAndJoin(review.party)}</button
-        >
+        <button class="primary" disabled={working} onclick={() => void playAndJoin()}>
+          {T.playAndJoin(review.party)}
+        </button>
       {:else}
         <button class="primary" onclick={closeCode}>{T.close}</button>
       {/if}

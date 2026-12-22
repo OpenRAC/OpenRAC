@@ -32,19 +32,19 @@
   let refreshAt = 0;
   let generation = 0;
 
-  function observe(node: HTMLElement, at: string) {
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry?.isIntersecting) visible.add(at);
-      else visible.delete(at);
-    });
+  function observe(at: string) {
+    return (node: HTMLElement) => {
+      const observer = new IntersectionObserver(([entry]) => {
+        if (entry?.isIntersecting) visible.add(at);
+        else visible.delete(at);
+      });
 
-    observer.observe(node);
+      observer.observe(node);
 
-    return {
-      destroy() {
+      return () => {
         observer.disconnect();
         visible.delete(at);
-      },
+      };
     };
   }
 
@@ -138,11 +138,11 @@
 <div class="setting">
   <span class="text">
     <strong>Up Your Arsenal servers</strong>
-    <small
-      >{first
+    <small>
+      {first
         ? "First city · " + (first.name || first.address)
-        : "Find servers and play without a hub."}</small
-    >
+        : "Find servers and play without a hub."}
+    </small>
   </span>
   <button
     disabled={busy && !expanded}
@@ -151,8 +151,10 @@
       expanded = !expanded;
       review = null;
       if (expanded) void run({ action: "open" });
-    }}>{expanded ? "Close list" : "Browse servers"}</button
+    }}
   >
+    {expanded ? "Close list" : "Browse servers"}
+  </button>
 </div>
 {#if expanded}
   <section class="browser" aria-label="Up Your Arsenal servers">
@@ -175,8 +177,10 @@
       />
       <button
         disabled={busy || !address.trim()}
-        onclick={() => void run({ action: "add", address })}>Add address</button
+        onclick={() => void run({ action: "add", address })}
       >
+        Add address
+      </button>
       <button disabled={busy} onclick={() => void run({ action: "lan" })}>Find on LAN</button>
       <button disabled={busy} onclick={() => void run({ action: "refresh" })}>Refresh</button>
     </div>
@@ -184,14 +188,14 @@
     {#if busy}<p role="status">Updating servers…</p>{/if}
     {#if view}
       <div class="bar">
-        <small
-          >{first
+        <small>
+          {first
             ? "Log in directly, then choose an approved city in the game."
-            : "Using the saved hub. Choose a server to log in directly."}</small
-        >
-        {#if first}<button disabled={busy} onclick={() => void run({ action: "hub" })}
-            >Use hub</button
-          >{/if}
+            : "Using the saved hub. Choose a server to log in directly."}
+        </small>
+        {#if first}<button disabled={busy} onclick={() => void run({ action: "hub" })}>
+            Use hub
+          </button>{/if}
       </div>
       {#if view.warnings.length}
         <small role="status">Some sources need attention. See My cities and sources.</small>
@@ -200,14 +204,14 @@
         <p>No servers found. Add a game address or check your list sources below.</p>
       {/if}
       {#each rows as row (row.address)}
-        <div class="entry" use:observe={row.address}>
+        <div class="entry" {@attach observe(row.address)}>
           <div class="identity">
             <strong>{(row.live?.name ?? "") || row.label || row.address}</strong>
             {#if row.live}
               · {row.live.region}{/if}
-            {#if row.city !== null && row.city === view.selected}<span class="current"
-                >First city</span
-              >
+            {#if row.city !== null && row.city === view.selected}<span class="current">
+                First city
+              </span>
             {:else if row.accepted}<span class="current">In cities</span>{/if}
             <small>{row.address}</small>
             <small>{row.origins.join(" / ")}</small>
@@ -224,12 +228,9 @@
             disabled={busy || !canAccept(row)}
             aria-expanded={review?.address === row.address}
             onclick={() => void show(row)}
-            >{review?.address === row.address
-              ? "Close"
-              : row.accepted
-                ? "Choose"
-                : "Review"}</button
           >
+            {review?.address === row.address ? "Close" : row.accepted ? "Choose" : "Review"}
+          </button>
         </div>
         {#if review?.address === row.address && canAccept(review)}
           <div
@@ -247,15 +248,15 @@
             <p>{review.live.rules}</p>
             <strong>Privacy</strong>
             <p>{review.live.privacy}</p>
-            {#if review.live.locked}<small
-                >Locked. The game asks for this server's password when you enter it.</small
-              >{/if}
-            <small
-              >{review.accepted
+            {#if review.live.locked}<small>
+                Locked. The game asks for this server's password when you enter it.
+              </small>{/if}
+            <small>
+              {review.accepted
                 ? "Already accepted on this device."
                 : "OK accepts these terms and adds this server to City Select."} Changes apply on your
-              next start.</small
-            >
+              next start.
+            </small>
             <div class="bar">
               <button
                 class="primary"
@@ -268,8 +269,10 @@
                       key: review.live.key,
                       policy: review.live.policy,
                     });
-                }}>{review.accepted ? "Use as first city" : "OK · Add and use"}</button
+                }}
               >
+                {review.accepted ? "Use as first city" : "OK · Add and use"}
+              </button>
               <button onclick={() => (review = null)}>Cancel</button>
             </div>
           </div>
@@ -281,15 +284,19 @@
             disabled={page === 0 || busy}
             onclick={() => {
               changePage(-1);
-            }}>Previous</button
+            }}
           >
+            Previous
+          </button>
           <span>Page {page + 1} of {pages}</span>
           <button
             disabled={page + 1 === pages || busy}
             onclick={() => {
               changePage(1);
-            }}>Next</button
+            }}
           >
+            Next
+          </button>
         </div>
       {/if}
       <details class="more">
@@ -297,34 +304,38 @@
         {#each view.warnings as warning, i (i)}<p class="problem">{warning}</p>{/each}
         {#each view.cities as city (city.slot)}
           <div class="bar">
-            <small
-              >City {city.slot + 1} · {city.address}
+            <small>
+              City {city.slot + 1} · {city.address}
               {#if city.origins.length}<br />When added · {city.origins.join(" / ")}{/if}
             </small>
-            <button disabled={busy} onclick={() => void run({ action: "forget", slot: city.slot })}
-              >Forget city</button
-            >
+            <button disabled={busy} onclick={() => void run({ action: "forget", slot: city.slot })}>
+              Forget city
+            </button>
           </div>
         {/each}
         {#each view.typed as at (at)}
           <div class="bar">
             <small>{at}</small><button
               disabled={busy}
-              onclick={() => void run({ action: "remove", address: at })}>Remove address</button
+              onclick={() => void run({ action: "remove", address: at })}
             >
+              Remove address
+            </button>
           </div>
         {/each}
         <strong>DNS records</strong>
-        <small
-          >Look up TXT and SRV records through Cloudflare DNS over HTTPS every ten minutes while
-          browsing.</small
-        >
+        <small>
+          Look up TXT and SRV records through Cloudflare DNS over HTTPS every ten minutes while
+          browsing.
+        </small>
         {#each view.domains as d (d)}
           <div class="bar">
             <small>{d}</small><button
               disabled={busy}
-              onclick={() => void run({ action: "dropDns", domain: d })}>Remove domain</button
+              onclick={() => void run({ action: "dropDns", domain: d })}
             >
+              Remove domain
+            </button>
           </div>
         {/each}
         <div class="bar">
@@ -336,20 +347,22 @@
           />
           <button
             disabled={busy || !domain.trim()}
-            onclick={() => void run({ action: "dns", domain })}>Add domain</button
+            onclick={() => void run({ action: "dns", domain })}
           >
+            Add domain
+          </button>
         </div>
         <strong>Signed lists</strong>
-        <small
-          >OpenRAC checks Forgejo and GitHub. To follow a community list, verify its public key with
-          the publisher first.</small
-        >
+        <small>
+          OpenRAC checks Forgejo and GitHub. To follow a community list, verify its public key with
+          the publisher first.
+        </small>
         {#each view.lists as list (list.key)}
           <div class="bar">
             <small>{list.name} · {list.url}</small>
-            <button disabled={busy} onclick={() => void run({ action: "unfollow", key: list.key })}
-              >Unfollow</button
-            >
+            <button disabled={busy} onclick={() => void run({ action: "unfollow", key: list.key })}>
+              Unfollow
+            </button>
           </div>
         {/each}
         <div class="fields">
@@ -375,8 +388,9 @@
           <button
             disabled={busy || !name || !url || !key}
             onclick={() => void run({ action: "follow", name, url, mirror, key })}
-            >Follow list</button
           >
+            Follow list
+          </button>
         </div>
       </details>
     {/if}

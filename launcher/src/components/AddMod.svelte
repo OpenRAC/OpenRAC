@@ -259,7 +259,7 @@
 
 <svelte:document onpaste={pasted} />
 
-<section class="panel add" class:dropping aria-label={T.ADD.title}>
+<section class={["panel add", { dropping }]} aria-label={T.ADD.title}>
   <div class="row head">
     <h2 class="grow">{T.ADD.title}</h2>
   </div>
@@ -278,22 +278,22 @@
             bind:value={link}
           />
         </label>
-        <button type="submit" disabled={reading || !link.trim()}
-          >{#if reading}<span class="spinner"></span>{/if}{T.ADD.go}</button
-        >
+        <button type="submit" disabled={reading || !link.trim()}>
+          {#if reading}<span class="spinner"></span>{/if}{T.ADD.go}
+        </button>
       </form>
     {/if}
     {#if files}
       <div class="files">
-        <button disabled={adding} onclick={() => void addZip()}
-          >{#if adding}<span class="spinner"></span>{:else}<Icon name="library" size={16} />{/if}{T
-            .ADD.file}</button
-        >
+        <button disabled={adding} onclick={() => void addZip()}>
+          {#if adding}<span class="spinner"></span>{:else}<Icon name="library" size={16} />{/if}{T
+            .ADD.file}
+        </button>
         {#if !onAndroid}
           <!-- Android's picker gives no folder the launcher can read: a .zip only. -->
-          <button disabled={adding} onclick={() => void addFolder()}
-            ><Icon name="folder" size={16} />{T.ADD.folder}</button
-          >
+          <button disabled={adding} onclick={() => void addFolder()}>
+            <Icon name="folder" size={16} />{T.ADD.folder}
+          </button>
         {/if}
       </div>
     {/if}
@@ -305,8 +305,11 @@
   {#if busy}
     <div class="busy" role="status">
       <p>
-        <span class="spinner"></span><span class="grow">{busy.text}</span
-        >{#if busy.share !== null}<span class="mono dim">{Math.round(busy.share * 100)}%</span>{/if}
+        <span class="spinner"></span><span class="grow">
+          {busy.text}
+        </span>{#if busy.share !== null}<span class="mono dim">
+            {Math.round(busy.share * 100)}%
+          </span>{/if}
       </p>
       <div class="track" aria-hidden="true">
         {#if busy.share !== null}<i style:width={`${busy.share * 100}%`}></i>{:else}<i
@@ -319,24 +322,23 @@
   {#if said}<Reason text={said.text} tone={said.failed ? "err" : "ok"} role="status" />{/if}
 
   {#if preview}
-    {@const from = T.fromPublisher(preview.label, preview.owner)}
+    {const from = $derived(T.fromPublisher(preview.label, preview.owner))}
     <div class="preview" aria-label={T.modsAria(preview.label)}>
       <div class="row from">
         <p class="grow">
           {from.before}<strong>{from.label}</strong>{from.after}{#if developer}
-            <span class="mono dim"
-              >· {preview.reference}{#if preview.commit}&nbsp;({preview.commit.slice(
-                  0,
-                  10,
-                )}){/if}</span
-            >{/if}
+            <span class="mono dim">
+              · {preview.reference}{#if preview.commit}&nbsp;({preview.commit.slice(0, 10)}){/if}
+            </span>{/if}
         </p>
         <button
           class="small ghost"
           aria-label={T.ADD.close}
           title={T.ADD.close}
-          onclick={() => (preview = null)}><Icon name="x" size={14} /></button
+          onclick={() => (preview = null)}
         >
+          <Icon name="x" size={14} />
+        </button>
       </div>
       {#if preview.note}<p class="dim note">{preview.note}</p>{/if}
       {#if preview.mods.some((m) => m.kind === "native" && m.compatible)}
@@ -344,35 +346,35 @@
       {/if}
       <ul>
         {#each preview.mods as m (m.id)}
-          {@const kind = modKind(m.kind)}
-          <li class:unfit={!m.compatible}>
+          {const kind = $derived(modKind(m.kind))}
+          <li class={{ unfit: !m.compatible }}>
             <div class="line">
               <div class="grow">
                 <div class="name">
-                  {m.name}<span class="meta"
-                    >{m.version}{#if m.author}&nbsp;· {m.author}{/if}</span
-                  >
+                  {m.name}<span class="meta">
+                    {m.version}{#if m.author}&nbsp;· {m.author}{/if}
+                  </span>
                 </div>
                 {#if m.description}<div class="dim desc">{m.description}</div>{/if}
                 <div class="meta tags">
-                  <span class={`kind ${kind.tone}`} title={modHint(m.kind)}
-                    ><span class="dot"></span>{kind.text}</span
-                  >{#if m.installed}<span class="dim"
-                      >&nbsp;· {T.installedAlready(m.installed)}</span
-                    >{/if}
+                  <span class={`kind ${kind.tone}`} title={modHint(m.kind)}>
+                    <span class="dot"></span>{kind.text}
+                  </span>{#if m.installed}<span class="dim">
+                      &nbsp;· {T.installedAlready(m.installed)}
+                    </span>{/if}
                 </div>
               </div>
               {#if m.compatible}
-                <button disabled={installing !== null} onclick={() => void installRemote(m)}
-                  >{#if installing === m.id}<span class="spinner"></span>{:else}<Icon
+                <button disabled={installing !== null} onclick={() => void installRemote(m)}>
+                  {#if installing === m.id}<span class="spinner"></span>{:else}<Icon
                       name="check"
                       size={16}
                     />{/if}{m.installed === m.version
                     ? T.PREVIEW.reinstall
                     : m.installed
                       ? T.updateTo(m.version)
-                      : T.PREVIEW.install}</button
-                >
+                      : T.PREVIEW.install}
+                </button>
               {:else}
                 <span class="state err"><span class="dot"></span>{T.COMPATIBLE_LABEL.no.text}</span>
               {/if}
@@ -382,8 +384,9 @@
               </div>{/if}
             {#if developer}
               <div class="dev dim">
-                <code>{m.id}</code>{#if m.path}&nbsp;· <span class="mono">{m.path}/</span
-                  >{/if}{#if m.asset}&nbsp;·
+                <code>{m.id}</code>{#if m.path}&nbsp;· <span class="mono">
+                    {m.path}/
+                  </span>{/if}{#if m.asset}&nbsp;·
                   <span class="mono">{m.asset}</span> ({m.tag}){/if}{#if m.api}&nbsp;· {T.PANEL
                     .interface}
                   {m.api}{/if}

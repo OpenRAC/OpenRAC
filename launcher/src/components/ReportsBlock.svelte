@@ -198,7 +198,7 @@
   {#if !foldable || unfolded}
     <div id="logs-inside" class="inside-all" transition:slide={fold}>
       {#if latest}
-        {@const e = latest}
+        {const e = $derived(latest)}
         <div class="latest" role="group" aria-label="The last crash">
           <p class="head">
             <Icon name="warn" size={16} />
@@ -227,8 +227,10 @@
             <button
               class="ghost small"
               onclick={() => void dismissCrashes(game)}
-              title="Hide this until the game crashes again">Dismiss</button
+              title="Hide this until the game crashes again"
             >
+              Dismiss
+            </button>
           </span>
         </div>
       {/if}
@@ -252,8 +254,10 @@
               <button
                 class="danger-solid small"
                 onclick={() => void removeAll()}
-                disabled={deleting}>Delete all</button
+                disabled={deleting}
               >
+                Delete all
+              </button>
               <button class="ghost small" onclick={() => (asking = null)}>Keep them</button>
             </span>
           </div>
@@ -275,7 +279,7 @@
         {:else}
           <ul>
             {#each shown as e (e.file)}
-              <li class:crash={e.kind === "crash"}>
+              <li class={{ crash: e.kind === "crash" }}>
                 <span class="kind" aria-hidden="true">
                   <Icon name={e.kind === "crash" ? "warn" : "book"} size={16} />
                 </span>
@@ -323,8 +327,10 @@
                       <button
                         class="danger-solid small"
                         onclick={() => void remove(e)}
-                        disabled={deleting}>Delete</button
+                        disabled={deleting}
                       >
+                        Delete
+                      </button>
                       <button class="ghost small" onclick={() => (asking = null)}>Keep it</button>
                     </span>
                   </div>

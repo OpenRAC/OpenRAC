@@ -170,7 +170,7 @@
   }}
 />
 
-<div class="overlay" role="presentation" use:portal>
+<div class="overlay" role="presentation" {@attach portal}>
   <button class="backdrop" onclick={close} tabindex="-1" aria-label="Close the save editor"
   ></button>
   <div
@@ -226,8 +226,10 @@
                   onclick={() => {
                     if (view && fields) fields.bolts = view.maxBolts;
                   }}
-                  disabled={fields.bolts === view.maxBolts}>Max</button
+                  disabled={fields.bolts === view.maxBolts}
                 >
+                  Max
+                </button>
                 {#if errors.bolts}<span class="err-text">{errors.bolts}</span>{/if}
               </div>
             </div>
@@ -235,9 +237,9 @@
         {:else if current === "weapons"}
           <section aria-labelledby="se3-weapons-h">
             <h3 id="se3-weapons-h">
-              Weapons <span class="count"
-                >{fields.weapons.filter((w) => w.owned).length} of {fields.weapons.length}</span
-              >
+              Weapons <span class="count">
+                {fields.weapons.filter((w) => w.owned).length} of {fields.weapons.length}
+              </span>
             </h3>
             <p class="note">
               Owning a weapon and its version are shown as the save has them. The ammo of an owned
@@ -249,15 +251,17 @@
               </thead>
               <tbody>
                 {#each fields.weapons as state, i (state.id)}
-                  {@const w = view.weapons[i] ?? {
-                    id: state.id,
-                    name: "",
-                    versionName: "",
-                    version: 1,
-                    maxAmmo: 0,
-                    xp: 0,
-                  }}
-                  <tr class:dim={!state.owned}>
+                  {const w = $derived(
+                    view.weapons[i] ?? {
+                      id: state.id,
+                      name: "",
+                      versionName: "",
+                      version: 1,
+                      maxAmmo: 0,
+                      xp: 0,
+                    },
+                  )}
+                  <tr class={{ dim: !state.owned }}>
                     <td>{w.name}</td>
                     <td>{state.owned ? w.versionName : "Not owned"}</td>
                     <td>
@@ -277,8 +281,10 @@
                           onclick={() => {
                             state.ammo = w.maxAmmo;
                           }}
-                          disabled={state.ammo === w.maxAmmo}>Fill</button
+                          disabled={state.ammo === w.maxAmmo}
                         >
+                          Fill
+                        </button>
                       {:else}
                         <span class="dim">–</span>
                       {/if}
@@ -291,36 +297,44 @@
         {:else if current === "titanium"}
           <section aria-labelledby="se3-planets-h">
             <h3 id="se3-planets-h">
-              Titanium bolts <span class="count"
-                >{titaniumCount(view, fields)[0]} of {titaniumCount(view, fields)[1]}</span
-              >
+              Titanium bolts <span class="count">
+                {titaniumCount(view, fields)[0]} of {titaniumCount(view, fields)[1]}
+              </span>
               <span class="grow"></span>
               <button
                 class="ghost small"
                 onclick={() => {
                   if (view && fields) setAllTitanium(view, fields, true);
-                }}>All</button
+                }}
               >
+                All
+              </button>
               <button
                 class="ghost small"
                 onclick={() => {
                   if (view && fields) setAllTitanium(view, fields, false);
-                }}>None</button
+                }}
               >
+                None
+              </button>
             </h3>
             <div class="planets">
               {#each fields.planets as state, i (state.id)}
-                {@const p = view.planets[i]}
+                {const p = $derived(view.planets[i])}
                 {#if p}
-                  {@const found = p.titaniumPlaces.filter((k) => state.titanium[k]).length}
-                  <div class="planet" class:full={found === p.titaniumPlaces.length}>
+                  {const found = $derived(p.titaniumPlaces.filter((k) => state.titanium[k]).length)}
+                  <div class={["planet", { full: found === p.titaniumPlaces.length }]}>
                     <span class="planet-name" title={p.name}>{p.name}</span>
                     <div class="bolts" role="group" aria-label={`Titanium bolts on ${p.name}`}>
                       {#each p.titaniumPlaces as k, n (k)}
                         <button
-                          class="tbolt"
-                          class:on={state.titanium[k]}
-                          class:edited={state.titanium[k] !== view.fields.planets[i]?.titanium[k]}
+                          class={[
+                            "tbolt",
+                            {
+                              on: state.titanium[k],
+                              edited: state.titanium[k] !== view.fields.planets[i]?.titanium[k],
+                            },
+                          ]}
                           aria-pressed={state.titanium[k]}
                           aria-label={`Titanium bolt ${String(n + 1)} on ${p.name}`}
                           onclick={() => (state.titanium[k] = !state.titanium[k])}
@@ -342,22 +356,26 @@
         {:else}
           <section aria-labelledby="se3-skills-h">
             <h3 id="se3-skills-h">
-              Skill points <span class="count"
-                >{fields.skillPoints.filter(Boolean).length} of {fields.skillPoints.length}</span
-              >
+              Skill points <span class="count">
+                {fields.skillPoints.filter(Boolean).length} of {fields.skillPoints.length}
+              </span>
               <span class="grow"></span>
               <button
                 class="ghost small"
                 onclick={() => {
                   if (fields) fields.skillPoints = fields.skillPoints.map(() => true);
-                }}>All</button
+                }}
               >
+                All
+              </button>
               <button
                 class="ghost small"
                 onclick={() => {
                   if (fields) fields.skillPoints = fields.skillPoints.map(() => false);
-                }}>None</button
+                }}
               >
+                None
+              </button>
             </h3>
             <SkillPointGrid
               bind:on={fields.skillPoints}
@@ -375,16 +393,18 @@
       {/if}
       {#if saved && !dirty}
         <div class="row">
-          <span class="grow ok"
-            ><Icon name="save" size={16} />Saved. Your card was backed up first: Undo puts it back.</span
-          >
+          <span class="grow ok">
+            <Icon name="save" size={16} />Saved. Your card was backed up first: Undo puts it back.
+          </span>
           <button class="ghost" onclick={undo} disabled={busy}>Undo</button>
           <button
             onclick={() => {
               onclose(true);
             }}
-            disabled={busy}>Close</button
+            disabled={busy}
           >
+            Close
+          </button>
         </div>
       {:else}
         <div class="row">
@@ -392,8 +412,9 @@
           {#if dirty}
             <button class="ghost" onclick={reset} disabled={busy}>Reset</button>
           {/if}
-          <button class="ghost" onclick={close} disabled={busy}>{dirty ? "Cancel" : "Close"}</button
-          >
+          <button class="ghost" onclick={close} disabled={busy}>
+            {dirty ? "Cancel" : "Close"}
+          </button>
           <button
             class="primary"
             onclick={save}

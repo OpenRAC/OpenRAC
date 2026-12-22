@@ -50,7 +50,7 @@
 <svelte:window onkeydown={ask ? keydown : undefined} />
 
 {#if ask}
-  <div class="overlay" role="presentation" use:modal>
+  <div class="overlay" role="presentation" {@attach modal}>
     <button
       class="backdrop"
       aria-label="Cancel"
@@ -69,17 +69,16 @@
           <button
             role="radio"
             aria-checked={ask.chosen === p.path}
-            class="place"
-            class:on={ask.chosen === p.path}
+            class={["place", { on: ask.chosen === p.path }]}
             onclick={() => {
               if (placeAsk.current) placeAsk.current.chosen = p.path;
             }}
           >
             <Icon name={p.removable ? "save" : "disc"} />
             <!-- A folder shown by its path keeps its end: the "…" goes at the start. -->
-            <span class="name" class:path={p.label === p.path} title={p.path}
-              ><bdi>{p.label}</bdi></span
-            >
+            <span class={["name", { path: p.label === p.path }]} title={p.path}>
+              <bdi>{p.label}</bdi>
+            </span>
             <span class="free">{p.problem ? "Cannot use" : freeText(p.free)}</span>
           </button>
         {/each}
@@ -89,9 +88,9 @@
         {#if ask.chosen}
           <p class="dest">
             <span>{ask.game ? "Goes to" : "Games go to"}</span>
-            <code title={destination(ask.chosen, ask.game)}
-              >{destination(ask.chosen, ask.game)}</code
-            >
+            <code title={destination(ask.chosen, ask.game)}>
+              {destination(ask.chosen, ask.game)}
+            </code>
           </p>
         {/if}
         {#if warning}<p class="warn">{warning}</p>{/if}
@@ -101,15 +100,19 @@
         <button
           onclick={() => {
             answerPlace(null);
-          }}>Cancel</button
+          }}
         >
+          Cancel
+        </button>
         <button
           class="primary"
           disabled={!ask.chosen || !!picked?.problem}
           onclick={() => {
             answerPlace(ask.chosen);
-          }}>{ask.action}</button
+          }}
         >
+          {ask.action}
+        </button>
       </div>
     </div>
   </div>

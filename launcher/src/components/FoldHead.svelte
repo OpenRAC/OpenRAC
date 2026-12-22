@@ -36,7 +36,7 @@
     {#if line}<small>{line}</small>{/if}
   </span>
   {@render extra?.()}
-  <span class="arrow" class:open><Icon name="down" size={18} /></span>
+  <span class={["arrow", { open }]}><Icon name="down" size={18} /></span>
 </button>
 
 <style>

@@ -75,7 +75,7 @@
 <section class="panel load-summary" aria-label="Level and asset pack summary">
   <div class="title">
     <h2>Prepared mods <span class="badge">{edition}</span></h2>
-    <span class="badge status" class:ready={enabled && current && !hasNotes}>{statusLabel}</span>
+    <span class={["badge status", { ready: enabled && current && !hasNotes }]}>{statusLabel}</span>
   </div>
   {#if error}
     <p class="notice">The pack summary could not be read. {error}</p>
@@ -83,22 +83,22 @@
       <button class="small" disabled={loading} onclick={() => void refresh()}>Retry</button>
     </div>
   {:else if summary}
-    <p class="notice" class:quiet={enabled && current && !hasNotes}>
+    <p class={["notice", { quiet: enabled && current && !hasNotes }]}>
       {#if !enabled}Plays the original levels. Turn on <strong>Mods</strong> under Play to use your edits.
       {:else if !prepared}Nothing is prepared yet.
       {:else if summary.stale}Your mods changed. Prepare again.
       {:else if hasNotes}Prepared, with notes in the details.
       {:else}Your edits and packs are ready.{/if}
     </p>
-    <div class="metrics" class:previous={!enabled || !current}>
+    <div class={["metrics", { previous: !enabled || !current }]}>
       {#each [{ label: "Objects & gameplay", levels: summary.gameplayLevels }, { label: "Scenery", levels: summary.sceneryLevels }, { label: "Terrain", levels: summary.terrainLevels }, { label: "Collision", levels: summary.collisionLevels }] as item (item.label)}
         <div class="metric">
           <span>{item.label}</span>
-          <strong
-            >{prepared ? item.levels.length : "—"}<small
-              >{prepared ? (item.levels.length === 1 ? " level" : " levels") : ""}</small
-            ></strong
-          >
+          <strong>
+            {prepared ? item.levels.length : "—"}<small>
+              {prepared ? (item.levels.length === 1 ? " level" : " levels") : ""}
+            </small>
+          </strong>
           <p>
             {prepared
               ? item.levels.length
@@ -119,11 +119,11 @@
           <ul class="selected-packs">
             {#each summary.packs as pack (pack.id)}
               <li>
-                <span class="pack-dot"></span><span class="pack-name">{pack.name}</span><small
-                  >{prepared
+                <span class="pack-dot"></span><span class="pack-name">{pack.name}</span><small>
+                  {prepared
                     ? `${pack.appliedFiles} ${pack.appliedFiles === 1 ? "file" : "files"} prepared`
-                    : "Selected"}</small
-                >
+                    : "Selected"}
+                </small>
               </li>
             {/each}
           </ul>
@@ -155,11 +155,11 @@
         </ul>
       </details>{/if}
     <div class="summary-foot">
-      <span class="caption"
-        >{summary.preparedAt
+      <span class="caption">
+        {summary.preparedAt
           ? `Prepared ${new Date(summary.preparedAt * 1000).toLocaleString()}`
-          : ""}</span
-      >
+          : ""}
+      </span>
       <div class="actions">
         <button class="small" disabled={loading} onclick={() => void refresh()}>Refresh</button>
         <button class="small" disabled={!canPrepare || !inTauri} onclick={prepare}>Prepare</button>

@@ -155,7 +155,7 @@
 <!-- The haze behind a desktop's header once the page scrolls under it. Beside the header, not in
      it: the header has a view-transition-name (app.css), so a blur inside it would see nothing
      of the page behind. -->
-{#if !onAndroid}<div class="haze" class:under aria-hidden="true"></div>{/if}
+{#if !onAndroid}<div class={["haze", { under }]} aria-hidden="true"></div>{/if}
 
 <!-- With the launcher's title bar (titleBar.svelte.ts) the header is the bar: it drags the window,
      a double click maximizes it, a right click opens the window menu, and the window buttons sit
@@ -164,8 +164,7 @@
      (Alt+Space, Super and the arrows). -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <header
-  class="site-header"
-  class:under
+  class={["site-header", { under }]}
   onpointerdown={barPointerDown}
   oncontextmenu={barContextMenu}
 >
@@ -179,12 +178,12 @@
         : undefined}
     >
       <Logo height={34} hat={app.config?.christmasTheme} />
-      <span class="brand-mark"
-        ><Logo mark height={37} label="" hat={app.config?.christmasTheme} /></span
-      >
-      {#if app.info?.version}<small class="ver"
-          >{versionLabel(app.info.version, app.info.commit)}</small
-        >{/if}
+      <span class="brand-mark">
+        <Logo mark height={37} label="" hat={app.config?.christmasTheme} />
+      </span>
+      {#if app.info?.version}<small class="ver">
+          {versionLabel(app.info.version, app.info.commit)}
+        </small>{/if}
     </div>
   {:else}
     <button
@@ -197,35 +196,32 @@
         : undefined}
     >
       <Logo height={34} hat={app.config?.christmasTheme} />
-      <span class="brand-mark"
-        ><Logo mark height={37} label="" hat={app.config?.christmasTheme} /></span
-      >
+      <span class="brand-mark">
+        <Logo mark height={37} label="" hat={app.config?.christmasTheme} />
+      </span>
       <!-- The launcher's version beside the logo, on every page (also in the tooltip, for a phone's
            width, which shows the mark alone). -->
-      {#if app.info?.version}<small class="ver"
-          >{versionLabel(app.info.version, app.info.commit)}</small
-        >{/if}
+      {#if app.info?.version}<small class="ver">
+          {versionLabel(app.info.version, app.info.commit)}
+        </small>{/if}
     </button>
   {/if}
 
   <!-- Everything after the logo, in one row that scrolls sideways when the window is too narrow
        for it (a job and an update at once): its ends fade out where more of it is hidden. -->
-  <div class="strip" class:more-start={more.start} class:more-end={more.end} bind:this={strip}>
+  <div class={["strip", { "more-start": more.start, "more-end": more.end }]} bind:this={strip}>
     <div class="strip-row">
       {#if !setup}
         <nav bind:this={nav}>
           <span
-            class="slider"
-            class:shown={slider.shown}
-            class:moving={slider.moving}
+            class={["slider", { shown: slider.shown, moving: slider.moving }]}
             style={`--l: ${slider.left}px; --r: ${slider.right}px`}
             aria-hidden="true"
           ></span>
           {#each tabs as tab (tab.page)}
-            {@const on = current === tab.page}
+            {const on = $derived(current === tab.page)}
             <button
-              class="tab"
-              class:on
+              class={["tab", { on }]}
               data-drag
               disabled={tab.page === "mods" && !supports(app.info, "mods")}
               title={tab.page === "mods" && !supports(app.info, "mods")
@@ -246,9 +242,9 @@
                   ></span>{/if}
               </span>
               <span class="label">{tab.label}</span>
-              {#if onAndroid && tab.page === "settings" && app.update}<span class="sr-only"
-                  >, an update is out</span
-                >{/if}
+              {#if onAndroid && tab.page === "settings" && app.update}<span class="sr-only">
+                  , an update is out
+                </span>{/if}
               {#if tab.page === "develop" && pending > 0}<span class="count">{pending}</span>{/if}
             </button>
           {/each}
@@ -275,7 +271,7 @@
         <!-- Android says it with a dot on Settings, where the update is (a pill at the rail's foot
          looked like a stray bar). -->
         {#if app.update && !onAndroid}
-          {@const update = app.update}
+          {const update = $derived(app.update)}
           <!-- A newer launcher: in the bar's dark brown, with a dot that says something is new. -->
           <button
             class="update"
@@ -301,8 +297,10 @@
               class="site"
               onclick={() => void api.openUrl(SITE_URL)}
               aria-label="openrac.dev"
-              title="openrac.dev"><Icon name="globe" size={18} /></button
+              title="openrac.dev"
             >
+              <Icon name="globe" size={18} />
+            </button>
             <button
               class="discord"
               onclick={() => void api.openUrl(DISCORD_URL)}

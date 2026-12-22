@@ -84,16 +84,16 @@
     {:else}
       <div class="row top">
         <h2 id="differences-title" class="grow">Fixes and changes</h2>
-        {#if developer}<span class="chip mono" title="The game's settings file"
-            >{data.settingsFile}</span
-          >{/if}
+        {#if developer}<span class="chip mono" title="The game's settings file">
+            {data.settingsFile}
+          </span>{/if}
       </div>
     {/if}
     {#if !foldable || unfolded}
       <div id="differences-list" class="list" transition:slide={fold}>
-        {#if foldable && developer}<span class="chip mono" title="The game's settings file"
-            >{data.settingsFile}</span
-          >{/if}
+        {#if foldable && developer}<span class="chip mono" title="The game's settings file">
+            {data.settingsFile}
+          </span>{/if}
         <p class="muted">
           What this PC version does otherwise than the PlayStation 2 game, and why. A fix that is on
           is the port's; off plays as on a PlayStation 2.
@@ -106,7 +106,7 @@
         {/if}
 
         {#each groups as group (group.id)}
-          {@const listId = `differences-group-${group.id}`}
+          {const listId = $derived(`differences-group-${group.id}`)}
           <div class="group">
             <button
               class="group-head"
@@ -116,29 +116,30 @@
             >
               <h3>{group.title}</h3>
               <span class="count">{groupSummary(group)}</span>
-              <span class="chevron" class:open={shown[group.id]}
-                ><Icon name="down" size={16} /></span
-              >
+              <span class={["chevron", { open: shown[group.id] }]}>
+                <Icon name="down" size={16} />
+              </span>
             </button>
             {#if shown[group.id]}
               <div id={listId} transition:slide={fold}>
                 <p class="about">{group.about}</p>
                 <ul>
                   {#each group.entries as entry (entry.id)}
-                    {@const id = `difference-${entry.id}`}
+                    {const id = $derived(`difference-${entry.id}`)}
                     <li>
                       <div class="head">
                         <button
-                          class="fold grow"
-                          class:open={open[entry.id]}
+                          class={["fold grow", { open: open[entry.id] }]}
                           aria-expanded={!!open[entry.id]}
                           aria-controls={id}
-                          onclick={() => (open[entry.id] = !open[entry.id])}>{entry.name}</button
+                          onclick={() => (open[entry.id] = !open[entry.id])}
                         >
+                          {entry.name}
+                        </button>
                         {#if entry.kind === "fix"}
-                          <span class="state" class:original={entry.on === false}
-                            >{entry.on ? "On" : "Original"}</span
-                          >
+                          <span class={["state", { original: entry.on === false }]}>
+                            {entry.on ? "On" : "Original"}
+                          </span>
                           <input
                             type="checkbox"
                             class="switch"

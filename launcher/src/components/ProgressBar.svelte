@@ -27,8 +27,7 @@
   <i style:width={`${matched}%`} title={`${Math.round(matched * 100) / 100}% matched`}></i>
   {#if extra > 0}
     <b
-      class="functional"
-      class:alone={matched === 0}
+      class={["functional", { alone: matched === 0 }]}
       style:width={`${extra}%`}
       title={`${Math.round(extra * 100) / 100}% functional C (not counted as matched)`}
     ></b>

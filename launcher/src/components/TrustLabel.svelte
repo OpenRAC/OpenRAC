@@ -9,7 +9,7 @@
 </script>
 
 {#if key}
-  <span class="trust" class:risk={key === "unchecked"} class:big title={TRUST_HINT[key]}>
+  <span class={["trust", { risk: key === "unchecked", big }]} title={TRUST_HINT[key]}>
     <b aria-hidden="true">{TRUST_LABEL[key].icon}</b>{TRUST_LABEL[key].text}
   </span>
 {/if}

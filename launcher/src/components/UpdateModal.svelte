@@ -101,8 +101,8 @@
 <svelte:window {onkeydown} />
 
 {#if app.showUpdateModal && app.update}
-  {@const update = app.update}
-  <div class="overlay" role="presentation" use:modal>
+  {const update = $derived(app.update)}
+  <div class="overlay" role="presentation" {@attach modal}>
     <button class="backdrop" onclick={close} tabindex="-1" aria-label="Close"></button>
     <div
       class="modal rise"
@@ -123,9 +123,9 @@
           </h2>
         </div>
         {#if !busy}
-          <button class="close-btn" onclick={close} aria-label="Close"
-            ><Icon name="x" size={16} /></button
-          >
+          <button class="close-btn" onclick={close} aria-label="Close">
+            <Icon name="x" size={16} />
+          </button>
         {/if}
       </div>
 
@@ -149,12 +149,12 @@
         {#if update.missingBuild}
           <div class="notice" role="status">
             <Icon name="info" size={16} />
-            <span
-              >Version {versionLabel(update.version, update.commit)} is not available for {systemName}
+            <span>
+              Version {versionLabel(update.version, update.commit)} is not available for {systemName}
               yet, because its build did not complete. Nothing is wrong on your side and this launcher
               keeps working as it is. The update will be offered here as soon as a fixed build or the
-              next release is out.</span
-            >
+              next release is out.
+            </span>
           </div>
         {:else}
           <p class="kept">Your games, saves, mods and settings are kept.</p>
@@ -169,15 +169,15 @@
               aria-valuenow={stage === "downloading" ? percent : 100}
             >
               <div
-                class="progress-fill"
-                class:indeterminate={stage === "downloading" && total === 0}
+                class={["progress-fill", { indeterminate: stage === "downloading" && total === 0 }]}
                 style:width={`${stage === "downloading" ? percent : 100}%`}
               ></div>
             </div>
             <div class="status-row">
               <span class="status-msg">{doing}</span>
-              {#if stage === "downloading" && total > 0}<span class="percent-msg">{percent} %</span
-                >{/if}
+              {#if stage === "downloading" && total > 0}<span class="percent-msg">
+                  {percent} %
+                </span>{/if}
             </div>
           </div>
         {/if}
@@ -185,10 +185,10 @@
         {#if stage === "failed"}
           <div class="error-msg" role="alert">
             <Icon name="warn" size={16} />
-            <span
-              >The update stopped: {error}. Your launcher is unchanged; try again, or download it
-              from GitHub.</span
-            >
+            <span>
+              The update stopped: {error}. Your launcher is unchanged; try again, or download it
+              from GitHub.
+            </span>
           </div>
         {/if}
       </div>
@@ -201,31 +201,33 @@
         {:else}
           {#if !update.canInstallDirectly && update.switchTo && onAndroid}
             <!-- Android installs no older version over a newer one (updates.ts, checkForUpdate). -->
-            <span class="installing-hint grow"
-              >Android cannot install an older version over this one: download it from GitHub,
-              uninstall this launcher (keep its data when Android asks), then install the download.</span
-            >
+            <span class="installing-hint grow">
+              Android cannot install an older version over this one: download it from GitHub,
+              uninstall this launcher (keep its data when Android asks), then install the download.
+            </span>
           {:else if !update.canInstallDirectly}
-            <span class="installing-hint grow"
-              >This copy cannot update itself: get the new one from GitHub.</span
-            >
+            <span class="installing-hint grow">
+              This copy cannot update itself: get the new one from GitHub.
+            </span>
           {/if}
           <button class="btn-cancel" onclick={close}>Later</button>
           {#if stage === "failed" || !update.canInstallDirectly}
             <button
               class={update.canInstallDirectly ? "btn-cancel" : "btn-primary"}
-              onclick={() => void download(update.url)}>Download from GitHub</button
+              onclick={() => void download(update.url)}
             >
+              Download from GitHub
+            </button>
           {/if}
           {#if update.canInstallDirectly}
             <button
-              class="btn-primary"
-              class:invite={stage === "idle"}
+              class={["btn-primary", { invite: stage === "idle" }]}
               onclick={() => void install()}
-              >{stage === "failed"
-                ? "Try again"
-                : `${update.switchTo ? "Switch" : "Update"}${onAndroid ? "" : " and restart"}`}</button
             >
+              {stage === "failed"
+                ? "Try again"
+                : `${update.switchTo ? "Switch" : "Update"}${onAndroid ? "" : " and restart"}`}
+            </button>
           {/if}
         {/if}
       </div>

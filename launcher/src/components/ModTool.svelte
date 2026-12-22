@@ -114,14 +114,16 @@
   });
 </script>
 
-<div class="mod-tool" class:android={onAndroid} bind:this={root}>
+<div class={["mod-tool", { android: onAndroid }]} bind:this={root}>
   <nav class="crumbs" aria-label={T.MOD_PAGE.crumbsLabel}>
     <button
       class="back"
       aria-label={T.MOD_TOOL.backTo(mod.name)}
       title={T.MOD_TOOL.backTo(mod.name)}
-      onclick={onclose}><Icon name="arrow" size={18} /></button
+      onclick={onclose}
     >
+      <Icon name="arrow" size={18} />
+    </button>
     <ol>
       <li><button class="crumb" onclick={onclose}>{mod.name}</button></li>
       <li aria-current="page"><Icon name="next" size={14} /><span>{T.MOD_PAGE.openTool}</span></li>

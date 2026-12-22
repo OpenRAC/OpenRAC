@@ -81,35 +81,40 @@
       {#if picked}<GameChip title={picked.title} what="development" />{/if}
     </div>
     {#if picked}
-      <div class="tabs" role="tablist" aria-label="Versions and the console" use:tablist>
+      <div class="tabs" role="tablist" aria-label="Versions and the console" {@attach tablist}>
         <button
           role="tab"
           aria-selected={tab === "checkout"}
           tabindex={tab === "checkout" ? 0 : -1}
-          class:on={tab === "checkout"}
-          onclick={() => (app.develop = "checkout")}>Overview</button
+          class={{ on: tab === "checkout" }}
+          onclick={() => (app.develop = "checkout")}
         >
+          Overview
+        </button>
         {#each picked.versions as v (v.key)}
           <button
             role="tab"
             aria-selected={tab === v.key}
             tabindex={tab === v.key ? 0 : -1}
-            class:on={tab === v.key}
+            class={{ on: tab === v.key }}
             onclick={() => (app.develop = v.key)}
-            >{regionLabel(v.name)}<span class="dim"
-              >{v.progress ? pct(v.progress.percent) : "–"}</span
-            ></button
           >
+            {regionLabel(v.name)}<span class="dim">
+              {v.progress ? pct(v.progress.percent) : "–"}
+            </span>
+          </button>
         {/each}
         <button
           role="tab"
           aria-selected={tab === "console"}
           tabindex={tab === "console" ? 0 : -1}
-          class:on={tab === "console"}
+          class={{ on: tab === "console" }}
           onclick={() => (app.develop = "console")}
-          ><Icon name="terminal" size={16} />Console{#if pending}<span class="busy">{pending}</span
-            >{/if}</button
         >
+          <Icon name="terminal" size={16} />Console{#if pending}<span class="busy">
+              {pending}
+            </span>{/if}
+        </button>
       </div>
     {/if}
     <DevView {selected} />

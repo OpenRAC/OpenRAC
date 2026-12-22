@@ -151,20 +151,19 @@
 <div class="menu" bind:this={root}>
   {#if text}
     <button
-      class="small words"
-      class:compact
-      class:chip
+      class={["small words", { compact, chip }]}
       bind:this={trigger}
       aria-haspopup="menu"
       aria-expanded={open}
       aria-label={chip ? label : undefined}
       {disabled}
       onclick={() => (open = !open)}
-      >{#if icon}<Icon name={icon} size={14} />{/if}<span class="label">{text}</span>{#if chip}<Icon
+    >
+      {#if icon}<Icon name={icon} size={14} />{/if}<span class="label">{text}</span>{#if chip}<Icon
           name="down"
           size={14}
-        />{/if}</button
-    >
+        />{/if}
+    </button>
   {:else}
     <button
       class="trigger"
@@ -173,13 +172,14 @@
       title={label}
       aria-haspopup="menu"
       aria-expanded={open}
-      onclick={() => (open = !open)}><Icon name="more" size={20} /></button
+      onclick={() => (open = !open)}
     >
+      <Icon name="more" size={20} />
+    </button>
   {/if}
   {#if open}
     <div
-      class="list"
-      class:dense
+      class={["list", { dense }]}
       role="menu"
       popover="manual"
       tabindex="-1"
@@ -192,12 +192,14 @@
         <button
           role={item.checked === undefined ? "menuitem" : "menuitemradio"}
           aria-checked={item.checked}
-          class:checked={item.checked}
+          class={{ checked: item.checked }}
           tabindex="-1"
           onclick={() => {
             choose(item);
-          }}><Icon name={item.checked ? "check" : item.icon} size={16} />{item.label}</button
+          }}
         >
+          <Icon name={item.checked ? "check" : item.icon} size={16} />{item.label}
+        </button>
       {/each}
       {#if danger.length && plain.length}<hr />{/if}
       {#each danger as item (item.label)}
@@ -207,8 +209,10 @@
           class="danger"
           onclick={() => {
             choose(item);
-          }}><Icon name={item.icon} size={16} />{item.label}</button
+          }}
         >
+          <Icon name={item.icon} size={16} />{item.label}
+        </button>
       {/each}
     </div>
   {/if}

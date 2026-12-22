@@ -133,31 +133,33 @@
     disabled={busy}
     onclick={() => {
       void run("refresh");
-    }}>{view?.state === "guest" ? "Set up online play" : "Player key"}</button
+    }}
   >
+    {view?.state === "guest" ? "Set up online play" : "Player key"}
+  </button>
 </div>
 
 {#snippet localPass()}
-  <label
-    >Passphrase for this device
+  <label>
+    Passphrase for this device
     <input type="password" autocomplete="off" bind:value={passphrase} />
   </label>
-  <small
-    >Use at least 12 characters. This opens the encrypted key file once each time you start the
-    launcher.</small
-  >
+  <small>
+    Use at least 12 characters. This opens the encrypted key file once each time you start the
+    launcher.
+  </small>
 {/snippet}
 
 {#snippet recoveryPass()}
-  <label
-    >Extra passphrase for the words (optional)
+  <label>
+    Extra passphrase for the words (optional)
     <input type="password" autocomplete="off" bind:value={extra} />
   </label>
   <small>If you use one, you'll need it with your paper every time you recover.</small>
 {/snippet}
 
 {#if screen && view}
-  <div class="overlay" use:modal>
+  <div class="overlay" {@attach modal}>
     <button class="backdrop" tabindex="-1" aria-label="Close" onclick={close}></button>
     <div
       class="modal panel rise"
@@ -192,14 +194,16 @@
             class="primary"
             onclick={() => {
               show("check");
-            }}>I've written them down</button
+            }}
           >
+            I've written them down
+          </button>
         {:else if screen === "check"}
           <h3>Check your paper</h3>
           <div class="answers">
             {#each view.positions as pos, i (pos)}
-              <label
-                >Word {pos}
+              <label>
+                Word {pos}
                 <input
                   type="password"
                   autocomplete="off"
@@ -212,8 +216,8 @@
           </div>
           {@render recoveryPass()}
           {#if extra}
-            <label
-              >Repeat the extra passphrase
+            <label>
+              Repeat the extra passphrase
               <input type="password" autocomplete="off" bind:value={repeated} />
             </label>
             {#if repeated && repeated !== extra}
@@ -226,16 +230,18 @@
             disabled={answers.some((word) => !word) ||
               (!!extra && extra !== repeated) ||
               passphrase.trim().length < 12}
-            onclick={() => void run("confirm", "name")}>Check words and save key</button
+            onclick={() => void run("confirm", "name")}
           >
+            Check words and save key
+          </button>
         {:else if screen === "recover"}
           <h3>Get your account back</h3>
           <p>
             Only enter your words on this launcher screen. They stay on this device. Recovery
             replaces this device's key and signs out all your other devices.
           </p>
-          <label
-            >24 words in order, separated by spaces
+          <label>
+            24 words in order, separated by spaces
             <input
               type="password"
               autocomplete="off"
@@ -250,8 +256,9 @@
             class="primary"
             disabled={words.trim().split(/\s+/).length !== 24 || passphrase.trim().length < 12}
             onclick={() => void run("recover", "home", words)}
-            >Recover and sign out other devices</button
           >
+            Recover and sign out other devices
+          </button>
         {:else if screen === "pair"}
           <h3>Link this device</h3>
           <p>
@@ -264,8 +271,10 @@
             <button
               class="primary"
               disabled={passphrase.trim().length < 12}
-              onclick={() => void run("finish")}>Finish linking</button
+              onclick={() => void run("finish")}
             >
+              Finish linking
+            </button>
             <button onclick={() => void run("pair", "pair")}>New code</button>
           </div>
         {:else if screen === "name" || screen === "migrate"}
@@ -276,8 +285,8 @@
                 ? "Change your name"
                 : "Choose a name"}
           </h3>
-          <label
-            >{screen === "migrate" ? "Old name, including capitals" : "Player name"}
+          <label>
+            {screen === "migrate" ? "Old name, including capitals" : "Player name"}
             <input
               maxlength="16"
               autocomplete="off"
@@ -287,8 +296,8 @@
             />
           </label>
           {#if screen === "migrate"}
-            <label
-              >Old password
+            <label>
+              Old password
               <input type="password" maxlength="32" autocomplete="off" bind:value={password} />
             </label>
             <p>
@@ -318,13 +327,17 @@
             {#if !view.name && screen === "name"}<button
                 onclick={() => {
                   show("migrate");
-                }}>I have an old account</button
-              >{/if}
+                }}
+              >
+                I have an old account
+              </button>{/if}
             <button
               onclick={() => {
                 show("home");
-              }}>Back</button
+              }}
             >
+              Back
+            </button>
           </div>
         {:else if screen === "devices"}
           <h3>Linked devices</h3>
@@ -339,8 +352,8 @@
             On your new device, choose Link this device. Only approve a code you can see on your own
             screen.
           </p>
-          <label
-            >Code from the new device
+          <label>
+            Code from the new device
             <input
               type="text"
               autocomplete="off"
@@ -355,13 +368,16 @@
               class="primary"
               disabled={code.replace(/\s/g, "").length !== 12}
               onclick={() => void run("link", "devices", code.replace(/\s/g, ""))}
-              >Approve device</button
             >
+              Approve device
+            </button>
             <button
               onclick={() => {
                 show("home");
-              }}>Back</button
+              }}
             >
+              Back
+            </button>
           </div>
         {:else if active}
           <h3>{view.name || "Player"} · {view.tag}</h3>
@@ -385,26 +401,32 @@
               class="primary"
               onclick={() => {
                 show("social");
-              }}>Friends and recovery</button
+              }}
             >
+              Friends and recovery
+            </button>
             <button onclick={() => void run("refresh", "devices")}>Linked devices</button>
             <button
               onclick={() => {
                 show("name");
-              }}>{view.name ? "Change name" : "Choose name"}</button
+              }}
             >
+              {view.name ? "Change name" : "Choose name"}
+            </button>
             {#if !view.name}<button
                 onclick={() => {
                   show("migrate");
-                }}>Link old account</button
-              >{/if}
+                }}
+              >
+                Link old account
+              </button>{/if}
           </div>
           <label class="setting">
-            <span class="text"
-              ><strong>Close my other game if I'm already playing</strong><small
-                >Allow this once on the next game server you join.</small
-              ></span
-            >
+            <span class="text">
+              <strong>Close my other game if I'm already playing</strong><small>
+                Allow this once on the next game server you join.
+              </small>
+            </span>
             <input
               type="checkbox"
               role="switch"
@@ -420,13 +442,13 @@
         {:else}
           {#if view.state === "locked"}
             <h3>Unlock your player key</h3>
-            <label
-              >Passphrase for this device<input
+            <label>
+              Passphrase for this device<input
                 type="password"
                 autocomplete="off"
                 bind:value={passphrase}
-              /></label
-            >
+              />
+            </label>
             <button class="primary" onclick={() => void run("unlock")}>Unlock</button>
           {:else if view.state === "revoked"}
             <h3>This device was removed</h3>
@@ -437,24 +459,28 @@
               Your key signs you in. Have paper ready for 24 recovery words. You'll need them if you
               lose this device.
             </p>
-            <button class="primary" onclick={() => void run("create", "words")}
-              >Make my player key</button
-            >
+            <button class="primary" onclick={() => void run("create", "words")}>
+              Make my player key
+            </button>
           {/if}
           <div class="buttons">
-            {#if view.state !== "locked"}<button onclick={() => void run("pair", "pair")}
-                >Link this device</button
-              >{/if}
+            {#if view.state !== "locked"}<button onclick={() => void run("pair", "pair")}>
+                Link this device
+              </button>{/if}
             <button
               onclick={() => {
                 show("recover");
-              }}>Use recovery words</button
+              }}
             >
+              Use recovery words
+            </button>
             <button
               onclick={() => {
                 show("delayed");
-              }}>Use a backup or friends</button
+              }}
             >
+              Use a backup or friends
+            </button>
             <button onclick={close}>Play as guest</button>
           </div>
         {/if}

@@ -57,7 +57,7 @@
 <svelte:window {onkeydown} />
 
 {#if shown && offer}
-  <div class="overlay" role="presentation" use:modal>
+  <div class="overlay" role="presentation" {@attach modal}>
     <button class="backdrop" onclick={close} tabindex="-1" aria-label={T.later}></button>
     <div
       class="modal rise"
@@ -93,8 +93,10 @@
           class="ghost small grow"
           disabled={working}
           onclick={() => void never()}
-          title={T.neverHint}>{T.never}</button
+          title={T.neverHint}
         >
+          {T.never}
+        </button>
         <button class="ghost" disabled={working} onclick={close}>{T.later}</button>
         <button class="primary" disabled={working} onclick={() => void updateAll()}>
           {#if working}<span class="spinner"></span>{T.working}{:else}{T.all(

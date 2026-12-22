@@ -164,8 +164,10 @@
         onclick={() => {
           app.version = null;
           app.page = "library";
-        }}>Open the first game</button
+        }}
       >
+        Open the first game
+      </button>
     </div>
   {:else}
     <!-- Keyed by the game: switching games builds its page afresh (its saves are read again) and
@@ -237,29 +239,28 @@
                  on the desktop it goes to a line of its own, whole, when both do not fit on one. -->
             <span class="part">{name.series}</span>
             {#if name.game}<span class="part">{name.game}</span>{/if}
-            {#if !onAndroid}<span class="measure" aria-hidden="true" bind:this={measure}
-                >{#each allLines as line, i (i)}<span>{line}</span>{/each}</span
-              >{/if}
-            <small
-              ><RegionChip {game} version={v} busy={!!next.job} /><RendererChip
+            {#if !onAndroid}<span class="measure" aria-hidden="true" bind:this={measure}>
+                {#each allLines as line, i (i)}<span>{line}</span>{/each}
+              </span>{/if}
+            <small>
+              <RegionChip {game} version={v} busy={!!next.job} /><RendererChip
                 game={game.id}
                 busy={!!next.job}
-              /></small
-            >
+              />
+            </small>
           </div>
 
           {#if onAndroid}
             <!-- Android: Play, the Mods switch and the menu are beside the disc on Games; the band only
                  leads back there. -->
-            <button class="back" onclick={() => (app.page = "library")}
-              ><Icon name="arrow" size={16} />Games</button
-            >
+            <button class="back" onclick={() => (app.page = "library")}>
+              <Icon name="arrow" size={16} />Games
+            </button>
           {:else}
             <div class="go">
               <div class="go-row">
                 <button
-                  class="big"
-                  class:primary={next.primary}
+                  class={["big", { primary: next.primary }]}
                   disabled={next.disabled}
                   onclick={() => void playerAct(v, next)}
                 >
@@ -295,10 +296,10 @@
 
           {#if showSteps}
             <ol class="steps" aria-label="Setting the game up">
-              <li class:done={!!setUp}>Setup done</li>
+              <li class={{ done: !!setUp }}>Setup done</li>
               {#if next.kind !== "unavailable" && (next.kind !== "set-up" || next.primary)}
-                <li class:done={built}>Game built</li>
-                {#if levels}<li class:done={levelsReady}>Levels ready</li>{/if}
+                <li class={{ done: built }}>Game built</li>
+                {#if levels}<li class={{ done: levelsReady }}>Levels ready</li>{/if}
               {/if}
             </ol>
           {/if}
@@ -329,8 +330,10 @@
               class="chip link"
               onclick={() => {
                 openDevelop(v.key);
-              }}>Open in Develop ›</button
+              }}
             >
+              Open in Develop ›
+            </button>
           </div>
         {/if}
         {#if !portReady}
@@ -351,9 +354,9 @@
               <ProgressBar percent={v.progress.percent} label={`${v.title}: code rebuilt so far`} />
             {/if}
             <p>
-              <button class="link" onclick={() => void guard(api.openUrl(SITE_URL))}
-                >Follow the progress on openrac.dev</button
-              >
+              <button class="link" onclick={() => void guard(api.openUrl(SITE_URL))}>
+                Follow the progress on openrac.dev
+              </button>
             </p>
           </section>
         {/if}

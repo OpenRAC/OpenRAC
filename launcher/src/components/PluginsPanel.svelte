@@ -16,6 +16,7 @@
   // Mods that are only a page in the launcher (tools) sit apart, under the gameplay mods: the game
   // loads nothing of theirs, so their order means nothing.
   import { tick } from "svelte";
+  import { fromAction } from "svelte/attachments";
 
   import { addMods } from "$lib/addMods";
   import {
@@ -618,7 +619,7 @@
 </script>
 
 {#if page?.tool && toolOpen === page.id}
-  {@const mod = page}
+  {const mod = $derived(page)}
   <ModTool
     mod={{ ...mod, tool: mod.tool ?? "" }}
     game={v.game}
@@ -626,7 +627,7 @@
     onclose={() => (toolOpen = null)}
   />
 {:else if page}
-  {@const mod = page}
+  {const mod = $derived(page)}
   <ModPage
     {mod}
     source={sources[mod.id] ?? null}
@@ -652,14 +653,18 @@
       <div class="head">
         <h2>{title}</h2>
         {#if shows("gameplay") && mods.some((m) => m.enabled)}
-          <button class="small share" title={T.MOD_CODES.shareHint} onclick={() => (sharing = true)}
-            ><Icon name="share" size={14} />{T.MOD_CODES.share}</button
+          <button
+            class="small share"
+            title={T.MOD_CODES.shareHint}
+            onclick={() => (sharing = true)}
           >
+            <Icon name="share" size={14} />{T.MOD_CODES.share}
+          </button>
         {/if}
         {#if shows("gameplay") && mods.some((m) => m.enabled && !isEnhanced(m.id) && !isKeyboard(m.id))}
-          <button class="small" onclick={() => void share()}
-            ><Icon name="globe" size={14} />{T.DEPS.shareSetup}</button
-          >
+          <button class="small" onclick={() => void share()}>
+            <Icon name="globe" size={14} />{T.DEPS.shareSetup}
+          </button>
         {/if}
         {#if hasSources && shows("gameplay")}
           {#if pending > 1}
@@ -667,25 +672,26 @@
               class="small"
               disabled={checking || updating !== null}
               onclick={() => void updateAll()}
-              ><Icon name="refresh" size={14} />{T.PANEL.updateAll(pending)}</button
             >
+              <Icon name="refresh" size={14} />{T.PANEL.updateAll(pending)}
+            </button>
           {/if}
-          <button class="small" disabled={checking} onclick={() => void checkUpdates()}
-            >{#if checking}<span class="spinner"></span>{:else}<Icon
+          <button class="small" disabled={checking} onclick={() => void checkUpdates()}>
+            {#if checking}<span class="spinner"></span>{:else}<Icon
                 name="refresh"
                 size={14}
-              />{/if}{T.PANEL.checkUpdates}</button
-          >
+              />{/if}{T.PANEL.checkUpdates}
+          </button>
         {/if}
       </div>
 
       {#if said}<Reason text={said.text} tone={said.failed ? "err" : "ok"} role="status" />{/if}
 
       {#if enhanced && enhancedShown}
-        {@const entry = enhanced.mod}
-        {@const badge = modBadge(entry, null, purist)}
+        {const entry = $derived(enhanced.mod)}
+        {const badge = $derived(modBadge(entry, null, purist))}
         <ul class="built-in">
-          <li class="mod" class:off={!entry.enabled}>
+          <li class={["mod", { off: !entry.enabled }]}>
             <input
               type="checkbox"
               role="switch"
@@ -706,9 +712,9 @@
                 <span class="name">{entry.name}</span>
                 <span class="desc">{entry.description}</span>
               </span>
-              <span class={`badge ${badge.tone}`} title={badge.hint}
-                ><span class="dot"></span>{badge.text}</span
-              >
+              <span class={`badge ${badge.tone}`} title={badge.hint}>
+                <span class="dot"></span>{badge.text}
+              </span>
               <span class="go">{T.PANEL.settings}<Icon name="next" size={16} /></span>
             </button>
           </li>
@@ -733,32 +739,34 @@
             <p class="empty">{modsView.query ? T.VIEW.none(modsView.query) : T.VIEW.noneInGroup}</p>
           {:else}
             <ul
-              use:dragSort={{
+              {@attach fromAction(dragSort, () => ({
                 enabled: group.id === "gameplay" && movable() && !moving,
                 onmove: (from, to) => void moveTo(group.rows[from], group.rows[to]),
-              }}
+              }))}
             >
               {#each group.rows as mod, i (mod.id)}
-                {@const update = sources[mod.id]?.pin ? null : (updates[mod.id]?.available ?? null)}
-                {@const badge = modBadge(mod, update, purist)}
-                <li class="mod" class:off={!mod.enabled && mod.kind !== "tool"}>
+                {const update = $derived(
+                  sources[mod.id]?.pin ? null : (updates[mod.id]?.available ?? null),
+                )}
+                {const badge = $derived(modBadge(mod, update, purist))}
+                <li class={["mod", { off: !mod.enabled && mod.kind !== "tool" }]}>
                   {#if group.id === "gameplay" && movable() && group.rows.length > 1}
-                    <span class="grip" data-grip title={T.VIEW.grip(mod.name)} aria-hidden="true"
-                      ><Icon name="grip" size={16} /></span
-                    >
+                    <span class="grip" data-grip title={T.VIEW.grip(mod.name)} aria-hidden="true">
+                      <Icon name="grip" size={16} />
+                    </span>
                   {/if}
                   {#if mod.kind === "tool"}
                     <!-- A tool can't be off: its switch shows on, greyed, with why. -->
-                    <span class="always" title={T.VIEW.toolAlwaysOn}
-                      ><input
+                    <span class="always" title={T.VIEW.toolAlwaysOn}>
+                      <input
                         type="checkbox"
                         role="switch"
                         class="switch"
                         aria-label={`${mod.name}: ${T.VIEW.toolAlwaysOn}`}
                         checked
                         disabled
-                      /></span
-                    >
+                      />
+                    </span>
                   {:else}
                     <input
                       type="checkbox"
@@ -780,33 +788,35 @@
                     }}
                   >
                     <span class="words">
-                      <span class="name"
-                        >{mod.name}{#if modTrust.byId[mod.id]}<TrustLabel
+                      <span class="name">
+                        {mod.name}{#if modTrust.byId[mod.id]}<TrustLabel
                             trust={trustOf(mod.id)}
-                          />{/if}</span
-                      >
+                          />{/if}
+                      </span>
                       {#if mod.description}<span class="desc">{mod.description}</span>{/if}
                     </span>
-                    <span class={`badge ${badge.tone}`} title={hidePaths(badge.hint).text}
-                      ><span class="dot"></span>{badge.text}</span
-                    >
-                    <span class="go"
-                      >{hasSettings(mod) ? T.PANEL.settings : T.PANEL.details}<Icon
+                    <span class={`badge ${badge.tone}`} title={hidePaths(badge.hint).text}>
+                      <span class="dot"></span>{badge.text}
+                    </span>
+                    <span class="go">
+                      {hasSettings(mod) ? T.PANEL.settings : T.PANEL.details}<Icon
                         name="next"
                         size={16}
-                      /></span
-                    >
+                      />
+                    </span>
                   </button>
                   {#if mod.missing?.length}
-                    {@const missing = mod.missing}
+                    {const missing = $derived(mod.missing)}
                     <button
                       class="small"
                       onclick={() =>
                         void openChangeSet(
                           missing.map((id) => ({ id, version: null })),
                           v.game,
-                        )}>{T.fixInstall(missing.join(", "))}</button
+                        )}
                     >
+                      {T.fixInstall(missing.join(", "))}
+                    </button>
                   {/if}
                   {#if update}
                     <button
@@ -814,11 +824,12 @@
                       disabled={updating !== null}
                       aria-label={T.MOD_PAGE.update(update)}
                       onclick={() => void runUpdate(mod.id)}
-                      >{#if updating === mod.id}<span class="spinner"></span>{:else}<Icon
+                    >
+                      {#if updating === mod.id}<span class="spinner"></span>{:else}<Icon
                           name="refresh"
                           size={14}
-                        />{/if}{T.PANEL.updateRow}</button
-                    >
+                        />{/if}{T.PANEL.updateRow}
+                    </button>
                   {/if}
                   <Menu
                     label={T.moreAria(mod.name)}

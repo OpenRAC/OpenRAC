@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import { slide } from "svelte/transition";
 
   // A game's saves: the memory card's used slots as rows (planet, bolts, when it was saved), the
@@ -62,12 +62,10 @@
 
     watch.observe(node);
     for (const child of node.children) watch.observe(child);
-    check();
+    untrack(check);
 
-    return {
-      destroy: () => {
-        watch.disconnect();
-      },
+    return () => {
+      watch.disconnect();
     };
   }
 
@@ -303,8 +301,7 @@
 {/if}
 
 <section
-  class="panel saves"
-  class:only-backups={view === "backups"}
+  class={["panel saves", { "only-backups": view === "backups" }]}
   aria-label={view === "backups" ? "Backups" : "Saves"}
 >
   {#if view === "backups"}
@@ -320,12 +317,12 @@
       </button>
     </div>
   {/if}
-  <div class="row top" class:icons={iconsOnly} use:fitRow hidden={view === "backups"}>
+  <div class={["row top", { icons: iconsOnly }]} {@attach fitRow} hidden={view === "backups"}>
     <h2>Saves</h2>
     {#if developer && status?.exists}
-      <span class="chip mono folder" title="The memory card's folder"
-        >{status.gameFolderName ?? version.serial}</span
-      >
+      <span class="chip mono folder" title="The memory card's folder">
+        {status.gameFolderName ?? version.serial}
+      </span>
     {/if}
     <div class="actions">
       {#if developer && status?.exists}
@@ -347,8 +344,9 @@
           disabled={!supports(app.info, "saveTransfer")}
           onclick={() => (transfer = { mode: "export", source: null })}
           title={iconsOnly ? "Export" : undefined}
-          ><Icon name="upload" size={14} /><span class="label">Export</span></button
         >
+          <Icon name="upload" size={14} /><span class="label">Export</span>
+        </button>
       {/if}
       {#if importItems.length}
         <Menu text="Import" icon="download" label="Import saves" compact items={importItems} />
@@ -363,9 +361,9 @@
           disabled={!supports(app.info, "saveTransfer")}
           onclick={() => (transfer = { mode: "copy", source: null })}
           title={iconsOnly ? copyButtonText(copySources) : undefined}
-          ><Icon name="copy" size={14} /><span class="label">{copyButtonText(copySources)}</span
-          ></button
         >
+          <Icon name="copy" size={14} /><span class="label">{copyButtonText(copySources)}</span>
+        </button>
       {/if}
     </div>
   </div>
@@ -384,13 +382,14 @@
             <span
               class="slot"
               title={developer ? `${slot.filename} · ${size(slot.size)}` : undefined}
-              >Slot {slot.slotIndex + 1}</span
             >
+              Slot {slot.slotIndex + 1}
+            </span>
             <span class="planet">{slot.planetName ?? "Unknown planet"}</span>
             <span class="bolts"><Icon name="bolt" size={14} />{grouped(slot.bolts ?? 0)}</span>
-            <span class="when" title={developer ? (slot.timestamp ?? undefined) : undefined}
-              >{saved(slot.timestamp)}</span
-            >
+            <span class="when" title={developer ? (slot.timestamp ?? undefined) : undefined}>
+              {saved(slot.timestamp)}
+            </span>
             {#if slot.mods?.length}
               <!-- Written while mods were loaded (the mark beside the save: port/game/common/lib/mc.c).
                    The names are in the tooltip; the row stays one line. -->
@@ -403,8 +402,9 @@
                 class="small edit"
                 disabled={!supports(app.info, "saveEditing")}
                 onclick={() => (editing = slot.slotIndex)}
-                ><Icon name="edit" size={14} />Edit</button
               >
+                <Icon name="edit" size={14} />Edit
+              </button>
             {:else}
               <span></span>
             {/if}
@@ -439,8 +439,7 @@
     <div class="backups" hidden={view === "saves"}>
       <div class="row" hidden={view === "backups"}>
         <button
-          class="fold grow"
-          class:open={showBackups}
+          class={["fold grow", { open: showBackups }]}
           aria-expanded={showBackups}
           aria-controls="backups-list"
           onclick={() => (foldOpen = !foldOpen)}
@@ -474,9 +473,13 @@
               <button class="primary small" disabled={creatingBackup} onclick={createBackup}>
                 {#if creatingBackup}<span class="spinner"></span>{/if}Back up
               </button>
-              <button class="ghost small" disabled={creatingBackup} onclick={() => (naming = false)}
-                >Cancel</button
+              <button
+                class="ghost small"
+                disabled={creatingBackup}
+                onclick={() => (naming = false)}
               >
+                Cancel
+              </button>
             </div>
           {/if}
           {#if status.backups.length}

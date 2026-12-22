@@ -101,9 +101,9 @@
       <div class="setting">
         <span class="text">
           <strong>Discord application ID</strong>
-          <small class:err={!!idError}
-            >{idError ?? "Your own name and art in Discord. Empty: OpenRAC's own."}</small
-          >
+          <small class={{ err: !!idError }}>
+            {idError ?? "Your own name and art in Discord. Empty: OpenRAC's own."}
+          </small>
         </span>
         <input
           type="text"

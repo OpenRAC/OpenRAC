@@ -89,12 +89,12 @@
       placeholder="Not set"
       onchange={(e) => (value = e.currentTarget.value.trim() || null)}
     />
-    <button class="small" onclick={() => void browse()}
-      ><Icon name="folder" size={14} />Browse</button
-    >
-    {#if value}<button class="small" onclick={() => (value = null)} aria-label={`Clear ${label}`}
-        ><Icon name="x" size={14} /></button
-      >{/if}
+    <button class="small" onclick={() => void browse()}>
+      <Icon name="folder" size={14} />Browse
+    </button>
+    {#if value}<button class="small" onclick={() => (value = null)} aria-label={`Clear ${label}`}>
+        <Icon name="x" size={14} />
+      </button>{/if}
   </div>
   {#if result && !result.ok}<p class="message err">{result.message}</p>{:else if result && detail}<p
       class="message dim"
@@ -105,17 +105,18 @@
     <div class="found">
       Found:
       {#each candidates as c (c.path)}
-        {@const part = splitPath(c.path)}
+        {const part = $derived(splitPath(c.path))}
         <!-- One line: a long path loses the middle of its folders, never its file; the whole path is
              in the tooltip. -->
         <button
-          class="ghost small mono path"
-          class:on={c.path === value}
+          class={["ghost small mono path", { on: c.path === value }]}
           onclick={() => (value = c.path)}
           title={`${c.path} (${c.source})`}
-          ><span class="head">{part.head}</span>{#if part.tail}<span class="tail">{part.tail}</span
-            >{/if}</button
         >
+          <span class="head">{part.head}</span>{#if part.tail}<span class="tail">
+              {part.tail}
+            </span>{/if}
+        </button>
       {/each}
     </div>
   {/if}

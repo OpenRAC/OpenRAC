@@ -139,13 +139,13 @@
 </script>
 
 {#if exporter}
-  {@const exported = ending("assets-export")?.folder ?? null}
+  {const exported = $derived(ending("assets-export")?.folder ?? null)}
   <div class="assets">
     <p class="muted intro">
       {ASSETS.lead}
-      <button class="link" onclick={() => void guardShown(api.openPath("extractor/MODDING.md"))}
-        >{ASSETS.howItWorks}</button
-      >
+      <button class="link" onclick={() => void guardShown(api.openPath("extractor/MODDING.md"))}>
+        {ASSETS.howItWorks}
+      </button>
     </p>
     <ol class="steps">
       <li>
@@ -167,13 +167,16 @@
         </div>
         <div class="controls">
           <select aria-label={ASSETS.levelLabel} bind:value={level} disabled={!exporter.runnable}>
-            {#each levelsOf(v.game) as l (l.number)}<option value={l.number}>{l.name}</option
-              >{/each}
+            {#each levelsOf(v.game) as l (l.number)}<option value={l.number}>
+                {l.name}
+              </option>{/each}
           </select>
           <select aria-label={ASSETS.whatLabel} bind:value={what} disabled={!exporter.runnable}>
             {#each WHAT.filter((w) => w.id !== "weapons" || WEAPONS.includes(v.game)) as w (w.id)}<option
-                value={w.id}>{w.label}</option
-              >{/each}
+                value={w.id}
+              >
+                {w.label}
+              </option>{/each}
           </select>
           {#if reader && !reader.done && !playable}
             <button disabled={!reader.runnable || busy !== null} onclick={() => void readLevels()}>
@@ -184,9 +187,9 @@
             </button>
           {/if}
           {#if exported && busy !== "export"}
-            <button class="ghost" onclick={openStorage}
-              ><Icon name="folder" size={16} />{ASSETS.openFolder}</button
-            >
+            <button class="ghost" onclick={openStorage}>
+              <Icon name="folder" size={16} />{ASSETS.openFolder}
+            </button>
           {/if}
           <button
             disabled={!exporter.runnable || busy !== null}
@@ -211,7 +214,7 @@
       <li>
         <div class="text">
           <h3>{ASSETS.importTitle}</h3>
-          <p class="muted" class:failed={said?.failed} class:done={said && !said.failed}>
+          <p class={["muted", { failed: said?.failed, done: said && !said.failed }]}>
             {#if busy === "import"}
               {ASSETS.importing}
             {:else if said}

@@ -83,15 +83,15 @@
           <span class="chip mono">{v.key}</span>
           <span class="chip mono">{v.serial}</span>
           <span class="chip">{regionLabel(v.name)}</span>
-          <span class={`pill ${DISC[v.status.disc.state].tone}`}
-            ><span class="dot"></span>{DISC[v.status.disc.state].text}</span
-          >
+          <span class={`pill ${DISC[v.status.disc.state].tone}`}>
+            <span class="dot"></span>{DISC[v.status.disc.state].text}
+          </span>
           {#if plays}<span class="pill ok"><span class="dot"></span>Setup from this disc</span>{/if}
         </div>
       </div>
-      {#if v.progress}<span class="percent"
-          ><CountUp value={v.progress.percent} format={pct} /></span
-        >{/if}
+      {#if v.progress}<span class="percent">
+          <CountUp value={v.progress.percent} format={pct} />
+        </span>{/if}
     </div>
     {#if v.progress}
       <ProgressBar
@@ -125,9 +125,9 @@
         <div class="row">
           <h3 class="grow">{group.title}</h3>
           {#if group.area === "editor" && canEdit}
-            <button class="small" onclick={() => (app.page = "mods")}
-              ><Icon name="edit" size={14} />Open Mods</button
-            >
+            <button class="small" onclick={() => (app.page = "mods")}>
+              <Icon name="edit" size={14} />Open Mods
+            </button>
           {/if}
         </div>
         {#if group.area === "editor"}
@@ -165,8 +165,9 @@
       <dl class="files">
         <dt>Disc image</dt>
         <dd class="mono clip" title={v.disc?.file ?? ""}>
-          {v.disc?.file ?? "–"}{#if v.disc?.size}<span class="dim after">· {size(v.disc.size)}</span
-            >{/if}
+          {v.disc?.file ?? "–"}{#if v.disc?.size}<span class="dim after">
+              · {size(v.disc.size)}
+            </span>{/if}
         </dd>
         <dd class={`mark ${DISC[v.status.disc.state].tone}`} title={v.status.disc.message}>
           {v.status.disc.state === "found" ? "✓" : "!"}
@@ -199,11 +200,12 @@
       {#if v.buildHost}<dt>Builds on</dt>
         <dd>{v.buildHost}</dd>{/if}
       {#if v.source}
-        {@const repo = v.source.repo}
+        {const repo = $derived(v.source.repo)}
         <dt>From</dt>
         <dd>
-          <button class="link" onclick={() => void guard(api.openUrl(repo))}>{v.source.name}</button
-          >
+          <button class="link" onclick={() => void guard(api.openUrl(repo))}>
+            {v.source.name}
+          </button>
           {#if v.source.commit}<span class="mono dim">@{v.source.commit.slice(0, 7)}</span>{/if}
           {#if v.source.date}<span class="dim">· {v.source.date}</span>{/if}
         </dd>
@@ -216,10 +218,10 @@
         <dd class="muted">{v.setup}</dd>{/if}
     </dl>
     {#if v.readme}
-      {@const readme = v.readme}
-      <button onclick={() => void guard(api.openPath(readme))}
-        ><Icon name="book" size={16} />README</button
-      >
+      {const readme = $derived(v.readme)}
+      <button onclick={() => void guard(api.openPath(readme))}>
+        <Icon name="book" size={16} />README
+      </button>
     {/if}
   </details>
 </div>

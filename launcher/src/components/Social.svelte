@@ -101,13 +101,15 @@
     {#if !recovering}
       {#each tabs as title (title)}
         <button
-          class:primary={tab === title}
+          class={{ primary: tab === title }}
           aria-pressed={tab === title}
           onclick={() => {
             clear();
             tab = title;
-          }}>{title}</button
+          }}
         >
+          {title}
+        </button>
       {/each}
     {/if}
   </div>
@@ -121,8 +123,8 @@
       Neither method restores your list key. You may lose favourites and history without a separate
       copy.
     </p>
-    <label
-      >Recovery step
+    <label>
+      Recovery step
       <select bind:value={method}>
         <option value="password">Use my backup password</option>
         <option value="prepare">Ask trusted friends</option>
@@ -135,30 +137,30 @@
       <label>Player name or account key<input autocomplete="off" bind:value={player} /></label>
     {/if}
     {#if method === "password"}
-      <label
-        >Backup password<input type="password" autocomplete="off" bind:value={password} /></label
-      >
+      <label>
+        Backup password<input type="password" autocomplete="off" bind:value={password} />
+      </label>
     {:else if method === "submit"}
-      <label
-        >Original request, valid for one day<textarea
+      <label>
+        Original request, valid for one day<textarea
           rows="4"
           spellcheck="false"
-          bind:value={request}></textarea></label
-      >
-      <label
-        >Three approvals, one per line<textarea rows="5" spellcheck="false" bind:value={approvals}
-        ></textarea></label
-      >
+          bind:value={request}></textarea>
+      </label>
+      <label>
+        Three approvals, one per line<textarea rows="5" spellcheck="false" bind:value={approvals}
+        ></textarea>
+      </label>
     {:else if method === "discard"}
       <p>
         Discarding removes only the local replacement key. Cancel a pending takeover from a linked
         device first.
       </p>
     {/if}
-    <label
-      >Passphrase for the replacement device, at least 12 characters
-      <input type="password" autocomplete="off" bind:value={passphrase} /></label
-    >
+    <label>
+      Passphrase for the replacement device, at least 12 characters
+      <input type="password" autocomplete="off" bind:value={passphrase} />
+    </label>
     <button
       class="primary"
       disabled={passphrase.trim().length < 12}
@@ -181,25 +183,26 @@
           return;
         await run(method, method === "submit" ? request : player, approvals);
       }}
-      >{method === "prepare"
+    >
+      {method === "prepare"
         ? "Make request"
         : method === "complete"
           ? "Check and finish"
           : method === "discard"
             ? "Discard key"
-            : "Start 72-hour wait"}</button
-    >
+            : "Start 72-hour wait"}
+    </button>
   {:else if view}
     {#if view.ready}<p role="alert">
         A replacement can take over on {date(view.ready)}. Go back to cancel recovery.
       </p>{/if}
     {#if tab === "Friends"}
       <label class="setting">
-        <span class="text"
-          ><strong>Invisible</strong><small
-            >Hide from friends and pause Discord. Discord also needs your approval in Settings.</small
-          ></span
-        >
+        <span class="text">
+          <strong>Invisible</strong><small>
+            Hide from friends and pause Discord. Discord also needs your approval in Settings.
+          </small>
+        </span>
         <input
           type="checkbox"
           role="switch"
@@ -210,58 +213,64 @@
       </label>
       <label>Player name or account key<input bind:value={player} maxlength="64" /></label>
       <div class="bar">
-        <button class="primary" disabled={!player.trim()} onclick={() => void run("invite", player)}
-          >Add friend</button
+        <button
+          class="primary"
+          disabled={!player.trim()}
+          onclick={() => void run("invite", player)}
         >
+          Add friend
+        </button>
         <button disabled={!player.trim()} onclick={() => void run("block", player)}>Block</button>
-        <button disabled={!player.trim()} onclick={() => void run("revoke", player)}
-          >Withdraw request or remove</button
-        >
+        <button disabled={!player.trim()} onclick={() => void run("revoke", player)}>
+          Withdraw request or remove
+        </button>
         <button onclick={() => void run("refresh")}>Refresh</button>
       </div>
       {#each view.roster.inbox.filter((m) => m.expires > (view?.now ?? 0) + elapsed) as note (note.id)}
         <section>
-          <strong
-            >{note.from.name} · {note.kind === "join"
+          <strong>
+            {note.from.name} · {note.kind === "join"
               ? "Game"
               : note.kind === "invite"
                 ? "Friend request"
-                : "Clan invitation"}</strong
-          >
+                : "Clan invitation"}
+          </strong>
           {#if note.text}<code>{note.text}</code>{/if}
           <small>Expires {date(note.expires)}</small>
           <div class="bar">
             {#if note.kind === "join"}<button
                 class="primary"
-                onclick={() => void run("open", note.id)}>Join game</button
-              >{/if}
-            {#if note.kind !== "join"}<button onclick={() => void run("accept", note.id)}
-                >Accept</button
-              >{/if}
+                onclick={() => void run("open", note.id)}
+              >
+                Join game
+              </button>{/if}
+            {#if note.kind !== "join"}<button onclick={() => void run("accept", note.id)}>
+                Accept
+              </button>{/if}
             <button onclick={() => void run("dismiss", note.id)}>Dismiss</button>
             <button onclick={() => void run("block", note.from.root)}>Block</button>
           </div>
         </section>
       {/each}
       {#if friends.length}
-        <label
-          >Game invitation · server address and optional room code
-          <input placeholder="game.example.org:7770 ABCD" bind:value={server} /></label
-        >
+        <label>
+          Game invitation · server address and optional room code
+          <input placeholder="game.example.org:7770 ABCD" bind:value={server} />
+        </label>
       {/if}
       {#each friends as friend (friend.root)}
         <section>
-          <strong
-            >{friend.name} · {elapsed >= 120
+          <strong>
+            {friend.name} · {elapsed >= 120
               ? "Refresh for status"
               : friend.online
                 ? "Online"
-                : "Offline"}</strong
-          >
+                : "Offline"}
+          </strong>
           <div class="bar">
-            <button disabled={!server.trim()} onclick={() => void run("join", friend.root, server)}
-              >Invite to game</button
-            >
+            <button disabled={!server.trim()} onclick={() => void run("join", friend.root, server)}>
+              Invite to game
+            </button>
             <button onclick={() => void run("revoke", friend.root)}>Remove</button>
             <button onclick={() => void run("block", friend.root)}>Block</button>
           </div>
@@ -269,29 +278,29 @@
       {:else}<p>Accepted friends will appear here and in your game.</p>{/each}
       {#each view.roster.blocks as person (person.root)}
         <div class="bar">
-          <strong>{person.name}</strong><button onclick={() => void run("unblock", person.root)}
-            >Unblock</button
-          >
+          <strong>{person.name}</strong><button onclick={() => void run("unblock", person.root)}>
+            Unblock
+          </button>
         </div>
       {/each}
     {:else if tab === "Servers"}
-      <label
-        >Homes · keep your hub first, followed by up to two approved mirrors
-        <input bind:value={homes} /></label
-      >
+      <label>
+        Homes · keep your hub first, followed by up to two approved mirrors
+        <input bind:value={homes} />
+      </label>
       <button onclick={() => void run("profile", homes)}>Save homes</button>
-      {#if view.roster.unsynced}<small
-          >{view.roster.unsynced} mirror updates waiting. Your hub will retry.</small
-        >{/if}
+      {#if view.roster.unsynced}<small>
+          {view.roster.unsynced} mirror updates waiting. Your hub will retry.
+        </small>{/if}
       {#if view.locked}
         <p>This device needs the list key to read encrypted history. Import it under Recovery.</p>
       {:else}
-        <label
-          >Favourite server<input bind:value={server} placeholder="game.example.org:7770" /></label
-        >
-        <button disabled={!server.trim()} onclick={() => void run("favourite", server)}
-          >Save favourite</button
-        >
+        <label>
+          Favourite server<input bind:value={server} placeholder="game.example.org:7770" />
+        </label>
+        <button disabled={!server.trim()} onclick={() => void run("favourite", server)}>
+          Save favourite
+        </button>
         {#each view.favourites as entry (entry)}
           <div class="bar">
             <code>{entry}</code><button onclick={() => void run("forget", entry)}>Remove</button>
@@ -300,9 +309,9 @@
         <h3>Recently selected</h3>
         {#each view.recent as entry (entry)}
           <div class="bar">
-            <code>{entry}</code><button onclick={() => void run("favourite", entry)}
-              >Favourite</button
-            >
+            <code>{entry}</code><button onclick={() => void run("favourite", entry)}>
+              Favourite
+            </button>
           </div>
         {:else}<small>Select a server in the browser to add it here.</small>{/each}
       {/if}
@@ -310,8 +319,10 @@
         onclick={async () => {
           if (await ask("Delete favourites and history on every device and home?", "Clear lists"))
             await run("clear");
-        }}>Clear favourites and history</button
+        }}
       >
+        Clear favourites and history
+      </button>
     {:else if tab === "Clan"}
       {#if clan}
         <h3>{clan.name}</h3>
@@ -329,8 +340,9 @@
           {#each clan.invited as invited (invited.root)}
             <div class="bar">
               {invited.name}
-              <button onclick={() => void run("withdraw", invited.root)}>Withdraw invitation</button
-              >
+              <button onclick={() => void run("withdraw", invited.root)}>
+                Withdraw invitation
+              </button>
             </div>
           {/each}
           <label>Player to invite<input bind:value={player} /></label>
@@ -338,8 +350,10 @@
           <button
             onclick={async () => {
               if (await ask("Disband this clan for every member?", "Disband")) await run("disband");
-            }}>Disband clan</button
+            }}
           >
+            Disband clan
+          </button>
         {:else}<button onclick={() => void run("kick", view?.root)}>Leave clan</button>{/if}
       {:else}
         <label>Clan name<input maxlength="16" bind:value={player} /></label>
@@ -358,20 +372,21 @@
         Neither method restores encrypted history. Save your list key separately or you may lose
         your lists.
       </p>
-      <label
-        >New backup password<input
+      <label>
+        New backup password<input
           type="password"
           autocomplete="new-password"
           bind:value={password}
-        /></label
-      >
+        />
+      </label>
       <small>Use several unrelated words. The password must score at least 3 out of 4.</small>
       <div class="bar">
-        <button disabled={!password} onclick={() => void run("backup")}
-          >{view.backup ? "Replace backup" : "Make backup"}</button
-        >
-        {#if view.backup}<button onclick={() => void run("removeBackup")}>Remove backup</button
-          >{/if}
+        <button disabled={!password} onclick={() => void run("backup")}>
+          {view.backup ? "Replace backup" : "Make backup"}
+        </button>
+        {#if view.backup}<button onclick={() => void run("removeBackup")}>
+            Remove backup
+          </button>{/if}
       </div>
       <h3>Trusted friends · {selections.length} of 5</h3>
       <p>
@@ -379,23 +394,25 @@
         trustee clears the group.
       </p>
       {#each eligible as friend (friend.root)}
-        <label class="bar"
-          ><input type="checkbox" value={friend.root} bind:group={selections} />{friend.name}</label
-        >
+        <label class="bar">
+          <input type="checkbox" value={friend.root} bind:group={selections} />{friend.name}
+        </label>
       {/each}
       <div class="bar">
         <button
           disabled={selections.length !== 5}
-          onclick={() => void run("trust", selections.join(","))}>Save five friends</button
+          onclick={() => void run("trust", selections.join(","))}
         >
-        <button disabled={!view.roster.trusted.length} onclick={() => void run("trust")}
-          >Remove group</button
-        >
+          Save five friends
+        </button>
+        <button disabled={!view.roster.trusted.length} onclick={() => void run("trust")}>
+          Remove group
+        </button>
       </div>
-      <label
-        >Approve a friend's request
-        <textarea rows="3" spellcheck="false" bind:value={request}></textarea></label
-      >
+      <label>
+        Approve a friend's request
+        <textarea rows="3" spellcheck="false" bind:value={request}></textarea>
+      </label>
       <button
         disabled={!request.trim()}
         onclick={async () => {
@@ -412,26 +429,24 @@
           )
             await run("approve", request);
           else if (!target) error = "This request does not match a friend.";
-        }}>Approve replacement</button
+        }}
       >
+        Approve replacement
+      </button>
       <h3>List key</h3>
-      <small
-        >Anyone with this key and the encrypted copy can read your saved lists. Keep it private.</small
-      >
+      <small>
+        Anyone with this key and the encrypted copy can read your saved lists. Keep it private.
+      </small>
       {#if !view.locked}<button onclick={() => void run("export")}>Show list key</button>{/if}
-      <label
-        >Key from another device<input
-          type="password"
-          autocomplete="off"
-          bind:value={transfer}
-        /></label
-      >
-      <button disabled={!transfer} onclick={() => void run("import", transfer)}
-        >Import list key</button
-      >
-      {#if view.output}<label
-          >Copy privately<textarea rows="4" readonly value={view.output}></textarea></label
-        >{/if}
+      <label>
+        Key from another device<input type="password" autocomplete="off" bind:value={transfer} />
+      </label>
+      <button disabled={!transfer} onclick={() => void run("import", transfer)}>
+        Import list key
+      </button>
+      {#if view.output}<label>
+          Copy privately<textarea rows="4" readonly value={view.output}></textarea>
+        </label>{/if}
     {/if}
   {/if}
   {#if busy}<p role="status">Working…</p>

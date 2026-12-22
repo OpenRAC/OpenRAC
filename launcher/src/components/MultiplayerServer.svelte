@@ -58,8 +58,7 @@
     <strong id="multiplayer-server-label">Multiplayer server</strong>
     <small
       id="multiplayer-server-note"
-      class:ok={!problem && shown?.ok}
-      class:err={!!problem || shown?.ok === false}
+      class={{ ok: !problem && shown?.ok, err: !!problem || shown?.ok === false }}
     >
       {#if problem}{problem}
       {:else if testing}Connecting…
@@ -108,8 +107,10 @@
       disabled={official}
       onclick={reset}
       aria-label="Reset to the official server"
-      title="Reset to the official server"><Icon name="reset" size={16} /></button
+      title="Reset to the official server"
     >
+      <Icon name="reset" size={16} />
+    </button>
   </div>
 </div>
 

@@ -51,13 +51,12 @@
 {#if mac}
   {#if inTauri}
     <!-- The system's own buttons sit here. -->
-    <span class="lights-room" class:folded={titleBar.fullscreen} aria-hidden="true"></span>
+    <span class={["lights-room", { folded: titleBar.fullscreen }]} aria-hidden="true"></span>
   {:else}
-    <span class="lights" class:folded={titleBar.fullscreen} class:hover-all={params.has("hover")}>
+    <span class={["lights", { folded: titleBar.fullscreen, "hover-all": params.has("hover") }]}>
       {#each titleBar.view?.layout.start ?? [] as button (button)}
         <button
-          class={`light ${button}`}
-          class:held-press={held(button, "pressed")}
+          class={[`light ${button}`, { "held-press": held(button, "pressed") }]}
           tabindex="-1"
           aria-label={label(button)}
           onclick={() => {
@@ -78,12 +77,13 @@
     </span>
   {/if}
 {:else if kind && buttons.length > 0}
-  <span class={`controls ${kind} ${side}`} class:win10={kind === "windows" && !view?.windows11}>
+  <span class={[`controls ${kind} ${side}`, { win10: kind === "windows" && !view?.windows11 }]}>
     {#each buttons as button (button)}
       <button
-        class={`control ${button}`}
-        class:held-hover={held(button, "hover")}
-        class:held-press={held(button, "pressed")}
+        class={[
+          `control ${button}`,
+          { "held-hover": held(button, "hover"), "held-press": held(button, "pressed") },
+        ]}
         tabindex="-1"
         aria-label={label(button)}
         title={kind === "windows" ? label(button) : undefined}
