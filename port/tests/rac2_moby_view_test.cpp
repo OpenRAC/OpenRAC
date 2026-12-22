@@ -141,6 +141,22 @@ void test_nanotech_keeps_its_position_without_a_mesh() {
     }
 }
 
+// Names a moby by its spawn id at +0xB2 (OpenRAC Editor's skins.json), 0xFFFF none.
+void test_moby_spawn_id() {
+    std::array<std::uint8_t, 0x100> moby{};
+
+    moby[0xB2] = 0x34;
+    moby[0xB3] = 0x01;
+
+    // Every release keeps it at the same place.
+    for (const std::string_view game : {"rac2-ntsc", "rac2-ntsc2", "rac2-pal"}) {
+        CHECK(host::game_profile(game).moby_spawn_id(moby.data()) == 0x134);
+    }
+
+    moby[0xB2] = moby[0xB3] = 0xFF;
+    CHECK(host::game_profile("rac2-ntsc").moby_spawn_id(moby.data()) == -1);
+}
+
 // Identifies position-attached nanotech sparks without attaching free-moving or warped particles.
 void test_nanotech_sparks_name_their_position_anchor() {
     std::array<std::uint8_t, 0x40> record{};
@@ -413,6 +429,7 @@ int main() {
     test_view_context_is_read_within_its_ranges();
     test_moby_table_bounds_decide_the_live_mobys();
     test_space_shadow_parts_belong_to_their_controller();
+    test_moby_spawn_id();
 
     return openrac::test::result();
 }

@@ -17,6 +17,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <optional>
 #include <span>
 #include <string>
@@ -288,8 +289,14 @@ public:
     [[nodiscard]] virtual std::uint32_t moby_rotation() const { return 0x40; }
 
     // Returns the spawn id of the moby whose record starts at `moby` (its place in the level's
-    // save bits, what the editor's skins.json names it by), or -1 for none or a game without them.
-    virtual int moby_spawn_id(const std::uint8_t* /*moby*/) const { return -1; }
+    // save bits, what the editor's skins.json names it by), or -1 for none (0xFFFF). The PS2
+    // games keep it at +0xB2: in their RAM every placed moby's matches its record.
+    [[nodiscard]] virtual int moby_spawn_id(const std::uint8_t* moby) const {
+        std::uint16_t id = 0;
+
+        std::memcpy(&id, moby + 0xB2, sizeof id);
+        return id != 0xFFFFu ? id : -1;
+    }
 
     // Returns whether a moby's pose layers keep records (scene::set_moby_layer_records).
     [[nodiscard]] virtual bool moby_layer_records() const { return false; }

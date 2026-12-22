@@ -239,6 +239,7 @@ int mp_func_00285660__game(
         return 0;                                                                                  \
     }
 #define MP_MAP_VU0(...)
+#define MP_MAP_CLASSES(...)
 #include "../game/rac3-pal/host/mp_maps.h"
 #undef MP_MAP_HUD
 

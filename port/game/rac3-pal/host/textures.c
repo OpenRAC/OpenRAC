@@ -183,11 +183,13 @@ int mp_func_L39_0059D6B0(
         );                                                                                         \
     }
 #define MP_MAP_VU0(...)
+#define MP_MAP_CLASSES(...)
 #include "mp_maps.h"
 #undef MP_MAP
 #undef MP_MAP_UI
 #undef MP_MAP_HUD
 #undef MP_MAP_VU0
+#undef MP_MAP_CLASSES
 
 /*
  * Texture handles back to images (rac3_texture_image). The getters, per program copy (rac3-decomp

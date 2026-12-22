@@ -174,6 +174,7 @@ class BakerPin(unittest.TestCase):
 
         A bake can have more than one known hash: the float results of the ray kernels differ
         between CPU models even with Embree held to SSE2, so each CPU the CI runs on has its own.
+        Embree starts its divisions from rcpps and rsqrtps, whose last bits are up to the CPU maker.
         """
         got = record.digest()
         if got not in expected:
@@ -259,7 +260,7 @@ class BakerPin(unittest.TestCase):
             record.tree(exports/'level_03')
             # Scene loading is reused across GI and reflections; the planner records are unchanged.
             record.portable_batch()
-            self.pin(record, '466c26732e1185a0', '7d0e379c4661b928')
+            self.pin(record, '466c26732e1185a0', '7d0e379c4661b928', '2fd7957c0fe474c3')
 
     def test_batch_preview_audit_and_reflection_refresh(self):
         """A batch bake with its preview page, then a support audit and a reflection refresh."""
@@ -296,7 +297,7 @@ class BakerPin(unittest.TestCase):
             record.tree(bake)
             # The preview now projects watershed columns along their local up vectors.
             record.portable_batch()
-            self.pin(record, '37e28f7c1a733919', '6064661d59c49396')
+            self.pin(record, '37e28f7c1a733919', '6064661d59c49396', '00016ca50f2daa56')
 
     def test_emission_commands(self):
         """Mesh emission measured and migrated, emission textures generated and fingerprinted."""

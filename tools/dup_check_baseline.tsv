@@ -1451,6 +1451,7 @@ port/game/rac2/host/ui2d.c	port/game/rac3-pal/host/hud.c	c7e7e68beeaded0e6cc1ff7
 port/game/rac2/host/ui2d.c	port/game/rac3-pal/host/hud.c	eee5a80169fc44ebfdf2dd5a
 port/game/rac2/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	2ff410cb7a2fdf6b59820949
 port/game/rac2/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	4da7352f4718035da91ef4a2
+port/game/rac2/profile.cpp	port/game/rac3-pal/host/mp_foreign_class.c	a1b3cb8e6ae312b05055b9f5	two tables of numbers alike by accident: the maps' code and class table addresses
 port/game/rac2/profile.cpp	port/game/rac3-pal/host/mp_wide.c	a1b3cb8e6ae312b05055b9f5
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	029aa585a2498f64de42a6a0	each game's profile reads its own moby records; one shared reader is P3-02's
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	07015f25a78f5adfeb0906e8
@@ -1472,6 +1473,12 @@ port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	76d8e789a0dbf9
 port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	82873bbb1bcc5ff0ac0414fb
 port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	fb4e3170efec19d17e237d65
 port/game/rac3-pal/host/mp_dme.c	port/game/rac3-pal/host/mp_dme.c	5c1ba22ffc83106f9e7fcbea
+port/game/rac3-pal/host/mp_foreign_class.c	port/game/rac3-pal/host/mp_wide.c	153a229f146827934a15629e	two tables of numbers alike by accident: the maps' code and class table addresses
+port/game/rac3-pal/host/mp_foreign_class.c	port/game/rac3-pal/host/mp_wide.c	7be069ff0006431862f5af5d	two tables of numbers alike by accident: the maps' code and class table addresses
+port/game/rac3-pal/host/mp_foreign_class.c	port/game/rac3-pal/host/pal60_words.h	153a229f146827934a15629e	two tables of numbers alike by accident: the maps' code and class table addresses
+port/game/rac3-pal/host/mp_foreign_class.c	port/game/rac3-pal/host/pal60_words.h	7be069ff0006431862f5af5d	two tables of numbers alike by accident: the maps' code and class table addresses
+port/game/rac3-pal/host/mp_foreign_class.c	port/renderer/textures/texture.cpp	153a229f146827934a15629e	two tables of numbers alike by accident: the maps' code and class table addresses
+port/game/rac3-pal/host/mp_foreign_class.c	port/renderer/textures/texture.cpp	f4cd3941701856bc76fdc133	two tables of numbers alike by accident: the maps' code and class table addresses
 port/game/rac3-pal/host/mp_wide.c	port/renderer/textures/texture.cpp	153a229f146827934a15629e
 port/game/rac3-pal/host/mp_wide.c	port/renderer/textures/texture.cpp	f4cd3941701856bc76fdc133
 port/game/rac3-pal/host/pad.c	port/game/rac4-ntsc/host/pad.c	21ba0efc7f98b5320bb404fc

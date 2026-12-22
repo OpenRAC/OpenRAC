@@ -3,7 +3,7 @@
 //
 // Skins: a moby of the level drawn as another model (from another level or game) while the game
 // runs its own class's logic. The editor's pack writes them beside the level's placements
-// (OpenRAC Editor's openrac/tools/skins.py): skins.json names each moby by its spawn id, the model
+// (OpenRAC Editor's openrac/tools/skins.py): skins.json names each moby by its spawn id and class, the model
 // (a skinned .glb with its own animations, read as a prop's is: load_model and load_prop_rig), the
 // scale its own is multiplied by, and which of the model's animations plays for each of the
 // class's sequences. Only what is drawn changes: the game, its collision and its logic never see a
@@ -32,6 +32,9 @@ struct MobySkin {
     // The rig's animation for each of the class's sequences; -1 (or none): the same number when
     // the rig has it, else its first.
     std::vector<int> animations;
+    // The class of the moby it is for, -1 for any: a moby the game makes while it runs has spawn id
+    // 0 in Up Your Arsenal, as a placed one may.
+    int class_id = -1;
 };
 
 // A level's skins and the clocks of the mobys drawn with them.
@@ -64,6 +67,9 @@ bool load_moby_skins(
     std::string& error,
     std::vector<std::string>& warnings
 );
+
+// Returns the skin of the moby with spawn id `spawn_id` (-1 for none) and class `class_id`, or null.
+const MobySkin* moby_skin(const MobySkins& skins, int spawn_id, int class_id);
 
 // The rig's animation that plays while the class plays `sequence`.
 int moby_skin_animation(const MobySkin& skin, int sequence);

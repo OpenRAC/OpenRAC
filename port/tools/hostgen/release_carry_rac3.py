@@ -760,7 +760,8 @@ def main(argv: list[str] | None = None) -> int:
         own_lines: list[str] = []
         for line in (PRIMARY / "host/mp_maps.h").read_text(encoding="utf-8").splitlines() if (PRIMARY / "host/mp_maps.h").is_file() else []:
             m = re.fullmatch(r"(MP_MAP\w*)\((\d+), (.*)\)", line)
-            if not m:
+            # The classes of other maps are PAL's alone (host/mp_foreign_class.c).
+            if not m or m.group(1) == "MP_MAP_CLASSES":
                 continue
             level = int(m.group(2))
             new_places = [mp.function(f"func_L{level}_{a}") for a in m.group(3).split(", ")]
@@ -819,9 +820,10 @@ def main(argv: list[str] | None = None) -> int:
         def fixes_row_left(cols: list[str], level: int) -> bool:
             return level in fixes_left and len(cols) > 4 and cols[4].endswith("(host/mp_fixes.c)")
 
-        # NTSC-U retains the translated eight-slot builders, including on 54 and 55.
+        # NTSC-U retains the translated eight-slot builders, including on 54 and 55, and runs no
+        # moby classes of other maps (host/mp_foreign_class.c).
         def pal_only(cols: list[str]) -> bool:
-            return len(cols) >= 3 and cols[2].startswith("rac3LiveScoresMap")
+            return len(cols) >= 3 and cols[2].startswith(("rac3LiveScoresMap", "rac3ClassSizesMap"))
 
         mp_rows = ["# Written by port/tools/hostgen/release_carry_rac3.py from port/game/rac3-pal/mp/libraries.tsv in",
                    "# NTSC-U's names (release/mp_pairs.json); do not edit. The notes are PAL's."]

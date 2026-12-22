@@ -571,7 +571,9 @@ void load_mods() {
     if (g_options.custom_map) {
         host.overrides.emplace_back(g_options.custom_map->id, g_options.custom_map->name);
     } else if (!g_options.mods.empty()) {
-        const auto folder = g_options.mods.filename().string();
+        // Online play shows this name in the notice that asks the player to turn it off.
+        const bool edited = std::filesystem::exists(g_options.mods / "packed.json");
+        const std::string folder = edited ? "Edited levels" : g_options.mods.filename().string();
         host.overrides.emplace_back("game-data", folder.empty() ? "Game data overrides" : folder);
     }
     for (const auto& map : g_options.destinations) {

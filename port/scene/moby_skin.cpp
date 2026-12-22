@@ -100,6 +100,7 @@ MobySkin make_skin(
     skin.model = model.first;
     skin.rig = model.second;
     skin.scale = static_cast<float>(scale);
+    skin.class_id = static_cast<int>(entry["class"].number(-1));
 
     // The animation map is optional; without one each sequence plays the animation of its
     // number.
@@ -180,6 +181,19 @@ bool load_moby_skins(
     }
 
     return true;
+}
+
+const MobySkin* moby_skin(const MobySkins& skins, int spawn_id, int class_id) {
+    const auto found = skins.by_spawn_id.find(spawn_id);
+
+    // No skin is for a moby without a spawn id.
+    if (found == skins.by_spawn_id.end()) {
+        return nullptr;
+    }
+
+    const MobySkin& skin = found->second;
+
+    return skin.class_id < 0 || skin.class_id == class_id ? &skin : nullptr;
 }
 
 int moby_skin_animation(const MobySkin& skin, int sequence) {

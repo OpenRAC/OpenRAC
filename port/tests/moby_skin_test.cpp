@@ -134,7 +134,7 @@ void test_the_skins_are_read(const std::filesystem::path& dir, scene::MobySkins&
         dir,
         R"({"format": 1, "skins": [
         {"spawn_id": 7, "model": "skins/model.gltf", "scale": 2, "animations": [1, -1, 5]},
-        {"spawn_id": 9, "model": "skins/model.gltf", "scale": 0.5}]})",
+        {"spawn_id": 9, "class": 500, "model": "skins/model.gltf", "scale": 0.5}]})",
         skins,
         error
     ));
@@ -149,6 +149,14 @@ void test_the_skins_are_read(const std::filesystem::path& dir, scene::MobySkins&
 
     CHECK(skin.scale == 2.0f && skin.rig.animations.size() == 2);
     CHECK(skins.by_spawn_id[9].model == skin.model);  // one model for both
+}
+
+// Pins that a skin with a class is for that class only: a moby made by the game may share the id.
+void test_a_skin_is_for_its_class(const scene::MobySkins& skins) {
+    CHECK(scene::moby_skin(skins, 7, 1) != nullptr);
+    CHECK(scene::moby_skin(skins, 9, 500) != nullptr);
+    CHECK(scene::moby_skin(skins, 9, 4254) == nullptr);
+    CHECK(scene::moby_skin(skins, -1, 500) == nullptr);
 }
 
 // Pins which animation plays for each of a class's sequences.
@@ -213,6 +221,7 @@ int main() {
     scene::MobySkins skins;
 
     test_the_skins_are_read(dir, skins);
+    test_a_skin_is_for_its_class(skins);
     test_the_animation_of_each_sequence(skins);
     test_the_clock_restarts_with_the_sequence(skins);
     test_bad_skins_are_refused_or_left_out(dir);

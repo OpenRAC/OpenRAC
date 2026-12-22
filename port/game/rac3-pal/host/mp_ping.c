@@ -264,6 +264,7 @@ static void ping_send(int local, int slot, int kind, PingPoint point) {
 #define MP_MAP_UI(...)
 #define MP_MAP_HUD(...)
 #define MP_MAP_VU0(...)
+#define MP_MAP_CLASSES(...)
 static const rac3_coll_line_fn ping_lines[56] = {
 #include "mp_maps.h"
 };
@@ -271,6 +272,7 @@ static const rac3_coll_line_fn ping_lines[56] = {
 #undef MP_MAP_UI
 #undef MP_MAP_HUD
 #undef MP_MAP_VU0
+#undef MP_MAP_CLASSES
 
 /* func_L39_00588CE0 runs this after simulation and the retail reticle pass,
  * before changing the camera, scissor or player. No callback runs inside a ray. */

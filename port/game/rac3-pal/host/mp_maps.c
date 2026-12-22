@@ -35,6 +35,9 @@
 #include "rac3_coll_line.h"
 #include "rac3_screen.h"
 
+/* host/mp_foreign_class.c: once a map has its own classes, those it imports from other maps. */
+void rac3_mp_foreign_classes_load(int map);
+
 /* ---- Level 39's globals in the loaded map ---- */
 
 /* Reads a global of level 39's program, in the map loaded now. */
@@ -448,4 +451,13 @@ static void view_layout_after(int layout) {
 #define MP_MAP_UI(...)
 #define MP_MAP_HUD(...)
 #define MP_MAP_VU0(...)
+/* Each map's core load reports its classes' sizes once it has registered them, before it makes its
+ * mobys: the classes the map imports from other maps are registered there (mp_foreign_class.c). */
+#define MP_MAP_CLASSES(m, class_sizes)                                                             \
+    int mp_func_L##m##_##class_sizes##__game(int entries, int count, int end);                     \
+    int mp_func_L##m##_##class_sizes(int entries, int count, int end) {                            \
+        const int result = mp_func_L##m##_##class_sizes##__game(entries, count, end);              \
+        rac3_mp_foreign_classes_load(m);                                                           \
+        return result;                                                                             \
+    }
 #include "mp_maps.h"

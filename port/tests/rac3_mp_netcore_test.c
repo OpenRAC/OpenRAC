@@ -58,11 +58,13 @@ int mp_func_L39_006D4ED8__game(int, int, int, int, int, int, int);
 #define MP_MAP_UI(...)
 #define MP_MAP_HUD(...)
 #define MP_MAP_VU0(...)
+#define MP_MAP_CLASSES(...)
 #include "../game/rac3-pal/host/mp_maps.h"
 #undef MP_MAP
 #undef MP_MAP_UI
 #undef MP_MAP_HUD
 #undef MP_MAP_VU0
+#undef MP_MAP_CLASSES
 
 #include "../game/rac3-pal/host/mp_chat.c"
 /* The game compiles the city formatter without -Wshadow. Its local room

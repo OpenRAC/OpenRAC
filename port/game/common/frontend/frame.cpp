@@ -3701,11 +3701,11 @@ TickMobys pose_mobys(
         // A moby skin needs the moby's 0x100-byte record in memory.
         if (!g->moby_skins.empty() && m.address + 0x100 <= ram.size()) {
             const int id = g->render.profile->moby_spawn_id(ram.data() + m.address);
-            const auto found = g->moby_skins.by_spawn_id.find(id);
 
-            // A spawn id the skins list replaces this moby's look.
-            if (id >= 0 && found != g->moby_skins.by_spawn_id.end()) {
-                skin = &found->second;
+            skin = scene::moby_skin(g->moby_skins, id, m.class_id);
+
+            // A moby the skins list gets the skin's look.
+            if (skin != nullptr) {
                 instance.model = skin->model;
                 instance.world_sphere = {};
 

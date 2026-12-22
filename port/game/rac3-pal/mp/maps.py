@@ -19,7 +19,7 @@ This writes, from the catalogue and the level programs' entries:
 - host/mp_maps.h, one MP_MAP(map, ...) line per map with each CARRIED function's place there, in
   CARRIED's order (host/mp_maps.c expands it), and the MP_MAP_UI, MP_MAP_HUD and MP_MAP_VU0 lines of
   CARRIED_UI, CARRIED_HUD and CARRIED_VU0 (host/ui2d.c, host/hud.c and host/textures.c, and
-  host/trig.c expand them).
+  host/trig.c expand them), and the MP_MAP_CLASSES lines of CARRIED_CLASSES (host/mp_maps.c).
 
     python3 port/game/rac3-pal/mp/maps.py [--source games/rac3/decomp] [--check]
 
@@ -175,6 +175,15 @@ CARRIED_VU0 = [
     ("005ECB30", "rac3RingPointsMap", "the ring of points (func_003D1DD8)", "void (unsigned int)"),
     ("005ECC78", "rac3ArcOutlineMap", "the outline about two circles (func_003D1F20)", "void (unsigned int)"),
     ("005ACFD0", "", "the moby grid's relink (func_003C7D10)", ""),
+]
+
+# The core load's report of its classes' sizes (host/mp_maps.c's MP_MAP_CLASSES). It runs once the
+# map's own moby classes are registered and before its mobys are made: the classes the map imports
+# from other maps follow there (host/mp_foreign_class.c).
+CARRIED_CLASSES = [
+    ("005A1138", "moby", "rac3ClassSizesMap", "wrap",
+     "the class sizes (func_L01_00427F18): then the moby classes the map imports from other maps",
+     "int (int, int, int)", "host/mp_maps.c"),
 ]
 
 BEGIN = "# --- the maps' rows: written by mp/maps.py, do not edit by hand ---"
@@ -360,6 +369,14 @@ def build(source: Path) -> tuple[dict, list[str], list[str]]:
                 lines.append(f"func_L{m}_{place}\tvu0\t{name}{m}\thost\tmap {m}'s copy of {what} "
                              f"(level 39's {l39}; host/trig.c)\t{sig}")
         macros.append(f"MP_MAP_VU0({m}, " + ", ".join(vu0) + ")")
+        classes = []
+        for row in CARRIED_CLASSES:
+            place = rows.get(row[0], {}).get(m)
+            if place is None:
+                raise SystemExit(f"maps.py: level 39's {row[0]} has no place in map {m} in the catalogue")
+            classes.append(place)
+            lines.append(wrapped_row(m, place, row[0], row, "host/mp_maps.c"))
+        macros.append(f"MP_MAP_CLASSES({m}, " + ", ".join(classes) + ")")
     return entries, lines, macros
 
 
@@ -370,7 +387,8 @@ def refresh_references(cfg: dict, source: Path) -> None:
     references += [r[0] for r in CARRIED_VU0 if not r[1]]
     references += [r[0] for r in FIXED if r[3] in ("ref", "wrap")]
     # A wrap with its own signature is reached through the macro too: typed like the references.
-    row_signatures = {r[0]: r[5] for r in (*CARRIED_UI, *CARRIED_HUD) if r[3] == "wrap" and len(r) > 5}
+    row_signatures = {r[0]: r[5] for r in (*CARRIED_UI, *CARRIED_HUD, *CARRIED_CLASSES)
+                      if r[3] == "wrap" and len(r) > 5}
     references += list(row_signatures)
     provided = {r[0] for r in CARRIED if r[3] == "host"}
     provided.update(r[0] for r in CARRIED_VU0 if r[1])

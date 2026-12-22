@@ -288,6 +288,13 @@ void shares_going_commandos_moby_fields() {
     CHECK(profile.moby_update() == 0x64);
     CHECK(profile.moby_pvars() == 0x68);
     CHECK(profile.moby_rotation() == 0xF0);
+    // The spawn id at +0xB2 names a moby in OpenRAC Editor's skins.json, 0xFFFF none.
+    std::array<std::uint8_t, 0x100> moby{};
+    moby[0xB2] = 0x34;
+    moby[0xB3] = 0x01;
+    CHECK(profile.moby_spawn_id(moby.data()) == 0x134);
+    moby[0xB2] = moby[0xB3] = 0xFF;
+    CHECK(profile.moby_spawn_id(moby.data()) == -1);
     CHECK(profile.stick_dead_zone() == (std::array<int, 2>{0x30, 0x4C}));
     CHECK(profile.hero_state() == 0x001A4BE0u);
     CHECK(profile.hero_air_frames() == 0x36E);
