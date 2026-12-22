@@ -1400,11 +1400,13 @@ void func_0038C628(gaddr xyz, gaddr colours) {
 /* How far down the HUD bar being drawn goes, in sixteenths of a line; 0 outside one. */
 static uint32_t s_bar_down;
 
+#ifndef RAC3_NTSC
 /* What a bar whose top is at line `top` lost: the game cuts its place to whole lines and
  * func_0038C310 takes half a line more, in sixteenths of a line. */
 static uint32_t bar_lost(float top) {
     return 8u + (uint32_t)((top - floorf(top)) * 16.0f);
 }
+#endif /* RAC3_NTSC */
 
 /* Draws a HUD bar's box and its fill (frontbin's func_003AB570): the bar in the middle of the quick
  * select. The game cuts the bar's place, while the frame around it keeps its exact place, so the
