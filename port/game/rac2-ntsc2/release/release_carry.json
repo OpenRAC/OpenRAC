@@ -3,14 +3,15 @@
  "counts": {
   "function: by hand": 22,
   "function: called": 31,
-  "function: changed": 96,
+  "function: changed": 104,
   "function: found": 28,
-  "function: near": 76,
-  "function: same": 843,
+  "function: near": 73,
+  "function: not found": 3,
+  "function: same": 880,
   "global: aligned": 6,
   "global: between": 18,
   "global: exact": 119,
-  "global: the release's build": 142
+  "global: the release's build": 144
  },
  "functions": {
   "func_001158F8": [
@@ -138,6 +139,11 @@
    "found",
    "asm.leave"
   ],
+  "func_0028C6D0": [
+   "func_0028D110",
+   "changed",
+   "libraries.tsv Hud_QuickSelect_Draw"
+  ],
   "func_002900B8": [
    "func_00290920",
    "near",
@@ -227,6 +233,11 @@
    "func_003144C8",
    "changed",
    "host C"
+  ],
+  "func_003334B0": [
+   "func_003342A8",
+   "changed",
+   "libraries.tsv Moby_ItemRewardTrigger_Update"
   ],
   "func_00336A78": [
    "func_003378A0",
@@ -348,6 +359,11 @@
    "changed",
    "libraries.tsv ArmorVendor_Buy"
   ],
+  "func_L00_00373F48": [
+   "func_L00_00375270",
+   "changed",
+   "libraries.tsv ModVendor_Buy"
+  ],
   "func_L00_003AA4C8": [
    "func_L00_003AB8F8",
    "near",
@@ -387,6 +403,16 @@
    "func_L01_004179C0",
    "by hand",
    "libraries.tsv Moby_BoxBreakerPickup_Update"
+  ],
+  "func_L02_003F9C10": [
+   "func_L02_003FB1B0",
+   "changed",
+   "host C"
+  ],
+  "func_L02_003FCCA0": [
+   "func_L02_003FE240",
+   "changed",
+   "libraries.tsv Arena_MaktarWin"
   ],
   "func_L03_002AD540": [
    "func_L03_002AD640",
@@ -482,6 +508,11 @@
    "func_L11_003F9A50",
    "by hand",
    "libraries.tsv Moby_ChargeBootsRider_Update"
+  ],
+  "func_L11_004427B8": [
+   "func_L11_00444008",
+   "changed",
+   "libraries.tsv Arena_JobaWin"
   ],
   "func_L11_004618C0": [
    "func_L11_00463368",
@@ -616,5 +647,10 @@
   "count": 47,
   "from": "0026F718",
   "to": "0026F818"
+ },
+ "unpaired": {
+  "func_0029FEF0": "host C",
+  "func_002A7FF8": "host C",
+  "func_00307CE8": "host C"
  }
 }

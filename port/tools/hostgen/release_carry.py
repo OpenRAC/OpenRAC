@@ -687,7 +687,8 @@ def constants(p: Pairing, code: dict[str, str], version: str) -> list[str]:
             out.append(f"/* RAC2_K_{name}: not found */")
             p.report.setdefault("unpaired", {})[f"RAC2_K {name}"] = f"0x{value:X} in {where}"
             continue
-        out.append(f"#define RAC2_K_{name} 0x{new:X} /* v1.01 0x{value:X}; {how} */")
+        text = f"0x{new:X}" if new >= 0 else f"({new})"
+        out.append(f"#define RAC2_K_{name} {text} /* v1.01 0x{value:X}; {how} */")
     return out
 
 
@@ -936,7 +937,7 @@ def carry_overrides(p: Pairing, table: Path, out: Path) -> None:
                         raise SystemExit(f"overrides: {name}: the release's line differs where the override changes it")
             body = "\n".join(patched).replace(own_name, name, 1)
             override = override[:at[0]] + body + override[at[1]:]
-        written = p.table.text(override)
+        written = release_text(p, override)
         # A callee the view marks func_V1_ (the release has C of its own for it) takes the facts'
         # "hand_names" pair, as in the hand C: else the override calls a stub with no C.
         written = word.sub(lambda m: extra[m.group(1)], written) if word else written
@@ -970,7 +971,7 @@ def carry_hand(p: Pairing, table: Path | None, out: Path) -> None:
         if file not in written:
             text = (table.parent / file).read_text(encoding="utf-8", errors="surrogateescape")
             # The view leaves a name it has no value for as it is; the hand pairs then rename it.
-            renamed = p.table.text(text)
+            renamed = release_text(p, text)
             left = sorted(n for n in code_names(text) if not known(p, n) and n not in extra)
             if left:
                 p.report.setdefault("hand_names_left", {})[file] = left
@@ -984,6 +985,19 @@ def carry_hand(p: Pairing, table: Path | None, out: Path) -> None:
         rows.append(f"{p.table.name(name.strip())}\t{file}")
     rows += [f"{name}\t{file}" for name, file in p.facts.get("hand", {}).items()]
     out.write_text("\n".join(rows) + "\n")
+
+
+DECOMP_PATH = re.compile(r"\b(?:nonmatching|src)/[\w./-]+")
+
+
+def release_text(p: Pairing, text: str) -> str:
+    """TEXT in the release's names, the paths of the decompilation's files as they are: a file there
+    is named after v1.01's function (nonmatching/functional/func_00278CE0.c)."""
+    parts, at = [], 0
+    for m in DECOMP_PATH.finditer(text):
+        parts += [p.table.text(text[at:m.start()]), m.group(0)]
+        at = m.end()
+    return "".join(parts + [p.table.text(text[at:])])
 
 
 def code_names(text: str) -> set[str]:

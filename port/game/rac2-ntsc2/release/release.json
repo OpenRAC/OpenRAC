@@ -107,6 +107,14 @@
    "value": "0x578",
    "why": "func_US2_0033FDD8 draws the existing heading at self+0x578 after the collected/total row."
   },
+  "BOARD_HINT_TEXT": {
+   "value": "0x2DF1",
+   "why": "the Electrolyzer board's draw (menu_draw_challenge, v1.01's func_L02_003C43F0) is func_US2_L02_003C58E0 (src/us2/levels/shared/L02_003C58E0-menu-g8.c): GetLocalizedString(0x2DF1) for its top line"
+  },
+  "BOARD_MISS_TEXT": {
+   "value": "0x2DF2",
+   "why": "func_US2_L02_003C58E0: GetLocalizedString(0x2DF2) for the same line after a miss"
+  },
   "PICTURE_TOP": {
    "value": "0",
    "why": "the lines the 416-line picture sits below the top of the 2D screen (NTSC: none)"

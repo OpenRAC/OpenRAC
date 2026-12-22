@@ -1,15 +1,15 @@
 {
  "about": "How release_carry.py paired what the primary release's port names: what rests on less than the same code, and what it found nowhere.",
  "counts": {
-  "function: by hand": 35,
+  "function: by hand": 36,
   "function: called": 28,
-  "function: changed": 100,
+  "function: changed": 109,
   "function: found": 28,
-  "function: near": 152,
-  "function: same": 773,
+  "function: near": 156,
+  "function: same": 804,
   "global: aligned": 5,
   "global: between": 16,
-  "global: exact": 157,
+  "global: exact": 159,
   "global: the release's build": 106
  },
  "functions": {
@@ -132,6 +132,21 @@
    "func_00281D50",
    "found",
    "asm.leave"
+  ],
+  "func_0028BDB0": [
+   "func_0028C778",
+   "near",
+   "libraries.tsv Hud_QuickSelect_Init"
+  ],
+  "func_0028BE00": [
+   "func_0028C7C8",
+   "near",
+   "libraries.tsv Hud_QuickSelect_Update"
+  ],
+  "func_0028C6D0": [
+   "func_0028D0C0",
+   "near",
+   "libraries.tsv Hud_QuickSelect_Draw"
   ],
   "func_0028E458": [
    "func_0028ECD8",
@@ -282,6 +297,11 @@
    "func_00314B5C",
    "near",
    "host C"
+  ],
+  "func_003334B0": [
+   "func_00335118",
+   "changed",
+   "libraries.tsv Moby_ItemRewardTrigger_Update"
   ],
   "func_00336A78": [
    "func_00338770",
@@ -446,7 +466,7 @@
   "func_L00_00321878": [
    "func_L00_00323918",
    "changed",
-   "libraries.tsv Bolt_SpawnPickups"
+   "host C"
   ],
   "func_L00_0032A258": [
    "func_L00_0032C328",
@@ -462,6 +482,11 @@
    "func_L00_00376810",
    "changed",
    "libraries.tsv ArmorVendor_Buy"
+  ],
+  "func_L00_00373F48": [
+   "func_L00_00376A18",
+   "changed",
+   "libraries.tsv ModVendor_Buy"
   ],
   "func_L00_00387CA8": [
    "func_L00_0038ACC8",
@@ -578,6 +603,16 @@
    "changed",
    "overrides"
   ],
+  "func_L02_003F9C10": [
+   "func_L02_003FE328",
+   "changed",
+   "host C"
+  ],
+  "func_L02_003FCCA0": [
+   "func_L02_004013F8",
+   "changed",
+   "libraries.tsv Arena_MaktarWin"
+  ],
   "func_L03_002AD540": [
    "func_L03_002AD428",
    "changed",
@@ -607,6 +642,11 @@
    "func_L04_002E04A0",
    "near",
    "calls_as"
+  ],
+  "func_L04_003C3BA0": [
+   "func_L04_003C7130",
+   "near",
+   "host C"
   ],
   "func_L04_0040AD28": [
    "func_L04_0040F2B0",
@@ -668,6 +708,11 @@
    "near",
    "calls_as"
   ],
+  "func_L08_003D4190": [
+   "func_L08_003D81E8",
+   "near",
+   "libraries.tsv Moby_CrystalPickup_Update"
+  ],
   "func_L08_003DB518": [
    "func_L08_003DF830",
    "near",
@@ -718,6 +763,11 @@
    "by hand",
    "libraries.tsv Moby_ChargeBootsRider_Update"
   ],
+  "func_L11_004427B8": [
+   "func_L11_00448010",
+   "changed",
+   "libraries.tsv Arena_JobaWin"
+  ],
   "func_L11_004618C0": [
    "func_L11_004676D0",
    "by hand",
@@ -747,6 +797,11 @@
    "func_L13_002C56D8",
    "near",
    "calls_as"
+  ],
+  "func_L13_004067F8": [
+   "func_L13_0040B090",
+   "changed",
+   "libraries.tsv Moby_BoldanClock_Update"
   ],
   "func_L13_0041CD18": [
    "func_L13_00421C70",

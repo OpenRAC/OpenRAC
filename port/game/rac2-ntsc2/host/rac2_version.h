@@ -148,6 +148,9 @@
 #define RAC2_LADDR_00_0x00255BA0u 0x00255B20u /* the release's build */
 #define RAC2_LADDR_00_0x00262570u 0x002624F0u /* the release's build */
 /* Constants of the game's code (RAC2_K): the same instruction's in this release. */
+#define RAC2_K_BOARD_HINT_TEXT 0x2DF1 /* v1.01 0x2F5B; by hand: the Electrolyzer board's draw (menu_draw_challenge, v1.01's func_L02_003C43F0) is func_US2_L02_003C58E0 (src/us2/levels/shared/L02_003C58E0-menu-g8.c): GetLocalizedString(0x2DF1) for its top line */
+#define RAC2_K_BOARD_MISS_TEXT 0x2DF2 /* v1.01 0x2F5C; by hand: func_US2_L02_003C58E0: GetLocalizedString(0x2DF2) for the same line after a miss */
+#define RAC2_K_BOLT_PANEL_TEXT 0x248 /* v1.01 0x238; func_0034DB98 as func_0034E8D8: 1 instructions */
 #define RAC2_K_CAMERA_CURSOR 0x2D8 /* v1.01 0x2A8; func_0033C738 as func_0033D780: 4 instructions */
 #define RAC2_K_HELP_0 0x2C3C /* v1.01 0x2DA6; word 0 of the table at 0x00265270 (v1.01's 0x002652B0) */
 #define RAC2_K_HELP_1 0x2C3D /* v1.01 0x2DA7; word 1 of the table at 0x00265270 (v1.01's 0x002652B0) */
@@ -158,9 +161,6 @@
 #define RAC2_K_HELP_6 0x2C42 /* v1.01 0x2DAC; word 6 of the table at 0x00265270 (v1.01's 0x002652B0) */
 #define RAC2_K_HELP_7 0x2C44 /* v1.01 0x2DAE; word 7 of the table at 0x00265270 (v1.01's 0x002652B0) */
 #define RAC2_K_HELP_8 0x2CB2 /* v1.01 0x2E1C; word 8 of the table at 0x00265270 (v1.01's 0x002652B0) */
-#define RAC2_K_BOLT_PANEL_TEXT 0x248 /* v1.01 0x238; func_0034DB98 as func_0034E8D8: the panel's HudText */
-#define RAC2_K_BOARD_HINT_TEXT 0x2DF1 /* v1.01 0x2F5B; the Electrolyzer board's top line (func_L02_003C43F0 as func_US2_L02_003C58E0) */
-#define RAC2_K_BOARD_MISS_TEXT 0x2DF2 /* v1.01 0x2F5C; the same, after a miss */
 #define RAC2_K_LIST_CURSOR 0x130 /* v1.01 0x130; func_00342118 as func_00343028: 1 instructions */
 #define RAC2_K_LIST_ICON 0x17C /* v1.01 0x17C; func_00341A88 as func_00342998: 1 instructions */
 #define RAC2_K_LIST_ICON_SHEET 0x1C4 /* v1.01 0x1C4; func_00341A88 as func_00342998: 2 instructions */
@@ -171,8 +171,8 @@
 #define RAC2_K_LIST_TITLE_BAR 0x98 /* v1.01 0x98; func_00341C20 as func_00342B30: 1 instructions */
 #define RAC2_K_LIST_TITLE_TEXT 0x1D0 /* v1.01 0x1D0; func_00341C20 as func_00342B30: 1 instructions */
 #define RAC2_K_MAIN_LIST_OFFSET 0x3E9C8 /* v1.01 0x3E430; func_002D5748 as func_002D63B0: 1 instructions */
-#define RAC2_K_MEGATURRET_PAL 0x0 /* v1.01 0x0; by hand: v2.00's turret reaches its 6.5 */
 #define RAC2_K_MAP_MARKERS 0x0 /* v1.01 0x1; by hand: v2.00's map (func_US2_00296810) draws the Mapper's markers itself (map_draw_class_markers_us2, func_US2_00298AA8): the port adds none */
+#define RAC2_K_MEGATURRET_PAL 0x0 /* v1.01 0x0; by hand: v2.00's Mega Turret steps 1.0 a tick and reaches the unfold's 6.5: no fix */
 #define RAC2_K_OPTIONS_LIST_OFFSET 0x3E760 /* v1.01 0x3E1D8; func_002D58A0 as func_002D6508: 1 instructions */
 #define RAC2_K_PAUSE_LIST_COUNT 0x1CC /* v1.01 0x1CC; func_00341610 as func_00342520: 1 instructions */
 #define RAC2_K_PAUSE_LIST_CURSORS 0x1B8 /* v1.01 0x1B8; func_00341610 as func_00342520: 1 instructions */

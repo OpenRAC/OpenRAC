@@ -23,8 +23,9 @@
 #define RAC2_g_weaponAmmo 0x00139708u       /* the ammunition by item number, s32 */
 #define RAC2_g_inventoryOwned 0x001A7B80u   /* whether he has the item, a byte by item number */
 #define RAC2_g_inventoryNewFlag 0x001A7BB8u /* the same, shown as new */
-#define RAC2_g_inventoryOrder 0x001A7BF0u  /* the 32 slots of the weapon lists: item | flag, 0xFF */
-#define RAC2_g_equippedItemSlots 0x001A7438u /* the eight slots, item numbers, 0 up then clockwise */
+#define RAC2_g_inventoryOrder 0x001A7BF0u /* the 32 slots of the weapon lists: item | flag, 0xFF */
+#define RAC2_g_equippedItemSlots                                                                   \
+    0x001A7438u /* the eight slots, item numbers, 0 up then clockwise */
 #define RAC2_g_levelStagingState 0x001A7300u /* the level archives' load: +0 its stage, 2 on read */
 #define RAC2_g_exitSceneMode 0x00152CA0u /* a short: how a program's load is drawn, 2 the flight */
 #define RAC2_g_loadingSceneVariant                                                                 \

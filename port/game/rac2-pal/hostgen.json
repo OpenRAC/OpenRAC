@@ -131,12 +131,6 @@
     "D_L00_00262260": "0x00262262"
   },
   "global_views": true,
-  "candidates_left_out": {
-    "func_L03_003CA4B0": "includes common.h after its unit's own qcopy",
-    "func_L03_003E4680": "includes common.h after its unit's own qcopy; stays assembly",
-    "func_002A05A8": "not in this release",
-    "func_002A2450": "not in this release"
-  },
   "derived": {
     "table": "release/release_names.json"
   },
@@ -571,5 +565,9 @@
   "release": {
     "version": "pal",
     "table": "release/release_names.json"
+  },
+  "candidates_left_out": {
+    "func_002A05A8": "not in this release",
+    "func_002A2450": "not in this release"
   }
 }

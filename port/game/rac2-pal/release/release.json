@@ -124,6 +124,14 @@
    "value": "1",
    "why": "PAL's map (func_PAL_00296870, src/pal/game/00296870-map-g8.c) is v1.01's DrawMapOverlay C, which draws no Mapper markers: the port draws v2.00's (host/map_markers.c)"
   },
+  "BOARD_HINT_TEXT": {
+   "value": "-1",
+   "why": "the Electrolyzer board's draw (menu_draw_challenge, v1.01's func_L02_003C43F0) is func_PAL_L02_003C80F8 (src/pal/levels/shared/L02_003C80F8-menu-g8.c), which draws its top line in the small font: no text of the third font to move"
+  },
+  "BOARD_MISS_TEXT": {
+   "value": "-1",
+   "why": "func_PAL_L02_003C80F8, as BOARD_HINT_TEXT: the same line after a miss"
+  },
   "PICTURE_TOP": {
    "value": "16",
    "why": "the lines the 416-line picture sits below the top of the 2D screen (PAL: 448 lines)"
@@ -267,6 +275,7 @@
    "#": "the WAD decompressor's level copies, which this release's catalogue names apart (func_PAL_/func_US2_L01_...): the same 720 bytes as func_0029D4D0's, and a tail"
   },
   "libraries": [
+   "func_00307CE8\tweapon\tMegaturretUpdatePal\twrap\tPAL's own Mega Turret update: with the game fix fix_pal_megaturret a turret still unfolding past 1.0 targets, as PCSX2's patch has it; the disc's never reaches its 6.5 (host/megaturret_pal.c)",
    "func_00131620\tscf\tsceScfGetLanguage\thost\tThe PAL SDK language reader uses the port console language, as RAC1 does; the cached OSD word can predate the restored menu choice (T-69).\tint (void)"
   ]
  }

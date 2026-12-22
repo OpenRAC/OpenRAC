@@ -377,6 +377,19 @@ class Carried(unittest.TestCase):
         self.assertNotIn("D_00300000", hooks)
 
 
+class HandText(unittest.TestCase):
+    def test_a_file_of_the_decompilation_keeps_its_name(self):
+        p = release_carry.Pairing.__new__(release_carry.Pairing)
+        p.table = release.Release({"names": {"func_00278CE0": "func_00278B80"}})
+        self.assertEqual(release_carry.release_text(p, "/* func_00278CE0 (nonmatching/functional/func_00278CE0.c) */"),
+                         "/* func_00278B80 (nonmatching/functional/func_00278CE0.c) */")
+
+
+def library_rows(path: Path) -> list[str]:
+    """The rows of a libraries.tsv, without its comments."""
+    return [r for r in path.read_text().splitlines() if r.count("\t") > 1 and not r.startswith("#")]
+
+
 class Committed(unittest.TestCase):
     """The releases' tables in port/game: what the shared host C needs, each of them has."""
 
@@ -392,6 +405,23 @@ class Committed(unittest.TestCase):
                 self.assertEqual(missing, [], "addresses the shared C uses and the table lacks")
                 missing = sorted(k for k in wanted_k if f"#define RAC2_K_{k} " not in header)
                 self.assertEqual(missing, [], "constants the shared C uses and the table lacks")
+
+    def test_a_hand_value_is_in_the_releases_facts(self):
+        # release_carry.py writes these tables again: a value or a row put into them by hand is
+        # lost there, unless release/release.json says it.
+        ways = re.compile(r"by hand: |word \d+ of the table at |func_\w+ as \w+: \d+ instructions ")
+        primary = {r.split("\t")[2] for r in library_rows(REPO / "port/game/rac2-ntsc/libraries.tsv")}
+        for game in ("rac2-pal", "rac2-ntsc2"):
+            folder = REPO / "port/game" / game
+            facts = release.read_facts(folder / "release" / "release.json")
+            header = (folder / "host/rac2_version.h").read_text()
+            with self.subTest(game=game):
+                rows = re.findall(r"^#define (RAC2_K_\w+) \S+ /\* v1\.01 0x[0-9A-F]+; (.*)", header, re.M)
+                self.assertTrue(rows)
+                self.assertEqual([k for k, how in rows if not ways.match(how)], [], "constants to put in release.json")
+                own = [r for r in library_rows(folder / "libraries.tsv") if r.split("\t")[2] not in primary]
+                self.assertEqual(sorted(own), sorted(r for r in facts["extra"]["libraries"]
+                                                     if r.split("\t")[2] not in primary))
 
     def test_ps2_float_lists_name_functions_hostgen_can_match(self):
         for game in ("rac2-pal", "rac2-ntsc2"):
