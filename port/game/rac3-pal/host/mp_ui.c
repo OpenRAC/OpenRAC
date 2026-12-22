@@ -2934,9 +2934,9 @@ static int keyboard_insert(gaddr screen, unsigned glyph) {
 #else
     /* The NTSC-U program declares this function, and the ones cast below, with no parameters. */
     if (hi & 0x80) {
-        ((void (*)(int, unsigned))mp_func_L39_006A8E90)((int)screen, hi);
+        ((int (*)(int, unsigned))mp_func_L39_006A8E90)((int)screen, hi);
     }
-    ((void (*)(int, unsigned))mp_func_L39_006A8E90)((int)screen, lo);
+    ((int (*)(int, unsigned))mp_func_L39_006A8E90)((int)screen, lo);
 #endif
     if (*length == first) {
         memcpy(e.text, saved, (size_t)n + 1);
@@ -3079,7 +3079,7 @@ static void keyboard_layout(gaddr screen) {
 #ifdef RAC3_PAL
         mp_func_L39_006ABA80(screen);
 #else
-        ((void (*)(int))mp_func_L39_006A9130)((int)screen);
+        ((int (*)(int))mp_func_L39_006A9130)((int)screen);
 #endif
         GREF(int32_t, screen + EDIT_LENGTH) = n;
         GREF(uint8_t, at) = save;
@@ -3309,7 +3309,7 @@ static int navigate(gaddr screen, int id, const openrac_input* in, int event) {
 #ifdef RAC3_PAL
                 mp_func_L39_006CAAE8(screen, row);
 #else
-                ((void (*)(int, int))mp_func_L39_006C7FF8)((int)screen, row);
+                ((int (*)(int, int))mp_func_L39_006C7FF8)((int)screen, row);
 #endif
             }
         } else {
