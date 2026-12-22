@@ -15,6 +15,7 @@
 
 #include "assets/bytes.h"
 #include "assets/sound/pss.h"
+#include "game/common/program/movie_clock.h"
 #include "tests/check.h"
 #include "tests/media/synthetic_mpeg2.h"
 
@@ -187,6 +188,32 @@ void playback() {
     CHECK(player.read_audio(buffer) == 0);
 }
 
+// Checks that a movie whose sound (35 ms) ends before its video (3 pictures, 100 ms) goes on to its
+// last picture on the silence read past the sound's end, in the time the video lasts.
+void sound_shorter_than_video() {
+    MoviePlayer player(Movie::open(synthetic_pss(), 2));
+    openrac::program::MovieClock clock(48000, 60);
+    std::vector<std::int16_t> buffer(clock.reserve() * 2);
+    std::size_t queued = 0;
+    int blanks = 0;
+
+    // Each pass is one blank, and the device plays one blank's sound in it; a second is far more
+    // than the movie needs.
+    for (; blanks < 60 && !player.video_finished(); ++blanks) {
+        const std::size_t wanted = clock.wanted(queued);
+
+        player.read_audio(std::span<std::int16_t>(buffer.data(), wanted * 2));
+        queued += wanted;
+        clock.played(wanted, queued);
+        CHECK(player.frame_at(static_cast<double>(clock.heard()) / 48000) != nullptr);
+        queued -= 800;
+    }
+
+    CHECK(player.audio_finished());
+    CHECK(player.video_finished());
+    CHECK(blanks == 7);  // the end is due 100 ms in: 6 blanks heard, on the seventh pass
+}
+
 }  // namespace
 
 // Runs each check; the exit code is 1 when any of them failed.
@@ -194,5 +221,6 @@ int main() {
     colour();
     resampling();
     playback();
+    sound_shorter_than_video();
     return openrac::test::result();
 }

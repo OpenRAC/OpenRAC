@@ -21,6 +21,7 @@
 #include "common/precise_wait.h"
 #include "openrac/game_host.h"
 #include "openrac/sound_engine.h"
+#include "program/movie_clock.h"
 #include "program/program.h"
 
 #if defined(OPENRAC_FRONTEND) && defined(OPENRAC_MOVIES)
@@ -166,40 +167,51 @@ struct MovieRun {
     std::uint32_t lsn;              // The movie's sector, for the log.
     int start_skips;                // Non-zero when Start skips the movie.
     int rate;                       // The game's ticks a second.
-    std::size_t per_blank;          // The sound frames of one blank.
+    MovieClock clock;               // The sound handed over and heard.
     double audio_end;               // Seconds of the movie's sound; 0 for a silent movie.
 
     // The game's drawer of the picture, or null when the window shows it.
-    void (*overlay)(const std::uint8_t* rgba, int width, int height);
+    void (*overlay)(const std::uint8_t* rgba, int width, int height, int blanks);
 
-    std::vector<std::int16_t> samples;               // One blank's sound, two channels a frame.
+    std::vector<std::int16_t> samples;               // Sound to hand over, two channels a frame.
     std::vector<std::uint8_t> rgba;                  // The picture shown, as RGBA.
     std::shared_ptr<const media::VideoFrame> shown;  // The picture shown; null before the first.
     double heard = 0.0;                              // Seconds of the movie's sound heard so far.
     std::uint16_t previous = 0xFFFF;  // no button held; the pad's bits are 0 when pressed
 };
 
-// Hands the device the sound of blank `blank` (from 0), and moves `run.shown` on to the picture
-// whose time is the one heard now.
-void hear_and_pick(MovieRun& run, std::uint64_t blank) {
-    // The device gets this blank's sound, at the volume the player set.
-    if (run.output != nullptr) {
-        run.output->set_gain(settings::output_gain());
-        const std::size_t got = run.player.read_audio(run.samples);
+// Fills the device's reserve of sound up again, at the volume the player set, and counts what it
+// has played. False when the device does not take the sound.
+bool top_up_sound(MovieRun& run) {
+    run.output->set_gain(settings::output_gain());
+    const std::size_t wanted =
+        run.clock.wanted(static_cast<std::size_t>(run.output->queued_frames()));
 
-        // The audio stream can end before the video does.
-        if (got > 0) {
-            run.output->queue(std::span<const std::int16_t>(run.samples.data(), got * 2));
-        }
+    const std::span<std::int16_t> samples(run.samples.data(), wanted * 2);
+
+    // Past the end of the audio stream this is silence, which keeps the clock going while the
+    // video plays on.
+    run.player.read_audio(samples);
+
+    // A device that fails takes nothing.
+    if (!run.output->queue(samples)) {
+        return false;
     }
 
-    // The time heard is what was handed over less what the device still holds.
-    const std::uint64_t handed = (blank + 1) * run.per_blank;
+    run.clock.played(wanted, static_cast<std::size_t>(run.output->queued_frames()));
 
-    const std::uint64_t held =
-        run.output != nullptr ? static_cast<std::uint64_t>(run.output->queued_frames()) : 0;
+    return true;
+}
 
-    run.heard = static_cast<double>(handed > held ? handed - held : 0) / platform::kAudioRate;
+// Hands the device the sound it lacks, and moves `run.shown` on to the picture whose time is the
+// one heard now.
+void hear_and_pick(MovieRun& run) {
+    // Without a device that takes the sound, each pass is one blank of the movie.
+    if (run.output == nullptr || !top_up_sound(run)) {
+        run.clock.silent_blank();
+    }
+
+    run.heard = static_cast<double>(run.clock.heard()) / platform::kAudioRate;
     auto frame = run.player.frame_at(run.heard);
 
     // No new picture yet keeps the last one up.
@@ -217,7 +229,12 @@ void draw_blank(MovieRun& run) {
 
         // The game draws the picture itself, or the window shows it; a closed window leaves.
         if (run.overlay != nullptr) {
-            run.overlay(run.rgba.data(), int(run.shown->width), int(run.shown->height));
+            run.overlay(
+                run.rgba.data(),
+                int(run.shown->width),
+                int(run.shown->height),
+                run.clock.take_blanks()
+            );
         } else if (!frontend::show_picture(
                        run.rgba.data(), int(run.shown->width), int(run.shown->height), 0.0f
                    )) {
@@ -280,7 +297,7 @@ bool movie_over(const MovieRun& run) {
 int run_blanks(MovieRun& run) {
     // One pass a vertical blank; it ends when the movie is over or Start skips it.
     for (std::uint64_t blank = 0;; ++blank) {
-        hear_and_pick(run, blank);
+        hear_and_pick(run);
 
         // The movie is over: the fade below follows.
         if (movie_over(run)) {
@@ -327,9 +344,11 @@ void fade_out(MovieRun& run) {
 /*
  * The movie player, after ReRAC's movie mode (crates/rc-game/src/movie_player.rs,
  * crates/rc-engine/src/movie_render.rs; ISC License, Copyright (c) 2026 ReRAC contributors):
- * the audio is the clock. Each vertical blank hands the device one blank's worth of the movie's
- * 48 kHz audio, and the picture shown is the one whose time holds the sample being heard (what has
- * been handed over less what the device still holds), so picture and sound cannot drift apart.
+ * the audio is the clock. Each vertical blank fills the device's reserve of the movie's 48 kHz
+ * audio up again (program/movie_clock.h), and the picture shown is the one whose time holds the
+ * sample being heard (what has been handed over less what the device still holds), so picture and
+ * sound cannot drift apart, nor slow down when the window draws fewer frames than the game has
+ * blanks.
  * When the video ends, the last picture stays up until the sound has played out. Then, or when
  * skipped, it stays up for the console's FadeToBlack(4).
  */
@@ -338,7 +357,7 @@ int play_movie(
     uint32_t bytes,
     int channel,
     int start_skips,
-    void (*overlay)(const std::uint8_t* rgba, int width, int height)
+    void (*overlay)(const std::uint8_t* rgba, int width, int height, int blanks)
 ) {
     // A movie left out goes on as if it had been skipped: the movie player's Start-skip result.
     if (left_out(lsn)) {
@@ -360,9 +379,8 @@ int play_movie(
     log_movie(lsn, *player);
     std::unique_ptr<platform::AudioOutput> output = open_movie_sound();
 
-    // One blank's worth of the movie's sound, two channels a frame.
     const int rate = tick_rate();
-    const std::size_t per_blank = static_cast<std::size_t>(platform::kAudioRate / rate);
+    const MovieClock clock(platform::kAudioRate, rate);
 
     // The sound is two channels a frame at the output rate.
     const double audio_end =
@@ -374,10 +392,10 @@ int play_movie(
         lsn,
         start_skips,
         rate,
-        per_blank,
+        clock,
         audio_end,
         overlay,
-        std::vector<std::int16_t>(per_blank * 2),
+        std::vector<std::int16_t>(clock.reserve() * 2),
         {},
         {}
     };
@@ -385,12 +403,12 @@ int play_movie(
     const MoviePlaying movie_playing(overlay != nullptr);
     const int skipped = run_blanks(run);
 
-    fade_out(run);
-
-    // The device stops playing what is left of the movie's sound.
+    // The device stops at once: what is left of its reserve is not heard over the fade.
     if (output) {
         output->pause(true);
     }
+
+    fade_out(run);
 
     crash::breadcrumb(crash::BreadcrumbThread::Main, "movie returning to game");
     log::info("movie at sector {}: {}", lsn, skipped ? "skipped" : "played");

@@ -253,8 +253,9 @@ static uint32_t s_allocator;
 #define GS_ALLOCATOR RAC3_ADDR(0x001D4BB0u)
 
 /* Builds and sends one blank's list over the native player's frame: the picture, then the
- * subtitles or "Press START". The native player calls it for each frame it shows. */
-static void movie_overlay(const uint8_t* rgba, int width, int height) {
+ * subtitles or "Press START". The native player calls it for each frame it shows, `blanks` of the
+ * movie's blanks after the last one. */
+static void movie_overlay(const uint8_t* rgba, int width, int height, int blanks) {
     const MovieList* m = &s_list;
 
     /* A frame larger than the game's 512 x 448 picture does not fit the list's sprites. */
@@ -266,6 +267,9 @@ static void movie_overlay(const uint8_t* rgba, int width, int height) {
     const gaddr list = GREF(gaddr, m->buffers + 4u * (uint32_t)GREF(int32_t, m->index));
 
     GREF(gaddr, m->cursor) = list;
+    /* Every blank builds its list in the same buffer, with no swap of the game's to announce it:
+     * without this the window keeps, and goes through, the commands of every blank before. */
+    openrac_frame_list_begin(list);
 
     /* A level's font pages are uploaded again each blank, from where the allocator stood at the
      * start. */
@@ -276,7 +280,7 @@ static void movie_overlay(const uint8_t* rgba, int width, int height) {
 
     m->frame_start();
     record_frame(m->cursor, rgba, width, height);
-    GREF(int32_t, m->blanks) += 1;
+    GREF(int32_t, m->blanks) += blanks;
 
     /* The title's loop shows "Press START" over the movie; every other movie shows its
      * subtitles. */

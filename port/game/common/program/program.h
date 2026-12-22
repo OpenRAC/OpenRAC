@@ -65,14 +65,14 @@ int end_game_tick();
 // the game's own player does; Start skips it when `start_skips`. Returns 1 if skipped (and with
 // --skip-movies), 0 if played to the end or when there is no window or no movie support to play it.
 // With an `overlay` (openrac_game_play_movie_over), each blank is a tick of the game instead: the
-// overlay is handed the picture and sends the game's list that draws it, and vsync draws and
-// paces it.
+// overlay is handed the picture and the movie's blanks since the last one, and sends the game's
+// list that draws it, and vsync draws and paces it.
 int play_movie(
     std::uint32_t lsn,
     std::uint32_t bytes,
     int channel,
     int start_skips,
-    void (*overlay)(const std::uint8_t* rgba, int width, int height) = nullptr
+    void (*overlay)(const std::uint8_t* rgba, int width, int height, int blanks) = nullptr
 );
 
 // The command line, read by main before anything else runs (program/options.h).

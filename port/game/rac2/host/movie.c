@@ -46,6 +46,10 @@
 #define FMV_GS_BASE GREF(int, OPENRAC_DATA(RAC2_ADDR(0x001B23C8u)))
 #define FMV_FRAME_TBP GREF(int, OPENRAC_DATA(RAC2_ADDR(0x001A72DCu)))
 
+/* The movie block's blank count (g_scene_playback_state's word 13), which the subtitles are shown
+ * against and func_002B6480 steps by one. */
+#define FMV_BLANKS GREF(int, OPENRAC_DATA(RAC2_ADDR(0x001B8840u)) + 0x34)
+
 /* Builds the blank's list at `packet` (the game's): the picture's sprites, then what is over it. */
 void func_002B6480(gaddr packet, int mode);
 /* Builds the list's strips (the game's BuildAspectBlitStrips): full height or the letterbox. */
@@ -71,8 +75,8 @@ static void movie_strips(void) {
 }
 
 /* Hands the native player's frame (`width` by `height` RGBA) to the GS and sends the blank's
- * list. */
-static void movie_overlay(const uint8_t* rgba, int width, int height) {
+ * list, `blanks` of the movie's blanks after the last one. */
+static void movie_overlay(const uint8_t* rgba, int width, int height, int blanks) {
     const gaddr list = (gaddr)(FMV_GS_BASE + 0x1C81C0);
     /* The list's sprites read the top left 512 x 512 of a 1024 x 1024 texture (TEX0's TW and
      * TH, from BuildAspectBlitStrips): the picture is put there that size, the rows under it
@@ -93,6 +97,7 @@ static void movie_overlay(const uint8_t* rgba, int width, int height) {
     openrac_game_load_picture(&picture, pixels);
 
     movie_strips();
+    FMV_BLANKS += blanks - 1; /* the list steps it by the other one */
     func_002B6480(list, 0);
     func_00127220(0x10009000u, list & 0x0FFFFFFFu);
 }

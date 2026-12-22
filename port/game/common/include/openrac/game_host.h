@@ -1546,13 +1546,15 @@ int openrac_game_play_movie(uint32_t lsn, uint32_t bytes, int channel, int start
  * bottom), puts it where the console's decoder leaves it in the GS's memory
  * (openrac_game_load_picture) and sends the list the console's player sends then, which the window
  * draws as a tick of the game (Going Commando's: the picture, then its title's "Press START" or the
- * movie's subtitles). NULL shows the picture alone. */
+ * movie's subtitles). `blanks` is how many of the movie's blanks have passed since the last call,
+ * by the sound heard: what the game's own blank count goes up by, so that the subtitles keep to the
+ * sound when the window draws fewer frames. NULL shows the picture alone. */
 int openrac_game_play_movie_over(
     uint32_t lsn,
     uint32_t bytes,
     int channel,
     int start_skips,
-    void (*overlay)(const uint8_t* rgba, int width, int height)
+    void (*overlay)(const uint8_t* rgba, int width, int height, int blanks)
 );
 
 /* A picture the game's decoder leaves in a frame buffer's memory (a movie's frame), PSMCT32 at

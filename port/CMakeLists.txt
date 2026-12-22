@@ -260,6 +260,8 @@ openrac_add_test(exit_words INCLUDES .)
 openrac_add_test(menu_fit INCLUDES .)
 # Which undrawn ticks keep the window's last picture (game/common/program/undrawn_ticks.h).
 openrac_add_test(undrawn_ticks INCLUDES .)
+# A movie's sound kept ahead of the device, and its clock (game/common/program/movie_clock.h).
+openrac_add_test(movie_clock INCLUDES .)
 # Which lines for the launcher's Discord presence are said (game/common/program/presence_line.h).
 openrac_add_test(presence_line
   SOURCES tests/presence_line_test.cpp game/common/program/presence_line.cpp INCLUDES . game/common)

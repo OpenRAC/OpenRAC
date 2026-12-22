@@ -623,7 +623,7 @@ int openrac_game_play_movie_over(
     uint32_t bytes,
     int channel,
     int start_skips,
-    void (*overlay)(const uint8_t* rgba, int width, int height)
+    void (*overlay)(const uint8_t* rgba, int width, int height, int blanks)
 ) {
     return c_boundary::call("openrac_game_play_movie_over", 0, [&]() -> int {
         return play_movie(lsn, bytes, channel, start_skips, overlay);
