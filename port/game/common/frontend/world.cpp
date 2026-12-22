@@ -997,6 +997,7 @@ void use_level(int number) {
     // The level's scene goes to the GPU on the graphics thread.
     run_graphics([&] {
         enhanced::install_texture_upscaler(g->render.renderer->textures());
+        g->render.scene.take_pictures(g->render.level);
         uploaded = g->render.scene.upload(g->render.level, g->render.renderer->textures(), error);
     });
 
@@ -1006,6 +1007,9 @@ void use_level(int number) {
         log::error("level {}: {}", wanted, error);
         return;
     }
+
+    // An Android system that closes the game leaves no report: the log says how close it was.
+    renderer::pcsx2_pack::log_memory();
 
     g->prop_scene_ready = true;
     // The level's renderers, in drawing order, on the graphics thread.

@@ -8,6 +8,7 @@
 #include "common/system_info.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <format>
 #include <fstream>
 #include <thread>
@@ -290,6 +291,27 @@ std::uint64_t memory_bytes() {
 
     // No system call answered.
     return 0;
+}
+
+std::uint64_t available_memory_bytes() {
+#if defined(_WIN32)
+    MEMORYSTATUSEX m{};
+
+    // Windows reads the record's size before it fills the record.
+    m.dwLength = sizeof(m);
+
+    // On failure the answer is 0.
+    return GlobalMemoryStatusEx(&m) ? m.ullAvailPhys : 0;
+#elif defined(__linux__)
+    // "MemAvailable:  1234 kB": free memory and the file cache the kernel can drop.
+    constexpr std::uint64_t kKilobyte = 1024;
+    const std::string value = file_value("/proc/meminfo", "MemAvailable", ':');
+
+    // No such line gives an empty text, which strtoull reads as 0.
+    return std::strtoull(value.c_str(), nullptr, 10) * kKilobyte;
+#else
+    return 0;
+#endif
 }
 
 std::string memory() {

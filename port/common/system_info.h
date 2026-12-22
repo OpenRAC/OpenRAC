@@ -22,6 +22,9 @@ std::string cpu();
 std::string memory();
 // The computer's memory in bytes, or 0 when the system does not say.
 std::uint64_t memory_bytes();
+// The memory in bytes a program can still take without the system swapping or closing others, or 0
+// when the system does not say (macOS).
+std::uint64_t available_memory_bytes();
 
 // Returns the processor's clocks now, cores of the same clock and top clock together, where the
 // system lets them be read (Linux, Android): "cpu0-3 1.80/1.80 GHz, cpu4-7 1.21/2.80 GHz"

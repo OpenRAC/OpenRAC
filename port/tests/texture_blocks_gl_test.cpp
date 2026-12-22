@@ -257,6 +257,50 @@ void test_drawn_blocks(const Shader& shader) {
     pool.release_gl();
 }
 
+// A level's picture (set_level_picture) leaves memory once its GL texture is made, by a draw or by
+// prepare(), and the texture still draws it; made anew after that, it is the game's own.
+void test_level_picture_released(const Shader& shader) {
+    constexpr int kRedSide = 4;
+    Rgba8Image red(kRedSide, kRedSide);
+
+    // Opaque red in every texel.
+    for (std::size_t i = 0; i < red.pixels.size(); i += 4) {
+        red.pixels[i] = 255;
+        red.pixels[i + 3] = 255;
+    }
+
+    const auto picture = std::make_shared<const Rgba8Image>(std::move(red));
+    TexturePool pool;
+    const TextureHandle drawn = pool.add(Rgba8Image(2, 2), AlphaScale::Full, "drawn", true);
+    const TextureHandle prepared = pool.add(Rgba8Image(2, 2), AlphaScale::Full, "prepared", true);
+
+    pool.set_level_picture(drawn, {picture, nullptr});
+    pool.set_level_picture(prepared, {picture, nullptr});
+    CHECK(picture.use_count() == 3);
+    pool.prepare(std::array{prepared});
+    CHECK(picture.use_count() == 2);
+    CHECK(draws_colour(shader, pool.gl_texture(drawn), 0.0f, {255, 0, 0, 255}));
+    CHECK(picture.use_count() == 1);
+    CHECK(draws_colour(shader, pool.gl_texture(prepared), 1.0f, {255, 0, 0, 255}));
+    // The chain is the 4x4 picture's: three levels.
+    CHECK(pool.prepare_draw_texture(prepared).second == 3);
+
+    pool.release_gl();
+    CHECK(draws_colour(shader, pool.gl_texture(drawn), 0.0f, {0, 0, 0, 0}));
+
+    // Blocks go the same way, and their level count stays.
+    const std::array<std::uint16_t, 4> colours{0xf800, 0xf800, 0xf800, 0xf800};  // RGB565 red
+    const auto blocks =
+        std::make_shared<const CompressedImage>(solid_chain(BlockFormat::Bc1, colours, 255));
+    const TextureHandle packed = pool.add(Rgba8Image(2, 2), AlphaScale::Full, "packed", true);
+
+    pool.set_level_picture(packed, {nullptr, blocks});
+    CHECK(draws_colour(shader, pool.gl_texture(packed), 0.0f, {255, 0, 0, 255}));
+    CHECK(blocks.use_count() == 1);
+    CHECK(pool.prepare_draw_texture(packed).second == 4);
+    pool.release_gl();
+}
+
 // Returns the name the log gives `format`.
 const char* format_name(BlockFormat format) {
     // BC7 and ASTC 4x4 are the formats a GPU keeps a pack's pictures in.
@@ -467,6 +511,7 @@ int main(int argc, char** argv) {
     test_refused_blocks(shader, pool, *mips, format);
     test_movie_picture(shader, pool);
     test_drawn_blocks(shader);
+    test_level_picture_released(shader);
 
     // After the context's textures are let go, the blocks are uploaded again.
     pool.release_gl();

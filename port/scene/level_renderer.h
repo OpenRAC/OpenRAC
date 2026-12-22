@@ -115,6 +115,9 @@ public:
     // Authored anchors of water attachments, shared by every deformation pass.
     void floating_anchors(std::vector<std::pair<renderer::Vec3, std::uint64_t>>& anchors) const;
 
+    // Takes `level`'s PCSX2 pack pictures for the next upload(), so that each one leaves memory as
+    // soon as the GPU has it: the level itself no longer holds them.
+    void take_pictures(LevelData& level);
     // Upload a level; the GL context must be current.
     bool upload(const LevelData& level, renderer::TexturePool& textures, std::string& error);
     // Frees the level's GL objects; the context must be current. The textures go with
@@ -1436,6 +1439,8 @@ private:
     };
 
     LevelSizes m_known;  // The sizes as the scene has them now.
+    // The pictures of take_pictures(), as LevelData::image_pictures; empty after the upload.
+    std::vector<renderer::pcsx2_pack::Picture> m_taken_pictures;
     // Makes the textures of the level's images from `first_image` on (m_textures), as upload and
     // add_loaded_models take them.
     void add_textures(

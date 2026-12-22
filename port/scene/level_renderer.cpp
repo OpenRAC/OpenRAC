@@ -827,6 +827,10 @@ bool LevelScene::deformation_active() const {
 
 // ---- Scene upload ----
 
+void LevelScene::take_pictures(LevelData& level) {
+    m_taken_pictures = std::exchange(level.image_pictures, {});
+}
+
 void LevelScene::add_textures(
     const LevelData& level, std::size_t first_image, renderer::TexturePool& textures
 ) {
@@ -845,18 +849,22 @@ void LevelScene::add_textures(
         }
     }
 
+    // Taken pictures go one by one below; else the level keeps its own.
+    std::vector<renderer::pcsx2_pack::Picture> taken = std::exchange(m_taken_pictures, {});
+    const auto& pictures = taken.empty() ? level.image_pictures : taken;
+
     // Each new image becomes a texture, or white when it has no pixels.
     for (std::size_t i = first_image; i < level.images.size(); ++i) {
         const auto& pixels = level.images[i].pixels;
         // Original images and their immutable ASTC blocks are safe; animated or externally
         // replaced coverage may change without rebuilding the scene's static groups.
+        const bool pictured = i < pictures.size() && pictures[i];
+
         m_near_shadow_sources_static &=
             !(i < level.image_animations.size() && level.image_animations[i])
-            && !(i < level.image_blocks.size() && level.image_blocks[i])
-            && !(i < level.image_pictures.size() && level.image_pictures[i]);
+            && !(i < level.image_blocks.size() && level.image_blocks[i]) && !pictured;
         bool opaque = !(i < level.image_animations.size() && level.image_animations[i])
-                      && !(i < level.image_blocks.size() && level.image_blocks[i])
-                      && !(i < level.image_pictures.size() && level.image_pictures[i]);
+                      && !(i < level.image_blocks.size() && level.image_blocks[i]) && !pictured;
         for (std::size_t a = 3; opaque && a < pixels.size(); a += 4) {
             opaque = pixels[a] == 255;
         }
@@ -880,8 +888,8 @@ void LevelScene::add_textures(
 
         // A PCSX2 pack's picture is drawn by the GPU, from its blocks when it has them; the pool
         // keeps the original texels.
-        if (i < level.image_pictures.size() && level.images[i].width > 0) {
-            textures.set_drawn(m_textures.back(), level.image_pictures[i]);
+        if (pictured && level.images[i].width > 0) {
+            textures.set_level_picture(m_textures.back(), pictures[i]);
         }
 
         // A texture pack KTX2's picture is kept on the GPU in blocks.

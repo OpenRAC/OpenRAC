@@ -600,6 +600,15 @@ void TexturePool::set_drawn(TextureHandle texture, const pcsx2_pack::Picture& pi
     }
 }
 
+void TexturePool::set_level_picture(TextureHandle texture, const pcsx2_pack::Picture& picture) {
+    set_drawn(texture, picture);
+
+    // Only a live texture with a picture has one to let go of.
+    if (picture && texture != 0 && texture <= m_entries.size() && m_entries[texture - 1].live) {
+        m_entries[texture - 1].gpu_only = true;
+    }
+}
+
 bool TexturePool::has_mipmaps(TextureHandle texture) const {
     return texture != 0 && texture <= m_entries.size() && m_entries[texture - 1].live
            && m_entries[texture - 1].mipmaps;
@@ -630,8 +639,9 @@ bool TexturePool::ensure_mipmaps(TextureHandle texture) {
         return true;
     }
 
-    // Block textures and fields get no generated chain.
-    if (e.blocks != nullptr || e.field) {
+    // Block textures and fields get no generated chain, nor does a level's picture on the GPU: its
+    // texels are gone.
+    if (e.blocks != nullptr || e.field || e.picture_gone) {
         return false;
     }
 
@@ -2146,6 +2156,7 @@ unsigned TexturePool::draw_texture(Entry& e, bool used) {
     // The first use of a texture prepare() did not make: it is made now, inside the frame.
     if (e.gl == 0) {
         create_gl(e);
+        release_picture(e);
     } else if (e.stale) {
         refresh_gl(e);
     }
@@ -2241,6 +2252,8 @@ PreparedTextures TexturePool::prepare(std::span<const TextureHandle> textures) {
         if (batch_bytes > 0 && batch_bytes + bytes > kPrepareBatchBytes) {
             glFinish();
             batch_bytes = 0;
+            // The GPU takes memory a phone's CPU shares: the pack's cache gives way.
+            pcsx2_pack::trim();
         }
 
         // A new batch begins with this texture.
@@ -2258,6 +2271,7 @@ PreparedTextures TexturePool::prepare(std::span<const TextureHandle> textures) {
             batch_bytes += block_bytes;
             made.staged_bytes += block_bytes;
             made.resident_bytes += block_bytes;
+            release_picture(e);
             continue;
         }
 
@@ -2266,6 +2280,7 @@ PreparedTextures TexturePool::prepare(std::span<const TextureHandle> textures) {
         batch_bytes += bytes;
         made.staged_bytes += bytes;
         made.resident_bytes += e.mipmaps ? chain_bytes(uploaded.width, uploaded.height) : bytes;
+        release_picture(e);
     }
 
     m_preparing = false;
@@ -2298,6 +2313,15 @@ void TexturePool::create_gl(Entry& e) {
     e.gl_blocks = false;
     e.wrap = 0;  // a new texture repeats (set_wrap)
     e.stale = false;
+
+    // A level picture let go of cannot be sent again: the game's own texture is drawn.
+    if (e.picture_gone) {
+        e.sharp = nullptr;
+        e.blocks = nullptr;
+        e.drawn_blocks = false;
+        e.gpu_only = false;
+        e.picture_gone = false;
+    }
 
     // A picture past this frame's budget: the game's texels for now, the picture in a later frame.
     if (picture_waits(e)) {
@@ -2345,6 +2369,35 @@ void TexturePool::create_gl(Entry& e) {
     if (e.gl == 0) {
         e.gl = upload_gl(e, e.sharp != nullptr ? *e.sharp : e.image);
     }
+}
+
+void TexturePool::release_picture(Entry& e) {
+    // Kept for a picture that is not a level's, or that still waits for the GPU (picture_waits).
+    if (!e.gpu_only || e.picture_gone || e.gl == 0 || e.picture_later) {
+        return;
+    }
+
+    // The size stays: the texture's mip levels are counted from it.
+    if (e.sharp != nullptr) {
+        auto size = std::make_shared<Rgba8Image>();
+
+        size->width = e.sharp->width;
+        size->height = e.sharp->height;
+        e.sharp = std::move(size);
+    }
+
+    // The blocks' level count stays as well.
+    if (e.drawn_blocks && e.blocks != nullptr) {
+        auto size = std::make_shared<CompressedImage>();
+
+        size->format = e.blocks->format;
+        size->width = e.blocks->width;
+        size->height = e.blocks->height;
+        size->levels.resize(e.blocks->levels.size());
+        e.blocks = std::move(size);
+    }
+
+    e.picture_gone = true;
 }
 
 unsigned TexturePool::upload_gl(const Entry& e, const Rgba8Image& image) {

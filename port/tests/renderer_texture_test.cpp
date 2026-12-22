@@ -588,6 +588,23 @@ void check_dxt1_blocks(const PackIndices& indices, const PackPalette& palette) {
     CHECK(images.image(level).width == 32);
 }
 
+// The pack's cache gives way when the system has little memory left, down to its floor.
+void test_pcsx2_memory_limit() {
+    constexpr std::uint64_t kGigabyte = std::uint64_t{1} << 30;
+    constexpr std::size_t kLimit = std::size_t{3} << 30;
+
+    // Plenty left: the whole limit.
+    CHECK(pcsx2_pack::memory_limit(0, kLimit, 8 * kGigabyte) == kLimit);
+    // 2 GB stay available: of 3 GB left and 1 GB held, 2 GB may be held.
+    CHECK(pcsx2_pack::memory_limit(kGigabyte, kLimit, 3 * kGigabyte) == 2 * kGigabyte);
+    // Next to nothing left: the floor (256 MB on Android, 512 MB elsewhere).
+    const std::size_t floor = pcsx2_pack::memory_limit(kGigabyte, kLimit, 1);
+
+    CHECK(floor > 0 && floor <= kGigabyte / 2);
+    // A limit under the floor stays.
+    CHECK(pcsx2_pack::memory_limit(0, 1, 1) == 1);
+}
+
 // A PCSX2 pack's DDS with mip levels is kept as its blocks when the GPU takes them, with the
 // alpha doubled inside the blocks; else, or when the blocks cannot hold the doubled alpha, it is
 // decoded as before.
@@ -2096,6 +2113,7 @@ void test_removed_textures() {
 // Runs texture conversion, cache and dump regressions without a graphics context.
 int main() {
     test_pcsx2_texture_pack();
+    test_pcsx2_memory_limit();
     test_pcsx2_dds_blocks();
     test_pcsx2_other_formats();
     test_direct_colour();

@@ -65,14 +65,22 @@ struct ComposedAtlas {
 
 // Pictures already read, so that one is not read twice. Blocks take a quarter to an eighth of the
 // texels' bytes, so many more pictures fit when the GPU takes them. The limit follows the
-// device's memory (cache_limit_for): the floor, and what is kept for the system and the game.
+// device's memory (cache_limit_for): the floor, what is kept for the system and the game, and the
+// largest share (one part in kCacheShare). A phone's GPU has no memory of its own and Android
+// closes a game that takes too much, so its share is smaller.
 #if defined(__ANDROID__)
 constexpr std::uint64_t kCacheBytes = std::uint64_t{256} << 20;
 constexpr std::uint64_t kKeptForTheRest = std::uint64_t{3} << 30;
+constexpr std::uint64_t kCacheShare = 4;
 #else
 constexpr std::uint64_t kCacheBytes = std::uint64_t{512} << 20;
 constexpr std::uint64_t kKeptForTheRest = std::uint64_t{4} << 30;
+constexpr std::uint64_t kCacheShare = 2;
 #endif
+
+// The available memory the cache leaves alone (limit_now): it shrinks when less is left, as a
+// level's textures on the GPU take it.
+constexpr std::uint64_t kKeptAvailable = std::uint64_t{2} << 30;
 
 // The most the play list's pictures may take when they are read ahead (preload): those past it
 // are read when they show. A long play list cannot fill the memory before a level does. The same
@@ -994,25 +1002,40 @@ std::size_t picture_bytes(const Picture& picture) {
            + (picture.blocks != nullptr ? picture.blocks->bytes() : 0);
 }
 
-// The cache's limit, as ARMSX2 sets it on Android: the device's memory less what the system and
-// the rest of the game need, at most half of it, at least the floor. A small share (a sixteenth)
-// let big packs be read from storage again and again. Precaching fills the same limit.
+// The cache's largest limit: the device's memory less what the system and the rest of the game
+// need, at most its share (kCacheShare), at least the floor. A small share (a sixteenth) let big
+// packs be read from storage again and again. Precaching fills the same limit.
 std::size_t cache_limit_for() {
     const std::uint64_t memory = system_info::memory_bytes();
     const std::uint64_t left = memory > kKeptForTheRest ? memory - kKeptForTheRest : 0;
 
-    return static_cast<std::size_t>(std::max(std::min(left, memory / 2), kCacheBytes));
+    return static_cast<std::size_t>(std::max(std::min(left, memory / kCacheShare), kCacheBytes));
 }
 
 std::string cache_key(const fs::path& path, AlphaScale alpha) {
     return path_text(path) + (alpha == AlphaScale::Full ? "\x1f" : "\x1e");
 }
 
+// The most the cache may hold now: its limit, or less when the system has little memory left, but
+// never under the floor. Called with the cache's lock held.
+std::size_t limit_now(const Cache& cache) {
+    const std::uint64_t available = system_info::available_memory_bytes();
+
+    // A system that does not say leaves the limit as it is.
+    if (available == 0) {
+        return cache.limit;
+    }
+
+    return memory_limit(cache.bytes, cache.limit, available);
+}
+
 // Drops the least recently used pictures not held until `bytes` more fit the limit, or only held
 // ones are left. Called with the cache's lock held.
 void make_room(Cache& cache, std::size_t bytes) {
+    const std::size_t limit = limit_now(cache);
+
     // Drop one picture per pass until the new one fits.
-    while (cache.bytes + bytes > cache.limit) {
+    while (cache.bytes + bytes > limit) {
         auto oldest = cache.pictures.end();
 
         // Find the least recently used picture that no loading level holds.
@@ -1036,7 +1059,7 @@ void make_room(Cache& cache, std::size_t bytes) {
             log::warn(
                 "PCSX2 texture pack: the cache is full at {} MB and reads pictures again; a DDS "
                 "(BC) pack takes 4 to 8 times less memory",
-                cache.limit >> 20
+                limit >> 20
             );
         }
 
@@ -1108,7 +1131,7 @@ bool room_left() {
     Cache& cache = state().cache;
     const std::lock_guard guard(cache.lock);
 
-    return cache.bytes + (std::size_t{16} << 20) <= cache.limit;
+    return cache.bytes + (std::size_t{16} << 20) <= limit_now(cache);
 }
 
 // The RGBA8 texels of a picture from `path` at `alpha`, for the callers that change texels on the
@@ -1465,6 +1488,16 @@ std::size_t order_crops(State& s) {
 }
 
 }  // namespace
+
+std::size_t memory_limit(std::size_t held, std::size_t limit, std::uint64_t available) {
+    // What it holds counts as available: dropping it gives that memory back.
+    const std::uint64_t whole = held + available;
+    const std::uint64_t left = whole > kKeptAvailable ? whole - kKeptAvailable : 0;
+
+    return static_cast<std::size_t>(
+        std::clamp(left, std::min<std::uint64_t>(kCacheBytes, limit), std::uint64_t{limit})
+    );
+}
 
 void configure(const fs::path& replacements, LoadPng load_png) {
     State& s = state();
@@ -2206,6 +2239,28 @@ void release_held() {
     }
 
     make_room(cache, 0);
+}
+
+void trim() {
+    Cache& cache = state().cache;
+    const std::lock_guard guard(cache.lock);
+
+    make_room(cache, 0);
+}
+
+void log_memory() {
+    // Without a pack there is no cache to tell of.
+    if (!enabled()) {
+        return;
+    }
+
+    constexpr unsigned kMegabyteShift = 20;
+
+    log::info(
+        "PCSX2 texture pack: {} MB cached, {} MB of memory available",
+        cache_stats().bytes >> kMegabyteShift,
+        system_info::available_memory_bytes() >> kMegabyteShift
+    );
 }
 
 }  // namespace openrac::renderer::pcsx2_pack

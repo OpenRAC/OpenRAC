@@ -282,7 +282,8 @@ showed while playing (HUD, menus, effects) in its cache folder, and reads them a
 next start, up to 1 GB (512 MB on Android), so they show at once. A frame sends up to 16 MB
 of new pictures to the GPU (4 MB on Android), or one bigger picture alone; the rest follow
 in the next frames. The cache gets the device's memory less 3 GB on Android (4 GB on
-desktop), at most half of it and at least 256 MB (512 MB on desktop). `pcsx2_pack_precache`
+desktop), at most a quarter of it (half on desktop). It shrinks when less than 2 GB of memory
+is available, down to 256 MB (512 MB on desktop). `pcsx2_pack_precache`
 fills it at the start, smallest files first. Both switches are also in the Developer tab.
 When the cache is full the log says so once: a DDS (DXT) pack takes 4 to 8 times less memory
 than PNG.

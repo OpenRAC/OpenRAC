@@ -136,6 +136,17 @@ Picture find_indexed8(
 // Lets the cache drop the pictures found with Hold::UntilReleased again when it is full.
 void release_held();
 
+// Drops pictures from the cache when the system has little memory left. Any thread.
+void trim();
+
+// Logs how much the pack's cache holds and how much memory the system has left; nothing without a
+// pack.
+void log_memory();
+
+// The most a cache of `held` bytes may hold with `available` bytes of memory left in the system: at
+// most `limit`, less when under 2 GB would stay available, but never under the cache's floor.
+std::size_t memory_limit(std::size_t held, std::size_t limit, std::uint64_t available);
+
 // Old PCSX2 names carry a rectangle in the source texture. The pool reads any
 // extra texels past TEX0's nominal extent before asking for a composed atlas.
 bool may_have_crops(const gs::Tex0& tex0);

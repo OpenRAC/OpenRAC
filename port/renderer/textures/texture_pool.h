@@ -170,6 +170,11 @@ public:
     // changes nothing.
     void set_drawn(TextureHandle texture, const pcsx2_pack::Picture& picture);
 
+    // set_drawn() for a level's texture, which stays on the GPU until remove(): the pool lets go of
+    // the picture's texels once its GL texture is made. A level's pictures are gigabytes in some
+    // packs, and a phone's GPU shares the same memory.
+    void set_level_picture(TextureHandle texture, const pcsx2_pack::Picture& picture);
+
     // Whether `texture`'s GL texture holds blocks (set_blocks): its levels are its own, so the
     // game's mip levels are not put over them.
     bool has_blocks(TextureHandle texture) const { return m_entries[texture - 1].gl_blocks; }
@@ -506,6 +511,8 @@ private:
         // The GL texture was made from `blocks`.
         bool gl_blocks = false;
         bool drawn_blocks = false;  // the blocks are a drawn picture's (set_drawn_blocks)
+        bool gpu_only = false;      // its picture goes once on the GPU (set_level_picture)
+        bool picture_gone = false;  // it went (release_picture): only its size is left
         bool stale = false;  // a picture whose texels changed since its GL texture was filled
         // The GL textures of the frames past the first.
         std::vector<unsigned> frame_gl;
@@ -531,6 +538,9 @@ private:
     // Creates entry `e`'s GL texture and uploads its texels: the one place a texture is made,
     // for gl_texture() at a first use and for prepare() at a level's load.
     void create_gl(Entry& e);
+    // Lets go of a level picture's texels or blocks once its GL texture holds them; its size and
+    // level count stay.
+    static void release_picture(Entry& e);
     // Returns the GL texture a draw of `entry` samples now, making it if needed; `used` marks it
     // used this frame and starts its animation.
     unsigned draw_texture(Entry& entry, bool used);
