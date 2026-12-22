@@ -1,6 +1,6 @@
-# Enhanced Vulkan and the offline Embree baker: the enhanced preset's
-# build, then the tests without Vulkan and all Vulkan tests on Mesa's software renderer under
-# Xvfb. .crow/scripts/ci.sh enhanced.
+# Enhanced Vulkan and the offline Embree baker: the enhanced preset's build and the tests without
+# Vulkan. The dev release and a manual run add the baker's tests and all Vulkan tests on Mesa's
+# software renderer under Xvfb. .crow/scripts/ci.sh enhanced.
 # A plain Ubuntu container per run; every tool comes from pixi (.crow/README.md, Tools).
 labels:
   platform: linux/amd64

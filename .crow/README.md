@@ -147,7 +147,8 @@ Crow stops a workflow that names a secret it does not have, so the signed steps 
 Pull requests into `develop` merge through the queue in `OpenRAC/merge-queue`: click "Merge
 when checks succeed". Every 5 minutes it merges up to 10 queued pull requests onto `develop` on
 the branch `queue/develop`, which runs the checks the batch's change against `develop` needs
-(`tools/ci_scope.py`). Pull requests run no CI of their own. When the checks pass, `develop`
+(`tools/ci_scope.py`). The lighting baker's and Vulkan tests of `enhanced-vulkan` run only for a dev
+release or by hand. Pull requests run no CI of their own. When the checks pass, `develop`
 moves to that commit. Set-up: `develop` protected with the required status `queue` and
 `openrac-ci` allowed to push; "Autodetect manual merge" on; `OpenRAC/OpenRAC` in the matrix of
 `merge-queue/.crow/tick.yaml`.

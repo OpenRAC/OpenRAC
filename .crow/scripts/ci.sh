@@ -16,7 +16,7 @@
 # What starts a run, and what it checks (pull requests run nothing):
 #   push to queue/develop  a merge queue batch (OpenRAC/merge-queue): every check its change
 #                        against develop can affect; develop moves to the tested commit, so its
-#                        push runs nothing
+#                        push runs nothing (enhanced leaves its baker and Vulkan tests to release/dev)
 #   push to master       only the SDK's release (sdk*.yaml); release/dev checked the same files
 #   push to release/dev  and a manual run: everything
 set -euo pipefail
@@ -522,8 +522,10 @@ PY
     build_warnings --fail
 }
 
-# Enhanced Vulkan and the Embree baker: the build, then the tests without Vulkan and all Vulkan
-# tests on Mesa's software renderer (tools/ci_port_tests.py).
+# Enhanced Vulkan and the Embree baker: the build, then the tests without Vulkan, the baker's and
+# all Vulkan tests on Mesa's software renderer (tools/ci_port_tests.py). A merge queue batch runs
+# only the first group: the Vulkan tests take most of the job's time, and the baker's results
+# differ with the agent's CPU. The dev release (release/dev) and a manual run do them all.
 job_enhanced() {
     need enhanced
     decomp_sources
@@ -551,11 +553,12 @@ PY
     say "The tests"
     export SDL_VIDEO_DRIVER=x11 LIBGL_ALWAYS_SOFTWARE=1 GALLIVM_PERF=nopt
     python3 tools/ci_port_tests.py port/build/enhanced plan
-    # Both groups, even after the first fails, so that one run shows every failure.
-    local failed="" group
+    # Every group, even after one fails, so that one run shows every failure.
+    local failed="" group groups=(host baker vulkan)
+    ! batch || groups=(host)
     virtual_screen
     mesa_gles
-    for group in host vulkan; do
+    for group in "${groups[@]}"; do
         say "$group"
         python3 tools/ci_port_tests.py port/build/enhanced "$group" || failed="$failed $group"
     done

@@ -2,8 +2,9 @@
 # Copyright (c) 2026 the OpenRAC contributors
 """Run the enhanced CI build's tests and check that each required test ran.
 
-Two CTest calls: first the tests that need no Vulkan (short; timing tests run without the
-software renderer's load), then every Vulkan test. Most Vulkan tests share one lock
+Three CTest calls: first the tests that need no Vulkan (short; timing tests run without the
+software renderer's load), then the lighting baker's, then every Vulkan test. A merge queue run
+does only the first (.crow/scripts/ci.sh, job_enhanced). Most Vulkan tests share one lock
 (cmake/GpuTests.cmake) and run one by one; the lock-free ones fill the other CTest slots.
 """
 
@@ -56,7 +57,7 @@ def write_selection(build, group, names):
     return path
 
 
-GROUPS = ("host", "vulkan")
+GROUPS = ("host", "baker", "vulkan")
 
 
 def plan(build):
@@ -66,7 +67,8 @@ def plan(build):
         raise SystemExit(f"Missing required tests: {sorted(missing)}")
     # CTest adds fixture setups to a label listing, so the Vulkan group holds its own setups.
     vulkan = set(inventory(build, "-L", "^gpu$"))
-    for group, names in zip(GROUPS, (tests - vulkan, vulkan)):
+    baker = set(inventory(build, "-L", "^baker$")) - vulkan
+    for group, names in zip(GROUPS, (tests - vulkan - baker, baker, vulkan)):
         if external := {dep for name in names for dep in dependencies[name]} - names:
             raise SystemExit(f"{group} tests depend on another group: {sorted(external)}")
         path = write_selection(build, group, names)

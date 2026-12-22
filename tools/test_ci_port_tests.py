@@ -55,18 +55,23 @@ class EnhancedGroups(unittest.TestCase):
             return {group: set(ci_port_tests.selection_file(build, group).read_text().split())
                     for group in ci_port_tests.GROUPS}
 
-    def test_vulkan_tests_and_their_setups_run_apart_from_the_others(self):
+    def test_vulkan_and_baker_tests_run_apart_from_the_others(self):
         groups = self.plan(suite())
-        self.assertEqual(groups["host"], {"probe_bake", "cull_coverage"})
+        self.assertEqual(groups["host"], {"cull_coverage"})
+        self.assertEqual(groups["baker"], {"probe_bake"})
         self.assertIn("vulkan_test_cache_reset", groups["vulkan"])
         self.assertIn("render_equivalence_prepare_vulkan", groups["vulkan"])
         # Every test runs once.
-        self.assertFalse(groups["host"] & groups["vulkan"])
-        self.assertEqual(groups["host"] | groups["vulkan"], set(suite()))
+        self.assertEqual(sorted(name for names in groups.values() for name in names), sorted(suite()))
 
     def test_a_host_test_needing_a_vulkan_setup_stops_the_plan(self):
         with self.assertRaisesRegex(SystemExit, "host tests depend on another group"):
             self.plan(suite({"water_host": (set(), {"cache"})}))
+
+    def test_a_baker_test_on_vulkan_runs_with_the_vulkan_tests(self):
+        groups = self.plan(suite({"bake_gpu": ({"baker", "gpu"}, {"cache"})}))
+        self.assertIn("bake_gpu", groups["vulkan"])
+        self.assertNotIn("bake_gpu", groups["baker"])
 
     def test_a_missing_required_test_stops_the_plan(self):
         with self.assertRaisesRegex(SystemExit, "sun_shadow_vulkan"):
