@@ -16,7 +16,7 @@ addresses, sizes and hashes only; pack refuses anything else, so no retail bytes
 DECOMP is a folder under games/ (rac2/decomp). The commit is the source's HEAD (default: the pin).
 Bundles are assets of the GitHub release DECOMP_FACTS_TAG of OpenRAC: <decomp>-<commit>-<version>.zip
 (rac2-decomp-4ea93cea...-pal.zip). OPENRAC_FACTS_URL replaces the download address (a file:// URL
-works); GH_TOKEN or GITHUB_TOKEN (else `gh auth token`) is used to upload and to list.
+works); GH_TOKEN or GITHUB_TOKEN (else `gh auth token`) is used to upload.
 
 The table tools call root(): a local build of the commit wins; else the bundle, fetched into
 build/facts/ and checked, is handed back as a folder that looks like the decomp (its build/ in it).
@@ -236,6 +236,22 @@ def download(name: str) -> bytes | None:
         raise FactsError(f"facts: {download_url(name)}: {e}") from None
 
 
+def is_published(name: str) -> bool:
+    """Whether the bundle is at its download address. GitHub's API is not asked: it allows an address
+    60 requests an hour without a token, which CI's machines share."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(download_url(name), method="HEAD"), timeout=120):
+            return True
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return False
+        raise FactsError(f"facts: {download_url(name)}: HTTP {e.code}") from None
+    except (urllib.error.URLError, FileNotFoundError) as e:
+        if isinstance(e, FileNotFoundError) or isinstance(getattr(e, "reason", None), FileNotFoundError):
+            return False
+        raise FactsError(f"facts: {download_url(name)}: {e}") from None
+
+
 def fetch(decomp: str, version: str, commit: str, cache: Path | None = None) -> Path:
     """The checked bundle of DECOMP at COMMIT for VERSION, unpacked under CACHE (build/facts/; downloaded once)."""
     dest = (cache or CACHE) / asset_name(decomp, commit, version)[:-len(".zip")]
@@ -285,11 +301,9 @@ def token() -> str:
     raise FactsError("facts: no GitHub token: set GH_TOKEN, or log in with `gh auth login`")
 
 
-def api(method: str, url: str, body: bytes | None = None, content_type: str = "application/json",
-        auth: bool = True) -> dict | list | None:
-    headers = {"Accept": "application/vnd.github+json", "User-Agent": "openrac-facts"}
-    if auth:
-        headers["Authorization"] = f"Bearer {token()}"
+def api(method: str, url: str, body: bytes | None = None, content_type: str = "application/json") -> dict | None:
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "openrac-facts",
+               "Authorization": f"Bearer {token()}"}
     if body is not None:
         headers["Content-Type"] = content_type
     req = urllib.request.Request(url, data=body, method=method, headers=headers)
@@ -303,11 +317,10 @@ def api(method: str, url: str, body: bytes | None = None, content_type: str = "a
         raise FactsError(f"facts: {method} {url}: HTTP {e.code}: {e.read()[:200]!r}") from None
 
 
-def release(create: bool) -> dict | None:
-    """The release that holds the bundles (made, as a pre-release, when CREATE)."""
-    rel = api("GET", f"{API}/repos/{REPOSITORY}/releases/tags/{RELEASE_TAG}",
-              auth=create or bool(os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")))
-    if rel is None and create:
+def release() -> dict:
+    """The release that holds the bundles (made, as a pre-release, when there is none)."""
+    rel = api("GET", f"{API}/repos/{REPOSITORY}/releases/tags/{RELEASE_TAG}")
+    if rel is None:
         body = {"tag_name": RELEASE_TAG, "name": "Decomp build facts", "prerelease": True,
                 "target_commitish": "develop",
                 "body": "Build facts of the decomps (tools/facts.py): names, addresses, sizes and hashes; "
@@ -316,31 +329,15 @@ def release(create: bool) -> dict | None:
     return rel
 
 
-def published() -> set[str]:
-    """The names of every published bundle."""
-    rel = release(create=False)
-    if rel is None:
-        return set()
-    names, page = set(), 1
-    while True:
-        batch = api("GET", f"{API}/repos/{REPOSITORY}/releases/{rel['id']}/assets?per_page=100&page={page}",
-                    auth=bool(os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN"))) or []
-        names |= {a["name"] for a in batch}
-        if len(batch) < 100:
-            return names
-        page += 1
-
-
 def missing(decomp: str, commit: str, versions: list[str] | None = None) -> list[str]:
     """The bundles of DECOMP at COMMIT not published, of VERSIONS (default: every version its spec has)."""
-    have = published()
-    return [asset_name(decomp, commit, v) for v in versions or sorted(SPECS.get(decomp, {}))
-            if asset_name(decomp, commit, v) not in have]
+    names = [asset_name(decomp, commit, v) for v in versions or sorted(SPECS.get(decomp, {}))]
+    return [name for name in names if not is_published(name)]
 
 
 def publish(decomp: str, version: str, source: Path, allow_dirty: bool = False) -> str:
     name, data = pack(decomp, version, source, allow_dirty)
-    rel = release(create=True)
+    rel = release()
     existing = download(name)
     if existing is not None:
         old = json.loads(zipfile.ZipFile(io.BytesIO(existing)).read("manifest.json"))["files"]

@@ -69,6 +69,20 @@ class FactsTest(unittest.TestCase):
         with self.assertRaisesRegex(facts.FactsError, "build and publish facts for rac2/decomp"):
             facts.fetch(DECOMP, "pal", self.commit, self.cache)
 
+    def test_missing_says_which_are_not_published(self):
+        names = [facts.asset_name(DECOMP, self.commit, v) for v in ("pal", "us", "us2")]
+        self.assertEqual(facts.missing(DECOMP, self.commit), names)
+        self.publish_local(names[0], b"x")
+        with mock.patch.object(facts, "api", side_effect=AssertionError("GitHub's API needs a token")):
+            self.assertEqual(facts.missing(DECOMP, self.commit), names[1:])
+            self.assertEqual(facts.missing(DECOMP, self.commit, ["pal"]), [])
+
+    def test_a_refused_address_is_not_a_missing_bundle(self):
+        refused = facts.urllib.error.HTTPError("u", 403, "no", {}, None)
+        with mock.patch.object(facts.urllib.request, "urlopen", side_effect=refused):
+            with self.assertRaisesRegex(facts.FactsError, "HTTP 403"):
+                facts.missing(DECOMP, self.commit)
+
     def test_wrong_sha256(self):
         name, data = facts.pack(DECOMP, "pal", self.src)
         z_in = zipfile.ZipFile(io.BytesIO(data))

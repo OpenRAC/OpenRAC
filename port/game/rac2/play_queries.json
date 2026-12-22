@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "source_commit": "4ea93ceaf43aec055e19211d36512e847860bac2",
+  "source_commit": "5a7267657ef35d6a50d42a9f75607bec70bebf77",
   "points": {
     "RESET_MOBY_FUNCS": {
       "ntsc": {
@@ -70,19 +70,19 @@
         "symbol": "func_L02_003FD8B8",
         "source": "src/levels/02_maktar_nebula/L02_003FD8B8-g8.c",
         "definition": "arena_update_challenge_menu",
-        "definition_sha256": "478b0ee18de48a9b28bbc7267e4c75d9f12d6c10cd2c7385dd51f922088d4821"
+        "definition_sha256": "0955d353d69d1e22a6e146cb967ad91b01c5d264ea27d7c1546a747c05ae6d76"
       },
       "pal": {
         "symbol": "func_L02_00402030",
         "source": "src/pal/levels/02_maktar_nebula/L02_00402030-g8.c",
         "definition": "arena_update_challenge_menu_pal",
-        "definition_sha256": "de37edfa70fbd18320c6a0fe67523739e63ef178150a05c9afe660f2c728c264"
+        "definition_sha256": "17cd9bf92fc4d9f9a6df070f4332e3d5376e5e82fac86a3fde818e6e20a15bfe"
       },
       "ntsc2": {
         "symbol": "func_L02_003FEE58",
         "source": "src/levels/02_maktar_nebula/L02_003FD8B8-g8.c",
         "definition": "arena_update_challenge_menu",
-        "definition_sha256": "478b0ee18de48a9b28bbc7267e4c75d9f12d6c10cd2c7385dd51f922088d4821"
+        "definition_sha256": "0955d353d69d1e22a6e146cb967ad91b01c5d264ea27d7c1546a747c05ae6d76"
       },
       "expected_queries": 3
     },
@@ -91,19 +91,19 @@
         "symbol": "func_L11_00443498",
         "source": "src/levels/11_joba/L11_00443498-g8.c",
         "definition": "UpdateJobaClassSelectionMenu",
-        "definition_sha256": "89ea745255219c692242abf19320546d3ef8e07879de2707d721321f50f39280"
+        "definition_sha256": "48fcc4ecb6d2be749e98fab7333a7bbc8a937d861d6bc227958afb30e81384b0"
       },
       "pal": {
         "symbol": "func_L11_00448CF0",
         "source": "src/pal/levels/11_joba/L11_00448CF0-g8.c",
         "definition": "UpdateJobaClassSelectionMenu_pal",
-        "definition_sha256": "9d5326dcb4bc8eda6194c144b9a5439e6dd00a9720a9c8569209542765fae6d9"
+        "definition_sha256": "4014ba3f2e3e20a8eef2d54cf6c33699d7441cf192a76d073d9a810d616d9c13"
       },
       "ntsc2": {
         "symbol": "func_L11_00444CE8",
         "source": "src/levels/11_joba/L11_00443498-g8.c",
         "definition": "UpdateJobaClassSelectionMenu",
-        "definition_sha256": "89ea745255219c692242abf19320546d3ef8e07879de2707d721321f50f39280"
+        "definition_sha256": "48fcc4ecb6d2be749e98fab7333a7bbc8a937d861d6bc227958afb30e81384b0"
       },
       "expected_queries": 3
     },
@@ -303,20 +303,20 @@
         "symbol": "func_L04_0040BA68",
         "source": "src/levels/shared/L04_00402D90-select-g8.c",
         "definition": "UpdateRaceSelectionMenu",
-        "definition_sha256": "ab90ba55920612001d019bf244f4a89b60737ad7a57d2479323ac4dd99a5f407"
+        "definition_sha256": "016d411cab28ea6198a4bbfee3e4c52092fa07b7f880fe3879655cf27c09b616"
       },
       "pal": {
         "symbol": "func_L04_00410020",
         "shared": true,
         "source": "src/levels/shared/L04_00402D90-select-g8.c",
         "definition": "UpdateRaceSelectionMenu",
-        "definition_sha256": "ab90ba55920612001d019bf244f4a89b60737ad7a57d2479323ac4dd99a5f407"
+        "definition_sha256": "016d411cab28ea6198a4bbfee3e4c52092fa07b7f880fe3879655cf27c09b616"
       },
       "ntsc2": {
         "symbol": "func_L04_0040CF60",
         "source": "src/us2/levels/shared/L04_0040CF60-g8.c",
         "definition": "race_selection_menu_update_us2",
-        "definition_sha256": "e9131112eb1a738c093e57b8827e805b6fbc2731850fa7dfd135bb5b7cdcd0be"
+        "definition_sha256": "c9cafffe11defdabb6d1d55a62eded677245de2d050842c65fc6c77b7359d66a"
       },
       "expected_queries": 1
     },
