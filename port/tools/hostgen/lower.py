@@ -2285,11 +2285,15 @@ class Unit:
                 self.report.problems.append(problem)
         sym = self._level_short_name(sym)
         self._other_level(sym)
-        alias = CALLER_ALIAS.match(sym) if self.program.caller_aliases else None
+        alias = None
+        if self.program.caller_aliases:
+            alias = CALLER_ALIAS.match(sym) or LEVEL_CALLER_ALIAS.fullmatch(sym)
         if alias and (alias.group(1) in self.program.wrap or alias.group(1) in self.program.host):
             # hostgen.json "caller_aliases": a per-caller declaration of a function the port wraps
             # or replaces (rac3's func_0038EBC8_00390768, FontPrint as func_00390768's C declares
             # it) is that function, or the call would run its own translation and miss the port's.
+            # So is a level function's (func_L01_004C5858_003F08C8, the list swap in the level's
+            # main loop: the window was not told of each new list and kept the old ones' commands).
             sym = alias.group(1)
         own = self.program.grouped(self.unit, sym)
         if own != sym and own in self.program.functions:

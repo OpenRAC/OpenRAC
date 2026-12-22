@@ -4135,6 +4135,23 @@ class Places(unittest.TestCase):
             text = "".join(f.read_text() for f in out.rglob("*.c"))
             self.assertIn("func_L04_002DCE78();", text)
 
+    def test_caller_aliases_of_a_wrapped_level_function_call_the_port(self):
+        # hostgen.json "caller_aliases": rac3's main loop declares the level's list swap with its
+        # own address after the name, and the disc's code gives that name a translation of its own.
+        # The call is the port's wrapper's; one of a function the port leaves alone stays.
+        swap, other = "func_L01_004C5858", "func_L01_004C5900"
+        source = "".join(f"void {name}(void) {{}}\nvoid {name}_003F08C8(void) {{}}\n" for name in (swap, other))
+        source += f"void func_L01_003F08C8(void) {{ {swap}_003F08C8(); {other}_003F08C8(); }}\n"
+        places = "".join(f"func_L01_{at}\tlevel\t8\tfp\t1\t01:{at}\n" for at in ("004C5858", "004C5900", "003F08C8"))
+        for on in (True, False):
+            with self.subTest(caller_aliases=on), tempfile.TemporaryDirectory() as tmp:
+                (Path(tmp) / "libraries.tsv").write_text(
+                    f"# symbol\tlibrary\tname\tport\n{swap}\tdraw\tListSwap\twrap\n")
+                out = self.generate(Path(tmp), source, places, {"libraries": "libraries.tsv", "caller_aliases": on})
+                loop = (out / "a.c").read_text().split("void func_L01_003F08C8(void)")[1]
+                self.assertIn(f"{swap}();" if on else f"{swap}_003F08C8();", loop)
+                self.assertIn(f"{other}_003F08C8();", loop)
+
     def test_more_places_give_a_function_copies_the_catalogue_named_otherwise(self):
         # hostgen.json "more_places": rac2's Galactic Map list, 16 bytes into another row.
         with tempfile.TemporaryDirectory() as tmp:
