@@ -447,6 +447,10 @@ void main() {
         float reach = shine_distance > 0.5 ? shine_distance : 24.0;
         float centre = -(view * model[3]).z;
         float shine = clamp((reach - centre) / 16.0, 0.0, 1.0);
+        // The game's own light on the surface, for an HDR frame's metal (mesh.frag, metal_gain).
+        if (probe_mode == 0) {
+            v_emission_colour = v_colour.rgb;
+        }
         v_colour = vec4(vec3(112.0 / 128.0), shine);
         // MobyProc's pull toward the camera (GS Z + 1000 Q): a little nearer, so the shine is not
         // lost to the moby's own surface under it (reversed depth: larger is nearer). 0.5e-4 of the

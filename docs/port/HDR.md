@@ -114,6 +114,11 @@ on every display, so the game goes by what the activity says, not by the formats
   defines `OPENRAC_LIGHT_ABOVE_WHITE`, so the end clamp keeps RGB above 1. Glow, translucent and
   effect faces keep the cut. Where a mod material or the Enhanced probe lighting changes the
   colour, the cut stays too. In SDR the shader is not changed.
+- The metal layer (Clank's shine): the game draws it at one fixed brightness, so on a brightly lit
+  surface its highlight is darker than the metal under it. HDR would make that dark spot worse, so
+  there the layer takes the surface's light and its highlight is as bright as white in that light
+  (`metal_gain` in `mesh.frag`). This is brighter than the original on purpose. SDR and the
+  Enhanced probe lighting keep the game's look.
 - `renderer/vulkan/presentation/surface_format.h` picks the swapchain format. SDR picks the same format as
   before. HDR picks HDR10 or scRGB if the device can write it, directly or through a blit, else falls
   back to SDR.
@@ -139,9 +144,9 @@ on every display, so the game goes by what the activity says, not by the formats
 white every 60 frames. Use it to compare with the normal frame.
 
 Known differences while HDR is on: blending over a pixel that is already above white starts from
-that value, not from 1. Alpha that adds up past 1 also stays there. Fog and the metal layer's
-blend use the light above white too, so such a pixel can be a little brighter than in SDR even
-below white.
+that value, not from 1. Alpha that adds up past 1 also stays there. Fog uses the light above white
+too, so such a pixel can be a little brighter than in SDR even below white. The metal layer's
+highlight is brighter than in SDR.
 
 On a real HDR screen, start with `hdr = on` and Vulkan, check the reported HDR output format
 in the log, and compare the menu's white and a dark scene with the same scene in SDR.
