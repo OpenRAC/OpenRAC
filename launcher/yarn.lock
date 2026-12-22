@@ -394,10 +394,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@tauri-apps/api@npm:^2.12.0, @tauri-apps/api@npm:^2.12.1":
-  version: 2.12.2
-  resolution: "@tauri-apps/api@npm:2.12.2"
-  checksum: 10c0/1224b861d15312e11bce75f7813fd22f5afb2f0390030c67d4a99eeb119585a17af8951f4940a38d1053cff0462ff8b3848711016d837ae4d0387b3a543ee865
+"@tauri-apps/api@npm:^2.12.0, @tauri-apps/api@npm:^2.13.0":
+  version: 2.13.0
+  resolution: "@tauri-apps/api@npm:2.13.0"
+  checksum: 10c0/b2ce957e5b69a7a1731cab7f0324107a1316352a8e120d1032016e87036ef4da3f7ced0eeb4c18d28b38b2100881494c89676159beba85210d445bf354ef2ad3
   languageName: node
   linkType: hard
 
@@ -531,12 +531,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@tauri-apps/plugin-dialog@npm:^2.8.0":
-  version: 2.8.1
-  resolution: "@tauri-apps/plugin-dialog@npm:2.8.1"
+"@tauri-apps/plugin-dialog@npm:^2.9.0":
+  version: 2.9.0
+  resolution: "@tauri-apps/plugin-dialog@npm:2.9.0"
   dependencies:
-    "@tauri-apps/api": "npm:^2.12.0"
-  checksum: 10c0/b56b4b2a1a3e544ac4307da620bb35b59d110c6bd45dc1c6486a180b3825b189d0f41cb7a8df0986635a18eb070a3d433abca766f089d0fc88240aac67bc229b
+    "@tauri-apps/api": "npm:^2.13.0"
+  checksum: 10c0/772f0a709eacc8eea3e3ff3fdfd3fa7171571a01202367d1bef0701d3960af236cd6150183857a5b8d3b3ede8751dd0afc75ed497e2c1b85e00653f9c7f2fc67
   languageName: node
   linkType: hard
 
@@ -1710,10 +1710,10 @@ __metadata:
     "@fontsource-variable/inter": "npm:^5.3.0"
     "@stylistic/eslint-plugin": "npm:^6.0.1"
     "@sveltejs/vite-plugin-svelte": "npm:^7.3.1"
-    "@tauri-apps/api": "npm:^2.12.1"
+    "@tauri-apps/api": "npm:^2.13.0"
     "@tauri-apps/cli": "npm:2.12.3"
     "@tauri-apps/plugin-deep-link": "npm:^2.6.3"
-    "@tauri-apps/plugin-dialog": "npm:^2.8.0"
+    "@tauri-apps/plugin-dialog": "npm:^2.9.0"
     "@tauri-apps/plugin-updater": "npm:^2.14.0"
     "@tsconfig/svelte": "npm:^5.0.8"
     eslint: "npm:^10.14.0"
