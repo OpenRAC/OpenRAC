@@ -145,6 +145,15 @@ struct DiagnosticsInput {
     void* game = nullptr;
 };
 
+// Terrain of one level that shows only from near: a piece whose sphere's centre is in the box is
+// hidden while the camera is farther from it than `reach`. World units.
+struct NearTerrain {
+    int level = -1;               // The level's number.
+    std::array<float, 3> low{};   // The box's lowest corner.
+    std::array<float, 3> high{};  // The box's highest corner.
+    float reach = 0.0f;           // How far the camera still sees the terrain in it.
+};
+
 // Where the gold bolt preview reads the numbers the game's own bolt update uses: the class scale
 // and spin constants (data of level `constants_level`'s program), the moby table's start and end
 // pointers, and the frame time in seconds.
@@ -418,6 +427,10 @@ public:
     // Where TieProc's cap on the ties' draw distance is, past the word that points at the ties'
     // records (scenery_matrices()[2]): Going Commando's gp + 0x320C, 0x48 past it.
     [[nodiscard]] virtual std::uint32_t tie_cap_after_records() const { return 0x48; }
+
+    // The terrain the port hides from afar though the game's occlusion mask shows it: pieces of
+    // rooms that hang in the sky of another place. None for a game without such pieces.
+    [[nodiscard]] virtual std::span<const NearTerrain> near_terrain() const { return {}; }
 
     // Returns the executable's address of the four shadow directions the hero's shadow is cast
     // along (relocated to the loaded program's copy when read); 0 for a game without them.

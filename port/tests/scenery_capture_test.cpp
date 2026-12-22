@@ -154,6 +154,25 @@ void test_terrain_capture_and_distance_units() {
     CHECK(fixture.capture(0.0f).scenery.terrain_far == std::vector<std::uint8_t>({0, 0}));
 }
 
+// Terrain in a level's box is far beyond its reach at every draw distance, and only that terrain.
+void test_near_terrain_hides_from_afar() {
+    constexpr int kBoxLevel = 3;  // A made-up level's number.
+
+    constexpr std::array<openrac::host::NearTerrain, 1> kNear{
+        openrac::host::NearTerrain{kBoxLevel, {90, -10, -10}, {110, 10, 10}, 50}
+    };
+    openrac::scene::GameScenery scenery;
+
+    scenery.terrain_spheres = {{100, 0, 0, 1}, {120, 0, 0, 1}};  // In the box, and past it.
+    scenery.terrain_far = {0, 0};
+    openrac::frontend::hide_near_terrain(scenery, kNear, kBoxLevel + 1, {0, 0, 0});
+    CHECK(scenery.terrain_far == std::vector<std::uint8_t>({0, 0}));
+    openrac::frontend::hide_near_terrain(scenery, kNear, kBoxLevel, {60, 0, 0});
+    CHECK(scenery.terrain_far == std::vector<std::uint8_t>({0, 0}));
+    openrac::frontend::hide_near_terrain(scenery, kNear, kBoxLevel, {0, 0, 0});
+    CHECK(scenery.terrain_far == std::vector<std::uint8_t>({1, 0}));
+}
+
 // Words named in a level's program (Up Your Arsenal's) are read at the loaded level's copy, and
 // the ties' cap at the offset the profile gives past the records' word.
 void test_level_words_and_tie_cap_offset() {
@@ -193,6 +212,7 @@ int main() {
         test_matrix_ownership_and_invalid_tables();
         test_terrain_capture_and_distance_units();
         test_level_words_and_tie_cap_offset();
+        test_near_terrain_hides_from_afar();
     } catch (...) {
         CHECK(false);
     }

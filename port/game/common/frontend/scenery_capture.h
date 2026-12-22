@@ -36,4 +36,13 @@ CapturedScenery capture_scenery(
     std::uint32_t tie_cap_after = 0x48
 );
 
+// Marks as far each captured terrain fragment in one of `boxes` of `level` while the camera at
+// `eye` (world units) is beyond that box's reach, at every draw distance.
+void hide_near_terrain(
+    scene::GameScenery& scenery,
+    std::span<const host::NearTerrain> boxes,
+    int level,
+    const std::array<float, 3>& eye
+);
+
 }  // namespace openrac::frontend

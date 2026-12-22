@@ -61,6 +61,14 @@ constexpr std::uint32_t kEyeBeforeRows = 0x230;
 constexpr std::uint32_t kViewBeforeRows = 0x370;
 constexpr std::uint32_t kMobyCapPastEnd = 0x10;
 
+// Terrain that shows only from near (host::NearTerrain). Yeedil (level 20): a strip of a far
+// room's ceiling, seven pieces at z 546. The level's occlusion data shows it from the landing pads,
+// where it hangs in the sky beside the tower, on the console too (measured: PCSX2). The camera
+// cells that see it are less than 300 units away inside the room and over 450 outside (measured).
+constexpr std::array<host::NearTerrain, 1> kNearTerrain{
+    host::NearTerrain{20, {236.0f, 560.0f, 540.0f}, {253.0f, 742.0f, 550.0f}, 400.0f}
+};
+
 // One disc's addresses: the engine's globals by program, and the executable's words the profile
 // reads (each named where the profile reads it, below).
 struct Release {
@@ -799,6 +807,11 @@ public:
     // gp + 0x30A8 (LightShrubs, 0x2E2C4C).
     [[nodiscard]] std::array<std::uint32_t, 4> scenery_matrices() const override {
         return m_release.scenery_matrices;
+    }
+
+    // Yeedil's strip of ceiling (kNearTerrain).
+    [[nodiscard]] std::span<const host::NearTerrain> near_terrain() const override {
+        return kNearTerrain;
     }
 
     // The VRAM base of the frame (D_001A72DC in bytes / 256): past the two display buffers, where

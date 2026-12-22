@@ -282,4 +282,39 @@ CapturedScenery capture_scenery(
     return std::move(capture.output);
 }
 
+void hide_near_terrain(
+    scene::GameScenery& scenery,
+    std::span<const host::NearTerrain> boxes,
+    int level,
+    const std::array<float, 3>& eye
+) {
+    // The boxes of every level come together; only the loaded one's count.
+    for (const host::NearTerrain& box : boxes) {
+        // Another level's terrain can share the same coordinates.
+        if (box.level != level) {
+            continue;
+        }
+
+        // Each captured fragment, by its sphere's centre.
+        for (std::size_t i = 0; i < scenery.terrain_spheres.size(); ++i) {
+            const std::array<float, 4>& sphere = scenery.terrain_spheres[i];
+            bool inside = true;
+            float squared = 0.0f;
+
+            // The box test and the distance to the camera, axis by axis.
+            for (std::size_t axis = 0; axis < eye.size(); ++axis) {
+                const float away = sphere[axis] - eye[axis];
+
+                inside = inside && sphere[axis] >= box.low[axis] && sphere[axis] <= box.high[axis];
+                squared += away * away;
+            }
+
+            // Only the box's own terrain goes, and only from afar.
+            if (inside && squared > box.reach * box.reach) {
+                scenery.terrain_far[i] = 1;
+            }
+        }
+    }
+}
+
 }  // namespace openrac::frontend

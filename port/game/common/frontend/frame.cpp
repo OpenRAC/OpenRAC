@@ -2702,6 +2702,11 @@ std::optional<scene::GameScenery> scenery_matrices(
         g->render.profile->scenery_matrices_level(),
         g->render.profile->tie_cap_after_records()
     );
+
+    hide_near_terrain(
+        captured.scenery, g->render.profile->near_terrain(), g->loaded, state.camera_position
+    );
+
     const auto& result = captured.scenery;
     const std::uint32_t tie_cap = captured.tie_cap;
     const float shrub_cap = captured.shrub_cap;
