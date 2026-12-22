@@ -1,3 +1,0 @@
-# Calls from translated C that stub_calls.py allows (ctest <version>_stub_calls): to a function with no C, or straight to a level hook.
-# name	caller	why
-func_0026F5B0	func_00310108	ammo_pickup_update_game_pal: only level 0 carries a copy (func_PAL_L00_0039C438), and it has its own C. The executable's copy calls the empty hook, as on the disc.

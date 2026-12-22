@@ -134,6 +134,9 @@ public:
             throw std::runtime_error("Embree collision allocation failed");
         }
 
+        // Floor columns often lie exactly on a triangle edge. Without this flag such a ray hits or
+        // misses depending on the CPU's Embree kernels.
+        rtcSetSceneFlags(scene.get(), RTC_SCENE_FLAG_ROBUST);
         fill_buffers(geometry.get(), triangles);
 
         // Ignored faces need the mask.

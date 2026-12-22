@@ -9,8 +9,8 @@ ResetGornStageCounters called the v1.01 name of table_reset_working_values, whic
 another name, so the stub ran and the ship's Nuke ammo was never refilled. The runtime only logs
 such a call when it happens; this finds them all from the generated C, with no disc and no run.
 
-    python3 port/tools/hostgen/stub_calls.py --gen port/build/release/games/rac2-pal/gen \\
-        --allow port/game/rac2-pal/checks/stub_calls.tsv
+    python3 port/tools/hostgen/stub_calls.py --gen port/build/release/games/rac1-ntsc/gen \\
+        --allow port/game/rac1-ntsc/checks/stub_calls.tsv
 
 Exit 1 when a call is found that the allow table does not list (name, caller, why), or when a
 row of the table no longer matches a call. Exit 77 (skipped) when the generated C is missing.
