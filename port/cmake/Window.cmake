@@ -746,14 +746,16 @@ target_link_libraries(openrac_viewer_lib INTERFACE openrac_scene_renderer openra
 add_library(openrac_game_moby_proc STATIC game/common/moby_proc.cpp game/common/draw_distance_list.cpp)
 target_link_libraries(openrac_game_moby_proc PUBLIC openrac_scene_renderer)
 openrac_warnings(openrac_game_moby_proc)
-# Each game's draw_distance.tsv, as text in draw_distance_lists.h.
+# Each game's draw_distance.tsv and Going Commando's draw_distance_ties.tsv, as text in draw_distance_lists.h.
 set(draw_distance_rac1 "${CMAKE_CURRENT_SOURCE_DIR}/game/rac1/draw_distance.tsv")
 set(draw_distance_rac2 "${CMAKE_CURRENT_SOURCE_DIR}/game/rac2/draw_distance.tsv")
+set(draw_distance_rac2_ties "${CMAKE_CURRENT_SOURCE_DIR}/game/rac2/draw_distance_ties.tsv")
 file(READ "${draw_distance_rac1}" draw_distance_rac1_text)
 file(READ "${draw_distance_rac2}" draw_distance_rac2_text)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${draw_distance_rac1}" "${draw_distance_rac2}")
+file(READ "${draw_distance_rac2_ties}" draw_distance_rac2_ties_text)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${draw_distance_rac1}" "${draw_distance_rac2}" "${draw_distance_rac2_ties}")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/draw_distance_lists.h"
-  CONTENT "#pragma once\nnamespace openrac::host { inline constexpr char kRac1DrawDistanceList[] = R\"tsv(${draw_distance_rac1_text})tsv\"; inline constexpr char kRac2DrawDistanceList[] = R\"tsv(${draw_distance_rac2_text})tsv\"; }\n" @ONLY)
+  CONTENT "#pragma once\nnamespace openrac::host { inline constexpr char kRac1DrawDistanceList[] = R\"tsv(${draw_distance_rac1_text})tsv\"; inline constexpr char kRac2DrawDistanceList[] = R\"tsv(${draw_distance_rac2_text})tsv\"; inline constexpr char kRac2DrawDistanceTies[] = R\"tsv(${draw_distance_rac2_ties_text})tsv\"; }\n" @ONLY)
 openrac_add_test(draw_distance_list INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated"
   LIBS openrac_game_moby_proc)
 
@@ -995,7 +997,7 @@ openrac_add_test(review_queue SOURCES tests/review_queue_test.cpp game/common/de
                    game/common/frontend/effect_attachment.cpp game/common/frontend/geometry.cpp
                    INCLUDES . runtime/include)
 openrac_add_test(scenery_capture SOURCES tests/scenery_capture_test.cpp
-                 game/common/frontend/scenery_capture.cpp INCLUDES . runtime/include)
+                 game/common/frontend/scenery_capture.cpp game/common/draw_distance_list.cpp INCLUDES . runtime/include)
 openrac_add_test(ui_images SOURCES tests/ui_images_test.cpp
                  game/common/frontend/ui_images.cpp game/common/frontend/game_image_sources.cpp INCLUDES . game/common/include runtime/include
                  LIBS openrac_renderer)

@@ -27,6 +27,11 @@ void games_lists_read() {
     CHECK(rac2.has(2198));  // an Electrolyzer board's controller
     CHECK(rac2.has(3927));  // Grelbin's Arctic Leviathan
     CHECK(rac2.has(4304));  // Grelbin's Y.E.T.I.
+
+    const DrawDistanceList rac2_ties{openrac::host::kRac2DrawDistanceTies};
+
+    CHECK(rac2_ties.errors().empty());
+    CHECK(rac2_ties.has(2924));  // the arenas' trap bases
 }
 
 // Only the well-formed rows give classes, sorted and once each, and the others count as errors.

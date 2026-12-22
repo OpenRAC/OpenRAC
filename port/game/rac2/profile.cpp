@@ -882,6 +882,13 @@ public:
         return list.has(class_id);
     }
 
+    // The tie classes in game/rac2/draw_distance_ties.tsv (the arenas' trap bases).
+    [[nodiscard]] const host::DrawDistanceList* game_distance_ties() const override {
+        static const host::DrawDistanceList list{host::kRac2DrawDistanceTies};
+
+        return &list;
+    }
+
     // Game state 2 is a level's scene (host/tools.c STATE_SCENE, which skip_cutscenes ends).
     [[nodiscard]] std::optional<std::uint32_t> cutscene_mode() const override { return 2; }
 

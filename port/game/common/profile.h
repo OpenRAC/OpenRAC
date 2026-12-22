@@ -34,6 +34,8 @@ struct LevelData;
 
 namespace openrac::host {
 
+class DrawDistanceList;
+
 // What the game's shrub renderer draws of one shrub instance in a frame.
 using ShrubDraw = scene::ShrubDraw;
 
@@ -483,6 +485,10 @@ public:
     // game parks out of sight or far away and hides only by its distance. Each game lists them,
     // with the reason, in port/game/<game>/draw_distance.tsv (game/common/draw_distance_list.h).
     [[nodiscard]] virtual bool keeps_game_draw_distance(int /*class_id*/) const { return false; }
+
+    // The tie classes that keep the game's own draw distance in the same way, from
+    // port/game/<game>/draw_distance_ties.tsv; null for a game that lists none.
+    [[nodiscard]] virtual const DrawDistanceList* game_distance_ties() const { return nullptr; }
 
     // The value of the game's mode word (openrac_game_mode) while a real-time cutscene plays in a
     // level, which enhanced motion blur takes the cutscene's tuning for; none for a game without

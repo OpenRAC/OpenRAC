@@ -1,0 +1,6 @@
+# Going Commando: tie classes that keep the game's own draw distance at every Draw distance.
+# As draw_distance.tsv, for ties: the game hides these only by their distance.
+# Fields, split by tabs: class number, levels, name, reason. game/common/draw_distance_list.h reads
+# it. The reason says what goes wrong when the class is drawn farther.
+# class	levels	name	reason
+2924	Maktar Nebula, Joba	Base of an arena trap	The arena is high above the level and the game hides the bases only by their draw distance, 128. Drawn farther, a ring of 12 hangs in the sky.

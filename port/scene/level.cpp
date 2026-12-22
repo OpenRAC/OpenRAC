@@ -3341,6 +3341,11 @@ bool place(LevelLoad& load, const PlacedFamily& family, const json::Value& p) {
         add_shrub_relight(load, family, id, p);
     }
 
+    // The draw distance exceptions go by a tie's class (GameProfile::game_distance_ties).
+    if (family.layer == Layer::Ties) {
+        load.out.tie_classes.push_back(id);
+    }
+
     load.out.instances[static_cast<std::size_t>(family.layer)].push_back(instance);
     add_draw_data(load, family, id, p);
 

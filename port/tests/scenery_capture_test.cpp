@@ -7,6 +7,7 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <span>
 #include <vector>
 
 #include "game/common/frontend/scenery_capture.h"
@@ -114,6 +115,28 @@ void test_draw_distance_and_persistent_hiding() {
     CHECK(unlimited.scenery.shrub_hidden == scaled.scenery.shrub_hidden);
 }
 
+// A tie of a listed class keeps the game's own distance at every scale; the others follow it.
+void test_listed_ties_keep_the_games_distance() {
+    Fixture fixture;
+    const openrac::host::DrawDistanceList listed{"5\tany\tname\treason\n"};
+    constexpr std::array<int, 3> kFarListed{5, 4, 5};
+    constexpr std::array<int, 3> kFarOther{5, 4, 4};
+    // Returns the hidden ties at `scale` with the ties of `classes`.
+    const auto hidden = [&](float scale, std::span<const int> classes) {
+        return openrac::frontend::capture_scenery(
+                   fixture.ram, kWords, fixture.state, scale, kCounts, -1, 0x48, {classes, &listed}
+        )
+            .scenery.tie_hidden;
+    };
+
+    // The far tie (200 of 96 units) is listed: hidden at 4 times and at no limit.
+    CHECK(hidden(4.0f, kFarListed) == std::vector<std::uint8_t>({0, 1, 1}));
+    CHECK(hidden(0.0f, kFarListed) == std::vector<std::uint8_t>({0, 1, 1}));
+    CHECK(hidden(4.0f, kFarOther) == std::vector<std::uint8_t>({0, 1, 0}));
+    // Ties past the class list follow the scale.
+    CHECK(hidden(4.0f, {}) == std::vector<std::uint8_t>({0, 1, 0}));
+}
+
 // Affine rows are copied out of guest records and survive later guest-memory changes.
 void test_matrix_ownership_and_invalid_tables() {
     Fixture fixture;
@@ -209,6 +232,7 @@ int main() {
     try {
         test_camera_independent_residency();
         test_draw_distance_and_persistent_hiding();
+        test_listed_ties_keep_the_games_distance();
         test_matrix_ownership_and_invalid_tables();
         test_terrain_capture_and_distance_units();
         test_level_words_and_tie_cap_offset();

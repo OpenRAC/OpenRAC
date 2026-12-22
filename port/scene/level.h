@@ -457,6 +457,8 @@ struct LevelData {
     // The ties' and shrubs' lit colours, 64 or 24 per instance, RGBA bytes (0x80 = 1.0), from
     // placements.json.
     std::vector<std::uint32_t> light_colours;
+    // Each tie's class number, parallel to the ties.
+    std::vector<int> tie_classes;
     // Going Commando's ties, lit again when the game moves one (scene/tie_relight.h, format 15):
     // the classes' relighting data, each tie's (parallel to the ties; empty without), and the
     // ties' slots before lighting that those index.

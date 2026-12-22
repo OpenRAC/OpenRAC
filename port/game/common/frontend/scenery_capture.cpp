@@ -26,6 +26,7 @@ struct Capture {
     const std::array<std::size_t, 2>& counts;   // Caller-owned layer instance counts.
     int words_level;                            // The words' program: -1 the executable's.
     std::uint32_t tie_cap_after;                // The ties' cap past the records' word.
+    const GameDistanceTies& game_distance;      // The ties kept at the game's own distance.
     CapturedScenery output;                     // Owned result and resolved caps.
 
     // A word of the game's, in the loaded program: from the executable's addresses, or from the
@@ -87,12 +88,20 @@ struct Capture {
                + a[2] * (centre[2] - eye[2]);
     }
 
-    // Retains behind-camera casters while applying the configured far draw distance.
-    bool beyond(const float* sphere, float reach) const {
+    // Retains behind-camera casters while applying the far draw distance `times` the game's.
+    bool beyond(const float* sphere, float reach, float times) const {
         const auto z = depth(sphere);
 
-        // No view, or no limit (scale 0), keeps it.
-        return z && scale > 0.0f && *z > reach * scale;
+        // No view, or no limit (0 times), keeps it.
+        return z && times > 0.0f && *z > reach * times;
+    }
+
+    // The draw-distance multiplier of tie `i`: 1 for one that keeps the game's own distance.
+    [[nodiscard]] float tie_scale(std::size_t i) const {
+        const bool kept = game_distance.listed != nullptr && i < game_distance.classes.size()
+                          && game_distance.listed->has(game_distance.classes[i]);
+
+        return kept ? 1.0f : scale;
     }
 
     // Copies both layers' affine matrices without retaining live game-memory views.
@@ -151,9 +160,12 @@ struct Capture {
                 std::memcpy(&output.scenery.tie_lights[i], r + 0x1A, 2);
                 const std::uint32_t steps = std::min<std::uint32_t>(r[0x1C], cap_steps);
 
-                const bool far =
-                    cap_steps != 0
-                    && beyond(output.scenery.tie_spheres[i].data(), static_cast<float>(steps << 4));
+                const bool far = cap_steps != 0
+                                 && beyond(
+                                     output.scenery.tie_spheres[i].data(),
+                                     static_cast<float>(steps << 4),
+                                     tie_scale(i)
+                                 );
                 output.scenery.tie_hidden[i] = (r[0x1E] & 4) || far;
             }
         }
@@ -253,7 +265,7 @@ struct Capture {
 
                 // A cap of 0 is no cap.
                 const bool far =
-                    cap > 0.0f && beyond(output.scenery.shrub_spheres[i].data(), reach);
+                    cap > 0.0f && beyond(output.scenery.shrub_spheres[i].data(), reach, scale);
                 output.scenery.shrub_hidden[i] = (r[0x16] & 1) || far;
             }
         }
@@ -262,7 +274,7 @@ struct Capture {
 
 }  // namespace
 
-// NOLINTNEXTLINE(readability-function-size): seven parameters, kept for its callers (frame.cpp and its test)
+// NOLINTNEXTLINE(readability-function-size): eight parameters, kept for its callers (frame.cpp and its test)
 CapturedScenery capture_scenery(
     std::span<const std::uint8_t> ram,
     const std::array<std::uint32_t, 4>& words,
@@ -270,9 +282,12 @@ CapturedScenery capture_scenery(
     float scale,
     const std::array<std::size_t, 2>& counts,
     int words_level,
-    std::uint32_t tie_cap_after
+    std::uint32_t tie_cap_after,
+    const GameDistanceTies& game_distance
 ) {
-    Capture capture{ram, words, state, scale, counts, words_level, tie_cap_after, {}};
+    Capture capture{
+        ram, words, state, scale, counts, words_level, tie_cap_after, game_distance, {}
+    };
 
     capture.matrices();
     capture.read_ties();
