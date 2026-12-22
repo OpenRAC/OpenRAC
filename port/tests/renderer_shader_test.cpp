@@ -12,6 +12,8 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <initializer_list>
@@ -28,9 +30,12 @@
 #include "renderer/gl/shader.h"
 #include "renderer/gl/shader_precision.h"
 #include "renderer/settings/render_opt.h"
+#include "renderer/world/gpu.h"
 #include "renderer_gl_context.h"
 #include "renderer_shaders.h"
+#include "scene/terrain_morph_shader.h"
 #include "scene_shaders.h"
+#include "tests/graph_fixture.h"
 #ifdef OPENRAC_VULKAN
 #include "enhanced_viewer_shaders.h"
 #include "renderer/vulkan/passes/native_compute.h"
@@ -152,6 +157,115 @@ void test_multisampled() {
     CHECK(glGetError() == GL_NO_ERROR);
     frame.release();
 }
+
+#ifdef OPENRAC_VULKAN
+// Exercises the actual shader's two-tier parent morph, including a fixed boundary vertex.
+void test_terrain_morph() {
+    using namespace openrac;
+    using namespace openrac::gl;
+    Shader shader;
+    renderer::FrameBuffer frame;
+    std::string error;
+    const auto vertex = scene::terrain_morph_vertex(R"(#version 410 core
+flat out vec4 value;
+void main() {
+    vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+    gl_Position = vec4(p * 2 - 1, 0, 1);
+    TerrainVertex vertex = terrain_morph(TerrainVertex(vec3(0.5, 0, 2), vec3(0, 1, 0), vec2(1), vec4(1)));
+    uvec2 tie_slots;
+    tie_morph_vertex(vertex.position, vertex.normal, mat4(1), tie_slots);
+    value = vec4(vertex.position.z * 0.25, vertex.normal.y, vertex.uv.x, vertex.colour.r);
+})");
+    const bool built = shader.build(
+        "terrain refinement test",
+        vertex,
+        R"(#version 410 core
+flat in vec4 value;
+out vec4 colour;
+void main() { colour = value; }
+)",
+        error
+    );
+    CHECK(built);
+    if (!built || !frame.create(8, 8, error)) {
+        std::fprintf(stderr, "%s\n", error.c_str());
+        CHECK(false);
+        return;
+    }
+    const auto f = [](float v) {
+        return std::bit_cast<std::uint32_t>(v);
+    };
+    // Common nodes 0/1, midpoint 2 (LOD01), refined node 3 (LOD0).
+    std::array<std::uint32_t, 68> words{4, 4, 4,       0, f(0),   f(0), f(0), 0,
+                                        0, 0, f(.05f), 0, 0,      0,    0,    0,
+                                        0, 0, 0,       0, f(2),   f(0), f(0), 0,
+                                        0, 0, f(.05f), 0, 0,      0,    0,    0,
+                                        0, 0, 0,       0, f(1),   f(0), f(1), 1,
+                                        0, 1, f(.05f), 0, 0,      0,    0,    0,
+                                        0, 0, 0,       0, f(.5f), f(0), f(2), 2,
+                                        0, 2, f(.05f), 0, 0,      0,    0,    0,
+                                        0, 0, 0,       0};
+    // Parent 0 has different shading and texture attributes from the refining vertex.
+    words[13] = f(.25f);
+    words[15] = f(.5f);
+    words[16] = f(.75f);
+    renderer::world::RecordBuffer buffer;
+    buffer.upload(words, renderer::world::RecordBuffer::Format::Rgba32ui, false);
+    GLuint vao = 0;
+    glGenVertexArrays(1, &vao);
+    glBindVertexArray(vao);
+    glBindFramebuffer(GL_FRAMEBUFFER, frame.id());
+    glViewport(0, 0, 8, 8);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    shader.use();
+    buffer.bind(0);
+    glUniform1i(shader.uniform("terrain_morph_records"), 0);
+    glUniform1i(shader.uniform("terrain_morph_first"), 0);
+    glUniform1i(shader.uniform("terrain_morph_count"), 3);
+    glUniform1f(shader.uniform("terrain_morph_scale"), 1.f);
+    auto check = [&](float depth, float expected) {
+        glUniform4f(shader.uniform("terrain_morph_depth"), 0, 0, 0, depth);
+        test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
+        const auto pixels = frame.read_rgba();
+        CHECK(!pixels.empty() && std::abs(float(pixels[0]) - expected * 255.f / 4.f) <= 1.f);
+        if (expected == 0 && pixels.size() >= 4) {
+            CHECK(std::abs(float(pixels[1]) - .25f * 255.f) <= 1.f);
+            CHECK(std::abs(float(pixels[2]) - .5f * 255.f) <= 1.f);
+            CHECK(std::abs(float(pixels[3]) - .75f * 255.f) <= 1.f);
+        }
+    };
+    check(20, 2);
+    check(30, 1.25f);
+    check(35, .6875f);
+    check(40, 0);
+    check(50, 0);
+    check(60, 0);
+    glUniform1i(shader.uniform("terrain_morph_count"), 0);
+    check(60, 2);
+    // A tie has two authored displacement ranges and its factor follows the instance centre.
+    const std::array<std::uint32_t, 24> tie_words{1,       1,     1,    0,    f(0),  f(0),
+                                                  f(0),    f(10), f(0), f(0), f(-1), f(20),
+                                                  f(0),    f(1),  f(0), 4096, f(0),  f(0),
+                                                  f(-.5f), f(30), f(0), f(1), f(0),  4096};
+    buffer.upload(tie_words, renderer::world::RecordBuffer::Format::Rgba32ui, false);
+    buffer.bind(0);
+    glUniform1i(shader.uniform("tie_morph_first"), 0);
+    glUniform1i(shader.uniform("tie_morph_count"), 3);
+    glUniform1f(shader.uniform("tie_morph_scale"), 1.f);
+    check(10, 2);
+    check(15, 1.5f);
+    check(19, 1.1f);
+    check(20, 2);
+    check(25, 1.75f);
+    check(30, 2);
+    glBindVertexArray(0);
+    glDeleteVertexArrays(1, &vao);
+    buffer.release();
+    frame.release();
+    shader.release();
+}
+#endif
 
 // Checks that the constant pass makes a listed uniform a constant and leaves the others alone.
 void test_shader_constants() {
@@ -576,6 +690,7 @@ int main() {
     // On Vulkan, FP16 arithmetic runs exactly when the device and the setting allow it.
     if (openrac::gl::is_vulkan()) {
         test_fp16_capability();
+        test_terrain_morph();
     }
 #endif
     test_standalone_programs();

@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <optional>
 #include <set>
 #include <span>
@@ -544,6 +545,9 @@ bool EffectRenderer::build_effect_shader(const std::string& original_fragment, s
         fragment = effect_sources::with_define(std::move(fragment), "OPENRAC_EFFECT_PAIR");
     }
 
+    m_effect_vertices_deformed =
+        vertex_source.find("#define OPENRAC_EFFECT_POSITION") != std::string::npos;
+
     // A shader with the material's sources that fails to build falls back to the plain one.
     if (!m_shader.build("effect", vertex_source, fragment, error)) {
         // The plain shader failed: nothing to fall back to.
@@ -561,6 +565,7 @@ bool EffectRenderer::build_effect_shader(const std::string& original_fragment, s
         }
 
         m_pair_shader = false;
+        m_effect_vertices_deformed = false;
         error.clear();
     }
 
@@ -916,6 +921,52 @@ void EffectRenderer::append_strips(
     }
 }
 
+namespace {
+// A single-sample pixel can only be covered when its centre lies in the projected quad's
+// rectangle. Bound shader float rounding too, including cancellation in a large world.
+bool quad_covers_sample(const EffectQuad& q, const Mat4& clip, const RenderTarget& target) {
+    std::array<double, 2> low{1e30, 1e30}, high{-1e30, -1e30};
+    const std::array extent{target.width, target.height};
+    constexpr double rounding = 4.0 * std::numeric_limits<float>::epsilon();
+    constexpr double margin = .25;
+    for (const auto& corner : q.corner) {
+        const auto project = [&](unsigned row) {
+            const double x = double(clip[row]) * corner[0];
+            const double y = double(clip[row + 4]) * corner[1];
+            const double z = double(clip[row + 8]) * corner[2];
+            const double t = clip[row + 12];
+            return std::pair{
+                x + y + z + t, rounding * (std::abs(x) + std::abs(y) + std::abs(z) + std::abs(t))
+            };
+        };
+        const auto [w, w_error] = project(3);
+        if (!(w - w_error > 1e-6) || !std::isfinite(w)) {
+            return true;
+        }
+        for (unsigned axis = 0; axis < 2; ++axis) {
+            const auto [coordinate, error] = project(axis);
+            const double ndc = coordinate / w;
+            const double ndc_error = (error + std::abs(ndc) * w_error) / (w - w_error);
+            const double pixel = (ndc * .5 + .5) * extent[axis];
+            const double padding = margin + ndc_error * .5 * extent[axis];
+            if (!std::isfinite(pixel) || !std::isfinite(padding)) {
+                return true;
+            }
+            low[axis] = std::min(low[axis], pixel - padding);
+            high[axis] = std::max(high[axis], pixel + padding);
+        }
+    }
+    for (unsigned axis = 0; axis < 2; ++axis) {
+        const double first = std::max(0., std::ceil(low[axis] - .5));
+        const double last = std::min(double(extent[axis] - 1), std::floor(high[axis] - .5));
+        if (first > last) {
+            return false;
+        }
+    }
+    return true;
+}
+}  // namespace
+
 void EffectRenderer::push_quad_piece(std::span<const EffectVertex, 4> corners, std::uint8_t pair) {
     constexpr std::array kCorners{0, 1, 2, 1, 2, 3};
     constexpr std::array kIndexedCorners{0, 1, 2, 3};
@@ -943,7 +994,10 @@ void EffectRenderer::push_quad_piece(std::span<const EffectVertex, 4> corners, s
 }
 
 void EffectRenderer::append_quads(
-    const FrameInput& input, const RenderState& state, const std::vector<QuadPair>& quad_pairs
+    const FrameInput& input,
+    const RenderState& state,
+    const std::vector<QuadPair>& quad_pairs,
+    const std::vector<bool>& quad_visible
 ) {
     const Mat4 clip = multiply(input.camera.projection, input.camera.view);
     // A material that moves vertices in the shader is cut by GL, as the CPU cannot see the move.
@@ -956,8 +1010,8 @@ void EffectRenderer::append_quads(
     for (std::size_t i = 0; i < input.effects.size(); ++i) {
         const EffectQuad& q = input.effects[i];
 
-        // A quad drawn by another part is skipped.
-        if (!draws(q, input)) {
+        // A quad drawn by another part, or with no visible sample, is skipped.
+        if (!draws(q, input) || (!quad_visible.empty() && !quad_visible[i])) {
             continue;
         }
 
@@ -1039,11 +1093,35 @@ EffectRenderer::PreparedEffects EffectRenderer::prepare_geometry(
     const std::size_t quads_from = m_vertices.size();
 
     std::vector<QuadPair> quad_pairs = quads ? pair_quads(input, state) : std::vector<QuadPair>{};
+    std::vector<bool> quad_visible;
+    // Enhanced world depth is a single-sample attachment. Only cull the translucent
+    // particle part; opaque prepass coverage and sky/frame-copy effects stay on their own path.
+    const bool plain_quads =
+        !m_effect_vertices_deformed
+        || (m_quad_shader.id() && render_opt::enabled(render_opt::Opt::EffectQuadShader)
+            && (!m_test_shader.id() || m_test_plain));
+    if (quads && m_part == EffectPart::Rest && enhanced_rendering_available() && plain_quads
+        && state.target.depth_texture && !state.target.resolve_framebuffer && state.target.width > 0
+        && state.target.height > 0) {
+        quad_visible.assign(input.effects.size(), true);
+        const auto clip = multiply(input.camera.projection, input.camera.view);
+        unsigned rejected = 0;
+        for (std::size_t i = 0; i < input.effects.size(); ++i) {
+            const auto& q = input.effects[i];
+            // A material's untextured shader may still move its vertices.
+            if (!q.sky && !q.frame_copy && !(m_effect_vertices_deformed && q.untextured)
+                && draws(q, input) && !quad_covers_sample(q, clip, state.target)) {
+                quad_visible[i] = false;
+                ++rejected;
+            }
+        }
+        stats::gauge("effect quads zero coverage", double(rejected));
+    }
 
-    // The quads go in after the strips, when this part draws any, and their size goes to the
-    // stats overlay.
+    // The quads go in after the strips, when this part draws any. Texture uploads
+    // still follow the entire captured list, even when geometry has no visible sample.
     if (quads) {
-        append_quads(input, state, quad_pairs);
+        append_quads(input, state, quad_pairs, quad_visible);
         stats::gauge(
             "effect quad vertex bytes", double((m_vertices.size() - quads_from) * sizeof(Vertex))
         );
@@ -1056,7 +1134,8 @@ EffectRenderer::PreparedEffects EffectRenderer::prepare_geometry(
         std::move(material_meshes),
         quads_from,
         quads,
-        std::move(quad_pairs)
+        std::move(quad_pairs),
+        std::move(quad_visible)
     };
 }
 

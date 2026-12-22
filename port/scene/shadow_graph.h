@@ -39,10 +39,13 @@ enum class ShadowDepthConsumer : std::uint8_t {
     const std::function<void()>& record,
     ShadowDepthConsumer consumer = ShadowDepthConsumer::Shader
 );
-// Records the full-depth cache copy and returns its destination to depth-attachment use.
-// `record` must copy complete matching depth images; its captures survive any enclosing chain.
+// Records a depth cache copy and returns its destination to depth-attachment use.
+// A partial copy preserves the previously defined depth outside its rectangles.
 [[nodiscard]] Result<void> shadow_depth_copy(
-    unsigned source, unsigned destination, const std::function<void()>& record
+    unsigned source,
+    unsigned destination,
+    const std::function<void()>& record,
+    bool preserve_destination = false
 );
 // Finishes atlas bookkeeping after shadow production, without writing its sampled depth.
 // The callback may discard unused colour/stencil, but must preserve every lighting input.

@@ -35,15 +35,18 @@ def multipass_layer(data: bytes, start: int, entry: bytes, shaders: int, vertice
     return sources, [(s / 4096, t / 4096) for s, t in sts]
 
 
-def tie_mesh(data: bytes, remap: bytes, name: str, fmt: games.Format = games.RAC1) -> Mesh:
-    """Recover LOD 0 by replaying each packet's GS writes in address order.
+def tie_mesh(data: bytes, remap: bytes, name: str, fmt: games.Format = games.RAC1, lod: int = 0,
+             morph=None) -> Mesh:
+    """Recover a mesh LOD by replaying each packet's GS writes in address order.
 
     GS qword costs: a material (AD GIF) takes 6, a strip's GIF tag 1 and
     a vertex 3. A vertex may be written to two addresses. Missing or
     conflicting writes raise instead of being guessed.
     """
     header = span(data, 0, 0x70)
-    packet_table, = unpack("<I", header)
+    if not 0 <= lod <= 2 or (lod and fmt not in (games.RAC1, games.RAC2)):
+        raise FormatError("unsupported tie LOD")
+    packet_table, = unpack("<I", header, lod * 4)
     scale, = unpack("<f", header, 0x40)
     if not math.isfinite(scale) or scale <= 0:
         raise FormatError("invalid tie scale")
@@ -62,7 +65,7 @@ def tie_mesh(data: bytes, remap: bytes, name: str, fmt: games.Format = games.RAC
     # and 6762) is textured with pictures at alpha 0x0B to 0x1E: weighed by it, it was see-through.
     opaque = [gs_alpha_opaque(ad_gifs, i * 80 + 64) for i in range(material_count)]
     added = [gs_alpha_added(ad_gifs, i * 80 + 64) for i in range(material_count)]
-    packet_count = header[layout.packet_count]
+    packet_count = header[layout.packet_count + lod]
     table = span(data, packet_table, packet_count * 16)
     mesh = Mesh(name, light_slots=[])
     normal_offset, = unpack("<I", header, layout.normals)
@@ -71,7 +74,7 @@ def tie_mesh(data: bytes, remap: bytes, name: str, fmt: games.Format = games.RAC
         mesh.normals = []
         if layout.vertex_colours:
             try:
-                normal_table = vertex_normals(data)
+                normal_table = vertex_normals(data, lod)
             except (struct.error, IndexError):
                 # A missing or damaged lighting remap can still have drawable geometry.
                 normal_table = []
@@ -146,6 +149,8 @@ def tie_mesh(data: bytes, remap: bytes, name: str, fmt: games.Format = games.RAC
             mesh.light_slots.append(-1)
             if mesh.normals is not None:
                 mesh.normals.append(mesh.normals[v])
+            if morph is not None:
+                morph.append(morph[v])
             return len(mesh.positions) - 1
 
         def finish():
@@ -213,6 +218,17 @@ def tie_mesh(data: bytes, remap: bytes, name: str, fmt: games.Format = games.RAC
                 if normal_table is not None:
                     mesh.normals.append(normal_table[colour] if colour < len(normal_table)
                                         else (0.0, 0.0, 0.0))
+                if morph is not None:
+                    k = order[address] - regular_count
+                    delta = tuple(v * scale / 1024 for v in unpack("<3h", fat, k * 24)) if k >= 0 else (0., 0., 0.)
+                    if k >= 0 and layout.light_slots:
+                        c1, c2 = slot_bytes[fat_base + 4 * k + 1:fat_base + 4 * k + 3]
+                        c1, c2 = c1 & 63, c2 & 63
+                    else:
+                        c1 = c2 = colour
+                    target = tuple((a + b) * .5 for a, b in zip(normal_table[c1], normal_table[c2])) \
+                        if normal_table is not None and 0 <= c1 < len(normal_table) and 0 <= c2 < len(normal_table) else None
+                    morph.append((delta, c1, c2, target))
                 address += 3
             elif shader < 4 and destinations[shader - 1] == address:
                 if expected:

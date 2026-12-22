@@ -4,9 +4,11 @@
 // LevelScene's rigid depth prepass programs, part of level_renderer.h: the depth-only shaders for
 // static geometry, built with and without shading normals and for alpha-tested and solid draws.
 
+#include "renderer/gl/gl.h"
 #include "renderer_shaders.h"
 #include "scene/level_lighting.h"
 #include "scene/level_renderer.h"
+#include "scene/terrain_morph_shader.h"
 #include "scene_shaders.h"
 
 namespace openrac::scene {
@@ -38,7 +40,9 @@ bool LevelScene::make_rigid_depth_programs(std::string& error) {
 
         // Program 0 tests alpha masks; program 1 draws solid geometry with no alpha test.
         for (unsigned solid = 0; solid < 2; ++solid) {
-            std::string vertex(*source);
+            std::string vertex = gl::is_vulkan() && gl::enhanced_rendering_available()
+                                     ? terrain_morph_vertex(*source)
+                                     : *source;
             std::string fragment(shaders::mesh_depth_frag);
 
             vertex.insert(vertex.find('\n') + 1, "#define OPENRAC_DEPTH_RIGID 1\n");

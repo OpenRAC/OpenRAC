@@ -48,10 +48,10 @@ vec4 posed(sampler2D source, int base, vec3 bind_position) {
     vec4 p = vec4(bind_position, 1);
     float total = weights.x + weights.y + weights.z + weights.w;
     if (base >= 0 && total > 0) {
-        mat4 skin = weights.x * joint_matrix(source, base + int(joints.x))
-                  + weights.y * joint_matrix(source, base + int(joints.y))
-                  + weights.z * joint_matrix(source, base + int(joints.z))
-                  + weights.w * joint_matrix(source, base + int(joints.w));
+        mat4 skin = weights.x * joint_matrix(source, base + int(joints.x));
+        if (weights.y != 0.0) skin += weights.y * joint_matrix(source, base + int(joints.y));
+        if (weights.z != 0.0) skin += weights.z * joint_matrix(source, base + int(joints.z));
+        if (weights.w != 0.0) skin += weights.w * joint_matrix(source, base + int(joints.w));
         p = vec4((skin * p).xyz, 1);
     }
     return p;

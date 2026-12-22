@@ -640,6 +640,65 @@ void test_ordered_blending(Fixture& fixture) {
     CHECK(ordered_blending(fixture) == reference);
 }
 
+// Prepared raster passes must restore their pipeline specialisation values along with uniforms.
+void test_prepared_raster_modes(Fixture& fixture) {
+    constexpr auto fragment = R"(#version 430 core
+// openrac_mode: mode
+uniform int mode;
+out vec4 colour;
+void main() { colour = mode == 1 ? vec4(1,0,0,1) : vec4(0,1,0,1); }
+)";
+    renderer::Shader shader;
+    std::string error;
+    CHECK(shader.build("prepared raster modes", kVertex, fragment, error));
+    fixture.resize(8, 1);
+    glBindFramebuffer(GL_FRAMEBUFFER, fixture.output.id());
+    glViewport(0, 0, 8, 8);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glDisable(GL_SCISSOR_TEST);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glEnable(GL_SCISSOR_TEST);
+    shader.use();
+    glBindVertexArray(fixture.vao);
+    CHECK(renderer::run_surface_chain([&] {
+        for (int mode = 1; mode <= 2; ++mode) {
+            glScissor((mode - 1) * 4, 0, 4, 8);
+            glUniform1i(shader.uniform("mode"), mode);
+
+            vkgl::GraphExecution execution;
+            auto pass = execution.make_pass("prepared raster mode");
+            const auto colour = execution.import_attachment(
+                "prepared raster output", fixture.output.id(), graph::Aspect::Colour
+            );
+            CHECK(colour);
+            pass.images.push_back(
+                {*colour,
+                 {},
+                 {graph::Stage::ColourOutput,
+                  graph::Access::ReadWrite,
+                  graph::Layout::ColourAttachment},
+                 graph::Load::Preserve}
+            );
+            execution.add_pass(std::move(pass));
+            CHECK(execution.run_raster([](unsigned) { glDrawArrays(GL_TRIANGLES, 0, 3); }));
+        }
+    }));
+    glDisable(GL_SCISSOR_TEST);
+
+    const auto pixels = fixture.output.read_rgba();
+    CHECK(pixels.size() == 8 * 8 * 4);
+    for (std::size_t i = 0; i + 3 < pixels.size(); i += 4) {
+        const bool red = (i / 4) % 8 < 4;
+        CHECK(pixels[i] == (red ? 255 : 0));
+        CHECK(pixels[i + 1] == (red ? 0 : 255));
+        CHECK(pixels[i + 2] == 0);
+        CHECK(pixels[i + 3] == 255);
+    }
+}
+
 // Disabling every optional optimisation cannot bypass Vulkan graph validation or composition.
 void test_graph_is_required(Fixture& fixture) {
     // Every optimisation goes off, so none can stand in for the graph.
@@ -676,6 +735,7 @@ int main() {
         test_snapshot_chain(fixture, context);
         test_colour_feedback(fixture);
         test_ordered_blending(fixture);
+        test_prepared_raster_modes(fixture);
         test_graph_is_required(fixture);
         CHECK(vkgl::submission_counters().validation_errors == 0);
         return test::result();

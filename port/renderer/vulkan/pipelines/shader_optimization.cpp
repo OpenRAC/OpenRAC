@@ -16,7 +16,21 @@ namespace openrac::vkgl::compiler_detail {
 namespace {
 
 // Keeps offline variant costs bounded by excluding scalar expansion and loop unrolling.
-void register_performance_passes(spvtools::Optimizer& optimizer, EShLanguage stage) {
+void register_performance_passes(
+    spvtools::Optimizer& optimizer, EShLanguage stage, bool preserve_control_flow
+) {
+    if (preserve_control_flow) {
+        // Adreno loses alpha-split fragments with the full pass set. Keep data-flow
+        // simplification and avoid control-flow transformations for these shaders.
+        optimizer.RegisterPass(spvtools::CreateEliminateDeadFunctionsPass())
+            .RegisterPass(spvtools::CreatePrivateToLocalPass())
+            .RegisterPass(spvtools::CreateLocalSingleBlockLoadStoreElimPass())
+            .RegisterPass(spvtools::CreateLocalSingleStoreElimPass())
+            .RegisterPass(spvtools::CreateVectorDCEPass())
+            .RegisterPass(spvtools::CreateDeadInsertElimPass())
+            .RegisterPass(spvtools::CreateCompactIdsPass());
+        return;
+    }
     // Avoid unlimited scalar replacement and loop expansion across thousands of build variants.
     optimizer.RegisterPass(spvtools::CreateWrapOpKillPass())
         .RegisterPass(spvtools::CreateDeadBranchElimPass())
@@ -55,7 +69,12 @@ void register_performance_passes(spvtools::Optimizer& optimizer, EShLanguage sta
 }
 
 // Runs performance passes without changing the renderer's resource or specialization interfaces.
-bool optimize_spirv(std::vector<std::uint32_t>& code, std::string& log, EShLanguage stage) {
+bool optimize_spirv(
+    std::vector<std::uint32_t>& code,
+    std::string& log,
+    EShLanguage stage,
+    bool preserve_control_flow
+) {
     // The compiler emits SPIR-V 1.5 only for Vulkan 1.2 viewport outputs.
     constexpr std::uint32_t kSpirv15 = 0x00010500;
 
@@ -76,7 +95,7 @@ bool optimize_spirv(std::vector<std::uint32_t>& code, std::string& log, EShLangu
             log += std::format("SPIR-V word {}: {}\n", position.index, message);
         };
     optimizer.SetMessageConsumer(diagnostic);
-    register_performance_passes(optimizer, stage);
+    register_performance_passes(optimizer, stage, preserve_control_flow);
     spvtools::OptimizerOptions options;
 
     options.set_preserve_bindings(true);
@@ -120,7 +139,10 @@ bool compile_spirv_for_analysis(
 }
 
 bool compile_spirv(
-    const glslang::TIntermediate& intermediate, std::vector<std::uint32_t>& code, std::string& log
+    const glslang::TIntermediate& intermediate,
+    std::vector<std::uint32_t>& code,
+    std::string& log,
+    bool preserve_control_flow
 ) {
     // Compile to SPIR-V first; the optimiser runs on the result.
     if (!compile_spirv_for_analysis(intermediate, code, log)) {
@@ -129,7 +151,8 @@ bool compile_spirv(
 
     // Desktop drivers optimize SPIR-V themselves, and AMD's lost glow faces on optimized modules.
     // Phones' weaker drivers keep the passes.
-    return !OPENRAC_SHADER_OPTIMIZE || optimize_spirv(code, log, intermediate.getStage());
+    return !OPENRAC_SHADER_OPTIMIZE
+           || optimize_spirv(code, log, intermediate.getStage(), preserve_control_flow);
 }
 
 }  // namespace openrac::vkgl::compiler_detail

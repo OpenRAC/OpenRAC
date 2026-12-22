@@ -138,7 +138,10 @@ Result<void> shadow_depth_pass(
 }
 
 Result<void> shadow_depth_copy(
-    unsigned source, unsigned destination, const std::function<void()>& record
+    unsigned source,
+    unsigned destination,
+    const std::function<void()>& record,
+    bool preserve_destination
 ) {
 #if defined(OPENRAC_VULKAN)
     // The copy stays a legacy GL-shaped command, bounded by explicit transfer dependencies.
@@ -151,7 +154,7 @@ Result<void> shadow_depth_copy(
             "shadow atlas copy target",
             destination,
             graph::Aspect::Depth,
-            vkgl::InitialContents::Discard
+            preserve_destination ? vkgl::InitialContents::Preserve : vkgl::InitialContents::Discard
         );
 
         // Both complete depth allocations must exist before recording a transfer.
@@ -159,7 +162,9 @@ Result<void> shadow_depth_copy(
             return unexpected(!from ? from.error() : to.error());
         }
 
-        execution.add_pass(depth_copy(*from, *to));
+        auto transfer = depth_copy(*from, *to);
+        transfer.images.back().partial_write = preserve_destination;
+        execution.add_pass(std::move(transfer));
         execution.add_pass(
             {"shadow atlas attachment",
              {{*to,
@@ -176,6 +181,7 @@ Result<void> shadow_depth_copy(
     // builds.
     (void)source;
     (void)destination;
+    (void)preserve_destination;
 #endif
 
     return compatibility_pass(record);

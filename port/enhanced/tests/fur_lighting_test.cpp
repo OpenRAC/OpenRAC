@@ -41,6 +41,7 @@ void probe_directional_light(int light, vec4 selector, out vec4 colour, out vec3
     colour = light_sets[light * 2];
     travel = light_sets[light * 2 + 1].xyz;
     if (light == 0 && probe_sunlight_direction.w != 0.) travel = probe_sunlight_direction.xyz;
+    travel = probe_unit(travel);
 }
 )";
 

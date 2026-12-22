@@ -49,6 +49,10 @@ from sky import Sky, level_sky, panorama
 from terrain import STORED, terrain
 from occlusion import export_pvs
 from ties import tie_classes, tie_instances, tie_slot_normals
+from tie_lods import write_tie_lods
+from moby_lods import write_moby_lods
+from terrain_lods import write_terrain_lods
+from shrub_lods import write_shrub_lods
 
 # The export's format: the port reads only its own (scene/level.h kManifestFormat), and its level
 # check names the format in the stamp the launcher waits for, so levels exported before a change
@@ -110,7 +114,8 @@ FORMAT = 4
 # Going Commando 23: the skeleton of a class whose bind pose has a sheared joint (the arms of Barlow's
 # turning platforms), drawn as one stiff mesh before. 24: the ties' second pass where it covers their
 # faces (ties.multipass_layer): Hrugis Cloud's red and yellow strut lamps, missing before.
-GAME_FORMATS = {"rac2": 24, "rac3": 22}
+# Rac1 and Going Commando, 25: the authored terrain, tie, shrub and moby LODs.
+GAME_FORMATS = {"rac1": 25, "rac2": 25, "rac3": 22}
 
 
 def levels_format(game: str) -> int:
@@ -216,6 +221,8 @@ class PortLevelWriter(LevelWriter):
         self.write_terrain(terrain(level.block(tfrags), lod, STORED if stored else terrain_lights, problems)
                            + chunk_terrain(level, lod, terrain_lights, problems)
                            if has_terrain else [], lod)
+        if has_terrain and lod == 0:
+            write_terrain_lods(level, self.dir)
         ties = tie_classes(level)
         tie_placements = tie_instances(level.instances, ties, fmt, problems)
         if lights is not None:
@@ -229,6 +236,7 @@ class PortLevelWriter(LevelWriter):
         elif fmt.tie_header.vertex_colours:
             self.colour_tie_vertices(tie_placements, set(ties))
         self.write_objects("tie", ties, tie_placements)
+        write_tie_lods(level, self.dir)
         shrubs = shrub_classes(level)
         shrub_placements = shrub_instances(level.instances, shrubs, fmt, problems)
         if terrain_lights is not None:
@@ -247,9 +255,11 @@ class PortLevelWriter(LevelWriter):
                 p["colours"] = [r | g << 8 | b << 16 | a << 24 for r, g, b, a in lit]
         self.write_objects("shrub", shrubs, shrub_placements)
         self.write_shrub_billboards(shrub_billboard_fades(level))
+        write_shrub_lods(level, self.dir)
         # The level's own classes, and the ones the loader adds (the ships, spaceships.py).
         self.write_mobys(moby_instances(level.gameplay, fmt),
                          {**getattr(level, "extra_moby_classes", {}), **moby_classes(level)})
+        write_moby_lods(level, self.dir)
         collision, = unpack("<I", level.index, 0x14)
         if collision:  # the title world has none
             self.write_collision(level.block(collision), [block for _, _, block in level.chunks if block])

@@ -125,11 +125,11 @@ std::string hero_shader(
     // Hero wetness needs GLSL 4.3, so it is only on Vulkan with enhanced rendering.
     if (options.vulkan && options.enhanced) {
         source.replace(0, source.find('\n'), "#version 430 core");
-        source.insert(source.find('\n') + 1, "#define OPENRAC_HERO_WETNESS 1\n");
-        // Static world variants cannot contain the live, skinned hero: keep their fur path absent.
+        // Static world variants cannot contain the live, skinned hero.
         source.insert(
             source.find('\n') + 1,
-            "#ifndef OPENRAC_STATIC_COLOUR\n#define OPENRAC_HERO_FUR 1\n#endif\n"
+            "#ifndef OPENRAC_STATIC_COLOUR\n#define OPENRAC_HERO_FUR 1\n"
+            "#define OPENRAC_HERO_WETNESS 1\n#endif\n"
         );
         source.insert(source.find('\n') + 1, hero_only_source(fur_source));
         source.insert(source.find('\n') + 1, hero_only_source(shaders::fur_shell_glsl));

@@ -289,6 +289,9 @@ The shared prepass writes smooth view-space normals for early GI and GTAO. Depth
 positions/horizons, never reconstructed normals. Colour passes read cached GI/shadows and use
 smooth normals for direct light, with consistent skinning, scaling and camera-facing orientation.
 Early lighting blends the same four cache cells for indirect light and shadow visibility.
+On Android, a compute pass reconstructs this lighting for each pixel of the depth/normal
+prepass. Opaque colour passes read the packed result; translucent surfaces and views without
+a resolved cache retain surface-aware interpolation in the fragment shader.
 The indirect-only debug view samples probes per fragment so gaps in coverage appear black.
 Invalid normals use a neutral fallback. Raster derivatives only orient normals to visible
 triangles; grazing-angle constraints prevent flips beneath surfaces and GTAO self-occlusion.

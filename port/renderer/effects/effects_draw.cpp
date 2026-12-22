@@ -615,6 +615,11 @@ struct EffectRenderer::DrawPass {
 
         const auto mesh = prepared.meshes[strip_index];
         const auto count = prepared.strip_counts[strip_index++];
+        // A culled resident mesh or fully clipped strip has no geometry. Its uploads above
+        // still run in authored order; no shader or material state is needed for an empty draw.
+        if (mesh ? mesh->draws == 0 : count == 0) {
+            return;
+        }
         const std::set<std::uint32_t>& only = strip_only_blocks();
 
         // A debugging filter: a strip of another texture is skipped (its vertices still count).
@@ -866,8 +871,10 @@ struct EffectRenderer::DrawPass {
     void draw_quads() {
         // Each quad this part draws, in the captured order.
         for (const EffectQuad& q : prepared.quads ? input.effects : std::span<const EffectQuad>{}) {
-            // A quad that is not for this part is skipped.
-            if (!r.draws(q, input)) {
+            // A quad that is not for this part or with no sample is skipped.
+            const auto index = static_cast<std::size_t>(&q - input.effects.data());
+            if (!r.draws(q, input)
+                || (!prepared.quad_visible.empty() && !prepared.quad_visible[index])) {
                 continue;
             }
 

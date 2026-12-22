@@ -26,6 +26,7 @@
 #include "scene/moby_passes.h"
 #include "scene/shadow_atlas.h"
 #include "scene/shadow_graph.h"
+#include "scene/terrain_morph_shader.h"
 #include "scene_shaders.h"
 #if defined(OPENRAC_VULKAN)
 #include "renderer/vulkan/vkgl.h"
@@ -50,6 +51,9 @@ bool LevelScene::make_dry_shadow_programs(bool atlas, std::string& error) {
         std::string vertex =
             m_lighting ? m_lighting->dry_shadow_vertex(std::string(shaders::shadow_depth_vert))
                        : std::string(shaders::shadow_depth_vert);
+        if (gl::is_vulkan() && gl::enhanced_rendering_available()) {
+            vertex = terrain_morph_vertex(std::move(vertex));
+        }
         std::string fragment(shaders::hero_shadow_frag);
 
         // The atlas programs pick their viewport per draw.
@@ -146,6 +150,7 @@ void LevelScene::set_shadow_quality(renderer::ShadowQuality quality) {
 
     release_scrolling_shadows();
     m_static_keys = {};
+    m_far_terrain_cache = {};
     m_drawn_cascades.fresh = 0;
     m_shadow_layout = layout;
 }
@@ -209,10 +214,10 @@ void LevelScene::prepare_shadow_passes(
         "OPENRAC_SUN_TIMING_DETAIL", "Detailed cascade/layer GPU timers (higher profiling overhead)"
     );
 
-    // The atlas needs the GPU-driven path and five indexed viewports, and is off for the
-    // reference and detailed-timing probes.
+    // The atlas needs the GPU-driven path. Devices without shader viewport indexing
+    // record each rectangle using a conventional viewport and scissor.
     if (!atlas_off && !layer_reference && !detail && (m_sun_enabled || m_hero_enabled) && m_lighting
-        && gpu_driven() && vkgl::indexed_viewports_supported(5)) {
+        && gpu_driven()) {
         std::string error;
 
         m_shadow_atlas_active = make_shadow_atlas(error);
@@ -228,6 +233,7 @@ void LevelScene::prepare_shadow_passes(
         release_target(m_shadow_atlas);
         release_target(m_static_shadow);
         m_static_keys = {};
+        m_far_terrain_cache = {};
         m_drawn_cascades.fresh = 0;
     }
 
@@ -484,8 +490,12 @@ std::array<renderer::Vec3, 2> LevelScene::caster_box() const {
     renderer::Vec3 low{3e38f, 3e38f, 3e38f};
     renderer::Vec3 high{-3e38f, -3e38f, -3e38f};
 
-    // The casters' box: every bounded group of every layer but the sky.
+    // Stable level caster bounds exclude the sky and live mobys.
     for (std::size_t layer = 1; layer < kLayerCount; ++layer) {
+        // Live mobys never enlarge the stable level-depth range.
+        if (layer == static_cast<std::size_t>(Layer::Mobys)) {
+            continue;
+        }
         // Each group of the layer.
         for (const auto& group : m_groups[layer]) {
             // A group with no bounds cannot be placed.
@@ -529,6 +539,43 @@ void LevelScene::fit_sun_cascades(
         sun_count
     );
 
+#if defined(__ANDROID__) && defined(OPENRAC_VULKAN)
+    // Static far depth covers the whole cached projection, so a small camera movement
+    // can continue using that exact projection while its current receiver hull still fits.
+    // Dynamic casters and lighting then use the same matrix as the retained static depth.
+    if (standard_sun_cascades() && m_static_cache_far_only && m_static_shadow
+        && m_static_shadow->id() && m_near_shadow_sources_static && m_shadow_atlas_active
+        && geometry_morph_active() && !m_scroll_requested && gl::is_vulkan()
+        && vkgl::vendor_id() == 0x5143
+        && renderer::render_opt::enabled(renderer::render_opt::Opt::ShadowFarAlternate)
+        && !renderer::render_opt::enabled(renderer::render_opt::Opt::ShadowStaticCache)) {
+        unsigned held = 0;
+        constexpr std::array basis{0, 1, 2, 4, 5, 6, 8, 9, 10};
+        for (unsigned i = 1; i < sun_count; ++i) {
+            const auto& key = m_static_keys[i];
+            const auto& matrix = m_sun_cascades.matrices[i];
+            if (!key.valid || key.generation != m_static_generation
+                || std::abs(key.matrix[14] - matrix[14]) > 1e-6f
+                || !std::all_of(
+                    basis.begin(),
+                    basis.end(),
+                    [&](int at) {
+                        return std::abs(key.matrix[at] - matrix[at])
+                               <= 2e-6f * std::max(.01f, std::abs(matrix[at]));
+                    }
+                )
+                || !receivers_inside(
+                    m_sun_cascades.corners[i], m_sun_cascades.casters[i], key.matrix
+                )) {
+                continue;
+            }
+            m_sun_cascades.matrices[i] = key.matrix;
+            ++held;
+        }
+        stats::gauge("far static projection held", double(held));
+    }
+#endif
+
     // Fill cascades occupy the slots immediately after the main light.
     if (m_shadow_cascades.fill && m_fill_light_enabled) {
         fit_fill_cascades(input, box);
@@ -548,7 +595,8 @@ void LevelScene::fit_sun_cascades(
     );
 
     // The scrolling caches are an experiment for the atlas on Vulkan, outside space.
-    if (standard_sun_cascades() && scrolling && gl::is_vulkan() && m_shadow_atlas_active) {
+    if (standard_sun_cascades() && scrolling && gl::is_vulkan() && m_shadow_atlas_active
+        && !geometry_morph_active()) {
         prepare_scrolling_shadows(direction, low, high);
     }
 #endif
@@ -677,13 +725,18 @@ void LevelScene::keep_far_cascades(bool level_bounds) {
     // only while what it was drawn for is the same: the static layers, the hero's map, the atlas.
     // Without the level's bounds a cascade's depth range follows the camera; the static and the
     // scrolling caches fill the atlas their own way.
+    const bool atlas_compatible = m_shadow_atlas_active && level_bounds && !m_scroll_requested
+                                  && drawn.generation == m_static_generation
+                                  && drawn.separate_hero == m_hero_ready
+                                  && drawn.atlas_size == m_shadow_layout.size;
     if (renderer::render_opt::enabled(renderer::render_opt::Opt::ShadowFarAlternate)
         && !renderer::render_opt::enabled(renderer::render_opt::Opt::ShadowStaticCache)
-        && m_shadow_atlas_active && level_bounds && !m_scroll_requested
-        && drawn.generation == m_static_generation && drawn.separate_hero == m_hero_ready
-        && drawn.atlas_size == m_shadow_layout.size) {
+        && atlas_compatible) {
         choose_kept_cascades();
     }
+    keep_unchanged_near_shadow(atlas_compatible);
+    keep_unchanged_far_shadows(atlas_compatible);
+    stats::gauge("shadow unchanged near", double(m_kept_cascades & 1u));
 
     // A kept cascade is sampled with the matrix it was drawn with; the others are drawn now.
     for (unsigned i = 0; i < kSunCascades; ++i) {
@@ -703,7 +756,7 @@ void LevelScene::keep_far_cascades(bool level_bounds) {
     // A kept cascade stays in the atlas: with shadow-far-quarter it may be kept again.
     const unsigned held = renderer::render_opt::enabled(renderer::render_opt::Opt::ShadowFarQuarter)
                               ? all
-                              : all & ~m_kept_cascades;
+                              : (all & ~m_kept_cascades) | 1u;
     drawn.fresh = m_shadow_atlas_active && !m_scroll_requested ? held : 0u;
     drawn.separate_hero = m_hero_ready;
     drawn.generation = m_static_generation;

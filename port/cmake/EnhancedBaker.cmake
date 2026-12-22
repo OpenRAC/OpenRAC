@@ -75,6 +75,7 @@ if(OPENRAC_PROBE_BAKER)
     enhanced/tools/baker/planning/surface_apron.cpp
     # Output.
     enhanced/tools/baker/output/gi_hint_report.cpp
+    enhanced/tools/baker/output/original_texture_cache.cpp
     enhanced/tools/baker/output/gi_support_audit.cpp
     enhanced/tools/baker/output/structure_placement_report.cpp
     enhanced/tools/baker/output/batch_registration.cpp
@@ -103,7 +104,7 @@ if(OPENRAC_PROBE_BAKER)
   )
   target_include_directories(openrac-enhanced-baker PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
   target_link_libraries(openrac-enhanced-baker PRIVATE openrac_probe_scene openrac_probe_bake
-    openrac_interior_inference openrac_assets_world embree)
+    openrac_interior_inference openrac_assets_world openrac_astc_encode openrac_stb embree)
   if(OPENRAC_VULKAN)
     target_link_libraries(openrac-enhanced-baker PRIVATE openrac_vulkan openrac_platform openrac_sdl3)
     target_compile_definitions(openrac-enhanced-baker PRIVATE OPENRAC_VULKAN=1)
@@ -111,6 +112,9 @@ if(OPENRAC_PROBE_BAKER)
   openrac_warnings(openrac-enhanced-baker)
   openrac_windows_version_info(openrac-enhanced-baker "OpenRAC Enhanced graphics baker")
   if(Python3_FOUND AND NOT ANDROID)
+    add_test(NAME enhanced_original_texture_cache COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/tools/baker/test_original_texture_cache.py"
+      "$<TARGET_FILE:openrac-enhanced-baker>")
     add_test(NAME enhanced_water_sources COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/tools/baker/test_water_sources.py"
       "$<TARGET_FILE:openrac-enhanced-baker>")

@@ -153,7 +153,7 @@ void load_level_program(int level);
 // --check-levels: every level the window draws from (level_00 to level_18, the flight world 98 and
 // the title's 99) is read as the window reads it, without a window. A level that cannot be read, or
 // that has nothing to draw, is named with the reason; when all are whole, `verified-<format>.json`
-// (the extracted levels' format, scene::kManifestFormat) is written beside them, which the
+// (the extracted levels' format) is written beside them, which the
 // launcher asks for before it offers Play. With MODS, the same per-level model and texture
 // overrides the game reads are checked too; a failed mod check leaves the base-level stamp alone.
 // A game started over levels that are missing or cut short shows its HUD over a black world and

@@ -337,6 +337,7 @@ Result<PreviewMesh> preview_mesh(
     mesh.bones = level.models[hit.model].bones;
     std::map<int, int> images;
     const auto& primitives = level.models[hit.model].primitives;
+    const auto material_model = level.material_model(hit.model);
 
     // Copy each primitive the selection keeps, as one part with its own material.
     for (std::size_t i = 0; i < primitives.size(); ++i) {
@@ -354,7 +355,8 @@ Result<PreviewMesh> preview_mesh(
         }
 
         const auto& original = level.materials[std::size_t(p.material)];
-        const bool original_type = materials && materials->original(hit.model, p.appearance_slot());
+        const bool original_type =
+            materials && materials->original(material_model, p.appearance_slot());
 
         // Skip a run the current material mode would not draw (retail chrome or enhanced-only).
         if (!material_pass_visible(p, original, materials != nullptr, original_type)) {
@@ -362,7 +364,7 @@ Result<PreviewMesh> preview_mesh(
         }
 
         const auto added =
-            add_part(level, p, part_surface(materials, hit.model, p, original), mesh, images);
+            add_part(level, p, part_surface(materials, material_model, p, original), mesh, images);
 
         // A primitive that names a vertex the level lacks cannot be copied.
         if (!added) {

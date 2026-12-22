@@ -1267,7 +1267,7 @@ void main() {
     CHECK(vkgl::submission_counters().validation_errors == 0);
 #endif
     // Pinned before the refactor of enhanced/renderer: every GL call above, in order.
-    test::check_trace(trace, "water passes", "f4dd7e7d74d46110");
+    test::check_trace(trace, "water passes", "db0a5b8ca17749a9");
 
     return test::result();
 }

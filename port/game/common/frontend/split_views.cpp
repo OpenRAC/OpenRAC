@@ -144,7 +144,10 @@ void render_view(SceneFrame& frame, const renderer::FrameView& v, renderer::Fram
     const renderer::FrameInput input = view_input(frame, v, aspect);
 
     owner.scene.choose_scenery(
-        frame.graphics.draw_distance_scale(), input.camera.position, input.camera.projection
+        frame.graphics.draw_distance_scale(),
+        input.camera.position,
+        input.camera.projection,
+        input.camera.view
     );
     owner.scene.update_lighting();
 
@@ -325,7 +328,8 @@ void draw_split_views(SceneFrame& frame) {
     owner.scene.choose_scenery(
         frame.graphics.draw_distance_scale(),
         frame.input.camera.position,
-        frame.input.camera.projection
+        frame.input.camera.projection,
+        frame.input.camera.view
     );
 }
 

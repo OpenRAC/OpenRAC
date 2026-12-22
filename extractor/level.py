@@ -217,10 +217,10 @@ def textures(level: Level, gs: bytes) -> dict[tuple[str, int], Texture]:
             if fmt.swizzled_textures:
                 data = unswizzle(data, width)
             result[(group, i)] = Texture(width, height, data, span(gs, palette * 256, 1024))
-    # Ratchet & Clank's shrub billboards: a shrub class entry's last 16 bytes are its billboard's
+    # Ratchet & Clank and Going Commando shrub billboards: a shrub class entry's last 16 bytes are its billboard's
     # width, height, mip count and the GS RAM blocks (256 bytes each) of its CLUT and pixels, keyed
     # ("billboard", class id). A class without a billboard has no size.
-    if fmt.game == "rac1":
+    if fmt.game in ("rac1", "rac2"):
         for entry in level.table(0x28, 48):
             class_id, = unpack("<I", entry, 4)
             width, height, _levels, palette, pixels = unpack("<5h", entry, 32)

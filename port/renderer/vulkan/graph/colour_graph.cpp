@@ -14,8 +14,10 @@
 #include "renderer/frame/colour_graph_backend.h"
 #include "renderer/frame/raster_pass.h"
 #include "renderer/frame/surface_chain.h"
+#include "renderer/gl/gl.h"
 #include "renderer/renderer.h"
 #include "renderer/vulkan/graph/graph_execution.h"
+#include "renderer/vulkan/vkgl.h"
 #include "renderer/vulkan/vkgl_internal.h"
 
 namespace openrac::renderer::backend {
@@ -40,6 +42,17 @@ struct ColourLabel {
 };
 
 constexpr auto kShaders = graph::Stage::VertexShader | graph::Stage::FragmentShader;
+
+// On Adreno, separating enhanced graphics-input preparation from preceding world
+// draws improves GPU time despite a few additional raster boundaries.
+bool separate_input_preparation() {
+#if defined(__ANDROID__)
+    constexpr std::uint32_t kQualcomm = 0x5143;
+    return vkgl::vendor_id() == kQualcomm && gl::enhanced_rendering_enabled();
+#else
+    return false;
+#endif
+}
 
 // Declares the shader and vertex buffers a colour pass reads.
 Result<void> colour_buffer_inputs(
@@ -255,6 +268,7 @@ Result<void> record_colour(
 Result<void> prepare_colour_reads(std::string_view name) {
     vkgl::GraphExecution execution;
     auto reads = execution.make_pass(name);
+    reads.separate = separate_input_preparation();
     const auto captured = execution.capture_graphics_reads(reads);
 
     // A malformed shared descriptor cannot be used by later colour draws.
@@ -271,6 +285,7 @@ Result<void> prepare_colour_reads(std::string_view name) {
 Result<void> prepare_raster_reads(std::string_view name, RasterInputs inputs) {
     vkgl::GraphExecution execution;
     auto pass = execution.make_pass(name);
+    pass.separate = separate_input_preparation();
 
     pass.kind = graph::PassKind::Export;
     pass.images.reserve(inputs.textures.size());

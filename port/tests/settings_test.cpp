@@ -241,6 +241,9 @@ void test_enhanced_presets() {
         CHECK(s.gtao);
         CHECK(s.modern_water == (preset != settings::EnhancedPreset::Classic));
         CHECK(s.reflection_probes == (preset == settings::EnhancedPreset::Cinematic));
+        if (preset == settings::EnhancedPreset::Classic) {
+            CHECK(s.draw_distance == 100);
+        }
         CHECK(s.early_lighting_quality == renderer::EarlyLightingQuality::Normal);
     }
 
@@ -252,6 +255,10 @@ void test_enhanced_presets() {
     CHECK(!s.motion_blur);
     CHECK(s.effects_detail == renderer::render_opt::EffectsDetail::Low);
     CHECK(!s.agx_preview);
+
+    s.draw_distance = 400;
+    CHECK(s.enhanced_preset() == settings::EnhancedPreset::Custom);
+    s.apply_enhanced_preset(settings::EnhancedPreset::Classic);
 
     // What a preset does not cover stays as the player set it.
     CHECK(s.enhanced_shadows);
@@ -284,6 +291,7 @@ void test_effects_detail_default(const std::filesystem::path& file) {
     CHECK(settings::get().render_scale == 100);
     CHECK(!settings::get().bounced_light);
     CHECK(settings::get().enhanced_preset() == settings::EnhancedPreset::Classic);
+    CHECK(settings::get().draw_distance == 100);
     CHECK(settings::get().early_lighting_quality == renderer::EarlyLightingQuality::Normal);
     settings::get().early_lighting_quality = renderer::EarlyLightingQuality::High;
     CHECK(settings::get().enhanced_preset() == settings::EnhancedPreset::Custom);

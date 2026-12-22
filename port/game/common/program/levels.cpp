@@ -380,8 +380,16 @@ extern "C" void openrac_game_clear_level_programs(void) {
 #ifdef OPENRAC_FRONTEND
 // NOLINTNEXTLINE(readability-function-size): per-game branches owned by P3-02; module passes do layout and comments only
 int check_levels(const fs::path& levels, const fs::path& mods) {
-    const fs::path stamp = levels / std::format("verified-{}.json", scene::kManifestFormat);
+    const bool rac1 = std::string(openrac_game.game) == "rac1";
     std::error_code ignored;
+    // Older exports still load. Only a completed new extraction can receive its new check stamp.
+    const bool lod_export =
+        rac1
+        && fs::is_regular_file(
+            levels / std::format("levels-{}.json", scene::kRac1ManifestFormat), ignored
+        );
+    const int format = lod_export ? scene::kRac1ManifestFormat : scene::kManifestFormat;
+    const fs::path stamp = levels / std::format("verified-{}.json", format);
 
     // A check of the levels alone starts with no stamp, so a failed check leaves none.
     if (mods.empty()) {
@@ -392,7 +400,7 @@ int check_levels(const fs::path& levels, const fs::path& mods) {
     std::vector<int> ids;
 
     // rac1's levels are a fixed list: 0 to 18, then 98 and 99 (assumed).
-    if (std::string(openrac_game.game) == "rac1") {
+    if (rac1) {
         // The 19 levels of the campaign (assumed).
         for (int i = 0; i < 19; ++i) {
             ids.push_back(i);
@@ -524,7 +532,7 @@ int check_levels(const fs::path& levels, const fs::path& mods) {
     if (std::FILE* f = std::fopen(stamp.string().c_str(), "wb")) {
         const std::string text = std::format(
             "{{\"format\": {}, \"levels\": {}, \"program\": \"{}\"}}\n",
-            scene::kManifestFormat,
+            format,
             ids.size(),
             program_name()
         );

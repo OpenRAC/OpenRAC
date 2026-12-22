@@ -10,6 +10,7 @@
 #include <optional>
 #include <vector>
 
+#include "common/env.h"
 #include "enhanced/tests/gpu_probe_fixture.h"
 #include "enhanced/viewer/early_lighting.h"
 #include "enhanced/viewer/probe_lighting.h"
@@ -335,6 +336,7 @@ void check() {
         renderer::RenderState state{textures, {output.id(), width, height}, {}};
 
         state.target.normal_texture = depth.colour_texture();
+        state.reuse_prepass_depth = true;
 
         // Each fixture.
         for (int fixture = 0; fixture < 8; ++fixture) {
@@ -376,6 +378,9 @@ void check() {
                 };
                 render_cache();
                 state.early_lighting = early.cache();
+                if (env::flag(env::Var::EarlyUpscale)) {
+                    CHECK(state.early_lighting.buffers[2] != 0);
+                }
                 const auto draw = [&](bool cache,
                                       int hits,
                                       int translucent = 0,

@@ -94,6 +94,23 @@ void test_opaque_fragments_precede_blended_fragments() {
     }
 }
 
+void test_effect_alpha_split_bounds() {
+    constexpr float reference = 0.75f;
+    const MobyPassStep depth{kMobyEffects, 1, true};
+    const MobyPassStep blend{kMobyEffects, 2, false};
+    const MobyPassStep opaque{kMobyEffects, 1, true, 1};
+    const MobyPassStep nonopaque{kMobyEffects, 1, true, -1};
+
+    CHECK(!effect_alpha_split_possible(depth, 0, 0.5f, reference, false));
+    CHECK(effect_alpha_split_possible(depth, 0, reference, reference, false));
+    CHECK(effect_alpha_split_possible(blend, reference, 1.f, reference, false));
+    CHECK(!effect_alpha_split_possible(blend, 0.9f, 1.f, reference, false));
+    CHECK(!effect_alpha_split_possible(opaque, 0, 0.9f, reference, false));
+    CHECK(effect_alpha_split_possible(opaque, 0, 1.f, reference, false));
+    CHECK(!effect_alpha_split_possible(nonopaque, 1.f, 1.f, reference, true));
+    CHECK(effect_alpha_split_possible(nonopaque, 1.f, 1.f, reference, false));
+}
+
 }  // namespace
 
 // Runs the tests in the order they are written.
@@ -101,5 +118,6 @@ int main() {
     test_glow_writes_depth_before_the_blended_passes();
     test_the_reference_is_the_moby_test();
     test_opaque_fragments_precede_blended_fragments();
+    test_effect_alpha_split_bounds();
     return openrac::test::result();
 }

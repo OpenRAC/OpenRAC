@@ -38,6 +38,7 @@ private:
     mutable renderer::Mat4 m_clip = renderer::identity();  // Clip matrix of the last masks.
     // Viewport of the last masks.
     mutable std::array<int, 4> m_viewport{};
-    mutable bool m_started = false;  // True once masks were written.
+    mutable std::array<float, 2> m_jitter_margin{};  // Conservative clip-space tile padding.
+    mutable bool m_started = false;                  // True once masks were written.
 };
 }  // namespace openrac::lighting

@@ -110,7 +110,7 @@ vec3 foliage_direct(vec3 position, vec3 geometric, vec4 selector, float visibili
         vec4 colour;
         vec3 travel;
         probe_directional_light(i, selector, colour, travel);
-        vec3 light = probe_unit(-travel);
+        vec3 light = -travel;
         vec3 radiance = max(colour.rgb, vec3(0.));
         if (i == 0) {
             radiance *= probe_sunlight_scale * foliage_sun_visibility(position, geometric, light, visibility);
@@ -123,8 +123,9 @@ vec3 foliage_direct(vec3 position, vec3 geometric, vec4 selector, float visibili
     LOCAL_LIGHT_LOOP(i) {
         vec4 point = LOCAL_POSITION(i);
         vec3 delta = point.xyz - position;
-        float distance = length(delta);
-        if (point.w <= 0. || distance >= point.w || distance <= 1e-6) continue;
+        float distance_squared = dot(delta, delta);
+        if (point.w <= 0. || distance_squared >= point.w * point.w || distance_squared <= 1e-12) continue;
+        float distance = sqrt(distance_squared);
         vec3 light = delta / distance;
         vec3 radiance = max(LOCAL_COLOUR(i).rgb, vec3(0.))
             * LOCAL_ATTENUATION(distance, point.w) * LOCAL_CONE(i, light);

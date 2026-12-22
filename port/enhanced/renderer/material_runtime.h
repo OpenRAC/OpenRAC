@@ -122,11 +122,6 @@ private:
     ) const;
     // Compiles typed responses and publishes an immutable inspector snapshot after successful resolution.
     void publish(std::shared_ptr<const scene::MaterialBindings> bindings);
-    // Fills m_slots from the bindings' map.
-    void index_slots(const scene::MaterialBindings& bindings);
-    // The index of slot `material` of `model` in the bindings (-1 for none), when m_slots holds
-    // the slot; none when only the bindings' map can tell.
-    [[nodiscard]] std::optional<std::int32_t> indexed_slot(std::uint32_t model, int material) const;
     // Marks as local the save file's rules that are not deleted, and the unsaved edits.
     void add_local_rules(MaterialEditor& editor) const;
     // Returns an error when the save file on disk changed since it was loaded.
@@ -152,11 +147,23 @@ private:
     std::set<std::string> m_deleted;  // Rules deleted since the last save.
     std::string
         m_transport_baseline;  // Loaded transport identity, unchanged by saving appearance edits.
-    std::filesystem::path m_path;               // Authoring target from source precedence.
+    std::filesystem::path m_path;  // Authoring target from source precedence.
+
+    // Compact model/slot lookup for the draw hot path. The catalog's ordered map remains
+    // available to the authoring UI and handles the synthetic water model.
+    struct BindingRange {
+        std::size_t first = 0, count = 0;
+    };
+
+    struct BindingSlot {
+        int material = 0;
+        std::size_t index = 0;
+    };
+
+    [[nodiscard]] std::size_t binding_index(std::uint32_t model, int material) const;
+    std::vector<BindingRange> m_binding_ranges;
+    std::vector<BindingSlot> m_binding_slots;
     std::vector<MaterialResponse> m_responses;  // Parallel to resolved scene bindings.
-    // Each model's slots to their index in m_responses, -1 for none: the draws ask every frame,
-    // and the bindings' map is too slow for that.
-    std::vector<std::vector<std::int32_t>> m_slots;
 };
 
 // Compiles one resolved property map, preserving the existing defaults for missing fields.

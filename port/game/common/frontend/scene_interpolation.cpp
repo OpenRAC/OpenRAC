@@ -257,7 +257,6 @@ std::optional<std::vector<scene::Instance>> scenery_with_mobys(
     // (its world is a picture kept from when it opened) but draws its item's moby, after its
     // panels: Maktar's moved ties (the arena's turning rings and lights) were drawn there, over
     // the panels and the kept picture, with the vendor's camera.
-    frame.owner.scene.move_scenery(frame.scene.scenery);
     // Whether the game ran the pass of `bucket` this tick: its bit in the tick's drawn layers.
     const auto ran = [&](renderer::Bucket bucket) {
         return (frame.scene.draws & (1u << static_cast<unsigned>(bucket))) != 0;
@@ -265,7 +264,7 @@ std::optional<std::vector<scene::Instance>> scenery_with_mobys(
     const std::array<bool, 2> scenery_ran{
         ran(renderer::Bucket::Ties), ran(renderer::Bucket::Shrubs)
     };
-    const bool shrub_effects = frame.graphics.original_draw_distance() && scenery_ran[1];
+    const bool shrub_effects = frame.owner.scene.shrub_draws_usable() && scenery_ran[1];
     const bool more = shrub_effects || frame.owner.scene.has_moved_scenery();
 
     // Shrub effects or moved scenery are drawn with a copy of the mobys, so `live` stays the mobys
@@ -338,6 +337,7 @@ void upload_instances(SceneFrame& frame) {
     light_review_hero(frame.review_environment, live);
     hide_hero_instances(frame, live);
     hide_photo_mobys(frame, live);
+
     std::vector<scene::LevelScene::JointColumns> blended;
     const bool blend = frame.output.alpha < 1.0f && !frame.scene.prev_poses.empty();
 
@@ -349,7 +349,16 @@ void upload_instances(SceneFrame& frame) {
     // A blended palette is used between ticks; at a tick the captured one is drawn as it is.
     const auto& palette = blend ? blended : frame.scene.palette;
 
-    frame.owner.scene.set_palette(palette);
+    // Match the captured model's pose before replacing its geometry. Shared split-screen or
+    // mod views can see a moby from another distance, so retain full geometry for those views.
+    if (frame.has_camera && frame.scene.live_views.empty() && !views_wanted()) {
+        frame.owner.scene.choose_moby_lods(
+            live,
+            frame.owner.level,
+            frame.input.camera.position,
+            frame.graphics.draw_distance_scale()
+        );
+    }
 
     // "Draw distance: Original": the shrubs ShrubProc fades or draws as billboards, with the
     // mobys; the ones it draws whole stay in their layer (choose_scenery).
@@ -357,6 +366,12 @@ void upload_instances(SceneFrame& frame) {
         frame.graphics.original_draw_distance() ? frame.scene.shrubs
                                                 : std::vector<scene::ShrubDraw>{}
     );
+    frame.owner.scene.move_scenery(frame.scene.scenery);
+    if (frame.has_camera && frame.scene.live_views.empty() && !views_wanted()) {
+        frame.owner.scene.choose_shrub_lods(
+            frame.input.camera, frame.graphics.draw_distance_scale(), frame.output.box.height
+        );
+    }
     const std::optional<std::vector<scene::Instance>> with_scenery =
         scenery_with_mobys(frame, live);
 
@@ -369,7 +384,7 @@ void upload_instances(SceneFrame& frame) {
     }
 
     frame.owner.scene.set_variant(frame.scene.texture_variant);
-    frame.owner.scene.set_instances(scene::Layer::Mobys, drawn);
+    frame.owner.scene.set_moby_instances(drawn, palette);
 
     // Views of the live mobys read the drawn list this frame.
     if (!frame.scene.live_views.empty()) {

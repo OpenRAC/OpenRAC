@@ -203,7 +203,8 @@ in ReRAC's `docs/plan/class_census.md` and the planet pages.
 ## 7. When the export changes
 
 A change to what `extractor/port.py` writes that the port relies on bumps the
-export format: `FORMAT` there, `kManifestFormat` in `port/scene/level.h`,
+export format: the `rac1` entry in `GAME_FORMATS` there, `kRac1ManifestFormat`
+and `kManifestFormatNewest` in `port/scene/level.h`,
 the stamps `levels-<format>.json` (written by `extractor/extract.py port` once
 every level is whole) and `verified-<format>.json` in `launcher/actions.json`
 and `tools/bundle_standalone.py`, and the test fixtures. The launcher then

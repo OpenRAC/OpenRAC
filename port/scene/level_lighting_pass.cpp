@@ -172,6 +172,14 @@ void LevelScene::bind_light_sets(const renderer::Shader& shader) const {
         lights[fill] = m_fill_light_enabled ? fill_colour * m_directional_intensity[1] : 0.f;
     }
 
+    // The enhanced directional bank is constant for this view; normalize each direction once.
+    for (const auto offset : {4u, 12u}) {
+        const renderer::Vec3 direction{lights[offset], lights[offset + 1], lights[offset + 2]};
+        const auto unit = renderer::dot(direction, direction) > 1e-12f
+                              ? renderer::normalize(direction)
+                              : renderer::Vec3{};
+        std::ranges::copy(unit, lights.begin() + offset);
+    }
     glUniform4fv(enhanced, 4, lights.data());
 }
 
@@ -216,11 +224,11 @@ void LevelScene::bind_sun_shadow(
     glUniform4fv(shader.uniform("fill_shadow_ends"), 1, m_fill_shadow_ends.data());
     glUniform1f(shader.uniform("fill_shadow_near"), m_fill_shadow_near);
     glUniform1i(shader.uniform("ship_fill_shadow_enabled"), m_sun_ready && m_ship_fill_ready);
+    const auto fill_travel = renderer::dot(m_fill_direction, m_fill_direction) > 1e-12f
+                                 ? renderer::normalize(m_fill_direction)
+                                 : renderer::Vec3{};
     glUniform3f(
-        shader.uniform("fill_shadow_direction"),
-        m_fill_direction[0],
-        m_fill_direction[1],
-        m_fill_direction[2]
+        shader.uniform("fill_shadow_direction"), fill_travel[0], fill_travel[1], fill_travel[2]
     );
     glUniform1i(shader.uniform("sun_shadow_fast"), filter == renderer::ShadowFilter::Fast ? 1 : 0);
     glUniform1i(shader.uniform("sun_shadow_separate_maps"), separate_sun_maps());

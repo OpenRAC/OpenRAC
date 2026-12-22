@@ -59,7 +59,6 @@ vec3 fur_direct_lighting(FurSurfaceData surface, vec3 p, vec4 selector, float vi
         vec4 colour;
         vec3 direction;
         probe_directional_light(light, selector, colour, direction);
-        direction = probe_unit(direction);
         vec3 correction = light == 0 ? probe_sunlight_scale : vec3(1.);
 #ifdef OPENRAC_CLOUD_SHADOWS
         if (light == 0) {
@@ -71,8 +70,10 @@ vec3 fur_direct_lighting(FurSurfaceData surface, vec3 p, vec4 selector, float vi
     }
     LOCAL_LIGHT_LOOP(i) {
         vec3 delta = LOCAL_POSITION(i).xyz - p;
-        float radius = LOCAL_POSITION(i).w, distance = length(delta);
-        if (radius <= 0. || distance >= radius || distance <= 1e-6) continue;
+        float radius = LOCAL_POSITION(i).w;
+        float distance_squared = dot(delta, delta);
+        if (radius <= 0. || distance_squared >= radius * radius || distance_squared <= 1e-12) continue;
+        float distance = sqrt(distance_squared);
         result += max(LOCAL_COLOUR(i).rgb, vec3(0.)) * LOCAL_ATTENUATION(distance,radius) * LOCAL_CONE(i,delta/distance)
             * fur_light_response(surface, eye, delta / distance, albedo);
     }

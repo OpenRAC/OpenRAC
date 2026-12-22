@@ -51,6 +51,7 @@
 #include "enhanced/renderer/gtao.h"
 #include "enhanced/renderer/texture_upscale.h"
 #include "enhanced/renderer/water.h"
+#include "enhanced/viewer/probe_lighting.h"
 #include "enhanced/viewer/scene_lighting.h"
 #include "frontend.h"
 #include "game/common/frontend/draw_coverage.h"
@@ -73,6 +74,7 @@
 #include "renderer/gl/gl_warmup.h"
 #include "renderer/renderer.h"
 #include "renderer/textures/interface_run.h"
+#include "renderer/textures/original_texture_cache.h"
 #include "renderer/textures/pcsx2_pack.h"
 #include "renderer/textures/texture.h"
 #include "renderer/textures/texture_pack.h"
@@ -276,6 +278,7 @@ struct LevelSources {
     std::filesystem::path dir;                     // The level's extracted folder.
     std::filesystem::path edited;                  // A mod's edited placements; empty for none.
     std::vector<std::filesystem::path> mod_roots;  // The loaded mods' folders for the level.
+    std::filesystem::path original_texture_cache;
     void (*prepare_geometry)(scene::LevelData&) = nullptr;  // The profile's geometry step, or none.
 };
 
@@ -284,6 +287,12 @@ LevelSources level_sources(int wanted) {
     LevelSources sources;
 
     sources.dir = g->levels / std::format("level_{:02d}", wanted);
+#if defined(__ANDROID__)
+    if (gl::enhanced_rendering_available() && !lighting::probe_root().empty()) {
+        sources.original_texture_cache = lighting::probe_root() / sources.dir.filename()
+                                         / renderer::original_texture_cache::kDirectory;
+    }
+#endif
 
     // The profile prepares the geometry only for the enhanced renderer.
     if (gl::enhanced_rendering_available()) {
@@ -336,7 +345,12 @@ bool read_level(int wanted, const LevelSources& sources, std::string& error) {
         sources.dir,
         g->render.level,
         error,
-        {sources.edited, sources.mod_roots, sources.prepare_geometry}
+        {sources.edited,
+         sources.mod_roots,
+         sources.prepare_geometry,
+         false,
+         true,
+         sources.original_texture_cache}
     );
     crash::level_breadcrumb(read ? "level data ready" : "level data failed", wanted);
 
@@ -522,7 +536,12 @@ void preload_level(int number) {
             sources.dir,
             read.level,
             read.error,
-            {sources.edited, sources.mod_roots, sources.prepare_geometry}
+            {sources.edited,
+             sources.mod_roots,
+             sources.prepare_geometry,
+             false,
+             true,
+             sources.original_texture_cache}
         );
         return read;
     });

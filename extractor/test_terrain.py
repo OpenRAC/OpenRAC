@@ -6,7 +6,9 @@ from unittest import mock
 
 from formats import FormatError
 from gltf import Gltf
+from mesh import Mesh
 from terrain import STORED, packets, strip_faces, terrain
+from terrain_lods import edges, morph_records, stitched_faces
 from glb_check import attribute
 
 
@@ -45,7 +47,7 @@ def fixture(clamp=b""):
     return data
 
 
-def fine_fixture(*, empty=False, migration=False):
+def fine_fixture(*, empty=False, migration=False, middle=False):
     data = fixture()
     shared, high = struct.unpack_from("<2H", data, 64 + 0x16)
     vu = list(struct.unpack_from("<20H", data, 128 + shared + 4))
@@ -55,6 +57,11 @@ def fine_fixture(*, empty=False, migration=False):
     index_row = command(0x30, data=struct.pack("<4i", 40, 40, 40, 40))
     info_row = command(0x30, data=struct.pack("<4i", 0x45000000, 0x45000000, 24, 24))
     origin = command(0x30, data=struct.pack("<4i", 2048, -1024, 3072, 0))
+    if middle:
+        lod1 = (command(0x6e, 0x8040, bytes((131, 0, 0, 0, 0, 0, 0, 0)), 2)
+                + index_row + command(5, 1) + command(0x6e, 0xc03c, bytes((0, 5, 2, 0)), 1))
+        data += lod1 + bytes(-len(lod1) % 16)
+        high += len(lod1) + (-len(lod1) % 16)
     ref = b""
     if not empty:
         ref = index_row + command(5, 1) + command(0x6e, 0xc046, bytes(4), 1)
@@ -86,6 +93,45 @@ def fine_fixture(*, empty=False, migration=False):
 
 
 class TerrainTests(unittest.TestCase):
+    def test_morph_records_keep_boundary_and_resolve_two_tiers(self):
+        a, b, c = (0, 0, 0), (4, 0, 0), (0, 4, 0)
+        boundary, middle, fine = (2, 0, .2), (1, 1, .3), (.5, .5, .6)
+        points = [a, b, c, boundary, middle, fine]
+        high = Mesh("high", points, [p[:2] for p in points])
+        for face in ((0, 3, 5), (3, 4, 5), (3, 1, 4), (1, 2, 4), (2, 0, 5), (2, 5, 4)):
+            high.add_face(("terrain", 0), face)
+        parents = {boundary: (a, b), middle: (b, c), fine: (a, middle)}
+        tiers = {boundary: 1, middle: 1, fine: 2}
+        nodes, maps = morph_records(high, parents, tiers, {1, 2}, [points])
+        mapping = dict(maps[0])
+        self.assertNotIn(3, mapping)
+        m, f = mapping[4], mapping[5]
+        self.assertEqual(nodes[m][3], 1)
+        self.assertEqual(nodes[f][3], 2)
+        self.assertEqual(nodes[f][5], m)
+        self.assertLess(m, f)
+        nodes, maps = morph_records(high, parents, tiers, {1}, [points])
+        self.assertNotIn(4, dict(maps[0]))
+        self.assertEqual(nodes[nodes[dict(maps[0])[5]][5]][3], 0)
+
+    def test_stitched_lod_keeps_raised_boundary_vertex(self):
+        a, b, c = (0, 0, 0), (2, 0, 0), (0, 2, 0)
+        boundary, interior = (1, 0, .2), (.5, .5, .1)
+        points = [a, b, c, boundary, interior]
+        uvs = [p[:2] for p in points]
+        high = Mesh("high", points, uvs)
+        low = Mesh("low", points[:3], uvs[:3])
+        material = ("terrain", 0)
+        for face in ((0, 3, 4), (3, 1, 4), (1, 2, 4), (2, 0, 4)):
+            high.add_face(material, face)
+        low.add_face(material, (0, 1, 2))
+        result = stitched_faces(high, low, {boundary: (a, b)})
+        stitched = Mesh("stitched", points, uvs)
+        for face in result[material]:
+            stitched.add_face(material, tuple(points.index(position) for position, _ in face))
+        self.assertEqual(stitched.triangles, 2)
+        self.assertEqual(set(edges(stitched)), set(edges(high)))
+
     def test_authored_normals_follow_positions_across_uv_seams(self):
         data = fixture()
         offset = len(data) - 128
@@ -145,6 +191,14 @@ class TerrainTests(unittest.TestCase):
         self.assertEqual(mesh.faces, {("terrain", 0): [(0, 1, 2)]})
         self.assertEqual(terrain(fine_fixture(), 2), terrain(fixture(), 2))
 
+    def test_middle_lod_and_morph_parents(self):
+        parents, tiers = {}, {}
+        mesh, = terrain(fine_fixture(middle=True), 1, parents=parents, tiers=tiers)
+        self.assertEqual(mesh.faces, {("terrain", 0): [(0, 5, 2)]})
+        self.assertEqual(parents["Terrain_000"][(2.5, -1, 3.5)], ((2, -1, 3), (3, -1, 3)))
+        self.assertEqual(tiers["Terrain_000"][(2.5, -1, 3.5)], 1)
+        self.assertEqual(tiers["Terrain_000"][(2.5, -0.5, 4)], 2)
+
     def test_bad_fine_parents_addresses_and_bounds(self):
         original = fine_fixture()
         begin, = struct.unpack_from("<H", original, 64 + 0x1a)
@@ -162,7 +216,7 @@ class TerrainTests(unittest.TestCase):
             with self.assertRaises(FormatError):
                 terrain(data, 0)
         with self.assertRaisesRegex(FormatError, "LOD must"):
-            terrain(original, 1)
+            terrain(original, 3)
 
     def test_transformed_textured_plane(self):
         mesh, = terrain(fixture(), 2)

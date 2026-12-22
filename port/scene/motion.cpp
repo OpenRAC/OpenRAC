@@ -12,9 +12,33 @@
 #include "renderer/gl/gl.h"
 #include "scene/level_lighting.h"
 #include "scene/level_renderer.h"
+#include "scene/level_renderer_internal.h"
 
 namespace openrac::scene {
 using namespace openrac::gl;
+
+bool LevelScene::motion_instance_visible(
+    const Instance& instance, const renderer::Mat4& raster
+) const {
+    if (instance.model >= m_models.size()) {
+        return false;
+    }
+    // UI objects bypass the scene's world-space visibility tests.
+    if (instance.moby_light[3] > 1.5f) {
+        return true;
+    }
+    const auto bounds = instance_bounds(
+        m_models[instance.model],
+        instance_data(instance),
+        instance.world_sphere,
+        moby_sphere_culling_off(),
+        instance.floats_on_water
+    );
+    return !bounds.valid
+           || !render_detail::outside(
+               render_detail::frustum_sides(raster), bounds.low, bounds.high
+           );
+}
 
 void LevelScene::draw_motion(
     const renderer::Shader& shader,
@@ -115,6 +139,8 @@ void LevelScene::prepare_motion_batches(std::span<const MotionInstance> instance
 
     m_motion_groups.assign(m_models.size(), kMissing);
     m_motion_batches.clear();
+    m_motion_ranges.resize(m_models.size());
+    std::vector<bool> prepared(m_models.size());
     m_motion_words.data().clear();
 
     // Keep the first geometry VAO for each model, matching individual-draw lookup.
@@ -135,10 +161,18 @@ void LevelScene::prepare_motion_batches(std::span<const MotionInstance> instance
             continue;
         }
 
-        // Multiple materials retain instance-major order, including equal-depth alpha coverage.
+        if (!prepared[instance.model]) {
+            prepare_motion_ranges(instance.model);
+            prepared[instance.model] = true;
+        }
+        const auto& ranges = m_motion_ranges[instance.model];
+        if (ranges.empty()) {
+            continue;
+        }
+        // Models with several coverage runs retain instance-major order, including depth ties.
         if (m_motion_batches.empty() || m_motion_batches.back().model != instance.model
             || m_motion_batches.back().floats_on_water != instance.floats_on_water
-            || m_models[instance.model].primitives.size() != 1) {
+            || ranges.size() != 1 || ranges.front().layers != 0) {
             m_motion_batches.push_back(
                 {instance.model,
                  m_motion_groups[instance.model],
@@ -164,6 +198,36 @@ void LevelScene::prepare_motion_batches(std::span<const MotionInstance> instance
     stats::gauge("FSR motion batches", static_cast<double>(m_motion_batches.size()));
 }
 
+void LevelScene::prepare_motion_ranges(std::uint32_t model) {
+    auto& ranges = m_motion_ranges[model];
+    ranges.clear();
+    for (const auto& primitive : m_models[model].primitives) {
+        const auto& material = m_materials[static_cast<std::size_t>(primitive.material)];
+        if (!primitive.index_count || material.blend || material.metal) {
+            continue;
+        }
+        const int layers =
+            m_lighting
+                ? m_lighting->surface_layers(model, primitive.first_index, primitive.index_count)
+                : 0;
+        const bool opaque = material.image < 0 || m_motion_opaque_images[material.image];
+        const auto texture =
+            opaque ? m_white : m_textures[static_cast<std::size_t>(material.image)];
+        const float alpha = material.colour[3];
+        // Motion only samples image alpha. Adjacent runs with identical masks and alpha can draw
+        // together; surface-layer draws keep their exact original range and order.
+        if (!ranges.empty() && ranges.back().layers == 0 && layers == 0
+            && ranges.back().first + ranges.back().count == primitive.first_index
+            && ranges.back().texture == texture && ranges.back().alpha == alpha) {
+            ranges.back().count += primitive.index_count;
+        } else {
+            ranges.push_back(
+                {primitive.first_index, primitive.index_count, texture, alpha, layers}
+            );
+        }
+    }
+}
+
 void LevelScene::draw_motion_batches(
     const renderer::Shader& shader, renderer::TexturePool& textures
 ) {
@@ -173,7 +237,9 @@ void LevelScene::draw_motion_batches(
     for (const auto& batch : m_motion_batches) {
         glBindVertexArray(groups[batch.group].vao);
         glUniform1i(shader.uniform("motion_first"), batch.first);
-        draw_motion_materials(shader, batch.model, textures, batch.count, batch.floats_on_water);
+        draw_motion_materials(
+            shader, batch.model, textures, batch.count, batch.floats_on_water, true
+        );
     }
 }
 
@@ -210,7 +276,8 @@ void LevelScene::draw_motion_materials(
     std::uint32_t model,
     renderer::TexturePool& textures,
     int instances,
-    bool floats_on_water
+    bool floats_on_water,
+    bool batched
 ) {
     // The lighting hook binds the water float and the model's deformation inputs.
     if (m_lighting) {
@@ -218,19 +285,9 @@ void LevelScene::draw_motion_materials(
         m_lighting->bind_moby_model(shader, model);
     }
 
-    // Material runs use their original alpha texture, matching world depth coverage.
-    for (const auto& primitive : m_models[model].primitives) {
-        const auto& material = m_materials[static_cast<std::size_t>(primitive.material)];
-
-        // Additive and metal passes never own opaque depth.
-        if (material.blend || material.metal) {
-            continue;
-        }
-
-        const auto texture =
-            material.image < 0 ? m_white : m_textures[static_cast<std::size_t>(material.image)];
-        glBindTexture(GL_TEXTURE_2D, textures.gl_texture(texture));
-        glUniform1f(shader.uniform("material_alpha"), material.colour[3]);
+    const auto draw_range = [&](const MotionRange& range) {
+        glBindTexture(GL_TEXTURE_2D, textures.gl_texture(range.texture));
+        glUniform1f(shader.uniform("material_alpha"), range.alpha);
         // Indices are byte offsets into the VAO's element buffer, as required by GL.
         // Single-instance submissions keep the original reference command.
         const auto draw = [&] {
@@ -238,38 +295,57 @@ void LevelScene::draw_motion_materials(
             if (instances == 1) {
                 glDrawElements(
                     GL_TRIANGLES,
-                    static_cast<int>(primitive.index_count),
+                    static_cast<int>(range.count),
                     GL_UNSIGNED_INT,
                     // NOLINTNEXTLINE(performance-no-int-to-ptr): GL requires pointer-valued buffer offsets.
-                    reinterpret_cast<const void*>(primitive.first_index * sizeof(std::uint32_t))
+                    reinterpret_cast<const void*>(range.first * sizeof(std::uint32_t))
                 );
             } else {
                 glDrawElementsInstanced(
                     GL_TRIANGLES,
-                    static_cast<int>(primitive.index_count),
+                    static_cast<int>(range.count),
                     GL_UNSIGNED_INT,
                     // NOLINTNEXTLINE(performance-no-int-to-ptr): GL requires pointer-valued buffer offsets.
-                    reinterpret_cast<const void*>(primitive.first_index * sizeof(std::uint32_t)),
+                    reinterpret_cast<const void*>(range.first * sizeof(std::uint32_t)),
                     instances
                 );
             }
         };
         draw();
-        const int layers =
-            m_lighting
-                ? m_lighting->surface_layers(model, primitive.first_index, primitive.index_count)
-                : 0;
-
         // Each extra surface layer the hook gives this run draws the run again.
-        for (int layer = 1; layer <= layers; ++layer) {
+        for (int layer = 1; layer <= range.layers; ++layer) {
             m_lighting->bind_surface_layer(shader, layer);
             draw();
         }
 
         // Put layer 0 back for the next run.
-        if (layers > 0) {
+        if (range.layers > 0) {
             m_lighting->bind_surface_layer(shader, 0);
         }
+    };
+
+    if (batched) {
+        for (const auto& range : m_motion_ranges[model]) {
+            draw_range(range);
+        }
+        return;
+    }
+
+    // The individual reference uses each original material in its original order.
+    for (const auto& primitive : m_models[model].primitives) {
+        const auto& material = m_materials[static_cast<std::size_t>(primitive.material)];
+        if (material.blend || material.metal) {
+            continue;
+        }
+        const auto texture =
+            material.image < 0 ? m_white : m_textures[static_cast<std::size_t>(material.image)];
+        const int layers =
+            m_lighting
+                ? m_lighting->surface_layers(model, primitive.first_index, primitive.index_count)
+                : 0;
+        draw_range(
+            {primitive.first_index, primitive.index_count, texture, material.colour[3], layers}
+        );
     }
 }
 }  // namespace openrac::scene

@@ -101,14 +101,16 @@ vec3 water_direct_specular(vec3 p,vec3 n,vec3 eye,float roughness,float shadow,
         vec3 radiance=max(colour.rgb,vec3(0));
         if(light==0) radiance*=probe_sunlight_scale*shadow;
         else radiance*=fill_visibility;
-        vec3 light_direction=-normalize(direction);
+        vec3 light_direction=-direction;
         irradiance+=radiance*float(max(dot(mp_vec3(n),mp_vec3(light_direction)),mp_float(0)));
         result+=radiance*water_specular(n,eye,light_direction,roughness);
     }
     LOCAL_LIGHT_LOOP(i) {
         vec3 delta=LOCAL_POSITION(i).xyz-p;
-        float radius=LOCAL_POSITION(i).w,distance=length(delta);
-        if(radius<=0. || distance>=radius || distance<1e-6) continue;
+        float radius = LOCAL_POSITION(i).w;
+        float distance_squared = dot(delta, delta);
+        if (radius <= 0. || distance_squared >= radius * radius || distance_squared < 1e-12) continue;
+        float distance = sqrt(distance_squared);
         vec3 radiance=max(LOCAL_COLOUR(i).rgb,vec3(0))*LOCAL_ATTENUATION(distance,radius)*LOCAL_CONE(i,delta/distance);
         irradiance+=radiance*float(max(dot(mp_vec3(n),mp_vec3(delta/distance)),mp_float(0)));
         result+=radiance*water_specular(n,eye,delta/distance,roughness);

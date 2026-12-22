@@ -83,7 +83,9 @@ bool pick_binding(const scene::MaterialBindings& bindings, const Shown& shown) {
         return false;
     }
 
-    const auto found = bindings.lookup.find({hit->model, hit->material});
+    const auto model =
+        shown.picker_level ? shown.picker_level->material_model(hit->model) : hit->model;
+    const auto found = bindings.lookup.find({model, hit->material});
 
     // The hit's model and material name a binding.
     if (found != bindings.lookup.end()) {

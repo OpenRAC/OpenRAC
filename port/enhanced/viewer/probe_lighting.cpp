@@ -155,13 +155,6 @@ void ProbeLighting::bind_controls(
         shader.uniform("probe_terrain_albedo"),
         terrain && !relight_terrain ? m_terrain_vertex_albedo : 0
     );
-    // Going Commando and Up Your Arsenal retain the authored moby ambient floor.
-    glUniform1i(
-        shader.uniform("probe_retail_anchor"),
-        active()
-            && (m_grid.game_version.starts_with("rac2-")
-                || m_grid.game_version.starts_with("rac3-"))
-    );
     bind_sunlight(shader);
     glUniform1f(shader.uniform("probe_view_bias"), view_bias);
     glUniform1i(shader.uniform("probe_effect"), 0);
@@ -218,7 +211,10 @@ void ProbeLighting::bind_sunlight(const renderer::Shader& shader) const {
     glUniform1f(shader.uniform("probe_normal_bias"), normal_bias);
     const auto direction_override =
         runtime_sunlight_direction ? runtime_sunlight_direction : m_sunlight_direction;
-    const auto direction = direction_override.value_or(lighting::Float3{});
+    const auto authored = direction_override.value_or(lighting::Float3{});
+    const auto direction = renderer::dot(authored, authored) > 1e-12f
+                               ? renderer::normalize(authored)
+                               : lighting::Float3{};
 
     glUniform4f(
         shader.uniform("probe_sunlight_direction"),

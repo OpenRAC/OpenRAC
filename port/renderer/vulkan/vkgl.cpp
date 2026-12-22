@@ -570,8 +570,33 @@ renderer::GpuInstanceBatch gpu_instances(
     return gpu_make_batch(source, bounds, view);
 }
 
-bool draw_gpu_instances(renderer::GpuInstanceBatch batch, unsigned first, unsigned count) {
-    return active() && gpu_submit_draw(batch, first, count);
+bool draw_gpu_instances(
+    renderer::GpuInstanceBatch batch,
+    unsigned first,
+    unsigned count,
+    bool short_indices,
+    int base_vertex
+) {
+    return active() && gpu_submit_draw(batch, first, count, short_indices, base_vertex);
+}
+
+bool draw_short_indexed_instances(unsigned first, unsigned count, int instances, int base_vertex) {
+    if (!active() || !count || instances <= 0
+        || count > static_cast<unsigned>(std::numeric_limits<gl::GLsizei>::max())) {
+        return false;
+    }
+    stats::count(stats::Counter::DrawCalls);
+    stats::count(stats::Counter::Triangles, std::uint64_t(count / 3) * instances);
+    draw(
+        gl::GL_TRIANGLES,
+        static_cast<gl::GLsizei>(count),
+        instances,
+        true,
+        gl::GL_UNSIGNED_SHORT,
+        std::uintptr_t(first) * sizeof(std::uint16_t),
+        base_vertex
+    );
+    return true;
 }
 
 bool draw_gpu_instance_ranges(

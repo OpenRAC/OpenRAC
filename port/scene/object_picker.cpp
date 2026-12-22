@@ -228,7 +228,7 @@ void name_hit(PickHit& hit, const LevelData& level, bool moby) {
         // Search the level's moby classes.
         for (const auto& [id, model] : level.moby_classes) {
             // The first class with this model is the one reported.
-            if (model.first == hit.model) {
+            if (model.first == level.material_model(hit.model)) {
                 hit.class_id = id;
                 break;
             }
@@ -720,7 +720,8 @@ void ObjectPicker::test_face(CastQuery& query, ObjectCast& object, const Triangl
     const auto* bindings = query.materials ? query.materials : level.material_bindings.get();
 
     const bool original =
-        bindings && bindings->original(instance.model, primitive.appearance_slot());
+        bindings
+        && bindings->original(level.material_model(instance.model), primitive.appearance_slot());
 
     // A face the material pass would not draw in the look `enhanced` picks is not hit.
     if (material >= 0 && std::size_t(material) < level.materials.size()

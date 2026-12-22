@@ -265,7 +265,8 @@ struct Settings {
     // enablement.
     void reset_enhanced();
     // Sets the options a preset covers (upscaling, shadow quality and filtering, occlusion
-    // quality, motion blur, texture upscaling, effects detail, bounced light, colour correction)
+    // quality, motion blur, texture upscaling, effects detail, bounced light, colour correction,
+    // draw distance)
     // and leaves the rest alone; Custom changes nothing.
     void apply_enhanced_preset(EnhancedPreset preset);
     // The preset those options match now, or Custom.

@@ -39,7 +39,7 @@ void main() {
     vec3 travel;
     probe_directional_light(0, vec4(0.0), sun_colour, travel);
     vec3 to_sun=-travel;
-    to_sun=dot(to_sun,to_sun)>1e-8?normalize(to_sun):vec3(0,0,1);
+    to_sun=dot(to_sun,to_sun)>1e-8?to_sun:vec3(0,0,1);
     vec3 sun=max(sun_colour.rgb,vec3(0))*probe_sunlight_scale;
     float phase=atmosphere_phase(dot(direction,to_sun),atmosphere_scatter.z);
     float log_far=log(1.+atmosphere_height.w);

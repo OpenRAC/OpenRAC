@@ -404,7 +404,49 @@ int main(int argc, char** argv) {
     fixture.release();
     std::printf("%u RGB-channel frame comparisons (float-bit exact)\n", fixture.comparisons);
     // Pinned before the refactor of enhanced/viewer: every GL call above, in order.
-    test::check_trace(trace, "environment_selection", "795eead7215dea60");
+    test::check_trace(trace, "environment_selection", "d41478a5b339df2c");
+
+    // Compare the conservative cached masks against every extreme temporal phase.
+    Fixture temporal;
+    CHECK(temporal.open());
+    temporal.upload(synthetic(32, false));
+    renderer::Camera base;
+    base.view = renderer::identity();
+    base.projection = renderer::perspective_reversed(1, 1.2f, .1f, 100);
+    constexpr std::array viewport{3, 5, 73, 51};
+    constexpr std::array margin{1.f / viewport[2], 1.f / viewport[3]};
+    std::array<renderer::Camera, 4> phases;
+    std::array<std::vector<std::uint8_t>, 4> exact;
+    std::size_t i = 0;
+    for (float x : {-1.f, 1.f}) {
+        for (float y : {-1.f, 1.f}) {
+            auto offset = renderer::identity();
+            offset[12] = x * margin[0];
+            offset[13] = y * margin[1];
+            phases[i] = base;
+            phases[i].projection = renderer::multiply(offset, base.projection);
+            exact[i] = temporal.draw(phases[i], viewport, .02f, -1, true);
+            ++i;
+        }
+    }
+    std::vector<std::uint8_t> stable;
+    for (i = 0; i < phases.size(); ++i) {
+        auto& phase = phases[i];
+        phase.unjittered_projection = base.projection;
+        phase.temporal_jitter_margin = margin;
+        const auto mask = temporal.draw(phase, viewport, .02f, -1, true);
+        if (stable.empty()) {
+            stable = mask;
+        }
+        CHECK(mask == stable);
+        CHECK(mask.size() == exact[i].size());
+        for (std::size_t at = 0; at < mask.size(); ++at) {
+            CHECK((mask[at] & exact[i][at]) == exact[i][at]);
+        }
+        temporal.compare(phase, viewport, .02f);
+        temporal.compare(phase, viewport, .6f);
+    }
+    temporal.release();
 
     return test::result();
 }

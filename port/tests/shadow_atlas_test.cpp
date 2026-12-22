@@ -98,14 +98,13 @@ void test_fixed_groups() {
 
 // Checks that no pass's clear covers a kept cascade, for every quality, kept set and hero view.
 void test_clears_of_every_case() {
-    // Every quality, every set of kept far cascades (even masks: cascade 0 is never kept), with and
+    // Every quality, every set of kept cascades, including an unchanged near map, with and
     // without the hero.
     for (const auto quality :
          {renderer::ShadowQuality::Low,
           renderer::ShadowQuality::Medium,
           renderer::ShadowQuality::High}) {
-        // Bit 0 stays clear, so the masks step by 2 up to all three far cascades (14).
-        for (unsigned kept = 0; kept < 16; kept += 2) {
+        for (unsigned kept = 0; kept < 16; ++kept) {
             // The hero's view is drawn in some frames and not in others.
             for (const bool hero : {false, true}) {
                 check_clears(quality, kept, hero);
@@ -114,9 +113,45 @@ void test_clears_of_every_case() {
     }
 }
 
+// The exact vertex-deformation key must invalidate the static depth on any camera/LOD change.
+void test_far_terrain_membership() {
+    scene::FarTerrainCache cache;
+    std::array<float, 4> depth{0, 1, 0, 10};
+    float scale = 1.f;
+    std::uint64_t revision = 1;
+    const auto settle = [&] {
+        for (unsigned frame = 0; frame < 5; ++frame) {
+            CHECK(!cache.update(true, depth, scale, revision));
+            CHECK(!cache.included);
+        }
+        CHECK(cache.update(true, depth, scale, revision));
+        CHECK(cache.included);
+        CHECK(!cache.update(true, depth, scale, revision));
+    };
+    CHECK(!cache.update(true, depth, scale, revision));
+    settle();
+    depth[3] += .01f;
+    CHECK(cache.update(true, depth, scale, revision));
+    CHECK(!cache.included);
+    settle();
+    scale = .5f;
+    CHECK(cache.update(true, depth, scale, revision));
+    CHECK(!cache.included);
+    settle();
+    ++revision;
+    CHECK(cache.update(true, depth, scale, revision));
+    CHECK(!cache.included);
+    settle();
+    CHECK(cache.update(false, depth, scale, revision));
+    CHECK(!cache.included);
+    CHECK(!cache.update(false, depth, scale, revision));
+    settle();
+}
+
 }  // namespace
 
 int main() {
+    test_far_terrain_membership();
     test_fixed_groups();
     test_clears_of_every_case();
 

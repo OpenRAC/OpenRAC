@@ -35,7 +35,7 @@ class LevelsStamp(unittest.TestCase):
     def test_every_stamp_names_the_export_format(self):
         expected = bundle.levels_format()
         header = (bundle.ROOT / "port" / "scene" / "level.h").read_text(encoding="utf-8")
-        self.assertEqual(int(re.search(r"kManifestFormat = (\d+);", header).group(1)), expected)
+        self.assertEqual(int(re.search(r"kRac1ManifestFormat = (\d+);", header).group(1)), expected)
         actions = (bundle.ROOT / "launcher" / "actions.json").read_text(encoding="utf-8")
         stamps = set(re.findall(r"verified-(\d+)\.json", actions))
         self.assertEqual(stamps, {str(expected)})
@@ -43,7 +43,8 @@ class LevelsStamp(unittest.TestCase):
         # reads them again before the check runs.
         # Going Commando's export moved on alone, so its bump reads only its levels again.
         self.assertEqual(set(re.findall(r"levels-(\d+)\.json", actions)),
-                         {str(expected), going_commando_format(), game_format("rac3")})
+                         {str(expected), going_commando_format(), game_format("rac3"), "4"})
+        self.assertEqual(set(re.findall(r"rac1/[^/]+/levels-(\d+)\.json", actions)), {str(expected)})
         self.assertEqual(set(re.findall(r"rac3/(?:ntsc|pal)/levels-(\d+)\.json", actions)),
                          {game_format("rac3")})
         self.assertEqual(set(re.findall(r"rac2/ntsc/levels-(\d+)\.json", actions)), {going_commando_format()})
@@ -110,7 +111,7 @@ class PlayerActions(unittest.TestCase):
         self.assertEqual(stack[stack.index("--levels") + 1], "{data}/port/pal")
         exported = self.pal["assets-export"]
         self.assertEqual(exported["args"][2], "{data}/port/pal")
-        self.assertEqual([need["path"] for need in exported["needs"]], ["{data}/port/pal/levels-4.json"])
+        self.assertEqual([need["path"] for need in exported["needs"]], [f"{{data}}/port/pal/{bundle.LEVELS_STAMP}"])
         edited = self.pal["play-edited"]
         self.assertEqual(edited["args"][edited["args"].index("--levels") + 1], "{data}/port/pal")
         self.assertEqual([need["path"] for need in edited["needs"]],
@@ -137,14 +138,14 @@ class PlayerActions(unittest.TestCase):
     def test_levels_go_to_the_data_folder(self):
         levels = self.pal["port-levels"]
         self.assertEqual(levels["args"][-3:], ["{data}/port/pal", "--anywhere", "--replace"])
-        self.assertEqual(levels["artifact"], "{data}/port/pal/levels-4.json")
+        self.assertEqual(levels["artifact"], f"{{data}}/port/pal/{bundle.LEVELS_STAMP}")
 
     def test_play_reads_them_there(self):
         play = self.pal["play"]
         self.assertEqual(play["args"][play["args"].index("--levels") + 1], "{data}/port/pal")
         # Play waits for the check's stamp, and the check for the export.
         check = self.pal["port-levels-check"]
-        self.assertEqual(check["makes"], "{data}/port/pal/verified-4.json")
+        self.assertEqual(check["makes"], f"{{data}}/port/pal/{bundle.STAMP}")
         self.assertEqual(check["args"][check["args"].index("--levels") + 1], "{data}/port/pal")
         self.assertEqual([need["path"] for need in check["needs"]], [self.pal["port-levels"]["artifact"]])
         # And for the disc's files, which the game reads in place of the image.
@@ -181,10 +182,10 @@ class PlayerActions(unittest.TestCase):
         # <data> is the game's, shared by PAL and NTSC-U: each version's levels are <data>/port/<version>.
         levels, check = self.ntsc["port-levels"], self.ntsc["port-levels-check"]
         self.assertEqual(levels["args"][-3:], ["{data}/port/ntsc", "--anywhere", "--replace"])
-        self.assertEqual(levels["artifact"], "{data}/port/ntsc/levels-4.json")
+        self.assertEqual(levels["artifact"], f"{{data}}/port/ntsc/{bundle.LEVELS_STAMP}")
         at = check["args"].index("--levels")
         self.assertEqual(check["args"][at + 1], "{data}/port/ntsc")
-        self.assertEqual(check["makes"], "{data}/port/ntsc/verified-4.json")
+        self.assertEqual(check["makes"], f"{{data}}/port/ntsc/{bundle.STAMP}")
         self.assertEqual([need["path"] for need in check["needs"]], [levels["artifact"]])
         self.assertTrue(check["artifact"].endswith("openrac-rac1-ntsc.exe"))
 

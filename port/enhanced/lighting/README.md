@@ -287,6 +287,8 @@ Re-export and rebake after tracked settings change. Profiles contain no extracte
 bounces; each channel accepts 0 to 4. Equal channels change strength without
 changing colour. `terrain_vertex_albedo` keeps authored terrain lighting as a
 material tint for the bake and for terrain paths that use the tint. Both settings require a rebake.
+Going Commando's enhanced terrain uses directional lights and probes. Its original vertex
+lighting and dynamic point lights are used in the original rendering mode.
 
 `"strategy": "scene"` selects one coarse GI volume around all baked geometry and initial moby
 receivers, padded by one cell. It uses `sparse_spacing` and the normal lighting, emission,
@@ -771,22 +773,6 @@ loaded objects with chrome packets and can force any chrome profile for that cla
 its glass packets. Automatic restores the authored selection; clearing overrides resets every class.
 Stylised exceptions are explicit, never inferred from texture colour. Controls do not change bakes.
 
-
-## Retail anchoring
-
-Going Commando and Up Your Arsenal share the original moby ambient floor. Going Commando's
-enhanced terrain uses directional lights and probes. Its original vertex lighting and dynamic
-point lights are used in the original rendering mode.
-
-- A live moby's original ambient colour (+0x3C, 0x80 = 1.0) is the floor of its diffuse GI: the
-  ambient multiplies gamma-encoded texels, so its linear equivalent (its 2.2 power) is compared with
-  `indirect / pi` and only the missing luminance is added, in the ambient's hue. Brighter GI (sky,
-  bounces, emitters, lava) stays as baked.
-- Up Your Arsenal terrain with `terrain_vertex_albedo` uses the ratio of shaded lighting to
-  unshadowed sunlight and unoccluded GI at the same point. Sunlit ground keeps its original
-  brightness. Occluded direct light drops out of the shaded lighting ratio.
-
-Both apply to the combined view only; the diagnostic views (`OPENRAC_PROBE_VIEW`) are unchanged.
 
 ## Colour correction
 

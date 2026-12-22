@@ -235,6 +235,8 @@ private:
         bool quads = false;                             // True when this part draws quads.
         // Per quad of FrameInput::effects: its pair run (pair_quads), or none.
         std::vector<QuadPair> quad_pairs;
+        // Per source quad, true when its projected rectangle may cover a sample.
+        std::vector<bool> quad_visible;
     };
 
     // What the recorded draws read: the target, the scene snapshot and the frame copy.
@@ -342,7 +344,10 @@ private:
         std::vector<std::optional<EffectMesh>>& material_meshes
     );
     void append_quads(
-        const FrameInput& input, const RenderState& state, const std::vector<QuadPair>& quad_pairs
+        const FrameInput& input,
+        const RenderState& state,
+        const std::vector<QuadPair>& quad_pairs,
+        const std::vector<bool>& quad_visible
     );
     // append_quads' step: one quad piece of four corners, in the buffer's corner order.
     void push_quad_piece(std::span<const EffectVertex, 4> corners, std::uint8_t pair);
@@ -470,6 +475,7 @@ private:
     // m_test_plain: built from the material's plain quad source, bound as m_quad_shader is.
     Shader m_test_shader;
     bool m_test_plain = false;
+    bool m_effect_vertices_deformed = false;
     // The untextured quads (EffectQuad::untextured): the same fragment with `textured` a uniform
     // (0 here), not compiled to 1 as EffectStaticControls does for the textured shaders.
     Shader m_untextured_shader;

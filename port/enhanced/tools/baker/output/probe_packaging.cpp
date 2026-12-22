@@ -25,6 +25,7 @@
 #include "enhanced/tools/baker/planning/batch_grids.h"
 #include "enhanced/tools/baker/planning/brick_placement.h"
 #include "enhanced/tools/baker/planning/structure_hints.h"
+#include "renderer/textures/original_texture_cache.h"
 
 namespace openrac::lighting {
 namespace {
@@ -464,6 +465,16 @@ void pack_level(const fs::path& source, const fs::path& output, bool diagnostics
     }
     fs::create_directory(output);
     fs::copy_file(source / "openrac-bake.json", output / "openrac-bake.json");
+    const auto textures = renderer::original_texture_cache::kDirectory;
+    if (fs::is_directory(source / textures)) {
+        fs::create_directory(output / textures);
+        for (const auto& entry : fs::directory_iterator(source / textures)) {
+            if (entry.is_regular_file() && !entry.is_symlink()
+                && entry.path().extension() == ".bin") {
+                fs::copy_file(entry.path(), output / textures / entry.path().filename());
+            }
+        }
+    }
     if (diagnostics) {
         copy_diagnostics(source, output);
     }

@@ -5,6 +5,7 @@
 // Opposite red/blue lobes distinguish shading normals from the flat receiver plane.
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -202,23 +203,25 @@ void set_normal_variant(scene::LevelScene& scene, bool skinned, float sign) {
     instance.matrix[0] = .9f;
     instance.matrix[10] = 1.2f;
 
-    // A nonidentity joint exercises skinned position and normal transforms.
+    // A nonidentity joint exercises skinned position and normal transforms. Submit the instance
+    // before its palette to check that independent palette changes refresh a folded matrix.
     if (skinned) {
         instance.palette = 0;
         auto pose = renderer::identity();
 
         // Tilted variants change the pose.
         if (sign != 0) {
-            pose[0] = pose[10] = .98f;
+            pose[0] = pose[10] = std::sqrt(1.f - .15f * .15f);
             pose[8] = .15f;
             pose[2] = -.15f;
         }
 
         pose[14] = .2f;
+        scene.set_instances(layer, {instance});
         scene.set_palette({pose});
+    } else {
+        scene.set_instances(layer, {instance});
     }
-
-    scene.set_instances(layer, {instance});
 }
 
 // Borrows one shader configuration for its authored-normal variants.

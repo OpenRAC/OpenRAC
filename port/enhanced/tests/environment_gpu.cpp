@@ -21,6 +21,60 @@ namespace openrac::test::water {
 // Check packed captures, interface-side selection and unchanged opaque material reflection.
 void check_environment(Context& fixture) {
     using namespace gl;
+    {
+        // Compare GPU addressing against the asset layout for every supported size and block extent.
+        const auto source =
+            std::string("#version 410 core\n") + lighting::shaders::environment_glsl + R"(
+layout(location=0) out vec4 result;
+void main() {
+    int levels = findMSB(environment_resolution);
+    int index = int(gl_FragCoord.x);
+    int mip = min(index, levels);
+    uvec2 value;
+    if (int(gl_FragCoord.y) == 0) {
+        value = uvec2(environment_row(mip), environment_pitch(min(mip, levels - 1)));
+    } else {
+        value = uvec2(environment_capture_origin(index, levels));
+    }
+    result = vec4(value.x & 255u, value.x >> 8u, value.y & 255u, value.y >> 8u) / 255.;
+})";
+        renderer::Shader addressing;
+        CHECK(
+            addressing.build("environment block addressing", fixture.vertex, source, fixture.error)
+        );
+        addressing.use();
+        lighting::EnvironmentAsset layout;
+        layout.probes.resize(37);
+        for (const auto format :
+             {lighting::ProbeTextureFormat::R11G11B10,
+              lighting::ProbeTextureFormat::Bc6h,
+              lighting::ProbeTextureFormat::Astc8x8}) {
+            layout.colour_format = format;
+            glUniform1i(
+                addressing.uniform("environment_alignment"), lighting::probe_texture_block(format)
+            );
+            for (layout.resolution = 4; layout.resolution <= 256; layout.resolution *= 2) {
+                glUniform1i(addressing.uniform("environment_resolution"), layout.resolution);
+                glUniform1i(addressing.uniform("environment_columns"), layout.columns());
+                openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
+                glReadPixels(
+                    0, 0, kWidth, kWidth, GL_RGBA, GL_UNSIGNED_BYTE, fixture.pixels.data()
+                );
+                for (unsigned x = 0; x < kWidth; ++x) {
+                    const auto read = [&](unsigned y, unsigned channel) {
+                        const auto offset = (y * kWidth + x) * 4 + channel;
+                        return unsigned(fixture.pixels[offset])
+                               | (unsigned(fixture.pixels[offset + 1]) << 8);
+                    };
+                    const auto mip = std::min(x, layout.levels());
+                    CHECK(read(0, 0) == layout.level_row(mip));
+                    CHECK(read(0, 2) == layout.face_pitch(std::min(mip, layout.levels() - 1)));
+                    CHECK(read(1, 0) == layout.probe_x(x));
+                    CHECK(read(1, 2) == layout.probe_y(x));
+                }
+            }
+        }
+    }
     lighting::EnvironmentAsset asset;
 
     asset.resolution = 8;

@@ -20,8 +20,10 @@
 #include <format>
 #include <functional>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <stdexcept>
+#include <unordered_map>
 
 #include "common/log.h"
 #include "common/stats.h"
@@ -39,6 +41,7 @@
 #include "scene/moby_passes.h"
 #include "scene/shader_recipes.h"
 #include "scene/shadow_atlas.h"
+#include "scene/terrain_morph_shader.h"
 #include "scene_shaders.h"
 #if defined(OPENRAC_VULKAN)
 #include "renderer/vulkan/vkgl.h"
@@ -701,6 +704,74 @@ int effect_reference(int blend) {
     }
 }
 
+// Finds models where the entire skin is exactly one joint. Reject mixed rigid/skinned meshes
+// and chrome, whose shine distance intentionally uses the original model origin.
+int model_single_joint(
+    const Model& model,
+    std::span<const std::uint32_t> indices,
+    std::span<const Vertex> vertices,
+    std::span<const Material> materials
+) {
+    if (!model.name.starts_with("moby_") || model.joints == 0) {
+        return -1;
+    }
+    int common = -1;
+    for (const auto& primitive : model.primitives) {
+        if (primitive.material < 0 || std::size_t(primitive.material) >= materials.size()
+            || materials[primitive.material].metal
+            || std::size_t(primitive.first_index) + primitive.index_count > indices.size()) {
+            return -1;
+        }
+        for (const auto index : indices.subspan(primitive.first_index, primitive.index_count)) {
+            if (index >= vertices.size()) {
+                return -1;
+            }
+            const auto& vertex = vertices[index];
+            if (vertex.weights[0] != 1.f || vertex.weights[1] != 0.f || vertex.weights[2] != 0.f
+                || vertex.weights[3] != 0.f) {
+                return -1;
+            }
+            const int joint = vertex.joints[0];
+            if (common >= 0 && common != joint) {
+                return -1;
+            }
+            common = joint;
+        }
+    }
+    return common;
+}
+
+// Include one because a glow packet can replace its authored vertex alpha with one.
+std::array<float, 2> moby_vertex_alpha(
+    const Model& model, std::span<const std::uint32_t> indices, std::span<const Vertex> vertices
+) {
+    constexpr std::array unknown{0.f, std::numeric_limits<float>::infinity()};
+    if (!model.name.starts_with("moby_")) {
+        return unknown;
+    }
+
+    std::array bounds{1.f, 1.f};
+    for (const auto& primitive : model.primitives) {
+        const auto end = std::size_t(primitive.first_index) + primitive.index_count;
+        if (end > indices.size()) {
+            return unknown;
+        }
+        for (std::size_t i = primitive.first_index; i < end; ++i) {
+            const auto vertex = indices[i];
+            if (vertex >= vertices.size()) {
+                return unknown;
+            }
+            const float alpha = vertices[vertex].colour[3];
+            if (!std::isfinite(alpha) || alpha < 0.f) {
+                return unknown;
+            }
+            bounds[0] = std::min(bounds[0], alpha);
+            bounds[1] = std::max(bounds[1], alpha);
+        }
+    }
+    return bounds;
+}
+
 // Copies the glow triangles of the `added` models' primitives after the rest of `indices`, as
 // upload does; their vertices are numbered from `first_vertex`.
 void copy_loaded_glow_triangles(
@@ -739,6 +810,10 @@ void publish_material_setup(int phase, std::chrono::steady_clock::duration time)
 }  // namespace
 
 std::string LevelScene::deformation_vertex(std::string source) const {
+    if (gl::is_vulkan() && gl::enhanced_rendering_available()
+        && source.find("OPENRAC_TERRAIN_MORPH") != std::string::npos) {
+        source = terrain_morph_vertex(std::move(source));
+    }
     return m_lighting ? m_lighting->mesh_vertex(std::move(source)) : source;
 }
 
@@ -772,6 +847,20 @@ void LevelScene::add_textures(
 
     // Each new image becomes a texture, or white when it has no pixels.
     for (std::size_t i = first_image; i < level.images.size(); ++i) {
+        const auto& pixels = level.images[i].pixels;
+        // Original images and their immutable ASTC blocks are safe; animated or externally
+        // replaced coverage may change without rebuilding the scene's static groups.
+        m_near_shadow_sources_static &=
+            !(i < level.image_animations.size() && level.image_animations[i])
+            && !(i < level.image_blocks.size() && level.image_blocks[i])
+            && !(i < level.image_pictures.size() && level.image_pictures[i]);
+        bool opaque = !(i < level.image_animations.size() && level.image_animations[i])
+                      && !(i < level.image_blocks.size() && level.image_blocks[i])
+                      && !(i < level.image_pictures.size() && level.image_pictures[i]);
+        for (std::size_t a = 3; opaque && a < pixels.size(); a += 4) {
+            opaque = pixels[a] == 255;
+        }
+        m_motion_opaque_images.push_back(opaque);
         m_textures.push_back(
             level.images[i].width > 0 ? textures.add(
                                             level.images[i],
@@ -799,9 +888,95 @@ void LevelScene::add_textures(
         if (i < level.image_blocks.size() && level.image_blocks[i] != nullptr
             && level.images[i].width > 0) {
             textures.set_blocks(m_textures.back(), level.image_blocks[i]);
+        } else if (i < level.original_image_blocks.size() && level.original_image_blocks[i]) {
+            textures.set_blocks(m_textures.back(), level.original_image_blocks[i]);
         }
     }
 }
+
+namespace {
+// Cache-local triangle order, without changing vertex IDs, winding or provoking vertices.
+std::vector<std::uint32_t> reorder_moby_triangles(std::span<const std::uint32_t> indices) {
+    constexpr std::size_t cache_size = 16;
+    using Triangle = std::array<std::uint32_t, 3>;
+    const std::size_t count = indices.size() / 3;
+    if (count < cache_size) {
+        return {};
+    }
+    std::vector<Triangle> triangles(count);
+    std::unordered_map<std::uint32_t, std::vector<std::size_t>> adjacency;
+    for (std::size_t i = 0; i < count; ++i) {
+        std::copy_n(indices.begin() + i * 3, 3, triangles[i].begin());
+        for (auto vertex : triangles[i]) {
+            adjacency[vertex].push_back(i);
+        }
+    }
+    std::vector<bool> emitted(count);
+    std::vector<std::uint32_t> cache;
+    cache.reserve(cache_size + 1);
+    auto touch = [&](std::uint32_t vertex) {
+        const auto found = std::ranges::find(cache, vertex);
+        const bool miss = found == cache.end();
+        if (!miss) {
+            cache.erase(found);
+        }
+        cache.insert(cache.begin(), vertex);
+        if (cache.size() > cache_size) {
+            cache.pop_back();
+        }
+        return miss;
+    };
+    std::size_t old_misses = 0;
+    for (const auto vertex : indices) {
+        old_misses += touch(vertex);
+    }
+    cache.clear();
+    std::vector<std::uint32_t> ordered;
+    ordered.reserve(indices.size());
+    std::size_t first = 0;
+    std::size_t new_misses = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+        std::size_t best = count;
+        int best_hits = -1;
+        std::size_t best_degree = 0;
+        for (const auto cached : cache) {
+            for (const auto triangle : adjacency[cached]) {
+                if (emitted[triangle]) {
+                    continue;
+                }
+                int hits = 0;
+                std::size_t degree = 0;
+                for (const auto vertex : triangles[triangle]) {
+                    hits += std::ranges::find(cache, vertex) != cache.end();
+                    degree += adjacency[vertex].size();
+                }
+                if (hits > best_hits
+                    || (hits == best_hits
+                        && (degree < best_degree || (degree == best_degree && triangle < best)))) {
+                    best = triangle;
+                    best_hits = hits;
+                    best_degree = degree;
+                }
+            }
+        }
+        if (best == count) {
+            while (emitted[first]) {
+                ++first;
+            }
+            best = first;
+        }
+        emitted[best] = true;
+        for (const auto vertex : triangles[best]) {
+            new_misses += touch(vertex);
+            ordered.push_back(vertex);
+        }
+    }
+    if (new_misses >= old_misses) {
+        return {};
+    }
+    return ordered;
+}
+}  // namespace
 
 bool LevelScene::upload(
     const LevelData& level, renderer::TexturePool& textures, std::string& error
@@ -825,8 +1000,43 @@ bool LevelScene::upload(
     // does not change the picture; the blended passes keep the stored order.
     std::vector<std::uint32_t> indices = level.indices;
 
+    if (gl::enhanced_rendering_available()) {
+        // Keep original triangle order for effects and all transparent draws.
+        for (auto& model : m_models) {
+            if (!model.name.starts_with("moby_")) {
+                continue;
+            }
+            for (auto& primitive : model.primitives) {
+                if (primitive.material < 0
+                    || std::size_t(primitive.material) >= m_materials.size()) {
+                    continue;
+                }
+                const auto& material = m_materials[primitive.material];
+                const bool opaque = material.image < 0
+                                    || (std::size_t(material.image) < m_motion_opaque_images.size()
+                                        && m_motion_opaque_images[material.image]);
+                if (!opaque || material.blend || material.cutout || material.metal
+                    || material.colour[3] != 1.0f || primitive.glow_vertices
+                    || primitive.index_count % 3 != 0
+                    || std::size_t(primitive.first_index) + primitive.index_count
+                           > indices.size()) {
+                    continue;
+                }
+                auto ordered = reorder_moby_triangles(
+                    std::span(indices).subspan(primitive.first_index, primitive.index_count)
+                );
+                if (!ordered.empty()) {
+                    primitive.opaque_first = static_cast<std::uint32_t>(indices.size());
+                    indices.insert(indices.end(), ordered.begin(), ordered.end());
+                }
+            }
+        }
+    }
+
+    prepare_tie_lods(level, indices);
     prepare_classic_materials();
     add_sorted_copies(level, indices);
+    prepare_terrain_lods(level, indices);
     add_glow_copies(level, indices);
     mark_solid_primitives(level, indices);
     prepare_static_shadow_ranges();
@@ -842,8 +1052,7 @@ bool LevelScene::upload(
 bool LevelScene::build_scene_shaders(std::string& error) {
     SceneShaderInputs recipe_input;
 
-    recipe_input.vertex =
-        m_lighting ? m_lighting->mesh_vertex(shaders::mesh_vert) : shaders::mesh_vert;
+    recipe_input.vertex = deformation_vertex(shaders::mesh_vert);
     recipe_input.fragment =
         m_lighting ? m_lighting->mesh_fragment(shaders::mesh_frag) : shaders::mesh_frag;
     recipe_input.depth_vertex = deformation_vertex(shaders::mesh_depth_vert);
@@ -964,6 +1173,7 @@ const renderer::Shader* LevelScene::game_light_shader(const renderer::Shader* fu
 // Keeps the level's models, animated scenery and spins, and the scenery layers' instances.
 void LevelScene::keep_scenery(const LevelData& level) {
     m_models = level.models;
+    m_moby_lod_history.clear();
     m_animated_base = level.instances[static_cast<std::size_t>(Layer::Animated)];
     m_spins = level.spins;
 
@@ -992,6 +1202,7 @@ void LevelScene::keep_scenery(const LevelData& level) {
         }
 
         scenery.drawn.clear();
+        scenery.render_models.clear();
         m_moved[k] = {};
     }
 
@@ -1010,6 +1221,7 @@ void LevelScene::prepare_shrub_colours(const LevelData& level) {
     m_shrub_billboards = level.shrub_billboards.size() == shrubs.size() ? level.shrub_billboards
                                                                         : std::vector<int>{};
     m_shrub_colours.assign(m_shrub_billboards.size(), {1.0f, 1.0f, 1.0f, 1.0f});
+    prepare_shrub_lod_shapes(level);
 
     // Each shrub with a billboard takes the average of its 24 lit colours as its colour.
     for (std::size_t i = 0; i < m_shrub_billboards.size(); ++i) {
@@ -1088,6 +1300,8 @@ void LevelScene::add_level_textures(const LevelData& level, renderer::TexturePoo
 
     white.set_texel(0, 0, 0xFFFFFFFFu);
     m_white = textures.add(std::move(white), renderer::AlphaScale::Full, "white");
+    m_near_shadow_sources_static = level.mod_roots.empty() && !level.overridden_models;
+    m_near_shadow_state_valid = false;
     add_textures(level, 0, textures);
     m_variant_image = -1;
     m_variants.clear();
@@ -1158,6 +1372,14 @@ void LevelScene::add_sorted_copies(const LevelData& level, std::vector<std::uint
             }
         }
     }
+    for (const auto& lods : m_tie_lods) {
+        for (const auto& lod : lods) {
+            fixed[lod.model] = true;
+        }
+    }
+    // Authored LOD indices were appended before material-sorted copies are made.
+    const auto lod_indices = m_tie_lods.empty() ? std::vector<std::uint32_t>{} : indices;
+    const std::span<const std::uint32_t> source = m_tie_lods.empty() ? level.indices : lod_indices;
 
     // Each static model of two or more primitives gets a copy sorted by material, added after the
     // models.
@@ -1183,14 +1405,14 @@ void LevelScene::add_sorted_copies(const LevelData& level, std::vector<std::uint
             const std::uint32_t first = static_cast<std::uint32_t>(indices.size());
 
             // A primitive whose indices run past the level's keeps its old ones.
-            if (static_cast<std::size_t>(p.first_index) + p.index_count > level.indices.size()) {
+            if (static_cast<std::size_t>(p.first_index) + p.index_count > source.size()) {
                 continue;
             }
 
             indices.insert(
                 indices.end(),
-                level.indices.begin() + p.first_index,
-                level.indices.begin() + p.first_index + p.index_count
+                source.begin() + p.first_index,
+                source.begin() + p.first_index + p.index_count
             );
             p.first_index = first;
         }
@@ -1227,10 +1449,14 @@ void LevelScene::mark_solid_primitives(
     // A material's opaque flag alone does not guarantee coverage: vertex alpha
     // may still cut holes. Sorted copies use the same vertices and their new indices.
     m_shadow_solid_primitives.clear();
+    m_moby_vertex_alpha.clear();
+    m_moby_vertex_alpha.reserve(m_models.size());
 
     // For each primitive of each model, whether all its vertices are opaque enough to cast a solid
     // shadow.
-    for (const auto& model : m_models) {
+    for (auto& model : m_models) {
+        model.single_joint = model_single_joint(model, indices, level.vertices, m_materials);
+        m_moby_vertex_alpha.push_back(moby_vertex_alpha(model, indices, level.vertices));
         auto& eligible = m_shadow_solid_primitives.emplace_back();
 
         // A primitive is solid when its indices are in range and every vertex's alpha is finite and
@@ -1309,14 +1535,61 @@ void LevelScene::prepare_static_shadow_geometry(
         || m_lighting->dry_shadow_vertex(std::string(shaders::shadow_depth_vert))
                == shaders::shadow_depth_vert;
 
+    // A custom dry caster shader may depend on inputs outside the built-in caster state.
+    m_near_shadow_sources_static &= position_only;
     // Shadow geometry is made only with enhanced rendering and the plain dry shadow shader.
     if (gl::enhanced_rendering_available() && position_only) {
         // Each static model gets geometry for its shadow ranges with the solid shader allowed.
         for (const auto model : m_opaque) {
             m_shadow_geometry[model] =
                 prepare_shadow_geometry(m_static_shadow_ranges[model][1], level.vertices, indices);
+            // A morphed refinement point stays inside its authored ancestors' convex hull.
+            // Expand terrain chunk bounds by the conservative maximum displacement.
+            if (m_terrain_morph_count
+                && std::ranges::any_of(m_models[model].primitives, [](const Primitive& p) {
+                       return p.terrain_fragment >= 0;
+                   })) {
+                for (auto& chunk : m_shadow_geometry[model]) {
+                    for (int axis = 0; axis < 3; ++axis) {
+                        chunk.low[axis] -= m_terrain_morph_padding[axis];
+                        chunk.high[axis] += m_terrain_morph_padding[axis];
+                    }
+                }
+            }
+            if (tie_morphing_model(model)) {
+                const auto source = m_models[model].material_source.value_or(model);
+                for (auto& chunk : m_shadow_geometry[model]) {
+                    for (int axis = 0; axis < 3; ++axis) {
+                        chunk.low[axis] -= m_tie_morph_padding[source][axis];
+                        chunk.high[axis] += m_tie_morph_padding[source][axis];
+                    }
+                }
+            }
         }
     }
+}
+
+// Same GPU allocation size and indices as Vertex, with the packed surface stream followed by
+// the skin stream. All attributes retain their original precision and representation.
+void LevelScene::upload_split_vertices(std::span<const Vertex> vertices) {
+    std::vector<std::byte> packed(vertices.size_bytes());
+    const auto surface_bytes = vertices.size() * sizeof(SurfaceVertex);
+    for (std::size_t i = 0; i < vertices.size(); ++i) {
+        const auto& vertex = vertices[i];
+        auto* surface = packed.data() + i * sizeof(SurfaceVertex);
+        std::memcpy(surface, &vertex, offsetof(Vertex, joints));
+        std::memcpy(
+            surface + offsetof(SurfaceVertex, light_slot), &vertex.light_slot, sizeof(float)
+        );
+        std::memcpy(
+            packed.data() + surface_bytes + i * sizeof(SkinVertex),
+            reinterpret_cast<const std::byte*>(&vertex) + offsetof(Vertex, joints),
+            sizeof(SkinVertex)
+        );
+    }
+    glBufferData(
+        GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(packed.size()), packed.data(), GL_STATIC_DRAW
+    );
 }
 
 // Writes the level's vertex, position and index buffers.
@@ -1326,12 +1599,7 @@ void LevelScene::upload_level_buffers(
     m_vertex_count = level.vertices.size();
     glGenBuffers(1, &m_vertices);
     glBindBuffer(GL_ARRAY_BUFFER, m_vertices);
-    glBufferData(
-        GL_ARRAY_BUFFER,
-        static_cast<GLsizeiptr>(level.vertices.size() * sizeof(Vertex)),
-        level.vertices.data(),
-        GL_STATIC_DRAW
-    );
+    upload_split_vertices(level.vertices);
     // The same positions again, tightly packed (vertex-position-stream).
     std::vector<float> positions;
 
@@ -1354,13 +1622,74 @@ void LevelScene::upload_level_buffers(
         renderer::render_opt::enabled(renderer::render_opt::Opt::VertexPositionStream);
     // Buffers have no type of their own: the indices are filled through the
     // array target, before any vertex array exists to hold the element binding.
+    std::vector<std::uint16_t> packed;
+    constexpr auto max_short_index = std::numeric_limits<std::uint32_t>::max();
+    if (gl::is_vulkan() && gl::enhanced_rendering_available()
+        && indices.size() <= max_short_index / 2) {
+        for (const auto model_index : m_opaque) {
+            auto& model = m_models[model_index];
+            if (!model.name.starts_with("tie_") && !model.name.starts_with("shrub_")
+                && !model.name.starts_with("moby_")) {
+                continue;
+            }
+
+            std::uint32_t low = std::numeric_limits<std::uint32_t>::max();
+            std::uint32_t high = 0;
+            for (const auto& primitive : model.primitives) {
+                const auto first =
+                    primitive.opaque_first ? primitive.opaque_first : primitive.first_index;
+                if (primitive.index_count == 0
+                    || std::size_t(first) + primitive.index_count > indices.size()) {
+                    continue;
+                }
+                const auto range = std::span(indices).subspan(first, primitive.index_count);
+                const auto bounds = std::ranges::minmax(range);
+                low = std::min(low, bounds.min);
+                high = std::max(high, bounds.max);
+            }
+            if (high < low || high - low > std::numeric_limits<std::uint16_t>::max()
+                || low > std::numeric_limits<int>::max()) {
+                continue;
+            }
+
+            for (auto& primitive : model.primitives) {
+                const auto first =
+                    primitive.opaque_first ? primitive.opaque_first : primitive.first_index;
+                const auto short_first = indices.size() * 2 + packed.size();
+                if (primitive.index_count == 0
+                    || std::size_t(first) + primitive.index_count > indices.size()
+                    || short_first > max_short_index
+                    || primitive.index_count > max_short_index - short_first) {
+                    continue;
+                }
+                primitive.short_first = static_cast<std::uint32_t>(short_first);
+                primitive.short_base = static_cast<int>(low);
+                const auto range = std::span(indices).subspan(first, primitive.index_count);
+                for (const auto index : range) {
+                    packed.push_back(static_cast<std::uint16_t>(index - low));
+                }
+            }
+        }
+    }
+
+    // Both index types share the same GPU buffer; the run's first index uses its own unit.
+    std::vector<std::uint32_t> gpu_indices;
+    std::span<const std::uint32_t> upload = indices;
+    if (!packed.empty()) {
+        gpu_indices = indices;
+        gpu_indices.resize(indices.size() + (packed.size() + 1) / 2);
+        std::memcpy(
+            gpu_indices.data() + indices.size(),
+            packed.data(),
+            packed.size() * sizeof(std::uint16_t)
+        );
+        upload = gpu_indices;
+    }
+    m_index_buffer_words = upload.size();
     glGenBuffers(1, &m_indices);
     glBindBuffer(GL_ARRAY_BUFFER, m_indices);
     glBufferData(
-        GL_ARRAY_BUFFER,
-        static_cast<GLsizeiptr>(indices.size() * sizeof(std::uint32_t)),
-        indices.data(),
-        GL_STATIC_DRAW
+        GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(upload.size_bytes()), upload.data(), GL_STATIC_DRAW
     );
 }
 
@@ -1409,6 +1738,7 @@ void LevelScene::finish_upload(const LevelData& level, renderer::TexturePool& te
     }
 
     m_moby_layout.valid = false;
+    m_folded_moby_source.clear();
     ++m_static_generation;
     glBindVertexArray(0);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -1561,12 +1891,7 @@ std::uint32_t LevelScene::upload_loaded_chunk(
     buffers.index_count = indices.size();
     glGenBuffers(1, &buffers.vertices);
     glBindBuffer(GL_ARRAY_BUFFER, buffers.vertices);
-    glBufferData(
-        GL_ARRAY_BUFFER,
-        static_cast<GLsizeiptr>(vertex_count * sizeof(Vertex)),
-        level.vertices.data() + first_vertex,
-        GL_STATIC_DRAW
-    );
+    upload_split_vertices(std::span(level.vertices).subspan(first_vertex));
     const std::vector<float> positions = packed_positions(level, first_vertex);
 
     glGenBuffers(1, &buffers.positions);
@@ -1613,6 +1938,9 @@ void LevelScene::add_loaded_model(const LevelData& level, Model&& added, const L
     }
 
     add_classic_materials(model, added.primitives);
+    const auto vertices = std::span(level.vertices).subspan(chunk.first_vertex);
+    added.single_joint = model_single_joint(added, chunk.indices, vertices, m_materials);
+    m_moby_vertex_alpha.push_back(moby_vertex_alpha(added, chunk.indices, vertices));
     m_models.push_back(std::move(added));
     m_opaque.push_back(model);
     m_model_chunk.push_back(chunk.number);
@@ -1683,6 +2011,7 @@ void LevelScene::release_textures(renderer::TexturePool& textures) {
 
     textures.remove(m_white);
     m_textures.clear();
+    m_motion_opaque_images.clear();
     m_variants.clear();
     m_white = 0;
 }
@@ -1699,6 +2028,7 @@ void LevelScene::release() {
     m_motion_records_ready = false;
     m_motion_words.data().clear();
     m_motion_batches.clear();
+    m_motion_ranges.clear();
     m_motion_groups.clear();
 
     release_sun_shadows();
@@ -1718,6 +2048,10 @@ void LevelScene::release_sun_shadows() {
 
     m_sun_enabled = m_sun_ready = false;
     m_drawn_cascades = {};
+    m_near_shadow_state.clear();
+    m_shadow_caster_scratch.clear();
+    m_far_shadow_states = {};
+    m_near_shadow_state_valid = false;
     m_kept_cascades = 0;
     glDeleteVertexArrays(1, &m_shadow_compact.vao);
     glDeleteBuffers(1, &m_shadow_compact.instances);
@@ -1750,12 +2084,14 @@ void LevelScene::release_sun_shadows() {
     m_shadow_atlas_active = false;
     release_target(m_static_shadow);
     m_static_keys = {};
+    m_far_terrain_cache = {};
 }
 
 // Empties the shadow draw lists and the hero's shadow state.
 void LevelScene::release_shadow_lists() {
     release_scrolling_shadows();
     m_moby_layout.valid = false;
+    m_folded_moby_source.clear();
 
     // The shadow draw lists hold the old level's groups; empty them.
     for (auto& bucket : m_shadow_draws) {
@@ -1763,6 +2099,7 @@ void LevelScene::release_shadow_lists() {
     }
 
     m_shadow_solid_primitives.clear();
+    m_moby_vertex_alpha.clear();
     m_static_shadow_ranges.clear();
     m_static_shadow_coverage.clear();
     m_prepass_coverage.clear();
@@ -1817,6 +2154,10 @@ void LevelScene::release_groups() {
 
 // Frees the level's vertex, index and model chunk buffers and its light colours.
 void LevelScene::release_level_buffers() {
+    m_terrain_morph_records.release();
+    m_terrain_morph_count = 0;
+    m_tie_morph_records.release();
+    m_tie_morph_count = 0;
     // Free the level's vertex buffer, if one was made.
     if (m_vertices != 0) {
         glDeleteBuffers(1, &m_vertices);
@@ -1835,6 +2176,8 @@ void LevelScene::release_level_buffers() {
         glDeleteBuffers(1, &m_indices);
         m_indices = 0;
     }
+
+    m_index_buffer_words = 0;
 
     // Free the buffers of each chunk of models loaded after the level.
     for (const MeshBuffers& chunk : m_chunks) {
@@ -1908,6 +2251,9 @@ void LevelScene::release_culling() {
 
     m_pvs_models.clear();
     m_terrain_far.clear();
+    m_terrain_lods.clear();
+    m_terrain_lod_active = false;
+    m_terrain_lod_revision = 0;
     m_terrain_chunk = -1;
     m_cpu_indices.clear();
 
@@ -1926,6 +2272,7 @@ void LevelScene::release_culling() {
     m_shrub_draws.clear();
     m_shrub_billboards.clear();
     m_shrub_colours.clear();
+    m_shrub_lod_shapes.clear();
     m_animated_base.clear();
     m_spins.clear();
     m_sky.release();
@@ -1999,7 +2346,9 @@ bool LevelScene::colour_blend_barrier(Layer layer) const {
 
             // Cutout, metal, blended and glass materials draw again after the opaque texels.
             if (material.cutout || material.metal || group.blend
-                || (m_lighting && m_lighting->material_glass(group.model, primitive.material))) {
+                || (m_lighting
+                    && m_lighting
+                           ->material_glass(material_model(group.model), primitive.material))) {
                 return true;
             }
         }
@@ -2100,12 +2449,12 @@ bool LevelScene::terrain_primitive_visible(
 
 // Builds a compact stream only when the terrain visibility mask changes.
 const LevelScene::PvsModel& LevelScene::prepare_terrain_indices(
-    std::uint32_t model, const Pvs::Mask& mask
+    std::uint32_t model, const Pvs::Mask& mask, bool filter
 ) {
     auto& cached = m_pvs_models[model];
 
     // The compact stream is rebuilt only when the mask changed or was never built.
-    if (!cached.valid || cached.mask != mask) {
+    if (!cached.valid || cached.mask != mask || cached.filter != filter) {
         cached.primitives.clear();
         cached.rejected = 0;
         cached.index_bytes = 0;
@@ -2114,7 +2463,7 @@ const LevelScene::PvsModel& LevelScene::prepare_terrain_indices(
         // Keep the visible primitives, their indices copied one after another.
         for (const auto& primitive : m_models[model].primitives) {
             // A primitive the mask hides is counted as rejected.
-            if (!terrain_primitive_visible(primitive, mask)) {
+            if (filter && !terrain_primitive_visible(primitive, mask)) {
                 ++cached.rejected;
                 continue;
             }
@@ -2130,8 +2479,8 @@ const LevelScene::PvsModel& LevelScene::prepare_terrain_indices(
             cached.primitives.push_back(kept);
         }
 
-        // A buffer is needed only when some primitives were rejected and some are left.
-        if (cached.rejected && !visible_indices.empty()) {
+        // LOD indices also need packing to preserve contiguous material and depth draw ranges.
+        if ((cached.rejected || m_terrain_lod_active) && !visible_indices.empty()) {
             // The buffer is made the first time and reused after.
             if (!cached.indices) {
                 glGenBuffers(1, &cached.indices);
@@ -2149,6 +2498,7 @@ const LevelScene::PvsModel& LevelScene::prepare_terrain_indices(
         }
 
         cached.mask = mask;
+        cached.filter = filter;
         cached.valid = true;
     }
 
@@ -2175,7 +2525,7 @@ renderer::RasterInputs LevelScene::classic_colour_inputs(
         add_raster_buffer(m_classic_geometry, m_positions, m_vertex_count * 3 * sizeof(float));
     }
 
-    add_raster_buffer(m_classic_geometry, m_indices, m_cpu_indices.size() * sizeof(std::uint32_t));
+    add_raster_buffer(m_classic_geometry, m_indices, m_index_buffer_words * sizeof(std::uint32_t));
 
     // Each group the colour pass draws gives its buffers and material images.
     for (std::size_t i = 0; i < m_groups[index].size(); ++i) {
@@ -2210,14 +2560,16 @@ void LevelScene::add_classic_group_inputs(const ClassicInputsPass& pass, const G
     }
 
     // The opaque model has reordered indices but uses the same set of materials.
-    if (pass.layer == Layer::Terrain && pass.view.use_pvs) {
-        const auto& original = prepare_terrain_indices(group.model, pass.view.pvs);
+    if (pass.layer == Layer::Terrain && (pass.view.use_pvs || m_terrain_lod_active)) {
+        const auto& original =
+            prepare_terrain_indices(group.model, pass.view.pvs, pass.view.use_pvs);
 
         add_raster_buffer(m_classic_geometry, original.indices, original.index_bytes);
 
         // The terrain's sorted opaque copy gets its own compact stream.
         if (group.model < m_opaque.size() && m_opaque[group.model] != group.model) {
-            const auto& sorted = prepare_terrain_indices(m_opaque[group.model], pass.view.pvs);
+            const auto& sorted =
+                prepare_terrain_indices(m_opaque[group.model], pass.view.pvs, pass.view.use_pvs);
 
             add_raster_buffer(m_classic_geometry, sorted.indices, sorted.index_bytes);
         }
@@ -2281,9 +2633,10 @@ void LevelScene::add_classic_material_images(
             continue;
         }
 
-        const auto& material = m_lighting && !depth_prepass
-                                   ? m_lighting->resolve_material(group.model, slot, original)
-                                   : original;
+        const auto& material =
+            m_lighting && !depth_prepass
+                ? m_lighting->resolve_material(material_model(group.model), slot, original)
+                : original;
         m_classic_material_images.push_back(
             material.image >= 0 ? m_textures[static_cast<std::size_t>(material.image)] : m_white
         );
@@ -2324,7 +2677,8 @@ bool LevelScene::colour_material_visible(
     const Primitive& primitive, const Material& material, std::uint32_t model, bool authored
 ) const {
     const bool original =
-        authored && m_lighting->material_original(model, primitive.appearance_slot());
+        authored
+        && m_lighting->material_original(material_model(model), primitive.appearance_slot());
     return material_pass_visible(primitive, material, authored, original);
 }
 
@@ -2360,7 +2714,7 @@ LevelScene::PreparedLayerColour LevelScene::prepare_layer_colour(const LayerColo
         !mobys && (!colour_batch || state.opaque_colour_phase < 0) && !m_sweep_translucent_off,
         m_lighting && m_lighting->enhanced_materials_enabled(),
         enhanced_rendering_available(),
-        layer == Layer::Terrain && draw.view.use_pvs,
+        layer == Layer::Terrain && (draw.view.use_pvs || m_terrain_lod_active),
         {},
         {}
     };
@@ -2637,7 +2991,9 @@ void LevelScene::gather_group_slots(ColourRound& round, GroupColour& colour) {
     // The translucent pass keeps the stored order: with a winding repair, the full model is
     // filtered in place; else the compact stream serves.
     if (colour.blended_pass && colour.repair) {
-        gather_material_slots(round, colour, m_models[model].primitives, colour.blended_pass, true);
+        gather_material_slots(
+            round, colour, m_models[model].primitives, colour.blended_pass, round.draw.view.use_pvs
+        );
     } else if (colour.blended_pass) {
         // The compact stream serves.
         gather_compact_slots(round, colour, model, colour.blended_pass);
@@ -2648,7 +3004,8 @@ void LevelScene::gather_group_slots(ColourRound& round, GroupColour& colour) {
 void LevelScene::gather_compact_slots(
     ColourRound& round, GroupColour& colour, std::uint32_t model, unsigned passes
 ) {
-    const auto& cached = prepare_terrain_indices(model, round.draw.view.pvs);
+    const auto& cached =
+        prepare_terrain_indices(model, round.draw.view.pvs, round.draw.view.use_pvs);
 
     round.prepared.rejected_primitives +=
         static_cast<std::uint64_t>(cached.rejected) * std::popcount(passes);
@@ -2708,7 +3065,8 @@ unsigned LevelScene::primitive_passes(
     const auto& material = m_materials[static_cast<std::size_t>(primitive.material)];
 
     const bool glass =
-        round.authored && m_lighting->material_glass(group.model, primitive.material);
+        round.authored
+        && m_lighting->material_glass(material_model(group.model), primitive.material);
     const auto& masks = round.masks;
 
     // Static layers draw by the material's kind.
@@ -2830,12 +3188,14 @@ void LevelScene::prepare_group_materials(const ColourRound& round, const GroupCo
     // Each material slot adds its colour, emission and upscaled images.
     for (const int slot : m_prepared_material_slots) {
         const auto& original = m_materials[static_cast<std::size_t>(slot)];
-        const bool glass = round.mobys && round.authored && m_lighting->material_glass(model, slot);
+        const bool glass = round.mobys && round.authored
+                           && m_lighting->material_glass(material_model(model), slot);
 
         auto& material_textures =
             round.mobys && (glass || original.metal) ? m_moby_overlay_textures : colour.textures;
         const auto& material =
-            m_lighting ? m_lighting->resolve_material(model, slot, original) : original;
+            m_lighting ? m_lighting->resolve_material(material_model(model), slot, original)
+                       : original;
         const auto texture = material.image >= 0 ? m_textures[material.image] : m_white;
 
         const auto colours = state.textures.prepare_texture_colours(
@@ -2861,7 +3221,7 @@ void LevelScene::prepare_group_materials(const ColourRound& round, const GroupCo
         m_prepared_materials.push_back(
             {slot,
              &material,
-             m_lighting ? m_lighting->material_variant(model, slot) : 0,
+             m_lighting ? m_lighting->material_variant(material_model(model), slot) : 0,
              colours,
              emission,
              glass}
@@ -3088,7 +3448,8 @@ void LevelScene::cull_group(LayerCulling& cull, std::size_t i) {
     const auto index = static_cast<std::size_t>(cull.layer);
     auto& group = m_groups[index][i];
     auto& camera_counts = m_camera_culling[index];
-    const bool visible = !group.bounded || !group_outside(cull, group);
+    const bool visible = !group.bounded || (cull.layer == Layer::Mobys && cull.camera_culling_off)
+                         || !group_outside(cull, group);
 
     m_colour_visible[index][i] = visible;
     group.gpu_camera = group.gpu_pvs = {};
@@ -3415,7 +3776,9 @@ struct LevelScene::VisibleGroup {
     const RepairedWinding* repair = nullptr;  // Its model's repaired faces, if sorted.
     bool filter_repaired_terrain = false;     // Repaired terrain filtered by the PVS here.
     bool compact_indices = false;             // It draws from a compact stream.
-    std::uint32_t run_first = 0;              // The run's first index.
+    std::uint32_t run_first = 0;              // The run's first draw index.
+    std::uint32_t run_source_first = 0;       // Original range for layer selection.
+    int run_short_base = -1;                  // Negative for the original 32-bit index stream.
     std::uint32_t run_count = 0;              // The run's index count.
     int run_material = -1;                    // The run's material.
     int previous_bulk_material = -1;          // The last opaque run's material (Vulkan stats).
@@ -3565,6 +3928,7 @@ void LevelScene::use_visible_shader(
 
     shader.use();
     glUniformMatrix4fv(shader.uniform("view_projection"), 1, GL_FALSE, drawn.drawn_clip.data());
+    bind_terrain_morph(shader, drawn.draw.layer);
     glUniform1i(shader.uniform("clip_zero_to_one"), drawn.precise ? 1 : 0);
     glUniform1f(shader.uniform("picture_scale"), state.target.picture_scale_x);
 
@@ -4326,18 +4690,40 @@ void LevelScene::set_group_uniforms(
     glUniform1f(program.uniform("effect_reference"), static_cast<float>(reference) / 128.0f);
     glUniform1i(program.uniform("probe_effect"), g.blend == 2 ? 1 : 0);
     glUniform1i(program.uniform("hero_shadow_receiver"), g.hero_shadow_caster ? 1 : 0);
+    glUniform1i(program.uniform("moby_no_script_emission"), g.no_script_emission ? 1 : 0);
 
     // A tie or shrub class merges its point lights at its centre (mesh.vert, point_lit 3); the
     // centre of its bounds stands in for the game's bounding sphere.
-    if (world_point_lit(drawn.draw.layer) == 3 && g.model < m_models.size()) {
-        const Model& model = m_models[g.model];
-
-        glUniform3f(
-            program.uniform("point_lit_centre"),
-            (model.min[0] + model.max[0]) * 0.5f,
-            (model.min[1] + model.max[1]) * 0.5f,
-            (model.min[2] + model.max[2]) * 0.5f
-        );
+    if (!drawn.draw.state.depth_prepass && world_point_lit(drawn.draw.layer) == 3
+        && g.model < m_models.size()) {
+        // Only trust the box for rigid geometry whose class centres it contains.
+        const bool unbounded = !g.bounded || g.floats_on_water
+                               || std::any_of(
+                                   g.cpu_instances.begin(),
+                                   g.cpu_instances.end(),
+                                   [](const auto& instance) { return instance.palette >= 0.f; }
+                               );
+        const auto& model = m_models[g.model];
+        const std::array<float, 3> centre{
+            (model.min[0] + model.max[0]) * .5f,
+            (model.min[1] + model.max[1]) * .5f,
+            (model.min[2] + model.max[2]) * .5f
+        };
+        const bool reaches = unbounded
+                             || (scenery_point_lights_reach_box(m_point_lights, g.low, g.high)
+                                 && std::any_of(
+                                     g.cpu_instances.begin(),
+                                     g.cpu_instances.end(),
+                                     [&](const InstanceData& instance) {
+                                         return scenery_point_lights_reach_centre(
+                                             m_point_lights, centre, instance.matrix
+                                         );
+                                     }
+                                 ));
+        glUniform1i(program.uniform("point_lit"), reaches ? 3 : 0);
+        if (reaches) {
+            glUniform3f(program.uniform("point_lit_centre"), centre[0], centre[1], centre[2]);
+        }
     }
 
     // A moby model's class texture scroll (mesh.vert). Programs hold 0 otherwise, so only a
@@ -4439,9 +4825,11 @@ const std::vector<Primitive>* LevelScene::group_primitives(
 
     // PVS-culled terrain draws from its compact stream, unless repaired faces are filtered in
     // place.
-    if (gpu_view.use_pvs && drawn.draw.layer == Layer::Terrain && !group.filter_repaired_terrain) {
-        const auto& cached =
-            drawn.prepared ? m_pvs_models[model] : prepare_terrain_indices(model, gpu_view.pvs);
+    if ((gpu_view.use_pvs || m_terrain_lod_active) && drawn.draw.layer == Layer::Terrain
+        && !(group.repair && step.translucent)) {
+        const auto& cached = drawn.prepared
+                                 ? m_pvs_models[model]
+                                 : prepare_terrain_indices(model, gpu_view.pvs, gpu_view.use_pvs);
 
         // An unprepared step counts the primitives it rejects here.
         if (!drawn.prepared) {
@@ -4449,7 +4837,7 @@ const std::vector<Primitive>* LevelScene::group_primitives(
         }
 
         // The compact stream serves only when the PVS hid some primitives.
-        if (cached.rejected) {
+        if (cached.rejected || cached.index_bytes) {
             primitives = &cached.primitives;
             group.compact_indices = !primitives->empty();
 
@@ -4486,8 +4874,24 @@ void LevelScene::add_run_primitive(
         count = p.glow_count;
     }
 
+    const auto source_first = first;
+    if (drawn.mobys && drawn.enhanced_materials && step.pass == kMobySolid && !group.compact_indices
+        && !group.repair && p.opaque_first != 0 && !step.effects && !step.translucent
+        && !step.metal) {
+        first = p.opaque_first;
+    }
+
+    int short_base = -1;
+    if (drawn.enhanced_materials && p.short_base >= 0 && !group.compact_indices && !group.repair
+        && !step.effects && !step.metal && !step.translucent
+        && (drawn.mobys ? step.pass == kMobySolid : step.pass <= 1)) {
+        first = p.short_first;
+        short_base = p.short_base;
+    }
+
     // A primitive that continues the run, in material and indices, extends it.
-    if (group.run_count != 0
+    if (group.run_count != 0 && short_base == group.run_short_base
+        && source_first == group.run_source_first + group.run_count
         && (p.material == group.run_material || (drawn.draw.state.depth_prepass && step.solid))
         && first == group.run_first + group.run_count) {
         group.run_count += count;
@@ -4496,6 +4900,8 @@ void LevelScene::add_run_primitive(
 
     flush_run(drawn, step, group);
     group.run_first = first;
+    group.run_source_first = source_first;
+    group.run_short_base = short_base;
     group.run_count = count;
     group.run_material = p.material;
 }
@@ -4513,8 +4919,8 @@ bool LevelScene::step_draws_primitive(
 
     const auto& material = m_materials[static_cast<std::size_t>(p.material)];
 
-    const bool glass =
-        drawn.enhanced_materials && m_lighting->material_glass(group.g.model, p.material);
+    const bool glass = drawn.enhanced_materials
+                       && m_lighting->material_glass(material_model(group.g.model), p.material);
     const bool other_pass = glass ? glass_outside_step(drawn, step) : material.metal != step.metal;
 
     // Glass draws only in the moby metal step or the static blended pass, never in the prepass;
@@ -4526,6 +4932,35 @@ bool LevelScene::step_draws_primitive(
     // Materials the colour pass hides are skipped.
     if (!colour_material_visible(p, material, group.g.model, drawn.enhanced_materials)) {
         return false;
+    }
+
+    // The effect depth and blend steps partition the same alpha range. Skip ranges which
+    // cannot meet the active test instead of drawing and discarding every fragment.
+    if (drawn.mobys && step.effects && group.g.blend != 2
+        && group.g.model < m_moby_vertex_alpha.size()) {
+        const auto& resolved =
+            drawn.enhanced_materials
+                ? m_lighting->resolve_material(material_model(group.g.model), p.material, material)
+                : material;
+        const float alpha = resolved.colour[3];
+        const auto vertices = m_moby_vertex_alpha[group.g.model];
+        const auto tint = group.g.tint_alpha;
+        if (std::isfinite(alpha) && alpha >= 0 && std::isfinite(vertices[1])
+            && std::isfinite(tint[1])) {
+            const bool opaque = resolved.image < 0
+                                || (std::size_t(resolved.image) < m_motion_opaque_images.size()
+                                    && m_motion_opaque_images[resolved.image]);
+            const float maximum = vertices[1] * tint[1] * alpha;
+            const float minimum = opaque ? vertices[0] * tint[0] * alpha : 0.f;
+            const float reference = float(effect_reference(group.g.blend)) / 128.f;
+            const bool exact_opaque =
+                opaque && vertices[0] == 1.f && tint[0] == 1.f && alpha == 1.f;
+            if (!effect_alpha_split_possible(
+                    step.moby_step, minimum, maximum, reference, exact_opaque
+                )) {
+                return false;
+            }
+        }
     }
 
     // The glow pass draws a glow packet's faces only: the rest would be discarded.
@@ -4584,7 +5019,9 @@ void LevelScene::flush_run(VisibleLayer& drawn, VisibleStep& step, VisibleGroup&
 
     // Legacy reflection families can differ by model even without an authored catalog.
     if (enhanced_material && step.metal) {
-        m_lighting->bind_material(*drawn.program, group.g.model, group.run_material, original);
+        m_lighting->bind_material(
+            *drawn.program, material_model(group.g.model), group.run_material, original
+        );
     }
 
     // Different object types may share an original material while selecting different authored properties.
@@ -4665,7 +5102,9 @@ std::uint64_t LevelScene::run_variant(
         return prepared->variant;
     }
 
-    return enhanced ? m_lighting->material_variant(group.g.model, group.run_material) : 0;
+    return enhanced
+               ? m_lighting->material_variant(material_model(group.g.model), group.run_material)
+               : 0;
 }
 
 // The run's material: the prepared one, else the lighting's resolved one when enhanced, else the
@@ -4678,9 +5117,10 @@ const Material& LevelScene::resolve_run_material(
         return *run.prepared->material;
     }
 
-    return run.enhanced
-               ? m_lighting->resolve_material(group.g.model, group.run_material, run.original)
-               : run.original;
+    return run.enhanced ? m_lighting->resolve_material(
+                              material_model(group.g.model), group.run_material, run.original
+                          )
+                        : run.original;
 }
 
 // Whether the run is glass, in the metal step only: by its prepared bindings, else by the
@@ -4698,7 +5138,8 @@ bool LevelScene::run_glass(
         return run.prepared->glass;
     }
 
-    return run.enhanced && m_lighting->material_glass(group.g.model, group.run_material);
+    return run.enhanced
+           && m_lighting->material_glass(material_model(group.g.model), group.run_material);
 }
 
 // Binds the run's material: its emission, texture, cutout flag and colour, each only when it
@@ -4774,7 +5215,11 @@ void LevelScene::bind_run_emission(
 
     // Authored materials bind their own properties; metal ones were bound above.
     if (run.enhanced && !step.metal) {
-        m_lighting->bind_material(program, group.g.model, group.run_material, m);
+        m_lighting->bind_material(program, material_model(group.g.model), group.run_material, m);
+    }
+    // The matte pipeline specialisation is only useful for depth-matched opaque material draws.
+    if (!run.enhanced || step.metal || !step.depth_matched) {
+        glUniform1i(program.uniform("ordinary_material"), 0);
     }
 
     const auto at = program.uniforms(kRunEmissionUniforms);
@@ -4855,7 +5300,7 @@ void LevelScene::draw_run(
         glCullFace(GL_BACK);
     }
 
-    submit_run(drawn, group, first_index, group.run_count);
+    submit_run(drawn, group, first_index, group.run_count, group.run_short_base);
 
     // Face culling is off again for the next run.
     if (back_faces_first) {
@@ -4886,7 +5331,7 @@ void LevelScene::draw_run_layers(
     // Extra surfaces own their displaced depth; they cannot reuse the body's equal test.
     const int layers =
         drawn.mobys && step.pass == 0 && !state.depth_prepass && m_lighting
-            ? m_lighting->surface_layers(group.g.model, group.run_first, group.run_count)
+            ? m_lighting->surface_layers(group.g.model, group.run_source_first, group.run_count)
             : 0;
 #if defined(OPENRAC_VULKAN)
     // Count the opaque runs that follow a run of the same material, for the batching stats.
@@ -4904,7 +5349,7 @@ void LevelScene::draw_run_layers(
         // Draw each surface layer in turn, after the body.
         for (int layer_index = 1; layer_index <= layers; ++layer_index) {
             m_lighting->bind_surface_layer(*drawn.program, layer_index);
-            submit_run(drawn, group, group.run_first, group.run_count);
+            submit_run(drawn, group, group.run_source_first, group.run_count);
             ++state.stats.draw_calls;
             state.stats.triangles += static_cast<std::uint64_t>(group.run_count / 3)
                                      * static_cast<std::uint64_t>(group.instances);
@@ -4919,7 +5364,11 @@ void LevelScene::draw_run_layers(
 // Submits `count` indices from `first` for the group's instances, counted and timed when
 // profiling.
 void LevelScene::submit_run(
-    VisibleLayer& drawn, const VisibleGroup& group, std::uint32_t first, std::uint32_t count
+    VisibleLayer& drawn,
+    const VisibleGroup& group,
+    std::uint32_t first,
+    std::uint32_t count,
+    int short_base
 ) {
     // Count the draws, indirect or direct, when profiling.
     if (drawn.profile) {
@@ -4928,7 +5377,7 @@ void LevelScene::submit_run(
 
     const CpuInterval submission(drawn.profile ? &drawn.breakdown.submission : nullptr);
 
-    submit_instances(group.batch, first, count, group.instances);
+    submit_instances(group.batch, first, count, group.instances, short_base);
 }
 
 // Restores the GL state the layer changed, and publishes its profile and gauges.

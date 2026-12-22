@@ -264,11 +264,18 @@ bool compile_program_fresh(
 
     out = CompiledProgram{};
 
-    // Both graphics stages must pass optimization before shared reflection is published.
+    // Both graphics stages must compile before shared reflection is published.
     if (compute.empty()) {
+        const bool preserve_fragment_control_flow =
+            fragment.find("#define OPENRAC_PRESERVE_SPIRV_CONTROL_FLOW") != std::string::npos;
         // A failure in either stage fails the whole program.
         if (!compile_spirv(*program.getIntermediate(EShLangVertex), out.vertex, log)
-            || !compile_spirv(*program.getIntermediate(EShLangFragment), out.fragment, log)) {
+            || !compile_spirv(
+                *program.getIntermediate(EShLangFragment),
+                out.fragment,
+                log,
+                preserve_fragment_control_flow
+            )) {
             return false;
         }
     } else {

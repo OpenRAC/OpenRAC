@@ -64,7 +64,9 @@ inline constexpr int kManifestFormat = 4;
 // bound to the selected paint even when their texture slots are occupied; 22 with his other looks
 // in the flights too; 23 with the skeleton of a class whose bind pose has a sheared joint; 24 with
 // the ties' second pass that covers their faces (Hrugis Cloud's strut lamps).
-inline constexpr int kManifestFormatNewest = 24;
+// Rac1 and Going Commando, 25 with authored terrain, tie, shrub and moby LODs.
+inline constexpr int kRac1ManifestFormat = 25;
+inline constexpr int kManifestFormatNewest = 25;
 
 // One vertex of the level's shared vertex array, as every model's primitives index it.
 struct Vertex {
@@ -157,6 +159,10 @@ struct Primitive {
     std::uint32_t glow_count = 0;
     bool enhanced_only = false;    // Standard replacement for geometry found only in a retail pass.
     int appearance_material = -1;  // Chrome coverage follows this editable colour/replacement slot.
+    std::uint32_t opaque_first = 0;  // Optional cache-ordered copy for solid moby draws.
+    // Packed model-local draw indices in the level's Vulkan 16-bit index buffer.
+    std::uint32_t short_first = 0;
+    int short_base = -1;
 
     // Returns the material slot the appearance settings apply to: appearance_material if set, else
     // material.
@@ -203,6 +209,15 @@ struct Model {
     Vec3 preview_min{}, preview_max{};
     // True once preview_min and preview_max hold the bounds of the preview poses.
     bool preview_bounds = false;
+    // All referenced vertices have exactly one common full-weight joint, if present.
+    int single_joint = -1;
+    // A render-only LOD inherits authored material bindings from its original model.
+    std::optional<std::uint32_t> material_source;
+};
+
+struct ModelLod {
+    std::uint32_t model = 0;
+    float distance = 0.0f;
 };
 
 // One placed copy of a model: a tie, shrub, moby, terrain or sky instance.
@@ -401,6 +416,9 @@ struct LevelData {
     std::vector<std::shared_ptr<const renderer::texture_pack::Animation>> image_animations;
     // Parallel to images (or shorter): a texture pack KTX2's picture of each in GPU blocks, or null.
     std::vector<std::shared_ptr<const renderer::CompressedImage>> image_blocks;
+    // Baked ASTC blocks of the original opaque images, separate from texture-pack replacements.
+    std::vector<std::shared_ptr<const renderer::CompressedImage>> original_image_blocks;
+    std::filesystem::path original_texture_cache{};
     // Parallel to images (or shorter): a PCSX2 pack's picture of each, drawn by the GPU in place of
     // the image (the image keeps the original texels), in blocks or texels, or empty. Shared with
     // the pack's cache.
@@ -419,6 +437,7 @@ struct LevelData {
     std::vector<SpinAnimation> spins;
     // Moby classes: model and whether it is the stand-in box, for placing live mobys.
     std::map<int, std::pair<std::uint32_t, bool>> moby_classes;
+    std::map<std::uint32_t, ModelLod> moby_lods;
     // Up Your Arsenal's moby palettes (manifest "moby_palettes"): by a moby class's model and a
     // palette number, the copy of the model wearing that palette's textures, for a live moby that
     // picks it (host::LiveMoby::palette). Empty for an export without them (rac3 format < 19).
@@ -478,6 +497,11 @@ struct LevelData {
     // be, by the game's number (-1 where one is missing).
     int variant_image = -1;
     std::vector<int> variant_images;
+
+    // Render-only LOD models use the original model's material and class identities.
+    [[nodiscard]] std::uint32_t material_model(std::uint32_t model) const {
+        return model < models.size() ? models[model].material_source.value_or(model) : model;
+    }
 };
 
 // The world centre of `model`'s bounds drawn at `matrix`.
@@ -499,7 +523,13 @@ struct LevelLoadOptions {
     void (*prepare_geometry)(LevelData&) = nullptr;
     // Marks reviewed destructible placements for exclusion from probe transport.
     bool exclude_destructible_scenery = false;
+    // Optional authored lower-detail geometry for runtime drawing only.
+    bool render_lods = false;
+    // Optional baker-produced cache for the original textures on ASTC-capable devices.
+    std::filesystem::path original_texture_cache{};
 };
+
+void load_moby_lods(LevelData& level);
 
 // Load a level directory. Returns false with a reason if the manifest or a
 // mesh cannot be read; a missing texture only counts in missing_images.

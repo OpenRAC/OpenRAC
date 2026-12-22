@@ -137,7 +137,7 @@ void main() {
 
     args[at + 2] = src[record + 1];
 
-    args[at + 3] = 0;
+    args[at + 3] = src[record + 3];
 
     args[at + 4] = outBase;
 
@@ -171,7 +171,7 @@ void main() {
 
     for (uint chunk = 0; chunk < count; chunk += 64) {
 
-        uint index = chunk + lane, base = begin + index * 38;
+        uint index = chunk + lane, base = begin + index * 36;
 
         bool visible = index < count;
 
@@ -263,9 +263,9 @@ void main() {
 
         if (visible) {
 
-            uint target = (outputBase + total + prefix[lane] - 1) * 30;
+            uint target = (outputBase + total + prefix[lane] - 1) * 28;
 
-            for (uint w = 0; w < 30; ++w) {
+            for (uint w = 0; w < 28; ++w) {
 
                 dst[target + w] = candidate(resident, base + 8 + w);
 

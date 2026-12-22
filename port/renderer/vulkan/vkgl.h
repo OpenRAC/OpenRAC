@@ -191,8 +191,15 @@ renderer::GpuInstanceBatch gpu_instances(
 // Draws `index_count` indices from `first_index` for each visible instance of `batch`. False
 // with no context, or when the draw cannot be recorded.
 bool draw_gpu_instances(
-    renderer::GpuInstanceBatch batch, unsigned first_index, unsigned index_count
+    renderer::GpuInstanceBatch batch,
+    unsigned first_index,
+    unsigned index_count,
+    bool short_indices = false,
+    int base_vertex = 0
 );
+
+// Draws model-local 16-bit indices, retaining the global vertex ID through base_vertex.
+bool draw_short_indexed_instances(unsigned first, unsigned count, int instances, int base_vertex);
 
 // Consecutive ranges sharing all current state, each for its own instance group of `page`'s
 // page. No per-draw materials.

@@ -214,6 +214,9 @@ void Settings::apply_enhanced_preset(EnhancedPreset preset) {
     gtao = values.ambient_occlusion;
     modern_water = values.water;
     reflection_probes = values.reflections;
+    if (preset == EnhancedPreset::Classic) {
+        draw_distance = 100;
+    }
     early_lighting_quality = renderer::EarlyLightingQuality::Normal;
 }
 
@@ -228,8 +231,10 @@ EnhancedPreset Settings::enhanced_preset() const {
         const PresetValues& values = kPresets[n];
 
         // A preset matches only when every option it sets is as it sets it.
+        const bool distance_matches =
+            n != static_cast<int>(EnhancedPreset::Classic) || original_draw_distance();
         if (render_scale == values.render_scale && effects_detail == values.detail
-            && matches_preset_quality(*this, values)) {
+            && distance_matches && matches_preset_quality(*this, values)) {
             return static_cast<EnhancedPreset>(n);
         }
     }
@@ -694,7 +699,7 @@ struct FileKeys {
     bool has_vsync = false;
     bool has_menu_button = false;  // menu_button read: an older menu_bar_button does not count
     bool has_frame_rate = false;
-    bool has_effects_detail = false;  // a file from before it follows the preset it matches
+    bool has_effects_detail = false;     // a file from before it follows the preset it matches
     bool has_reflection_probes = false;  // a file from before it had them with bounced light
     // A file from before the strafe was a mod: its `strafe` or `lock_strafe` is left out, and said
     // once.

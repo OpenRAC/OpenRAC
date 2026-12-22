@@ -689,7 +689,7 @@ int main(int argc, char** argv) try {
         test::check_trace(
             *trace,
             on ? "upscaling on" : "upscaling off",
-            on ? "17982578193fd65f" : "04ff1f7671b8c140"
+            on ? "17982578193fd65f" : "f0ceda238b145316"
         );
     }
 

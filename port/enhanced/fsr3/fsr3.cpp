@@ -334,7 +334,11 @@ bool Fsr3::State::prepare_camera(TemporalFrame frame, float sharpness, std::stri
     }
 
     view.size = size;
-
+    if (!plain) {
+        frame.input.camera.unjittered_projection = camera.projection;
+        // Halton jitter is in [-0.5, 0.5) render pixels. The bound is independent of phase.
+        frame.input.camera.temporal_jitter_margin = {1.f / float(size[0]), 1.f / float(size[1])};
+    }
     return true;
 }
 
@@ -394,6 +398,8 @@ bool Fsr3::begin(
     TemporalFrame frame, renderer::TemporalQuality quality, float sharpness, std::string& error
 ) {
     State& state = *m_state;
+    frame.input.camera.unjittered_projection.reset();
+    frame.input.camera.temporal_jitter_margin = {};
 
     vkgl::set_texture_lod_bias(0.0f);
 

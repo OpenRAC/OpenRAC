@@ -40,7 +40,28 @@ using namespace gl;
 // Unknown providers opt out; a failed optional shader also retains the complete material.
 class FallbackMaterial final : public renderer::EffectMaterial {
 public:
-    FallbackMaterial(bool fail, bool rebind) : m_fail(fail), m_rebind(rebind) {}
+    FallbackMaterial(bool fail, bool rebind, bool suppress = false)
+        : m_fail(fail),
+          m_rebind(rebind),
+          m_suppress(suppress) {}
+
+    unsigned empty_binds = 0;
+    unsigned empty_draws = 0;
+
+    std::optional<renderer::EffectMesh> mesh(
+        const renderer::EffectStrip& strip, std::span<const renderer::EffectVertex>
+    ) override {
+        if (m_suppress && strip.surface == 7) {
+            return renderer::EffectMesh{};
+        }
+        return std::nullopt;
+    }
+
+    void draw_mesh(const renderer::Shader&, const renderer::EffectMesh& mesh) override {
+        if (mesh.draws == 0) {
+            ++empty_draws;
+        }
+    }
 
     std::string fragment_source() const override {
         return "vec3 effect_material(vec3 rgb){return rgb;}\n";
@@ -74,11 +95,15 @@ public:
 
     void bind(
         const renderer::Shader&,
-        std::uint32_t,
+        std::uint32_t surface,
         const renderer::FrameInput&,
         const renderer::EffectUvMotion&,
         const renderer::EffectSceneSnapshot&
-    ) override {}
+    ) override {
+        if (m_suppress && surface == 7) {
+            ++empty_binds;
+        }
+    }
 
     void release() override {
         glDeleteBuffers(1, &m_buffer);
@@ -88,6 +113,7 @@ public:
 private:
     bool m_fail;
     bool m_rebind;
+    bool m_suppress;
     unsigned m_buffer = 0;
 };
 
@@ -350,6 +376,81 @@ void check_opaque_upload_order() {
     }
 }
 
+// Suppressed resident strips still upload textures for the following real strip, but need no
+// material binding or draw callback of their own.
+void check_empty_resident_strip() {
+    const auto draw = [](bool suppressed) {
+        renderer::FrameBuffer target;
+        renderer::TexturePool textures;
+        std::string error;
+        CHECK(target.create(16, 16, error));
+        renderer::RenderState state{textures, {target.id(), 16, 16}, {}};
+        auto material = std::make_unique<FallbackMaterial>(false, false, true);
+        auto* observed = material.get();
+        renderer::EffectRenderer effects(
+            "empty strip fixture",
+            renderer::EffectPart::Rest,
+            renderer::Bucket::Particles,
+            std::move(material)
+        );
+        CHECK(effects.init(state, error));
+        constexpr unsigned block = 0x100;
+        renderer::ImageUpload transfer{block, 1, renderer::gs::kPsmct32, 0, 0, 64, 32, {}};
+        transfer.data.resize(64 * 32 * 4);
+        for (std::size_t i = 0; i < transfer.data.size(); i += 4) {
+            transfer.data[i + 2] = transfer.data[i + 3] = 128;
+        }
+        textures.upload(transfer);
+        for (std::size_t i = 0; i < transfer.data.size(); i += 4) {
+            transfer.data[i] = 128;
+            transfer.data[i + 2] = 0;
+        }
+        const std::array<renderer::EffectVertex, 6> vertices{
+            {{-1, -1, .5f, 0, 0, 0x80808080},
+             {1, -1, .5f, 0, 0, 0x80808080},
+             {-1, 1, .5f, 0, 0, 0x80808080},
+             {-1, -1, .5f, 0, 0, 0x80808080},
+             {1, -1, .5f, 0, 0, 0x80808080},
+             {-1, 1, .5f, 0, 0, 0x80808080}}
+        };
+        std::array<renderer::EffectStrip, 2> strips{};
+        for (auto& strip : strips) {
+            strip.count = 3;
+            strip.tex0 = block | (1ull << 34);
+            strip.alpha = 0;
+            strip.z_masked = true;
+        }
+        strips[0].surface = 7;
+        strips[1].first = 3;
+        auto& uploader = strips[suppressed ? 0 : 1];
+        uploader.uploads = 0;
+        uploader.upload_count = 1;
+        const std::array uploads{transfer};
+        renderer::FrameInput input;
+        input.strip_vertices = vertices;
+        input.strips = std::span(strips).subspan(suppressed ? 0 : 1);
+        input.effect_uploads = uploads;
+        glBindFramebuffer(GL_FRAMEBUFFER, target.id());
+        glViewport(0, 0, 16, 16);
+        glDisable(GL_SCISSOR_TEST);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glDepthMask(GL_TRUE);
+        glClearColor(0, 0, 0, 0);
+        glClearDepth(0);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        effects.render(input, state);
+        CHECK(observed->empty_binds == 0);
+        CHECK(observed->empty_draws == 0);
+        CHECK(state.stats.draw_calls == 1);
+        const auto pixels = target.read_rgba();
+        CHECK(std::ranges::any_of(pixels, [](auto byte) { return byte != 0; }));
+        effects.release();
+        target.release();
+        return pixels;
+    };
+    CHECK(draw(true) == draw(false));
+}
+
 // Compare the separable FFT against direct synthesis at an off-axis grid point.
 void check_ocean_fft(bool fine) {
     using namespace enhanced::water_detail;
@@ -602,6 +703,7 @@ int main(int argc, char** argv) {
     if (mode.empty()) {
         check_opaque_effects();
         check_opaque_upload_order();
+        check_empty_resident_strip();
     }
 
     // Ocean-only modes.

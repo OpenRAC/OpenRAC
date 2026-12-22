@@ -80,6 +80,15 @@ bool receivers_inside(
     const renderer::Mat4& matrix
 );
 
+// Exact near-map reuse requires the same projection and the complete receiver filter footprint
+// inside the previous, padded caster volume.
+bool near_receivers_inside(
+    const std::array<renderer::Vec3, 8>& corners,
+    const SunCascades::CasterVolume& volume,
+    const renderer::Mat4& drawn_matrix,
+    const renderer::Mat4& matrix
+);
+
 // What a sun cascade's static casters (terrain, ties, shrubs) in the static shadow cache were
 // drawn for (shadow-static-cache, docs/port/RENDER_PERF.md, R-18): the cascade's snapped
 // view-projection, its caster volume (the receiver footprint, which follows the camera), whether

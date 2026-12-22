@@ -24,7 +24,7 @@ namespace {
 constexpr unsigned kFirstUnit = 28;
 constexpr std::size_t kAuthorLimit = 4096;
 // Counts below this avoid compute overhead; GPU fixtures measure both paths independently.
-constexpr unsigned kMinimumTiledLights = 16;
+constexpr unsigned kMinimumTiledLights = 9;
 }  // namespace
 
 // Keep every enhanced material on the same iterator and standalone-fixture fallback.

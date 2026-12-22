@@ -2,7 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Early lighting: diffuse light and shadow worked out at low resolution before the world draws,
-// then upsampled in the mesh shader.
+// then upsampled in compute or in the mesh shader.
 
 #pragma once
 
@@ -43,13 +43,19 @@ public:
     ) const;
     // Returns true when the cache was written this frame for this target and viewport.
     bool matches(const renderer::FrameInput& input, const renderer::RenderState& state) const;
-    // Borrows both cache buffers only for the matching view; allocations survive the frame's draws.
+    // Borrows cache buffers only for the matching view; allocations survive the frame's draws.
     std::span<const unsigned> buffers(
         const renderer::FrameInput& input, const renderer::RenderState& state
     ) const;
 
-    // Returns the cache buffers and their texture views.
-    renderer::EarlyLightingCache cache() const { return {m_buffers, m_textures}; }
+    // Returns the coarse cache views and the resolved buffer when available.
+    renderer::EarlyLightingCache cache() const {
+        auto buffers = m_buffers;
+        if (!m_upscaled) {
+            buffers[2] = 0;
+        }
+        return {buffers, m_textures};
+    }
 
     // Frees the GPU resources.
     void release();
@@ -73,14 +79,26 @@ private:
     ) const;
     // Runs the pass over the cells of `layout`. False with `error` set when its graph cannot run.
     bool dispatch(const CacheLayout& layout, std::string& error) const;
+    bool upscale(
+        unsigned depth,
+        const renderer::FrameInput& input,
+        const renderer::RenderTarget& target,
+        const std::function<void(const renderer::Shader&)>& bind_lighting,
+        std::string& error
+    );
     // Binds the cloud noise to `shader`, or turns it off.
     void bind_cloud_noise(const renderer::Shader& shader, bool enabled) const;
 
     // Shadow filtering Soft's and Fast's, each for 2x2 and 4x4 cells (early-lighting-quarter).
     std::array<renderer::Shader, 4> m_compute;
     int m_scale = 2;  // Pixels a side of the cells the last render wrote.
-    // Lighting and guide buffers, and their views.
-    std::array<unsigned, 2> m_buffers{}, m_textures{};
+    // Coarse lighting, guides, and optional per-pixel lighting; views of the two coarse buffers.
+    std::array<unsigned, 3> m_buffers{};
+    std::array<unsigned, 2> m_textures{};
+    std::array<renderer::Shader, 2> m_upscale;  // One specialised variant for each coarse scale.
+    std::size_t m_upscale_bytes = 0;
+    bool m_upscaled = false;
+    bool m_upscale_failed = false;
     unsigned m_cloud_noise = 0;  // Cloud noise texture.
     // Size the cache was written for.
     int m_width = 0, m_height = 0;

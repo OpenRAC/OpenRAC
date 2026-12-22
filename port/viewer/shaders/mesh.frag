@@ -13,13 +13,26 @@ in vec4 v_colour;
 in vec3 v_normal;
 in vec3 v_world_position;
 in vec4 v_probe_multiplier;
-flat in vec4 v_probe_selector;
 flat in int v_lit;
+#if defined(OPENRAC_STATIC_COLOUR)
+// Static scenery has no live-moby lighting selector, material override or glow.
+// Avoid carrying these constant values through the vertex/fragment interface.
+#define v_probe_selector (vec4(0.0))
+#define v_glow (0)
+#define v_mod_material (0)
+#define v_mod_rgb (vec3(0.0))
+#define v_script_emission (vec3(0.0))
+#define v_probe_ambient (vec3(0.5))
+#else
+flat in vec4 v_probe_selector;
 flat in int v_glow;
 flat in int v_mod_material;  // a mod's material on the moby (mesh.vert): 2 platinum, 3 obsidian, 4 energy
 flat in vec3 v_mod_rgb;      // the moby's tint (mesh.vert), the mod's rgb: obsidian's glow colour
+// openrac_mode: moby_no_script_emission
+uniform int moby_no_script_emission;
 in vec3 v_script_emission;
 flat in vec3 v_probe_ambient;
+#endif
 #ifdef OPENRAC_ENHANCED_RENDERING
 in vec3 v_key_share;  // the part of the colour the sun gave (mesh.vert); x below 0 when unknown
 #endif
@@ -62,6 +75,8 @@ uniform vec4 fog_colour;  // FOGCOL; w = 1: fog on
 uniform mat4 view;
 #ifdef OPENRAC_ENHANCED_RENDERING
 uniform int gtao_enabled;
+// openrac_mode: ordinary_material
+uniform int ordinary_material;
 uniform vec3 material_emission;
 uniform sampler2D emission_texture;
 uniform int emission_vertex_colour;
@@ -424,6 +439,7 @@ vec3 emission_texel(bool authored_tint) {
 }
 
 vec3 authored_emission() {
+    if (ordinary_material != 0) return vec3(0);
     vec3 emitted = vec3(0.0);
     if (any(greaterThan(material_emission, vec3(0.0)))) {
         vec3 radiance = emission_texel(emission_vertex_colour != 0);
@@ -438,8 +454,13 @@ vec3 authored_emission() {
 
 vec3 surface_emission(vec4 texel) {
     // Scripted brightness follows the original encoded GS modulation, then decodes once.
-    return probe_linear(clamp(texel.rgb * v_script_emission, vec3(0.0), vec3(1.0)))
-        + authored_emission();
+#ifndef OPENRAC_STATIC_COLOUR
+    if (moby_no_script_emission == 0) {
+        return probe_linear(clamp(texel.rgb * v_script_emission, vec3(0.0), vec3(1.0)))
+            + authored_emission();
+    }
+#endif
+    return authored_emission();
 }
 
 uniform int probe_look_count;
@@ -484,7 +505,7 @@ vec3 wet_coat(vec3 linear_colour, vec3 n, vec3 toward_camera, float visibility) 
     vec4 colour;
     vec3 travel;
     probe_directional_light(0, v_probe_selector, colour, travel);
-    vec3 light = probe_unit(-travel), eye = probe_unit(toward_camera);
+    vec3 light = -travel, eye = probe_unit(toward_camera);
     float roughness = mix(hero_wetness_material.z, hero_wetness_material.w, wet);
     vec3 radiance = max(colour.rgb, vec3(0.)) * probe_sunlight_scale;
 #ifdef OPENRAC_CLOUD_SHADOWS
@@ -496,8 +517,9 @@ vec3 wet_coat(vec3 linear_colour, vec3 n, vec3 toward_camera, float visibility) 
     LOCAL_LIGHT_LOOP(i) {
         vec4 position = LOCAL_POSITION(i);
         vec3 delta = position.xyz - v_world_position;
-        float distance = length(delta);
-        if (position.w <= 0. || distance >= position.w || distance <= 1e-6) continue;
+        float distance_squared = dot(delta, delta);
+        if (position.w <= 0. || distance_squared >= position.w * position.w || distance_squared <= 1e-12) continue;
+        float distance = sqrt(distance_squared);
         vec3 local_radiance = max(LOCAL_COLOUR(i).rgb, vec3(0.))
             * LOCAL_ATTENUATION(distance,position.w) * LOCAL_CONE(i, delta / distance);
         shine += local_radiance * ggx_specular(n, eye, delta / distance, roughness, hero_wetness_f0);
@@ -516,23 +538,10 @@ vec3 wet_coat(vec3 linear_colour, vec3 n, vec3 toward_camera, float visibility) 
 vec3 wet_coat(vec3 linear_colour,vec3 n,vec3 toward_camera,float visibility) {return linear_colour;}
 #endif
 
-// The original ambient as the floor of a moby's diffuse GI (indirect / pi). The ambient is a
-// multiplier of gamma-encoded texels, so its linear equivalent is its 2.2 power; the GI's missing
-// luminance is added in the ambient's hue, so brighter GI (sky, bounces, emitters) is kept as baked.
-vec3 retail_ambient_floor(vec3 indirect, vec3 ambient) {
-    vec3 floor_linear = pow(clamp(ambient, vec3(0.0), vec3(2.0)), vec3(2.2));
-    const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
-    float wanted = dot(floor_linear, luma);
-    float deficit = wanted - dot(indirect, luma) / 3.14159265359;
-    if (wanted <= 1e-4 || deficit <= 0.0) {
-        return indirect;
-    }
-    return indirect + floor_linear * (deficit / wanted) * 3.14159265359;
-}
-
 vec3 standard_surface(vec3 diffuse, vec3 albedo, vec3 indirect, vec3 n, vec3 toward_camera,
                       vec4 selector, float visibility, float fill_visibility, vec3 receiver_normal) {
     bool metal_packet = metal_pass != 0;
+    if (ordinary_material != 0 && !metal_packet) return diffuse;
     vec3 optics = metal_packet ? object_reflection_material : material_dielectric;
     if ((!metal_packet && probe_mode != 1) || translucent_pass != 0 || effect_pass != 0
         || optics.x <= 0.) {
@@ -573,14 +582,14 @@ vec3 probe_surface(vec4 texel, vec3 original) {
         return original;
     }
     // Apply authored appearance over retail lighting when there is no probe receiver.
-    if ((material_fallback & 4) != 0) return original;
-    if ((probe_mode == 0 || probe_receiver == 0) && material_fallback != 0) {
+    if (ordinary_material == 0 && (material_fallback & 4) != 0) return original;
+    if (ordinary_material == 0 && (probe_mode == 0 || probe_receiver == 0) && material_fallback != 0) {
         vec3 diffuse = probe_linear(original);
         if ((material_fallback & 1) != 0) diffuse *= material_diffuse_scale;
         original = probe_display(diffuse + ((material_fallback & 2) != 0 ? authored_emission() : vec3(0.)));
     }
 #ifdef OPENRAC_FOLIAGE
-    vec4 leaf = foliage_material();
+    vec4 leaf = ordinary_material != 0 ? vec4(0) : foliage_material();
     bool foliage = leaf.w > 0.;
 #else
     const bool foliage = false;
@@ -599,16 +608,18 @@ vec3 probe_surface(vec4 texel, vec3 original) {
         return original;
     }
     vec3 geometric = cross(dFdx(v_world_position), dFdy(v_world_position));
-    vec3 n = probe_unit(dot(v_normal, v_normal) > 1e-12 ? v_normal : geometric);
-    if (dot(n, n) < 0.5) {
+    float normal_squared = dot(v_normal, v_normal);
+    vec3 source_normal = normal_squared > 1e-12 ? v_normal : geometric;
+    if (!(normal_squared > 1e-12) && !(dot(geometric, geometric) > 1e-12)) {
         return original;
     }
-    // Match the prepass's two-sided smooth normal, including its grazing-angle constraint.
+    // Normal orientation already normalises its inputs. Reuse its view-space result for the cache.
     vec3 eye_position = (view * vec4(v_world_position, 1.0)).xyz;
-    vec3 eye_normal = orient_shading_normal(mat3(view) * n, mat3(view) * geometric, -eye_position);
-    n = transpose(mat3(view)) * eye_normal;
+    vec3 eye_normal = orient_shading_normal(mat3(view) * source_normal, mat3(view) * geometric, -eye_position);
+    vec3 n = transpose(mat3(view)) * eye_normal;
+    vec3 toward_camera = transpose(mat3(view)) * (-eye_position);
     if (probe_has_bricks != 0 && probe_brick_debug != 0 && probe_receiver != 0) {
-        vec3 bias = probe_surface_bias(n, transpose(mat3(view)) * (-eye_position));
+        vec3 bias = probe_surface_bias(n, toward_camera);
         return probe_brick_debug_colour(v_world_position, n, bias);
     }
 #ifdef OPENRAC_PROBE_COVERAGE
@@ -616,7 +627,7 @@ vec3 probe_surface(vec4 texel, vec3 original) {
     if (probe_mode == 4) {
         vec3 ignored;
         float dense_weight;
-        vec3 bias = probe_surface_bias(n, transpose(mat3(view)) * (-eye_position));
+        vec3 bias = probe_surface_bias(n, toward_camera);
         bool covered = sample_probe_irradiance(v_world_position, n, bias, ignored, dense_weight);
         return covered ? mix(vec3(0.0, 0.5, 1.0), vec3(0.0, 1.0, 0.0), dense_weight)
                        : vec3(1.0, 0.0, 1.0);
@@ -625,13 +636,13 @@ vec3 probe_surface(vec4 texel, vec3 original) {
     vec3 surface_n = n;
     float fur_grain = 1.;
 #ifdef OPENRAC_HERO_FUR
-    FurSurfaceData fur_surface = FurSurfaceData(n, vec3(0.), transpose(mat3(view)) * (-eye_position), 0., 1.);
+    FurSurfaceData fur_surface = FurSurfaceData(n, vec3(0.), toward_camera, 0., 1.);
     if (v_hero_fur != 0 && (hero_fur_detail_enabled != 0 || hero_fur_lighting_enabled != 0)) {
         float wetness = 0.;
 #ifdef OPENRAC_HERO_WETNESS
         wetness = v_hero_wetness;
 #endif
-        fur_surface = fur_surface_data(n, v_world_position, v_uv, transpose(mat3(view)) * (-eye_position), wetness);
+        fur_surface = fur_surface_data(n, v_world_position, v_uv, toward_camera, wetness);
         surface_n = fur_surface.normal;
         fur_grain = fur_surface.grain;
     }
@@ -646,7 +657,7 @@ vec3 probe_surface(vec4 texel, vec3 original) {
     vec4 cached_lighting;
     float hero_visibility;
     cached_surface = early_surface(
-        eye_position, mat3(view) * n, cached_lighting, hero_visibility, cloudy_sun, fill_visibility
+        eye_position, eye_normal, cached_lighting, hero_visibility, cloudy_sun, fill_visibility
     );
     if (!hero_shadow_applies(n)) {
         hero_visibility = 1.0;
@@ -703,7 +714,6 @@ vec3 probe_surface(vec4 texel, vec3 original) {
         vec3 kept = original * sun_shadow_keep(v_key_share, visibility);
         fallback_diffuse = max(probe_linear(kept) - emitted, vec3(0.0)) * fur_grain * hero_cue;
     }
-    vec3 toward_camera = transpose(mat3(view)) * (-eye_position);
     vec3 receiver_normal = dot(geometric, geometric) > 0. ? normalize(geometric) : n;
     if (dot(receiver_normal, toward_camera) < 0.) receiver_normal = -receiver_normal;
     vec4 selector = probe_receiver == 1 ? vec4(0.) : v_probe_selector;
@@ -736,16 +746,10 @@ vec3 probe_surface(vec4 texel, vec3 original) {
     bool original_metal = original_lighting && metal_pass != 0;
     vec3 diffuse = fallback_diffuse;
     vec3 rim = vec3(0.);
-    vec3 open_indirect;
 #ifndef OPENRAC_GAME_LIGHT
     if (!fallback) {
         // Artistic GI exposure; keep the bake and direct-light energy unchanged.
         indirect *= probe_gi_multiplier;
-        if (probe_retail_anchor != 0 && probe_receiver == 2 && probe_mode == 1) {
-            indirect = retail_ambient_floor(indirect, v_probe_ambient);
-        }
-        // Before occlusion: anchored terrain compares with the same point unshadowed and unoccluded.
-        open_indirect = indirect;
         // Only opaque diffuse GI receives AO. Blended/effect surfaces do not have
         // a matching prepass depth; direct light, emission and metal stay intact.
 #ifndef OPENRAC_EARLY_LIGHTING
@@ -781,16 +785,6 @@ vec3 probe_surface(vec4 texel, vec3 original) {
         vec3 illumination = probe_mode == 2
                                 ? indirect / 3.14159265359
                                 : (probe_mode == 3 ? direct : direct + indirect / 3.14159265359);
-        // Anchored terrain: its vertex colours already hold the original lighting, sunlight included, so
-        // it takes the enhanced lighting as a ratio to the same point in unshadowed sunlight. Sunlit
-        // ground keeps its original brightness; shade, GI and occlusion darken or tint it from there.
-        if (probe_retail_anchor != 0 && probe_receiver == 1 && probe_terrain_albedo > 0.0
-            && probe_mode == 1) {
-            // The same lights at two visibilities, from the one loop above.
-            vec3 open = sun + fill + local + open_indirect / 3.14159265359;
-            vec3 shaded = direct + indirect / 3.14159265359;
-            illumination = shaded / max(open, vec3(1e-5));
-        }
         if (probe_mode != 2) {
             illumination *= hero_cue;
         }

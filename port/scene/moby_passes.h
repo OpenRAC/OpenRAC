@@ -39,6 +39,20 @@ struct MobyPassStep {
     int opacity_split = 0;
 };
 
+// Conservative coverage of the fragment shader's two alpha comparisons. Keep ambiguous
+// threshold boundaries, where interpolation and multiplication may round differently.
+constexpr bool effect_alpha_split_possible(
+    MobyPassStep step, float minimum, float maximum, float reference, bool exact_opaque_minimum
+) {
+    constexpr float margin = 1e-4f;
+    return !(
+        (step.glow_split == 1 && maximum < reference - margin)
+        || (step.glow_split == 2 && minimum > reference + margin)
+        || (step.opacity_split > 0 && maximum < 1.f - margin)
+        || (step.opacity_split < 0 && (minimum > 1.f + margin || exact_opaque_minimum))
+    );
+}
+
 // The draws in order.
 inline constexpr std::array<MobyPassStep, 8> kMobyPassSteps{{
     {kMobySolid, 0, true},

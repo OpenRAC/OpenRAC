@@ -34,12 +34,14 @@
 #include "common/json.h"
 #include "common/profiler.h"
 #include "enhanced/lighting/bake_material.h"
+#include "enhanced/lighting/bake_workers.h"
 #include "enhanced/lighting/probe_texture_encode.h"
 #include "enhanced/tools/baker/batch.h"
 #include "enhanced/tools/baker/batch_command.h"
 #include "enhanced/tools/baker/output/debug_preview.h"
 #include "enhanced/tools/baker/output/environment_stage.h"
 #include "enhanced/tools/baker/output/gi_support_audit.h"
+#include "enhanced/tools/baker/output/original_texture_cache.h"
 #include "enhanced/tools/baker/output/probe_packaging.h"
 #include "enhanced/tools/baker/output/report.h"
 #include "enhanced/tools/baker/pipeline/bake_json.h"
@@ -113,6 +115,7 @@ void usage() {
         << "openrac-enhanced-baker --bake-bricks BAKE_DIR OUTPUT.orpb [RADIUS_MULTIPLIER]\n"
         << "openrac-enhanced-baker --hash-bricks INPUT.orpb OUTPUT.orpb\n"
         << "openrac-enhanced-baker --pack-runtime-bake BAKE_ROOT OUTPUT [--with-diagnostics]\n"
+        << "openrac-enhanced-baker --bake-original-textures LEVEL_DIR LEVEL_BAKE_DIR\n"
         << "openrac-enhanced-baker --bake-free-bricks BAKE_DIR LEVEL_DIR OUTPUT.orpb "
            "[RADIUS_MULTIPLIER]\n"
         << "openrac-enhanced-baker --probe-header-bytes FILE (hex prefix, unwraps LZ4)\n"
@@ -694,6 +697,12 @@ constexpr Command kUnnamedCommands[] = {
     {"--print-modded-source", 4, print_modded_source},
 };
 
+int bake_original_texture_command(int, char** argv) {
+    BakeThreadPool workers;
+    std::cout << bake_original_textures(argv[2], argv[3], workers) << '\n';
+    return 0;
+}
+
 // Commands checked before the level bakes, in the order they are matched.
 constexpr Command kCommands[] = {
     {"--calculate-mesh-emission", 3, print_mesh_emission},
@@ -712,6 +721,7 @@ constexpr Command kCommands[] = {
     {"--hash-bricks", 0, hash_bricks},
     {"--bake-free-bricks", 0, bake_free_bricks},
     {"--pack-runtime-bake", 0, pack_runtime},
+    {"--bake-original-textures", 4, bake_original_texture_command},
     {"--refresh-reflection-coverage", 0, refresh_reflection_coverage},
     {"--probe-header-bytes", 3, print_header_bytes},
     {"--structure-preview", 0, structure_preview},

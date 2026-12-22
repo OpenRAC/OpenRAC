@@ -9,6 +9,8 @@
 #include <cmath>
 #include <cstdint>
 
+#include "common/env.h"
+#include "common/log.h"
 #include "common/stats.h"
 #include "enhanced/renderer/compute_graph.h"
 #include "enhanced/renderer/shader_recipe_sources.h"
@@ -28,6 +30,9 @@ constexpr int kCloudNoiseSize = 64;
 // Vulkan tracks 2D and buffer bindings separately. Slot 18 also carries early AO or water bodies
 // in the buffer binding. The mesh's water maps occupy the 2D bindings on slots 19 and 20.
 constexpr int kCloudNoiseUnit = 18;
+constexpr std::size_t kResolvedBytesPerPixel = 8;
+// Vulkan guarantees a 128 MiB storage range. Larger views keep coarse interpolation.
+constexpr std::size_t kResolvedStorageLimit = 128 * 1024 * 1024;
 
 // Populate a repeatable RGBA tile once. Each channel is independent periodic value noise.
 unsigned make_cloud_noise() {
@@ -131,6 +136,15 @@ bool fits_texture_buffer(std::size_t words) {
     glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &limit);
 
     return words <= std::size_t(limit);
+}
+
+bool compute_upscale_enabled() {
+#if defined(__ANDROID__)
+    return true;
+#else
+    // Exercise the mobile path in the desktop Vulkan regression tests.
+    return env::flag(env::Var::EarlyUpscale);
+#endif
 }
 }  // namespace
 
@@ -245,6 +259,78 @@ bool EarlyLighting::dispatch(const CacheLayout& layout, std::string& error) cons
     );
 }
 
+bool EarlyLighting::upscale(
+    unsigned depth,
+    const renderer::FrameInput& input,
+    const renderer::RenderTarget& target,
+    const std::function<void(const renderer::Shader&)>& bind_lighting,
+    std::string& error
+) {
+    auto& upscale = m_upscale[m_scale == 4 ? 1 : 0];
+    if (!upscale.id()
+        && !upscale.build_compute(
+            "early GI upscale", enhanced::recipe_sources::early_upscale(m_scale), error
+        )) {
+        return false;
+    }
+
+    const std::size_t bytes = std::size_t(target.width) * target.height * kResolvedBytesPerPixel;
+    if (!m_buffers[2]) {
+        glGenBuffers(1, &m_buffers[2]);
+    }
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_buffers[2]);
+    if (bytes != m_upscale_bytes) {
+        glBufferData(GL_SHADER_STORAGE_BUFFER, bytes, nullptr, GL_DYNAMIC_DRAW);
+        m_upscale_bytes = bytes;
+    }
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 12, m_buffers[2]);
+
+    upscale.use();
+    bind_lighting(upscale);
+    glActiveTexture(GL_TEXTURE0);
+    bind_inputs(upscale, depth, input, target);
+    const float width = float(target.width), height = float(target.height);
+    const auto& p = input.camera.projection;
+    glUniform2f(upscale.uniform("early_extent"), width, height);
+    glUniform1i(upscale.uniform("early_values"), 16);
+    glUniform1i(upscale.uniform("early_guides"), 17);
+    glUniform1i(upscale.uniform("upscale_coarse_width"), (target.width + m_scale - 1) / m_scale);
+    glUniform1i(upscale.uniform("upscale_coarse_height"), (target.height + m_scale - 1) / m_scale);
+    // Reuse the view's projection reciprocals and surface-error tolerance in every pixel.
+    glUniform4f(
+        upscale.uniform("upscale_eye_coefficients"),
+        2.f / (width * p[0]),
+        2.f / (height * p[5]),
+        (p[8] - 1.f) / p[0],
+        (p[9] - 1.f) / p[5]
+    );
+    glUniform2f(upscale.uniform("upscale_depth_coefficients"), p[14], p[10] - 1.f);
+    glUniform1f(
+        upscale.uniform("upscale_tolerance_slope"),
+        0.0002f + float(m_scale) * 0.1f / (std::abs(p[5]) * height)
+    );
+    for (unsigned i = 0; i < m_textures.size(); ++i) {
+        glActiveTexture(GL_TEXTURE0 + 16 + i);
+        glBindTexture(wgl::GL_TEXTURE_BUFFER, m_textures[i]);
+    }
+    glActiveTexture(GL_TEXTURE0);
+
+    const std::array<enhanced::ComputeOutput, 1> outputs{{{m_buffers[2], bytes, true}}};
+    return enhanced::run_compute_graph(
+        "early GI upscale",
+        outputs,
+        [&] {
+            const stats::Scope pass("early GI upscale", stats::kGpu);
+            glDispatchCompute(
+                unsigned((target.width + 7) / 8), unsigned((target.height + 7) / 8), 1
+            );
+        },
+        error,
+        enhanced::ComputeInputs::All,
+        enhanced::SampledInputExports::Continuation
+    );
+}
+
 bool EarlyLighting::render(
     unsigned depth,
     const renderer::FrameInput& input,
@@ -253,6 +339,7 @@ bool EarlyLighting::render(
     std::string& error
 ) {
     m_ready = false;
+    m_upscaled = false;
     const int width = target.width;
     const int height = target.height;
 
@@ -302,6 +389,17 @@ bool EarlyLighting::render(
         return false;
     }
 
+    const std::size_t resolved_bytes = std::size_t(width) * height * kResolvedBytesPerPixel;
+    if (compute_upscale_enabled() && !m_upscale_failed && target.normal_texture != 0
+        && resolved_bytes <= kResolvedStorageLimit) {
+        std::string upscale_error;
+        m_upscaled = upscale(depth, input, target, bind_lighting, upscale_error);
+        if (!m_upscaled) {
+            m_upscale_failed = true;
+            log::warn("early GI upscale: {}; using coarse cache interpolation", upscale_error);
+        }
+    }
+
     m_clip = renderer::multiply(input.camera.projection, input.camera.view);
     m_frame = input.frame;
     m_target = target.framebuffer;
@@ -322,10 +420,16 @@ void EarlyLighting::bind(
     const bool active = matches(input, state);
 
     glUniform1i(shader.uniform("early_lighting_enabled"), active ? 1 : 0);
+    const GLint upscale_uniform = shader.uniform("early_upscale_enabled");
+    glUniform1i(upscale_uniform, active && m_upscaled && state.reuse_prepass_depth ? 1 : 0);
 
     // An inactive pass binds nothing more.
     if (!active) {
         return;
+    }
+
+    if (upscale_uniform >= 0) {
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 12, state.early_lighting.buffers[2]);
     }
 
     glUniform2f(shader.uniform("early_extent"), float(m_width), float(m_height));
@@ -352,7 +456,7 @@ bool EarlyLighting::matches(
     GLint viewport[4]{};
 
     glGetIntegerv(GL_VIEWPORT, viewport);
-    return state.early_lighting && state.early_lighting.buffers == m_buffers && m_ready
+    return state.early_lighting && state.early_lighting.buffers == cache().buffers && m_ready
            && m_frame == input.frame && m_target == state.target.framebuffer && viewport[0] == 0
            && viewport[1] == 0 && viewport[2] == m_width && viewport[3] == m_height
            && m_width == state.target.width && m_height == state.target.height
@@ -367,7 +471,7 @@ std::span<const unsigned> EarlyLighting::buffers(
         return {};
     }
 
-    return state.early_lighting.buffers;
+    return std::span<const unsigned>(state.early_lighting.buffers).first(m_upscaled ? 3 : 2);
 }
 
 void EarlyLighting::release() {
@@ -375,10 +479,13 @@ void EarlyLighting::release() {
     for (auto& compute : m_compute) {
         compute.release();
     }
+    for (auto& upscale : m_upscale) {
+        upscale.release();
+    }
 
     // Release the buffers.
     if (m_buffers[0]) {
-        glDeleteBuffers(2, m_buffers.data());
+        glDeleteBuffers(3, m_buffers.data());
     }
 
     // Release the texture views.
@@ -394,6 +501,9 @@ void EarlyLighting::release() {
 
     m_buffers = {};
     m_textures = {};
+    m_upscale_bytes = 0;
+    m_upscaled = false;
+    m_upscale_failed = false;
     m_width = m_height = 0;
     m_ready = false;
     m_failed = false;

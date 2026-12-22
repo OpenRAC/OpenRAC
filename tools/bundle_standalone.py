@@ -66,9 +66,10 @@ ROOT = paths.repo_root()
 
 
 def levels_format() -> int:
-    """The level export's format (extractor/port.py FORMAT), which names the check's stamp."""
+    """Ratchet & Clank's level export format, which names the check's stamp."""
     text = (ROOT / "extractor" / "port.py").read_text(encoding="utf-8")
-    return int(re.search(r"^FORMAT = (\d+)$", text, re.MULTILINE).group(1))
+    formats = json.loads(re.search(r"^GAME_FORMATS = (\{.*\})$", text, re.MULTILINE).group(1))
+    return formats.get("rac1", int(re.search(r"^FORMAT = (\d+)$", text, re.MULTILINE).group(1)))
 
 
 # What the level check writes once every level is whole, and Play waits for

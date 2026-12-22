@@ -53,6 +53,9 @@ void lighting_recipes(ShaderRecipes& recipes) {
             recipes.compute("early GI and cascades", sources::early_lighting(scale, fast, options));
         }
     }
+    for (const int scale : {2, 4}) {
+        recipes.compute("early GI upscale", sources::early_upscale(scale));
+    }
 
     // The atmosphere with and without fog volumes.
     for (const bool no_volumes : {false, true}) {

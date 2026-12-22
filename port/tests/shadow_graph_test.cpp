@@ -258,6 +258,61 @@ std::vector<std::uint8_t> render(Fixture& fixture, unsigned frame) {
 
 // ---- Validation and equivalence ----
 
+// A far cascade copy must preserve all the other cached cascade rectangles.
+void test_partial_depth_copy() {
+    Fixture fixture;
+    require(renderer::run_surface_chain([&fixture] {
+        require(
+            scene::shadow_depth_pass(
+                "test copy source",
+                fixture.cache.id(),
+                scene::ShadowDepthContents::Clear,
+                [&fixture] {
+                    begin_depth(fixture.cache.id());
+                    glClearDepth(.5);
+                    glClear(GL_DEPTH_BUFFER_BIT);
+                },
+                scene::ShadowDepthConsumer::Copy
+            )
+        );
+        require(
+            scene::shadow_depth_pass(
+                "test copy destination",
+                fixture.atlas.id(),
+                scene::ShadowDepthContents::Clear,
+                [&fixture] {
+                    begin_depth(fixture.atlas.id());
+                    glClearDepth(.25);
+                    glClear(GL_DEPTH_BUFFER_BIT);
+                }
+            )
+        );
+        require(
+            scene::shadow_depth_copy(
+                fixture.cache.id(),
+                fixture.atlas.id(),
+                [&fixture] {
+                    glBindFramebuffer(GL_READ_FRAMEBUFFER, fixture.cache.id());
+                    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fixture.atlas.id());
+                    glBlitFramebuffer(2, 2, 6, 6, 2, 2, 6, 6, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+                },
+                true
+            )
+        );
+    }));
+    const auto pixels = fixture.read(fixture.atlas.depth_texture());
+    for (int y = 0; y < kSize; ++y) {
+        for (int x = 0; x < kSize; ++x) {
+            const float depth = x >= 2 && x < 6 && y >= 2 && y < 6 ? .5f : .25f;
+            check_bits(
+                pixels,
+                static_cast<std::size_t>(y * kSize + x) * 4,
+                std::bit_cast<std::uint32_t>(depth)
+            );
+        }
+    }
+}
+
 // Graph mode must validate attachment imports before allowing a draw callback to execute.
 void test_rejects_invalid_target() {
     bool called = false;
@@ -425,6 +480,7 @@ int main() {
         test_complete_chain();
         test_rejects_incomplete_chain();
         test_separate_partial_passes();
+        test_partial_depth_copy();
         CHECK(vkgl::submission_counters().validation_errors == 0);
         return test::result();
     } catch (const std::exception& failure) {

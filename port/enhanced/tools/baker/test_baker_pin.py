@@ -198,6 +198,10 @@ class BakerPin(unittest.TestCase):
                               ['--refresh-reflection-coverage', root], ['--sky', 'bogus'],
                               ['--threads', '-1'], ['--max-distance', 'x'], ['--light-set', '99']):
                 record.run(*arguments)
+            # The ASTC cache command adds one line to each of the four usage messages.
+            texture_help = 'openrac-enhanced-baker --bake-original-textures LEVEL_DIR LEVEL_BAKE_DIR'
+            self.assertEqual(record.lines.count(texture_help), 4)
+            record.lines = [line for line in record.lines if line != texture_help]
             self.pin(record, '6d6fa1fa15b2996e', '78b40e58e73afd12')
 
     def test_single_level_bake_inspect_and_verify(self):

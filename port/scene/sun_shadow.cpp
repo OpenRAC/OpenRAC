@@ -372,6 +372,28 @@ bool receivers_inside(
     return true;
 }
 
+// A bit-identical projection preserves the map's own sampling bounds. The previous caster
+// hull still has to supply the whole filter footprint of the current receiver slice.
+bool near_receivers_inside(
+    const std::array<renderer::Vec3, 8>& corners,
+    const SunCascades::CasterVolume& volume,
+    const renderer::Mat4& drawn_matrix,
+    const renderer::Mat4& matrix
+) {
+    if (volume.plane_count == 0 || drawn_matrix != matrix) {
+        return false;
+    }
+    for (const auto& corner : corners) {
+        for (unsigned i = 0; i < volume.plane_count; ++i) {
+            const auto& p = volume.planes[i];
+            if (!(p[0] * corner[0] + p[1] * corner[1] + p[2] * corner[2] + p[3] >= volume.margin)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 // NOLINTNEXTLINE(readability-function-size): public API with nine inputs, kept for its callers
 SunCascades sun_cascades(
     const renderer::Camera& camera,
@@ -393,7 +415,16 @@ SunCascades sun_cascades(
         throw std::runtime_error("invalid sun shadow configuration");
     }
 
-    const auto inv_projection = inverse(camera.projection);
+    auto projection = camera.unjittered_projection.value_or(camera.projection);
+    if (camera.unjittered_projection) {
+        // Fit the union of all temporal sample frusta before the usual shadow filter padding.
+        // Clip-space scaling expands the base frustum for both perspective and orthographic views.
+        auto expansion = identity();
+        expansion[0] = 1.f / (1.f + camera.temporal_jitter_margin[0]);
+        expansion[5] = 1.f / (1.f + camera.temporal_jitter_margin[1]);
+        projection = multiply(expansion, projection);
+    }
+    const auto inv_projection = inverse(projection);
     const auto inv_view = inverse(camera.view);
     SunCascades result;
 

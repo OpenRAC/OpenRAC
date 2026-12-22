@@ -240,6 +240,17 @@ void SceneLighting::bind_surface_material(
             response = m_materials.response(model, slot);
         }
 
+        // Keep one pipeline mode for the common matte, non-emitting, non-leaf surfaces.
+        // Cutouts can inherit the legacy foliage adapter, even without a catalog response.
+        const bool special_response =
+            response
+            && (response->dielectric_specular || response->family_override
+                || response->glass_surface || response->fallback_channels != 0);
+        const bool ordinary = !source.metal && !source.cutout && !source.blend && !special_response
+                              && source.emission[0] <= 0.f && source.emission[1] <= 0.f
+                              && source.emission[2] <= 0.f;
+        gl::glUniform1i(shader.uniform("ordinary_material"), ordinary ? 1 : 0);
+
         const auto at = shader.uniforms(kSurfaceUniforms);
 
         gl::glUniform1i(at[0], response ? response->fallback_channels : 0);

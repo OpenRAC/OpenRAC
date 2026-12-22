@@ -347,7 +347,7 @@ struct GpuResident {
     };
 
     std::unordered_map<unsigned, Group> groups;  // By GL buffer name.
-    std::vector<std::uint32_t> words;  // Per instance, 8 words of bounds then 30 of its data.
+    std::vector<std::uint32_t> words;  // Per instance, 8 words of bounds then 28 of its data.
     Chunk buffer;                      // `words` in device memory; empty until a batch needs it.
     bool dirty = false;                // `words` changed since `buffer` was made.
     std::size_t unused = 0;            // Words no group holds (outgrown by its buffer).
@@ -2286,7 +2286,13 @@ void gpu_release_resident();
 
 // draw_gpu_instances (vkgl.h) carried out: `count` indices from `first` for each instance of
 // `batch` the culling keeps. False for a batch of another recording, or nothing to draw.
-bool gpu_submit_draw(renderer::GpuInstanceBatch batch, unsigned first, unsigned count);
+bool gpu_submit_draw(
+    renderer::GpuInstanceBatch batch,
+    unsigned first,
+    unsigned count,
+    bool short_indices = false,
+    int base_vertex = 0
+);
 
 // draw_gpu_instance_ranges (vkgl.h) carried out. False for a batch of another recording, an
 // empty list, or a range with no indices or no group in the page.

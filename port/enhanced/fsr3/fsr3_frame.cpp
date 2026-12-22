@@ -29,7 +29,8 @@ void Fsr3::State::build_velocities() {
     // Map by stable identity, never by draw order; disappearing objects cannot shift another object's history.
     for (const auto& instance : instances) {
         // Blended mobys have no opaque depth and belong in the reactive colour difference.
-        if (instance.blend || instance.lighting_only) {
+        if (instance.blend || instance.lighting_only
+            || !scene->motion_instance_visible(instance, view.raster)) {
             continue;
         }
 
@@ -66,6 +67,12 @@ void Fsr3::State::build_velocities() {
                             || from.floats_on_water != velocity.floats_on_water;
         velocity.exclude_glow =
             std::abs(instance.moby_light[3]) > .5f && instance.moby_ambient[3] > .5f;
+
+        // Camera motion already reprojects the depth of unchanged rigid objects.
+        // Keep the object draw when it needs to reject history or has a different pose.
+        if (!velocity.reactive && instance.palette < 0 && velocity.current == velocity.previous) {
+            continue;
+        }
         velocities.push_back(velocity);
     }
 }

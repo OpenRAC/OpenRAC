@@ -7,6 +7,7 @@ uniform samplerBuffer capture_boxes;
 uniform int capture_count;
 uniform mat4 world_to_clip;
 uniform vec2 tile_extent;
+uniform vec2 tile_jitter_margin;
 shared uint candidates[16];
 vec3 rotation_world(vec3 p,vec4 q) { if(dot(q,q)<.5)q=vec4(0,0,0,1);return p+2.*cross(q.xyz,cross(q.xyz,p)+q.w*p); }
 vec3 rotation_local(vec3 p,vec4 q) { return rotation_world(p,vec4(-q.xyz,q.w)); }
@@ -15,8 +16,8 @@ void main() {
     if(lane<16u) candidates[lane]=0u;
     barrier();
     vec2 begin=vec2(gl_WorkGroupID.xy)*16.;
-    vec2 lo=begin/tile_extent*2.-1.;
-    vec2 hi=min(begin+16.,tile_extent)/tile_extent*2.-1.;
+    vec2 lo=begin/tile_extent*2.-1.-tile_jitter_margin;
+    vec2 hi=min(begin+16.,tile_extent)/tile_extent*2.-1.+tile_jitter_margin;
     mat4 transform=transpose(world_to_clip);
     vec4 planes[4]=vec4[4](transform*vec4(1,0,0,-lo.x),transform*vec4(-1,0,0,hi.x),
                           transform*vec4(0,1,0,-lo.y),transform*vec4(0,-1,0,hi.y));

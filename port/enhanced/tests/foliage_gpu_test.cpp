@@ -49,6 +49,7 @@ void probe_directional_light(int light, vec4 selector, out vec4 colour, out vec3
     colour = light_sets[light * 2];
     travel = light_sets[light * 2 + 1].xyz;
     if (light == 0 && probe_sunlight_direction.w != 0.) travel = probe_sunlight_direction.xyz;
+    travel = probe_unit(travel);
 }
 #define LOCAL_LIGHT_LOOP(i) for(int i=0;i<8;++i)
 #define LOCAL_POSITION(i) probe_point_position[i]

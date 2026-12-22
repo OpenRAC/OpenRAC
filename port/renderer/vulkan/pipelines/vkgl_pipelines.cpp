@@ -1628,8 +1628,13 @@ void start_workers(PipelinePrewarm& w) {
         return;
     }
 
+#if defined(__ANDROID__)
+    // Concurrent mobile driver compilations can exceed the app's memory budget.
+    const unsigned count = 1;
+#else
     const unsigned threads = std::thread::hardware_concurrency();
     const unsigned count = std::clamp(threads / 2, 1U, 4U);
+#endif
 
     // Each worker's body, on its own thread until stop_pipeline_prewarm.
     for (unsigned n = 0; n < count; ++n) {

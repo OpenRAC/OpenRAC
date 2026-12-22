@@ -56,15 +56,33 @@ void main() {
     vec4 p = vec4(position, 1.0);
 #ifdef OPENRAC_DEPTH_NORMALS
     vec3 n = normal;
+#else
+    vec3 n = vec3(0.0);
+#endif
+#ifndef OPENRAC_DEPTH_SOLID
+    vec2 vertex_uv = uv;
+    vec4 vertex_colour = colour;
+#else
+    vec2 vertex_uv = vec2(0.0);
+    vec4 vertex_colour = vec4(0.0);
+#endif
+#ifdef OPENRAC_TERRAIN_MORPH
+    TerrainVertex morphed = terrain_morph(TerrainVertex(p.xyz, n, vertex_uv, vertex_colour));
+    p.xyz = morphed.position;
+    n = morphed.normal;
+    vertex_uv = morphed.uv;
+    vertex_colour = morphed.colour;
+    uvec2 tie_slots;
+    float tie_weight = tie_morph_vertex(p.xyz, n, model, tie_slots);
 #endif
 #ifndef OPENRAC_DEPTH_RIGID
     float total = weights.x + weights.y + weights.z + weights.w;
     if (skinning != 0 && palette >= 0.0 && total > 0.0) {
         int base = int(palette + 0.5);
-        mat4 skin = weights.x * joint_matrix(base + int(joints.x))
-                    + weights.y * joint_matrix(base + int(joints.y))
-                    + weights.z * joint_matrix(base + int(joints.z))
-                    + weights.w * joint_matrix(base + int(joints.w));
+        mat4 skin = weights.x * joint_matrix(base + int(joints.x));
+        if (weights.y != 0.0) skin += weights.y * joint_matrix(base + int(joints.y));
+        if (weights.z != 0.0) skin += weights.z * joint_matrix(base + int(joints.z));
+        if (weights.w != 0.0) skin += weights.w * joint_matrix(base + int(joints.w));
         p = vec4((skin * p).xyz, 1.0);
 #ifdef OPENRAC_DEPTH_NORMALS
         n = mat3(skin) * n;
@@ -90,15 +108,23 @@ void main() {
     gl_ClipDistance[0] = in_picture ? picture_scale * gl_Position.w - gl_Position.x : 1.0;
     gl_ClipDistance[1] = in_picture ? picture_scale * gl_Position.w + gl_Position.x : 1.0;
 #ifndef OPENRAC_DEPTH_SOLID
-    v_uv = uv + class_uv_scroll;
-    v_alpha = colour.a * tint.a;
+    v_uv = vertex_uv + class_uv_scroll;
+    v_alpha = vertex_colour.a * tint.a;
     if (lights >= 0.0 && light_slot >= 0.0) {
         int texel = int(lights + 0.5) + int(light_slot + 0.5);
         v_alpha = texelFetch(light_texture, ivec2(texel % 1024, texel / 1024), 0).a
                   * (255.0 / 128.0) * tint.a;
+#ifdef OPENRAC_TERRAIN_MORPH
+        if (tie_weight > 0.0) {
+            ivec2 other = ivec2(tie_slots) + int(lights + 0.5);
+            float a = texelFetch(light_texture, ivec2(other.x % 1024, other.x / 1024), 0).a;
+            float b = texelFetch(light_texture, ivec2(other.y % 1024, other.y / 1024), 0).a;
+            v_alpha = mix(v_alpha, (a + b) * (255.0 / 256.0) * tint.a, tie_weight);
+        }
+#endif
     }
     if (abs(moby_light.w) > 0.5) {
-        v_alpha = colour.a * tint.a;
+        v_alpha = vertex_colour.a * tint.a;
     }
     v_glow = abs(moby_light.w) > 0.5 && light_slot < -1.5 && moby_ambient.w > 0.5 ? 1 : 0;
     if (v_glow != 0) {

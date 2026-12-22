@@ -107,10 +107,12 @@ bool EnvironmentSelection::dispatch(
         return false;
     }
 
-    const auto clip = renderer::multiply(camera.projection, camera.view);
+    const auto clip =
+        renderer::multiply(camera.unjittered_projection.value_or(camera.projection), camera.view);
+    const auto margin = camera.temporal_jitter_margin;
 
-    // The masks stay valid while the camera and viewport do.
-    if (m_started && clip == m_clip && viewport == m_viewport) {
+    // The masks cover every temporal sample and stay valid while the base camera does.
+    if (m_started && clip == m_clip && viewport == m_viewport && margin == m_jitter_margin) {
         return true;
     }
 
@@ -135,6 +137,9 @@ bool EnvironmentSelection::dispatch(
     m_cull.use();
     glUniformMatrix4fv(m_cull.uniform("world_to_clip"), 1, GL_FALSE, clip.data());
     glUniform2f(m_cull.uniform("tile_extent"), float(viewport[2]), float(viewport[3]));
+    if (margin != m_jitter_margin) {
+        glUniform2f(m_cull.uniform("tile_jitter_margin"), margin[0], margin[1]);
+    }
     glUniform1i(m_cull.uniform("capture_count"), static_cast<int>(m_count));
     glUniform1i(m_cull.uniform("capture_boxes"), kMetadataUnit);
     glActiveTexture(GL_TEXTURE0 + kMetadataUnit);
@@ -154,6 +159,7 @@ bool EnvironmentSelection::dispatch(
     m_started = true;
     m_clip = clip;
     m_viewport = viewport;
+    m_jitter_margin = margin;
 
     return true;
 }
@@ -223,5 +229,6 @@ void EnvironmentSelection::release() {
     m_words = 1;
     m_started = false;
     m_viewport = {};
+    m_jitter_margin = {};
 }
 }  // namespace openrac::lighting

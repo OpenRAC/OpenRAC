@@ -9,6 +9,7 @@
 #include "renderer/gl/shader_recipe.h"
 #include "scene/object_preview_shader_source.h"
 #include "scene/shader_recipes.h"
+#include "scene/terrain_morph_shader.h"
 
 namespace openrac::renderer {
 namespace {
@@ -18,15 +19,16 @@ scene::SceneShaderInputs mesh_inputs(
 ) {
     const bool enhanced = options.enhanced;
     scene::SceneShaderInputs input;
-    input.vertex = lighting
-                       ? lighting::shader_sources::mesh_vertex(scene::shaders::mesh_vert, options)
-                       : scene::shaders::mesh_vert;
+    const std::string mesh = enhanced ? scene::terrain_morph_vertex(scene::shaders::mesh_vert)
+                                      : scene::shaders::mesh_vert;
+    const std::string depth = enhanced
+                                  ? scene::terrain_morph_vertex(scene::shaders::mesh_depth_vert)
+                                  : scene::shaders::mesh_depth_vert;
+    input.vertex = lighting ? lighting::shader_sources::mesh_vertex(mesh, options) : mesh;
     input.fragment =
         lighting ? lighting::shader_sources::mesh_fragment(scene::shaders::mesh_frag, options)
                  : scene::shaders::mesh_frag;
-    input.depth_vertex =
-        lighting ? lighting::shader_sources::mesh_vertex(scene::shaders::mesh_depth_vert, options)
-                 : scene::shaders::mesh_depth_vert;
+    input.depth_vertex = lighting ? lighting::shader_sources::mesh_vertex(depth, options) : depth;
     input.lighting = lighting;
     input.early = enhanced && lighting;
     input.enhanced = enhanced;
@@ -97,10 +99,10 @@ void shadow_variants(
 ) {
     for (bool solid : {false, true}) {
         for (bool deform : {false, true}) {
-            std::string vs = deform && lighting ? lighting::shader_sources::mesh_vertex(
-                                                      scene::shaders::shadow_depth_vert, options
-                                                  )
-                                                : scene::shaders::shadow_depth_vert;
+            std::string vs = scene::terrain_morph_vertex(scene::shaders::shadow_depth_vert);
+            if (deform && lighting) {
+                vs = lighting::shader_sources::mesh_vertex(vs, options);
+            }
             std::string fs = scene::shaders::hero_shadow_frag;
 
             if (atlas) {
@@ -125,10 +127,10 @@ void shadow_variants(
 void shadow_recipes(
     ShaderRecipes& recipes, const lighting::shader_sources::Options& options, bool lighting
 ) {
+    const auto vertex = scene::terrain_morph_vertex(scene::shaders::shadow_depth_vert);
     recipes.graphics(
         "Ratchet shadow depth",
-        lighting ? lighting::shader_sources::mesh_vertex(scene::shaders::shadow_depth_vert, options)
-                 : scene::shaders::shadow_depth_vert,
+        lighting ? lighting::shader_sources::mesh_vertex(vertex, options) : vertex,
         scene::shaders::hero_shadow_frag
     );
 
@@ -141,7 +143,8 @@ void shadow_recipes(
 void rigid_recipes(ShaderRecipes& recipes) {
     for (bool normals : {false, true}) {
         for (bool solid : {false, true}) {
-            std::string vs = scene::shaders::mesh_depth_vert, fs = scene::shaders::mesh_depth_frag;
+            std::string vs = scene::terrain_morph_vertex(scene::shaders::mesh_depth_vert);
+            std::string fs = scene::shaders::mesh_depth_frag;
             vs.insert(vs.find('\n') + 1, "#define OPENRAC_DEPTH_RIGID 1\n");
 
             if (normals) {

@@ -55,6 +55,30 @@ scene::LevelData level(const std::filesystem::path& directory) {
     return result;
 }
 
+// The draw-time lookup must retain sparse model IDs, misses, and transactional publication.
+void test_sparse_binding_lookup(const std::filesystem::path& directory) {
+    auto source = level(directory);
+    auto assets = std::make_shared<scene::MaterialAssets>(*source.material_assets);
+    assets->sources[1].model = 7;
+    const auto resolved =
+        scene::resolve_materials(assets, source.material_bindings->source_catalog);
+    CHECK(resolved);
+    source.material_assets = assets;
+    source.material_bindings = *resolved;
+    enhanced::MaterialRuntime runtime;
+    CHECK(runtime.load(source));
+    CHECK(runtime.find(0, 0) == runtime.editor()->bindings->find(0, 0));
+    CHECK(runtime.find(7, 0) == runtime.editor()->bindings->find(7, 0));
+    CHECK(runtime.find(0, 1) == nullptr && runtime.response(0, 1) == nullptr);
+    CHECK(runtime.find(1, 0) == nullptr && runtime.response(1, 0) == nullptr);
+    CHECK(runtime.find(8, 0) == nullptr && runtime.response(8, 0) == nullptr);
+    CHECK(runtime.patch(1, "surface.roughness", .31));
+    CHECK(runtime.response(7, 0)->reflection.roughness == .31f);
+    CHECK(runtime.response(0, 0)->reflection.roughness == .5f);
+    runtime.clear();
+    CHECK(runtime.find(7, 0) == nullptr && runtime.response(7, 0) == nullptr);
+}
+
 // Switching finishes replaces the previous metal response without affecting another model.
 void test_library_finishes(const std::filesystem::path& directory) {
     using namespace frontend::debug_overlay;
@@ -270,6 +294,12 @@ void test_ocean_preset(const std::filesystem::path& directory) {
 
     CHECK(runtime.load(source));
     CHECK(runtime.editor()->bindings->assets->sources[0].identity.material_name == "@water");
+    const auto& water = runtime.editor()->bindings->assets->sources[0];
+    CHECK(
+        runtime.find(water.model, water.material)
+        == runtime.editor()->bindings->find(water.model, water.material)
+    );
+    CHECK(runtime.response(water.model, water.material) != nullptr);
     enhanced::reset_ocean_material();
     const auto profile = enhanced::ocean_material();
 
@@ -814,6 +844,7 @@ int main() {
         const auto directory = staged->path().parent_path();
 
         test_shared_materials(directory);
+        test_sparse_binding_lookup(directory);
         test_all_material_types(directory);
         test_revert_created_material(directory);
         test_glass_transport_dirty(directory);

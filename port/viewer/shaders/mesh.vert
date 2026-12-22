@@ -30,15 +30,21 @@ layout(location = 11) in vec4 weights;
 #endif
 layout(location = 12) in float light_slot;
 layout(location = 13) in float lights;
+#if !defined(OPENRAC_STATIC_COLOUR)
 layout(location = 14) in vec4
     moby_light;  // set 0, set 1, cross-fade; -1 authored light, 1 world, 2 UI
+#endif
+#if !defined(OPENRAC_STATIC_COLOUR)
 layout(location = 15) in vec4 moby_ambient;  // ambient RGB / 128; w: 1 + glow RGB (mode 0x10), else 0
+#endif
 
 uniform mat4 view_projection;
+#if !defined(OPENRAC_STATIC_COLOUR)
 // A moby class's texture scroll (the game moves its class's ST data each tick), in UV units.
 uniform vec2 class_uv_scroll;
-uniform mat4 view;
 uniform float picture_scale;  // the game's 4:3 picture's width as a part of the target's (1: all of it)
+#endif
+uniform mat4 view;
 // The game's fog line (LevelScene::set_fog): F = depth x slope + offset, clamped to [z, w].
 uniform vec4 fog_params;
 #ifndef OPENRAC_STATIC_COLOUR
@@ -46,12 +52,16 @@ uniform int skinning;
 uniform sampler2D palette_texture;
 #endif
 uniform sampler2D light_texture;
+#if !defined(OPENRAC_STATIC_COLOUR) || defined(OPENRAC_ENHANCED_RENDERING)
 // The level's 16 directional sets: colour A (w = back factor), direction A, colour B, direction B.
 uniform vec4 light_sets[64];
+#endif
+#if !defined(OPENRAC_STATIC_COLOUR)
 // A point-lit moby's third light (LevelScene::set_moby_point_lights): colour, then the direction
 // from the lights to it, for the record moby_light.x / 256 - 1 names. Going Commando's moby
 // program gives it no back light.
 uniform vec4 moby_point_lights[64];
+#endif
 
 // MobyProc's scaling of a cross-faded light direction by VRSQRT of its squared length. A zero
 // direction (a light set with no lights, as the page menus' set 14 is until a menu fills it) stays
@@ -98,15 +108,19 @@ out vec4 v_colour;
 out vec3 v_normal;
 out vec3 v_world_position;
 out vec4 v_probe_multiplier;
-flat out vec4 v_probe_selector;
 flat out int v_lit;
+#if !defined(OPENRAC_STATIC_COLOUR)
+flat out vec4 v_probe_selector;
 flat out int v_glow;  // a glow packet's vertex drawn in the moby's glow colour
 // A mod's render-only material on a live moby (OPENRAC_MOBY_MATERIAL_*: 2 platinum, 3 obsidian, 4 energy),
 // for mesh.frag, and the instance's tint, which holds the mod's rgb: obsidian's glow colour.
 flat out int v_mod_material;
 flat out vec3 v_mod_rgb;
+// openrac_mode: moby_no_script_emission
+uniform int moby_no_script_emission;
 out vec3 v_script_emission;
 flat out vec3 v_probe_ambient;
+#endif
 #ifdef OPENRAC_ENHANCED_RENDERING
 // The part of the vertex colour the sun's light (light A of its set) gave, for the sun shadow over
 // the game's own light; x below 0 when unknown.
@@ -181,6 +195,19 @@ vec3 world_key_light(vec3 nw) {
 
 void main() {
     vec4 p = vec4(position, 1.0);
+    vec3 n = normal;
+    vec2 vertex_uv = uv;
+    vec4 vertex_colour = colour;
+#ifdef OPENRAC_TERRAIN_MORPH
+    TerrainVertex morphed = terrain_morph(TerrainVertex(p.xyz, n, vertex_uv, vertex_colour));
+    p.xyz = morphed.position;
+    n = morphed.normal;
+    vertex_uv = morphed.uv;
+    vertex_colour = morphed.colour;
+    uvec2 tie_slots;
+    float tie_weight = tie_morph_vertex(p.xyz, n, model, tie_slots);
+#endif
+#if !defined(OPENRAC_STATIC_COLOUR)
     // A live moby's `lights` is -1 - (its shine distance + 512 x a mod's material), the distance a
     // byte (scene::pack_moby_lights); a lit tie's is 0 or more and has neither.
     float moby_code = lights < -0.5 ? -lights - 1.0 : 0.0;
@@ -188,7 +215,8 @@ void main() {
     float shine_distance = moby_code - 512.0 * mod_material;
     v_mod_material = int(mod_material + 0.5);
     v_mod_rgb = tint.rgb;
-    vec3 n = normal;
+#endif
+
 #ifdef OPENRAC_HERO_FUR
     if (hero_fur_shell_enabled != 0 && hero_fur_shell > 0.) {
         // Displace bind-pose vertices before skinning, so every shell follows the same joints.
@@ -210,10 +238,11 @@ void main() {
     float total = weights.x + weights.y + weights.z + weights.w;
     if (skinning != 0 && palette >= 0.0 && total > 0.0) {
         int base = int(palette + 0.5);
-        mat4 skin = weights.x * joint_matrix(base + int(joints.x))
-                  + weights.y * joint_matrix(base + int(joints.y))
-                  + weights.z * joint_matrix(base + int(joints.z))
-                  + weights.w * joint_matrix(base + int(joints.w));
+        // Most retail vertices use one joint. Skip palette reads for unused influences.
+        mat4 skin = weights.x * joint_matrix(base + int(joints.x));
+        if (weights.y != 0.0) skin += weights.y * joint_matrix(base + int(joints.y));
+        if (weights.z != 0.0) skin += weights.z * joint_matrix(base + int(joints.z));
+        if (weights.w != 0.0) skin += weights.w * joint_matrix(base + int(joints.w));
         p = vec4((skin * p).xyz, 1.0);
         n = mat3(skin) * n;
     }
@@ -239,26 +268,40 @@ void main() {
 #endif
     // Terrain COLOR_0 is already lit. Mobys' COLOR_0 is their authored
     // multiplier. Keep alpha and the original colour path for fallback.
-    v_probe_multiplier = (probe_receiver == 1 ? vec4(1.0, 1.0, 1.0, colour.a) : colour) * tint;
+    v_probe_multiplier = (probe_receiver == 1 ? vec4(1.0, 1.0, 1.0, vertex_colour.a) : vertex_colour) * tint;
+#if !defined(OPENRAC_STATIC_COLOUR)
     v_probe_selector = moby_light;
-    // The moby's ambient colour (0x80 = 1.0), which anchored probe lighting keeps as its GI floor.
+    // Original ambient colour for reflective materials in the original lighting mode.
     v_probe_ambient = moby_ambient.rgb;
-    v_script_emission = moby_light.w < -0.5 ? colour.rgb * tint.rgb * moby_ambient.rgb : vec3(0.0);
-    v_emission_colour = colour.rgb * tint.rgb;
+    v_script_emission = moby_no_script_emission == 0 && moby_light.w < -0.5
+        ? vertex_colour.rgb * tint.rgb * moby_ambient.rgb : vec3(0.0);
+#endif
+    v_emission_colour = vertex_colour.rgb * tint.rgb;
     gl_Position = view_projection * world;
+#if defined(OPENRAC_STATIC_COLOUR)
+    gl_ClipDistance[0] = 1.0;
+    gl_ClipDistance[1] = 1.0;
+#else
     // A moby of the 2D layer (a page menu's frame object, moby_light.w = 2) on a target wider than
     // the game's picture: cut at the picture's sides, where the television's edge cut it.
     bool in_picture = moby_light.w > 1.5 && picture_scale < 1.0;
     gl_ClipDistance[0] = in_picture ? picture_scale * gl_Position.w - gl_Position.x : 1.0;
     gl_ClipDistance[1] = in_picture ? picture_scale * gl_Position.w + gl_Position.x : 1.0;
+#endif
     // Camera depth in the game's raw units (game units x 1024); the view looks down -Z.
     float depth = -(view * world).z * 1024.0;
     float fog = trunc(clamp(depth * fog_params.x + fog_params.y, fog_params.z, fog_params.w)) / 255.0;
     v_fog_w = vec2(fog, 1.0) * gl_Position.w;
-    v_uv = uv + class_uv_scroll;
-    v_colour = colour * tint;
+#if defined(OPENRAC_STATIC_COLOUR)
+    v_uv = vertex_uv;
+#else
+    v_uv = vertex_uv + class_uv_scroll;
+#endif
+    v_colour = vertex_colour * tint;
     v_lit = 0;
+#if !defined(OPENRAC_STATIC_COLOUR)
     v_glow = 0;
+#endif
 #ifdef OPENRAC_ENHANCED_RENDERING
     vec3 moby_key_share = vec3(-1.0);
 #endif
@@ -268,6 +311,14 @@ void main() {
         int texel = int(lights + 0.5) + int(light_slot + 0.5);
         vec4 slot = texelFetch(light_texture, ivec2(texel % kLightWidth, texel / kLightWidth), 0)
                   * (255.0 / 128.0);
+#ifdef OPENRAC_TERRAIN_MORPH
+        if (tie_weight > 0.0) {
+            ivec2 other = ivec2(tie_slots) + int(lights + 0.5);
+            vec4 a = texelFetch(light_texture, ivec2(other.x % kLightWidth, other.x / kLightWidth), 0);
+            vec4 b = texelFetch(light_texture, ivec2(other.y % kLightWidth, other.y / kLightWidth), 0);
+            slot = mix(slot, (a + b) * (255.0 / 256.0), tie_weight);
+        }
+#endif
         if (point_lit == 3) {
             vec3 centre = (model * vec4(point_lit_centre, 1.0)).xyz;
             slot.rgb = merged_point_light(slot.rgb, centre, normalize(normal_model * n));
@@ -282,7 +333,7 @@ void main() {
     // level lit, clamped at 255 (0x80 = 1.0; tfrag_lighting.cpp light_tfrag_point).
     if (point_lit == 2) {
         vec3 nw = normalize(normal_model * n);
-        vec3 lit = colour.rgb;
+        vec3 lit = vertex_colour.rgb;
         for (int i = 0; i < 8; ++i) {
             vec4 c = world_point_lights[2 * i];
             vec4 q = world_point_lights[2 * i + 1];
@@ -294,14 +345,14 @@ void main() {
             float f = dot(nw, d) / dist * (1.0 - dist / q.w);
             lit = min(lit + c.rgb * max(f, f * c.w), vec3(255.0 / 128.0));
         }
-        v_colour = vec4(lit, colour.a) * tint;
+        v_colour = vec4(lit, vertex_colour.a) * tint;
     }
     // Going Commando's terrain (PatchTfragVertexLighting, 0x2F0468): each point light in reach
     // adds colour x (1 - d/r) x max(N.(L - P)/d + 1 - d/r, 0) to the colour the level lit, the
     // sum clamped at 255 (0x80 = 1.0). A light with x and y both 0 is free, as MobyProc reads it.
     if (point_lit == 1) {
         vec3 nw = normalize(normal_model * n);
-        vec3 lit = colour.rgb;
+        vec3 lit = vertex_colour.rgb;
         for (int i = 0; i < 8; ++i) {
             vec4 c = world_point_lights[2 * i];
             vec4 q = world_point_lights[2 * i + 1];
@@ -315,8 +366,9 @@ void main() {
                 lit += max(c.rgb, vec3(0.0)) * fall * max(dot(nw, d) / max(dist, 1.0e-4) + fall, 0.0);
             }
         }
-        v_colour = vec4(min(lit, vec3(255.0 / 128.0)), colour.a) * tint;
+        v_colour = vec4(min(lit, vec3(255.0 / 128.0)), vertex_colour.a) * tint;
     }
+#if !defined(OPENRAC_STATIC_COLOUR)
     // A live moby, lit as MobyProc and its VU0 pass light it: its set's two directional
     // lights (or two sets cross-faded) on the skinned normal, with the leaky back clamp
     // max(d, -|K| d), plus its ambient colour, times the vertex's multiplier (all 0x80 = 1.0).
@@ -343,7 +395,7 @@ void main() {
             vec3 dp = moby_point_lights[2 * point + 1].xyz;
             lit += moby_point_lights[2 * point].rgb * max(dot(-dp, nw), 0.0);
         }
-        v_colour = vec4(min(lit * colour.rgb, vec3(255.0 / 128.0)), colour.a) * tint;
+        v_colour = vec4(min(lit * vertex_colour.rgb, vec3(255.0 / 128.0)), vertex_colour.a) * tint;
 #ifdef OPENRAC_ENHANCED_RENDERING
         // The moby's own light A is its sun: the multiplier and the tint scale both parts alike.
         moby_key_share = key_light_share(ca.rgb * fa, lit);
@@ -360,6 +412,7 @@ void main() {
         }
         v_lit = 1;
     }
+#endif
     v_normal = normal_model * n;
 #ifdef OPENRAC_ENHANCED_RENDERING
     if ((probe_mode != 0 || sun_shadow_enabled != 0 || hero_shadow_enabled != 0)
@@ -368,7 +421,11 @@ void main() {
     }
     v_key_share = moby_key_share;
     // Only the game's own light under a sun shadow needs the share (the Classic preset).
-    if (probe_mode == 0 && sun_shadow_enabled != 0 && abs(moby_light.w) <= 0.5) {
+    if (probe_mode == 0 && sun_shadow_enabled != 0
+#ifndef OPENRAC_STATIC_COLOUR
+        && abs(moby_light.w) <= 0.5
+#endif
+    ) {
         // The world's colours were lit with light set 0's sun; the tint scales both parts alike.
         vec3 nw = normalize(normal_model * n);
         v_key_share = key_light_share(world_key_light(nw) * tint.rgb, v_colour.rgb);

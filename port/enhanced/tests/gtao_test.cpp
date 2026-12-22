@@ -846,6 +846,31 @@ void optimized_paths(int samples) {
         renderer.render(input, rt);
         CHECK(frame.read_rgba() == reference);
         CHECK(renderer.last_stats().triangles == culled_triangles);
+
+        // The distant translucent group can enter the camera without changing group membership.
+        // Its live aggregate box must be recomputed on the in-place pose update.
+        auto live = level.instances[static_cast<std::size_t>(scene::Layer::Mobys)];
+        auto entering = std::find_if(live.begin(), live.end(), [](const auto& instance) {
+            return instance.blend == 1 && instance.world_sphere[0] == 3000.f;
+        });
+        CHECK(entering != live.end());
+        entering->matrix = renderer::translation({1, -1, .3f});
+        entering->world_sphere = {1, -1, 1, 8};
+        scene.set_instances(scene::Layer::Mobys, live);
+        renderer.render(input, rt);
+        const auto entered = frame.read_rgba();
+        CHECK(renderer.last_stats().triangles > culled_triangles);
+        switch_reference("OPENRAC_CAMERA_INSTANCE_CULL_OFF", true);
+        renderer.render(input, rt);
+        CHECK(frame.read_rgba() == entered);
+        switch_reference("OPENRAC_CAMERA_INSTANCE_CULL_OFF", false);
+        scene.set_instances(
+            scene::Layer::Mobys, level.instances[static_cast<std::size_t>(scene::Layer::Mobys)]
+        );
+        renderer.render(input, rt);
+        CHECK(frame.read_rgba() == reference);
+        CHECK(renderer.last_stats().triangles == culled_triangles);
+
         input.camera.view = renderer::look_along({1004, 1994, 4}, {-4, 6, -3.5f}, {0, 0, 1});
         renderer.render(input, rt);
         const auto moved = frame.read_rgba();

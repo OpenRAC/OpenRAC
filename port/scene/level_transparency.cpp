@@ -123,7 +123,7 @@ bool LevelScene::shows_back_faces(const Group& group, bool authored) const {
     // Only alpha blended (blend 1 and 3), cutout or authored glass shows its back faces.
     return group.blend == 1 || group.blend == 3 || materials.cutout
            || (authored && std::ranges::any_of(materials.slots, [&](int slot) {
-                   return m_lighting->material_glass(group.model, slot);
+                   return m_lighting->material_glass(material_model(group.model), slot);
                }));
 }
 

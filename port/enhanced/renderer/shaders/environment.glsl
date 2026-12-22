@@ -44,17 +44,22 @@ vec3 environment_face(vec3 d) {
     return vec3(uv*.5+.5,face);
 }
 // Every face and GGX level starts on its compression block boundary.
-int environment_pitch(int mip) { int a=max(environment_alignment,1); return (((environment_resolution>>(mip+1))+2+a-1)/a)*a; }
+int environment_pitch(int mip) {
+    // Environment assets use power-of-two resolutions and block sizes 1, 4 or 8.
+    int a=max(environment_alignment,1);
+    return ((environment_resolution>>(mip+1))+2+a-1)&-a;
+}
 int environment_row(int mip) {
-    int row=0;
-    // The source capture is full resolution; storage omits its sharpest mip.
-    for(int i=0;i<mip;++i) row+=environment_pitch(i);
-    return row;
+    int a=max(environment_alignment,1);
+    // Larger faces contain a geometric series of texels plus one padding block.
+    // Below one block, each complete padded face occupies exactly one block.
+    int large=min(mip,max(0,findMSB(environment_resolution)-findMSB(a)));
+    return environment_resolution-(environment_resolution>>large)+max(a,2)*mip;
 }
 vec2 environment_capture_origin(int probe, int levels) {
     int columns=max(environment_columns,1);
-    return vec2((probe % columns) * 6 * environment_pitch(0),
-                (probe / columns) * environment_row(levels));
+    int row=probe/columns;
+    return vec2((probe-row*columns)*6*environment_pitch(0),row*environment_row(levels));
 }
 vec3 environment_level_sample(vec3 face, vec2 origin, int mip, int pitch, int row, vec2 atlas_size) {
     int size = environment_resolution >> (mip + 1);

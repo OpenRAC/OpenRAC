@@ -1942,6 +1942,78 @@ void test_static_shadow_keys_follow_the_camera() {
     CHECK(same_key == 0);
 }
 
+// A tiny displacement keeps an explicitly padded near hull when the projection is identical.
+// Reusing a different projection, or a receiver outside the padded footprint, is forbidden.
+void test_near_cascade_fit() {
+    const auto original = camera(12);
+    auto moved = original;
+    moved.position[0] += 1e-4f;
+    moved.view = renderer::look_along(moved.position, {0, 0, -1}, {0, 1, 0});
+    const auto drawn =
+        scene::sun_cascades(original, {1, 0, -1}, {-100, -100, -10}, {100, 100, 200});
+    const auto next = scene::sun_cascades(moved, {1, 0, -1}, {-100, -100, -10}, {100, 100, 200});
+    auto padded = drawn.casters[0];
+    CHECK(padded.plane_count > 0);
+    for (unsigned i = 0; i < padded.plane_count; ++i) {
+        padded.planes[i][3] += padded.margin * .5f;
+    }
+    const auto matrix = drawn.matrices[0];
+    CHECK(scene::near_receivers_inside(next.corners[0], padded, matrix, matrix));
+    auto shifted = matrix;
+    shifted[12] += .01f;
+    CHECK(!scene::near_receivers_inside(next.corners[0], padded, matrix, shifted));
+    auto outside = next.corners[0];
+    outside[0][0] += 1000.f;
+    CHECK(!scene::near_receivers_inside(outside, padded, matrix, matrix));
+    CHECK(!scene::near_receivers_inside(next.corners[0], {}, matrix, matrix));
+}
+
+// The temporal shadow view is invariant across jitter phases and includes the actual receivers.
+void test_temporal_shadow_fit() {
+    const auto base = camera(12);
+    const auto fit = [](const renderer::Camera& c) {
+        return scene::sun_cascades(c, {1, 0, -1}, {-100, -100, -10}, {100, 100, 200});
+    };
+    for (const auto size : {std::array{1080, 810}, std::array{320, 180}}) {
+        auto temporal = base;
+        temporal.unjittered_projection = base.projection;
+        temporal.temporal_jitter_margin = {1.f / float(size[0]), 1.f / float(size[1])};
+        const auto stable = fit(temporal);
+        for (const float x : {-1.f, 1.f}) {
+            for (const float y : {-1.f, 1.f}) {
+                auto phase = renderer::identity();
+                phase[12] = x * temporal.temporal_jitter_margin[0];
+                phase[13] = y * temporal.temporal_jitter_margin[1];
+                temporal.projection = renderer::multiply(phase, base.projection);
+                const auto next = fit(temporal);
+                auto raster = temporal;
+                raster.unjittered_projection.reset();
+                const auto jittered = fit(raster);
+                CHECK(next.matrices == stable.matrices);
+                for (unsigned cascade = 0; cascade < scene::kSunCascades; ++cascade) {
+                    CHECK(
+                        scene::same_static_key(
+                            static_key(next, cascade), static_key(stable, cascade)
+                        )
+                    );
+                    const auto& volume = stable.casters[cascade];
+                    for (const auto& corner : jittered.corners[cascade]) {
+                        const auto ndc =
+                            renderer::transform_point(stable.matrices[cascade], corner);
+                        CHECK(std::abs(ndc[0]) <= 1.f && std::abs(ndc[1]) <= 1.f);
+                        for (unsigned i = 0; i < volume.plane_count; ++i) {
+                            const auto& plane = volume.planes[i];
+                            const float distance = plane[0] * corner[0] + plane[1] * corner[1]
+                                                   + plane[2] * corner[2] + plane[3];
+                            CHECK(distance >= volume.margin - .001f);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 // A far cascade drawn with slack still covers the next frame's receivers after a small step of
 // the camera (shadow-far-alternate), but not after a large one.
 void test_far_cascades_fit_a_small_step() {
@@ -2043,6 +2115,8 @@ int main(int argc, char** argv) {
     test_static_shadow_keys();
     test_static_shadow_keys_follow_the_camera();
     test_far_cascades_fit_a_small_step();
+    test_near_cascade_fit();
+    test_temporal_shadow_fit();
     // The GPU checks count each cascade's draws every frame: none is kept from the last.
     renderer::render_opt::set(renderer::render_opt::Opt::ShadowFarAlternate, false);
 

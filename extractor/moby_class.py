@@ -352,7 +352,7 @@ def orient(mesh: Mesh, a: int, b: int, c: int) -> tuple[int, int, int]:
 
 def moby_class(data: bytes, remap: bytes | list[int], name: str, sequences: list | None = None,
                fmt: games.Format = games.RAC1, joints: bool = True, mesh_file: bytes | None = None,
-               packet_range: tuple[int, int] | None = None) -> MobyClass:
+               packet_range: tuple[int, int] | None = None, low_lod: bool = False) -> MobyClass:
     """Decode a class blob's header, high-LOD packets (low LOD and metal are
     not read), skeleton and sequences: the class's own unless sequences
     lists others, as moby_anim.skeleton takes them. FMT: the game's format (games.py): the
@@ -362,7 +362,7 @@ def moby_class(data: bytes, remap: bytes | list[int], name: str, sequences: list
     file the class's packets are in, when they are not in its blob: it starts with the four packet
     counts and the offset of the packet table, which func_002934B8 copies over the class's.
     PACKET_RANGE: (first, count) of the packets to decode instead of the high LOD's (one of the class's
-    bangles, bangles()); no metal mesh then."""
+    bangles, bangles()); no metal mesh then. LOW_LOD decodes the class's second LOD list."""
     header = span(data, 0, HEADER_SIZE)
     packet_table, = unpack("<i", header)
     high, low, metal, metal_begin, joint_count = header[4:9]
@@ -382,8 +382,8 @@ def moby_class(data: bytes, remap: bytes | list[int], name: str, sequences: list
     compact = fmt.compact_vertex_table and not (fmt.game == "rac2" and header[0xb])
     mesh, skins, state = Mesh(name, normals=[], colours=None if compact else [], light_slots=[]), [], ListState()
     # The high LOD's first glow packet (Ratchet & Clank's byte 0xa; not read for the others yet).
-    glow_from = header[0xa] if fmt.moby_glow else 256
-    first, count = packet_range if packet_range is not None else (0, high)
+    glow_from = (high + header[0xb] if low_lod else header[0xa]) if fmt.moby_glow else 256
+    first, count = (high, low) if low_lod else packet_range if packet_range is not None else (0, high)
     for i in range(first, first + count):
         try:
             packet(packets, span(packets, packet_table + i * 16, 16), state, mesh, remap, skins, i >= glow_from,
@@ -393,7 +393,7 @@ def moby_class(data: bytes, remap: bytes | list[int], name: str, sequences: list
     if not mesh.triangles:
         raise FormatError("moby class has no drawn triangles")
     metal_mesh, metal_skins, metal_state = Mesh(f"{name}_metal", normals=[]), [], ListState()
-    for i in range(metal if packet_range is None else 0):
+    for i in range(metal if packet_range is None and not low_lod else 0):
         try:
             metal_packet(packets, span(packets, packet_table + (metal_begin + i) * 16, 16), metal_state, metal_mesh,
                          metal_skins)

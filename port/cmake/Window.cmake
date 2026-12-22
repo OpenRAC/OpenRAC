@@ -438,6 +438,7 @@ add_library(openrac_scene STATIC
   scene/moby_pose.cpp
   scene/prop_rig.cpp
   scene/moby_skin.cpp
+  scene/moby_lods.cpp
   scene/moby_shadow.cpp
   scene/screenshot.cpp
   scene/sun_shadow.cpp
@@ -482,7 +483,10 @@ add_library(openrac_scene_renderer STATIC
   scene/object_preview.cpp
   scene/depth_prepass.cpp
   scene/level_instances.cpp
+  scene/model_lods.cpp
+  scene/terrain_lods.cpp
   scene/level_shadows.cpp
+  scene/near_shadow_cache.cpp
   scene/shadow_atlas_renderer.cpp
   scene/shadow_graph.cpp
   scene/shadow_cache_renderer.cpp
@@ -500,6 +504,7 @@ openrac_embed_shaders(openrac_scene_renderer scene openrac::scene
   "${CMAKE_CURRENT_SOURCE_DIR}/viewer/shaders/mesh.frag"
   "${CMAKE_CURRENT_SOURCE_DIR}/viewer/shaders/mesh_depth.vert"
   "${CMAKE_CURRENT_SOURCE_DIR}/viewer/shaders/mesh_depth.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/viewer/shaders/terrain_morph.glsl"
   "${CMAKE_CURRENT_SOURCE_DIR}/viewer/shaders/hero_shadow.frag"
   "${CMAKE_CURRENT_SOURCE_DIR}/viewer/shaders/shadow_depth.vert"
   "${CMAKE_CURRENT_SOURCE_DIR}/viewer/shaders/sky.vert"
@@ -599,6 +604,7 @@ openrac_embed_shaders(openrac_enhanced_viewer enhanced_viewer openrac::lighting
   "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/water_window.glsl"
   "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/water_window.comp"
   "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/viewer/shaders/early_lighting.comp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/viewer/shaders/early_upscale.comp"
   "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/viewer/shaders/cloud_shadows.glsl"
   "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/viewer/shaders/early_lighting.glsl"
   "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/lighting/probes.glsl"
@@ -845,6 +851,9 @@ endif()
 if(OPENRAC_VULKAN AND OPENRAC_ENHANCED_RENDERING)
   target_compile_definitions(early_lighting_test PRIVATE OPENRAC_VULKAN=1)
   openrac_add_test_run(early_lighting_vulkan early_lighting)
+  openrac_add_test_run(early_lighting_upscale_vulkan early_lighting)
+  set_tests_properties(early_lighting_upscale_vulkan PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+    "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1;OPENRAC_EARLY_UPSCALE=1")
   openrac_add_test(surface_chain SOURCES enhanced/tests/surface_chain_test.cpp
     LIBS openrac_viewer_lib openrac_platform openrac_renderer_vulkan)
   set_tests_properties(surface_chain PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT

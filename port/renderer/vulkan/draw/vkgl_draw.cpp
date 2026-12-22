@@ -490,7 +490,7 @@ struct DrawCall {
     bool indexed = false;             // Whether it reads the element buffer.
     GLenum index_type = 0;            // The element buffer's index type.
     std::uintptr_t index_offset = 0;  // Where the indices start in it.
-    GLint first = 0;                  // The first vertex of a plain draw.
+    GLint first = 0;                  // First vertex, or base vertex for an indexed draw.
     GpuPage* gpu_page = nullptr;      // A GPU-driven draw's page; null for any other.
     unsigned gpu_command = 0;         // A GPU-driven draw's command in the page.
     unsigned indirect_buffer = 0;     // A compute-written command's buffer; 0 for none.
@@ -1079,7 +1079,7 @@ void record_indexed_draw(
             static_cast<std::uint32_t>(call.count),
             static_cast<std::uint32_t>(call.instances),
             rec.index.first,
-            0,
+            call.first,
             0
         }
     );

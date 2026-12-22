@@ -11,6 +11,7 @@
 #include "enhanced/lighting/bake_lz4.h"
 #include "enhanced/lighting/bake_workers.h"
 #include "enhanced/tools/baker/batch_command.h"
+#include "enhanced/tools/baker/output/original_texture_cache.h"
 #include "enhanced/tools/baker/output/report.h"
 #include "enhanced/tools/baker/pipeline/bake_json.h"
 #include "enhanced/tools/baker/pipeline/coordinator_protocol.h"
@@ -195,6 +196,28 @@ struct LevelEvents {
     unsigned id;     // The level's id in it.
 };
 
+void prepare_original_textures(
+    LevelEvents report,
+    const std::filesystem::path& level,
+    const std::filesystem::path& output,
+    BakeThreadPool& pool
+) {
+#if defined(__ANDROID__)
+    try {
+        report.events.line(report.id, "Bake stage: Compress original textures");
+        report.events.line(report.id, bake_original_textures(level, output, pool));
+    } catch (const std::exception& error) {
+        // An optional texture cache must not prevent the lighting from being published.
+        report.events.line(report.id, std::string("Original texture cache: ") + error.what());
+    }
+#else
+    (void)report;
+    (void)level;
+    (void)output;
+    (void)pool;
+#endif
+}
+
 // Records a controller failure without publishing its partial lighting or stopping other levels.
 void report_failure(
     LevelEvents report,
@@ -358,6 +381,9 @@ void run_level(
 
         // Only a complete matching cache can bypass native transport verification.
         if (options.update && current(final, identity)) {
+            if (overrides.empty()) {
+                prepare_original_textures(report, level.path, final, pool);
+            }
             report_verified(report, level.label, true, elapsed(), variant);
             return;
         }
@@ -370,6 +396,9 @@ void run_level(
         finish_work(
             report, execution, level.path, work, bake_work(report, execution, level.path, work)
         );
+        if (overrides.empty()) {
+            prepare_original_textures(report, level.path, work, pool);
+        }
 
         // Generated interiors may refresh source identity; commit only the final prepared snapshot.
         if (!overrides.empty() && cache.filename() != probe_variant_key(overrides)) {

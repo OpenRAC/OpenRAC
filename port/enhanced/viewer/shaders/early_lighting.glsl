@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#ifndef OPENRAC_EARLY_UPSCALE_COMPUTE
 // openrac_mode: early_lighting_enabled
 uniform int early_lighting_enabled;
+#ifndef OPENRAC_EARLY_TRANSLUCENT
+// openrac_mode: early_upscale_enabled
+uniform int early_upscale_enabled;
+layout(std430, binding = 12) readonly buffer EarlyResolved {
+    uvec2 early_resolved[];
+};
+#endif
+#endif
 // openrac_mode: early_scale
 uniform int early_scale;  // Pixels a side of one cache cell: 2, or 4 (early-lighting-quarter).
 uniform samplerBuffer early_values;
@@ -11,6 +20,7 @@ uniform vec2 early_extent;
 uniform int early_cloud_guides;
 #endif
 
+#ifndef OPENRAC_EARLY_UPSCALE_COMPUTE
 uniform vec2 gameplay_rim_parameters;  // Strength and edge falloff.
 uniform vec2 gameplay_rim_lift;  // Luminance exponent (one disables lift) and maximum gain.
 
@@ -39,6 +49,8 @@ vec3 gameplay_rim(vec3 indirect, vec3 normal_view, vec3 toward_camera) {
 #endif
 }
 
+#endif
+
 vec3 early_decode_normal(uint bits) {
     vec2 xy = vec2(bits & 255u, (bits >> 8u) & 255u) / 255.0 * 2.0 - 1.0;
     vec3 n = vec3(xy, 1.0 - abs(xy.x) - abs(xy.y));
@@ -49,7 +61,8 @@ vec3 early_decode_normal(uint bits) {
 
 // All four cache cells carry light. Weight their depth and normal agreement without
 // excluding cells, and use the same weights for irradiance and each shadow channel.
-bool early_surface(
+void early_reconstruct(
+    vec2 fragment_position,
     vec3 eye_position,
     vec3 normal_view,
     out vec4 result,
@@ -57,23 +70,8 @@ bool early_surface(
     out float cloudy_sun,
     out float fill_visibility
 ) {
-    result = vec4(0, 0, 0, 1);
-    hero_visibility = 1.0;
-    cloudy_sun = 1.0;
-    fill_visibility = 1.0;
-#ifdef OPENRAC_EARLY_TRANSLUCENT
-    // A blended fringe reads the lighting of the cached surface nearest its own (blended-early-light):
-    // a hard cutoff to the original lighting showed as 4x4 bright blocks.
-    if (early_lighting_enabled == 0 || effect_pass != 0) {
-        return false;
-    }
-#else
-    if (early_lighting_enabled == 0 || translucent_pass != 0 || effect_pass != 0) {
-        return false;
-    }
-#endif
     ivec2 half_extent = (ivec2(early_extent) + early_scale - 1) / early_scale;
-    vec2 coordinate = gl_FragCoord.xy / float(early_scale) - 0.5;
+    vec2 coordinate = fragment_position / float(early_scale) - 0.5;
     ivec2 begin = ivec2(floor(coordinate));
     vec2 fraction = fract(coordinate);
     // Two passes keep only the four scores live: the second fetches again what it weights,
@@ -153,5 +151,50 @@ bool early_surface(
     hero_visibility /= total;
     cloudy_sun /= total;
     fill_visibility /= total;
+}
+
+#ifndef OPENRAC_EARLY_UPSCALE_COMPUTE
+bool early_surface(
+    vec3 eye_position,
+    vec3 normal_view,
+    out vec4 result,
+    out float hero_visibility,
+    out float cloudy_sun,
+    out float fill_visibility
+) {
+    result = vec4(0, 0, 0, 1);
+    hero_visibility = 1.0;
+    cloudy_sun = 1.0;
+    fill_visibility = 1.0;
+#ifdef OPENRAC_EARLY_TRANSLUCENT
+    // A blended fringe reads the lighting of the cached surface nearest its own (blended-early-light):
+    // a hard cutoff to the original lighting showed as 4x4 bright blocks.
+    if (early_lighting_enabled == 0 || effect_pass != 0) {
+        return false;
+    }
+#else
+    if (early_lighting_enabled == 0 || translucent_pass != 0 || effect_pass != 0) {
+        return false;
+    }
+#endif
+#ifndef OPENRAC_EARLY_TRANSLUCENT
+    if (early_upscale_enabled != 0) {
+        ivec2 pixel = ivec2(gl_FragCoord.xy);
+        uvec2 words = early_resolved[pixel.y * int(early_extent.x) + pixel.x];
+        if ((words.x & 0x80000000u) != 0u) {
+            vec3 encoded = vec3(words.x & 1023u, (words.x >> 10u) & 1023u,
+                                (words.x >> 20u) & 1023u) / 1023.0;
+            vec4 shadows = unpackUnorm4x8(words.y);
+            result = vec4((exp2(encoded * 20.0) - 1.0) / 16.0, shadows.x);
+            hero_visibility = shadows.y;
+            cloudy_sun = shadows.z;
+            fill_visibility = shadows.w;
+            return true;
+        }
+    }
+#endif
+    early_reconstruct(gl_FragCoord.xy, eye_position, normal_view, result, hero_visibility,
+                      cloudy_sun, fill_visibility);
     return true;
 }
+#endif

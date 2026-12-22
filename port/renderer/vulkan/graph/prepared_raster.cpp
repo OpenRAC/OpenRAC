@@ -52,6 +52,8 @@ void PreparedRaster::exchange_program() {
     program->units.swap(m_units);
     program->block_bindings.swap(m_blocks);
     program->uniforms_dirty = true;
+    // Specialisation constants are backed by the exchanged uniform bytes too.
+    program->key_modes_stale = true;
     program->last_set_frame = 0;
 }
 

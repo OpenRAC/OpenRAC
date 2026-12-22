@@ -122,6 +122,21 @@ void check_chrome_picks(
     const auto still_classic =
         picker.cast(level, live, {}, camera, kMobys, ndc, false, bindings->get());
     CHECK(still_classic && still_classic->material == 1);
+
+    // LOD geometry is appended after material bindings were resolved. Its hit still identifies
+    // the original class and material, while keeping the actual model for triangle refresh.
+    auto lod_level = level;
+    auto lod = level.models[0];
+    lod.material_source = 0;
+    lod_level.models.push_back(std::move(lod));
+    moby.model = static_cast<std::uint32_t>(lod_level.models.size() - 1);
+    const std::array lod_live{moby};
+    scene::ObjectPicker lod_picker;
+    const auto lod_hit =
+        lod_picker.cast(lod_level, lod_live, {}, camera, kMobys, ndc, true, bindings->get());
+    CHECK(lod_hit && lod_hit->model == moby.model && lod_hit->class_id == 42);
+    CHECK(lod_hit && lod_hit->material == replacement.material);
+    CHECK(lod_hit && lod_level.models[lod_hit->model].primitives[lod_hit->primitive].material == 1);
 }
 
 // A chrome packet's replacement face is picked only in Enhanced, a material rule that restores it

@@ -104,7 +104,21 @@ const char* shadow_pass_name(
 
 }  // namespace
 
-void LevelScene::draw_shadow_map(const ShadowMapRequest& map, renderer::RenderState& state) {
+void LevelScene::draw_shadow_map(const ShadowMapRequest& request, renderer::RenderState& state) {
+    auto map = request;
+    bool sequential_atlas = false;
+#if defined(OPENRAC_VULKAN)
+    sequential_atlas = map.atlas_view >= 0 && !vkgl::indexed_viewports_supported(5);
+    if (sequential_atlas) {
+        const auto& rect = m_shadow_layout.rects[map.atlas_view];
+        glBindFramebuffer(GL_FRAMEBUFFER, map.target);
+        glViewport(rect[0], rect[1], rect[2], rect[3]);
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(rect[0], rect[1], rect[2], rect[3]);
+        // Use the separate-map programs and flush this view's draw list before changing viewport.
+        map.atlas_view = -1;
+    }
+#endif
     static const bool& detailed_timing = stats::probe(
         "OPENRAC_SUN_TIMING_DETAIL", "Detailed cascade/layer GPU timers (higher profiling overhead)"
     );
@@ -127,17 +141,17 @@ void LevelScene::draw_shadow_map(const ShadowMapRequest& map, renderer::RenderSt
         shadow_pass_name(
             map.hero,
             map.cascade,
-            map.atlas_view,
+            request.atlas_view,
             m_space_shadows,
             ship,
             map.cascade >= static_cast<unsigned>(m_shadow_cascades.main)
                 && map.cascade < world_shadow_count()
         ),
-        map.atlas_view < 0 && (map.hero || !detailed_timing) ? stats::kGpu : 0
+        request.atlas_view < 0 && (map.hero || !detailed_timing) ? stats::kGpu : 0
     );
 
     // A separate map sets up and clears its own target; the atlas does that once for all views.
-    if (map.atlas_view < 0) {
+    if (request.atlas_view < 0) {
         begin_separate_shadow_map(map, detailed_timing);
     }
 
@@ -163,11 +177,14 @@ void LevelScene::draw_shadow_map(const ShadowMapRequest& map, renderer::RenderSt
     }
 
     // A separate map hands the frame's target back; the atlas does that when it finishes.
-    if (map.atlas_view < 0) {
+    if (request.atlas_view < 0) {
         glBindVertexArray(0);
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         glBindFramebuffer(GL_FRAMEBUFFER, state.target.framebuffer);
         glViewport(0, 0, state.target.width, state.target.height);
+    }
+    if (sequential_atlas) {
+        glDisable(GL_SCISSOR_TEST);
     }
 }
 
@@ -251,6 +268,7 @@ void LevelScene::use_shadow_program(ShadowMapPass& pass, bool solid, bool skinni
     // A program switch sets the map's matrix and, for alpha tests, the texture units.
     if (pass.program != shader) {
         shader->use();
+        bind_terrain_morph(*shader, Layer::Count);
         glUniformMatrix4fv(shader->uniform("view_projection"), 1, GL_FALSE, pass.map.matrix.data());
 
         // The solid program samples no texture.
@@ -283,6 +301,7 @@ void LevelScene::use_atlas_program(ShadowMapPass& pass, const ShadowDraw& draw, 
     // A program switch uploads all five view matrices and the texture units.
     if (pass.program != shader) {
         shader->use();
+        bind_terrain_morph(*shader, Layer::Count);
         glUniformMatrix4fv(
             shader->uniform("shadow_view_projection"),
             5,
@@ -363,6 +382,7 @@ void LevelScene::submit_shadow_draw(
     if (m_lighting) {
         m_lighting->bind_deformation(*pass.program, draw.floats_on_water);
     }
+    set_terrain_morph_enabled(*pass.program, draw.layer);
 
     glBindVertexArray(draw.vao);
 
@@ -405,7 +425,7 @@ void LevelScene::draw_shadow_command(
 bool LevelScene::same_draw_state(const ShadowDraw& command, const ShadowDraw& next) {
     return next.buffers == command.buffers && next.view == command.view
            && next.material == command.material && next.skinning == command.skinning
-           && next.floats_on_water == command.floats_on_water
+           && next.floats_on_water == command.floats_on_water && next.layer == command.layer
            && next.batch.recording == command.batch.recording
            && next.batch.page == command.batch.page;
 }
@@ -489,6 +509,12 @@ bool LevelScene::shadow_layer_skipped(const ShadowMapPass& pass, std::size_t lay
     const bool moby_layer = layer == static_cast<std::size_t>(Layer::Mobys);
     const ShadowCasters casters = pass.map.casters;
 
+    if (casters == ShadowCasters::FarStatic) {
+        return layer != static_cast<std::size_t>(Layer::Ties)
+               && layer != static_cast<std::size_t>(Layer::Shrubs)
+               && !(pass.map.cached_terrain && layer == static_cast<std::size_t>(Layer::Terrain));
+    }
+
     // The hero's map holds the mobys alone; the static shadow cache draws the static layers
     // alone, the atlas over it the mobys.
     return (pass.map.hero && !moby_layer) || (casters == ShadowCasters::Static && moby_layer)
@@ -551,6 +577,16 @@ bool LevelScene::shadow_group_wanted(const ShadowMapPass& pass, const ShadowGrou
         return false;
     }
 
+    const bool fixed_scenery =
+        ((draw.layer == static_cast<std::size_t>(Layer::Ties) && !tie_morphing_model(group.model))
+         || draw.layer == static_cast<std::size_t>(Layer::Shrubs)
+         || (map.cached_terrain && draw.layer == static_cast<std::size_t>(Layer::Terrain)))
+        && !group.floats_on_water;
+    if ((map.casters == ShadowCasters::FarStatic && !fixed_scenery)
+        || (map.casters == ShadowCasters::FarDynamic && fixed_scenery)) {
+        return false;
+    }
+
     const auto coverage = !draw.moby_layer ? m_static_shadow_coverage[m_opaque[group.model]] : 0;
 
     // The static-opaque pass needs a model with permanent opaque ranges (coverage bit 2).
@@ -575,7 +611,7 @@ bool LevelScene::cull_shadow_group(ShadowMapPass& pass, ShadowGroupDraw& draw) {
     }
 
     // A group outside the map or the caster volume is dropped whole.
-    if (group.bounded
+    if (group.bounded && !(draw.moby_layer && pass.culling_off)
         && (outside(pass.sides, group.low, group.high)
             || (pass.volume && outside_casters(pass, group.low, group.high)))) {
         // Count for the culling report.
@@ -688,6 +724,11 @@ void LevelScene::queue_shadow_draw(
         range.solid,
         draw.skinning,
         draw.group.floats_on_water,
+        draw.layer == static_cast<std::size_t>(Layer::Terrain) ? Layer::Terrain
+        : draw.layer == static_cast<std::size_t>(Layer::Ties)
+                && tie_morphing_model(draw.group.model)
+            ? Layer::Ties
+            : Layer::Count,
         range.solid ? -1 : range.material,
         pass.map.atlas_view,
         draw.group.model < m_model_chunk.size() ? m_model_chunk[draw.group.model] : 0

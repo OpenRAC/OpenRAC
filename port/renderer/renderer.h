@@ -81,6 +81,9 @@ struct Camera {
     std::optional<Vec3> target;  // Captured tracking focus; independent of eye rotation/orbit.
     // Identifies the tracked target (the profile's camera_target_id); 0 for none.
     std::uint64_t target_id = 0;
+    // Base projection and the maximum temporal sample displacement in clip-space XY.
+    std::optional<Mat4> unjittered_projection;
+    std::array<float, 2> temporal_jitter_margin{};
 };
 
 // A textured quad the game drew in the world from a draw callback (rac1's func_001F7EF8, ReRAC's
@@ -443,10 +446,11 @@ struct SurfaceLightingInputs {
     float ao_strength = 1;                // GTAO strength.
 };
 
-// The two resident cache buffers and their shader views, published by the early pass.
+// Coarse cache buffers and their shader views, plus optional resolved lighting.
 struct EarlyLightingCache {
-    std::array<unsigned, 2> buffers{};  // The two cache buffers.
-    std::array<unsigned, 2> views{};    // Their shader views.
+    std::array<unsigned, 3>
+        buffers{};                    // Coarse lighting, guides, optional full-resolution lighting.
+    std::array<unsigned, 2> views{};  // Their shader views.
 
     // True once the cache buffers exist.
     explicit operator bool() const { return buffers[0] != 0; }

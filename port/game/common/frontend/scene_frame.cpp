@@ -677,15 +677,6 @@ void set_camera(SceneFrame& frame) {
         frame.output.freecam = owner.debug_camera.drawn();
         frame.output.camera_level = scene.level;
     }
-
-    const auto& visibility_camera = input.culling_camera ? *input.culling_camera : input.camera;
-
-    owner.scene.choose_scenery(
-        frame.graphics.draw_distance_scale(),
-        visibility_camera.position,
-        visibility_camera.projection
-    );
-    select_probes(frame);
 }
 
 // The saved eye selects the volume for the whole stop, as the game holds its last transition.
@@ -1233,18 +1224,27 @@ void render_scene(
 
     frame.temporal = prepare_temporal(frame);
     set_review_environment(frame);
-    {
-        const profiling::Zone trace("Upload scene");
-        crash::breadcrumb("scene upload");
-        upload_instances(frame);
-    }
-    const auto scene_done = std::chrono::steady_clock::now();
 
     crash::breadcrumb("render target setup");
     frame.picture_scale = prepare_target(frame);
     set_lighting(frame);
     blend_shadows(frame);
     set_camera(frame);
+    {
+        const profiling::Zone trace("Upload scene");
+        crash::breadcrumb("scene upload");
+        upload_instances(frame);
+    }
+    const auto scene_done = std::chrono::steady_clock::now();
+    const auto& visibility_camera =
+        frame.input.culling_camera ? *frame.input.culling_camera : frame.input.camera;
+    owner.scene.choose_scenery(
+        graphics.draw_distance_scale(),
+        visibility_camera.position,
+        visibility_camera.projection,
+        visibility_camera.view
+    );
+    select_probes(frame);
     set_packets(frame);
     set_target_mobys(frame);
 

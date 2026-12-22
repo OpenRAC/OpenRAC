@@ -31,6 +31,12 @@ struct SceneShaderInputs {
 
 namespace shader_recipe_detail {
 
+// The general mesh's alpha-split draws have exposed driver bugs after SPIR-V optimisation.
+inline std::string preserve_alpha_control_flow(std::string source) {
+    source.insert(source.find('\n') + 1, "#define OPENRAC_PRESERVE_SPIRV_CONTROL_FLOW 1\n");
+    return source;
+}
+
 // Emits the probe fallback programs, probe mode 0, in slots 23 and 24.
 template <class Emit>
 bool probe_fallback_recipes(
@@ -43,7 +49,9 @@ bool probe_fallback_recipes(
                23,
                "mesh (probe fallback)",
                fallback_vertex,
-               renderer::shader_constants(input.fragment, {{"probe_mode", 0}}),
+               preserve_alpha_control_flow(
+                   renderer::shader_constants(input.fragment, {{"probe_mode", 0}})
+               ),
                error
            )
            && emit(
@@ -89,8 +97,20 @@ bool probe_recipes(
     fast.insert(fast.find('\n') + 1, "#define OPENRAC_PROBE_FAST 1\n");
 
     // The cheaper probe light and the two coverage views, in slots 3 to 5.
-    return emit(3, "mesh (cheaper probe light)", mesh_vertex, fast, error)
-           && emit(4, "mesh (probe coverage)", coverage_vertex, coverage, error)
+    return emit(
+               3,
+               "mesh (cheaper probe light)",
+               mesh_vertex,
+               preserve_alpha_control_flow(fast),
+               error
+           )
+           && emit(
+               4,
+               "mesh (probe coverage)",
+               coverage_vertex,
+               preserve_alpha_control_flow(coverage),
+               error
+           )
            && emit(5, "mesh (solid, probe coverage)", coverage_vertex, coverage_solid, error);
 }
 
@@ -103,7 +123,7 @@ bool early_recipes(const SceneShaderInputs& input, Emit& emit, std::string& erro
     early_solid.insert(early_solid.find('\n') + 1, "#define OPENRAC_SOLID 1\n");
 
     // The early-lit mesh and its solid form, in slots 6 and 7.
-    return emit(6, "early lit mesh", input.vertex, early, error)
+    return emit(6, "early lit mesh", input.vertex, preserve_alpha_control_flow(early), error)
            && emit(7, "early lit solid", input.vertex, early_solid, error);
 }
 
@@ -116,7 +136,7 @@ bool base_recipes(
     const auto& fragment = input.fragment;
 
     // The plain mesh, its solid form and the sky are always built; a failure stops the rest.
-    if (!emit(0, "mesh", mesh_vertex, fragment, error)
+    if (!emit(0, "mesh", mesh_vertex, preserve_alpha_control_flow(fragment), error)
         || !emit(1, "mesh (solid)", mesh_vertex, solid, error)
         || !emit(2, "sky", shaders::sky_vert, shaders::sky_frag, error)) {
         return false;

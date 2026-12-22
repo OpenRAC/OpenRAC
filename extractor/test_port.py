@@ -141,7 +141,8 @@ class WriterTests(unittest.TestCase):
                                      "textures/shrub_0002.png", "textures/sky_0000.png",
                                      "textures/terrain_0000.png", "textures/tie_0001.png", "ties/tie_5.glb"])
             manifest = json.loads((level / "manifest.json").read_text())
-            self.assertEqual((manifest["format"], manifest["level"], manifest["game"]), (4, 3, "rac1"))
+            self.assertEqual((manifest["format"], manifest["level"], manifest["game"]),
+                             (port.levels_format("rac1"), 3, "rac1"))
             lights_source = Path(__file__).resolve().parents[1] / "port/enhanced/lighting/profiles/rac1/object-lights.json"
             self.assertEqual((level / "object-lights.json").read_bytes(), lights_source.read_bytes())
             self.assertEqual(manifest["terrain"], "terrain.glb")
@@ -162,7 +163,7 @@ class WriterTests(unittest.TestCase):
             self.assertEqual(stats["sky"]["shells"], 2)
 
             placements = json.loads((level / "placements.json").read_text())
-            self.assertEqual(placements["format"], 4)
+            self.assertEqual(placements["format"], port.levels_format("rac1"))
             ties = placements["ties"]
             self.assertEqual([t["class"] for t in ties], [5, 5])
             self.assertEqual(ties[0]["matrix"], translated(10, 20, 30))

@@ -43,13 +43,30 @@ mat4 joint_matrix(int index) {
 void main() {
     vec4 p = vec4(position, 1.0);
 #ifndef OPENRAC_SHADOW_SOLID
+    vec2 vertex_uv = uv;
+    vec4 vertex_colour = colour;
+#ifdef OPENRAC_TERRAIN_MORPH
+    TerrainVertex morphed = terrain_morph(TerrainVertex(p.xyz, vec3(0.0), vertex_uv, vertex_colour));
+    p.xyz = morphed.position;
+    vertex_uv = morphed.uv;
+    vertex_colour = morphed.colour;
+#endif
+#elif defined(OPENRAC_TERRAIN_MORPH)
+    p.xyz = terrain_morph_position(p.xyz);
+#endif
+#ifdef OPENRAC_TERRAIN_MORPH
+    vec3 unused_normal = vec3(0.0);
+    uvec2 unused_slots;
+    tie_morph_vertex(p.xyz, unused_normal, model, unused_slots);
+#endif
+#ifndef OPENRAC_SHADOW_SOLID
     float total = weights.x + weights.y + weights.z + weights.w;
     if (skinning != 0 && palette >= 0.0 && total > 0.0) {
         int base = int(palette + 0.5);
-        mat4 skin = weights.x * joint_matrix(base + int(joints.x))
-                    + weights.y * joint_matrix(base + int(joints.y))
-                    + weights.z * joint_matrix(base + int(joints.z))
-                    + weights.w * joint_matrix(base + int(joints.w));
+        mat4 skin = weights.x * joint_matrix(base + int(joints.x));
+        if (weights.y != 0.0) skin += weights.y * joint_matrix(base + int(joints.y));
+        if (weights.z != 0.0) skin += weights.z * joint_matrix(base + int(joints.z));
+        if (weights.w != 0.0) skin += weights.w * joint_matrix(base + int(joints.w));
         p = vec4((skin * p).xyz, 1.0);
     }
 #endif
@@ -67,8 +84,8 @@ void main() {
     gl_ClipDistance[0] = 1.0;
     gl_ClipDistance[1] = 1.0;
 #ifndef OPENRAC_SHADOW_SOLID
-    v_uv = uv;
-    v_colour = colour * tint;
+    v_uv = vertex_uv;
+    v_colour = vertex_colour * tint;
     v_glow = abs(moby_light.w) > 0.5 && light_slot < -1.5 && moby_ambient.w > 0.5 ? 1 : 0;
 #endif
 }

@@ -177,6 +177,64 @@ void delete_buffers(Scene& scene) {
     glDeleteVertexArrays(1, &scene.vao);
 }
 
+// Direct and compute-written indirect commands must select the same model-local index range,
+// with the base vertex applied. The second triangle is a different colour from the first.
+void test_short_indices_base_vertex(openrac::test::GlContext& context, Scene& scene) {
+    namespace vkgl = openrac::vkgl;
+    make_buffers(scene);
+    glBindBuffer(GL_ARRAY_BUFFER, scene.vertices);
+    glBufferSubData(
+        GL_ARRAY_BUFFER, kPositionOffset + sizeof(kTriangle), sizeof(kTriangle), kTriangle.data()
+    );
+    for (std::size_t vertex = 3; vertex < 6; ++vertex) {
+        glBufferSubData(
+            GL_ARRAY_BUFFER,
+            kColourOffset + vertex * sizeof(kRewritten),
+            sizeof(kRewritten),
+            kRewritten.data()
+        );
+    }
+    constexpr std::size_t short_offset = kByteIndexOffset + 16;
+    constexpr std::array<std::uint16_t, 3> local{0, 1, 2};
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, scene.indices);
+    glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, short_offset, sizeof(local), local.data());
+
+    const auto read_pixel = [&] {
+        std::array<std::uint8_t, 4> pixel{};
+        glReadPixels(kMiddle, kMiddle, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel.data());
+        context.window().swap();
+        CHECK(pixel == pixel_of(kRewritten));
+    };
+    glClear(GL_COLOR_BUFFER_BIT);
+    scene.coloured.use();
+    openrac::test::fixture_draw([&] {
+        CHECK(vkgl::draw_short_indexed_instances(short_offset / sizeof(std::uint16_t), 3, 1, 3));
+    });
+    read_pixel();
+
+    // A native GPU instance command carries the base vertex in its fourth request word.
+    if (vkgl::gpu_driven_active()) {
+        GLuint instances = 0;
+        glGenBuffers(1, &instances);
+        glBindBuffer(GL_ARRAY_BUFFER, instances);
+        std::array<std::uint32_t, 28> data{};
+        glBufferData(GL_ARRAY_BUFFER, sizeof(data), data.data(), GL_STATIC_DRAW);
+        const std::array<openrac::renderer::GpuCullBounds, 1> bounds{};
+        glClear(GL_COLOR_BUFFER_BIT);
+        scene.coloured.use();
+        const auto batch = vkgl::gpu_instances(instances, bounds, {});
+        CHECK(static_cast<bool>(batch));
+        openrac::test::fixture_draw([&] {
+            CHECK(
+                vkgl::draw_gpu_instances(batch, short_offset / sizeof(std::uint16_t), 3, true, 3)
+            );
+        });
+        read_pixel();
+        glDeleteBuffers(1, &instances);
+    }
+    delete_buffers(scene);
+}
+
 // Clears the picture, draws the triangle with `shader` through `index_type`'s indices, reads the
 // middle pixel back and ends the frame.
 std::array<std::uint8_t, 4> draw_frame(
@@ -452,6 +510,8 @@ int main() {
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
     namespace render_opt = openrac::renderer::render_opt;
+
+    test_short_indices_base_vertex(context, scene);
 
     // Every check under each setting, so that each path is drawn and compared with GL's result.
     for (const bool direct : {false, true}) {

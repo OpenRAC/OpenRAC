@@ -16,11 +16,12 @@ vec3 smooth_normal_at(ivec2 pixel, vec3 toward_eye) {
     if (surface_normals_enabled != 0) {
 #endif
         vec4 encoded = texelFetch(surface_normals, pixel, 0);
-        // MSAA resolves average covered samples with zero background; remove coverage first.
-        vec3 candidate = encoded.rgb / max(encoded.a, 1e-6) * 2.0 - 1.0;
-        // Uncovered or invalid input uses a neutral view-space normal, never depth derivatives.
-        if (encoded.a > 0.0 && dot(candidate, candidate) > 1e-6) {
-            normal = normalize(candidate);
+        // Normalisation cancels coverage scaling, including on resolved normals.
+        vec3 candidate = encoded.rgb * 2.0 - encoded.a;
+        float squared = dot(candidate, candidate);
+        // Uncovered or invalid input uses a neutral view-space normal.
+        if (encoded.a > 0.0 && squared > 1e-6 * encoded.a * encoded.a) {
+            normal = candidate * inversesqrt(squared);
         }
 #ifndef OPENRAC_SURFACE_NORMALS
     }

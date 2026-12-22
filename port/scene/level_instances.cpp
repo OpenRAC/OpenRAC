@@ -9,9 +9,16 @@
 #include <cmath>
 #include <cstring>
 #include <iterator>
+#include <limits>
+#include <map>
 #include <stdexcept>
 
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#endif
+
 #include "assets/geometry/shrub_lighting.h"
+#include "common/float_encoding.h"
 #include "common/log.h"
 #include "common/stats.h"
 #include "renderer/gl/gl.h"
@@ -44,7 +51,12 @@ void LevelScene::point_positions(const MeshBuffers& buffers) const {
     } else {
         glBindBuffer(GL_ARRAY_BUFFER, buffers.vertices);
         glVertexAttribPointer(
-            0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), offset(offsetof(Vertex, position))
+            0,
+            3,
+            GL_FLOAT,
+            GL_FALSE,
+            sizeof(SurfaceVertex),
+            offset(offsetof(SurfaceVertex, position))
         );
     }
 }
@@ -102,7 +114,7 @@ LevelScene::MeshBuffers LevelScene::buffers_of(std::uint32_t model) const {
         return m_chunks[m_model_chunk[model] - 1];
     }
 
-    return {m_vertices, m_positions, m_indices, 0, m_vertex_count, m_cpu_indices.size()};
+    return {m_vertices, m_positions, m_indices, 0, m_vertex_count, m_index_buffer_words};
 }
 
 // The compact vertex array shadow casting fills with a group's surviving instances, one for the
@@ -138,7 +150,7 @@ void LevelScene::point_instance_attributes() {
 
     glEnableVertexAttribArray(8);
     glVertexAttribPointer(
-        8, 4, GL_FLOAT, GL_FALSE, kInstanceStride, offset(offsetof(InstanceData, tint))
+        8, 4, GL_HALF_FLOAT, GL_FALSE, kInstanceStride, offset(offsetof(InstanceData, tint))
     );
     glVertexAttribDivisor(8, 1);
     glEnableVertexAttribArray(9);
@@ -174,23 +186,33 @@ LevelScene::Group LevelScene::make_group(std::uint32_t model) {
     glGenVertexArrays(1, &g.vao);
     glBindVertexArray(g.vao);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers.indices);
-    constexpr auto kStride = static_cast<GLsizei>(sizeof(Vertex));
+    constexpr auto kStride = static_cast<GLsizei>(sizeof(SurfaceVertex));
+    constexpr auto kSkinStride = static_cast<GLsizei>(sizeof(SkinVertex));
+    const auto skin_offset = buffers.vertex_count * sizeof(SurfaceVertex);
 
     glEnableVertexAttribArray(0);
     point_positions(buffers);
     glBindBuffer(GL_ARRAY_BUFFER, buffers.vertices);
     glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, kStride, offset(offsetof(Vertex, normal)));
+    glVertexAttribPointer(
+        1, 3, GL_FLOAT, GL_FALSE, kStride, offset(offsetof(SurfaceVertex, normal))
+    );
     glEnableVertexAttribArray(2);
-    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, kStride, offset(offsetof(Vertex, uv)));
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, kStride, offset(offsetof(SurfaceVertex, uv)));
     glEnableVertexAttribArray(3);
-    glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, kStride, offset(offsetof(Vertex, colour)));
-    glEnableVertexAttribArray(10);
-    glVertexAttribIPointer(10, 4, GL_UNSIGNED_BYTE, kStride, offset(offsetof(Vertex, joints)));
+    glVertexAttribPointer(
+        3, 4, GL_FLOAT, GL_FALSE, kStride, offset(offsetof(SurfaceVertex, colour))
+    );
     glEnableVertexAttribArray(12);
-    glVertexAttribPointer(12, 1, GL_FLOAT, GL_FALSE, kStride, offset(offsetof(Vertex, light_slot)));
+    glVertexAttribPointer(
+        12, 1, GL_FLOAT, GL_FALSE, kStride, offset(offsetof(SurfaceVertex, light_slot))
+    );
+    glEnableVertexAttribArray(10);
+    glVertexAttribIPointer(10, 4, GL_UNSIGNED_BYTE, kSkinStride, offset(skin_offset));
     glEnableVertexAttribArray(11);
-    glVertexAttribPointer(11, 4, GL_FLOAT, GL_FALSE, kStride, offset(offsetof(Vertex, weights)));
+    glVertexAttribPointer(
+        11, 4, GL_FLOAT, GL_FALSE, kSkinStride, offset(skin_offset + offsetof(SkinVertex, weights))
+    );
     glGenBuffers(1, &g.instances);
     glBindBuffer(GL_ARRAY_BUFFER, g.instances);
     point_instance_attributes();
@@ -203,6 +225,33 @@ LevelScene::Group LevelScene::make_group(std::uint32_t model) {
 // storage rather than wait for the frame still drawing from the old one).
 void LevelScene::fill_group(Group& g, const std::vector<InstanceData>& list, unsigned usage) {
     g.count = static_cast<int>(list.size());
+    g.no_script_emission = std::all_of(list.begin(), list.end(), [](const InstanceData& instance) {
+        return instance.moby_light[3] >= -0.5f;
+    });
+    if (g.blend != 0 && !list.empty()) {
+        std::uint16_t low = 0x7c00u;
+        std::uint16_t high = 0;
+        for (const auto& instance : list) {
+            const auto alpha = instance.tint[3];
+            // Negative and non-finite half-floats have no useful conservative bound.
+            if (alpha >= 0x7c00u) {
+                high = 0x7c00u;
+                break;
+            }
+            low = std::min(low, alpha);
+            high = std::max(high, alpha);
+        }
+        // Decode just the bounds. Positive finite half-floats compare in encoded order.
+        const auto decode = [](std::uint16_t alpha) {
+            const int exponent = (alpha >> 10) & 31;
+            const int mantissa = alpha & 1023;
+            return exponent == 0 ? std::ldexp(float(mantissa), -24)
+                                 : std::ldexp(float(1024 + mantissa), exponent - 25);
+        };
+        g.tint_alpha = high >= 0x7c00u ? std::array{0.f, std::numeric_limits<float>::infinity()}
+                                       : std::array{decode(low), decode(high)};
+    }
+
     glBindBuffer(GL_ARRAY_BUFFER, g.instances);
     glBufferData(
         GL_ARRAY_BUFFER,
@@ -216,7 +265,8 @@ void LevelScene::fill_group(Group& g, const std::vector<InstanceData>& list, uns
 // shadow shader (no texture, no discard) may draw the group's opaque faces.
 bool LevelScene::solid_shadow_instances(const std::vector<InstanceData>& instances) {
     return std::all_of(instances.begin(), instances.end(), [](const InstanceData& data) {
-        return std::isfinite(data.tint[3]) && data.tint[3] >= 1.0f && data.moby_light[3] <= 0.5f;
+        // Positive finite half-floats compare in their encoded order.
+        return data.tint[3] >= 0x3c00u && data.tint[3] < 0x7c00u && data.moby_light[3] <= 0.5f;
     });
 }
 
@@ -304,13 +354,54 @@ const std::vector<Instance>& LevelScene::with_fade_depth(
     return out;
 }
 
+bool LevelScene::single_joint_candidate(const Instance& instance) const {
+    return instance.palette >= 0 && instance.model < m_models.size()
+           && m_models[instance.model].single_joint >= 0 && !instance.hero
+           && !instance.hero_shadow_caster && !instance.ship_shadow_part
+           && !instance.floats_on_water && !instance.mod_material && m_lighting
+           && m_lighting->enhanced_materials_enabled();
+}
+
 // Returns `instance` as the vertex shader's per-instance attributes take it.
-LevelScene::InstanceData LevelScene::instance_data(const Instance& instance) {
+LevelScene::InstanceData LevelScene::instance_data(const Instance& instance) const {
     InstanceData data{};
 
     std::copy(instance.matrix.begin(), instance.matrix.end(), data.matrix);
-    std::copy(instance.tint.begin(), instance.tint.end(), data.tint);
+#if defined(__aarch64__)
+    // AArch64 converts all four RGBA components in one vector instruction.
+    vst1_u16(data.tint, vreinterpret_u16_f16(vcvt_f16_f32(vld1q_f32(instance.tint.data()))));
+#else
+    for (std::size_t i = 0; i < instance.tint.size(); ++i) {
+        data.tint[i] = static_cast<std::uint16_t>(
+            float_encoding::pack_small_float(instance.tint[i], 10, true)
+        );
+    }
+#endif
     data.palette = static_cast<float>(instance.palette);
+    // A rigid sole joint can be applied once to the instance matrix, instead of every vertex
+    // of every pass. The original palette and instance remain available to picking and motion.
+    if (single_joint_candidate(instance)) {
+        const int joint = m_models[instance.model].single_joint;
+        if (std::size_t(instance.palette) + std::size_t(joint) < m_palette_data.size()) {
+            const auto& bone = m_palette_data[std::size_t(instance.palette) + std::size_t(joint)];
+            const renderer::Vec3 x{bone[0], bone[1], bone[2]};
+            const renderer::Vec3 y{bone[4], bone[5], bone[6]};
+            const renderer::Vec3 z{bone[8], bone[9], bone[10]};
+            constexpr float error = 1e-4f;
+            // Skinning transforms normals as a direction, so folding is equivalent for a
+            // unit-length orthogonal bone basis only.
+            if (bone[3] == 0.f && bone[7] == 0.f && bone[11] == 0.f && bone[15] == 1.f
+                && std::abs(renderer::dot(x, x) - 1.f) < error
+                && std::abs(renderer::dot(y, y) - 1.f) < error
+                && std::abs(renderer::dot(z, z) - 1.f) < error
+                && std::abs(renderer::dot(x, y)) < error && std::abs(renderer::dot(x, z)) < error
+                && std::abs(renderer::dot(y, z)) < error) {
+                const auto matrix = renderer::multiply(instance.matrix, bone);
+                std::copy(matrix.begin(), matrix.end(), data.matrix);
+                data.palette = -1.f;
+            }
+        }
+    }
     data.lights = static_cast<float>(pack_moby_lights(instance.lights, instance.mod_material));
     std::copy(instance.moby_light.begin(), instance.moby_light.end(), data.moby_light);
     std::copy(instance.moby_ambient.begin(), instance.moby_ambient.end(), data.moby_ambient);
@@ -524,8 +615,13 @@ void LevelScene::build_groups(Layer layer, const std::vector<Instance>& instance
         set_caster_bounds(g, list.spheres, sphere_off);
         set_shadow_geometry_bounds(g, layer);
         // Aggregate the same conservative bounds used by per-instance tests. Animated scenery
-        // rebuilds these each frame, so it can use the normal group-level camera rejection too.
-        merge_group_box(g, !live || layer == Layer::Animated);
+        // and live world mobys rebuild them with their current poses. UI mobys bypass culling.
+        const bool world_mobys =
+            layer == Layer::Mobys
+            && std::none_of(g.cpu_instances.begin(), g.cpu_instances.end(), [](const auto& data) {
+                   return data.moby_light[3] > 1.5f;
+               });
+        merge_group_box(g, !live || layer == Layer::Animated || world_mobys);
 
 #if defined(OPENRAC_VULKAN)
         // A static group's instances change only when the layer is set again: registered then, a
@@ -594,7 +690,7 @@ void LevelScene::set_shadow_geometry_bounds(Group& g, Layer layer) const {
 void LevelScene::merge_group_box(Group& g, bool may_bound) {
     g.bounded = false;
 
-    // Static and animated groups whose instances all have trusted boxes get a group box.
+    // Groups whose instances all have trusted boxes get a group box.
     if (may_bound
         && std::all_of(g.caster_bounds.begin(), g.caster_bounds.end(), [](const CasterBounds& b) {
                return b.valid;
@@ -620,7 +716,7 @@ void LevelScene::merge_group_box(Group& g, bool may_bound) {
 renderer::GpuInstanceBatch LevelScene::gpu_batch(
     const Group& group, const renderer::GpuCullView& view
 ) {
-    static_assert(sizeof(InstanceData) == 120);
+    static_assert(sizeof(InstanceData) == 112);
 #if defined(OPENRAC_VULKAN)
     return vkgl::gpu_instances(group.instances, group.gpu_bounds, view);
 #else
@@ -631,7 +727,7 @@ renderer::GpuInstanceBatch LevelScene::gpu_batch(
 }
 
 void LevelScene::submit_instances(
-    renderer::GpuInstanceBatch batch, unsigned first, unsigned count, int instances
+    renderer::GpuInstanceBatch batch, unsigned first, unsigned count, int instances, int short_base
 ) {
     // The settings sweep's experiment: the draw is kept, its triangles are not.
     if (m_sweep_one_triangle) {
@@ -641,14 +737,23 @@ void LevelScene::submit_instances(
     // A GPU-culled batch draws through the Vulkan backend's indirect stream.
     if (batch) {
         // A batch from an older frame can no longer be drawn; that is a hard error.
-        if (!vkgl::draw_gpu_instances(batch, first, count)) {
+        if (!vkgl::draw_gpu_instances(
+                batch, first, count, short_base >= 0, std::max(short_base, 0)
+            )) {
             throw std::runtime_error("GPU instance batch expired before draw submission");
         }
 
         return;
     }
+    if (short_base >= 0) {
+        if (!vkgl::draw_short_indexed_instances(first, count, instances, short_base)) {
+            throw std::runtime_error("16-bit Vulkan instance draw could not be recorded");
+        }
+        return;
+    }
 #else
     (void)batch;
+    (void)short_base;
 #endif
     glDrawElementsInstanced(
         GL_TRIANGLES,
@@ -666,8 +771,12 @@ void LevelScene::set_variant(int number) {
         return;
     }
 
-    m_textures[static_cast<std::size_t>(m_variant_image)] =
-        m_variants[static_cast<std::size_t>(number)];
+    auto& texture = m_textures[static_cast<std::size_t>(m_variant_image)];
+    const auto selected = m_variants[static_cast<std::size_t>(number)];
+    if (texture != selected) {
+        texture = selected;
+        ++m_static_generation;
+    }
 }
 
 void LevelScene::set_instances(Layer layer, const std::vector<Instance>& source) {
@@ -711,6 +820,13 @@ void LevelScene::set_instances(Layer layer, const std::vector<Instance>& source)
 
     // Find the ship's hull, the hero's wetness and the hero's centre among the mobys.
     if (layer == Layer::Mobys) {
+        if (std::ranges::any_of(instances, [this](const Instance& i) {
+                return single_joint_candidate(i);
+            })) {
+            m_folded_moby_source = instances;
+        } else {
+            m_folded_moby_source.clear();
+        }
         find_ship_hull(instances);
         find_hero(instances);
         find_uv_scrolls(instances);
@@ -895,7 +1011,10 @@ bool LevelScene::choose_by_distance(
 }
 
 void LevelScene::choose_scenery(
-    float scale, const renderer::Vec3& eye, const renderer::Mat4& projection
+    float scale,
+    const renderer::Vec3& eye,
+    const renderer::Mat4& projection,
+    const renderer::Mat4& view
 ) {
     // How much farther than its depth a point in the view can be: 1 / the cosine of the view's
     // corner, from the projection's tangents. Within it, a straight-line distance below this times
@@ -903,6 +1022,7 @@ void LevelScene::choose_scenery(
     const float tx = projection[0] != 0.0f ? 1.0f / projection[0] : 0.0f;
     const float ty = projection[5] != 0.0f ? 1.0f / projection[5] : 0.0f;
     const float reach = std::sqrt(1.0f + tx * tx + ty * ty);
+    choose_terrain_lods(eye, scale, reach, view);
     bool rebuilt = false;
 
     // The ties and the shrubs each choose which of their instances to draw.
@@ -910,17 +1030,41 @@ void LevelScene::choose_scenery(
         Scenery& scenery = m_scenery[k];
         const Layer layer = kSceneryLayers[k];
 
-        // A layer with no instances or no draw distances is drawn as loaded.
-        if (scenery.source.empty() || scenery.distances.empty()) {
+        if (scenery.source.empty()) {
             continue;
         }
 
-        // Unlimited again after a distance: the instances as loaded, once.
-        if (!(scale > 0.0f)) {
+        if (layer == Layer::Shrubs && shrub_draws_usable()) {
+            const bool first = scenery.drawn.empty();
+            scenery.drawn.resize(scenery.source.size(), 1);
+            if (choose_replayed_shrubs(scenery) || first) {
+                set_instances(layer, resident_scenery(k));
+                rebuilt = true;
+            }
+            continue;
+        }
+
+        // Unlimited draw distance, or a game whose distance caps have not been decoded yet.
+        // The authored mesh LODs can still be selected independently of those caps.
+        if (!(scale > 0.0f) || scenery.distances.empty()) {
+            if (layer == Layer::Ties && !m_tie_lods.empty()) {
+                const bool all = scenery.drawn.size() == scenery.source.size()
+                                 && std::ranges::all_of(scenery.drawn, [](std::uint8_t drawn) {
+                                        return drawn != 0;
+                                    });
+                scenery.drawn.assign(scenery.source.size(), 1);
+                if (choose_tie_lods(scenery, eye, scale) || !all) {
+                    set_instances(layer, resident_scenery(k));
+                    rebuilt = true;
+                }
+                continue;
+            }
             // Only a layer a distance was in use for needs setting back.
             if (!scenery.drawn.empty()) {
                 scenery.drawn.clear();
+                scenery.render_models.clear();
                 set_instances(layer, resident_scenery(k));
+                rebuilt = true;
             }
 
             continue;
@@ -930,16 +1074,9 @@ void LevelScene::choose_scenery(
 
         scenery.drawn.resize(scenery.source.size(), 1);
         bool changed = first;
-        // The shrubs ShrubProc draws whole this tick, when it was replayed: the others fade or are
-        // billboards (add_shrub_effects), or are not drawn.
-        const bool replayed = layer == Layer::Shrubs && shrub_draws_usable();
-
-        // With ShrubProc replayed, a shrub is drawn whole when its mesh alpha is 0x80 (opaque);
-        // else each instance is kept by its distance from the eye, with a margin to leave.
-        if (replayed) {
-            changed = choose_replayed_shrubs(scenery) || changed;
-        } else {
-            changed = choose_by_distance(scenery, first, eye, scale, reach) || changed;
+        changed = choose_by_distance(scenery, first, eye, scale, reach) || changed;
+        if (layer == Layer::Ties) {
+            changed = choose_tie_lods(scenery, eye, scale) || changed;
         }
 
         // A layer whose drawn set did not change keeps its groups.
@@ -975,6 +1112,9 @@ std::vector<Instance> LevelScene::resident_scenery(std::size_t k) const {
         }
 
         resident.push_back(scenery.source[i]);
+        if (i < scenery.render_models.size()) {
+            resident.back().model = scenery.render_models[i];
+        }
     }
 
     return resident;
@@ -1598,8 +1738,7 @@ void LevelScene::add_moved_scenery(
 bool LevelScene::shrub_draws_usable() const {
     const Scenery& shrubs = m_scenery[1];
 
-    return !shrubs.source.empty() && !shrubs.distances.empty()
-           && m_shrub_draws.size() == shrubs.source.size()
+    return !shrubs.source.empty() && m_shrub_draws.size() == shrubs.source.size()
            && m_shrub_billboards.size() == shrubs.source.size();
 }
 
@@ -1733,6 +1872,11 @@ bool LevelScene::rewrite_mobys(const std::vector<Instance>& instances) {
     for (Group& g : groups) {
         fill_group(g, g.cpu_instances, GL_STREAM_DRAW);
         g.shadow_solid_instances = solid_shadow_instances(g.cpu_instances);
+        merge_group_box(
+            g, std::none_of(g.cpu_instances.begin(), g.cpu_instances.end(), [](const auto& data) {
+                return data.moby_light[3] > 1.5f;
+            })
+        );
         g.camera_valid = false;
         g.pvs_valid = false;
     }
@@ -1743,13 +1887,32 @@ bool LevelScene::rewrite_mobys(const std::vector<Instance>& instances) {
     return true;
 }
 
+void LevelScene::set_moby_instances(
+    const std::vector<Instance>& instances, const std::vector<JointColumns>& matrices
+) {
+    upload_palette(matrices);
+    set_instances(Layer::Mobys, instances);
+}
+
 void LevelScene::set_palette(const std::vector<JointColumns>& matrices) {
+    if (upload_palette(matrices) && !m_folded_moby_source.empty()) {
+        // A caller may change the palette without replacing the instances. Reevaluate folded
+        // transforms before any pass can see the new skin with the old world matrix.
+        m_camera_visibility[static_cast<std::size_t>(Layer::Mobys)].recording = 0;
+        if (!renderer::render_opt::enabled(renderer::render_opt::Opt::MobyPoseInPlace)
+            || !rewrite_mobys(m_folded_moby_source)) {
+            regroup_layer(Layer::Mobys, m_folded_moby_source);
+        }
+    }
+}
+
+bool LevelScene::upload_palette(const std::vector<JointColumns>& matrices) {
     // The CPU time of the joint palette's upload, every frame the mobys move.
     const stats::Scope pass("moby palette");
 
     // No joints this frame: the texture keeps the last palette.
     if (matrices.empty()) {
-        return;
+        return false;
     }
 
     // The texture is made on first use, read texel for texel with no filtering.
@@ -1774,17 +1937,18 @@ void LevelScene::set_palette(const std::vector<JointColumns>& matrices) {
         stats::gauge("moby palette uploaded rows", 0);
         stats::gauge("moby palette upload calls", 0);
         glBindTexture(GL_TEXTURE_2D, 0);
-        return;
+        return false;
     }
 
     // On Vulkan, with the same row count, only the rows that changed are sent.
     if (gl::is_vulkan() && renderer::render_opt::enabled(renderer::render_opt::Opt::MobyPoseInPlace)
         && rows <= m_palette_rows && m_palette_data.size() == rows * kPerRow) {
         send_changed_palette_rows(copy_changed_rows(matrices, m_palette_data, rows), rows);
-        return;
+        return true;
     }
 
     send_whole_palette(matrices, rows);
+    return true;
 }
 
 LevelScene::PaletteRuns LevelScene::copy_changed_rows(

@@ -7,7 +7,7 @@ uniform sampler2D probe_moments;
 uniform sampler2D probe_depth_ranges;
 // Zero reads moments, one local ASTC, two linear RG8 and three curved RG16 UNORM.
 // The switches every Vulkan pipeline fixes as constants (pipeline variants).
-// openrac_mode: probe_retail_anchor probe_has_bricks probe_mode probe_receiver
+// openrac_mode: probe_has_bricks probe_mode probe_receiver
 // openrac_mode: probe_backlight sun_shadow_separate_maps shadow_atlas_enabled sun_shadow_enabled
 // openrac_mode: hero_shadow_enabled sun_shadow_fast
 uniform sampler2D probe_metadata;
@@ -24,8 +24,6 @@ uniform vec4 probe_sunlight_direction;
 uniform float probe_terrain_albedo;
 // Going Commando's relit terrain uses directional and probe lighting.
 uniform int probe_terrain_directional_only;
-// Preserve the authored moby ambient floor and, where enabled, the original terrain baseline.
-uniform int probe_retail_anchor;
 uniform float probe_normal_bias;
 uniform float probe_view_bias;
 uniform int probe_has_bricks;
@@ -977,7 +975,7 @@ void probe_directional_light(int light, vec4 selector, out vec4 colour, out vec3
         int b = (int(selector.y + 0.5) & 15) * 4 + offset;
         float blend = clamp(selector.z, 0.0, 1.0);
         colour = mix(light_sets[a], light_sets[b], blend);
-        travel = mix(light_sets[a + 1].xyz, light_sets[b + 1].xyz, blend);
+        travel = probe_unit(mix(light_sets[a + 1].xyz, light_sets[b + 1].xyz, blend));
     }
     if (light == 0 && probe_sunlight_direction.w != 0.0) travel = probe_sunlight_direction.xyz;
     if (light == 1 && fill_shadow_count > 0) travel = fill_shadow_direction;
@@ -991,7 +989,6 @@ vec3 surface_specular_direct(vec3 p,vec3 n,vec3 eye,vec4 selector,float visibili
         vec4 colour;
         vec3 travel;
         probe_directional_light(light, selector, colour, travel);
-        travel = probe_unit(travel);
         vec3 radiance = max(colour.rgb, vec3(0));
         vec3 cloud_loss = vec3(0.0);
         if(light==0) {
@@ -1008,8 +1005,10 @@ vec3 surface_specular_direct(vec3 p,vec3 n,vec3 eye,vec4 selector,float visibili
     if (probe_terrain_directional_only != 0) return result;
     LOCAL_LIGHT_LOOP(i) {
         vec3 delta=LOCAL_POSITION(i).xyz-p;
-        float radius=LOCAL_POSITION(i).w,distance=length(delta);
-        if(radius<=0. || distance>=radius || distance<1e-6) continue;
+        float radius = LOCAL_POSITION(i).w;
+        float distance_squared = dot(delta, delta);
+        if (radius <= 0. || distance_squared >= radius * radius || distance_squared < 1e-12) continue;
+        float distance = sqrt(distance_squared);
         vec3 radiance=max(LOCAL_COLOUR(i).rgb,vec3(0))*LOCAL_ATTENUATION(distance,radius)*LOCAL_CONE(i,delta/distance);
         result+=radiance*ggx_specular(n,eye,delta/distance,
                     roughness,f0);
@@ -1031,7 +1030,6 @@ void probe_direct_parts(
         vec4 colour;
         vec3 direction;
         probe_directional_light(light, selector, colour, direction);
-        direction = probe_unit(direction);
         float d = float(dot(mp_vec3(-direction), mp_vec3(n)));
         float response = probe_backlight != 0 ? max(d, -abs(colour.w) * d) : max(d, 0.0);
         vec3 correction = light == 0 ? probe_sunlight_scale : vec3(1.0);
@@ -1052,10 +1050,11 @@ void probe_direct_parts(
     LOCAL_LIGHT_LOOP(i) {
         vec3 delta = LOCAL_POSITION(i).xyz - p;
         float radius = LOCAL_POSITION(i).w;
-        float distance = length(delta);
-        if (radius <= 0.0 || distance >= radius || distance <= 1e-6) {
+        float distance_squared = dot(delta, delta);
+        if (radius <= 0.0 || distance_squared >= radius * radius || distance_squared <= 1e-12) {
             continue;
         }
+        float distance = sqrt(distance_squared);
         float d = float(dot(mp_vec3(delta / distance), mp_vec3(n)));
         float response =
             probe_backlight != 0 ? max(d, -abs(LOCAL_COLOUR(i).w) * d) : max(d, 0.0);

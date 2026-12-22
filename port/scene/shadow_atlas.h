@@ -5,8 +5,10 @@
 // each in a rectangle of its own (shadow_atlas_renderer.cpp, make_shadow_atlas).
 
 #pragma once
+#include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 
 #include "renderer/settings/shadow_settings.h"
 
@@ -54,14 +56,44 @@ constexpr ShadowAtlasLayout shadow_atlas_layout(renderer::ShadowQuality quality)
     return layout;
 }
 
+// Terrain joins the far static depth only when its LOD and authored deformation are unchanged.
+struct FarTerrainCache {
+    bool included = false;
+
+    // Returns true when caster membership changes and the cached maps must be invalidated.
+    bool update(
+        bool available, const std::array<float, 4>& depth, float scale, std::uint64_t lod_revision
+    ) {
+        constexpr unsigned stable_required = 6;
+        if (available && depth == m_depth && scale == m_scale && lod_revision == m_lod_revision) {
+            m_stable_frames = std::min(m_stable_frames + 1, stable_required);
+        } else {
+            m_stable_frames = 0;
+            m_depth = depth;
+            m_scale = scale;
+            m_lod_revision = lod_revision;
+        }
+        const bool next = m_stable_frames == stable_required;
+        const bool changed = next != included;
+        included = next;
+        return changed;
+    }
+
+private:
+    std::array<float, 4> m_depth{};
+    float m_scale = 0;
+    std::uint64_t m_lod_revision = 0;
+    unsigned m_stable_frames = 0;
+};
+
 // Returns the groups of views to redraw this frame, as bit masks of view indices (bit 4 is the
-// hero); unused groups are 0. `kept` has a bit set for each far cascade kept from an earlier
-// frame. The first group is always the nearest cascade, with the hero's view when `hero` is true.
+// hero); unused groups are 0. `kept` has a bit set for each cascade kept from an earlier
+// frame. The first group is the near cascade when redrawn, and the hero's view when requested.
 //
 // Each group is cleared through its bounding rectangle. Far cascades may share a pass only
 // while they are adjacent, so the clear never crosses a retained cascade between them.
 constexpr std::array<unsigned, 4> shadow_atlas_redraw_groups(unsigned kept, bool hero) {
-    std::array<unsigned, 4> groups{1u | (hero ? 1u << 4 : 0u)};
+    std::array<unsigned, 4> groups{(1u & ~kept) | (hero ? 1u << 4 : 0u)};
     std::size_t next = 1;
     unsigned run = 0;
 

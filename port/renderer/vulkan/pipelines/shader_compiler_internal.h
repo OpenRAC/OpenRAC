@@ -28,7 +28,10 @@ void initialise();
 
 // Emits optimized, validated SPIR-V while preserving bindings and specialization constants.
 [[nodiscard]] bool compile_spirv(
-    const glslang::TIntermediate& intermediate, std::vector<std::uint32_t>& code, std::string& log
+    const glslang::TIntermediate& intermediate,
+    std::vector<std::uint32_t>& code,
+    std::string& log,
+    bool preserve_control_flow = false
 );
 
 // Retains frontend instructions for structural analysis before optimization changes call placement.

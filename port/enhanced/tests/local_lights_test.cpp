@@ -428,6 +428,50 @@ void main(){
     target.release();
 }
 
+// A scenery group may skip the original lighting only if no active light can reach its bounds.
+void scenery_light_bounds() {
+    const std::array<float, 3> low{0, 0, 0}, high{2, 2, 2};
+    std::array<float, 64> native{};
+    CHECK(!scene::scenery_point_lights_reach_box(native, low, high));
+
+    native[4] = 4;
+    native[5] = 4;
+    native[6] = 1;
+    native[7] = 2.5f;
+    CHECK(!scene::scenery_point_lights_reach_box(native, low, high));
+    native[7] = 2.9f;
+    CHECK(scene::scenery_point_lights_reach_box(native, low, high));
+
+    native[4] = 3;
+    native[5] = 1;
+    native[7] = 1;
+    CHECK(scene::scenery_point_lights_reach_box(native, low, high));
+    native[7] = .5f;
+    CHECK(!scene::scenery_point_lights_reach_box(native, low, high));
+
+    native[7] = 0;
+    native[12] = native[13] = native[14] = 1;
+    native[15] = .1f;
+    CHECK(scene::scenery_point_lights_reach_box(native, low, high));
+    native[15] = std::numeric_limits<float>::quiet_NaN();
+    CHECK(scene::scenery_point_lights_reach_box(native, low, high));
+
+    native = {};
+    native[4] = 4.f;
+    native[5] = 1.f;
+    native[6] = 1.f;
+    native[7] = 1.f;
+    const std::array<float, 3> centre{1, 1, 1};
+    float matrix[16]{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    CHECK(!scene::scenery_point_lights_reach_centre(native, centre, matrix));
+    matrix[12] = 2.f;
+    CHECK(scene::scenery_point_lights_reach_centre(native, centre, matrix));
+    matrix[12] = 1.5f;
+    CHECK(!scene::scenery_point_lights_reach_centre(native, centre, matrix));
+    matrix[12] = std::numeric_limits<float>::quiet_NaN();
+    CHECK(scene::scenery_point_lights_reach_centre(native, centre, matrix));
+}
+
 // Missing probe data must not remove the native point lights used by material fallbacks.
 void test_native_lights_without_probes(Fixture& f, const renderer::Camera& camera) {
     scene::LevelScene scene;
@@ -624,6 +668,7 @@ void check_views(Fixture& f, renderer::Camera& camera) {
 // Runs fixtures while their GPU resources remain inside the live context.
 int run(int argc) {
     validation();
+    scenery_light_bounds();
     test::GlContext context;
     std::string error;
 

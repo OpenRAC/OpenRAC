@@ -69,6 +69,22 @@ inline std::string early_lighting(
     return source;
 }
 
+inline std::string early_upscale(int scale) {
+    std::string source = lighting::shaders::early_upscale_comp;
+    source.insert(
+        source.find('\n') + 1,
+        std::string(
+            "#define OPENRAC_EARLY_UPSCALE_COMPUTE 1\n"
+            "#define OPENRAC_CLOUD_SHADOWS 1\n"
+            "uniform vec4 cloud_shadow_shape;\n"
+            "uniform int fill_shadow_count;\n"
+        ) + "#define OPENRAC_UPSCALE_SCALE "
+            + std::to_string(scale) + "\n" + renderer::shaders::surface_normal_glsl
+            + lighting::shaders::early_lighting_glsl
+    );
+    return source;
+}
+
 // Returns the atmosphere compute source; `no_volumes` leaves out the local fog volumes.
 inline std::string atmosphere(bool no_volumes) {
     std::string source = "#version 430 core\n#define OPENRAC_PROBE_PIXEL ivec2(-1)\n"

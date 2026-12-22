@@ -37,10 +37,12 @@
 #include "materials/catalog.h"
 #include "renderer/settings/atmosphere_settings.h"
 #include "renderer/settings/shadow_settings.h"
+#include "renderer/textures/original_texture_cache.h"
 #include "renderer/textures/pcsx2_pack.h"
 #include "renderer/textures/texture_pack.h"
 #include "scene/gltf_file.h"
 #include "scene/joint_name.h"
+#include "scene/lod_source.h"
 #include "scene/material_overrides.h"
 
 namespace openrac::scene {
@@ -597,6 +599,7 @@ int image_index(const fs::path& requested, LevelData& level) {
     std::string identity;
     // A PCSX2 pack's picture: the level keeps the original texels, the GPU draws the picture.
     renderer::pcsx2_pack::Picture picture;
+    std::shared_ptr<const renderer::CompressedImage> original_blocks;
 
     // A texture pack's picture replaces the texels; else a PCSX2 pack may draw one in their place.
     if (renderer::texture_pack::replace(image, {.level = level.level}, &replaced)) {
@@ -604,6 +607,10 @@ int image_index(const fs::path& requested, LevelData& level) {
     } else if (read) {
         // Only a texture that was read can have a PCSX2 picture.
         picture = pcsx2_picture(key);
+        if (!overridden && !picture.image && !picture.blocks) {
+            original_blocks =
+                renderer::original_texture_cache::read(level.original_texture_cache, image);
+        }
     }
 
     level.image_identities.resize(level.images.size());
@@ -612,6 +619,8 @@ int image_index(const fs::path& requested, LevelData& level) {
     level.image_animations.push_back(std::move(replaced.animation));
     level.image_blocks.resize(level.images.size());
     level.image_blocks.push_back(std::move(replaced.blocks));
+    level.original_image_blocks.resize(level.images.size());
+    level.original_image_blocks.push_back(std::move(original_blocks));
     // Translucency is the drawn picture's, as when the picture replaced the texels.
     const bool translucent = drawn_translucent(picture, image);
 
@@ -3752,6 +3761,53 @@ bool read_level_parts(LevelLoad& load) {
            && place_instances(load) && read_bake_surfaces(load) && apply_emission_edits(load);
 }
 
+// Older exports can add authored sprites without replacing the original baked-scene assets.
+void load_optional_shrub_billboards(LevelData& level) {
+    const auto& shrubs = level.instances[static_cast<std::size_t>(Layer::Shrubs)];
+    if (level.overridden_models || !level.mod_roots.empty()
+        || level.shrub_billboards.size() != shrubs.size()) {
+        return;
+    }
+    json::Value data;
+    std::string error;
+    if (!json::parse_file((level.dir / "shrub-lods.lod").string(), data, error)
+        || data["version"].number() != 1) {
+        return;
+    }
+    std::map<std::uint32_t, int> loaded;
+    for (std::size_t i = 0; i < shrubs.size(); ++i) {
+        const auto model = shrubs[i].model;
+        if (level.shrub_billboards[i] >= 0 || model >= level.models.size()) {
+            continue;
+        }
+        auto [entry, inserted] = loaded.try_emplace(model, -1);
+        if (inserted) {
+            const auto name = level.models[model].name;
+            const auto& record = data["models"][name];
+            if (name.starts_with("shrub_") && name.ends_with(".glb")
+                && record["billboard_hash"].is_string()
+                && lod_source_matches(level.dir / "shrubs" / name, record["hash"].string())) {
+                const auto asset = "billboard_" + name.substr(6, name.size() - 10) + ".lod";
+                const auto mesh = level.dir / "shrubs" / asset;
+                if (lod_source_matches(mesh, record["billboard_hash"].string())
+                    && lod_source_matches(
+                        level.dir / "textures" / asset, record["texture_hash"].string()
+                    )) {
+                    if (const auto billboard = load_model(mesh, level, error)) {
+                        entry->second = static_cast<int>(*billboard);
+                    }
+                }
+            }
+        }
+        level.shrub_billboards[i] = entry->second;
+    }
+    const auto count =
+        std::ranges::count_if(loaded, [](const auto& entry) { return entry.second >= 0; });
+    if (count) {
+        log::info("shrub LODs: {} authored billboard meshes", count);
+    }
+}
+
 // Finishes the level once its parts are read: the bounds, the ship paints, the logs, the PVS grid
 // dropped after edits, then the caller's geometry (`prepare_geometry`, when given), the chrome and
 // the material overrides, and the pack's HUD and effect pictures.
@@ -3809,6 +3865,7 @@ bool load_level(
 
     read_pack_pictures_ahead(dir);
     start_level(out, dir, options.edited, options.mod_roots);
+    out.original_texture_cache = options.original_texture_cache;
     LevelLoad load(dir, options.edited, out, error);
 
     // A level without a readable manifest fails to load.
@@ -3839,7 +3896,13 @@ bool load_level(
         return false;
     }
 
+    if (options.render_lods) {
+        load_optional_shrub_billboards(out);
+    }
     finish_level(load, options.prepare_geometry);
+    if (options.render_lods) {
+        load_moby_lods(out);
+    }
 
     return true;
 }

@@ -6,12 +6,14 @@ constexpr unsigned kGpuSummaryWords = 4;
 // A group record whose first word has this bit reads its candidates from the resident words
 // (binding 3, GpuResident) at the rest of that word, not from the page's payload.
 constexpr std::uint32_t kGpuResidentBit = 0x80000000u;
-// A candidate's words: eight of bounds and visibility, then thirty of instance data.
-constexpr unsigned kGpuCandidateWords = 38;
+// A candidate's words: eight of bounds and visibility, then the packed instance data.
+constexpr unsigned kGpuInstanceWords = 28;
+constexpr unsigned kGpuInstanceBytes = kGpuInstanceWords * sizeof(std::uint32_t);
+constexpr unsigned kGpuCandidateWords = 8 + kGpuInstanceWords;
 // A view's words in the payload: six planes of four, 32 of PVS, the plane count and the flags.
 constexpr unsigned kGpuViewWords = 58;
 // Input words: a four-word header, four-word group records, then candidates
-// containing eight bound/visibility words and thirty instance words. Output
+// containing eight bound/visibility words and twenty-eight instance words. Output
 // arguments reserve kGpuPageGroups count words before five-word indexed draws.
 using shader_sources::renderer_vulkan_draw_gpu_draw::kGpuCullSource;
 
@@ -245,7 +247,7 @@ GpuPage& gpu_page_for(unsigned count, unsigned words) {
             auto& page = work.pages.back();
             page.input = gpu_buffer(kGpuInputBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
             page.output = gpu_buffer(
-                VkDeviceSize(kGpuPageInstances) * 120,
+                VkDeviceSize(kGpuPageInstances) * kGpuInstanceBytes,
                 VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
                 false
             );
@@ -385,7 +387,8 @@ renderer::GpuInstanceBatch gpu_make_batch(
     prepare_frame();
     auto* source = g->buffers.find(buffer);
     const auto count = static_cast<unsigned>(bounds.size());
-    if (!source || count > kGpuPageInstances || source->data.size() != bounds.size() * 120) {
+    if (!source || count > kGpuPageInstances
+        || source->data.size() != bounds.size() * kGpuInstanceBytes) {
         throw std::runtime_error("invalid GPU instance source");
     }
 
@@ -401,14 +404,16 @@ renderer::GpuInstanceBatch gpu_make_batch(
     auto& page = gpu_page_for(count, kGpuViewWords + count * kGpuCandidateWords);
     const unsigned view_at = gpu_write_view(page, view);
     const auto first = static_cast<unsigned>(page.payload.size());
-    page.payload.resize(page.payload.size() + std::size_t{count} * 38);
+    page.payload.resize(page.payload.size() + std::size_t{count} * kGpuCandidateWords);
 
     // Each candidate: its bounds, then its instance data.
     for (unsigned i = 0; i < count; ++i) {
-        std::uint32_t* at = page.payload.data() + first + std::size_t{i} * 38;
+        std::uint32_t* at = page.payload.data() + first + std::size_t{i} * kGpuCandidateWords;
 
         std::memcpy(at, &bounds[i], sizeof(bounds[i]));
-        std::memcpy(at + 8, source->data.data() + std::size_t{i} * 120, 120);
+        std::memcpy(
+            at + 8, source->data.data() + std::size_t{i} * kGpuInstanceBytes, kGpuInstanceBytes
+        );
     }
     const auto group = static_cast<unsigned>(page.groups.size());
     page.groups.push_back({first, page.instances, count, view_at});
@@ -489,7 +494,7 @@ bool gpu_register(unsigned buffer, std::span<const renderer::GpuCullBounds> boun
 
     // A batch of it must fit a page, and the buffer must hold one instance per bound.
     if (source == nullptr || count > kGpuPageInstances
-        || source->data.size() != bounds.size() * sizeof(std::uint32_t) * 30) {
+        || source->data.size() != bounds.size() * kGpuInstanceBytes) {
         return false;
     }
 
@@ -512,7 +517,7 @@ bool gpu_register(unsigned buffer, std::span<const renderer::GpuCullBounds> boun
         std::memcpy(at, &bounds[i], sizeof(bounds[i]));
         std::memcpy(
             at + kBoundsWords,
-            source->data.data() + std::size_t{i} * 120,
+            source->data.data() + std::size_t{i} * kGpuInstanceBytes,
             (kGpuCandidateWords - kBoundsWords) * 4
         );
     }
@@ -535,7 +540,13 @@ void gpu_release_resident() {
     resident = GpuResident{};
 }
 
-bool gpu_submit_draw(renderer::GpuInstanceBatch batch, unsigned first, unsigned count) {
+bool gpu_submit_draw(
+    renderer::GpuInstanceBatch batch,
+    unsigned first,
+    unsigned count,
+    bool short_indices,
+    int base_vertex
+) {
     prepare_frame();
     if (!batch || batch.recording != g->recording || batch.page >= frame().gpu.used) {
         return false;
@@ -548,7 +559,7 @@ bool gpu_submit_draw(renderer::GpuInstanceBatch batch, unsigned first, unsigned 
         throw std::runtime_error("GPU indirect page command capacity exceeded");
     }
     const auto command = static_cast<unsigned>(page.commands.size());
-    page.commands.push_back({count, first, batch.group, 0});
+    page.commands.push_back({count, first, batch.group, static_cast<std::uint32_t>(base_vertex)});
     stats::count(stats::Counter::DrawCalls);
     stats::count(stats::Counter::Triangles, std::uint64_t(count / 3) * page.groups[batch.group][2]);
     draw(
@@ -556,9 +567,9 @@ bool gpu_submit_draw(renderer::GpuInstanceBatch batch, unsigned first, unsigned 
         static_cast<GLsizei>(count),
         1,
         true,
-        GL_UNSIGNED_INT,
-        std::uintptr_t(first) * 4,
-        0,
+        short_indices ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT,
+        std::uintptr_t(first) * (short_indices ? 2 : 4),
+        base_vertex,
         &page,
         command
     );
@@ -741,7 +752,7 @@ Result<renderer::graph::Plan> gpu_page_plan(const GpuPage& page, bool counters) 
         return unexpected(!instances ? instances.error() : arguments.error());
     }
 
-    // 120 bytes per candidate. The draws read only the prefix their counts give, but they bind the
+    // 112 bytes per candidate. The draws read only the prefix their counts give, but they bind the
     // whole buffer and the cull writes through a whole-buffer binding, so the barrier covers it
     // all.
     const GpuPageBuffers buffers{

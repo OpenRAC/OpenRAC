@@ -536,6 +536,7 @@ class NativePipeline(unittest.TestCase):
     def test_modded_placement_bake_matches_runtime_and_invalidates_on_edit(self):
         level = self.levels[0]
         manifest = json.loads((level/'manifest.json').read_text())
+        manifest['format'] = 25  # The mod stack requires the current export format.
         manifest['classes']['tie']['1'] = {'mesh': 'collision.glb'}
         (level/'manifest.json').write_text(json.dumps(manifest))
         mods = self.root/'mods'

@@ -79,6 +79,21 @@ scene::LevelData motion_level(bool cutout) {
         level.translucent_images.push_back(true);
         level.materials[0].image = 0;
         level.materials[0].cutout = true;
+    } else {
+        // Different fully opaque textures have identical motion coverage. A contiguous second
+        // material also exercises merging the range before consecutive instances are batched.
+        level.indices.insert(level.indices.end(), {0, 1, 2});
+        level.materials.emplace_back();
+        for (unsigned colour : {0xFF0000FFu, 0xFFFF0000u}) {
+            renderer::Rgba8Image image(1, 1);
+            image.set_texel(0, 0, colour);
+            level.images.push_back(std::move(image));
+            level.image_paths.push_back("motion-opaque-" + std::to_string(colour) + ".png");
+            level.translucent_images.push_back(false);
+        }
+        level.materials[0].image = 0;
+        level.materials[1].image = 1;
+        level.models[2].primitives.back() = {3, 3, 1};
     }
 
     return level;
@@ -587,7 +602,7 @@ int main() {
 
         // Pinned before the refactor of enhanced/fsr3: every GL call above, in order.
         if (trace) {
-            test::check_trace(*trace, "fsr3_motion", "8abf1b25a142a51e");
+            test::check_trace(*trace, "fsr3_motion", "e9f04209e1369790");
         }
 
         return test::result();
