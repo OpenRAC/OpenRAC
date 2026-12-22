@@ -501,10 +501,14 @@ do_installer() {
     # Every build a version code of its own, above every earlier one (see do_version); a stable
     # release's is its dev release's.
     export OPENRAC_ANDROID_VERSION_CODE=$((1000000000 + number))
-    config=$(VERSION="$version" ENDPOINT="$endpoint" CREATE="$create_updater" RPM_RELEASE="$number" node -e '
+    # The AppImage packs Ubuntu's libfontconfig too: linuxdeploy leaves it to the player's system, and
+    # the packed Pango stops at start (undefined symbol) where that one is older than it needs.
+    config=$(VERSION="$version" ENDPOINT="$endpoint" CREATE="$create_updater" RPM_RELEASE="$number" \
+        FONTCONFIG="/usr/lib/$(uname -m)-linux-gnu/libfontconfig.so.1" node -e '
 const c = { version: process.env.VERSION,
             bundle: { createUpdaterArtifacts: process.env.CREATE === "true",
-                      linux: { rpm: { release: process.env.RPM_RELEASE } } },
+                      linux: { appimage: { files: { "/usr/lib/libfontconfig.so.1": process.env.FONTCONFIG } },
+                               rpm: { release: process.env.RPM_RELEASE } } },
             plugins: { updater: { endpoints: [process.env.ENDPOINT] } } };
 process.stdout.write(JSON.stringify(c));')
     echo "version $version, updates from $endpoint"
