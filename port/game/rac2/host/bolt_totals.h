@@ -32,16 +32,19 @@ static inline int rac2_bolts_compact(char* out, size_t size, int32_t bolts) {
     return 1;
 }
 
-/* The HUD counter's text scale for a total of `digits` digits: full up to seven, 80% at eight,
- * 64% (80% again) from nine. */
+/* How many digits the HUD's counter panel holds at the text's full size (measured). */
+#define RAC2_BOLTS_PANEL_DIGITS 7
+
+/* The HUD counter's text scale for a total of `digits` digits: full while the panel holds them,
+ * then the largest at which the text is as wide as the panel's seven digits. The font's digits are
+ * all the same width (measured). */
 static inline float rac2_bolts_scale(int digits) {
-    /* Nine digits or more take the 80% step twice. */
-    if (digits >= 9) {
-        return 0.64f;
+    /* The game's own size is never made larger. */
+    if (digits <= RAC2_BOLTS_PANEL_DIGITS) {
+        return 1.0f;
     }
 
-    /* Eight digits take one 80% step; seven or fewer fit at full size. */
-    return digits == 8 ? 0.8f : 1.0f;
+    return (float)RAC2_BOLTS_PANEL_DIGITS / (float)digits;
 }
 
 #endif

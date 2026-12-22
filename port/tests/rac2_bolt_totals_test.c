@@ -49,11 +49,12 @@ int main(void) {
     char small[4];
 
     CHECK(!rac2_bolts_compact(small, sizeof small, 12345678));
-    /* The HUD's text shrinks from eight digits on. */
+    /* The HUD's text shrinks from eight digits on, to the width of seven. */
+    CHECK(rac2_bolts_scale(0) == 1.0f);
     CHECK(rac2_bolts_scale(7) == 1.0f);
-    CHECK(rac2_bolts_scale(8) == 0.8f);
-    CHECK(rac2_bolts_scale(9) == 0.64f);
-    CHECK(rac2_bolts_scale(10) == 0.64f);
+    CHECK(rac2_bolts_scale(8) == 0.875f);
+    CHECK(rac2_bolts_scale(9) == 7.0f / 9.0f);
+    CHECK(rac2_bolts_scale(10) == 0.7f);
 
     return 0;
 }
