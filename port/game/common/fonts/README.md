@@ -1,7 +1,7 @@
-# The in-game menu's typefaces
+# The in-game menu's typeface
 
-The launcher's (`launcher/docs/STYLE.md`), so the menu in the game reads like the launcher:
-Inter for its text, Orbitron for its headings. Both are under the SIL Open Font License 1.1
+The menu uses Inter for its text and its headings, as the launcher (`launcher/docs/STYLE.md`) and
+openrac.dev do. Orbitron is only for texture packs whose SVG text names it. Both are under the SIL Open Font License 1.1
 (`OFL-Inter.txt`, `OFL-Orbitron.txt`). `cmake/Games.cmake` (`openrac_menu_fonts`) builds them
 into the game as bytes; `debug/menu_ui.cpp` hands them to Dear ImGui.
 

@@ -3,15 +3,14 @@
 //
 // The debug overlay's drawer (debug/overlay.h): the menu on a touch screen, a panel that slides out
 // from the left with the menu's entries (menu_catalog.h) on cards, drawn by debug/menu_ui.h as the
-// desktop's menu draws them, with rows as high as a thumb; and the bar shown while the on-screen
-// pad's layout is edited.
+// desktop's menu draws them, with rows as high as a thumb; and the panel shown while the
+// on-screen pad's layout is edited.
 
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
 #include <format>
 #include <imgui.h>
-#include <imgui_internal.h>  // ImGui::FindRenderedTextEnd: a label's text before its "##" id
 #include <optional>
 #include <string>
 #include <string_view>
@@ -21,6 +20,7 @@
 
 #include "debug/menu_ui.h"
 #include "debug/tab_strip.h"
+#include "platform/touch_pad.h"
 #include "renderer/gl/gl.h"
 #include "settings.h"
 
@@ -1232,16 +1232,39 @@ void drawer(const Shown& shown) {
 
 namespace {
 
-// A button of the editing bar, the launcher's main one or a plain one: true when pressed.
-bool bar_button(const char* label, float width, bool primary = false) {
-    const float height = dp(44.0f);
-    const ImVec2 a = ImGui::GetCursorScreenPos();
-    const ImVec2 b(a.x + width, a.y + height);
+// The editing panel's measures, in dp: its padding, the gap between its parts, the height of its
+// title row's buttons and their width, and a stepper's size with its minus and plus.
+constexpr float kEditPadding = 16.0f;
+constexpr float kEditGap = 10.0f;
+constexpr float kEditButtonHeight = 42.0f;
+constexpr float kEditButtonWidth = 86.0f;
+constexpr float kStepperWidth = 196.0f;
+constexpr float kStepperHeight = 54.0f;
+constexpr float kStepWidth = 54.0f;
 
-    const bool pressed =
-        ImGui::InvisibleButton(label, ImVec2(width, height), ImGuiButtonFlags_EnableNav);
+// Draws `text` in `font` (ImGui's own while it is missing), its ink centred on `centre`.
+void text_at(ImDrawList* list, ImFont* font, std::string_view text, ImVec2 centre, ImU32 ink) {
+    ImFont* face = font != nullptr ? font : ImGui::GetFont();
+
+    list->AddText(
+        face,
+        face->FontSize,
+        centred_text(face, face->FontSize, text, centre),
+        ink,
+        text.data(),
+        text.data() + text.size()
+    );
+}
+
+// A button of the editing panel at `a`, the launcher's main one or a plain one: true when pressed.
+bool edit_button(const char* label, ImVec2 a, bool primary) {
+    const ImVec2 size(dp(kEditButtonWidth), dp(kEditButtonHeight));
+    const ImVec2 b(a.x + size.x, a.y + size.y);
+
+    ImGui::SetCursorScreenPos(a);
+    const bool pressed = ImGui::InvisibleButton(label, size, ImGuiButtonFlags_EnableNav);
     ImDrawList* list = ImGui::GetWindowDrawList();
-    const float round = dp(6.0f);
+    const float round = dp(8.0f);
     const float held = tween(item_part("held"), ImGui::IsItemActive() ? 1.0f : 0.0f, kFast);
 
     // The main button has the launcher's accent fill; a plain one the control fill.
@@ -1251,32 +1274,121 @@ bool bar_button(const char* label, float width, bool primary = false) {
         list->AddRectFilled(a, b, ui_colors::mix(control_fill(), pressed_fill(), held), round);
     }
 
+    // The ring stands 3 dp off the button.
     focus_ring(
         list,
         ImVec2(a.x - dp(3.0f), a.y - dp(3.0f)),
         ImVec2(b.x + dp(3.0f), b.y + dp(3.0f)),
         round + dp(3.0f)
     );
-    const char* end = ImGui::FindRenderedTextEnd(label);
-
-    list->AddText(
-        centred_text(
-            ImGui::GetFont(),
-            ImGui::GetFontSize(),
-            std::string_view(label, static_cast<std::size_t>(end - label)),
-            ImVec2((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f)
-        ),
-        primary ? ui().bar_ink : ui().text,
+    text_at(
+        list,
+        menu_fonts.strong,
         label,
-        end
+        ImVec2((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f),
+        primary ? ui().bar_ink : ui().text
     );
 
     return pressed;
 }
 
-// Draws the lines the dragged group of controls snapped to across `viewport`, under the bar.
+// Draws one end of a stepper at `a`: a minus (`by` -1) or a plus (1) on its rounded side, dim and
+// without a press when not `enabled`. True when pressed.
+bool step_button(const char* id, ImVec2 a, int by, bool enabled) {
+    const ImVec2 size(dp(kStepWidth), dp(kStepperHeight));
+    const ImVec2 b(a.x + size.x, a.y + size.y);
+
+    ImGui::SetCursorScreenPos(a);
+    ImGui::BeginDisabled(!enabled);
+    const bool pressed = ImGui::InvisibleButton(id, size, ImGuiButtonFlags_EnableNav);
+
+    ImGui::EndDisabled();
+    ImDrawList* list = ImGui::GetWindowDrawList();
+    const float held = tween(item_part("held"), ImGui::IsItemActive() ? 1.0f : 0.0f, kFast);
+    const float lit = tween(item_part("lit"), enabled ? 1.0f : 0.0f, kFast);
+
+    // A held end lights up in the accent, faintly, inside the stepper's own corners.
+    list->AddRectFilled(
+        a,
+        b,
+        ui_colors::fade(ui().amber, 0.22f * held),
+        dp(10.0f),
+        by < 0 ? ImDrawFlags_RoundCornersLeft : ImDrawFlags_RoundCornersRight
+    );
+    focus_ring(list, a, b, dp(10.0f));
+
+    // The sign is drawn, not typed: arms of 7 dp, 2 dp wide, on whole pixels so both stay sharp.
+    const ImU32 ink = ui_colors::mix(ui_colors::fade(ui().dim, 0.5f), ui().amber, lit);
+    const float arm = std::round(dp(7.0f));
+    const float half = std::max(std::round(dp(1.0f)), 1.0f);
+    const ImVec2 middle(std::round((a.x + b.x) * 0.5f), std::round((a.y + b.y) * 0.5f));
+
+    list->AddRectFilled(
+        ImVec2(middle.x - arm, middle.y - half), ImVec2(middle.x + arm, middle.y + half), ink, half
+    );
+
+    // A plus is the minus with an upright arm above and below it.
+    if (by > 0) {
+        list->AddRectFilled(
+            ImVec2(middle.x - half, middle.y - arm), ImVec2(middle.x + half, middle.y - half), ink
+        );
+        list->AddRectFilled(
+            ImVec2(middle.x - half, middle.y + half), ImVec2(middle.x + half, middle.y + arm), ink
+        );
+    }
+
+    return pressed;
+}
+
+// What a stepper of the editing panel shows.
+struct Stepper {
+    const char* id;         // Its ImGui id.
+    const char* label;      // What it sizes, small under the value.
+    std::string value;      // The size now.
+    bool can_lower = true;  // False: the minus is dim.
+    bool can_raise = true;  // False: the plus is dim.
+};
+
+// Draws `stepper` at `a`, a minus, the value over its label and a plus on one ground. Returns -1 or
+// 1 when an end was pressed, else 0.
+int draw_stepper(const Stepper& stepper, ImVec2 a) {
+    ImDrawList* list = ImGui::GetWindowDrawList();
+    const ImVec2 b(a.x + dp(kStepperWidth), a.y + dp(kStepperHeight));
+    const float middle = (a.x + b.x) * 0.5f;
+    // With neither end to press there is nothing to size yet: the value is a hint, in grey.
+    const bool usable = stepper.can_lower || stepper.can_raise;
+    int by = 0;
+
+    list->AddRectFilled(a, b, control_fill(), dp(10.0f));
+    // The value's middle is 20 dp down, the label's 38.
+    text_at(
+        list,
+        menu_fonts.strong,
+        stepper.value,
+        ImVec2(middle, a.y + dp(20.0f)),
+        usable ? ui().text : ui().soft
+    );
+    text_at(list, menu_fonts.small, stepper.label, ImVec2(middle, a.y + dp(38.0f)), ui().dim);
+    ImGui::PushID(stepper.id);
+
+    // Minus is the left end.
+    if (step_button("smaller", a, -1, stepper.can_lower)) {
+        by = -1;
+    }
+
+    // Plus is the right end.
+    if (step_button("larger", ImVec2(b.x - dp(kStepWidth), a.y), 1, stepper.can_raise)) {
+        by = 1;
+    }
+
+    ImGui::PopID();
+
+    return by;
+}
+
+// Draws the lines the dragged group of controls snapped to across `viewport`, under the panel.
 void draw_snap_guides(const ImGuiViewport* viewport) {
-    // The lines the dragged group snapped to, in the accent, under the bar.
+    // The lines the dragged group snapped to, in the accent, under the panel.
     ImDrawList* guides = ImGui::GetBackgroundDrawList();
     const ImU32 guide = ui_colors::fade(ui().amber, 0.7f);
 
@@ -1305,130 +1417,121 @@ void draw_snap_guides(const ImGuiViewport* viewport) {
     }
 }
 
-// Draws the bar's row for the whole pad's size: minus, the size, plus, Reset and Done; `button`
-// and `wide` are the small and wide buttons' widths. True when the size changed.
-bool pad_size_row(settings::Settings& set, float button, float wide) {
-    bool resized = false;
+// Draws the panel's top row in the box from `a`, `width` wide: what to do at the left, Reset and
+// Done at the right.
+void edit_title_row(ImVec2 a, float width) {
+    ImDrawList* list = ImGui::GetWindowDrawList();
+    ImFont* head = menu_fonts.head != nullptr ? menu_fonts.head : ImGui::GetFont();
+    ImFont* small = menu_fonts.small != nullptr ? menu_fonts.small : ImGui::GetFont();
+    const float right = a.x + width;
 
-    // Minus steps the pad's size down one of the listed sizes.
-    if (bar_button("-##smaller", button)) {
-        set.touch_scale = settings::step_listed(settings::kTouchScales, set.touch_scale, -1);
-        resized = true;
-    }
-
-    ImGui::SameLine();
-    const std::string size = std::format("{}%##size", set.touch_scale);
-
-    bar_button(size.c_str(), wide);
-    ImGui::SameLine();
-
-    // Plus steps the pad's size up one of the listed sizes.
-    if (bar_button("+##larger", button)) {
-        set.touch_scale = settings::step_listed(settings::kTouchScales, set.touch_scale, 1);
-        resized = true;
-    }
-
-    ImGui::SameLine();
+    // The two lines fill the buttons' height: the title at its top, the hint at its foot.
+    list->AddText(head, head->FontSize, ImVec2(a.x, a.y + dp(1.0f)), ui().gold, "Edit buttons");
+    list->AddText(
+        small,
+        small->FontSize,
+        ImVec2(a.x, a.y + dp(kEditButtonHeight) - small->FontSize - dp(2.0f)),
+        ui().soft,
+        "Drag to move, tap to resize"
+    );
 
     // Reset puts every control back where it started.
-    if (bar_button("Reset", wide)) {
+    if (edit_button("Reset", ImVec2(right - dp(kEditButtonWidth * 2.0f + kEditGap), a.y), false)) {
         s.touch_reset = true;
     }
 
-    ImGui::SameLine();
-
     // Done ends the editing.
-    if (bar_button("Done", wide, true)) {
+    if (edit_button("Done", ImVec2(right - dp(kEditButtonWidth), a.y), true)) {
         edit_touch(false);
     }
-
-    return resized;
 }
 
-// Draws the bar's row for the size of the control a finger last took hold of: minus, its size in
-// a button `own_width` wide, and plus; or a hint while no control is chosen.
-void button_size_row(float button, float own_width) {
-    // The control a finger last took hold of: its own size, apart from the rest.
-    if (s.touch_selected < 0.0f) {
-        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(ui().dim));
-        ImGui::TextUnformatted("Tap a button to change its own size.");
-        ImGui::PopStyleColor();
-    } else {
-        // Minus makes the chosen button smaller.
-        if (bar_button("-##button_smaller", button)) {
-            --s.touch_size_steps;
-        }
+// Draws the stepper of the whole pad's size at `a`; a new size is saved at once, so it is kept if
+// the game ends now.
+void all_buttons_stepper(ImVec2 a) {
+    settings::Settings& set = settings::get();
 
-        ImGui::SameLine();
-        const std::string own = std::format(
-            "This button {}%##button_size", static_cast<int>(std::lround(s.touch_selected * 100.0f))
-        );
-        bar_button(own.c_str(), own_width);
-        ImGui::SameLine();
+    const int by = draw_stepper(
+        {.id = "all",
+         .label = "All buttons",
+         .value = std::format("{}%", set.touch_scale),
+         .can_lower = set.touch_scale > std::ranges::min(settings::kTouchScales),
+         .can_raise = set.touch_scale < std::ranges::max(settings::kTouchScales)},
+        a
+    );
 
-        // Plus makes the chosen button larger.
-        if (bar_button("+##button_larger", button)) {
-            ++s.touch_size_steps;
-        }
+    // Only a press changes the size.
+    if (by != 0) {
+        set.touch_scale = settings::step_listed(settings::kTouchScales, set.touch_scale, by);
+        settings::save();
     }
+}
+
+// Draws the stepper of the control a finger last took hold of at `a`, apart from the rest's size;
+// with none chosen it says how to choose one, in the same place, so nothing moves.
+void one_button_stepper(ImVec2 a) {
+    using platform::TouchPad;
+    // Below 0: no control is chosen.
+    const bool chosen = s.touch_selected >= 0.0f;
+    // Half a step, so that a size a rounding away from its limit counts as there.
+    constexpr float kNear = TouchPad::kSizeStep * 0.5f;
+
+    s.touch_size_steps += draw_stepper(
+        {.id = "one",
+         .label = "This button",
+         .value = chosen ? std::format("{}%", std::lround(s.touch_selected * 100.0f))
+                         : std::string("Tap a button"),
+         .can_lower = chosen && s.touch_selected > TouchPad::kMinSize + kNear,
+         .can_raise = chosen && s.touch_selected < TouchPad::kMaxSize - kNear},
+        a
+    );
 }
 
 }  // namespace
 
-// While the on-screen pad's layout is edited: a bar in the middle of the screen, clear of the
+// While the on-screen pad's layout is edited: a panel in the middle of the screen, clear of the
 // controls' places, to make them smaller or larger, put them back, and finish.
 void touch_edit_bar() {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    const float gap = dp(8.0f);
-    const float button = dp(52.0f);
-    const float wide = dp(96.0f);
-    // Two small buttons, three wide ones, the gaps between them, and the window's padding.
-    const float width = button * 2.0f + wide * 3.0f + gap * 4.0f + dp(28.0f);
+    const float pad = dp(kEditPadding);
+    const float inner = dp(kStepperWidth * 2.0f + kEditGap);
+    // The top row, 14 dp, and the steppers' row, in the padding.
+    const float steppers = dp(kEditButtonHeight + 14.0f);
+    const ImVec2 size(inner + pad * 2.0f, steppers + dp(kStepperHeight) + pad * 2.0f);
 
     // Centred across, a little above the middle (42 % down), clear of the controls.
-    ImGui::SetNextWindowPos(
-        ImVec2(
-            viewport->Pos.x + viewport->Size.x * 0.5f, viewport->Pos.y + viewport->Size.y * 0.42f
-        ),
-        ImGuiCond_Always,
-        ImVec2(0.5f, 0.5f)
+    const ImVec2 a(
+        std::round(viewport->Pos.x + (viewport->Size.x - size.x) * 0.5f),
+        std::round(viewport->Pos.y + viewport->Size.y * 0.42f - size.y * 0.5f)
     );
-    ImGui::SetNextWindowSize(ImVec2(width, 0.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, dp(12.0f));
+    const ImVec2 b(a.x + size.x, a.y + size.y);
+
+    draw_snap_guides(viewport);
+    // The shadow lies outside the window, so it is drawn under it.
+    soft_shadow(ImGui::GetBackgroundDrawList(), a, b, dp(12.0f), dp(14.0f), dp(4.0f), 7, 0.06f);
+    ImGui::SetNextWindowPos(a);
+    ImGui::SetNextWindowSize(size);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(dp(14.0f), dp(12.0f)));
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(gap, dp(10.0f)));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImGui::ColorConvertU32ToFloat4(ui().panel));
-    ImGui::PushStyleColor(ImGuiCol_Border, ImGui::ColorConvertU32ToFloat4(ui().line));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove
                                    | ImGuiWindowFlags_NoSavedSettings
-                                   | ImGuiWindowFlags_AlwaysAutoResize;
-    draw_snap_guides(viewport);
+                                   | ImGuiWindowFlags_NoBackground;
 
     // ImGui skips a window it has collapsed or clipped away.
     if (ImGui::Begin("Move the controls", nullptr, flags)) {
-        auto& set = settings::get();
+        const float row = a.y + pad + steppers;
 
-        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(ui().soft));
-        ImGui::TextUnformatted("Drag a control to move it. The game is paused.");
-        ImGui::PopStyleColor();
-        const bool resized = pad_size_row(set, button, wide);
+        drawer_ground(ImGui::GetWindowDrawList(), a, b, ImDrawFlags_RoundCornersAll);
+        edit_title_row(ImVec2(a.x + pad, a.y + pad), inner);
+        all_buttons_stepper(ImVec2(a.x + pad, row));
+        one_button_stepper(ImVec2(a.x + pad + dp(kStepperWidth + kEditGap), row));
 
-        // A new size is saved at once, so it is kept if the game ends now.
-        if (resized) {
-            settings::save();
-        }
-
-        button_size_row(button, wide * 2.0f + gap);
-
-        s.bar_min = ImGui::GetWindowPos();
-        s.bar_max =
-            ImVec2(s.bar_min.x + ImGui::GetWindowSize().x, s.bar_min.y + ImGui::GetWindowSize().y);
+        s.bar_min = a;
+        s.bar_max = b;
     }
 
     ImGui::End();
-    ImGui::PopStyleColor(2);
-    ImGui::PopStyleVar(4);
+    ImGui::PopStyleVar(2);
 }
 
 }  // namespace openrac::frontend::debug_overlay

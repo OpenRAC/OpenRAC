@@ -27,8 +27,6 @@ extern const unsigned char openrac_font_inter_semibold[];
 extern const unsigned int openrac_font_inter_semibold_size;
 extern const unsigned char openrac_font_inter_medium[];
 extern const unsigned int openrac_font_inter_medium_size;
-extern const unsigned char openrac_font_orbitron[];
-extern const unsigned int openrac_font_orbitron_size;
 
 // NOLINTEND(readability-identifier-naming)
 
@@ -121,10 +119,16 @@ void add_menu_fonts(bool touch) {
     menu_fonts.strong =
         add_font(openrac_font_inter_semibold, openrac_font_inter_semibold_size, body);
     menu_fonts.bar = add_font(openrac_font_inter_medium, openrac_font_inter_medium_size, body);
-    menu_fonts.head =
-        add_font(openrac_font_orbitron, openrac_font_orbitron_size, std::round(17.0f * s.ui_scale));
-    menu_fonts.title =
-        add_font(openrac_font_orbitron, openrac_font_orbitron_size, std::round(30.0f * s.ui_scale));
+    menu_fonts.head = add_font(
+        openrac_font_inter_semibold,
+        openrac_font_inter_semibold_size,
+        std::round(17.0f * s.ui_scale)
+    );
+    menu_fonts.title = add_font(
+        openrac_font_inter_semibold,
+        openrac_font_inter_semibold_size,
+        std::round(30.0f * s.ui_scale)
+    );
     menu_fonts.small = add_font(
         openrac_font_inter_semibold,
         openrac_font_inter_semibold_size,

@@ -1197,7 +1197,7 @@ void configure_texture_packs() {
     const auto dump = env::value(env::Var::DumpTextures);
     const bool use_packs = settings::get().texture_pack;
 
-    // SVG text is drawn in the menu's typefaces: Inter, or Orbitron when an SVG names it.
+    // SVG text is drawn in Inter, the menu's typeface, or in Orbitron when an SVG names it.
     renderer::pack_pictures::add_svg_font("Inter", {openrac_font_inter, openrac_font_inter_size});
     renderer::pack_pictures::add_svg_font(
         "Orbitron", {openrac_font_orbitron, openrac_font_orbitron_size}

@@ -55,15 +55,15 @@ float ease_out(float t);
 // Moves `at` (0 shut, 1 open) one frame towards open over kMedium, or towards shut over 0.2 s.
 float slide(float at, bool open);
 
-// The menu's typefaces (the launcher's: Inter for text, Orbitron for headings), added to ImGui's
+// The menu's typefaces (the launcher's and openrac.dev's Inter), added to ImGui's
 // atlas beside the overlay's own font; each is ImGui's default font when its file could not be
 // read. Set by add_menu_fonts.
 struct MenuFonts {
     ImFont* body = nullptr;    // Inter, the rows
     ImFont* strong = nullptr;  // Inter SemiBold, the buttons
     ImFont* bar = nullptr;     // Inter Medium, the bar's tabs and chips (as thin as the logo)
-    ImFont* head = nullptr;    // Orbitron, the headings
-    ImFont* title = nullptr;   // Orbitron, larger: the open tab's name over its rows
+    ImFont* head = nullptr;    // Inter SemiBold, the headings
+    ImFont* title = nullptr;   // Inter SemiBold, larger: the open tab's name over its rows
     ImFont* small = nullptr;   // Inter SemiBold, smaller: a section's kicker, the version
     ImFont* panel = nullptr;   // Inter, the debug panel's and the other overlay windows' text
 };
