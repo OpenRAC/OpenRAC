@@ -49,6 +49,7 @@ uniform vec3 light_colour;    // the light's colour, white for the game's
 uniform vec2 light_dir;       // the wash's direction across the picture (a unit vector)
 uniform vec4 bars;            // left, right, bottom, top: share of the picture covered
 uniform float seed;           // the grain's pattern
+uniform vec3 panorama;        // amount, half the field across (radians), its flat lens's tangent
 
 out vec4 out_colour;
 
@@ -113,6 +114,26 @@ float noise(vec2 p) {
     );
 }
 
+// Where the picture's point `uv` is in the flat picture: the same place, or for a panorama where
+// a cylinder's point falls on it (photo_projection.h, flat_point).
+vec2 flat_point(vec2 uv) {
+    vec2 p = uv * 2.0 - 1.0;
+    float angle = p.x * panorama.y;
+    vec2 bent = vec2(tan(angle), p.y * panorama.y / cos(angle)) / panorama.z;
+    return mix(uv, bent * 0.5 + 0.5, panorama.x);
+}
+
+// The picture at `uv`, bent into a panorama when that is on. The sides of the flat picture are
+// shrunk by it: three reads across the pixel keep them from flickering.
+vec4 picture(vec2 uv) {
+    if (panorama.x <= 0.0) {
+        return texture(tex_T0, uv);
+    }
+    vec2 third = vec2(texel.x / 3.0, 0.0);
+    return (texture(tex_T0, flat_point(uv - third)) + texture(tex_T0, flat_point(uv))
+            + texture(tex_T0, flat_point(uv + third))) / 3.0;
+}
+
 // How far the point is from the sharp area: 0 sharp, 1 fully blurred.
 float defocus(vec2 uv) {
     float size = max(blur.z, 0.02);
@@ -132,9 +153,9 @@ vec3 lens(vec2 uv) {
     // In focus: one read, with the colours split.
     if (radius <= 0.0004) {
         return to_linear(vec3(
-            texture(tex_T0, uv + centre * split).r,
-            texture(tex_T0, uv).g,
-            texture(tex_T0, uv - centre * split).b
+            picture(uv + centre * split).r,
+            picture(uv).g,
+            picture(uv - centre * split).b
         ));
     }
     // Out of focus: 32 reads on a golden-angle spiral, bright ones weighed more (bokeh).
@@ -145,9 +166,9 @@ vec3 lens(vec2 uv) {
         float a = float(i) * kGoldenAngle;
         vec2 o = vec2(cos(a), sin(a)) * r * vec2(1.0 / aspect, 1.0);
         vec3 c = to_linear(vec3(
-            texture(tex_T0, uv + o + centre * split).r,
-            texture(tex_T0, uv + o).g,
-            texture(tex_T0, uv + o - centre * split).b
+            picture(uv + o + centre * split).r,
+            picture(uv + o).g,
+            picture(uv + o - centre * split).b
         ));
         float w = 1.0 + 6.0 * smoothstep(0.5, 1.0, luma(c));
         sum += c * w;
@@ -162,10 +183,10 @@ void main() {
 
     // Sharpen: the picture less a little of its neighbours, where the lens is sharp.
     if (finish.z > 0.0) {
-        vec3 around = to_linear(texture(tex_T0, uv + vec2(texel.x, 0.0)).rgb)
-                      + to_linear(texture(tex_T0, uv - vec2(texel.x, 0.0)).rgb)
-                      + to_linear(texture(tex_T0, uv + vec2(0.0, texel.y)).rgb)
-                      + to_linear(texture(tex_T0, uv - vec2(0.0, texel.y)).rgb);
+        vec3 around = to_linear(picture(uv + vec2(texel.x, 0.0)).rgb)
+                      + to_linear(picture(uv - vec2(texel.x, 0.0)).rgb)
+                      + to_linear(picture(uv + vec2(0.0, texel.y)).rgb)
+                      + to_linear(picture(uv - vec2(0.0, texel.y)).rgb);
         float sharp = finish.z * 1.2 * (1.0 - blur.x * defocus(uv));
         c = max(c + (c - around * 0.25) * sharp, vec3(0.0));
     }
@@ -180,8 +201,8 @@ void main() {
             float a = float(i) * kGoldenAngle;
             vec2 dir = vec2(cos(a), sin(a)) * vec2(1.0 / aspect, 1.0);
             float r = sqrt((float(i) + 0.5) / 16.0);
-            vec3 s1 = to_linear(texture(tex_T0, uv + dir * r * 0.012).rgb);
-            vec3 s2 = to_linear(texture(tex_T0, uv + dir * r * 0.035).rgb);
+            vec3 s1 = to_linear(picture(uv + dir * r * 0.012).rgb);
+            vec3 s2 = to_linear(picture(uv + dir * r * 0.035).rgb);
             near += max(s1 - 0.45, vec3(0.0));
             wide += max(s2 - 0.35, vec3(0.0));
             soft += s2;
@@ -265,10 +286,10 @@ void main() {
         p = mix(p, mix(p, steps, 0.75), mono_tone.a);
     }
     if (film.w > 0.0) {
-        float tl = luma(texture(tex_T0, uv + vec2(-texel.x, texel.y)).rgb);
-        float tr = luma(texture(tex_T0, uv + vec2(texel.x, texel.y)).rgb);
-        float bl = luma(texture(tex_T0, uv + vec2(-texel.x, -texel.y)).rgb);
-        float br = luma(texture(tex_T0, uv + vec2(texel.x, -texel.y)).rgb);
+        float tl = luma(picture(uv + vec2(-texel.x, texel.y)).rgb);
+        float tr = luma(picture(uv + vec2(texel.x, texel.y)).rgb);
+        float bl = luma(picture(uv + vec2(-texel.x, -texel.y)).rgb);
+        float br = luma(picture(uv + vec2(texel.x, -texel.y)).rgb);
         float gx = (tr + br) - (tl + bl);
         float gy = (tl + tr) - (bl + br);
         float edge = smoothstep(0.12, 0.35, sqrt(gx * gx + gy * gy));

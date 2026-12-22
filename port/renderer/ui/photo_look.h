@@ -72,6 +72,8 @@ struct Look {
     float glow = 0.0f;            // 0 to 1: the bright parts spread.
     std::array<float, 4> bars{};  // Left, right, bottom, top: share of the picture cut.
     float seed = 0.0f;            // The grain's pattern.
+    float panorama = 0.0f;        // 0 flat to 1 a panorama (photo_projection.h).
+    float lens_tangent = 1.0f;    // The tangent of half the picture's field across, as drawn.
 };
 
 // `filter` mixed into Grade{} by `strength` (0 none, 1 all of it).

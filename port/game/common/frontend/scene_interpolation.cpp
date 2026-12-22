@@ -152,7 +152,8 @@ void blend_shadow_state(const Kept& scene, float alpha, renderer::FrameInput& in
     input.shadow_heights = heights;
 }
 
-// Photo mode's hidden enemies: each moby it names, by address, drawn at no size.
+// Photo mode's hidden mobys (Ratchet's, the enemies', the ship's): each it names, by address,
+// drawn at no size.
 void hide_photo_mobys(const SceneFrame& frame, std::vector<scene::Instance>& live) {
     const auto& photo = frame.output.camera_debug.photo;
 
@@ -488,6 +489,16 @@ void blend_shadows(SceneFrame& frame) {
     const float alpha = frame.output.alpha;
 
     frame.shadow_sets = scene.shadow_sets;
+
+    // Photo mode's hidden mobys cast none either.
+    if (const auto& photo = frame.output.camera_debug.photo; photo) {
+        const std::vector<std::uint32_t>& hidden = photo->hidden_mobys;
+
+        std::erase_if(frame.shadow_sets, [&](const renderer::ShadowSet& set) {
+            return std::binary_search(hidden.begin(), hidden.end(), set.moby);
+        });
+    }
+
     frame.input.shadow_sets = frame.shadow_sets;
 
     // Between ticks the further casters blend; at a tick they are drawn as captured.

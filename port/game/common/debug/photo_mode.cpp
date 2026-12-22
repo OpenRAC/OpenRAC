@@ -29,6 +29,7 @@
 #include "program/file_places.h"
 #include "renderer/gl/gl_stats.h"
 #include "renderer/ui/photo_look.h"
+#include "renderer/ui/photo_projection.h"
 #include "settings.h"
 
 namespace openrac::frontend::debug_overlay {
@@ -62,7 +63,7 @@ constexpr float kSlowest = 1.0f;    // game units a second: Speed's ends and its
 constexpr float kFastest = 200.0f;
 constexpr float kStartSpeed = 10.0f;
 constexpr float kMinFov = 10.0f;      // degrees across, the narrowest lens
-constexpr float kMaxFov = 120.0f;     // degrees across, the widest lens
+constexpr float kMaxFov = 140.0f;     // degrees across, the widest lens
 constexpr float kFovStep = 2.0f;      // degrees for a wheel notch or an up or down press
 constexpr float kRollRate = 30.0f;    // degrees a second while Z or C is held
 constexpr float kPinchUnits = 0.02f;  // game units the eye moves for a pixel of pinch
@@ -139,6 +140,13 @@ enum Setting : int {
     kEnemies,
     // Scene, the photo's file
     kFormat,
+    // Scene, after Enemies
+    kShip,
+    // Camera, after Roll
+    kFineTurn,
+    kFineSpeed,
+    // Lens, first
+    kProjection,
     kSettingCount
 };
 
@@ -317,7 +325,11 @@ const std::array<Spec, kSettingCount> kSpecs = {{
     slider({3, "Direction", "Where the soft light comes from"}, {0, 360, 15}, 45, "°"),
     slider({3, "Soft light", "A soft light from one side of the picture"}, {0, 1, 0.05f}, 0),
     slider({3, "Glow", "Bright parts glow"}, {0, 1, 0.05f}, 0),
-    choice({4, "Ratchet", "Hides Ratchet and his shadow from the picture"}, {"Shown", "Hidden"}, 2),
+    choice(
+        {4, "Ratchet", "Hides Ratchet, what he holds and his effects from the picture"},
+        {"Shown", "Hidden"},
+        2
+    ),
     choice(
         {4, "Shape", "The photo's shape. Picture keeps the window's; the saved file is cut to it"},
         names_of(photo_output::kShapes),
@@ -393,6 +405,22 @@ const std::array<Spec, kSettingCount> kSpecs = {{
         names_of(photo_output::kFormats),
         static_cast<int>(photo_output::kFormats.size())
     ),
+    choice(
+        {4, "Ship", "Hides the ship with its flames and shadow from the picture"},
+        {"Shown", "Hidden"},
+        2
+    ),
+    choice(
+        {0, "Fine turn", "Slows turning, zoom and roll, to set the view exactly"}, {"Off", "On"}, 2
+    ),
+    slider(
+        {0, "Fine speed", "How fast Fine turn is, of the usual speed"}, {0.05f, 0.5f, 0.05f}, 0.15f
+    ),
+    choice(
+        {1, "Projection", "Panorama keeps things near the sides from stretching"},
+        {"Flat", "Panorama"},
+        2
+    ),
 }};
 
 // Returns `radians` in degrees.
@@ -428,15 +456,39 @@ void reset_settings(int first, int last) {
     s.photo.focus = {0.5f, 0.5f};
 }
 
-// The lens's field across in degrees: the game's own lens (its last tick's), narrowed by the zoom.
-float lens_fov() {
-    return degrees(2.0f * std::atan(s.state.tan_half_fov_x / s.photo.zoom));
+// The tangent of half the picture's field across before the zoom: as last drawn (a wide window
+// sees more than the game's 4:3), or the game's own before the first frame.
+float unzoomed_tangent() {
+    const float drawn = DebugCamera::drawn_photo_pose().lens_tangent;
+
+    return drawn > 0.0f ? drawn : s.state.tan_half_fov_x;
 }
 
-// Sets the zoom so the lens sees `fov` degrees across.
+// The field across in degrees that projection `projection` (kProjection's choice) shows now.
+float projection_fov(int projection) {
+    const float tangent = unzoomed_tangent() / s.photo.zoom;
+
+    return degrees(
+        2.0f
+        * (projection == 0 ? std::atan(tangent)
+                           : renderer::ui::photo_projection::half_field(tangent))
+    );
+}
+
+// The lens's field across in degrees.
+float lens_fov() {
+    return projection_fov(choice(kProjection));
+}
+
+// Sets the zoom so the picture shows `fov` degrees across.
 void set_fov(float fov) {
-    fov = std::clamp(fov, kMinFov, kMaxFov);
-    s.photo.zoom = s.state.tan_half_fov_x / std::tan(radians(fov) * 0.5f);
+    const float half = radians(std::clamp(fov, kMinFov, kMaxFov)) * 0.5f;
+
+    // A panorama is bent from a wider flat picture.
+    s.photo.zoom =
+        unzoomed_tangent()
+        / (choice(kProjection) == 0 ? std::tan(half)
+                                    : renderer::ui::photo_projection::flat_tangent(half));
 }
 
 // A slider's value now (the field of view is the lens's).
@@ -883,6 +935,8 @@ constexpr std::array<int, kSettingCount> kOrder = {
     kSpeed,
     kFov,
     kRoll,
+    kFineTurn,
+    kFineSpeed,
     kView,
     kKeepView,
     kFaceRatchet,
@@ -896,6 +950,7 @@ constexpr std::array<int, kSettingCount> kOrder = {
     kCulling,
     kReset,
     // Lens
+    kProjection,
     kBlur,
     kBlurStrength,
     kFocusSize,
@@ -929,6 +984,7 @@ constexpr std::array<int, kSettingCount> kOrder = {
     kNextTick,
     kHideHero,
     kEnemies,
+    kShip,
     kPose,
     kPoseFrame,
     kSize,
@@ -960,6 +1016,13 @@ bool knows_creatures() {
            && (s.game.starts_with("rac1") || s.game.starts_with("rac2"));
 }
 
+// Whether the game says which mobys are ships (openrac_front_end's ship_classes).
+bool knows_ships() {
+    return openrac_game_play_host != nullptr && openrac_game_play_host->mobys != nullptr
+           && openrac_game_play_host->moby_at != nullptr && openrac_game_front_end != nullptr
+           && openrac_game_front_end->ship_classes[0][1] > 0;
+}
+
 // Whether setting `setting` has a row now: some only mean something at times.
 bool shown(int setting) {
     // Each that can be away, and why.
@@ -975,6 +1038,8 @@ bool shown(int setting) {
             return choice(kTime) != 0;  // a live game needs no step
         case kEnemies:
             return knows_creatures();
+        case kShip:
+            return knows_ships();
         default:
             return true;
     }
@@ -1322,6 +1387,7 @@ renderer::ui::photo_look::Look look_now(float aspect) {
     look.bars = crop_bars(aspect);
     // The grain's pattern stays the same while photo mode is on, so the still picture is still.
     look.seed = static_cast<float>(s.photo.serial % 97);
+    look.panorama = choice(kProjection) == 0 ? 0.0f : 1.0f;
 
     return look;
 }
@@ -1345,6 +1411,7 @@ struct Motion {
     float zoom = 1.0f;                        // the lens's zoom as drawn
     float roll = 0.0f;                        // degrees: the roll as drawn
     float depth = 0.0f;                       // the depth blur's strength as drawn
+    int projection = 0;                       // the projection the zoom was set for
     int tab = 0;                              // the tab drawn
     float tab_t = 1.0f;                       // 0 to 1: the change of tab, done at 1
     float tab_dir = 1.0f;                     // its way: 1 to the right, -1 to the left
@@ -1515,7 +1582,8 @@ enum class Icon {
     Scene,
     Hud,
     Hide,
-    Leave
+    Leave,
+    Fine
 };
 
 // Each tab's icon.
@@ -1621,6 +1689,14 @@ void draw_icon(ImDrawList* list, Icon icon, ImVec2 c, float size, ImU32 ink) {
             break;
         case Icon::Leave:  // out through a door
             draw_door(list, c, u, line, ink);
+            break;
+        case Icon::Fine:  // a sight: a ring, its four marks and the point it aims at
+            list->AddCircle(c, 6.0f * u, ink, 0, line);
+            list->AddCircleFilled(c, 1.4f * u, ink);
+            list->AddLine(p(0.0f, -9.0f), p(0.0f, -4.5f), ink, line);
+            list->AddLine(p(0.0f, 4.5f), p(0.0f, 9.0f), ink, line);
+            list->AddLine(p(-9.0f, 0.0f), p(-4.5f, 0.0f), ink, line);
+            list->AddLine(p(4.5f, 0.0f), p(9.0f, 0.0f), ink, line);
             break;
     }
 }
@@ -2339,14 +2415,19 @@ constexpr int kLimitTip = kSettingCount;
 std::string tip_keys(int setting) {
     const Hand now = hand();
 
-    // A controller: only the next tick has a button of its own.
+    // A controller: only the next tick and Fine turn have a button of their own.
     if (now == Hand::Pad) {
+        // Held, not pressed once.
+        if (setting == kFineTurn) {
+            return "hold " + pad_name(pad_type(), SDL_GAMEPAD_BUTTON_LEFT_STICK);
+        }
+
         return setting == kNextTick ? pad_name(pad_type(), SDL_GAMEPAD_BUTTON_RIGHT_STICK) : "";
     }
 
-    // A touch screen: the rows are tapped, nothing else changes them.
+    // A touch screen: only Fine turn has a button on the picture; the rows are tapped.
     if (now == Hand::Touch) {
-        return "";
+        return setting == kFineTurn ? "the button on the left" : "";
     }
 
     // The keyboard and mouse: the settings photo_mode_event and the camera's keys change.
@@ -2359,6 +2440,8 @@ std::string tip_keys(int setting) {
             return "Z and C";
         case kSpeed:
             return "Shift: faster, Ctrl: slower";
+        case kFineTurn:
+            return "hold Ctrl";
         case kBlur:
             return "click the picture to focus";
         case kTime:
@@ -2773,6 +2856,59 @@ void draw_panel(float appear, bool live, const photo_output::Plan& plan) {
     ImGui::End();
 }
 
+constexpr float kFineButton = 64.0f;  // dp: Fine turn's button on the picture
+
+// On a touch screen, Fine turn's switch on the picture, at the bottom left where the other thumb
+// is: lit while it is on. `appear` (0 to 1) fades it in with the panel; `live`: it takes presses.
+void draw_fine_button(float appear, bool live) {
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    const float size = dp(kFineButton);
+
+    const ImVec2 at(
+        viewport->Pos.x + dp(kMargin), viewport->Pos.y + viewport->Size.y - dp(kMargin) - size
+    );
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground
+                             | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav
+                             | ImGuiWindowFlags_NoFocusOnAppearing;
+
+    // A button on its way out takes nothing.
+    if (!live) {
+        flags |= ImGuiWindowFlags_NoInputs;
+    }
+
+    ImGui::SetNextWindowPos(at);
+    ImGui::SetNextWindowSize(ImVec2(size, size));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    ImGui::Begin("##photo_fine", nullptr, flags);
+    ImGui::PopStyleVar();
+    ImGui::SetCursorScreenPos(at);
+
+    // Tapped: on or off.
+    if (ImGui::InvisibleButton("##photo_fine_button", ImVec2(size, size))) {
+        step_setting(kFineTurn, 1);
+    }
+
+    const float on = lit(ImGui::GetID("##photo_fine_on"), choice(kFineTurn) == 1);
+
+    const ImU32 ground =
+        ui_colors::mix(ui().panel, ui_colors::mix(ui().ink, ui().amber, 0.22f), on);
+    const ImU32 ink = ui_colors::fade(ui_colors::mix(ui().text, ui().gold, on), appear);
+    const ImVec2 centre(at.x + size * 0.5f, at.y + size * 0.5f);
+    ImDrawList* list = ImGui::GetWindowDrawList();
+    ImFont* small = menu_fonts.small;
+
+    list->AddCircleFilled(centre, size * 0.5f, ui_colors::fade(ground, 0.94f * appear));
+    draw_icon(list, Icon::Fine, ImVec2(centre.x, at.y + size * 0.4f), dp(22.0f), ink);
+    list->AddText(
+        small,
+        small->FontSize,
+        centred_text(small, small->FontSize, "Fine", ImVec2(centre.x, at.y + size * 0.74f)),
+        ink,
+        "Fine"
+    );
+    ImGui::End();
+}
+
 // With the bar hidden: what brings it back and what takes the photo (`plan`, the file type), at
 // `alpha`.
 void draw_hint(float alpha, const photo_output::Plan& plan) {
@@ -2993,21 +3129,68 @@ void leave_photo_mode() {
 
 namespace {
 
-// The addresses of the level's live creatures (enemies, people), sorted.
-std::vector<std::uint32_t> creature_addresses() {
+// Whether class `oclass` is one of the game's ships (openrac_front_end's ship_classes).
+bool ship_class(int oclass) {
+    // Each range, up to the one that ends them.
+    for (const auto& range : openrac_game_front_end->ship_classes) {
+        // A range whose last is 0 ends them.
+        if (range[1] <= 0) {
+            break;
+        }
+
+        if (oclass >= range[0] && oclass <= range[1]) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+// Adds every moby of the hero to `out`: his body, his items and the small mobys on him.
+void add_hero_mobys(std::vector<std::uint32_t>& out) {
+    // The game lists none: the frame goes by its own reading of the hero.
+    if (openrac_game_front_end == nullptr || openrac_game_front_end->hero_mobys == nullptr) {
+        return;
+    }
+
+    std::array<gaddr, 32> mobys{};  // more than a hero's seven items and his extras need
+    const unsigned count = openrac_game_front_end->hero_mobys(mobys.data(), mobys.size());
+
+    out.insert(out.end(), mobys.begin(), mobys.begin() + std::min<std::size_t>(count, 32));
+}
+
+// Adds the level's live creatures (enemies, people) when `creatures`, and its ships when `ships`,
+// to `out`.
+void add_level_mobys(std::vector<std::uint32_t>& out, bool creatures, bool ships) {
     constexpr int kMostMobys = 4096;  // more than any level holds at once
     std::vector<openrac_game_moby_state> mobys(kMostMobys);
     const int count = openrac_game_play_host->mobys(mobys.data(), kMostMobys);
-    std::vector<std::uint32_t> out;
 
-    // Each creature's address, by its slot.
+    // Each one's address, by its slot.
     for (int i = 0; i < std::min(count, kMostMobys); ++i) {
         const openrac_game_moby_state& m = mobys[static_cast<std::size_t>(i)];
 
         // A creature: its class says so (OPENRAC_MOBY_CREATURE).
-        if ((m.flags & kCreatureFlag) != 0) {
+        if ((creatures && (m.flags & kCreatureFlag) != 0) || (ships && ship_class(m.oclass))) {
             out.push_back(static_cast<std::uint32_t>(openrac_game_play_host->moby_at(m.slot)));
         }
+    }
+}
+
+// The addresses of every moby the picture leaves out, sorted.
+std::vector<std::uint32_t> hidden_addresses() {
+    std::vector<std::uint32_t> out;
+    const bool creatures = choice(kEnemies) == 1 && knows_creatures();
+    const bool ships = choice(kShip) == 1 && knows_ships();
+
+    // Ratchet hidden.
+    if (choice(kHideHero) == 1) {
+        add_hero_mobys(out);
+    }
+
+    // The level's list is read only when something of it is hidden.
+    if (creatures || ships) {
+        add_level_mobys(out, creatures, ships);
     }
 
     std::sort(out.begin(), out.end());
@@ -3068,6 +3251,14 @@ std::optional<PhotoView> photo_view() {
     view.depth_blur = g_motion.depth;
     view.depth_range = value(kFocusSize);
     view.focus = s.photo.focus;
+
+    // The depth blur works on the flat picture, before the panorama is bent from it.
+    if (choice(kProjection) == 1) {
+        view.focus = renderer::ui::photo_projection::flat_point(
+            s.photo.focus, unzoomed_tangent() / g_motion.zoom
+        );
+    }
+
     view.go_to = s.photo.go_to;
     view.go_serial = s.photo.go_serial;
     view.shot_width = s.photo.shot_frame[0];
@@ -3081,15 +3272,14 @@ std::optional<PhotoView> photo_view() {
 
     view.shot = std::exchange(s.photo.pending_shot, std::nullopt);
     view.serial = s.photo.serial;
-
-    // Enemies hidden: the creatures' addresses, which the frame leaves out.
-    if (choice(kEnemies) == 1 && knows_creatures()) {
-        view.hidden_mobys = creature_addresses();
-    }
-
+    view.hidden_mobys = hidden_addresses();
     camera_settings();
 
     return view;
+}
+
+float photo_turn(bool held) {
+    return held || choice(kFineTurn) == 1 ? value(kFineSpeed) : 1.0f;
 }
 
 // Takes `key` or pad button `b` while a photo is being taken: Esc or the east button stops a long
@@ -3293,7 +3483,9 @@ bool photo_mode_event(const SDL_Event& e) {
 
     // The wheel over the picture zooms the lens, as a camera's ring does.
     if (e.type == SDL_EVENT_MOUSE_WHEEL && e.wheel.which != SDL_TOUCH_MOUSEID && !over_bar) {
-        set_fov(lens_fov() - e.wheel.y * kFovStep);
+        const bool held = (SDL_GetModState() & SDL_KMOD_CTRL) != 0;
+
+        set_fov(lens_fov() - e.wheel.y * kFovStep * photo_turn(held));
         return true;
     }
 
@@ -3311,7 +3503,8 @@ bool photo_mode_event(const SDL_Event& e) {
 // (the grid is not in the photo, the speed only moves the camera, the slots only fill the rest).
 bool in_details(int setting) {
     return kSpecs[setting].kind != Kind::Action && setting != kGrid && setting != kSpeed
-           && setting != kView && setting != kMyLook && setting != kDetails;
+           && setting != kFineTurn && setting != kFineSpeed && setting != kView
+           && setting != kMyLook && setting != kDetails;
 }
 
 // Adds the camera's line to `out`, as last drawn for this start of photo mode.
@@ -3457,6 +3650,14 @@ void give_up_large_photo() {
 // Eases the lens's zoom, roll and depth blur toward what the settings ask; `on` while photo mode
 // shows. The depth blur is set at once while the photo is about to be taken.
 void ease_lens(bool on) {
+    // Another projection keeps the field across, so its lens changes.
+    if (g_motion.projection != choice(kProjection)) {
+        const float fov = projection_fov(g_motion.projection);
+
+        g_motion.projection = choice(kProjection);
+        set_fov(fov);
+    }
+
     ease(g_motion.zoom, s.photo.zoom, kLensRate);
     ease(g_motion.roll, value(kRoll), kLensRate);
     const float depth = on && choice(kBlur) == kDepthBlur ? value(kBlurStrength) : 0.0f;
@@ -3479,9 +3680,10 @@ void roll_keys(const Shown& shown) {
 
     // Z and C held turn the picture.
     if (!typing && (keys[SDL_SCANCODE_Z] || keys[SDL_SCANCODE_C])) {
+        const float rate = kRollRate * photo_turn((SDL_GetModState() & SDL_KMOD_CTRL) != 0);
+
         set_slider(
-            kRoll,
-            value(kRoll) + (keys[SDL_SCANCODE_C] ? 1.0f : -1.0f) * kRollRate * frame_seconds()
+            kRoll, value(kRoll) + (keys[SDL_SCANCODE_C] ? 1.0f : -1.0f) * rate * frame_seconds()
         );
     }
 }
@@ -3578,6 +3780,11 @@ void draw_overlays(const Shown& shown, bool on) {
     // The panel, while it shows at all; only one that is in place takes presses.
     if (g_motion.appear > 0.002f) {
         draw_panel(smooth(g_motion.appear), on && !s.photo.hidden, plan);
+
+        // A touch screen has no key to hold for Fine turn.
+        if (hand() == Hand::Touch) {
+            draw_fine_button(smooth(g_motion.appear), on && !s.photo.hidden);
+        }
     }
 }
 
@@ -3692,10 +3899,12 @@ void photo_mode_look(const Shown& shown) {
 
     // The look the settings ask for; none once photo mode is off or under the menu, so the look
     // fades out as it faded in.
-    const renderer::ui::photo_look::Look target =
+    renderer::ui::photo_look::Look target =
         s.photo.on && !s.menu_open
             ? look_now(static_cast<float>(shown.box_width) / static_cast<float>(shown.box_height))
             : renderer::ui::photo_look::Look{};
+
+    target.lens_tangent = unzoomed_tangent() / g_motion.zoom;
 
     // The photo is the look as set, not part way to it.
     if (s.photo.shoot) {
@@ -3703,6 +3912,9 @@ void photo_mode_look(const Shown& shown) {
     } else {
         g_motion.look = renderer::ui::photo_look::mix(g_motion.look, target, ease_share(kLookRate));
     }
+
+    // The lens as drawn, which the panorama is bent by; a sized photo has its own (scene_frame.cpp).
+    g_motion.look.lens_tangent = target.lens_tangent;
 
     // Near enough: it lands.
     if (renderer::ui::photo_look::distance(g_motion.look, target) < 1e-3f) {

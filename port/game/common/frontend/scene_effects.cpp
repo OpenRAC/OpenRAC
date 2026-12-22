@@ -9,10 +9,12 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include <vector>
 
 #include "common/env.h"
 #include "game/common/frontend/effect_attachment.h"
 #include "game/common/frontend/geometry.h"
+#include "game/common/frontend/photo_hide.h"
 #include "game/common/frontend/scene_frame_internal.h"
 
 namespace openrac::frontend {
@@ -303,6 +305,90 @@ void set_effect_quads(SceneFrame& frame, const EffectParents& attachments) {
     frame.input.effects = frame.effects;
 }
 
+// The mobys photo mode leaves out of this frame, with the hero's own drawn ones when he is hidden
+// (a game that lists no hero mobys). Empty when nothing is hidden.
+HiddenMobys hidden_mobys(const SceneFrame& frame) {
+    HiddenMobys hidden;
+    const auto& photo = frame.output.camera_debug.photo;
+    const Kept& scene = frame.scene;
+
+    // Not in photo mode.
+    if (!photo) {
+        return hidden;
+    }
+
+    hidden.addresses = photo->hidden_mobys;
+
+    // The hero's instances, as hide_hero_instances hides them.
+    for (std::size_t n = 0; n < scene.live.size() && n < scene.addresses.size(); ++n) {
+        // Only while he is hidden.
+        if (photo->hide_hero && scene.live[n].hero) {
+            hidden.addresses.push_back(scene.addresses[n]);
+        }
+    }
+
+    std::sort(hidden.addresses.begin(), hidden.addresses.end());
+
+    // Every moby, and the room each hidden one takes.
+    for (const host::LiveMoby& moby : scene.state.mobys) {
+        hidden.live.push_back(moby.address);
+
+        // One without a sphere (radius 0) has no room to test.
+        if (moby.world_sphere[3] > 0.0f && hidden.has(moby.address)) {
+            hidden.spheres.push_back(moby.world_sphere);
+        }
+    }
+
+    std::sort(hidden.live.begin(), hidden.live.end());
+
+    return hidden;
+}
+
+// Leaves out the effects of the mobys photo mode hides, by drawing them at no size.
+void hide_photo_effects(SceneFrame& frame) {
+    const HiddenMobys hidden = hidden_mobys(frame);
+
+    // Nothing hidden: the lists stay shared with the snapshot.
+    if (hidden.addresses.empty()) {
+        return;
+    }
+
+    std::vector<renderer::EffectQuad> quads(frame.input.effects.begin(), frame.input.effects.end());
+
+    // Each quad of a hidden moby.
+    for (renderer::EffectQuad& quad : quads) {
+        // The others are drawn as they are.
+        if (hides_quad(hidden, quad)) {
+            collapse_quad(quad);
+        }
+    }
+
+    frame.effects = std::move(quads);
+    frame.input.effects = frame.effects;
+
+    std::vector<renderer::EffectVertex> vertices(
+        frame.input.strip_vertices.begin(), frame.input.strip_vertices.end()
+    );
+
+    // Each strip of a hidden moby.
+    for (const renderer::EffectStrip& strip : frame.input.strips) {
+        // A malformed range names no vertices.
+        if (strip.first > vertices.size() || strip.count > vertices.size() - strip.first) {
+            continue;
+        }
+
+        const auto own = std::span(vertices).subspan(strip.first, strip.count);
+
+        // The others are drawn as they are.
+        if (hides_strip(hidden, strip, own)) {
+            collapse_strip(own);
+        }
+    }
+
+    frame.strip_vertices = std::move(vertices);
+    frame.input.strip_vertices = frame.strip_vertices;
+}
+
 }  // namespace
 
 void set_effects(SceneFrame& frame) {
@@ -313,6 +399,7 @@ void set_effects(SceneFrame& frame) {
 
     set_attached_strips(frame, attachments);
     set_effect_quads(frame, attachments);
+    hide_photo_effects(frame);
     // OPENRAC_EFFECT_QUADS_OFF: the quads are not in the display list, so the PS2 model check
     // (regress.py oracle) leaves them out of the port's picture too.
     static const bool quads_off = env::flag(env::Var::EffectQuadsOff);

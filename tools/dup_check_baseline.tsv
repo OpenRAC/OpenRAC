@@ -1070,6 +1070,8 @@ port/game/rac1/host/collision.c	port/game/rac2/host/collision_triangles.c	dd9c9d
 port/game/rac1/host/destinations.c	port/game/rac1/host/destinations.c	a1f573087165fb033724299c
 port/game/rac1/host/effect_quad.c	port/game/rac2/host/render.c	36cf87c20fb379479da42010
 port/game/rac1/host/effect_quad.c	port/game/rac3-pal/host/render.c	cae4fa0b39d4d3c3c623fc38
+port/game/rac1/host/front_end.c	port/game/rac2/host/tools.c	4bc9e56ae76d3798624019fb	two look-alike tables: where each game's hero record keeps his mobys
+port/game/rac1/host/front_end.c	port/game/rac3-pal/host/tools.c	c43a240d1f08b9daa1aaee7c	two look-alike tables: where each game's hero record keeps his mobys
 port/game/rac1/host/hand.c	port/game/rac2/host/print.c	4f0e17bcb8740ab30cdf4f0f
 port/game/rac1/host/item_pose.c	port/game/rac1/host/item_pose.c	9cf85b1ef032fc3ef55e0b61
 port/game/rac1/host/moby_grid.c	port/game/rac1/host/moby_grid.c	8e6ff0a86f4fd37ae27b948e
@@ -1444,6 +1446,7 @@ port/game/rac2/host/save_format.h	port/game/rac3-pal/host/save_format.h	ba91accb
 port/game/rac2/host/save_format.h	port/game/rac3-pal/host/save_format.h	d01fc2d8128119a18d3dd990
 port/game/rac2/host/strips.c	port/game/rac3-pal/host/effect_state.c	88504cf179ce4f68ce971da9
 port/game/rac2/host/strips.c	port/game/rac3-pal/host/effect_state.c	909829f3a1a24cfb861aae64
+port/game/rac2/host/tools.c	port/game/rac3-pal/host/tools.c	3e5f65aa29e5f892f94f730c	two look-alike tables: where each game's hero record keeps his mobys
 port/game/rac2/host/ui2d.c	port/game/rac3-pal/host/hud.c	c7e7e68beeaded0e6cc1ff78
 port/game/rac2/host/ui2d.c	port/game/rac3-pal/host/hud.c	eee5a80169fc44ebfdf2dd5a
 port/game/rac2/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	2ff410cb7a2fdf6b59820949

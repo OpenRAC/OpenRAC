@@ -1430,6 +1430,7 @@ renderer::EffectQuad effect_quad_of(const openrac_game_quad& quad) {
     q.id = quad.id;
     q.parent = quad.parent;
     q.attachment = quad.attachment;
+    q.owners = {quad.owner, 0};
     // TEX0's TBP0 (bits 0-13) and CBP (bits 37-50) (documented).
     q.tbp = static_cast<std::uint32_t>(quad.tex0 & 0x3FFF);
     q.cbp = static_cast<std::uint32_t>((quad.tex0 >> 37) & 0x3FFF);
@@ -2549,6 +2550,7 @@ std::optional<ParticleItem> line_particle(
     q.tex1 = 0xFF9000000120ull;
     q.alpha = r[3];
     q.id = p.id;
+    q.owners = g->render.profile->particle_owners(p.record);
     q.rigid = false;
     q.untextured = true;
 
@@ -2753,6 +2755,7 @@ public:
         q.alpha = r[3];
         q.id = p.id;
         q.attachment = p.attachment;
+        q.owners = g->render.profile->particle_owners(p.record);
         q.rigid = kind != 3;
 
         // Made by a moby a mod draws as energy: in its colour, a sprite or flat quad larger.

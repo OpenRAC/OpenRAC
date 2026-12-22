@@ -126,6 +126,8 @@ struct EffectQuad {
     std::uint32_t parent = 0;
     // Physical attachment for current-tick geometry; callback ownership alone does not imply this.
     std::uint32_t attachment = 0;
+    // The mobys that made it (a particle can have two), or 0: photo mode hides it with them.
+    std::array<std::uint32_t, 2> owners{};
     // The quad samples the game's copy of the frame drawn so far (GameProfile::frame_copy_texture:
     // Up Your Arsenal's refraction rings, the Nitro Launcher's implosion among them), its ST the
     // place in the game's picture. Drawn from a native snapshot of the target taken before the

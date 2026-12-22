@@ -870,6 +870,8 @@ void rac3_world_quad(gaddr record, gaddr matrix, gaddr uploads, gaddr records, g
         q.id = 0x20000000u | ((s_trail_record >> 4) & 0x1FFFFFFFu);
     }
 
+    q.owner = q.parent;
+
     /* A quad that is not a proven mask is drawn the general way. */
     if (!draw_mask(&q, list)) {
         openrac_game_effect_quad(&q);

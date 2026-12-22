@@ -8,6 +8,7 @@
  * the addresses are games/rac1's, each version's through its rac1_version.h.
  */
 #include "hero_attachments.h"
+#include "openrac/hero_mobys.h"
 #include "rac1.h"
 
 const char* const rac1_level_names[] = {
@@ -94,6 +95,31 @@ static unsigned hero_shadow_casters(gaddr* addresses, unsigned capacity) {
     );
 }
 
+/* Where HeroAttachState keeps his mobys (level_hero_attach.c), and the ones hero_idle_sequence.c
+ * makes for Clank: his rotor, his antenna's lamp and the prop of an idle animation. */
+static const openrac_hero_layout hero_layout = {
+    .body = 0x2080u,
+    .slots = 0x1090u,
+    .slot_bytes = 0x50u,
+    .slot_count = 7,
+    .parts = {0, 4, 0xC},
+    .paired_slots = 0x7Fu,
+    .oclass = 0xA6u,
+    .extras = {{0x1614u, 0}, {0x1620u, 0x47A}, {0x1624u, 0x4B4}},
+};
+
+/* Every moby of the hero, for photo mode's Ratchet: Hidden. */
+static unsigned hero_mobys(gaddr* addresses, unsigned capacity) {
+    return openrac_hero_mobys(
+        openrac_guest_base,
+        openrac_guest_ram_size,
+        RAC1_ADDR(0x0013F450u),
+        &hero_layout,
+        addresses,
+        capacity
+    );
+}
+
 _Static_assert(
     sizeof(rac1_level_names) / sizeof(rac1_level_names[0])
         == sizeof(planet_texts) / sizeof(planet_texts[0]),
@@ -130,6 +156,9 @@ const openrac_front_end rac1_front_end = {
     .title_exit = RAC1_ADDR(0x0015F690u),
     .ship_state = RAC1_ADDR(0x0013E150u),
     .hero_shadow_casters = hero_shadow_casters,
+    .hero_mobys = hero_mobys,
+    /* His ship and its copies in other colours (529 to 533, 913), and the jets he flies. */
+    .ship_classes = {{529, 533}, {913, 913}, {69, 69}, {1379, 1379}},
     .language = RAC1_ADDR(0x0015EE88u),
     .main_page = RAC1_ADDR(0x001D4948u),
     .options_page = RAC1_ADDR(0x001D4B08u),

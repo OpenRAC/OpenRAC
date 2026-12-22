@@ -14,6 +14,7 @@
 
 #include "hero_attachments.h"
 #include "openrac/game_host.h"
+#include "openrac/hero_mobys.h"
 #include "openrac/host_env.h"
 #include "rac2.h"
 
@@ -931,6 +932,31 @@ static unsigned hero_shadow_casters(gaddr* addresses, unsigned capacity) {
     );
 }
 
+/* Where the hero's record keeps his mobys (rac2_hero_attachments), and the ones made for Clank:
+ * his antenna's lamp (attachment code, L00_002AFBC0) and his rotor (L00_002A5368.c). */
+static const openrac_hero_layout hero_layout = {
+    .body = 0x2290u,
+    .slots = 0x1220u,
+    .slot_bytes = 0x50u,
+    .slot_count = 7,
+    .parts = {0, 4, 8},
+    .paired_slots = 0x1Au, /* slots 1, 3 and 4: the armour, the pack and the accessories */
+    .oclass = 0xAAu,
+    .extras = {{0x131Cu, 0x4B4}, {0x1860u, 0x47A}},
+};
+
+/* Every moby of the hero, for photo mode's Ratchet: Hidden. */
+static unsigned hero_mobys(gaddr* addresses, unsigned capacity) {
+    return openrac_hero_mobys(
+        openrac_guest_base,
+        openrac_guest_ram_size,
+        RAC2_g_heroPos - 0x80u,
+        &hero_layout,
+        addresses,
+        capacity
+    );
+}
+
 /* What the port's front end and renderer need of the game: levels, the pad, addresses it reads. */
 static const openrac_front_end front_end = {
     .levels = LEVELS,
@@ -946,6 +972,10 @@ static const openrac_front_end front_end = {
     .occlusion = RAC2_ADDR(0x001BADC0u),
     .start_level_anywhere = 1,
     .hero_shadow_casters = hero_shadow_casters,
+    .hero_mobys = hero_mobys,
+    /* His ship: the hull (3412), its parts (4305 to 4325) and the two undrawn mobys that fly it
+     * and draw its flames (4000, 4031). */
+    .ship_classes = {{3412, 3412}, {4305, 4325}, {4000, 4000}, {4031, 4031}},
     /* D_001A7BB4: the language, a byte the menus' action type 9 sets (0 English, 2 French, 3 German,
      * 4 Spanish, 5 Italian: the values of the language list's items), read as a word as the text
      * lookup reads it (func_002D5E98); the port's rows on the Video pages follow it. */

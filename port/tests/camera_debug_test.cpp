@@ -929,6 +929,48 @@ void test_photo_orbit() {
     CHECK(input.camera.view != level);
 }
 
+// Fine turn slows the look and the orbit's sideways push alike, in orbit and in free flight.
+void test_photo_fine_turn() {
+    // Returns how far the eye's direction turns in one frame at `turn`'s speed.
+    const auto turned = [](bool orbit, float turn, float look, bool push) {
+        frontend::DebugCamera tools;
+        frontend::CameraDebugFrame frame;
+        renderer::FrameInput input;
+
+        frame.settings.enabled = true;
+        frame.settings.speed = 10;
+        frame.photo = frontend::PhotoView{
+            .orbit = orbit,
+            .pivot = {10, 9, 3},
+            .turn = turn,
+            .go_to = {},
+            .shot = {},
+            .pose = {},
+            .hidden_mobys = {},
+            .serial = 1
+        };
+        input.camera = camera();
+        tools.apply(input, frame, 1);
+        const float before = frontend::DebugCamera::drawn_photo_pose().yaw;
+
+        frame.controls.look_x = look;
+        frame.controls.right = push;
+        frame.seconds = .1f;
+        input.camera = camera();
+        tools.apply(input, frame, 1);
+
+        return std::abs(frontend::DebugCamera::drawn_photo_pose().yaw - before);
+    };
+
+    // The look, orbiting and flying; then the push that only turns an orbit.
+    CHECK(turned(true, 1, 40, false) > .05f);
+    CHECK(std::abs(turned(true, .1f, 40, false) - turned(true, 1, 40, false) * .1f) < 1e-4f);
+    CHECK(turned(false, 1, 40, false) > .05f);
+    CHECK(std::abs(turned(false, .1f, 40, false) - turned(false, 1, 40, false) * .1f) < 1e-4f);
+    CHECK(turned(true, 1, 0, true) > .05f);
+    CHECK(std::abs(turned(true, .1f, 0, true) - turned(true, 1, 0, true) * .1f) < 1e-4f);
+}
+
 // Photo mode's free flight stays inside the limit's sphere round the pivot.
 void test_photo_free_flight_limit() {
     frontend::DebugCamera tools;
@@ -983,6 +1025,7 @@ int main() {
     test_glide_walls();
     test_face_hero();
     test_photo_orbit();
+    test_photo_fine_turn();
     test_photo_free_flight_limit();
 
     return openrac::test::result();

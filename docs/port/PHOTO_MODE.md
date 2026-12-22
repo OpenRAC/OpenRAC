@@ -42,11 +42,11 @@ picked row does under them, what Enter saves, then the actions and **Take photo*
 
 | Tab | Settings |
 |---|---|
-| Camera | Orbit or free fly, speed (1 to 200 units/s), field of view, roll, 4 saved views, Face Ratchet with its distance and height, distance limit, walls, grid, leave by glide or jump, glide time, culling view (developer), reset |
-| Lens | Blur: tilt-shift, round or depth (tap to focus), blur strength, focus size, colour fringe |
+| Camera | Orbit or free fly, speed (1 to 200 units/s), field of view, roll, Fine turn and its speed, 4 saved views, Face Ratchet with its distance and height, distance limit, walls, grid, leave by glide or jump, glide time, culling view (developer), reset |
+| Lens | Projection (Flat or Panorama), blur: tilt-shift, round or depth (tap to focus), blur strength, focus size, colour fringe |
 | Look | 3 saved looks, 14 film-style filters, exposure, contrast, colours, vignette, grain, sharpen, colour pop, reset look |
 | Light | Shade, light strength, light colour, a soft side light, glow |
-| Scene | Time (Live, Still, slow), next tick, hide Ratchet, hide enemies, poses, resolution, shape, file type, long exposure, photo details |
+| Scene | Time (Live, Still, slow), next tick, hide Ratchet, hide enemies, hide the ship, poses, resolution, shape, file type, long exposure, photo details |
 
 Saved views and looks are boxes: a full box goes back to it, an empty box saves there. Right
 click a box to save over it.
@@ -60,7 +60,16 @@ Notes:
 - Depth blur turns off anti-aliasing while it is on.
 - Poses are Ratchet's own animations. They work in Ratchet & Clank and Going Commando.
 - Hide enemies hides every creature the game marks so (people too). Ratchet & Clank and Going
-  Commando only. Their shadows may stay.
+  Commando only.
+- What is hidden takes its shadow and effects with it: Clank's antenna light, flames, sparks. An
+  effect goes when the game names its maker, or when all of it is on the hidden object. A thrown
+  weapon counts as Ratchet's. Light it casts on the level stays.
+- Hide ship hides the ship and its flames.
+- Fine turn slows turning, zoom and roll (15% at the start), to set the view exactly. Turn it on
+  in the Camera tab, or hold its key.
+- Panorama bends a wide view so things near the sides keep their size. A flat lens stretches them.
+  Field of view then is the panorama's. Its middle is a little softer, so take the photo at a high
+  resolution.
 - Saved views and looks go to `photo_mode.ini` in the settings folder.
 
 ## Keys
@@ -70,6 +79,7 @@ Notes:
 | Move | `W` `A` `S` `D`, `E` / `Q` | Left stick, triggers | |
 | Look | Hold a mouse button and move, or hold `Alt` | Right stick | Drag |
 | Zoom | Mouse wheel over the picture | | Pinch |
+| Fine turn | Hold `Ctrl` | Hold the left stick pressed | Fine button, bottom left |
 | Roll | `Z` / `C` | | |
 | Tabs | `Tab` / `Shift+Tab` | L1 / R1 | Tap |
 | Pick, change | Up / Down, Left / Right | D-pad | Tap, drag |
@@ -82,7 +92,7 @@ Notes:
 | Views | `1`-`4`, `Shift` saves | | |
 | Leave | `Esc` | B / Circle | Leave button |
 
-`Shift` moves faster, `Ctrl` slower.
+`Shift` moves faster, `Ctrl` (or the left stick pressed) slower.
 
 With **Developer > Moby picker** enabled, left-click the picture to select an object. Hold the
 right mouse button or `Alt` to look around.
@@ -174,7 +184,10 @@ touch target sizes of 44 pt (Apple) and 48 dp (Material).
 - `port/game/common/debug/photo_mode.cpp`: state, panel, input.
 - `port/game/common/debug/photo_gallery.cpp`: last photo and gallery.
 - `port/renderer/ui/photo_look.cpp`: lens, look and light.
+- `port/renderer/ui/photo_projection.h`: the Panorama projection.
 - `port/renderer/effects/photo_dof.cpp`: depth blur.
+- `port/game/common/frontend/photo_hide.cpp`: which effects go with what is hidden.
+- `port/game/common/include/openrac/hero_mobys.h`: every object that is part of Ratchet.
 - `port/game/common/frontend/photo_capture.cpp`: sized photos.
 - `port/game/common/frontend/photo_output.cpp`: sizes, shapes, file types and the pixels they make.
 - `port/scene/screenshot.cpp`: writing PNG, JPG, BMP and TGA.

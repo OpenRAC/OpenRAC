@@ -476,6 +476,9 @@ extern int (*openrac_game_flight)(void);
  * drawn over the loading world's clear, not under it. NULL, or nonzero: the screen has its world. */
 extern int (*openrac_game_loading_draws_world)(void);
 
+/* The most class ranges openrac_front_end's ship_classes holds. */
+#define OPENRAC_SHIP_CLASS_RANGES 6
+
 /* What the window's own menus and drawing need of a game's front end, when a game installs it
  * (rac1: port/game/rac1/host/front_end.c, with each disc's addresses). NULL: the window adds
  * nothing to the game's menus. */
@@ -535,6 +538,14 @@ typedef struct openrac_front_end {
     /* The game's occlusion mask this frame (0x80 bytes, rac1's UpdateOcclusion), whose fallbacks
      * outside the baked grid a level's code chooses (the fighter's octant masks); 0 for none. */
     gaddr occlusion;
+    /* Photo mode's Ratchet: Hidden. Writes every moby that is part of the hero to be hidden with
+     * him, up to capacity, and returns the count: his body and equipment, also a thrown item, and
+     * the small mobys the shadow rig leaves out (Clank's antenna lamp). NULL: the window goes by
+     * its own reading of the hero. */
+    unsigned (*hero_mobys)(gaddr* addresses, unsigned capacity);
+    /* Photo mode's Ship: Hidden: the classes of the ships, as inclusive ranges {first, last}; a
+     * range whose last is 0 ends them. None: the game has no such row. */
+    int16_t ship_classes[OPENRAC_SHIP_CLASS_RANGES][2];
 } openrac_front_end;
 
 extern const openrac_front_end* openrac_game_front_end;
@@ -1336,6 +1347,9 @@ typedef struct openrac_game_quad {
     /* A physical attachment whose current-tick geometry follows this moby's displayed transform;
      * 0 for world-space effects, including trails emitted by a moving callback owner. */
     uint32_t attachment;
+    /* The moby whose draw callback drew the quad, for hiding the quad with it (photo mode); 0:
+     * parent says it, or nothing does. Unlike parent it never moves the quad. */
+    uint32_t owner;
 } openrac_game_quad;
 
 void openrac_game_effect_quad(const openrac_game_quad* quad);

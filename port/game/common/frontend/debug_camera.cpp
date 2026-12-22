@@ -300,10 +300,12 @@ bool orbit_step(
 
     const float step = st.fly.speed * factor * seconds;
 
-    st.fly.yaw += push(c.right, c.left, c.sideways) * kOrbitTurnRate * seconds;
-    st.fly.yaw -= c.look_x * kLookRadiansPerPixel;
-    st.fly.pitch =
-        std::clamp(st.fly.pitch - c.look_y * kLookRadiansPerPixel, -kMaxPitch, kMaxPitch);
+    // Fine turn slows every way the view turns.
+    const float look = kLookRadiansPerPixel * photo.turn;
+
+    st.fly.yaw += push(c.right, c.left, c.sideways) * kOrbitTurnRate * photo.turn * seconds;
+    st.fly.yaw -= c.look_x * look;
+    st.fly.pitch = std::clamp(st.fly.pitch - c.look_y * look, -kMaxPitch, kMaxPitch);
     st.orbit_distance = std::max(
         kNearestOrbit, st.orbit_distance - push(c.forward, c.back, c.ahead) * step - photo.nearer
     );
@@ -337,6 +339,9 @@ bool flight_step(
     auto controls = c;
 
     controls.normalise_movement = true;
+    // Fine turn slows the look.
+    controls.look_x *= photo.turn;
+    controls.look_y *= photo.turn;
     st.fly.update(controls, seconds);
     const scene::Vec3 ahead = st.fly.forward();
 
@@ -377,6 +382,7 @@ void put_photo_camera(
             photo.orbit,
             photo.serial,
             limited,
+            input.camera.projection[0] > 0.0f ? 1.0f / input.camera.projection[0] : 0.0f,
         };
     }
     // The lens is the game's, its focal length scaled (math.h: a diagonal projection).

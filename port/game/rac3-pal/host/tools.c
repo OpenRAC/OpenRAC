@@ -35,6 +35,7 @@
 
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
+#include "openrac/hero_mobys.h"
 #include "rac3_version.h"
 
 void func_L01_00419188(int item);            /* item_give, the loaded level's copy */
@@ -570,6 +571,36 @@ static void front_end_start_level(int level) {
     }
 }
 
+/* Where the hero's record keeps his mobys (func_L01_004E2720's walk over the slots), and the ones
+ * made for Clank: his rotor, his antenna's lamp (a second one with his pack) and class 0x1AB5. */
+static const openrac_hero_layout hero_layout = {
+    .body = 0x25C0u,
+    .slots = 0x1200u,
+    .slot_bytes = 0x50u,
+    .slot_count = 7,
+    .parts = {0, 4, 8},
+    .paired_slots = 0x7Fu,
+    .oclass = 0xAAu,
+    .extras = {{0x1A20u, 0x47A}, {0x1A24u, 0x4B4}, {0x12FCu, 0x4B4}, {0x1A58u, 0x1AB5}},
+};
+
+/* Every moby of the hero, for photo mode's Ratchet: Hidden. None outside a level. */
+static unsigned hero_mobys(gaddr* addresses, unsigned capacity) {
+    /* The hero is in memory only while a level is loaded. */
+    if (loaded_level() < 0) {
+        return 0;
+    }
+
+    return openrac_hero_mobys(
+        openrac_guest_base,
+        openrac_guest_ram_size,
+        HERO_POSITION - 0x80u,
+        &hero_layout,
+        addresses,
+        capacity
+    );
+}
+
 /* The front end's words and levels for the window; its `language` is set at install. */
 static openrac_front_end front_end = {
     .levels = RAC3_LEVELS,
@@ -588,6 +619,9 @@ static openrac_front_end front_end = {
      * camera's cell cannot see; the window culls the scenery it draws by it too. The boot program's
      * copy, D_00227480 (set all visible at boot), is no level's. */
     .occlusion = RAC3_LADDR(1, 0x001EA840u),
+    .hero_mobys = hero_mobys,
+    /* His ship, as in Going Commando: the hull, its parts and the mobys that fly it. */
+    .ship_classes = {{3412, 3412}, {4305, 4325}, {4000, 4000}, {4031, 4031}},
 };
 
 /* From crt0 (entry.c), not a constructor: the game is a static library, and nothing else names this

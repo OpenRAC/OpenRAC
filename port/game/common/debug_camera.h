@@ -84,6 +84,8 @@ struct PhotoPose {
     bool orbit = true;
     std::uint64_t serial = 0;  // the photo start it was drawn in (PhotoView::serial)
     bool limited = false;      // the limit held the camera back in that frame
+    // The tangent of half the picture's field across, before the photo's zoom; 0 not known.
+    float lens_tangent = 0;
 };
 
 // A pose for Ratchet from his own animations (frontend/photo_pose.h): a sequence of his class and
@@ -103,6 +105,7 @@ struct PhotoView {
     float zoom = 1;          // The game lens's focal length times this: above 1 narrows the view.
     float roll = 0;          // Radians the picture turns about the view axis, clockwise positive.
     float nearer = 0;        // Game units the eye comes nearer this frame (a two-finger pinch).
+    float turn = 1;          // Turning's speed times this: below 1 sets the view finely.
     bool hide_hero = false;  // Ratchet and his shadow are left out of the picture.
     float depth_blur = 0;    // The depth blur's strength, 0 (off) to 1; eased.
     float depth_range = 0;   // The sharp part's depth, a share of the focus distance.

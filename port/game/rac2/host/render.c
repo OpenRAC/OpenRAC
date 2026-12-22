@@ -414,6 +414,7 @@ static void world_quad(gaddr a0, gaddr a1) {
     /* Only quads given ids move between ticks; each takes the next id. */
     q.id = rac2_effect_quad_id != 0 ? rac2_effect_quad_id++ : 0;
     q.parent = rac2_draw_owner;
+    q.owner = rac2_draw_owner;
     q.attachment = rac2_effect_attachment(rac2_draw_owner);
     openrac_game_effect_quad(&q);
     /* Placed where the console's packet would have gone in the list, so that the window draws the

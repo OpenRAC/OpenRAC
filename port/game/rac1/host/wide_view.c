@@ -119,6 +119,10 @@ static void run_list(void (*run)(void)) {
  */
 extern uint32_t rac1_effect_quad_id;
 
+/* The argument of the callback that runs, a moby for most; its quads are that moby's
+ * (effect_quad.c). */
+extern uint32_t rac1_effect_quad_owner;
+
 /* Each list's count, function table and argument table. */
 static const gaddr k_lists[4][3] = {
     {RAC1_ADDR(0x0015F564u), RAC1_ADDR(0x0018DC40u), RAC1_ADDR(0x0018DD40u)}, /* func_001F4A00 */
@@ -142,6 +146,7 @@ static void run_callbacks(void) {
         const gaddr arg = GREF(gaddr, args + 4u * (gaddr)i);
 
         rac1_effect_quad_id = arg != 0 && (arg & 0xFF) == 0 ? arg + 1 : 0;
+        rac1_effect_quad_owner = arg;
 
         /* An empty slot calls nothing. */
         if (fn != 0) {
@@ -150,6 +155,7 @@ static void run_callbacks(void) {
     }
 
     rac1_effect_quad_id = 0;
+    rac1_effect_quad_owner = 0;
 }
 
 /* Runs list `list` (0 to 3) with the view opened, keeping the list of any run around it. */

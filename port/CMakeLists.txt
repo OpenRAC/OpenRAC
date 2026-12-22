@@ -667,6 +667,8 @@ openrac_add_c_test(save_parts INCLUDES "${PROJECT_SOURCE_DIR}/../sdk/include")
 # Going Commando's nanotech render anchors before and after their crates break.
 openrac_add_c_test(rac2_effect_attachment INCLUDES game/rac2/host runtime/include)
 openrac_add_c_test(rac2_hero_attachments INCLUDES game/rac2/host)
+# Every moby of the hero, for photo mode's Ratchet: Hidden (openrac/hero_mobys.h).
+openrac_add_c_test(hero_mobys INCLUDES game/common/include)
 openrac_add_c_test(rac2_gh_fixes MATH)
 openrac_add_c_test(rac2_bolt_totals)
 # Going Commando's bolt pickup limit as a level's copy of moby_spawn_bolt_pickups forms it.

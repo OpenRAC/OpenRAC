@@ -101,6 +101,9 @@ void pad_controls(scene::FlyControls& c, float seconds) {
         if (!s.photo.on) {
             c.fast = c.fast || SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
             c.slow = c.slow || SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
+        } else {
+            // The left stick pressed is photo mode's slower: Fine turn while held.
+            c.slow = c.slow || SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_LEFT_STICK);
         }
     }
 
@@ -397,6 +400,12 @@ CameraDebugFrame camera_debug_frame() {
         if (!s.menu_open) {
             pad_controls(c, result.seconds);
         }
+    }
+
+    // Fine turn, by its row or while Ctrl or the left stick is held.
+    if (result.photo) {
+        result.photo->turn = photo_turn(result.controls.slow);
+        result.photo->nearer *= photo_turn(false);
     }
 
     s.camera_look_x = s.camera_look_y = 0;

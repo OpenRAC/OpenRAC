@@ -16,6 +16,9 @@
  * ticks (openrac_game_quad::id); 0 for none. */
 uint32_t rac1_effect_quad_id;
 
+/* The moby whose draw callback runs, which owns the quads it draws; 0 for none. */
+uint32_t rac1_effect_quad_owner;
+
 /* Set while the enhanced ocean replaces Pokitaru's, so its quads are not drawn twice; the game's
  * thread only. */
 static int skip_ocean_quad;
@@ -115,6 +118,7 @@ void func_001F7EF8(gaddr a0, int a1, int a2) {
     memcpy(&q.alpha, r + 0x88, 8);
     q.pixels = 0;
     q.clut = 0;
+    q.owner = rac1_effect_quad_owner;
     q.id = rac1_effect_quad_id != 0 ? rac1_effect_quad_id++ : 0;
     q.parent = 0;
     q.attachment = 0;

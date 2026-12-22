@@ -21,6 +21,7 @@
 #include "renderer/gl/shader.h"
 #include "renderer/renderer.h"
 #include "renderer/ui/photo_look_sources.h"
+#include "renderer/ui/photo_projection.h"
 
 namespace openrac::renderer::ui::photo_look {
 namespace {
@@ -149,6 +150,12 @@ void set_uniforms(const Look& look, int width, int height) {
     glUniform2f(at("light_dir"), std::cos(look.light_angle), std::sin(look.light_angle));
     glUniform4f(at("bars"), look.bars[0], look.bars[1], look.bars[2], look.bars[3]);
     glUniform1f(at("seed"), look.seed);
+    glUniform3f(
+        at("panorama"),
+        look.panorama,
+        photo_projection::half_field(look.lens_tangent),
+        look.lens_tangent
+    );
 }
 
 }  // namespace
@@ -193,6 +200,7 @@ bool neutral(const Look& look) {
     amounts.blur_round = none.blur_round;
     amounts.light_angle = none.light_angle;
     amounts.seed = none.seed;
+    amounts.lens_tangent = none.lens_tangent;
 
     return distance(amounts, none) < 1e-3f;
 }

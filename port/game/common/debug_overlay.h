@@ -65,6 +65,8 @@ bool photo_mode_on();
 bool photo_hides_hud();
 // Photo mode's camera for this frame, or nothing while it is off.
 std::optional<PhotoView> photo_view();
+// Photo mode's turning speed, a share of the usual: Fine turn's while it is on, or `held`.
+float photo_turn(bool held);
 
 // Shown from the start (--debug-overlay), as OPENRAC_OVERLAY does.
 void request();

@@ -1088,7 +1088,11 @@ bool draw_world(SceneFrame& frame) {
 
         // Photo mode's large photo, from the frame as drawn.
         if (photo && photo->shot) {
-            capture_photo(owner.frame, *photo->shot);
+            PhotoShot shot = *photo->shot;
+
+            // This frame's own lens: its shape can be another than the window's.
+            shot.look.lens_tangent = 1.0f / input.camera.projection[0];
+            capture_photo(owner.frame, shot);
         }
 
         return true;
