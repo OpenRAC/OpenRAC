@@ -2,8 +2,9 @@
  * Copyright (c) 2026 the OpenRAC contributors
  *
  * What a server tells its players in the description it may send (PACKET_UI, docs/port/
- * MULTIPLAYER_UI.md): its message of the day, its announcements and how many players a room holds.
- * They last as long as the session with that server. The description's object also holds the touch
+ * MULTIPLAYER_LOBBY.md): its message of the day, its announcements, how many players a room holds
+ * and its own pages, which the online menus show. They last as long as the session with that
+ * server. The description's object also holds the touch
  * on the picture and the clipboard for whoever draws the menus. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,6 +14,7 @@
 #include "mp_net_internal.h"
 #include "mp_ui_parts.h"
 #include "openrac/host_env.h"
+#include "openrac/mp_front.h"
 
 /* The largest description read from a file, a server's own limit. */
 #define DESCRIPTION_BYTES 32768
@@ -40,13 +42,15 @@ static void describe_from_file(void) {
     const size_t size = fread(json, 1, sizeof json, file);
 
     fclose(file);
-    g_described = size < sizeof json && openrac_mp_ui_describe_over(g_ui, json, size);
+    g_described = size < sizeof json && openrac_mp_ui_describe(g_ui, json, size)
+                  && openrac_front_describe(json, size);
 }
 
 void rac3_mp_ui_reset(void) {
     mp_ui_keyboard_keep(0);
     openrac_mp_ui_destroy(g_ui);
     g_ui = NULL;
+    openrac_front_describe(NULL, 0);
     g_described = 0;
     mp_ui_forget();
     mp_ui_drop_notices();
@@ -81,7 +85,7 @@ int rac3_mp_ui_describe(const char* json, size_t size) {
     }
 
     /* A description that is refused leaves the one before it. */
-    if (!openrac_mp_ui_describe_over(ui, json, size)) {
+    if (!openrac_mp_ui_describe(ui, json, size)) {
         if (mp_net_log()) {
             rac3_mp_log("[info] rac3: ui drop=description bytes=%zu\n", size);
         }
@@ -89,6 +93,7 @@ int rac3_mp_ui_describe(const char* json, size_t size) {
     }
 
     g_described = 1;
+    openrac_front_describe(json, size);
 
     return 1;
 }

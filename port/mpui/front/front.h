@@ -9,12 +9,14 @@
 
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "mpui/front/chrome.h"
 #include "mpui/front/contract.h"
+#include "mpui/front/server_pages.h"
 #include "mpui/front/ui.h"
 
 namespace openrac::mpui::front {
@@ -63,6 +65,7 @@ struct Memory {
     bool talking = false;
     int game_mode = -1;           // The game list's tab, -1 for every mode.
     int command = 0;              // The online menu's command last under the selection.
+    std::string command_page;     // The same when it opens a page of the server's: its id.
     std::uint64_t shown_map = 0;  // The game whose map was asked for last.
 };
 
@@ -78,7 +81,21 @@ public:
     // Opens `screen` over the online menu.
     void open(int screen);
 
-    int screen() const { return m_screens.empty() ? OPENRAC_FRONT_CLOSED : m_screens.back(); }
+    int screen() const {
+        return m_screens.empty()               ? OPENRAC_FRONT_CLOSED
+               : m_screens.back() < kFirstPage ? m_screens.back()
+                                               : OPENRAC_FRONT_PAGE;
+    }
+
+    // Takes what the server describes; reset() keeps it.
+    void describe(Description description);
+
+    void forget_description() {
+        describe_pages([this] { m_pages.forget(); });
+    }
+
+    // Closes everything and forgets what was typed.
+    void reset();
 
     std::uint32_t take_sounds() { return m_ui.take_sounds(); }
 
@@ -93,6 +110,15 @@ public:
     const openrac_front_state& state() const { return *m_state; }
 
     Memory& memory() { return m_memory; }
+
+    // The server's own pages.
+    ServerPages& pages() { return m_pages; }
+
+    // Opens page `index` of the server's.
+    void open_page(int index) { push_screen(kFirstPage + index); }
+
+    // Does what an item of a server's page asks for; `value` goes to the server with it.
+    void run(const Action& action, int value);
 
     // Whether the picture has room for a third column.
     bool wide() { return paint().picture().w > 700.0f; }
@@ -135,6 +161,19 @@ public:
     }
 
 private:
+    // The screens from this one on are the server's pages, by index.
+    static constexpr int kFirstPage = OPENRAC_FRONT_SCREENS;
+
+    // Brings `screen` up, or back up when it is open below.
+    void push_screen(int screen);
+    // Runs `change` on the pages and keeps the ones that are open and still there.
+    void describe_pages(const std::function<void()>& change);
+    // Opens the page the server wants shown, when nothing is in its way.
+    void follow_server();
+    // Offers the server's page for this screen on the command bar.
+    void offer_page();
+    // Runs one of the game's own commands for a page.
+    void run_game(std::string_view name);
     // Moves to the screen the game's own stage calls for.
     void follow_stage();
     void draw_screen();
@@ -154,6 +193,7 @@ private:
     std::vector<Popup> m_popups;
     std::deque<openrac_front_command> m_commands;
     Memory m_memory;
+    ServerPages m_pages;
     int m_stage = OPENRAC_FRONT_STAGE_NONE;
     std::uint32_t m_answered = 0;  // The last notice and invitation answered: neither shows again.
     std::uint32_t m_answered_invitation = 0;
@@ -176,6 +216,7 @@ void draw_friends(Front& front, Area body);
 void draw_clan(Front& front, Area body);
 void draw_stats(Front& front, Area body);
 void draw_settings(Front& front, Area body);
+void draw_server_page(Front& front, Area body, int index);
 
 // The popups, each a layer of its own.
 void draw_person_popup(Front& front);

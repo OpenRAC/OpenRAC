@@ -433,6 +433,7 @@ static void login_ready(net_link* link, int32_t account, const char* name) {
         if (srv.features & FEATURE_UI) {
             mp_net_srv_begin(PACKET_UI, UI_GET);
             mp_net_srv_text(NET_FAMILY);
+            mp_net_srv_u8(UI_SCHEMA);
             mp_net_srv_end();
         }
         mp_net_lobby_ready();
@@ -483,7 +484,9 @@ static void login_offer(net_link* link, reader* r) {
         }
         /* The rules and privacy policy are accepted in the launcher: "Login failed" over that. */
         keep_refusal(
-            link, TEXT_LOGIN_FAILED, "Please accept this server's rules in the launcher and try again."
+            link,
+            TEXT_LOGIN_FAILED,
+            "Please accept this server's rules in the launcher and try again."
         );
         if (lobby.login_waiting) {
             mp_net_lobby_reply_login(M_LOGIN_FAILED);

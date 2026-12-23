@@ -5,6 +5,7 @@
 // 1 is read as written, and each kind of fault refuses it whole. The expected values are the
 // descriptions' own text.
 
+#include <cstdio>
 #include <string>
 
 #include "mpui/description.h"
@@ -16,6 +17,9 @@ using openrac::mpui::ActionKind;
 using openrac::mpui::ItemKind;
 using openrac::mpui::parse_action;
 using openrac::mpui::parse_description;
+using openrac::mpui::ScreenSpec;
+using openrac::mpui::TextAlign;
+using openrac::mpui::TextLook;
 
 // A description using every block of the schema.
 constexpr const char* kFull = R"({
@@ -120,7 +124,7 @@ void test_bound_columns_and_item_fields() {
 // Schema 2 requires native references. Unknown versions and malformed JSON fail closed.
 void test_other_schemas_and_bad_json_are_refused() {
     CHECK(refused(R"({"schema": 2})"));
-    CHECK(refused(R"({"schema": 3})"));
+    CHECK(refused(R"({"schema": 4})"));
     CHECK(refused(R"({"name": "no schema"})"));
     CHECK(refused("{"));
     CHECK(refused(R"({"schema": 1, "schema": 1})"));
@@ -130,6 +134,8 @@ void test_other_schemas_and_bad_json_are_refused() {
 // A key the schema does not know is refused at any depth.
 void test_unknown_keys_are_refused() {
     CHECK(refused(R"({"schema": 1, "script": "x"})"));
+    // A host's own file, with the block only the server reads.
+    CHECK(!refused(R"({"schema": 3, "server": {"notices": {"vote": "Thanks."}}})"));
     CHECK(refused(R"({"schema": 1, "screens": [{"id": "a", "onload": 1}]})"));
     CHECK(refused(R"({"schema": 1, "limits": {"max_players": 8, "min": 2}})"));
 }
@@ -180,6 +186,113 @@ void test_native_controls() {
     ));
 }
 
+// The page `items` stand on, in a description with a second page to open.
+std::string page_of(const std::string& items, const std::string& more = {}) {
+    return R"({"schema":3,"screens":[{"id":"a","title":"A","items":[)" + items
+           + R"(]},{"id":"b","title":"B","items":[{"kind":"text","label":""}]}])" + more + "}";
+}
+
+// Version 3 describes pages of the server's own.
+void test_pages_are_read() {
+    const auto read = parse_description(R"({"schema":3,"revision":4,"show":"vote",
+        "hide":["clan","create"],"screens":[
+        {"id":"vote","title":"MAP VOTE","help":"Choose.","on":["online","staging"],"items":[
+          {"kind":"text","label":"Next map","look":"heading","align":"centre","colour":"#7AE68C"},
+          {"kind":"choice","key":"map","label":"MAP","choices":["A","B"],"value":1,
+           "action":"server:map","help":"One of two."},
+          {"kind":"toggle","key":"on","label":"ON","value":1,"action":"server:on"},
+          {"kind":"number","key":"n","label":"N","low":-5,"high":5,"step":5,"value":5,
+           "action":"server:n"},
+          {"kind":"input","key":"t","label":"T","text":"x","most":8,"action":"server:t"},
+          {"kind":"table","columns":[{"label":"WHO","width":60},{"width":10,"align":"center"},{"width":30,"align":"right"}],
+           "rows":[["Nick","x","1"]],"action":"server:who"},
+          {"kind":"button","label":"PLAY","action":"game:quick_match"}]}]})");
+    CHECK(read.has_value());
+
+    if (!read) {
+        std::printf("%s\n", read.error().message.c_str());
+        return;
+    }
+
+    CHECK(read->show == "vote" && read->hide.size() == 2);
+    const ScreenSpec& page = read->screens.at(0);
+    CHECK(page.help == "Choose." && page.on.size() == 2 && page.items.size() == 7);
+    CHECK(page.items[0].look == TextLook::HEADING && page.items[0].align == TextAlign::CENTRE);
+    CHECK(page.items[0].colour == 0x7AE68Cu);
+    CHECK(page.items[1].kind == ItemKind::CHOICE && page.items[1].help == "One of two.");
+    CHECK(page.items[2].kind == ItemKind::TOGGLE && page.items[2].value == 1);
+    CHECK(page.items[3].low == -5 && page.items[3].high == 5 && page.items[3].step == 5);
+    CHECK(page.items[4].kind == ItemKind::INPUT && page.items[4].text == "x");
+    CHECK(page.items[5].rows.at(0).at(0) == "Nick");
+    CHECK(
+        page.items[5].columns.at(1).align == TextAlign::CENTRE
+        && page.items[5].columns.at(2).align == TextAlign::RIGHT
+    );
+    CHECK(page.items[6].action.kind == ActionKind::GAME);
+}
+
+// What a page may not hold refuses the whole description.
+void test_pages_have_limits() {
+    CHECK(!refused(page_of(R"({"kind":"button","label":"B","action":"open:b"})")));
+
+    for (const char* item :
+         {R"({"kind":"button","label":"B"})",
+          R"({"kind":"button","label":"","action":"back"})",
+          R"({"kind":"button","label":"B","action":"open:c"})",
+          R"({"kind":"button","label":"B","action":"game:kick"})",
+          R"({"kind":"button","label":"B","action":"game:join"})",
+          R"({"kind":"button","label":"B","action":"back","key":"b"})",
+          R"({"kind":"text","label":"T","colour":"red"})",
+          R"({"kind":"text","label":"T","colour":"#12345G"})",
+          R"({"kind":"text","label":"T","look":"huge"})",
+          R"({"kind":"text","label":"T","action":"back"})",
+          R"({"kind":"text"})",
+          R"({"kind":"choice","key":"c","label":"C","choices":["A"],"action":"game:find"})",
+          R"({"kind":"choice","key":"c","label":"C","choices":[],"action":"server:c"})",
+          R"({"kind":"choice","label":"C","choices":["A"],"action":"server:c"})",
+          R"({"kind":"toggle","key":"t","label":"T","value":2,"action":"server:t"})",
+          R"({"kind":"number","key":"n","label":"N","low":5,"high":5,"action":"server:n"})",
+          R"({"kind":"number","key":"n","label":"N","high":10,"step":11,"action":"server:n"})",
+          R"({"kind":"number","key":"n","label":"N","high":10,"value":11,"action":"server:n"})",
+          R"({"kind":"input","key":"i","label":"I","most":201,"action":"server:i"})",
+          R"({"kind":"table","rows":[]})",
+          R"({"kind":"table","columns":[{"label":"A"}]})",
+          R"({"kind":"table","columns":[{"width":60},{"width":50}]})",
+          R"({"kind":"table","columns":[{"width":60}],"rows":[["a","b"]]})",
+          R"({"kind":"table","columns":[{"width":60}],"rows":[[1]]})",
+          R"({"kind":"table","columns":[{"width":60}],"rows":[["a"]],"action":"open:b"})",
+          R"({"kind":"picture","label":"P"})"}) {
+        CHECK(refused(page_of(item)));
+    }
+
+    const std::string toggle = R"({"kind":"toggle","key":"t","label":"T","action":"server:t"})";
+    CHECK(!refused(page_of(toggle)));
+    CHECK(refused(page_of(toggle + "," + toggle)));
+    CHECK(refused(page_of(toggle, R"(,"show":"c")")));
+    CHECK(refused(page_of(toggle, R"(,"hide":["servers"])")));
+    CHECK(refused(page_of(toggle, R"(,"hide":["clan","clan"])")));
+    CHECK(refused(page_of(toggle, R"(,"navigation":{"lobby":[{"kind":"edit","key":"chat"}]})")));
+    CHECK(refused(R"({"schema":3,"screens":[{"id":"a","title":"A","items":[]}]})"));
+    CHECK(refused(R"({"schema":3,"screens":[{"id":"a","items":[{"kind":"text","label":""}]}]})"));
+    CHECK(refused(R"({"schema":1,"show":"a"})"));
+
+    // One page a screen, three on the online menu.
+    const auto offered = [](std::string_view place, int count) {
+        std::string pages;
+
+        for (int n = 0; n < count; ++n) {
+            pages += std::string(n > 0 ? "," : "") + R"({"id":"p)" + std::to_string(n)
+                     + R"(","title":"P","on":[")" + std::string(place)
+                     + R"("],"items":[{"kind":"text","label":"T"}]})";
+        }
+
+        return R"({"schema":3,"screens":[)" + pages + "]}";
+    };
+    CHECK(!refused(offered("online", 3)) && refused(offered("online", 4)));
+    CHECK(!refused(offered("staging", 1)) && refused(offered("staging", 2)));
+    CHECK(refused(offered("friends", 1)));
+}
+
 }  // namespace
 
 // Runs each case in turn.
@@ -192,6 +305,8 @@ int main() {
     test_unknown_keys_are_refused();
     test_native_controls();
     test_limits_are_enforced();
+    test_pages_are_read();
+    test_pages_have_limits();
 
     return openrac::test::result();
 }

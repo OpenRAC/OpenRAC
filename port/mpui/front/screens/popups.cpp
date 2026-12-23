@@ -116,8 +116,9 @@ void draw_prompt_popup(Front& front) {
         closed = true;
     }
     if (done && filled) {
-        const openrac_front_command& then = memory.prompt_then;
-        front.send(then.kind, then.id, then.value, then.key, memory.prompt);
+        openrac_front_command then = memory.prompt_then;
+        copy_text(then.text, sizeof then.text, memory.prompt);
+        front.send(then);
         closed = true;
     }
     if (closed) {

@@ -1296,6 +1296,9 @@ void rac3_front_command(const openrac_front_command* command) {
             openrac_game_set_option("game_voice_push", 1);
             openrac_game_set_option("game_voice", 1);
             return;
+        case OPENRAC_FRONT_DO_SERVER:
+            rac3_mp_net_ui_action(command->name, command->value, command->text);
+            return;
         default:
             break;
     }

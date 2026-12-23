@@ -3189,7 +3189,7 @@ static void notices(void) {
 
     /* The player's YES sends the key alone and value zero. */
     srv.out_len = 0;
-    rac3_mp_net_ui_action("rules", 0);
+    rac3_mp_net_ui_action("rules", 0, NULL);
     r = (reader){srv.out, srv.out_len};
     assert(
         mp_net_rd_i32(&r) == 13 && mp_net_rd_u8(&r) == PACKET_UI && mp_net_rd_u8(&r) == UI_ACTION
@@ -3197,6 +3197,18 @@ static void notices(void) {
     char text[16];
     mp_net_rd_text(&r, text, sizeof text);
     assert(!strcmp(text, "rules") && !mp_net_rd_i32(&r) && !r.n);
+
+    /* What was typed on a server's page follows the value. */
+    srv.out_len = 0;
+    rac3_mp_net_ui_action("team", 0, "Blackwater");
+    r = (reader){srv.out, srv.out_len};
+    assert(
+        mp_net_rd_i32(&r) == 24 && mp_net_rd_u8(&r) == PACKET_UI && mp_net_rd_u8(&r) == UI_ACTION
+    );
+    mp_net_rd_text(&r, text, sizeof text);
+    assert(!strcmp(text, "team") && !mp_net_rd_i32(&r));
+    mp_net_rd_text(&r, text, sizeof text);
+    assert(!strcmp(text, "Blackwater") && !r.n);
     srv.out_len = 0;
     srv.notices = 0;
     srv.stream = NULL;

@@ -704,6 +704,7 @@ static void start(const char* wanted) {
         {"clan", OPENRAC_FRONT_STAGE_MENU, OPENRAC_FRONT_CLAN},
         {"stats", OPENRAC_FRONT_STAGE_MENU, OPENRAC_FRONT_STATS},
         {"settings", OPENRAC_FRONT_STAGE_MENU, OPENRAC_FRONT_SETTINGS},
+        {"page", OPENRAC_FRONT_STAGE_MENU, OPENRAC_FRONT_PAGE},
     };
 
     g_stage = OPENRAC_FRONT_STAGE_MENU;

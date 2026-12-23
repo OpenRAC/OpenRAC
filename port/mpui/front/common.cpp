@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <vector>
 
 #include "mpui/front/text_edit.h"
@@ -255,6 +256,20 @@ void draw_sliding(
     paint.clip(area);
     paint.text(moved, text, style, colour);
     paint.unclip();
+}
+
+// Copies `text` into a field of `size` bytes, cut between whole characters.
+void copy_text(char* out, std::size_t size, std::string_view text) {
+    std::size_t length = std::min(text.size(), size - 1);
+
+    // Never half a character: its later bytes have 10 in their top bits.
+    while (length > 0 && length < text.size()
+           && (static_cast<unsigned char>(text[length]) & 0xC0u) == 0x80u) {
+        --length;
+    }
+
+    std::memcpy(out, text.data(), length);
+    out[length] = 0;
 }
 
 std::string capitals(std::string text) {

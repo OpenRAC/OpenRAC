@@ -18,6 +18,8 @@
 #include <vector>
 
 #include "common/c_boundary.h"
+#include "common/log.h"
+#include "mpui/description.h"
 #include "mpui/front/front.h"
 #include "mpui/front/keys.h"
 #include "openrac/game_host.h"
@@ -674,8 +676,27 @@ int openrac_front_editing(void) {
     return front().editing() ? 1 : 0;
 }
 
+int openrac_front_describe(const char* json, size_t size) {
+    return openrac::c_boundary::call("mp_front", 0, [&] {
+        if (json == nullptr) {
+            front().forget_description();
+            return 1;
+        }
+
+        auto description = openrac::mpui::parse_description({json, size});
+
+        if (!description) {
+            openrac::log::warn("online menus: {}", description.error().message);
+            return 0;
+        }
+
+        front().describe(*std::move(description));
+        return 1;
+    });
+}
+
 void openrac_front_reset(void) {
-    openrac::c_boundary::call("mp_front", [&] { front() = Front(); });
+    openrac::c_boundary::call("mp_front", [&] { front().reset(); });
 }
 
 }  // extern "C"

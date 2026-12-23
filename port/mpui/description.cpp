@@ -8,6 +8,7 @@
 #include "mpui/description.h"
 
 #include <algorithm>
+#include <charconv>
 #include <format>
 #include <initializer_list>
 #include <stdexcept>
@@ -33,6 +34,42 @@ constexpr std::size_t MAX_ITEMS = 24;
 constexpr std::size_t MAX_CHOICES = 16;
 constexpr std::size_t MAX_ANNOUNCEMENTS = 8;
 
+// A page of schema 3 scrolls, so it may hold more.
+constexpr std::size_t MAX_PAGE_ITEMS = 64;
+constexpr std::size_t MAX_PAGE_CHOICES = 32;
+constexpr std::size_t MAX_PAGE_ROWS = 64;
+constexpr std::size_t MAX_HELP = 160;
+constexpr std::size_t MAX_CELL = 64;
+constexpr int MAX_TYPED = 200;
+constexpr int MAX_NUMBER = 1'000'000;
+// The pages the online menu has room for among its own commands.
+constexpr int MAX_ONLINE_PAGES = 3;
+
+// The game's three screens a description of schema 1 or 2 may lay out.
+constexpr std::initializer_list<std::string_view> BOUND_SCREENS =
+    {"game_list", "staging", "scoreboard"};
+// The screens of the online menus that can offer a page.
+constexpr std::initializer_list<std::string_view> PLACES =
+    {"online", "find", "create", "lobby", "staging", "results"};
+// The commands of the online menu a server may leave out. The way to the servers, the settings and
+// the friends stays.
+constexpr std::initializer_list<std::string_view> HIDEABLE =
+    {"quick_match", "find", "create", "lobby", "clan", "stats"};
+// What a button of a page may ask of the game.
+constexpr std::initializer_list<std::string_view> PAGE_ACTIONS =
+    {"quick_match",
+     "find",
+     "create",
+     "lobby",
+     "friends",
+     "clan",
+     "stats",
+     "servers",
+     "settings",
+     "ready",
+     "start",
+     "leave"};
+
 // The most players a room may claim, and the most rows a table may show at once.
 constexpr int MAX_PLAYERS = 24;
 constexpr int MAX_ROWS = 32;
@@ -49,6 +86,10 @@ public:
 // Throws Refused with a message in the form of the log's (section 17.3).
 [[noreturn]] void refuse(std::string message) {
     throw Refused(message);
+}
+
+bool one_of(std::initializer_list<std::string_view> names, std::string_view name) {
+    return std::find(names.begin(), names.end(), name) != names.end();
 }
 
 // Refuses `object` (at `where`) when it is not an object or has a key outside `allowed`.
@@ -235,6 +276,7 @@ Item read_item(const json::Value& object) {
         item.choices = read_texts(object, "choices", MAX_CHOICES, MAX_LABEL);
         item.kind = ItemKind::CHOICE;
         item.key = read_identifier(object, "key");
+        item.given = !object["value"].is_null();
 
         // A choice with nothing to choose cannot be stepped.
         if (item.choices.empty()) {
@@ -296,6 +338,294 @@ ScreenSpec read_screen(const json::Value& object) {
 
     return screen;
 }
+
+// ---- Schema 3: a server's own pages ----
+
+// Reads the names of the list `key`, each one of `allowed` and none twice.
+std::vector<std::string> read_names(
+    const json::Value& object, std::string_view key, std::initializer_list<std::string_view> allowed
+) {
+    std::vector<std::string> names = read_texts(object, key, allowed.size(), MAX_NAME);
+
+    for (auto at = names.begin(); at != names.end(); ++at) {
+        if (!one_of(allowed, *at) || std::find(names.begin(), at, *at) != at) {
+            refuse(std::format("{} has an unknown or repeated name {}", key, *at));
+        }
+    }
+
+    return names;
+}
+
+// Reads the action of an item of a page. Only a button runs one of the game's.
+Action read_page_action(const json::Value& object, bool button) {
+    const std::string text = read_text(object, "action", MAX_NAME + MAX_NAME);
+
+    if (text.empty()) {
+        return {};
+    }
+
+    const std::size_t colon = text.find(':');
+
+    if (button && colon != std::string::npos && text.substr(0, colon) == "game") {
+        std::string target = text.substr(colon + 1);
+
+        if (!one_of(PAGE_ACTIONS, target)) {
+            refuse(std::format("the game has no action '{}' for a page", target));
+        }
+
+        return Action{ActionKind::GAME, std::move(target)};
+    }
+
+    std::optional<Action> action = parse_action(text);
+
+    if (!action || action->kind == ActionKind::GAME
+        || (!button && action->kind != ActionKind::SERVER)) {
+        refuse(std::format("action '{}' does not belong to this item", text));
+    }
+
+    return *std::move(action);
+}
+
+TextAlign read_align(const json::Value& object) {
+    const std::string name = read_text(object, "align", MAX_NAME);
+
+    if (name.empty() || name == "left") {
+        return TextAlign::LEFT;
+    }
+    if (name == "centre" || name == "center") {
+        return TextAlign::CENTRE;
+    }
+    if (name == "right") {
+        return TextAlign::RIGHT;
+    }
+
+    refuse(std::format("align '{}' is not left, centre or right", name));
+}
+
+TextLook read_look(const json::Value& object) {
+    const std::string name = read_text(object, "look", MAX_NAME);
+
+    if (name.empty() || name == "body") {
+        return TextLook::BODY;
+    }
+    if (name == "heading") {
+        return TextLook::HEADING;
+    }
+    if (name == "small") {
+        return TextLook::SMALL;
+    }
+
+    refuse(std::format("look '{}' is not body, heading or small", name));
+}
+
+// Reads "#RRGGBB"; absent is the menus' own colour.
+std::optional<std::uint32_t> read_colour(const json::Value& object) {
+    const std::string text = read_text(object, "colour", 7);
+
+    if (text.empty()) {
+        return std::nullopt;
+    }
+
+    std::uint32_t rgb = 0;
+    const char* const end = text.data() + text.size();
+
+    if (text.size() != 7 || text[0] != '#'
+        || std::from_chars(text.data() + 1, end, rgb, 16).ptr != end) {
+        refuse(std::format("colour '{}' is not #RRGGBB", text));
+    }
+
+    return rgb;
+}
+
+// Reads a table of a page: its columns, and rows with one cell for each of them.
+void read_page_table(const json::Value& object, Item& item) {
+    int width = 0;
+
+    for (const json::Value& each : read_list(object, "columns", MAX_COLUMNS)) {
+        check_keys(each, "a column", {"label", "width", "align"});
+        Column column;
+        column.label = read_text(each, "label", MAX_LABEL);
+        column.width = read_int(each, "width", 1, FULL_WIDTH, 0);
+        column.align = read_align(each);
+        width += column.width;
+
+        if (column.width == 0) {
+            refuse("a column needs a width");
+        }
+
+        item.columns.push_back(std::move(column));
+    }
+
+    if (item.columns.empty() || width > FULL_WIDTH) {
+        refuse(std::format("a table's columns are {}% wide", width));
+    }
+
+    for (const json::Value& row : read_list(object, "rows", MAX_PAGE_ROWS)) {
+        if (!row.is_array() || row.items().size() != item.columns.size()) {
+            refuse("a row needs one cell for each column");
+        }
+
+        std::vector<std::string>& cells = item.rows.emplace_back();
+
+        for (const json::Value& cell : row.items()) {
+            if (!valid_text(cell, MAX_CELL)) {
+                refuse(std::format("a cell is not a string of at most {} bytes", MAX_CELL));
+            }
+
+            cells.push_back(cell.string());
+        }
+    }
+}
+
+// Reads one item of a page.
+Item read_page_item(const json::Value& object) {
+    const std::string kind = read_text(object, "kind", MAX_NAME, true);
+    Item item;
+
+    if (kind == "text") {
+        check_keys(object, "text", {"kind", "label", "look", "align", "colour"});
+        item.label = read_text(object, "label", MAX_TEXT, true);
+        item.look = read_look(object);
+        item.align = read_align(object);
+        item.colour = read_colour(object);
+        return item;
+    }
+
+    item.action = read_page_action(object, kind == "button");
+
+    if (kind == "table") {
+        check_keys(object, "a table", {"kind", "columns", "rows", "action"});
+        item.kind = ItemKind::TABLE;
+        read_page_table(object, item);
+        return item;
+    }
+
+    item.label = read_text(object, "label", MAX_LABEL, true);
+    item.help = read_text(object, "help", MAX_HELP);
+
+    if (item.label.empty() || item.action.kind == ActionKind::NONE) {
+        refuse(std::format("a {} needs a label and an action", kind));
+    }
+    if (kind == "button") {
+        check_keys(object, "a button", {"kind", "label", "action", "help"});
+        item.kind = ItemKind::BUTTON;
+        return item;
+    }
+
+    item.key = read_identifier(object, "key");
+
+    item.given = !object[kind == "input" ? "text" : "value"].is_null();
+
+    if (kind == "choice") {
+        check_keys(
+            object, "a choice", {"kind", "label", "action", "help", "key", "choices", "value"}
+        );
+        item.kind = ItemKind::CHOICE;
+        item.choices = read_texts(object, "choices", MAX_PAGE_CHOICES, MAX_LABEL);
+
+        if (item.choices.empty()) {
+            refuse(std::format("choice {} has no choices", item.key));
+        }
+
+        item.value = read_int(object, "value", 0, static_cast<int>(item.choices.size()) - 1, 0);
+    } else if (kind == "toggle") {
+        check_keys(object, "a toggle", {"kind", "label", "action", "help", "key", "value"});
+        item.kind = ItemKind::TOGGLE;
+        item.value = read_int(object, "value", 0, 1, 0);
+    } else if (kind == "number") {
+        check_keys(
+            object,
+            "a number",
+            {"kind", "label", "action", "help", "key", "low", "high", "step", "value"}
+        );
+        item.kind = ItemKind::NUMBER;
+        item.low = read_int(object, "low", -MAX_NUMBER, MAX_NUMBER, 0);
+        item.high = read_int(object, "high", -MAX_NUMBER, MAX_NUMBER, 100);
+
+        if (item.high <= item.low) {
+            refuse(std::format("number {} has no range", item.key));
+        }
+
+        item.step = read_int(object, "step", 1, item.high - item.low, 1);
+        item.value = read_int(object, "value", item.low, item.high, item.low);
+    } else if (kind == "input") {
+        check_keys(object, "an input", {"kind", "label", "action", "help", "key", "text", "most"});
+        item.kind = ItemKind::INPUT;
+        item.text = read_text(object, "text", static_cast<std::size_t>(MAX_TYPED));
+        item.most = read_int(object, "most", 1, MAX_TYPED, 32);
+    } else {
+        refuse(
+            std::format(
+                "item kind '{}' is not text, button, choice, toggle, number, input or table", kind
+            )
+        );
+    }
+
+    return item;
+}
+
+// Reads one page.
+ScreenSpec read_page(const json::Value& object) {
+    check_keys(object, "a page", {"id", "title", "help", "on", "items"});
+    ScreenSpec page;
+    page.id = read_identifier(object, "id");
+    page.title = read_text(object, "title", MAX_TITLE, true);
+    page.help = read_text(object, "help", MAX_HELP);
+    page.on = read_names(object, "on", PLACES);
+
+    for (const json::Value& each : read_list(object, "items", MAX_PAGE_ITEMS)) {
+        Item item = read_page_item(each);
+
+        // What the player set is kept by the key.
+        if (!item.key.empty()
+            && std::any_of(page.items.begin(), page.items.end(), [&item](const Item& other) {
+                   return other.key == item.key;
+               })) {
+            refuse(std::format("page {} has two items with the key {}", page.id, item.key));
+        }
+
+        page.items.push_back(std::move(item));
+    }
+
+    if (page.title.empty() || page.items.empty() || one_of(BOUND_SCREENS, page.id)) {
+        refuse(std::format("page {} needs a title, items and an id of its own", page.id));
+    }
+
+    return page;
+}
+
+// Refuses a page that opens one the description does not have, and a place offered to more pages
+// than it has room for.
+void validate_pages(const Description& description) {
+    if (!description.show.empty() && description.screen(description.show) == nullptr) {
+        refuse(std::format("show names no page {}", description.show));
+    }
+
+    for (const ScreenSpec& page : description.screens) {
+        for (const Item& item : page.items) {
+            if (item.action.kind == ActionKind::OPEN
+                && description.screen(item.action.target) == nullptr) {
+                refuse(std::format("{} opens no page {}", page.id, item.action.target));
+            }
+        }
+    }
+
+    for (const std::string_view place : PLACES) {
+        const auto count = std::count_if(
+            description.screens.begin(),
+            description.screens.end(),
+            [place](const ScreenSpec& page) {
+                return std::find(page.on.begin(), page.on.end(), place) != page.on.end();
+            }
+        );
+
+        if (count > (place == "online" ? MAX_ONLINE_PAGES : 1)) {
+            refuse(std::format("{} offers {} pages", place, count));
+        }
+    }
+}
+
+// ---- Schemas 1 and 2: the game's own screens laid out ----
 
 // Game actions belong to specific controls. An untrusted screen can never
 // address a private dialog action or turn a button into a row selection.
@@ -418,21 +748,36 @@ void read_navigation(const json::Value& navigation, Description& description) {
     }
 }
 
-// Reads the whole description from its parsed top value.
+// Reads the whole description from its parsed top value. The "server" block of a host's file is for
+// the server, which leaves it out of what it sends; such a file read here without one keeps it, and
+// it is passed over.
 Description read_description(const json::Value& top) {
     Description description;
     const int schema = read_int(top, "schema", 1, SCHEMA_VERSION, 0);
     if (schema == 1) {
         check_keys(
-            top, "the description", {"schema", "name", "revision", "limits", "text", "screens"}
+            top,
+            "the description",
+            {"schema", "name", "revision", "limits", "text", "screens", "server"}
         );
+    } else if (schema == 2) {
+        check_keys(
+            top,
+            "the description",
+            {"schema", "name", "revision", "limits", "text", "screens", "navigation", "server"}
+        );
+        read_navigation(top["navigation"], description);
     } else if (schema == SCHEMA_VERSION) {
         check_keys(
             top,
             "the description",
-            {"schema", "name", "revision", "limits", "text", "screens", "navigation"}
+            {"schema", "name", "revision", "limits", "text", "screens", "show", "hide", "server"}
         );
-        read_navigation(top["navigation"], description);
+        description.hide = read_names(top, "hide", HIDEABLE);
+
+        if (!read_text(top, "show", MAX_NAME).empty()) {
+            description.show = read_identifier(top, "show");
+        }
     } else {
         refuse("missing schema");
     }
@@ -456,7 +801,7 @@ Description read_description(const json::Value& top) {
 
     // The screens, each checked whole before it is kept.
     for (const json::Value& screen : read_list(top, "screens", MAX_SCREENS)) {
-        ScreenSpec spec = read_screen(screen);
+        ScreenSpec spec = schema == SCHEMA_VERSION ? read_page(screen) : read_screen(screen);
 
         // Screens are found by id, so two with one id would hide one.
         if (description.screen(spec.id) != nullptr) {
@@ -466,9 +811,15 @@ Description read_description(const json::Value& top) {
         description.screens.push_back(std::move(spec));
     }
 
+    if (schema == SCHEMA_VERSION) {
+        validate_pages(description);
+        return description;
+    }
+
     for (const auto& screen : description.screens) {
         validate_binding(screen, description);
     }
+
     return description;
 }
 

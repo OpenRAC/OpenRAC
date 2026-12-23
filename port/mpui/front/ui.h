@@ -217,6 +217,10 @@ public:
     // Names the commands of the bar at the bottom of the picture. The top layer's stand: a popup's
     // replace its screen's.
     void hints(std::vector<Hint> hints);
+
+    // Adds one to them.
+    void add_hint(Hint hint) { m_hints.push_back(std::move(hint)); }
+
     // Draws them in the frame's three plates, the choice at the left, the way back at the right and
     // the others between. A click on one arrives as its press in the next frame.
     bool draw_hints(const Area& left, const Area& middle, const Area& right);

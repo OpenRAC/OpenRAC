@@ -375,6 +375,65 @@ struct World {
     }
 };
 
+// ---- A server's pages ----
+
+// Returns the description `json`, which has to be a good one.
+openrac::mpui::Description described(std::string_view json) {
+    auto description = openrac::mpui::parse_description(json);
+
+    if (!description) {
+        std::printf("%s\n", description.error().message.c_str());
+        CHECK(false);
+        return {};
+    }
+
+    return *std::move(description);
+}
+
+constexpr std::string_view kEventPage = R"({"schema":3,"revision":1,"hide":["stats","quick_match"],
+    "show":"event","screens":[
+    {"id":"event","title":"Siege night","help":"Tonight.","on":["online","staging"],"items":[
+      {"kind":"text","label":"Starts at eight","look":"heading"},
+      {"kind":"choice","key":"map","label":"MAP","choices":["A","B","C"],"value":1,
+       "action":"server:vote","help":"The next map."},
+      {"kind":"toggle","key":"call","label":"CALL ME","action":"server:call"},
+      {"kind":"number","key":"bolts","label":"BOLTS","low":0,"high":100,"step":10,"value":50,
+       "action":"server:bet"},
+      {"kind":"input","key":"team","label":"TEAM","most":12,"action":"server:team"},
+      {"kind":"table","columns":[{"label":"WHO","width":60},{"width":40,"align":"right"}],
+       "rows":[["Nick","12"],["Clank","9"]],"action":"server:who"},
+      {"kind":"button","label":"RULES","action":"open:rules"},
+      {"kind":"button","label":"GO","action":"game:find"}]},
+    {"id":"rules","title":"Rules","items":[
+      {"kind":"text","label":"Be kind","colour":"#7AE68C","align":"centre"},
+      {"kind":"button","label":"OK","action":"back"}]}]})";
+
+// The same page where nothing opens by itself.
+std::string quiet_page() {
+    std::string page(kEventPage);
+    const std::string_view show = R"("show":"event",)";
+    page.erase(page.find(show), show.size());
+
+    return page;
+}
+
+// A page longer than any picture, with the longest texts it may hold.
+std::string long_page() {
+    const std::string words(40, 'W');
+    std::string items = R"({"kind":"text","label":")" + words + words + words + "\"}";
+
+    for (int n = 0; n < 40; ++n) {
+        items += R"(,{"kind":"text","label":"Read this first","look":"small"})";
+    }
+
+    items += R"(,{"kind":"button","label":"WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW","action":"back",
+        "help":"Leaves. WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW WWWWWWWWWWWWWWWWWWWWWWWW WWWWWWWWWWWWWWWWWWWWWWWWW"})";
+
+    return R"({"schema":3,"revision":9,"screens":[{"id":"long","title":")" + words
+           + R"(","on":["online","find","create","lobby","staging","results"],"items":[)" + items
+           + "]}]}";
+}
+
 // ---- Driving it ----
 
 struct Session {
@@ -390,6 +449,16 @@ struct Session {
         input.presses = input.held = presses;
         frame(input);
         frame();
+    }
+
+    // Opens `screen`; for a page of the server's the `longest`, or a short one.
+    void open(int screen, bool longest = true) {
+        if (screen == OPENRAC_FRONT_PAGE) {
+            front.describe(described(longest ? long_page() : quiet_page()));
+            front.open_page(0);
+        } else {
+            front.open(screen);
+        }
     }
 
     void frame(const Input& input = {}) {
@@ -1118,6 +1187,190 @@ void test_a_long_text_is_cut_whole() {
 }
 
 // LOADING says what the match is about and leaves no way out of it.
+// A page opens by itself once, its controls tell the server what was set when it stands still, and
+// its buttons lead on.
+void test_a_servers_page() {
+    Session session;
+    session.world.state.stage = OPENRAC_FRONT_STAGE_MENU;
+    session.frame();
+    session.front.describe(described(kEventPage));
+    session.frame();
+    session.frame();
+    CHECK(session.front.screen() == OPENRAC_FRONT_PAGE);
+    CHECK(session.canvas.shows("SIEGE NIGHT") && session.canvas.shows("Starts at eight"));
+    CHECK(session.canvas.shows("The next map.") && session.canvas.shows("Clank"));
+    session.drop();
+
+    // Two steps in a row are one vote, sent when the choice stands still.
+    session.press(PRESS_RIGHT);
+    session.press(PRESS_RIGHT);
+    CHECK(session.find(OPENRAC_FRONT_DO_SERVER).kind == 0);
+
+    for (int n = 0; n < 60; ++n) {
+        session.frame();
+    }
+
+    openrac_front_command sent = session.find(OPENRAC_FRONT_DO_SERVER);
+    CHECK(std::string_view(sent.name) == "vote" && sent.value == 0);
+    CHECK(session.canvas.shows("A"));
+
+    // A switch, then a button: the switch goes first.
+    session.press(PRESS_DOWN);
+    session.press(PRESS_ACCEPT);
+    session.press(PRESS_DOWN);
+    session.press(PRESS_LEFT);
+
+    for (int n = 0; n < 4; ++n) {
+        session.press(PRESS_DOWN);
+    }
+
+    session.press(PRESS_UP);
+    session.press(PRESS_ACCEPT);
+    session.frame();
+    std::vector<std::string> names;
+    int bet = 0;
+    int who = -1;
+    openrac_front_command each;
+
+    while (session.front.take(each)) {
+        if (each.kind == OPENRAC_FRONT_DO_SERVER) {
+            names.emplace_back(each.name);
+            bet = names.back() == "bet" ? each.value : bet;
+            who = names.back() == "who" ? each.value : who;
+        }
+    }
+
+    CHECK((names == std::vector<std::string>{"call", "bet", "who"}));
+    CHECK(bet == 40 && who == 1);
+
+    // The rules open over the page, and both ways back lead to it.
+    session.press(PRESS_DOWN);
+    session.press(PRESS_ACCEPT);
+    session.frame();
+    CHECK(session.canvas.shows("RULES") && session.canvas.shows("Be kind"));
+    session.press(PRESS_ACCEPT);
+    session.frame();
+    CHECK(session.canvas.shows("SIEGE NIGHT"));
+    session.press(PRESS_DOWN);
+    session.press(PRESS_ACCEPT);
+    session.frame();
+    CHECK(session.front.screen() == OPENRAC_FRONT_FIND);
+    session.press(PRESS_BACK);
+    session.press(PRESS_BACK);
+    session.frame();
+    CHECK(session.front.screen() == OPENRAC_FRONT_ONLINE);
+
+    // The menu offers the page and leaves out what the server hides.
+    CHECK(session.canvas.shows("SIEGE NIGHT") && session.canvas.shows("FIND GAME"));
+    CHECK(!session.canvas.shows("STATS") && !session.canvas.shows("QUICK MATCH"));
+
+    // The same revision again opens nothing; the next one does.
+    session.front.describe(described(kEventPage));
+    session.frame();
+    session.frame();
+    CHECK(session.front.screen() == OPENRAC_FRONT_ONLINE);
+    std::string next(kEventPage);
+    next.replace(next.find("\"revision\":1"), 12, "\"revision\":2");
+    session.front.describe(described(next));
+    session.frame();
+    session.frame();
+    CHECK(session.front.screen() == OPENRAC_FRONT_PAGE);
+
+    // A page that is gone from the next description closes.
+    session.front.describe(described(R"({"schema":3,"revision":3})"));
+    session.frame();
+    CHECK(session.front.screen() == OPENRAC_FRONT_ONLINE);
+}
+
+// A new description shows its own values, and leaves the player's where it gives none. So a server
+// can send everyone in a room the same page.
+void test_a_page_keeps_what_the_player_set() {
+    const auto page = [](std::string_view vote, std::string_view votes) {
+        return described(
+            R"({"schema":3,"show":"v","screens":[{"id":"v","title":"V","items":[
+              {"kind":"choice","key":"map","label":"MAP","choices":["Red","Blue"],)"
+            + std::string(vote) + R"("action":"server:vote"},
+              {"kind":"text","label":")"
+            + std::string(votes) + R"( votes"}]}]})"
+        );
+    };
+    Session session;
+    session.world.state.stage = OPENRAC_FRONT_STAGE_MENU;
+    session.frame();
+    session.front.describe(page("", "no"));
+    session.frame();
+    session.frame();
+    session.press(PRESS_RIGHT);
+
+    for (int n = 0; n < 60; ++n) {
+        session.frame();
+    }
+
+    CHECK(session.find(OPENRAC_FRONT_DO_SERVER).value == 1);
+    session.front.describe(page("", "two"));
+    session.frame();
+    CHECK(session.canvas.shows("Blue") && session.canvas.shows("two votes"));
+    session.front.describe(page(R"("value":0,)", "three"));
+    session.frame();
+    CHECK(session.canvas.shows("Red") && session.canvas.shows("three votes"));
+}
+
+// What is typed goes with its action, and the page shows it.
+void test_a_servers_page_takes_text() {
+    Session session;
+    session.world.state.stage = OPENRAC_FRONT_STAGE_MENU;
+    session.frame();
+    session.front.describe(described(R"({"schema":3,"show":"form","screens":[
+        {"id":"form","title":"Form","items":[
+          {"kind":"input","key":"team","label":"TEAM","most":12,"action":"server:team"}]}]})"));
+    session.frame();
+    session.frame();
+    session.press(PRESS_ACCEPT);
+    session.frame();
+    CHECK(session.canvas.shows("Never type a password"));
+    Input typing;
+    typing.typed = "Fireflies";
+    typing.has_keyboard = true;
+    session.frame(typing);
+    typing = {};
+    typing.edits = EDIT_ENTER;
+    session.frame(typing);
+    session.frame();
+    const openrac_front_command sent = session.find(OPENRAC_FRONT_DO_SERVER);
+    CHECK(std::string_view(sent.name) == "team");
+    CHECK(std::string_view(sent.text) == "Fireflies");
+    CHECK(session.canvas.shows("Fireflies"));
+}
+
+// A room offers its page on Select, and the page goes when the match starts.
+void test_a_servers_page_in_a_room() {
+    Session session;
+    session.world.state.stage = OPENRAC_FRONT_STAGE_ROOM;
+    session.front.describe(described(quiet_page()));
+    session.frame();
+    session.press(PRESS_SELECT);
+    session.frame();
+    CHECK(session.front.screen() == OPENRAC_FRONT_PAGE);
+    session.world.state.stage = OPENRAC_FRONT_STAGE_LOADING;
+    session.frame();
+    CHECK(session.front.screen() == OPENRAC_FRONT_MAP_LOADS);
+
+    // The buttons an older description adds to the game's own screens are a page too.
+    session.world.state.stage = OPENRAC_FRONT_STAGE_ROOM;
+    session.front.describe(described(R"({"schema":1,"screens":[
+        {"id":"staging","columns":[{"field":"name","width":100}],"items":[
+          {"kind":"table","key":"players","action":"game:select"},
+          {"kind":"button","label":"READY UP","action":"game:ready"}]}]})"));
+    session.world.state.match.can_ready = 1;
+    session.frame();
+    session.press(PRESS_SELECT);
+    session.frame();
+    CHECK(session.canvas.shows("READY UP"));
+    session.drop();
+    session.press(PRESS_ACCEPT);
+    CHECK(session.find(OPENRAC_FRONT_DO_READY).kind != 0);
+}
+
 void test_loading() {
     for (const float width : {kNarrowWidth, kWideWidth}) {
         Session session(width);
@@ -1157,7 +1410,7 @@ void test_every_screen_draws() {
                 }
 
                 session.frame();
-                session.front.open(screen);
+                session.open(screen, full);
 
                 for (int n = 0; n < 40; ++n) {
                     session.frame();
@@ -1338,7 +1591,7 @@ void click_row(Session& session) {
 // Let the opening transition settle before reading the selected control.
 void open_for_pointer(Session& session, int screen) {
     session.frame();
-    session.front.open(screen);
+    session.open(screen);
     Input idle;
     idle.seconds = 0.4f;
     session.frame(idle);
@@ -1369,6 +1622,32 @@ void test_pointer_on_each_screen() {
             open_for_pointer(click, screen);
             click_row(click);
         }
+    }
+}
+
+// A page that does not fit is read to its end with the arrows, and its texts stay in the picture.
+void test_a_long_page_scrolls() {
+    for (const float width : {kNarrowWidth, kWideWidth}) {
+        Session session(width);
+        session.world.state.stage = OPENRAC_FRONT_STAGE_MENU;
+        session.frame();
+        session.front.describe(described(long_page()));
+        session.front.open_page(0);
+        session.frame();
+        const std::string_view help = "Leaves.";
+        CHECK(!session.canvas.shows(help));
+        int presses = 0;
+
+        // The button at the end tells what it does once it is selected.
+        while (presses < 100 && !session.canvas.shows(help)) {
+            session.press(PRESS_DOWN);
+            ++presses;
+        }
+
+        CHECK(presses > 40 && presses < 60);
+        session.press(PRESS_ACCEPT);
+        session.frame();
+        CHECK(session.front.screen() == OPENRAC_FRONT_ONLINE);
     }
 }
 
@@ -1403,7 +1682,7 @@ void test_any_order_of_presses() {
                 input.has_keyboard = true;
             }
             if (roll == 80) {
-                session.front.open(static_cast<int>(random() % OPENRAC_FRONT_SCREENS));
+                session.open(static_cast<int>(random() % OPENRAC_FRONT_SCREENS));
             } else if (roll == 81) {
                 state.stage = static_cast<int>(random() % 4) + 1;
             } else if (roll == 82) {
@@ -1424,6 +1703,10 @@ void test_any_order_of_presses() {
                 const int stage = state.stage;
                 state = whole;
                 state.stage = stage;
+            } else if (roll == 85) {
+                session.front.describe(described(random() % 2 == 0 ? long_page() : quiet_page()));
+            } else if (roll == 86) {
+                session.front.forget_description();
             }
 
             input.device = static_cast<Device>(random() % 4);
@@ -1434,7 +1717,7 @@ void test_any_order_of_presses() {
             while (session.front.take(command)) {
                 CHECK(
                     command.kind > OPENRAC_FRONT_DO_NOTHING
-                    && command.kind <= OPENRAC_FRONT_DO_RANKS
+                    && command.kind <= OPENRAC_FRONT_DO_SERVER
                 );
             }
         }
@@ -1474,6 +1757,11 @@ int main() {
     test_a_long_welcome_slides();
     test_a_servers_message_asks_for_no_words();
     test_a_long_text_is_cut_whole();
+    test_a_servers_page();
+    test_a_page_keeps_what_the_player_set();
+    test_a_servers_page_takes_text();
+    test_a_servers_page_in_a_room();
+    test_a_long_page_scrolls();
     test_loading();
     test_every_screen_draws();
     test_pointer_on_each_screen();

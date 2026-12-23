@@ -49,7 +49,7 @@
 
 #include "mp_net_internal.h"
 
-void rac3_mp_net_ui_action(const char* key, int value) {
+void rac3_mp_net_ui_action(const char* key, int value, const char* text) {
     /* An action is only sent after login on this game server. */
     if (srv.login != LOGIN_READY) {
         return;
@@ -58,6 +58,12 @@ void rac3_mp_net_ui_action(const char* key, int value) {
     mp_net_srv_begin(PACKET_UI, UI_ACTION);
     mp_net_srv_text(key);
     mp_net_srv_i32(value);
+
+    /* Only a description of schema 3 asks for text, and its server reads it. */
+    if (text != NULL && text[0] != 0) {
+        mp_net_srv_text(text);
+    }
+
     mp_net_srv_end();
 }
 

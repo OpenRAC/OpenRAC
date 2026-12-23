@@ -29,11 +29,8 @@ A game's C reaches it through `game/common/include/openrac/mp_front.h`, whose ca
 ## Descriptions, and what the games share
 
 - `description.h`: `Description` and its parts, `parse_description`, `parse_action`: a server's JSON
-  (schemas 1 and 2) of texts, limits, screens, columns and Tab order. Up Your Arsenal uses the texts and
-  the player limit.
-- `model.h`, `skin.h`, `screen_view.h`: a described screen laid out in an area: rows keyed so a cursor
-  survives a refresh, the look a game gives, `ScreenView` that takes events and draws. No game opens one
-  now.
+  (schemas 1 to 3) of texts, limits and pages of its own, which `front/server_pages.h` keeps and
+  `front/screens/server.cpp` draws.
 - `edit.h` keeps selections on character boundaries for both UTF-8 and disc text. `pointer.h` maps
   window fractions to the picture and finds the list line under them.
 - `scoreboard.h`: a match's ranking and its pages of eight. `badges.h`, `badge_sheet.h`,
@@ -50,15 +47,14 @@ describe and the game's own screens are in
 
 ## State and threads
 
-A `ScreenView`, a `Model` and a `Front` are plain objects. There is one `Front`, which
-`game/common/lib/mp_front.cpp` keeps; the others belong to the game's binding. Only the game's
-thread uses them.
+A `Front` is a plain object. There is one, which `game/common/lib/mp_front.cpp` keeps. Only the
+game's thread uses it.
 
 ## Errors
 
 `parse_description` returns `Result<Description>`: the message names the first key or value that
-breaks the schema, and nothing of a refused description is kept. The rest cannot fail: an event a
-screen has no use for comes back not consumed, and the online menus draw whatever state they get.
+breaks the schema, and nothing of a refused description is kept. The rest cannot fail: the online
+menus draw whatever state they get.
 The contracts log a refused description or an exception as a warning.
 
 ## Configuration
@@ -70,10 +66,7 @@ None. The description comes from the server.
 - `mpui_front`: every screen of the online menus draws inside the picture at 4:3 and 16:9, empty
   and full; the screens follow the game's stage; presses in any order and the pointer anywhere
   leave it whole; messages, reports, bans, invitations and talking send the right commands; every
-  key a prompt names does what the prompt says.
+  key a prompt names does what the prompt says; a server's pages open, scroll, close and send what
+  the player set, at a server's pace.
 - `mpui_description`: a full description is read as written; other schemas, bad JSON, unknown keys
   and every limit are refused; actions are the closed set.
-- `mpui_screen_view`: a table shows the rows that fit or the spec's; Down scrolls past a page,
-  L1/R1 page, Up wraps; the cursor follows its row by key across refreshes; disabled rows refuse;
-  an overlay passes unused events to the game; choices step; drawing shows the page, the bar, the
-  page count and the marks; long cells are cut to their column.

@@ -8,6 +8,8 @@
 #include <array>
 #include <cmath>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "mpui/front/common.h"
 
@@ -17,20 +19,26 @@ namespace {
 // A command of the menu.
 struct Command {
     const char* label;
-    int screen;  // The screen it opens, CLOSED for one that does something else.
+    int screen;             // The screen it opens, CLOSED for one that does something else.
+    std::string_view name;  // What a server leaves it out by.
 };
 
 constexpr std::array<Command, 9> kCommands{{
-    {"QUICK MATCH", OPENRAC_FRONT_CLOSED},
-    {"FIND GAME", OPENRAC_FRONT_FIND},
-    {"CREATE GAME", OPENRAC_FRONT_CREATE},
-    {"LOBBY", OPENRAC_FRONT_LOBBY},
-    {"FRIENDS", OPENRAC_FRONT_FRIENDS},
-    {"CLAN", OPENRAC_FRONT_CLAN},
-    {"STATS", OPENRAC_FRONT_STATS},
-    {"SERVERS", OPENRAC_FRONT_SERVERS},
-    {"SETTINGS", OPENRAC_FRONT_SETTINGS},
+    {"QUICK MATCH", OPENRAC_FRONT_CLOSED, "quick_match"},
+    {"FIND GAME", OPENRAC_FRONT_FIND, "find"},
+    {"CREATE GAME", OPENRAC_FRONT_CREATE, "create"},
+    {"LOBBY", OPENRAC_FRONT_LOBBY, "lobby"},
+    {"FRIENDS", OPENRAC_FRONT_FRIENDS, "friends"},
+    {"CLAN", OPENRAC_FRONT_CLAN, "clan"},
+    {"STATS", OPENRAC_FRONT_STATS, "stats"},
+    {"SERVERS", OPENRAC_FRONT_SERVERS, "servers"},
+    {"SETTINGS", OPENRAC_FRONT_SETTINGS, "settings"},
 }};
+
+// The server's own pages stand before this command.
+constexpr std::string_view kAfterPages = "servers";
+// What the menu leaves of its column for the help under it.
+constexpr float kHelpRoom = 88.0f;
 
 std::string plural(int count, std::string_view one, std::string_view many) {
     return std::to_string(count) + ' ' + std::string(count == 1 ? one : many);
@@ -80,6 +88,24 @@ std::string help_text(const openrac_front_state& state, int command) {
             return "Choose another server. You are on " + std::string(link.server) + ".";
         default:
             return "Voice, chat, privacy and how games on this computer are shared.";
+    }
+}
+
+// The command that opens a page of the server's, in the menu's own capitals.
+void draw_page_command(Front& front, const Area& row, Id id, int page) {
+    Ui& ui = front.ui();
+    const Item it = ui.item(id, row);
+    front.paint().text(
+        row,
+        capitals(front.pages().page(page)->title),
+        kHeadingText,
+        it.focused ? theme::kBright : theme::kGold,
+        Align::CENTRE
+    );
+    front.paint().rule(row);
+
+    if (it.chosen) {
+        front.open_page(page);
     }
 }
 
@@ -260,20 +286,46 @@ void draw_online(Front& front, Area body) {
 
     // ---- The menu ----
 
-    const int count = static_cast<int>(kCommands.size());
-    CommandBox menu(ui, left.cut_top(CommandBox::height(count)), count);
+    const std::vector<int> pages = front.pages().offered("online");
+    const auto left_out = [&front](const Command& command) {
+        return front.pages().hides(command.name);
+    };
+    const auto count = static_cast<int>(
+        kCommands.size() + pages.size()
+        - static_cast<std::size_t>(std::count_if(kCommands.begin(), kCommands.end(), left_out))
+    );
+    const float menu_high = std::min(CommandBox::height(count), left.h - kHelpRoom - theme::kGap);
+    CommandBox menu(ui, left.cut_top(menu_high), count);
     left.cut_top(theme::kGap);
-    int& shown = front.memory().command;
+    Memory& memory = front.memory();
+    bool first = true;
 
     for (std::size_t n = 0; n < kCommands.size(); ++n) {
         const Command& command = kCommands[n];
+
+        if (command.name == kAfterPages) {
+            for (const int page : pages) {
+                const ScreenSpec& spec = *front.pages().page(page);
+                const Id id = make_id("server page", make_id(spec.id));
+                draw_page_command(front, menu.row(), id, page);
+
+                if (ui.focused(id)) {
+                    memory.command_page = spec.id;
+                }
+            }
+        }
+        if (left_out(command)) {
+            continue;
+        }
+
         const bool searching = n == 0 && state.quick_search != 0;
         const std::string_view label =
             searching ? std::string_view("STOP SEARCHING") : std::string_view(command.label);
         const Area row = menu.row();
         const Id id = make_id(label);
 
-        if (n == 0) {
+        // The first there is: a server may leave out the ones before it.
+        if (std::exchange(first, false)) {
             ui.focus_first(id);
         }
         if (ui.command(row, label)) {
@@ -284,7 +336,8 @@ void draw_online(Front& front, Area body) {
             }
         }
         if (ui.focused(id)) {
-            shown = static_cast<int>(n);
+            memory.command = static_cast<int>(n);
+            memory.command_page.clear();
         }
 
         // Requests that wait are counted beside FRIENDS.
@@ -312,8 +365,16 @@ void draw_online(Front& front, Area body) {
     ui.ping(server.cut_right(42.0f), state.link.ping);
     server.cut_left(15.0f);
     paint.text(server, state.link.server, kSmallText, theme::kGold);
+
+    const ScreenSpec* page = front.pages().page(front.pages().find(memory.command_page));
     paint.wrapped(
-        help, help_text(state, shown), kBodyText, theme::kGold, front.wide() ? 18.0f : 17.0f
+        help,
+        page == nullptr      ? help_text(state, memory.command)
+        : page->help.empty() ? "A page of " + std::string(state.link.server) + "."
+                             : page->help,
+        kBodyText,
+        theme::kGold,
+        front.wide() ? 18.0f : 17.0f
     );
 
     // ---- The player, their friends, the strip ----

@@ -11,7 +11,9 @@ OpenRAC Server's jar on loopback ports.
         One client hosts a Siege game from CREATE GAME, the other joins it from FIND GAME, both get
         ready and the host starts. Fails unless both see both players in the match.
 
-    online.py serve --server-jar JAR [--out DIR]     starts a server that stays up (its port is printed)
+    online.py serve --server-jar JAR [--ui FOLDER] [--out DIR]
+        Starts a server that stays up (its port is printed). FOLDER holds pages of its own to try,
+        as rac3.json (docs/port/MULTIPLAYER_LOBBY.md, section 4).
     online.py play NAME PRESSES --exe GAME --data DATA [--frames N] [--out DIR]
         One client on that server. PRESSES is "FRAME:BUTTON[+BUTTON][:HOLD],...", counted from the
         first frame of the online menu: "20:down,40:cross" opens FIND GAME. NAME is the player's name.
@@ -125,7 +127,7 @@ def match(a: argparse.Namespace) -> int:
 
 
 def serve(a: argparse.Namespace) -> int:
-    server = menus.LocalServer(a.server_jar, a.java, a.out / "server")
+    server = menus.LocalServer(a.server_jar, a.java, a.out / "server", a.ui)
     server.start()
     (a.out / "server.json").write_text(json.dumps({"pid": server.proc.pid, "port": server.port}))
     print(f"server on 127.0.0.1:{server.port}, pid {server.proc.pid}")
@@ -150,6 +152,8 @@ def main(argv: list[str]) -> int:
         if name in ("match", "serve"):
             p.add_argument("--server-jar", type=Path, required=True)
             p.add_argument("--java", default="java")
+        if name == "serve":
+            p.add_argument("--ui", type=Path, help="the folder with the server's menu descriptions")
         if name in ("match", "play"):
             p.add_argument("--exe", type=Path, required=True)
             p.add_argument("--data", type=Path, required=True)

@@ -102,98 +102,95 @@ A new session drops the messages, texts and limits of the last one. The network 
 ## 4. What a server describes
 
 A server can send a description (JSON, [TCP 10](../../port/game/rac3-pal/docs/MP_PROTOCOL.md#native-menus-tcp-10-feature_ui)).
-Up Your Arsenal uses two parts of it:
+How a host writes one, and gives it a program of their own, is in the server's
+[lobby-screens.md](https://git.openrac.dev/OpenRAC/Server/src/branch/master/docs/lobby-screens.md).
 
 | Key | What it does |
 |---|---|
-| `text.motd`, `text.announcements` | the message of the day and the announcements the online menus and the game's ANNOUNCEMENTS page show |
+| `schema` | 3. Schemas 1 and 2 are read too ([below](#older-descriptions)) |
+| `name`, `revision` | the server's name for it (40 bytes), and its number |
+| `text.motd`, `text.announcements` | the message of the day and the announcements (8), each of 512 bytes, which the online menus and the game's ANNOUNCEMENTS page show |
 | `limits.max_players` | the most players of a game made here, from 2 to 24. The lobby takes the smallest of this, `RAC3_ROOM_LIMIT` (8 by default) and the disc's own limit (16 on PAL, 8 on NTSC-U) |
+| `screens` | the server's own pages, at most 16 |
+| `show` | the page that opens when the description arrives, once for each `revision` of a session |
+| `hide` | commands the online menu leaves out: `quick_match`, `find`, `create`, `lobby`, `clan`, `stats`. This changes the menu, not what the server allows |
+
+The description is read whole (`port/mpui/description.cpp`): an unknown key, a wrong value or
+a string over its limit refuses all of it, the log says why, and the one before it stays. Limits of
+texts are in UTF-8 bytes, without control characters. JSON over 32 KB is refused unread. It ends
+with the session.
+
+`OPENRAC_RAC3_MP_UI=FILE` reads a description from a file, such as a host's `ui/rac3.json`, until a
+server sends its own ([DEBUGGING.md](DEBUGGING.md)). The file's `server` block is for the server and
+is passed over.
+
+### Pages
 
 ```json
 {
-  "schema": 1, "name": "OpenRAC", "revision": 4,
-  "limits": { "max_players": 8 },
-  "text": { "motd": "Welcome", "announcements": ["Double XP weekend"] }
-}
-```
-
-A server asks the player a question with a `NOTICE` that carries an ACTION key, which YES sends
-back.
-
-The server validates `UI_DIRECTORY/<family>.json` and `UI_DIRECTORY/<game>.json` at startup and logs
-any rejected files. An invalid family file falls back to the game file and then the built-in
-description. Only the server reads `server.notices`. The client logs why it refuses a description
-and keeps the last one it accepted in this session.
-
-`OPENRAC_RAC3_MP_UI=FILE` reads a description from a file until a server sends its own
-([DEBUGGING.md](DEBUGGING.md)).
-
-### Screens in a description
-
-The schema also has `screens`, and in schema 2 `navigation`. Both are read and checked, and
-`port/mpui` can lay such screens out ([its README](../../port/mpui/README.md)), but nothing in Up Your
-Arsenal opens them: the online menus have screens of their own.
-
-```json
-{
-  "schema": 1, "name": "OpenRAC", "revision": 4,
-  "limits": { "max_players": 24 },
-  "text": { "motd": "Welcome", "announcements": ["Double XP weekend"] },
+  "schema": 3, "revision": 1, "show": "night",
   "screens": [
-    { "id": "game_list", "rows": 10,
-      "columns": [ { "field": "name", "label": "GAME", "width": 70 },
-                   { "field": "players", "label": "PLAYERS", "width": 30 } ],
-      "items": [ { "kind": "table", "key": "games", "action": "game:join" },
-                 { "kind": "button", "label": "RULES", "action": "open:rules" } ] },
-    { "id": "rules", "title": "SERVER RULES",
-      "items": [ { "kind": "text", "label": "Play fair" },
-                 { "kind": "button", "label": "OK", "action": "back" } ] }
+    { "id": "night", "title": "SIEGE NIGHT", "help": "Tonight's event.", "on": ["online", "staging"],
+      "items": [
+        { "kind": "text", "label": "Starts at 20:00 UTC", "look": "heading", "align": "centre" },
+        { "kind": "choice", "key": "map", "label": "NEXT MAP", "choices": ["Bakisi Isles", "Hoven Gorge"],
+          "action": "server:vote", "help": "The map with the most votes is played first." },
+        { "kind": "button", "label": "FIND A GAME", "action": "game:find" }
+      ] }
   ]
 }
 ```
 
-Each of the game's three screens needs one table, a `name` column and positive column widths totalling
-at most 100. A column can occur only once.
+| Key of a page | What it is |
+|---|---|
+| `id` | its name: 1 to 24 of `a-z`, `0-9` and `_`, not `game_list`, `staging` or `scoreboard` |
+| `title` | 1 to 40 bytes, shown in capitals |
+| `help` | what the online menu says about it, 160 bytes |
+| `on` | the screens that offer it: `online` (three pages at most, as commands of the menu), and `find`, `create`, `lobby`, `staging`, `results` (one page each, on Select) |
+| `items` | 1 to 64, one under the other. A page longer than the picture scrolls |
 
-| Screen | Table and action | Other fields | Game buttons |
-|---|---|---|---|
-| `game_list` | `games` with `game:join` | `players` | `game:create` |
-| `staging` | `players` with `game:select` | `clan`, `team`, `skin`, `ready` | `game:ready`, `game:start`, `game:leave` |
-| `scoreboard` | `scores` with no action | `score`, `kills`, `deaths`, `suicides`, `team`, `objective`, `detail` | None |
+A page no screen offers is reached with `open:` or `show`. Pages close when a match starts.
 
-Any other screen is one of the server's own, with texts, buttons and choices. `open:<id>` opens a
-screen of the same description, `back` closes it, and `server:<key>` sends the server an ACTION with
-the button's zero or the choice's zero-based value. Only a choice accepts `choices` and `value`.
+| Item | Keys beside `kind` |
+|---|---|
+| `text` | `label` (512 bytes, `""` for an empty line), `look` (`body`, `heading`, `small`), `align` (`left`, `centre` or `center`, `right`), `colour` (`#RRGGBB`) |
+| `button` | `label`, `action`, `help` |
+| `choice` | `label`, `key`, `choices` (1 to 32 of 32 bytes), `value` (from 0), `action`, `help` |
+| `toggle` | `label`, `key`, `value` (0 or 1), `action`, `help` |
+| `number` | `label`, `key`, `low` (0), `high` (100), `step` (1), `value`, `action`, `help`; whole numbers within a million |
+| `input` | `label`, `key`, `text` (what it starts with), `most` (characters, 1 to 200, 32 by default), `action`, `help` |
+| `table` | `columns` (1 to 8 of `label`, `width` in per cent, `align`), `rows` (64 at most, one text of 64 bytes for each column), `action` |
 
-`navigation` names the controls Tab visits first on a surface:
+A label is at most 32 bytes. `help` (160 bytes) shows at the side while the item is selected. A
+`key` names what the player set and is used once on a page.
 
-```json
-{
-  "schema": 2,
-  "navigation": {
-    "online_play": [{"kind": "button", "key": "find"}],
-    "city_select": [{"kind": "list", "key": "cities"}],
-    "lobby": [{"kind": "edit", "key": "chat"}],
-    "create_game": [{"kind": "choice", "key": "map"}]
-  }
-}
-```
+| Action | What it does |
+|---|---|
+| `back` | closes the page |
+| `open:ID` | opens another page |
+| `game:NAME` | in the menu: `quick_match`, `find`, `create`, `lobby`, `friends`, `clan`, `stats`, `servers`, `settings`. In a room: `ready`, `start`, `leave`, which asks first |
+| `server:KEY` | sends the server an ACTION: the key, a value (a choice's place, a toggle's 0 or 1, a number, a table's row; 0 for the others), and what was typed |
 
-| Surface | Button keys | List keys | Edit keys | Choice keys |
-| --- | --- | --- | --- | --- |
-| `online_play` | connect, create, find, city, stats, tips | players | | |
-| `city_select` | | cities | | |
-| `lobby` | city, find, create, games, players | | chat | |
-| `create_game` | options, create | | name | map, mode, players, friends, clan, local, time |
-| `player` | join, actions | | | |
-| `staging` | start, details | players | | |
-| `picker` | | | | team, skin |
-| `chat` | shift, caps, space, done, delete | | | |
+A button takes any of them, the other items only `server:`. A choice, toggle or number is sent when
+it has stood still for 0.6 seconds, or before the next button. The game sends at most four actions
+at once and then one a second, in order, so a server's limit drops none.
 
-Both schemas accept JSON up to 32 KB. Unknown keys, duplicate references, null values and control
-characters in strings are refused. String limits apply to UTF-8 bytes (titles 40, labels 32, text
-512). A description can contain up to 16 screens with 8 columns, 24 items per screen and 16 values
-per choice. Hooks (`on`), `modes`, `maps`, `options`, scripts and sprites are not part of it.
+The server answers with a `NOTICE`, another description, or nothing. A new description replaces the
+last one, and the pages that are still in it stay open. A control it gives a `value` (an input's
+`text`) shows that; one without keeps what the player set. So a server can send everyone in a room
+the same page, with the votes counted so far, and each player still sees their own vote.
+
+A player who types into a page is told that it goes to the server, and to type no password there.
+
+### Older descriptions
+
+Schemas 1 and 2 lay out three of the game's own screens (`game_list`, `staging`, `scoreboard`), and
+schema 2 their Tab order (`navigation`). The online menus have screens of their own, so the tables,
+their columns and the Tab order are checked and not used. The texts and buttons beside a
+table, and the pages they open, are offered as a page on FIND GAME, STAGING and GAME OVER.
+
+A game from before schema 3 gets such a description's name, limits and texts alone: the client says
+which schema it reads when it asks (`UI GET`).
 
 ## 5. Online edge cases
 

@@ -159,6 +159,9 @@ enum {
     UI_NOTICE
 };
 
+/* The newest schema of a description these menus read (mpui::SCHEMA_VERSION), told with UI_GET. */
+#define UI_SCHEMA 3
+
 /* PACKET_SERVERS's opcodes: the hub's live list of game servers, every one then each change. */
 enum {
     SERVERS_WATCH,
@@ -227,8 +230,9 @@ int rac3_mp_ui_news(int n, char* out, size_t size);
 /* Returns this console's session on the game server, 0 without one. */
 int32_t rac3_mp_net_session(void);
 
-/* Sends the server the action `key` with `value`, which a player chose. */
-void rac3_mp_net_ui_action(const char* key, int value);
+/* Sends the server the action `key` with `value` and what the player typed for it (NULL or "" for
+ * nothing), which a player chose. */
+void rac3_mp_net_ui_action(const char* key, int value, const char* text);
 
 void rac3_mp_profile_camera_defaults(gaddr record); /* mp_fixes.c */
 /* The staging room's kick, "You have been kicked from the game." (text_get's number, PAL and
@@ -277,7 +281,7 @@ void rac3_mp_profile_camera_defaults(gaddr record); /* mp_fixes.c */
 #define STATS_PER_SECOND 2
 #define RELAY_PROTOCOL 1
 #define CLIENT_RESUMES 1 /* A dropped connection can reclaim its seat. */
-#define CLIENT_SLOTS 2 /* PACKET_HELLO's client bit: send PARTY_SLOTS (the room's stable slots) */
+#define CLIENT_SLOTS 2   /* PACKET_HELLO's client bit: send PARTY_SLOTS (the room's stable slots) */
 #define CLIENT_KEEPS_ALIVE                                                                         \
     4                       /* PACKET_HELLO's client bit: this client sends PACKET_TIME every 2 s */
 #define CLIENT_EXTENDED 128 /* A u32 after the mod declaration on either connection. */
@@ -404,8 +408,8 @@ typedef struct {
     int filters, locked, unlocking;
     int rooms, invites;                    /* Game link only, negotiated after HELLO. */
     int admin, protocol_min, protocol_max; /* Versioned HELLO reply, game server only. */
-    int chat;         /* Extended offer bit 0 on the game server. */
-    int quick_match;  /* The server marks suitable Quick Match listings. */
+    int chat;                              /* Extended offer bit 0 on the game server. */
+    int quick_match;                       /* The server marks suitable Quick Match listings. */
     int notices;      /* OFFER_NOTICES: each NOTICE may carry a kind and an action. */
     int features;     /* the UDP offer's bits: which requests the server takes */
     int64_t alive_ms; /* when PACKET_TIME last went */
@@ -725,7 +729,7 @@ struct net_dme_state {
     } scores;
 
     uint32_t state_generation, state_sequence;
-    int fair_activity; /* The server explicitly requested idle summaries. */
+    int fair_activity;        /* The server explicitly requested idle summaries. */
     uint32_t fair_generation; /* Zero until this room negotiates observations. */
     struct state_window movement[ROOM_MAX];
     unsigned state_drops;

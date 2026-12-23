@@ -52,6 +52,7 @@ The screens, all in `port/mpui/front/screens/`:
 | GAME OVER, the results | `results.cpp` | the end of a match |
 | A player's card, reports, bans and mutes | `person.cpp` | any player's name |
 | Chat, quick chat, a line of text, yes or no | `popups.cpp` | several screens |
+| A page the server describes | `server.cpp` | the menu, Select on other screens, or by itself |
 
 ## 2. How a frame works
 
@@ -123,6 +124,19 @@ front.confirm("LEAVE GAME", "Your place goes to the next player.",
 **Messages** (`openrac_front_state::notice`) come from the game: an error, a question, a server's
 password, a wait with CANCEL. One shows at a time, over everything. In `mp_front_drive.c`, `say()`
 shows one and `wait_for()` starts a wait. Every message with a new `id` is a new message.
+
+**The server's pages** are screens too, all with the number `OPENRAC_FRONT_PAGE`. What a server can
+put on one is in [MULTIPLAYER_LOBBY.md](MULTIPLAYER_LOBBY.md#4-what-a-server-describes).
+
+- `openrac_front_describe()` takes the description, which `mp_ui_server.c` gets from the server.
+- `ServerPages` (`server_pages.h`) keeps it, with what the player has set, and paces what goes back.
+- `screens/server.cpp` lays a page out as rows of one list and draws it with the usual controls.
+- `Front::run()` carries out an item's action. A `server:` action reaches the game as
+  `OPENRAC_FRONT_DO_SERVER`.
+- `Front::offer_page()` puts the page for a screen on its command bar, `online.cpp` in the menu.
+
+A new kind of item needs a reader in `port/mpui/description.cpp`, its drawing in `server.cpp`, the
+same check in the server's `PageSchema.java`, and a row in the table of kinds.
 
 **Invitations** (`invitation`) show on ONLINE PLAY, and as a card over the other screens; Select
 opens it.
@@ -527,7 +541,8 @@ OPENRAC_RAC3_FRONT_DEMO=staging <the game>
 ```
 
 The names are `online`, `servers`, `find`, `create`, `lobby`, `staging`, `results`, `friends`,
-`clan`, `stats` and `settings`. Everything can be pressed; nothing reaches a server.
+`clan`, `stats`, `settings` and `page`, the first page of the description `OPENRAC_RAC3_MP_UI` names.
+Everything can be pressed; nothing reaches a server.
 
 **Two players on one computer**, against a server of your own, about two minutes:
 
@@ -593,9 +608,7 @@ shape numbers in `chrome.cpp` are its disc's; both have to become the game's cho
 ## 11. Not done yet
 
 - **The login, the profiles and local play** are still the game's own screens.
-- **A server's own extra screens** (the descriptions in
-  [MULTIPLAYER_LOBBY.md](MULTIPLAYER_LOBBY.md#4-what-a-server-describes)) cannot be opened from these
-  menus. Its message of the day shows, and its player limit counts.
+- **A server's pages** have no pictures.
 - **The menus are in English.** The game's own words (maps, modes, weapons, rules) follow the
   player's language; ours do not yet.
 - **The menus' keys** cannot be changed by the player.

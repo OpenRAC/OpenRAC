@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -58,6 +59,9 @@ void draw_sliding(
 
 // Returns `text` in capitals, as the menus' titles are.
 std::string capitals(std::string text);
+
+// Copies `text` into a field of `size` bytes, cut between whole characters.
+void copy_text(char* out, std::size_t size, std::string_view text);
 
 // "12", "4/8".
 std::string count_text(int count);

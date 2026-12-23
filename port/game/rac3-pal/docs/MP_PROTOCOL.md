@@ -680,21 +680,18 @@ The framing and feature bit are unchanged. Each payload begins with a u8 opcode.
 
 | Opcode | Direction | Remaining payload |
 | --- | --- | --- |
-| 0 GET | Client to server | Family string |
+| 0 GET | Client to server | Family string, then u8: the newest schema the client reads, 3. A server from before schema 3 stops at the family |
 | 1 DESCRIPTION | Server to client | Revision s32 and the remaining bytes as UTF-8 JSON, at most 32 KiB |
-| 2 ACTION | Client to server | Key string and value s32 |
+| 2 ACTION | Client to server | Key string and value s32, then the text string the player typed, when there is one |
 | 3 NOTICE | Server to client | Text string for the game's message box; with EXT_NOTICES and OFFER_NOTICES optionally kind u8 and action string |
 
-The default description uses schema 1. Both peers accept schema 1 and opt-in
-schema 2. Schema 2 adds a preferred Tab order over named local controls.
-See [what a server describes](../../../../docs/port/MULTIPLAYER_LOBBY.md#4-what-a-server-describes): the
-game uses the texts and the player limit.
-A schema-1-only client can refuse a newer description and keep its local menus.
-An empty DESCRIPTION leaves the current layout alone. A rejected update leaves
-the last valid layout for this session intact. The server strips its notice
-dictionary before sending DESCRIPTION. ACTION only looks up a notice. Pointer
-input, clipboard contents, focus changes and selections stay local. The usual
-game callbacks still submit completed names and chat messages.
+The default description uses schema 1. The game reads schemas 1 to 3: see
+[what a server describes](../../../../docs/port/MULTIPLAYER_LOBBY.md#4-what-a-server-describes).
+A client that does not name schema 3 in GET gets such a description's texts and limits as schema 1.
+An empty DESCRIPTION leaves the menus as they are. A refused one leaves the last valid one of this
+session in force. The server strips its notice dictionary before sending DESCRIPTION. ACTION looks up
+a notice and is told to the host's own program (`UI_HOOK`). Pointer input, clipboard contents, focus
+changes and selections stay local.
 
 **Structured notices.** The game link requests `EXT_NOTICES` (64) beside
 CLIENT_CHAT. The game sends extension word 32767 and discovery stays at 48.

@@ -694,10 +694,12 @@ def free_port_block(base: int = 20000) -> int:
 
 class LocalServer:
     """The OpenRAC Server's jar, run on loopback ports of its own (hub and game server in one
-    process, no accounts) with fresh state, and ended by its pid."""
+    process, no accounts) with fresh state, and ended by its pid. `ui` is the folder with its menu
+    descriptions, none by default."""
 
-    def __init__(self, jar: Path, java: str, where: Path):
+    def __init__(self, jar: Path, java: str, where: Path, ui: Path | None = None):
         self.jar, self.java, self.where = jar, java, where
+        self.ui = ui.resolve() if ui else where / "ui"
         self.proc: subprocess.Popen | None = None
         self.port = 0
 
@@ -720,7 +722,7 @@ class LocalServer:
             self.proc = subprocess.Popen(
                 [self.java, "-jar", str(self.jar.resolve()), "--mode", "all", "--port", str(self.port),
                  "--hub-port", str(self.port + 7), "--http-port", str(self.port + 1),
-                 "--ui-directory", str(self.where / "ui"), "--debugging", "true"],
+                 "--ui-directory", str(self.ui), "--debugging", "true"],
                 cwd=self.where, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                 # Its website takes any free ports, so that several servers can run at once.
                 env={**os.environ, "API_PORT": "0", "ADMIN_WEB_PORT": "0"})

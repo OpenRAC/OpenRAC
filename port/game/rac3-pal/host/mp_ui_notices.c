@@ -287,7 +287,7 @@ static void show_notice(gaddr mgr, const notice* shown) {
         );
     }
     if (pressed == BOX_YES) {
-        rac3_mp_net_ui_action(shown->action, 0);
+        rac3_mp_net_ui_action(shown->action, 0, NULL);
     }
 }
 

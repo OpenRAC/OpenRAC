@@ -211,13 +211,12 @@ openrac_add_test(crash_report LIBS openrac_common)
 # reach them through openrac/mp_front.h and openrac/mp_ui.h.
 add_library(openrac_mpui STATIC
   mpui/description.cpp
-  mpui/model.cpp
-  mpui/screen_view.cpp
   mpui/front/chrome.cpp
   mpui/front/common.cpp
   mpui/front/front.cpp
   mpui/front/icons.cpp
   mpui/front/painter.cpp
+  mpui/front/server_pages.cpp
   mpui/front/text_edit.cpp
   mpui/front/ui.cpp
   mpui/front/screens/clan.cpp
@@ -229,6 +228,7 @@ add_library(openrac_mpui STATIC
   mpui/front/screens/person.cpp
   mpui/front/screens/popups.cpp
   mpui/front/screens/results.cpp
+  mpui/front/screens/server.cpp
   mpui/front/screens/servers.cpp
   mpui/front/screens/staging.cpp
   mpui/front/screens/loading.cpp
@@ -237,7 +237,6 @@ add_library(openrac_mpui STATIC
 target_link_libraries(openrac_mpui PUBLIC openrac_common PRIVATE openrac_nanosvg)
 openrac_warnings(openrac_mpui)
 openrac_add_test(mpui_description LIBS openrac_mpui)
-openrac_add_test(mpui_screen_view LIBS openrac_mpui)
 openrac_add_test(mpui_front LIBS openrac_mpui)
 # The C contract the games use (game/common/lib/mp_ui.cpp), on its own.
 openrac_add_test(mp_ui SOURCES tests/mp_ui_test.cpp game/common/lib/mp_ui.cpp

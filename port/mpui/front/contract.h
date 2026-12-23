@@ -11,6 +11,7 @@
 #ifndef OPENRAC_MPUI_FRONT_CONTRACT_H
 #define OPENRAC_MPUI_FRONT_CONTRACT_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -32,6 +33,7 @@ enum openrac_front_screen_id {
     OPENRAC_FRONT_STATS,
     OPENRAC_FRONT_SETTINGS,
     OPENRAC_FRONT_MAP_LOADS, /* LOADING: a match's map is on its way */
+    OPENRAC_FRONT_PAGE,      /* a page of the server's own (openrac_front_describe) */
     OPENRAC_FRONT_SCREENS
 };
 
@@ -462,7 +464,8 @@ enum openrac_front_command_kind {
     OPENRAC_FRONT_DO_SETTING_TEXT,  /* id; text */
     OPENRAC_FRONT_DO_ANSWER_NOTICE, /* id: the notice; value 1 accepts; text: a password */
     OPENRAC_FRONT_DO_ANSWER_INVITE, /* id: the invitation; value 1 accepts */
-    OPENRAC_FRONT_DO_RANKS          /* id: a board; value: the first place wanted */
+    OPENRAC_FRONT_DO_RANKS,         /* id: a board; value: the first place wanted */
+    OPENRAC_FRONT_DO_SERVER         /* name: the server's own action; value; text: what was typed */
 };
 
 /* OPENRAC_FRONT_DO_CLAN's ids. */
@@ -482,6 +485,7 @@ typedef struct openrac_front_command {
     int value;
     float share;
     uint64_t key;
+    char name[32];
     char text[256];
 } openrac_front_command;
 
@@ -524,8 +528,15 @@ uint32_t openrac_front_frame(const openrac_front_state* state, const openrac_fro
 /* Takes the oldest command. Returns 1, or 0 when there is none. */
 int openrac_front_take(openrac_front_command* out);
 
-/* Opens `screen` as the player would, over the online menu. */
+/* Opens `screen` as the player would, over the online menu. OPENRAC_FRONT_PAGE is the server's first
+ * page. */
 void openrac_front_open(int screen);
+
+/* Takes what the server describes for these menus (docs/port/MULTIPLAYER_LOBBY.md, section 4): its
+ * own pages, the screens that offer them, and the commands it leaves out. It stays until the next
+ * one, past openrac_front_reset() too. `json` is not kept; NULL forgets the last. Returns 0 for a
+ * description that is refused, which changes nothing. */
+int openrac_front_describe(const char* json, size_t size);
 
 /* The screen up now, OPENRAC_FRONT_CLOSED before the first frame and after openrac_front_reset. */
 int openrac_front_screen(void);

@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstring>
 #include <utility>
 
 #include "mpui/front/common.h"
@@ -16,20 +15,6 @@ namespace {
 
 // The commands kept for a game that does not take them; past these the oldest goes.
 constexpr std::size_t kMostCommands = 64;
-
-// Copies `text` into a field of `size` bytes, cut between whole characters.
-void copy_text(char* out, std::size_t size, std::string_view text) {
-    std::size_t length = std::min(text.size(), size - 1);
-
-    // Never half a character: its later bytes have 10 in their top bits.
-    while (length > 0 && length < text.size()
-           && (static_cast<unsigned char>(text[length]) & 0xC0u) == 0x80u) {
-        --length;
-    }
-
-    std::memcpy(out, text.data(), length);
-    out[length] = 0;
-}
 
 std::string_view screen_title(int screen) {
     switch (screen) {
@@ -62,10 +47,30 @@ std::string_view screen_title(int screen) {
     }
 }
 
-// Returns whether `screen` belongs to a match and goes with it.
-bool is_match_screen(int screen) {
+// Returns whether `screen` belongs to where the player was and goes with it: a match's screens and
+// the server's pages.
+bool goes_with_stage(int screen) {
     return screen == OPENRAC_FRONT_STAGING || screen == OPENRAC_FRONT_RESULTS
-           || screen == OPENRAC_FRONT_MAP_LOADS;
+           || screen == OPENRAC_FRONT_MAP_LOADS || screen >= OPENRAC_FRONT_SCREENS;
+}
+
+// Returns what a server calls the screen `screen` in a page's `on`, "" for one that offers no page
+// on its command bar. The online menu has the pages among its commands.
+std::string_view place_name(int screen) {
+    switch (screen) {
+        case OPENRAC_FRONT_FIND:
+            return "find";
+        case OPENRAC_FRONT_CREATE:
+            return "create";
+        case OPENRAC_FRONT_LOBBY:
+            return "lobby";
+        case OPENRAC_FRONT_STAGING:
+            return "staging";
+        case OPENRAC_FRONT_RESULTS:
+            return "results";
+        default:
+            return "";
+    }
 }
 
 }  // namespace
@@ -76,6 +81,7 @@ void Front::frame(Canvas& canvas, const openrac_front_state& state, const Input&
     m_state = &state;
     m_ui.begin(canvas, input);
     follow_stage();
+    follow_server();
     follow_talk();
 
     // The game shows its own screen: nothing of the front end is drawn.
@@ -103,6 +109,7 @@ void Front::frame(Canvas& canvas, const openrac_front_state& state, const Input&
     }
 
     m_ui.end();
+    m_pages.run(input.seconds, m_commands);
     m_state = nullptr;
 }
 
@@ -124,7 +131,7 @@ void Front::follow_stage() {
                 m_screens = {OPENRAC_FRONT_ONLINE};
             } else {
                 std::erase_if(m_screens, [](int screen) {
-                    return is_match_screen(screen) || screen == OPENRAC_FRONT_CREATE;
+                    return goes_with_stage(screen) || screen == OPENRAC_FRONT_CREATE;
                 });
                 if (m_screens.empty()) {
                     m_screens = {OPENRAC_FRONT_ONLINE};
@@ -137,7 +144,7 @@ void Front::follow_stage() {
             if (m_screens.empty()) {
                 m_screens = {OPENRAC_FRONT_ONLINE};
             }
-            std::erase_if(m_screens, is_match_screen);
+            std::erase_if(m_screens, goes_with_stage);
             m_screens.push_back(
                 stage == OPENRAC_FRONT_STAGE_ROOM      ? OPENRAC_FRONT_STAGING
                 : stage == OPENRAC_FRONT_STAGE_LOADING ? OPENRAC_FRONT_MAP_LOADS
@@ -180,9 +187,18 @@ void Front::follow_talk() {
 }
 
 void Front::draw_screen() {
-    m_ui.begin_layer(screen_title(screen()), false);
-    std::string_view title = screen_title(screen());
+    const int page = m_screens.back() - kFirstPage;
     std::string result;
+    std::string_view title = screen_title(screen());
+
+    if (page >= 0) {
+        result = capitals(m_pages.page(page)->title);
+        title = result;
+    }
+
+    m_ui.begin_layer(
+        page >= 0 ? "server page " + m_pages.page(page)->id : std::string(title), false
+    );
 
     // The results are named by who won, once that is known.
     if (screen() == OPENRAC_FRONT_RESULTS && m_state->result_title[0] != 0) {
@@ -226,6 +242,9 @@ void Front::draw_screen() {
         case OPENRAC_FRONT_SETTINGS:
             draw_settings(*this, places.body);
             break;
+        case OPENRAC_FRONT_PAGE:
+            draw_server_page(*this, places.body, page);
+            break;
         case OPENRAC_FRONT_MAP_LOADS:
             // Nothing can be chosen or left while the map loads.
             draw_loading(*this, places.body);
@@ -236,9 +255,13 @@ void Front::draw_screen() {
     }
 
     // No screen has a use for Select itself.
-    if (invited() && screen() != OPENRAC_FRONT_STAGING && m_ui.take(PRESS_SELECT)) {
-        m_ui.sound(SOUND_SELECT);
-        show(Popup::INVITATION);
+    if (invited() && screen() != OPENRAC_FRONT_STAGING) {
+        if (m_ui.take(PRESS_SELECT)) {
+            m_ui.sound(SOUND_SELECT);
+            show(Popup::INVITATION);
+        }
+    } else {
+        offer_page();
     }
 
     // Back that no screen used closes the screen.
@@ -489,6 +512,144 @@ void Front::answer_invitation(bool accept) {
     send(OPENRAC_FRONT_DO_ANSWER_INVITE, static_cast<int>(id), accept ? 1 : 0);
 }
 
+// ---- The server's own pages ----
+
+void Front::describe(Description description) {
+    describe_pages([&] { m_pages.describe(std::move(description)); });
+}
+
+void Front::describe_pages(const std::function<void()>& change) {
+    // The pages open now, by name: their places may change.
+    std::vector<std::string> names;
+
+    for (const int screen : m_screens) {
+        const ScreenSpec* page = m_pages.page(screen - kFirstPage);
+        names.push_back(page != nullptr ? page->id : std::string());
+    }
+
+    change();
+
+    std::vector<int> screens;
+
+    for (std::size_t n = 0; n < m_screens.size(); ++n) {
+        const int page = m_pages.find(names[n]);
+
+        if (m_screens[n] < kFirstPage) {
+            screens.push_back(m_screens[n]);
+        } else if (page >= 0) {
+            screens.push_back(kFirstPage + page);
+        }
+    }
+
+    m_screens = std::move(screens);
+}
+
+void Front::reset() {
+    ServerPages pages = std::move(m_pages);
+    *this = Front();
+    m_pages = std::move(pages);
+}
+
+void Front::follow_server() {
+    // Not over a map that loads, nor over what the player is in the middle of.
+    if (m_screens.empty() || m_stage == OPENRAC_FRONT_STAGE_LOADING || popup_open()
+        || m_ui.editing() || m_state->notice.id != 0) {
+        return;
+    }
+
+    if (const int page = m_pages.take_shown(); page >= 0) {
+        open_page(page);
+    }
+}
+
+void Front::offer_page() {
+    const std::vector<int> pages = m_pages.offered(place_name(screen()));
+
+    if (pages.empty()) {
+        return;
+    }
+
+    // A narrow picture has no room for a long title beside the screen's own commands.
+    m_ui.add_hint({PRESS_SELECT, wide() ? capitals(m_pages.page(pages[0])->title) : "SERVER"});
+
+    if (m_ui.take(PRESS_SELECT)) {
+        m_ui.sound(SOUND_SELECT);
+        open_page(pages[0]);
+    }
+}
+
+void Front::run(const Action& action, int value) {
+    switch (action.kind) {
+        case ActionKind::BACK:
+            back();
+            break;
+        case ActionKind::OPEN:
+            if (const int page = m_pages.find(action.target); page >= 0) {
+                m_pages.settle();
+                open_page(page);
+            }
+            break;
+        case ActionKind::SERVER: {
+            openrac_front_command command{};
+            command.kind = OPENRAC_FRONT_DO_SERVER;
+            command.value = value;
+            copy_text(command.name, sizeof command.name, action.target);
+            send(command);
+            break;
+        }
+        case ActionKind::GAME:
+            run_game(action.target);
+            break;
+        case ActionKind::NONE:
+            break;
+    }
+}
+
+void Front::run_game(std::string_view name) {
+    struct Named {
+        std::string_view name;
+        int screen;
+    };
+
+    static constexpr std::array<Named, 8> kScreens{{
+        {"find", OPENRAC_FRONT_FIND},
+        {"create", OPENRAC_FRONT_CREATE},
+        {"lobby", OPENRAC_FRONT_LOBBY},
+        {"friends", OPENRAC_FRONT_FRIENDS},
+        {"clan", OPENRAC_FRONT_CLAN},
+        {"stats", OPENRAC_FRONT_STATS},
+        {"servers", OPENRAC_FRONT_SERVERS},
+        {"settings", OPENRAC_FRONT_SETTINGS},
+    }};
+    const openrac_front_match& match = m_state->match;
+    const bool room = m_stage == OPENRAC_FRONT_STAGE_ROOM;
+    m_pages.settle();
+
+    if (room && name == "ready" && match.can_ready != 0) {
+        send(OPENRAC_FRONT_DO_READY);
+    } else if (room && name == "start" && match.host != 0 && match.can_start != 0) {
+        send(OPENRAC_FRONT_DO_START);
+    } else if (room && name == "leave") {
+        openrac_front_command leave{};
+        leave.kind = OPENRAC_FRONT_DO_LEAVE_GAME;
+        confirm("Leave game", "Do you want to leave this game?", leave);
+    } else if (m_stage == OPENRAC_FRONT_STAGE_MENU && name == "quick_match") {
+        send(OPENRAC_FRONT_DO_QUICK_MATCH);
+    } else if (m_stage == OPENRAC_FRONT_STAGE_MENU) {
+        // A room's screens stand over the menu's, so these open from the menu alone.
+        for (const Named& each : kScreens) {
+            if (each.name == name) {
+                open(each.screen);
+                return;
+            }
+        }
+
+        m_ui.sound(SOUND_DENIED);
+    } else {
+        m_ui.sound(SOUND_DENIED);
+    }
+}
+
 // ---- What the screens ask for ----
 
 void Front::send(int kind, int id, int value, std::uint64_t key, std::string_view text) {
@@ -502,6 +663,11 @@ void Front::send(int kind, int id, int value, std::uint64_t key, std::string_vie
 }
 
 void Front::send(const openrac_front_command& command) {
+    // The server's own actions go at a pace it answers.
+    if (command.kind == OPENRAC_FRONT_DO_SERVER) {
+        m_pages.send(command, false);
+        return;
+    }
     if (m_commands.size() == kMostCommands) {
         m_commands.pop_front();
     }
@@ -521,7 +687,15 @@ bool Front::take(openrac_front_command& out) {
 }
 
 void Front::open(int screen) {
-    if (screen <= OPENRAC_FRONT_CLOSED || screen >= OPENRAC_FRONT_SCREENS || m_screens.empty()) {
+    if (screen > OPENRAC_FRONT_CLOSED && screen < OPENRAC_FRONT_PAGE) {
+        push_screen(screen);
+    } else if (screen == OPENRAC_FRONT_PAGE && m_pages.page(0) != nullptr) {
+        open_page(0);
+    }
+}
+
+void Front::push_screen(int screen) {
+    if (m_screens.empty()) {
         return;
     }
 
@@ -534,7 +708,7 @@ void Front::open(int screen) {
     }
 
     m_memory.create_page = 0;
-    send(OPENRAC_FRONT_DO_OPENED, screen);
+    send(OPENRAC_FRONT_DO_OPENED, this->screen());
 }
 
 void Front::back() {
@@ -550,6 +724,7 @@ void Front::back() {
         // The game leaves the room, and the screen follows its stage.
         send(OPENRAC_FRONT_DO_LEAVE_GAME);
     } else {
+        m_pages.settle();
         m_screens.pop_back();
         send(OPENRAC_FRONT_DO_OPENED, screen());
     }
