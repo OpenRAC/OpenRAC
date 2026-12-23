@@ -1768,8 +1768,7 @@ int hud_side() {
     int window_height = 0;
 
     g->window->drawable_size(window_width, window_height);
-    const Box box =
-        frame_box(window_width, window_height, picture_aspect(window_width, window_height));
+    const Box box = picture_box(window_width, window_height);
 
     // A window with no height has no shape to widen.
     if (box.height <= 0) {
@@ -1812,7 +1811,7 @@ float picture_wider() {
 
     g->window->drawable_size(window_width, window_height);
     const float aspect = picture_aspect(window_width, window_height);
-    const Box box = frame_box(window_width, window_height, aspect);
+    const Box box = picture_box(window_width, window_height);
 
     // As render() widens the frame's horizontal tangent: 1 / picture_scale.
     if (aspect <= kTvAspect || box.width <= 0 || box.height <= 0) {

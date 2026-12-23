@@ -499,7 +499,7 @@ bool ping_button(const SDL_TouchFingerEvent& finger) {
     if (!s.window || !SDL_GetWindowSizeInPixels(s.window, &w, &h) || w <= 0 || h <= 0) {
         return false;
     }
-    const Box box = frame_box(w, h, picture_aspect(w, h));
+    const Box box = picture_box(w, h);
     const float height = static_cast<float>(box.height);
     const float width = std::min(static_cast<float>(box.width), height * kTvAspect);
     const float x = 0.5f * static_cast<float>(w) - 0.18f * width;
@@ -650,7 +650,7 @@ mpui_point picture(float x, float y, bool mouse = false) {
     if (!SDL_GetWindowSizeInPixels(s.window, &w, &h) || w <= 0 || h <= 0) {
         return {-1, -1};
     }
-    const Box box = frame_box(w, h, picture_aspect(w, h));
+    const Box box = picture_box(w, h);
     return mpui_picture(x, y, w, h, box.x, box.y, box.width, box.height);
 }
 

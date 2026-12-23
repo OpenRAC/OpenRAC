@@ -8,7 +8,8 @@
  * The game only reads here. Its bar flag (0x1B15A8) is on while a cutscene or a camera that wants
  * bars runs; DrawLetterboxBars (letterbox.c) slides the bars by it. While it is on, the frame
  * zooms the game's own 4:3 view to the picture's width (openrac_game_scene_crop): what the console
- * shows between its bars, with the bars cut off. The frame eases the zoom in and out itself.
+ * shows between its bars, with the bars cut off. The frame eases the zoom in and out itself. On a
+ * picture narrower than 16:9 the zoom leaves rows the bars hid, which letterbox.c covers.
  */
 #include <stdint.h>
 

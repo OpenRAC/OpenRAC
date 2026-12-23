@@ -226,6 +226,13 @@ static int make_backdrop(const uint8_t* from, int lines) {
     return rows;
 }
 
+/* The movies are 16:9 pictures squeezed into the 4:3 frame, which the console shows 115/160 of the
+ * frame's height without its 16:9 option (seen in game code: mp_build_scaled_copy). That band, in
+ * the recorder's 512 x 448. */
+#define LETTERBOX_ROWS (448.0f * 115.0f / 160.0f)
+static const float LETTERBOX[4] =
+    {0.0f, (448.0f - LETTERBOX_ROWS) / 2.0f, 512.0f, (448.0f + LETTERBOX_ROWS) / 2.0f};
+
 /* The movie's frame where the list's cursor (the word at `cursor`) is: over the picture's area (the
  * frame stretched over the frame's lines, as the main menu's 416-line background is on PAL), and on
  * a wider window its backdrop under it, across the whole window. */
@@ -243,7 +250,13 @@ static void record_frame(gaddr cursor, const uint8_t* rgba, int width, int heigh
     }
 
     openrac_frame_picture_set(MOVIE_PICTURE, rgba, width, height);
-    openrac_frame_picture(MOVIE_PICTURE, NULL, 0x80808080u, OPENRAC_BLEND_OPAQUE);
+    /* A 4:3 picture letterboxes the movie; a wider one is stretched to 16:9 by the window. */
+    openrac_frame_picture(
+        MOVIE_PICTURE,
+        openrac_game_picture_wider() > 1.001f ? NULL : LETTERBOX,
+        0x80808080u,
+        OPENRAC_BLEND_OPAQUE
+    );
 }
 
 /* The list of the program whose movie plays, and the 2D layer's allocator when it started. */

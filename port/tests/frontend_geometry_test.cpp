@@ -21,6 +21,7 @@ using openrac::frontend::blend_matrix;
 using openrac::frontend::blend_pose;
 using openrac::frontend::blend_turning;
 using openrac::frontend::Box;
+using openrac::frontend::box_inside;
 using openrac::frontend::CameraPose;
 using openrac::frontend::frame_box;
 using openrac::frontend::frame_size;
@@ -28,6 +29,7 @@ using openrac::frontend::kSceneCropTicks;
 using openrac::frontend::kSceneCropWaitTicks;
 using openrac::frontend::kTvAspect;
 using openrac::frontend::moby_sphere_envelope;
+using openrac::frontend::movie_aspect;
 using openrac::frontend::same_moby;
 using openrac::frontend::scene_crop_step;
 using openrac::frontend::scene_crop_zoom;
@@ -172,6 +174,25 @@ void test_a_sixteen_by_nine_picture_rounds_to_the_nearest_pixel() {
     CHECK(box_is(frame_box(1080, 1920, kWideAspect), 0, 656, 1080, 608));
     // 1 / (16 / 9) = 0.5625, rounded to 1 row.
     CHECK(box_is(frame_box(1, 1, kWideAspect), 0, 0, 1, 1));
+}
+
+// A movie is 16:9 in a wide picture, and the game's own 4:3 frame in a 4:3 one.
+void test_a_movie_is_sixteen_by_nine_in_a_wide_picture() {
+    CHECK(near(movie_aspect(16.0f / 10.0f), kWideAspect));
+    CHECK(near(movie_aspect(21.0f / 9.0f), kWideAspect));
+    CHECK(near(movie_aspect(kTvAspect), kTvAspect));
+}
+
+// A box inside the player's picture stays in it, centred, wherever the picture is in the window.
+void test_a_box_inside_the_picture_stays_in_it() {
+    // A 16:10 window's picture: 1920 / (16 / 9) = 1080 tall, (1200 - 1080) / 2 above.
+    CHECK(box_is(box_inside({0, 0, 1920, 1200}, kWideAspect), 0, 60, 1920, 1080));
+    // A 16:10 picture on a 16:9 screen: 1728 / (16 / 9) = 972 tall, (1080 - 972) / 2 above.
+    CHECK(box_is(box_inside({96, 0, 1728, 1080}, kWideAspect), 96, 54, 1728, 972));
+    // A 21:9 picture on a 16:9 screen: 823 * 16 / 9 = 1463 wide, (1920 - 1463) / 2 to its left.
+    CHECK(box_is(box_inside({0, 128, 1920, 823}, kWideAspect), 228, 128, 1463, 823));
+    // A 4:3 picture holds a 4:3 box as it is.
+    CHECK(box_is(box_inside({240, 0, 1440, 1080}, kTvAspect), 240, 0, 1440, 1080));
 }
 
 // The frame is the box at the render scale, the scale held to 25-400 percent.
@@ -559,6 +580,8 @@ int main() {
     test_a_portrait_window_centres_a_full_width_box();
     test_odd_windows_round_the_box_down();
     test_a_sixteen_by_nine_picture_rounds_to_the_nearest_pixel();
+    test_a_movie_is_sixteen_by_nine_in_a_wide_picture();
+    test_a_box_inside_the_picture_stays_in_it();
     test_the_frame_is_the_box_at_the_render_scale();
     test_the_frame_fits_a_texture_and_is_never_empty();
     test_same_moby_takes_small_moves_and_turns();

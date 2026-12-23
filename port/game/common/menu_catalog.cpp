@@ -174,7 +174,7 @@ constexpr Entry kEntries[] = {
     {Id::SkipCutscenes, Tab::Game, "Game", kSwitch, kA, "Skip cutscenes",
      "Start skips a cutscene, as it does on the console once the scene has been seen."},
     {Id::CutsceneWidescreen, Tab::Game, "Game", kSwitch, kA, "Cutscenes in 16:9",
-     "Going Commando, in a wide picture: cutscenes fill the picture, with no bars. Off keeps "
+     "Going Commando, in a wide picture: cutscenes show in 16:9 (thin bars in 16:10). Off keeps "
      "the 4:3 bars."},
 
     // ---- Controls ----

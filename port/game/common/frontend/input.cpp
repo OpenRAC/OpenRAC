@@ -182,8 +182,7 @@ void point_at_picture(KeyboardMouseView& view, SDL_Window* w) {
     const float px = mx * static_cast<float>(window_width) / static_cast<float>(points_w);
     const float py = my * static_cast<float>(window_height) / static_cast<float>(points_h);
 
-    const Box box =
-        frame_box(window_width, window_height, picture_aspect(window_width, window_height));
+    const Box box = picture_box(window_width, window_height);
 
     // No picture drawn: nothing to point at.
     if (box.width <= 0 || box.height <= 0) {

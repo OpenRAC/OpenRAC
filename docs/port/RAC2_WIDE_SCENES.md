@@ -33,6 +33,9 @@ So on the console, a 4:3 cutscene is the same 4:3 view with its top and bottom c
   and bottom are cut, as the console's bars cut them (`scene_crop_zoom`, `set_camera`).
 - `host/letterbox.c` takes the bars' packet back while the setting is on. The game still counts
   `h`; at full zoom its 52 rows are in the cut part anyway (about 61 rows are cut each side).
+- A picture narrower than 16:9 (16:10) is not cut enough by the zoom: it would show rows the
+  console's bars hide. `letterbox.c` covers what is past 16:9 with two thin bars (about 22 of 448
+  rows each at 16:10), which slide with the game's own.
 - The HUD, subtitles and other 2D keep their usual place.
 
 ## The old design and its bugs

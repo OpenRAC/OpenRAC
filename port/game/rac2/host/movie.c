@@ -31,8 +31,8 @@
  * PlayFmvMovie builds the list's strips (BuildAspectBlitStrips, 0x00284088): full
  * height with the 16:9 option on, for a wide television to stretch, otherwise 115/160
  * of it, a letterbox. The port keeps that option off (options.c), so a window wider
- * than 4:3 gets the full height and the window stretches the movie's ticks to its
- * width (frontend::set_movie_playing), as such a television does.
+ * than 4:3 gets the full height and the window shows the movie's ticks in a 16:9 box
+ * (frontend::set_movie_playing), as such a television does.
  */
 #include <stdint.h>
 #include <string.h>
@@ -63,10 +63,10 @@ void func_00127220(gaddr channel, gaddr tag);
 /* What PlayFmvMovie was given for the strips when the window is not wider than 4:3. */
 static int s_strips_given;
 
-/* The list's strips for the window as it is now: full height in a window wider than 4:3, which
- * stretches the movie to its width (frontend::picture_aspect), else as the game was asked. */
+/* The list's strips for the window as it is now: full height in a picture wider than 4:3, which
+ * shows the movie in 16:9 (frontend::picture_aspect), else as the game was asked. */
 static void movie_strips(void) {
-    /* A window wider than 4:3 stretches the movie itself, so the strips take the full height. */
+    /* A picture wider than 4:3 stretches the movie itself, so the strips take the full height. */
     if (openrac_game_picture_wider() > 1.0f) {
         func_00284088(1, 1);
     } else {

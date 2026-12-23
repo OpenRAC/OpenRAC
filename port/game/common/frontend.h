@@ -358,8 +358,9 @@ bool show_picture(const std::uint8_t* rgba, int width, int height, float black);
 void play_intro();
 
 // A movie the game draws with its own list (openrac_game_play_movie_over) is playing: its ticks
-// start from a cleared frame and their 2D fills the window's whole width, as a wide television
-// stretches the game's 16:9 picture (the movies are anamorphic).
+// start from a cleared frame and their 2D fills the movie's own box (frontend.cpp picture_box): the
+// movies are 16:9 pictures squeezed into the game's 4:3 frame, stretched back inside the picture the
+// player chose.
 void set_movie_playing(bool on);
 
 // Whether this tick wants the scene crop (Going Commando's cutscenes in 16:9,

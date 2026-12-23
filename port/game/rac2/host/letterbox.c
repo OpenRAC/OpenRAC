@@ -44,7 +44,8 @@ enum {
     BAR_PRIM = 0x104u,
     BAR_Z = 0xFFFFF3u,
     RECORDER_ROWS = 448,
-    RECORDER_COLUMNS = 512
+    RECORDER_COLUMNS = 512,
+    GAME_BAR_ROWS = 52 /* a bar's rows once it is fully in */
 };
 
 /* The bars' RGBAQ: opaque black, Q 0 (seen in game code: func_0027D900). Not an enumerator: a C
@@ -72,6 +73,55 @@ static int vz(uint64_t v) {
     return (int)((v >> 32) & 0xFFFFFFu);
 }
 
+/* Records two black bars at `anchor`, `rows` of the recorder's rows tall, over the whole window's
+ * width at its top and bottom. Returns 0 when the recorder cannot take them. */
+static int record_bars(gaddr anchor, float rows) {
+    const float top[4] = {0.0f, 0.0f, (float)RECORDER_COLUMNS, rows};
+
+    const float bottom[4] =
+        {0.0f, (float)RECORDER_ROWS - rows, (float)RECORDER_COLUMNS, (float)RECORDER_ROWS};
+    const float* const bars[2] = {top, bottom};
+    const unsigned writes = OPENRAC_WRITE_RED | OPENRAC_WRITE_GREEN | OPENRAC_WRITE_BLUE;
+
+    openrac_frame_anchor(anchor);
+
+    /* The top bar, then the bottom one, in the state the game's packet draws in. */
+    for (int i = 0; i < 2; ++i) {
+        /* A window that refuses the top bar refuses both. */
+        if (!openrac_frame_fill_depth(
+                bars[i],
+                BAR_RGBAQ,
+                OPENRAC_BLEND_OPAQUE | OPENRAC_PICTURE_WHOLE,
+                0,
+                24, /* bits of the depth buffer */
+                OPENRAC_DEPTH_ALWAYS,
+                writes
+            )) {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
+/* Records the bars that keep cutscenes in 16:9 on a picture narrower than that, in place of the
+ * game's packet at `before`. The game's bars slide, and these slide with them. */
+static void record_wide_bars(gaddr before) {
+    /* The rows of a 16:9 picture as a part of the picture's own: 3/4 is 4:3 over 16:9. */
+    const float shown = openrac_game_picture_wider() * 0.75f;
+    const gaddr anchor = openrac_frame_ram_cursor(before);
+
+    /* A picture of 16:9 or wider needs no bars, and a replay has no recorder. */
+    if (shown >= 1.0f || !openrac_frame_native() || anchor == UINT32_MAX) {
+        return;
+    }
+
+    const float slid =
+        (float)((vy(vertex(before, 1)) - vy(vertex(before, 0))) >> 4) / GAME_BAR_ROWS;
+
+    record_bars(anchor, (float)RECORDER_ROWS * (1.0f - shown) * 0.5f * slid);
+}
+
 /* Runs the game's DrawLetterboxBars, which writes the bars' packet to the display list. */
 void func_0027D900__game(void);
 
@@ -85,9 +135,10 @@ void func_0027D900(void) {
     const gaddr after = GREF(gaddr, cursor);
 
     /* With cutscenes in 16:9 (cutscene_wide.c) the bars still slide, but their packet is taken
-     * back: the frame's zoom cuts their rows off. */
+     * back: the frame's zoom cuts their rows off, and thinner bars cover what is past 16:9. */
     if (openrac_game_cutscene_widescreen() && after == before + BARS_PACKET) {
         GREF(gaddr, cursor) = before;
+        record_wide_bars(before);
         return;
     }
 
@@ -150,37 +201,12 @@ void func_0027D900(void) {
     }
 
     const float scale = (float)RECORDER_ROWS / (float)(height >> 4);
-    const float h = (float)(bar >> 4) * scale;
-    const float top[4] = {0.0f, 0.0f, (float)RECORDER_COLUMNS, h};
 
-    const float bottom[4] =
-        {0.0f, (float)RECORDER_ROWS - h, (float)RECORDER_COLUMNS, (float)RECORDER_ROWS};
-    const unsigned writes = OPENRAC_WRITE_RED | OPENRAC_WRITE_GREEN | OPENRAC_WRITE_BLUE;
-
-    openrac_frame_anchor(anchor);
-
-    /* A fill the recorder cannot take leaves the game's packet in the list. */
-    if (!openrac_frame_fill_depth(
-            top,
-            BAR_RGBAQ,
-            OPENRAC_BLEND_OPAQUE | OPENRAC_PICTURE_WHOLE,
-            0,
-            24,
-            OPENRAC_DEPTH_ALWAYS,
-            writes
-        )) {
+    /* Bars the recorder cannot take leave the game's packet in the list. */
+    if (!record_bars(anchor, (float)(bar >> 4) * scale)) {
         return;
     }
 
-    openrac_frame_fill_depth(
-        bottom,
-        BAR_RGBAQ,
-        OPENRAC_BLEND_OPAQUE | OPENRAC_PICTURE_WHOLE,
-        0,
-        24,
-        OPENRAC_DEPTH_ALWAYS,
-        writes
-    );
     GREF(gaddr, cursor) = before;
 
     /* OPENRAC_UI_LOG asks for a note that the bars went native. */

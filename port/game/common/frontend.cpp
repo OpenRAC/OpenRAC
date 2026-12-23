@@ -181,15 +181,19 @@ bool skippable() {
     return (g_route.level >= 0 && g_route.mode == 2) || (g_route.level < 0 && g_route.mode == 6);
 }
 
-// The picture's shape now: the player's setting, for the window as it is.
 float picture_aspect(int window_width, int window_height) {
-    // A movie fills the window whatever the picture setting (set_movie_playing): the game sizes its
-    // picture to the window's shape (rac2/host/movie.c), as a television would.
-    if (g != nullptr && g->movie_playing && window_width > 0 && window_height > 0) {
-        return static_cast<float>(window_width) / static_cast<float>(window_height);
-    }
+    const float aspect = settings::aspect_ratio(settings::get(), window_width, window_height);
 
-    return settings::aspect_ratio(settings::get(), window_width, window_height);
+    // A movie has its own shape, whatever the player's (set_movie_playing).
+    return g != nullptr && g->movie_playing ? movie_aspect(aspect) : aspect;
+}
+
+Box picture_box(int window_width, int window_height) {
+    const float aspect = settings::aspect_ratio(settings::get(), window_width, window_height);
+    const Box picture = frame_box(window_width, window_height, aspect);
+
+    // A movie keeps its own shape inside the player's picture (set_movie_playing).
+    return g != nullptr && g->movie_playing ? box_inside(picture, movie_aspect(aspect)) : picture;
 }
 
 // The development switches that keep one frame a tick whatever the settings say.
@@ -278,18 +282,10 @@ void log_hdr_frame(unsigned framebuffer, int width, int height) {
     );
 }
 
-// Draws `framebuffer` (width x height) into the window's box, black around it; `flip`: its first
-// row is the top (an uploaded picture) rather than the bottom (a rendered frame).
+// Draws `framebuffer` (width x height) into the window's box `box`, black around it; `flip`: its
+// first row is the top (an uploaded picture) rather than the bottom (a rendered frame).
 // NOLINTNEXTLINE(readability-function-size): its parameters are declared in frontend/state.h, which interpolation.cpp calls
-void present(
-    unsigned framebuffer,
-    int width,
-    int height,
-    int window_width,
-    int window_height,
-    bool flip,
-    float aspect = kTvAspect
-) {
+void present(unsigned framebuffer, int width, int height, const Box& box, bool flip) {
     using namespace gl;
 
     // Only a rendered frame is an HDR frame to measure; an uploaded picture is not.
@@ -297,10 +293,9 @@ void present(
         log_hdr_frame(framebuffer, width, height);
     }
 
-    const Box b = frame_box(window_width, window_height, aspect);
     // A flipped picture's first row is the top, so its box's rows swap.
-    const int y0 = flip ? b.y + b.height : b.y;
-    const int y1 = flip ? b.y : b.y + b.height;
+    const int y0 = flip ? box.y + box.height : box.y;
+    const int y1 = flip ? box.y : box.y + box.height;
 
     renderer::blit_colour(
         "window picture",
@@ -308,8 +303,8 @@ void present(
         0,
         {{0, 0},
          {width, height},
-         {b.x, y0},
-         {b.x + b.width, y1},
+         {box.x, y0},
+         {box.x + box.width, y1},
          true,
          std::array{0.0f, 0.0f, 0.0f, 1.0f}}
     );
@@ -1060,6 +1055,8 @@ bool show_picture(const std::uint8_t* rgba, int width, int height, float black) 
     int window_height = 0;
 
     g->window->drawable_size(window_width, window_height);
+    // These pictures are 4:3, and stay inside the picture the player chose.
+    const Box box = box_inside(picture_box(window_width, window_height), kTvAspect);
     const std::uint64_t index = g->index++;
     const auto frame = static_cast<std::int64_t>(index);
 
@@ -1074,7 +1071,7 @@ bool show_picture(const std::uint8_t* rgba, int width, int height, float black) 
             }
             renderer::upload_rgba8(g->picture.colour_texture(), width, height, pixels);
             // Movie rows run from top to bottom, so presentation flips them.
-            present(g->picture.id(), width, height, window_width, window_height, true);
+            present(g->picture.id(), width, height, box, true);
         },
         frame
     );

@@ -791,24 +791,21 @@ void run_vulkan_graphics(
 void drain_graphics_for_background();
 #endif
 
-// Draws `framebuffer` (width x height) into the window's box for a picture of shape `aspect`, black
-// around it; `flip`: its first row is the top (frontend.cpp).
-void present(
-    unsigned framebuffer,
-    int width,
-    int height,
-    int window_width,
-    int window_height,
-    bool flip,
-    float aspect
-);
+// Draws `framebuffer` (width x height) into the window's box `box`, black around it; `flip`: its
+// first row is the top (frontend.cpp).
+void present(unsigned framebuffer, int width, int height, const Box& box, bool flip);
 
 // Returns the value `var` was set to as a string of its own, or nothing when it is unset
 // (frontend.cpp).
 std::optional<std::string> env_string(env::Var var);
 
-// The picture's shape now: the player's setting, for the window as it is (frontend.cpp).
+// The picture's shape now: the player's setting for the window as it is, or the movie's while one
+// plays (frontend.cpp).
 float picture_aspect(int window_width, int window_height);
+
+// The picture's place in the window now: the player's picture, or the movie inside it while one
+// plays (frontend.cpp).
+Box picture_box(int window_width, int window_height);
 
 // Whether a swap waits for a refresh: the player's vsync setting, unless one frame is drawn a tick
 // (frontend.cpp says why).

@@ -104,6 +104,21 @@ Box frame_box(int window_width, int window_height, float aspect) {
     return {(window_width - width) / 2, (window_height - height) / 2, width, height};
 }
 
+float movie_aspect(float aspect) {
+    // Only a picture wider than 4:3 gets the frame stretched back.
+    return aspect > kTvAspect ? kMovieAspect : kTvAspect;
+}
+
+Box box_inside(const Box& picture, float aspect) {
+    Box box = frame_box(picture.width, picture.height, aspect);
+
+    // From the picture's corner to the window's.
+    box.x += picture.x;
+    box.y += picture.y;
+
+    return box;
+}
+
 SceneCrop scene_crop_step(SceneCrop crop, bool wanted, bool cut) {
     // Wanted: the cropped view; not: the wide one.
     const float target = wanted ? 1.0f : 0.0f;
