@@ -65,6 +65,7 @@ struct openrac_mod {
     std::map<std::string, openrac::mods::SettingValue> settings;  // Its settings for this run.
     std::string failure;        // fail()'s reason, or a hook point refused
     bool hook_refused = false;  // A hook point it asked for was refused, so it is not loaded.
+    bool blocks_refused = false;                  // The log said that this game has no guest_block.
     std::vector<std::pair<void**, void*>> taken;  // each slot it filled, and what was there before
     std::vector<std::string> hooks;               // the hook points it took
     std::string data_dir;                         // data_dir's answer, once made (1.11)
@@ -964,5 +965,9 @@ void drop_texts(const openrac_mod* mod);
 int api_text_table(openrac_mod* mod, const openrac_text* texts, int count);
 
 int api_moby_visual_register(openrac_mod* mod, const openrac_visual_definition* definition);
+
+openrac_gaddr api_guest_block(
+    openrac_mod* mod, const char* name, std::uint32_t size, std::uint32_t align
+);
 
 }  // namespace openrac::mods::detail

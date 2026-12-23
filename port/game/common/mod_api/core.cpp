@@ -167,6 +167,34 @@ void api_stack_pop(openrac_gaddr saved) {
     openrac_guest_sp = saved;
 }
 
+openrac_gaddr api_guest_block(
+    openrac_mod* mod, const char* name, std::uint32_t size, std::uint32_t align
+) {
+    static_assert(OPENRAC_GUEST_BLOCKS_SIZE == GUEST_MOD_BLOCKS_SIZE);
+
+    // No mod: no block, and nobody to tell why.
+    if (mod == nullptr) {
+        return 0;
+    }
+
+    // A game not known to leave the blocks' memory alone gives none.
+    if (g_play == nullptr || g_play->mod_blocks == 0) {
+        // A mod may ask each frame, so its line is said once.
+        if (!mod->blocks_refused) {
+            log::warn(
+                "[mod {}] guest_block gives 0: this game does not have it, not an error in this "
+                "mod",
+                mod->id
+            );
+            mod->blocks_refused = true;
+        }
+
+        return 0;
+    }
+
+    return openrac_guest_block(mod->id.c_str(), name, size, align);
+}
+
 int api_plugins_folder(char* out, std::uint32_t size) {
     // Nothing to answer into, or no host to ask.
     if (out == nullptr || size == 0 || g_host == nullptr) {

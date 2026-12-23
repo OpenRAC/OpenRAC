@@ -1071,5 +1071,6 @@ const openrac_game_play rac1_play = {
     .moby_sound_play = moby_sound_play,
     .moby_sound_stop = moby_sound_stop,
     .music_group = music_group,
+    .mod_blocks = 1,
 };
 #endif

@@ -552,11 +552,12 @@ struct Tails {
     std::vector<std::uint8_t> strings;       // From the snapshot's strings_end.
     std::vector<std::uint8_t> statics;       // From the snapshot's statics_end.
     std::vector<std::uint8_t> static_sites;  // From this process's static_sites_begin.
+    std::vector<std::uint8_t> blocks;        // From the snapshot's blocks_end.
 };
 
 // Returns whether every end, the snapshot's `saved` and this process's `current`, lies in its
-// region. The strings and statics grow up from their region's start, the static sites down from
-// its end.
+// region. The strings, statics and mods' blocks grow up from their region's start, the static sites
+// down from its end.
 bool allocation_states_fit(
     const openrac_guest_allocation_state& saved, const openrac_guest_allocation_state& current
 ) {
@@ -569,7 +570,10 @@ bool allocation_states_fit(
            && current.statics_end <= current.static_sites_begin
            && current.static_sites_begin >= GUEST_STATICS
            && current.static_sites_begin <= GUEST_STATICS + GUEST_STATICS_SIZE
-           && saved.static_sites_begin <= GUEST_STATICS + GUEST_STATICS_SIZE;
+           && saved.static_sites_begin <= GUEST_STATICS + GUEST_STATICS_SIZE
+           && saved.blocks_end >= GUEST_MOD_BLOCKS
+           && saved.blocks_end <= GUEST_MOD_BLOCKS + GUEST_MOD_BLOCKS_SIZE
+           && current.blocks_end <= GUEST_MOD_BLOCKS + GUEST_MOD_BLOCKS_SIZE;
 }
 
 // Copies the tails out of game memory at `base`: what this process (`current`) allocated past the
@@ -588,10 +592,13 @@ Tails copy_tails(
         current.static_sites_begin <= saved.static_sites_begin
             ? saved.static_sites_begin - current.static_sites_begin
             : 0;
+    const std::size_t blocks_tail_size =
+        saved.blocks_end <= current.blocks_end ? current.blocks_end - saved.blocks_end : 0;
     Tails tails{
         std::vector<std::uint8_t>(strings_tail_size),
         std::vector<std::uint8_t>(statics_tail_size),
         std::vector<std::uint8_t>(static_sites_tail_size),
+        std::vector<std::uint8_t>(blocks_tail_size),
     };
 
     // Each tail is copied out before the snapshot overwrites it.
@@ -609,6 +616,11 @@ Tails copy_tails(
         std::memcpy(
             tails.static_sites.data(), base + current.static_sites_begin, tails.static_sites.size()
         );
+    }
+
+    // The mods' blocks' tail, the same way.
+    if (!tails.blocks.empty()) {
+        std::memcpy(tails.blocks.data(), base + saved.blocks_end, tails.blocks.size());
     }
 
     return tails;
@@ -682,6 +694,11 @@ void put_tails_back(
         std::memcpy(
             base + current.static_sites_begin, tails.static_sites.data(), tails.static_sites.size()
         );
+    }
+
+    // The mods' blocks' tail, the same way: a mod still holds those blocks' addresses.
+    if (!tails.blocks.empty()) {
+        std::memcpy(base + saved.blocks_end, tails.blocks.data(), tails.blocks.size());
     }
 
     // The static sites this process added since the snapshot are zeroed again, over the tail

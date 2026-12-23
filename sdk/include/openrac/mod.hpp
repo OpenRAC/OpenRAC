@@ -1280,6 +1280,18 @@ public:
         return has_presentation() ? m_api->guest_text(m_handle, text) : 0;
     }
 
+    // Since 1.43: whether the port has guest_block().
+    bool has_guest_block() const {
+        return m_api->api_minor >= 43
+               && m_api->size >= offsetof(openrac_api, guest_block) + sizeof(void*);
+    }
+
+    // Since 1.43: the mod's block `name` of `size` bytes in the game's RAM, zeroed when new and
+    // kept across level loads; 0 when refused or on a port without it (openrac_mod.h, guest_block).
+    gaddr guest_block(const char* name, std::uint32_t size, std::uint32_t align = 16) const {
+        return has_guest_block() ? m_api->guest_block(m_handle, name, size, align) : 0;
+    }
+
     // Since 1.43: whether the port has text_table().
     bool has_text_table() const {
         return m_api->api_minor >= 43

@@ -154,12 +154,13 @@ void forget_answers() {
 // ---- The snapshot's allocation map ----
 
 // The map's layout as guest.cpp writes it (AllocationMetadataHeader, StringMetadata,
-// SiteMetadata), to build damaged maps by hand.
+// SiteMetadata, BlockMetadata), to build damaged maps by hand.
 struct Header {
     char magic[8];                               // The file kind, "ORACAL1" and a terminator.
     std::uint32_t version;                       // The layout version.
     std::uint32_t strings_count;                 // String records after the header.
     std::uint32_t sites_count;                   // Static records after the strings.
+    std::uint32_t blocks_count;                  // Mods' block records after the statics.
     std::uint32_t used;                          // Bytes of the whole map.
     openrac_guest_allocation_state allocations;  // Where each region is filled to.
 };
@@ -177,19 +178,28 @@ struct SiteRecord {
     std::uint32_t size;  // Its length in bytes.
 };
 
-// A map built record by record: a valid header (guest.cpp's magic and version 1) over regions
+// A mod's block's record.
+struct BlockRecord {
+    gaddr address;           // Where the block sits in game memory.
+    std::uint32_t size;      // Its length in bytes.
+    std::uint32_t key_size;  // The bytes of its key: the owner, a NUL and the name.
+};
+
+// A map built record by record: a valid header (guest.cpp's magic and version 2) over regions
 // with 0x100 bytes used at each end.
 struct Map {
     // The header, valid as it starts.
     Header header{
         {'O', 'R', 'A', 'C', 'A', 'L', '1', '\0'},
-        1,
+        2,
+        0,
         0,
         0,
         0,
         {GUEST_STRINGS + 0x100u,
          GUEST_STATICS + 0x100u,
-         GUEST_STATICS + GUEST_STATICS_SIZE - 0x100u}
+         GUEST_STATICS + GUEST_STATICS_SIZE - 0x100u,
+         GUEST_MOD_BLOCKS + 0x100u}
     };
     // The records and bytes after the header, in order.
     std::vector<std::uint8_t> body;
@@ -209,6 +219,15 @@ struct Map {
 
         append(&r, sizeof(r));
         ++header.sites_count;
+    }
+
+    // Adds a mod's block's record and its key.
+    void block(const std::string& key, gaddr address, std::uint32_t size) {
+        const BlockRecord r{address, size, static_cast<std::uint32_t>(key.size())};
+
+        append(&r, sizeof(r));
+        append(key.data(), key.size());
+        ++header.blocks_count;
     }
 
     // Adds `size` raw bytes.
@@ -312,7 +331,7 @@ void test_metadata_load_refuses_a_bad_header() {
     };
 
     CHECK(damaged([](Header& h) { h.magic[0] = 'X'; }) == -1);
-    CHECK(damaged([](Header& h) { h.version = 2; }) == -1);
+    CHECK(damaged([](Header& h) { h.version = 1; }) == -1);
     CHECK(damaged([](Header& h) { h.allocations.strings_end = GUEST_STRINGS - 4; }) == -1);
     CHECK(
         damaged([](Header& h) {
@@ -336,6 +355,13 @@ void test_metadata_load_refuses_a_bad_header() {
     CHECK(
         damaged([](Header& h) {
             h.allocations.static_sites_begin = GUEST_STATICS + GUEST_STATICS_SIZE + 16;
+        })
+        == -1
+    );
+    CHECK(damaged([](Header& h) { h.allocations.blocks_end = GUEST_MOD_BLOCKS - 16; }) == -1);
+    CHECK(
+        damaged([](Header& h) {
+            h.allocations.blocks_end = GUEST_MOD_BLOCKS + GUEST_MOD_BLOCKS_SIZE + 16;
         })
         == -1
     );
@@ -426,6 +452,61 @@ void test_metadata_load_refuses_a_bad_static() {
     overlapping.site(7, begin, 32);
     overlapping.site(8, begin + 16, 16);
     CHECK(overlapping.load() == -1);
+}
+
+// A mod's block's record must be whole, have a key and a size, start aligned inside its region, end
+// by the saved end, and be the only one of its key and of its bytes.
+void test_metadata_load_refuses_a_bad_block() {
+    const gaddr begin = GUEST_MOD_BLOCKS;
+
+    // Returns the load of a map whose one block is `size` bytes at `address`, named by `key`.
+    const auto one = [](const std::string& key, gaddr address, std::uint32_t size) {
+        Map m;
+
+        m.block(key, address, size);
+
+        return m.load();
+    };
+    Map missing;
+
+    missing.header.blocks_count = 1;
+    CHECK(missing.load() == -1);
+    CHECK(one("", begin, 16) == -1);
+    CHECK(one("key", begin, 0) == -1);
+    CHECK(one("key", begin - 16, 16) == -1);
+    CHECK(one("key", begin + 8, 16) == -1);
+    CHECK(one("key", begin + 0xF0u, 32) == -1);  // ends 16 bytes past the saved end, begin + 0x100
+    CHECK(one("key", begin + 0x110u, 16) == -1);
+
+    Map cut;
+
+    cut.block("key", begin, 16);
+    cut.body.pop_back();
+    CHECK(cut.load() == -1);
+
+    Map twice;
+
+    twice.block("key", begin, 16);
+    twice.block("key", begin + 16, 16);
+    CHECK(twice.load() == -1);
+
+    Map overlapping;
+
+    overlapping.block("key", begin, 32);
+    overlapping.block("other", begin + 16, 16);
+    CHECK(overlapping.load() == -1);
+}
+
+// The mods' blocks a map lists become the process's: found again by name, the next one after them.
+void test_metadata_load_takes_the_blocks() {
+    const SavedMap saved;
+    Map map;
+
+    map.block(std::string("mod\0icons", 9), GUEST_MOD_BLOCKS + 0x40u, 0x20);
+    CHECK(map.load() == 0);
+    CHECK(openrac_guest_block("mod", "icons", 0x20, 16) == GUEST_MOD_BLOCKS + 0x40u);
+    CHECK(openrac_guest_block("mod", "new", 16, 16) == GUEST_MOD_BLOCKS + 0x100u);
+    saved.restore();
 }
 
 // A whole map loads: the literals and statics it lists become the process's.
@@ -2294,6 +2375,8 @@ void run_all() {
     test_metadata_load_refuses_a_bad_header();
     test_metadata_load_refuses_a_bad_literal();
     test_metadata_load_refuses_a_bad_static();
+    test_metadata_load_refuses_a_bad_block();
+    test_metadata_load_takes_the_blocks();
     test_metadata_load_takes_a_whole_map();
     test_a_folded_wrapper_goes_to_its_target();
     test_wrappers_across_programs_and_in_a_row();

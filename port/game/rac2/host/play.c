@@ -1174,6 +1174,7 @@ static openrac_game_play play = {
     .moby_status = rac2_moby_status,
     .weapon_record = rac2_weapon_record,
     .weapon_ignore_culling = rac2_weapon_ignore_culling,
+    .mod_blocks = 1,
 };
 
 void rac2_install_play(void) {

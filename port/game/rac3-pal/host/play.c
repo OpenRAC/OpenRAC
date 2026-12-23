@@ -551,6 +551,7 @@ static openrac_game_play play = {
     .hero_slot = hero_slot,
     .bolts = bolts,
     .hero_moby = hero_moby,
+    .mod_blocks = 1,
 };
 
 /* The mods' play table, from entry.c's constructor and again from crt0: the mods load before crt0

@@ -239,13 +239,15 @@ void test_restore_refuses_a_bad_allocation_state() {
     Memory& memory = Memory::get();
     const std::vector<std::uint8_t> snapshot(Memory::snapshot_size(), 0xEE);
     const openrac_guest_allocation_state good = allocation_state();
-    openrac_guest_allocation_state bad[5] = {good, good, good, good, good};
+    openrac_guest_allocation_state bad[7] = {good, good, good, good, good, good, good};
 
     bad[0].strings_end = GUEST_STRINGS - 1;
     bad[1].strings_end = GUEST_STRINGS + GUEST_STRINGS_SIZE + 1;
     bad[2].statics_end = GUEST_STATICS - 1;
     bad[3].statics_end = good.static_sites_begin + 16;
     bad[4].static_sites_begin = GUEST_STATICS + GUEST_STATICS_SIZE + 16;
+    bad[5].blocks_end = GUEST_MOD_BLOCKS - 1;
+    bad[6].blocks_end = GUEST_MOD_BLOCKS + GUEST_MOD_BLOCKS_SIZE + 1;
     set_word(kRamWord, 0x0BAD'F00Du);
 
     // Each bad state on its own.
@@ -256,8 +258,8 @@ void test_restore_refuses_a_bad_allocation_state() {
     CHECK(word(kRamWord) == 0x0BAD'F00Du);
 }
 
-// The strings and statics this process allocated since the snapshot keep their contents; the
-// static sites it added since are zeroed; the rest comes from the snapshot.
+// The strings, statics and mods' blocks this process allocated since the snapshot keep their
+// contents; the static sites it added since are zeroed; the rest comes from the snapshot.
 void test_restore_keeps_allocations_newer_than_the_snapshot() {
     Memory& memory = Memory::get();
     const openrac_guest_allocation_state saved = allocation_state();
@@ -267,7 +269,7 @@ void test_restore_keeps_allocations_newer_than_the_snapshot() {
     CHECK(memory.save_snapshot(snapshot));
     set_word(kRamWord, 0xDEAD'BEEFu);
 
-    // Newer than the snapshot: a string, a static and a static site, each filled.
+    // Newer than the snapshot: a string, a static, a static site and a mod's block, each filled.
     static constexpr char kText[] = "memory-elf-newer-string";
     const gaddr string = openrac_guest_string(kText, sizeof(kText));
     const gaddr block = openrac_guest_static(24);
@@ -275,7 +277,10 @@ void test_restore_keeps_allocations_newer_than_the_snapshot() {
     const gaddr site = openrac_guest_static_site(32, 0x5EED'0001'0000'0001ull, &fresh);
 
     std::memset(G(block), 0x5A, 24);
+    const gaddr mod_block = openrac_guest_block("mod", "newer", 40, 16);
+
     std::memset(G(site), 0x6B, 32);
+    std::memset(G(mod_block), 0x7C, 40);
     CHECK(fresh == 1 && site < saved.static_sites_begin);
 
     const openrac_guest_allocation_state now = allocation_state();
@@ -284,6 +289,7 @@ void test_restore_keeps_allocations_newer_than_the_snapshot() {
     CHECK(word(kRamWord) == 0xAABB'CCDDu);
     CHECK(std::strcmp(reinterpret_cast<const char*>(openrac_guest_base + string), kText) == 0);
     CHECK(all_bytes(block, 24, 0x5A));
+    CHECK(all_bytes(mod_block, 40, 0x7C));
     CHECK(all_bytes(now.static_sites_begin, saved.static_sites_begin - now.static_sites_begin, 0));
     CHECK(allocation_state().strings_end == now.strings_end);
 }

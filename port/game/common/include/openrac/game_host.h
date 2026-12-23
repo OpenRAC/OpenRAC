@@ -1177,6 +1177,9 @@ typedef struct openrac_game_play {
      * read and keeps the picture before it on the screen. 1 or 0, asked on a tick that drew a
      * world. NULL for a game without one. */
     int (*world_read_back)(void);
+    /* 1 when the game never uses the memory the mods' blocks go in (guest.h, GUEST_MOD_BLOCKS), so
+     * openrac_api.guest_block gives them out; 0 for a game not checked for it, which has none. */
+    int mod_blocks;
 } openrac_game_play;
 
 #define OPENRAC_GAME_CAMERA_END_EASED (-1)

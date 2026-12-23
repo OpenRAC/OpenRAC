@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The mod API's moby visuals, guest text and sprite tint (game/common/mod_play.h): a mod's
-// visuals are kept until it drops them or a level loads, bad entries are refused, guest text is a
-// copy that a snapshot restore keeps, and the tint returns the one it replaces. The expected values
-// are the API's documented results (sdk/include/openrac/openrac_mod.h) and the values the test
-// puts in.
+// The mod API's moby visuals, guest text, guest blocks and sprite tint (game/common/mod_play.h): a
+// mod's visuals are kept until it drops them or a level loads, bad entries are refused, guest text
+// is a copy that a snapshot restore keeps, a guest block outlives a level load, and the tint
+// returns the one it replaces. The expected values are the API's documented results
+// (sdk/include/openrac/openrac_mod.h) and the values the test puts in.
 
 #include <cmath>
 #include <cstring>
@@ -127,6 +127,34 @@ void test_guest_text_survives_a_restore(
                "Buy Gold Bolt for 500 bolts"
            ) == 0
     );
+}
+
+// A mod's block (guest_block, 1.43) is its own by name, kept over a level load;
+// a bad call, and a game not checked for it, get 0.
+void test_guest_blocks_are_kept(openrac_game_play& play) {
+    using mods::detail::api_guest_block;
+    openrac_mod first;
+    openrac_mod second;
+
+    first.id = "first";
+    second.id = "second";
+    CHECK(api_guest_block(&first, "icons", 64, 16) == 0);
+    play.mod_blocks = 1;
+    const openrac_gaddr icons = api_guest_block(&first, "icons", 64, 16);
+
+    CHECK(icons != 0 && api_guest_block(&second, "icons", 64, 16) != icons);
+    std::memset(openrac_guest_base + icons, 0x5A, 64);
+    ++load_count();
+    CHECK(api_guest_block(&first, "icons", 64, 16) == icons);
+    CHECK(openrac_guest_base[icons + 63] == 0x5A);
+
+    // 63 bytes is the longest name and 4096 the largest alignment (openrac_mod.h, guest_block).
+    CHECK(api_guest_block(&first, std::string(63, 'n').c_str(), 16, 4096) != 0);
+    CHECK(api_guest_block(&first, std::string(64, 'n').c_str(), 16, 16) == 0);
+    CHECK(api_guest_block(&first, "aligned", 16, 8192) == 0);
+    CHECK(api_guest_block(&first, nullptr, 16, 16) == 0);
+    CHECK(api_guest_block(nullptr, "icons", 64, 16) == 0);
+    CHECK(api_guest_block(&first, "large", OPENRAC_GUEST_BLOCKS_SIZE + 1, 16) == 0);
 }
 
 // The text the mods give for `kind` and `key`, "" for none.
@@ -280,6 +308,7 @@ int main() {
     const openrac_gaddr address = test_guest_text_is_a_copy(api, first);
 
     test_guest_text_survives_a_restore(api, first, address);
+    test_guest_blocks_are_kept(play);
     test_texts_are_checked_shown_and_dropped(first, second);
     test_sprite_tint_returns_the_one_before(api, first);
     test_visual_definitions_are_owned_and_checked();

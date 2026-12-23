@@ -563,6 +563,7 @@ const openrac_game_play kPlay = {
     nullptr,
     nullptr,
     nullptr,
+    0,
 };
 
 // The state status.json gives a mod, and its reason.

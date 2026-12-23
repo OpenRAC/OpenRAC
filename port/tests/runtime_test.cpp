@@ -10,9 +10,11 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <string_view>
 #include <vector>
 
 #include "check.h"
+#include "common/log.h"
 #include "openrac/ee.h"
 #include "openrac/elf.h"
 #include "openrac/guest.h"
@@ -106,6 +108,87 @@ void test_guest_allocation_generation() {
     CHECK(openrac_guest_allocation_generation() == before + 1);
     CHECK(openrac_guest_static(16) >= GUEST_STATICS);
     CHECK(openrac_guest_allocation_generation() == before + 2);
+}
+
+// Checks that a mod's block is zeroed, aligned and found again by its owner and name.
+void test_blocks_are_kept_by_name() {
+    const gaddr first = openrac_guest_block("mod", "icons", 100, 1);
+
+    CHECK(first >= GUEST_MOD_BLOCKS && first % 16 == 0);
+    CHECK(first + 100 <= GUEST_MOD_BLOCKS + GUEST_MOD_BLOCKS_SIZE);
+    GREF(std::uint32_t, first) = 0x12345678u;
+
+    // The same name, or fewer bytes of it: the same block, its bytes as they were.
+    CHECK(openrac_guest_block("mod", "icons", 100, 16) == first);
+    CHECK(openrac_guest_block("mod", "icons", 4, 16) == first);
+    CHECK(GREF(std::uint32_t, first) == 0x12345678u);
+
+    // Another owner's block of that name, and a page-aligned one, are apart from it.
+    const gaddr other = openrac_guest_block("other", "icons", 100, 16);
+    const gaddr page = openrac_guest_block("mod", "page", 100, 4096);
+
+    CHECK(other >= first + 100 && GREF(std::uint32_t, other) == 0);
+    CHECK(page >= other + 100 && page % 4096 == 0);
+}
+
+// Checks that a block that cannot be given is refused with 0, and that the room is used to its end.
+void test_blocks_refuse_what_does_not_fit() {
+    CHECK(openrac_guest_block(nullptr, "name", 16, 16) == 0);
+    CHECK(openrac_guest_block("", "name", 16, 16) == 0);
+    CHECK(openrac_guest_block("mod", nullptr, 16, 16) == 0);
+    CHECK(openrac_guest_block("mod", "", 16, 16) == 0);
+    CHECK(openrac_guest_block("mod", "empty", 0, 16) == 0);
+    CHECK(openrac_guest_block("mod", "unaligned", 16, 0) == 0);
+    CHECK(openrac_guest_block("mod", "unaligned", 16, 24) == 0);
+
+    // More bytes, or a stricter alignment, than the block was made with.
+    const gaddr made = openrac_guest_block("mod", "grows", 32, 16);
+
+    CHECK(made != 0 && openrac_guest_block("mod", "grows", 33, 16) == 0);
+    CHECK(openrac_guest_block("mod", "grows", 32, 0x80000000u) == 0);
+    CHECK(openrac_guest_block("mod", "grows", 32, 16) == made);
+
+    // Too large, by size or alignment; then all that is left, after which nothing fits.
+    CHECK(openrac_guest_block("mod", "all", UINT32_MAX, 16) == 0);
+    CHECK(openrac_guest_block("mod", "all", 16, 0x80000000u) == 0);
+    const gaddr end = GUEST_MOD_BLOCKS + GUEST_MOD_BLOCKS_SIZE;
+
+    CHECK(openrac_guest_block("mod", "all", end - (made + 32), 16) == made + 32);
+    CHECK(openrac_guest_block("mod", "one more", 1, 1) == 0);
+}
+
+// Returns how many of the log's recent lines contain `text`.
+int lines_with(const char* text) {
+    // The text looked for, and the lines that had it.
+    struct Search {
+        std::string_view text;
+        int count = 0;
+    } search{text};
+
+    openrac::log::recent_lines(
+        [](const char* line, std::size_t length, void* context) {
+            auto& looked_for = *static_cast<Search*>(context);
+
+            looked_for.count +=
+                std::string_view(line, length).find(looked_for.text) != std::string_view::npos ? 1
+                                                                                               : 0;
+        },
+        &search
+    );
+
+    return search.count;
+}
+
+// Checks that the log says once, however often a mod asks, why a block was refused.
+void test_a_refused_block_says_why_once() {
+    // As a mod that asks each frame; the region is full (test_blocks_refuse_what_does_not_fit).
+    for (int frame = 0; frame < 3; ++frame) {
+        CHECK(openrac_guest_block("late", "icons", 16, 16) == 0);
+        CHECK(openrac_guest_block("mod", "grows", 64, 16) == 0);
+    }
+
+    CHECK(lines_with("[mod late] guest_block \"icons\" gives 0: no room left, not an error") == 1);
+    CHECK(lines_with("now asks for 64 bytes") == 1);
 }
 
 // Checks that a snapshot restore brings back memory and keeps allocations made after it.
@@ -894,6 +977,9 @@ int main() {
     test_guest_allocation_generation();
     test_snapshots_keep_new_guest_allocations();
     test_cold_snapshot_rebinds_generated_static_sites();
+    test_blocks_are_kept_by_name();
+    test_blocks_refuse_what_does_not_fit();
+    test_a_refused_block_says_why_once();
     test_functions();
     test_copied_calls_keep_register_banks();
     test_code_in_copy_jal();

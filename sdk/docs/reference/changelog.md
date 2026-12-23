@@ -6,6 +6,8 @@ Newest first. A mod built for a minor loads on every port with that minor or a n
 
 ## 1.43
 
+Memory in the game's own RAM that level loads leave alone (guest_block, OPENRAC_GUEST_BLOCKS_SIZE).
+
 Cards at the top of the screen with a title, a second line, an icon and a bar (play_card, openrac_card, OPENRAC_CARD_*).
 
 The game's texts from a mod, by their id, their line or their level, wherever the game shows them, its captions drawn as pictures too (text_table, openrac_text, OPENRAC_TEXT_ID, OPENRAC_TEXT_LINE, OPENRAC_TEXT_CAPTION).
@@ -14,7 +16,7 @@ Mod-owned visual definitions (moby_visual_register): native model copies with ca
 
 The pause menu's Specials page gets the mods' items (ui_specials_item, up to OPENRAC_UI_SPECIALS_ITEMS_MAX; several share one row that lists them), and a page can be a long list to read, its rows a label and a value (OPENRAC_UI_LIST, OPENRAC_UI_LIST_ITEMS_MAX).
 
-Members: `play_card`, `text_table`, `ui_specials_item`, `moby_visual_register`.
+Members: `play_card`, `text_table`, `ui_specials_item`, `moby_visual_register`, `guest_block`.
 
 ## 1.42
 

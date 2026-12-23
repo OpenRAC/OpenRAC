@@ -73,6 +73,10 @@ typedef struct openrac_line_hit {
  * (openrac_held_piece.joint), not a joint of his skeleton. Since 1.18. */
 #define OPENRAC_ATTACH_HELD 0x1u
 
+/* The bytes of the game's RAM all mods' blocks share (openrac_api.guest_block): 380 KB. Since
+ * 1.43. */
+#define OPENRAC_GUEST_BLOCKS_SIZE 0x5F000u
+
 /* The most bytes of a mod's data kept with a save (openrac_api.save_data_set). Since 1.16. */
 #define OPENRAC_SAVE_DATA_MAX 65536u
 
@@ -3589,6 +3593,18 @@ typedef struct openrac_api {
      * moby_visuals, stable across level loads until the mod unloads, or OPENRAC_HOOK_UNKNOWN for
      * invalid input or the per-mod limit. Gameplay and native classes stay unchanged. Since 1.43. */
     int (*moby_visual_register)(openrac_mod* mod, const openrac_visual_definition* definition);
+
+    /* A block of `size` bytes of the game's RAM for the mod, kept until the program ends: a level
+     * load leaves it alone, so a picture or a table is made once. `name` (1 to 63 bytes) is the
+     * mod's own: the same name gives the same block, and two mods may use one name. A new block is
+     * zeroed; `align` is a power of two, 4096 at most (16 at least is used). The game loads its own
+     * tables again with each level: point them at the block again then. A savestate holds the
+     * blocks too, and one from another run may move or empty them: ask for the address each time
+     * you use it (a quick lookup), and never write it in a save. All mods share
+     * OPENRAC_GUEST_BLOCKS_SIZE bytes. Returns 0, and logs why, for a bad argument, a block made
+     * smaller or less aligned than asked, no room left, or a game without it (Deadlocked). Call it
+     * on the game's thread. Since 1.43. */
+    openrac_gaddr (*guest_block)(openrac_mod* mod, const char* name, uint32_t size, uint32_t align);
 } openrac_api;
 
 /* ------------------------------------------------------------------------------------------ *

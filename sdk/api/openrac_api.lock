@@ -238,3 +238,4 @@
 236	text_table	1872	int (*)(openrac_mod *, const openrac_text *, int)
 237	ui_specials_item	1880	int (*)(openrac_mod *, const char *, int)
 238	moby_visual_register	1888	int (*)(openrac_mod *, const openrac_visual_definition *)
+239	guest_block	1896	openrac_gaddr (*)(openrac_mod *, const char *, uint32_t, uint32_t)

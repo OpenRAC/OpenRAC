@@ -137,6 +137,10 @@ generation so each generated call site and `GSTR` refreshes its process-local
 address before use. Warm loads keep post-snapshot allocations and cached
 addresses intact.
 
+The mods' blocks (`openrac_guest_block`, 380 KB of main RAM at `GUEST_MOD_BLOCKS`)
+follow the same rules: the snapshot records each block's owner, name, address and
+size, and a warm load keeps the bytes of blocks made after it.
+
 ### 3.3 The renderer
 
 Most of the world's content is **derived from guest RAM every frame**

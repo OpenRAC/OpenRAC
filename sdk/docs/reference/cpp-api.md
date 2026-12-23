@@ -232,6 +232,8 @@ One of the mod's pages of the game's own menus (Mod::ui_page): set what it shows
 | `bool has_visual_definitions() const` | Since 1.43: whether a private visual definition can be registered on this port. |
 | `int moby_visual_register(const openrac_visual_definition& definition) const` | Copies a private render definition; returns its moby_visuals identity, or -1 when refused. |
 | `gaddr guest_text(const char* text) const` | Since 1.22: a lasting copy of `text` (UTF-8) in game memory, for a text hook to return; 0 at the limit or on a port without it. |
+| `bool has_guest_block() const` | Since 1.43: whether the port has guest_block(). |
+| `gaddr guest_block(const char* name, std::uint32_t size, std::uint32_t align = 16) const` | Since 1.43: the mod's block `name` of `size` bytes in the game's RAM, zeroed when new and kept across level loads; 0 when refused or on a port without it (openrac_mod.h, guest_block). |
 | `bool has_text_table() const` | Since 1.43: whether the port has text_table(). |
 | `bool text_table(const openrac_text* texts, int count) const` | Since 1.43: the game's texts as the mod gives them (openrac_text, in the game's own bytes): replaces the mod's table, an empty one clears it. False for bad input or a port without it. |
 | `static constexpr std::uint32_t text_line_key(std::string_view line)` | The key of a line the game has no id for (OPENRAC_TEXT_LINE): the 32-bit FNV-1a of its bytes, as the game has them in the disc's first language. |

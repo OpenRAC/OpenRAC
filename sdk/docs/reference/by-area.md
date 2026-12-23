@@ -35,6 +35,7 @@ The members of `openrac_api` ([c-api.md](c-api.md)) grouped by what they do. The
 | `on_mods_loaded` | 1.42 | experimental | yes | yes | yes |
 | `service_provide` | 1.42 | experimental | yes | yes | yes |
 | `service_find` | 1.42 | experimental | yes | yes | yes |
+| `guest_block` | 1.43 | experimental | yes | yes | yes |
 
 ## settings
 

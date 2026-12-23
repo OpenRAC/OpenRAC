@@ -203,6 +203,7 @@ struct SnapshotHeader {
     std::uint32_t header_size;                   // The size of this header.
     std::uint64_t frame;                         // The program's frame count.
     std::uint64_t session;                       // kSnapshotSession of the run that saved it.
+    std::uint64_t cache_generation;              // openrac_guest_cache_generation as it was saved.
     std::uint32_t metadata_size;                 // The bytes of allocation records used.
     openrac_guest_allocation_state allocations;  // The guest allocator's state.
     gaddr stack_pointer;                         // The guest stack pointer.
@@ -221,7 +222,7 @@ struct SnapshotHeader {
 // The first bytes and the layout version of a snapshot; a change of SnapshotHeader moves the
 // version on.
 constexpr char kSnapshotMagic[8] = {'O', 'R', 'A', 'C', 'S', 'T', '1', '\0'};
-constexpr std::uint32_t kSnapshotVersion = 5;
+constexpr std::uint32_t kSnapshotVersion = 6;
 
 // Returns the bytes of a snapshot of the running game; 0 where it has none.
 std::size_t snapshot_size() {
@@ -261,6 +262,7 @@ int snapshot_save(void* output, std::size_t size) {
     header.header_size = sizeof(header);
     header.frame = state.frame;
     header.session = kSnapshotSession;
+    header.cache_generation = openrac_guest_cache_generation();
     openrac_guest_get_allocation_state(&header.allocations);
     header.stack_pointer = openrac_guest_sp;
     header.display_chain = state.display_chain;
@@ -339,7 +341,7 @@ bool snapshot_header_fits(const SnapshotHeader& header, std::size_t size) {
     return true;
 }
 
-// Sets up the level programs of the overlay of `header`, a snapshot of another run, from its
+// Sets up the level programs of the overlay of `header`, a snapshot loaded cold, from its
 // allocation records at `allocation_metadata`; fills `header.allocations`. False when refused.
 bool prepare_cold_load(SnapshotHeader& header, const std::uint8_t* allocation_metadata) {
     // Validate and install the target allocation maps before changing the
@@ -385,13 +387,16 @@ int snapshot_load(const void* input, std::size_t size) {
     }
 
     const auto* bytes = static_cast<const std::uint8_t*>(input);
-    const bool cold = header.session != kSnapshotSession;
+    // A snapshot of another run, or of this one before another run's was loaded, has allocation
+    // maps of its own.
+    const bool cold = header.session != kSnapshotSession
+                      || header.cache_generation != openrac_guest_cache_generation();
     const std::size_t memory_size = runtime::Memory::snapshot_size();
     const auto* allocation_metadata = bytes + sizeof(header) + memory_size;
     const std::size_t allocation_capacity = openrac_guest_snapshot_metadata_capacity();
     const auto* extra = allocation_metadata + allocation_capacity;
 
-    // A snapshot of another run needs the level programs of its overlay set up first.
+    // A cold load needs the level programs of its overlay set up first.
     if (cold) {
         // The overlay's level programs would not be set up or restored.
         if (!prepare_cold_load(header, allocation_metadata)) {
@@ -1524,6 +1529,7 @@ void fill_api(const Host& host) {
     g_api.play_card = api_play_card;
     g_api.text_table = api_text_table;
     g_api.moby_visual_register = api_moby_visual_register;
+    g_api.guest_block = api_guest_block;
     g_api_without_native_vulkan = g_api;
     g_api_without_native_vulkan.graphics = api_graphics_without_native_vulkan;
 }

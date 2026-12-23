@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The runtime side of guest.h: the game stack, string literals and statics in game memory (and
-// their map in a snapshot), the table of functions by code address, the list of functions the game
-// called that have no C yet, the reach file, and the relocation of addresses between a level's
-// program and the copies of its code the other levels and the executable hold.
+// The runtime side of guest.h: the game stack, string literals, statics and the mods' blocks in
+// game memory (and their map in a snapshot), the table of functions by code address, the list of
+// functions the game called that have no C yet, the reach file, and the relocation of addresses
+// between a level's program and the copies of its code the other levels and the executable hold.
 //
 // Sources: the MIPS instruction encodings it decodes are the R5900's (documented: the MIPS IV
 // instruction set).
@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <climits>
 #include <cstdio>
 #include <cstdlib>
@@ -22,6 +23,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -39,8 +41,10 @@
 #include <execinfo.h>
 #endif
 
+#include "common/c_boundary.h"
 #include "common/env.h"
 #include "common/log.h"
+#include "common/result.h"
 #include "openrac/memory.h"
 
 extern "C" {
@@ -190,10 +194,28 @@ struct StaticSite {
     std::uint32_t size;  // Its size in bytes.
 };
 
-// The string literals and statics put in game memory, and the two regions' allocations, from the
-// string region's start and the statics region's ends. Any thread may put a literal or a static in
-// game memory: `lock` guards every member but the two counters, which are atomic and relaxed (each
-// counts on its own and orders nothing else).
+// The end of the mods' blocks' region, and the least alignment of a block: a DMA transfer moves
+// quadwords of 16 bytes (documented: the EE's DMA controller).
+constexpr gaddr kBlocksEnd = GUEST_MOD_BLOCKS + GUEST_MOD_BLOCKS_SIZE;
+constexpr gaddr kBlockAlign = 16;
+
+// The longest name and the largest alignment of a block (openrac_mod.h, guest_block).
+constexpr std::size_t kBlockNameMax = 63;
+constexpr gaddr kBlockAlignMax = 4096;
+
+// The most refused blocks the log tells of in a run.
+constexpr std::size_t kBlockRefusalsMax = 100;
+
+// Where a mod's block sits, and the size in bytes it was made with.
+struct Block {
+    gaddr address;       // Its first byte.
+    std::uint32_t size;  // Its size in bytes.
+};
+
+// The string literals, statics and mods' blocks put in game memory, and the regions' allocations,
+// from the string and block regions' starts and the statics region's ends. Any thread may put one
+// in game memory: `lock` guards every member but the two counters, which are atomic and relaxed
+// (each counts on its own and orders nothing else).
 struct Allocations {
     std::mutex lock;                                 // Guards the members below but the counters.
     std::unordered_map<std::string, gaddr> strings;  // Each literal's address, by its bytes.
@@ -203,7 +225,11 @@ struct Allocations {
     gaddr static_sites_begin = GUEST_STATICS + GUEST_STATICS_SIZE;
     // Each translated static, by its call-site id.
     std::map<std::uint64_t, StaticSite> static_sites;
-    // Counts the allocations in the two regions (a diagnostic).
+    // Each mod's block, by its owner's id, a NUL and its name.
+    std::map<std::string, Block> blocks;
+    gaddr blocks_next = GUEST_MOD_BLOCKS;  // Where the next block goes, filling upward.
+    std::set<std::string> block_refusals;  // The refused blocks' log lines, each said once.
+    // Counts the allocations in the regions (a diagnostic).
     std::atomic<std::uint64_t> generation{0};
     // Counts the times the maps were replaced by a snapshot's, which makes every GSTR and static
     // call site look its address up again.
@@ -214,13 +240,15 @@ struct Allocations {
 Allocations g_allocations;
 
 // The head of a snapshot's allocation map, followed by `strings_count` StringMetadata records, each
-// followed by its bytes, then `sites_count` SiteMetadata records. Read and written whole with
-// memcpy, so the snapshot only loads in a build of the same layout.
+// followed by its bytes, then `sites_count` SiteMetadata records, then `blocks_count` BlockMetadata
+// records, each followed by its key. Read and written whole with memcpy, so the snapshot only loads
+// in a build of the same layout.
 struct AllocationMetadataHeader {
     char magic[8];
     std::uint32_t version;
     std::uint32_t strings_count;
     std::uint32_t sites_count;
+    std::uint32_t blocks_count;
     std::uint32_t used;
     openrac_guest_allocation_state allocations;
 };
@@ -238,10 +266,17 @@ struct SiteMetadata {
     std::uint32_t size;
 };
 
+// A mod's block in the map: where it sits, its size, and the bytes of its key after the record.
+struct BlockMetadata {
+    gaddr address;
+    std::uint32_t size;
+    std::uint32_t key_size;
+};
+
 // The map's magic and version, and the most bytes it may take in a snapshot (4 MiB, room for far
 // more literals and statics than a game has).
 constexpr char kAllocationMetadataMagic[8] = {'O', 'R', 'A', 'C', 'A', 'L', '1', '\0'};
-constexpr std::uint32_t kAllocationMetadataVersion = 1;
+constexpr std::uint32_t kAllocationMetadataVersion = 2;
 constexpr std::size_t kAllocationMetadataCapacity = std::size_t{4} * 1024 * 1024;
 
 // ---- Functions by address ----
@@ -430,6 +465,147 @@ void json_string(std::FILE* f, const char* s) {
     std::fputc('"', f);
 }
 
+// What a mod asks openrac_guest_block for. The two names are the caller's, for the call only.
+struct BlockRequest {
+    std::string_view owner;  // The mod's id.
+    std::string_view name;   // The block's name, the mod's own.
+    std::uint32_t size;      // The bytes asked for.
+    std::uint32_t align;     // The alignment asked for.
+};
+
+// Fails when `request` has no usable name, size or alignment, saying what the mod has to change.
+openrac::Result<void> check_block(const BlockRequest& request) {
+    // The name is the block's key, and a savestate holds it.
+    if (request.name.empty() || request.name.size() > kBlockNameMax) {
+        return openrac::unexpected(
+            {std::format("the name must have 1 to {} bytes", kBlockNameMax)}
+        );
+    }
+
+    // A block of nothing has no address of its own.
+    if (request.size == 0) {
+        return openrac::unexpected({"the size must not be 0"});
+    }
+
+    // The place is worked out with a mask, which only a power of two gives.
+    if (!std::has_single_bit(request.align) || request.align > kBlockAlignMax) {
+        return openrac::unexpected({std::format(
+            "the alignment must be a power of two up to {}, not {}", kBlockAlignMax, request.align
+        )});
+    }
+
+    // More than the whole region never fits, whatever the other mods take.
+    if (request.size > GUEST_MOD_BLOCKS_SIZE) {
+        return openrac::unexpected({std::format(
+            "{} bytes asked, more than the {} all mods share", request.size, GUEST_MOD_BLOCKS_SIZE
+        )});
+    }
+
+    return {};
+}
+
+// Returns the bytes each owner's blocks take, as "mod-a 4096, mod-b 512", to say who fills the
+// region. The caller holds g_allocations.lock.
+std::string blocks_in_use() {
+    std::map<std::string, std::uint64_t> totals;
+
+    // A key starts with its owner's id, up to the NUL.
+    for (const auto& [key, block] : g_allocations.blocks) {
+        totals[key.substr(0, key.find('\0'))] += block.size;
+    }
+
+    std::string text;
+
+    // Each owner, after a comma but for the first.
+    for (const auto& [owner, bytes] : totals) {
+        text += std::format("{}{} {}", text.empty() ? "" : ", ", owner, bytes);
+    }
+
+    return text;
+}
+
+// Returns the address of the block `request` names, making it when it is new; fails with the reason
+// when it cannot be given. The caller holds g_allocations.lock.
+openrac::Result<gaddr> place_block(const BlockRequest& request) {
+    // A request no region could serve is refused before any block is looked at.
+    if (auto checked = check_block(request); !checked) {
+        return openrac::unexpected(std::move(checked).error());
+    }
+
+    // No id or name holds a NUL, so two owners' blocks never share a key.
+    std::string key = std::format("{}{}{}", request.owner, '\0', request.name);
+    const gaddr mask = std::max(request.align, kBlockAlign) - 1;
+
+    // The owner has a block of this name: the same one again, unless it falls short.
+    if (const auto found = g_allocations.blocks.find(key); found != g_allocations.blocks.end()) {
+        const Block& kept = found->second;
+
+        // A block never moves or grows: the mod holds its address.
+        if (request.size > kept.size || (kept.address & mask) != 0) {
+            return openrac::unexpected({std::format(
+                "it was made with {} bytes at {:#x}, and now asks for {} bytes aligned to {}: "
+                "a block keeps its first size, so ask for the most it needs the first time",
+                kept.size,
+                kept.address,
+                request.size,
+                request.align
+            )});
+        }
+
+        return kept.address;
+    }
+
+    const gaddr address = (g_allocations.blocks_next + mask) & ~mask;
+
+    // No room left for this block; a smaller one may still fit.
+    if (address > kBlocksEnd || request.size > kBlocksEnd - address) {
+        return openrac::unexpected({std::format(
+            "no room left, not an error in this mod: {} bytes asked, {} of the {} all mods share "
+            "are free (in use: {})",
+            request.size,
+            kBlocksEnd - g_allocations.blocks_next,
+            GUEST_MOD_BLOCKS_SIZE,
+            blocks_in_use()
+        )});
+    }
+
+    g_allocations.blocks.emplace(std::move(key), Block{address, request.size});
+    g_allocations.blocks_next = address + request.size;
+    g_allocations.generation.fetch_add(1, std::memory_order_relaxed);
+    std::memset(G(address), 0, request.size);
+    info(
+        "[mod {}] guest_block \"{}\": {} bytes at {:#x}, {} left for all mods",
+        request.owner,
+        request.name,
+        request.size,
+        address,
+        kBlocksEnd - g_allocations.blocks_next
+    );
+
+    return address;
+}
+
+// Logs why `request` got no block, once for each reason: a mod may ask again every frame. The
+// caller holds g_allocations.lock.
+void tell_block_refused(const BlockRequest& request, const std::string& reason) {
+    // One byte past the longest name shows that it is cut.
+    std::string line = std::format(
+        "[mod {}] guest_block \"{}\" gives 0: {}",
+        request.owner,
+        request.name.substr(0, kBlockNameMax + 1),
+        reason
+    );
+
+    // Said before, or a mod that makes up names has used up the lines.
+    if (g_allocations.block_refusals.size() >= kBlockRefusalsMax
+        || g_allocations.block_refusals.contains(line)) {
+        return;
+    }
+
+    warn("{}", line);
+    g_allocations.block_refusals.insert(std::move(line));
+}
+
 }  // namespace
 
 extern "C" {
@@ -475,6 +651,7 @@ void openrac_guest_get_allocation_state(openrac_guest_allocation_state* state) {
     state->strings_end = g_allocations.strings_next;
     state->statics_end = g_allocations.statics_next;
     state->static_sites_begin = g_allocations.static_sites_begin;
+    state->blocks_end = g_allocations.blocks_next;
 }
 
 gaddr openrac_guest_static_site(uint32_t size, uint64_t site, int* fresh) {
@@ -555,6 +732,27 @@ gaddr openrac_guest_string(const char* s, size_t size) {
     return at;
 }
 
+gaddr openrac_guest_block(const char* owner, const char* name, uint32_t size, uint32_t align) {
+    // A block belongs to a mod; the port always names one.
+    if (owner == nullptr || *owner == '\0') {
+        return 0;
+    }
+
+    return openrac::c_boundary::call("guest_block", 0, [&]() -> gaddr {
+        const BlockRequest request{owner, name != nullptr ? name : "", size, align};
+        const std::scoped_lock hold(g_allocations.lock);
+        const openrac::Result<gaddr> address = place_block(request);
+
+        // The mod only sees 0, so the log says why.
+        if (!address) {
+            tell_block_refused(request, address.error().message);
+            return 0;
+        }
+
+        return *address;
+    });
+}
+
 }  // extern "C"
 
 namespace {
@@ -577,12 +775,18 @@ std::optional<std::size_t> metadata_bytes() {
         required += sizeof(StringMetadata) + text.size();
     }
 
+    // Each mod's block adds its record and its key.
+    for (const auto& [key, block] : g_allocations.blocks) {
+        (void)block;
+        required += sizeof(BlockMetadata) + key.size();
+    }
+
     return required;
 }
 
 // Writes the map's records into `bytes` (`capacity` bytes) from `at`: the literals, each record
-// followed by its bytes, then the translated statics. Returns where they end; nothing when they
-// would pass `capacity`. The caller holds g_allocations.lock.
+// followed by its bytes, the translated statics, then the mods' blocks. Returns where they end;
+// nothing when they would pass `capacity`. The caller holds g_allocations.lock.
 std::optional<std::size_t> write_metadata_records(
     std::uint8_t* bytes, std::size_t capacity, std::size_t at
 ) {
@@ -615,6 +819,21 @@ std::optional<std::size_t> write_metadata_records(
         at += sizeof(item);
     }
 
+    // Then the mods' blocks, each record followed by its key.
+    for (const auto& [key, block] : g_allocations.blocks) {
+        const BlockMetadata item{block.address, block.size, static_cast<std::uint32_t>(key.size())};
+
+        // Stop before writing past the buffer.
+        if (at + sizeof(item) + key.size() > capacity) {
+            return std::nullopt;
+        }
+
+        std::memcpy(bytes + at, &item, sizeof(item));
+        at += sizeof(item);
+        std::copy_n(key.data(), key.size(), bytes + at);
+        at += key.size();
+    }
+
     return at;
 }
 
@@ -634,8 +853,8 @@ bool metadata_header_valid(
            && a.strings_end >= GUEST_STRINGS && a.strings_end <= GUEST_STRINGS + GUEST_STRINGS_SIZE
            && a.statics_end <= GUEST_STATICS + GUEST_STATICS_SIZE && a.statics_end >= GUEST_STATICS
            && a.statics_end <= a.static_sites_begin && a.static_sites_begin >= kStaticSitesBegin
-           && a.static_sites_begin <= kStaticSitesEnd
-           && std::memcmp(&a, &expected, sizeof(expected)) == 0;
+           && a.static_sites_begin <= kStaticSitesEnd && a.blocks_end >= GUEST_MOD_BLOCKS
+           && a.blocks_end <= kBlocksEnd && std::memcmp(&a, &expected, sizeof(expected)) == 0;
 }
 
 // A snapshot's allocation map as it is read: its bytes and how far the reading has come.
@@ -719,6 +938,45 @@ bool read_metadata_sites(
     return true;
 }
 
+// Reads the `header.blocks_count` mods' blocks from `in` into `blocks`; returns false when the map
+// is damaged.
+bool read_metadata_blocks(
+    MetadataReader& in, const AllocationMetadataHeader& header, std::map<std::string, Block>& blocks
+) {
+    // Read each block's record and its key.
+    for (std::uint32_t i = 0; i < header.blocks_count; ++i) {
+        // The record must lie inside the buffer.
+        if (sizeof(BlockMetadata) > in.size - in.at) {
+            return false;
+        }
+
+        BlockMetadata item{};
+
+        std::memcpy(&item, in.bytes + in.at, sizeof(item));
+        in.at += sizeof(item);
+
+        // A block needs a size, its key in the buffer and an aligned place below the saved end.
+        if (item.size == 0 || item.key_size == 0 || item.key_size > in.size - in.at
+            || item.address < GUEST_MOD_BLOCKS || item.address % kBlockAlign != 0
+            || item.address > header.allocations.blocks_end
+            || item.size > header.allocations.blocks_end - item.address) {
+            return false;
+        }
+
+        // The key's bytes, read as the chars a std::string holds.
+        std::string key(reinterpret_cast<const char*>(in.bytes + in.at), item.key_size);
+
+        in.at += item.key_size;
+
+        // Two records for one block mean the map is damaged.
+        if (!blocks.emplace(std::move(key), Block{item.address, item.size}).second) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 // Returns true when no two of `ranges` (start, end) overlap; sorts them by start.
 bool disjoint(std::vector<std::pair<gaddr, gaddr>>& ranges) {
     std::sort(ranges.begin(), ranges.end());
@@ -734,16 +992,17 @@ bool disjoint(std::vector<std::pair<gaddr, gaddr>>& ranges) {
     return true;
 }
 
-// Returns true when no two translated statics of `sites` overlap.
-bool sites_disjoint(const std::map<std::uint64_t, StaticSite>& sites) {
+// Returns true when no two of `places` (the translated statics or the mods' blocks) overlap.
+template <typename Key, typename Place>
+bool places_disjoint(const std::map<Key, Place>& places) {
     std::vector<std::pair<gaddr, gaddr>> ranges;
 
-    ranges.reserve(sites.size());
+    ranges.reserve(places.size());
 
-    // Each translated static's range, start to end.
-    for (const auto& [id, site] : sites) {
-        (void)id;
-        ranges.emplace_back(site.address, site.address + site.size);
+    // Each one's range, start to end.
+    for (const auto& [key, place] : places) {
+        (void)key;
+        ranges.emplace_back(place.address, place.address + place.size);
     }
 
     return disjoint(ranges);
@@ -765,6 +1024,25 @@ bool strings_disjoint(const std::unordered_map<std::string, gaddr>& strings, gad
     return disjoint(ranges) && (ranges.empty() || ranges.back().second <= strings_end);
 }
 
+// The maps a snapshot's records give, read before any replaces the process's own.
+struct MetadataMaps {
+    std::unordered_map<std::string, gaddr> strings;  // Each literal's address, by its bytes.
+    std::map<std::uint64_t, StaticSite> sites;       // Each translated static, by its site id.
+    std::map<std::string, Block> blocks;             // Each mod's block, by its key.
+};
+
+// Reads the records after the map's `header` from `in` into `maps`; returns false when the map is
+// damaged. The records must fill the buffer exactly, and no two places may overlap.
+bool read_metadata_records(
+    MetadataReader& in, const AllocationMetadataHeader& header, MetadataMaps& maps
+) {
+    return read_metadata_strings(in, header, maps.strings)
+           && read_metadata_sites(in, header, maps.sites)
+           && read_metadata_blocks(in, header, maps.blocks) && in.at == in.size
+           && places_disjoint(maps.sites) && places_disjoint(maps.blocks)
+           && strings_disjoint(maps.strings, header.allocations.strings_end);
+}
+
 }  // namespace
 
 extern "C" {
@@ -776,16 +1054,8 @@ size_t openrac_guest_snapshot_metadata_capacity(void) {
 size_t openrac_guest_snapshot_metadata_size(void) {
     const std::scoped_lock hold(g_allocations.lock);
 
-    std::size_t size =
-        sizeof(AllocationMetadataHeader) + g_allocations.static_sites.size() * sizeof(SiteMetadata);
-
-    // Each literal adds its record and its bytes.
-    for (const auto& [text, address] : g_allocations.strings) {
-        (void)address;
-        size += sizeof(StringMetadata) + text.size();
-    }
-
-    return size;
+    // 0 for a map that cannot be saved.
+    return metadata_bytes().value_or(0);
 }
 
 int openrac_guest_snapshot_metadata_save(void* output, size_t capacity, size_t* used) {
@@ -812,9 +1082,13 @@ int openrac_guest_snapshot_metadata_save(void* output, size_t capacity, size_t* 
     header.version = kAllocationMetadataVersion;
     header.strings_count = static_cast<std::uint32_t>(g_allocations.strings.size());
     header.sites_count = static_cast<std::uint32_t>(g_allocations.static_sites.size());
+    header.blocks_count = static_cast<std::uint32_t>(g_allocations.blocks.size());
     header.used = static_cast<std::uint32_t>(*required);
     header.allocations =
-        {g_allocations.strings_next, g_allocations.statics_next, g_allocations.static_sites_begin};
+        {g_allocations.strings_next,
+         g_allocations.statics_next,
+         g_allocations.static_sites_begin,
+         g_allocations.blocks_next};
     const std::optional<std::size_t> at = write_metadata_records(bytes, capacity, sizeof(header));
 
     // The records did not fit the buffer.
@@ -848,20 +1122,11 @@ int openrac_guest_snapshot_metadata_load(
         return -1;
     }
 
-    std::unordered_map<std::string, gaddr> strings;
-    std::map<std::uint64_t, StaticSite> sites;
+    MetadataMaps maps;
     MetadataReader in{static_cast<const std::uint8_t*>(input), size, sizeof(header)};
 
-    // Read the literals and then the translated statics into new maps, so a bad snapshot leaves
-    // the current ones as they were; the records must fill the buffer exactly.
-    if (!read_metadata_strings(in, header, strings) || !read_metadata_sites(in, header, sites)
-        || in.at != size) {
-        return -1;
-    }
-
-    // The maps must hold one entry per record, and no two statics or literals may overlap.
-    if (sites.size() != header.sites_count || strings.size() != header.strings_count
-        || !sites_disjoint(sites) || !strings_disjoint(strings, header.allocations.strings_end)) {
+    // Read the records into new maps, so a bad snapshot leaves the current ones as they were.
+    if (!read_metadata_records(in, header, maps)) {
         return -1;
     }
 
@@ -871,11 +1136,13 @@ int openrac_guest_snapshot_metadata_load(
     // translated call sites refresh their host-side cached addresses.
     const std::scoped_lock hold(g_allocations.lock);
 
-    g_allocations.strings = std::move(strings);
-    g_allocations.static_sites = std::move(sites);
+    g_allocations.strings = std::move(maps.strings);
+    g_allocations.static_sites = std::move(maps.sites);
+    g_allocations.blocks = std::move(maps.blocks);
     g_allocations.strings_next = header.allocations.strings_end;
     g_allocations.statics_next = header.allocations.statics_end;
     g_allocations.static_sites_begin = header.allocations.static_sites_begin;
+    g_allocations.blocks_next = header.allocations.blocks_end;
     g_allocations.generation.fetch_add(1, std::memory_order_relaxed);
     g_allocations.cache_generation.fetch_add(1, std::memory_order_relaxed);
 

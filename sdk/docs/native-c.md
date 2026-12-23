@@ -132,6 +132,18 @@ the decompilation's progress.
   call, by its name in this disc's build or by code address.
 - `api->stack_push(size, &saved)` / `api->stack_pop(saved)` give room on the
   game's stack for a call that takes the address of a local.
+- `api->guest_block(mod, "icons", size, 16)` (1.43) gives a block of game memory
+  that level loads leave alone, for data the game itself has to read (HUD
+  pictures, tables). The same name gives the same block again.
+  - All mods share 380 KB. A block never grows, so ask for the most you need the
+    first time.
+  - 0 means you got none. The log says why: no room left, a bad argument, or a
+    game without it (Deadlocked). Keep working without the block.
+  - A new block is all zeros: fill it when you see that.
+  - The game loads its own tables again with each level. Point them at your
+    block again after a load.
+  - Ask for the address each time you use it. A savestate from another run can
+    move the block or bring it back empty. Never write the address in a save.
 
 A mod for both discs keeps a table of the addresses and names it uses on each
 and picks one by `api->version` (`"pal"`, `"ntsc"`).

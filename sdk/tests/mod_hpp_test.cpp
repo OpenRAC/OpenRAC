@@ -2982,6 +2982,27 @@ int main() {
         static_assert(openrac::Mod::text_line_key("Hello") == 0xF55C314Bu);
     }
 
+    // Interface 1.43: a block of the game's RAM, 16-byte aligned unless asked, 0 where the port
+    // lacks it (an older minor, or a table that stops before it).
+    {
+        api.guest_block = [](openrac_mod*, const char* name, std::uint32_t size,
+                             std::uint32_t align) {
+            return std::string(name) == "icons" ? 0xA0000u + size + align : 0u;
+        };
+        CHECK(mod.has_guest_block() && mod.guest_block("icons", 64) == 0xA0000u + 64 + 16);
+        CHECK(mod.guest_block("icons", 64, 128) == 0xA0000u + 64 + 128);
+        for (int older = 0; older < 2; ++older) {
+            if (older == 0) {
+                api.api_minor = 42;
+            } else {
+                api.size = static_cast<std::uint32_t>(offsetof(openrac_api, guest_block));
+            }
+            CHECK(!mod.has_guest_block() && mod.guest_block("icons", 64) == 0);
+            api.api_minor = OPENRAC_MOD_API_MINOR;
+            api.size = sizeof api;
+        }
+    }
+
     // Interface 1.33: the game's camera shake, handed to the port as it is and refused where the
     // port lacks it (an older minor, or a table that stops before it).
     {
