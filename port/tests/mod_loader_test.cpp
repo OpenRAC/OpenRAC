@@ -1120,6 +1120,43 @@ void check_a_new_game_after_a_save(const fs::path& card) {
     CHECK(times_seen(13100) == 1);
 }
 
+// Checks that a loaded save the game writes again before it plays it keeps its mods' data, which the
+// mod then gets, and that a blank slot written there still loses it.
+void test_a_loaded_save_written_again_keeps_its_data(const fs::path& card) {
+    const fs::path save5 = card / "save5.bin";
+    const fs::path data5 = save5.string() + ".moddata";
+
+    const std::string kept =
+        R"({"format": 1, "mods": {"test-a": {"version": "1.0.0", "data": "eHl6"}}})";
+
+    write(save5, "S5");
+    write(data5, kept);
+    g_phase = OPENRAC_GAME_PHASE_LOADING;
+    openrac_game_save_read(save5.string().c_str(), 5);
+    openrac_game_save_written(save5.string().c_str(), 1);
+    std::ifstream in(data5, std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+
+    in.close();
+    CHECK(text == kept);
+
+    // The game plays the save: the mod is told of its 3 bytes, "xyz".
+    g_records.clear();
+    g_save_slot = 5;
+    g_phase = OPENRAC_GAME_PHASE_PLAYING;
+    mods::frame();
+    CHECK(times_seen(13103) == 1 && times_seen(13200 + 'x') == 1);
+
+    // A blank slot has no game for the data to belong to.
+    openrac_game_save_read(save5.string().c_str(), 5);
+    openrac_game_save_written(save5.string().c_str(), 0);
+    CHECK(!fs::exists(data5));
+
+    // The next check starts from a new game, with no data and no save read.
+    openrac_game_new_game();
+    mods::frame();
+}
+
 // Checks that a save written without the mod's data removes its data file, and unloads the mod.
 void check_a_save_without_data(const fs::path& card) {
     const fs::path save3 = card / "save3.bin";
@@ -1142,6 +1179,7 @@ void a_mods_data_goes_with_the_saves(const fs::path& plugins, const fs::path& di
     check_a_read_save_is_played(card);
     check_a_new_game_starts_with_none();
     check_a_new_game_after_a_save(card);
+    test_a_loaded_save_written_again_keeps_its_data(card);
     check_a_save_without_data(card);
 }
 

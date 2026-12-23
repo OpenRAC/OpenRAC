@@ -1069,6 +1069,8 @@ std::map<std::string, std::vector<std::uint8_t>, std::less<>> g_save_read_data;
 int g_save_read_slot = -1;
 std::uint32_t g_save_reads = 0;
 std::uint32_t g_save_taken = 0;
+// The path of the save read whole last; empty when none was read.
+std::string g_save_read_path;
 // The slot of the save the game in progress plays, -1 for a new game (or none).
 int g_save_playing = -1;
 // A new game started (the host said so): the mods are told at the next tick.
@@ -1148,8 +1150,14 @@ fs::path save_data_path(const char* save) {
 }
 
 // lib/mc.c: the game has written the save at `path`. Every loaded mod's data goes beside it,
-// written whole (a hidden file renamed over it); a save with none, or a blank slot, keeps none.
+// written whole (a hidden file renamed over it); a save with none, or a blank slot, keeps none. A
+// loaded save the game writes again before it plays it keeps the data it has.
 void save_written(const char* path, int players) {
+    // The mods get a loaded save's data at its first tick (follow_saves); until then the file has it.
+    if (players != 0 && g_save_reads != g_save_taken && g_save_read_path == path) {
+        return;
+    }
+
     const fs::path file = save_data_path(path);
     std::error_code e;
     std::string members;
@@ -1205,6 +1213,7 @@ void save_written(const char* path, int players) {
 void save_read(const char* path, int slot) {
     g_save_read_data.clear();
     g_save_read_slot = slot;
+    g_save_read_path = path;
     ++g_save_reads;
     std::string text;
     const fs::path file = save_data_path(path);
@@ -1311,6 +1320,7 @@ void reset_save_data() {
     g_save_data.clear();
     g_save_read_data.clear();
     g_save_read_slot = -1;
+    g_save_read_path.clear();
     g_save_reads = 0;
     g_save_taken = 0;
     g_save_playing = -1;
