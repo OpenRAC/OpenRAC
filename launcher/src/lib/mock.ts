@@ -5010,6 +5010,7 @@ export async function mockCall(
       return delay(null);
     case "update_check":
     case "launcher_update_check":
+    case "forge_releases":
       return delay(null);
     case "launcher_python_busy":
       return delay(false);

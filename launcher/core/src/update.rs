@@ -13,6 +13,8 @@ use minisign_verify::{PublicKey, Signature};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::remote::{Fetch, Hosts};
+
 /// The platform key of the Android launcher in the manifest.
 pub const ANDROID: &str = "android-aarch64";
 
@@ -278,6 +280,34 @@ pub fn release_for(manifest: &str, platform: &str, current: &str, switching: boo
     }))
 }
 
+/// REPOSITORY's release tagged `tag` on Forgejo (None: there is none), or without a tag its newest
+/// releases, as the API answers.
+pub fn forge_releases(
+    fetch: &dyn Fetch,
+    hosts: &Hosts,
+    repository: &str,
+    tag: Option<&str>,
+) -> Result<Option<Value>, String> {
+    // Both come from the page and go into an address: only what a repository or a tag is made of.
+    let plain = |s: &str| {
+        !s.is_empty() && s != "." && s != ".." && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+    };
+    if !repository.split_once('/').is_some_and(|(owner, name)| plain(owner) && plain(name)) {
+        return Err(format!("{repository} is not a repository"));
+    }
+    let releases = format!("{}/repos/{repository}/releases", hosts.forge);
+    let url = match tag {
+        Some(tag) if plain(tag) => format!("{releases}/tags/{tag}"),
+        Some(tag) => return Err(format!("{tag} is not a release's tag")),
+        None => format!("{releases}?limit=50"),
+    };
+    match fetch.get(&url, true) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map(Some).map_err(|e| format!("{url}: {e}")),
+        Err(e) if e.ends_with("not found") => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 fn decoded(base64: &str, what: &str) -> Result<String, String> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(base64.trim())
@@ -337,6 +367,32 @@ mod tests {
     const PUBLIC_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEEzMzRGOTAwNkNDNzQ4REUKUldUZVNNZHNBUGswbzVDVk5MRCt6ZExLaHNIOWFaN1pFWGF4M3FYOGE4TjFERE83alY5TFplYmwK";
     const SIGNATURE: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUZVNNZHNBUGswb3lNeGtLY0YvTm1aTm9DQlVkZlQrVWtWeS9tcW9pNVYvbE1Ndkh5bVd4V0E0L0luMDZ0WDRRam9PcHdTT2NoWFdydmN0SzdqTG5TanZKbllvMFpXYkFVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzkyMzIzNTkwCWZpbGU6ZGF0YS5iaW4KUUJjTDRxT0FNVHBhK0Z1VVhoNlIxeUYxRGN5eFJsNkJSVXhJb2g4VW1Fd2JNZ3NUY2V6UEhEcEdvM2NWQkl3U1htMkhuNWJBWk1rNGJNejJReFFpQnc9PQo=";
     const DATA: &[u8] = b"OpenRAC update test data\n";
+
+    struct Forge;
+
+    impl Fetch for Forge {
+        fn get(&self, url: &str, _api: bool) -> Result<Vec<u8>, String> {
+            match url.strip_prefix("https://forge.test/repos/o/r/releases") {
+                Some("/tags/launcher-stable") => Ok(br#"{"name":"v1.2.0"}"#.to_vec()),
+                Some("?limit=50") => Ok(b"[]".to_vec()),
+                Some("/tags/broken") => Err(format!("{url} could not be fetched (HTTP 502)")),
+                _ => Err(format!("{url}: not found")),
+            }
+        }
+    }
+
+    #[test]
+    fn reads_forgejo_releases() {
+        let hosts = Hosts { forge: "https://forge.test".into(), ..Hosts::default() };
+        let ask = |repository: &str, tag: Option<&str>| forge_releases(&Forge, &hosts, repository, tag);
+        assert_eq!(ask("o/r", Some("launcher-stable")).unwrap().unwrap()["name"], "v1.2.0");
+        assert_eq!(ask("o/r", None).unwrap(), Some(serde_json::json!([])));
+        assert_eq!(ask("o/r", Some("launcher-dev-x")).unwrap(), None);
+        assert!(ask("o/r", Some("broken")).unwrap_err().contains("HTTP 502"));
+        for (repository, tag) in [("o", None), ("o/r/x", None), ("../r", None), ("o/r", Some("a/../b"))] {
+            assert!(ask(repository, tag).is_err(), "{repository} {tag:?}");
+        }
+    }
 
     #[test]
     fn switches_channels() {

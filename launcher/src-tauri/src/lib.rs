@@ -198,7 +198,11 @@ async fn launcher_update_check(
             });
         }
         let updater = builder.endpoints(vec![url]).and_then(|b| b.build()).map_err(|e| e.to_string())?;
-        let Some(update) = updater.check().await.map_err(update_check_error)? else { return Ok(None) };
+        let found = updater.check().await.map_err(|e| {
+            launcher_log::line(&format!("update check: {}: {e:?}", source.manifest));
+            update_check_error(e)
+        })?;
+        let Some(update) = found else { return Ok(None) };
         let date = update.raw_json.get("pub_date").cloned();
         let (current_version, version, body, raw_json) =
             (update.current_version.clone(), update.version.clone(), update.body.clone(), update.raw_json.clone());
@@ -217,6 +221,18 @@ async fn launcher_update_check(
         let _ = (webview, channel, branch);
         Err("on Android the launcher updates through update_check".into())
     }
+}
+
+/// A Forgejo repository's release tagged TAG, or its newest releases (core update.rs). Asked here
+/// because Forgejo sends no CORS header, so the web view may not.
+#[tauri::command]
+async fn forge_releases(repository: String, tag: Option<String>) -> Result<Option<serde_json::Value>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use openrac_launcher_core::remote::{Curl, Hosts};
+        openrac_launcher_core::update::forge_releases(&Curl, &Hosts::default(), &repository, tag.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -3927,6 +3943,7 @@ pub fn run() {
             android::background_status,
             android::tools_ready,
             launcher_update_check,
+            forge_releases,
             launcher_python_busy,
             android::update_check,
             android::update_install,

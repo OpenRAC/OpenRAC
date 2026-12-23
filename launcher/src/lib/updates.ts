@@ -212,6 +212,14 @@ export function gitHubRefusal(res: Response, where: string, now = Date.now()): s
   return `GitHub answered ${res.status} (${where})`;
 }
 
+/** A Forgejo repository's release tagged TAG, or its newest releases (null). Forgejo sends no CORS
+ *  header, so the launcher asks from Rust, outside the web view. */
+async function askForge(source: UpdateSource, tag: string | null): Promise<Response> {
+  const found = await api.forgeReleases(source.repository, tag);
+
+  return new Response(JSON.stringify(found), { status: found === null ? 404 : 200 });
+}
+
 /** The newest release of SOURCE's channel from its server's API, when the updater could not say:
  *  a release with no build for this system, or no updater at all. */
 export async function checkRelease(
@@ -228,12 +236,18 @@ export async function checkRelease(
   let res: Response;
 
   try {
-    res = await fetch(`${server.api}/releases/${release}`, {
-      headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(4000),
-    });
-  } catch {
-    throw new Error(`${server.host} could not be reached (${where})`);
+    res =
+      inTauri && !server.github
+        ? await askForge(source, channel)
+        : await fetch(`${server.api}/releases/${release}`, {
+            headers: { Accept: "application/json" },
+            signal: AbortSignal.timeout(4000),
+          });
+  } catch (e) {
+    // Rust answers with the reason, as text.
+    const why = typeof e === "string" ? e : `${server.host} could not be reached`;
+
+    throw new Error(`${why} (${where})`, { cause: e });
   }
 
   // No release where this launcher looks is not "the latest": a fork's builds publish none until
@@ -306,13 +320,12 @@ export async function devBranches(source: UpdateSource): Promise<string[]> {
   const server = releaseServer(source);
 
   try {
-    const res = await fetch(
-      `${server.api}/releases?${server.github ? "per_page=100" : "limit=50"}`,
-      {
-        headers: { Accept: "application/json" },
-        signal: AbortSignal.timeout(4000),
-      },
-    );
+    const res = server.github
+      ? await fetch(`${server.api}/releases?per_page=100`, {
+          headers: { Accept: "application/json" },
+          signal: AbortSignal.timeout(4000),
+        })
+      : await askForge(source, null);
 
     if (!res.ok) return [];
     const releases = (await res.json()) as ReleaseResponse[];
@@ -327,7 +340,7 @@ export async function devBranches(source: UpdateSource): Promise<string[]> {
 
 /**
  * Checks for updates using the official Tauri updater plugin first.
- * Falls back to the release server's API (checkRelease) if the updater is unavailable.
+ * Falls back to the release server's API (checkRelease) only if the updater fails.
  * Null when this launcher is the newest; throws when no release could be found to compare with.
  */
 export async function checkForUpdate(
@@ -399,6 +412,9 @@ export async function checkForUpdate(
           switchTo: switching ? channel : null,
         };
       }
+
+      // The updater read the manifest: this launcher is the newest.
+      return null;
     } catch (e) {
       if (String(e).includes(NO_BUILD_FOR_PLATFORM)) {
         const release = await checkRelease(currentVersion, source, switching);

@@ -954,6 +954,9 @@ export const api = {
   /** A desktop: Tauri's updater asked at the channel's manifest; its update, or null. */
   launcherUpdateCheck: (channel: UpdateChannel, branch: string | null) =>
     call<LauncherUpdate | null>("launcher_update_check", { channel, branch }),
+  /** A Forgejo repository's release tagged TAG (null: none), or its newest releases. */
+  forgeReleases: (repository: string, tag: string | null) =>
+    call<unknown>("forge_releases", { repository, tag }),
   launcherPythonBusy: () => call<boolean>("launcher_python_busy"),
   /** Android: downloads the release's APK, checks its signature, opens Android's installer. */
   updateInstall: (url: string, signature: string) =>
