@@ -423,7 +423,7 @@ void set_target_mobys(SceneFrame& frame) {
     };
 
     // Over a world drawn under a menu, the menu's mobys go on the screen at their markers.
-    if (scene.world_under_menu) {
+    if (scene.world_under_menu || (scene.backdrop && !scene.target_mobys.empty())) {
         frame.input.screen_mobys =
             [&owner,
              &scene](std::uint64_t marker, const renderer::RenderTarget& target, bool clear_depth) {

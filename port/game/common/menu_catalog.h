@@ -70,6 +70,7 @@ enum class Id : std::uint8_t {
     Anisotropy,
     DrawDistance,
     ActiveDistance,
+    LiveMapBackdrop,
     FrameRate,
     FrameCap,
     VSync,

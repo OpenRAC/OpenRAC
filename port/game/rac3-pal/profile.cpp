@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "game/common/moby_proc.h"
+#include "game/rac3-pal/backdrop_water.h"
 #include "openrac/guest.h"
 #include "renderer/math.h"
 
@@ -725,8 +726,12 @@ public:
         return kShipWorld - kShipScene + rac3_loading_scene();
     }
 
-    // Level 39 is the multiplayer menus (the multiplayer executable's, host/mp.c): its picture is
-    // the 2D path alone, as the title's.
+    // Only menu flights supply a water mesh. The game draws moving water during play.
+    [[nodiscard]] LevelGeometryPreparer backdrop_geometry_preparer() const override {
+        return prepare_backdrop;
+    }
+
+    // Level 39 owns the multiplayer menus. Its world is optional (host/mp_backdrop_menu.c).
     [[nodiscard]] bool level_is_menus(int number) const override { return number == 39; }
 
     // The front end's menus are 2D alone (the picture behind them is a 2D record, picture.c): no

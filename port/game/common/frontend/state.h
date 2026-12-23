@@ -32,6 +32,7 @@
 #include "enhanced/renderer/bloom.h"
 #include "game/common/controls_store.h"
 #include "game/common/debug_camera.h"
+#include "game/common/frontend/backdrop.h"
 #include "game/common/frontend/geometry.h"
 #include "game/common/frontend/render_worker.h"
 #include "game/common/frontend/sleeping_mobys.h"
@@ -83,6 +84,7 @@ constexpr std::uint64_t pose_key(std::uint32_t address, std::uint32_t model) {
 // (between), and the last tick's camera and moby matrices to move them from.
 struct Kept {
     int level = -3;                // the level the mobys belong to: another one starts over
+    bool backdrop = false;         // The scenery comes from a map outside the running program.
     bool gameplay_camera = false;  // The level was in normal play when this camera was captured.
     bool cutscene = false;         // Captured game state, never queried by the render worker.
     // The game's state this tick and the last.
@@ -495,6 +497,7 @@ struct State {
     bool keyboard_taken = false;  // a mod took the keyboard (take_keyboard)
     // The scene the render worker records.
     SceneRenderState render;
+    Backdrop backdrop;  // A menu can request a map for this tick only.
     // The renderer owns the HUD, which consumes uploads on skipped ticks.
     renderer::DirectRenderer* hud = nullptr;
     renderer::FrameBuffer picture;  // show_picture's: a movie frame, a boot still

@@ -61,6 +61,8 @@ constexpr Entry kEntries[] = {
      "What far things do in the picture. The game always runs as on the console. Match animates "
      "the far things the game has not woken yet, in the picture only; Original shows them "
      "standing still."},
+    {Id::LiveMapBackdrop, Tab::Graphics, "Picture", kSwitch, kD, "Live map backdrop",
+     "Fly through maps behind the online menus. Low effects detail keeps the still picture."},
     {Id::FrameRate, Tab::Graphics, "Frames", kChoice, kAG, "Frame rate",
      "Original keeps the console's rate. The others draw extra frames between the game's ticks: "
      "as fast as the display, up to a cap, or without a limit. At the game's own rate (60 on a "
@@ -366,6 +368,7 @@ constexpr std::array<const char*, kIds> kOptionNames = {
     "anisotropy",
     "draw_distance",
     "active_distance",
+    "live_map_backdrop",
     "frame_rate",
     "frame_cap",
     "vsync",

@@ -271,6 +271,11 @@ std::optional<Item> screen_item(Id id, std::uint8_t where) {
             return row_choice(kDrawDistance);
         case Id::ActiveDistance:
             return row_choice(kActiveDistance);
+        case Id::LiveMapBackdrop:
+            it.shown = openrac_game_front_end && openrac_game_front_end->backdrop_camera;
+            it.enabled = set.effects_detail != renderer::render_opt::EffectsDetail::Low;
+            it.on = set.show_map_backdrop();
+            return it;
         case Id::FrameRate:
             return row_choice(kFrameRate);
         // An entry of another part.
@@ -863,6 +868,7 @@ ItemPart item_part(Id id) {
         case Id::Anisotropy:
         case Id::DrawDistance:
         case Id::ActiveDistance:
+        case Id::LiveMapBackdrop:
         case Id::FrameRate:
             return &screen_item;
         case Id::FrameCap:
@@ -1096,6 +1102,10 @@ std::optional<bool> screen_act(Id id, int by) {
             return false;
         case Id::ActiveDistance:
             change_setting(kActiveDistance, by);
+            return false;
+        case Id::LiveMapBackdrop:
+            set.live_map_backdrop = !set.live_map_backdrop;
+            changed();
             return false;
         case Id::FrameRate:
             change_setting(kFrameRate, by);
@@ -1597,6 +1607,7 @@ ActPart act_part(Id id) {
         case Id::Anisotropy:
         case Id::DrawDistance:
         case Id::ActiveDistance:
+        case Id::LiveMapBackdrop:
         case Id::FrameRate:
             return &screen_act;
         case Id::FrameCap:

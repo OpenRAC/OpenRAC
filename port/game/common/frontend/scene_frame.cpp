@@ -666,7 +666,8 @@ void set_camera(SceneFrame& frame) {
     input.clear_colour = clear_colour(frame, has_camera);
     set_buckets(frame);
     input.camera = drawn.value_or(camera);
-    input.pvs_bypass = mods::host_camera_overridden()
+    // A menu camera travels outside the grid authored for players on the ground.
+    input.pvs_bypass = scene.backdrop || mods::host_camera_overridden()
                        || (scene.gameplay_camera && mods::camera_visibility_bypassed());
     open_lens(frame, has_camera);
 

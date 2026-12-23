@@ -15,7 +15,8 @@
 // order is its own (no tie or shrub groups, a point light grid at 0x78). Of
 // Going Commando's 40-word header only the light bank (0x04) and the
 // environment transitions (0x84) are placed (gameplay.cpp); its other sections
-// read as absent. The other sequels' are not known here. Sections read elsewhere: tie and shrub
+// read as absent. Up Your Arsenal also places level settings (0x00), with fog distances
+// already in 1/1024 units and intensities in 0..255. Sections read elsewhere: tie and shrub
 // instances (the geometry readers), the directional lights (lighting), sound
 // instances and environment sample points (sound), help messages (text).
 // The shapes and grind paths are volumes.h; the cameras cameras.h; the

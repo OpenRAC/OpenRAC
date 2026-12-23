@@ -177,6 +177,7 @@ enum class Var : std::uint16_t {
     ProfileMobyColour,
     PvsOff,
     Rac2DeathTrace,
+    Rac3Backdrop,
     Rac3Chains,
     Rac3FlightLog,
     Rac3FrontDemo,

@@ -310,9 +310,9 @@
 #define RAC3_MADDR_0x002412DCu 0x0024145Cu
 /* release.json: the two font headers: the multiplayer core's FontUpload and FontSelect (PAL mp_func_00280B18 / mp_func_00280D98) and level 39's and the maps' FontSelect copies (PAL mp_func_L39_00591BA0, NTSC-U mp_func_L40_0045DC68 among others) read and write it; NTSC-U's translation has it 0x180 on, as the core's other globals there (0x002412DC, 0x00241A00) (NTSC-U adds 0x15D8 to 0x00240000) */
 #define RAC3_MADDR_0x00241458u 0x002415D8u
-/* as far into the payload's record at PAL 0x00240780 (NTSC-U 0x00240900), 0x1248 bytes on both */
+/* release.json: glyph tables at font headers +8, both discs' 0x1248-byte record +0xCE0 */
 #define RAC3_MADDR_0x00241460u 0x002415E0u
-/* as far into the payload's record at PAL 0x00240780 (NTSC-U 0x00240900), 0x1248 bytes on both */
+/* release.json: kerning at font headers +16, both discs' 0x1248-byte record +0xCE8 */
 #define RAC3_MADDR_0x00241468u 0x002415E8u
 /* release.json: the font FontSelect chose last: the multiplayer core's FontUpload and FontSelect (PAL mp_func_00280B18 / mp_func_00280D98) and level 39's and the maps' FontSelect copies (PAL mp_func_L39_00591BA0, NTSC-U mp_func_L40_0045DC68 among others) read and write it; NTSC-U's translation has it 0x180 on, as the core's other globals there (0x002412DC, 0x00241A00) (NTSC-U's map copies store it at 0x002415F0) */
 #define RAC3_MADDR_0x00241470u 0x002415F0u

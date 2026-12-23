@@ -149,6 +149,9 @@ static inline void openrac_frame_anchor_at(gaddr cursor) {
 
 /* The world (OPENRAC_DRAW_* layers) is drawn here: the 2D before it goes under the world. */
 void openrac_frame_world(unsigned layers);
+/* Draws the selected level behind a menu, or cycles through first to last for a negative selection.
+ * A nonnegative time freezes a selected flight in seconds. Without scenery the 2D picture stays. */
+void openrac_frame_backdrop(int first, int last, int selected, float seconds);
 /* The world's moby pass starts here: effect strips sent before it are drawn before the mobys. */
 void openrac_frame_world_mobys(void);
 /* The `count` mobys at `mobys` that the world's moby pass finds hidden (MobyProc's mode bits 0x81):

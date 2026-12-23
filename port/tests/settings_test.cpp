@@ -994,6 +994,7 @@ std::vector<std::string> picture_keys() {
         "render_scale",
         "msaa",
         "enhanced_rendering",
+        "live_map_backdrop",
         "enhanced_graphics",
         "volumetric_quality",
         "shadow_quality",
@@ -1184,6 +1185,12 @@ void test_window_and_picture_keys_round_trip(const std::filesystem::path& file) 
     want.render_scale = 75;
     want.msaa = 8;
     want.enhanced_rendering = true;
+#if !defined(__ANDROID__)
+    CHECK(want.show_map_backdrop());
+    want.effects_detail = renderer::render_opt::EffectsDetail::Low;
+    CHECK(!want.show_map_backdrop() && want.live_map_backdrop);
+#endif
+    want.live_map_backdrop = false;
     want.enhanced_graphics = false;
     want.volumetric_quality = renderer::VolumetricQuality::High;
     want.shadow_quality = renderer::ShadowQuality::Low;
@@ -1208,6 +1215,7 @@ void test_window_and_picture_keys_round_trip(const std::filesystem::path& file) 
     CHECK(got.aspect_custom_y == want.aspect_custom_y);
     CHECK(got.gameplay_fov == want.gameplay_fov && got.render_scale == want.render_scale);
     CHECK(got.msaa == want.msaa && got.anisotropy == want.anisotropy);
+    CHECK(!got.live_map_backdrop);
     CHECK(got.enhanced_rendering && !got.enhanced_graphics && !got.enhanced_shadows);
     CHECK(got.volumetric_quality == want.volumetric_quality);
     CHECK(got.shadow_quality == want.shadow_quality && got.shadow_filter == want.shadow_filter);

@@ -440,6 +440,34 @@ reads twice, 1.5 seconds apart, every 10 seconds. A standalone run has no such l
   the name of the function when one is missing.
 - `mp_func_L39_006872E8` and its keyboard twin take their arguments in another order on NTSC-U.
 
+### The map behind the menus
+
+In **Graphics > Picture**, **Live map backdrop** changes the online menus immediately.
+Desktop starts with it on. Android, Low effects detail and installations without usable
+map exports keep the scrolling picture. Low detail preserves the player's saved choice.
+
+With extracted levels, the online front end visits Bakisi Isles through Marcadia Palace
+(levels 40 to 49), spending 23 seconds on each. CREATE GAME follows the current map option
+and staging follows the room's map. Each repeats its own flight. A missing selection uses
+the original image. The tour skips missing maps until the next visit. For a repeatable
+view, see [OPENRAC_RAC3_BACKDROP](DEBUGGING.md#environment-variables-the-probes).
+
+`rac3_front_draw()` calls `rac3_backdrop_draw(level)` after the game's scrolling image and
+before the first panel, with the level of the map the open screen shows. The hook anchors
+`openrac_frame_backdrop` at the lobby's list cursor. A frame with no request returns to
+the program's normal world, including a match on the map the menu was showing.
+
+The window reads a single successor on a worker. It keeps the current view until that
+read succeeds, fades the scenery through black during the upload, then brings the next
+view up under the panels. Only sky, terrain, ties and shrubs come from the map.
+`bake-inputs/gameplay.bin` supplies its atmosphere. On maps with an ocean object a
+static sheet at the exported waterline stands in for the water drawn during play.
+The lobby retains its own 2D and skin cameras. No map program runs in the menu.
+
+`host/mp_backdrop.c` stores five eye and aim pairs per map. A table of distances along
+the eye spline gives a constant travel speed. `rac3_mp_backdrop_test` checks the paths,
+the two tick rates, interrupted choices, missing data and long reads.
+
 ### LOADING
 
 When the room starts its match, the game draws its own LOADING routine (`func_L39_0067A4E0`) while the

@@ -188,6 +188,11 @@ public:
     // Returns immutable preparation for supported exports; no callback keeps retail geometry.
     [[nodiscard]] virtual LevelGeometryPreparer level_geometry_preparer() const { return nullptr; }
 
+    // Adds geometry made by a level's own program when a menu uses just the exported scenery.
+    [[nodiscard]] virtual LevelGeometryPreparer backdrop_geometry_preparer() const {
+        return nullptr;
+    }
+
     // Cloud shadows are opt-in per level.
     [[nodiscard]] virtual renderer::CloudShadowSettings cloud_shadow_defaults(int /*level*/) const {
         return {};

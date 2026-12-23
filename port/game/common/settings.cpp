@@ -769,6 +769,8 @@ bool read_key(const std::string& key, const std::string& value, Settings& s, Fil
         known = parse_listed(value, kSampleCounts, s.msaa);
     } else if (key == "enhanced_rendering") {
         known = parse_bool(value, s.enhanced_rendering);
+    } else if (key == "live_map_backdrop") {
+        known = parse_bool(value, s.live_map_backdrop);
     } else if (key == "enhanced_graphics") {
         known = parse_bool(value, s.enhanced_graphics);
     } else if (key == "volumetric_quality") {
@@ -1291,6 +1293,7 @@ void write_picture_lighting(std::ostream& out, const Settings& s) {
         << "render_scale = " << s.render_scale << "\n"
         << "msaa = " << s.msaa << "\n"
         << "enhanced_rendering = " << (s.enhanced_rendering ? 1 : 0) << "\n"
+        << "live_map_backdrop = " << (s.live_map_backdrop ? 1 : 0) << "\n"
         << "enhanced_graphics = " << (s.enhanced_graphics ? 1 : 0) << "\n"
         << "volumetric_quality = "
         << renderer::kVolumetricQualityKeys[static_cast<int>(s.volumetric_quality)] << "\n"

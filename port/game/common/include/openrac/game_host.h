@@ -581,6 +581,8 @@ typedef struct openrac_front_end {
     /* Photo mode's Ship: Hidden: the classes of the ships, as inclusive ranges {first, last}; a
      * range whose last is 0 ends them. None: the game has no such row. */
     int16_t ship_classes[OPENRAC_SHIP_CLASS_RANGES][2];
+    /* Optional flight over a map behind a menu, with progress from 0 to 1 in game units. */
+    void (*backdrop_camera)(int level, float progress, float eye[3], float target[3]);
 } openrac_front_end;
 
 extern const openrac_front_end* openrac_game_front_end;

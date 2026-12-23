@@ -319,13 +319,13 @@ void test_each_entry_keeps_its_screens() {
         }
     }
 
-    CHECK(per_where[1] == 13);
+    CHECK(per_where[1] == 14);
     CHECK(per_where[2] == 5);
     CHECK(per_where[3] == 74);
     CHECK(per_where[5] == 1);
     CHECK(per_where[7] == 12);
     CHECK(per_where[0] == 0 && per_where[4] == 0 && per_where[6] == 0);
-    CHECK(h == 0x40DD833Du);
+    CHECK(h == 0x94131E2Fu);
 }
 
 // Checks that `name` is lower case letters, digits and _ only.
@@ -353,6 +353,7 @@ void names_each_option_once() {
     }
 
     CHECK(option_named("rumble_strength") == Id::RumbleStrength);
+    CHECK(option_named("live_map_backdrop") == Id::LiveMapBackdrop);
     CHECK(option_named("vsync") == Id::VSync);
     CHECK(option_named("early_lighting_quality") == Id::EarlyLightingQuality);
     CHECK(!option_named("no_such_option"));

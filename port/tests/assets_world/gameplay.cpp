@@ -211,6 +211,11 @@ void settings_and_instances() {
 
     CHECK((l.background_rgb == std::array<s32, 3>{10, 20, 200}));
     CHECK(l.fog_near == 20.0f && l.fog_far == 150.0f && l.death_height == -40.0f);
+    // Up Your Arsenal shares the first offset even though its light and scenery tables differ.
+    const auto air = read_level_settings(GameplayFile(Game::Rac3, bytes));
+
+    CHECK(air.background_rgb == l.background_rgb && air.fog_rgb == l.fog_rgb);
+    CHECK(air.fog_near == l.fog_near && air.fog_far == l.fog_far);
     CHECK(l.has_ship() && l.ship_path == 2 && l.ship_position[1] == 200.0f);
 
     CHECK((read_class_list(file, Section::MobyClasses) == std::vector<s32>{500, 501}));

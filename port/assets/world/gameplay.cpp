@@ -88,7 +88,12 @@ std::optional<std::size_t> pointer_of(Game game, GameplaySection section) {
         return 4 * static_cast<std::size_t>(section);
     }
 
-    // The later games' headers have a different order; only these two sections are placed so far.
+    // Up Your Arsenal keeps the background and fog at the first offset on both discs.
+    if (game == Game::Rac3 && section == GameplaySection::LevelSettings) {
+        return 0;
+    }
+
+    // The later games put their directional lights at the second offset.
     if (section == GameplaySection::DirectionalLights) {
         return 0x04;
     }

@@ -129,6 +129,8 @@ void anchor(gaddr list_cursor);
 // Marks where the world's `layers` (OPENRAC_DRAW_*) are drawn: the 2D before it goes under the
 // world.
 void world(unsigned layers);
+// Records a menu's optional scenery and its fade at the current anchor.
+void backdrop(int first, int last, int selected, float seconds);
 // Marks the start of the world's moby pass: effect strips recorded before it draw before the mobys.
 void world_mobys();
 // Records `count` mobys from `list`, drawn with the camera the game holds now, into the current

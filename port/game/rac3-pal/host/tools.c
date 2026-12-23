@@ -33,6 +33,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "mp_backdrop.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "openrac/hero_mobys.h"
@@ -603,6 +604,7 @@ static unsigned hero_mobys(gaddr* addresses, unsigned capacity) {
 
 /* The front end's words and levels for the window; its `language` is set at install. */
 static openrac_front_end front_end = {
+    .backdrop_camera = rac3_backdrop_camera,
     .levels = RAC3_LEVELS,
     .level_names = level_names,
     .start_level = front_end_start_level,

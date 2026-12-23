@@ -333,6 +333,15 @@ void upload_instances(SceneFrame& frame) {
         return;
     }
 
+    // A backdrop has no live world objects. Only a private HUD preview can need joint matrices.
+    if (frame.scene.backdrop) {
+        if (!frame.scene.target_mobys.empty()) {
+            frame.owner.scene.set_palette(frame.scene.palette);
+        }
+
+        return;
+    }
+
     auto live = blend_instances(frame.scene, frame.output.alpha);
 
     light_review_hero(frame.review_environment, live);

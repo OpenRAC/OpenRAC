@@ -1779,6 +1779,11 @@ bool read_window_events() {
 // Uses the world the game draws now: the level loaded (`level`, -1 the boot program), or one of
 // the boot program's worlds.
 int world_to_draw(std::span<const std::uint8_t> ram, int level) {
+    // A backdrop borrows just the map's scenery. The menu still owns its program and 2D list.
+    if (g->backdrop.drawing && g->render.profile->level_is_menus(level)) {
+        return g->backdrop.cycle.level;
+    }
+
     // A game with flights between planets says which flight world is shown.
     if (openrac_game_flight != nullptr) {
         // A flight in play draws its flight world, numbered from -2 down.
@@ -2753,6 +2758,16 @@ TickMobys pose_mobys(
     bool debug
 ) {
     const profiling::Zone trace("Pose mobys");
+
+    // The lobby may draw a private list (a skin preview), never the map's live objects.
+    if (g->backdrop.drawing) {
+        if (g->moby_cameras.empty()) {
+            return {};
+        }
+
+        under_menu = true;
+        only_own_camera = true;
+    }
 
     // Draw distance (settings.h) for MobyProc's distance test (host::moby_proc_distance_fade).
     if (state.moby_view) {
@@ -4746,6 +4761,12 @@ void give_light_bank(std::span<const std::uint8_t> ram) {
 // Gives the scene this tick's fog and the lights as the game holds them.
 void light_scene(std::span<const std::uint8_t> ram, const host::GameState& state) {
     give_scene_fog(state);
+
+    // The scene has its own baked light sets. No lobby lights or occlusion mask apply.
+    if (g->backdrop.drawing) {
+        return;
+    }
+
     give_light_bank(ram);
 
     // The game's occlusion mask, which picks retail's fallback outside the baked grid.
@@ -4956,7 +4977,7 @@ void keep_tick(
     Kept& k = *g->kept;
 
     // A new level drops everything the last level's ticks kept.
-    if (k.level != g->loaded) {
+    if (k.level != g->loaded || k.backdrop != g->backdrop.drawing) {
         drop_level(k);
     }
 
@@ -4975,7 +4996,15 @@ void keep_tick(
     keep_shadows(k, mobys, adjacent);
 
     keep_scenery(k, mobys, adjacent);
-    keep_modes(k, ram);
+    k.backdrop = g->backdrop.drawing;
+
+    // The level program's camera mode has no bearing on a menu flight.
+    if (k.backdrop) {
+        k.gameplay_camera = k.cutscene = false;
+        k.hero_airborne.reset();
+    } else {
+        keep_modes(k, ram);
+    }
     k.state = state;
     k.has_state = true;
     k.live = std::move(mobys.live);
@@ -5557,6 +5586,11 @@ std::size_t world_split(
     const std::size_t world_marker = decoded.world_marker;
     const std::size_t moby_marker = decoded.moby_marker;
 
+    // The menu's first world marker comes after its flat picture. Its private lists stay above it.
+    if (g->backdrop.drawing && world_marker != SIZE_MAX) {
+        return std::min(world_marker, packet_bytes);
+    }
+
     // Only a level's frame is ordered so: the boot program (title, main menu) starts VU1 programs
     // of its own before its 2D path, and draws its world natively, all of its 2D path after it.
     // A frame with mobys and no VU1 program in its chain (the vendor's menu: its frozen world, then
@@ -6064,6 +6098,11 @@ host::GameState captured_state(
         prepared.reset();
     }
 
+    // A menu supplies its own camera. Private preview lists are resolved by pose_mobys.
+    if (g->backdrop.drawing) {
+        return g->backdrop.camera();
+    }
+
     // Synchronous frames and transitions still capture after acquiring graphics ownership.
     return prepared ? std::move(prepared->state) : g->render.profile->read_state(ram, level);
 }
@@ -6372,7 +6411,8 @@ bool prepare_frame(
     const int level = openrac_game_loaded_overlay();
 
     // Loading and flight transitions need exclusive graphics ownership before changing level resources.
-    if (level < 0 || world_to_draw(ram, level) != g->loaded) {
+    if (level < 0 || g->backdrop.requested || g->backdrop.drawing
+        || world_to_draw(ram, level) != g->loaded) {
         return true;
     }
 
@@ -6432,7 +6472,16 @@ bool frame(
     // The level program loaded now (-1: the boot program, title and menus), as the port knows it.
     const int level = openrac_game_loaded_overlay();
 
+    begin_backdrop_tick(level);
     use_world(ram, level);
+
+    // The menu emitted no terrain pass. Only its private lists can supply mobys.
+    if (g->backdrop.drawing) {
+        draws = kLevelLayers;
+        g->world_camera.reset();
+        g->world_under_menu = false;
+    }
+
     auto prepared = std::exchange(g->prepared_tick, std::nullopt);
     std::optional<stats::Scope> part(std::in_place, "game state");
     host::GameState state = captured_state(ram, level, prepared);

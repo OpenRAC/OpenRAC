@@ -1254,6 +1254,14 @@ void openrac_frame_world(unsigned layers) {
     });
 }
 
+void openrac_frame_backdrop(int first, int last, int selected, float seconds) {
+    OPENRAC_RECORD("openrac_frame_backdrop", backdrop(first, last, selected, seconds));
+    (void)first;
+    (void)last;
+    (void)selected;
+    (void)seconds;
+}
+
 void openrac_frame_world_mobys(void) {
     OPENRAC_RECORD("openrac_frame_world_mobys", world_mobys());
 }

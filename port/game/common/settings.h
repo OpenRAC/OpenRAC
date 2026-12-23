@@ -176,6 +176,12 @@ struct Settings {
         kDefaultGameplayFov;  // Vertical field of view as a percentage of the gameplay camera.
     int render_scale = 100;   // the frame's resolution, as a percentage of the window's picture
     int msaa = 4;             // samples a pixel: 1 (off), 2, 4, 8, 16
+    // Online menus can show a map while the lobby runs. Phones keep the flat picture.
+#if defined(__ANDROID__)
+    bool live_map_backdrop = false;
+#else
+    bool live_map_backdrop = true;
+#endif
     // Ambient occlusion's tuning, used while gtao is on.
     renderer::GtaoSettings gtao_settings;
     // Enhanced rendering at all (port/enhanced; the launcher's Mods entry): read at start, Vulkan
@@ -322,6 +328,16 @@ struct Settings {
     renderer::render_opt::EffectsDetail effects_detail =
         kHandheldDefaults ? renderer::render_opt::EffectsDetail::Medium
                           : renderer::render_opt::EffectsDetail::High;
+
+    // Keep the player's choice while Low effects detail saves the extra map's memory.
+    [[nodiscard]] bool show_map_backdrop() const {
+#if defined(__ANDROID__)
+        return false;
+#else
+        return live_map_backdrop && effects_detail != renderer::render_opt::EffectsDetail::Low;
+#endif
+    }
+
     int anisotropy = 0;  // 0: mode default; otherwise 1 (off), 2, 4, 8, 16
     // Draw distance: how far the game's own culls reach, in percent of the game's (100, Original:
     // each moby's, tie's and shrub's own distance, at most the level's caps; 400 the default); 0

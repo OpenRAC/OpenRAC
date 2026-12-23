@@ -720,6 +720,8 @@ openrac_add_c_test(rac2_save INCLUDES game/rac2/host
 openrac_add_c_test(rac3_save INCLUDES game/rac3-pal/host
   DEFINITIONS "RAC3_SAVE_FIXTURE=\"${PROJECT_SOURCE_DIR}/../launcher/core/tests/fixtures/rac3/save-empty.bin\"")
 # Retail channel 5 and its wide companion, without the game or a network connection.
+openrac_add_test(rac3_mp_backdrop SOURCES tests/rac3_mp_backdrop_test.cpp
+  game/rac3-pal/host/mp_backdrop.c INCLUDES . game/rac3-pal/host)
 openrac_add_c_test(rac3_mp_results
   INCLUDES tests/rac3_host game/common/include runtime/include game/rac3-pal/host)
 openrac_add_c_test(rac3_mp_filters INCLUDES game/rac3-pal/host)

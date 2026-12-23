@@ -15,6 +15,7 @@
 
 #include "exec.h"
 #include "mp/game_protos.h"
+#include "mp_backdrop.h"
 #include "mp_front_live.h"
 #include "mp_menus.h"
 #include "mpui/edit.h"
@@ -559,6 +560,11 @@ int rac3_front_draw(void) {
         rac3_front_pictures_reset();
         rac3_front_shapes_reset();
     }
+
+    /* The map a screen shows, over the menus' own picture and under every panel. */
+    rac3_backdrop_draw(
+        g_state.map_picture ? RAC3_BACKDROP_FIRST + g_state.map_picture - RAC3_FRONT_MAP_PHOTO : -1
+    );
 
     const openrac_front_input input = read_input();
     const uint32_t sounds = openrac_front_frame(&g_state, &input);

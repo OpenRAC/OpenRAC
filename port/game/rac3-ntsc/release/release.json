@@ -1812,6 +1812,14 @@
       "is": "0x002415D8",
       "why": "the two font headers: the multiplayer core's FontUpload and FontSelect (PAL mp_func_00280B18 / mp_func_00280D98) and level 39's and the maps' FontSelect copies (PAL mp_func_L39_00591BA0, NTSC-U mp_func_L40_0045DC68 among others) read and write it; NTSC-U's translation has it 0x180 on, as the core's other globals there (0x002412DC, 0x00241A00) (NTSC-U adds 0x15D8 to 0x00240000)"
     },
+    "0x00241460": {
+      "is": "0x002415E0",
+      "why": "glyph tables at font headers +8, both discs' 0x1248-byte record +0xCE0"
+    },
+    "0x00241468": {
+      "is": "0x002415E8",
+      "why": "kerning at font headers +16, both discs' 0x1248-byte record +0xCE8"
+    },
     "0x00241470": {
       "is": "0x002415F0",
       "why": "the font FontSelect chose last: the multiplayer core's FontUpload and FontSelect (PAL mp_func_00280B18 / mp_func_00280D98) and level 39's and the maps' FontSelect copies (PAL mp_func_L39_00591BA0, NTSC-U mp_func_L40_0045DC68 among others) read and write it; NTSC-U's translation has it 0x180 on, as the core's other globals there (0x002412DC, 0x00241A00) (NTSC-U's map copies store it at 0x002415F0)"

@@ -316,6 +316,13 @@ LevelSources level_sources(int wanted) {
 // Reads level `wanted` into g->render.level: the files read ahead for it (preload_level), waited for if
 // they are still being read, or else read now.
 bool read_level(int wanted, const LevelSources& sources, std::string& error) {
+    // Only a successful menu read reaches the upload, with the old picture already dark.
+    if (g->backdrop.drawing && g->backdrop.next && g->backdrop.next->level == wanted) {
+        g->render.level = std::move(*g->backdrop.next);
+        g->backdrop.next.reset();
+        return true;
+    }
+
     // A read ahead for this level, with the same mods, is taken instead of reading again.
     if (g_preload.read.valid() && g_preload.level == wanted
         && g_preload.generation == openrac_game_mods_generation) {
@@ -510,6 +517,25 @@ void configure_level_shadows(SceneRenderState& owner, int level) {
     }
 }
 
+std::future<BackdropRead> start_backdrop_read(int number) {
+    const auto sources = level_sources(number);
+    scene::LevelLoadOptions options{
+        sources.edited,
+        sources.mod_roots,
+        sources.prepare_geometry,
+        false,
+        true,
+        sources.original_texture_cache
+    };
+    return std::async(
+        std::launch::async,
+        read_backdrop,
+        sources.dir,
+        std::move(options),
+        g->render.profile->backdrop_geometry_preparer()
+    );
+}
+
 // Starts reading level `number`'s files on another thread, for when the game goes there (the
 // flight between planets, whose few seconds would otherwise be followed by the whole read, the
 // game stopped and its sound running ahead). Nothing for a level drawn or read ahead already.
@@ -649,6 +675,7 @@ void use_level(int number) {
     // The mods' generations the loaded level was read with; only the game thread loads levels.
     static unsigned loaded_generation;
     static unsigned loaded_visuals;
+    static bool loaded_backdrop;  // A match on this same map needs its own geometry.
     int wanted = number;
 
     // Numbers -2 and below are the flight's skies, written as levels 98 and down; -1 the title.
@@ -667,12 +694,14 @@ void use_level(int number) {
     // A prop of a mesh the level was read without (interface 1.12) does not read the level again:
     // load_prop_meshes adds the mesh to the scene that is up. A render-only replacement class the
     // level was read without does.
-    if (wanted == g->loaded && loaded_generation == openrac_game_mods_generation
+    if (wanted == g->loaded && loaded_backdrop == g->backdrop.drawing
+        && loaded_generation == openrac_game_mods_generation
         && loaded_visuals == mods::visual_classes_generation()) {
         return;
     }
 
     crash::level_breadcrumb("level load started", wanted);
+    loaded_backdrop = g->backdrop.drawing;
     loaded_generation = openrac_game_mods_generation;
     loaded_visuals = mods::visual_classes_generation();
     g->loaded = wanted;
