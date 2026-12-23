@@ -845,13 +845,14 @@ vec3 probe_surface(vec4 texel, vec3 original) {
 #ifdef OPENRAC_FLOAT_FRAME
 // How much an HDR frame brightens the metal layer, from the map's alpha and the `light` on the
 // surface. The game's layer is unlit: over a surface lit above white its highlight is a dark spot.
-// Here the layer takes the light above white, and the highlight (the map's most opaque texels) is
-// as bright as a white surface in that light. SDR keeps the game's look.
+// Here the layer takes most of that light, and the highlight (the map's most opaque texels) a
+// little more, so it ends just brighter than the metal around it (measured on Clank). SDR keeps the
+// game's look.
 vec3 metal_gain(float map_alpha, vec3 light) {
-    const float kHighlight = 0.64;  // the highlight's brightness in the game: map 0.73 x 0x70 / 0x80
-    vec3 body = max(light, vec3(1.0));
-    vec3 highlight = max(light / kHighlight, vec3(1.0));
-    return mix(body, highlight, smoothstep(0.5, 1.0, map_alpha));
+    const float kBodyShare = 0.9;
+    const float kHighlightShare = 1.1;
+    float share = mix(kBodyShare, kHighlightShare, smoothstep(0.5, 1.0, map_alpha));
+    return max(light * share, vec3(1.0));
 }
 #endif
 
