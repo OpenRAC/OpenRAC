@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <unordered_set>
 
 #include "renderer/math.h"
 
@@ -51,6 +52,25 @@ void follow_strip_parent(float point[3], const EffectParent& parent, bool positi
 // is a shaped quad whose last corners do not move with its centre (another quad's corners).
 void blend_effect_quad(
     renderer::EffectQuad& quad, const std::array<std::array<float, 4>, 4>& previous, float alpha
+);
+
+// The places (quad_place) of a tick's effect quads.
+using QuadPlaces = std::unordered_set<std::uint64_t>;
+
+// A key for where an effect quad lies: its four corners, bit for bit. Quads with one key lie on
+// each other.
+[[nodiscard]] std::uint64_t quad_place(const float (&corner)[4][4]);
+[[nodiscard]] std::uint64_t quad_place(const std::array<std::array<float, 4>, 4>& corner);
+
+// Whether shaped `quad` must be drawn where it is, not moved from the `previous` corners its id
+// names: it lies where a quad of the last tick lay (`last_places`), so it did not move, or
+// `previous` is still a quad of this tick (`places`). A callback numbers its quads in draw order,
+// so when the game skips one, the next quad takes its id and names a quad that did not move.
+[[nodiscard]] bool keeps_place(
+    const renderer::EffectQuad& quad,
+    const std::array<std::array<float, 4>, 4>& previous,
+    const QuadPlaces& last_places,
+    const QuadPlaces& places
 );
 
 }  // namespace openrac::frontend

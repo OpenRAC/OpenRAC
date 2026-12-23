@@ -268,6 +268,39 @@ void test_quad_history_rejects_a_neighbour_on_a_ring() {
     }
 }
 
+// A pane of glass that stays still while its id moves to the pane two along (the game skipped one)
+// is drawn where it is; a quad that moves on its own is still moved from its last corners.
+void test_quads_in_place_keep_their_place() {
+    const std::array<std::array<float, 4>, 4> pane{
+        {{0, 0, 0, 1}, {0, 4, 0, 1}, {4, 0, 0, 1}, {4, 4, 0, 1}}
+    };
+    const std::array<std::array<float, 4>, 4> far_pane{
+        {{0, 0, 3, 1}, {0, 4, 3, 1}, {4, 0, 3, 1}, {4, 4, 3, 1}}
+    };
+    openrac::renderer::EffectQuad quad{};
+
+    // The pane this tick, at the place it had last tick.
+    for (std::size_t c = 0; c < pane.size(); ++c) {
+        // Each coordinate, the homogeneous one too.
+        for (std::size_t axis = 0; axis < pane[c].size(); ++axis) {
+            quad.corner[c][axis] = pane[c][axis];
+        }
+    }
+
+    const openrac::frontend::QuadPlaces last{
+        openrac::frontend::quad_place(pane), openrac::frontend::quad_place(far_pane)
+    };
+    const openrac::frontend::QuadPlaces now{openrac::frontend::quad_place(quad.corner)};
+    const openrac::frontend::QuadPlaces moved_on{};
+
+    CHECK(openrac::frontend::keeps_place(quad, far_pane, last, now));
+    CHECK(openrac::frontend::keeps_place(quad, far_pane, {}, last));
+    CHECK(!openrac::frontend::keeps_place(quad, far_pane, moved_on, now));
+
+    quad.rigid = true;
+    CHECK(!openrac::frontend::keeps_place(quad, far_pane, last, now));
+}
+
 }  // namespace
 
 // Runs the captured-anchor regression cases without game data or a graphics device.
@@ -284,6 +317,7 @@ int main() {
     test_quad_history_rejects_another_quads_corners();
     test_quad_history_rejects_a_neighbour_on_a_ring();
     test_quad_history_rejects_reused_slots();
+    test_quads_in_place_keep_their_place();
 
     return openrac::test::result();
 }

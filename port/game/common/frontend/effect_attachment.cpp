@@ -5,6 +5,7 @@
 #include "game/common/frontend/effect_attachment.h"
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
 
 #include "game/common/frontend/geometry.h"
@@ -92,7 +93,46 @@ bool same_shaped_quad(
     return true;
 }
 
+// Returns the FNV-1a hash of the bits of the 16 floats at `values`.
+std::uint64_t hash_floats(const float* values) {
+    std::uint64_t hash = 0xCBF29CE484222325ull;
+
+    // Each float's bits, a byte at a time.
+    for (std::size_t i = 0; i < 16; ++i) {
+        const auto bits = std::bit_cast<std::uint32_t>(values[i]);
+
+        // The four bytes of the float, low byte first.
+        for (std::uint32_t shift = 0; shift < 32; shift += 8) {
+            hash = (hash ^ ((bits >> shift) & 0xFFu)) * 0x100000001B3ull;
+        }
+    }
+
+    return hash;
+}
+
 }  // namespace
+
+std::uint64_t quad_place(const float (&corner)[4][4]) {
+    return hash_floats(&corner[0][0]);
+}
+
+std::uint64_t quad_place(const std::array<std::array<float, 4>, 4>& corner) {
+    return hash_floats(corner[0].data());
+}
+
+bool keeps_place(
+    const renderer::EffectQuad& quad,
+    const std::array<std::array<float, 4>, 4>& previous,
+    const QuadPlaces& last_places,
+    const QuadPlaces& places
+) {
+    // A sprite keeps its own shape and moves by its centre alone.
+    if (quad.rigid) {
+        return false;
+    }
+
+    return last_places.contains(quad_place(quad.corner)) || places.contains(quad_place(previous));
+}
 
 std::optional<EffectParent> captured_effect_parent(
     std::span<const host::LiveMoby> previous,
