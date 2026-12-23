@@ -82,8 +82,9 @@ name. Depth-only targets cannot show colour. Compute shaders keep their compilat
   Android presets set it `OFF`, removing glslang from the runtime path while retaining the fallback.
 - `OPENRAC_SHADER_PACKAGE_STRICT=1` fails on missing entries, bypassing the checkerboard and writable
   SPIR-V cache. Coverage tests use this mode. See [debugging](../../../docs/port/DEBUGGING.md).
-- `OPENRAC_SHADER_OPTIMIZE` runs the SPIR-V performance passes. It is `ON` for Android only.
-  Desktop drivers optimize SPIR-V themselves, and AMD's lost glow faces on optimized modules.
+- `OPENRAC_SHADER_OPTIMIZE` runs the SPIR-V performance passes and defaults to `ON` on all platforms.
+  The pass set excludes MergeReturn because combining it with exhaustive inlining corrupts alpha-split
+  mesh fragments on Adreno.
 - `OPENRAC_SHADER_PACKAGE=OFF` builds host tools or development-only shaders without a package or
   error shader; runtime compilation must be enabled to render.
 

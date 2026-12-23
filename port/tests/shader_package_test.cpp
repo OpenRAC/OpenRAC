@@ -169,8 +169,7 @@ std::size_t instruction_count(std::span<const std::uint32_t> code, std::uint32_t
     return count;
 }
 
-// Performance passes inline helper calls while retaining shader specialization constants. Builds
-// without them (desktop) keep the calls.
+// Performance passes inline eligible helper calls while retaining shader specialization constants.
 void test_performance_optimization() {
     // SPIR-V's OpFunctionCall and OpSpecConstant instruction numbers.
     constexpr std::uint32_t kFunctionCall = 57;
@@ -191,6 +190,15 @@ void test_performance_optimization() {
     CHECK((instruction_count(compiled.vertex, kFunctionCall) == 0) == kOptimized);
     CHECK((instruction_count(compiled.fragment, kFunctionCall) == 0) == kOptimized);
     CHECK(instruction_count(compiled.fragment, kSpecConstant) == 1);
+
+    // Early-return functions must retain their calls to avoid the MergeReturn/inliner driver bug.
+    const std::string early_return_fragment =
+        "#version 450 core\nlayout(location=0) out vec4 colour; "
+        "float shade(float x){if(x>1.0)return x*x; return x+1.0;} "
+        "void main(){colour=vec4(shade(gl_FragCoord.x));}";
+    CHECK(compiler_detail::compile_program_fresh(vertex, early_return_fragment, compiled, error));
+    CHECK(instruction_count(compiled.fragment, kFunctionCall) > 0);
+    CHECK(error.empty());
 
     const std::string compute =
         "#version 450\nlayout(local_size_x=1) in; "

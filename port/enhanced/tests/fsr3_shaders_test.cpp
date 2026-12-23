@@ -203,7 +203,8 @@ void test_shader_library_pin() {
     }
 
     std::cout << "shader library pin: " << hash.hash() << '\n';
-    CHECK(hash.hash() == "54f3b3825655ba31");
+    // The common optimizer leaves early-return helpers as function calls.
+    CHECK(hash.hash() == "b3cf8a09a7a19c91");
 }
 }  // namespace
 

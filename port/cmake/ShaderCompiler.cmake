@@ -8,13 +8,7 @@ endif()
 option(OPENRAC_SHADER_RUNTIME_COMPILER "Allow development-time compilation of missing Vulkan variants" ON)
 option(OPENRAC_SHADER_PACKAGE "Generate and embed built-in Vulkan shaders during the build" ON)
 set(OPENRAC_SHADER_COMPILER "" CACHE FILEPATH "Host openrac-shader-compiler executable for cross builds")
-# Desktop drivers optimize SPIR-V themselves; AMD's lost glow faces on optimized modules.
-if(ANDROID)
-  set(shader_optimize_default ON)
-else()
-  set(shader_optimize_default OFF)
-endif()
-option(OPENRAC_SHADER_OPTIMIZE "Run the SPIR-V performance passes on Vulkan shaders" ${shader_optimize_default})
+option(OPENRAC_SHADER_OPTIMIZE "Run the SPIR-V performance passes on Vulkan shaders" ON)
 
 # The *shader* files of every folder but build/ and tests/. A glob over the whole port also walks
 # the build folders and finds the headers written below, so each new build configured twice.
