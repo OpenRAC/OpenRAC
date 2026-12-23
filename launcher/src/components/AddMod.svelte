@@ -52,7 +52,7 @@
   let link = $state("");
   let reading = $state(false);
   let preview = $state<RemotePreview | null>(null);
-  let previewError = $state<string | null>(null);
+  let previewError = $state<T.Failure | null>(null);
   let installing = $state<string | null>(null);
   let adding = $state(false);
   let dropping = $state(false);
@@ -60,9 +60,15 @@
    *  installed. Shown under the buttons from the moment the picker closes until the add says. */
   let busy = $state<{ text: string; share: number | null } | null>(null);
   /** What the last add said, in a sentence. */
-  let said = $state<{ text: string; failed: boolean } | null>(null);
+  let said = $state<{ text: string; failed: boolean; detail?: string | null } | null>(null);
 
-  const message = (e: unknown) => (typeof e === "string" ? e : String(e));
+  let results = $state<HTMLElement>();
+
+  // An answer below the window's edge (a phone, where this panel is last) is brought into view.
+  $effect(() => {
+    if (previewError ?? said ?? preview) results?.scrollIntoView({ block: "nearest" });
+  });
+
   const nameOf = (path: string) => path.split(/[\\/]/).at(-1) ?? path;
 
   async function readLink(e: SubmitEvent) {
@@ -90,7 +96,7 @@
     }
 
     if (isSiteLink(link)) {
-      previewError = T.ADD.notModPage;
+      previewError = { text: T.ADD.notModPage, detail: null };
 
       return;
     }
@@ -100,7 +106,7 @@
     try {
       preview = await api.pluginsPreview(v.game, v.name, link.trim());
     } catch (err) {
-      previewError = message(err);
+      previewError = T.failureText(err);
     }
 
     reading = false;
@@ -117,7 +123,7 @@
         // A data pack's files, downloaded: the packs take them (overrides-add).
         const added = await addMods(v, [done.path]);
 
-        said = { text: added.text, failed: added.failed };
+        said = { text: added.text, failed: added.failed, detail: added.detail };
         onadded({ plugin: false, pack: added.pack });
       } else if (done.kind === "map") {
         // A map is in the packs already: made from this disc as it was installed.
@@ -147,7 +153,9 @@
         link = "";
       }
     } catch (err) {
-      said = { text: T.withName(m.name, message(err)), failed: true };
+      const why = T.failureText(err);
+
+      said = { text: T.withName(m.name, why.text), failed: true, detail: why.detail };
     }
 
     installing = null;
@@ -169,10 +177,10 @@
     try {
       const added = await addMods(target, paths);
 
-      said = { text: added.text, failed: added.failed };
+      said = { text: added.text, failed: added.failed, detail: added.detail };
       onadded({ plugin: added.plugin, pack: added.pack });
     } catch (err) {
-      said = { text: message(err), failed: true };
+      said = { ...T.failureText(err), failed: true };
     }
 
     busy = null;
@@ -191,7 +199,7 @@
       path = await pick();
     } catch (err) {
       path = null;
-      said = { text: message(err), failed: true };
+      said = { ...T.failureText(err), failed: true };
     }
 
     if (path) await add([path], target);
@@ -318,88 +326,99 @@
       </div>
     </div>
   {/if}
-  {#if previewError}<Reason text={previewError} tone="err" role="status" />{/if}
-  {#if said}<Reason text={said.text} tone={said.failed ? "err" : "ok"} role="status" />{/if}
+  <div class="results" bind:this={results}>
+    {#if previewError}<Reason {...previewError} tone="err" role="status" />{/if}
+    {#if said}<Reason
+        text={said.text}
+        detail={said.detail}
+        tone={said.failed ? "err" : "ok"}
+        role="status"
+      />{/if}
 
-  {#if preview}
-    {const from = $derived(T.fromPublisher(preview.label, preview.owner))}
-    <div class="preview" aria-label={T.modsAria(preview.label)}>
-      <div class="row from">
-        <p class="grow">
-          {from.before}<strong>{from.label}</strong>{from.after}{#if developer}
-            <span class="mono dim">
-              · {preview.reference}{#if preview.commit}&nbsp;({preview.commit.slice(0, 10)}){/if}
-            </span>{/if}
-        </p>
-        <button
-          class="small ghost"
-          aria-label={T.ADD.close}
-          title={T.ADD.close}
-          onclick={() => (preview = null)}
-        >
-          <Icon name="x" size={14} />
-        </button>
-      </div>
-      {#if preview.note}<p class="dim note">{preview.note}</p>{/if}
-      {#if preview.mods.some((m) => m.kind === "native" && m.compatible)}
-        <p class="caution"><Icon name="info" size={16} /><span>{T.PREVIEW.nativeWarning}</span></p>
-      {/if}
-      <ul>
-        {#each preview.mods as m (m.id)}
-          {const kind = $derived(modKind(m.kind))}
-          <li class={{ unfit: !m.compatible }}>
-            <div class="line">
-              <div class="grow">
-                <div class="name">
-                  {m.name}<span class="meta">
-                    {m.version}{#if m.author}&nbsp;· {m.author}{/if}
+    {#if preview}
+      {const from = $derived(T.fromPublisher(preview.label, preview.owner))}
+      <div class="preview" aria-label={T.modsAria(preview.label)}>
+        <div class="row from">
+          <p class="grow">
+            {from.before}<strong>{from.label}</strong>{from.after}{#if developer}
+              <span class="mono dim">
+                · {preview.reference}{#if preview.commit}&nbsp;({preview.commit.slice(0, 10)}){/if}
+              </span>{/if}
+          </p>
+          <button
+            class="small ghost"
+            aria-label={T.ADD.close}
+            title={T.ADD.close}
+            onclick={() => (preview = null)}
+          >
+            <Icon name="x" size={14} />
+          </button>
+        </div>
+        {#if preview.note}<p class="dim note">{preview.note}</p>{/if}
+        {#if preview.mods.some((m) => m.kind === "native" && m.compatible)}
+          <p class="caution">
+            <Icon name="info" size={16} /><span>{T.PREVIEW.nativeWarning}</span>
+          </p>
+        {/if}
+        <ul>
+          {#each preview.mods as m (m.id)}
+            {const kind = $derived(modKind(m.kind))}
+            <li class={{ unfit: !m.compatible }}>
+              <div class="line">
+                <div class="grow">
+                  <div class="name">
+                    {m.name}<span class="meta">
+                      {m.version}{#if m.author}&nbsp;· {m.author}{/if}
+                    </span>
+                  </div>
+                  {#if m.description}<div class="dim desc">{m.description}</div>{/if}
+                  <div class="meta tags">
+                    <span class={`kind ${kind.tone}`} title={modHint(m.kind)}>
+                      <span class="dot"></span>{kind.text}
+                    </span>{#if m.installed}<span class="dim">
+                        &nbsp;· {T.installedAlready(m.installed)}
+                      </span>{/if}
+                  </div>
+                </div>
+                {#if m.compatible}
+                  <button disabled={installing !== null} onclick={() => void installRemote(m)}>
+                    {#if installing === m.id}<span class="spinner"></span>{:else}<Icon
+                        name="check"
+                        size={16}
+                      />{/if}{m.installed === m.version
+                      ? T.PREVIEW.reinstall
+                      : m.installed
+                        ? T.updateTo(m.version)
+                        : T.PREVIEW.install}
+                  </button>
+                {:else}
+                  <span class="state err">
+                    <span class="dot"></span>{T.COMPATIBLE_LABEL.no.text}
                   </span>
-                </div>
-                {#if m.description}<div class="dim desc">{m.description}</div>{/if}
-                <div class="meta tags">
-                  <span class={`kind ${kind.tone}`} title={modHint(m.kind)}>
-                    <span class="dot"></span>{kind.text}
-                  </span>{#if m.installed}<span class="dim">
-                      &nbsp;· {T.installedAlready(m.installed)}
-                    </span>{/if}
-                </div>
+                {/if}
               </div>
-              {#if m.compatible}
-                <button disabled={installing !== null} onclick={() => void installRemote(m)}>
-                  {#if installing === m.id}<span class="spinner"></span>{:else}<Icon
-                      name="check"
-                      size={16}
-                    />{/if}{m.installed === m.version
-                    ? T.PREVIEW.reinstall
-                    : m.installed
-                      ? T.updateTo(m.version)
-                      : T.PREVIEW.install}
-                </button>
-              {:else}
-                <span class="state err"><span class="dot"></span>{T.COMPATIBLE_LABEL.no.text}</span>
+              {#if !m.compatible && m.why}<div class="why">
+                  <Reason text={m.why} tone="err" />
+                </div>{/if}
+              {#if developer}
+                <div class="dev dim">
+                  <code>{m.id}</code>{#if m.path}&nbsp;· <span class="mono">
+                      {m.path}/
+                    </span>{/if}{#if m.asset}&nbsp;·
+                    <span class="mono">{m.asset}</span> ({m.tag}){/if}{#if m.api}&nbsp;· {T.PANEL
+                      .interface}
+                    {m.api}{/if}
+                  · {Object.entries(m.games)
+                    .map(([g, d]) => `${g}: ${d.join(", ")}`)
+                    .join("; ")}
+                </div>
               {/if}
-            </div>
-            {#if !m.compatible && m.why}<div class="why">
-                <Reason text={m.why} tone="err" />
-              </div>{/if}
-            {#if developer}
-              <div class="dev dim">
-                <code>{m.id}</code>{#if m.path}&nbsp;· <span class="mono">
-                    {m.path}/
-                  </span>{/if}{#if m.asset}&nbsp;·
-                  <span class="mono">{m.asset}</span> ({m.tag}){/if}{#if m.api}&nbsp;· {T.PANEL
-                    .interface}
-                  {m.api}{/if}
-                · {Object.entries(m.games)
-                  .map(([g, d]) => `${g}: ${d.join(", ")}`)
-                  .join("; ")}
-              </div>
-            {/if}
-          </li>
-        {/each}
-      </ul>
-    </div>
-  {/if}
+            </li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
+  </div>
 </section>
 
 <style>
@@ -415,6 +434,19 @@
     background: var(--on-fill);
     color: var(--amber);
     border-style: dashed;
+  }
+
+  .results {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    /* Clear of a message at the window's foot. */
+    scroll-margin-block: 16px 72px;
+  }
+
+  /* No answer yet: no gap of its own under the buttons. */
+  .results:empty {
+    display: none;
   }
 
   h2 {

@@ -774,7 +774,8 @@ details.more > summary::after {
   content: "";
   width: 8px;
   height: 8px;
-  margin-left: auto;
+  /* Turned by 45 degrees it is wider than its box: kept inside the row's edge. */
+  margin: 0 2px 0 auto;
   border-right: 2px solid var(--soft);
   border-bottom: 2px solid var(--soft);
   transform: rotate(45deg);

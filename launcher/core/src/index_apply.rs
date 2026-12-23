@@ -204,12 +204,7 @@ pub fn apply(
             Err(e) => {
                 progress(ApplyProgress { id: m.id.clone(), step: "failed".into(), at, total });
                 let e = e.for_mod(&m.id);
-                // A bad hash or signature is never retried: it is reported.
-                let e = if e.kind == ModErrorKind::UpstreamBad || e.action.is_some() {
-                    e
-                } else {
-                    e.with(ModAction::Retry)
-                };
+                let e = if e.action.is_none() && e.kind.can_retry() { e.with(ModAction::Retry) } else { e };
                 crate::launcher_log::line(&format!("mod install {}: {:?} {}", m.id, e.kind, e.detail));
                 result.failed = Some(e);
                 result.skipped = plan.install[at + 1..].iter().map(|m| m.id.clone()).collect();

@@ -1364,7 +1364,7 @@ function mockPreview(url: string): RemotePreview {
         games: { rac2: ["ntsc"] },
         api: "1.0",
         compatible: false,
-        why: "Not for this game.",
+        why: "This mod is for another game.",
         asset: null,
         tag: null,
         installed: null,

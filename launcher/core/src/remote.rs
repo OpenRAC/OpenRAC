@@ -516,6 +516,12 @@ impl Release {
     }
 }
 
+/// The platforms `releases` hold a build of mod `id` `version` for.
+fn built_for(releases: &[Release], id: &str, version: &str) -> Vec<&'static str> {
+    let built = |p: &str| releases.iter().any(|r| r.asset(&asset_name(id, version, p)).is_some());
+    plugins::PLATFORMS.into_iter().filter(|p| built(p)).collect()
+}
+
 /// One mod the repository holds, as the Mods tab shows it before it is installed.
 #[derive(Debug, Clone, Serialize, PartialEq, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
@@ -696,7 +702,6 @@ fn describe(
     repo: &str,
     game: &str,
     version: &str,
-    platform: Option<&str>,
     installed: &BTreeMap<String, String>,
 ) -> Result<RemoteMod, String> {
     let text = |k: &str| raw.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
@@ -712,9 +717,9 @@ fn describe(
             serde_json::from_value(raw.get("games").cloned().unwrap_or(Value::Null))
                 .map_err(|_| format!("{path}: a map must name its discs."))?;
         let why = if !games.contains_key(game) {
-            Some("Not for this game.".to_string())
+            Some("This mod is for another game.".to_string())
         } else if !games.get(game).is_some_and(|d| d.iter().any(|d| d == version)) {
-            Some(format!("This map is not for this disc ({version})."))
+            Some(plugins::wrong_disc(version))
         } else {
             None
         };
@@ -763,9 +768,9 @@ fn describe(
             (
                 false,
                 Some(if pack_game != game {
-                    "Not for this game.".to_string()
+                    "This mod is for another game.".to_string()
                 } else {
-                    format!("This audio recipe is not for this disc ({version}).")
+                    plugins::wrong_disc(version)
                 }),
             )
         };
@@ -789,19 +794,9 @@ fn describe(
     }
     let m: Manifest = serde_json::from_value(raw.clone()).map_err(|e| format!("{path} cannot be read ({e})"))?;
     let check = m.validate_source().map_err(|e| format!("Its {MANIFEST} breaks a rule: {e}.")).and_then(|()| {
-        if m.plugin.is_empty() && !m.is_script() {
-            m.games
-                .get(game)
-                .filter(|d| d.iter().any(|d| d == version))
-                .ok_or_else(|| format!("Not for this disc ({version})."))?;
-            if m.api.is_some() {
-                m.check_api_compatibility()
-            } else {
-                Ok(())
-            }
-        } else {
-            m.runs_on(game, version, platform)
-        }
+        // The platforms are the release's to say (the callers look for its archive): the build
+        // writes each archive's own "plugin", so a source's list may miss some.
+        m.fits(game, version)
     });
     Ok(RemoteMod {
         installed: installed.get(&m.id).cloned(),
@@ -941,7 +936,7 @@ fn read_github(
     }
     for path in shown {
         let raw: Value = json(&fetch.get(&raw_at(&path), false)?, &path)?;
-        let mut m = describe(&raw, &path, repo, game, version, platform, &installed)?;
+        let mut m = describe(&raw, &path, repo, game, version, &installed)?;
         // A mod whose version at `at` has no release yet (its bump came before another mod's
         // release): its manifest at its own newest release, which is what would be installed.
         if let (Some(p), None, None, "native") = (platform, tag, reference, m.kind.as_str()) {
@@ -952,7 +947,7 @@ fn read_github(
                     let own = fetch
                         .get(&url, false)
                         .and_then(|bytes| json::<Value>(&bytes, &path))
-                        .and_then(|raw| describe(&raw, &path, repo, game, version, platform, &installed));
+                        .and_then(|raw| describe(&raw, &path, repo, game, version, &installed));
                     if let Some(own) = own.ok().filter(|o| o.id == m.id) {
                         m = own;
                     }
@@ -963,7 +958,7 @@ fn read_github(
             match platform {
                 None if m.compatible => {
                     m.compatible = false;
-                    m.why = Some("Native mods are not loaded on this system.".to_string());
+                    m.why = Some(plugins::NO_NATIVE_MODS.to_string());
                 }
                 None => {}
                 Some(p) => {
@@ -988,7 +983,7 @@ fn read_github(
                             } else if eligible.iter().any(|r| r.asset(&with_v).is_some()) {
                                 format!("Its release has {with_v}, which must be named {name}: no \"v\" before the version.")
                             } else {
-                                format!("No release has it built for this computer ({name}).")
+                                plugins::not_built(p, built_for(&eligible, &m.id, &m.version))
                             });
                         }
                         None => {}
@@ -1103,7 +1098,7 @@ fn files_under(root: &Path) -> Vec<String> {
 }
 
 fn read_git(url: &str, ctx: (&str, &str, Option<&str>, &Path)) -> Result<(Preview, plugins::Scratch), String> {
-    let (game, version, platform, dir) = ctx;
+    let (game, version, _, dir) = ctx;
     let (scratch, commit) = clone_git(url, dir)?;
     let root = scratch.0.join("repo");
     let paths = files_under(&root);
@@ -1117,7 +1112,7 @@ fn read_git(url: &str, ctx: (&str, &str, Option<&str>, &Path)) -> Result<(Previe
     let mut mods = Vec::new();
     for path in discover(&paths, index.as_ref())? {
         let raw: Value = json(&std::fs::read(root.join(&path)).map_err(|e| e.to_string())?, &path)?;
-        let mut m = describe(&raw, &path, &name, game, version, platform, &installed)?;
+        let mut m = describe(&raw, &path, &name, game, version, &installed)?;
         if (m.kind == "native" || m.kind == MAP) && m.compatible {
             m.compatible = false;
             m.why = Some(format!(
@@ -1414,6 +1409,8 @@ pub fn install_checked(
                 m.id, m.version
             ));
         }
+        // The archive's own manifest names its libraries: one for this platform must be there.
+        json::<Manifest>(inside.to_string().as_bytes(), MANIFEST)?.runs_on(ctx.game, ctx.version, ctx.platform)?;
         let scratch = plugins::Scratch::new(ctx.dir, "download")?;
         let file = scratch.0.join(&name);
         std::fs::write(&file, &bytes).map_err(|e| format!("{}: {e}", file.display()))?;
@@ -1751,7 +1748,7 @@ pub fn read_pinned(ctx: &Context, pin: &Pin) -> Result<Pinned, PinError> {
     let raw_url = ctx.hosts.raw_url(site, &owner, &repo, &at, &manifest_path);
     let raw: Value =
         json(&ctx.fetch.get(&raw_url, false).map_err(pin_fetch_error)?, MANIFEST).map_err(PinError::Failed)?;
-    let described = describe(&raw, &manifest_path, &repo, ctx.game, ctx.version, ctx.platform, &BTreeMap::new())
+    let described = describe(&raw, &manifest_path, &repo, ctx.game, ctx.version, &BTreeMap::new())
         .map_err(|_| PinError::Changed)?;
     if described.id != pin.id || described.version != pin.version || described.kind == "pack" {
         return Err(PinError::Changed);
@@ -1780,7 +1777,7 @@ pub fn read_pinned(ctx: &Context, pin: &Pin) -> Result<Pinned, PinError> {
         let listed = parse_sums(&String::from_utf8_lossy(&text));
         let wanted = if kind == "native" {
             let Some(platform) = ctx.platform else {
-                return Err(PinError::Unfit("Native mods are not loaded on this system.".into()));
+                return Err(PinError::Unfit(plugins::NO_NATIVE_MODS.into()));
             };
             asset_name(&pin.id, &pin.version, platform)
         } else {
@@ -1789,7 +1786,12 @@ pub fn read_pinned(ctx: &Context, pin: &Pin) -> Result<Pinned, PinError> {
         match (release.asset(&wanted), listed.get(&wanted)) {
             (Some(a), Some(hash)) => asset = Some((wanted, a.browser_download_url.clone(), hash.clone())),
             (Some(_), None) => return Err(PinError::Changed),
-            (None, _) if kind == "native" => return Err(PinError::Unfit("Not built for this computer.".into())),
+            (None, _) if kind == "native" => {
+                return Err(PinError::Unfit(plugins::not_built(
+                    ctx.platform.unwrap_or_default(),
+                    built_for(std::slice::from_ref(release), &pin.id, &pin.version),
+                )))
+            }
             (None, _) => {}
         }
     } else if kind == "native" {
@@ -2462,7 +2464,7 @@ mod tests {
         // No platform for native mods: refused, with the reason.
         let none = Context { platform: None, ..ctx(dir.path(), &fx) };
         let m = &preview(&none, "https://github.com/o/r").unwrap().mods[0];
-        assert!(!m.compatible && m.why.as_deref().unwrap().contains("not loaded"), "{:?}", m.why);
+        assert!(!m.compatible && m.why.as_deref().unwrap().contains("don't work on this system"), "{:?}", m.why);
     }
 
     #[test]
@@ -2518,7 +2520,7 @@ mod tests {
         let url = "https://github.com/o/r";
         let shown = &preview(&c, url).unwrap().mods[0];
         assert!(!shown.compatible);
-        let reason = format!("Needs OpenRAC with mod interface {api}");
+        let reason = format!("needs mod interface {api}");
         assert!(shown.why.as_deref().unwrap().contains(reason.as_str()));
         assert!(install(&c, url, id).unwrap_err().contains(reason.as_str()));
         assert!(!fx.asked.borrow().iter().any(|url| url.starts_with(DL)));
@@ -2546,13 +2548,51 @@ mod tests {
         let win = Context { platform: Some("windows-x86_64"), ..ctx(dir.path(), &fx) };
         let m = &preview(&win, "https://github.com/o/r").unwrap().mods[0];
         assert!(!m.compatible);
-        assert!(m.why.as_deref().unwrap().contains("lock-strafe-1.0.0-windows-x86_64.zip"), "{:?}", m.why);
-        // macOS: the manifest names no library for it.
+        assert_eq!(m.why.as_deref(), Some("This mod has no Windows version. It is made for: Linux."));
+        // macOS: neither has one.
         let mac = Context { platform: Some("macos-arm64"), ..ctx(dir.path(), &fx) };
-        assert!(preview(&mac, "https://github.com/o/r").unwrap().mods[0].why.as_deref().unwrap().contains("Not built"));
+        assert!(preview(&mac, "https://github.com/o/r").unwrap().mods[0]
+            .why
+            .as_deref()
+            .unwrap()
+            .contains("no Mac (Apple silicon) version"));
         // No native mods at all (a system with no platform key).
         let none = Context { platform: None, ..ctx(dir.path(), &fx) };
         assert!(!preview(&none, "https://github.com/o/r").unwrap().mods[0].compatible);
+    }
+
+    /// A release's build for a platform installs, whether the source's manifest lists it or not:
+    /// Seeker Fix 0.2.2 listed Windows and Linux, and its CI built Android too.
+    #[test]
+    fn a_build_the_source_does_not_list_installs() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut fx = Fixture::default();
+        let android = "android-arm64";
+        let mut built: Value = serde_json::from_str(&manifest("m", "1.0.0")).unwrap();
+        built["plugin"] = serde_json::json!({(android): format!("lib/{android}/m.so")});
+        let built = built.to_string();
+        let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let o = zip::write::SimpleFileOptions::default();
+        for (path, text) in [(MANIFEST.to_string(), built.as_str()), (format!("lib/{android}/m.so"), "lib")] {
+            w.start_file(path, o).unwrap();
+            std::io::Write::write_all(&mut w, text.as_bytes()).unwrap();
+        }
+        let bytes = w.finish().unwrap().into_inner();
+        let name = asset_name("m", "1.0.0", android);
+        fx.put(&format!("{DL}/v1.0.0/{name}"), bytes.clone());
+        fx.put(&format!("{DL}/v1.0.0/SHA256SUMS"), format!("{}  {name}\n", sha(&bytes)));
+        let rel = serde_json::json!({"tag_name": "v1.0.0", "assets": [
+            {"name": name, "browser_download_url": format!("{DL}/v1.0.0/{name}")},
+            {"name": "SHA256SUMS", "browser_download_url": format!("{DL}/v1.0.0/SHA256SUMS")}]});
+        repo(&mut fx, &[("openrac-mod.json", manifest("m", "1.0.0"))], serde_json::json!([rel]), "c1");
+        let c = Context { platform: Some(android), ..ctx(dir.path(), &fx) };
+        let shown = preview(&c, "https://github.com/o/r").unwrap().mods.remove(0);
+        assert!(shown.compatible, "{:?}", shown.why);
+        install(&c, "https://github.com/o/r", "m").unwrap();
+        assert!(dir.path().join(format!("m/lib/{android}/m.so")).is_file());
+        // The source lists Linux, and this release has no build for it.
+        let shown = preview(&ctx(dir.path(), &fx), "https://github.com/o/r").unwrap().mods.remove(0);
+        assert_eq!(shown.why.as_deref(), Some("This mod has no Linux version. It is made for: Android."));
     }
 
     #[test]

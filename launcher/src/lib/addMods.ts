@@ -5,7 +5,7 @@
 // from the player's own disc (core/src/maps.rs). The player never has to know which is which.
 import { api, type VersionView } from "./api";
 import { jobs, runChain } from "./app.svelte";
-import { added, TEXTURES, withName } from "./modsText";
+import { added, failureText, TEXTURES, withName } from "./modsText";
 import { refusesPack, textureCount } from "./texturePacks";
 import { toolFailure } from "./toolErrors";
 
@@ -13,6 +13,8 @@ export interface Added {
   /** What happened, in a sentence. */
   text: string;
   failed: boolean;
+  /** The technical reason of a failure, when `text` leaves it out. */
+  detail?: string | null;
   /** A native mod was added (the mods' list is read again). */
   plugin: boolean;
   /** A pack was added (the packs' list is read again). */
@@ -111,10 +113,13 @@ export async function addMods(v: VersionView, paths: string[]): Promise<Added> {
     try {
       each.push(...(await api.pluginsModFolders(path)));
     } catch (e) {
+      const why = failureText(e);
+
       return {
         ...result,
-        text: withName(nameOf(path), typeof e === "string" ? e : String(e)),
+        text: withName(nameOf(path), why.text),
         failed: true,
+        detail: why.detail,
       };
     }
   }
@@ -137,11 +142,9 @@ export async function addMods(v: VersionView, paths: string[]): Promise<Added> {
     try {
       installed = await api.pluginsInstall(v.game, v.name, path);
     } catch (e) {
-      return {
-        ...result,
-        text: withName(name, typeof e === "string" ? e : String(e)),
-        failed: true,
-      };
+      const why = failureText(e);
+
+      return { ...result, text: withName(name, why.text), failed: true, detail: why.detail };
     }
 
     if (installed.kind === "plugin") {

@@ -69,6 +69,9 @@ impl<R: Runtime> openrac_launcher_core::remote::Fetch for KotlinFetch<R> {
                 Err(format!("{url} is larger than the launcher takes"))
             }
             Ok(bytes) => Ok(bytes),
+            Err(e) if e.contains("HTTP 429") || (e.contains("HTTP 403") && url.contains("://api.github.com/")) => {
+                Err("GitHub's limit for this network is used up; try again in an hour".into())
+            }
             Err(e) if e.contains("HTTP 404") => Err(format!("{url}: not found")),
             Err(e) => Err(format!("{url} could not be fetched ({e})")),
         }

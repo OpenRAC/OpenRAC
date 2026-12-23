@@ -3,4 +3,4 @@
 /**
  * The error classes of the mod hub (the plan's taxonomy): each is handled its own way.
  */
-export type ModErrorKind = "transient" | "upstreamBad" | "userFixable" | "notFound" | "bug";
+export type ModErrorKind = "transient" | "upstreamBad" | "userFixable" | "notFound" | "badMod" | "diskFull" | "fileInUse" | "noAccess" | "bug";

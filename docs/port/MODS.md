@@ -126,7 +126,7 @@ source tree is read at run time.
 **Android** carries the game inside the app and runs it there. A native mod
 loads there when its release has an `android-arm64` build (the SDK's
 workflow makes one with the NDK); one built before that shows in the Mods tab
-as not built for this platform until its next release. The game opens the
+as having no Android version until its next release. The game opens the
 library read-only, as Android 14 asks of code an app loads from its own
 files. Script mods and data packs work there as elsewhere.
 
@@ -171,7 +171,7 @@ files. Script mods and data packs work there as elsewhere.
 | `author`, `description`, `license`, `homepage` | no | shown in the launcher; `homepage` only if `https://` |
 | `api` | yes, with `plugin` | `MAJOR.MINOR`: the interface's version the mod was built against |
 | `games` | yes | at least one game, each with at least one version. Several games: one mod for each of them (below) |
-| `plugin` | no | platform → path inside the mod. Platforms: `macos-arm64`, `macos-x86_64`, `linux-x86_64`, `linux-aarch64`, `windows-x86_64`, `windows-arm64`, `android-arm64`. Without it the mod is data only (not used yet: section 10) |
+| `plugin` | no | platform → path inside the mod. Platforms: `macos-arm64`, `macos-x86_64`, `linux-x86_64`, `linux-aarch64`, `windows-x86_64`, `windows-arm64`, `android-arm64`. The build writes it into each archive, so a repository's manifest can leave it out: the launcher looks at what the release holds. Without it in the archive the mod is data only (not used yet: section 10) |
 | `hooks` | no | the hook points the mod takes, each by its id (`rac1.player.take_damage`) or an alias (`Hero_TakeDamage`; section 4). The launcher shows which mods share one; the port warns about a hook a mod takes but does not list; `package_mod.py` refuses one the SDK's table (`bindings/<game>.ids.lock`) does not have |
 | `settings` | no | the mod's settings (below) |
 | `multiplayer` | no | what the mod is to a multiplayer party (interface 1.14). `gameplay`, the default: it must be the same in every game of a party, its id, version and settings. `input`, `cosmetic`: each player's own. `solo`: it cannot be played in a party at all |
@@ -645,8 +645,8 @@ The Mods tab shows, for each game with a port, a **Mods** panel above the
 level editor's steps and the packs:
 
 - each installed mod, in load order: its name, version, author, a switch, and
-  its state in a few words (Ready, Not for this disc, Needs OpenRAC with
-  interface 2.0, Needs mod X, Conflicts with Y, Not loaded at the last start:
+  its state in a few words (Ready, Doesn't work with your disc, Needs a newer
+  OpenRAC, Needs mod X, Conflicts with Y, Not loaded at the last start:
   the reason). Up and down move it in the order;
 - the mod's settings, from its manifest, as the launcher's settings rows
   (a switch, a segmented control or radios, a number, a text field:

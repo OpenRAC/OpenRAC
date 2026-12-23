@@ -5,7 +5,7 @@
   // looks when asked. Nothing is installed without the player's click.
   import { api, type ModUpdate } from "$lib/api";
   import { app, saveConfig } from "$lib/app.svelte";
-  import { START_UPDATES as T } from "$lib/modsText";
+  import { failureText, START_UPDATES as T } from "$lib/modsText";
   import { dismissModUpdates, forgetModUpdates, modUpdates } from "$lib/modUpdates.svelte";
   import { modal } from "$lib/portal";
 
@@ -43,7 +43,7 @@
 
       forgetModUpdates(offer.game);
     } catch (e) {
-      error = e instanceof Error ? e.message : String(e);
+      error = failureText(e).text;
     }
 
     working = false;

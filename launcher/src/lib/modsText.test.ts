@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 
+import type { ModError } from "./api";
 import {
   ADD,
   added,
+  appliedText,
   ASSETS,
   COMPATIBLE_LABEL,
   crashModsLine,
   EDITOR,
+  failureText,
   installedFrom,
   KIND_LABEL,
   type Label,
@@ -21,6 +24,7 @@ import {
   STATE_LABEL,
   updatedAll,
   updatesFound,
+  whyText,
   WITH_MODS,
 } from "./modsText";
 
@@ -47,6 +51,38 @@ describe("the label maps", () => {
     expect(KIND_LABEL.native.tone).toBe("warn");
     expect(KIND_LABEL.script.text).toBe("Sandboxed script");
     expect(COMPATIBLE_LABEL.no.text).toBe("Cannot be installed");
+  });
+});
+
+describe("why a mod could not be installed", () => {
+  const fail = (kind: ModError["kind"], detail = "x (os error 5)") =>
+    failureText({ kind, modId: "m", detail, action: null });
+
+  it("shows a sentence for the player as it is", () => {
+    const why = "This mod has no Android version. It is made for: Linux, Windows.";
+
+    expect(fail("userFixable", why)).toEqual({ text: why, detail: null });
+    expect(failureText("plain text")).toEqual({ text: "plain text", detail: null });
+  });
+
+  it("keeps a technical reason under Details", () => {
+    for (const kind of ["badMod", "diskFull", "fileInUse", "noAccess", "bug"] as const) {
+      expect(fail(kind).text).not.toContain("os error");
+      expect(fail(kind).detail).toBe("x (os error 5)");
+    }
+  });
+
+  it("names the missing platform", () => {
+    expect(whyText("Seeker Fix", { kind: "notForPlatform", platform: "android-arm64" })).toBe(
+      "Seeker Fix has no Android version yet.",
+    );
+  });
+
+  it("says what was installed, and never that others are on when none is", () => {
+    expect(appliedText(0, 1, "Seeker Fix")).toBe("Seeker Fix couldn't be installed.");
+    expect(appliedText(2, 3, "Seeker Fix")).toBe(
+      "Installed 2 of 3. Seeker Fix couldn't be installed.",
+    );
   });
 });
 

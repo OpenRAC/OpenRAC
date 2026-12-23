@@ -97,7 +97,7 @@ export const NOT_CHECKED = {
 export function notCheckedText(names: string[]): string {
   const verb = names.length === 1 ? "runs" : "run";
 
-  return `Nobody from OpenRAC looked at ${list(names)}. ${names.length === 1 ? "It" : "They"} ${verb} code on this computer, outside the game's sandbox.`;
+  return `Nobody from OpenRAC looked at ${list(names)}. ${names.length === 1 ? "It" : "They"} ${verb} code on this device, outside the game's sandbox.`;
 }
 
 export const trustAuthor = (authors: string[]) =>
@@ -846,9 +846,9 @@ export const AUDIO = {
 
 // ---- The mod hub: the change set (DeepLinkInstall.svelte), opened by a link from openrac.dev ---
 // Each message says what happened, why if known, and what to do, in two short sentences at most,
-// with no code in it (core/src/mod_error.rs gives the kind; `detail` stays in "Copy details").
+// with no code in it (core/src/mod_error.rs gives the kind; `detail` stays under Details).
 
-import type { ModError, PlanNote, Why } from "./api";
+import { errorText, type ModError, modErrorOf, onAndroid, type PlanNote, type Why } from "./api";
 
 const list = (names: string[]) =>
   names.length <= 1
@@ -871,14 +871,15 @@ export const CHANGE_SET = {
   retry: "Try again",
   useCached: "Use the saved list",
   report: "Report a problem",
-  copyDetails: "Copy details",
+  details: "Details",
   working: "Installing…",
   closeAria: "Close",
   backedUp: "Your saves were backed up first.",
   blocked: "Fix what's above to install.",
 } as const;
 
-export const installCount = (n: number) => (n === 1 ? "Install 1 mod" : `Install ${n} mods`);
+export const installCount = (n: number) =>
+  n === 0 ? "Install" : n === 1 ? "Install 1 mod" : `Install ${n} mods`;
 
 export const alsoCount = (n: number) => (n === 1 ? "and 1 it needs" : `and ${n} they need`);
 
@@ -892,7 +893,7 @@ export const offeredBy = (name: string) => `Suggested by ${name}`;
 export function nativeWarning(names: string[]): string {
   const verb = names.length === 1 ? "runs" : "run";
 
-  return `${list(names)} ${verb} code on this computer, outside the game's sandbox. Install only mods you trust.`;
+  return `${list(names)} ${verb} code on this device, outside the game's sandbox. Install only mods you trust.`;
 }
 
 export const STEP_LABEL = {
@@ -923,6 +924,17 @@ export function noteText(n: PlanNote): string {
   }
 }
 
+/** A platform's name, from its key (core/src/plugins.rs, platform_name). */
+const PLATFORM_NAME: Record<string, string> = {
+  "macos-arm64": "Mac (Apple silicon)",
+  "macos-x86_64": "Mac (Intel)",
+  "linux-x86_64": "Linux",
+  "linux-aarch64": "Linux (ARM)",
+  "windows-x86_64": "Windows",
+  "windows-arm64": "Windows (ARM)",
+  "android-arm64": "Android",
+};
+
 /** Why no version of a mod can be installed. */
 export function whyText(name: string, why: Why): string {
   switch (why.kind) {
@@ -931,7 +943,7 @@ export function whyText(name: string, why: Why): string {
     case "notForDisc":
       return `${name} doesn't work with this disc (${why.disc.toUpperCase()}).`;
     case "notForPlatform":
-      return `${name} isn't built for this system yet.`;
+      return `${name} has no ${PLATFORM_NAME[why.platform] ?? why.platform} version yet.`;
     case "needsNewerApi":
       return `${name} needs a newer launcher (mod API ${why.api}).`;
     case "needsHooks":
@@ -962,26 +974,56 @@ export const conflictText = (name: string, withName: string, reason: string) =>
 
 export const replaceWith = (withName: string, name: string) => `Replace ${withName} with ${name}`;
 
-/** A mod hub error's headline, by its kind: never its detail. */
+/** A mod error's headline, by its kind: what happened and what to do. Its detail is shown only
+ *  where it is a sentence for the player. */
 export function modErrorText(e: ModError): string {
   switch (e.kind) {
     case "transient":
-      return "Couldn't reach the mod list. Check your connection and try again.";
+      return "Couldn't download it. Check your internet connection and try again.";
     case "upstreamBad":
       return e.modId
-        ? `${e.modId} couldn't be verified, so it wasn't installed. Nothing else changed.`
+        ? "The download isn't the file its author published, so it wasn't installed. Nothing else changed."
         : "The mod list couldn't be verified, so it isn't used.";
     case "userFixable":
       return e.detail;
     case "notFound":
-      return e.modId ? `${e.modId} isn't there any more.` : "That mod isn't in the mod list.";
+      return e.modId
+        ? "Its download isn't there any more. The author may have removed it."
+        : "Couldn't find that mod. Check the link: it may have been moved or deleted.";
+    case "badMod":
+      return "This isn't a working OpenRAC mod: a file in it is missing or broken. Download it again, or tell its author.";
+    case "diskFull":
+      return "There isn't enough free space. Free some up and try again.";
+    case "fileInUse":
+      return "Windows is still using this mod's files. Close the game and try again. If that doesn't help, check your antivirus.";
+    case "noAccess":
+      return onAndroid
+        ? "Android didn't let OpenRAC save the mod. Restart the app and try again."
+        : "OpenRAC isn't allowed to write to its mods folder. Check the folder's permissions and try again.";
     case "bug":
       return "Something went wrong in the launcher. Copy the details and tell us.";
   }
 }
 
+/** A failure as the page shows it: the words, and the technical reason under Details. */
+export interface Failure {
+  text: string;
+  detail: string | null;
+}
+
+/** A failed command's words for the player, and the technical reason when they leave it out. */
+export function failureText(e: unknown): Failure {
+  const detail = errorText(e);
+  const mod = modErrorOf(e);
+  const text = mod ? modErrorText(mod) : detail;
+
+  return { text, detail: text === detail ? null : detail };
+}
+
+/** What installing a change set came to; it stops at the first mod that fails. */
 export function appliedText(done: number, total: number, failed: string | null): string {
-  if (failed) return `Installed ${done} of ${total}. ${failed} failed; the others are on.`;
+  if (failed && done === 0) return `${failed} couldn't be installed.`;
+  if (failed) return `Installed ${done} of ${total}. ${failed} couldn't be installed.`;
 
   return done === 1 ? "Installed 1 mod. It's on." : `Installed ${done} mods. They're on.`;
 }

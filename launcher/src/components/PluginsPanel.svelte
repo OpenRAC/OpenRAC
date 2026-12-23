@@ -90,7 +90,7 @@
   let mods = $state<PluginView[]>(kept()?.mods ?? []);
   let listError = $state<string | null>(null);
   /** What the last add or change said, in a sentence. */
-  let said = $state<{ text: string; failed: boolean } | null>(null);
+  let said = $state<{ text: string; failed: boolean; detail?: string | null } | null>(null);
 
   /** Where each installed mod came from (sources.json), and the updates the last check found. */
   let sources = $state<ModSources["mods"]>(kept()?.sources ?? {});
@@ -169,7 +169,7 @@
       if (request === enhancedRequest) enhanced = view;
       said = { text: T.ENHANCED.removed, failed: false };
     } catch (e) {
-      said = { text: message(e), failed: true };
+      said = { ...T.failureText(e), failed: true };
     }
   }
 
@@ -191,7 +191,7 @@
       if (request === enhancedRequest) enhanced = view;
       said = null;
     } catch (e) {
-      said = { text: message(e), failed: true };
+      said = { ...T.failureText(e), failed: true };
 
       return;
     }
@@ -222,7 +222,7 @@
 
       if (request === enhancedRequest) enhanced = view;
     } catch (e) {
-      said = { text: message(e), failed: true };
+      said = { ...T.failureText(e), failed: true };
     }
   }
 
@@ -252,7 +252,7 @@
     }
   });
 
-  const message = (e: unknown) => (typeof e === "string" ? e : String(e));
+  const message = (e: unknown) => T.failureText(e).text;
 
   async function load() {
     const key = keptKey();
@@ -322,7 +322,7 @@
         said = { text: T.updatesFound(n, errors, index), failed: errors.length > 0 && !any };
       }
     } catch (e) {
-      if (!quiet) said = { text: message(e), failed: true };
+      if (!quiet) said = { ...T.failureText(e), failed: true };
     }
 
     if (quiet) looking = false;
@@ -338,7 +338,7 @@
       if (done.kind === "pack") {
         const added = await addMods(v, [done.path]);
 
-        said = { text: added.text, failed: added.failed };
+        said = { text: added.text, failed: added.failed, detail: added.detail };
         onpack();
       } else if (done.kind === "map") {
         said = { text: T.updated(done.name, done.version), failed: false };
@@ -349,7 +349,7 @@
 
       updates = Object.fromEntries(Object.entries(updates).filter(([k]) => k !== id));
     } catch (e) {
-      said = { text: message(e), failed: true };
+      said = { ...T.failureText(e), failed: true };
     }
 
     updating = null;
@@ -379,7 +379,7 @@
         updates = Object.fromEntries(Object.entries(updates).filter(([k]) => k !== id));
       }
     } catch (e) {
-      said = { text: message(e), failed: true };
+      said = { ...T.failureText(e), failed: true };
     }
   }
 
@@ -646,7 +646,12 @@
     onremove={() => void remove(mod)}
     ontool={() => (toolOpen = mod.id)}
   />
-  {#if said}<Reason text={said.text} tone={said.failed ? "err" : "ok"} role="status" />{/if}
+  {#if said}<Reason
+      text={said.text}
+      detail={said.detail}
+      tone={said.failed ? "err" : "ok"}
+      role="status"
+    />{/if}
 {:else}
   {#if (shows("gameplay") || enhancedShown || (shows("tools") && tools.length > 0)) && !(searching() && found === 0)}
     <section class="panel plugins" aria-label={title}>
@@ -685,7 +690,12 @@
         {/if}
       </div>
 
-      {#if said}<Reason text={said.text} tone={said.failed ? "err" : "ok"} role="status" />{/if}
+      {#if said}<Reason
+          text={said.text}
+          detail={said.detail}
+          tone={said.failed ? "err" : "ok"}
+          role="status"
+        />{/if}
 
       {#if enhanced && enhancedShown}
         {const entry = $derived(enhanced.mod)}

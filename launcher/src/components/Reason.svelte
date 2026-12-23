@@ -7,10 +7,13 @@
 
   let {
     text,
+    detail = null,
     tone = "plain",
     role,
   }: {
     text: string;
+    /** The technical reason, when `text` leaves it out: under Details. */
+    detail?: string | null;
     tone?: "plain" | "ok" | "err" | "warn" | "dim";
     role?: "status" | "alert";
   } = $props();
@@ -20,10 +23,10 @@
 
 <div class={`reason ${tone}`} {role}>
   <p>{shown.text}</p>
-  {#if shown.hidden}
+  {#if detail !== null || shown.hidden}
     <details class="more">
       <summary>{MOD_PAGE.details}</summary>
-      <code class="full">{text}</code>
+      <code class="full">{detail ?? text}</code>
     </details>
   {/if}
 </div>

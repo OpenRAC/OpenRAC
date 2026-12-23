@@ -2477,15 +2477,15 @@ async fn plugins_install(
     game: String,
     version: String,
     path: PathBuf,
-) -> Result<Installed, String> {
+) -> Result<Installed, ModError> {
     let g = game.clone();
-    on_plugins(state, &game, move |dir| plugins::install(dir, &g, &version, &path)).await
+    on_plugins(state, &game, move |dir| plugins::install(dir, &g, &version, &path)).await.map_err(ModError::from)
 }
 
 /// The mods a chosen folder holds (one mod, or a repository's checkout of several).
 #[tauri::command]
-fn plugins_mod_folders(path: PathBuf) -> Result<Vec<PathBuf>, String> {
-    plugins::mod_folders(&path)
+fn plugins_mod_folders(path: PathBuf) -> Result<Vec<PathBuf>, ModError> {
+    plugins::mod_folders(&path).map_err(ModError::from)
 }
 
 /// What the port did with the game's mods at its last start (`status.json`), if it wrote it.
@@ -2525,9 +2525,11 @@ async fn plugins_preview(
     game: String,
     version: String,
     url: String,
-) -> Result<remote::Preview, String> {
+) -> Result<remote::Preview, ModError> {
     let g = game.clone();
-    on_plugins(state, &game, move |dir| with_remote(&app, dir, &g, &version, |c| remote::preview(c, &url))).await
+    on_plugins(state, &game, move |dir| with_remote(&app, dir, &g, &version, |c| remote::preview(c, &url)))
+        .await
+        .map_err(ModError::from)
 }
 
 #[tauri::command]
@@ -2538,9 +2540,12 @@ async fn plugins_install_remote(
     version: String,
     url: String,
     id: String,
-) -> Result<remote::RemoteInstalled, String> {
+) -> Result<remote::RemoteInstalled, ModError> {
     let g = game.clone();
-    on_plugins(state, &game, move |dir| with_remote(&app, dir, &g, &version, |c| remote::install(c, &url, &id))).await
+    let asked = id.clone();
+    on_plugins(state, &game, move |dir| with_remote(&app, dir, &g, &version, |c| remote::install(c, &url, &id)))
+        .await
+        .map_err(|e| ModError::from(e).for_mod(&asked))
 }
 
 #[derive(serde::Serialize)]
@@ -2697,9 +2702,12 @@ async fn plugins_update(
     game: String,
     version: String,
     id: String,
-) -> Result<remote::RemoteInstalled, String> {
+) -> Result<remote::RemoteInstalled, ModError> {
     let g = game.clone();
-    on_plugins(state, &game, move |dir| with_remote(&app, dir, &g, &version, |c| remote::update(c, &id))).await
+    let asked = id.clone();
+    on_plugins(state, &game, move |dir| with_remote(&app, dir, &g, &version, |c| remote::update(c, &id)))
+        .await
+        .map_err(|e| ModError::from(e).for_mod(&asked))
 }
 
 #[tauri::command]

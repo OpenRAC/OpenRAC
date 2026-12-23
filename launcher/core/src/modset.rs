@@ -1900,7 +1900,7 @@ mod tests {
         c.platform = Some("android-arm64");
         let r = review(&c, &set_of(vec![m]), None, "").unwrap();
         assert_eq!(r.mods[0].action, "unavailable");
-        assert!(r.mods[0].why.as_ref().unwrap().contains("this computer"), "{:?}", r.mods[0].why);
+        assert!(r.mods[0].why.as_ref().unwrap().contains("no Android version"), "{:?}", r.mods[0].why);
     }
 
     #[test]
