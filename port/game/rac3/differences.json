@@ -103,8 +103,8 @@
       "name": "Online staging room",
       "discs": ["pal", "ntsc"],
       "original": "The staging room lists up to 8 players, each with the skill icon, voice mark, team colour, skin and ready mark, and the game itself keeps the list.",
-      "port": "The port keeps the room's players, so that a PAL room can hold up to 24, and shows them in the game's own rows: its font, the skill icon, the team's colour, the skin and the ready mark. A longer list scrolls. The voice mark is not shown, and players past the eighth have no skill icon.",
-      "refs": ["port/game/rac3-pal/host/mp_ui.c", "port/game/rac3-pal/host/mp_room.c"]
+      "port": "The port keeps the room's players, so that a PAL room can hold more than 8, and draws the room on a screen of its own in the game's style: every player's team, skin and ready mark, the map and the game's rules, and the chat. A longer list scrolls.",
+      "refs": ["port/mpui/front/screens/staging.cpp", "port/game/rac3-pal/host/mp_room.c"]
     },
     {
       "id": "wide-picture",

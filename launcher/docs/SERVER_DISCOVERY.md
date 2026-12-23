@@ -62,6 +62,21 @@ The built-in list uses the OpenRAC index minisign public key and the following m
 - `https://git.openrac.dev/OpenRAC/servers/raw/branch/main/servers.json`
 - `https://raw.githubusercontent.com/OpenRAC/servers/main/servers.json`
 
+The built-in publisher lists the approved ban list public keys in the
+**trusted** minisign comment. Use the same keys as the hub's
+`BAN_LIST_AUTHORITIES`, without issuer names, in a comma-separated list
+of up to 32 lowercase hex keys. For example, sign with
+`minisign -S -s publisher.key -m servers.json -t "openrac-ban-lists-v1=$KEY1,$KEY2"`.
+Increment the serial even if only approvals change. A missing or invalid
+approval list qualifies no server. The signed JSON format stays the same.
+
+Each entry signed by the built-in publisher also needs a lowercase 64-digit
+hex `banList` public key from those approvals, a `followedUntil` expiry in Unix seconds and an HTTPS
+`deletionPolicy` address without credentials. The publisher verifies the
+subscription and policy before signing. Clients hide incomplete entries and
+check the deadline even on cached copies. Publish a higher serial without a
+server to withdraw it. This gate covers only the built-in publisher.
+
 Community publishers use their own signing keys. In **My cities and sources**, enter a
 display name, a direct HTTPS JSON URL, an optional mirror and the base64 public key line
 from `minisign.pub`. Verify that line independently. The two URLs for a publisher should

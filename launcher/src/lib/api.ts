@@ -339,6 +339,7 @@ export interface AppInfo {
   updateChannels: Record<UpdateChannel, UpdateSource>;
   /** WebKitGTK draws without its accelerated compositing mode (a Steam Deck): no page slides. */
   noCompositing: boolean;
+  handheld?: boolean;
   /** The last start's window crashed before it drew a click, and Safe rendering was turned on. */
   safeRenderingAfterCrash: boolean;
 }
@@ -421,6 +422,16 @@ export interface SocialPerson {
   name: string;
   online: boolean;
   since: number;
+  verified: boolean;
+  activity?: {
+    text: string;
+    seen: number;
+    server: string;
+    joinable: boolean;
+    platform: number;
+    input: number;
+    label: string;
+  } | null;
 }
 
 export interface SocialView {
@@ -434,10 +445,26 @@ export interface SocialView {
   homes: string[];
   favourites: string[];
   recent: string[];
+  devices: string[];
+  players: {
+    root: string;
+    name: string;
+    played: number;
+    map: string;
+    games: number;
+    wins: number;
+  }[];
+  voices: { root: string; volume: number; muted: boolean }[];
+  indexer: string;
+  moved: boolean;
+  locations: Record<string, string>;
+  carried: string[];
+  recovered: number;
   output: string;
   roster: {
     visible: boolean;
     friends: SocialPerson[];
+    outgoing: SocialPerson[];
     blocks: SocialPerson[];
     trusted: string[];
     unsynced: number;
@@ -445,6 +472,8 @@ export interface SocialView {
       id: number;
       name: string;
       leader: string;
+      tag: string;
+      messageId: number;
       members: SocialPerson[];
       invited: SocialPerson[];
       message: string;
@@ -454,6 +483,12 @@ export interface SocialView {
 }
 
 export interface PlayerView {
+  queued?: boolean;
+  reason?: "none" | "words" | "delayed" | "recovery" | "removed" | "deleted";
+  claimResult?: string;
+  website?: { code: string; site: string; network: "near" | "far" | "unknown" } | null;
+  storage?: string;
+  remembered?: boolean;
   state: "guest" | "locked" | "active" | "revoked" | "setup";
   name: string;
   tag: string;
@@ -477,7 +512,10 @@ export const api = {
     extra?: string;
     password?: string;
   }) => call<SocialView>("player_social", { request }),
+  playerKeyboard: () => call<boolean>("player_keyboard"),
   playerAccount: (request: {
+    origin?: string;
+    device?: string;
     action: string;
     value?: string;
     passphrase?: string;

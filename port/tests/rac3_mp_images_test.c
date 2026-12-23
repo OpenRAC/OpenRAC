@@ -117,22 +117,23 @@ int mp_func_L39_0059D6B0__game(int a0, int a1, int a2, int a3, int a4, int a5) {
     return game_sent(MENUS, a0, a1, a2, a3, a4, a5);
 }
 
+/* Each map's EffectTex0 body: no effect texture is asked for here. */
+#define MP_MAP_DRAW(m, frame, effect_tex0, ...)                                                    \
+    long long mp_func_L##m##_##effect_tex0##__game(int n) {                                        \
+        return n;                                                                                  \
+    }
+
 /* Each map's SendImage body, and each map's wrapper to call, from the same generated header. */
-#define MP_MAP(...)
-#define MP_MAP_UI(...)
-#define MP_MAP_HUD(m, sprite, gradient, tex0, send_image)                                          \
+#define MP_MAP_HUD(m, sprite, gradient, tex0, send_image, ...)                                     \
     int mp_func_L##m##_##send_image##__game(int a0, int a1, int a2, int a3, int a4, int a5) {      \
         return game_sent(m, a0, a1, a2, a3, a4, a5);                                               \
     }
-#define MP_MAP_VU0(...)
-#define MP_MAP_CLASSES(...)
 #include "../game/rac3-pal/host/mp_maps.h"
-#undef MP_MAP_HUD
 
 /* A SendImage wrapper, as the host C defines them. */
 typedef int (*SendImage)(int, int, int, int, int, int);
 
-#define MP_MAP_HUD(m, sprite, gradient, tex0, send_image) {m, mp_func_L##m##_##send_image},
+#define MP_MAP_HUD(m, sprite, gradient, tex0, send_image, ...) {m, mp_func_L##m##_##send_image},
 
 /* Each map and its SendImage wrapper, from the generated header. */
 static const struct {

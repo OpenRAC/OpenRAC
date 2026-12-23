@@ -1,9 +1,10 @@
 # Voice chat in multiplayer
 
-Voice starts off. In **Multiplayer**, turn on **Voice chat** after signing in. Join a game
-room to talk. A speaker appears beside each active name. A crossed speaker marks a player
-without voice support. If the server has no secure voice or UDP is blocked, you can still
-use [text chat](MULTIPLAYER_UI.md). Audio never falls back to TCP.
+Voice starts off. After signing in, open **Multiplayer → Voice** and turn on **Voice chat**.
+The room shows a speaker beside each active name. In a match, the
+[talking list](MATCH_OVERLAYS.md) shows a level bar for each active speaker.
+A crossed speaker marks a local mute and a crossed mic shows unavailable input. If the server has no secure voice or UDP is blocked, you can still
+use [text chat](MULTIPLAYER_LOBBY.md). Audio never falls back to TCP.
 
 ## Setting up a microphone
 
@@ -17,9 +18,9 @@ use [text chat](MULTIPLAYER_UI.md). Audio never falls back to TCP.
   Releasing the button, opening a lobby popup or losing focus stops push-to-talk.
   The input stays warm for 30 seconds after the last press.
 * **Mute me** closes capture. Listening still works. Use each player row to mute voice
-  independently of chat or adjust that player's volume. Identified players keep their
-  settings across a dropped link by account ID until logout. Guest settings last only
-  for that connection.
+  independently of chat or adjust that player's volume from 0 to 200 percent.
+  Identified players keep their settings by account. A linked profile supplies
+  its saved voice preferences when available. Guest settings last one connection.
 * **Game audio** mixes voices with the game. Pick another output to send voices there
   separately. If that device disappears, reselect it or choose Game audio. The game
   retries unavailable devices. **Mono voice** centres both ears. Turn off **3D sound**
@@ -35,7 +36,8 @@ use [text chat](MULTIPLAYER_UI.md). Audio never falls back to TCP.
 
 | Where you are | Who hears the microphone | Placement |
 |---|---|---|
-| City, outside a party or awaiting admission | Nobody | Silent |
+| City with lobby voice admission | Lobby audience assigned by the server, push to talk only | Centre |
+| Outside a voice audience or awaiting admission | Nobody | Silent |
 | Staging room | Members of the same party | Centre |
 | Individual deathmatch | Other eligible sessions in the match | Camera to the speaker's first character |
 | Team match, including team deathmatch | Only the same validated team | Centre |
@@ -49,6 +51,12 @@ camera also works. Menus, loading, missing characters and stale views use centre
 Four people can speak at once in a party. A fifth sees a waiting notice and a dim icon.
 A pause of 400 ms frees a place. After ten seconds of continuous speech the longest turn
 can give way, at most once per second. A server mute also shows a notice.
+
+While the server has you muted, the microphone is off and **Test microphone locally**
+is unavailable. The voice menu shows the seconds left on a timed mute. Closing a notice
+leaves the mute in place. Your server can lift it early. A game-only mute ends when
+you leave that game. Older servers can give the game a duration in a sanction notice.
+A rejection on the voice channel alone gives only a brief warning.
 
 ## Audio and transport
 
@@ -74,7 +82,10 @@ runs at 48 kHz. Normal mode uses 24 kbit/s and 40 ms frames. Data saver uses 12 
 and 60 ms frames. Both use discontinuous transmission and in-band loss recovery. Each
 of four decoders has a 40 to 200 ms adaptive reorder buffer and a 120 ms decode bound.
 A missing frame uses redundancy from the next packet when available, then concealment.
-The receiver limits each voice and the sum before mixing.
+The receiver limits each voice and the sum before mixing. When a speaker leaves, the
+decoded sound fades over two 10 ms blocks, including in team games. A mute, a change
+of listener or a change of team cuts it immediately. The voice unit test checks the
+Opus encoder, four decoders, queues and audio buffers against a 1,000,000 byte budget.
 
 The normal path adds voice to the SDL float mix before its final limiter. Game dumps
 have a separate limiter and recording paths read game audio upstream of voice. A separate

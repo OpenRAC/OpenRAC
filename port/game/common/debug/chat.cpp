@@ -15,6 +15,8 @@
 
 #include <SDL3/SDL.h>
 
+#include "debug/match_buttons.h"
+#include "debug/menu_multiplayer.h"
 #include "debug/menu_ui.h"
 #ifdef OPENRAC_VOICE
 #include "debug/voice.h"
@@ -27,6 +29,7 @@
 #include "mpui/edit.h"
 #include "mpui/pointer.h"
 #include "openrac/game_host.h"
+#include "openrac/mp_tab.h"
 #include "openrac/mp_ui.h"
 #include "openrac/openrac_mod.h"
 #include "platform/input.h"
@@ -79,9 +82,7 @@ int pad_player(SDL_JoystickID id) {
     if (pad == input->gamepad(0)) {
         return 0;
     }
-    return pad == input->gamepad(1) && (openrac_online.staging || openrac_online.hud.views == 2)
-               ? 1
-               : -1;
+    return pad == input->gamepad(1) && openrac_online.hud.views == 2 ? 1 : -1;
 }
 
 int option(const char* name, int value, int low, int high) {
@@ -94,9 +95,8 @@ bool chat_enabled() {
 }
 
 bool enabled() {
-    return openrac_online.active && (openrac_online.match || openrac_online.staging) && !s.menu_open
-           && !s.visible && !s.touch_editing && !s.photo.on
-           && (chat_enabled() || (openrac_online.match && openrac_online.count));
+    return openrac_online.active && openrac_online.match && !s.menu_open && !s.visible
+           && !s.touch_editing && !s.photo.on && (chat_enabled() || openrac_online.count);
 }
 
 bool quick_only() {
@@ -147,15 +147,18 @@ void cancel(int local) {
     editor(local) = {};
 }
 
-void start_keyboard(int local) {
-    // Touch uses the disc keys. Starting SDL text input here would put a
-    // second software keyboard on top of them on phones and tablets.
-    if (source(local).touch) {
+// Keep the disc keys available until a touch player taps the draft.
+void start_keyboard(int local, bool draft_tap = false) {
+    if (source(local).touch && !draft_tap) {
         return;
     }
     auto* window = SDL_GetKeyboardFocus();
     if (!window && drawer_possible()) {
         window = s.window;
+    }
+    // Android can hide its keyboard without ending SDL text input.
+    if (draft_tap && window && source(local).keyboard && !SDL_ScreenKeyboardShown(window)) {
+        stop_keyboard(local);
     }
     if (window && !SDL_TextInputActive(window) && SDL_StartTextInput(window)) {
         source(local).keyboard = SDL_GetWindowID(window);
@@ -173,15 +176,6 @@ enum class ChatEntry {
 };
 
 void compose(ChatEntry entry, int local = 0, SDL_JoystickID pad = 0) {
-    const bool quick = entry == ChatEntry::Quick;
-    const auto order = quick_order();
-    if (openrac_online.staging) {
-        auto& request = openrac_online.room_chat;
-        request.quick = openrac_online.extended && (quick || quick_only());
-        std::ranges::copy(order, request.order);
-        request.pending = request.quick || !quick_only();
-        return;
-    }
     const bool players_only = entry == ChatEntry::Players || !chat_enabled();
     if (players_only && !openrac_online.count) {
         return;
@@ -202,10 +196,10 @@ void compose(ChatEntry entry, int local = 0, SDL_JoystickID pad = 0) {
         return;
     }
     c.team = entry == ChatEntry::Team;
-    c.quick = openrac_online.extended && (quick || quick_only());
+    c.quick = openrac_online.extended && (entry == ChatEntry::Quick || quick_only());
     c.wheel = c.quick && pad;
     c.choice = c.wheel ? -1 : 0;
-    std::ranges::copy(order, c.order);
+    std::ranges::copy(quick_order(), c.order);
     if (!pad && !c.quick) {
         start_keyboard(local);
     }
@@ -213,8 +207,7 @@ void compose(ChatEntry entry, int local = 0, SDL_JoystickID pad = 0) {
 
 void submit(int local, int quick = -1) {
     auto& c = editor(local);
-    if (enabled() && chat_enabled() && openrac_online.match
-        && openrac_online.send(c.team, quick, c.text)) {
+    if (enabled() && chat_enabled() && openrac_online.send(c.team, quick, c.text)) {
         cancel(local);
     } else {
         c.rejected = true;
@@ -422,7 +415,7 @@ int pad_type(SDL_JoystickID id) {
 void observe_device(const SDL_Event& event) {
     if (event.type == SDL_EVENT_FINGER_DOWN) {
         openrac_online.input = 5;
-    } else if ((event.type == SDL_EVENT_KEY_DOWN && event.key.which != 0)
+    } else if (event.type == SDL_EVENT_KEY_DOWN
                || (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN
                    && event.button.which != SDL_TOUCH_MOUSEID)
                || (event.type == SDL_EVENT_MOUSE_MOTION && event.motion.which != SDL_TOUCH_MOUSEID
@@ -430,8 +423,8 @@ void observe_device(const SDL_Event& event) {
         openrac_online.input = 4;
     } else if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
         openrac_online.input = pad_type(event.gbutton.which);
-    } else if (event.type == SDL_EVENT_GAMEPAD_AXIS_MOTION && std::abs(event.gaxis.value) > 16'000
-               && openrac_online.input >= 4) {
+    } else if (event.type == SDL_EVENT_GAMEPAD_AXIS_MOTION
+               && std::abs(event.gaxis.value) > 16'000) {
         openrac_online.input = pad_type(event.gaxis.which);
     }
 }
@@ -439,14 +432,10 @@ void observe_device(const SDL_Event& event) {
 // Start+Select opens the menu, L3+R3 is the developer camera, and the face buttons
 // all play. The default chord leaves Select and the d-pad usable separately.
 bool quick_button(const SDL_GamepadButtonEvent& button) {
-    constexpr std::array buttons =
-        {SDL_GAMEPAD_BUTTON_DPAD_UP,
-         SDL_GAMEPAD_BUTTON_MISC1,
-         SDL_GAMEPAD_BUTTON_TOUCHPAD,
-         SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1};
-    const int binding = option("game_chat_pad", 0, 0, 3);
+    const int binding =
+        match_buttons::resolve(option("game_chat_pad", 0, 0, 3), option("game_voice_pad", 0, 0, 5));
     SDL_Gamepad* pad = SDL_GetGamepadFromID(button.which);
-    return pad && button.button == buttons[static_cast<std::size_t>(binding)]
+    return pad && button.button == match_buttons::quick[static_cast<std::size_t>(binding)]
            && (binding || SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_BACK));
 }
 
@@ -597,14 +586,9 @@ bool ping_event(const SDL_Event& e) {
         local = input && input->keyboard_player() == 1 ? 1 : 0;
         start.key = e.key.scancode;
     } else if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && input) {
-        constexpr std::array bindings =
-            {SDL_GAMEPAD_BUTTON_DPAD_RIGHT,
-             SDL_GAMEPAD_BUTTON_RIGHT_PADDLE2,
-             SDL_GAMEPAD_BUTTON_LEFT_PADDLE2,
-             SDL_GAMEPAD_BUTTON_MISC3};
         const auto index = static_cast<std::size_t>(option("game_ping_pad", 0, 0, 3));
         SDL_Gamepad* pad = SDL_GetGamepadFromID(e.gbutton.which);
-        if (!pad || e.gbutton.button != bindings[index]
+        if (!pad || e.gbutton.button != match_buttons::ping[index]
             || (!index && !SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_BACK))) {
             return false;
         }
@@ -613,7 +597,7 @@ bool ping_event(const SDL_Event& e) {
             return false;
         }
         start.pad = e.gbutton.which;
-        start.button = bindings[index];
+        start.button = match_buttons::ping[index];
     } else if (e.type == SDL_EVENT_FINGER_DOWN && ping.touch
                && e.tfinger.touchID != SDL_MOUSE_TOUCHID && ping_button(e.tfinger)) {
         start.finger = e.tfinger.fingerID;
@@ -829,7 +813,7 @@ bool hud_pointer(const SDL_Event& e) {
         if (hold.board) {
             if (up) {
                 if (paged_board() && !c.open) {
-                    openrac_online.hud.score_step =
+                    openrac_online.hud.page_turn =
                         hold.dragged ? (dy < 0 ? 1 : -1) : (p.x < 0.5f ? -1 : 1);
                 }
                 hold = {};
@@ -847,6 +831,11 @@ bool hud_pointer(const SDL_Event& e) {
             }
         }
         if (up) {
+            // Use the same editor and byte limit for the system keyboard and the disc keys.
+            if (openrac_online.hud.system_keyboard
+                && openrac_chat_keyboard_tap(&c, touch, hold.selecting, hold.dragged)) {
+                start_keyboard(local, true);
+            }
             const int action = hold.action;
             const bool tap = !hold.dragged && action >= 0 && action == action_at(local, p)
                              && c.player == hold.player && c.account == hold.account;
@@ -881,7 +870,7 @@ bool hud_pointer(const SDL_Event& e) {
     if (!c.open && action < 0 && paged_board() && p.x >= 0.15f && p.x < 0.88f && view_y >= 0.20f
         && view_y < 0.85f) {
         if (wheel != 0) {
-            openrac_online.hud.score_step = wheel < 0 ? 1 : -1;
+            openrac_online.hud.page_turn = wheel < 0 ? 1 : -1;
             return true;
         }
         if (down && !hold.active && (touch || e.button.button == SDL_BUTTON_LEFT)) {
@@ -1140,11 +1129,26 @@ bool chat_captures(int port) {
 
 void update_chat() {
     openrac_mp_ui_set_input_source(shared_menu_input);
+    if (!openrac_online.active) {
+        multiplayer::clear();
+    } else {
+        load_match_badges();
+        const auto& phrases = settings::get().quick_phrases;
+        for (std::size_t i = 0; i < phrases.size(); ++i) {
+            const auto& phrase = phrases[i];
+            auto& item = openrac_online.hud.phrases[i];
+            if (phrase.size() < sizeof item && phrase != item) {
+                std::memcpy(item, phrase.c_str(), phrase.size() + 1);
+            }
+        }
+    }
     auto& hud = openrac_online.hud;
-    hud.visible = openrac_online.active && openrac_online.match && !s.menu_open && !s.photo.on;
+    hud.visible = openrac_online.active && openrac_online.match && !s.paused && !s.menu_open
+                  && !s.visible && !s.photo.on;
     hud.touch = hud.visible && drawer_possible();
+    hud.system_keyboard = hud.touch && SDL_HasScreenKeyboardSupport();
     if (!hud.visible) {
-        hud.score_pages = hud.score_step = 0;
+        hud.score_pages = hud.page_turn = 0;
     }
 #ifdef OPENRAC_VOICE
     update_voice_hud();
@@ -1216,6 +1220,12 @@ bool chat_event(const SDL_Event& event) {
         }
         auto& c = editor(local);
         auto& device = source(local);
+        if (!c.open && paged_board() && event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN
+            && (b.button == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER
+                || b.button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)) {
+            openrac_online.hud.page_turn = b.button == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER ? -1 : 1;
+            return true;
+        }
         if (event.type == SDL_EVENT_GAMEPAD_BUTTON_UP) {
             if (b.button == device.closing) {
                 device.closing = SDL_GAMEPAD_BUTTON_INVALID;
@@ -1268,7 +1278,7 @@ bool chat_event(const SDL_Event& event) {
     if (event.type == SDL_EVENT_KEY_DOWN && !c.open && !event.key.repeat) {
         if (openrac_online.match && paged_board()
             && (event.key.key == SDLK_PAGEUP || event.key.key == SDLK_PAGEDOWN)) {
-            openrac_online.hud.score_step = event.key.key == SDLK_PAGEUP ? -1 : 1;
+            openrac_online.hud.page_turn = event.key.key == SDLK_PAGEUP ? -1 : 1;
             return true;
         }
         if (chat_roster_key(event)) {
@@ -1303,16 +1313,184 @@ bool chat_event(const SDL_Event& event) {
     return false;
 }
 
+namespace {
+
+// Reuse the current bindings even on a pad that lacks a microphone button.
+void bindings() {
+    if (drawer_possible()) {
+        drawer_chat_controls();
+    } else {
+        open_chat_controls();
+    }
+}
+
+// Keep the chat feed and match overlays on the same preferences as the online menu.
+void chat_options() {
+    if (openrac_online.match && option("game_chat", 1, 0, 1) && menu_button("Open chat")) {
+        set_menu(false);
+        compose(ChatEntry::Text);
+    }
+    toggle("game_chat", "Chat", 1);
+    toggle("game_quick_only", "Quick chat only", 0);
+    toggle("game_chat_filter", "Swear filter", 1);
+    toggle("game_chat_events", "Join and leave messages", 1);
+    toggle("game_ping_markers", "Team markers", 1);
+    toggle("game_score_badges", "Scoreboard device icons", 1);
+    toggle("game_voice_overlay", "Show speakers", 1);
+    choice("game_chat_lines", "Lines", "", 5, 1, 10, 1);
+    choice("game_chat_seconds", "Show for", " s", 8, 2, 30, 1);
+    choice("game_chat_size", "Text size", "%", 100, 75, 160, 5);
+    choice("game_chat_background", "Background", "%", 0, 0, 100, 5);
+    if (!openrac_online.extended) {
+        menu_note("Legacy server. Only party text is available.");
+    }
+}
+
+void privacy() {
+    toggle("game_card_visible", "Show my player card", 1);
+    menu_note(
+        "Hiding your card hides your system, controls and build from other players. Server rules "
+        "still apply."
+    );
+}
+
+// The editor saves text for an id. Rearranging the wheel moves the phrase with it.
+void quick_messages() {
+    static int slot = 0;
+    static int edit = -1;
+    static char text[129];
+    static char original[129];
+    auto& phrases = settings::get().quick_phrases;
+    const auto order = quick_order();
+    const bool only = quick_only();
+    const int step = menu_choice("Direction", directions[static_cast<std::size_t>(slot)]);
+    slot = (slot + 8 + step) % 8;
+    const auto index = static_cast<std::size_t>(slot);
+    const int id = order[index];
+    const auto current = static_cast<std::size_t>(id);
+    const char* line = openrac_online.quick[id];
+    if (!line) {
+        return;
+    }
+    if (const int by = menu_choice("Message", line)) {
+        const int next = (id + by + 8) % 8;
+        const auto other = std::find(order.begin(), order.end(), next) - order.begin();
+        settings::set_game_option(quick_keys[static_cast<std::size_t>(other)], id);
+        settings::set_game_option(quick_keys[index], next);
+        edit = -1;
+        return;
+    }
+    if (only) {
+        menu_note("Quick chat only uses the eight translated messages.");
+    } else {
+        // The online settings screen can edit the same wire id between visits.
+        if (edit != id || phrases[current] != original) {
+            edit = id;
+            const auto& saved = phrases[current];
+            std::memcpy(text, saved.c_str(), saved.size() + 1);
+            std::memcpy(original, saved.c_str(), saved.size() + 1);
+        }
+        ImGui::PushID(id);
+        ImGui::SetNextItemWidth(-1);
+        ImGui::InputTextWithHint("##phrase", "Your message", text, sizeof text);
+        if (ImGui::IsItemDeactivatedAfterEdit() && phrases[current] != text) {
+            phrases[current] = text;
+            settings::save();
+        }
+        if (!phrases[current].empty() && menu_row("Restore preset", ui().gold)) {
+            phrases[current].clear();
+            edit = -1;
+            settings::save();
+        }
+        ImGui::PopID();
+        menu_note(
+            "Your messages follow normal chat rules. Other players see them in your language."
+        );
+    }
+    if (!chat_enabled() || !openrac_online.send) {
+        return;
+    }
+    // A city has no in-match editor. Let the player send any direction here.
+    static double until = 0;
+    static bool accepted = false;
+    menu_heading(openrac_online.host ? "Send to game" : "Send to lobby");
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        ImGui::PushID(static_cast<int>(i));
+        const auto key = static_cast<std::size_t>(order[i]);
+        const char* phrase =
+            !only && !phrases[key].empty() ? phrases[key].c_str() : openrac_online.quick[key];
+        if (phrase
+            && menu_row(
+                std::format("{}   {}", directions[i], phrase).c_str(), ui().text, {}, dp(1), "send"
+            )) {
+            auto& copy = openrac_online.hud.phrases[key];
+            std::memcpy(copy, phrases[key].c_str(), phrases[key].size() + 1);
+            accepted = openrac_online.send(0, order[i], nullptr);
+            until = ImGui::GetTime() + 2;
+        }
+        ImGui::PopID();
+    }
+    if (until > ImGui::GetTime()) {
+        menu_note(accepted ? "Sent" : "Could not send. Try again in a moment.");
+    }
+}
+
+struct Group {
+    const char* name;
+    void (*draw)();
+    bool visible = true;
+};
+
+// Disclosure rows use the same navigation, finger threshold and focus ring as the settings.
+void show_group(const Group& group) {
+    if (!group.visible) {
+        return;
+    }
+    ImGui::PushID(group.name);
+    auto* storage = ImGui::GetStateStorage();
+    const auto key = ImGui::GetID("expanded");
+    bool open = storage->GetBool(key);
+    const auto arrow = [open](ImDrawList* list, ImVec2 edge) {
+        const float size = dp(5);
+        const float x = edge.x - size;
+        const float y = edge.y;
+        const float dy = open ? -size : size;
+        list->AddLine({x - size, y - dy / 2}, {x, y + dy / 2}, ui().amber, dp(2));
+        list->AddLine({x, y + dy / 2}, {x + size, y - dy / 2}, ui().amber, dp(2));
+    };
+    if (menu_row(group.name, open ? ui().amber : ui().gold, arrow, dp(14))) {
+        open = !open;
+        storage->SetBool(key, open);
+    }
+    if (open) {
+        group.draw();
+    }
+    ImGui::PopID();
+}
+
+}  // namespace
+
 void chat_panel(bool controls_only) {
 #ifdef OPENRAC_VOICE
-    voice_panel(controls_only);
+    if (controls_only) {
+        voice_panel(true);
+    }
 #endif
     if (controls_only) {
         constexpr std::array labels = {"Select + D-pad up", "Misc 1", "Touchpad", "Right paddle"};
-        const int current = option("game_chat_pad", 0, 0, 3);
+        const int talk = option("game_voice_pad", 0, 0, 5);
+        const int current = match_buttons::resolve(option("game_chat_pad", 0, 0, 3), talk);
         const int by = menu_choice("Quick chat", labels[static_cast<std::size_t>(current)]);
         if (by) {
-            settings::set_game_option("game_chat_pad", (current + 4 + by) % 4);
+            settings::set_game_option(
+                "game_chat_pad",
+                match_buttons::step(
+                    match_buttons::quick,
+                    current,
+                    by,
+                    match_buttons::talk[static_cast<std::size_t>(talk)]
+                )
+            );
         }
         constexpr std::array ping =
             {"Select + D-pad right", "Right paddle 2", "Left paddle 2", "Misc 3"};
@@ -1326,122 +1504,33 @@ void chat_panel(bool controls_only) {
         );
         return;
     }
-    if ((openrac_online.match || openrac_online.staging) && option("game_chat", 1, 0, 1)
-        && menu_button("Open chat")) {
-        set_menu(false);
-        compose(ChatEntry::Text);
+    if (!openrac_online.active) {
+        return;
     }
-    toggle("game_chat", "Chat", 1);
-    toggle("game_quick_only", "Quick chat only", 0);
-    toggle("game_chat_filter", "Swear filter", 1);
-    choice("game_chat_lines", "Lines", "", 5, 1, 10, 1);
-    choice("game_chat_seconds", "Show for", " s", 8, 2, 30, 1);
-    choice("game_chat_size", "Text size", "%", 100, 75, 160, 5);
-    choice("game_chat_background", "Background", "%", 0, 0, 100, 5);
-    if (openrac_online.extended) {
-        static bool arrange = false;
-        if (menu_button(arrange ? "Done arranging quick chat" : "Arrange quick chat")) {
-            arrange = !arrange;
-        }
-        if (arrange) {
-            const auto order = quick_order();
-            for (std::size_t i = 0; i < order.size(); ++i) {
-                const int by = menu_choice(directions[i], openrac_online.quick[order[i]]);
-                if (by) {
-                    const int next = (order[i] + by + 8) % 8;
-                    const auto other = std::find(order.begin(), order.end(), next) - order.begin();
-                    settings::set_game_option(
-                        quick_keys[static_cast<std::size_t>(other)], order[i]
-                    );
-                    settings::set_game_option(quick_keys[i], next);
-                }
-            }
-        }
-        toggle("game_card_visible", "Show my player card", 1);
-    } else {
-        menu_note("Legacy server. Only party text is available.");
-    }
-    auto& filters = openrac_online.filters;
-    if (filters.label) {
-        if (menu_switch("Show open games I can join", filters.available)) {
-            filters.available = !filters.available;
-        }
-        if (menu_switch("Show games with voice", filters.voice)) {
-            filters.voice = !filters.voice;
-        }
-        if (filters.run && !openrac_online.host) {
-            if (menu_switch("Hide my games from listings", filters.hidden)) {
-                filters.hidden = !filters.hidden;
-            }
-            if (menu_switch("Host for my platform only", filters.same_platform)) {
-                filters.same_platform = !filters.same_platform;
-            }
-            if (menu_switch("Host for my input only", filters.same_input)) {
-                filters.same_input = !filters.same_input;
-            }
-            if (menu_switch("Host for trusted players only", filters.trusted)) {
-                filters.trusted = !filters.trusted;
-            }
-        }
+    const bool lists = openrac_online.filters.label != nullptr;
+    const Group groups[] =
+        {{"Players", multiplayer::players},
+#ifdef OPENRAC_VOICE
+         {"Voice", [] { voice_panel(false); }},
+#endif
+         {"Chat", chat_options},
+         {"Quick messages", quick_messages, openrac_online.extended != 0},
+         {"Player card", privacy, openrac_online.extended != 0},
+         {"Friends", multiplayer::friends},
+         {"Invites", multiplayer::invites},
+         {"Blocked players", multiplayer::blocked},
+         {"Account", multiplayer::account},
+         {"Game filters", multiplayer::filters, lists},
+         {"Hosting",
+          multiplayer::hosting,
+          lists && openrac_online.filters.run && !openrac_online.host},
+         {"Connection", multiplayer::connection, openrac_online.tab != nullptr},
+         {"Admin", multiplayer::admin, multiplayer::can_admin()}};
+    for (const auto& group : groups) {
+        show_group(group);
     }
     if (menu_button("Bindings in Controls")) {
-        if (drawer_possible()) {
-            drawer_chat_controls();
-        } else {
-            open_chat_controls();
-        }
-    }
-    for (int i = 0; i < openrac_online.count; ++i) {
-        const auto& player = openrac_online.members[i];
-        // The server supplies a permission mask. Labels and handlers are local.
-        if (player.session == openrac_online.session) {
-            continue;
-        }
-        ImGui::PushID(player.session);
-        ImGui::TextUnformatted(player.name);
-#ifdef OPENRAC_VOICE
-        voice_player(player);
-#endif
-        if (filters.label && filters.run) {
-            auto& selected = filters.selected;
-            auto& action = filters.action;
-            if (menu_button(selected == player.session ? "Close actions" : "Player actions")) {
-                selected = selected == player.session ? 0 : player.session;
-                action = -1;
-            }
-            if (selected == player.session) {
-                for (int op = 0; op < filters.actions; ++op) {
-                    const auto label = filters.label(player.session, op);
-                    if (label && menu_button(label)) {
-                        action = op;
-                    }
-                }
-                if (action >= 0 && filters.label(player.session, action)) {
-                    menu_note(filters.label(player.session, action));
-                    if (menu_button("Confirm action")) {
-                        filters.run(player.session, action);
-                        selected = 0;
-                        action = -1;
-                    }
-                }
-            }
-        }
-        if (openrac_online.mute_ping && openrac_online.host) {
-            const bool pair = std::any_of(
-                std::begin(openrac_online.seats),
-                std::end(openrac_online.seats),
-                [&](const auto& seat) { return seat.session == player.session && seat.local == 1; }
-            );
-            for (int local = 0; local < (pair ? 2 : 1); ++local) {
-                const char* label = !pair   ? "Mute pings"
-                                    : local ? "Mute P2 pings"
-                                            : "Mute P1 pings";
-                if (menu_switch(label, (player.ping_muted & (1u << local)) != 0)) {
-                    openrac_online.mute_ping(player.session, local);
-                }
-            }
-        }
-        ImGui::PopID();
+        bindings();
     }
 }
 

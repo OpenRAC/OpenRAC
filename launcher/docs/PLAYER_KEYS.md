@@ -1,7 +1,9 @@
 # Online play and recovery
 
-Open **Set up online play** on the Up Your Arsenal page or in Settings under
-General. You can also play as a guest. Guests have no rankings or friends.
+The first time you choose **Play online** in Up Your Arsenal, the launcher
+opens setup. **Play as a guest** skips it until you quit the launcher.
+Guests have no rankings or friends. You can also start setup from **Profile**
+on the game page or in Settings under General.
 
 ## Keep your account
 
@@ -12,25 +14,81 @@ General. You can also play as a guest. Guests have no rankings or friends.
    the paper is optional. If you choose one, store it separately. Losing it
    makes the paper unusable.
 3. Choose a passphrase of at least 12 characters to unlock this device.
-   You enter it once per launcher session. You can lock the key at any time.
+   You enter it once after a restart. Locking the key ends that unlock
+   early.
 4. Pick a name or choose **I have an old account** before claiming one.
    Check the hub shown on the screen. The old name, including capitals,
    and password are needed once to keep your name and stats.
 5. For another way back, link a second device. On that device, choose
    **Link this device**. Open **Player key** and **Linked devices** on
-   the first one. Approve the code you see on your own second screen within
-   five minutes. Finish linking there and choose its own local passphrase.
+   the first one. Scan the QR code, choose a local photo or type the code.
+   Compare the code on both screens before approving within five minutes.
+   A scan fills the field only. Finish linking on the second device and
+   choose its own local passphrase.
+
+On Steam Deck or with a controller, focus a passphrase field to open the
+launcher keyboard. Choose **Done** to return. Android uses its own keyboard
+for touch and the launcher keyboard for controller input.
+
+After locking, you can opt in to device storage on the next passphrase unlock.
+The encrypted player file still works with your passphrase. The operating
+system protects an unlock key for that exact file. The launcher uses macOS
+Keychain, Windows DPAPI, Android Keystore, Linux Secret Service through
+`secret-tool`, or the Flatpak Secret portal. If storage is unavailable,
+leave the option off and use the encrypted file. Anyone who can unlock the
+system store may be able to use this player. Remove the saved unlock from
+**Player key** on a shared machine.
+
+Without permanent storage, the launcher caches only the secret that
+opens this exact encrypted file. Linux uses the kernel user keyring.
+On macOS and Linux without that keyring, a small launcher process holds
+it in memory and checks the user and launcher executable on its private
+socket. Windows uses a session credential. Android binds the wrapped
+secret to the system boot count and file fingerprint in Keystore.
+Restarting clears access. Signing out of the OS, closing the helper or a
+system restriction on temporary storage can require an earlier unlock.
 
 If a device goes missing, remove it from **Linked devices**. If none of your
 devices are left, choose **Use recovery words**. Enter the words and any
 extra passphrase here only. Recovery replaces all your signing devices.
 Link the ones you still trust again. The hub must be reachable for recovery
-and linking. Other unlocked launchers check for changes every minute.
+and linking. The launcher checks for changes at startup and once a minute.
+The Games page and a launcher notification explain a pending recovery,
+use of your paper or why this device was signed out. Open **Profile** to
+cancel a pending recovery. Once unlocked, this device keeps a public
+record beside the encrypted key so it can check even while locked.
+It contains the hub, public keys, file fingerprint and recovery status.
+It grants no signing rights.
 
 If the hub is unavailable, a new signed name request waits on this device
-until the launcher can reach that hub again. You can play on a reachable
+until the launcher can reach that hub again. While unlocked, the launcher
+tries again after 5, 10, 20 and 40 seconds, then once a minute. It tells you
+when your name is accepted or needs another choice. You can play on a reachable
 server under your key tag. Check that setup has reached the hub before
 relying on the words from another installation.
+
+## Website sign-in
+
+Open **Profile** from the game's page or Settings. With a named key,
+choose **Sign in on the website** and enter the eight letters or digits
+shown by the site. Opening the site's sign-in link does the same thing.
+Check your name, the site and the code. Leave **No** selected unless you
+started the sign-in yourself. Be especially careful when the browser is
+on another network.
+
+Already registered a website name? Enter that exact name when setting up
+a new player key. If it's taken, enter your website password to link the
+account. Check the hub address before submitting. The launcher sends the
+password once over the encrypted connection and forgets it. Your password
+still works on the website. A rename or deletion link opens a review
+screen. A deletion must match your current account number.
+
+The launcher accepts only `https://openrac.dev` and, in a development
+build, `http://localhost:3000`. A link cannot choose a hub. The device
+checks the exact challenge against the key from the selected hub's
+authenticated features reply. It signs only after approval, including
+the network field when present. Older hubs get an unknown-network
+warning. A second request waits in memory. Duplicate requests are ignored.
 
 ## How game login works
 
@@ -50,9 +108,12 @@ does not authorize guest play. A guest can still use an older server.
 The disc's profile password remains local.
 
 The server checks one account per game server. A second game asks for
-approval in the launcher. After approval, retry the same server within
-a minute. You can also allow replacement once from **Player key** before
-starting the next game.
+approval. On Android the question appears over the game, with **No**
+selected. The launcher passes a private reply channel to that game at
+startup. Closing or ignoring the question never grants permission.
+After approval, retry the same server within a minute. On desktop you
+can also allow replacement once from **Player key** before starting
+the next game.
 
 The game checks the TLS connection before it asks the launcher to sign.
 The launcher checks Ed25519 challenge signatures, role and freshness.
@@ -63,7 +124,7 @@ continue over a legacy connection.
 
 ## Local files and key format
 
-The launcher has no existing OS credential store. It uses an encrypted
+The launcher always keeps an encrypted
 `player.key` beside `launcher.json`. It stores a random Ed25519 device
 seed, the public account root and a chain of signed device approvals.
 The file begins with `ORACKEY1`, a random 16-byte salt and a 24-byte nonce.
@@ -81,8 +142,9 @@ account version. Creation and name claims require 24 leading zero bits in
 the SHA-256 of the unsigned record. The hub and game server implement the
 same record format in their `docs/player-keys.md`.
 
-The home backup and trusted-friend checks belong to later work. The current
-launcher can show and cancel a pending recovery. No backup is uploaded.
+A [home backup or three trusted friends](SOCIAL.md#replace-a-lost-device)
+can authorize a delayed replacement. The backup seals a separate restricted
+signing seed. It cannot sign a login or decrypt the portable lists.
 
 ## RAC3 career and match copies
 
@@ -97,7 +159,9 @@ The launcher keeps an encrypted sibling of the vault with the device id and
 the account root and the label `openrac-rac3-career-v1`. Each atomic replacement
 uses XChaCha20-Poly1305 with a fresh 24-byte nonce. An empty device may import a
 legacy hub copy. The launcher removes this device's copy on account deletion.
-Changing devices or recovering with a new device key does not transfer these bytes.
+The launcher includes the career in the encrypted lists at the next sync.
+Save the separate list key and import it on another device to restore these
+bytes. Recovery words alone cannot decrypt the lists.
 
 The card directory also holds signed match records under `results/`. These are
 public scoreboards with account ids and public roots. They do not contain the

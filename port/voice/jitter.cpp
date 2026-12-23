@@ -19,8 +19,6 @@ bool Jitter::add(std::uint32_t sequence, Bytes packet, std::int64_t now) {
         return false;
     }
     const int delta = static_cast<std::int32_t>(sequence - expected_);
-    // At 200 ms the next datagram can arrive on the very tick that the oldest one
-    // becomes due. Reserve one slot for that overlap instead of restarting playout.
     const bool restart = !initialized_ || now - arrival_ > 400 || delta >= 6;
     if (restart) {
         frames_ = {};
@@ -40,7 +38,8 @@ bool Jitter::add(std::uint32_t sequence, Bytes packet, std::int64_t now) {
         }
         return false;
     }
-    if (queued_ > kRate / 5) {
+    // Count the arriving frame against the 200 ms budget before storing it.
+    if (queued_ + duration > kRate / 5) {
         return false;
     }
     Frame* free = nullptr;

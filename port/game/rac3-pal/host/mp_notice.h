@@ -17,7 +17,7 @@ enum {
 #define NOTICE_TEXT_BYTES 1024
 #define NOTICE_ACTION_KEY 24
 
-/* mp_ui.c: an operator's notice of `kind` (NOTICE_*), with the server key of the action the player
+/* mp_ui_notices.c: an operator's notice of `kind` (NOTICE_*), with the server key of the action the player
  * may choose ("" none). The action is only sent if the player chooses it in the box. */
 void rac3_mp_ui_server_notice(const char* text, int kind, const char* action);
 

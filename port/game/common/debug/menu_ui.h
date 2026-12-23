@@ -77,6 +77,15 @@ extern MenuFonts menu_fonts;
 // Adds the menu's typefaces to the atlas at s.ui_scale (debug_overlay.cpp's style_and_font).
 void add_menu_fonts(bool touch);
 
+// Reserve and then fill the multiplayer marks alongside the logo on every font rebuild.
+int reserve_badges();
+void fill_badges(int rect, unsigned char* pixels, int width);
+
+// Publish the current menu marks once the game window is ready.
+void load_match_badges();
+// A tinted mark at the given point in the current menu.
+void menu_badge(int icon, ImU32 colour, ImVec2 a, float side);
+
 // The logo from the font atlas (debug_overlay.cpp, add_logo): its mark in `mark`, its name in
 // `name`. `left_middle` is its left edge at the height of its letters.
 void draw_logo(ImDrawList* list, ImVec2 left_middle, ImU32 mark, ImU32 name);

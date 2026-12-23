@@ -30,6 +30,7 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 
 import dev.openrac.launcher.FilesProvider;
+import dev.openrac.launcher.GamePrompt;
 
 import java.io.File;
 import java.io.IOException;
@@ -182,6 +183,7 @@ public class GameActivity extends SDLActivity {
         Log.i(TAG, "starting lib" + library + ".so with " + String.join(" ", arguments));
         coverCutout();
         super.onCreate(savedInstanceState);
+        GamePrompt.attach(this);
         preferFastestRefresh();
         coverScreen();
         // The game fades out to the launcher as it faded in (OpenracPlugin.launchGame).

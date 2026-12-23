@@ -168,9 +168,7 @@ int mp_func_L39_0059D6B0(
     return mp_func_L39_0059D6B0__game(data, address, format, log2_width, log2_height, now);
 }
 
-#define MP_MAP(...)
-#define MP_MAP_UI(...)
-#define MP_MAP_HUD(m, sprite, gradient, tex0, send_image)                                          \
+#define MP_MAP_HUD(m, sprite, gradient, tex0, send_image, screens, kills, leavers)                 \
     int mp_func_L##m##_##send_image##__game(                                                       \
         int data, int address, int format, int log2_width, int log2_height, int now                \
     );                                                                                             \
@@ -182,14 +180,7 @@ int mp_func_L39_0059D6B0(
             data, address, format, log2_width, log2_height, now                                    \
         );                                                                                         \
     }
-#define MP_MAP_VU0(...)
-#define MP_MAP_CLASSES(...)
 #include "mp_maps.h"
-#undef MP_MAP
-#undef MP_MAP_UI
-#undef MP_MAP_HUD
-#undef MP_MAP_VU0
-#undef MP_MAP_CLASSES
 
 /*
  * Texture handles back to images (rac3_texture_image). The getters, per program copy (rac3-decomp
@@ -559,6 +550,25 @@ static void keep_picture(unsigned long long handle, gaddr header) {
 #define LEVEL_HUD_TABLES OPENRAC_LDATA(1, RAC3_LADDR(1, 0x001DFD20u))
 #define LEVEL_EFFECTS OPENRAC_LDATA(1, RAC3_LADDR(1, 0x001E7C80u))
 #define LEVEL_EFFECT_COUNT OPENRAC_LDATA(1, RAC3_LADDR(1, 0x001DF980u))
+
+/* The multiplayer maps', at level 39's places (seen in game code: its GetEffectTex
+ * func_L39_00589890 forms them where Veldin's 0x00404040 forms the levels'). */
+#define MAP_EFFECTS OPENRAC_LDATA(39, RAC3_LADDR(39, 0x0025DDC0u))
+#define MAP_EFFECT_COUNT OPENRAC_LDATA(39, RAC3_LADDR(39, 0x0024BA00u))
+
+int rac3_effect_image_of_map(int n, openrac_game_ui_image* out) {
+    return effect_image(MAP_EFFECTS, MAP_EFFECT_COUNT, n, out);
+}
+
+/* Each multiplayer map's EffectTex0: the image kept against its handle, as the levels' below. */
+#define MP_MAP_DRAW(m, frame, effect_tex0, ...)                                                    \
+    long long mp_func_L##m##_##effect_tex0##__game(int n);                                         \
+    long long mp_func_L##m##_##effect_tex0(int n) {                                                \
+        const long long handle = mp_func_L##m##_##effect_tex0##__game(n);                          \
+        keep_effect((unsigned long long)handle, MAP_EFFECTS, MAP_EFFECT_COUNT, n);                 \
+        return handle;                                                                             \
+    }
+#include "mp_maps.h"
 
 /* The game's own getters, which the wrappers below run before keeping what they named. */
 unsigned long long func_00396E18__game(int n);

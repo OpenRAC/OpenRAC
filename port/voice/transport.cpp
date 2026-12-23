@@ -99,6 +99,7 @@ void Transport::close() {
     listening_ = false;
     stop();
     channel_.clear();
+    totals_ = {};
     voice_ = state_ = false;
     movement_.clear();
     audio_.clear();
@@ -122,6 +123,16 @@ void Transport::listen(bool enabled) {
 bool Transport::connected() {
     std::lock_guard guard(lock_);
     return path_.bound(milliseconds());
+}
+
+// Bits distinguish a negotiated socket, a confirmed bind and the movement echo.
+unsigned Transport::network(std::uint64_t& received, std::uint64_t& expected) {
+    std::lock_guard guard(lock_);
+    const auto now = milliseconds();
+    received = totals_.received;
+    expected = totals_.expected;
+    return (voice_ || state_ ? 1u : 0u) | (path_.bound(now) ? 2u : 0u)
+           | (path_.healthy(now) ? 4u : 0u) | (state_ ? 8u : 0u) | (running_ ? 16u : 0u);
 }
 
 bool Transport::write(Kind kind, Bytes body) {
@@ -159,6 +170,7 @@ std::size_t Transport::state(Buffer output, unsigned& drops) {
 
 void Transport::receive(const Message& message, std::int64_t now) {
     std::lock_guard guard(lock_);
+    totals_.record(message);
     const auto body = message.body;
     if (message.kind == Kind::Bind && body.size() == 8) {
         path_.acknowledge((std::uint64_t{read32(body)} << 32) | read32(body.subspan(4)), now);

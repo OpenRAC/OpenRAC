@@ -27,20 +27,32 @@
  * tangent, crates between the 4:3 edge and the picture's lost their orb (game fix
  * fix_wide_nanotech_orbs). Its state (homing in on the hero, the pickup) does not depend on the test.
  *
- * Written with Veldin's copies, as render.c; the multiplayer maps' (levels 39 to 53) are not wrapped.
+ * Written with Veldin's copies, as render.c. The multiplayer maps have their own copies of the
+ * runners and of the sphere test, which read the maps' own blocks (MP_MAP_LISTS below); they have no
+ * nanotech cluster.
  */
 #include <stdint.h>
 
 #include "game_protos.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
+#include "rac3_screen.h"
 #include "rac3_version.h"
 
 /* A global of Veldin's program, in the program loaded now. */
 #define VELDIN(a) OPENRAC_LDATA(1, (gaddr)(a))
 
-#define WIDE_CAMERA VELDIN(RAC3_LADDR(1, 0x001E2880u))
-#define WIDE_VIEW VELDIN(RAC3_LADDR(1, 0x001E7580u))
+/* A global of level 39's program, in the multiplayer map loaded now. */
+#define MAP(a) OPENRAC_LDATA(39, (gaddr)(a))
+
+/* 1 while the runner or the sphere test that runs is a multiplayer map's. */
+static int g_multiplayer;
+
+#define WIDE_CAMERA                                                                                \
+    (g_multiplayer ? MAP(RAC3_LADDR(39, 0x0024DE20u)) - 0x160u : VELDIN(RAC3_LADDR(1, 0x001E2880u)))
+#define WIDE_VIEW                                                                                  \
+    (g_multiplayer ? MAP(RAC3_LADDR(39, 0x0025D6C0u)) : VELDIN(RAC3_LADDR(1, 0x001E7580u)))
+#define WIDE_PICTURE rac3_view_wider()
 #include "../../common/lib/wide_view_lists.h"
 
 /* The running draw callback's argument and function, 0 outside them, and how many world quads it
@@ -58,23 +70,13 @@ static int g_effects;
 static float g_effect_wider = 1.0f;
 static float g_effect_taller = 1.0f;
 
-/* Runs a draw callback list through `run`, its view opened as wide as the picture
- * (fix_wide_liquids). */
-static void run_list(void (*run)(void)) {
-    float taller;
-    const float wider = wide_wider_for(&g_fix_liquids, "fix_wide_liquids", &taller);
-
-    wide_run_list(run, wider, taller);
-}
-
 /* The count and the two tables a list's runner reads, from the runner's own instructions in the
  * loaded level: each level's program has its copy of the runner and of its tables at its own
  * addresses, which the runner forms with lui and %lo (lw for the count, addiu for each table). In
  * every runner they come in the same order: the count, the arguments, the functions. Relocating
  * Veldin's addresses through the data pairs put Obani Moons' tables 0x100 off: it called its
  * arguments, mobys, as functions. 0 when the code does not have that shape. */
-static int runner_tables(gaddr veldin_runner, gaddr* count_at, gaddr* functions, gaddr* arguments) {
-    const gaddr code = OPENRAC_LCODE(1, veldin_runner);
+static int runner_tables(gaddr code, gaddr* count_at, gaddr* functions, gaddr* arguments) {
     uint32_t hi[32] = {0};
     gaddr found[3];
     int n = 0;
@@ -120,13 +122,16 @@ static int runner_tables(gaddr veldin_runner, gaddr* count_at, gaddr* functions,
     return 1;
 }
 
+/* The runner whose list runs now: its code's place in the loaded program. */
+static gaddr g_runner;
+
 /* A list's run, as the game's runners (the count read again before each call, as a callback may add
  * one), each callback's argument kept as the owner of what it draws. */
-static void run_callbacks(gaddr veldin_runner) {
+static void run_callbacks(void) {
     gaddr count_at, functions, arguments;
 
     /* A runner whose tables are unknown leaves its list unrun. */
-    if (!runner_tables(veldin_runner, &count_at, &functions, &arguments)) {
+    if (!runner_tables(g_runner, &count_at, &functions, &arguments)) {
         return;
     }
 
@@ -149,54 +154,42 @@ static void run_callbacks(gaddr veldin_runner) {
     rac3_draw_ordinal = outer_ordinal;
 }
 
-/* Runs the first list's callbacks through the loaded level's copy of its runner. */
-static void run_first(void) {
-    run_callbacks(RAC3_LADDR(1, 0x00404858u));
-}
+/* Runs the draw callback list of the runner at `runner` in the loaded program, its view opened as
+ * wide as the picture (fix_wide_liquids). */
+static void run_list(gaddr runner, int multiplayer) {
+    const gaddr outer = g_runner;
+    float taller;
+    const float wider = wide_wider_for(&g_fix_liquids, "fix_wide_liquids", &taller);
 
-/* Runs the second list's callbacks through the loaded level's copy of its runner. */
-static void run_second(void) {
-    run_callbacks(RAC3_LADDR(1, 0x00404A60u));
-}
-
-/* Runs the third list's callbacks through the loaded level's copy of its runner. */
-static void run_third(void) {
-    run_callbacks(RAC3_LADDR(1, 0x00404920u));
-}
-
-/* Runs the fourth list's callbacks through the loaded level's copy of its runner. */
-static void run_fourth(void) {
-    run_callbacks(RAC3_LADDR(1, 0x00404998u));
-}
-
-/* Runs the fifth list's callbacks through the loaded level's copy of its runner. */
-static void run_fifth(void) {
-    run_callbacks(RAC3_LADDR(1, 0x00404B28u));
+    g_multiplayer = multiplayer;
+    g_runner = runner;
+    wide_run_list(run_callbacks, wider, taller);
+    g_runner = outer;
 }
 
 /* Runs DrawFrame's first draw callback list, opened wide. */
 void func_L01_00404858(void) {
-    run_list(run_first);
+    run_list(OPENRAC_LCODE(1, RAC3_LADDR(1, 0x00404858u)), 0);
 }
 
 /* Runs DrawFrame's second draw callback list, opened wide. */
 void func_L01_00404A60(void) {
-    run_list(run_second);
+    run_list(OPENRAC_LCODE(1, RAC3_LADDR(1, 0x00404A60u)), 0);
 }
 
 /* Runs DrawFrame's third draw callback list, opened wide. */
 void func_L01_00404920(void) {
-    run_list(run_third);
+    run_list(OPENRAC_LCODE(1, RAC3_LADDR(1, 0x00404920u)), 0);
 }
 
 /* Runs DrawFrame's fourth draw callback list, opened wide. */
 void func_L01_00404998(void) {
-    run_list(run_fourth);
+    run_list(OPENRAC_LCODE(1, RAC3_LADDR(1, 0x00404998u)), 0);
 }
 
 /* Runs DrawFrame's fifth draw callback list, opened wide. */
 void func_L01_00404B28(void) {
-    run_list(run_fifth);
+    run_list(OPENRAC_LCODE(1, RAC3_LADDR(1, 0x00404B28u)), 0);
 }
 
 /* The sphere test: 1 in view, 0 across the guard band's edge, -1 culled; opened while a list runs,
@@ -207,8 +200,36 @@ static int game_sphere(gaddr sphere, float far) {
 
 /* Runs the sphere test for `sphere` against a view as wide as the picture while a list runs. */
 int func_L01_0040F5F0(int sphere, float far) {
+    g_multiplayer = 0;
     return wide_sphere(game_sphere, (gaddr)sphere, far, g_effects, g_effect_wider, g_effect_taller);
 }
+
+/* Each multiplayer map's five runners and its sphere test (mp/maps.py CARRIED_LISTS). */
+#define MP_MAP_LISTS(m, first, second, third, fourth, fifth, sphere_test)                          \
+    void mp_func_L##m##_##first(void) {                                                            \
+        run_list(0x##first##u, 1);                                                                 \
+    }                                                                                              \
+    void mp_func_L##m##_##second(void) {                                                           \
+        run_list(0x##second##u, 1);                                                                \
+    }                                                                                              \
+    void mp_func_L##m##_##third(void) {                                                            \
+        run_list(0x##third##u, 1);                                                                 \
+    }                                                                                              \
+    void mp_func_L##m##_##fourth(void) {                                                           \
+        run_list(0x##fourth##u, 1);                                                                \
+    }                                                                                              \
+    void mp_func_L##m##_##fifth(void) {                                                            \
+        run_list(0x##fifth##u, 1);                                                                 \
+    }                                                                                              \
+    int mp_func_L##m##_##sphere_test##__game(int sphere, float far);                               \
+    static int game_sphere_##m(gaddr sphere, float far) {                                          \
+        return mp_func_L##m##_##sphere_test##__game((int)sphere, far);                             \
+    }                                                                                              \
+    int mp_func_L##m##_##sphere_test(int sphere, float far) {                                      \
+        g_multiplayer = 1;                                                                         \
+        return wide_sphere(game_sphere_##m, (gaddr)sphere, far, 0, 1.0f, 1.0f);                    \
+    }
+#include "mp_maps.h"
 
 /* The nanotech cluster's update (every level's copy): its sphere test runs against the picture's
  * sides, as Going Commando's (rac2/host/wide_view.c). */

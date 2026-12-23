@@ -36,7 +36,7 @@ enum {
     RIDING = 64,
     STALE = 128,
     HISTORY = 60,
-    SLOTS = 16,
+    SLOTS = RAC3_ROOM_MAX,
     SHOTS = 10 /* func_L39_00672DD8 queue capacity */
 };
 
@@ -334,6 +334,31 @@ static void write_sample(const struct sample* s, int64_t now) {
     mp_net_srv_u8(s->credit);
 }
 
+/* Keep the same ages, context and flags used by automatic observations. */
+void mp_fairplay_evidence(int32_t session) {
+    const int64_t now = mp_net_host_ms();
+    for (int slot = 0; slot < SLOTS; ++slot) {
+        const struct track* t = &tracks[slot];
+        if (t->session != session || !room.started || !dme.fair_generation) {
+            continue;
+        }
+        unsigned n = 0;
+        while (n < t->count && now - t->ring[(t->next + HISTORY - n - 1) % HISTORY].ms <= 60000) {
+            n++;
+        }
+        mp_net_srv_i32((int32_t)dme.fair_generation);
+        mp_net_srv_u8(slot);
+        mp_net_srv_u8((int)n);
+        for (; n > 0; --n) {
+            write_sample(&t->ring[(t->next + HISTORY - n) % HISTORY], now);
+        }
+        return;
+    }
+    mp_net_srv_i32(0);
+    mp_net_srv_u8(0);
+    mp_net_srv_u8(0);
+}
+
 static void report(struct track* t, int64_t now) {
     const struct sample* s = &t->pending;
     if (now - s->ms > 60000) {
@@ -407,7 +432,7 @@ void mp_fairplay_remote(int map, uint32_t player, int pending) {
     const int client = GREF(int32_t, net);
     const member* peer = mp_net_room_member_at(client);
     if (mode < 0 || mode > 2 || !peer || peer->id == srv.session || peer->away || peer->excluded
-        || (room.host != srv.session && peer->id != room.host)) {
+        || (!srv.admin && room.host != srv.session && peer->id != room.host)) {
         return;
     }
     struct track* t = &tracks[slot];
@@ -474,5 +499,14 @@ void mp_fairplay_remote(int map, uint32_t player, int pending) {
     if (t->pending.flags && now >= next_claim) {
         report(t, now);
     }
+    const unsigned previous = t->next;
     remember(t, &s);
+    if (srv.admin && previous != t->next && writable()) {
+        mp_net_srv_begin(PACKET_REPORT, 1);
+        mp_net_srv_i32((int32_t)dme.fair_generation);
+        mp_net_srv_i32(t->session);
+        mp_net_srv_u8(t->slot);
+        write_sample(&s, now);
+        mp_net_srv_end();
+    }
 }

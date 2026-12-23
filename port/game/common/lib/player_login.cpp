@@ -193,7 +193,7 @@ extern "C" int openrac_player_social(const char* command, char* answer, size_t c
         return 0;
     }
     const std::string_view text(command);
-    if (text.empty() || text.size() > 430
+    if (text.empty() || text.size() > 1200
         || text.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ")
                != std::string_view::npos) {
         return 0;

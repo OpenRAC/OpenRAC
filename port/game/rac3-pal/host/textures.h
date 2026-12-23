@@ -45,6 +45,10 @@ void rac3_textures_forget(void);
  * the frame buffer's numbers). */
 int rac3_effect_image(unsigned long long handle, openrac_game_ui_image* out);
 
+/* The image of effect texture `n` of the multiplayer map loaded now, by the map's own table; 0 when
+ * the table names none. */
+int rac3_effect_image_of_map(int n, openrac_game_ui_image* out);
+
 /* Keeps font page `image` against `handle`, the TEX0 FontTex0 (the font's prints' getter) gave for
  * it, as the other getters keep theirs: the glyphs given the handle then draw from that image. */
 void rac3_texture_keep_font(unsigned long long handle, const openrac_game_ui_image* image);

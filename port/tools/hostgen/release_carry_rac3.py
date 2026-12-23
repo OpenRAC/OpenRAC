@@ -758,8 +758,12 @@ def main(argv: list[str] | None = None) -> int:
                       "/* clang-format off */"]
         maps_left = set()
         own_lines: list[str] = []
+        undefs: list[str] = []
         for line in (PRIMARY / "host/mp_maps.h").read_text(encoding="utf-8").splitlines() if (PRIMARY / "host/mp_maps.h").is_file() else []:
             m = re.fullmatch(r"(MP_MAP\w*)\((\d+), (.*)\)", line)
+            # What an includer did not define, before the lines, and none left defined after them.
+            if line.startswith("#"):
+                (undefs if line.startswith("#undef") else maps_lines).append(line)
             # The classes of other maps are PAL's alone (host/mp_foreign_class.c).
             if not m or m.group(1) == "MP_MAP_CLASSES":
                 continue
@@ -782,7 +786,7 @@ def main(argv: list[str] | None = None) -> int:
                               and int(re.match(r"MP_MAP\w*\((\d+),", line).group(1)) in maps_left)]
         if maps_left:
             report["mp_maps_left_out"] = sorted(maps_left)
-        put("host/mp_maps.h", "\n".join(maps_lines) + "\n/* clang-format on */\n")
+        put("host/mp_maps.h", "\n".join(maps_lines + undefs) + "\n/* clang-format on */\n")
         # host/mp_fixes.h (rac3-pal/mp/fixes.py) the same way: a map whose places are not all known,
         # or that mp_maps.h left out, loses its MP_FIX line and the fixes' rows.
         fixes_left = set(maps_left)

@@ -11,6 +11,9 @@
 #include "mp_net_internal.h"
 #include "openrac/player_login.h"
 
+/* Only the launcher knows the independently selected ranking endpoint. */
+static int selected_index;
+
 /* A direct or catalog login has no hub connection. Only a server announcing
  * the index can answer the same read-only ladder requests locally. */
 static int local_index(void) {
@@ -21,14 +24,47 @@ static int local_index(void) {
 /* Medius knows the local player by session on a direct link. The signed
  * ladder uses the account authenticated by that session. */
 static int32_t ladder_account(int32_t id) {
-    return local_index() && id == mp_net_login_id() ? srv.account : id;
+    return (local_index() || (selected_index && !hub.stream)) && id == mp_net_login_id()
+               ? srv.account
+               : id;
 }
 
 struct net_stats_state stats = {.budget = STATS_BURST};
 
+/* Use the same account mapping and source precedence as a Medius ladder read. */
+enum stats_source mp_net_stats_source(int32_t* account) {
+    *account = 0;
+
+    /* A guest never borrows the launcher's ranking identity. */
+    if (net_login.account <= 0
+        || (!mp_net_hub_logged_in() && !local_index()
+            && !(selected_index && srv.stream && srv.login == LOGIN_READY))) {
+        return STATS_NONE;
+    }
+
+    *account = ladder_account(mp_net_login_id());
+
+    /* A new city may not have confirmed this account yet. */
+    if (*account <= 0) {
+        *account = 0;
+        return STATS_NONE;
+    }
+
+    /* The launcher owns the selection, including failures. */
+    if (selected_index) {
+        return STATS_SELECTED;
+    }
+
+    return local_index() || hub.verified_index ? STATS_VERIFIED : STATS_RETAIL;
+}
+
 /* func_00196700 writes cosmetic bytes. Import the old hub copy once when a
  * device has no encrypted profile. A failed read must not overwrite it. */
 void mp_net_profile_load(int32_t account, int migrate) {
+    stats.generation++;
+    stats.ladder_known = 0;
+    char answer[8];
+    selected_index = openrac_player_social("index2", answer, sizeof answer) && !strcmp(answer, "1");
     const int loaded = openrac_player_career(stats.career, 0);
     stats.profile = loaded >= 0 ? 1 : openrac_env_string("OPENRAC_SIGNER") ? -1 : 0;
     stats.career_known = loaded > 0;
@@ -40,12 +76,21 @@ void mp_net_profile_load(int32_t account, int migrate) {
 /* The reply to the game's request W: from the hub's answer R (after the account id, which matched),
  * or a failure when R is NULL. */
 static void stats_reply(const stats_request* w, reader* r) {
-    /* A request the port made itself has no game reply; it only keeps this account's career
-     * bytes. */
-    if (w->cls == 0) { /* the port's own read: this account's career bytes */
+    /* Port reads never enqueue a Medius reply. */
+    if (w->cls == 0) {
+        /* A previous login may still have a read on the wire. */
+        if (w->generation != stats.generation) {
+            return;
+        }
+
+        /* Keep the encrypted career migration independent of the front end. */
+        if (w->op != STATS_CAREER_READ) {
+            mp_front_stats_reply(w, r);
+            return;
+        }
 
         /* Only a career read that the hub answered carries the bytes. */
-        if (r != NULL && w->op == STATS_CAREER_READ && !stats.career_known) {
+        if (r != NULL && !stats.career_known) {
             memset(stats.career, 0, sizeof stats.career);
             memcpy(stats.career, r->p, r->n < CAREER_BYTES ? r->n : CAREER_BYTES);
             stats.career_known = 1;
@@ -206,6 +251,53 @@ static void stats_drop(int i, reader* r) {
     stats_reply(&w, r);
 }
 
+/* The launcher validates complete rows and removes the account prefix for stats_reply. */
+static void selected_ladder(int i) {
+    const stats_request* w = &stats.wait[i];
+    const uint8_t* q = w->req;
+    const int page = w->op == STATS_LADDER_PAGE;
+    int column = page ? get32(q + 0x18) : get32(q + M_BODY);
+    int order = page ? get32(q + M_BODY) : 0;
+    if (w->op == STATS_LADDER_POSITION) {
+        order = get32(q + 0x20);
+    }
+    const int first = page ? get32(q + 0x20) : 1;
+    int size = page ? get32(q + 0x24) : 1;
+    if (size > LADDER_PAGE_MAX) {
+        size = LADDER_PAGE_MAX;
+    }
+    char command[128], answer[8001];
+    snprintf(
+        command,
+        sizeof command,
+        "rank2 %d %d %d %d %d %d",
+        w->op,
+        w->account,
+        column < 0 || column >= LADDER_VALUES ? 0 : column,
+        !!order,
+        first > 0 ? first : 1,
+        size > 0 ? size : 1
+    );
+    if (!openrac_player_social(command, answer, sizeof answer)) {
+        stats_drop(i, NULL);
+        return;
+    }
+    uint8_t data[4000];
+    const char* digits = "0123456789abcdef";
+    const size_t n = strlen(answer);
+    if (n < 10 || n % 2 || strspn(answer, digits) != n) {
+        stats_drop(i, NULL);
+        return;
+    }
+    for (size_t j = 0; j < n; j += 2) {
+        const char* high = strchr(digits, answer[j]);
+        const char* low = strchr(digits, answer[j + 1]);
+        data[j / 2] = (uint8_t)(16 * (high - digits) + (low - digits));
+    }
+    reader reply = {data, n / 2};
+    stats_drop(i, &reply);
+}
+
 /* Sends request W to the hub: the game family, then the opcode's fields. */
 static void stats_send(stats_request* w) {
     const uint8_t* q = w->req;
@@ -237,7 +329,8 @@ static void stats_send(stats_request* w) {
             const int index = get32(q + 0x18);
             const int32_t start = get32(q + 0x20);
             const int32_t page = get32(q + 0x24);
-            mp_net_srv_i32(0);
+            /* The retail clan board has its own type. Medius player requests use zero. */
+            mp_net_srv_i32(w->cls == 0 ? w->type : 0);
             mp_net_srv_u8(index >= 0 && index < LADDER_VALUES ? index : 0);
             mp_net_srv_u8(get32(q + M_BODY) != 0);
             mp_net_srv_i32(start < 1 ? 1 : start);
@@ -304,6 +397,15 @@ void mp_net_stats_pump(void) {
             continue;
         }
 
+        /* A failed selected read must never silently show another ladder. */
+        const int op = stats.wait[i].op;
+        if (selected_index && !stats.wait[i].sent && stats.budget >= 1.0 && op >= STATS_LADDER_READ
+            && op <= STATS_LADDER_POSITION) {
+            stats.budget -= 1.0;
+            selected_ladder(i);
+            continue;
+        }
+
         /* A request not yet sent goes out while the budget has a whole request and the hub is
          * up. */
         if (!stats.wait[i].sent && stats.budget >= 1.0 && (hub.stream || local_index())) {
@@ -325,6 +427,14 @@ void mp_net_stats_ask(int op, int cls, int type, const uint8_t* req, size_t size
     stats_request* w = &stats.wait[stats.count++];
 
     memset(w, 0, sizeof *w);
+    w->generation = stats.generation;
+
+    /* An index may be announced after login while a retail read is outstanding. */
+    if (!cls && op != STATS_CAREER_READ) {
+        int32_t own;
+        w->source = mp_net_stats_source(&own);
+    }
+
     w->op = op;
     w->cls = cls;
     w->type = type;
@@ -332,7 +442,7 @@ void mp_net_stats_ask(int op, int cls, int type, const uint8_t* req, size_t size
     w->since_ms = mp_net_host_ms();
     w->size = size < sizeof w->req ? size : sizeof w->req;
 
-    /* The port's own read has no request bytes to keep. */
+    /* Career migration needs only an account. */
     if (req != NULL) {
         memcpy(w->req, req, w->size);
     }
@@ -349,7 +459,11 @@ void mp_net_stats_answer(int op, reader* r) {
 
     /* An answer to an account's read starts with the account it is about. */
     if (by_account) {
-        mp_net_rd_i32(r);
+        /* This protocol admits only positive signed 32-bit account ids. */
+        if (r->n < 8 || mp_net_rd_i32(r) != 0) {
+            return;
+        }
+
         account = mp_net_rd_i32(r);
     }
 
@@ -418,7 +532,8 @@ int mp_net_stats_request_from_game(int cls, int type, const uint8_t* req, size_t
             || request == LOBBY_ACCOUNT_INFO_REQUEST)) {
         return 0;
     }
-    if ((!mp_net_hub_logged_in() && !local_index()) || net_login.account <= 0) {
+    if (!selected_index
+        && ((!mp_net_hub_logged_in() && !local_index()) || net_login.account <= 0)) {
         return 0;
     }
 
@@ -427,7 +542,7 @@ int mp_net_stats_request_from_game(int cls, int type, const uint8_t* req, size_t
         case LOBBY_LADDER_STATS_WRITE_REQUEST:
             /* The lobby's ordinary success reply satisfies func_00196510. A
              * client-written value must never shadow the verified ladder. */
-            if (hub.verified_index || local_index()) {
+            if (selected_index || hub.verified_index || local_index()) {
                 return 0;
             }
             /* A short request is left to the lobby's default answer. */
@@ -465,8 +580,8 @@ int mp_net_stats_request_from_game(int cls, int type, const uint8_t* req, size_t
             const int32_t account = ladder_account(get32(req + 0x18));
 
             /* This account's own row, last written here, is answered without asking the hub. */
-            if (!hub.verified_index && !local_index() && account == net_login.account
-                && stats.ladder_known && get32(req + M_BODY) == 0) {
+            if (!selected_index && !hub.verified_index && !local_index()
+                && account == net_login.account && stats.ladder_known && get32(req + M_BODY) == 0) {
                 const lobby_reply* lr = mp_net_lobby_reply_of(cls, type);
                 uint8_t reply[0x1B0];
 
@@ -528,6 +643,7 @@ int mp_net_stats_request_from_game(int cls, int type, const uint8_t* req, size_t
 
 /* Every request waiting for the hub fails (the hub's link closed, or the account logged out). */
 void mp_net_stats_forget(void) {
+    stats.generation++;
     /* Each waiting request is failed in turn, so the game gets every reply it waits for. */
     while (stats.count > 0) {
         stats_drop(0, NULL);
@@ -535,5 +651,6 @@ void mp_net_stats_forget(void) {
 
     stats.career_known = 0;
     stats.profile = 0;
+    selected_index = 0;
     stats.ladder_known = 0;
 }

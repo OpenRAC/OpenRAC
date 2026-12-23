@@ -26,8 +26,25 @@ typedef struct {
 } MpHud;
 
 int mp_hud_size(float* w, float* h);
+/* How far the HUD's sides lie outside a view `width` pixels wide: the player's "HUD: Edges" in a
+ * picture wider than 4:3, and 0 in a view that has only part of the picture's width. */
+float mp_hud_side(float width);
 const char* mp_hud_caption(const MpHud* hud, int id, const char* fallback);
 void mp_hud_icon(mp_ping_marker draw, int texture, uint32_t colour, float x, float y, float size);
+/* Mark only visible directional widgets in this player's view. */
+void mp_hud_radar(int local, const MpHud* hud);
+
+/* Add a team badge to a name the map has just printed with its current font. */
+void mp_hud_name(
+    const MpHud* hud,
+    float x,
+    float y,
+    float scale,
+    uint32_t ink,
+    uint32_t text,
+    int length,
+    int align
+);
 void mp_chat_view(int local, const MpHud* hud);
 void mp_ping_view(int map, int local, const MpHud* hud);
 
@@ -50,7 +67,7 @@ typedef struct {
 } PingMarker;
 
 typedef struct {
-    float eye[3], forward[3], left[3], up[3], tx, ty, width, height, side;
+    float eye[3], forward[3], left[3], up[3], tx, ty, width, height, side, top;
 } PingCamera;
 
 /* The collision function is the loaded map's bounded wrapper. */

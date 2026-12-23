@@ -110,6 +110,84 @@ void test_swap_keeps_the_submitted_buffer() {
     CHECK(fixture.recorder.match(kA, tags) != nullptr);
 }
 
+// Records one command of player `view`'s view, anchored to `list`, between the view's edges.
+void record_view(Fixture& fixture, std::uint32_t view, gaddr list) {
+    fixture.recorder.set_anchor(list);
+    fixture.recorder.view_begin(view, {0.0f, 0.0f, 512.0f, 224.0f});
+    openrac::renderer::FrameCommand command;
+
+    command.op = openrac::renderer::FrameOp::World;
+    command.index = 1;
+    fixture.recorder.push(command);
+    fixture.recorder.view_end();
+}
+
+// Runs a split-screen picture of `views` views as the maps' loop does, from the header list's
+// buffer `header`, and returns the buffer its last list is in.
+gaddr split_picture(Fixture& fixture, rac3_map_lists& lists, int views, gaddr header) {
+    gaddr list = header;
+
+    // Each view swaps to the other buffer first.
+    for (int view = 0; view < views; ++view) {
+        list = list == kA ? kB : kA;
+        fixture.next = list;
+        rac3_map_list_rebuilt(&lists, synthetic_rebuild, kCursorWord);
+        rac3_map_views_begin(&lists, views);
+        record_view(fixture, static_cast<std::uint32_t>(view), list);
+    }
+
+    rac3_map_views_end(&lists);
+    fixture.recorder.close();
+
+    return list;
+}
+
+// Every player's view is in the recording the picture's last list draws with, for two, three and
+// four players, and in the picture after it too, whose header list starts in the other buffer.
+void test_a_split_picture_is_one_recording() {
+    // Two, three and four players.
+    for (int views = 2; views <= 4; ++views) {
+        Fixture fixture;
+        rac3_map_lists lists{};
+        const std::uint32_t tags[]{kB, kA};
+        gaddr header = kA;
+
+        fixture.next = header;
+        rac3_map_list_rebuilt(&lists, synthetic_rebuild, kCursorWord);
+
+        // Two pictures in a row.
+        for (int picture = 0; picture < 2; ++picture) {
+            const gaddr last = split_picture(fixture, lists, views, header);
+            const auto* recording = fixture.recorder.match(last, tags);
+
+            CHECK(recording != nullptr);
+
+            // Do not read a recording that was not found.
+            if (recording != nullptr) {
+                CHECK(recording->views.size() == static_cast<std::size_t>(views));
+            }
+
+            header = last == kA ? kB : kA;
+            fixture.next = header;
+            rac3_map_list_rebuilt(&lists, synthetic_rebuild, kCursorWord);
+            CHECK(fixture.recorder.open().list_root == header);
+        }
+    }
+}
+
+// One screen's maps announce each swap, as every other program of the game does.
+void test_one_screen_announces_every_swap() {
+    Fixture fixture;
+    rac3_map_lists lists{};
+
+    rac3_map_list_rebuilt(&lists, synthetic_rebuild, kCursorWord);
+    CHECK(fixture.recorder.open().list_root == kA);
+    fixture.next = kB;
+    rac3_map_list_rebuilt(&lists, synthetic_rebuild, kCursorWord);
+    CHECK(fixture.recorder.open().list_root == kB);
+    CHECK(fixture.calls == 2);
+}
+
 }  // namespace
 
 extern "C" {
@@ -128,5 +206,7 @@ int main() {
     test_helper_runs_the_operation_once_and_announces_its_root();
     test_a_rebuilt_buffers_old_fill_is_retired();
     test_swap_keeps_the_submitted_buffer();
+    test_a_split_picture_is_one_recording();
+    test_one_screen_announces_every_swap();
     return openrac::test::result();
 }

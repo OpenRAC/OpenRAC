@@ -5,6 +5,7 @@
 #include "mp_social.h"
 #include "openrac/game_host.h"
 #include "openrac/player_login.h"
+#include "openrac/social.h"
 
 #define CHECK(condition)                                                                           \
     do {                                                                                           \
@@ -16,16 +17,9 @@
 
 struct openrac_online_session openrac_online;
 int lobby_queued;
-static const char* names;
 static const char* result;
 static char last[128];
 static uint8_t replies[32][LOBBY_REPLY_MAX];
-
-/* The environment hook used by the existing menu walk. */
-const char* openrac_env_string(const char* name) {
-    CHECK(!strcmp(name, "OPENRAC_RAC3_MP_BUDDIES"));
-    return names;
-}
 
 int openrac_player_social(const char* command, char* answer, size_t capacity) {
     snprintf(last, sizeof last, "%s", command);
@@ -64,6 +58,13 @@ void mp_net_lobby_push(int cls, int type, const uint8_t* body, size_t size) {
     memcpy(replies[lobby_queued++], body, size);
 }
 
+static int refreshed;
+
+/* The game list hides rooms by the new block list (mp_filters.c). */
+void mp_filters_refresh_blocks(void) {
+    refreshed++;
+}
+
 static uint8_t request[256] = "message";
 
 /* Dispatch a single disc request with the sizes in MP_PROTOCOL. */
@@ -80,11 +81,60 @@ static void run(int type, int length, int reply_size, int is_list) {
     }
 }
 
+/* Decode a full v2 page. No truncated prefix may replace a good snapshot. */
+static void test_profile(void) {
+    char page[] = "42 1 "
+                  "02abababababababababababababababababababababababababababababababab04004e69636b01"
+                  "01000032000000000000003c0000000000000046000000000000006400000000000000010c003132"
+                  "33343536616263646566010101010101010101010101010101010101010101010101010101010101"
+                  "010101010600506c61796572010000005a0000000000000001010800496e206c6f62627909006369"
+                  "74793a37373730010306000001020202020202020202020202020202020202020202020202020202"
+                  "02020202020600506c61796572020000000103030303030303030303030303030303030303030303"
+                  "030303030303030303030600506c6179657203000000010404040404040404040404040404040404"
+                  "0404040404040404040404040404040600506c617965720400000005050505050505050505050505"
+                  "050505050505050505050505050505050505059600000000000000020900636974793a3737373006"
+                  "00414243443233010500426f6c747302005233050048656c6c6f0600000001010101010101010101"
+                  "01010101010101010101010101010101010101010101010101010101010101010101010101010101"
+                  "0101010101010101010101010101010600506c617965720100000000010202020202020202020202"
+                  "0202020202020202020202020202020202020202020600506c617965720b00486f76656e20476f72"
+                  "67653c0000000000000004000000020000000105006661763a31010800726563656e743a32010202"
+                  "0202020202020202020202020202020202020202020202020202020202028c01";
+    result = page;
+    CHECK(openrac_social_refresh());
+    const openrac_social_profile* p = openrac_social_read();
+    CHECK(p && !strcmp(p->tag, "ABAB") && p->backup && p->devices[0].current);
+    CHECK(p->friends[0].platform == 2 && p->friends[0].input == 5 && p->friends[0].joinable);
+    CHECK(p->inbox[0].kind == OPENRAC_SOCIAL_GAME && !strcmp(p->inbox[0].code, "ABCD23"));
+    CHECK(!strcmp(p->clan.tag, "R3") && p->clan.message_id == 6);
+    CHECK(p->players[0].games == 4 && p->players[0].wins == 2 && p->players[0].played == 60);
+    CHECK(!strcmp(p->recent[0], "recent:2") && !strcmp(p->favourites[0], "fav:1"));
+    openrac_social_bind(23, p->blocks[0].key);
+    CHECK(openrac_social_blocked(openrac_social_key(23)));
+    CHECK(openrac_social_settings(p->outgoing[0].key)->volume == 140);
+    CHECK(!openrac_social_set_voice("bad", 201, 0));
+    CHECK(!openrac_social_add("bad\n"));
+    for (size_t i = strlen(page); i; i--) {
+        page[i - 1] = 0;
+        CHECK(!openrac_social_refresh());
+        CHECK(openrac_social_read()->players[0].wins == 2);
+    }
+    openrac_social_clear();
+    CHECK(!openrac_social_read() && !*openrac_social_key(23));
+    result = "";
+    CHECK(openrac_social_activity("Lobby", "h:1", 1, 2, 5, ""));
+    CHECK(!strcmp(last, "activity2 4c6f626279 683a31 1 3 6 0"));
+    CHECK(openrac_social_activity("Lobby", "", 0, -1, -1, ""));
+    CHECK(!strcmp(last, "activity2 4c6f626279 0 0 0 0 0"));
+    CHECK(!openrac_social_activity("Lobby", "", 1, 2, 5, ""));
+    CHECK(!openrac_social_activity("Lobby", "", 0, -1, 5, ""));
+    CHECK(!openrac_social_activity("Lobby", "", 0, -1, -1, "Linux"));
+    CHECK(!openrac_social_activity("Lobby", "", 0, 4, 1, ""));
+    result = NULL;
+    last[0] = 0;
+}
+
 int main(void) {
-    names = "One,Two,Three,Four,Five,Six,Seven,Eight,Nine";
-    run(0xD6, 21, 0xD0, 1);
-    CHECK(!last[0] && lobby_queued == 8 && get32(replies[7] + 0x1C) == 0x7007);
-    names = NULL;
+    test_profile();
     result = "19 1 4e69636b,20 0 412042";
     run(0xD6, 21, 0xD0, 1);
     CHECK(!strcmp(last, "buddies") && lobby_queued == 2);
@@ -138,10 +188,12 @@ int main(void) {
     openrac_online.members[0].account = 19;
     put32(request + 0x28, MEMBER_SESSION_IDS | 5);
     run(0x3F, 0x2C, 0x1C, 0);
-    CHECK(!strcmp(last, "invite 19"));
+    CHECK(!strcmp(last, "invite 19") && !refreshed);
+    run(0xC2, 0x2C, 0x1C, 0);
+    CHECK(!strcmp(last, "block 19") && refreshed == 1);
     result = NULL;
     run(0xC2, 0x2C, 0x1C, 0);
-    CHECK(!strcmp(last, "block 19") && get32(replies[0] + M_STATUS) < 0);
+    CHECK(!strcmp(last, "block 19") && get32(replies[0] + M_STATUS) < 0 && refreshed == 1);
     run(0x41, 21, 0x1C, 0);
     CHECK(!last[0] && get32(replies[0] + M_STATUS) < 0);
     return 0;

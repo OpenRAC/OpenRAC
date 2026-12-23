@@ -13,7 +13,7 @@ use zeroize::Zeroizing;
 use zxcvbn::{zxcvbn, Score};
 
 use super::{lookup, Info, Request, View, INVALID};
-use crate::player::{hub::Hub, key_bytes, public, random, signed, Device, Result};
+use crate::player::{checked, hub::Hub, key_bytes, public, random, signed, Device, Result};
 
 const PARAMS: &str = "argon2id,19,65536,3,4";
 const PASSWORD: &str = "Check the account and backup password.";
@@ -107,6 +107,34 @@ pub(super) fn approve(hub: &Hub<'_>, d: &Device, text: &str) -> Result<String> {
     Ok(format!("{}{}", d.id(), d.social_sign(text)))
 }
 
+fn approvals(body: &str, text: &str) -> Result<String> {
+    let invalid = "Paste approvals from three different friends for this request, one per line.";
+    let mut keys = std::collections::BTreeSet::new();
+    let mut records = Vec::new();
+    for record in text.split_whitespace() {
+        if records.len() == 3 || record.len() != 192 || !record.is_ascii() {
+            return Err(invalid.into());
+        }
+        let (key, signature) = record.split_at(64);
+        if !checked(key, body, signature) || !keys.insert(key_bytes(key)?) {
+            return Err(invalid.into());
+        }
+        records.push(record);
+    }
+    if records.len() != 3 {
+        return Err(invalid.into());
+    }
+    Ok(records.join(","))
+}
+
+fn ready_time(answer: &str, device: &Device) -> Result<u64> {
+    let info: Info = super::decode(answer)?;
+    if info.root != device.root || info.candidate != device.id() || info.ready <= info.now {
+        return Err(INVALID.into());
+    }
+    Ok(info.ready)
+}
+
 /// Persist the candidate *before* submitting. Completion is retryable even if
 /// the launcher's connection drops after the hub rotates the active device.
 pub(crate) fn recover(hub: &Hub<'_>, file: &Path, req: &Request) -> Result<(View, Option<Device>)> {
@@ -128,7 +156,7 @@ pub(crate) fn recover(hub: &Hub<'_>, file: &Path, req: &Request) -> Result<(View
         let approval = authorize(&info.root, &info.backup, &req.password, &body)?;
         d.save(&pending, &req.passphrase)?;
         let answer = hub.ask(&format!("home:{body}|{}|{approval}", d.social_sign(&body)), "")?;
-        result.ready = super::decode::<Info>(&answer)?.ready;
+        result.ready = ready_time(&answer, &d)?;
         return Ok((result, None));
     } else {
         Device::unlock(&pending, &req.passphrase).map_err(|_| PENDING)?
@@ -142,14 +170,9 @@ pub(crate) fn recover(hub: &Hub<'_>, file: &Path, req: &Request) -> Result<(View
         if info.root != device.root || req.value.split('|').nth(4) != Some(device.id().as_str()) {
             return Err(PENDING.into());
         }
-        let approvals: Vec<_> = req.extra.split_whitespace().collect();
-        if approvals.len() != 3 || !approvals.iter().all(|v| v.len() == 192 && v.bytes().all(|b| b.is_ascii_hexdigit()))
-        {
-            return Err("Paste three separate approvals, one per line.".into());
-        }
-        let answer =
-            hub.ask(&format!("home:{}|{}|{}", req.value, device.social_sign(&req.value), approvals.join(",")), "")?;
-        result.ready = super::decode::<Info>(&answer)?.ready;
+        let approvals = approvals(&req.value, &req.extra)?;
+        let answer = hub.ask(&format!("home:{}|{}|{approvals}", req.value, device.social_sign(&req.value)), "")?;
+        result.ready = ready_time(&answer, &device)?;
         return Ok((result, None));
     }
     let info = lookup(hub, &device.root)?;
@@ -172,7 +195,7 @@ pub(crate) fn recover(hub: &Hub<'_>, file: &Path, req: &Request) -> Result<(View
         return Err("Recovery was cancelled or never submitted. Discard this request to try again.".into());
     }
     device.check_path(hub.ask(&format!("certificate:{}", device.id()), "")?, &info.hub)?;
-    device.save(file, &req.passphrase)?;
+    device.save_player(file, &req.passphrase)?;
     let _ = std::fs::remove_file(&pending);
     result.output = "Your replacement device is active. Set up new recovery methods.".into();
     Ok((result, Some(device)))
@@ -181,7 +204,124 @@ pub(crate) fn recover(hub: &Hub<'_>, file: &Path, req: &Request) -> Result<(View
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::player::checked;
+    fn friend(seed: u8, body: &str) -> String {
+        let signer = SigningKey::from_bytes(&[seed; 32]);
+        format!("{}{}", public(&signer), signed(&signer, body))
+    }
+
+    #[test]
+    fn password_recovery_waits_the_full_72_hours() {
+        delayed("password", true);
+    }
+
+    #[test]
+    fn wrong_backup_password_cannot_start_recovery() {
+        delayed("password", false);
+    }
+
+    #[test]
+    fn three_friends_can_recover_after_the_full_72_hours() {
+        delayed("friends", true);
+    }
+
+    #[test]
+    fn reusing_one_friends_approval_cannot_start_recovery() {
+        delayed("friends", false);
+    }
+
+    #[test]
+    fn a_friends_signature_is_only_good_for_the_original_request() {
+        let trio = [friend(6, "request"), friend(7, "request"), friend(8, "other")];
+        assert!(approvals("request", &trio.join("\n")).is_err());
+        assert!(approvals("request", &trio[..2].join("\n")).is_err());
+    }
+
+    fn delayed(method: &'static str, accepted: bool) {
+        use std::{cell::Cell, rc::Rc};
+        let start = include_str!("../../tests/friend-certificates.txt").lines().next().unwrap();
+        let root = start.split(':').nth(1).unwrap();
+        let signer = SigningKey::from_bytes(&[44; 32]);
+        let hub_key = public(&signer);
+        let password = "cedar-pony-63-SKY-magic!";
+        let backup = if method == "password" { create(root, "Nick", password).unwrap() } else { String::new() };
+        let now = Rc::new(Cell::new(100u64));
+        let clock = now.clone();
+        let mut candidate = String::new();
+        let mut version = 2;
+        let ready = 100 + 72 * 3600;
+        let peer = move |request: &str| {
+            if let Some(text) = request.strip_prefix("home:openrac-recovery-v1|") {
+                assert!(accepted);
+                let fields = text.split('|').collect::<Vec<_>>();
+                assert_eq!(fields.len(), 8);
+                assert_eq!(fields[0], root);
+                candidate = fields[3].to_owned();
+                let body = format!("openrac-recovery-v1|{root}|2|1|{candidate}|86500|{method}");
+                assert!(checked(&candidate, &body, fields[6]));
+                if method == "password" {
+                    assert!(checked(&backup[..64], &body, fields[7]));
+                } else {
+                    assert_eq!(fields[7], [6, 7, 8].map(|seed| friend(seed, &body)).join(","));
+                }
+                version = 3;
+            } else if let Some(text) = request.strip_prefix("home:openrac-finish-v1|") {
+                assert_eq!(clock.get(), ready);
+                assert_eq!(version, 3);
+                let body = format!("openrac-finish-v1|{root}|3|{candidate}");
+                assert!(checked(&candidate, &body, text.rsplit('|').next().unwrap()));
+                version = 4;
+            } else if request == format!("owner:{candidate}") {
+                assert_eq!(version, 4);
+                return Ok(root.to_string());
+            } else if request == format!("certificate:{candidate}") {
+                let body = format!("openrac-id-v1:{root}:4:replace:{hub_key}:{candidate}:0");
+                return Ok(format!("{start}~{body}:{}", signed(&signer, &body)));
+            } else {
+                assert_eq!(request, format!("home:lookup:{root}"));
+            }
+            let waiting = version == 3;
+            Ok(serde_json::json!({"root":root,"name":"Nick","id":1,"version":version,"policy":1,"revision":1,
+                "candidate":if waiting {candidate.as_str()}else{""}, "ready":if waiting{ready}else{0},
+                "blocked":0,"recovered":0,"backup":backup,"hub":hub_key,"now":clock.get(),"profile":""})
+            .to_string())
+        };
+        crate::player::hub::with_peer(Box::new(peer), || {
+            let dir = tempfile::tempdir().unwrap();
+            let vault = dir.path().join("player.key");
+            let hub = Hub { host: "home", port: 1 };
+            let mut request = Request::default();
+            request.value = root.into();
+            request.passphrase = "a private new device passphrase".into();
+            if method == "friends" {
+                request.action = "prepare".into();
+                request.value = recover(&hub, &vault, &request).unwrap().0.output;
+                request.action = "submit".into();
+                let seeds = if accepted { [6, 7, 8] } else { [6, 7, 6] };
+                request.extra = seeds.map(|seed| friend(seed, &request.value)).join("\n");
+            } else {
+                request.action = "password".into();
+                request.password = if accepted { password } else { "wrong password" }.into();
+            }
+            let response = recover(&hub, &vault, &request);
+            if !accepted {
+                assert!(response.is_err());
+                assert!(!vault.exists());
+                assert_eq!(vault.with_extension("pending").exists(), method == "friends");
+                return;
+            }
+            assert_eq!(response.unwrap().0.ready, ready);
+            request.action = "complete".into();
+            now.set(ready - 1);
+            assert!(recover(&hub, &vault, &request).unwrap().1.is_none());
+            assert!(!vault.exists());
+            now.set(ready);
+            let device = recover(&hub, &vault, &request).unwrap().1.unwrap();
+            assert_eq!(device.root, root);
+            assert_eq!(Device::unlock(&vault, &request.passphrase).unwrap().id(), device.id());
+            assert!(!vault.with_extension("pending").exists());
+            crate::player::boot::forget(&vault);
+        });
+    }
 
     #[test]
     fn restricted_password_seed_authenticates_the_account_parameters_and_candidate() {

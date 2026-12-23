@@ -729,6 +729,14 @@
    "is": "func_00143388",
    "why": "the same instructions, the only place they occur"
   },
+  "func_001434C0": {
+   "is": "func_001434C0",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_00147600": {
+   "is": "func_00147600",
+   "why": "the same instructions, the only place they occur"
+  },
   "func_001486F8": {
    "is": "func_001486F8",
    "why": "the same instructions, the only place they occur"
@@ -1305,6 +1313,10 @@
    "is": "func_00175298",
    "why": "the same instructions, the only place they occur"
   },
+  "func_001765D8": {
+   "is": "func_001765D8",
+   "why": "the same instructions, the only place they occur"
+  },
   "func_0017DFA8": {
    "is": "func_0017DFA8",
    "why": "the same instructions, the only place they occur"
@@ -1585,6 +1597,10 @@
    "is": "func_00196088",
    "why": "the same instructions, the only place they occur"
   },
+  "func_00196208": {
+   "is": "func_001962F8",
+   "why": "the same instructions, the only place they occur"
+  },
   "func_001966E8": {
    "is": "func_001967D8",
    "why": "the same instructions, the only place they occur"
@@ -1729,6 +1745,10 @@
    "is": "func_0027B200",
    "why": "the front end's entry: NTSC-U's record 0x0027B200 starts with the same function (its register saves in another order)"
   },
+  "func_0027C5A0": {
+   "is": "func_0027C5E0",
+   "why": "the same instructions, the only place they occur"
+  },
   "func_0027E360": {
    "is": "func_0027E3A0",
    "why": "the same instructions, the only place they occur"
@@ -1821,6 +1841,10 @@
    "is": "func_0028C878",
    "why": "the same instructions, the only place they occur"
   },
+  "func_00290470": {
+   "is": "func_00290428",
+   "why": "the same instructions, the only place they occur"
+  },
   "func_00292DC8": {
    "is": "func_00292D80",
    "why": "the same instructions, the only place they occur"
@@ -1839,6 +1863,10 @@
   },
   "func_00295570": {
    "is": "func_00295560",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_00297978": {
+   "is": "func_00297958",
    "why": "the same instructions, the only place they occur"
   },
   "func_00298D70": {
@@ -1870,6 +1898,10 @@
   "0x001A3800": {
    "is": "0x001A3980",
    "why": "the same instruction of the same code: func 0x0027EDA8 (NTSC-U 0x0027EDE8) +0x94, 1 of 1 places agree"
+  },
+  "0x001A5815": {
+   "is": "0x001A5995",
+   "why": "as far into the payload's record at PAL 0x0019D580 (NTSC-U 0x0019D700), 0x15D50 bytes on both"
   },
   "0x001A58B4": {
    "is": "0x001A5A34",
@@ -1919,6 +1951,10 @@
    "is": "0x001EBF80",
    "why": "the same instruction of the same code: func 0x00192D18 (NTSC-U 0x00192E08) +0x1B0, 2 of 2 places agree"
   },
+  "0x001F0A00": {
+   "is": "0x001F0B80",
+   "why": "as far into the payload's record at PAL 0x001C2B00 (NTSC-U 0x001C2C80), 0x7DC20 bytes on both"
+  },
   "0x001FC6B0": {
    "is": "0x001FC830",
    "why": "the same instruction of the same code: func 0x00195010 (NTSC-U 0x00195100) +0x10, 1 of 1 places agree"
@@ -1943,6 +1979,14 @@
    "is": "0x00240414",
    "why": "as far into the payload's record at PAL 0x001C2B00 (NTSC-U 0x001C2C80), 0x7DC20 bytes on both"
   },
+  "0x00240300": {
+   "is": "0x00240480",
+   "why": "the same instruction of the same code: func 0x0027B1C0 (NTSC-U 0x0027B200) +0x13C, 4 of 4 places agree"
+  },
+  "0x00240304": {
+   "is": "0x00240484",
+   "why": "the same instruction of the same code: func 0x00297978 (NTSC-U 0x00297958) +0x8, 2 of 2 places agree"
+  },
   "0x00240310": {
    "is": "0x00240490",
    "why": "the same instruction of the same code: func 0x0027EEB8 (NTSC-U 0x0027EEF8) +0xFC, 21 of 21 places agree"
@@ -1959,6 +2003,14 @@
    "is": "0x002415D8",
    "why": "as far into the payload's record at PAL 0x00240780 (NTSC-U 0x00240900), 0x1248 bytes on both"
   },
+  "0x00241460": {
+   "is": "0x002415E0",
+   "why": "as far into the payload's record at PAL 0x00240780 (NTSC-U 0x00240900), 0x1248 bytes on both"
+  },
+  "0x00241468": {
+   "is": "0x002415E8",
+   "why": "as far into the payload's record at PAL 0x00240780 (NTSC-U 0x00240900), 0x1248 bytes on both"
+  },
   "0x00241470": {
    "is": "0x002415F0",
    "why": "as far into the payload's record at PAL 0x00240780 (NTSC-U 0x00240900), 0x1248 bytes on both"
@@ -1970,6 +2022,14 @@
   "0x00241A00": {
    "is": "0x00241B80",
    "why": "the start of the payload's record at PAL 0x00241A00 (NTSC-U 0x00241B80)"
+  },
+  "0x00243AA4": {
+   "is": "0x00243C24",
+   "why": "the same instruction of the same code: func 0x00297978 (NTSC-U 0x00297958) +0x68, 8 of 8 places agree"
+  },
+  "0x00243AA8": {
+   "is": "0x00243C28",
+   "why": "the same instruction of the same code: func 0x00297978 (NTSC-U 0x00297958) +0x60, 1 of 1 places agree"
   },
   "0x00244414": {
    "is": "0x00244614",
@@ -1983,9 +2043,17 @@
    "is": "0x0024462C",
    "why": "the same instruction of the same code: func 0x00284D30 (NTSC-U 0x00284D70) +0x20, 2 of 2 places agree"
   },
+  "0x00244658": {
+   "is": "0x00244858",
+   "why": "the same instruction of the same code: func 0x00297978 (NTSC-U 0x00297958) +0x58, 10 of 10 places agree"
+  },
+  "0x0024465C": {
+   "is": "0x0024485C",
+   "why": "the same instruction of the same code: func 0x00297978 (NTSC-U 0x00297958) +0x38, 2 of 2 places agree"
+  },
   "0x002446A8": {
    "is": "0x002448A8",
-   "why": "the same instruction of the same code: func 0x0027E360 (NTSC-U 0x0027E3A0) +0xE4, 153 of 153 places agree"
+   "why": "the same instruction of the same code: func 0x0027E360 (NTSC-U 0x0027E3A0) +0xE4, 155 of 155 places agree"
   },
   "0x0027B100": {
    "is": "0x0027B200",
@@ -2011,7 +2079,23 @@
    "is": null,
    "why": "no instruction of the same code forms it"
   },
+  "0x00242A04": {
+   "is": null,
+   "why": "no instruction of the same code forms it"
+  },
+  "0x00247914": {
+   "is": null,
+   "why": "no instruction of the same code forms it"
+  },
   "0x00248130": {
+   "is": null,
+   "why": "no instruction of the same code forms it"
+  },
+  "0x00248450": {
+   "is": null,
+   "why": "no instruction of the same code forms it"
+  },
+  "0x004B0A98": {
    "is": null,
    "why": "no instruction of the same code forms it"
   }
@@ -2461,6 +2545,10 @@
    "is": "func_L39_0055D268",
    "why": "the same instructions, the only place they occur"
   },
+  "func_L39_00565860": {
+   "is": "func_L39_00564CE8",
+   "why": "the same instructions, the only place they occur"
+  },
   "func_L39_00566198": {
    "is": "func_L39_00565608",
    "why": "the same instructions, the only place they occur"
@@ -2523,6 +2611,10 @@
   },
   "func_L39_00581270": {
    "is": "func_L39_005802C8",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_00586590": {
+   "is": "func_L39_00585820",
    "why": "the same instructions, the only place they occur"
   },
   "func_L39_005872D8": {
@@ -2845,6 +2937,14 @@
    "is": "func_L39_00591820",
    "why": "the same instructions, the only place they occur"
   },
+  "func_L39_00595020": {
+   "is": "func_L39_00593D70",
+   "why": "the same instructions (2 places), at the distance the nearest paired function 0x00595C18 moved by (-0x12b0)"
+  },
+  "func_L39_00595430": {
+   "is": "func_L39_00594180",
+   "why": "the same instructions (2 places), at the distance the nearest paired function 0x00595C18 moved by (-0x12b0)"
+  },
   "func_L39_005958A0": {
    "is": "func_L39_005945F0",
    "why": "the same instructions (2 places), at the distance the nearest paired function 0x00595C18 moved by (-0x12b0)"
@@ -2935,6 +3035,14 @@
   },
   "func_L39_005A61D8": {
    "is": "func_L39_005A43D8",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_005A8D48": {
+   "is": "func_L39_005A6F30",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_005A8D90": {
+   "is": "func_L39_005A6F78",
    "why": "the same instructions, the only place they occur"
   },
   "func_L39_005A9AA0": {
@@ -3045,6 +3153,10 @@
    "is": "func_L39_005BA468",
    "why": "the same instructions, the only place they occur"
   },
+  "func_L39_005BC440": {
+   "is": "func_L39_005BA488",
+   "why": "the same instructions, the only place they occur"
+  },
   "func_L39_005BC618": {
    "is": "func_L39_005BA660",
    "why": "the same instructions, the only place they occur"
@@ -3069,6 +3181,10 @@
    "is": null,
    "why": "no place with the same instructions"
   },
+  "func_L39_005C34A8": {
+   "is": "func_L39_005C1258",
+   "why": "the same instructions, the only place they occur"
+  },
   "func_L39_005C3EA0": {
    "is": "func_L39_005C1C50",
    "why": "the same instructions, the only place they occur"
@@ -3091,6 +3207,10 @@
   },
   "func_L39_005C7110": {
    "is": "func_L39_005C4E00",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_005C7F38": {
+   "is": "func_L39_005C5C20",
    "why": "the same instructions, the only place they occur"
   },
   "func_L39_005CAD78": {
@@ -3153,6 +3273,10 @@
    "is": "func_L39_005D3840",
    "why": "the same instructions, the only place they occur"
   },
+  "func_L39_005D6508": {
+   "is": null,
+   "why": "no place with the same instructions"
+  },
   "func_L39_005D69C0": {
    "is": "func_L39_005D4450",
    "why": "the same instructions, the only place they occur"
@@ -3181,6 +3305,10 @@
    "is": "func_L39_005DB268",
    "why": "the same instructions, the only place they occur"
   },
+  "func_L39_005DF060": {
+   "is": "func_L39_005DCAB8",
+   "why": "the same instructions, the only place they occur"
+  },
   "func_L39_005DF510": {
    "is": "func_L39_005DCF68",
    "why": "the same instructions, the only place they occur"
@@ -3196,6 +3324,26 @@
   "func_L39_005E16D8": {
    "is": "func_L39_005DF130",
    "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_005E2E30": {
+   "is": "func_L39_005E08C8",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_005E3C18": {
+   "is": "func_L39_005E16A8",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_005E3F08": {
+   "is": "func_L39_005E1998",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_005E4150": {
+   "is": "func_L39_005E1BE0",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_005E5FE8": {
+   "is": "func_L39_005E3A78",
+   "why": "the same instructions (2 places), at the distance the nearest paired function 0x005E4150 moved by (-0x2570)"
   },
   "func_L39_005E8F98": {
    "is": "func_L39_005E6A28",
@@ -3219,6 +3367,14 @@
   },
   "func_L39_005EDE28": {
    "is": "func_L39_005EB8B8",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_005F3548": {
+   "is": "func_L39_005F0E48",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_005F3668": {
+   "is": "func_L39_005F0F68",
    "why": "the same instructions, the only place they occur"
   },
   "func_L39_005F4690": {
@@ -3253,12 +3409,28 @@
    "is": "func_L39_005FA5E0",
    "why": "the same instructions, the only place they occur"
   },
+  "func_L39_005FD068": {
+   "is": "func_L39_005FA8D0",
+   "why": "the same instructions, the only place they occur"
+  },
   "func_L39_005FD128": {
    "is": "func_L39_005FA990",
    "why": "the same instructions, the only place they occur"
   },
   "func_L39_005FF0B8": {
    "is": "func_L39_005FC918",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_006005E8": {
+   "is": "func_L39_005FDE40",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_00602D90": {
+   "is": "func_L39_00600690",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_006068A0": {
+   "is": "func_L39_006041A0",
    "why": "the same instructions, the only place they occur"
   },
   "func_L39_006086F8": {
@@ -3284,6 +3456,10 @@
   "func_L39_0060EC68": {
    "is": "func_L39_0060C568",
    "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_006121B0": {
+   "is": null,
+   "why": "3 places with the same instructions, none at a paired neighbour's distance"
   },
   "func_L39_0061BED0": {
    "is": "func_L39_00619758",
@@ -3365,6 +3541,10 @@
    "is": "func_L39_00631430",
    "why": "the same instructions, the only place they occur"
   },
+  "func_L39_00634F80": {
+   "is": "func_L39_00632738",
+   "why": "the same instructions, the only place they occur"
+  },
   "func_L39_00635270": {
    "is": "func_L39_00632A28",
    "why": "the same instructions, the only place they occur"
@@ -3375,6 +3555,10 @@
   },
   "func_L39_00639350": {
    "is": "func_L39_00636B08",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_0063B5E0": {
+   "is": "func_L39_00638D98",
    "why": "the same instructions, the only place they occur"
   },
   "func_L39_0063C000": {
@@ -3403,6 +3587,10 @@
   },
   "func_L39_006481F8": {
    "is": "func_L39_00645998",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_00648960": {
+   "is": "func_L39_006460E8",
    "why": "the same instructions, the only place they occur"
   },
   "func_L39_00656F28": {
@@ -3541,6 +3729,14 @@
    "is": "func_L39_0066CC08",
    "why": "the same instructions, the only place they occur"
   },
+  "func_L39_0066FC08": {
+   "is": "func_L39_0066D2B8",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_006702A0": {
+   "is": "func_L39_0066D950",
+   "why": "the same instructions, the only place they occur"
+  },
   "func_L39_006703B0": {
    "is": "func_L39_0066DA60",
    "why": "the same instructions, the only place they occur"
@@ -3637,9 +3833,25 @@
    "is": "func_L39_00675300",
    "why": "the same instructions, the only place they occur"
   },
+  "func_L39_00677FD8": {
+   "is": "func_L39_006755F0",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_006793D8": {
+   "is": "func_L39_006769E0",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_00679630": {
+   "is": "func_L39_00676C38",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_0067A4E0": {
+   "is": "func_L39_00677AE8",
+   "why": "the same instructions, the only place they occur"
+  },
   "func_L39_0067A748": {
-   "is": null,
-   "why": "2 places with the same instructions, none at a paired neighbour's distance"
+   "is": "func_L39_00677D50",
+   "why": "the same instructions (2 places), at the distance the nearest paired function 0x0067A4E0 moved by (-0x29f8)"
   },
   "func_L39_0067A7E0": {
    "is": "func_L39_00677D90",
@@ -3667,10 +3879,6 @@
   },
   "func_L39_0067CED8": {
    "is": "func_L39_0067A3C8",
-   "why": "the same instructions, the only place they occur"
-  },
-  "func_L39_0067EC30": {
-   "is": "func_L39_0067C110",
    "why": "the same instructions, the only place they occur"
   },
   "func_L39_0067EE40": {
@@ -3703,6 +3911,18 @@
   },
   "func_L39_00680A20": {
    "is": "func_L39_0067DF00",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_00681018": {
+   "is": "func_L39_0067E4F8",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_00681158": {
+   "is": "func_L39_0067E638",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_00681330": {
+   "is": "func_L39_0067E810",
    "why": "the same instructions, the only place they occur"
   },
   "func_L39_00681758": {
@@ -3789,8 +4009,16 @@
    "is": "func_L39_00684DD0",
    "why": "the same instructions, the only place they occur"
   },
+  "func_L39_00688108": {
+   "is": null,
+   "why": "no place with the same instructions"
+  },
   "func_L39_00688340": {
    "is": "func_L39_00685798",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_006888B8": {
+   "is": "func_L39_00685D10",
    "why": "the same instructions, the only place they occur"
   },
   "func_L39_00689B58": {
@@ -3799,6 +4027,10 @@
   },
   "func_L39_00689BB0": {
    "is": "func_L39_00687008",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_00689BD8": {
+   "is": "func_L39_00687030",
    "why": "the same instructions, the only place they occur"
   },
   "func_L39_00689D28": {
@@ -3819,6 +4051,18 @@
   },
   "func_L39_0068A4A8": {
    "is": "func_L39_00687900",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_0068A6D0": {
+   "is": "func_L39_00687B28",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_0068A9B8": {
+   "is": "func_L39_00687E10",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_0068AAB8": {
+   "is": "func_L39_00687F10",
    "why": "the same instructions, the only place they occur"
   },
   "func_L39_0068ADC8": {
@@ -3845,6 +4089,22 @@
    "is": "func_L39_0068B6D8",
    "why": "the same instructions, the only place they occur"
   },
+  "func_L39_00691900": {
+   "is": "func_L39_0068F210",
+   "why": "the same instructions (2 places), at the distance the nearest paired function 0x00692420 moved by (-0x26f0)"
+  },
+  "func_L39_00692420": {
+   "is": "func_L39_0068FD30",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_00692918": {
+   "is": "func_L39_00690228",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_00696010": {
+   "is": "func_L39_00693918",
+   "why": "the same instructions, the only place they occur"
+  },
   "func_L39_00697E10": {
    "is": null,
    "why": "no place with the same instructions"
@@ -3863,6 +4123,10 @@
   },
   "func_L39_00699838": {
    "is": "func_L39_00697028",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_0069A540": {
+   "is": "func_L39_00697D2C",
    "why": "the same instructions, the only place they occur"
   },
   "func_L39_0069A630": {
@@ -3897,7 +4161,15 @@
    "is": "func_L39_006A47B8",
    "why": "the same instructions, the only place they occur"
   },
+  "func_L39_006A7178": {
+   "is": "func_L39_006A4968",
+   "why": "the same instructions, the only place they occur"
+  },
   "func_L39_006A74F8": {
+   "is": null,
+   "why": "no place with the same instructions"
+  },
+  "func_L39_006A77A0": {
    "is": null,
    "why": "no place with the same instructions"
   },
@@ -3913,12 +4185,16 @@
    "is": "func_L39_006A5AA0",
    "why": "the same instructions, the only place they occur"
   },
-  "func_L39_006A9160": {
-   "is": "func_L39_006A6810",
+  "func_L39_006AA0F0": {
+   "is": "func_L39_006A77A0",
    "why": "the same instructions, the only place they occur"
   },
   "func_L39_006AAA08": {
    "is": "func_L39_006A80B8",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_006AB098": {
+   "is": "func_L39_006A8748",
    "why": "the same instructions, the only place they occur"
   },
   "func_L39_006AB6D0": {
@@ -3929,8 +4205,20 @@
    "is": "func_L39_006A8DB0",
    "why": "the same instructions, the only place they occur"
   },
+  "func_L39_006AB7E0": {
+   "is": "func_L39_006A8E90",
+   "why": "the same instructions, the only place they occur"
+  },
   "func_L39_006AB8A8": {
    "is": "func_L39_006A8F58",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_006AB8F8": {
+   "is": "func_L39_006A8FA8",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_006ABA80": {
+   "is": "func_L39_006A9130",
    "why": "the same instructions, the only place they occur"
   },
   "func_L39_006AE3D8": {
@@ -3941,6 +4229,10 @@
    "is": "func_L39_006ABFA8",
    "why": "the same instructions, the only place they occur"
   },
+  "func_L39_006B15F8": {
+   "is": "func_L39_006AEC90",
+   "why": "the same instructions, the only place they occur"
+  },
   "func_L39_006B19E0": {
    "is": "func_L39_006AF078",
    "why": "the same instructions, the only place they occur"
@@ -3949,12 +4241,20 @@
    "is": "func_L39_006AF7B8",
    "why": "the same instructions, the only place they occur"
   },
-  "func_L39_006B48C8": {
-   "is": "func_L39_006B1F60",
+  "func_L39_006B3308": {
+   "is": "func_L39_006B09A0",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_006B5288": {
+   "is": "func_L39_006B2920",
    "why": "the same instructions, the only place they occur"
   },
   "func_L39_006B52A0": {
    "is": "func_L39_006B2938",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_006B5498": {
+   "is": "func_L39_006B2B30",
    "why": "the same instructions, the only place they occur"
   },
   "func_L39_006B6A80": {
@@ -3989,6 +4289,10 @@
    "is": "func_L39_006BB748",
    "why": "the same instructions, the only place they occur"
   },
+  "func_L39_006C0F38": {
+   "is": "func_L39_006BE420",
+   "why": "the same instructions, the only place they occur"
+  },
   "func_L39_006C1730": {
    "is": "func_L39_006BEC18",
    "why": "the same instructions, the only place they occur"
@@ -4005,8 +4309,16 @@
    "is": "func_L39_006C0588",
    "why": "the same instructions, the only place they occur"
   },
+  "func_L39_006C3778": {
+   "is": "func_L39_006C0C60",
+   "why": "the same instructions, the only place they occur"
+  },
   "func_L39_006C38E0": {
    "is": "func_L39_006C0DC8",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_006C3AA8": {
+   "is": "func_L39_006C0F90",
    "why": "the same instructions, the only place they occur"
   },
   "func_L39_006C4360": {
@@ -4029,6 +4341,10 @@
    "is": "func_L39_006C1C70",
    "why": "the same instructions, the only place they occur"
   },
+  "func_L39_006C84E8": {
+   "is": "func_L39_006C59F8",
+   "why": "the same instructions, the only place they occur"
+  },
   "func_L39_006C87E8": {
    "is": "func_L39_006C5CF8",
    "why": "the same instructions, the only place they occur"
@@ -4041,12 +4357,32 @@
    "is": "func_L39_006C7F80",
    "why": "the same instructions, the only place they occur"
   },
+  "func_L39_006CAAE8": {
+   "is": "func_L39_006C7FF8",
+   "why": "the same instructions, the only place they occur"
+  },
   "func_L39_006CB4D8": {
    "is": "func_L39_006C89E8",
    "why": "the same instructions, the only place they occur"
   },
   "func_L39_006CBC70": {
    "is": "func_L39_006C9180",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_006CC120": {
+   "is": "func_L39_006C9630",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_006CC340": {
+   "is": "func_L39_006C9850",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_006CC360": {
+   "is": "func_L39_006C9870",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_006CC458": {
+   "is": "func_L39_006C9968",
    "why": "the same instructions, the only place they occur"
   },
   "func_L39_006CC930": {
@@ -4085,6 +4421,10 @@
    "is": "func_L39_006CC290",
    "why": "the same instructions, the only place they occur"
   },
+  "func_L39_006CED88": {
+   "is": "func_L39_006CC600",
+   "why": "the same instructions, the only place they occur"
+  },
   "func_L39_006CF080": {
    "is": "func_L39_006CC8F8",
    "why": "the same instructions, the only place they occur"
@@ -4119,6 +4459,10 @@
   },
   "func_L39_006D0550": {
    "is": "func_L39_006CDDC8",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_006D0F08": {
+   "is": "func_L39_006CE780",
    "why": "the same instructions, the only place they occur"
   },
   "func_L39_006D1320": {
@@ -4249,9 +4593,21 @@
    "is": "func_L39_006D46C0",
    "why": "the same instructions, the only place they occur"
   },
+  "func_L39_006D8AD8": {
+   "is": "func_L39_006D5F80",
+   "why": "the same instructions, the only place they occur"
+  },
   "func_L39_006D8EC0": {
    "is": "func_L39_006D6368",
    "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_006D9BC0": {
+   "is": "func_L39_006D7068",
+   "why": "the same instructions (6 places), at the distance the nearest paired function 0x006D9E10 moved by (-0x2b58)"
+  },
+  "func_L39_006D9C90": {
+   "is": "func_L39_006D7138",
+   "why": "the same instructions (6 places), at the distance the nearest paired function 0x006D9E10 moved by (-0x2b58)"
   },
   "func_L39_006D9E10": {
    "is": "func_L39_006D72B8",
@@ -4260,6 +4616,14 @@
   "func_L39_006DA090": {
    "is": "func_L39_006D7538",
    "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_006DA680": {
+   "is": "func_L39_006D7B28",
+   "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_006DA878": {
+   "is": "func_L39_006D7D20",
+   "why": "the same instructions (6 places), at the distance the nearest paired function 0x006DA680 moved by (-0x2b58)"
   },
   "func_L39_006DABF0": {
    "is": "func_L39_006D8098",
@@ -4316,6 +4680,10 @@
   "func_L39_006DE2D0": {
    "is": "func_L39_006DB770",
    "why": "the same instructions, the only place they occur"
+  },
+  "func_L39_006DE380": {
+   "is": "func_L39_006DB820",
+   "why": "the same instructions (2 places), at the distance the nearest paired function 0x006DE2D0 moved by (-0x2b60)"
   },
   "func_L39_006DE4E0": {
    "is": "func_L39_006DB980",

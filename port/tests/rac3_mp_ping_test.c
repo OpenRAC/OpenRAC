@@ -124,6 +124,7 @@ static void trace_test(PingCamera camera) {
 }
 
 static int icons, labels;
+static int badges[MPUI_BADGES];
 static Reticle records[9];
 static float px[9], py[9];
 static const char* expected_label;
@@ -165,6 +166,15 @@ static void print(
     CHECK(x > 0 && x < 512 && y > 0 && y < 448 && sx > 0 && sy > 0 && colour);
     CHECK(GREF(int, PING_FONT) == 1 && shadow == 0x80000000ull);
     CHECK(ax == 1 && ay == 1 && a == b && len == (int)strlen(G(text)));
+    if (strstr(G(text), "release")) {
+        CHECK(strstr(
+            G(text),
+            openrac_online.input == 5   ? "Swipe"
+            : openrac_online.input == 4 ? "Arrows"
+                                        : "Right stick"
+        ));
+        return;
+    }
     CHECK(!strcmp(G(text), expected_label));
     if (a != 1) {
         CHECK(a == 1.5f && (uint32_t)colour == 0x8066CCFFu);
@@ -173,6 +183,9 @@ static void print(
     }
     ++labels;
 }
+
+/* Hide one overlay at a time, leaving controls and unrelated feedback visible. */
+static const char* hidden_option;
 
 static void hud_test(PingCamera camera) {
     PingMarker markers[PING_SLOTS * PING_LIMIT] =
@@ -187,7 +200,14 @@ static void hud_test(PingCamera camera) {
     expected_label = "Go here";
     expected_id = 0x10FC;
     strcpy(G(0x7100), "Paradox ERR");
+    openrac_online.seats[0] = (struct openrac_online_seat){1, 0, 7};
+    hidden_option = "game_ping_markers";
     mp_ping_draw(&camera, markers, 0, 0, 0, &hud);
+    CHECK(!icons && !labels);
+    hidden_option = NULL;
+    mp_ping_draw(&camera, markers, 0, 0, 0, &hud);
+    CHECK(badges[MPUI_TEAM + 7] == 1);
+    openrac_online.seats[0].session = 0;
     CHECK(icons == 3 && labels == 1 && GREF(int, PING_FONT) == 7);
     CHECK(px[0] == 256 && py[0] == 224 && records[0].texture == 0x26);
     CHECK(px[1] == 256 && py[1] == 432 && (records[1].colour >> 24) == 85);
@@ -220,6 +240,7 @@ static void hud_test(PingCamera camera) {
     for (int selected = 0; selected < 4; ++selected) {
         expected_id = texts[selected];
         icons = labels = 0;
+        openrac_online.input = selected == 0 ? 5 : selected == 1 ? 4 : 0;
         mp_ping_draw(&camera, markers, 6000, selected + 1, 1, &hud);
         CHECK(icons == 9 && labels == 1 && GREF(int, PING_FONT) == 7);
         for (int i = 0; i < 4; ++i) {
@@ -241,6 +262,7 @@ struct openrac_online_session openrac_online;
 
 /* The map's GUI is the game's; record what the HUD hands it. */
 #include "../game/rac3-pal/host/mp_hud_panel.h"
+static int view_w = 512, view_h = 224;
 static int panel_shown, panel_hidden, panel_boxes, panel_cursor;
 static char panel_title[160], panel_rows[MP_PANEL_ROWS][64];
 static uint32_t panel_colours[MP_PANEL_ROWS];
@@ -295,7 +317,8 @@ void mp_panel_hud(int local, int shown) {
 
 void mp_panel_box(const MpHud* hud, int top, int bottom, int left, int right) {
     CHECK(
-        hud && top >= 0 && top < bottom && bottom < 224 && left >= 0 && left < right && right < 512
+        hud && top >= 0 && top < bottom && bottom < view_h && left >= 0 && left < right
+        && right < view_w
     );
     panel_boxes++;
 }
@@ -313,10 +336,66 @@ int mp_panel_lost_connection(void) {
 }
 
 #include "../game/rac3-pal/host/mp_chat_hud.c"
+#include "../game/rac3-pal/host/mp_score_hud.c"
+
+int openrac_game_loaded_overlay(void) {
+    return 39;
+}
+
+static int board_slots, faded;
+
+/* This map already has a visible feed. Netcore exercises queueing during a load. */
+int mp_chat_present(int64_t now) {
+    return now == openrac_online.now() && openrac_online.hud.visible;
+}
+
+/* Separate synthetic GUI pages for each player. */
+uint32_t mp_panel_page(int local) {
+    return 0x50000u + (unsigned)local * 0x4000u;
+}
+
+int mp_panel_scores(int local) {
+    return board_slots && local == 0;
+}
+
+const struct openrac_input* openrac_mp_ui_input(void) {
+    return NULL;
+}
+
+int rac3_mp_wide_slots(void) {
+    return board_slots;
+}
+
+gaddr rac3_mp_wide_player(int slot) {
+    return 0x90000 + (unsigned)slot * 0x3000;
+}
+
+gaddr rac3_mp_wide_settings(uint32_t offset, int slot) {
+    return 0x80000 + offset + (unsigned)slot * 16;
+}
+
+int rac3_mp_wide_mode_copy(uint32_t offset, int first, int count, uint8_t* bytes, int out) {
+    CHECK(out && count == 1 && first >= 0 && first < board_slots);
+    bytes[0] = (uint8_t)(offset == 0x198 ? 0 : first);
+    return 1;
+}
+
+int openrac_ui_draw_glyph(const openrac_ui_glyph* glyph) {
+    const int icon =
+        (int)glyph->cell[0] / MPUI_CELL + MPUI_ACROSS * ((int)glyph->cell[1] / MPUI_CELL);
+    CHECK(icon >= 0 && icon < MPUI_BADGES);
+    CHECK(glyph->rect[0] >= 0 && glyph->rect[2] <= view_w);
+    CHECK(glyph->rect[1] >= 0 && glyph->rect[3] <= 448);
+    badges[icon]++;
+    faded += (glyph->rgba[0] >> 24) < 128;
+    return 1;
+}
+
 #include "../game/rac3-pal/host/mp_text.c"
 
 static int64_t clock_ms;
 static int warnings, speakers, chat_off, player_buttons;
+static int waiting_rows;
 static int words, teams, buttons, printed_quick, printed_chat, printed_draft, quick_only;
 
 static int64_t hud_now(void) {
@@ -324,6 +403,10 @@ static int64_t hud_now(void) {
 }
 
 int openrac_game_option(const char* key, int initial) {
+    if (hidden_option && !strcmp(key, hidden_option)) {
+        return 0;
+    }
+
     if (!strcmp(key, "game_chat")) {
         return !chat_off;
     }
@@ -345,7 +428,7 @@ static int measure(int str, int n, float scale) {
 }
 
 static void box(int y0, int y1, int x0, int x1, unsigned long long tint) {
-    CHECK(y0 >= 0 && y0 < y1 && y1 < 224 && x0 >= 0 && x0 < x1 && x1 < 512 && tint);
+    CHECK(y0 >= 0 && y0 < y1 && y1 < view_h && x0 >= 0 && x0 < x1 && x1 < view_w && tint);
     buttons++;
 }
 
@@ -363,7 +446,7 @@ static void hud_print(
     float dx,
     float dy
 ) {
-    CHECK(x > 0 && x < 512 && y > 0 && y < 224 && sx > 0 && sy > 0);
+    CHECK(x > 0 && x < view_w && y > 0 && y < view_h && sx > 0 && sy > 0);
     /* Centred labels, or chat rows as the map's departure lines print them. */
     CHECK(ink && shadow);
     CHECK((ax == 1 && ay == 1 && dx == 1 && dy == 1) || (!ax && !ay && !dx && !dy));
@@ -372,6 +455,10 @@ static void hud_print(
     player_buttons += !strcmp(text, "PLAYERS");
     warnings += !strcmp(text, "Listen only");
     speakers += !strcmp(text, "Speaker");
+    if (!strcmp(text, "Waiting")) {
+        CHECK((uint32_t)ink == MP_PANEL_DISABLED);
+        ++waiting_rows;
+    }
     words += !strcmp(text, "hello");
     teams += !strcmp(text, "TEAM player: ");
     printed_chat += !strcmp(text, "DISC");
@@ -430,9 +517,6 @@ static void chat_test(void) {
                                      .account = 42,
                                      .team = 2,
                                      .card = {.visibility = 2, .platform = 1, .input = 1}};
-    char tag[8];
-    mp_card_tag(&openrac_online.members[1].card, tag);
-    CHECK(!strcmp(tag, "L/PS"));
     openrac_online.results[4].session = 9;
     openrac_online.results[4].account = 42;
     openrac_online.seats[4].session = 10;
@@ -448,8 +532,7 @@ static void chat_test(void) {
     openrac_online.members[0].card.visibility = 1;
     openrac_online.members[1].session = 10;
     CHECK(mp_score_player(4) == &openrac_online.members[0]);
-    mp_card_tag(&openrac_online.members[0].card, tag);
-    CHECK(!strcmp(tag, "--"));
+    /* Another account took the session: the slot's player has left. */
     openrac_online.members[0].account++;
     CHECK(!mp_score_player(4));
     mp_chat_view(1, &hud);
@@ -457,21 +540,159 @@ static void chat_test(void) {
     icons = 0;
     view->voice = view->talk = 1;
     view->warning = "Listen only";
+    mp_chat_view(0, &hud);
+    CHECK(warnings == 1);
     openrac_online.members[0].speaking = 1;
     openrac_online.members[0].team = 2;
     strcpy(openrac_online.members[0].name, "Speaker");
     mp_chat_view(0, &hud);
     mp_chat_view(1, &hud);
-    CHECK(icons == 2 && warnings == 1 && speakers == 1 && panel_boxes);
+    CHECK(badges[MPUI_TALKING] == 1 && warnings == 1 && speakers == 1 && panel_boxes);
     CHECK(view->hit[0][OPENRAC_CHAT_TALK].half_w && !view->hit[1][OPENRAC_CHAT_TALK].half_w);
     view->editor[1].open = 0;
     chat_off = 1;
     player_buttons = 0;
     mp_chat_view(1, &hud);
     CHECK(player_buttons == 1 && view->hit[1][OPENRAC_CHAT_OPEN].half_w && panel_hidden);
-    CHECK(icons == 4 && speakers == 2 && view->hit[1][OPENRAC_CHAT_TALK].y > 0.5f);
-    CHECK(records[3].texture == 0x26 && records[3].colour == 0x8066CCFFu);
+    CHECK(badges[MPUI_TALKING] == 2 && speakers == 2 && view->hit[1][OPENRAC_CHAT_TALK].y > 0.5f);
+    CHECK(badges[MPUI_HIDDEN] && badges[MPUI_TEAM + 2]);
+    hidden_option = "game_voice_overlay";
+    mp_chat_view(1, &hud);
+    CHECK(speakers == 2 && view->hit[1][OPENRAC_CHAT_TALK].y > 0.5f);
+    hidden_option = NULL;
+    chat_off = 0;
+    clock_ms = 7800;
+    mp_chat_view(0, &hud);
+    CHECK(faded);
+    GREF(gaddr, SCORE_SETTINGS) = 0x80000;
+    GREF(uint8_t, 0x8019D) = 1;
+    openrac_online.session = 10;
+    for (int i = 0; i < 16; ++i) {
+        GREF(int, rac3_mp_wide_player(i) + 0x2548) = 2;
+        strcpy(G(rac3_mp_wide_settings(0, i)), "Tester");
+    }
+    strcpy(G(rac3_mp_wide_settings(0, 0)), "Łódź");
+    const int strokes = badges[MPUI_ACCENT + MP_STROKE - 1];
+    board_slots = 8;
+    mp_chat_view(0, &hud);
+    CHECK(badges[MPUI_ACCENT + MP_STROKE - 1] > strokes);
+    CHECK(badges[MPUI_SELF] && badges[MPUI_COMPUTER] && badges[MPUI_PAD]);
+    CHECK(!hud_shown[0] && view->score_pages == 1);
+    const int computers = badges[MPUI_COMPUTER];
+    hidden_option = "game_score_badges";
+    mp_chat_view(0, &hud);
+    CHECK(badges[MPUI_COMPUTER] == computers && view->score_pages == 1);
+    hidden_option = NULL;
+    clock_ms = 8000;
+    board_slots = 16;
+    GREF(int, 0x80180) = 1;
+    mp_chat_view(0, &hud);
+    CHECK(view->score_pages == 2);
+    view->page_turn = 1;
+    MpBoard board = {0};
+    CHECK(mp_score_read(0, &board) && board.page == 1 && board.flags);
+    CHECK(board.rows.players[0].slot == 7);
+    clock_ms += 4000;
+    CHECK(mp_score_read(0, &board) && board.page == 0);
+    board_slots = 0;
+    mp_chat_view(0, &hud);
+    CHECK(hud_shown[0]);
+    /* A full-height view at 4:3 and an expanded 16:9 picture. Exercise the largest roster
+     * and long player text with the HUD's box, text and atlas bounds checks still enabled. */
+    view_h = 448;
+    for (int wide = 0; wide < 2; ++wide) {
+        view_w = wide ? 682 : 512;
+        GREF(int16_t, rac3_ui_frame() + 0x150) = (int16_t)view_w;
+        GREF(int, camera + 0x244) = view_w - 1;
+        GREF(int, camera + 0x24C) = view_h - 1;
+        board_slots = 16;
+        mp_chat_view(0, &hud);
+        CHECK(view->views == 1 && !hud_shown[0]);
+        board_slots = 0;
+        openrac_online.lines = 1;
+        openrac_online.history[0].time = clock_ms;
+        memset(openrac_online.history[0].text, 'w', 128);
+        openrac_online.history[0].text[128] = 0;
+        view->levels[0] = .55f;
+        mp_chat_view(0, &hud);
+        CHECK(hud_shown[0]);
+        view->editor[0].open = 1;
+        strcpy(view->editor[0].text, "Łódź");
+        for (int type = 0; type < 6; ++type) {
+            openrac_online.input = type;
+            mp_chat_view(0, &hud);
+        }
+        CHECK(!hud_shown[0]);
+        view->editor[0].open = 0;
+    }
+    CHECK(badges[MPUI_ACCENT + MP_STROKE - 1] >= 12);
+    /* Four active talkers and one local console waiting for its turn. */
+    openrac_online.count = 5;
+    for (int i = 0; i < 5; ++i) {
+        openrac_online.members[i].speaking = i != 4;
+        openrac_online.members[i].session = 6 + i;
+        openrac_online.members[i].team = 2;
+        strcpy(openrac_online.members[i].name, "Speaker");
+        view->levels[i] = (float)i * .25f;
+    }
+    view->waiting = 1;
+    const int prior_speakers = speakers;
+    mp_chat_view(0, &hud);
+    CHECK(waiting_rows == 1 && speakers == prior_speakers + 5);
     CHECK(GREF(int, HUD_FONT) == 7 && openrac_guest_sp == sizeof ram);
+}
+
+/* Use the game's page layout, but with a known palette and one visible direction. */
+static int test_ink(int team) {
+    CHECK((unsigned)team < 8);
+    return (int)mpui_team_ink(team);
+}
+
+/* No badge for a hidden direction, a partial name, a different team or a free-for-all. */
+static void team_marks_test(void) {
+    const MpHud hud = {.width = measure, .team = test_ink};
+    const gaddr page = mp_panel_page(1);
+    const gaddr widget = 0x5F000;
+    const uint32_t id = 0x3000B;
+    const gaddr entry = page + 0x1CCu + (id % 0x400u) * 8;
+    GREF(uint32_t, entry) = id;
+    GREF(gaddr, entry + 4) = widget;
+    GREF(float, widget + 0x10) = 0.9f;
+    GREF(float, widget + 0x14) = 0.1f;
+    GREF(gaddr, SCORE_SETTINGS) = 0x80000;
+    GREF(uint8_t, 0x8019D) = 1;
+    openrac_online.match = openrac_online.active = 1;
+    const gaddr name = rac3_mp_wide_settings(0, 0);
+    strcpy(G(name), "Tester");
+    board_slots = 1;
+    const gaddr camera = OPENRAC_LDATA(39, PING_VIEW);
+    GREF(int, camera + 0x248) = 224;
+    GREF(int, camera + 0x24C) = 447;
+    memset(&openrac_online.hud, 0, sizeof openrac_online.hud);
+    openrac_online.hud.visible = 1;
+    for (int team = 0; team < 8; ++team) {
+        const uint32_t ink = mpui_team_ink(team);
+        const int before_count = badges[MPUI_TEAM + team];
+        GREF(int, rac3_mp_wide_player(0) + 0x2548) = team;
+        GREF(uint32_t, widget + 0x38) = ink;
+        GREF(uint32_t, widget + 12) = 0;
+        mp_hud_radar(1, &hud);
+        GREF(uint32_t, widget + 12) = 1;
+        mp_hud_radar(0, &hud);
+        mp_hud_name(&hud, 100, 60, 1, ink, name, 3, 1);
+        mp_hud_name(&hud, 100, 60, 1, ink, GUEST_RAM_SIZE - 1, -1, 1);
+        mp_hud_name(&hud, 100, 60, 1, mpui_team_ink((team + 1) % 8), name, -1, 1);
+        CHECK(badges[MPUI_TEAM + team] == before_count);
+        mp_hud_radar(1, &hud);
+        CHECK(badges[MPUI_TEAM + team] == before_count + 1);
+        mp_hud_name(&hud, 100, 60, 1, ink, name, -1, 1);
+        CHECK(badges[MPUI_TEAM + team] == before_count + 2);
+        GREF(uint8_t, 0x8019D) = 0;
+        mp_hud_radar(1, &hud);
+        mp_hud_name(&hud, 100, 60, 1, ink, name, 6, 1);
+        CHECK(badges[MPUI_TEAM + team] == before_count + 2);
+        GREF(uint8_t, 0x8019D) = 1;
+    }
 }
 
 int main(void) {
@@ -494,5 +715,6 @@ int main(void) {
     trace_test(camera);
     hud_test(camera);
     chat_test();
+    team_marks_test();
     return 0;
 }

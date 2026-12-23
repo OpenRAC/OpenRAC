@@ -151,6 +151,14 @@ static __inline__ float cvtsw_asm(float x) {
     return (float)u.i;
 }
 
+/* The squared distance between two 2D points (mula.s, madd.s), the voice codec's. */
+static __inline__ float dist2_asm(const float* a, const float* b) {
+    const float x = a[0] - b[0];
+    const float y = a[1] - b[1];
+
+    return x * x + y * y;
+}
+
 /* pextlh rd, a, b: the low four halfwords of b and a, interleaved (b's first). */
 static __inline__ vu0_q vu0_pextlh(vu0_q a, vu0_q b) {
     vu0_q r = 0;

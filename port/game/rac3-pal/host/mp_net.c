@@ -36,7 +36,7 @@
  * The code is split by job; mp_net_internal.h lists what each part owns:
  *
  * - mp_net.c       the room's view of the party and the menus' server actions, for the rest of the
- *                  port (rac3_mp_net_*: mp_room.c, mp_ui.c and mp_presence.c call them);
+ *                  port (rac3_mp_net_*: mp_room.c, mp_ui_*.c and mp_presence.c call them);
  * - mp_link.c      the links to the hub and the game server: frames, the login, the readers;
  * - mp_packets.c   the servers' packets, the lost links, and the pump the game's frame calls;
  * - mp_party.c     the room's party: members, host, slots;
@@ -49,7 +49,6 @@
 
 #include "mp_net_internal.h"
 
-/* A server action chosen on a native lobby screen (mp_ui.c): its key and value to the server. */
 void rac3_mp_net_ui_action(const char* key, int value) {
     /* An action is only sent after login on this game server. */
     if (srv.login != LOGIN_READY) {
@@ -66,7 +65,7 @@ void rac3_mp_net_ui_action(const char* key, int value) {
 
 /* Returns this console's session id on the game server, or 0 with no link. */
 int32_t rac3_mp_net_session(void) {
-    return srv.stream != NULL ? srv.session : 0;
+    return srv.stream || mp_resume_active() ? srv.session : 0;
 }
 
 /* Returns the party host's session id, or 0 when not in a party. */
@@ -82,14 +81,13 @@ int rac3_mp_net_client_of(int32_t session) {
 
 /* The party's `n`-th member: its session, client index and name; 0 past the last. */
 int rac3_mp_net_member(int n, int32_t* session, int* client, char* name, int size) {
-    /* The server may retain an away session's slot for resume, or have
-     * admitted a late client while START crossed the wire. Hide both. */
+    /* Keep held heroes visible during a rebind. Exclude late arrivals during play. */
     if (!room.in || n < 0) {
         return 0;
     }
     for (int i = 0; i < room.count; i++) {
         const member* m = &room.m[i];
-        if (m->excluded || m->away || n-- != 0) {
+        if (m->excluded || (m->away && !srv.rooms && !mp_resume_active()) || n-- != 0) {
             continue;
         }
         *session = m->id;
@@ -103,7 +101,8 @@ int rac3_mp_net_member(int n, int32_t* session, int* client, char* name, int siz
 /* A room message of `kind` (RELAY_ROOM_*) to one session, or to every other member (0). */
 void rac3_mp_net_room_send(int32_t target, int kind, const uint8_t* bytes, int length) {
     /* A message goes only to a room on a live link with room in the buffer. */
-    if (srv.stream == NULL || !room.in || length < 0 || !mp_net_relay_size(kind, (size_t)length)
+    if (srv.stream == NULL || mp_resume_active() || !room.in || length < 0
+        || !mp_net_relay_size(kind, (size_t)length)
         || (mp_net_host_only(kind) && srv.session != room.host)
         || !mp_net_srv_room((size_t)length + 16)) {
         mp_net_drop(srv.session, kind, -1, "native-send");

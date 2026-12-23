@@ -55,7 +55,7 @@ The legacy `probe_lighting` key is accepted but ignored and is omitted when savi
 | Picture | `aspect` | `4:3`, `16:10`, `16:9`, `21:9`, `32:9`, `window`, `custom` | The picture's shape. A wider one keeps the game's vertical field of view and shows more of the world to the sides; the seas, lava and sand the game's draw callbacks send are culled against the wider view too ([rac1/host/wide_view.c](../../port/game/rac1/host/wide_view.c)). `window`: whatever the window's shape is (never narrower than 4:3). `custom`: `aspect_custom` |
 | | `aspect_custom` | `16:9`, any `X:Y` | The shape `aspect = custom` uses, `64:27` for one; a shape narrower than 4:3 is held to 4:3 |
 | Field of View | `gameplay_fov` | `100` (default), `80` to `120` in steps of 5 | Under **Graphics > Picture**, adjusts the gameplay camera relative to its original field of view. Drag the slider, tap its arrows or use D-pad left and right. The world under the pause menu keeps it; cutscenes keep their original framing. The game's view tests (moby effects, liquids, fires, air traffic) open with it, sideways and up and down, as they do sideways for a wider picture. |
-| HUD | `hud` | `centre`, `edges` | In a picture wider than 4:3: the HUD where the game put it, in the 4:3 middle, or the elements the game anchors to the left or right of the screen (the weapon, the bolts, the side meters) out at the picture's sides. Menus and text stay in the middle either way |
+| HUD | `hud_place` | `centre`, `edges` (default) | In a picture wider than 4:3: the HUD where the game put it, in the 4:3 middle, or the elements the game anchors to the left or right of the screen (the weapon, the bolts, the side meters) out at the picture's sides. Menus and text stay in the middle either way |
 | Render scale | `render_scale` | `100`, `50`, `75`, `125`, `150`, `200` (a file may hold 25 to 400) | The frame's resolution as a percentage of the picture's pixels in the window. Over 100 is supersampling; enhanced rendering caps the effective scale at 100 without changing the saved value. Under 100 is for a slow graphics card. The frame is never larger than 8192 pixels a side |
 | Anti-aliasing | `msaa` | `1` (`off`), `2`, `4`, `8`, `16` | Samples per pixel in standard graphics, up to the device limit (`GL_MAX_SAMPLES`). Enhanced Graphics always uses one sample. Default `4`; `1` on a weak GPU (below) |
 | Enhanced rendering (experimental) | `enhanced_rendering` | `0` (default), `1` | Whether the game makes the enhanced renderer at all (probe lighting, modern sun/Ratchet shadows, GTAO; [port/enhanced](../../port/enhanced/README.md)). Read at start; Vulkan only. Ratchet & Clank (PAL, NTSC-U) and Going Commando (its three discs). Off, none of it is made and the game draws exactly as a build without it. The launcher's Mods tab writes it (**Enhanced graphics**, a built-in entry with the keys below on its page) and then plays with Vulkan (`OPENRAC_GL_API=vulkan`) and the player's probe bakes (`--probes <data>/probes/<version>`), which it makes from their own extracted levels. From a shell, `OPENRAC_ENHANCED=1` does the same as the key; `OPENRAC_ENHANCED=0` keeps it off |
@@ -157,6 +157,18 @@ setting of its own. The next save writes the new keys.
 the system on Linux. For development: `OPENRAC_PACING=1` logs every frame
 shown, `OPENRAC_FRAME_COST=N` where a frame's time goes (section 5),
 `OPENRAC_SLOW_FRAME=MS` makes every frame that much slower.
+
+### Multiplayer settings
+
+The [Multiplayer tab](MATCH_OVERLAYS.md) and the touch drawer share the same settings.
+`game_phrase_0` through `game_phrase_7` hold one line of up to 128 UTF-8 bytes each.
+A missing or empty value uses the translated preset. The eight direction settings
+(`game_quick_n` through `game_quick_nw`) store the order separately.
+
+`game_quiet_<account>` saves a chat mute in bit 0 and the two ping mutes in bits 1 and 2.
+`game_volume_<account>` saves 0 to 200 percent in the low byte and a voice mute in bit 8.
+A linked profile can supply its own voice settings. Guest mutes and volume end when
+the connection closes. `game_card_visible` changes what other players can see.
 
 ## 2. The tick and the frames
 

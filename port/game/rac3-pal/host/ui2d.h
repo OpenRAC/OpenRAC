@@ -7,7 +7,9 @@
 
 #include <stdint.h>
 
+#include "openrac/game_host.h"
 #include "openrac/guest.h"
+#include "openrac/ui.h"
 
 /* A program's copy of the 2D layer: the word holding its display list's cursor, the words holding
  * its HUD texture tables (by a texture's number a 4-byte entry, whose halfword at +2 indexes the
@@ -32,6 +34,24 @@ Rac3Ui2d rac3_ui2d_mp_level(void);
 int rac3_ui2d_screen_x(int sixteenths);
 /* Returns a y position (12.4) on the chip's screen, with the game's offset. */
 int rac3_ui2d_screen_y(int sixteenths);
+/* Moves what a map prints from here on `x` pixels right (the lines of a match's HUD go out to a wide
+ * picture's side); 0 ends it. */
+void rac3_ui2d_text_shift(float x);
+/* Draws `quad` through the shared 2D layer, in its place: the split screen's panels go out to the
+ * sides of a wider picture (rac3_ui2d_split_panels). Every quad of rac3's 2D host code goes through
+ * here. Returns what openrac_ui_draw_quad does. */
+int rac3_ui2d_draw_quad(openrac_ui_quad* quad);
+/* The same for a record of the older kind (openrac_ui_record), which `cursor` places. */
+int rac3_ui2d_record(const openrac_game_ui_rect* q, gaddr cursor);
+/* Whether what follows is the split screen's own frame, drawn over both views once the whole screen
+ * is laid out again: the panel beside each view and the line between the views. In a picture wider
+ * than the game's, the upper player's panel then goes to the picture's right edge, the lower one's
+ * to its left edge, and the line reaches both. The views widen to meet them (mp_maps.c). */
+void rac3_ui2d_split_panels(int on);
+/* The HUD's screens follow, with a placement of their own (openrac_ui_place_begin). They draw the
+ * panels' patterns too, as records of the older kind, which no placement moves: those still go out
+ * with the panels until the next rac3_ui2d_split_panels. */
+void rac3_ui2d_split_screens(void);
 /* A HUD texture's size in texels. */
 void rac3_ui2d_hud_size(const Rac3Ui2d* u, int tex, int* tw, int* th);
 /* A marker (an A+D write of `value` to the NOP register) at the list's cursor, the word at

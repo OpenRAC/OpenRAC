@@ -8,6 +8,7 @@ use zeroize::Zeroizing;
 
 use super::Result;
 
+pub(super) const BUSY: &str = "Wait a few minutes before trying again.";
 pub(super) const OFFLINE: &str = "The hub isn't available. You can still play under your key tag.";
 const INVALID: &str = "The hub didn't send a valid reply.";
 const HELLO: u8 = 0;
@@ -24,8 +25,48 @@ pub(crate) struct Hub<'a> {
     pub port: u16,
 }
 
+#[cfg(test)]
+type Reply = Box<dyn FnMut(&str, &str) -> Result<String>>;
+
+/// A reply to a request that sends no password.
+#[cfg(test)]
+type PlainReply = Box<dyn FnMut(&str) -> Result<String>>;
+
+#[cfg(test)]
+std::thread_local! {
+    static PEER: std::cell::RefCell<Option<Reply>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) fn with_peer(mut reply: PlainReply, test: impl FnOnce()) {
+    with_password_peer(
+        Box::new(move |request, password| {
+            assert!(password.is_empty());
+            reply(request)
+        }),
+        test,
+    );
+}
+
+#[cfg(test)]
+pub(crate) fn with_password_peer(reply: Reply, test: impl FnOnce()) {
+    struct Clear;
+    impl Drop for Clear {
+        fn drop(&mut self) {
+            PEER.set(None);
+        }
+    }
+    let _clear = Clear;
+    PEER.set(Some(reply));
+    test();
+}
+
 impl Hub<'_> {
     pub fn ask(&self, request: &str, password: &str) -> Result<String> {
+        #[cfg(test)]
+        if let Some(result) = PEER.with_borrow_mut(|peer| peer.as_mut().map(|ask| ask(request, password))) {
+            return result;
+        }
         let mut stream =
             crate::transport::connect_tls(self.host, self.port, Duration::from_secs(5)).map_err(|_| OFFLINE)?;
         exchange(&mut stream, request, password)
@@ -103,6 +144,7 @@ fn exchange(stream: &mut (impl Read + Write), request: &str, password: &str) -> 
     string(&mut frame, request)?;
     string(&mut frame, password)?;
     send(stream, &frame)?;
+    drop(frame);
     // Newer hubs can put a single MOTD between the offer and our answer.
     let limit = if request.starts_with("home:") { 32771 } else { 8192 };
     let mut answer = receive_bounded(stream, limit)?;
@@ -127,13 +169,14 @@ fn exchange(stream: &mut (impl Read + Write), request: &str, password: &str) -> 
         "invalid" if request.starts_with("home:") => {
             Err("The home refused this request. Check its address and version.".into())
         }
-        "password" => Err("Check your old name, including capitals, and password.".into()),
+        "password" => Err("Check the name, including capitals, and password.".into()),
+        "expired" if request.starts_with("web:") => Err("That code expired. Get a new one on the website.".into()),
         "stale" => Err("Another device changed your account. Refresh and try again.".into()),
         "owner" | "linked" => Err("This device can't make that change.".into()),
         "depth" => Err("Link from an earlier device or use your recovery words.".into()),
         "expired" => Err("Make a new code on the device you're linking.".into()),
         "cooldown" => Err("You can change your name once every 30 days.".into()),
-        "busy" => Err("Wait a few minutes before trying again.".into()),
+        "busy" => Err(BUSY.into()),
         "invalid" => Err("Check the name or device code and try again.".into()),
         "taken" | "close" if request.starts_with("apply:") => {
             Err("That name is taken or too close to another name.".into())

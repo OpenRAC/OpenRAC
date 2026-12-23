@@ -879,7 +879,11 @@ def use_overrides(text: str, overrides: dict[str, str], used: set[str]) -> str:
     moves; its prototype stays when the file names the function later, a callback it registers)
     and the override goes at the end of the file, as a candidate does; the decompilation
     itself is never changed. One file of C may override several functions of the file; one it
-    defines that is not overridden stands aside for the matched C (without_definitions)."""
+    defines that is not overridden stands aside for the matched C (without_definitions).
+
+    A `static` helper keeps its place: only its own file sees it, and a static that is called ahead
+    of its definition reads as a function of another file. Its C goes on the lines the matched one
+    had."""
     names = [n for n in overrides if n in text and _definition(text, n) is not None]
     if not names:
         return text
@@ -892,11 +896,20 @@ def use_overrides(text: str, overrides: dict[str, str], used: set[str]) -> str:
         # a result the matching C declares void), on the line the matched definition started.
         own = expand_file_cast_macros(overrides[name], text)
         keep = ""
-        if _named_in(text[span[1]:], name):
+        helper = re.match(r"static\b", text[span[0]:span[1]]) is not None
+        if helper:
+            mine = _definition(prepare(own), name)
+            if mine:
+                body = _STRINGS_AND_COMMENTS.sub(
+                    lambda m: m.group(0) if m.group(0).startswith('"') else " ", prepare(own)[mine[0]:mine[1]])
+                keep = " ".join(body.split())
+        elif _named_in(text[span[1]:], name):
             mine = _definition(prepare(own), name)
             keep = _prototype(prepare(own)[mine[0]:mine[1]], name) if mine else _prototype(text[span[0]:span[1]], name)
         text = text[:span[0]] + keep + "\n" * text.count("\n", span[0], span[1]) + text[span[1]:]
         used.add(name)
+        if helper:
+            continue
         if id(overrides[name]) not in added:   # one file of C for several functions goes in once
             added.add(id(overrides[name]))
             others = set(_DEFINED.findall(text)) - set(names)

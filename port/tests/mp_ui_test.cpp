@@ -11,9 +11,24 @@
 #include <string>
 #include <vector>
 
+#include "mpui/badge_sheet.h"
 #include "mpui/scoreboard.h"
+#include "openrac/game_host.h"
+#include "openrac/mp_badges.h"
+#include "openrac/mp_tab.h"
 #include "openrac/mp_ui.h"
 #include "tests/check.h"
+
+struct openrac_online_session openrac_online{};
+static int drawn[MPUI_BADGES];
+
+int openrac_ui_draw_glyph(const openrac_ui_glyph* glyph) {
+    const int mark = static_cast<int>(glyph->cell[0]) / MPUI_CELL
+                     + MPUI_ACROSS * (static_cast<int>(glyph->cell[1]) / MPUI_CELL);
+    CHECK(mark >= 0 && mark < MPUI_BADGES && glyph->rect[0] >= 0 && glyph->rect[2] <= 512);
+    ++drawn[mark];
+    return 1;
+}
 
 namespace {
 
@@ -229,6 +244,91 @@ void test_description_and_dialog_lifetime() {
     CHECK(!openrac_mp_ui_open(ui, "missing", 0, 0, 100, 100, OPENRAC_MP_UI_OVERLAY));
     CHECK(!openrac_mp_ui_modal(ui));
     openrac_mp_ui_destroy(ui);
+}
+
+// Verify public, private and missing cards against the same seat and row.
+void test_player_marks() {
+    for (int team = 0; team < 8; ++team) {
+        CHECK(!!mpui_team_pixel(team, 16, 16) == (team < 4));
+        CHECK(mpui_team_ink(team));
+        for (int other = 0; other < team; ++other) {
+            bool different = false;
+            for (int y = 0; y < 32; ++y) {
+                for (int x = 0; x < 32; ++x) {
+                    different |= mpui_team_pixel(team, x, y) != mpui_team_pixel(other, x, y);
+                }
+            }
+            CHECK(different);
+        }
+    }
+    CHECK(mpui_signal(-1) == 0 && mpui_signal(59) == 4 && mpui_signal(60) == 3);
+    CHECK(mpui_signal(110) == 2 && mpui_signal(180) == 1);
+    CHECK(mpui_marks(2, 4, 4, "Deck").label == std::string("Deck"));
+    CHECK(!*mpui_marks(1, 4, 4, "Deck").label);
+    CHECK(mpui_marks(2, 0, 8, "Deck").input == MPUI_NONE);
+
+    Record record;
+    const auto skin = skin_of(record);
+    auto* ui = openrac_mp_ui_create();
+    const std::string spec = R"({"schema":1,"screens":[{"id":"staging",
+      "columns":[{"field":"name","width":100}],
+      "items":[{"kind":"table","key":"players","action":"game:select"}]}]})";
+    CHECK(openrac_mp_ui_describe(ui, spec.data(), spec.size()));
+    CHECK(openrac_mp_ui_open(ui, "staging", 50, 40, 400, 128, OPENRAC_MP_UI_OVERLAY));
+    openrac_online.active = openrac_online.count = 1;
+    openrac_online.session = openrac_online.seats[4].session = openrac_online.members[0].session =
+        7;
+    auto& card = openrac_online.members[0].card;
+    card.platform = 3;
+    card.input = 5;
+    for (int visibility : {2, 1, 0}) {
+        card.visibility = visibility;
+        openrac_mp_ui_table_begin(ui, "players");
+        openrac_mp_ui_table_row(ui, 19, 1);
+        openrac_mp_ui_table_cell(ui, "team", "8");
+        openrac_mp_ui_table_cell(ui, "name", "");
+        openrac_mp_ui_table_end(ui);
+        openrac_mp_ui_draw(ui, &skin);
+    }
+    CHECK(drawn[MPUI_PHONE] == 1 && drawn[MPUI_TOUCH] == 1);
+    CHECK(drawn[MPUI_HIDDEN] == 1 && drawn[MPUI_OTHER] == 1);
+    CHECK(drawn[MPUI_TEAM + 7] == 3 && drawn[MPUI_SELF] == 3);
+    // The game has already assigned the seat to a new player. Never show the old card.
+    openrac_mp_tab services{};
+    services.staging_player = [](int row) {
+        CHECK(row == 0);
+        return 8;
+    };
+    openrac_online.tab = &services;
+    card.visibility = 2;
+    openrac_mp_ui_table_begin(ui, "players");
+    openrac_mp_ui_table_row(ui, 20, 1);
+    openrac_mp_ui_table_cell(ui, "name", "");
+    openrac_mp_ui_table_end(ui);
+    openrac_mp_ui_draw(ui, &skin);
+    CHECK(drawn[MPUI_PHONE] == 1 && drawn[MPUI_TOUCH] == 1);
+    // The server's results show the players of the match, as long as they are still here.
+    const std::string scores = R"({"schema":1,"screens":[{"id":"scoreboard",
+      "columns":[{"field":"name","width":32},{"field":"score","width":15},
+      {"field":"deaths","width":16},{"field":"objective","width":16},{"field":"detail","width":21}],
+      "items":[{"kind":"table","key":"scores"}]}]})";
+    CHECK(openrac_mp_ui_describe(ui, scores.data(), scores.size()));
+    CHECK(openrac_mp_ui_open(ui, "scoreboard", 50, 40, 400, 128, OPENRAC_MP_UI_OVERLAY));
+    openrac_online.results[4].session = 7;
+    openrac_online.results[4].account = 43;
+    card.visibility = 2;
+    for (int account : {43, 44}) {
+        openrac_online.members[0].account = account;
+        openrac_mp_ui_table_begin(ui, "scores");
+        openrac_mp_ui_table_row(ui, 4, 1);
+        openrac_mp_ui_table_cell(ui, "team", "1");
+        openrac_mp_ui_table_cell(ui, "name", "Clank");
+        openrac_mp_ui_table_end(ui);
+        openrac_mp_ui_draw(ui, &skin);
+        CHECK(drawn[MPUI_PHONE] == 2 && drawn[MPUI_TOUCH] == 2);
+    }
+    openrac_mp_ui_destroy(ui);
+    openrac_online = {};
 }
 
 // The staging game widgets are dressed before the native text pass. Their first and last
@@ -474,6 +574,7 @@ int main() {
     test_pointer();
     test_live_pages();
     test_local_dialog();
+    test_player_marks();
     test_staging_window();
     test_description_and_dialog_lifetime();
     test_open_shows_a_modal_screen_until_back();

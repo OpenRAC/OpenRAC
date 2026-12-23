@@ -8,6 +8,7 @@
  * Owns the table of region names. The list itself lives in `lobby` (mp_lobby.c); the hub's
  * PACKET_SERVERS and PACKET_REGIONS fill it (mp_packets.c). */
 
+#include "mp_city_status.h"
 #include "mp_net_internal.h"
 
 /* ---- What the city list shows: the game server's name and its region ---- */
@@ -342,6 +343,32 @@ void mp_net_city_text(int k, int max, char* out, size_t size) {
  * but a hub watch must never overwrite the key to which a player gave consent. */
 static net_city approved[NET_CITIES];
 static int approved_count;
+static int have_status;
+
+/* Report the current list length, independent of the selected slot. */
+int mp_city_status_count(void) {
+    return lobby.regions_count;
+}
+
+/* A hub row can reuse the reviewed sample for its exact endpoint. */
+int mp_city_status_read(int row, mp_city_status* result) {
+    if (!result || row < 0 || row >= lobby.regions_count || row >= NET_CITIES) {
+        return 0;
+    }
+    const net_city* city = &lobby.regions[row];
+    const char* host = city->host[0] ? city->host : net_login.host;
+    *result = (mp_city_status){city->name, city->server, host, city->port, city->players, -1, 0};
+    for (int i = 0; have_status && i < approved_count; i++) {
+        const net_city* sample = &approved[i];
+        if (sample->port == city->port && !strcmp(sample->host, host)
+            && (!city->key[0] || !strcmp(city->key, sample->key))) {
+            result->locked = sample->locked;
+            result->ping_ms = sample->ping_ms;
+            break;
+        }
+    }
+    return 1;
+}
 
 /* Read a complete field. Truncating a host or a fingerprint can redirect a login. */
 static int catalog_field(const char** cursor, char* out, size_t size, int last) {
@@ -446,13 +473,48 @@ int mp_net_catalog_host(const char* text, char* host, size_t size) {
     return 1;
 }
 
-/* Load the accepted keys for both routes. A nonzero selection also supplies cities. */
-int mp_net_catalog_load(const char* text) {
-    int picked;
-    net_login.catalog = net_login.catalog_session = 0;
-    if (!read_catalog(text, approved, &approved_count, &picked)) {
+/* Reviewed favourites can be probed without altering a login or its accepted policy. */
+const net_city* mp_net_favourites(int* count) {
+    *count = approved_count;
+    return approved;
+}
+
+/* Each sidecar row must match its catalogue slot and pinned key. */
+static int city_status(const char* text, net_city* cities, int length) {
+    if (!text) {
+        return 1;
+    }
+    if (catalog_number(&text, 1) != 1) {
         return 0;
     }
+    for (int i = 0; i < length; i++) {
+        char hash[65];
+        if (*text++ != '\n' || catalog_number(&text, 0) + 1 != cities[i].id
+            || !catalog_hash(&text, hash) || strcmp(hash, cities[i].key)) {
+            return 0;
+        }
+        cities[i].locked = catalog_number(&text, 0);
+        cities[i].ping_ms = catalog_number(&text, 1);
+        if ((unsigned)cities[i].locked > 1 || (unsigned)cities[i].ping_ms > 65535) {
+            return 0;
+        }
+    }
+    return !*text;
+}
+
+/* Only matching status rows can describe a reviewed catalogue. */
+int mp_net_catalog_load(const char* text) {
+    mp_servers_close();
+    int picked;
+    net_login.catalog = net_login.catalog_session = 0;
+    const char* metadata = text ? openrac_env_string("OPENRAC_SERVER_STATUS") : NULL;
+    have_status = 0;
+    if (!read_catalog(text, approved, &approved_count, &picked)
+        || !city_status(metadata, approved, approved_count)) {
+        approved_count = 0;
+        return 0;
+    }
+    have_status = metadata != NULL;
     const int count = approved_count;
     const int selected = picked < 0 ? 0 : approved[picked].id;
     if (selected) {

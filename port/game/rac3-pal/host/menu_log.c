@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "exec.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "openrac/host_env.h"
@@ -90,6 +91,23 @@ void rac3_menu_log_text(float x, float y, gaddr text, int length) {
     }
 }
 
+/* Marks the frame with the multiplayer map that runs, as the menus mark theirs with the screen
+ * (mp_ui.c). The maps are the programs after the menus' 39. */
+static void mark_map(void) {
+    const int map = openrac_game_loaded_overlay();
+
+    if (rac3_exec_program() != RAC3_EXEC_MULTIPLAYER || map < 40 || map > 55) {
+        return;
+    }
+
+    const int w = snprintf(g_texts + g_used, sizeof g_texts - g_used, "\t-1,-1|@mp map=%d", map);
+
+    /* A mark that does not fit in the frame's buffer is dropped. */
+    if (w > 0 && g_used + (size_t)w < sizeof g_texts) {
+        g_used += (size_t)w;
+    }
+}
+
 /* The frame hook another part set before the log's, which runs first (loading.c's skip). */
 static void (*g_previous)(unsigned frame);
 
@@ -105,6 +123,8 @@ static void on_frame(unsigned frame) {
     if (!open_log()) {
         return;
     }
+
+    mark_map();
 
     const gaddr pad = word(RAC3_ADDR(0x001D52FCu));
 

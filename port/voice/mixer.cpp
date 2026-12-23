@@ -25,7 +25,7 @@ void Mixer::Speaker::release() {
     session = 0;
     jitter = {};
     fade = count = offset = 0;
-    previous = 0;
+    previous = peak = 0;
     decoder.reset();
 }
 
@@ -48,7 +48,7 @@ bool Mixer::accept(const Scene& scene, Bytes message, std::int64_t now) {
         }
         if (!target
             && (!speaker.session || now - speaker.last >= 400
-                || speaker.revision != scene.revision)) {
+                || (speaker.revision != scene.revision && !speaker.departed(scene)))) {
             target = &speaker;
         }
     }
@@ -60,6 +60,7 @@ bool Mixer::accept(const Scene& scene, Bytes message, std::int64_t now) {
         target->session = session;
         target->revision = scene.revision;
         target->private_team = scene.teams;
+        target->listener = scene.local;
     }
     if (!target->jitter.add(read32(message.subspan(8)), opus, now)) {
         return false;
@@ -69,10 +70,26 @@ bool Mixer::accept(const Scene& scene, Bytes message, std::int64_t now) {
     return true;
 }
 
+// Only a missing roster member can fade. A blocked player is still in the room.
+bool Mixer::Speaker::departed(const Scene& scene) const {
+    // Keep the decoded tail private to the original listener and team.
+    if (!scene.revision || revision == scene.revision || scene.local != listener
+        || private_team != scene.teams || (private_team && scene.team != source.team)) {
+        return false;
+    }
+
+    return std::ranges::none_of(scene.sources, [this](const Source& peer) {
+        return peer.session == session;
+    });
+}
+
+// Mix one block, using only the decoded tail for a departing speaker.
 void Mixer::Speaker::mix(const Scene& scene, std::int64_t now, Stereo& out) {
     if (!session) {
         return;
     }
+    // About half the displayed level after six 10 ms blocks without a new peak.
+    peak *= .89F;
     const auto* current = scene.find(session);
     // Never play across audience boundaries. A departed source can finish only a 20 ms
     // ramp from the already decoded tail. Mute and a team switch cut immediately.
@@ -81,8 +98,7 @@ void Mixer::Speaker::mix(const Scene& scene, std::int64_t now, Stereo& out) {
         return;
     }
     if (!current) {
-        if (private_team || scene.teams || !scene.local || !scene.revision
-            || scene.revision == revision) {
+        if (!departed(scene)) {
             release();
             return;
         }
@@ -96,6 +112,7 @@ void Mixer::Speaker::mix(const Scene& scene, std::int64_t now, Stereo& out) {
         count = jitter.pull(now, decoder, decoded);
         offset = 0;
         if (!count) {
+            previous = 0;
             // Keep this speaker's learned delay across pauses. An idle slot is
             // available to another speaker after 400 ms.
             return;
@@ -105,10 +122,12 @@ void Mixer::Speaker::mix(const Scene& scene, std::int64_t now, Stereo& out) {
     for (auto& sample : mono) {
         if (offset < count) {
             previous = decoded[static_cast<std::size_t>(offset++)];
-        } else {
+        } else if (!fade) {
+            // When departure splits a frame boundary, ramp the last sample to silence.
             previous = 0;
         }
         sample = std::isfinite(previous) ? std::clamp(previous, -1.F, 1.F) : 0;
+        peak = std::max(peak, std::abs(sample));
         if (fade) {
             sample *= static_cast<float>(fade) / (2 * kBlock);
             --fade;
@@ -143,6 +162,15 @@ std::array<std::uint32_t, 4> Mixer::speaking(std::int64_t now) const {
         }
     }
     return result;
+}
+
+// Slot order stays fixed for the life of a decoder, including its jitter delay.
+std::array<float, 4> Mixer::levels() const {
+    std::array<float, 4> peaks{};
+    for (std::size_t i = 0; i < speakers_.size(); ++i) {
+        peaks[i] = speakers_[i].peak;
+    }
+    return peaks;
 }
 
 }  // namespace openrac::voice

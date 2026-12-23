@@ -12,6 +12,7 @@
 
 #include "mp_fairplay.h"
 #include "mp_net_internal.h"
+#include "mp_text.h"
 #include "openrac/game_host.h"
 
 #ifndef _WIN32
@@ -310,9 +311,13 @@ int mp_net_link_read(net_link* l) {
 
 /* Closes the link's socket and marks it failed, dropping the output it had not sent. */
 void mp_net_link_close(net_link* l) {
+    int held = 0;
     if (l == &srv) {
         pulse_stop();
-        mp_chat_close();
+        held = mp_resume_drop();
+        if (!held) {
+            mp_chat_close();
+        }
         l->chat = l->notices = 0;
         l->state_relay = 0;
     }
@@ -335,13 +340,14 @@ void mp_net_link_close(net_link* l) {
     l->head = 0;
     l->partial = 0;
     l->filters = l->locked = l->unlocking = 0;
-    l->notices = 0;
+    l->rooms = l->invites = l->notices = 0;
+    l->admin = l->protocol_min = l->protocol_max = 0;
     l->features = 0;
     l->verified_index = 0;
     l->account = 0;
 
     /* The clock offset belongs to the game server the link was to. */
-    if (l == &srv) {
+    if (l == &srv && !held) {
         memset(&server_clock, 0, sizeof server_clock);
     }
 }
@@ -350,6 +356,7 @@ int srv_up;
 
 /* Closes the game server's link on purpose (another city, another account, logged out). */
 void mp_net_srv_close(void) {
+    mp_resume_clear();
     if (net_login.direct || net_login.catalog) {
         mp_net_stats_forget();
     }
@@ -368,6 +375,11 @@ void mp_net_srv_end(void) {
     tx = &srv;
     const uint32_t len = (uint32_t)(l->out_len - l->frame - 4);
     uint8_t* p = l->out + l->frame;
+
+    if (l == &srv && !mp_resume_allows(p[4], len > 1 ? p[5] : -1)) {
+        l->out_len = l->frame;
+        return;
+    }
 
     p[0] = (uint8_t)(len >> 24);
     p[1] = (uint8_t)(len >> 16);
@@ -571,7 +583,9 @@ int mp_net_link_open(net_link* l, const char* host, const char* port, const char
         l->state = -1;
         return 0;
     }
-    if (l == &srv && net_login.catalog) {
+    if (l == &srv && mp_resume_active()) {
+        plain = NULL;
+    } else if (l == &srv && net_login.catalog) {
         if (net_login.picked < 0 || net_login.picked >= lobby.regions_count) {
             return 0;
         }
@@ -583,7 +597,10 @@ int mp_net_link_open(net_link* l, const char* host, const char* port, const char
         l->state = -1;
         return 0;
     }
-    if (l == &srv && net_login.catalog) {
+    if (l == &srv) {
+        mp_resume_endpoint(host, port);
+    }
+    if (l == &srv && net_login.catalog && !mp_resume_active()) {
         openrac_transport_expect_key(l->stream, lobby.regions[net_login.picked].key);
     }
     l->alive_ms = 0;
@@ -594,23 +611,24 @@ int mp_net_link_open(net_link* l, const char* host, const char* port, const char
     l->in_len = 0;
     l->out_len = 0;
     l->filters = l->locked = l->unlocking = 0;
-    l->notices = 0;
+    l->rooms = l->invites = l->notices = 0;
+    l->admin = l->protocol_min = l->protocol_max = 0;
     l->features = 0;
     l->tokens_ms = 0; /* a new connection: a full budget */
     l->state = 2;
     rac3_mp_log("[info] rac3: online: connected to the OpenRAC %s as %s\n", what, name);
-    /* The initial hub address can be a standalone game server enforcing protocol 1.
-     * Do not offer CLIENT_RESUMES. A staging reservation cannot recover the events
-     * missed in play, and enabling it delays the election after a host disconnect. */
     /* The initial address may itself be a locked standalone region. Request
      * the channel handshake there too, before checking FEATURE_SERVERS. */
     /* Discovery stays at 48. The game link adds structured notices (CLIENT_CHAT is always set). */
-    const int extensions = EXT_RESULTS | EXT_FILTERS
-                           | (l == &srv ? EXT_SECURE_UDP | EXT_VOICE | EXT_RELAY_STATE | EXT_PING
-                                              | EXT_FAIRPLAY | EXT_NOTICES
-                                        : 0);
-    const int flags = CLIENT_SLOTS | CLIENT_KEEPS_ALIVE | CLIENT_KEYS | CLIENT_INTEGRITY
-                      | CLIENT_POLICY | CLIENT_CHAT | CLIENT_EXTENDED;
+    const int extensions =
+        EXT_RESULTS | EXT_FILTERS
+        | (l == &srv ? EXT_SECURE_UDP | EXT_VOICE | EXT_RELAY_STATE | EXT_PING | EXT_FAIRPLAY
+                           | EXT_NOTICES | EXT_ROOMS | EXT_INVITES | EXT_ADMIN | EXT_SCORE_PING
+                           | EXT_MODERATOR | EXT_VOICE_MUTE | EXT_QUICK_MATCH
+                     : 0);
+    const int flags = (l == &srv ? CLIENT_RESUMES : 0) | CLIENT_SLOTS | CLIENT_KEEPS_ALIVE
+                      | CLIENT_KEYS | CLIENT_INTEGRITY | CLIENT_POLICY | CLIENT_CHAT
+                      | CLIENT_EXTENDED;
     if (mp_net_log()) {
         rac3_mp_log(
             "[info] rac3: hello link=%s city=%d flags=%d extensions=%d\n",
@@ -623,7 +641,18 @@ int mp_net_link_open(net_link* l, const char* host, const char* port, const char
     tx = l;
     mp_net_srv_begin(PACKET_HELLO, -1);
     mp_net_srv_text(NET_VERSION);
-    mp_net_srv_text(name);
+    /* The hub may have added a public tag. The city assigns it again after proof. */
+    const size_t length = strlen(name);
+    char base[17];
+    if (!mp_label_valid((const uint8_t*)name, length)) {
+        name = "Player";
+    } else if (length > 16) {
+        memcpy(base, name, length - 6);
+        base[length - 6] = 0;
+        name = base;
+    }
+    /* Service labels belong to the authenticated reply, never the proposed HELLO name. */
+    mp_net_srv_text(mp_text_name_allowed(name, NULL) ? name : "Player");
     mp_net_srv_u8(flags);
     mp_net_srv_u8(RELAY_PROTOCOL >> 8);
     mp_net_srv_u8(RELAY_PROTOCOL);
@@ -727,6 +756,23 @@ int mp_net_rd_u16(reader* r) {
     const int hi = mp_net_rd_u8(r);
 
     return hi << 8 | mp_net_rd_u8(r);
+}
+
+/* A string read into a bounded destination without truncating overlong or partial frames. */
+int mp_net_field(reader* r, char* out, size_t capacity) {
+    if (r->n < 2) {
+        return 0;
+    }
+    const int size = mp_net_rd_u16(r);
+    const size_t n = size == 65535 ? 0 : (size_t)size;
+    if (n >= capacity || n > r->n || memchr(r->p, 0, n)) {
+        return 0;
+    }
+    memcpy(out, r->p, n);
+    out[n] = 0;
+    r->n -= n;
+    r->p += n;
+    return 1;
 }
 
 /* Reads a server string (a big-endian length, -1 for an empty one, then its bytes) into `out`, cut

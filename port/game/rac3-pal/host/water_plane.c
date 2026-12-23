@@ -3,8 +3,8 @@
 
 /*
  * Up Your Arsenal's open water: the rivers and pools of Florana, Marcadia, Daxx and the other
- * levels whose water is a plane at one height (class 2871 on Florana, rac3-decomp
- * src/levels/shared/L02_0030FA80.c). Its update (func_L02_0030FA80) adds the draw callback
+ * levels whose water is a plane at one height, and the sea round the multiplayer maps (class 2871
+ * on Florana, rac3-decomp src/levels/shared/L02_0030FA80.c). Its update (func_L02_0030FA80) adds the draw callback
  * func_L02_00310838 to DrawFrame's third list. On the console that callback works out a grid on the
  * plane, sends it to a VU1 program of its own (microprogram 10, the boot program's 0x00116070,
  * 470 instructions) with 0x2B quadwords of parameters and a GS packet (0x0026EC60, built by
@@ -65,11 +65,12 @@
 #include "game_protos.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
+#include "rac3_screen.h"
 #include "rac3_version.h"
 #include "textures.h"
 
 /* render.c: the recorder's place is the levels' display list cursor. */
-void rac3_anchor_levels(void);
+void rac3_anchor_levels(int multiplayer);
 
 /* The strip routine (func_003D3A24, hand-written: count, positions, colours, ST, 1), translated from
  * its instructions; game_protos.h may declare it without its parameters. */
@@ -83,18 +84,57 @@ typedef void (*StripRoutine)(int count, int positions, int colours, int uvs, int
  * count, the mirrored view (the block's +0x170 negated), the row step, func_L02_003102A8's slope
  * factor, the waves' amplitudes summed (func_L02_0030FC68), func_L02_00310368's fog (F at +0x40,
  * F at +0x44, F per unit of the view's w, its offset) and the wave table. */
-#define WATER_VIEW OPENRAC_LDATA(2, RAC3_LADDR(2, 0x001E1140u))
-#define WATER_CONTEXT OPENRAC_LDATA(2, RAC3_LADDR(2, 0x001E5E40u))
-#define WATER_FRAME OPENRAC_LDATA(2, RAC3_LADDR(2, 0x001DE4C0u))
-#define WATER_MIRROR OPENRAC_LDATA(2, RAC3_LADDR(2, 0x001D5477u))
-#define WATER_ROW_STEP OPENRAC_LDATA(2, RAC3_LADDR(2, 0x001DC568u))
-#define WATER_SHADE OPENRAC_LDATA(2, RAC3_LADDR(2, 0x001E00D4u))
-#define WATER_WAVE_REACH OPENRAC_LDATA(2, RAC3_LADDR(2, 0x001E00DCu))
-#define WATER_FOG_NEAR OPENRAC_LDATA(2, RAC3_LADDR(2, 0x001E00E0u))
-#define WATER_FOG_FAR OPENRAC_LDATA(2, RAC3_LADDR(2, 0x001E00E4u))
-#define WATER_FOG_SLOPE OPENRAC_LDATA(2, RAC3_LADDR(2, 0x001E00E8u))
-#define WATER_FOG_OFFSET OPENRAC_LDATA(2, RAC3_LADDR(2, 0x001E00ECu))
-#define WATER_WAVES OPENRAC_LDATA(2, RAC3_LADDR(2, 0x0026EB80u))
+#define WATER_VIEW water_data(RAC3_LADDR(2, 0x001E1140u))
+#define WATER_CONTEXT water_data(RAC3_LADDR(2, 0x001E5E40u))
+#define WATER_FRAME water_data(RAC3_LADDR(2, 0x001DE4C0u))
+#define WATER_MIRROR water_data(RAC3_LADDR(2, 0x001D5477u))
+#define WATER_ROW_STEP water_data(RAC3_LADDR(2, 0x001DC568u))
+#define WATER_SHADE water_data(RAC3_LADDR(2, 0x001E00D4u))
+#define WATER_WAVE_REACH water_data(RAC3_LADDR(2, 0x001E00DCu))
+#define WATER_FOG_NEAR water_data(RAC3_LADDR(2, 0x001E00E0u))
+#define WATER_FOG_FAR water_data(RAC3_LADDR(2, 0x001E00E4u))
+#define WATER_FOG_SLOPE water_data(RAC3_LADDR(2, 0x001E00E8u))
+#define WATER_FOG_OFFSET water_data(RAC3_LADDR(2, 0x001E00ECu))
+#define WATER_WAVES water_data(RAC3_LADDR(2, 0x0026EB80u))
+
+/* Where Florana's callback is in its program, and its size in bytes on both discs. */
+#ifdef RAC3_PAL
+#define WATER_CALLBACK 0x00310838u
+#else
+#define WATER_CALLBACK 0x00310500u /* NTSC-U's func_L02_00310500 */
+#endif
+#define WATER_CALLBACK_SIZE 3612u
+
+/* The multiplayer map's copy of the callback that draws now (rac3_water_plane_map); 0 for the
+ * single-player levels' own. On the game's thread. */
+static gaddr s_map_copy;
+
+/* Returns Florana's global `address` in the program loaded. A single-player level's is found by
+ * pairing the two programs. The multiplayer executable has no table of Florana's functions to pair
+ * a map's with, so a map's is read from the map's copy of the callback, which forms each of these
+ * at the instruction Florana's does. */
+static gaddr water_data(gaddr address) {
+    /* A multiplayer map: from its own copy's instructions. */
+    if (s_map_copy != 0) {
+        return openrac_data_in_copy(2, WATER_CALLBACK, WATER_CALLBACK_SIZE, s_map_copy, address);
+    }
+
+    return OPENRAC_LDATA(2, address);
+}
+
+/* Reads the float at `at` in guest memory. */
+static float f32_at(gaddr at) {
+    float v;
+
+    memcpy(&v, G(at), sizeof v);
+    return v;
+}
+
+/* Returns the units between the grid's near rows: a constant beside $gp, 1 in every program. The
+ * maps' $gp is not the single-player levels', so theirs is not read. */
+static float row_step_units(void) {
+    return s_map_copy != 0 ? 1.0f : f32_at(WATER_ROW_STEP);
+}
 
 /* The wave table's shape, the grid's size and the texture indices the callback uses. */
 enum {
@@ -147,14 +187,6 @@ typedef struct Wave {
 typedef struct Vec3 {
     float x, y, z;
 } Vec3;
-
-/* Reads the float at `at` in guest memory. */
-static float f32_at(gaddr at) {
-    float v;
-
-    memcpy(&v, G(at), sizeof v);
-    return v;
-}
 
 /* Reads the three floats from `at` as a vector. */
 static Vec3 vec_at(gaddr at) {
@@ -371,7 +403,7 @@ static float view_opened(float* taller) {
 
     *taller = opened;
 
-    return *fix ? openrac_game_picture_wider() * opened : 1.0f;
+    return *fix ? rac3_view_wider() * opened : 1.0f;
 }
 
 /* The callback's set-up: the first row's centre, the steps and the widening, as the console
@@ -595,9 +627,8 @@ static void layer_material(openrac_material* m, int surface, uint8_t fix, int ad
     }
 }
 
-/* The water plane's draw callback (class 2871's on Florana, the same routine in twelve levels):
- * its argument the moby, its pvar at +0x68. */
-void func_L02_00310838(int moby) {
+/* Draws the water plane of `moby` (its pvar at +0x68) in the view drawn now. */
+static void draw_water_plane(int moby) {
     const gaddr vars = GREF(gaddr, (gaddr)moby + 0x68u);
 
     /* A moby with no pvar, or one too near the end of guest memory, has nothing to read. */
@@ -611,7 +642,7 @@ void func_L02_00310838(int moby) {
 
     memset(&p, 0, sizeof p);
     const float plane = f32_at(vars + 0x4C);
-    const float row_unit = f32_at(WATER_ROW_STEP), reach = f32_at(WATER_WAVE_REACH);
+    const float row_unit = row_step_units(), reach = f32_at(WATER_WAVE_REACH);
 
     /* Junk in the plane's height or the level's globals means no water this frame. */
     if (!isfinite(plane) || !isfinite(row_unit) || !(row_unit > 0.0f) || !isfinite(reach)) {
@@ -703,8 +734,22 @@ void func_L02_00310838(int moby) {
 
     openrac_game_ui_image reflection_image, surface_image;
 
-    /* The window draws natively only when it has both layers' images. */
-    if (native) {
+    /* A multiplayer map names its images by its own table; without them, or a window that draws
+     * natively, there is nothing to draw with (the GS path below is the single-player levels'). */
+    if (s_map_copy != 0) {
+        /* Both layers' images, the white one for a layer with no texture. */
+        if (!native
+            || !rac3_effect_image_of_map(
+                reflection_texture >= 0 ? reflection_texture + EFFECT_BASE : WHITE_TEXTURE,
+                &reflection_image
+            )
+            || !rac3_effect_image_of_map(
+                surface_texture >= 0 ? surface_texture + EFFECT_BASE : WHITE_TEXTURE, &surface_image
+            )) {
+            return;
+        }
+    } else if (native) {
+        /* The window draws natively only when it has both layers' images. */
         reflection_tex0 = (uint64_t)func_L01_00404040(
             reflection_texture >= 0 ? reflection_texture + EFFECT_BASE : WHITE_TEXTURE
         );
@@ -765,7 +810,7 @@ void func_L02_00310838(int moby) {
 
     /* Native strips go into the levels' display list, at the recorder's place. */
     if (native) {
-        rac3_anchor_levels();
+        rac3_anchor_levels(s_map_copy != 0);
     }
 
     /* each pair of rows: the reflection, then the surface over it */
@@ -825,4 +870,18 @@ void func_L02_00310838(int moby) {
             f32_at(context + 0x238)
         );
     }
+}
+
+/* The water plane's draw callback (class 2871's on Florana, the same routine in twelve
+ * single-player levels): its argument the moby. */
+void func_L02_00310838(int moby) {
+    draw_water_plane(moby);
+}
+
+/* The same callback on a multiplayer map (mp_maps.c), whose copy of it is at `copy`: ten of the
+ * maps have the sea or a river round them. */
+void rac3_water_plane_map(int moby, gaddr copy) {
+    s_map_copy = copy;
+    draw_water_plane(moby);
+    s_map_copy = 0;
 }

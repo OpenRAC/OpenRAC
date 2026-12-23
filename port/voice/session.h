@@ -18,6 +18,7 @@ struct Settings {
     float microphone = 1, threshold = .025F;
     bool push = false, held = false, mute = false, test = false, saver = false;
     bool blocked = false;
+    bool tone = false;  // A generated tone in place of the microphone (OPENRAC_VOICE_TONE).
     std::int64_t tick = 0;
 };
 
@@ -27,6 +28,7 @@ struct Status {
     int notice = 0;
     float meter = 0;
     std::array<std::uint32_t, 4> speaking{};
+    std::array<float, 4> levels{};  // Paired with speaking in this snapshot.
     bool sending = false;
     unsigned sent = 0, received = 0, dropped = 0;
 };
@@ -57,6 +59,10 @@ public:
     bool setup(const openrac_peer& peer, Bytes offer, std::uint32_t session);
 
     bool ready() const { return transport_.voice(); }
+
+    unsigned network(std::uint64_t& received, std::uint64_t& expected) {
+        return transport_.network(received, expected);
+    }
 
     bool send_state(Bytes body) { return transport_.send(Kind::State, body); }
 

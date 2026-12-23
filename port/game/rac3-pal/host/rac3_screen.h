@@ -42,4 +42,9 @@ long long rac3_frame_copy(int handle, gaddr cache, gaddr list);
 /* Returns the port picture GetEffectTex's handle -1 or -2 is kept as. */
 uint32_t rac3_frame_copy_picture(int handle);
 
+/* How many times wider than the game's the view being drawn is: the picture's own share
+ * (openrac_game_picture_wider), and more for one of two players' views, which is given the whole
+ * width the picture gained (mp_maps.c, widen_view). The view tests and the sea's grid open by it. */
+float rac3_view_wider(void);
+
 #endif

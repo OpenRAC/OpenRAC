@@ -14,21 +14,17 @@ pub const REQUEST: &str = "openrac-sign ";
 pub struct GameSigner {
     device: Weak<Device>,
     pub(super) vault: std::path::PathBuf,
-    social: Arc<Mutex<crate::social::Session>>,
+    social: Arc<crate::social::Shared>,
     install: String,
     replace: bool,
     last_game: Option<String>,
     prompt: Option<Prompt>,
+    visibility: Option<Box<dyn Fn(bool) + Send>>,
     approved: Arc<Mutex<Option<(String, Instant)>>>,
 }
 
 impl GameSigner {
-    pub(super) fn new(
-        device: Weak<Device>,
-        install: &str,
-        replace: bool,
-        social: Arc<Mutex<crate::social::Session>>,
-    ) -> Self {
+    pub(super) fn new(device: Weak<Device>, install: &str, replace: bool, social: Arc<crate::social::Shared>) -> Self {
         Self {
             device,
             vault: Default::default(),
@@ -37,6 +33,7 @@ impl GameSigner {
             replace,
             last_game: None,
             prompt: None,
+            visibility: None,
             approved: Arc::default(),
         }
     }
@@ -44,6 +41,12 @@ impl GameSigner {
     /// The game can ask the launcher to show a dialog. Only its user can consent.
     pub fn with_prompt(mut self, prompt: impl Fn(String, Box<dyn FnOnce(bool) + Send>) + Send + 'static) -> Self {
         self.prompt = Some(Box::new(prompt));
+        self
+    }
+
+    /// Apply the same presence preference to chat integrations after an in-game change.
+    pub fn with_visibility(mut self, apply: impl Fn(bool) + Send + 'static) -> Self {
+        self.visibility = Some(Box::new(apply));
         self
     }
 
@@ -56,17 +59,27 @@ impl GameSigner {
         let (role, challenge) = line.strip_prefix(REQUEST)?.split_once(' ')?;
         // Only a fixed-size cosmetic record can cross this pipe. The device never exports the key.
         if role == "CAREER" && !self.vault.as_os_str().is_empty() {
-            return device.career(&self.vault, challenge).ok();
+            let reply = device.career(&self.vault, challenge).ok()?;
+            if reply == "saved" {
+                std::fs::write(device.career_path(&self.vault).with_extension("pending"), []).ok()?;
+            }
+            return Some(reply);
         }
         if role == "SOCIAL" {
             let (ticket, command) = challenge.split_once(' ')?;
             let ticket = ticket.parse::<u32>().ok()?;
-            if command.len() > 430 || !command.bytes().all(|b| b == b' ' || b.is_ascii_alphanumeric()) {
+            if command.len() > 1200 || !command.bytes().all(|b| b == b' ' || b.is_ascii_alphanumeric()) {
                 return None;
             }
             // A late response on the shared pipe cannot answer the next
             // request, including an unrelated login challenge.
-            let response = self.social.lock().ok()?.game(&device, command).unwrap_or_else(|_| "refused".into());
+            let response = self.social.game(&self.device, command)?;
+            if command.starts_with("change2 visible ") {
+                let visible = self.social.visible() && response.starts_with("ok ");
+                if let Some(update) = &self.visibility {
+                    update(visible);
+                }
+            }
             return Some(format!("social {ticket} {response}"));
         }
         if role == "CONFLICT" && challenge == "GAME" {
@@ -119,7 +132,7 @@ impl GameSigner {
                             continue;
                         }
                         let mut line = String::new();
-                        let mut reader = BufReader::new((&stream).take(576));
+                        let mut reader = BufReader::new((&stream).take(1280));
                         if reader.read_line(&mut line).is_ok() && line.ends_with('\n') {
                             let _ = writeln!(stream, "{}", self.answer(line.trim_end()));
                         }

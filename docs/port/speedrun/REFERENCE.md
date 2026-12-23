@@ -159,7 +159,7 @@ unknown *value* warns in the log and falls back to the default; an unknown
 | `window_size` | `WIDTHxHEIGHT` | 1280×960 | |
 | `aspect` | `4:3`, `16:10`, `16:9`, `21:9`, `32:9`, `window`, `custom` | `4:3` | A wider picture shows more to the sides. |
 | `aspect_custom` | `X:Y` | `16:9` | Clamped to at least 4:3. |
-| `hud` | `centre`, `edges` | `centre` | Where the HUD goes in a wide picture. |
+| `hud_place` | `centre`, `edges` | `edges` | Where the HUD goes in a wide picture. |
 | **`render_scale`** | 25–400 (%) | `100` | **Lower is faster.** Never above 8192 pixels a side. |
 | **`msaa`** | `off`, 1, 2, 4, 8, 16 | `off` | Held to `GL_MAX_SAMPLES`. |
 | **`anisotropy`** | `off`, 1, 2, 4, 8, 16 | 1 (trilinear) | |

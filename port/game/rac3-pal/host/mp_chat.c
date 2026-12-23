@@ -4,10 +4,13 @@
  * The server stamps CHAT2 with a session, never a name. ROSTER is independent
  * of the DME callback queue so a slow map load cannot lose the chat audience.
  * Only the game thread pumps these frames and the window's input. */
+#include "mp_chat_feed.h"
 #include "mp_hud_panel.h"
 #include "mp_net_internal.h"
+#include "mp_rooms.h"
 #include "mp_text.h"
 #include "openrac/game_host.h"
+#include "openrac/social.h"
 
 #ifndef OPENRAC_CARD_TARGET
 #define OPENRAC_CARD_TARGET "Other"
@@ -19,47 +22,66 @@
 enum {
     CHAT_LOBBY,
     CHAT_PARTY,
-    CHAT_TEAM
+    CHAT_TEAM,
+    CHAT_WHISPER
 };
 
 typedef struct openrac_chat_member chat_member;
 typedef struct openrac_player_card chat_card;
 typedef struct openrac_chat_line chat_line;
 
+/* Private lines stay separate from public scrollback across room changes. */
+static mp_room_list city_rooms;
+static int same_history;
+
+static struct chat_lines {
+    int count;
+    chat_line lines[64];
+} city_chat, private_chat;
+
 static struct chat_roster {
     int32_t host;
     int count;
-    chat_member members[32];
-    int32_t last_message[32];
+    chat_member members[64];
+    int32_t last_message[64];
     struct openrac_online_seat seats[24];
 } roster;
 
-/* Sessions whose arrival is already in the history. A player who comes into
- * the city and then into our party is the same arrival: announce it once.
- * A departure forgets the session, so a later return is announced again. */
+/* Fold arrivals and departures for one account within ten seconds. */
 static struct {
     int32_t session[64];
+    uint64_t account[64];
+    int64_t changed[64];
     unsigned next;
 } announced;
 
-static int announce(int32_t session, int arrived) {
+/* Only membership changes use this switch. Host changes and mute feedback stay visible. */
+static int announce(const chat_member* player) {
+    if (!openrac_game_option("game_chat_events", 1)) {
+        return 0;
+    }
+
+    const int64_t now = mp_net_host_ms();
     for (int i = 0; i < 64; i++) {
-        if (announced.session[i] == session) {
-            if (!arrived) {
-                announced.session[i] = 0;
-            }
-            return !arrived;
+        if (player->account ? announced.account[i] == player->account
+                            : announced.session[i] == player->session) {
+            int quiet = now - announced.changed[i] < 10000;
+            announced.changed[i] = now;
+            return !quiet;
         }
     }
-    if (arrived) {
-        announced.session[announced.next++ % 64] = session;
-    }
-    return arrived;
+    const unsigned index = announced.next++ % 64;
+    announced.session[index] = player->session;
+    announced.account[index] = player->account;
+    announced.changed[index] = now;
+    return 1;
 }
 
 static struct {
     int64_t card_at, credit_at, credit;
     int input, visible;
+    int64_t social_at;
+    char label[17];
     unsigned next, cursor;
 
     struct {
@@ -158,17 +180,6 @@ static int available(int64_t now, const char* text, int quick) {
     return 1;
 }
 
-/* func_L39_006BBD80 echoes if func_L39_006DA090 succeeds. Preview the
- * limit on the city keyboard's 1/0x98, then debit only on the actual 1/0x3B.
- * Other screens use the same text check for player and game names. */
-int mp_chat_check_send(const char* text) {
-    if (!rac3_mp_ui_public_chat()) {
-        return 1;
-    }
-    return srv.chat && sender_of(srv.session) && !roster.host
-           && available(mp_net_host_ms(), text, -1);
-}
-
 static int spend(int64_t now, const char* text, int quick) {
     if (!available(now, text, quick)) {
         return 0;
@@ -191,6 +202,12 @@ static int chat_send(int team, int quick, const char* text) {
         || (team && (!room.in || sender_of(srv.session)->team < 0))) {
         chat_log("drop=audience", srv.session, channel);
         return 0;
+    }
+    /* Custom phrases are ordinary chat. Only a localized preset travels as a quick id. */
+    if (quick >= 0 && !openrac_game_option("game_quick_only", 0)
+        && openrac_online.hud.phrases[quick][0]) {
+        text = openrac_online.hud.phrases[quick];
+        quick = -1;
     }
     if (quick >= 0) {
         text = mp_text_quick(1, quick);
@@ -240,17 +257,59 @@ void mp_chat_request(const uint8_t* req, size_t size) {
     }
 }
 
+/* Append to the bounded view used by the lobby. */
+static void keep_line(struct chat_lines* lines, chat_line line) {
+    if (lines->count == 64) {
+        memmove(lines->lines, lines->lines + 1, 63 * sizeof line);
+        --lines->count;
+    }
+    lines->lines[lines->count++] = line;
+}
+
+/* Start the display clock only when the map actually reaches the chat pass. */
+int mp_chat_present(int64_t now) {
+    if (!openrac_online.match || !openrac_online.hud.visible || room.loading) {
+        return 0;
+    }
+    for (int i = openrac_online.lines - 1; i >= 0; --i) {
+        chat_line* line = &openrac_online.history[i];
+        if (line->shown < 0) {
+            line->shown = now;
+        }
+    }
+    return 1;
+}
+
+void mp_chat_end_feed(void) {
+    for (int i = 0; i < openrac_online.lines; ++i) {
+        chat_line* line = &openrac_online.history[i];
+        if (line->shown < 0) {
+            line->shown = line->time;
+        }
+    }
+}
+
+/* Queue match messages even when the game is between maps and has no HUD. */
 static void history(chat_line line) {
+    line.time = mp_net_host_ms();
+    line.shown = room.in && (room.started || room.loading || openrac_online.match) ? -1 : line.time;
+    if (line.channel == CHAT_WHISPER) {
+        keep_line(&private_chat, line);
+        return;
+    }
     if (openrac_online.lines == 64) {
         memmove(openrac_online.history, openrac_online.history + 1, 63 * sizeof line);
         openrac_online.lines--;
     }
-    line.time = mp_net_host_ms();
     openrac_online.history[openrac_online.lines++] = line;
+    if (!roster.host && line.channel == CHAT_LOBBY) {
+        keep_line(&city_chat, line);
+    }
 }
 
 static void system_line(const chat_member* player, const char* action) {
-    if (player && openrac_game_option("game_chat", 1)) {
+    if (player && !openrac_social_blocked(openrac_social_key(player->session))
+        && openrac_game_option("game_chat", 1)) {
         chat_line line = {.team = -1, .quick = -1};
         size_t end = sizeof line.text - strlen(action) - 2;
         while (end && ((unsigned char)player->name[end] & 0xc0) == 0x80) {
@@ -271,7 +330,20 @@ static int mute_index(const chat_member* player) {
     return -1;
 }
 
+/* Guests have no lasting identity. The low bit mutes text and the next two mute each seat. */
+static void mute_key(char key[48], uint64_t account) {
+    snprintf(key, 48, "game_quiet_%llu", (unsigned long long)account);
+}
+
 static void read_mutes(chat_member* player) {
+    if (player->account) {
+        char key[48];
+        mute_key(key, player->account);
+        const unsigned saved = (unsigned)openrac_game_option(key, 0);
+        player->muted = saved & 1;
+        player->ping_muted = (saved >> 1) & 3;
+        return;
+    }
     const int i = mute_index(player);
     player->muted = i >= 0 && muted[i].text;
     player->ping_muted = i >= 0 ? muted[i].pings : 0;
@@ -283,28 +355,39 @@ static void change_mute(int32_t id, int local) {
     if (!player || id == srv.session) {
         return;
     }
-    int at = mute_index(player);
-    if (at < 0) {
-        for (int i = 0; i < 64; i++) {
-            if (!muted[i].session) {
-                at = i;
-                muted[i].session = id;
-                muted[i].account = player->account;
-                break;
+    if (player->account) {
+        char key[48];
+        mute_key(key, player->account);
+        const int bit = 1 << (local + 1);
+        const int mask = openrac_game_option(key, 0) & 7;
+        openrac_game_set_option(key, mask ^ bit);
+        if (local >= 0) {
+            mp_ping_forget(id, local);
+        }
+    } else {
+        int at = mute_index(player);
+        if (at < 0) {
+            for (int i = 0; i < 64; i++) {
+                if (!muted[i].session) {
+                    at = i;
+                    muted[i].session = id;
+                    muted[i].account = player->account;
+                    break;
+                }
             }
         }
-    }
-    if (at < 0) {
-        return;
-    }
-    if (local < 0) {
-        muted[at].text ^= 1;
-    } else {
-        muted[at].pings ^= 1u << local;
-        mp_ping_forget(id, local);
-    }
-    if (!muted[at].text && !muted[at].pings) {
-        memset(&muted[at], 0, sizeof muted[at]);
+        if (at < 0) {
+            return;
+        }
+        if (local < 0) {
+            muted[at].text ^= 1;
+        } else {
+            muted[at].pings ^= 1u << local;
+            mp_ping_forget(id, local);
+        }
+        if (!muted[at].text && !muted[at].pings) {
+            memset(&muted[at], 0, sizeof muted[at]);
+        }
     }
     read_mutes(player);
     chat_member* visible = openrac_online.members + (player - roster.members);
@@ -328,25 +411,8 @@ static void toggle_ping(int32_t id, int local) {
     }
 }
 
-/* A string read into a bounded destination without truncating overlong or partial frames. */
-static int field(reader* r, char* out, size_t capacity) {
-    if (r->n < 2) {
-        return 0;
-    }
-    const int size = mp_net_rd_u16(r);
-    const size_t n = size == 65535 ? 0 : (size_t)size;
-    if (n >= capacity || n > r->n || memchr(r->p, 0, n)) {
-        return 0;
-    }
-    memcpy(out, r->p, n);
-    out[n] = 0;
-    r->n -= n;
-    r->p += n;
-    return 1;
-}
-
 static int ascii_field(reader* r, char* out, size_t capacity, int required) {
-    if (!field(r, out, capacity)) {
+    if (!mp_net_field(r, out, capacity)) {
         return 0;
     }
     int visible = 0;
@@ -375,13 +441,13 @@ static int read_card(reader* r, chat_card* card) {
         || (card->official = mp_net_rd_u8(r)) > 1) {
         return 0;
     }
-    return field(r, card->mods, sizeof card->mods) && !strcmp(card->mods, "none");
+    return mp_net_field(r, card->mods, sizeof card->mods) && !strcmp(card->mods, "none");
 }
 
 static int read_player(reader* r, chat_member* player, int party) {
     char name[129];
     player->session = mp_net_rd_i32(r);
-    if (player->session <= 0 || !field(r, name, sizeof name) || r->n < 10
+    if (player->session <= 0 || !mp_net_field(r, name, sizeof name) || r->n < 10
         || !mp_text_clean(player->name, (const uint8_t*)name, strlen(name), filtering())) {
         return 0;
     }
@@ -396,7 +462,7 @@ static int read_player(reader* r, chat_member* player, int party) {
 
 /* Game Over sorts slot numbers. Capture who played in each slot while the
  * map is loaded, before returning to a room can reassign the seats. Keep
- * only identity here so hiding a public card takes effect immediately. */
+ * the team and identity so hiding a public card takes effect immediately. */
 static void match_seats(void) {
     for (int slot = 0; slot < 24; ++slot) {
         const struct openrac_online_seat* seat = &openrac_online.seats[slot];
@@ -404,9 +470,33 @@ static void match_seats(void) {
         if (p) {
             openrac_online.results[slot].session = p->session;
             openrac_online.results[slot].local = seat->local;
+            openrac_online.results[slot].team = seat->team;
             openrac_online.results[slot].account = p->account;
         }
     }
+}
+
+/* A full roster can carry the same privacy change as a single card update. */
+static void hide_history(const chat_member* player) {
+    if (player->card.visibility < 2) {
+        for (int i = 0; i < openrac_online.lines; ++i) {
+            if (openrac_online.history[i].sender == player->session) {
+                openrac_online.history[i].card = player->card;
+            }
+        }
+    }
+}
+
+/* Who came to and left the lobby says nothing about the game just entered, nor the other way. */
+static void forget_events(void) {
+    int kept = 0;
+
+    for (int i = 0; i < openrac_online.lines; ++i) {
+        if (openrac_online.history[i].sender != 0) {
+            openrac_online.history[kept++] = openrac_online.history[i];
+        }
+    }
+    openrac_online.lines = kept;
 }
 
 /* Membership, host and seat updates come from one snapshot. Roster events
@@ -416,21 +506,22 @@ static void publish_roster(struct chat_roster* next) {
         for (int i = 0; i < roster.count; i++) {
             if (!chat_lookup(next->members, next->count, roster.members[i].session)) {
                 chat_log("leave", roster.members[i].session, roster.members[i].client);
-                announce(roster.members[i].session, 0);
                 /* In a match the map prints its own departure line (text 0x1877,
                  * func_L39_006702A0): "<name> has left the game.". */
-                if (!openrac_online.match) {
+                if (!openrac_online.match && announce(roster.members + i)) {
                     system_line(roster.members + i, "left");
                 }
             }
         }
         for (int i = 0; i < next->count; i++) {
             const chat_member* previous = sender_of(next->members[i].session);
-            if (previous) {
-                next->last_message[i] = roster.last_message[previous - roster.members];
+            if (previous && previous->account == next->members[i].account) {
+                const int old = (int)(previous - roster.members);
+                next->last_message[i] = roster.last_message[old];
+                next->members[i].ping_ms_plus_one = openrac_online.members[old].ping_ms_plus_one;
             } else {
                 chat_log("join", next->members[i].session, next->members[i].client);
-                if (announce(next->members[i].session, 1)) {
+                if (announce(next->members + i)) {
                     system_line(next->members + i, "joined");
                 }
             }
@@ -438,10 +529,15 @@ static void publish_roster(struct chat_roster* next) {
         if (roster.host != next->host) {
             system_line(chat_lookup(next->members, next->count, next->host), "is now host");
         }
+    } else if (roster.count) {
+        forget_events();
     }
     openrac_online.voice.revision = 0; /* Await the corresponding voice audience. */
     if (roster.host != next->host || memcmp(roster.seats, next->seats, sizeof roster.seats)) {
         mp_ping_clear();
+    }
+    for (int i = 0; i < next->count; ++i) {
+        hide_history(&next->members[i]);
     }
     roster = *next;
     openrac_online.host = next->host;
@@ -485,7 +581,8 @@ static int read_roster(reader r) {
     struct chat_roster next = {0};
     next.host = mp_net_rd_i32(&r);
     next.count = mp_net_rd_u8(&r);
-    if (!next.count || next.count > (next.host ? 24 : 32)) {
+    const int limit = next.host ? 24 : (srv.rooms ? 64 : 32);
+    if (!next.count || next.count > limit) {
         return 0;
     }
     unsigned clients = 0;
@@ -527,6 +624,9 @@ static int read_roster(reader r) {
         player->team = team == 255 || (local && player->team != team) ? -1 : team;
     }
     publish_roster(&next);
+    if (!next.host) {
+        mp_resume_complete(0);
+    }
     return 1;
 }
 
@@ -589,7 +689,8 @@ static int read_line(int packet, reader r, int32_t id) {
             return 0;
         }
     }
-    if (player->muted || !openrac_game_option("game_chat", 1)
+    if (player->muted || mp_contacts_blocked(id, player->account) || mp_filters_blocked(id)
+        || !openrac_game_option("game_chat", 1)
         || (!format && openrac_game_option("game_quick_only", 0))) {
         return 0;
     }
@@ -616,14 +717,15 @@ static int read_line(int packet, reader r, int32_t id) {
 /* Never infer eligibility from a missing team. Packet 21 is also sent on a phase
  * change when the same seats become private, before any new speech can play. */
 static int voice_roster(reader r) {
-    int states[32] = {0};
-    if (r.n < 6 || !roster.host) {
+    int states[64] = {0};
+    if (r.n < 6 || (!roster.host && !srv.rooms)) {
         return 0;
     }
     const int32_t revision = mp_net_rd_i32(&r);
     const int mode = mp_net_rd_u8(&r);
     const int count = mp_net_rd_u8(&r);
-    if (revision <= 0 || mode > 2 || count > roster.count || r.n != 5u * count) {
+    if (revision <= 0 || mode > 2 || (!roster.host && mode) || count > roster.count
+        || r.n != 5u * count) {
         return 0;
     }
     for (int i = 0; i < count; i++) {
@@ -635,7 +737,9 @@ static int voice_roster(reader r) {
         states[peer - roster.members] = 1 + allowed;
     }
     for (int i = 0; i < roster.count; i++) {
-        openrac_online.members[i].voice = states[i];
+        roster.members[i].voice = states[i];
+        openrac_online.members[i].voice =
+            mp_filters_blocked(roster.members[i].session) ? 0 : states[i];
     }
     openrac_online.voice.revision = (uint32_t)revision;
     openrac_online.voice.mode = mode;
@@ -643,8 +747,213 @@ static int voice_roster(reader r) {
     return 1;
 }
 
+const mp_room_list* mp_rooms(void) {
+    return &city_rooms;
+}
+
+int mp_room_join(int index) {
+    if (!srv.rooms || !srv.stream || srv.login != LOGIN_READY || room.in || index < 0
+        || index >= city_rooms.count || city_rooms.rows[index].players >= 64) {
+        return 0;
+    }
+    city_rooms.notice = NULL;
+    mp_net_srv_begin(PACKET_ROOMS, 0);
+    mp_net_srv_u8(index);
+    mp_net_srv_end();
+    return 1;
+}
+
+const chat_member* mp_room_players(int* count) {
+    *count = roster.host ? 0 : roster.count;
+    return openrac_online.members;
+}
+
+const chat_line* mp_room_lines(int* count) {
+    *count = city_chat.count;
+    return city_chat.lines;
+}
+
+const chat_line* mp_whispers(int* count) {
+    *count = private_chat.count;
+    return private_chat.lines;
+}
+
+void mp_room_talk(int held) {
+    openrac_online.voice.push = openrac_online.voice.lobby && held;
+}
+
+int mp_whisper(int32_t session, const char* text) {
+    char clean[129];
+    const chat_member* peer = sender_of(session);
+    if (!srv.rooms || !srv.stream || srv.login != LOGIN_READY || session <= 0
+        || session == srv.session || !text || !openrac_game_option("game_chat", 1)
+        || openrac_game_option("game_quick_only", 0)
+        || mp_contacts_blocked(session, peer ? peer->account : 0)
+        || !mp_text_clean(clean, (const uint8_t*)text, strlen(text), 0)
+        || !spend(mp_net_host_ms(), clean, -1)) {
+        return 0;
+    }
+    if (!++sending.next) {
+        ++sending.next;
+    }
+    city_rooms.notice = NULL;
+    mp_net_srv_begin(PACKET_WHISPER, -1);
+    mp_net_srv_i32(session);
+    mp_net_srv_i32((int32_t)sending.next);
+    mp_net_srv_bytes(clean, strlen(clean));
+    mp_net_srv_end();
+    return 1;
+}
+
+/* A room change starts a fresh public scrollback. Keep private messages and mutes. */
+static int city_list(reader r) {
+    mp_room_list next = {0};
+    if (r.n < 2) {
+        return 0;
+    }
+    next.selected = mp_net_rd_u8(&r);
+    next.count = mp_net_rd_u8(&r);
+    if (next.count > 32 || next.selected >= next.count) {
+        return 0;
+    }
+    for (int i = 0; i < next.count; ++i) {
+        char name[49], clean[129];
+        if (!mp_net_field(&r, name, sizeof name) || !r.n
+            || !mp_text_clean(clean, (const uint8_t*)name, strlen(name), filtering())
+            || strlen(clean) >= sizeof name) {
+            return 0;
+        }
+        strcpy(next.rows[i].name, clean);
+        next.rows[i].players = mp_net_rd_u8(&r);
+        if (next.rows[i].players > 64) {
+            return 0;
+        }
+    }
+    if (r.n) {
+        return 0;
+    }
+    same_history = city_rooms.count && next.selected == city_rooms.selected && !roster.host;
+    if (!same_history) {
+        memset(&city_chat, 0, sizeof city_chat);
+        memset(&roster, 0, sizeof roster);
+        memset(&announced, 0, sizeof announced);
+        openrac_online.count = 0;
+        openrac_online.voice.revision = 0;
+        openrac_online.voice.push = 0;
+    }
+    city_rooms = next;
+    return 1;
+}
+
+/* Unknown indices or duplicate updates reject the whole frame. */
+static int city_delta(reader r) {
+    mp_room_list next = city_rooms;
+    uint32_t seen = 0;
+    if (!r.n || (r.n & 1)) {
+        return 0;
+    }
+    while (r.n) {
+        const int index = mp_net_rd_u8(&r);
+        const int players = mp_net_rd_u8(&r);
+        if (index >= next.count || players > 64 || (seen & (1u << index))) {
+            return 0;
+        }
+        seen |= 1u << index;
+        next.rows[index].players = players;
+    }
+    city_rooms = next;
+    return 1;
+}
+
+/* The relay stamps senders outside the live roster. Never inject private text into Medius. */
+static int city_line(reader r, int whisper) {
+    chat_member peer = {.team = -1};
+    char name[129];
+    peer.session = mp_net_rd_i32(&r);
+    if (peer.session <= 0 || !mp_net_field(&r, name, sizeof name) || r.n < (whisper ? 17u : 14u)
+        || !mp_text_clean(peer.name, (const uint8_t*)name, strlen(name), filtering())) {
+        return 0;
+    }
+    peer.account = (uint64_t)(uint32_t)mp_net_rd_i32(&r) << 32;
+    peer.account |= (uint32_t)mp_net_rd_i32(&r);
+    const int32_t to = whisper ? mp_net_rd_i32(&r) : 0;
+    const int32_t message = mp_net_rd_i32(&r);
+    const int format = whisper ? 0 : mp_net_rd_u8(&r);
+    read_mutes(&peer);
+    if (!message || format > 1
+        || (whisper
+            && (to <= 0 || to == peer.session
+                || (to != srv.session && peer.session != srv.session)))
+        || peer.muted || mp_contacts_blocked(peer.session, peer.account)
+        || !openrac_game_option("game_chat", 1)
+        || (!format && openrac_game_option("game_quick_only", 0))) {
+        return 0;
+    }
+    chat_line line =
+        {.sender = peer.session,
+         .destination = to,
+         .team = -1,
+         .quick = -1,
+         .channel = whisper ? CHAT_WHISPER : CHAT_LOBBY};
+    strcpy(line.name, peer.name);
+    if (format) {
+        if (r.n != 1 || *r.p >= 8) {
+            return 0;
+        }
+        line.quick = *r.p;
+        snprintf(line.text, sizeof line.text, "%s", mp_text_quick(openrac_game_language, *r.p));
+    } else if (!mp_text_clean(line.text, r.p, r.n, filtering())) {
+        return 0;
+    }
+    if (!whisper && same_history && mp_filters_replayed(peer.session, message)) {
+        return 1;
+    }
+    history(line);
+    mp_filters_delivered(peer.session, message);
+    return 1;
+}
+
+/* All lobby and direct message operations have an exact envelope. */
+static int city_frame(int packet, reader r) {
+    if (!r.n) {
+        return 0;
+    }
+    const int op = mp_net_rd_u8(&r);
+    if (packet == PACKET_WHISPER) {
+        if (!op && r.n == 4 && mp_net_rd_i32(&r) > 0) {
+            city_rooms.notice = "Player unavailable";
+            return 1;
+        }
+        return op == 1 && city_line(r, 1);
+    }
+    switch (op) {
+        case 0:
+            return city_list(r);
+        case 1:
+            return city_delta(r);
+        case 2:
+            return r.n && city_rooms.count && !roster.host
+                   && mp_net_rd_u8(&r) == city_rooms.selected && city_line(r, 0);
+        case 3:
+            if (!r.n) {
+                city_rooms.notice = "Can't join this room";
+                return 1;
+            }
+            return 0;
+        default:
+            return 0;
+    }
+}
+
 void mp_chat_receive(int packet, reader body) {
     if (!openrac_online.active || (packet != PACKET_CHAT && !srv.chat)) {
+        return;
+    }
+    if (packet == PACKET_ROOMS || packet == PACKET_WHISPER) {
+        if (srv.rooms && !city_frame(packet, body)) {
+            mp_filters_delivered(0, 0);
+            chat_log("drop=room", 0, packet);
+        }
         return;
     }
     if (packet == PACKET_VOICE_ROSTER) {
@@ -670,13 +979,7 @@ void mp_chat_receive(int packet, reader body) {
         }
         player->card = card;
         openrac_online.members[player - roster.members].card = card;
-        if (card.visibility < 2) {
-            for (int i = 0; i < openrac_online.lines; ++i) {
-                if (openrac_online.history[i].sender == id) {
-                    openrac_online.history[i].card = card;
-                }
-            }
-        }
+        hide_history(player);
     } else if (!read_line(packet, body, id)) {
         if (packet == PACKET_CHAT2) {
             mp_filters_delivered(0, 0);
@@ -704,6 +1007,7 @@ static void send_card(int input, int visible) {
     label = target;
 #endif
     openrac_online.filters.platform = platform;
+    snprintf(sending.label, sizeof sending.label, "%s", label);
     mp_net_srv_begin(PACKET_CARD, -1);
     mp_net_srv_u8(platform);
     mp_net_srv_text(label);
@@ -722,11 +1026,16 @@ static void send_card(int input, int visible) {
  * follow a character pointer while the next program is replacing the overlay. */
 static void voice_tick(void) {
     struct openrac_voice_scene* view = &openrac_online.voice;
+    if (!room.in) {
+        view->game_muted = 0;
+    }
     if (!openrac_online.voice_tick) {
         return;
     }
     /* PARTY_INFO is queued for DME and can trail the roster in the same TLS read. */
-    view->admitted = room.in && room.host == roster.host && roster.host != 0;
+    view->lobby = srv.rooms && !room.in && !roster.host && city_rooms.count && view->revision
+                  && view->mode == 0;
+    view->admitted = view->lobby || (room.in && room.host == roster.host && roster.host != 0);
     view->spatial = 0;
     if (view->admitted && view->revision && view->mode == 1 && openrac_online.match && !room.loading
         && dme.heroes_ready && openrac_game_option("game_voice", 0)) {
@@ -744,6 +1053,10 @@ static void voice_tick(void) {
             }
         }
     }
+    for (int i = 0; i < roster.count; i++) {
+        openrac_online.members[i].voice =
+            mp_filters_blocked(roster.members[i].session) ? 0 : roster.members[i].voice;
+    }
     openrac_online.voice_tick(mp_net_log());
 }
 
@@ -759,9 +1072,14 @@ void mp_chat_tick(void) {
     }
     openrac_online.match = match;
     mp_panel_tick();
+    const int only = openrac_game_option("game_quick_only", 0);
+    for (int i = 0; i < 8; ++i) {
+        const char* custom = openrac_online.hud.phrases[i];
+        openrac_online.quick[i] =
+            !only && *custom ? custom : mp_text_quick(openrac_game_language, i);
+    }
     if (overlay != 39 || !room.in) {
         openrac_online.staging = 0;
-        openrac_online.room_chat.pending = 0;
     }
     if (!srv.chat) {
         legacy_roster();
@@ -778,16 +1096,36 @@ void mp_chat_tick(void) {
             sending.visible = visible;
             sending.card_at = now;
             send_card(input, visible);
+            sending.social_at = 0;
         }
+    }
+    /* Refresh local profile changes twice a minute without a hub round trip. */
+    if (mp_net_host_ms() >= sending.social_at && openrac_env_string("OPENRAC_SIGNER")) {
+        sending.social_at = mp_net_host_ms() + 30000;
+        (void)openrac_social_refresh();
+        mp_filters_activity(
+            visible ? openrac_online.filters.platform : -1,
+            visible ? input : -1,
+            visible ? sending.label : ""
+        );
     }
 }
 
 void mp_chat_open(void) {
+    if (openrac_env_string("OPENRAC_SIGNER")) {
+        (void)openrac_social_refresh();
+    }
     openrac_online.active = 1;
     openrac_online.extended = srv.chat;
     openrac_online.session = srv.session;
     openrac_online.send = chat_send;
     openrac_online.mute = toggle_mute;
+    openrac_online.filters.available = !!openrac_game_option("game_list_available", 0);
+    openrac_online.filters.voice = !!openrac_game_option("game_list_voice", 0);
+    openrac_online.filters.hidden = !!openrac_game_option("game_host_hidden", 0);
+    openrac_online.filters.same_platform = !!openrac_game_option("game_host_platform", 0);
+    openrac_online.filters.same_input = !!openrac_game_option("game_host_input", 0);
+    openrac_online.filters.trusted = !!openrac_game_option("game_host_trusted", 0);
     openrac_online.filters.actions = mp_filters_count();
     openrac_online.filters.label = srv.filters ? mp_filters_label : NULL;
     openrac_online.filters.run = mp_filters_secure() ? mp_filters_action : NULL;
@@ -798,13 +1136,21 @@ void mp_chat_open(void) {
     }
     memset(&sending, 0, sizeof sending);
     sending.input = -1;
+    mp_room_refresh();
+    sending.social_at = mp_net_host_ms() + 30000;
     sending.credit = 4500;
     sending.credit_at = mp_net_host_ms();
     mp_chat_tick();
 }
 
 void mp_chat_close(void) {
+    mp_chat_end_feed();
+    mp_match_close();
     mp_filters_reset();
+    mp_contacts_close();
+    memset(&city_rooms, 0, sizeof city_rooms);
+    memset(&city_chat, 0, sizeof city_chat);
+    memset(&private_chat, 0, sizeof private_chat);
     openrac_online.filters.label = NULL;
     openrac_online.filters.run = NULL;
     if (openrac_online.voice_close) {
@@ -814,7 +1160,6 @@ void mp_chat_close(void) {
     memset(&openrac_online.voice, 0, sizeof openrac_online.voice);
     openrac_online.active = openrac_online.match = openrac_online.extended = 0;
     openrac_online.staging = 0;
-    openrac_online.room_chat.pending = 0;
     openrac_online.count = 0;
     openrac_online.session = openrac_online.host = 0;
     mp_ping_clear();

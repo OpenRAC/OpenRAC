@@ -387,6 +387,11 @@ static int replacement_key(int flags, const uint8_t* p, size_t n) {
 
 /* Count loss at the decision point, including replacements and generation boundaries. */
 void mp_net_drop(int32_t from, int kind, int channel, const char* reason) {
+    if (!strcmp(reason, "malformed") || !strcmp(reason, "relay-format")
+        || !strcmp(reason, "state-format") || !strcmp(reason, "relay-authority")
+        || !strcmp(reason, "unknown-kind")) {
+        mp_admin_invalid_relay(from, channel);
+    }
     dme.drops++;
     if (channel >= 0 && channel < 256) {
         dme.dropped_channel[channel]++;
@@ -677,6 +682,14 @@ void mp_net_drain_state(void) {
     }
 }
 
+/* Old relays must not outrun the replacement membership snapshot. */
+void mp_net_drop_queue(void) {
+    while (dme.first) {
+        free(take_event(NULL));
+    }
+    dme.state_generation = 0;
+}
+
 /* Only admission prerequisites may pass a frame which the older server relayed before its
  * sender's INFO/JOINED and SLOTS. Leave all application data in its original order. */
 static int advance_membership(void) {
@@ -817,18 +830,24 @@ static void drop_refused(const net_event* e, const member* m, const char* reason
 #define UNIT_CREATE_WAIT_MS 1000 /* four of the sender's send rounds (15 frames each) */
 #define UNIT_GONE_MAX 32         /* the destroys remembered */
 
-/* The UIDs whose destroy this console applied last, newest at `next - 1`, for one DME generation. */
+/* The UIDs whose destroy this console applied last, newest at `next - 1`, for one match: a room can
+ * play several, and each counts its units from the start. */
 static struct {
     int32_t uid[UNIT_GONE_MAX];
     unsigned next, count;
-    uint32_t generation;
+    uint32_t generation, match;
 } unit_gone;
+
+static int unit_gone_current(void) {
+    return unit_gone.generation == dme.generation && unit_gone.match == dme.state_generation;
+}
 
 /* Remembers that a destroy of `uid` was applied here. */
 static void unit_destroyed(int32_t uid) {
-    if (unit_gone.generation != dme.generation) {
+    if (!unit_gone_current()) {
         memset(&unit_gone, 0, sizeof unit_gone);
         unit_gone.generation = dme.generation;
+        unit_gone.match = dme.state_generation;
     }
     unit_gone.uid[unit_gone.next] = uid;
     unit_gone.next = (unit_gone.next + 1) % UNIT_GONE_MAX;
@@ -837,9 +856,9 @@ static void unit_destroyed(int32_t uid) {
     }
 }
 
-/* Nonzero when a destroy of `uid` was applied here in this DME generation. */
+/* Nonzero when a destroy of `uid` was applied here in this match. */
 static int unit_was_destroyed(int32_t uid) {
-    if (unit_gone.generation != dme.generation) {
+    if (!unit_gone_current()) {
         return 0;
     }
     for (unsigned i = 0; i < unit_gone.count; i++) {
@@ -1314,6 +1333,9 @@ static int send_state(int32_t target, int flags, const uint8_t* data, size_t len
  * 0xFFFE to every other member. Returns 0. */
 static int dme_relay(int flags, int dest, gaddr data, int len) {
     /* A packet goes only to a room on a live link, and only if it fits a relay frame. */
+    if (mp_resume_active() && room.in) {
+        return 0;
+    }
     if (srv.stream == NULL || !room.in || len < 2 || len > DME_PACKET_MAX) {
         mp_net_drop(srv.session, RELAY_ROOM_PACKET, -1, "no-connection");
         return 8;

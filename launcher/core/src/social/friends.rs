@@ -13,6 +13,10 @@ pub(super) struct Person {
     pub id: u32,
     pub since: u64,
     pub online: bool,
+    #[serde(default)]
+    pub activity: Option<super::details::Activity>,
+    #[serde(default)]
+    pub verified: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -59,6 +63,8 @@ pub(super) struct Clan {
     pub id: u32,
     pub name: String,
     pub leader: String,
+    #[serde(default)]
+    pub tag: String,
     pub members: Vec<Person>,
     pub invited: Vec<Person>,
     #[serde(rename = "messageId")]
@@ -75,6 +81,8 @@ pub(super) struct Roster {
     pub hash: String,
     pub visible: bool,
     pub friends: Vec<Person>,
+    #[serde(default)]
+    pub outgoing: Vec<Person>,
     pub blocks: Vec<Person>,
     pub inbox: Vec<Note>,
     pub trusted: Vec<String>,
@@ -90,11 +98,11 @@ pub(super) fn payload(hub: &Hub<'_>, action: &str, value: &str, extra: &str, now
         "block" | "revoke" if key_bytes(value).is_err() => Ok(lookup(hub, value)?.root),
         "accept" | "dismiss" | "revoke" | "block" | "unblock" | "withdraw" | "kick" | "leader" => {
             key_bytes(value)?;
-            Ok(value.into())
+            Ok(value.to_ascii_lowercase())
         }
         "invite" | "clanInvite" => {
             let root = if key_bytes(value).is_ok() { value.to_owned() } else { lookup(hub, value)?.root };
-            Ok(format!("{root},{}", now + 7 * 86400))
+            Ok(format!("{},{}", root.to_ascii_lowercase(), now + 7 * 86400))
         }
         "join" => {
             key_bytes(value)?;
@@ -113,7 +121,16 @@ pub(super) fn payload(hub: &Hub<'_>, action: &str, value: &str, extra: &str, now
             Ok(format!("{value},{},{}", now + 600, hex::encode(location)))
         }
         "visible" if matches!(value, "0" | "1") => Ok(value.into()),
-        "clan" if !value.is_empty() && value.len() <= 16 => Ok(value.into()),
+        "clan" if !value.trim().is_empty() && value.len() <= 16 && !value.contains(',') => {
+            if extra.len() > 5 || !extra.bytes().all(|b| b.is_ascii_alphanumeric()) {
+                return Err("Use up to five letters or digits for the tag.".into());
+            }
+            Ok(if extra.is_empty() { value.into() } else { format!("{value},{}", extra.to_ascii_uppercase()) })
+        }
+        "notice" if value.len() <= 199 && value.bytes().all(|b| (32..=126).contains(&b)) => {
+            let id = extra.parse::<u32>().map_err(|_| INVALID)?;
+            Ok(format!("{id},{}", hex::encode(value)))
+        }
         "disband" => Ok(String::new()),
         "trust" => {
             if !value.is_empty() {

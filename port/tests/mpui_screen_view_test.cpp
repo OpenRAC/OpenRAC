@@ -59,6 +59,13 @@ public:
     // Draws no sprite and records none.
     void sprite(const Rect& /*rect*/, int /*sprite*/) override {}
 
+    void badge(const Rect& area, int id, std::uint32_t ink) override {
+        CHECK(area.w == area.h && area.w > 0 && ink);
+        badges.push_back(id);
+    }
+
+    std::vector<int> badges;
+
     // Returns the test's fill colour for the field and its edge colour for every other part.
     [[nodiscard]] std::uint32_t colour(PanelPart part) const override {
         return part == PanelPart::FILL ? kFillColour : kEdgeColour;

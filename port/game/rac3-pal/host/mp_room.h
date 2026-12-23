@@ -4,8 +4,8 @@
  * Up Your Arsenal's online room, owned by the port (mp_room.c): who is in the room,
  * each player's name, clan, team, skin and READY, the host's START and its countdown, and the
  * match's results. mp_net.c drives it with the server's party packets and the port's relay
- * messages; mp_ui.c draws it; at START it writes what the map and the match read into the game's
- * settings object (port/game/rac3-pal/docs/MP_ROOMS.md, section 3). */
+ * messages; the front end shows it; at START it writes what the map and the match read into the
+ * game's settings object (port/game/rac3-pal/docs/MP_ROOMS.md, section 3). */
 #ifndef OPENRAC_RAC3_MP_ROOM_H
 #define OPENRAC_RAC3_MP_ROOM_H
 
@@ -49,14 +49,6 @@ enum {
     RAC3_ROOM_RESULTS   /* back at level 39's results screen */
 };
 
-/* One row of the match's results, for the scoreboard. */
-typedef struct {
-    /* The player's name, at most 32 characters. */
-    char name[33];
-    /* The team, the kills, deaths and suicides, and the score: kills less suicides. */
-    int team, kills, deaths, suicides, score;
-} rac3_room_result;
-
 /* ---- Driven by mp_net.c ---- */
 
 /* The local console has a stable client index in the current party. */
@@ -70,19 +62,28 @@ void rac3_room_receive(int kind, int32_t from, const uint8_t* bytes, int length)
 /* Once a DME update, before the objects' changes go out: the room's writes into the settings. */
 void rac3_room_frame(void);
 
-/* ---- The player's own choices (mp_ui.c) ---- */
+/* ---- The players' own choices (mp_front_drive.c, mp_ui.c) ---- */
 
-/* READY of this console's player toggled. Returns 1 when the room took the press. */
+/* Returns 1 when everyone on this console is ready. */
+int rac3_room_ready_here(void);
+/* Makes everyone on this console ready, or nobody where all were: the menus have one READY for both
+ * players of a split screen. Returns 1 when the room took it. */
 int rac3_room_toggle_ready(void);
-/* This console's player's team and skin. */
-void rac3_room_set_team(int team);
-/* Asks the room for this console's player's skin. */
-void rac3_room_set_skin(int skin);
+/* Changes the team or the skin of this console's player `local` (0 the first), as its slot update
+ * on channel 17 would. */
+void rac3_room_team_local(int local, int team);
+void rac3_room_skin_local(int local, int skin);
 /* The host's START: 1 when every joiner is ready (the settings are written for the match, the
  * game's own START runs next), 0 when it is refused. */
 int rac3_room_start(void);
 
-/* ---- What the screens show (mp_ui.c) ---- */
+/* Returns 1 between a match's end and the room's return to staging. */
+int rac3_room_after_match(void);
+/* After a match: opens the room again for everyone, or asks its host to. Returns 1 when it is open
+ * and this console can go to the staging screen; call it again until then. */
+int rac3_room_reopen(void);
+
+/* ---- What the screens show (mp_front_state.c) ---- */
 
 /* Returns the room's phase (RAC3_ROOM_NONE when there is no room). */
 int rac3_room_phase(void);
@@ -90,7 +91,7 @@ int rac3_room_phase(void);
 int rac3_room_width(void);
 /* Returns how many settings slots hold a player (a console with two local players counts two). */
 int rac3_room_count(void);
-/* Returns how many filled slots are ready, the host's counted. */
+/* Returns how many filled slots are ready, everyone on the host's console counted. */
 int rac3_room_ready_count(void);
 /* Returns 1 when this console hosts the room. */
 int rac3_room_is_host(void);
@@ -102,20 +103,12 @@ int rac3_room_countdown(void);
 int rac3_room_slot_client(int slot);
 /* The player in a specific GameSettings slot, including a console's guest. */
 const rac3_room_player* rac3_room_player_at(int slot);
-/* The local controller's READY, team and skin, indexed like channel 17. */
-int rac3_room_toggle_local(int local);
-void rac3_room_team_local(int local, int team);
-void rac3_room_skin_local(int local, int skin);
 /* Returns the primary player of client `client`, NULL when there is none. */
 const rac3_room_player* rac3_room_player_of(int client);
 /* This console's DME client, -1 outside a room. */
 int rac3_room_my_client(void);
-/* The results the map left, captured as the results screen opens: count, then each row. */
-void rac3_room_capture_results(void);
-/* Returns the count of captured result rows. */
-int rac3_room_result_count(void);
-/* Returns result row `n`, NULL past the last. */
-const rac3_room_result* rac3_room_result_at(int n);
+/* The lobby opened its results screen: the room's match has ended if its map left any results. */
+void rac3_room_results_open(void);
 
 /* ---- The game's staging helpers, answered from the room (mp/libraries.tsv) ---- */
 

@@ -258,8 +258,8 @@ constexpr Entry kEntries[] = {
      "twice: the first asks."},
 
     // ---- Multiplayer ----
-    {Id::MultiplayerChat, Tab::Multiplayer, "Voice, chat, pings and player cards", kPanel, kA, "Multiplayer",
-     "Choose voice, chat and player card settings. Mute pings for each player in the room."},
+    {Id::MultiplayerChat, Tab::Multiplayer, "Online session", kPanel, kA, "Multiplayer",
+     "Manage players, voice, chat, your account and connection."},
 
     // ---- Developer ----
     {Id::DebugOverlay, Tab::Developer, "Inspect", kSwitch, kA, "Debug overlay",

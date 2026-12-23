@@ -45,6 +45,7 @@
 #include "game/common/frontend/step_glide.h"
 #include "mods.h"
 #include "openrac/game_host.h"
+#include "platform/input.h"
 #include "platform/shortcut_keys.h"
 #include "program/control.h"
 #include "program/file_places.h"
@@ -449,11 +450,13 @@ void add_logo() {
     const renderer::ui::logo::Mask mask =
         renderer::ui::logo::draw(static_cast<int>(std::lround(dp(30.0f))), true);
     const int rect = io.Fonts->AddCustomRectRegular(mask.width, mask.height);
+    const int badges = reserve_badges();
     unsigned char* pixels = nullptr;
     int width = 0;
     int height = 0;
 
     io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+    fill_badges(badges, pixels, width);
     const ImFontAtlasCustomRect* at = io.Fonts->GetCustomRectByIndex(rect);
 
     // An atlas with no room for the logo leaves the header without it.
@@ -1764,6 +1767,11 @@ void begin(bool first, bool held, float alpha, std::uint64_t tick_number) {
     if ((!s.script.empty() || !s.script_file.empty()) && (first || held)) {
         s.held_pictures = held ? s.held_pictures + 1 : 0;
         run_script(tick_number, s.held_pictures);
+
+        // The window is there by the first picture.
+        if (platform::Input* device = input()) {
+            device->set_scripted();
+        }
     }
 
     // The tick's own picture goes into the frame the tick opened; any other opens its own.

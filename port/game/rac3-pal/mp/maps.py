@@ -19,7 +19,10 @@ This writes, from the catalogue and the level programs' entries:
 - host/mp_maps.h, one MP_MAP(map, ...) line per map with each CARRIED function's place there, in
   CARRIED's order (host/mp_maps.c expands it), and the MP_MAP_UI, MP_MAP_HUD and MP_MAP_VU0 lines of
   CARRIED_UI, CARRIED_HUD and CARRIED_VU0 (host/ui2d.c, host/hud.c and host/textures.c, and
-  host/trig.c expand them), and the MP_MAP_CLASSES lines of CARRIED_CLASSES (host/mp_maps.c).
+  host/trig.c expand them), the MP_MAP_CLASSES lines of CARRIED_CLASSES (host/mp_maps.c), the
+  MP_MAP_DRAW and MP_MAP_LISTS lines of CARRIED_DRAW (host/render.c and host/textures.c) and
+  CARRIED_LISTS (host/wide_view.c) and, for the maps with open water, the MP_MAP_WATER lines of
+  CARRIED_WATER (host/mp_maps.c).
 
     python3 port/game/rac3-pal/mp/maps.py [--source games/rac3/decomp] [--check]
 
@@ -142,10 +145,14 @@ CARRIED_UI = [
     ("005FD128", "draw", "SetScissorMap", "wrap",
      "SetScissor (the catalogue's frontbin row func_003A9500), which the view layout calls with each "
      "split-screen view: the native quads are cut to it too", "int (int, int, int, int)"),
+    ("006005E8", "draw", "DrawWidgetSpriteMap", "wrap",
+     "the Widget3D sprite (func_003AA780): the frames of a match's HUD",
+     "void (void *, float, float, int, float, void *)"),
 ]
 
 # Level 39's HUD sprites (hud.c's MP_MAP_HUD: the sprite, the gradient, then the TEX0 getter they
-# call) and the SendImage its HUD bank's group upload calls (textures.c's MP_MAP_HUD), with a
+# call), the SendImage its HUD bank's group upload calls (textures.c's MP_MAP_HUD), and what a match
+# draws of its HUD (hud.c: the screens of widgets, the kill lines and the lines of who left), with a
 # signature and a host file as CARRIED_UI's may have.
 CARRIED_HUD = [
     ("0059CB38", "hud", "DrawHudSpriteMap", "wrap", "DrawHudSprite (func_L01_004202A8)"),
@@ -154,6 +161,13 @@ CARRIED_HUD = [
     ("0059D6B0", "draw", "SendImageMap", "wrap",
      "SendImage (func_L01_004215C0): the image its HUD bank's group upload hands over kept as it was "
      "given", "int (int, int, int, int, int, int)", "host/textures.c"),
+    ("005D69C0", "hud", "DrawHudScreensMap", "wrap",
+     "the draw of every HUD screen (func_003B3158), whose widgets go out to a wide picture's sides",
+     "int (int)"),
+    ("0066FC08", "hud", "DrawKillLinesMap", "wrap",
+     "the kill lines, moved out with the HUD's left side", "int (void)"),
+    ("006702A0", "hud", "DrawLeaveLinesMap", "wrap",
+     "the lines of who left, moved out with the HUD's left side", "int (void)"),
 ]
 
 # Level 39's copies of the routines that started VU0's microprogram (trig.c's MP_MAP_VU0, in its
@@ -185,6 +199,59 @@ CARRIED_CLASSES = [
      "the class sizes (func_L01_00427F18): then the moby classes the map imports from other maps",
      "int (int, int, int)", "host/mp_maps.c"),
 ]
+
+# The frame's draw and the strips its callbacks build by hand (render.c's MP_MAP_DRAW, textures.c's for
+# the texture getter): the draw state is followed through the frame and a strip whose state it proves
+# is drawn natively, as the single-player levels' are. The sewers' water, the second water of Bakisi
+# Isles and the shield's sphere draw with these.
+CARRIED_DRAW = [
+    ("00588CE0", "render", "rac3DrawFrameMap", "wrap",
+     "DrawFrame (func_L01_00403440): the draw state followed while it runs", "void (int)", "host/render.c"),
+    ("00589890", "draw", "EffectTex0Map", "wrap",
+     "EffectTex0 (func_L01_00404040): the image its table names kept against its handle",
+     "long long (int)", "host/textures.c"),
+    ("005FD068", "render", "rac3GsRegisterMap", "wrap",
+     "VU1_addGSregister (func_L01_004C5B90): the register kept as a native value",
+     "void (int, unsigned long long)", "host/render.c"),
+    ("0058C940", "render", "rac3StripSetupMap", "wrap",
+     "the strip routine's setup (func_L01_00407588)", "void (void)", "host/render.c"),
+    ("0058DDC4", "render", "rac3StripRoutineMap", "wrap",
+     "the strip routine (func_L01_00408AAC), drawn natively", "void (int, int, int, int, int)",
+     "host/render.c"),
+]
+
+# The runners of DrawFrame's five draw callback lists and the sphere test their callbacks use
+# (wide_view.c's MP_MAP_LISTS), as the single-player levels'.
+CARRIED_LISTS = [
+    ("0058A0A8", "render", "rac3DrawCallbacksFirstMap", "host",
+     "the first draw callback list's runner (func_L01_00404858)", "void (void)", "host/wide_view.c"),
+    ("0058A2B0", "render", "rac3DrawCallbacksSecondMap", "host",
+     "the second list's runner (func_L01_00404A60)", "void (void)", "host/wide_view.c"),
+    ("0058A170", "render", "rac3DrawCallbacksThirdMap", "host",
+     "the third list's runner (func_L01_00404920)", "void (void)", "host/wide_view.c"),
+    ("0058A1E8", "render", "rac3DrawCallbacksFourthMap", "host",
+     "the fourth list's runner (func_L01_00404998)", "void (void)", "host/wide_view.c"),
+    ("0058A378", "render", "rac3DrawCallbacksFifthMap", "host",
+     "the fifth list's runner (func_L01_00404B28)", "void (void)", "host/wide_view.c"),
+    ("00591668", "render", "rac3SphereFrustumClassifyMap", "wrap",
+     "the bounding sphere test (func_L01_0040F5F0): opened while a draw callback list runs",
+     "int (int, float)", "host/wide_view.c"),
+]
+
+# The macros of host/mp_maps.h whose lines are one list's places, each row with its signature and its
+# host file.
+CARRIED_TYPED = {"MP_MAP_CLASSES": CARRIED_CLASSES, "MP_MAP_DRAW": CARRIED_DRAW, "MP_MAP_LISTS": CARRIED_LISTS}
+
+# Every macro of host/mp_maps.h. A file defines the ones it uses; the header gives the others nothing
+# and leaves none defined.
+MACROS = ["MP_MAP", "MP_MAP_UI", "MP_MAP_HUD", "MP_MAP_VU0", *CARRIED_TYPED, "MP_MAP_WATER"]
+
+# The open water's draw callback (host/mp_maps.c's MP_MAP_WATER): the single-player levels' routine,
+# which level 39 has no copy of and only the maps with water carry. The catalogue's row, the row's
+# name (the map's number follows), what it is, the host C's signature.
+CARRIED_WATER = ("func_L02_00310838", "rac3WaterPlaneDrawMap",
+                 "the open water's draw callback (class 2871's, func_L02_00310838), which ran a VU1 program "
+                 "of its own: drawn natively", "void (int)")
 
 BEGIN = "# --- the maps' rows: written by mp/maps.py, do not edit by hand ---"
 END = "# --- end of the maps' rows ---"
@@ -327,6 +394,7 @@ def build(source: Path) -> tuple[dict, list[str], list[str]]:
     """Returns the maps' entry points, the rows for mp/libraries.tsv and the macro lines of
     host/mp_maps.h, each map's places taken from the catalogue in the order of the CARRIED lists."""
     rows = catalogue(source)
+    water_places = all_places(source)[1][CARRIED_WATER[0]]
     entries, lines, macros = {}, [], []
     for m in MAPS:
         entries[m] = entry(source, m)
@@ -369,14 +437,23 @@ def build(source: Path) -> tuple[dict, list[str], list[str]]:
                 lines.append(f"func_L{m}_{place}\tvu0\t{name}{m}\thost\tmap {m}'s copy of {what} "
                              f"(level 39's {l39}; host/trig.c)\t{sig}")
         macros.append(f"MP_MAP_VU0({m}, " + ", ".join(vu0) + ")")
-        classes = []
-        for row in CARRIED_CLASSES:
-            place = rows.get(row[0], {}).get(m)
-            if place is None:
-                raise SystemExit(f"maps.py: level 39's {row[0]} has no place in map {m} in the catalogue")
-            classes.append(place)
-            lines.append(wrapped_row(m, place, row[0], row, "host/mp_maps.c"))
-        macros.append(f"MP_MAP_CLASSES({m}, " + ", ".join(classes) + ")")
+        for macro, carried in CARRIED_TYPED.items():
+            typed = []
+            for row in carried:
+                place = rows.get(row[0], {}).get(m)
+                if place is None:
+                    raise SystemExit(f"maps.py: level 39's {row[0]} has no place in map {m} in the catalogue")
+                typed.append(place)
+                _, lib, name, port, what, sig, host = row
+                lines.append(f"func_L{m}_{place}\t{lib}\t{name}{m}\t{port}\tmap {m}'s copy of {what} "
+                             f"(level 39's {row[0]}; {host})\t{sig}")
+            macros.append(f"{macro}({m}, " + ", ".join(typed) + ")")
+        water, name, what, sig = CARRIED_WATER
+        place = water_places.get(m)
+        if place is not None:
+            lines.append(f"func_L{m}_{place}\trender\t{name}{m}\thost\tmap {m}'s copy of {what} "
+                         f"(host/mp_maps.c)\t{sig}")
+            macros.append(f"MP_MAP_WATER({m}, {place})")
     return entries, lines, macros
 
 
@@ -387,7 +464,8 @@ def refresh_references(cfg: dict, source: Path) -> None:
     references += [r[0] for r in CARRIED_VU0 if not r[1]]
     references += [r[0] for r in FIXED if r[3] in ("ref", "wrap")]
     # A wrap with its own signature is reached through the macro too: typed like the references.
-    row_signatures = {r[0]: r[5] for r in (*CARRIED_UI, *CARRIED_HUD, *CARRIED_CLASSES)
+    row_signatures = {r[0]: r[5] for r in (*CARRIED_UI, *CARRIED_HUD, *CARRIED_CLASSES, *CARRIED_DRAW,
+                                           *CARRIED_LISTS)
                       if r[3] == "wrap" and len(r) > 5}
     references += list(row_signatures)
     provided = {r[0] for r in CARRIED if r[3] == "host"}
@@ -435,8 +513,11 @@ def write_signatures(source: Path, cfg: dict) -> None:
     the references' and the wraps' (refresh_references, keep_wrap_signatures). Reads the catalogue,
     not the level programs, so a test can hold hostgen.json to it without the disc."""
     rows = catalogue(source)
-    answered = [r[0] for r in CARRIED if r[3] == "host"] + [r[0] for r in CARRIED_VU0 if r[1]]
+    answered = [r[0] for r in (*CARRIED, *CARRIED_LISTS) if r[3] == "host"]
+    answered += [r[0] for r in CARRIED_VU0 if r[1]]
     host_rows = {f"func_L{m}_{rows[l39][m]}" for l39 in answered for m in MAPS if m in rows.get(l39, {})}
+    host_rows.update(f"func_L{m}_{place}" for m, place in all_places(source)[1][CARRIED_WATER[0]].items()
+                     if m in MAPS)
     own = {k: v for k, v in cfg["asm"]["signatures"].items() if not re.match(r"func_L(4\d|5\d)_", k)}
     cfg["asm"]["signatures"] = own
     cfg["asm"]["copy_signatures"] = {k: v for k, v in sorted(map_signatures(
@@ -487,7 +568,8 @@ def main() -> int:
     levels = [39, *MAPS]
     cfg["asm"]["discover_levels"] = levels
     cfg["asm"]["retail"]["levels"] = levels
-    cfg["level_copies"] = {"places": "config/levels/functions.tsv", "from": 39, "levels": list(MAPS)}
+    cfg["level_copies"] = {"places": "config/levels/functions.tsv", "from": 39, "levels": list(MAPS),
+                           "corrections": "copies.tsv"}
     write_signatures(args.source, cfg)
     outputs = {cfg_path: json.dumps(cfg, indent=2) + "\n"}
 
@@ -505,8 +587,12 @@ def main() -> int:
         "/* SPDX-License-Identifier: GPL-3.0-or-later\n"
         " * Copyright (c) 2026 the OpenRAC contributors\n *\n"
         " * Written by port/game/rac3-pal/mp/maps.py from rac3-decomp's catalogue: do not edit by hand.\n"
-        " * Each multiplayer map's places of the functions mp/maps.py CARRIED lists, in its order. */\n"
-        + "/* clang-format off */\n" + "\n".join(macros) + "\n/* clang-format on */\n")
+        " * Each multiplayer map's places of the functions mp/maps.py CARRIED lists, in its order.\n"
+        " *\n"
+        " * The includer defines the macros it uses; the others give nothing, and none is left defined. */\n"
+        + "/* clang-format off */\n" + "".join(f"#ifndef {n}\n#define {n}(...)\n#endif\n" for n in MACROS)
+        + "\n".join(macros) + "\n" + "".join(f"#undef {n}\n" for n in MACROS)
+        + "/* clang-format on */\n")
 
     stale = [p for p, t in outputs.items() if not p.is_file() or p.read_text() != t]
     if args.check:

@@ -1,7 +1,7 @@
 //! A single batch refresh per minute, independent of the wall clock.
 use std::time::{Duration, Instant};
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Batch(Option<Instant>);
 
 impl Batch {

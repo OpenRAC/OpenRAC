@@ -9,7 +9,8 @@
  * rac3_effect_masks, through openrac_game_effect_quad and its marker, while the capture runs on.
  * The game's own routines (the __game bodies) are the test's: VU1_addGSregister's appends its
  * 48-byte packet, EffectTex0's hands out a handle. The levels' MobyProc runs on a short moby list
- * too: the world's pass reports the mobys their mode hides. No disc data is used.
+ * too: the world's pass reports the mobys their mode hides. Every multiplayer map's own copies of
+ * these routines draw a strip natively as well (mp_maps.h). No disc data is used.
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -230,18 +231,125 @@ int mp_func_00285660__game(
     return 0;
 }
 
+/* The multiplayer maps' places the host C reads, level 39's (the test moves none): the list
+ * pointer, the effect table and its count. */
+#define MAP_LIST_POINTER 0x0024CAD0u
+#define MAP_EFFECTS 0x0025DDC0u
+#define MAP_EFFECT_COUNT 0x0024BA00u
+
+/* What each map's DrawFrame draws, and the game's own strips a map's routine ran. */
+static void map_scene(int map);
+static int s_map_game_strips;
+
+/* The game's bodies each map's draw wrappers run (mp/maps.py CARRIED_DRAW): the frame's draw is the
+ * test's scene, the register's packet, the strip's setup and the routine append as the levels'. */
+#define MP_MAP_DRAW(m, frame, effect_tex0, reg_set, setup, strip)                                  \
+    void mp_func_L##m##_##frame##__game(int view) {                                                \
+        (void)view;                                                                                \
+        map_scene(m);                                                                              \
+    }                                                                                              \
+    long long mp_func_L##m##_##effect_tex0##__game(int n) {                                        \
+        return n == MASK_TEXTURE ? (long long)MASK_HANDLE : 0x0000001400005000ll;                  \
+    }                                                                                              \
+    void mp_func_L##m##_##reg_set##__game(int reg, unsigned long long value) {                     \
+        (void)reg, (void)value;                                                                    \
+        GREF(gaddr, MAP_LIST_POINTER) += 48;                                                       \
+    }                                                                                              \
+    void mp_func_L##m##_##setup##__game(void) {                                                    \
+        GREF(gaddr, MAP_LIST_POINTER) += 32;                                                       \
+    }                                                                                              \
+    void mp_func_L##m##_##strip##__game(int n, int pos, int col, int st, int flag) {               \
+        (void)n, (void)pos, (void)col, (void)st, (void)flag;                                       \
+        GREF(gaddr, MAP_LIST_POINTER) += 16;                                                       \
+        ++s_map_game_strips;                                                                       \
+    }
+#include "../game/rac3-pal/host/mp_maps.h"
+
+/* The wrappers of each map, by the map's number. */
+typedef struct {
+    int map;
+    void (*frame)(int view);
+    long long (*effect_tex0)(int n);
+    void (*reg_set)(int reg, unsigned long long value);
+    void (*setup)(void);
+    void (*strip)(int count, int positions, int colours, int uvs, int flag);
+} MapDraw;
+
+#define MP_MAP_DRAW(m, frame, effect_tex0, reg_set, setup, strip)                                  \
+    void mp_func_L##m##_##frame(int view);                                                         \
+    long long mp_func_L##m##_##effect_tex0(int n);                                                 \
+    void mp_func_L##m##_##reg_set(int reg, unsigned long long value);                              \
+    void mp_func_L##m##_##setup(void);                                                             \
+    void mp_func_L##m##_##strip(int count, int positions, int colours, int uvs, int flag);
+#include "../game/rac3-pal/host/mp_maps.h"
+
+#define MP_MAP_DRAW(m, frame, effect_tex0, reg_set, setup, strip)                                  \
+    {m,                                                                                            \
+     mp_func_L##m##_##frame,                                                                       \
+     mp_func_L##m##_##effect_tex0,                                                                 \
+     mp_func_L##m##_##reg_set,                                                                     \
+     mp_func_L##m##_##setup,                                                                       \
+     mp_func_L##m##_##strip},
+static const MapDraw kMapDraws[] = {
+#include "../game/rac3-pal/host/mp_maps.h"
+};
+
+/* A map's DrawFrame: the frame's first packet, then a hand-built strip as the water's callback
+ * draws one, all through the map's own copies. */
+static void map_scene(int map) {
+    GREF(gaddr, MAP_LIST_POINTER) += 0x130;
+
+    /* The map whose frame this is. */
+    for (size_t i = 0; i < sizeof kMapDraws / sizeof kMapDraws[0]; ++i) {
+        const MapDraw* d = &kMapDraws[i];
+
+        /* Another map's copies are not called. */
+        if (d->map != map) {
+            continue;
+        }
+
+        d->reg_set(0x06, (unsigned long long)d->effect_tex0(MASK_TEXTURE));
+        d->reg_set(0x08, 0);
+        d->reg_set(0x14, LINEAR);
+        d->reg_set(0x42, 0x8000000044ull);
+        d->reg_set(0x47, 0x5360Bull);
+        d->setup();
+        d->strip(4, STRIP_POS, STRIP_COL, STRIP_ST, 1);
+    }
+}
+
+/* Every map's strip is drawn natively, with the map's own effect image, and the console's routine
+ * never runs (it draws nothing here). */
+static void map_strips(void) {
+    GREF(int32_t, MAP_EFFECT_COUNT) = 0x60;
+    GREF(gaddr, MAP_EFFECT_COUNT + 4u) = TEXELS + 0x4000u;
+    const gaddr entry = MAP_EFFECTS + 16u * MASK_TEXTURE;
+
+    GREF(uint16_t, entry + 8u) = 0x20;
+    GREF(uint16_t, entry + 0xAu) = 0x60;
+    GREF(uint8_t, entry + 0xCu) = 5;
+    GREF(uint8_t, entry + 0xDu) = 5;
+    GREF(int16_t, entry + 0xEu) = 0x13;
+    CHECK(sizeof kMapDraws / sizeof kMapDraws[0] == 14);
+
+    /* Each map in turn, as if it were the one loaded. */
+    for (size_t i = 0; i < sizeof kMapDraws / sizeof kMapDraws[0]; ++i) {
+        GREF(gaddr, MAP_LIST_POINTER) = LIST;
+        s_strips = s_map_game_strips = 0;
+        kMapDraws[i].frame(0);
+        CHECK(s_strips == 1 && s_map_game_strips == 0);
+        CHECK(s_strip.count == 4 && s_strip.image.width == 32);
+        CHECK(s_strip.image.pixels == TEXELS + 0x4000u + 64u * 0x20);
+    }
+}
+
 /* Each map's SendImage body, from the same generated header. */
-#define MP_MAP(...)
-#define MP_MAP_UI(...)
-#define MP_MAP_HUD(m, sprite, gradient, tex0, send_image)                                          \
+#define MP_MAP_HUD(m, sprite, gradient, tex0, send_image, ...)                                     \
     int mp_func_L##m##_##send_image##__game(int a0, int a1, int a2, int a3, int a4, int a5) {      \
         (void)a0, (void)a1, (void)a2, (void)a3, (void)a4, (void)a5;                                \
         return 0;                                                                                  \
     }
-#define MP_MAP_VU0(...)
-#define MP_MAP_CLASSES(...)
 #include "../game/rac3-pal/host/mp_maps.h"
-#undef MP_MAP_HUD
 
 /* Map 39's SendImage body, which the generated header leaves out: nothing here. */
 int mp_func_L39_0059D6B0__game(int a0, int a1, int a2, int a3, int a4, int a5) {
@@ -433,7 +541,7 @@ void openrac_game_particle(
 }
 
 /* The picture is not widened. */
-float openrac_game_picture_wider(void) {
+float rac3_view_wider(void) {
     return 1.0f;
 }
 
@@ -687,6 +795,8 @@ int main(void) {
     CHECK(s_hidden[0] == MOBYS && s_hidden[1] == MOBYS + 3u * MOBY_SIZE);
     func_L01_00441B78((int)MOBYS, 0, 2, 0);
     CHECK(s_hidden_reports == 1);
+
+    map_strips();
 
     free(openrac_guest_base);
     puts("rac3_effect_masks: ok");

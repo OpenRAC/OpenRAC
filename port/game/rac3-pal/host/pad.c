@@ -362,10 +362,6 @@ int func_0012EF10(void) {
  * at once, no multitaps, and SetActAlign maps each SetActDirect byte to motor 0 (small, on/off) or
  * 1 (large, speed). */
 
-/* The multiplayer program's filter of the first pad's button word (active low): the presses the port takes
- * (mp_ui.c) are left out. The single-player program has none. */
-uint16_t (*rac3_pad_filter)(uint16_t word);
-
 /* The multiplayer program's libpad state for the two ports' first slots. */
 static struct {
     unsigned char open, analog, pressure;
@@ -430,20 +426,6 @@ int rac3_mp_pad_read(int port, int slot, int data) { /* scePadRead */
     memset(out, 0, 32);
     out[1] = pads[port].analog ? (pads[port].pressure ? 0x79 : 0x73) : 0x41;
     openrac_pad_report(port, out + 2);
-
-    /* Only the first pad's word goes through the multiplayer program's filter. */
-    if (port == 0) {
-        /* Up Your Arsenal's staging screen: a READY the port takes (mp_ui.c). The word is active low. */
-        uint16_t word;
-        memcpy(&word, out + 2, sizeof word);
-
-        /* The filter is set only while the multiplayer program runs. */
-        if (rac3_pad_filter != NULL) {
-            word = rac3_pad_filter(word);
-        }
-
-        memcpy(out + 2, &word, sizeof word);
-    }
 
     /* Digital mode has no sticks or pressures; analog mode without pressures has no pressure
      * bytes. */

@@ -682,6 +682,7 @@ impl Action {
             env.push((crate::multiplayer::SERVER_ENV.to_string(), crate::multiplayer::server(ctx.config)));
             if ctx.version.is_some_and(|v| v.game == "rac3") {
                 env.push(("OPENRAC_SERVER_CATALOG".into(), crate::server_list::catalog()?));
+                env.push(("OPENRAC_SERVER_STATUS".into(), crate::server_list::city_status()?));
             }
         }
         // Settings, "Detailed game logs": the port's verbose log (port/common/log.h).
@@ -1162,6 +1163,8 @@ mod tests {
                 let plan = action.plan(&ctx).unwrap();
                 let catalog = plan.env.iter().find(|(name, _)| name == "OPENRAC_SERVER_CATALOG");
                 assert_eq!(catalog.map(|(_, value)| value.as_str()), (game == "rac3").then_some("1\t0"), "{key}");
+                let status = plan.env.iter().find(|(name, _)| name == "OPENRAC_SERVER_STATUS");
+                assert_eq!(status.map(|(_, value)| value.as_str()), (game == "rac3").then_some("1"), "{key}");
             });
         }
     }

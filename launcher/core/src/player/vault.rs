@@ -1,5 +1,4 @@
-//! The launcher has no system credential store. The passphrase unlocks just this
-//! process. Write only authenticated ciphertext, even in temporary files.
+//! The encrypted file is also the fallback when device storage is unavailable.
 
 use std::io::Write;
 use std::path::Path;
@@ -9,23 +8,34 @@ use chacha20poly1305::{aead::Aead, KeyInit, XChaCha20Poly1305};
 use ed25519_dalek::SigningKey;
 use zeroize::Zeroizing;
 
-use super::{key_bytes, random, Device, Result};
+use super::{boot, key_bytes, random, Device, Result};
 
 const MAGIC: &[u8] = b"ORACKEY1";
 const INVALID: &str = "Check your passphrase and player key file.";
 const IO: &str = "Could not save your player key. Check the launcher folder.";
 
-fn cipher(passphrase: &str, salt: &[u8]) -> Result<XChaCha20Poly1305> {
+fn derive(passphrase: &str, salt: &[u8]) -> Result<Zeroizing<[u8; 32]>> {
     let mut key = Zeroizing::new([0u8; 32]);
     let params = Params::new(64 * 1024, 3, 1, None).map_err(|_| INVALID)?;
     Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
         .hash_password_into(passphrase.as_bytes(), salt, &mut *key)
         .map_err(|_| INVALID)?;
-    Ok(XChaCha20Poly1305::new((&*key).into()))
+    Ok(key)
 }
 
 impl Device {
     pub fn save(&self, path: &Path, passphrase: &str) -> Result<()> {
+        self.seal(path, passphrase).map(|_| ())
+    }
+
+    pub(crate) fn save_player(&self, path: &Path, passphrase: &str) -> Result<()> {
+        boot::forget(path);
+        let secret = self.seal(path, passphrase)?;
+        boot::remember(path, &secret);
+        Ok(())
+    }
+
+    pub(super) fn seal(&self, path: &Path, passphrase: &str) -> Result<boot::Secret> {
         if passphrase.trim().chars().count() < 12 {
             return Err("Choose a passphrase with at least 12 characters.".into());
         }
@@ -37,24 +47,61 @@ impl Device {
         plain.extend(self.key.as_bytes());
         plain.extend(key_bytes(&self.root)?);
         plain.extend(self.certificate.as_bytes());
-        let sealed = cipher(passphrase, &salt)?.encrypt((&nonce).into(), plain.as_slice()).map_err(|_| IO)?;
+        let secret = derive(passphrase, &salt)?;
+        let sealed =
+            XChaCha20Poly1305::new((&*secret).into()).encrypt((&nonce).into(), plain.as_slice()).map_err(|_| IO)?;
         let mut file = tempfile::NamedTempFile::new_in(parent).map_err(|_| IO)?;
         for bytes in [MAGIC, &salt, &nonce, &sealed] {
             file.write_all(bytes).map_err(|_| IO)?;
         }
         file.as_file().sync_all().map_err(|_| IO)?;
         file.persist(path).map_err(|_| IO)?;
-        Ok(())
+        Ok(secret)
     }
 
     pub fn unlock(path: &Path, passphrase: &str) -> Result<Self> {
+        let bytes = Self::read_sealed(path)?;
+        Self::decrypt(&bytes, &derive(passphrase, &bytes[8..24])?)
+    }
+
+    fn read_sealed(path: &Path) -> Result<Vec<u8>> {
+        if std::fs::metadata(path).map_err(|_| INVALID)?.len() > 8192 {
+            return Err(INVALID.into());
+        }
         let bytes = std::fs::read(path).map_err(|_| INVALID)?;
         if !(128..=8192).contains(&bytes.len()) || !bytes.starts_with(MAGIC) {
             return Err(INVALID.into());
         }
+        Ok(bytes)
+    }
+
+    pub(super) fn resume(path: &Path) -> Option<Self> {
+        let secret = boot::load(path)?;
+        Self::decrypt(&Self::read_sealed(path).ok()?, &secret).ok()
+    }
+
+    pub(super) fn open(path: &Path, passphrase: Option<&str>, remember: bool) -> Result<Self> {
+        let bytes = Self::read_sealed(path)?;
+        let secret = match passphrase {
+            Some(phrase) => derive(phrase, &bytes[8..24])?,
+            None => Zeroizing::new(super::system::load(path)?.as_slice().try_into().map_err(|_| INVALID)?),
+        };
+        let device = Self::decrypt(&bytes, &secret)?;
+        if remember {
+            super::system::remember(path, &secret[..])?;
+        } else if passphrase.is_some() {
+            boot::remember(path, &secret);
+        }
+        Ok(device)
+    }
+
+    fn decrypt(bytes: &[u8], secret: &boot::Secret) -> Result<Self> {
         let plain = Zeroizing::new(
-            cipher(passphrase, &bytes[8..24])?.decrypt((&bytes[24..48]).into(), &bytes[48..]).map_err(|_| INVALID)?,
+            XChaCha20Poly1305::new((&**secret).into())
+                .decrypt((&bytes[24..48]).into(), &bytes[48..])
+                .map_err(|_| INVALID)?,
         );
+
         let key = SigningKey::from_bytes(plain[..32].try_into().map_err(|_| INVALID)?);
         let root = hex::encode(&plain[32..64]);
         let certificate = std::str::from_utf8(&plain[64..]).map_err(|_| INVALID)?.to_owned();
@@ -65,6 +112,31 @@ impl Device {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+    #[test]
+    fn a_new_launcher_can_resume_only_the_same_file_until_lock() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("player.key");
+        let d = Device::new("ab".repeat(32)).unwrap();
+        d.save_player(&file, "a fresh device phrase").unwrap();
+        let mut player = crate::player::Player::default();
+        let request = |action: &str| serde_json::from_value(serde_json::json!({"action":action})).unwrap();
+        player.run(&file, "home", 1, request("state")).unwrap();
+        assert!(player.unlocked());
+        assert_eq!(Device::resume(&file).unwrap().id(), d.id());
+        let bytes = std::fs::read(&file).unwrap();
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
+        let secret = boot::load(&file).unwrap();
+        assert!(!bytes.windows(32).any(|v| v == d.key.as_bytes() || v == &secret[..]));
+        let mut altered = bytes.clone();
+        altered[88] ^= 1;
+        std::fs::write(&file, altered).unwrap();
+        assert!(Device::resume(&file).is_none());
+        std::fs::write(&file, bytes).unwrap();
+        player.run(&file, "home", 1, request("lock")).unwrap();
+        assert!(Device::resume(&file).is_none());
+    }
 
     #[test]
     fn only_the_passphrase_opens_an_intact_file() {
@@ -85,12 +157,12 @@ mod tests {
 
 impl Device {
     /// Keep the cosmetic profile beside this device's encrypted key, isolated from other accounts.
-    pub(super) fn career_path(&self, vault: &Path) -> std::path::PathBuf {
+    pub(crate) fn career_path(&self, vault: &Path) -> std::path::PathBuf {
         vault.with_extension(format!("{}.rac3", self.id()))
     }
 
     /// Seal only the game's 256 opaque career bytes. Derivation and storage stay inside the launcher.
-    pub(super) fn career(&self, vault: &Path, request: &str) -> Result<String> {
+    pub(crate) fn career(&self, vault: &Path, request: &str) -> Result<String> {
         use hmac::{Hmac, KeyInit as _, Mac};
         use sha2::Sha256;
 

@@ -1351,6 +1351,16 @@ class Translate(unittest.TestCase):
         }
     """
 
+    def test_a_helper_whose_result_is_lost_stops_the_build(self):
+        """Inline assembly the host skips though the C after it uses its result (a square root, a
+        cleared vector) is an error, not a line of the report: Up Your Arsenal's multiplayer was
+        built without the port's own helpers and drew a parked vehicle over the whole picture."""
+        import hostgen
+        from types import SimpleNamespace as Report
+        skipped = {"root": ["sqrt.s"], "clear": [".set", "sq"], "barrier": ["sync.p", "nop"], "stack": ["move", "lw"]}
+        reports = [Report(functions=[Report(name=n, asm_skipped=ops) for n, ops in skipped.items()])]
+        self.assertEqual(hostgen.lost_values(reports), {"clear": "sq", "root": "sqrt.s"})
+
     def test_vu0_asm_on_register_operands_is_c_on_the_variables(self):
         # GCC's "j" class (a VU0 register) reaches Clang as "m" (prep.py), and each statement is C
         # on the C variables (vu0asm.py): rac3-decomp's src/frontbin/003C1440.c. vadd.xyz into an
@@ -4667,6 +4677,33 @@ class Preparation(unittest.TestCase):
         self.assertIn("g = n + 1;", out)
         self.assertIn("g = i;", out)
 
+    def test_an_overridden_static_helper_keeps_its_place(self):
+        # Going Commando's swap16, private to its file and called after it. At the end of the file,
+        # with a prototype ahead, its call read as one of another file's function: a stub.
+        src = ("static __inline__ void swap(void *x, void *y) {\n"
+               '    __asm__ __volatile__("lq $2,0x0(%0)" : : "r"(x), "r"(y));\n'
+               "}\n"
+               "void f(char *a, char *b)\n"
+               "{\n"
+               "    swap(&a, &b);\n"
+               "}\n")
+        used: set[str] = set()
+        out = prep.use_overrides(src, {"swap": "/* The two change places. */\n"
+                                               "static __inline__ void swap(void *x, void *y)\n"
+                                               "{\n"
+                                               "    int first = *(int *)x; /* kept */\n"
+                                               "\n"
+                                               "    *(int *)x = *(int *)y;\n"
+                                               "    *(int *)y = first;\n"
+                                               "}\n"}, used)
+        lines = out.split("\n")
+        self.assertEqual(used, {"swap"})
+        self.assertEqual(lines[0], "static __inline__ void swap(void *x, void *y) { int first = *(int *)x; "
+                                   "*(int *)x = *(int *)y; *(int *)y = first; }")
+        self.assertEqual(lines[1:3], ["", ""])
+        self.assertEqual(lines[3], "void f(char *a, char *b)")  # no line moved
+        self.assertEqual(out.count("void swap("), 1)
+
     def test_an_override_gets_the_files_cast_macros_written_out(self):
         # The file's cast macro is not in the override's own text: it is written out there too,
         # so its record gets a name (Going Commando v2.00's race selection menu, a play query).
@@ -6991,6 +7028,20 @@ class LevelCopies(unittest.TestCase):
                 "func_003A8F90\tfrontbin\t188\tef\t0\t2\t39:005FCB98,40:004CF2E0\n")
             copies = hostgen.read_level_copies(path, 39, {40})
         self.assertEqual(copies, [(40, 0x004C6DD8, 39, 0x005F4690), (40, 0x004CF2E0, 39, 0x005FCB98)])
+
+    def test_corrections_replace_the_catalogues_partners(self):
+        """The widgets' identical setters: a map leaves out the first, so its partners slip by one."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            path, table = Path(d) / "functions.tsv", Path(d) / "copies.tsv"
+            path.write_text(
+                "func_L01_00516B90\tshared\t228\tab\t0\t2\t39:00611100,40:004E3780,41:004E5898\n"
+                "func_L01_00516C78\tshared\t228\tab\t0\t2\t39:006111E8,40:004E3868,41:004E5980\n")
+            table.write_text("# level\taddress\tours\tthe catalogue's\n"
+                             "40\t-\t00611100\t004E3780\n40\t004E3780\t006111E8\t004E3868\n")
+            copies = hostgen.read_level_copies(path, 39, {40, 41}, table)
+        self.assertEqual(copies, [(41, 0x004E5898, 39, 0x00611100), (40, 0x004E3780, 39, 0x006111E8),
+                                  (41, 0x004E5980, 39, 0x006111E8)])
 
 
 class PoolSizeTest(unittest.TestCase):

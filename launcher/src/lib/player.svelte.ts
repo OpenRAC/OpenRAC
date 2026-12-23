@@ -2,8 +2,9 @@
 // shelf and the game's page, so the main button says and does the same thing in both.
 import type { IconName } from "$components/Icon.svelte";
 
+import { beforeOnline } from "./account.svelte";
 import type { ActionView, GameView, VersionView } from "./api";
-import { onAndroid, pickFolder, pickIso } from "./api";
+import { api, errorText, onAndroid, pickFolder, pickIso } from "./api";
 import {
   acceptWarning,
   app,
@@ -732,6 +733,18 @@ export async function playerAct(v: VersionView, state: PlayerState, online = fal
   acting.add(v.key);
 
   try {
+    if (online && v.game === "rac3") {
+      try {
+        const view = await api.playerAccount({ action: "state" });
+
+        if (!(await beforeOnline(view.state))) return;
+      } catch (e) {
+        toast(errorText(e), "error");
+
+        return;
+      }
+    }
+
     await act(v, state, online);
   } finally {
     acting.delete(v.key);

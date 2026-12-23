@@ -321,12 +321,34 @@ static void boundary(void) {
     assert(!memcmp(saved, ram, sizeof ram));
 }
 
+static void manual_window(void) {
+    mp_fairplay_start(81);
+    room.started = 1;
+    tracks[9].session = 3;
+    for (int i = 0; i < 80; ++i) {
+        clock_ms = 1000 * i;
+        remember(&tracks[9], &(struct sample){.ms = clock_ms, .flags = i == 79 ? HEALTH : 0});
+    }
+    length = 0;
+    mp_fairplay_evidence(3);
+    assert(length == 6 + 60 * 20 && wire[3] == 81 && wire[4] == 9 && wire[5] == 60);
+    assert(wire[6] * 256 + wire[7] == 59000 && wire[length - 7] == HEALTH);
+    clock_ms += 60001;
+    length = 0;
+    mp_fairplay_evidence(3);
+    assert(length == 6 && wire[5] == 0);
+    length = 0;
+    mp_fairplay_evidence(12);
+    assert(length == 6 && wire[3] == 0 && wire[5] == 0);
+}
+
 int main(void) {
     captured();
     golden();
     equipment();
     anomalies();
     boundary();
+    manual_window();
     printf("Golden observations %d, unexpected flags 0\n", clean);
     return 0;
 }

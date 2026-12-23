@@ -7,6 +7,50 @@
 
 #include <string.h>
 
+/* Fold the narrow glyphs the hub treats alike. A printed m has the same outline as rn. */
+static int name_shape(char shape[33], const char* name) {
+    const size_t size = strlen(name);
+    if (!size || size > 16 || name[0] == ' ' || name[size - 1] == ' ') {
+        return 0;
+    }
+    size_t used = 0;
+    for (size_t i = 0; i < size; ++i) {
+        int ch = (unsigned char)name[i];
+        if (ch < 32 || ch > 126) {
+            return 0;
+        }
+        if (ch >= 'A' && ch <= 'Z') {
+            ch += 'a' - 'A';
+        }
+        if (ch == 'm') {
+            shape[used++] = 'r';
+            ch = 'n';
+        } else if (ch == '1' || ch == 'l' || ch == '|') {
+            ch = 'i';
+        } else if (ch == '0') {
+            ch = 'o';
+        }
+        shape[used++] = (char)ch;
+    }
+    shape[used] = 0;
+    return 1;
+}
+
+int mp_text_name_allowed(const char* name, const char* taken) {
+    static const char* const reserved[] = {"admin", "system", "server", "OpenRAC"};
+    char shape[33], other[33];
+    if (!name_shape(shape, name) || !strncmp(shape, "guest ", 6) || !strncmp(shape, "key #", 5)
+        || !strncmp(shape, "[server]", 8)) {
+        return 0;
+    }
+    for (size_t i = 0; i < sizeof reserved / sizeof reserved[0]; ++i) {
+        if (name_shape(other, reserved[i]) && !strcmp(shape, other)) {
+            return 0;
+        }
+    }
+    return !taken || !name_shape(other, taken) || strcmp(shape, other) != 0;
+}
+
 /* Reject overlong forms, surrogates and incomplete scalars including a split final character. */
 static int scalar(const uint8_t** cursor, const uint8_t* end) {
     const uint8_t* p = *cursor;
@@ -242,17 +286,83 @@ static char glyph(int c) {
     return '?';
 }
 
-void mp_text_hud(char* out, size_t size, const char* text, const uint16_t* glyphs) {
+/* Polish uses ogoneks, a stroke, acute accents and dots. Accept the decomposed forms too. */
+static int accent(int c) {
+    switch (c) {
+        case 0x104:
+        case 0x105:
+        case 0x118:
+        case 0x119:
+        case 0x328:
+            return MP_OGONEK;
+        case 0x141:
+        case 0x142:
+        case 0x335:
+        case 0x338:
+            return MP_STROKE;
+        case 0x17B:
+        case 0x17C:
+        case 0x307:
+            return MP_DOT;
+        case 0x106:
+        case 0x107:
+        case 0x143:
+        case 0x144:
+        case 0x15A:
+        case 0x15B:
+        case 0x179:
+        case 0x17A:
+        case 0x301:
+        case 0xDD:
+        case 0xFD:
+            return MP_ACUTE;
+        case 0x300:
+            return MP_GRAVE;
+        case 0x302:
+            return MP_HAT;
+        case 0x303:
+            return MP_TILDE;
+        case 0x308:
+        case 0xFF:
+            return MP_DOTS;
+    }
+    /* The two Latin-1 alphabets have the same accents in the same order. */
+    if (c >= 192 && c <= 255) {
+        static const uint8_t latin[32] = {MP_GRAVE, MP_ACUTE, MP_HAT,   MP_TILDE, MP_DOTS, 0,
+                                          0,        0,        MP_GRAVE, MP_ACUTE, MP_HAT,  MP_DOTS,
+                                          MP_GRAVE, MP_ACUTE, MP_HAT,   MP_DOTS,  0,       MP_TILDE,
+                                          MP_GRAVE, MP_ACUTE, MP_HAT,   MP_TILDE, MP_DOTS, 0,
+                                          0,        MP_GRAVE, MP_ACUTE, MP_HAT,   MP_DOTS, MP_ACUTE,
+                                          0,        0};
+        return latin[c - (c >= 224 ? 224 : 192)];
+    }
+    return 0;
+}
+
+void mp_text_marked(
+    char* out, uint8_t* marks, size_t size, const char* text, const uint16_t* glyphs
+) {
     const uint8_t* p = (const uint8_t*)text;
     const uint8_t* end = p + strlen(text);
     size_t n = 0;
+    if (marks) {
+        memset(marks, 0, size);
+    }
     while (p < end && n + 1 < size) {
         const int c = scalar(&p, end);
         if (c < 0) {
             break;
         }
-        if (!combining(c) && !invisible(c)) {
+        if (combining(c)) {
+            /* Never attach a mark to the tail byte of a two-byte disc glyph. */
+            if (marks && n && (n < 2 || (uint8_t)out[n - 2] < 128) && !marks[n - 1]) {
+                marks[n - 1] = (uint8_t)accent(c);
+            }
+        } else if (!invisible(c)) {
             const int code = glyphs && c < 256 ? glyphs[c] : 0;
+            if (marks && !code) {
+                marks[n] = (uint8_t)accent(c);
+            }
             if (code > 255) {
                 if (n + 2 >= size) {
                     break;
@@ -265,6 +375,10 @@ void mp_text_hud(char* out, size_t size, const char* text, const uint16_t* glyph
     if (size) {
         out[n] = 0;
     }
+}
+
+void mp_text_hud(char* out, size_t size, const char* text, const uint16_t* glyphs) {
+    mp_text_marked(out, NULL, size, text, glyphs);
 }
 
 void mp_text_game(char* out, size_t size, const char* text) {

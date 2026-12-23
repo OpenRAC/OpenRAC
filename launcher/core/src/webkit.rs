@@ -47,6 +47,11 @@ fn env_for(
     vars
 }
 
+/// Handheld users may have no physical keyboard, even when they tapped a field.
+pub fn handheld() -> bool {
+    cfg!(target_os = "linux") && (steamos() || under_gamescope() || std::env::var_os("SteamDeck").is_some())
+}
+
 /// Whether the system is SteamOS: `/etc/os-release` says so.
 fn steamos() -> bool {
     std::fs::read_to_string("/etc/os-release").map(|text| is_steamos(&text)).unwrap_or(false)

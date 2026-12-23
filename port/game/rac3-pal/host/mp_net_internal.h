@@ -104,7 +104,13 @@ enum {
     PACKET_RELAY_STATE,
     PACKET_STATE_GENERATION,
     PACKET_PING,
-    PACKET_RESULTS
+    PACKET_RESULTS,
+    PACKET_ROOMS = 26,
+    PACKET_WHISPER = 27,
+    PACKET_ADMIN = 28,
+    PACKET_SANCTION = 29,
+    PACKET_INVITE = 30,
+    PACKET_REPORT = 31
 };
 
 enum {
@@ -178,18 +184,52 @@ enum {
 #define FEATURE_KICK 1     /* server removes a session and announces LEFT */
 #define FEATURE_REGIONS 16 /* the UDP offer's bit: the server answers PACKET_REGIONS */
 #define FEATURE_UI 32      /* the UDP offer's bit: the server answers PACKET_UI */
-void rac3_mp_ui_join_error(int message);
-void rac3_mp_ui_channel_password(void);
-int rac3_mp_ui_public_chat(void);
-void rac3_mp_ui_reset(void); /* mp_ui.c, even when the next server reuses the session id */
-int rac3_mp_ui_max_players(int fallback);
-int rac3_mp_ui_describe(const char* json, size_t size); /* mp_ui.c */
-void rac3_mp_ui_notice(const char* text);               /* mp_ui.c */
-void rac3_mp_ui_action_result(int accepted);
-void rac3_mp_ui_game_notice(int text); /* mp_ui.c: the game's text `text` */
-/* mp_ui.c: the game's text `text` over the port's line `detail` (or alone when it is empty) */
+
+/* mp_ui_notices.c */
+
+/* Shows `text`, a server's, in a message once the lobby can show one. It is dropped when the
+ * session with that server ends before. */
+void rac3_mp_ui_notice(const char* text);
+
+/* The same for the game's own text number `text`, with the line `detail` under it if there is
+ * one. */
+void rac3_mp_ui_game_notice(int text);
 void rac3_mp_ui_game_notice_detail(int text, const char* detail);
-int rac3_mp_ui_news(int n, char* out, size_t size); /* mp_ui.c */
+
+/* Says whether the room took what the player asked for: "Request sent.", or the game's refusal. */
+void rac3_mp_ui_action_result(int accepted);
+
+/* Ends the game's wait for a join with its error number `message`. */
+void rac3_mp_ui_join_error(int message);
+
+/* Asks for the password of a locked server on the game's keyboard, before the front end is up. */
+void rac3_mp_ui_channel_password(void);
+
+/* mp_ui_server.c */
+
+/* Forgets the server's texts and limits, and its notices that wait. The next server may give the
+ * same session number, so a lost link calls this too. */
+void rac3_mp_ui_reset(void);
+
+/* Takes the description a server sent, `size` bytes of JSON. Returns 0 when it is refused. */
+int rac3_mp_ui_describe(const char* json, size_t size);
+
+/* Returns how many players a room may hold here: the least of what the server, the disc and
+ * `fallback` (below 2 none) allow. */
+int rac3_mp_ui_max_players(int fallback);
+
+/* Copies the server's text `n` to `out`: 0 its message of the day, then its announcements. Returns
+ * 0 past the last. */
+int rac3_mp_ui_news(int n, char* out, size_t size);
+
+/* mp_net.c */
+
+/* Returns this console's session on the game server, 0 without one. */
+int32_t rac3_mp_net_session(void);
+
+/* Sends the server the action `key` with `value`, which a player chose. */
+void rac3_mp_net_ui_action(const char* key, int value);
+
 void rac3_mp_profile_camera_defaults(gaddr record); /* mp_fixes.c */
 /* The staging room's kick, "You have been kicked from the game." (text_get's number, PAL and
  * NTSC-U alike; mp_party.c). */
@@ -236,6 +276,7 @@ void rac3_mp_profile_camera_defaults(gaddr record); /* mp_fixes.c */
 #define STATS_BURST 8
 #define STATS_PER_SECOND 2
 #define RELAY_PROTOCOL 1
+#define CLIENT_RESUMES 1 /* A dropped connection can reclaim its seat. */
 #define CLIENT_SLOTS 2 /* PACKET_HELLO's client bit: send PARTY_SLOTS (the room's stable slots) */
 #define CLIENT_KEEPS_ALIVE                                                                         \
     4                       /* PACKET_HELLO's client bit: this client sends PACKET_TIME every 2 s */
@@ -249,6 +290,17 @@ void rac3_mp_profile_camera_defaults(gaddr record); /* mp_fixes.c */
 #define EXT_FILTERS 32
 /* Structured operator notices (kind and action after the text), game link only, with CLIENT_CHAT. */
 #define EXT_NOTICES 64
+#define EXT_ROOMS 128
+#define EXT_ADMIN 256
+#define EXT_INVITES 512
+#define EXT_SCORE_PING 0x800
+#define EXT_QUICK_MATCH 0x4000
+#define OFFER_QUICK_MATCH 128
+#define EXT_MODERATOR 0x1000 /* Read MP_MODERATOR in the rosters EXT_ADMIN extends. */
+#define EXT_VOICE_MUTE 0x2000
+#define OFFER_ROOMS 16
+#define OFFER_INVITES 32
+#define OFFER_RECONNECT 64
 #define OFFER_FILTERS 2
 #define OFFER_LOCKED 4
 #define OFFER_NOTICES 8     /* The final game offer byte's acknowledgement of EXT_NOTICES. */
@@ -339,7 +391,7 @@ typedef struct {
     openrac_transport* stream;
     openrac_ticket* ticket;
     const char* failure; /* Static transport message retained after close. */
-    char refusal[128];   /* Refusal to keep past the session reset: the port's line, */
+    char refusal[768];   /* Refusal to keep past the session reset: the port's line, */
     int refusal_text;    /* under the game's text (text_get's number) when not 0. */
     int negotiated;
     enum login_phase login;
@@ -350,7 +402,10 @@ typedef struct {
     int verified_index; /* The authenticated peer announced signed-result schema 1. */
     int state_relay;    /* The authenticated offer negotiated movement. */
     int filters, locked, unlocking;
+    int rooms, invites;                    /* Game link only, negotiated after HELLO. */
+    int admin, protocol_min, protocol_max; /* Versioned HELLO reply, game server only. */
     int chat;         /* Extended offer bit 0 on the game server. */
+    int quick_match;  /* The server marks suitable Quick Match listings. */
     int notices;      /* OFFER_NOTICES: each NOTICE may carry a kind and an action. */
     int features;     /* the UDP offer's bits: which requests the server takes */
     int64_t alive_ms; /* when PACKET_TIME last went */
@@ -397,7 +452,10 @@ typedef struct {
     int32_t id; /* hub server ID or stable launcher slot plus one */
     char name[64], server[64], host[254];
     int32_t port, players;
+    int32_t locked, ping_ms; /* Reviewed city status. Zero ms means no sample. */
     char key[65], policy[65];
+    int games, capacity, modes, flags, admins, ping, live;
+    char description[193];
 } net_city;
 
 struct net_login_state {
@@ -569,14 +627,24 @@ struct net_lobby_state {
 /* The largest stats request kept: the ladder row's write, the body and its 100 values (LOBBY_LADDER_STATS_WRITE_REQUEST). */
 #define STATS_REQUEST_MAX (M_BODY + 4 * LADDER_VALUES)
 
+/* The selected launcher index and a direct server both use the verified columns. */
+enum stats_source {
+    STATS_NONE,
+    STATS_RETAIL,
+    STATS_VERIFIED,
+    STATS_SELECTED
+};
+
 /* The game's ladder and career requests go to the hub once logged in there (STATS_*); their
  * replies wait for its answers. The hub takes a few requests a second from a client and drops the
  * rest unanswered, so they go out within its budget, and what the hub already has (the row and the
  * bytes this console wrote or read last) is answered here. */
 typedef struct {
-    int op;        /* STATS_* */
-    int sent;      /* gone to the hub, else waiting for the budget */
-    int cls, type; /* the game's request (0, 0: the port's own read, no reply) */
+    int op;                   /* STATS_* */
+    int sent;                 /* gone to the hub, else waiting for the budget */
+    int cls, type;            /* class zero reads belong to the port, with type 1 for clan pages */
+    unsigned generation;      /* login that issued this read */
+    enum stats_source source; /* do not mix verified and retail replies */
     int32_t account;
     int64_t since_ms;
     size_t size;
@@ -584,6 +652,7 @@ typedef struct {
 } stats_request;
 
 struct net_stats_state {
+    unsigned generation; /* changes on login and logout, even for the same account */
     stats_request wait[STATS_WAITS];
     int count;
     double budget;
@@ -710,16 +779,54 @@ extern struct net_dme_state dme;
 
 /* ================================ Shared functions ================================ */
 
+/* The admin parser replaces complete snapshots on the game thread. */
+int mp_admin_packet(int packet, reader body);
+void mp_admin_invalid_relay(int32_t from, int channel);
+void mp_admin_reset(void);
+void mp_filters_capture(int packet, reader body);
+void mp_filters_evidence(void);
+
 /* mp_filters.c */
+/* Queue a card update for the launcher's next visible poll. */
+void mp_filters_activity(int platform, int input, const char* label);
 int mp_filters_admit(int op, const char* label, int locals);
 void mp_filters_packet(int op, reader body);
+int mp_filters_replayed(int32_t sender, int32_t message);
 void mp_filters_delivered(int32_t sender, int32_t message);
+int mp_filters_open(const mp_listing* policy, int capacity);
+void mp_net_admission(int op, const char* label);
+void mp_net_request_list(void);
+void mp_match_packet(reader body);
+void mp_match_listed(void);
+void mp_match_tick(void);
+void mp_connection_tick(void);
+void mp_connection_reply(reader body);
+void mp_match_close(void);
+int mp_match_creating(void);
+int mp_match_finish(int success);
+const listed_game* mp_match_game(int32_t world);
 int mp_filters_show(const mp_listing* policy, int capacity);
 int mp_filters_validate(reader body);
 void mp_filters_reset(void);
 void mp_filters_logout(void);
 void mp_net_lobby_reply_channel(int status);
 void mp_net_lobby_channel(void);
+
+/* mp_resume.c owns the endpoint, token and retry budget. */
+void mp_resume_clear(void);
+void mp_resume_endpoint(const char* host, const char* port);
+int mp_resume_hello(int32_t id);
+/* A temporary greeting must not clear the held player's voice restriction. */
+int mp_resume_temporary(void);
+int mp_resume_offer(reader body, int offered);
+int mp_resume_drop(void);
+int mp_resume_pump(void);
+int mp_resume_allows(int packet, int op);
+int mp_resume_active(void);
+int mp_resume_snapshot(void);
+void mp_resume_complete(int party);
+void mp_reconnect_cancel(void);
+void mp_net_drop_queue(void);
 
 /* mp_link.c */
 
@@ -780,6 +887,7 @@ int mp_net_srv_open(const char* name);
 int mp_net_rd_u8(reader* r);
 int32_t mp_net_rd_i32(reader* r);
 int mp_net_rd_u16(reader* r);
+int mp_net_field(reader* r, char* out, size_t capacity);
 void mp_net_rd_text(reader* r, char* out, size_t size);
 void mp_net_notice(reader* r); /* mp_packets.c: UI NOTICE, text and any structured trailer */
 
@@ -809,6 +917,7 @@ int mp_net_party_ready(void);
 int mp_net_match_locked(void);
 /* Discard a refused or timed-out initial roster, including early room traffic. */
 void mp_net_party_cancel(void);
+void mp_net_party_cancel_match(void);
 /* Voluntary leave also tells the server. */
 void mp_net_party_leave(void);
 /* End the guest connection and invalidate the callbacks, even during a pending join. */
@@ -819,6 +928,7 @@ void mp_net_dme_keep_players(void);
 void mp_net_scores_clear(void);
 /* Destroy live objects while callbacks can still look up their guest records. */
 void mp_net_obj_reset(void);
+void mp_net_obj_end_match(void);
 /* Retire one client's creations, retaining persistent objects for the host. */
 void mp_net_obj_depart(int client, int32_t session);
 /* Retry map attachment and return whether every admitted slot has its hero. */
@@ -836,6 +946,11 @@ void mp_net_city_text(int k, int max, char* out, size_t size);
 
 /* Loads launcher consent and, when selected, the independent city list. */
 int mp_net_catalog_host(const char* text, char* host, size_t size);
+const net_city* mp_net_favourites(int* count);
+int mp_server_details(net_city* city, reader body);
+void mp_servers_tick(void);
+void mp_servers_close(void);
+void mp_server_seen(uint64_t account);
 int mp_net_catalog_load(const char* text);
 
 /* Check the game offer against the accepted policy for this TLS peer. */
@@ -869,6 +984,14 @@ const lobby_reply* mp_net_lobby_reply_of(int cls, int type);
 /* Begins a reply to `req`: its id echoed, `status` set, the rest zero. */
 void mp_net_lobby_start(uint8_t* reply, const lobby_reply* r, const uint8_t* req, int32_t status);
 
+/* Goes to the city of `k`, an index of lobby.regions: its game server is connected, and the next
+ * login goes there too. Returns 0 in a room and for no such city. */
+int mp_net_city_enter(int k);
+
+/* How many players this console brings to the game the front end creates; 0 again after it, when
+ * the CREATE page's spinner counts. */
+void mp_net_create_seats(int seats);
+
 /* Brings the CREATE page's players spinner up to date. */
 void mp_net_create_page_sync(void);
 
@@ -898,6 +1021,12 @@ void mp_net_lobby_give_up(int server_gone);
 void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size);
 
 /* mp_stats.c */
+
+/* Return the active ranking source and the account it knows, or zero for a guest. */
+enum stats_source mp_net_stats_source(int32_t* account);
+
+/* mp_front_records.c takes only class zero ladder replies. NULL means no answer. */
+void mp_front_stats_reply(const stats_request* request, reader* answer);
 
 /* Sends what the hub's budget allows and fails what waited too long. */
 void mp_net_stats_pump(void);
@@ -967,6 +1096,10 @@ void mp_net_obj_send_all_to(int32_t session);
 /* Applies a net object packet of `kind` from the room. */
 int mp_net_obj_receive(int kind, int32_t from, reader* r);
 
+/* Local account and guest blocks, also applied while an update is in flight. */
+int mp_contacts_blocked(int32_t session, uint64_t account);
+void mp_contacts_close(void);
+
 /* mp_chat.c */
 void mp_chat_open(void);
 void mp_chat_close(void);
@@ -974,7 +1107,6 @@ void mp_chat_logout(void);
 void mp_chat_tick(void);
 void mp_chat_receive(int packet, reader body);
 int mp_chat_check(const uint8_t* field, char text[129]);
-int mp_chat_check_send(const char* text);
 void mp_chat_request(const uint8_t* req, size_t size);
 int mp_chat_population(void);
 void mp_chat_channel_player(int index, char name[32], int32_t* id);

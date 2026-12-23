@@ -5,14 +5,11 @@
  * its Medius callbacks. The inherited pipe never returns keys or room codes. */
 #include "mp_social.h"
 
+#include "mp_filters.h"
 #include "openrac/game_host.h"
 #include "openrac/player_login.h"
 
-typedef struct {
-    int32_t id;
-    int online;
-    char name[32];
-} social_row;
+typedef openrac_tab_contact social_row;
 
 /* Read a positive Medius id without wrapping a long or negative field. */
 static int32_t number(const char** cursor) {
@@ -55,37 +52,18 @@ static int read_text(const char** cursor, char* name, int capacity) {
     return length != 0;
 }
 
-/* Keep the original menu-walker fixture entirely local, including the eight-player cap. */
-static int fixture(social_row* rows, const char* names) {
-    int count = 0;
-    while (*names && count < 8) {
-        const size_t length = strcspn(names, ",");
-        if (length) {
-            rows[count].id = MP_SOCIAL_MOCK_ID + count;
-            rows[count].online = 1;
-            snprintf(rows[count].name, 32, "%.*s", (int)(length < 31 ? length : 31), names);
-            count++;
-        }
-        names += length + (names[length] == ',');
-    }
-    return count;
-}
-
 /* Parse all entries first. A truncated last entry must not strand a waiting menu. */
-static int roster(social_row* rows, const char* action) {
-    char answer[4096];
-    const char* names = openrac_env_string("OPENRAC_RAC3_MP_BUDDIES");
-    if (names && !strcmp(action, "buddies")) {
-        return fixture(rows, names);
-    }
+int mp_social_rows(social_row* rows, const char* action) {
+    char answer[8192];
     if (!openrac_player_social(action, answer, sizeof answer)) {
         return -1;
     }
     const char* at = answer;
     int count = 0;
     while (*at) {
+        /* The menus list 32; the launcher keeps up to 64 blocks. */
         if (count == 32) {
-            return -1;
+            break;
         }
         social_row* row = &rows[count++];
         row->id = number(&at);
@@ -108,7 +86,7 @@ static int roster(social_row* rows, const char* action) {
 static void list(const lobby_reply* r, const uint8_t* req, const char* action) {
     social_row rows[32];
     uint8_t reply[LOBBY_REPLY_MAX];
-    const int count = roster(rows, action);
+    const int count = mp_social_rows(rows, action);
     if (count <= 0 || lobby_queued + count >= LOBBY_QUEUE) {
         if (mp_net_log() && count != 0) {
             rac3_mp_log("[info] rac3: social drop request=%02x queued=%d\n", r->type, lobby_queued);
@@ -450,6 +428,9 @@ int mp_social_request(const lobby_reply* r, const uint8_t* req, size_t size) {
     if (action) {
         id = size >= 0x2C ? account_id(get32(req + 0x28)) : 0;
         ok = change(action, id);
+        if (ok && (!strcmp(action, "block") || !strcmp(action, "unblock"))) {
+            mp_filters_refresh_blocks();
+        }
     }
     if (!ok) {
         put32(reply + M_STATUS, -985);

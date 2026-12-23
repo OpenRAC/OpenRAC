@@ -84,6 +84,23 @@ pub fn init<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri::plugin::Builder::new("openrac")
         .setup(|app, api| {
             let handle = api.register_android_plugin("dev.openrac.launcher", "OpenracPlugin")?;
+            let vault = handle.clone();
+            let _ = openrac_launcher_core::player::VAULT.set(Box::new(move |seal, data| {
+                let reply = vault
+                    .run_mobile_plugin::<VecReply>("playerVault", serde_json::json!({"seal":seal,"data":data}))
+                    .ok()?;
+                Some(reply.data)
+            }));
+            let cache = handle.clone();
+            let _ = openrac_launcher_core::player::BOOT.set(Box::new(move |action, slot, data| {
+                let reply = cache
+                    .run_mobile_plugin::<VecReply>(
+                        "playerBoot",
+                        serde_json::json!({"action":action,"slot":slot,"data":data}),
+                    )
+                    .ok()?;
+                Some(reply.data)
+            }));
             app.manage(Openrac(handle));
             Ok(())
         })
@@ -681,5 +698,45 @@ pub fn launch<R: Runtime>(app: &AppHandle<R>, plan: &Plan) -> Result<Started, St
     {
         let _ = (app, library);
         Err(ANDROID_ONLY.into())
+    }
+}
+
+#[cfg(target_os = "android")]
+#[derive(Deserialize)]
+struct VecReply {
+    data: Vec<u8>,
+}
+
+/// Ask in the foreground game window without blocking the socket reader.
+#[cfg(target_os = "android")]
+pub fn game_prompt<R: Runtime>(
+    app: AppHandle<R>,
+    signer: openrac_launcher_core::player::GameSigner,
+) -> openrac_launcher_core::player::GameSigner {
+    #[derive(Deserialize)]
+    struct Answer {
+        yes: bool,
+    }
+    signer.with_prompt(move |server, reply| {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let answer: Result<Answer, _> = kotlin(&app, "gameConflict", serde_json::json!({ "server": server })).await;
+            reply(answer.is_ok_and(|answer| answer.yes));
+        });
+    })
+}
+
+/// Ask the foreground WebView for Android's keyboard without passing any text.
+#[tauri::command]
+pub async fn player_keyboard<R: Runtime>(app: AppHandle<R>) -> bool {
+    #[cfg(target_os = "android")]
+    {
+        let result: Result<serde_json::Value, _> = kotlin(&app, "playerKeyboard", ()).await;
+        result.is_ok_and(|v| v["shown"] == true)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        false
     }
 }

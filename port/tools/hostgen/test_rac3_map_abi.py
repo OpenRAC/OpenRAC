@@ -19,6 +19,11 @@ MAPS = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MAPS)
 
 
+# Bakisi Isles, Hoven Gorge, Outpost X12, Korgon Outpost, Blackwater City and Docks, and the
+# split-screen copies (NTSC-U's 55 is Blackwater City's).
+WATER_MAPS = {40, 41, 42, 43, 45, 47, 50, 51, 52, 53, 55}
+
+
 class MapAbi(unittest.TestCase):
     def test_all_maps_carry_the_same_host_replacements_and_wraps(self):
         """The split-screen maps, including NTSC-U 54 and 55, need the full set, once each."""
@@ -39,9 +44,12 @@ class MapAbi(unittest.TestCase):
                     # Only PAL runs the moby classes of other maps (host/mp_foreign_class.c).
                     classes = ("moby", "rac3ClassSizesMap", "wrap", "int (int, int, int)")
                     self.assertEqual(contracts.count(classes), int(version == "rac3-pal"))
-                    contracts = [row for row in contracts if row not in (hud, droid, classes)]
+                    # Only the maps with open water draw its plane.
+                    water = ("render", "rac3WaterPlaneDrawMap", "host", "void (int)")
+                    self.assertEqual(contracts.count(water), int(level in WATER_MAPS))
+                    contracts = [row for row in contracts if row not in (hud, droid, classes, water)]
                     if reference is None:
-                        self.assertEqual(Counter(row[2] for row in contracts), {"host": 33, "wrap": 49})
+                        self.assertEqual(Counter(row[2] for row in contracts), {"host": 38, "wrap": 59})
                         reference = contracts
                     self.assertCountEqual(contracts, reference)
 

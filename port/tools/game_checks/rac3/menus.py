@@ -22,18 +22,13 @@ The route also fails if the frame recorder drops a fill between the sampled page
         [--version pal|ntsc] [--out build/rac3-menus] [--only ROUTE,...] [--jobs N]
         [--server 127.0.0.1:PORT] [--asm-part <the disc library used by Play>] [--levels <levels>] [--mods <test stack>]
 
-Without --server no route connects to a real endpoint. --server opts into a disposable local
-game server with fresh profiles. --list shows extra fixture routes run only with --only. The
-multiplayer checks compare the manager, popup, focus and room state recorded in the frame log.
+Without --server no route connects to a real endpoint. --server opts into a disposable local game
+server with a fresh profile, for the route that logs in and stops at the online menu; online.py plays
+the online menu from there. --list shows the routes run only with --only as well. The multiplayer
+checks compare the manager's screen, its popup and the focus recorded in the frame log.
 
---server-jar JAR (the OpenRAC Server's server.jar, run with --java) makes the walker raise the
-fixtures the fixture routes need and drop them afterwards, on loopback ports of its own: one server
-for the routes that need only a server, and one for each route that needs a listed game, with the
-host of that game beside it (the companion route mp-fixture-host, started first and ended by pid when
-the route is done; mp-custom's server also carries a lobby description with a rules button). Every
-fixture route then runs by default.
-Two of them need the port's test hooks instead of a server: OPENRAC_RAC3_MP_BUDDIES (the hub's
-list) and OPENRAC_RAC3_MP_NEWS (the hub's eighth command), set by the walker (DEBUGGING.md).
+--server-jar JAR (the OpenRAC Server's server.jar, run with --java) makes the walker start that
+server itself, on loopback ports of its own, and end it by its pid when the route is done.
 OPENRAC_PRESS2 supplies pad two on the same clock as OPENRAC_PRESS.
 
 The data folder holds iso_data/rac3/SCES_524.56 (PAL) or SCUS_973.53 (NTSC-U, openrac-rac3-ntsc) and
@@ -82,6 +77,7 @@ HOLD = 4          # frames a button is held
 WINDOW = 8        # the frames before a check whose strings it reads
 SHOT_EVERY = 10   # a picture every this many frames (a 640x480 window: they are written in time)
 WINDOW_SIZE = "640x480"   # --window-size: 1280x960 for pictures to compare with the console's
+ASPECT = "4:3"            # --aspect: 16:9 for the menus on a wide window
 
 
 @dataclass
@@ -98,7 +94,6 @@ class Step:
     absent: list[str] = field(default_factory=list)   # strings the page must no longer print
     pad: int = 1
     mp: dict[str, int] = field(default_factory=dict)  # manager facts that must hold in one frame
-    same_ready: bool = False
 
 
 @dataclass
@@ -111,33 +106,7 @@ class Route:
     card: bool = True      # an empty memory card folder in slot 1, or no card at all
     profile: str = ""      # online routes only, with an explicit local endpoint
     fixture: str = ""      # additional requirement, selected explicitly with --only
-    needs: tuple[str, ...] = ()   # the fixtures the walker can raise itself (NEEDS below)
 
-
-# What a fixture route needs, and how the walker provides it. "buddies" and "news" are the port's
-# test hooks, set in the game's environment. The others come with --server-jar: "server" is the
-# server itself (split admission is its default), "game" one listed game beside the route (the
-# companion mp-fixture-host), "ui" a lobby description with a rules button.
-HOOKS = {
-    "buddies": {"OPENRAC_RAC3_MP_BUDDIES": "Rivet,Skid,Tool"},
-    "news": {"OPENRAC_RAC3_MP_NEWS": "1"},
-}
-SERVED = {"server", "game", "ui"}
-COMPANION = "mp-fixture-host"
-# The lobby description of the "ui" server: the game list keeps its table and gains a RULES button
-# that opens a screen of the server's own (docs/port/MULTIPLAYER_UI.md, section 5).
-RULES_UI = {
-    "schema": 1, "name": "Up Your Arsenal", "revision": 1,
-    "text": {"motd": "Walk the menus", "announcements": ["Rules apply"]},
-    "screens": [
-        {"id": "game_list", "columns": [{"field": "name", "label": "GAME", "width": 70},
-                                         {"field": "players", "label": "PLAYERS", "width": 30}],
-         "items": [{"kind": "table", "key": "games", "action": "game:join"},
-                   {"kind": "button", "label": "RULES", "action": "open:rules"}]},
-        {"id": "rules", "title": "SERVER RULES",
-         "items": [{"kind": "text", "label": "Play fair"}, {"kind": "button", "label": "OK", "action": "back"}]},
-    ],
-}
 
 # Failures another branch owns: shown as known in the report, and not counted in the exit status.
 LEVEL_LOAD = ("feat/rac3-programs: the boot program's level load faults (a store at 0x80EFAFxx after "
@@ -162,7 +131,7 @@ def routes(version: str = "pal") -> list[Route]:
                 Step("start", "start", 30, changes=False)]
 
     return [
-        *multiplayer_routes([main, *row(2)], version),
+        *multiplayer_routes([main, *row(2)]),
         Route("boot", boot_wait=0, steps=[
             Step("legal notice", None, 60, expect=["Sony Computer Entertainment"], changes=False),
             Step("credit screen", None, 160, expect=["A game created and developed by"], changes=False),
@@ -265,19 +234,34 @@ def routes(version: str = "pal") -> list[Route]:
     ]
 
 
-def multiplayer_routes(boot: list[Step], version: str = "pal") -> list[Route]:
-    """Walk the level 39 manager and the maps. Screen numbers match MULTIPLAYER_UI §9."""
+def front_screens() -> list[Step]:
+    """Open every screen of the port's online menu from the online menu itself, in the menu's order.
+    `front` is the screen that is up (openrac_front_screen_id, port/mpui/front/contract.h)."""
+    online = 1
+    screens = {"find game": 3, "create game": 4, "lobby": 5, "friends": 8, "clan": 9, "stats": 10,
+               "servers": 2, "settings": 11}
+
+    def step(name: str, press: str, front: int, wait: int) -> Step:
+        return Step(name, press, wait, changes=False, allow_empty=True, mp={"front": front})
+
+    return [one for name, screen in screens.items()
+            for one in (step(f"down to {name}", "down", online, 35), step(name, "cross", screen, 60),
+                        step(f"back from {name}", "triangle", online, 60))]
+
+
+def multiplayer_routes(boot: list[Step]) -> list[Route]:
+    """Walk the level 39 manager and the maps. The screens' numbers are listed in
+    docs/port/MULTIPLAYER_LOBBY.md, section 7.1."""
     title, local, players, profiles, editor = 0x18, 0x15, 0x17, 0, 0x1D
-    hub, city, find, details, create, stage = 0x19, 0x1F, 0x0F, 0x10, 0x0C, 0x21
-    message, weapons, advanced, rules = 0x0B, 0x28, 0x0D, 0x27
-    picker, choice = 0x22, 0x29  # the team and skin picker; the host's player menu
+    hub = 0x19
+    message, weapons, advanced = 0x0B, 0x28, 0x0D
 
     def page(name: str, press: str | None, screen: int, wait: int = 60, *, popup: int = -1,
-             modal: int = 0, pad: int = 1, same_ready: bool = False, **fields: int) -> Step:
+             pad: int = 1, **fields: int) -> Step:
         # Some MP widgets draw icon cells or blank separators. Check the actual manager,
         # including the popup above the screen that still owns the background.
         return Step(name, press, wait, changes=False, allow_empty=True, pad=pad,
-                    mp=dict(screen=screen, popup=popup, modal=modal, **fields), same_ready=same_ready)
+                    mp=dict(screen=screen, popup=popup, **fields))
 
     def move(screen: int, *rows: int) -> list[Step]:
         return [page(f"down to widget {n}", "down", screen, 35, focus=n) for n in rows]
@@ -311,7 +295,7 @@ def multiplayer_routes(boot: list[Step], version: str = "pal") -> list[Route]:
              match("previous item", "up"), match("resume", "triangle"),
              match("scoreboard or tactical map", "select"), match("back to HUD", "select")]
     # func_L39_005E4150 wraps Up to Quit. Circle confirms. Local return mode 5
-    # reopens Create, while a host coming from the hub returns there via mode 9.
+    # reopens Create.
     quit_game = [match("pause to quit", "start"), match("select quit", "up"),
                  match("confirm quit", "cross")]
     # func_L39_006ABC38 starts on Siege at zero minutes. Two steps on the mode
@@ -320,7 +304,17 @@ def multiplayer_routes(boot: list[Step], version: str = "pal") -> list[Route]:
              page("Deathmatch", "right", local), *move(local, 2),
              page("five minutes", "right", local), *local_join,
              match("Deathmatch loaded", "cross", 900)]
-    result = [
+    # A disposable direct server, empty card and the automatic LOGIN in
+    # mp_standins.c. First login asks for a city, then the licence and news.
+    # ONLINE PLAY opens the game's NETWORK STARTUP page. It lists the one configuration (the
+    # OpenRAC server) and waits for Cross, then brings the stand-in link up (about 900 frames).
+    login = [*entry, Step("network configurations", "cross", 150, expect=["Select a network configuration"],
+                          changes=False),
+             page("login and city picker", "cross", profiles, 1050, popup=0x24),
+             page("licence", "cross", 0x14, 140), page("scroll licence", "down", 0x14),
+             page("accept licence", "square", 2, 180),
+             page("online play", "cross", hub, 150, focus=0)]
+    return [
         Route("mp-local", [*setup, page("next map", "right", local), page("previous map", "left", local),
                            *move(local, 1), page("next mode", "right", local),
                            page("restore mode", "left", local), *move(local, 2),
@@ -357,187 +351,11 @@ def multiplayer_routes(boot: list[Step], version: str = "pal") -> list[Route]:
                               *move(editor, 1), page("controls", "cross", 0x2A),
                               page("camera setting", "right", 0x2A),
                               page("back from controls", "triangle", editor)]),
+        # The way online, which online.py and other tools start from.
+        Route("mp-hub", login, profile="WalkHub"),
+        # Each command of the online menu below Quick Match, opened and closed again.
+        Route("mp-online", [*login, *front_screens()], profile="WalkOnline"),
     ]
-    # A disposable direct server, empty card and the automatic LOGIN in
-    # mp_standins.c. First login asks for a city, then the licence and news.
-    # ONLINE PLAY opens the game's NETWORK STARTUP page. It lists the one configuration (the
-    # OpenRAC server) and waits for Cross, then brings the stand-in link up (about 900 frames).
-    login = [*entry, Step("network configurations", "cross", 150, expect=["Select a network configuration"],
-                          changes=False),
-             page("login and city picker", "cross", profiles, 1050, popup=0x24),
-             page("licence", "cross", 0x14, 140), page("scroll licence", "down", 0x14),
-             page("accept licence", "square", 2, 180),
-             page("online play", "cross", hub, 150, focus=0)]
-    search = [*move(hub, 1, 2), page("find game", "cross", find, 120, focus=6)]
-    browse = [*search, page("search city", "cross", find, 210),
-              page("world list", "right", find, focus=8)]
-    info = [page("game info", "cross", details, 150, focus=23),
-            page("rules control", "left", details, focus=19),
-            page("view game rules", "cross", details, popup=rules),
-            page("close game rules", "cross", details, focus=19),
-            page("return to join", "right", details, focus=23)]
-    joining = [*browse, page("game info", "cross", details, 150, focus=23),
-               page("local count", "up", details, focus=22)]
-    admit = [*joining, *move(details, 23), page("join game", "cross", stage, 320, focus=15)]
-    host = [*move(hub, 1), page("create game", "cross", create, 210, focus=0)]
-    host_room = [*host, page("host staging", "circle", stage, 320, focus=15)]
-    # Square is the game's rules on a command or a player row (func_L39_006C1730, as on retail); a
-    # guest's Cross on another's row opens Player Details (card_steps).
-    inspect = [page("up to the commands", "up", stage),
-               page("rules", "square", stage, popup=rules),
-               page("circle belongs to rules", "circle", stage, popup=rules, same_ready=True),
-               page("close rules", "cross", stage, same_ready=True),
-               page("back to the rows", "down", stage, focus=15),
-               page("local player", "cross", stage, popup=picker),
-               page("step choice", "right", stage, popup=picker),
-               page("undo choice", "left", stage, popup=picker),
-               page("close player", "triangle", stage, focus=15)]
-    vote = [page("ready", "circle", stage, 120, ready=2), page("unready", "circle", stage, 120, ready=1),
-            page("ready again", "circle", stage, 120, ready=2)]
-    # Leaving goes back to the city whose channel the game joined, else the hub (func_L39_006C3778).
-    # On a direct server PAL's walks join no city channel and come back to the hub; NTSC-U joins the
-    # one city the port lists for it (OpenRAC) on the way into a game and comes back to its lobby.
-    left_to = ("return to city", city) if version == "ntsc" else ("return to hub", hub)
-    leave = [page("leave confirmation", "triangle", stage, popup=message, focus=2),
-             page("cancel leave", "cross", stage, same_ready=True),
-             page("leave again", "triangle", stage, popup=message),
-             page("choose yes", "left", stage, popup=message, focus=1),
-             page(left_to[0], "cross", left_to[1], 210)]
-    def card_rows(screen: int, popup: int = -1) -> list[Step]:
-        return [page(f"card row {n}", "down", screen, 40, popup=popup) for n in range(1, 6)]
-
-    def card_steps(screen: int) -> list[Step]:
-        return [page("player details", "cross", screen, 150, popup=0x1B),
-                *card_rows(screen, 0x1B),
-                page("close the card", "triangle", screen, 120),
-                page("room after the card", None, screen, 60)]
-
-    load_match = [page("start countdown", "start", stage, 50, phase=2),
-                  match("match loaded", None, 1000)]
-    countdown = [*load_match, *pause]
-
-    def online(name: str, suffix: list[Step], fixture: str = "", needs: tuple[str, ...] = ()) -> Route:
-        # Keep concurrent walks' profile names distinct and within the disc's 15 bytes.
-        profile = "Walk" + name.replace("-", "").title()[:11]
-        return Route("mp-" + name, [*login, *suffix], profile=profile, fixture=fixture, needs=needs)
-
-    result.extend([
-        # BUDDIES and CLAN have no service: greyed, the cursor passes over them.
-        online("hub", [*move(hub, 1, 2, 3),
-                       page("past BUDDIES and CLAN", "down", hub, 35, focus=6),
-                       page("stats", "cross", 0x23, 180)]),
-        online("players", [page("player list", "right", hub, focus=10),
-                           page("next player", "down", hub, focus=10),
-                           page("previous player", "up", hub, focus=10),
-                           page("back to commands", "left", hub, focus=0),
-                           page("select player", "right", hub, focus=10),
-                           page("player details", "cross", 0x1B, 150)],
-               "hub with a nonempty player list (the buddies hook)", ("buddies",)),
-        online("news", [page("last command", "up", hub, focus=7),
-                        page("additional news", "cross", 0x26, 180),
-                        page("scroll news", "down", 0x26), page("back", "triangle", hub)],
-               "hub with additional news enabled at widget 7 (the news hook)", ("news",)),
-        online("quick", [page("quick play modes", "cross", hub, 180, popup=0x25),
-                         page("next mode", "down", hub, popup=0x25),
-                         page("cancel quick play", "triangle", hub, 120)]),
-        online("city", [*move(hub, 1, 2, 3), page("city select", "cross", hub, 120, popup=0x24),
-                        page("city lobby", "cross", city, 210, focus=0),
-                        page("games heading", "right", city, focus=7),
-                        page("players heading", "down", city, focus=9),
-                        page("roster refused", "cross", city, focus=9),
-                        page("games again", "up", city, focus=7),
-                        page("city control", "left", city, focus=0), *move(city, 4),
-                        page("chat refused", "cross", city, focus=4), *move(city, 5, 6),
-                        page("create in city", "cross", create, 180)]),
-        online("city-game", [*move(hub, 1, 2, 3), page("city select", "cross", hub, 120, popup=0x24),
-                        page("city lobby", "cross", city, 210, focus=0),
-                             page("games heading", "right", city, focus=7),
-                             page("enter city games", "cross", city, focus=8),
-                             page("refresh city games", None, city, 210, focus=8), *info],
-               "one game in the selected city", ("game",)),
-        online("custom", [*browse, page("rules button", "down", find, focus=8),
-                          page("server rules", "cross", find, popup=message),
-                          page("dismiss server rules", "cross", find, focus=8),
-                          page("back to game row", "up", find, focus=8), *info],
-               "section 5 server description with exactly one listed game", ("game", "ui")),
-        online("filters", [*search, *move(find, 0, 1), page("map filter", "right", find),
-                           *move(find, 2), page("mode filter", "right", find),
-                           *move(find, 3), page("skill filter", "right", find),
-                           *move(find, 4), page("size filter", "right", find),
-                           *move(find, 5), page("switch city", "cross", find, popup=0x24),
-                           page("keep city", "triangle", find), *move(find, 6),
-                           page("search", "cross", find, 180)]),
-        online("create", [*host, page("name keyboard", "cross", create, popup=0x13),
-                          page("keep name", "triangle", create), *move(create, 1),
-                          page("change map", "right", create), *move(create, 2),
-                          page("change mode", "right", create), *move(create, 3),
-                          page("capacity", "left", create), *move(create, 4, 5, 6, 7, 10),
-                          page("weapons", "cross", create, popup=weapons),
-                          page("close weapons", "circle", create), *move(create, 11),
-                          page("advanced", "cross", create, popup=advanced),
-                          page("close advanced", "triangle", create)]),
-        # INVITE PLAYER has no service: greyed, the cursor passes over it back to the rows.
-        online("invite", [*host_room, page("up to START", "up", stage, focus=4),
-                          page("past INVITE PLAYER", "up", stage, focus=15)]),
-        online("staging", [*host_room, *inspect, page("page down", "r1", stage),
-                           page("page up", "l1", stage), *leave]),
-        online("start", [*host_room, *countdown]),
-        online("abort", [*host_room, *load_match, *quit_game,
-                         page("online play after quit", "circle", hub, 900)],
-               "direct host with no active city lobby"),
-        # Player Details (27) as each screen opens it: a guest's Cross on a staging row (the
-        # port's), and the hub's buddy list and a listed game's roster in GAME INFO (the game's own
-        # paths). On a row, as on a command, Square is the game's rules: no card from staging.
-        online("square-row", [*host_room, page("rules from a row", "square", stage, popup=rules),
-                              page("close rules", "cross", stage, focus=15, same_ready=True)]),
-        online("card-guest", [*admit, page("host's row", "up", stage, row=0), *card_steps(stage)],
-               "one joinable game", ("game",)),
-        online("card-hub", [page("player list", "right", hub, focus=10),
-                            page("player details", "cross", 0x1B, 150), *card_rows(0x1B),
-                            page("back to the hub", "triangle", hub, 150)],
-               "hub with a nonempty player list (the buddies hook)", ("buddies",)),
-        online("logout", [page("logout confirmation", "triangle", hub, popup=message, focus=2),
-                          page("cancel logout", "cross", hub),
-                          page("logout again", "triangle", hub, popup=message),
-                          page("confirm yes", "left", hub, popup=message, focus=1),
-                          page("profiles after logout", "cross", profiles, 180)]),
-        online("split-host", [*host, *move(create, 1, 2, 3, 4, 5, 6),
-                              page("two local players", "right", create),
-                              page("two host slots", "circle", stage, 320, players=2),
-                              page("second local row", "down", stage, row=1),
-                              page("edit second player", "cross", stage, popup=picker),
-                              page("close second player", "triangle", stage, row=1)],
-               "server with split admission", ("server",)),
-        online("browse", [*browse, page("page worlds", "r1", find, focus=8),
-                          page("refresh selection", None, find, 210, focus=8),
-                          page("back to filters", "left", find, focus=6)], "listed game", ("game",)),
-        online("join", [*admit, *inspect, *vote, *leave], "one joinable game", ("game",)),
-        online("split-join", [*joining, page("two local players", "right", details, focus=22),
-                              *move(details, 23), page("join with two", "cross", stage, 320,
-                                                       focus=15, players=3, row=1),
-                              page("select second local", "down", stage, row=2),
-                              page("edit second local", "cross", stage, popup=picker, row=2),
-                              page("change skin or team", "right", stage, popup=picker),
-                              page("back to second row", "triangle", stage, row=2),
-                              page("ready on pad two", "circle", stage, 120, pad=2, ready=2)],
-               "one host with two free slots and split admission", ("server", "game")),
-        online("fixture-host", [*host_room, page("stay listed", None, stage, 5400, players=1)],
-               "hosts one game so the listed-game routes have one; start them about 40 s later",
-               ("companion",)),
-        online("pair-host", [*host_room, page("wait for joiner", None, stage, 1420, players=2),
-                             page("deny premature START", "start", stage, phase=1, ready=1),
-                             page("select guest", "down", stage, row=1),
-                             page("manage guest", "cross", stage, popup=choice),
-                             page("cancel management", "triangle", stage),
-                             page("wait for READY", None, stage, 1250, ready=2), *countdown],
-               "run with mp-pair-guest and --jobs 2 on an empty server"),
-        online("pair-guest", [page("wait for host", None, hub, 650), *admit, *inspect,
-                              page("wait for blocked start", None, stage, 430, phase=1, ready=1), *vote,
-                              page("open player during START", "cross", stage, popup=picker),
-                              match("guest match loaded", None, 2150), *pause],
-               "run with mp-pair-host"),
-    ])
-    return result
 
 
 def transitions(path: Path) -> list[str]:
@@ -573,7 +391,7 @@ def read_log(path: Path) -> dict[int, dict]:
             if "|" in p and "," in p.split("|", 1)[0]:
                 place, text = p.split("|", 1)
                 if place == "-1,-1" and text.startswith("@mp "):
-                    # Trace metadata from mp_ui.c, never evidence of a printed label.
+                    # Trace metadata from the host, never evidence of a printed label.
                     for entry in text.split()[1:]:
                         key, sep, value = entry.partition("=")
                         if sep:
@@ -665,6 +483,12 @@ def der_value(tlv: bytes) -> bytes:
     return tlv[j:]
 
 
+def own_data_home(folder: Path) -> dict[str, str]:
+    """The environment that keeps the game's data home (its server pins) in FOLDER, away from the
+    player's. macOS has no XDG_DATA_HOME: the game goes by HOME there (common/program/options.cpp)."""
+    return {"HOME" if sys.platform == "darwin" else "XDG_DATA_HOME": str(folder)}
+
+
 def server_catalog(where: Path, port: int) -> str:
     """OPENRAC_SERVER_CATALOG for a walker's own server, as the launcher writes it once the player has
     accepted the server's rules: its TLS key (SHA-256 of the leaf's SubjectPublicKeyInfo, the key the
@@ -686,8 +510,8 @@ def server_catalog(where: Path, port: int) -> str:
 CATALOGS: dict[str, str] = {}
 
 
-def mp_problems(step: Step, state: dict, before: dict) -> list[str]:
-    """Match all manager fields at once. A fresh screenshot cannot prove a modal closed."""
+def mp_problems(step: Step, state: dict) -> list[str]:
+    """Match all manager fields at once. A fresh screenshot cannot prove a popup closed."""
     problems = []
     for key, want in step.mp.items():
         value = state.get(f"mp_{key}")
@@ -697,40 +521,11 @@ def mp_problems(step: Step, state: dict, before: dict) -> list[str]:
             matches = value == str(want)
         if not matches:
             problems.append(f"mp {key} expected {want}, saw {value}")
-    if step.same_ready and (state.get("mp_ready") is None or state["mp_ready"] != before.get("mp_ready")):
-        problems.append("READY changed or was missing under the popup")
     return problems
 
 
-def play(cmd: list[str], env: dict, log, timeout: float, stop: threading.Event | None) -> int | str:
-    """Run the game to its end. With STOP (a fixture that outlives its walkers) the game is ended,
-    by the pid started here, when STOP is set."""
-    if stop is None:
-        try:
-            return subprocess.run(cmd, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=timeout).returncode
-        except subprocess.TimeoutExpired:
-            return "timeout"
-    proc = subprocess.Popen(cmd, env=env, stdout=log, stderr=subprocess.STDOUT)
-    try:
-        while proc.poll() is None and not stop.is_set():
-            stop.wait(0.5)
-        if proc.poll() is None:
-            proc.terminate()
-            try:
-                proc.wait(10)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait()
-            return "stopped"
-        return proc.returncode
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-
-
 def run_route(route: Route, exe: Path, data: Path, out: Path, timeout: float,
-              extra: tuple[str, ...] = (), server: str = "", stop: threading.Event | None = None,
-              data_home: Path | None = None) -> dict:
+              extra: tuple[str, ...] = (), server: str = "", data_home: Path | None = None) -> dict:
     """Play one route hidden, check each step and return the route's result with one entry per
     step."""
     endpoint = local_server(server) if route.profile else "127.0.0.1:0"
@@ -760,19 +555,20 @@ def run_route(route: Route, exe: Path, data: Path, out: Path, timeout: float,
         env["OPENRAC_RAC3_NET_LOG"] = "1"
     if route.profile:
         env["OPENRAC_RAC3_PROFILE"] = route.profile
-    for need in route.needs:
-        env.update(HOOKS.get(need, {}))
     if data_home is not None:
         # The walker's own server has a certificate of its own: its pin stays out of the player's.
-        env["XDG_DATA_HOME"] = str(data_home)
+        env.update(own_data_home(data_home))
     # A small window: its pictures are written as fast as they come, so a crash loses none.
-    (rdir / "settings.ini").write_text(f"window_size = {WINDOW_SIZE}\n")
+    (rdir / "settings.ini").write_text(f"window_size = {WINDOW_SIZE}\naspect = {ASPECT}\n")
     cmd = [str(exe), "--data", str(data), *card, "--controls", str(rdir / "controls"),
            *extra, "--window", "--skip-movies",
            "--settings", str(rdir / "settings.ini"), "--frames", str(end)]
     started = time.monotonic()
     with (rdir / "run.log").open("w") as log:
-        exit_code = play(cmd, env, log, timeout, stop)
+        try:
+            exit_code = subprocess.run(cmd, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=timeout).returncode
+        except subprocess.TimeoutExpired:
+            exit_code = "timeout"
     # A fade can lose a fill before the first page or between two checks. Keep the first
     # diagnostic for the route even if all the sampled pages drew correctly.
     with (rdir / "run.log").open(errors="replace") as log:
@@ -783,7 +579,6 @@ def run_route(route: Route, exe: Path, data: Path, out: Path, timeout: float,
     results = []
     before_texts = None
     before_img = None
-    before_state = {}
     for i, (s, start, check) in enumerate(timeline):
         rec = frames.get(check) or frames.get(check - 1) or {}
         if s.mp:
@@ -800,9 +595,8 @@ def run_route(route: Route, exe: Path, data: Path, out: Path, timeout: float,
             shutil.copyfile(shot, kept)
         problems = []
         state = rec.get("state", {})
-        problems.extend(mp_problems(s, state, before_state))
-        before_state = state
-        if i == len(timeline) - 1 and exit_code not in (0, "stopped"):
+        problems.extend(mp_problems(s, state))
+        if i == len(timeline) - 1 and exit_code != 0:
             problems.append(f"process exit {exit_code}")
         if last < check:
             problems.append(f"no frame {check} (the run ended at {last}, exit {exit_code})")
@@ -900,11 +694,10 @@ def free_port_block(base: int = 20000) -> int:
 
 class LocalServer:
     """The OpenRAC Server's jar, run on loopback ports of its own (hub and game server in one
-    process, no accounts) with fresh state, and ended by its pid. UI is a lobby description for
-    its UI_DIRECTORY, or None for the server's own."""
+    process, no accounts) with fresh state, and ended by its pid."""
 
-    def __init__(self, jar: Path, java: str, where: Path, ui: dict | None = None):
-        self.jar, self.java, self.where, self.ui = jar, java, where, ui
+    def __init__(self, jar: Path, java: str, where: Path):
+        self.jar, self.java, self.where = jar, java, where
         self.proc: subprocess.Popen | None = None
         self.port = 0
 
@@ -922,15 +715,15 @@ class LocalServer:
             shutil.rmtree(self.where)
         (self.where / "ui").mkdir(parents=True)
         shutil.copyfile(defaults, self.where / ".env.defaults")
-        if self.ui is not None:
-            (self.where / "ui" / "rac3.json").write_text(json.dumps(self.ui, indent=1))
         self.port = free_port_block()
         with (self.where / "server.log").open("w") as log:
             self.proc = subprocess.Popen(
                 [self.java, "-jar", str(self.jar.resolve()), "--mode", "all", "--port", str(self.port),
                  "--hub-port", str(self.port + 7), "--http-port", str(self.port + 1),
                  "--ui-directory", str(self.where / "ui"), "--debugging", "true"],
-                cwd=self.where, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+                cwd=self.where, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                # Its website takes any free ports, so that several servers can run at once.
+                env={**os.environ, "API_PORT": "0", "ADMIN_WEB_PORT": "0"})
         deadline = time.monotonic() + 90
         while time.monotonic() < deadline:
             if self.proc.poll() is not None:
@@ -955,58 +748,23 @@ class LocalServer:
                 self.proc.wait()
 
 
-def companion_route(routes_: list[Route]) -> Route:
-    """The route that hosts the one listed game of a group: mp-fixture-host, held on its staging page
-    until the walker ends it."""
-    host = next(r for r in routes_ if r.name == COMPANION)
-    return replace(host, steps=[*host.steps[:-1], replace(host.steps[-1], wait=10 ** 6)])
-
-
-def companion_ready(route_dir: Path) -> bool:
-    """Whether the host sits in its staging room alone (so its game is listed)."""
-    frames = read_log(route_dir / "menu.log")
-    return any(f["state"].get("mp_screen") == "33" and f["state"].get("mp_players") == "1"
-               for f in frames.values())
-
-
-def run_group(group: list[Route], key: str, a: argparse.Namespace, extra: tuple[str, ...],
-              out: Path) -> list[dict]:
-    """Raise a server (with the rules description when a route of GROUP needs it) and, when a route
-    needs one, the host of a listed game; walk GROUP against it; drop them again whatever happens.
-    A route that needs the listed game has the server to itself: its checks count the players."""
-    where = out / "fixtures" / key
-    server = LocalServer(a.server_jar, a.java, where / "server",
-                         RULES_UI if any("ui" in r.needs for r in group) else None)
-    stop = threading.Event()
-    host = None
+def run_online(online: list[Route], a: argparse.Namespace, extra: tuple[str, ...], out: Path) -> list[dict]:
+    """Raise a server, walk the ONLINE routes against it and end it again whatever happens."""
+    where = out / "server"
+    server = LocalServer(a.server_jar, a.java, where)
     try:
         server.start()
         if a.catalog:
             CATALOGS[server.endpoint] = server_catalog(server.where, server.port)
-        data_home = where / "data"
-        if any("game" in r.needs for r in group):
-            route = for_version(companion_route(routes(a.version)), a.version)
-            host = threading.Thread(target=run_route, daemon=True, args=(
-                route, a.exe.resolve(), a.data.resolve(), where, a.timeout, extra, server.endpoint, stop, data_home))
-            host.start()
-            deadline = time.monotonic() + 300
-            while not companion_ready(where / route.name):
-                if not host.is_alive() or time.monotonic() > deadline:
-                    raise RuntimeError(f"the host of the listed game never reached its staging room, see {where / route.name}")
-                time.sleep(2)
-            time.sleep(10)  # its game reaches the server's list
         with ThreadPoolExecutor(a.jobs) as pool:
-            return list(pool.map(lambda r: run_route(r, a.exe.resolve(), a.data.resolve(), out, a.timeout,
-                                                      extra, server.endpoint, data_home=data_home), group))
+            return list(pool.map(lambda r: run_route(r, a.exe, a.data, out, a.timeout, extra, server.endpoint,
+                                                     data_home=out / f"{r.name}-home"), online))
     except RuntimeError as problem:
-        # A fixture that cannot be raised fails its routes in the report, and not the whole walk.
-        return [{"route": r.name, "exit": "fixture", "last_frame": -1, "dropped_fill": None, "seconds": 0,
-                 "steps": [{"step": "fixture", "press": None, "pad": 1, "frame": 0, "state": {}, "texts": [],
-                            "picture": None, "problems": [str(problem)], "known": ""}]} for r in group]
+        # A server that cannot be raised fails its routes in the report, and not the whole walk.
+        return [{"route": r.name, "exit": "server", "last_frame": -1, "dropped_fill": None, "seconds": 0,
+                 "steps": [{"step": "server", "press": None, "pad": 1, "frame": 0, "state": {}, "texts": [],
+                            "picture": None, "problems": [str(problem)], "known": ""}]} for r in online]
     finally:
-        stop.set()
-        if host is not None:
-            host.join(30)
         server.stop()
 
 
@@ -1026,7 +784,7 @@ def main() -> int:
                     help="include direct-server multiplayer walks against this local game server")
     ap.add_argument("--server-jar", type=Path, default=None, metavar="server.jar",
                     help="the OpenRAC Server's jar (with its .env.defaults beside it): the walker runs its own "
-                         "servers and the hosts of listed games for the routes that need them")
+                         "server for the online routes")
     ap.add_argument("--java", default="java", help="the program that runs --server-jar")
     ap.add_argument("--no-catalog", dest="catalog", action="store_false",
                     help="give the routes no OPENRAC_SERVER_CATALOG (a --server-jar older than the policy offer)")
@@ -1035,13 +793,13 @@ def main() -> int:
     ap.add_argument("--list", action="store_true", help="the routes and their steps")
     ap.add_argument("--window-size", default=WINDOW_SIZE, metavar="WxH",
                     help="the window (and pictures); larger windows need longer waits per picture")
+    ap.add_argument("--aspect", default=ASPECT, metavar="W:H", help="the picture's shape, as the settings write it")
     a = ap.parse_args()
-    globals()["WINDOW_SIZE"] = a.window_size
+    globals().update(WINDOW_SIZE=a.window_size, ASPECT=a.aspect)
     todo = [for_version(r, a.version) for r in routes(a.version) if not a.only or r.name in a.only.split(",")]
     if a.list:
         for r in todo:
             note = f" [{r.fixture}]" if r.fixture else " [--server]" if r.profile else ""
-            note += f" (needs {', '.join(r.needs)})" if r.needs else ""
             print(r.name + note + ": " + ", ".join(s.name for s in r.steps))
         return 0
     if a.only:
@@ -1051,10 +809,7 @@ def main() -> int:
         if any(r.profile for r in todo) and not (a.server or a.server_jar):
             ap.error("online menu routes require --server 127.0.0.1:PORT or --server-jar")
     else:
-        # A fixture route runs by default when the walker raises everything it needs.
-        provided = set(HOOKS) | (SERVED if a.server_jar else set())
-        todo = [r for r in todo if (not r.fixture or (r.needs and set(r.needs) <= provided))
-                and (not r.profile or a.server or a.server_jar)]
+        todo = [r for r in todo if not r.fixture and (not r.profile or a.server or a.server_jar)]
     if not todo:
         ap.error("no matching menu routes")
     extra = []
@@ -1068,20 +823,16 @@ def main() -> int:
     a.out.mkdir(parents=True, exist_ok=True)
     out = a.out.resolve()
     a.exe, a.data = a.exe.resolve(), a.data.resolve()
-    # With --server-jar the online routes run against servers of the walker's own, one per variant
-    # of the lobby description, side by side. The rest run against --server (or no server).
+    # With --server-jar the online routes run against a server of the walker's own, side by side with
+    # the rest.
     own = [r for r in todo if r.profile and a.server_jar]
-    groups = {r.name: [r] for r in own if "game" in r.needs}
-    if any("game" not in r.needs for r in own):
-        groups["plain"] = [r for r in own if "game" not in r.needs]
     rest = [r for r in todo if r not in own]
-    with ThreadPoolExecutor(max(1, a.jobs)) as served:
-        pending = {v: served.submit(run_group, g, v, a, tuple(extra), out) for v, g in groups.items()}
-        with ThreadPoolExecutor(a.jobs) as pool:
-            results = list(pool.map(lambda r: run_route(r, a.exe, a.data, out, a.timeout, tuple(extra),
-                                                         a.server or ""), rest))
-        for done in pending.values():
-            results.extend(done.result())
+    with ThreadPoolExecutor(1) as served, ThreadPoolExecutor(a.jobs) as pool:
+        online = served.submit(run_online, own, a, tuple(extra), out) if own else None
+        results = list(pool.map(lambda r: run_route(r, a.exe, a.data, out, a.timeout, tuple(extra),
+                                                     a.server or ""), rest))
+        if online is not None:
+            results.extend(online.result())
     order = {r.name: n for n, r in enumerate(todo)}
     results.sort(key=lambda r: order[r["route"]])
     ok = report(results, a.out)

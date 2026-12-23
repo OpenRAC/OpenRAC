@@ -12,7 +12,7 @@ are the entry count times 16, then one 16-byte entry per text: the string's offs
 the text number (its key), and two more words (a flag and a sound index the code reads at +0xC).
 Strings end at a zero byte. text_get (func_00381F80) finds the entry whose key is the number.
 
-This reads that table, to name the screens of the multiplayer menus (docs/port/MULTIPLAYER_UI.md
+This reads that table, to name the screens of the multiplayer menus (docs/port/MULTIPLAYER_LOBBY.md
 section 9). Disc data is read, never kept.
 
     python3 port/game/rac3-pal/mp/text_table.py DISC.iso 0x10C7 [more numbers] [--language N]

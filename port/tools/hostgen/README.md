@@ -106,6 +106,10 @@ all (still assembly in the decompilation, or libraries) are stubs too,
 unless the game's `libraries.tsv` says the port writes them itself, or
 their assembly is there to translate (below).
 
+Inline assembly whose result the C after it uses (a square root, a cleared
+vector: `VALUE_OPS`) stops the build instead: its helper needs a C version in
+the port's own headers (`"headers"`), or the value is whatever memory held.
+
 ## Functions with no C: C from their assembly
 
 The decompilations keep what they have no C for as assembly files that each

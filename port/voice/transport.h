@@ -92,6 +92,27 @@ std::size_t Inbox<Capacity>::pop(
     return 0;
 }
 
+// Only authenticated, unique packets reach this counter. A late arrival fills its gap.
+struct SequenceTotals {
+    std::array<std::uint64_t, 4> high{};
+    std::uint64_t received = 0, expected = 0;
+
+    void record(const Message& message) {
+        auto& last = high[static_cast<std::size_t>(message.kind)];
+        if (message.sequence > last) {
+            const auto delta = message.sequence - last;
+            if (delta > UINT64_MAX - expected) {
+                return;
+            }
+            expected += delta;
+            last = message.sequence;
+        }
+        if (received < expected) {
+            ++received;
+        }
+    }
+};
+
 class Transport {
 public:
     Transport() = default;
@@ -106,6 +127,7 @@ public:
 
     void listen(bool enabled);
     bool connected();
+    unsigned network(std::uint64_t& received, std::uint64_t& expected);
     bool send(Kind kind, Bytes body);
     std::size_t speech(Buffer output, Kind& kind, unsigned& drops);
     std::size_t state(Buffer output, unsigned& drops);
@@ -124,6 +146,7 @@ private:
     std::atomic<bool> running_{false}, listening_{false};
     std::mutex lock_;
     StatePath path_;
+    SequenceTotals totals_;
     Inbox<256> movement_;
     Inbox<64> audio_;
     JoiningThread thread_;

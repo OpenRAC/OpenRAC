@@ -34,6 +34,7 @@
 #include "pal60_data.h"
 #include "rac3_coll_line.h"
 #include "rac3_screen.h"
+#include "ui2d.h"
 
 /* host/mp_foreign_class.c: once a map has its own classes, those it imports from other maps. */
 void rac3_mp_foreign_classes_load(int map);
@@ -57,6 +58,10 @@ void rac3_mp_foreign_classes_load(int map);
 
 /* The view context (UpdateViewContext's block, profile.cpp's view_context). */
 #define MAP_VIEW_CONTEXT RAC3_LADDR(39, 0x0025D6C0u)
+
+/* The view's half-angle tangents, across and up, in the view context. */
+#define VIEW_TAN_X 0xB0u
+#define VIEW_TAN_Y 0xB4u
 
 /* The view's scissor in the screen's pixels, as words of the view context, which the view layout
  * writes from its table: left, right (included), top and bottom (included). */
@@ -89,6 +94,9 @@ int func_L39_005B25C8(int a0, int a1, int a2, int a3);
 int rac3_sky_draw_shell(int shell, gaddr matrix);
 int rac3_part_proc(gaddr pool_word, gaddr highest_word, gaddr table);
 void rac3_world_quad(gaddr record, gaddr matrix, gaddr uploads, gaddr records, gaddr list);
+
+/* water_plane.c: draws the water plane of `moby`, the map's callback at `copy`. */
+void rac3_water_plane_map(int moby, gaddr copy);
 
 /* The boot program's sceDmaSend (dma.c). */
 void func_0012D938(gaddr channel, gaddr tag);
@@ -230,6 +238,28 @@ static inline int world_quad(int a0, int a1) {
 static float s_screen_w = 0.0f;
 static float s_screen_h = 0.0f;
 
+/* The shape (width over height) of the view being drawn as the window shows it, when it is one of two
+ * players' (widen_view), else 0. */
+static float s_view_aspect = 0.0f;
+
+float rac3_view_wider(void) {
+    const gaddr context = L39(MAP_VIEW_CONTEXT);
+    const float tan_x = GREF(float, context + VIEW_TAN_X),
+                tan_y = GREF(float, context + VIEW_TAN_Y);
+
+    /* The whole screen's view opens as the picture does; so does one the game has not set up. */
+    if (s_view_aspect <= 0.0f || !(tan_x > 0.01f && tan_y > 0.01f)) {
+        return openrac_game_picture_wider();
+    }
+
+    /* A player's view keeps the game's vertical angle and opens across to its shape
+     * (split_views.cpp): the game's horizontal angle for it is a few hundredths narrower. */
+    return tan_y * s_view_aspect / tan_x;
+}
+
+/* The maps' list buffers: a picture's views are recorded as one (frame_list_owner.h). */
+static rac3_map_lists s_map_lists;
+
 /* Reads the view's scissor as left, top, right and bottom, the last two one past the last pixel. */
 static void read_scissor(float out[4]) {
     const gaddr context = L39(MAP_VIEW_CONTEXT);
@@ -243,6 +273,7 @@ static void read_scissor(float out[4]) {
 /* Runs before the game's view layout `layout`: ends the view before it while the camera is still
  * the one it was drawn with, and takes the whole screen's size before a first view. */
 static void view_layout_before(int layout) {
+    s_view_aspect = 0.0f;
     openrac_frame_view_end();
 
     /* Before a first view the whole screen's size is taken, if layout 0 has not given it yet. */
@@ -269,6 +300,33 @@ static int first_layout_of_group(int layout) {
     return LAYOUT_TWO_PLAYERS;
 }
 
+/* Returns how many players share the screen in the group of layouts that holds `layout`. */
+static int players_of_group(int layout) {
+    if (layout >= LAYOUT_FOUR_PLAYERS) {
+        return 4;
+    }
+
+    return layout >= LAYOUT_THREE_PLAYERS ? 3 : 2;
+}
+
+/* Widens one of two players' views in a picture wider than the game's. A view's rectangle is
+ * recorded in shares of the whole picture's width, while the game's 2D keeps its shape in the
+ * middle: the rectangle as it stood was stretched with the picture, and the crosshair no longer
+ * marked the middle of the world behind it. It grows by the same width on both sides instead, so its
+ * middle stays under the crosshair, and the panel beside it moves out by as much
+ * (rac3_ui2d_split_panels). */
+static void widen_view(openrac_frame_viewport* rect) {
+    const float wider = openrac_game_picture_wider();
+    const float side = (wider - 1.0f) * s_screen_w * 0.5f;
+
+    /* The game's screen is 4:3 whatever its pixels are. */
+    s_view_aspect = (4.0f / 3.0f) * ((rect->x1 - rect->x0 + 2.0f * side) / s_screen_w)
+                    / ((rect->y1 - rect->y0) / s_screen_h);
+    /* From the picture's left edge, `side` left of the game's, in shares of its whole width. */
+    rect->x0 = rect->x0 / wider;
+    rect->x1 = (rect->x1 + 2.0f * side) / wider;
+}
+
 /* Runs after the game's view layout `layout`: layout 0 is the whole screen, any other a view of
  * it, which starts a view of the frame recorder. */
 static void view_layout_after(int layout) {
@@ -280,6 +338,11 @@ static void view_layout_after(int layout) {
     if (layout <= 0) {
         s_screen_w = r[2];
         s_screen_h = r[3];
+
+        /* After two players' views the game draws the frame round them; the loop lays the whole
+         * screen out again once the picture is sent. */
+        rac3_ui2d_split_panels(s_map_lists.in_views == 2);
+        rac3_map_views_end(&s_map_lists);
         return;
     }
     /* Each RenderView but the last sends its list, and the loop sends the last after the lines,
@@ -288,6 +351,8 @@ static void view_layout_after(int layout) {
      * buffer, then the header's buffer again with player 1's view, both HUDs, the black corners
      * and the divider. */
     openrac_game_picture_spans_sends();
+    rac3_ui2d_split_panels(0);
+    rac3_map_views_begin(&s_map_lists, players_of_group(layout));
 
     /* Without a screen size, or with an empty scissor, no view is started. */
     if (s_screen_w < 1.0f || s_screen_h < 1.0f || r[2] <= r[0] || r[3] <= r[1]) {
@@ -295,7 +360,12 @@ static void view_layout_after(int layout) {
     }
 
     const int view = layout - first_layout_of_group(layout);
-    const openrac_frame_viewport rect = {r[0], r[1], r[2], r[3]};
+    openrac_frame_viewport rect = {r[0], r[1], r[2], r[3]};
+
+    /* Three or four players' views share the width, with no panel beside them to move out. */
+    if (players_of_group(layout) == 2) {
+        widen_view(&rect);
+    }
 
     openrac_frame_screen(s_screen_w, s_screen_h);
     openrac_frame_view_begin(view, &rect);
@@ -441,16 +511,17 @@ static void view_layout_after(int layout) {
     }                                                                                              \
     void mp_func_L##m##_##list_init##__game(void);                                                 \
     void mp_func_L##m##_##list_init(void) {                                                        \
-        rac3_frame_list_rebuilt(mp_func_L##m##_##list_init##__game, L39(MAP_LIST_POINTER));        \
+        rac3_map_list_rebuilt(                                                                     \
+            &s_map_lists, mp_func_L##m##_##list_init##__game, L39(MAP_LIST_POINTER)                \
+        );                                                                                         \
     }                                                                                              \
     void mp_func_L##m##_##list_swap##__game(void);                                                 \
     void mp_func_L##m##_##list_swap(void) {                                                        \
-        rac3_frame_list_rebuilt(mp_func_L##m##_##list_swap##__game, L39(MAP_LIST_POINTER));        \
+        rac3_map_list_rebuilt(                                                                     \
+            &s_map_lists, mp_func_L##m##_##list_swap##__game, L39(MAP_LIST_POINTER)                \
+        );                                                                                         \
     }
 
-#define MP_MAP_UI(...)
-#define MP_MAP_HUD(...)
-#define MP_MAP_VU0(...)
 /* Each map's core load reports its classes' sizes once it has registered them, before it makes its
  * mobys: the classes the map imports from other maps are registered there (mp_foreign_class.c). */
 #define MP_MAP_CLASSES(m, class_sizes)                                                             \
@@ -459,5 +530,11 @@ static void view_layout_after(int layout) {
         const int result = mp_func_L##m##_##class_sizes##__game(entries, count, end);              \
         rac3_mp_foreign_classes_load(m);                                                           \
         return result;                                                                             \
+    }
+/* A map with open water round it (class 2871): its copy of the plane's draw callback
+ * (water_plane.c). Maps without have no line. */
+#define MP_MAP_WATER(m, water)                                                                     \
+    void mp_func_L##m##_##water(int moby) {                                                        \
+        rac3_water_plane_map(moby, 0x##water##u);                                                  \
     }
 #include "mp_maps.h"

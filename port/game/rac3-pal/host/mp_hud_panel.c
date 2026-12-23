@@ -11,6 +11,7 @@
 #include <rac3_version.h>
 #include <string.h>
 
+#include "mp_tab.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 
@@ -262,6 +263,17 @@ static gaddr page_slots(void) {
     return inner && inner < 0x02000000u ? inner : 0;
 }
 
+uint32_t mp_panel_page(int local) {
+    if ((unsigned)local >= 2 || !reachable()) {
+        return 0;
+    }
+    const int previous = (int)call_i(GUI_CONTEXT, 0, 0, 0);
+    call_i(GUI_USE, (uint32_t)local, 0, 0);
+    const gaddr page = page_slots();
+    call_i(GUI_USE, (uint32_t)previous, 0, 0);
+    return page;
+}
+
 /* The HUD's places in the player's page while the composer covers them (0: none taken). The
  * slots are emptied by hand, not through func_L01_00517918: that drops the slot's reference and
  * then collects every element left without one (func_003E5DC0), which would free the HUD's
@@ -272,6 +284,28 @@ static struct {
     int overlay;
     gaddr kept[PAGE_SLOTS];
 } hud_state[2];
+
+/* func_L39_005DF060 attaches the scoreboard to slot 0x18. func_003EDC80 tests flag 1
+ * at +0xC. Keep following that element while the composer has the GUI slots put away. */
+int mp_panel_scores(int local) {
+    if ((unsigned)local >= 2 || !reachable()) {
+        return 0;
+    }
+    const int previous = (int)call_i(GUI_CONTEXT, 0, 0, 0);
+    call_i(GUI_USE, (uint32_t)local, 0, 0);
+    const gaddr inner = page_slots();
+    const int slot = 0x18;
+    gaddr board = 0;
+    if (inner && inner <= GUEST_RAM_SIZE - 0xDCu) {
+        board = GREF(gaddr, PAGE_SLOT(inner, slot));
+        if (!board && hud_state[local].hidden
+            && hud_state[local].overlay == openrac_game_loaded_overlay()) {
+            board = hud_state[local].kept[slot];
+        }
+    }
+    call_i(GUI_USE, (uint32_t)previous, 0, 0);
+    return board && board <= GUEST_RAM_SIZE - 16 && (GREF(uint32_t, board + 12) & 1u);
+}
 
 void mp_panel_hud(int local, int shown) {
     if ((unsigned)local >= 2 || (!shown && !reachable())) {
@@ -318,6 +352,7 @@ void mp_panel_hud(int local, int shown) {
 }
 
 void mp_panel_tick(void) {
+    openrac_online.tab = mp_tab_services();
     if (!openrac_online.now) {
         return;
     }

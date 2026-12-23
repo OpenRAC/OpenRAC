@@ -8,12 +8,33 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* Check an untagged local name against the printable alphabet, reserved labels and an optional
+ * existing name. The hub owns the full directory and Unicode comparison. */
+int mp_text_name_allowed(const char* name, const char* taken);
+
 /* A strict bounded decoder. Returns the cleaned scalar count or zero for an invalid/empty line. */
 int mp_text_clean(char out[129], const uint8_t* bytes, size_t length, int filter);
 /* Convert cleaned UTF-8 to at most 62 printable glyphs plus a terminator. */
 void mp_text_game(char* out, size_t size, const char* text);
 /* The match HUD can use the full message and the lobby font's two-byte letters. */
 void mp_text_hud(char* out, size_t size, const char* text, const uint16_t* glyphs);
+
+/* Letters missing from the disc use the base glyph and a separately positioned mark. */
+enum mp_text_accent {
+    MP_ACUTE = 1,
+    MP_GRAVE,
+    MP_DOT,
+    MP_OGONEK,
+    MP_STROKE,
+    MP_DOTS,
+    MP_TILDE,
+    MP_HAT
+};
+
+/* Each nonzero entry in marks belongs to the first encoded byte of a base glyph. */
+void mp_text_marked(
+    char* out, uint8_t* marks, size_t size, const char* text, const uint16_t* glyphs
+);
 /* Localize the eight fixed quick ids in the console language. */
 const char* mp_text_quick(int language, int id);
 

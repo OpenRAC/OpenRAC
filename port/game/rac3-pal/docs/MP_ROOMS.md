@@ -140,12 +140,13 @@ callbacks use at most eight complete rows, with both local players retained.
 | Who is in the room, their session and account name | the Server's room protocol: PARTY_INFO, PARTY_JOINED, PARTY_LEFT, PARTY_SLOTS, PARTY_HOST_CHANGED, PARTY_END (`mp_net.c` calls `rac3_room_members_changed`) | `room.players[client]`, keyed by DME client index (the Server's stable slot) |
 | The settings slot each client plays in | the host's join handler (func_0019A6F8, channel 16; see 2.1). The room reads the settings' client words each frame | `room.slot_client[slot]` |
 | Name, clan, team, skin, READY | the room: a new player starts with its account name and the admission's clan, team and skin; then its own choices | `room.players[client]` |
-| READY, team, skin changes | Circle on the staging screen, the game's team and skin picker (screen 34, opened on Cross on your own row), and the game's own slot update (L39_006D4ED8, now answered by the room): the host's room applies them; a joiner sends `RELAY_ROOM_REQUEST` to the host | the host's room |
+| READY, team, skin changes | the online menus' READY and their team and skin picker (`mp_front_drive.c`), and the game's own slot update (L39_006D4ED8, now answered by the room): the host's room applies them; a joiner sends `RELAY_ROOM_REQUEST` to the host | the host's room |
 | The room every console shows | `RELAY_ROOM_STATE` from the host: on a change, on any membership change, and every 150 DME updates (3 s at 50 Hz; a late or lossy console catches up) | each console's `room.players` |
-| START | the host's: the Start button, or Cross on the game's START widget; refused unless every joiner is ready (the host counts as ready, as the game's own count does) | `rac3_room_start` |
+| START | the host's START in the online menus; refused unless every joiner is ready (the host counts as ready, as the game's own count does) | `rac3_room_start` |
 | The countdown | the game's own: START sets the match start time (settings +0x174, now + 4 s); the game's START shows `Starting...n` (text 0x1876, `func_L39_006C2C40`) from it and the room clock (net + 0x128) | `rac3_room_countdown` |
 | Host migration | PARTY_HOST_CHANGED: the new host's room already holds the last state it was sent and becomes the one that decides and sends. The game's own staging leaves on a host change (its DME host callback), so in practice a host leaving still ends the room | |
-| Results and scoreboard | the results block the map's end routine leaves (and the port's companions past 8, `rac3_mp_wide_end_results`), captured when level 39's results screen opens | `room.results`, by settings slot, empty names skipped |
+| Results and scoreboard | the results block the map's end routine leaves (and the port's companions past 8, `rac3_mp_wide_end_results`), read by the online menus while level 39's results screen is open | `rac3_mp_wide_results`, by settings slot, empty names skipped |
+| PLAY AGAIN | the room stays after a match. The host's press opens it again: the settings object goes back to what it was before START, with the same players. A guest's press asks the host with an ordinary slot request, which the host takes for that between a match's end and staging. Each console then drops the heroes' objects of the finished match and goes back to the staging screen when its player wants to; START waits until everyone is back and ready | `rac3_room_reopen`, `rac3_room_after_match` |
 
 The rule kept from the game: a new player in the room clears every joiner's READY (a fresh vote).
 In a team mode (the settings' team-play flag, +0x19D) the room puts a new player on the smaller of
@@ -203,22 +204,12 @@ and requests remain readable. Channel 17 carries leave and map-load updates.
 
 ### 3.4 The screens
 
-`mp_ui.c` draws the room (rows by slot, keyed by client) on the staging screen and the room's
-results on the scoreboard, in every room on the PAL disc (not only past 8). The vanilla description
-is built when the lobby is up (its skin choices are the game's own skin names) and adds:
-
-- a `status` text under the staging list, left empty since 2026-12-21: it named the port's Square
-  to a player's card, and Square is now the game's own (the rules, as on retail); the game shows the
-  ready count, START's state and the countdown itself;
-- Cross on the player's own row: first a `player` screen of the port's (TEAM, SKIN, READY, BACK),
-  since 2026-12-20 the game's own team and skin picker (screen 34, `func_L39_006878F0`, as
-  `func_L39_006C38E0` opens it), whose choices go to the room (`host/mp_ui.c`, `edit_player`).
-
-The core gained three generic calls for that (openrac/mp_ui.h): `openrac_mp_ui_open_modal`,
-`openrac_mp_ui_set_value` (a choice's value) and `openrac_mp_ui_set_text` (a text item with a
-`key`, which the schema now allows on text items). A server's description replaces the vanilla
-one; one without a `player` screen leaves Cross on the own row to the game's dialog (first eight
-rows).
+The online menus' STAGING and GAME OVER screens show the room and its results
+([MULTIPLAYER_UI.md](../../../../docs/port/MULTIPLAYER_UI.md)): `mp_front_state.c` reads the players
+with `rac3_room_player_at` and the results from what the map left (`rac3_mp_wide_results`). READY, a
+team or a skin chosen there goes to the room through `mp_front_drive.c`. The game's own staging
+screen runs unseen under them and takes the host's START (`rac3_mp_ui_start`), so its countdown and
+its map follow as they do offline.
 
 ### 3.5 Lobby-side sites dropped (15, level 39)
 
@@ -233,15 +224,12 @@ The room answers these four functions of level 39's staging code (`mp/libraries.
 | L39_006C45C8 | whether a staging row is this console's, and which of its slots | 006C4640, 006C4694 ea GS_CLIENT; 006C46B4 bound |
 
 Each wrap falls back to the game's own code outside a room (offline, NTSC-U, whose tables stay 8),
-where the game's 8 slots are all there is. Also gone, port side: `wide_start` and
-`wide_all_ready` (mp_ui.c), `rac3_mp_net_toggle_ready` and `OPENRAC_RAC3_PORT_READY` (READY is the
-room's on every console now).
+where the game's 8 slots are all there is.
 
 Kept on purpose (lobby side, still the game's): the staging screen's per-frame check L39_006C30A0
 (its READY branch for split-screen local players and its join answers; the START byte it sets is
 the room's, through its wrap), the staging handler L39_006C1730 and row fill L39_006C20B0, the
-team and skin picker L39_006CBC70 (opened from the native list through L39_006878F0, as
-L39_006C38E0 opens it, with the room taking its choices), the CREATE page, and every core site (DME admission, the slot
+team and skin picker L39_006CBC70, the CREATE page, and every core site (DME admission, the slot
 update handler 0x0019A4D0 that takes the maps' state 8).
 
 ## 4. What is widened, and where
@@ -597,7 +585,7 @@ load, store or call and its delay instruction against the PAL image.
   START. FFA uses the full slot as team. Its presence, color, results and
   ratings consumers are covered above.
 - The eight widget rows in the original results and staging screens remain
-  fixed. The native room supplies the wider lists. The Medius player-list
+  fixed. The online menus' lists show every player. The Medius player-list
   storage is separate from these slot arrays.
 - With `OPENRAC_RAC3_NET_LOG=1`, count `wide reset`, `wide create`,
   `wide destroy`, `wide join`, `wide leave`, `wide election`, `wide release`, `wide clamp`,

@@ -6,6 +6,7 @@
 // at a time, and one more may wait; a flood of links beyond that is dropped. Each link is read by
 // core/src/deeplink.rs (deeplink_parse), never fetched. The Browse view opens the same change set
 // with `openChangeSet`.
+import { account, receiveAccount } from "./account.svelte";
 import type { ModAction, ModError, WantedMod } from "./api";
 import {
   api,
@@ -76,7 +77,9 @@ export function receive(url: string | null | undefined): void {
   // A mod code's link is not an install link: modCodes.svelte.ts opens its review.
   if (!url || url.startsWith("openrac://modset/")) return;
 
-  if (changeSet.link === null) {
+  if (receiveAccount(url)) return;
+
+  if (changeSet.link === null && !account.page && !account.waiting.length) {
     void openLink(url);
   } else if (changeSet.queued === null && changeSet.link !== url) {
     changeSet.queued = url;
@@ -282,7 +285,7 @@ export function close(): void {
   const next = changeSet.queued;
 
   Object.assign(changeSet, empty());
-  if (next) void openLink(next);
+  if (next) receive(next);
 }
 
 /** Where links come from: the plugin, or the tests' stand-in. */
@@ -318,10 +321,10 @@ export async function startDeepLinks(source?: LinkSource): Promise<() => void> {
   }
 
   const stop = await source.onOpenUrl((urls) => {
-    receive(urls[0]);
+    urls.forEach(receive);
   });
 
-  receive((await source.getCurrent().catch(() => null))?.[0]);
+  (await source.getCurrent().catch(() => null))?.forEach(receive);
 
   return stop;
 }

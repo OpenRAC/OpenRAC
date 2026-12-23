@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cmath>
 #include <memory>
+#include <numbers>
 #include <thread>
 
 namespace openrac::voice {
@@ -16,6 +17,19 @@ std::int64_t milliseconds() {
                std::chrono::steady_clock::now().time_since_epoch()
     )
         .count();
+}
+
+// The next block of the test tone: 440 Hz, a quarter of full scale. `phase`: where the last ended.
+Mono tone_block(float& phase) {
+    constexpr float kTurn = 2.0F * std::numbers::pi_v<float>;
+    Mono block{};
+
+    for (auto& value : block) {
+        value = 0.25F * std::sin(phase);
+        phase = std::fmod(phase + kTurn * 440.0F / kRate, kTurn);
+    }
+
+    return block;
 }
 }  // namespace
 
@@ -84,10 +98,10 @@ struct Session::Worker {
     std::uint32_t revision = 0;
     Permission permission = Permission::Pending;
     bool testing = false, transmitting = false;
+    float tone_phase = 0;
+    std::int64_t tone_until = 0;  // The time the test tone has been made up to.
 
-    explicit Worker(Session& session) : owner(session) {
-        status.secondary = !owner.lease_->owned();
-    }
+    explicit Worker(Session& session) : owner(session) {}
 
     void network(const Scene& scene, std::int64_t now) {
         status.connected = owner.transport_.connected();
@@ -129,14 +143,17 @@ struct Session::Worker {
             status.separate_failed = output && !devices.open(false, output);
             retry_output = now + 3000;
         }
-        const bool request = !settings.mute && !settings.blocked && owner.lease_->owned()
+        // The test tone needs no microphone: no lease, no permission, no device.
+        const bool owned = settings.tone || owner.lease_->owned();
+        status.secondary = !owned;
+        const bool request = !settings.mute && !settings.blocked && owned
                              && (settings.test || !settings.push || settings.held);
         if (now >= next_permission) {
-            permission = microphone_permission(request);
+            permission = settings.tone ? Permission::Allowed : microphone_permission(request);
             next_permission = now + 40;
         }
         status.denied = permission == Permission::Denied;
-        const bool want = owner.lease_->owned() && capture.wanted(settings, now, permission);
+        const bool want = owned && capture.wanted(settings, now, permission);
         if (changed || input != settings.input || (!want && status.input)) {
             devices.close(true);
             capture.reset();
@@ -146,7 +163,7 @@ struct Session::Worker {
             status.meter = 0;
         }
         if (want && !status.input && now >= retry_input) {
-            status.input = devices.open(true, input);
+            status.input = settings.tone || devices.open(true, input);
             retry_input = now + 3000;
         }
         if (want && !status.input) {
@@ -161,6 +178,8 @@ struct Session::Worker {
             settings.scene.listener.spatial = false;
         }
         network(settings.scene, now);
+        // Older servers can only reject a voice frame with a short mute notice.
+        settings.mute = settings.mute || status.notice == 2;
         settings.blocked =
             !settings.test
             && (!status.connected || !settings.scene.local || !settings.scene.revision);
@@ -181,6 +200,12 @@ struct Session::Worker {
             devices.capture.discard();
             capture.reset();
             sending_until = 0;
+        }
+        if (settings.tone && status.input) {
+            // As a microphone would: every sample since the last turn, however late this one is.
+            for (tone_until = std::max(tone_until, now - 40); tone_until < now; tone_until += 10) {
+                devices.capture.push(tone_block(tone_phase));
+            }
         }
         if (devices.capture.available() > 8 * kBlock) {
             devices.capture.discard();
@@ -214,6 +239,7 @@ struct Session::Worker {
             }
         }
         status.speaking = mixer.speaking(now);
+        status.levels = mixer.levels();
         if (!settings.output) {
             owner.game_.push(block);
         } else if (!status.separate_failed) {
@@ -250,7 +276,9 @@ void Session::run() {
     while (active_.load()) {
         worker->audio(settings_.copy(), milliseconds());
         next += std::chrono::milliseconds(10);
-        next = std::max(next, std::chrono::steady_clock::now());
+        // Each turn plays 10 ms. A few late turns on a busy computer are made up for at once, so
+        // the voices do not break up; after a longer stop they go on from now.
+        next = std::max(next, std::chrono::steady_clock::now() - std::chrono::milliseconds(40));
         std::this_thread::sleep_until(next);
     }
 }

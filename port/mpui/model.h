@@ -25,6 +25,12 @@ struct Row {
 
     std::uint32_t accent = 0;  // Optional team stripe on the left.
     bool local = false;
+    // A named team, the public card and the radio state are independent of table text.
+    int team = -1;
+    int platform = -1;
+    int input = -1;
+    int voice = -1;
+    std::string device{};
 
     // Returns the cell of `field`, or an empty text when the row has none.
     std::string_view cell(std::string_view field) const;

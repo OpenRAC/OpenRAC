@@ -8,10 +8,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "mp_hud_panel.h"
 #include "mp_ping.h"
+#include "mp_wide.h"
 #include "openrac/ee.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
+#include "openrac/mp_badges.h"
 #include "ui_adapter.h"
 
 #define PING_HIT RAC3_LADDR(39, 0x0025F740u)
@@ -47,6 +50,159 @@ int mp_hud_size(float* w, float* h) {
     return 1;
 }
 
+float mp_hud_side(float width) {
+    return width == 512 ? (float)openrac_game_hud_side() : 0;
+}
+
+/* The team flag belongs to the current map's settings, as in mp_score_read. */
+static int team_hud(void) {
+    if (!openrac_online.active || !openrac_online.match || !openrac_online.hud.visible) {
+        return 0;
+    }
+    const gaddr gs = GREF(gaddr, RAC3_MADDR(0x00241640u));
+    return gs && gs <= GUEST_RAM_SIZE - 0x19Eu && GREF(uint8_t, gs + 0x19Du);
+}
+
+/* The current GUI page's table, as in frontbin func_003E66A0. Only read visible elements. */
+static gaddr radar_element(gaddr page, uint32_t id) {
+    const unsigned count = 0x400;
+    const gaddr table = 0x1CCu;
+    if (!page || page > GUEST_RAM_SIZE - table - count * 8u || (page & 3u)) {
+        return 0;
+    }
+    for (unsigned n = 0; n < count; ++n) {
+        const unsigned place = (id + (id % (count - 1) + 1) * n) % count;
+        const gaddr entry = page + table + 8 * place;
+        const gaddr item = GREF(gaddr, entry + 4);
+        if (!item) {
+            break;
+        }
+        if (GREF(uint32_t, entry) == id) {
+            /* func_003EDC80 skips elements without the visible flag. */
+            if (item > GUEST_RAM_SIZE - 0x54u || (item & 3u) || !(GREF(uint32_t, item + 12) & 1u)) {
+                return 0;
+            }
+            return item;
+        }
+    }
+    return 0;
+}
+
+/* Match the map's palette regardless of the current fade. */
+static int team_tint(const MpHud* hud, int team, uint32_t ink) {
+    return (ink >> 24) && (unsigned)team < 8 && !(((uint32_t)hud->team(team) ^ ink) & 0xFFFFFFu);
+}
+
+void mp_hud_radar(int local, const MpHud* hud) {
+    float w, h;
+    if ((unsigned)local >= 2 || !team_hud() || !mp_hud_size(&w, &h)) {
+        return;
+    }
+    const gaddr page = mp_panel_page(local);
+    if (!page) {
+        return;
+    }
+    uint32_t palette[8];
+    int ready = 0;
+    const float size = h < 300 ? 11 : 15;
+    /* The radar goes out to the right with the rest of the HUD (hud.c). */
+    const float side = mp_hud_side(w);
+    /* RADAR_LABEL in mp_wide.c advances once for each visible direction, not for every slot. */
+    for (unsigned id = 0x30004u; id <= 0x3000Bu; ++id) {
+        const gaddr item = radar_element(page, id);
+        if (!item) {
+            continue;
+        }
+        /* func_003EDB68 uses fractions of the local view. Keep the arrow tip clear. */
+        const float x = GREF(float, item + 0x10u) * w;
+        const float y = GREF(float, item + 0x14u) * h;
+        if (!(x >= 0 && x <= w && y >= 0 && y <= h)) {
+            continue;
+        }
+        /* Fetch the palette once per view, only when a direction is on screen. */
+        if (!ready) {
+            for (int i = 0; i < 8; ++i) {
+                palette[i] = (uint32_t)hud->team(i) & 0xFFFFFFu;
+            }
+            ready = 1;
+        }
+        /* The first sprite corner (func_003EF288) or the model tint (func_003EFF18). */
+        const uint32_t sprite = GREF(uint32_t, item + 0x38u);
+        const uint32_t model = GREF(uint32_t, item + 0x50u);
+        for (int team = 0; team < 8; ++team) {
+            const uint32_t ink = (sprite & 0xFFFFFFu) == palette[team] ? sprite : model;
+            if ((ink >> 24) && (ink & 0xFFFFFFu) == palette[team]) {
+                const float bx = fminf(w - size, fmaxf(size, x + (x < w / 2 ? size : -size)));
+                const float by = fminf(h - size, fmaxf(size, y));
+                openrac_mp_badge(MPUI_TEAM + team, bx + side, by + local * h, size, ink);
+                break;
+            }
+        }
+    }
+}
+
+/* Names are sixteen-byte fields in the map settings. A matching tint disambiguates namesakes. */
+static int printed_team(const MpHud* hud, gaddr text, int length, uint32_t ink) {
+    const int slots = rac3_mp_wide_slots();
+    for (int slot = 0; slot < slots && slot < PING_SLOTS; ++slot) {
+        const gaddr name = rac3_mp_wide_settings(0, slot);
+        if (!name || name > GUEST_RAM_SIZE - 16 || strnlen(G(name), 16) != (size_t)length
+            || memcmp(G(name), G(text), (size_t)length)) {
+            continue;
+        }
+        const gaddr hero = rac3_mp_wide_player(slot);
+        if (hero && hero <= GUEST_RAM_SIZE - 0x254Cu && !(hero & 3u)) {
+            const int team = GREF(int, hero + 0x2548u);
+            if (team_tint(hud, team, ink)) {
+                return team;
+            }
+        }
+    }
+    return -1;
+}
+
+void mp_hud_name(
+    const MpHud* hud,
+    float x,
+    float y,
+    float scale,
+    uint32_t ink,
+    uint32_t text,
+    int length,
+    int align
+) {
+    float w, h;
+    if (!team_hud() || !text || text > GUEST_RAM_SIZE - 17 || !(ink >> 24)
+        || !(scale > 0 && scale <= 4) || (unsigned)align > 8 || !mp_hud_size(&w, &h)) {
+        return;
+    }
+    const gaddr view = OPENRAC_LDATA(39, PING_VIEW);
+    const int top = GREF(int, view + 0x248);
+    const int local = top > 0;
+    const struct openrac_match_hud* overlay = &openrac_online.hud;
+    if (overlay->editor[local].open || overlay->scores[local]
+        || openrac_online.ping.selection[local]) {
+        return;
+    }
+    const int n = (int)strnlen(G(text), length >= 0 && length <= 16 ? (size_t)length : 17);
+    if (!n || n > 16) {
+        return;
+    }
+    const int team = printed_team(hud, text, n, ink);
+    if (team < 0) {
+        return;
+    }
+    /* FontPrint (func_0038E7E8) has three columns of alignment for each vertical anchor. */
+    const float width = (float)hud->width((int)text, n, scale);
+    const float size = h < 300 ? 11 : 15;
+    const float left = x - (align % 3) * width * 0.5f;
+    const float cy = y + (1 - align / 3) * size * 0.5f;
+    const float cx = left >= size ? left - size * 0.5f : left + width + size * 0.5f;
+    if (width > 0 && cx >= size / 2 && cx <= w - size / 2 && cy >= size / 2 && cy <= h - size / 2) {
+        openrac_mp_badge(MPUI_TEAM + team, cx, cy + top, size, ink);
+    }
+}
+
 /* BuildViewMatrices and func_L39_005872D8 leave the eye, camera rows and
  * lens read by profile.cpp. The next local view will replace all three. */
 int mp_ping_camera(PingCamera* c) {
@@ -64,6 +220,7 @@ int mp_ping_camera(PingCamera* c) {
         c->left[i] = GREF(float, rows + 0x10u + 4u * i);
         c->up[i] = GREF(float, rows + 0x20u + 4u * i);
     }
+    c->top = (float)GREF(int, view + 0x248);
     if (!mp_hud_size(&c->width, &c->height)) {
         return 0;
     }
@@ -81,7 +238,7 @@ int mp_ping_camera(PingCamera* c) {
         c->tx = GREF(float, view + 0xB0) * opened;
         c->ty *= opened;
     }
-    c->side = c->width == 512 ? (float)openrac_game_hud_side() : 0;
+    c->side = mp_hud_side(c->width);
     return unit(c->forward) && unit(c->left) && unit(c->up) && c->tx > 0.01f && c->tx < 20
            && c->ty > 0.01f && c->ty < 20;
 }
@@ -306,6 +463,17 @@ static void wheel(const PingHud* hud, const PingCamera* camera, int selection, i
         mp_hud_icon(hud->game->marker, style->texture, colour, x, y, 30 * s);
     }
     label(hud, selection, cx, cy + 77 * s, 128, 1);
+    const char* prompt = openrac_online.input == 5   ? "Swipe and release"
+                         : openrac_online.input == 4 ? "Arrows then release"
+                                                     : "Right stick then release";
+    GFRAME(text, 32);
+    const int n = (int)strlen(prompt);
+    memcpy(G(text), prompt, (size_t)n + 1);
+    const float size = .59f * s;
+    const float width = (float)hud->game->width((int)text, n, size);
+    const float sx = width > 168 * s ? size * 168 * s / width : size;
+    hud->game
+        ->print(cx, cy + 95 * s, sx, size, (int)0x8066CCFFu, (int)text, n, 1, 1, 0x80000000u, 1, 1);
 }
 
 /* Project against this player's optical axis. Behind the eye, keep the
@@ -342,7 +510,10 @@ void mp_ping_draw(
     const PingHud hud = {game, h < 300 ? 0.75f : 1.0f};
     const int saved = GREF(int, PING_FONT);
     int labels = 0;
-    for (int i = 0; i < PING_SLOTS * PING_LIMIT; i++) {
+
+    /* Hiding markers leaves the ping wheel and touch control available. */
+    const int count = openrac_game_option("game_ping_markers", 1) ? PING_SLOTS * PING_LIMIT : 0;
+    for (int i = 0; i < count; i++) {
         const PingMarker* m = markers + i;
         if (!m->id || m->expires <= now) {
             continue;
@@ -352,6 +523,14 @@ void mp_ping_draw(
         float x, y;
         const int edge = project(camera, m->point, 16 * hud.scale, &x, &y);
         icon(&hud, m->kind, x, y, edge ? 21 : 28, alpha);
+        const struct openrac_online_seat* seat = &openrac_online.seats[i / PING_LIMIT];
+        if (seat->session && seat->session == m->session && (unsigned)seat->team < 8) {
+            const float offset = (x < w / 2 ? 17 : -17) * hud.scale;
+            const unsigned ink = (mpui_team_ink(seat->team) & 0xFFFFFFu) | ((unsigned)alpha << 24);
+            openrac_mp_badge(
+                MPUI_TEAM + seat->team, x + offset, y + camera->top, 13 * hud.scale, ink
+            );
+        }
         if (!edge && !selection && left > PING_LIFE_MS - 2000) {
             if (!labels++) {
                 game->font(1);

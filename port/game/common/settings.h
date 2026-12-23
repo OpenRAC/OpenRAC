@@ -170,7 +170,7 @@ struct Settings {
     int aspect_custom_x = 16;
     int aspect_custom_y = 9;
     // Where the HUD goes in a wide picture.
-    Hud hud = Hud::Centre;
+    Hud hud = Hud::Edges;
     PictureBars picture_bars = PictureBars::Black;
     int gameplay_fov =
         kDefaultGameplayFov;  // Vertical field of view as a percentage of the gameplay camera.
@@ -428,6 +428,8 @@ struct Settings {
     // Options the game keeps in its own memory, which a console forgets at power off (keys
     // game_*; game_host.h, openrac_game_option): the port remembers them between runs.
     std::map<std::string, int, std::less<>> game_options;
+    // Empty slots use the game's localized quick messages.
+    std::array<std::string, 8> quick_phrases;
     // What the player bound each pad button to (keys bind_*, values as platform/bindings.h names
     // them: "Space,PadSouth"). Kept as the file wrote them, so this file needs nothing of SDL;
     // platform::set_bindings reads the names. A button with no binding keeps the port's default.

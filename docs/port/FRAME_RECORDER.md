@@ -109,7 +109,15 @@ so they say each frame that their picture spans its sends (`openrac_game_picture
 `openrac/picture.h`): no blank runs at those sends (one each held split screen at half the game's
 speed), and the window captures once, at the blank the game waits for, walking every list of the
 picture in the order last sent
-(`program/picture_lists.h`, section 4) and closing one recording with every view. Each view still
+(`program/picture_lists.h`, section 4) and closing one recording with every view. The game swaps its
+two list buffers before each view, and a swap normally starts a new recording
+(`openrac_frame_list_begin`), which would leave only the last view in the picture: from the first
+view until the whole screen is laid out again, rac3's maps start none, and the picture's one
+recording is given the buffer its last list is built in (`rac3_map_views_begin`,
+`host/frame_list_owner.h`). In a picture wider than 4:3, two players' views are given wider
+rectangles, each grown by the same width on both sides, so that the crosshair the game's 2D draws
+stays over the middle of its world; the panels beside the views go out to the picture's edges with
+them (`widen_view`, `rac3_ui2d_split_panels`). Each view still
 draws the mobys the game's MobyProc draws from that view's camera: the game's state at each view's
 world call is kept until the capture (`State::view_states`), and a moby goes in the views whose own
 camera's distance test it passes, at the strongest of their fades (`Kept::live_views`,
@@ -158,7 +166,7 @@ it with the world's liquids before the shrubs and the mobys. `EffectRenderer` dr
 same `apply_native` as a native quad (`OPENRAC_MATERIAL_MIPMAP` asks for a mip chain made from the
 image). 0 is returned (the caller draws the game's way) without a window, with
 `OPENRAC_UI_REPLAY`, or for a count, material or image out of range. First producer: rac3's open
-water plane (`rac3-pal/host/water_plane.c`, Florana, Marcadia, Daxx and nine more levels); the other
+water plane (`rac3-pal/host/water_plane.c`, Florana, Marcadia, Daxx, nine more levels and ten multiplayer maps); the other
 strips still come from the chain, except rac2's level water and sea sheets (`rac2/host/strips.c`). rac3's strip routine (`rac3-pal/host/render.c`) records every
 hand-built strip whose state its capture proves; those pass `OPENRAC_STRIP_CHAIN_DEPTH`, which leaves the
 depth write to the window's placement (before the mobys, as the chain's strips are).

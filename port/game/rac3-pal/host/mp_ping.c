@@ -7,8 +7,10 @@
 
 #include <rac3_version.h>
 
+#include "mp_hud_panel.h"
 #include "mp_net_internal.h"
 #include "openrac/game_host.h"
+#include "openrac/social.h"
 
 enum {
     PING_CANCEL = 4,
@@ -126,7 +128,8 @@ static int ping_audible(int32_t session, int local, int team) {
     for (int i = 0; i < openrac_online.count; i++) {
         const struct openrac_chat_member* member = openrac_online.members + i;
         if (member->session == session) {
-            return member->team == team && !(member->ping_muted & (1u << local));
+            return !mp_filters_blocked(session) && member->team == team
+                   && !(member->ping_muted & (1u << local));
         }
     }
     return 0;
@@ -261,18 +264,9 @@ static void ping_send(int local, int slot, int kind, PingPoint point) {
     list_swap                                                                                      \
 )                                                                                                  \
     [m] = mp_func_L##m##_##coll,
-#define MP_MAP_UI(...)
-#define MP_MAP_HUD(...)
-#define MP_MAP_VU0(...)
-#define MP_MAP_CLASSES(...)
 static const rac3_coll_line_fn ping_lines[56] = {
 #include "mp_maps.h"
 };
-#undef MP_MAP
-#undef MP_MAP_UI
-#undef MP_MAP_HUD
-#undef MP_MAP_VU0
-#undef MP_MAP_CLASSES
 
 /* func_L39_00588CE0 runs this after simulation and the retail reticle pass,
  * before changing the camera, scissor or player. No callback runs inside a ray. */
@@ -299,6 +293,10 @@ void mp_ping_view(int map, int local, const MpHud* hud) {
         } else {
             ping_log("drop=miss", srv.session, slot, 0);
         }
+    }
+    if (!openrac_online.hud.visible || openrac_online.hud.editor[local].open
+        || openrac_online.hud.scores[local] || mp_panel_scores(local)) {
+        return;
     }
     mp_ping_draw(
         &camera,

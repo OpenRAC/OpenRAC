@@ -8,7 +8,8 @@
  * WIDE_VIEW, the view block (+0x2C0 the clip constants' tangent, +0x2C8 and +0x2E0 its secant; the
  * vertical ones 4 bytes on), both as the loaded program's addresses, and wraps its list runners and
  * its sphere test with these. The view opens sideways by how much wider the picture is, and both
- * ways by how much the player's Field of View opens it (openrac_game_view_opened).
+ * ways by how much the player's Field of View opens it (openrac_game_view_opened). A game whose view
+ * may be wider than the picture's share (rac3's split screen) defines WIDE_PICTURE, that share.
  */
 #ifndef OPENRAC_WIDE_VIEW_LISTS_H
 #define OPENRAC_WIDE_VIEW_LISTS_H
@@ -19,6 +20,11 @@
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "wide_view.h"
+
+/* How many times wider than the game's the view being drawn is. */
+#ifndef WIDE_PICTURE
+#define WIDE_PICTURE openrac_game_picture_wider()
+#endif
 
 enum {
     WIDE_CULL_MATRIX = 0x100,  /* camera block: the cull matrix */
@@ -146,7 +152,7 @@ static float wide_wider_for(const unsigned char** flag, const char* key, float* 
     *taller = opened;
 
     /* With the fix off the view stays the game's own. */
-    return **flag ? openrac_game_picture_wider() * opened : 1.0f;
+    return **flag ? WIDE_PICTURE * opened : 1.0f;
 }
 
 /* A list's run, with the view opened by `wider` and `taller` for the callbacks' tests. */

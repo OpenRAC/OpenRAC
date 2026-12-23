@@ -22,6 +22,7 @@
 #include "../../common/lib/ui_quad.h"
 #include "game_protos.h"
 #include "mp/game_protos.h"
+#include "mp_ping.h"
 #include "openrac/frame.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
@@ -84,7 +85,7 @@ static int hud_send(const Rac3Ui2d* u, int tex, const openrac_game_ui_rect* q) {
 
     /* Without the HUD bank's tables for the texture, the older record draws it. */
     if (!rac3_hud_image(u->hud_entries, tex, &quad.image)) {
-        return openrac_ui_record(q, u->cursor);
+        return rac3_ui2d_record(q, u->cursor);
     }
     /* From the whole screen's top left, so a split-screen view's HUD lands in its own view. */
     int ox, oy;
@@ -107,7 +108,7 @@ static int hud_send(const Rac3Ui2d* u, int tex, const openrac_game_ui_rect* q) {
 
     openrac_frame_anchor(at < 0x02000000u ? at : 0);
 
-    return openrac_ui_draw_quad(&quad) || openrac_ui_record(q, u->cursor);
+    return rac3_ui2d_draw_quad(&quad) || rac3_ui2d_record(q, u->cursor);
 }
 
 /* Returns the TEX0 the game gives HUD texture `tex`. */
@@ -350,15 +351,36 @@ void func_L01_004BB4E0(int kind) {
     }
 MP_HUD(mp_func_L39_0059CB38, mp_func_L39_0059CD28, mp_func_L39_0059C910)
 
-#define MP_MAP(...)
-#define MP_MAP_UI(...)
-#define MP_MAP_HUD(m, sprite, gradient, tex0, send_image)                                          \
-    MP_HUD(mp_func_L##m##_##sprite, mp_func_L##m##_##gradient, mp_func_L##m##_##tex0)
-#define MP_MAP_VU0(...)
-#define MP_MAP_CLASSES(...)
+/* How far out a match's HUD goes in the view being drawn. A match has the single-player HUD's
+ * widgets, and its screens are drawn by each map's copy of func_003B3158, so they go out as
+ * func_L01_00478B10's do. The pause menu, the respawn map and the reticles are across the middle and
+ * stay; what the port draws of a match's HUD itself (mp_chat_hud.c, mp_ping_hud.c) adds the same
+ * width to its own places. */
+static int match_side(void) {
+    float width, height;
+
+    return mp_hud_size(&width, &height) ? (int)mp_hud_side(width) : 0;
+}
+
+/* Lines down the picture's left side, printed one by one, long ones past its middle: each moves by
+ * the HUD's width, not by where its own middle lies. */
+#define MP_LEFT_LINES(name)                                                                        \
+    int name(void) {                                                                               \
+        rac3_ui2d_text_shift((float)-match_side());                                                \
+        const int result = name##__game();                                                         \
+        rac3_ui2d_text_shift(0);                                                                   \
+        return result;                                                                             \
+    }
+
+#define MP_MAP_HUD(m, sprite, gradient, tex0, send_image, screens, kills, leavers)                 \
+    MP_HUD(mp_func_L##m##_##sprite, mp_func_L##m##_##gradient, mp_func_L##m##_##tex0)              \
+    int mp_func_L##m##_##screens(int view) {                                                       \
+        rac3_ui2d_split_screens();                                                                 \
+        openrac_ui_place_begin(match_side());                                                      \
+        const int result = mp_func_L##m##_##screens##__game(view);                                 \
+        openrac_ui_place_end();                                                                    \
+        return result;                                                                             \
+    }                                                                                              \
+    MP_LEFT_LINES(mp_func_L##m##_##kills)                                                          \
+    MP_LEFT_LINES(mp_func_L##m##_##leavers)
 #include "mp_maps.h"
-#undef MP_MAP
-#undef MP_MAP_UI
-#undef MP_MAP_HUD
-#undef MP_MAP_VU0
-#undef MP_MAP_CLASSES

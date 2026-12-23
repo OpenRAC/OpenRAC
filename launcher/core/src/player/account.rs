@@ -1,6 +1,12 @@
 //! The launcher owns setup, approval and recovery. The page receives public state
 //! and the single setup response containing the words.
 
+mod claims;
+mod notices;
+#[cfg(test)]
+mod recovery_tests;
+mod website;
+
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -28,11 +34,15 @@ pub struct Request {
     extra: String,
     #[serde(default)]
     password: String,
+    #[serde(default)]
+    origin: String,
+    #[serde(default)]
+    device: String,
 }
 
 impl Request {
     pub fn refresh_social(&self) -> bool {
-        matches!(self.action.as_str(), "refresh" | "unlock" | "confirm" | "recover" | "finish" | "cancel")
+        matches!(self.action.as_str(), "refresh" | "unlock" | "system" | "confirm" | "recover" | "finish" | "cancel")
     }
 }
 
@@ -63,16 +73,23 @@ pub struct View {
     ready: u64,
     blocked: u64,
     recovered: u64,
+    reason: notices::Reason,
     replace: bool,
+    storage: &'static str,
+    remembered: bool,
+    queued: bool,
+    claim_result: String,
+    website: Option<website::Question>,
 }
 
 #[derive(Default)]
 pub struct Player {
+    approval: Option<website::Approval>,
     setup: Option<Setup>,
     linking: Option<Device>,
     active: Option<Arc<Device>>,
     vault: std::path::PathBuf,
-    social: Arc<std::sync::Mutex<crate::social::Session>>,
+    social: Arc<crate::social::Shared>,
     view: View,
     hub: String,
 }
@@ -85,6 +102,10 @@ fn name_hex(name: &str) -> Result<String> {
 }
 
 fn status(text: &str, device: &Device) -> Result<View> {
+    public_status(text, &device.root, device.id())
+}
+
+fn public_status(text: &str, root: &str, id: String) -> Result<View> {
     let invalid = "The hub didn't send a valid profile.";
     let parts: Vec<_> = text.split(':').collect();
     let ["ok", version, name, devices, recovered, ready, blocked] = parts.as_slice() else {
@@ -104,15 +125,23 @@ fn status(text: &str, device: &Device) -> Result<View> {
         return Err(invalid.into());
     }
     let number = |s: &str| s.parse::<u64>().map_err(|_| invalid.to_owned());
-    let id = device.id();
+    let version = number(version)?;
+    if !(1..u64::MAX).contains(&version) {
+        return Err(invalid.into());
+    }
     let active = devices.contains(&id);
     Ok(View {
         state: if active { "active" } else { "revoked" },
-        tag: device.root[..4].to_uppercase(),
+        tag: root[..4].to_uppercase(),
         device: id,
         devices,
+        message: if active && name.is_empty() {
+            "Choose a player name now. No wait is needed.".into()
+        } else {
+            String::new()
+        },
         name,
-        version: number(version)?,
+        version,
         ready: number(ready)?,
         blocked: number(blocked)?,
         recovered: number(recovered)?,
@@ -122,12 +151,13 @@ fn status(text: &str, device: &Device) -> Result<View> {
 
 impl Player {
     fn activate(&mut self, device: Device, file: &Path, phrase: &str) -> Result<()> {
-        device.save(file, phrase)?;
+        device.save_player(file, phrase)?;
         self.local(device);
         Ok(())
     }
 
     fn local(&mut self, device: Device) {
+        self.approval = None;
         self.view = View {
             state: "active",
             tag: device.root[..4].to_uppercase(),
@@ -154,32 +184,20 @@ impl Player {
         if reply == "deleted" {
             self.active = None;
             self.view.state = "revoked";
+            self.view.reason = notices::Reason::Deleted;
             self.view.message = "This account was deleted.".into();
             return Ok(());
         }
-        let current = status(&reply, device)?;
-        let pending = file.with_extension("claim");
-        let mut current = current;
-        current.replace = self.view.replace;
-        if current.state == "revoked" {
-            self.active = None;
-        } else if let Ok(text) = std::fs::read_to_string(&pending) {
-            if let Some((target, record)) = text.split_once('\n') {
-                if target == self.hub
-                    && record.starts_with(&format!("openrac-id-v1:{}:{}:claim:", device.root, current.version + 1))
-                {
-                    match hub.ask(&format!("apply:{record}"), "") {
-                        Ok(reply) => current = status(&reply, device)?,
-                        Err(e) if e == OFFLINE => return Err(e),
-                        Err(e) => current.message = e,
-                    }
-                }
-                if target == self.hub {
-                    let _ = std::fs::remove_file(pending);
-                }
-            }
+        let mut current = status(&reply, device)?;
+        if current.state == "active" {
+            self.retry(hub, file, &mut current)?;
         }
+        current.replace = self.view.replace;
         self.view = current;
+        if self.view.state == "revoked" {
+            self.observe(hub, file, false);
+            self.active = None;
+        }
         Ok(())
     }
 
@@ -208,6 +226,7 @@ impl Player {
                 self.local(device);
                 self.hub = crate::multiplayer::address(host, port);
                 self.sync(&hub, file);
+                self.observe(&hub, file, false);
             }
             return Ok(result);
         }
@@ -215,7 +234,7 @@ impl Player {
             return Err("Refresh your player key on the selected hub first.".into());
         }
         let device = self.device()?;
-        let result = self.social.lock().map_err(|_| "Restart the launcher.")?.run(&hub, device, file, &request);
+        let result = self.social.run(&hub, device, file, &request);
         if let Ok(view) = &result {
             self.view.ready = view.ready;
             self.view.blocked = view.blocked;
@@ -231,16 +250,21 @@ impl Player {
     }
 
     /// All hub work is called on a blocking worker. Never include the request in diagnostics.
-    pub fn run(&mut self, file: &Path, host: &str, port: u16, request: Request) -> Result<View> {
+    pub fn run(&mut self, file: &Path, host: &str, port: u16, mut request: Request) -> Result<View> {
         self.vault = file.to_owned();
         let hub = Hub { host, port };
         let address = crate::multiplayer::address(host, port);
         let action = request.action.as_str();
         let value = request.value.as_str();
         if self.view.state.is_empty() {
-            self.view.state = if file.is_file() { "locked" } else { "guest" };
+            if let Some(device) = Device::resume(file) {
+                self.local(device);
+            } else {
+                self.view.state = if file.is_file() { "locked" } else { "guest" };
+            }
         }
         if self.hub != address {
+            self.approval = None;
             self.social = Arc::default();
             self.hub = address;
             self.view.name.clear();
@@ -248,7 +272,13 @@ impl Player {
         }
         match action {
             "state" => {}
+            "website" => return self.website(&hub, value, &request.origin),
+            "approve" => self.approve(&hub, value)?,
+            "decline" => self.approval = None,
+            "linked" => self.linked_account(&hub, value)?,
             "lock" => {
+                super::boot::forget(file);
+                self.approval = None;
                 self.active = None;
                 self.setup = None;
                 self.linking = None;
@@ -271,12 +301,17 @@ impl Player {
                 self.activate(device, file, &request.passphrase)?;
                 self.sync(&hub, file);
             }
-            "unlock" => {
-                self.local(Device::unlock(file, &request.passphrase)?);
+            "forgetVault" => super::system::forget(file)?,
+            "unlock" | "system" => {
+                self.local(Device::open(
+                    file,
+                    (action == "unlock").then_some(request.passphrase.as_str()),
+                    action == "unlock" && value == "remember",
+                )?);
                 self.sync(&hub, file);
             }
-            "refresh" if self.active.is_some() => self.sync(&hub, file),
-            "refresh" => {}
+            "refresh" | "watch" if self.active.is_some() => self.sync(&hub, file),
+            "refresh" | "watch" => {}
             "check" => {
                 let mut result = self.view.clone();
                 result.message =
@@ -305,14 +340,16 @@ impl Player {
                 let temp = tempfile::NamedTempFile::new_in(folder)
                     .map_err(|_| "Could not save your new player key.")?
                     .into_temp_path();
-                device.save(&temp, &request.passphrase)?;
+                let secret = device.seal(&temp, &request.passphrase)?;
                 let reply = hub.ask(&format!("apply:{record}"), "")?;
                 let recovered = status(&reply, &device)?;
                 if recovered.state != "active" {
                     return Err("The hub didn't confirm your new device.".into());
                 }
                 // The staged file already contains the new authenticated ciphertext.
+                super::boot::forget(file);
                 temp.persist(file).map_err(|_| "Could not save your new key. Recover again with your paper.")?;
+                super::boot::remember(file, &secret);
                 self.local(device);
                 self.view = recovered;
             }
@@ -349,8 +386,29 @@ impl Player {
                 self.activate(device, file, &request.passphrase)?;
                 self.view = current;
             }
-            "replace" => self.view.replace = value == "yes",
+            "replace" if !cfg!(target_os = "android") => self.view.replace = value == "yes",
             "link" | "revoke" | "delete" | "claim" | "migrate" | "cancel" => {
+                if !request.device.is_empty() && request.device != self.device()?.id() {
+                    return Err("Your player key changed. Open the link again.".into());
+                }
+                if action == "delete" && !value.is_empty() {
+                    self.linked_account(&hub, value)?;
+                }
+                if action == "migrate" {
+                    if request.password.is_empty() || request.password.len() > 72 {
+                        return Err("Check your password. It can be up to 72 bytes.".into());
+                    }
+                    let device = self.device()?;
+                    let mut reply = hub.ask(&format!("status:{}", device.root), "")?;
+                    if reply == "missing" && !device.certificate.contains('~') && !device.certificate.is_empty() {
+                        reply = hub.ask(&format!("apply:{}", device.certificate), "")?;
+                    }
+                    let view = status(&reply, device)?;
+                    if view.state != "active" || !view.name.is_empty() {
+                        return Err("Use a player key that doesn't have a name yet.".into());
+                    }
+                    self.view = view;
+                }
                 if action == "cancel" {
                     self.refresh(&hub, file)?;
                 }
@@ -377,10 +435,15 @@ impl Player {
                 };
                 let record = event(&device.key, &device.root, self.view.version + 1, action, &arg);
                 let password = if action == "migrate" { request.password.as_str() } else { "" };
-                match hub.ask(&format!("apply:{record}"), password) {
+                let result = hub.ask(&format!("apply:{record}"), password);
+                zeroize::Zeroize::zeroize(&mut request.password);
+                match result {
                     Ok(reply) if action == "delete" && reply == "deleted" => {
                         let profile = device.career_path(file);
                         crate::social::forget_local(file, &device.id());
+                        let _ = std::fs::remove_file(file.with_extension("watch"));
+                        super::boot::forget(file);
+                        let _ = super::system::forget(file);
                         self.active = None;
                         self.view = View {
                             state: "guest",
@@ -395,23 +458,37 @@ impl Player {
                             }
                         }
                     }
-                    Ok(reply) => self.view = status(&reply, device)?,
-                    Err(e) if action == "claim" && e == OFFLINE => {
-                        std::fs::write(file.with_extension("claim"), format!("{}\n{record}", self.hub))
-                            .map_err(|_| "Could not save your signed name request.")?;
-                        self.view.message =
-                            "Your name will be requested when the hub returns. You can play under your key tag.".into();
+                    Ok(reply) => {
+                        let view = status(&reply, device)?;
+                        if action == "migrate"
+                            && (view.state != "active" || view.name != value || view.version != self.view.version + 1)
+                        {
+                            return Err("The hub didn't confirm the account link.".into());
+                        }
+                        if matches!(action, "migrate" | "claim") && self.queued(file) {
+                            let _ = std::fs::remove_file(file.with_extension("claim"));
+                        }
+                        self.view = view;
+                    }
+                    Err(e) if action == "claim" && (e == OFFLINE || e == super::hub::BUSY) => {
+                        self.queue(file, &record)?;
                     }
                     Err(e) => return Err(e),
                 }
             }
             _ => return Err("This action isn't available now.".into()),
         }
+        if matches!(action, "watch" | "refresh" | "confirm" | "recover" | "finish" | "unlock" | "system" | "cancel") {
+            self.observe(&hub, file, matches!(action, "watch" | "refresh"));
+        }
+        self.view.storage = super::system::label();
+        self.view.remembered = super::system::saved(file);
         Ok(self.view.clone())
     }
 
     fn sync(&mut self, hub: &Hub, file: &Path) {
         if let Err(message) = self.refresh(hub, file) {
+            self.view.queued = self.queued(file);
             self.view.message = message;
         }
     }
@@ -420,6 +497,14 @@ impl Player {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unnamed_account_can_choose_immediately() {
+        let device = Device::new("ab".repeat(32)).unwrap();
+        let current = status(&format!("ok:4::{}:0:0:0", device.id()), &device).unwrap();
+        assert!(current.name.is_empty() && current.message.contains("No wait"));
+        assert_eq!(current.version, 4);
+    }
 
     #[test]
     fn recovery_wait_and_cancel_state() {
@@ -460,6 +545,22 @@ mod tests {
         assert_eq!(signer.answer(&game_request(&one)).split(':').nth(3), Some("0"));
         player.active = None;
         assert_eq!(signer.answer(&game_request(&one)), "refused");
+    }
+
+    #[test]
+    fn no_or_an_unanswered_question_never_replaces_the_other_game() {
+        let mut player = Player::default();
+        player.local(Device::new("aa".repeat(32)).unwrap());
+        let server = ed25519_dalek::SigningKey::from_bytes(&[3; 32]);
+        let mut signer = player.signer(&"11".repeat(16)).unwrap().with_prompt(|_, answer| answer(false));
+        for _ in 0..2 {
+            assert_eq!(signer.answer(&game_request(&server)).split(':').nth(3), Some("0"));
+            assert_eq!(signer.answer("openrac-sign CONFLICT GAME"), "asked");
+        }
+        let mut signer = signer.with_prompt(|_, _| {});
+        assert_eq!(signer.answer(&game_request(&server)).split(':').nth(3), Some("0"));
+        assert_eq!(signer.answer("openrac-sign CONFLICT GAME"), "asked");
+        assert_eq!(signer.answer(&game_request(&server)).split(':').nth(3), Some("0"));
     }
 
     #[cfg(unix)]

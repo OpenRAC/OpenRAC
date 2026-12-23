@@ -10,6 +10,7 @@
  * (the players spinner). The city list is mp_cities.c, the stats requests are mp_stats.c. */
 
 #include "mp_net_internal.h"
+#include "mp_rooms.h"
 #include "mp_social.h"
 #include "mp_text.h"
 
@@ -113,6 +114,9 @@ int32_t mp_net_login_id(void) {
 
 /* A city gets its own challenge on its own link, after its feature offer. */
 void mp_net_srv_ensure(void) {
+    if (mp_resume_active()) {
+        return;
+    }
     /* A game server named directly (no hub), whose link went (srv_lost): greeted again under the
      * login's name, so the lobby is not left without a server until the player logs in again. */
     if (net_login.direct) {
@@ -216,6 +220,7 @@ static int lobby_filter_city(const uint8_t* req, size_t size) {
 /* The session ended at the hub (the game logs out): the game server's link goes with it, unless
  * this console is in a game there. */
 static void hub_logout(void) {
+    mp_servers_close();
     /* Closing the authenticated link releases its stats grant. Signed logins have no token. */
     if (hub.stream != NULL) {
         mp_net_link_close(&hub);
@@ -368,6 +373,11 @@ static int32_t net_host_max_players(int32_t game) {
 
 static gaddr create_locals;
 static gaddr create_players; /* the page's players spinner, from its constructor */
+static int create_seats;     /* the players here of a game the front end makes, 0 none */
+
+void mp_net_create_seats(int seats) {
+    create_seats = seats;
+}
 
 /* The generated constructor takes and returns the same guest address. Earlier
  * PAL headers spell that word int, while pointer prototypes use gaddr. */
@@ -397,9 +407,11 @@ int mp_net_local_players(void) {
  * has not set net+12 yet. CREATE still owns the locals spinner at this point.
  * The retail Find Game screen uses LIST then JOIN. The server's direct FIND
  * shares the same tail and omits the description or code. */
-static void admission_request(int op, const char* label) {
+void mp_net_admission(int op, const char* label) {
     int locals = mp_net_local_players();
-    if (op == PARTY_CREATE && create_locals) {
+    if (op == PARTY_CREATE && create_seats) {
+        locals = create_seats;
+    } else if (op == PARTY_CREATE && !mp_match_creating() && create_locals) {
         locals = GREF(int32_t, create_locals + SPINNER_VALUE) == 2 ? 2 : 1;
     }
     if (srv.locked && srv.unlocking < 0) {
@@ -430,7 +442,7 @@ static void admission_request(int op, const char* label) {
 }
 
 /* A game list can be requested immediately after a change of city. */
-static void request_list(void) {
+void mp_net_request_list(void) {
     if (srv.locked && srv.unlocking < 0) {
         srv.unlocking = 0;
     }
@@ -491,13 +503,13 @@ void mp_net_lobby_ready(void) {
         return;
     }
     if (lobby.list_waiting) {
-        request_list();
+        mp_net_request_list();
     }
     if (lobby.create_waiting) {
-        admission_request(PARTY_CREATE, lobby.own.name);
+        mp_net_admission(PARTY_CREATE, lobby.own.name);
     }
     if (lobby.join_waiting) {
-        admission_request(PARTY_JOIN, lobby.join_code);
+        mp_net_admission(PARTY_JOIN, lobby.join_code);
     }
 }
 
@@ -566,6 +578,7 @@ static lobby_roster active_roster(void) {
     /* In a wider room keep this console's rows selectable even when it
      * joined after the eighth player. Keep retail order at normal widths. */
     const int passes = room.capacity > MEDIUS_PLAYERS ? 2 : 1;
+    int32_t named[MEDIUS_PLAYERS] = {0};
     for (int pass = 0; settings && pass < passes; pass++) {
         for (int i = 0; i < room.capacity && result.count < MEDIUS_PLAYERS; i++) {
             const int client = GREF(int16_t, rac3_mp_wide_settings(0xE0, i));
@@ -576,6 +589,17 @@ static lobby_roster active_roster(void) {
             const int k = result.count++;
             result.account[k] = GREF(int32_t, rac3_mp_wide_settings(0x150, i));
             memcpy(result.name[k], G(rac3_mp_wide_settings(0, i)), RAC3_ROOM_NAME - 1);
+
+            /* The name every other screen shows is the server's ("Guest host"); a second seat on
+             * the same console has only its own. */
+            int second = 0;
+            for (int n = 0; n < k; n++) {
+                second |= named[n] == m->id;
+            }
+            named[k] = m->id;
+            if (!second && m->name[0]) {
+                snprintf(result.name[k], RAC3_ROOM_NAME, "%.15s", m->name);
+            }
         }
     }
     /* Medius can ask for its own roster before the DME session is joined. */
@@ -624,8 +648,35 @@ static void srv_advert(const game_advert* a) {
     }
 }
 
-/* Reads an advert of `n` bytes from `r` into `a`; 0 when it is short or of another version, and the
- * bytes are skipped either way. */
+/* L39_006CC360 packs the weapon flags and skill tier into separate bytes.
+ * L39_006BD290 shows four tiers, with eight added for the second set. */
+static int advert_fields(const game_advert* ad) {
+    const uint32_t skill = (uint32_t)ad->skill;
+    const uint32_t tier = skill >> 24;
+    const uint32_t options = (uint32_t)ad->field3;
+    /* The channel is zero before selection, world 2 in the lobby or a quick match level. */
+    if (ad->level != 0 && ad->level != M_WORLD_LOBBY && (ad->level < 40 || ad->level > 55)) {
+        return 0;
+    }
+    if ((skill & 0x00FFFF00u) || (tier > 4 && (tier < 9 || tier > 12)) || (options & 0x00038700u)
+        || (ad->host_type != 0 && ad->host_type != 4) || ad->roster.count > ad->max_players) {
+        return 0;
+    }
+    /* The game's world report clears all 256 stats bytes (MP_PROTOCOL.md 4.3). */
+    static const uint8_t empty[256] = {0};
+    return !memcmp(ad->stats, empty, sizeof empty)
+           && mp_advert_valid(
+               ad->min_players,
+               ad->max_players,
+               ad->level,
+               ad->rules,
+               options,
+               ad->status,
+               ad->max_players
+           );
+}
+
+/* Skip the entire advert on failure. Lists and invitations share the same checks. */
 int mp_net_advert_read(game_advert* a, reader* r, size_t n) {
     memset(a, 0, sizeof *a);
 
@@ -638,6 +689,7 @@ int mp_net_advert_read(game_advert* a, reader* r, size_t n) {
 
     const uint8_t* p = r->p;
     const int version = p[0];
+    int valid = n <= 512 && memchr(p + 41, 0, 64) != NULL;
     int32_t w[10];
 
     memcpy(w, p + 1, sizeof w);
@@ -657,7 +709,9 @@ int mp_net_advert_read(game_advert* a, reader* r, size_t n) {
     if (n > ADVERT_BASE) {
         reader rows = {p + ADVERT_BASE, n - ADVERT_BASE};
         const int count = mp_net_rd_u8(&rows);
-        if (count <= MEDIUS_PLAYERS && rows.n == (size_t)count * (4 + ADVERT_NAME)) {
+        if (count > MEDIUS_PLAYERS || rows.n != (size_t)count * (4 + ADVERT_NAME)) {
+            valid = 0;
+        } else {
             a->roster.count = count;
             for (int i = 0; i < count; i++) {
                 a->roster.account[i] = mp_net_rd_i32(&rows);
@@ -670,7 +724,11 @@ int mp_net_advert_read(game_advert* a, reader* r, size_t n) {
     r->p += n;
     r->n -= n;
 
-    return version == ADVERT_VERSION;
+    if (!valid || version != ADVERT_VERSION || !advert_fields(a)) {
+        memset(a, 0, sizeof *a);
+        return 0;
+    }
+    return 1;
 }
 
 /* Sends this console's game settings to the server as its party's advert. */
@@ -768,6 +826,19 @@ static int select_city(int city) {
     return 1;
 }
 
+int mp_net_city_enter(int k) {
+    const int slot = k >= 0 && k < lobby.regions_count ? mp_net_city_slot(k) : -1;
+
+    if (slot < 0 || room.in) {
+        return 0;
+    }
+
+    lobby.city = lobby.channel_city = 40 + slot;
+    GREF(int32_t, NET_BLOCK + 0x70) = lobby.city;
+
+    return select_city(lobby.city);
+}
+
 /* Returns the listed game with world id `world`, or NULL when the list does not have it. */
 static const listed_game* lobby_game(int32_t world) {
     /* The game list is short, so it is searched in order. */
@@ -778,7 +849,7 @@ static const listed_game* lobby_game(int32_t world) {
         }
     }
 
-    return NULL;
+    return mp_match_game(world);
 }
 
 /* Answers the game's waiting login request with `status`, the account id and the lobby world. */
@@ -801,6 +872,7 @@ void mp_net_lobby_reply_locations(void) {
     uint8_t reply[0x64];
 
     mp_net_city_snapshot();
+    mp_city_open();
     /* Each region the hub lists is one city record, the last one marked EndOfList. */
     for (int i = 0; i < lobby.regions_count; i++) {
         const int slot = mp_net_city_slot(i);
@@ -955,10 +1027,12 @@ void mp_net_lobby_reply_join(int32_t status, int32_t world) {
     const lobby_reply* r = mp_net_lobby_reply_of(1, 0xF3);
     uint8_t reply[0xBC];
 
-    mp_net_lobby_start(reply, r, lobby.join_req, status);
-    put32(reply + M_BODY, get32(lobby.join_req + 0x50));
-    lobby_connect_info(reply + 0x20, world);
-    mp_net_lobby_push(r->reply_cls, r->reply_type, reply, r->size);
+    if (!mp_match_finish(status == M_SUCCESS)) {
+        mp_net_lobby_start(reply, r, lobby.join_req, status);
+        put32(reply + M_BODY, get32(lobby.join_req + 0x50));
+        lobby_connect_info(reply + 0x20, world);
+        mp_net_lobby_push(r->reply_cls, r->reply_type, reply, r->size);
+    }
     lobby.join_waiting = 0;
     memset(lobby.join_req + 0x30, 0, MP_PASSWORD_BYTES);
     if (status != M_SUCCESS) {
@@ -971,8 +1045,10 @@ void mp_net_lobby_reply_create_failed(void) {
     const lobby_reply* r = mp_net_lobby_reply_of(1, 0xF4);
     uint8_t reply[0x20];
 
-    mp_net_lobby_start(reply, r, lobby.create_req, -987);
-    mp_net_lobby_push(r->reply_cls, r->reply_type, reply, r->size);
+    if (!mp_match_finish(0)) {
+        mp_net_lobby_start(reply, r, lobby.create_req, -987);
+        mp_net_lobby_push(r->reply_cls, r->reply_type, reply, r->size);
+    }
     lobby.create_waiting = 0;
     memset(lobby.create_req + 0x78, 0, MP_PASSWORD_BYTES);
     lobby.own_valid = 0;
@@ -1193,6 +1269,10 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
 
     /* Level 39 uses the same list callbacks for the hub and player details. */
     if (mp_social_request(r, req, size)) {
+        const int action = r->cls << 8 | r->type;
+        if (action == LOBBY_IGNORE_ADD_REQUEST || action == LOBBY_IGNORE_REMOVE_REQUEST) {
+            mp_room_refresh();
+        }
         return;
     }
 
@@ -1288,7 +1368,7 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
         case LOBBY_CHAT_TEXT_CHECK_REQUEST: {
             /* func_L39_006DD608 spins until this reply. No network round trip. */
             char text[129];
-            if (size != 0x6c || !mp_chat_check(req + 0x2c, text) || !mp_chat_check_send(text)) {
+            if (size != 0x6c || !mp_chat_check(req + 0x2c, text)) {
                 put32(reply + M_STATUS, -0x3c7);
             } else {
                 mp_text_game((char*)reply + M_BODY, 64, text);
@@ -1492,13 +1572,6 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
             }
             break;
         }
-        case LOBBY_ACCOUNT_INFO_REQUEST:
-            /* Preserve the host's offline career fallback for game settings. */
-            if (openrac_env_string("OPENRAC_RAC3_MP_BUDDIES") != NULL && size >= 0x2C
-                && (uint32_t)get32(req + 0x28) - MP_SOCIAL_MOCK_ID < 8) {
-                put32(reply + M_STATUS, M_NO_RESULT);
-            }
-            break;
         case LOBBY_CHANNEL_CREATE_REQUEST:
             put32(reply + M_BODY, M_WORLD_LOBBY);
             break;
@@ -1544,7 +1617,7 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
             lobby.list_waiting = 1;
             lobby.list_ms = lobby.listed_ms = mp_net_host_ms();
             if (srv.login == LOGIN_READY) {
-                request_list();
+                mp_net_request_list();
             }
             return;
         case LOBBY_GAME_CREATE_REQUEST: /* a party hosted, its settings its advert */
@@ -1570,7 +1643,7 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
             lobby.create_waiting = 1;
             lobby.create_ms = mp_net_host_ms();
             if (srv.login == LOGIN_READY) {
-                admission_request(PARTY_CREATE, lobby.own.name);
+                mp_net_admission(PARTY_CREATE, lobby.own.name);
             }
             return;
         case LOBBY_GAME_JOIN_REQUEST: { /* own game at once, another's once the server took us in */
@@ -1583,7 +1656,7 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
             memcpy(lobby.join_req, req, sizeof lobby.join_req);
 
             /* This console's own game is joined at once, as its party already holds it. */
-            if (world == M_WORLD_OWN && room.in) {
+            if (room.in && world == room.world) {
                 mp_net_lobby_reply_join(M_SUCCESS, world);
                 return;
             }
@@ -1613,7 +1686,7 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
                 return;
             }
             if (srv.login == LOGIN_READY) {
-                admission_request(PARTY_JOIN, g->code);
+                mp_net_admission(PARTY_JOIN, g->code);
             }
             return;
         }

@@ -20,7 +20,8 @@
   import JobProgress from "$components/JobProgress.svelte";
   import Menu from "$components/Menu.svelte";
   import ModsSwitch from "$components/ModsSwitch.svelte";
-  import PlayerAccount from "$components/PlayerAccount.svelte";
+  import PlayerNotice from "$components/PlayerNotice.svelte";
+  import PlayerProfile from "$components/PlayerProfile.svelte";
   import ProgressBar from "$components/ProgressBar.svelte";
   import RegionChip from "$components/RegionChip.svelte";
   import RendererChip from "$components/RendererChip.svelte";
@@ -180,6 +181,7 @@
           </div>
         {/if}
 
+        <PlayerNotice />
         <FolderPrompt primary={false} />
         {#if app.library?.actionsError}
           <div class="panel notice">
@@ -316,7 +318,7 @@
                 <Icon name="play" />Play online
               </button>
             {/if}
-            <PlayerAccount />
+            <PlayerProfile />
           </section>
         {/if}
 

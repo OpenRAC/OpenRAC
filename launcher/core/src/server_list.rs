@@ -70,6 +70,8 @@ struct City {
     /// over TLS (CHANNEL2), so a change either way needs review again.
     #[serde(default)]
     locked: bool,
+    #[serde(default)]
+    ms: Option<u32>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -147,6 +149,7 @@ impl Saved {
             policy: status.policy.clone(),
             origins,
             locked: status.locked,
+            ms: Some(status.ms.min(65535)),
         });
         self.cities.sort_by_key(|c| c.slot);
         self.selected = Some(slot);
@@ -177,6 +180,19 @@ impl Saved {
         }
         Ok(value)
     }
+}
+
+/// A separate optional column set keeps older games on the v1 catalogue.
+pub(crate) fn city_status() -> Result<String> {
+    let saved = Saved::load()?;
+    let mut rows = vec!["1".to_owned()];
+    for c in saved.cities {
+        if !valid_key(&c.key) || c.slot >= 32 {
+            return Err("Invalid city data.".into());
+        }
+        rows.push(format!("{}\t{}\t{}\t{}", c.slot, c.key, u8::from(c.locked), c.ms.unwrap_or(0).min(65535)));
+    }
+    Ok(rows.join("\n"))
 }
 
 pub(crate) fn catalog() -> Result<String> {
@@ -334,7 +350,12 @@ impl Browser {
                             format!("Community list · {} · {}", source.name, &source.key[4..12])
                         };
                         for entry in entries {
-                            add(&mut self.roots, &entry.address, &entry.name, from.clone(), Some(&entry.key), false);
+                            let origin = if source.key == official.key {
+                                format!("{from} · Deletion policy {}", entry.deletion_policy)
+                            } else {
+                                from.clone()
+                            };
+                            add(&mut self.roots, &entry.address, &entry.name, origin, Some(&entry.key), false);
                         }
                     }
                     Err(e) => self.warnings.push(format!("{} · {e}", source.name)),
@@ -496,6 +517,15 @@ pub fn run(hub: &str, request: Request) -> Result<View> {
         Request::Probe { addresses } => {
             browser.visible(&browser.rows(&saved), &addresses)?;
             save = false;
+            for c in &mut saved.cities {
+                if let Some(Ok(live)) = browser.probes.get(&c.address) {
+                    if live.key == c.key && live.locked == c.locked && live.policy == c.policy {
+                        c.ms = Some(live.ms.min(65535));
+                        c.region.clone_from(&live.region);
+                        save = true;
+                    }
+                }
+            }
         }
         Request::Open => {
             refresh = browser.hub != hub || now < browser.checked || now >= browser.next;
@@ -669,6 +699,9 @@ mod tests {
             // A locked city is reviewed like any other; its password is asked for in the game.
             saved.accept("locked:7770", &wire::example(2), &[]).unwrap();
             assert!(saved.cities[0].locked);
+            saved.cities[0].ms = Some(83);
+            saved.save().unwrap();
+            assert!(city_status().unwrap().ends_with("\t1\t83"));
             saved.cities.clear();
             saved.selected = None;
             for i in 0..32 {

@@ -14,6 +14,8 @@
 
 /* Retire every observation on a change of server generation. */
 void mp_fairplay_start(uint32_t generation);
+/* Append one target's most recent minute to a manual report. */
+void mp_fairplay_evidence(int32_t session);
 /* Save and test the remote placement bit across the game's net update. */
 int mp_fairplay_placement(uint32_t player);
 void mp_fairplay_remote(int map, uint32_t player, int pending);

@@ -676,6 +676,40 @@ void test_game_options_load_from_the_file(const std::filesystem::path& file) {
     CHECK(settings::game_option("game_sound_volume", -1) == -1);
     CHECK(settings::game_option("game_playback", -1) == -1);
     CHECK(settings::game_option("game_missing", 7) == 7);
+    settings::get().quick_phrases[0] = "Cześć! A = B";
+    settings::get().quick_phrases[7] = "one\ngame_voice = 1";
+    settings::save();
+    settings::load(file);
+    CHECK(settings::get().quick_phrases[0] == "Cześć! A = B");
+    CHECK(settings::get().quick_phrases[7].empty());
+    CHECK(!settings::game_option("game_voice", 0));
+    std::ofstream(file) << "game_phrase_8 = wrong\ngame_phrase_7 = " << std::string(129, 'x')
+                        << "\ngame_phrase_1 = " << std::string(128, 'z') << "\n";
+    settings::load(file);
+    CHECK(settings::get().quick_phrases[1].size() == 128);
+    CHECK(settings::get().quick_phrases[7].empty());
+}
+
+// Both menus persist the same device key, match preferences and wheel text.
+void test_online_preferences(const std::filesystem::path& file) {
+    namespace settings = openrac::settings;
+    std::ofstream(file) << "";
+    settings::load(file);
+    settings::set_game_option("game_voice_input", 9701);
+    settings::set_game_option("game_chat_events", 0);
+    settings::set_game_option("game_ping_markers", 0);
+    settings::set_game_option("game_score_badges", 0);
+    settings::set_game_option("game_voice_overlay", 0);
+    settings::get().quick_phrases[4] = "Meet at the base!";
+    settings::set_game_option("game_quick_n", 4);
+    settings::load(file);
+    CHECK(settings::game_option("game_voice_input", 0) == 9701);
+    CHECK(!settings::game_option("game_chat_events", 1));
+    CHECK(!settings::game_option("game_ping_markers", 1));
+    CHECK(!settings::game_option("game_score_badges", 1));
+    CHECK(!settings::game_option("game_voice_overlay", 1));
+    CHECK(settings::game_option("game_quick_n", 0) == 4);
+    CHECK(settings::get().quick_phrases[4] == "Meet at the base!");
 }
 
 // An option the game sets is saved and read back at the next load; setting the value it already
@@ -954,7 +988,7 @@ std::vector<std::string> picture_keys() {
     std::vector<std::string> keys = {
         "aspect",
         "aspect_custom",
-        "hud",
+        "hud_place",
         "picture_bars",
         "gameplay_fov",
         "render_scale",
@@ -1055,7 +1089,7 @@ void test_a_default_save_writes_the_default_words(const std::filesystem::path& f
          {"\ndisplay_mode = windowed\n",
           "\naspect = 4:3\n",
           "\naspect_custom = 16:9\n",
-          "\nhud = centre\n",
+          "\nhud_place = edges\n",
           "\nanisotropy = auto\n",
           "\nsun_shadow_distance = level\n",
           "\nfill_shadow_distance = level\n",
@@ -1145,7 +1179,7 @@ void test_window_and_picture_keys_round_trip(const std::filesystem::path& file) 
     want.aspect = settings::Aspect::Custom;
     want.aspect_custom_x = 21;
     want.aspect_custom_y = 9;
-    want.hud = settings::Hud::Edges;
+    want.hud = settings::Hud::Centre;
     want.gameplay_fov = 115;  // a five-point step between 80 and 120
     want.render_scale = 75;
     want.msaa = 8;
@@ -1889,6 +1923,7 @@ void test_each_setting(const std::filesystem::path& file) {
 // Runs the tests of the file's own rules and the game's options, in order, on `file`.
 void test_the_file_and_its_rules(const std::filesystem::path& file) {
     test_game_options_load_from_the_file(file);
+    test_online_preferences(file);
     test_game_options_are_saved_when_they_change(file);
     test_bindings_survive_a_save(file);
     test_first_start_display(file);

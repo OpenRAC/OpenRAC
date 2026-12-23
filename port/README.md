@@ -95,7 +95,7 @@ Its sources, shaders, tools and tests are in [`enhanced/`](enhanced/README.md).
 | [audio/](audio/README.md), [media/](media/README.md) | The sound engine; the movie decoder |
 | [extract/](extract/README.md) | `openrac-extractor`: sets a game up from the player's disc |
 | [android/](android/README.md) | The Android build |
-| [mpui/](mpui/README.md) | The native multiplayer screens: lobby lists, staging, scoreboards and the servers' UI descriptions, drawn through each game's own 2D routines ([MULTIPLAYER_UI.md](../docs/port/MULTIPLAYER_UI.md)) |
+| [mpui/](mpui/README.md) | The online menus, every screen after the login, and the older lists and servers' UI descriptions ([MULTIPLAYER_UI.md](../docs/port/MULTIPLAYER_UI.md)) |
 | [common/](common/README.md) | What every module may use: log, crash report, JSON reader, the PS2's float arithmetic, small helpers |
 | [tests/](tests) | The port's tests |
 | [docs/](../docs/CODING_CONVENTIONS.md) | The coding conventions |
@@ -199,6 +199,8 @@ OpenRAC's rules hold here ([CONTRIBUTING.md](../CONTRIBUTING.md),
 - Nothing from a disc is committed: no data, code bytes, microcode or media.
 - Library replacements are written from what the game's code shows and what
   is public about each API, never from Sony's code or documentation.
+- Pass player text as data to a literal format. GCC and Clang builds of the port's C
+  and game host sources treat `-Wformat-security` diagnostics as errors.
 - Generated C and build output stay in build trees (`port/build/` is ignored).
 - Code follows [docs/CODING_CONVENTIONS.md](../docs/CODING_CONVENTIONS.md):
   layout ([.clang-format](.clang-format)), comments, naming, ownership,

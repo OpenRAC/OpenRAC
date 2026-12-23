@@ -1575,6 +1575,66 @@
     "L39:0024DEE0": {
       "is": "0024DFE0",
       "why": "the same instruction of the same code: func_L01_003E4428 (NTSC-U func_L01_003E2638) +0x14, 7 of 7 places agree"
+    },
+    "L39:00246674": {
+      "is": "002467F4",
+      "why": "the same instruction of the same code: func_L39_006793D8 (NTSC-U func_L39_006769E0) +0xE8, 5 of 5 places agree"
+    },
+    "L39:002466E4": {
+      "is": "00246864",
+      "why": "the same instruction of the same code: func_L39_0067A4E0 (NTSC-U func_L39_00677AE8) +0xAC, 1 of 1 places agree"
+    },
+    "L39:0024D000": {
+      "is": "0024D100",
+      "why": "the same instruction of the same code: func_L39_006793D8 (NTSC-U func_L39_006769E0) +0xAC, 7 of 7 places agree"
+    },
+    "L39:0024DE00": {
+      "is": "0024DF00",
+      "why": "the same instruction of the same code: func_L39_00553148 (NTSC-U func_L39_005527F8) +0x13C, 8 of 8 places agree"
+    },
+    "L39:00352CE0": {
+      "is": "00352DE0",
+      "why": "between the same code's 0x00352B58 and 0x00352D10, both moved by +0x100 (NTSC-U 0x00352C58, 0x00352E10)"
+    },
+    "L39:00352CEC": {
+      "is": "00352DEC",
+      "why": "between the same code's 0x00352B58 and 0x00352D10, both moved by +0x100 (NTSC-U 0x00352C58, 0x00352E10)"
+    },
+    "L39:00352D00": {
+      "is": "00352E00",
+      "why": "between the same code's 0x00352B58 and 0x00352D10, both moved by +0x100 (NTSC-U 0x00352C58, 0x00352E10)"
+    },
+    "L39:00352D10": {
+      "is": "00352E10",
+      "why": "the same instruction of the same code: func_L39_0067A4E0 (NTSC-U func_L39_00677AE8) +0x14, 1 of 1 places agree"
+    },
+    "L39:0024BA04": {
+      "is": "0024BB04",
+      "why": "between the same code's 0x0024BA00 and 0x0024BA08, both moved by +0x100 (NTSC-U 0x0024BB00, 0x0024BB08)"
+    },
+    "L39:0025DDC0": {
+      "is": "0025DEC0",
+      "why": "the same instruction of the same code: func_L39_00589538 (NTSC-U func_L39_005883C8) +0x4C, 1 of 1 places agree"
+    },
+    "L39:0024667C": {
+      "is": "002467FC",
+      "why": "the same instruction of the same code: func_L39_00679630 (NTSC-U func_L39_00676C38) +0x68, 8 of 8 places agree"
+    },
+    "L39:00246680": {
+      "is": "00246800",
+      "why": "the same instruction of the same code: func_L39_00679630 (NTSC-U func_L39_00676C38) +0x60, 1 of 1 places agree"
+    },
+    "L39:0024D010": {
+      "is": "0024D110",
+      "why": "the same instruction of the same code: func_L39_00679630 (NTSC-U func_L39_00676C38) +0x58, 10 of 10 places agree"
+    },
+    "L39:0024D014": {
+      "is": "0024D114",
+      "why": "the same instruction of the same code: func_L39_00679630 (NTSC-U func_L39_00676C38) +0x38, 2 of 2 places agree"
+    },
+    "L39:0024BA00": {
+      "is": "0024BB00",
+      "why": "the same instruction of the same code: func_L39_00589538 (NTSC-U func_L39_005883C8) +0x24, 1 of 1 places agree"
     }
   },
   "mp_hostgen": {
@@ -1584,6 +1644,7 @@
     "serial": "SCUS_973.53",
     "frame_rate": 60,
     "tick_rate": 60,
+    "headers": null,
     "sources": [],
     "sources_why": "NTSC-U's multiplayer is translated from its own disc, as before: PAL's executable and level 39 C (rac3-pal/mp/hostgen.json \"sources\") is not yet checked against NTSC-U's code, so none of the keys that read that C are carried",
     "skip": null,
@@ -1615,6 +1676,11 @@
         "image": "baserom/SCUS_973.53.iso"
       },
       "signatures": {
+        "func_001434C0": null,
+        "func_00147600": null,
+        "func_001765D8": null,
+        "func_0027C5E0": null,
+        "func_00290428": null,
         "func_L39_004DE950": null,
         "func_L39_00504950": null,
         "func_L39_00510878": null,
@@ -1695,7 +1761,16 @@
         "func_L39_006C0588": "int (void *)",
         "func_L39_006C1AB0": "int (void *, int, void *)",
         "func_L39_006C1BD8": "int (void *, int)",
-        "func_L39_006D2750": "int (void *, int, void *, int, int, int, void *)"
+        "func_L39_006D2750": "int (void *, int, void *, int, int, int, void *)",
+        "func_L39_005883C8": "void (int)",
+        "func_L39_006C0C60": "int (void *, int, int, int)",
+        "func_L39_006C9630": "int (void *)",
+        "func_L39_006C9668": "void (void *, int)",
+        "func_L39_006C9850": "void (void *, int, int)",
+        "func_L39_006C9870": "void (void *, void *)",
+        "func_L39_006C9968": "int (int, void *)",
+        "func_L39_006D0D50": "int (void *, int, void *, int, int, int)",
+        "func_L39_006D12A8": "int (void *, void *, int, int)"
       },
       "signatures_why": "the prototypes of the functions the shared multiplayer host files define (gen/host_shared), as those files have them"
     },
@@ -1768,6 +1843,14 @@
     "0x004B0A98": {
       "is": "0x004B0918",
       "why": "level 39 keyboard pages selected by func_L39_006AA0F0. Verified the 45 English keys at 0x004B0918 in the US level ELF and the four following 0x208-byte tables by unique byte matches on both discs"
+    },
+    "0x00247914": {
+      "is": "0x00247A74",
+      "why": "level 39's screen manager (0 before the lobby is up): $gp - 0x6AC with PAL's $gp 0x00247FC0, $gp - 0x6CC with NTSC-U's 0x00248140; the place mp_result_marks.h always used"
+    },
+    "0x00248450": {
+      "is": "0x002485A0",
+      "why": "level 39's eight weapon name texts: the only place in each disc's level 39 program that holds 0xAA3, 0xB8, 0xD31, 0xD32, 0xD2F, 0xD30, 0x14D4, 0x38"
     },
     "0x00248130": {
       "is": "0x002482B0",

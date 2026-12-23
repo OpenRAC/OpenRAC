@@ -77,6 +77,9 @@ public:
     // Draws the game's image `sprite` (the skin's own numbering) stretched over `rect`.
     virtual void sprite(const Rect& rect, int sprite) = 0;
 
+    // A player or team mark in a row, with the same ink as the native HUD.
+    virtual void badge(const Rect& rect, int mark, std::uint32_t ink) = 0;
+
     // Returns the colour the game gives `part` of a modal screen's panel.
     virtual std::uint32_t colour(PanelPart part) const = 0;
 

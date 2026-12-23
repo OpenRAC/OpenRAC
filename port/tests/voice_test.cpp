@@ -54,12 +54,19 @@ void wire() {
         packet[i] ^= 1;
         CHECK(!receiver.open(bytes.first(i), plain, decoded));
     }
+    SequenceTotals totals;
     CHECK(receiver.open(sender.seal(Kind::Voice, payload, second), plain, decoded));
+    totals.record(decoded);
+    CHECK(totals.received == 1 && totals.expected == 2);
     CHECK(receiver.open(bytes, plain, decoded));
+    totals.record(decoded);
+    CHECK(totals.received == 2 && totals.expected == 2);
     CHECK(decoded.sequence == 1 && std::ranges::equal(decoded.body, payload));
     CHECK(!receiver.open(bytes, plain, decoded));
     CHECK(receiver.open(sender.seal(Kind::State, payload, second), plain, decoded));
     CHECK(decoded.sequence == 1 && decoded.kind == Kind::State);
+    totals.record(decoded);
+    CHECK(totals.received == 3 && totals.expected == 3);
     CHECK(!receiver.open(Bytes(packet), plain, decoded));
     Packet maximum{};
     const auto fits = sender.seal(Kind::State, Bytes(maximum).first(1200 - kOverhead), second);
@@ -174,6 +181,14 @@ void capture() {
         input = tone();
         CHECK(gate.process(settings, input, 700 + i * 10, level).empty());
     }
+    // A mute closes capture even during a local test and rejects queued speech.
+    settings.mute = true;
+    CHECK(!gate.wanted(settings, 800, Permission::Allowed));
+    settings.test = false;
+    for (int i = 0; i < kSaver / kBlock; ++i) {
+        input = tone();
+        CHECK(gate.process(settings, input, 810 + i * 10, level).empty());
+    }
     Session session;
     session.tick(settings, false);
     CHECK(!session.ready() && !session.status().input);
@@ -241,15 +256,17 @@ void jitter() {
         CHECK(!full.add(1, frame, 260));
     }
     CHECK(full.delay() == 200);
-    // New burst, including the packet arriving exactly at the 200 ms playout deadline.
-    for (unsigned i = 0; i < 6; ++i) {
+    // A sixth 40 ms packet only fits after one frame plays.
+    for (unsigned i = 0; i < 5; ++i) {
         CHECK(full.add(20 + i, frame, 800 + i * 40));
     }
+    CHECK(!full.add(25, frame, 1000));
     CHECK(full.pull(999, decoder, result) == 0);
     CHECK(full.pull(1000, decoder, result) == kNormal);
     CHECK(full.recovery() == Jitter::Recovery::None);
-    CHECK(full.add(26, frame, 1040));
+    CHECK(full.add(25, frame, 1000));
     CHECK(full.pull(1040, decoder, result) == kNormal);
+    CHECK(full.add(26, frame, 1040));
 }
 
 void mix() {
@@ -280,7 +297,12 @@ void mix() {
     const auto peak = std::ranges::max(block);
     CHECK(peak > .01F && peak <= .4F);
     CHECK(mixer.speaking(100)[3] == 4);
+    for (const float level : mixer.levels()) {
+        CHECK(level > 0 && level <= 1);
+    }
     CHECK(mixer.accept(scene, body, 420));
+    // A new occupant cannot inherit the previous speaker's peak.
+    CHECK(mixer.levels()[0] == 0);
     scene.teams = true;
     scene.team = 1;
     scene.sources[4].team = 0;
@@ -305,6 +327,67 @@ void mix() {
     CHECK(first > std::ranges::max(block));
     mixer.render(scene, 610, block);
     CHECK(std::ranges::max(block) == 0);
+}
+
+// A team departure fades for two blocks. A listener change or a silent peer cuts immediately.
+void test_team_departure() {
+    Encoder encoder;
+    Encoded compressed{};
+    std::array<float, kNormal> pcm{};
+    for (int i = 0; i < kNormal; i += kBlock) {
+        std::ranges::copy(tone(), pcm.begin() + i);
+    }
+    const Bytes packet = encoder.encode(pcm, compressed);
+    Packet message{};
+    write32(message, 3);
+    write32(Buffer(message).subspan(4), 1);
+    std::ranges::copy(packet, message.begin() + 12);
+    const auto render = [&](bool leave, bool change_team, bool mute) {
+        Mixer mixer;
+        Scene scene{};
+        scene.local = scene.revision = 1;
+        scene.teams = true;
+        scene.team = scene.sources[0].team = 0;
+        scene.sources[0].session = 3;
+        CHECK(mixer.accept(scene, Bytes(message).first(12 + packet.size()), 0));
+        Stereo block{};
+        mixer.render(scene, 80, block);
+        ++scene.revision;
+        scene.sources[0].session = leave ? 0 : 3;
+        scene.sources[0].team = mute ? 0 : 1;
+        scene.sources[0].volume = mute ? 0.F : 1.F;
+        scene.team = change_team ? 1 : 0;
+        mixer.render(scene, 90, block);
+        const float first = std::ranges::max(block);
+        mixer.render(scene, 100, block);
+        const float second = std::ranges::max(block);
+        mixer.render(scene, 110, block);
+        CHECK(std::ranges::max(block) == 0);
+        CHECK((leave && !change_team) ? first > second && second > 0 : first == 0 && second == 0);
+    };
+    render(true, false, false);
+    render(true, true, false);
+    render(false, false, false);
+    render(false, false, true);
+}
+
+// Count the Opus allocations as well as all four jitter queues, device rings and UDP inboxes.
+void test_voice_budget() {
+    constexpr std::size_t kBuffers = sizeof(Session) + sizeof(Devices) + sizeof(Mixer)
+                                     + sizeof(Capture) + sizeof(Status) + sizeof(Settings)
+                                     + 2 * sizeof(Packet) + 2 * sizeof(Mono) + 2 * sizeof(Stereo);
+    const auto encoder = static_cast<std::size_t>(opus_encoder_get_size(1));
+    const auto decoder = static_cast<std::size_t>(opus_decoder_get_size(1));
+    CHECK(kBuffers + encoder + 4 * decoder < 1'000'000);
+}
+
+// The second desktop game can listen but cannot acquire the first game's microphone.
+void test_two_instances() {
+#if !defined(__ANDROID__) && !defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
+    const CaptureLease first;
+    const CaptureLease second;
+    CHECK(!second.owned());
+#endif
 }
 
 void spectator() {
@@ -345,6 +428,9 @@ int main() {
     capture();
     jitter();
     mix();
+    test_team_departure();
+    test_voice_budget();
+    test_two_instances();
     spectator();
     return openrac::test::result();
 }

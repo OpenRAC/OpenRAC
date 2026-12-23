@@ -376,11 +376,16 @@ void set_packets(SceneFrame& frame) {
 
     // Shadow direction easing follows display time rather than the number of rendered frames.
     input.seconds = std::chrono::duration<double>(started.time_since_epoch()).count();
-    input.direct_before_world =
-        std::span<const std::uint8_t>(scene.packets).first(scene.before_world);
+    // The 2D of a frame without a world (0x1F, the world layers: none drawn) has nothing to come
+    // before. It all goes in the later part, which alone knows how much wider than the picture the
+    // window is: in the earlier part, a piece wholly beside the picture would not be drawn.
+    const bool world = (scene.draws & 0x1Fu) != 0;
+    const std::size_t before_world = world ? scene.before_world : 0;
+
+    input.direct_before_world = std::span<const std::uint8_t>(scene.packets).first(before_world);
     input.level_drawn = (scene.draws & kLevelLayers) != 0;
     input.packets[static_cast<std::size_t>(renderer::Bucket::Hud)] =
-        std::span<const std::uint8_t>(scene.packets).subspan(scene.before_world);
+        std::span<const std::uint8_t>(scene.packets).subspan(before_world);
     set_effects(frame);
     input.sky_shells = scene.sky_shells;
     input.sky_shell_mask = scene.sky_shell_mask;
@@ -392,8 +397,9 @@ void set_packets(SceneFrame& frame) {
     input.ui_quads = scene.ui_quads;
     input.recording = scene.recording.empty() ? nullptr : &scene.recording;
     input.splices = scene.splices;
-    input.splices_before_world = std::min(scene.splices_before_world, scene.splices.size());
-    input.hud_packets_offset = scene.before_world;
+    input.splices_before_world =
+        world ? std::min(scene.splices_before_world, scene.splices.size()) : 0;
+    input.hud_packets_offset = before_world;
     effects_dump::offer(input, input.water_interactor);
 }
 

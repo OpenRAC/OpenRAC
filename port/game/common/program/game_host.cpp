@@ -250,6 +250,45 @@ void openrac_game_set_option(const char* key, int value) {
     });
 }
 
+// Share the Multiplayer editor's eight strings and update the copy used when sending chat.
+const char* openrac_game_quick_phrase(int id, const char* text) {
+    return c_boundary::call("openrac_game_quick_phrase", "", [&]() -> const char* {
+#ifdef OPENRAC_FRONTEND
+        auto& phrases = settings::get().quick_phrases;
+        const auto index = static_cast<std::size_t>(id);
+
+        // A wire id never indexes a different setting.
+        if (index >= phrases.size()) {
+            return "";
+        }
+
+        auto& saved = phrases[index];
+
+        // The file and the chat sender both hold at most 128 bytes.
+        if (text && saved != text) {
+            auto& live = openrac_online.hud.phrases[index];
+            const std::string_view message{text};
+
+            // Reject control bytes that could split a line of the settings file.
+            if (message.size() < sizeof live
+                && std::none_of(message.begin(), message.end(), [](unsigned char c) {
+                       return c < 32 || c == 127;
+                   })) {
+                saved = message;
+                std::memcpy(live, saved.c_str(), saved.size() + 1);
+                settings::save();
+            }
+        }
+
+        return saved.c_str();
+#else
+        (void)id;
+        (void)text;
+        return "";
+#endif
+    });
+}
+
 void openrac_game_draw(unsigned layers) {
     c_boundary::call("openrac_game_draw", [&] {
         g_draws |= layers;

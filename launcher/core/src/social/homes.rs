@@ -24,19 +24,29 @@ pub(super) struct Lists {
     pub favourites: Vec<String>,
     pub recent: Vec<String>,
     friends: Vec<String>,
-    blocks: Vec<String>,
+    pub blocks: Vec<String>,
+    #[serde(default)]
+    pub players: Vec<super::history::Played>,
+    #[serde(default)]
+    pub voices: Vec<super::history::Voice>,
+    #[serde(default)]
+    pub career: String,
+    #[serde(default)]
+    pub matches: Vec<String>,
+    #[serde(default)]
+    pub through: u64,
 }
 
 impl Lists {
     pub fn update(&mut self, action: &str, value: &str) -> Result<()> {
         let address = crate::server_list::normalize(value)?;
         let entries = match action {
-            "recent" => &mut self.recent,
+            "recent" | "forgetRecent" => &mut self.recent,
             "favourite" | "forget" => &mut self.favourites,
             _ => return Err(INVALID.into()),
         };
         entries.retain(|a| *a != address);
-        if action == "forget" {
+        if matches!(action, "forget" | "forgetRecent") {
             return Ok(());
         }
         if action == "favourite" && entries.len() == 32 {
@@ -70,6 +80,10 @@ struct Image {
 }
 
 impl Blob {
+    pub fn is_clear(&self) -> bool {
+        self.signed.split('|').nth(3) == Some("clear")
+    }
+
     fn current(self, roster: &Roster) -> Result<Self> {
         if self.version != roster.blob || crate::sha256_hex(self.signed.as_bytes()) != roster.hash {
             return Err(INVALID.into());
@@ -128,6 +142,20 @@ pub(super) fn fetch(
 pub(super) struct Local {
     key: String,
     pub lists: Lists,
+    #[serde(default)]
+    pub origin: String,
+    #[serde(default)]
+    pub homes: Vec<String>,
+    #[serde(default)]
+    pub route: String,
+    #[serde(default)]
+    pub routes: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub sources: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub indexer: String,
+    #[serde(default)]
+    pub proofs: std::collections::BTreeMap<String, super::details::Proof>,
     pub profile: u64,
     pub revision: u64,
     pub blob: u64,
@@ -198,8 +226,16 @@ impl Local {
     pub fn encrypted(&self, root: &str, revision: u64) -> Result<String> {
         let data = Zeroizing::new(serde_json::to_vec(&self.lists).map_err(|_| IO)?);
         let key = Zeroizing::new(key_bytes(&self.key)?);
-        let bytes = seal(&key, &data, &format!("openrac-lists-v1|{root}|{revision}"))?;
-        if bytes.len() > 12288 {
+        use flate2::write::ZlibEncoder;
+        let mut encoder = ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+        encoder.write_all(&data).map_err(|_| IO)?;
+        let compressed = Zeroizing::new(encoder.finish().map_err(|_| IO)?);
+        let bytes = seal(
+            &key,
+            if compressed.len() < data.len() { &compressed } else { &data },
+            &format!("openrac-lists-v1|{root}|{revision}"),
+        )?;
+        if bytes.len() > 3072 {
             return Err("Your list is too large. Remove some entries.".into());
         }
         Ok(STANDARD.encode(bytes))
@@ -227,7 +263,20 @@ impl Local {
         let bytes = STANDARD.decode(value).map_err(|_| INVALID)?;
         let key = Zeroizing::new(key_bytes(&self.key)?);
         let data = open(&key, &bytes, &format!("openrac-lists-v1|{root}|{version}"))?;
-        self.lists = serde_json::from_slice(&data).map_err(|_| INVALID)?;
+        use std::io::Read;
+        let mut plain = Zeroizing::new(Vec::new());
+        let json = if data.first() == Some(&b'{') {
+            &data[..]
+        } else {
+            flate2::read::ZlibDecoder::new(&data[..]).take(65537).read_to_end(&mut plain).map_err(|_| INVALID)?;
+            if plain.len() > 65536 {
+                return Err(INVALID.into());
+            }
+            &plain[..]
+        };
+        let lists: Lists = serde_json::from_slice(json).map_err(|_| INVALID)?;
+        lists.validate()?;
+        self.lists = lists;
         self.blob = version;
         Ok(())
     }
@@ -264,10 +313,21 @@ mod tests {
         let mut a = Local::load(&file, &d).unwrap();
         a.lists.update("favourite", "example.org:7177").unwrap();
         a.lists.update("recent", "localhost:7770").unwrap();
+        a.lists.career = "ab".repeat(256);
+        a.lists.set_voice(&"11".repeat(32), "140,1").unwrap();
+        a.lists.players.push(crate::social::history::Played {
+            root: "11".repeat(32),
+            name: "Sam".into(),
+            map: "Bakisi Isles".into(),
+            played: 1234,
+            games: 4,
+            wins: 2,
+        });
         a.save(&file, &d).unwrap();
         assert!(!std::fs::read(&file).unwrap().windows(11).any(|b| b == b"example.org"));
         assert_eq!(Local::load(&file, &d).unwrap().lists.favourites, a.lists.favourites);
         let record = command(&d, "blob", 1, &a.encrypted(&d.root, 1).unwrap()).unwrap();
+        assert!(record.len() < 1024);
         let old = || Blob { version: 1, signed: record.clone() };
         let mut b = Local::default();
         b.reset(0).unwrap();
@@ -275,6 +335,10 @@ mod tests {
         b.import(&a.export()).unwrap();
         b.restore(&d.root, old(), 1).unwrap();
         assert_eq!(a.lists.recent, b.lists.recent);
+        assert!(a.lists == b.lists);
+        assert!(b.lists.voices[0].muted);
+        assert_eq!(b.lists.players[0].wins, 2);
+        assert_eq!(b.lists.career, "ab".repeat(256));
         b.restore(&d.root, Blob { version: 2, signed: command(&d, "clear", 2, "").unwrap() }, 2).unwrap();
         assert!(b.lists.recent.is_empty());
         assert!(b.restore(&d.root, old(), 1).is_err());

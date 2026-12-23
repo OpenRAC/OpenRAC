@@ -8,9 +8,17 @@ use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 mod account;
+pub(crate) mod boot;
+#[cfg(target_os = "android")]
+pub use boot::platform::BOOT;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub use boot::session_process;
 pub(crate) mod hub;
 mod pipe;
+mod system;
 mod vault;
+#[cfg(target_os = "android")]
+pub use system::platform::VAULT;
 
 pub use account::{Player, Request, View};
 pub use pipe::{GameSigner, REQUEST, SIGNER_ENV};
@@ -132,6 +140,10 @@ impl Device {
         Ok(Self { key: SigningKey::from_bytes(&Zeroizing::new(random()?)), root, certificate: String::new() })
     }
 
+    #[cfg(test)]
+    pub(crate) fn fixture_key(&mut self, byte: u8) {
+        self.key = SigningKey::from_bytes(&[byte; 32]);
+    }
     pub fn id(&self) -> String {
         public(&self.key)
     }
@@ -144,6 +156,12 @@ impl Device {
 
     /// A delayed grant is valid only for the ordering key of the authenticated hub.
     pub(crate) fn check_path(&mut self, path: String, hub: &str) -> Result<()> {
+        Self::verify_path(&path, hub, &self.root, &self.id())?;
+        self.certificate = path;
+        Ok(())
+    }
+
+    pub(crate) fn verify_path(path: &str, hub: &str, owner: &str, expected: &str) -> Result<()> {
         let invalid = "The device approvals didn't match this account.";
         if path.is_empty() || path.len() > 7168 {
             return Err(invalid.into());
@@ -165,7 +183,7 @@ impl Device {
                 _ => false,
             };
             if !authorized
-                || *root != self.root
+                || *root != owner
                 || revision <= version
                 || work.parse::<u64>().is_err()
                 || key_bytes(next).is_err()
@@ -177,15 +195,41 @@ impl Device {
             device = next;
             version = revision;
         }
-        if device != self.id() {
+        if device != expected {
             return Err(invalid.into());
         }
-        self.certificate = path;
         Ok(())
     }
 
     pub(crate) fn social_sign(&self, message: &str) -> String {
         signed(&self.key, message)
+    }
+
+    pub(crate) fn start_record(&self) -> &str {
+        self.certificate.split('~').next().unwrap_or_default()
+    }
+
+    /// A move never exports the mnemonic or signs an arbitrary request.
+    pub(crate) fn route(
+        &self,
+        words: &str,
+        extra: &str,
+        version: u64,
+        hub: &str,
+        address: &str,
+        register: bool,
+    ) -> Result<(String, String)> {
+        let key = recovery_key(&parse_words(words)?, extra);
+        if public(&key) != self.root {
+            return Err("The recovery words do not match this player.".into());
+        }
+        let body = format!("openrac-route-v1|{}|{version}|{hub}|{}|{address}", self.root, self.id());
+        let start = if register && self.certificate.contains('~') {
+            event(&key, &self.root, 1, "start", &self.id())
+        } else {
+            self.start_record().to_owned()
+        };
+        Ok((format!("{body}|{}", signed(&key, &body)), start))
     }
 
     pub(crate) fn storage_key(&self) -> Zeroizing<[u8; 32]> {

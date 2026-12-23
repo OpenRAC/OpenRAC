@@ -7,7 +7,7 @@ The multiplayer menus (level 39) read their words through level 39's copy of tex
 (func_L39_0059A970, the frontbin's func_00381FF0), from the one table the front end loads per
 language (port/game/rac3-pal/mp/text_table.py reads it). This dumps that table, for one disc or
 several side by side, so a screen of the port can use the game's own words: find a string, then
-pass its number to mp_func_L39_0059A970 (docs/port/MULTIPLAYER_UI.md).
+pass its number to mp_func_L39_0059A970 (docs/port/MULTIPLAYER_LOBBY.md).
 
 Each source is a disc image or a data folder of the extractor (its iso_data/rac3/disc.iso). Both
 discs carry five text languages: 0 English, 1 French, 2 German, 3 Spanish, 4 Italian. Button glyphs

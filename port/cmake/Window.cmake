@@ -89,6 +89,13 @@ target_include_directories(openrac_platform PRIVATE "${PROJECT_SOURCE_DIR}/../sd
 openrac_warnings(openrac_platform)
 # What the player bound each pad button to (platform/bindings.h).
 openrac_add_test(bindings SOURCES tests/bindings_test.cpp INCLUDES . LIBS openrac_platform)
+# Drive the real Multiplayer groups with a recording menu and no graphics device.
+openrac_add_test(menu_multiplayer
+  SOURCES tests/menu_multiplayer_test.cpp game/common/debug/menu_multiplayer.cpp
+  INCLUDES . game/common game/common/include runtime/include ../sdk/include
+  LIBS openrac_imgui)
+target_compile_definitions(menu_multiplayer_test PRIVATE OPENRAC_VOICE=1)
+
 # A shortcut's keys as the controls file writes them (platform/shortcut_keys.h).
 openrac_add_test(shortcut_keys SOURCES tests/shortcut_keys_test.cpp INCLUDES . LIBS openrac_platform)
 # Modifiers SDL still holds after the system took their key-up (platform/modifier_keys.h).

@@ -265,7 +265,7 @@ overlay, and `level_copies` tells the runtime which of the map's functions are c
 level 39's (`openrac_guest_add_level_copies`), so `OPENRAC_LDATA(39, ...)` pairs them. The
 single-player levels' and level 39's `asm` `signatures` reach the maps' copies as
 `copy_signatures`. NTSC-U's are carried by `release_carry_rac3.py` (its maps 54 and 55, builds of
-44 and 45, are not yet). A row of 64 bytes or less whose fingerprint another row shares gives its
+44 and 45, included). A row of 64 bytes or less whose fingerprint another row shares gives its
 copies none: the catalogue folds a one-`jal` wrapper into one row whatever it calls (map 41's copy
 of `func_L01_0047E548` calls its own copy of `func_L39_00584568`, a float, where Veldin's calls a
 `void`), so hostgen types those copies from their own code. `asm` `relay_results` lets it: a
@@ -490,7 +490,7 @@ vertical blank callback (`func_0013D208`).
   nanotech cluster's update runs (`func_L01_00302118`, the orb on a nanotech crate, which registers
   its draw only when in view: `fix_wide_nanotech_orbs`). Each callback's argument is the owner
   of the world quads it draws, and each quad has an id from its callback, owner and order, so a frame
-  between ticks moves it. `port/game/rac3/differences.json` lists the fixes.
+  between ticks moves it. The multiplayer maps' lists run the same way, on the maps' own blocks. `port/game/rac3/differences.json` lists the fixes.
 
 ## What the port answers
 
@@ -508,7 +508,10 @@ vertical blank callback (`func_0013D208`).
 | `headers/vu0.h` | the vector-library helpers of the decompilation's `include/vu0.h` (asm Clang refuses) in C, read in its place (hostgen.json `headers`) |
 | `host/trig.c`, `host/vu0.c` | VU0 cos/sin (the host's for now) and sceVu0UnitMatrix |
 | `host/ui2d.c` | the 2D layer's routines, wrapped as Going Commando's (rac2/host/ui2d.c): boxes, glyph quads, turned sprites, ring segments, the font's glyphs (drawn from its distance field) and the menus' Widget3D sprites become window records; the levels' copies of them too (below) |
-| `host/mp_ui.c` | the native multiplayer screens over level 39's lobby ([MULTIPLAYER_UI.md](../../../docs/port/MULTIPLAYER_UI.md)): the game lists, the staging room's players (the port's room's, in the game's own rows), the scoreboard of rooms past 8 players, and the player's own dialog, drawn with the game's own print, colours, highlight bar and sounds; a game list's choice made through the game's own cursor and Cross; and the player's keyboard typing into the game's on-screen keyboard (the USB keyboard's keys it reads, `D_L39_0024D158`) |
+| `host/mp_front*.c` | the online menus: what they show, the options of a new game, what the player's choices do, the disc's fonts, shapes and pictures they draw with, and the made-up server of the demo ([MULTIPLAYER_UI.md](../../../docs/port/MULTIPLAYER_UI.md)) |
+| [`host/mp_front_parts.h`](host/mp_front_parts.h) | [Online records, ranking columns and settings](docs/MP_FRONT_RECORDS.md) shared with NTSC-U |
+| `host/mp_ui.c`, `host/mp_ui_*.c` | level 39's own screens under the port ([MULTIPLAYER_LOBBY.md](../../../docs/port/MULTIPLAYER_LOBBY.md)): where the lobby calls the online menus, the mouse, touch and keyboard on the game's screens, typing into its on-screen keyboard, messages in its message box, a server's texts and limits, the backdrop over a wide window |
+| `host/mp_live_scores.c` | the scoreboard shown during a match, for more than the disc's eight players (PAL) |
 | `host/mp_keyboard.c` | the delete key of level 39's on-screen keyboard: the first letter is deleted alone, without the byte before the text |
 | `host/mp_room.c` | the online room, the port's own (up to 24 players): members from the server's party, each player's name, clan, team, skin and READY, the host's START, the countdown and the results; the host's room writes the settings object the map reads, and answers level 39's slot update and slot searches ([MP_ROOMS.md](docs/MP_ROOMS.md) section 3) |
 | `host/hud.c` | the level HUD's sprites as records, and its slots out at the picture's sides with "HUD: Edges" (Going Commando's rac2/host/hud.c) |
@@ -951,6 +954,20 @@ picture (`TexturePool::ensure_mipmaps`, asked for by the effect strip's TEX1: `T
 distant water does not shimmer; the reflection and the UI's and quads' effect textures keep one level.
 The levels with such water (class
 2871, one plane each but Tyhrranosis's two): 2, 4, 5, 9, 12, 14, 17, 18, 19, 20, 22 and 29.
+
+The sea or river round ten multiplayer maps is the same class: Bakisi Isles, Hoven Gorge, Outpost
+X12, Korgon Outpost, Blackwater City, Blackwater Docks (40 to 43, 45, 47) and the split-screen
+builds 50 to 53; NTSC-U's 55 too. Each map has its own copy of the callback, which `host/mp_maps.c`
+hands to the same host C (`rac3_water_plane_map`). The multiplayer executable has no table that
+pairs its functions with Florana's, so the globals are read from the map's copy of the callback, at
+the instruction where Florana's forms each (`openrac_data_in_copy`), and the images from level 39's
+effect table. The row step is a constant beside `$gp`, whose value differs there: 1, as in every
+program.
+
+The strips the maps build by hand (a second water on Bakisi Isles, the sewers' water, the shield's
+sphere) go the way the single-player levels' do: each map's DrawFrame, `VU1_addGSregister`, effect
+texture getter, strip routine and its setup are wrapped (`mp/maps.py` `CARRIED_DRAW`), and its five
+draw callback lists and their sphere test run opened as wide as the picture (`CARRIED_LISTS`).
 
 ### Shadows, enhanced graphics and texture packs
 

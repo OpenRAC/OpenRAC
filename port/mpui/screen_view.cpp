@@ -12,6 +12,8 @@
 #include <string_view>
 #include <utility>
 
+#include "mpui/badges.h"
+
 namespace openrac::mpui {
 namespace {
 
@@ -918,6 +920,36 @@ void ScreenView::set_heading(std::string_view field, std::string_view label) {
     }
 }
 
+namespace {
+
+// Disc names can be separate widgets. Keep their marks in the gutter and leave the name untouched.
+float row_marks(Skin& skin, const Row& row, float x, float y, float line, float width) {
+    constexpr std::uint32_t kGold = 0x8066CCFFu;
+    const int marks[] =
+        {row.local ? MPUI_SELF : MPUI_NONE,
+         row.team >= 0 ? MPUI_TEAM + row.team : MPUI_NONE,
+         row.platform,
+         row.input,
+         row.voice};
+    const auto count =
+        std::count_if(std::begin(marks), std::end(marks), [](int id) { return id >= 0; });
+    if (!count || width < 1) {
+        return 0;
+    }
+    const float side = std::min(line * .85f, width / static_cast<float>(count));
+    float used = 0;
+    for (int mark : marks) {
+        if (mark >= 0) {
+            const auto ink = mark >= MPUI_TEAM ? row.accent : kGold;
+            skin.badge({x + used, y + (line - side) / 2, side, side}, mark, ink);
+            used += side;
+        }
+    }
+    return used;
+}
+
+}  // namespace
+
 void ScreenView::draw_table(Skin& skin, const Table* table, const Placed& placed) {
     const float line = skin.line_height();
     const Rect& rect = placed.rect;
@@ -1019,7 +1051,7 @@ void ScreenView::draw_table(Skin& skin, const Table* table, const Placed& placed
         if (row.local) {
             style = TextStyle::LOCAL;
         }
-        if (row.accent) {
+        if (row.accent && row.team < 0) {
             skin.rect(Rect{rect.x - 6.0f, y + 1.0f, 4.0f, line - 2.0f}, row.accent);
         }
 
@@ -1027,9 +1059,23 @@ void ScreenView::draw_table(Skin& skin, const Table* table, const Placed& placed
         for (std::size_t c = 0; c < m_spec.columns.size(); ++c) {
             const float width = column_x[c + 1] - column_x[c] - COLUMN_GAP;
 
-            skin.text(
-                column_x[c], y, fit(skin, row.cell(m_spec.columns[c].field), width, style), style
-            );
+            const auto& field = m_spec.columns[c].field;
+            const auto value = row.cell(field);
+            float inset = 0;
+            std::string label;
+            if (field == "name" && (row.team >= 0 || row.platform >= 0)) {
+                if (value.empty() && rect.x >= 42) {
+                    row_marks(skin, row, 2, y, line, rect.x - 6);
+                } else {
+                    inset = row_marks(skin, row, column_x[c], y, line, width * .42f) + 2;
+                }
+                // The game's own name widget fills an empty cell on the staging page.
+                if (!row.device.empty() && !value.empty()) {
+                    label = std::format("{} {}", row.device, value);
+                }
+            }
+            const auto text = label.empty() ? value : std::string_view(label);
+            skin.text(column_x[c] + inset, y, fit(skin, text, width - inset, style), style);
         }
 
         y += line;

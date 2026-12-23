@@ -154,3 +154,8 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+- qrcode (MIT), https://github.com/soldair/node-qrcode, encodes device link codes.
+- jsQR (Apache-2.0), https://github.com/cozmo/jsQR, reads device link codes locally.
+- security-framework (MIT or Apache-2.0) provides access to macOS Keychain.
+- zbus (MIT) contacts the Flatpak Secret portal.

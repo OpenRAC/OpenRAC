@@ -1808,9 +1808,18 @@ def new_program(cfg: dict, source: Path, address_files: dict[str, Path]) -> Prog
     return program
 
 
-def read_level_copies(path: Path, source: int, levels: set) -> list:
+def read_level_copies(path: Path, source: int, levels: set, corrections: Path | None = None) -> list:
     """(level, address, source level, its address) for each catalogue row with a place in `source`
-    and in one of `levels` (rac3-decomp's config/levels/functions.tsv: places in the 7th column)."""
+    and in one of `levels` (rac3-decomp's config/levels/functions.tsv: places in the 7th column).
+
+    The catalogue pairs the copies of one folded routine by their order, which slips where a level
+    leaves one out. `corrections` (rac3-pal/mp/copies.py) has the partners it gets wrong: level,
+    address there (`-`: none), the source level's address, the catalogue's partner."""
+    right = {}
+    for line in corrections.read_text().splitlines() if corrections else []:
+        if line and not line.startswith("#"):
+            level, address, ours, _ = line.split("\t")
+            right[int(level), int(ours, 16)] = None if address == "-" else int(address, 16)
     out = []
     for line in path.read_text().splitlines():
         cols = line.split("\t")
@@ -1825,7 +1834,9 @@ def read_level_copies(path: Path, source: int, levels: set) -> list:
         if source not in places:
             continue
         for level in sorted(levels & set(places)):
-            out.append((level, places[level], source, places[source]))
+            address = right.get((level, places[source]), places[level])
+            if address is not None:
+                out.append((level, address, source, places[source]))
     return out
 
 
@@ -1900,16 +1911,18 @@ def configure_program(program: Program, args: argparse.Namespace, cfg: dict, sou
             program.sizes = {in_release(k): v for k, v in program.sizes.items()}
     if cfg.get("split_places"):
         read_split_places(args.game.parent / cfg["split_places"], program)
-    # hostgen.json "level_copies": {"places": <catalogue>, "from": N, "levels": [...]}: for a program
+    # hostgen.json "level_copies": {"places": <catalogue>, "from": N, "levels": [...],
+    # "corrections": <the partners the catalogue gets wrong, beside hostgen.json>}: for a program
     # whose levels are translated each at its own addresses (the multiplayer executable's maps), the
     # catalogue's places of each row in level N and in the levels listed, handed to the runtime
     # (openrac_guest_add_level_copies) so that OPENRAC_LDATA(N, ...) pairs level N's functions with
     # their copies in the loaded level, as it does for a program whose copies share one function.
     program.level_copies = []
     if cfg.get("level_copies"):
-        program.level_copies = read_level_copies(source / cfg["level_copies"]["places"],
-                                                 int(cfg["level_copies"]["from"]),
-                                                 {int(x) for x in cfg["level_copies"]["levels"]})
+        copies = cfg["level_copies"]
+        program.level_copies = read_level_copies(
+            source / copies["places"], int(copies["from"]), {int(x) for x in copies["levels"]},
+            args.game.parent / copies["corrections"] if copies.get("corrections") else None)
     if cfg.get("folded_wrappers"):
         # hostgen.json "folded_wrappers": a variant_callees.py table (its callers) of the wrappers
         # whose level copies call different functions (asmc.py: their jals follow the running copy),
@@ -2664,6 +2677,22 @@ def vu0_refusals(reports: list[UnitReport]) -> frozenset[str]:
                      or any(_vu0_op(op) for op in f.asm_skipped))
 
 
+# Instructions whose one job is a value the C after them uses: a helper of the decompilation's
+# vu0.h or common.h written as one of these and skipped leaves that value unset.
+VALUE_OPS = frozenset(("sq", "abs.s", "sqrt.s", "max.s", "min.s", "cvt.w.s", "cvt.s.w", "neg", "plzcw",
+                       "pextlh", "psraw", "sub.s", "mula.s", "madd.s"))
+
+
+def lost_values(reports: list[UnitReport]) -> dict[str, str]:
+    """The functions (static helpers included) that skipped inline assembly whose result the game
+    uses -> those instructions. Up Your Arsenal's multiplayer had no "headers" and so none of the
+    port's helpers: its cleared vectors, square roots and absolute values were whatever the memory
+    held, and a parked vehicle covered the picture."""
+    lost = {f.name: ", ".join(op for op in f.asm_skipped if op in VALUE_OPS)
+            for r in reports for f in r.functions}
+    return {name: ops for name, ops in sorted(lost.items()) if ops}
+
+
 def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = None, first: dict | None = None) -> int:
     """VU0_REFUSED: hostgen.json "vu0_assembly_from_retail"'s second translation, the functions
     whose VU0 inline assembly the first did not write as C (vu0_refusals). FIRST: what the first
@@ -2844,6 +2873,12 @@ def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = Non
         print(f"hostgen: error: {unit}: {problem}; list its function in hostgen.json \"from_assembly\"",
               file=sys.stderr)
     if strays:
+        return 1
+    lost = lost_values(reports)
+    for name, ops in lost.items():
+        print(f"hostgen: error: {name} skips inline assembly whose result the game uses ({ops}): give the "
+              "helper a C version in the port's own headers (hostgen.json \"headers\")", file=sys.stderr)
+    if lost:
         return 1
     misses = [(r.unit, p) for r in reports for p in r.problems if p.startswith(LEVEL_SHORT_MISS)]
     if misses:

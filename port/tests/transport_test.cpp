@@ -112,6 +112,8 @@ void test_exchange(const char* port, std::string_view mode, openrac_ticket** tic
     CHECK(data == reply);
     CHECK(openrac_transport_secure(stream.get()) == (mode != "plain"));
     CHECK(openrac_transport_protocol(stream.get()) != nullptr);
+    const char* cert = openrac_transport_certificate(stream.get());
+    CHECK(mode == "plain" ? !cert : cert && std::string_view(cert).size() == 64 && cert != key);
     const char* peer = openrac_transport_peer_key(stream.get());
     CHECK(mode == "plain" ? peer == nullptr : peer && std::string_view(peer) == key);
 }

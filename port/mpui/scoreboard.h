@@ -23,6 +23,10 @@ static inline int mpui_ranks_before(mpui_score a, mpui_score b, int winner, int 
     if (winner >= 0 && a.team != b.team) {
         return a.team == winner || (b.team != winner && a.team < b.team);
     }
+    /* Returns break a tie in captures in the higher player's favour. */
+    if (differential == 2) {
+        return a.score > b.score || (a.score == b.score && a.deaths > b.deaths);
+    }
     if (differential) {
         return a.score - a.deaths > b.score - b.deaths;
     }
@@ -79,8 +83,8 @@ static inline unsigned mpui_score_turn(
 
 /* The caller has space for eight group heads, eight players and sixteen printed
  * lines. Individual games use one invisible group per player, including slot 23. */
-static inline mpui_score_page mpui_live_page(
-    mpui_score* rows, int count, int teams, unsigned page
+static inline mpui_score_page mpui_live_board(
+    mpui_score* rows, int count, int teams, unsigned page, int flags
 ) {
     mpui_score_page out = {{{0, 0, 0, 0}}, {{0, 0, 0, 0}}, {0}, {0}, 0, 0};
     if (count <= 0 || count > MPUI_SCORE_LIMIT) {
@@ -104,8 +108,8 @@ static inline mpui_score_page mpui_live_page(
         totals[g].score += rows[i].score;
         totals[g].deaths += rows[i].deaths;
     }
-    mpui_rank(totals, groups, -1, 0);
-    mpui_rank(rows, count, -1, teams);
+    mpui_rank(totals, groups, -1, flags ? 2 : 0);
+    mpui_rank(rows, count, -1, flags ? 2 : teams);
     const unsigned pages = ((unsigned)count + MPUI_PAGE_SIZE - 1) / MPUI_PAGE_SIZE;
     int skip = (int)(page % pages) * MPUI_PAGE_SIZE;
     for (int g = 0; g < groups && out.player_count < MPUI_PAGE_SIZE; g++) {
@@ -127,4 +131,11 @@ static inline mpui_score_page mpui_live_page(
         }
     }
     return out;
+}
+
+/* The disc's original page builder ranks team rows by differential. */
+static inline mpui_score_page mpui_live_page(
+    mpui_score* rows, int count, int teams, unsigned page
+) {
+    return mpui_live_board(rows, count, teams, page, 0);
 }

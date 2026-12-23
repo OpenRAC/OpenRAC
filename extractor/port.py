@@ -110,12 +110,13 @@ FORMAT = 4
 # screen's chrome and glass maps (level 97's metal parts: his armour, Clank, the ship's trim and
 # canopy), grey before: the chrome map from its pack, the glass map from the first level's. 22: the
 # loading screens of the trips to and from levels 16, 20, 26, 27, 28 and 29 (levels 92 to 96), which
-# had the ship's stars, without what flies there.
+# had the ship's stars, without what flies there. 23: the gameplay copy (11) from NTSC-U too: the
+# probe baker and the online menu's live maps read it.
 # Going Commando 23: the skeleton of a class whose bind pose has a sheared joint (the arms of Barlow's
 # turning platforms), drawn as one stiff mesh before. 24: the ties' second pass where it covers their
 # faces (ties.multipass_layer): Hrugis Cloud's red and yellow strut lamps, missing before.
 # Rac1 and Going Commando, 25: the authored terrain, tie, shrub and moby LODs.
-GAME_FORMATS = {"rac1": 25, "rac2": 25, "rac3": 22}
+GAME_FORMATS = {"rac1": 25, "rac2": 25, "rac3": 23}
 
 
 def levels_format(game: str) -> int:

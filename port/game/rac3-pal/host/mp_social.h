@@ -6,8 +6,10 @@
 #define OPENRAC_RAC3_MP_SOCIAL_H
 
 #include "mp_net_internal.h"
+#include "openrac/mp_tab.h"
 
-#define MP_SOCIAL_MOCK_ID 0x7000
+/* Read a complete list of at most 32 contacts. A negative result means the pipe failed. */
+int mp_social_rows(openrac_tab_contact* rows, const char* action);
 
 /* Returns whether the social bridge has answered this request. */
 int mp_social_request(const lobby_reply* r, const uint8_t* req, size_t size);

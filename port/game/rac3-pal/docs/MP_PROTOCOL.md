@@ -1,5 +1,7 @@
 # Ratchet & Clank: Up Your Arsenal: online multiplayer protocol
 
+See [Room filters and moderation](MP_MODERATION.md) for negotiated extensions to the lobby and control packets.
+
 PAL disc (SCES-52456) unless marked; NTSC-U (SCUS-97353) notes where checked. Everything here comes
 from the game's own binaries (the multiplayer executable I5BOOTN.ELF, unpacked, and the level
 programs on the disc) and the rac3 decomp; no Sony SDK material. Every item carries our own name (see Naming); the public
@@ -147,6 +149,7 @@ Counts per layer:
 | 1 OpenRAC server | ERROR 16 | `ERROR_ALREADY_PLAYING` | C | [4.1](#l1-error) |
 | 1 OpenRAC server | ERROR 17 | `ERROR_MODS` | C | [4.1](#l1-error) |
 | 1 OpenRAC server | ERROR 18 | `ERROR_GAME_DATA` | C | [4.1](#l1-error) |
+| 1 OpenRAC server | ERROR 24 | `ERROR_ADDRESS_LIMIT` | C | [4.1](#l1-error) |
 | 1 OpenRAC server | UDP 0 | `DATAGRAM_BIND` | C | [4.1](#l1-udp) |
 | 1 OpenRAC server | UDP 1 | `DATAGRAM_STATE` | C | [4.1](#l1-udp) |
 | 1 OpenRAC server | Secure UDP 0 | `BIND` | C | [4.1](#secure-udp-and-party-voice) |
@@ -474,7 +477,7 @@ unknown or oversized closes the connection.
 
 | Id | Name | Horizon name | Dir | What it does (sender → receiver) | Payload (big-endian) | Port uses | Mark |
 |---|---|---|---|---|---|---|---|
-| 0 | `PACKET_HELLO` | - | C→S | Both connections send the trailer. Legacy readers stop after flags. | version string `rac3-online-1`, name string, [flags u8 (254 on both links)](#discovery-and-chat-negotiation), protocol u16 (1), build commit string, region u8 (PAL 1, NTSC-U 2), supported width u8 (8 or 16), mod state string, [extensions u32](#secure-udp-and-party-voice) | yes | C |
+| 0 | `PACKET_HELLO` | - | C→S | Both connections send the trailer. Legacy readers stop after flags. | version string `rac3-online-1`, name string, [flags u8 (254 discovery, 255 game)](#discovery-and-chat-negotiation), protocol u16 (1), build commit string, region u8 (PAL 1, NTSC-U 2), supported width u8 (8 or 16), mod state string, [extensions u32](#secure-udp-and-party-voice) | yes | C |
 | 0 | `PACKET_HELLO` | - | S→C | Assigns a session. Login waits for the offer and any negotiated challenge. | session id `s32` (from 1) | yes | V |
 | 1 | `PACKET_PARTY` | — | both | Party requests and notices: `u8` opcode ([table](#l1-party)), then its payload |  | yes | V |
 | 2 | `PACKET_CHAT` | - | C→S / S→members | Legacy party text including sender echo | C→S message string (1 to 128 UTF-8 bytes), S→C sender session `s32` then message string | yes | C |
@@ -504,19 +507,20 @@ unknown or oversized closes the connection.
 
 The optional HELLO mod state follows width as a UTF-8 string (up to 512 bytes).
 Only the four bytes `none` pass. A list of mod IDs, an empty string or a partial
-field fails before login on both links. A missing field is logged and accepted by
-default (`ALLOW_MISSING_MOD_STATE=true`). Old readers stop before the suffix.
+field fails before login on both links. An extended HELLO must include the
+declaration. Older clients can omit the field when `ALLOW_MISSING_MOD_STATE`
+is true, the default. Both services log missing fields.
 The game checks its loaded modules and mounts before connecting, so a modded
 launch shows their names locally and sends no HELLO.
 
 <a id="discovery-and-chat-negotiation"></a>
 ### RAC3 packet and capability table
 
-Both discs send HELLO **254** to the hub and game server. After the mod string
+Both discs send HELLO **254** for discovery and **255** on the game link. After the mod string
 `none` the big-endian u32 is **48** on the first connection (signed results plus
 room policies, because the configured address may be a locked standalone game
-server; a hub can ignore it) and **1087** (`00 00 04 3f`, with fair play
-observations) on the game link.
+server; a hub can ignore it) and **32767** (`00 00 7f ff`, including Quick Match, with
+[lobby rooms and invitations](MP_LOBBY.md)) on the game link.
 Older clients can send 126 without the word, or 254 with mask 15, 31 or 1039.
 TCP 20 still grants up to **7**.
 TCP 24 announces pings independently, even when UDP is unavailable.
@@ -552,7 +556,10 @@ hexadecimal. Packet IDs, relay kinds and datagram kinds are ordinal values.
 | TCP | 23 | STATE_GENERATION | Movement generation, zero when inactive |
 | TCP | 24 | PING | Team marker generation, add or cancel |
 | TCP | 25 | RESULTS | Signed results and verified index |
-| HELLO u8 | 1 | CLIENT_RESUMES | Request session retention. Clear on both discs. |
+| TCP | 26 | ROOMS | Game links only, separate from service ADMIN |
+| TCP | 27 | WHISPER | Private text and delivery result |
+| TCP | 30 | INVITE | Game invitations and directory |
+| HELLO u8 | 1 | CLIENT_RESUMES | Request session retention on a game link |
 | HELLO u8 | 2 | CLIENT_SLOTS | Stable client indices |
 | HELLO u8 | 4 | CLIENT_KEEPS_ALIVE | Periodic TIME |
 | HELLO u8 | 8 | CLIENT_KEYS | Signed login or verified guest |
@@ -567,7 +574,14 @@ hexadecimal. Packet IDs, relay kinds and datagram kinds are ordinal values.
 | HELLO u32 | 16 | EXT_RESULTS | [Signed results and verified index](#signed-rac3-results) |
 | HELLO u32 | 32 | EXT_FILTERS | Requires chat. Negotiates [room policy and moderation](#room-policy-and-moderation). |
 | HELLO u32 | 64 | EXT_NOTICES | Game link only; requires chat. [Structured notices](#native-menus-tcp-10-feature_ui) on TCP 10 |
+| HELLO u32 | 128 | EXT_ROOMS | Requires chat and room policy |
+| HELLO u32 | 256 | EXT_ADMIN | Requires EXT_FILTERS. Roles, mutes and review pages on TCP 28 |
+| HELLO u32 | 512 | EXT_INVITES | Requires EXT_ROOMS |
 | HELLO u32 | 1024 | EXT_FAIRPLAY | [Optional observations](#fair-play-observations) on TCP 15 |
+| HELLO u32 | 2048 | EXT_SCORE_PING | Party round trips on TIME replies with EXT_FILTERS |
+| HELLO u32 | 4096 | EXT_MODERATOR | Accept the moderator badge in TLS rosters |
+| HELLO u32 | 8192 | EXT_VOICE_MUTE | Requires TLS and EXT_ADMIN. Receive the effective voice mute on TCP 28, command 11. |
+| HELLO u32 | 16384 | EXT_QUICK_MATCH | Request a suitability bit for Quick Match |
 | TCP 6 features u8 | 1 | FEATURE_KICK | Host kick |
 | TCP 6 features u8 | 2 | FEATURE_RESUME | Server supports session return |
 | TCP 6 features u8 | 4 | FEATURE_ADVERT | Party adverts |
@@ -579,6 +593,10 @@ hexadecimal. Packet IDs, relay kinds and datagram kinds are ordinal values.
 | TCP 6 final u8 | 1 | OFFER_CHAT | Enables TCP 17 to 19 |
 | TCP 6 final u8 | 2, 4 | OFFER_FILTERS, OFFER_LOCKED | Room policy negotiated; the city's CHANNEL2 password is pending |
 | TCP 6 final u8 | 8 | OFFER_NOTICES | NOTICE may carry kind and action |
+| TCP 6 final u8 | 16 | OFFER_ROOMS | Lobby rooms, host probes and whispers |
+| TCP 6 final u8 | 32 | OFFER_INVITES | In-game invitations and player directory |
+| TCP 6 final u8 | 64 | OFFER_RECONNECT | Token-only TLS resume |
+| TCP 6 final u8 | 128 | OFFER_QUICK_MATCH | LIST2 flag 32 marks a suitable host |
 | TCP 16 flags | 1, 2 | Hidden, locked | Suppress recommendations, require CHANNEL2 or refuse admission when closed |
 | PARTY LIST flags | 1 | LIST_ADVERTS | Include advert bytes |
 | PARTY STATE flags | 1 | STATE_ADMITS_JOINS | Allow late joins. RAC3 leaves this clear. |
@@ -600,8 +618,7 @@ chat alone (94) adds one byte, and both (126) add 67 bytes in that order.
 An extended client adds 128 to its flags. For example, 222 with mask 3 requests
 voice and chat without discovery, and 190 with mask 5 requests discovery and
 movement without chat. Legacy clients may stop after the name. Their offers have
-neither suffix. TCP 25 is RESULTS and 26 is reserved for internal administration,
-so the next free TCP packet ID is 27.
+neither suffix. TCP 25 is RESULTS. Game packet 26 has a separate service-link meaning.
 
 [STATUS](#launcher-discovery-version-1) runs on a separate TLS connection without HELLO.
 Bit 32 requests the commitment to that policy during game login. The string contains
@@ -670,7 +687,8 @@ The framing and feature bit are unchanged. Each payload begins with a u8 opcode.
 
 The default description uses schema 1. Both peers accept schema 1 and opt-in
 schema 2. Schema 2 adds a preferred Tab order over named local controls.
-See [the control list](../../../../docs/port/MULTIPLAYER_UI.md#5-server-ui-descriptions).
+See [what a server describes](../../../../docs/port/MULTIPLAYER_LOBBY.md#4-what-a-server-describes): the
+game uses the texts and the player limit.
 A schema-1-only client can refuse a newer description and keep its local menus.
 An empty DESCRIPTION leaves the current layout alone. A rejected update leaves
 the last valid layout for this session intact. The server strips its notice
@@ -679,7 +697,7 @@ input, clipboard contents, focus changes and selections stay local. The usual
 game callbacks still submit completed names and chat messages.
 
 **Structured notices.** The game link requests `EXT_NOTICES` (64) beside
-CLIENT_CHAT, so a current game sends extension word 1151; discovery stays at 48.
+CLIENT_CHAT. The game sends extension word 32767 and discovery stays at 48.
 The server acknowledges with `OFFER_NOTICES` (8) in the final offer byte, and
 only then may a NOTICE carry, after its text (at most 256 characters, 1024 UTF-8
 bytes), a kind u8 (INFO 0, WARNING 1, MAINTENANCE 2) and an action string, empty
@@ -687,7 +705,8 @@ bytes), a kind u8 (INFO 0, WARNING 1, MAINTENANCE 2) and an action string, empty
 the whole frame stays legal on every link. `mp_net_notice` (host/mp_packets.c)
 reads a trailer only on a negotiated link and only when bytes follow; a malformed
 one keeps the text and drops the action. Every notice opens the game's own message
-box (`func_L39_006872E8`, host/mp_ui.c `show_boxes`), never text over the screen.
+box (`func_L39_006872E8`, host/mp_ui_notices.c), or the online
+menus' in its place, never text over the screen.
 WARNING and MAINTENANCE take the tall layout the game uses for its server
 messages; INFO is sized by its text. A notice with an action asks with the box's
 own YES and NO buttons. YES sends UI ACTION with the key alone and value 0; NO,
@@ -726,14 +745,17 @@ initial check after the current vote. Departures discard that member's vote.
 Allow the configured load window plus 10 seconds initially, shortened to 10
 seconds when all participants have answered or finished loading. Periodic
 checks allow 10 seconds. A reply that does not arrive is no vote: it is not a
-mismatch and supplies no evidence of one, the host's own included. Require
+mismatch and supplies no evidence of one, the host's own included.
+With REQUIRE_INTEGRITY, relay protocol 1 needs HELLO bit 16. Three consecutive
+unanswered rounds with other traffic also give ERROR 18 with the detail
+"This server needs the game data check." Loading and reconnects reset the count. Require
 strictly more than half the replies received to agree, first across discs,
 then within each surviving disc group. A singleton has no comparison. A tie or
-plurality without a majority ends the match. Only an outvoted reply is a
-mismatch: an outlying host ends the match without succession and logs a flag
-with its player key, other outliers are removed, and only they receive error
-18 (GAME_DATA) before END or KICKED. Legacy members receive only the existing
-party packets and have no vote.
+plurality without a majority ends the match. If the host is outvoted, the
+server ends the match without succession and flags its verified key for review.
+In either joint stop everyone receives error 18 (GAME_DATA) with the same
+neutral message before END. Other outliers receive an individual error 18
+before KICKED. Legacy members have no vote.
 
 **Retiring the vote.** The game answers challenges only while a map overlay
 (40 through 55) is loaded (`mp_net_integrity_ready`), so the server retires a
@@ -857,7 +879,6 @@ The inherited game pipe uses `openrac-sign SOCIAL <ticket> <operation> [argument
 and returns `social <ticket> ok <data>` or a refusal. A late ticket cannot be
 mistaken for the next answer. Names are hex. Lists have comma-separated
 `id online name` rows. No recovery operations, keys or game invites are exposed.
-The local `OPENRAC_RAC3_MP_BUDDIES` fixture overrides just the buddy list.
 
 `mp_social.c` supplies the disc's existing Medius replies. In level 39,
 `006915C8` reads the buddy status at +0x40. `0068F810`, `006949F0` and
@@ -891,7 +912,7 @@ This exchange carries no match results or server location.
 | 7 | `PARTY_FIND` | - | C→S | Join the oldest party of the family with room, else host one | family string, optional local players u8 | Find Game uses LIST then JOIN | C |
 | 8 | `PARTY_LIST` | - | C→S / S→C | The family's parties with room (not the asker's own), oldest first, at most 32. Port: LOBBY_GAME_LIST_REQUEST (1/0xEA) → `PARTY_LIST` with adverts; `on_list` → one LOBBY_GAME_LIST_ENTRY record per party whose advert parses (version 1) | C→S: family string, flags `u8` (bit 0 = with adverts); S→C: count `u8`, per party: code string, host name string, players `u8` (sessions on older servers), max size `u8`, description string, then (adverts) length `u16` + advert bytes ([format](#l6-advert)) | yes | V |
 | 9 | `PARTY_HOST_CHANGED` | - | C→S / S→members | C→S (host only): who may follow it, or a new host declining; S→C: the new host. Port: `room.host`, host callback (+0x30) | C→S: decline `u8`, count `u8`, ids `s32`; S→C: new host id `s32`, epoch `s32` | yes | C |
-| 10 | `PARTY_RESUME` | - | C→S / S→members | Come back after a drop (clients that set `PACKET_HELLO` bit 0) | C→S: code string, session id `s32`, resume token `s64`; S→C: id `s32`, `u8` 0 dropped / 1 back | receive only | C |
+| 10 | `PARTY_RESUME` | - | C→S / S→members | Come back after a drop (clients that set `PACKET_HELLO` bit 0) | C→S: code string, session id `s32`, resume token `s64`; S→C: id `s32`, `u8` 0 dropped / 1 back | both | C |
 | 11 | `PARTY_KICK` | — | C→S | Host removes a member | member id `s32` | no | C |
 | 12 | `PARTY_KICKED` | — | S→member | The host removed you. Port: as `PARTY_END` | — | yes | C |
 | 13 | `PARTY_ADVERT` | - | C→S | Host sets the opaque bytes `PARTY_LIST` shows (≤ 512). Port `mp_net_lobby_send_advert`: after LOBBY_GAME_CREATE_REQUEST's `PARTY_INFO`, and when a LOBBY_GAME_REPORT changes the game | advert bytes to the end ([format](#l6-advert)) | yes | V |
@@ -922,7 +943,8 @@ This exchange carries no match results or server location.
 | 15 | `ERROR_INCOMPATIBLE` | - | A string follows with the required protocol, update or width. | C |
 | 16 | `ERROR_ALREADY_PLAYING` | - | Another game is using this key on the server. The launcher asks for replacement consent. | C |
 | 17 | `ERROR_MODS` | string | Turn off mods to play online. Medius login fails, JOIN uses dialog 0x28. | C |
-| 18 | `ERROR_GAME_DATA` | string | Your game data does not match. | C |
+| 18 | `ERROR_GAME_DATA` | string | Game data does not match, or the server requires the check. Individual removals identify the affected player to themselves. | C |
+| 24 | `ERROR_ADDRESS_LIMIT` | none | Too many connections from your address. The hub or game server flushes this before closing, even before HELLO. | C |
 
 <a id="l1-udp"></a>**Legacy `DATAGRAM_` kinds over UDP** (same port; optional; `ServerDatagramHandler`). Client → server: session id `s32`,
 token `s64`, kind `u8`, payload; server → client: kind `u8`, payload. No length prefix, ≤ 1,200
@@ -933,12 +955,12 @@ bytes, big-endian, unreliable and unordered. RAC3 never sends these legacy datag
 | 0 | `DATAGRAM_BIND` | — | C→S | none: binds/rebinds the sender's address to the session (NAT keep-alive) | C |
 | 1 | `DATAGRAM_STATE` | — | C→S / S→C | C→S: target `s32`, bytes; S→C: sender `s32`, bytes. `PACKET_DATA`'s routing; falls back to TCP `PACKET_DATA` for an unbound receiver | C |
 
-<a id="l1-flags"></a>**Flag bytes (C).** The port sends HELLO flags 254 on both links.
+<a id="l1-flags"></a>**Flag bytes (C).** The port sends HELLO flags 254 for discovery and 255 on game links.
 See the [packet and capability table](#rac3-packet-and-capability-table) for the game extension mask and server grants.
 
 | Bit | Value | HELLO flag | Effect |
 |---|---|---|---|
-| 0 | 1 | `CLIENT_RESUMES` | Allows `PARTY_RESUME`. Both discs leave it clear. |
+| 0 | 1 | `CLIENT_RESUMES` | Allows `PARTY_RESUME`. Set on game links. |
 | 1 | 2 | `CLIENT_SLOTS` | Requests `PARTY_SLOTS` |
 | 2 | 4 | `CLIENT_KEEPS_ALIVE` | Sends periodic `PACKET_TIME` and accepts a timeout on silence |
 | 3 | 8 | `CLIENT_KEYS` | Requests player login |
@@ -993,10 +1015,9 @@ A client still waiting on DME, its host callback or its settings declines with
 bytes `01 00`. A decline alone leaves its client slot intact. Only staging can
 move the new host's primary hero to slot zero.
 
-This port leaves CLIENT_RESUMES clear. The server cannot replay in-match events
-missed during a disconnect. A lost link ends the guest generation. For peers
-that use RESUME the port retires an away member's objects on 0, keeps the slot
-and replays local objects on 1 in staging. A return during play waits for staging.
+With [TLS resume](MP_LOBBY.md) the port keeps the guest generation through a drop,
+reconciles the INFO and SLOTS snapshot, and resends local objects. Historical
+in-match events are unavailable. Older links retain their original disconnect handling.
 
 **Clock.** The game thread probes twice before admission, then normally every two seconds.
 Only a matching outstanding nonzero echo with RTT at most 1,500 ms enters the estimator.
@@ -1383,6 +1404,13 @@ bits 24-31; 4-11 → PlayerSkillLevel bits 0-7 (one flag each); 12 → RulesSet;
 → OBJECT_GAME_SETTINGS +0x19F. Everything else: I (no strings tie the options to names). The host checks
 after create + join that LOBBY_GAME_INFO_ANSWER echoes name, Min/Max, Level, Skill, Rules and GF1-3 (≤ 21
 polls, else UI error 2), so a lobby must serve LOBBY_GAME_INFO_ANSWER from the latest LOBBY_GAME_REPORT.
+
+Both game lists and invitations validate the whole advert before publishing it. The player
+range must fit 0 to 24, with a positive maximum and room for the optional roster. The level
+is unselected (0), the lobby (2) or a map (40 to 55). Skill uses only the weapon byte and
+a tier of 0 to 4 or 9 to 12. Rules and mode each range from 0 to 2. The packed map is
+1 to 16. Reserved option bits and all 256 world stats bytes must be zero. The status is
+0 to 3 and host type is 0 or 4. A rejected advert is consumed and the result cleared.
 
 An announcement starting with **"{RATCHET3_LOBBY_SETTINGS}"** (0x0024A018) is not shown but parsed
 (L39_006DE688 → L39_006DE8D8) as `key = value` lines: the float tuning table 0x004B2258, `kEnableCS`,
@@ -2277,6 +2305,15 @@ The server accepts the latest challenge once within ten seconds. Estimates add
 the viewer and host round trips in milliseconds. A sample older than fifteen
 seconds or an unavailable estimate is -1.
 
+With both EXT_FILTERS and EXT_SCORE_PING the server can append the party's
+round trips after the eight challenge bytes. A u8 count precedes up to 24
+pairs of i32 session and u16 milliseconds in big-endian order. A console with
+two seats appears once. A value from 0 through 10000 is a measurement to the
+game server. The value 65535 clears a missing or expired sample. The client
+rejects the whole suffix for a duplicate or nonpositive session, an invalid
+time or a length mismatch. Only the challenge is echoed. Without the suffix
+the original TIME exchange works and unknown pings have empty bars.
+
 A slot is held for 20 seconds. Confirmation rechecks the identity, policy,
 occupancy, phase, client width and card under the membership lock before INFO
 and SLOTS. FIND skips locked and hidden games. Direct codes and invitations
@@ -2344,8 +2381,10 @@ of five sends and one refill per second. The server neither stores history nor l
 Card fields in order are platform u8 (Windows 0, Linux 1, macOS 2, Android 3, other 4),
 other-platform string (1 to 16 printable ASCII bytes for other, empty otherwise), input u8
 (Xbox 0, PlayStation 1, Switch 2, other pad 3, keyboard and mouse 4, touch 5), version
-and build strings (1 to 32 printable ASCII bytes each), official u8 (0 or 1), and mod-state
-string (currently only `none` passes admission). These are self-reported. Send changes only,
+and build strings (1 to 32 printable ASCII bytes each), official u8 (0 or 1), mod-state
+string (up to 512 UTF-8 bytes) and visibility u8 (0 or 1). The server accepts only
+`none`. A different declaration gets ERROR 17 (MODS) before any card publication,
+even if the card is hidden. These fields are self-reported. Send changes only,
 at least two seconds apart. A public card is one byte (0 unavailable, 1 hidden, 2 visible)
 followed by the card fields only for 2. The server retains the full declaration for policy.
 
@@ -2441,7 +2480,7 @@ ten seconds, then takes that slot (lowest index breaks ties, at most one takeove
 
 ## RAC3 movement over secure UDP
 
-The game requests extension mask 1087 (63 plus the separate observation bit 1024). The low three bits retain their mask 7 meanings. Packet 20 must grant both secure datagrams and
+The game requests extension mask 1791 including observation bit 1024. The low three bits retain their mask 7 meanings. Packet 20 must grant both secure datagrams and
 movement (mask 5) on the authenticated game connection. Movement works with voice
 off and without a chat subscription. Without this negotiation use the ordinary TCP
 RELAY (7), accepting both the original kind 1 and typed kind 10. The old token-based
@@ -2597,7 +2636,7 @@ Each seat can have three live markers. Adds are at least one second apart, inclu
 across cancellation. A marker expires at six seconds. The server prunes expired
 entries before evaluating a request. Each client times its display from receipt.
 A local ping mute discards that sender's markers immediately and filters new ones.
-It leaves voice and text unchanged. See [the HUD and controls](../../../../docs/port/MULTIPLAYER_UI.md#10-team-pings).
+It leaves voice and text unchanged. See [the HUD and controls](../../../../docs/port/TEAM_PINGS.md).
 
 ## Signed RAC3 results
 
@@ -2681,3 +2720,12 @@ Other columns are zero. Page entries use +0x1c position, +0x20 sorted value,
 entry for a missing or timed-out page. Position replies contain position
 and total at +0x1c and +0x20. The port gives up at 4500 ms before the game's
 5000 ms wait. Career bytes stay cosmetic and never enter the index.
+
+### Quick Match preference
+
+HELLO extension 8192 and game offer bit 128 negotiate LIST2 flag 32
+("suits you"). For a key under a day old or with trust below 50, the
+server marks similar hosts. Other viewers can take any eligible game.
+Only Quick Match prefers the marked rows. It refreshes every two seconds
+and uses the best available fallback after eight seconds. Older servers
+keep the immediate selection. Scores and account age stay on the server.

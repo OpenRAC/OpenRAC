@@ -19,13 +19,15 @@
  *
  * - a player's name is its account's, its clan its own, its team and skin its choices (a new
  *   player starts with the ones the admission gave it);
- * - READY: a Circle on the staging screen (mp_ui.c), on any console; a joiner asks the host's room
+ * - READY: chosen in the front end (mp_front_drive.c), on any console; a joiner asks the host's room
  *   (RELAY_ROOM_REQUEST), whose answer every console gets in the room's state (RELAY_ROOM_STATE);
  *   a new player in the room clears every joiner's READY, as the game's own rule does;
  * - START: the host's, when every joiner is ready; the room then writes the settings object for
  *   the match and the game's own START runs (its countdown, +0x174, is the room's countdown);
- * - the results: the map leaves them in the results block (and the port's companions past 8), the
- *   room keeps them for the scoreboard.
+ * - PLAY AGAIN: after a match the room stays, and its host opens it again for everyone
+ *   (rac3_room_reopen); the players come back from their results one by one;
+ * - the results: the map leaves them in the results block (and the port's companions past 8), where
+ *   the online menus read them.
  *
  * The settings object (OBJECT_GAME_SETTINGS and its companion past 8 slots) is what the map and the
  * match read: the host's room writes each slot's name, clan, team, skin and state there as they
@@ -55,6 +57,7 @@ int rac3_mp_net_client_of(int32_t session);
 #define GS_CLIENT 0x0E0u
 #define GS_STATE 0x0F0u
 #define GS_PLAYERS 0x178u
+#define GS_MAP_START 0x170u
 #define GS_MATCH_START 0x174u
 #define GS_TEAM_PLAY 0x19Du
 #define NET_CLOCK (RAC3_MADDR(0x001A5CD0u) + 0x128u)
@@ -64,6 +67,15 @@ int rac3_mp_net_client_of(int32_t session);
 #define STATE_JOINED 0
 #define STATE_READY 6
 #define STATE_STARTED 7
+
+/* net_set_world_status(status) (rac3-decomp, src/mp_core/net/world_status.c): what the next report
+ * says of the game, 1 in staging and 2 from START. */
+#ifdef RAC3_PAL
+#define SET_WORLD_STATUS 0x0019B5E8u
+#else
+#define SET_WORLD_STATUS 0x0019B728u
+#endif
+#define WORLD_STAGING 1
 
 #define MENU_PROGRAM 39 /* level 39: the lobby; 40-53 are the maps */
 
@@ -92,6 +104,7 @@ int rac3_mp_net_client_of(int32_t session);
 #define EDIT_SKIN 2
 #define EDIT_READY 4
 #define EDIT_IDENTITY 8
+#define REOPEN_ASK_MS 1000
 #define RESEND_FRAMES 150 /* the host's state again after this many DME updates, unchanged */
 
 /* The ops of RELAY_ROOM_REQUEST. */
@@ -113,8 +126,8 @@ static struct {
     int slot_client[RAC3_ROOM_MAX], local[RAC3_ROOM_MAX];
     uint8_t sent[STATE_BYTES];
     int sent_length, members_changed, since_sent;
-    rac3_room_result results[RAC3_ROOM_MAX];
-    int result_count, started_logged;
+    int results; /* 1 once the lobby shows the results of the match */
+    int started_logged;
 } stage;
 
 int rac3_room_active(void) {
@@ -449,9 +462,12 @@ void rac3_room_frame(void) {
         }
         return;
     }
-    stage.result_count = 0;
+    stage.results = 0;
     if (stage.started_logged) {
         stage.started_logged = 0;
+        mp_net_obj_end_match();
+        /* A host that changed in the match is no reason to leave the staging. */
+        GREF(uint8_t, NET_BLOCK + 0x169) = 0;
         for (int s = 0; s < stage.width; s++) {
             player* p = player_at(s);
             if (p) {
@@ -519,9 +535,35 @@ static int apply_slot(int client, int local, const rac3_room_player* edit, int m
     return 1;
 }
 
+/* ---- PLAY AGAIN ---- */
+
+/* The match is over, and the room still holds its START. */
+int rac3_room_after_match(void) {
+    return rac3_room_active() && gs() != 0 && openrac_game_loaded_overlay() == MENU_PROGRAM
+           && !room.started && mp_net_match_locked();
+}
+
+/* The host's: the settings go back to what func_00199C80 made them, with the same players. */
+static void reopen(void) {
+    for (int s = 0; s < stage.width; s++) {
+        GREF(int16_t, at(GS_STATE, s)) = STATE_JOINED;
+    }
+    GREF(int32_t, gs() + GS_MAP_START) = -1;
+    GREF(int32_t, gs() + GS_MATCH_START) = -1;
+    GFN(void (*)(int), SET_WORLD_STATUS)(WORLD_STAGING);
+    if (mp_net_log()) {
+        rac3_mp_log("[info] rac3: room open again, host=%d\n", room.host);
+    }
+}
+
 void rac3_room_receive(int kind, int32_t from, const uint8_t* bytes, int length) {
     read_members();
     read_slots();
+    if (kind == RELAY_ROOM_REQUEST && rac3_room_is_host() && rac3_room_after_match()
+        && length == REQUEST_LEGACY_BYTES && bytes[0] == REQUEST_SLOT) {
+        reopen();
+        return;
+    }
     if (kind == RELAY_ROOM_STATE && from == room.host && !rac3_room_is_host()) {
         if (!mp_net_match_locked()) {
             unpack(bytes, length);
@@ -590,18 +632,52 @@ static const rac3_room_player* local_choice(int local) {
     return rac3_room_player_at(slot_of(rac3_room_my_client(), local));
 }
 
-int rac3_room_toggle_local(int local) {
-    const rac3_room_player* p = local_choice(local);
-    if (!p) {
-        return 0;
+int rac3_room_reopen(void) {
+    static int64_t next_ms;
+
+    if (!rac3_room_after_match()) {
+        return staging();
     }
-    rac3_room_player edit = *p;
-    edit.ready = !p->ready;
-    return request_slot(local, edit, EDIT_READY);
+    if (rac3_room_is_host()) {
+        reopen();
+        return 1;
+    }
+
+    /* The host takes a change of slot after the match for this. */
+    const int64_t now = mp_net_host_ms();
+    const rac3_room_player* p = local_choice(0);
+
+    if (p != NULL && (now >= next_ms || next_ms > now + REOPEN_ASK_MS)) {
+        uint8_t bytes[REQUEST_LEGACY_BYTES] = {REQUEST_SLOT, 0};
+
+        put16(bytes + REQUEST_TEAM, p->team);
+        put16(bytes + REQUEST_SKIN, p->skin);
+        put16(bytes + REQUEST_STATE, STATE_JOINED);
+        rac3_mp_net_room_send(room.host, RELAY_ROOM_REQUEST, bytes, sizeof bytes);
+        next_ms = now + REOPEN_ASK_MS;
+    }
+
+    return 0;
+}
+
+int rac3_room_ready_here(void) {
+    const rac3_room_player* first = local_choice(0);
+    const rac3_room_player* second = local_choice(1);
+    return first && first->ready && (!second || second->ready);
 }
 
 int rac3_room_toggle_ready(void) {
-    return rac3_room_toggle_local(0);
+    const int ready = !rac3_room_ready_here();
+    int taken = 0;
+    for (int local = 0; local < 2; local++) {
+        const rac3_room_player* p = local_choice(local);
+        if (p && p->ready != ready) {
+            rac3_room_player edit = *p;
+            edit.ready = ready;
+            taken |= request_slot(local, edit, EDIT_READY);
+        }
+    }
+    return taken;
 }
 
 void rac3_room_team_local(int local, int team) {
@@ -614,10 +690,6 @@ void rac3_room_team_local(int local, int team) {
     }
 }
 
-void rac3_room_set_team(int team) {
-    rac3_room_team_local(0, team);
-}
-
 void rac3_room_skin_local(int local, int skin) {
     const rac3_room_player* p = local_choice(local);
     if (p && (unsigned)skin < 22) {
@@ -628,23 +700,19 @@ void rac3_room_skin_local(int local, int skin) {
     }
 }
 
-void rac3_room_set_skin(int skin) {
-    rac3_room_skin_local(0, skin);
-}
-
 int rac3_room_ready_count(void) {
     int ready = 0;
     for (int s = 0; s < stage.width; s++) {
         const player* p = player_at(s);
-        if (p && p->admitted && (p->p.ready || (p->p.session == room.host && !stage.local[s]))) {
+        if (p && p->admitted && (p->p.ready || p->p.session == room.host)) {
             ready++;
         }
     }
     return ready;
 }
 
-/* func_L39_006C30A0 counts the host's primary player once. Reject pending
- * admissions and removals before the game's START writes the four-second deadline. */
+/* Reject pending admissions and removals before the game's START writes the four-second
+ * deadline. */
 int rac3_room_start(void) {
     if (!rac3_room_is_host() || !staging() || !mp_net_party_ready()) {
         return 0;
@@ -689,8 +757,7 @@ int rac3_room_phase(void) {
         return RAC3_ROOM_MATCH;
     }
 
-    /* Results captured after START mean the lobby is showing them. */
-    if (stage.result_count > 0 && GREF(int16_t, at(GS_STATE, 0)) >= STATE_STARTED) {
+    if (stage.results && GREF(int16_t, at(GS_STATE, 0)) >= STATE_STARTED) {
         return RAC3_ROOM_RESULTS;
     }
 
@@ -745,43 +812,13 @@ const rac3_room_player* rac3_room_player_of(int client) {
                : NULL;
 }
 
-/* The results block (the game's for slots 0-7, the port's companions after): a name, the team,
- * kills and deaths, suicides; the score is kills less suicides, as the results screen shows. */
-#define RESULTS_NAME_BYTES 32u
-#define RESULTS_TEAMS 0x120u
-#define RESULTS_KILLS 0x140u
-#define RESULTS_SUICIDES 0x1B8u
+void rac3_room_results_open(void) {
+    stage.results = 0;
 
-void rac3_room_capture_results(void) {
-    stage.result_count = 0;
-
-    /* Read each slot's row of the results block, up to the room's table. */
+    /* A slot somebody played has a name there. */
     for (int s = 0; s < rac3_mp_wide_slots() && s < RAC3_ROOM_MAX; s++) {
-        const gaddr name = rac3_mp_wide_results(0, s);
-
-        /* A row with no name is a slot nobody played. */
-        if (GREF(uint8_t, name) == 0) {
-            continue;
-        }
-
-        rac3_room_result* r = &stage.results[stage.result_count++];
-
-        memcpy(r->name, G(name), RESULTS_NAME_BYTES);
-        r->name[RESULTS_NAME_BYTES] = 0;
-        r->team = GREF(int32_t, rac3_mp_wide_results(RESULTS_TEAMS, s));
-        r->kills = GREF(int16_t, rac3_mp_wide_results(RESULTS_KILLS, s));
-        r->deaths = GREF(int16_t, rac3_mp_wide_results(RESULTS_KILLS, s) + 2u);
-        r->suicides = GREF(int16_t, rac3_mp_wide_results(RESULTS_SUICIDES, s));
-        r->score = r->kills - r->suicides;
+        stage.results |= GREF(uint8_t, rac3_mp_wide_results(0, s)) != 0;
     }
-}
-
-int rac3_room_result_count(void) {
-    return stage.result_count;
-}
-
-const rac3_room_result* rac3_room_result_at(int n) {
-    return n >= 0 && n < stage.result_count ? &stage.results[n] : NULL;
 }
 
 /* ---- The game's staging helpers, from the room ---- */

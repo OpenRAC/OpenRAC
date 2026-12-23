@@ -6,7 +6,44 @@
 
 #include "mp_text.h"
 
+/* Proposed names are one to sixteen printable glyphs with no outer spaces. */
+static void test_name_cleaning(void) {
+    char word[] = "a b";
+    for (int ch = 1; ch <= 255; ++ch) {
+        word[1] = (char)ch;
+        assert(mp_text_name_allowed(word, NULL) == (ch >= 32 && ch <= 126));
+    }
+    assert(mp_text_name_allowed("X", NULL));
+    assert(mp_text_name_allowed("1234567890abcdef", NULL));
+    const char* invalid[] =
+        {"",
+         " ",
+         " A",
+         "B ",
+         "1234567890abcdefg",
+         "Łukasz",
+         "A😀",
+         "Admin",
+         "adm1n",
+         "adrnln",
+         "SERVER",
+         "system",
+         "0penRAC",
+         "Key #ABCD",
+         "Guest Nick",
+         "[Server] Hi"};
+    for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
+        assert(!mp_text_name_allowed(invalid[i], NULL));
+    }
+    assert(!mp_text_name_allowed("N1ck", "Nick"));
+    assert(!mp_text_name_allowed("NICK", "Nick"));
+    assert(!mp_text_name_allowed("Bo1t", "Bolt"));
+    assert(mp_text_name_allowed("Nick2", "Nick"));
+    assert(mp_text_name_allowed("AdminFan", NULL));
+}
+
 int main(void) {
+    test_name_cleaning();
     char text[129], game[64];
     const uint8_t invalid[][4] =
         {{0xc0, 0x80},
@@ -39,6 +76,17 @@ int main(void) {
     assert(mp_text_clean(text, full, 128, 0) == 128);
     mp_text_game(game, sizeof game, text);
     assert(strlen(game) == 62);
+    uint8_t accents[129];
+    mp_text_marked(text, accents, sizeof text, "ĄĆĘŁŃÓŚŹŻ ąćęłńóśźż", NULL);
+    assert(!strcmp(text, "ACELNOSZZ acelnoszz"));
+    const uint8_t polish[] =
+        {MP_OGONEK, MP_ACUTE, MP_OGONEK, MP_STROKE, MP_ACUTE, MP_ACUTE, MP_ACUTE, MP_ACUTE, MP_DOT};
+    assert(!memcmp(accents, polish, sizeof polish) && !memcmp(accents + 10, polish, sizeof polish));
+    mp_text_marked(text, accents, sizeof text, "a\u0328z\u0307c\u0301", NULL);
+    assert(
+        !strcmp(text, "azc") && accents[0] == MP_OGONEK && accents[1] == MP_DOT
+        && accents[2] == MP_ACUTE
+    );
     for (int lang = 1; lang <= 5; lang++) {
         for (int id = 0; id < 8; id++) {
             const char* quick = mp_text_quick(lang, id);

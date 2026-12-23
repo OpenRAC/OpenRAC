@@ -68,6 +68,27 @@ pub(super) struct Entry {
     pub address: String,
     pub name: String,
     pub key: String,
+    #[serde(default, rename = "banList")]
+    ban_list: String,
+    #[serde(default, rename = "followedUntil")]
+    followed_until: u64,
+    #[serde(default, rename = "deletionPolicy")]
+    pub deletion_policy: String,
+}
+
+impl Entry {
+    // The publisher signs these fields together with the TLS key and address.
+    fn eligible(&self, now: u64, approved: &[String]) -> bool {
+        approved.contains(&self.ban_list)
+            && self.followed_until > now
+            && self.deletion_policy.len() <= 512
+            && reqwest::Url::parse(&self.deletion_policy).is_ok_and(|url| {
+                url.scheme() == "https"
+                    && url.host_str().is_some()
+                    && url.username().is_empty()
+                    && url.password().is_none()
+            })
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -77,6 +98,21 @@ struct List {
     serial: u64,
     expires: u64,
     servers: Vec<Entry>,
+    #[serde(skip)]
+    approved: Vec<String>,
+}
+
+// Minisign authenticates the trusted comment with the body. Keep the v1 JSON readable by older clients.
+fn approvals(comment: &str) -> Vec<String> {
+    let Some(keys) = comment.strip_prefix("openrac-ban-lists-v1=") else { return Vec::new() };
+    let mut approved = Vec::new();
+    for key in keys.split(',') {
+        if approved.len() >= 32 || !valid_key(key) || key.bytes().all(|b| b == b'0') {
+            return Vec::new();
+        }
+        approved.push(key.to_owned());
+    }
+    approved
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -92,6 +128,7 @@ impl Signed {
         let sig = Signature::decode(&self.signature).map_err(|_| bad)?;
         public.verify(self.body.as_bytes(), &sig, false).map_err(|_| bad)?;
         let mut list: List = serde_json::from_str(&self.body).map_err(|_| "Invalid signed list.")?;
+        list.approved = approvals(sig.trusted_comment());
         if list.format != "openrac-servers-1" || list.serial == 0 || list.servers.len() > 128 {
             return Err("Unsupported or oversized list.".into());
         }
@@ -217,7 +254,11 @@ impl Cache {
                     errors.push("Older serial ignored.".into());
                     continue;
                 }
-                if candidate.serial == serial && best.as_ref().is_some_and(|c| c.body != copy.body) {
+                if candidate.serial == serial
+                    && (best.as_ref().is_some_and(|c| c.body != copy.body)
+                        || (source.key == official().key
+                            && list.as_ref().is_some_and(|l| l.approved != candidate.approved)))
+                {
                     fork = true;
                     continue;
                 }
@@ -252,11 +293,21 @@ impl Cache {
             self.warning = errors.join(" ");
             self.checked = now;
         }
-        let list = list.ok_or_else(|| self.warning.clone())?;
+        let mut list = list.ok_or_else(|| self.warning.clone())?;
         if now >= list.expires {
             return Err("Cached server list expired.".into());
         }
         self.expires = list.expires;
+        if source.key == official().key {
+            let total = list.servers.len();
+            list.servers.retain(|entry| entry.eligible(now, &list.approved));
+            if list.servers.len() != total && !self.warning.contains("deletion policy") {
+                self.warning.push_str(" Some servers lack an approved ban list or a public deletion policy.");
+            }
+            for entry in &list.servers {
+                self.expires = self.expires.min(entry.followed_until);
+            }
+        }
         Ok(list.servers)
     }
 }
@@ -264,6 +315,39 @@ impl Cache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn official_rows_require_both_current_enforcement_and_a_public_deletion_policy() {
+        let approved = approvals(&format!("openrac-ban-lists-v1={},{}", "a1".repeat(32), "aa".repeat(32)));
+        let mut row: Entry =
+            serde_json::from_value(serde_json::json!({"key":"11".repeat(32),"name":"N","address":"a:1"})).unwrap();
+        assert!(!row.eligible(1, &approved));
+        row.ban_list = "aa".repeat(32);
+        row.followed_until = 3;
+        assert!(!row.eligible(1, &approved));
+        row.deletion_policy = "https://user:pass@host/delete".into();
+        assert!(!row.eligible(1, &approved));
+        row.deletion_policy = "https://host/delete".into();
+        assert!(!row.eligible(2, &[]));
+        assert!(!row.eligible(2, &["bb".repeat(32)]));
+        assert!(row.eligible(2, &approved));
+        assert!(!row.eligible(3, &approved));
+    }
+
+    #[test]
+    fn only_the_publishers_authenticated_approval_list_counts() {
+        let key = "aa".repeat(32);
+        let prefix = "openrac-ban-lists-v1=";
+        let mut copy = fixture(1);
+        copy.signature =
+            copy.signature.replace("untrusted comment: test", &format!("untrusted comment: {prefix}{key}"));
+        assert!(copy.verify(&source().key).unwrap().approved.is_empty());
+        copy.signature = copy.signature.replace("trusted comment: fixture", &format!("trusted comment: {prefix}{key}"));
+        assert!(copy.verify(&source().key).is_err());
+        for invalid in [format!("{key},bad"), "0".repeat(64), key.to_uppercase(), vec![key; 33].join(",")] {
+            assert!(approvals(&format!("{prefix}{invalid}")).is_empty());
+        }
+    }
+
     fn source() -> Source {
         Source {
             name: "Test".into(),

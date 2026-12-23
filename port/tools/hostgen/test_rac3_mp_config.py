@@ -463,6 +463,7 @@ class MapReferenceRoots(unittest.TestCase):
             ("CARRIED_UI", [("tex0", "", "", "ref"), ("cos", "", "", "ref")]),
             ("CARRIED_HUD", [("tex0", "", "", "ref")]),
             ("CARRIED_VU0", [("cos", "native"), ("grid", "")]), ("CARRIED_CLASSES", []),
+            ("CARRIED_DRAW", []), ("CARRIED_LISTS", []),
             ("FIXED", [("delete", "", "", "ref")]),
             ("catalogue", lambda source: rows),
             ("map_signatures", lambda source, cfg: self.signatures),

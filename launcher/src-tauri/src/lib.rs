@@ -74,6 +74,7 @@ struct AppInfo {
     /// WEBKIT_DISABLE_COMPOSITING_MODE): the page gives its page slides up, whose view transitions
     /// crashed the webview there whenever a page was opened (src/lib/motion.ts).
     no_compositing: bool,
+    handheld: bool,
     /// The last start's window crashed before it drew a click, and this start turned Safe
     /// rendering on for it (Config::safe_rendering): the page says so once.
     safe_rendering_after_crash: bool,
@@ -146,6 +147,7 @@ fn app_info(app: AppHandle, state: State<'_, AppState>) -> AppInfo {
             .is_some_and(|copy| detect::on_the_copy(state.config.lock().unwrap().root.as_deref(), copy)),
         update_channels: UpdateChannels { stable: updates.on(Channel::Stable), dev: updates.on(Channel::Dev) },
         updates,
+        handheld: openrac_launcher_core::webkit::handheld(),
         no_compositing: cfg!(target_os = "linux") && std::env::var_os("WEBKIT_DISABLE_COMPOSITING_MODE").is_some(),
         safe_rendering_after_crash: SAFE_AFTER_CRASH.load(Ordering::Relaxed),
     }
@@ -489,7 +491,13 @@ async fn run_action(
         plan.env.extend(openrac_launcher_core::session::env(id, std::process::id()));
     }
     let signer = if is_play && matches!(&scope, Scope::Version(key) if key.starts_with("rac3/")) {
-        state.player.lock().unwrap().signer(&config.multiplayer_key)
+        let handle = app.clone();
+        state
+            .player
+            .lock()
+            .unwrap()
+            .signer(&config.multiplayer_key)
+            .map(|signer| signer.with_visibility(move |on| social_visibility(&handle.state::<AppState>(), on)))
     } else {
         None
     };
@@ -498,6 +506,7 @@ async fn run_action(
         #[cfg(target_os = "android")]
         if let Some(signer) = signer {
             let path = state.config_file.as_deref().ok_or("No launcher folder.")?;
+            let signer = android::game_prompt(app.clone(), signer);
             plan.env.push((openrac_launcher_core::player::SIGNER_ENV.into(), signer.listen(path)?));
         }
         launcher_log::line(&format!("play: {}", openrac_launcher_core::jobs::command_line(&plan)));
@@ -3847,6 +3856,7 @@ pub fn run() {
             plugins_list,
             player_name_used,
             player_account,
+            android::player_keyboard,
             player_social,
             multiplayer_server_test,
             server_list,

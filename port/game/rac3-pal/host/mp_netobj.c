@@ -321,6 +321,17 @@ static void obj_finish_removals(void) {
     }
 }
 
+/* The match is over and the room goes on: every hero's object goes, as it would with the game left.
+ * The settings object stays. */
+void mp_net_obj_end_match(void) {
+    for (int i = obj_count - 1; i >= 0; i--) {
+        if (objs[i].type != gs_wide.type) {
+            obj_destroy(i);
+        }
+    }
+    obj_finish_removals();
+}
+
 /* A generation has ended. Keep only the type registrations and reusable guest storage. */
 void mp_net_obj_reset(void) {
     for (int i = obj_count - 1; i >= 0; i--) {

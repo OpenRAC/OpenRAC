@@ -22,6 +22,9 @@
 #include "mpui/description.h"
 #include "mpui/model.h"
 #include "mpui/screen_view.h"
+#include "openrac/game_host.h"
+#include "openrac/mp_badges.h"
+#include "openrac/mp_tab.h"
 
 #ifdef OPENRAC_HAS_DISC
 // main.cpp supplies the same normalized picture coordinates to the input API even
@@ -222,6 +225,10 @@ public:
         m_skin.sprite(m_skin.user, rect.x, rect.y, rect.w, rect.h, sprite);
     }
 
+    void badge(const Rect& rect, int mark, std::uint32_t ink) override {
+        openrac_mp_badge(mark, rect.x + rect.w / 2, rect.y + rect.h / 2, rect.w, ink);
+    }
+
     std::uint32_t colour(PanelPart part) const override {
         return part == PanelPart::FILL ? m_skin.panel_rgba : m_skin.edge_rgba;
     }
@@ -276,7 +283,7 @@ extern "C" openrac_mp_ui* openrac_mp_ui_create(void) {
 
 extern "C" void openrac_mp_ui_destroy(openrac_mp_ui* ui) {
     if (ui) {
-        cancel_input(ui);
+        openrac_mp_ui_close(ui);
     }
     // Takes the context back from the binding, which frees it here.
     const std::unique_ptr<openrac_mp_ui> owned(ui);
@@ -440,6 +447,68 @@ extern "C" void openrac_mp_ui_table_cell(openrac_mp_ui* ui, const char* field, c
     });
 }
 
+namespace {
+
+// Results retain their original account. A new occupant of that seat cannot inherit its card.
+void mark_players(openrac_mp_ui& ui) {
+    const bool results = ui.table == "scores";
+    if (!openrac_online.active || (!results && ui.table != "players")) {
+        return;
+    }
+    std::size_t seat = 0;
+    for (auto& row : ui.rows) {
+        const auto team = row.cell("team");
+        if (team.size() == 1 && team[0] >= '1' && team[0] <= '8') {
+            row.team = team[0] - '1';
+            if (!row.accent) {
+                row.accent = mpui_team_ink(row.team);
+            }
+        }
+        int session = 0;
+        if (results) {
+            if (row.key >= std::size(openrac_online.results)) {
+                continue;
+            }
+            session = openrac_online.results[row.key].session;
+        } else if (openrac_online.tab && openrac_online.tab->staging_player) {
+            session = openrac_online.tab->staging_player(static_cast<int>(seat++));
+        } else {
+            // Staging emits occupied slots in slot order, then the reservations.
+            while (seat < std::size(openrac_online.seats) && !openrac_online.seats[seat].session) {
+                ++seat;
+            }
+            if (seat == std::size(openrac_online.seats)) {
+                break;
+            }
+            session = openrac_online.seats[seat++].session;
+        }
+        if (!session) {
+            continue;
+        }
+        for (int i = 0; i < openrac_online.count; ++i) {
+            const auto& player = openrac_online.members[i];
+            if (player.session != session
+                || (results && openrac_online.results[row.key].account != player.account)) {
+                continue;
+            }
+            const auto& card = player.card;
+            const auto marks = mpui_marks(card.visibility, card.platform, card.input, card.other);
+            row.local |= session == openrac_online.session;
+            row.platform = marks.platform;
+            row.input = marks.input;
+            row.device = marks.label;
+            if (player.speaking) {
+                row.voice = MPUI_TALKING;
+            } else if (openrac_online.voice_mute && openrac_online.voice_mute(&player, 0)) {
+                row.voice = MPUI_QUIET;
+            }
+            break;
+        }
+    }
+}
+
+}  // namespace
+
 extern "C" void openrac_mp_ui_table_end(openrac_mp_ui* ui) {
     call("mp_ui", [&] {
         mpui::Table& table = ui->model.table(ui->table);
@@ -453,6 +522,7 @@ extern "C" void openrac_mp_ui_table_end(openrac_mp_ui* ui) {
                 input.moved = true;
             }
         }
+        mark_players(*ui);
         table.set_rows(std::move(ui->rows));
         table.set_capacity(ui->capacity);
     });

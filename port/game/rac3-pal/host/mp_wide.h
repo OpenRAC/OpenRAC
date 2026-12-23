@@ -2,7 +2,7 @@
  * Copyright (c) 2026 the OpenRAC contributors
  *
  * Up Your Arsenal's rooms past 8 players (mp_wide.c): the room's count and the settings object's
- * second half, for mp_net.c; the slots past 8 of the settings and results, for mp_ui.c. */
+ * second half, for mp_net.c; the slots past 8 of the settings and results, for whoever shows them. */
 #ifndef OPENRAC_RAC3_MP_WIDE_H
 #define OPENRAC_RAC3_MP_WIDE_H
 

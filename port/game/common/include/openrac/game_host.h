@@ -178,6 +178,7 @@ struct openrac_chat_member {
     uint64_t account;
     int32_t game_id; /* Medius id shown in Players and Player Details. */
     int client, team, muted;
+    int ping_ms_plus_one; /* Zero until the server has measured this session. */
     unsigned ping_muted; /* One bit per local player on this console. */
     int voice, speaking; /* 0 absent, 1 ineligible, 2 eligible. Speaking is local playout. */
     char name[129];
@@ -186,7 +187,10 @@ struct openrac_chat_member {
 
 struct openrac_chat_line {
     int64_t time;
+    int64_t
+        shown; /* First match feed pass, or -1 while queued. Keep receipt time for other views. */
     int32_t sender;
+    int32_t destination; /* Nonzero only for private lines. */
     int team, channel, quick;
     char name[129], text[129];
     struct openrac_player_card card;
@@ -205,6 +209,10 @@ struct openrac_transport;
 struct openrac_voice_scene {
     uint32_t revision;
     int mode, spatial, admitted;
+    int64_t mute_until; /* Host milliseconds, -1 until lifted. The server may shorten this. */
+    int mute_received;  /* A negotiated deadline supersedes the explanatory notices. */
+    int game_muted;     /* A game-only notice from a server without deadline updates. */
+    int lobby, push;    /* Named rooms require push to talk; the menus hold `push` in every room. */
     float eye[3], left[3];
 
     struct {
@@ -249,19 +257,32 @@ struct openrac_chat_editor {
     int sound;
 };
 
+/* A tap on the draft requests typing. A drag only moves the selection. */
+static inline int openrac_chat_keyboard_tap(
+    const struct openrac_chat_editor* editor, int touch, int selecting, int dragged
+) {
+    return touch && selecting && !dragged && editor->open && !editor->quick && !editor->player;
+}
+
 struct openrac_chat_hit {
     float x, y, half_w, half_h;
 };
 
 struct openrac_match_hud {
     int visible, touch, views;
+    int system_keyboard; /* The device can offer its own keyboard on a draft tap. */
+    int mic_off, udp_blocked;
+    float levels[64];     /* Playout by member index, before spatial gain. */
+    char phrases[8][129]; /* Empty slots use the localised preset. */
+    int scores[2];        /* Per-view visibility, also suppresses world markers. */
     /* Live scoreboard, published only by the map's drawing callback. */
     uint32_t score_tick;
-    int score_pages, score_step;
+    int score_pages, score_step, page_turn;
     int voice, talk, held, waiting;
     int pressed;         /* Any talk control (key, pad button or finger) is down. */
     int permission;      /* 1 requests microphone help, 2 already shown for this denial. */
     const char* warning; /* Static status text published with the voice snapshot. */
+    const char* trouble; /* The same in the menus too, NULL while nothing is wrong. */
     struct openrac_chat_editor editor[2];
     struct openrac_chat_hit hit[2][OPENRAC_CHAT_ACTIONS];
     int pages;
@@ -272,23 +293,19 @@ struct openrac_match_hud {
 struct openrac_online_session {
     int active, match, staging, extended, input;
     struct openrac_match_hud hud;
-
-    /* The lobby consumes a compose request on its next screen update. */
-    struct {
-        int pending, quick, order[8];
-    } room_chat;
+    const struct openrac_mp_tab* tab; /* Optional online menu services for this game. */
 
     int32_t session, host;
     const char* version;
     const char* quick[8];
     int count, lines;
-    struct openrac_chat_member members[32];
+    struct openrac_chat_member members[64];
     struct openrac_online_seat seats[24];
 
     /* The scoring slots stop changing when the match ends. */
     struct {
         int32_t session;
-        int local;
+        int local, team;
         uint64_t account;
     } results[24];
     struct openrac_chat_line history[64];
@@ -308,9 +325,14 @@ struct openrac_online_session {
     void (*voice_setup)(const struct openrac_transport* link, const uint8_t* body, size_t size);
     void (*voice_tick)(int log);
     int (*voice_mute)(const struct openrac_chat_member* player, int toggle);
+    /* Read a device label and return its key after a step, or -1 if there is no choice.
+     * Pass zero for by to leave the selection alone. Key zero uses the default device. */
+    int (*voice_device)(int input, int selected, int by, char label[128]);
     void (*voice_close)(int logout);
     /* The game thread owns relay framing. A failed send queues the same body on TCP. */
     int (*state_send)(const uint8_t* body, size_t size);
+    /* Secure UDP setup, bind, state echo, state support and running bits, in that order. */
+    unsigned (*network)(uint64_t* received, uint64_t* expected);
     size_t (*state_receive)(uint8_t* body, size_t capacity, unsigned* dropped);
 
     /* A negotiated game server supplies the available actions for each current session.
@@ -326,6 +348,15 @@ struct openrac_online_session {
 };
 
 extern struct openrac_online_session openrac_online;
+
+/* Seconds left on a server voice mute. Zero permits capture and -1 waits for the server. */
+static inline int openrac_voice_mute_seconds(int64_t now) {
+    const struct openrac_voice_scene* voice = &openrac_online.voice;
+    if (voice->game_muted || voice->mute_until < 0) {
+        return -1;
+    }
+    return voice->mute_until > now ? (int)((voice->mute_until - now + 999) / 1000) : 0;
+}
 
 /* The in-match Players panel's entries, in order. An entry that does not apply to the shown
  * player is greyed and the cursor passes over it, as the pause menu's are (func_L39_005E4150). */
@@ -357,6 +388,10 @@ extern int openrac_game_language;
  * changed). "game_language" is the console's language above, which the port starts with. */
 int openrac_game_option(const char* key, int fallback);
 void openrac_game_set_option(const char* key, int value);
+
+/* Read a saved quick message by wire id, or replace it when text is non-null. An empty
+ * message restores the translated preset. The pointer lasts until that message changes. */
+const char* openrac_game_quick_phrase(int id, const char* text);
 
 /* ---- Provided by the program, called by the replacements ---- */
 

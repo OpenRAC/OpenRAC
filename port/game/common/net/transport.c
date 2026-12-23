@@ -64,6 +64,7 @@ struct openrac_transport {
     int self_signed;                              /* Pin after CertificateVerify and Finished. */
     int64_t deadline;                             /* Monotonic milliseconds. */
     char endpoint[ENDPOINT_SIZE];                 /* Normalized host and port, never resolved IP. */
+    char certificate[HASH_SIZE];
     char expected[HASH_SIZE], peer[HASH_SIZE];    /* SHA-256 of the leaf SubjectPublicKeyInfo. */
     const char* error;                            /* Static text for the player. */
     openrac_ticket** ticket;                      /* The owning link outlives this connection. */
@@ -496,6 +497,9 @@ static int handshake(openrac_transport* stream) {
     }
     stream->error = openrac_check_pin(endpoint, fingerprint, stream->self_signed);
     stream->ready = stream->error == NULL;
+    if (stream->ready) {
+        memcpy(stream->certificate, fingerprint, sizeof fingerprint);
+    }
     return stream->ready;
 }
 
@@ -574,6 +578,10 @@ void openrac_transport_expect_key(openrac_transport* stream, const char* key) {
         return;
     }
     memcpy(stream->expected, key, HASH_SIZE);
+}
+
+const char* openrac_transport_certificate(const openrac_transport* stream) {
+    return openrac_transport_secure(stream) ? stream->certificate : NULL;
 }
 
 const char* openrac_transport_peer_key(const openrac_transport* stream) {

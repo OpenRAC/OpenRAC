@@ -750,8 +750,11 @@ bool read_key(const std::string& key, const std::string& value, Settings& s, Fil
         known = parse(value, kAspect, s.aspect);
     } else if (key == "aspect_custom") {
         known = parse_pair(value, ':', s.aspect_custom_x, s.aspect_custom_y);
-    } else if (key == "hud") {
+    } else if (key == "hud_place") {
         known = parse(value, kHud, s.hud);
+    } else if (key == "hud") {
+        // Until the edges became the default, every save wrote this key, so its "centre" says
+        // nothing about what the player wants: read, unused.
     } else if (key == "picture_bars") {
         known = parse(value, kPictureBars, s.picture_bars);
     } else if (key == "gameplay_fov") {
@@ -1037,6 +1040,14 @@ bool read_key(const std::string& key, const std::string& value, Settings& s, Fil
         // The built-in keyboard and mouse's setting: checked by the mod loader against the
         // mod's manifest, which this file does not read.
         s.keyboard_mouse[key.substr(kKeyboardMousePrefix.size())] = value;
+    } else if (key.starts_with("game_phrase_")) {
+        known = key.size() == 13 && key.back() >= '0' && key.back() <= '7' && value.size() <= 128
+                && std::none_of(value.begin(), value.end(), [](unsigned char c) {
+                       return c < 32 || c == 127;
+                   });
+        if (known) {
+            s.quick_phrases[static_cast<std::size_t>(key.back() - '0')] = value;
+        }
     } else if (key.starts_with(kGameOptionPrefix)) {
         // An option the game keeps itself (game_option): any whole number in the file's range.
         int number = 0;
@@ -1274,7 +1285,7 @@ namespace {
 void write_picture_lighting(std::ostream& out, const Settings& s) {
     out << "aspect = " << kAspect[static_cast<int>(s.aspect)] << "\n"
         << "aspect_custom = " << s.aspect_custom_x << ":" << s.aspect_custom_y << "\n"
-        << "hud = " << kHud[static_cast<int>(s.hud)] << "\n"
+        << "hud_place = " << kHud[static_cast<int>(s.hud)] << "\n"
         << "picture_bars = " << kPictureBars[static_cast<int>(s.picture_bars)] << "\n"
         << "gameplay_fov = " << s.gameplay_fov << "\n"
         << "render_scale = " << s.render_scale << "\n"
@@ -1460,6 +1471,14 @@ void write_kept_lines(std::ostream& out, const Settings& s) {
     // The detailed log is written only when on, so a file keeps it off by default.
     if (s.verbose_log) {
         out << "verbose_log = 1\n";
+    }
+
+    for (std::size_t i = 0; i < s.quick_phrases.size(); ++i) {
+        const auto& phrase = s.quick_phrases[i];
+        if (!phrase.empty() && phrase.size() <= 128
+            && phrase.find_first_of("\r\n") == std::string::npos) {
+            out << "game_phrase_" << i << " = " << phrase << "\n";
+        }
     }
 
     // The game's own options, as it last set them (set_game_option).

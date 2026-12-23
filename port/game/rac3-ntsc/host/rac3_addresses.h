@@ -284,6 +284,8 @@
 #define RAC3_MADDR_0x001A64ADu 0x001A662Du
 /* the same instruction of the same code: func 0x00192D18 (NTSC-U 0x00192E08) +0x1B0, 2 of 2 places agree */
 #define RAC3_MADDR_0x001EBE00u 0x001EBF80u
+/* as far into the payload's record at PAL 0x001C2B00 (NTSC-U 0x001C2C80), 0x7DC20 bytes on both */
+#define RAC3_MADDR_0x001F0A00u 0x001F0B80u
 /* the same instruction of the same code: func 0x00195010 (NTSC-U 0x00195100) +0x10, 1 of 1 places agree */
 #define RAC3_MADDR_0x001FC6B0u 0x001FC830u
 /* as far into the payload's record at PAL 0x001C2B00 (NTSC-U 0x001C2C80), 0x7DC20 bytes on both */
@@ -296,6 +298,10 @@
 #define RAC3_MADDR_0x00240290u 0x00240410u
 /* as far into the payload's record at PAL 0x001C2B00 (NTSC-U 0x001C2C80), 0x7DC20 bytes on both */
 #define RAC3_MADDR_0x00240294u 0x00240414u
+/* the same instruction of the same code: func 0x0027B1C0 (NTSC-U 0x0027B200) +0x13C, 4 of 4 places agree */
+#define RAC3_MADDR_0x00240300u 0x00240480u
+/* the same instruction of the same code: func 0x00297978 (NTSC-U 0x00297958) +0x8, 2 of 2 places agree */
+#define RAC3_MADDR_0x00240304u 0x00240484u
 /* the same instruction of the same code: func 0x0027EEB8 (NTSC-U 0x0027EEF8) +0xFC, 21 of 21 places agree */
 #define RAC3_MADDR_0x00240310u 0x00240490u
 /* release.json: the game state word the maps' main loop switches on (mp_probe.c's GAME_STATE, a test-only reader): release_names.json carries D_00241128 and D_L39_00241128 to 0x002412A8, 0x180 on, as the core's other globals there (0x00241458, 0x00241640) */
@@ -304,6 +310,10 @@
 #define RAC3_MADDR_0x002412DCu 0x0024145Cu
 /* release.json: the two font headers: the multiplayer core's FontUpload and FontSelect (PAL mp_func_00280B18 / mp_func_00280D98) and level 39's and the maps' FontSelect copies (PAL mp_func_L39_00591BA0, NTSC-U mp_func_L40_0045DC68 among others) read and write it; NTSC-U's translation has it 0x180 on, as the core's other globals there (0x002412DC, 0x00241A00) (NTSC-U adds 0x15D8 to 0x00240000) */
 #define RAC3_MADDR_0x00241458u 0x002415D8u
+/* as far into the payload's record at PAL 0x00240780 (NTSC-U 0x00240900), 0x1248 bytes on both */
+#define RAC3_MADDR_0x00241460u 0x002415E0u
+/* as far into the payload's record at PAL 0x00240780 (NTSC-U 0x00240900), 0x1248 bytes on both */
+#define RAC3_MADDR_0x00241468u 0x002415E8u
 /* release.json: the font FontSelect chose last: the multiplayer core's FontUpload and FontSelect (PAL mp_func_00280B18 / mp_func_00280D98) and level 39's and the maps' FontSelect copies (PAL mp_func_L39_00591BA0, NTSC-U mp_func_L40_0045DC68 among others) read and write it; NTSC-U's translation has it 0x180 on, as the core's other globals there (0x002412DC, 0x00241A00) (NTSC-U's map copies store it at 0x002415F0) */
 #define RAC3_MADDR_0x00241470u 0x002415F0u
 /* the same instruction of the same code: func 0x001970F8 (NTSC-U 0x001971E8) +0xD0, 18 of 18 places agree */
@@ -320,16 +330,26 @@
 #define RAC3_MADDR_0x00242824u 0x002429A4u
 /* release.json: level 39's lost-connection flag, which the game mode's update raises when a match loses its connection and the HUD pass (PAL func_L39_00635270) draws the network-error box for (mp_dme.c keep_players_begin, relocated to the map's copy): rac3-decomp's NTSC-U func_L39_005F9780 (src/us/levels/func_L39_005F9780.c) stores 1 to D_L39_00242B84 where PAL's func_L39_005FBF18 stores it to D_L39_00242A04, 0x180 on, as D_L39_00242A00 beside it (release_names.json 0x00242B80) */
 #define RAC3_MADDR_0x00242A04u 0x00242B84u
+/* the same instruction of the same code: func 0x00297978 (NTSC-U 0x00297958) +0x68, 8 of 8 places agree */
+#define RAC3_MADDR_0x00243AA4u 0x00243C24u
+/* the same instruction of the same code: func 0x00297978 (NTSC-U 0x00297958) +0x60, 1 of 1 places agree */
+#define RAC3_MADDR_0x00243AA8u 0x00243C28u
 /* the same instruction of the same code: func 0x00285318 (NTSC-U 0x00285358) +0x1D8, 4 of 4 places agree */
 #define RAC3_MADDR_0x00244414u 0x00244614u
 /* the same instruction of the same code: func 0x00284D30 (NTSC-U 0x00284D70) +0x4, 2 of 2 places agree */
 #define RAC3_MADDR_0x00244428u 0x00244628u
 /* the same instruction of the same code: func 0x00284D30 (NTSC-U 0x00284D70) +0x20, 2 of 2 places agree */
 #define RAC3_MADDR_0x0024442Cu 0x0024462Cu
-/* the same instruction of the same code: func 0x0027E360 (NTSC-U 0x0027E3A0) +0xE4, 153 of 153 places agree */
+/* the same instruction of the same code: func 0x00297978 (NTSC-U 0x00297958) +0x58, 10 of 10 places agree */
+#define RAC3_MADDR_0x00244658u 0x00244858u
+/* the same instruction of the same code: func 0x00297978 (NTSC-U 0x00297958) +0x38, 2 of 2 places agree */
+#define RAC3_MADDR_0x0024465Cu 0x0024485Cu
+/* the same instruction of the same code: func 0x0027E360 (NTSC-U 0x0027E3A0) +0xE4, 155 of 155 places agree */
 #define RAC3_MADDR_0x002446A8u 0x002448A8u
 /* release.json: Metropolis' death height: read at $gp + 0x170 at one place of each disc's map 44 (PAL 0x005309A0 with $gp 0x00247FC0, NTSC-U 0x0052E120 with $gp 0x00248140) */
 #define RAC3_MADDR_0x00248130u 0x002482B0u
+/* release.json: level 39's eight weapon name texts: the only place in each disc's level 39 program that holds 0xAA3, 0xB8, 0xD31, 0xD32, 0xD2F, 0xD30, 0x14D4, 0x38 */
+#define RAC3_MADDR_0x00248450u 0x002485A0u
 /* the start of the payload's record at PAL 0x0027B100 (NTSC-U 0x0027B200) */
 #define RAC3_MADDR_0x0027B100u 0x0027B200u
 /* the end of the payload's record at PAL 0x0027B100 (NTSC-U 0x0027B200, 0x257C8 bytes) */
@@ -506,8 +526,20 @@
 #define RAC3_LADDR_39_0x00245BB4u 0x00245D34u
 /* between the same code's 0x00245BD4 and 0x00245C08, both moved by +0x180 (NTSC-U 0x00245D54, 0x00245D88) */
 #define RAC3_LADDR_39_0x00245BD8u 0x00245D58u
+/* the same instruction of the same code: func_L39_006793D8 (NTSC-U func_L39_006769E0) +0xE8, 5 of 5 places agree */
+#define RAC3_LADDR_39_0x00246674u 0x002467F4u
+/* the same instruction of the same code: func_L39_00679630 (NTSC-U func_L39_00676C38) +0x68, 8 of 8 places agree */
+#define RAC3_LADDR_39_0x0024667Cu 0x002467FCu
+/* the same instruction of the same code: func_L39_00679630 (NTSC-U func_L39_00676C38) +0x60, 1 of 1 places agree */
+#define RAC3_LADDR_39_0x00246680u 0x00246800u
+/* the same instruction of the same code: func_L39_0067A4E0 (NTSC-U func_L39_00677AE8) +0xAC, 1 of 1 places agree */
+#define RAC3_LADDR_39_0x002466E4u 0x00246864u
 /* the same instruction of the same code: func_L39_00589538 (NTSC-U func_L39_005883C8) +0x40, 6 of 6 places agree */
 #define RAC3_LADDR_39_0x0024B9FCu 0x0024BAFCu
+/* the same instruction of the same code: func_L39_00589538 (NTSC-U func_L39_005883C8) +0x24, 1 of 1 places agree */
+#define RAC3_LADDR_39_0x0024BA00u 0x0024BB00u
+/* between the same code's 0x0024BA00 and 0x0024BA08, both moved by +0x100 (NTSC-U 0x0024BB00, 0x0024BB08) */
+#define RAC3_LADDR_39_0x0024BA04u 0x0024BB04u
 /* between the same code's 0x0024BCE4 and 0x0024BCF8, both moved by +0x100 (NTSC-U 0x0024BDE4, 0x0024BDF8) */
 #define RAC3_LADDR_39_0x0024BCECu 0x0024BDECu
 /* the same instruction of the same code: func_L39_0059C910 (NTSC-U func_L39_0059B580) +0x4, 2 of 2 places agree */
@@ -542,8 +574,16 @@
 #define RAC3_LADDR_39_0x0024CE20u 0x0024CF20u
 /* the same instruction of the same code: func_L39_0066B7C8 (NTSC-U func_L39_00668EC0) +0x10, 1 of 1 places agree */
 #define RAC3_LADDR_39_0x0024CF40u 0x0024D040u
+/* the same instruction of the same code: func_L39_006793D8 (NTSC-U func_L39_006769E0) +0xAC, 7 of 7 places agree */
+#define RAC3_LADDR_39_0x0024D000u 0x0024D100u
+/* the same instruction of the same code: func_L39_00679630 (NTSC-U func_L39_00676C38) +0x58, 10 of 10 places agree */
+#define RAC3_LADDR_39_0x0024D010u 0x0024D110u
+/* the same instruction of the same code: func_L39_00679630 (NTSC-U func_L39_00676C38) +0x38, 2 of 2 places agree */
+#define RAC3_LADDR_39_0x0024D014u 0x0024D114u
 /* between the same code's 0x0024D510 and 0x0024D548, both moved by +0x100 (NTSC-U 0x0024D610, 0x0024D648) */
 #define RAC3_LADDR_39_0x0024D528u 0x0024D628u
+/* the same instruction of the same code: func_L39_00553148 (NTSC-U func_L39_005527F8) +0x13C, 8 of 8 places agree */
+#define RAC3_LADDR_39_0x0024DE00u 0x0024DF00u
 /* the same instruction of the same code: func_L39_0067A4E0 (NTSC-U func_L39_00677AE8) +0x18, 1 of 1 places agree */
 #define RAC3_LADDR_39_0x0024DE20u 0x0024DF20u
 /* the same instruction of the same code: func_L01_003E4428 (NTSC-U func_L01_003E2638) +0x14, 7 of 7 places agree */
@@ -552,6 +592,8 @@
 #define RAC3_LADDR_39_0x0025D6C0u 0x0025D7C0u
 /* the same instruction of the same code: func_L39_0059C910 (NTSC-U func_L39_0059B580) +0x60, 3 of 3 places agree */
 #define RAC3_LADDR_39_0x0025D9C0u 0x0025DAC0u
+/* the same instruction of the same code: func_L39_00589538 (NTSC-U func_L39_005883C8) +0x4C, 1 of 1 places agree */
+#define RAC3_LADDR_39_0x0025DDC0u 0x0025DEC0u
 /* the same instruction of the same code: func_L39_005B25C8 (NTSC-U func_L39_005B06C8) +0xE8, 1 of 1 places agree */
 #define RAC3_LADDR_39_0x0025F580u 0x0025F680u
 /* coll_line hit record, between the verified +0x100 pairs at 0025F580 and 00268F00 */
@@ -568,6 +610,14 @@
 #define RAC3_LADDR_39_0x00310900u 0u
 /* the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 24 of 24 places agree */
 #define RAC3_LADDR_39_0x00352940u 0x00352A40u
+/* between the same code's 0x00352B58 and 0x00352D10, both moved by +0x100 (NTSC-U 0x00352C58, 0x00352E10) */
+#define RAC3_LADDR_39_0x00352CE0u 0x00352DE0u
+/* between the same code's 0x00352B58 and 0x00352D10, both moved by +0x100 (NTSC-U 0x00352C58, 0x00352E10) */
+#define RAC3_LADDR_39_0x00352CECu 0x00352DECu
+/* between the same code's 0x00352B58 and 0x00352D10, both moved by +0x100 (NTSC-U 0x00352C58, 0x00352E10) */
+#define RAC3_LADDR_39_0x00352D00u 0x00352E00u
+/* the same instruction of the same code: func_L39_0067A4E0 (NTSC-U func_L39_00677AE8) +0x14, 1 of 1 places agree */
+#define RAC3_LADDR_39_0x00352D10u 0x00352E10u
 /* the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree */
 #define RAC3_LADDR_39_0x004840A0u 0x00484160u
 /* the level program's entry (its ELF header: PAL 0x00575CC8, NTSC-U 0x00574F88) */

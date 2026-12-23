@@ -12,7 +12,7 @@ pub(super) fn command(device: &Device, action: &str, version: u64, value: &str) 
     }
     let body = format!("openrac-social-v1|{}|{}|{action}|{version}|{value}", device.root, device.id());
     let record = format!("{body}|{}", device.social_sign(&body));
-    if record.len() > if action == "blob" { 18000 } else { 4096 } {
+    if record.len() > if matches!(action, "blob" | "receipt" | "pair") { 25000 } else { 4096 } {
         return Err("This list is too large for a home.".into());
     }
     Ok(record)

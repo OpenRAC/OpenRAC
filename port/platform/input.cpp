@@ -1077,7 +1077,7 @@ void Input::mouse_rate(float& vx, float& vy) const {
 
 void Input::update() {
     pull_raw_mouse();
-    const bool keyboard_ours = keyboard_is_ours();
+    const bool keyboard_ours = m_scripted || keyboard_is_ours();
     const std::array<bool, kKeyCount> keys = keys_held_now();
 
     // The keyboard and mouse for the mods: what is held now, and what went down since the last

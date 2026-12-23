@@ -1041,14 +1041,5 @@ void mp_func_L39_005ECC78(gaddr arc) {
 }
 
 /* Each map's (mp_maps.h, written by mp/maps.py with each map's places). */
-#define MP_MAP(...)
-#define MP_MAP_UI(...)
-#define MP_MAP_HUD(...)
 #define MP_MAP_VU0(m, ...) MP_VU0_COPIES(mp_func_L##m##_, __VA_ARGS__)
-#define MP_MAP_CLASSES(...)
 #include "mp_maps.h"
-#undef MP_MAP
-#undef MP_MAP_UI
-#undef MP_MAP_HUD
-#undef MP_MAP_VU0
-#undef MP_MAP_CLASSES

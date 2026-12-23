@@ -4282,7 +4282,7 @@ export async function mockCall(
     case "player_account": {
       const action = (args.request as { action: string }).action;
 
-      if (action !== "state" && action !== "refresh")
+      if (!["state", "refresh", "watch"].includes(action))
         throw new Error("Open the launcher to manage your player key.");
 
       return { state: "guest", words: [], positions: [], devices: [] };

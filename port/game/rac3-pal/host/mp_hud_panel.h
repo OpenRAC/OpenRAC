@@ -15,6 +15,9 @@ enum {
     MP_PANEL_ROWS = 3
 };
 
+/* Borrow a local player's current GUI page for the HUD pass, or zero if unavailable. */
+uint32_t mp_panel_page(int local);
+
 /* The text colours func_L39_005E4150 gives the pause menu's entries. */
 #define MP_PANEL_NORMAL 0x8066CCFFu
 #define MP_PANEL_SELECTED 0x66D6EEFAu
@@ -48,6 +51,9 @@ float mp_panel_highlight_h(int views);
  * as nothing covers the online menus' own keyboard pages; called each frame it is wanted off,
  * and once with 1 to put it back as it was. */
 void mp_panel_hud(int local, int shown);
+
+/* The map decides when to show scores, including the respawn countdown. */
+int mp_panel_scores(int local);
 
 /* Once per frame of the match (mp_chat_tick): a panel the HUD stopped refreshing (the pause
  * menu, a cut-scene, the end of the match) comes down. */

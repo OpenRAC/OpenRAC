@@ -28,6 +28,7 @@
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "openrac/host_env.h"
+#include "rac3_screen.h"
 #include "rac3_version.h"
 #include "textures.h"
 #include "ui2d.h"
@@ -112,10 +113,10 @@ static void anchor(const Copy* c) {
     anchor_at(at_copy(c, c->list_pointer));
 }
 
-/* The levels' display list (the one DrawFrame's callbacks append to): the frame recorder's place for
- * what a callback records now (water_plane.c's strips). */
-void rac3_anchor_levels(void) {
-    anchor(&kVeldin);
+/* The levels' display list (the one DrawFrame's callbacks append to), or the multiplayer maps': the
+ * frame recorder's place for what a callback records now (water_plane.c's strips). */
+void rac3_anchor_levels(int multiplayer) {
+    anchor(multiplayer ? &kMultiplayer : &kVeldin);
 }
 
 /* DrawTfrag (Going Commando's func_002EF3B0, the same 208 bytes): the world's first native pass
@@ -270,7 +271,7 @@ static void mark_drawn_mobys(const Copy* c, gaddr first, int count) {
 
     const float opened = *fix ? openrac_game_view_opened() : 1.0f;
 
-    tx *= *fix ? openrac_game_picture_wider() * opened : 1.0f;
+    tx *= *fix ? rac3_view_wider() * opened : 1.0f;
     ty *= opened;
     const float kx = sqrtf(1.0f + tx * tx), ky = sqrtf(1.0f + ty * ty);
     const gaddr end = first + (gaddr)count * 0x100u;
@@ -564,20 +565,27 @@ static rac3_effect_state s_effects;
 /* The levels' VU1_addGSregister (frontbin's func_003A9440, Veldin's 0x004C5B90): one register's
  * packet (CNT, DIRECT, one A+D) appended through the list pointer. Run as the game's; the register
  * and its value go to the capture with where the packet lies in the list. */
-void func_L01_004C5B90__game(int reg, unsigned long long value);
+typedef void (*GsRegister)(int reg, unsigned long long value);
 
-/* Runs the game's VU1_addGSregister and hands the register to the capture. */
-void func_L01_004C5B90(int reg, unsigned long long value) {
-    const gaddr list = at_copy(&kVeldin, kVeldin.list_pointer);
+/* Runs the program `c`'s VU1_addGSregister, `game`, and hands the register to the capture. */
+static void gs_register(const Copy* c, GsRegister game, int reg, unsigned long long value) {
+    const gaddr list = at_copy(c, c->list_pointer);
     const gaddr before = GREF(gaddr, list);
 
+    game(reg, value);
+    rac3_effect_state_set(&s_effects, list, before, GREF(gaddr, list), reg, value);
+}
+
+void func_L01_004C5B90__game(int reg, unsigned long long value);
+
+/* The single-player levels' VU1_addGSregister. */
+void func_L01_004C5B90(int reg, unsigned long long value) {
     /* The map's page restores TEST_1 so right after the map's packet, before its labels. */
     if (reg == 0x47 && value == 0x360Bu) {
         rac3_ui2d_map_packet();
     }
 
-    func_L01_004C5B90__game(reg, value);
-    rac3_effect_state_set(&s_effects, list, before, GREF(gaddr, list), reg, value);
+    gs_register(&kVeldin, func_L01_004C5B90__game, reg, value);
 }
 
 /* The blend ALPHA_1 gives a flat box the levels' 2D layer draws now (ui2d.c): the capture's
@@ -593,15 +601,22 @@ int rac3_flat_box_blend(void) {
 
 /* DrawFrame, the levels' copy (frontbin's func_00388AF8, Veldin's 0x00403440): the capture is open
  * while it runs, from nothing known; the draw callbacks run inside it. */
-void func_L01_00403440__game(int view);
+typedef void (*DrawFrame)(int view);
 
-/* Runs the game's DrawFrame with the capture open around it. */
-void func_L01_00403440(int view) {
-    const gaddr list = at_copy(&kVeldin, kVeldin.list_pointer);
+/* Runs the program `c`'s DrawFrame, `game`, with the capture open around it. */
+static void draw_frame(const Copy* c, DrawFrame game, int view) {
+    const gaddr list = at_copy(c, c->list_pointer);
 
     rac3_effect_state_open(&s_effects, list, GREF(gaddr, list));
-    func_L01_00403440__game(view);
+    game(view);
     rac3_effect_state_close(&s_effects);
+}
+
+void func_L01_00403440__game(int view);
+
+/* The single-player levels' DrawFrame. */
+void func_L01_00403440(int view) {
+    draw_frame(&kVeldin, func_L01_00403440__game, view);
 }
 
 /* The levels' strip routine (frontbin's func_003D3A24, hand-written; Veldin's 0x00408AAC) takes
@@ -613,23 +628,31 @@ void func_L01_00403440(int view) {
  * the capture proves all of that, the strip is recorded natively (openrac_frame_strip) from the same
  * arrays, with the view context's fog line and colour, and the list gets nothing; otherwise the
  * game's routine runs as it did. */
-void func_L01_00408AAC__game(int count, int positions, int colours, int uvs, int flag);
-void func_L01_00407588__game(void);
+typedef void (*StripSetup)(void);
+typedef void (*StripRoutine)(int count, int positions, int colours, int uvs, int flag);
 
-/* Runs the strip routine's setup and moves the capture's place past what it appended. */
-void func_L01_00407588(void) {
-    const gaddr list = at_copy(&kVeldin, kVeldin.list_pointer);
+/* Runs the program `c`'s setup of the strip routine, `game`, and moves the capture's place past
+ * what it appended. */
+static void strip_setup(const Copy* c, StripSetup game) {
+    const gaddr list = at_copy(c, c->list_pointer);
     const gaddr before = GREF(gaddr, list);
 
-    func_L01_00407588__game();
+    game();
     rac3_effect_state_advance(&s_effects, list, before, GREF(gaddr, list));
 }
 
-/* Returns the float at `offset` in Veldin's view context. */
-static float context_float(gaddr offset) {
+void func_L01_00407588__game(void);
+
+/* The single-player levels' setup of the strip routine. */
+void func_L01_00407588(void) {
+    strip_setup(&kVeldin, func_L01_00407588__game);
+}
+
+/* Returns the float at `offset` in the view context at `context`. */
+static float context_float(gaddr context, gaddr offset) {
     float v;
 
-    memcpy(&v, G(at_copy(&kVeldin, kVeldin.view_context) + offset), sizeof v);
+    memcpy(&v, G(context + offset), sizeof v);
     return v;
 }
 
@@ -662,7 +685,7 @@ static void strip_traced(int outcome) {
 
 /* Records the strip natively when the capture proves its state. True when the window took it,
  * and the list then gets nothing. */
-static int strip_native(int count, int positions, int colours, int uvs, gaddr list) {
+static int strip_native(const Copy* c, int count, int positions, int colours, int uvs, gaddr list) {
     /* A native strip needs three vertices or more, room in the native buffer, and the native
      * frame path. */
     if (count < 3 || count > (int)OPENRAC_STRIP_MOST_VERTICES || !openrac_frame_native()) {
@@ -686,7 +709,7 @@ static int strip_native(int count, int positions, int colours, int uvs, gaddr li
         return 0;
     }
 
-    const gaddr context = at_copy(&kVeldin, kVeldin.view_context);
+    const gaddr context = at_copy(c, c->view_context);
 
     d.count = (uint32_t)count;
     d.position = (const float*)G((gaddr)positions);
@@ -695,10 +718,10 @@ static int strip_native(int count, int positions, int colours, int uvs, gaddr li
     d.flags = OPENRAC_STRIP_FOG | OPENRAC_STRIP_CHAIN_DEPTH;
     /* UpdateViewContext's fog line (the view context's +0x220, +0x1AC, +0x23C, +0x238; the setup
      * unpacks it to the strip program) and FOGCOL (+0x250, +0x254, +0x258, DrawFrame's own set). */
-    d.fog[0] = context_float(0x220);
-    d.fog[1] = context_float(0x1AC);
-    d.fog[2] = context_float(0x23C);
-    d.fog[3] = context_float(0x238);
+    d.fog[0] = context_float(context, 0x220);
+    d.fog[1] = context_float(context, 0x1AC);
+    d.fog[2] = context_float(context, 0x23C);
+    d.fog[3] = context_float(context, 0x238);
     d.fog_colour = (GREF(uint32_t, context + 0x250) & 0xFFu)
                    | (GREF(uint32_t, context + 0x254) & 0xFFu) << 8
                    | (GREF(uint32_t, context + 0x258) & 0xFFu) << 16;
@@ -710,21 +733,54 @@ static int strip_native(int count, int positions, int colours, int uvs, gaddr li
     return taken;
 }
 
-/* The levels' strip routine: drawn natively when it can be, else by the game's, with the capture
- * following the list. */
-void func_L01_00408AAC(int count, int positions, int colours, int uvs, int flag) {
-    const gaddr list = at_copy(&kVeldin, kVeldin.list_pointer);
+/* The program `c`'s strip routine, `game`: drawn natively when it can be, else by the game's, with
+ * the capture following the list. */
+static void strip_routine(
+    const Copy* c, StripRoutine game, int count, int positions, int colours, int uvs, int flag
+) {
+    const gaddr list = at_copy(c, c->list_pointer);
 
     /* A strip drawn natively appends nothing, so the capture's place stays where it was. */
-    if (strip_native(count, positions, colours, uvs, list)) {
+    if (strip_native(c, count, positions, colours, uvs, list)) {
         return;
     }
 
     const gaddr before = GREF(gaddr, list);
 
-    func_L01_00408AAC__game(count, positions, colours, uvs, flag);
+    game(count, positions, colours, uvs, flag);
     rac3_effect_state_advance(&s_effects, list, before, GREF(gaddr, list));
 }
+
+void func_L01_00408AAC__game(int count, int positions, int colours, int uvs, int flag);
+
+/* The single-player levels' strip routine. */
+void func_L01_00408AAC(int count, int positions, int colours, int uvs, int flag) {
+    strip_routine(&kVeldin, func_L01_00408AAC__game, count, positions, colours, uvs, flag);
+}
+
+/* Each multiplayer map's DrawFrame, VU1_addGSregister, strip routine and its setup (mp/maps.py
+ * CARRIED_DRAW), on the maps' globals: the second water of Bakisi Isles, the sewers' and the shield's
+ * sphere are strips. The texture getter among them is textures.c's. */
+#define MP_MAP_DRAW(m, frame, effect_tex0, reg_set, setup, strip)                                  \
+    void mp_func_L##m##_##frame##__game(int view);                                                 \
+    void mp_func_L##m##_##frame(int view) {                                                        \
+        draw_frame(&kMultiplayer, mp_func_L##m##_##frame##__game, view);                           \
+    }                                                                                              \
+    void mp_func_L##m##_##reg_set##__game(int reg, unsigned long long value);                      \
+    void mp_func_L##m##_##reg_set(int reg, unsigned long long value) {                             \
+        gs_register(&kMultiplayer, mp_func_L##m##_##reg_set##__game, reg, value);                  \
+    }                                                                                              \
+    void mp_func_L##m##_##setup##__game(void);                                                     \
+    void mp_func_L##m##_##setup(void) {                                                            \
+        strip_setup(&kMultiplayer, mp_func_L##m##_##setup##__game);                                \
+    }                                                                                              \
+    void mp_func_L##m##_##strip##__game(int count, int positions, int colours, int uvs, int flag); \
+    void mp_func_L##m##_##strip(int count, int positions, int colours, int uvs, int flag) {        \
+        strip_routine(                                                                             \
+            &kMultiplayer, mp_func_L##m##_##strip##__game, count, positions, colours, uvs, flag    \
+        );                                                                                         \
+    }
+#include "mp_maps.h"
 
 /* OPENRAC_UI_SKIP naming rac3_effect_masks: the masks keep their older way while the capture runs
  * on, to compare the two in one program (docs/port/DEBUGGING.md). */

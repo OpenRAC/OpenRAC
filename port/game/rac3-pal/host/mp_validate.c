@@ -471,7 +471,9 @@ int mp_validate_sender(int kind, const uint8_t* body, size_t bytes, int client, 
         return 1;
     }
     if (kind == RELAY_ROOM_REQUEST) {
-        return !host && room.host == srv.session && !mp_net_match_locked()
+        /* After a match a guest's request asks the host to open the room again. */
+        return !host && room.host == srv.session
+               && (!mp_net_match_locked() || rac3_room_after_match())
                && sender_slot(client, -1, body[1]);
     }
     if (kind != RELAY_ROOM_PACKET) {

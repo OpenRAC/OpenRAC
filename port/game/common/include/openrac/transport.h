@@ -33,6 +33,9 @@ openrac_transport* openrac_transport_connect(
 /* Require this SHA-256 SPKI fingerprint before any application data or new pin. */
 void openrac_transport_expect_key(openrac_transport* stream, const char* key);
 
+/* SHA-256 of the entire authenticated leaf certificate, or NULL on a plain link. */
+const char* openrac_transport_certificate(const openrac_transport* stream);
+
 /* The authenticated peer's TLS public key fingerprint, or NULL without TLS. */
 const char* openrac_transport_peer_key(const openrac_transport* stream);
 

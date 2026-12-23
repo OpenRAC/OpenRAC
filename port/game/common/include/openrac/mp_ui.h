@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (c) 2026 the OpenRAC contributors
  *
- * The native multiplayer screens (port/mpui) as the games' C uses them: a game's binding (its host
- * C) picks the description (its vanilla one, or the server's), fills the tables from the game's
- * memory, opens a screen over one of the game's own, hands it the game's menu events and draws it
- * through a skin of the game's own routines. Implemented in lib/mp_ui.cpp. The binding owns its
- * context (openrac_mp_ui_create); the game's thread alone calls it. docs/port/MULTIPLAYER_UI.md describes the whole. */
+ * What a server describes for the multiplayer menus (port/mpui), and the touch, the clipboard and the
+ * window's input the menus share, as the games' C uses them. A binding (a game's host C) can also fill
+ * tables from the game's memory, open a described screen over one of the game's own, hand it the
+ * game's menu events and draw it through a skin of the game's own routines. Implemented in
+ * lib/mp_ui.cpp. The binding owns its context (openrac_mp_ui_create); the game's thread alone calls
+ * it. docs/port/MULTIPLAYER_LOBBY.md says which parts Up Your Arsenal uses. */
 #ifndef OPENRAC_MP_UI_H
 #define OPENRAC_MP_UI_H
 
@@ -192,9 +193,7 @@ const char* openrac_mp_ui_current(openrac_mp_ui* ui);
 /* Where modal screens are drawn: the notices and the screens an `open:` action opens. */
 void openrac_mp_ui_set_modal_area(openrac_mp_ui* ui, float x, float y, float w, float h);
 /* Shows `text` in a modal notice with an OK button, over whatever is open, in place of a modal
- * screen open before. Drawn by the port's own panel: a game with a message box of its own shows
- * its messages there instead (rac3: mp_menu_message_box, host/mp_ui.c), so no game calls this;
- * it stays for tests and for a game without one. */
+ * screen open before. Drawn by the port's own panel, for a game without a message box of its own. */
 void openrac_mp_ui_notice(openrac_mp_ui* ui, const char* text);
 /* 1 while a modal screen is up: it takes every event, and the game sees none. */
 int openrac_mp_ui_modal(openrac_mp_ui* ui);
@@ -219,8 +218,8 @@ int openrac_mp_ui_open_modal(openrac_mp_ui* ui, const char* id);
 /* For a game with menus of its own to show the description's extra screens in: with `own` 1, an
  * `open:` action opens no panel of the port's; openrac_mp_ui_event reports it instead
  * (OPENRAC_MP_UI_ACTION_OPEN, the screen's id as the target), and the binding reads the screen with
- * the calls below and shows it in its game's own forms (rac3: host/mp_ui.c, show_screen). 0, the
- * default, opens it modally on the port's panel. */
+ * the calls below and shows it in its game's own forms. 0, the default, opens it modally on the
+ * port's panel. */
 void openrac_mp_ui_own_screens(openrac_mp_ui* ui, int own);
 
 /* What an item of a screen is (mpui::ItemKind). */

@@ -207,17 +207,38 @@ openrac_add_test(json LIBS openrac_common)
 openrac_add_test(wad LIBS openrac_common)
 openrac_add_test(crash_report LIBS openrac_common)
 
-# The native multiplayer screens (mpui/README.md): layout, navigation, the data model and the
-# servers' UI descriptions, knowing no game. The games reach them through openrac/mp_ui.h.
+# The multiplayer menus (mpui/README.md) and the servers' descriptions, knowing no game. The games
+# reach them through openrac/mp_front.h and openrac/mp_ui.h.
 add_library(openrac_mpui STATIC
   mpui/description.cpp
   mpui/model.cpp
   mpui/screen_view.cpp
+  mpui/front/chrome.cpp
+  mpui/front/common.cpp
+  mpui/front/front.cpp
+  mpui/front/icons.cpp
+  mpui/front/painter.cpp
+  mpui/front/text_edit.cpp
+  mpui/front/ui.cpp
+  mpui/front/screens/clan.cpp
+  mpui/front/screens/create.cpp
+  mpui/front/screens/find.cpp
+  mpui/front/screens/friends.cpp
+  mpui/front/screens/lobby.cpp
+  mpui/front/screens/online.cpp
+  mpui/front/screens/person.cpp
+  mpui/front/screens/popups.cpp
+  mpui/front/screens/results.cpp
+  mpui/front/screens/servers.cpp
+  mpui/front/screens/staging.cpp
+  mpui/front/screens/loading.cpp
+  mpui/front/screens/stats.cpp
 )
-target_link_libraries(openrac_mpui PUBLIC openrac_common)
+target_link_libraries(openrac_mpui PUBLIC openrac_common PRIVATE openrac_nanosvg)
 openrac_warnings(openrac_mpui)
 openrac_add_test(mpui_description LIBS openrac_mpui)
 openrac_add_test(mpui_screen_view LIBS openrac_mpui)
+openrac_add_test(mpui_front LIBS openrac_mpui)
 # The C contract the games use (game/common/lib/mp_ui.cpp), on its own.
 openrac_add_test(mp_ui SOURCES tests/mp_ui_test.cpp game/common/lib/mp_ui.cpp
                  INCLUDES . game/common/include runtime/include LIBS openrac_mpui)
@@ -467,6 +488,8 @@ openrac_add_test(sharp_cells LIBS openrac_sharp_cells)
 # hook rows of every disc's libraries.tsv.
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_FOUND)
+  add_test(NAME rac3_front_commands COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_rac3_front_commands.py")
   add_test(NAME mod_binding COMMAND "${Python3_EXECUTABLE}" -m unittest discover
            -s "${PROJECT_SOURCE_DIR}/../sdk/tools" -p "test_gen_binding.py")
   if(TARGET crash_symbols_test)
@@ -704,6 +727,11 @@ openrac_add_c_test(rac3_mp_filters INCLUDES game/rac3-pal/host)
 if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
   openrac_add_c_test(rac3_mp_netcore NO_STRICT_ALIASING WRAPV NO_FP_CONTRACT MATH
     INCLUDES tests/rac3_host game/rac3-pal/host game/common/include runtime/include . ../sdk/include)
+  target_sources(rac3_mp_netcore_test PRIVATE game/common/lib/social.c
+    game/rac3-pal/host/mp_front_records.c tests/rac3_mp_records_test.c
+    game/rac3-pal/host/mp_front_settings.c tests/rac3_mp_settings_test.c)
+  openrac_add_test_run(rac3_mp_records rac3_mp_netcore records)
+  openrac_add_test_run(rac3_mp_settings rac3_mp_netcore settings)
   target_compile_options(rac3_mp_netcore_test PRIVATE -ffunction-sections -fdata-sections)
   if(APPLE)
     target_link_options(rac3_mp_netcore_test PRIVATE -Wl,-dead_strip)
@@ -724,7 +752,7 @@ openrac_add_test(player_login
 add_dependencies(player_login_test rac3_mp_login_host)
 # Native buddy, ignore and clan replies on the inherited launcher pipe.
 openrac_add_c_test(rac3_mp_social
-  SOURCES tests/rac3_mp_social_test.c game/rac3-pal/host/mp_social.c
+  SOURCES tests/rac3_mp_social_test.c game/rac3-pal/host/mp_social.c game/common/lib/social.c
   INCLUDES tests/rac3_host game/rac3-pal/host game/common/include runtime/include)
 # Up Your Arsenal's online lines in the port's log: whole lines, warnings apart, the long ones in
 # pieces.
@@ -744,7 +772,7 @@ openrac_add_c_test(rac3_mp_images NO_STRICT_ALIASING
   INCLUDES game/common/include runtime/include game/rac3-pal/host)
 # The map camera, collision state, split view and native reticle records.
 openrac_add_c_test(rac3_mp_ping NO_STRICT_ALIASING MATH
-  INCLUDES game/common/include runtime/include game/rac3-pal/host)
+  INCLUDES game/common/include runtime/include game/rac3-pal/host . ../sdk/include)
 # Read-only fair-play observation against held-out traces and synthetic guest memory.
 openrac_add_c_test(rac3_mp_fairplay NO_STRICT_ALIASING MATH
   INCLUDES tests/rac3_host game/common/include runtime/include game/rac3-pal/host)

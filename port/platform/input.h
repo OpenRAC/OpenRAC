@@ -260,6 +260,10 @@ public:
     // Whether the cursor is captured now (the frontend sets it: SDL's relative mouse mode).
     void set_captured(bool captured);
 
+    // A scripted run (OPENRAC_KEYS) drives a window that may never get the focus (a hidden test
+    // client): its keys and clicks count as the focused window's.
+    void set_scripted() { m_scripted = true; }
+
     // The on-screen pad, which adds to port 0 (touch_pad.h). The frontend tells it the window's
     // shape and draws it while it is visible.
     TouchPad& touch_pad() { return m_touch; }
@@ -460,6 +464,7 @@ private:
     // Keys held back from the mods' table (m_km) until let go, as m_key_latch holds them back from
     // the pad: hold_back_held() fills both.
     std::array<bool, kKeyCount> m_mod_key_latch{};
+    bool m_scripted = false;  // set_scripted
     std::uint32_t m_mouse_went_down = 0;
     float m_dx = 0.0f, m_dy = 0.0f, m_wheel_x = 0.0f, m_wheel_y = 0.0f;
     MouseRate m_rate;       // the motion counted in m_dx and m_dy, with its time

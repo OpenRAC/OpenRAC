@@ -236,8 +236,17 @@ bool ui_item(std::span<const std::uint8_t> ram, const openrac_game_ui_item& item
     // A place means something only for an item placed beside the picture.
     out.place = item.side != 0.0f ? item.place : 0u;
 
-    // A textured item needs its image decoded; a flat one has none.
-    if ((item.flags & OPENRAC_UI_FLAT) == 0) {
+    // A host glyph page is already decoded. Keep it alive with its frame like any game page.
+    if ((item.flags & OPENRAC_UI_GLYPH) && !item.image.bits) {
+        const auto page = g->pictures.find(item.image.pixels);
+        // The picture may be absent while a window is being recreated.
+        if (page == g->pictures.end() || !page->second.image) {
+            return false;
+        }
+        out.image = keep_image(page->second);
+        // The page has colour and coverage already, so sample it as a tinted sprite.
+        out.flags &= ~OPENRAC_UI_GLYPH;
+    } else if ((item.flags & OPENRAC_UI_FLAT) == 0) {
         // No resolver: the item is left to the game's own packets.
         if (!g_resolver) {
             return false;

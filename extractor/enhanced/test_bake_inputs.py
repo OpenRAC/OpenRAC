@@ -78,8 +78,17 @@ class BakeInputs(unittest.TestCase):
                 self.assertEqual(json.loads((root/"bake-inputs/cutscene-cameras.json").read_text()),
                                  {"positions": [[1.0, 2.0, 3.0]]})
 
+    def test_up_your_arsenals_two_discs_keep_their_gameplay(self):
+        for version in ("pal", "ntsc"):
+            level = SimpleNamespace(game="rac3", version=version, id=40, stored={}, gameplay=b"uya gameplay")
+            with tempfile.TemporaryDirectory() as temporary, \
+                    patch("enhanced.bake_inputs.liquids.write_rac3_liquids", return_value=None):
+                root = Path(temporary)
+                self.assertEqual(write_bake_inputs(level, root), {"gameplay": "rac3-v1"}, version)
+                self.assertEqual((root/"bake-inputs/gameplay.bin").read_bytes(), b"uya gameplay", version)
+
     def test_other_levels_and_versions_are_unchanged(self):
-        for game, version, level_id in [("rac2", "jp", 9), ("rac3", "ntsc", 3), ("rac1", "unknown", 3)]:
+        for game, version, level_id in [("rac2", "jp", 9), ("rac3", "jp", 3), ("rac1", "unknown", 3)]:
             level = SimpleNamespace(game=game, version=version, id=level_id)
             with tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)

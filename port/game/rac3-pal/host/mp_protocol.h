@@ -55,7 +55,8 @@ enum rac3_mp_error {
     ERROR_POLICY_CHANGED,
     ERROR_FILTERED,
     ERROR_SECURE_ONLY,
-    ERROR_RESERVATION_EXPIRED
+    ERROR_RESERVATION_EXPIRED,
+    ERROR_ADDRESS_LIMIT
 };
 
 /* Layer 2: SCE-RT transport frame ids. */

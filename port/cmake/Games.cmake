@@ -65,7 +65,7 @@ if(TARGET openrac_assets_disc)
   # program/levels.cpp reads a level's program from the player's image (load_level_program).
   target_compile_definitions(openrac_game_common PUBLIC OPENRAC_HAS_DISC=1)
 endif()
-# The native multiplayer screens behind openrac/mp_ui.h (lib/mp_ui.cpp).
+# The multiplayer menus behind openrac/mp_front.h and openrac/mp_ui.h (lib/mp_front.cpp, mp_ui.cpp).
 target_link_libraries(openrac_game_common PUBLIC openrac_mpui)
 # The sound engine the sound library's replacement drives (lib/sound_engine.cpp).
 target_link_libraries(openrac_game_common PUBLIC openrac_audio)
@@ -324,6 +324,8 @@ function(openrac_add_game config)
   # the decompilation with.
   get_filename_component(hostgen_dir "${OPENRAC_HOSTGEN}" DIRECTORY)
   file(GLOB tool CONFIGURE_DEPENDS "${hostgen_dir}/*.py" "${hostgen_dir}/include/*.h")
+  # Its unit tests write nothing the build uses.
+  list(FILTER tool EXCLUDE REGEX "/test_[^/]*\\.py$")
   file(GLOB tables CONFIGURE_DEPENDS "${config_dir}/*.json" "${config_dir}/*.tsv" "${config_dir}/tables/*"
        "${config_dir}/release/*" "${config_dir}/checks/*"
        "${config_dir}/hand/*" "${OPENRAC_GAME_DIR}/common/*.tsv")
@@ -542,7 +544,7 @@ function(openrac_add_game config)
   # The decompilation's C is read as it is: its warnings are its own.
   set_source_files_properties(${sources} PROPERTIES COMPILE_OPTIONS "-w")
   if(host)
-    set_source_files_properties(${host} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra")
+    set_source_files_properties(${host} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;${OPENRAC_C_FORMAT_CHECK}")
   endif()
 
   # On Android the game is the library SDL's activity loads and whose main it calls

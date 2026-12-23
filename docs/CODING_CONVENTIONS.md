@@ -1221,7 +1221,7 @@ They stay C.
 | `asm_part.h` | `port/game/common/include/openrac/` | between a game built without the disc and its part built from the disc later (`tools/asm_part.py`) |
 | `frame.h` | `port/game/common/include/openrac/` | the native frame recorder, as a game's host C feeds it ([FRAME_RECORDER.md](port/FRAME_RECORDER.md)) |
 | `material.h` | `port/game/common/include/openrac/` | a native material: how a draw of the world's effects blends, tests alpha and depth, and writes |
-| `mp_ui.h` | `port/game/common/include/openrac/` | the native multiplayer screens (`port/mpui`) as the games' C uses them |
+| `mp_ui.h` | `port/game/common/include/openrac/` | what a server describes for the multiplayer menus, and the touch, the clipboard and the input they share, as the games' C uses them |
 | `picture.h` | `port/game/common/include/openrac/` | what a game's host C says about the picture its display lists make |
 | `pose_anim.h` | `port/game/common/include/openrac/` | what a posed moby's animation does at a pose, on plain numbers so a test runs it without the game |
 | `ui.h`, `ui_item.h` | `port/game/common/include/openrac/` | the 2D layer every game shares (`port/ui`), and its quads as the game's data alone |

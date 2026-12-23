@@ -491,7 +491,9 @@ LIBRARY_SECTION = {
     "graph": "SDK", "dma": "SDK", "cdvd": "SDK", "fileio": "SDK", "scf": "SDK", "timing": "SDK",
     "vu": "SDK", "wad": "SDK", "pad": "SDK", "boot": "SDK",
 }
-FILE_SECTION = {"mp_ui.c": "LOBBY", "mp_room.c": "LOBBY", "mp_presence.c": "LOBBY",
+FILE_SECTION = {"mp_ui.c": "LOBBY", "mp_ui_backdrop.c": "LOBBY", "mp_ui_keyboard.c": "LOBBY",
+                "mp_ui_notices.c": "LOBBY", "mp_ui_pointer.c": "LOBBY", "mp_live_scores.c": "HUD",
+                "mp_room.c": "LOBBY", "mp_presence.c": "LOBBY",
                 "mp_net.c": "NET", "mp_fixes.c": "PLAYER", "mp_maps.c": "MOBY", "mp_wide.c": "OBJ",
                 "mp_standins.c": "NET", "mp_link.c": "NET", "mp_packets.c": "NET",
                 "mp_cities.c": "MEDIUS", "mp_lobby.c": "MEDIUS", "mp_party.c": "MEDIUS",

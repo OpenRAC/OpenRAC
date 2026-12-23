@@ -41,7 +41,9 @@ in [port/](../../port/README.md).
 | [FRAME_RECORDER.md](FRAME_RECORDER.md) | The native frame recorder (`openrac_frame_*`): host C hands the window its frame as ordered commands, no GS markers; the shared 2D layer and the per-game adapter |
 | [RAC1_COVERS.md](RAC1_COVERS.md) | Native cover helpers and tests; the state, target and timing blockers that keep retail RAC1 fade, letterbox and capture-clear sites residual |
 | [TEXTURES.md](TEXTURES.md) | Textures by the game's own data: images named by their game addresses and decoded once per content, images the game sends once kept as it sent them, texture packs re-keyed by content |
-| [MULTIPLAYER_UI.md](MULTIPLAYER_UI.md) | The native multiplayer screens: components, the server's UI description (schema 1), how a game binds and skins them |
+| [MULTIPLAYER_UI.md](MULTIPLAYER_UI.md) | The online menus: how they are built, and how to add a screen, a popup, a match option, a filter or a setting and try it |
+| [MULTIPLAYER_LOBBY.md](MULTIPLAYER_LOBBY.md) | Up Your Arsenal's own lobby under the online menus: its screens by number, the ways between them, what a server can describe |
+| [TEAM_PINGS.md](TEAM_PINGS.md) | Team pings in a match: how to use them, how they are drawn, what the server checks |
 | [MODS.md](MODS.md) | Native and script mods, their manifest, hook points, purist mode, the [SDK](../../sdk/README.md) |
 | [MOD_API.md](MOD_API.md) | Adding a call to the mods' interface: where each part goes, naming, tests, the version |
 | [TEXTURE_PACKS.md](TEXTURE_PACKS.md) | Replacing the game's textures with your own pictures |

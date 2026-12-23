@@ -4,7 +4,7 @@
 // A multiplayer UI description: which screens a lobby shows, their tables' columns, their items,
 // and the limits and text a server offers. A server sends one as JSON (schema 1 or 2). The
 // client validates it whole and keeps the game's own layout (the vanilla description its binding
-// gives) when it is missing or invalid. The schema is in docs/port/MULTIPLAYER_UI.md.
+// gives) when it is missing or invalid. The schema is in docs/port/MULTIPLAYER_LOBBY.md.
 
 #pragma once
 

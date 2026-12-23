@@ -29,6 +29,34 @@ int main(void) {
     row[7] = 0;
     assert(!mp_listing_read(&out, row, sizeof row));
 
+    uint8_t modern[22] = {0, 0,  0,   1,   MP_VOICE, 0, 0, 5,   47, 0, 30,
+                          0, 60, 255, 255, 2,        5, 0, 100, 2,  1, 3};
+    for (size_t i = 0; i < sizeof modern; ++i) {
+        assert(!mp_listing_decode(&out, modern, i, 1));
+    }
+    assert(mp_listing_decode(&out, modern, sizeof modern, 1) == sizeof modern);
+    assert(out.host_platform == 2 && out.host_input == 5 && out.max_ping == 100);
+    assert(out.voice_mode == 2 && out.denial == 3 && out.remove_idle);
+    for (int i = 15; i < 22; ++i) {
+        uint8_t before = modern[i];
+        modern[i] = 255;
+        if (i != 18) {
+            assert(!mp_listing_decode(&out, modern, sizeof modern, 1));
+        }
+        modern[i] = before;
+    }
+    assert(mp_filter_inputs(1) == 47 && mp_filter_inputs(2) == 16);
+    assert(mp_label_valid((const uint8_t*)"1234567890123456 #ABCD", 22));
+    assert(!mp_label_valid((const uint8_t*)"12345678901234567", 17));
+    assert(!mp_label_valid((const uint8_t*)"x\ny", 3));
+    assert(!mp_label_valid((const uint8_t*)"", 0));
+    assert(mp_advert_valid(1, 8, 2, 0, 1 << 3, 1, 8));
+    assert(mp_advert_valid(1, 8, 2, 0, 16 << 3, 1, 8));
+    assert(!mp_advert_valid(1, 8, 2, 0, 17 << 3, 1, 8));
+    assert(!mp_advert_valid(1, 8, -1, 0, 8, 1, 8));
+    assert(!mp_advert_valid(1, 255, 40, 0, 8, 1, 8));
+    assert(!mp_advert_valid(1, 8, 40, 0, (3 << 11) | 8, 1, 8));
+
     char secret[33];
     memset(row, 'x', sizeof row);
     mp_password_read(secret, row);

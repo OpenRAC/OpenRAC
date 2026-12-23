@@ -135,6 +135,115 @@ void rac3_ui2d_hud_size(const Rac3Ui2d* u, int tex, int* tw, int* th) {
     *th = 1 << GREF(uint8_t, image + 7u);
 }
 
+/* How far right the maps' prints move (rac3_ui2d_text_shift). */
+static float text_shift;
+
+void rac3_ui2d_text_shift(float x) {
+    text_shift = x;
+}
+
+/* The width of the picture the split screen's frame is laid out on, in the game's 2D pixels. */
+#define SPLIT_WIDTH 512.0f
+
+/* What of the split screen's frame is being drawn (rac3_ui2d_split_panels, _screens). */
+static enum {
+    SPLIT_NONE,
+    SPLIT_PANELS,
+    SPLIT_PATTERNS
+} split_part;
+
+void rac3_ui2d_split_panels(int on) {
+    split_part = on ? SPLIT_PANELS : SPLIT_NONE;
+}
+
+void rac3_ui2d_split_screens(void) {
+    /* The screens of one player's view, and of a match without a split screen, have no panels. */
+    if (split_part != SPLIT_NONE) {
+        split_part = SPLIT_PATTERNS;
+    }
+}
+
+/* The width the picture gained on each side, in the game's 2D pixels: 0 at 4:3, where the frame
+ * stays the game's. */
+static float split_panel_side(void) {
+    return (openrac_game_picture_wider() - 1.0f) * SPLIT_WIDTH * 0.5f;
+}
+
+/* Moves a quad of the split screen's frame out to its side: `x` and `y` are its corners in the
+ * game's 2D pixels, `side` split_panel_side's. The upper player's panel is right of its view and
+ * goes right, the lower one's left; one across the whole width reaches both edges. */
+static void split_panel_place(float x[4], const float y[4], float side) {
+    const float left = fminf(fminf(x[0], x[1]), fminf(x[2], x[3]));
+    const float right = fmaxf(fmaxf(x[0], x[1]), fmaxf(x[2], x[3]));
+    /* The game's boxes stop a pixel short of what they cover. */
+    const int across = left <= 1.0f && right >= SPLIT_WIDTH - 2.0f;
+    const float middle = (float)GREF(int16_t, rac3_ui_frame() + 0x152u) * 0.5f;
+    const int upper = (y[0] + y[1] + y[2] + y[3]) * 0.25f < middle;
+
+    /* The ends of a line across go out both ways, every corner of a panel one way. */
+    for (int i = 0; i < 4; ++i) {
+        const int out = across ? x[i] > SPLIT_WIDTH * 0.5f : upper;
+
+        x[i] += out ? side : -side;
+    }
+}
+
+int rac3_ui2d_draw_quad(openrac_ui_quad* quad) {
+    /* The HUD's screens place their own quads. */
+    if (split_part == SPLIT_PANELS) {
+        split_panel_place(quad->x, quad->y, split_panel_side());
+    }
+
+    return openrac_ui_draw_quad(quad);
+}
+
+/* The record `q`, in its place in `moved` when it is the split screen's frame's: its corners are the
+ * chip's 12.4 with the game's offset, as send_flat's. */
+static const openrac_game_ui_rect* split_panel_rect(
+    const openrac_game_ui_rect* q, openrac_game_ui_rect* moved
+) {
+    float x[4], y[4], ofx, ofy;
+
+    /* Outside the split screen's frame the record goes as it is. */
+    if (split_part == SPLIT_NONE) {
+        return q;
+    }
+
+    origin(&ofx, &ofy);
+
+    /* Each corner goes to the game's 2D pixels. */
+    for (int i = 0; i < 4; ++i) {
+        x[i] = ((float)(int)q->x[i] - ofx) / 16.0f;
+        y[i] = ((float)(int)q->y[i] - ofy) / 16.0f;
+    }
+
+    split_panel_place(x, y, split_panel_side());
+    *moved = *q;
+
+    /* Each corner goes back to where it is on the chip. */
+    for (int i = 0; i < 4; ++i) {
+        moved->x[i] = (uint32_t)(int)(x[i] * 16.0f + ofx);
+    }
+
+    return moved;
+}
+
+int rac3_ui2d_record(const openrac_game_ui_rect* q, gaddr cursor) {
+    openrac_game_ui_rect moved;
+
+    return openrac_ui_record(split_panel_rect(q, &moved), cursor);
+}
+
+/* Whether a glyph lies outside the chip's used window, whose sides go out with a line that is moved
+ * into a wide picture's margin. */
+static int glyph_outside(int x0, int y0, int x1, int y1) {
+    const int moved = (int)(text_shift * 16.0f);
+    const int left = 0x7000 + (moved < 0 ? moved : 0);
+    const int right = 0x9000 + (moved > 0 ? moved : 0);
+
+    return x0 > right || x1 < left || y0 > 0x9000 || y1 < 0x7000;
+}
+
 /* A glyph's screen corners as the font's builders work them out: the left and top edges at
  * x * 16 + offset - 8, the right and bottom ones a sixteenth less; with snap, on pixel centres.
  * False when the glyph is off the chip's used 4096 x 4096 window, which the game leaves out. */
@@ -145,7 +254,7 @@ static int glyph_corners(float x, float y, float w, float h, int snap, int out[4
     int y1 = (int)((y + h) * 16.0f) + SCREEN_OFY - 9;
 
     /* A glyph off the chip's used window is left out, as the game does. */
-    if (x0 > 0x9000 || x1 < 0x7000 || y0 > 0x9000 || y1 < 0x7000) {
+    if (glyph_outside(x0, y0, x1, y1)) {
         return 0;
     }
 
@@ -229,7 +338,7 @@ static int send_flat(const openrac_game_ui_rect* q, gaddr cursor) {
     rac3_ui_adapter_install();
     anchor_at(cursor);
 
-    return openrac_ui_draw_quad(&quad);
+    return rac3_ui2d_draw_quad(&quad);
 }
 
 /* The HUD bank whose handles a quad drawn on the list at `cursor` may hold: the boot program's and
@@ -271,7 +380,7 @@ static int send_textured(const openrac_game_ui_rect* q, gaddr cursor) {
     rac3_ui_adapter_install();
     anchor_at(cursor);
 
-    return openrac_ui_draw_quad(&quad);
+    return rac3_ui2d_draw_quad(&quad);
 }
 
 /* A record to the window through the frame recorder, placed by the list's cursor: through the
@@ -292,7 +401,9 @@ static int send_quad(const openrac_game_ui_rect* q, gaddr cursor) {
 
     anchor_at(cursor);
 
-    return openrac_frame_ui_quad(q);
+    openrac_game_ui_rect moved;
+
+    return openrac_frame_ui_quad(split_panel_rect(q, &moved));
 }
 
 /* The pause menu's map (func_L01_0042EBF0) is a sprite the page writes into the list itself: its
@@ -955,7 +1066,7 @@ static int glyph_shadowed(
     int y1 = (int)((sy + sh) * 16.0f) + SCREEN_OFY - 8;
 
     /* A glyph off the chip's used window is left out with its shadow, as the game does. */
-    if (x0 > 0x9000 || x1 < 0x7000 || y0 > 0x9000 || y1 < 0x7000) {
+    if (glyph_outside(x0, y0, x1, y1)) {
         return 0;
     }
 
@@ -2087,7 +2198,7 @@ static void widget_sprite(gaddr cursor, gaddr start, gaddr mesh) {
 
         quad.flags = OPENRAC_UI_SHADED | (textures == 0 ? OPENRAC_UI_FLAT : OPENRAC_UI_REPEAT);
         anchor_at(cursor);
-        openrac_ui_draw_quad(&quad);
+        rac3_ui2d_draw_quad(&quad);
     }
 }
 
@@ -2160,7 +2271,7 @@ static int hud_sprite_turned(
         anchor_at(u->cursor);
 
         /* A quad the window does not draw falls back to a record with the TEX0. */
-        if (openrac_ui_draw_quad(&quad)) {
+        if (rac3_ui2d_draw_quad(&quad)) {
             return 1;
         }
     }
@@ -2642,6 +2753,18 @@ void mp_func_00285318(
     }
 }
 
+/* The Widget3D sprite's other copies (func_003AA780, above): the game poses it, and its quads go to
+ * the window from the posed mesh. The core's and level 39's draw the menus' frames, the maps' the
+ * frames of a match's HUD. */
+#define MP_WIDGET_SPRITE(name, cursor)                                                             \
+    void name(gaddr a0, float a1, float a2, int a3, float a4, gaddr a5) {                          \
+        const gaddr start = GREF(gaddr, cursor);                                                   \
+        name##__game(a0, a1, a2, a3, a4, a5);                                                      \
+        widget_sprite(cursor, start, a0);                                                          \
+    }
+
+MP_WIDGET_SPRITE(mp_func_L39_006005E8, MP_MENUS_CURSOR)
+
 /* Level 39's one-colour and shadowed glyphs, inside its prints. */
 MP_GLYPH(mp_func_L39_0058BBB0)
 MP_GLYPH_SHADOWED(mp_func_L39_0058BF70)
@@ -2702,8 +2825,9 @@ Rac3Ui2d rac3_ui2d_mp_level(void) {
 MP_ROTATED_SPRITE(mp_func_L39_0058C218, mp_func_L39_00590A80, mp_func_L39_00590A68)
 MP_HUD_QUAD_TURNED(mp_func_L39_0059D368, mp_func_L39_00590A80, mp_func_L39_00590A68)
 
-#define MP_MAP(...)
-#define MP_MAP_HUD(...)
+/* Chat, pings and scores already draw their own team marks. */
+static int port_labels;
+
 #define MP_MAP_UI(                                                                                 \
     m,                                                                                             \
     reticles,                                                                                      \
@@ -2729,7 +2853,8 @@ MP_HUD_QUAD_TURNED(mp_func_L39_0059D368, mp_func_L39_00590A80, mp_func_L39_00590
     rotated_sprite_one,                                                                            \
     hud_quad_turned_one,                                                                           \
     float_glyph_quad_one,                                                                          \
-    scissor                                                                                        \
+    scissor,                                                                                       \
+    widget_sprite_one                                                                              \
 )                                                                                                  \
     void mp_func_L##m##_##reticles(int local) {                                                    \
         mp_func_L##m##_##reticles##__game(local);                                                  \
@@ -2741,8 +2866,10 @@ MP_HUD_QUAD_TURNED(mp_func_L39_0059D368, mp_func_L39_00590A80, mp_func_L39_00590
              mp_func_L##m##_##text_get,                                                            \
              mp_func_L##m##_##team_colour,                                                         \
              mp_func_L##m##_##flat_box_one};                                                       \
+        port_labels = 1;                                                                           \
         mp_ping_view(m, local, &hud);                                                              \
         mp_chat_view(local, &hud);                                                                 \
+        port_labels = 0;                                                                           \
     }                                                                                              \
     int mp_func_L##m##_##scissor(int x0, int x1, int y0, int y1) {                                 \
         record_scissor(MP_MAP_CURSOR, x0, x1, y0, y1);                                             \
@@ -2769,11 +2896,17 @@ MP_HUD_QUAD_TURNED(mp_func_L39_0059D368, mp_func_L39_00590A80, mp_func_L39_00590
         float a10,                                                                                 \
         float a11                                                                                  \
     ) {                                                                                            \
+        a0 += text_shift;                                                                          \
         rac3_menu_log_text(a0, a1, (gaddr)a5, a6);                                                 \
         const gaddr cursor = MP_MAP_CURSOR;                                                        \
         const Print p = print_begin(cursor, &kMpMenuFonts);                                        \
         mp_func_L##m##_##font_print##__game(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11);     \
         print_end(cursor, p);                                                                      \
+        if (!port_labels) {                                                                        \
+            const MpHud hud =                                                                      \
+                {.width = mp_func_L##m##_##text_width, .team = mp_func_L##m##_##team_colour};      \
+            mp_hud_name(&hud, a0, a1, a2, (uint32_t)a4, (gaddr)a5, a6, a7);                        \
+        }                                                                                          \
     }                                                                                              \
     void mp_func_L##m##_##font_print_shaded(                                                       \
         float a0,                                                                                  \
@@ -2789,6 +2922,7 @@ MP_HUD_QUAD_TURNED(mp_func_L39_0059D368, mp_func_L39_00590A80, mp_func_L39_00590
         float a10,                                                                                 \
         float a11                                                                                  \
     ) {                                                                                            \
+        a0 += text_shift;                                                                          \
         rac3_menu_log_text(a0, a1, (gaddr)a5, a6);                                                 \
         const gaddr cursor = MP_MAP_CURSOR;                                                        \
         const Print p = print_begin(cursor, &kMpMenuFonts);                                        \
@@ -2796,6 +2930,12 @@ MP_HUD_QUAD_TURNED(mp_func_L39_0059D368, mp_func_L39_00590A80, mp_func_L39_00590
             a0, a1, a2, a3, colours, a5, a6, a7, a8, a9, a10, a11                                  \
         );                                                                                         \
         print_end(cursor, p);                                                                      \
+        if (!port_labels && colours > 0 && (gaddr)colours <= GUEST_RAM_SIZE - 4                    \
+            && !(colours & 3)) {                                                                   \
+            const MpHud hud =                                                                      \
+                {.width = mp_func_L##m##_##text_width, .team = mp_func_L##m##_##team_colour};      \
+            mp_hud_name(&hud, a0, a1, a2, GREF(uint32_t, (gaddr)colours), (gaddr)a5, a6, a7);      \
+        }                                                                                          \
     }                                                                                              \
     MP_GLYPH(mp_func_L##m##_##glyph_one)                                                           \
     int mp_func_L##m##_##glyph_shaded_one(                                                         \
@@ -2849,16 +2989,10 @@ MP_HUD_QUAD_TURNED(mp_func_L39_0059D368, mp_func_L39_00590A80, mp_func_L39_00590
         if (!hud_sprite_turned(&u, tex, tex0, colours, x, y, w, h, s, c)) {                        \
             mp_func_L##m##_##hud_sprite_shaded##__game(tex, colours, x, y, w, h, ang);             \
         }                                                                                          \
-    }
+    }                                                                                              \
+    MP_WIDGET_SPRITE(mp_func_L##m##_##widget_sprite_one, MP_MAP_CURSOR)
 
-#define MP_MAP_VU0(...)
-#define MP_MAP_CLASSES(...)
 #include "mp_maps.h"
-#undef MP_MAP
-#undef MP_MAP_HUD
-#undef MP_MAP_UI
-#undef MP_MAP_VU0
-#undef MP_MAP_CLASSES
 
 /* frontbin's copies of the 2D layer (the program the front end runs after a level: Quit Game, a
  * level's exit to the menus), wrapped as the boot program's and the levels' are. Its globals are the
