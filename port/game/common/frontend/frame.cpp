@@ -5764,10 +5764,12 @@ void choose_repeat_frame(int level, bool debug) {
                          {k.state.camera_position, k.state.forward, k.state.left, k.state.up},
                          k.camera_pace ? &*k.camera_pace : nullptr
                      );
-    const SceneCrop crop = scene_crop_step(g->scene_crop, g->scene_crop_wanted, cut);
+    // A scene's end moves it too, so play does not start zoomed in.
+    const SceneCrop crop =
+        scene_crop_step(g->scene_crop, g->scene_crop_wanted, cut, k.scene_aspect.has_value());
 
-    // Across a cut the frames between ticks do not blend it either.
-    k.prev_scene_crop = cut ? crop.value : g->scene_crop.value;
+    // Where it jumps, the frames between ticks do not blend it either.
+    k.prev_scene_crop = crop.jumped ? crop.value : g->scene_crop.value;
     g->scene_crop = crop;
     k.scene_crop = crop.value;
     g->render.repeat_frame = !k.movie && picture == TickPicture::Repeat;

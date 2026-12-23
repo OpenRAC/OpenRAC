@@ -46,8 +46,11 @@ So on the console, a 4:3 cutscene is the same 4:3 view with its top and bottom c
   It writes nothing to the game.
 - The frame moves a value toward 1 while the flag is on and toward 0 while it is off
   (`frontend/geometry.h`, `scene_crop_step`). At a camera cut it goes all the way at once: the
-  shot changes anyway, so no jump is seen. With no cut for 20 ticks (a camera whose bars slide
-  in), it eases over 15 ticks instead, blended in the frames between ticks.
+  shot changes anyway, so no jump is seen. With no cut (a play camera whose bars slide) it eases
+  over 15 ticks instead, blended in the frames between ticks: in after 20 ticks without a cut, out
+  at once.
+- As a cutscene or flight ends it goes out in one step, cut or not. Waiting for a cut left play
+  zoomed in for up to 35 ticks.
 - On the Aranos route every change falls on a cut: the scene's first shot (tick 519) and the
   first gameplay frame after the rail camera (tick 1171, in the fade from black).
 - At 1 the world camera's tangents are zoomed so the 4:3 view's width fills the picture: the top

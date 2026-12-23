@@ -119,7 +119,10 @@ Box box_inside(const Box& picture, float aspect) {
     return box;
 }
 
-SceneCrop scene_crop_step(SceneCrop crop, bool wanted, bool cut) {
+SceneCrop scene_crop_step(SceneCrop crop, bool wanted, bool cut, bool scene) {
+    crop.since_scene = scene ? 0 : std::min(crop.since_scene + 1, kSceneEndTicks + 1);
+    crop.jumped = false;
+
     // Wanted: the cropped view; not: the wide one.
     const float target = wanted ? 1.0f : 0.0f;
 
@@ -129,13 +132,16 @@ SceneCrop scene_crop_step(SceneCrop crop, bool wanted, bool cut) {
         return crop;
     }
 
-    // A cut hides the change: all of it now.
-    if (cut) {
-        return {target, 0};
+    // A cut hides the change, and a scene's end is one: all of it now.
+    if (cut || (!wanted && crop.since_scene <= kSceneEndTicks)) {
+        crop.value = target;
+        crop.waited = 0;
+        crop.jumped = true;
+        return crop;
     }
 
-    // No cut yet: wait a little for one.
-    if (crop.waited < kSceneCropWaitTicks) {
+    // No cut yet: going in waits a little for one. Going out does not, or play would stay zoomed in.
+    if (wanted && crop.waited < kSceneCropWaitTicks) {
         ++crop.waited;
         return crop;
     }

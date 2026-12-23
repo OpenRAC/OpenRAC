@@ -91,22 +91,22 @@ void test_the_scene_crop_waits_then_eases() {
 
     // Through the wait the crop does not move yet.
     for (int i = 0; i < kSceneCropWaitTicks; ++i) {
-        crop = scene_crop_step(crop, true, false);
+        crop = scene_crop_step(crop, true, false, false);
     }
 
     CHECK(near(crop.value, 0.0f));
 
     // Then it eases all the way in.
     for (int i = 0; i < kSceneCropTicks; ++i) {
-        crop = scene_crop_step(crop, true, false);
+        crop = scene_crop_step(crop, true, false, false);
     }
 
     CHECK(near(crop.value, 1.0f));
-    CHECK(near(scene_crop_step(crop, true, false).value, 1.0f));
+    CHECK(near(scene_crop_step(crop, true, false, false).value, 1.0f));
 
-    // Off again: the wait and the ease are long enough for it to be all the way out.
-    for (int i = 0; i < kSceneCropWaitTicks + kSceneCropTicks; ++i) {
-        crop = scene_crop_step(crop, false, false);
+    // Off again it eases out with no wait.
+    for (int i = 0; i < kSceneCropTicks; ++i) {
+        crop = scene_crop_step(crop, false, false, false);
     }
 
     CHECK(near(crop.value, 0.0f));
@@ -114,10 +114,37 @@ void test_the_scene_crop_waits_then_eases() {
 
 // A camera cut takes the scene crop to its target at once, also part way through an ease.
 void test_the_scene_crop_jumps_at_a_cut() {
-    CHECK(near(scene_crop_step({}, true, true).value, 1.0f));
-    CHECK(near(scene_crop_step({0.5f, kSceneCropWaitTicks}, false, true).value, 0.0f));
+    CHECK(near(scene_crop_step({}, true, true, false).value, 1.0f));
+    CHECK(near(scene_crop_step({0.5f, kSceneCropWaitTicks}, false, true, false).value, 0.0f));
     // A cut with nothing to change moves nothing.
-    CHECK(near(scene_crop_step({}, false, true).value, 0.0f));
+    CHECK(near(scene_crop_step({}, false, true, false).value, 0.0f));
+}
+
+// A scene's end takes the crop out at once with no cut, also when its bar flag clears a tick after
+// its mode; a play camera's bars still ease.
+void test_the_scene_crop_goes_out_as_a_scene_ends() {
+    const SceneCrop scene = scene_crop_step({}, true, true, true);
+    const SceneCrop out = scene_crop_step(scene, false, false, false);
+
+    CHECK(near(out.value, 0.0f) && out.jumped);
+
+    // The flag still on for a tick of play.
+    const SceneCrop late = scene_crop_step(scene, true, false, false);
+
+    CHECK(near(late.value, 1.0f) && !late.jumped);
+    CHECK(near(scene_crop_step(late, false, false, false).value, 0.0f));
+
+    // Bars a play camera wanted, long after a scene.
+    SceneCrop play = scene;
+
+    // More ticks than a scene's end counts for.
+    for (int i = 0; i < 10; ++i) {
+        play = scene_crop_step(play, true, false, false);
+    }
+
+    const float eased = scene_crop_step(play, false, false, false).value;
+
+    CHECK(eased > 0.0f && eased < 1.0f);
 }
 
 // The crop's zoom: the wide view at 0, the 4:3 view's width at 1, half way at a half, none on 4:3.
@@ -576,6 +603,7 @@ int main() {
     test_attached_effects_allow_singular_parents();
     test_the_scene_crop_waits_then_eases();
     test_the_scene_crop_jumps_at_a_cut();
+    test_the_scene_crop_goes_out_as_a_scene_ends();
     test_the_scene_crop_zooms_to_the_four_by_three_width();
     test_a_four_by_three_window_is_filled();
     test_a_wide_window_centres_a_full_height_box();

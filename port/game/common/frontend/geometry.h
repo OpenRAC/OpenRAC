@@ -59,17 +59,25 @@ constexpr int kSceneCropTicks = 15;
 // often comes a few ticks after the game asks for its bars.
 constexpr int kSceneCropWaitTicks = 20;
 
+// Ticks after a scene in which the crop still goes out at once: the game clears its bar flag and
+// its mode word up to a tick apart.
+constexpr int kSceneEndTicks = 2;
+
 // The scene crop (Going Commando's cutscenes in 16:9): how far it is in, 0-1, and how many ticks
 // it has waited for a cut.
 struct SceneCrop {
     float value = 0.0f;  // 0: the wide view; 1: the 4:3 view across the picture.
     int waited = 0;      // Ticks waited for a cut since `value` last met its target.
+    int since_scene = kSceneEndTicks + 1;  // Ticks since a scene played; 0 while one does.
+    bool jumped = false;                   // This tick took it to its target at once.
 };
 
 // The scene crop one tick later. Where it is not at its target (1 when `wanted`, else 0): at a
-// camera cut (`cut`) it goes there at once, where nobody sees a jump; else it waits up to
-// kSceneCropWaitTicks ticks for one, then eases there in kSceneCropTicks steps.
-SceneCrop scene_crop_step(SceneCrop crop, bool wanted, bool cut);
+// camera cut (`cut`) it goes there at once, where nobody sees a jump; else it eases there in
+// kSceneCropTicks steps, going in only after kSceneCropWaitTicks ticks without a cut. As a scene
+// ends it goes out at once, cut or not, so play never starts zoomed in (`scene`: one plays this
+// tick).
+SceneCrop scene_crop_step(SceneCrop crop, bool wanted, bool cut, bool scene);
 
 // The part of the 4:3 view's rows a scene crop leaves at least: a 16:9 picture's.
 constexpr float kSceneCropRows = 0.75f;
