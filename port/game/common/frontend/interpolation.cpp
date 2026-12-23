@@ -1208,7 +1208,13 @@ void present_on_worker(
 
     draw_frame_counter(output, frame_counter, frame_counter_place);
     slow_frame();
-    present(output.shown, output.width, output.height, output.box, false);
+    present(
+        output.shown,
+        output.width,
+        output.height,
+        {output.box, output.window_width, output.window_height, output.blurred_bars},
+        false
+    );
 
     // Debug lists prepared on the game's thread go over the frame before the swap.
     if (output.debug_draw_data) {
@@ -1407,7 +1413,7 @@ void present_frame(FramePresentation& output) {
     const int height = output.height;
     const int window_width = output.window_width;
     const int window_height = output.window_height;
-    const Box box = output.box;
+    const PicturePlace place{output.box, window_width, window_height, output.blurred_bars};
     const auto resumed = std::chrono::steady_clock::now();
     const auto started = output.started + (resumed - output.finished);
 
@@ -1422,7 +1428,7 @@ void present_frame(FramePresentation& output) {
         slow_frame();
     }
     crash::breadcrumb(crash::BreadcrumbThread::Main, "presenting frame", output.source_frame);
-    run_graphics([=] { present(shown, width, height, box, false); }, output.source_frame);
+    run_graphics([=] { present(shown, width, height, place, false); }, output.source_frame);
 
     // Photo mode's picture has no on-screen pad over it.
     if (!debug_overlay::photo_mode_on()) {
@@ -1532,7 +1538,10 @@ void set_frame_view(
     output.latch_pitch = turn.pitch;
     g->window->drawable_size(output.window_width, output.window_height);
     output.aspect = picture_aspect(output.window_width, output.window_height);
-    output.box = picture_box(output.window_width, output.window_height);
+    const PicturePlace place = picture_place(output.window_width, output.window_height);
+
+    output.box = place.box;
+    output.blurred_bars = place.blurred_bars;
     // The mods' drawing under the game's 2D (interface 1.41), here on the window thread where their
     // overlay callbacks run; the renderer draws it before the HUD (scene_frame.cpp).
     mod_overlay::record_under_hud(output.overlay_phase, output.aspect, output.under_hud);

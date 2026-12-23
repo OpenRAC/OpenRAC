@@ -116,7 +116,8 @@ enum class Id : std::uint8_t {
     Volume,
     MuteInBackground,
     SkipCutscenes,
-    CutsceneWidescreen,
+    ExpandedCutscenes,
+    PictureBars,
     // Controls
     ControlsFile,
     ControlsPlayer,

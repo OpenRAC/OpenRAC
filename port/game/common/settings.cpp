@@ -401,6 +401,7 @@ constexpr int kGameOptionLimit = 1'000'000;
 constexpr const char* kDisplayMode[] = {"windowed", "borderless"};
 constexpr const char* kAspect[] = {"4:3", "16:10", "16:9", "21:9", "32:9", "window", "custom"};
 constexpr const char* kHud[] = {"centre", "edges"};
+constexpr const char* kPictureBars[] = {"black", "blurred"};
 constexpr const char* kGtaoQuality[] = {"low", "performance", "quality"};
 constexpr const char* kBlurQuality[] = {"performance", "quality"};
 constexpr const char* kTextureFilter[] = {"normal", "edge-aware"};
@@ -704,6 +705,9 @@ struct FileKeys {
     // A file from before the strafe was a mod: its `strafe` or `lock_strafe` is left out, and said
     // once.
     bool old_strafe = false;
+    // Going Commando's older `cutscene_widescreen`: 0 kept the wide view, as expanded_cutscenes does.
+    bool old_cutscene_widescreen = true;
+    bool has_expanded_cutscenes = false;
 };
 
 // Reads one line's `key` and `value` into `s`, and notes in `seen` the keys an older file lacks or
@@ -748,6 +752,8 @@ bool read_key(const std::string& key, const std::string& value, Settings& s, Fil
         known = parse_pair(value, ':', s.aspect_custom_x, s.aspect_custom_y);
     } else if (key == "hud") {
         known = parse(value, kHud, s.hud);
+    } else if (key == "picture_bars") {
+        known = parse(value, kPictureBars, s.picture_bars);
     } else if (key == "gameplay_fov") {
         known = parse_int(value, kMinGameplayFov, kMaxGameplayFov, s.gameplay_fov);
         // Snap preferences saved before the slider used five-point steps.
@@ -1003,8 +1009,11 @@ bool read_key(const std::string& key, const std::string& value, Settings& s, Fil
         // Old switches merged into responsive_controls: dropped, so it starts off.
     } else if (key == "skip_cutscenes") {
         known = parse_bool(value, s.skip_cutscenes);
+    } else if (key == "expanded_cutscenes") {
+        known = parse_bool(value, s.expanded_cutscenes);
+        seen.has_expanded_cutscenes = true;
     } else if (key == "cutscene_widescreen") {
-        known = parse_bool(value, s.cutscene_widescreen);
+        known = parse_bool(value, seen.old_cutscene_widescreen);
     } else if (key == "strafe" || key == "lock_strafe") {
         seen.old_strafe = true;
     } else if (key == "volume") {
@@ -1077,6 +1086,12 @@ void settle_older_file(Settings& s, const FileKeys& seen, const std::filesystem:
     // An older file waited for the display only at the display frame rate.
     if (seen.has_frame_rate && !seen.has_vsync) {
         s.vsync = s.frame_rate == FrameRate::Display ? VSync::On : VSync::Off;
+    }
+
+    // Going Commando's players keep the view they had. The other games wrote the key and never
+    // read it, so there it says nothing.
+    if (!seen.has_expanded_cutscenes && file.filename().string().starts_with("rac2")) {
+        s.expanded_cutscenes = !seen.old_cutscene_widescreen;
     }
 
     // Tells the player where the strafe went, once per load.
@@ -1260,6 +1275,7 @@ void write_picture_lighting(std::ostream& out, const Settings& s) {
     out << "aspect = " << kAspect[static_cast<int>(s.aspect)] << "\n"
         << "aspect_custom = " << s.aspect_custom_x << ":" << s.aspect_custom_y << "\n"
         << "hud = " << kHud[static_cast<int>(s.hud)] << "\n"
+        << "picture_bars = " << kPictureBars[static_cast<int>(s.picture_bars)] << "\n"
         << "gameplay_fov = " << s.gameplay_fov << "\n"
         << "render_scale = " << s.render_scale << "\n"
         << "msaa = " << s.msaa << "\n"
@@ -1426,7 +1442,7 @@ void write_settings(std::ostream& out, const Settings& s) {
         << "responsive_controls = " << (s.responsive_controls ? 1 : 0) << "\n"
         << "low_latency_frames = " << (s.low_latency_frames ? 1 : 0) << "\n"
         << "skip_cutscenes = " << (s.skip_cutscenes ? 1 : 0) << "\n"
-        << "cutscene_widescreen = " << (s.cutscene_widescreen ? 1 : 0) << "\n"
+        << "expanded_cutscenes = " << (s.expanded_cutscenes ? 1 : 0) << "\n"
         << "volume = " << s.volume << "\n"
         << "touch_scale = " << s.touch_scale << "\n"
         << "touch_camera = " << s.touch_camera << "\n"

@@ -171,11 +171,14 @@ constexpr Entry kEntries[] = {
      "The game's volume, in steps of 10%. Its keys are in Controls, Hotkeys."},
     {Id::MuteInBackground, Tab::Game, "Sound", kSwitch, kD, "Mute in background",
      "Silences the game while another window has the focus."},
-    {Id::SkipCutscenes, Tab::Game, "Game", kSwitch, kA, "Skip cutscenes",
+    {Id::SkipCutscenes, Tab::Game, "Cutscenes", kSwitch, kA, "Skip cutscenes",
      "Start skips a cutscene, as it does on the console once the scene has been seen."},
-    {Id::CutsceneWidescreen, Tab::Game, "Game", kSwitch, kA, "Cutscenes in 16:9",
-     "Going Commando, in a wide picture: cutscenes show in 16:9 (thin bars in 16:10). Off keeps "
-     "the 4:3 bars."},
+    {Id::ExpandedCutscenes, Tab::Game, "Cutscenes", kSwitch, kA, "Expanded cutscenes",
+     "Cutscenes use the whole of a wide picture. Off keeps the view they were made for: 4:3 in "
+     "the first game, 16:9 in the later ones."},
+    {Id::PictureBars, Tab::Game, "Cutscenes", kChoice, kA, "Borders",
+     "What fills the screen beside a cutscene, a movie or any picture narrower than the window: "
+     "black, or the picture itself, blurred and dark."},
 
     // ---- Controls ----
     {Id::ControlsFile, Tab::Controls, "Controller", kChoice, kA, "Change the controls of",
@@ -407,7 +410,8 @@ constexpr std::array<const char*, kIds> kOptionNames = {
     "volume",
     "mute_in_background",
     "skip_cutscenes",
-    "cutscene_widescreen",
+    "expanded_cutscenes",
+    "picture_bars",
     "controls_file",
     "controls_player",
     "controls_player_reset",

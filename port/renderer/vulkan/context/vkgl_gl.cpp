@@ -1618,6 +1618,39 @@ ImagePtr colour_owner(GLuint name) {
     return r != nullptr ? r->image : nullptr;
 }
 
+// Adds a linear colour copy into the default framebuffer to the one that waits (the bars around the
+// picture, PendingPresent::bars). False, with nothing changed, when it cannot wait: another
+// picture's, one too many, or no copy waits.
+bool hold_bar_copy(const std::array<GLint, 8>& r, GLenum filter) {
+    PendingPresent& waiting = g->present_copy;
+    const ImagePtr source = colour_owner(g->state.read_framebuffer);
+
+    // Only single-sampled, from the one picture the bars share, which is not the frame's.
+    if (!waiting.pending || !source || source->samples != VK_SAMPLE_COUNT_1_BIT
+        || g->state.draw_framebuffer != 0 || filter != GL_LINEAR || source == waiting.source
+        || (waiting.bars && waiting.bars != source)
+        || waiting.bar_count == waiting.bar_regions.size()) {
+        return false;
+    }
+
+    VkImageBlit region{};
+
+    // An empty region is the ordinary path's to refuse.
+    if (!blit_region(*source, *g->default_colour, VK_IMAGE_ASPECT_COLOR_BIT, r, region)) {
+        return false;
+    }
+
+    // The screen's copy may be recorded in a buffer of its own: the picture is made ready here.
+    if (!waiting.bars) {
+        barrier(cmd_for(source.get(), true), *source, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        waiting.bars = source;
+    }
+
+    waiting.bar_regions.at(waiting.bar_count++) = region;
+
+    return true;
+}
+
 // Holds back glBlitFramebuffer's colour copy of a picture into the default framebuffer when the
 // pass before it only cleared that framebuffer (present-single-copy): the copy then waits for
 // present_to_screen (PendingPresent). False, with nothing changed, when it cannot wait.
@@ -1930,7 +1963,8 @@ void OPENRAC_VKGL blit_framebuffer(
     const std::array<GLint, 8> rects = {sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1};
 
     // The picture copied to the window with nothing else asked: it can wait for the present.
-    if (mask == GL_COLOR_BUFFER_BIT && hold_present_copy(rects, filter)) {
+    if (mask == GL_COLOR_BUFFER_BIT
+        && (hold_present_copy(rects, filter) || hold_bar_copy(rects, filter))) {
         return;
     }
 
@@ -2098,6 +2132,14 @@ void make_present_copy() {
             std::abs(waiting.region.dstOffsets[1].y - waiting.region.dstOffsets[0].y)
         )
     );
+
+    // The bars around it, small copies that are not counted as full-screen ones.
+    for (std::uint32_t n = 0; n < waiting.bar_count; ++n) {
+        count_command(Command::Copy);
+        GraphImmediateWork::blit_image(
+            cmd, *waiting.bars, dst, waiting.bar_regions.at(n), VK_FILTER_LINEAR
+        );
+    }
 }
 
 void destroy_buffer(Buffer& b) {

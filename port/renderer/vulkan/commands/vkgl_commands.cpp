@@ -1134,9 +1134,14 @@ void barrier(VkCommandBuffer cmd, Image& image, VkImageLayout to) {
     const bool reads_only = to == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
                             || to == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
-    // The default framebuffer used, or the picture written: the copy that waits comes first.
+    // The bars' picture stays ready to be copied from while their copies wait.
+    const bool bars_moved =
+        &image == waiting.bars.get() && to != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+
+    // The default framebuffer used, or a picture written: the copy that waits comes first.
     if (waiting.pending
-        && (&image == g->default_colour.get() || (&image == waiting.source.get() && !reads_only))) {
+        && (&image == g->default_colour.get() || (&image == waiting.source.get() && !reads_only)
+            || bars_moved)) {
         make_present_copy();
     }
 

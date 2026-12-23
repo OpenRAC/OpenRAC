@@ -71,6 +71,13 @@ enum class Hud {
     Count,
 };
 
+// What fills the window around a picture of another shape.
+enum class PictureBars {
+    Black,
+    Blurred,  // the picture itself, blurred and dark (renderer/ui/picture_bars.h)
+    Count,
+};
+
 // Whether a frame waits for the display's refresh.
 enum class VSync {
     Off,
@@ -164,6 +171,7 @@ struct Settings {
     int aspect_custom_y = 9;
     // Where the HUD goes in a wide picture.
     Hud hud = Hud::Centre;
+    PictureBars picture_bars = PictureBars::Black;
     int gameplay_fov =
         kDefaultGameplayFov;  // Vertical field of view as a percentage of the gameplay camera.
     int render_scale = 100;   // the frame's resolution, as a percentage of the window's picture
@@ -392,9 +400,9 @@ struct Settings {
     std::string photo_file = "PNG";
     bool skip_cutscenes =
         true;  // Start skips an in-game cutscene (without the game's L1 L2 R1 R2 hold)
-    // Going Commando's cutscenes fill a wide picture: the 4:3 view zoomed to its width, no bars
-    // (docs/port/RAC2_WIDE_SCENES.md); off keeps the 4:3 bars with the wider view.
-    bool cutscene_widescreen = false;
+    // Cutscenes use the whole of a wide picture. Off, they keep the frame they were made for: 4:3
+    // in Ratchet & Clank, 16:9 in the later games (docs/port/WIDE_SCENES.md).
+    bool expanded_cutscenes = false;
     // Lower input latency, off by default (the timing players know). Reads the pad again right
     // before each tick (frontend.h refresh_pads), and turns the camera in the frames between ticks
     // with the right stick as it is now (frontend/camera_latch.h, the picture only). The game's

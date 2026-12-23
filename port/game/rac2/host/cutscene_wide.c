@@ -2,8 +2,8 @@
 /* Copyright (c) 2026 the OpenRAC contributors */
 
 /*
- * Going Commando: its cutscenes with no letterbox bars in a wide picture, when the player asks for
- * it (the cutscene_widescreen setting). Design: docs/port/RAC2_WIDE_SCENES.md.
+ * Going Commando: its cutscenes with no letterbox bars in a wide picture, unless the player expands
+ * them (the expanded_cutscenes setting). Design: docs/port/WIDE_SCENES.md.
  *
  * The game only reads here. Its bar flag (0x1B15A8) is on while a cutscene or a camera that wants
  * bars runs; DrawLetterboxBars (letterbox.c) slides the bars by it. While it is on, the frame
@@ -23,10 +23,12 @@
 
 void rac2_cutscene_widescreen_frame(void) {
     /* Off, or a 4:3 picture: the game's bars, the view as it is. */
-    if (!openrac_game_cutscene_widescreen()) {
+    if (!openrac_game_cutscenes_framed()) {
         openrac_game_scene_crop(0);
         return;
     }
 
-    openrac_game_scene_crop(GREF(int, BARS_WANTED) != 0);
+    /* The flight between planets has no bars, but its ship and camera are made for the 4:3 view:
+     * past its sides the ship is seen to stop once it has flown out. */
+    openrac_game_scene_crop(GREF(int, BARS_WANTED) != 0 || rac2_flight() >= 0);
 }

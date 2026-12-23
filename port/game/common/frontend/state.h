@@ -206,6 +206,9 @@ struct Kept {
     bool world_read_back = false;
     // A movie's tick (frontend::set_movie_playing).
     bool movie = false;
+    // The widest this cutscene (or flight) is shown in, the shape it was framed for; none while
+    // the picture keeps the player's shape.
+    std::optional<float> scene_aspect;
     // The scene crop this tick and the tick before (frontend::set_scene_crop, 0-1): frames between
     // them blend the two.
     float scene_crop = 0.0f;
@@ -329,6 +332,13 @@ struct PreparedTick {
 };
 
 // Presentation metadata produced with a snapshot and consumed on the window thread after finish().
+struct PicturePlace {
+    Box box{};             // The picture's rectangle.
+    int window_width = 0;  // The window's drawable size.
+    int window_height = 0;
+    bool blurred_bars = false;  // The bars around it show the picture blurred, not black.
+};
+
 struct FramePresentation {
     // When a swap began and when it returned.
     struct SwapTimes {
@@ -381,8 +391,9 @@ struct FramePresentation {
     // submission: radians about the world's up axis, through the pivot.
     float latch_yaw = 0;
     renderer::Vec3 latch_pivot{};
-    float latch_pitch = 0;  // then radians up about the camera's side axis (CameraTurn::pitch)
-    Box box{};              // Picture rectangle in the window.
+    float latch_pitch = 0;      // then radians up about the camera's side axis (CameraTurn::pitch)
+    Box box{};                  // Picture rectangle in the window.
+    bool blurred_bars = false;  // The bars around it are blurred (PicturePlace).
 
     bool first = false;  // First displayed frame for this game tick.
     // The frame drew with enhanced graphics.
@@ -791,21 +802,24 @@ void run_vulkan_graphics(
 void drain_graphics_for_background();
 #endif
 
-// Draws `framebuffer` (width x height) into the window's box `box`, black around it; `flip`: its
-// first row is the top (frontend.cpp).
-void present(unsigned framebuffer, int width, int height, const Box& box, bool flip);
+// Shows `framebuffer` (width x height) at `place` in the window, bars around it; `flip`: its first
+// row is the top (frontend.cpp).
+void present(unsigned framebuffer, int width, int height, const PicturePlace& place, bool flip);
 
 // Returns the value `var` was set to as a string of its own, or nothing when it is unset
 // (frontend.cpp).
 std::optional<std::string> env_string(env::Var var);
 
-// The picture's shape now: the player's setting for the window as it is, or the movie's while one
-// plays (frontend.cpp).
+// The picture's shape now: the player's setting for the window as it is, or the movie's or 4:3
+// cutscene's while one plays (frontend.cpp).
 float picture_aspect(int window_width, int window_height);
 
-// The picture's place in the window now: the player's picture, or the movie inside it while one
-// plays (frontend.cpp).
+// The picture's place in the window now: the player's picture, or the movie or 4:3 cutscene inside
+// it while one plays (frontend.cpp).
 Box picture_box(int window_width, int window_height);
+
+// picture_box, with the window's size and the player's bars around the picture (frontend.cpp).
+PicturePlace picture_place(int window_width, int window_height);
 
 // Whether a swap waits for a refresh: the player's vsync setting, unless one frame is drawn a tick
 // (frontend.cpp says why).

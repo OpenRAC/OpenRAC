@@ -955,6 +955,7 @@ std::vector<std::string> picture_keys() {
         "aspect",
         "aspect_custom",
         "hud",
+        "picture_bars",
         "gameplay_fov",
         "render_scale",
         "msaa",
@@ -1024,7 +1025,7 @@ void test_a_default_save_writes_its_keys_in_order(const std::filesystem::path& f
          "responsive_controls",
          "low_latency_frames",
          "skip_cutscenes",
-         "cutscene_widescreen",
+         "expanded_cutscenes",
          "volume",
          "touch_scale",
          "touch_camera",
@@ -1252,7 +1253,7 @@ void test_the_other_keys_round_trip(const std::filesystem::path& file) {
     want.responsive_controls = true;
     want.low_latency_frames = true;
     want.skip_cutscenes = false;
-    want.cutscene_widescreen = true;
+    want.expanded_cutscenes = true;
     want.volume = 40;
     want.touch_style = 1;
     want.verbose_log = true;
@@ -1269,7 +1270,7 @@ void test_the_other_keys_round_trip(const std::filesystem::path& file) {
     CHECK(got.photo_shape == "16:9" && got.photo_file == "JPEG");
     CHECK(got.draw_distance == 150 && got.original_active_distance);
     CHECK(got.responsive_controls && got.low_latency_frames);
-    CHECK(!got.skip_cutscenes && got.cutscene_widescreen);
+    CHECK(!got.skip_cutscenes && got.expanded_cutscenes);
     CHECK(got.volume == 40 && got.touch_style == 1 && got.verbose_log);
     CHECK(got.keyboard_mouse == want.keyboard_mouse);
     CHECK(read_file(file).find("kbm_look_speed = 3\n") != std::string::npos);
@@ -1443,6 +1444,29 @@ void test_old_values_are_migrated(const std::filesystem::path& file) {
         loaded(file, "fullscreen = 1\ndisplay_mode = windowed\n").display_mode
         == DisplayMode::Windowed
     );
+}
+
+// Going Commando's older cutscene_widescreen becomes expanded_cutscenes, its opposite; the other
+// games never read it, and a newer file's own key wins.
+void test_the_older_cutscene_key(const std::filesystem::path& dir) {
+    using namespace openrac;
+
+    // The settings a file of that name and text gives.
+    const auto expanded = [&dir](const char* name, const char* text) {
+        const std::filesystem::path file = dir / name;
+
+        std::ofstream(file) << text;
+        settings::load(file);
+        std::filesystem::remove(file);
+
+        return settings::get().expanded_cutscenes;
+    };
+
+    CHECK(expanded("rac2-ntsc.ini", "cutscene_widescreen = 0\n"));
+    CHECK(!expanded("rac2-pal.ini", "cutscene_widescreen = 1\n"));
+    CHECK(!expanded("rac2-pal.ini", "volume = 50\n"));
+    CHECK(!expanded("rac2-pal.ini", "cutscene_widescreen = 0\nexpanded_cutscenes = 0\n"));
+    CHECK(!expanded("rac1-ntsc.ini", "cutscene_widescreen = 0\n"));
 }
 
 // The keys the port no longer has (the strafe, the merged switches, the rim light's, the old
@@ -1920,6 +1944,7 @@ int main() {
     test_probe_values_and_their_ends(file);
     test_occlusion_quality_round_trips(file);
     test_touch_pad_settings(file);
+    test_the_older_cutscene_key(folder);
     // Only this test's file and newly created empty folder are removed.
     std::filesystem::remove(file);
     std::filesystem::remove(folder);

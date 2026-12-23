@@ -360,6 +360,7 @@ add_library(openrac_renderer_ui STATIC
   renderer/ui/overlay_list.cpp
   renderer/ui/photo_look.cpp
   renderer/ui/photo_prints.cpp
+  renderer/ui/picture_bars.cpp
   renderer/ui/picture_blit.cpp
   renderer/ui/touch_icons.cpp
   renderer/ui/touch_overlay.cpp

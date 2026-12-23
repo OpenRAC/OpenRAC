@@ -204,7 +204,7 @@ read through `openrac/host_env.h`: `OPENRAC_DEVELOPER`, `OPENRAC_DIRECT`, `OPENR
 ## Further reading
 
 [RAC2_NOTES.md](../../../docs/port/RAC2_NOTES.md),
-[RAC2_WIDE_SCENES.md](../../../docs/port/RAC2_WIDE_SCENES.md),
+[WIDE_SCENES.md](../../../docs/port/WIDE_SCENES.md),
 [KEYBOARD_MOUSE.md](../../../docs/port/KEYBOARD_MOUSE.md), and each disc's README
 ([rac2-ntsc](../rac2-ntsc/README.md), [rac2-ntsc2](../rac2-ntsc2/README.md),
 [rac2-pal](../rac2-pal/README.md)).

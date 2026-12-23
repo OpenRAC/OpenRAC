@@ -134,9 +134,9 @@ void func_0027D900(void) {
     func_0027D900__game();
     const gaddr after = GREF(gaddr, cursor);
 
-    /* With cutscenes in 16:9 (cutscene_wide.c) the bars still slide, but their packet is taken
+    /* With cutscenes kept in 16:9 (cutscene_wide.c) the bars still slide, but their packet is taken
      * back: the frame's zoom cuts their rows off, and thinner bars cover what is past 16:9. */
-    if (openrac_game_cutscene_widescreen() && after == before + BARS_PACKET) {
+    if (openrac_game_cutscenes_framed() && after == before + BARS_PACKET) {
         GREF(gaddr, cursor) = before;
         record_wide_bars(before);
         return;

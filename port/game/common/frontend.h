@@ -363,8 +363,8 @@ void play_intro();
 // player chose.
 void set_movie_playing(bool on);
 
-// Whether this tick wants the scene crop (Going Commando's cutscenes in 16:9,
-// openrac_game_scene_crop): the frame zooms the game's 4:3 view to the picture's width, eased over
+// Whether this tick wants the scene crop (openrac_game_scene_crop): the frame cuts the top and
+// bottom of the game's 4:3 view, where its letterbox bars would be, eased over
 // kSceneCropTicks ticks (frontend/geometry.h). Kept until the game says otherwise.
 void set_scene_crop(bool wanted);
 

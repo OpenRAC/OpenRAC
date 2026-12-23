@@ -127,6 +127,8 @@ void test_the_scene_crop_zooms_to_the_four_by_three_width() {
     CHECK(near(scene_crop_zoom(1.0f, 0.75f), 0.75f));
     CHECK(near(scene_crop_zoom(0.5f, 0.75f), 0.875f));
     CHECK(near(scene_crop_zoom(1.0f, 1.0f), 1.0f));
+    // A 21:9 picture cuts no more rows than a 16:9 one.
+    CHECK(near(scene_crop_zoom(1.0f, 0.5625f), 0.75f));
 }
 
 // A window the TV's shape is filled by its 4:3 box.

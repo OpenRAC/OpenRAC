@@ -76,6 +76,7 @@
 #include "renderer/textures/texture_pack.h"
 #include "renderer/textures/texture_pool.h"
 #include "renderer/ui/fps_counter.h"
+#include "renderer/ui/picture_bars.h"
 #include "renderer/ui/touch_overlay.h"
 #include "scene/hero_shadow.h"
 #include "scene/level.h"
@@ -181,19 +182,47 @@ bool skippable() {
     return (g_route.level >= 0 && g_route.mode == 2) || (g_route.level < 0 && g_route.mode == 6);
 }
 
+namespace {
+
+// The shape shown now instead of the player's `aspect`, if any: a movie's (set_movie_playing), or
+// the widest a cutscene is shown in (Kept::scene_aspect).
+std::optional<float> own_aspect(float aspect) {
+    // A movie has its own shape, whatever the player's.
+    if (g != nullptr && g->movie_playing) {
+        return movie_aspect(aspect);
+    }
+
+    // The tick kept decides, so the frames drawn between ticks keep its shape. A narrower picture
+    // keeps its own.
+    return g != nullptr && g->kept && g->kept->scene_aspect && *g->kept->scene_aspect < aspect
+               ? g->kept->scene_aspect
+               : std::nullopt;
+}
+
+}  // namespace
+
 float picture_aspect(int window_width, int window_height) {
     const float aspect = settings::aspect_ratio(settings::get(), window_width, window_height);
 
-    // A movie has its own shape, whatever the player's (set_movie_playing).
-    return g != nullptr && g->movie_playing ? movie_aspect(aspect) : aspect;
+    return own_aspect(aspect).value_or(aspect);
 }
 
 Box picture_box(int window_width, int window_height) {
     const float aspect = settings::aspect_ratio(settings::get(), window_width, window_height);
     const Box picture = frame_box(window_width, window_height, aspect);
+    const std::optional<float> own = own_aspect(aspect);
 
-    // A movie keeps its own shape inside the player's picture (set_movie_playing).
-    return g != nullptr && g->movie_playing ? box_inside(picture, movie_aspect(aspect)) : picture;
+    // A shape of its own stays inside the player's picture.
+    return own ? box_inside(picture, *own) : picture;
+}
+
+PicturePlace picture_place(int window_width, int window_height) {
+    return {
+        picture_box(window_width, window_height),
+        window_width,
+        window_height,
+        settings::get().picture_bars == settings::PictureBars::Blurred
+    };
 }
 
 // The development switches that keep one frame a tick whatever the settings say.
@@ -282,11 +311,30 @@ void log_hdr_frame(unsigned framebuffer, int width, int height) {
     );
 }
 
-// Draws `framebuffer` (width x height) into the window's box `box`, black around it; `flip`: its
-// first row is the top (an uploaded picture) rather than the bottom (a rendered frame).
+// Shows `framebuffer` (width x height) at `place` in the window, bars around it; `flip`: its first
+// row is the top (an uploaded picture) rather than the bottom (a rendered frame).
 // NOLINTNEXTLINE(readability-function-size): its parameters are declared in frontend/state.h, which interpolation.cpp calls
-void present(unsigned framebuffer, int width, int height, const Box& box, bool flip) {
+void present(unsigned framebuffer, int width, int height, const PicturePlace& place, bool flip) {
     using namespace gl;
+    namespace bars = renderer::ui::picture_bars;
+    const Box& box = place.box;
+    const bars::Shown shown{
+        framebuffer,
+        width,
+        height,
+        place.window_width,
+        place.window_height,
+        {box.x, box.y, box.width, box.height},
+        flip
+    };
+
+    // The bars' blur is made before the window is drawn into: on a tiled GPU a pass between the
+    // window's copies would store and load the whole window again.
+    if (place.blurred_bars) {
+        bars::prepare(shown);
+    } else {
+        bars::release();
+    }
 
     // Only a rendered frame is an HDR frame to measure; an uploaded picture is not.
     if (!flip) {
@@ -308,6 +356,11 @@ void present(unsigned framebuffer, int width, int height, const Box& box, bool f
          true,
          std::array{0.0f, 0.0f, 0.0f, 1.0f}}
     );
+
+    // Black is what the copy left around the picture.
+    if (place.blurred_bars) {
+        bars::draw(shown);
+    }
 }
 
 // OpenRAC's icon on the window (the taskbar's, and the title bar's where there is one): the
@@ -1056,7 +1109,9 @@ bool show_picture(const std::uint8_t* rgba, int width, int height, float black) 
 
     g->window->drawable_size(window_width, window_height);
     // These pictures are 4:3, and stay inside the picture the player chose.
-    const Box box = box_inside(picture_box(window_width, window_height), kTvAspect);
+    PicturePlace place = picture_place(window_width, window_height);
+
+    place.box = box_inside(place.box, kTvAspect);
     const std::uint64_t index = g->index++;
     const auto frame = static_cast<std::int64_t>(index);
 
@@ -1071,7 +1126,7 @@ bool show_picture(const std::uint8_t* rgba, int width, int height, float black) 
             }
             renderer::upload_rgba8(g->picture.colour_texture(), width, height, pixels);
             // Movie rows run from top to bottom, so presentation flips them.
-            present(g->picture.id(), width, height, box, true);
+            present(g->picture.id(), width, height, place, true);
         },
         frame
     );
@@ -1140,6 +1195,7 @@ void close() {
         settings::save();  // the window's size, if it was changed
         release_graphics([] {
             renderer::ui::fps_counter::release();
+            renderer::ui::picture_bars::release();
             renderer::ui::touch_overlay::release();
             debug_menu::release();
             mod_menu::release();

@@ -65,7 +65,7 @@ in [port/](../../port/README.md).
 | [MOBY_STATES.md](MOBY_STATES.md) | `--moby-states`: the start state of each moby, for OpenRAC Editor |
 | [RENDER_ORACLE.md](RENDER_ORACLE.md) | Renderer tests against a software model of the PS2's drawing side |
 | [RAC2_NOTES.md](RAC2_NOTES.md) | Going Commando: where its code differs from Ratchet & Clank, and what the port does |
-| [RAC2_WIDE_SCENES.md](RAC2_WIDE_SCENES.md) | Going Commando: cutscenes in 16:9, how the console frames them and how the port crops its view |
+| [WIDE_SCENES.md](WIDE_SCENES.md) | cutscenes in a wide picture: the frame each game made them for, and how the port keeps it |
 | [rac3-pal/docs](../../port/game/rac3-pal/docs/MP_PROTOCOL.md) | Up Your Arsenal online: the [protocol](../../port/game/rac3-pal/docs/MP_PROTOCOL.md) and [rooms past 8 players](../../port/game/rac3-pal/docs/MP_ROOMS.md) |
 | [PROGRAMS.md](../../port/game/rac3-pal/docs/PROGRAMS.md) | Up Your Arsenal: which program is running, and pad start-up per program |
 

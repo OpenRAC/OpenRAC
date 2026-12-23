@@ -380,6 +380,8 @@ public:
     // Level mode 2 is a real-time cutscene (rac1/host/front_end.c).
     [[nodiscard]] std::optional<std::uint32_t> cutscene_mode() const override { return 2; }
 
+    [[nodiscard]] float cutscene_aspect() const override { return 4.0f / 3.0f; }
+
     [[nodiscard]] std::optional<std::uint32_t> pause_mode() const override { return 3; }
 
     // Level mode 4 is the freeze (mode_freeze_init, update_mode_freeze): its picture draws the

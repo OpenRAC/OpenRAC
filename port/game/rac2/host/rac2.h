@@ -64,6 +64,9 @@ int rac2_mod_pages_tick(void);
 /* Cutscenes in 16:9 (cutscene_wide.c), each frame (tools.c's on_frame): tells the frame whether to
  * zoom the game's view to the picture's width, from the game's bar flag. */
 void rac2_cutscene_widescreen_frame(void);
+
+/* The flight between planets drawn now, by its lump's number, or -1 when there is none (tools.c). */
+int rac2_flight(void);
 /* Draws the mods' page shown, its title put in `title` (`title_bytes` long): 1 when one is
  * drawn. */
 int rac2_mod_pages_draw(char* title, unsigned title_bytes);

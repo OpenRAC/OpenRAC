@@ -30,6 +30,7 @@
 #include "common/stats.h"
 #include "renderer/settings/render_opt.h"
 #include "renderer/vulkan/commands/graph_queue.h"
+#include "renderer/vulkan/graph/graph_barriers.h"
 #include "renderer/vulkan/graph/graph_immediate_work.h"
 #include "renderer/vulkan/graph/graph_presentation.h"
 #include "renderer/vulkan/presentation/swapchain_images.h"
@@ -897,9 +898,11 @@ bool composable() {
            && colour.height == static_cast<int>(screen.height);
 }
 
-// The window's rows are flipped relative to the render target's rows.
-renderer::graph::BlitRegion compose_region(const PendingPresent& waiting, VkExtent2D extent) {
-    const auto& region = waiting.region;
+// `region` of the default framebuffer as a region of a screen of `extent`, whose rows are flipped
+// relative to the render target's rows.
+renderer::graph::BlitRegion screen_region(
+    const VkImageBlit& region, VkFilter filter, VkExtent2D extent
+) {
     const int height = static_cast<int>(extent.height);
 
     return {
@@ -907,9 +910,44 @@ renderer::graph::BlitRegion compose_region(const PendingPresent& waiting, VkExte
         {region.srcOffsets[1].x, region.srcOffsets[1].y},
         {region.dstOffsets[0].x, height - region.dstOffsets[0].y},
         {region.dstOffsets[1].x, height - region.dstOffsets[1].y},
-        waiting.filter == VK_FILTER_LINEAR,
-        std::to_array(waiting.clear.float32)
+        filter == VK_FILTER_LINEAR
     };
+}
+
+// Records into `cmd` the copy that waited, `waiting`, into `destination` of `extent`: its clear,
+// the picture, and the bars around it. `screen`: the destination is the swapchain's.
+Result<void> record_composed(
+    VkCommandBuffer cmd,
+    const PendingPresent& waiting,
+    Image& destination,
+    bool screen,
+    VkExtent2D extent
+) {
+    auto picture = screen_region(waiting.region, waiting.filter, extent);
+
+    picture.clear = std::to_array(waiting.clear.float32);
+
+    // The picture alone is the graph's own blit.
+    if (waiting.bar_count == 0) {
+        return record_presentation_blit(cmd, waiting.source, destination, screen, picture);
+    }
+
+    waiting.bars->touched = g->recording;
+
+    // hold_bar_copy left the bars' picture ready to be copied from.
+    return record_presentation(cmd, waiting.source, destination, screen, [&] {
+        record_graph_blit(cmd, picture, *waiting.source, destination);
+
+        // Each bar, beside the picture: no copy writes another's pixels.
+        for (std::uint32_t n = 0; n < waiting.bar_count; ++n) {
+            record_graph_blit(
+                cmd,
+                screen_region(waiting.bar_regions.at(n), VK_FILTER_LINEAR, extent),
+                *waiting.bars,
+                destination
+            );
+        }
+    });
 }
 
 // The region that copies all of `source` into a screen of `extent`, rows flipped, filtered when
@@ -1012,11 +1050,16 @@ void record_screen_copy(VkCommandBuffer cmd, std::uint32_t index, bool composed)
     borrowed.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     borrowed.width = static_cast<int>(g->swapchain_extent.width);
     borrowed.height = static_cast<int>(g->swapchain_extent.height);
-    const auto source = composed ? g->present_copy.source : g->default_colour;
 
-    const auto region = composed ? compose_region(g->present_copy, g->swapchain_extent)
-                                 : default_copy_region(*source, g->swapchain_extent);
-    const auto recorded = record_presentation_blit(cmd, source, borrowed, true, region);
+    const auto recorded =
+        composed ? record_composed(cmd, g->present_copy, borrowed, true, g->swapchain_extent)
+                 : record_presentation_blit(
+                       cmd,
+                       g->default_colour,
+                       borrowed,
+                       true,
+                       default_copy_region(*g->default_colour, g->swapchain_extent)
+                   );
 
     // A failed recording leaves the command buffer unusable, so it throws.
     if (!recorded) {
@@ -1225,8 +1268,7 @@ bool test_present_paths(std::vector<std::uint8_t>& single, std::vector<std::uint
     const VkExtent2D extent{static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height)};
     const PendingPresent waiting = g->present_copy;
     VkCommandBuffer cmd = cmd_for(composed.get(), true);
-    const auto region = compose_region(waiting, extent);
-    const auto recorded = record_presentation_blit(cmd, waiting.source, *composed, false, region);
+    const auto recorded = record_composed(cmd, waiting, *composed, false, extent);
 
     // Temporary images may already be referenced by recorded barriers on failure.
     if (!recorded) {

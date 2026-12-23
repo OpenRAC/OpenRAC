@@ -21,6 +21,7 @@ enum Row {
     kMonitor,
     kAspect,
     kHud,
+    kPictureBars,
     kRenderScale,
     kMsaa,
     kAnisotropy,
@@ -34,7 +35,7 @@ enum Row {
     kShowFps,
     kMuteUnfocused,
     kSkipCutscenes,
-    kCutsceneWidescreen,
+    kExpandedCutscenes,
     kResponsiveControls,
     kRows
 };

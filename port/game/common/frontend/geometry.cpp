@@ -158,7 +158,8 @@ float scene_crop_zoom(float crop, float picture_scale) {
     const float t = std::min(crop, 1.0f);
     const float eased = t * t * (3.0f - 2.0f * t);
 
-    return 1.0f + (picture_scale - 1.0f) * eased;
+    // A picture wider than 16:9 loses no more rows than a 16:9 one.
+    return 1.0f + (std::max(picture_scale, kSceneCropRows) - 1.0f) * eased;
 }
 
 void frame_size(int box_width, int box_height, int render_scale, int& width, int& height) {

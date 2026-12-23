@@ -1883,13 +1883,25 @@ void func_L01_00415728(void) {
 #define LETTERBOX_BYTES 0x80u
 #define SCREEN_EDGES RAC3_ADDR(0x001D4BD0u)
 
-/* Takes the letterbox's packet back out of the list and draws its two bars through the window. */
+/* The bars' height once they are fully in (seen in game code: func_0038AD28). */
+#define LETTERBOX_ROWS 52
+
+/* Takes the letterbox's packet back out of the list and draws its two bars through the window.
+ * `height`: the bars' height, after the word that asks for them. While cutscenes keep their 16:9
+ * frame (docs/port/WIDE_SCENES.md) the window crops the bars' rows instead, and only a picture
+ * narrower than 16:9 has bars, for what is past it. */
 static void letterbox_bars(gaddr cursor, gaddr start, gaddr height) {
     const gaddr end = GREF(gaddr, cursor);
-    const int n = GREF(int32_t, height);
+    const int32_t rows = GREF(int32_t, height);
+    const int sent = end - start == LETTERBOX_BYTES;
+    const int framed = openrac_game_cutscenes_framed();
+    float n = (float)rows;
+
+    /* With the game's own 16:9 option on it sends no bars, and its view is not cropped. */
+    openrac_game_scene_crop(framed && GREF(int32_t, height - 4u) != 0 && (sent || rows <= 0));
 
     /* No bars sent, or a packet of another size, leaves the list as it is. */
-    if (end - start != LETTERBOX_BYTES || n <= 0) {
+    if (!sent || rows <= 0) {
         return; /* nothing sent (no bars, or the cutscene setting's off) */
     }
 
@@ -1900,11 +1912,23 @@ static void letterbox_bars(gaddr cursor, gaddr start, gaddr height) {
     const float right = ((float)GREF(int32_t, SCREEN_EDGES + 8u) - ofx) / 16.0f;
     const float bottom = ((float)GREF(int32_t, SCREEN_EDGES + 12u) - ofy) / 16.0f;
 
-    const float bars[2][4] =
-        {{left, top, right, top + (float)n}, {left, bottom - (float)n, right, bottom}};
+    /* The rows past 16:9, sliding as the game's do: 3/4 is 4:3 over 16:9. */
+    if (framed) {
+        const float past = 1.0f - openrac_game_picture_wider() * 0.75f;
+
+        n = past * 0.5f * (bottom - top) * n / LETTERBOX_ROWS;
+    }
+
+    const float bars[2][4] = {{left, top, right, top + n}, {left, bottom - n, right, bottom}};
     const uint32_t black[4] = {0x80000000u, 0x80000000u, 0x80000000u, 0x80000000u};
 
     GREF(gaddr, cursor) = start;
+
+    /* A picture of 16:9 or wider needs no bars. */
+    if (n <= 0.0f) {
+        return;
+    }
+
     rac3_ui_adapter_install();
 
     /* Draw the top bar, then the bottom one. */

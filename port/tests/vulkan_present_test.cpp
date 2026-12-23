@@ -241,6 +241,48 @@ void test_one_copy_is_the_two_copies(const Picture& p, bool flip, GLenum filter)
     CHECK(shows_picture(single));
 }
 
+// Copies the whole of `bars` into the window beside the picture's box, left and right, as the
+// frontend fills blurred bars after the picture.
+void blit_bars(const Picture& bars) {
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, bars.framebuffer);
+
+    // The left bar, then the right one: their first and last columns in the window.
+    for (const auto& [x0, x1] : {std::pair{0, kBoxLeft}, std::pair{kBoxRight, kWindowWidth}}) {
+        glBlitFramebuffer(
+            0,
+            0,
+            kPictureWidth,
+            kPictureHeight,
+            x0,
+            0,
+            x1,
+            kWindowHeight,
+            GL_COLOR_BUFFER_BIT,
+            GL_LINEAR
+        );
+    }
+
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+}
+
+// Tests that bars copied beside the picture wait with it, and that the screen then gets the bytes
+// the copies through the window give.
+void test_bars_wait_with_the_picture(const Picture& p, const Picture& bars) {
+    std::vector<std::uint8_t> plain;
+    std::vector<std::uint8_t> single;
+    std::vector<std::uint8_t> two_step;
+
+    blit_to_window(p, false, GL_LINEAR);
+    CHECK(openrac::vkgl::test_present_paths(plain, two_step));
+    blit_to_window(p, false, GL_LINEAR);
+    blit_bars(bars);
+    CHECK(openrac::vkgl::test_present_paths(single, two_step));
+    CHECK(!single.empty() && single == two_step);
+    // The bars are in it: without them the window is black there.
+    CHECK(single != plain);
+}
+
 // Draws the picture into the window as the frontend does, then a square over it (a stand-in for
 // an overlay drawn after the present's blit), and returns the window read back.
 std::vector<std::uint8_t> window_with_overlay(const Picture& p) {
@@ -360,7 +402,9 @@ void test_temporal_read_after_deferred_copy(const Picture& picture) {
 
 // Checks both submission paths against a real surface, then a lost surface and a fatal acquire;
 // returns the test's result, which ends the run.
-int test_swapchain(openrac::test::GlContext& context) {
+int test_swapchain(openrac::test::GlContext& context, const Picture& picture) {
+    const Picture bars = make_picture();
+
     // Exercise both submission paths against images acquired from a real surface.
     for (const bool tight : {true, false}) {
         render_opt::set(render_opt::Opt::VkTightSync, tight);
@@ -378,6 +422,13 @@ int test_swapchain(openrac::test::GlContext& context) {
         }
 
         CHECK(openrac::vkgl::submission_counters().fullscreen_copies > before);
+
+        // The picture with bars beside it, a few frames in a row so the bars' picture is reused.
+        for (int frame = 0; frame < 4; ++frame) {
+            blit_to_window(picture, false, GL_LINEAR);
+            blit_bars(bars);
+            context.window().swap();
+        }
     }
 
     test_surface_renewal(context.window());
@@ -421,13 +472,14 @@ int main(int argc, char** argv) {
 
     // With a real swapchain, the present paths are checked against it and the run ends there.
     if (swapchain) {
-        return test_swapchain(context);
+        return test_swapchain(context, picture);
     }
 
     // Stand-in screen images exercise graph transfer boundaries without a visible swapchain.
     {
         test_one_copy_is_the_two_copies(picture, true, GL_LINEAR);
         test_one_copy_is_the_two_copies(picture, false, GL_NEAREST);
+        test_bars_wait_with_the_picture(picture, make_picture());
         test_a_draw_after_the_blit_makes_the_copy(picture);
         test_a_frame_copies_less(context, picture);
     }

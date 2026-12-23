@@ -259,6 +259,8 @@ std::optional<Item> screen_item(Id id, std::uint8_t where) {
             it = row_choice(kHud);
             it.shown = set.aspect != settings::Aspect::Standard;
             return it;
+        case Id::PictureBars:
+            return row_choice(kPictureBars);
         case Id::RenderScale:
             return row_choice(kRenderScale);
         case Id::Msaa:
@@ -608,8 +610,8 @@ std::optional<Item> game_item(Id id, std::uint8_t /*where*/) {
         case Id::SkipCutscenes:
             it.on = set.skip_cutscenes;
             return it;
-        case Id::CutsceneWidescreen:
-            it.on = set.cutscene_widescreen;
+        case Id::ExpandedCutscenes:
+            it.on = set.expanded_cutscenes;
             it.shown = set.aspect != settings::Aspect::Standard;
             return it;
         case Id::PhotoMode:
@@ -855,6 +857,7 @@ ItemPart item_part(Id id) {
         case Id::Picture:
         case Id::GameplayFov:
         case Id::Hud:
+        case Id::PictureBars:
         case Id::RenderScale:
         case Id::Msaa:
         case Id::Anisotropy:
@@ -911,7 +914,7 @@ ItemPart item_part(Id id) {
         case Id::Volume:
         case Id::MuteInBackground:
         case Id::SkipCutscenes:
-        case Id::CutsceneWidescreen:
+        case Id::ExpandedCutscenes:
         case Id::PhotoMode:
         case Id::Quit:
             return &game_item;
@@ -1075,6 +1078,9 @@ std::optional<bool> screen_act(Id id, int by) {
             return false;
         case Id::Hud:
             change_setting(kHud, by);
+            return false;
+        case Id::PictureBars:
+            change_setting(kPictureBars, by);
             return false;
         case Id::RenderScale:
             change_setting(kRenderScale, by);
@@ -1386,8 +1392,8 @@ std::optional<bool> game_act(Id id, int by) {
         case Id::SkipCutscenes:
             change_setting(kSkipCutscenes, 1);
             return false;
-        case Id::CutsceneWidescreen:
-            change_setting(kCutsceneWidescreen, 1);
+        case Id::ExpandedCutscenes:
+            change_setting(kExpandedCutscenes, 1);
             return false;
         case Id::PhotoMode:
             // Photo mode starts or ends once the menu closes; it needs the picture free.
@@ -1585,6 +1591,7 @@ ActPart act_part(Id id) {
         case Id::Picture:
         case Id::GameplayFov:
         case Id::Hud:
+        case Id::PictureBars:
         case Id::RenderScale:
         case Id::Msaa:
         case Id::Anisotropy:
@@ -1640,7 +1647,7 @@ ActPart act_part(Id id) {
         case Id::Volume:
         case Id::MuteInBackground:
         case Id::SkipCutscenes:
-        case Id::CutsceneWidescreen:
+        case Id::ExpandedCutscenes:
         case Id::PhotoMode:
         case Id::Quit:
             return &game_act;

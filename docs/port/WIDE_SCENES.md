@@ -1,7 +1,28 @@
-# Going Commando: cutscenes in 16:9
+# Cutscenes in a wide picture
 
-The setting `cutscene_widescreen` (Cutscenes in 16:9). With a picture wider than 4:3, cutscenes
-fill the picture with no letterbox bars. The picture only: the game runs as with the setting off.
+The setting `expanded_cutscenes` (Expanded cutscenes), off by default. The picture only: the game
+runs the same either way.
+
+| | Off (default) | On |
+|---|---|---|
+| Ratchet & Clank | 4:3, bars at the sides | the whole picture |
+| Going Commando, Up Your Arsenal | 16:9 with no letterbox bars; wider pictures get bars at the sides | the whole picture, with the game's letterbox bars |
+
+- Why: past the frame a scene was made for, actors stand still or are missing.
+- The first game's cutscenes fill the whole 4:3 frame. The later games cover the top and bottom, so
+  their frame is 16:9.
+- A picture of 4:3 changes nothing, and the menu hides the setting there.
+- `GameProfile::cutscene_aspect` is the widest shape per game. `framed_scene_aspect`
+  (`frontend/frame.cpp`) picks it for a tick, and `picture_box` (`frontend.cpp`) places it.
+- Going Commando's flight between planets has no letterbox bars, but is shown in 16:9 too: its ship
+  is made for the 4:3 view and stops past the sides.
+- Up Your Arsenal's bars are in `rac3-pal/host/ui2d.c` (`letterbox_bars`). Its flights keep the
+  wide view.
+- Landings are not cutscenes to the games (another mode word), so they keep the wide view too.
+- `cutscene_widescreen` is the older key. Going Commando reads it once: `0` becomes
+  `expanded_cutscenes = 1`, the view the player had.
+
+The rest of this page is about Going Commando.
 
 ## What the console does
 
@@ -31,7 +52,9 @@ So on the console, a 4:3 cutscene is the same 4:3 view with its top and bottom c
   first gameplay frame after the rail camera (tick 1171, in the fade from black).
 - At 1 the world camera's tangents are zoomed so the 4:3 view's width fills the picture: the top
   and bottom are cut, as the console's bars cut them (`scene_crop_zoom`, `set_camera`).
-- `host/letterbox.c` takes the bars' packet back while the setting is on. The game still counts
+- A picture wider than 16:9 is cut as a 16:9 one is, so no more rows are lost. A cutscene also gets
+  bars at the sides; a play camera that wants bars keeps the whole width.
+- `host/letterbox.c` takes the bars' packet back while the setting is off. The game still counts
   `h`; at full zoom its 52 rows are in the cut part anyway (about 61 rows are cut each side).
 - A picture narrower than 16:9 (16:10) is not cut enough by the zoom: it would show rows the
   console's bars hide. `letterbox.c` covers what is past 16:9 with two thin bars (about 22 of 448

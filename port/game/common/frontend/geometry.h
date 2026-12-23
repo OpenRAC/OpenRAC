@@ -71,10 +71,14 @@ struct SceneCrop {
 // kSceneCropWaitTicks ticks for one, then eases there in kSceneCropTicks steps.
 SceneCrop scene_crop_step(SceneCrop crop, bool wanted, bool cut);
 
+// The part of the 4:3 view's rows a scene crop leaves at least: a 16:9 picture's.
+constexpr float kSceneCropRows = 0.75f;
+
 // The world view's zoom for a scene crop of `crop` (0-1) on a picture whose 4:3 part is
 // `picture_scale` of its width: 1 (the wide view) at 0, `picture_scale` (the 4:3 view's width
-// across the picture, its top and bottom cut) at 1, eased between. Both tangents are multiplied by
-// it. A picture no wider than 4:3 (`picture_scale` 1 or more) keeps 1.
+// across the picture, its top and bottom cut) at 1, eased between; past 16:9 it stays at 16:9's
+// kSceneCropRows. Both tangents are multiplied by it. A picture no wider than 4:3 (`picture_scale`
+// 1 or more) keeps 1.
 float scene_crop_zoom(float crop, float picture_scale);
 
 // The size the frame is drawn at for a picture of box_width x box_height window pixels: the

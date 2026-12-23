@@ -504,6 +504,10 @@ public:
         return std::nullopt;
     }
 
+    // The shape those cutscenes were framed for, the widest they are shown in unless the player
+    // expands them (expanded_cutscenes): 16:9, what the game's letterbox bars leave of its 4:3.
+    [[nodiscard]] virtual float cutscene_aspect() const { return 16.0f / 9.0f; }
+
     // The value of the game's mode word while the pause menu is open over a level (the Field of
     // View keeps the world under it as it was paused); none for a game without one known.
     [[nodiscard]] virtual std::optional<std::uint32_t> pause_mode() const { return std::nullopt; }

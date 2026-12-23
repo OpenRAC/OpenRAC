@@ -424,7 +424,7 @@ static int flight_bound(void) {
  * 6 again), and the scene's draw (func_0027C480's copy) draws the world bound, the lump's.
  * g_exitSceneMode stays 2 into the next level, whose opening scene is its own world: the bound sky
  * tells them apart. */
-static int flight(void) {
+int rac2_flight(void) {
     /* Not the flight, or a scene after it that draws the next level's own world. */
     if (GREF(int16_t, RAC2_g_exitSceneMode) != EXIT_SCENE_FLIGHT
         || (game_state() != STATE_LOADING && !flight_bound())) {
@@ -988,7 +988,7 @@ void rac2_install_tools(void) {
     openrac_game_on_frame = on_frame;
     openrac_game_bolts = bolts;
     openrac_game_mode = game_mode;
-    openrac_game_flight = flight;
+    openrac_game_flight = rac2_flight;
     openrac_game_hero_position = hero_position;
     openrac_game_hero = hero;
     openrac_game_skip_buttons = skip_buttons;

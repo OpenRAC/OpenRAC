@@ -39,6 +39,7 @@ constexpr const char* kLabels[kRows] = {
     "Monitor",
     "Picture",
     "HUD",
+    "Borders",
     "Render scale",
     "Anti-aliasing",
     "Anisotropic filtering",
@@ -52,6 +53,7 @@ constexpr const char* kLabels[kRows] = {
     "Frame counter",
     "Mute in background",
     "Skip cutscenes",
+    "Expanded cutscenes",
     "Responsive controls",
 
 };
@@ -423,6 +425,8 @@ std::string value_of(int row) {
             return aspect_value(s);
         case kHud:
             return settings::name(s.hud);
+        case kPictureBars:
+            return s.picture_bars == settings::PictureBars::Blurred ? "Blurred" : "Black";
         case kRenderScale:
             return render_scale_value(s);
         case kMsaa:
@@ -455,8 +459,8 @@ std::string value_of(int row) {
         case kSkipCutscenes:
             // When on, the value names Start, the button that skips a cutscene.
             return s.skip_cutscenes ? "Start" : "Off";
-        case kCutsceneWidescreen:
-            return s.cutscene_widescreen ? "On" : "Off";
+        case kExpandedCutscenes:
+            return s.expanded_cutscenes ? "On" : "Off";
         case kResponsiveControls:
             return s.responsive_controls ? "On" : "Off";
         // Not a row.
@@ -582,6 +586,9 @@ void step_value(int row, int by) {
         case kHud:
             s.hud = stepped_enum(s.hud, by);
             break;
+        case kPictureBars:
+            s.picture_bars = stepped_enum(s.picture_bars, by);
+            break;
         case kRenderScale:
             s.render_scale = stepped(settings::kRenderScales, s.render_scale, by);
             break;
@@ -622,8 +629,8 @@ void step_value(int row, int by) {
         case kSkipCutscenes:
             s.skip_cutscenes = !s.skip_cutscenes;
             break;
-        case kCutsceneWidescreen:
-            s.cutscene_widescreen = !s.cutscene_widescreen;
+        case kExpandedCutscenes:
+            s.expanded_cutscenes = !s.expanded_cutscenes;
             break;
         case kResponsiveControls:
             s.responsive_controls = !s.responsive_controls;

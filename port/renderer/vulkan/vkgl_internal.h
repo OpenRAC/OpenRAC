@@ -898,12 +898,17 @@ struct OpenPass {
 // docs/port/RENDER_PERF.md "R-07"): the frame's picture, blitted into a box of the default
 // framebuffer whose rest was cleared to `clear`. present_to_screen makes it one blit into the
 // screen; anything else that touches the default framebuffer or the picture makes it first.
+// Further copies from one other picture (the blurred bars around the box) wait with it.
 struct PendingPresent {
     bool pending = false;                 // True while a copy waits.
     ImagePtr source;                      // The picture, kept until the copy is made.
     VkImageBlit region{};                 // From the picture into the default framebuffer.
     VkFilter filter = VK_FILTER_NEAREST;  // The blit's filter.
     VkClearColorValue clear{};            // The default framebuffer's colour around the box.
+    // The bars' picture, null without any: kept ready to be copied from until the copies are made.
+    ImagePtr bars;
+    std::array<VkImageBlit, 4> bar_regions{};  // From it into the default framebuffer, linear.
+    std::uint32_t bar_count = 0;               // How many of the regions are set.
 };
 
 // What a draw or a clear draws into.

@@ -816,12 +816,12 @@ void openrac_game_scene_crop(int wanted) {
     });
 }
 
-int openrac_game_cutscene_widescreen(void) {
-    return c_boundary::call("openrac_game_cutscene_widescreen", 0, [&]() -> int {
+int openrac_game_cutscenes_framed(void) {
+    return c_boundary::call("openrac_game_cutscenes_framed", 0, [&]() -> int {
 #ifdef OPENRAC_FRONTEND
-        // A wide scene needs the setting and a picture more than 1% wider than the game's.
+        // Only a picture more than 1% wider than the game's has anything to frame.
         if (g_window) {
-            return settings::get().cutscene_widescreen && openrac_game_picture_wider() > 1.01f ? 1
+            return !settings::get().expanded_cutscenes && openrac_game_picture_wider() > 1.01f ? 1
                                                                                                : 0;
         }
 #endif

@@ -5716,6 +5716,21 @@ void log_effect_strips(const Kept& k) {
     }
 }
 
+// The widest this tick's scene is shown in: the shape its game framed it for, while the player has
+// not expanded cutscenes. None in play. `cutscene`: the game's mode says a cutscene plays.
+std::optional<float> framed_scene_aspect(bool cutscene) {
+    // Expanded, a scene fills the picture as play does.
+    if (settings::get().expanded_cutscenes) {
+        return std::nullopt;
+    }
+
+    // A flight between planets counts where the game crops it as a scene (Going Commando).
+    const bool flight =
+        g->scene_crop_wanted && openrac_game_flight != nullptr && openrac_game_flight() >= 0;
+
+    return cutscene || flight ? std::optional(g->render.profile->cutscene_aspect()) : std::nullopt;
+}
+
 // Decides how this tick's frames start (frontend/tick_picture.h): the last frame standing, the last
 // frame under the tick's 2D, or a cleared frame. `level`: the level program loaded.
 void choose_repeat_frame(int level, bool debug) {
@@ -5733,6 +5748,12 @@ void choose_repeat_frame(int level, bool debug) {
     // A movie's tick starts from a cleared frame: the game's picture before it does not show
     // around the movie.
     k.movie = g->movie_playing;
+
+    // A picture that stands, or stays under the tick's 2D, keeps the shape it was drawn in.
+    if (picture == TickPicture::Draw) {
+        k.scene_aspect = framed_scene_aspect(k.cutscene);
+    }
+
     // The scene crop moves at a camera cut, where its change is not seen (geometry.h).
     const bool cut = !k.has_prev_state
                      || camera_cut(
