@@ -614,6 +614,32 @@ bool TexturePool::has_mipmaps(TextureHandle texture) const {
            && m_entries[texture - 1].mipmaps;
 }
 
+int TexturePool::replaced_levels(TextureHandle texture) const {
+    // A handle that names no live entry has no picture.
+    if (texture == 0 || texture > m_entries.size() || !m_entries[texture - 1].live) {
+        return 0;
+    }
+
+    const Entry& e = m_entries[texture - 1];
+
+    // The game's own texels, or a picture that still waits to be drawn in their place.
+    if (e.picture_later
+        || (e.sharp == nullptr && !e.pack_replacement && !e.cropped_replacement
+            && !e.pcsx2_replacement)) {
+        return 0;
+    }
+
+    // Blocks bring their own levels.
+    if (e.blocks != nullptr) {
+        return static_cast<int>(block_levels(*e.blocks, e.mipmaps));
+    }
+
+    const Rgba8Image& drawn = e.sharp != nullptr ? *e.sharp : e.image;
+
+    return e.mipmaps ? std::bit_width(static_cast<unsigned>(std::max(drawn.width, drawn.height)))
+                     : 1;
+}
+
 void TexturePool::mipmap_bigger_picture(Entry& e, int width, int height) {
     const Rgba8Image& drawn = e.sharp != nullptr ? *e.sharp : e.image;
 

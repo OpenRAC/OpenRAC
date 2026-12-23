@@ -35,7 +35,9 @@ uniform float alpha_ref;      // TEST.AREF
 uniform int alpha_keep_failing;  // the second pass of the double draw
 uniform int distance_field;   // the texture's alpha is a distance field (text drawn sharp)
 uniform int sharp_scale;      // a picture scaled up: cubic (Catmull-Rom) instead of bilinear
-uniform int sharpen_alpha;    // over a pack's soft font: 2 the text's edge made crisp, 1 the shadow's soft
+uniform int area_filter;      // a pack's picture: the mip levels it has, 0 for any other texture
+uniform int area_by_alpha;    // with area_filter: a texel's colour counts as much as the texel shows
+uniform int sharpen_alpha;    // a pack's font drawn larger than it is: 1 the shadow's edge, 2 the text's
 uniform int source_scale;     // the blend's weight of Cs, applied here (GlBlend): 1 As, 2 FIX; 3, 4 the weight itself; 5 As, cut
 uniform float source_fix;     // FIX / 128, unclamped
 
@@ -89,6 +91,78 @@ vec4 sample_scaled_picture(vec2 uv) {
     return clamp(sum / weight, 0.0, 1.0);
 }
 
+#ifndef OPENRAC_EFFECT_FIXED
+// Three bilinear taps that weigh every texel from `centre - width / 2` to `centre + width / 2` by
+// how much of it lies inside (`width` 1 to 4, so six texels at most): their places, in texels.
+vec3 area_taps(float centre, float width, out vec3 weights) {
+    float low = centre - 0.5 * width;
+    float high = centre + 0.5 * width;
+    float first = floor(low);
+    vec3 even = first + vec3(0.0, 2.0, 4.0);
+    vec3 a = clamp(min(vec3(high), even + 1.0) - max(vec3(low), even), 0.0, 1.0);
+    vec3 b = clamp(min(vec3(high), even + 2.0) - max(vec3(low), even + 1.0), 0.0, 1.0);
+    weights = (a + b) / width;
+    return even + 0.5 + b / max(a + b, vec3(1e-6));
+}
+
+// The texels a screen pixel spans across and down, at the texture's own size.
+vec2 texels_a_pixel(vec2 uv) {
+    vec2 size = vec2(textureSize(tex_T0, 0));
+    vec2 dx = dFdx(uv) * size;
+    vec2 dy = dFdy(uv) * size;
+    return sqrt(dx * dx + dy * dy);
+}
+
+// A picture drawn smaller than it is (`width` texels a pixel): the mean of the texels under the
+// screen pixel, as if the picture had been drawn at this size. Mip levels alone blur it and
+// bilinear alone skips texels.
+vec4 sample_area(vec2 uv, vec2 width) {
+    // Past four texels a pixel, the mip level that brings it to four or fewer, if it has one.
+    float level = ceil(log2(max(max(width.x, width.y), 1e-6) / 4.0) - 1e-3);
+    level = clamp(level, 0.0, float(area_filter - 1));
+    vec2 size = vec2(textureSize(tex_T0, int(level)));
+    width = clamp(width / exp2(level), 1.0, 4.0);
+    vec3 weights_x;
+    vec3 weights_y;
+    vec3 x = area_taps(uv.x * size.x, width.x, weights_x) / size.x;
+    vec3 y = area_taps(uv.y * size.y, width.y, weights_y) / size.y;
+    vec4 plain = vec4(0.0);
+    vec3 drawn = vec3(0.0);
+    // Up to three texels a pixel lie inside the first two taps.
+    int taps_x = width.x > 3.0 ? 3 : 2;
+    int taps_y = width.y > 3.0 ? 3 : 2;
+    for (int j = 0; j < taps_y; ++j) {
+        for (int i = 0; i < taps_x; ++i) {
+            vec4 t = textureLod(tex_T0, vec2(x[i], y[j]), level);
+            float weight = weights_x[i] * weights_y[j];
+            plain += t * weight;
+            drawn += t.rgb * (t.a * weight);
+        }
+    }
+    return area_by_alpha != 0 && plain.a > 0.0 ? vec4(drawn / plain.a, plain.a) : plain;
+}
+
+// The alpha `a` (1 is opaque) of a pack's font drawn larger than it is, with its edge a screen
+// pixel wide: the soft edge let the shadow behind the text show as black strokes over the letters.
+float sharpen_glyph(vec2 uv, float a) {
+    // The glyph's own opacity here: the most of this pixel and its four neighbours. A pack may
+    // fade its glyphs to see-through; the edge is found against that opacity, so none is cut off.
+    vec2 dx = dFdx(uv);
+    vec2 dy = dFdy(uv);
+    float to_units = 255.0 * tex_alpha_scale / 128.0;
+    float fill = max(max(a, texture(tex_T0, uv + dx).a * to_units),
+                     max(texture(tex_T0, uv - dx).a * to_units,
+                         max(texture(tex_T0, uv + dy).a * to_units,
+                             texture(tex_T0, uv - dy).a * to_units)));
+    fill = clamp(fill, 1e-3, 1.0);
+    float n = clamp(a / fill, 0.0, 1.0);
+    float w = max(fwidth(n) * 0.75, 1e-4);
+    // The text grows a little over its shadow.
+    float edge = sharpen_alpha == 2 ? 0.44 : 0.5;
+    return smoothstep(edge - w, edge + w, n) * fill;
+}
+#endif
+
 void main() {
     vec4 c = v_colour / v_colour_w;
     // Active volumetric transport replaces the strip's authored fog.
@@ -112,9 +186,20 @@ void main() {
 #elif defined(OPENRAC_UPSCALED_TEXTURE_COLOURS)
         vec4 t = sample_upscaled_texture_colours(v_stq.xy / v_stq.z) * 255.0;
 #else
-        vec4 t = (sharp_scale != 0 ? sample_scaled_picture(v_stq.xy / v_stq.z)
-                                   : texture(tex_T0, v_stq.xy / v_stq.z))
-                 * 255.0;
+        vec4 t;
+#ifndef OPENRAC_EFFECT_FIXED
+        vec2 width = area_filter != 0 ? texels_a_pixel(v_stq.xy / v_stq.z) : vec2(0.0);
+        // Drawn at its size or larger, a pack's picture is sampled as any other.
+        bool smaller = max(width.x, width.y) > 1.0;
+        if (smaller) {
+            t = sample_area(v_stq.xy / v_stq.z, width) * 255.0;
+        } else
+#endif
+        {
+            t = (sharp_scale != 0 ? sample_scaled_picture(v_stq.xy / v_stq.z)
+                                  : texture(tex_T0, v_stq.xy / v_stq.z))
+                * 255.0;
+        }
 #endif
 #ifndef OPENRAC_EFFECT_FIXED
         if (distance_field != 0) {
@@ -128,36 +213,10 @@ void main() {
         {
             t.a *= tex_alpha_scale;
         }
-#ifndef OPENRAC_EFFECT_FIXED
-        if (sharpen_alpha != 0) {
-            // A font a texture pack replaced is the pack's own soft picture, all the way to its
-            // edge: the text's edge let the shadow behind it show through as black strokes over
-            // the letters. The text's own edge is made crisp (2) and the shadow behind it keeps
-            // its soft edge (1): a screen pixel wide, from the sampled alpha and its neighbours (a
-            // big page's field would be 16 times its texels).
-            float a = t.a * (1.0 / 128.0);
-            // The glyph's own opacity here: the most of this pixel and its four neighbours. A pack
-            // may fade its glyphs (a gradient to see-through at the bottom): the edge is found
-            // against that opacity and the glyph keeps it, so a faded part is not cut off.
-            vec2 uv = v_stq.xy / v_stq.z;
-            vec2 dx = dFdx(uv);
-            vec2 dy = dFdy(uv);
-            float to_units = 255.0 * tex_alpha_scale / 128.0;
-            float fill = max(max(a, texture(tex_T0, uv + dx).a * to_units),
-                             max(texture(tex_T0, uv - dx).a * to_units,
-                                 max(texture(tex_T0, uv + dy).a * to_units,
-                                     texture(tex_T0, uv - dy).a * to_units)));
-            fill = clamp(fill, 1e-3, 1.0);
-            float n = clamp(a / fill, 0.0, 1.0);
-            float w = max(fwidth(n) * 0.75, 1e-4);
-            float edge = 0.5f;
-            if (sharpen_alpha == 2) {
-                // The text's own alpha is soft to its edge, and the shadow behind it showed through
-                // there: its opaque part grows a fifth of a pixel and its edge is made crisp.
-                w *= 0.35;
-                edge = 0.44f;
-            }
-            t.a = smoothstep(edge - w, edge + w, n) * fill * 128.0;
+#if !defined(OPENRAC_EFFECT_FIXED) && !defined(OPENRAC_EFFECT_PAIR) \
+    && !defined(OPENRAC_UPSCALED_TEXTURE_COLOURS)
+        if (sharpen_alpha != 0 && !smaller) {
+            t.a = sharpen_glyph(v_stq.xy / v_stq.z, t.a / 128.0) * 128.0;
         }
 #endif
         // Byte RGB products are bounded by 255*255=65025 (<65504); alpha remains FP32.

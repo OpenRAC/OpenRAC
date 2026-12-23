@@ -1155,6 +1155,15 @@ if(OPENRAC_VULKAN)
   endif()
 endif()
 
+openrac_add_test(area_filter INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated"
+                 LIBS openrac_viewer_lib openrac_platform)
+set_tests_properties(area_filter PROPERTIES SKIP_RETURN_CODE 77)
+if(OPENRAC_VULKAN)
+  openrac_add_test_run(area_filter_vulkan area_filter)
+  set_tests_properties(area_filter_vulkan PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+    "OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
+endif()
+
 # The embedded sources' headers (openrac_embed_shaders) are private to their libraries.
 openrac_add_test(renderer_shader INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated"
                  LIBS openrac_viewer_lib openrac_platform)

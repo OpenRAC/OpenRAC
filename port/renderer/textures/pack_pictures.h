@@ -67,9 +67,21 @@ inline constexpr int kMaxSvgFonts = 64;
 inline constexpr std::uintmax_t kMaxSvgFontBytes = std::uintmax_t{16} << 20;
 void add_svg_fonts(const std::filesystem::path& folder);
 
-// The size an SVG replacing a texture of width x height is drawn at: four times its size, the
-// longest side at most kMaxSvgSide, never below the texture's own size.
-inline constexpr int kSvgScale = 4;
+// The size an SVG replacing a texture of width x height is drawn at: kSvgScale times a small
+// texture's size (an icon), kBigSvgScale times a bigger one's, lower where that would pass
+// kMaxSvgTexels, but at least kLeastSvgScale. The longest side is at most kMaxSvgSide, and never
+// below the texture's own size.
+inline constexpr double kSvgScale = 8.0;
+inline constexpr double kSmallTextureTexels = 128.0 * 128.0;
+#if defined(__ANDROID__)
+// A phone's memory is shared and its screen smaller.
+inline constexpr double kBigSvgScale = 4.0;
+#else
+// A font page (512 x 256) stays sharp at 1440p, for 24 MB with its mip levels.
+inline constexpr double kBigSvgScale = 6.0;
+#endif
+inline constexpr double kLeastSvgScale = 4.0;
+inline constexpr double kMaxSvgTexels = 3072.0 * 1536.0;
 inline constexpr int kMaxSvgSide = 4096;
 std::pair<int, int> svg_size(int width, int height);
 

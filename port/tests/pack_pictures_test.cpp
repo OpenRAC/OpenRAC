@@ -198,8 +198,13 @@ void test_bad_ktx2_files_are_refused() {
 
 // Checks an SVG's size, its stretch and top alpha, a group's opacity and a blur.
 void test_svg_size_alpha_groups_and_blurs() {
-    // Four times the texture, the longest side at most 4096, never below the texture.
-    CHECK((pack_pictures::svg_size(32, 16) == std::pair{128, 64}));
+    // Eight times the texture, less for a big one, the longest side at most 4096, never below the
+    // texture.
+    CHECK((pack_pictures::svg_size(32, 16) == std::pair{256, 128}));
+    CHECK((pack_pictures::svg_size(128, 128) == std::pair{1024, 1024}));
+    CHECK((pack_pictures::svg_size(512, 256) == std::pair{3072, 1536}));
+    CHECK((pack_pictures::svg_size(512, 64) == std::pair{3072, 384}));
+    CHECK((pack_pictures::svg_size(1024, 1024) == std::pair{4096, 4096}));
     CHECK((pack_pictures::svg_size(2048, 512) == std::pair{4096, 1024}));
     CHECK((pack_pictures::svg_size(8192, 8) == std::pair{8192, 8}));
 
@@ -348,7 +353,7 @@ void test_svg_files() {
     std::ofstream(folder / "half.svg") << kHalf;
     const auto loaded = pack_pictures::load_svg(folder / "half.svg", 8, 4);
 
-    CHECK(loaded && loaded->width == 32 && loaded->height == 16);
+    CHECK(loaded && loaded->width == 64 && loaded->height == 32);
     // An editor's file with a large hidden picture (Inkscape keeps them) still draws its shapes.
     std::ofstream(
         folder / "editor.svg"

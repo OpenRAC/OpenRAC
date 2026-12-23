@@ -1872,11 +1872,13 @@ void test_pool_with_pack() {
     text += "ui: " + described(pool, ui_handle);
     // A 2D image's bigger picture has them too.
     CHECK(pool.has_mipmaps(ui_handle));
+    CHECK(pool.replaced_levels(ui_handle) > 1);
     const TextureHandle opaque = pool.ui_image(98, noise_image(4, 4, 202), nullptr, true);
 
     text += "ui opaque: " + described(pool, opaque);
     // A 2D image drawn as the game gives it has no mip levels.
     CHECK(!pool.has_mipmaps(opaque));
+    CHECK(pool.replaced_levels(opaque) == 0);
     ImageUpload generated = upload(0x740, gs::kPsmct32, {4, 4}, noise(64, 203));
 
     generated.generated = true;

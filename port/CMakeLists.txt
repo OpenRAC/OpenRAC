@@ -774,7 +774,7 @@ endif()
 include(Render)
 if(OPENRAC_PORT_WINDOW)
   openrac_link_graph_fixtures(
-    agx area_light_overlay atmosphere atmosphere_precision colour_graph depth_combine
+    agx area_filter area_light_overlay atmosphere atmosphere_precision colour_graph depth_combine
     early_lighting enhanced_rendering environment_selection foliage_gpu fsr3_frame fsr3_motion
     fur fur_detail fur_lighting fur_shell graph_immediate_work
     gtao gtao_depth gtao_horizon local_lights moby_energy_shader moby_obsidian_shader

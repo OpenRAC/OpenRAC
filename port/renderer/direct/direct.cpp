@@ -3167,8 +3167,8 @@ void GifInterpreter::texture_sampling(DirectState& s) {
             s.distance_field = s.field != s.texture;
         }
 
-        // A font a pack replaced is the pack's own soft picture: the text's own edge is made
-        // crisp so it covers the shadow behind it (2); the shadow keeps its soft edge (1).
+        // A font a pack replaced, drawn larger than it is, gets a crisp edge: the text (2) and the
+        // shadow behind it (1).
         s.sharpen_alpha = replaced ? (m_shadow ? 1 : (m_glyph ? 2 : 0)) : 0;
         s.texture_full_alpha = m_textures.alpha_scale(s.texture) == AlphaScale::Full;
         s.tcc = c.tex0.tcc;
@@ -4197,6 +4197,8 @@ void DirectRenderer::look_up_uniforms() {
         u.alpha_ref = p.uniform("alpha_ref");
         u.alpha_keep_failing = p.uniform("alpha_keep_failing");
         u.distance_field = p.uniform("distance_field");
+        u.area_filter = p.uniform("area_filter");
+        u.area_by_alpha = p.uniform("area_by_alpha");
         u.sharpen_alpha = p.uniform("sharpen_alpha");
         u.sharp_scale = p.uniform("sharp_scale");
         u.tex_t1 = p.uniform("tex_T1");
@@ -4534,7 +4536,6 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
 
     set_viewport(s, render_state);
     glUniform1i(m_uniforms.textured, s.textured ? 1 : 0);
-    glUniform1i(m_uniforms.sharpen_alpha, s.sharpen_alpha);
 
     // A textured draw binds what it samples on unit 0.
     if (s.textured) {
@@ -4600,10 +4601,11 @@ std::array<unsigned, 2> DirectRenderer::bind_sampled(
     glActiveTexture(GL_TEXTURE0);
     textures[0] = sampled_texture(s, render_state);
     glBindTexture(GL_TEXTURE_2D, textures[0]);
-    // A pool texture with mip levels (a pack's picture bigger than the game's texture) is read
-    // from them when drawn smaller, so its thin lines stay whole.
-    const bool mip_levels =
-        s.linear_min && from_pool(s) && render_state.textures.has_mipmaps(s.texture);
+    const bool filtered = s.linear_min && from_pool(s);
+    const bool mip_levels = filtered && render_state.textures.has_mipmaps(s.texture);
+    // A pack's picture drawn smaller than it is is averaged over each screen pixel (direct.frag's
+    // area_filter), so it stays sharp and its lines whole.
+    const int area_levels = filtered ? render_state.textures.replaced_levels(s.texture) : 0;
     const unsigned sampler_idx = (s.linear_mag ? 1u : 0u) | (s.linear_min ? 2u : 0u)
                                  | (s.clamp_s ? 4u : 0u) | (s.clamp_t ? 8u : 0u)
                                  | (mip_levels ? 16u : 0u);
@@ -4620,6 +4622,10 @@ std::array<unsigned, 2> DirectRenderer::bind_sampled(
     glUniform1f(m_uniforms.tex_alpha_scale, s.texture_full_alpha ? 0.5f : 1.0f);
     glUniform1i(m_uniforms.distance_field, s.distance_field ? 1 : 0);
     glUniform1i(m_uniforms.sharp_scale, s.sharp_scale ? 1 : 0);
+    glUniform1i(m_uniforms.area_filter, area_levels);
+    // Only a blended draw hides the texels its alpha clears; any other shows their colour.
+    glUniform1i(m_uniforms.area_by_alpha, s.tcc && s.blend.enabled ? 1 : 0);
+    glUniform1i(m_uniforms.sharpen_alpha, s.sharpen_alpha);
 
     // A glyph's distance field goes on unit 1, read smoothly and clamped.
     if (s.distance_field) {

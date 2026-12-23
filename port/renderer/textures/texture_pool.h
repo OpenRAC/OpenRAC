@@ -141,6 +141,9 @@ public:
     bool ensure_mipmaps(TextureHandle texture);
     // Returns whether `texture` has a mip chain.
     bool has_mipmaps(TextureHandle texture) const;
+    // Returns the mip levels of the picture drawn in `texture`'s place (a texture pack's, or a
+    // built-in's sharper one), at least 1; 0 when the game's own texels are drawn.
+    int replaced_levels(TextureHandle texture) const;
 
     // Gives `texture` an animated replacement's frames; one of a single frame, or null, takes them
     // away.

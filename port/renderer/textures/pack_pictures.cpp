@@ -324,11 +324,12 @@ std::optional<Picture> decode_ktx2(
 }
 
 std::pair<int, int> svg_size(int width, int height) {
-    const int longest = std::max({width, height, 1});
+    const double longest = std::max({width, height, 1});
+    const double texels = std::max(1.0, static_cast<double>(width) * static_cast<double>(height));
+    const double wanted = texels <= kSmallTextureTexels ? kSvgScale : kBigSvgScale;
+    const double fits = std::max(kLeastSvgScale, std::sqrt(kMaxSvgTexels / texels));
+    const double scale = std::max(1.0, std::min({wanted, fits, kMaxSvgSide / longest}));
 
-    const double scale = std::max(
-        1.0, std::min(static_cast<double>(kSvgScale), static_cast<double>(kMaxSvgSide) / longest)
-    );
     return {
         std::max(1, static_cast<int>(std::lround(width * scale))),
         std::max(1, static_cast<int>(std::lround(height * scale)))

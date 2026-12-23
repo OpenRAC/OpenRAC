@@ -174,18 +174,18 @@ UASTC looks best; ETC1S makes the smallest file. A KTX2 may be up to 8192
 texels a side and 4096 x 4096 in all. BC1-BC7, ASTC and ETC2 files are refused
 because only some GPUs read them.
 
-**SVG.** The game draws it at four times the texture's size (at most 4096 a
-side). Texels it leaves clear take the colour of the nearest drawn texel, so
-its edges blend without a dark fringe. Like any picture bigger than its
-texture, it gets mip levels, so it stays smooth where the game draws it
-smaller. Give it the texture's shape (the same `viewBox` ratio). Shapes, fills,
-strokes, gradients, blur, masks, text and pictures kept inside the file (PNG
-or JPEG, as Inkscape embeds them) are drawn. Hidden objects are not. Mesh
-gradients are not drawn: turn that
-object into a picture (Inkscape: Edit > Make a Bitmap Copy) and delete the
-mesh. Links to other files and scripts are not read, and the launcher refuses
-an SVG that has them. A group's or layer's opacity applies to all of it. Up to
-16 MB. Not for photos or painted textures.
+**SVG.** The game draws it at eight times the texture's size (four to six
+times for big textures, at most 4096 a side). Texels it leaves clear take the
+colour of the nearest drawn texel, so its edges blend without a dark fringe.
+In the HUD and menus, a picture bigger than its texture is averaged over each
+screen pixel. So an SVG looks as if it was drawn at the size you see. Give it
+the texture's shape (the same `viewBox` ratio). Shapes, fills, strokes,
+gradients, blur, masks, text and pictures kept inside the file (PNG or JPEG,
+as Inkscape embeds them) are drawn. Hidden objects are not. Mesh gradients are
+not drawn: turn that object into a picture (Inkscape: Edit > Make a Bitmap
+Copy) and delete the mesh. Links to other files and scripts are not read, and
+the launcher refuses an SVG that has them. A group's or layer's opacity
+applies to all of it. Up to 16 MB. Not for photos or painted textures.
 
 **SVG text.** Put the fonts your SVGs use in the pack's `fonts/` folder, as
 `.ttf` or `.otf` files. Name each file after the `font-family` the SVG uses:

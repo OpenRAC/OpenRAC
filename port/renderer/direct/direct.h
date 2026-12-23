@@ -161,11 +161,9 @@ struct DirectState {
     // A picture the game's data gives, drawn larger than it is: cubic scaling instead of bilinear.
     bool sharp_scale = false;
     TextureHandle field = 0;  // its distance field, beside the texture itself
-    // Over a font a texture pack replaced (0 none, 1 a drop shadow, 2 the text): the picture's
-    // alpha is its maker's, soft to the edge, and the text's soft edge let the shadow behind it
-    // show through as black strokes over the letters. The text's edge is made crisp (2) from the
-    // sampled alpha; the shadow keeps its own soft edge (1). A big page's field would be 16 times
-    // its texels.
+    // A font a texture pack replaced: 1 its drop shadow, 2 the text, 0 none of these. Drawn larger
+    // than it is, its edge is made crisp from the sampled alpha: a big page's field would be 16
+    // times its texels.
     int sharpen_alpha = 0;
     // The whole target's on a target wider than the picture, as a fade is (kWholeMarker).
     bool whole = false;
@@ -1001,8 +999,8 @@ private:
     // The uniform locations of one program.
     struct Uniforms {
         int textured, tcc, tfx, tex_alpha_scale, fog_enable, fog_colour, alpha_test, alpha_ref,
-            alpha_keep_failing, distance_field, sharp_scale, sharpen_alpha, tex_t1, pixel_offset,
-            source_scale, source_fix;
+            alpha_keep_failing, distance_field, sharp_scale, area_filter, area_by_alpha,
+            sharpen_alpha, tex_t1, pixel_offset, source_scale, source_fix;
     } m_uniforms{};  // those of the program in use
 
     // The plain program's uniforms, then the masked one's.
