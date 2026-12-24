@@ -403,7 +403,7 @@ void add_raster_buffer(
 
 // Whether vertex `absolute` of `level` is a glow vertex, drawn by the mobys' glow pass.
 bool glow_vertex(const LevelData& level, std::size_t absolute) {
-    return level.vertices[absolute].light_slot < -1.5f;
+    return is_glow_slot(level.vertices[absolute].light_slot);
 }
 
 // Whether every primitive of `level`'s models from `first` on has its indices and material in the
@@ -614,7 +614,7 @@ unsigned static_material_passes(bool glass, const Material& material) {
 // Whether vertex `i` of `level` is a glow packet's vertex (light slot -2, mesh.vert); an index past
 // the vertices counts as one, so that a broken primitive is still drawn.
 bool level_glow_vertex(const LevelData& level, std::uint32_t i) {
-    return i >= level.vertices.size() || level.vertices[i].light_slot < -1.5f;
+    return i >= level.vertices.size() || is_glow_slot(level.vertices[i].light_slot);
 }
 
 // Copies each triangle of `p`, a primitive of `level` with a glow vertex, that has a glow vertex

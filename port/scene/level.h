@@ -64,9 +64,10 @@ inline constexpr int kManifestFormat = 4;
 // bound to the selected paint even when their texture slots are occupied; 22 with his other looks
 // in the flights too; 23 with the skeleton of a class whose bind pose has a sheared joint; 24 with
 // the ties' second pass that covers their faces (Hrugis Cloud's strut lamps).
-// Rac1 and Going Commando, 25 with authored terrain, tie, shrub and moby LODs.
+// Rac1 and Going Commando, 25 with authored terrain, tie, shrub and moby LODs. Going Commando's 26
+// with the ties' second pass as the reflection it is (Feltzin's stations).
 inline constexpr int kRac1ManifestFormat = 25;
-inline constexpr int kManifestFormatNewest = 25;
+inline constexpr int kManifestFormatNewest = 26;
 
 // One vertex of the level's shared vertex array, as every model's primitives index it.
 struct Vertex {
@@ -83,9 +84,15 @@ struct Vertex {
     std::uint8_t joints[4];
     float weights[4];
     // A tie vertex's light slot (0..63): which of its instance's 64 lit colours it takes; -1
-    // for a vertex that keeps its own colour.
+    // for a vertex that keeps its own colour, -2 for a moby's glow packet's, -3 for a tie's
+    // reflection's, whose texture coordinates mesh.vert takes from its normal.
     float light_slot;
 };
+
+// Whether light slot `slot` is a moby's glow packet's (-2).
+inline bool is_glow_slot(float slot) {
+    return slot < -1.5f && slot > -2.5f;
+}
 
 // One material of the level: its texture, how it is blended and the enhanced renderer's emission
 // and bake settings.

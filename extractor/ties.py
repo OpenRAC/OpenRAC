@@ -16,23 +16,39 @@ from mesh import Mesh, texture_key, unit_normal
 # Full bright: the colour a multipass layer is drawn with (its block's second qword, 0xFF over
 # 0x80 = 1.0 under the GS's MODULATE), unlit.
 MULTIPASS_COLOUR = (255 / 128, 255 / 128, 255 / 128, 1.0)
+# The light slot of its vertices: unlit, their texture coordinates taken from the normal in the
+# camera's space each frame (port/viewer/shaders/mesh.vert).
+REFLECTION_SLOT = -3
+
+
+def reflection_uv(normal) -> tuple[float, float]:
+    """A reflection vertex's stored ST, for a reader that does not follow the camera: the one it
+    has seen along the class's own z."""
+    return 0.5 + 0.48 * normal[0], 0.5 - 0.48 * normal[1]
+
+
+def packed_normal(word: int) -> tuple[float, float, float]:
+    """The unit normal of a multipass vertex: x and y in 11 bits each, z in the top 10, signed
+    (TieProc, Hrugis Cloud's 0x383718..0x383758)."""
+    x, y, z = ((word & 0x7ff) ^ 0x400) - 0x400, ((word >> 11 & 0x7ff) ^ 0x400) - 0x400, word >> 22
+    return unit_normal((x * 4, y * 4, ((z ^ 0x200) - 0x200) * 8))
 
 
 def multipass_layer(data: bytes, start: int, entry: bytes, shaders: int, vertices: int):
     """A Going Commando packet's second pass (packet byte 0xb, its block's place in qwords from
-    the packet's start): the AD GIF source of each shader's second material, then one s16 ST
-    per vertex (regular, then extended) at the block's 0x30. None for no pass, or for a kind
-    not read here: only kind 1 (byte 0xe) is, whose STs TieProc maps by the identity (its UV
-    table's entry 0, read in Hrugis Cloud with PCSX2)."""
-    if not entry[11] or entry[14] != 1:
+    the packet's start): the AD GIF source of each shader's second material, then one packed
+    normal per vertex (regular, then extended) at the block's 0x30. The pass is a reflection:
+    TieProc turns each normal into the camera's space and takes its x and y as the STs
+    (0x3836E8). None for no pass, or for a kind (byte 0xe) without bit 0, which stores STs and
+    maps them by a table: only level 26 has those, and they are not read here."""
+    if not entry[11] or not entry[14] & 1:
         return None
     block = start + entry[11] * 16
     sources = unpack(f"<{shaders}i", data, block)
     regular, extended = unpack("<2I", data, block + 0x20)
     if regular + extended != vertices or entry[15] * 4 < vertices:
         raise FormatError("tie multipass vertex count mismatch")
-    sts = list(struct.iter_unpack("<2h", span(data, block + 0x30, vertices * 4)))
-    return sources, [(s / 4096, t / 4096) for s, t in sts]
+    return sources, [packed_normal(word) for word in unpack(f"<{vertices}I", data, block + 0x30)]
 
 
 def tie_mesh(data: bytes, remap: bytes, name: str, fmt: games.Format = games.RAC1, lod: int = 0,
@@ -130,6 +146,8 @@ def tie_mesh(data: bytes, remap: bytes, name: str, fmt: games.Format = games.RAC
         if layout.vertex_colours:
             colour_base += entry[10]
         layer = multipass_layer(data, start, entry, entry[4], len(raw)) if layout.multipass else None
+        if layer is not None and mesh.normals is None:
+            mesh.normals = [(0.0, 0.0, 0.0)] * len(mesh.positions)
         address, shader, strip_index = 6, 1, 0
         primitive, raw_of, expected, winding = [], [], 0, 0
 
@@ -139,16 +157,15 @@ def tie_mesh(data: bytes, remap: bytes, name: str, fmt: games.Format = games.RAC
             return source // 80
 
         def second_pass_vertex(v, k):
-            """A copy of vertex v with the second pass's ST (of packet vertex k) and its unlit
-            colour; slot -1 keeps the colour."""
+            """A copy of vertex v with the second pass's normal (of packet vertex k) and its unlit
+            colour."""
             if mesh.colours is None:
                 mesh.colours = [(1.0, 1.0, 1.0, 1.0)] * len(mesh.positions)
             mesh.positions.append(mesh.positions[v])
-            mesh.uvs.append(layer[1][k])
+            mesh.uvs.append(reflection_uv(layer[1][k]))
             mesh.colours.append(MULTIPASS_COLOUR)
-            mesh.light_slots.append(-1)
-            if mesh.normals is not None:
-                mesh.normals.append(mesh.normals[v])
+            mesh.light_slots.append(REFLECTION_SLOT)
+            mesh.normals.append(layer[1][k])
             if morph is not None:
                 morph.append(morph[v])
             return len(mesh.positions) - 1
@@ -205,18 +222,20 @@ def tie_mesh(data: bytes, remap: bytes, name: str, fmt: games.Format = games.RAC
                 raw_of.append(order[address])
                 mesh.positions.append((x * scale / 1024, y * scale / 1024, z * scale / 1024))
                 if covered:
-                    # The second pass's ST and its unlit colour; slot -1 keeps the colour.
+                    # The second pass's normal and its unlit colour.
                     if mesh.colours is None:
                         mesh.colours = [(1.0, 1.0, 1.0, 1.0)] * (len(mesh.positions) - 1)
-                    mesh.uvs.append(layer[1][order[address]])
+                    mesh.uvs.append(reflection_uv(layer[1][order[address]]))
                     mesh.colours.append(MULTIPASS_COLOUR)
                 else:
                     mesh.uvs.append((s / 4096, t / 4096))
                     if mesh.colours is not None:
                         mesh.colours.append((1.0, 1.0, 1.0, 1.0))
-                mesh.light_slots.append(-1 if covered else colour)
-                if normal_table is not None:
-                    mesh.normals.append(normal_table[colour] if colour < len(normal_table)
+                mesh.light_slots.append(REFLECTION_SLOT if covered else colour)
+                if covered:
+                    mesh.normals.append(layer[1][order[address]])
+                elif mesh.normals is not None:
+                    mesh.normals.append(normal_table[colour] if normal_table and colour < len(normal_table)
                                         else (0.0, 0.0, 0.0))
                 if morph is not None:
                     k = order[address] - regular_count

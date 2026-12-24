@@ -297,6 +297,13 @@ void main() {
 #else
     v_uv = vertex_uv + class_uv_scroll;
 #endif
+    // A Going Commando tie's second pass (slot -3; mobys' glow is -2): a reflection, its texture
+    // coordinates from the normal in camera space (TieProc, Hrugis Cloud's 0x3836E8: 0.48 e.xy +
+    // 0.5, y down).
+    if (light_slot < -2.5) {
+        vec3 e = normalize(mat3(view) * (normal_model * n));
+        v_uv = vec2(0.5 + 0.48 * e.x, 0.5 - 0.48 * e.y);
+    }
     v_colour = vertex_colour * tint;
     v_lit = 0;
 #if !defined(OPENRAC_STATIC_COLOUR)

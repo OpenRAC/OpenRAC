@@ -459,6 +459,29 @@ void test_an_unbuilt_sphere_keeps_the_game_reach() {
     CHECK(host::moby_proc_distance_fade(moby, state) == std::uint8_t{0x80});
 }
 
+// An unbuilt sphere within the reach's depth but off the picture's side is culled, as MobyProc's
+// side test culls the origin: the Hrugis Cloud boxes showed when the camera looked past the origin.
+void test_an_unbuilt_sphere_off_the_side_is_culled() {
+    std::uint8_t moby[0x100] = {};
+    const float unbuilt[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+
+    // Original and 400%.
+    for (const float scale : {1.0f, 4.0f}) {
+        host::GameState state = scaled_view(scale);
+
+        place(moby, unbuilt, 511);
+        // 300 units deep and 600 to the left: a tangent of 2, past the picture's 0.63.
+        state.camera_position = {-300.0f, -600.0f, 0.0f};
+        CHECK(!host::moby_proc_distance_fade(moby, state));
+        // 300 deep and 100 to the left: on the picture, drawn.
+        state.camera_position = {-300.0f, -100.0f, 0.0f};
+        CHECK(host::moby_proc_distance_fade(moby, state) == std::uint8_t{0x80});
+        // 300 deep and 200 above: a tangent of 0.67, past the picture's 0.48.
+        state.camera_position = {-300.0f, 0.0f, -200.0f};
+        CHECK(!host::moby_proc_distance_fade(moby, state));
+    }
+}
+
 // The freecam's reach: the draw distance alone without the view block (no cap), scaled with it.
 void test_the_free_camera_reach_follows_the_scale() {
     std::uint8_t moby[0x100] = {};
@@ -522,6 +545,7 @@ int main() {
     test_without_the_view_block_the_host_decides();
     test_without_the_view_block_the_sides_cull();
     test_an_unbuilt_sphere_keeps_the_game_reach();
+    test_an_unbuilt_sphere_off_the_side_is_culled();
     test_the_free_camera_reach_follows_the_scale();
     test_nanotech_orb_without_mesh(game::rac1::kRac1PalLevels[0]);
     test_nanotech_orb_without_mesh(game::rac1::kRac1NtscLevels[0]);

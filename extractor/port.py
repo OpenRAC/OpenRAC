@@ -116,7 +116,9 @@ FORMAT = 4
 # turning platforms), drawn as one stiff mesh before. 24: the ties' second pass where it covers their
 # faces (ties.multipass_layer): Hrugis Cloud's red and yellow strut lamps, missing before.
 # Rac1 and Going Commando, 25: the authored terrain, tie, shrub and moby LODs.
-GAME_FORMATS = {"rac1": 25, "rac2": 25, "rac3": 23}
+# Going Commando 26: that second pass's normals, for the reflection it is; read as STs before, it
+# drew stripes over Feltzin's stations.
+GAME_FORMATS = {"rac1": 25, "rac2": 26, "rac3": 23}
 
 
 def levels_format(game: str) -> int:

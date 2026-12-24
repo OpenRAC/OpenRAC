@@ -16,7 +16,8 @@ from ties import tie_mesh
 def vertex_key(position, uv, slot, refs=None):
     # Going Commando's colour indices are local to an LOD; match the authored slot expression
     # instead of the index so the same colour can be taken from the high mesh's instance data.
-    colour = (int(slot),) if refs is None else refs[int(slot)]
+    # A reflection's slot is no index (ties.REFLECTION_SLOT).
+    colour = (int(slot),) if refs is None or slot < 0 else refs[int(slot)]
     return struct.pack("<5f", *position, *uv), colour
 
 

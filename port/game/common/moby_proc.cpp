@@ -150,6 +150,21 @@ bool beyond_the_sides(
     return side2 > reach * reach;
 }
 
+// MobyProc's side test for an unbuilt sphere, a point at the origin: culled when |x| or |y| on the
+// camera's axes is past the view context's tangent (+0xB0, +0xB4) times its depth (Going
+// Commando's 0x2A52A4..0x2A5320: vf20 times z less the absolute x y, culled on a sign bit).
+bool unbuilt_outside_the_view(const GameState& state) {
+    const auto& eye = state.camera_position;
+    const float to[3] = {-eye[0], -eye[1], -eye[2]};
+    const auto along = [&](const renderer::Vec3& axis) {
+        return to[0] * axis[0] + to[1] * axis[1] + to[2] * axis[2];
+    };
+    const float depth = along(state.forward);
+
+    return std::fabs(along(state.left)) > state.tan_half_fov_x * depth
+           || std::fabs(along(state.up)) > state.tan_half_fov_y * depth;
+}
+
 }  // namespace
 
 std::optional<std::uint8_t> moby_free_camera_reach(
@@ -210,16 +225,22 @@ std::optional<std::uint8_t> moby_proc_distance_fade(
     }
 
     // A moby whose sphere was never built (all zero: the moby loop's matrix step never ran on it)
-    // is tested as MobyProc tests it, as a point at the origin, which no camera in a level sees
-    // within a moby's draw distance. Going Commando's Hrugis Cloud turrets each place two class
-    // 0x134F mobys of scale 16 at their arms (func_L10_00417CE0); nothing updates them but their
-    // copied rows and position, so the console never draws them. Drawn whole, they showed as
-    // giant orange boxes turning with the turrets.
+    // is tested as MobyProc tests it, as a point at the origin. Going Commando's Hrugis Cloud
+    // turrets each place two class 0x134F mobys of scale 16 at their arms (func_L10_00417CE0);
+    // nothing updates them but their copied rows and position, so the console never draws them.
+    // Drawn whole, they showed as giant orange boxes turning with the turrets.
     // The Draw distance setting does not stretch that test: past Original, the turrets' camera
     // reached the origin and the boxes came back (the reach is 511 units at 100%, 2044 at 400%).
+    // The reach is a depth, so the origin far to one side also passes it: MobyProc's side test
+    // (unbuilt_outside_the_view) then culls it, as the loose beyond_the_sides does not.
     const auto& eye = state.camera_position;
     const bool unbuilt =
         sphere[0] == 0.0f && sphere[1] == 0.0f && sphere[2] == 0.0f && sphere[3] == 0.0f;
+
+    // An unbuilt sphere off the game's own picture is culled at every setting.
+    if (unbuilt && unbuilt_outside_the_view(state)) {
+        return std::nullopt;
+    }
 
     // A program with the view block known runs MobyProc's own tests, then the port's side cull.
     if (state.moby_view) {

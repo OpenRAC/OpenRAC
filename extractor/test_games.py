@@ -19,7 +19,7 @@ from moby_anim import bind_pose
 from mobys import moby_instances
 from shrubs import shrub_instances
 from sky import sky
-from ties import MULTIPASS_COLOUR, tie_instances, tie_mesh
+from ties import MULTIPASS_COLOUR, REFLECTION_SLOT, tie_instances, tie_mesh
 import wads
 import test_moby_anim
 import test_sky
@@ -142,6 +142,10 @@ def gc_tie(winding: int = 0, game=RAC2) -> bytearray:
     return data
 
 
+# A multipass block's normals: +x, +y, -x, +z and -y, x and y in 11 bits each and z in 10.
+PACKED_NORMALS = (0x3ff, 0x3ff << 11, 0x401, 0x1ff << 22, 0x401 << 11)
+
+
 class ReaderTests(unittest.TestCase):
     def test_tie_normals_follow_the_colour_remap_in_packet_order(self):
         data = gc_tie()
@@ -188,7 +192,7 @@ class ReaderTests(unittest.TestCase):
 
     def test_tie_multipass_covers_its_shaders_faces(self):
         # Going Commando's second pass (packet byte 0xb): shader 1's faces drawn again with
-        # material 1, which blends 0xA8 (Cs x FIX 0x80), so they show it, with the pass's STs and
+        # material 1, which blends 0xA8 (Cs x FIX 0x80), so they show it, with the pass's normals and
         # its unlit colour. Shader 2's pass (material 0) blends as the GS reads 0: not drawn.
         data = gc_tie()
         struct.pack_into("<IIB", data, 0x120 + 80 + 64, 0xA8, 0x80, 0x42)
@@ -196,13 +200,13 @@ class ReaderTests(unittest.TestCase):
         data[0x74], data[0x7b], data[0x7e], data[0x7f] = 2, (block - 0x80) // 16, 1, 2
         data += struct.pack("<4I", 80, 0, 0, 0) + bytes((255, 255, 255, 128)) + bytes(12)
         data += struct.pack("<4I", 4, 1, 0, 0)
-        data += b"".join(struct.pack("<2h", k * 1024, 2048) for k in range(5)) + bytes(12)
+        data += struct.pack("<5I", *PACKED_NORMALS) + bytes(12)
         mesh = tie_mesh(data, test_ties.REMAP, "tie", RAC2)
         self.assertEqual(mesh.faces, {("tie", 8, 0, True): [(0, 1, 2), (3, 4, 5)]})
-        self.assertEqual(mesh.uvs[:3], [(0.25, 0.5), (0.5, 0.5), (0.0, 0.5)])
-        self.assertEqual(mesh.light_slots[:3], [-1, -1, -1])
+        self.assertEqual(mesh.normals[:3], [(0.0, 1.0, 0.0), (-1.0, 0.0, 0.0), (1.0, 0.0, 0.0)])
+        self.assertEqual(mesh.light_slots[:3], [REFLECTION_SLOT] * 3)
         self.assertEqual(mesh.colours, [MULTIPASS_COLOUR] * 3 + [(1.0, 1.0, 1.0, 1.0)] * 3)
-        # Another kind (byte 0xe) maps its STs by a table not read here: left out.
+        # A kind (byte 0xe) without bit 0 holds STs, mapped by a table not read here: left out.
         data[0x7e] = 4
         self.assertIsNone(tie_mesh(data, test_ties.REMAP, "tie", RAC2).colours)
         data[0x7e] = 1
@@ -212,14 +216,14 @@ class ReaderTests(unittest.TestCase):
 
     def test_tie_multipass_adds_its_faces_over_the_shaders(self):
         # Shader 2's pass is material 0, which blends 0x68 with FIX 0x66 (Cs x FIX + Cd): its faces
-        # stay, and copies of them with the pass's material, STs and colour are added over them.
+        # stay, and copies of them with the pass's material, normals and colour are added over them.
         data = gc_tie()
         struct.pack_into("<IIB", data, 0x120 + 64, 0x68, 0x66, 0x42)
         block = len(data)
         data[0x74], data[0x7b], data[0x7e], data[0x7f] = 2, (block - 0x80) // 16, 1, 2
         data += struct.pack("<4I", 160, 0, 0, 0) + bytes((255, 255, 255, 128)) + bytes(12)
         data += struct.pack("<4I", 4, 1, 0, 0)
-        data += b"".join(struct.pack("<2h", k * 1024, 2048) for k in range(5)) + bytes(12)
+        data += struct.pack("<5I", *PACKED_NORMALS) + bytes(12)
         # Shader 1's pass names no material of this class: refused.
         with self.assertRaisesRegex(FormatError, "material source"):
             tie_mesh(data, test_ties.REMAP, "tie", RAC2)
@@ -228,8 +232,8 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(mesh.faces, {("tie", 7, 0, False, 0x66): [(3, 4, 5), (9, 10, 11)],
                                       ("tie", 7): [(0, 1, 2)], ("tie", 8): [(6, 7, 8)]})
         self.assertEqual(mesh.positions[9:], mesh.positions[6:9])
-        self.assertEqual(mesh.uvs[9:], [(0.25, 0.5), (0.75, 0.5), (1.0, 0.5)])
-        self.assertEqual(mesh.light_slots[9:], [-1, -1, -1])
+        self.assertEqual(mesh.normals[9:], [(0.0, 1.0, 0.0), (0.0, 0.0, 1.0), (0.0, -1.0, 0.0)])
+        self.assertEqual(mesh.light_slots[9:], [REFLECTION_SLOT] * 3)
         self.assertEqual(mesh.colours[9:], [MULTIPASS_COLOUR] * 3)
 
     def test_tie_and_shrub_instances_of_the_later_games(self):
