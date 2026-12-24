@@ -2094,19 +2094,49 @@ def new_program(cfg: dict, source: Path, address_view: bool) -> Program:
     return program
 
 
+def read_corrections(path: Path | None) -> dict[tuple[int, int], int | None]:
+    """rac3-pal/mp/copies.py's table: (level, the source level's address) -> its partner in the level, None for none."""
+    right = {}
+    for line in path.read_text().splitlines() if path else []:
+        if line and not line.startswith("#"):
+            level, address, ours, _ = line.split("\t")
+            right[int(level), int(ours, 16)] = None if address == "-" else int(address, 16)
+    return right
+
+
+def correct_places(program: Program, source: int, right: dict[tuple[int, int], int | None]) -> int:
+    """Give each place in `right` (read_corrections) to the function of level `source` it is a copy of; how many moved.
+
+    The levels' function tables, and with them the pairs the runtime relocates by, come from
+    program.places: a look-alike left at its neighbour's place read that one's globals on the maps
+    (the widgets' set-the-anchor found another setter's handlers). A place whose function level
+    `source` has no copy of (func_L40_005347C8, translated apart) keeps it."""
+    owners = {place: name for name, places in program.places.items() for place in places}
+    moved = 0
+    for (level, ours), address in right.items():
+        name, holder = owners.get((source, ours)), owners.get((level, address))
+        if name is None or holder is None or holder == name:
+            continue
+        if all(at != source for at, _ in program.places[holder]):
+            continue
+        program.places[holder] = [place for place in program.places[holder] if place != (level, address)]
+        program.places[name] = sorted({*program.places[name], (level, address)})
+        owners[level, address] = name
+        moved += 1
+    return moved
+
+
 def read_level_copies(path: Path, source: int, levels: set, corrections: Path | None = None) -> list:
     """(level, address, source level, its address) for each catalogue row with a place in `source`
     and in one of `levels` (rac3-decomp's config/levels/functions.tsv: places in the 7th column).
 
     The catalogue pairs the copies of one folded routine by their order, which slips where a level
-    leaves one out. `corrections` (rac3-pal/mp/copies.py) has the partners it gets wrong: level,
-    address there (`-`: none), the source level's address, the catalogue's partner."""
-    right = {}
-    for line in corrections.read_text().splitlines() if corrections else []:
-        if line and not line.startswith("#"):
-            level, address, ours, _ = line.split("\t")
-            right[int(level), int(ours, 16)] = None if address == "-" else int(address, 16)
-    out = []
+    leaves one out. `corrections` (rac3-pal/mp/copies.py) has the partners it gets wrong or leaves
+    out: level, address there (`-`: none), the source level's address, the catalogue's partner (`-`:
+    none). A place the table gives one routine is no other's."""
+    right = read_corrections(corrections)
+    claimed = {(level, address): ours for (level, ours), address in right.items() if address is not None}
+    out = [(level, address, source, ours) for (level, address), ours in claimed.items() if level in levels]
     for line in path.read_text().splitlines():
         cols = line.split("\t")
         if line.startswith("#") or len(cols) < 7:
@@ -2120,10 +2150,10 @@ def read_level_copies(path: Path, source: int, levels: set, corrections: Path | 
         if source not in places:
             continue
         for level in sorted(levels & set(places)):
-            address = right.get((level, places[source]), places[level])
-            if address is not None:
-                out.append((level, address, source, places[source]))
-    return out
+            # The table's own rows are in already, and the places it gives another routine are not this one's.
+            if (level, places[source]) not in right and (level, places[level]) not in claimed:
+                out.append((level, places[level], source, places[source]))
+    return sorted(out, key=lambda row: (row[3], row[0]))
 
 
 def split_named_copies(program: Program, cfg: dict, host_text: str = "") -> set[str]:
@@ -2273,6 +2303,9 @@ def configure_program(program: Program, args: argparse.Namespace, cfg: dict, sou
     if cfg.get("place_levels") is not None:
         program.place_levels = frozenset(int(n) for n in cfg["place_levels"])
         keep_place_levels(program)
+    if program.level_copies and cfg["level_copies"].get("corrections"):
+        correct_places(program, int(cfg["level_copies"]["from"]),
+                       read_corrections(args.game.parent / cfg["level_copies"]["corrections"]))
     # Words put into the disc's code before the assembly stage reads it (hostgen.json
     # "retail_patches": {"table": TSV, "programs": {NAME: PROGRAM}, "places": CATALOGUE},
     # retail.read_patches): rac3-pal's 50 Hz numbers as NTSC-U's (tables/pal60.tsv). NAME is the

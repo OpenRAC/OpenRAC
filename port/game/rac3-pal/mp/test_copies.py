@@ -42,6 +42,8 @@ class Partners(unittest.TestCase):
         found = copies.corrections(self.ROWS, self.HOME, there, 40)
         self.assertIn((0x6111E8, 0x4E3780, 0x4E3868), found)
         self.assertNotIn(0x611018, [a for a, _, _ in found])
+        # The catalogue has no partner for the last one: its place was given to the one before it.
+        self.assertIn((0x6112D0, 0x4E3868, None), found)
 
     def test_partners_that_name_the_same_places_stay(self) -> None:
         rows = self.ROWS[:2] + [(16, "setter", {39: 0x6111E8, 40: 0x4E3780})]

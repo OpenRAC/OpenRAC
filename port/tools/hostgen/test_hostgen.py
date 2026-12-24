@@ -7762,6 +7762,38 @@ class LevelCopies(unittest.TestCase):
         self.assertEqual(copies, [(41, 0x004E5898, 39, 0x00611100), (40, 0x004E3780, 39, 0x006111E8),
                                   (41, 0x004E5980, 39, 0x006111E8)])
 
+    def test_a_place_the_table_gives_a_routine_the_catalogue_leaves_out_is_only_its(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            path, table = Path(d) / "functions.tsv", Path(d) / "copies.tsv"
+            path.write_text("func_L01_00517448\tshared\t228\tab\t0\t2\t39:006112D0,40:004E3E38\n"
+                            "func_L39_00611AC8\tlevel\t228\tab\t0\t1\t39:00611AC8\n")
+            table.write_text("40\t004E3868\t006112D0\t004E3E38\n40\t004E3E38\t00611AC8\t-\n")
+            copies = hostgen.read_level_copies(path, 39, {40}, table)
+        self.assertEqual(copies, [(40, 0x004E3868, 39, 0x006112D0), (40, 0x004E3E38, 39, 0x00611AC8)])
+
+    def test_each_place_runs_the_c_of_the_routine_it_is_a_copy_of(self):
+        """The maps run level 39's C: a setter at its neighbour's place found the neighbour's handlers."""
+        program = program_module.Program()
+        program.places = {"func_L39_00611100": [(39, 0x00611100), (40, 0x004E3780)],
+                          "func_L39_006111E8": [(39, 0x006111E8), (40, 0x004E3868)],
+                          "func_L39_006112D0": [(39, 0x006112D0), (40, 0x004E3E38)],
+                          "func_L39_00611AC8": [(39, 0x00611AC8)],
+                          "func_L39_006626C8": [(39, 0x006626C8), (40, 0x004132A8)],
+                          "func_L40_005347C8": [(40, 0x005347C8)]}
+        moved = hostgen.correct_places(program, 39, {
+            (40, 0x00611100): None, (40, 0x006111E8): 0x004E3780, (40, 0x006112D0): 0x004E3868,
+            (40, 0x00611AC8): 0x004E3E38, (40, 0x006626C8): 0x005347C8})
+        self.assertEqual(moved, 3)
+        self.assertEqual(program.places, {
+            "func_L39_00611100": [(39, 0x00611100)],
+            "func_L39_006111E8": [(39, 0x006111E8), (40, 0x004E3780)],
+            "func_L39_006112D0": [(39, 0x006112D0), (40, 0x004E3868)],
+            "func_L39_00611AC8": [(39, 0x00611AC8), (40, 0x004E3E38)],
+            # Level 39 has no copy of func_L40_005347C8, which has C of its own: both stay.
+            "func_L39_006626C8": [(39, 0x006626C8), (40, 0x004132A8)],
+            "func_L40_005347C8": [(40, 0x005347C8)]})
+
 
 class PoolSizeTest(unittest.TestCase):
     def test_windows_takes_at_most_61_workers(self):

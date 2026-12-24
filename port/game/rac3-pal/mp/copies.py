@@ -13,8 +13,9 @@ table on the maps, and the HUD's texts and bars stood at their middles.
 This tool pairs them by what they name instead: the globals and the calls of the routines that have
 one copy only say where each of level 39's addresses is on the map, and a folded routine's partner is
 the one that names the same places. The table (rac3-pal/mp/copies.tsv, rac3-ntsc/mp/copies.tsv) has a
-row for each partner that differs from the catalogue's (`-`: the map has none); hostgen.json's
-"level_copies" reads it (hostgen.py, read_level_copies). DIR has the version's level programs
+row for each partner that differs from the catalogue's (`-` for the address: the map has none; `-` for
+the catalogue's partner: the catalogue gives none); hostgen.json's "level_copies" reads it for the
+globals' places and for whose C runs at each place (hostgen.py, read_level_copies, correct_places). DIR has the version's level programs
 (NN_name.elf, from rac3-decomp's `tools/levels.py dump`). For both versions, with rac3-decomp's folder
 as D:
 
@@ -90,9 +91,9 @@ def read_rows(catalogue: Path) -> list[tuple[int, str, dict[int, int]]]:
     return rows
 
 
-def corrections(rows: list, home: Code, code: Code, level: int) -> list[tuple[int, int | None, int]]:
-    """(level 39's address, its partner in the level or None, the catalogue's) where they differ. A
-    routine the catalogue gives no partner, or that names nothing, needs no row."""
+def corrections(rows: list, home: Code, code: Code, level: int) -> list[tuple[int, int | None, int | None]]:
+    """(level 39's address, its partner in the level or None, the catalogue's or None) where they
+    differ. A routine that names nothing needs no row."""
     groups = collections.defaultdict(list)
     for size, mark, places in rows:
         if FROM in places or level in places:
@@ -138,7 +139,7 @@ def corrections(rows: list, home: Code, code: Code, level: int) -> list[tuple[in
                 if b is not None:
                     votes[a][b] += 1
                     vote(a, b, size)
-                if before[a] is not None and b != before[a]:
+                if b != before[a]:
                     out[a] = (b, before[a])
             rest = [a for a in ours if a not in settled]
             taken = {b for b in settled.values() if b is not None}
@@ -162,7 +163,8 @@ def table(programs: Path, catalogue: Path) -> str:
         if not any(programs.glob(f"{level}_*.elf")) or not any(level in places for _, _, places in rows):
             continue
         for a, b, was in corrections(rows, home, program(level), level):
-            out.append(f"{level}\t{'-' if b is None else f'{b:08X}'}\t{a:08X}\t{was:08X}\n")
+            there, before = ("-" if x is None else f"{x:08X}" for x in (b, was))
+            out.append(f"{level}\t{there}\t{a:08X}\t{before}\n")
     return "".join(out)
 
 
