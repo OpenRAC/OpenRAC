@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <span>
 #include <string>
 #include <system_error>
 #include <unordered_map>
@@ -363,7 +364,11 @@ bool LevelScene::choose_tie_lods(Scenery& scenery, const renderer::Vec3& eye, fl
 }
 
 void LevelScene::choose_moby_lods(
-    std::vector<Instance>& instances, const LevelData& level, const renderer::Vec3& eye, float scale
+    std::vector<Instance>& instances,
+    std::span<const Instance> captured,
+    const LevelData& level,
+    const renderer::Vec3& eye,
+    float scale
 ) {
     if (level.moby_lods.empty()) {
         return;
@@ -372,7 +377,10 @@ void LevelScene::choose_moby_lods(
     next.reserve(m_moby_lod_history.size());
     const float extended = scale <= 0.f ? 4.f : std::max(1.f, scale);
     std::size_t selected = 0;
-    for (auto& instance : instances) {
+
+    // A moby's model holds from frame to frame, so its last choice widens the range it stays in.
+    for (std::size_t i = 0; i < instances.size(); ++i) {
+        auto& instance = instances[i];
         const auto lod = level.moby_lods.find(instance.model);
         if (lod == level.moby_lods.end() || instance.hero_shadow_caster
             || instance.moby_light[3] > 1.5f) {
@@ -381,9 +389,10 @@ void LevelScene::choose_moby_lods(
         const auto previous = m_moby_lod_history.find(instance.temporal_id);
         const bool was_low =
             previous != m_moby_lod_history.end() && previous->second == lod->second.model;
-        const float radius = std::max(0.f, instance.world_sphere[3]);
-        const auto* centre =
-            radius > 0.f ? instance.world_sphere.data() : instance.matrix.data() + 12;
+        // The sphere of the last tick, the same for every frame drawn until the next one.
+        const auto& sphere = i < captured.size() ? captured[i].world_sphere : instance.world_sphere;
+        const float radius = std::max(0.f, sphere[3]);
+        const auto* centre = radius > 0.f ? sphere.data() : instance.matrix.data() + 12;
         const renderer::Vec3 delta{centre[0] - eye[0], centre[1] - eye[1], centre[2] - eye[2]};
         const float distance = lod->second.distance * extended * (was_low ? .9f : 1.1f) + radius;
         if (renderer::dot(delta, delta) > distance * distance) {

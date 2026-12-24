@@ -364,6 +364,7 @@ void upload_instances(SceneFrame& frame) {
     if (frame.has_camera && frame.scene.live_views.empty() && !views_wanted()) {
         frame.owner.scene.choose_moby_lods(
             live,
+            frame.scene.live,
             frame.owner.level,
             frame.input.camera.position,
             frame.graphics.draw_distance_scale()

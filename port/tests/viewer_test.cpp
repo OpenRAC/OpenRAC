@@ -1933,6 +1933,37 @@ void test_moby_world_sphere() {
         CHECK(live && (live->world_sphere == std::array<float, 4>{}));
     }
 }
+
+// Checks that a moby's low mesh holds between ticks, where the blended moby has a wider sphere.
+void test_moby_lod_holds_between_ticks() {
+    // The low mesh is drawn from 64 units past the moby's sphere.
+    constexpr float kLodDistance = 64.0f;
+    constexpr std::uint32_t kHigh = 0;
+    constexpr std::uint32_t kLow = 1;
+    scene::LevelData level;
+
+    level.moby_lods.emplace(kHigh, scene::ModelLod{kLow, kLodDistance});
+    scene::Instance tick;
+
+    // 100 units away: past 1.1 x 64 + 10, so the low mesh.
+    tick.temporal_id = 1;
+    tick.world_sphere = {100.0f, 0.0f, 0.0f, 10.0f};
+    scene::Instance between = tick;
+
+    // A blended moby's bound is wider (moby_sphere_envelope): within .9 x 64 + 50, the high mesh's range.
+    between.world_sphere[3] = 50.0f;
+    const std::vector<scene::Instance> captured{tick};
+    scene::LevelScene scene;
+
+    // Frames at a tick and between two, in turn.
+    for (const auto& drawn : {tick, between, tick, between}) {
+        std::vector<scene::Instance> live{drawn};
+
+        scene.choose_moby_lods(live, captured, level, {0.0f, 0.0f, 0.0f}, 1.0f);
+        CHECK(live[0].model == kLow);
+    }
+}
+
 }  // namespace
 
 // Checks the readers and the loader on a level written into `argv[1]` (or a temporary folder),
@@ -1958,6 +1989,7 @@ int main(int argc, char** argv) {
     test_pvs_lookup();
     test_background_colour();
     test_moby_world_sphere();
+    test_moby_lod_holds_between_ticks();
     write_level(dir);
     scene::LevelData level;
     test_loader(dir, level);

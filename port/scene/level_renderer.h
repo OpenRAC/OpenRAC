@@ -295,8 +295,12 @@ public:
     // Returns whether move_scenery found any tie or shrub moved or swayed.
     bool has_moved_scenery() const { return m_moved_count > 0 || m_swaying > 0; }
 
+    // Draws each distant moby of `instances` as its low mesh. `captured` holds the same mobys at the
+    // last tick: its spheres set the distance, as a blended moby's sphere is a wider bound that
+    // comes and goes between frames.
     void choose_moby_lods(
         std::vector<Instance>& instances,
+        std::span<const Instance> captured,
         const LevelData& level,
         const renderer::Vec3& eye,
         float scale
