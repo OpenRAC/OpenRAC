@@ -76,6 +76,8 @@ if(OPENRAC_PROBE_BAKER)
   openrac_add_test(bake_workers SOURCES enhanced/tests/bake_workers_test.cpp
                    LIBS openrac_probe_bake)
   set_tests_properties(bake_workers PROPERTIES TIMEOUT 30)
+  openrac_add_test(embree_device SOURCES enhanced/tests/embree_device_test.cpp
+                   LIBS openrac_probe_bake embree)
   if(WIN32)
     # The official binary package keeps Embree and its TBB DLLs together.
     set_tests_properties(environment_bake environment_merge environment_floor_groups room_layout room_traversal probe_bake probe_alignment probe_bake_parallel probe_integration

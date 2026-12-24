@@ -24,7 +24,8 @@ README](../README.md)) or the baker program ([tools/baker/](../tools/baker/READM
 - `bake_scene.h`: Embree acceleration shared by the offline level bake.
 - `bake_transport.h`: Deterministic two-sided transport and occupancy for offline probes.
 - `bake_workers.h`: Persistent offline workers shared by GI grids and environment capture stages.
-- `embree_device.h`: The configuration every Embree device of the offline baker is made with.
+- `embree_device.h`: The configuration every Embree device of the offline baker is made with, and
+  the lock that keeps Embree's thread count still while a scene is built.
 - `environment.h`: GPU-ready reflection faces, GGX levels and their spatial influence boxes.
 - `environment_bake.h`: Static reflection capture after the final diffuse GI assets have been
   verified.

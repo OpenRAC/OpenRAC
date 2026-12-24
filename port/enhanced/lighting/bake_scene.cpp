@@ -703,11 +703,11 @@ Scene::Scene(
 
         prepare_rectangles();
         build_rectangles();
-        rtcCommitScene(handle);
+        commit_embree_scene(handle);
         check_error();
     } catch (...) {
         release_partial_scene(*this);
-        rtcReleaseDevice(device);
+        release_embree_device(device);
         throw;
     }
 }
@@ -719,7 +719,7 @@ Scene::~Scene() {
     }
 
     rtcReleaseScene(handle);
-    rtcReleaseDevice(device);
+    release_embree_device(device);
 }
 
 // ---- Source validation ----

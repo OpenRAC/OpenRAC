@@ -104,8 +104,8 @@ class Scene {
 
 public:
     // Embree device.
-    std::unique_ptr<std::remove_pointer_t<RTCDevice>, decltype(&rtcReleaseDevice)> device{
-        new_embree_device({}), rtcReleaseDevice
+    std::unique_ptr<std::remove_pointer_t<RTCDevice>, decltype(&release_embree_device)> device{
+        new_embree_device({}), release_embree_device
     };
     // Collision acceleration structure.
     std::unique_ptr<std::remove_pointer_t<RTCScene>, decltype(&rtcReleaseScene)> scene{
@@ -147,7 +147,7 @@ public:
 
         rtcCommitGeometry(geometry.get());
         rtcAttachGeometry(scene.get(), geometry.get());
-        rtcCommitScene(scene.get());
+        commit_embree_scene(scene.get());
 
         // The owners also release resources when Embree rejects the build.
         if (rtcGetDeviceError(device.get()) != RTC_ERROR_NONE) {

@@ -9,6 +9,7 @@
 #include "enhanced/lighting/bake_material.h"
 #include "enhanced/lighting/bake_math.h"
 #include "enhanced/lighting/bake_transport.h"
+#include "enhanced/lighting/embree_device.h"
 
 namespace openrac::lighting::bake_detail {
 namespace {
@@ -711,7 +712,7 @@ void Scene::build_rectangles() {
         rtcSetGeometryIntersectFunction(geometry, intersect_rectangle);
         rtcCommitGeometry(geometry);
         rtcAttachGeometry(rectangle_handle, geometry);
-        rtcCommitScene(rectangle_handle);
+        commit_embree_scene(rectangle_handle);
         check_error();
     } catch (...) {
         // Embree can fail before returning an allocated geometry handle.
