@@ -158,8 +158,9 @@
 </div>
 {#if expanded}
   <section class="browser" aria-label="Up Your Arsenal servers">
-    <div class="bar">
+    <div class="controls">
       <input
+        type="text"
         class="mono"
         aria-label="Server address"
         autocomplete="off"
@@ -187,7 +188,7 @@
     {#if error}<p role="alert" class="problem">{error}</p>{/if}
     {#if busy}<p role="status">Updating servers…</p>{/if}
     {#if view}
-      <div class="bar">
+      <div class="controls">
         <small>
           {first
             ? "Log in directly, then choose an approved city in the game."
@@ -257,7 +258,7 @@
                 : "OK accepts these terms and adds this server to City Select."} Changes apply on your
               next start.
             </small>
-            <div class="bar">
+            <div class="controls">
               <button
                 class="primary"
                 disabled={busy}
@@ -279,7 +280,7 @@
         {/if}
       {/each}
       {#if pages > 1}
-        <div class="bar pager">
+        <div class="controls pager">
           <button
             disabled={page === 0 || busy}
             onclick={() => {
@@ -303,7 +304,7 @@
         <summary>My cities and sources{view.warnings.length ? " · Check sources" : ""}</summary>
         {#each view.warnings as warning, i (i)}<p class="problem">{warning}</p>{/each}
         {#each view.cities as city (city.slot)}
-          <div class="bar">
+          <div class="controls">
             <small>
               City {city.slot + 1} · {city.address}
               {#if city.origins.length}<br />When added · {city.origins.join(" / ")}{/if}
@@ -314,7 +315,7 @@
           </div>
         {/each}
         {#each view.typed as at (at)}
-          <div class="bar">
+          <div class="controls">
             <small>{at}</small><button
               disabled={busy}
               onclick={() => void run({ action: "remove", address: at })}
@@ -329,7 +330,7 @@
           browsing.
         </small>
         {#each view.domains as d (d)}
-          <div class="bar">
+          <div class="controls">
             <small>{d}</small><button
               disabled={busy}
               onclick={() => void run({ action: "dropDns", domain: d })}
@@ -338,8 +339,9 @@
             </button>
           </div>
         {/each}
-        <div class="bar">
+        <div class="controls">
           <input
+            type="text"
             aria-label="Domain"
             placeholder="example.org"
             maxlength="239"
@@ -358,7 +360,7 @@
           the publisher first.
         </small>
         {#each view.lists as list (list.key)}
-          <div class="bar">
+          <div class="controls">
             <small>{list.name} · {list.url}</small>
             <button disabled={busy} onclick={() => void run({ action: "unfollow", key: list.key })}>
               Unfollow
@@ -366,20 +368,29 @@
           </div>
         {/each}
         <div class="fields">
-          <input aria-label="List name" placeholder="List name" maxlength="48" bind:value={name} />
           <input
+            type="text"
+            aria-label="List name"
+            placeholder="List name"
+            maxlength="48"
+            bind:value={name}
+          />
+          <input
+            type="text"
             aria-label="Signed list URL"
             placeholder="HTTPS URL of servers.json"
             maxlength="512"
             bind:value={url}
           />
           <input
+            type="text"
             aria-label="Mirror URL"
             placeholder="Mirror URL (optional)"
             maxlength="512"
             bind:value={mirror}
           />
           <input
+            type="text"
             aria-label="Publisher public key"
             placeholder="Public key line from minisign.pub"
             maxlength="56"
@@ -403,18 +414,18 @@
     overflow-wrap: anywhere;
     padding-bottom: 12px;
   }
-  .bar,
+  .controls,
   .entry {
     display: flex;
     gap: 8px;
     align-items: center;
     padding: 10px 0;
   }
-  .bar {
+  .controls {
     flex-wrap: wrap;
   }
-  .bar input,
-  .bar small {
+  .controls input,
+  .controls small {
     flex: 1 1 180px;
     min-width: 0;
   }
@@ -437,6 +448,7 @@
   }
   .entry button {
     min-width: 92px;
+    justify-content: center;
   }
   .pager {
     justify-content: space-between;
@@ -492,7 +504,7 @@
       flex: 1;
       text-align: left;
     }
-    .bar input {
+    .controls input {
       flex-basis: 100%;
     }
   }
