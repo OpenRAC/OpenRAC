@@ -1,0 +1,32 @@
+# The port's own C for the hand-written assembly of NTSC-U's multiplayer program (hostgen.json "hand").
+# The C is rac3-pal's (port/game/rac3-pal/mp/hand, and port/game/rac3-pal/hand for a routine the boot program
+# has too), in PAL's names, read in the names of names.tsv.
+# name	file
+func_00120420	mp_core_120420.c
+func_001209C0	mp_core_120420.c
+func_0015C0C4	mp_core_15C0C4.c
+func_0015C144	mp_core_15C0C4.c
+func_0015C1C4	mp_core_15C0C4.c
+func_0015C2FC	mp_core_15C0C4.c
+func_0015C448	mp_core_15C0C4.c
+func_0015C4CC	mp_core_15C0C4.c
+func_0015C568	mp_core_15C0C4.c
+func_0015C5EC	mp_core_15C0C4.c
+func_0015C688	mp_core_15C0C4.c
+func_0015CAB4	mp_core_15C0C4.c
+func_0015CC7C	mp_core_15C0C4.c
+func_0012D9B8	../../hand/boot_125540.c
+func_0012DC60	../../hand/boot_125540.c
+func_0013D7B0	../../hand/boot_130130.c
+func_00140308	mp_core_140308.c
+func_0016EA98	mp_core_16EA98.c
+func_00184D50	mp_core_184C60.c
+func_00184D70	mp_core_184C60.c
+func_00185020	mp_core_184C60.c
+func_001850E8	mp_core_184C60.c
+func_001851F8	mp_core_184C60.c
+func_00185270	mp_core_185180.c
+func_00185410	mp_core_185320.c
+func_00185570	mp_core_185320.c
+func_00195528	mp_core_195438.c
+func_00280A60	mp_core_280A20.c

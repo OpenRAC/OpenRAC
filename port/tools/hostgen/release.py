@@ -281,6 +281,19 @@ def folded_places(build: Path, us_levels: list, r_levels: list) -> dict[str, dic
     return dict(sorted(out.items()))
 
 
+def _left_out(text: str, span: tuple[int, int], name: str) -> str:
+    """What takes the place of a definition TEXT has at SPAN and the release leaves out: as many lines, and its
+    prototype when the rest of the file uses NAME and nothing else there declares it (net_start_voice_timer
+    installs the handler defined above it)."""
+    import prep
+    lines = "\n" * text.count("\n", *span)
+    rest = prep._STRINGS_AND_COMMENTS.sub("", text[:span[0]] + "\n" + text[span[1]:])
+    declared = re.search(rf"^[ \t]*[A-Za-z_][\w \t*]*[ \t*]{re.escape(name)}\s*\([^;{{}}]*\)[^;{{}}]*;", rest, re.M)
+    if declared or not re.search(rf"\b{re.escape(name)}\b", rest):
+        return lines
+    return prep._prototype(text[span[0]:span[1]], name) + lines
+
+
 class Release:
     """The table: renames and the derived values in the release's names."""
 
@@ -350,7 +363,7 @@ class Release:
             for spelling in spellings + [f"{x}_r" for x in spellings]:
                 span = prep._definition(text, spelling) if spelling in text else None
                 if span:
-                    text = text[:span[0]] + "\n" * text.count("\n", span[0], span[1]) + text[span[1]:]
+                    text = text[:span[0]] + _left_out(text, span, spelling) + text[span[1]:]
                     found = True
                     break
             # Its assembly's marker too, or the primary's assembly comes back as the release's.

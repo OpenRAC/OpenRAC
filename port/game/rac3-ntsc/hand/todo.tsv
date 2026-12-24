@@ -1,0 +1,4 @@
+# What the NTSC-U main game still takes from the disc's assembly: 0 functions, of 1,320 (part 3 of the
+# work in rac3-pal's hand/todo.tsv). A row goes when its function has C that passes the check
+# (discdiff.py --game port/game/rac3-ntsc), or nothing runs it (tables/never_run.tsv).
+# function	PAL's	why

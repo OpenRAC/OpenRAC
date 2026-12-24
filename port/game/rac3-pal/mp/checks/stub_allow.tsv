@@ -1,0 +1,9 @@
+# Stubs that the multiplayer's translated code calls and that may stay stubs (hostgen.json "stub_allow",
+# hostgen.py stub_guard; ../../checks/stub_allow.tsv is the main game's). A stub returns 0 having done
+# nothing, so each one needs C (a host row in libraries.tsv, hand/hand.tsv) or a row here saying why it
+# may stay one. The build stops on any other, and on a row for a function that is no longer such a stub.
+# Checked against the disc's assembly.
+# name	reason
+func_00127068	the SIF RPC's end-of-call handler calls it to wake the waiting thread, from the interrupt (iGetThreadId, then iWakeupThread or a queued wake-up), as the boot program's func_0011FBD8: the port's calls end before they return
+func_00127108	DelayThread (a semaphore, an alarm and a wait), as the boot program's func_0011FC78: its callers wait with it between polls of the CD, the network's start and file calls, which are over at once here, and poll again
+func_001260A0	ExitDeleteThread (system call 0x24): the last call of the thread that resolves the servers' names (func_L39_0067A7E0; the port's is in host/mp_standins.c), which is over when it returns

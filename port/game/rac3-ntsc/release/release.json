@@ -4,6 +4,7 @@
   "id": "rac3-ntsc",
   "primary": "rac3-pal",
   "hostgen": {
+    "data_copies_by_place": true,
     "about": "Keys over rac3-pal's carried hostgen.json (null removes one; a dict is merged unless it has \"replace\").",
     "id": "rac3-ntsc",
     "title": "Ratchet & Clank: Up Your Arsenal (NTSC-U)",
@@ -11,8 +12,11 @@
     "frame_rate": 60,
     "tick_rate": 60,
     "tick_rate_why": "The NTSC-U game leaves its settings word 0x00143950 at 0 and takes the 60 Hz branch PAL never takes (rac3-pal/README.md, Ticks): it counts in sixtieths.",
-    "hand": null,
-    "hand_why": "rac3-pal's hand C (hand/hand.tsv) is written against PAL's units and globals and checked against PAL's disc: NTSC-U translates those routines from its own disc's instructions until its own rows are written and checked.",
+    "hand_shared": {
+      "dir": "../rac3-pal/hand",
+      "names": "hand/names.tsv"
+    },
+    "hand_shared_why": "rac3-pal's hand C, read in NTSC-U's names: only for the routines NTSC-U's disc has word for word, each name and address paired from both discs (release/hand_pairs.json, rac3_hand_pairs.py) and each routine checked against NTSC-U's own disc (hand/checks.tsv, discdiff.py --game port/game/rac3-ntsc).",
     "sources": [
       "src/boot_elf",
       "src/frontbin",
@@ -23,16 +27,29 @@
     ],
     "skip": [
       "src/boot_elf/core/libgcc",
-      "src/boot_elf/text/3C6718.c",
-      "src/frontbin/3C6360.c",
-      "src/levels/32_vidcomic_4/L32_003BE008.c",
-      "src/levels/shared/L01_003D0D48.c",
-      "src/levels/shared/L01_0045A6F0.c",
-      "src/levels/shared/L19_00331380.c",
-      "src/us/levels/func_L03_003C3B00.c",
-      "src/us/levels/func_L07_0030FC78.c",
-      "src/us/levels/func_L07_003BDB38.c",
-      "src/us/levels/func_L39_0054D478.c"
+      "src/us/boot_elf/00388610.c",
+      "src/us/frontbin/00383BB0.c",
+      "src/us/frontbin/003C1440.c",
+      "src/us/frontbin/003A26D0.c",
+      "src/us/boot_elf/003A7DB0.c",
+      "src/us/boot_elf/003C6C00.c",
+      "src/us/levels/func_L01_004FB720.c",
+      "src/us/levels/func_L03_003AFB08.c",
+      "src/us/levels/func_L05_00328AA0.c",
+      "src/us/levels/func_L09_003C6D40.c",
+      "src/us/levels/func_L13_0044A168.c",
+      "src/us/levels/func_L20_003F9418.c",
+      "src/us/levels/func_L39_00538C08.c",
+      "src/us/levels/func_L39_0054D478.c",
+      "src/us/levels/func_L39_00574F88.c",
+      "src/us/levels/func_L39_005A43D8.c",
+      "src/us/levels/func_L39_005DB268.c",
+      "src/us/levels/func_L39_0066FB20.c",
+      "src/us/levels/func_L01_003E2AE8.c",
+      "src/us/levels/func_L39_00568C00.c",
+      "src/us/levels/func_L01_00304A18.c",
+      "src/us/levels/func_L39_00609050.c",
+      "src/us/levels/func_L40_0053CFA0.c"
     ],
     "groups": [
       {
@@ -219,61 +236,72 @@
       "func_L01_004D4C50": "03:004C2250,24:004B9A40",
       "func_L01_004D75F8": "03:004C4BF8,24:004BC3E8",
       "func_L01_004026A0": "03:003EFF28,11:003DC210,16:00412630,23:003E5828",
-      "func_L01_004D4B48": "23:004B64A0"
+      "func_L01_004D4B48": "23:004B64A0",
+      "func_L01_00402560": "03:003EFD70,03:003EFF28,11:003DC058,11:003DC210,16:00412630,23:003E5670,23:003E5828",
+      "func_L01_003A5430": "02:0034B958,05:0035C2D8,10:003559C8,11:003A2C28,14:0035E7A8,22:003558C0,34:0034FCB8",
+      "func_L02_0034ECF8": "04:003CC838,28:00392CB8",
+      "func_L02_00350670": "28:0039B620",
+      "func_L02_003A3218": "08:003A1E90,28:0039D250",
+      "func_L03_0032D348": "07:00333E48",
+      "func_L03_0032E6C8": "07:00331900",
+      "func_L03_003A06C8": "07:003D5F10",
+      "func_L01_003EBE40": "23:004F6258",
+      "func_L01_004A7978": "04:004B70D0,06:0048ADF0,11:0047D620,16:004B8A00,19:0049BBB8,22:004ADF98"
     },
-    "more_places_why": "rac3-pal's are PAL's places: the Vid-comic password panel's getter and clear (Phoenix 03, Insomniac Museum 24), the help box's flag setter (Holostar Studios as Clank, 23) and the draw callback adder (03, 11, 16, 23) are filed under another row; the real twins at NTSC-U's places",
+    "more_places_why": "rac3-pal's are PAL's places: the Vid-comic password panel's getter and clear (Phoenix 03, Insomniac Museum 24), the help box's flag setter (Holostar Studios as Clank, 23) and the draw callback adder (03, 11, 16, 23) are filed under another row; the real twins at NTSC-U's places. The rows from func_L01_00402560 on: C that names a function with no place in its own level, whose code there is another row of the same instructions (rac3-decomp's build links the name to it); each place is the one the caller's jal reaches on the disc (level_calls.py lists such calls). Without them Annihilation Nation's enemies called Starship Phoenix's address when they gave up their attack slot (func_L07_003AA4C0, func_L03_0032D348), and the draw callbacks of 03, 11, 16 and 23 went to the first level's adder",
+    "defines": [
+      "INCLUDE_ASM_H",
+      "ASM_FUNC(FOLDER,NAME)=extern int openrac_asm_##NAME",
+      "LINKER_REMNANT(FOLDER,NAME)=",
+      "INCLUDE_RODATA(FOLDER,NAME)=",
+      "TEXT_PADDING(N)=",
+      "TEXT_FILL(N)=",
+      "DNAS_H",
+      "DNAS_BEGIN(fn,n,crypt)=",
+      "DNAS_END_ONCE(fn,n)=",
+      "DNAS_END(fn,n,crypt)=",
+      "DNAS_STRING(text)=((char *)(text))",
+      "DNAS_BYTES(var,...)=do { static unsigned char dnas_bytes[] = {__VA_ARGS__}; (var) = (void *)dnas_bytes; } while (0)",
+      "DNAS_KEY_TABLE(FOLDER,NAME)=extern int openrac_asm_##NAME"
+    ],
+    "defines_why": "PAL's, and the decompilation's include/dnas.h as C: Sony's DNAS library (level 39) keeps 112 runs of its code encrypted on the disc, each between a call that decrypts it and one that encrypts it again. The port's C is not encrypted, so the calls go and what is between them stays; the text and tables stored inside a run are ordinary data. discdiff.py checks the functions against the decrypted runs.",
     "from_assembly": [
-      "func_L03_003AFB08",
-      "func_L39_004B4008",
-      "func_L39_004B5548",
-      "func_L39_004B6608",
-      "func_L39_004CDF00",
-      "func_L39_004D89C0",
-      "func_L39_004D8AB0",
-      "func_00387778",
-      "func_003AD9F0",
-      "func_003C0160",
-      "func_00391E78__frontbin",
-      "func_003BE710",
-      "func_0039DB38__frontbin",
-      "func_L01_003805B0",
-      "func_L01_003D3F18",
-      "func_L39_0059F650",
-      "func_L39_005A2628",
-      "func_L39_00688ED8",
-      "func_L39_006B6528",
-      "func_L01_003CF8C0",
-      "func_L01_003D04B0",
-      "func_L01_003CFFB0",
-      "func_L01_0031D0B0",
-      "func_L01_0031E488",
-      "func_L01_0038E3A0",
-      "func_L01_0039B500",
-      "func_L19_003070B8",
-      "func_L30_004E2B48",
-      "func_L33_0034FBF8",
-      "func_L01_00353358",
-      "func_L01_0033BE30",
-      "func_L01_0039DB60",
-      "func_L02_003C2F90",
-      "func_L02_003C38C8",
-      "func_L11_003C59E0",
-      "func_L22_003B1A48",
-      "func_L23_004D43B8",
-      "func_L01_00472438",
-      "func_L16_003C7DE8"
+      "func_L39_006B6528"
     ],
     "unset_why": "These use a stack value before they set it, so what they do depends on the stack the console's earlier calls left. Run from the disc's instructions they have the console's stack, as PAL's 60 Hz ones do. func_L01_003CF8C0 compares an enemy group's old target with the new one (level 9; func_L01_003D04B0 and func_L01_003CFFB0 leave the value). func_L01_0031D0B0, func_L01_0031E488, func_L01_0038E3A0 and func_L01_0039B500 pass a thrown shot without its bounce flag. func_L19_003070B8 takes a length with no z, func_L30_004E2B48 places Qwark's shot and func_L33_0034FBF8 splits an enemy. On some paths only: the camera's pointers (func_L02_003C2F90 with its caller func_L02_003C38C8, func_L11_003C59E0), where a C copy reads a bad address; the place func_L01_0039DB60 checks a move against, the one func_L01_0033BE30 makes a crate's object from, the height an enemy jumps to (func_L01_00353358, func_L22_003B1A48), and values of Ratchet's update on level 23 (func_L23_004D43B8).",
-    "pad_reader_why": "func_0039DB38__frontbin is the proven pad reader, but two flick-history lookback bounds differ from PAL at +0x7F0 and +0x850 (3 to 4 and 4 to 5). Keep NTSC-U's instructions rather than compiling PAL's C after the hand pair makes its name available.",
     "roots": [
       "func_003932B0__frontbin"
     ],
     "roots_why": "func_003932B0__frontbin: NTSC-U's twin of PAL's func_00397B10 (one constant changed, so map.tsv has no pair), whose address func_00391E78 stores; reached only through it.",
-    "from_assembly_why": "func_L03_003AFB08: its C has VU0 inline assembly the host does not run, so hostgen moves it to its assembly on a second pass; listed here so the build without the disc sees the same program its interface was written from. func_00387778 (the clip view, PAL func_003877A0), func_003AD9F0 (PAL func_003ADB90), func_003C0160 (PAL func_003C0268): map.tsv's match, but their C reads globals and calls functions config/us/names.tsv places for the front end or not at all (func_00387778's D_001D9A10, D_00334F00 to D_00335D50 and func_0027AB40; func_003C0160's D_001DA348 to D_001DA390 aliases, all moved by +0x30 or +0x80 on NTSC-U), so hostgen made each a stub that does nothing. func_00391E78__frontbin (PAL func_003966D8) stores the address of PAL's func_00397B10, which NTSC-U has as 0x003932B0 with one constant changed (5, not 4). Run from the disc's instructions instead. func_003BE710 (PAL func_003BE800, the level loader's state that levels 27 and 28 run through the table at 0x0031C910): map.tsv's match since rac3-decomp 45baf7e5, but its C reads the per-caller aliases D_001D8D28_003BE800 to D_001DA2D0_003BE800g, which config/us/names.tsv gives no boot_elf value, so hostgen made it a stub that does nothing (before, NTSC-U ran it from assembly as a twin of a left-out definition). func_L01_003805B0 (PAL func_L01_00381720), func_L01_003D3F18 (PAL func_L01_003D59C0), func_L39_005A2628 (PAL func_L39_005A4290): rac3-decomp's src/us C, whose PAL twins now have C too, calls the front end's func_0038CE20, func_003824E0 and func_0038CD28, which config/us/names.tsv does not place for NTSC-U. func_L39_0059F650, func_L39_00688ED8 (src/us C) and func_L39_006B6528 (PAL func_L39_006B9008): their C reads D_001D7208_sda, D_001E1FDC_sda and D_001DDC90_sda, which NTSC-U's tables do not place; each was a stub that did nothing.",
-    "skip_why": "rac3-pal's level files Clang cannot read, and three of NTSC-U's own (func_L07_0030FC78.c and func_L07_003BDB38.c include only vu0.h, which does not give the base types; func_L39_0054D478.c declares pos twice): their functions are translated from the disc's level code (places_are_functions); and src/frontbin/3C6360.c, which rac3-pal translates: its func_003C6368 calls the front end's functions by PAL's addresses (func_0038CED8, func_0038DBA0, func_003C4B50 and others), which config/us/names.tsv does not place on NTSC-U, so it is translated from the disc's instructions src/us/levels/func_L03_003C3B00.c (rac3-decomp 0c3664f0, #252) reads D_001CCFD0, which only the C compiled before it in its unit declares (config/us/joins.txt), so Clang cannot read it alone; its function is translated from the disc until the file declares it.",
-    "stub_allow": null,
-    "stub_callers_left_out": null,
-    "stub_allow_why": "rac3-pal's stub guard is not on here yet: with NTSC-U's disc it finds stubs NTSC-U's code calls that PAL's does not (PAL's names NTSC-U has no function for, func_PAL_*; C reading PAL globals NTSC-U has no address for; level names no code is at; NTSC-U's own VU0 routine 0x003DBA38), which want C or a reason each before the guard can stop the build",
+    "ps2_float": [
+      "func_00382458__frontbin",
+      "func_L01_003FEE38",
+      "func_L03_00397D10",
+      "func_L23_003A2110",
+      "func_L28_0039C960",
+      "func_L01_0037D7D8",
+      "func_L03_00371BD0",
+      "func_L04_0038E0D0",
+      "func_L05_00389EE0",
+      "func_L09_00385020",
+      "func_L31_0037C940",
+      "func_L33_0037EAB0",
+      "func_L01_004681E8",
+      "func_L01_00474038",
+      "func_L01_00447650",
+      "func_L23_00446600",
+      "func_L03_003C3B00",
+      "func_L20_003EE048",
+      "func_L20_003FCCB0",
+      "func_L12_003D1D30",
+      "func_L03_003A3018",
+      "func_L05_0036ADE0",
+      "func_L11_003A2678",
+      "func_L11_003B2968"
+    ],
+    "ps2_float_why": "NTSC-U's own rows, beside rac3-pal's: func_00382458 and the levels' copy of it cut an angle to a picture's number, and the console's adder gives the sides it is worked out from another last bit than the host's (discdiff.py: 1 trial in 500). The other three (two enemies' steps in the Phoenix and the sewers, and a step of Holostar Studios) hand on or keep a number with the last bit off by one the same way: 1 trial in 500, 3 in 260, 3 in 10. func_L16_00398500's list (PAL's func_L09_003861F8) is one level's routine: the same search for the best thing to aim at in seven more levels hands its angles on a last bit off in most trials. So do four that call the routines NTSC-U took from the disc before (func_L01_00474030_004681E8, func_L01_0040BE90), and the callee of the first. func_L03_003C3B00 puts an object half a unit up: 2 trials in 500. func_L20_003EE048, func_L20_003FCCB0, func_L12_003D1D30 and the last four keep a number with the last bit off by one in a few trials.",
+    "from_assembly_why": "func_L39_006B6528 (PAL func_L39_006B9008): its C reads D_001DDC90_sda, which NTSC-U's tables do not place; it was a stub that did nothing.",
+    "skip_why": "rac3-pal's (its hostgen.json), and one file of NTSC-U's own that Clang cannot read (func_L39_0054D478.c declares pos twice): its functions are translated from the disc's level code (places_are_functions). Three that lack a line of the C compiled before them in their unit (config/us/joins.txt) get it from prep.py (_UNIT_HEADS). The other src/us files are those of the functions \"hand_over\" names, whose C is rac3-pal's hand C.",
     "retail_patches": null,
     "retail_patches_why": "rac3-pal's table puts NTSC-U's 60 Hz numbers into PAL's code (tables/pal60.tsv): NTSC-U's code has them already."
   },
@@ -402,6 +430,14 @@
     "func_L01_003303B8": {
       "is": "func_L01_0032FE90",
       "why": "map.tsv pairs nothing (state none), and each disc's C is its own (NTSC-U's counts 60 ticks where PAL's counts 50): the matched caller pair func_L01_00423C48 (NTSC-U func_L01_00420F18) calls PAL 0x003303B8 and NTSC-U 0x0032FE90 at the same instruction, +0x164, between the same neighbours (+0x0A8 and +0x17C); the two callees' 281 and 282 words have the same opcodes but for one instruction NTSC-U inserts at word 190 (Veldin's programs of both discs)"
+    },
+    "func_L39_004B3230": {
+      "is": "func_L39_004B3030",
+      "why": "func_L39_004B3910 (NTSC-U func_L39_004B3710) calls it: the jump goes to 39:004B3230 on PAL's disc and to 39:004B3030 at the same place on NTSC-U's; the two are the same length, with 55 words of 439 that differ"
+    },
+    "func_00443948": {
+      "is": "func_00440848",
+      "why": "Veldin's copy of the front end's func_00382468 (NTSC-U func_0037E1D8) by its place there, which src/levels/shared/L01_00472C98.c calls (fe_func_00443948): func_L01_00475C60 (NTSC-U func_L01_00472438), the same on both discs, calls 0x00440848 on NTSC-U's (tables/call_copies.tsv)"
     }
   },
   "pairs": {
@@ -468,7 +504,7 @@
     },
     "func_003A2DC8__frontbin": {
       "is": "func_0039DB38__frontbin",
-      "why": "config/us/names.tsv places frontbin's func_003A2DC8 at 0x0039DB38; its inventory gives the same 2412-byte extent. Both discs' frontbin programs give one masked instruction-window match there, with all 603 words matching apart from relocated calls and flick-history lookback bounds at +0x7F0 and +0x850 (3 to 4, 4 to 5). The paired NTSC-U update 0x0039E4B0 calls this reader at +0xE8 and +0x3B0. The release keeps the reader from assembly, not PAL's C."
+      "why": "config/us/names.tsv places frontbin's func_003A2DC8 at 0x0039DB38; its inventory gives the same 2412-byte extent. Both discs' frontbin programs give one masked instruction-window match there, with all 603 words matching apart from relocated calls and flick-history lookback bounds at +0x7F0 and +0x850 (3 to 4, 4 to 5). The paired NTSC-U update 0x0039E4B0 calls this reader at +0xE8 and +0x3B0. NTSC-U's own C (src/us/frontbin/0039DB38.c) has those bounds, so PAL's definition and its override are left out."
     },
     "func_L01_00460980": {
       "is": "func_003A2F98",
@@ -477,6 +513,443 @@
     "func_L01_00460A70": {
       "is": "func_L01_0045D5C8",
       "why": "PAL's func_003A2DC8 row places the reader at L01 0x00460A70; NTSC-U's func_0039DB38 frontbin row places it at L01 0x0045D5C8. Both discs' Veldin programs give one masked-window match there across all 603 words, differing only in three relocated calls and the two NTSC-U flick-history lookback bounds also present in frontbin. The paired NTSC-U update 0x0045DF40 calls 0x0045D5C8 at +0xE8 and +0x3B0."
+    },
+    "func_003AEA58": {
+      "is": "func_L01_003AD288",
+      "why": "func_L01_00424010 (NTSC-U func_L01_004212E0) calls it: the jump goes to 01:003AEA58 on PAL's disc and to 01:003AD288 at the same place on NTSC-U's; the two are the same 272 bytes but for the addresses in them"
+    },
+    "func_003CD878": {
+      "is": "func_L01_003CBFB8",
+      "why": "func_L01_00424010 (NTSC-U func_L01_004212E0) calls it: the jump goes to 01:003CD878 on PAL's disc and to 01:003CBFB8 at the same place on NTSC-U's; map.tsv pairs func_L01_003CD878 with func_L01_003CBFB8, NTSC-U's own code in that place"
+    },
+    "func_003F8550": {
+      "is": "func_L01_003F63A8",
+      "why": "func_L01_003E37F0 (NTSC-U func_L01_003E1A20) calls it: the jump goes to 01:003F8550 on PAL's disc and to 01:003F63A8 at the same place on NTSC-U's; the two are the same 208 bytes but for the addresses in them"
+    },
+    "func_0040A6C0": {
+      "is": "func_003D3FA0",
+      "why": "func_L01_0035BB00 (NTSC-U func_L01_0035AE00) calls it: the jump goes to 01:0040A6C0 on PAL's disc and to 01:004082B0 at the same place on NTSC-U's; the catalogue gives both copies one digest (3f99670bc8085b2f), and map.tsv pairs func_003D9508 with func_003D3FA0"
+    },
+    "func_0040DFF0": {
+      "is": "func_003883C8",
+      "why": "func_L01_003E37F0 (NTSC-U func_L01_003E1A20) calls it: the jump goes to 01:0040DFF0 on PAL's disc and to 01:0040BAC0 at the same place on NTSC-U's; the two are the same 48 bytes but for the addresses in them"
+    },
+    "func_0040E3C0": {
+      "is": "func_003886E8",
+      "why": "func_L01_00356818 (NTSC-U func_L01_00355C90) calls it: the jump goes to 01:0040E3C0 on PAL's disc and to 01:0040BE90 at the same place on NTSC-U's; the two are the same 24 bytes but for the addresses in them"
+    },
+    "func_0040E428": {
+      "is": "func_00388730",
+      "why": "func_L01_00356BA8 (NTSC-U func_L01_00356020) calls it: the jump goes to 01:0040E428 on PAL's disc and to 01:0040BEF8 at the same place on NTSC-U's; the two are the same 40 bytes but for the addresses in them"
+    },
+    "func_0040E620": {
+      "is": "func_00388830",
+      "why": "func_L01_00356BA8 (NTSC-U func_L01_00356020) calls it: the jump goes to 01:0040E620 on PAL's disc and to 01:0040C0F0 at the same place on NTSC-U's; the two are the same 80 bytes but for the addresses in them"
+    },
+    "func_0040E800": {
+      "is": "func_003888C8",
+      "why": "func_L01_003E37F0 (NTSC-U func_L01_003E1A20) calls it: the jump goes to 01:0040E800 on PAL's disc and to 01:0040C2D0 at the same place on NTSC-U's; the two are the same 40 bytes but for the addresses in them"
+    },
+    "func_0040E828": {
+      "is": "func_003888F0",
+      "why": "func_L01_00356BA8 (NTSC-U func_L01_00356020) calls it: the jump goes to 01:0040E828 on PAL's disc and to 01:0040C2F8 at the same place on NTSC-U's; the two are the same 48 bytes but for the addresses in them"
+    },
+    "func_0040EB68": {
+      "is": "func_00388BD0",
+      "why": "func_L01_00356818 (NTSC-U func_L01_00355C90) calls it: the jump goes to 01:0040EB68 on PAL's disc and to 01:0040C638 at the same place on NTSC-U's; the two are the same 32 bytes but for the addresses in them"
+    },
+    "func_0040F3F8": {
+      "is": "func_00389380",
+      "why": "func_L01_0035BB00 (NTSC-U func_L01_0035AE00) calls it: the jump goes to 01:0040F3F8 on PAL's disc and to 01:0040CEC8 at the same place on NTSC-U's; the two are the same 72 bytes but for the addresses in them"
+    },
+    "func_0040F550": {
+      "is": "func_003894A0",
+      "why": "func_L01_00356BA8 (NTSC-U func_L01_00356020) calls it: the jump goes to 01:0040F550 on PAL's disc and to 01:0040D020 at the same place on NTSC-U's; the two are the same 72 bytes but for the addresses in them"
+    },
+    "func_00439300": {
+      "is": "func_003BD360",
+      "why": "func_L01_003D9428 (NTSC-U func_L01_003D7878) calls it: the jump goes to 01:00439300 on PAL's disc and to 01:00436220 at the same place on NTSC-U's; the two are the same 200 bytes but for the addresses in them"
+    },
+    "func_0043A6E0": {
+      "is": "func_003BD9A0",
+      "why": "func_L01_00356BA8 (NTSC-U func_L01_00356020) calls it: the jump goes to 01:0043A6E0 on PAL's disc and to 01:00437600 at the same place on NTSC-U's; the two are the same 148 bytes but for the addresses in them"
+    },
+    "func_0043A778": {
+      "is": "func_003BDA38",
+      "why": "func_L01_0040D338 (NTSC-U func_L01_0040AE68) calls it: the jump goes to 01:0043A778 on PAL's disc and to 01:00437698 at the same place on NTSC-U's; the two are the same 136 bytes but for the addresses in them"
+    },
+    "func_00443948": {
+      "is": "func_0037E1D8",
+      "why": "func_L01_0040D338 (NTSC-U func_L01_0040AE68) calls it: the jump goes to 01:00443948 on PAL's disc and to 01:00440848 at the same place on NTSC-U's; the two are the same 44 bytes but for the addresses in them"
+    },
+    "func_004439C0": {
+      "is": "func_0037E250",
+      "why": "func_L01_0040D338 (NTSC-U func_L01_0040AE68) calls it: the jump goes to 01:004439C0 on PAL's disc and to 01:004408C0 at the same place on NTSC-U's; the two are the same 84 bytes but for the addresses in them"
+    },
+    "func_00443A78": {
+      "is": "func_0037E2A8",
+      "why": "func_L01_0035BB00 (NTSC-U func_L01_0035AE00) calls it: the jump goes to 01:00443A78 on PAL's disc and to 01:00440978 at the same place on NTSC-U's; the two are the same 72 bytes but for the addresses in them"
+    },
+    "func_00444CB8": {
+      "is": "func_003BE418",
+      "why": "func_L01_00356818 (NTSC-U func_L01_00355C90) calls it: the jump goes to 01:00444CB8 on PAL's disc and to 01:00441BA0 at the same place on NTSC-U's; the two are the same 216 bytes but for the addresses in them"
+    },
+    "func_004450F0": {
+      "is": "func_L01_00441FB8",
+      "why": "func_L01_003E37F0 (NTSC-U func_L01_003E1A20) calls it: the jump goes to 01:004450F0 on PAL's disc and to 01:00441FB8 at the same place on NTSC-U's; the two are the same 60 bytes but for the addresses in them"
+    },
+    "func_0044BF48": {
+      "is": "func_003BF6A8",
+      "why": "func_L01_00424010 (NTSC-U func_L01_004212E0) calls it: the jump goes to 01:0044BF48 on PAL's disc and to 01:00448CD0 at the same place on NTSC-U's; the two are the same 128 bytes but for the addresses in them"
+    },
+    "func_0044FD88": {
+      "is": "func_L01_0044CB08",
+      "why": "func_L01_00356818 (NTSC-U func_L01_00355C90) calls it: the jump goes to 01:0044FD88 on PAL's disc and to 01:0044CB08 at the same place on NTSC-U's; the two are the same 268 bytes but for the addresses in them"
+    },
+    "func_00450F00": {
+      "is": "func_L01_0044DC80",
+      "why": "func_L01_003E37F0 (NTSC-U func_L01_003E1A20) calls it: the jump goes to 01:00450F00 on PAL's disc and to 01:0044DC80 at the same place on NTSC-U's; the two are the same 80 bytes but for the addresses in them"
+    },
+    "func_004518A0": {
+      "is": "func_003BFEF0",
+      "why": "func_L01_00356BA8 (NTSC-U func_L01_00356020) calls it: the jump goes to 01:004518A0 on PAL's disc and to 01:0044E620 at the same place on NTSC-U's; the catalogue gives both copies one digest (d829fc03b559f59f), and map.tsv pairs func_003C5458 with func_003BFEF0"
+    },
+    "func_004AABF0": {
+      "is": "func_0039FE80",
+      "why": "func_L01_003D9428 (NTSC-U func_L01_003D7878) calls it: the jump goes to 01:004AABF0 on PAL's disc and to 01:004A7200 at the same place on NTSC-U's; the two are the same 164 bytes but for the addresses in them"
+    },
+    "func_004AAC98": {
+      "is": "func_L01_004A72A8",
+      "why": "func_L01_00424010 (NTSC-U func_L01_004212E0) calls it: the jump goes to 01:004AAC98 on PAL's disc and to 01:004A72A8 at the same place on NTSC-U's; the two are the same 192 bytes but for the addresses in them"
+    },
+    "func_L04_0048E478": {
+      "is": "func_L01_0047B380",
+      "why": "func_L04_00493138 (NTSC-U func_L04_0048F598) calls it: the jump goes to 04:0048E478 on PAL's disc and to 04:0048A8D8 at the same place on NTSC-U's; the two are the same 84 bytes but for the addresses in them"
+    },
+    "func_L04_00521FC0": {
+      "is": "func_L01_00513758",
+      "why": "func_L04_00493138 (NTSC-U func_L04_0048F598) calls it: the jump goes to 04:00521FC0 on PAL's disc and to 04:0051DCB8 at the same place on NTSC-U's; the two are the same 108 bytes but for the addresses in them"
+    },
+    "func_003FBBB0": {
+      "is": "func_003CE740",
+      "why": "func_L07_00333200 (NTSC-U func_L07_00332AC0) calls it: the jump goes to 07:003FBBB0 on PAL's disc and to 07:003F9A08 at the same place on NTSC-U's; the two are the same 4176 bytes but for the addresses in them"
+    },
+    "func_L22_0040A500": {
+      "is": "func_L01_00402498",
+      "why": "func_L22_0034CAD8 (NTSC-U func_L22_0034C048) calls it: the jump goes to 22:0040A500 on PAL's disc and to 22:00407FD0 at the same place on NTSC-U's; the two are the same 80 bytes but for the addresses in them"
+    },
+    "func_L24_0042D168": {
+      "is": "func_L01_00443628",
+      "why": "func_L24_003B8878 (NTSC-U func_L24_003B6C70) calls it: the jump goes to 24:0042D168 on PAL's disc and to 24:00429FB0 at the same place on NTSC-U's; the two are the same 32 bytes but for the addresses in them"
+    },
+    "func_L39_004BB3E8": {
+      "is": "func_L01_0032A990",
+      "why": "func_L39_004BA208 (NTSC-U func_L39_004BA008) calls it: the jump goes to 39:004BB3E8 on PAL's disc and to 39:004BB1E8 at the same place on NTSC-U's; the two are the same 8 bytes but for the addresses in them"
+    },
+    "func_L39_004BB4B0": {
+      "is": "func_L01_003BAE10",
+      "why": "func_L39_004BB4C0 (NTSC-U func_L39_004BB2C0) calls it: the jump goes to 39:004BB4B0 on PAL's disc and to 39:004BB2B0 at the same place on NTSC-U's; the two are the same 12 bytes but for the addresses in them; the levels have several functions of these 12 bytes; this is the one at that place"
+    },
+    "func_L39_004C3688": {
+      "is": "func_L01_00335DA8",
+      "why": "func_L39_004BF110 (NTSC-U func_L39_004BEF10) calls it: the jump goes to 39:004C3688 on PAL's disc and to 39:004C3488 at the same place on NTSC-U's; the two are the same 28 bytes but for the addresses in them"
+    },
+    "func_L39_004D7700": {
+      "is": "func_L01_0038A648",
+      "why": "func_L39_004D7770 (NTSC-U func_L39_004D7570) calls it: the jump goes to 39:004D7700 on PAL's disc and to 39:004D7500 at the same place on NTSC-U's; the two are the same 28 bytes but for the addresses in them"
+    },
+    "func_L39_004D7720": {
+      "is": "func_L01_003B15F8",
+      "why": "func_L39_004D7770 (NTSC-U func_L39_004D7570) calls it: the jump goes to 39:004D7720 on PAL's disc and to 39:004D7520 at the same place on NTSC-U's; the two are the same 28 bytes but for the addresses in them"
+    },
+    "func_004F7410": {
+      "is": "func_L39_004F7210",
+      "why": "func_L39_004F4EB8 (NTSC-U func_L39_004F4CB8) calls it: the jump goes to 39:004F7410 on PAL's disc and to 39:004F7210 at the same place on NTSC-U's; the two are the same 76 bytes but for the addresses in them"
+    },
+    "func_004F76C0": {
+      "is": "func_L39_004F74C0",
+      "why": "func_L39_004F7648 (NTSC-U func_L39_004F7448) calls it: the jump goes to 39:004F76C0 on PAL's disc and to 39:004F74C0 at the same place on NTSC-U's; the two are the same 52 bytes but for the addresses in them"
+    },
+    "func_004F7738": {
+      "is": "func_L39_004F7538",
+      "why": "func_L39_004F74E8 (NTSC-U func_L39_004F72E8) calls it: the jump goes to 39:004F7738 on PAL's disc and to 39:004F7538 at the same place on NTSC-U's; the two are the same 60 bytes but for the addresses in them"
+    },
+    "func_004F7778": {
+      "is": "func_L39_004F7578",
+      "why": "func_L39_004F7510 (NTSC-U func_L39_004F7310) calls it: the jump goes to 39:004F7778 on PAL's disc and to 39:004F7578 at the same place on NTSC-U's; the two are the same 52 bytes but for the addresses in them"
+    },
+    "func_004F77B0": {
+      "is": "func_L39_004F75B0",
+      "why": "func_L39_004F7560 (NTSC-U func_L39_004F7360) calls it: the jump goes to 39:004F77B0 on PAL's disc and to 39:004F75B0 at the same place on NTSC-U's; the two are the same 60 bytes but for the addresses in them"
+    },
+    "func_004F77F0": {
+      "is": "func_L39_004F75F0",
+      "why": "func_L39_004F7538 (NTSC-U func_L39_004F7338) calls it: the jump goes to 39:004F77F0 on PAL's disc and to 39:004F75F0 at the same place on NTSC-U's; the two are the same 160 bytes but for the addresses in them"
+    },
+    "func_L39_00518860": {
+      "is": "func_L01_0041D288",
+      "why": "func_L39_004B8208 (NTSC-U func_L39_004B8008) calls it: the jump goes to 39:00518860 on PAL's disc and to 39:00518660 at the same place on NTSC-U's; the two are the same 8 bytes but for the addresses in them; the levels have several functions of these 8 bytes; this is the one at that place"
+    },
+    "func_L39_00518FD0": {
+      "is": "func_L01_00413708",
+      "why": "func_L39_00518EA8 (NTSC-U func_L39_00518CA8) calls it: the jump goes to 39:00518FD0 on PAL's disc and to 39:00518DD0 at the same place on NTSC-U's; the two are the same 12 bytes but for the addresses in them"
+    },
+    "func_L39_005789E0": {
+      "is": "func_0037E568",
+      "why": "func_L39_00572FD0 (NTSC-U func_L39_005722A8) calls it: the jump goes to 39:005789E0 on PAL's disc and to 39:00577A68 at the same place on NTSC-U's; the two are the same 196 bytes but for the addresses in them"
+    },
+    "func_L39_00585F98": {
+      "is": "func_L01_003FE3F8",
+      "why": "func_L39_00585620 (NTSC-U func_L39_005848B0) calls it: the jump goes to 39:00585F98 on PAL's disc and to 39:00585228 at the same place on NTSC-U's; the two are the same 36 bytes but for the addresses in them"
+    },
+    "func_L39_0058B2C8": {
+      "is": "func_003867F8",
+      "why": "func_L39_00585620 (NTSC-U func_L39_005848B0) calls it: the jump goes to 39:0058B2C8 on PAL's disc and to 39:0058A0F8 at the same place on NTSC-U's; the two are the same 484 bytes but for the addresses in them"
+    },
+    "func_L39_0058CBC8": {
+      "is": "func_L01_004054E0",
+      "why": "func_L39_0058CC68 (NTSC-U func_L39_0058BA98) calls it: the jump goes to 39:0058CBC8 on PAL's disc and to 39:0058B9F8 at the same place on NTSC-U's; the two are the same 160 bytes but for the addresses in them"
+    },
+    "func_L39_00590508_006202E0": {
+      "is": "func_003886E8",
+      "why": "func_L39_006202E0 (NTSC-U func_L39_0061DB40) calls it: the jump goes to 39:00590508 on PAL's disc and to 39:0058F358 at the same place on NTSC-U's; the two are the same 24 bytes but for the addresses in them"
+    },
+    "func_L39_00590690_006202E0": {
+      "is": "func_L01_0040C018",
+      "why": "func_L39_006202E0 (NTSC-U func_L39_0061DB40) calls it: the jump goes to 39:00590690 on PAL's disc and to 39:0058F4E0 at the same place on NTSC-U's; the two are the same 40 bytes but for the addresses in them"
+    },
+    "func_L39_00591B88": {
+      "is": "func_00389908",
+      "why": "func_L39_00589538 (NTSC-U func_L39_005883C8) calls it: the jump goes to 39:00591B88 on PAL's disc and to 39:005908E0 at the same place on NTSC-U's; the two are the same 20 bytes but for the addresses in them"
+    },
+    "func_L39_00592238": {
+      "is": "func_00389FB8",
+      "why": "func_L39_00594BA0 (NTSC-U func_L39_005938F0) calls it: the jump goes to 39:00592238 on PAL's disc and to 39:00590F90 at the same place on NTSC-U's; the two are the same 2192 bytes but for the addresses in them"
+    },
+    "func_L39_005947A0": {
+      "is": "func_L01_004100D8",
+      "why": "func_L39_00585620 (NTSC-U func_L39_005848B0) calls it: the jump goes to 39:005947A0 on PAL's disc and to 39:005934F0 at the same place on NTSC-U's; the two are the same 36 bytes but for the addresses in them"
+    },
+    "func_L39_00594DF8": {
+      "is": "func_0038C888",
+      "why": "func_L39_00585620 (NTSC-U func_L39_005848B0) calls it: the jump goes to 39:00594DF8 on PAL's disc and to 39:00593B48 at the same place on NTSC-U's; the two are the same 32 bytes but for the addresses in them"
+    },
+    "func_L39_005B42B0": {
+      "is": "func_0037E0F0",
+      "why": "func_L39_005794E0 (NTSC-U func_L39_00578568) calls it: the jump goes to 39:005B42B0 on PAL's disc and to 39:005B23B0 at the same place on NTSC-U's; the two are the same 232 bytes but for the addresses in them"
+    },
+    "func_L39_005C42A0": {
+      "is": "func_L01_0045E370",
+      "why": "func_L39_00607AA8 (NTSC-U func_L39_006053A8) calls it: the jump goes to 39:005C42A0 on PAL's disc and to 39:005C2050 at the same place on NTSC-U's; the two are the same 72 bytes but for the addresses in them"
+    },
+    "func_L39_005FCD78": {
+      "is": "func_003A3C00",
+      "why": "func_L39_005FCDF8 (NTSC-U func_L39_005FA660) calls it: the jump goes to 39:005FCD78 on PAL's disc and to 39:005FA5E0 at the same place on NTSC-U's; the two are the same 128 bytes but for the addresses in them"
+    },
+    "func_L39_005FCF18": {
+      "is": "func_003A3DA0",
+      "why": "func_L39_005FCDF8 (NTSC-U func_L39_005FA660) calls it: the jump goes to 39:005FCF18 on PAL's disc and to 39:005FA780 at the same place on NTSC-U's; the two are the same 72 bytes but for the addresses in them"
+    },
+    "func_L39_00607DF8": {
+      "is": "func_L01_004CF108",
+      "why": "func_L39_00607AA8 (NTSC-U func_L39_006053A8) calls it: the jump goes to 39:00607DF8 on PAL's disc and to 39:006056F8 at the same place on NTSC-U's; the levels have two functions of these 36 bytes, and this is the one that calls func_003AAE00 as the code there does, PAL's calling its twin func_003B03A8 (config/us/levels/functions.tsv gives the place the other one's name)"
+    },
+    "func_L39_00608098": {
+      "is": "func_L39_00605998",
+      "why": "func_L39_00607AA8 (NTSC-U func_L39_006053A8) calls it: the jump goes to 39:00608098 on PAL's disc and to 39:00605998 at the same place on NTSC-U's; the two are the same 36 bytes but for the addresses in them"
+    },
+    "func_L39_00609030": {
+      "is": "func_003ABA38",
+      "why": "func_L39_00607AA8 (NTSC-U func_L39_006053A8) calls it: the jump goes to 39:00609030 on PAL's disc and to 39:00606930 at the same place on NTSC-U's; the two are the same 16 bytes but for the addresses in them"
+    },
+    "func_L39_00609378": {
+      "is": "func_003ABD80",
+      "why": "func_L39_00607AA8 (NTSC-U func_L39_006053A8) calls it: the jump goes to 39:00609378 on PAL's disc and to 39:00606C78 at the same place on NTSC-U's; the two are the same 48 bytes but for the addresses in them"
+    },
+    "func_L39_006093A8": {
+      "is": "func_003ABDB0",
+      "why": "func_L39_00607AA8 (NTSC-U func_L39_006053A8) calls it: the jump goes to 39:006093A8 on PAL's disc and to 39:00606CA8 at the same place on NTSC-U's; the two are the same 60 bytes but for the addresses in them"
+    },
+    "func_L39_006093E8": {
+      "is": "func_003ABDF0",
+      "why": "func_L39_00607AA8 (NTSC-U func_L39_006053A8) calls it: the jump goes to 39:006093E8 on PAL's disc and to 39:00606CE8 at the same place on NTSC-U's; the two are the same 64 bytes but for the addresses in them"
+    },
+    "func_L39_00609428": {
+      "is": "func_003ABE30",
+      "why": "func_L39_00607AA8 (NTSC-U func_L39_006053A8) calls it: the jump goes to 39:00609428 on PAL's disc and to 39:00606D28 at the same place on NTSC-U's; the two are the same 36 bytes but for the addresses in them"
+    },
+    "func_L39_0060A670": {
+      "is": "func_003AD078",
+      "why": "func_L39_00607AA8 (NTSC-U func_L39_006053A8) calls it: the jump goes to 39:0060A670 on PAL's disc and to 39:00607F70 at the same place on NTSC-U's; the two are the same 12 bytes but for the addresses in them"
+    },
+    "func_L39_0060A680": {
+      "is": "func_003AD088",
+      "why": "func_L39_00607AA8 (NTSC-U func_L39_006053A8) calls it: the jump goes to 39:0060A680 on PAL's disc and to 39:00607F80 at the same place on NTSC-U's; the two are the same 8 bytes but for the addresses in them"
+    },
+    "func_L39_0060A700": {
+      "is": "func_003AD108",
+      "why": "func_L39_00607AA8 (NTSC-U func_L39_006053A8) calls it: the jump goes to 39:0060A700 on PAL's disc and to 39:00608000 at the same place on NTSC-U's; the two are the same 204 bytes but for the addresses in them"
+    },
+    "func_L39_0060ACB8": {
+      "is": "func_003AD6C0",
+      "why": "func_L39_00607AA8 (NTSC-U func_L39_006053A8) calls it: the jump goes to 39:0060ACB8 on PAL's disc and to 39:006085B8 at the same place on NTSC-U's; the two are the same 20 bytes but for the addresses in them"
+    },
+    "func_L39_00611FC0": {
+      "is": "func_L01_00513928",
+      "why": "func_L39_0068B8B0 (NTSC-U func_L39_00688CB0) calls it: the jump goes to 39:00611FC0 on PAL's disc and to 39:0060F8A8 at the same place on NTSC-U's; the two are the same 108 bytes but for the addresses in them"
+    },
+    "func_L40_004EDEA8": {
+      "is": "func_L39_00619838",
+      "why": "func_L40_0053E760 (NTSC-U func_L40_0053BEB0) calls it: the jump goes to 40:004EDEA8 on PAL's disc and to 40:004EB788 at the same place on NTSC-U's; the two are the same 68 bytes but for the addresses in them"
+    },
+    "func_L40_0053F248": {
+      "is": "func_L39_006698E8",
+      "why": "func_L40_0053E760 (NTSC-U func_L40_0053BEB0) calls it: the jump goes to 40:0053F248 on PAL's disc and to 40:0053C998 at the same place on NTSC-U's; the two are the same 72 bytes but for the addresses in them"
+    },
+    "func_U_004A5D68": {
+      "is": "func_0039FB08",
+      "why": "rac3-decomp's src/us C of level 7 names the front-end function's copy there by its address: config/us/levels/functions.tsv has func_0039FB08 at 07:004A5D68"
+    },
+    "func_L03_00482B80": {
+      "is": "func_L03_0047EFA0",
+      "why": "the password panel's getter: the same 2 instructions but for the byte they read, $gp - 0x379C (0x001D9114) on PAL and - 0x376C (0x001D9144) on NTSC-U, the one the clear after it writes; the same row of both catalogues' places (03 and 24), which split_places gives this name"
+    },
+    "func_L03_00482B88": {
+      "is": "func_L03_0047EFA8",
+      "why": "the password panel's clear, after its getter on both discs: the same 2 instructions but for the byte (as func_L03_00482B80)"
+    },
+    "func_L23_0045CCE8": {
+      "is": "func_L23_004594C8",
+      "why": "the setter of the flag at $gp - 0x483A (0x001D8076): the same 2 words, the only place they are at in level 23 of either disc"
+    },
+    "func_L03_00444658": {
+      "is": "func_L03_00440F80",
+      "why": "the adder to the list of 64 draw callbacks: the same 20 instructions but for its two tables, both 0x80 on (0x001EE968 and 0x001EEA68 for 0x001EE8E8 and 0x001EE9E8), as the levels' data there is; the count is at 0x001D6778 on both. 4 places each: 03, 11, 16, 23"
+    },
+    "func_L03_00372D20": {
+      "is": "func_L03_00371BD0",
+      "why": "the per-level search for the best thing to aim at (437 instructions): both discs' code there is the same word for word but for the addresses it forms and calls. config/us/map.tsv has two rows of it for PAL's func_L03_00372D20, of which release_rac3.py takes the first, func_L31_0037C940's, another level's function"
+    },
+    "func_L33_0037FD50": {
+      "is": "func_L33_0037EAB0",
+      "why": "the per-level search for the best thing to aim at (437 instructions): both discs' code there is the same word for word but for the addresses it forms and calls. config/us/map.tsv has two rows of it for PAL's func_L33_0037FD50, of which release_rac3.py takes the first, func_L04_0038E0D0's, another level's function"
+    },
+    "func_L31_0037DBE8": {
+      "is": "func_L31_0037C940",
+      "why": "the search of func_L03_00372D20's row at level 31's addresses: the same words but for the addresses they form and call, which is all map.tsv's `differs` sees. Until it had this row the function ran level 3's C"
+    },
+    "func_L04_0038F7E8": {
+      "is": "func_L04_0038E0D0",
+      "why": "the search of func_L03_00372D20's row at level 4's addresses: the same words but for the addresses they form and call, which is all map.tsv's `differs` sees. Until it had this row the function ran level 33's C"
+    },
+    "func_U_L23_003EED68": {
+      "is": "func_L01_0040BE90",
+      "why": "Holostar Studios' place of the levels' vector scale (config/us/levels/functions.tsv, frontbin's func_003886E8): src/us/levels/func_L23_00446600.c names it by its place"
+    }
+  },
+  "hand_over": {
+    "about": "Functions of both discs with their own C each (map.tsv differs) that rac3-pal's hand C stands for on NTSC-U too, PAL's name: NTSC-U's own file (skipped, hostgen \"skip\") has inline assembly hostgen leaves out, and the hand C reads the declarations of the PAL file it goes into. The other overrides of such functions are PAL's 60 Hz numbers, or a result PAL's matching C leaves out, which NTSC-U's own C has. The others' own C matches but does something else once translated, as PAL's did (each hand file says what), and the check on NTSC-U's disc found it (discdiff.py --gen): func_L39_00672470's holds a double in an s32; func_003C6990__frontbin's, func_003C6D48's and func_L09_003C8740's leave out a w the console stores; func_003A7AF8__frontbin's and func_003A7EF8's leave out the fourth argument of the quads; func_L01_003E48D8's and func_L39_00569868's camera rates were rounded by the compiler, not cut off; func_L01_00304C48's draws its random numbers in another order; func_L39_0060B750's and func_L40_0053F850's name a callee or globals of another level.",
+    "func_00388638": "src/us/boot_elf/00388610.c",
+    "func_00388258__frontbin": "src/us/frontbin/00383BB0.c",
+    "func_003C6990__frontbin": "src/us/frontbin/003C1440.c",
+    "func_003A7AF8__frontbin": "src/us/frontbin/003A26D0.c",
+    "func_003A7EF8": "src/us/boot_elf/003A7DB0.c",
+    "func_L01_003E48D8": "src/us/levels/func_L01_003E2AE8.c",
+    "func_L39_00569868": "src/us/levels/func_L39_00568C00.c",
+    "func_L01_00304C48": "src/us/levels/func_L01_00304A18.c",
+    "func_L39_0060B750": "src/us/levels/func_L39_00609050.c",
+    "func_L40_0053F850": "src/us/levels/func_L40_0053CFA0.c",
+    "func_L05_003293B0": "src/us/levels/func_L05_00328AA0.c",
+    "func_L13_0044DB78": "src/us/levels/func_L13_0044A168.c",
+    "func_L39_005DD810": "src/us/levels/func_L39_005DB268.c",
+    "func_L20_003FB6A8": "src/us/levels/func_L20_003F9418.c",
+    "func_L01_004FF5D8": "src/us/levels/func_L01_004FB720.c",
+    "func_L39_00575CC8": "src/us/levels/func_L39_00574F88.c",
+    "func_L39_005A61D8": "src/us/levels/func_L39_005A43D8.c",
+    "func_L39_00539398": "src/us/levels/func_L39_00538C08.c",
+    "func_L39_00672470": "src/us/levels/func_L39_0066FB20.c",
+    "func_003C6D48": "src/us/boot_elf/003C6C00.c",
+    "func_L09_003C8740": "src/us/levels/func_L09_003C6D40.c",
+    "func_L03_003B1520": "src/us/levels/func_L03_003AFB08.c"
+  },
+  "hand_numbers": {
+    "about": "Floats in rac3-pal's hand C that tables/pal60_c.tsv makes 60 Hz ones there: what NTSC-U's code has (rac3_hand_pairs.py).",
+    "levels_3C8740.c": {
+      "0.020000001f": {
+        "is": "0.016666668f",
+        "why": "a frame's time, which PAL's 60 Hz numbers make the same: func_L09_003C6D40 on NTSC-U's disc"
+      }
+    }
+  },
+  "hand_same": {
+    "about": "Routines of PAL's hand C whose code is not the same on NTSC-U but whose C does what NTSC-U's does: PAL's name, how many of NTSC-U's instructions its check runs, the evidence (rac3_hand_pairs.py).",
+    "func_003C7398": {
+      "ran": 196,
+      "why": "PAL's code multiplies the object's speed by 1.2 (60/50) in two places, which its 60 Hz patch and so its C make 1.0; NTSC-U's has no such step. The C is the same beside NTSC-U's instructions (discdiff.py, every one run)"
+    },
+    "func_003C6FE0__frontbin": {
+      "ran": 196,
+      "why": "PAL's code multiplies the object's speed by 1.2 (60/50) in two places, which its 60 Hz patch and so its C make 1.0; NTSC-U's has no such step. The C is the same beside NTSC-U's instructions (discdiff.py, every one run)"
+    },
+    "func_00388638": {
+      "ran": 266,
+      "why": "PAL's code scales by 60/50 in places its 60 Hz numbers make 1.0, and NTSC-U's has no such step"
+    },
+    "func_00388258__frontbin": {
+      "ran": 266,
+      "why": "PAL's code scales by 60/50 in places its 60 Hz numbers make 1.0, and NTSC-U's has no such step"
+    },
+    "func_L05_003293B0": {
+      "ran": 149,
+      "why": "PAL's code scales by 60/50 in places its 60 Hz numbers make 1.0, and NTSC-U's has no such step"
+    },
+    "func_L20_003FB6A8": {
+      "ran": 2616,
+      "why": "PAL's code scales by 60/50 in places its 60 Hz numbers make 1.0, and NTSC-U's has no such step"
+    },
+    "func_L39_00539398": {
+      "ran": 2243,
+      "why": "PAL's code scales by 60/50 in places its 60 Hz numbers make 1.0, and NTSC-U's has no such step"
+    },
+    "func_003C6990__frontbin": {
+      "ran": 301,
+      "why": "The codes differ by a time alone, 8 and 10 frames, which PAL's 60 Hz numbers make 10"
+    },
+    "func_003C6D48": {
+      "ran": 301,
+      "why": "The codes differ by a time alone, 8 and 10 frames, which PAL's 60 Hz numbers make 10"
+    },
+    "func_003A7AF8__frontbin": {
+      "ran": 314,
+      "why": "The codes differ by times alone, which PAL's 60 Hz numbers make NTSC-U's"
+    },
+    "func_003A7EF8": {
+      "ran": 314,
+      "why": "The codes differ by times alone, which PAL's 60 Hz numbers make NTSC-U's"
+    },
+    "func_L01_003E48D8": {
+      "ran": 401,
+      "why": "The codes differ by the camera's times and rates, which PAL's 60 Hz numbers make NTSC-U's"
+    },
+    "func_L39_00569868": {
+      "ran": 401,
+      "why": "The codes differ by the camera's times and rates, which PAL's 60 Hz numbers make NTSC-U's"
+    },
+    "func_L01_00304C48": {
+      "ran": 669,
+      "why": "PAL's code scales by 60/50 in places its 60 Hz numbers make 1.0, and NTSC-U's has no such step"
+    },
+    "func_L39_0060B750": {
+      "ran": 123,
+      "why": "The codes differ by times alone, which PAL's 60 Hz numbers make NTSC-U's"
+    },
+    "func_L40_0053F850": {
+      "ran": 347,
+      "why": "PAL's code scales by 60/50 in places its 60 Hz numbers make 1.0, and NTSC-U's has no such step"
+    },
+    "func_L03_003B1520": {
+      "ran": 233,
+      "why": "PAL's code scales by 60/50 in places its 60 Hz numbers make 1.0, and NTSC-U's has no such step"
     }
   },
   "addresses": {
@@ -612,6 +1085,150 @@
     "D_0037FCB8": {
       "is": "0x0037BD08",
       "why": "func_003BD030 (NTSC-U func_003B7B50, match), the scene switch's rules (from, to, row, two arguments; 16 bytes each): its instruction 0x114 is addiu -0x348 on lui 0x0038 (0x0037FCB8) on PAL, addiu -0x42F8 (0x0037BD08) on NTSC-U, in frontbin as loaded; the twins reach it so with no other vote, the same -0x3FB0 as D_0037FBE0. At the boot program's 0x0037FD48, frontbin's code, no rule matched and the switch took the default row 8"
+    }
+  },
+  "level_globals": {
+    "about": "NTSC-U's value of a level's global that rac3-pal's hand C reads and config/us/levels/names.tsv has no row for (release_rac3.py): Lnn:PAL's name, NTSC-U's address, the evidence (rac3_hand_pairs.py, from both discs).",
+    "L01:D_L01_002A41C0": {
+      "is": "0x002A4240",
+      "why": "the same instruction of the same code: func_L01_003E8360 (NTSC-U func_L01_003E64E0) +0xE8"
+    },
+    "L09:D_L09_001DA9F0": {
+      "is": "0x001DAA30",
+      "why": "the same instruction of the same code: func_L09_003C8740 (NTSC-U func_L09_003C6D40) +0x280"
+    },
+    "L09:D_L09_001DE910": {
+      "is": "0x001DE950",
+      "why": "the same instruction of the same code: func_L09_003C8740 (NTSC-U func_L09_003C6D40) +0x70"
+    },
+    "L09:D_L09_001DE920": {
+      "is": "0x001DE960",
+      "why": "the same instruction of the same code: func_L09_003C8740 (NTSC-U func_L09_003C6D40) +0xAB8"
+    },
+    "L09:D_L09_001DE930": {
+      "is": "0x001DE970",
+      "why": "the same instruction of the same code: func_L09_003C8740 (NTSC-U func_L09_003C6D40) +0xAA4"
+    },
+    "L09:D_L09_001DE940": {
+      "is": "0x001DE980",
+      "why": "the same instruction of the same code: func_L09_003C8740 (NTSC-U func_L09_003C6D40) +0xA94"
+    },
+    "L09:D_L09_001DE950": {
+      "is": "0x001DE990",
+      "why": "func_L09_003C92E0 takes it from D_L09_001DE8D0's points, its own C on NTSC-U (func_L09_003C78E0) D_L09_001DE990 from D_L09_001DE910's; NTSC-U's D_L09_001DE950 is another global, which the same file reads"
+    },
+    "L09:D_L09_001E98F0": {
+      "is": "0x001E9970",
+      "why": "the same instruction of the same code: func_L09_003C8740 (NTSC-U func_L09_003C6D40) +0x140"
+    },
+    "L09:D_L09_002F1D50": {
+      "is": "0x002F1DD0",
+      "why": "the same instruction of the same code: func_L09_003C8740 (NTSC-U func_L09_003C6D40) +0x28C"
+    },
+    "L13:D_L13_0021F038": {
+      "is": "0x0021F0B8",
+      "why": "between the same code's 0x0021F024 and 0x0021F040, both moved by +0x80 (NTSC-U 0x0021F0A4, 0x0021F0C0)"
+    },
+    "L39:D_L39_0024C400": {
+      "is": "0x0024C500",
+      "why": "the same instruction of the same code: func_L39_005DD810 (NTSC-U func_L39_005DB268) +0xF0"
+    },
+    "L05:D_L05_001DC8F0_003293B0": {
+      "is": "0x001DC930",
+      "why": "the same instruction of the same code: func_L05_003293B0 (NTSC-U func_L05_00328AA0)"
+    },
+    "L05:D_L05_001DC91C_003293B0": {
+      "is": "0x001DC95C",
+      "why": "the same instruction of the same code: func_L05_003293B0 (NTSC-U func_L05_00328AA0)"
+    },
+    "L01:D_L01_001DD154": {
+      "is": "0x001DD194",
+      "why": "the same instruction of the same code: func_L01_003402E8 (NTSC-U func_L01_0033FAD8) +0x90"
+    },
+    "L01:D_L01_001E18D0": {
+      "is": "0x001E1950",
+      "why": "the same instruction of the same code: func_L01_003402E8 (NTSC-U func_L01_0033FAD8) +0x54"
+    },
+    "L40:D_L40_00248600": {
+      "is": "0x00248780",
+      "why": "the same instruction of the same code: func_L40_0053F850 (NTSC-U func_L40_0053CFA0)"
+    },
+    "L40:D_L40_002905F8": {
+      "is": "0x00290778",
+      "why": "the same instruction of the same code: func_L40_0053F850 (NTSC-U func_L40_0053CFA0)"
+    },
+    "L04:D_L04_001DDD20": {
+      "is": "0x001DDD60",
+      "why": "the same instruction of the same code: func_L04_0038F7E8 (NTSC-U func_L04_0038E0D0) +0x480 (5 places agree)"
+    },
+    "L04:D_L04_001DDD24": {
+      "is": "0x001DDD64",
+      "why": "the same instruction of the same code: func_L04_0038F7E8 (NTSC-U func_L04_0038E0D0) +0x70 (2 places agree)"
+    },
+    "L04:D_L04_001E9598": {
+      "is": "0x001E9618",
+      "why": "the same instruction of the same code: func_L04_0038F7E8 (NTSC-U func_L04_0038E0D0) +0x558; the vector after it, 0x001E95A0, moves by 0x80 too"
+    },
+    "L04:D_L04_0021D3E0": {
+      "is": "0x0021D460",
+      "why": "the same instruction of the same code: func_L04_0038F7E8 (NTSC-U func_L04_0038E0D0) +0xF0 (2 places agree)"
+    },
+    "L31:D_L31_001D673C": {
+      "is": "0x001D673C",
+      "why": "the same instruction of the same code: func_L31_0037DBE8 (NTSC-U func_L31_0037C940) +0x210"
+    },
+    "L31:D_L31_001D6740": {
+      "is": "0x001D6740",
+      "why": "the same instruction of the same code: func_L31_0037DBE8 (NTSC-U func_L31_0037C940) +0x22C"
+    },
+    "L31:D_L31_001DDFA0": {
+      "is": "0x001DDFE0",
+      "why": "the same instruction of the same code: func_L31_0037DBE8 (NTSC-U func_L31_0037C940) +0x480 (5 places agree)"
+    },
+    "L31:D_L31_001DDFA4": {
+      "is": "0x001DDFE4",
+      "why": "the same instruction of the same code: func_L31_0037DBE8 (NTSC-U func_L31_0037C940) +0x70 (2 places agree)"
+    },
+    "L31:D_L31_0021C8E0": {
+      "is": "0x0021C960",
+      "why": "the same instruction of the same code: func_L31_0037DBE8 (NTSC-U func_L31_0037C940) +0xF0 (2 places agree)"
+    }
+  },
+  "unit_functions": {
+    "about": "The NTSC-U functions one file of rac3-decomp calls where config/us/map.tsv pairs functions of the same code crosswise (release_rac3.py): the file, PAL's name, the catalogue's NTSC-U name, the evidence (the call at the same place of the same code on both discs, and the datum each function hands back).",
+    "src/levels/39_multiplayer_menu/L39_004C6100.c": {
+      "are": {"func_L39_004C2458": "func_L39_004C2258"},
+      "why": "func_L39_004C6250 +0x20 (NTSC-U 0x004C6050) calls 0x004C2458 on PAL and 0x004C2258 on NTSC-U, the SSL v3 base method (0x004650A0, NTSC-U 0x004651A0); map.tsv has PAL's as func_L39_005059B8, which hands back 0x0046ECD8"
+    },
+    "src/levels/39_multiplayer_menu/L39_005051E0.c": {
+      "are": {"func_L39_00505BB8": "func_L39_005059B8"},
+      "why": "func_L39_00505718 +0x24 (NTSC-U 0x00505518) calls 0x00505BB8 on PAL and 0x005059B8 on NTSC-U (0x0046EBD8, NTSC-U 0x0046ECD8); map.tsv has PAL's as func_L39_004C2258, the SSL v3 base method"
+    },
+    "src/levels/39_multiplayer_menu/L39_004F1BB8.c": {
+      "are": {"func_L39_00501130": "func_L39_00500F30"},
+      "why": "func_L39_004F21B0 +0xC and func_L39_004F2240 +0x34 (NTSC-U 0x004F1FB0, 0x004F2040) call 0x00501130 on PAL and 0x00500F30 on NTSC-U, the certificate file lookup's method (0x0046EAA8, NTSC-U 0x0046EBA8); map.tsv has PAL's as func_L01_003BAE10, here 0x004BB2B0, the file method (0x004648B0)"
+    },
+    "src/levels/shared/L39_00606D28.c": {
+      "are": {"func_L01_004CCD08": "func_L01_004C9090"},
+      "why": "func_L39_00606D28 +0x64 and +0x88 (NTSC-U 0x00604628) call 0x006016D8 on PAL and 0x005FEF28 on NTSC-U in level 39 (levels 40 to 55 alike), the constructor that stores the table at 0x00245228 (NTSC-U 0x002453A8); map.tsv has PAL's as func_L01_004C8E40, which stores the one at 0x002453F0"
+    }
+  },
+  "unit_globals": {
+    "about": "NTSC-U's value of the globals one file of rac3-decomp reads that config/us/names.tsv has no row for in its program (release_rac3.py): the file, PAL's names and NTSC-U's addresses, the evidence.",
+    "src/boot_elf/text/388638.c": {
+      "are": {
+        "D_001D594C": "0x001D594C",
+        "D_001D5950": "0x001D5950",
+        "D_001D5954": "0x001D5954",
+        "D_001D595C": "0x001D595C",
+        "D_001D5960": "0x001D5960",
+        "D_001D5964": "0x001D5964",
+        "D_001D59B0": "0x001D59B0",
+        "D_001D59B4": "0x001D59B4",
+        "D_001D59B8": "0x001D59B8",
+        "D_001D59BC": "0x001D59BC"
+      },
+      "why": "func_00388638 (NTSC-U func_00388610) reads each at the same address on both discs, by the same instructions (rac3_hand_pairs.py: hand_pairs.json, boot_388638.c); names.tsv has them for the front end's copy of it alone"
     }
   },
   "level_addresses": {
@@ -1637,6 +2254,434 @@
       "why": "the same instruction of the same code: func_L39_00589538 (NTSC-U func_L39_005883C8) +0x24, 1 of 1 places agree"
     }
   },
+  "level_values": {
+    "about": "Rows of rac3-pal's tables/level_values.tsv (function address) whose NTSC-U address config/us/levels/names.tsv does not give: read from NTSC-U's C of the function.",
+    "func_L01_003E8360 002A41C0": "002A4240"
+  },
+  "c_checks_ran": {
+    "func_003A2460__frontbin": {"ran": 146, "of": 156, "why": "the rest waits for the movie player to stop", "seed": "003A7B40.h"},
+    "func_003A7B40": {"ran": 146, "of": 156, "why": "the rest waits for the movie player to stop", "seed": "003A7B40.h"},
+    "func_L01_002FB318": {"ran": 153, "of": 153},
+    "func_L01_00309AA0": {"ran": 235, "of": 252},
+    "func_L01_00345350": {"ran": 352, "of": 619},
+    "func_L01_00346EF0": {"ran": 219, "of": 575},
+    "func_L01_0034BF98": {"ran": 83, "of": 277},
+    "func_L01_0035AF18": {"ran": 201, "of": 201},
+    "func_L01_0035BDC8": {"ran": 164, "of": 311},
+    "func_L01_0035C2A8": {"ran": 222, "of": 222},
+    "func_L01_0035C620": {"ran": 172, "of": 243},
+    "func_L01_0035E2F8": {"ran": 150, "of": 184},
+    "func_L01_003902E0": {"ran": 127, "of": 137},
+    "func_L01_003989D8": {"ran": 288, "of": 288},
+    "func_L01_0039E5D8": {"ran": 153, "of": 177},
+    "func_L01_003B1EB0": {"ran": 166, "of": 359},
+    "func_L01_003B3580": {"ran": 108, "of": 140},
+    "func_L01_003B7640": {"ran": 282, "of": 844},
+    "func_L01_003CB998": {"ran": 326, "of": 328},
+    "func_L01_003CC4F0": {"ran": 318, "of": 320},
+    "func_L01_003D72E0": {"ran": 222, "of": 235},
+    "func_L01_003D8B38": {"ran": 249, "of": 249},
+    "func_L01_003E1748": {"ran": 116, "of": 116},
+    "func_L01_003E3130": {"ran": 231, "of": 384},
+    "func_L01_003E42C0": {"ran": 313, "of": 798},
+    "func_L01_003E64E0": {"ran": 345, "of": 477},
+    "func_L01_0044A0E8": {"ran": 600, "of": 744},
+    "func_L01_0044F5E8": {"ran": 348, "of": 357},
+    "func_L01_0044FCD0": {"ran": 354, "of": 455},
+    "func_L01_00461960": {"ran": 149, "of": 149},
+    "func_L01_004849E8": {"ran": 894, "of": 896},
+    "func_L01_004922A0": {"ran": 276, "of": 532},
+    "func_L01_00492D18": {"ran": 24, "of": 116},
+    "func_L01_00492F60": {"ran": 13, "of": 49},
+    "func_L01_004E61E8": {"ran": 73, "of": 415},
+    "func_L02_00307918": {"ran": 109, "of": 109},
+    "func_L02_003E0520": {"ran": 163, "of": 255},
+    "func_L03_0040DA90": {"ran": 175, "of": 175},
+    "func_L03_00438870": {"ran": 240, "of": 245},
+    "func_L04_00353C08": {"ran": 332, "of": 332},
+    "func_L04_00365FD8": {"ran": 95, "of": 95},
+    "func_L04_003CC958": {"ran": 250, "of": 280},
+    "func_L05_0035C3C0": {"ran": 63, "of": 281},
+    "func_L05_003D91B0": {"ran": 95, "of": 95},
+    "func_L05_003D95D0": {"ran": 99, "of": 99},
+    "func_L05_003D9EE0": {"ran": 103, "of": 103},
+    "func_L05_003DAAE8": {"ran": 148, "of": 148},
+    "func_L07_0032F698": {"ran": 242, "of": 377},
+    "func_L07_0035D738": {"ran": 314, "of": 314},
+    "func_L07_003AD248": {"ran": 39, "of": 129},
+    "func_L08_00308670": {"ran": 166, "of": 166},
+    "func_L08_003C50F0": {"ran": 155, "of": 155},
+    "func_L09_003DE818": {"ran": 219, "of": 219},
+    "func_L10_00358BC0": {"ran": 157, "of": 157},
+    "func_L10_003B7028": {"ran": 253, "of": 286},
+    "func_L14_0035C620": {"ran": 222, "of": 231},
+    "func_L18_003537C0": {"ran": 119, "of": 123},
+    "func_L19_003C0500": {"ran": 158, "of": 167},
+    "func_L19_003D0B20": {"ran": 326, "of": 328},
+    "func_L19_003FC550": {"ran": 190, "of": 264},
+    "func_L21_003A2248": {"ran": 140, "of": 140},
+    "func_L24_00357828": {"ran": 239, "of": 293},
+    "func_L30_00348DB8": {"ran": 74, "of": 85},
+    "func_L30_003512E0": {"ran": 49, "of": 542},
+    "func_L31_00349E40": {"ran": 67, "of": 83},
+    "func_L31_0034B368": {"ran": 321, "of": 370},
+    "func_L35_003A2A30": {"ran": 137, "of": 156},
+    "func_L35_003A2CA0": {"ran": 115, "of": 205},
+    "func_L36_0037B780": {"ran": 318, "of": 318},
+    "func_L39_00533EB0": {"ran": 207, "of": 207},
+    "func_L39_005341F0": {"ran": 202, "of": 203},
+    "func_L39_00543E38": {"ran": 458, "of": 459},
+    "func_L39_00554120": {"ran": 200, "of": 200},
+    "func_L39_00560A00": {"ran": 84, "of": 84},
+    "func_L39_0056A3A8": {"ran": 274, "of": 560},
+    "func_L39_006463A8": {"ran": 152, "of": 1934},
+    "func_L39_00695700": {"ran": 178, "of": 178},
+    "func_L40_003D6410": {"ran": 85, "of": 85},
+    "func_L40_003EBEC8": {"ran": 175, "of": 781},
+    "func_L40_003EE9D8": {"ran": 418, "of": 863},
+    "func_L40_003F1628": {"ran": 206, "of": 215},
+    "func_L40_003F4FF8": {"ran": 203, "of": 236},
+    "func_L39_004B3030": {"ran": 41, "of": 439, "why": "367 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004B3F08": {"ran": 37, "of": 64, "why": "the rest only decrypts its code"},
+    "func_L39_004B4008": {"ran": 38, "of": 65, "why": "the rest only decrypts its code"},
+    "func_L39_004B4220": {"ran": 37, "of": 64, "why": "the rest only decrypts its code"},
+    "func_L39_004B4320": {"ran": 37, "of": 64, "why": "the rest only decrypts its code"},
+    "func_L39_004B4420": {"ran": 29, "of": 56, "why": "the rest only decrypts its code"},
+    "func_L39_004B4500": {"ran": 37, "of": 64, "why": "the rest only decrypts its code"},
+    "func_L39_004B4600": {"ran": 29, "of": 56, "why": "the rest only decrypts its code"},
+    "func_L39_004B46E0": {"ran": 29, "of": 56, "why": "the rest only decrypts its code"},
+    "func_L39_004B47C0": {"ran": 29, "of": 56, "why": "the rest only decrypts its code"},
+    "func_L39_004B48A0": {"ran": 37, "of": 64, "why": "the rest only decrypts its code"},
+    "func_L39_004B49A0": {"ran": 31, "of": 58, "why": "the rest only decrypts its code"},
+    "func_L39_004B4A88": {"ran": 38, "of": 65, "why": "the rest only decrypts its code"},
+    "func_L39_004B4B90": {"ran": 38, "of": 65, "why": "the rest only decrypts its code"},
+    "func_L39_004B4C98": {"ran": 63, "of": 90, "why": "the rest only decrypts its code"},
+    "func_L39_004B4E00": {"ran": 42, "of": 69, "why": "the rest only decrypts its code"},
+    "func_L39_004B4F18": {"ran": 31, "of": 58, "why": "the rest only decrypts its code"},
+    "func_L39_004B5000": {"ran": 38, "of": 65, "why": "the rest only decrypts its code"},
+    "func_L39_004B5108": {"ran": 29, "of": 56, "why": "the rest only decrypts its code"},
+    "func_L39_004B51E8": {"ran": 29, "of": 56, "why": "the rest only decrypts its code"},
+    "func_L39_004B52C8": {"ran": 63, "of": 90, "why": "the rest only decrypts its code"},
+    "func_L39_004B5430": {"ran": 42, "of": 69, "why": "the rest only decrypts its code"},
+    "func_L39_004B5548": {"ran": 84, "of": 114, "why": "3 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004B5D68": {"ran": 33, "of": 104, "why": "40 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004B5F08": {"ran": 54, "of": 448, "why": "241 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004B6608": {"ran": 39, "of": 771, "why": "518 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004B8830": {"ran": 130, "of": 402, "why": "241 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004BA560": {"ran": 151, "of": 197, "why": "19 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004CC9D8": {"ran": 52, "of": 80, "why": "1 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004CCB18": {"ran": 52, "of": 80, "why": "1 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004CCC58": {"ran": 34, "of": 68, "why": "7 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004CCD68": {"ran": 192, "of": 436, "why": "217 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004CD438": {"ran": 109, "of": 171, "why": "35 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004CD6E8": {"ran": 33, "of": 70, "why": "10 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004CD800": {"ran": 33, "of": 70, "why": "10 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004CD918": {"ran": 31, "of": 58, "why": "the rest only decrypts its code"},
+    "func_L39_004CDA00": {"ran": 30, "of": 57, "why": "the rest only decrypts its code"},
+    "func_L39_004CDAF0": {"ran": 31, "of": 58, "why": "the rest only decrypts its code"},
+    "func_L39_004CDBD8": {"ran": 31, "of": 58, "why": "the rest only decrypts its code"},
+    "func_L39_004CDCC0": {"ran": 44, "of": 71, "why": "the rest only decrypts its code"},
+    "func_L39_004CDDE0": {"ran": 45, "of": 72, "why": "the rest only decrypts its code"},
+    "func_L39_004CDF00": {"ran": 85, "of": 116, "why": "4 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004CE2A0": {"ran": 100, "of": 171, "why": "44 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004CE550": {"ran": 103, "of": 134, "why": "4 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004CE768": {"ran": 33, "of": 70, "why": "10 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004CE880": {"ran": 103, "of": 134, "why": "4 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004CEA98": {"ran": 85, "of": 116, "why": "4 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004CEC68": {"ran": 42, "of": 85, "why": "16 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004CEDC0": {"ran": 103, "of": 134, "why": "4 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004CEFD8": {"ran": 56, "of": 203, "why": "120 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004CF308": {"ran": 103, "of": 134, "why": "4 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004CF558": {"ran": 50, "of": 78, "why": "1 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004CF690": {"ran": 35, "of": 91, "why": "29 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004CF800": {"ran": 64, "of": 106, "why": "15 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004CF9A8": {"ran": 126, "of": 158, "why": "5 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004CFC20": {"ran": 34, "of": 68, "why": "7 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004CFD30": {"ran": 76, "of": 130, "why": "27 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004D03D8": {"ran": 282, "of": 331, "why": "22 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004D0908": {"ran": 51, "of": 85, "why": "7 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004D2510": {"ran": 43, "of": 70, "why": "the rest only decrypts its code"},
+    "func_L39_004D2628": {"ran": 144, "of": 179, "why": "8 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004D28F8": {"ran": 269, "of": 325, "why": "29 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004D2E10": {"ran": 57, "of": 84, "why": "the rest only decrypts its code"},
+    "func_L39_004D2F60": {"ran": 142, "of": 170, "why": "1 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004D3208": {"ran": 121, "of": 156, "why": "8 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004D3820": {"ran": 51, "of": 78, "why": "the rest only decrypts its code"},
+    "func_L39_004D3958": {"ran": 160, "of": 206, "why": "19 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004D3C90": {"ran": 40, "of": 67, "why": "the rest only decrypts its code"},
+    "func_L39_004D3DA0": {"ran": 39, "of": 66, "why": "the rest only decrypts its code"},
+    "func_L39_004D3EA8": {"ran": 151, "of": 230, "why": "52 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004D4278": {"ran": 129, "of": 161, "why": "5 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004D4B18": {"ran": 52, "of": 81, "why": "2 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004D4C68": {"ran": 83, "of": 114, "why": "4 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004D4E30": {"ran": 66, "of": 110, "why": "17 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004D6C78": {"ran": 235, "of": 345, "why": "56 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004D71E0": {"ran": 46, "of": 73, "why": "the rest only decrypts its code"},
+    "func_L39_004D7F68": {"ran": 111, "of": 158, "why": "20 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004D81E0": {"ran": 123, "of": 160, "why": "10 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004D89C0": {"ran": 33, "of": 60, "why": "the rest only decrypts its code"},
+    "func_L39_004D8AB0": {"ran": 60, "of": 87, "why": "the rest only decrypts its code"},
+    "func_L39_004D8C10": {"ran": 33, "of": 60, "why": "the rest only decrypts its code"},
+    "func_L39_004D8F68": {"ran": 47, "of": 114, "why": "36 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004D9130": {"ran": 51, "of": 118, "why": "36 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004D9308": {"ran": 22, "of": 66, "why": "13 of the rest are code or text, the others only decrypt it"},
+    "func_L39_004D9450": {"ran": 48, "of": 170, "why": "91 of the rest are code or text, the others only decrypt it"},
+    "func_L18_00351750": {"ran": 474, "of": 487},
+    "func_00385E40__frontbin": {"ran": 243, "of": 243},
+    "func_0038A8A0": {"ran": 243, "of": 243},
+    "func_003B56E0": {"ran": 185, "of": 188},
+    "func_L01_00304A18": {"ran": 652, "of": 713},
+    "func_L01_003142F0": {"ran": 384, "of": 384},
+    "func_L01_003148F0": {"ran": 398, "of": 398},
+    "func_L01_003669F8": {"ran": 362, "of": 472},
+    "func_L01_00372F48": {"ran": 267, "of": 267},
+    "func_L01_003B1618": {"ran": 91, "of": 91},
+    "func_L01_003CF438": {"ran": 283, "of": 289},
+    "func_L01_003D0100": {"ran": 126, "of": 126},
+    "func_L01_003D02F8": {"ran": 109, "of": 109},
+    "func_L01_003D0910": {"ran": 16, "of": 16},
+    "func_L01_003D1068": {"ran": 72, "of": 72},
+    "func_L01_003D1598": {"ran": 72, "of": 72},
+    "func_L01_003D22B0": {"ran": 115, "of": 115},
+    "func_L01_003D34B8": {"ran": 147, "of": 147},
+    "func_L01_003D3F18": {"ran": 180, "of": 180},
+    "func_L01_003F1988": {"ran": 101, "of": 132},
+    "func_L01_003F2090": {"ran": 79, "of": 136},
+    "func_L01_003F22B0": {"ran": 110, "of": 115},
+    "func_L01_003F2480": {"ran": 300, "of": 348},
+    "func_L01_003F2A98": {"ran": 137, "of": 140},
+    "func_L01_003F3490": {"ran": 54, "of": 68},
+    "func_L01_00414778": {"ran": 1207, "of": 1366},
+    "func_L01_00418478": {"ran": 452, "of": 671},
+    "func_L01_0041A7E8": {"ran": 101, "of": 107},
+    "func_L01_0041AB20": {"ran": 401, "of": 625},
+    "func_L01_00440BA8": {"ran": 84, "of": 84},
+    "func_L01_00441C78": {"ran": 96, "of": 97},
+    "func_L01_004478E0": {"ran": 50, "of": 50},
+    "func_L01_004A98B8": {"ran": 292, "of": 292},
+    "func_L01_004A9F80": {"ran": 371, "of": 1506},
+    "func_L01_004AC828": {"ran": 16, "of": 156, "why": "without a seed the random data does not reach the rest"},
+    "func_L01_004B5368": {"ran": 505, "of": 506},
+    "func_L01_004C5E38": {"ran": 374, "of": 389},
+    "func_L01_004C7BF8": {"ran": 212, "of": 212},
+    "func_L01_004D5CE0": {"ran": 123, "of": 136},
+    "func_L01_004D62D8": {"ran": 74, "of": 74},
+    "func_L01_004F2090": {"ran": 137, "of": 8648},
+    "func_L01_004FC518": {"ran": 1921, "of": 4733},
+    "func_L01_0051C3F8": {"ran": 3, "of": 3},
+    "func_L01_0051C408": {"ran": 3, "of": 3},
+    "func_L01_0051C418": {"ran": 3, "of": 3},
+    "func_L02_003A2DA8": {"ran": 209, "of": 210},
+    "func_L03_003B4788": {"ran": 235, "of": 236},
+    "func_L04_00360DF0": {"ran": 324, "of": 422},
+    "func_L07_00330370": {"ran": 264, "of": 287},
+    "func_L07_00351DC8": {"ran": 190, "of": 239},
+    "func_L07_003B1F10": {"ran": 159, "of": 162},
+    "func_L07_003C0568": {"ran": 186, "of": 193},
+    "func_L08_0039EEF0": {"ran": 159, "of": 160},
+    "func_L08_004D8D78": {"ran": 1464, "of": 3770},
+    "func_L09_003C4550": {"ran": 311, "of": 312},
+    "func_L09_003C78E0": {"ran": 872, "of": 1228},
+    "func_L11_003C59E0": {"ran": 127, "of": 612},
+    "func_L19_003070B8": {"ran": 81, "of": 81},
+    "func_L19_003C5110": {"ran": 316, "of": 452},
+    "func_L20_003F9418": {"ran": 2057, "of": 2616},
+    "func_L23_003A9F80": {"ran": 155, "of": 155},
+    "func_L23_004DF5A8": {"ran": 2200, "of": 4922},
+    "func_L27_004CD958": {"ran": 1701, "of": 3861},
+    "func_L30_004C05F8": {"ran": 137, "of": 9414},
+    "func_L31_00348488": {"ran": 129, "of": 129},
+    "func_L33_00352298": {"ran": 201, "of": 201},
+    "func_L39_0051EB60": {"ran": 443, "of": 443},
+    "func_L39_0052E8D8": {"ran": 1271, "of": 1382},
+    "func_L39_00538C08": {"ran": 2229, "of": 2243},
+    "func_L39_00568C00": {"ran": 233, "of": 402},
+    "func_L39_00589740": {"ran": 243, "of": 243},
+    "func_L39_00599908": {"ran": 71, "of": 480, "why": "without a seed the random data does not reach the rest"},
+    "func_L39_0061C608": {"ran": 360, "of": 401},
+    "func_L39_006A2DA0": {"ran": 88, "of": 124},
+    "func_L40_003EF938": {"ran": 327, "of": 849},
+    "func_L40_0040C8B8": {"ran": 212, "of": 220},
+    "func_L40_00417490": {"ran": 249, "of": 249},
+    "func_L40_00424050": {"ran": 113, "of": 113},
+    "func_L40_0053CFA0": {"ran": 341, "of": 341},
+    "func_L01_00400590": {"ran": 266, "of": 266},
+    "func_003B9DA8__frontbin": {"ran": 60, "of": 60},
+    "func_003A3088": {"ran": 586, "of": 603},
+    "func_L01_002F7930": {"ran": 743, "of": 1018},
+    "func_L01_002FE250": {"ran": 478, "of": 478},
+    "func_L01_002FE9C8": {"ran": 739, "of": 1130},
+    "func_L01_00301A90": {"ran": 209, "of": 209},
+    "func_L01_0030F3D0": {"ran": 743, "of": 887},
+    "func_L01_003179A0": {"ran": 378, "of": 390},
+    "func_L01_0031D0B0": {"ran": 380, "of": 383},
+    "func_L01_00323C98": {"ran": 572, "of": 813},
+    "func_L01_0033ED90": {"ran": 239, "of": 239},
+    "func_L01_003492A8": {"ran": 359, "of": 464},
+    "func_L01_00357778": {"ran": 192, "of": 233},
+    "func_L01_00357F10": {"ran": 1061, "of": 1149},
+    "func_L01_003676F0": {"ran": 184, "of": 184},
+    "func_L01_003685F8": {"ran": 177, "of": 187},
+    "func_L01_0036FA78": {"ran": 846, "of": 1171},
+    "func_L01_00370CD8": {"ran": 273, "of": 273},
+    "func_L01_00371430": {"ran": 222, "of": 222},
+    "func_L01_00376328": {"ran": 316, "of": 318},
+    "func_L01_00376B88": {"ran": 593, "of": 1463},
+    "func_L01_0037B2C8": {"ran": 198, "of": 198},
+    "func_L01_00396A20": {"ran": 693, "of": 1764},
+    "func_L01_00398E58": {"ran": 318, "of": 329},
+    "func_L01_0039C798": {"ran": 209, "of": 209},
+    "func_L01_0039DB60": {"ran": 548, "of": 669},
+    "func_L01_003A3228": {"ran": 786, "of": 1619},
+    "func_L01_003A8ED0": {"ran": 168, "of": 342},
+    "func_L01_003C7618": {"ran": 1205, "of": 1503},
+    "func_L01_003CB388": {"ran": 168, "of": 168},
+    "func_L01_003CBFB8": {"ran": 153, "of": 153},
+    "func_L01_003D1728": {"ran": 595, "of": 738},
+    "func_L01_003D31A8": {"ran": 142, "of": 147},
+    "func_L01_003D6138": {"ran": 272, "of": 272},
+    "func_L01_003D6740": {"ran": 293, "of": 303},
+    "func_L01_003E8DD8": {"ran": 214, "of": 307},
+    "func_L01_003EAF20": {"ran": 243, "of": 244},
+    "func_L01_003EB2F0": {"ran": 513, "of": 664},
+    "func_L01_003F1068": {"ran": 19, "of": 101, "why": "without a seed the random data does not reach the rest"},
+    "func_L01_003FC730": {"ran": 10, "of": 12},
+    "func_L01_00402D50": {"ran": 243, "of": 243},
+    "func_L01_004389D8": {"ran": 196, "of": 196},
+    "func_L01_0045FE28": {"ran": 40, "of": 40},
+    "func_L01_00463578": {"ran": 167, "of": 170},
+    "func_L01_004C7FF0": {"ran": 324, "of": 336},
+    "func_L01_004D8060": {"ran": 210, "of": 212},
+    "func_L01_004DD928": {"ran": 236, "of": 526},
+    "func_L01_005024B8": {"ran": 53, "of": 259},
+    "func_L01_00512378": {"ran": 52, "of": 52},
+    "func_L01_0051B950": {"ran": 110, "of": 110},
+    "func_L02_003137E8": {"ran": 341, "of": 437},
+    "func_L02_0039AB30": {"ran": 356, "of": 362},
+    "func_L02_0039B1E0": {"ran": 158, "of": 192},
+    "func_L02_0039BB50": {"ran": 359, "of": 645},
+    "func_L02_0039F148": {"ran": 633, "of": 1278},
+    "func_L03_00349C78": {"ran": 185, "of": 201},
+    "func_L03_0039B908": {"ran": 72, "of": 72},
+    "func_L03_003ADB18": {"ran": 184, "of": 221},
+    "func_L03_003ADEE8": {"ran": 217, "of": 220},
+    "func_L03_003AF800": {"ran": 193, "of": 193},
+    "func_L03_003B03A8": {"ran": 152, "of": 189},
+    "func_L03_003B6940": {"ran": 119, "of": 119},
+    "func_L03_003B6B20": {"ran": 218, "of": 218},
+    "func_L04_00313AE0": {"ran": 376, "of": 1116},
+    "func_L04_00325358": {"ran": 860, "of": 860},
+    "func_L04_00361F10": {"ran": 116, "of": 162},
+    "func_L04_003624D0": {"ran": 64, "of": 109},
+    "func_L04_00362688": {"ran": 100, "of": 166},
+    "func_L04_00362AE0": {"ran": 88, "of": 94},
+    "func_L04_00363210": {"ran": 370, "of": 443},
+    "func_L04_00364350": {"ran": 99, "of": 103},
+    "func_L04_003644F0": {"ran": 93, "of": 135},
+    "func_L04_00364808": {"ran": 87, "of": 87},
+    "func_L04_00364C50": {"ran": 87, "of": 87},
+    "func_L04_003BDDF8": {"ran": 354, "of": 381},
+    "func_L04_003CB450": {"ran": 641, "of": 920},
+    "func_L05_00358B60": {"ran": 344, "of": 390},
+    "func_L05_0035F890": {"ran": 542, "of": 601},
+    "func_L06_003582D8": {"ran": 384, "of": 408},
+    "func_L07_00350F58": {"ran": 419, "of": 558},
+    "func_L07_003A7110": {"ran": 234, "of": 257},
+    "func_L07_003B5C58": {"ran": 303, "of": 573},
+    "func_L07_003C5AD8": {"ran": 602, "of": 636},
+    "func_L07_003CA8B0": {"ran": 339, "of": 522},
+    "func_L08_0039B108": {"ran": 231, "of": 231},
+    "func_L08_0039D488": {"ran": 231, "of": 231},
+    "func_L08_0039F590": {"ran": 230, "of": 230},
+    "func_L08_0039FF30": {"ran": 213, "of": 213},
+    "func_L08_003A7CE8": {"ran": 316, "of": 316},
+    "func_L09_003BCD58": {"ran": 62, "of": 207},
+    "func_L09_003BD098": {"ran": 105, "of": 134},
+    "func_L09_003CA908": {"ran": 420, "of": 476},
+    "func_L09_003E7100": {"ran": 220, "of": 239},
+    "func_L09_0043A1F8": {"ran": 236, "of": 236},
+    "func_L10_00356EA0": {"ran": 331, "of": 376},
+    "func_L10_00357550": {"ran": 392, "of": 456},
+    "func_L10_003ACF48": {"ran": 916, "of": 1597},
+    "func_L10_003B3B38": {"ran": 64, "of": 584},
+    "func_L10_003C3F00": {"ran": 128, "of": 128},
+    "func_L10_003C4D78": {"ran": 116, "of": 116},
+    "func_L10_003C54D0": {"ran": 148, "of": 148},
+    "func_L13_003B0F10": {"ran": 293, "of": 319},
+    "func_L16_003E3840": {"ran": 103, "of": 103},
+    "func_L16_003E6400": {"ran": 123, "of": 123},
+    "func_L16_003E6748": {"ran": 401, "of": 415},
+    "func_L17_003B20F8": {"ran": 312, "of": 398},
+    "func_L19_003C22F8": {"ran": 328, "of": 328},
+    "func_L19_003C81D0": {"ran": 141, "of": 157},
+    "func_L19_003D04E8": {"ran": 168, "of": 168},
+    "func_L19_003D6948": {"ran": 125, "of": 125},
+    "func_L20_003E21B8": {"ran": 243, "of": 357},
+    "func_L20_003E45C8": {"ran": 584, "of": 584},
+    "func_L20_003E5EB8": {"ran": 336, "of": 341},
+    "func_L20_003E7F28": {"ran": 250, "of": 252},
+    "func_L20_003ED568": {"ran": 654, "of": 654},
+    "func_L20_003EFA10": {"ran": 398, "of": 458},
+    "func_L20_003F0250": {"ran": 280, "of": 317},
+    "func_L20_003FC0E0": {"ran": 330, "of": 365},
+    "func_L21_003387D8": {"ran": 43, "of": 45},
+    "func_L21_003A7D98": {"ran": 189, "of": 205},
+    "func_L21_003A8CF0": {"ran": 202, "of": 256},
+    "func_L21_003ADC08": {"ran": 139, "of": 139},
+    "func_L23_003B2800": {"ran": 247, "of": 248},
+    "func_L23_003B31C8": {"ran": 311, "of": 357},
+    "func_L24_0034CC68": {"ran": 361, "of": 472},
+    "func_L24_00356F38": {"ran": 341, "of": 572},
+    "func_L24_00359490": {"ran": 209, "of": 209},
+    "func_L24_003A6110": {"ran": 151, "of": 151},
+    "func_L24_003B4458": {"ran": 43, "of": 180},
+    "func_L30_00347AF8": {"ran": 239, "of": 242},
+    "func_L31_0039EF10": {"ran": 337, "of": 365},
+    "func_L39_00520408": {"ran": 511, "of": 511},
+    "func_L01_002FD0A0": {"ran": 109, "of": 109},
+    "func_L01_0033D090": {"ran": 109, "of": 109},
+    "func_L02_004B31E0": {"ran": 23, "of": 65},
+    "func_L05_00357F78": {"ran": 505, "of": 505},
+    "func_L10_00404678": {"ran": 124, "of": 124},
+    "func_L11_003A75F8": {"ran": 192, "of": 371},
+    "func_L19_003AA000": {"ran": 707, "of": 707},
+    "func_L19_003B08B0": {"ran": 24, "of": 129},
+    "func_L19_003CDA90": {"ran": 254, "of": 270},
+    "func_L20_003CE638": {"ran": 355, "of": 532},
+    "func_L20_003E33F0": {"ran": 328, "of": 346},
+    "func_L21_003B0AD0": {"ran": 219, "of": 230},
+    "func_L01_003FEE38": {"ran": 510, "of": 698},
+    "func_L07_003AA4C0": {"ran": 296, "of": 366},
+    "func_L03_00397D10": {"ran": 213, "of": 285},
+    "func_L09_004307E8": {"ran": 33, "of": 41},
+    "func_L14_00402058": {"ran": 33, "of": 41},
+    "func_L23_003A2110": {"ran": 447, "of": 447},
+    "func_L28_0039C960": {"ran": 194, "of": 234},
+    "func_L16_003C7DE8": {"ran": 664, "of": 1837},
+    "func_L03_00371BD0": {"ran": 436, "of": 437, "why": "the other is a delay slot that a branch not taken skips", "seed": "func_L09_003861F8.h", "numbers": {"0x001DDD20": "0x001DDBE0", "0x001DDD24": "0x001DDBE4", "0x001E98D8": "0x001E9298", "0x0021D7E0": "0x0021CAE0", "0x00427810": "0x003F9070", "0x0045CFC0": "0x0042DA58", "0x0045D5A8": "0x0042E028"}},
+    "func_L04_0038E0D0": {"ran": 436, "of": 437, "why": "the other is a delay slot that a branch not taken skips", "seed": "func_L09_003861F8.h", "numbers": {"0x001DDD20": "0x001DDD60", "0x001DDD24": "0x001DDD64", "0x001E98D8": "0x001E9618", "0x0021D7E0": "0x0021D460", "0x00427810": "0x0041C768", "0x0045CFC0": "0x0044FB48", "0x0045D5A8": "0x00450118"}},
+    "func_L09_00385020": {"ran": 436, "of": 437, "why": "the other is a delay slot that a branch not taken skips", "seed": "func_L09_003861F8.h", "numbers": {"0x001DDD20": "0x001DDD60", "0x001DDD24": "0x001DDD64", "0x001E98D8": "0x001E9958", "0x0021D7E0": "0x0021D860", "0x00427810": "0x004250B0", "0x0045CFC0": "0x00459C80", "0x0045D5A8": "0x0045A250"}},
+    "func_L31_0037C940": {"ran": 436, "of": 437, "why": "the other is a delay slot that a branch not taken skips", "seed": "func_L09_003861F8.h", "numbers": {"0x001DDD20": "0x001DDFE0", "0x001DDD24": "0x001DDFE4", "0x001E98D8": "0x001E9218", "0x0021D7E0": "0x0021C960", "0x00427810": "0x003E3EF8", "0x0045CFC0": "0x00416F58", "0x0045D5A8": "0x00417528"}},
+    "func_L33_0037EAB0": {"ran": 436, "of": 437, "why": "the other is a delay slot that a branch not taken skips", "seed": "func_L09_003861F8.h", "numbers": {"0x001DDD20": "0x001DE400", "0x001DDD24": "0x001DE404", "0x001E98D8": "0x001E9698", "0x0021D7E0": "0x0021CDE0", "0x00427810": "0x003E4B70", "0x0045CFC0": "0x00417B60", "0x0045D5A8": "0x00418130"}},
+    "func_L05_00389EE0": {"ran": 436, "of": 437, "why": "the other is a delay slot that a branch not taken skips", "seed": "func_L09_003861F8.h", "numbers": {"0x001DDD20": "0x001DE010", "0x001DDD24": "0x001DE014", "0x001E98D8": "0x001EA758", "0x0021D7E0": "0x0021DFA0", "0x00427810": "0x00405568", "0x0045CFC0": "0x00439318", "0x0045D5A8": "0x004398E8"}},
+    "func_L01_0037D7D8": {"ran": 436, "of": 437, "why": "the other is a delay slot that a branch not taken skips", "seed": "func_L09_003861F8.h", "numbers": {"0x001DDD20": "0x001DDBC0", "0x001DDD24": "0x001DDBC4", "0x001E98D8": "0x001EAA98", "0x0021D7E0": "0x0021E8E0", "0x00427810": "0x0040BE90", "0x0045CFC0": "0x00440728", "0x0045D5A8": "0x00440CF8"}},
+    "func_0039DB38__frontbin": {"ran": 603, "of": 603, "seed": "func_003A2DC8__frontbin.h"},
+    "func_L03_003C3B00": {
+      "ran": 297,
+      "of": 297,
+      "seed": "func_L03_003C3B00.h"
+    },
+    "func_L03_003AFB08": {
+      "ran": 220,
+      "of": 220,
+      "seed": "func_L03_003AFB08.h"
+    },
+    "func_L07_003BDB38": {
+      "ran": 235,
+      "of": 235
+    }
+  },
+  "c_checks_ran_why": "What discdiff.py --gen runs of a function on NTSC-U's disc in 500 trials, where NTSC-U's code is not as long as PAL's or its data leads elsewhere, and the functions of Sony's DNAS library, which PAL's table does not have. null: no check, the function's file is skipped (skip_why).",
   "mp_hostgen": {
     "about": "Keys over rac3-pal's carried mp/hostgen.json (the multiplayer executable, I5BOOTN.ELF).",
     "id": "rac3-ntsc-mp",
@@ -1644,155 +2689,200 @@
     "serial": "SCUS_973.53",
     "frame_rate": 60,
     "tick_rate": 60,
-    "headers": null,
-    "sources": [],
-    "sources_why": "NTSC-U's multiplayer is translated from its own disc, as before: PAL's executable and level 39 C (rac3-pal/mp/hostgen.json \"sources\") is not yet checked against NTSC-U's code, so none of the keys that read that C are carried",
-    "skip": null,
-    "from_assembly": null,
-    "vu0_assembly_from_retail": null,
+    "sources": [
+      "src/mp_core",
+      "src/us/mp_core",
+      "src/levels/39_multiplayer_menu",
+      "src/levels/48_aquatos_sewers_mp",
+      "src/levels/shared",
+      "src/us/levels"
+    ],
+    "sources_why": "PAL's (rac3-pal/mp/hostgen.json) and NTSC-U's own C (src/us), in NTSC-U's names (mp/release_names.json, release_rac3.py): a function whose code is not NTSC-U's (map.tsv) is NTSC-U's own C or, without any, its disc's",
+    "skip": [
+      "src/mp_core/libgcc"
+    ],
+    "long_long_128": {
+      "units": {
+        "src/us/levels/func_L39_00587B70.c": ["u64"]
+      }
+    },
+    "frontbin_copies": "game_copies.tsv",
+    "frontbin_copies_of": "../hostgen.json",
+    "release": {
+      "version": "us",
+      "table": "release_names.json"
+    },
+    "places": "config/us/levels/functions.tsv",
+    "places_in_release": true,
+    "place_levels": [39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55],
+    "sda": {
+      "story_gp": "0x001DC8B0",
+      "gp": "0x00248140"
+    },
     "result_allow": null,
-    "returns_64": null,
-    "calls_as": null,
-    "caller_aliases": null,
-    "call_copies": null,
-    "call_copies_same_shape": null,
-    "data_copies": null,
-    "split_places": null,
     "more_places": null,
-    "places": null,
-    "place_kinds_as_levels": null,
-    "place_levels": null,
-    "sda": null,
-    "places_are_functions": null,
-    "own_level_first": null,
-    "level_extents": null,
-    "level_short_names": null,
     "asm": {
+      "never_run": "never_run.tsv",
+      "wide_register_calls": true,
+      "wide_call_results": true,
+      "float_parameters_on_calls": true,
       "gp": "0x00248140",
-      "signature_check": null,
-      "params_from_code": null,
-      "stack_arguments": null,
       "retail": {
         "image": "baserom/SCUS_973.53.iso"
       },
       "signatures": {
-        "func_001434C0": null,
-        "func_00147600": null,
-        "func_001765D8": null,
-        "func_0027C5E0": null,
-        "func_00290428": null,
-        "func_L39_004DE950": null,
-        "func_L39_00504950": null,
-        "func_L39_00510878": null,
-        "func_L39_00585820": null,
-        "func_L39_005BA488": null,
-        "func_L39_006D46C0": null,
-        "func_L39_006D9680": null,
-        "func_L39_006DEAE8": null,
-        "func_0012B610": "int (void *, int, void *, unsigned int, void *, unsigned int)",
-        "func_0012C220": "int (void *)",
-        "func_00136ED0": "int (void *, int, void *)",
-        "func_001370B8": "int (void *, void *, void *)",
-        "func_00137370": "int (void *)",
-        "func_00137490": "int (void)",
-        "func_00137520": "int (void)",
-        "func_001375B0": "int (void *, void *, void *)",
-        "func_00137700": "int (int)",
-        "func_00139E08": "int (void)",
-        "func_0014AAB0": "int (void *, int, int)",
-        "func_0014AD08": "int (signed char, void *, int, int, int, void *)",
-        "func_0014ADD0": "int (void *, void *)",
-        "func_0014AF70": "int (void *, void *)",
-        "func_0014B008": "int (void *)",
-        "func_0014B040": "int (void *, void *)",
-        "func_0014B1B8": "int (void *)",
-        "func_0014B218": "int (void *)",
-        "func_0014B448": "int (void *, void *)",
-        "func_0014C950": "int (signed char, void *, int, int, int, int, void *)",
-        "func_0014CAB8": "int (signed char, void *, int, int, int, int, void *)",
-        "func_0015FA68": "void (void)",
-        "func_0015FB40": "int (void *, unsigned int, int, void *)",
-        "func_0015FC18": "void (void *)",
-        "func_00161A18": "int (void *, void *)",
-        "func_0016A778": "int (void *)",
-        "func_0016EC18": "int (int, int, int, int, int, int, int, int, int, int)",
-        "func_0016ED00": "int (void *, int)",
-        "func_0016EE30": "int (void *, void *, int)",
-        "func_0016EEB0": "int (int, void *, void *, void *)",
-        "func_0016EFB0": "int (void *, void *)",
-        "func_0017DFA8": "int (int, int, int, void *)",
-        "func_0017DFE0": "int (void *, void *, void *)",
-        "func_0018E718": "int (void *, void *)",
-        "func_00192550": "void (int)",
-        "func_00192880": "int (void *, int, int, int, int, int)",
-        "func_00195100": "void (void)",
-        "func_00195500": "void (void)",
-        "func_00198388": "int (void *, void *)",
-        "func_001987A0": "void (void *)",
-        "func_0027F628": "void (int, int, int, int, unsigned long long, unsigned long long, float, float, float, float)",
-        "func_0027F9C0": "int (float, float, float, float, int, int, int, int, void *, long long, int)",
-        "func_0027FBA0": "int (float, float, float, float, float, float, int, int, int, int, long long, long long, long long, int)",
-        "func_0027FE48": "void (void *, void *)",
-        "func_00281280": "void (float, float, float, float, unsigned long long, void *, int, int, int, unsigned long long, float, float)",
-        "func_00284FC0": "void (int, void *, float, float, float, float, float)",
-        "func_00285358": "void (int, int, unsigned long long, float, float, float, float, float)",
-        "func_002991F8": "void (int, int, int, int)",
-        "func_L39_004B3710": "int (int, int, int, int, int)",
         "func_L39_004B3918": "void (void)",
-        "func_L39_004B3D28": "int (void *)",
-        "func_L39_004B3D88": "int (int, void *, unsigned short)",
-        "func_L39_0058A828": "void (int, int, int, int, unsigned long long, unsigned long long, float, float, float, float)",
         "func_L39_0058ABC0": "int (int, int, int, int, void *, long long, int, float, float, float, float)",
         "func_L39_0058B4A8": "void (void *, void *)",
-        "func_L39_00599390": "void (int, int)",
         "func_L39_0059BC40": "void (int, void *, float, float, float, float, float)",
         "func_L39_00677D90": "void (void)",
-        "func_L39_00678170": "void (void)",
-        "func_L39_00679130": "void (void *)",
-        "func_L39_00683618": "int (void *, void *)",
-        "func_L39_006837B0": "void (void *)",
-        "func_L39_00683C48": "void (void *)",
-        "func_L39_00687900": "void (void *, int, int, int, float, float, float, float)",
-        "func_L39_00689630": "int (void *, int)",
-        "func_L39_00697028": "void *(void *)",
-        "func_L39_006A8F58": "void (void *)",
-        "func_L39_006ABA88": "void (void *)",
-        "func_L39_006B42E0": "void (void *)",
-        "func_L39_006C0588": "int (void *)",
-        "func_L39_006C1AB0": "int (void *, int, void *)",
-        "func_L39_006C1BD8": "int (void *, int)",
-        "func_L39_006D2750": "int (void *, int, void *, int, int, int, void *)",
-        "func_L39_005883C8": "void (int)",
-        "func_L39_006C0C60": "int (void *, int, int, int)",
-        "func_L39_006C9630": "int (void *)",
-        "func_L39_006C9668": "void (void *, int)",
-        "func_L39_006C9850": "void (void *, int, int)",
-        "func_L39_006C9870": "void (void *, void *)",
-        "func_L39_006C9968": "int (int, void *)",
-        "func_L39_006D0D50": "int (void *, int, void *, int, int, int)",
-        "func_L39_006D12A8": "int (void *, void *, int, int)"
+        "func_L39_00679130": "void (void *)"
       },
       "signatures_why": "the prototypes of the functions the shared multiplayer host files define (gen/host_shared), as those files have them"
     },
     "gp_why": "NTSC-U's level 39 $gp (config/gp.tsv), the program the executable runs its menus in, as PAL's 0x00247FC0 is both",
+    "headers": "../../rac3-pal/headers",
+    "from_assembly": null,
+    "defines": [
+      "INCLUDE_ASM_H",
+      "ASM_FUNC(FOLDER,NAME)=extern int openrac_asm_##NAME",
+      "LINKER_REMNANT(FOLDER,NAME)=",
+      "INCLUDE_RODATA(FOLDER,NAME)=",
+      "TEXT_PADDING(N)=",
+      "TEXT_FILL(N)=",
+      "DNAS_H",
+      "DNAS_BEGIN(fn,n,crypt)=",
+      "DNAS_END_ONCE(fn,n)=",
+      "DNAS_END(fn,n,crypt)=",
+      "DNAS_STRING(text)=((char *)(text))",
+      "DNAS_BYTES(var,...)=do { static unsigned char dnas_bytes[] = {__VA_ARGS__}; (var) = (void *)dnas_bytes; } while (0)",
+      "DNAS_KEY_TABLE(FOLDER,NAME)=extern int openrac_asm_##NAME"
+    ],
+    "derived": {"table": "release_names.json"},
+    "hand": "hand/hand.tsv",
+    "overrides": "hand/overrides.tsv",
+    "own_units": "hand/units.tsv",
+    "hand_shared": {"dir": "../../rac3-pal/mp/hand", "names": "hand/names.tsv"},
+    "hand_why": "the port's C for this program's own library routines, in PAL's names (rac3-pal/mp/hand); a row ../../hand/ is a routine the boot program has too, whose C it takes",
+    "ps2_float": ["func_0012D9B8", "func_0013D528", "func_0013D590", "func_0013D7B0", "func_00184D50", "func_00184D70", "func_00185410", "func_00185570", "func_00280A60",
+      "func_L39_0051AC58", "func_L39_0051BFA8", "func_L39_00537208", "func_L39_00537398", "func_L39_0054C760", "func_L39_0056E670", "func_L39_005C5838", "func_L39_005F9EF0", "func_L39_0062A9B8", "func_L39_0062C118", "func_L39_00643980", "func_L39_00671A50", "func_L40_004314B0"],
+    "ps2_float_why": "added to PAL's: the voice codec's levels and sums, the twins of rac3-pal's func_00125578, func_00130130 and func_0038DF80, and NTSC-U's own C (src/us/levels) of the level functions in PAL's list that have no pair",
+    "second_w": {"func_L39_00537398": [7]},
+    "set_aside_c": {"except": ["src/mp_core/input/keyboard_lookup_key.c"]},
+    "records_by_address": true,
+    "variadic_thunks": true,
+    "ps2_float_helpers": true,
     "host_dir": "../host",
     "host_shared": [
       "../../rac3-pal/host"
     ],
     "host_why": "the shared host C (rac3-pal's), read through rac3-ntsc's host/rac3_names.tsv, as the NTSC-U program's own",
-    "relocate": [
-      2366336,
-      7340032
-    ],
+    "relocate": [2366336, 7340032],
     "relocate_why": "the programs' range from level 39's .lit, NTSC-U's 0x00241B80 (its level ELF; PAL's .lit starts at 0x00241A00, the boot program's rule: the first loaded program's .lit), up to 0x00700000 as PAL's",
     "inner_extents": {
       "places": "config/us/levels/functions.tsv"
     },
     "level_copies": {
-      "places": "config/us/levels/functions.tsv"
+      "places": "config/us/levels/functions.tsv",
+      "run_c": true
     },
+    "same_c": {
+      "func_00183C2C": "func_00183C28"
+    },
+    "same_c_why": "calls go 4 bytes past the catalogue's start of the routine: past the stack move that ends the function before",
     "retail_patches": null,
-    "retail_patches_why": "rac3-pal's table puts NTSC-U's 60 Hz numbers into PAL's code (tables/pal60.tsv): NTSC-U's code has them already."
+    "retail_patches_why": "rac3-pal's table puts NTSC-U's 60 Hz numbers into PAL's code (tables/pal60.tsv): NTSC-U's code has them already.",
+    "calls_as_why": "NTSC-U C that names a function by a story level's copy, which the menus' level has at another row of the catalogue: the function its own jal reaches there (0x0059A088, 0x005A6F30 and 0x005994D8)",
+    "calls_as": {
+      "func_L39_00587B70": {
+        "func_L01_0042D280": "func_L39_005FD728"
+      },
+      "func_L39_005D3F98": {
+        "func_L01_0042D280": "func_L39_005FD728"
+      },
+      "func_L39_005E08C8": {
+        "func_L01_003116E8": "func_L39_005E0C68"
+      },
+      "func_L39_005F0F68": {
+        "func_0039FBD8": "func_L39_005F0A38",
+        "func_L01_004A6F58": "func_L39_005F0A38"
+      },
+      "func_L39_00600690": {
+        "func_L01_0042D280": "func_L39_005FD728"
+      },
+      "func_L39_006041A0": {
+        "func_L01_0042D280": "func_L39_005FD728"
+      },
+      "func_L39_006053A8": {
+        "func_L40_004D7EC8": "func_L39_006056F8"
+      },
+      "func_L41_0041AE28": {
+        "func_L39_005C5FC8": "func_L39_005C3D70"
+      },
+      "func_L39_0059A090": {
+        "func_L01_003DDC50": "func_L39_0059A088"
+      },
+      "func_L39_00619880": {
+        "func_L01_00433038": "func_L39_005A6F30"
+      },
+      "func_L39_00619968": {
+        "func_L01_00418028": "func_L39_005994D8"
+      }
+    }
+  },
+  "mp_twins": {
+    "about": "The multiplayer programs' own \"twins\": functions map.tsv has no pair for, PAL's name and NTSC-U's, the evidence. A call to the one, or its address, is the other's.",
+    "func_0012D4D0": {
+      "is": "func_0012D4D0",
+      "why": "the timer setters' store in kernel mode (func_0012D540, func_0012D550 and func_0012D560 jump to it): the same instructions at the same address on both discs, 0x0012D4D0 to 0x0012D53C"
+    },
+    "func_001B8C20": {
+      "is": "func_001B8DA0",
+      "why": "SHA-1's block function, among the network library's data, which map.tsv does not cover: the same instructions 0x180 further on NTSC-U's disc, and run on random blocks they give the same as PAL's (rt_sha1_update and rt_sha1_final call it there)"
+    },
+    "func_001BAB70": {
+      "is": "func_001BACF0",
+      "why": "SHA-1's byte order, among the network library's data, which map.tsv does not cover: the same instructions 0x180 further on NTSC-U's disc, and run on random blocks they give the same as PAL's (rt_sha1_update and rt_sha1_final call it there)"
+    },
+    "func_001BABA0": {
+      "is": "func_001BAD20",
+      "why": "SHA-1's digest by bytes, among the network library's data, which map.tsv does not cover: the same instructions 0x180 further on NTSC-U's disc, and run on random blocks they give the same as PAL's (rt_sha1_final calls it there)"
+    },
+    "func_001BAC40": {
+      "is": "func_001BADC0",
+      "why": "MD5's block function, among the network library's data, which map.tsv does not cover: the same instructions 0x180 further on NTSC-U's disc, and run on random blocks they give the same as PAL's (rt_md5_update calls it there)"
+    },
+    "func_001BB9F0": {
+      "is": "func_001BBB70",
+      "why": "MD5's digest by bytes, among the network library's data, which map.tsv does not cover: the same instructions 0x180 further on NTSC-U's disc, and run on random blocks they give the same as PAL's (rt_md5_final calls it there)"
+    },
+    "func_0027B1C0": {
+      "is": "func_0027B200",
+      "why": "the start-up screens (front_end.c): main (func_00193390) keeps its address, 0x0027B200 on NTSC-U's disc, and calls it; NTSC-U's C is src/us/mp_core/0027B200.c"
+    },
+    "func_L39_004F7690": {
+      "is": "func_L39_004F7490",
+      "why": "the DNAS library's strcpy, in both catalogues' row of the string compare before it (PAL's func_L39_004F7678, NTSC-U's func_L39_004F7478, 68 bytes with the same instructions): 0x18 into it on both discs"
+    },
+    "func_004F7690": {
+      "is": "func_L39_004F7490",
+      "why": "func_L39_004F7690 as func_L39_004F7660's C names it, without its level: the jal of NTSC-U's func_L39_004F7460 goes to 0x004F7490"
+    },
+    "func_L01_0046F2B8": {
+      "is": "func_L01_0046BBE8",
+      "why": "the 83rd of the particle updates level 39's table function writes (func_L39_005C31D8): it stores 0x005CE0B8 there on NTSC-U's disc, func_L01_0046BBE8's place in level 39"
+    },
+    "func_L39_00613990": {
+      "is": "func_L01_00515798",
+      "why": "func_L39_0060F588's last call by name, which PAL's C has as this one: it goes to 0x00611278 on NTSC-U's disc, func_L01_00515798's place in level 39"
+    }
+  },
+  "mp_globals": {
+    "about": "The multiplayer programs' own \"globals\".",
+    "D_001159B0": {
+      "is": "0x001159B0",
+      "why": "the block func_L39_005F3A08 hands to its first call: 0x001159B0 in the instructions of both discs"
+    }
   },
   "mp_addresses": {
     "about": "NTSC-U's address of a multiplayer executable global the host C writes as RAC3_MADDR(address) that rac3_mp_pairs.py does not pair: PAL's address, NTSC-U's, why.",
@@ -1848,6 +2938,10 @@
       "is": "0x0024145C",
       "why": "the level whose program is loaded: read at $gp - 0x6CE4 in both cores (PAL 0x00199150, 0x002945BC, 0x00295534 with $gp 0x00247FC0; NTSC-U 0x00199290, 0x00295524 with $gp 0x00248140)"
     },
+    "0x0024D580": {
+      "is": "0x0024D780",
+      "why": "the particles' texture table: the same instruction of the same code, func_0028F0A8 (NTSC-U func_0028F068) +0x4C4, a lui and an addiu of $at"
+    },
     "0x004B0A98": {
       "is": "0x004B0918",
       "why": "level 39 keyboard pages selected by func_L39_006AA0F0. Verified the 45 English keys at 0x004B0918 in the US level ELF and the four following 0x208-byte tables by unique byte matches on both discs"
@@ -1865,8 +2959,41 @@
       "why": "Metropolis' death height: read at $gp + 0x170 at one place of each disc's map 44 (PAL 0x005309A0 with $gp 0x00247FC0, NTSC-U 0x0052E120 with $gp 0x00248140)"
     }
   },
+  "own_units": {
+    "func_L09_00385020": {
+      "c": "levels_385020.c",
+      "why": "the search for the best thing to aim at, which the catalogue has two rows for: Kerwan's func_L16_00398500 (PAL's func_L09_003861F8 is one function of both levels) is the same code at level 16's addresses"
+    },
+    "func_L01_00474030_004681E8": {
+      "c": "extern void func_L01_00474038(s32, f32 *, f32 *, void *, f32, f32); void func_L01_00474030_004681E8(s32 a, f32 *b, f32 *c, void *d, f32 e, f32 f) { func_L01_00474038(a, b, c, d, e, f); }",
+      "why": "func_L01_004681E8 calls it: the two empty instructions in front of func_L01_00474038, which run on into it"
+    }
+  },
+  "overrides": {
+    "func_L01_003E2218": {
+      "c": "s32 func_L01_003E2218(s32 a) { return ((s32 (*)(s32))func_003BD360_003E4008)(a); }",
+      "why": "a one-line call the catalogue folds: level 39's copy (0x005185D0) calls func_L39_005190F8, the address of errno, which the DNAS library's C reads (only NTSC-U has that C). The decompilation's C, level 1's, returns nothing"
+    },
+    "func_L01_00410800": {
+      "c": "s32 func_L01_00410800(s32 a, s32 b, s32 c) { return ((s32 (*)(s32, s32, s32))func_003896E8_00412E30)(a, b, c); }",
+      "why": "the same: level 39's copy (0x00518768) calls func_L39_00519860, which reads an IP address and returns whether it is one"
+    },
+    "func_003BF568": {
+      "c": "void func_003BF568(StreakParticleUs *p) { f32 w = p->v30.w; if (w < p->v10.z || p->v10.x < 0.0f || p->v10.y < 0.0f || 1024.0f < p->v10.x || 1024.0f < p->v10.y) { func_003CD4A0((s32)p); return; } p->v20.x += p->v30.x; p->v20.y += p->v30.y; p->v20.z += p->v30.z; p->v20.w = 0.0f; p->v10.x += p->v30.x; p->v10.y += p->v30.y; p->v10.z += p->v30.z; p->v30.z -= 0.0027222224f; }",
+      "in": "src/us/boot_elf",
+      "why": "the executable's own copy of the front end's func_003B9DA8, below"
+    },
+    "func_003B9DA8": {
+      "c": "void func_003B9DA8(StreakParticleMotionUs *p) { f32 w = p->v30.w; if (w < p->v10.z || p->v10.x < 0.0f || p->v10.y < 0.0f || 1024.0f < p->v10.x || 1024.0f < p->v10.y) { func_003C7CE0((s32)p); return; } p->v20.x += p->v30.x; p->v20.y += p->v30.y; p->v20.z += p->v30.z; p->v20.w = 0.0f; p->v10.x += p->v30.x; p->v10.y += p->v30.y; p->v10.z += p->v30.z; p->v30.z -= 0.00272222236f; }",
+      "in": "src/us/frontbin",
+      "why": "rac3-pal's hand/frontbin_3BF2A0.c with NTSC-U's number: a drifting screen particle's trail takes the w of the speed, 0, as the disc's VU0 registers have it. The decompilation's inline assembly does not say which register the sum is in, and hostgen kept the trail's own w"
+    }
+  },
   "result_allow": {
     "about": "Rows NTSC-U's checks/result_allow.tsv takes besides rac3-pal's: \"caller callee\": why 0 is right.",
-    "func_L39_00519E98 func_1488A8": "the multiplayer executable's function (I5BOOTN.ELF), which NTSC-U's port does not translate (release_carry_rac3.py absent()): its stub hands back 0, so the error code the multiplayer menu's C reads is 0, no error, as it was before this call's caller had its C"
+    "func_L01_00410800 func_L01_0040D310": "a one-line call that stands for one in each level: this callee, level 1's, returns nothing and no caller there reads it; level 39's callee does return a value (\"overrides\")",
+    "func_L39_00519E98 func_1488A8": "the multiplayer executable's function (I5BOOTN.ELF), which NTSC-U's port does not translate (release_carry_rac3.py absent()): its stub hands back 0, so the error code the multiplayer menu's C reads is 0, no error, as it was before this call's caller had its C",
+    "func_L39_005C0100 func_00194B28": "the multiplayer executable's function (I5BOOTN.ELF), which NTSC-U's port does not translate (release_carry_rac3.py absent()): its stub hands back 0, a read from the disc that is over, and the stub of func_00194A60 never starts one",
+    "func_L39_00606D90 func_00194B28": "the multiplayer executable's function (I5BOOTN.ELF), which NTSC-U's port does not translate (release_carry_rac3.py absent()): its stub hands back 0, a read from the disc that is over, and the stub of func_00194A60 never starts one"
   }
 }

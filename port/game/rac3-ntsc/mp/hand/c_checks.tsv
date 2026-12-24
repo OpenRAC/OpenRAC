@@ -1,0 +1,40 @@
+# How the C of hand.tsv, overrides.tsv and units.tsv is checked against NTSC-U's multiplayer program
+# (discdiff.py --game port/game/rac3-ntsc/mp --gen, which says what the columns are). The seed files are
+# beside the C (checks/), in PAL's names. func_00195528 has no row: the C hands its chain to the port's
+# KickVif0Chain, where the disc's code writes the channel's registers and waits.
+# name	instructions run	args	seed file (checks/)	run on the disc's side	note
+func_00120420	0	pw	strings.h
+func_001209C0	0	ppw	strings.h
+func_0015C0C4	0	p	integers.h
+func_0015C144	0	pp	integers.h
+func_0015C1C4	0	pw	integers.h
+func_0015C2FC	0	pw	integers.h
+func_0015C448	0	pp	integers.h
+func_0015C4CC	0	ppw	integers.h
+func_0015C568	0	pp	integers.h
+func_0015C5EC	0	ppw	integers.h
+func_0015C688	262	pp	integers.h	func_0015C0C4	the other 5 clear whole words after a shift by one bit, which has none
+func_0015CAB4	0	ppp	integers.h	func_0015C0C4,func_0015B860,func_0011D534
+func_0015CC7C	0	pppp	integers.h	func_0015C0C4,func_0015B860,func_0011D534,func_0015C688
+func_0012D9B8	169		func_00125578.h		the callback's arguments are not compared, only which it is
+func_0012DC60	0		func_00125820.h
+func_0013D528	0	pp
+func_0013D590	0	ppf
+func_0013D7B0	42	ppf	func_00130130.h	func_0013D5E8
+func_00140308	0	pp	func_00140308.h
+func_0016EA98	20				the other one is padding
+func_00184D50	0	f	voice.h
+func_00184D70	0	f	voice.h
+func_00185020	0	pwi	voice.h
+func_001850E8	0	ppi	voice.h
+func_001851F8	0	pwi	voice.h
+func_00185270	0	pppf	voice.h
+func_00185410	0	fpipif	voice.h
+func_00185570	0	ppi	voice.h
+func_00280A60	0	ff
+func_00122848	746	pppp	printf.h		the other 20 are padding and a switch's default no number base reaches
+func_00191B68	85	iwpi	func_00191A78.h		the other 5 are padding and the default of a switch over the map's four columns
+func_00191EA8	0	ppi	func_00191DB8.h
+func_00132100	0	f	func_00132100.h	func_00132040
+func_L39_005E66C0	0	piii
+func_L39_00669538	0		func_L39_0066BE40.h

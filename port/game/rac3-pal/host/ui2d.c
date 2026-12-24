@@ -2387,12 +2387,14 @@ static int hud_quad_turned(
 }
 
 /* Wraps the boot program's turned HUD quad, at the boot program's HUD depth. */
-void func_00397A18(float x, float y, float w, float h, float ang, int tw, int th, long long tex0) {
+void func_00397A18(
+    float x, float y, float w, float h, float ang, int tw, int th, unsigned long long tex0
+) {
     const float s = func_0038D490(ang), c = func_0038D478(ang);
     const uint32_t z = GREF(uint32_t, RAC3_ADDR(0x001D9E94u));
 
     /* A quad the window does not draw goes out as the game's packet. */
-    if (!hud_quad_turned(kBoot.cursor, x, y, w, h, s, c, tw, th, (unsigned long long)tex0, z)) {
+    if (!hud_quad_turned(kBoot.cursor, x, y, w, h, s, c, tw, th, tex0, z)) {
         func_00397A18__game(x, y, w, h, ang, tw, th, tex0);
     }
 }
@@ -2585,27 +2587,30 @@ void mp_func_L39_00592AC8(
         return r >= 0 ? r : name##__game(x, y, w, h, t0, t1, t2, snap, sx, sy, sw, sh, dx, dy);    \
     }
 
-/* The core's has C, which names the floats first (rac3-decomp's mp_core/font/glyph_draw.c). */
-int mp_func_0027FB60(
-    float sx,
-    float sy,
-    float sw,
-    float sh,
-    float dx,
-    float dy,
-    int x,
-    int y,
-    int w,
-    int h,
-    long long t0,
-    long long t1,
-    long long t2,
-    int snap
-) {
-    const int r = glyph_shadowed(x, y, w, h, t0, t1, t2, snap, sx, sy, sw, sh, dx, dy);
-    return r >= 0 ? r
-                  : mp_func_0027FB60__game(sx, sy, sw, sh, dx, dy, x, y, w, h, t0, t1, t2, snap);
-}
+/* The core's and level 39's are the game's C, which names the floats first (rac3-decomp's
+ * mp_core/font/glyph_draw.c). */
+#define MP_GLYPH_SHADOWED_C(name)                                                                  \
+    int name(                                                                                      \
+        float sx,                                                                                  \
+        float sy,                                                                                  \
+        float sw,                                                                                  \
+        float sh,                                                                                  \
+        float dx,                                                                                  \
+        float dy,                                                                                  \
+        int x,                                                                                     \
+        int y,                                                                                     \
+        int w,                                                                                     \
+        int h,                                                                                     \
+        long long t0,                                                                              \
+        long long t1,                                                                              \
+        long long t2,                                                                              \
+        int snap                                                                                   \
+    ) {                                                                                            \
+        const int r = glyph_shadowed(x, y, w, h, t0, t1, t2, snap, sx, sy, sw, sh, dx, dy);        \
+        return r >= 0 ? r : name##__game(sx, sy, sw, sh, dx, dy, x, y, w, h, t0, t1, t2, snap);    \
+    }
+
+MP_GLYPH_SHADOWED_C(mp_func_0027FB60)
 
 #define MP_GLYPH_QUAD(name, cursor)                                                                \
     void name(                                                                                     \
@@ -2787,7 +2792,7 @@ MP_WIDGET_SPRITE(mp_func_L39_006005E8, MP_MENUS_CURSOR)
 
 /* Level 39's one-colour and shadowed glyphs, inside its prints. */
 MP_GLYPH(mp_func_L39_0058BBB0)
-MP_GLYPH_SHADOWED(mp_func_L39_0058BF70)
+MP_GLYPH_SHADOWED_C(mp_func_L39_0058BF70)
 
 /* The multiplayer maps' copies of level 39's 2D layer (mp/maps.py, host/mp_maps.h: each map's place
  * of each), drawn as level 39's: its cursor and HUD tables relocated to the map's (OPENRAC_LDATA(39,

@@ -504,6 +504,14 @@ def carry_config(p: Pairing, cfg: dict, version: str) -> dict:
     if cfg.get("extra_params"):
         out["extra_params"] = {k2: v for k, v in cfg["extra_params"].items()
                                if (k2 := (k if k.startswith("#") else p.function(k, "extra_params")))}
+    # hostgen.json "doubles_as_integers": the same.
+    if cfg.get("doubles_as_integers"):
+        out["doubles_as_integers"] = {key: carry_list(p, names, "doubles_as_integers")
+                                      for key, names in cfg["doubles_as_integers"].items()}
+    # hostgen.json "second_w": the same functions.
+    if cfg.get("second_w"):
+        out["second_w"] = {new: places for name, places in cfg["second_w"].items()
+                           if (new := p.function(name, "second_w"))}
     # "jump_tables": the release's own file beside its hostgen.json, which jumptables.py writes from the
     # release's disc (its tables hold the release's addresses; the labels are the C's).
     if cfg.get("jump_tables"):

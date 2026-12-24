@@ -252,6 +252,8 @@
 #define RAC3_MADDR_0x00192D18u 0x00192E08u
 /* the function's pair: the same instructions, the only place they occur */
 #define RAC3_MADDR_0x001981D8u 0x00198318u
+/* the same instruction of the same code: func 0x00126958 (NTSC-U 0x00126958) +0x48, 2 of 2 places agree */
+#define RAC3_MADDR_0x0019DCFCu 0x0019DE7Cu
 /* the same instruction of the same code: func 0x001619B8 (NTSC-U 0x001619B8) +0x8, 4 of 4 places agree */
 #define RAC3_MADDR_0x001A2A58u 0x001A2BD8u
 /* the same instruction of the same code: func 0x0017DFA8 (NTSC-U 0x0017DFA8) +0x10, 5 of 5 places agree */
@@ -340,6 +342,10 @@
 #define RAC3_MADDR_0x00244428u 0x00244628u
 /* the same instruction of the same code: func 0x00284D30 (NTSC-U 0x00284D70) +0x20, 2 of 2 places agree */
 #define RAC3_MADDR_0x0024442Cu 0x0024462Cu
+/* the same instruction of the same code: func 0x0028F0A8 (NTSC-U 0x0028F068) +0x0, 2 of 2 places agree */
+#define RAC3_MADDR_0x00244528u 0x00244728u
+/* the same instruction of the same code: func 0x0028F0A8 (NTSC-U 0x0028F068) +0x14, 2 of 2 places agree */
+#define RAC3_MADDR_0x00244530u 0x00244730u
 /* the same instruction of the same code: func 0x00297978 (NTSC-U 0x00297958) +0x58, 10 of 10 places agree */
 #define RAC3_MADDR_0x00244658u 0x00244858u
 /* the same instruction of the same code: func 0x00297978 (NTSC-U 0x00297958) +0x38, 2 of 2 places agree */
@@ -350,6 +356,8 @@
 #define RAC3_MADDR_0x00248130u 0x002482B0u
 /* release.json: level 39's eight weapon name texts: the only place in each disc's level 39 program that holds 0xAA3, 0xB8, 0xD31, 0xD32, 0xD2F, 0xD30, 0x14D4, 0x38 */
 #define RAC3_MADDR_0x00248450u 0x002485A0u
+/* release.json: the particles' texture table: the same instruction of the same code, func_0028F0A8 (NTSC-U func_0028F068) +0x4C4, a lui and an addiu of $at */
+#define RAC3_MADDR_0x0024D580u 0x0024D780u
 /* the start of the payload's record at PAL 0x0027B100 (NTSC-U 0x0027B200) */
 #define RAC3_MADDR_0x0027B100u 0x0027B200u
 /* the end of the payload's record at PAL 0x0027B100 (NTSC-U 0x0027B200, 0x257C8 bytes) */

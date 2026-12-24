@@ -363,6 +363,12 @@ uint32_t openrac_guest_ram_size = 0x02000000u;
 /* Forgets the kept images: none here. */
 void openrac_game_images_forget(void) {}
 
+/* render.c's routines the levels never run report themselves: none may run here. */
+void openrac_guest_reach_first(openrac_reach_site* site) {
+    fprintf(stderr, "%s ran\n", site->name);
+    exit(1);
+}
+
 /* No load is running. */
 gaddr rac3_loading_state(void) {
     return 0;

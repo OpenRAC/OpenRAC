@@ -17,15 +17,12 @@ PAL disc (below).
 
 ## Running it
 
-The functions with no C are translated from the game's own instructions: from the player's disc
-image when the build is given one (`tools/build_port.py rac3-pal --disc IMAGE`, or
-`-DOPENRAC_RAC3_PAL_RETAIL_IMAGE=IMAGE`), else from `boot_elf.elf`, the unpacked game the
-decompilation's setup puts in `games/rac3/decomp/baserom/`. The disc's executable is the loader,
-which carries the game WAD-compressed at file offset `0x7080`; hostgen.json's `asm` `loader` says
-where, and which of its records are code (`core.text`, `.text`) and which to leave out (the VU
-microcode), and `retail.py` (`loader_parts`) unpacks it as `host/entry.c` does at run time. Both
-give the same C (compared 2026-11-19: every generated file equal but for the source's name in its
-comments).
+Both programs are C: hostgen stops when their code reaches a function that has none
+(`checks/assembly_allow.tsv`, `mp/checks/assembly_allow.tsv`), as rac1's and rac2's do, and the build needs no disc.
+The disc's executable is the loader, which carries the game WAD-compressed at file offset `0x7080`; hostgen.json's
+`asm` `loader` says where, and which of its records are code (`core.text`, `.text`) and which to leave out (the VU
+microcode). `host/entry.c` unpacks it at run time, and `retail.py` (`loader_parts`) does for the checks that compare
+the C with the disc ([discdiff.py](../../tools/hostgen/README.md)).
 
 ```sh
 cmake --preset release && cmake --build --preset release --target openrac-rac3-pal
@@ -48,37 +45,22 @@ the port is early. The game draws a level's world from them ([Drawing the levels
 
 ### In an installed launcher
 
-An installer's copy (CI's `launcher.yml`, `tools/bundle_standalone.py`) carries both programs built
-without the disc, as Going Commando's once were: the functions the decompilation has only in
-assembly are called through slots (`asm_interface.json` and `mp/asm_interface.json`, hostgen's
-`asmext.py`). Once the game is set up from the disc, *Build the game from your disc*
-(`tools/asm_part.py build rac3-pal`) translates them from the player's disc with the copy's Python
-(`asmdev.py`, from the programs the build pickled) and compiles them with the Zig it carries
-(`tools/part-zig`: its Clang and lld) into one library for both programs,
-`<data>/asm-part/<tag>/libopenrac-rac3-pal-part.dll` (`.so` on Linux, `.dylib` on macOS). The tag
-names the kit and tools it was built from, so another launcher version builds its own; *Play*
-waits for it and passes it to the game (`--asm-part`). Nothing of the disc is in the installer.
-The part is compiled with the free headers in Zig's release and links no C library: its
-functions stay hidden, and it fills each program's slots by name through the one function the
-program exports for it (`<prefix>openrac_asm_fill`). On Windows a program exports only what its
-`asm_part_exports.def` names (a PE file holds at most 65,535 names: too few to export each slot
-of the multiplayer program and what its translations call). Android's APK carries the PAL
-programs the same way, and builds the part on the device with its Zig (tools/build_android.py).
+An installer's copy (CI's `launcher.yml`, `tools/bundle_standalone.py`) and Android's APK carry both programs whole:
+there is no part to build from the player's disc.
 
-After a sync that changes what the asm stage sees, or a change to hostgen.json's `"asm"`, write
-both interfaces again with the disc (each hostgen.json in turn, `mp/hostgen.json` with
-`mp/asm_interface.json`):
+The interfaces (`asm_interface.json`, `mp/asm_interface.json`) keep the parameters that the disc's code gives a
+function with C (`"extra"`), so that the build without the disc writes the same C. After a sync that changes what the
+asm stage sees, or a change to hostgen.json's `"asm"`, write both again with the disc (each hostgen.json in turn):
 
 ```sh
-python3 port/tools/hostgen/hostgen.py --game port/game/rac3-pal/hostgen.json \
+python3 port/tools/hostgen/hostgen.py --game port/game/rac3-pal/mp/hostgen.json \
     --source games/rac3/decomp --out <work> --retail-image <iso> \
-    --asm-interface-out port/game/rac3-pal/asm_interface.json
+    --asm-interface-out port/game/rac3-pal/mp/asm_interface.json
 ```
 
 Each interface holds a fingerprint of the program it was written from and of the `"asm"`
 settings (`"program"`): a build without the disc stops when either is no longer that one, so CI
-says when they are stale. It also carries the parameters the asm stage gives a function with C
-(`"extra"`, read from the disc's code), so the build without the disc writes the same C.
+says when they are stale.
 
 During the transition to readable C names, the [address view](../../tools/hostgen/README.md#preparing-the-sources)
 preserves local typedef names. These can differ even for two callers of the same function.
@@ -86,17 +68,12 @@ To support both revisions, first run the command above with the older source and
 its interface in a work directory. Run it again for the same disc and program with the
 new source, adding `--asm-interface-base <older-interface.json>`. The second run writes
 both fingerprints and the differing signatures. The build without the disc checks
-the full fingerprint. The part built later from the player's disc checks the matching
-set of signatures.
+the full fingerprint.
 Use this procedure for the main and multiplayer programs on both discs. A single
 run without `--asm-interface-base` writes a single revision's interface.
 
-Then write the `asm_part_exports.def` files again from a Windows build without the disc:
-`tools/asm_part.py kit rac3-pal --build <build> --out <kit> --zig <zig>`, then
-`tools/asm_part.py exports rac3-pal --disc <iso> --kit <kit> --out <work>` (names only).
-
 For a wrapped assembly function, an old-style declaration such as `int f()` does
-not describe the arguments of its `__game` body. When checking the interface,
+not describe the arguments of its `__game` body. When checking NTSC-U's interface,
 look for six arguments on `func_L01_004215C0` (SendImage) and five on
 `func_003D3CB0__frontbin` (coll_line). Calling SendImage without its
 arguments can crash the game while Veldin loads.
@@ -182,12 +159,12 @@ libraries are the boot program's SDK build at other addresses, its own program a
 programs over `0x00241A00`: level 39 is the multiplayer menus, 40 to 55 the maps.
 
 The port builds both into one program. `mp/hostgen.json` (beside this file's, listed in its
-`executables`) translates the multiplayer game from the disc's own instructions, every C name with
-`mp_` before it (`"prefix"`): the executable read from the disc image (`asm` `retail` `executable`),
-its entries found by its calls and by the code addresses its data holds (`discover_entries`,
-`discover_pointers`), and level 39's program with it (`levels`, `discover_levels`), its functions
-named `func_L39_...` as the catalogue would. cmake/Games.cmake writes it into `gen/mp` and compiles
-it into the game's library with the boot program.
+`executables`) translates the multiplayer game from the decompilation's C, every C name with
+`mp_` before it (`"prefix"`): its executable (`src/mp_core`), level 39's program and the maps' own code. A function
+that it shares with the main game, at another address, runs the main game's C (`mp/game_copies.tsv`,
+`game_copies_rac3.py`), and what has no C in the decompilation has the port's (`mp/hand/`). `mp/never_run.tsv` lists
+the functions with no C that nothing runs, and why (`never_run.py`). cmake/Games.cmake writes it into `gen/mp` and
+compiles it into the game's library with the boot program.
 
 `mp/libraries.tsv` is the boot program's rows at the multiplayer addresses, each found by the
 instructions (the boot program's function against this one's, immediates and call targets masked;
@@ -254,7 +231,7 @@ fallback would return zero, which the caller accepts as a file descriptor.
 
 The maps (levels 40 to 53 on PAL: 40 to 49 online and LAN, 50 to 53 their split-screen builds) are
 translated as level 39 is, each from its own program at its own addresses (`func_L40_...`):
-`mp/maps.py` writes them into `mp/hostgen.json` (`retail` `levels`, `discover_levels`, each map's
+`mp/maps.py` writes them into `mp/hostgen.json` (`retail` `levels`, each map's
 entry as a root, `level_copies`) and the rows at the end of
 `mp/libraries.tsv`, from rac3-decomp's catalogue. Every map carries a copy of the engine level 39
 carries too, so the port stands level 39's host C in for each map's copy (`host/mp_maps.c`, the 2D
@@ -369,6 +346,7 @@ vertical blank callback (`func_0013D208`).
     `python3 port/tools/hostgen/hostgen.py --game port/game/rac3-pal/hostgen.json --source
     games/rac3/decomp --out <work> --retail-image <iso> --patched-c-out
     port/game/rac3-pal/tables/pal60_c.tsv` (then the interfaces below).
+  - `retail_patches` `c_by_hand` lists the hand C (`hand/`) written with the new numbers already.
   - `tables/pal60_by_hand.tsv` holds what the tool cannot prove by itself, with a reason a row.
     Where PAL's code has a timing number and another one in one register, its rows move a few
     instructions, so that each gets its own.
@@ -497,7 +475,7 @@ vertical blank callback (`func_0013D208`).
 | | |
 |---|---|
 | `libraries.tsv` | 204 library entry points, found by their instructions against rac2-ntsc's and rac1-pal's tables, by shape where the SDK version differs, by RPC function number (libmc), and by the game's own calls (libpad) |
-| `hand/` | hostgen.json `hand`: C for 70 routines the decompilation keeps as hand-written assembly (ASM_FUNC), so the disc build no longer translates them: the frame-time scaling, countdown and memory routines of the boot program, frontbin and the levels, the matrix copies, libmpeg's motion compensation and an IPU interrupt handler. Each is checked with `port/tools/hostgen/handdiff.py` against the translation of the retail routine (`hand/hand.tsv` says how); none is a function the PAL 60 Hz patch changes. NTSC-U still translates them (rac3-ntsc's release.json) |
+| `hand/` | hostgen.json `hand`: C for 281 routines the decompilation keeps as hand-written assembly (ASM_FUNC), so the disc build no longer translates them: the frame-time scaling, countdown and memory routines of the boot program, frontbin and the levels, the matrix copies, libmpeg's motion compensation and an IPU interrupt handler. Each is checked with `port/tools/hostgen/handdiff.py` against the translation of the retail routine (`hand/hand.tsv` says how) or, for the rows of `hand/checks.tsv`, with [discdiff.py](../../tools/hostgen/README.md#checking-hand-c-against-the-disc) against the disc's own instructions; `hand/overrides.tsv` has the four that are C around inline assembly. What a routine leaves in a register for nobody (a `w`, a cache's second word) is 0 or the same leftover in the C; its row says so. The tie and shrub routines only the replaced draw passes call are host rows, not C (`host/render.c`). NTSC-U reads the same C for the routines its disc has too ([rac3-ntsc](../rac3-ntsc/README.md#one-tree-for-both-discs)) |
 | `host/rac3_version.h` | PAL's switch for the host C, which is both discs': NTSC-U ([rac3-ntsc](../rac3-ntsc/README.md)) compiles the same files with its own names and addresses. An address of the game's memory is written `RAC3_ADDR(0x...u)` (PAL's value); after adding one, or a library row, run `release_carry_rac3.py` (rac3-ntsc's README) |
 | `host/entry.c` | the loader's unpacking, crt0, InitSystemCallTableAddress (no kernel to scan) |
 | `host/dma.c` | sceDmaSend leaving CHCR as the DMAC does (the VIF1 handler retires the frame's wait mask from it), KickVif0Chain |
@@ -538,34 +516,25 @@ records. Frontbin's program entry is release-specific metadata, not the boot fro
 address ([program entry](docs/PROGRAMS.md)); the tests do not run
 LoadExec or the real function registry.
 
-`hostgen.json` also lists `from_assembly` (C that forwards registers or has VU0 inline assembly,
-translated from its instructions), `candidate_folders_left_out` (the NTSC-U drafts of boot_elf and
-frontbin give way to the programs' own instructions, which the build reads from the disc: some
-drafts were far from PAL's code and crashed frontbin's start-up and the level loading screen), `executable_extents` (names the C only declares inside another
-function start nothing) and `unpassed_registers` (a K&R call's missing arguments are the
-caller's registers).
-translated from its instructions), `executable_extents` (names the C only declares inside another
+`hostgen.json` also lists `executable_extents` (names the C only declares inside another
 function start nothing), `unpassed_registers` (a K&R call's missing arguments are the
-caller's registers), `candidate_scopes` (frontbin's drafts are for frontbin only: its functions
+caller's registers), `fallen_results` (a function that ends without a return gives its last call's
+result, as `$v0` does), `candidate_scopes` (frontbin's drafts are for frontbin only: its functions
 share the boot program's addresses but not their code) and `asm.signatures` (a translated
 function's arguments and result the decompilation's declarations do not give: the text widget's
 draw hands its second argument on, and the font's width wrappers return the width they forward).
 
-A function hostgen cannot translate from the disc (a system call, COP0, a VU0 microprogram, a
-variadic function, a register no caller passes), C it cannot translate, or a name no code is at,
-becomes a stub that returns 0 and does nothing. With the disc, the build stops when the program's code calls one that
-has neither C of the port's own (a host row) nor a row with its reason in `checks/stub_allow.tsv`
-(hostgen's `stub_allow` guard), as Ratchet & Clank's and Going Commando's builds stop on their
-`assembly_allow` guard. The multiplayer levels' calls (39 to 55, which this program's sources hold
+C that hostgen cannot translate, or a name no code is at, becomes a stub that returns 0 and does nothing. The
+build stops when the program's code calls one that has neither C of the port's own (a host row) nor a row with its
+reason in `checks/stub_allow.tsv` (hostgen's `stub_allow` guard; `mp/checks/stub_allow.tsv` for the multiplayer
+program), and when it reaches a function with no C at all (the `assembly_allow` guard, as Ratchet & Clank's and
+Going Commando's builds do). The multiplayer levels' calls (39 to 55, which this program's sources hold
 too) are set apart (`stub_callers_left_out`): the multiplayer executable runs that code, where
 its calls into the engine core reach its own functions. The kernel's start-up and cache routines
 are bound to the port's (`libraries.tsv`), sbrk and printf are `host/kernel.c`'s and
 `host/print.c`'s, and the outline about two circles (VU0 microprogram 0xF10, an arc sine) is
 `host/trig.c`'s, in the boot program and in level 39's and each map's copies.
-NTSC-U's build does not run the guard yet (its `release.json` `stub_allow_why`): its code calls
-stubs PAL's does not, which want C or a reason each first. Nor does the multiplayer program
-(`mp/`): most of the stubs its report lists as reached are addresses of the maps' data
-(0x0028xxxx to 0x0029xxxx) that its code passes as arguments and never calls.
+NTSC-U's build runs both guards too, with PAL's reasons.
 
 ## Signatures of the code from assembly
 
@@ -1071,8 +1040,7 @@ the game's list. This replaces the console's 16:9 switch, which the port keeps o
 Cross or Right steps a setting forward, Left goes back, and Triangle returns to
 Audio / Visual with Video selected. The two volume sliders return with it.
 On PAL, `port/tools/game_checks/rac3/pause_video.py` exercises this path from Veldin,
-including the HUD row that appears in widescreen. For a bundled game, supply
-the same `--asm-part` path as Play.
+including the HUD row that appears in widescreen.
 
 The pause menu draws over the world it paused on, as Going Commando's (rac2/host/picture.c): when
 it opens the game reads the frame buffer back to main memory in 64 x 64 tiles
@@ -1098,7 +1066,9 @@ Where one last place or an infinity decides what the game does, `hostgen.json` `
 computes a function's whole arithmetic as the EE does (openrac/ps2float.h): this file's for the
 boot program, frontbin and the single-player levels, `mp/hostgen.json`'s for the multiplayer
 executable's level 39 and maps (each map's copy by its own name, from the catalogue's places);
-release_carry_rac3.py carries both to NTSC-U, its maps 54 and 55 included. The lists follow Going
+release_carry_rac3.py carries both to NTSC-U, its maps 54 and 55 included. This file's also names
+every function of `tables/pal60_c.tsv` with float arithmetic, so its results are the disc's to the
+last bit. The lists follow Going
 Commando's (rac2-ntsc/hostgen.json) and Ratchet & Clank's (rac1-pal's FastTweenColor):
 
 | Going Commando (USA v1.01) | Up Your Arsenal (PAL) | Why |

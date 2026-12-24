@@ -73,7 +73,9 @@ def cname(symbol: str) -> str:
 VA_LIST_NAMES = ("va_list", "__builtin_va_list", "__gnuc_va_list")
 
 
-_UNIT_LEVEL = re.compile(r"(?:^|/)(?:L|levels/)(\d\d)_")
+# A level's C file (src/levels/shared/L01_0041BFE8.c, src/levels/39_multiplayer_menu/..., and rac3
+# NTSC-U's own files of one function: src/us/levels/func_L16_004AB458.c, func_U_L07_003AE498.c).
+UNIT_LEVEL = re.compile(r"(?:^|/)(?:L|levels/|us/levels/func_(?:U_)?L)(\d\d)_")
 _LEVEL_NAME = re.compile(r"(?:func|FUN)_L(\d\d)_")
 
 
@@ -127,6 +129,8 @@ class Function:
     vu0_asm: tuple = ()
     # the unit's static helpers it calls whose inline assembly runs VU0 instructions (vu0_helpers)
     vu0_via: tuple = ()
+    # the parameters that are records its callers pass by address (records_by_address): sig has them as pointers
+    by_address: frozenset = frozenset()
 
 
 # The primary's C under the release's name for a place (release.py: FUN_<place>, F<hash>_FUN_<place>).
@@ -142,12 +146,17 @@ class Program:
     sizes: dict[str, int] = field(default_factory=dict)  # catalogued symbol -> bytes
     # Executable copies of level functions (release catalogue boot: places): symbol -> [address].
     boot_places: dict[str, list[int]] = field(default_factory=dict)
+    # The units of hostgen.json "frontbin_copies": a copy with C of the decompilation's too runs the port's own.
+    copy_units: set[str] = field(default_factory=set)
     splits: dict[str, list] = field(default_factory=dict)  # symbol -> places split off to variants
     # hostgen.json "folded_wrappers": wrappers whose level copies call different functions; translated
     # from assembly, their calls go where the running copy's jal goes (asmc.py)
     folded_wrappers: set = field(default_factory=set)
     split_parent: dict[str, str] = field(default_factory=dict)  # a variant -> the symbol it was split from
     split_twin: dict[str, str] = field(default_factory=dict)  # an executable function -> the variant at its level copies
+    # A map's copy with a name of its own, or an entry past a function's first instructions -> the function whose C it
+    # runs (hostgen.json "level_copies" "run_c", "same_c").
+    copy_of: dict[str, str] = field(default_factory=dict)
     symbols: dict[str, int] = field(default_factory=dict)  # other named globals -> address
     typedefs: dict[str, set] = field(default_factory=dict)  # name -> desugared type strings
     host: set = field(default_factory=set)  # functions the port writes by hand (port/game/<game>/)
@@ -178,6 +187,7 @@ class Program:
     level_names: dict = field(default_factory=dict)  # a level's build's name -> (overlay, address)
     splits_keep_names: bool = False  # hostgen.json: a level's name of a split place is the variant
     level_data: dict = field(default_factory=dict)  # level -> {data name in its files: address there}
+    release_places: bool = False  # the places are a release's own ("places_in_release"): lower.py, _file_level
     small_copies_own_data: int = 0  # hostgen.json: level functions up to this many bytes
     level_hooks_by_registers: bool = False  # hostgen.json: call level hooks with the EE argument registers
     # hostgen.json "variadic_thunks": a variadic function called through its code address goes by
@@ -190,6 +200,12 @@ class Program:
     # hostgen.json "global_views": a datum's name with a word after its number (D_001A7390_sda) is
     # that datum's (lower.py GLOBAL_VIEW). Only Going Commando sets it.
     global_views: bool = False
+    # --literals-apart: the functions whose numbers discdiff.py --search tries (lower.py).
+    literals_apart: set = field(default_factory=set)
+    # hostgen.json "ps2_float_helpers": the static helpers a "ps2_float" function reaches compute as the EE too.
+    ps2_float_helpers: bool = False
+    # hostgen.json "records_by_address": a record of more than eight bytes is passed as the address of a copy.
+    records_by_address: bool = False
     # hostgen.json "sda": {"story_gp": ..., "gp": ...}: a $gp slot named after its address under
     # another program's $gp (rac3-decomp's D_001E1B48_sda, $gp + 0x5298) is at this program's $gp
     # plus the same offset (data_address). None: the name's number is the address.
@@ -299,6 +315,19 @@ class Program:
             # A place in a level this executable does not load (hostgen.json "place_levels"): none here.
             return []
         return named
+
+    def run_places(self, symbol: str) -> list[tuple[int, int]]:
+        """Where a function's C runs: its places, and those of the levels' copies split from it that run its C
+        (copy_of). With its copies apart, func_L39_005A8280, which makes a moby, has the menu's place alone; read as
+        the menu's own, it looked for the maps' mobys at the menu's address of the table, and no player was made."""
+        copies = getattr(self, "copies_by_parent", None)
+        if copies is None or copies[0] != len(self.copy_of):
+            by_parent: dict[str, list] = {}
+            for name, parent in self.copy_of.items():
+                by_parent.setdefault(parent, []).extend(p for p in self.places.get(name, ()) if p[0] >= 0)
+            copies = self.copies_by_parent = (len(self.copy_of), by_parent)
+        places = self.code_places(symbol)
+        return places + sorted(set(copies[1].get(symbol, ())) - set(places))
 
     def size_of(self, symbol: str) -> int | None:
         """A function's size in bytes, by any spelling code_places knows (func_L01_004B8ED0_003F08C8,
@@ -554,7 +583,7 @@ class Program:
         m = pattern.match(sym) if pattern else None
         if m is None or (len(m.group("addr")) == 8 and int(m.group("addr"), 16) in self.executable_starts):
             return sym
-        found = _UNIT_LEVEL.search(unit) or _LEVEL_NAME.match(function)
+        found = UNIT_LEVEL.search(unit) or _LEVEL_NAME.match(function)
         if found is None:
             return sym
         address = int(m.group("addr"), 16)
@@ -573,7 +602,7 @@ class Program:
         m = pattern.match(sym) if pattern else None
         if m is None or not self.bare_names_in_level_0:
             return None
-        found = _UNIT_LEVEL.search(unit) or _LEVEL_NAME.match(function)
+        found = UNIT_LEVEL.search(unit) or _LEVEL_NAME.match(function)
         address = int(m.group("addr"), 16)
         if found is None or address in self.executable_starts or self.by_place.get((int(found.group(1)), address)):
             return None
@@ -1239,12 +1268,15 @@ def tail_callee(program: Program, f: Function) -> Function | None:
     static of the unit, the unit's level's own copy, else the program's function; None if none."""
     sym = program.aliases.get((f.unit, f.tail), f.tail)
     sym = program.level_copy_named(f.unit, sym) or sym
-    sym = program.level_short_name(f.unit, sym, f.symbol)
     # A level unit's bare name of a front-end function is the level's copy (kind_renames), when that
-    # copy has C (frontbin_copies.tsv): its result is the copy's C's (L16_003E6D40.c's closing
-    # func_00382760 is func_L01_00443E10, void, not the boot program's s32 func_00382760).
+    # copy has C (frontbin_copies.tsv) or is the port's: its result is the copy's (L16_003E6D40.c's
+    # closing func_00382760 is func_L01_00443E10, void, not the boot program's s32 func_00382760).
+    # Never the level's own function at that number, as lower.py reads the call: NTSC-U's level 1 has
+    # another function at 0x003C9888, an int one, and func_L01_004AD960 returned a void call's result.
     renamed = program.kind_renames.get(sym) if level_unit(f.unit) else None
-    if renamed is not None and getattr(program.functions.get(renamed), "unit", None) is not None:
+    if renamed is None:
+        sym = program.level_short_name(f.unit, sym, f.symbol)
+    elif renamed in program.host or getattr(program.functions.get(renamed), "unit", None) is not None:
         sym = renamed
     g = program.statics.get((f.unit, sym))
     if g is None:
@@ -1345,6 +1377,82 @@ def uninherit_void_results(program: Program) -> list[str]:
     return changed
 
 
+_SIZES = {"char": 1, "signed char": 1, "unsigned char": 1, "short": 2, "unsigned short": 2, "int": 4,
+          "unsigned int": 4, "long": 4, "unsigned long": 4, "float": 4, "long long": 8, "unsigned long long": 8,
+          "double": 8}
+
+
+def record_sizes(ast: dict):
+    """A function from a type of this unit to the least it can take in memory, for records_by_address: the fields'
+    sizes without padding, a type it does not know (a vector mode, a bit-field) counting nothing. Too little, never
+    too much."""
+    records: dict[str, dict] = {}
+    types: dict[str, str] = {}
+    unsure: set[str] = set()   # typedefs whose attributes change what their type says
+    for d in ast.get("inner", ()):
+        if d.get("kind") == "RecordDecl" and d.get("completeDefinition"):
+            records[d.get("id")] = d
+            if d.get("name"):
+                records[f"{d.get('tagUsed')} {d['name']}"] = d
+        elif d.get("kind") == "TypedefDecl":
+            types[d["name"]] = d["type"].get("desugaredQualType", d["type"]["qualType"])
+            for c in d.get("inner", ()):
+                owned = c.get("ownedTagDecl")
+                if owned and owned.get("id") in records:
+                    records[f"{owned.get('tagUsed') or records[owned['id']].get('tagUsed')} {d['name']}"] = records[owned["id"]]
+                    if not owned.get("name"):
+                        types[d["name"]] = f"{records[owned['id']].get('tagUsed')} {d['name']}"
+                if c.get("kind") == "ModeAttr":
+                    unsure.add(d["name"])
+
+    def least(t: ctype.Type, depth: int = 0) -> int:
+        if depth > 16:
+            return 0
+        if isinstance(t, ctype.Ptr):
+            return 4
+        if isinstance(t, ctype.Arr):
+            return (int(t.size) if isinstance(t.size, int) or str(t.size or "").isdigit() else 0) * least(t.of, depth + 1)
+        if not isinstance(t, ctype.Base):
+            return 0
+        if t.name in _SIZES:
+            return _SIZES[t.name]
+        if t.name.startswith("enum "):
+            return 4
+        d = records.get(t.name)
+        if d is None:
+            text = types.get(t.name)
+            if text is None or t.name in unsure or text == t.name:
+                return 0
+            try:
+                return least(ctype.parse(text), depth + 1)
+            except ctype.TypeError_:
+                return 0
+        sizes = []
+        for f in d.get("inner", ()):
+            if f.get("kind") == "FieldDecl" and not f.get("isBitfield"):
+                try:
+                    sizes.append(least(ctype.parse(f["type"].get("desugaredQualType", f["type"]["qualType"])), depth + 1))
+                except ctype.TypeError_:
+                    sizes.append(0)
+        return max(sizes, default=0) if d.get("tagUsed") == "union" else sum(sizes)
+
+    return least
+
+
+def by_address(program: Program, sig: Signature, least) -> tuple[Signature, frozenset]:
+    """hostgen.json "records_by_address": SIG with each parameter that is a record of more than eight bytes as the
+    pointer the EE's callers pass (its ABI, EABI: a record that does not fit a register goes by its address, and
+    the function takes a copy), and which those are. LEAST: record_sizes. A record it cannot size stays a record."""
+    if not getattr(program, "records_by_address", False) or not sig.prototyped:
+        return sig, frozenset()
+    which = frozenset(i for i, p in enumerate(sig.params)
+                      if isinstance(p, ctype.Base) and canon(p, program.typedefs) is None and least(p) > 8)
+    if not which:
+        return sig, which
+    return replace(sig, params=tuple(ctype.Ptr(ctype.Base("void")) if i in which else p
+                                     for i, p in enumerate(sig.params))), which
+
+
 def index_unit(program: Program, unit: str, ast: dict) -> list[str]:
     """Adds one unit's definitions and declarations. Returns problems found."""
     problems = []
@@ -1362,6 +1470,7 @@ def index_unit(program: Program, unit: str, ast: dict) -> list[str]:
         except ctype.TypeError_:
             return t
 
+    least = record_sizes(ast) if getattr(program, "records_by_address", False) else None
     # The unit's static definitions by name: a definition's derived names include theirs (derived_uses).
     statics = {d.get("name", ""): d for d in by_id.values() if d.get("storageClass") == "static" and has_body(d)}
     for decl in ast.get("inner", ()):
@@ -1407,6 +1516,9 @@ def index_unit(program: Program, unit: str, ast: dict) -> list[str]:
             continue
         sig = replace(sig, ret=own_type(sig.ret), params=tuple(own_type(p) for p in sig.params))
         static = decl.get("storageClass") == "static"
+        addressed: frozenset = frozenset()
+        if not static:
+            sig, addressed = by_address(program, sig, least)
         if has_body(decl) and not static:
             sym = program.grouped(unit, sym)
         if has_body(decl):
@@ -1431,7 +1543,7 @@ def index_unit(program: Program, unit: str, ast: dict) -> list[str]:
                                               calls=direct_calls(decl, by_id),
                                               derived=derived_uses(decl, statics),
                                               vu0_asm=vu0_assembly(decl, statics),
-                                              vu0_via=vu0_helpers(decl, statics))
+                                              vu0_via=vu0_helpers(decl, statics), by_address=addressed)
         else:
             f = program.functions.get(sym)
             if f is None:
@@ -1510,7 +1622,7 @@ def read_places(path: Path, program: Program) -> int:
 def named_level(name: str) -> int | None:
     """The level a catalogue name gives (func_L39_005189A0, D_L01_001DFD00, a unit's
     src/levels/shared/L01_0041BFE8.c or src/levels/39_multiplayer_menu/...), or None."""
-    m = re.match(r"(?:func|FUN|D)_L(\d\d)_", name) or _UNIT_LEVEL.search(name)
+    m = re.match(r"(?:func|FUN|D)_L(\d\d)_", name) or UNIT_LEVEL.search(name)
     return int(m.group(1)) if m else None
 
 
@@ -1592,12 +1704,21 @@ def read_level_twins(path: Path, program: Program) -> int:
     return len(program.level_twins)
 
 
-def read_call_copies(path: Path, program: Program) -> int:
+def read_call_copies(path: Path, program: Program, misnamed: Path | None = None) -> int:
     """The calls that differ between the places of a folded function (call_copies.tsv, written by
-    copycalls.py): (caller, callee) -> (home, canon, size, own, exe)."""
+    copycalls.py): (caller, callee) -> (home, canon, size, own, exe). misnamed: rows of the same
+    columns for calls whose C names another wrapper of the same shape than the disc's code calls
+    (hostgen.json "misnamed_calls"); the caller's code addresses follow them too."""
     program.call_copies = {}
     program.call_copy_callees = {}
-    for line in path.read_text().splitlines():
+    program.misnamed_calls = {}
+    lines = path.read_text().splitlines()
+    if misnamed is not None:
+        extra = misnamed.read_text().splitlines()
+        lines += extra
+        program.misnamed_calls = {tuple(row[:2]): int(row[5], 16) for row in (line.split("\t") for line in extra)
+                                  if len(row) > 5 and not row[0].startswith("#")}
+    for line in lines:
         if line.startswith("#") or not line.strip():
             continue
         # An eighth column (call_copies_rac3.py): the jals where a copy calls it.
@@ -1625,6 +1746,10 @@ def call_copy(program: Program, caller: str | None, callee: str, exe_target: int
     if not rows or caller is None:
         return None
     row = rows.get((caller, callee))
+    if row is not None and (caller, callee) in getattr(program, "misnamed_calls", {}):
+        # Written by hand for this very call: no shape to check (rac3's draw callback adders, whose
+        # level 3 copy has no function of its own to compare).
+        return row
     if row is None:
         for overlay, address in program.code_places(callee):
             row = rows.get((caller, overlay, address))
@@ -1652,7 +1777,7 @@ def _misnamed_call_copy(program: Program, caller: str, callee: str):
     listed = program.call_copy_callees.get(caller) if getattr(program, "call_copy_callees", None) else None
     if not listed or any(name == callee for name, _ in listed):
         return None
-    levels = {o for o, _ in program.code_places(caller)}
+    levels = {o for o, _ in program.run_places(caller)}
     callee_places = program.code_places(callee)
     if not levels or levels & {o for o, _ in callee_places}:
         return None
@@ -1723,8 +1848,10 @@ def split_places(program: Program, name: str, variant: str, places: list[tuple[i
     if name in program.places:
         program.places[name] = [p for p in program.places[name] if p not in places]
     program.places[variant] = places
-    if name in program.sizes:
-        program.sizes[variant] = program.sizes[name]
+    # A front end's function the levels carry is under the levels' name for it (func_00392C48, read_places).
+    size = program.sizes.get(name) or program.sizes.get(getattr(program, "kind_renames", {}).get(name, ""))
+    if size:
+        program.sizes[variant] = size
     program.splits.setdefault(name, []).extend(places)
     program.split_parent[variant] = name
 
@@ -1771,14 +1898,14 @@ def merge(into: Program, part: Program) -> list[str]:
             continue
         have.asm = have.asm or f.asm
         if f.unit is not None:
-            if have.unit is not None and have.unit != f.unit:
+            if have.unit is not None and have.unit != f.unit and f.unit not in into.copy_units:
                 problems.append(f"{sym} is defined in {have.unit} and in {f.unit}; keeping the first")
                 continue
             declared = have.declared + f.declared
             into.functions[sym] = Function(sym, f.sig, f.unit, asm=have.asm, declared=declared, tail=f.tail,
                                            forwards=f.forwards, returns=f.returns, arg_area=f.arg_area,
                                            calls=f.calls, derived=f.derived, vu0_asm=f.vu0_asm,
-                                           vu0_via=f.vu0_via)
+                                           vu0_via=f.vu0_via, by_address=f.by_address)
         else:
             have.declared.extend(f.declared)
             if have.unit is None and have.declared:

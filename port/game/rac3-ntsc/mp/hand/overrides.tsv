@@ -1,0 +1,17 @@
+# The port's own C in place of the decompilation's in NTSC-U's multiplayer program (hostgen.json "overrides"),
+# as hand.tsv: the two printf (they step through a va_list as the console keeps one, where the host's
+# is another) and the keyboard's search with its caller, which hands it a record by value there; the
+# calls of pow and sqrt with an error to report, whose matched C has neither the doubles nor the result; and the
+# networked units' update, whose C hands a callback nothing where the console has the unit's object. The three
+# vector routines (func_0013D508 and the next two) are inline VU0 assembly there; nothing calls them.
+# name	file
+func_00122848	../../hand/boot_11C180.c
+func_001235B8	../../hand/boot_11CEF0.c
+func_00136C98	mp_core_136C98.c
+func_00136CB0	mp_core_136C98.c
+func_0013D508	mp_core_13D508.c
+func_0013D568	mp_core_13D508.c
+func_0013D5A8	mp_core_13D508.c
+func_00191B68	mp_core_191A78.c
+func_00191EA8	mp_core_191A78.c
+func_L39_00669538	mp_levels_66BE40.c

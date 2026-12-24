@@ -193,6 +193,50 @@ int func_L39_005EDE28(void) {
     return 0;
 }
 
+/* The boot program's tie and shrub passes and frontbin's copies, in their DrawFrames (func_00388ED8
+ * and func_00388AF8), as the levels'. The loading screen's draw flags leave both out. */
+void func_003DA0A8(void) {
+    openrac_game_draw(OPENRAC_DRAW_TIES);
+}
+
+/* frontbin's tie pass. */
+void func_003D9CF0__frontbin(void) {
+    openrac_game_draw(OPENRAC_DRAW_TIES);
+}
+
+/* The boot program's shrub pass. */
+void func_003DF2E0(void) {
+    openrac_game_draw(OPENRAC_DRAW_SHRUBS);
+}
+
+/* frontbin's shrub pass. */
+void func_003DEF28__frontbin(void) {
+    openrac_game_draw(OPENRAC_DRAW_SHRUBS);
+}
+
+/* The hand-written VU0 routines only those four passes call: they build the console's packets, so
+ * the port never runs them (Going Commando's are in rac2/host/handasm_vu0.c). Each reports if
+ * anything ever reaches it. */
+#define REPLACED(name, caller)                                                                     \
+    void name(void) {                                                                              \
+        static openrac_reach_site site =                                                           \
+            {#name,                                                                                \
+             "unreachable",                                                                        \
+             "a renderer only " caller " calls, which the port replaces",                          \
+             0,                                                                                    \
+             0};                                                                                   \
+        openrac_guest_reach(&site);                                                                \
+    }
+
+REPLACED(func_003DA1E0, "func_003DA0A8")
+REPLACED(func_003DB148, "func_003DA0A8")
+REPLACED(func_003DC518, "func_003DA0A8")
+REPLACED(func_003D9E28__frontbin, "func_003D9CF0__frontbin")
+REPLACED(func_003DAD90__frontbin, "func_003D9CF0__frontbin")
+REPLACED(func_003DC160__frontbin, "func_003D9CF0__frontbin")
+REPLACED(func_003DF348, "func_003DF2E0")
+REPLACED(func_003DEF90__frontbin, "func_003DEF28__frontbin")
+
 /* SkyDrawShell(shell) (func_002E3940): the window draws the shell with the matrix the sky code
  * built for it. The sky is the world's first pass, so its camera is the world's. */
 int rac3_sky_draw_shell(int shell, gaddr matrix) {

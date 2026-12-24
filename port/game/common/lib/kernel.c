@@ -245,8 +245,9 @@ int openrac_lib_GetThreadId(void) {
 /* Semaphores: counted, never waited on (one thread). */
 /* The semaphores the port can hand out at once; id is slot + 1. */
 #define MAX_SEMAS 32
-/* Each semaphore's count, and whether its slot is taken. */
+/* Each semaphore's count, the most and the first count it was made with, and whether its slot is taken. */
 static int semas[MAX_SEMAS];
+static int sema_limits[MAX_SEMAS][2];
 static int sema_used[MAX_SEMAS];
 
 int openrac_lib_CreateSema(gaddr params) { /* CreateSema: {count, max_count, init_count, ...} */
@@ -257,6 +258,8 @@ int openrac_lib_CreateSema(gaddr params) { /* CreateSema: {count, max_count, ini
         if (!sema_used[i]) {
             sema_used[i] = 1;
             semas[i] = GREF(int, params + 8);
+            sema_limits[i][0] = GREF(int, params + 4);
+            sema_limits[i][1] = semas[i];
             return i + 1;
         }
     }
@@ -825,6 +828,20 @@ int openrac_lib_PollSema(int id) { /* PollSema */
     }
 
     return -1;
+}
+
+/* ReferSemaStatus (0x47): the semaphore's 0x18-byte record (count, most, first count, threads waiting,
+ * attributes, option) and its id, or negative for one nothing made. No thread ever waits here. */
+int openrac_lib_ReferSemaStatus(int id, gaddr info) { /* ReferSemaStatus */
+
+    /* The console refuses an id no CreateSema gave. */
+    if (id < 1 || id > MAX_SEMAS || !sema_used[id - 1]) {
+        return -1;
+    }
+
+    const int status[6] = {semas[id - 1], sema_limits[id - 1][0], sema_limits[id - 1][1]};
+    memcpy(G(info), status, sizeof status);
+    return id;
 }
 
 /* The system settings word (GetOsdConfigParam 0x4B, SetOsdConfigParam 0x4A):

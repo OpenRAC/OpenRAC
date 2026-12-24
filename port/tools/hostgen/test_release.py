@@ -161,6 +161,18 @@ class ReleaseNames(unittest.TestCase):
         with self.assertRaises(ValueError):
             r.splice("void keep(void)\n{\n}\n", "src/game/00344848.c")
 
+    def test_a_gone_definition_the_file_still_uses_leaves_its_prototype(self):
+        """The multiplayer voice code installs the vblank handler defined above it."""
+        r = release.Release({"gone": ["func_0019BD50"]})
+        text = "s32 func_0019BD50(s32 cause)\n{\n    ticks++;\n    return 0;\n}\nvoid start(void)\n{\n    AddHandler(func_0019BD50);\n}\n"
+        out = r.splice(text, "src/mp_core/net/voice.c")
+        self.assertNotIn("ticks", out)
+        self.assertTrue(out.startswith("s32 func_0019BD50(s32 cause);\n"), out)
+        self.assertEqual(out.count("\n"), text.count("\n"))
+        # Declared elsewhere in the file, or named in a comment only: nothing is added.
+        self.assertNotIn("(s32 cause);", r.splice("s32 func_0019BD50();\n" + text, "src/mp_core/net/voice.c"))
+        self.assertNotIn("(s32 cause)", r.splice(text.replace("AddHandler(func_0019BD50);", "/* func_0019BD50 */"), "src/x.c"))
+
     def test_a_gone_old_style_definition_is_left_out(self):
         r = release.Release({"gone": ["func_L39_006D80C8"]})
         text = "void func_L39_006D80C8(arg0)\nS *arg0;\n{\n    arg0->f10 = 0;\n}\nvoid keep(void)\n{\n}\n"

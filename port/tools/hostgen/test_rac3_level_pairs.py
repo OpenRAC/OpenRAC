@@ -27,6 +27,14 @@ class ReadersTest(unittest.TestCase):
                             "short\trow\n")
             self.assertEqual(lp.catalogue(path), {"func_L03_00300000": (40, {3: 0x300000, 5: 0x310000})})
 
+    def test_the_instruction_after_a_call_completes_its_argument(self):
+        """lui a0, 0x27; jal; addiu a0, 0x6E60 (the call's argument); addiu a0, 4 (after it: no address)."""
+        code = [0x3C040027, 0x0C132BA4, 0x24846E60, 0x24840004]
+        self.assertEqual(lp.formed(code, 0x001DC8B0), {0x00276E60: [2]})
+        # An upper half loaded there is there after the call; one from before it is not.
+        code = [0x3C040027, 0x0C132BA4, 0x3C030020, 0x24840004, 0x24630008]
+        self.assertEqual(lp.formed(code, 0x001DC8B0), {0x00200008: [4]})
+
     def test_a_level_without_a_gp_row_takes_the_default(self):
         with tempfile.TemporaryDirectory() as temp:
             (Path(temp) / "config").mkdir()

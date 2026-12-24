@@ -23,6 +23,13 @@ function's code that holds such a number comes from one of those literals and is
 
 The answer is kept in a table (hostgen.json "retail_patches" "c", written with the disc by
 `hostgen.py --patched-c-out`), so a build without the disc translates the same functions from C.
+Where the same number is changed in some places of the C only, or is worked out into another
+instruction, this cannot tell which literal is which. The original compiler can: literal_proof.py
+changes one literal at a time, compiles the function and keeps the change that gives the patched
+code word for word. Its rows name the literals ("#12>i27": the function's literal 12, as
+literal_uses counts them, becomes 27; "#24>f3B32673A" a float's bits), and --patched-c-out keeps them
+while their fingerprint holds.
+
 Each row holds a fingerprint of the function's literals: a change to the C makes it stale, and the
 build says so (as asm_interface.json's fingerprint does).
 """
@@ -372,6 +379,16 @@ def _float_text(bits: int) -> str:
 def apply(uses: list[dict], change: dict) -> int:
     """Writes the new numbers into the literals' nodes. The count of literals changed."""
     n = 0
+    for k, (kind, new) in change.get("n", {}).items():
+        node = uses[k]["node"]
+        if kind == "i":
+            node["value"] = str(new)
+        else:
+            if node["kind"] == "IntegerLiteral" and bits_float(new) != int(bits_float(new)):
+                # `x = 1` whose new number is a fraction: a float literal in its place
+                node.update(kind="FloatingLiteral", type={"qualType": "float"})
+            node["value"] = str(int(bits_float(new))) if node["kind"] == "IntegerLiteral" else _float_text(new)
+        n += 1
     for u in uses:
         node = u["node"]
         if u["kind"] == "float" and u["bits"] in change["f"]:
@@ -390,6 +407,7 @@ def apply(uses: list[dict], change: dict) -> int:
 def format_change(change: dict) -> str:
     items = [f"f{old:08X}>{new:08X}" for old, new in sorted(change["f"].items())]
     items += [f"i{old}>{new}" for old, new in sorted(change["i"].items())]
+    items += [f"#{k}>{kind}{new if kind == 'i' else f'{new:08X}'}" for k, (kind, new) in sorted(change.get("n", {}).items())]
     return " ".join(items)
 
 
@@ -397,6 +415,9 @@ def parse_change(text: str) -> dict:
     change = {"f": {}, "i": {}}
     for item in text.split():
         old, new = item[1:].split(">")
+        if item[0] == "#":
+            change.setdefault("n", {})[int(old)] = (new[0], int(new[1:]) if new[0] == "i" else int(new[1:], 16))
+            continue
         if item[0] == "f":
             change["f"][int(old, 16)] = int(new, 16)
         else:
@@ -407,7 +428,8 @@ def parse_change(text: str) -> dict:
 HEADER = ("# Functions whose retail_patches words hostgen writes into their C's literals instead of\n"
           "# translating them from the patched code (patched_c.py; written by hostgen.py --patched-c-out\n"
           "# with the disc, never by hand): function, fingerprint of its literals, the numbers changed\n"
-          "# (f: a float's bits, i: an immediate; the code's old > new).\n")
+          "# (f: a float's bits, i: an immediate; the code's old > new; #: the literal of that number in\n"
+          "# the function, proved by literal_proof.py with the original compiler).\n")
 
 
 def write(path: Path, rows: dict[str, tuple[str, dict]]) -> None:

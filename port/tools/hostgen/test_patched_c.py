@@ -12,10 +12,12 @@ import struct
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import lower  # noqa: E402
 import patched_c  # noqa: E402
 from patched_c import ADDIU, LUI, ORI, SLTI  # noqa: E402
 
@@ -139,6 +141,20 @@ class Decide(unittest.TestCase):
             patched_c.write(path, rows)
             self.assertEqual(patched_c.read(path), rows)
 
+    def test_a_row_names_its_literals(self):
+        """Only the literal a "#" item names changes, not another of the same number."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "table.tsv"
+            rows = {"func_00100000": ("0123456789abcdef",
+                                      {"f": {}, "i": {}, "n": {1: ("i", 5), 2: ("f", patched_c.float_bits(0.25))}})}
+            patched_c.write(path, rows)
+            self.assertIn("#1>i5 #2>f3E800000", path.read_text())
+            change = patched_c.read(path)["func_00100000"][1]
+            self.assertEqual(change, rows["func_00100000"][1])
+        uses = [int_use(6, 6), int_use(6, 6), float_use(0.3)]
+        self.assertEqual(patched_c.apply(uses, change), 2)
+        self.assertEqual([u["node"]["value"] for u in uses], ["6", "5", "0.25"])
+
 
 @unittest.skipUnless(shutil.which("clang"), "needs Clang")
 class Literals(unittest.TestCase):
@@ -164,6 +180,22 @@ class Literals(unittest.TestCase):
         self.assertEqual(patched_c.bits_float(uses[1]["bits"]), -0.5)
         self.assertTrue(uses[2]["integral"])
         self.assertTrue(uses[3]["folded"] and uses[4]["folded"])
+
+
+class PatchedSymbolTest(unittest.TestCase):
+    """Whose words a definition's literals take: a level's copy with a type of its own calls its C, front_L01_...."""
+
+    def symbol(self, name: str, static: bool, names: list[str]) -> str:
+        unit = types.SimpleNamespace(ast={"inner": [{"name": n} for n in names]}, _defined_symbol=lambda decl: decl["name"])
+        decl = {"name": name, "storageClass": "static"} if static else {"name": name}
+        return lower.Unit._patched_symbol(unit, decl)
+
+    def test_symbols(self):
+        both = ["front_L01_004050C0", "func_L01_004050C0"]
+        self.assertEqual(self.symbol("front_L01_004050C0", True, both), "func_L01_004050C0")
+        self.assertEqual(self.symbol("func_L01_004050C0", False, both), "")
+        self.assertEqual(self.symbol("func_L01_004050C0", False, both[1:]), "func_L01_004050C0")
+        self.assertEqual(self.symbol("helper", True, both), "")
 
 
 if __name__ == "__main__":

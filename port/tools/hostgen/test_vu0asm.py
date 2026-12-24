@@ -113,7 +113,6 @@ class CommittedPolicy(unittest.TestCase):
         config = json.loads((folder / "hostgen.json").read_text(encoding="utf-8"))
         rows = [line.split("\t", 1) for line in (folder / "checks/vu0_inline.tsv").read_text(
             encoding="utf-8").splitlines() if line and not line.startswith("#")]
-        self.assertTrue(rows)
         self.assertEqual(len({row[0] for row in rows}), len(rows))
         for name, reason in rows:
             with self.subTest(name=name):
@@ -170,6 +169,20 @@ class NativeArithmetic(unittest.TestCase):
         ], vu0asm.FunctionState(), vu_flush=False)
         result = self.execute("float out[4] = {0}, a[4] = {1, 2, 3, 9}, b[4] = {0.5f, -1, 0.25f, 7};", body)
         self.assertEqual(result, [1.5, 1.0, 3.25, 9.0])
+
+    def test_an_output_that_is_also_an_input_keeps_its_own_tail(self):
+        # push = place + push: one variable, one register, so its w stays push's.
+        same = memory(0, "out", True)
+        body = vu0asm.lower_statement("vadd.xyz %0, %1, %2", [
+            same, memory(1, "a"), memory(2, "out")
+        ], vu0asm.FunctionState(), vu_flush=False)
+        result = self.execute("float out[4] = {0.5f, -1, 0.25f, 7}, a[4] = {1, 2, 3, 9};", body)
+        self.assertEqual(result, [1.5, 1.0, 3.25, 7.0])
+
+    def test_a_negated_vector_keeps_its_own_tail(self):
+        body = vu0asm.lower_statement("vsub.xyz %0, $vf0, %1", [memory(0, "out", True), memory(1, "a")],
+                                      vu0asm.FunctionState(), vu_flush=False)
+        self.assertEqual(self.execute("float out[4] = {0}, a[4] = {1, -2, 3, 9};", body), [-1.0, 2.0, -3.0, 9.0])
 
     def test_a_read_write_partial_output_keeps_its_own_tail(self):
         output = memory(0, "out", True)

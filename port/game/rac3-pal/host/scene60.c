@@ -315,10 +315,10 @@ void rac3_scene60_pose(gaddr moby, Rac3Scene60Copy copy) {
  * program's copy, the front end's and the levels'. */
 void func_0039A818__game(void);
 void func_0039A438__frontbin__game(void);
-int func_L01_0042C4E8__game(void);
+void func_L01_0042C4E8__game(void);
 void func_003A70C8__game(void);
 void func_003A6CC8__frontbin__game(void);
-int func_L01_004AF6A8__game(void);
+void func_L01_004AF6A8__game(void);
 
 void func_0039A818(void) {
     func_0039A818__game();
@@ -330,11 +330,9 @@ void func_0039A438__frontbin(void) {
     spread_block(SCENE);
 }
 
-int func_L01_0042C4E8(void) {
-    const int result = func_L01_0042C4E8__game();
-
+void func_L01_0042C4E8(void) {
+    func_L01_0042C4E8__game();
     spread_block(LEVEL_SCENE);
-    return result;
 }
 
 void func_003A70C8(void) {
@@ -347,9 +345,7 @@ void func_003A6CC8__frontbin(void) {
     spread_block(SCENE);
 }
 
-int func_L01_004AF6A8(void) {
-    const int result = func_L01_004AF6A8__game();
-
+void func_L01_004AF6A8(void) {
+    func_L01_004AF6A8__game();
     spread_block(LEVEL_SCENE);
-    return result;
 }

@@ -1,0 +1,9 @@
+{
+ "about": "The numbers rac3-decomp's voice C (src/mp_core/voice/fft.c) writes as a name with no address of eight digits: where each transform starts in VU0's program memory, which its linker script gives. By hand, from the instructions of func_001841B8 and func_001842A0. And the certificate store's default callback, a function its C (x509_store_get_by_subject.c) names as data: func_L39_004F2398.",
+ "values": {
+  "D_00000000_b": "0x00000000",
+  "D_850": "0x00000850",
+  "D_DD8": "0x00000DD8"
+ },
+ "level_data": {"39": {"D_L39_004F2398": "0x004F2398"}}
+}

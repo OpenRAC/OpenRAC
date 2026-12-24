@@ -167,9 +167,10 @@ void mp_func_L39_00679630(void) {
 }
 
 /* Draws a frame of LOADING. */
-int mp_func_L39_0067A4E0(void) {
+void mp_func_L39_0067A4E0(void) {
     if (!rac3_front_loads()) {
-        return mp_func_L39_0067A4E0__game();
+        mp_func_L39_0067A4E0__game();
+        return;
     }
 
     /* The game's own frame: the view, its picture and the dark over it. */
@@ -184,5 +185,5 @@ int mp_func_L39_0067A4E0(void) {
 
     rac3_front_draw_loading();
 
-    return mp_func_L39_00589668();
+    mp_func_L39_00589668();
 }

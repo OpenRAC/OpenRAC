@@ -1,0 +1,880 @@
+# Functions without C that nothing this program runs can reach (port/tools/hostgen/never_run.py; never by
+# hand, but for the rows that say so): hostgen leaves each as its stub, which says so if it is called, instead of translating it from the
+# disc (hostgen.json "asm" "never_run"). callers: the functions with C that call it and never run themselves.
+# name	why	callers
+func_00118E98	only the levels another executable runs call it
+func_00118ED0	only the levels another executable runs call it
+func_00118F70	only the levels another executable runs call it
+func_0011A7A0	only the levels another executable runs call it
+func_0011A9B8	only the levels another executable runs call it
+func_0011BA80	only the levels another executable runs call it
+func_0011C7B8	only the levels another executable runs call it
+func_0011C810	only the levels another executable runs call it
+func_0011D2EC	only the levels another executable runs call it
+func_0011D380	only the levels another executable runs call it
+func_0011D380_004EF448	only the levels another executable runs call it
+func_0011E718	only the levels another executable runs call it
+func_0011FFE8	nothing calls it, and no data holds its address
+func_00120088	by hand: the number of a widget of func_L22_003B5B30's menu, not its address
+func_0012008C	by hand: the number of a widget of func_L22_003B5B30's menu, not its address
+func_00120094	by hand: the number of a widget of func_L22_003B5B30's menu (func_L22_003B6840 has it too), not its address
+func_001202F4	only the levels another executable runs call it
+func_00120400	nothing calls it, and no data holds its address
+func_00120808	only the levels another executable runs call it
+func_001209C0	only the levels another executable runs call it
+func_00120B70	only the levels another executable runs call it
+func_00120D28	what calls it never runs	L7_init_006A69C0,L_init_006B2D50,N_init_006A9160,T_init_00691E60,T_init_00699838,T_init_006B2D50,big_006932E8,label_006C4818,mk_Text_00696308,set_006A69C0,t7_006A2F50,text_0068CDA8,text_006932E8,text_00694E78,text_006A0E80,text_006B3308,text_006B6CC8
+func_00120EE8	nothing calls it, and no data holds its address
+func_001221D0	only the levels another executable runs call it
+func_00125F90	only the levels another executable runs call it
+func_00126060	only the levels another executable runs call it
+func_001260A0	only the levels another executable runs call it
+func_001260B0	only the levels another executable runs call it
+func_00126160	only the levels another executable runs call it
+func_00126270	only the levels another executable runs call it
+func_001264E0	only the levels another executable runs call it
+func_001267F0	nothing calls it, and no data holds its address
+func_001268D0	nothing calls it, and no data holds its address
+func_00126920	nothing calls it, and no data holds its address
+func_001269B0	nothing calls it, and no data holds its address
+func_00126A68	nothing calls it, and no data holds its address
+func_00126BD0	nothing calls it, and no data holds its address
+func_00126C98	nothing calls it, and no data holds its address
+func_00126D70	nothing calls it, and no data holds its address
+func_00126E38	only the levels another executable runs call it
+func_00126EB8	nothing calls it, and no data holds its address
+func_00126F40	nothing calls it, and no data holds its address
+func_00126FC0	nothing calls it, and no data holds its address
+func_00127050	nothing calls it, and no data holds its address
+func_00127058	nothing calls it, and no data holds its address
+func_00127108	only the levels another executable runs call it
+func_001271D0	only the levels another executable runs call it
+func_0012742C	nothing calls it, and no data holds its address
+func_00127614	nothing calls it, and no data holds its address
+func_00127848	nothing calls it, and no data holds its address
+func_00128AC0	nothing calls it, and no data holds its address
+func_00128C90	nothing calls it, and no data holds its address
+func_00128FE0	only the levels another executable runs call it
+func_001293A0	nothing calls it, and no data holds its address
+func_001296F8	nothing calls it, and no data holds its address
+func_00129780	nothing calls it, and no data holds its address
+func_00129890	by hand: only func_00129950, which does not run, calls it
+func_00129950	by hand: the console compiler's float to unsigned conversion, which the C of its only caller (func_L33_0034E910) writes as a cast
+func_001299E8	nothing calls it, and no data holds its address
+func_00129A58	by hand: only the pieces at 0x0012A170 and 0x0012A2D0 call it; the words that equal 0x0012A178 are colours (after 0x6412A182, the same one at another alpha, in rows of floats, as func_L08_003A7CE8 passes the two)
+func_00129AA0	by hand: only the piece at 0x0012A170 calls it (func_00129A58 has what looks like that piece's address)
+func_00129AF0	nothing calls it, and no data holds its address
+func_00129BF0	nothing calls it, and no data holds its address
+func_00129C38	only the levels another executable runs call it
+func_00129E58	nothing calls it, and no data holds its address
+func_00129EA0	nothing calls it, and no data holds its address
+func_00129F28	nothing calls it, and no data holds its address
+func_0012A068	nothing calls it, and no data holds its address
+func_0012A150	nothing calls it, and no data holds its address
+func_0012A258	nothing calls it, and no data holds its address
+func_0012A5F0	nothing calls it, and no data holds its address
+func_0012A7C8	nothing calls it, and no data holds its address
+func_0012A940	nothing calls it, and no data holds its address
+func_0012B2F0	only the levels another executable runs call it
+func_0012B8B8	only the levels another executable runs call it
+func_0012B940	only the levels another executable runs call it
+func_0012BAA8	only the levels another executable runs call it
+func_0012C190	only the levels another executable runs call it
+func_0012CDB0	only the levels another executable runs call it
+func_0012D318	only the levels another executable runs call it
+func_0012E2B8	only the levels another executable runs call it
+func_0012E4D8	only the levels another executable runs call it
+func_0012FF68	by hand: only the piece at 0x0013000C, which does not run, func_00130090, which only another executable's levels call, and func_00130130, whose C has the sine in it, call it
+func_0013000C	by hand: the words that equal it are pairs of halfwords (0x13, 0xC), in a row of such pairs (01:002AFA84), and func_L01_00486828 has it as the number of a widget
+func_00130010	by hand: the number of a widget of func_L01_00486828's menu, not its address
+func_00130028	by hand: the number of a widget of func_L01_00486828's menu, not its address
+func_00130090	only the levels another executable runs call it
+func_00131680	nothing calls it, and no data holds its address
+func_001316D8	nothing calls it, and no data holds its address
+func_001319E8	nothing calls it, and no data holds its address
+func_00131C68	nothing calls it, and no data holds its address
+func_00131ED8	only the levels another executable runs call it
+func_001321C8	by hand: only the piece at 0x00132100 goes on into it, and the word that looks like that address is an instruction (sll $4, $19, 4, in func_L01_004AD678)
+func_00132C84	nothing calls it, and no data holds its address
+func_00132C88	what calls it never runs	func_00131178
+func_00132D30	nothing calls it, and no data holds its address
+func_001369D0	only the levels another executable runs call it
+func_00136C98	nothing calls it, and no data holds its address
+func_00136CB0	only the levels another executable runs call it
+func_00136ED0	only the levels another executable runs call it
+func_001377D0	only the levels another executable runs call it
+func_00138E80	by hand: the address func_L17_003F2EB8 forms is 0x002D8E80 (its lui 0x2E is in a branch's delay slot), a table of the level's, not this one; nothing else has it
+func_001393E8	by hand: only the pieces from 0x00138E80 on go on into it, and nothing enters those (func_00138E80)
+func_00139D20	only the levels another executable runs call it
+func_0013A100	by hand: the address func_L21_003F0228 forms is 0x002DA100 (its lui 0x2E is in a branch's delay slot), a table of the level's, not this one; nothing else has it
+func_0013A348	only the levels another executable runs call it
+func_0013A9D8	only the levels another executable runs call it
+func_0013B1F8	nothing calls it, and no data holds its address
+func_0013B200	by hand: the address func_L20_00435998 forms is 0x002DB200 (its lui 0x2E is in a branch's delay slot), a table of the level's, not this one; nothing else has it
+func_0013B358	nothing calls it, and no data holds its address
+func_0013B5A8	nothing calls it, and no data holds its address
+func_0013B838	only the levels another executable runs call it
+func_0013B958	nothing calls it, and no data holds its address
+func_0013BD00	nothing calls it, and no data holds its address
+func_0013C090	only the levels another executable runs call it
+func_0013C120	only the levels another executable runs call it
+func_0013C190	only the levels another executable runs call it
+func_0013C4E8	only the levels another executable runs call it
+func_0013CB00	only the levels another executable runs call it
+func_0013CC38	only the levels another executable runs call it
+func_0013CC98	only the levels another executable runs call it
+func_0013CDB8	only the levels another executable runs call it
+func_0013CEF0	only the levels another executable runs call it
+func_0013CFA8	only the levels another executable runs call it
+func_0013D070	only the levels another executable runs call it
+func_0013D308	only the levels another executable runs call it
+func_00383840__frontbin	by hand: a stack adjustment the linker left over between two functions; nothing of the front end or the boot program goes there or holds its address
+func_00389900__frontbin	by hand: a stack adjustment the linker left over between two functions; nothing of the front end or the boot program goes there or holds its address
+func_0038CD30	nothing calls it, and no data holds its address
+func_0038CD40	nothing calls it, and no data holds its address
+func_0038CD68	nothing calls it, and no data holds its address
+func_0038CDB0	nothing calls it, and no data holds its address
+func_0038CDD8	nothing calls it, and no data holds its address
+func_0038D0A8	nothing calls it, and no data holds its address
+func_00399708__frontbin	by hand: a stack adjustment the linker left over between two functions; nothing of the front end or the boot program goes there or holds its address
+func_0039B1C0__frontbin	by hand: NTSC-U's place of a DMA starter (scratchpad channel) nothing calls, on PAL (func_003A0138) as here: no jal, jump or branch goes there and no data holds its address
+func_0039B200__frontbin	nothing calls it, and no data holds its address
+func_0039B240__frontbin	nothing calls it, and no data holds its address
+func_003A0400	by hand: NTSC-U's place of a DMA starter (scratchpad channel) nothing calls, on PAL (func_003A0138) as here: no jal, jump or branch goes there and no data holds its address
+func_003A0440	nothing calls it, and no data holds its address
+func_003A0480	nothing calls it, and no data holds its address
+func_003A30D8__frontbin	by hand: a stack adjustment the linker left over between two functions; nothing of the front end or the boot program goes there or holds its address
+func_003C28B0__frontbin	nothing calls it, and no data holds its address
+func_003C8070	nothing calls it, and no data holds its address
+func_003C8A90__frontbin	nothing calls it, and no data holds its address
+func_003C9C58__frontbin	nothing calls it, and no data holds its address
+func_003CC880__frontbin	nothing calls it, and no data holds its address
+func_003CC884__frontbin	nothing calls it, and no data holds its address
+func_003CCDC4__frontbin	nothing calls it, and no data holds its address
+func_003CD470__frontbin	nothing calls it, and no data holds its address
+func_003CD4A8__frontbin	nothing calls it, and no data holds its address
+func_003CD510__frontbin	nothing calls it, and no data holds its address
+func_003CD548__frontbin	nothing calls it, and no data holds its address
+func_003CD598__frontbin	nothing calls it, and no data holds its address
+func_003CD710__frontbin	nothing calls it, and no data holds its address
+func_003CDDF0__frontbin	nothing calls it, and no data holds its address
+func_003CDE70__frontbin	nothing calls it, and no data holds its address
+func_003CE250	nothing calls it, and no data holds its address
+func_003CF418	nothing calls it, and no data holds its address
+func_003D2040	nothing calls it, and no data holds its address
+func_003D2044	nothing calls it, and no data holds its address
+func_003D2584	nothing calls it, and no data holds its address
+func_003D2590	nothing calls it, and no data holds its address
+func_003D2C30	nothing calls it, and no data holds its address
+func_003D2C68	nothing calls it, and no data holds its address
+func_003D2CD0	nothing calls it, and no data holds its address
+func_003D2D08	nothing calls it, and no data holds its address
+func_003D2D58	nothing calls it, and no data holds its address
+func_003D2ED0	nothing calls it, and no data holds its address
+func_003D35B0	nothing calls it, and no data holds its address
+func_003D3630	nothing calls it, and no data holds its address
+func_003D38EC	nothing calls it, and no data holds its address
+func_003D5814__frontbin	nothing calls it, and no data holds its address
+func_003D6BC0__frontbin	nothing calls it, and no data holds its address
+func_003D6BE8__frontbin	nothing calls it, and no data holds its address
+func_003D764C__frontbin	nothing calls it, and no data holds its address
+func_003D7674__frontbin	nothing calls it, and no data holds its address
+func_003D8098__frontbin	nothing calls it, and no data holds its address
+func_003D80C0__frontbin	nothing calls it, and no data holds its address
+func_003D81E0__frontbin	nothing calls it, and no data holds its address
+func_003D9308__frontbin	nothing calls it, and no data holds its address
+func_003D95B0__frontbin	nothing calls it, and no data holds its address
+func_003D96C4__frontbin	nothing calls it, and no data holds its address
+func_003DAFD4	nothing calls it, and no data holds its address
+func_003DC380	nothing calls it, and no data holds its address
+func_003DC3A8	nothing calls it, and no data holds its address
+func_003DCE0C	nothing calls it, and no data holds its address
+func_003DCE34	nothing calls it, and no data holds its address
+func_003DD858	nothing calls it, and no data holds its address
+func_003DD880	nothing calls it, and no data holds its address
+func_003DD9A0	nothing calls it, and no data holds its address
+func_003DEAC8	nothing calls it, and no data holds its address
+func_003DED70	nothing calls it, and no data holds its address
+func_003DEE84	nothing calls it, and no data holds its address
+func_003DF820	nothing calls it, and no data holds its address
+func_003DFE10	nothing calls it, and no data holds its address
+func_003E06E8	nothing calls it, and no data holds its address
+func_118E98	only the levels another executable runs call it
+func_118F70	nothing calls it, and no data holds its address
+func_11D2EC	only the levels another executable runs call it
+func_11D380	only the levels another executable runs call it
+func_120B70	only the levels another executable runs call it
+func_120D28	only the levels another executable runs call it
+func_120EE8	only the levels another executable runs call it
+func_1264E0	nothing calls it, and no data holds its address
+func_12C190	only the levels another executable runs call it
+func_12CDB0	only the levels another executable runs call it
+func_131ED8	nothing calls it, and no data holds its address
+func_13B1F8	only the levels another executable runs call it
+func_13B358	only the levels another executable runs call it
+func_13B5A8	only the levels another executable runs call it
+func_13B838	only the levels another executable runs call it
+func_13B958	only the levels another executable runs call it
+func_13BD00	only the levels another executable runs call it
+func_L01_002F8F58	nothing calls it, and no data holds its address
+func_L01_002FFF90	nothing calls it, and no data holds its address
+func_L01_00301708	nothing calls it, and no data holds its address
+func_L01_00305AC8	nothing calls it, and no data holds its address
+func_L01_00308460	nothing calls it, and no data holds its address
+func_L01_0030C5D0	nothing calls it, and no data holds its address
+func_L01_003101B0	nothing calls it, and no data holds its address
+func_L01_003104B8	nothing calls it, and no data holds its address
+func_L01_00316E00	nothing calls it, and no data holds its address
+func_L01_0031B810	nothing calls it, and no data holds its address
+func_L01_0031C888	nothing calls it, and no data holds its address
+func_L01_0031ED68	nothing calls it, and no data holds its address
+func_L01_00322C18	nothing calls it, and no data holds its address
+func_L01_00323C60	nothing calls it, and no data holds its address
+func_L01_003268C0	nothing calls it, and no data holds its address
+func_L01_0032A988	nothing calls it, and no data holds its address
+func_L01_0032FE88	nothing calls it, and no data holds its address
+func_L01_00334238	nothing calls it, and no data holds its address
+func_L01_0033C4C8	nothing calls it, and no data holds its address
+func_L01_0033CA80	nothing calls it, and no data holds its address
+func_L01_0033E060	nothing calls it, and no data holds its address
+func_L01_0033E5C0	nothing calls it, and no data holds its address
+func_L01_00344198	nothing calls it, and no data holds its address
+func_L01_003443B8	nothing calls it, and no data holds its address
+func_L01_0034F508	nothing calls it, and no data holds its address
+func_L01_0034FB98	by hand: a stack adjustment the linker left over between two functions; no jal, jump or branch of any level it is in goes there, and the word that equals its place in level 21 (0x00351020) is an instruction (add $2, $1, $21)
+func_L01_00353308	nothing calls it, and no data holds its address
+func_L01_00359108	nothing calls it, and no data holds its address
+func_L01_0035D8E0	nothing calls it, and no data holds its address
+func_L01_003623A8	nothing calls it, and no data holds its address
+func_L01_003630C8	nothing calls it, and no data holds its address
+func_L01_00365668	nothing calls it, and no data holds its address
+func_L01_003662F0	nothing calls it, and no data holds its address
+func_L01_003667F8	nothing calls it, and no data holds its address
+func_L01_003683D0	nothing calls it, and no data holds its address
+func_L01_0036E148	nothing calls it, and no data holds its address
+func_L01_00371120	nothing calls it, and no data holds its address
+func_L01_00373720	nothing calls it, and no data holds its address
+func_L01_003750D8	nothing calls it, and no data holds its address
+func_L01_00376958	nothing calls it, and no data holds its address
+func_L01_0037BB20	nothing calls it, and no data holds its address
+func_L01_0037BDB8	nothing calls it, and no data holds its address
+func_L01_00381728	nothing calls it, and no data holds its address
+func_L01_00383D98	nothing calls it, and no data holds its address
+func_L01_0038D140	nothing calls it, and no data holds its address
+func_L01_0038FEE0	nothing calls it, and no data holds its address
+func_L01_00394008	nothing calls it, and no data holds its address
+func_L01_003956F0	nothing calls it, and no data holds its address
+func_L01_00395970	nothing calls it, and no data holds its address
+func_L01_0039C410	nothing calls it, and no data holds its address
+func_L01_0039DB58	nothing calls it, and no data holds its address
+func_L01_003A5208	nothing calls it, and no data holds its address
+func_L01_003A65D0	nothing calls it, and no data holds its address
+func_L01_003AC838	nothing calls it, and no data holds its address
+func_L01_003ACF10	nothing calls it, and no data holds its address
+func_L01_003AF740	nothing calls it, and no data holds its address
+func_L01_003B6988	nothing calls it, and no data holds its address
+func_L01_003BC6C0	nothing calls it, and no data holds its address
+func_L01_003BCD50	nothing calls it, and no data holds its address
+func_L01_003BD210	nothing calls it, and no data holds its address
+func_L01_003C1BA0	nothing calls it, and no data holds its address
+func_L01_003CB038	nothing calls it, and no data holds its address
+func_L01_003D53F8	by hand: a stack adjustment the linker left over between two functions; no jal, jump or branch of any level it is in goes there, and the word that equals its place in level 17 (0x003B0000) is a pair of halfwords in a table of such records
+func_L01_003D70F8	nothing calls it, and no data holds its address
+func_L01_003DDC48	nothing calls it, and no data holds its address
+func_L01_003DE3A0	nothing calls it, and no data holds its address
+func_L01_003E01F0	nothing calls it, and no data holds its address
+func_L01_003E1B60	nothing calls it, and no data holds its address
+func_L01_003E8B28	nothing calls it, and no data holds its address
+func_L01_003E9580	nothing calls it, and no data holds its address
+func_L01_003EAB90	nothing calls it, and no data holds its address
+func_L01_003ECAC0	by hand: a stack adjustment the linker left over between two functions; no jal, jump or branch of any level it is in goes there, and the word that equals its place in level 8 (0x003D0990) is packed data of the boot program (0x0014DA88)
+func_L01_003EFFD8	nothing calls it, and no data holds its address
+func_L01_003F0870	nothing calls it, and no data holds its address
+func_L01_003F1218	nothing calls it, and no data holds its address
+func_L01_003FE8F0	nothing calls it, and no data holds its address
+func_L01_00400220	nothing calls it, and no data holds its address
+func_L01_00401CC0	nothing calls it, and no data holds its address
+func_L01_00403E38	nothing calls it, and no data holds its address
+func_L01_004040D0	nothing calls it, and no data holds its address
+func_L01_00404F58	nothing calls it, and no data holds its address
+func_L01_004053F8	nothing calls it, and no data holds its address
+func_L01_004054D8	nothing calls it, and no data holds its address
+func_L01_004057C0	nothing calls it, and no data holds its address
+func_L01_00405938	nothing calls it, and no data holds its address
+func_L01_00406018	nothing calls it, and no data holds its address
+func_L01_00406098	nothing calls it, and no data holds its address
+func_L01_00406C88	nothing calls it, and no data holds its address
+func_L01_004076E0	nothing calls it, and no data holds its address
+func_L01_004084A8	nothing calls it, and no data holds its address
+func_L01_00408B40	nothing calls it, and no data holds its address
+func_L01_0040B4B8	nothing calls it, and no data holds its address
+func_L01_0040B5D8	nothing calls it, and no data holds its address
+func_L01_0040B6F4	nothing calls it, and no data holds its address
+func_L01_0040B844	nothing calls it, and no data holds its address
+func_L01_0040D2F0	nothing calls it, and no data holds its address
+func_L01_0040D528	nothing calls it, and no data holds its address
+func_L01_00410100	nothing calls it, and no data holds its address
+func_L01_00410188	nothing calls it, and no data holds its address
+func_L01_004101B0	nothing calls it, and no data holds its address
+func_L01_004101D8	nothing calls it, and no data holds its address
+func_L01_00410200	nothing calls it, and no data holds its address
+func_L01_00410458	nothing calls it, and no data holds its address
+func_L01_00410580	nothing calls it, and no data holds its address
+func_L01_004105C8	nothing calls it, and no data holds its address
+func_L01_00410628	nothing calls it, and no data holds its address
+func_L01_00410700	nothing calls it, and no data holds its address
+func_L01_00411D30	nothing calls it, and no data holds its address
+func_L01_00411E10	nothing calls it, and no data holds its address
+func_L01_00412C98	nothing calls it, and no data holds its address
+func_L01_004166F0	nothing calls it, and no data holds its address
+func_L01_00416CC0	nothing calls it, and no data holds its address
+func_L01_00417918	nothing calls it, and no data holds its address
+func_L01_004179C0	nothing calls it, and no data holds its address
+func_L01_00417E80	nothing calls it, and no data holds its address
+func_L01_00419638	nothing calls it, and no data holds its address
+func_L01_00419880	nothing calls it, and no data holds its address
+func_L01_0041A7E0	nothing calls it, and no data holds its address
+func_L01_0041A998	nothing calls it, and no data holds its address
+func_L01_0041AA20	nothing calls it, and no data holds its address
+func_L01_0041D290	nothing calls it, and no data holds its address
+func_L01_0041E198	nothing calls it, and no data holds its address
+func_L01_0041E3B0	nothing calls it, and no data holds its address
+func_L01_0041FE08	nothing calls it, and no data holds its address
+func_L01_004201E8	nothing calls it, and no data holds its address
+func_L01_00420318	nothing calls it, and no data holds its address
+func_L01_004203A0	nothing calls it, and no data holds its address
+func_L01_004207C8	nothing calls it, and no data holds its address
+func_L01_00420860	nothing calls it, and no data holds its address
+func_L01_00420CC0	nothing calls it, and no data holds its address
+func_L01_00420D80	nothing calls it, and no data holds its address
+func_L01_00422F98	nothing calls it, and no data holds its address
+func_L01_0042A590	nothing calls it, and no data holds its address
+func_L01_0042B8E8	nothing calls it, and no data holds its address
+func_L01_00432728	nothing calls it, and no data holds its address
+func_L01_00433030	nothing calls it, and no data holds its address
+func_L01_004330B0	nothing calls it, and no data holds its address
+func_L01_00433880	nothing calls it, and no data holds its address
+func_L01_004338C0	by hand: no jal, jump or branch of any level goes to it, and the lui and ori that make its place in level 4 (0x00442D00, in func_003A8230's copy there) are the colour of an effect's first key, which goes to func_003A7F90 in $f13
+func_L01_00434AA0	nothing calls it, and no data holds its address
+func_L01_00434D08	nothing calls it, and no data holds its address
+func_L01_004364F0	nothing calls it, and no data holds its address
+func_L01_004366A8	nothing calls it, and no data holds its address
+func_L01_00439E00	nothing calls it, and no data holds its address
+func_L01_004425E8	nothing calls it, and no data holds its address
+func_L01_00442970	nothing calls it, and no data holds its address
+func_L01_00442B00	nothing calls it, and no data holds its address
+func_L01_00442D60	nothing calls it, and no data holds its address
+func_L01_00443078	nothing calls it, and no data holds its address
+func_L01_00443838	nothing calls it, and no data holds its address
+func_L01_00444F28	nothing calls it, and no data holds its address
+func_L01_00445008	nothing calls it, and no data holds its address
+func_L01_00445160	nothing calls it, and no data holds its address
+func_L01_00445750	nothing calls it, and no data holds its address
+func_L01_00447330	nothing calls it, and no data holds its address
+func_L01_00448B78	nothing calls it, and no data holds its address
+func_L01_00448BD0	nothing calls it, and no data holds its address
+func_L01_00448CC8	nothing calls it, and no data holds its address
+func_L01_00448E80	nothing calls it, and no data holds its address
+func_L01_00448F20	nothing calls it, and no data holds its address
+func_L01_00448FA0	nothing calls it, and no data holds its address
+func_L01_00449378	by hand: a stack adjustment the linker left over between two functions; no jal, jump or branch of any level it is in goes there, and the word that equals its place in level 2 (0x00420AA8) is a pair of halfwords, one more in each record of its table
+func_L01_0044ADA8	nothing calls it, and no data holds its address
+func_L01_0044B008	nothing calls it, and no data holds its address
+func_L01_0044B538	nothing calls it, and no data holds its address
+func_L01_0044B858	nothing calls it, and no data holds its address
+func_L01_0044B918	nothing calls it, and no data holds its address
+func_L01_0044B9E8	nothing calls it, and no data holds its address
+func_L01_0044CB00	nothing calls it, and no data holds its address
+func_L01_0044DBC0	nothing calls it, and no data holds its address
+func_L01_0044DCD0	nothing calls it, and no data holds its address
+func_L01_0044E2F8	nothing calls it, and no data holds its address
+func_L01_0044E4E0	nothing calls it, and no data holds its address
+func_L01_0044EAB0	nothing calls it, and no data holds its address
+func_L01_0044EB70	nothing calls it, and no data holds its address
+func_L01_0044EBF0	nothing calls it, and no data holds its address
+func_L01_0044ECD8	nothing calls it, and no data holds its address
+func_L01_0044ED58	nothing calls it, and no data holds its address
+func_L01_0044F1C8	nothing calls it, and no data holds its address
+func_L01_00452E38	nothing calls it, and no data holds its address
+func_L01_00452F78	nothing calls it, and no data holds its address
+func_L01_004538D8	nothing calls it, and no data holds its address
+func_L01_00454338	nothing calls it, and no data holds its address
+func_L01_00454440	nothing calls it, and no data holds its address
+func_L01_00454C10	nothing calls it, and no data holds its address
+func_L01_00456800	nothing calls it, and no data holds its address
+func_L01_00457498	nothing calls it, and no data holds its address
+func_L01_00457588	nothing calls it, and no data holds its address
+func_L01_00458A68	nothing calls it, and no data holds its address
+func_L01_00458AD8	nothing calls it, and no data holds its address
+func_L01_00458E40	nothing calls it, and no data holds its address
+func_L01_00458F90	nothing calls it, and no data holds its address
+func_L01_00459DA0	nothing calls it, and no data holds its address
+func_L01_0045A1A0	nothing calls it, and no data holds its address
+func_L01_0045CEE0	nothing calls it, and no data holds its address
+func_L01_0045DF38	nothing calls it, and no data holds its address
+func_L01_0045E430	nothing calls it, and no data holds its address
+func_L01_0045F438	nothing calls it, and no data holds its address
+func_L01_0045FB88	nothing calls it, and no data holds its address
+func_L01_00460510	nothing calls it, and no data holds its address
+func_L01_004605B8	nothing calls it, and no data holds its address
+func_L01_00460EA0	nothing calls it, and no data holds its address
+func_L01_00460FE8	by hand: a stack adjustment the linker left over between two functions; no jal, jump or branch of any level it is in goes there, and the word that equals its place in level 7 (0x00460000) is a pair of halfwords in a table of such records
+func_L01_004620A0	nothing calls it, and no data holds its address
+func_L01_00463820	nothing calls it, and no data holds its address
+func_L01_00463EB0	nothing calls it, and no data holds its address
+func_L01_004647A0	nothing calls it, and no data holds its address
+func_L01_00464C90	nothing calls it, and no data holds its address
+func_L01_00464E08	nothing calls it, and no data holds its address
+func_L01_004658A8	nothing calls it, and no data holds its address
+func_L01_004659B8	nothing calls it, and no data holds its address
+func_L01_00465AD0	nothing calls it, and no data holds its address
+func_L01_00466DB0	nothing calls it, and no data holds its address
+func_L01_00467880	nothing calls it, and no data holds its address
+func_L01_00467920	nothing calls it, and no data holds its address
+func_L01_00467AE0	nothing calls it, and no data holds its address
+func_L01_004681E0	nothing calls it, and no data holds its address
+func_L01_00468560	nothing calls it, and no data holds its address
+func_L01_004690D8	nothing calls it, and no data holds its address
+func_L01_00469568	nothing calls it, and no data holds its address
+func_L01_0046A198	nothing calls it, and no data holds its address
+func_L01_0046A2C8	nothing calls it, and no data holds its address
+func_L01_0046A598	nothing calls it, and no data holds its address
+func_L01_0046A8D8	nothing calls it, and no data holds its address
+func_L01_0046ACC8	nothing calls it, and no data holds its address
+func_L01_0046AE18	nothing calls it, and no data holds its address
+func_L01_0046C3A8	nothing calls it, and no data holds its address
+func_L01_0046C780	nothing calls it, and no data holds its address
+func_L01_0046C900	nothing calls it, and no data holds its address
+func_L01_0046CA50	nothing calls it, and no data holds its address
+func_L01_0046D9E0	nothing calls it, and no data holds its address
+func_L01_0046DF58	nothing calls it, and no data holds its address
+func_L01_0046E820	nothing calls it, and no data holds its address
+func_L01_0046EA00	nothing calls it, and no data holds its address
+func_L01_004700D8	nothing calls it, and no data holds its address
+func_L01_004708E8	nothing calls it, and no data holds its address
+func_L01_00470BA0	nothing calls it, and no data holds its address
+func_L01_00471620	nothing calls it, and no data holds its address
+func_L01_00472BB0	nothing calls it, and no data holds its address
+func_L01_00474138	nothing calls it, and no data holds its address
+func_L01_00474948	nothing calls it, and no data holds its address
+func_L01_00474B00	nothing calls it, and no data holds its address
+func_L01_00476250	nothing calls it, and no data holds its address
+func_L01_004791E0	nothing calls it, and no data holds its address
+func_L01_0047A560	nothing calls it, and no data holds its address
+func_L01_00490D88	nothing calls it, and no data holds its address
+func_L01_0049AE90	nothing calls it, and no data holds its address
+func_L01_0049B8F0	nothing calls it, and no data holds its address
+func_L01_0049D8C0	nothing calls it, and no data holds its address
+func_L01_004A1270	nothing calls it, and no data holds its address
+func_L01_004A1274	nothing calls it, and no data holds its address
+func_L01_004A17B4	by hand: a piece of func_L01_004A16F8, which alone enters it on the disc, in every level; that function's C works the sides out itself (frontbin_3D1DF0_polygon.c)
+func_L01_004A1E60	by hand: a piece of func_L01_004A1C40 (only the piece at 0x004A1F00 calls it), which alone enters it on the disc, in every level; that function's C has the edges as a static function
+func_L01_004A1E98	by hand: a piece of func_L01_004A1C40 (its one call is its own), which alone enters it on the disc, in every level; that function's C has the edges as a static function
+func_L01_004A1F00	by hand: a piece of func_L01_004A1C40 (only the piece at 0x004A1E60 calls it), which alone enters it on the disc, in every level; that function's C has the edges as a static function
+func_L01_004A1F38	by hand: a piece of func_L01_004A1C40, which alone enters it on the disc, in every level; that function's C has the edges as a static function
+func_L01_004A2200	nothing calls it, and no data holds its address
+func_L01_004A4760	nothing calls it, and no data holds its address
+func_L01_004A48F0	nothing calls it, and no data holds its address
+func_L01_004A4C90	nothing calls it, and no data holds its address
+func_L01_004A53C8	nothing calls it, and no data holds its address
+func_L01_004A7620	nothing calls it, and no data holds its address
+func_L01_004A7650	nothing calls it, and no data holds its address
+func_L01_004A8C20	nothing calls it, and no data holds its address
+func_L01_004A8E48	nothing calls it, and no data holds its address
+func_L01_004A9DD0	nothing calls it, and no data holds its address
+func_L01_004AB770	nothing calls it, and no data holds its address
+func_L01_004AD4B0	nothing calls it, and no data holds its address
+func_L01_004ADC98	nothing calls it, and no data holds its address
+func_L01_004AFA28	nothing calls it, and no data holds its address
+func_L01_004B0964	nothing calls it, and no data holds its address
+func_L01_004B0990	nothing calls it, and no data holds its address
+func_L01_004B1D10	nothing calls it, and no data holds its address
+func_L01_004B1D38	nothing calls it, and no data holds its address
+func_L01_004B1D60	nothing calls it, and no data holds its address
+func_L01_004B279C	nothing calls it, and no data holds its address
+func_L01_004B27C4	nothing calls it, and no data holds its address
+func_L01_004B31E8	by hand: a piece of func_L01_004B2AA0, which alone enters it on the disc, in every level; that function's C has it as a static function
+func_L01_004B3210	by hand: a piece of func_L01_004B2AA0, which alone enters it on the disc, in every level; that function's C has it as a static function
+func_L01_004B3330	by hand: a piece of func_L01_004B2AA0, which alone enters it on the disc, in every level; that function's C has it as a static function
+func_L01_004B4458	nothing calls it, and no data holds its address
+func_L01_004B47F8	nothing calls it, and no data holds its address
+func_L01_004B490C	nothing calls it, and no data holds its address
+func_L01_004B6508	nothing calls it, and no data holds its address
+func_L01_004B7940	nothing calls it, and no data holds its address
+func_L01_004BB9F0	nothing calls it, and no data holds its address
+func_L01_004C1AE0	nothing calls it, and no data holds its address
+func_L01_004C2BE0	nothing calls it, and no data holds its address
+func_L01_004C73A0	nothing calls it, and no data holds its address
+func_L01_004C74B8	nothing calls it, and no data holds its address
+func_L01_004C85D8	nothing calls it, and no data holds its address
+func_L01_004C88D0	nothing calls it, and no data holds its address
+func_L01_004C8920	nothing calls it, and no data holds its address
+func_L01_004C8BB0	nothing calls it, and no data holds its address
+func_L01_004C8D88	nothing calls it, and no data holds its address
+func_L01_004C8F28	nothing calls it, and no data holds its address
+func_L01_004C8FA8	nothing calls it, and no data holds its address
+func_L01_004C9128	nothing calls it, and no data holds its address
+func_L01_004C9408	nothing calls it, and no data holds its address
+func_L01_004C94C0	nothing calls it, and no data holds its address
+func_L01_004C9688	nothing calls it, and no data holds its address
+func_L01_004C9758	nothing calls it, and no data holds its address
+func_L01_004C9B48	nothing calls it, and no data holds its address
+func_L01_004C9C00	nothing calls it, and no data holds its address
+func_L01_004C9EF0	nothing calls it, and no data holds its address
+func_L01_004CB6C8	nothing calls it, and no data holds its address
+func_L01_004CB6D8	nothing calls it, and no data holds its address
+func_L01_004CBC78	nothing calls it, and no data holds its address
+func_L01_004CE100	nothing calls it, and no data holds its address
+func_L01_004CF488	nothing calls it, and no data holds its address
+func_L01_004D18D8	nothing calls it, and no data holds its address
+func_L01_004D1A08	nothing calls it, and no data holds its address
+func_L01_004D9448	nothing calls it, and no data holds its address
+func_L01_004D9C18	nothing calls it, and no data holds its address
+func_L01_004D9C98	nothing calls it, and no data holds its address
+func_L01_004E5F70	nothing calls it, and no data holds its address
+func_L01_004EB0E0	nothing calls it, and no data holds its address
+func_L01_00503660	nothing calls it, and no data holds its address
+func_L01_0050CCC0	nothing calls it, and no data holds its address
+func_L01_0050DAB8	nothing calls it, and no data holds its address
+func_L01_00510810	nothing calls it, and no data holds its address
+func_L01_00510B40	nothing calls it, and no data holds its address
+func_L01_00511330	nothing calls it, and no data holds its address
+func_L01_00511CE0	nothing calls it, and no data holds its address
+func_L01_00511EB8	nothing calls it, and no data holds its address
+func_L01_005121A0	nothing calls it, and no data holds its address
+func_L01_00512318	nothing calls it, and no data holds its address
+func_L01_00512820	nothing calls it, and no data holds its address
+func_L01_00512B98	nothing calls it, and no data holds its address
+func_L01_00512ED0	nothing calls it, and no data holds its address
+func_L01_00512FE0	nothing calls it, and no data holds its address
+func_L01_005130C0	nothing calls it, and no data holds its address
+func_L01_00513540	nothing calls it, and no data holds its address
+func_L01_00513630	nothing calls it, and no data holds its address
+func_L01_005136D0	nothing calls it, and no data holds its address
+func_L01_005137C8	nothing calls it, and no data holds its address
+func_L01_00513920	nothing calls it, and no data holds its address
+func_L01_00513998	nothing calls it, and no data holds its address
+func_L01_00514658	nothing calls it, and no data holds its address
+func_L01_00519210	nothing calls it, and no data holds its address
+func_L01_005193E0	nothing calls it, and no data holds its address
+func_L01_0051A070	nothing calls it, and no data holds its address
+func_L01_0051A9C8	nothing calls it, and no data holds its address
+func_L01_0051AA00	nothing calls it, and no data holds its address
+func_L01_0051B800	nothing calls it, and no data holds its address
+func_L01_0051BFE0	nothing calls it, and no data holds its address
+func_L01_0051DA60	nothing calls it, and no data holds its address
+func_L01_0051DC58	nothing calls it, and no data holds its address
+func_L02_00362220	nothing calls it, and no data holds its address
+func_L02_0039BB40	nothing calls it, and no data holds its address
+func_L02_003E0060	nothing calls it, and no data holds its address
+func_L02_003E0510	nothing calls it, and no data holds its address
+func_L02_003E3BA8	nothing calls it, and no data holds its address
+func_L02_003E3BB0	nothing calls it, and no data holds its address
+func_L02_003F97F8	nothing calls it, and no data holds its address
+func_L02_0040B700	nothing calls it, and no data holds its address
+func_L02_00423D58	nothing calls it, and no data holds its address
+func_L02_00425AA8	nothing calls it, and no data holds its address
+func_L02_00426128	nothing calls it, and no data holds its address
+func_L02_0042D0D0	nothing calls it, and no data holds its address
+func_L02_00440BA8	nothing calls it, and no data holds its address
+func_L02_0047F028	nothing calls it, and no data holds its address
+func_L02_004BB340	nothing calls it, and no data holds its address
+func_L02_004E1EB8	nothing calls it, and no data holds its address
+func_L03_00349C68	nothing calls it, and no data holds its address
+func_L03_0034A568	nothing calls it, and no data holds its address
+func_L03_0034A638	nothing calls it, and no data holds its address
+func_L03_0034A820	nothing calls it, and no data holds its address
+func_L03_0035A000	nothing calls it, and no data holds its address
+func_L03_003F4500	nothing calls it, and no data holds its address
+func_L03_00423D28	nothing calls it, and no data holds its address
+func_L03_0042FBD0	nothing calls it, and no data holds its address
+func_L03_00440618	nothing calls it, and no data holds its address
+func_L03_00443AE0	nothing calls it, and no data holds its address
+func_L03_0044A650	nothing calls it, and no data holds its address
+func_L03_0045A080	nothing calls it, and no data holds its address
+func_L03_00460460	nothing calls it, and no data holds its address
+func_L03_00460528	nothing calls it, and no data holds its address
+func_L03_00460630	nothing calls it, and no data holds its address
+func_L03_004BB700	nothing calls it, and no data holds its address
+func_L03_004D86E0	nothing calls it, and no data holds its address
+func_L04_0035BF88	nothing calls it, and no data holds its address
+func_L04_00430CB8	nothing calls it, and no data holds its address
+func_L04_00442CC0	nothing calls it, and no data holds its address
+func_L04_00452DA0	nothing calls it, and no data holds its address
+func_L04_0045E6C8	nothing calls it, and no data holds its address
+func_L04_00466D28	nothing calls it, and no data holds its address
+func_L04_0046C8A8	nothing calls it, and no data holds its address
+func_L04_00482710	nothing calls it, and no data holds its address
+func_L04_0051B0A0	only the levels another executable runs call it
+func_L05_00354AF0	nothing calls it, and no data holds its address
+func_L05_00354B98	nothing calls it, and no data holds its address
+func_L05_003AB7F8	nothing calls it, and no data holds its address
+func_L05_00447D70	nothing calls it, and no data holds its address
+func_L05_0044D790	nothing calls it, and no data holds its address
+func_L05_00458608	nothing calls it, and no data holds its address
+func_L05_004A1BC8	nothing calls it, and no data holds its address
+func_L05_004AF278	nothing calls it, and no data holds its address
+func_L05_0050BE50	nothing calls it, and no data holds its address
+func_L05_0050C2D0	nothing calls it, and no data holds its address
+func_L06_0042C250	nothing calls it, and no data holds its address
+func_L06_00455B98	nothing calls it, and no data holds its address
+func_L06_00457D10	nothing calls it, and no data holds its address
+func_L06_004F64D0	nothing calls it, and no data holds its address
+func_L07_0044C138	nothing calls it, and no data holds its address
+func_L07_00471D40	nothing calls it, and no data holds its address
+func_L07_005133E0	nothing calls it, and no data holds its address
+func_L08_00397F58	nothing calls it, and no data holds its address
+func_L08_004037E0	nothing calls it, and no data holds its address
+func_L08_004160C0	nothing calls it, and no data holds its address
+func_L09_003ECDC8	nothing calls it, and no data holds its address
+func_L09_0044CEC0	nothing calls it, and no data holds its address
+func_L10_00403440	nothing calls it, and no data holds its address
+func_L11_003E2D88	nothing calls it, and no data holds its address
+func_L11_0040BCC0	nothing calls it, and no data holds its address
+func_L11_0042D840	nothing calls it, and no data holds its address
+func_L13_00414038	nothing calls it, and no data holds its address
+func_L13_00414040	nothing calls it, and no data holds its address
+func_L13_0042C188	nothing calls it, and no data holds its address
+func_L14_003F5600	nothing calls it, and no data holds its address
+func_L14_003F5EF0	nothing calls it, and no data holds its address
+func_L14_0042E0F0	nothing calls it, and no data holds its address
+func_L14_004FC520	nothing calls it, and no data holds its address
+func_L16_00431900	nothing calls it, and no data holds its address
+func_L16_005231F0	nothing calls it, and no data holds its address
+func_L17_0042E860	nothing calls it, and no data holds its address
+func_L17_004EC728	nothing calls it, and no data holds its address
+func_L19_003358C0	nothing calls it, and no data holds its address
+func_L19_004466B0	nothing calls it, and no data holds its address
+func_L19_004470D8	nothing calls it, and no data holds its address
+func_L19_004488C0	nothing calls it, and no data holds its address
+func_L19_00464300	nothing calls it, and no data holds its address
+func_L20_0035C1E8	nothing calls it, and no data holds its address
+func_L21_003F9558	nothing calls it, and no data holds its address
+func_L21_0042FDF8	nothing calls it, and no data holds its address
+func_L22_004257F0	nothing calls it, and no data holds its address
+func_L22_00520C00	nothing calls it, and no data holds its address
+func_L23_003A2CA0	nothing calls it, and no data holds its address
+func_L23_0043A880	nothing calls it, and no data holds its address
+func_L24_00357F90	nothing calls it, and no data holds its address
+func_L24_003581F8	nothing calls it, and no data holds its address
+func_L24_003A8910	nothing calls it, and no data holds its address
+func_L24_004322D0	nothing calls it, and no data holds its address
+func_L24_004324D8	nothing calls it, and no data holds its address
+func_L28_00418BA8	nothing calls it, and no data holds its address
+func_L30_00349368	nothing calls it, and no data holds its address
+func_L30_0034B8E8	nothing calls it, and no data holds its address
+func_L30_0034CC28	nothing calls it, and no data holds its address
+func_L30_00357068	nothing calls it, and no data holds its address
+func_L30_00405DC0	nothing calls it, and no data holds its address
+func_L30_00414A20	nothing calls it, and no data holds its address
+func_L30_0041F638	nothing calls it, and no data holds its address
+func_L30_0043B988	nothing calls it, and no data holds its address
+func_L31_00346D40	nothing calls it, and no data holds its address
+func_L31_0041DCE0	nothing calls it, and no data holds its address
+func_L31_00423A20	nothing calls it, and no data holds its address
+func_L32_0049F7E0	nothing calls it, and no data holds its address
+func_L33_003469A8	nothing calls it, and no data holds its address
+func_L34_0042D600	nothing calls it, and no data holds its address
+func_L34_004473E0	nothing calls it, and no data holds its address
+func_L36_00341AF0	nothing calls it, and no data holds its address
+func_L36_00348128	nothing calls it, and no data holds its address
+func_L36_0037AA70	nothing calls it, and no data holds its address
+func_L39_004B3748	only the levels another executable runs have it
+func_L39_004BBD00	only the levels another executable runs have it
+func_L39_004BBE88	only the levels another executable runs have it
+func_L39_004BE188	only the levels another executable runs have it
+func_L39_004BECC8	only the levels another executable runs have it
+func_L39_004C2B58	only the levels another executable runs have it
+func_L39_004C4CD8	only the levels another executable runs have it
+func_L39_004CB488	only the levels another executable runs have it
+func_L39_004CBA30	only the levels another executable runs have it
+func_L39_004CBE80	only the levels another executable runs have it
+func_L39_004CC200	only the levels another executable runs have it
+func_L39_004D1258	only the levels another executable runs have it
+func_L39_004D1278	only the levels another executable runs have it
+func_L39_004D1990	only the levels another executable runs have it
+func_L39_004D19B0	only the levels another executable runs have it
+func_L39_004D1BB0	only the levels another executable runs have it
+func_L39_004D1D28	only the levels another executable runs have it
+func_L39_004DE9B0	only the levels another executable runs have it
+func_L39_004DF2A0	only the levels another executable runs have it
+func_L39_004E0B18	only the levels another executable runs have it
+func_L39_004E0C38	only the levels another executable runs have it
+func_L39_004E0EA8	only the levels another executable runs have it
+func_L39_004E0F30	only the levels another executable runs have it
+func_L39_004E0F58	only the levels another executable runs have it
+func_L39_004E4E00	only the levels another executable runs have it
+func_L39_004EC5D0	only the levels another executable runs have it
+func_L39_004EDC50	only the levels another executable runs have it
+func_L39_004F28C8	only the levels another executable runs have it
+func_L39_004F3AA0	only the levels another executable runs have it
+func_L39_004FFEC0	only the levels another executable runs have it
+func_L39_00506478	only the levels another executable runs have it
+func_L39_00508488	only the levels another executable runs have it
+func_L39_00509358	only the levels another executable runs have it
+func_L39_0050DE80	only the levels another executable runs have it
+func_L39_00510A88	only the levels another executable runs have it
+func_L39_00515D30	only the levels another executable runs have it
+func_L39_005183C8	only the levels another executable runs have it
+func_L39_00518E50	only the levels another executable runs have it
+func_L39_005193E0	only the levels another executable runs have it
+func_L39_0051A010	only the levels another executable runs have it
+func_L39_00521DB0	only the levels another executable runs have it
+func_L39_0054D478	only the levels another executable runs have it
+func_L39_0057C588	only the levels another executable runs have it
+func_L39_0058B750	only the levels another executable runs have it
+func_L39_0058CDE0	only the levels another executable runs have it
+func_L39_0058CE78	only the levels another executable runs have it
+func_L39_0058DCF0	only the levels another executable runs have it
+func_L39_0058DEF0	only the levels another executable runs have it
+func_L39_0058EE78	only the levels another executable runs have it
+func_L39_0058EEC0	only the levels another executable runs have it
+func_L39_0058F078	only the levels another executable runs have it
+func_L39_005935C8	only the levels another executable runs have it
+func_L39_00593600	only the levels another executable runs have it
+func_L39_00593B68	only the levels another executable runs have it
+func_L39_0059BC20	only the levels another executable runs have it
+func_L39_0059C940	only the levels another executable runs have it
+func_L39_0059E3A0	only the levels another executable runs have it
+func_L39_005A3390	only the levels another executable runs have it
+func_L39_005A76C0	only the levels another executable runs have it
+func_L39_005A9970	only the levels another executable runs have it
+func_L39_005B3AE0	only the levels another executable runs have it
+func_L39_005B7848	only the levels another executable runs have it
+func_L39_005B7B50	only the levels another executable runs have it
+func_L39_005B7BF0	only the levels another executable runs have it
+func_L39_005B8F80	only the levels another executable runs have it
+func_L39_005BA330	only the levels another executable runs have it
+func_L39_005BAD80	only the levels another executable runs have it
+func_L39_005BAE50	only the levels another executable runs have it
+func_L39_005BAEB8	only the levels another executable runs have it
+func_L39_005BC358	only the levels another executable runs have it
+func_L39_005BC8A8	only the levels another executable runs have it
+func_L39_005BC940	only the levels another executable runs have it
+func_L39_005BCB38	only the levels another executable runs have it
+func_L39_005BD2D8	only the levels another executable runs have it
+func_L39_005BEC28	only the levels another executable runs have it
+func_L39_005BEDB0	only the levels another executable runs have it
+func_L39_005C0F00	only the levels another executable runs have it
+func_L39_005D21F8	only the levels another executable runs have it
+func_L39_005D3D38	only the levels another executable runs have it
+func_L39_005D3E50	only the levels another executable runs have it
+func_L39_005E5018	only the levels another executable runs have it
+func_L39_005E6680	only the levels another executable runs have it
+func_L39_005FACB0	only the levels another executable runs have it
+func_L39_005FCD88	only the levels another executable runs have it
+func_L39_005FE770	only the levels another executable runs have it
+func_L39_005FEDF8	only the levels another executable runs have it
+func_L39_006037F8	only the levels another executable runs have it
+func_L39_00608720	only the levels another executable runs have it
+func_L39_006098D8	only the levels another executable runs have it
+func_L39_00609AE8	only the levels another executable runs have it
+func_L39_0060AB50	only the levels another executable runs have it
+func_L39_0060ABD0	only the levels another executable runs have it
+func_L39_0060C9C8	only the levels another executable runs have it
+func_L39_0060DC20	only the levels another executable runs have it
+func_L39_0060DF08	only the levels another executable runs have it
+func_L39_00615B50	only the levels another executable runs have it
+func_L39_0061BA28	only the levels another executable runs have it
+func_L39_00644148	only the levels another executable runs have it
+func_L39_00646320	only the levels another executable runs have it
+func_L39_00646328	only the levels another executable runs have it
+func_L39_00646390	only the levels another executable runs have it
+func_L39_0065FD98	only the levels another executable runs have it
+func_L39_00669238	only the levels another executable runs have it
+func_L39_00669B58	only the levels another executable runs have it
+func_L39_00669BC0	only the levels another executable runs have it
+func_L39_0066BA50	only the levels another executable runs have it
+func_L39_0067C2B8	only the levels another executable runs have it
+func_L39_0067CD88	only the levels another executable runs have it
+func_L39_0067CE60	only the levels another executable runs have it
+func_L39_0067D350	only the levels another executable runs have it
+func_L39_0067DA78	only the levels another executable runs have it
+func_L39_0067FD18	only the levels another executable runs have it
+func_L39_00680498	only the levels another executable runs have it
+func_L39_00680A28	only the levels another executable runs have it
+func_L39_006819B8	only the levels another executable runs have it
+func_L39_00681D38	only the levels another executable runs have it
+func_L39_006830A0	only the levels another executable runs have it
+func_L39_006857D0	only the levels another executable runs have it
+func_L39_00688A88	only the levels another executable runs have it
+func_L39_0068AAD0	only the levels another executable runs have it
+func_L39_0068B2B8	only the levels another executable runs have it
+func_L39_0068C2F8	only the levels another executable runs have it
+func_L39_0068E170	only the levels another executable runs have it
+func_L39_0068FAC0	only the levels another executable runs have it
+func_L39_006911F0	only the levels another executable runs have it
+func_L39_00692908	only the levels another executable runs have it
+func_L39_006943C8	only the levels another executable runs have it
+func_L39_00696838	only the levels another executable runs have it
+func_L39_00699EF8	only the levels another executable runs have it
+func_L39_0069B220	only the levels another executable runs have it
+func_L39_0069BDA8	only the levels another executable runs have it
+func_L39_0069C8E8	only the levels another executable runs have it
+func_L39_0069CE38	only the levels another executable runs have it
+func_L39_0069D4F8	only the levels another executable runs have it
+func_L39_0069DDE0	only the levels another executable runs have it
+func_L39_0069E138	only the levels another executable runs have it
+func_L39_0069E658	only the levels another executable runs have it
+func_L39_0069EF18	only the levels another executable runs have it
+func_L39_006A0728	only the levels another executable runs have it
+func_L39_006A0E50	only the levels another executable runs have it
+func_L39_006A2F90	only the levels another executable runs have it
+func_L39_006A3260	only the levels another executable runs have it
+func_L39_006A4788	only the levels another executable runs have it
+func_L39_006A6530	only the levels another executable runs have it
+func_L39_006A9820	only the levels another executable runs have it
+func_L39_006AA550	only the levels another executable runs have it
+func_L39_006AB020	only the levels another executable runs have it
+func_L39_006AC810	only the levels another executable runs have it
+func_L39_006AC998	only the levels another executable runs have it
+func_L39_006ACEB8	only the levels another executable runs have it
+func_L39_006AD5F0	only the levels another executable runs have it
+func_L39_006ADDD0	only the levels another executable runs have it
+func_L39_006AE710	only the levels another executable runs have it
+func_L39_006AEC38	only the levels another executable runs have it
+func_L39_006B0658	only the levels another executable runs have it
+func_L39_006B0940	only the levels another executable runs have it
+func_L39_006B0998	only the levels another executable runs have it
+func_L39_006B1878	only the levels another executable runs have it
+func_L39_006B3CE0	only the levels another executable runs have it
+func_L39_006B4260	only the levels another executable runs have it
+func_L39_006B4798	only the levels another executable runs have it
+func_L39_006B47C8	only the levels another executable runs have it
+func_L39_006B4C28	only the levels another executable runs have it
+func_L39_006B6520	only the levels another executable runs have it
+func_L39_006B6528	only the levels another executable runs have it
+func_L39_006B7470	only the levels another executable runs have it
+func_L39_006B8018	only the levels another executable runs have it
+func_L39_006BBCC8	only the levels another executable runs have it
+func_L39_006BE3F0	only the levels another executable runs have it
+func_L39_006C29F8	only the levels another executable runs have it
+func_L39_006C5758	only the levels another executable runs have it
+func_L39_006C6438	only the levels another executable runs have it
+func_L39_006C7BD0	only the levels another executable runs have it
+func_L39_006C83D0	only the levels another executable runs have it
+func_L39_006C8588	only the levels another executable runs have it
+func_L39_006C9628	only the levels another executable runs have it
+func_L39_006CA158	only the levels another executable runs have it
+func_L39_006D0C50	only the levels another executable runs have it
+func_L39_006D4CB8	only the levels another executable runs have it
+func_L39_006DAAA0	only the levels another executable runs have it
+func_L39_006DE1B0	only the levels another executable runs have it
+func_L39_006DE288	only the levels another executable runs have it
+func_L40_003ED688	only the levels another executable runs have it
+func_L40_0045A4B8	only the levels another executable runs have it
+func_L40_0045B270	only the levels another executable runs have it
+func_L40_004610D8	only the levels another executable runs have it
+func_L40_00480620	only the levels another executable runs have it
+func_L40_004862C8	only the levels another executable runs have it
+func_L40_00487F90	only the levels another executable runs have it
+func_L40_0048EE20	only the levels another executable runs have it
+func_L40_0048F618	only the levels another executable runs have it
+func_L40_004DF180	only the levels another executable runs have it
+func_L40_004E13F0	only the levels another executable runs have it
+func_L40_004E1B60	only the levels another executable runs have it
+func_L40_004E1E58	only the levels another executable runs have it
+func_L40_004E9338	only the levels another executable runs have it
+func_L41_0041C3E0	only the levels another executable runs have it
+func_L41_0045E410	only the levels another executable runs have it
+func_L41_0048FC00	only the levels another executable runs have it

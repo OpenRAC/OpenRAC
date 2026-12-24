@@ -406,7 +406,7 @@ static int pending(void) {
 }
 
 /* Simulate the decoded parameters and the active entry after attaching a level moby. */
-static int attach(int type, int uid, int owner, int local, int index) {
+static gaddr attach(int type, int uid, int owner, int local, gaddr index) {
     CHECK((type == SHOCK_DROID || type == BALL_BOT) && uid == 123 && owner == 3 && index == 100);
     GREF(uint16_t, MOBY + MOBY_OCLASS) = type;
     GREF(gaddr, MOBY + MOBY_UNIT) = local ? UNIT + UNIT_STRIDE : UNIT;
@@ -417,10 +417,9 @@ static int attach(int type, int uid, int owner, int local, int index) {
     return MOBY;
 }
 
-static int destroy(int moby) {
+static void destroy(gaddr moby) {
     CHECK(moby == MOBY);
     GREF(uint8_t, UNIT + UNIT_ACTIVE) = 0;
-    return 0;
 }
 
 /* Verify deferral, later registration, expiration, and traversal past both kinds of node. */
@@ -445,7 +444,8 @@ static void check_units(void) {
     CHECK(GREF(gaddr, HEAD) == FIRST && !GREF(int32_t, FIRST + UNIT_TYPE));
     registered = 1;
     CHECK(fix_unit_attach(40, 0x1A1B, 123, 3, 0, 100, attach) == MOBY);
-    CHECK(!fix_unit_destroy(40, MOBY, destroy));
+    fix_unit_destroy(40, MOBY, destroy);
+    CHECK(!GREF(uint8_t, UNIT + UNIT_ACTIVE));
     CHECK(spawns == 1 && destroys == 1);
     CHECK(fix_unit_pending(40, pending, find_class, recycle) == 7);
     CHECK(consumed == 2 && !GREF(gaddr, HEAD) && !drops);
@@ -468,14 +468,14 @@ static void check_units(void) {
 #define VARS 0xF000u
 
 /* Stand in for the first consumer of the hover phase. */
-static int motion(int moby) {
+static void motion(gaddr moby) {
     CHECK(moby == MOBY);
     GREF(float, VARS + DROID_PHASE) += 0.25f;
-    return 42;
 }
 
 static int draws;
 static int range_low;
+static int ball_ticks;
 
 static int range_draw(int low, int high) {
     ++draws;
@@ -483,13 +483,13 @@ static int range_draw(int low, int high) {
 }
 
 /* Reproduce the caller's timer store on each disc. */
-static int ball_update(int moby) {
+static void ball_update(gaddr moby) {
     CHECK(moby == MOBY);
     const int value = fix_ball_timer(40, range_low, 600, range_draw);
 #ifdef RAC3_PAL
-    return (value * 5 + 2) / 6;
+    ball_ticks = (value * 5 + 2) / 6;
 #else
-    return value;
+    ball_ticks = value;
 #endif
 }
 
@@ -504,21 +504,22 @@ static void check_movement(void) {
         GREF(int32_t, NET_TIME) = 1010 + 200 * local;
         CHECK(fix_unit_attach(40, SHOCK_DROID, 123, 3, local, 100, attach) == MOBY);
         GREF(float, VARS + DROID_PHASE) = local ? -0.1f : 0.7f;
-        CHECK(fix_droid_motion(40, MOBY, motion) == 42);
+        fix_droid_motion(40, MOBY, motion);
 
         if (!local) {
             phase = GREF(float, VARS + DROID_PHASE);
         }
 
         CHECK(GREF(float, VARS + DROID_PHASE) == phase);
-        CHECK(fix_droid_motion(40, MOBY, motion) == 42);
+        fix_droid_motion(40, MOBY, motion);
         CHECK(GREF(float, VARS + DROID_PHASE) == phase + 0.25f);
         CHECK(fix_unit_attach(40, BALL_BOT, 123, 3, local, 100, attach) == MOBY);
         draws = local;
 
         for (int i = 0; i < 32; ++i) {
             range_low = i & 1 ? 480 : 580;
-            const int ticks = fix_ball_update(MOBY, ball_update);
+            fix_ball_update(MOBY, ball_update);
+            const int ticks = ball_ticks;
             CHECK(ticks >= range_low && ticks <= 600);
 
             if (!local) {
@@ -535,7 +536,7 @@ static void check_movement(void) {
     GREF(int32_t, NET_NO_WAIT) = 1;
     GREF(float, VARS + DROID_PHASE) = 1.0f;
     CHECK(fix_unit_attach(40, SHOCK_DROID, 123, 3, 0, 100, attach) == MOBY);
-    CHECK(fix_droid_motion(40, MOBY, motion) == 42);
+    fix_droid_motion(40, MOBY, motion);
     CHECK(GREF(float, VARS + DROID_PHASE) == 1.25f);
     GREF(int32_t, NET_NO_WAIT) = 0;
 }

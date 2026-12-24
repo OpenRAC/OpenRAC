@@ -5,4 +5,9 @@
 # assembly.
 # caller	callee	reason
 func_0013A348	func_001265A0	GsPutIMR, a host function of the kernel (libraries.tsv): the port has no GS interrupt mask, so the old mask the caller saves and puts back is of no use
-func_0019BF20	func_00126D00	DisableIntc(INTC_VBLANK_S), a kernel call the program leaves a stub (as the build from assembly did): with no interrupt controller there is no handler for RemoveIntcHandler to take away
+func_0017C1B0	func_001765D8	leaves the channel; what $v0 holds after it is the peer's flags, and the one caller, func_00174E50, drops it
+func_0019CA08	func_0019CBA0	an empty function: $v0 is whatever its caller had there, and the update that calls func_0019CA08 drops it
+func_0019CB80	func_00184A30	clears one word and returns: $v0 is whatever its caller had there, and func_0019C9E8's C, which calls it, drops it
+func_L40_0048BE98	func_L39_005A9278	shows the pickup text, which gives nothing: $v0 is whatever it left there, and the one caller there (0x003D59B0) drops it
+func_L42_004E6538	func_L39_006679A0	seats the players who ask for a vehicle, which gives nothing: $v0 is whatever its loop left there, and the one caller drops it
+func_L46_004E0880	func_L39_006679A0	the same at the level 46 build

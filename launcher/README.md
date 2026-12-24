@@ -276,12 +276,9 @@ The installer carries the fully compiled programs. Pick the disc, get the levels
 ready and choose **Play**.
 
 Up Your Arsenal is playable in early access with the **PAL** (`SCES_524.56`)
-and **NTSC-U** (`SCUS_973.53`) discs. The Windows, Linux, macOS and Android
-builds include a separate kit for each disc. **Build the game from your disc**
-uses the bundled Python and Zig tools to build the remaining code locally
-([tools/asm_part.py](../tools/asm_part.py)). This takes several minutes and a
-few GB of memory. Repeat it when an update changes the kit. Both Play actions
-use the same library for that disc.
+and **NTSC-U** (`SCUS_973.53`) discs. The installer carries its compiled
+programs too, the multiplayer game's included: get the levels ready and choose
+**Play**.
 
 Up Your Arsenal and Deadlocked levels open in OpenRAC Editor. **Models and
 textures** works, but level edits are not packed back yet. Their packs wait

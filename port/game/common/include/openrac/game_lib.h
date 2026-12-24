@@ -66,6 +66,7 @@ int openrac_lib_WakeupThread(int);
 int openrac_lib_SuspendThread(int);
 gaddr openrac_lib_EndOfHeap(void);
 int openrac_lib_PollSema(int);
+int openrac_lib_ReferSemaStatus(int, gaddr);
 void openrac_lib_SetOsdConfigParam(gaddr);
 void openrac_lib_GetOsdConfigParam(gaddr);
 void openrac_lib_GetOsdConfigParam2(gaddr, int, int);

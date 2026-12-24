@@ -56,6 +56,8 @@ from pathlib import Path
 
 from openrac_common import digest, games as manifests, paths, proc
 
+import asm_part
+
 # Embree's pinned release and its source, as the desktops build it (tools/build_port.py).
 import build_port as desktop
 
@@ -231,8 +233,7 @@ def build_port(games: list[str], ndk: Path, python_target: Path, baker: bool = T
 
 def has_part(game: str) -> bool:
     """Whether GAME's code is still partly in assembly, built on the device from the disc."""
-    cfg = json.loads((PORT / "game" / game / "hostgen.json").read_text())
-    return bool(cfg.get("asm", {}).get("interface"))
+    return bool(asm_part.part_programs(game))
 
 
 def ndk_toolchain(ndk: Path) -> Path:

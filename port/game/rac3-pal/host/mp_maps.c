@@ -162,6 +162,12 @@ int mp_func_L39_005B0AE0(int a0, int a1) {
     return moby_chain(a0, a1);
 }
 
+/* Poses a moby for the executable's own copy (its loading screens' ship), as the boot program's
+ * (func_003CA9C0, render.c). Returns 0. */
+int mp_func_0029E1E0(int a0, int a1) {
+    return moby_chain(a0, a1);
+}
+
 /* Answers level 39's copy of MobyAnimProc's draw side (func_L01_00441A98) with 0: the game's code
  * builds a scratchpad DMA chain, which the port does not send. */
 float mp_func_L39_005B24E8(int a0, int a1) {
@@ -204,6 +210,48 @@ static inline int part_proc(void) {
     return rac3_part_proc(
         L39(MAP_PARTICLE_POOL), L39(MAP_PARTICLE_HIGHEST), L39(MAP_PARTICLE_TEXTURES)
     );
+}
+
+/* Draws the particles of the menus' program (level 39) as the maps'. Returns 0. */
+int mp_func_L39_005C4768(void) {
+    return part_proc();
+}
+
+/* Draws the particles of the executable's own loading screens, from its pool, as the boot program's
+ * (func_003CD790, render.c). Returns 0. */
+int mp_func_0028F0A8(void) {
+    return rac3_part_proc(
+        RAC3_MADDR(0x00244528u), RAC3_MADDR(0x00244530u), RAC3_MADDR(0x0024D580u)
+    );
+}
+
+/* The menus' DrawTfrag, tie pass and shrub pass, and the vertex lighting of their terrain and ties.
+ * They show nothing, as when they ran the game's code: that built VU1 packets, which the port does
+ * not draw, and what stands behind the menus is a map the port puts there (mp_backdrop_menu.c). Each
+ * returns 0. */
+int mp_func_L39_005F4690(void) {
+    return 0;
+}
+
+int mp_func_L39_005F61A0(void) {
+    return 0;
+}
+
+int mp_func_L39_005EDE28(void) {
+    return 0;
+}
+
+int mp_func_L39_005F5720(int a0) {
+    (void)a0;
+    return 0;
+}
+
+int mp_func_L39_005F9F80(void) {
+    return 0;
+}
+
+int mp_func_L39_005EFA10(void) {
+    return 0;
 }
 
 /* Draws the world quad at `a0` with matrix `a1`, from the map's copy of the effect textures.

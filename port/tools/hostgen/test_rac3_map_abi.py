@@ -24,7 +24,28 @@ SPEC.loader.exec_module(MAPS)
 WATER_MAPS = {40, 41, 42, 43, 45, 47, 50, 51, 52, 53, 55}
 
 
+def translated(root):
+    """What a version's multiplayer program tells of its functions: its interface's records and the
+    names its disc part takes from the host, or its configuration's signatures and None once every
+    function that runs has C (nothing of it is in the part)."""
+    exports = root / "mp/asm_part_exports.def"
+    if exports.is_file():
+        functions = json.loads((root / "mp/asm_interface.json").read_text())["functions"]
+        return functions, set(exports.read_text().split())
+    asm = json.loads((root / "mp/hostgen.json").read_text())["asm"]
+    return asm["signatures"] | asm.get("copy_signatures", {}), None
+
+
 class MapAbi(unittest.TestCase):
+    def check(self, functions, name, result, params):
+        """`name` returns `result` and takes `params`, in an interface's record or a signature."""
+        sig = functions[name]
+        if isinstance(sig, str):
+            self.assertEqual(sig, f"{result} ({', '.join(params)})")
+            return
+        self.assertEqual(sig["sig"]["f"]["b"], result)
+        self.assertEqual([p["b"] for p in sig["sig"]["ps"]], params)
+
     def test_all_maps_carry_the_same_host_replacements_and_wraps(self):
         """The split-screen maps, including NTSC-U 54 and 55, need the full set, once each."""
         reference = None
@@ -57,8 +78,7 @@ class MapAbi(unittest.TestCase):
         """Every map must reach the local view wrapper, including the extra split copies."""
         for version in ("rac3-pal", "rac3-ntsc"):
             root = GAME / version
-            functions = json.loads((root / "mp/asm_interface.json").read_text())["functions"]
-            exports = set((root / "mp/asm_part_exports.def").read_text().split())
+            functions, exports = translated(root)
             wraps = {cols[0] for line in (root / "mp/libraries.tsv").read_text().splitlines()
                      if len(cols := line.split("\t")) >= 4 and cols[3] == "wrap"}
             rows = re.findall(r"^MP_MAP_UI\((\d+), (.*)\)$",
@@ -70,33 +90,30 @@ class MapAbi(unittest.TestCase):
                     self.assertIn(view, wraps)
                     # PAL's func_L39_00588CE0 is shared C. It calls the map's reticle
                     # through the level table. Only NTSC-U calls it from the disc library.
-                    if version == "rac3-ntsc":
+                    if version == "rac3-ntsc" and exports is not None:
                         self.assertIn("mp_" + view, exports)
-                    self.assertTrue(functions[view]["asm"])
-                    self.assertFalse(functions[view]["new"])
+                    if exports is not None:
+                        self.assertTrue(functions[view]["asm"])
+                        self.assertFalse(functions[view]["new"])
                     for name, result, params in ((view, "void", ["int"]),
                                                  (icon, "void", ["int", "float", "float"]),
                                                  (font, "int", ["int"])):
-                        sig = functions[name]["sig"]
-                        self.assertEqual(sig["f"]["b"], result)
-                        self.assertEqual([p["b"] for p in sig["ps"]], params)
+                        self.check(functions, name, result, params)
 
     def test_map_speed_switch_is_wrapped_in_packaged_games(self):
         """The disc-built loader calls the host wrapper, which calls the map's own original."""
         for version, end in (("rac3-pal", 54), ("rac3-ntsc", 56)):
             root = GAME / version / "mp"
-            functions = json.loads((root / "asm_interface.json").read_text())["functions"]
-            exports = set((root / "asm_part_exports.def").read_text().split())
+            functions, exports = translated(GAME / version)
             names = {cols[2]: cols[0] for row in (root / "libraries.tsv").read_text().splitlines()
                      if row.startswith("func_L") and (cols := row.split("\t"))[1] == "timing"}
             for level in range(40, end):
                 with self.subTest(version=version, level=level):
                     name = names[f"rac3MpLevelSixtyHzMap{level}"]
-                    self.assertIn("mp_" + name, exports)
-                    self.assertFalse(functions[name]["new"])
-                    sig = functions[name]["sig"]
-                    self.assertEqual(sig["f"]["b"], "void")
-                    self.assertEqual([p["b"] for p in sig["ps"]], ["int"])
+                    if exports is not None:
+                        self.assertIn("mp_" + name, exports)
+                        self.assertFalse(functions[name]["new"])
+                    self.check(functions, name, "void", ["int"])
 
     def test_layout_and_collision_keep_their_own_macro_slots(self):
         """Both PAL and carried NTSC macro rows have the generator's arity and library order."""

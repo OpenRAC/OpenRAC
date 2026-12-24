@@ -211,6 +211,9 @@ public:
      */
     std::function<u64(u32 address, unsigned bytes)> on_read;
 
+    /** Accesses through addresses only the hardware's mirrors make valid: a pointer that is none. */
+    u64 mirrored = 0;
+
     /** Called for a store outside memory, by physical address, of 1, 2, 4 or 8 bytes. */
     std::function<void(u32 address, u64 value, unsigned bytes)> on_write;
 

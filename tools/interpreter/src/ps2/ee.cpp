@@ -136,8 +136,13 @@ void Ee::reset() {
 u8* Ee::pointer(u32 address) {
     // The scratchpad is the region whose top four address bits are 7 (documented).
     if ((address >> 28) == 7) {
+        mirrored += address >= 0x70004000u;
         return memory_.scratchpad(address);
     }
+
+    // Below the game is the console's kernel, above the memory and the hardware are only other views
+    // of both: no game pointer goes there.
+    mirrored += address < 0x00100000u || address >= 0x20000000u;
 
     // The top three bits only choose how the same physical memory is cached (documented).
     u32 physical = address & 0x1FFFFFFFu;

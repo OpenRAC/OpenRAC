@@ -12,6 +12,7 @@ names as `func_XXXXXXXX` or `func_L39_XXXXXXXX`); **assumed** means nothing conf
 |---|---|
 | `host/mp_wide.c` (`mp_wide.h`) | the tables past slot 8, the width, the end of a match for slots 8 up |
 | `mp/wide.json` | every instruction of the game that indexes one of those tables (see section 4 for coverage) |
+| `mp/wide_c.tsv` | where those instructions' edits go in the functions' C, for what `wide_c.py` cannot tell by its rule |
 | `mp/wide.py` | checks `wide.json` against `WIDE_TABLES` in `mp_wide.c` (it does not write it) |
 | `host/mp_room.c` (`mp_room.h`) | the native room: members, READY, START, the writes into the settings |
 | `host/mp_protocol.h` | the names of the relay kinds the room uses (`RELAY_*`) |
@@ -20,13 +21,19 @@ names as `func_XXXXXXXX` or `func_L39_XXXXXXXX`); **assumed** means nothing conf
 ## 1. Design
 
 The game's per-player state is sized for 8 in fixed tables ([MP_PROTOCOL.md](MP_PROTOCOL.md) 7.1).
-The port widens them without touching the game's logic, which stays the translated retail code:
+The port widens them without touching the game's logic, which stays the game's own C:
 
 - **Split tables.** Entries 0-7 of every table stay where the game keeps them; entries 8-23 live in
   tables the port owns. A room of 8 therefore touches exactly the memory it always did (8-player
   rooms stay byte-compatible by construction), and code not yet widened still sees slots 0-7.
-- **hostgen sites** (`asm.wide` in `mp/hostgen.json` -> `mp/wide.json`, `asmc.parse_wide`). At each
-  listed instruction the translation calls the host. The kinds of site (`KINDS` in `wide.py`):
+- **hostgen sites** (`asm.wide` in `mp/hostgen.json` -> `mp/wide.json`). The file lists instructions,
+  because those can be traced; at each one the function's C calls the host. `port/tools/hostgen/wide_c.py`
+  finds the expression of the C an instruction was compiled from: an access whose address starts at one of
+  the tables the function's sites name and moves with something that is not constant, a comparison
+  with 8 or 7. What that rule cannot tell is a row of `mp/wide_c.tsv` (function, edit, expression). A function
+  whose edits do not all find a place in its C stops the build. A function that still runs from the
+  disc's code has the same edits at the instructions themselves (`asmc.parse_wide`). The kinds of site
+  (`KINDS` in `wide.py`):
   - `ea TABLE`: a load or store's address -> `rac3_mp_wide_address(addr, table)`. If `addr - base`
     lies in `[8*stride, 24*stride)` it moves to the port's table, else it is unchanged (idempotent,
     so a pointer mapped once is never moved twice);
@@ -243,8 +250,8 @@ operations. A regular table has a base, stride and index space. An `ea` site
 maps a memory operand. A `value` site maps a register after the instruction
 and an `arg` site maps one after the call's delay instruction. These also
 cover calculations that need to change before the final address is formed.
-There are 8,143 instruction addresses in `wide.json`, including 202 in the
-core and 657 in the lobby.
+There are 8,220 instruction addresses in `wide.json`, including 204 in the
+core and 662 in the lobby.
 
 ### 4.1 The net block (core, D_001A5CD0, `MpNetworkState` in rac3-decomp `include/structs/mp_net.h`)
 
@@ -560,10 +567,20 @@ ordinary check needs no disc. The hostgen tests here ran with Python 3.14.
 python3 port/game/rac3-pal/mp/wide.py --check
 python3 port/game/rac3-pal/mp/wide.py --check --catalogue "$DECOMP/config/levels/functions.tsv"
 python3 -m unittest discover -s port/tools/hostgen -p test_rac3_mp_config.py
+python3 -m unittest discover -s port/tools/hostgen -p test_wide_c.py
 clang -std=gnu11 -Wall -Wextra -Werror -fno-strict-aliasing \
   -Iport/game/rac3-pal/host -Iport/game/common/include -Iport/runtime/include -Isdk/include \
   port/tests/rac3_mp_wide_test.c -o rac3_mp_wide_test
 ./rac3_mp_wide_test
+```
+
+With the disc, `discdiff.py` runs a function's own instructions with the edits of `wide.json` beside its
+C with those of `wide_c.py`, in rooms of 8 to 16 players, and lists the sites that no trial took past
+slot 8 (GEN is hostgen's output for `mp/`):
+
+```sh
+python3 port/tools/hostgen/discdiff.py --game port/game/rac3-pal/mp --baserom "$DECOMP/baserom" \
+  --gen GEN func_0019BDE0 func_L39_0061BFB0
 ```
 
 For the PAL audit, enumerate the matched functions and their copies, trace

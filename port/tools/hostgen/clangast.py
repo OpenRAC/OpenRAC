@@ -222,8 +222,9 @@ def fix_from_diagnostics(text: str, stderr: str, rel: str) -> tuple[str, list[st
                 if re.search(r"__asm__\s*\(", decl):
                     # Already labelled with its symbol: the label stays the alias's.
                     n = 1
-                elif re.search(rf"\b{alias}\s*(?:\[[^\]]*\]\s*)*=", decl):
-                    # A local with an initializer that repeats a parameter's name (GCC 2.95 only
+                elif (re.search(rf"\b{alias}\s*(?:\[[^\]]*\]\s*)*=", decl)
+                      or re.fullmatch(rf"[ \t]+(?!extern\b)\w[\w \t*]*\b{alias}\s*(?:\[[^\]]*\]\s*)*;\s*", decl)):
+                    # A local that repeats a parameter's name, with an initializer or without (GCC 2.95 only
                     # warned: rac4's func_L01_003CA498 reads `u8 *object = *(u8 **)(object + 0xAC)`).
                     # Its initializer reads the parameter, so the local takes the alias and no
                     # label: an automatic variable has no symbol.
@@ -248,10 +249,17 @@ def fix_from_diagnostics(text: str, stderr: str, rel: str) -> tuple[str, list[st
                 if n == 0:
                     continue
                 lines[line] = decl
+                base = name.split("__openrac_decl_")[0]
+                own = lines[line][:1].isspace()  # a declaration inside a function ends with it
                 for j in range(line + 1, len(lines)):
+                    own = own and not lines[j].startswith("}")
                     if j in declared.get(name, ()):
                         continue  # another declaration of the same name: it is kept apart on its own
-                    lines[j] = re.sub(rf"\b{name}\b", alias, lines[j])
+                    lines[j] = re.sub(rf"(?<!\")\b{name}\b", alias, lines[j])  # not in another's asm label
+                    # In the function a declaration stands in, a call that an earlier contradiction gave
+                    # its alias to is this one's: its arguments convert to these types.
+                    if own and "__asm__" not in lines[j]:
+                        lines[j] = re.sub(rf"\b{base}(?:__openrac_decl_\d+)+\b", alias, lines[j])
                 fixes.append(f"line {line + 1}: {what} of {name} that contradicts the first, kept apart")
                 continue
             if "implicit declaration" not in note["msg"]:

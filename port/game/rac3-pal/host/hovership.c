@@ -8,27 +8,20 @@
  * the ship and adds it to the ship's speed. The turn also adds the vector's w times the matrix's
  * fourth row, and the step sets neither: the push takes in what earlier calls left on the stack.
  * The port's calls leave other values there than the console's, and the ship was thrown back at
- * full speed. Both start at 0 here, so only the stick pushes the ship.
+ * full speed. The step's stack starts at 0 here, so only the stick pushes the ship.
  */
+#include <string.h>
+
 #include "game_protos.h"
 #include "openrac/guest.h"
 
-/* The step's stack frame (its first instruction), and in it the push's w and the matrix's fourth
- * row. */
+/* The console's stack frame of the step (its first instruction). The C's frame has the same locals
+ * without the saved registers, so it is smaller and ends at the same address: clearing the
+ * console's size covers the step whether it runs from C or from the disc's code. */
 #define STEP_FRAME 0x150u
-#define PUSH_W 0x6Cu
-#define TURN_ROW_4 0xA0u
 
 /* The steering step, with the numbers it reads but never sets at 0. */
-void func_L18_00352350(gaddr ship) {
-    const gaddr frame = openrac_guest_sp - STEP_FRAME;
-
-    GREF(float, frame + PUSH_W) = 0.0f;
-
-    /* The row's x, y, z and w. */
-    for (unsigned i = 0; i < 4; ++i) {
-        GREF(float, frame + TURN_ROW_4 + 4u * i) = 0.0f;
-    }
-
-    func_L18_00352350__game(ship);
+int func_L18_00352350(gaddr ship) {
+    memset(G(openrac_guest_sp - STEP_FRAME), 0, STEP_FRAME);
+    return func_L18_00352350__game(ship);
 }

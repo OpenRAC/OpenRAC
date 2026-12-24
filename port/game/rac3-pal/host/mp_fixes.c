@@ -1009,22 +1009,23 @@ static int unit_draw(struct unit_random* random) {
 /* func_L40_003F47B0 state 0 initializes the phase with func_L39_005B44C8. Replace it just
  * before func_L40_003F52E0 advances it and computes vertical velocity (+0x2B8) for the first
  * time. The game's angle distribution, movement step, collisions and later ticks are intact. */
-static int fix_droid_motion(int map, int moby, int (*game)(int)) {
+static void fix_droid_motion(int map, gaddr moby, void (*game)(gaddr)) {
     if (!fixes_on() || GREF(int32_t, NET_NO_WAIT)) {
-        return game(moby);
+        game(moby);
+        return;
     }
 
-    struct unit_random* random = unit_random_for((gaddr)moby);
+    struct unit_random* random = unit_random_for(moby);
 
     if (random->phase_pending) {
-        const gaddr vars = GREF(gaddr, (gaddr)moby + MOBY_VARS);
+        const gaddr vars = GREF(gaddr, moby + MOBY_VARS);
         const int draw = unit_draw(random);
 
         random->phase_pending = 0;
         GREF(float, vars + DROID_PHASE) = (float)(draw - 0x4000) * 3.1415927f * 0.00006103515625f;
 
         if (mp_net_log()) {
-            const gaddr unit = GREF(gaddr, (gaddr)moby + MOBY_UNIT);
+            const gaddr unit = GREF(gaddr, moby + MOBY_UNIT);
 
             rac3_mp_log(
                 "[info] rac3: droid_phase map=%d uid=%08x draw=%d now=%d\n",
@@ -1036,7 +1037,7 @@ static int fix_droid_motion(int map, int moby, int (*game)(int)) {
         }
     }
 
-    return game(moby);
+    game(moby);
 }
 
 /* The Ball Bot whose timer is being reset, or zero outside its online update. */
@@ -1044,13 +1045,12 @@ static gaddr g_ball_bot;
 
 /* func_L40_003EC320 calls func_L39_005B43C8 only for the two state timer resets. Limit the
  * override to this unit's update so other users of the range helper keep their own draws. */
-static int fix_ball_update(int moby, int (*game)(int)) {
+static void fix_ball_update(gaddr moby, void (*game)(gaddr)) {
     const gaddr outer = g_ball_bot;
 
-    g_ball_bot = fixes_on() && !GREF(int32_t, NET_NO_WAIT) ? (gaddr)moby : 0;
-    const int result = game(moby);
+    g_ball_bot = fixes_on() && !GREF(int32_t, NET_NO_WAIT) ? moby : 0;
+    game(moby);
     g_ball_bot = outer;
-    return result;
 }
 
 /* func_L39_005B43C8 draws an inclusive range. The PAL60 patches align the 300-frame test
@@ -1088,16 +1088,16 @@ static int fix_ball_timer(int map, int low, int high, int (*game)(int, int)) {
 /* func_L40_0053F570 receives the decoded index from each class's create callback. The index
  * sits at different message offsets for Rangers, Ball Bots and 0x109D. Log the requested
  * class and the actual moby's +0xAA here so mixed discs can compare successful attachments. */
-static int fix_unit_attach(
+static gaddr fix_unit_attach(
     int map,
     int type,
     int uid,
     int owner,
     int local,
-    int index,
-    int (*game)(int, int, int, int, int)
+    gaddr index,
+    gaddr (*game)(int, int, int, int, gaddr)
 ) {
-    const int moby = game(type, uid, owner, local, index);
+    const gaddr moby = game(type, uid, owner, local, index);
 
     const int synced = moby && (type == SHOCK_DROID || type == BALL_BOT) && fixes_on()
                        && !GREF(int32_t, NET_NO_WAIT);
@@ -1106,7 +1106,7 @@ static int fix_unit_attach(
     /* The uid includes the creating client. Fold the high bits down before the first draw
      * and use the shared create time, never the local frame of attachment. Reuse resets it. */
     if (synced) {
-        struct unit_random* random = unit_random_for((gaddr)moby);
+        struct unit_random* random = unit_random_for(moby);
         const uint32_t seed = (uint32_t)uid ^ (uint32_t)stamp;
 
         random->seed = seed ^ (seed >> 16) ^ ((uint32_t)type << 8);
@@ -1120,9 +1120,9 @@ static int fix_unit_attach(
             "now=%d\n",
             moby ? "unit_spawn" : "unit_drop reason=attach",
             map,
-            index,
+            (int)index,
             (unsigned)type,
-            moby ? GREF(uint16_t, (gaddr)moby + MOBY_OCLASS) : 0,
+            moby ? GREF(uint16_t, moby + MOBY_OCLASS) : 0,
             (unsigned)uid,
             owner,
             stamp,
@@ -1135,10 +1135,11 @@ static int fix_unit_attach(
 
 /* func_L40_0053F6E0 can fail to get a send node and return with the unit still active.
  * Log a destroy only when the game actually retires the entry. */
-static int fix_unit_destroy(int map, int moby, int (*game)(int)) {
-    const gaddr unit = mp_net_log() ? GREF(gaddr, (gaddr)moby + MOBY_UNIT) : 0;
+static void fix_unit_destroy(int map, gaddr moby, void (*game)(gaddr)) {
+    const gaddr unit = mp_net_log() ? GREF(gaddr, moby + MOBY_UNIT) : 0;
     const int active = unit && GREF(uint8_t, unit + UNIT_ACTIVE);
-    const int result = game(moby);
+
+    game(moby);
 
     if (active) {
         rac3_mp_log(
@@ -1150,8 +1151,6 @@ static int fix_unit_destroy(int map, int moby, int (*game)(int)) {
             GREF(int32_t, NET_TIME)
         );
     }
-
-    return result;
 }
 
 /* ---- Gadget event enqueue ---- */
@@ -1757,8 +1756,8 @@ void mp_func_L39_006AE3D8(gaddr screen) {
 
 /* The last argument of MP_FIX is present only on maps with Shock Droids. */
 #define DROID_WRAP(m, motion)                                                                      \
-    int mp_func_L##m##_##motion(int a0) {                                                          \
-        return fix_droid_motion(m, a0, mp_func_L##m##_##motion##__game);                           \
+    void mp_func_L##m##_##motion(gaddr a0) {                                                       \
+        fix_droid_motion(m, a0, mp_func_L##m##_##motion##__game);                                  \
     }
 
 /* Writes one map's wraps: the functions mp/fixes.py lists for map `m` (the parameters name
@@ -1899,14 +1898,14 @@ void mp_func_L39_006AE3D8(gaddr screen) {
             mp_func_L##m##_##release_node                                                          \
         );                                                                                         \
     }                                                                                              \
-    int mp_func_L##m##_##unit_attach(int a0, int a1, int a2, int a3, int a4) {                     \
+    gaddr mp_func_L##m##_##unit_attach(int a0, int a1, int a2, int a3, gaddr a4) {                 \
         return fix_unit_attach(m, a0, a1, a2, a3, a4, mp_func_L##m##_##unit_attach##__game);       \
     }                                                                                              \
-    int mp_func_L##m##_##unit_destroy(int a0) {                                                    \
-        return fix_unit_destroy(m, a0, mp_func_L##m##_##unit_destroy##__game);                     \
+    void mp_func_L##m##_##unit_destroy(gaddr a0) {                                                 \
+        fix_unit_destroy(m, a0, mp_func_L##m##_##unit_destroy##__game);                            \
     }                                                                                              \
-    int mp_func_L##m##_##ball_update(int a0) {                                                     \
-        return fix_ball_update(a0, mp_func_L##m##_##ball_update##__game);                          \
+    void mp_func_L##m##_##ball_update(gaddr a0) {                                                  \
+        fix_ball_update(a0, mp_func_L##m##_##ball_update##__game);                                 \
     }                                                                                              \
     int mp_func_L##m##_##random_range(int a0, int a1) {                                            \
         return fix_ball_timer(m, a0, a1, mp_func_L##m##_##random_range##__game);                   \

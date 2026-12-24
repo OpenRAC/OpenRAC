@@ -780,6 +780,10 @@ openrac_add_c_test(rac3_mp_fairplay NO_STRICT_ALIASING MATH
 # The multiplayer identity ceiling, replicated fields and per-program table reset.
 openrac_add_c_test(rac3_mp_wide NO_STRICT_ALIASING
   INCLUDES game/common/include runtime/include game/rac3-pal/host)
+# The Hovership's steering step: the numbers it reads and never sets start at 0, in C or from the disc.
+openrac_add_c_test(rac3_hovership NO_STRICT_ALIASING
+  SOURCES tests/rac3_hovership_test.c game/rac3-pal/host/hovership.c
+  INCLUDES tests/rac3_host runtime/include)
 # Up Your Arsenal's alpha-fail masks through the levels' host C (render.c, textures.c,
 # effect_state.c) on a synthetic level: native, or the older call when OPENRAC_UI_SKIP names
 # rac3_effect_masks. Also the mobys MobyProc's world pass finds hidden.

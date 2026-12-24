@@ -1,0 +1,1544 @@
+# Written by port/tools/hostgen/release_carry_rac3.py from rac3-pal's table; do not edit.
+# How the functions of rac3-pal's table are checked against NTSC-U's disc, as the whole game's translation
+# has them (discdiff.py --gen, which says what the columns are).
+# name	instructions run	args	seed file (checks/)	run on the disc's side	note
+func_0011FD40	94		func_0011FD40.h
+func_00135E40	17	p	00135E40.h
+func_00139F80	4
+func_00381CC0	331				331 of its 431 instructions
+func_0037DD30__frontbin	116				116 of its 123 instructions
+func_003823A0__frontbin	46
+func_00386A30	46
+func_00383BB0__frontbin	266		func_00388638.h
+func_00388610	266		func_00388638.h
+func_00385E40__frontbin	243		func_0038A8F8.h
+func_0038A8A0	243		func_0038A8F8.h
+func_00388680__frontbin	6	ppp?	vectors.h
+func_00388698__frontbin	6	ppp?	vectors.h
+func_00388700__frontbin	6	ppp?	vectors.h
+func_00388718__frontbin	6	ppp?	vectors.h
+func_003888C8__frontbin	10	ppp?	vectors.h
+func_003888F0__frontbin	12	ppp?	vectors.h
+func_00388948__frontbin	6	ppp?	vectors.h
+func_0038D0E0	6	ppp?	vectors.h
+func_0038D0F8	6	ppp?	vectors.h
+func_0038D110	4
+func_0038D120	9	ppp?	vectors.h
+func_0038D148	6	ppp?	vectors.h
+func_0038D160	6	ppp?	vectors.h
+func_0038D178	6	ppp?	vectors.h
+func_00388B40__frontbin	10	ppp?	vectors.h
+func_00388B68__frontbin	12	ppp?	vectors.h
+func_00388B98__frontbin	14
+func_0038D328	10	ppp?	vectors.h
+func_0038D350	12	ppp?	vectors.h
+func_0038D3A8	6	ppp?	vectors.h
+func_0038D5A0	10	ppp?	vectors.h
+func_0038D5C8	12
+func_0038D5F8	14
+func_0038D918	20	ppp?	vectors.h
+func_0038D9B0	16	ppp?	vectors.h
+func_0038DEC8	14
+func_0038C4E8__frontbin	7
+func_0038C510__frontbin	7
+func_00390F18	36		00390FD8.h
+func_00391040	7
+func_00391068	7
+func_00391090	7
+func_0038C9D8__frontbin	11
+func_00391450	34
+func_00397930	209
+func_003982C0	7
+func_00393A18__frontbin	159		func_00398808__frontbin.h
+func_0039E950	7
+func_0039ABB0__frontbin	147		func_0039FB48__frontbin.h
+func_003A3088	586				586 of its 603 instructions
+func_003A1438__frontbin	270		func_003A6890__frontbin.h
+func_003A6B18	39				39 of its 270 instructions
+func_003A1E48__frontbin	120		func_003A72A0__frontbin.h
+func_003A2460__frontbin	146		003A7B40.h		146 of its 156 instructions: the rest waits for the movie player to stop
+func_003A26D0__frontbin	314				314 of its 315 instructions
+func_003A7B40	146		003A7B40.h		146 of its 156 instructions: the rest waits for the movie player to stop
+func_003A7DB0	314				314 of its 315 instructions
+func_003A41F0__frontbin	56
+func_003AADC8	5
+func_003A64E8__frontbin	11
+func_003AD820	113
+func_003A9CF8__frontbin	57
+func_003B56E0	185				185 of its 188 instructions
+func_003B22C0__frontbin	77
+func_003B7A80	77
+func_003B27A8__frontbin	107		func_003B7C88__frontbin.h
+func_003B7BB8	140				140 of its 146 instructions
+func_003B7F68	107		func_003B8040.h
+func_003B7378__frontbin	121				121 of its 123 instructions
+func_003BCB38	121				121 of its 123 instructions
+func_003B78C8__frontbin	105				105 of its 117 instructions
+func_003BD088	105				105 of its 117 instructions
+func_003BFD78	97				97 of its 99 instructions
+func_003C1D28	154				154 of its 650 instructions
+func_003BEB58__frontbin	38
+func_003C4240	37
+func_003C4318	38
+func_003C4FA8	13
+func_003BFBA8__frontbin	28
+func_003C0188__frontbin	357				357 of its 609 instructions
+func_003C5948	357				357 of its 609 instructions
+func_003C65D0	151
+func_003C1440__frontbin	301		func_003C6990.h
+func_003C79F0__frontbin	57		func_003CCF60__frontbin.h
+func_003D1FF8	18
+func_003D14B0__frontbin	7
+func_003D6C70	7
+func_003D7500	74
+func_003E1688	53				53 of its 912 instructions
+func_003DCD08__frontbin	35				35 of its 1366 instructions
+func_003E24C8	35				35 of its 1366 instructions
+func_003E0E28__frontbin	8
+func_003E1AC8__frontbin	10
+func_003E1AF0__frontbin	10
+func_003E1B18__frontbin	10
+func_003E1B40__frontbin	10
+func_003E1B68__frontbin	10
+func_003E7288	10
+func_003E72B0	10
+func_003E72D8	10
+func_003E7300	10
+func_003E7328	10
+func_003EB728__frontbin	694		func_003F0CF0__frontbin.h		694 of its 809 instructions
+func_L01_002F7930	743				743 of its 1018 instructions
+func_L01_002FB318	153
+func_L01_002FC3C0	260				260 of its 303 instructions
+func_L01_002FC8E8	177				177 of its 300 instructions
+func_L01_002FE070	120
+func_L01_002FE250	478
+func_L01_002FE9C8	739				739 of its 1130 instructions
+func_L01_002FFC50	23				23 of its 149 instructions
+func_L01_00300608	18
+func_L01_00301508	10
+func_L01_00301A90	209
+func_L01_00301F58	631				631 of its 1091 instructions
+func_L01_00304A18	652		func_L01_00304C48.h		652 of its 713 instructions
+func_L01_00306F68	274				274 of its 419 instructions
+func_L01_00309AA0	235				235 of its 252 instructions
+func_L01_0030F3D0	743				743 of its 887 instructions
+func_L01_003135C0	340				340 of its 547 instructions
+func_L01_003142F0	384
+func_L01_003148F0	398
+func_L01_00315638	349				349 of its 603 instructions
+func_L01_003179A0	378				378 of its 390 instructions
+func_L01_0031AC38	79				79 of its 178 instructions
+func_L01_0031D0B0	380				380 of its 383 instructions
+func_L01_0031DF08	244
+func_L01_0031E488	372				372 of its 572 instructions
+func_L01_0031FB90	464				464 of its 1375 instructions
+func_L01_00322E68	253				253 of its 428 instructions
+func_L01_00323C98	572				572 of its 813 instructions
+func_L01_00326878	8
+func_L01_00326898	9
+func_L01_00326B38	126				126 of its 156 instructions
+func_L01_0032C5E8	8
+func_L01_0032DE00	466				466 of its 734 instructions
+func_L01_003320A0	288				288 of its 1462 instructions
+func_L01_00335720	85				85 of its 87 instructions
+func_L01_00338088	629				629 of its 2398 instructions
+func_L01_0033A5C0	204				204 of its 558 instructions
+func_L01_0033BE30	287				287 of its 421 instructions
+func_L01_0033CBA8	7
+func_L01_0033CCA8	170				170 of its 249 instructions
+func_L01_0033E068	249				249 of its 370 instructions
+func_L01_0033ED90	239
+func_L01_0033FAD8	177				the other 2 are for a count that is never 0 there
+func_L01_00345350	352				352 of its 619 instructions
+func_L01_00346EF0	219				219 of its 575 instructions
+func_L01_003492A8	359				359 of its 464 instructions
+func_L01_0034BF98	83				83 of its 277 instructions
+func_L01_0034DFD0	387		func_L01_0034EAA0.h
+func_L01_0034FC70	649				649 of its 2176 instructions
+func_L01_00352D38	7
+func_L01_00353358	963				963 of its 1977 instructions
+func_L01_00356110	50				50 of its 1142 instructions
+func_L01_00357778	192				192 of its 233 instructions
+func_L01_00357F10	1061				1061 of its 1149 instructions
+func_L01_0035AF18	201
+func_L01_0035BDC8	164				164 of its 311 instructions
+func_L01_0035C2A8	222
+func_L01_0035C620	172				172 of its 243 instructions
+func_L01_0035C9F0	187				187 of its 238 instructions
+func_L01_0035E2F8	150				150 of its 184 instructions
+func_L01_003669F8	362				362 of its 472 instructions
+func_L01_00367158	357		func_L01_00367EE0.h
+func_L01_003676F0	184
+func_L01_003685F8	177				177 of its 187 instructions
+func_L01_0036EFC0	216				216 of its 471 instructions
+func_L01_0036FA78	846				846 of its 1171 instructions
+func_L01_00370CD8	273
+func_L01_00371430	222
+func_L01_00371F48	252
+func_L01_00372408	297
+func_L01_00372F48	267		func_L01_00373F78.h
+func_L01_00373990	1076				1076 of its 1506 instructions
+func_L01_00376328	316				316 of its 318 instructions
+func_L01_00376B88	593				593 of its 1463 instructions
+func_L01_0037B2C8	198
+func_L01_0037CB68	163				163 of its 413 instructions
+func_L01_003805B0	308				308 of its 888 instructions
+func_L01_00381B98	511				511 of its 684 instructions
+func_L01_0038A648	7
+func_L01_0038E070	204
+func_L01_0038EF90	224				224 of its 442 instructions
+func_L01_003902E0	127				127 of its 137 instructions
+func_L01_00391648	187
+func_L01_00394068	1069				1069 of its 1281 instructions
+func_L01_00396A20	693				693 of its 1764 instructions
+func_L01_003989D8	288
+func_L01_00398E58	318				318 of its 329 instructions
+func_L01_0039A1D8	107				107 of its 205 instructions
+func_L01_0039C798	209
+func_L01_0039CC78	542				542 of its 976 instructions
+func_L01_0039DB60	548				548 of its 669 instructions
+func_L01_0039E5D8	153				153 of its 177 instructions
+func_L01_0039E8A0	413
+func_L01_003A2258	269				269 of its 329 instructions
+func_L01_003A3228	786				786 of its 1619 instructions
+func_L01_003A5730	52
+func_L01_003A8ED0	168				168 of its 342 instructions
+func_L01_003ADAC0	695				695 of its 1154 instructions
+func_L01_003AFB88	254
+func_L01_003B15F8	7
+func_L01_003B1618	91		func_L01_003B2DE8.h
+func_L01_003B1EB0	166				166 of its 359 instructions
+func_L01_003B2450	303				303 of its 357 instructions
+func_L01_003B3580	108				108 of its 140 instructions
+func_L01_003B5368	208				208 of its 212 instructions
+func_L01_003B7640	282				282 of its 844 instructions
+func_L01_003BB5B0	439				439 of its 516 instructions
+func_L01_003BD298	346				346 of its 2982 instructions
+func_L01_003C0128	406				406 of its 921 instructions
+func_L01_003C0F78	336				336 of its 395 instructions
+func_L01_003C24A0	752				752 of its 973 instructions
+func_L01_003C6400	45
+func_L01_003C64B8	412				412 of its 433 instructions
+func_L01_003C7618	1205				1205 of its 1503 instructions
+func_L01_003CA658	447				447 of its 456 instructions
+func_L01_003CB388	168
+func_L01_003CB998	326				326 of its 328 instructions
+func_L01_003CBFB8	153
+func_L01_003CC4F0	318				318 of its 320 instructions
+func_L01_003CD580	124				124 of its 468 instructions
+func_L01_003CF438	283				283 of its 289 instructions
+func_L01_003CF8C0	304				304 of its 398 instructions
+func_L01_003CFEF8	29
+func_L01_003CFF70	16
+func_L01_003CFFB0	83
+func_L01_003D0100	126
+func_L01_003D02F8	109
+func_L01_003D04B0	73				73 of its 202 instructions
+func_L01_003D07C0	71
+func_L01_003D08E0	11
+func_L01_003D0910	16
+func_L01_003D0950	182
+func_L01_003D0C28	148				148 of its 272 instructions
+func_L01_003D1068	72
+func_L01_003D1598	72
+func_L01_003D16B8	21
+func_L01_003D1710	5
+func_L01_003D1728	595				595 of its 738 instructions
+func_L01_003D22B0	115
+func_L01_003D2480	197				197 of its 252 instructions
+func_L01_003D2870	274
+func_L01_003D2CB8	12				12 of its 14 instructions
+func_L01_003D2CF0	12				12 of its 14 instructions
+func_L01_003D2D28	38				38 of its 40 instructions
+func_L01_003D2DC8	223				223 of its 225 instructions
+func_L01_003D3150	19
+func_L01_003D31A0	2
+func_L01_003D31A8	142				142 of its 147 instructions
+func_L01_003D33F8	27
+func_L01_003D3468	19
+func_L01_003D34B8	147
+func_L01_003D3818	322				322 of its 335 instructions
+func_L01_003D3D40	117				117 of its 118 instructions
+func_L01_003D3F18	180
+func_L01_003D41E8	141
+func_L01_003D4420	22
+func_L01_003D4478	127				127 of its 140 instructions
+func_L01_003D5400	149
+func_L01_003D6138	272
+func_L01_003D6740	293				293 of its 303 instructions
+func_L01_003D72E0	222				222 of its 235 instructions
+func_L01_003D8840	179				179 of its 189 instructions
+func_L01_003D8B38	249
+func_L01_003D9008	397
+func_L01_003E1748	116
+func_L01_003E2218	7
+func_L01_003E2AE8	401		func_L01_003E48D8.h		all 402 in 3000 trials
+func_L01_003E3130	231				231 of its 384 instructions
+func_L01_003E37F0	49
+func_L01_003E42C0	313				313 of its 798 instructions
+func_L01_003E64E0	345				345 of its 477 instructions
+func_L01_003E80A8	145				145 of its 148 instructions
+func_L01_003E8DD8	214				214 of its 307 instructions
+func_L01_003EAF20	243				243 of its 244 instructions
+func_L01_003EB2F0	513				513 of its 664 instructions
+func_L01_003EF2D8	140				140 of its 151 instructions
+func_L01_003EF740	47
+func_L01_003F0FA0	49
+func_L01_003F1068	19				19 of its 101 instructions: without a seed the random data does not reach the rest
+func_L01_003F1220	37
+func_L01_003F13A8	35
+func_L01_003F1438	58
+func_L01_003F1550	30
+func_L01_003F1670	98				98 of its 198 instructions
+func_L01_003F1988	101				101 of its 132 instructions
+func_L01_003F1BE0	84
+func_L01_003F2000	16				16 of its 22 instructions
+func_L01_003F2090	79				79 of its 136 instructions
+func_L01_003F22B0	110				110 of its 115 instructions
+func_L01_003F2480	300				300 of its 348 instructions
+func_L01_003F2A98	137				137 of its 140 instructions
+func_L01_003F2CC8	174				174 of its 183 instructions
+func_L01_003F2FA8	87
+func_L01_003F3108	86				86 of its 121 instructions
+func_L01_003F3490	54				54 of its 68 instructions
+func_L01_003F35A0	47
+func_L01_003F3660	137				137 of its 156 instructions
+func_L01_003F4068	218				218 of its 222 instructions
+func_L01_003F4700	48				48 of its 409 instructions
+func_L01_003F4FE0	66				66 of its 113 instructions
+func_L01_003F51A8	80		func_L01_003F7350.h
+func_L01_003F52E8	228		func_L01_003F7490.h
+func_L01_003F5678	94
+func_L01_003F8448	1044	ppiip	front:func_003D3CB0__frontbin.h	func_L01_003F83A8:160	caller VU0 lanes taken as zero (VU0 zeroed by the seed); the joint call func_003C97F0 is stubbed; 300 and 3000 trials
+func_L01_003FB1D0	586	piipf	front:func_003D4D00__frontbin.h		all run at 300 and 3000 trials; func_003C97F0 is a stubbed call; the new joint key second word is the disc leftover a3, which nothing reads
+func_L01_003FC730	10		front:func_003D59E8.h		10 of its 12 instructions
+func_L01_003FD578	33
+func_L01_003FE7B0	80
+func_L01_003FE8F8	180
+func_L01_003FEBC8	56
+func_L01_003FED80	46
+func_L01_003FEE38	510				510 of its 698 instructions
+func_L01_003FF970	85
+func_L01_003FFAC8	462				462 of its 469 instructions
+func_L01_00400228	29
+func_L01_004002A0	115
+func_L01_00400570	7
+func_L01_00400590	266		func_L01_004028D0.h
+func_L01_004009B8	270		front:func_003886B0__frontbin.h		270 of its 272 instructions
+func_L01_004010D0	440				440 of its 457 instructions
+func_L01_00401978	56				56 of its 75 instructions
+func_L01_00401BB0	66
+func_L01_00401CD0	123				123 of its 350 instructions
+func_L01_00402248	77
+func_L01_00402438	23
+func_L01_00402830	120
+func_L01_00402BF0	87				87 of its 88 instructions
+func_L01_00402D50	243		front:func_0038A8F8.h
+func_L01_00403120	157
+func_L01_004035F8	67
+func_L01_00403708	121
+func_L01_004038F8	235
+func_L01_00403CA8	99
+func_L01_004040D8	119
+func_L01_004042B8	120
+func_L01_00404498	169
+func_L01_00404740	280
+func_L01_00404BA0	68
+func_L01_00404CB0	50
+func_L01_00404F68	145
+func_L01_004051B8	143
+func_L01_004059F8	24	pppp	front:vu0_unset.h
+func_L01_004066DC	122	?ppp?
+func_L01_004082B0	125
+func_L01_00409A50	296
+func_L01_0040A478	70		func_L01_0040C948.h
+func_L01_0040BA90	12
+func_L01_0040BAC0	12
+func_L01_0040BB60	8
+func_L01_0040BB80	10
+func_L01_0040BBA8	10
+func_L01_0040BBD0	10
+func_L01_0040BBF8	48
+func_L01_0040BCB8	40
+func_L01_0040BD58	10
+func_L01_0040BDB0	12
+func_L01_0040BDE0	14	pii
+func_L01_0040BE18	6	ppp?	front:vectors.h
+func_L01_0040BE30	6	ppp?	front:vectors.h
+func_L01_0040BE48	4
+func_L01_0040BE58	4
+func_L01_0040BE68	9	pppf
+func_L01_0040BE90	6	ppf
+func_L01_0040BEA8	6	ppp?	front:vectors.h
+func_L01_0040BEC0	6	ppp?	front:vectors.h
+func_L01_0040BED8	8	ppp?	vectors.h
+func_L01_0040BEF8	10
+func_L01_0040BF20	6	ppp	front:func_0038CE90__frontbin.h		w is a vector register left over from the caller, 0 in the C
+func_L01_0040BF38	12
+func_L01_0040BF68	10
+func_L01_0040BFB0	14
+func_L01_0040BFE8	12
+func_L01_0040C0F0	20	pp?	front:zvec.h
+func_L01_0040C140	18	ppf
+func_L01_0040C2D0	10	ppp?	front:vectors.h
+func_L01_0040C2F8	12	ppp?	front:vectors.h
+func_L01_0040C340	10
+func_L01_0040C368	6	ppp?	front:vectors.h
+func_L01_0040C3F8	38
+func_L01_0040C490	70	ff	front:func_0038D540.h		seed of func_0038D540
+func_L01_0040C5A8	10	ppp?	front:vectors.h
+func_L01_0040C5D0	12	ppp?	front:vectors.h
+func_L01_0040C600	14
+func_L01_0040C678	138	pp	front:func_0038D348__frontbin.h
+func_L01_0040C8A0	8
+func_L01_0040C8C0	7
+func_L01_0040C8E0	16
+func_L01_0040C960	20	pppf
+func_L01_0040C9B0	18	pppf
+func_L01_0040C9F8	16	pppf
+func_L01_0040CA38	34	pppf
+func_L01_0040CAC0	48	pif
+func_L01_0040CBC0	14	ppp
+func_L01_0040CD88	38
+func_L01_0040CE20	22
+func_L01_0040CE78	20	ppp?	front:vectors.h
+func_L01_0040CEC8	18
+func_L01_0040CF10	18
+func_L01_0040CF58	22
+func_L01_0040CFB0	14
+func_L01_0040D020	18
+func_L01_0040D0C0	62	pf	front:func_0038E000.h		seed of func_0038E000
+func_L01_0040D1F8	62	wwww	front:mask_spans.h
+func_L01_0040D310	117
+func_L01_0040DBE0	502				502 of its 548 instructions
+func_L01_0040E470	555				555 of its 601 instructions
+func_L01_0040EE10	552				552 of its 604 instructions
+func_L01_0040F778	505				505 of its 539 instructions
+func_L01_0040FFE8	36
+func_L01_00410078	7
+func_L01_004100D8	9
+func_L01_00410190	7
+func_L01_004101B8	7
+func_L01_004101E0	7
+func_L01_004105D8	8
+func_L01_00410648	34
+func_L01_00410820	7
+func_L01_00410B08	597				597 of its 617 instructions
+func_L01_00412088	762
+func_L01_00412C70	10
+func_L01_00412CA8	37
+func_L01_00412D40	32
+func_L01_00412DC0	27
+func_L01_00412E30	170
+func_L01_00413678	29
+func_L01_00413938	911		func_L01_00415F88.h		911 of its 912 instructions
+func_L01_00414778	1207		func_L01_00416DC8.h		1207 of its 1366 instructions
+func_L01_00415CD0	81
+func_L01_00415E18	33
+func_L01_00415EA0	28
+func_L01_00415F10	46
+func_L01_004162C0	175				175 of its 195 instructions
+func_L01_004179E8	18
+func_L01_00417A30	39
+func_L01_00417AD0	29
+func_L01_00417B48	7
+func_L01_00417B68	35
+func_L01_00417BF8	12
+func_L01_00417C28	45				45 of its 49 instructions
+func_L01_00417CF0	34				34 of its 43 instructions
+func_L01_00417DA0	37				37 of its 51 instructions
+func_L01_00418130	9				9 of its 27 instructions
+func_L01_004181E0	21
+func_L01_00418478	452				452 of its 671 instructions
+func_L01_00419F40	74
+func_L01_0041A170	54				54 of its 66 instructions
+func_L01_0041A468	16				16 of its 28 instructions
+func_L01_0041A7B0	11
+func_L01_0041A7E8	101				101 of its 107 instructions
+func_L01_0041AA38	35
+func_L01_0041AAC8	21
+func_L01_0041AB20	401				401 of its 625 instructions
+func_L01_0041B4E8	560				560 of its 586 instructions
+func_L01_0041BE10	18
+func_L01_0041BE58	293				293 of its 314 instructions
+func_L01_0041C340	791				791 of its 882 instructions
+func_L01_0041D140	69
+func_L01_0041D258	12
+func_L01_0041D298	36				36 of its 101 instructions
+func_L01_0041D430	68				68 of its 74 instructions
+func_L01_0041D5A0	65				65 of its 87 instructions
+func_L01_0041D750	47				47 of its 75 instructions
+func_L01_0041D950	136				136 of its 137 instructions
+func_L01_0041DB78	124
+func_L01_0041DD68	161
+func_L01_0041DFF0	106
+func_L01_0041E3B8	229
+func_L01_0041EB48	209
+func_L01_0041EE90	92
+func_L01_0041F1A8	44
+func_L01_00420340	7
+func_L01_00420360	7
+func_L01_00420380	7
+func_L01_00422048	102
+func_L01_004224C8	71
+func_L01_004225E8	44	pi	front:frontbin_00397D48_3985B8.h
+func_L01_00422698	104
+func_L01_00422838	159		front:func_00398808__frontbin.h
+func_L01_00423068	115
+func_L01_004233F8	168
+func_L01_00423698	26
+func_L01_004239F8	62				62 of its 83 instructions
+func_L01_00423F28	56
+func_L01_00424048	181				181 of its 199 instructions
+func_L01_00424368	54				54 of its 68 instructions
+func_L01_00428518	136				136 of its 142 instructions
+func_L01_00429740	53				53 of its 149 instructions
+func_L01_00429A70	20
+func_L01_00429DB0	82				82 of its 113 instructions
+func_L01_0042AA88	74
+func_L01_0042E070	147		front:func_0039FB48__frontbin.h
+func_L01_0042E498	95				95 of its 183 instructions
+func_L01_0042EFF8	67
+func_L01_0042FFA8	12
+func_L01_004300C8	4
+func_L01_00430120	49				49 of its 58 instructions
+func_L01_004302C0	33				33 of its 55 instructions
+func_L01_004304B0	35				35 of its 2163 instructions
+func_L01_00432680	42
+func_L01_00432CB0	65				65 of its 171 instructions
+func_L01_00433118	35
+func_L01_004331A8	93				93 of its 99 instructions
+func_L01_00433370	94				94 of its 112 instructions
+func_L01_00433A28	96		front:func_003A02E8__frontbin.h		96 of its 128 instructions
+func_L01_00433C28	80	ppi?	front:frontbin_003A0180_3A04E8.h
+func_L01_00433D68	78	ppi??	front:frontbin_003A0180_3A0628.h
+func_L01_00434640	15
+func_L01_00434680	143				143 of its 144 instructions
+func_L01_004348C0	65				65 of its 89 instructions
+func_L01_00434A78	9
+func_L01_00435F98	146				146 of its 170 instructions
+func_L01_00436220	46				46 of its 50 instructions
+func_L01_00436350	47
+func_L01_00437C88	42				42 of its 138 instructions
+func_L01_00438040	32
+func_L01_004380C0	24
+func_L01_00438468	8
+func_L01_00438488	23
+func_L01_004388E8	8
+func_L01_00438938	12
+func_L01_004389D8	196		front:func_003C6FE0__frontbin.h
+func_L01_00438CE8	92	w	front:func_003C7310__frontbin.h
+func_L01_00438E58	50	w	front:func_003C7480__frontbin.h		50 of its 52 instructions
+func_L01_00438F28	204		front:func_003C7550__frontbin.h
+func_L01_00439258	20	ii	front:func_003C7880__frontbin.h		20 of its 24 instructions
+func_L01_004392B8	30	i	front:func_003C78E0__frontbin.h
+func_L01_00439330	182	pw	front:func_003C7958__frontbin.h		182 of its 183 instructions
+func_L01_0043AAF8	822	pi	front:func_003C8B18__frontbin.h		pose snapshot; bc0f wait for the DMA has no C
+func_L01_0043C028	808	pii	front:func_003C97F0__frontbin.h		808 of its 810 instructions
+func_L01_0043CE28	89	wwww	front:func_003CA4A0__frontbin.h
+func_L01_004404B8	79	www	front:func_003CCE20__frontbin.h
+func_L01_00440878	17
+func_L01_004408C0	21
+func_L01_00440978	18
+func_L01_00440BA8	84
+func_L01_00440CF8	36
+func_L01_00441BA0	54
+func_L01_00441C78	96				96 of its 97 instructions
+func_L01_004421E8	37
+func_L01_00443140	27
+func_L01_004431B0	57
+func_L01_00443648	82
+func_L01_00443C08	60				60 of its 61 instructions
+func_L01_00444F60	4
+func_L01_004450C0	19
+func_L01_00445300	106
+func_L01_004459B0	116
+func_L01_00447338	145
+func_L01_00447748	99				99 of its 102 instructions
+func_L01_004478E0	50
+func_L01_004495F8	73
+func_L01_0044A0E8	600				600 of its 744 instructions
+func_L01_0044DEA8	10
+func_L01_0044DED0	28
+func_L01_0044DF40	50				50 of its 52 instructions
+func_L01_0044E068	7
+func_L01_0044E088	32
+func_L01_0044E620	114
+func_L01_0044EAB8	31
+func_L01_0044EB38	13
+func_L01_0044ED38	7
+func_L01_0044F5E8	348				348 of its 357 instructions
+func_L01_0044FCD0	354				354 of its 455 instructions
+func_L01_004503F8	609		func_L01_004536F0.h
+func_L01_00450D80	151
+func_L01_00450FE0	38
+func_L01_004511D0	151
+func_L01_00451430	656				656 of its 906 instructions
+func_L01_00454448	195
+func_L01_00454758	301		func_003C6990.h
+func_L01_00457270	5
+func_L01_00457288	38				38 of its 54 instructions
+func_L01_004573E8	11
+func_L01_00457418	10
+func_L01_00457440	22
+func_L01_004574A0	57
+func_L01_0045AF00	76
+func_L01_0045B030	57		front:func_003CCF60__frontbin.h
+func_L01_0045B5A0	151	ipp	front:func_003A1770.h
+func_L01_0045BEC8	52
+func_L01_0045C240	169				169 of its 393 instructions
+func_L01_0045D5C8	603		front:func_003A2DC8__frontbin.h
+func_L01_0045E580	64	w	front:pool_free.h
+func_L01_0045E788	34		front:frontbin_003CD108_CD350.h
+func_L01_0045FE28	40
+func_L01_00461960	149
+func_L01_00461F70	74
+func_L01_00463578	167				167 of its 170 instructions
+func_L01_004651D0	143
+func_L01_00465BB8	114
+func_L01_004665A0	91
+func_L01_00466710	424
+func_L01_004708F8	80
+func_L01_00472100	108				108 of its 211 instructions
+func_L01_00472E88	28
+func_L01_004749D0	74				74 of its 76 instructions
+func_L01_004752B8	46
+func_L01_00476258	278		func_L01_00479AB0.h
+func_L01_004766B8	90
+func_L01_00476820	90
+func_L01_00476988	90
+func_L01_00476AF0	90
+func_L01_00476C68	283				283 of its 384 instructions
+func_L01_004773B0	481
+func_L01_00478CA8	7
+func_L01_00478CC8	7
+func_L01_00479240	32
+func_L01_00479518	55
+func_L01_004798F8	50
+func_L01_004799C8	135				135 of its 287 instructions
+func_L01_00479E38	127				127 of its 254 instructions
+func_L01_0047A2A8	6
+func_L01_0047A2D8	10
+func_L01_0047ACE8	7
+func_L01_0047B7B8	50
+func_L01_0047BB78	9
+func_L01_0047C5A8	7
+func_L01_0047C620	7
+func_L01_0047C810	7
+func_L01_0047D218	7
+func_L01_0047D498	46
+func_L01_0047D550	39
+func_L01_0047D6B8	24
+func_L01_0047D7A0	39
+func_L01_0047D868	51				51 of its 52 instructions
+func_L01_0047D938	445
+func_L01_0047E030	65
+func_L01_0047E138	101				101 of its 260 instructions
+func_L01_0047E548	77
+func_L01_0047E680	140				140 of its 146 instructions
+func_L01_0047EA30	103		front:func_003B7C88__frontbin.h		103 of its 107 instructions
+func_L01_0047ED80	160				160 of its 277 instructions
+func_L01_0047F1D8	156				156 of its 385 instructions
+func_L01_0047F7E0	472				472 of its 536 instructions
+func_L01_00480788	7
+func_L01_004807A8	7
+func_L01_00481220	7
+func_L01_00481298	965
+func_L01_004830E0	7
+func_L01_004832F8	616
+func_L01_00484630	7
+func_L01_004849E8	894				894 of its 896 instructions
+func_L01_00486718	7
+func_L01_00486738	7
+func_L01_00486828	533		func_L01_0048A0A0.h
+func_L01_004871B8	7
+func_L01_004871D8	7
+func_L01_00488C28	1081
+func_L01_0048A020	7
+func_L01_0048A040	7
+func_L01_0048B5B8	7
+func_L01_0048B5D8	7
+func_L01_0048C378	280
+func_L01_0048CB38	7
+func_L01_0048CB58	7
+func_L01_0048E2B8	7
+func_L01_0048E2D8	7
+func_L01_0048F4C8	7
+func_L01_0048F4E8	7
+func_L01_004907E0	7
+func_L01_00490800	7
+func_L01_004908C8	9
+func_L01_004917F8	7
+func_L01_00491818	7
+func_L01_004922A0	276				276 of its 532 instructions
+func_L01_00492B38	7
+func_L01_00492B58	7
+func_L01_00492D18	24				24 of its 116 instructions
+func_L01_00492F40	7
+func_L01_00492F60	13				13 of its 49 instructions
+func_L01_00494DD0	34
+func_L01_004951B8	286
+func_L01_00495F78	53				53 of its 60 instructions
+func_L01_00496790	7
+func_L01_004967B0	7
+func_L01_00497808	7
+func_L01_00498058	7
+func_L01_00498078	7
+func_L01_00499188	7
+func_L01_004991A8	7
+func_L01_0049A290	7
+func_L01_0049A2B0	7
+func_L01_0049C048	7
+func_L01_0049C068	7
+func_L01_0049DD90	7
+func_L01_0049DDB0	7
+func_L01_0049EB78	7
+func_L01_004A0348	48				48 of its 68 instructions
+func_L01_004A0830	203				203 of its 214 instructions
+func_L01_004A0B88	198	pi	front:func_003D1708__frontbin.h
+func_L01_004A1228	18
+func_L01_004A12A8	37	pp	front:frontbin_3d1df0_clip.h
+func_L01_004A1340	124	pi	front:func_003D1EC0__frontbin.h
+func_L01_004A1530	109	pi	front:func_003D20B0__frontbin.h	func_L01_004A1340	disc tail-jumps into 3D1EC0
+func_L01_004A16E8	4	pi	front:func_003D2268__frontbin.h	func_L01_004A16F8,func_L01_004A17B4	entry into the clipper
+func_L01_004A16F8	47	pi	front:frontbin_3D1DF0_polygon.h	func_L01_004A17B4
+func_L01_004A1800	74	iw	front:func_003D2380__frontbin.h	func_L01_004A1928	outline helper 3D24A8 written as a static and run for real
+func_L01_004A19A0	121	iw	front:func_003D2520__frontbin.h	func_L01_004A1B84	outline helper written as a static
+func_L01_004A1C40	136	w	front:func_003D27C0__frontbin.h	func_L01_004A1E60,func_L01_004A1E98,func_L01_004A1F00,func_L01_004A1F38	edge helper written as a static
+func_L01_004A3AD8	170	i	front:func_003E0868__frontbin.h
+func_L01_004A4330	94	ppip	front:func_003E10C0__frontbin.h
+func_L01_004A44A8	66	ppi	front:func_003E1238__frontbin.h		void: the disc leaves v0 unset for an empty list; C callers discard the result
+func_L01_004A45B0	69
+func_L01_004A46C8	38
+func_L01_004A4C98	42		front:frontbin_3CE780_load.h
+func_L01_004A4D40	62	ppi	front:frontbin_3CE780_verts.h
+func_L01_004A4E38	64	ippp	front:frontbin_3CE780_tris.h
+func_L01_004A4F38	186	ipppi	front:frontbin_3CE780_tex.h
+func_L01_004A5220	60	pip	front:frontbin_3CE780_cull.h
+func_L01_004A5310	44				44 of its 46 instructions
+func_L01_004A53D0	32				32 of its 53 instructions
+func_L01_004A5508	109
+func_L01_004A57D8	663				663 of its 803 instructions
+func_L01_004A7200	41
+func_L01_004A7368	36
+func_L01_004A7978	31
+func_L01_004A7D88	111				111 of its 113 instructions
+func_L01_004A7F50	543		func_L01_004AB940.h
+func_L01_004A9760	86
+func_L01_004A98B8	292
+func_L01_004A9D48	15
+func_L01_004A9F80	371				371 of its 1506 instructions
+func_L01_004AB778	33
+func_L01_004AB800	270		front:func_003A6890__frontbin.h
+func_L01_004ABC38	47				47 of its 139 instructions
+func_L01_004ABE98	35				35 of its 221 instructions
+func_L01_004AC210	120		front:func_003A72A0__frontbin.h
+func_L01_004AC3F0	86				86 of its 101 instructions
+func_L01_004AC588	168
+func_L01_004AC828	16				16 of its 156 instructions: without a seed the random data does not reach the rest
+func_L01_004ACA98	314				314 of its 315 instructions
+func_L01_004ACF88	21
+func_L01_004ACFE0	38				38 of its 119 instructions
+func_L01_004AD1C0	17
+func_L01_004AD2A8	82
+func_L01_004AD3F0	44
+func_L01_004AD4B8	18
+func_L01_004AD500	61
+func_L01_004AD818	82
+func_L01_004AE8A0	90		front:func_003CFDD0__frontbin.h		VU0 registers 24, 26 and 28-31 come from func_003CF1C8, which the port does not run (host/render.c draws the terrain)
+func_L01_004AEA08	138	w	front:func_003CFF38__frontbin.h		138 of its 146 instructions
+func_L01_004AF350	98	ppip	front:func_003D0C38.h
+func_L01_004AF4D8	66	ppi	front:func_003D0A08__frontbin.h
+func_L01_004B27F0	172	w	front:func_003DCBF0__frontbin.h
+func_L01_004B2AA0	466		front:frontbin_3DCEA0_3DCEA0.h	func_L01_004B31E8,func_L01_004B3210,func_L01_004B3330
+func_L01_004B4578	94	ppip	front:func_003DE880__frontbin.h
+func_L01_004B46F0	66	ppi	front:func_003DE9F8__frontbin.h		void: the disc leaves v0 unset for an empty list; C callers discard the result
+func_L01_004B4BB8	54
+func_L01_004B4D48	180				180 of its 272 instructions
+func_L01_004B51C0	38
+func_L01_004B5258	62				62 of its 65 instructions
+func_L01_004B5368	505		func_L01_004B8ED0.h		505 of its 506 instructions
+func_L01_004B6518	114
+func_L01_004B66E0	336		func_L01_004BA278.h
+func_L01_004B8560	635		func_L01_004BC0F8.h		+798 cannot run: more ammunition than the most, just after it was seen to be less
+func_L01_004BBAB8	14		L01_004BF660.h
+func_L01_004C0D28	304		func_L01_004C48D0.h	func_00129A18,func_001294B8,func_00128F28,func_00128F90,func_001295C0,func_00128BF0,func_00128C90,func_00128AC0,func_00127F48,func_001293A0,func_00129890,func_001296F8
+func_L01_004C1440	125
+func_L01_004C1BB0	20
+func_L01_004C1C00	26
+func_L01_004C1C68	17
+func_L01_004C1CB0	32
+func_L01_004C1D30	72
+func_L01_004C1E50	11				11 of its 18 instructions
+func_L01_004C1EF0	41
+func_L01_004C1FE8	45
+func_L01_004C20A8	69
+func_L01_004C22E8	56
+func_L01_004C25F8	132
+func_L01_004C2898	24				24 of its 28 instructions
+func_L01_004C2908	63		front:vif1_handler.h
+func_L01_004C2A08	12
+func_L01_004C2A38	13
+func_L01_004C5E38	374				374 of its 389 instructions
+func_L01_004C78E8	61
+func_L01_004C7BA0	22
+func_L01_004C7BF8	212
+func_L01_004C7FF0	324				324 of its 336 instructions
+func_L01_004C8560	23				23 of its 29 instructions
+func_L01_004C8620	87				87 of its 90 instructions
+func_L01_004C8A00	7
+func_L01_004C8A20	7
+func_L01_004C8C60	73
+func_L01_004C8E78	43
+func_L01_004C90C8	23
+func_L01_004C9208	114
+func_L01_004C9410	41
+func_L01_004C9690	23
+func_L01_004C9728	11
+func_L01_004C9880	74
+func_L01_004CA6C0	187
+func_L01_004CB460	44
+func_L01_004CD1D0	540
+func_L01_004CEB08	57
+func_L01_004CF130	118
+func_L01_004CF308	38
+func_L01_004CFCB0	88				88 of its 152 instructions
+func_L01_004D00C0	123		front:frontbin_003B0D60_3B0D60.h
+func_L01_004D0350	69
+func_L01_004D0BB8	59
+func_L01_004D0CA8	21
+func_L01_004D0EE8	60				60 of its 67 instructions
+func_L01_004D0FF8	180				180 of its 195 instructions
+func_L01_004D1360	19
+func_L01_004D13B0	21
+func_L01_004D1538	66
+func_L01_004D1640	101
+func_L01_004D17D8	64
+func_L01_004D1A10	51
+func_L01_004D1AE0	18
+func_L01_004D1B28	25
+func_L01_004D1B90	69				69 of its 106 instructions
+func_L01_004D21B0	42
+func_L01_004D2370	640
+func_L01_004D2D70	85				85 of its 96 instructions
+func_L01_004D2EF0	58
+func_L01_004D3000	51
+func_L01_004D30D0	16				16 of its 37 instructions
+func_L01_004D31C0	121				121 of its 123 instructions
+func_L01_004D33B0	44
+func_L01_004D3710	105				105 of its 117 instructions
+func_L01_004D3998	207				207 of its 215 instructions
+func_L01_004D3FB0	70
+func_L01_004D4288	69				69 of its 71 instructions
+func_L01_004D43A8	24				24 of its 103 instructions
+func_L01_004D4548	32				32 of its 46 instructions
+func_L01_004D4688	57
+func_L01_004D47B0	25				25 of its 36 instructions
+func_L01_004D4D08	14
+func_L01_004D4D40	19
+func_L01_004D4D98	56
+func_L01_004D4E78	14				14 of its 24 instructions
+func_L01_004D4FA8	85
+func_L01_004D5100	286
+func_L01_004D5578	84
+func_L01_004D56C8	14
+func_L01_004D5700	58
+func_L01_004D5850	75
+func_L01_004D59A8	34
+func_L01_004D5BF0	60
+func_L01_004D5CE0	123				123 of its 136 instructions
+func_L01_004D5F50	91				91 of its 94 instructions
+func_L01_004D60F0	42
+func_L01_004D61B0	16				16 of its 24 instructions
+func_L01_004D62D8	74
+func_L01_004D6400	97				97 of its 99 instructions
+func_L01_004D6698	61
+func_L01_004D67E8	318
+func_L01_004D6CE0	213				213 of its 221 instructions
+func_L01_004D7058	80				80 of its 97 instructions
+func_L01_004D71E0	80
+func_L01_004D73A0	25
+func_L01_004D7408	37				37 of its 92 instructions
+func_L01_004D7630	126				126 of its 129 instructions
+func_L01_004D7838	12				12 of its 24 instructions
+func_L01_004D7898	59				59 of its 125 instructions
+func_L01_004D7A90	27				27 of its 74 instructions
+func_L01_004D7BE0	32				32 of its 122 instructions
+func_L01_004D7E10	13				13 of its 60 instructions
+func_L01_004D7F38	73				73 of its 74 instructions
+func_L01_004D8060	210		front:func_003C1728__frontbin.h		210 of its 212 instructions
+func_L01_004D83B0	650		front:func_003C1A80__frontbin.h
+func_L01_004D8DF0	7
+func_L01_004D97A8	284
+func_L01_004D9CB0	276
+func_L01_004DA1B8	453
+func_L01_004DB748	248				248 of its 261 instructions
+func_L01_004DCC10	50				50 of its 189 instructions
+func_L01_004DD690	31				31 of its 112 instructions
+func_L01_004DD928	236				236 of its 526 instructions
+func_L01_004DE348	256				256 of its 365 instructions
+func_L01_004E2320	167				167 of its 169 instructions
+func_L01_004E5688	7
+func_L01_004E61E8	73				73 of its 415 instructions
+func_L01_004E6A08	111				111 of its 169 instructions
+func_L01_004E9AD8	53				53 of its 346 instructions
+func_L01_004ED860	95				95 of its 404 instructions
+func_L01_004EDE80	114				114 of its 766 instructions
+func_L01_004EF060	39				39 of its 862 instructions
+func_L01_004F2090	137				137 of its 8648 instructions
+func_L01_004FAA68	419				419 of its 683 instructions
+func_L01_004FB518	25				25 of its 129 instructions
+func_L01_004FB720	14
+func_L01_004FC518	1921				1921 of its 4733 instructions
+func_L01_00501678	26				26 of its 829 instructions
+func_L01_005024B8	53				53 of its 259 instructions
+func_L01_00502C58	72				72 of its 159 instructions
+func_L01_0050D180	7
+func_L01_005103A8	7
+func_L01_00510F18	104
+func_L01_00511690	32
+func_L01_00511910	36
+func_L01_00511BF8	42
+func_L01_005120D8	10
+func_L01_00512100	10
+func_L01_00512128	10
+func_L01_00512150	10
+func_L01_00512178	10
+func_L01_00512248	22
+func_L01_00512378	52
+func_L01_005136D8	31
+func_L01_00514D50	7
+func_L01_00515F28	90
+func_L01_00516090	90
+func_L01_00519598	28
+func_L01_00519AC0	144				144 of its 150 instructions
+func_L01_0051A158	375
+func_L01_0051B110	179				179 of its 237 instructions
+func_L01_0051B950	110
+func_L01_0051BB08	261				261 of its 274 instructions
+func_L01_0051C1D8	39
+func_L01_0051C3F8	3
+func_L01_0051C408	3
+func_L01_0051C418	3
+func_L01_0051C5A8	694		front:func_003F0CF0__frontbin.h		694 of its 809 instructions
+func_L01_0051D658	98
+func_L01_0051D7E0	129				129 of its 136 instructions
+func_L02_00307918	109
+func_L02_003137E8	341				341 of its 437 instructions
+func_L02_00325618	239				239 of its 360 instructions
+func_L02_0034F400	275				275 of its 868 instructions
+func_L02_0039AB30	356				356 of its 362 instructions
+func_L02_0039B1E0	158				158 of its 192 instructions
+func_L02_0039BB50	359				359 of its 645 instructions
+func_L02_0039EE78	179
+func_L02_0039F148	633				633 of its 1278 instructions
+func_L02_003A1BA8	479				479 of its 1050 instructions
+func_L02_003A2DA8	209				209 of its 210 instructions
+func_L02_003C2F90	342				342 of its 589 instructions
+func_L02_003C38C8	64		func_L02_003C5C48.h
+func_L02_003E0520	163				163 of its 255 instructions
+func_L02_003E4788	16	ppp?	vectors.h
+func_L02_004B3DE0	261				261 of its 363 instructions
+func_L02_004C2E90	112				112 of its 737 instructions
+func_L02_004CD958	413				413 of its 663 instructions
+func_L02_004CF3B8	1915				1915 of its 3999 instructions
+func_L03_0032FE60	166				166 of its 168 instructions
+func_L03_00349C78	185				185 of its 201 instructions
+func_L03_0034A448	69
+func_L03_00398208	125				125 of its 187 instructions
+func_L03_0039B188	306				306 of its 491 instructions
+func_L03_0039B908	72
+func_L03_0039D4C8	92
+func_L03_0039E708	208				208 of its 240 instructions; its new numbers are proved by the original compiler
+func_L03_0039F970	143				143 of its 163 instructions
+func_L03_003ADB18	184				184 of its 221 instructions
+func_L03_003ADEE8	217				217 of its 220 instructions
+func_L03_003AE8E0	75				75 of its 200 instructions
+func_L03_003AF800	193
+func_L03_003B03A8	152				152 of its 189 instructions
+func_L03_003B4788	235				235 of its 236 instructions
+func_L03_003B6940	119
+func_L03_003B6B20	218
+func_L03_003C70C8	101
+func_L03_003C96D0	98				98 of its 204 instructions
+func_L03_0040DA90	175
+func_L03_00438870	240				240 of its 245 instructions
+func_L03_0043BF68	19
+func_L03_00440F80	20
+func_L03_0047EFA0	2
+func_L03_0047EFA8	2
+func_L04_00313AE0	376				376 of its 1116 instructions
+func_L04_00324BA8	226
+func_L04_00325358	860
+func_L04_00353C08	332
+func_L04_003601F8	423				423 of its 464 instructions
+func_L04_00360DF0	324				324 of its 422 instructions
+func_L04_00361F10	116				116 of its 162 instructions
+func_L04_003624D0	64				64 of its 109 instructions
+func_L04_00362688	100				100 of its 166 instructions
+func_L04_00362AE0	88				88 of its 94 instructions
+func_L04_00363210	370				370 of its 443 instructions
+func_L04_00364350	99				99 of its 103 instructions
+func_L04_003644F0	93				93 of its 135 instructions
+func_L04_00364808	87
+func_L04_00364C50	87
+func_L04_00365518	71
+func_L04_00365FD8	95
+func_L04_003BDDF8	354				354 of its 381 instructions
+func_L04_003CB450	641				641 of its 920 instructions
+func_L04_003CC958	250				250 of its 280 instructions
+func_L04_003CD430	360				360 of its 456 instructions
+func_L04_003D1350	183				183 of its 190 instructions
+func_L04_003E0198	175
+func_L04_003E12F8	175				175 of its 229 instructions
+func_L04_004FCBA8	107				107 of its 652 instructions
+func_L04_00508950	1875				1875 of its 4148 instructions
+func_L04_0050E6F0	68				68 of its 146 instructions
+func_L05_00328588	9
+func_L05_003285B0	16
+func_L05_00328AA0	149
+func_L05_003295B0	119		func_L05_00329ED0.h
+func_L05_0032A230	156				the other 3 are delay slots that a branch not taken skips
+func_L05_00354C10	9
+func_L05_00354C38	9
+func_L05_00354CC8	24
+func_L05_00354D28	25
+func_L05_00358760	200				200 of its 256 instructions
+func_L05_00358B60	344				344 of its 390 instructions
+func_L05_0035C3C0	63				63 of its 281 instructions
+func_L05_0035E4B8	534				534 of its 611 instructions
+func_L05_0035F890	542				542 of its 601 instructions
+func_L05_00369D58	104				104 of its 221 instructions
+func_L05_003AFB20	96
+func_L05_003BB658	267				267 of its 353 instructions
+func_L05_003C8EE8	431				431 of its 433 instructions
+func_L05_003D91B0	95
+func_L05_003D95D0	99
+func_L05_003D9EE0	103
+func_L05_003DAAE8	148
+func_L05_0043BFE8	194
+func_L06_0034ECC8	196
+func_L06_00351418	152
+func_L06_003529C0	256		func_L06_003536C0.h		the other 2 are delay slots that a branch not taken skips
+func_L06_003582D8	384				384 of its 408 instructions
+func_L06_00428768	45
+func_L06_004F8F28	7
+func_L07_0032F698	242				242 of its 377 instructions
+func_L07_00330370	264				264 of its 287 instructions
+func_L07_00333600	12
+func_L07_00333AF8	56
+func_L07_00350F58	419				419 of its 558 instructions
+func_L07_00351DC8	190				190 of its 239 instructions
+func_L07_0035D738	314
+func_L07_003A3FC0	300				300 of its 330 instructions
+func_L07_003A7110	234				234 of its 257 instructions
+func_L07_003A9210	216
+func_L07_003AA4C0	296				296 of its 366 instructions
+func_L07_003AB238	154				154 of its 177 instructions
+func_L07_003AD248	39				39 of its 129 instructions
+func_L07_003ADA40	54
+func_L07_003ADF40	16
+func_L07_003AE0A8	187
+func_L07_003B1F10	159				159 of its 162 instructions
+func_L07_003B3340	114
+func_L07_003B4BE0	203
+func_L07_003B5C58	303				303 of its 573 instructions
+func_L07_003B6690	156				156 of its 305 instructions
+func_L07_003B6DA0	113				113 of its 119 instructions
+func_L07_003B9B20	201				201 of its 213 instructions
+func_L07_003BA2B8	560				560 of its 587 instructions
+func_L07_003BB200	49				49 of its 54 instructions
+func_L07_003BCA60	73				73 of its 114 instructions
+func_L07_003BDB38	235
+func_L07_003BEDC0	150				150 of its 309 instructions
+func_L07_003C0568	186				186 of its 193 instructions
+func_L07_003C5AD8	602				602 of its 636 instructions
+func_L07_003C6D58	109				109 of its 145 instructions
+func_L07_003C7270	23
+func_L07_003CA188	333
+func_L07_003CA8B0	339				339 of its 522 instructions
+func_L07_003CB8D0	179				179 of its 201 instructions
+func_L07_003D1DE0	527				527 of its 552 instructions
+func_L07_003E1158	65
+func_L07_00422138	49				49 of its 338 instructions
+func_L08_00308670	166
+func_L08_00374F90	436		func_L08_00376460.h		the other is a delay slot that a branch not taken skips
+func_L08_0039B108	231
+func_L08_0039D488	231
+func_L08_0039EEF0	159				159 of its 160 instructions
+func_L08_0039F590	230
+func_L08_0039FF30	213
+func_L08_003A56E8	135
+func_L08_003A7CE8	316
+func_L08_003C50F0	155
+func_L08_004CEAF0	104				104 of its 623 instructions
+func_L08_004D8D78	1464				1464 of its 3770 instructions
+func_L16_00398500	436		func_L09_003861F8.h		the other is a delay slot that a branch not taken skips
+func_L09_003BCD58	62				62 of its 207 instructions
+func_L09_003BD098	105				105 of its 134 instructions
+func_L09_003C4550	311		func_L09_003C5E78.h		311 of its 312 instructions
+func_L09_003C78E0	872				872 of its 1228 instructions
+func_L09_003CA908	420				420 of its 476 instructions
+func_L09_003DE5F8	135
+func_L09_003DE818	219
+func_L09_003E7100	220				220 of its 239 instructions
+func_L09_0043A1F8	236
+func_L09_0043A918	61				61 of its 707 instructions
+func_L09_00512408	1700				1700 of its 3840 instructions
+func_L10_00356EA0	331				331 of its 376 instructions
+func_L10_00357550	392				392 of its 456 instructions
+func_L10_00358BC0	157
+func_L10_003ACF48	916				916 of its 1597 instructions
+func_L10_003B2688	156				156 of its 1022 instructions
+func_L10_003B3798	229
+func_L10_003B3B38	64				64 of its 584 instructions
+func_L10_003B7028	253				253 of its 286 instructions
+func_L10_003B7CE0	149				149 of its 185 instructions
+func_L10_003C3F00	128
+func_L10_003C4D78	116
+func_L10_003C54D0	148
+func_L10_004048F0	50				50 of its 391 instructions
+func_L11_0034E148	193
+func_L11_003AD020	146				146 of its 156 instructions
+func_L11_003AD290	407
+func_L11_003C59E0	127				127 of its 612 instructions
+func_L12_003D4ED0	212
+func_L12_003D5E08	477				477 of its 557 instructions
+func_L13_0039F9A8	327				327 of its 405 instructions
+func_L13_003ACCB0	43
+func_L13_003ACEF8	62
+func_L13_003B0F10	293				293 of its 319 instructions
+func_L13_0044A168	86
+func_L14_0035C620	222				222 of its 231 instructions
+func_L14_003611C8	45				45 of its 120 instructions
+func_L16_0035B6C0	267				267 of its 389 instructions
+func_L16_003CA820	36				36 of its 339 instructions
+func_L16_003E3840	103
+func_L16_003E6400	123
+func_L16_003E6748	401				401 of its 415 instructions
+func_L16_00431590	86
+func_L16_00431C70	160				160 of its 609 instructions
+func_L17_003B20F8	312				312 of its 398 instructions
+func_L18_0033E9A8	320
+func_L18_00351750	474				474 of its 487 instructions
+func_L18_003537C0	119				119 of its 123 instructions
+func_L19_003070B8	81
+func_L19_00331F70	189				189 of its 252 instructions
+func_L19_00332360	17				17 of its 265 instructions
+func_L19_00332788	151				151 of its 193 instructions
+func_L19_00332A90	32				32 of its 69 instructions
+func_L19_00332BA8	86		func_L19_00333580.h		the other is a nop between two loops
+func_L19_00332D08	59				59 of its 61 instructions
+func_L19_00332E00	170
+func_L19_003330A8	103				103 of its 119 instructions
+func_L19_00333288	69				69 of its 87 instructions
+func_L19_003333E8	107				107 of its 128 instructions
+func_L19_003335E8	56
+func_L19_003336C8	151				151 of its 193 instructions
+func_L19_003339D0	125				125 of its 138 instructions
+func_L19_00333BF8	106				106 of its 119 instructions
+func_L19_00333DD8	94				94 of its 105 instructions
+func_L19_00333F80	97				97 of its 110 instructions
+func_L19_00334138	104				104 of its 120 instructions
+func_L19_00334318	125				125 of its 163 instructions
+func_L19_003345A8	107				107 of its 108 instructions
+func_L19_00334758	54				54 of its 55 instructions
+func_L19_00334838	71				71 of its 72 instructions
+func_L19_00334958	51
+func_L19_003AC958	242				242 of its 396 instructions
+func_L19_003AD580	27				27 of its 150 instructions
+func_L19_003B0198	151				151 of its 226 instructions
+func_L19_003C0500	158				158 of its 167 instructions
+func_L19_003C22F8	328
+func_L19_003C5110	316				316 of its 452 instructions
+func_L19_003C81D0	141				141 of its 157 instructions
+func_L19_003D04E8	168
+func_L19_003D0B20	326				326 of its 328 instructions
+func_L19_003D6948	125
+func_L19_003D6BB0	206				206 of its 429 instructions
+func_L19_003FC550	190				190 of its 264 instructions
+func_L19_004DD858	53				53 of its 336 instructions
+func_L19_004EECE0	2231				2231 of its 4236 instructions
+func_L20_003D4708	256				256 of its 262 instructions
+func_L20_003E21B8	243				243 of its 357 instructions
+func_L20_003E45C8	584
+func_L20_003E5EB8	336				336 of its 341 instructions
+func_L20_003E7F28	250				250 of its 252 instructions
+func_L20_003EC788	274				274 of its 277 instructions
+func_L20_003ECBE0	194				194 of its 643 instructions
+func_L20_003ED568	654
+func_L20_003EFA10	398				398 of its 458 instructions
+func_L20_003F0138	70
+func_L20_003F0250	280				280 of its 317 instructions
+func_L20_003F9418	2057		func_L20_003FB6A8.h		2057 of its 2616 instructions
+func_L20_003FBCF8	188				188 of its 249 instructions
+func_L20_003FC0E0	330				330 of its 365 instructions
+func_L21_003387D8	43				43 of its 45 instructions
+func_L21_003A2248	140
+func_L21_003A7D98	189				189 of its 205 instructions
+func_L21_003A8CF0	202				202 of its 256 instructions
+func_L21_003ADC08	139
+func_L21_003AF560	90
+func_L21_003AF960	94
+func_L22_00343338	204				204 of its 269 instructions
+func_L22_003B4E48	294				294 of its 309 instructions
+func_L22_003B6840	168
+func_L22_003BB6E8	255				255 of its 261 instructions
+func_L23_00309600	28		func_L23_00309888.h
+func_L23_0039A1F8	11
+func_L23_003A1A20	69				69 of its 417 instructions
+func_L23_003A2CA8	536				536 of its 745 instructions
+func_L23_003A9F80	155
+func_L23_003B2800	247				247 of its 248 instructions
+func_L23_003B31C8	311				311 of its 357 instructions
+func_L23_003B4CA0	112
+func_L23_004048B0	52				52 of its 343 instructions
+func_L23_004594C8	2
+func_L23_004BF658	36				36 of its 242 instructions
+func_L23_004CBD00	58				58 of its 389 instructions
+func_L23_004DDAA0	427				427 of its 706 instructions
+func_L23_004DF5A8	2200				2200 of its 4922 instructions
+func_L24_0034C788	301				301 of its 311 instructions
+func_L24_0034CC68	361				361 of its 472 instructions
+func_L24_0034E938	151				151 of its 155 instructions
+func_L24_00354BE0	209				209 of its 215 instructions
+func_L24_00356F38	341				341 of its 572 instructions
+func_L24_00357828	239				239 of its 293 instructions
+func_L24_00358F08	130				130 of its 153 instructions
+func_L24_00359490	209
+func_L24_003A6110	151
+func_L24_003B4458	43				43 of its 180 instructions
+func_L24_003B48D0	128
+func_L24_003B5C28	46				46 of its 148 instructions
+func_L24_003B5E78	69
+func_L24_003B5F90	52				52 of its 151 instructions
+func_L24_003B61F0	69
+func_L24_003B6308	52				52 of its 151 instructions
+func_L24_003B6568	69
+func_L24_003B6680	111				111 of its 349 instructions
+func_L27_003A02B8	597				597 of its 646 instructions
+func_L27_003A1820	139				139 of its 158 instructions
+func_L27_004CD958	1701				1701 of its 3861 instructions
+func_L28_003328F8	87				87 of its 253 instructions
+func_L30_003411D0	126
+func_L30_00347AF8	239				239 of its 242 instructions
+func_L30_00348DB8	74				74 of its 85 instructions
+func_L30_0034B208	134
+func_L30_003512E0	49				49 of its 542 instructions
+func_L30_004B7C30	53				53 of its 423 instructions
+func_L30_004BC308	116				116 of its 821 instructions
+func_L30_004C05F8	137				137 of its 9414 instructions
+func_L30_004C9BC8	432				432 of its 709 instructions
+func_L30_004CB6E0	2019				2019 of its 5239 instructions
+func_L30_004E19F8	52				52 of its 190 instructions
+func_L30_004E2300	464				464 of its 482 instructions
+func_L30_004E2BD0	49				49 of its 139 instructions
+func_L31_00348488	129
+func_L31_00349E40	67				67 of its 83 instructions
+func_L31_0034B368	321				321 of its 370 instructions
+func_L31_0039EF10	337				337 of its 365 instructions
+func_L32_003BC3A0	35
+func_L32_003BC430	256
+func_L32_003BC830	20
+func_L33_00352298	201
+func_L35_003A2A30	137				137 of its 156 instructions
+func_L35_003A2CA0	115				115 of its 205 instructions
+func_L36_0037B780	318
+func_L39_004B3918	118				118 of its 190 instructions
+func_L39_004B85B0	157				157 of its 160 instructions
+func_L39_004B9018	39				39 of its 40 instructions
+func_L39_004B91F8	86				86 of its 93 instructions
+func_L39_004BB3A8	39
+func_L39_004CBA38	46
+func_L39_004E2D40	11
+func_L39_004E2E00	10
+func_L39_004E2E28	9	p	first_pointer.h
+func_L39_004F2198	2
+func_L39_004F8878	66				66 of its 68 instructions
+func_L39_004F8988	123		func_L39_004F8B88.h
+func_L39_004F95C0	36				36 of its 42 instructions
+func_L39_004FCB58	53
+func_L39_00504950	15
+func_L39_00504F20	25
+func_L39_005055D0	26
+func_L39_00505EF8	36
+func_L39_00510098	19
+func_L39_00510878	55
+func_L39_00518DE0	14		func_L39_00518FE0.h
+func_L39_00519628	58		func_L39_00519828.h
+func_L39_0051C418	320
+func_L39_0051EB60	443
+func_L39_00520408	511
+func_L39_00521950	126		func_L39_00521DE8.h
+func_L39_00525E98	753				753 of its 799 instructions
+func_L39_0052E8D8	1271				1271 of its 1382 instructions
+func_L39_00533EB0	207
+func_L39_005341F0	202				202 of its 203 instructions
+func_L39_00538C08	2229		func_L39_00539398.h		2229 of its 2243 instructions
+func_L39_00543E38	458				458 of its 459 instructions
+func_L39_00544EB0	103				103 of its 118 instructions
+func_L39_00549708	77
+func_L39_00554120	200
+func_L39_00560A00	84
+func_L39_00561D48	135
+func_L39_00564CE8	308
+func_L39_00568C00	233		func_L01_003E48D8.h		233 of its 402 instructions
+func_L39_0056A3A8	274				274 of its 560 instructions
+func_L39_0056DEC8	140				140 of its 143 instructions
+func_L39_00574F88	716		func_L39_00575CC8.h		all 732 in 3000 trials
+func_L39_0057C5A0	47
+func_L39_00589740	243		func_0038A8F8.h
+func_L39_005945F0	22
+func_L39_00594648	22
+func_L39_00599908	71				71 of its 480 instructions: without a seed the random data does not reach the rest
+func_L39_0059C5E8	85
+func_L39_005A43D8	2257		func_L39_005A61D8.h		all 2335 in 12000 trials
+func_L39_005C0B70	35
+func_L39_005C2140	60	i	front:pool_take.h		60 of its 82 instructions
+func_L39_005C31D8	414
+func_L39_005D4380	23
+func_L39_005D9F18	18
+func_L39_005DACE8	55
+func_L39_005DAE18	276		func_L39_005DD3C0.h
+func_L39_005E6F40	17
+func_L39_005F9038	54
+func_L39_005FC918	55
+func_L39_00609050	123		func_L39_0060B750.h
+func_L39_0061C608	360				360 of its 401 instructions
+func_L39_0061F5C0	323				323 of its 329 instructions
+func_L39_00627180	274				274 of its 275 instructions
+func_L39_00638D98	223				223 of its 228 instructions
+func_L39_006463A8	152				152 of its 1934 instructions
+func_L39_00663420	103				103 of its 281 instructions
+func_L39_0066FB20	163
+func_L39_00670488	137				137 of its 226 instructions
+func_L39_006749B0	17
+func_L39_00674A48	17
+func_L39_006780E0	36		func_L39_0067AB38.h
+func_L39_00679130	28
+func_L39_00685798	14
+func_L39_00687210	40		func_L39_00689DB8.h
+func_L39_006872B0	40		func_L39_00689DB8.h
+func_L39_00695700	178
+func_L39_006A2DA0	88				88 of its 124 instructions
+func_L39_006C1590	40
+func_L39_006CC290	161		func_L39_006CEA18.h
+func_L39_006DE918	47
+func_L40_003D6410	85
+func_L40_003D9C70	234
+func_L40_003EBEC8	175				175 of its 781 instructions
+func_L40_003EE9D8	418				418 of its 863 instructions
+func_L40_003EF938	327				327 of its 849 instructions
+func_L40_003F1628	206				206 of its 215 instructions
+func_L40_003F4FF8	203				203 of its 236 instructions
+func_L40_0040C3B8	184				184 of its 190 instructions
+func_L40_0040C8B8	212				212 of its 220 instructions
+func_L40_00417490	249
+func_L40_00423C70	194				194 of its 246 instructions
+func_L40_00424050	113
+func_L40_0053CFA0	341		func_L40_0048C560.h
+func_L01_002FD0A0	109
+func_L01_0033D090	109
+func_L01_0035E718	349				349 of its 654 instructions
+func_L01_0036A790	272				272 of its 1133 instructions; its new numbers compared with the disc's
+func_L01_00384338	560				560 of its 617 instructions; its new numbers compared with the disc's
+func_L01_00385948	550				550 of its 1497 instructions; its new numbers compared with the disc's
+func_L01_0038A7B8	761				761 of its 932 instructions; its new numbers compared with the disc's
+func_L01_0039F150	647				647 of its 2834 instructions; its new numbers compared with the disc's
+func_L01_003D1188	80				80 of its 258 instructions; its new numbers compared with the disc's
+func_L02_0039D280	237				237 of its 555 instructions; its new numbers compared with the disc's
+func_L02_004B31E0	23				23 of its 65 instructions
+func_L03_003AFB08	220		func_L03_003AFB08.h
+func_L04_00317198	67				67 of its 715 instructions; its new numbers compared with the disc's
+func_L04_003E32C8	164				164 of its 334 instructions; its new numbers compared with the disc's
+func_L05_00357F78	505
+func_L05_003DB938	326				326 of its 592 instructions
+func_L07_0034A120	206
+func_L07_0034A648	755				755 of its 870 instructions; its new numbers compared with the disc's
+func_L07_0035A4F8	663				663 of its 1330 instructions; its new numbers compared with the disc's
+func_L07_003A4F28	147				147 of its 361 instructions
+func_L07_003B36E0	300				300 of its 830 instructions
+func_L08_004DCFC8	26				26 of its 707 instructions
+func_L09_00316408	431				431 of its 926 instructions; its new numbers compared with the disc's
+func_L10_00359C48	299				299 of its 362 instructions; its new numbers compared with the disc's
+func_L10_00404678	124
+func_L11_0034E638	531				531 of its 863 instructions; its new numbers compared with the disc's
+func_L11_003A75F8	192				192 of its 371 instructions
+func_L19_003309C0	36				36 of its 1393 instructions
+func_L19_003A7C20	307				307 of its 458 instructions; its new numbers compared with the disc's
+func_L19_003A92C8	326				326 of its 588 instructions; its new numbers compared with the disc's
+func_L19_003AA000	707
+func_L19_003B08B0	24				24 of its 129 instructions
+func_L19_003C0E40	324				324 of its 688 instructions; its new numbers compared with the disc's
+func_L19_003CC878	299				299 of its 346 instructions; its new numbers compared with the disc's
+func_L19_003CDA90	254				254 of its 270 instructions
+func_L19_003D4E40	318				318 of its 556 instructions
+func_L19_003D5E78	391				391 of its 592 instructions; its new numbers compared with the disc's
+func_L20_003CE638	355				355 of its 532 instructions
+func_L20_003E33F0	328				328 of its 346 instructions
+func_L20_004403A8	45				45 of its 951 instructions
+func_L21_003AD028	108				108 of its 762 instructions; its new numbers compared with the disc's
+func_L21_003B0AD0	219				219 of its 230 instructions
+func_L22_00426C00	42				42 of its 207 instructions
+func_L23_003B3EB0	349				349 of its 758 instructions; its new numbers compared with the disc's
+func_L23_003B8170	273				273 of its 535 instructions; its new numbers compared with the disc's
+func_L23_003B8BF8	271				271 of its 533 instructions; its new numbers compared with the disc's
+func_L23_004BF210	84				84 of its 271 instructions; its new numbers compared with the disc's
+func_L24_0034A1B8	94				94 of its 592 instructions; its new numbers compared with the disc's
+func_L24_00358600	202				202 of its 503 instructions; its new numbers compared with the disc's
+func_L24_003A4FD0	156				156 of its 620 instructions
+func_L30_00347EC0	172
+func_L30_00349370	395				395 of its 535 instructions
+func_L30_00349F90	279				279 of its 369 instructions; its new numbers compared with the disc's
+func_L30_0034A7E8	37
+func_L31_003475D0	563				563 of its 701 instructions; its new numbers compared with the disc's
+func_L33_0034FBF8	1056				1056 of its 1769 instructions
+func_L34_0034EA20	521				521 of its 747 instructions
+func_L34_00350928	287				287 of its 324 instructions
+func_L01_00503B68	82				82 of its 7707 instructions; its new numbers compared with the disc's
+func_L02_00347610	743				743 of its 3758 instructions; its new numbers compared with the disc's
+func_L02_0034BB78	351				351 of its 2797 instructions; its new numbers compared with the disc's
+func_L02_004C6CD0	135				135 of its 6803 instructions; its new numbers compared with the disc's
+func_L02_004D5DE0	65				65 of its 5655 instructions; its new numbers compared with the disc's
+func_L03_003A9438	1054				1054 of its 1729 instructions
+func_L04_003CF6C8	334				334 of its 1714 instructions
+func_L04_005003D0	127				127 of its 6695 instructions; its new numbers compared with the disc's
+func_L04_0050F5C8	65				65 of its 6340 instructions; its new numbers compared with the disc's
+func_L05_00355090	359				359 of its 3019 instructions; its new numbers compared with the disc's
+func_L05_0035A2B8	435				435 of its 1705 instructions
+func_L05_003AE190	507				507 of its 1046 instructions
+func_L05_003BEE80	533				533 of its 1425 instructions; its new numbers compared with the disc's
+func_L05_003C2EC0	264				264 of its 1085 instructions
+func_L06_00349B48	261				261 of its 5042 instructions; its new numbers compared with the disc's
+func_L07_0034EFD8	815				815 of its 1112 instructions
+func_L08_003A0288	434				434 of its 1272 instructions; its new numbers compared with the disc's
+func_L08_003A3118	720				720 of its 2105 instructions
+func_L08_004D22A8	128				128 of its 5504 instructions; its new numbers compared with the disc's
+func_L08_004DF298	65				65 of its 6160 instructions; its new numbers compared with the disc's
+func_L09_003B6D38	509				509 of its 3446 instructions
+func_L09_0050A150	135				135 of its 6532 instructions; its new numbers compared with the disc's
+func_L09_00518BB8	65				65 of its 5586 instructions; its new numbers compared with the disc's
+func_L11_003A1278	761				761 of its 1218 instructions; its new numbers compared with the disc's
+func_L11_003A81C8	390				390 of its 1160 instructions
+func_L14_0035D120	325				325 of its 1101 instructions; its new numbers compared with the disc's
+func_L19_003BEBB0	746				746 of its 1389 instructions
+func_L19_004E5D40	136				136 of its 7342 instructions; its new numbers compared with the disc's
+func_L19_004F5708	82				82 of its 7251 instructions; its new numbers compared with the disc's
+func_L20_003AE0E8	821				821 of its 2422 instructions
+func_L20_003CEE88	607				607 of its 5560 instructions; its new numbers compared with the disc's
+func_L21_003A6610	340				340 of its 1509 instructions
+func_L22_003B1A48	374				374 of its 2868 instructions
+func_L23_003A6870	592				592 of its 1508 instructions
+func_L23_003ABF00	595				595 of its 1978 instructions
+func_L23_003AFB88	612				612 of its 2074 instructions
+func_L23_003B3A10	98
+func_L23_004D43B8	139				139 of its 9527 instructions; its new numbers compared with the disc's
+func_L23_004E6F00	82				82 of its 8405 instructions; its new numbers compared with the disc's
+func_L24_003510A0	545				545 of its 2617 instructions
+func_L24_00355130	104				104 of its 1115 instructions
+func_L27_004C6E30	125				125 of its 5498 instructions; its new numbers compared with the disc's
+func_L27_004D3FE8	65				65 of its 6109 instructions; its new numbers compared with the disc's
+func_L28_003915C8	457				457 of its 1090 instructions
+func_L28_0039B7D0	365				365 of its 1211 instructions
+func_L30_004D34B0	82				82 of its 8822 instructions; its new numbers compared with the disc's
+func_L39_004B3030	41				41 of its 439 instructions: 367 of the rest are code or text, the others only decrypt it
+func_L39_004B3F08	37				37 of its 64 instructions: the rest only decrypts its code
+func_L39_004B4008	38				38 of its 65 instructions: the rest only decrypts its code
+func_L39_004B4220	37				37 of its 64 instructions: the rest only decrypts its code
+func_L39_004B4320	37				37 of its 64 instructions: the rest only decrypts its code
+func_L39_004B4420	29				29 of its 56 instructions: the rest only decrypts its code
+func_L39_004B4500	37				37 of its 64 instructions: the rest only decrypts its code
+func_L39_004B4600	29				29 of its 56 instructions: the rest only decrypts its code
+func_L39_004B46E0	29				29 of its 56 instructions: the rest only decrypts its code
+func_L39_004B47C0	29				29 of its 56 instructions: the rest only decrypts its code
+func_L39_004B48A0	37				37 of its 64 instructions: the rest only decrypts its code
+func_L39_004B49A0	31				31 of its 58 instructions: the rest only decrypts its code
+func_L39_004B4A88	38				38 of its 65 instructions: the rest only decrypts its code
+func_L39_004B4B90	38				38 of its 65 instructions: the rest only decrypts its code
+func_L39_004B4C98	63				63 of its 90 instructions: the rest only decrypts its code
+func_L39_004B4E00	42				42 of its 69 instructions: the rest only decrypts its code
+func_L39_004B4F18	31				31 of its 58 instructions: the rest only decrypts its code
+func_L39_004B5000	38				38 of its 65 instructions: the rest only decrypts its code
+func_L39_004B5108	29				29 of its 56 instructions: the rest only decrypts its code
+func_L39_004B51E8	29				29 of its 56 instructions: the rest only decrypts its code
+func_L39_004B52C8	63				63 of its 90 instructions: the rest only decrypts its code
+func_L39_004B5430	42				42 of its 69 instructions: the rest only decrypts its code
+func_L39_004B5548	84				84 of its 114 instructions: 3 of the rest are code or text, the others only decrypt it
+func_L39_004B5D68	33				33 of its 104 instructions: 40 of the rest are code or text, the others only decrypt it
+func_L39_004B5F08	54				54 of its 448 instructions: 241 of the rest are code or text, the others only decrypt it
+func_L39_004B6608	39				39 of its 771 instructions: 518 of the rest are code or text, the others only decrypt it
+func_L39_004B8830	130				130 of its 402 instructions: 241 of the rest are code or text, the others only decrypt it
+func_L39_004BA560	151				151 of its 197 instructions: 19 of the rest are code or text, the others only decrypt it
+func_L39_004CC9D8	52				52 of its 80 instructions: 1 of the rest are code or text, the others only decrypt it
+func_L39_004CCB18	52				52 of its 80 instructions: 1 of the rest are code or text, the others only decrypt it
+func_L39_004CCC58	34				34 of its 68 instructions: 7 of the rest are code or text, the others only decrypt it
+func_L39_004CCD68	192				192 of its 436 instructions: 217 of the rest are code or text, the others only decrypt it
+func_L39_004CD438	109				109 of its 171 instructions: 35 of the rest are code or text, the others only decrypt it
+func_L39_004CD6E8	33				33 of its 70 instructions: 10 of the rest are code or text, the others only decrypt it
+func_L39_004CD800	33				33 of its 70 instructions: 10 of the rest are code or text, the others only decrypt it
+func_L39_004CD918	31				31 of its 58 instructions: the rest only decrypts its code
+func_L39_004CDA00	30				30 of its 57 instructions: the rest only decrypts its code
+func_L39_004CDAF0	31				31 of its 58 instructions: the rest only decrypts its code
+func_L39_004CDBD8	31				31 of its 58 instructions: the rest only decrypts its code
+func_L39_004CDCC0	44				44 of its 71 instructions: the rest only decrypts its code
+func_L39_004CDDE0	45				45 of its 72 instructions: the rest only decrypts its code
+func_L39_004CDF00	85				85 of its 116 instructions: 4 of the rest are code or text, the others only decrypt it
+func_L39_004CE2A0	100				100 of its 171 instructions: 44 of the rest are code or text, the others only decrypt it
+func_L39_004CE550	103				103 of its 134 instructions: 4 of the rest are code or text, the others only decrypt it
+func_L39_004CE768	33				33 of its 70 instructions: 10 of the rest are code or text, the others only decrypt it
+func_L39_004CE880	103				103 of its 134 instructions: 4 of the rest are code or text, the others only decrypt it
+func_L39_004CEA98	85				85 of its 116 instructions: 4 of the rest are code or text, the others only decrypt it
+func_L39_004CEC68	42				42 of its 85 instructions: 16 of the rest are code or text, the others only decrypt it
+func_L39_004CEDC0	103				103 of its 134 instructions: 4 of the rest are code or text, the others only decrypt it
+func_L39_004CEFD8	56				56 of its 203 instructions: 120 of the rest are code or text, the others only decrypt it
+func_L39_004CF308	103				103 of its 134 instructions: 4 of the rest are code or text, the others only decrypt it
+func_L39_004CF558	50				50 of its 78 instructions: 1 of the rest are code or text, the others only decrypt it
+func_L39_004CF690	35				35 of its 91 instructions: 29 of the rest are code or text, the others only decrypt it
+func_L39_004CF800	64				64 of its 106 instructions: 15 of the rest are code or text, the others only decrypt it
+func_L39_004CF9A8	126				126 of its 158 instructions: 5 of the rest are code or text, the others only decrypt it
+func_L39_004CFC20	34				34 of its 68 instructions: 7 of the rest are code or text, the others only decrypt it
+func_L39_004CFD30	76				76 of its 130 instructions: 27 of the rest are code or text, the others only decrypt it
+func_L39_004D03D8	282				282 of its 331 instructions: 22 of the rest are code or text, the others only decrypt it
+func_L39_004D0908	51				51 of its 85 instructions: 7 of the rest are code or text, the others only decrypt it
+func_L39_004D2510	43				43 of its 70 instructions: the rest only decrypts its code
+func_L39_004D2628	144				144 of its 179 instructions: 8 of the rest are code or text, the others only decrypt it
+func_L39_004D28F8	269				269 of its 325 instructions: 29 of the rest are code or text, the others only decrypt it
+func_L39_004D2E10	57				57 of its 84 instructions: the rest only decrypts its code
+func_L39_004D2F60	142				142 of its 170 instructions: 1 of the rest are code or text, the others only decrypt it
+func_L39_004D3208	121				121 of its 156 instructions: 8 of the rest are code or text, the others only decrypt it
+func_L39_004D3820	51				51 of its 78 instructions: the rest only decrypts its code
+func_L39_004D3958	160				160 of its 206 instructions: 19 of the rest are code or text, the others only decrypt it
+func_L39_004D3C90	40				40 of its 67 instructions: the rest only decrypts its code
+func_L39_004D3DA0	39				39 of its 66 instructions: the rest only decrypts its code
+func_L39_004D3EA8	151				151 of its 230 instructions: 52 of the rest are code or text, the others only decrypt it
+func_L39_004D4278	129				129 of its 161 instructions: 5 of the rest are code or text, the others only decrypt it
+func_L39_004D4B18	52				52 of its 81 instructions: 2 of the rest are code or text, the others only decrypt it
+func_L39_004D4C68	83				83 of its 114 instructions: 4 of the rest are code or text, the others only decrypt it
+func_L39_004D4E30	66				66 of its 110 instructions: 17 of the rest are code or text, the others only decrypt it
+func_L39_004D6C78	235				235 of its 345 instructions: 56 of the rest are code or text, the others only decrypt it
+func_L39_004D71E0	46				46 of its 73 instructions: the rest only decrypts its code
+func_L39_004D7F68	111				111 of its 158 instructions: 20 of the rest are code or text, the others only decrypt it
+func_L39_004D81E0	123				123 of its 160 instructions: 10 of the rest are code or text, the others only decrypt it
+func_L39_004D89C0	33				33 of its 60 instructions: the rest only decrypts its code
+func_L39_004D8AB0	60				60 of its 87 instructions: the rest only decrypts its code
+func_L39_004D8C10	33				33 of its 60 instructions: the rest only decrypts its code
+func_L39_004D8F68	47				47 of its 114 instructions: 36 of the rest are code or text, the others only decrypt it
+func_L39_004D9130	51				51 of its 118 instructions: 36 of the rest are code or text, the others only decrypt it
+func_L39_004D9308	22				22 of its 66 instructions: 13 of the rest are code or text, the others only decrypt it
+func_L39_004D9450	48				48 of its 170 instructions: 91 of the rest are code or text, the others only decrypt it
+func_003B9DA8__frontbin	60
+func_L03_00397D10	213				213 of its 285 instructions
+func_L09_004307E8	33				33 of its 41 instructions
+func_L14_00402058	33				33 of its 41 instructions
+func_L23_003A2110	447
+func_L28_0039C960	194				194 of its 234 instructions
+func_L16_003C7DE8	664				664 of its 1837 instructions
+func_L03_00371BD0	436		func_L09_003861F8.h		436 of its 437 instructions: the other is a delay slot that a branch not taken skips
+func_L04_0038E0D0	436		func_L09_003861F8.h		436 of its 437 instructions: the other is a delay slot that a branch not taken skips
+func_L09_00385020	436		func_L09_003861F8.h		436 of its 437 instructions: the other is a delay slot that a branch not taken skips
+func_L31_0037C940	436		func_L09_003861F8.h		436 of its 437 instructions: the other is a delay slot that a branch not taken skips
+func_L33_0037EAB0	436		func_L09_003861F8.h		436 of its 437 instructions: the other is a delay slot that a branch not taken skips
+func_L05_00389EE0	436		func_L09_003861F8.h		436 of its 437 instructions: the other is a delay slot that a branch not taken skips
+func_L01_0037D7D8	436		func_L09_003861F8.h		436 of its 437 instructions: the other is a delay slot that a branch not taken skips
+func_0039DB38__frontbin	603		func_003A2DC8__frontbin.h
+func_L03_003C3B00	297		func_L03_003C3B00.h

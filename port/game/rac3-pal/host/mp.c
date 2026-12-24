@@ -10,8 +10,8 @@
  * game: an engine core at 0x00100000-0x00241A00 whose libraries are the boot program's SDK build at
  * other addresses, the 2D layer and front end the boot program has at 0x0038xxxx at 0x0027B100,
  * and the multiplayer levels' programs loaded at 0x00241A00 (level 39, the multiplayer menus, and
- * the maps 40 to 55). hostgen translates it from the disc's own instructions (mp/hostgen.json,
- * every C name with mp_ before it), and exec.c starts it as the console's LoadExecPS2 does.
+ * the maps 40 to 55). hostgen builds it from its C (mp/hostgen.json, every name with mp_ before it),
+ * and exec.c starts it as the console's LoadExecPS2 does.
  *
  * Its crt0 (0x00192D18, hand-written) sets $gp to 0x00247FC0, the stack below 0x01FFC000 and the
  * heap end at 0x01F48000 by system call, then: _InitSys (0x0012CFD0), FlushCache(0) (0x001264E0),
@@ -240,6 +240,52 @@ int mp_func_0012AA38(gaddr path, int flags, ...) {
 /* Stands in for InitSystemCallTableAddress: the port has no kernel to scan (entry.c's
  * func_00124A80 does the same). */
 void mp_func_0012CEC0(void) {}
+
+/* 1 when interrupts are off, which they never are here (kernel.c, func_0011F860). */
+int mp_func_00126CF0(void) {
+    return 0;
+}
+
+/* The heap's end, which newlib's malloc moves. */
+#define MP_HEAP_END RAC3_MADDR(0x0019DCFCu)
+#define NOT_ENOUGH_MEMORY 12 /* newlib's ENOMEM */
+
+/* newlib's sbrk, as the boot program's (kernel.c, func_0011F4F0): moves the heap's end and returns
+ * the old one, or sets errno and returns -1 when the new one would pass EndOfHeap. */
+int mp_func_00126958(int increment) {
+    const gaddr end = GREF(uint32_t, MP_HEAP_END);
+    const gaddr next = end + (uint32_t)increment;
+
+    /* malloc sees a full heap as ENOMEM (seen in game code: func_00126958). */
+    if (openrac_lib_EndOfHeap() < next) {
+        GREF(int32_t, (gaddr)mp_func_0011A6E0()) = NOT_ENOUGH_MEMORY;
+        return -1;
+    }
+
+    GREF(uint32_t, MP_HEAP_END) = next;
+
+    return (int)end;
+}
+
+/* A store made in kernel mode, as the boot program's (kernel.c, func_00125090). */
+void mp_func_0012D4D0(unsigned int address, int value) {
+    GREF(uint32_t, address & 0x1FFFFFFFu) = (uint32_t)value;
+}
+
+/* The words DME's random numbers start from (0x001528C8 adds the hardware timers to them). The
+ * console sums the processor's cycle count, its random index and whatever its registers hold; here
+ * the host's clock gives the first word, and the words' addresses make the others differ. */
+#define SEED_WORDS 14u
+
+void mp_func_00152840(unsigned int words) {
+    uint32_t sum = (uint32_t)mp_func_0012DCB0();
+
+    /* Each word is the sum so far, as on the console (seen in game code: func_00152840). */
+    for (unsigned int i = 0; i < SEED_WORDS; i++) {
+        GREF(uint32_t, words + i * 4u) = sum;
+        sum += words + i * 4u;
+    }
+}
 
 /* The boot program's sceDmaSend (dma.c), which this program's DMA entry points forward to. */
 void func_0012D938(gaddr channel, gaddr tag);

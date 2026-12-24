@@ -463,8 +463,10 @@ static void net_write_addresses(void) {
 /* Stands in for the DNAS library's shutdown: the servers' addresses are written then.
  *
  * Replaces the game's func_L39_004B3B18 (rac3-decomp, src/levels/39_multiplayer_menu/dnas/dnas_init_workers.c). */
-void mp_func_L39_004B3B18(void) {
+int mp_func_L39_004B3B18(void) {
     net_write_addresses();
+
+    return 0;
 }
 
 /* Stands in for the DNAS library's abort: there is nothing to abort.
@@ -694,7 +696,7 @@ static struct {
  * when it is full.
  *
  * Replaces the game's func_00198608 (rac3-decomp, src/mp_core/net/dme_heap.c). */
-int mp_func_00198608(int size) {
+gaddr mp_func_00198608(int size) {
     const uint32_t want = ((uint32_t)size + 15u) & ~15u;
 
     /* The heap is made on the first allocation, as one free block. */
@@ -728,7 +730,7 @@ int mp_func_00198608(int size) {
         }
 
         dme_heap.block[i].used = 1;
-        return (int)(dme_heap.base + dme_heap.block[i].at);
+        return dme_heap.base + dme_heap.block[i].at;
     }
 
     rac3_mp_log("[warning] rac3: online: DME's heap has no 0x%x bytes left\n", (unsigned)size);

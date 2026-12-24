@@ -1,0 +1,43 @@
+# The port's own C for functions no file of the decompilation defines (hostgen.json "own_units"; hostgen.py
+# own_unit_texts): the variants tables/split_places.tsv gives names of their own, whose level copies call other
+# functions than the one the catalogue filed them under, and routines only their callers name.
+# name	file (relative to this table), or the function itself
+# The levels' one-call wrappers, by the function their own jal reaches.
+func_L03_003FFC60	extern s32 func_L01_0040FF68(s32, s32, f32); s32 func_L03_003FFC60(s32 a, s32 b, f32 c) { return func_L01_0040FF68(a, b, c); }
+func_L04_00423570	extern s32 func_L01_0040FF68(s32, s32, f32); s32 func_L04_00423570(s32 a, s32 b, f32 c) { return func_L01_0040FF68(a, b, c); }
+func_L04_00423598	extern s32 func_L01_0040FF68(s32, s32, f32); s32 func_L04_00423598(s32 a, s32 b, f32 c) { return func_L01_0040FF68(a, b, c); }
+func_L06_003F7280	extern s32 func_L01_0040FF68(s32, s32, f32); s32 func_L06_003F7280(s32 a, s32 b, f32 c) { return func_L01_0040FF68(a, b, c); }
+func_L06_003F72A8	extern s32 func_L01_0040FF68(s32, s32, f32); s32 func_L06_003F72A8(s32 a, s32 b, f32 c) { return func_L01_0040FF68(a, b, c); }
+func_L06_003F72D0	extern s32 func_L01_0040FF68(s32, s32, f32); s32 func_L06_003F72D0(s32 a, s32 b, f32 c) { return func_L01_0040FF68(a, b, c); }
+func_L03_00400300	extern f32 func_L01_00412618(s32, s32, s32, f32); f32 func_L03_00400300(s32 a, s32 b, s32 c, f32 d) { return func_L01_00412618(a, b, c, d); }
+func_L04_00423BD8	extern f32 func_L01_00412618(s32, s32, s32, f32); f32 func_L04_00423BD8(s32 a, s32 b, s32 c, f32 d) { return func_L01_00412618(a, b, c, d); }
+func_L06_003F7910	extern f32 func_L01_00412618(s32, s32, s32, f32); f32 func_L06_003F7910(s32 a, s32 b, s32 c, f32 d) { return func_L01_00412618(a, b, c, d); }
+func_L10_003F6520	extern f32 func_L01_00412618(s32, s32, s32, f32); f32 func_L10_003F6520(s32 a, s32 b, s32 c, f32 d) { return func_L01_00412618(a, b, c, d); }
+func_L03_004002E0	extern void func_L01_0040F8F0(void); void func_L03_004002E0(void) { func_L01_0040F8F0(); }
+func_L04_00423BB8	extern void func_L01_0040F8F0(void); void func_L04_00423BB8(void) { func_L01_0040F8F0(); }
+func_L06_003F78F0	extern void func_L01_0040F8F0(void); void func_L06_003F78F0(void) { func_L01_0040F8F0(); }
+func_L03_00407648	extern s32 func_L01_0041A038(s32); s32 func_L03_00407648(s32 a) { return func_L01_0041A038(a); }
+func_L04_0042AF20	extern s32 func_L01_0041A038(s32); s32 func_L04_0042AF20(s32 a) { return func_L01_0041A038(a); }
+func_L10_003FD868	extern s32 func_L01_0041A038(s32); s32 func_L10_003FD868(s32 a) { return func_L01_0041A038(a); }
+func_L03_004076F8	extern void func_L01_0041A1B8(s32 *); extern s32 func_L03_00407648(s32 *); void func_L03_004076F8(s32 *p) { func_L01_0041A1B8(p); *p = 0; func_L03_00407648(p); }
+func_L04_0042AFD0	extern void func_L01_0041A1B8(s32 *); extern s32 func_L04_0042AF20(s32 *); void func_L04_0042AFD0(s32 *p) { func_L01_0041A1B8(p); *p = 0; func_L04_0042AF20(p); }
+func_L10_003FD918	extern void func_L01_0041A1B8(s32 *); extern s32 func_L10_003FD868(s32 *); void func_L10_003FD918(s32 *p) { func_L01_0041A1B8(p); *p = 0; func_L10_003FD868(p); }
+func_L03_004104D8	extern void func_L01_003FE938(void); void func_L03_004104D8(void) { func_L01_003FE938(); }
+func_L04_00433D68	extern void func_L01_003FE938(void); void func_L04_00433D68(void) { func_L01_003FE938(); }
+func_L06_00407AA0	extern void func_L01_003FE938(void); void func_L06_00407AA0(void) { func_L01_003FE938(); }
+func_L10_004066B0	extern void func_L01_003FE938(void); void func_L10_004066B0(void) { func_L01_003FE938(); }
+func_L10_004066D0	extern s32 func_L01_003FEA00(void); s32 func_L10_004066D0(void) { return func_L01_003FEA00(); }
+func_L10_004066F0	extern void func_L01_003FEA68(void); void func_L10_004066F0(void) { func_L01_003FEA68(); }
+# Two calls on one object, each level's own pair.
+func_L21_00338DC8	extern void func_L21_00338DF8(void *); extern void func_L21_00339148(void *); void func_L21_00338DC8(void *p) { func_L21_00338DF8(p); func_L21_00339148(p); }
+func_L21_00387578	extern void func_L01_0038E4D0(void *); extern void func_L01_0038E720(void *); void func_L21_00387578(void *p) { func_L01_0038E4D0(p); func_L01_0038E720(p); }
+# The levels' own bytes, and the list of 64 callbacks.
+func_L03_00482B80	extern u8 D_L03_001D9114; u8 func_L03_00482B80(void) { return D_L03_001D9114; }
+func_L03_00482B88	extern u8 D_L03_001D9114; void func_L03_00482B88(void) { D_L03_001D9114 = 0; }
+func_L23_0045CCE8	extern u8 D_L23_001D8076; void func_L23_0045CCE8(s32 a) { D_L23_001D8076 = a; }
+func_L03_00444658	extern s32 D_L03_001D6778; extern s32 D_L03_001EE8E8[64]; extern s32 D_L03_001EE9E8[64]; void func_L03_00444658(s32 fn, s32 arg) { s32 at = D_L03_001D6778; if (at < 64) { D_L03_001EE8E8[at] = fn; D_L03_001EE9E8[at] = arg; D_L03_001D6778 = at + 1; } }
+func_L31_00412928	levels_412928.c
+# Vector routines of the boot program's core, entered 32, 24 and 8 bytes into the ones the decompilation names.
+func_0012FE98	boot_12FE98.c
+func_0012FEF0	boot_12FE98.c
+func_0012FF10	boot_12FE98.c

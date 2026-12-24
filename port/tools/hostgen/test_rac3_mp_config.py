@@ -158,6 +158,12 @@ def definitions_in_c(decomp: Path, folders: list[str]) -> dict[str, tuple[str, s
     return out
 
 
+def game_copies(region: str) -> list[list[str]]:
+    """game_copies.tsv's rows: the program's function, the main game's name, its file, the names' values."""
+    text = (GAMES / f"rac3-{region}/mp/game_copies.tsv").read_text(encoding="utf-8")
+    return [line.split("\t") for line in text.splitlines() if line and not line.startswith("#")]
+
+
 class Rac3MultiplayerBuildConfig(unittest.TestCase):
     def test_protocol_password_error_keeps_its_wire_value_without_a_windows_name(self):
         # winsock2.h defines ERROR_WRONG_PASSWORD as 1323, but the server sends reason 9.
@@ -194,7 +200,8 @@ class Rac3MultiplayerBuildConfig(unittest.TestCase):
         # That C is written with the story's addresses: bound at the menus' places, it wrote level
         # 1's globals (0x001DFD00) into the multiplayer core's data, and PAL's menus crashed (#1408).
         # A program that reads the levels' C names the levels it loads ("place_levels"), and none of
-        # its tables names another level's function.
+        # its tables names another level's function, but for the type of one game_copies.tsv has a copy of here:
+        # the menus' C calls it by the story's name (func_L01_00423000).
         other = re.compile(r"(?:func|FUN)_L(\d\d)_|levels/(?:shared/L)?(\d\d)_")
         for region in ("pal", "ntsc"):
             with self.subTest(region=region):
@@ -211,11 +218,44 @@ class Rac3MultiplayerBuildConfig(unittest.TestCase):
                 # named func_0038E7E8 at level 39's 0x00592238, the menus' C called that copy and not
                 # the FontPrintMenus row there, and the menus drew nothing.
                 self.assertEqual(config.get("place_kinds_as_levels"), story["place_kinds_as_levels"])
+                copied = {row[1] for row in game_copies(region)}
                 names = [*config["skip"], *config.get("from_assembly", []), *config.get("roots", []),
-                         *config.get("more_places", {}), *config["asm"].get("signatures", {})]
+                         *config.get("more_places", {}), *config["asm"].get("signatures", {}).keys() - copied]
                 stray = [n for n in names for m in [other.search(n)]
                          if m and int(m.group(1) or m.group(2)) not in levels]
                 self.assertEqual(stray, [])
+
+    def test_pals_double_helpers_keep_all_64_bits(self):
+        """libgcc's double routines, and what is built on them, take and give doubles, as dp-bit.c has them: an
+        `int` in place of one cut every number to its low 32 bits, and a rating never changed. Each is the
+        port's own routine (libraries.tsv) or C (overrides.tsv), or has its signature."""
+        double = {
+            "func_0012FEA0": "long long (double)", "func_0012FFF8": "double (long long)",
+            "func_00131270": "double (int)", "func_00131680": "double (double, double)",
+            "func_001316D8": "double (double, double)", "func_00131740": "double (double, double)",
+            "func_001319E8": "double (double, double)", "func_00131C68": "int (double, double)",
+            "func_00131CB8": "double (int)", "func_00131D70": "int (double)",
+            "func_00131E08": "unsigned int (double)",
+            "func_00131EA8": "double (int, int, int, unsigned long long)",
+            "func_00131ED8": "float (double)", "func_00136C98": "double (double, double)",
+            "func_00136CB0": "double (double)",
+        }
+        def rows(path):
+            return [line.split("\t") for line in path.read_text(encoding="utf-8").splitlines()
+                    if line and not line.startswith("#")]
+
+        api = {cols[0]: cols[2] for cols in rows(GAMES / "common/libraries.tsv") if cols[1] == "libgcc"}
+        for region in ("pal", "ntsc"):  # below 0x00184000, where both executables have the same addresses
+            game = GAMES / f"rac3-{region}/mp"
+            found = dict(json.loads((game / "hostgen.json").read_text(encoding="utf-8"))["asm"]["signatures"])
+            found |= {cols[0]: api[cols[2]] for cols in rows(game / "libraries.tsv") if cols[1] == "libgcc"}
+            # The two wrappers' matching C declares neither the double they are given nor the one they return.
+            for name, file in rows(game / "hand/overrides.tsv"):
+                text = (GAMES / "rac3-pal/mp/hand" / file).read_text(encoding="utf-8")
+                if m := re.search(rf"^f64 {name}\(([^)]*)\) {{", text, re.M):
+                    found[name] = f"double ({', '.join('double' for _ in m[1].split(','))})"
+            with self.subTest(region=region):
+                self.assertEqual({name: found.get(name) for name in double}, double)
 
     def test_multiplayer_wraps_exist_without_the_disc(self):
         # Its wrappers must also exist in a disc-less build: from the assembly's signatures, or
@@ -236,7 +276,12 @@ class Rac3MultiplayerBuildConfig(unittest.TestCase):
                     if config.get("sources") and missing:
                         if not (DECOMP / config["sources"][0]).is_dir():
                             self.skipTest(f"{config['source']} is not checked out: its C is not read")
-                        missing -= definitions_in_c(DECOMP, config["sources"]).keys()
+                        # A release reads PAL's C under its own names.
+                        table = folder / config.get("release", {}).get("table", "")
+                        names = json.loads(table.read_text())["names"] if table.is_file() else {}
+                        missing -= {names.get(name, name) for name in definitions_in_c(DECOMP, config["sources"])}
+                        # Level 39's copies of the main game's routines run that program's C.
+                        missing -= {row[0] for row in game_copies(region)}
                     self.assertEqual(sorted(missing), [])
 
     def test_map_macro_references_exist_without_the_disc(self):
@@ -301,7 +346,7 @@ class TranslatedContracts(unittest.TestCase):
             cls.pal = program.Program()
             hostgen.configure_program(cls.pal, SimpleNamespace(game=game), hostgen.load_config(game), DECOMP)
 
-    def test_named_map_hooks_retain_their_own_entry_and_original(self):
+    def test_named_map_hooks_retain_their_own_entry(self):
         if not self.pal_c:
             self.skipTest("rac3-decomp is not checked out")
         by_place = {place: owner for owner, places in self.pal.places.items() for place in places}
@@ -310,17 +355,22 @@ class TranslatedContracts(unittest.TestCase):
                 continue
             _, level, address = name.split("_")
             self.assertEqual(by_place[int(level[1:]), int(address, 16)], name)
-            if name in self.pal.wrap and level != "L39":
-                self.assertTrue(self.functions["pal"][name]["asm"], name)
 
-    def test_matched_c_keeps_the_wide_room_instructions(self):
+    def test_no_function_is_the_discs(self):
+        for region, functions in self.functions.items():
+            self.assertEqual([name for name, row in functions.items() if row.get("asm")], [], region)
+
+    def test_the_wide_rooms_are_in_the_functions_own_c(self):
         if not self.pal_c:
             self.skipTest("rac3-decomp is not checked out")
         # Cover the core, staging and a loader which also runs on the maps.
-        wide = self.pal.wide_functions
-        self.assertTrue({"func_001998C0", "func_L39_006C30A0", "func_L39_005A12B8"} <= wide)
-        for name in wide:
-            self.assertTrue(self.functions["pal"][name]["asm"], name)
+        needs = self.pal.rooms.needs
+        self.assertIn(("ea", "SLOT_C"), needs["func_L39_005A12B8"])
+        for name in ("func_001998C0", "func_L39_006C30A0", "func_L39_005A12B8"):
+            self.assertIn(name, needs)
+        # None is left to its instructions for its rooms; a row for a function is for one that has sites.
+        self.assertEqual(self.pal.wide_functions, set())
+        self.assertLessEqual(set(self.pal.rooms.hand), set(needs))
 
     def test_shared_callers_reach_the_running_maps_wrappers(self):
         if not self.pal_c:
@@ -328,12 +378,11 @@ class TranslatedContracts(unittest.TestCase):
         unit = "src/levels/shared/L01_003068B8.c"
         for name in ("func_0038AF30_003FF9F0", "func_L01_0040E548_00367080"):
             # place_levels names each such function after its first multiplayer place
-            # (kind_renames: func_0038AF30 is func_L39_0058B2C8 here), the name its split copies
-            # are under.
+            # (kind_renames: func_0038AF30 is func_L39_0058B2C8 here).
             bare = name.rsplit("_", 1)[0]
-            found = self.pal.level_copy_named(unit, name)
-            self.assertEqual(found, self.pal.kind_renames.get(bare, bare))
-            self.assertIn(found, self.pal.splits)
+            self.assertEqual(self.pal.level_copy_named(unit, name), self.pal.kind_renames.get(bare, bare))
+        # The port draws the flat box of each map (libraries.tsv), so its copies are split under that name.
+        self.assertIn(self.pal.level_copy_named(unit, "func_0038AF30_003FF9F0"), self.pal.splits)
         self.assertIsNone(self.pal.level_copy_named(unit, "func_0038AF30_extra"))
         # func_L39_00588CE0 draws the reticle in each local view. Its direct C call
         # must select the map's wrapper, including the split-screen copies.
@@ -345,40 +394,35 @@ class TranslatedContracts(unittest.TestCase):
             self.assertEqual(self.pal.split_parent[name], parent)
 
     def check_signature(self, region, name, result, *params):
+        """`name` returns `result` and takes `params`: in the signatures written for it, and in PAL's C that
+        runs at its place (level 39's for a map's copy), which NTSC-U runs too."""
         with self.subTest(region=region, name=name):
             asm = self.configs[region]["asm"]
-            if name in asm.get("c_signatures", {}):
-                # The secondary release needs a register signature. Check the primary's
-                # actual C as well, including pointer arguments and the $f0 result.
-                self.assertEqual(asm["c_signatures"][name], f"{result} ({', '.join(params)})")
-                if not self.pal_c:
-                    self.skipTest("rac3-decomp is not checked out")
-                self.assertNotIn(name, self.configs[region]["from_assembly"])
-                ret, args = self.pal_c[name]
-
-                def register_type(decl):
-                    if "*" in decl:
-                        return "int"
-                    return {"s32": "int", "f32": "float"}.get(decl.split()[0], decl.split()[0])
-
-                self.assertEqual(register_type(ret), result)
-                self.assertEqual(tuple(register_type(p) for p in args.split(",")), params)
+            for key in ("signatures", "copy_signatures", "c_signatures"):
+                if name in asm.get(key, {}):
+                    self.assertEqual(asm[key][name], f"{result} ({', '.join(params)})", key)
+            if region != "pal":
                 return
-            table = asm["copy_signatures"] if name.startswith(("func_L4", "func_L5")) else asm["signatures"]
-            self.assertEqual(table[name], f"{result} ({', '.join(params)})")
-            if region == "pal" and name not in self.functions[region] and self.pal_c:
-                # A map can call level 39's C at the map's own address. Check both the
-                # mapping and the actual body in that case.
-                _, level, address = name.split("_")
-                place = int(level[1:]), int(address, 16)
-                owner, = [key for key, places in self.pal.places.items() if place in places]
-                self.assertIn(owner, asm["c_signatures"])
-                self.check_signature(region, owner, result, *params)
-                return
-            function = self.functions[region][name]
-            self.assertTrue(function["asm"])
-            self.assertEqual(function["sig"]["f"]["b"], result)
-            self.assertEqual(tuple(p["b"] for p in function["sig"]["ps"]), params)
+            if not self.pal_c:
+                self.skipTest("rac3-decomp is not checked out")
+            ret, args = self.pal_body(name)
+
+            def register_type(decl):
+                if "*" in decl:
+                    return "int"
+                return {"s32": "int", "f32": "float"}.get(decl.split()[0], decl.split()[0])
+
+            self.assertEqual(register_type(ret), result)
+            self.assertEqual(tuple(register_type(p) for p in args.split(",")), params)
+
+    def pal_body(self, name):
+        """The definition PAL runs for `name`: its own C, or that of the function whose copy its place holds."""
+        if name in self.pal_c:
+            return self.pal_c[name]
+        _, level, address = name.split("_")
+        place = int(level[1:]), int(address, 16)
+        owner, = [key for key, places in self.pal.places.items() if place in places]
+        return self.pal_c[owner]
 
     def test_account_and_lobby_fields_reach_the_translated_bodies(self):
         # func_001974E0 forwards the account. The constructors store the remaining
@@ -401,40 +445,63 @@ class TranslatedContracts(unittest.TestCase):
             rows = catalogue(path)
             for address, params in ((heading, ("int",)), (steering, ("int", "int", "float"))):
                 places = rows[f"func_L39_{address}"][1]
-                self.assertEqual(set(places), set(self.configs[region]["asm"]["discover_levels"]))
+                self.assertEqual(set(places), set(self.configs[region]["asm"]["retail"]["levels"]))
                 for level, place in places.items():
                     self.check_signature(region, f"func_L{level}_{place:08X}", "float", *params)
 
+    OVERLAYS = {"pal": range(39, 54), "ntsc": range(39, 56)}
+
+    def map_rows(self):
+        """Each PAL name's NTSC-U name (config/us/map.tsv), by program and name."""
+        for line in (DECOMP / "config/us/map.tsv").read_text().splitlines():
+            cols = line.split("\t")
+            if len(cols) >= 3 and cols[2] != "-":
+                yield cols[1], cols[0], cols[2]
+
+    def overlay_floats(self, region):
+        """The "ps2_float" functions listed in every overlay, each at its own place there. One under its C's name
+        alone (a function with 60 Hz numbers) serves every level."""
+        names = set(self.configs[region]["ps2_float"])
+        table = catalogue(DECOMP / ("config" if region == "pal" else "config/us") / "levels/functions.tsv")
+        copies = [{f"func_L{level}_{place:08X}" for level, place in places.items() if level >= 39}
+                  for _, places in table.values()]
+        return set().union(*(c for c in copies if len(c) == len(self.OVERLAYS[region]) and c <= names))
+
     def test_ps2_float_has_68_distinct_functions_per_overlay(self):
-        for region, end in (("pal", 54), ("ntsc", 56)):
-            selected = self.configs[region]["ps2_float"]
-            self.assertEqual(Counter(name.split("_")[1] for name in set(selected)),
-                             {f"L{level}": 68 for level in range(39, end)})
-            self.assertEqual(len(selected), len(set(selected)))
-            # The menu has unused library code. The maps have catalogue extents
-            # and every selected map function should be in the translation.
-            maps = {name for name in selected if not name.startswith("func_L39_")}
-            bodies = self.functions[region].keys()
-            if self.configs[region]["sources"]:
-                if not self.pal_c:
-                    self.skipTest("rac3-decomp is not checked out")
-                bodies = bodies | (self.pal_c.keys() - set(self.configs[region]["from_assembly"]))
-            self.assertFalse(maps - bodies)
+        for region, overlays in self.OVERLAYS.items():
+            names = self.configs[region]["ps2_float"]
+            self.assertEqual(len(names), len(set(names)))
+            count = Counter(name.split("_")[1] for name in names if name.startswith("func_L"))
+            for level in overlays:
+                self.assertGreaterEqual(count[f"L{level}"], 68)
+        if not (DECOMP / "config/us/levels/functions.tsv").is_file():
+            self.skipTest("rac3-decomp is not checked out")
+        for region, overlays in self.OVERLAYS.items():
+            self.assertEqual(Counter(name.split("_")[1] for name in self.overlay_floats(region)),
+                             {f"L{level}": 68 for level in overlays})
+
+    def test_ps2_float_of_the_executable_is_hand_c_or_has_60_hz_numbers(self):
+        lines = (GAMES / "rac3-pal/mp/pal60_c.tsv").read_text().splitlines()
+        sixty = {"pal": {line.split("\t")[0] for line in lines}}
+        if (DECOMP / "config/us/map.tsv").is_file():
+            sixty["ntsc"] = {us for _, pal, us in self.map_rows() if pal in sixty["pal"]}
+        for region, numbers in sixty.items():
+            tables = [GAMES / f"rac3-{region}/mp/hand/{name}.tsv" for name in ("hand", "units")]
+            hand = {line.split("\t")[0] for table in tables if table.is_file() for line in table.read_text().splitlines()}
+            own = {name for name in self.configs[region]["ps2_float"] if not name.startswith("func_L")}
+            self.assertLessEqual(own, hand | numbers)
 
     def test_ps2_float_follows_the_catalogue_and_reviewed_twins(self):
         if not (DECOMP / "config/us/map.tsv").is_file():
             self.skipTest("rac3-decomp is not checked out")
         pal = catalogue(DECOMP / "config/levels/functions.tsv")
         us = catalogue(DECOMP / "config/us/levels/functions.tsv")
-        menu = set(self.configs["pal"]["ps2_float"])
+        menu = self.overlay_floats("pal")
         rows = {name for name, (_, places) in pal.items()
                 if 39 in places and f"func_L39_{places[39]:08X}" in menu}
         self.assertEqual(len(rows), 68)
-        pairs = {}
-        for line in (DECOMP / "config/us/map.tsv").read_text().splitlines():
-            cols = line.split("\t")
-            if len(cols) >= 3 and cols[1] in ("frontbin", "levels") and cols[2] != "-":
-                pairs[cols[0]] = cols[2]
+        pairs = {name: us_name for program_name, name, us_name in self.map_rows()
+                 if program_name in ("frontbin", "levels")}
         hand = json.loads((GAMES / "rac3-ntsc/release/release.json").read_text())
         for name in rows - pairs.keys():
             pairs[name] = hand["twins"][name]["is"]
@@ -442,7 +509,7 @@ class TranslatedContracts(unittest.TestCase):
         for region, table, names in (("pal", pal, rows), ("ntsc", us, [pairs[name] for name in rows])):
             expected = {f"func_L{level}_{place:08X}" for name in names
                         for level, place in table[name][1].items() if level >= 39}
-            self.assertSetEqual(set(self.configs[region]["ps2_float"]), expected)
+            self.assertSetEqual(self.overlay_floats(region), expected)
 
 
 class MapReferenceRoots(unittest.TestCase):

@@ -1665,8 +1665,14 @@ class Translator:
             _, _, rf, wf = rw(ins)
             if 0 in rf:
                 return True
-            if 0 in wf or is_control(ins):
+            if 0 in wf:
                 return False
+            if is_control(ins):
+                # Its delay slot runs before the jump goes anywhere. Up Your Arsenal's expected score
+                # (func_L39_006E0DE8) hands its callback's result on there: `jal __extendsfdf2` with
+                # `mov.s $f12, $f0` in the slot. Read as an int result, it left $f0 0.
+                slot = self.at(a + 4)
+                return slot is not None and 0 in rw(slot)[2]
         return False
 
     def _reads_after(self, at: int, reg: int, fpu: bool) -> bool:
@@ -2674,6 +2680,11 @@ def load_wide(a: dict, config_dir: Path) -> None:
     "wide": "wide.json"), replaced by its table, for hostgen's load_config and asmdev.py alike."""
     if isinstance(a.get("wide"), str):
         a["wide"] = json.loads((config_dir / a["wide"]).read_text())
+    # asm.never_run: the functions nothing runs (never_run.py's table), left as their stubs too.
+    if isinstance(a.get("never_run"), str):
+        rows = [line.split("\t") for line in (config_dir / a["never_run"]).read_text(encoding="utf-8").splitlines()
+                if line and not line.startswith("#")]
+        a["never_run"] = {r[0]: {"why": r[1], "callers": r[2].split(",") if len(r) > 2 and r[2] else []} for r in rows}
 
 
 def parse_wide(table: dict | None) -> dict | None:
@@ -2785,8 +2796,9 @@ def patched_functions(program: Program) -> set[str]:
     """The functions hostgen.json "retail_patches" changes in a program this build loads, by the
     names hostgen knows them by (a group's copy where both programs have the address: the front
     end's func_X__frontbin); translated from their assembly, which holds the new words. Those of
-    the "c" table (patched_c.py) keep their C, its literals changed alike."""
-    in_c =getattr(program, "patched_c", {})
+    the "c" table (patched_c.py) keep their C, its literals changed alike, and so do those of
+    "c_by_hand", whose C was written with the new words."""
+    in_c = set(getattr(program, "patched_c", {})) | getattr(program, "patched_by_hand", set())
     return {n for n in patched_rows(program) if n in program.functions and n not in in_c}
 
 
@@ -3063,7 +3075,7 @@ def run(program: Program, cfg: dict, source: Path, host_text: str = "", jobs: in
     # "leave": routines kept as their stubs on purpose, each with why (a fragment of another routine
     # that reads its caller's registers, which a C signature cannot give it): their translation would
     # run on registers it does not have. The stub says so if anything ever reaches it.
-    leave = set(a.get("leave", {}))
+    leave = set(a.get("leave", {})) | set(a.get("never_run") or {})
     stubs = [f for f in program.stubs() if f.symbol not in program.host and program.canonical(f.symbol) == f.symbol
              and f.symbol not in leave]
     found = {}

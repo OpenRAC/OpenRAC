@@ -13,8 +13,9 @@ menu with its labels, frames and background picture, and a level: Veldin loads a
 natively from the disc's level data, Ratchet in his armour, as on PAL. The levels' functions are
 rac3-decomp's C: src/levels through the release view (release_rac3.py names them as
 `config/us/map.tsv` does and gives each level's globals their NTSC-U values from
-`config/us/levels/names.tsv`) and NTSC-U's own src/us/levels; the rest of NTSC-U's catalogue
-(`config/us/levels/functions.tsv`) is translated from the disc's level programs.
+`config/us/levels/names.tsv`) and NTSC-U's own src/us/levels. Neither program takes a function from the
+disc: each that runs has C, and what nothing runs is a stub that logs a call (`tables/never_run.tsv` and
+`mp/never_run.tsv`, which say why).
 
 ```sh
 python3 tools/build_port.py rac3-ntsc --disc <your NTSC-U disc image>
@@ -26,11 +27,11 @@ SDL_AUDIODRIVER=dummy port/build/release/openrac-rac3-ntsc --data <data> --windo
 The launcher builds and plays it from a player's NTSC-U disc as it does PAL's (launcher/actions.json,
 `rac3/ntsc`).
 
-Installers and the Android APK carry it built without the disc, as PAL
-([rac3-pal: the part built from the disc](../rac3-pal/README.md)). The player's launcher builds the
-rest from their NTSC-U disc (`tools/asm_part.py build rac3-ntsc`). Its interfaces
-(`asm_interface.json`, `mp/asm_interface.json`) and `asm_part_exports.def` files are written with
-the NTSC-U disc, by the same commands as PAL's.
+Installers and the Android APK carry the whole game: there is no part to build from the player's disc.
+hostgen stops when the C of either program reaches a function that has none
+(`checks/assembly_allow.tsv`, `mp/checks/assembly_allow.tsv`). The interfaces (`asm_interface.json`,
+`mp/asm_interface.json`) keep the parameters the disc gives functions with C; they are written with the
+NTSC-U disc, by the same commands as PAL's.
 
 After editing assembly signatures, regenerate the affected interface even
 when the C prototypes have stayed the same. The fingerprint includes the
@@ -39,12 +40,11 @@ assembly settings. Check the multiplayer map signatures with
 regenerating the carried tables.
 
 For an offline menu check of a packaged copy, run the following from the
-checkout with a disposable data folder and the NTSC-U library from Play.
-Add `--mods <test-stack>` for Play with your edits.
+checkout with a disposable data folder. Add `--mods <test-stack>` for Play with your edits.
 
 ```sh
 python3 port/tools/game_checks/rac3/menus.py --version ntsc --exe <program> \
-    --data <test-data> --levels <levels> --asm-part <library> \
+    --data <test-data> --levels <levels> \
     --only new-game-no,multiplayer --jobs 1 --out <fresh-output>
 ```
 
@@ -60,19 +60,33 @@ Nothing of PAL's port is copied here. The NTSC-U program is built from:
   `host/rac3_addresses.h`. A fix written in rac3-pal's host C holds for both discs;
 - **the profile**, rac3-pal's [`profile.cpp`](../rac3-pal/profile.cpp), which holds both discs'
   tables (`kPal`, `kUs`) and picks them by the program's id (`openrac_game_rac3_profile`);
+- **the hand C**, rac3-pal's [`hand/`](../rac3-pal/hand) (hostgen.json `hand_shared`), for the
+  routines NTSC-U's disc has word for word: hostgen reads each file with its names and addresses
+  written as NTSC-U's (`hand/names.tsv`). PAL's overrides of one line are written out in NTSC-U's names.
+  The functions PAL runs as C since its check against its own disc (`hand/c_checks.tsv`) are checked
+  against NTSC-U's too; `hand/todo.tsv` lists what NTSC-U still takes from its disc;
 - **the tables**, carried from rac3-pal's by
   [`release_carry_rac3.py`](../../tools/hostgen/release_carry_rac3.py), never written by hand.
 
 | File | |
 |---|---|
-| `release/release.json` | **by hand**: this disc's own hostgen.json keys (title, serial, 60 Hz, `src/us`, the retail image), the function pairs rac3-decomp's map does not make yet, the addresses no global names and the globals `config/us/names.tsv` places for the other program only (`globals`, `front_globals`), each with its evidence |
+| `release/release.json` | **by hand**: this disc's own hostgen.json keys (title, serial, 60 Hz, `src/us`, the retail image), the function pairs rac3-decomp's map does not make yet, the addresses no global names and the globals `config/us/names.tsv` places for the other program only (`globals`, `front_globals`; `level_globals`, `unit_globals`: a level's or one file's datum it has no row for; `unit_functions`: the function one file's calls mean where the map crosses two of the same code), each with its evidence; NTSC-U's own C where PAL has none to carry (`overrides`; `own_units` for a function no file of the decompilation has), of one line or a file in `hand/` |
 | `release/release_names.json` | each PAL name and NTSC-U's (release_rac3.py, from rac3-decomp's `config/us/map.tsv` and `config/us/names.tsv`) |
 | `release/release_carry.json` | what the carried tables rest on besides the same code: host replacements and wraps of a function NTSC-U has other code for, rows left out, addresses not found |
 | `hostgen.json`, `libraries.tsv` | rac3-pal's, in NTSC-U's names |
 | `host/rac3_names.tsv`, `host/rac3_addresses.h` | the shared host C's function names and addresses, NTSC-U's |
 | `host/rac3_version.h` | the shared host C's switch to NTSC-U (by hand) |
 | `checks/result_allow.tsv` | rac3-pal's, in NTSC-U's names |
+| `hand/hand.tsv`, `overrides.tsv`, `checks.tsv`, `c_checks.tsv` | rac3-pal's rows of the routines NTSC-U has too, in NTSC-U's names; how many instructions a check runs where NTSC-U's code is not as long is by hand, in release.json's `c_checks_ran`, with the seed file and the numbers in it that are other ones here |
+| `hand/names.tsv` | what each file of rac3-pal's hand C names, where NTSC-U has it elsewhere, and the addresses in the seed file of a check of `c_checks.tsv` |
+| `hand/units.tsv` | rac3-pal's C for functions the decompilation has no file for, in NTSC-U's names |
+| `hand/todo.tsv` | what NTSC-U's main game still takes from the disc, and why (by hand): nothing now |
+| `release/hand_pairs.json` | where those names and addresses are on NTSC-U's disc, each with its evidence: the same instruction of the same code forms it on both discs ([`rac3_hand_pairs.py`](../../tools/hostgen/rac3_hand_pairs.py), which reads both discs) |
 | `tables/call_copies.tsv` | calls that go to the running level's own copy of a function (call_copies_rac3.py), from NTSC-U's level programs |
+| `tables/never_run.tsv` | the functions without C that nothing the program runs reaches ([`never_run.py`](../../tools/hostgen/never_run.py)), from NTSC-U's disc: hostgen leaves them stubs that log a call |
+| `tables/frontbin_copies.tsv` | the levels' copies of front-end functions that run the front end's C ([`frontbin_copies_rac3.py`](../../tools/hostgen/frontbin_copies_rac3.py)), from NTSC-U's level programs |
+| `mp/` | the same files for the multiplayer program, carried from `rac3-pal/mp`; `mp/release_names.json` is its `release_names.json`, and release.json's `mp_twins` and `release/mp_pairs.json` its pairs |
+| `mp/game_copies.tsv` | the multiplayer levels' functions with the same code as one of the main game's that has C, whose C they run ([`game_copies_rac3.py`](../../tools/hostgen/game_copies_rac3.py)), from NTSC-U's programs |
 | `release/release.json` `level_addresses` | a level's own globals the shared C writes as `RAC3_LADDR(level, 0x...u)`, from the same instruction of the same code ([`rac3_level_pairs.py`](../../tools/hostgen/rac3_level_pairs.py), which reads both discs' level dumps) |
 
 After a change to rac3-pal's hostgen.json, libraries.tsv or the addresses its host C wraps, or a
@@ -84,6 +98,38 @@ NTSC-U's level dumps, `baserom/us/levels`, and leaves it as it is without them):
 python3 port/tools/hostgen/release_rac3.py --game port/game/rac3-ntsc/hostgen.json --source games/rac3/decomp
 python3 port/tools/hostgen/rac3_level_pairs.py --source games/rac3/decomp --write
 python3 port/tools/hostgen/release_carry_rac3.py --source games/rac3/decomp
+```
+
+After a change to rac3-pal's hand C (a row, or a name one of its files did not have), pair it on both
+discs, carry it, and check the routines on NTSC-U's own disc. A file with a name that has no pair is
+not carried: NTSC-U takes its routines from the disc, and `release_carry.json` says which name. A
+routine whose code is not the same on NTSC-U but whose C does the same there (PAL's 60 Hz patch
+undoes the difference) is given by hand, in release.json's `hand_same`. Where NTSC-U has a C of its own
+(`src/us`), PAL's override is not carried: it is there for PAL's 60 Hz numbers, or for what PAL's C
+leaves out. release.json's `hand_over` names the ones that stand for NTSC-U's C too, whose file is
+then skipped.
+
+Six functions of PAL's `hand/c_checks.tsv` have no row here: their C is right, but the check's random
+arguments do not suit NTSC-U's code. func_L39_00569248 takes a pointer the console rounds down to 16
+bytes; func_L39_004B4110 and func_L39_004D3478 loop a random number of times, past the check's limit;
+func_L39_004B7548, func_L39_004B7A20 and func_L39_004D6288 call functions with registers left over
+from before, which those do not read and the C leaves out.
+
+```sh
+python3 port/tools/hostgen/rac3_hand_pairs.py --baserom <rac3-decomp>/baserom
+python3 port/tools/hostgen/release_carry_rac3.py --source games/rac3/decomp
+python3 port/tools/hostgen/discdiff.py --baserom <rac3-decomp>/baserom --game port/game/rac3-ntsc
+python3 port/tools/hostgen/discdiff.py --baserom <rac3-decomp>/baserom --game port/game/rac3-ntsc \
+    --gen <hostgen out, made with the disc>
+```
+
+After a sync of `games/rac3/decomp`, write the level copies' table again. It reads the front end's C in
+NTSC-U's names, so it needs the prepared copy (`prep/`) of a hostgen run for NTSC-U:
+
+```sh
+python3 port/tools/hostgen/frontbin_copies_rac3.py --source games/rac3/decomp \
+    --baserom <rac3-decomp>/baserom --game port/game/rac3-ntsc/hostgen.json \
+    --prep <hostgen out>/prep --out port/game/rac3-ntsc/tables/frontbin_copies.tsv
 ```
 
 `release_carry_rac3.py` names every literal address of rac3-pal's host C that NTSC-U has

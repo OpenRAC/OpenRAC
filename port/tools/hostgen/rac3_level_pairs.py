@@ -33,7 +33,7 @@ RELEASE = PORT / "game/rac3-ntsc/release/release.json"
 LADDR = re.compile(r"\bRAC3_LADDR\(\s*(\d+)\s*,\s*0x([0-9A-Fa-f]{1,8})u?\s*\)")
 # Instructions that take a base register and a signed 16-bit offset (loads, stores, addiu, ...).
 IMM_OPS = {0x09, 0x0D, 0x20, 0x21, 0x23, 0x24, 0x25, 0x27, 0x28, 0x29, 0x2B, 0x31, 0x35, 0x37, 0x39, 0x3D,
-           0x3F, 0x1E, 0x1F}
+           0x3F, 0x1E, 0x1F, 0x36, 0x3E}
 
 
 def elf_segments(path: Path) -> list[tuple[int, bytes]]:
@@ -60,9 +60,14 @@ def formed(code: list[int], gp: int) -> dict[int, list[int]]:
     offset from $gp)."""
     out: dict[int, list[int]] = defaultdict(list)
     hi: dict[int, int] = {}
+    after_jump = False
     for i, w in enumerate(code):
         op, rs, rt = w >> 26, (w >> 21) & 31, (w >> 16) & 31
+        # The instruction after a jump runs before it: an address it completes is the jump's argument.
+        jumped, after_jump = after_jump, op in (0x02, 0x03)
         if op == 0x0F:
+            if jumped:
+                hi.clear()
             hi[rt] = (w & 0xFFFF) << 16
             continue
         imm = w & 0xFFFF
@@ -77,7 +82,7 @@ def formed(code: list[int], gp: int) -> dict[int, list[int]]:
         elif op in (0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x1A, 0x1B, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25,
                     0x26, 0x27, 0x37, 0x1E):
             hi.pop(rt, None)
-        elif op in (0x02, 0x03):
+        if jumped:
             hi.clear()
     return out
 
@@ -112,10 +117,12 @@ def level_gp(source: Path, version: str, level: int) -> int:
     return 0x001DC8B0
 
 
-def pair(source: Path, level: int, targets: list[int]) -> dict[int, tuple[int, str]]:
-    """NTSC-U's address of each PAL address in TARGETS, with how it was found."""
-    pal_seg = elf_segments(level_file(source / "baserom/levels", level))
-    us_seg = elf_segments(level_file(source / "baserom/us/levels", level))
+def pair(source: Path, level: int, targets: list[int], baserom: Path | None = None) -> dict[int, tuple[int, str]]:
+    """NTSC-U's address of each PAL address in TARGETS, with how it was found. BASEROM: both discs'
+    dumps (default: the decompilation's)."""
+    baserom = baserom or source / "baserom"
+    pal_file, us_file = (level_file(baserom / folder, level) for folder in ("levels", "us/levels"))
+    pal_seg, us_seg = elf_segments(pal_file), elf_segments(us_file)
     pal_cat = catalogue(source / "config/levels/functions.tsv")
     us_cat = catalogue(source / "config/us/levels/functions.tsv")
     twins = {}
@@ -123,19 +130,33 @@ def pair(source: Path, level: int, targets: list[int]) -> dict[int, tuple[int, s
         cols = line.split("\t")
         if not line.startswith("#") and len(cols) >= 7 and cols[1] == "levels" and cols[6] in ("match", "asm"):
             twins.setdefault(cols[0], cols[2])
-    want = set(targets)
     pal_gp, us_gp = level_gp(source, "pal", level), level_gp(source, "us", level)
-    votes: dict[int, Counter] = defaultdict(Counter)
-    every: dict[int, Counter] = defaultdict(Counter)  # every address the same code forms, both discs
-    where: dict[tuple[int, int], str] = {}
+    codes = []
     for name, us_name in twins.items():
         size, places = pal_cat.get(name, (0, {}))
         us_size, us_places = us_cat.get(us_name, (0, {}))
         if level not in places or level not in us_places or size != us_size or size < 8:
             continue
         a, b = words(pal_seg, places[level], size), words(us_seg, us_places[level], size)
-        if a is None or b is None:
-            continue
+        if a is not None and b is not None:
+            codes.append((f"{name} (NTSC-U {us_name})", a, b))
+    # The level program's entry (its ELF header's): the other disc's entry.
+    pal_entry, us_entry = (struct.unpack_from("<I", file.read_bytes(), 24)[0] for file in (pal_file, us_file))
+    out = pair_code(codes, pal_gp, us_gp, set(targets) - {pal_entry})
+    if pal_entry in targets:
+        out[pal_entry] = (us_entry, f"the level program's entry (its ELF header: PAL 0x{pal_entry:08X}, "
+                                    f"NTSC-U 0x{us_entry:08X})")
+    return out
+
+
+def pair_code(codes: list[tuple[str, list[int], list[int]]], pal_gp: int, us_gp: int,
+              want: set[int]) -> dict[int, tuple[int, str]]:
+    """NTSC-U's address of each PAL address in WANT, with how it was found, from the same functions
+    of one program on both discs: CODES has each one's names, PAL's words and NTSC-U's."""
+    votes: dict[int, Counter] = defaultdict(Counter)
+    every: dict[int, Counter] = defaultdict(Counter)  # every address the same code forms, both discs
+    where: dict[tuple[int, int], str] = {}
+    for label, a, b in codes:
         fa, fb = formed(a, pal_gp), formed(b, us_gp)
         # the same code: the same opcodes word for word
         if any((x >> 26) != (y >> 26) for x, y in zip(a, b)):
@@ -149,14 +170,8 @@ def pair(source: Path, level: int, targets: list[int]) -> dict[int, tuple[int, s
             for i in fa.get(target, ()):
                 if i in by_offset:
                     votes[target][by_offset[i]] += 1
-                    where.setdefault((target, by_offset[i]), f"{name} (NTSC-U {us_name}) +0x{4 * i:X}")
+                    where.setdefault((target, by_offset[i]), f"{label} +0x{4 * i:X}")
     out = {}
-    # The level program's entry (its ELF header's): the other disc's entry.
-    pal_entry = struct.unpack_from("<I", level_file(source / "baserom/levels", level).read_bytes(), 24)[0]
-    us_entry = struct.unpack_from("<I", level_file(source / "baserom/us/levels", level).read_bytes(), 24)[0]
-    if pal_entry in want:
-        out[pal_entry] = (us_entry, f"the level program's entry (its ELF header: PAL 0x{pal_entry:08X}, "
-                                    f"NTSC-U 0x{us_entry:08X})")
     # Unanimous pairs of every address the same code forms, for an address no instruction forms
     # itself: between the nearest below and above it, when both moved by as much (and are near).
     known = sorted((a, c.most_common(1)[0][0]) for a, c in every.items() if len(c) == 1)

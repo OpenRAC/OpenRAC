@@ -3,3 +3,38 @@
 # to rac3-ntsc under NTSC-U's names. function<TAB>address the decomp C names
 # bolts_drop's small-drop limit (lui v1, 0; addiu t0, v1, LIMIT): 600 Veldin, 360 Florana, 60 Phoenix.
 func_L01_0044D360	00000258
+# Globals two functions of one level's program place differently in another level, so that the pairing
+# (port/runtime/guest.cpp) gives this function the other one's: its running copy's own is read. Found
+# by comparing each address the C names with the disc's code in each single-player level.
+func_L01_0032B408	00276E60
+func_L01_0032BCB0	00276E60
+func_L01_0032C9F0	00276E60
+func_L01_0032CA80	00276E60
+func_L01_003DF1B0	002A3A40
+func_L01_003DF620	002A3A40
+func_L01_003DF7A8	002A3A40
+func_L01_003E8360	002A41C0
+func_L01_0045A530	001D7DB8
+func_L01_0045A550	001D7DB8
+func_L01_00460200	001D7DEC
+func_L01_00480060	001D672D
+func_L01_004C93D8	001E1140
+func_L01_004D2DF0	001DC8B0
+# Globals the C names in the wrong level: function<TAB>address the C names<TAB>the level and the
+# address there that the disc's code uses.
+func_L12_003D3978	001DEEE4	12	001DEEE4
+func_L12_003D3978	001DEF0C	12	001DEF0C
+func_L13_0033A4A8	001DD240	13	001DD0B0
+# The multiplayer levels' C that names a global of Veldin's program, which their executable does not load: where
+# the function's own level has it (its disc code's lui/lw, or an offset from $gp 0x00247FC0).
+func_L39_005A8D48	001D67C8	39	00242A50
+func_L39_005A8D90	001D67C8	39	00242A50
+func_L41_0041B6F0	001DC014	41	00247724
+func_L41_0041B6F0	001DC018	41	00247728
+func_L41_0041B6F0	001DC01C	41	0024772C
+func_L41_0041B6F0	001DC020	41	00247730
+func_L41_0041B6F0	001DC024	41	00247734
+func_L41_0041B6F0	001DC028	41	00247738
+func_L41_0041B6F0	001DC02C	41	0024773C
+func_L41_0041B6F0	001DC030	41	00247740
+func_L41_0041B6F0	001DC034	41	00247744

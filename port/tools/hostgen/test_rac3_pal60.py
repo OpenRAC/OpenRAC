@@ -6,6 +6,7 @@
 Run with python3 -m unittest discover -s port/tools/hostgen -p test_rac3_pal60.py.
 No disc is needed: the words are made here.
 """
+import json
 import re
 import struct
 import sys
@@ -16,6 +17,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import asmc  # noqa: E402
+import patched_c  # noqa: E402
 import rac3_pal60  # noqa: E402
 import rac3_pal60_check  # noqa: E402
 import retail  # noqa: E402
@@ -403,6 +405,9 @@ class RetailPatches(unittest.TestCase):
                                              "func_00180000": 1, "func_L39_00195C00": 1})
         self.assertEqual(asmc.patched_functions(program),
                          {"func_001959F8", "func_0027B410", "func_00180000"})
+        # "c" and "c_by_hand" keep their C.
+        program.patched_c, program.patched_by_hand = {"func_0027B410": ("", {})}, {"func_00180000"}
+        self.assertEqual(asmc.patched_functions(program), {"func_001959F8"})
         # The rows are the holder's, measured from its start (what patched_c reads the code by).
         held = asmc.patched_rows(program)
         self.assertEqual(held["func_001959F8"], [("mp_boot", "func_001959F8", 0x284, 0, 0)])
@@ -419,6 +424,19 @@ class RetailPatches(unittest.TestCase):
         self.assertEqual(set(asmc.patched_rows(program)), {"func_L01_00310000"})
         program.retail_patch_levels = None   # a program that names none: every level's row
         self.assertEqual(set(asmc.patched_rows(program)), {"func_L01_00300000", "func_L01_00310000"})
+
+    def test_a_function_has_its_new_numbers_once(self):
+        # hostgen.json "retail_patches": hand C written with them ("c_by_hand") has no row in "c" that changes them
+        # again, and literals found by reading ("c_checked") are ones a row names.
+        game = Path(__file__).resolve().parents[2] / "game/rac3-pal"
+        for config in (game / "hostgen.json", game / "mp/hostgen.json"):
+            patches = json.loads(config.read_text(encoding="utf-8"))["retail_patches"]
+            table = patched_c.read(config.parent / patches["c"])
+            with self.subTest(config=config.parent.name):
+                self.assertEqual(set(patches.get("c_by_hand", {})) & set(table), set())
+                for name in patches.get("c_checked", {}):
+                    self.assertTrue(table[name][1].get("n"), name)
+
 
 if __name__ == "__main__":
     unittest.main()

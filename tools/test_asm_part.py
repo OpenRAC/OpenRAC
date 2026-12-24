@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 the OpenRAC contributors
 """Checks which compiler and linker tools/asm_part.py builds a part with."""
+import json
 import os
+import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -13,6 +16,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import asm_part  # noqa: E402
+import asmc  # noqa: E402 (asm_part put hostgen's folder on the path)
 
 VARIABLES = ("OPENRAC_PART_ZIG", "OPENRAC_NATIVE_LIBRARY_DIR", "OPENRAC_PART_CLANG", "OPENRAC_PART_LLD")
 
@@ -97,17 +101,30 @@ class Exports(unittest.TestCase):
 
 
 class Programs(unittest.TestCase):
-    def test_up_your_arsenals_part_holds_its_game_and_its_multiplayer_game(self):
-        programs = asm_part.part_programs("rac3-pal")
-        self.assertEqual([folder for folder, _ in programs], ["", "mp"])
-        self.assertEqual(programs[1][1], asm_part.ROOT / "port/game/rac3-pal/mp/hostgen.json")
+    def test_a_kit_has_every_table_its_translation_reads(self):
+        for game in ("rac3-pal", "rac3-ntsc"):
+            for folder in ("", "mp"):
+                config = asm_part.ROOT / "port/game" / game / folder / "hostgen.json"
+                asm = json.loads(config.read_text(encoding="utf-8"))["asm"]
+                with self.subTest(game=game, folder=folder), tempfile.TemporaryDirectory() as tmp:
+                    for name in asm_part.beside(asm):
+                        (Path(tmp) / name).parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(config.parent / name, Path(tmp) / name)
+                    asmc.load_wide(asm, Path(tmp))  # no FileNotFoundError
+
+    def test_a_program_that_runs_nothing_of_the_disc_is_not_in_the_part(self):
+        """Up Your Arsenal's programs keep their interfaces for the signatures: every function has C."""
+        for game in ("rac3-pal", "rac3-ntsc"):
+            self.assertEqual(asm_part.part_programs(game), [])
 
     def test_a_game_with_no_interface_has_no_part(self):
         self.assertEqual(asm_part.part_programs("rac1-pal"), [])
 
     def test_parts_names_the_games_that_need_a_kit(self):
-        with mock.patch("builtins.print") as printed:
-            self.assertEqual(asm_part.main(["parts", "rac1-pal", "rac2-pal", "rac3-pal"]), 0)
+        programs = {"rac3-pal": [("mp", Path("hostgen.json"))]}
+        with mock.patch("builtins.print") as printed, \
+                mock.patch.object(asm_part, "part_programs", side_effect=lambda game: programs.get(game, [])):
+            self.assertEqual(asm_part.main(["parts", "rac1-pal", "rac3-ntsc", "rac3-pal"]), 0)
         printed.assert_called_once_with("rac3-pal")
 
     def test_a_part_of_several_programs_has_one_entry_that_calls_each(self):
@@ -134,6 +151,45 @@ class Programs(unittest.TestCase):
             self.assertEqual(asm_part.linux_target(), "x86_64-linux-gnu")
         with mock.patch.object(asm_part.platform, "machine", return_value="aarch64"):
             self.assertEqual(asm_part.linux_target(), "aarch64-linux-gnu")
+
+
+class Globals(unittest.TestCase):
+    INCLUDE = HERE.parent / "port" / "runtime" / "include"
+
+    def setUp(self):
+        self.guest_h = (self.INCLUDE / "openrac" / "guest.h").read_text(encoding="utf-8")
+
+    def test_an_android_part_is_given_every_global_of_the_runtime(self):
+        # openrac_guest_hi_args was left out: the part did not link on a phone.
+        names = asm_part.runtime_globals(self.guest_h)
+        self.assertIn("openrac_guest_base", names)
+        self.assertIn("openrac_relocate_low", names)
+        self.assertIn("openrac_guest_hi_args", names)
+        table = self.guest_h.split("#define OPENRAC_PART_GLOBALS(X)", 1)[1].split("/*", 1)[0]
+        for name in names:
+            field = name.removeprefix("openrac_")
+            self.assertRegex(table, rf"X\([^,]+, {field}\)")
+            self.assertIn(f"#define {name} (*openrac_part_{field})", self.guest_h)
+
+    @unittest.skipUnless(shutil.which("clang") and shutil.which("ld.lld"), "needs Clang and lld")
+    def test_an_android_part_that_reads_every_global_links(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sources = {"globals.c": '#include "openrac/guest.h"\n' + asm_part.globals_probe(self.guest_h),
+                       "entry.c": asm_part.asmext.part_entry_text([])}
+            # The functions guest.h uses of the phone's C library, which this machine lacks.
+            (Path(tmp) / "string.h").write_text("void *memcpy(void *, const void *, __SIZE_TYPE__);\n"
+                                                "void *memmove(void *, const void *, __SIZE_TYPE__);\n"
+                                                "void *memset(void *, int, __SIZE_TYPE__);\n")
+            objects = []
+            for name, text in sources.items():
+                source = Path(tmp) / name
+                source.write_text(text)
+                objects.append(str(source.with_suffix(".o")))
+                subprocess.run(["clang", f"--target={asm_part.ANDROID_TARGET}", "-ffreestanding", "-fPIC", "-w",
+                                "-fvisibility=hidden", "-DOPENRAC_ASM_PART=1", "-nostdlibinc", "-I", tmp,
+                                "-I", str(self.INCLUDE),
+                                "-c", str(source), "-o", objects[-1]], check=True)
+            subprocess.run(["ld.lld", "-shared", "-o", str(Path(tmp) / "part.so"), *objects], check=True)
 
 
 class Links(unittest.TestCase):

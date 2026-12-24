@@ -89,8 +89,11 @@ class MapLoaders(unittest.TestCase):
             rows = catalogue(path)
             mp = GAMES / f"rac3-{region}/mp"
             cfg = json.loads((mp / "hostgen.json").read_text())
-            levels = cfg["asm"]["discover_levels"]
+            levels = cfg["asm"]["retail"]["levels"]
             translated = definitions_in_c(SOURCE, cfg["sources"]).keys() - set(cfg.get("from_assembly", []))
+            # (Two of the four run the main game's C.)
+            copies = (mp / "game_copies.tsv").read_text(encoding="utf-8").splitlines()
+            translated |= {row.split("\t")[1] for row in copies if row.startswith("func_")}
             functions = json.loads((mp / "asm_interface.json").read_text())["functions"]
             native = {row.split("\t")[0] for row in (mp / "libraries.tsv").read_text().splitlines()}
             for routine in routines:
@@ -99,13 +102,10 @@ class MapLoaders(unittest.TestCase):
                     name = f"func_L{level}_{places[level]:08X}"
                     with self.subTest(region=region, name=name):
                         self.assertNotIn(name, native)
-                        # PAL shares level 39's class loader with the maps. The instance
-                        # loader needs the disc's wide-room edits even though it has C.
-                        if cfg.get("places") and name not in functions:
-                            self.assertIn("func_" + routine, translated)
-                            self.assertNotIn("func_" + routine, native)
-                        else:
-                            self.assertTrue(functions[name]["asm"])
+                        # The maps run level 39's C, the instance loader with its edits for the wide rooms.
+                        self.assertIn("func_" + routine, translated)
+                        self.assertNotIn("func_" + routine, native)
+                        self.assertFalse(functions.get(name, {}).get("asm"))
 
 
 class MapDiscs(unittest.TestCase):
@@ -127,7 +127,6 @@ class MapDiscs(unittest.TestCase):
             for level in cfg["level_copies"]["levels"]:
                 entry = levels[level][0]
                 self.assertIn(f"func_L{level}_{entry:08X}", cfg["roots"])
-                self.assertIn(f"func_L{level}_{entry + 0x484:08X}", cfg["inner_entries"])
             for level in range(50, 56):
                 self.assertNotEqual(levels[level][0], levels[level - 10][0])
 

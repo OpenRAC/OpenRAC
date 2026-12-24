@@ -33,7 +33,7 @@ sys.path.insert(0, str(HERE.parents[2] / "tools"))
 
 import asmc  # noqa: E402
 import asmext  # noqa: E402
-from program import inherit_results, set_name_prefix  # noqa: E402
+from program import inherit_results, set_name_prefix, uninherit_void_results  # noqa: E402
 
 FILES = 8
 FUNCTIONS_PER_FILE = 2000
@@ -82,6 +82,9 @@ def main(argv: list[str] | None = None) -> int:
     if not results:
         print(f"asmdev: nothing translated from {args.retail_image}: is it this game's disc?", file=sys.stderr)
         return 1
+    # The stage may find that a callee returns nothing, or something: the C that ends in a call of it follows.
+    inherit_results(program)
+    uninherit_void_results(program)
     got = asmext.interface(program, before)
     differ = asmext.differences(expected, got)
     if differ:

@@ -1,0 +1,7 @@
+# The port's own C for functions of PAL's multiplayer program whose file is not translated (hostgen.json
+# "own_units"), as hand.tsv.
+# name	file
+func_00132100	mp_core_132100.c
+func_0013D528	mp_core_13D528.c
+func_0013D590	mp_core_13D528.c
+func_L39_005E8C30	mp_levels_5E8C30.c

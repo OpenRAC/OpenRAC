@@ -1,0 +1,170 @@
+# The places in the functions' C of the edits of mp/wide.json that port/tools/hostgen/wide_c.py cannot tell by its
+# rule: function, edit, expression. The edits are wide_c.py's EDITS; the tables, and what the port does with each,
+# host/mp_wide.c's. An expression is the C's, its macros read and without casts or needless parentheses; "@" is what
+# it is in, "#" which of them. A row the function's C has no place for stops the build.
+# The joining client, the callback's queue and the leaving client.
+func_001970F8	value MEMBER_JOIN	event->client @ D_001A5CD0.slotByClient[event->client]
+func_001970F8	load PENDING_INDEX	D_00241508++
+func_001970F8	also TALKING_LEAVE	event->client before D_001A5CD0.clients[slot] = D_001A5CD0.clients[D_001A5CD0.clientCount - 1]
+# The talking bits' second byte.
+func_0019A460	load TALKING_READ	D_00241640->talking |= clientBit
+func_0019A460	store TALKING_WRITE	D_00241640->talking |= clientBit
+func_0019A460	load TALKING_READ	D_00241640->talking &= ~clientBit
+func_0019A460	store TALKING_WRITE	D_00241640->talking &= ~clientBit
+func_0019C2C0	load TALKING_READ	D_00241640->talking |= mask
+func_0019C2C0	store TALKING_WRITE	D_00241640->talking |= mask
+func_0019C2C0	load TALKING_READ	D_00241640->talking &= ~mask
+func_0019C2C0	store TALKING_WRITE	D_00241640->talking &= ~mask
+func_L39_006C20B0	value TALKING_READ	D_L39_00241640->voiceMask
+# Which of its players a console released, kept for the reply on channel 17.
+func_0019A4D0	also RELEASE_ORDINAL	localIndex before D_00241640->states[0] #1
+func_0019A4D0	ea RELEASE_STORE	D_001A5CD0.requestClient[slot]
+func_L39_006A0540	ea RELEASE_TARGET	*destination #1
+func_L39_006A0540	value RELEASE_REPLY	&update
+func_L39_006A5F30	ea RELEASE_TARGET	*destination #1
+func_L39_006A5F30	value RELEASE_REPLY	&update
+func_L39_006C30A0	ea RELEASE_TARGET	*entry #1
+func_L39_006C30A0	value RELEASE_REPLY	&update
+func_L39_006CC018	ea RELEASE_TARGET	D_001A5CD0.destinations[i] #1
+func_L39_006CC018	value RELEASE_REPLY	&update
+# The colours of more teams, read by their red, green and blue; a team's marker and its label.
+func_L39_0053E300	value TEAM_RGB	D_L39_002462A8
+func_L39_0055E798	value TEAM_RGB	D_L39_002462A8.v
+func_L39_0055E798	value TEAM_RGB	D_L39_002462A9.v
+func_L39_0055E798	value TEAM_RGB	D_L39_002462AA.v
+func_L39_005E16D8	value TEAM_RGB	D_L39_002462A8.v
+func_L39_005E16D8	value TEAM_RGB	D_L39_002462A9.v
+func_L39_005E16D8	value TEAM_RGB	D_L39_002462AA.v
+func_L39_0066ACA8	value TEAM_RGB	D_L39_002462A8
+func_L39_0066C788	value TEAM_RGB	D_L39_002462A8.v
+func_L39_0066C788	value TEAM_RGB	D_L39_002462A9.v
+func_L39_0066C788	value TEAM_RGB	D_L39_002462AA.v
+func_L40_00425BF0	value TEAM_RGB	D_L40_002462C8.v
+func_L40_00425BF0	value TEAM_RGB	D_L40_002462C9.v
+func_L40_00425BF0	value TEAM_RGB	D_L40_002462CA.v
+func_L39_0055D598	value TEAM_MARKER	D_L39_0024B3B8
+func_L39_0066C7D8	index TEAM_LABEL	D_L39_002462E8[team]
+# Arrays the port has whole, at another place.
+func_L39_0054AA20	value PROJECTILES	D_L39_003BDD20
+func_L39_0054ABC0	value PROJECTILES	D_L39_003BDD20
+func_L39_0054AC10	value PROJECTILES	D_L39_003BDD20
+func_L39_0054C780	value PROJECTILES	D_L39_003BDD20
+func_L39_0063F0C8	value SLOT_VECTOR	D_L39_002935E0
+func_L39_00635270	value VISIBILITY	D_L39_0024CF18
+func_L39_00635270	index VISIBILITY_ROW	D_L39_0024CF18[D_L39_00241118]
+# The scoreboard's groups and their players: the callee's two arrays, and the rows read back.
+func_L39_005DF8F8	value HUD_GROUPS	teams @ func_L39_005DF510(teams, players)
+func_L39_005DF8F8	value HUD_MEMBERS	players @ func_L39_005DF510(teams, players)
+func_L39_005DF8F8	value HUD_COUNT	func_L39_005DF510(teams, players)
+func_L39_005DF8F8	value HUD_HEADERS	D_L39_00241640[0x19D]
+func_L39_005DF8F8	ea HUD_ROW	teams[i]
+# The radar's eight pointers.
+func_L39_005E16D8	value RADAR_LABEL	0x30004 @ blip_id = 0x30004
+func_L39_005E16D8	store RADAR_LABEL	blip_id++
+func_L39_005E16D8	store RADAR_NEXT	i++ #2
+# A slot's turn among eight frames.
+func_L39_00630548	value SLOT_PHASE	ratchet->s2544 @ ratchet->s2544 != (D_L39_0024112C & 7)
+func_L39_0063C840	value SLOT_PHASE	*(ratchet + 0x2544) @ ((D_L39_0024112C + 4) & 7) == *(ratchet + 0x2544)
+func_L39_0065F4B8	value SLOT_PHASE	ratchet->player @ ratchet->player == (D_L39_0024112C & 7)
+func_L39_00663DA8	value SLOT_PHASE	*(ratchet + 0x2544) @ *(ratchet + 0x2544) == (D_001D5A1C_sda & 7)
+# The three [row][slot] tables, walked from a slot's first row.
+func_L39_00661988	rowptr	&D_001A58D0[player]
+func_L39_00661988	rowptr	&D_001A5930[player]
+func_L39_00661988	rowptr	&D_001A5990[player]
+# An event's sender, of more than its three bits.
+func_L39_006625A8	value EVENT_LOCAL	func_L39_006629F8()
+func_L39_006628F0	value EVENT_SENDER	sender
+func_L39_006628F0	value EVENT_RECEIVE	func_L39_006629F8()
+func_L39_006629B0	value EVENT_DISPATCH	event @ *(event + 8)
+func_L39_0066D580	value EVENT_CLIENT	(event[0] >> 10) & 7
+func_L40_0041D5A8	value EVENT_CLIENT	(*event >> 10) & 7
+# The next owner of a moby its console left.
+func_L39_0066C4D8	value OWNER_NEXT	client + 1
+# The results' names, rows and records.
+func_L39_0066FF08	value WINNER_NAME	func_L39_0066C7D8(D_L39_001FD7E8.f1A8)
+func_L39_006A83B8	value WINNER_NAME	screen->names[D_001FD7E8.winningTeam] @ func_001206F4(label, screen->names[D_001FD7E8.winningTeam])
+func_L39_006A74F8	ea REMATCH	D_L39_00241640->accountIds[i]
+func_L39_006703B0	ea DEPARTURE_COUNT	D_L39_0024CFA0
+func_L39_00670D90	ea TEAM_RETAIL	D_001FD7E8.teams[D_L39_0024CE20_00670D90[i]->f2548].cnt
+func_L39_00670D90	ea TEAM_RETAIL	D_001FD7E8.teams[D_L39_0024CE20_00670D90[i]->f2548].a[n]
+func_L39_00670D90	ea TEAM_RETAIL	D_001FD7E8.teams[D_L39_0024CE20_00670D90[i]->f2548].b[n]
+func_L39_00670D90	ea TEAM_RETAIL	D_001FD7E8.teams[D_L39_0024CE20_00670D90[i]->f2548].idx[n]
+# Which teams, or consoles, are there: a set of bytes on the stack.
+func_L39_00672248	value PRESENCE_START	team_seen @ func_0011D534(team_seen, 0, 8)
+func_L39_00672248	ea PRESENCE	team_seen[D_L39_0024CE20[i]->w2548]
+func_L40_00434AB8	value PRESENCE_START	present @ func_0011D534(present, 0, 8)
+func_L40_00434AB8	ea PRESENCE	present[*q]
+func_L40_00434AB8	ea PRESENCE	present[i]
+# An object the consoles agree on: each one's entry, value and flag.
+func_L40_00434CD0	also SYNC_START	pvar before func_L39_0066C828(moby, -1, 1)
+func_L40_00434270	value SYNC_CLEAR	*(moby + 0x68)
+func_L40_00434270	ea SYNC_ENTRIES	rec->f58[client_slot]
+func_L40_00434418	value SYNC_VARS	*(moby + 0x68)
+func_L40_00434418	store EVENT_CLIENT	client_slot &= 7
+func_L40_00434418	ea SYNC_ENTRIES	rec->entries[client_slot]
+func_L40_00434418	index EVENT_CLIENT_WORD	rec->values[(event[0] >> 10) & 7]
+func_L40_00434418	ea SYNC_VALUES	rec->values[(event[0] >> 10) & 7]
+func_L40_00434418	value EVENT_CLIENT	(event[0] >> 10) & 7 @ rec->flags[(event[0] >> 10) & 7]
+func_L40_00434418	ea SYNC_FLAGS	rec->flags[(event[0] >> 10) & 7]
+func_L40_00434AB8	value SYNC_VARS	*(moby + 0x68)
+func_L40_00434AB8	ea SYNC_ENTRIES	rec->e[my_slot]
+func_L40_00434AB8	ea SYNC_ENTRIES	rec->e[i]
+func_L40_00434AB8	ea SYNC_FLAGS	rec->b50[i]
+func_L40_00434AB8	ea SYNC_VALUES	rec->w30[i]
+func_L40_004349A0	value SYNC_TURN	q @ q == D_001A5CD0[2]
+func_L40_004349A0	bound	client_count > 8
+func_L40_004349A0	bound	client_count = 8
+func_L40_004349A0	bound	q = 7
+# The pusher's vectors for each slot, in banks of eight.
+func_L40_00413978	also PUSH_CREATE	anchor before anchor->sound = -1
+func_L40_00413978	also PUSH_VARS	anchor before i = 0 #1
+func_L40_00413978	also PUSH_INDEX	i * 4 before D_L40_00249330[i]
+func_L40_00413978	value PUSH_BANK	anchor @ anchor->owner[i]
+func_L40_00413978	value PUSH_BANK	anchor @ anchor->push[i]
+func_L40_00413978	value PUSH_BANK	anchor @ anchor->push + (i * 16)
+func_L40_00413978	value PUSH_BANK	anchor @ anchor->spot[i]
+func_L40_00413978	value PUSH_BANK	anchor @ anchor->len[i]
+func_L40_00413978	value PUSH_BANK	anchor @ anchor->camera_volume_active[i]
+func_L40_00413978	value PUSH_BANK	anchor @ anchor->camera_volume[i]
+func_L40_00413978	value PUSH_BANK	anchor @ anchor->step[i]
+func_L40_00413978	value SLOT_PHASE	i @ anchor->owner[i]
+func_L40_00413978	value SLOT_PHASE	i @ anchor->push[i]
+func_L40_00413978	value SLOT_PHASE	i @ anchor->push + (i * 16)
+func_L40_00413978	value SLOT_PHASE	i @ anchor->spot[i]
+func_L40_00413978	value SLOT_PHASE	i @ anchor->len[i]
+func_L40_00413978	value SLOT_PHASE	i @ anchor->camera_volume_active[i]
+func_L40_00413978	value SLOT_PHASE	i @ anchor->camera_volume[i]
+func_L40_00413978	value SLOT_PHASE	i @ anchor->step[i]
+# The damage each slot did to an objective: bytes on the stack, sent and read as many as there are players.
+func_L40_00424E00	value DAMAGE_MERGE	event @ func_L39_00662B18(event, out, 8)
+func_L40_00431338	value DAMAGE_MERGE	event @ func_L39_00662B18(event, out_by_player, 8)
+func_L40_00424E68	value DAMAGE_WRITE	bytes @ func_L39_00662AA0(event, bytes, 8)
+func_L40_00424E68	bound	func_L39_00662AA0(event, bytes, 8)
+func_L40_00424FD0	value DAMAGE_WRITE	damage_by_player @ func_L39_00662AA0(func_L39_0066DCC8(turret, 1, 0, 250), damage_by_player, 8)
+func_L40_00424FD0	bound	func_L39_00662AA0(func_L39_0066DCC8(turret, 1, 0, 250), damage_by_player, 8)
+func_L40_004313A0	value DAMAGE_WRITE	by_player @ func_L39_00662AA0(event, by_player, 8)
+func_L40_004313A0	bound	func_L39_00662AA0(event, by_player, 8)
+func_L40_004314C0	value DAMAGE_WRITE	bytes @ func_L39_00662AA0(func_L39_0066DCC8(moby, 0, 0, 250), bytes, 8)
+func_L40_004314C0	bound	func_L39_00662AA0(func_L39_0066DCC8(moby, 0, 0, 250), bytes, 8)
+func_L40_004250A0	value DAMAGE_APPLY	event @ func_L39_00662B18(event, &v, 8)
+func_L40_00431568	value DAMAGE_APPLY	event @ func_L39_00662B18(event, counts, 8)
+func_L40_004255A0	value DAMAGE_CLEAR	damage_by_player @ func_0038CB78(damage_by_player, 0, 8)
+func_L40_004255A0	scratch	damage_by_player[attacker_player->f2544]
+func_L40_00431768	value DAMAGE_CLEAR	buf @ func_0038CB78(buf, 0, 8)
+func_L40_00431768	scratch	buf[*(attacker_player + 0x2544)]
+# Eights that are no count of players: a table's own entries, the lines or the ports a screen has, a byte of teams.
+func_L40_00413978	not bound	j < 8
+func_L39_005DC508	not bound	i < 8
+func_L39_00671448	not bound	i < 8 #1
+func_L39_006A83B8	not bound	i < 8
+func_L39_006AE3D8	not bound	port < 8
+func_L39_006C1730	not bound	skill < 8
+func_L39_006C20B0	not bound	i < 8
+func_L39_006C20B0	not bound	row >= 8
+func_L39_006C20B0	not bound	row < 8
+func_L39_006C30A0	not bound	port < 8
+func_L39_006C4448	not bound	slot = 7
+func_L39_006C3670	not bound	func_L39_006CC238(3, *(network + 0x5F4)) >= 8
+func_L40_003F0B28	not bound	rec->count < 8
+func_L40_0041D5A8	not bound	k < 8
+func_L40_00422870	not bound	j < 8

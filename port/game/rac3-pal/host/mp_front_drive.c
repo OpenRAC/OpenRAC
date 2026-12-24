@@ -150,13 +150,7 @@ static question* answered_question(gaddr mgr) {
 }
 
 /* The lobby's message box (func_L39_006872E8). Returns the bit of the button pressed. */
-#ifdef RAC3_PAL
 int mp_func_L39_006872E8(gaddr mgr, gaddr text, gaddr second, int buttons, float height, int tall) {
-#define GAME_BOX() mp_func_L39_006872E8__game(mgr, text, second, buttons, height, tall)
-#else
-int mp_func_L39_006872E8(int mgr, int text, int second, int buttons, int tall, float height) {
-#define GAME_BOX() mp_func_L39_006872E8__game(mgr, text, second, buttons, tall, height)
-#endif
     static const struct {
         int bit;
         const char* label;
@@ -166,7 +160,7 @@ int mp_func_L39_006872E8(int mgr, int text, int second, int buttons, int tall, f
     question* asked = open_question(POPUP_BOX);
 
     if (asked == NULL) {
-        return GAME_BOX();
+        return mp_func_L39_006872E8__game(mgr, text, second, buttons, height, tall);
     }
 
     const int asks = (buttons & (BOX_YES | BOX_RETRY)) != 0;
@@ -190,10 +184,10 @@ int mp_func_L39_006872E8(int mgr, int text, int second, int buttons, int tall, f
         accept,
         cancel
     );
-    append_guest(asked->notice.text, sizeof asked->notice.text, (gaddr)text);
-    append_guest(asked->notice.text, sizeof asked->notice.text, (gaddr)second);
+    append_guest(asked->notice.text, sizeof asked->notice.text, text);
+    append_guest(asked->notice.text, sizeof asked->notice.text, second);
 
-    int pressed = GAME_BOX();
+    int pressed = mp_func_L39_006872E8__game(mgr, text, second, buttons, height, tall);
 
     if (asked->done) {
         pressed = 0;
@@ -210,15 +204,9 @@ int mp_func_L39_006872E8(int mgr, int text, int second, int buttons, int tall, f
 }
 
 /* The lobby's on-screen keyboard (func_L39_00687450), which edits `buffer` in place. */
-#ifdef RAC3_PAL
 int mp_func_L39_00687450(
     gaddr mgr, int title, int buffer, int unused, int size, int layout, int card
 ) {
-#else
-int mp_func_L39_00687450(
-    int mgr, int title, int buffer, int unused, int size, int layout, int card
-) {
-#endif
     question* asked = open_question(SCREEN_KEYBOARD);
 
     if (asked != NULL) {

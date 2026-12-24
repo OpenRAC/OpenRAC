@@ -160,6 +160,20 @@ function(openrac_port_headers out json config_dir)
   set(${out} ${files} PARENT_SCOPE)
 endfunction()
 
+# OUT is ON when INTERFACE (hostgen.json "asm" "interface") has a function translated from the disc.
+# One with none only holds what the disc's code says of the C's parameters: its program has no part.
+function(openrac_interface_has_assembly out interface missing)
+  set(${out} OFF PARENT_SCOPE)
+  if(missing OR NOT EXISTS "${interface}")
+    return()
+  endif()
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${interface}")
+  file(STRINGS "${interface}" assembly REGEX "\"asm\":true" LIMIT_COUNT 1)
+  if(assembly)
+    set(${out} ON PARENT_SCOPE)
+  endif()
+endfunction()
+
 function(openrac_add_game config)
   file(READ "${config}" json)
   string(JSON id GET "${json}" id)
@@ -341,6 +355,12 @@ function(openrac_add_game config)
   # Handwritten replacements can live below hand/functional and other subfolders.
   # Track their contents, not only the immediate directory entry, on edits.
   file(GLOB_RECURSE hand_inputs CONFIGURE_DEPENDS "${config_dir}/hand/*")
+  # The primary release's, which this one reads in its own names ("hand_shared", release_hand.py).
+  string(JSON hand_shared ERROR_VARIABLE no_hand_shared GET "${json}" hand_shared dir)
+  if(NOT no_hand_shared)
+    file(GLOB_RECURSE shared_hand CONFIGURE_DEPENDS "${config_dir}/${hand_shared}/*")
+    list(APPEND hand_inputs ${shared_hand})
+  endif()
   # The parity check reads the tables, headers and release names of the game's programs and the
   # game's reasons.
   string(REGEX REPLACE "-.*" "" parity_game "${id}")
@@ -361,7 +381,8 @@ function(openrac_add_game config)
   set(OPENRAC_${ID}_ASM_PART OFF)
   set(main_asm_args ${asm_args})
   set(part_exports "")
-  if(NOT no_interface AND NOT OPENRAC_${ID}_RETAIL_IMAGE)
+  openrac_interface_has_assembly(main_has_assembly "${config_dir}/${asm_interface}" "${no_interface}")
+  if(main_has_assembly AND NOT OPENRAC_${ID}_RETAIL_IMAGE)
     list(APPEND main_asm_args --program-out "${gen}/program.pickle")
     set(OPENRAC_${ID}_ASM_PART ON)
     if(EXISTS "${config_dir}/asm_part_exports.def")
@@ -422,7 +443,8 @@ function(openrac_add_game config)
       # Its own interface: its own program for the part, in its own folder.
       set(exe_asm_args ${asm_args})
       string(JSON exe_interface ERROR_VARIABLE no_exe_interface GET "${exe_json}" asm interface)
-      if(NOT no_exe_interface AND NOT OPENRAC_${ID}_RETAIL_IMAGE)
+      openrac_interface_has_assembly(exe_has_assembly "${exe_dir}/${exe_interface}" "${no_exe_interface}")
+      if(exe_has_assembly AND NOT OPENRAC_${ID}_RETAIL_IMAGE)
         list(APPEND exe_asm_args --program-out "${exe_gen}/program.pickle")
         set(OPENRAC_${ID}_ASM_PART ON)
         if(EXISTS "${exe_dir}/asm_part_exports.def")

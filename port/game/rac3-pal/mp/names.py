@@ -829,9 +829,9 @@ For the {undescribed} rows marked "not read in detail", follow the source file t
 ## How the port uses these addresses
 
 - **The program.** The multiplayer executable (I5BOOTN.ELF, PAL) and the level programs it loads
-  (level 39, the lobby menus, and levels 40 to 53, the maps) use the matched C in rac3-decomp
-  and the disc's instructions. The latter supply functions without C and the instructions that
-  widen player tables. NTSC-U translates multiplayer from its own disc. The port uses
+  (level 39, the lobby menus, and levels 40 to 53, the maps) run the C of rac3-decomp and the
+  port's own (`mp/hand/`), the functions the main game has too from that game's C
+  (`mp/game_copies.tsv`). NTSC-U runs the same C in its own names. The port uses
   `func_XXXXXXXX` for core addresses, `func_L39_XXXXXXXX` for level 39, and each map NN uses
   `func_LNN_XXXXXXXX`. The host C (`host/mp_*.c`) names them `mp_func_...` (the `mp_`
   prefix is `hostgen.json`'s `prefix`). `L39 0067CEA0` in the PAL column means level 39's place.
@@ -857,9 +857,8 @@ For the {undescribed} rows marked "not read in detail", follow the source file t
   `tools/rename.py --address-view` to recover PAL keys before reading those files. Older checkouts
   already use those keys. "Port/other names" lists host wrappers, macros and suggested names.
 - **Scope.** The rows cover the addresses named in the handwritten files. Use `--lookup` for
-  other addresses. The generated `mp/asm_interface.json` describes the disc translation and
-  `mp/asm_part_exports.def` lists the symbols it imports from the host. The individual instruction
-  sites in `mp/wide.json` are inside functions. The last two sections list the tables they index.
+  other addresses. The individual instruction sites in `mp/wide.json` are inside functions.
+  The last two sections list the tables they index.
   Addresses inside a function and console hardware registers have no rows of their own.
 - **Shared addresses.** A row scoped to `mp_core` takes precedence in `config/names.tsv`.
   A function address shared with another core program needs an explicit multiplayer name.

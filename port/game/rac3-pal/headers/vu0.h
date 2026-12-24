@@ -55,6 +55,22 @@ static __inline__ void vec_add_ba(void* d, void* a, void* b) {
     vec_add_ab(d, a, b);
 }
 
+/* a + b and a - b where retail's result went to b's register (vadd.xyz $vf1, $vf2, $vf1): b's w. The sums that do
+ * so are listed in hostgen.json "second_w". */
+static __inline__ void vec_add_w_of_b(void* d, void* a, void* b) {
+    const float w = ((vu0_v4*)b)->w;
+
+    vec_add_ab(d, a, b);
+    ((vu0_v4*)d)->w = w;
+}
+
+static __inline__ void vec_sub_w_of_b(void* d, void* a, void* b) {
+    const float w = ((vu0_v4*)b)->w;
+
+    vec_sub_ab(d, a, b);
+    ((vu0_v4*)d)->w = w;
+}
+
 /* vsub.xyz from $vf0 (zero): the result in a's register, so its w is a's. */
 static __inline__ void vec_neg(void* d, void* a) {
     vu0_v4 *pa = (vu0_v4*)a, r;

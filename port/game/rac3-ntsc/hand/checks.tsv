@@ -1,0 +1,243 @@
+# Written by port/tools/hostgen/release_carry_rac3.py from rac3-pal's table; do not edit.
+# How each function of hand.tsv is checked against NTSC-U's disc (discdiff.py, which says what the
+# columns are). The notes are PAL's.
+# name	instructions run	args	seed file (checks/)	run on the disc's side	note
+func_00121F38	43
+func_0013D208	19
+func_0013D3D0	3
+func_0013D3E0	14
+func_00388648__frontbin	14	pii
+func_003886B0__frontbin	4
+func_003886C0__frontbin	9	pppf
+func_003886E8__frontbin	6	ppf
+func_00388730__frontbin	10
+func_00388770__frontbin	12
+func_003887A0__frontbin	10
+func_003887C8__frontbin	14
+func_00388800__frontbin	12
+func_00388830__frontbin	20	pp?	zvec.h
+func_00388920__frontbin	10
+func_00388990__frontbin	38
+func_0038D190	10
+func_0038D1D0	12
+func_0038D200	10
+func_0038D228	14
+func_0038D260	12
+func_0038D290	20	pp?	zvec.h
+func_0038D380	10
+func_0038D3F0	38
+func_00388EB8__frontbin	20	pppf
+func_00388F08__frontbin	18	pppf
+func_00388F50__frontbin	16	pppf
+func_00388F90__frontbin	34	pppf
+func_00389118__frontbin	14	ppp
+func_003892D8__frontbin	22
+func_0038D968	18
+func_0038D9F0	34
+func_00389380__frontbin	18
+func_003893C8__frontbin	18
+func_00389410__frontbin	22
+func_00389468__frontbin	14
+func_003894A0__frontbin	18
+func_0038DB78	14	ppp
+func_0038DD38	22
+func_0038DDE0	18
+func_0038DE28	18
+func_0038DE70	22
+func_0038DF00	18
+func_003937C8__frontbin	44	pi	frontbin_00397D48_3985B8.h
+func_00398880	44	pi	boot_398190_398998.h
+func_0039B4E8__frontbin	80	ppi?	frontbin_003A0180_3A04E8.h
+func_0039B628__frontbin	78	ppi??	frontbin_003A0180_3A0628.h
+func_003A0518	35
+func_003A07A8	80	ppi?	boot_003A0580_3A08E8.h
+func_003A08E8	78	ppi??	boot_003A0580_3A0A28.h
+func_003A46F0__frontbin	12
+func_003A9EB0	12
+func_003AB7B8__frontbin	123		frontbin_003B0D60_3B0D60.h
+func_003C1A60__frontbin	12
+func_003C7220	12
+func_003C77A0	204		boot_3C7368_mobys_3C7908.h
+func_003C7BA8	182	pw	boot_3C7368_mobys_3C7D10.h		+2D8: a trap after the return
+func_003CB2A0	172	w	boot_3C7368_textures_3CB408.h
+func_003C7DE0__frontbin	34		frontbin_003CD108_CD350.h
+func_003CD358	60	i	boot_3CD4C0_CD4C0.h		+30..+64 and +100..+11C: no branch reaches them
+func_003CD4A0	64	w	boot_3CD4C0_CD608.h
+func_003CD5A0	34		boot_3CD4C0_CD708.h
+func_003C9210__frontbin	42		frontbin_3CE780_load.h
+func_003C92B8__frontbin	62	ppi	frontbin_3CE780_verts.h
+func_003C93B0__frontbin	64	ippp	frontbin_3CE780_tris.h
+func_003C94B0__frontbin	186	ipppi	frontbin_3CE780_tex.h
+func_003CE9D0	42		frontbin_3CE780_load.h
+func_003CEA78	62	ppi	frontbin_3CE780_verts.h
+func_003CEB70	64	ippp	frontbin_3CE780_tris.h
+func_003C9798__frontbin	60	pip	frontbin_3CE780_cull.h
+func_003CEC70	186	ipppi	frontbin_3CE780_tex.h
+func_003CEF58	60	pip	frontbin_3CE780_cull.h
+func_003CC8B8__frontbin	37	pp	frontbin_3d1df0_clip.h
+func_003D2078	37	pp	frontbin_3d1df0_clip.h
+func_003CCD08__frontbin	47	pi	frontbin_3D1DF0_polygon.h	func_003CCDC4__frontbin
+func_003D24C8	47	pi	frontbin_3D1DF0_polygon.h	func_003D2584
+func_003CE4B4__frontbin	122
+func_003D7950__frontbin	466		frontbin_3DCEA0_3DCEA0.h	func_003D8098__frontbin,func_003D80C0__frontbin,func_003D81E0__frontbin
+func_003DCE60	172	w	boot_3DCFA8_3DCFA8.h
+func_003DD110	466		frontbin_3DCEA0_3DCEA0.h	func_003DD858,func_003DD880,func_003DD9A0
+func_L01_003EDB60	38
+func_L01_0040C060	18
+func_L01_0040C0A8	18	pp
+func_L01_0040C188	28
+func_L01_0040C1F8	26
+func_L01_0040C260	28
+func_L01_0040C380	18
+func_L01_0040CFE8	14
+func_L01_0040D068	8
+func_L01_0040D088	14
+func_L01_00433978	40	ppi
+func_L01_00438968	28
+func_L01_004397F8	386
+func_L01_0043E558	58
+func_L01_0043E640	42
+func_L19_00401860	14
+func_L39_0058F888	12
+func_0038D488	70	ff	func_0038D540.h
+func_00388A28__frontbin	70	ff	func_0038D540.h		seed of func_0038D540
+func_0038DF48	62	pf	func_0038E000.h
+func_003894E8__frontbin	62	pf	func_0038E000.h		seed of func_0038E000
+func_0011A160	65	ppi	func_0011A160.h
+func_003C7560	92	w	func_003C76C8.h
+func_003C1DA0__frontbin	92	w	func_003C7310__frontbin.h
+func_003C76D0	50	w	func_003C7838.h		+60..+64 not run: the trap for a block not in the list, the console stops there
+func_003C1F10__frontbin	50	w	func_003C7480__frontbin.h		+60..+64 not run: the trap for a block not in the list, the console stops there
+func_003CA6F0	89	wwww	func_003CA858.h
+func_003C4F30__frontbin	89	wwww	func_003CA4A0__frontbin.h
+func_L01_0043CCD0	85	wwww	func_L01_0043FDD0.h
+func_003CD070	79	www	func_003CD1D8.h
+func_003C78B0__frontbin	79	www	func_003CCE20__frontbin.h
+func_003D0AD0	98	ppip	func_003D0C38.h
+func_003CB310__frontbin	98	ppip	func_003D0C38.h
+func_003D0188	138	i	func_003D02F0.h		+218..+234 is the DMA busy wait, never taken as the copy ends at once
+func_003D0C58	66	ppi	func_003D0DC0.h
+func_003D5880	12		func_003D59E8.h
+func_003D00C0__frontbin	12		func_003D59E8.h
+func_003A05A8	96		func_003A06E8.h		+180..+1FC: other routines after jr ra
+func_L01_0045E438	2		func_L01_004618E0.h	func_L01_0045E440	body checked as 4618E8: 58/80, +28..+5C and +F8..+114 are another entry's (0x461910)
+func_003B0F78	123		func_003B1118.h
+func_L01_004B4480	62	pwww	func_L01_004B7FE8.h
+func_L01_004405F4	74	p	func_L01_004436F4.h		+128..+12C: padding after the jump, then the next routine; out-params seeded on the stack
+func_003D3C74	122				81 same, 219 skipped on bad pointers
+func_003D25D0	74	iw	func_003D2738.h	func_003D26F8
+func_L01_0043E458	64	ipf	func_L01_00441558.h
+func_00121DF0	82		command_packet.h
+func_003A9DB0	63		vif1_handler.h
+func_003A45F0__frontbin	63		vif1_handler.h
+func_003C7CE0__frontbin	64	w	pool_free.h
+func_003C7B98__frontbin	60	i	pool_take.h		+30..+64 and +100..+11C: no branch reaches them
+func_0038E048	62	wwww	mask_spans.h
+func_003895E8__frontbin	62	wwww	mask_spans.h
+func_00389018__frontbin	48	pif
+func_003C7250	196		func_003C7398.h
+func_003C1A90__frontbin	196		func_003C6FE0__frontbin.h
+func_003C1FE0__frontbin	204		func_003C7550__frontbin.h
+func_003C23E8__frontbin	182	pw	func_003C7958__frontbin.h		+2D8: a trap after the return
+func_003C5AE0__frontbin	172	w	func_003CB050__frontbin.h
+func_003CB498__frontbin	66	ppi	func_003D0A08__frontbin.h
+func_003E14A8	66	ppi	func_003E15F0.h		void: the disc leaves v0 unset for an empty list; C callers discard the result
+func_003DBCE8__frontbin	66	ppi	func_003E1238__frontbin.h		void: the disc leaves v0 unset for an empty list; C callers discard the result
+func_003DEC68	66	ppi	func_003DEDB0.h		void: the disc leaves v0 unset for an empty list; C callers discard the result
+func_003D94A8__frontbin	66	ppi	func_003DE9F8__frontbin.h		void: the disc leaves v0 unset for an empty list; C callers discard the result
+func_003E1330	94	ppip	func_003E1478.h
+func_003DBB70__frontbin	94	ppip	func_003E10C0__frontbin.h
+func_003DEAF0	94	ppip	func_003DEC38.h
+func_003D9330__frontbin	94	ppip	func_003DE880__frontbin.h
+func_003E0AD8	170	i	func_003E0C20.h
+func_003DB318__frontbin	170	i	func_003E0868__frontbin.h
+func_00125820	19		func_00125820.h
+func_00125578	169		func_00125578.h		the callback's arguments are not compared, only which it is
+func_003D1958	198	pi	func_003D1AC0.h
+func_L39_005AAC68	228	p	func_L39_005ACB68.h
+func_003D76A0__frontbin	172	w	func_003DCBF0__frontbin.h
+func_003CC198__frontbin	198	pi	func_003D1708__frontbin.h
+func_003CCE10__frontbin	74	iw	func_003D2380__frontbin.h	func_003CCF38__frontbin	outline helper 3D24A8 written as a static and run for real
+func_003CC950__frontbin	124	pi	func_003D1EC0__frontbin.h
+func_003CCB40__frontbin	109	pi	func_003D20B0__frontbin.h	func_003CC950__frontbin	disc tail-jumps into 3D1EC0
+func_003D2300	109	pi	func_003D2468.h	func_003D2110	disc tail-jumps into the boot twin of 3D1EC0
+func_003CCFB0__frontbin	121	iw	func_003D2520__frontbin.h	func_003CD194__frontbin	outline helper written as a static
+func_003D2770	121	iw	func_003D28D8.h	func_003D2954	outline helper written as a static
+func_003CA9C8__frontbin	138	w	func_003CFF38__frontbin.h		+218..+234 is the DMA busy wait, never taken as the copy ends at once
+func_003CA860__frontbin	90		func_003CFDD0__frontbin.h		VU0 registers 24, 26 and 28-31 come from func_003CF1C8, which the port does not run (host/render.c draws the terrain)
+func_003D0020	90		func_003D0188.h
+func_003CD250__frontbin	136	w	func_003D27C0__frontbin.h	func_003CD470__frontbin,func_003CD4A8__frontbin,func_003CD510__frontbin,func_003CD548__frontbin	edge helper written as a static
+func_003D2A10	136	w	func_003D2B78.h	func_003D2C30,func_003D2C68,func_003D2CD0,func_003D2D08
+func_0038D670	138	pp	func_0038D728.h		rotation matrix from angles
+func_00388C10__frontbin	138	pp	func_0038D348__frontbin.h
+func_00130130	42	ppf	func_00130130.h	func_0012FF68	turn about y; data D_001415B0
+func_L39_005905B0	64	pppf	func_L39_00591760.h		sphere in view
+func_L01_0040D1B8	15	ppf	func_L01_0040F6E8.h	func_L01_0040D0C0:248
+func_L01_003FBAF8	333	ppf	func_L01_003FDCA0.h		the w lanes are what earlier VU0 code left; the C keeps its own
+func_L01_003FC030	4	ppf	func_L01_003FE1D8.h	func_L01_003FBAF8	the w lanes are what earlier VU0 code left; the C keeps its own
+func_L01_003FC040	100	ppi	func_L01_003FE1E8.h		the w lanes are what earlier VU0 code left; the C keeps its own
+func_L01_003FC1D0	114	ppfi	func_L01_003FE378.h		the w lanes are what earlier VU0 code left; the C keeps its own
+func_L01_003FC398	230	ppffp	func_L01_003FE540.h		the w lanes are what earlier VU0 code left; the C keeps its own
+func_003CD830__frontbin	362	pp	func_003D2DA0__frontbin.h	func_003CDDF0__frontbin,func_003CDE70__frontbin,func_003CDEB0__frontbin,func_003CD598__frontbin,func_003CD710__frontbin,func_003CD7D0__frontbin	SAME 3 x 2000 (--random 1,2,3); unreachable: 6 of 368 (+170..174, +180..184 ori before an always-taken bnez; +598..59C s1 zeroed, never written); in 003D3420 +138, +170..178, +1DC, +214..218, +27C..290 handle a ninth corner (visible() refuses z > w) and +408..414 next wrapping to first needs a tie the first vertex wins; one disc way takes a stale address as the count, the C uses the count
+func_003C35A8__frontbin	822	pi	func_003C8B18__frontbin.h		pose snapshot; bc0f wait for the DMA has no C
+func_003C8D68	822	pi	func_003C8ED0.h		boot twin of 3C8B18
+func_L01_0043B7D0	534	p	func_L01_0043E8D0.h		pose decode between two keyframes; DMA copies are loops
+func_L01_0043D9D8	672	p	func_L01_00440AD8.h		moby pose with overlays and joint adjustments; DMA copies are loops
+func_003CF790__frontbin	586	piipf	func_003D4D00__frontbin.h		all run at 300 and 3000 trials; func_003C97F0 is a stubbed call; the new joint key second word is the disc leftover a3, which nothing reads
+func_L01_003F9498	912	pipf	func_L01_003FB640.h	func_L01_003F83A8:168	caller VU0 lanes taken as zero (VU0 zeroed by the seed); frame counter not negative; func_L01_0043F128 and 0043B980 stubbed; func_L01_003FA550 is a static in the C
+func_L01_003FA2D8	958	pwwff	func_L01_003FC480.h	func_L01_003F83A8:160	caller VU0 lanes taken as zero (VU0 zeroed by the seed); stamp not negative; func_L01_0043F128 stubbed (a3 as it leaves it is not modelled)
+func_00137370	53	ip	func_00137370.h		the interrupt return (ei, sync) has no C
+func_00388758__frontbin	6	ppp	func_0038CE90__frontbin.h		w is a vector register left over from the caller, 0 in the C
+func_003C2310__frontbin	20	ii	func_003C7880__frontbin.h		+50..+5C unreachable short of a double free (teq traps; C loops for ever)
+func_003C7AD0	20	ii	func_003C7880__frontbin.h		as the front end's twin
+func_003C2370__frontbin	30	i	func_003C78E0__frontbin.h
+func_003C7B30	30	i	func_003C78E0__frontbin.h
+func_003CCCF8__frontbin	4	pi	func_003D2268__frontbin.h	func_003CCD08__frontbin,func_003CCDC4__frontbin	entry into the clipper
+func_003D24B8	4	pi	func_003D2268__frontbin.h	func_003D24C8,func_003D2584	entry into the clipper
+func_003D2110	124	pi	func_003D2278.h		boot ribbon projection; name collides with the front end clipper func_003D2278
+func_003D4F50	586	piipf	func_003D50B8.h		as func_003D4D00__frontbin; func_003C9BA8 stubbed
+func_003C4280__frontbin	808	pii	func_003C97F0__frontbin.h		joint matrices; +878..+87C unreachable; DMA copies are loops
+func_003C9A40	808	pii	func_003C9BA8.h		boot twin of 3C97F0
+func_003CE740__frontbin	1044	ppiip	func_003D3CB0__frontbin.h	func_003CE6A0__frontbin:160	caller VU0 lanes taken as zero (VU0 zeroed by the seed); the joint call func_003C97F0 is stubbed; 300 and 3000 trials
+func_003D3F00	1044	ppiip	func_003D4068.h	func_003D3E60:160	caller VU0 lanes taken as zero (VU0 zeroed by the seed); the joint call func_003C9BA8 is stubbed
+func_L01_0040CBF8	41	ppppppp
+func_L01_0045E440	58	i	func_L01_004618E8.h		same body as func_L01_004618E0; +28..+5C and +F8..+114 are not reachable from this entry (the other allocation's code)
+func_L01_0045E680	62	p	func_L01_00461B28.h
+func_L01_0045E778	4	p	func_L01_00461C20.h
+func_L01_00433900	8	wii	func_L01_00436940.h
+func_L01_00433940	12				+28..+2C is the wait loop's back jump: the checker's channel is never busy
+func_L31_0040FFB0	30	p	func_L31_00412DF0.h		tail call to the level 31 copy of func_003C7958
+func_00388880__frontbin	18	ppf
+func_0038D2E0	18	ppf
+func_0038DA78	48	pif	func_0038DB30.h
+func_0039B2E8__frontbin	96		func_003A02E8__frontbin.h		+180..+1FC are the routines after its jr ra
+func_0011B4E4	75	pp	func_0011B4E4.h
+func_003A1630	151	ipp	func_003A1770.h
+func_0039C2E8__frontbin	151	ipp	func_003A1770.h
+func_0011C050	45	ppp
+func_0011C108	29	ppp	printf_state.h
+func_0011C180	746	pppp	printf.h		the other 20 are padding and a switch's default no number base reaches
+func_0011CDC0	45	ppp
+func_0011CE78	29	ppp	printf_state.h
+func_0011CEF0	1400	pppp	printf.h	func_001294B8,func_00128BF0,func_001293A0	8 more run with 4000 trials; the other 28 are padding and a switch's default no number base reaches
+func_0012FE78	23	pp	vu0_unset.h		registers it stores unset are 0, as in the C
+func_0012FED8	11	ppp	vu0_unset.h		registers it stores unset are 0, as in the C
+func_0012FF08	8	ppf	vu0_unset.h		registers it stores unset are 0, as in the C
+func_0038D1B8	6	ppp	vu0_unset.h		w is a vector register left over from the caller, 0 in the C
+func_003D2F90	24	pppp	vu0_unset.h
+func_003CD7D0__frontbin	24	pppp	vu0_unset.h
+func_L01_003A9CC0	9	ppp
+func_L01_00422470	22	p
+func_L01_0045F4D0	430
+func_L03_00446540	19	pi	func_L03_00449C30.h
+func_L03_0044A4C8	17
+func_L03_0044A510	79	ppp	func_L03_0044DC88.h
+func_L39_004DE148	67		func_L39_004DE348.h
+func_L39_004F21A0	304		func_L39_004F23A0.h		the last is padding
+func_L39_004F2668	152		func_L39_004F23A0.h
+func_L39_005A2F80	35		func_L39_005A4BE8.h
+func_L39_006B2938	123		func_L39_006B52A0.h		the other 2 are for a kind the code never sets
+func_0012FE98	15	pp
+func_0012FEF0	5	ppp
+func_0012FF10	6	ppf
+func_003A87B8	58		func_003A8900.h		the rest: a failed bind stops the console, and a server not there yet binds again

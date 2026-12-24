@@ -101,6 +101,9 @@ __extension__ typedef unsigned __int128 openrac_u128;
 #define OPENRAC_GUEST_GLOBAL OPENRAC_PART_IMPORT
 #endif
 
+/* The type of openrac_guest_hi_args (below), named so that a pointer to it can be declared. */
+typedef uint64_t openrac_guest_hi_args_type[4];
+
 /* Those globals, which a game's part built on the device from the disc
  * (tools/asm_part.py), another library, cannot see on Android: there it reaches
  * them through pointers the game gives it (openrac_asm_global) on loading. */
@@ -112,6 +115,8 @@ __extension__ typedef unsigned __int128 openrac_u128;
     X(gaddr, relocate_low) \
     X(gaddr, relocate_high) \
     X(gaddr, guest_last_entry) \
+    X(openrac_guest_hi_args_type, guest_hi_args) \
+    X(int, guest_hi_pending) \
     X(openrac_host_fn, guest_last_fn)
 /* clang-format on */
 /* A game's part on Android reads each of those globals through the pointer the game gave it. */
@@ -122,6 +127,8 @@ __extension__ typedef unsigned __int128 openrac_u128;
 #define openrac_relocate_low (*openrac_part_relocate_low)
 #define openrac_relocate_high (*openrac_part_relocate_high)
 #define openrac_guest_last_entry (*openrac_part_guest_last_entry)
+#define openrac_guest_hi_args (*openrac_part_guest_hi_args)
+#define openrac_guest_hi_pending (*openrac_part_guest_hi_pending)
 #define openrac_guest_last_fn (*openrac_part_guest_last_fn)
 #endif
 

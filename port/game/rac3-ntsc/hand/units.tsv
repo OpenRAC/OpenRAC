@@ -1,0 +1,12 @@
+# Written by port/tools/hostgen/release_carry_rac3.py from rac3-pal's table; do not edit.
+# The C is rac3-pal's (port/game/rac3-pal/hand), read in the names of names.tsv.
+# name	file	its program, where both the boot program and frontbin have the name
+func_L03_0047EFA0	extern u8 D_L03_001D9144; u8 func_L03_0047EFA0(void) { return D_L03_001D9144; }
+func_L03_0047EFA8	extern u8 D_L03_001D9144; void func_L03_0047EFA8(void) { D_L03_001D9144 = 0; }
+func_L23_004594C8	extern u8 D_L23_001D8076; void func_L23_004594C8(s32 a) { D_L23_001D8076 = a; }
+func_L03_00440F80	extern s32 D_L03_001D6778; extern s32 D_L03_001EE968[64]; extern s32 D_L03_001EEA68[64]; void func_L03_00440F80(s32 fn, s32 arg) { s32 at = D_L03_001D6778; if (at < 64) { D_L03_001EE968[at] = fn; D_L03_001EEA68[at] = arg; D_L03_001D6778 = at + 1; } }
+func_0012FE98	boot_12FE98.c
+func_0012FEF0	boot_12FE98.c
+func_0012FF10	boot_12FE98.c
+func_L09_00385020	levels_385020.c
+func_L01_00474030_004681E8	extern void func_L01_00474038(s32, f32 *, f32 *, void *, f32, f32); void func_L01_00474030_004681E8(s32 a, f32 *b, f32 *c, void *d, f32 e, f32 f) { func_L01_00474038(a, b, c, d, e, f); }

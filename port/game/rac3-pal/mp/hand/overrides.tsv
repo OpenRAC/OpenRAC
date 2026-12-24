@@ -1,0 +1,27 @@
+# The port's own C in place of the decompilation's in PAL's multiplayer program (hostgen.json "overrides"),
+# as hand.tsv: the two printf (they step through a va_list as the console keeps one, where the host's
+# is another) and the keyboard's search with its caller, which hands it a record by value there; the calls
+# of pow and sqrt with an error to report, whose matched C has neither the doubles nor the result; the opening of the
+# connection, whose C drops its status; the weapon ring's update, whose C sets two of its variables in an asm
+# body; and the networked units' update, whose C hands a callback nothing where the console has the unit's
+# object. The last three have numbers of the 60 Hz patch
+# (tables/pal60.tsv) that no change to a function's literals gives (hostgen.json "retail_patches"): a function, and
+# helpers of two others, each in place in its own file. The three vector routines (func_0013D508 and the next two) are
+# inline VU0 assembly there; nothing calls them, and c_checks.tsv has no row for them: each ends in the calls of routines
+# that have their own.
+# name	file
+func_00122848	../../hand/boot_11C180.c
+func_001235B8	../../hand/boot_11CEF0.c
+func_00136C98	mp_core_136C98.c
+func_00136CB0	mp_core_136C98.c
+func_0013D508	mp_core_13D508.c
+func_0013D568	mp_core_13D508.c
+func_0013D5A8	mp_core_13D508.c
+func_0017C130	mp_core_17C130.c
+func_00191A78	mp_core_191A78.c
+func_00191DB8	mp_core_191A78.c
+func_L39_00605EF8	mp_levels_605EF8.c
+func_L39_0066BE40	mp_levels_66BE40.c
+func_L39_005210A0	mp_levels_5210A0.c
+detach_00537B28	mp_levels_537B28.c
+St19_00656F28	mp_levels_656F28.c

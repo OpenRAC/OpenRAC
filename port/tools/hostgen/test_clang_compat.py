@@ -266,6 +266,34 @@ class ClangCompatibility(unittest.TestCase):
             self.assertEqual(report["units_unreadable"], [])
             self.assertIn("func_00100000(", (output / "example.c").read_text())
 
+    def test_a_local_without_a_value_that_repeats_a_parameters_name(self):
+        # rac3-decomp's src/us/levels/func_L39_0054D478.c: `V4 *arg0 = pos;` reads the parameter, then `V4 pos;`.
+        with tempfile.TemporaryDirectory(prefix="hostgen shadow ") as tmp:
+            root = Path(tmp)
+            source = root / "source"
+            (source / "src").mkdir(parents=True)
+            (source / "include").mkdir()
+            (source / "src/example.c").write_text(
+                "typedef struct { int x, y; } V;\n"
+                "int func_00100000(void *pos) {\n"
+                "    V *arg0 = pos;\n"
+                "    V pos;\n"
+                "    pos.x = arg0->y;\n"
+                "    return pos.x;\n"
+                "}\n"
+            )
+            config = root / "game.json"
+            config.write_text(json.dumps({"name": "shadow", "sources": ["src"],
+                                          "includes": ["include"], "defines": []}))
+            output = root / "generated"
+            self.assertEqual(hostgen.main([
+                "--game", str(config), "--source", str(source), "--out", str(output),
+                "--jobs", "2", "--quiet",
+            ]), 0)
+            report = json.loads((output / "report.json").read_text())
+            self.assertEqual(report["units_unreadable"], [])
+            self.assertIn("func_00100000(", (output / "example.c").read_text())
+
     def test_an_array_of_a_record_never_completed(self):
         # rac2-decomp's L05_003008C0.c (d29456d6): the unit passes the array by address only.
         with tempfile.TemporaryDirectory(prefix="hostgen incomplete ") as tmp:
@@ -360,6 +388,38 @@ class ClangCompatibility(unittest.TestCase):
         self.assertIn('func_0038CE20__openrac_decl_2__openrac_decl_2(long *, long *, float) __asm__("func_0038CE20");',
                       fixed)
         self.assertIn("func_0038CE20__openrac_decl_2__openrac_decl_2(v, v, 4.0f)", fixed)
+
+    def test_calls_go_to_the_declaration_in_their_own_function(self):
+        # Veldin's L01_003D9510.c declares the particle maker func_L01_004713C8 in three functions,
+        # the third with its floats after eight integers. The second one's alias also took the
+        # calls in the third's function, and their arguments converted to the wrong types.
+        text = (
+            "void f(void) {\n"
+            "    extern void func_00100000(int, float, int);\n"
+            "    func_00100000(1, 0.5f, 0);\n"
+            "}\n"
+            "void g(void) {\n"
+            "    extern void func_00100000(int, float, unsigned);\n"
+            "    func_00100000(2, 0.5f, 0);\n"
+            "}\n"
+            "void h(void) {\n"
+            "    extern void func_00100000(int, int, float);\n"
+            "    func_00100000(3, 0, 0.5f);\n"
+            "}\n"
+            "void i(void) {\n"
+            "    func_00100000(4, 0.5f, 0);\n"
+            "}\n"
+            "extern void maker(int, float, int) __asm__(\"func_00100000\");\n")
+        stderr = ("src/b.c:6:17: error: conflicting types for 'func_00100000'\n"
+                  "src/b.c:2:17: note: previous declaration is here\n"
+                  "src/b.c:10:17: error: conflicting types for 'func_00100000'\n"
+                  "src/b.c:2:17: note: previous declaration is here\n")
+        fixed, _ = clangast.fix_from_diagnostics(text, stderr, "src/b.c")
+        self.assertIn("    func_00100000(1, 0.5f, 0);", fixed)
+        self.assertIn("func_00100000__openrac_decl_6(2, 0.5f, 0);", fixed)
+        self.assertIn("func_00100000__openrac_decl_10(3, 0, 0.5f);", fixed)
+        self.assertIn("func_00100000__openrac_decl_6(4, 0.5f, 0);", fixed)
+        self.assertIn('extern void maker(int, float, int) __asm__("func_00100000");', fixed)
 
     def test_an_override_replaces_matched_c_in_the_port_only(self):
         # The port's own C for a function the decompilation matches (hostgen.json "overrides"):

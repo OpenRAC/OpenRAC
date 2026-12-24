@@ -1,0 +1,7 @@
+# What the PAL main game still takes from the disc's assembly: part 2, functions with C where the
+# 60 Hz patch changes their words or hostgen.json "from_assembly" pins them. A row goes when its
+# function has C that passes the check (discdiff.py). Part 1, the routines that are assembly in the
+# decompilation, is done. The list missed 494 level functions at first; they are at its end.
+# "unknown": it has C and no 60 Hz words, and nobody has looked into why it is not used.
+# Part 3, NTSC-U and the multiplayer programs, has no list yet.
+# part	function	why

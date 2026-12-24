@@ -452,13 +452,13 @@ class _Emitter:
     """The pieces of asmc.py's Translator that its vu0() reads, on this statement's locals."""
 
     vu_flags = False
-    ps2 = False
 
-    def __init__(self, vu: str, vu_flush: bool):
+    def __init__(self, vu: str, vu_flush: bool, ps2: bool = False):
         import asmc  # lower.py is imported by asmc.py: import it here, once it is loaded
 
         self.vu = vu
         self.vu_flush = vu_flush
+        self.ps2 = ps2
         self._vu0 = asmc.Translator.vu0
         self._f = asmc.Translator._f.__get__(self)
         self._fn = asmc.Translator._fn.__get__(self)
@@ -494,13 +494,14 @@ class _Emitter:
 
 def lower_statement(text: str, operands: list[Operand], state: FunctionState, *, vu_flush: bool,
                     arg_register=None, vu: str = "openrac_vu_", float_arg_register=None,
-                    symbol_address=None) -> str:
+                    symbol_address=None, ps2: bool = False) -> str:
     """The C of one asm statement whose instructions are VU0's (is_vu0), on the operands lower.py
     read (each with its lvalue or value as host C). STATE is the function's: what earlier statements
     left in the named registers, updated here. ARG_REGISTER(n) gives the function's argument in
     integer register n as host C, or None where the statement cannot take it from there.
     FLOAT_ARG_REGISTER does the same for a leading FPR input; SYMBOL_ADDRESS resolves a data
-    label through the caller's normal global-address rules. Neither invents an unknown value."""
+    label through the caller's normal global-address rules. Neither invents an unknown value.
+    PS2: the function computes as the EE's floats (hostgen.json "ps2_float"), and so does this."""
     n_ops = len(operands)
     if not is_vu0(text):
         raise NotVu0()
@@ -603,7 +604,7 @@ def lower_statement(text: str, operands: list[Operand], state: FunctionState, *,
                 vi.add(r[1])
             elif isinstance(r, tuple) and r[0] == "r" and r[1] < 32:
                 gpr_written.add(r[1])
-    em = _Emitter(vu, vu_flush)
+    em = _Emitter(vu, vu_flush, ps2)
     pre: list[str] = []
     body: list[str] = []
     post: list[str] = []
@@ -643,13 +644,16 @@ def lower_statement(text: str, operands: list[Operand], state: FunctionState, *,
         else:
             pre.append(f"memcpy(openrac_v{k}_, openrac_p{k}_, {size_of(o)});")
             i = first_write.get(k)
+            # The same variable given as an input too has one register for both: it keeps its own fields.
+            also_read = any(t != k and not ops[t].output and ptr_of(ops[t]) == ptr_of(o) for t in vec)
             if (not o.constraint.lstrip().startswith("+") and i is not None and i.dest != 15
-                    and i.op not in ("lqc2", "qmtc2") and i.fs != 32 + k):
+                    and i.op not in ("lqc2", "qmtc2") and i.fs != 32 + k and not also_read):
                 # An output GCC gave a register of its own, written in part: the fields left are
                 # those of the register the instruction reads first, the one GCC gives an output
                 # whose input dies there (vadd.xyz %0, %1, %2 keeps %1's w, as headers/vu0.h's
-                # vec_add_ab does).
-                fill_from[k] = i.fs
+                # vec_add_ab does). $vf0 is no operand's register: after it, the second one's
+                # (vsub.xyz %0, $vf0, %1, headers/vu0.h's vec_neg).
+                fill_from[k] = i.ft if i.fs == 0 and i.ft not in (0, 32 + k) else i.fs
         post.append(f"memcpy(openrac_p{k}_, openrac_v{k}_, {size_of(o)});")
 
     # Integer register operands: 64 bits and the upper half, as the EE's register holds a value.

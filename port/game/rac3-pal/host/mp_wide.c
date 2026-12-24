@@ -22,9 +22,9 @@
  *   the same order (rac3_mp_wide_object), so every console has the same settings for every slot.
  *
  * mp/wide.json names every instruction of the game that indexes one of those tables (mp/wide.py
- * checks it against WIDE_TABLES below, it does not write it): hostgen translates it with its
- * address through rac3_mp_wide_address, and every bound of a loop or check over the slots through
- * rac3_mp_wide_bound. A few callbacks also need a full row or a register fixup. Their
+ * checks it against WIDE_TABLES below, it does not write it): hostgen writes the function's C with
+ * that address through rac3_mp_wide_address, and every bound of a loop or check over the slots
+ * through rac3_mp_wide_bound (port/tools/hostgen/wide_c.py). A few callbacks also need a full row or a register fixup. Their
  * SPECIAL sites are documented alongside the relevant helpers below.
  *
  * The players array and the game-mode struct are each program's own (level 39 and every map has

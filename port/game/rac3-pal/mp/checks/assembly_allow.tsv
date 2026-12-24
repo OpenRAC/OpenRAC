@@ -1,0 +1,8 @@
+# Functions the multiplayer program may leave to their assembly although translated code reaches them
+# (hostgen.json "assembly_allow"; hostgen.py assembly_guard). Every other one fails the build.
+# name	reason
+func_L39_004BE388	no code: the first words of the DNAS library's key tables, which its C names as data
+func_L39_00509558	no code: the first words of the DNAS library's key tables, which its C names as data
+func_L39_005DED00	no code of its own: the last instruction of the function before it; func_L39_005DED68 names it for the entry 16 bytes in, func_L39_005DED10
+func_L39_006D33D8	no code of its own: the last instruction of the function before it; the menu's table (func_L39_006D7930) names it for the entry 8 bytes in, func_L39_006D33E0
+func_L39_006D7810	no code of its own: the last instruction of the function before it; the menu's table (func_L39_006D7930) names it for the entry 8 bytes in, func_L39_006D7818

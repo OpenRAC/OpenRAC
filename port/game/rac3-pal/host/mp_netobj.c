@@ -997,7 +997,7 @@ int mp_func_0016EF40(int target, int id) {
  * no timer 0, so the host's clock, from the first call.
  *
  * Replaces the game's func_0012DCB0 (rac3-decomp, src/mp_core/kernel/timer.c). */
-unsigned long long mp_func_0012DCB0(void) {
+long long mp_func_0012DCB0(void) {
     static int64_t start_ns;
 
     const int64_t ns = mp_net_host_ns();
@@ -1007,5 +1007,5 @@ unsigned long long mp_func_0012DCB0(void) {
         start_ns = ns - 1000000;
     }
 
-    return (unsigned long long)((ns - start_ns) / 1000) * 147456ull / 1000ull;
+    return (long long)((uint64_t)((ns - start_ns) / 1000) * 147456u / 1000u);
 }

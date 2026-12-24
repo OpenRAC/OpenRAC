@@ -12,8 +12,7 @@ to the map's (OPENRAC_LDATA(39, ...): the runtime pairs level 39's program with 
 the catalogue's places, hostgen.json "level_copies").
 
 This writes, from the catalogue and the level programs' entries:
-- mp/hostgen.json: the maps as "asm" "retail" "levels" and "discover_levels", each map's entry and
-  the second entry 0x484 past it as roots (the second an "inner_entries" one), and the maps for
+- mp/hostgen.json: the maps as "asm" "retail" "levels", each map's entry as a root, and the maps for
   "level_copies";
 - the rows between the markers in mp/libraries.tsv, one per map and function of CARRIED;
 - host/mp_maps.h, one MP_MAP(map, ...) line per map with each CARRIED function's place there, in
@@ -50,7 +49,6 @@ ROOT = HERE.parents[3]
 # func_L39_006C4448 also selects 54 and 55. Their PAL WAD headers lie beyond the
 # decompilation's TOC read. They need their own catalogue places (rac3-ntsc/README.md).
 MAPS = range(40, 54)
-SECOND_ENTRY = 0x484  # main (0x001932A0) also calls the routine this far past a map's entry
 
 # Level 39's function (its place), the library, the row's name (the map's number follows), the
 # port value, what it is, the host C's signature. host/mp_maps.c gives the host C in this order.
@@ -554,22 +552,12 @@ def main() -> int:
     cfg_path = HERE / "hostgen.json"
     cfg = json.loads(cfg_path.read_text())
     base_roots = [r for r in cfg["roots"] if not r.startswith(tuple(f"func_L{m}_" for m in range(40, 56)))]
-    roots = base_roots[:]
-    inner = []
-    for m in MAPS:
-        # The entry, and the routine 0x484 past it, which main calls through a pointer: a second
-        # entry of the same function, whose jump table's labels lie on both sides of it, so it is
-        # an "inner_entries" one, no start that cuts the function in two.
-        roots += [f"func_L{m}_{entries[m]:08X}", f"func_L{m}_{entries[m] + SECOND_ENTRY:08X}"]
-        inner.append(f"func_L{m}_{entries[m] + SECOND_ENTRY:08X}")
-    cfg["roots"] = roots
-    cfg["inner_entries"] = inner
+    cfg["roots"] = base_roots + [f"func_L{m}_{entries[m]:08X}" for m in MAPS]
     cfg["inner_extents"] = {"places": "config/levels/functions.tsv", "levels": list(MAPS)}
     levels = [39, *MAPS]
-    cfg["asm"]["discover_levels"] = levels
     cfg["asm"]["retail"]["levels"] = levels
     cfg["level_copies"] = {"places": "config/levels/functions.tsv", "from": 39, "levels": list(MAPS),
-                           "corrections": "copies.tsv"}
+                           "corrections": "copies.tsv", "run_c": True}
     write_signatures(args.source, cfg)
     outputs = {cfg_path: json.dumps(cfg, indent=2) + "\n"}
 

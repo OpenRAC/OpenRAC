@@ -67,8 +67,8 @@ FIXED = [
 
 # maps.py imports FIXED to find the roots whose signatures come from level 39. These
 # additional references include functions with no lobby copy (40:) and one that is absent
-# on four maps. Keep their translated signatures here for disc-less builds. Both releases'
-# asm_interface.json agree for every copy, including the extra NTSC-U maps.
+# on four maps. Their types are the same on every map: level 39's for its copies, and for the
+# functions with no lobby copy those of the C the maps share, which is map 40's own.
 NETWORK = [
     ("0061CF78", "", "", "ref", "the session's DME client lookup", "int (int)"),
     ("0066C110", "net", "rac3UnitReceiveMap", "wrap", "channel 7 unit receive",
@@ -79,12 +79,14 @@ NETWORK = [
     ("0066C428", "", "", "ref", "registered unit class lookup", "int (int)"),
     ("0066C3C8", "", "", "ref", "return a receive node to the free list", "int (int, int)"),
     ("40:0053F570", "net", "rac3UnitAttachMap", "wrap", "unit attachment to a level moby",
-     "int (int, int, int, int, int)"),
-    ("40:0053F6E0", "net", "rac3UnitDestroyMap", "wrap", "unit destruction", "int (int)"),
-    ("40:003EC320", "gameplay", "rac3BallBotUpdateMap", "wrap", "Ball Bot replica update", "int (int)"),
+     "unsigned int (int, int, int, int, unsigned int)"),
+    ("40:0053F6E0", "net", "rac3UnitDestroyMap", "wrap", "unit destruction", "void (unsigned int)"),
+    ("40:003EC320", "gameplay", "rac3BallBotUpdateMap", "wrap", "Ball Bot replica update",
+     "void (unsigned int)"),
     ("005B43C8", "gameplay", "rac3UnitRandomRangeMap", "wrap", "the Ball Bot timer draws",
      "int (int, int)"),
-    ("40:003F52E0", "gameplay", "rac3DroidMotionMap", "wrap", "Shock Droid movement", "int (int)"),
+    ("40:003F52E0", "gameplay", "rac3DroidMotionMap", "wrap", "Shock Droid movement",
+     "void (unsigned int)"),
 ]
 # Maps 46-49 have no Shock Droid. Keep its address last so the carry to NTSC-U can translate
 # every argument (including the two additional split-screen maps) as an actual function.

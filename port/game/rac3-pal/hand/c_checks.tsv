@@ -1,0 +1,1552 @@
+# The decompilation's functions the port runs as C that it took from the disc before, and the overrides
+# of functions with C (overrides.tsv): how each is checked against the disc's instructions, as the
+# whole game's translation has it (port/tools/hostgen/discdiff.py --gen, which says what the columns are).
+# Six functions have no row: with random data the check differs where the game does not. A register
+# nobody reads (func_L16_003CB420, func_L01_003FEA68, func_L01_00506E30), a stack buffer not written yet
+# (func_L20_003E84B0), a table the test leaves empty (func_L01_004241F0), a float too small to be a time
+# (func_L09_003BFC90).
+# name	instructions run	args	seed file (checks/)	run on the disc's side	note
+func_0011FD40	94		func_0011FD40.h
+func_00135E40	17	p	00135E40.h
+func_00139F80	4
+func_00381C98	331				331 of its 431 instructions
+func_00381D88__frontbin	116				116 of its 123 instructions; its new numbers are proved by literal_proof.py
+func_00386678__frontbin	46
+func_00386A58	46
+func_00388258__frontbin	278		func_00388638.h
+func_00388638	278		func_00388638.h
+func_0038A518__frontbin	267		func_0038A8F8.h
+func_0038A8F8	267		func_0038A8F8.h
+func_0038CDB8__frontbin	6	ppp?	vectors.h
+func_0038CDD0__frontbin	6	ppp?	vectors.h
+func_0038CE38__frontbin	6	ppp?	vectors.h
+func_0038CE50__frontbin	6	ppp?	vectors.h
+func_0038D000__frontbin	10	ppp?	vectors.h
+func_0038D028__frontbin	12	ppp?	vectors.h
+func_0038D080__frontbin	6	ppp?	vectors.h
+func_0038D198	6	ppp?	vectors.h
+func_0038D1B0	6	ppp?	vectors.h
+func_0038D1C8	4
+func_0038D1D8	9	ppp?	vectors.h
+func_0038D200	6	ppp?	vectors.h
+func_0038D218	6	ppp?	vectors.h
+func_0038D230	6	ppp?	vectors.h
+func_0038D278__frontbin	10	ppp?	vectors.h
+func_0038D2A0__frontbin	12	ppp?	vectors.h
+func_0038D2D0__frontbin	14
+func_0038D3E0	10	ppp?	vectors.h
+func_0038D408	12	ppp?	vectors.h
+func_0038D460	6	ppp?	vectors.h
+func_0038D658	10	ppp?	vectors.h
+func_0038D680	12
+func_0038D6B0	14
+func_0038D9D0	20	ppp?	vectors.h
+func_0038DA68	16	ppp?	vectors.h
+func_0038DF80	14
+func_00390D20__frontbin	7
+func_00390D48__frontbin	7
+func_00390FD8	36		00390FD8.h
+func_00391100	7
+func_00391128	7
+func_00391150	7
+func_00391210__frontbin	11
+func_00391510	34
+func_00397A18	209
+func_003983A8	7
+func_00398808__frontbin	159		func_00398808__frontbin.h
+func_0039EA68	7
+func_0039FB48__frontbin	147		func_0039FB48__frontbin.h
+func_003A2DC8__frontbin	603		func_003A2DC8__frontbin.h
+func_003A31C8	598				598 of its 603 instructions
+func_003A6890__frontbin	270		func_003A6890__frontbin.h
+func_003A6C90	39				39 of its 270 instructions; its new numbers are proved by literal_proof.py
+func_003A72A0__frontbin	120		func_003A72A0__frontbin.h
+func_003A78B8__frontbin	136				136 of its 143 instructions; its new numbers are proved by literal_proof.py
+func_003A7AF8__frontbin	314				314 of its 315 instructions
+func_003A7CB8	136				136 of its 143 instructions; its new numbers are proved by literal_proof.py
+func_003A7EF8	314				314 of its 315 instructions
+func_003A9740__frontbin	56
+func_003AAF20	5
+func_003ABA90__frontbin	11
+func_003AD9C0	113
+func_003AF2A0__frontbin	57
+func_003B5890	188
+func_003B77A0__frontbin	77
+func_003B7B58	77
+func_003B7C88__frontbin	107		func_003B7C88__frontbin.h
+func_003B7C90	140				140 of its 146 instructions
+func_003B8040	107		func_003B8040.h
+func_003BC858__frontbin	121				121 of its 123 instructions; its new numbers are proved by literal_proof.py
+func_003BCC10	121				121 of its 123 instructions; its new numbers are proved by literal_proof.py
+func_003BCDA8__frontbin	105				105 of its 117 instructions; its new numbers are proved by literal_proof.py
+func_003BD160	105				105 of its 117 instructions; its new numbers are proved by literal_proof.py
+func_003BF2A0__frontbin	60
+func_003BFE80	97				97 of its 99 instructions
+func_003C1A80__frontbin	650		func_003C1A80__frontbin.h
+func_003C1E38	154				154 of its 650 instructions
+func_003C4098__frontbin	38
+func_003C4378	37
+func_003C4450	38
+func_003C5110	13
+func_003C5110__frontbin	28
+func_003C56E0__frontbin	357				357 of its 609 instructions
+func_003C5A98	357				357 of its 609 instructions
+func_003C6720	151
+func_003C6990__frontbin	301		func_003C6990.h
+func_003CCF60__frontbin	57		func_003CCF60__frontbin.h
+func_003D2160	18
+func_003D6A20__frontbin	7
+func_003D6DD8	7
+func_003D7668	74
+func_003E17D0	53				53 of its 912 instructions; its new numbers are proved by literal_proof.py
+func_003E2258__frontbin	35				35 of its 1366 instructions
+func_003E2610	35				35 of its 1366 instructions
+func_003E6378__frontbin	8
+func_003E7018__frontbin	10
+func_003E7040__frontbin	10
+func_003E7068__frontbin	10
+func_003E7090__frontbin	10
+func_003E70B8__frontbin	10
+func_003E73D0	10
+func_003E73F8	10
+func_003E7420	10
+func_003E7448	10
+func_003E7470	10
+func_003F0CF0__frontbin	694		func_003F0CF0__frontbin.h		694 of its 809 instructions
+func_L01_002F78B0	753				753 of its 1036 instructions
+func_L01_002FB2F0	173
+func_L01_002FC3E8	260				260 of its 303 instructions
+func_L01_002FC910	177				177 of its 300 instructions
+func_L01_002FE0A0	120
+func_L01_002FE280	488
+func_L01_002FEA20	745				745 of its 1130 instructions
+func_L01_002FFCA8	23				23 of its 149 instructions
+func_L01_00300678	18
+func_L01_003016B0	10
+func_L01_00301C38	215
+func_L01_00302118	631				631 of its 1091 instructions
+func_L01_00304C48	669		func_L01_00304C48.h		the rest needs a timer 0 that the code before it has set to 8
+func_L01_003071C8	274				274 of its 419 instructions
+func_L01_00309D28	255				255 of its 258 instructions; its new numbers are proved by literal_proof.py
+func_L01_0030F6C0	869				869 of its 887 instructions
+func_L01_003138C8	340				340 of its 547 instructions
+func_L01_00314620	412
+func_L01_00314C90	432
+func_L01_00315A60	349				349 of its 603 instructions
+func_L01_00317DF0	379				379 of its 390 instructions
+func_L01_0031B090	79				79 of its 178 instructions; its new numbers are proved by literal_proof.py
+func_L01_0031D510	401				401 of its 404 instructions
+func_L01_0031E3B8	244
+func_L01_0031E968	372				372 of its 572 instructions
+func_L01_00320088	464				464 of its 1375 instructions
+func_L01_00323368	253				253 of its 428 instructions
+func_L01_003241A0	598				598 of its 812 instructions
+func_L01_00326D78	8
+func_L01_00326D98	9
+func_L01_00327038	126				126 of its 156 instructions; its new numbers are proved by literal_proof.py
+func_L01_0032CA80	8
+func_L01_0032E2D0	466				466 of its 734 instructions
+func_L01_003303B8	281
+func_L01_00330820	197				197 of its 643 instructions
+func_L01_00331230	701
+func_L01_003326A8	288				288 of its 1462 instructions
+func_L01_00335D60	85				85 of its 87 instructions
+func_L01_003386E0	629				629 of its 2398 instructions
+func_L01_0033AC78	204				204 of its 558 instructions
+func_L01_0033C520	287				287 of its 421 instructions; its new numbers are proved by literal_proof.py
+func_L01_0033D298	7
+func_L01_0033D398	170				170 of its 249 instructions
+func_L01_0033E760	249				249 of its 370 instructions
+func_L01_0033F530	251
+func_L01_003402E8	177				the other 2 are for a count that is never 0 there
+func_L01_00345C08	368				368 of its 645 instructions; its new numbers are proved by literal_proof.py
+func_L01_00347838	225				225 of its 585 instructions; its new numbers are proved by literal_proof.py
+func_L01_00349C58	371				371 of its 476 instructions
+func_L01_0034C9F0	83				83 of its 287 instructions; its new numbers are proved by literal_proof.py
+func_L01_0034EAA0	387		func_L01_0034EAA0.h
+func_L01_00350750	649				649 of its 2176 instructions
+func_L01_00353880	7
+func_L01_00353EA0	963				963 of its 1977 instructions
+func_L01_00356C98	50				50 of its 1142 instructions
+func_L01_00358338	198				198 of its 239 instructions
+func_L01_00358B00	1198				1198 of its 1218 instructions
+func_L01_0035BC18	204
+func_L01_0035CAD0	164				164 of its 317 instructions; its new numbers are proved by literal_proof.py
+func_L01_0035CFC8	227
+func_L01_0035D358	177				177 of its 248 instructions; its new numbers are proved by literal_proof.py
+func_L01_0035D738	187				187 of its 238 instructions
+func_L01_0035F048	154				154 of its 189 instructions; its new numbers are proved by literal_proof.py
+func_L01_00362758	396				396 of its 632 instructions
+func_L01_00367780	369				369 of its 472 instructions; its new numbers are proved by literal_proof.py
+func_L01_00367EE0	357		func_L01_00367EE0.h
+func_L01_00368478	211
+func_L01_003693F8	183				183 of its 193 instructions
+func_L01_0036FF90	216				216 of its 471 instructions
+func_L01_00370A48	855				855 of its 1171 instructions
+func_L01_00371CA8	285
+func_L01_00372430	225
+func_L01_00372F78	252
+func_L01_00373438	297
+func_L01_00373F78	275		func_L01_00373F78.h
+func_L01_003749E8	1076				1076 of its 1506 instructions
+func_L01_003773C0	323				323 of its 324 instructions
+func_L01_00377C38	602				602 of its 1483 instructions
+func_L01_0037C3C8	200
+func_L01_0037DC70	163				163 of its 413 instructions
+func_L01_00381720	308				308 of its 888 instructions
+func_L01_00382CF8	511				511 of its 684 instructions
+func_L01_0038B988	7
+func_L01_0038F3F8	204
+func_L01_00390358	224				224 of its 442 instructions
+func_L01_003916E8	148
+func_L01_00392A90	187
+func_L01_003954E0	1069				1069 of its 1281 instructions
+func_L01_00397E98	703				703 of its 1770 instructions
+func_L01_00399E80	296
+func_L01_0039A320	324				324 of its 335 instructions
+func_L01_0039B6B8	107				107 of its 205 instructions
+func_L01_0039DCB8	215
+func_L01_0039E1B0	542				542 of its 976 instructions
+func_L01_0039F0F8	554				554 of its 694 instructions
+func_L01_0039FBD0	170				170 of its 183 instructions; its new numbers are proved by literal_proof.py
+func_L01_0039FEB0	413
+func_L01_003A39A0	269				269 of its 329 instructions; its new numbers are proved by literal_proof.py
+func_L01_003A4970	911				911 of its 1633 instructions
+func_L01_003A6EB0	52
+func_L01_003AA658	199				199 of its 342 instructions
+func_L01_003AF290	695				695 of its 1154 instructions
+func_L01_003B1358	254
+func_L01_003B2DC8	7
+func_L01_003B2DE8	102		func_L01_003B2DE8.h
+func_L01_003B36A8	318				318 of its 359 instructions; its new numbers are proved by literal_proof.py
+func_L01_003B3C48	303				303 of its 357 instructions; its new numbers are proved by literal_proof.py
+func_L01_003B4D80	131				131 of its 140 instructions; its new numbers are proved by literal_proof.py
+func_L01_003B6B68	208				208 of its 212 instructions
+func_L01_003B8E60	321				321 of its 854 instructions; its new numbers are proved by literal_proof.py
+func_L01_003BCDF8	439				439 of its 516 instructions
+func_L01_003BEAE0	346				346 of its 2982 instructions
+func_L01_003C1978	406				406 of its 921 instructions
+func_L01_003C27E0	336				336 of its 395 instructions; its new numbers are proved by literal_proof.py
+func_L01_003C3D08	752				752 of its 973 instructions
+func_L01_003C7C80	45
+func_L01_003C7D38	412				412 of its 433 instructions
+func_L01_003C8E98	1240				1240 of its 1509 instructions
+func_L01_003CBEF0	447				447 of its 456 instructions
+func_L01_003CCC20	174
+func_L01_003CD248	332
+func_L01_003CD878	163
+func_L01_003CDDD8	324
+func_L01_003CEE90	124				124 of its 468 instructions
+func_L01_003D0D48	300				300 of its 306 instructions
+func_L01_003D1210	304				304 of its 398 instructions
+func_L01_003D1848	29
+func_L01_003D18C0	16
+func_L01_003D1900	83
+func_L01_003D1A50	132
+func_L01_003D1C60	115
+func_L01_003D1E30	73				73 of its 202 instructions
+func_L01_003D2158	71
+func_L01_003D2278	11
+func_L01_003D22A8	22
+func_L01_003D2300	182
+func_L01_003D25D8	148				148 of its 272 instructions
+func_L01_003D2A18	78
+func_L01_003D2F58	78
+func_L01_003D3090	21
+func_L01_003D30E8	5
+func_L01_003D3100	606				606 of its 766 instructions
+func_L01_003D3CF8	121
+func_L01_003D3EE0	197				197 of its 252 instructions
+func_L01_003D42D0	274
+func_L01_003D4718	12				12 of its 14 instructions
+func_L01_003D4750	12				12 of its 14 instructions
+func_L01_003D4788	38				38 of its 40 instructions
+func_L01_003D4828	223				223 of its 225 instructions
+func_L01_003D4BB0	19
+func_L01_003D4C00	2
+func_L01_003D4C08	153
+func_L01_003D4E70	27
+func_L01_003D4EE0	19
+func_L01_003D4F30	154
+func_L01_003D52A8	322				322 of its 335 instructions
+func_L01_003D57E8	117				117 of its 118 instructions
+func_L01_003D59C0	181
+func_L01_003D5C98	141
+func_L01_003D5ED0	22
+func_L01_003D5F28	127				127 of its 140 instructions
+func_L01_003D6158	48
+func_L01_003D6218	96
+func_L01_003D6398	390				390 of its 733 instructions
+func_L01_003D6F10	149
+func_L01_003D7C60	283				283 of its 284 instructions
+func_L01_003D8298	303				303 of its 313 instructions
+func_L01_003D8E60	247
+func_L01_003DA3F0	179				179 of its 189 instructions; its new numbers are proved by literal_proof.py
+func_L01_003DA6E8	254
+func_L01_003DABC8	397
+func_L01_003DF8C0	77				77 of its 485 instructions
+func_L01_003E34F0	126
+func_L01_003E4008	7
+func_L01_003E48D8	401		func_L01_003E48D8.h		all 402 in 3000 trials
+func_L01_003E4F20	281				281 of its 405 instructions; its new numbers are proved by literal_proof.py
+func_L01_003E5638	49
+func_L01_003E6120	425				425 of its 800 instructions; its new numbers are proved by literal_proof.py
+func_L01_003E8360	352				352 of its 477 instructions; its new numbers are proved by literal_proof.py
+func_L01_003E9F40	145				145 of its 148 instructions; its new numbers are proved by literal_proof.py
+func_L01_003EAC70	221				221 of its 313 instructions
+func_L01_003ECDD0	260				260 of its 266 instructions
+func_L01_003ED1F8	528				528 of its 678 instructions
+func_L01_003F1218	140				140 of its 151 instructions; its new numbers are proved by literal_proof.py
+func_L01_003F1680	47
+func_L01_003F3118	49
+func_L01_003F31E0	43				43 of its 101 instructions
+func_L01_003F3398	37
+func_L01_003F3520	35
+func_L01_003F35B0	58
+func_L01_003F36C8	30
+func_L01_003F37E8	98				98 of its 198 instructions
+func_L01_003F3B00	106				106 of its 132 instructions
+func_L01_003F3D58	84
+func_L01_003F4178	16				16 of its 22 instructions
+func_L01_003F4208	80				80 of its 142 instructions
+func_L01_003F4440	115				115 of its 120 instructions
+func_L01_003F4620	337				337 of its 348 instructions
+func_L01_003F4C38	138				138 of its 141 instructions
+func_L01_003F4E70	174				174 of its 183 instructions
+func_L01_003F5150	87
+func_L01_003F52B0	86				86 of its 121 instructions
+func_L01_003F5638	67				67 of its 68 instructions
+func_L01_003F5748	47
+func_L01_003F5808	137				137 of its 156 instructions
+func_L01_003F6210	218				218 of its 222 instructions
+func_L01_003F68A8	48				48 of its 409 instructions
+func_L01_003F7188	66				66 of its 113 instructions
+func_L01_003F7350	80		func_L01_003F7350.h
+func_L01_003F7490	228		func_L01_003F7490.h
+func_L01_003F7820	94
+func_L01_003FA5F0	1044	ppiip	front:func_003D3CB0__frontbin.h	func_L01_003FA550:160	caller VU0 lanes taken as zero (VU0 zeroed by the seed); the joint call func_003C97F0 is stubbed; 300 and 3000 trials
+func_L01_003FD378	586	piipf	front:func_003D4D00__frontbin.h		all run at 300 and 3000 trials; func_003C97F0 is a stubbed call; the new joint key second word is the disc leftover a3, which nothing reads
+func_L01_003FE8D8	12		front:func_003D59E8.h
+func_L01_003FF4E8	33
+func_L01_00400720	80
+func_L01_00400868	180
+func_L01_00400B38	56
+func_L01_00400CF0	46
+func_L01_00400DA8	561				561 of its 698 instructions
+func_L01_004018E0	85
+func_L01_00401A38	462				462 of its 469 instructions
+func_L01_00402190	223				223 of its 245 instructions
+func_L01_00402568	29
+func_L01_004025E0	115
+func_L01_004028B0	7
+func_L01_004028D0	278		func_L01_004028D0.h
+func_L01_00402D28	270		front:func_003886B0__frontbin.h		270 of its 272 instructions
+func_L01_00403440	440				440 of its 457 instructions
+func_L01_00403CE8	56				56 of its 75 instructions
+func_L01_00403F20	66
+func_L01_00404040	123				123 of its 350 instructions
+func_L01_004045B8	77
+func_L01_004047A8	23
+func_L01_00404BA0	120
+func_L01_00404F60	87				87 of its 88 instructions
+func_L01_004050C0	267		front:func_0038A8F8.h
+func_L01_004054F0	157
+func_L01_004059C8	67
+func_L01_00405AD8	121
+func_L01_00405CC8	235
+func_L01_00406078	99
+func_L01_004064A8	119
+func_L01_00406688	120
+func_L01_00406868	169
+func_L01_00406B10	280
+func_L01_00406F70	68
+func_L01_00407080	50
+func_L01_00407338	145
+func_L01_00407588	143
+func_L01_00407DC8	24	pppp	front:vu0_unset.h
+func_L01_00408AAC	122	?ppp?
+func_L01_0040A6C0	125
+func_L01_0040B858	363				363 of its 366 instructions
+func_L01_0040BF20	296
+func_L01_0040C948	70		func_L01_0040C948.h
+func_L01_0040DFC0	12
+func_L01_0040DFF0	12
+func_L01_0040E090	8
+func_L01_0040E0B0	10
+func_L01_0040E0D8	10
+func_L01_0040E100	10
+func_L01_0040E128	48
+func_L01_0040E1E8	40
+func_L01_0040E288	10
+func_L01_0040E2E0	12
+func_L01_0040E310	14	pii
+func_L01_0040E348	6	ppp?	front:vectors.h
+func_L01_0040E360	6	ppp?	front:vectors.h
+func_L01_0040E378	4
+func_L01_0040E388	4
+func_L01_0040E398	9	pppf
+func_L01_0040E3C0	6	ppf
+func_L01_0040E3D8	6	ppp?	front:vectors.h
+func_L01_0040E3F0	6	ppp?	front:vectors.h
+func_L01_0040E408	8	ppp?	vectors.h
+func_L01_0040E428	10
+func_L01_0040E450	6	ppp	front:func_0038CE90__frontbin.h		w is a vector register left over from the caller, 0 in the C
+func_L01_0040E468	12
+func_L01_0040E498	10
+func_L01_0040E4E0	14
+func_L01_0040E518	12
+func_L01_0040E620	20	pp?	front:zvec.h
+func_L01_0040E670	18	ppf
+func_L01_0040E800	10	ppp?	front:vectors.h
+func_L01_0040E828	12	ppp?	front:vectors.h
+func_L01_0040E870	10
+func_L01_0040E898	6	ppp?	front:vectors.h
+func_L01_0040E928	38
+func_L01_0040E9C0	70	ff	front:func_0038D540.h		seed of func_0038D540
+func_L01_0040EAD8	10	ppp?	front:vectors.h
+func_L01_0040EB00	12	ppp?	front:vectors.h
+func_L01_0040EB30	14
+func_L01_0040EBA8	138	pp	front:func_0038D348__frontbin.h
+func_L01_0040EDD0	8
+func_L01_0040EDF0	7
+func_L01_0040EE10	16
+func_L01_0040EE90	20	pppf
+func_L01_0040EEE0	18	pppf
+func_L01_0040EF28	16	pppf
+func_L01_0040EF68	34	pppf
+func_L01_0040EFF0	48	pif
+func_L01_0040F0F0	14	ppp
+func_L01_0040F2B8	38
+func_L01_0040F350	22
+func_L01_0040F3A8	20	ppp?	front:vectors.h
+func_L01_0040F3F8	18
+func_L01_0040F440	18
+func_L01_0040F488	22
+func_L01_0040F4E0	14
+func_L01_0040F550	18
+func_L01_0040F5F0	62	pf	front:func_0038E000.h		seed of func_0038E000
+func_L01_0040F728	62	wwww	front:mask_spans.h
+func_L01_0040F8F0	117
+func_L01_00410208	502				502 of its 548 instructions
+func_L01_00410A98	555				555 of its 601 instructions
+func_L01_00411438	552				552 of its 604 instructions
+func_L01_00411DA8	505				505 of its 539 instructions
+func_L01_00412618	36
+func_L01_004126A8	7
+func_L01_00412708	9
+func_L01_004127C0	7
+func_L01_004127E8	7
+func_L01_00412810	7
+func_L01_00412C08	8
+func_L01_00412C78	34
+func_L01_00412E50	7
+func_L01_00413138	597				597 of its 617 instructions; its new numbers are proved by literal_proof.py
+func_L01_004146B8	762
+func_L01_004152A0	10
+func_L01_004152F8	37
+func_L01_00415390	32
+func_L01_00415410	27
+func_L01_00415480	170
+func_L01_00415CC8	29
+func_L01_00415F88	911		func_L01_00415F88.h		911 of its 912 instructions
+func_L01_00416DC8	1207		func_L01_00416DC8.h		1207 of its 1366 instructions
+func_L01_00418320	81
+func_L01_00418468	33
+func_L01_004184F0	28
+func_L01_00418560	46
+func_L01_00418910	175				175 of its 195 instructions
+func_L01_0041A038	18
+func_L01_0041A080	39
+func_L01_0041A120	29
+func_L01_0041A198	7
+func_L01_0041A1B8	35
+func_L01_0041A248	12
+func_L01_0041A278	45				45 of its 49 instructions
+func_L01_0041A340	34				34 of its 43 instructions
+func_L01_0041A3F0	37				37 of its 51 instructions
+func_L01_0041A808	9				9 of its 27 instructions
+func_L01_0041A8B8	21
+func_L01_0041AB50	480				480 of its 683 instructions
+func_L01_0041C648	74
+func_L01_0041C878	54				54 of its 66 instructions
+func_L01_0041CB70	16				16 of its 28 instructions
+func_L01_0041CEB8	11
+func_L01_0041CEF0	106				106 of its 112 instructions
+func_L01_0041D150	35
+func_L01_0041D1E0	21
+func_L01_0041D238	410				410 of its 631 instructions
+func_L01_0041DC18	560				560 of its 586 instructions
+func_L01_0041E540	18
+func_L01_0041E588	293				293 of its 314 instructions
+func_L01_0041EA70	791				791 of its 882 instructions
+func_L01_0041F870	69
+func_L01_0041F988	12
+func_L01_0041F9C8	36				36 of its 101 instructions
+func_L01_0041FB60	68				68 of its 74 instructions
+func_L01_0041FCD0	65				65 of its 87 instructions
+func_L01_0041FE80	47				47 of its 75 instructions
+func_L01_00420080	136				136 of its 137 instructions
+func_L01_004202A8	124
+func_L01_00420498	161
+func_L01_00420720	106
+func_L01_00420AE8	229
+func_L01_00421278	209
+func_L01_004215C0	92
+func_L01_004218D8	44
+func_L01_00422B30	287				287 of its 289 instructions
+func_L01_00423000	7
+func_L01_00423020	7
+func_L01_00423040	7
+func_L01_00423068	278				278 of its 285 instructions; its new numbers are proved by literal_proof.py
+func_L01_00424DF0	102
+func_L01_00425270	71
+func_L01_00425390	44	pi	front:frontbin_00397D48_3985B8.h
+func_L01_00425440	104
+func_L01_004255E0	159		front:func_00398808__frontbin.h
+func_L01_00425E10	115
+func_L01_004261A0	168
+func_L01_00426440	26
+func_L01_004267A0	62				62 of its 83 instructions
+func_L01_00426CD0	56
+func_L01_00426DF0	181				181 of its 199 instructions
+func_L01_00427110	54				54 of its 68 instructions
+func_L01_0042B2C0	136				136 of its 142 instructions
+func_L01_0042C4E8	53				53 of its 149 instructions
+func_L01_0042C818	20
+func_L01_0042CBC0	82				82 of its 113 instructions
+func_L01_0042D898	74
+func_L01_00430F00	147		front:func_0039FB48__frontbin.h
+func_L01_00431328	95				95 of its 183 instructions
+func_L01_00431E88	67
+func_L01_00432E38	12
+func_L01_00432F58	4
+func_L01_00432FB0	49				49 of its 58 instructions
+func_L01_004332E0	33				33 of its 55 instructions
+func_L01_004334D0	35				35 of its 2163 instructions
+func_L01_004356A0	42
+func_L01_00435CE8	65				65 of its 171 instructions
+func_L01_00436150	35
+func_L01_004361E0	93				93 of its 99 instructions
+func_L01_004363A8	94				94 of its 112 instructions
+func_L01_00436A58	35
+func_L01_00436AE8	96		front:func_003A02E8__frontbin.h		96 of its 128 instructions
+func_L01_00436CE8	80	ppi?	front:frontbin_003A0180_3A04E8.h
+func_L01_00436E28	78	ppi??	front:frontbin_003A0180_3A0628.h
+func_L01_00437700	15
+func_L01_00437740	143				143 of its 144 instructions
+func_L01_00437980	65				65 of its 89 instructions
+func_L01_00437B38	9
+func_L01_00439058	146				146 of its 170 instructions
+func_L01_00439300	46				46 of its 50 instructions
+func_L01_00439430	47
+func_L01_0043AD68	42				42 of its 138 instructions
+func_L01_0043B120	32
+func_L01_0043B1A0	24
+func_L01_0043B548	8
+func_L01_0043B568	23
+func_L01_0043B9C8	8
+func_L01_0043BA18	12
+func_L01_0043BAB8	204		front:func_003C6FE0__frontbin.h
+func_L01_0043BDE8	92	w	front:func_003C7310__frontbin.h
+func_L01_0043BF58	50	w	front:func_003C7480__frontbin.h		50 of its 52 instructions
+func_L01_0043C028	204		front:func_003C7550__frontbin.h
+func_L01_0043C358	20	ii	front:func_003C7880__frontbin.h		20 of its 24 instructions
+func_L01_0043C3B8	30	i	front:func_003C78E0__frontbin.h
+func_L01_0043C430	182	pw	front:func_003C7958__frontbin.h		182 of its 183 instructions
+func_L01_0043DBF8	822	pi	front:func_003C8B18__frontbin.h		pose snapshot; bc0f wait for the DMA has no C
+func_L01_0043F128	808	pii	front:func_003C97F0__frontbin.h		808 of its 810 instructions
+func_L01_0043FF28	89	wwww	front:func_003CA4A0__frontbin.h
+func_L01_004435B8	79	www	front:func_003CCE20__frontbin.h
+func_L01_00443978	17
+func_L01_004439C0	21
+func_L01_00443A78	18
+func_L01_00443CA8	90
+func_L01_00443E10	36
+func_L01_00444CB8	54
+func_L01_00444D90	104				104 of its 105 instructions
+func_L01_00445320	37
+func_L01_00446278	27
+func_L01_004462E8	57
+func_L01_00446780	82
+func_L01_00446D40	60				60 of its 61 instructions
+func_L01_00448098	4
+func_L01_004481F8	19
+func_L01_00448438	106
+func_L01_00448AE8	116
+func_L01_0044A538	145
+func_L01_0044A948	99				99 of its 102 instructions
+func_L01_0044AAE0	59
+func_L01_0044AF78	749		func_L01_0044AF78.h
+func_L01_0044C870	73
+func_L01_0044D360	685				685 of its 744 instructions; its new numbers are proved by literal_proof.py
+func_L01_00451128	10
+func_L01_00451150	28
+func_L01_004511C0	50				50 of its 52 instructions
+func_L01_004512E8	7
+func_L01_00451308	32
+func_L01_004518A0	114
+func_L01_00451D38	31
+func_L01_00451DB8	13
+func_L01_00451FB8	7
+func_L01_00452860	379				379 of its 384 instructions; its new numbers are proved by literal_proof.py
+func_L01_00452FB0	367				367 of its 461 instructions; its new numbers are proved by literal_proof.py
+func_L01_004536F0	609		func_L01_004536F0.h
+func_L01_00454078	151
+func_L01_004542D8	38
+func_L01_004544C8	151
+func_L01_00454728	656				656 of its 906 instructions; its new numbers are proved by literal_proof.py
+func_L01_00457738	195
+func_L01_00457A48	301		func_003C6990.h
+func_L01_0045A578	5
+func_L01_0045A590	38				38 of its 54 instructions
+func_L01_0045A6F0	11
+func_L01_0045A720	10
+func_L01_0045A748	22
+func_L01_0045A7A8	57
+func_L01_0045E208	76
+func_L01_0045E338	57		front:func_003CCF60__frontbin.h
+func_L01_0045E930	151	ipp	front:func_003A1770.h
+func_L01_0045F258	52
+func_L01_0045F5D0	169				169 of its 393 instructions
+func_L01_00460980	60
+func_L01_00460A70	603		front:func_003A2DC8__frontbin.h
+func_L01_00461A28	64	w	front:pool_free.h
+func_L01_00461C30	34		front:frontbin_003CD108_CD350.h
+func_L01_004632D0	41
+func_L01_00464EC8	167
+func_L01_00465520	74
+func_L01_00466B78	172				172 of its 175 instructions
+func_L01_00468828	143
+func_L01_00469210	114
+func_L01_00469C18	91
+func_L01_00469D88	424
+func_L01_0046F148	91
+func_L01_0046F2B8	414
+func_L01_00474078	80
+func_L01_00475910	108				108 of its 211 instructions
+func_L01_004766E0	28
+func_L01_00478228	74				74 of its 76 instructions
+func_L01_00478B10	46
+func_L01_00479AB0	278		func_L01_00479AB0.h
+func_L01_00479F08	90
+func_L01_0047A070	90
+func_L01_0047A1D8	90
+func_L01_0047A340	90
+func_L01_0047A4B8	283				283 of its 384 instructions
+func_L01_0047AC00	481
+func_L01_0047C4F8	7
+func_L01_0047C518	7
+func_L01_0047CA90	32
+func_L01_0047CD68	55
+func_L01_0047D148	50
+func_L01_0047D218	135				135 of its 287 instructions
+func_L01_0047D698	127				127 of its 254 instructions
+func_L01_0047DB08	6
+func_L01_0047DB38	10
+func_L01_0047E548	7
+func_L01_0047F018	50
+func_L01_0047F3D8	9
+func_L01_0047FE08	7
+func_L01_0047FE80	7
+func_L01_00480070	7
+func_L01_00480A78	7
+func_L01_00480CF8	46
+func_L01_00480DB0	39
+func_L01_00480F18	24
+func_L01_00481000	39
+func_L01_004810C8	51				51 of its 52 instructions
+func_L01_00481198	445
+func_L01_00481890	65
+func_L01_00481998	101				101 of its 260 instructions
+func_L01_00481DA8	77
+func_L01_00481EE0	140				140 of its 146 instructions
+func_L01_00482290	103		front:func_003B7C88__frontbin.h		103 of its 107 instructions
+func_L01_004825E0	160				160 of its 277 instructions
+func_L01_00482A38	156				156 of its 385 instructions
+func_L01_00483040	472				472 of its 536 instructions
+func_L01_00483FE8	7
+func_L01_00484008	7
+func_L01_00484A80	7
+func_L01_00484AF8	965
+func_L01_00486940	7
+func_L01_00486B58	616
+func_L01_00487E90	7
+func_L01_00488248	902
+func_L01_00489F90	7
+func_L01_00489FB0	7
+func_L01_0048A0A0	533		func_L01_0048A0A0.h
+func_L01_0048AA30	7
+func_L01_0048AA50	7
+func_L01_0048C4A0	1081
+func_L01_0048D898	7
+func_L01_0048D8B8	7
+func_L01_0048EE30	7
+func_L01_0048EE50	7
+func_L01_0048FBF0	280
+func_L01_004903B0	7
+func_L01_004903D0	7
+func_L01_00491AB0	7
+func_L01_00491AD0	7
+func_L01_00492CC0	7
+func_L01_00492CE0	7
+func_L01_00493FD8	7
+func_L01_00493FF8	7
+func_L01_004940C0	9
+func_L01_00494FF0	7
+func_L01_00495010	7
+func_L01_00495A98	490				490 of its 533 instructions; its new numbers are proved by literal_proof.py
+func_L01_00496338	7
+func_L01_00496358	7
+func_L01_00496518	124				124 of its 125 instructions; its new numbers are proved by literal_proof.py
+func_L01_00496768	7
+func_L01_00496788	55				55 of its 56 instructions; its new numbers are proved by literal_proof.py
+func_L01_00498610	34
+func_L01_004989F8	286
+func_L01_004997B8	53				53 of its 60 instructions
+func_L01_00499FD0	7
+func_L01_00499FF0	7
+func_L01_0049B068	7
+func_L01_0049B8B8	7
+func_L01_0049B8D8	7
+func_L01_0049C9E8	7
+func_L01_0049CA08	7
+func_L01_0049DAF0	7
+func_L01_0049DB10	7
+func_L01_0049F8A8	7
+func_L01_0049F8C8	7
+func_L01_004A15F0	7
+func_L01_004A1610	7
+func_L01_004A23D8	7
+func_L01_004A3BA8	48				48 of its 68 instructions
+func_L01_004A4090	203				203 of its 214 instructions
+func_L01_004A43E8	198	pi	front:func_003D1708__frontbin.h
+func_L01_004A4A88	18
+func_L01_004A4B08	37	pp	front:frontbin_3d1df0_clip.h
+func_L01_004A4BA0	124	pi	front:func_003D1EC0__frontbin.h
+func_L01_004A4D90	109	pi	front:func_003D20B0__frontbin.h	func_L01_004A4BA0	disc tail-jumps into 3D1EC0
+func_L01_004A4F48	4	pi	front:func_003D2268__frontbin.h	func_L01_004A4F58,func_L01_004A5014	entry into the clipper
+func_L01_004A4F58	47	pi	front:frontbin_3D1DF0_polygon.h	func_L01_004A5014
+func_L01_004A5060	74	iw	front:func_003D2380__frontbin.h	func_L01_004A5188	outline helper 3D24A8 written as a static and run for real
+func_L01_004A5200	121	iw	front:func_003D2520__frontbin.h	func_L01_004A53E4	outline helper written as a static
+func_L01_004A54A0	136	w	front:func_003D27C0__frontbin.h	func_L01_004A56C0,func_L01_004A56F8,func_L01_004A5760,func_L01_004A5798	edge helper written as a static
+func_L01_004A7338	170	i	front:func_003E0868__frontbin.h
+func_L01_004A7B90	94	ppip	front:func_003E10C0__frontbin.h
+func_L01_004A7D08	66	ppi	front:func_003E1238__frontbin.h		void: the disc leaves v0 unset for an empty list; C callers discard the result
+func_L01_004A7E10	69
+func_L01_004A7F28	38
+func_L01_004A84F8	42		front:frontbin_3CE780_load.h
+func_L01_004A85A0	62	ppi	front:frontbin_3CE780_verts.h
+func_L01_004A8698	64	ippp	front:frontbin_3CE780_tris.h
+func_L01_004A8798	186	ipppi	front:frontbin_3CE780_tex.h
+func_L01_004A8A80	60	pip	front:frontbin_3CE780_cull.h
+func_L01_004A8B70	44				44 of its 46 instructions
+func_L01_004A8C30	32				32 of its 53 instructions
+func_L01_004A8D68	109
+func_L01_004A9010	100
+func_L01_004A91C8	663				663 of its 803 instructions
+func_L01_004AABF0	41
+func_L01_004AAD58	36
+func_L01_004AB368	31
+func_L01_004AB778	111				111 of its 113 instructions
+func_L01_004AB940	543		func_L01_004AB940.h
+func_L01_004AD150	86
+func_L01_004AD2A8	304
+func_L01_004AD768	15
+func_L01_004AD9A0	388				388 of its 1525 instructions
+func_L01_004AF1E8	33
+func_L01_004AF270	270		front:func_003A6890__frontbin.h
+func_L01_004AF6A8	47				47 of its 139 instructions
+func_L01_004AF908	35				35 of its 221 instructions
+func_L01_004AFC80	120		front:func_003A72A0__frontbin.h
+func_L01_004AFE60	86				86 of its 101 instructions
+func_L01_004AFFF8	168
+func_L01_004B0298	136				136 of its 143 instructions
+func_L01_004B04D8	314				314 of its 315 instructions
+func_L01_004B09C8	21
+func_L01_004B0A20	38				38 of its 119 instructions
+func_L01_004B0C00	17
+func_L01_004B0CE8	82
+func_L01_004B0E30	44
+func_L01_004B0EF0	58				58 of its 75 instructions
+func_L01_004B1020	18
+func_L01_004B1068	61
+func_L01_004B1380	82
+func_L01_004B2408	90		front:func_003CFDD0__frontbin.h		VU0 registers 24, 26 and 28-31 come from func_003CF1C8, which the port does not run (host/render.c draws the terrain)
+func_L01_004B2570	138	w	front:func_003CFF38__frontbin.h		138 of its 146 instructions
+func_L01_004B2EB8	98	ppip	front:func_003D0C38.h
+func_L01_004B3040	66	ppi	front:func_003D0A08__frontbin.h
+func_L01_004B6358	172	w	front:func_003DCBF0__frontbin.h
+func_L01_004B6608	466		front:frontbin_3DCEA0_3DCEA0.h	func_L01_004B6D50,func_L01_004B6D78,func_L01_004B6E98
+func_L01_004B80E0	94	ppip	front:func_003DE880__frontbin.h
+func_L01_004B8258	66	ppi	front:func_003DE9F8__frontbin.h		void: the disc leaves v0 unset for an empty list; C callers discard the result
+func_L01_004B8720	54
+func_L01_004B88B0	180				180 of its 272 instructions
+func_L01_004B8D28	38
+func_L01_004B8DC0	62				62 of its 65 instructions
+func_L01_004B8ED0	517		func_L01_004B8ED0.h		517 of its 518 instructions
+func_L01_004BA0B0	114
+func_L01_004BA278	336		func_L01_004BA278.h
+func_L01_004BC0F8	635		func_L01_004BC0F8.h		+798 cannot run: more ammunition than the most, just after it was seen to be less
+func_L01_004BF660	14		L01_004BF660.h
+func_L01_004C48D0	304		func_L01_004C48D0.h	func_00129A18,func_001294B8,func_00128F28,func_00128F90,func_001295C0,func_00128BF0,func_00128C90,func_00128AC0,func_00127F48,func_001293A0,func_00129890,func_001296F8
+func_L01_004C4FE8	125
+func_L01_004C5758	20
+func_L01_004C57A8	26
+func_L01_004C5810	17
+func_L01_004C5858	32
+func_L01_004C58D8	72
+func_L01_004C59F8	11				11 of its 18 instructions
+func_L01_004C5A98	41
+func_L01_004C5B90	45
+func_L01_004C5C50	69
+func_L01_004C5E90	56
+func_L01_004C61A0	132
+func_L01_004C6440	24				24 of its 28 instructions
+func_L01_004C64B0	63		front:vif1_handler.h
+func_L01_004C65B0	12
+func_L01_004C65E0	13
+func_L01_004C99F8	404				404 of its 420 instructions
+func_L01_004CB550	61
+func_L01_004CB808	22
+func_L01_004CB860	214
+func_L01_004CBC60	326				326 of its 338 instructions
+func_L01_004CC1D8	23				23 of its 29 instructions
+func_L01_004CC298	87				87 of its 90 instructions
+func_L01_004CC678	7
+func_L01_004CC698	7
+func_L01_004CC8D8	73
+func_L01_004CCAF0	43
+func_L01_004CCD40	23
+func_L01_004CCE80	114
+func_L01_004CD088	41
+func_L01_004CD308	23
+func_L01_004CD3A0	11
+func_L01_004CD4F8	74
+func_L01_004CE380	187
+func_L01_004CF120	44
+func_L01_004D0E90	540
+func_L01_004D27C8	57
+func_L01_004D2DF0	118
+func_L01_004D2FC8	38
+func_L01_004D3970	88				88 of its 152 instructions
+func_L01_004D3D80	123		front:frontbin_003B0D60_3B0D60.h
+func_L01_004D4010	69
+func_L01_004D4878	59
+func_L01_004D4968	21
+func_L01_004D4BA8	60				60 of its 67 instructions
+func_L01_004D4CB8	180				180 of its 195 instructions
+func_L01_004D5020	19
+func_L01_004D5070	21
+func_L01_004D51F8	66
+func_L01_004D5300	101
+func_L01_004D5498	64
+func_L01_004D56D0	51
+func_L01_004D57A0	18
+func_L01_004D57E8	25
+func_L01_004D5850	69				69 of its 106 instructions
+func_L01_004D5E70	42
+func_L01_004D6030	640
+func_L01_004D6A30	85				85 of its 96 instructions
+func_L01_004D6BB0	58
+func_L01_004D6CC0	51
+func_L01_004D6D90	16				16 of its 37 instructions
+func_L01_004D6E80	121				121 of its 123 instructions
+func_L01_004D7070	44
+func_L01_004D73D0	105				105 of its 117 instructions
+func_L01_004D7658	207				207 of its 215 instructions
+func_L01_004D7C70	70
+func_L01_004D7F60	69				69 of its 71 instructions
+func_L01_004D8080	24				24 of its 103 instructions
+func_L01_004D8220	32				32 of its 46 instructions
+func_L01_004D8360	57
+func_L01_004D8488	25				25 of its 36 instructions
+func_L01_004D89E0	14
+func_L01_004D8A18	19
+func_L01_004D8A70	56
+func_L01_004D8B50	14				14 of its 24 instructions
+func_L01_004D8C80	85
+func_L01_004D8DD8	286
+func_L01_004D9250	84
+func_L01_004D93A0	14
+func_L01_004D93D8	58
+func_L01_004D9528	75
+func_L01_004D9680	34
+func_L01_004D98C8	60
+func_L01_004D99B8	136
+func_L01_004D9C28	91				91 of its 94 instructions
+func_L01_004D9DC8	42
+func_L01_004D9E88	16				16 of its 24 instructions
+func_L01_004D9FB0	80
+func_L01_004DA0F0	97				97 of its 99 instructions
+func_L01_004DA388	61
+func_L01_004DA4D8	318
+func_L01_004DA9D0	213				213 of its 221 instructions
+func_L01_004DAD48	80				80 of its 97 instructions
+func_L01_004DAED0	80
+func_L01_004DB090	25
+func_L01_004DB0F8	37				37 of its 92 instructions
+func_L01_004DB320	126				126 of its 129 instructions
+func_L01_004DB528	12				12 of its 24 instructions
+func_L01_004DB588	59				59 of its 125 instructions
+func_L01_004DB780	27				27 of its 74 instructions
+func_L01_004DB8D0	32				32 of its 122 instructions
+func_L01_004DBB00	13				13 of its 60 instructions
+func_L01_004DBC28	73				73 of its 74 instructions
+func_L01_004DBD50	212		front:func_003C1728__frontbin.h		212 of its 214 instructions
+func_L01_004DC0A8	650		front:func_003C1A80__frontbin.h
+func_L01_004DCAD0	7
+func_L01_004DD488	284
+func_L01_004DD990	276
+func_L01_004DDE98	453
+func_L01_004DF428	248				248 of its 261 instructions; its new numbers are proved by literal_proof.py
+func_L01_004E0920	50				50 of its 189 instructions
+func_L01_004E13A0	31				31 of its 112 instructions
+func_L01_004E1638	242				242 of its 562 instructions
+func_L01_004E20E8	256				256 of its 365 instructions; its new numbers are proved by literal_proof.py
+func_L01_004E60E8	167				167 of its 169 instructions
+func_L01_004E9450	7
+func_L01_004E9FB0	328				328 of its 417 instructions; its new numbers are proved by literal_proof.py
+func_L01_004EA7D8	111				111 of its 169 instructions; its new numbers are proved by literal_proof.py
+func_L01_004ED8A8	53				53 of its 346 instructions
+func_L01_004F1638	95				95 of its 404 instructions
+func_L01_004F1C88	114				114 of its 766 instructions
+func_L01_004F2E68	39				39 of its 862 instructions; its new numbers are proved by literal_proof.py
+func_L01_004F5E98	139				139 of its 8692 instructions
+func_L01_004FE920	419				419 of its 683 instructions; its new numbers are proved by literal_proof.py
+func_L01_004FF3D0	25				25 of its 129 instructions
+func_L01_004FF5D8	14
+func_L01_005003D0	2193				2193 of its 4762 instructions
+func_L01_005055A0	26				26 of its 829 instructions
+func_L01_005063E8	54				54 of its 269 instructions
+func_L01_00506BB0	72				72 of its 159 instructions
+func_L01_00511158	7
+func_L01_00514380	7
+func_L01_00514EF0	104
+func_L01_00515668	32
+func_L01_005158E8	36
+func_L01_00515BD0	42
+func_L01_005160B0	10
+func_L01_005160D8	10
+func_L01_00516100	10
+func_L01_00516128	10
+func_L01_00516150	10
+func_L01_00516220	22
+func_L01_00516350	57
+func_L01_005176C8	31
+func_L01_00518D40	7
+func_L01_00519F18	90
+func_L01_0051A080	90
+func_L01_0051D588	28
+func_L01_0051DAB0	144				144 of its 150 instructions
+func_L01_0051E148	375
+func_L01_0051F100	179				179 of its 237 instructions
+func_L01_0051F940	118
+func_L01_0051FB18	261				261 of its 274 instructions
+func_L01_005201E8	39
+func_L01_00520408	7
+func_L01_00520428	9
+func_L01_00520450	9
+func_L01_005205F8	694		front:func_003F0CF0__frontbin.h		694 of its 809 instructions
+func_L01_005216A8	98
+func_L01_00521830	129				129 of its 136 instructions
+func_L02_00307BB8	122
+func_L02_00313B38	368				368 of its 448 instructions
+func_L02_00325E90	239				239 of its 360 instructions
+func_L02_00350478	275				275 of its 868 instructions
+func_L02_0039C730	371				371 of its 377 instructions
+func_L02_0039CE20	179				179 of its 208 instructions
+func_L02_0039D7D0	367				367 of its 653 instructions
+func_L02_003A0C18	179
+func_L02_003A0EE8	772				772 of its 1294 instructions
+func_L02_003A3988	479				479 of its 1050 instructions
+func_L02_003A4CC0	210				210 of its 211 instructions
+func_L02_003B4A98	179
+func_L02_003C5310	342				342 of its 589 instructions
+func_L02_003C5C48	64		func_L02_003C5C48.h
+func_L02_003E2E38	278
+func_L02_003E71A8	16	ppp?	vectors.h
+func_L02_004B8000	261				261 of its 363 instructions
+func_L02_004C7118	112				112 of its 737 instructions
+func_L02_004D1C60	413				413 of its 663 instructions
+func_L02_004D36C0	1915				1915 of its 3999 instructions
+func_L03_00330530	166				166 of its 168 instructions
+func_L03_0034A7D8	210				210 of its 226 instructions
+func_L03_0034B008	69
+func_L03_003998E8	125				125 of its 187 instructions; its new numbers are proved by literal_proof.py
+func_L03_0039C888	306				306 of its 491 instructions
+func_L03_0039D038	83
+func_L03_0039ECA0	92
+func_L03_0039FEF0	208				208 of its 240 instructions; its new numbers are proved by the original compiler
+func_L03_003A1158	143				143 of its 163 instructions
+func_L03_003AF450	196				196 of its 232 instructions
+func_L03_003AF848	237				237 of its 240 instructions
+func_L03_003B0290	75				75 of its 200 instructions
+func_L03_003B11C8	213
+func_L03_003B19E0	214
+func_L03_003B1E38	174				174 of its 200 instructions
+func_L03_003B28D0	152
+func_L03_003B6370	242				242 of its 243 instructions
+func_L03_003B8570	128
+func_L03_003B8770	238
+func_L03_003C0608	179
+func_L03_003C1528	179
+func_L03_003C2448	179
+func_L03_003C3368	179
+func_L03_003C4288	179
+func_L03_003C5190	179
+func_L03_003C60B8	179
+func_L03_003C6FD0	179
+func_L03_003C8F78	101
+func_L03_003CB5E0	98				98 of its 204 instructions
+func_L03_003FFC60	7
+func_L03_004002E0	7
+func_L03_00400300	7
+func_L03_00407648	7
+func_L03_004076F8	12
+func_L03_004104D8	7
+func_L03_004109D8	199
+func_L03_0043BE98	261				261 of its 262 instructions; its new numbers are proved by literal_proof.py
+func_L03_0043F5D0	19
+func_L03_00444658	20
+func_L03_00482B80	2
+func_L03_00482B88	2
+func_L04_00313DD0	382				382 of its 1122 instructions
+func_L04_00325460	226
+func_L04_00325C08	912
+func_L04_00354AE8	348
+func_L04_00361208	423				423 of its 464 instructions
+func_L04_00361DF8	344				344 of its 422 instructions; its new numbers are proved by literal_proof.py
+func_L04_00362F18	121				121 of its 174 instructions
+func_L04_00363520	70				70 of its 115 instructions
+func_L04_003636F0	106				106 of its 172 instructions
+func_L04_00363B60	97				97 of its 103 instructions
+func_L04_003642B8	374				374 of its 448 instructions
+func_L04_00365438	103				103 of its 107 instructions
+func_L04_003655E8	98				98 of its 140 instructions
+func_L04_00365910	97
+func_L04_00365D80	97
+func_L04_00366690	71
+func_L04_00367150	101
+func_L04_003BFB80	373				373 of its 410 instructions
+func_L04_003CD2C0	649				649 of its 920 instructions
+func_L04_003CE7C8	258				258 of its 286 instructions; its new numbers are proved by literal_proof.py
+func_L04_003CF2B8	360				360 of its 456 instructions
+func_L04_003D3228	183				183 of its 190 instructions
+func_L04_003E20D0	175
+func_L04_003E3280	175				175 of its 229 instructions
+func_L04_00423570	7
+func_L04_00423598	7
+func_L04_00423BB8	7
+func_L04_00423BD8	7
+func_L04_0042AF20	7
+func_L04_0042AFD0	12
+func_L04_00433D68	7
+func_L04_00500CF8	107				107 of its 652 instructions
+func_L04_0050CB28	1875				1875 of its 4148 instructions
+func_L04_00512970	68				68 of its 146 instructions
+func_L05_00328E98	9
+func_L05_00328EC0	16
+func_L05_003293B0	154
+func_L05_00329ED0	119		func_L05_00329ED0.h
+func_L05_0032AB50	156				the other 3 are delay slots that a branch not taken skips
+func_L05_00355C48	9
+func_L05_00355C70	9
+func_L05_00355D00	24
+func_L05_00355D60	25
+func_L05_00359878	200				200 of its 256 instructions
+func_L05_00359C78	351				351 of its 397 instructions
+func_L05_0035D590	74				74 of its 297 instructions; its new numbers are proved by literal_proof.py
+func_L05_0035F6E0	534				534 of its 611 instructions
+func_L05_00360AE0	557				557 of its 621 instructions
+func_L05_0036B268	104				104 of its 221 instructions
+func_L05_003B1A40	96
+func_L05_003BD5E0	267				267 of its 353 instructions
+func_L05_003CB090	431				431 of its 433 instructions; its new numbers are proved by literal_proof.py
+func_L05_003DB5C0	101
+func_L05_003DB9F8	105
+func_L05_003DC320	109
+func_L05_003DCF78	154
+func_L05_0043F7E0	194
+func_L06_0034F9B8	196
+func_L06_00352110	152
+func_L06_003536C0	256		func_L06_003536C0.h		the other 2 are delay slots that a branch not taken skips
+func_L06_00358FF0	392				392 of its 408 instructions
+func_L06_003F7280	7
+func_L06_003F72A8	7
+func_L06_003F72D0	7
+func_L06_003F78F0	7
+func_L06_003F7910	7
+func_L06_00407AA0	7
+func_L06_0042B660	45
+func_L06_004FCCF8	7
+func_L07_0032FDC8	272				272 of its 377 instructions; its new numbers are proved by literal_proof.py
+func_L07_00330AA0	271				271 of its 291 instructions; its new numbers are proved by the original compiler
+func_L07_00333D40	12
+func_L07_00334238	56
+func_L07_00351C58	422				422 of its 558 instructions
+func_L07_00352AC8	203				203 of its 239 instructions; its new numbers are proved by the original compiler
+func_L07_0035C958	72
+func_L07_0035E618	320
+func_L07_003A5780	300				300 of its 330 instructions
+func_L07_003A8908	252				252 of its 275 instructions
+func_L07_003AAA50	216
+func_L07_003ABD18	302				302 of its 366 instructions
+func_L07_003ACA90	154				154 of its 177 instructions
+func_L07_003AEAA0	110				110 of its 130 instructions; its new numbers are proved by literal_proof.py
+func_L07_003AF2B8	54
+func_L07_003AF7B8	16
+func_L07_003AF920	187
+func_L07_003B37D0	171				171 of its 174 instructions
+func_L07_003B4C30	114
+func_L07_003B64D0	203
+func_L07_003B7548	305				305 of its 573 instructions
+func_L07_003B7F80	156				156 of its 305 instructions
+func_L07_003B8690	113				113 of its 119 instructions; its new numbers are proved by literal_proof.py
+func_L07_003BB410	201				201 of its 213 instructions; its new numbers are proved by literal_proof.py
+func_L07_003BBBA8	560				560 of its 587 instructions
+func_L07_003BCB10	49				49 of its 54 instructions; its new numbers are proved by literal_proof.py
+func_L07_003BE3A8	73				73 of its 114 instructions
+func_L07_003BF480	238
+func_L07_003C0710	150				150 of its 309 instructions
+func_L07_003C1EB8	195				195 of its 202 instructions
+func_L07_003C7468	619				619 of its 641 instructions
+func_L07_003C8718	109				109 of its 145 instructions; its new numbers are proved by literal_proof.py
+func_L07_003C8C30	23
+func_L07_003CBB88	333
+func_L07_003CC2B0	349				349 of its 527 instructions
+func_L07_003CD2E8	179				179 of its 201 instructions
+func_L07_003D3938	527				527 of its 552 instructions
+func_L07_003E2F48	65
+func_L07_00424EA0	49				49 of its 338 instructions
+func_L08_00308978	173
+func_L08_00376460	436		func_L08_00376460.h		the other is a delay slot that a branch not taken skips
+func_L08_0039CB60	262
+func_L08_0039EFB0	262
+func_L08_003A0AC0	160
+func_L08_003A1188	264
+func_L08_003A1BE8	237
+func_L08_003A74A8	135
+func_L08_003A9B08	352
+func_L08_003C73B8	169
+func_L08_004D2DC8	104				104 of its 623 instructions
+func_L08_004DD0C0	1630				1630 of its 3800 instructions
+func_L09_003861F8	436		func_L09_003861F8.h		the other is a delay slot that a branch not taken skips
+func_L09_003BE5D0	72				72 of its 207 instructions
+func_L09_003BE910	106				106 of its 135 instructions
+func_L09_003C5E78	323		func_L09_003C5E78.h		+1AC cannot run: $16 is 0 there, as the branch at +168 has left with any other value
+func_L09_003C92E0	1152				1152 of its 1266 instructions; its new numbers are proved by the original compiler
+func_L09_003CC3A0	422				422 of its 482 instructions
+func_L09_003E0140	135
+func_L09_003E0360	224
+func_L09_003E8DF8	239
+func_L09_0043D158	270
+func_L09_0043D900	61				61 of its 707 instructions
+func_L09_005164C0	1700				1700 of its 3840 instructions
+func_L10_003580D8	340				340 of its 396 instructions
+func_L10_003587D8	410				410 of its 476 instructions
+func_L10_00359EA0	173
+func_L10_003AEE90	1011				1011 of its 1597 instructions
+func_L10_003B4698	156				156 of its 1022 instructions
+func_L10_003B57A8	229
+func_L10_003B5B48	65				65 of its 608 instructions
+func_L10_003B90E0	268				268 of its 292 instructions; its new numbers are proved by literal_proof.py
+func_L10_003B9DB0	149				149 of its 185 instructions
+func_L10_003C6250	134
+func_L10_003C7148	122
+func_L10_003C78B8	154
+func_L10_003F6520	7
+func_L10_003FD868	7
+func_L10_003FD918	12
+func_L10_004066B0	7
+func_L10_004066D0	7
+func_L10_004066F0	7
+func_L10_00407D40	50				50 of its 391 instructions
+func_L11_0034F0F0	193
+func_L11_003AEDE8	146				146 of its 156 instructions
+func_L11_003AF058	407
+func_L11_003C7B60	251				251 of its 612 instructions
+func_L12_003D6C70	212
+func_L12_003D7BE8	477				477 of its 557 instructions
+func_L13_003A1548	327				327 of its 405 instructions
+func_L13_003AEA98	43
+func_L13_003AECE0	62
+func_L13_003B2D80	296				296 of its 325 instructions
+func_L13_0044DB78	86
+func_L14_0035D670	245
+func_L14_003622D0	45				45 of its 120 instructions
+func_L16_0035C1C0	267				267 of its 389 instructions
+func_L16_003CC1A8	36				36 of its 339 instructions
+func_L16_003E56F0	109
+func_L16_003E8330	129
+func_L16_003E8690	403				403 of its 417 instructions
+func_L16_004345B8	86
+func_L16_00434C98	160				160 of its 609 instructions
+func_L17_003B3BF0	323				323 of its 416 instructions
+func_L18_00320C30	523
+func_L18_0033F208	320
+func_L18_00352350	489				489 of its 490 instructions; its new numbers are proved by literal_proof.py
+func_L18_003543C8	128				128 of its 129 instructions; its new numbers are proved by literal_proof.py
+func_L19_00307350	97
+func_L19_00332948	189				189 of its 252 instructions
+func_L19_00332D38	17				17 of its 265 instructions
+func_L19_00333160	151				151 of its 193 instructions
+func_L19_00333468	32				32 of its 69 instructions
+func_L19_00333580	86		func_L19_00333580.h		the other is a nop between two loops
+func_L19_003336E0	59				59 of its 61 instructions
+func_L19_003337D8	170
+func_L19_00333A80	103				103 of its 119 instructions
+func_L19_00333C60	69				69 of its 87 instructions
+func_L19_00333DC0	107				107 of its 128 instructions
+func_L19_00333FC0	56
+func_L19_003340A0	151				151 of its 193 instructions
+func_L19_003343A8	125				125 of its 138 instructions
+func_L19_003345D0	106				106 of its 119 instructions
+func_L19_003347B0	94				94 of its 105 instructions
+func_L19_00334958	97				97 of its 110 instructions
+func_L19_00334B10	104				104 of its 120 instructions
+func_L19_00334CF0	125				125 of its 163 instructions
+func_L19_00334F80	107				107 of its 108 instructions
+func_L19_00335130	54				54 of its 55 instructions
+func_L19_00335210	71				71 of its 72 instructions
+func_L19_00335330	51
+func_L19_003AE5A8	242				242 of its 396 instructions; its new numbers are proved by literal_proof.py
+func_L19_003AF1D0	27				27 of its 150 instructions
+func_L19_003B1E08	151				151 of its 226 instructions
+func_L19_003C2388	163				163 of its 168 instructions; its new numbers are proved by literal_proof.py
+func_L19_003C41F0	332
+func_L19_003C70C0	328				328 of its 462 instructions
+func_L19_003CA288	152				152 of its 168 instructions
+func_L19_003D2788	174
+func_L19_003D2DD8	332
+func_L19_003D8E30	131
+func_L19_003D90B0	206				206 of its 429 instructions
+func_L19_003FF028	292
+func_L19_00418E68	29				29 of its 75 instructions
+func_L19_004E1D60	53				53 of its 336 instructions
+func_L19_004F32A0	2231				2231 of its 4236 instructions
+func_L20_003D61B8	256				256 of its 262 instructions
+func_L20_003E3ED0	245				245 of its 357 instructions
+func_L20_003E6378	621
+func_L20_003E7D00	348				348 of its 353 instructions
+func_L20_003E9E38	264
+func_L20_003EE6E8	274				274 of its 277 instructions
+func_L20_003EEB40	194				194 of its 643 instructions
+func_L20_003EF550	675
+func_L20_003F1A78	400				400 of its 460 instructions
+func_L20_003F21A8	70
+func_L20_003F22C0	289				289 of its 329 instructions
+func_L20_003FA478	111				111 of its 536 instructions
+func_L20_003FB6A8	2132		func_L20_003FB6A8.h		2132 of its 2640 instructions
+func_L20_003FDFE8	188				188 of its 249 instructions
+func_L20_003FE3D0	338				338 of its 373 instructions
+func_L21_00338DC8	11
+func_L21_00339190	45
+func_L21_00387578	11
+func_L21_003A3BA0	146
+func_L21_003A97E8	190				190 of its 205 instructions
+func_L21_003AA740	226				226 of its 280 instructions
+func_L21_003AF758	140
+func_L21_003B1118	90
+func_L21_003B1518	94
+func_L22_00343C18	204				204 of its 269 instructions
+func_L22_003B6698	294				294 of its 309 instructions
+func_L22_003B8100	168
+func_L22_003BCFF8	255				255 of its 261 instructions
+func_L23_00309888	28		func_L23_00309888.h
+func_L23_0039B990	11
+func_L23_003A31D8	69				69 of its 417 instructions
+func_L23_003A4460	536				536 of its 745 instructions
+func_L23_003AB7F0	158
+func_L23_003B4108	248
+func_L23_003B4AD0	323				323 of its 357 instructions
+func_L23_003B65F0	112
+func_L23_00407638	52				52 of its 343 instructions
+func_L23_0045CCE8	2
+func_L23_004C3330	36				36 of its 242 instructions
+func_L23_004CFA98	58				58 of its 389 instructions
+func_L23_004E1920	427				427 of its 706 instructions
+func_L23_004E3428	2321				2321 of its 4951 instructions
+func_L24_0034D5D8	301				301 of its 311 instructions
+func_L24_0034DAB8	375				375 of its 485 instructions
+func_L24_0034F828	151				151 of its 155 instructions; its new numbers are proved by literal_proof.py
+func_L24_00355C18	209				209 of its 215 instructions
+func_L24_00357F70	344				344 of its 572 instructions
+func_L24_00358860	271				271 of its 299 instructions; its new numbers are proved by literal_proof.py
+func_L24_00359FE0	130				130 of its 153 instructions
+func_L24_0035A580	217				217 of its 225 instructions
+func_L24_003A7CE8	156
+func_L24_003B6050	44				44 of its 180 instructions
+func_L24_003B64C8	128
+func_L24_003B7820	46				46 of its 148 instructions
+func_L24_003B7A70	69
+func_L24_003B7B88	52				52 of its 151 instructions
+func_L24_003B7DE8	69
+func_L24_003B7F00	52				52 of its 151 instructions
+func_L24_003B8160	69
+func_L24_003B8278	111				111 of its 349 instructions
+func_L27_003A1B30	597				597 of its 646 instructions
+func_L27_003A3098	139				139 of its 158 instructions; its new numbers are proved by literal_proof.py
+func_L27_004D1568	1842				1842 of its 3891 instructions
+func_L28_00333448	87				87 of its 253 instructions
+func_L30_00341E38	126
+func_L30_00348868	242
+func_L30_00349B28	79				79 of its 95 instructions; its new numbers are proved by literal_proof.py
+func_L30_0034C0E8	134
+func_L30_00352208	49				49 of its 568 instructions; its new numbers are proved by literal_proof.py
+func_L30_003B3A30	103
+func_L30_004BB918	53				53 of its 423 instructions
+func_L30_004C0028	116				116 of its 821 instructions
+func_L30_004C4318	139				139 of its 9457 instructions
+func_L30_004CD998	432				432 of its 709 instructions; its new numbers are proved by literal_proof.py
+func_L30_004CF4B0	2019				2019 of its 5239 instructions
+func_L30_004E58F8	52				52 of its 190 instructions
+func_L30_004E6200	464				464 of its 482 instructions
+func_L30_004E6AD0	49				49 of its 139 instructions
+func_L31_00348FE8	161
+func_L31_0034AA20	101
+func_L31_0034BF90	348				348 of its 388 instructions; its new numbers are proved by literal_proof.py
+func_L31_003A06D0	340				340 of its 365 instructions
+func_L31_00412928	183	pw	func_L31_00412928.h
+func_L32_003BE008	35
+func_L32_003BE098	256
+func_L32_003BE498	20
+func_L33_00352ED0	257
+func_L35_003A42F8	143				143 of its 170 instructions; its new numbers are proved by literal_proof.py
+func_L35_003A45A0	115				115 of its 211 instructions; its new numbers are proved by literal_proof.py
+func_L36_0037CA40	324
+func_L39_004B3B18	118				118 of its 190 instructions
+func_L39_004B87B0	157				157 of its 160 instructions
+func_L39_004B9218	39				39 of its 40 instructions
+func_L39_004B93F8	86				86 of its 93 instructions
+func_L39_004BB5A8	39
+func_L39_004CBC38	46
+func_L39_004E2F40	11
+func_L39_004E3000	10
+func_L39_004E3028	9	p	first_pointer.h
+func_L39_004F2398	2
+func_L39_004F8A78	66				66 of its 68 instructions
+func_L39_004F8B88	123		func_L39_004F8B88.h
+func_L39_004F97C0	36				36 of its 42 instructions
+func_L39_004FCD58	53
+func_L39_00504B50	15
+func_L39_00505120	25
+func_L39_005057D0	26
+func_L39_005060F8	36
+func_L39_00510298	19
+func_L39_00510A78	55
+func_L39_00518FE0	14		func_L39_00518FE0.h
+func_L39_00519828	58		func_L39_00519828.h
+func_L39_0051C768	320
+func_L39_0051EF98	456
+func_L39_00520870	523
+func_L39_00521DE8	126		func_L39_00521DE8.h
+func_L39_00526340	753				753 of its 799 instructions
+func_L39_0052EE60	1304				1304 of its 1420 instructions
+func_L39_00534530	212
+func_L39_00534880	208
+func_L39_00539398	2211		func_L39_00539398.h		2235 of 2245 in 8000 trials; the other ten cannot run (nine for no player, after it returned for that)
+func_L39_005446C0	462
+func_L39_00545740	103				103 of its 118 instructions; its new numbers are proved by literal_proof.py
+func_L39_0054A028	77
+func_L39_00551F68	66
+func_L39_00554A70	202
+func_L39_005614B0	95
+func_L39_00562858	135
+func_L39_00565860	308
+func_L39_00569868	401		func_L01_003E48D8.h		all 402 in 3000 trials
+func_L39_0056B080	388				388 of its 560 instructions; its new numbers are proved by literal_proof.py
+func_L39_0056EBC0	140				140 of its 143 instructions; its new numbers are proved by literal_proof.py
+func_L39_00575CC8	716		func_L39_00575CC8.h		all 732 in 3000 trials
+func_L39_0057D548	47
+func_L39_0058A8B0	267		func_0038A8F8.h
+func_L39_005958A0	22
+func_L39_005958F8	22
+func_L39_00595C18	612		func_L39_00595C18.h
+func_L39_00596EE0	27
+func_L39_0059AC60	302				302 of its 496 instructions
+func_L39_0059D978	85
+func_L39_0059DCD8	9
+func_L39_005A61D8	2257		func_L39_005A61D8.h		all 2335 in 12000 trials
+func_L39_005B8978	730				730 of its 753 instructions
+func_L39_005C2BB8	35
+func_L39_005C34A8	587				587 of its 609 instructions; its new numbers are proved by literal_proof.py
+func_L39_005C4390	60	i	front:pool_take.h		60 of its 82 instructions
+func_L39_005C5428	414
+func_L39_005D68F0	23
+func_L39_005DC4C0	18
+func_L39_005DD290	55
+func_L39_005DD3C0	276		func_L39_005DD3C0.h
+func_L39_005E94B0	17
+func_L39_005FB7D0	54
+func_L39_005FF0B8	55
+func_L39_0060B750	123		func_L39_0060B750.h
+func_L39_0061ED80	367				367 of its 411 instructions
+func_L39_00621D60	323				323 of its 329 instructions
+func_L39_00629958	274				274 of its 275 instructions; its new numbers are proved by literal_proof.py
+func_L39_0062CD88	207		func_L39_0062CD88.h
+func_L39_0063B5E0	223				223 of its 228 instructions; its new numbers are proved by literal_proof.py
+func_L39_00646B98	275				275 of its 365 instructions
+func_L39_00648BA0	2
+func_L39_00648C20	152				152 of its 1940 instructions; its new numbers are proved by literal_proof.py
+func_L39_00665CF8	103				103 of its 281 instructions; its new numbers are proved by literal_proof.py
+func_L39_00672470	163
+func_L39_00672DD8	137				137 of its 226 instructions
+func_L39_00674398	487				487 of its 668 instructions
+func_L39_00677398	17
+func_L39_00677430	17
+func_L39_0067A7E0	42
+func_L39_0067AB38	36		func_L39_0067AB38.h
+func_L39_0067BBE8	28
+func_L39_00688340	14
+func_L39_006888B8	730
+func_L39_00689DB8	40		func_L39_00689DB8.h
+func_L39_00689E58	40		func_L39_00689DB8.h
+func_L39_00697E10	185
+func_L39_006A55B0	94				94 of its 124 instructions
+func_L39_006C40A8	40
+func_L39_006CEA18	161		func_L39_006CEA18.h
+func_L39_006D6E50	9
+func_L39_006E1478	47
+func_L40_003D65A8	96
+func_L40_003D9E78	234
+func_L40_003EC320	373				373 of its 800 instructions; its new numbers are proved by literal_proof.py
+func_L40_003EEE80	441				441 of its 863 instructions; its new numbers are proved by literal_proof.py
+func_L40_003EFDE0	385				385 of its 850 instructions
+func_L40_003F1AD0	214				214 of its 221 instructions; its new numbers are proved by literal_proof.py
+func_L40_003F54B8	211				211 of its 242 instructions; its new numbers are proved by literal_proof.py
+func_L40_0040CA88	184				184 of its 190 instructions
+func_L40_0040CF88	218				218 of its 226 instructions
+func_L40_00417CC0	251
+func_L40_00424540	194				194 of its 246 instructions
+func_L40_00424920	124
+func_L40_0048C560	384		func_L40_0048C560.h
+func_L40_0053F850	347		func_L40_0048C560.h
+func_L01_002FD0C8	111
+func_L01_0033D780	111
+func_L01_0035F480	349				349 of its 654 instructions; its new numbers are proved by literal_proof.py
+func_L01_0036B670	272				272 of its 1133 instructions; its new numbers compared with the disc's
+func_L01_003854F8	560				560 of its 617 instructions; its new numbers compared with the disc's
+func_L01_00386B38	550				550 of its 1497 instructions; its new numbers compared with the disc's
+func_L01_0038BB10	761				761 of its 932 instructions; its new numbers compared with the disc's
+func_L01_003A0778	647				647 of its 2834 instructions; its new numbers compared with the disc's
+func_L01_003D2B50	80				80 of its 258 instructions; its new numbers compared with the disc's
+func_L01_003E01B8	757				757 of its 1254 instructions; its new numbers are proved by literal_proof.py
+func_L01_00465168	147				147 of its 148 instructions; hand C, its numbers compared with the disc's
+func_L01_0046BF78	207				207 of its 219 instructions; hand C, its numbers compared with the disc's
+func_L01_0046EEA0	168				168 of its 169 instructions; hand C, its numbers compared with the disc's
+func_L02_0039EF28	237				237 of its 555 instructions; its new numbers compared with the disc's
+func_L02_004B7370	25				25 of its 66 instructions; its new numbers compared with the disc's
+func_L03_003B1520	233				233 of its 240 instructions; hand C, its numbers compared with the disc's
+func_L04_003174B8	67				67 of its 715 instructions; its new numbers compared with the disc's
+func_L04_003E5250	164				164 of its 334 instructions; its new numbers compared with the disc's
+func_L04_004F21E8	259				259 of its 361 instructions; hand C, its numbers compared with the disc's
+func_L05_00358FF8	542				542 of its 544 instructions; its new numbers compared with the disc's
+func_L05_003DDDE0	326				326 of its 592 instructions; its new numbers are proved by literal_proof.py
+func_L07_0034AC60	206
+func_L07_0034B180	755				755 of its 870 instructions; its new numbers compared with the disc's
+func_L07_0035B3B8	663				663 of its 1330 instructions; its new numbers compared with the disc's
+func_L07_003A66E8	147				147 of its 361 instructions; its new numbers are proved by literal_proof.py
+func_L07_003B4FD0	300				300 of its 830 instructions; its new numbers are proved by literal_proof.py
+func_L08_00330F68	538				538 of its 1091 instructions; hand C, its numbers compared with the disc's
+func_L08_00399978	686				686 of its 1032 instructions; hand C, its numbers compared with the disc's
+func_L08_0039B088	210				210 of its 999 instructions; hand C, its numbers compared with the disc's
+func_L08_0039D188	321				321 of its 1194 instructions; hand C, its numbers compared with the disc's
+func_L08_0039F5E0	496				496 of its 1194 instructions; hand C, its numbers compared with the disc's
+func_L08_003B4200	181				181 of its 255 instructions; hand C, its numbers compared with the disc's
+func_L08_004E1388	26				26 of its 707 instructions; its new numbers are proved by literal_proof.py
+func_L09_00316710	431				431 of its 926 instructions; its new numbers compared with the disc's
+func_L10_0035AF90	299				299 of its 362 instructions; its new numbers compared with the disc's
+func_L10_004079E0	182
+func_L11_0034F5E0	531				531 of its 863 instructions; its new numbers compared with the disc's
+func_L11_003A9260	194				194 of its 383 instructions; its new numbers are proved by literal_proof.py
+func_L11_003AE290	414				414 of its 425 instructions; hand C, its numbers compared with the disc's
+func_L13_003C5EA8	216				216 of its 256 instructions; hand C, its numbers compared with the disc's
+func_L14_0040F408	35				35 of its 278 instructions; hand C, its numbers compared with the disc's
+func_L19_00331380	36				36 of its 1393 instructions; its new numbers are proved by literal_proof.py
+func_L19_003A9788	307				307 of its 458 instructions; its new numbers compared with the disc's
+func_L19_003AAEA0	326				326 of its 588 instructions; its new numbers compared with the disc's
+func_L19_003ABBD8	709
+func_L19_003B2538	26				26 of its 131 instructions; its new numbers compared with the disc's
+func_L19_003C2CC8	324				324 of its 688 instructions; its new numbers compared with the disc's
+func_L19_003CE990	299				299 of its 346 instructions; its new numbers compared with the disc's
+func_L19_003CFC58	283				283 of its 300 instructions; its new numbers compared with the disc's
+func_L19_003D7210	318				318 of its 556 instructions; its new numbers are proved by literal_proof.py
+func_L19_003D8280	391				391 of its 592 instructions; its new numbers compared with the disc's
+func_L20_003D0090	364				364 of its 544 instructions; its new numbers are proved by literal_proof.py
+func_L20_003E5140	340				340 of its 358 instructions; its new numbers are proved by literal_proof.py
+func_L20_00443730	45				45 of its 951 instructions; its new numbers are proved by literal_proof.py
+func_L21_003AEB70	108				108 of its 762 instructions; its new numbers compared with the disc's
+func_L21_003B2688	227				227 of its 238 instructions; its new numbers compared with the disc's
+func_L22_00429B20	42				42 of its 207 instructions; its new numbers are proved by literal_proof.py
+func_L23_003099D0	142				142 of its 842 instructions; its new numbers are proved by literal_proof.py
+func_L23_003B57B8	349				349 of its 758 instructions; its new numbers compared with the disc's
+func_L23_003B9B88	273				273 of its 535 instructions; its new numbers compared with the disc's
+func_L23_003BA670	271				271 of its 533 instructions; its new numbers compared with the disc's
+func_L23_004C2EF0	84				84 of its 271 instructions; its new numbers compared with the disc's
+func_L24_0034AFF0	94				94 of its 592 instructions; its new numbers compared with the disc's
+func_L24_00359650	202				202 of its 503 instructions; its new numbers compared with the disc's
+func_L24_003A6BA8	156				156 of its 620 instructions; its new numbers are proved by literal_proof.py
+func_L28_003421E0	446				446 of its 648 instructions; hand C, its numbers compared with the disc's
+func_L28_0039BA28	352				352 of its 1195 instructions; hand C, its numbers compared with the disc's
+func_L30_00348C30	172
+func_L30_0034A108	395				395 of its 535 instructions; its new numbers are proved by literal_proof.py
+func_L30_0034AD28	279				279 of its 369 instructions; its new numbers compared with the disc's
+func_L30_0034B688	37
+func_L30_004AEF20	35				35 of its 308 instructions; hand C, its numbers compared with the disc's
+func_L31_003480E0	563				563 of its 701 instructions; its new numbers compared with the disc's
+func_L33_00350818	1056				1056 of its 1769 instructions; its new numbers are proved by literal_proof.py
+func_L34_0034F718	521				521 of its 747 instructions; its new numbers are proved by literal_proof.py
+func_L34_00351648	287				287 of its 324 instructions; its new numbers are proved by literal_proof.py
+func_L34_00352718	110				110 of its 184 instructions; hand C, its numbers compared with the disc's
+func_L01_0036E578	326				326 of its 743 instructions; hand C, its numbers compared with the disc's
+func_L01_00507AF8	82				82 of its 7707 instructions; its new numbers compared with the disc's
+func_L02_003484D8	743				743 of its 3758 instructions; its new numbers compared with the disc's
+func_L02_0034CB58	351				351 of its 2797 instructions; its new numbers compared with the disc's
+func_L02_004CAF58	135				135 of its 6803 instructions; its new numbers compared with the disc's
+func_L02_004DA1D0	65				65 of its 5655 instructions; its new numbers compared with the disc's
+func_L03_003AAD60	1054				1054 of its 1729 instructions; its new numbers are proved by literal_proof.py
+func_L04_003D1550	334				334 of its 1714 instructions; its new numbers are proved by literal_proof.py
+func_L04_003DE410	870				870 of its 1509 instructions; its new numbers are proved by literal_proof.py
+func_L04_00504520	127				127 of its 6695 instructions; its new numbers compared with the disc's
+func_L04_00513880	65				65 of its 6340 instructions; its new numbers compared with the disc's
+func_L05_003560C8	359				359 of its 3019 instructions; its new numbers compared with the disc's
+func_L05_0035B3F0	435				435 of its 1705 instructions; its new numbers are proved by literal_proof.py
+func_L05_003B00A8	507				507 of its 1046 instructions; its new numbers are proved by literal_proof.py
+func_L05_003C0EA8	533				533 of its 1425 instructions; its new numbers compared with the disc's
+func_L05_003C4F88	264				264 of its 1085 instructions; its new numbers are proved by literal_proof.py
+func_L06_0034A7A8	261				261 of its 5042 instructions; its new numbers compared with the disc's
+func_L07_0034FC78	815				815 of its 1112 instructions; its new numbers are proved by literal_proof.py
+func_L08_003A1FA0	434				434 of its 1272 instructions; its new numbers compared with the disc's
+func_L08_003A4E60	720				720 of its 2105 instructions; its new numbers are proved by literal_proof.py
+func_L08_004D6580	128				128 of its 5504 instructions; its new numbers compared with the disc's
+func_L08_004E36C0	65				65 of its 6160 instructions; its new numbers compared with the disc's
+func_L09_003B8580	509				509 of its 3446 instructions; its new numbers are proved by literal_proof.py
+func_L09_0050E198	135				135 of its 6532 instructions; its new numbers compared with the disc's
+func_L09_0051CD50	65				65 of its 5586 instructions; its new numbers compared with the disc's
+func_L11_003A2DB0	761				761 of its 1218 instructions; its new numbers compared with the disc's
+func_L11_003A9E60	390				390 of its 1160 instructions; its new numbers are proved by literal_proof.py
+func_L13_003ABD48	1175		func_L13_003ABD48.h		1175 of its 1876 instructions; hand C, its numbers compared with the disc's
+func_L14_0035E1C0	325				325 of its 1101 instructions; its new numbers compared with the disc's
+func_L16_003C9768	597				597 of its 1837 instructions; hand C, its numbers compared with the disc's
+func_L19_003AFCB0	269				269 of its 1696 instructions; hand C, its numbers compared with the disc's
+func_L19_003C0960	746				746 of its 1389 instructions; its new numbers are proved by literal_proof.py
+func_L19_004EA280	136				136 of its 7342 instructions; its new numbers compared with the disc's
+func_L19_004F9D80	82				82 of its 7251 instructions; its new numbers compared with the disc's
+func_L20_003AF880	821				821 of its 2422 instructions; its new numbers are proved by literal_proof.py
+func_L20_003D0910	607				607 of its 5560 instructions; its new numbers compared with the disc's
+func_L21_003A8050	340				340 of its 1509 instructions; its new numbers are proved by literal_proof.py
+func_L22_003B3228	374				374 of its 2868 instructions; its new numbers are proved by literal_proof.py
+func_L23_003A8028	592				592 of its 1508 instructions; its new numbers are proved by literal_proof.py
+func_L23_003AD800	595				595 of its 1978 instructions; its new numbers are proved by literal_proof.py
+func_L23_003B1490	612				612 of its 2074 instructions; its new numbers are proved by literal_proof.py
+func_L23_003B5318	98
+func_L23_004D8188	139				139 of its 9527 instructions; its new numbers compared with the disc's
+func_L23_004EAE60	82				82 of its 8405 instructions; its new numbers compared with the disc's
+func_L24_00352060	545				545 of its 2617 instructions; its new numbers are proved by literal_proof.py
+func_L24_00356168	104				104 of its 1115 instructions; its new numbers are proved by literal_proof.py
+func_L27_004CA9C8	125				125 of its 5498 instructions; its new numbers compared with the disc's
+func_L27_004D7CD8	65				65 of its 6109 instructions; its new numbers compared with the disc's
+func_L28_003930D0	457				457 of its 1090 instructions; its new numbers are proved by literal_proof.py
+func_L28_0039D530	365				365 of its 1211 instructions; its new numbers are proved by literal_proof.py
+func_L28_0039F2C0	299				299 of its 1297 instructions; hand C, its numbers compared with the disc's
+func_L30_004D7368	82				82 of its 8822 instructions; its new numbers compared with the disc's

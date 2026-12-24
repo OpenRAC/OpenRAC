@@ -49,6 +49,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import shutil
 import struct
 import subprocess
@@ -125,15 +126,20 @@ def zig_program(folder: Path | None = None) -> Path:
 def part_programs(game: str) -> list[tuple[str, Path]]:
     """GAME's programs that call functions through slots (hostgen.json "asm" "interface"): its own
     and each of its "executables" that does, as their folder under the build's gen/ and in the kit
-    ("" for the game's own) and their hostgen.json."""
+    ("" for the game's own) and their hostgen.json. A program whose interface has no function
+    translated from the disc (all of it is C) is not one."""
     config = ROOT / "port" / "game" / game / "hostgen.json"
     cfg = json.loads(config.read_text(encoding="utf-8"))
-    found = [("", config)] if (cfg.get("asm") or {}).get("interface") else []
-    for rel in cfg.get("executables", []):
-        exe = config.parent / rel
-        if (json.loads(exe.read_text(encoding="utf-8")).get("asm") or {}).get("interface"):
-            found.append((exe.parent.name, exe))
-    return found
+    exes = [(Path(rel).parent.name, config.parent / rel) for rel in cfg.get("executables", [])]
+    return [(folder, path) for folder, path in [("", config), *exes] if translated_functions(path)]
+
+
+def translated_functions(config: Path) -> int:
+    """How many functions the program of CONFIG (a hostgen.json) calls through slots."""
+    interface = (json.loads(config.read_text(encoding="utf-8")).get("asm") or {}).get("interface")
+    if not interface:
+        return 0
+    return sum(1 for f in asmext.read(config.parent / interface)["functions"].values() if f["asm"])
 
 
 def zig_includes(zig: Path, target: str) -> list[Path]:
@@ -178,6 +184,12 @@ def headers(user: list[Path], system: list[Path], target: str, zig: Path | None,
     return [Path(p).resolve() for p in deps.replace("\\\n", " ").split(":", 1)[1].split() if not p.endswith("probe.c")]
 
 
+def beside(asm: dict) -> list[str]:
+    """What a program's translation reads beside its hostgen.json ("asm"): its interface, and the tables that are
+    files of their own (asmc.load_wide), its widened arrays' sites and the functions nothing runs."""
+    return [name for name in (asm["interface"], asm.get("wide"), asm.get("never_run")) if isinstance(name, str)]
+
+
 def kit(game: str, build: Path, out: Path, zig: Path | None = None, sysroot: Path | None = None,
         resource_dir: Path | None = None) -> None:
     gen = build / "games" / game / "gen"
@@ -205,12 +217,10 @@ def kit(game: str, build: Path, out: Path, zig: Path | None = None, sysroot: Pat
         shutil.copy2(gen / folder / "program.pickle", dest / "program.pickle")
         shutil.copy2(config, dest / "hostgen.json")
         cfg = json.loads(config.read_text(encoding="utf-8"))
-        # Beside it, what its translation reads: its interface, and its widened arrays' sites when
-        # they are a file of their own (asmc.load_wide).
-        for name in (cfg["asm"]["interface"], cfg["asm"].get("wide")):
-            if isinstance(name, str):
-                shutil.copy2(config.parent / name, dest / name)
-        translated = sum(1 for f in asmext.read(config.parent / cfg["asm"]["interface"])["functions"].values() if f["asm"])
+        for name in beside(cfg["asm"]):
+            (dest / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(config.parent / name, dest / name)
+        translated = translated_functions(config)
         if system == "windows" and (config.parent / EXPORTS).is_file():
             exports.append((config.parent / EXPORTS).read_text(encoding="utf-8"))
         user = [gen / folder, ROOT / "port/game" / game / "host", ROOT / "port/game/common/include",
@@ -524,9 +534,25 @@ def exports(game: str, disc: Path, out: Path, kit_dir: Path, jobs: int) -> list[
     return written
 
 
+def runtime_globals(guest_h: str) -> list[str]:
+    """The runtime's globals that GUEST_H (openrac/guest.h's text) keeps inside the game's library on
+    Android: what a part there can read only through a pointer the game gives it."""
+    rows = re.findall(r"^extern OPENRAC_GUEST_GLOBAL ([^;]+);", guest_h, re.M)
+    return [name for row in rows for name in re.findall(r"\bopenrac_\w+(?=\s*(?:,|\[|$))", row)]
+
+
+def globals_probe(guest_h: str) -> str:
+    """C that reaches every one of runtime_globals, as translations do: one the part gets no pointer
+    to is an undefined hidden symbol, which stops the link."""
+    names = runtime_globals(guest_h)
+    reads = "".join(f"    seen[{k}] = &{name};\n" for k, name in enumerate(names))
+    return f"void probe_globals(const volatile void *volatile *seen) {{\n{reads}}}\n"
+
+
 def check(game: str, kit_dir: Path, out: Path) -> None:
-    """The kit and the tools work together: a file that includes what a translation does,
-    compiled and linked as the part is, for each program (the APK's build runs it with the host's Zig)."""
+    """The kit and the tools work together: a file that includes what a translation does and, on
+    Android, reaches the runtime's globals, compiled and linked as the part is, for each program
+    (the APK's build runs it with the host's Zig)."""
     meta = read_kit(kit_dir, game)
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
@@ -538,6 +564,16 @@ def check(game: str, kit_dir: Path, out: Path) -> None:
                          + f"int {program['entry']}(void) {{ return (int)sqrtf(4.0f); }}\n")
         sources[program["folder"]] = [probe]
     entry = write_entry(meta, out)
+    if meta["system"] == "android":
+        guest_h = next((kit_dir / "include").glob("*/openrac/guest.h")).read_text(encoding="utf-8")
+        reach = out / "globals.c"
+        reach.write_text('#include "openrac/guest.h"\n' + globals_probe(guest_h))
+        entry.append(reach)
+        if len(meta["programs"]) == 1:
+            # The pointers are in the entry, which only a part of several programs has here.
+            pointers = out / "entry.c"
+            pointers.write_text(asmext.part_entry_text([]))
+            entry.append(pointers)
     if entry:
         sources[meta["programs"][0]["folder"]] += entry
     probe_meta = dict(meta)

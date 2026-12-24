@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import re
 import struct
 import sys
 import tempfile
@@ -17,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import call_copies_rac3  # noqa: E402
 import ctype  # noqa: E402
-from program import Function, Program, Signature, call_copy  # noqa: E402
+from program import Function, Program, Signature, call_copy, inherit_results, read_call_copies, tail_callee  # noqa: E402
 
 NOP, JR_RA = 0, 0x03E00008
 
@@ -217,6 +218,17 @@ class MisnamedCalleeTest(unittest.TestCase):
         program.places["func_L01_004EF840"].append((8, 0x4D1000))
         self.assertIsNone(call_copy(program, "func_L08_004D1D30", "func_L01_004EF840"))
 
+    def test_a_listed_misnamed_call_takes_the_discs_wrapper(self):
+        program = Program()
+        with tempfile.TemporaryDirectory() as d:
+            made, named = Path(d) / "call_copies.tsv", Path(d) / "misnamed_calls.tsv"
+            made.write_text("# generated\n")
+            named.write_text("# by hand\nfunc_a\tfunc_b\t22\t00001000\t80\t00001100\t00000000\t14\n")
+            read_call_copies(made, program, named)
+        program.call_copies_same_shape = True  # neither function has a shape here: the row is enough
+        self.assertEqual(call_copy(program, "func_a", "func_b"), (22, 0x1000, 80, 0x1100, 0))
+        self.assertEqual(program.misnamed_calls, {("func_a", "func_b"): 0x1100})
+
 
 if __name__ == "__main__":
     unittest.main()
@@ -248,6 +260,44 @@ class FrontEndNamesInLevels(unittest.TestCase):
         self.assertEqual(program.level_copy_named(unit, "fe_func_003C2880_003D0910"), "func_L01_00439300")
         # Only an address after it: a longer name is someone else's.
         self.assertIsNone(program.level_copy_named(unit, "fe_func_0038CB00_extra"))
+
+    def test_a_closing_call_is_the_levels_copy_the_port_wrote(self):
+        # func_L01_003AABB0 closes with func_003C7C38, MobyProc's matrices, whose copy is host C. Read as
+        # the boot program's function of that name, which returns a number, the caller returned one too.
+        def of(name: str, result: str, unit: str | None, tail: str | None = None) -> Function:
+            return Function(name, Signature(ctype.Base(result), []), unit, tail=tail)
+
+        program = Program()
+        program.kind_renames = {"func_003C7C38": "func_L01_0043C710"}
+        program.host = {"func_L01_0043C710"}
+        caller = of("func_L01_003AABB0", "void", "src/levels/shared/L01_003A4970.c", "func_003C7C38")
+
+        for f in (caller, of("func_L01_0043C710", "void", None), of("func_003C7C38", "int", "src/boot_elf/text/3C7368.c")):
+            program.functions[f.symbol] = f
+
+        self.assertEqual(tail_callee(program, caller).symbol, "func_L01_0043C710")
+        self.assertEqual(inherit_results(program), [])
+
+    def test_a_closing_call_is_never_the_levels_own_function_at_that_number(self):
+        # NTSC-U: func_L01_004AD960 closes with frontbin's func_003C9888, whose copy in the level is void.
+        # Level 1 has a function of its own at 0x003C9888, which returns a number.
+        def of(name: str, result: str, unit: str | None, tail: str | None = None) -> Function:
+            return Function(name, Signature(ctype.Base(result), []), unit, tail=tail)
+
+        program = Program()
+        program.level_short_names = re.compile(r"^func_(?P<addr>[0-9A-F]{8})$")
+        program.by_place = {(1, 0x003C9888): "func_L01_003C9888"}
+        program.kind_renames = {"func_003C9888": "func_L01_004AD818"}
+        copy = of("func_L01_004AD818", "void", None)
+        caller = of("func_L01_004AD960", "void", "src/levels/shared/L01_004B14C8.c", "func_003C9888")
+
+        for f in (caller, copy, of("func_L01_003C9888", "int", "src/levels/shared/L01_003C9000.c")):
+            program.functions[f.symbol] = f
+
+        self.assertEqual(inherit_results(program), [])
+        copy.unit = "<asm>"  # the assembly stage translated it
+        self.assertEqual(tail_callee(program, caller).symbol, "func_L01_004AD818")
+        self.assertEqual(inherit_results(program), [])
 
 
 class Vu0AssemblyFromRetail(unittest.TestCase):

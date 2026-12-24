@@ -1,0 +1,4 @@
+# The checks of c_checks.tsv, for hand C whose trials must not put other values into the globals its code names:
+# func_001235B8's are texts, with its switch's table behind the last (discdiff.py runs the row with --gen too).
+# name	instructions run	args	seed file (checks/)	run on the disc's side	note
+func_001235B8	1398	pppp	printf.h	func_00131C68,func_001313A0,func_00131B50	10 more run with 4000 trials; the other 28 are padding and a switch's default no number base reaches
