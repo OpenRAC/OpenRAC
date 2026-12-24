@@ -5010,7 +5010,7 @@ void keep_tick(
     k.live = std::move(mobys.live);
     k.live_views = std::move(mobys.live_views);
     k.target_mobys = std::move(mobys.target_mobys);
-    k.texture_variant = g->render.profile->texture_variant(ram);
+    k.texture_variants = g->render.profile->texture_variants(ram);
     k.addresses = std::move(mobys.addresses);
     k.joints = std::move(mobys.joints);
     k.palette = std::move(mobys.palette);

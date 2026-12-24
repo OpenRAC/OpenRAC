@@ -764,18 +764,26 @@ void LevelScene::submit_instances(
     );
 }
 
-void LevelScene::set_variant(int number) {
-    // A level with no swappable texture, or a paint job it does not have, keeps the one bound.
-    if (m_variant_image < 0 || number < 0
-        || static_cast<std::size_t>(number) >= m_variants.size()) {
-        return;
-    }
+void LevelScene::set_variants(const TextureVariants& numbers) {
+    // Each texture the game swaps.
+    for (std::size_t i = 0; i < m_swaps.size(); ++i) {
+        const TextureSwap& swap = m_swaps[i];
+        const int number = numbers[i];
 
-    auto& texture = m_textures[static_cast<std::size_t>(m_variant_image)];
-    const auto selected = m_variants[static_cast<std::size_t>(number)];
-    if (texture != selected) {
-        texture = selected;
-        ++m_static_generation;
+        // A level without the texture, or a picture it does not have, keeps the one bound.
+        if (swap.image < 0 || number < 0
+            || static_cast<std::size_t>(number) >= swap.variants.size()) {
+            continue;
+        }
+
+        auto& texture = m_textures[static_cast<std::size_t>(swap.image)];
+        const auto selected = swap.variants[static_cast<std::size_t>(number)];
+
+        // What was drawn with the old picture is out of date.
+        if (texture != selected) {
+            texture = selected;
+            ++m_static_generation;
+        }
     }
 }
 

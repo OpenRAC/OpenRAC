@@ -740,10 +740,10 @@ public:
 
     // The paint job on his ship: func_002926B8 loads one of the 18 over the ship's picture (the
     // level's load by 0x001A7AF2, the Ship Shack's preview by the one shown) and keeps its number.
-    [[nodiscard]] int texture_variant(std::span<const std::uint8_t> ram) const override {
-        const auto paint = at<std::int32_t>(ram, m_release.ship_paint);
-
-        return paint >= 0 && paint < kShipPaints ? paint : -1;
+    [[nodiscard]] scene::TextureVariants texture_variants(
+        std::span<const std::uint8_t> ram
+    ) const override {
+        return {scene::known_variant(at<std::int32_t>(ram, m_release.ship_paint), kShipPaints), -1};
     }
 
     [[nodiscard]] bool interpolates_effect_quads() const override { return true; }

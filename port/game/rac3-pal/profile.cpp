@@ -649,6 +649,13 @@ constexpr int kShipScene = 5;
 constexpr std::uint32_t kShipPaint = 0x0016C5B0;
 constexpr std::int32_t kShipPaints = 32;
 
+// Clank's skin: clank_texture_load (Veldin's 0x00425FE0) loads skin n over his picture, 0 his own
+// and 1 the secret agent's suit, which Holostar Studios and the cheats menu ask for, and keeps n at
+// 0x001D4BA0 (-1 before the first load), on both discs; the export writes both (extractor/port.py
+// "clank_skins", levels format 15).
+constexpr std::uint32_t kClankSkin = 0x001D4BA0;
+constexpr std::int32_t kClankSkins = 2;
+
 // The game's profile: its memory read by program, and the display list it sends.
 class Profile final : public host::GameProfile {
 public:
@@ -876,17 +883,20 @@ public:
         return scene::PointLightRules::ByLuminance;
     }
 
-    // The paint job on his ship, the one texture_slot_load loaded (Going Commando's 9d978896b):
-    // the scene binds that variant of the ship's picture.
-    [[nodiscard]] int texture_variant(std::span<const std::uint8_t> ram) const override {
-        const auto paint = at<std::int32_t>(ram, kShipPaint);
-
-        return paint >= 0 && paint < kShipPaints ? paint : -1;
-    }
-
     // The gameplay subjects enhanced lighting gives its rim (Going Commando's 3741a2d76).
     [[nodiscard]] bool gameplay_essential(int class_id) const override {
         return essential_moby(class_id);
+    }
+
+    // The paint job on his ship and Clank's skin, the ones the game loaded: the scene binds those
+    // pictures.
+    [[nodiscard]] scene::TextureVariants texture_variants(
+        std::span<const std::uint8_t> ram
+    ) const override {
+        return {
+            scene::known_variant(at<std::int32_t>(ram, kShipPaint), kShipPaints),
+            scene::known_variant(at<std::int32_t>(ram, kClankSkin), kClankSkins)
+        };
     }
 
     [[nodiscard]] bool hero_shadow_in_sets() const override { return true; }

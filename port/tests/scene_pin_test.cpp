@@ -1189,7 +1189,8 @@ void write_placement_level(const fs::path& dir) {
             R"("billboard":{{"mesh":"square.gltf"}},"relight":{{"normals":{}}}}}}},)"
             R"("moby":{{"817":{{"mesh":"square.gltf"}},"5":{{"bake_static":false}}}}}},)"
             R"("placements":"placements.json","ship_paints":{{"texture":"textures/paint.png",)"
-            R"("paints":["textures/paint_b.png",3]}}}})",
+            R"("paints":["textures/paint_b.png",3]}},"clank_skins":{{"texture":"textures/paint.png",)"
+            R"("skins":["textures/paint.png","textures/paint_b.png"]}}}})",
             light_sets(),
             counting(96, -40)
         )
@@ -1430,11 +1431,20 @@ std::string placements_text(const scene::LevelData& level) {
         "bounds {} {} variant {}",
         nums(level.bounds_min.data(), 3),
         nums(level.bounds_max.data(), 3),
-        level.variant_image
+        level.swapped_textures[scene::kShipPaintSwap].image
     );
 
     // Each paint.
-    for (const int v : level.variant_images) {
+    for (const int v : level.swapped_textures[scene::kShipPaintSwap].images) {
+        text += std::format(" {}", v);
+    }
+
+    const scene::SwappedTexture& clank = level.swapped_textures[scene::kClankSkinSwap];
+
+    text += std::format(" clank {}", clank.image);
+
+    // Each of Clank's skins.
+    for (const int v : clank.images) {
         text += std::format(" {}", v);
     }
 
@@ -1511,7 +1521,7 @@ constexpr std::string_view kLevelPlacementsPin =
     "2.0000 vertex true average true diffuse 0.5000\n"
     "material image -1 emission 0.0000 0.0000 0.0000 emission_image -1 bake -1.0000 contrast "
     "1.0000 vertex false average true diffuse 1.0000\n"
-    "bounds -4.2500 -0.2500 0.0000 3.0000 6.0000 7.0000 variant 0 1 -1\n"
+    "bounds -4.2500 -0.2500 0.0000 3.0000 6.0000 7.0000 variant 0 1 -1 clank 0 0 1\n"
     "mod true ''\n"
     "models 12 vertices 68 overridden 8 0 pvs 0 background 0.2000 0.4000 0.8000 light_sets "
     "256\n"
@@ -1561,7 +1571,7 @@ constexpr std::string_view kLevelPlacementsPin =
     "1.0000 vertex false average true diffuse 1.0000\n"
     "material image -1 emission 0.0000 0.0000 0.0000 emission_image -1 bake -1.0000 contrast "
     "1.0000 vertex false average true diffuse 1.0000\n"
-    "bounds -4.2500 -0.2500 0.0000 4.0000 4.0000 3.0000 variant 0 2 -1\n"
+    "bounds -4.2500 -0.2500 0.0000 4.0000 4.0000 3.0000 variant 0 2 -1 clank 0 0 2\n"
     "false 'DIR/mod/level_03/animated.json: unknown literal at offset 0'\n"
     "false 'animated.json must use format 1 and contain an objects array'\n"
     "false 'animated.json objects must be objects'\n"

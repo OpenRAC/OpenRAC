@@ -394,7 +394,7 @@ void upload_instances(SceneFrame& frame) {
         frame.owner.temporal->set_scene(drawn, palette);
     }
 
-    frame.owner.scene.set_variant(frame.scene.texture_variant);
+    frame.owner.scene.set_variants(frame.scene.texture_variants);
     frame.owner.scene.set_moby_instances(drawn, palette);
 
     // Views of the live mobys read the drawn list this frame.

@@ -361,14 +361,22 @@ void lights_from_each_programs_bank() {
     g_overlay = 39;
     CHECK(profile.occlusion_mask() == 0u);
     g_overlay = 0;
-    // His ship's paint job, kept by texture_slot_load at 0x0016C5B0.
+    // His ship's paint job, kept by texture_slot_load at 0x0016C5B0, and Clank's skin, kept by
+    // clank_texture_load at 0x001D4BA0.
     {
         std::vector<std::uint8_t> ram(0x02000000, 0);
-        CHECK(profile.texture_variant(ram) == 0);
+        const scene::TextureVariants first{0, 0};
+        const scene::TextureVariants changed{7, 1};
+        const scene::TextureVariants none{-1, -1};
+
+        CHECK(profile.texture_variants(ram) == first);
         ram[0x0016C5B0] = 7;
-        CHECK(profile.texture_variant(ram) == 7);
+        ram[0x001D4BA0] = 1;
+        CHECK(profile.texture_variants(ram) == changed);
+        CHECK(host::game_profile("rac3-ntsc").texture_variants(ram) == changed);
         ram[0x0016C5B0] = 40;
-        CHECK(profile.texture_variant(ram) == -1);
+        ram[0x001D4BA0] = 2;
+        CHECK(profile.texture_variants(ram) == none);
     }
     // The rim's gameplay subjects: the hero, the crates, the ammo pickups.
     CHECK(profile.gameplay_essential(0));

@@ -1302,7 +1302,7 @@ void LevelScene::keep_level_lights(const LevelData& level) {
     }
 }
 
-// Adds the white texture, the level's textures and its variant images.
+// Adds the white texture, the level's textures and the pictures of its swapped ones.
 void LevelScene::add_level_textures(const LevelData& level, renderer::TexturePool& textures) {
     renderer::Rgba8Image white(1, 1);
 
@@ -1311,21 +1311,26 @@ void LevelScene::add_level_textures(const LevelData& level, renderer::TexturePoo
     m_near_shadow_sources_static = level.mod_roots.empty() && !level.overridden_models;
     m_near_shadow_state_valid = false;
     add_textures(level, 0, textures);
-    m_variant_image = -1;
-    m_variants.clear();
+    m_swaps = {};
 
-    // Variant textures are used only when the level names a valid variant image.
-    if (level.variant_image >= 0
-        && static_cast<std::size_t>(level.variant_image) < m_textures.size()) {
-        m_variant_image = level.variant_image;
+    // Each texture the game swaps that the level names with a valid image.
+    for (std::size_t i = 0; i < m_swaps.size(); ++i) {
+        const SwappedTexture& swapped = level.swapped_textures[i];
 
-        // Each variant image becomes its texture, or the variant image's own texture when it is not
-        // valid.
-        for (const int image : level.variant_images) {
-            m_variants.push_back(
+        // Without one there is nothing to swap.
+        if (swapped.image < 0 || static_cast<std::size_t>(swapped.image) >= m_textures.size()) {
+            continue;
+        }
+
+        m_swaps[i].image = swapped.image;
+        m_swaps[i].own = m_textures[static_cast<std::size_t>(swapped.image)];
+
+        // Each picture becomes its texture, or the faces' own one when it is not valid.
+        for (const int image : swapped.images) {
+            m_swaps[i].variants.push_back(
                 image >= 0 && static_cast<std::size_t>(image) < m_textures.size()
                     ? m_textures[static_cast<std::size_t>(image)]
-                    : m_textures[static_cast<std::size_t>(m_variant_image)]
+                    : m_swaps[i].own
             );
         }
     }
@@ -2069,6 +2074,13 @@ void LevelScene::draw_mobys(
 }
 
 void LevelScene::release_textures(renderer::TexturePool& textures) {
+    // Each swapped image gets its own texture back, so the loop below frees that one too.
+    for (const TextureSwap& swap : m_swaps) {
+        if (swap.image >= 0 && static_cast<std::size_t>(swap.image) < m_textures.size()) {
+            m_textures[static_cast<std::size_t>(swap.image)] = swap.own;
+        }
+    }
+
     // An image that failed to load shares m_white, and remove() ignores a handle freed already.
     for (const renderer::TextureHandle texture : m_textures) {
         textures.remove(texture);
@@ -2077,7 +2089,7 @@ void LevelScene::release_textures(renderer::TexturePool& textures) {
     textures.remove(m_white);
     m_textures.clear();
     m_motion_opaque_images.clear();
-    m_variants.clear();
+    m_swaps = {};
     m_white = 0;
 }
 

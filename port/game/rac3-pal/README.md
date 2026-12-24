@@ -762,7 +762,9 @@ his slot holds its packet table. (11) adds the gameplay copy the probe baker
 plans enhanced lighting from (`bake-inputs/gameplay.bin`), as Going Commando's 18. (12) adds the
 reviewed glowing textures and the levels' sun sets, as Going Commando's 19. (13) adds level 97, the loading
 screen's ship scene (below). (14) adds the liquid surfaces the baker lights from
-(`bake-inputs/liquids.json`), as Going Commando's 20. (17) adds level 97's sky, the loading screen's
+(`bake-inputs/liquids.json`), as Going Commando's 20. (15) adds the ship's paint jobs and Clank's two
+skins (manifest `"ship_paints"`, `"clank_skins"`), which the window binds by the number the game keeps
+(`profile.cpp` `texture_variants`): skin 1 is the secret agent's suit. (17) adds level 97's sky, the loading screen's
 stars and galaxy (below). (18) marks the tie materials the game blends opaque whatever their texels'
 alpha (ALPHA_1 0x20, Cs; glTF extras `"opaque"`, `extractor/ties.py`), which the window draws solid
 where a picture below full alpha would make a material part-transparent: the Galactic Rangers'

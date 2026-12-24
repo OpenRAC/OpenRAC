@@ -33,6 +33,7 @@
 #include "renderer/textures/texture.h"
 #include "renderer/textures/texture_pack.h"
 #include "scene/pvs.h"
+#include "scene/texture_swaps.h"
 #include "scene/tie_relight.h"
 
 namespace openrac::renderer {
@@ -368,6 +369,13 @@ struct DirectionalLightDefaults {
     float intensity = 1.f;
 };
 
+// A texture the game swaps in place by loading another picture over it: the image the faces use (-1
+// none) and each one it can be, by the game's number (-1 where one is missing).
+struct SwappedTexture {
+    int image = -1;
+    std::vector<int> images;
+};
+
 // Everything one level holds for the viewer and the game's renderer: meshes, textures, placements
 // and the lighting data, filled by load_level.
 struct LevelData {
@@ -501,11 +509,8 @@ struct LevelData {
     Vec3 bounds_max{};
     // How many textures could not be read.
     int missing_images = 0;
-    // A texture the game swaps in place (manifest "ship_paints": Going Commando's ship paint jobs,
-    // which the game loads over one texture): the image the faces use (-1 none) and each one it can
-    // be, by the game's number (-1 where one is missing).
-    int variant_image = -1;
-    std::vector<int> variant_images;
+    // The textures the game swaps in place, by kind (scene/texture_swaps.h).
+    std::array<SwappedTexture, kTextureSwaps> swapped_textures;
 
     // Render-only LOD models use the original model's material and class identities.
     [[nodiscard]] std::uint32_t material_model(std::uint32_t model) const {

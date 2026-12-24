@@ -43,6 +43,7 @@ package P2-39b).
 | [`shader_recipes.h`](shader_recipes.h) | The scene shaders' assembly, shared by the runtime upload and the CPU-only variant compiler |
 | [`tie_relight.h`](tie_relight.h) | Going Commando's tie lighting again at run time, for a tie the game moves |
 | [`point_light_rules.h`](point_light_rules.h) | How a game's point lights light mobys, terrain, ties and shrubs |
+| [`texture_swaps.h`](texture_swaps.h) | The textures a game swaps in place: the ship's paint, Clank's skin |
 | [`shrub_draw.h`](shrub_draw.h) | What the game's shrub renderer draws of one shrub instance in a frame |
 | [`shadow_draws.h`](shadow_draws.h) | The shadow casters' draw lists: index ranges per mesh, cut into chunks with bounds for culling |
 | [`shadow_scroll.h`](shadow_scroll.h) | A scrolling shadow map, used as a torus so only newly exposed strips are redrawn |

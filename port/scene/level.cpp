@@ -3623,20 +3623,23 @@ void level_bounds(LevelData& out) {
     }
 }
 
-// Reads a texture the game swaps in place (Going Commando's ship paint jobs): the image its faces
-// use and every one it can be, which the window binds in its place (LevelScene::set_variant).
-void read_ship_paints(LevelLoad& load) {
-    const json::Value& paints = load.manifest["ship_paints"];
+// Reads a texture the game swaps in place (manifest entry `entry`, its pictures under `pictures`)
+// into `swapped`: the image its faces use and every one it can be, which the window binds in its
+// place (LevelScene::set_variants).
+void read_swapped_texture(
+    LevelLoad& load, const std::string& entry, const std::string& pictures, SwappedTexture& swapped
+) {
+    const json::Value& swap = load.manifest[entry];
 
-    // Only a level with ship paints has them.
-    if (!paints.is_object() || !paints["texture"].is_string()) {
+    // Only a level whose classes wear the texture has the entry.
+    if (!swap.is_object() || !swap["texture"].is_string()) {
         return;
     }
 
     LevelData& out = load.out;
     const auto& images = out.image_paths;
 
-    const std::string used = override_of(load.dir / paints["texture"].string(), out, nullptr)
+    const std::string used = override_of(load.dir / swap["texture"].string(), out, nullptr)
                                  .lexically_normal()
                                  .generic_string();
 
@@ -3645,12 +3648,12 @@ void read_ship_paints(LevelLoad& load) {
         return;
     }
 
-    out.variant_image = image_index(load.dir / paints["texture"].string(), out);
+    swapped.image = image_index(load.dir / swap["texture"].string(), out);
 
-    // Each paint, by the game's number; -1 for an entry that is not a file name.
-    for (const json::Value& paint : paints["paints"].items()) {
-        out.variant_images.push_back(
-            paint.is_string() ? image_index(load.dir / paint.string(), out) : -1
+    // Each picture, by the game's number; -1 for an entry that is not a file name.
+    for (const json::Value& picture : swap[pictures].items()) {
+        swapped.images.push_back(
+            picture.is_string() ? image_index(load.dir / picture.string(), out) : -1
         );
     }
 }
@@ -3813,14 +3816,15 @@ void load_optional_shrub_billboards(LevelData& level) {
     }
 }
 
-// Finishes the level once its parts are read: the bounds, the ship paints, the logs, the PVS grid
-// dropped after edits, then the caller's geometry (`prepare_geometry`, when given), the chrome and
-// the material overrides, and the pack's HUD and effect pictures.
+// Finishes the level once its parts are read: the bounds, the swapped textures, the logs, the PVS
+// grid dropped after edits, then the caller's geometry (`prepare_geometry`, when given), the chrome
+// and the material overrides, and the pack's HUD and effect pictures.
 void finish_level(LevelLoad& load, void (*prepare_geometry)(LevelData&)) {
     LevelData& out = load.out;
 
     level_bounds(out);
-    read_ship_paints(load);
+    read_swapped_texture(load, "ship_paints", "paints", out.swapped_textures[kShipPaintSwap]);
+    read_swapped_texture(load, "clank_skins", "skins", out.swapped_textures[kClankSkinSwap]);
 
     // Log how much a mod replaced, when it replaced anything.
     if (out.overridden_models > 0 || out.overridden_images > 0) {

@@ -243,9 +243,10 @@ public:
     // Replaces a layer's instances (live mobys, each frame).
     void set_instances(Layer layer, const std::vector<Instance>& instances);
 
-    // Draws the faces of the level's swapped texture (LevelData::variant_image: Going Commando's
-    // ship paint jobs) with the game's `number`; one the level does not have leaves the one bound.
-    void set_variant(int number);
+    // Draws the faces of each of the level's swapped textures (LevelData::swapped_textures) with
+    // the picture of the game's number in `numbers`; one the level does not have leaves the one
+    // bound.
+    void set_variants(const TextureVariants& numbers);
 
     // Draw distance (settings.h) for the ties and shrubs, from the camera at `eye` seeing through
     // `projection`: those beyond their draw distances (LevelData::draw_distances) times `scale` left
@@ -1348,9 +1349,16 @@ private:
     std::vector<Material> m_materials;  // The level's materials, then those added after.
     std::vector<renderer::TextureHandle> m_textures;  // by image
     std::vector<bool> m_motion_opaque_images;         // All texels guaranteed to have full alpha.
-    // The swapped texture's image (-1 none) and the handle of each variant, by the game's number.
-    int m_variant_image = -1;
-    std::vector<renderer::TextureHandle> m_variants;
+
+    // A texture the game swaps: its image (-1 none), that image's own texture, and the texture of
+    // each picture it can be, by the game's number.
+    struct TextureSwap {
+        int image = -1;
+        renderer::TextureHandle own = 0;
+        std::vector<renderer::TextureHandle> variants;
+    };
+
+    std::array<TextureSwap, kTextureSwaps> m_swaps;
     renderer::TextureHandle m_white = 0;  // A white texture for materials with no image.
     std::array<std::vector<Group>, kLayerCount> m_groups;  // Each layer's drawn groups.
     // The groups a live layer does not draw this frame, kept for the frames it does (set_instances).
@@ -1977,7 +1985,8 @@ private:
     void mark_glow_primitives(const LevelData& level);
     // Keeps the level's materials and light sets, and its directional lights from them.
     void keep_level_lights(const LevelData& level);
-    // Adds the white texture, the level's textures and its variant images to `textures`.
+    // Adds the white texture, the level's textures and the pictures of its swapped ones to
+    // `textures`.
     void add_level_textures(const LevelData& level, renderer::TexturePool& textures);
     // Records each model's distinct material slots, and whether any is cutout or metal.
     void prepare_classic_materials();
