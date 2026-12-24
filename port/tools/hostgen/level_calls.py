@@ -15,6 +15,7 @@ this reads every call in the generated C, with no disc:
 
 --baserom LEVELS (the level programs' folder, NN_*.elf) also names the function the caller's own jal
 reaches there. The remedy is a place of the called name in hostgen.json "more_places".
+Only for the same code: for a look-alike (the decompilation's split_places.tsv), misnamed_calls.tsv.
 
 --levels-below N leaves out callers whose first place is in level N or above: the multiplayer
 levels, which another executable runs. Exit 1 when a call is found, 77 when the generated C is missing.

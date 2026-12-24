@@ -225,6 +225,23 @@ class Rac3MultiplayerBuildConfig(unittest.TestCase):
                          if m and int(m.group(1) or m.group(2)) not in levels]
                 self.assertEqual(stray, [])
 
+    def test_more_places_keep_the_look_alikes_apart(self):
+        """The decompilation's split_places.tsv lists places whose code is a look-alike of a function with another
+        field offset. more_places gave some back to that function, which then ran there in place of the level's
+        own: Annihilation Nation's arena reset read Starship Phoenix's fields and crashed."""
+        for region, levels in (("pal", "levels"), ("ntsc", "us/levels")):
+            table = DECOMP / "config" / levels / "split_places.tsv"
+            if not table.is_file():
+                self.skipTest("rac3-decomp is not checked out")
+            rows = [line.split("\t") for line in table.read_text(encoding="utf-8").splitlines()
+                    if line and not line.startswith("#")]
+            apart = {(name, place) for name, places, *_ in rows for place in places.split(",")}
+            with self.subTest(region=region):
+                more = hostgen.load_config(GAMES / f"rac3-{region}/hostgen.json")["more_places"]
+                joined = [(name, place) for name, places in more.items() for place in places.split(",")
+                          if (name, place) in apart]
+                self.assertEqual(joined, [])
+
     def test_pals_double_helpers_keep_all_64_bits(self):
         """libgcc's double routines, and what is built on them, take and give doubles, as dp-bit.c has them: an
         `int` in place of one cut every number to its low 32 bits, and a rating never changed. Each is the

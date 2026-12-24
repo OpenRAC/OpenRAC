@@ -267,6 +267,8 @@ the level's code calls there. When this is another row of the catalogue with the
 translated C calls an address of the other level. [level_calls.py](level_calls.py) reads every call of the
 generated C against the catalogue and prints these; with the level programs (`--baserom`) it also names the
 function the disc calls. The remedy is a place of the called name in hostgen.json `"more_places"`.
+Only for the same code: a place the decompilation's `split_places.tsv` keeps apart differs in a field offset,
+and the called function would run there in place of the level's own (`tables/misnamed_calls.tsv` is for those).
 
 ```sh
 python3 port/tools/hostgen/level_calls.py --game port/game/rac3-ntsc/hostgen.json --levels-below 39 \

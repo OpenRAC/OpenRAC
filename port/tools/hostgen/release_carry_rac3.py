@@ -407,6 +407,14 @@ def misnamed_calls(rows: list[list[str]], name: Callable[[str], str], places: di
     return out
 
 
+def own_misnamed_calls(text: str, carried: list[list[str]]) -> list[list[str]]:
+    """The rows of the release's misnamed_calls.tsv (TEXT) that PAL's do not give (CARRIED): calls in C NTSC-U
+    has for itself (rac3-decomp's src/us), kept by hand."""
+    have = {tuple(row[:2]) for row in carried}
+    return [row for line in text.splitlines() if line and not line.startswith("#")
+            if tuple((row := line.split("\t"))[:2]) not in have]
+
+
 def level_data(names: str) -> dict[tuple[int, str], str]:
     """(level, PAL's address of a global of that level) -> NTSC-U's, from the text of config/us/levels/names.tsv
     (level, the C's name of a global, its value). A name of another level's datum says nothing of this one's."""
@@ -444,8 +452,10 @@ def write_copy_tables(source: Path, names: Names) -> None:
                           {n: (size, dict(reversed(at))) for n, size, at in catalogue(source / "config/us/levels/functions.tsv")},
                           *(lambda level, at, size, of=of: words(of[level], at, size) for of in programs))
     head = "".join(line + "\n" for line in text.splitlines() if line.startswith("#"))
-    (RELEASE / "tables/misnamed_calls.tsv").write_text(head + "".join("\t".join(r) + "\n" for r in rows),
-                                                       encoding="utf-8", newline="\n")
+    path = RELEASE / "tables/misnamed_calls.tsv"
+    rows += own_misnamed_calls(path.read_text(encoding="utf-8") if path.is_file() else "", rows)
+    path.write_text(head + "".join("\t".join(r) + "\n" for r in rows),
+                    encoding="utf-8", newline="\n")
 
 
 def both_programs(source: Path) -> set[str]:

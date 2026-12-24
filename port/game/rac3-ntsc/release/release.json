@@ -238,17 +238,10 @@
       "func_L01_004026A0": "03:003EFF28,11:003DC210,16:00412630,23:003E5828",
       "func_L01_004D4B48": "23:004B64A0",
       "func_L01_00402560": "03:003EFD70,03:003EFF28,11:003DC058,11:003DC210,16:00412630,23:003E5670,23:003E5828",
-      "func_L01_003A5430": "02:0034B958,05:0035C2D8,10:003559C8,11:003A2C28,14:0035E7A8,22:003558C0,34:0034FCB8",
-      "func_L02_0034ECF8": "04:003CC838,28:00392CB8",
-      "func_L02_00350670": "28:0039B620",
-      "func_L02_003A3218": "08:003A1E90,28:0039D250",
-      "func_L03_0032D348": "07:00333E48",
-      "func_L03_0032E6C8": "07:00331900",
-      "func_L03_003A06C8": "07:003D5F10",
       "func_L01_003EBE40": "23:004F6258",
       "func_L01_004A7978": "04:004B70D0,06:0048ADF0,11:0047D620,16:004B8A00,19:0049BBB8,22:004ADF98"
     },
-    "more_places_why": "rac3-pal's are PAL's places: the Vid-comic password panel's getter and clear (Phoenix 03, Insomniac Museum 24), the help box's flag setter (Holostar Studios as Clank, 23) and the draw callback adder (03, 11, 16, 23) are filed under another row; the real twins at NTSC-U's places. The rows from func_L01_00402560 on: C that names a function with no place in its own level, whose code there is another row of the same instructions (rac3-decomp's build links the name to it); each place is the one the caller's jal reaches on the disc (level_calls.py lists such calls). Without them Annihilation Nation's enemies called Starship Phoenix's address when they gave up their attack slot (func_L07_003AA4C0, func_L03_0032D348), and the draw callbacks of 03, 11, 16 and 23 went to the first level's adder",
+    "more_places_why": "rac3-pal's are PAL's places: the Vid-comic password panel's getter and clear (Phoenix 03, Insomniac Museum 24), the help box's flag setter (Holostar Studios as Clank, 23) and the draw callback adder (03, 11, 16, 23) are filed under another row; the real twins at NTSC-U's places. The rows from func_L01_00402560 on: C that names a function with no place in its own level, whose code there is another row of the same instructions (rac3-decomp's build links the name to it); each place is the one the caller's jal reaches on the disc (level_calls.py lists such calls). Without them the draw callbacks of 03, 11, 16 and 23 went to the first level's adder. Not here: the look-alikes the decompilation's split_places.tsv keeps apart, whose callers misnamed_calls.tsv and call_copies.tsv send to the level's own (Annihilation Nation's arena reset ran Starship Phoenix's func_L03_0032E6C8 and crashed)",
     "defines": [
       "INCLUDE_ASM_H",
       "ASM_FUNC(FOLDER,NAME)=extern int openrac_asm_##NAME",

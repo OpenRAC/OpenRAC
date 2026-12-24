@@ -255,6 +255,12 @@ class MisnamedCalls(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.rows([0, self.jal(0x003A8000), 0, 0, 0])
 
+    def test_the_releases_own_rows_stay(self):
+        """A call in C only NTSC-U has is in no row of PAL's: writing the table again keeps it."""
+        own = ["func_L07_003AA4C0", "func_L03_0032D348", "7", "003AA4C0", "1464", "00333E48", "00000000", "171"]
+        text = "# head\n" + "\t".join(self.row) + "\n" + "\t".join(own) + "\n"
+        self.assertEqual(carry.own_misnamed_calls(text, [self.row]), [own])
+
 
 class LevelData(unittest.TestCase):
     def test_a_levels_own_names_give_the_releases_address(self):
