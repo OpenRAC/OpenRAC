@@ -24,10 +24,14 @@ struct GrainSpec {
     std::uint32_t type;                    // The grain's type number.
     std::int32_t delay = 0;                // The ticks before the grain runs.
     std::array<std::int16_t, 4> params{};  // The grain's first parameters; the rest stay zero.
+    std::uint16_t adsr2 = 0x1fc0;          // A tone's: held sustain, fastest linear release.
+    std::int8_t priority = 64;             // A tone's voice-steal priority.
 };
 
 // The grain types these tests write into their banks.
 constexpr std::uint32_t kTone = 1;
+constexpr std::uint32_t kLoopStart = 21;
+constexpr std::uint32_t kLoopEnd = 22;
 constexpr std::uint32_t kStop = 24;
 constexpr std::uint32_t kSetRegister = 30;
 constexpr std::uint32_t kTestRegister = 34;
@@ -51,7 +55,7 @@ void put_grain(ByteWriter& block, const GrainSpec& g) {
 
     // A tone names the sample and its envelope; other grains store their parameters.
     if (g.type == kTone) {
-        block.put<std::int8_t>(64);   // priority
+        block.put(g.priority);
         block.put<std::int8_t>(127);  // volume
         block.put<std::int8_t>(-60);  // a 48 kHz sample at note 60
         block.put<std::int8_t>(0);
@@ -61,7 +65,7 @@ void put_grain(ByteWriter& block, const GrainSpec& g) {
         block.put<std::int8_t>(2);
         block.put<std::int8_t>(2);
         block.put<std::uint16_t>(0x000f);  // fastest attack, full sustain
-        block.put<std::uint16_t>(0x1fc0);  // held sustain, fastest linear release
+        block.put(g.adsr2);
         block.put<std::uint16_t>(0);
         block.put<std::uint32_t>(0);  // the sample
     } else {
@@ -264,6 +268,27 @@ void stop_grain_releases_looping_tones() {
     }
 }
 
+// Checks that a script that keeps starting looped tones which fade by themselves (Up Your Arsenal's
+// arena crowd) does not use up the voices, so that a sound of low priority still plays.
+void faded_tones_free_their_voices() {
+    SoundPlayer p;
+    // A tone every 60 ticks, 0.25 s, each silent within 0.4 s.
+    const GrainSpec fading{kTone, 60, {}, 0x4e40, 20};
+    const auto bank = p.load_bank(make_bank({
+        {127, 0, 0, 1, {{kLoopStart}, fading, {kLoopEnd}}},
+        {127, 0, 0, 0, {{kTone, 0, {}, 0x1fc0, 0}}},
+    }));
+    const SoundHandle crowd = p.play(bank, 0);
+
+    // 60 tones: more than there are voices.
+    render_ticks(p, 60 * 60);
+    CHECK(p.playing(crowd) && active_voices(p) <= 2);
+    const SoundHandle effect = p.play(bank, 1);
+
+    render_ticks(p, 4);
+    CHECK(p.playing(effect) && p.unsupported().empty());
+}
+
 // Checks the instance limit with the mode where the oldest copy gives way and with neither mode.
 void instance_limits() {
     // Limit 1, the oldest gives way.
@@ -384,6 +409,7 @@ int main() {
     tone_on_and_off();
     registers_and_skips();
     stop_grain_releases_looping_tones();
+    faded_tones_free_their_voices();
     instance_limits();
     pausing_and_groups();
     pausing_keeps_envelopes();

@@ -126,6 +126,40 @@ void envelopes_as_rates() {
     CHECK(r.phase() == EnvelopePhase::Stopped);
 }
 
+// Checks that a looped voice whose sustain falls ends once it is silent, linear or exponential, and
+// that one whose sustain holds, rises or falls at the slowest rate plays on.
+void falling_sustain_ends_the_voice() {
+    const PcmData loop = decode_sample(sine(std::size_t{28} * 4, 28.0, true), 0);
+    Mixer m(1);
+    Voice& v = m.voice(0);
+
+    // Returns the frames `v` plays with the sustain of `adsr2`, 5 seconds at most.
+    const auto frames_played = [&](std::uint16_t adsr2) {
+        v.key_on(loop, 1.0f, envelope_shape(kAdsr1, adsr2));
+        int frames = 0;
+
+        // Mixes until the voice ends or the time is up.
+        while (v.active() && frames < 5 * 48000) {
+            m.mix();
+            ++frames;
+        }
+
+        return frames;
+    };
+
+    // Up Your Arsenal's arena crowd: linear, shift 14, step -8 + 1, so 7 / 8 of a step a frame.
+    // The decay's one step has halved the level before it: 16384 steps to fall.
+    CHECK(near(frames_played(0x4e40), 16384.0 / 0.875, 30.0));
+    CHECK(m.active_voices() == 0);
+    // Exponential, shift 10, step -8: 16 / 32768 of the level a frame, from a half to 1 / 32768.
+    CHECK(near(frames_played(0xca00), std::log(16384.0) / -std::log(1.0 - 16.0 / 32768.0), 60.0));
+    // Held at the slowest rate, rising or falling (the banks' usual loops), and rising fast.
+    CHECK(frames_played(kAdsr2) == 5 * 48000);
+    CHECK(frames_played(0x5fc0) == 5 * 48000);
+    CHECK(frames_played(0xdfc0) == 5 * 48000);
+    CHECK(frames_played(0x0000) == 5 * 48000);
+}
+
 // Checks note speeds at the console's rate and the PS1's, and the pitch bend's reach.
 void speeds() {
     // A sample at the console's rate (negative centre note) an octave up plays twice as fast.
@@ -244,6 +278,7 @@ void the_limiter() {
 int main() {
     samples_decode_once();
     envelopes_as_rates();
+    falling_sustain_ends_the_voice();
     speeds();
     voices_play_at_speed();
     the_limiter();

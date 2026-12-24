@@ -163,7 +163,8 @@ void Envelope::run() {
 
     m_level = m_level * m_factor + (slowed ? m_step * 0.25f : m_step);
 
-    // Each phase ends where its target is crossed; sustain has none and holds until the key off.
+    // Each phase ends where its target is crossed; a sustain that does not fall to silence holds
+    // until the key off.
     switch (m_phase) {
         case EnvelopePhase::Attack:
             // Full level reached: hold it there and go on to the decay.
@@ -183,6 +184,13 @@ void Envelope::run() {
             break;
         case EnvelopePhase::Sustain:
             m_level = std::clamp(m_level, 0.0f, 1.0f);
+
+            // Fallen to silence: the voice ends, as the library frees a voice whose envelope reads
+            // 0 (seen in 989snd's tick). A looped tone would otherwise hold its voice for good.
+            if (!m_shape.sustain_rises && m_level <= kSilent) {
+                stop();
+            }
+
             break;
         case EnvelopePhase::Release:
             // Released down to silence: the voice ends.
