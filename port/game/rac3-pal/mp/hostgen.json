@@ -5338,13 +5338,17 @@
     "func_L39_006AB6D0",
     "func_L39_006B6A80",
     "func_L39_006B6AA8",
-    "func_L39_006BA5C0"
+    "func_L39_006BA5C0",
+    "func_L39_006D8E90"
   ],
   "extra_params": {
     "#": "The parameters of a function whose C names none and hands its registers on, and which the port's own C calls too.",
     "func_L39_00688340": [
       "int",
       "int",
+      "int"
+    ],
+    "func_L39_006D8E90": [
       "int"
     ]
   },

@@ -473,10 +473,18 @@ static int latency(int client) {
     return 0x10000 + client * 408;
 }
 
+static int native_departure;
+
 static void membership(int args) {
     assert(GREF(gaddr, args + 4) == dme.conn);
     const int client = GREF(int, args + 8);
     events[event_count++] = GREF(int, args) == 1 ? -client : client;
+    /* net_client_event: a host that loses slot zero's player raises START there. */
+    const gaddr settings = GREF(gaddr, SETTINGS);
+    if (native_departure && GREF(int, args) == 1 && GREF(int16_t, settings + 0xE0) == client) {
+        GREF(int16_t, settings + 0xE0) = -1;
+        GREF(int16_t, settings + 0xF0) = 7;
+    }
 }
 
 static void destroy(int creator, int id) {
@@ -1890,6 +1898,56 @@ static void migration(void) {
     mp_net_party_frame();
     assert(!room.started && GREF(int16_t, at(GS_CLIENT, 0)) == 0);
     assert(GREF(int16_t, at(GS_CLIENT, 1)) == -1);
+    mp_net_party_gone();
+}
+
+/* A host that leaves the staging room hands it on. Its departure must not start the match. */
+static void staging_host_left(void) {
+    setup();
+    room.host = 20;
+    GREF(gaddr, SETTINGS) = 0x50000;
+    memset(G(0x50000), 0, 0x200);
+    memset(G(0x500E0), -1, 16);
+    GREF(int16_t, at(GS_CLIENT, 0)) = 1;
+    GREF(int16_t, at(GS_CLIENT, 1)) = 0;
+    const uint8_t change[] = {PARTY_HOST_CHANGED, 0, 0, 0, 10, 0, 0, 0, 1};
+    const uint8_t left[] = {PARTY_LEFT, 0, 0, 0, 20};
+    native_departure = 1;
+    assert(mp_net_enqueue(PACKET_PARTY, (reader){change, sizeof change}));
+    assert(mp_net_enqueue(PACKET_PARTY, (reader){left, sizeof left}));
+    dme_deliver();
+    native_departure = 0;
+    assert(room.host == 10 && room.count == 1 && !mp_net_match_locked());
+    assert(GREF(int16_t, at(GS_CLIENT, 0)) == 0 && GREF(int16_t, at(GS_CLIENT, 1)) == -1);
+    mp_net_party_frame();
+    assert(!room.started);
+    GREF(gaddr, SETTINGS) = 0;
+    mp_net_party_gone();
+}
+
+/* A member the server holds a slot for is away, and nobody takes a state that names it. */
+static void away_state(void) {
+    setup();
+    GREF(gaddr, SETTINGS) = 0x50000;
+    memset(G(0x50000), 0, 0x200);
+    memset(G(0x500E0), -1, 16);
+    GREF(int16_t, at(GS_CLIENT, 0)) = 0;
+    GREF(int16_t, at(GS_CLIENT, 1)) = 1;
+    read_members();
+    read_slots();
+    host_frame();
+    uint8_t bytes[STATE_BYTES];
+    const int both = pack(bytes);
+    assert(bytes[STATE_COUNT_AT] == 2);
+    room.m[1].away = 1;
+    read_members();
+    assert(pack(bytes) == both - STATE_PLAYER_BYTES - 8);
+    assert(bytes[STATE_COUNT_AT] == 1 && bytes[STATE_HEADER_BYTES + RECORD_CLIENT] == 0);
+    assert(get32(bytes + STATE_HEADER_BYTES + STATE_PLAYER_BYTES) == 10);
+    room.m[1].away = 0;
+    read_members();
+    assert(pack(bytes) == both && bytes[STATE_COUNT_AT] == 2);
+    GREF(gaddr, SETTINGS) = 0;
     mp_net_party_gone();
 }
 
@@ -4070,6 +4128,8 @@ int main(int argc, char** argv) {
     staging_edits();
     late_hero();
     migration();
+    staging_host_left();
+    away_state();
     snapshot();
     wide_results();
     lobby_selection();

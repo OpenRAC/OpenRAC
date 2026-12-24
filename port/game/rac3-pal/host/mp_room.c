@@ -348,6 +348,14 @@ void rac3_room_host_changed(int locked) {
     }
 }
 
+/* The player slot `slot` sends in the state, NULL for none. The server and the guests refuse a
+ * state that names a member who is away, so its slots stay out until it is back or gone. */
+static const player* packed_at(int slot) {
+    const player* p = player_at(slot);
+    const member* m = p ? mp_net_room_member_at(stage.slot_client[slot]) : NULL;
+    return m && !m->away && p->admitted ? p : NULL;
+}
+
 /* Keep the original record size. Bit 7 selects the sibling, so an old reader
  * skips that record. An optional tail binds each vote to its session and request. */
 static int pack(uint8_t* out) {
@@ -356,8 +364,8 @@ static int pack(uint8_t* out) {
     out[0] = STATE_VERSION;
     out[1] = (uint8_t)stage.width;
     for (int slot = 0; slot < stage.width; slot++) {
-        const player* p = player_at(slot);
-        if (!p || !p->admitted) {
+        const player* p = packed_at(slot);
+        if (!p) {
             continue;
         }
         out[n + RECORD_CLIENT] = (uint8_t)(stage.slot_client[slot] | stage.local[slot] << 7);
@@ -371,8 +379,8 @@ static int pack(uint8_t* out) {
     }
     out[STATE_COUNT_AT] = (uint8_t)count;
     for (int slot = 0; slot < stage.width; slot++) {
-        const player* p = player_at(slot);
-        if (p && p->admitted) {
+        const player* p = packed_at(slot);
+        if (p) {
             put32(out + n, p->p.session);
             put32(out + n + 4, (int32_t)p->ack);
             n += 8;

@@ -79,6 +79,18 @@ void mp_net_latency_sample(int client, int milliseconds) {
     GREF(uint32_t, t + 404) = (index + 1) % 100;
 }
 
+/* Client `client` left. func_001970F8 raises slot zero to START on a host that loses its player.
+ * On the PS2 the staging room closes with its host, so nothing follows. Here the room lives on
+ * under the elected host, and the sentinel would start the match: put the slot back to empty. */
+static void member_leave(int client) {
+    const int locked = mp_net_match_locked();
+    mp_net_dme_callback(dme.cb_client, 1, (int)dme.conn, client);
+    const gaddr gs = GREF(gaddr, RAC3_MADDR(0x00241640u));
+    if (!locked && gs && GREF(int16_t, gs + 0xF0) == 7) {
+        GREF(int16_t, gs + 0xF0) = 0;
+    }
+}
+
 /* Tells the game which members are in the session now: who came (kind 0) and who went (1). */
 void mp_net_dme_report_members(void) {
     /* The game hears of other members only once it has joined the session. */
@@ -103,7 +115,7 @@ void mp_net_dme_report_members(void) {
                     i
                 );
             }
-            mp_net_dme_callback(dme.cb_client, 1, (int)dme.conn, i);
+            member_leave(i);
             if (room.in) {
                 mp_net_obj_depart(i, old);
             }

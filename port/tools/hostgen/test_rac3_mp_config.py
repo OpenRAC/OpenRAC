@@ -434,6 +434,14 @@ class TranslatedContracts(unittest.TestCase):
             for name, arity in zip(names, (1, 4, 4, 4, 6)):
                 self.check_signature(region, f"func_{name}", "int", *(("int",) * arity))
 
+    def test_the_lobby_chat_hook_hands_its_line_on(self):
+        # mp_lobby_notify_chat names no parameter, but the callback it runs (mp_chat_message_handle)
+        # reads the chat line its caller left in $a0.
+        for region, name in (("pal", "func_L39_006D8E90"), ("ntsc", "func_L39_006D6338")):
+            with self.subTest(region=region):
+                self.assertIn(name, self.configs[region]["params_from_declarations"])
+                self.assertEqual(self.configs[region]["extra_params"][name], ["int"])
+
     def test_heading_and_steering_return_in_f0_in_every_overlay(self):
         for region, folder, heading, steering in (
             ("pal", "config", "006326C8", "00558508"),
