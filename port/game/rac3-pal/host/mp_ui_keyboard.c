@@ -135,22 +135,11 @@ static int insert_glyph(gaddr screen, unsigned glyph) {
     memcpy(saved, e.text, (size_t)n + 1);
     e.text[first] = 0;
     *length = first;
-#ifdef RAC3_PAL
     if (hi & 0x80) {
         mp_func_L39_006AB7E0(screen, hi);
     }
 
     mp_func_L39_006AB7E0(screen, lo);
-#else
-    /* The NTSC-U program declares this function, and the ones cast below, with no parameters. Their
-     * names are PAL's here too: the NTSC-U build puts its own in their place, and would take an
-     * NTSC-U name that PAL has as well for PAL's function of that name. */
-    if (hi & 0x80) {
-        ((int (*)(int, unsigned))mp_func_L39_006AB7E0)((int)screen, hi);
-    }
-
-    ((int (*)(int, unsigned))mp_func_L39_006AB7E0)((int)screen, lo);
-#endif
 
     /* The game took nothing: the text is as it was. */
     if (*length == first) {
@@ -172,15 +161,9 @@ static void type_character(gaddr screen, uint32_t code) {
     if (code < 32 || code > 255 || (code >= 127 && code < 160)) {
         return;
     }
-#ifdef RAC3_PAL
     if (code == 32 || mp_func_L39_006A90F0((int)code)) {
         insert_glyph(screen, (unsigned)mp_func_L39_006A8FB0((short)code));
     }
-#else
-    if (code == 32 || ((int (*)(int))mp_func_L39_006A90F0)((int)code)) {
-        insert_glyph(screen, (unsigned)((int (*)(int))mp_func_L39_006A8FB0)((int)code));
-    }
-#endif
 }
 
 /* Moves the caret or deletes, by the MPUI_* key `key`; `extend` marks what the caret passes. */
@@ -316,11 +299,7 @@ void mp_ui_keyboard_layout(gaddr screen) {
         GREF(uint8_t, at) = 0;
         GFN(void (*)(int, int), setter)((int)line, (int)buffer);
         GREF(int32_t, screen + EDIT_LENGTH) = g_edit.caret;
-#ifdef RAC3_PAL
         mp_func_L39_006ABA80(screen);
-#else
-        ((int (*)(int))mp_func_L39_006ABA80)((int)screen);
-#endif
         GREF(int32_t, screen + EDIT_LENGTH) = n;
         GREF(uint8_t, at) = save;
         GFN(void (*)(int, int), setter)((int)line, (int)buffer);

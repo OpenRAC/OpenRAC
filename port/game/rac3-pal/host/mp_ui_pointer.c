@@ -192,11 +192,7 @@ static void go_to_end(gaddr screen, int id, int last) {
         const int row = last ? GREF(int32_t, screen + CHOICES_COUNT) - 1 : 0;
 
         if (row >= 0 && row < 256) {
-#ifdef RAC3_PAL
             mp_func_L39_006CAAE8(screen, row);
-#else
-            ((int (*)(int, int))mp_func_L39_006C7FF8)((int)screen, row);
-#endif
         }
     } else {
         tab_focus(screen, id, last ? -1 : 1, 1);
