@@ -261,7 +261,7 @@ class BakerPin(unittest.TestCase):
             # The cache stamps include the ceiling placement revision. The scene and profile
             # fingerprints differ between the Linux and Windows math libraries.
             record.portable_batch()
-            self.pin(record, '5aceb6c2dc3bfb4e', 'd03f95c9b49cd5e4')
+            self.pin(record, '5aceb6c2dc3bfb4e', 'd03f95c9b49cd5e4', '9ca4813a6dd7d5ef')
 
     def test_batch_preview_audit_and_reflection_refresh(self):
         """A batch bake with its preview page, then a support audit and a reflection refresh."""
@@ -298,7 +298,7 @@ class BakerPin(unittest.TestCase):
             record.tree(bake)
             # The preview now projects watershed columns along their local up vectors.
             record.portable_batch()
-            self.pin(record, '2e36eeb31f061521', '7d0103b9d5266a98')
+            self.pin(record, '2e36eeb31f061521', '7d0103b9d5266a98', '77e6242e1ddc1364')
 
     def test_emission_commands(self):
         """Mesh emission measured and migrated, emission textures generated and fingerprinted."""
