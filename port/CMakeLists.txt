@@ -784,6 +784,10 @@ openrac_add_c_test(rac3_mp_wide NO_STRICT_ALIASING
 openrac_add_c_test(rac3_hovership NO_STRICT_ALIASING
   SOURCES tests/rac3_hovership_test.c game/rac3-pal/host/hovership.c
   INCLUDES tests/rac3_host runtime/include)
+# The pieces of a broken moby: the places of those its mask leaves out read 0 when some are set on fire.
+openrac_add_c_test(rac3_crate_debris NO_STRICT_ALIASING
+  SOURCES tests/rac3_crate_debris_test.c game/rac3-pal/host/crate_debris.c
+  INCLUDES tests/rac3_host runtime/include)
 # Up Your Arsenal's alpha-fail masks through the levels' host C (render.c, textures.c,
 # effect_state.c) on a synthetic level: native, or the older call when OPENRAC_UI_SKIP names
 # rac3_effect_masks. Also the mobys MobyProc's world pass finds hidden.

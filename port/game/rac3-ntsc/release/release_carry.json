@@ -156,6 +156,16 @@
    "status": "differs",
    "port": "hook"
   },
+  "func_L01_00451FE0": {
+   "is": "func_L01_0044ED60",
+   "status": "differs",
+   "port": "wrap"
+  },
+  "func_L01_00451FE0__game": {
+   "is": "func_L01_0044ED60__game",
+   "status": "differs",
+   "port": "host C"
+  },
   "func_L01_00460868": {
    "is": "func_PAL_L01_00460868",
    "status": "none",

@@ -616,6 +616,7 @@
       "func_L39_005A2628": "int (int, int, int, int, int, int)",
       "func_L01_00511508": "int (int)",
       "func_L01_003F8448": "int (int, int, int, int, int)",
+      "func_L01_0044ED60": "void (unsigned int, int, unsigned int, float, float, float, float, int, float, float, int, int, int, int, float, float, int, int)",
       "func_L01_004C1C68": "void (void)",
       "func_L01_004C1CB0": "void (void)",
       "func_L18_00351750": "int (unsigned int)",
