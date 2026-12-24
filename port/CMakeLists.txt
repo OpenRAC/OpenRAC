@@ -44,6 +44,12 @@ set(CMAKE_BUILD_RPATH_USE_ORIGIN ON)
 if(APPLE)
   list(APPEND CMAKE_BUILD_RPATH "@loader_path")
 endif()
+# On Linux the folder is written as RPATH, not RUNPATH: the loader reads RPATH before
+# LD_LIBRARY_PATH, so another OpenRAC's libopenrac-shaders on that path is never loaded.
+# Android's loader reads RUNPATH only.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_link_options("LINKER:--disable-new-dtags")
+endif()
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE RelWithDebInfo)
 endif()

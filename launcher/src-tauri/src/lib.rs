@@ -239,6 +239,18 @@ async fn forge_releases(repository: String, tag: Option<String>) -> Result<Optio
 
 #[tauri::command]
 fn relaunch_app(app: AppHandle) {
+    // An AppImage starts its file again without this one's library paths, which the next version
+    // would hand on to its games.
+    #[cfg(target_os = "linux")]
+    if let Some(appimage) = app.env().appimage {
+        let mut cmd = std::process::Command::new(appimage);
+        cmd.args(app.env().args_os.iter().skip(1));
+        openrac_launcher_core::appimage::sanitize(&mut cmd);
+        match cmd.spawn() {
+            Ok(_) => std::process::exit(0),
+            Err(e) => launcher_log::line(&format!("could not start again: {e}")),
+        }
+    }
     tauri::process::restart(&app.env());
 }
 

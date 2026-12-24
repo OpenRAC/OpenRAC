@@ -22,6 +22,11 @@
 //! So the launcher takes them back. What belongs to the AppImage stays in the
 //! AppImage, and what the launcher starts is given the system's own
 //! environment ([`sanitize`]).
+//!
+//! The variables can also hold another AppImage's paths: a launcher that
+//! restarts into another version hands its own on, and the AppRun keeps them
+//! behind the new ones. Those go too: a game that finds an older OpenRAC's
+//! `libopenrac-shaders.so` there stops at its first level.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -70,15 +75,25 @@ fn inside(entry: &str, appdir: &Path) -> bool {
     Path::new(entry).starts_with(appdir)
 }
 
-/// What the variable `name` is worth to a program outside the AppImage: the
-/// AppImage's own paths go, the system's stay. `None` when nothing of the
+/// Whether the path `entry` is in any AppImage: under a mount of the AppImage runtime
+/// (`.mount_<name>`, which may be gone by now), or in an unpacked one (an `AppRun` at its top).
+fn in_an_appimage(entry: &str) -> bool {
+    Path::new(entry).ancestors().any(|dir| {
+        dir.file_name().is_some_and(|name| name.to_string_lossy().starts_with(".mount_"))
+            || (dir.is_absolute() && dir.join("AppRun").is_file())
+    })
+}
+
+/// What the variable `name` is worth to a program outside the AppImage: this
+/// AppImage's own paths and any other's go, the system's stay. `None` when nothing of the
 /// system's is left, and the variable goes with it.
 fn outside(name: &str, value: &str, appdir: &Path) -> Option<String> {
+    let appimages = |entry: &str| inside(entry, appdir) || in_an_appimage(entry);
     if PATHS.contains(&name) {
-        let kept: Vec<&str> = value.split(':').filter(|entry| !entry.is_empty() && !inside(entry, appdir)).collect();
+        let kept: Vec<&str> = value.split(':').filter(|entry| !entry.is_empty() && !appimages(entry)).collect();
         (!kept.is_empty()).then(|| kept.join(":"))
     } else {
-        (!inside(value, appdir)).then(|| value.to_string())
+        (!appimages(value)).then(|| value.to_string())
     }
 }
 
@@ -172,11 +187,23 @@ mod tests {
 
     #[test]
     fn a_folder_that_only_looks_like_the_appimages_is_the_systems() {
-        let appdir = mount();
+        let appdir = PathBuf::from("/opt/openrac");
         assert_eq!(
-            outside("LD_LIBRARY_PATH", "/tmp/.mount_openrac2/usr/lib", &appdir),
-            Some("/tmp/.mount_openrac2/usr/lib".to_string())
+            outside("LD_LIBRARY_PATH", "/opt/openrac2/usr/lib", &appdir),
+            Some("/opt/openrac2/usr/lib".to_string())
         );
+    }
+
+    /// A launcher restarted into another version has the first one's paths behind its own.
+    #[test]
+    fn another_appimages_paths_go_too() {
+        let appdir = mount();
+        let unpacked = tempfile::tempdir().unwrap();
+        std::fs::write(unpacked.path().join("AppRun"), "").unwrap();
+        let old = unpacked.path().join("usr/lib");
+        let value = format!("/tmp/.mount_openrac/usr/lib/:{}:/tmp/.mount_openraOLD/usr/lib/:/usr/lib", old.display());
+        assert_eq!(outside("LD_LIBRARY_PATH", &value, &appdir), Some("/usr/lib".to_string()));
+        assert_eq!(outside("PYTHONHOME", &unpacked.path().join("usr").to_string_lossy(), &appdir), None);
     }
 
     #[test]

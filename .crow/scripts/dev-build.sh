@@ -289,6 +289,14 @@ check_copy() {
     # On Linux the game asks the system for libc and libm only, and on x86_64 for glibc 2.35 at most.
     case $system in linux)
         readelf -d "$game" | grep NEEDED
+        # A RUNPATH is read after LD_LIBRARY_PATH, where another OpenRAC's shaders can be.
+        for id in $games; do
+            disc=$(program "$release/openrac-$id")
+            if ! readelf -d "$disc" | grep -q '(RPATH)'; then
+                echo "openrac-$id has no RPATH" >&2
+                exit 1
+            fi
+        done
         need=$(objdump -T "$game" | grep -oE 'GLIBC_2\.[0-9]+' | sort -t. -k2 -n | tail -1)
         echo "needs $need"
         if readelf -d "$game" "$shaders" | grep -q 'libstdc++'; then
