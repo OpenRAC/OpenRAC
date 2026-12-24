@@ -519,6 +519,10 @@ bool keyboard_mouse_in_use() {
     return g && g->input.active_device() == platform::ActiveDevice::KeyboardMouse;
 }
 
+bool typing() {
+    return g && g->input.typing();
+}
+
 void set_prompt_keys(const std::string* names, int count) {
     button_labels::KeyNames keys;
 

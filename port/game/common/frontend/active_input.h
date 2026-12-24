@@ -15,6 +15,10 @@ namespace openrac::frontend {
 // True while the player is on the keyboard and mouse, false on a gamepad or with no window.
 bool keyboard_mouse_in_use();
 
+// True while a text entry of the game's is up (openrac_game_text_input): the keyboard types into it,
+// and its keys press no button.
+bool typing();
+
 // What a built-in keyboard and mouse mod paints over the game's button icons now, in
 // key_prompts.h's cell order (Cross, Square, Triangle, Circle, L1, L2, R1, R2, the two sticks): a
 // key's name or a label, empty for the game's own icon. For the mods' button labels (interface

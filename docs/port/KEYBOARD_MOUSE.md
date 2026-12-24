@@ -100,6 +100,11 @@ Escape, Backspace or right click go back; E is Circle. Space, Enter or Escape
 skip scenes. A key held while the game changes screen is ignored until you let
 it go.
 
+**Typing:** while UYA's on-screen keyboard is up you type on your own. Letters
+are letters there (E is not Circle), Backspace deletes, Enter is done, Escape
+cancels, and the icons on it name those keys. A click presses the key under the
+cursor.
+
 **Clicking in menus:** the item under the cursor gets selected, a click
 confirms it, and a click next to the items does nothing. This works for lists,
 grids, vendors, the Quick Select ring, button icons with text ("Exit", "Yes")
@@ -118,8 +123,9 @@ off.
 
 In UYA the shoulder keys are drawn over the game's own tabs. The round buttons
 and the sticks are drawn into empty space of the same font picture, and their
-glyphs point there. Glyph sizes stay the same, so text keeps its layout. The
-gamepad puts every byte back.
+glyphs point there. The larger font has no room left for the sticks: their keys
+go over the game's own sticks, in the nearest colours those have. Glyph sizes
+stay the same, so text keeps its layout. The gamepad puts every byte back.
 
 Keys are bound by their place on the keyboard (`KeyW` is the key above `KeyS`
 whatever it prints), and the game names them as your layout prints them: on an AZERTY

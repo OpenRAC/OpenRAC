@@ -24,13 +24,16 @@
 
 /* The GUI's page (func_003E6DE8): what it draws is in 35 slots (func_003E60C8), and its elements
  * are in a table by id, 0x400 entries of an id and an address (func_003E66A0). An element keeps
- * its place, in shares of the screen, at +0x10. */
+ * its flags at +0xC (bit 0: it is drawn, gui_element_draw_if_visible) and its place, in shares of
+ * the screen, at +0x10. */
 #define GUI_PAGES 0x4u
 #define GUI_PAGE_NUMBER 0x14u
 #define GUI_SLOTS 0x50u
 #define GUI_SLOT_COUNT 0x23
 #define GUI_TABLE 0x1CCu
 #define GUI_TABLE_COUNT 0x400u
+#define ELEMENT_FLAGS 0xCu
+#define ELEMENT_VISIBLE 1u
 #define ELEMENT_X 0x10u
 #define ELEMENT_WIDTH 0x18u
 /* A shape's element keeps the archive its shape is in; the frame's title plate is one. */
@@ -77,18 +80,21 @@ gaddr rac3_mp_ui_shapes(void) {
     return plate ? GREF(gaddr, plate + ELEMENT_SHAPES) : 0;
 }
 
-/* The backdrop's two strips while the port places them, and what the game had there. */
+/* The backdrop's two strips while the port draws one of them, and what the game had there. */
 typedef struct backdrop_strips {
-    gaddr element[2];
-    float x[2];
-    float width[2];
+    gaddr drawn;
+    gaddr spare;
+    float x;
+    float width;
+    uint32_t spare_flags;
 } backdrop_strips;
 
 /* Moves the menus' backdrop on by a frame and places it over the whole window. The game slides its
  * two strips past a 4:3 picture: a wider one shows black at a side and a line where they meet, dark
  * where a pixel is missing between them and bright where they overlap, as they are half see-through.
- * One strip is enough for the port, which pans it to its ends and back; the other waits outside.
- * Returns 0 when the GUI has no strips. */
+ * One strip is enough for the port, which pans it to its ends and back; the other is not drawn. It
+ * cannot wait outside the window: a 2D place is 16 bits, so one more than three screens to the left
+ * comes back in at the right, over the first. Returns 0 when the GUI has no strips. */
 static int place_backdrop(gaddr page, backdrop_strips* strips) {
     static float turn;
     const float window = openrac_game_picture_wider();
@@ -97,36 +103,31 @@ static int place_backdrop(gaddr page, backdrop_strips* strips) {
     /* What the strip has to spare on each side, less a pixel or two. */
     const float spare = fmaxf((width - window) * 0.5f - 0.004f, 0.0f);
 
-    for (uint32_t n = 0; n < 2; n++) {
-        strips->element[n] = page ? gui_element(page, GREF(uint32_t, BACKDROP_IDS + 4u * n)) : 0;
-    }
-    if (!strips->element[0] || !strips->element[1]) {
+    strips->drawn = page ? gui_element(page, GREF(uint32_t, BACKDROP_IDS)) : 0;
+    strips->spare = page ? gui_element(page, GREF(uint32_t, BACKDROP_IDS + 4u)) : 0;
+    if (!strips->drawn || !strips->spare) {
         return 0;
     }
 
     /* It slows down towards each end. */
     turn = fmodf(turn + BACKDROP_SPEED / fmaxf(spare, 0.05f), 6.2831853f);
 
-    const float places[2] = {0.5f + spare * sinf(turn), -2.0f * width};
+    strips->x = GREF(float, strips->drawn + ELEMENT_X);
+    strips->width = GREF(float, strips->drawn + ELEMENT_WIDTH);
+    strips->spare_flags = GREF(uint32_t, strips->spare + ELEMENT_FLAGS);
 
-    for (int n = 0; n < 2; n++) {
-        const gaddr element = strips->element[n];
-
-        strips->x[n] = GREF(float, element + ELEMENT_X);
-        strips->width[n] = GREF(float, element + ELEMENT_WIDTH);
-        GREF(float, element + ELEMENT_X) = places[n];
-        GREF(float, element + ELEMENT_WIDTH) = width;
-    }
+    GREF(float, strips->drawn + ELEMENT_X) = 0.5f + spare * sinf(turn);
+    GREF(float, strips->drawn + ELEMENT_WIDTH) = width;
+    GREF(uint32_t, strips->spare + ELEMENT_FLAGS) = strips->spare_flags & ~ELEMENT_VISIBLE;
 
     return 1;
 }
 
-/* Puts the strips back where the game had them. */
+/* Puts the strips back as the game had them. */
 static void restore_backdrop(const backdrop_strips* strips) {
-    for (int n = 0; n < 2; n++) {
-        GREF(float, strips->element[n] + ELEMENT_X) = strips->x[n];
-        GREF(float, strips->element[n] + ELEMENT_WIDTH) = strips->width[n];
-    }
+    GREF(float, strips->drawn + ELEMENT_X) = strips->x;
+    GREF(float, strips->drawn + ELEMENT_WIDTH) = strips->width;
+    GREF(uint32_t, strips->spare + ELEMENT_FLAGS) = strips->spare_flags;
 }
 
 int mp_ui_draw_backdrop(int a0) {
@@ -142,8 +143,7 @@ int mp_ui_draw_backdrop(int a0) {
 
     memcpy(kept, G(slots), sizeof kept);
     memset(G(slots), 0, sizeof kept);
-    GREF(gaddr, slots) = strips.element[0];
-    GREF(gaddr, slots + 4u) = strips.element[1];
+    GREF(gaddr, slots) = strips.drawn;
     rac3_front_spread(1);
 
     const int result = mp_func_L39_005D69C0__game(a0);

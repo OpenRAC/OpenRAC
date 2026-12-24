@@ -32,6 +32,8 @@
 
 namespace {
 
+namespace kp = openrac::key_prompts;
+
 using kbm::Action;
 using kbm::Context;
 
@@ -301,17 +303,37 @@ bool picture_turn(float dx, float dy, openrac::frontend::MouseTurn* out) {
     );
 }
 
-// The tick's pad from the keyboard and mouse, over the gamepad's `pad`.
+// The keys that do what the on-screen keyboard names its buttons for, while the player types into
+// it (mp_ui_keyboard.c): the buttons' own keys are letters there. A click presses the key under the
+// cursor.
+kp::Labels typing_labels() {
+    kp::Labels labels{};
+
+    labels[kp::kCross] = "MouseLeft";
+    labels[kp::kSquare] = "Backspace";
+    labels[kp::kTriangle] = "Escape";
+    labels[kp::kCircle] = "Enter";
+    labels[kp::L1] = "ShiftLeft";
+    labels[kp::L2] = "CapsLock";
+    labels[kp::R1] = "Space";
+
+    return labels;
+}
+
 // The game's button icons show the player's keys while they are on the keyboard and mouse
 // (key_icons.hpp), the game's own on the gamepad.
 void paint_icons(const Tick& t) {
-    g_icons.update(
-        g_mod->memory(),
-        openrac_rac3_kbm_fonts(),
-        kbm::prompt_labels(g_set, kbm::prompt_actions(t.where, -1))
-    );
+    kp::Labels labels = kbm::prompt_labels(g_set, kbm::prompt_actions(t.where, -1));
+
+    // On the keyboard, in a text entry out of play.
+    if (t.typing && t.where != Context::Play && !labels[kp::kCross].empty()) {
+        labels = typing_labels();
+    }
+
+    g_icons.update(g_mod->memory(), openrac_rac3_kbm_fonts(), labels);
 }
 
+// The tick's pad from the keyboard and mouse, over the gamepad's `pad`.
 void step(const openrac_input* in, kbm::PadState pad) {
     const Tick t = tick_of(in);
     const bool play = t.where == Context::Play;

@@ -248,23 +248,27 @@ struct TickInput {
     Context where = Context::Play;
     bool play = false;     // in play, the cursor captured: the mouse's play binds count
     bool pointer = false;  // out of play, the cursor over the game: the mouse's menu binds count
+    bool typing =
+        false;  // a text entry of the game's is up: the keys type, their binds do not count
 };
 
 // Where the mouse counts this tick, from the port's input and where the game is: in play with the
 // cursor captured, or out of play with the cursor over the game; neither while the port's overlay
-// has the input.
+// has the input. And whether the keys type.
 inline void where_mouse_counts(TickInput& t) {
     const openrac_input* in = t.in;
     const bool play = t.where == Context::Play;
 
+    t.typing = openrac::frontend::typing();
     t.play = play && in->captured != 0 && in->overlay == 0;
     // An older port's input is too short for the pointer's fields, so the pointer never counts.
     t.pointer = !play && in->pointer_inside != 0 && in->focused != 0 && in->overlay == 0
                 && in->size >= offsetof(openrac_input, reserved2);
 }
 
-// Whether bind `b` of action `a` counts now: a mouse bind only where the mouse does; menu actions
-// only out of play; nothing while the port's overlay has the input; a wheel only if `wheel_too`.
+// Whether bind `b` of action `a` counts now: a mouse bind only where the mouse does; a key only
+// while the keys do not type; menu actions only out of play; nothing while the port's overlay has
+// the input; a wheel only if `wheel_too`.
 inline bool bind_counts(const TickInput& t, Action a, int b, bool wheel_too) {
     const bool menu = kActions[static_cast<std::size_t>(a)].group == Group::Menu;
 
@@ -278,8 +282,13 @@ inline bool bind_counts(const TickInput& t, Action a, int b, bool wheel_too) {
         return false;
     }
 
-    // A key counts anywhere; a mouse bind only where the mouse counts for its group.
-    return !is_mouse(b) || (menu ? t.pointer : t.play);
+    // A key counts anywhere but in a text entry, where an E is a letter and not Circle.
+    if (!is_mouse(b)) {
+        return !t.typing;
+    }
+
+    // A mouse bind only where the mouse counts for its group.
+    return menu ? t.pointer : t.play;
 }
 
 // Whether one of an action's binds is held, or went down since the last tick (a tap shorter than a

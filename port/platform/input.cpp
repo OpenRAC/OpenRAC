@@ -459,7 +459,8 @@ void Input::key_down(const SDL_Event& event) {
     }
 
     // Typing: the keys that edit the text rather than type a character, repeats too (a held
-    // Backspace keeps deleting). SDL's text input gives the characters.
+    // Backspace keeps deleting), but for the two that end it: the Return that opened a text entry,
+    // held a little long, would close it again. SDL's text input gives the characters.
     if (m_typing && m_typed.size() < kTypedMax) {
         switch (event.key.key) {
             case SDLK_BACKSPACE:
@@ -470,10 +471,12 @@ void Input::key_down(const SDL_Event& event) {
                 break;
             case SDLK_RETURN:
             case SDLK_KP_ENTER:
-                m_typed.push_back(10);
-                break;
             case SDLK_ESCAPE:
-                m_typed.push_back(27);
+                // Only as it goes down.
+                if (!event.key.repeat) {
+                    m_typed.push_back(event.key.key == SDLK_ESCAPE ? 27 : 10);
+                }
+
                 break;
             default:
                 break;

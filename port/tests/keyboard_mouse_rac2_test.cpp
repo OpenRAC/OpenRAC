@@ -68,6 +68,11 @@ bool keyboard_mouse_in_use() {
     return g_keyboard_mouse_in_use;
 }
 
+// Returns no text entry of the game's; the checks open none.
+bool typing() {
+    return false;
+}
+
 // The keys the mod hands on for the mods' button labels (interface 1.31), cell by cell.
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): stubs get no context.
 std::array<std::string, 10> g_prompt_keys;

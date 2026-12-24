@@ -38,6 +38,9 @@
 // What keyboard_mouse_in_use() answers: the keyboard and mouse were used last.
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): stubs get no context.
 bool g_keyboard_mouse_in_use = true;
+// What typing() answers: whether a text entry of the game's is up.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): stubs get no context.
+bool g_typing = false;
 
 namespace openrac::mods {
 
@@ -50,6 +53,11 @@ namespace openrac::frontend {
 // Returns whether the checks set the keyboard and mouse as in use.
 bool keyboard_mouse_in_use() {
     return g_keyboard_mouse_in_use;
+}
+
+// Returns whether the checks have a text entry up.
+bool typing() {
+    return g_typing;
 }
 
 // Takes the keys for the mods' button labels; the checks do not read them.
@@ -465,6 +473,32 @@ void keys() {
     CHECK(r.held(kbm::kCross));
 }
 
+// In a text entry of the game's the keys are letters: E is not Circle nor Enter Cross. A click still
+// presses the key under the cursor, and after the typing the keys press again.
+void typing_presses_nothing() {
+    constexpr int kKeyE = 8;
+
+    g_context = "menu";
+    CHECK(load() == 0);
+
+    // Before the text entry, in it, and after it.
+    for (const bool typing : {false, true, false}) {
+        g_typing = typing;
+        tick();
+        g_input.keys[kKeyE] = OPENRAC_KEY_HELD | OPENRAC_KEY_PRESSED;
+        CHECK(read_pad().held(kbm::kCircle) == !typing);
+        tick();
+        g_input.keys[kKeyEnter] = OPENRAC_KEY_HELD | OPENRAC_KEY_PRESSED;
+        CHECK(read_pad().held(kbm::kCross) == !typing);
+        tick();
+        g_input.pointer_inside = 1;
+        g_input.mouse_held = g_input.mouse_pressed = OPENRAC_MOUSE_LEFT;
+        CHECK(read_pad().held(kbm::kCross));
+        tick();
+        read_pad();
+    }
+}
+
 // Sets the follow camera up: both arms 5 units behind, level, nothing locked.
 void follow_setup() {
     set_word(kCamera + 0x70u, kData);
@@ -691,6 +725,7 @@ int main() {
     contexts();
     loading();
     keys();
+    typing_presses_nothing();
     follow_camera();
     free_look();
     weapons();

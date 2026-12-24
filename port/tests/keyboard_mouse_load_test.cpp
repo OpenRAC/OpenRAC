@@ -127,6 +127,11 @@ bool keyboard_mouse_in_use() {
     return g_host->keyboard_mouse_in_use;
 }
 
+// Returns no text entry of the game's; the checks open none.
+bool typing() {
+    return false;
+}
+
 // Keeps the key names the mod hands on, at most the ten cells the checks read.
 void set_prompt_keys(const std::string* names, int count) {
     g_host->prompt_keys = {};

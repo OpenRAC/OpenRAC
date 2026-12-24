@@ -133,6 +133,16 @@ struct Rect {
     int x = 0, y = 0, w = 0, h = 0;
 };
 
+// An icon in another image of its font, one of 8 bits a texel: that image, the icon's cell in it and
+// the 256-colour palette (RGBA, in CSM1 order) it is drawn with.
+struct OtherCell {
+    std::uint8_t* texels = nullptr;  // the image, in game memory; none: the icon is not in one
+    int width = 0, height = 0;       // its size as the game draws it
+    int rows = 0;                    // the rows its icons are in: no others are read or written
+    Rect cell;
+    const std::uint8_t* palette = nullptr;
+};
+
 // One font image of 4 bits a texel (the low half of a byte first), and what is in it.
 struct SheetFont {
     std::uint8_t* texels = nullptr;             // the image, in game memory
@@ -146,6 +156,7 @@ struct SheetFont {
     std::array<Rect, kCells> own{};             // each icon's cell in this image; w 0: elsewhere
     std::array<const std::uint8_t*, kCells> own_palette{};  // and the palette it is drawn with
     std::array<int, kCells> width_of{};                     // each icon's width as drawn (16 or 32)
+    std::array<OtherCell, kCells> other{};                  // each icon's cell in another image
 };
 
 // The game's letters keys are written in: an image of 4 bits a texel, the palette its letters are
@@ -159,18 +170,20 @@ struct SheetLetters {
 };
 
 // Where a key went: its cell, and whether it moved from the game's own (the caller points the
-// icon's glyph there, drawn with SheetFont::key_palette).
+// icon's glyph there, drawn with SheetFont::key_palette). `other`: it is over the game's own cell in
+// the font's other image (SheetFont::other).
 struct Placed {
     Rect at;
     bool moved = false;
+    bool other = false;
 };
 
 using Placement = std::array<Placed, kCells>;
 
 // Paints `labels` as keys into each font (`letters`: the game's letters for them, none: the pixel
 // letters) and gives the renderer the painted cells; `out` gets each font's placement. False, and
-// nothing changed, when a font's keys cannot be made (no blank key, colours the cells do not share,
-// no clear space).
+// nothing changed, when a font's keys cannot be made (no blank key, or an icon with neither clear
+// space nor a cell of its own).
 bool paint_sheets(
     const std::vector<SheetFont>& fonts,
     const SheetLetters* letters,

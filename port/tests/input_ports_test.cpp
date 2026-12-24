@@ -5,6 +5,7 @@
 // before the controller (a USB-C dock's, a hub's), does not keep the controller off port 0; a
 // controller picked up while port 0's is left alone takes port 0; gamepads coming and going. The
 // expected ports follow from the order the test plugs in and presses its virtual gamepads.
+#include <array>
 #include <cstdint>
 #include <cstdio>
 
@@ -701,6 +702,33 @@ void test_fingers_and_keys_reach_the_touch_pad() {
     input.handle_event(event_of(SDL_EVENT_WINDOW_FOCUS_GAINED));
 }
 
+// In a text entry a held Backspace keeps deleting, but a held Return or Escape ends it only once: the
+// Return that opened it, held a little long, does not close it again.
+void test_held_keys_while_typing() {
+    Input input;
+    SDL_Event key = event_of(SDL_EVENT_KEY_DOWN);
+    std::array<std::uint32_t, 8> codes{};
+
+    const auto press = [&](SDL_Keycode code, bool repeat) {
+        key.key.key = code;
+        key.key.repeat = repeat;
+        input.handle_event(key);
+        return input.take_typed(codes.data(), static_cast<int>(codes.size()));
+    };
+
+    input.set_typing(true);
+    CHECK(press(SDLK_BACKSPACE, false) == 1 && codes[0] == 8);
+    CHECK(press(SDLK_BACKSPACE, true) == 1 && codes[0] == 8);
+
+    // The keys that end the typing.
+    for (const SDL_Keycode code : {SDLK_RETURN, SDLK_KP_ENTER, SDLK_ESCAPE}) {
+        CHECK(press(code, true) == 0);
+        CHECK(press(code, false) == 1 && codes[0] == (code == SDLK_ESCAPE ? 27u : 10u));
+    }
+
+    input.set_typing(false);
+}
+
 // The mouse switches to the keyboard and mouse: its buttons one to five and its wheel, not a
 // finger's or a pen's reports as the mouse.
 void test_the_mouse_switches_the_device() {
@@ -996,6 +1024,7 @@ int main() {
     test_events_for_an_unknown_gamepad_change_nothing();
     test_a_button_past_the_last_is_not_a_tap();
     test_fingers_and_keys_reach_the_touch_pad();
+    test_held_keys_while_typing();
     test_the_mouse_switches_the_device();
     test_sensor_samples_without_a_gyro_are_dropped();
     test_trigger_rumble_plays_and_stops();

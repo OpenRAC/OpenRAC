@@ -12,6 +12,7 @@
 #include "exec.h"
 #include "mp/game_protos.h"
 #include "mp_front.h"
+#include "openrac/game_host.h"
 #include "openrac/guest.h"
 
 /* The view of the frame, and the one the screen gives it. */
@@ -50,8 +51,17 @@ typedef void (*draw_quad)(
 /* The first of the maps' pictures. */
 #define MAP_PICTURES 0x1A
 
-/* Moves and draws the sliding picture `texture`. The game's two copies leave a gap at the left of a
- * window wider than 4:3 right after one has gone round, so a third stands there. */
+/* Whether a window wider than 4:3 shows the left of a sliding picture whose first copy starts at
+ * `left`: where the game's two copies leave a gap right after one has gone round. Only then does a
+ * third go there. A 2D place is 16 bits, so a copy that far left with no gap to fill would come back
+ * in at the right, over the others. */
+static int gap_at_left(float left) {
+    const float beside = (openrac_game_picture_wider() - 1.0f) * 0.5f;
+
+    return left > -beside * (float)GREF(int32_t, PICTURE_WIDTH);
+}
+
+/* Moves and draws the sliding picture `texture`, and a third copy in a gap at its left. */
 void mp_func_L39_006793D8(int texture) {
     rac3_front_spread(1);
     mp_func_L39_006793D8__game(texture);
@@ -59,26 +69,29 @@ void mp_func_L39_006793D8(int texture) {
     if (texture >= 0) {
         const float first = GREF(float, SLIDE_FIRST), second = GREF(float, SLIDE_SECOND);
         const float wide = 2.0f * (float)GREF(int32_t, PICTURE_WIDTH);
+        const float left = fminf(first, second);
 
-        mp_func_L39_0058B9F8(
-            0,
-            0,
-            SLIDE_TEXELS,
-            SLIDE_TEXELS,
-            SLIDE_COLOUR,
-            mp_func_L39_00589890(texture),
-            (first < second ? first : second) - wide,
-            0.0f,
-            wide,
-            (float)GREF(int32_t, PICTURE_HEIGHT)
-        );
+        if (gap_at_left(left)) {
+            mp_func_L39_0058B9F8(
+                0,
+                0,
+                SLIDE_TEXELS,
+                SLIDE_TEXELS,
+                SLIDE_COLOUR,
+                mp_func_L39_00589890(texture),
+                left - wide,
+                0.0f,
+                wide,
+                (float)GREF(int32_t, PICTURE_HEIGHT)
+            );
+        }
     }
 
     rac3_front_spread(0);
 }
 
 /* Draws a third copy of the box's picture to the left of where the game is about to put the other
- * two, which leave the same gap. */
+ * two, when they leave the same gap. */
 static void draw_box_copy(const box_slide* slide, draw_quad draw, const uint64_t textures[2][2]) {
     const float wide = (float)GREF(int32_t, PICTURE_WIDTH);
     const float half = (float)GREF(int32_t, PICTURE_HEIGHT) * 0.5f;
@@ -96,6 +109,10 @@ static void draw_box_copy(const box_slide* slide, draw_quad draw, const uint64_t
     }
 
     const float left = fminf(first, second) - copy;
+
+    if (!gap_at_left(left + copy)) {
+        return;
+    }
 
     for (int row = 0; row < 2; row++) {
         for (int column = 0; column < 2; column++) {

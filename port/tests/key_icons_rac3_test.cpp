@@ -4,9 +4,10 @@
 // Up Your Arsenal's key icons (game/rac3/keyboard_mouse/key_icons.hpp) on two made-up fonts laid out
 // as the game's: 4-bit letters and shoulder tabs, 8-bit round buttons and sticks, and a glyph
 // table. The shoulder keys go over the tabs, the rest into clear space with their glyphs pointed
-// there; a texture pack finds the game's own image under the painted one; the gamepad puts every
-// byte back.
+// there, or over the game's own icons when there is none; a texture pack finds the game's own image
+// under the painted one; the gamepad puts every byte back.
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -36,6 +37,8 @@ constexpr std::uint32_t kImage0Bytes = 0x3600u;
 constexpr std::uint32_t kImage1 = kImage0 + kImage0Bytes;
 constexpr std::uint32_t kPalettes = kImage1 + 0x1000u;
 constexpr int kPaletteCount = 12;
+// Image 1's rows down to its lowest icon: the disc's fonts keep few more.
+constexpr std::uint32_t kIconRows = 51;
 // The tabs' row and the columns of L1, R1, L2, R2 and the blank key, as font 0 has them.
 constexpr int kTabV = 90;
 constexpr std::array<int, 5> kTabU = {1, 34, 67, 100, 133};
@@ -122,6 +125,11 @@ void palettes(std::vector<std::uint8_t>& m, std::uint32_t header) {
                 e = {0x80, 0x80, 0x80, 0x80};
             }
 
+            // The disc's palettes of the tabs are the same colours, some a step apart.
+            if ((k >= 6 && k <= 8 && i == kEdge) || (k == 7 && i == kWhite)) {
+                e[0] = e[1] = e[2] = static_cast<std::uint8_t>(e[0] - 1);
+            }
+
             std::memcpy(m.data() + p + i * 4u, e.data(), 4);
         }
     }
@@ -139,6 +147,8 @@ void header(std::vector<std::uint8_t>& m, std::uint32_t h) {
 
         m[h + 0x10u + 2u * p] = image1 ? 1 : 0;
         m[h + 0x11u + 2u * p] = static_cast<std::uint8_t>(p);
+        // Image 1 is drawn with 256 colours, the other with 16.
+        m[h + 0x30u + p] = image1 ? 0x13 : kbm3::kFourBits;
     }
 
     m[h + 0x40u] = kbm3::kFourBits;
@@ -196,6 +206,11 @@ void font(std::vector<std::uint8_t>& m, int i) {
         );
     }
 
+    // Image 1's rows with icons in them: some picture, in the palettes' entries.
+    for (std::uint32_t t = 0; t < 64u * kIconRows; ++t) {
+        m[h + kImage1 + t] = static_cast<std::uint8_t>(t % 7u);
+    }
+
     // The round buttons and the sticks, in image 1.
     glyph(m, g, 0x10, 1, {1, 18, 16, 16}, 2);
     glyph(m, g, 0x11, 2, {0, 1, 16, 16}, 2);
@@ -251,6 +266,28 @@ std::vector<std::uint8_t> decoded(const std::vector<std::uint8_t>& m, int i, int
     }
 
     return out;
+}
+
+// Image 1 of font 0 as the 2D layer decodes it with palette `k`: RGBA, 64 x 64.
+std::vector<std::uint8_t> decoded_icons(const std::vector<std::uint8_t>& m, int k) {
+    const std::uint32_t h = kHeaders[0];
+    const std::uint8_t* p = m.data() + h + kPalettes + static_cast<std::uint32_t>(k) * 0x400u;
+    std::vector<std::uint8_t> out;
+
+    // Each texel, its entry's place in the palette's CSM1 order (bits 3 and 4 swapped).
+    for (std::size_t t = 0; t < 64u * 64u; ++t) {
+        const std::uint8_t v = m[h + kImage1 + t];
+        const auto e = static_cast<std::size_t>((v & 0xE7) | ((v & 8) << 1) | ((v & 16) >> 1));
+
+        out.insert(out.end(), p + e * 4, p + e * 4 + 4);
+    }
+
+    return out;
+}
+
+// Fills font `h`'s clear rows between the letters and the tabs with ink.
+void ink_rows(std::vector<std::uint8_t>& m, std::uint32_t h) {
+    std::memset(m.data() + h + kImage0 + 128u * 32u, 0x33, 128u * 58u);
 }
 
 // The round buttons and sticks move into clear space, drawn from L1's page; the shoulder keys stay
@@ -321,24 +358,118 @@ void paint_and_put_back() {
     CHECK(!sc::unpainted(256, 128, plain.data(), game, cells));
 }
 
-// With no clear space for the round buttons, nothing is painted.
+// With clear space for the round buttons only, as in the disc's first font, the sticks' keys go over
+// the game's sticks: their glyphs stay, and the renderer has their sharp pictures.
+void sticks_over_their_own() {
+    std::vector<std::uint8_t> m = memory();
+
+    // Only the tabs' rows are clear, right of the blank key.
+    for (const std::uint32_t h : kHeaders) {
+        ink_rows(m, h);
+    }
+
+    const std::vector<std::uint8_t> before = m;
+    const openrac::Memory was(const_cast<std::uint8_t*>(before.data()));
+    const openrac::Memory mem(m.data());
+    const kbm3::Font f{kHeaders[0], kGlyphs[0], 0xBE};
+    kbm3::KeyIcons icons;
+
+    icons.update(mem, kTable, all_keys());
+
+    // Each icon of the first font: only the round buttons moved.
+    for (std::size_t c = 0; c < kbm3::kIconGlyphs.size(); ++c) {
+        const kbm3::GlyphEntry a = kbm3::glyph_of(was, f, kbm3::kIconGlyphs[c]);
+        const kbm3::GlyphEntry b = kbm3::glyph_of(mem, f, kbm3::kIconGlyphs[c]);
+        const bool round = c <= kp::kCircle;
+
+        CHECK((b.w0 != a.w0 || b.w4 != a.w4) == round);
+    }
+
+    // Each stick's palette draws its key sharp, and a pack finds the game's icons under it.
+    for (const int k : {9, 10}) {
+        const std::vector<std::uint8_t> painted = decoded_icons(m, k);
+        std::vector<std::uint8_t> game;
+        std::vector<sc::Found> cells;
+        sc::Picture big;
+
+        CHECK(painted != decoded_icons(before, k));
+        CHECK(sc::picture(64, 64, painted.data(), big));
+        CHECK(sc::unpainted(64, 64, painted.data(), game, cells));
+        CHECK(game == decoded_icons(before, k));
+        CHECK(std::any_of(cells.begin(), cells.end(), [](const sc::Found& found) {
+            return !found.sharp.empty();
+        }));
+    }
+
+    // What is in memory past the icons is not the image's: a change there is no change of the icons,
+    // and stays when they go back.
+    std::vector<std::uint8_t> after = before;
+
+    // Both as the game has it now and as it should be then.
+    for (std::vector<std::uint8_t>* to : {&m, &after}) {
+        std::memset(to->data() + kHeaders[0] + kImage1 + 64u * kIconRows, 0x5A, 64u);
+    }
+
+    const std::vector<std::uint8_t> painted_once = m;
+
+    icons.update(mem, kTable, all_keys());
+    CHECK(m == painted_once);
+    icons.update(mem, kTable, {});
+    CHECK(m == after);
+}
+
+// With no clear space and no icons of 256 colours to paint over, nothing is painted.
 void no_room() {
     std::vector<std::uint8_t> m = memory();
 
-    // Every font's clear rows full of ink, and the tabs' rows right of the tabs.
+    // Every font's clear rows full of ink, the tabs' rows right of the tabs, and image 1's palettes
+    // of another kind.
     for (const std::uint32_t h : kHeaders) {
-        std::memset(m.data() + h + kImage0 + 128u * 32u, 0x33, 128u * 58u);
+        ink_rows(m, h);
 
         // Rows 90 to 107 right of the blank key.
         for (std::uint32_t y = 90; y < 108; ++y) {
             std::memset(m.data() + h + kImage0 + 128u * y + 84u, 0x33, 44u);
         }
+
+        std::memset(m.data() + h + 0x30u, kbm3::kFourBits, 12);
     }
 
     const std::vector<std::uint8_t> before = m;
     kbm3::KeyIcons icons;
 
     icons.update(openrac::Memory(m.data()), kTable, all_keys());
+    CHECK(m == before);
+}
+
+// A try before the fonts are loaded does not count: they are painted once they are there.
+void fonts_loaded_late() {
+    std::vector<std::uint8_t> m(kMemory);
+    const openrac::Memory mem(m.data());
+    kbm3::KeyIcons icons;
+
+    const std::vector<std::uint8_t> before = memory();
+
+    icons.update(mem, kTable, all_keys());
+    std::copy(before.begin(), before.end(), m.begin());
+    icons.update(mem, kTable, all_keys());
+    CHECK(m != before);
+}
+
+// The game put something else where the painted fonts were: none of it is written over.
+void memory_used_again() {
+    std::vector<std::uint8_t> m = memory();
+    const openrac::Memory mem(m.data());
+    kbm3::KeyIcons icons;
+
+    icons.update(mem, kTable, all_keys());
+    std::fill(m.begin(), m.end(), std::uint8_t{0xA5});
+    put<std::uint32_t>(m, kTable, 0);
+    const std::vector<std::uint8_t> before = m;
+
+    icons.update(mem, kTable, all_keys());
+    CHECK(m == before);
+    icons.update(mem, kTable, {});
     CHECK(m == before);
 }
 
@@ -355,7 +486,10 @@ void no_fonts() {
 
 int main() {
     paint_and_put_back();
+    sticks_over_their_own();
     no_room();
+    fonts_loaded_late();
+    memory_used_again();
     no_fonts();
     std::puts("key icons rac3: done");
 

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <optional>
@@ -2702,13 +2703,25 @@ bool sheet_keys(const SheetFont& f, SheetKeys& out) {
     return true;
 }
 
+// The most a colour's part may be off for two palettes to draw a key alike: the discs keep a palette
+// for each shoulder tab, the same colours rounded a step apart.
+constexpr int kSameColour = 2;
+
 // Whether the 16 colours `colours` draw the keys as the key palette does.
 bool same_colours(const SheetKeys& k, const std::uint8_t* colours) {
     // Every entry the keys take must be the same.
     for (std::size_t i = 0; i < kSheetColours; ++i) {
-        // One entry that differs makes the keys look otherwise.
-        if (k.used[i] && std::memcmp(colours + i * 4, k.colours + i * 4, 4) != 0) {
-            return false;
+        // An entry the keys do not take may be anything.
+        if (!k.used[i]) {
+            continue;
+        }
+
+        // Red, green, blue and alpha.
+        for (std::size_t c = i * 4; c < i * 4 + 4; ++c) {
+            // One part further off makes the keys look otherwise.
+            if (std::abs(colours[c] - k.colours[c]) > kSameColour) {
+                return false;
+            }
         }
     }
 
@@ -2813,7 +2826,8 @@ bool take_space(ClearSpace& space, int w, Rect& out) {
 }
 
 // Places the key of icon `c` of font `f`: over the game's own cell when it is the size of the
-// blank key's and drawn in the keys' colours, else in clear space. False when there is none.
+// blank key's and drawn in the keys' colours, else in clear space, else over the game's own cell in
+// the font's other image. False when there is none.
 bool place_key(const SheetFont& f, const SheetKeys& k, int c, ClearSpace& space, Placed& out) {
     const auto i = static_cast<std::size_t>(c);
     const Rect& own = f.own[i];
@@ -2832,23 +2846,79 @@ bool place_key(const SheetFont& f, const SheetKeys& k, int c, ClearSpace& space,
         return false;
     }
 
-    out.moved = true;
+    // Clear space, while there is any.
+    if (take_space(space, w, out.at)) {
+        out.moved = true;
+        return true;
+    }
 
-    return take_space(space, w, out.at);
+    const OtherCell& there = f.other[i];
+
+    // No room left, and no cell of its own to paint over.
+    if (there.texels == nullptr || there.palette == nullptr || there.cell.w != w
+        || there.cell.h != kCellH) {
+        return false;
+    }
+
+    out = {there.cell, false, true};
+
+    return true;
 }
 
 // A key painted into a sheet: the renderer's cell drawn with the key palette, and the entries of
-// its texels before and after.
+// its texels before and after. In the font's other image, the palette it is drawn with there.
 struct Painted {
     renderer::sharp_cells::Cell cell;
     std::vector<std::uint8_t> before;
     std::vector<std::uint8_t> after;
+    const std::uint8_t* palette = nullptr;
 };
 
-// Paints `p` on `key` into `w` columns of the canvas's cell (with the key palette `palette`).
+// The entry of an image's palette each of the key palette's 16 entries is painted with.
+using Entries = std::array<std::uint8_t, kSheetColours>;
+
+// The key palette's own entries, for an image drawn with it.
+constexpr Entries kOwnEntries = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
+
+// The entries of the 256 colours `palette` nearest the 16 colours of `k`'s key palette.
+Entries nearest_entries(const SheetKeys& k, const std::uint8_t* palette) {
+    Entries out{};
+
+    // Each colour of the key palette.
+    for (std::size_t i = 0; i < kSheetColours; ++i) {
+        const std::uint8_t* want = k.colours + i * 4;
+        int best = -1;
+
+        // The entry with the smallest difference, its opacity as much a part as its colour.
+        for (std::uint32_t e = 0; e < kPaletteBytes / 4; ++e) {
+            const std::uint8_t* have = palette + entry_offset(e);
+            int off = 0;
+
+            // Red, green, blue and alpha.
+            for (std::size_t c = 0; c < 4; ++c) {
+                const int d = have[c] - want[c];
+
+                off += d * d;
+            }
+
+            // Nearer than any before.
+            if (best < 0 || off < best) {
+                best = off;
+                out[i] = static_cast<std::uint8_t>(e);
+            }
+        }
+    }
+
+    return out;
+}
+
+// Paints `p` on a key of `k` (the `narrow` one or the tab) into the canvas's cell, each entry as
+// `entries` has it.
 Painted paint_sheet_cell(
-    const Picture& p, const Key& key, const Canvas& to, int w, const std::uint8_t* palette
+    const SheetKeys& k, bool narrow, const Picture& p, const Canvas& to, const Entries& entries
 ) {
+    const Key& key = narrow ? k.narrow : k.wide;
+    const int w = narrow ? k.thin.width : k.tab.width;
     Painted out;
 
     out.cell = {to.x, to.y, w, kCellH, {}, {}, {}, {}, {}};
@@ -2857,8 +2927,8 @@ Painted paint_sheet_cell(
     for (int y = 0; y < kCellH; ++y) {
         // Across the row.
         for (int x = 0; x < w; ++x) {
-            const std::uint8_t e =
-                key_entry(key, p[static_cast<std::size_t>(y)][static_cast<std::size_t>(x)], x, y);
+            const std::uint8_t e = entries
+                [key_entry(key, p[static_cast<std::size_t>(y)][static_cast<std::size_t>(x)], x, y)];
 
             out.before.push_back(canvas_texel(to, x, y));
             out.after.push_back(e);
@@ -2866,20 +2936,46 @@ Painted paint_sheet_cell(
         }
     }
 
-    add_sharp(out.cell, p, key, palette);
+    add_sharp(out.cell, p, key, k.palette.data());
 
     return out;
 }
 
-// The renderer's cell of `d` in the texture drawn with the 16 colours `colours`: its colours, the
-// game's texels, and its sharp pictures when they are drawn in the keys' colours (`sharp`).
-renderer::sharp_cells::Cell sheet_cell(const Painted& d, const std::uint8_t* colours, bool sharp) {
+// Clears `w` columns of the canvas's cell to entry `clear`, for the game's icon beside a key
+// narrower than its cell. The renderer has no sharper picture of them.
+Painted clear_columns(const Canvas& to, int w, std::uint8_t clear) {
+    Painted out;
+
+    out.cell = {to.x, to.y, w, kCellH, {}, {}, {}, {}, {}};
+
+    // Every texel of the columns, row by row.
+    for (int y = 0; y < kCellH; ++y) {
+        // Across the row.
+        for (int x = 0; x < w; ++x) {
+            out.before.push_back(canvas_texel(to, x, y));
+            out.after.push_back(clear);
+            set_canvas_texel(to, x, y, clear);
+        }
+    }
+
+    return out;
+}
+
+// The renderer's cell of `d` in the texture of `bits` bits a texel drawn with `colours` (16 of
+// them, or 256 in CSM1 order): its colours, the game's texels, and its sharp pictures when they are
+// drawn in the keys' colours (`sharp`).
+renderer::sharp_cells::Cell sheet_cell(
+    const Painted& d, const std::uint8_t* colours, int bits, bool sharp
+) {
     renderer::sharp_cells::Cell c{d.cell.x, d.cell.y, d.cell.w, d.cell.h, {}, {}, {}, {}, {}};
+    const auto colour = [&](std::uint8_t e) {
+        return colours + (bits == 8 ? entry_offset(e) : static_cast<std::size_t>(e) * 4);
+    };
 
     // Each texel's colour now, and the game's texel before.
     for (std::size_t i = 0; i < d.after.size(); ++i) {
-        const std::uint8_t* now = colours + static_cast<std::size_t>(d.after[i]) * 4;
-        const std::uint8_t* was = colours + static_cast<std::size_t>(d.before[i]) * 4;
+        const std::uint8_t* now = colour(d.after[i]);
+        const std::uint8_t* was = colour(d.before[i]);
 
         c.rgb.insert(c.rgb.end(), now, now + 3);
         c.game.insert(c.game.end(), was, was + 4);
@@ -3055,11 +3151,153 @@ void add_sheet_pages(
 
         // Every painted cell, in this palette's colours.
         for (const Painted& d : painted) {
-            page.cells.push_back(sheet_cell(d, colours, sharp));
+            page.cells.push_back(sheet_cell(d, colours, 4, sharp));
         }
 
         pages.push_back(std::move(page));
     }
+}
+
+// The other image of a font with keys painted over the game's cells: its texels as painted, and
+// the keys.
+struct OtherImage {
+    OtherCell image;
+    std::vector<std::uint8_t> texels;
+    std::vector<Painted> painted;
+};
+
+// What a font's keys are painted with: the font, its keys, and the letters (none: the pixel ones).
+struct SheetBrush {
+    const SheetFont& font;
+    const SheetKeys& keys;
+    const GlyphSet* letters = nullptr;
+};
+
+// Paints the key of icon `c`, labelled `label`, over the game's own cell in `image`: the key where
+// the blank key has it in its cell, and the game's icon cleared beside it.
+void paint_other_cell(const SheetBrush& brush, int c, const std::string& label, OtherImage& image) {
+    const SheetKeys& k = brush.keys;
+    const OtherCell& own = brush.font.other[static_cast<std::size_t>(c)];
+    const Entries entries = nearest_entries(k, own.palette);
+    const bool narrow = own.cell.w < kCellW;
+    const Shape& shape = narrow ? k.thin : k.tab;
+    const int left = narrow ? 0 : k.body;
+    const int right = left + shape.width;
+
+    // The image's texels, from the cell's column `x` on.
+    const auto at = [&](int x) {
+        return Canvas{image.texels.data(), own.width, 8, own.cell.x + x, own.cell.y, 0};
+    };
+
+    // The columns before the key.
+    if (left > 0) {
+        image.painted.push_back(clear_columns(at(0), left, entries[0]));
+    }
+
+    image.painted.push_back(
+        paint_sheet_cell(k, narrow, key_picture(label, shape, brush.letters), at(left), entries)
+    );
+    image.painted.back().palette = own.palette;
+
+    // The columns after it.
+    if (right < own.cell.w) {
+        image.painted.push_back(clear_columns(at(right), own.cell.w - right, entries[0]));
+    }
+}
+
+// The renderer's pages of the painted cells of `image`, an image of font `f`: one for each palette
+// an icon in it is drawn with, the sharp picture of the key drawn with that palette.
+void add_other_pages(
+    const SheetFont& f,
+    const OtherImage& image,
+    const std::shared_ptr<const renderer::sharp_cells::Picture>& shown,
+    const std::shared_ptr<const renderer::sharp_cells::GlyphFont>& font,
+    std::vector<renderer::sharp_cells::Page>& pages
+) {
+    std::vector<const std::uint8_t*> seen;
+
+    // Every icon in the image, each drawn with its palette.
+    for (const OtherCell& icon : f.other) {
+        // Another image's, or a palette there already.
+        if (icon.texels != image.image.texels || icon.palette == nullptr
+            || std::find(seen.begin(), seen.end(), icon.palette) != seen.end()) {
+            continue;
+        }
+
+        seen.push_back(icon.palette);
+        renderer::sharp_cells::Page page{
+            icon.width, icon.height, kSharp, {}, glyph_atlas(), shown, font
+        };
+
+        // Every painted cell, in this palette's colours.
+        for (const Painted& d : image.painted) {
+            page.cells.push_back(sheet_cell(d, icon.palette, 8, d.palette == icon.palette));
+        }
+
+        pages.push_back(std::move(page));
+    }
+}
+
+// Font `f`'s images as painted, put into game memory once the renderer has the pages: the keys'
+// image, and the font's other one when a key went there.
+struct PaintedFont {
+    std::vector<std::uint8_t> texels;
+    OtherImage other;
+};
+
+// Paints a font's keys with the labels `labels` at `placed` into copies of its images. `cells` gets
+// those in the keys' image.
+PaintedFont paint_sheet_font(
+    const SheetBrush& brush,
+    const Labels& labels,
+    const Placement& placed,
+    std::vector<Painted>& cells
+) {
+    const SheetFont& f = brush.font;
+    const SheetKeys& k = brush.keys;
+    PaintedFont out;
+
+    out.texels.assign(
+        f.texels, f.texels + static_cast<std::size_t>(std::min(f.rows, f.height) * f.width / 2)
+    );
+
+    // Each icon with a label, at its place.
+    for (int c = 0; c < kCells; ++c) {
+        const std::string& label = labels[static_cast<std::size_t>(c)];
+        const Placed& at = placed[static_cast<std::size_t>(c)];
+
+        // An empty label keeps the game's icon.
+        if (label.empty()) {
+            continue;
+        }
+
+        // Over the game's own cell in the other image, copied when its first key goes there.
+        if (at.other) {
+            const OtherCell& own = f.other[static_cast<std::size_t>(c)];
+
+            // Its first key.
+            if (out.other.texels.empty()) {
+                out.other.image = own;
+                out.other.texels.assign(
+                    own.texels, own.texels + static_cast<std::size_t>(own.width * own.rows)
+                );
+            }
+
+            paint_other_cell(brush, c, label, out.other);
+            continue;
+        }
+
+        // A cell narrower than the tab is a round button's.
+        const bool narrow = at.at.w < kCellW;
+        const Shape& shape = narrow ? k.thin : k.tab;
+        const Canvas to{out.texels.data(), f.width, 4, at.at.x + (narrow ? 0 : k.body), at.at.y, 0};
+
+        cells.push_back(
+            paint_sheet_cell(k, narrow, key_picture(label, shape, brush.letters), to, kOwnEntries)
+        );
+    }
+
+    return out;
 }
 
 // The letters keys are drawn in, from `letters` when it has the game's (`font` then gets the image
@@ -3366,45 +3604,20 @@ bool paint_sheets(
         keys[0].wide, keys[0].narrow, keys[0].palette.data(), set.get(), keys[0].tab, keys[0].thin
     );
     std::vector<renderer::sharp_cells::Page> pages;
-    // Each font's image as painted, put into game memory once the renderer has the pages.
-    std::vector<std::vector<std::uint8_t>> images(fonts.size());
+    // Each font's images as painted, put into game memory once the renderer has the pages.
+    std::vector<PaintedFont> images;
 
-    // Each font's keys, painted into a copy of its image.
+    // Each font's keys, painted into copies of its images.
     for (std::size_t i = 0; i < fonts.size(); ++i) {
-        const SheetFont& f = fonts[i];
-        const SheetKeys& k = keys[i];
-        const auto bytes = static_cast<std::size_t>(std::min(f.rows, f.height) * f.width / 2);
         std::vector<Painted> painted;
 
-        images[i].assign(f.texels, f.texels + bytes);
+        images.push_back(paint_sheet_font({fonts[i], keys[i], set.get()}, labels, out[i], painted));
+        add_sheet_pages(fonts[i], keys[i], painted, shown, font, pages);
 
-        // Each icon with a label, at its place.
-        for (int c = 0; c < kCells; ++c) {
-            const std::string& label = labels[static_cast<std::size_t>(c)];
-            const Placed& at = out[i][static_cast<std::size_t>(c)];
-
-            // An empty label keeps the game's icon.
-            if (label.empty()) {
-                continue;
-            }
-
-            // A cell narrower than the tab is a round button's.
-            const bool narrow = at.at.w < kCellW;
-            const Shape& shape = narrow ? k.thin : k.tab;
-            const Canvas to{
-                images[i].data(), f.width, 4, at.at.x + (narrow ? 0 : k.body), at.at.y, 0
-            };
-
-            painted.push_back(paint_sheet_cell(
-                key_picture(label, shape, set.get()),
-                narrow ? k.narrow : k.wide,
-                to,
-                shape.width,
-                k.palette.data()
-            ));
+        // Only a font with keys in its other image has pages of it.
+        if (!images[i].other.painted.empty()) {
+            add_other_pages(fonts[i], images[i].other, shown, font, pages);
         }
-
-        add_sheet_pages(f, k, painted, shown, font, pages);
     }
 
     // The renderer knows the painted fonts before they are in memory, so it never draws them soft.
@@ -3412,7 +3625,14 @@ bool paint_sheets(
 
     // The painted images go into game memory last.
     for (std::size_t i = 0; i < fonts.size(); ++i) {
-        std::memcpy(fonts[i].texels, images[i].data(), images[i].size());
+        const OtherImage& other = images[i].other;
+
+        std::memcpy(fonts[i].texels, images[i].texels.data(), images[i].texels.size());
+
+        // The other image, when a key is in it.
+        if (!other.texels.empty()) {
+            std::memcpy(other.image.texels, other.texels.data(), other.texels.size());
+        }
     }
 
     return true;
