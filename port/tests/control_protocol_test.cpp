@@ -281,7 +281,7 @@ std::filesystem::path redirect() {
     // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): freopen returns stdin, which the C runtime owns
     CHECK(std::freopen(in.string().c_str(), "r", stdin) != nullptr);
     // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): freopen returns stdout, which the C runtime owns
-    CHECK(std::freopen(out.string().c_str(), "w", stdout) != nullptr);
+    CHECK(std::freopen(out.string().c_str(), "wb", stdout) != nullptr);
 
     return out;
 }

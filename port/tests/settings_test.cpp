@@ -25,6 +25,56 @@
 #include "tests/check.h"
 
 namespace {
+// Temporary developer changes survive ordinary saves only in memory, and reset on level travel.
+void test_enhanced_developer_edits(const std::filesystem::path& file) {
+    using namespace openrac;
+    std::ofstream(
+        file
+    ) << "sun_intensity = 1\ngtao_radius = 1.25\ngtao_strength = 1\nvolume = 20\n";
+    settings::load(file);
+    auto& graphics = settings::get();
+
+    settings::begin_enhanced_developer_edit();
+    graphics.sun_light.intensity = 2;
+    graphics.gtao_settings.radius = 4;
+    graphics.cloud_shadow_override = renderer::CloudShadowSettings{};
+    graphics.fill_light_override = true;
+    CHECK(settings::end_enhanced_developer_edit());
+
+    // A later developer edit retains the original baseline. An ordinary change in the same group
+    // saves that field without persisting the other developer overrides.
+    settings::begin_enhanced_developer_edit();
+    graphics.sun_light.intensity = 3;
+    CHECK(settings::end_enhanced_developer_edit());
+    graphics.gtao_settings.strength = .5f;
+    settings::set_volume(40);
+    settings::save();
+    CHECK(graphics.sun_light.intensity == 3);
+    CHECK(graphics.gtao_settings.radius == 4);
+    CHECK(graphics.volume == 40);
+
+    const auto defaults = settings::enhanced_developer_defaults();
+
+    CHECK(defaults.sun_light.intensity == 1);
+    CHECK(defaults.gtao_settings.radius == 1.25f);
+    CHECK(defaults.gtao_settings.strength == .5f);
+    CHECK(!defaults.fill_light_override);
+
+    CHECK(settings::reset_enhanced_developer_edits());
+    CHECK(graphics.sun_light.intensity == 1);
+    CHECK(graphics.gtao_settings.radius == 1.25f);
+    CHECK(graphics.gtao_settings.strength == .5f);
+    CHECK(!graphics.cloud_shadow_override);
+    CHECK(!graphics.fill_light_override);
+    CHECK(!settings::reset_enhanced_developer_edits());
+
+    settings::load(file);
+    CHECK(graphics.sun_light.intensity == 1);
+    CHECK(graphics.gtao_settings.radius == 1.25f);
+    CHECK(graphics.gtao_settings.strength == .5f);
+    CHECK(graphics.volume == 40);
+}
+
 // Temporal presets round-trip by stable file keys, and malformed values retain the enhanced
 // default.
 void test_temporal_settings(const std::filesystem::path& file) {
@@ -241,9 +291,11 @@ void test_enhanced_presets() {
         CHECK(s.gtao);
         CHECK(s.modern_water == (preset != settings::EnhancedPreset::Classic));
         CHECK(s.reflection_probes == (preset == settings::EnhancedPreset::Cinematic));
+
         if (preset == settings::EnhancedPreset::Classic) {
             CHECK(s.draw_distance == 100);
         }
+
         CHECK(s.early_lighting_quality == renderer::EarlyLightingQuality::Normal);
     }
 
@@ -693,6 +745,7 @@ void test_game_options_load_from_the_file(const std::filesystem::path& file) {
 // Both menus persist the same device key, match preferences and wheel text.
 void test_online_preferences(const std::filesystem::path& file) {
     namespace settings = openrac::settings;
+
     std::ofstream(file) << "";
     settings::load(file);
     settings::set_game_option("game_voice_input", 9701);
@@ -1923,6 +1976,7 @@ void test_each_setting(const std::filesystem::path& file) {
     test_shadow_quality(file);
     test_volumetric_quality(file);
     test_sunlight_settings(file);
+    test_enhanced_developer_edits(file);
     test_directional_light_profile_copy();
     test_frame_counter_modes(file);
     test_gpu_breadcrumbs_setting(file);

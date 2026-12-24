@@ -110,7 +110,7 @@ def check_command_lines(viewer, missing):
     for args in ACCEPTED:
         status, output = run(viewer, [missing, *args])
         assert status == FAILED, f'{args}: {status}\n{output}'
-        assert f'cannot read {missing}/manifest.json' in output, f'{args}: {output}'
+        assert f"cannot read {Path(missing) / 'manifest.json'}" in output, f'{args}: {output}'
 
     for args in REFUSED:
         status, output = run(viewer, [missing, *args])

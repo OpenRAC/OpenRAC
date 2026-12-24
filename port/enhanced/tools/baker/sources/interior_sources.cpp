@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 
@@ -57,6 +58,49 @@ Float3 vector(const json::Value& value) {
     return {scalar(value[0]), scalar(value[1]), scalar(value[2])};
 }
 
+// Common authoring controls for both level defaults and individual seed overrides.
+bool read_ceiling_setting(
+    CeilingLightSettings& settings, const std::string& name, const json::Value& value
+) {
+    if (name == "colour") {
+        if (value.is_null()) {
+            settings.colour.reset();
+        } else {
+            const auto rgb = vector(value);
+
+            if (std::ranges::any_of(rgb, [](float c) { return c < 0 || c > 1; })) {
+                throw std::runtime_error("ceiling colour must be linear RGB from 0 to 1");
+            }
+
+            settings.colour = rgb;
+        }
+    } else if (name == "intensity") {
+        settings.intensity = scalar(value);
+    } else if (name == "upward_scale") {
+        settings.upward_scale = scalar(value);
+    } else if (name == "downward_scale") {
+        settings.downward_scale = scalar(value);
+    } else if (name == "downward_offset") {
+        settings.downward_offset = scalar(value);
+    } else if (name == "min_clearance") {
+        settings.min_clearance = scalar(value);
+    } else if (name == "ceiling_limit") {
+        settings.ceiling_limit = scalar(value);
+    } else if (name == "ceiling_strength") {
+        settings.ceiling_strength = scalar(value);
+    } else if (name == "half_extent") {
+        settings.half_extent = scalar(value);
+    } else if (name == "separation") {
+        settings.separation = scalar(value);
+    } else if (name == "max_height") {
+        settings.max_height = scalar(value);
+    } else {
+        return false;
+    }
+
+    return true;
+}
+
 // Converts an encoded artistic lighting reference to linear RGB; this is not a pixel calibration.
 float linear_reference(float encoded) {
     constexpr float kLinearThreshold = .04045f;
@@ -71,7 +115,9 @@ float linear_reference(float encoded) {
 }
 
 // Combines the authored ambient and directional colours into a loose mood reference.
-InteriorLightSeed read_seed(const json::Value& row, const scene::LevelData& level) {
+InteriorLightSeed read_seed(
+    const json::Value& row, const scene::LevelData& level, const InteriorLightSettings& defaults
+) {
     InteriorLightSeed seed;
 
     seed.position = vector(row["position"]);
@@ -80,6 +126,17 @@ InteriorLightSeed read_seed(const json::Value& row, const scene::LevelData& leve
     if (!row["up"].is_null()) {
         seed.up = vector(row["up"]);
     }
+
+    if (!row["ceiling"].is_null()) {
+        seed.ceiling = read_ceiling_light_settings(row["ceiling"], defaults);
+    }
+
+    if (!row["authored_anchor"].is_null()
+        && row["authored_anchor"].type() != json::Value::Type::Bool) {
+        throw std::runtime_error("authored_anchor must be a boolean");
+    }
+
+    seed.authored_anchor = row["authored_anchor"].boolean();
 
     seed.region = index(row["region"], 100'000);
     const unsigned light_set = index(row["light_set"], kInteriorLightSetCount - 1);
@@ -107,8 +164,10 @@ InteriorLightSeed read_seed(const json::Value& row, const scene::LevelData& leve
     return seed;
 }
 
+}  // namespace
+
 // Resolves only named artistic controls; source limits are validated by the lighting module.
-InteriorLightSettings read_settings(const json::Value& values) {
+InteriorLightSettings read_interior_light_settings(const json::Value& values) {
     // Settings must be an object.
     if (!values.is_object()) {
         throw std::runtime_error("interior source settings must be an object");
@@ -125,30 +184,57 @@ InteriorLightSettings read_settings(const json::Value& values) {
             settings.emission_limit = scalar(value);
         } else if (name == "point_limit") {
             settings.point_limit = scalar(value);
-        } else if (name == "ceiling_limit") {
-            settings.ceiling_limit = scalar(value);
-        } else if (name == "ceiling_strength") {
-            settings.ceiling_strength = scalar(value);
-        } else if (name == "half_extent") {
-            settings.half_extent = scalar(value);
-        } else if (name == "separation") {
-            settings.separation = scalar(value);
-        } else if (name == "max_height") {
-            settings.max_height = scalar(value);
         } else if (name == "max_lights") {
             settings.max_lights = index(value, kMaximumInteriorLightsPerLevel);
         } else if (name == "max_per_region") {
             settings.max_per_region = index(value, kMaximumInteriorLightsPerRegion);
-        } else {
+        } else if (!read_ceiling_setting(settings, name, value)) {
             throw std::runtime_error("unknown interior source setting: " + name);
         }
     }
 
+    validate_ceiling_light_settings(settings);
+
     return settings;
 }
 
-// Serializes generated source positions and colours only into the caller's ignored bake report.
-std::string describe(const InteriorLightReport& report) {
+CeilingLightSettings read_ceiling_light_settings(
+    const json::Value& values, CeilingLightSettings defaults
+) {
+    if (!values.is_object()) {
+        throw std::runtime_error("ceiling settings must be an object");
+    }
+
+    for (const auto& [name, value] : values.members()) {
+        if (!read_ceiling_setting(defaults, name, value)) {
+            throw std::runtime_error("unknown ceiling light setting: " + name);
+        }
+    }
+
+    validate_ceiling_light_settings(defaults);
+
+    return defaults;
+}
+
+namespace {
+
+void write_vector(std::ostream& output, const Float3& vector) {
+    output << '[' << vector[0] << ',' << vector[1] << ',' << vector[2] << ']';
+}
+
+void write_source(std::ostream& output, const BakeAreaEmitter& light) {
+    output << R"({"position":)";
+    write_vector(output, light.position);
+    output << R"(,"radiance":)";
+    write_vector(output, light.radiance);
+    output << R"(,"axis_u":)";
+    write_vector(output, light.axis_u);
+    output << R"(,"axis_v":)";
+    write_vector(output, light.axis_v);
+}
+
+// Preserves fitted-light metrics and includes the full set of baked emitters when it differs.
+std::string describe(const InteriorLightReport& report, std::span<const BakeAreaEmitter> emitters) {
     std::ostringstream output;
 
     output.precision(9);
@@ -157,32 +243,75 @@ std::string describe(const InteriorLightReport& report) {
            << ",\"rejected\":" << report.rejected << ",\"budget_skipped\":" << report.budget_skipped
            << ",\"lights\":[";
 
-    // Stable order permits comparing two experiment reports without matching geometry by proximity.
+    // Placement order matches these sources to their receivers and irradiance targets.
     for (std::size_t n = 0; n < report.lights.size(); ++n) {
         // Separate the records.
         if (n != 0) {
             output << ',';
         }
 
-        const auto& light = report.lights[n];
-        const auto& receiver = report.receivers[n];
-        const auto& target = report.targets[n];
-        const auto& existing = report.existing[n];
+        write_source(output, report.lights[n]);
+        output << R"(,"receiver":)";
+        write_vector(output, report.receivers[n]);
+        output << R"(,"target":)";
+        write_vector(output, report.targets[n]);
+        output << R"(,"existing":)";
+        write_vector(output, report.existing[n]);
 
-        output << "{\"position\":[" << light.position[0] << ',' << light.position[1] << ','
-               << light.position[2] << "],\"radiance\":[" << light.radiance[0] << ','
-               << light.radiance[1] << ',' << light.radiance[2] << "],\"axis_u\":["
-               << light.axis_u[0] << ',' << light.axis_u[1] << ',' << light.axis_u[2]
-               << "],\"axis_v\":[" << light.axis_v[0] << ',' << light.axis_v[1] << ','
-               << light.axis_v[2] << "],\"receiver\":[" << receiver[0] << ',' << receiver[1] << ','
-               << receiver[2] << "],\"target\":[" << target[0] << ',' << target[1] << ','
-               << target[2] << "],\"existing\":[" << existing[0] << ',' << existing[1] << ','
-               << existing[2] << "]}";
+        if (report.ceiling[n].upward_scale > 0) {
+            output << R"(,"upward_scale":)" << report.ceiling[n].upward_scale;
+        }
+
+        if (report.ceiling[n].downward_scale != 1) {
+            output << R"(,"downward_scale":)" << report.ceiling[n].downward_scale;
+        }
+
+        output << '}';
     }
 
-    output << "]}\n";
+    output << ']';
+
+    if (report.clearance_rejected != 0) {
+        output << R"(,"clearance_rejected":)" << report.clearance_rejected;
+    }
+
+    if (emitters.size() != report.lights.size()) {
+        output << R"(,"emitters":[)";
+
+        for (std::size_t n = 0; n < emitters.size(); ++n) {
+            if (n != 0) {
+                output << ',';
+            }
+
+            write_source(output, emitters[n]);
+
+            if (std::ranges::find(report.authored_clearance_warnings, emitters[n].position)
+                != report.authored_clearance_warnings.end()) {
+                output << R"(,"clearance_warning":true)";
+            }
+
+            output << '}';
+        }
+
+        output << ']';
+    }
+
+    output << "}\n";
 
     return output.str();
+}
+
+std::string describe_authored(const BakeScene& scene) {
+    if (scene.area_emitters.empty()) {
+        return {};
+    }
+
+    InteriorLightReport report;
+
+    report.authored_clearance_warnings =
+        authored_ceiling_clearance_warnings(scene, kDefaultCeilingLightClearance);
+
+    return describe(report, scene.area_emitters);
 }
 }  // namespace
 
@@ -199,9 +328,8 @@ Result<std::string> apply_interior_sources(
         const bool use_prepared = !prepared.empty() && std::filesystem::is_regular_file(generated);
         const auto path = use_prepared ? generated : level.dir / "probe-interiors.json";
 
-        // Without a sidecar there are no interior sources.
         if (!std::filesystem::exists(path)) {
-            return std::string{};
+            return describe_authored(scene);
         }
 
         json::Value data;
@@ -215,7 +343,7 @@ Result<std::string> apply_interior_sources(
         // A generated sidecar is ignored when a prepared one exists but is not used.
         if (!prepared.empty() && !use_prepared
             && data["generator"].string() == "openrac-interiors-v1") {
-            return std::string{};
+            return describe_authored(scene);
         }
 
         // Version 1, this level, at most 100000 samples, and whole light sets.
@@ -225,16 +353,16 @@ Result<std::string> apply_interior_sources(
             return unexpected(Error{"invalid interior source sidecar"});
         }
 
+        const auto defaults = read_interior_light_settings(data["settings"]);
+        const auto first = scene.area_emitters.size();
         std::vector<InteriorLightSeed> seeds;
 
         // Read each seed.
         for (const auto& sample : data["samples"].items()) {
-            seeds.push_back(read_seed(sample, level));
+            seeds.push_back(read_seed(sample, level, defaults));
         }
 
-        auto report = prepare_interior_lighting(
-            scene, seeds, read_settings(data["settings"]), emission_cache, pool
-        );
+        auto report = prepare_interior_lighting(scene, seeds, defaults, emission_cache, pool);
 
         // A failed preparation is an error.
         if (!report) {
@@ -242,27 +370,37 @@ Result<std::string> apply_interior_sources(
         }
 
         const auto profile = load_level_bake_profile(level.dir, level.overrides);
-        // Scale generated radiance after ambient matching and capping, preserving the fitted sources.
-        const auto first = scene.area_emitters.size() - report->lights.size();
-        for (std::size_t i = 0; i < report->lights.size(); ++i) {
-            auto& light = report->lights[i];
+
+        // Scale both hemispheres of a generated source identically.
+        for (std::size_t i = first; i < scene.area_emitters.size(); ++i) {
+            auto& light = scene.area_emitters[i];
             float scale = 1;
+
             for (const auto& region : profile.ceiling_light_regions) {
                 bool inside = true;
+
                 for (unsigned axis = 0; axis < 3; ++axis) {
                     inside = inside && light.position[axis] >= region.minimum[axis]
                              && light.position[axis] <= region.maximum[axis];
                 }
+
                 if (inside) {
                     scale = region.scale;
                 }
             }
+
             for (auto& channel : light.radiance) {
                 channel *= scale;
             }
-            scene.area_emitters[first + i].radiance = light.radiance;
+
+            const auto index = i - first;
+
+            if (index < report->lights.size()) {
+                report->lights[index].radiance = light.radiance;
+            }
         }
-        return describe(*report);
+
+        return describe(*report, scene.area_emitters);
     } catch (const std::exception& error) {
         return unexpected(Error{error.what()});
     }

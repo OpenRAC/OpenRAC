@@ -1075,8 +1075,8 @@ void material_settings_window(const Shown& shown) {
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ui_colors::mix(ui().panel_hi, ui().ink_deep, 0.35f));
     const bool visible = ImGui::Begin("Material Studio###Material inspector", &s.material_settings);
 
-    // A collapsed window draws nothing but must still end and pop its styles.
-    if (!visible) {
+    // The close button can clear the flag while Begin still returns a visible window.
+    if (!visible || !s.material_settings) {
         ImGui::End();
         ImGui::PopStyleColor();
         ImGui::PopStyleVar(2);
@@ -1102,10 +1102,5 @@ void material_settings_window(const Shown& shown) {
     ImGui::End();
     ImGui::PopStyleColor();
     ImGui::PopStyleVar(2);
-
-    // Closing the window frees the preview's texture and level data.
-    if (!s.material_settings) {
-        release_material_preview();
-    }
 }
 }  // namespace openrac::frontend::debug_overlay

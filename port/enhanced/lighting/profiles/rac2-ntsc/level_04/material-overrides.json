@@ -1,8 +1,220 @@
 {
   "version": 1,
+  "presets": {
+    "barlow-moby-0180-red-emission": {
+      "emission": {
+        "texture": "materials/level/textures/barlow-moby-0180-red-emission.png",
+        "runtime_intensity": 1.0,
+        "bake_intensity": 0.0,
+        "bake_mode": "texture",
+        "vertex_colour": false
+      },
+      "surface": {
+        "diffuse_scale": 0
+      }
+    },
+    "barlow-textured-emission": {
+      "emission": {
+        "use_base_texture": true,
+        "runtime_intensity": 2.0,
+        "bake_intensity": 20.0,
+        "bake_mode": "texture",
+        "vertex_colour": true
+      },
+      "surface": {
+        "diffuse_scale": 0
+      }
+    }
+  },
   "overrides": [
     {
-      "id": "mesh-emission-terrain.glb-102",
+      "id": "barlow-shrub-1034-0002-emission",
+      "match": {
+        "model": "shrub_1034.glb",
+        "material_slot": 0,
+        "texture_path": "textures/shrub_0002.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "use_base_texture": true,
+          "runtime_intensity": 1.0,
+          "bake_intensity": 0.0,
+          "bake_mode": "texture",
+          "vertex_colour": true
+        },
+        "surface": {
+          "diffuse_scale": 0
+        }
+      }
+    },
+    {
+      "id": "barlow-boost-pad-3311-0047-emission",
+      "match": {
+        "model": "moby_3311.glb",
+        "material_slot": 4,
+        "texture_path": "textures/moby_0047.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "use_base_texture": true,
+          "bake_mode": "texture",
+          "bake_intensity": 20.0,
+          "vertex_colour": false
+        }
+      }
+    },
+    {
+      "id": "barlow-boost-pad-1140-0047-emission",
+      "match": {
+        "model": "moby_1140.glb",
+        "material_slot": 4,
+        "texture_path": "textures/moby_0047.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "use_base_texture": true,
+          "bake_mode": "texture",
+          "bake_intensity": 20.0,
+          "vertex_colour": false
+        }
+      }
+    },
+    {
+      "id": "barlow-terrain-0110-emission",
+      "match": {
+        "model": "terrain.glb",
+        "material_slot": 111,
+        "texture_path": "textures/terrain_0110.png",
+        "pass": "colour"
+      },
+      "preset": "barlow-textured-emission"
+    },
+    {
+      "id": "barlow-tie-2450-0146-emission",
+      "match": {
+        "model": "tie_2450.glb",
+        "material_slot": 3,
+        "texture_path": "textures/tie_0146.png",
+        "pass": "colour"
+      },
+      "preset": "barlow-textured-emission"
+    },
+    {
+      "id": "barlow-moby-2551-0047-emission",
+      "match": {
+        "model": "moby_2551.glb",
+        "material_slot": 3,
+        "texture_path": "textures/moby_0047.png",
+        "pass": "colour"
+      },
+      "preset": "barlow-textured-emission",
+      "set": {
+        "emission": {
+          "bake_intensity": 40.0
+        }
+      }
+    },
+    {
+      "id": "barlow-tie-2549-0160-emission",
+      "match": {
+        "model": "tie_2549.glb",
+        "material_slot": 4,
+        "texture_path": "textures/tie_0160.png",
+        "pass": "colour"
+      },
+      "preset": "barlow-textured-emission",
+      "set": {
+        "emission": {
+          "bake_intensity": 160.0
+        }
+      }
+    },
+    {
+      "id": "barlow-tie-2407-0032-emission",
+      "match": {
+        "model": "tie_2407.glb",
+        "material_slot": 12,
+        "texture_path": "textures/tie_0032.png",
+        "pass": "colour"
+      },
+      "preset": "barlow-textured-emission",
+      "set": {
+        "emission": {
+          "bake_intensity": 320.0
+        }
+      }
+    },
+    {
+      "id": "barlow-moby-3855-0180-emission",
+      "match": {
+        "model": "moby_3855.glb",
+        "material_slot": 0,
+        "texture_path": "textures/moby_0180.png",
+        "pass": "colour"
+      },
+      "preset": "barlow-moby-0180-red-emission"
+    },
+    {
+      "id": "barlow-moby-3856-0180-emission",
+      "match": {
+        "model": "moby_3856.glb",
+        "material_slot": 0,
+        "texture_path": "textures/moby_0180.png",
+        "pass": "colour"
+      },
+      "preset": "barlow-moby-0180-red-emission"
+    },
+    {
+      "id": "barlow-moby-3953-0184-emission",
+      "match": {
+        "model": "moby_3953.glb",
+        "material_slot": 8,
+        "texture_path": "textures/moby_0184.png",
+        "pass": "colour"
+      },
+      "preset": "barlow-textured-emission"
+    },
+    {
+      "id": "barlow-moby-3953-0004-emission",
+      "match": {
+        "model": "moby_3953.glb",
+        "material_slot": 10,
+        "texture_path": "textures/moby_0004.png",
+        "pass": "colour"
+      },
+      "preset": "barlow-textured-emission",
+      "set": {
+        "emission": {
+          "use_base_texture": false,
+          "texture": "textures/moby_0184.png"
+        }
+      }
+    },
+    {
+      "id": "barlow-tie-2412-0016-emission",
+      "match": {
+        "model": "tie_2412.glb",
+        "material_slot": 1,
+        "texture_path": "textures/tie_0016.png",
+        "pass": "colour"
+      },
+      "preset": "barlow-textured-emission"
+    },
+    {
+      "id": "barlow-tie-2423-0016-emission",
+      "match": {
+        "model": "tie_2423.glb",
+        "material_slot": 6,
+        "texture_path": "textures/tie_0016.png",
+        "pass": "colour"
+      },
+      "preset": "barlow-textured-emission"
+    },
+    {
+      "id": "barlow-terrain-0109-cyan-panels",
       "match": {
         "model": "terrain.glb",
         "material_slot": 102,
@@ -11,17 +223,15 @@
       },
       "set": {
         "emission": {
-          "bake_mesh_rgb": [
-            0.081287846,
-            1.75821018,
-            1.79577553
-          ],
-          "bake_mode": "mesh"
+          "texture": "materials/level/textures/barlow-cyan-panel-emission.png",
+          "runtime_intensity": 1.0,
+          "bake_intensity": 1.8,
+          "bake_mode": "texture"
         }
       }
     },
     {
-      "id": "mesh-emission-tie_2410.glb-0",
+      "id": "barlow-tie-2410-0129-emission",
       "match": {
         "model": "tie_2410.glb",
         "material_slot": 0,
@@ -30,12 +240,8 @@
       },
       "set": {
         "emission": {
-          "bake_mesh_rgb": [
-            0.017037997,
-            3.54413915,
-            2.80656314
-          ],
-          "bake_mode": "mesh"
+          "bake_intensity": 20.0,
+          "bake_mode": "texture"
         }
       }
     },
@@ -51,8 +257,8 @@
         "emission": {
           "bake_mesh_rgb": [
             0.0,
-            4.357265,
-            4.36599731
+            17.42906,
+            17.46398924
           ],
           "bake_mode": "mesh"
         }

@@ -1360,6 +1360,7 @@ std::optional<bool> enhanced_look_act(Id id, int by) {
         case Id::EnhancedReset:
             // Asked twice, so a stray press keeps the player's choices.
             if (s.menu_confirm_reset) {
+                settings::reset_enhanced_developer_edits();
                 reset_enhanced();
                 changed();
             }
@@ -1934,6 +1935,7 @@ void photo_mode_keys(std::uint8_t where) {
         const std::string r2 = make_name(make, "R2", "ZR", "RT");
         const std::string l3 = sony ? "L3" : "LS";
         const std::string r3 = sony ? "R3" : "RS";
+
         const auto name = [type](SDL_GamepadButton b) {
             return pad_name(type, b);
         };
@@ -2132,6 +2134,7 @@ void draw_entry(Id id, std::uint8_t where) {
             } else {
                 draw_controls_panel(id);
             }
+
             return;
     }
 

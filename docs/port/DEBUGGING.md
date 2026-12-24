@@ -837,6 +837,9 @@ requested level and skips the ship flight and landing. A task with a `camera`
 opens in freecam. Omit `camera` to use the native gameplay camera and controls.
 An optional `hero_anchor` gives the hero's world XYZ position when the stop opens.
 Use it for a verified playable location or a gameplay trigger.
+For streamed levels, `scene_chunk` can name the chunk to load before teleporting
+(currently supported in Going Commando NTSC-U v1.01). Use chunk 0 to return to the main area.
+Set `pause_after_open` to true to hold gameplay once the view has been captured, for example in a boss arena.
 **Next view** and **Previous view** move through the task order and open that
 stop. A top-level `"open_first": true` opens the first stop once the game is
 playable after the window first loads the queue. **Return to gameplay** releases

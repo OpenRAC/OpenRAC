@@ -1,6 +1,264 @@
 {
   "version": 1,
+  "presets": {
+    "endako-textured-emission": {
+      "emission": {
+        "use_base_texture": true,
+        "runtime_intensity": 2.0,
+        "bake_intensity": 20.0,
+        "bake_mode": "texture",
+        "vertex_colour": true
+      },
+      "surface": {
+        "diffuse_scale": 0
+      }
+    },
+    "endako-textured-emission-low": {
+      "emission": {
+        "use_base_texture": true,
+        "runtime_intensity": 1.0,
+        "bake_intensity": 10.0,
+        "bake_mode": "texture",
+        "vertex_colour": true
+      },
+      "surface": {
+        "diffuse_scale": 0
+      }
+    }
+  },
   "overrides": [
+    {
+      "id": "endako-terrain-0102-red-grind-rail",
+      "match": {
+        "model": "terrain.glb",
+        "material_slot": 42,
+        "texture_path": "textures/terrain_0102.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "texture": "materials/level/textures/endako-red-grind-rail-emission.png",
+          "runtime_intensity": 1.0,
+          "bake_intensity": 10.0,
+          "bake_mode": "texture",
+          "vertex_colour": true
+        }
+      }
+    },
+    {
+      "id": "endako-tie-3308-0110-emission",
+      "match": {
+        "model": "tie_3308.glb",
+        "material_slot": 1,
+        "texture_path": "textures/tie_0110.png",
+        "pass": "colour"
+      },
+      "preset": "endako-textured-emission"
+    },
+    {
+      "id": "endako-terrain-0096-emission",
+      "match": {
+        "model": "terrain.glb",
+        "material_slot": 29,
+        "texture_path": "textures/terrain_0096.png",
+        "pass": "colour"
+      },
+      "preset": "endako-textured-emission-low"
+    },
+    {
+      "id": "endako-terrain-0088-emission",
+      "match": {
+        "model": "terrain.glb",
+        "material_slot": 96,
+        "texture_path": "textures/terrain_0088.png",
+        "pass": "colour"
+      },
+      "preset": "endako-textured-emission-low"
+    },
+    {
+      "id": "endako-terrain-0032-yellow-light",
+      "match": {
+        "model": "terrain.glb",
+        "material_slot": 64,
+        "texture_path": "textures/terrain_0032.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "texture": "materials/level/textures/endako-yellow-strip-emission.png",
+          "runtime_intensity": 2.0,
+          "bake_intensity": 20.0,
+          "bake_mode": "texture",
+          "vertex_colour": true
+        }
+      }
+    },
+    {
+      "id": "endako-tie-2548-0093-yellow-light",
+      "match": {
+        "model": "tie_2548.glb",
+        "material_slot": 0,
+        "texture_path": "textures/tie_0093.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "texture": "materials/level/textures/endako-yellow-strip-emission.png",
+          "runtime_intensity": 2.0,
+          "bake_intensity": 20.0,
+          "bake_mode": "texture",
+          "vertex_colour": true
+        }
+      }
+    },
+    {
+      "id": "endako-terrain-0053-yellow-light",
+      "match": {
+        "model": "terrain.glb",
+        "material_slot": 100,
+        "texture_path": "textures/terrain_0053.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "texture": "materials/level/textures/endako-yellow-panel-emission.png",
+          "runtime_intensity": 2.0,
+          "bake_intensity": 20.0,
+          "bake_mode": "texture",
+          "vertex_colour": true
+        }
+      }
+    },
+    {
+      "id": "endako-shrub-1140-0015-emission",
+      "match": {
+        "model": "shrub_1140.glb",
+        "material_slot": 0,
+        "texture_path": "textures/shrub_0015.png",
+        "pass": "colour"
+      },
+      "preset": "endako-textured-emission"
+    },
+    {
+      "id": "endako-terrain-0045-emission",
+      "match": {
+        "model": "terrain.glb",
+        "material_slot": 56,
+        "texture_path": "textures/terrain_0045.png",
+        "pass": "colour"
+      },
+      "preset": "endako-textured-emission"
+    },
+    {
+      "id": "endako-tie-2395-0013-emission",
+      "match": {
+        "model": "tie_2395.glb",
+        "material_slot": 1,
+        "texture_path": "textures/tie_0013.png",
+        "pass": "colour"
+      },
+      "preset": "endako-textured-emission"
+    },
+    {
+      "id": "endako-tie-2374-0004-emission",
+      "match": {
+        "model": "tie_2374.glb",
+        "material_slot": 5,
+        "texture_path": "textures/tie_0004.png",
+        "pass": "colour"
+      },
+      "preset": "endako-textured-emission"
+    },
+    {
+      "id": "endako-tie-2538-0035-emission",
+      "match": {
+        "model": "tie_2538.glb",
+        "material_slot": 4,
+        "texture_path": "textures/tie_0035.png",
+        "pass": "colour"
+      },
+      "preset": "endako-textured-emission"
+    },
+    {
+      "id": "endako-moby-3902-0202-emission",
+      "match": {
+        "model": "moby_3902.glb",
+        "material_slot": 6,
+        "texture_path": "textures/moby_0202.png",
+        "pass": "colour"
+      },
+      "preset": "endako-textured-emission"
+    },
+    {
+      "id": "endako-moby-3896-0177-emission",
+      "match": {
+        "model": "moby_3896.glb",
+        "material_slot": 2,
+        "texture_path": "textures/moby_0177.png",
+        "pass": "colour"
+      },
+      "preset": "endako-textured-emission"
+    },
+    {
+      "id": "endako-tie-2543-0013-emission",
+      "match": {
+        "model": "tie_2543.glb",
+        "material_slot": 2,
+        "texture_path": "textures/tie_0013.png",
+        "pass": "colour"
+      },
+      "preset": "endako-textured-emission"
+    },
+    {
+      "id": "endako-tie-2371-0009-emission",
+      "match": {
+        "model": "tie_2371.glb",
+        "material_slot": 6,
+        "texture_path": "textures/tie_0009.png",
+        "pass": "colour"
+      },
+      "preset": "endako-textured-emission"
+    },
+    {
+      "id": "endako-tie-2406-0009-emission",
+      "match": {
+        "model": "tie_2406.glb",
+        "material_slot": 0,
+        "texture_path": "textures/tie_0009.png",
+        "pass": "colour"
+      },
+      "preset": "endako-textured-emission"
+    },
+    {
+      "id": "endako-tie-3116-0109-emission",
+      "match": {
+        "model": "tie_3116.glb",
+        "material_slot": 5,
+        "texture_path": "textures/tie_0109.png",
+        "pass": "colour"
+      },
+      "preset": "endako-textured-emission"
+    },
+    {
+      "id": "endako-tie-2387-0126-emission",
+      "match": {
+        "model": "tie_2387.glb",
+        "material_slot": 5,
+        "texture_path": "textures/tie_0126.png",
+        "pass": "colour"
+      },
+      "preset": "endako-textured-emission"
+    },
+    {
+      "id": "endako-tie-2501-0013-emission",
+      "match": {
+        "model": "tie_2501.glb",
+        "material_slot": 2,
+        "texture_path": "textures/tie_0013.png",
+        "pass": "colour"
+      },
+      "preset": "endako-textured-emission"
+    },
     {
       "id": "mesh-emission-terrain.glb-85",
       "match": {
@@ -21,23 +279,14 @@
       }
     },
     {
-      "id": "mesh-emission-tie_2402.glb-7",
+      "id": "endako-tie-2402-0023-emission",
       "match": {
         "model": "tie_2402.glb",
         "material_slot": 7,
         "texture_path": "textures/tie_0023.png",
         "pass": "colour"
       },
-      "set": {
-        "emission": {
-          "bake_mesh_rgb": [
-            0.0419663228,
-            0.364126921,
-            0.148624495
-          ],
-          "bake_mode": "mesh"
-        }
-      }
+      "preset": "endako-textured-emission"
     },
     {
       "id": "mesh-emission-tie_2543.glb-3",
@@ -59,23 +308,14 @@
       }
     },
     {
-      "id": "mesh-emission-tie_2553.glb-1",
+      "id": "endako-tie-2553-0023-emission",
       "match": {
         "model": "tie_2553.glb",
         "material_slot": 1,
         "texture_path": "textures/tie_0023.png",
         "pass": "colour"
       },
-      "set": {
-        "emission": {
-          "bake_mesh_rgb": [
-            0.0482645333,
-            0.371367335,
-            0.157261893
-          ],
-          "bake_mode": "mesh"
-        }
-      }
+      "preset": "endako-textured-emission"
     }
   ]
 }

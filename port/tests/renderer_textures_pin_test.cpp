@@ -183,7 +183,7 @@ std::string log_lines(
         std::initializer_list<std::string_view> keys;
         std::string root;
         std::vector<std::string> lines;
-    } found{keys, root, {}};
+    } found{keys, openrac::log::tidy(root), {}};
 
     openrac::log::recent_lines(
         [](const char* text, std::size_t length, void* context) {
@@ -675,7 +675,8 @@ void test_retirement() {
     const TextureHandle again = pool.distance_field(ha);
 
     text += std::format("field {} made {} size {}\n", again, pool.fields_made(), pool.size());
-    text += std::format("b {} size {}\n", pool.resolve(b, {}), pool.size());
+    const auto restored = pool.resolve(b, {});
+    text += std::format("b {} size {}\n", restored, pool.size());
     pin("retirement",
         text,
         "start 4 handles 2 3 4\n"
@@ -1211,17 +1212,13 @@ std::string indexed_lines(const Pcsx2Pack& p, TexturePool& pool) {
     std::string text;
     Rgba8Image image = convert(p.indexed, gs::kPsmt8, 32, 16, p.palette, {}, AlphaScale::Gs);
 
-    text += std::format(
-        "replace_indexed8 {} {}\n",
-        pcsx2_pack::replace_indexed8(image, p.indexed, p.palette, AlphaScale::Gs),
-        image_text(image)
-    );
+    const bool replaced = pcsx2_pack::replace_indexed8(image, p.indexed, p.palette, AlphaScale::Gs);
+    text += std::format("replace_indexed8 {} {}\n", replaced, image_text(image));
     image = convert(p.indexed, gs::kPsmt8, 32, 16, p.palette, {}, AlphaScale::Gs);
-    text += std::format(
-        "replace_indexed8 high {} full {}\n",
-        pcsx2_pack::replace_indexed8(image, p.indexed, p.palette, AlphaScale::Gs, true),
-        pcsx2_pack::replace_indexed8(image, p.indexed, p.palette)
-    );
+    const bool high =
+        pcsx2_pack::replace_indexed8(image, p.indexed, p.palette, AlphaScale::Gs, true);
+    const bool full = pcsx2_pack::replace_indexed8(image, p.indexed, p.palette);
+    text += std::format("replace_indexed8 high {} full {}\n", high, full);
     text += std::format("full {}\n", image_text(image));
     const auto held = pcsx2_pack::find_indexed8(
         32, 16, p.indexed, p.palette, AlphaScale::Gs, pcsx2_pack::Hold::UntilReleased
@@ -1772,12 +1769,10 @@ void test_frames_and_watches() {
         }
     }
 
+    const bool again = live.see(7, 5000, 80).live;
+    const bool paused = live.see(7, 5001, 90).live;
     text += std::format(
-        "live at {} undump {} again {} after pause {}\n",
-        became,
-        undumped,
-        live.see(7, 5000, 80).live,
-        live.see(7, 5001, 90).live
+        "live at {} undump {} again {} after pause {}\n", became, undumped, again, paused
     );
     pin("frames and watches",
         text,

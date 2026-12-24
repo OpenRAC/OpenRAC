@@ -605,6 +605,8 @@ typedef struct openrac_game_tools {
     /* The game's state as JSON members (no braces), at most `size` bytes with the end: what the
      * hero holds and where he is, for OPENRAC_STATE_DUMP. Returns the length written. */
     int (*state_json)(char* out, int size);
+    /* Loads an authored streamed scene chunk in the current level. 0 if unavailable. */
+    int (*load_scene_chunk)(int chunk);
 } openrac_game_tools;
 
 extern const openrac_game_tools* openrac_game_tools_host;

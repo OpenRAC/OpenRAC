@@ -203,8 +203,9 @@ void test_shader_library_pin() {
     }
 
     std::cout << "shader library pin: " << hash.hash() << '\n';
-    // The common optimizer leaves early-return helpers as function calls.
-    CHECK(hash.hash() == "b3cf8a09a7a19c91");
+    // Pin the bytecode and resource bindings for the selected SPIR-V optimization mode.
+    constexpr auto expected = OPENRAC_SHADER_OPTIMIZE ? "b3cf8a09a7a19c91" : "54f3b3825655ba31";
+    CHECK(hash.hash() == expected);
 }
 }  // namespace
 

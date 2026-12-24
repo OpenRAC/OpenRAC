@@ -100,13 +100,23 @@ scene::LevelData smooth_level(float sign, bool skinned, bool cutout) {
     return level;
 }
 
-// Three separately indexed meshes let normal signs change without rebuilding shaders.
+// Separately indexed meshes let normal signs change without rebuilding shaders.
 scene::LevelData normal_variants(bool skinned, bool cutout) {
     auto level = smooth_level(1, skinned, cutout);
 
     // Add each variant.
-    for (const float sign : {-1.f, 0.f}) {
+    for (const float sign : {-1.f, 0.f, 1.f}) {
+        const bool opposing = sign == 1.f;
+        if (opposing && skinned) {
+            continue;
+        }
         auto variant = smooth_level(sign, skinned, cutout);
+        if (opposing) {
+            // A flat terrain quad with opposing normals must shade like a flat plane.
+            for (auto& vertex : variant.vertices) {
+                vertex.normal[2] *= vertex.position[0] < 0 ? -1.f : 1.f;
+            }
+        }
         const auto vertex_base = static_cast<std::uint32_t>(level.vertices.size());
         const auto index_base = static_cast<std::uint32_t>(level.indices.size());
 
@@ -128,6 +138,11 @@ scene::LevelData normal_variants(bool skinned, bool cutout) {
         level.models.push_back(std::move(model));
     }
 
+    if (!skinned) {
+        for (unsigned i = 0; i < level.models.size(); ++i) {
+            level.instances[static_cast<std::size_t>(scene::Layer::Terrain)].push_back({i});
+        }
+    }
     return level;
 }
 
@@ -176,13 +191,13 @@ lighting::ProbeVolume directional_probes() {
 }
 
 // Checks opposite colour lobes on one plane, or their equal support for a missing normal.
-void check_smooth_colour(const std::vector<std::uint8_t>& pixels, float sign) {
+void check_smooth_colour(const std::vector<std::uint8_t>& pixels, bool smooth) {
     // Both samples share one geometric plane; only the smooth normal changes their colour.
     const std::size_t left = (std::size_t{32} * 64 + 20) * 4;
     const std::size_t right = (std::size_t{32} * 64 + 44) * 4;
 
     // Missing normals use the neutral fallback, with equal red/blue support on this plane.
-    if (sign == 0) {
+    if (!smooth) {
         CHECK(std::abs(static_cast<int>(pixels[left]) - static_cast<int>(pixels[left + 2])) <= 2);
         CHECK(std::abs(static_cast<int>(pixels[right]) - static_cast<int>(pixels[right + 2])) <= 2);
     } else {
@@ -194,11 +209,11 @@ void check_smooth_colour(const std::vector<std::uint8_t>& pixels, float sign) {
 }
 
 // Selects the authored normal mesh and its original nonuniform/skinned transform.
-void set_normal_variant(scene::LevelScene& scene, bool skinned, float sign) {
+void set_normal_variant(scene::LevelScene& scene, bool skinned, unsigned model) {
     const auto layer = skinned ? scene::Layer::Mobys : scene::Layer::Terrain;
     scene::Instance instance;
 
-    instance.model = sign > 0 ? 0u : sign < 0 ? 1u : 2u;
+    instance.model = model;
     // Nonuniform scale must use the same normal transform in both raster passes.
     instance.matrix[0] = .9f;
     instance.matrix[10] = 1.2f;
@@ -210,7 +225,7 @@ void set_normal_variant(scene::LevelScene& scene, bool skinned, float sign) {
         auto pose = renderer::identity();
 
         // Tilted variants change the pose.
-        if (sign != 0) {
+        if (model != 2) {
             pose[0] = pose[10] = std::sqrt(1.f - .15f * .15f);
             pose[8] = .15f;
             pose[2] = -.15f;
@@ -236,7 +251,7 @@ struct NormalCase {
 };
 
 // Keeps every sign, lighting mode and near-plane check on the same immutable shader setup.
-void check_normal_variant(NormalCase& fixture, float sign) {
+void check_normal_variant(NormalCase& fixture, unsigned model) {
     auto& renderer = fixture.renderer;
     auto& scene = fixture.scene;
     auto& frame = fixture.frame;
@@ -244,7 +259,7 @@ void check_normal_variant(NormalCase& fixture, float sign) {
     const bool skinned = fixture.skinned, cutout = fixture.cutout;
     const int samples = fixture.samples;
 
-    set_normal_variant(scene, skinned, sign);
+    set_normal_variant(scene, skinned, model);
     renderer::FrameInput input;
 
     input.camera.view = renderer::translation({0, 0, -8});
@@ -274,11 +289,11 @@ void check_normal_variant(NormalCase& fixture, float sign) {
         renderer.render(input, {frame.id(), 64, 64});
         CHECK(frame.read_rgba() == reference);
         CHECK(capture->normals == normals && capture->depths == depth);
-        check_smooth_colour(frame.read_rgba(), sign);
+        check_smooth_colour(frame.read_rgba(), model < 2);
     }
 
     // Tilted, solid variants check the normals.
-    if (sign != 0 && !cutout) {
+    if (model != 2 && !cutout) {
         // Close surfaces have tiny position derivatives, especially at gameplay resolutions.
         // Their smooth normals must remain valid rather than becoming the neutral fallback.
         for (float distance : {.03f, .1f, 1.f}) {
@@ -341,8 +356,8 @@ void test_smooth_normals(bool skinned, bool cutout, int samples) {
     NormalCase fixture{renderer, scene, *capture, frame, skinned, cutout, samples};
 
     // Each variant.
-    for (const float sign : {1.f, -1.f, 0.f}) {
-        check_normal_variant(fixture, sign);
+    for (unsigned model = 0; model < (skinned ? 3u : 4u); ++model) {
+        check_normal_variant(fixture, model);
     }
 
     renderer.release();

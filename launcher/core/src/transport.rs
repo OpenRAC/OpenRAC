@@ -89,8 +89,8 @@ fn invalid(message: impl ToString) -> io::Error {
 }
 
 /// Pins are committed only after CertificateVerify and Finished succeed. A first pin is written to
-/// a file of its own and renamed into place (port/game/common/net/pins.cpp does the same), so a
-/// simultaneous first visit in the game never reads one half written.
+/// a file of its own and published only once complete, so a simultaneous first visit in the game
+/// never reads one half written.
 fn check_pin(endpoint: &str, leaf: &[u8], self_signed: bool) -> io::Result<()> {
     let dir = crate::saves::data_home().join("tls-pins");
     let name = format!("{}.sha256", sha256_hex(endpoint.as_bytes()));
@@ -108,9 +108,8 @@ fn check_pin(endpoint: &str, leaf: &[u8], self_signed: bool) -> io::Result<()> {
             .create_new(true)
             .open(&temp)
             .and_then(|mut file| file.write_all(line.as_bytes()).and_then(|()| file.sync_all()));
-        // Another attempt may have pinned the endpoint meanwhile: its pin stands. When two rename at
-        // once the last is the pin, and the one that saw another certificate fails below.
-        let committed = written.and_then(|()| if path.exists() { Ok(()) } else { fs::rename(&temp, &path) });
+        // Publish without replacing a concurrent first pin. Every caller checks the winner below.
+        let committed = written.and_then(|()| fs::hard_link(&temp, &path));
         let _ = fs::remove_file(&temp);
         if let Err(e) = committed {
             if !path.exists() {

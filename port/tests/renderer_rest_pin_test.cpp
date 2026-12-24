@@ -231,15 +231,13 @@ void test_tie_records() {
         const Vec3 centre{
             noise.range(-300.0f, 300.0f), noise.range(-200.0f, 200.0f), noise.range(-20.0f, 400.0f)
         };
-        const auto record = world::tie_record(
-            centre,
-            noise.range(0.5f, 30.0f),
-            noise.range(50.0f, 500.0f),
-            {noise.range(10.0f, 40.0f), noise.range(40.0f, 90.0f), noise.range(90.0f, 200.0f)},
-            fog,
-            0.63f,
-            0.63f * 0.775f
-        );
+        const float radius = noise.range(0.5f, 30.0f);
+        const float distance = noise.range(50.0f, 500.0f);
+        const Vec3 lod{
+            noise.range(10.0f, 40.0f), noise.range(40.0f, 90.0f), noise.range(90.0f, 200.0f)
+        };
+        const auto record =
+            world::tie_record(centre, radius, distance, lod, fog, 0.63f, 0.63f * 0.775f);
 
         words += std::format("{:x} ", record[0]);
 

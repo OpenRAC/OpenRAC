@@ -9,6 +9,7 @@
 #include <cmath>
 #include <imgui.h>
 #include <string_view>
+#include <type_traits>
 
 #include "common/env.h"
 #include "debug/overlay.h"
@@ -37,15 +38,22 @@ void control_tip(const char* text) {
 }
 
 // Each row owns its table so feature trees and reset buttons can remain full width.
-template <class Draw>
-bool setting_row(const char* label, Draw draw) {
+template <class Draw, class Reset = std::nullptr_t>
+bool setting_row(const char* label, Draw draw, Reset reset = nullptr) {
+    constexpr bool resettable = !std::is_same_v<Reset, std::nullptr_t>;
+
     ImGui::PushID(label);
     bool changed = false;
 
     // Column 0 holds the label and column 1 the control, the label column 1.15 times as wide.
-    if (ImGui::BeginTable("row", 2, ImGuiTableFlags_SizingStretchProp)) {
+    if (ImGui::BeginTable("row", resettable ? 3 : 2, ImGuiTableFlags_SizingStretchProp)) {
         ImGui::TableSetupColumn("Setting", ImGuiTableColumnFlags_WidthStretch, 1.15f);
         ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, 1.f);
+
+        if constexpr (resettable) {
+            ImGui::TableSetupColumn("Reset", ImGuiTableColumnFlags_WidthFixed, dp(48.f));
+        }
+
         ImGui::TableNextRow();
         ImGui::TableSetColumnIndex(0);
         ImGui::AlignTextToFramePadding();
@@ -59,6 +67,18 @@ bool setting_row(const char* label, Draw draw) {
         ImGui::TableSetColumnIndex(1);
         ImGui::SetNextItemWidth(-1);
         changed = draw();
+
+        if constexpr (resettable) {
+            ImGui::TableSetColumnIndex(2);
+
+            if (ImGui::SmallButton("Reset")) {
+                reset();
+                changed = true;
+            }
+
+            control_tip("Restore the default for this level");
+        }
+
         ImGui::EndTable();
     }
 
@@ -68,8 +88,17 @@ bool setting_row(const char* label, Draw draw) {
 }
 
 // Draws a checkbox setting row. True when the user changed it.
-bool checkbox(const char* label, bool* value) {
-    return setting_row(label, [&] { return ImGui::Checkbox("##value", value); });
+template <class T, class Draw>
+bool value_row(const char* label, T* value, std::optional<T> defaults, Draw draw) {
+    if (defaults) {
+        return setting_row(label, draw, [&] { *value = *defaults; });
+    }
+
+    return setting_row(label, draw);
+}
+
+bool checkbox(const char* label, bool* value, std::optional<bool> defaults = {}) {
+    return value_row(label, value, defaults, [&] { return ImGui::Checkbox("##value", value); });
 }
 
 // A slider's lowest and highest values, in the slider's own type.
@@ -85,9 +114,10 @@ bool slider_float(
     float* value,
     SliderRange<float> range,
     const char* format = "%.3f",
-    ImGuiSliderFlags flags = 0
+    ImGuiSliderFlags flags = 0,
+    std::optional<float> defaults = {}
 ) {
-    return setting_row(label, [&] {
+    return value_row(label, value, defaults, [&] {
         return ImGui::SliderFloat("##value", value, range.lo, range.hi, format, flags);
     });
 }
@@ -98,21 +128,30 @@ bool slider_int(
     int* value,
     SliderRange<int> range,
     const char* format = "%d",
-    ImGuiSliderFlags flags = 0
+    ImGuiSliderFlags flags = 0,
+    std::optional<int> defaults = {}
 ) {
-    return setting_row(label, [&] {
+    return value_row(label, value, defaults, [&] {
         return ImGui::SliderInt("##value", value, range.lo, range.hi, format, flags);
     });
 }
 
 // Draws a combo setting row; `items` is ImGui's list of zero-terminated names. True on a change.
-bool combo(const char* label, int* value, const char* items) {
-    return setting_row(label, [&] { return ImGui::Combo("##value", value, items); });
+bool combo(const char* label, int* value, const char* items, std::optional<int> defaults = {}) {
+    return value_row(label, value, defaults, [&] { return ImGui::Combo("##value", value, items); });
 }
 
 // Draws a combo setting row from an array of `count` names. True on a change.
-bool combo(const char* label, int* value, const char* const items[], int count) {
-    return setting_row(label, [&] { return ImGui::Combo("##value", value, items, count); });
+bool combo(
+    const char* label,
+    int* value,
+    const char* const items[],
+    int count,
+    std::optional<int> defaults = {}
+) {
+    return value_row(label, value, defaults, [&] {
+        return ImGui::Combo("##value", value, items, count);
+    });
 }
 
 // Draws a linear RGB colour setting row. True when the user changed it.
@@ -468,87 +507,65 @@ void water_controls() {
 
 // Draws GTAO's controls: its quality, its resolution, its directions and steps, its radius and
 // strength, and a button that resets them. A change is saved and marked for the window to apply.
-void gtao_controls() {
-    auto& options = settings::get().gtao_settings;
-    bool changed = false;
+bool gtao_controls(settings::Settings& graphics, const settings::Settings& defaults) {
+    auto& options = graphics.gtao_settings;
+    const auto& base = defaults.gtao_settings;
+    constexpr auto clamp = ImGuiSliderFlags_AlwaysClamp;
+    bool changed = checkbox("Half resolution", &options.half_resolution, base.half_resolution);
 
-    // The slider ranges below are tuning ranges: 1 to 12 directions, 4 to 24 steps a side.
-    ImGui::PushItemWidth(dp(170.0f));
-    changed |= checkbox("Half resolution", &options.half_resolution);
-    changed |= checkbox("Hierarchical depth (Hi-Z)", &options.hi_z);
-    changed |=
-        slider_int("Directions", &options.slices, {1, 12}, "%d", ImGuiSliderFlags_AlwaysClamp);
-    changed |=
-        slider_int("Steps per side", &options.steps, {4, 24}, "%d", ImGuiSliderFlags_AlwaysClamp);
+    changed |= checkbox("Hierarchical depth (Hi-Z)", &options.hi_z, base.hi_z);
+    changed |= slider_int("Directions", &options.slices, {1, 12}, "%d", clamp, base.slices);
+    changed |= slider_int("Steps per side", &options.steps, {4, 24}, "%d", clamp, base.steps);
+    changed |= slider_float("Radius", &options.radius, {0.05f, 8.f}, "%.2f", clamp, base.radius);
     changed |= slider_float(
-        "Radius", &options.radius, {0.05f, 8.0f}, "%.2f", ImGuiSliderFlags_AlwaysClamp
+        "Strength multiplier", &options.strength, {0.f, 3.f}, "%.2fx", clamp, base.strength
     );
-    changed |= slider_float(
-        "Strength multiplier",
-        &options.strength,
-        {0.0f, 3.0f},
-        "%.2fx",
-        ImGuiSliderFlags_AlwaysClamp
-    );
-    ImGui::PopItemWidth();
 
-    // Reset puts back GTAO's default settings.
-    if (ImGui::Button("Reset GTAO settings")) {
-        options = renderer::GtaoSettings{};
-        changed = true;
-    }
-
-    // A change is saved at once and marked for the window to apply.
-    if (changed) {
-        settings::save();
-        s.settings_changed = true;
-    }
+    return changed;
 }
 
-// Draws the Cloud shadows section: the level's cloud shadows or the session's override of them.
-void cloud_shadow_controls(settings::Settings& graphics) {
-    // The section is folded away until opened.
-    if (!ImGui::CollapsingHeader("Cloud shadows")) {
-        return;
-    }
+bool cloud_shadow_controls(settings::Settings& graphics) {
+    const auto defaults = frontend::level_cloud_shadows();
+    auto clouds = graphics.cloud_shadow_override.value_or(defaults);
+    constexpr auto clamp = ImGuiSliderFlags_AlwaysClamp;
+    bool edited = checkbox("Enabled", &clouds.enabled, defaults.enabled);
 
-    auto clouds = graphics.cloud_shadow_override.value_or(frontend::level_cloud_shadows());
-    bool edited = checkbox("Cloud shadows enabled", &clouds.enabled);
-
-    ImGui::BeginDisabled(!clouds.enabled);
-    constexpr auto kClamp = ImGuiSliderFlags_AlwaysClamp;
-
-    // Direction is in degrees; the scale slider is logarithmic since useful scales span 30 times.
-    edited |= slider_float("Travel speed", &clouds.speed, {0.f, 4.f}, "%.3f", kClamp);
-    edited |= slider_float("Travel direction", &clouds.direction, {0.f, 360.f}, "%.0f deg", kClamp);
-    edited |= slider_float("Undulation speed", &clouds.undulation, {0.f, 1.f}, "%.3f", kClamp);
+    edited |=
+        slider_float("Travel speed", &clouds.speed, {0.f, 4.f}, "%.3f", clamp, defaults.speed);
     edited |= slider_float(
-        "Cloud scale", &clouds.scale, {.005f, .15f}, "%.3f", kClamp | ImGuiSliderFlags_Logarithmic
+        "Travel direction", &clouds.direction, {0.f, 360.f}, "%.0f deg", clamp, defaults.direction
     );
-    edited |= slider_float("Minimum light", &clouds.minimum, {0.f, 1.f}, "%.2f", kClamp);
-    // The maximum light is never below the minimum.
+    edited |= slider_float(
+        "Undulation speed", &clouds.undulation, {0.f, 1.f}, "%.3f", clamp, defaults.undulation
+    );
+    edited |= slider_float(
+        "Cloud scale",
+        &clouds.scale,
+        {.005f, .15f},
+        "%.3f",
+        clamp | ImGuiSliderFlags_Logarithmic,
+        defaults.scale
+    );
+    edited |=
+        slider_float("Minimum light", &clouds.minimum, {0.f, 1.f}, "%.2f", clamp, defaults.minimum);
     clouds.maximum = std::max(clouds.minimum, clouds.maximum);
 
-    // Lowering the maximum below the minimum pulls the minimum down with it.
-    if (slider_float("Maximum light", &clouds.maximum, {0.f, 1.f}, "%.2f", kClamp)) {
+    if (slider_float(
+            "Maximum light", &clouds.maximum, {0.f, 1.f}, "%.2f", clamp, defaults.maximum
+        )) {
         clouds.minimum = std::min(clouds.minimum, clouds.maximum);
         edited = true;
     }
 
-    edited |= slider_float("Cloud shadow strength", &clouds.strength, {0.f, 1.f}, "%.2f", kClamp);
-    ImGui::EndDisabled();
+    edited |= slider_float(
+        "Shadow strength", &clouds.strength, {0.f, 1.f}, "%.2f", clamp, defaults.strength
+    );
 
-    // Any edit makes the session's override, so the level's values stay untouched.
     if (edited) {
-        graphics.cloud_shadow_override = clouds;
+        graphics.cloud_shadow_override = clouds == defaults ? std::nullopt : std::optional{clouds};
     }
 
-    // Reset drops the override, so the level's values come back.
-    if (ImGui::Button("Reset cloud shadows")) {
-        graphics.cloud_shadow_override.reset();
-    }
-
-    control_tip("Restore this level's defaults. Cloud tuning applies live for this session.");
+    return edited;
 }
 
 // Returns the level light's direction as the azimuth and elevation of default settings; the
@@ -572,125 +589,122 @@ settings::DirectionalLightSettings light_angle_defaults(
     return defaults;
 }
 
-// Draws the light direction's override, its azimuth and elevation, and the button that restores
-// the level's direction. `defaults` holds the level's angles. True when a setting changed.
+// Editing a direction starts from the effective level angles. Resetting both angles drops
+// the override completely, including any more precise authored vector.
 bool light_direction_controls(
-    settings::DirectionalLightSettings& light, settings::DirectionalLightSettings& defaults
+    settings::DirectionalLightSettings& light, const settings::DirectionalLightSettings& defaults
 ) {
-    bool changed = checkbox("Override light direction", &light.direction_override);
+    auto angles = light.direction_override ? light : defaults;
+    constexpr auto clamp = ImGuiSliderFlags_AlwaysClamp;
 
-    ImGui::BeginDisabled(!light.direction_override);
-    // Without the override, the sliders show the level's angles greyed out.
-    auto& angles = light.direction_override ? light : defaults;
-
-    changed |= slider_float(
-        "Azimuth", &angles.azimuth, {-180, 180}, "%.1f degrees", ImGuiSliderFlags_AlwaysClamp
+    bool changed = slider_float(
+        "Azimuth", &angles.azimuth, {-180, 180}, "%.1f degrees", clamp, defaults.azimuth
     );
     changed |= slider_float(
-        "Elevation", &angles.elevation, {-90, 90}, "%.1f degrees", ImGuiSliderFlags_AlwaysClamp
+        "Elevation", &angles.elevation, {-90, 90}, "%.1f degrees", clamp, defaults.elevation
     );
-    ImGui::EndDisabled();
 
-    // Restore drops the override and shows the level's angles again.
-    if (ImGui::Button("Restore level light direction")) {
-        light.direction_override = false;
-        light.azimuth = defaults.azimuth;
-        light.elevation = defaults.elevation;
-        changed = true;
+    if (changed) {
+        light.azimuth = angles.azimuth;
+        light.elevation = angles.elevation;
+        light.direction_override =
+            angles.azimuth != defaults.azimuth || angles.elevation != defaults.elevation;
     }
 
     return changed;
 }
 
-// Draws the light colour's override, its colour and its intensity. True when a setting changed.
 bool light_colour_controls(
-    settings::DirectionalLightSettings& light, const scene::DirectionalLightDefaults& level_light
-) {
-    bool changed = checkbox("Override light colour", &light.colour_override);
-
-    ImGui::BeginDisabled(!light.colour_override);
-    // Without the colour override, the editor shows the level's colour greyed out.
-    auto default_colour = level_light.colour.value_or(light.colour);
-
-    changed |= colour_edit(
-        "Light colour (linear RGB)",
-        light.colour_override ? light.colour.data() : default_colour.data()
-    );
-    ImGui::EndDisabled();
-    changed |= slider_float(
-        "Intensity",
-        &light.intensity,
-        {0.f, settings::DirectionalLightSettings::kMaxIntensity},
-        "%.2fx",
-        ImGuiSliderFlags_AlwaysClamp
-    );
-    control_tip("Applies to direct lighting. Bounce light still uses the bake.");
-
-    // A level light with its own intensity shows it, since the slider then scales on top of it.
-    if (!light.colour_override && level_light.intensity != 1.f) {
-        ImGui::TextDisabled("Level intensity %.2fx", level_light.intensity);
-    }
-
-    return changed;
-}
-
-// Draws the light's shadow distance override and its distance. True when a setting changed.
-bool shadow_distance_controls(
     settings::DirectionalLightSettings& light,
     const scene::DirectionalLightDefaults& level_light,
-    float default_shadow_distance
+    const renderer::Vec3& default_colour
 ) {
-    bool changed = false;
+    auto colour = light.colour_override ? light.colour : default_colour;
+    float intensity = light.resolve(level_light).intensity;
+    bool reset_colour = false;
 
-    const float level_distance = level_light.shadow_distance.value_or(default_shadow_distance);
-    bool override_distance = light.shadow_distance.has_value();
+    bool changed = setting_row(
+        "Colour (linear RGB)",
+        [&] { return ImGui::ColorEdit3("##value", colour.data()); },
+        [&] { reset_colour = true; }
+    );
 
-    // Turning the override on starts it at the level's distance; off goes back to the level's.
-    if (checkbox("Override shadow distance", &override_distance)) {
-        light.shadow_distance = override_distance ? std::optional{level_distance} : std::nullopt;
-        changed = true;
+    if (changed) {
+        light.colour_override = !reset_colour;
+        light.colour = reset_colour ? default_colour : colour;
+        light.intensity =
+            reset_colour ? (level_light.intensity > 0.f ? intensity / level_light.intensity : 1.f)
+                         : intensity;
     }
 
-    float distance = light.shadow_distance.value_or(level_distance);
+    intensity = light.resolve(level_light).intensity;
+    const float maximum = std::max(
+        {settings::DirectionalLightSettings::kMaxIntensity,
+         std::min(
+             level_light.intensity * settings::DirectionalLightSettings::kMaxIntensity,
+             scene::DirectionalLightDefaults::kMaxIntensity
+         ),
+         intensity}
+    );
 
-    ImGui::BeginDisabled(!override_distance);
-
-    // The distance is written only when the user moves the slider.
     if (slider_float(
-            "Shadow distance",
-            &distance,
-            {renderer::kMinDirectionalShadowDistance, renderer::kMaxDirectionalShadowDistance},
-            "%.0f units",
-            ImGuiSliderFlags_AlwaysClamp
+            "Intensity",
+            &intensity,
+            {0.f, maximum},
+            "%.2fx",
+            ImGuiSliderFlags_AlwaysClamp,
+            level_light.intensity
         )) {
-        light.shadow_distance = distance;
+        if (light.colour_override) {
+            light.intensity = intensity;
+        } else if (level_light.intensity > 0.f) {
+            light.intensity = intensity / level_light.intensity;
+        } else if (intensity > 0.f) {
+            light.colour_override = true;
+            light.colour = default_colour;
+            light.intensity = intensity;
+        } else {
+            light.intensity = 1.f;
+        }
+
         changed = true;
     }
-
-    ImGui::EndDisabled();
 
     return changed;
 }
 
-// Draws one directional light's tree node: its direction, colour, intensity and shadow distance,
-// each with an override of the level's value. True when a setting changed.
 bool directional_light_controls(
     const char* name,
     settings::DirectionalLightSettings& light,
     std::optional<renderer::Vec3> default_direction,
     const scene::DirectionalLightDefaults& level_light,
-    float default_shadow_distance
+    const renderer::Vec3& default_colour,
+    float default_shadow_distance,
+    ImGuiTreeNodeFlags flags = 0
 ) {
-    // The light's controls are folded away until opened.
-    if (!ImGui::TreeNode(name)) {
+    if (!ImGui::TreeNodeEx(name, flags)) {
         return false;
     }
 
-    auto defaults = light_angle_defaults(default_direction);
-    bool changed = light_direction_controls(light, defaults);
+    bool changed = light_direction_controls(light, light_angle_defaults(default_direction));
 
-    changed |= light_colour_controls(light, level_light);
-    changed |= shadow_distance_controls(light, level_light, default_shadow_distance);
+    changed |= light_colour_controls(light, level_light, default_colour);
+
+    const float level_distance = level_light.shadow_distance.value_or(default_shadow_distance);
+    float distance = light.shadow_distance.value_or(level_distance);
+
+    if (slider_float(
+            "Shadow distance",
+            &distance,
+            {renderer::kMinDirectionalShadowDistance, renderer::kMaxDirectionalShadowDistance},
+            "%.0f units",
+            ImGuiSliderFlags_AlwaysClamp,
+            level_distance
+        )) {
+        light.shadow_distance = distance == level_distance ? std::nullopt : std::optional{distance};
+        changed = true;
+    }
+
     ImGui::TreePop();
 
     return changed;
@@ -829,158 +843,164 @@ bool image_quality_controls(settings::Settings& graphics) {
 }
 
 // Draws the light cache, shadow quality and shadow filtering choices. True when one changed.
-bool light_cache_and_shadow_controls(settings::Settings& graphics) {
-    bool changed = false;
-
+bool indirect_lighting_controls(settings::Settings& graphics, const settings::Settings& defaults) {
     int cache_quality = static_cast<int>(graphics.early_lighting_quality);
 
-    // The combo's index is the EarlyLightingQuality value.
-    if (combo(
-            "Early Lit cache quality",
-            &cache_quality,
-            renderer::kEarlyLightingQualityNames,
-            static_cast<int>(renderer::EarlyLightingQuality::Count)
-        )) {
+    bool changed = combo(
+        "Early Lit cache quality",
+        &cache_quality,
+        renderer::kEarlyLightingQualityNames,
+        static_cast<int>(renderer::EarlyLightingQuality::Count),
+        static_cast<int>(defaults.early_lighting_quality)
+    );
+
+    if (changed) {
         graphics.early_lighting_quality =
             static_cast<renderer::EarlyLightingQuality>(cache_quality);
-        changed = true;
-    }
-
-    int shadow_quality = graphics.shadow_quality_choice();
-
-    // The settings map the shadow choice onto their own fields.
-    if (combo("Shadow quality", &shadow_quality, "Off\0Low\0Medium\0High\0")) {
-        graphics.set_shadow_quality_choice(shadow_quality);
-        changed = true;
-    }
-
-    int shadow_filter = static_cast<int>(graphics.shadow_filter);
-
-    // The combo's index is the ShadowFilter value.
-    if (combo(
-            "Shadow filtering",
-            &shadow_filter,
-            renderer::kShadowFilterNames,
-            static_cast<int>(renderer::ShadowFilter::Count)
-        )) {
-        graphics.shadow_filter = static_cast<renderer::ShadowFilter>(shadow_filter);
-        changed = true;
-    }
-
-    return changed;
-}
-
-// Draws the occlusion choice, GTAO's folded tuning and the bounce light. True when a saved
-// setting changed.
-bool occlusion_controls(settings::Settings& graphics) {
-    bool changed = false;
-
-    int quality = graphics.occlusion_quality_choice();
-
-    // The settings map the occlusion choice onto their own fields.
-    if (combo("Occlusion quality", &quality, "Off\0Low\0Performance\0Quality\0")) {
-        graphics.set_occlusion_quality_choice(quality);
-        changed = true;
-    }
-
-    // GTAO's tuning is folded away and greyed while GTAO is off.
-    if (ImGui::TreeNode("Advanced##occlusion")) {
-        ImGui::BeginDisabled(!graphics.gtao);
-        gtao_controls();
-        ImGui::EndDisabled();
-        ImGui::TreePop();
     }
 
     changed |= slider_float(
-        "Bounce light", &graphics.probe_gi_multiplier, {0, 5}, "%.2fx", ImGuiSliderFlags_AlwaysClamp
+        "Bounce light",
+        &graphics.probe_gi_multiplier,
+        {0, 5},
+        "%.2fx",
+        ImGuiSliderFlags_AlwaysClamp,
+        defaults.probe_gi_multiplier
     );
 
     return changed;
 }
 
-// Draws the fill light's session override: the level's default, on or off. Not saved.
-void fill_light_choice(settings::Settings& graphics) {
+bool occlusion_controls(settings::Settings& graphics, const settings::Settings& defaults) {
+    int quality = graphics.occlusion_quality_choice();
+
+    bool changed = combo(
+        "Quality", &quality, "Off\0Low\0Performance\0Quality\0", defaults.occlusion_quality_choice()
+    );
+
+    if (changed) {
+        graphics.set_occlusion_quality_choice(quality);
+    }
+
+    if (ImGui::TreeNode("Advanced##occlusion")) {
+        changed |= gtao_controls(graphics, defaults);
+        ImGui::TreePop();
+    }
+
+    return changed;
+}
+
+bool fill_light_choice(settings::Settings& graphics, const Shown& shown) {
     auto& fill_override = graphics.fill_light_override;
-    int fill_mode = 0;
+    int mode = fill_override ? (*fill_override ? 1 : 2) : 0;
 
-    // The combo lists Level default, On and Off; no override is the level's default.
-    if (fill_override) {
-        fill_mode = *fill_override ? 1 : 2;
-    }
-
-    // The fill light override is for this session only, so it is not saved.
-    if (combo("Fill light", &fill_mode, "Level default\0On\0Off\0")) {
-        fill_override = fill_mode == 0 ? std::nullopt : std::optional{fill_mode == 1};
-    }
-
-    control_tip("On and Off apply to all levels for this session.");
-}
-
-// Draws the custom shadow cascade allocation of the main and fill lights. Not saved.
-void cascade_controls(settings::Settings& graphics, const Shown& shown) {
     const bool level_fill = shown.picker_level && shown.picker_level->fill_light;
-    auto& cascade_override = graphics.shadow_cascade_override;
-    bool custom_cascades = cascade_override.has_value();
 
-    // Custom allocation starts from the cascades the current settings give.
-    if (checkbox("Custom shadow cascade allocation", &custom_cascades)) {
-        cascade_override = custom_cascades
-                               ? std::optional{graphics.shadow_cascades(shown.picker_level)}
-                               : std::nullopt;
+    const char* choices[] =
+        {level_fill ? "Level default (On)" : "Level default (Off)", "On", "Off"};
+
+    if (combo("Fill light", &mode, choices, 3, 0)) {
+        fill_override = mode == 0 ? std::nullopt : std::optional{mode == 1};
+        return true;
     }
 
-    // With custom allocation, the main and fill lights share the cascade slots.
-    if (cascade_override) {
-        auto& cascades = *cascade_override;
-
-        // More main cascades leave fewer for the fill light.
-        if (slider_int(
-                "Main light cascades", &cascades.main, {1, renderer::kDirectionalCascadeSlots}
-            )) {
-            cascades.fill =
-                std::min(cascades.fill, renderer::kDirectionalCascadeSlots - cascades.main);
-        }
-
-        const int fill_limit = renderer::kDirectionalCascadeSlots - cascades.main;
-
-        ImGui::BeginDisabled(!graphics.fill_light_enabled(level_fill) || fill_limit == 0);
-        slider_int("Fill light cascades", &cascades.fill, {0, fill_limit});
-        ImGui::EndDisabled();
-        control_tip("Zero keeps the fill light on without casting shadows.");
-    }
+    return false;
 }
 
-// Draws the main and fill directional lights, the fill light's override, the cascade
-// allocation and the button that copies both lights as JSON. True when a saved setting changed.
-bool directional_lights_controls(settings::Settings& graphics, const Shown& shown) {
-    bool changed = false;
+bool cascade_controls(settings::Settings& graphics, const Shown& shown) {
+    settings::Settings baseline;
 
-    // With no level shown, both lights get empty level defaults.
+    baseline.fill_light_override = graphics.fill_light_override;
+    const auto defaults = baseline.shadow_cascades(shown.picker_level);
+    auto cascades = graphics.shadow_cascade_override.value_or(defaults).bounded();
+    constexpr int slots = renderer::kDirectionalCascadeSlots;
+
+    bool changed = slider_int(
+        "Main light cascades",
+        &cascades.main,
+        {1, slots},
+        "%d",
+        ImGuiSliderFlags_AlwaysClamp,
+        defaults.main
+    );
+    cascades.fill = std::min(cascades.fill, slots - cascades.main);
+
+    if (slider_int(
+            "Fill light cascades",
+            &cascades.fill,
+            {0, slots - 1},
+            "%d",
+            ImGuiSliderFlags_AlwaysClamp,
+            defaults.fill
+        )) {
+        cascades.main = std::min(cascades.main, slots - cascades.fill);
+        changed = true;
+    }
+
+    if (changed) {
+        graphics.shadow_cascade_override =
+            cascades == defaults ? std::nullopt : std::optional{cascades};
+    }
+
+    return changed;
+}
+
+bool shadow_controls(
+    settings::Settings& graphics, const settings::Settings& defaults, const Shown& shown
+) {
+    int quality = graphics.shadow_quality_choice();
+
+    bool changed =
+        combo("Quality", &quality, "Off\0Low\0Medium\0High\0", defaults.shadow_quality_choice());
+
+    if (changed) {
+        graphics.set_shadow_quality_choice(quality);
+    }
+
+    int filter = static_cast<int>(graphics.shadow_filter);
+
+    if (combo(
+            "Filtering",
+            &filter,
+            renderer::kShadowFilterNames,
+            static_cast<int>(renderer::ShadowFilter::Count),
+            static_cast<int>(defaults.shadow_filter)
+        )) {
+        graphics.shadow_filter = static_cast<renderer::ShadowFilter>(filter);
+        changed = true;
+    }
+
+    changed |= cascade_controls(graphics, shown);
+
+    return changed;
+}
+
+bool directional_lights_controls(settings::Settings& graphics, const Shown& shown) {
     const std::array<scene::DirectionalLightDefaults, 2> empty_lights{};
 
     const auto& level_lights =
         shown.picker_level ? shown.picker_level->directional_lights : empty_lights;
-    changed |= directional_light_controls(
-        "Main directional light",
+    bool changed = directional_light_controls(
+        "Main light",
         graphics.sun_light,
         shown.default_light_directions[0],
         level_lights[0],
-        renderer::kSunShadowDistance
+        shown.default_light_colours[0],
+        renderer::kSunShadowDistance,
+        ImGuiTreeNodeFlags_DefaultOpen
     );
-    fill_light_choice(graphics);
-    cascade_controls(graphics, shown);
-
+    changed |= fill_light_choice(graphics, shown);
     const auto fill_defaults =
         shown.picker_level ? settings::fill_light_defaults(*shown.picker_level) : level_lights[1];
     changed |= directional_light_controls(
-        "Fill directional light",
+        "Fill light settings",
         graphics.fill_light,
         shown.default_light_directions[1],
         fill_defaults,
+        shown.default_light_colours[1],
         renderer::kFillShadowDistance
     );
 
-    // The JSON of both lights goes to the clipboard, for writing a level's light profile.
     if (shown.picker_level && ImGui::Button("Copy directional lights JSON")) {
         const auto json = graphics.directional_lights_json(*shown.picker_level);
 
@@ -990,53 +1010,80 @@ bool directional_lights_controls(settings::Settings& graphics, const Shown& show
     return changed;
 }
 
-// Draws the nanotech orb lights' folded controls. True when one changed.
-bool nanotech_controls(settings::Settings& graphics) {
-    bool changed = false;
+bool nanotech_controls(settings::Settings& graphics, const settings::Settings& defaults) {
+    auto& light = graphics.nanotech_light;
+    const auto& base = defaults.nanotech_light;
+    bool changed = checkbox("Enabled", &light.enabled, base.enabled);
 
-    // The nanotech orb lights are folded away until opened.
-    if (ImGui::TreeNode("Nanotech orb lights (Ratchet & Clank 1)")) {
-        auto& light = graphics.nanotech_light;
-
-        changed |= checkbox("Nanotech orb lights", &light.enabled);
-        ImGui::BeginDisabled(!light.enabled);
-        changed |= colour_edit("Colour (linear RGB)", light.colour.data());
-        changed |= slider_float(
-            "Brightness", &light.brightness, {0.0f, 8.0f}, "%.2f", ImGuiSliderFlags_AlwaysClamp
-        );
-        changed |= slider_float(
-            "Range", &light.range, {0.1f, 12.0f}, "%.2f units", ImGuiSliderFlags_AlwaysClamp
-        );
-        ImGui::EndDisabled();
-        ImGui::TreePop();
-    }
+    changed |= setting_row(
+        "Colour (linear RGB)",
+        [&] { return ImGui::ColorEdit3("##value", light.colour.data()); },
+        [&] { light.colour = base.colour; }
+    );
+    changed |= slider_float(
+        "Brightness",
+        &light.brightness,
+        {0.f, 8.f},
+        "%.2f",
+        ImGuiSliderFlags_AlwaysClamp,
+        base.brightness
+    );
+    changed |= slider_float(
+        "Range", &light.range, {0.1f, 12.f}, "%.2f units", ImGuiSliderFlags_AlwaysClamp, base.range
+    );
 
     return changed;
 }
 
-// Draws the Lighting & shadows section and its reset. True when a saved setting changed.
 bool lighting_controls(settings::Settings& graphics, const Shown& shown) {
-    bool changed = light_cache_and_shadow_controls(graphics);
+    const auto defaults = settings::enhanced_developer_defaults();
+    bool changed = false;
 
-    changed |= occlusion_controls(graphics);
-    changed |= directional_lights_controls(graphics, shown);
-    changed |= nanotech_controls(graphics);
+    if (ImGui::TreeNodeEx("Directional lights", ImGuiTreeNodeFlags_DefaultOpen)) {
+        changed |= directional_lights_controls(graphics, shown);
+        ImGui::TreePop();
+    }
 
-    // Reset puts back the section's defaults and drops the session's overrides.
-    if (ImGui::Button("Reset lighting and shadows")) {
-        const settings::Settings defaults;
+    if (ImGui::TreeNode("Indirect lighting")) {
+        changed |= indirect_lighting_controls(graphics, defaults);
+        ImGui::TreePop();
+    }
 
+    if (ImGui::TreeNode("Shadows")) {
+        changed |= shadow_controls(graphics, defaults, shown);
+        ImGui::TreePop();
+    }
+
+    if (ImGui::TreeNode("Ambient occlusion")) {
+        changed |= occlusion_controls(graphics, defaults);
+        ImGui::TreePop();
+    }
+
+    if (ImGui::TreeNode("Cloud shadows")) {
+        changed |= cloud_shadow_controls(graphics);
+        ImGui::TreePop();
+    }
+
+    if (std::string_view(openrac_game.id).starts_with("rac1-")
+        && ImGui::TreeNode("Nanotech orb lights")) {
+        changed |= nanotech_controls(graphics, defaults);
+        ImGui::TreePop();
+    }
+
+    if (ImGui::Button("Reset all lighting & shadows")) {
         graphics.early_lighting_quality = defaults.early_lighting_quality;
         graphics.enhanced_shadows = defaults.enhanced_shadows;
         graphics.shadow_quality = defaults.shadow_quality;
+        graphics.shadow_filter = defaults.shadow_filter;
         graphics.gtao = defaults.gtao;
         graphics.gtao_settings = defaults.gtao_settings;
         graphics.probe_gi_multiplier = defaults.probe_gi_multiplier;
         graphics.nanotech_light = defaults.nanotech_light;
-        graphics.sun_light = defaults.sun_light;
-        graphics.fill_light = defaults.fill_light;
+        graphics.sun_light = {};
+        graphics.fill_light = {};
         graphics.fill_light_override.reset();
         graphics.shadow_cascade_override.reset();
+        graphics.cloud_shadow_override.reset();
         changed = true;
     }
 
@@ -1263,7 +1310,7 @@ bool probe_view_controls(settings::Settings& graphics) {
     bool changed = false;
 
     changed |= checkbox("Probe spheres", &graphics.probe_spheres);
-    changed |= checkbox("Ceiling area lights", &graphics.ceiling_area_lights);
+    changed |= checkbox("Area light gizmos##diagnostics", &graphics.ceiling_area_lights);
     changed |= checkbox("Medial axis", &graphics.medial_axis_debug);
 
     // The medial axis view gets a key to its colours.
@@ -1282,6 +1329,7 @@ bool probe_view_controls(settings::Settings& graphics) {
     // The area light view gets a key to what it draws.
     if (graphics.ceiling_area_lights) {
         ImGui::TextDisabled("Source-coloured frames; cyan arrows point outward.");
+        ImGui::TextDisabled("Orange frames mark authored lights too close to geometry.");
         ImGui::TextDisabled("Hidden edges are faintly visible through geometry.");
     }
 
@@ -1425,8 +1473,8 @@ bool atmosphere_controls(settings::Settings& graphics, const Shown& shown) {
 
     ImGui::TextDisabled(
         "%s",
-        profile ? "This level defines the defaults. Edits are session only."
-                : "Quality is saved; other controls are session only."
+        profile ? "This level defines the defaults. Edits are temporary."
+                : "Edits apply only to this level session."
     );
     auto atmosphere = enhanced::atmosphere_settings(profile);
 
@@ -1552,8 +1600,6 @@ bool enhanced_sections(settings::Settings& graphics, const Shown& shown) {
         changed |= diagnostics_controls(graphics);
     }
 
-    cloud_shadow_controls(graphics);
-
     // Experimental: work in progress, off by default.
     if (ImGui::CollapsingHeader("Experimental")) {
         changed |= experimental_controls(graphics, shown);
@@ -1583,7 +1629,21 @@ void change_setting(int row, int by) {
     s.settings_changed = true;
 }
 
-// The saved Enhanced choices and this session's tuning back to their defaults; the caller saves.
+// Clears the renderer-owned tuning which does not live in the player's Settings.
+static void reset_enhanced_runtime_tuning() {
+    enhanced::set_wetness_material_settings({});
+    frontend::reset_foliage_controls();
+    frontend::reset_materials();
+    enhanced::set_wetness_debug_view(false);
+    enhanced::set_fur_debug_view(enhanced::FurDebug::Off);
+    enhanced::set_fur_material_settings({});
+    enhanced::reset_ocean_material();
+    enhanced::set_water_debug_settings({});
+    enhanced::reset_atmosphere_settings();
+    enhanced::reset_water_simulation();
+}
+
+// The Enhanced choices and this session's tuning back to their defaults.
 void reset_enhanced() {
     settings::get().reset_enhanced();
 
@@ -1592,15 +1652,17 @@ void reset_enhanced() {
         settings::get().apply_enhanced_preset(settings::EnhancedPreset::Classic);
     }
 
-    enhanced::set_wetness_material_settings({});
-    frontend::reset_foliage_controls();
-    frontend::reset_materials();
-    enhanced::set_wetness_debug_view(false);
-    enhanced::set_fur_debug_view(enhanced::FurDebug::Off);
-    enhanced::set_fur_material_settings({});
-    enhanced::set_water_debug_settings({});
-    enhanced::reset_atmosphere_settings();
-    enhanced::reset_water_simulation();
+    reset_enhanced_runtime_tuning();
+}
+
+void reset_enhanced_level_session() {
+    s.settings_changed |= settings::reset_enhanced_developer_edits();
+
+    // Renderer-owned overrides are reset only when the developer window was used in this level.
+    if (s.enhanced_developer_session) {
+        reset_enhanced_runtime_tuning();
+        s.enhanced_developer_session = false;
+    }
 }
 
 void enhanced_settings_window(const Shown& shown) {
@@ -1618,6 +1680,10 @@ void enhanced_settings_window(const Shown& shown) {
         return;
     }
 
+    s.enhanced_developer_session = true;
+    settings::begin_enhanced_developer_edit();
+    ImGui::TextDisabled("Changes apply only until this level is left.");
+
     auto& graphics = settings::get();
     const bool available = enhanced_graphics_available();
 
@@ -1632,15 +1698,18 @@ void enhanced_settings_window(const Shown& shown) {
     // Every section below needs enhanced graphics on.
     ImGui::BeginDisabled(!graphics.enhanced_graphics);
     ImGui::PushItemWidth(dp(190));
+    changed |= checkbox("Area light gizmos", &graphics.ceiling_area_lights);
+    control_tip("Show baked area lights as coloured outlines with cyan direction arrows.");
     changed |= enhanced_sections(graphics, shown);
 
     ImGui::PopItemWidth();
     ImGui::EndDisabled();
     ImGui::EndDisabled();
 
-    // A change is saved at once and marked for the window to apply.
+    // The live changes remain temporary even if ordinary settings are saved elsewhere.
+    changed |= settings::end_enhanced_developer_edit();
+
     if (changed) {
-        settings::save();
         s.settings_changed = true;
     }
 

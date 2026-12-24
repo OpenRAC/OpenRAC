@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "textures": [
+    {
+      "output": "barlow-cyan-panel-emission.png",
+      "mode": "source",
+      "source": "textures/terrain_0109.png",
+      "cyan_range": [20, 100]
+    },
+    {
+      "output": "barlow-moby-0180-red-emission.png",
+      "mask": "barlow-moby-0180-mask.png",
+      "mode": "tint",
+      "source": "textures/moby_0180.png",
+      "colour": [255, 0, 0]
+    }
+  ]
+}

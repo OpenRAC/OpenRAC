@@ -29,20 +29,79 @@ namespace openrac::lighting {
 namespace {
 // One authored endpoint mood, before the existing lighting module converts it to linear radiance.
 struct Mood {
-    int light = 0;                      // Authored light-set ID.
-    std::array<unsigned, 3> ambient{};  // Encoded ambient RGB bytes.
-    interiors::Point up{0, 0, 1};       // Ceiling search axis.
+    int light = 0;                                  // Authored light-set ID.
+    std::array<unsigned, 3> ambient{};              // Encoded ambient RGB bytes.
+    interiors::Point up{0, 0, 1};                   // Ceiling search axis.
+    std::optional<CeilingLightSettings> ceiling{};  // Optional per-seed ceiling settings.
     bool operator==(const Mood&) const = default;
 };
 
-// Describes the existing native default source controls, avoiding another copy of their constants.
-std::string source_settings() {
-    const InteriorLightSettings settings;
+// Omit unset new controls so old generated plans and default cache keys remain stable.
+void append_ceiling_extras(std::string& json, const CeilingLightSettings& settings) {
+    if (settings.colour) {
+        const auto& rgb = *settings.colour;
 
-    return std::format(
+        json += std::format(R"(,"colour":[{},{},{}])", rgb[0], rgb[1], rgb[2]);
+    }
+
+    if (settings.intensity != 1) {
+        json += std::format(R"(,"intensity":{})", settings.intensity);
+    }
+
+    if (settings.upward_scale != 0) {
+        json += std::format(R"(,"upward_scale":{})", settings.upward_scale);
+    }
+
+    if (settings.downward_scale != 1) {
+        json += std::format(R"(,"downward_scale":{})", settings.downward_scale);
+    }
+
+    if (settings.downward_offset != 0) {
+        json += std::format(R"(,"downward_offset":{})", settings.downward_offset);
+    }
+
+    if (settings.min_clearance != kDefaultCeilingLightClearance) {
+        json += std::format(R"(,"min_clearance":{})", settings.min_clearance);
+    }
+}
+
+std::string ceiling_settings(const CeilingLightSettings& settings) {
+    auto json = std::format(
+        R"({{"ceiling_limit":{},"ceiling_strength":{},"half_extent":{},)"
+        R"("separation":{},"max_height":{},"intensity":{},"upward_scale":{},"colour":)",
+        settings.ceiling_limit,
+        settings.ceiling_strength,
+        settings.half_extent,
+        settings.separation,
+        settings.max_height,
+        settings.intensity,
+        settings.upward_scale
+    );
+
+    if (settings.colour) {
+        const auto& rgb = *settings.colour;
+
+        json += std::format("[{},{},{}]", rgb[0], rgb[1], rgb[2]);
+    } else {
+        json += "null";
+    }
+
+    json += std::format(
+        R"(,"min_clearance":{},"downward_offset":{},"downward_scale":{}}})",
+        settings.min_clearance,
+        settings.downward_offset,
+        settings.downward_scale
+    );
+
+    return json;
+}
+
+// Describes the existing native default source controls, avoiding another copy of their constants.
+std::string source_settings(const InteriorLightSettings& settings = {}) {
+    auto json = std::format(
         "{{\"emitter_boost\":{},\"emission_limit\":{},\"point_limit\":{},\"ceiling_limit\":{},"
         "\"ceiling_strength\":{},\"half_extent\":{},\"separation\":{},\"max_height\":{},"
-        "\"max_lights\":{},\"max_per_region\":{}}}",
+        "\"max_lights\":{},\"max_per_region\":{}",
         settings.emitter_boost,
         settings.emission_limit,
         settings.point_limit,
@@ -54,6 +113,10 @@ std::string source_settings() {
         settings.max_lights,
         settings.max_per_region
     );
+    append_ceiling_extras(json, settings);
+    json += '}';
+
+    return json;
 }
 
 // Reads required authored input; malformed explicit source files are never silently replaced.
@@ -210,14 +273,15 @@ AuthoredFrame source_frame(
     return frame;
 }
 
-// Adds the mood sources of the authoring `data`, placed in their `frames`, to `settings`.
+// Reads ceiling or mood seeds using the same frame, light set and tuning controls.
 void read_sources(
-    const json::Value& data,
+    const json::Value& sources,
     const std::map<std::string, AuthoredFrame>& frames,
-    interiors::Settings& settings
+    std::vector<interiors::LightingSource>& output,
+    const CeilingLightSettings& defaults
 ) {
     // Read each source.
-    for (const auto& source : data["sources"].items()) {
+    for (const auto& source : sources.items()) {
         const auto& ambient = source["ambient"];
 
         // Ambient is three RGB bytes.
@@ -226,26 +290,43 @@ void read_sources(
         }
 
         const AuthoredFrame frame = source_frame(source, frames);
+        std::optional<CeilingLightSettings> ceiling;
 
-        settings.lighting_sources.push_back(
+        if (!source["ceiling"].is_null()) {
+            auto resolved = read_ceiling_light_settings(source["ceiling"], defaults);
+
+            if (resolved != defaults) {
+                ceiling = resolved;
+            }
+        }
+
+        output.push_back(
             {read_point(source["position"]),
              read_integer(source["light"], kInteriorLightSetCount - 1),
              {static_cast<unsigned>(read_integer(ambient[0], 255)),
               static_cast<unsigned>(read_integer(ambient[1], 255)),
               static_cast<unsigned>(read_integer(ambient[2], 255))},
              frame.up,
-             frame.id}
+             frame.id,
+             ceiling}
         );
     }
 }
 
-// Reads triangulated lighting-only polygons and enclosed-air mood sources.
-interiors::Settings read_authoring(const std::filesystem::path& path) {
-    interiors::Settings settings;
+// The authored spatial evidence and ceiling light placement controls for a level.
+struct InteriorAuthoring {
+    interiors::Settings inference;
+    InteriorLightSettings lights;
+    std::vector<interiors::LightingSource> ceiling_seeds;
+};
+
+// Reads lighting-only polygons, enclosed-air mood sources and their light placement settings.
+InteriorAuthoring read_authoring(const std::filesystem::path& path) {
+    InteriorAuthoring authoring;
 
     // Without the file the defaults are used.
     if (!std::filesystem::exists(path)) {
-        return settings;
+        return authoring;
     }
 
     const auto data = read_json(path);
@@ -260,10 +341,29 @@ interiors::Settings read_authoring(const std::filesystem::path& path) {
 
     const auto frames = read_frames(data);
 
-    read_barriers(data, settings);
-    read_sources(data, frames, settings);
+    read_barriers(data, authoring.inference);
 
-    return settings;
+    // Unspecified controls keep the same defaults as a prepared sidecar.
+    if (!data["settings"].is_null()) {
+        authoring.lights = read_interior_light_settings(data["settings"]);
+    }
+
+    read_sources(data["sources"], frames, authoring.inference.lighting_sources, authoring.lights);
+
+    const auto& ceiling_seeds = data["ceiling_seeds"];
+
+    if (!ceiling_seeds.is_null()) {
+        if (!ceiling_seeds.is_array()
+            || ceiling_seeds.items().size() > kMaximumInteriorLightsPerRegion) {
+            throw std::runtime_error(
+                "lighting-environments.json requires a bounded ceiling_seeds array"
+            );
+        }
+
+        read_sources(ceiling_seeds, frames, authoring.ceiling_seeds, authoring.lights);
+    }
+
+    return authoring;
 }
 
 // Separates this stage's cache from transport rebuilds and captures default source changes.
@@ -274,7 +374,7 @@ std::string generation_identity(std::string_view source, const std::filesystem::
 
     // Keep the established cache identity for levels without authoring.
     if (std::filesystem::exists(authoring)) {
-        hash.update("lighting-environments-v4");
+        hash.update("lighting-environments-v5");
         bake_json::hash_file(hash, authoring);
     }
 
@@ -324,7 +424,7 @@ std::map<unsigned, Mood> label_moods(
         if (label != ~0u) {
             const auto& source = settings.lighting_sources[index];
 
-            labels.emplace(label, Mood{source.light, source.ambient, source.up});
+            labels.emplace(label, Mood{source.light, source.ambient, source.up, source.ceiling});
         }
     }
 
@@ -333,9 +433,9 @@ std::map<unsigned, Mood> label_moods(
 
 // Keeps the established low-sky, unambiguous-component rule for generated interior sources.
 std::string source_plan(
-    const InteriorInput& input, const interiors::Settings& settings, const interiors::Result& result
+    const InteriorInput& input, const InteriorAuthoring& authoring, const interiors::Result& result
 ) {
-    const auto labels = label_moods(input, settings, result);
+    const auto labels = label_moods(input, authoring.inference, result);
     std::ostringstream out;
 
     // Nine digits retain the native float positions without serialisation loss.
@@ -343,8 +443,47 @@ std::string source_plan(
     out << "{\"version\":1,\"level\":" << input.level << ",\"source_sha256\":\""
         << input.source_sha256
         << "\",\"generator\":\"openrac-interiors-v1\",\"generation_sha256\":\""
-        << input.generation_sha256 << "\",\"settings\":" << source_settings() << ",\"samples\":[";
+        << input.generation_sha256 << "\",\"settings\":" << source_settings(authoring.lights)
+        << ",\"samples\":[";
     bool first = true;
+
+    const auto write_seed = [&](interiors::Point position,
+                                std::size_t region,
+                                const Mood& mood,
+                                bool authored_anchor = false) {
+        if (!first) {
+            out << ',';
+        }
+
+        first = false;
+        out << "{\"position\":[" << position[0] << ',' << position[1] << ',' << position[2]
+            << "],\"region\":" << region << ",\"light_set\":" << mood.light << ",\"ambient\":["
+            << mood.ambient[0] << ',' << mood.ambient[1] << ',' << mood.ambient[2] << ']';
+
+        if (mood.up != interiors::Point{0, 0, 1}) {
+            out << ",\"up\":[" << mood.up[0] << ',' << mood.up[1] << ',' << mood.up[2] << ']';
+        }
+
+        if (mood.ceiling) {
+            out << R"(,"ceiling":)" << ceiling_settings(*mood.ceiling);
+        }
+
+        if (authored_anchor) {
+            out << R"(,"authored_anchor":true)";
+        }
+
+        out << '}';
+    };
+
+    // Direct anchors get a chance to fit before inferred floor samples claim nearby space.
+    for (const auto& seed : authoring.ceiling_seeds) {
+        write_seed(
+            seed.position,
+            result.regions.size(),
+            {seed.light, seed.ambient, seed.up, seed.ceiling},
+            true
+        );
+    }
 
     // Write each cell.
     for (std::size_t i = 0; i < result.cells.size(); ++i) {
@@ -365,25 +504,7 @@ std::string source_plan(
             continue;
         }
 
-        const auto& mood = labels.at(label);
-
-        // Separate records without a trailing comma.
-        if (!first) {
-            out << ',';
-        }
-
-        first = false;
-        out << "{\"position\":[" << cell.position[0] << ',' << cell.position[1] << ','
-            << cell.position[2] << "],\"region\":" << cell.component
-            << ",\"light_set\":" << mood.light << ",\"ambient\":[" << mood.ambient[0] << ','
-            << mood.ambient[1] << ',' << mood.ambient[2] << ']';
-
-        // A non-default up vector is written.
-        if (mood.up != interiors::Point{0, 0, 1}) {
-            out << ",\"up\":[" << mood.up[0] << ',' << mood.up[1] << ',' << mood.up[2] << ']';
-        }
-
-        out << '}';
+        write_seed(cell.position, cell.component, labels.at(label));
     }
 
     out << "]}\n";
@@ -396,11 +517,14 @@ bool current_reports(const std::filesystem::path& output, std::string_view ident
     // Unreadable cached reports are regenerated.
     try {
         const auto report = read_report_object(output / "interior-inference.json");
+
         if (report["format"].number() != 1 || !report["cells"].is_array()
             || report["generation_sha256"].string() != identity) {
             return false;
         }
+
         const auto geometry = read_report_object(output / "interior-input.json");
+
         return geometry["format"].number() == 1 && geometry["triangles"].is_array()
                && geometry["source_sha256"].string() == report["source_sha256"].string();
     } catch (const std::exception&) {
@@ -492,16 +616,18 @@ Result<bool> prepare_level_interiors(
 
         input->generation_sha256 = generation;
         const auto settings = read_authoring(authoring);
-        const auto result = interiors::infer(input->triangles, input->transitions, settings);
+
+        const auto result =
+            interiors::infer(input->triangles, input->transitions, settings.inference);
 
         // Validate source selection before publishing any diagnostic or generated sidecar.
         warn_unreached_sources(result);
         const auto plan = owned ? source_plan(*input, settings, result) : std::string{};
 
         checked(write_interior_input(output / "interior-input.json", *input));
-        checked(
-            write_interior_report(output / "interior-inference.json", *input, settings, result)
-        );
+        checked(write_interior_report(
+            output / "interior-inference.json", *input, settings.inference, result
+        ));
 
         // Compare bytes, not timestamps: unchanged generated text can retain the earlier snapshot.
         bool changed = false;

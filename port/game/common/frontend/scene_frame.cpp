@@ -394,6 +394,9 @@ void set_lighting(SceneFrame& frame) {
     const auto fill = graphics.fill_light.resolve(fill_defaults);
 
     set_sun(frame, enhanced, main);
+    frame.output.default_light_colours =
+        {level_lights[0].colour.value_or(owner.scene.authored_light_colour(false)),
+         fill_defaults.colour.value_or(owner.scene.authored_light_colour(true))};
 
     const bool fill_enabled = enhanced && graphics.fill_light_enabled(owner.level.fill_light);
 

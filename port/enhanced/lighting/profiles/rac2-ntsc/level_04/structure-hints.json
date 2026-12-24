@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "target": {
+    "game": "rac2",
+    "version": "ntsc",
+    "level": 4
+  },
+  "hints": [
+    {
+      "name": "Hoverbike course tunnel",
+      "colour": "#43d9f3",
+      "interior_spacing": 1.0,
+      "exterior_band": 8,
+      "picks": [],
+      "seeds": [],
+      "render_picks": [
+        {
+          "triangle_index": 108873,
+          "triangle_fingerprint": 3722380952,
+          "barycentric": [0.33333333, 0.33333333],
+          "view": [-0.81, 0.05, 0.58]
+        },
+        {"triangle_index": 85439, "triangle_fingerprint": 1709012962, "barycentric": [0.33333333, 0.33333333], "view": [-0.5, -0.1, -0.86]},
+        {"triangle_index": 56832, "triangle_fingerprint": 264225596, "barycentric": [0.33333333, 0.33333333], "view": [0, 0, -1]},
+        {"triangle_index": 56848, "triangle_fingerprint": 4053077582, "barycentric": [0.33333333, 0.33333333], "view": [0, 0, -1]},
+        {"triangle_index": 61622, "triangle_fingerprint": 2085916267, "barycentric": [0.33333333, 0.33333333], "view": [0.2, 0, -0.98]},
+        {"triangle_index": 62542, "triangle_fingerprint": 2816577579, "barycentric": [0.33333333, 0.33333333], "view": [-0.4, -0.27, -0.87]},
+        {"triangle_index": 62558, "triangle_fingerprint": 4200638449, "barycentric": [0.33333333, 0.33333333], "view": [0, 0, -1]},
+        {"triangle_index": 68362, "triangle_fingerprint": 705404543, "barycentric": [0.33333333, 0.33333333], "view": [0, 0, -1]},
+        {"triangle_index": 85614, "triangle_fingerprint": 411174203, "barycentric": [0.33333333, 0.33333333], "view": [0.29, 0, -0.96]},
+        {"triangle_index": 98814, "triangle_fingerprint": 382371309, "barycentric": [0.33333333, 0.33333333], "view": [0, 0, -1]},
+        {"triangle_index": 104082, "triangle_fingerprint": 2020056203, "barycentric": [0.33333333, 0.33333333], "view": [0.82, 0.16, -0.56]},
+        {"triangle_index": 104106, "triangle_fingerprint": 295933526, "barycentric": [0.33333333, 0.33333333], "view": [0.94, 0.28, 0.21]},
+        {"triangle_index": 58862, "triangle_fingerprint": 85538740, "barycentric": [0.33333333, 0.33333333], "view": [-0.97, -0.13, -0.21]}
+      ]
+    }
+  ]
+}

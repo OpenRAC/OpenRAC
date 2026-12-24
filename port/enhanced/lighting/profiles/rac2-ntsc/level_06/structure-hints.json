@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "target": {
+    "game": "rac2",
+    "version": "ntsc",
+    "level": 6
+  },
+  "hints": [
+    {
+      "name": "Eastern canal walls",
+      "colour": "#43d9f3",
+      "interior_spacing": 1.0,
+      "exterior_band": 8,
+      "picks": [],
+      "seeds": [],
+      "render_picks": [
+        {
+          "triangle_index": 58723,
+          "triangle_fingerprint": 1851104346,
+          "barycentric": [0.53442834, 0.41596125],
+          "view": [-0.873, -0.44, 0.209]
+        },
+        {
+          "triangle_index": 19273,
+          "triangle_fingerprint": 3334272301,
+          "barycentric": [0.06072452, 0.18940308],
+          "view": [-0.379, -0.925, 0.0]
+        },
+        {
+          "triangle_index": 76953,
+          "triangle_fingerprint": 3314862496,
+          "barycentric": [0.50825503, 0.14260141],
+          "view": [0.209, -0.964, -0.163]
+        },
+        {
+          "triangle_index": 70666,
+          "triangle_fingerprint": 243268762,
+          "barycentric": [0.59296569, 0.30062664],
+          "view": [-0.183, -0.983, 0.0]
+        },
+        {
+          "triangle_index": 70669,
+          "triangle_fingerprint": 3360940165,
+          "barycentric": [0.07429989, 0.38848913],
+          "view": [0.012, -1.0, 0.0]
+        },
+        {
+          "triangle_index": 56923,
+          "triangle_fingerprint": 3435824728,
+          "barycentric": [0.20460978, 0.11013578],
+          "view": [-1.0, 0.0, 0.0]
+        },
+        {
+          "triangle_index": 24820,
+          "triangle_fingerprint": 21994707,
+          "barycentric": [0.47486173, 0.04191597],
+          "view": [0.644, -0.765, 0.0]
+        }
+      ]
+    }
+  ]
+}

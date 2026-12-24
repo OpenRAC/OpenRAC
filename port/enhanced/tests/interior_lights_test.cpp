@@ -75,6 +75,107 @@ void test_ceiling_source_bounds() {
     CHECK(bake_detail::cross(light.axis_u, light.axis_v)[2] < 0);
 }
 
+void test_seed_ceiling_overrides() {
+    auto scene = room();
+    InteriorLightSettings defaults;
+
+    defaults.separation = 12;
+    defaults.ceiling_limit = 64;
+    InteriorLightSeed seed{{0, 0, 0}, {.1f, .1f, .1f}};
+    CeilingLightSettings ceiling = defaults;
+
+    ceiling.colour = Float3{.1f, .5f, .025f};
+    ceiling.intensity = 2;
+    ceiling.separation = 2;
+    ceiling.half_extent = 2;
+    ceiling.upward_scale = .5f;
+    ceiling.min_clearance = 2;
+    seed.ceiling = ceiling;
+    auto other = seed;
+
+    other.position[0] = 4;
+    const std::array seeds{seed, other};
+    const auto report = prepare_interior_lighting(scene, seeds, defaults);
+
+    CHECK(report && report->lights.size() == 2);
+
+    if (!report || report->lights.size() != 2) {
+        return;
+    }
+
+    CHECK(scene.area_emitters.size() == 4);
+    CHECK(report->targets[0][1] > report->targets[0][0] * 4);
+    CHECK(report->ceiling[0].half_extent == 2);
+    const auto& front = scene.area_emitters[0];
+    const auto& back = scene.area_emitters[2];
+
+    CHECK(std::abs(front.position[2] - 6.f) < .001f);
+    CHECK(back.position == front.position);
+    CHECK(back.axis_v == bake_detail::mul(front.axis_v, -1));
+    CHECK(back.radiance == bake_detail::mul(front.radiance, .5f));
+    CHECK(bake_detail::cross(back.axis_u, back.axis_v)[2] > 0);
+}
+
+void test_ceiling_clearance_catches_middle_overlap() {
+    auto scene = room();
+    const auto obstacle = bake_test::box({.5f, .5f, 7.13f}, {1.f, 1.f, 7.5f});
+
+    scene.triangles.insert(scene.triangles.end(), obstacle.begin(), obstacle.end());
+    const BakeAreaEmitter authored{{0, 0, 7.25f}, {1.5f, 0, 0}, {0, -1.5f, 0}, {1, 1, 1}};
+
+    scene.area_emitters.push_back(authored);
+    const std::array seeds{InteriorLightSeed{{0, 0, 0}, {.1f, .1f, .1f}}};
+    const auto report = prepare_interior_lighting(scene, seeds);
+
+    CHECK(report && report->lights.size() == 1);
+
+    if (report && report->lights.size() == 1) {
+        CHECK(std::abs(report->lights.front().position[2] - 6.38f) < .001f);
+        CHECK(report->authored_clearance_warnings == std::vector<Float3>{authored.position});
+        CHECK(scene.area_emitters.front().position == authored.position);
+    }
+}
+
+void test_downward_emission_gain_keeps_upward_radiance() {
+    auto baseline = room();
+    auto brighter = room();
+    const std::array seeds{InteriorLightSeed{{0, 0, 0}, {.1f, .2f, .1f}}};
+    InteriorLightSettings settings;
+
+    settings.upward_scale = .125f;
+    const auto original = prepare_interior_lighting(baseline, seeds, settings);
+
+    settings.downward_scale = 1.5f;
+    const auto report = prepare_interior_lighting(brighter, seeds, settings);
+
+    CHECK(
+        original && report && baseline.area_emitters.size() == 2
+        && brighter.area_emitters.size() == 2
+    );
+
+    if (baseline.area_emitters.size() == 2 && brighter.area_emitters.size() == 2) {
+        CHECK(
+            brighter.area_emitters[0].radiance
+            == bake_detail::mul(baseline.area_emitters[0].radiance, 1.5f)
+        );
+        CHECK(brighter.area_emitters[1].radiance == baseline.area_emitters[1].radiance);
+    }
+}
+
+void test_authored_anchor_places_a_fixture_in_a_wide_room() {
+    BakeScene scene;
+
+    scene.triangles = bake_test::box({-50, -50, 0}, {50, 50, 8});
+    std::array seeds{InteriorLightSeed{{0, 0, 0}, {.1f, .1f, .1f}}};
+    const auto inferred = prepare_interior_lighting(scene, seeds);
+
+    CHECK(inferred && inferred->lights.empty());
+    seeds.front().authored_anchor = true;
+    const auto anchored = prepare_interior_lighting(scene, seeds);
+
+    CHECK(anchored && anchored->lights.size() == 1);
+}
+
 // Sloping ceilings orient sources geometrically, independent of authored light direction and winding.
 void test_ceiling_orientation_follows_geometry() {
     auto scene = room();
@@ -312,6 +413,54 @@ void test_source_budgets_and_invalid_input() {
     CHECK(scene.area_emitters.size() == 1);
 }
 
+void test_ceiling_spacing_fills_the_largest_gap() {
+    auto scene = room();
+
+    const std::array seeds{
+        InteriorLightSeed{{-7, 0, 0}, {1, 1, 1}},
+        InteriorLightSeed{{0, 0, 0}, {1, 1, 1}},
+        InteriorLightSeed{{7, 0, 0}, {1, 1, 1}}
+    };
+    InteriorLightSettings settings;
+
+    settings.max_lights = 2;
+    const auto report = prepare_interior_lighting(scene, seeds, settings);
+
+    CHECK(report && report->lights.size() == 2);
+    CHECK(report && report->lights.size() == 2 && report->lights[1].position[0] == 7);
+}
+
+void test_ceiling_spacing_accounts_for_footprints_at_different_heights() {
+    auto scene = room();
+
+    std::array seeds{
+        InteriorLightSeed{{-2.25f, 0, 0}, {1, 1, 1}}, InteriorLightSeed{{2.25f, 0, 0}, {1, 1, 1}}
+    };
+    InteriorLightSettings settings;
+
+    settings.separation = 4;
+    settings.half_extent = 2.5f;
+    seeds.back().ceiling = settings;
+    seeds.back().ceiling->downward_offset = 4.5f;
+    const auto report = prepare_interior_lighting(scene, seeds, settings);
+
+    CHECK(report && report->rejected == 0);
+    CHECK(report && report->lights.size() == 1);
+}
+
+void test_ceiling_spacing_keeps_fixtures_on_separate_storeys() {
+    auto scene = room();
+    const auto upper = bake_test::box({-10, -10, 9}, {10, 10, 17});
+
+    scene.triangles.insert(scene.triangles.end(), upper.begin(), upper.end());
+    const std::array seeds{
+        InteriorLightSeed{{0, 0, 0}, {1, 1, 1}}, InteriorLightSeed{{0, 0, 9}, {1, 1, 1}}
+    };
+    const auto report = prepare_interior_lighting(scene, seeds);
+
+    CHECK(report && report->lights.size() == 2);
+}
+
 // A 128-source region budget is accepted, while values above that supported limit are rejected.
 void test_expanded_region_budget() {
     auto scene = room();
@@ -434,6 +583,10 @@ int main() {
     // Unexpected traversal failures must fail the test instead of escaping the program boundary.
     try {
         test_ceiling_source_bounds();
+        test_seed_ceiling_overrides();
+        test_ceiling_clearance_catches_middle_overlap();
+        test_downward_emission_gain_keeps_upward_radiance();
+        test_authored_anchor_places_a_fixture_in_a_wide_room();
         test_ceiling_target_uses_irradiance_units();
         test_ceiling_orientation_follows_geometry();
         test_ceiling_search_uses_local_up();
@@ -445,6 +598,9 @@ int main() {
         test_existing_emitter_boost();
         test_fixed_emission_retains_radiance();
         test_source_budgets_and_invalid_input();
+        test_ceiling_spacing_fills_the_largest_gap();
+        test_ceiling_spacing_accounts_for_footprints_at_different_heights();
+        test_ceiling_spacing_keeps_fixtures_on_separate_storeys();
         test_expanded_region_budget();
         test_rectangle_transport();
         test_area_light_direct_probe_irradiance();

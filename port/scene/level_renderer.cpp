@@ -1577,9 +1577,59 @@ void LevelScene::prepare_static_shadow_geometry(
     }
 }
 
+namespace {
+// Opposing terrain normals can interpolate through the tangent plane and flip the lighting
+// across a flat wall. Rebuild those corners from the area-weighted faces at upload.
+std::unordered_map<std::uint32_t, Vec3> terrain_normal_repairs(const LevelData& level) {
+    std::unordered_map<std::uint32_t, Vec3> repairs;
+    for (const auto& instance : level.instances[static_cast<std::size_t>(Layer::Terrain)]) {
+        for (const auto& primitive : level.models[instance.model].primitives) {
+            const auto indices =
+                std::span(level.indices).subspan(primitive.first_index, primitive.index_count);
+            for (std::size_t i = 0; i + 2 < indices.size(); i += 3) {
+                const auto& a = level.vertices[indices[i]];
+                const auto& b = level.vertices[indices[i + 1]];
+                const auto& c = level.vertices[indices[i + 2]];
+                const auto na = std::to_array(a.normal);
+                const auto nb = std::to_array(b.normal);
+                const auto nc = std::to_array(c.normal);
+                if (std::min({renderer::dot(na, nb), renderer::dot(nb, nc), renderer::dot(nc, na)})
+                    >= 0) {
+                    continue;
+                }
+                const auto edge = [&](const Vertex& v) -> Vec3 {
+                    return {
+                        v.position[0] - a.position[0],
+                        v.position[1] - a.position[1],
+                        v.position[2] - a.position[2]
+                    };
+                };
+                const auto face = renderer::cross(edge(b), edge(c));
+                const auto plane = renderer::normalize(face);
+                const auto [low, high] = std::minmax(
+                    {renderer::dot(plane, na), renderer::dot(plane, nb), renderer::dot(plane, nc)}
+                );
+                // Match orient_shading_normal's tolerance for nearly tangent normals.
+                if (low >= 0.1f || high <= -0.1f || renderer::dot(face, face) == 0) {
+                    continue;
+                }
+                for (auto index : indices.subspan(i, 3)) {
+                    auto& sum = repairs[index];
+                    const float sign = renderer::dot(sum, face) < 0 ? -1.f : 1.f;
+                    for (int axis = 0; axis < 3; ++axis) {
+                        sum[axis] += sign * face[axis];
+                    }
+                }
+            }
+        }
+    }
+    return repairs;
+}
+}  // namespace
+
 // Same GPU allocation size and indices as Vertex, with the packed surface stream followed by
 // the skin stream. All attributes retain their original precision and representation.
-void LevelScene::upload_split_vertices(std::span<const Vertex> vertices) {
+void LevelScene::upload_split_vertices(std::span<const Vertex> vertices, const LevelData* level) {
     std::vector<std::byte> packed(vertices.size_bytes());
     const auto surface_bytes = vertices.size() * sizeof(SurfaceVertex);
     for (std::size_t i = 0; i < vertices.size(); ++i) {
@@ -1595,6 +1645,13 @@ void LevelScene::upload_split_vertices(std::span<const Vertex> vertices) {
             sizeof(SkinVertex)
         );
     }
+    if (level && gl::enhanced_rendering_available()) {
+        for (const auto& [index, sum] : terrain_normal_repairs(*level)) {
+            const auto normal = renderer::normalize(sum);
+            auto* surface = packed.data() + index * sizeof(SurfaceVertex);
+            std::memcpy(surface + offsetof(SurfaceVertex, normal), normal.data(), sizeof(normal));
+        }
+    }
     glBufferData(
         GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(packed.size()), packed.data(), GL_STATIC_DRAW
     );
@@ -1607,7 +1664,7 @@ void LevelScene::upload_level_buffers(
     m_vertex_count = level.vertices.size();
     glGenBuffers(1, &m_vertices);
     glBindBuffer(GL_ARRAY_BUFFER, m_vertices);
-    upload_split_vertices(level.vertices);
+    upload_split_vertices(level.vertices, &level);
     // The same positions again, tightly packed (vertex-position-stream).
     std::vector<float> positions;
 

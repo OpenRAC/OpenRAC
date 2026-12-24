@@ -8,6 +8,15 @@
     {"class": 501, "name": "nanotech_crate", "radius": 8},
     {"class": 505, "name": "crate", "radius": 8},
     {"class": 511, "name": "ammo_crate", "radius": 8},
-    {"class": 512, "name": "crate", "radius": 8}
+    {"class": 512, "name": "crate", "radius": 8},
+    {"class": 758, "name": "swingshot_versatarget", "radius": 6},
+    {"class": 803, "name": "swingshot_swinging_versatarget", "radius": 6},
+    {"class": 1140, "name": "hoverbike_boost_pad", "radius": 10},
+    {"class": 2461, "name": "blue_swingshot_target", "radius": 6},
+    {"class": 2713, "name": "hoverbike_boost_pickup", "radius": 10},
+    {"class": 2744, "name": "hoverbike_race_item_box", "radius": 10},
+    {"class": 3253, "name": "dynamo_flashing_ring", "radius": 8},
+    {"class": 3311, "name": "hoverbike_boost_pad_variant", "radius": 10},
+    {"class": 4842, "name": "dynamo_target", "radius": 8}
   ]
 }

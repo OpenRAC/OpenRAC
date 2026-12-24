@@ -17,6 +17,9 @@
 #include <optional>
 #include <sstream>
 #include <system_error>
+#include <tuple>
+#include <type_traits>
+#include <utility>
 
 #include "common/log.h"
 #include "fixes.h"
@@ -214,9 +217,11 @@ void Settings::apply_enhanced_preset(EnhancedPreset preset) {
     gtao = values.ambient_occlusion;
     modern_water = values.water;
     reflection_probes = values.reflections;
+
     if (preset == EnhancedPreset::Classic) {
         draw_distance = 100;
     }
+
     early_lighting_quality = renderer::EarlyLightingQuality::Normal;
 }
 
@@ -233,6 +238,7 @@ EnhancedPreset Settings::enhanced_preset() const {
         // A preset matches only when every option it sets is as it sets it.
         const bool distance_matches =
             n != static_cast<int>(EnhancedPreset::Classic) || original_draw_distance();
+
         if (render_scale == values.render_scale && effects_detail == values.detail
             && distance_matches && matches_preset_quality(*this, values)) {
             return static_cast<EnhancedPreset>(n);
@@ -306,9 +312,11 @@ renderer::DirectionalShadowCascades Settings::shadow_cascades(const scene::Level
 
     auto defaults = level_fill || fill_enabled ? renderer::DirectionalShadowCascades{2, 1}
                                                : renderer::DirectionalShadowCascades{};
+
     if (level && level->directional_shadow_cascades) {
         defaults = *level->directional_shadow_cascades;
     }
+
     auto cascades = shadow_cascade_override.value_or(defaults).bounded();
 
     // A fill light that is off casts no shadows, whatever the override says.
@@ -322,11 +330,14 @@ renderer::DirectionalShadowCascades Settings::shadow_cascades(const scene::Level
 std::string Settings::directional_lights_json(const scene::LevelData& level) const {
     const bool enabled = fill_light_enabled(level.fill_light);
     auto result = std::format("{{\n  \"version\": 1,\n  \"fill_light\": {},", enabled);
+
     if (level.ship_shadows != enabled) {
         result += std::format("\n  \"ship_shadows\": {},", level.ship_shadows);
     }
+
     if (shadow_cascade_override || level.directional_shadow_cascades) {
         const auto cascades = shadow_cascades(&level);
+
         result += std::format(
             "\n  \"shadow_cascades\": {{\"main\": {}, \"fill\": {}}},", cascades.main, cascades.fill
         );
@@ -392,6 +403,137 @@ bool g_msaa_in_file = false;           // the file load() read said msaa
 bool g_draw_distance_in_file = false;  // the file load() read said draw_distance
 
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
+
+// Individual fields edited by the Enhanced developer window, including the preset reset.
+// Keep nested settings separate so a player's ordinary quality change can still be saved while
+// temporary developer tuning of another field in the same group is active.
+auto developer_fields(Settings& s) {
+    return std::tie(
+        s.render_scale,
+        s.draw_distance,
+        s.enhanced_graphics,
+        s.bounced_light,
+        s.reflection_probes,
+        s.modern_water,
+        s.cloud_shadow_override,
+        s.enhanced_shadows,
+        s.shadow_quality,
+        s.shadow_filter,
+        s.early_lighting_quality,
+        s.volumetric_quality,
+        s.nanotech_light.enabled,
+        s.nanotech_light.colour,
+        s.nanotech_light.brightness,
+        s.nanotech_light.range,
+        s.probe_spheres,
+        s.invalid_probe_slots,
+        s.probe_coverage,
+        s.medial_axis_debug,
+        s.ceiling_area_lights,
+        s.environment_probe_debug,
+        s.probe_gi_multiplier,
+        s.transparent_back_faces_first,
+        s.probe_normal_bias,
+        s.probe_view_bias,
+        s.sun_light.direction_override,
+        s.sun_light.azimuth,
+        s.sun_light.elevation,
+        s.sun_light.colour_override,
+        s.sun_light.colour,
+        s.sun_light.intensity,
+        s.sun_light.shadow_distance,
+        s.fill_light.direction_override,
+        s.fill_light.azimuth,
+        s.fill_light.elevation,
+        s.fill_light.colour_override,
+        s.fill_light.colour,
+        s.fill_light.intensity,
+        s.fill_light.shadow_distance,
+        s.fill_light_override,
+        s.shadow_cascade_override,
+        s.gtao,
+        s.gtao_settings.quality,
+        s.gtao_settings.slices,
+        s.gtao_settings.steps,
+        s.gtao_settings.half_resolution,
+        s.gtao_settings.hi_z,
+        s.gtao_settings.radius,
+        s.gtao_settings.strength,
+        s.temporal_quality,
+        s.bloom.enabled,
+        s.bloom.strength,
+        s.bloom.threshold,
+        s.bloom.knee,
+        s.bloom.scatter,
+        s.agx_preview,
+        s.agx_exposure,
+        s.agx_brightness,
+        s.motion_blur,
+        s.motion_blur_settings.max_radius,
+        s.motion_blur_settings.samples,
+        s.motion_blur_settings.min_motion,
+        s.motion_blur_settings.spread,
+        s.motion_blur_settings.depth_tolerance,
+        s.motion_blur_settings.cutscene_multiplier,
+        s.motion_blur_settings.quality,
+        s.motion_blur_strength,
+        s.lily_momentum,
+        s.temporal_sharpness,
+        s.texture_filter,
+        s.effects_detail
+    );
+}
+
+auto developer_values(Settings& s) {
+    return std::apply(
+        [](const auto&... fields) { return std::make_tuple(fields...); }, developer_fields(s)
+    );
+}
+
+using DeveloperValues = decltype(developer_values(std::declval<Settings&>()));
+constexpr auto kDeveloperFieldCount = std::tuple_size_v<DeveloperValues>;
+
+struct DeveloperEdits {
+    DeveloperValues before, original, applied;
+    std::array<bool, kDeveloperFieldCount> overridden{};
+};
+
+// On the window/game thread, all developer overrides are scoped to the currently loaded level.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
+DeveloperEdits g_developer_edits;
+
+template <typename Function, std::size_t... I>
+void developer_each(Function function, std::index_sequence<I...>) {
+    (function(std::integral_constant<std::size_t, I>{}), ...);
+}
+
+// Restore only still-active edits. Another settings control can change the same field normally;
+// that new choice is then persistent and supersedes the developer override.
+bool restore_developer_fields(Settings& settings, bool update_tracking = true) {
+    auto refs = developer_fields(settings);
+    bool changed = false;
+
+    developer_each(
+        [&](auto index) {
+            constexpr std::size_t i = decltype(index)::value;
+
+            if (!g_developer_edits.overridden[i]) {
+                return;
+            }
+            auto& field = std::get<i>(refs);
+
+            if (field == std::get<i>(g_developer_edits.applied)) {
+                field = std::get<i>(g_developer_edits.original);
+                changed = true;
+            } else if (update_tracking) {
+                g_developer_edits.overridden[i] = false;
+            }
+        },
+        std::make_index_sequence<kDeveloperFieldCount>{}
+    );
+
+    return changed;
+}
 
 // How far from 0 a game's option in the file may be (game_option): no option a game keeps comes
 // near it (rac1's volumes go to 0x400), and a hand-edited number past it is reported.
@@ -1047,6 +1189,7 @@ bool read_key(const std::string& key, const std::string& value, Settings& s, Fil
                 && std::none_of(value.begin(), value.end(), [](unsigned char c) {
                        return c < 32 || c == 127;
                    });
+
         if (known) {
             s.quick_phrases[static_cast<std::size_t>(key.back() - '0')] = value;
         }
@@ -1151,12 +1294,72 @@ Settings& get() {
     return g_settings;
 }
 
+Settings enhanced_developer_defaults() {
+    Settings defaults;
+    auto refs = developer_fields(defaults);
+    const auto current = developer_values(g_settings);
+
+    developer_each(
+        [&](auto index) {
+            constexpr std::size_t i = decltype(index)::value;
+            std::get<i>(refs) = std::get<i>(current);
+        },
+        std::make_index_sequence<kDeveloperFieldCount>{}
+    );
+    restore_developer_fields(defaults, false);
+
+    return defaults;
+}
+
+void begin_enhanced_developer_edit() {
+    g_developer_edits.before = developer_values(g_settings);
+}
+
+bool end_enhanced_developer_edit() {
+    const auto current = developer_values(g_settings);
+    bool changed = false;
+
+    developer_each(
+        [&](auto index) {
+            constexpr std::size_t i = decltype(index)::value;
+            const auto& before = std::get<i>(g_developer_edits.before);
+            const auto& after = std::get<i>(current);
+
+            // A field the developer did not change remains the player's own setting.
+            if (before == after) {
+                return;
+            }
+
+            // A normal edit made since the previous developer edit becomes the new baseline.
+            if (!g_developer_edits.overridden[i]
+                || before != std::get<i>(g_developer_edits.applied)) {
+                std::get<i>(g_developer_edits.original) = before;
+            }
+
+            std::get<i>(g_developer_edits.applied) = after;
+            g_developer_edits.overridden[i] = after != std::get<i>(g_developer_edits.original);
+            changed = true;
+        },
+        std::make_index_sequence<kDeveloperFieldCount>{}
+    );
+
+    return changed;
+}
+
+bool reset_enhanced_developer_edits() {
+    const bool changed = restore_developer_fields(g_settings);
+
+    g_developer_edits.overridden.fill(false);
+    return changed;
+}
+
 void load(const std::filesystem::path& file) {
     g_file = file;
     g_file_seen = file_time();
     g_display_mode_in_file = false;
     g_msaa_in_file = false;
     g_draw_distance_in_file = false;
+    g_developer_edits.overridden.fill(false);
     g_settings = Settings{};
     fixes::reset();
     Settings& s = g_settings;
@@ -1478,6 +1681,7 @@ void write_kept_lines(std::ostream& out, const Settings& s) {
 
     for (std::size_t i = 0; i < s.quick_phrases.size(); ++i) {
         const auto& phrase = s.quick_phrases[i];
+
         if (!phrase.empty() && phrase.size() <= 128
             && phrase.find_first_of("\r\n") == std::string::npos) {
             out << "game_phrase_" << i << " = " << phrase << "\n";
@@ -1545,10 +1749,12 @@ void save() {
         return;
     }
 
-    const Settings& s = g_settings;
+    // The rendered picture keeps its live developer edits; the file keeps the player's choices.
+    Settings persistent = g_settings;
 
-    write_settings(out, s);
-    write_kept_lines(out, s);
+    restore_developer_fields(persistent);
+    write_settings(out, persistent);
+    write_kept_lines(out, persistent);
 
     out.close();
     std::error_code moved;

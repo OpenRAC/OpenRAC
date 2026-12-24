@@ -9,6 +9,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "enhanced/lighting/ceiling_light_settings.h"
+
 namespace openrac::lighting::interiors {
 // A point in world space.
 using Point = std::array<float, 3>;
@@ -35,11 +37,12 @@ struct Transition {
 
 // A world-space seed for an existing light set and ambient colour.
 struct LightingSource {
-    Point position;                     // Enclosed-air position.
-    int light = 0;                      // Level light-set index.
-    std::array<unsigned, 3> ambient{};  // Ambient RGB bytes.
-    Point up{0, 0, 1};                  // Local deck normal for ceiling lighting.
-    unsigned frame = 0;                 // Shared lighting frame ID. Zero is world up.
+    Point position;                                 // Enclosed-air position.
+    int light = 0;                                  // Level light-set index.
+    std::array<unsigned, 3> ambient{};              // Ambient RGB bytes.
+    Point up{0, 0, 1};                              // Local deck normal for ceiling lighting.
+    unsigned frame = 0;                             // Shared lighting frame ID. Zero is world up.
+    std::optional<CeilingLightSettings> ceiling{};  // Explicit tuning for this environment.
 };
 
 // The sampling limits of the inference.

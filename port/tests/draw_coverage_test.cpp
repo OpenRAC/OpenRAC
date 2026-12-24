@@ -119,7 +119,12 @@ std::string written(const char* program) {
                                 + " \"" + file.string() + "\"";
 
     // The second run failed: nothing to read.
+#if defined(_WIN32)
+    // cmd.exe strips the outer quotes when the command starts with a quote.
+    if (std::system(("\"" + command + "\"").c_str()) != 0) {
+#else
     if (std::system(command.c_str()) != 0) {
+#endif
         return {};
     }
 

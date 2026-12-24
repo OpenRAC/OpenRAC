@@ -519,6 +519,7 @@ void configure_level_shadows(SceneRenderState& owner, int level) {
 
 std::future<BackdropRead> start_backdrop_read(int number) {
     const auto sources = level_sources(number);
+
     scene::LevelLoadOptions options{
         sources.edited,
         sources.mod_roots,
@@ -665,6 +666,7 @@ void install_visual_model(scene::LevelData& level, int id, std::uint32_t model) 
             log::warn("cannot apply visual definition {}", id);
         }
     }
+
     level.moby_classes[id] = {model, false};
 }
 
@@ -701,6 +703,12 @@ void use_level(int number) {
     }
 
     crash::level_breadcrumb("level load started", wanted);
+
+    // A new level starts with the player's normal preferences and its own lighting defaults.
+    if (wanted != g->loaded) {
+        debug_overlay::reset_enhanced_level_session();
+    }
+
     loaded_backdrop = g->backdrop.drawing;
     loaded_generation = openrac_game_mods_generation;
     loaded_visuals = mods::visual_classes_generation();
@@ -914,6 +922,7 @@ void use_level(int number) {
     for (const int id : visual_classes) {
         // rac1's vendor previews draw some classes with another class's mesh.
         const auto definition = mods::visual_definition(id);
+
         const int native_class =
             g->render.level.game == "rac1" ? scene::vendor_preview::model_class(id) : id;
         const int mesh_class = definition ? definition->style.source_class : native_class;

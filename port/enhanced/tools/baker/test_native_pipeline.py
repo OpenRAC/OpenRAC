@@ -58,6 +58,21 @@ class NativePipeline(unittest.TestCase):
             self.assertNotEqual(result.returncode,0,result.stdout)
         return result
 
+    def test_authored_ceiling_emitters_are_reported_without_inferred_lights(self):
+        profile = self.levels[0]/'probe-bake.json'
+        data = json.loads(profile.read_text())
+        data['area_lights'] = [{'position': [0, 0, 4], 'axis_u': [1, 0, 0], 'axis_v': [0, -1, 0],
+                                'radiance': [2, 4, 1], 'upward_scale': .5, 'downward_offset': 1}]
+        profile.write_text(json.dumps(data))
+        self.run_bake()
+        report = json.loads((self.cache/'level_00'/'interior-lights-report.json').read_text())
+        self.assertEqual(report['lights'], [])
+        downward, upward = report['emitters']
+        self.assertEqual(downward['position'], [0, 0, 3])
+        self.assertEqual(upward['position'], downward['position'])
+        self.assertEqual(upward['axis_v'], [0, 1, 0])
+        self.assertEqual(upward['radiance'], [1, 2, .5])
+
     def test_log_build_identity_survives_packaging_and_appended_retries(self):
         """Main and per-level logs identify the compiled baker and each calling launcher."""
         prefix = 'Probe build context: '
@@ -822,6 +837,75 @@ class NativePipeline(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('barrier 0 has zero area', result.stderr)
         self.assertFalse((level/'probe-interiors.json').exists())
+
+    def test_interior_authoring_preserves_ceiling_light_settings(self):
+        level = self.levels[0]
+        profile = level/'lighting-environments.json'
+        output = self.root/'inference'
+        script = Path(__file__).with_name('prepare_interior_lights.py')
+        command = [sys.executable, str(script), '--level-dir', str(level),
+                   '--baker', str(BAKER), '--output-dir', str(output)]
+        authoring = {'version': 1, 'barriers': [], 'sources': [],
+                     'settings': {'separation': 12, 'half_extent': 2, 'min_clearance': 1.25,
+                                  'upward_scale': .15, 'downward_scale': 1.5}}
+        profile.write_text(json.dumps(authoring))
+        subprocess.run(command, capture_output=True, text=True, check=True, timeout=20)
+        plan = json.loads((level/'probe-interiors.json').read_text())
+        for setting, value in authoring['settings'].items():
+            self.assertAlmostEqual(plan['settings'][setting], value)
+        self.assertEqual(plan['settings']['max_lights'], 1024)
+        authoring['settings']['separation'] = 16
+        profile.write_text(json.dumps(authoring))
+        subprocess.run(command, capture_output=True, text=True, check=True, timeout=20)
+        updated = json.loads((level/'probe-interiors.json').read_text())
+        self.assertEqual(updated['settings']['separation'], 16)
+        self.assertNotEqual(updated['generation_sha256'], plan['generation_sha256'])
+
+    def test_ceiling_options_follow_each_authored_source(self):
+        level = self.levels[0]
+        output = self.root/'inference'
+        output.mkdir()
+        authoring = {'version': 1, 'barriers': [],
+                     'settings': {'half_extent': 2, 'intensity': 1.5, 'downward_offset': 1,
+                                  'min_clearance': 1},
+                     'sources': [
+                         {'position': [-4, 0, 2], 'light': 0, 'ambient': [50, 50, 50],
+                          'ceiling': {'colour': [.1, 1, .05], 'separation': 3,
+                                      'upward_scale': .5, 'downward_offset': 2, 'min_clearance': 1.5}},
+                         {'position': [4, 0, 2], 'light': 0, 'ambient': [50, 50, 50],
+                          'ceiling': {'colour': [1, .1, .05], 'separation': 8}},
+                     ]}
+        (level/'lighting-environments.json').write_text(json.dumps(authoring))
+        subprocess.run([str(BAKER), '--prepare-level-interiors', str(level),
+                        str(level/'bake-inputs/gameplay.bin'), str(output)],
+                       capture_output=True, text=True, check=True, timeout=20)
+        plan = json.loads((level/'probe-interiors.json').read_text())
+        options = [s['ceiling'] for s in plan['samples'] if 'ceiling' in s]
+        self.assertEqual({x['separation'] for x in options}, {3, 8})
+        self.assertTrue(all(x['half_extent'] == 2 and x['intensity'] == 1.5 for x in options))
+        self.assertEqual({x['upward_scale'] for x in options}, {0, .5})
+        self.assertEqual({x['separation']: x['downward_offset'] for x in options}, {3: 2, 8: 1})
+        self.assertEqual({x['separation']: x['min_clearance'] for x in options}, {3: 1.5, 8: 1})
+        self.assertEqual({tuple(x['colour']) for x in options}, {(.1, 1, .05), (1, .1, .05)})
+
+    def test_direct_ceiling_seed_keeps_its_authored_search_origin(self):
+        level = self.levels[0]
+        authoring = {'version': 1, 'barriers': [], 'sources': [], 'ceiling_seeds': [
+            {'position': [1, 2, 2.5], 'light': 0, 'ambient': [50, 50, 50],
+             'ceiling': {'min_clearance': 1, 'upward_scale': .5, 'downward_scale': 1.5}},
+        ]}
+        (level/'lighting-environments.json').write_text(json.dumps(authoring))
+        output = self.root/'inference'
+        output.mkdir()
+        subprocess.run([str(BAKER), '--prepare-level-interiors', str(level),
+                        str(level/'bake-inputs/gameplay.bin'), str(output)],
+                       capture_output=True, text=True, check=True, timeout=20)
+        seed = json.loads((level/'probe-interiors.json').read_text())['samples'][0]
+        self.assertEqual(seed['position'], [1, 2, 2.5])
+        self.assertTrue(seed['authored_anchor'])
+        self.assertEqual(seed['ceiling']['min_clearance'], 1)
+        self.assertEqual(seed['ceiling']['upward_scale'], .5)
+        self.assertEqual(seed['ceiling']['downward_scale'], 1.5)
 
     def test_parallel_emission_hashing_matches_serial_preparation(self):
         profiles = self.root/'profiles'

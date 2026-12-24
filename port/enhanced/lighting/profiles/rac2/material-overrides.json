@@ -24,6 +24,17 @@
         "texture_file_sha256": "906bba72a9337c4e8153f8cca1e836e3283a80f07baa256acf41be4fc650e7f4"
       },
       "material": "space-ice"
+    },
+    {
+      "id": "megacorp-vendor-logo",
+      "name": "Megacorp Vendor Logo",
+      "match": {
+        "layer": "moby",
+        "class_id": 1143
+      },
+      "set": {
+        "type": "original"
+      }
     }
   ]
 }

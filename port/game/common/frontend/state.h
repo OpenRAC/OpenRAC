@@ -381,6 +381,7 @@ struct FramePresentation {
     int camera_level = -1;  // Level that supplied the rendered camera.
     // The level's default sun and fill directions, for the debug readouts.
     std::array<std::optional<renderer::Vec3>, 2> default_light_directions;
+    std::array<renderer::Vec3, 2> default_light_colours{};
     std::uint64_t tick = 0;  // Submitted window-frame number, including interpolation metadata.
 
     int window_width = 0;   // Drawable window extent, read on the window thread.

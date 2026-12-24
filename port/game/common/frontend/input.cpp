@@ -326,6 +326,17 @@ const platform::Pad& read_pad(int port, std::uint16_t* buttons, std::uint8_t ana
     return p;
 }
 
+// The game's skip buttons, pulsed so a scene receives a fresh press when it is ready.
+std::uint16_t scene_skip_press() {
+    if (!g || !openrac_game_skip_buttons || (g->index & 1) == 0) {
+        return 0;
+    }
+
+    const int skip = openrac_game_skip_buttons();
+
+    return skip ? static_cast<std::uint16_t>((skip & 0xffff) | 0x8) : 0;
+}
+
 // The menus, the scene skip, the free camera and the debug tools, which take `port`'s pad after
 // the scripts and the mods.
 void after_scripts(int port, std::uint16_t* buttons, std::uint8_t analog[4]) {
@@ -351,6 +362,13 @@ void after_scripts(int port, std::uint16_t* buttons, std::uint8_t analog[4]) {
     if (debug_overlay::chat_captures(port) || debug_overlay::free_camera_enabled()) {
         *buttons = 0xffff;
         std::fill_n(analog, 4, std::uint8_t{128});
+
+        // Teleporting a review stop may trigger a scene after freecam takes the pad.
+        // Preserve the game's synthetic skip even while all player input is blocked.
+        if (port == 0 && !openrac_game_pad_report_hook
+            && debug_overlay::meat_proxy_review_skips_scenes()) {
+            *buttons = static_cast<std::uint16_t>(*buttons & ~scene_skip_press());
+        }
     }
 
     // The debug tools read the first player's pad.
@@ -656,26 +674,17 @@ void skip_after_mods(int port, std::uint16_t& buttons) {
     static const bool skip_scenes = env::flag(env::Var::SkipScenes);
     const bool asked = port == 0 && (mods::play_skipping() || skip_scenes);
 
-    // A skip asked for, or the meat proxy review flying past a flight, calls the game's own skip.
-    if (openrac_game_skip != nullptr
-        && (asked || (port == 0 && debug_overlay::meat_proxy_review_skips_flight()))) {
+    const bool review = port == 0 && debug_overlay::meat_proxy_review_skips_scenes();
+
+    // The game's own skip can also shorten flights that do not use skip buttons.
+    if (openrac_game_skip != nullptr && (asked || review)) {
         openrac_game_skip();
     }
 
-    // Asked for, the map's own skip, or the review skipping a landing: every other window frame
-    // (the frame's bit 0) presses the game's skip buttons, so each press is fresh.
-    if (port == 0 && g
-        && (asked || (openrac_game_map != nullptr && openrac_game_map->skip_cutscenes)
-            || debug_overlay::meat_proxy_review_skips_landing())
-        && openrac_game_skip_buttons != nullptr && (g->index & 1) != 0) {
-        const int skip = openrac_game_skip_buttons();
-
-        // The game names its skip buttons only while something can be skipped.
-        if (skip != 0) {
-            // Use the game's scene teardown. Pulse rather than hold: a scene can ignore presses
-            // during its first ticks, then needs a fresh Start (or Cross for a ship scene).
-            buttons = static_cast<std::uint16_t>(buttons & ~((skip & 0xFFFF) | 0x8));
-        }
+    // Pulse the game's skip for an automatic request, a custom map, or an active review.
+    if (port == 0
+        && (asked || review || (openrac_game_map != nullptr && openrac_game_map->skip_cutscenes))) {
+        buttons = static_cast<std::uint16_t>(buttons & ~scene_skip_press());
     }
 
     // The skip setting with Start held (0x8, active low): the game's skip buttons, and its skip.

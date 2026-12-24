@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "textures": [
+    {
+      "output": "endako-red-grind-rail-emission.png",
+      "mask": "endako-red-grind-rail-mask.png",
+      "mode": "source",
+      "source": "textures/terrain_0102.png"
+    },
+    {
+      "output": "endako-yellow-strip-emission.png",
+      "mask": "endako-yellow-strip-mask.png",
+      "mode": "source",
+      "source": "textures/terrain_0032.png"
+    },
+    {
+      "output": "endako-yellow-panel-emission.png",
+      "mask": "endako-yellow-panel-mask.png",
+      "mode": "source",
+      "source": "textures/terrain_0053.png"
+    }
+  ]
+}

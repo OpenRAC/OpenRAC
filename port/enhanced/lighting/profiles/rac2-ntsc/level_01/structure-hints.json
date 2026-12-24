@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "target": {
+    "game": "rac2",
+    "version": "ntsc",
+    "level": 1
+  },
+  "hints": [
+    {
+      "name": "Swamp Beast arena – cave walls and ceiling",
+      "colour": "#43d9f3",
+      "interior_spacing": 3,
+      "exterior_band": 8,
+      "picks": [],
+      "seeds": [],
+      "render_picks": [
+        {"triangle_index":26285,"triangle_fingerprint":2779740133,"barycentric":[0.33333333,0.33333333],"view":[0.8116519,-0.47131343,-0.34508673]},
+        {"triangle_index":26330,"triangle_fingerprint":3450119576,"barycentric":[0.33333333,0.33333333],"view":[0.66558858,-0.71906914,0.19982848]},
+        {"triangle_index":26337,"triangle_fingerprint":3786312784,"barycentric":[0.33333333,0.33333333],"view":[-0.24355776,-0.94637389,-0.21226418]},
+        {"triangle_index":26378,"triangle_fingerprint":3023540726,"barycentric":[0.33333333,0.33333333],"view":[-0.73893873,-0.64472097,0.19571518]},
+        {"triangle_index":26398,"triangle_fingerprint":177566354,"barycentric":[0.33333333,0.33333333],"view":[0.6596228,-0.69032668,-0.29723196]},
+        {"triangle_index":26413,"triangle_fingerprint":155696373,"barycentric":[0.33333333,0.33333333],"view":[0.83049902,-0.53252989,-0.16335021]},
+        {"triangle_index":26467,"triangle_fingerprint":3955001010,"barycentric":[0.33333333,0.33333333],"view":[0.72740911,0.65870042,0.19232715]},
+        {"triangle_index":26506,"triangle_fingerprint":2516369441,"barycentric":[0.33333333,0.33333333],"view":[0.79251589,-0.57592725,0.2005651]},
+        {"triangle_index":26529,"triangle_fingerprint":3191677991,"barycentric":[0.33333333,0.33333333],"view":[0.83999347,-0.51479895,-0.17144387]},
+        {"triangle_index":26558,"triangle_fingerprint":2585516741,"barycentric":[0.33333333,0.33333333],"view":[-0.97538066,0.0886148,0.20194056]},
+        {"triangle_index":26587,"triangle_fingerprint":2941812336,"barycentric":[0.33333333,0.33333333],"view":[0.4433743,0.87499882,0.19441269]},
+        {"triangle_index":26603,"triangle_fingerprint":3577946700,"barycentric":[0.33333333,0.33333333],"view":[-0.11393173,0.97346153,0.19847472]},
+        {"triangle_index":26661,"triangle_fingerprint":2259982179,"barycentric":[0.33333333,0.33333333],"view":[0.74820781,-0.54228005,-0.38225308]},
+        {"triangle_index":26731,"triangle_fingerprint":2083220754,"barycentric":[0.33333333,0.33333333],"view":[-0.62034322,0.75832535,0.20029215]},
+        {"triangle_index":26763,"triangle_fingerprint":2221164599,"barycentric":[0.33333333,0.33333333],"view":[0.08000292,0.97696809,0.19782033]},
+        {"triangle_index":26796,"triangle_fingerprint":3240818372,"barycentric":[0.33333333,0.33333333],"view":[-0.72781284,0.14915044,-0.66935986]},
+        {"triangle_index":26851,"triangle_fingerprint":3679541651,"barycentric":[0.33333333,0.33333333],"view":[0.76576791,-0.51911061,-0.37963624]},
+        {"triangle_index":26911,"triangle_fingerprint":2107508954,"barycentric":[0.33333333,0.33333333],"view":[-0.64619945,-0.29988384,-0.70178056]},
+        {"triangle_index":26943,"triangle_fingerprint":3240932445,"barycentric":[0.33333333,0.33333333],"view":[0.68540661,-0.66979031,-0.2856549]},
+        {"triangle_index":26994,"triangle_fingerprint":4091741785,"barycentric":[0.33333333,0.33333333],"view":[0.97883908,-0.03472182,0.20166421]},
+        {"triangle_index":27001,"triangle_fingerprint":3867525928,"barycentric":[0.33333333,0.33333333],"view":[0.86632957,-0.4631567,-0.18697315]},
+        {"triangle_index":27021,"triangle_fingerprint":3447046960,"barycentric":[0.31069498,0.57558678],"view":[-0.50816342,-0.86108003,0.01763867]},
+        {"triangle_index":27042,"triangle_fingerprint":3252525064,"barycentric":[0.33333333,0.33333333],"view":[-0.05441624,-0.97867315,0.19808515]},
+        {"triangle_index":27043,"triangle_fingerprint":4028377894,"barycentric":[0.33333333,0.33333333],"view":[0.9662857,0.1615611,0.20047431]},
+        {"triangle_index":27082,"triangle_fingerprint":342252010,"barycentric":[0.33333333,0.33333333],"view":[-0.55922293,-0.52779766,-0.63929598]},
+        {"triangle_index":27126,"triangle_fingerprint":485379058,"barycentric":[0.33333333,0.33333333],"view":[0.33053517,-0.92245467,0.19955922]},
+        {"triangle_index":27155,"triangle_fingerprint":4160808147,"barycentric":[0.33333333,0.33333333],"view":[0.12156354,0.71447182,-0.68902274]},
+        {"triangle_index":27165,"triangle_fingerprint":2042461480,"barycentric":[0.33333333,0.33333333],"view":[0.43738063,0.47598257,-0.76298019]},
+        {"triangle_index":27197,"triangle_fingerprint":2760979213,"barycentric":[0.33333333,0.33333333],"view":[-0.2362289,-0.8722024,-0.428321]},
+        {"triangle_index":27231,"triangle_fingerprint":1269440951,"barycentric":[0.33333333,0.33333333],"view":[-0.15949293,-0.71630917,0.67931081]},
+        {"triangle_index":27378,"triangle_fingerprint":2492882623,"barycentric":[0.33333333,0.33333333],"view":[-0.8586021,0.47108962,0.20218063]}
+      ]
+    },
+    {
+      "name": "Swamp Beast arena – tie 2867 overhang",
+      "colour": "#c88dff",
+      "interior_spacing": 1,
+      "exterior_band": 8,
+      "picks": [],
+      "seeds": [],
+      "render_picks": [
+        {"triangle_index":678231,"triangle_fingerprint":708207866,"barycentric":[0.14080958,0.00189985],"view":[0,0,-1]}
+      ]
+    },
+    {
+      "name": "Swamp Beast arena – central rock group",
+      "colour": "#f3b66f",
+      "interior_spacing": 1.5,
+      "exterior_band": 8,
+      "picks": [],
+      "seeds": [],
+      "render_picks": [
+        {"triangle_index":695675,"triangle_fingerprint":2521233300,"barycentric":[0.33333333,0.33333333],"view":[0.0,0.0,1.0]},
+        {"triangle_index":695811,"triangle_fingerprint":599325490,"barycentric":[0.33333333,0.33333333],"view":[0.0,0.0,1.0]},
+        {"triangle_index":695947,"triangle_fingerprint":2469338560,"barycentric":[0.33333333,0.33333333],"view":[0.0,0.0,1.0]},
+        {"triangle_index":696083,"triangle_fingerprint":3155586297,"barycentric":[0.33333333,0.33333333],"view":[0.0,0.0,1.0]},
+        {"triangle_index":696219,"triangle_fingerprint":2798339840,"barycentric":[0.33333333,0.33333333],"view":[0.0,0.0,1.0]},
+        {"triangle_index":696355,"triangle_fingerprint":1488459648,"barycentric":[0.33333333,0.33333333],"view":[0.0,0.0,1.0]},
+        {"triangle_index":696491,"triangle_fingerprint":1601669189,"barycentric":[0.33333333,0.33333333],"view":[0.0,0.0,1.0]},
+        {"triangle_index":696627,"triangle_fingerprint":3345277145,"barycentric":[0.33333333,0.33333333],"view":[0.0,0.0,1.0]},
+        {"triangle_index":696763,"triangle_fingerprint":1529993044,"barycentric":[0.33333333,0.33333333],"view":[0.0,0.0,1.0]},
+        {"triangle_index":696899,"triangle_fingerprint":1286024431,"barycentric":[0.33333333,0.33333333],"view":[0.0,0.0,1.0]},
+        {"triangle_index":697035,"triangle_fingerprint":1950267219,"barycentric":[0.33333333,0.33333333],"view":[0.0,0.0,1.0]},
+        {"triangle_index":697171,"triangle_fingerprint":2424954102,"barycentric":[0.33333333,0.33333333],"view":[0.0,0.0,1.0]},
+        {"triangle_index":697307,"triangle_fingerprint":3010749516,"barycentric":[0.33333333,0.33333333],"view":[0.0,0.0,1.0]},
+        {"triangle_index":697443,"triangle_fingerprint":1543692721,"barycentric":[0.33333333,0.33333333],"view":[0.0,0.0,1.0]},
+        {"triangle_index":697579,"triangle_fingerprint":99950649,"barycentric":[0.33333333,0.33333333],"view":[0.0,0.0,1.0]},
+        {"triangle_index":697715,"triangle_fingerprint":1369153164,"barycentric":[0.33333333,0.33333333],"view":[0.0,0.0,1.0]},
+        {"triangle_index":697868,"triangle_fingerprint":1978497687,"barycentric":[0.37979946,0.28264829],"view":[-0.1873185,-0.96145802,-0.20127159]},
+        {"triangle_index":697987,"triangle_fingerprint":2868396293,"barycentric":[0.33333333,0.33333333],"view":[0.0,0.0,1.0]},
+        {"triangle_index":698123,"triangle_fingerprint":1879838767,"barycentric":[0.33333333,0.33333333],"view":[0.0,0.0,1.0]},
+        {"triangle_index":698259,"triangle_fingerprint":1135088945,"barycentric":[0.33333333,0.33333333],"view":[0.0,0.0,1.0]},
+        {"triangle_index":698395,"triangle_fingerprint":1266001714,"barycentric":[0.33333333,0.33333333],"view":[0.0,0.0,1.0]},
+        {"triangle_index":698531,"triangle_fingerprint":686684380,"barycentric":[0.33333333,0.33333333],"view":[0.0,0.0,1.0]},
+        {"triangle_index":698667,"triangle_fingerprint":119060858,"barycentric":[0.33333333,0.33333333],"view":[0.0,0.0,1.0]},
+        {"triangle_index":698803,"triangle_fingerprint":1366669771,"barycentric":[0.33333333,0.33333333],"view":[0.0,0.0,1.0]}
+      ]
+    }
+  ]
+}

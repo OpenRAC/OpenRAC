@@ -23,9 +23,11 @@ struct ReviewPose {
 
 // One place a reviewer is sent to look at, read from the review file, with its review so far.
 struct ReviewTask {
-    std::string id, title, description;         // Unique id, the row's name, and what to check.
-    int level = -1;                             // The level to travel to; -1 until it is read.
-    std::optional<ReviewPose> camera;           // The view to show; none keeps the player's.
+    std::string id, title, description;  // Unique id, the row's name, and what to check.
+    int level = -1;                      // The level to travel to; -1 until it is read.
+    std::optional<ReviewPose> camera;    // The view to show; none keeps the player's.
+    bool pause_after_open = false;       // Hold the game for inspecting hazardous areas.
+    std::optional<int> scene_chunk;      // Streamed geometry to load before placing the hero.
     std::optional<renderer::Vec3> hero_anchor;  // Where to put the hero; none leaves him be.
     // The verdict on disk, the feedback being typed, and the feedback on disk.
     std::string verdict, feedback, saved_feedback;

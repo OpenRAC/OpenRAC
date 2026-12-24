@@ -42,10 +42,8 @@ namespace openrac::frontend::debug_overlay {
 CameraDebugFrame camera_debug_frame();
 // Run requested review travel at the same game-loop boundary as developer and mod travel.
 void meat_proxy_review_update();
-// The pending review view is waiting for its destination's ship landing.
-bool meat_proxy_review_skips_landing();
-// The review started a trip and the ship is in its interplanetary flight.
-bool meat_proxy_review_skips_flight();
+// Review mode skips scenes, including those triggered by teleporting to a stop.
+bool meat_proxy_review_skips_scenes();
 // Observes pointer input after UI routing, including releases and focus loss.
 void camera_debug_event(const SDL_Event& event);
 // Freecam takes gameplay input but leaves developer shortcuts available.
@@ -155,6 +153,7 @@ struct Shown {
     bool enhanced_graphics = false;
     // The level's default sun and fill directions, for the debug readouts.
     std::array<std::optional<renderer::Vec3>, 2> default_light_directions;
+    std::array<renderer::Vec3, 2> default_light_colours{};
 };
 
 // Draws the overlay over the frame in the window, if it is shown.
@@ -215,6 +214,8 @@ int take_touch_size_steps();
 // True once after the drawer or the menus changed one of the port's settings (saved already): the
 // window applies it (frontend/window.cpp, apply_settings).
 bool take_settings_changed();
+// Clears temporary Enhanced developer tuning as the game changes levels.
+void reset_enhanced_level_session();
 
 // ---- Notifications ----
 

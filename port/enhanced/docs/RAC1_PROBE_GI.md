@@ -165,6 +165,72 @@ for example `"frames": {"deck": {"up": [0, 0.15, 0.99]}}`, then use
 deck normal and uses it for ceiling and enclosure rays and light spacing.
 Sources without a frame use world up. Floor inference stays in world coordinates.
 
+Optional `settings` overrides the generated ceiling light controls for the level.
+Any individual authored source can override those defaults using `ceiling`. This works
+for every supported game's interior preparation, including sources in named deck frames.
+
+```json
+{
+  "version": 1,
+  "barriers": [],
+  "settings": {"separation": 6, "half_extent": 1.5},
+  "sources": [
+    {
+      "position": [12, 18, 4],
+      "light": 0,
+      "ambient": [50, 50, 50],
+      "ceiling": {
+        "colour": [0.16, 1.0, 0.02],
+        "intensity": 2,
+        "separation": 3,
+        "half_extent": 2,
+        "ceiling_limit": 18,
+        "upward_scale": 0.5,
+        "min_clearance": 0.75
+      }
+    }
+  ]
+}
+```
+
+- `colour` supplies a linear RGB lighting reference (each channel 0 to 1). Omit it
+  or set it to null to derive the reference from the original light set and ambient.
+- `intensity` multiplies the ceiling's lighting target (default 1, range 0 to 64).
+  `ceiling_strength` controls the fraction supplied by ceilings (default 1).
+- `separation` is the minimum centre spacing along the deck plane (default 6 world
+  units). The baker fills the largest gaps first and gives projected rectangles room
+  to stay separate, even at different fixture heights in the same room. `half_extent`
+  controls rectangle size (default 1.5).
+- `max_height` limits the search for a ceiling (default 32 world units).
+  `ceiling_limit` caps the fitted radiance before directional scaling (default 12).
+- `downward_scale` and `upward_scale` multiply the fitted radiance separately. They
+  default to 1 and 0 respectively. Use `downward_scale: 1.5` for 50% more downward
+  emission while keeping the upward contribution at its configured strength.
+- `min_clearance` is the required space around the whole fixture, in world units
+  (default 0.75, greater than 0 and at most 128). The baker projects nearby geometry
+  through the padded fixture footprint to build a local clearance field along the
+  ceiling normal. It fits fixtures only in clear spans that can see the seed.
+  Existing `downward_offset` values add a minimum travel distance along that axis.
+
+Options omitted on a source inherit the level settings. The baker keeps the existing
+geometry and enclosure checks, and assigns source options along with their lighting
+environments. The generated source-location budget remains 1,024 per level and 128
+per connected region; upward emission shares the corresponding location.
+
+Use `ceiling_seeds` for a fixture search anchor in a specific pocket of air. Its
+entries accept the same `position`, `light`, `ambient`, `frame` and `ceiling` fields
+as `sources`. Authored anchors take priority when spacing scores tie. An
+explicit anchor can light a wide cave that falls outside the automatic enclosure
+search. It still needs an overhead surface, fixture clearance and visibility back
+to the anchor.
+
+Explicit rectangles in a level's `probe-bake.json` `area_lights` array also accept
+`"upward_scale": 0.5` to illuminate the opposite side at half their specified
+radiance and `"downward_offset": 2` to move the rectangle two world units along the
+normal defined by `axis_u` and `axis_v`. Each rectangle counts as one of the 64 available entries.
+An orange frame in the ceiling-light diagnostics flags authored rectangles that
+fail clearance. Their authored positions are retained.
+
 #### Repeatable lighting review
 
 Follow the shared [whole-game lighting review](../tools/baker/README.md#whole-game-lighting-review)

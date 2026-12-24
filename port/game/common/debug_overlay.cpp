@@ -2193,6 +2193,7 @@ void draw(const Shown& shown) {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glViewport(0, 0, shown.window_width, shown.window_height);
     });
+    const bool studio_was_open = s.material_settings;
     draw_windows(shown);
 
     const stats::Frame* last = stats::history(0);
@@ -2216,7 +2217,13 @@ void draw(const Shown& shown) {
 
     ImGui::Render();
     // run_graphics draws ImGui's frame on the graphics owner before it returns.
-    run_graphics([] { render_ui(ImGui::GetDrawData()); });
+    run_graphics([close_studio = studio_was_open && !s.material_settings] {
+        render_ui(ImGui::GetDrawData());
+        // The closing frame can still reference the Studio's preview texture.
+        if (close_studio) {
+            release_material_preview();
+        }
+    });
 
     write_shot(shown, scripted_shot, control_shot);
     finish_photos(shown);

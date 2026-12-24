@@ -140,6 +140,7 @@ void stamp_lighting_sources(
     }
 
     const auto directional = level / "directional-lighting.json";
+
     if (directional_lighting_affects_bake(directional)) {
         fields.emplace("directional_lighting_sha256", stamp_file_hash(directional));
     }
@@ -147,6 +148,7 @@ void stamp_lighting_sources(
     if (!overrides.empty()) {
         fields.emplace("modded", parsed("true"));
         const auto mod_directional = overrides / "directional-lighting.json";
+
         if (directional_lighting_affects_bake(mod_directional)) {
             fields.emplace("mod_directional_lighting_sha256", stamp_file_hash(mod_directional));
         }
@@ -165,6 +167,7 @@ void stamp_lighting_sources(
         fields.emplace(
             "structure_placement_version", parsed(std::to_string(kStructurePlacementVersion))
         );
+
         if (has_structure_render_picks(level)) {
             fields.emplace("structure_render_placement_version", parsed("2"));
         }
@@ -192,6 +195,7 @@ json::Value stamp(
 
     profile_digest.update(description);
     const auto profile_path = level / "probe-bake.json";
+
     bake_json::Object fields{
         {"version", parsed("5")},
         {"pipeline", parsed("1")},
@@ -213,6 +217,13 @@ json::Value stamp(
         {"interior", parsed(interior_stage_profile())},
         {"reflections", parsed(resolved.environment.enabled ? "true" : "false")},
     };
+
+    // Changing the ceiling placement search changes the baked transport inputs.
+    if (settings["interior_lighting"].boolean()
+        || std::filesystem::is_regular_file(level / "probe-interiors.json")
+        || !resolved.area_lights.empty()) {
+        fields.emplace("ceiling_placement_revision", parsed("4"));
+    }
 
     stamp_lighting_sources(fields, level, overrides, options.profiles);
 

@@ -451,14 +451,21 @@ void assign_transition_labels(
     const Scene* barriers,
     Result& result
 ) {
-    std::vector<std::tuple<int, std::array<unsigned, 3>, unsigned>> labels;
+    std::vector<
+        std::tuple<int, std::array<unsigned, 3>, unsigned, std::optional<CeilingLightSettings>>>
+        labels;
     const SeedContext context{scene, barriers, transitions, settings, result};
 
     // Each endpoint has separate authored evidence; agreeing entrances reuse the same label.
     for (const auto& transition : transitions) {
         // Each side of the transition.
         for (unsigned side = 0; side < 2; ++side) {
-            const auto key = std::tuple{transition.light[side], transition.ambient[side], 0u};
+            const auto key = std::tuple{
+                transition.light[side],
+                transition.ambient[side],
+                0u,
+                std::optional<CeilingLightSettings>{}
+            };
             const auto found = std::find(labels.begin(), labels.end(), key);
             const auto label = static_cast<unsigned>(found - labels.begin());
 
@@ -478,7 +485,7 @@ void assign_transition_labels(
 
     // Each authored source.
     for (const auto& source : settings.lighting_sources) {
-        const auto mood = std::tuple{source.light, source.ambient, source.frame};
+        const auto mood = std::tuple{source.light, source.ambient, source.frame, source.ceiling};
         const auto found = std::find(labels.begin(), labels.end(), mood);
 
         result.source_labels.push_back(static_cast<unsigned>(found - labels.begin()));

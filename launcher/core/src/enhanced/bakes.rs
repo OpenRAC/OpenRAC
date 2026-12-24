@@ -109,6 +109,23 @@ fn directional_lighting_matches(stamp: &Value, level: &Path, overrides: Option<&
         && stamp["mod_directional_lighting_masks_base"].as_bool().unwrap_or(false) == masks_base
 }
 
+/// The baker stamps ceiling placement separately from the transport profile. Only levels
+/// using interior lighting, a source sidecar or authored rectangles need this revision.
+fn current_ceiling_placement(stamp: &Value, level: &Path) -> bool {
+    if let Some(revision) = stamp.get("ceiling_placement_revision") {
+        return revision == 4;
+    }
+    if stamp["regions"]["interior_lighting"] == true || level.join("probe-interiors.json").is_file() {
+        return false;
+    }
+    // Older stamps omit the revision even for authored rectangles.
+    let Ok(profile) = std::fs::read_to_string(level.join("probe-bake.json")) else {
+        return true;
+    };
+    serde_json::from_str::<Value>(&profile)
+        .is_ok_and(|profile| profile["area_lights"].as_array().is_none_or(Vec::is_empty))
+}
+
 /// Current native bake stamps must match the resolved transport profile exactly.
 fn made_by(stamp: &Value, profile: &str) -> bool {
     let digest = crate::sha256_hex(profile.as_bytes());
@@ -496,6 +513,7 @@ fn bake_status_selected(
                 && s["cutscene_cameras_sha256"].as_str()
                     == sha256(&level.join("bake-inputs/cutscene-cameras.json")).as_deref()
                 && directional_lighting_matches(s, &level, overrides.as_deref())
+                && current_ceiling_placement(s, &level)
                 && has_baker
                 && verified_bake(&baked, ReflectionRequirement::from_stamp(s))
                 && prepared_water(&level, &manifest)
@@ -779,6 +797,28 @@ mod tests {
                 "baker_profile_sha256":crate::sha256_hex(profile.as_bytes())});
             assert!(!made_by(&stamp, profile));
         }
+    }
+
+    #[test]
+    fn ceiling_placement_invalidates_only_lighting_that_uses_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let level = temp.path();
+        let mut stamp = serde_json::json!({"regions":{"interior_lighting":false}});
+        assert!(current_ceiling_placement(&stamp, level));
+        stamp["regions"]["interior_lighting"] = true.into();
+        assert!(!current_ceiling_placement(&stamp, level));
+        stamp["ceiling_placement_revision"] = 3.into();
+        assert!(!current_ceiling_placement(&stamp, level));
+        stamp["ceiling_placement_revision"] = 4.into();
+        assert!(current_ceiling_placement(&stamp, level));
+
+        let stamp = serde_json::json!({"regions":{"interior_lighting":false}});
+        std::fs::write(level.join("probe-bake.json"), r#"{"area_lights":[{}]}"#).unwrap();
+        assert!(!current_ceiling_placement(&stamp, level));
+        std::fs::write(level.join("probe-bake.json"), r#"{"area_lights":[]}"#).unwrap();
+        assert!(current_ceiling_placement(&stamp, level));
+        std::fs::write(level.join("probe-interiors.json"), "{}").unwrap();
+        assert!(!current_ceiling_placement(&stamp, level));
     }
 
     #[test]

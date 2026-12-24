@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "textures": [
+    {
+      "output": "terrain-0020-cyan-emission.png",
+      "mode": "source",
+      "source": "textures/terrain_0020.png",
+      "cyan_range": [20, 100]
+    },
+    {
+      "output": "moby-0177-cyan-emission.png",
+      "mode": "source",
+      "source": "textures/moby_0177.png",
+      "cyan_range": [20, 100]
+    },
+    {
+      "output": "tie-0012-cyan-emission.png",
+      "mode": "source",
+      "source": "textures/tie_0012.png",
+      "cyan_range": [25, 100]
+    },
+    {
+      "output": "tie-0055-cyan-emission.png",
+      "mask": "tie-0055-mask.png",
+      "mode": "tint",
+      "source": "textures/tie_0055.png",
+      "colour": [0, 255, 255]
+    }
+  ]
+}

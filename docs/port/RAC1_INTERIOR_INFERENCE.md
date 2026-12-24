@@ -116,12 +116,13 @@ tests cover placement, enclosure, budgets, hue caps, one-sided emission and occl
 
 ## Showing generated sources
 
-Enhanced, **Ceiling area lights** reads rectangles from `interior-lights-report.json`. Frames use
+In Enhanced Developer Settings, **Area light gizmos** shows authored and generated rectangles
+from `interior-lights-report.json`. The same toggle is available under **Diagnostics**. Frames use
 normalised emission colour; cyan three-unit arrows mark the emitting hemisphere, not range.
 Hidden portions stay faint. The overlay changes neither depth nor lighting and is independent of
 **Probe spheres**.
 
-`ceiling_area_lights` is saved, defaults off and requires enhanced Vulkan with a verified active
+`ceiling_area_lights` defaults off and requires enhanced Vulkan with a verified active
 bake. Missing reports show nothing; malformed reports disable only this diagnostic. Level changes
 clear markers. `area_light_overlay` checks extents, direction and malformed inputs;
 `area_light_overlay_vulkan` checks visible/occluded lines in a hidden synthetic scene without game data.

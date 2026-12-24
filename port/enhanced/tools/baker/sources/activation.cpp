@@ -14,6 +14,8 @@
 
 #include "assets/world/gameplay.h"
 #include "common/json.h"
+#include "enhanced/lighting/bake_math.h"
+#include "enhanced/lighting/ceiling_light_settings.h"
 #include "enhanced/tools/baker/sources/probe_fingerprint.h"
 
 namespace openrac::lighting {
@@ -573,21 +575,51 @@ private:
     // Reads the authored rectangle lights of `value`.
     void read_area_lights(const json::Value& value) {
         // At most 64 area lights.
-        if (!value.is_array() || value.items().size() > 64) {
+        if (!value.is_array() || value.items().size() > kMaximumAuthoredAreaLights) {
             fail("area_lights must be an array of at most 64 rectangles");
         }
 
         m_profile.area_lights.clear();
 
-        // Read each area light.
+        // Each authored rectangle can illuminate both hemispheres with independent radiance.
+        std::vector<BakeAreaEmitter> upward;
+
         for (const auto& light : value.items()) {
-            m_profile.area_lights.push_back(
-                {vector(light["position"], -1e6),
-                 vector(light["axis_u"], -1e6),
-                 vector(light["axis_v"], -1e6),
-                 vector(light["radiance"], 0)}
-            );
+            BakeAreaEmitter emitter{
+                vector(light["position"], -1e6),
+                vector(light["axis_u"], -1e6),
+                vector(light["axis_v"], -1e6),
+                vector(light["radiance"], 0)
+            };
+
+            if (!light["downward_offset"].is_null()) {
+                const float offset = number(light["downward_offset"], 0, 1e6f);
+
+                const auto normal =
+                    bake_detail::unit(bake_detail::cross(emitter.axis_u, emitter.axis_v));
+
+                emitter.position =
+                    bake_detail::add(emitter.position, bake_detail::mul(normal, offset));
+            }
+
+            m_profile.area_lights.push_back(emitter);
+            const float scale =
+                light["upward_scale"].is_null() ? 0.f : number(light["upward_scale"], 0, 1);
+
+            if (scale > 0) {
+                for (auto& component : emitter.axis_v) {
+                    component = -component;
+                }
+
+                for (auto& component : emitter.radiance) {
+                    component *= scale;
+                }
+
+                upward.push_back(emitter);
+            }
         }
+
+        m_profile.area_lights.insert(m_profile.area_lights.end(), upward.begin(), upward.end());
     }
 
     // Reads the look region boxes of `value`.
@@ -872,6 +904,7 @@ LevelBakeProfile load_level_bake_profile(
     LevelBakeProfile profile;
     json::Value manifest;
     std::string error;
+
     const bool has_manifest =
         json::parse_file((directory / "manifest.json").string(), manifest, error);
     const bool has_placement_inputs =
@@ -975,7 +1008,9 @@ ProbeVolume ProbeAssetLoader::read(
     }
 
     auto volume = expand_linear_maps ? decode_probes(bytes) : decode_gpu_probes(std::move(bytes));
+
     validate_scene(volume);
+
     return volume;
 }
 
@@ -1016,6 +1051,7 @@ ProbeVolume ProbeAssetLoader::load(
 
 ProbeVolume ProbeAssetLoader::load(std::vector<std::uint8_t> bytes) const {
     auto volume = decode_gpu_probes(std::move(bytes));
+
     validate_scene(volume);
     validate_settings(volume);
     return volume;

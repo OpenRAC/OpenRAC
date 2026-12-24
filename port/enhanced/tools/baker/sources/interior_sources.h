@@ -14,8 +14,14 @@ namespace openrac::scene {
 struct LevelData;
 }
 
+namespace openrac::json {
+class Value;
+}
+
 namespace openrac::lighting {
 struct BakeScene;
+struct InteriorLightSettings;
+struct CeilingLightSettings;
 class BakeThreadPool;
 
 namespace bake_detail {
@@ -24,6 +30,12 @@ class EmissionAverageCache;
 
 // Number of original light sets in a level light bank.
 inline constexpr unsigned kInteriorLightSetCount = 16;
+
+// Reads the optional artistic controls shared by authored and prepared interiors.
+[[nodiscard]] InteriorLightSettings read_interior_light_settings(const json::Value& values);
+[[nodiscard]] CeilingLightSettings read_ceiling_light_settings(
+    const json::Value& values, CeilingLightSettings defaults
+);
 
 // Applies probe-interiors.json when present and returns a JSON diagnostic report, or an empty string.
 // Invalid sidecars return an error. The adapter never changes runtime lighting or source files.

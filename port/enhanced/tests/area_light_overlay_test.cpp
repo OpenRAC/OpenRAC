@@ -62,6 +62,21 @@ void test_invalid_report_rejection() {
     CHECK(area_light_debug_vertices(R"({"version":1,"lights":[]})")->empty());
 }
 
+void test_baked_emitting_hemispheres() {
+    const auto vertices = openrac::lighting::area_light_debug_vertices(
+        R"({"version":1,"lights":[],"emitters":[
+            {"position":[0,0,2],"axis_u":[1,0,0],"axis_v":[0,-1,0],"radiance":[2,1,0.5]},
+            {"position":[0,0,2],"axis_u":[1,0,0],"axis_v":[0,1,0],"radiance":[1,0.5,0.25]}]})"
+    );
+
+    CHECK(vertices && vertices->size() == 36);
+
+    if (vertices && vertices->size() == 36) {
+        CHECK(vertices->at(9).position[2] == -1);
+        CHECK(vertices->at(27).position[2] == 5);
+    }
+}
+
 // The diagnostic accepts the baker's entire source budget, rejecting only reports beyond that limit.
 void test_full_bake_light_budget() {
     constexpr std::size_t kVerticesPerLight = 18;  // Four frame edges and five arrow segments.
@@ -694,6 +709,7 @@ int main(int argc, char** argv) {
         ));
         test_exact_source_geometry();
         test_invalid_report_rejection();
+        test_baked_emitting_hemispheres();
         test_full_bake_light_budget();
         test_player_volume_membership();
         test_probe_box_geometry();

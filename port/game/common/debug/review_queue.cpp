@@ -167,6 +167,26 @@ bool read_anchor(const json::Value& value, std::optional<renderer::Vec3>& anchor
     return true;
 }
 
+// A missing chunk leaves the game's active geometry alone.
+bool read_chunk(const json::Value& value, std::optional<int>& chunk) {
+    chunk.reset();
+
+    if (value.is_null()) {
+        return true;
+    }
+
+    const double number = value.number(-1);
+
+    if (!value.is_number() || !std::isfinite(number) || number < 0
+        || number > std::numeric_limits<int>::max() || number != std::floor(number)) {
+        return false;
+    }
+
+    chunk = static_cast<int>(number);
+
+    return true;
+}
+
 }  // namespace
 
 bool load_review_tasks(
@@ -195,12 +215,16 @@ bool load_review_tasks(
         if (task.id.empty() || task.title.empty() || !ids.insert(task.id).second
             || !std::isfinite(level) || level < 0 || level >= level_count
             || level != std::floor(level) || !read_camera(item["camera"], task.camera)
-            || !read_anchor(item["hero_anchor"], task.hero_anchor)) {
+            || !read_anchor(item["hero_anchor"], task.hero_anchor)
+            || !read_chunk(item["scene_chunk"], task.scene_chunk)
+            || (!item["pause_after_open"].is_null()
+                && item["pause_after_open"].type() != json::Value::Type::Bool)) {
             message = "Invalid or duplicate task at row " + std::to_string(tasks.size() + 1);
             return false;
         }
 
         task.level = static_cast<int>(level);
+        task.pause_after_open = item["pause_after_open"].boolean();
         const auto& saved = doc["reviews"][task.id];
 
         task.verdict = saved["verdict"].string();
@@ -386,11 +410,14 @@ bool same_review(const ReviewTask& task, const json::Value& doc, std::string& me
 bool same_camera(const ReviewTask& task, const json::Value& selected, std::string& message) {
     std::optional<ReviewPose> camera;
     std::optional<renderer::Vec3> anchor;
+    std::optional<int> chunk;
 
     // Another editor changed where this task's view is since it was loaded.
     if (selected["level"].number(-1) != task.level || !read_camera(selected["camera"], camera)
         || camera != task.camera || !read_anchor(selected["hero_anchor"], anchor)
-        || anchor != task.hero_anchor) {
+        || anchor != task.hero_anchor || !read_chunk(selected["scene_chunk"], chunk)
+        || chunk != task.scene_chunk
+        || selected["pause_after_open"].boolean() != task.pause_after_open) {
         message = "This task's view or level changed on disk. Reload the queue.";
         return false;
     }

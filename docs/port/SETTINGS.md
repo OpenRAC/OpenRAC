@@ -47,6 +47,10 @@ for standard graphics.
 Probe lighting is required by enhanced graphics and follows its master switch.
 The legacy `probe_lighting` key is accepted but ignored and is omitted when saving.
 
+Edits made in Enhanced Developer Settings apply only to the current level visit. They are discarded
+on level travel and excluded from settings saves. The normal Enhanced menu and settings file retain
+the player's preferences.
+
 | Row | Key | Values (default first) | What it does |
 |---|---|---|---|
 | Display mode | `display_mode` | `windowed`, `borderless` | A window, or a window covering the desktop at the desktop's own mode (borderless full screen, as DX12 games do: the display never changes mode, Alt+Tab is instant; on Windows a Vulkan swapchain tells the driver not to take exclusive full screen either). There is no exclusive full screen: an older file's `fullscreen` is read as `borderless`. F11 and Alt+Return go between the window and borderless. A first start (a file with no `display_mode`, nor the older `fullscreen`) is `borderless`; a file that has either keeps what it says, and a hidden window or an offscreen video driver (checks, tools) keeps the window |

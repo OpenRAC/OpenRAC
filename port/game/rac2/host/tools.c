@@ -822,6 +822,30 @@ static void heal(void) {
     }
 }
 
+#if defined(RAC2_PRIMARY)
+/* The game's loader swaps terrain, collision, sound and object visibility together.
+ * Check the three disc ranges in the level header before calling load_scene_chunk. */
+static int load_review_scene_chunk(int chunk) {
+    if (!in_level() || game_state() != STATE_PLAY || chunk < 0 || chunk >= 3) {
+        return 0;
+    }
+
+    const gaddr range = 0x0014B540u + 0x52C8u + 8u * (unsigned)chunk;
+
+    if (GREF(int32_t, range) <= 0 || GREF(int32_t, range + 4u) <= 0) {
+        return 0;
+    }
+
+    const uint64_t ints[8] = {(unsigned)chunk};
+    const float floats[8] = {0};
+    float result;
+
+    (void)openrac_guest_call_regs(OPENRAC_LCODE(0, 0x00303530u), ints, floats, &result, 0);
+
+    return GREF(int32_t, OPENRAC_LDATA(0, 0x001C9340u)) == chunk;
+}
+#endif
+
 /* Puts the hero at `xyz`. 0 outside a level. */
 static int teleport(const float xyz[3]) {
     /* Outside a level there is no hero to move. */
@@ -917,6 +941,9 @@ static const openrac_game_tools tools = {
     .heal = heal,
     .teleport = teleport,
     .end_scene = end_scene,
+#if defined(RAC2_PRIMARY)
+    .load_scene_chunk = load_review_scene_chunk,
+#endif
     .state_json = state_json,
 };
 

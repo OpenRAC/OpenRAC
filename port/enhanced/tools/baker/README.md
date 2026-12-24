@@ -17,6 +17,17 @@ required water profile need a fresh export.
 It is not the lighting code it drives ([lighting/](../../lighting/README.md)) and runs no part
 of the game.
 
+Per-level `lighting-environments.json` sources can override ceiling-light colour,
+intensity, spacing, size, search height, radiance limit, minimum surface clearance and
+independent upward and downward emission.
+See [authored interior environments](../../docs/RAC1_PROBE_GI.md#authored-interior-environments)
+for the common profile format.
+
+To regenerate interior samples and diagnostics without tracing probes, run
+`python prepare_interior_lights.py --baker /path/to/openrac-enhanced-baker --level-dir /exports/level_01 --output-dir /cache/interior-review`.
+This uses the level's retained gameplay and its authored environment settings through the
+same native preparation stage as a bake.
+
 ## Interface
 
 - `batch.h`: The offline tool's prepared-level batch and verification result.

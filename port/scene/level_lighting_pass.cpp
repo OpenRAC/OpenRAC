@@ -136,6 +136,18 @@ std::optional<renderer::Vec3> LevelScene::authored_light_direction(bool fill) co
     return std::isfinite(squared) && squared > 1e-8f ? std::optional{direction} : std::nullopt;
 }
 
+renderer::Vec3 LevelScene::authored_light_colour(bool fill) const {
+    const auto offset = fill ? 8 : 0;
+    const auto gains = m_lighting ? m_lighting->directional_light_gains() : std::nullopt;
+    const float gain = gains ? (*gains)[fill ? 1 : 0] : 1.f;
+
+    return {
+        m_level_directional_lights[offset] * gain,
+        m_level_directional_lights[offset + 1] * gain,
+        m_level_directional_lights[offset + 2] * gain
+    };
+}
+
 void LevelScene::bind_light_sets(const renderer::Shader& shader) const {
     const auto classic = shader.uniform("light_sets");
 

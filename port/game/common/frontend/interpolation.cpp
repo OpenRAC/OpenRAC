@@ -1159,6 +1159,7 @@ debug_overlay::Shown overlay_shown(const FramePresentation& output) {
         .camera_level = output.camera_level,
         .enhanced_graphics = output.enhanced_graphics,
         .default_light_directions = output.default_light_directions,
+        .default_light_colours = output.default_light_colours,
     };
 }
 

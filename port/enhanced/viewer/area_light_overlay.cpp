@@ -101,6 +101,10 @@ void append_light(std::vector<AreaLightVertex>& vertices, const json::Value& lig
         }
     }
 
+    if (light["clearance_warning"].boolean()) {
+        colour = {1, .3f, .1f};
+    }
+
     const std::array corners{
         offset(offset(position, axis_u, -1), axis_v, -1),
         offset(offset(position, axis_u, 1), axis_v, -1),
@@ -139,18 +143,24 @@ Result<std::vector<AreaLightVertex>> area_light_debug_vertices(std::string_view 
             return unexpected(Error{error});
         }
 
-        // Only version 1 reports with a bounded light list are read.
-        if (data["version"].number() != 1 || !data["lights"].is_array()
-            || data["lights"].items().size() > kMaximumInteriorLightsPerLevel) {
+        // Older reports only contain the fitted, downward-facing sources.
+        const bool has_emitters = data.members().contains("emitters");
+        const auto& lights = data[has_emitters ? "emitters" : "lights"];
+
+        const auto limit = has_emitters
+                               ? 2 * (kMaximumInteriorLightsPerLevel + kMaximumAuthoredAreaLights)
+                               : kMaximumInteriorLightsPerLevel;
+
+        if (data["version"].number() != 1 || !lights.is_array() || lights.items().size() > limit) {
             return unexpected(Error{"invalid area light report"});
         }
 
         std::vector<AreaLightVertex> vertices;
 
-        vertices.reserve(data["lights"].items().size() * kVerticesPerLight);
+        vertices.reserve(lights.items().size() * kVerticesPerLight);
 
         // Geometry comes from the completed bake, not a second run of source placement.
-        for (const auto& light : data["lights"].items()) {
+        for (const auto& light : lights.items()) {
             append_light(vertices, light);
         }
 

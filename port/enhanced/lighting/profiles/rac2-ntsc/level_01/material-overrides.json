@@ -1,0 +1,278 @@
+{
+  "version": 1,
+  "presets": {
+    "oozla-textured-emission": {
+      "emission": {
+        "use_base_texture": true,
+        "runtime_intensity": 2.0,
+        "bake_intensity": 20.0,
+        "bake_mode": "texture",
+        "vertex_colour": true
+      },
+      "surface": {
+        "diffuse_scale": 0
+      }
+    },
+    "oozla-textured-emission-high-bake": {
+      "emission": {
+        "use_base_texture": true,
+        "runtime_intensity": 2.0,
+        "bake_intensity": 40.0,
+        "bake_mode": "texture",
+        "vertex_colour": true
+      },
+      "surface": {
+        "diffuse_scale": 0
+      }
+    },
+    "oozla-textured-emission-low": {
+      "emission": {
+        "use_base_texture": true,
+        "runtime_intensity": 1.0,
+        "bake_intensity": 10.0,
+        "bake_mode": "texture",
+        "vertex_colour": true
+      },
+      "surface": {
+        "diffuse_scale": 0
+      }
+    }
+  },
+  "overrides": [
+    {
+      "id": "oozla-tie-2651-cyan-emission",
+      "match": {
+        "model": "tie_2651.glb",
+        "material_slot": 0,
+        "texture_path": "textures/tie_0033.png",
+        "pass": "colour"
+      },
+      "preset": "oozla-textured-emission-low"
+    },
+    {
+      "id": "oozla-tie-3160-0078-emission",
+      "match": {
+        "model": "tie_3160.glb",
+        "material_slot": 3,
+        "texture_path": "textures/tie_0078.png",
+        "pass": "colour"
+      },
+      "preset": "oozla-textured-emission"
+    },
+    {
+      "id": "oozla-tie-2834-cyan-emission",
+      "match": {
+        "model": "tie_2834.glb",
+        "material_slot": 0,
+        "texture_path": "textures/tie_0033.png",
+        "pass": "colour"
+      },
+      "preset": "oozla-textured-emission-low"
+    },
+    {
+      "id": "oozla-tie-2816-0046-emission",
+      "match": {
+        "model": "tie_2816.glb",
+        "material_slot": 4,
+        "texture_path": "textures/tie_0046.png",
+        "pass": "colour"
+      },
+      "preset": "oozla-textured-emission-low"
+    },
+    {
+      "id": "oozla-tie-2816-0012-emission",
+      "match": {
+        "model": "tie_2816.glb",
+        "material_slot": 2,
+        "texture_path": "textures/tie_0012.png",
+        "pass": "colour"
+      },
+      "preset": "oozla-textured-emission-low"
+    },
+    {
+      "id": "oozla-tie-2813-0046-emission",
+      "match": {
+        "model": "tie_2813.glb",
+        "material_slot": 0,
+        "texture_path": "textures/tie_0046.png",
+        "pass": "colour"
+      },
+      "preset": "oozla-textured-emission"
+    },
+    {
+      "id": "oozla-tie-2806-emission",
+      "match": {
+        "model": "tie_2806.glb",
+        "material_slot": 0,
+        "texture_path": "textures/tie_0012.png",
+        "pass": "colour"
+      },
+      "preset": "oozla-textured-emission"
+    },
+    {
+      "id": "oozla-tie-2807-emission",
+      "match": {
+        "model": "tie_2807.glb",
+        "material_slot": 0,
+        "texture_path": "textures/tie_0046.png",
+        "pass": "colour"
+      },
+      "preset": "oozla-textured-emission"
+    },
+    {
+      "id": "oozla-tie-2813-emission",
+      "match": {
+        "model": "tie_2813.glb",
+        "material_slot": 4,
+        "texture_path": "textures/tie_0012.png",
+        "pass": "colour"
+      },
+      "preset": "oozla-textured-emission"
+    },
+    {
+      "id": "oozla-tie-2649-emission",
+      "match": {
+        "model": "tie_2649.glb",
+        "material_slot": 5,
+        "texture_path": "textures/tie_0046.png",
+        "pass": "colour"
+      },
+      "preset": "oozla-textured-emission"
+    },
+    {
+      "id": "oozla-tie-2649-red-emission",
+      "match": {
+        "model": "tie_2649.glb",
+        "material_slot": 7,
+        "texture_path": "textures/tie_0011.png",
+        "pass": "colour"
+      },
+      "preset": "oozla-textured-emission"
+    },
+    {
+      "id": "oozla-tie-2841-cyan-emission",
+      "match": {
+        "model": "tie_2841.glb",
+        "material_slot": 7,
+        "texture_path": "textures/tie_0033.png",
+        "pass": "colour"
+      },
+      "preset": "oozla-textured-emission-high-bake",
+      "set": {
+        "emission": {
+          "bake_intensity": 80.0
+        }
+      }
+    },
+    {
+      "id": "oozla-tie-2263-red-emission",
+      "match": {
+        "model": "tie_2263.glb",
+        "material_slot": 8,
+        "texture_path": "textures/tie_0011.png",
+        "pass": "colour"
+      },
+      "preset": "oozla-textured-emission"
+    },
+    {
+      "id": "oozla-tie-2263-0012-emission",
+      "match": {
+        "model": "tie_2263.glb",
+        "material_slot": 9,
+        "texture_path": "textures/tie_0012.png",
+        "pass": "colour"
+      },
+      "preset": "oozla-textured-emission"
+    },
+    {
+      "id": "oozla-tie-2638-cyan-emission",
+      "match": {
+        "model": "tie_2638.glb",
+        "material_slot": 4,
+        "texture_path": "textures/tie_0033.png",
+        "pass": "colour"
+      },
+      "preset": "oozla-textured-emission"
+    },
+    {
+      "id": "oozla-tie-2633-cyan-emission",
+      "match": {
+        "model": "tie_2633.glb",
+        "material_slot": 3,
+        "texture_path": "textures/tie_0033.png",
+        "pass": "colour"
+      },
+      "preset": "oozla-textured-emission"
+    },
+    {
+      "id": "oozla-tie-2839-emission",
+      "match": {
+        "model": "tie_2839.glb",
+        "material_slot": 0,
+        "texture_path": "textures/tie_0046.png",
+        "pass": "colour"
+      },
+      "preset": "oozla-textured-emission-high-bake"
+    },
+    {
+      "id": "oozla-tie-2634-red-emission",
+      "match": {
+        "model": "tie_2634.glb",
+        "material_slot": 4,
+        "texture_path": "textures/tie_0011.png",
+        "pass": "colour"
+      },
+      "preset": "oozla-textured-emission"
+    },
+    {
+      "id": "oozla-tie-2864-cyan-emission",
+      "match": {
+        "model": "tie_2864.glb",
+        "material_slot": 1,
+        "texture_path": "textures/tie_0033.png",
+        "pass": "colour"
+      },
+      "preset": "oozla-textured-emission"
+    },
+    {
+      "id": "oozla-tie-2861-cyan-emission",
+      "match": {
+        "model": "tie_2861.glb",
+        "material_slot": 3,
+        "texture_path": "textures/tie_0033.png",
+        "pass": "colour"
+      },
+      "preset": "oozla-textured-emission"
+    },
+    {
+      "id": "oozla-tie-2629-cyan-emission",
+      "match": {
+        "model": "tie_2629.glb",
+        "material_slot": 1,
+        "texture_path": "textures/tie_0033.png",
+        "pass": "colour"
+      },
+      "preset": "oozla-textured-emission"
+    },
+    {
+      "id": "oozla-tie-2860-cyan-emission",
+      "match": {
+        "model": "tie_2860.glb",
+        "material_slot": 0,
+        "texture_path": "textures/tie_0033.png",
+        "pass": "colour"
+      },
+      "preset": "oozla-textured-emission"
+    },
+    {
+      "id": "oozla-tie-2636-cyan-emission",
+      "match": {
+        "model": "tie_2636.glb",
+        "material_slot": 0,
+        "texture_path": "textures/tie_0033.png",
+        "pass": "colour"
+      },
+      "preset": "oozla-textured-emission-low"
+    }
+  ]
+}

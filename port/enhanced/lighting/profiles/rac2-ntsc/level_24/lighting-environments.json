@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "barriers": [],
+  "settings": {
+    "upward_scale": 0.15,
+    "min_clearance": 1.25
+  },
+  "sources": [
+    {
+      "position": [
+        99.3125,
+        101.1875,
+        52.125
+      ],
+      "light": 1,
+      "ambient": [
+        57,
+        68,
+        75
+      ]
+    }
+  ]
+}

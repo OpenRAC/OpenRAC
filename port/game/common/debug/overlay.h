@@ -380,13 +380,14 @@ struct State {
     std::vector<std::size_t> material_extra_slots;  // more slots edited with the selected one
     // The level's materials the selection was made in; when they change, the extra slots go.
     std::weak_ptr<const scene::MaterialAssets> material_selection_assets;
-    bool material_pick_pending = false;  // Resolve the latest picker result in the editor.
-    std::string material_error;          // Persistent edit/save diagnostics.
-    bool enhanced_settings = false;      // Independent Enhanced Settings window.
-    bool meat_proxy_review = false;      // the Meat Proxy Review window is open
-    ControlsMenu controls;               // the menu's Controls tab
-    bool inspector = false;              // the moby inspector window is open
-    bool labels = false;                 // the mobys' classes written in the picture
+    bool material_pick_pending = false;       // Resolve the latest picker result in the editor.
+    std::string material_error;               // Persistent edit/save diagnostics.
+    bool enhanced_settings = false;           // Independent Enhanced Settings window.
+    bool meat_proxy_review = false;           // the Meat Proxy Review window is open
+    bool enhanced_developer_session = false;  // the developer window used this level
+    ControlsMenu controls;                    // the menu's Controls tab
+    bool inspector = false;                   // the moby inspector window is open
+    bool labels = false;                      // the mobys' classes written in the picture
     bool near_hero = true;            // the list holds only the mobys within `radius` of the hero
     float radius = 30.0f;             // in the game's units
     scene::PickResult picker_result;  // what the click picker last hit
@@ -435,7 +436,7 @@ struct State {
     bool drew_last_frame = false;   // the overlay drew the frame before (ImGui's clock ran)
     Scroll menu_scroll;             // the finger's drag over the drawer's rows
     platform::WheelSteps wheel_steps{false};  // the wheel's values as ImGui's notches
-    bool slider_held = false;       // a finger moving a slider sideways: the rows do not scroll
+    bool slider_held = false;  // a finger moving a slider sideways: the rows do not scroll
     bool shot_when_shut =
         false;  // a screenshot asked for in it, taken once it is out of the picture
     bool menu_confirm_reset = false;  // Enhanced "Reset" pressed once; pressed again, it resets

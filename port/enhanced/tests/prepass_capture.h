@@ -29,11 +29,9 @@ public:
 void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Position=vec4(p*2.-1.,0,1);})",
             R"(#version 430 core
 uniform sampler2D tex_T0;
-uniform int depth_bits;
 layout(location=0) out vec4 result;
-void main(){vec4 v=texelFetch(tex_T0,ivec2(gl_FragCoord.xy),0);
-if(depth_bits!=0){uint b=floatBitsToUint(v.r);v=vec4(float(b&255u),float((b>>8)&255u),float((b>>16)&255u),float(b>>24))/255.;}
-result=v;})",
+void main(){uint b=floatBitsToUint(texelFetch(tex_T0,ivec2(gl_FragCoord.xy),0).r);
+result=vec4(float(b&255u),float((b>>8)&255u),float((b>>16)&255u),float(b>>24))/255.;})",
             error
         );
     }
@@ -54,7 +52,7 @@ result=v;})",
             CHECK(m_output.create(target.width, target.height, error));
         }
 
-        const auto read = [&](unsigned texture, bool depth) {
+        const auto read_depth = [&](unsigned texture) {
             // Without a texture there is nothing to read.
             if (!texture) {
                 return std::vector<std::uint8_t>{};
@@ -70,15 +68,29 @@ result=v;})",
             gl::glColorMask(gl::GL_TRUE, gl::GL_TRUE, gl::GL_TRUE, gl::GL_TRUE);
             m_shader.use();
             gl::glUniform1i(m_shader.uniform("tex_T0"), 0);
-            gl::glUniform1i(m_shader.uniform("depth_bits"), depth ? 1 : 0);
             gl::glActiveTexture(gl::GL_TEXTURE0);
             gl::glBindTexture(gl::GL_TEXTURE_2D, texture);
             gl::glBindVertexArray(m_vao);
             openrac::test::graph_draw(gl::glDrawArrays, gl::GL_TRIANGLES, 0, 3);
             return m_output.read_rgba();
         };
-        normals = read(std::exchange(m_normal, 0), false);
-        depths = read(std::exchange(m_depth, 0), true);
+        // Read the resolved RGBA normals directly. Only depth needs bit packing.
+        normals.clear();
+        if (m_normal) {
+            unsigned fbo = 0;
+            gl::glGenFramebuffers(1, &fbo);
+            gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, fbo);
+            gl::glFramebufferTexture2D(
+                gl::GL_FRAMEBUFFER,
+                gl::GL_COLOR_ATTACHMENT0,
+                gl::GL_TEXTURE_2D,
+                std::exchange(m_normal, 0),
+                0
+            );
+            normals = renderer::read_rgba(fbo, target.width, target.height);
+            gl::glDeleteFramebuffers(1, &fbo);
+        }
+        depths = read_depth(std::exchange(m_depth, 0));
         gl::glBindVertexArray(0);
         gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, target.framebuffer);
         gl::glViewport(0, 0, target.width, target.height);

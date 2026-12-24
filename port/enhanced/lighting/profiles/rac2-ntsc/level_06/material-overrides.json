@@ -1,6 +1,235 @@
 {
   "version": 1,
+  "presets": {
+    "light-emission": {
+      "emission": {
+        "use_base_texture": true,
+        "runtime_intensity": 2.0,
+        "bake_intensity": 40.0,
+        "bake_mode": "texture",
+        "vertex_colour": false
+      },
+      "surface": {
+        "diffuse_scale": 0
+      }
+    }
+  },
   "overrides": [
+    {
+      "id": "shrub-0-0000-emission",
+      "match": {
+        "model": "shrub_0.glb",
+        "material_slot": 0,
+        "texture_path": "textures/shrub_0000.png",
+        "pass": "colour"
+      },
+      "preset": "light-emission"
+    },
+    {
+      "id": "shrub-16-0001-emission",
+      "match": {
+        "model": "shrub_16.glb",
+        "material_slot": 0,
+        "texture_path": "textures/shrub_0001.png",
+        "pass": "colour"
+      },
+      "preset": "light-emission"
+    },
+    {
+      "id": "shrub-34-0013-emission",
+      "match": {
+        "model": "shrub_34.glb",
+        "material_slot": 0,
+        "texture_path": "textures/shrub_0013.png",
+        "pass": "colour"
+      },
+      "preset": "light-emission"
+    },
+    {
+      "id": "shrub-44-0013-emission",
+      "match": {
+        "model": "shrub_44.glb",
+        "material_slot": 0,
+        "texture_path": "textures/shrub_0013.png",
+        "pass": "colour"
+      },
+      "preset": "light-emission",
+      "set": {
+        "emission": {
+          "bake_intensity": 20.0
+        }
+      }
+    },
+    {
+      "id": "shrub-4012-0031-emission",
+      "match": {
+        "model": "shrub_4012.glb",
+        "material_slot": 0,
+        "texture_path": "textures/shrub_0031.png",
+        "pass": "colour"
+      },
+      "preset": "light-emission",
+      "set": {
+        "emission": {
+          "bake_intensity": 0.0
+        }
+      }
+    },
+    {
+      "id": "shrub-4031-0001-emission",
+      "match": {
+        "model": "shrub_4031.glb",
+        "material_slot": 0,
+        "texture_path": "textures/shrub_0001.png",
+        "pass": "colour"
+      },
+      "preset": "light-emission",
+      "set": {
+        "emission": {
+          "bake_intensity": 80.0
+        }
+      }
+    },
+    {
+      "id": "moby-4050-0176-emission",
+      "match": {
+        "model": "moby_4050.glb",
+        "material_slot": 0,
+        "texture_path": "textures/moby_0176.png",
+        "pass": "colour"
+      },
+      "preset": "light-emission",
+      "set": {
+        "emission": {
+          "bake_intensity": 20.0
+        }
+      }
+    },
+    {
+      "id": "moby-4058-0177-cyan-emission",
+      "match": {
+        "model": "moby_4058.glb",
+        "material_slot": 0,
+        "texture_path": "textures/moby_0177.png",
+        "pass": "colour"
+      },
+      "preset": "light-emission",
+      "set": {
+        "emission": {
+          "use_base_texture": false,
+          "texture": "materials/level/textures/moby-0177-cyan-emission.png"
+        }
+      }
+    },
+    {
+      "id": "moby-4808-0001-emission",
+      "match": {
+        "model": "moby_4808.glb",
+        "material_slot": 1,
+        "texture_path": "textures/moby_0001.png",
+        "pass": "colour"
+      },
+      "preset": "light-emission",
+      "set": {
+        "emission": {
+          "bake_intensity": 80.0
+        }
+      }
+    },
+    {
+      "id": "tie-121-0028-emission",
+      "match": {
+        "model": "tie_121.glb",
+        "material_slot": 1,
+        "texture_path": "textures/tie_0028.png",
+        "pass": "colour"
+      },
+      "preset": "light-emission",
+      "set": {
+        "emission": {
+          "bake_intensity": 20.0
+        }
+      }
+    },
+    {
+      "id": "tie-355-0169-emission",
+      "match": {
+        "model": "tie_355.glb",
+        "material_slot": 3,
+        "texture_path": "textures/tie_0169.png",
+        "pass": "colour"
+      },
+      "preset": "light-emission",
+      "set": {
+        "emission": {
+          "bake_mode": "mesh",
+          "bake_mesh_rgb": [0.0, 15.0, 15.0]
+        }
+      }
+    },
+    {
+      "id": "tie-364-0055-cyan-emission",
+      "match": {
+        "model": "tie_364.glb",
+        "material_slot": 1,
+        "texture_path": "textures/tie_0055.png",
+        "pass": "colour"
+      },
+      "preset": "light-emission",
+      "set": {
+        "emission": {
+          "use_base_texture": false,
+          "texture": "materials/level/textures/tie-0055-cyan-emission.png",
+          "bake_intensity": 20.0
+        }
+      }
+    },
+    {
+      "id": "tie-4029-0177-emission",
+      "match": {
+        "model": "tie_4029.glb",
+        "material_slot": 10,
+        "texture_path": "textures/tie_0177.png",
+        "pass": "colour"
+      },
+      "preset": "light-emission",
+      "set": {
+        "emission": {
+          "bake_intensity": 20.0
+        }
+      }
+    },
+    {
+      "id": "terrain-0042-emission",
+      "match": {
+        "model": "terrain.glb",
+        "material_slot": 96,
+        "texture_path": "textures/terrain_0042.png",
+        "pass": "colour"
+      },
+      "preset": "light-emission",
+      "set": {
+        "emission": {
+          "vertex_colour": true
+        }
+      }
+    },
+    {
+      "id": "terrain-0088-emission",
+      "match": {
+        "model": "terrain.glb",
+        "material_slot": 105,
+        "texture_path": "textures/terrain_0088.png",
+        "pass": "colour"
+      },
+      "preset": "light-emission",
+      "set": {
+        "emission": {
+          "bake_intensity": 20.0,
+          "vertex_colour": true
+        }
+      }
+    },
     {
       "id": "mesh-emission-terrain.glb-20",
       "match": {
@@ -21,7 +250,7 @@
       }
     },
     {
-      "id": "mesh-emission-terrain.glb-27",
+      "id": "terrain-0020-cyan-emission",
       "match": {
         "model": "terrain.glb",
         "material_slot": 27,
@@ -30,12 +259,10 @@
       },
       "set": {
         "emission": {
-          "bake_mesh_rgb": [
-            0.0204163585,
-            1.30167758,
-            1.41735733
-          ],
-          "bake_mode": "mesh"
+          "texture": "materials/level/textures/terrain-0020-cyan-emission.png",
+          "runtime_intensity": 2.0,
+          "bake_intensity": 40.0,
+          "bake_mode": "texture"
         }
       }
     },
@@ -97,21 +324,19 @@
       }
     },
     {
-      "id": "mesh-emission-tie_169.glb-11",
+      "id": "tie-169-0012-cyan-emission",
       "match": {
         "model": "tie_169.glb",
         "material_slot": 11,
         "texture_path": "textures/tie_0012.png",
         "pass": "colour"
       },
+      "preset": "light-emission",
       "set": {
         "emission": {
-          "bake_mesh_rgb": [
-            0.0364863314,
-            1.23357809,
-            1.00798953
-          ],
-          "bake_mode": "mesh"
+          "use_base_texture": false,
+          "texture": "materials/level/textures/tie-0012-cyan-emission.png",
+          "bake_intensity": 30.0
         }
       }
     },

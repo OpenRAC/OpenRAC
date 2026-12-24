@@ -136,6 +136,8 @@ std::string replaced(std::string text, std::string_view from, std::string_view t
         text.replace(at, from.size(), to);
     }
 
+    // Error messages use native path separators.
+    std::replace(text.begin(), text.end(), '\\', '/');
     return text;
 }
 
@@ -844,11 +846,8 @@ std::string manifest_formats_text(const fs::path& dir) {
 
         fs::remove(dir / "manifest.json");
         error.clear();
-        text += std::format(
-            "no manifest {} '{}'\n",
-            scene::load_level(dir, other, error),
-            replaced(error, dir.string(), "DIR")
-        );
+        const bool loaded = scene::load_level(dir, other, error);
+        text += std::format("no manifest {} '{}'\n", loaded, replaced(error, dir.string(), "DIR"));
     }
 
     return text;
@@ -881,11 +880,8 @@ void test_level_materials() {
         scene::LevelData bad;
 
         error.clear();
-        text += std::format(
-            "bad emission {} '{}'\n",
-            scene::load_level(dir, bad, error),
-            replaced(error, dir.string(), "DIR")
-        );
+        const bool loaded = scene::load_level(dir, bad, error);
+        text += std::format("bad emission {} '{}'\n", loaded, replaced(error, dir.string(), "DIR"));
     }
 
     text += manifest_formats_text(dir);
@@ -1881,18 +1877,14 @@ void test_camera_walls() {
     }
 
     error.clear();
-    text += std::format(
-        "missing {} '{}'\n",
-        scene::load_camera_walls(dir / "none.glb", error) != nullptr,
-        replaced(error, dir.string(), "DIR")
-    );
+    const auto missing = scene::load_camera_walls(dir / "none.glb", error);
+    text +=
+        std::format("missing {} '{}'\n", missing != nullptr, replaced(error, dir.string(), "DIR"));
     write_text(dir / "broken.glb", "{not gltf");
     error.clear();
-    text += std::format(
-        "broken {} '{}'\n",
-        scene::load_camera_walls(dir / "broken.glb", error) != nullptr,
-        replaced(error, dir.string(), "DIR")
-    );
+    const auto broken = scene::load_camera_walls(dir / "broken.glb", error);
+    text +=
+        std::format("broken {} '{}'\n", broken != nullptr, replaced(error, dir.string(), "DIR"));
     fs::remove_all(dir);
     pin("camera walls", text, kCameraWallsPin);
 }

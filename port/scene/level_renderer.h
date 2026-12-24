@@ -529,6 +529,7 @@ public:
     // Returns the level's own sun direction, or the fill light's when `fill`; none when it is
     // zero or not finite.
     std::optional<renderer::Vec3> authored_light_direction(bool fill) const;
+    renderer::Vec3 authored_light_colour(bool fill) const;
 
     // Sets the user's directional light controls: the fill light on or off, the fill's direction
     // and colour overrides (none keeps the level's) and the sun's and the fill's intensities.
@@ -927,7 +928,9 @@ private:
     static_assert(sizeof(SurfaceVertex) + sizeof(SkinVertex) == sizeof(Vertex));
     static_assert(offsetof(Vertex, joints) == offsetof(SurfaceVertex, light_slot));
     static_assert(offsetof(Vertex, light_slot) - offsetof(Vertex, joints) == sizeof(SkinVertex));
-    static void upload_split_vertices(std::span<const Vertex> vertices);
+    static void upload_split_vertices(
+        std::span<const Vertex> vertices, const LevelData* level = nullptr
+    );
 
     // The three buffers a model's vertex arrays read: the level's (upload), or those of the chunk
     // the model was added in (add_loaded_models).

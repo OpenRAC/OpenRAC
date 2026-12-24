@@ -76,7 +76,7 @@ target_include_directories(openrac_fsr3 SYSTEM PRIVATE ${sdk_includes})
 openrac_warnings(openrac_fsr3)
 
 openrac_add_test(fsr3_shaders SOURCES enhanced/tests/fsr3_shaders_test.cpp
-  LIBS openrac_fsr3_shaders)
+  LIBS openrac_fsr3_shaders openrac_shader_backend)
 openrac_add_test(fsr3_sdk SOURCES enhanced/tests/fsr3_sdk_test.cpp
   LIBS openrac_fsr3 openrac_platform)
 set_tests_properties(fsr3_sdk PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT

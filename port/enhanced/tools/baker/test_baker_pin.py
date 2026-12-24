@@ -258,9 +258,10 @@ class BakerPin(unittest.TestCase):
                        '--profiles-dir', PROFILES, '--no-lz4-assets', threaded=True)
             record.tree(cache)
             record.tree(exports/'level_03')
-            # Scene loading is reused across GI and reflections; the planner records are unchanged.
+            # The cache stamps include the ceiling placement revision. The scene and profile
+            # fingerprints differ between the Linux and Windows math libraries.
             record.portable_batch()
-            self.pin(record, '466c26732e1185a0', '7d0e379c4661b928', '2fd7957c0fe474c3')
+            self.pin(record, '5aceb6c2dc3bfb4e', 'd03f95c9b49cd5e4')
 
     def test_batch_preview_audit_and_reflection_refresh(self):
         """A batch bake with its preview page, then a support audit and a reflection refresh."""
@@ -297,7 +298,7 @@ class BakerPin(unittest.TestCase):
             record.tree(bake)
             # The preview now projects watershed columns along their local up vectors.
             record.portable_batch()
-            self.pin(record, '37e28f7c1a733919', '6064661d59c49396', '00016ca50f2daa56')
+            self.pin(record, '2e36eeb31f061521', '7d0103b9d5266a98')
 
     def test_emission_commands(self):
         """Mesh emission measured and migrated, emission textures generated and fingerprinted."""

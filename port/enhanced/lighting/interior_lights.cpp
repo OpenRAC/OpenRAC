@@ -7,20 +7,25 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <map>
 #include <numbers>
 #include <optional>
+#include <utility>
 
 #include "enhanced/lighting/bake_math.h"
 #include "enhanced/lighting/bake_scene.h"
 #include "enhanced/lighting/bake_transport.h"
+#include "enhanced/lighting/ceiling_clearance.h"
 
 namespace openrac::lighting {
 namespace {
 using bake_detail::add;
+using bake_detail::authored_warnings;
 using bake_detail::cross;
 using bake_detail::dot;
 using bake_detail::finite;
+using bake_detail::fixture_clearance_field;
 using bake_detail::mul;
 using bake_detail::unit;
 
@@ -28,7 +33,8 @@ using bake_detail::unit;
 constexpr float kBias = .01f;
 constexpr float kFloorOffset = 1;
 constexpr float kMinimumHeight = 3;
-constexpr float kCeilingMargin = .75f;
+constexpr float kCeilingSearchDistance = 8;
+constexpr float kCeilingVisibilityStep = .5f;
 constexpr float kHorizontalNormal = .65f;
 constexpr float kWallDistance = 24;
 constexpr unsigned kWallDirections = 8;
@@ -44,45 +50,62 @@ constexpr float kEmitterReach = 8;
 // A fixed estimate avoids fitting the new sources to a camera or changing the transport sequence.
 constexpr unsigned kReferenceSamples = 128;
 
-// Rejects nonfinite settings and bounds excessive source counts before constructing acceleration.
-void validate_inputs(
-    std::span<const InteriorLightSeed> seeds, const InteriorLightSettings& settings
-) {
+// Rejects nonfinite controls and bounds the generated source energy.
+void validate_ceiling(const CeilingLightSettings& settings) {
     const float positive[] =
-        {settings.emission_limit,
-         settings.point_limit,
-         settings.ceiling_limit,
-         settings.half_extent,
-         settings.separation,
-         settings.max_height};
+        {settings.ceiling_limit, settings.half_extent, settings.separation, settings.max_height};
 
-    // Positive lengths and energy limits keep placement and falloff defined.
-    for (const float value : positive) {
-        // Each limit must be finite and positive.
+    for (float value : positive) {
         if (!std::isfinite(value) || value <= 0) {
             throw std::runtime_error("invalid interior light limit");
         }
     }
 
-    // Boosts never dim existing sources, and the experiment remains bounded in size.
-    if (!std::isfinite(settings.emitter_boost) || settings.emitter_boost < 1
-        || settings.emitter_boost > 4 || !std::isfinite(settings.ceiling_strength)
-        || settings.ceiling_strength < 0 || settings.ceiling_strength > 1
-        || settings.max_height <= kMinimumHeight
-        || settings.max_lights > kMaximumInteriorLightsPerLevel
+    if (!std::isfinite(settings.ceiling_strength) || settings.ceiling_strength < 0
+        || settings.ceiling_strength > 1 || settings.max_height <= kMinimumHeight
+        || !std::isfinite(settings.intensity) || settings.intensity < 0 || settings.intensity > 64
+        || !std::isfinite(settings.downward_scale) || settings.downward_scale < 0
+        || settings.downward_scale > 64 || !std::isfinite(settings.upward_scale)
+        || settings.upward_scale < 0 || settings.upward_scale > 1
+        || !std::isfinite(settings.min_clearance) || settings.min_clearance <= 0
+        || settings.min_clearance > 128 || !std::isfinite(settings.downward_offset)
+        || settings.downward_offset < 0
+        || (settings.colour
+            && (!finite(*settings.colour)
+                || *std::min_element(settings.colour->begin(), settings.colour->end()) < 0
+                || *std::max_element(settings.colour->begin(), settings.colour->end()) > 1))) {
+        throw std::runtime_error("invalid ceiling light settings");
+    }
+}
+
+void validate_inputs(
+    std::span<const InteriorLightSeed> seeds, const InteriorLightSettings& settings
+) {
+    validate_ceiling(settings);
+
+    if (!std::isfinite(settings.emission_limit) || settings.emission_limit <= 0
+        || !std::isfinite(settings.point_limit) || settings.point_limit <= 0
+        || !std::isfinite(settings.emitter_boost) || settings.emitter_boost < 1
+        || settings.emitter_boost > 4 || settings.max_lights > kMaximumInteriorLightsPerLevel
         || settings.max_per_region > kMaximumInteriorLightsPerRegion || seeds.size() > 100'000) {
         throw std::runtime_error("invalid interior light settings");
     }
 
-    // Source positions and colour references come from untrusted sidecar data.
     for (const auto& seed : seeds) {
-        // Seeds must be finite with an upward unit vector and no negative colour.
         if (!finite(seed.position) || !finite(seed.colour) || !finite(seed.up) || seed.up[2] <= 0
             || std::abs(dot(seed.up, seed.up) - 1) > 1e-4f
             || *std::min_element(seed.colour.begin(), seed.colour.end()) < 0) {
             throw std::runtime_error("invalid interior light seed");
         }
+
+        if (seed.ceiling) {
+            validate_ceiling(*seed.ceiling);
+        }
     }
+}
+
+Float3 ceiling_mood(const InteriorLightSeed& seed, const CeilingLightSettings& settings) {
+    return mul(settings.colour.value_or(seed.colour), settings.intensity);
 }
 
 // Orthonormal frame for rays around the local deck normal.
@@ -173,7 +196,7 @@ Float3 average_ceiling_normal(
     Float3 receiver,
     const RTCRayHit& centre,
     const CeilingFrame& frame,
-    const InteriorLightSettings& settings
+    const CeilingLightSettings& settings
 ) {
     Float3 sum = ceiling_normal(centre, frame.up);
 
@@ -214,7 +237,8 @@ Float3 average_ceiling_normal(
 std::optional<BakeAreaEmitter> ceiling_light(
     const bake_detail::Scene& acceleration,
     const InteriorLightSeed& seed,
-    const InteriorLightSettings& settings
+    const CeilingLightSettings& settings,
+    InteriorLightReport& report
 ) {
     // Choose a reference axis that cannot become parallel to the deck normal.
     const Float3 axis = std::abs(seed.up[1]) < .9f ? Float3{0, 1, 0} : Float3{1, 0, 0};
@@ -226,63 +250,112 @@ std::optional<BakeAreaEmitter> ceiling_light(
     // Low obstacles and steep surfaces are not plausible ceiling patches.
     if (hit.hit.geomID == RTC_INVALID_GEOMETRY_ID || hit.ray.tfar < kMinimumHeight
         || -dot(ceiling_normal(hit, frame.up), frame.up) < kHorizontalNormal
-        || !enclosed(acceleration, receiver, hit.ray.tfar, frame)) {
+        || (!seed.authored_anchor && !enclosed(acceleration, receiver, hit.ray.tfar, frame))) {
         return std::nullopt;
     }
 
     const auto normal = average_ceiling_normal(acceleration, receiver, hit, frame, settings);
     const auto tangent = unit(cross(normal, frame.forward));
-    BakeAreaEmitter light;
+    const auto ceiling = add(receiver, mul(frame.up, hit.ray.tfar));
+    const auto axis_u = mul(tangent, settings.half_extent);
+    const auto axis_v = mul(cross(normal, tangent), settings.half_extent);
+    const float first = settings.min_clearance + settings.downward_offset;
 
-    light.position = add(add(receiver, mul(frame.up, hit.ray.tfar)), mul(normal, kCeilingMargin));
-    light.axis_u = mul(tangent, settings.half_extent);
-    light.axis_v = mul(cross(normal, tangent), settings.half_extent);
+    const float last =
+        std::min(first + kCeilingSearchDistance, (hit.ray.tfar - kBias) / -dot(normal, frame.up));
 
-    // All rectangle corners must stay in the same visible free space as the supported receiver.
-    for (const float u : {-1.f, 1.f}) {
-        // Check both corners.
-        for (const float v : {-1.f, 1.f}) {
-            const auto corner =
-                add(light.position, add(mul(light.axis_u, u), mul(light.axis_v, v)));
-            const auto delta = add(corner, mul(receiver, -1));
-            const float distance = std::sqrt(dot(delta, delta));
+    if (first > last) {
+        ++report.clearance_rejected;
+        return std::nullopt;
+    }
 
-            // A blocked corner rejects the light.
-            if (acceleration.occluded(receiver, unit(delta), kBias, distance + kBias)) {
-                return std::nullopt;
+    const auto field = fixture_clearance_field(
+        acceleration, {ceiling, axis_u, axis_v, {}}, settings.min_clearance, {first, last}
+    );
+
+    // The seed establishes the room's air side, including inside a fully enclosed room.
+    const auto visible = [&](const Float3& point) {
+        const auto delta = add(point, mul(receiver, -1));
+        const float distance = std::sqrt(dot(delta, delta));
+
+        return distance > kBias
+               && !acceleration.occluded(receiver, mul(delta, 1 / distance), kBias, distance);
+    };
+
+    for (float offset = field.first_clear(first, settings.min_clearance); offset <= last;
+         offset = field.first_clear(offset + kCeilingVisibilityStep, settings.min_clearance)) {
+        const auto position = add(ceiling, mul(normal, offset));
+
+        if (!visible(position)) {
+            continue;
+        }
+
+        bool corners_visible = true;
+
+        for (const float u : {-1.f, 1.f}) {
+            for (const float v : {-1.f, 1.f}) {
+                const auto corner = add(position, add(mul(axis_u, u), mul(axis_v, v)));
+
+                corners_visible = corners_visible && visible(corner);
             }
         }
-    }
 
-    const float height = dot(add(light.position, mul(receiver, -1)), frame.up);
-    const float area = 4 * settings.half_extent * settings.half_extent;
+        if (corners_visible) {
+            const float height = dot(add(position, mul(receiver, -1)), frame.up);
+            const float area = 4 * settings.half_extent * settings.half_extent;
 
-    // A white diffuse receiver reflects E/pi; convert the authored radiance target to irradiance.
-    light.radiance =
-        mul(seed.colour,
-            std::numbers::pi_v<float> * settings.ceiling_strength * height * height / area);
+            // Convert the desired reflected radiance into irradiance at the fitted height.
+            const auto radiance =
+                mul(ceiling_mood(seed, settings),
+                    std::numbers::pi_v<float> * settings.ceiling_strength * height * height / area);
 
-    return light;
-}
-
-// Tests spacing without merging lights across unrelated storeys.
-bool separated(Float3 position, Float3 up, const InteriorLightReport& report, float distance) {
-    // Check each light.
-    for (std::size_t i = 0; i < report.lights.size(); ++i) {
-        const auto delta = add(position, mul(report.lights[i].position, -1));
-        // Use a common deck axis when the sources agree. World up keeps comparisons
-        // between different decks symmetric.
-        const auto axis = up == report.receiver_up[i] ? up : Float3{0, 0, 1};
-        const float height = dot(delta, axis);
-        const auto planar = add(delta, mul(axis, -height));
-
-        // A light on the same floor and too close fails.
-        if (std::abs(height) < kFloorBand && dot(planar, planar) < distance * distance) {
-            return false;
+            return BakeAreaEmitter{position, axis_u, axis_v, radiance};
         }
     }
 
-    return true;
+    ++report.clearance_rejected;
+
+    return std::nullopt;
+}
+
+struct CeilingCandidate {
+    BakeAreaEmitter light;
+    const InteriorLightSeed& seed;
+    const CeilingLightSettings& settings;
+    float nearest = std::numeric_limits<float>::infinity();
+};
+
+// Scores clearance in the deck plane. One unit of score leaves both the requested centre
+// spacing and enough room for the projected outlines of both rectangles.
+float fixture_spacing(
+    const bake_detail::Scene& acceleration, const CeilingCandidate& a, const CeilingCandidate& b
+) {
+    const auto axis = a.seed.up == b.seed.up ? a.seed.up : Float3{0, 0, 1};
+    const auto delta = add(a.light.position, mul(b.light.position, -1));
+    const float height = dot(delta, axis);
+    const auto planar = add(delta, mul(axis, -height));
+    const float distance = std::sqrt(dot(planar, planar));
+    const auto direction = distance > 0 ? mul(planar, 1 / distance) : Float3{};
+
+    const float footprint =
+        std::abs(dot(a.light.axis_u, direction)) + std::abs(dot(a.light.axis_v, direction))
+        + std::abs(dot(b.light.axis_u, direction)) + std::abs(dot(b.light.axis_v, direction));
+    const float spacing = std::max({a.settings.separation, b.settings.separation, footprint});
+    const float score = distance / spacing;
+
+    // A floor between two distinct receiver decks may give each storey its own fixtures.
+    // Different fixture heights within one room still compete for the same space.
+    if (score < 1 && std::abs(height) >= kFloorBand
+        && std::abs(dot(add(a.seed.position, mul(b.seed.position, -1)), axis)) >= kFloorBand) {
+        const float length = std::sqrt(dot(delta, delta));
+
+        if (acceleration
+                .occluded(b.light.position, mul(delta, 1 / length), kBias, length - kBias)) {
+            return std::numeric_limits<float>::infinity();
+        }
+    }
+
+    return score;
 }
 
 // Applies one scalar bound, preserving RGB ratios even when one channel reaches the limit.
@@ -360,42 +433,75 @@ InteriorLightReport generate_lights(
 ) {
     const bake_detail::Scene acceleration(scene, {}, {.prepare_emission_averages = false});
     InteriorLightReport report;
+
+    report.authored_clearance_warnings = authored_warnings(acceleration, settings.min_clearance);
+
+    if (settings.max_lights == 0 || settings.max_per_region == 0) {
+        report.budget_skipped = seeds.size();
+        return report;
+    }
+
     std::map<unsigned, unsigned> counts;
     std::vector<InteriorLightSeed> accepted;
+    std::vector<CeilingCandidate> candidates;
 
-    // Stable input order makes source selection reproducible across runs and worker counts.
     for (const auto& seed : seeds) {
-        // Lights past the budget are skipped.
-        if (report.lights.size() >= settings.max_lights
-            || counts[seed.region] >= settings.max_per_region) {
-            ++report.budget_skipped;
-            continue;
-        }
+        const auto& ceiling =
+            seed.ceiling ? *seed.ceiling : static_cast<const CeilingLightSettings&>(settings);
 
-        auto light = ceiling_light(acceleration, seed, settings);
-
-        // Seeds without a light are rejected.
-        if (!light) {
+        if (const auto light = ceiling_light(acceleration, seed, ceiling, report)) {
+            candidates.push_back({*light, seed, ceiling});
+            counts.try_emplace(seed.region, 0);
+        } else {
             ++report.rejected;
-            continue;
+        }
+    }
+
+    // Farthest-first placement fills gaps instead of favouring adjacent seeds that happen to be
+    // listed earlier. Input order only breaks ties, including the first source in a room.
+    while (report.lights.size() < settings.max_lights) {
+        CeilingCandidate* next = nullptr;
+
+        for (auto& candidate : candidates) {
+            if (candidate.nearest >= 1 && counts.at(candidate.seed.region) < settings.max_per_region
+                && (!next || candidate.nearest > next->nearest)) {
+                next = &candidate;
+            }
         }
 
-        // Nearby samples support one broad light instead of accumulating overlapping fill.
-        if (!separated(light->position, seed.up, report, settings.separation)) {
-            continue;
+        if (!next) {
+            break;
         }
+
+        const auto& seed = next->seed;
+        const auto& ceiling = next->settings;
 
         accepted.push_back(seed);
-        report.lights.push_back(*light);
+        report.lights.push_back(next->light);
+        report.ceiling.push_back(ceiling);
         report.receivers.push_back(add(seed.position, mul(seed.up, kFloorOffset)));
         report.receiver_up.push_back(seed.up);
         // Existing emitter estimates and generated targets must both use irradiance units.
         report.targets.push_back(
-            mul(seed.colour, std::numbers::pi_v<float> * settings.ceiling_strength)
+            mul(ceiling_mood(seed, ceiling), std::numbers::pi_v<float> * ceiling.ceiling_strength)
         );
         ++counts[seed.region];
+        next->nearest = 0;
+
+        for (auto& candidate : candidates) {
+            if (candidate.nearest >= 1
+                && counts.at(candidate.seed.region) < settings.max_per_region) {
+                candidate.nearest =
+                    std::min(candidate.nearest, fixture_spacing(acceleration, candidate, *next));
+            }
+        }
     }
 
+    report.budget_skipped = static_cast<std::size_t>(
+        std::ranges::count_if(candidates, [](const CeilingCandidate& candidate) {
+            return candidate.nearest >= 1;
+        })
+    );
     boost_existing(scene, acceleration, accepted, settings, report);
 
     return report;
@@ -404,7 +510,6 @@ InteriorLightReport generate_lights(
 // Estimates visible existing sources after their boosts, then adds only the remaining approximate fill.
 void reduce_existing_contribution(
     const BakeScene& scene,
-    const InteriorLightSettings& settings,
     InteriorLightReport& report,
     bake_detail::EmissionAverageCache* emission_cache,
     BakeThreadPool* pool
@@ -453,13 +558,27 @@ void reduce_existing_contribution(
         const float peak = *std::max_element(light.radiance.begin(), light.radiance.end());
 
         // One scalar cap preserves chromaticity when the requested source is too bright.
-        if (peak > settings.ceiling_limit) {
-            light.radiance = mul(light.radiance, settings.ceiling_limit / peak);
+        if (peak > report.ceiling[n].ceiling_limit) {
+            light.radiance = mul(light.radiance, report.ceiling[n].ceiling_limit / peak);
             ++report.capped;
         }
     }
 }
 }  // namespace
+
+void validate_ceiling_light_settings(const CeilingLightSettings& settings) {
+    validate_ceiling(settings);
+}
+
+std::vector<Float3> authored_ceiling_clearance_warnings(const BakeScene& scene, float clearance) {
+    if (scene.area_emitters.empty()) {
+        return {};
+    }
+
+    const bake_detail::Scene acceleration(scene, {}, {.prepare_emission_averages = false});
+
+    return authored_warnings(acceleration, clearance);
+}
 
 Result<InteriorLightReport> prepare_interior_lighting(
     BakeScene& scene,
@@ -474,9 +593,29 @@ Result<InteriorLightReport> prepare_interior_lighting(
         bake_detail::validate_bake_scene(scene, BakeSettings{});
         auto report = generate_lights(scene, seeds, settings);
 
-        reduce_existing_contribution(scene, settings, report, emission_cache, pool);
+        reduce_existing_contribution(scene, report, emission_cache, pool);
+        const auto first = scene.area_emitters.size();
+
         scene.area_emitters
             .insert(scene.area_emitters.end(), report.lights.begin(), report.lights.end());
+
+        // Both directions scale the fitted radiance independently. Keep downward sources first.
+        for (std::size_t i = 0; i < report.lights.size(); ++i) {
+            const auto& ceiling = report.ceiling[i];
+            auto& light = report.lights[i];
+
+            if (ceiling.upward_scale > 0) {
+                auto back = light;
+
+                back.axis_v = mul(back.axis_v, -1);
+                back.radiance = mul(back.radiance, ceiling.upward_scale);
+                scene.area_emitters.push_back(back);
+            }
+
+            light.radiance = mul(light.radiance, ceiling.downward_scale);
+            scene.area_emitters[first + i].radiance = light.radiance;
+        }
+
         return report;
     } catch (const std::exception& error) {
         return unexpected(Error{error.what()});

@@ -35,6 +35,8 @@ struct Review {
     bool loaded = false;
     // True while the file's open_first asks to open the first task once the game is playing.
     bool open_when_playable = false;
+    // Allow the new geometry and pose to be captured before holding the game.
+    int frames_until_pause = 0;
 };
 
 // The review window's state for the session; only the window thread touches it.
@@ -45,6 +47,13 @@ Review g_review;
 void finish_view(const ReviewTask& task) {
     // The tools host can be missing, or have no teleport, in some games.
     const auto* tools = openrac_game_tools_host;
+
+    // Streamed levels need their collision and terrain loaded before the hero is moved.
+    if (task.scene_chunk
+        && (!tools || !tools->load_scene_chunk || !tools->load_scene_chunk(*task.scene_chunk))) {
+        g_review.message = "Could not load this stop's scene chunk.";
+        return;
+    }
 
     // A task with an anchor needs the teleport; without it the view is not opened.
     if (task.hero_anchor
@@ -63,11 +72,13 @@ void finish_view(const ReviewTask& task) {
     log::info("meat proxy review: opened {} in level {}", task.id, task.level);
     // The status says which camera the reviewer is looking through.
     g_review.message = task.camera ? "Freecam placed." : "Gameplay camera active.";
+    g_review.frames_until_pause = task.pause_after_open ? 3 : 0;
 }
 
 // Starts the trip to `task`'s level; meat_proxy_review_update finishes it at the game's loop.
 void open_view(const ReviewTask& task) {
     g_review.open_when_playable = false;
+    g_review.frames_until_pause = 0;
     g_review.destination = task;
     // The trip is given up after 60 seconds (60000 ms of SDL ticks).
     g_review.deadline = SDL_GetTicks() + 60000;
@@ -108,20 +119,25 @@ void start_trip(const openrac_game_play& play, int phase, const ReviewTask& task
 
 }  // namespace
 
-// True while a review trip waits for its level's landing scene, so the caller can skip it.
-bool meat_proxy_review_skips_landing() {
-    // The play host may be missing, or have no landing query, in some games.
-    const auto* play = openrac_game_play_host;
-
-    return g_review.destination && play && play->landing
-           && play->landing(g_review.destination->level);
-}
-
-bool meat_proxy_review_skips_flight() {
-    return g_review.destination && g_review.travel_started;
+bool meat_proxy_review_skips_scenes() {
+    return s.meat_proxy_review || g_review.destination.has_value();
 }
 
 void meat_proxy_review_update() {
+    // Some games have a separate native skip for their arrival scene.
+    const auto* tools = openrac_game_tools_host;
+
+    if (meat_proxy_review_skips_scenes() && tools && tools->end_scene) {
+        tools->end_scene();
+    }
+
+    if (g_review.frames_until_pause > 0 && --g_review.frames_until_pause == 0
+        && s.meat_proxy_review) {
+        s.paused = true;
+        g_review.message = "View ready. Gameplay paused.";
+        log::info("meat proxy review: paused at review stop");
+    }
+
     const bool pending_first_view = g_review.open_when_playable && !g_review.tasks.empty();
 
     // Nothing to do without a first view to open or a trip under way.
@@ -149,9 +165,13 @@ void meat_proxy_review_update() {
     // The game can report the new level before the camera overlay has seen its first world tick.
     // Applying a saved pose earlier lets the overlay discard it as a pose for another level.
     const bool camera_ready = s.level == task.level && (s.draws & kLevelLayers) != 0;
+
     if (playing_destination && (!task.camera || camera_ready)) {
-        finish_view(task);
+        // The guest chunk loader may pump frames during its disc read.
+        const auto destination = std::move(*g_review.destination);
+
         g_review.destination.reset();
+        finish_view(destination);
         return;
     }
 

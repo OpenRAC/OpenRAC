@@ -639,7 +639,8 @@ F4 toggles enhanced lighting. The Enhanced menu also provides:
   spheres need no per-frame CPU scan/upload. A CPU reference supports checks/fallback;
   GPU debug triangles are not counted.
 - Ceiling area lights: source-coloured rectangles and cyan emitting-direction
-  arrows from the completed bake report, with faint hidden edges.
+  arrows for authored and inferred fixtures, including upward emission and position
+  offsets from the completed bake. Hidden edges are faint.
 
 GTAO mainly darkens indirect light. Full shadow blocks direct light from the
 occluded source. Ratchet casts along sunlight when grounded and downward when

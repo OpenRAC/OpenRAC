@@ -492,6 +492,14 @@ std::string picture_lines();
 
 // Writes the settings to the file load() was given; nothing without one.
 void save();
+// Bracket the Enhanced developer window's edits. These are temporary, even when another control
+// saves the player's ordinary settings. End returns true whenever any developer field changed.
+// Returns the player settings underneath the current level's temporary edits.
+Settings enhanced_developer_defaults();
+void begin_enhanced_developer_edit();
+bool end_enhanced_developer_edit();
+// Restores the player's settings when the current level session ends.
+bool reset_enhanced_developer_edits();
 // The keyboard and mouse's lines (kbm_*) read again when another program (the launcher) changed
 // the file since the port last read or wrote it: true when they changed.
 bool reread_keyboard_mouse();

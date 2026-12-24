@@ -9,7 +9,8 @@ if(OPENRAC_PROBE_BAKER)
     enhanced/lighting/bake.cpp enhanced/lighting/bake_workers.cpp enhanced/lighting/bake_alignment.cpp enhanced/lighting/bake_integration.cpp
     enhanced/lighting/probe_depth_encode.cpp enhanced/lighting/probe_texture_encode.cpp enhanced/lighting/probe_bc6.cpp enhanced/lighting/probe_astc.cpp enhanced/lighting/probe_astc_constraints.cpp
     enhanced/lighting/bake_material.cpp enhanced/lighting/bake_scene.cpp
-    enhanced/lighting/bake_transport.cpp enhanced/lighting/bake_emitters.cpp enhanced/lighting/interior_lights.cpp
+    enhanced/lighting/bake_transport.cpp enhanced/lighting/bake_emitters.cpp
+    enhanced/lighting/ceiling_clearance.cpp enhanced/lighting/interior_lights.cpp
     enhanced/lighting/environment_bake.cpp enhanced/lighting/environment_placement.cpp enhanced/lighting/environment_capture_plan.cpp enhanced/lighting/environment_box_fit.cpp enhanced/lighting/environment_neighbourhood.cpp enhanced/lighting/room_links.cpp enhanced/lighting/environment_water.cpp enhanced/lighting/environment_water_reachability.cpp
     enhanced/lighting/room_layout.cpp enhanced/lighting/room_region_merge.cpp enhanced/lighting/room_floor_graph.cpp enhanced/lighting/room_distance_field.cpp enhanced/lighting/spatial_watershed.cpp enhanced/lighting/room_wall_distance.cpp enhanced/lighting/room_backbone.cpp enhanced/lighting/room_backbone_connections.cpp enhanced/lighting/room_medial.cpp enhanced/lighting/room_grid.cpp enhanced/lighting/room_coverage_grid.cpp enhanced/lighting/environment_floor_map.cpp enhanced/lighting/environment_floor_groups.cpp enhanced/lighting/environment_space_merge.cpp enhanced/lighting/environment_probe_merge.cpp
     enhanced/lighting/environment_capture_search.cpp enhanced/lighting/environment_capture_relocation.cpp

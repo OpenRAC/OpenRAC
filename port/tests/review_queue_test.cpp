@@ -96,6 +96,22 @@ void test_the_queue_loads_its_tasks() {
     CHECK(tasks[1].verdict == "pass" && tasks[1].saved_feedback == "ok");
 }
 
+void test_scene_chunk() {
+    write_queue(R"({"tasks":[{"id":"a","title":"Arena","level":1,"scene_chunk":1}]})");
+    std::vector<ReviewTask> tasks;
+    bool open_first = false;
+    std::string message;
+
+    CHECK(load_review_tasks(4, tasks, open_first, message));
+    CHECK(tasks.size() == 1 && tasks[0].scene_chunk == 1);
+
+    write_queue(R"({"tasks":[{"id":"a","title":"Arena","level":1,"scene_chunk":0}]})");
+    CHECK(!save_review_camera(tasks[0], Vec3{1, 2, 3}, Vec3{0, 0, 1}, message));
+
+    write_queue(R"({"tasks":[{"id":"a","title":"Arena","level":1,"scene_chunk":-1}]})");
+    CHECK(!load_review_tasks(4, tasks, open_first, message));
+}
+
 // A camera saved on a task with no camera adds one. The other task is copied with its keys sorted
 // and its arrays one number to a line, unlike the new camera.
 void test_a_camera_is_added_to_a_task_without_one() {
@@ -248,6 +264,7 @@ void test_a_removed_task_is_refused() {
 int main() {
     use_test_file();
     test_the_queue_loads_its_tasks();
+    test_scene_chunk();
     test_a_camera_is_added_to_a_task_without_one();
     test_a_camera_replaces_the_pose_and_keeps_other_keys();
     test_a_bad_pose_is_refused();

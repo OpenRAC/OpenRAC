@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 the OpenRAC contributors
-"""Create an interior-source sidecar from a collision inference report.
+"""Prepare an interior-source sidecar for an exported level.
 
-Usage: prepare_interior_lights.py --inference REPORT --level-dir EXPORTED_LEVEL
-The sidecar contains derived game data and must remain in ignored local storage.
-Only unambiguous, low-sky components supply samples. The native baker performs
-ceiling, enclosure and clearance checks before creating finite sources.
+Use --baker and --output-dir to run native preparation with the level's
+lighting-environments.json and retained gameplay. The --inference mode imports
+older transition-only reports for levels without authored environments.
+Keep the derived files in ignored local storage.
 """
 from __future__ import annotations
 
 import argparse
 import json
 from pathlib import Path
+import subprocess
 
 
 def source_plan(report, manifest):
@@ -45,11 +46,28 @@ def source_plan(report, manifest):
 
 
 def main():
-    """Write a new sidecar without replacing an existing experiment."""
+    """Prepare authored interiors or import a legacy transition-only report."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--inference', type=Path, required=True)
     parser.add_argument('--level-dir', type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--baker', type=Path, help='path to openrac-enhanced-baker')
+    mode.add_argument('--inference', type=Path, help='import a legacy transition-only report')
+    parser.add_argument('--output-dir', type=Path, help='native inference report directory')
     args = parser.parse_args()
+
+    if args.baker:
+        if args.output_dir is None:
+            parser.error('--baker requires --output-dir')
+        gameplay = args.level_dir / 'bake-inputs/gameplay.bin'
+        if not gameplay.is_file():
+            parser.error(f'retained gameplay is missing: {gameplay}')
+        args.output_dir.mkdir(parents=True, exist_ok=True)
+        return subprocess.run([str(args.baker.resolve()), '--prepare-level-interiors',
+                               str(args.level_dir), str(gameplay), str(args.output_dir)]).returncode
+
+    if (args.level_dir / 'lighting-environments.json').exists():
+        parser.error('authored environments require --baker and --output-dir')
+
     report = json.loads(args.inference.read_text())
     manifest = json.loads((args.level_dir / 'manifest.json').read_text())
     plan = source_plan(report, manifest)
@@ -60,4 +78,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(main())

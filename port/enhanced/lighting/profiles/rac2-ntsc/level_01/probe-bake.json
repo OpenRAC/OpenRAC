@@ -1,5 +1,9 @@
 {
   "version": 1,
+  "sky_intensity": 4.8,
+  "playable_areas": [
+    {"minimum": [403.5, 524.3, 61.5], "maximum": [538.5, 661.7, 61.8]}
+  ],
   "regions": {
     "authored": [
       {
