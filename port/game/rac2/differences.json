@@ -174,7 +174,7 @@
       "discs": ["ntsc"],
       "original": "On USA v1.01 the wrench upgrade in Aranos Prison counts challenge mode's wrench as already upgraded: the pickup hides itself and the OmniWrench 12000 is never given. USA v2.00 and PAL give it.",
       "port": "The upgrade is tested as USA v2.00 tests it: in challenge mode the pickup shows and gives the OmniWrench 12000 until the wrench has it.",
-      "refs": ["port/game/rac2-ntsc/hand/func_L14_003F4F98.c", "games/rac2/decomp src/us2/levels/14_aranos_prison/L14_003F64DC.c"]
+      "refs": ["port/game/rac2-ntsc/hand/func_L14_003F4F98.c", "games/rac2/decomp src/us2/levels/14_aranos_prison/help_prompt_update.c"]
     },
     {
       "id": "mapper-markers",
@@ -184,7 +184,7 @@
       "discs": ["ntsc", "pal"],
       "original": "USA v1.01's and PAL's Mapper only show the whole map: crystals on Tabora and moonstones on Grelbin are not marked. USA v2.00 added the markers.",
       "port": "With the Mapper, Tabora's crystals and Grelbin's moonstones pulse on the map as USA v2.00 marks them (its classes, colours and icon, drawn after the disc's own map).",
-      "refs": ["port/game/rac2/host/map_markers.c", "games/rac2/decomp src/us2/game/00298AA8-g16.c"]
+      "refs": ["port/game/rac2/host/map_markers.c", "games/rac2/decomp src/us2/game/ui/display/map_draw_class_markers.c"]
     },
     {
       "id": "frames-between-ticks",

@@ -73,9 +73,31 @@ class FactsTest(unittest.TestCase):
         names = [facts.asset_name(DECOMP, self.commit, v) for v in ("pal", "us", "us2")]
         self.assertEqual(facts.missing(DECOMP, self.commit), names)
         self.publish_local(names[0], b"x")
-        with mock.patch.object(facts, "api", side_effect=AssertionError("GitHub's API needs a token")):
+        with mock.patch.object(facts.forge_release, "call", side_effect=AssertionError("the API is for uploads")):
             self.assertEqual(facts.missing(DECOMP, self.commit), names[1:])
             self.assertEqual(facts.missing(DECOMP, self.commit, ["pal"]), [])
+
+    def test_publish_puts_the_bundle_on_the_forge(self):
+        name, data = facts.pack(DECOMP, "pal", self.src)
+        calls = []
+
+        def call(method, path, body=None, data=None, **_):
+            calls.append((method, path.rpartition("repos/")[2], data))
+            return None if method == "GET" else {"id": 7}
+        with mock.patch.object(facts.forge_release, "call", side_effect=call):
+            with mock.patch.dict(os.environ, {"FORGEJO_REPO_TOKEN": ""}):
+                with self.assertRaisesRegex(facts.FactsError, "FORGEJO_REPO_TOKEN"):
+                    facts.publish(DECOMP, "pal", self.src)
+            with mock.patch.dict(os.environ, {"FORGEJO_REPO_TOKEN": "x"}):
+                self.assertIn("published", facts.publish(DECOMP, "pal", self.src))
+                self.assertEqual([c[:2] for c in calls], [
+                    ("GET", "OpenRAC/OpenRAC/releases/tags/decomp-facts"), ("POST", "OpenRAC/OpenRAC/releases"),
+                    ("POST", f"OpenRAC/OpenRAC/releases/7/assets?name={name}")])
+                self.assertEqual(calls[-1][2], data)
+                # Published once: the same build again uploads nothing, another result is refused.
+                self.publish_local(name, data)
+                self.assertIn("already published", facts.publish(DECOMP, "pal", self.src))
+                self.assertEqual(len([c for c in calls if "assets" in c[1]]), 1)
 
     def test_a_refused_address_is_not_a_missing_bundle(self):
         refused = facts.urllib.error.HTTPError("u", 403, "no", {}, None)

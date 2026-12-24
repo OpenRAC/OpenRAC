@@ -29,7 +29,7 @@
 #define PAD1 RAC2_ADDR(0x00138500u)      /* g_pad_device_state: port 1's */
 #define PAD0_IDLE RAC2_ADDR(0x001A7428u) /* 1 while port 0's record says no pad */
 
-/* A pad record's fields this update writes (rac2-decomp src/game/002B7E28-g8.c, PadPollState). */
+/* A pad record's fields this update writes (rac2-decomp src/game/particles/part_update_fading_effect.c, PadPollState). */
 enum {
     PAD_PROFILE = 0x180,       /* the button profile, 4 bytes */
     PAD_ACT = 0x184,           /* the vibration profile, 4 bytes: bit 0 small motor, bit 1 large */

@@ -1,13 +1,13 @@
 {
   "format": 1,
-  "source_commit": "5a7267657ef35d6a50d42a9f75607bec70bebf77",
+  "source_commit": "e6cc356e467d6591a1acc4e5c70bf2a05187f233",
   "points": {
     "RESET_MOBY_FUNCS": {
       "ntsc": {
         "symbol": "func_L00_00300618",
         "source": "src/levels/shared/L00_002FC7A0-00300618-g8.c",
         "definition": "LoadLevelData",
-        "definition_sha256": "8e3b1f66ead2a55f24cae5ca86b98a4414523cce3770ce080cd52711facad0b2"
+        "definition_sha256": "4055776610a5cfec5ed18b656af21283e998ab8334032f0f74ee333555c6dcc1"
       },
       "pal": {
         "symbol": "func_L00_003021B0",
@@ -49,19 +49,19 @@
         "symbol": "func_002D0FA0",
         "source": "src/game/002CD8C0-g8.c",
         "definition": "menu_handle_eight_entry_input",
-        "definition_sha256": "2e3f63c883e2791d1151c6ecdfb9a58d74dc12324d38b2ff2f97b789f10fc947"
+        "definition_sha256": "2a0a891a8e40c6bbbf11bd1dd2c40fd0d9328194e5870b6f24c4c3b4c1578d77"
       },
       "pal": {
         "symbol": "func_002D1EB0",
         "source": "src/pal/game/002D1EB0-menu-g8.c",
         "definition": "menu_handle_eight_entry_input_pal",
-        "definition_sha256": "7c7e17cf3716d9efb3490bbdd6b9f78d2001080e8a16fc98092a567cc290ee4f"
+        "definition_sha256": "2a62cf2fe90d4daa70bb74cb0ed3ccbf946dd7ad4e95c64f5c476692c6c07177"
       },
       "ntsc2": {
         "symbol": "func_002D1F28",
         "source": "src/us2/game/002D1F28-cc-g8.c",
         "definition": "menu_handle_eight_entry_input_us2",
-        "definition_sha256": "24d9b1425f066666ff86eaa417643c926589b8956f69f91c0a1ce3200adda922"
+        "definition_sha256": "6cd8dfd36d9d97a986e0495590d6c4f6b2fb5a22a420039440199eb5a7075466"
       },
       "expected_queries": 1
     },
@@ -134,7 +134,7 @@
         "symbol": "func_L02_003FE250",
         "source": "src/levels/02_maktar_nebula/L02_003FE250-g8.c",
         "definition": "arena_draw_menu_panel",
-        "definition_sha256": "31d219bedd02902391feecbfe736c6611191ccdb2d389b7f2a404ffbdfec8647"
+        "definition_sha256": "4403a12ad0270dd1e6c7703573393ffb6661327fdae488046f33e0cf79b68628"
       },
       "pal": {
         "symbol": "func_L02_004029E0",
@@ -177,7 +177,7 @@
         "symbol": "func_L11_00443D78",
         "source": "src/levels/11_joba/L11_00443D78-g8.c",
         "definition": "joba_menu_draw_selection_panel",
-        "definition_sha256": "8269c5c241d34120d55b535a1e51542950562fa5aa52ad88532303a8cef74d1e"
+        "definition_sha256": "c88c729782618e71e7ad9f921e96a1ce119653dce0d4b1a161298ec02a4aa1b5"
       },
       "pal": {
         "symbol": "func_L11_004495E8",
@@ -198,7 +198,7 @@
         "symbol": "func_L05_0041EF00",
         "source": "src/levels/05_feltzin_system/L05_0041EF00-g8.c",
         "definition": "menu_draw_feltzin_mission_result",
-        "definition_sha256": "4a111b1ac723eeb41c544ea19289f9aac000ed238d01ee11337489f593bb9a95"
+        "definition_sha256": "d9e60cb92ded902ba37cca5ee7c6971cdf7222bd9eba0dbe8cc9f2899f77e44c"
       },
       "pal": {
         "symbol": "func_L05_00423C50",
@@ -219,7 +219,7 @@
         "symbol": "func_L10_004227A0",
         "source": "src/levels/10_hrugis_cloud/L10_004227A0-g8.c",
         "definition": "menu_draw_mission_reward",
-        "definition_sha256": "fcf03fc92a43a6dba58d0883d81f3c20930750072a276bf07c4cdc63e5f8e048"
+        "definition_sha256": "e86139124fb866e3a8d73416091a931c625b5f02f9b237a339bb70546b37278b"
       },
       "pal": {
         "symbol": "func_L10_00427628",
@@ -282,19 +282,19 @@
         "symbol": "func_L04_0040AD28",
         "source": "src/levels/shared/L04_00402D90-results-g8.c",
         "definition": "race_draw_results_panel",
-        "definition_sha256": "3e3af04e21ba9a200818a427e509fa16c01f66c3f485b54a98155c85f8767c8a"
+        "definition_sha256": "24a6368a6e10417f598e70be6a3d405eaf5b0abee7459cfb5c3b81165ab89fc1"
       },
       "pal": {
         "symbol": "func_L04_0040F2B0",
         "source": "src/pal/levels/shared/L04_0040F2AC-panel-g8.c",
         "definition": "race_draw_results_panel_pal",
-        "definition_sha256": "38b4ec426cec4717573686d3801c85d9f00c45d183b16d95bd8b451058c52269"
+        "definition_sha256": "4062150a5ce3886b22e863dc9c28eac013b8261d309ce29595f9f45214b09e00"
       },
       "ntsc2": {
         "symbol": "func_L04_0040C228",
         "source": "src/us2/levels/shared/L04_0040C224-panel-g8.c",
         "definition": "race_draw_results_panel_us2",
-        "definition_sha256": "2cce86b7e6e61265de32dfa27f7c2317a356f9130aff66df9c9790fa47cea701"
+        "definition_sha256": "b686312cf6d3a23b6d84dfe746712b3848d71b227377c454d93e51940f300167"
       },
       "expected_queries": 1
     },

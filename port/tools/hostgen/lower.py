@@ -61,6 +61,8 @@ CALLER_ALIAS = re.compile(r"(func_[0-9A-Fa-f]{8})_\w+$")
 LEVEL_CALLER_ALIAS = re.compile(r"((?:func|FUN)_L\d\d_[0-9A-Fa-f]{8})_[0-9A-Fa-f]{8}")
 # The start of a unit problem that stops the build (hostgen.py): a six-digit name its level lacks.
 LEVEL_SHORT_MISS = "level_short_names: "
+# A row of hostgen.json "jump_tables" whose labels the function no longer has: an error of the run.
+STALE_JUMP_TABLE = "jump_tables "
 # The start of a unit problem that stops the build (hostgen.py): a function or global of a level the
 # executable does not load (hostgen.json "place_levels").
 OTHER_LEVEL = "place_levels: "
@@ -1220,7 +1222,7 @@ class Unit:
                 raise Unsupported(f"computed goto through {name}, which hostgen.json jump_tables does not name")
             known = set(self.fn.labels.values())
             if any(l not in known for l in labels if l):
-                raise Unsupported(f"jump_tables {name} names a label {self.fn.name} does not have")
+                raise Unsupported(f"{STALE_JUMP_TABLE}{name} names a label {self.fn.name} does not have")
         out = [pad + f"switch ((int)({self.rv(index)})) {{"]
         for i, label in enumerate(labels):
             if label:

@@ -24,7 +24,7 @@ import asmc
 import hostgen
 import program
 from rac3_level_pairs import catalogue
-from rac3_source import address_view
+from decomp_view import address_view
 
 GAMES = Path(__file__).resolve().parents[2] / "game"
 WRAPPERS = (("mp_maps", "MP_MAP"), ("mp_fixes", "MP_FIX"))
@@ -150,7 +150,7 @@ def definitions_in_c(decomp: Path, folders: list[str]) -> dict[str, tuple[str, s
     """Return type and parameters of definitions, excluding forward declarations."""
     out = {}
     rx = re.compile(r"^([A-Za-z_][^;\n=]*?)\b(func_\w+)\s*\(([^;]*?)\)\s*\{", re.M)
-    with address_view(decomp) as view:
+    with address_view(decomp, "rac3") as view:
         for folder in folders:
             for path in (view / folder).rglob("*.c"):
                 for result, name, params in rx.findall(path.read_text(errors="replace")):

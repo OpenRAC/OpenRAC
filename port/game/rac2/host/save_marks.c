@@ -9,7 +9,7 @@
  * removes as the game saves, and which openrac_game_save_modded reads (port/game/common/lib/mc.c).
  * The save file itself is never changed.
  *
- * save_slot_list_draw (func_002DDA10, matched C in src/game/002D5E98-g8.c) draws the four slots of
+ * save_slot_list_draw (func_002DDA10, matched C in src/game/render/draw_menu_check_box.c) draws the four slots of
  * the Load and Save pages, at the title and in a level's pause menu, and is wrapped here
  * (libraries.tsv, port = wrap): the game's own draw runs first, then one badge per marked slot, on
  * the slot's first line (its play time), at the panel's right. Every slot is three lines high and a

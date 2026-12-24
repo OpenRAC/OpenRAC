@@ -11,7 +11,7 @@
  * its arrow: inside the map's clip, with the same rectangle, scale, classes, colours and pulse.
  * The pulse is kept here, not in game memory.
  *
- * PAL's map is v1.01's (src/pal/game/00296870-map-g8.c: the same rectangle and state), so it gets
+ * PAL's map is v1.01's (src/pal/game/render/draw_map_overlay.c: the same rectangle and state), so it gets
  * them too. USA v2.00 draws them itself: its RAC2_K(MAP_MARKERS) is 0 (release.json), and the wrap
  * only calls its map.
  *

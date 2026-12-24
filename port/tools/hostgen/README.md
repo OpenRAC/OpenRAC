@@ -288,18 +288,20 @@ cd ../rac1-decomp && python3 tools/fcheck.py func_001F98C0 build-sn/fcheck/asmc/
 
 ## Preparing the sources
 
-rac3-decomp gives its functions, data and files readable names, and keeps each one's
-address as its key. The port goes by the keys, so a better name there changes nothing here:
-hostgen reads the copy [rac3_source.py](rac3_source.py) makes, with every name
-(the decompilation's own `tools/rename.py --address-view`) and every path
-(its `config/file_names.tsv`) spelled by its address. Older pins are read as they are.
+rac2-decomp and rac3-decomp give their files readable names, and rac3-decomp its functions
+and data too; each keeps the address as the key. The port goes by the keys, so a better name
+there changes nothing here: hostgen and the table tools read the copy
+[decomp_view.py](decomp_view.py) makes, with every path (the decompilation's
+`config/file_names.tsv`) and every rac3 name (its own `tools/rename.py --address-view`) spelled
+by its address. rac2's names are C macros (`include/names.h`), which hostgen reads itself
+("aliases"). Older pins are read as they are.
 
 Write `func_XXXXXXXX` and a file's address path (`src/levels/shared/L01_0041BFE8.c`) in the
-port's tables, and `mp_func_XXXXXXXX` in the host C, on both discs. hostgen's messages say
+port's tables, and `mp_func_XXXXXXXX` in rac3's host C, on every disc. hostgen's messages say
 the same paths, and comments often just `L01_0041BFE8.c`. To find the file:
 
 ```sh
-python3 port/tools/hostgen/rac3_source.py L01_0041BFE8.c
+python3 port/tools/hostgen/decomp_view.py rac3 L01_0041BFE8.c
 ```
 
 [prep.py](prep.py) copies the files it reads and changes the copies without

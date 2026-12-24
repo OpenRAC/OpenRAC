@@ -6,7 +6,7 @@
  * fix_pal_megaturret on (differences.json: pal-megaturret).
  *
  * A thrown turret unfolds (its state 2) until its animation reaches 6.5, then targets (state 3)
- * and fires. PAL's own copy of its update (func_00307CE8, src/pal/game/00307900-sw-g8.c) steps
+ * and fires. PAL's own copy of its update (func_00307CE8, src/pal/game/weapons/megaturret_update.c) steps
  * the animation 1.2 frames a tick for the 50 Hz picture, so the unfold goes 9.6, 10.8 and back
  * to 0 and never meets that frame: on the PS2 too the turret bobs on its stalk and never fires.
  * PCSX2 patches the 6.5 to 1.0 for this disc (its GameIndex.yaml, SCES-51607); with the fix on,

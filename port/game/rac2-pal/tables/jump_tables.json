@@ -8,18 +8,18 @@
   "case5"
  ],
  "D_0026C850": [
-  "L0",
-  "L1",
-  "L2",
-  "L3",
-  "L4",
-  "L5",
-  "L6",
-  "L7",
-  "L8",
-  "L9",
-  "L10",
-  "L11"
+  "always_true",
+  "map_visited",
+  "item_owned",
+  "help_unlocked",
+  "marker_set",
+  "marker_at_least_two",
+  "game_flag",
+  "call_function",
+  "level_progress",
+  "request_bit",
+  "save_bit",
+  "not_met"
  ],
  "D_0026C970": [
   "L1_0",
@@ -335,11 +335,11 @@
   "c5"
  ],
  "D_L13_002ADAC0": [
-  "c0",
-  "c1",
+  "state_setup",
+  "state_wait_for_hero",
   "done",
-  "c3",
-  "c4"
+  "state_switch_on",
+  "state_switch_off"
  ],
  "D_L23_002AAF30": [
   "c0",

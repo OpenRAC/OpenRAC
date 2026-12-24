@@ -13,7 +13,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT.parents[1] / "tools/hostgen"))
-from rac3_source import address_view  # noqa: E402
+from decomp_view import address_view  # noqa: E402
 
 LICENSE = """/* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (c) 2026 the OpenRAC contributors
@@ -166,7 +166,7 @@ if __name__ == "__main__":
         parser.add_argument("--" + arg, type=Path, required=True)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    with address_view(args.source.resolve()) as view:
+    with address_view(args.source.resolve(), "rac3") as view:
         limits = generate(view, args.baserom, args.runs)
     for path, content in [
         (ROOT / "host/mp_fair_limits.inc", limits),

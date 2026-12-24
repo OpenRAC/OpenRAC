@@ -2,7 +2,7 @@
 /* Copyright (c) 2026 the OpenRAC contributors */
 
 /* Yeedil's level script (level 20, 0x00311A60): rac2-decomp's USA v2.00 C
- * (src/us2/levels/20_yeedil/L20_00311A60-g8.c) in the release's names, with one change. Its C
+ * (src/us2/levels/20_yeedil/level_script_update.c) in the release's names, with one change. Its C
  * calls the smoke puff helper func_L03_003277D0 with no argument, but the retail code passes
  * the object in $a0 (lw $a0 from the object list, then jal), as v1.01 and PAL's C do. With no
  * argument the port handed the helper a stray pointer and crashed in the boss fight.

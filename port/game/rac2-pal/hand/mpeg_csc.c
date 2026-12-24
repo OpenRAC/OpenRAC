@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (c) 2026 the OpenRAC contributors */
-/* Going Commando's libmpeg DMA interrupt handlers, hand-written assembly in the decompilation (ASM_FUNC in src/core/0012E110.c), in
+/* Going Commando's libmpeg DMA interrupt handlers, hand-written assembly in the decompilation (ASM_FUNC in src/core/mpeg/mpeg_send_data_to_ipu.c), in
  * C, written from what the routine's instructions do and in their order; handdiff.py checks it
  * against hostgen's translation of the retail routine. Its own file because hostgen gives a hand
  * file to the decompilation unit that declares its functions (mpeg.c has the rest).

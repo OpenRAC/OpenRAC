@@ -27,15 +27,15 @@
   "about": "Function pairs taken as they are where nothing else pairs them: the primary's name, the release's (in the release's names), the evidence.",
   "func_L00_003A09F8": {
    "is": "func_L00_003A3FC8",
-   "why": "The PAL decompilation's DrawTiledScreenOverlay_pal (src/pal/levels/shared/L00_003A3FC8-tile.c) tiles the same texture for the Visibomb watcher, with the PAL signal-loss duration."
+   "why": "The PAL decompilation's DrawTiledScreenOverlay_pal (src/pal/levels/shared/render/draw_tiled_screen_overlay.c) tiles the same texture for the Visibomb watcher, with the PAL signal-loss duration."
   },
   "func_002B88F0": {
    "is": "func_002B94A8",
-   "why": "pad_decode_reading: PAL's poll_pad_device_state (func_PAL_002B91B0, src/pal/game/002B91B0-g8.c, paired with func_002B85F8) hands its report to its own reader, func_PAL_002B94A8 (src/pal/game/002B94A8.c), where v1.01's calls func_002B88F0; the port's poll (rac2/host/pad_state.c) calls the release's reader"
+   "why": "pad_decode_reading: PAL's poll_pad_device_state (func_PAL_002B91B0, src/pal/game/system/poll_pad_device_state.c, paired with func_002B85F8) hands its report to its own reader, func_PAL_002B94A8 (src/pal/game/system/pad_decode_reading.c), where v1.01's calls func_002B88F0; the port's poll (rac2/host/pad_state.c) calls the release's reader"
   },
   "func_002A05A8": {
    "is": "game_FUN_002A0F68",
-   "why": "MobyAnimAdvance's caller in the moby loop: PAL's moby_update_live_mobys (func_L00_0032F058) calls game_FUN_002A0F68 where v1.01's calls func_002A05A8 (src/pal/game/002A0F68.c, the PAL copy of the routine); func_002A0F68 itself has no C on PAL"
+   "why": "MobyAnimAdvance's caller in the moby loop: PAL's moby_update_live_mobys (func_L00_0032F058) calls game_FUN_002A0F68 where v1.01's calls func_002A05A8 (src/pal/game/assembly/asm_002a0f68.c, the PAL copy of the routine); func_002A0F68 itself has no C on PAL"
   },
   "func_0027F640": {
    "is": "func_0027FB48",
@@ -43,47 +43,47 @@
   },
   "func_L01_003CEDA0": {
    "is": "func_L01_003D2EF0",
-   "why": "rac2-decomp's func_PAL_L01_003D2EF0 (src/pal/levels/01_oozla/L01_003D2EF0.c), its PAL copy: the same C with this release's constants and calls, built to the release's bytes"
+   "why": "rac2-decomp's func_PAL_L01_003D2EF0 (src/pal/levels/01_oozla/cutscene_trigger_update.c), its PAL copy: the same C with this release's constants and calls, built to the release's bytes"
   },
   "func_L01_003D2E50": {
    "is": "func_L01_003D7098",
-   "why": "rac2-decomp's func_PAL_L01_003D7098 (src/pal/levels/01_oozla/L01_003D7098.c), its PAL copy: the same C with this release's constants and calls, built to the release's bytes"
+   "why": "rac2-decomp's func_PAL_L01_003D7098 (src/pal/levels/01_oozla/item_vendor_update.c), its PAL copy: the same C with this release's constants and calls, built to the release's bytes"
   },
   "func_L01_00416440": {
    "is": "func_L01_0041B900",
-   "why": "rac2-decomp's func_PAL_L01_0041B900 (src/pal/levels/01_oozla/L01_0041B900-cc-g8.c), its PAL copy: the same C with this release's constants and calls, built to the release's bytes"
+   "why": "rac2-decomp's func_PAL_L01_0041B900 (src/pal/levels/01_oozla/gold_bolt_update.c), its PAL copy: the same C with this release's constants and calls, built to the release's bytes"
   },
   "func_L04_00434BB0": {
    "is": "func_L04_00439C28",
-   "why": "rac2-decomp's func_PAL_L04_00439C28 (src/pal/levels/04_barlow/L04_00439C28-sale-g8.c), its PAL copy: the same C with this release's constants and calls, built to the release's bytes"
+   "why": "rac2-decomp's func_PAL_L04_00439C28 (src/pal/levels/04_barlow/barlow_item_vendor_update.c), its PAL copy: the same C with this release's constants and calls, built to the release's bytes"
   },
   "func_L04_00456628": {
    "is": "func_L04_0045C268",
-   "why": "rac2-decomp's func_PAL_L04_0045C268 (src/pal/levels/04_barlow/L04_0045B130.c), its PAL copy: the same C with this release's constants and calls, built to the release's bytes"
+   "why": "rac2-decomp's func_PAL_L04_0045C268 (src/pal/levels/04_barlow/barlow_encounter_trigger_update.c), its PAL copy: the same C with this release's constants and calls, built to the release's bytes"
   },
   "func_L03_003F09C0": {
    "is": "func_L03_003F5090",
-   "why": "rac2-decomp's func_PAL_L03_003F5090 (src/pal/levels/03_endako/L03_003F5090-help-g8.c), its PAL copy: the same C with this release's constants and calls, built to the release's bytes"
+   "why": "rac2-decomp's func_PAL_L03_003F5090 (src/pal/levels/03_endako/endako_help_voice_update.c), its PAL copy: the same C with this release's constants and calls, built to the release's bytes"
   },
   "func_L08_0040E9B8": {
    "is": "func_L08_004137E8",
-   "why": "rac2-decomp's func_PAL_L08_004137E8 (src/pal/levels/08_tabora/L08_004137E8.c), its PAL copy: the same C with this release's constants and calls, built to the release's bytes"
+   "why": "rac2-decomp's func_PAL_L08_004137E8 (src/pal/levels/08_tabora/glider_update.c), its PAL copy: the same C with this release's constants and calls, built to the release's bytes"
   },
   "func_L11_004618C0": {
    "is": "func_L11_004676D0",
-   "why": "rac2-decomp's func_PAL_L11_004676D0 (src/pal/levels/11_joba/L11_004676D0-g8.c), its PAL copy: the same C with this release's constants and calls, built to the release's bytes"
+   "why": "rac2-decomp's func_PAL_L11_004676D0 (src/pal/levels/11_joba/joba_purchase_controller_update.c), its PAL copy: the same C with this release's constants and calls, built to the release's bytes"
   },
   "func_L11_003F8510": {
    "is": "func_L11_003FCA30",
-   "why": "rac2-decomp's func_PAL_L11_003FCA30 (src/pal/levels/11_joba/L11_003FCA30-g8.c), its PAL copy: the same C with this release's constants and calls, built to the release's bytes"
+   "why": "rac2-decomp's func_PAL_L11_003FCA30 (src/pal/levels/11_joba/joba_dialogue_actor_update.c), its PAL copy: the same C with this release's constants and calls, built to the release's bytes"
   },
   "func_L18_003F90A0": {
    "is": "func_L18_003FD180",
-   "why": "rac2-decomp's func_PAL_L18_003FD180 (src/pal/levels/18_damosel/L18_003FD180-sw-g8.c), its PAL copy: the same C with this release's constants and calls, built to the release's bytes"
+   "why": "rac2-decomp's func_PAL_L18_003FD180 (src/pal/levels/18_damosel/damosel_group_trigger_update.c), its PAL copy: the same C with this release's constants and calls, built to the release's bytes"
   },
   "func_L18_00440718": {
    "is": "func_L18_00445BB0",
-   "why": "rac2-decomp's func_PAL_L18_00445BB0 (src/pal/levels/18_damosel/L18_00445BB0-cc-g8.c), its PAL copy: the same C with this release's constants and calls, built to the release's bytes"
+   "why": "rac2-decomp's func_PAL_L18_00445BB0 (src/pal/levels/18_damosel/parts_purchase_npc_update.c), its PAL copy: the same C with this release's constants and calls, built to the release's bytes"
   },
   "func_001158F8": {
    "is": "func_001158F8",
@@ -95,11 +95,11 @@
   },
   "func_L08_0041EBF8": {
    "is": "func_L08_00423EA0",
-   "why": "The PAL mining vehicle update in src/pal/levels/shared/L08_00423EA0-g8.c; same thrust sequence, including both signed scales, with PAL timing constants. Host wrapper calls the original body."
+   "why": "The PAL mining vehicle update in src/pal/levels/shared/vehicles/mining_vehicle_update.c; same thrust sequence, including both signed scales, with PAL timing constants. Host wrapper calls the original body."
   },
   "func_0033ED88": {
    "is": "func_00340D78",
-   "why": "The PAL ship statistics draw in src/pal/game/0033D838-g84.c; same three global counts with larger widgets and shifted label IDs. Host replacement uses release-specific fields and preserves the original when disabled."
+   "why": "The PAL ship statistics draw in src/pal/game/ui/display/info_panel_draw_counters.c; same three global counts with larger widgets and shifted label IDs. Host replacement uses release-specific fields and preserves the original when disabled."
   }
  },
  "constants": {
@@ -118,15 +118,15 @@
   },
   "MEGATURRET_PAL": {
    "value": "1",
-   "why": "PAL's own Mega Turret update (func_PAL_00307CE8, src/pal/game/00307900-sw-g8.c) steps the unfold 1.2 frames a tick and never meets its 6.5: the port's optional fix (host/megaturret_pal.c)"
+   "why": "PAL's own Mega Turret update (func_PAL_00307CE8, src/pal/game/weapons/megaturret_update.c) steps the unfold 1.2 frames a tick and never meets its 6.5: the port's optional fix (host/megaturret_pal.c)"
   },
   "MAP_MARKERS": {
    "value": "1",
-   "why": "PAL's map (func_PAL_00296870, src/pal/game/00296870-map-g8.c) is v1.01's DrawMapOverlay C, which draws no Mapper markers: the port draws v2.00's (host/map_markers.c)"
+   "why": "PAL's map (func_PAL_00296870, src/pal/game/render/draw_map_overlay.c) is v1.01's DrawMapOverlay C, which draws no Mapper markers: the port draws v2.00's (host/map_markers.c)"
   },
   "BOARD_HINT_TEXT": {
    "value": "-1",
-   "why": "the Electrolyzer board's draw (menu_draw_challenge, v1.01's func_L02_003C43F0) is func_PAL_L02_003C80F8 (src/pal/levels/shared/L02_003C80F8-menu-g8.c), which draws its top line in the small font: no text of the third font to move"
+   "why": "the Electrolyzer board's draw (menu_draw_challenge, v1.01's func_L02_003C43F0) is func_PAL_L02_003C80F8 (src/pal/levels/shared/ui/menus/menu_draw_challenge.c), which draws its top line in the small font: no text of the third font to move"
   },
   "BOARD_MISS_TEXT": {
    "value": "-1",
@@ -168,7 +168,7 @@
    "src/levels/shared/L00_002B5A88-qcopy.c": {
     "func_V1_L00_002B55F0_1": {
      "is": "func_L00_002B5518",
-     "why": "rac2-decomp's func_PAL_L00_002B5518 (src/pal/levels/shared/L00_002B5518-cc.c) is its PAL copy of func_L00_002B55F0, which the release table could not pair (the C calls it by its _1 spelling, which the release's build gave no value); call_copies.tsv pairs this caller's call with it in every level (func_L00_002B59B0 -> func_L00_002B5518 at level 0). Without it the hero's position history copies a stale ring entry over his position every tick and he falls to 0,0,0"
+     "why": "rac2-decomp's func_PAL_L00_002B5518 (src/pal/levels/shared/hero/hero_push_out_of_collisions.c) is its PAL copy of func_L00_002B55F0, which the release table could not pair (the C calls it by its _1 spelling, which the release's build gave no value); call_copies.tsv pairs this caller's call with it in every level (func_L00_002B59B0 -> func_L00_002B5518 at level 0). Without it the hero's position history copies a stale ring entry over his position every tick and he falls to 0,0,0"
     }
    },
    "src/pal/levels/shared/L00_003BEE68-cc.c": {
@@ -202,71 +202,71 @@
    "src/pal/levels/10_hrugis_cloud/L10_00318BA0.c": {
     "func_V1_L05_00419CC8": {
      "is": "func_L05_0041EA08",
-     "why": "rac2-decomp's func_PAL_L05_0041EA08 (src/pal/levels/shared/L05_0041EA08-cc-g8.c) is its PAL copy of func_L05_00419CC8 (the same C at 50 Hz), which the release table could not pair; this PAL file calls it by the v1.01 name. Without it levels 10 and 15 run v1.01's copy, which takes level 5's address of its callback (an unknown call, 0x0041EF88) and steps at 60 Hz"
+     "why": "rac2-decomp's func_PAL_L05_0041EA08 (src/pal/levels/shared/moby/groups/moby_spawn_shot_effect.c) is its PAL copy of func_L05_00419CC8 (the same C at 50 Hz), which the release table could not pair; this PAL file calls it by the v1.01 name. Without it levels 10 and 15 run v1.01's copy, which takes level 5's address of its callback (an unknown call, 0x0041EF88) and steps at 60 Hz"
     }
    },
    "src/pal/levels/15_gorn/L15_00316F78-effects-g8.c": {
     "func_V1_L05_00419CC8": {
      "is": "func_L05_0041EA08",
-     "why": "rac2-decomp's func_PAL_L05_0041EA08 (src/pal/levels/shared/L05_0041EA08-cc-g8.c) is its PAL copy of func_L05_00419CC8 (the same C at 50 Hz), which the release table could not pair; this PAL file calls it by the v1.01 name. Without it levels 10 and 15 run v1.01's copy, which takes level 5's address of its callback (an unknown call, 0x0041EF88) and steps at 60 Hz"
+     "why": "rac2-decomp's func_PAL_L05_0041EA08 (src/pal/levels/shared/moby/groups/moby_spawn_shot_effect.c) is its PAL copy of func_L05_00419CC8 (the same C at 50 Hz), which the release table could not pair; this PAL file calls it by the v1.01 name. Without it levels 10 and 15 run v1.01's copy, which takes level 5's address of its callback (an unknown call, 0x0041EF88) and steps at 60 Hz"
     }
    },
    "src/game/002AA800.c": {
     "F500f9762_FUN_00283CE0": {
      "is": "func_002845A0",
-     "why": "v1.01's C of gfx_start_color_fade and its sibling (func_002AB800, func_002AB8C0: PAL's FUN_002AC290, FUN_002AC3C0) calls IntToFloat (v1.01 func_00283CE0) by its F500f9762_ spelling, which PAL's build gives no value (PAL builds its own copies, src/pal/game/002AC290.c), so the view would keep v1.01's address, another function in PAL (PAL's 0x00283CE0); PAL's own code at 0x002AC290 calls 0x002845A0 here"
+     "why": "v1.01's C of gfx_start_color_fade and its sibling (func_002AB800, func_002AB8C0: PAL's FUN_002AC290, FUN_002AC3C0) calls IntToFloat (v1.01 func_00283CE0) by its F500f9762_ spelling, which PAL's build gives no value (PAL builds its own copies, src/pal/game/render/gfx_start_color_fade.c), so the view would keep v1.01's address, another function in PAL (PAL's 0x00283CE0); PAL's own code at 0x002AC290 calls 0x002845A0 here"
     },
     "F500f9762_FUN_00283CF0": {
      "is": "func_002845B0",
-     "why": "v1.01's C of gfx_start_color_fade and its sibling (func_002AB800, func_002AB8C0: PAL's FUN_002AC290, FUN_002AC3C0) calls FloatToInt (v1.01 func_00283CF0) by its F500f9762_ spelling, which PAL's build gives no value (PAL builds its own copies, src/pal/game/002AC290.c), so the view would keep v1.01's address, another function in PAL (PAL's func_00283CF0 is mat_fast_helper_b, which returns nothing); PAL's own code at 0x002AC290 calls 0x002845B0 here"
+     "why": "v1.01's C of gfx_start_color_fade and its sibling (func_002AB800, func_002AB8C0: PAL's FUN_002AC290, FUN_002AC3C0) calls FloatToInt (v1.01 func_00283CF0) by its F500f9762_ spelling, which PAL's build gives no value (PAL builds its own copies, src/pal/game/render/gfx_start_color_fade.c), so the view would keep v1.01's address, another function in PAL (PAL's func_00283CF0 is mat_fast_helper_b, which returns nothing); PAL's own code at 0x002AC290 calls 0x002845B0 here"
     },
     "F500f9762_FUN_002A04B8": {
      "is": "func_002A0E78",
-     "why": "v1.01's C of gfx_start_color_fade and its sibling (func_002AB800, func_002AB8C0: PAL's FUN_002AC290, FUN_002AC3C0) calls get_moby_color (v1.01 func_002A04B8) by its F500f9762_ spelling, which PAL's build gives no value (PAL builds its own copies, src/pal/game/002AC290.c), so the view would keep v1.01's address, another function in PAL (PAL's 0x002A04B8); PAL's own code at 0x002AC290 calls 0x002A0E78 here"
+     "why": "v1.01's C of gfx_start_color_fade and its sibling (func_002AB800, func_002AB8C0: PAL's FUN_002AC290, FUN_002AC3C0) calls get_moby_color (v1.01 func_002A04B8) by its F500f9762_ spelling, which PAL's build gives no value (PAL builds its own copies, src/pal/game/render/gfx_start_color_fade.c), so the view would keep v1.01's address, another function in PAL (PAL's 0x002A04B8); PAL's own code at 0x002AC290 calls 0x002A0E78 here"
     }
    },
    "src/pal/levels/shared/L01_003E4058-sw-g8.c": {
     "ref_L00_003DD6A8_00": {
      "is": "func_L00_00327350",
-     "why": "PAL's levels' Spider Bot update (rac2-decomp src/pal/levels/shared/L01_003E4058-sw-g8.c) reuses the executable copy's ref_L00_003DD6A8_ names, which PAL's release table values with the executable's functions; each level's copy calls func_L00_00327350 here, not the executable's func_002B0C18"
+     "why": "PAL's levels' Spider Bot update (rac2-decomp src/pal/levels/shared/enemies/spider_bot_update_2.c) reuses the executable copy's ref_L00_003DD6A8_ names, which PAL's release table values with the executable's functions; each level's copy calls func_L00_00327350 here, not the executable's func_002B0C18"
     },
     "ref_L00_003DD6A8_12": {
      "is": "func_L00_003BBCE0",
-     "why": "PAL's levels' Spider Bot update (rac2-decomp src/pal/levels/shared/L01_003E4058-sw-g8.c) reuses the executable copy's ref_L00_003DD6A8_ names, which PAL's release table values with the executable's functions; each level's copy calls helper_set_active_flag (func_L00_003BBCE0) here, not the executable's moby_set_linked_flag (func_003188B8). The executable's reads its pointer at 0x001AF8F0, a float (0.04) in Todano, so the bot's blast crashed reading 0x3D23D772"
+     "why": "PAL's levels' Spider Bot update (rac2-decomp src/pal/levels/shared/enemies/spider_bot_update_2.c) reuses the executable copy's ref_L00_003DD6A8_ names, which PAL's release table values with the executable's functions; each level's copy calls helper_set_active_flag (func_L00_003BBCE0) here, not the executable's moby_set_linked_flag (func_003188B8). The executable's reads its pointer at 0x001AF8F0, a float (0.04) in Todano, so the bot's blast crashed reading 0x3D23D772"
     },
     "ref_L00_003DD6A8_18": {
      "is": "func_L00_002C4480",
-     "why": "PAL's levels' Spider Bot update (rac2-decomp src/pal/levels/shared/L01_003E4058-sw-g8.c) calls the level's own hero state change when the bot lands (28: the hero steers the bot) and when it ends (0); PAL's release table values the name with the executable's empty level hook func_PAL_0026F5B8, which the levels' copies never call (each jals its level's function: func_L11_002D9038 in Joba, func_L12_002C8C58 in Todano). Named so, the hero never took control: the next update saw game mode 28 missing and blew the bot up at once, without its blast (T-101). func_L00_002C4480 is this call's row in call_copies.tsv, so each level reaches its own copy's target"
+     "why": "PAL's levels' Spider Bot update (rac2-decomp src/pal/levels/shared/enemies/spider_bot_update_2.c) calls the level's own hero state change when the bot lands (28: the hero steers the bot) and when it ends (0); PAL's release table values the name with the executable's empty level hook func_PAL_0026F5B8, which the levels' copies never call (each jals its level's function: func_L11_002D9038 in Joba, func_L12_002C8C58 in Todano). Named so, the hero never took control: the next update saw game mode 28 missing and blew the bot up at once, without its blast (T-101). func_L00_002C4480 is this call's row in call_copies.tsv, so each level reaches its own copy's target"
     },
     "ref_L00_003DD6A8_25": {
      "is": "func_L00_003E3248",
-     "why": "PAL's levels' Spider Bot update (rac2-decomp src/pal/levels/shared/L01_003E4058-sw-g8.c) reuses the executable copy's ref_L00_003DD6A8_ names, which PAL's release table values with the executable's functions; each level's copy calls func_L00_003E3248 here, not the executable's func_00329208"
+     "why": "PAL's levels' Spider Bot update (rac2-decomp src/pal/levels/shared/enemies/spider_bot_update_2.c) reuses the executable copy's ref_L00_003DD6A8_ names, which PAL's release table values with the executable's functions; each level's copy calls func_L00_003E3248 here, not the executable's func_00329208"
     },
     "ref_L00_003DD6A8_41": {
      "is": "func_L00_003E20B8",
-     "why": "PAL's levels' Spider Bot update (rac2-decomp src/pal/levels/shared/L01_003E4058-sw-g8.c) hands the bot's timer drawing to func_0029C0F0 by address; each level's copy forms its own copy's address (func_L00_003E20B8: 0x003FA7E0 in Joba), not the executable's func_00328190, which is other code while a level is loaded"
+     "why": "PAL's levels' Spider Bot update (rac2-decomp src/pal/levels/shared/enemies/spider_bot_update_2.c) hands the bot's timer drawing to func_0029C0F0 by address; each level's copy forms its own copy's address (func_L00_003E20B8: 0x003FA7E0 in Joba), not the executable's func_00328190, which is other code while a level is loaded"
     }
    },
    "src/pal/levels/shared/L00_003E1874-sw-g8.c": {
     "ref_L00_003DD6A8_00": {
      "is": "func_L00_00327350",
-     "why": "PAL's levels 0 and 4 Spider Bot update (rac2-decomp src/pal/levels/shared/L00_003E1874-sw-g8.c) reuses the executable copy's ref_L00_003DD6A8_ names, which PAL's release table values with the executable's functions; each level's copy calls func_L00_00327350 here, not the executable's func_002B0C18"
+     "why": "PAL's levels 0 and 4 Spider Bot update (rac2-decomp src/pal/levels/shared/enemies/spider_bot_update.c) reuses the executable copy's ref_L00_003DD6A8_ names, which PAL's release table values with the executable's functions; each level's copy calls func_L00_00327350 here, not the executable's func_002B0C18"
     },
     "ref_L00_003DD6A8_12": {
      "is": "func_L00_003BBCE0",
-     "why": "PAL's levels 0 and 4 Spider Bot update (rac2-decomp src/pal/levels/shared/L00_003E1874-sw-g8.c) reuses the executable copy's ref_L00_003DD6A8_ names, which PAL's release table values with the executable's functions; each level's copy calls helper_set_active_flag (func_L00_003BBCE0) here, not the executable's moby_set_linked_flag (func_003188B8). The executable's reads its pointer at 0x001AF8F0, a float (0.04) in Todano, so the bot's blast crashed reading 0x3D23D772"
+     "why": "PAL's levels 0 and 4 Spider Bot update (rac2-decomp src/pal/levels/shared/enemies/spider_bot_update.c) reuses the executable copy's ref_L00_003DD6A8_ names, which PAL's release table values with the executable's functions; each level's copy calls helper_set_active_flag (func_L00_003BBCE0) here, not the executable's moby_set_linked_flag (func_003188B8). The executable's reads its pointer at 0x001AF8F0, a float (0.04) in Todano, so the bot's blast crashed reading 0x3D23D772"
     },
     "ref_L00_003DD6A8_18": {
      "is": "func_L00_002C4480",
-     "why": "PAL's levels 0 and 4 Spider Bot update (rac2-decomp src/pal/levels/shared/L00_003E1874-sw-g8.c) calls the level's own hero state change when the bot lands (28: the hero steers the bot) and when it ends (0); PAL's release table values the name with the executable's empty level hook func_PAL_0026F5B8, which the levels' copies never call (each jals its level's function: func_L11_002D9038 in Joba, func_L12_002C8C58 in Todano). Named so, the hero never took control: the next update saw game mode 28 missing and blew the bot up at once, without its blast (T-101). func_L00_002C4480 is this call's row in call_copies.tsv, so each level reaches its own copy's target"
+     "why": "PAL's levels 0 and 4 Spider Bot update (rac2-decomp src/pal/levels/shared/enemies/spider_bot_update.c) calls the level's own hero state change when the bot lands (28: the hero steers the bot) and when it ends (0); PAL's release table values the name with the executable's empty level hook func_PAL_0026F5B8, which the levels' copies never call (each jals its level's function: func_L11_002D9038 in Joba, func_L12_002C8C58 in Todano). Named so, the hero never took control: the next update saw game mode 28 missing and blew the bot up at once, without its blast (T-101). func_L00_002C4480 is this call's row in call_copies.tsv, so each level reaches its own copy's target"
     },
     "ref_L00_003DD6A8_25": {
      "is": "func_L00_003E3248",
-     "why": "PAL's levels 0 and 4 Spider Bot update (rac2-decomp src/pal/levels/shared/L00_003E1874-sw-g8.c) reuses the executable copy's ref_L00_003DD6A8_ names, which PAL's release table values with the executable's functions; each level's copy calls func_L00_003E3248 here, not the executable's func_00329208"
+     "why": "PAL's levels 0 and 4 Spider Bot update (rac2-decomp src/pal/levels/shared/enemies/spider_bot_update.c) reuses the executable copy's ref_L00_003DD6A8_ names, which PAL's release table values with the executable's functions; each level's copy calls func_L00_003E3248 here, not the executable's func_00329208"
     },
     "ref_L00_003DD6A8_41": {
      "is": "func_L00_003E20B8",
-     "why": "PAL's levels 0 and 4 Spider Bot update (rac2-decomp src/pal/levels/shared/L00_003E1874-sw-g8.c) hands the bot's timer drawing to func_0029C0F0 by address; each level's copy forms its own copy's address (func_L00_003E20B8: 0x003FA7E0 in Joba), not the executable's func_00328190, which is other code while a level is loaded"
+     "why": "PAL's levels 0 and 4 Spider Bot update (rac2-decomp src/pal/levels/shared/enemies/spider_bot_update.c) hands the bot's timer drawing to func_0029C0F0 by address; each level's copy forms its own copy's address (func_L00_003E20B8: 0x003FA7E0 in Joba), not the executable's func_00328190, which is other code while a level is loaded"
     }
    }
   },

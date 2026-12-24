@@ -14,9 +14,10 @@ addresses, sizes and hashes only; pack refuses anything else, so no retail bytes
   python3 tools/facts.py check DECOMP [VERSION...] [--commit SHA]         is every bundle published?
 
 DECOMP is a folder under games/ (rac2/decomp). The commit is the source's HEAD (default: the pin).
-Bundles are assets of the GitHub release DECOMP_FACTS_TAG of OpenRAC: <decomp>-<commit>-<version>.zip
-(rac2-decomp-4ea93cea...-pal.zip). OPENRAC_FACTS_URL replaces the download address (a file:// URL
-works); GH_TOKEN or GITHUB_TOKEN (else `gh auth token`) is used to upload.
+Bundles are files of the release `decomp-facts` of OpenRAC on git.openrac.dev:
+<decomp>-<commit>-<version>.zip (rac2-decomp-4ea93cea...-pal.zip). Downloading needs no account.
+OPENRAC_FACTS_URL replaces the download address (a file:// URL works). Uploading needs a token of
+git.openrac.dev that may write the repository, in FORGEJO_REPO_TOKEN (as tools/forge.py).
 
 The table tools call root(): a local build of the commit wins; else the bundle, fetched into
 build/facts/ and checked, is handed back as a folder that looks like the decomp (its build/ in it).
@@ -38,13 +39,13 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+import forge_release
+
 ROOT = Path(__file__).resolve().parents[1]
 TOOL_VERSION = 1
 FORMAT = 1
-REPOSITORY = "OpenRAC/OpenRAC"
 RELEASE_TAG = "decomp-facts"
 CACHE = ROOT / "build" / "facts"
-API = "https://api.github.com"
 
 # What each decomp's bundles hold, by version: the version's build folder (relative to the decomp)
 # and the globs of files under it the table tools read. A decomp no tool reads a build of has none.
@@ -217,7 +218,8 @@ def unpack(data: bytes, decomp: str, commit: str, version: str, dest: Path) -> P
 
 
 def download_url(name: str) -> str:
-    base = os.environ.get("OPENRAC_FACTS_URL") or f"https://github.com/{REPOSITORY}/releases/download/{RELEASE_TAG}"
+    base = os.environ.get("OPENRAC_FACTS_URL") or (
+        f"{forge_release.SERVER}/{forge_release.REPO}/releases/download/{RELEASE_TAG}")
     return f"{base.rstrip('/')}/{name}"
 
 
@@ -237,8 +239,7 @@ def download(name: str) -> bytes | None:
 
 
 def is_published(name: str) -> bool:
-    """Whether the bundle is at its download address. GitHub's API is not asked: it allows an address
-    60 requests an hour without a token, which CI's machines share."""
+    """Whether the bundle is at its download address."""
     try:
         with urllib.request.urlopen(urllib.request.Request(download_url(name), method="HEAD"), timeout=120):
             return True
@@ -288,45 +289,16 @@ def root(source: Path, decomp: str, version: str, commit: str | None = None) -> 
 
 # --- publishing ---------------------------------------------------------------------------------
 
-def token() -> str:
-    for var in ("GH_TOKEN", "GITHUB_TOKEN"):
-        if os.environ.get(var):
-            return os.environ[var]
-    try:
-        r = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True)
-        if r.returncode == 0 and r.stdout.strip():
-            return r.stdout.strip()
-    except FileNotFoundError:
-        pass
-    raise FactsError("facts: no GitHub token: set GH_TOKEN, or log in with `gh auth login`")
-
-
-def api(method: str, url: str, body: bytes | None = None, content_type: str = "application/json") -> dict | None:
-    headers = {"Accept": "application/vnd.github+json", "User-Agent": "openrac-facts",
-               "Authorization": f"Bearer {token()}"}
-    if body is not None:
-        headers["Content-Type"] = content_type
-    req = urllib.request.Request(url, data=body, method=method, headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=300) as r:
-            text = r.read()
-            return json.loads(text) if text else None
-    except urllib.error.HTTPError as e:
-        if e.code == 404:
-            return None
-        raise FactsError(f"facts: {method} {url}: HTTP {e.code}: {e.read()[:200]!r}") from None
-
-
 def release() -> dict:
     """The release that holds the bundles (made, as a pre-release, when there is none)."""
-    rel = api("GET", f"{API}/repos/{REPOSITORY}/releases/tags/{RELEASE_TAG}")
-    if rel is None:
-        body = {"tag_name": RELEASE_TAG, "name": "Decomp build facts", "prerelease": True,
-                "target_commitish": "develop",
-                "body": "Build facts of the decomps (tools/facts.py): names, addresses, sizes and hashes; "
-                        "no retail bytes. Do not delete."}
-        rel = api("POST", f"{API}/repos/{REPOSITORY}/releases", json.dumps(body).encode())
-    return rel
+    if not os.environ.get("FORGEJO_REPO_TOKEN"):
+        raise FactsError(f"facts: set FORGEJO_REPO_TOKEN to a token of {forge_release.SERVER} that may write "
+                         f"{forge_release.REPO} (Settings, Applications)")
+    found = forge_release.call("GET", forge_release.repo("releases", "tags", RELEASE_TAG), ok_missing=True)
+    return found or forge_release.call("POST", forge_release.repo("releases"), body={
+        "tag_name": RELEASE_TAG, "name": "Decomp build facts", "prerelease": True, "target_commitish": "develop",
+        "body": "Build facts of the decomps (tools/facts.py): names, addresses, sizes and hashes; "
+                "no retail bytes. Do not delete."})
 
 
 def missing(decomp: str, commit: str, versions: list[str] | None = None) -> list[str]:
@@ -346,8 +318,8 @@ def publish(decomp: str, version: str, source: Path, allow_dirty: bool = False) 
             raise FactsError(f"facts: {name} is published with other files: a build of one commit "
                              f"gave two results; delete the asset by hand if the new one is right")
         return f"{name}: already published, the same"
-    upload = rel["upload_url"].split("{")[0] + f"?name={name}"
-    api("POST", upload, data, "application/zip")
+    forge_release.call("POST", f"{forge_release.repo('releases', rel['id'], 'assets')}?name={name}", data=data,
+                       headers={"Content-Type": "application/octet-stream"})
     return f"{name}: published ({len(data)} bytes)"
 
 
@@ -398,7 +370,7 @@ def main(argv: list[str] | None = None) -> int:
                       f"{args.decomp} {commit}", file=sys.stderr)
                 return 1
             print(f"facts: {args.decomp} {commit[:10]}: every bundle is published")
-    except FactsError as e:
+    except (FactsError, forge_release.ForgeError) as e:
         print(e, file=sys.stderr)
         return 1
     return 0

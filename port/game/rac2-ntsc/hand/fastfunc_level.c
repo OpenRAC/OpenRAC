@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (c) 2026 the OpenRAC contributors */
-/* The level programs' copies of six fastfunc routines (src/levels/shared/L00_002E5918.c, level 0's
+/* The level programs' copies of six fastfunc routines (src/levels/shared/render/gfx_call_engine_routine.c, level 0's
  * places; hostgen gives each level's copy the same C): the same instructions as the boot's
  * func_00282890 .. func_00282938 (fastfunc.c), which see. Not in "ps2_float": plain host floats, as
  * hostgen's translation of them. In v1.01's names ("primary_hand"). */

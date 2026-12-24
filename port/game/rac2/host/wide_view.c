@@ -63,7 +63,7 @@ static void run_list(void (*run)(void)) {
     wide_run_list(run, wider, taller);
 }
 
-/* A draw callback list's run, as the game's runners (src/game/0027B948.c: the count read again before
+/* A draw callback list's run, as the game's runners (src/game/render/reset_gs_registers_pr.c: the count read again before
  * each call, as a callback may add one), with each callback's argument kept as the owner of the world
  * quads it draws (render.c, draw_owner.h): most are a moby's own effects, given the moby. */
 uint32_t rac2_draw_list;

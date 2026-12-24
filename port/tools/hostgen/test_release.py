@@ -13,6 +13,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import decomp_view  # noqa: E402
 import prep  # noqa: E402
 import release  # noqa: E402
 import release_carry  # noqa: E402
@@ -202,7 +203,7 @@ class ReleaseNames(unittest.TestCase):
 
     def test_committed_tables_leave_out_every_definition(self):
         # Each carried release's table against the decompilation CI checks out (no disc needed).
-        source = REPO / "games" / "rac2" / "decomp"
+        source = self.enterContext(decomp_view.address_view(REPO / "games" / "rac2" / "decomp", "rac2"))
         tables = {}
         for game in ("rac2-pal", "rac2-ntsc2"):
             config = REPO / "port" / "game" / game / "hostgen.json"

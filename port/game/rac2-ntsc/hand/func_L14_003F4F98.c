@@ -2,8 +2,8 @@
 /* Copyright (c) 2026 the OpenRAC contributors */
 
 /* Aranos Prison's help prompts and its wrench upgrade (level 14, 0x003F4F98): the decompilation's
- * C (src/levels/14_aranos_prison/L14_003F4F98.c) with USA v2.00's test of the upgrade
- * (src/us2/levels/14_aranos_prison/L14_003F64DC.c; PAL's L14_003F9660.c is the same). USA v1.01
+ * C (src/levels/14_aranos_prison/help_prompt_update.c) with USA v2.00's test of the upgrade
+ * (src/us2/levels/14_aranos_prison/help_prompt_update.c; PAL's L14_003F9660.c is the same). USA v1.01
  * counts the wrench upgraded from level 2 on, which challenge mode's wrench (3 from the start, 4
  * after Tabora) always is: the upgrade hides itself at once and never gives level 5, the
  * OmniWrench 12000. v2.00 and PAL test against the level the upgrade gives (2, or 5 in challenge

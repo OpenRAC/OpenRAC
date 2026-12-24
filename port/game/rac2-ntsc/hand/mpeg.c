@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (c) 2026 the OpenRAC contributors */
 /* Going Commando's libmpeg routines that the decompilation keeps as hand-written assembly (ASM_FUNC in
- * src/core/00129450.c), in C: the software motion compensation that
+ * src/core/mpeg/mpeg_decode_macroblock_motion.c), in C: the software motion compensation that
  * builds a macroblock's prediction with the EE's multimedia instructions and the empty hook beside it
  * (mpeg_spr.c and mpeg_csc.c have the DMA routines). Each was written from what the routine's
  * instructions do and in their order (loads before the stores that follow them, each field of the

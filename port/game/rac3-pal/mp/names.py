@@ -38,7 +38,7 @@ NTSC = PAL.parent / "rac3-ntsc"
 PAIRS = NTSC / "release/mp_pairs.json"
 
 sys.path.insert(0, str(ROOT / "port/tools/hostgen"))
-from rac3_source import address_paths, address_view  # noqa: E402
+from decomp_view import address_paths, address_view  # noqa: E402
 from release_carry_rac3 import MpNames, Names  # noqa: E402
 
 # The port files that refer to the game by address (each path is under port/game/rac3-pal).
@@ -59,7 +59,7 @@ ADDR8_RE = re.compile(r"\b([0-9A-F]{8})\b")
 class Decomp:
     """What rac3-decomp knows: its names, catalogue, and where each function's C lives."""
 
-    root: Path  # rac3_source's address view of the checkout
+    root: Path  # decomp_view's address view of the checkout
     named: dict[str, str] = field(default_factory=dict)  # a file's path there -> its path in the checkout
     names: dict[str, tuple[str, str, str]] = field(default_factory=dict)  # symbol -> (name, tier, evidence)
     mp_names: set[str] = field(default_factory=set)  # keys explicitly assigned to mp_core
@@ -809,7 +809,7 @@ def scan(d: Decomp) -> Port:
 def decomp_of(source: Path) -> Iterator[Decomp]:
     """What the checkout at SOURCE knows, read by address."""
     source = source.resolve()
-    with address_view(source) as view:
+    with address_view(source, "rac3") as view:
         yield Decomp.load(view, {address: path for path, address in address_paths(source).items()})
 
 

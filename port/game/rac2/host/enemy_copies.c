@@ -4,8 +4,8 @@
  * Going Commando: copies of a level's placed enemies for a mod (openrac_api moby_copy_check and
  * moby_copy, interface 1.25; play.c hands them to the mods). Everything here is read from the
  * game's own data, as the level's load leaves it (rac2-decomp: LoadLevelData, func_L00_00300618 in
- * src/levels/shared/L00_002FC7A0-00300618-g8.c; CreateMoby, func_0029EFD0 in src/game/0029DE38.c;
- * SetDeathBits, func_002A6C58 in src/game/002A0430.c).
+ * src/levels/shared/system/load_level_data.c; CreateMoby, func_0029EFD0 in src/game/ui/menus/menu_are_both_status_flags_set.c;
+ * SetDeathBits, func_002A6C58 in src/game/moby/moby_mark_table_entry_flagged.c).
  *
  * Which mobys. A copy is of a moby the level placed (its record in the gameplay file) whose class is
  * of the kind the bestiary counts (the class header's s16 at +0x46 is 5: SetDeathBits counts a kill
@@ -745,7 +745,7 @@ gaddr func_L00_00300618(int reload) {
 /* The level's moby groups at run time (LoadLevelData lays them out from section 0x50): per group a
  * list of pool indices (from g_moby_pool_start, the table's base), the last with 0x8000, and the
  * highest group (GetFirstMobyInGroup, GetNextMobyInGroup, moby_count_group_not_in_state in
- * src/game/002A7750.c). A squad's controller wakes, alerts and counts its members through the list,
+ * src/game/moby/moby_set_state.c). A squad's controller wakes, alerts and counts its members through the list,
  * so a copy that is not on it sleeps forever (0.4.1's copies: never drawn, never run). */
 #define GROUP_LISTS OPENRAC_DATA(RAC2_ADDR(0x001EE5A0u))
 #define GROUP_COUNT OPENRAC_DATA(RAC2_ADDR(0x001B1B78u))

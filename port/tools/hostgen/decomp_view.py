@@ -1,14 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 the OpenRAC contributors
-"""rac3-decomp by address: its files and names as the port's tables spell them.
+"""A decompilation by address: its files and names as the port's tables spell them.
 
-The decompilation gives its functions, data and files readable names, and keeps each one's address
-as its key (config/names.tsv, config/file_names.tsv). hostgen and the port's tables go by the keys:
-a level function's name and its file's say which level it is for, and they stay the same when a
-readable name changes. address_view makes a copy of the checkout with both put back.
+rac2-decomp and rac3-decomp give their files readable names and keep where each one's code is as its
+key (config/file_names.tsv); rac3-decomp's functions and data have theirs in config/names.tsv (rac2's
+are C macros, include/names.h, which hostgen reads as "aliases"). hostgen and the port's tables go by
+the keys: a level file's says which level it is for, and they stay the same when a readable name
+changes. address_view makes a copy of the checkout with them put back.
 
-    python3 port/tools/hostgen/rac3_source.py L01_0041BFE8.c   # the file an address names
-    python3 port/tools/hostgen/rac3_source.py src/levels/shared/ui/load_stashed_hud_banks.c   # its address
+    python3 port/tools/hostgen/decomp_view.py rac3 L01_0041BFE8.c   # the file an address names
+    python3 port/tools/hostgen/decomp_view.py rac3 src/levels/shared/ui/load_stashed_hud_banks.c   # its address
 """
 from __future__ import annotations
 
@@ -24,10 +25,12 @@ from pathlib import Path
 sys.path.insert(1, str(next(p for p in Path(__file__).resolve().parents if (p / "tools/openrac_common").is_dir()) / "tools"))
 from openrac_common import files  # noqa: E402
 
+# The games whose decompilation names its files.
+GAMES = ("rac2", "rac3")
 # The generated folders, which hold no C of the decompilation: the copy points at them.
 LINKED = ("asm", "baserom", "build")
 # A file the levels share says which level its addresses are of by its key only.
-SHARED = ("src/levels/shared", "src/us/levels/shared")
+SHARED = ("src/levels/shared", "src/us/levels/shared", "src/pal/levels/shared", "src/us2/levels/shared")
 _LEVEL_FILE = re.compile(r"(?:func_)?L\d\d_[0-9A-F]{8}")
 _FIRST_FUNCTION = re.compile(r"(?:localdecomp:start\s+|(?:INCLUDE_ASM|ASM_FUNC)\([^,]*,\s*)func_(L\d\d_[0-9A-F]{8})\b")
 
@@ -40,11 +43,13 @@ def address_paths(source: Path) -> dict[str, str]:
         return {}
     out = {}
     for line in table.read_text(encoding="utf-8").splitlines():
-        cols = line.split("\t")
-        if line.startswith("#") or len(cols) < 3 or cols[0] == "key":
+        # The path by address, then the path now (rac3-decomp writes the key before them).
+        cols = line.split("\t")[-2:]
+        if line.startswith("#") or len(cols) < 2:
             continue
-        if (source / cols[2]).is_file() and not (source / cols[1]).exists():
-            out[cols[2]] = cols[1]
+        keyed, present = cols
+        if (source / present).is_file() and not (source / keyed).exists():
+            out[present] = keyed
     # A shared file added since under its name: its first function's address, as the table's are.
     taken = set(out.values())
     for folder in SHARED:
@@ -69,24 +74,43 @@ def _link_folder(folder: Path, link: Path) -> None:
         link.symlink_to(folder, target_is_directory=True)
 
 
+def _exporter(source: Path) -> Path:
+    """The decompilation's own tool that puts its names back (rac3-decomp's)."""
+    return source / "tools/rename.py"
+
+
+def _export_names(source: Path, folder: Path) -> None:
+    """Write the files whose names the decompilation can put back to addresses under FOLDER."""
+    folder.mkdir()
+    exporter = _exporter(source)
+    if exporter.is_file():
+        # The decompilation's own exporter: only it knows which spellings are a program's and which
+        # keep a caller's suffix. (-B: the checkout is read-only, Python's bytecode cache included.)
+        subprocess.run([sys.executable, "-B", str(exporter), "--address-view", str(folder)],
+                       check=True, stdout=subprocess.DEVNULL)
+
+
+def _point_at_commit(source: Path, view: Path) -> None:
+    """The copy's HEAD is the checkout's: the tables say which commit they were made from."""
+    found = subprocess.run(["git", "rev-parse", "--absolute-git-dir"], cwd=source, capture_output=True, text=True)
+    if found.returncode == 0 and (source / ".git").exists():
+        (view / ".git").write_text(f"gitdir: {found.stdout.strip()}\n", encoding="utf-8")
+
+
 @contextmanager
-def address_view(source: Path, game: str = "rac3") -> Iterator[Path]:
-    """A read-only copy of the checkout with every file and name spelled by its address, for as long
-    as the context lasts. The checkout itself for the other games, and for a decompilation from
-    before it had names."""
-    exporter = source / "tools/rename.py"
-    if game != "rac3" or not exporter.is_file():
+def address_view(source: Path, game: str) -> Iterator[Path]:
+    """A read-only copy of GAME's checkout with every file and name spelled by its address, for as
+    long as the context lasts. The checkout itself for a game that has no names, and for a commit
+    from before it had them."""
+    named = _exporter(source).is_file() or (source / "config/file_names.tsv").is_file()
+    if game not in GAMES or not named:
         yield source
         return
-    with tempfile.TemporaryDirectory(prefix="rac3-addresses-") as directory:
+    with tempfile.TemporaryDirectory(prefix=f"{game}-addresses-") as directory:
         exported, view = Path(directory) / "exported", Path(directory) / "view"
-        exported.mkdir()
+        _export_names(source, exported)
         view.mkdir()
-        # The decompilation's own exporter puts the names back: only it knows which spellings are a
-        # program's and which keep a caller's suffix. It writes the files it changes. (-B: the
-        # checkout is read-only, Python's bytecode cache included.)
-        subprocess.run([sys.executable, "-B", str(exporter), "--address-view", str(exported)],
-                       check=True, stdout=subprocess.DEVNULL)
+        _point_at_commit(source, view)
         moved = address_paths(source)
         for top in sorted(source.iterdir()):
             if top.name.startswith("."):
@@ -105,11 +129,13 @@ def address_view(source: Path, game: str = "rac3") -> Iterator[Path]:
 
 def main() -> int:
     """Print the file each address path names, or the address path of each file."""
-    ap = argparse.ArgumentParser(description="A file of rac3-decomp by its address, or the address of a file.")
+    ap = argparse.ArgumentParser(description="A decompilation's file by its address, or the address of a file.")
+    ap.add_argument("game", choices=GAMES)
     ap.add_argument("path", nargs="+", help="L01_0041BFE8.c, with or without its folders, or the file it is now")
-    ap.add_argument("--source", type=Path, default=Path(__file__).resolve().parents[3] / "games/rac3/decomp")
+    ap.add_argument("--source", type=Path, help="the checkout (default: games/<game>/decomp)")
     args = ap.parse_args()
-    moved = address_paths(args.source.resolve())
+    source = args.source or Path(__file__).resolve().parents[3] / "games" / args.game / "decomp"
+    moved = address_paths(source.resolve())
     present = {address: rel for rel, address in moved.items()}
     # The port's comments and documents often give the file's name alone.
     present |= {address.rpartition("/")[2]: rel for address, rel in present.items()}

@@ -46,7 +46,7 @@ import data_refs  # noqa: E402
 import asmext  # noqa: E402
 import clangast  # noqa: E402
 import derived  # noqa: E402
-import rac3_source  # noqa: E402
+import decomp_view  # noqa: E402
 import release  # noqa: E402
 import retail  # noqa: E402
 import variant_check  # noqa: E402
@@ -54,7 +54,7 @@ import level_variants  # noqa: E402
 import ctype  # noqa: E402
 import patched_c  # noqa: E402
 import prep  # noqa: E402
-from lower import LEVEL_SHORT_MISS, OTHER_LEVEL, Unit, UnitReport  # noqa: E402
+from lower import LEVEL_SHORT_MISS, OTHER_LEVEL, STALE_JUMP_TABLE, Unit, UnitReport  # noqa: E402
 from program import Function, Program, Signature, callers_of_unprototyped, foreign_level, keep_place_levels, named_level, users_of_unresolved_derived, users_of_vu0_assembly, vu0_moves, _vu0_op, canon, cname, index_unit, prototype, inherit_results, uninherit_void_results, unbacked_results, merge, read_call_copies, read_level_twins, read_places, read_split_places, read_symbols, read_catalogue, params_from_declarations, widen_forwarded, widen_returns  # noqa: E402
 import program as program_module  # noqa: E402  (its NAME_PREFIX)
 
@@ -634,7 +634,7 @@ def units_of(root: Path, cfg: dict) -> list[str]:
     """The decompilation's C files to translate: those under the sources, less the skipped ones."""
     units = []
     # A checkout whose files have names is listed by their addresses, as the build names its own.
-    moved = rac3_source.address_paths(root) if cfg.get("game") == "rac3" else {}
+    moved = decomp_view.address_paths(root) if cfg.get("game") in decomp_view.GAMES else {}
     for src in cfg["sources"]:
         found = (p.relative_to(root).as_posix() for p in (root / src).rglob("*.c"))
         for rel in sorted((moved.get(rel, rel) for rel in found), key=Path):
@@ -1794,7 +1794,7 @@ def override_problems(root: Path, replacements: dict, overridden: set[str]) -> l
 
 def new_program(cfg: dict, source: Path, address_view: bool) -> Program:
     """The program's names, groups and symbol tables, read before any unit. ADDRESS_VIEW: SOURCE is
-    rac3_source's copy of a decompilation that gives them readable names."""
+    decomp_view's copy of a decompilation that gives them readable names."""
     program = Program()
     program.release_view = RELEASE is not None
     program.address_view = address_view
@@ -2742,7 +2742,7 @@ def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = Non
     started = time.time()
     if first is not None and prep_state(root) != first["prep"]:
         first = None
-    with rac3_source.address_view(source, cfg.get("game", "")) as view:
+    with decomp_view.address_view(source, cfg.get("game", "")) as view:
         refused = translate(args, cfg, view, view != source, out, digest, derived_table, started, vu0_refused, first)
     if isinstance(refused, int):
         return refused
@@ -2888,6 +2888,13 @@ def translate(args: argparse.Namespace, cfg: dict, source: Path, address_view: b
         print(f"hostgen: error: {unit}: {problem}; list its function in hostgen.json \"from_assembly\"",
               file=sys.stderr)
     if strays:
+        return 1
+    stale = [f for r in reports for f in r.functions if f.status == "stub" and f.reason.startswith(STALE_JUMP_TABLE)]
+    for f in stale:
+        # Its C would be left out for a table that is only out of date.
+        print(f"hostgen: error: {f.reason}: the decompilation renamed its labels; write the table's again "
+              "(port/tools/hostgen/jumptables.py)", file=sys.stderr)
+    if stale:
         return 1
     lost = lost_values(reports)
     for name, ops in lost.items():

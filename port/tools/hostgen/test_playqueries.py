@@ -12,14 +12,19 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+import decomp_view
 import playqueries
 import release
 
 ROOT=Path(__file__).resolve().parents[3]
 class QueryPoints(unittest.TestCase):
-    def test_all_twenty_two_points_cover_each_disc(self):
+    def decomp(self):
+        """rac2-decomp as hostgen reads it."""
         source=ROOT/"games/rac2/decomp"
         if not (source/"src").is_dir():self.skipTest("needs the pinned RAC2 source checkout")
+        return self.enterContext(decomp_view.address_view(source,"rac2"))
+    def test_all_twenty_two_points_cover_each_disc(self):
+        source=self.decomp()
         catalogue=ROOT/"port/game/rac2/play_queries.json"
         for version in ("ntsc","pal","ntsc2"):
             with self.subTest(version=version):
@@ -35,8 +40,7 @@ class QueryPoints(unittest.TestCase):
     def test_release_bodies_use_their_files_own_names(self):
         # A release file's own names (PAL Tabora's call to its hero_reset_position_and_direction copy) must
         # stay the release's: the primary's name has no function there, and the body would be left out.
-        source=ROOT/"games/rac2/decomp"
-        if not (source/"src").is_dir():self.skipTest("needs the pinned RAC2 source checkout")
+        source=self.decomp()
         catalogue=ROOT/"port/game/rac2/play_queries.json"
         data=json.loads(catalogue.read_text())
         for version in ("pal","ntsc2"):
@@ -53,8 +57,7 @@ class QueryPoints(unittest.TestCase):
         self.assertIn("func_L00_002B9CD8(",tabora["func_L08_003FB598"])
 
     def test_spaceship_reward_indices_remain_numeric_on_every_disc(self):
-        source=ROOT/"games/rac2/decomp"
-        if not (source/"src").is_dir():self.skipTest("needs the pinned RAC2 source checkout")
+        source=self.decomp()
         catalogue=ROOT/"port/game/rac2/play_queries.json"
         data=json.loads(catalogue.read_text())
         for version in ("ntsc","pal","ntsc2"):
@@ -66,7 +69,7 @@ class QueryPoints(unittest.TestCase):
                                     ("GORN_SPACESHIP_MENU_FUNC",("D_L15_001B1520_gp[0]","g_challenge_completed_a[1]","g_challenge_completed_a[2]"))):
                     body=bodies[data["points"][key][version]["symbol"]]
                     for record in records:
-                        self.assertIn("index = " + record + ";",body)
+                        self.assertRegex(body,r"\w+ = " + re.escape(record) + ";")
                     self.assertEqual(body.count("openrac_mod_play_query(1u"),6)
 
     def test_spaceship_queries_preserve_reward_two_with_and_without_override(self):
@@ -113,8 +116,7 @@ class QueryPoints(unittest.TestCase):
             playqueries.instrument("RESET_MOBY_FUNCS","int test(int reload) { return reload; }","test","ntsc")
 
     def test_definition_hash_drift_is_rejected(self):
-        source=ROOT/"games/rac2/decomp"
-        if not (source/"src").is_dir():self.skipTest("needs the pinned RAC2 source checkout")
+        source=self.decomp()
         data=json.loads((ROOT/"port/game/rac2/play_queries.json").read_text())
         next(iter(data["points"].values()))["ntsc"]["definition_sha256"]="0"*64
         with tempfile.TemporaryDirectory() as folder:

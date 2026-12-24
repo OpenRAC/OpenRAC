@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 the OpenRAC contributors
-"""Check the rac3 source reader with python3 -m unittest discover -s port/tools/hostgen."""
+"""Check the decompilations' address view with python3 -m unittest discover -s port/tools/hostgen."""
 import json
 import subprocess
 import sys
@@ -12,8 +12,8 @@ from unittest import mock
 
 import asmext
 import ctype
+import decomp_view
 import hostgen
-import rac3_source
 import release
 from program import Function, Program, Signature
 
@@ -42,10 +42,10 @@ class AddressView(unittest.TestCase):
             [sys.executable, hostgen.__file__, "--list", "--game", self.game, "--source", self.source,
              "--out", self.out, "--jobs", "1"], text=True)
         self.assertIn("mp_core/100000.c", listing.splitlines())
-        with rac3_source.address_view(self.source, "rac1") as view:
+        with decomp_view.address_view(self.source, "rac1") as view:
             self.assertEqual(view, self.source)
         self.exporter.unlink()
-        with rac3_source.address_view(self.source) as view:
+        with decomp_view.address_view(self.source, "rac3") as view:
             self.assertEqual(view, self.source)
 
     def name_files(self):
@@ -59,7 +59,7 @@ class AddressView(unittest.TestCase):
 
     def test_a_named_file_goes_by_its_address(self):
         self.name_files()
-        self.assertEqual(rac3_source.address_paths(self.source), {
+        self.assertEqual(decomp_view.address_paths(self.source), {
             "src/levels/shared/ui/hud_banks.c": "src/levels/shared/L01_0041BFE8.c",
             "src/levels/shared/hero/hero_jump.c": "src/levels/shared/L39_00500000.c"})
         # The build asks for the list before anything is exported, and gets the names it will write.
@@ -77,7 +77,7 @@ out = Path(sys.argv[2], "src/levels/shared/ui/hud_banks.c")
 out.parent.mkdir(parents=True)
 out.write_text("int func_L01_0041BFE8(void) { return 1; }\\n")
 ''')
-        with rac3_source.address_view(self.source) as view:
+        with decomp_view.address_view(self.source, "rac3") as view:
             found = {p.relative_to(view).as_posix() for p in (view / "src").rglob("*.c")}
             self.assertEqual(found, {"src/mp_core/100000.c", "src/levels/shared/L01_0041BFE8.c",
                                      "src/levels/shared/L39_00500000.c", "src/levels/shared/hero/hero_types.c"})
@@ -87,6 +87,20 @@ out.write_text("int func_L01_0041BFE8(void) { return 1; }\\n")
         self.assertFalse(view.exists())
         self.assertEqual((self.source / "baserom/disc.bin").read_text(), "disc")
         self.assertIn("int hud_banks", (self.source / "src/levels/shared/ui/hud_banks.c").read_text())
+
+    def test_rac2_gives_only_its_files_names(self):
+        # Its table has no key of its own, and its names are C macros, which hostgen reads.
+        self.exporter.unlink()
+        self.write("config/file_names.tsv", "# Original source including release and address\tcurrent source\n"
+                   "src/levels/shared/L00_00300618-g8.c\tsrc/levels/shared/level/load_level.c\n")
+        self.write("src/levels/shared/level/load_level.c", "int LoadLevelData(void) { return 1; }\n")
+        subprocess.run(["git", "init", "-q", str(self.source)], check=True)
+        with decomp_view.address_view(self.source, "rac2") as view:
+            self.assertEqual([p.name for p in (view / "src/levels").rglob("*.c")], ["L00_00300618-g8.c"])
+            self.assertIn("LoadLevelData", (view / "src/levels/shared/L00_00300618-g8.c").read_text())
+            # The tables made from it say its commit.
+            found = subprocess.check_output(["git", "rev-parse", "--absolute-git-dir"], cwd=view, text=True).strip()
+            self.assertEqual(Path(found).resolve(), (self.source / ".git").resolve())
 
     def test_sparse_export_precedes_release_and_overrides_in_workers(self):
         header = "include/structs/mp.h"
@@ -113,7 +127,7 @@ for path, text in {
                         "candidates": {"func_00100010": "void func_00100010(void) {}"},
                         "aliases": {}, "long_long_128": set()}
         us = release.Release({"units": {"src/mp_core/100000.c": {"func_00100000": "func_00100080"}}})
-        with mock.patch.object(hostgen, "RELEASE", us), rac3_source.address_view(self.source) as view:
+        with mock.patch.object(hostgen, "RELEASE", us), decomp_view.address_view(self.source, "rac3") as view:
             used, overridden = hostgen.prepare_sources(args, cfg, view, self.out, replacements)
             program = hostgen.new_program(cfg, view, view != self.source)
         self.assertEqual(used, {"func_00100010"})

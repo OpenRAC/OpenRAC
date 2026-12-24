@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (c) 2026 the OpenRAC contributors */
-/* Going Commando's fastfunc routines (src/game/0027F128.c), in C: hand-written FPU and MMI assembly
+/* Going Commando's fastfunc routines (src/game/text/measure_text_width.c), in C: hand-written FPU and MMI assembly
  * in the decompilation (ASM_FUNC), which no C compiles to. Each function here was written from what
  * the routine's instructions do, operation for operation and in the same order, so that the PS2's
  * rounding agrees (hostgen.json "ps2_float" lists most of them); handdiff.py checks each against

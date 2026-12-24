@@ -27,7 +27,7 @@ decomp of the North American release, kept apart from ours.
 |---|---|---|---|---|
 | Ratchet & Clank | [rac1-decomp](https://git.openrac.dev/OpenRAC/rac1-decomp) (main) | PAL `SCES_509.16`, PAL `SCES_509.16`, NTSC-J `SCPS_150.37` | [`games/rac1/decomp`](../games/rac1/decomp) | `f911d6e4b971` (2026-11-08) |
 | Ratchet & Clank | [Lombyte](https://github.com/lombyte-project/Lombyte) (main) | NTSC-U `SCUS_971.99` | [`games/rac1/ntsc-decomp`](../games/rac1/ntsc-decomp) | `5497cf4394bb` (2026-11-06) |
-| Ratchet & Clank: Going Commando | [rac2-decomp](https://git.openrac.dev/OpenRAC/rac2-decomp) (master) | NTSC-U `SCUS_972.68`, PAL `SCES_516.07`, NTSC-U `SCUS_972.68` | [`games/rac2/decomp`](../games/rac2/decomp) | `5a7267657ef3` (2026-12-22) |
+| Ratchet & Clank: Going Commando | [rac2-decomp](https://git.openrac.dev/OpenRAC/rac2-decomp) (master) | NTSC-U `SCUS_972.68`, PAL `SCES_516.07`, NTSC-U `SCUS_972.68` | [`games/rac2/decomp`](../games/rac2/decomp) | `e6cc356e467d` (2026-12-23) |
 | Ratchet & Clank: Up Your Arsenal | [rac3-decomp](https://git.openrac.dev/OpenRAC/rac3-decomp) (master) | NTSC-U `SCUS_973.53`, PAL `SCES_524.56` | [`games/rac3/decomp`](../games/rac3/decomp) | `fa43c1c5f419` (2026-12-23) |
 | Ratchet: Deadlocked | [rac4-decomp](https://git.openrac.dev/OpenRAC/rac4-decomp) (main) | NTSC-U `SCUS_974.65`, PAL `SCES_532.85` | [`games/rac4/decomp`](../games/rac4/decomp) | `4a7372f50e34` (2026-11-08) |
 | Ratchet & Clank: Size Matters | [rac5-sm-decomp](https://git.openrac.dev/OpenRAC/rac5-sm-decomp) (master) | NTSC-U `SCUS_976.15`, PAL `SCES_550.19` | [`games/rac5/decomp`](../games/rac5/decomp) | `6da0c82366fc` (2026-11-08) |
@@ -122,7 +122,8 @@ python3 tools/facts.py publish rac2/decomp              # every version: us, pal
 ```
 
 A bundle holds only names, addresses, sizes and hashes; `publish` refuses anything else. It goes
-to the `decomp-facts` release as `<decomp>-<commit>-<version>.zip`. The table tools
+to the [`decomp-facts` release](https://git.openrac.dev/OpenRAC/OpenRAC/releases/tag/decomp-facts)
+on our forge (`FORGEJO_REPO_TOKEN`: a token that may write the repository) as `<decomp>-<commit>-<version>.zip`. The table tools
 (`derived.py`, `release.py build`, `release_carry.py`) then work without a build: when `--source`
 has no build, they fetch the bundle of its commit into `build/facts/` and check its sha256s. A
 local build wins. They still read the discs from `baserom/`. hostgen never reads bundles.

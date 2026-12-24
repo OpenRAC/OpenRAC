@@ -34,6 +34,7 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import decomp_view  # noqa: E402
 import release as rel  # noqa: E402
 
 FUNC = re.compile(r"(?<![\w])func_(?:L(\d\d)_)?([0-9A-F]{8})((?:_\w+)?)(?![\w])")
@@ -1046,11 +1047,20 @@ def main(argv: list[str] | None = None) -> int:
     if facts["version"] != args.version:
         ap.error(f"--version {args.version}: the release's facts say {facts['version']}")
     cfg = json.loads(args.primary.read_text())
+    # The tables go by the files' addresses, as hostgen does.
+    with decomp_view.address_view(args.source.resolve(), cfg.get("game", "")) as source:
+        carry_tables(args, cfg, facts, source)
+    return 0
+
+
+def carry_tables(args: argparse.Namespace, cfg: dict, facts: dict, source: Path) -> None:
+    """Write the release's tables beside its hostgen.json from the primary's CFG and the decompilation at SOURCE."""
+    out_dir = args.game.parent
     table = rel.Release.load(out_dir / "release" / "release_names.json")
-    carry_path = rel.build_folder(args.source.resolve(), args.version) / "carry.json"
+    carry_path = rel.build_folder(source, args.version) / "carry.json"
     carry = json.loads(carry_path.read_text()) if carry_path.is_file() else None
     vmap = json.loads(args.map.read_text()) if args.map else None
-    p = Pairing(args.source, args.version, table, vmap, carry)
+    p = Pairing(source, args.version, table, vmap, carry)
     p.facts = facts
     p.read_by_hand(facts)
     p.primary_dir = args.primary.parent
@@ -1096,7 +1106,7 @@ def main(argv: list[str] | None = None) -> int:
     host.mkdir(exist_ok=True)
     shared = primary.parent / "rac2" / "host"
     (host / "rac2_addresses.h").write_text(addresses_header(p, (primary / "host/rac2_addresses.h").read_text(), args.version))
-    (host / "rac2_version.h").write_text(host_table(p, shared, primary / "host", args.source, args.version))
+    (host / "rac2_version.h").write_text(host_table(p, shared, primary / "host", source, args.version))
     (host / "rac2_names.tsv").write_text(p.host_names)
     profile_dir = primary.parent / "rac2"
     (profile_dir / f"profile_{new_cfg['id']}.h").write_text(
@@ -1107,8 +1117,7 @@ def main(argv: list[str] | None = None) -> int:
     (out_dir / "release" / "release_carry.json").write_text(json.dumps(report, indent=1, sort_keys=True) + "\n")
     print(f"release_carry: {out_dir}: " + ", ".join(f"{k} {v}" for k, v in sorted(p.kinds.items())))
     if not args.no_copycalls:
-        run_copycalls(out_dir, args.source, args.version)
-    return 0
+        run_copycalls(out_dir, source, args.version)
 
 
 if __name__ == "__main__":

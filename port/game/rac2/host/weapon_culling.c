@@ -13,7 +13,7 @@
  *
  * The weapons, by the moby whose update makes the pick (its class) and how it picks:
  *
- * SelectBestTargetInCone (func_002AF580, src/game/002AF580-qcopy.c) walks the moby loop's target
+ * SelectBestTargetInCone (func_002AF580, src/game/gameplay/select_best_target_in_cone.c) walks the moby loop's target
  * list and passes over the mobys not drawn. With angle and vertical both at pi or more it skips its
  * cone tests and takes the nearest. It checks the line of sight (CollLine, flags 18) of the one it
  * returns, not of the list it fills.

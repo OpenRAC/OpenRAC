@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (c) 2026 the OpenRAC contributors */
-/* USA v2.00's func_002A3288 (hand-written assembly in the decompilation, src/us2/game/002A3288.c): its copy
+/* USA v2.00's func_002A3288 (hand-written assembly in the decompilation, src/us2/game/assembly/asm_002a3288.c): its copy
  * of v1.01's func_002A2450, whose candidate C (nonmatching/functional/func_002A2450.c) this is, with the
  * change its six more instructions make, the same as PAL's: in the copy of the translations from the
  * scratchpad's 0x2C00, a zero doubleword is written as 1. In this release's names. */

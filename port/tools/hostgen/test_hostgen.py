@@ -3115,6 +3115,28 @@ class Places(unittest.TestCase):
             self.assertEqual(hostgen.main(args), 0)
 
     @unittest.skipUnless(have_compiler(), "needs Clang on a POSIX host")
+    def test_a_jump_table_of_renamed_labels_stops_the_build(self):
+        # rac2-decomp's clean-up named the labels of eight functions (c0 became entry_0). The table
+        # kept the old ones, and each function was left out without an error.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "game"
+            (src / "src").mkdir(parents=True)
+            (src / "src" / "menu.c").write_text(
+                "extern void *D_0026CD20[2];\n"
+                "int func_00100000(int i) {\n"
+                "    static void *keep[] = {&&entry_0, &&entry_1};\n"
+                "    goto *D_0026CD20[i]; entry_0: return 1; entry_1: return 2; }\n")
+            args = ["--game", str(root / "hostgen.json"), "--source", str(src),
+                    "--out", str(root / "gen"), "--jobs", "1", "--quiet"]
+            for labels, status in ((["c0", "c1"], 1), (["entry_0", "entry_1"], 0)):
+                (root / "hostgen.json").write_text(json.dumps({
+                    "sources": ["src"], "includes": [], "jump_tables": {"D_0026CD20": labels}}))
+                with self.subTest(labels=labels), contextlib.redirect_stderr(io.StringIO()) as err:
+                    self.assertEqual(hostgen.main(args), status)
+                    self.assertEqual("D_0026CD20 names a label func_00100000 does not have" in err.getvalue(), status == 1)
+
+    @unittest.skipUnless(have_compiler(), "needs Clang on a POSIX host")
     def test_a_function_entered_away_from_its_name_calls_the_levels_hook(self):
         # Going Commando's func_0031FC28 (the ammo pickup's update) is entered at 0x0031FC60, after
         # another function's leftover instructions, and the level catalogue lists its copies under

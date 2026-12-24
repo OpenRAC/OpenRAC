@@ -1,7 +1,7 @@
 {
  "about": "Names and the addresses the decompilation's own build derived for them from the retail bytes. Written by port/tools/hostgen/derived.py; do not edit.",
  "source": {
-  "commit": "5a7267657ef35d6a50d42a9f75607bec70bebf77",
+  "commit": "e6cc356e467d6591a1acc4e5c70bf2a05187f233",
   "program": "boot",
   "table": "build/boot/placed.json"
  },

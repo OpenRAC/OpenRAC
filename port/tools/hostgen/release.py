@@ -49,6 +49,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import decomp_view  # noqa: E402
 import derived as derived_mod  # noqa: E402
 
 # An address name: func_, FUN_ or D_, a release tag, a level, eight digits; a suffix after it stays.
@@ -1318,15 +1319,22 @@ def main(argv: list[str] | None = None) -> int:
         for x in args.names:
             print(x, r.name(x))
         return 0
+    if cfg["release"]["version"] in RAC1_RELEASES and args.relocs is None:
+        ap.error("a Ratchet & Clank release needs --relocs (version_relocs.py's output)")
+    # The table goes by the files' addresses, as hostgen does.
+    with decomp_view.address_view(args.source.resolve(), cfg.get("game", "")) as source:
+        write_table(args, cfg, table_path, source)
+    return 0
+
+
+def write_table(args: argparse.Namespace, cfg: dict, table_path: Path, source: Path) -> None:
+    """The build command: the release's table from the decompilation at SOURCE."""
     version = cfg["release"]["version"]
-    source = args.source.resolve()
     roots = sorted(set(cfg.get("sources", ["src"]) + cfg.get("includes", ["include"]) + ["nonmatching"]))
     readable = primary_aliases(source, cfg)
     # What hostgen leaves out (other releases' code; rac1's src/data, read from the disc) is no use.
     uses = used_tokens(source, roots, cfg.get("skip", []), readable=None if version in RAC1_RELEASES else readable)
     if version in RAC1_RELEASES:
-        if args.relocs is None:
-            ap.error("a Ratchet & Clank release needs --relocs (version_relocs.py's output)")
         # The release's own definitions are its C too (hostgen splices them in: "release" "splice").
         uses.update(used_tokens(source, [f"src/versions/{version}"]))
         parts = build_rac1(source, version, args.relocs.resolve(), args.map, uses)
@@ -1429,7 +1437,6 @@ def main(argv: list[str] | None = None) -> int:
           f"{len(table['values'])} values; {len(unresolved)} marked names the C uses")
     for k, v in table["evidence"].items():
         print(f"  {k}: {v}")
-    return 0
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (c) 2026 the OpenRAC contributors */
-/* PAL's func_002A2E30 (hand-written assembly in the decompilation, src/pal/game/002A2E30.c): the PAL copy
+/* PAL's func_002A2E30 (hand-written assembly in the decompilation, src/pal/game/assembly/asm_002a2e30.c): the PAL copy
  * of v1.01's func_002A2450, whose candidate C (games/rac2/decomp nonmatching/functional/func_002A2450.c)
  * this is, with the one change PAL's six more instructions make: in the copy of the translations from
  * the scratchpad's 0x2C00, a zero doubleword is written as 1. In this release's names. */

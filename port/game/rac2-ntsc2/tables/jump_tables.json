@@ -8,18 +8,18 @@
   "case5"
  ],
  "D_0026CA70": [
-  "L0",
-  "L1",
-  "L2",
-  "L3",
-  "L4",
-  "L5",
-  "L6",
-  "L7",
-  "L8",
-  "L9",
-  "L10",
-  "L11"
+  "always_true",
+  "map_visited",
+  "item_owned",
+  "help_unlocked",
+  "marker_set",
+  "marker_at_least_two",
+  "game_flag",
+  "call_function",
+  "level_progress",
+  "request_bit",
+  "save_bit",
+  "not_met"
  ],
  "D_0026CB90": [
   "L1_0",
@@ -74,18 +74,18 @@
  "D_0026CD40": [
   "done",
   "done",
-  "L2",
-  "L3",
-  "L4",
-  "L5",
-  "L6",
-  "L7",
-  "L8",
-  "L9",
-  "L10",
-  "L11",
-  "L12",
-  "L13"
+  "play_sound",
+  "set_next_page",
+  "request_with_panel_off",
+  "request_with_panel_on",
+  "enter_state_5",
+  "enter_state_3",
+  "enter_state_4",
+  "set_language",
+  "enter_state_6",
+  "enter_state_7",
+  "clear_settings_and_request",
+  "request_type_11"
  ],
  "D_0026DBE0": [
   "rc2_case_2",
@@ -313,18 +313,18 @@
   "c13"
  ],
  "D_L06_002E1E60": [
-  "c0",
-  "c1",
-  "c2",
+  "state_init",
+  "state_armed",
+  "state_broken",
   "done",
-  "c4"
+  "state_wait_exit"
  ],
  "D_L06_002E1FC0": [
-  "c0",
-  "c1",
-  "c2",
-  "c3",
-  "c4"
+  "state_init",
+  "state_wait_trigger",
+  "state_first_anim",
+  "state_wait_timer",
+  "state_last_anim"
  ],
  "D_L07_002A3380": [
   "c0",
@@ -335,11 +335,11 @@
   "c5"
  ],
  "D_L13_002ADD40": [
-  "c0",
-  "c1",
+  "state_setup",
+  "state_wait_for_hero",
   "done",
-  "c3",
-  "c4"
+  "state_switch_on",
+  "state_switch_off"
  ],
  "D_L23_002AB1B0": [
   "c0",

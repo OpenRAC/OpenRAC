@@ -12,16 +12,16 @@ addiu (300 on Aranos, 600 on Barlow). The executable's copy holds the placeholde
 paid five times every small drop with no cap. The port reads the loaded level's
 copy instead (port/game/rac2/host/bolt_limit.c). The PS2 build is unchanged.
 ---
- src/game/002AA800-g8.c                  | 9 +++++++++
- src/levels/shared/L00_00321878-g8.c     | 9 +++++++++
- src/pal/game/002AE6D8-g8.c              | 9 +++++++++
- src/pal/levels/shared/L00_00323918-g8.c | 9 +++++++++
+ src/game/moby/moby_spawn_bolt_pickups.c                  | 9 +++++++++
+ .../shared/particles/spawn/part_spawn_bolt_pickups.c     | 9 +++++++++
+ src/pal/game/moby/moby_spawn_bolt_pickups.c              | 9 +++++++++
+ .../shared/particles/spawn/part_spawn_bolt_pickups.c     | 9 +++++++++
  4 files changed, 36 insertions(+)
 
-diff --git a/src/game/002AA800-g8.c b/src/game/002AA800-g8.c
-index 0167f91..d8c889b 100644
---- a/src/game/002AA800-g8.c
-+++ b/src/game/002AA800-g8.c
+diff --git a/src/game/moby/moby_spawn_bolt_pickups.c b/src/game/moby/moby_spawn_bolt_pickups.c
+index e9221150d..5e396b2cd 100644
+--- a/src/game/moby/moby_spawn_bolt_pickups.c
++++ b/src/game/moby/moby_spawn_bolt_pickups.c
 @@ -29,6 +29,9 @@ extern void FastVecAdd(void *, void *, void *), FastVecSub(void *, void *, void
  extern int math_solve_quadratic(float *, float *, float, float, float);
  extern int SegmentCrossPolyline(int, void *, void *, void *);
@@ -46,10 +46,10 @@ index 0167f91..d8c889b 100644
          if (rate<limit/2) {
              if (rate<=limit*3/10) {
                  STUB_printf(g_str_bolt_pickup_message_a);
-diff --git a/src/levels/shared/L00_00321878-g8.c b/src/levels/shared/L00_00321878-g8.c
-index 791780c..27af612 100644
---- a/src/levels/shared/L00_00321878-g8.c
-+++ b/src/levels/shared/L00_00321878-g8.c
+diff --git a/src/levels/shared/particles/spawn/part_spawn_bolt_pickups.c b/src/levels/shared/particles/spawn/part_spawn_bolt_pickups.c
+index 70c52048f..fe9ea7a1b 100644
+--- a/src/levels/shared/particles/spawn/part_spawn_bolt_pickups.c
++++ b/src/levels/shared/particles/spawn/part_spawn_bolt_pickups.c
 @@ -29,6 +29,9 @@ extern void FastVecAdd(void *, void *, void *), FastVecSub(void *, void *, void
  extern int math_solve_quadratic(float *, float *, float, float, float);
  extern int SegmentCrossPolyline(int, void *, void *, void *);
@@ -65,19 +65,19 @@ index 791780c..27af612 100644
          int rate=g_level_bolt_scores[g_current_map_index]*3600/g_level_idle_frame_counts[g_current_map_index];
          if (g_player_stats.x0A || g_player_stats.x0B) rate/=2;
 +#ifdef OPENRAC_HOSTGEN
-+        /* OpenRAC: the limit is what the loaded level's copy of this function forms (ref_L00_00321878_01 here
++        /* OpenRAC: the limit is what the loaded level's copy of this function forms (g_overlay_bolt_target_rate here
 +           is a placeholder or level 0's): 300 on Aranos, 600 on Barlow. */
 +        #define limit openrac_rac2_bolt_pickup_limit()
 +#else
-         #define limit ((int)ref_L00_00321878_01)
+         #define limit ((int)g_overlay_bolt_target_rate)
 +#endif
          if (rate<limit/2) {
              if (rate<=limit*3/10) {
-                 STUB_printf(ref_L00_00321878_04);
-diff --git a/src/pal/game/002AE6D8-g8.c b/src/pal/game/002AE6D8-g8.c
-index 7866cd6..69ee0eb 100644
---- a/src/pal/game/002AE6D8-g8.c
-+++ b/src/pal/game/002AE6D8-g8.c
+                 STUB_printf(g_overlay_str_bolt_rate_very_low);
+diff --git a/src/pal/game/moby/moby_spawn_bolt_pickups.c b/src/pal/game/moby/moby_spawn_bolt_pickups.c
+index 59845c4e4..a8822c890 100644
+--- a/src/pal/game/moby/moby_spawn_bolt_pickups.c
++++ b/src/pal/game/moby/moby_spawn_bolt_pickups.c
 @@ -30,6 +30,9 @@ extern void FastVecAdd(void *, void *, void *), FastVecSub(void *, void *, void
  extern int math_solve_quadratic(float *, float *, float, float, float);
  extern int SegmentCrossPolyline(int, void *, void *, void *);
@@ -102,10 +102,10 @@ index 7866cd6..69ee0eb 100644
          if (rate<limit/2) {
              if (rate<=limit*3/10) {
                  STUB_printf(g_str_bolt_pickup_message_a);
-diff --git a/src/pal/levels/shared/L00_00323918-g8.c b/src/pal/levels/shared/L00_00323918-g8.c
-index ae370eb..600a8e8 100644
---- a/src/pal/levels/shared/L00_00323918-g8.c
-+++ b/src/pal/levels/shared/L00_00323918-g8.c
+diff --git a/src/pal/levels/shared/particles/spawn/part_spawn_bolt_pickups.c b/src/pal/levels/shared/particles/spawn/part_spawn_bolt_pickups.c
+index 9ab5819a2..07de2347b 100644
+--- a/src/pal/levels/shared/particles/spawn/part_spawn_bolt_pickups.c
++++ b/src/pal/levels/shared/particles/spawn/part_spawn_bolt_pickups.c
 @@ -30,6 +30,9 @@ extern void FastVecAdd(void *, void *, void *), FastVecSub(void *, void *, void
  extern int math_solve_quadratic(float *, float *, float, float, float);
  extern int SegmentCrossPolyline(int, void *, void *, void *);
@@ -121,12 +121,12 @@ index ae370eb..600a8e8 100644
          int rate=g_level_bolt_scores[g_current_map_index]*3000/g_level_idle_frame_counts[g_current_map_index];
          if (g_player_stats.x0A || g_player_stats.x0B) rate/=2;
 +#ifdef OPENRAC_HOSTGEN
-+        /* OpenRAC: the limit is what the loaded level's copy of this function forms (ref_L00_00321878_01 here
++        /* OpenRAC: the limit is what the loaded level's copy of this function forms (g_overlay_bolt_target_rate here
 +           is a placeholder or level 0's): 300 on Aranos, 600 on Barlow. */
 +        #define limit openrac_rac2_bolt_pickup_limit()
 +#else
-         #define limit ((int)ref_L00_00321878_01)
+         #define limit ((int)g_overlay_bolt_target_rate)
 +#endif
          if (rate<limit/2) {
              if (rate<=limit*3/10) {
-                 STUB_printf(ref_L00_00321878_04);
+                 STUB_printf(g_overlay_str_bolt_rate_very_low);

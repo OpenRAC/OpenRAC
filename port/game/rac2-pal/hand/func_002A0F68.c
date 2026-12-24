@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (c) 2026 the OpenRAC contributors */
-/* PAL's func_002A0F68 (hand-written assembly in the decompilation, src/pal/game/002A0F68.c): the PAL copy
+/* PAL's func_002A0F68 (hand-written assembly in the decompilation, src/pal/game/assembly/asm_002a0f68.c): the PAL copy
  * of v1.01's func_002A05A8, whose candidate C (games/rac2/decomp nonmatching/functional/func_002A05A8.c)
  * this is, with the two multiplies by 1.2f (50 Hz) the PAL instructions add: the speed in the first
  * branch, the rate in the second. In this release's names. */

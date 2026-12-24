@@ -3,7 +3,7 @@
  *
  * Going Commando: the draw callback list register routine that only some levels' programs carry.
  * The engine keeps four lists of (function, argument) pairs, each with a count of its own
- * (src/game/0027B948.c): counts 0x001B1608 to 0x001B1614, pairs from 0x001B9E40, 0x001BA040,
+ * (src/game/render/reset_gs_registers_pr.c): counts 0x001B1608 to 0x001B1614, pairs from 0x001B9E40, 0x001BA040,
  * 0x001BA240 and 0x001BA440 (functions, then the arguments 0x100 bytes on). The executable has a
  * register routine for three of them and a runner for all four; levels 8, 9, 19 and 30 also carry
  * a register for the fourth, directly before the second list's. The catalogue folds every register

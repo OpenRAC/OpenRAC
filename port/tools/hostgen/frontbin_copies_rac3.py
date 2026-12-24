@@ -44,7 +44,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import rac3_source  # noqa: E402
+import decomp_view  # noqa: E402
 from copycalls import COMPLETES, elf_sections, formed, jal_target, words  # noqa: E402
 
 HEADER = "# copy\tfront_end_name\tfile\trenames -- port/tools/hostgen/frontbin_copies_rac3.py\n"
@@ -355,7 +355,7 @@ def main() -> int:
         for line in (args.game.parent / cfg["folded_wrappers"]).read_text().splitlines():
             if not line.startswith("#") and "\t" in line:
                 split.add(line.split("\t")[0])
-    with rac3_source.address_view(args.source.resolve()) as source:
+    with decomp_view.address_view(args.source.resolve(), "rac3") as source:
         table, why = rows(source, args.baserom or source / "baserom", gp, left_out, split)
     if args.prep:
         readable = readable_rows(table, args.prep, args.game, cfg)

@@ -13,8 +13,8 @@
  * it too (PCSX2, v1.01: three deleted by round 3).
  *
  * The port leaves a target whose link is already 2 alone: no second sheep, no deletion. USA v1.01
- * alone: PAL's and v2.00's copies (src/pal/levels/shared/L00_00408110.c,
- * src/us2/levels/shared/L00_00404C18-cc.c) take a link in mode 2 as they take 1 and keep the robot,
+ * alone: PAL's and v2.00's copies (src/pal/levels/shared/moby/groups/sheep_spawn_from_object.c,
+ * src/us2/levels/shared/moby/groups/sheep_spawn_from_object.c) take a link in mode 2 as they take 1 and keep the robot,
  * so on those discs the wraps only call the game's.
  */
 #include <stdint.h>
