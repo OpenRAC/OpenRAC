@@ -36,7 +36,7 @@ import sys
 import time
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 sys.path.insert(1, str(next(p for p in Path(__file__).resolve().parents if (p / "tools/openrac_common").is_dir()) / "tools"))
 from openrac_common import resources, tables  # noqa: E402
@@ -656,7 +656,8 @@ def units_of(root: Path, cfg: dict) -> list[str]:
     moved = decomp_view.address_paths(root) if cfg.get("game") in decomp_view.GAMES else {}
     for src in cfg["sources"]:
         found = (p.relative_to(root).as_posix() for p in (root / src).rglob("*.c"))
-        for rel in sorted((moved.get(rel, rel) for rel in found), key=Path):
+        # In the same order on Windows, whose own paths sort without regard to case.
+        for rel in sorted((moved.get(rel, rel) for rel in found), key=PurePosixPath):
             if any(rel == s or rel.startswith(s.rstrip("/") + "/") for s in cfg["skip"]) or other_levels_unit(rel, cfg):
                 continue
             units.append(rel)

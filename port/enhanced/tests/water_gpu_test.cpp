@@ -1266,8 +1266,8 @@ void main() {
 #ifdef OPENRAC_VULKAN
     CHECK(vkgl::submission_counters().validation_errors == 0);
 #endif
-    // Pinned before the refactor of enhanced/renderer: every GL call above, in order.
-    test::check_trace(trace, "water passes", "db0a5b8ca17749a9");
+    // Every GL call above, in order. A uniform added to direct.frag moves one location in it.
+    test::check_trace(trace, "water passes", "1ab08b9d95e984be");
 
     return test::result();
 }
