@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (c) 2026 the OpenRAC contributors */
 /* Up Your Arsenal's small number and memory routines of frontbin (the front end's program), in C:
- * hand-written FPU and MMI assembly in the decompilation (ASM_FUNC in src/frontbin/38CA08.c), which
+ * hand-written FPU and MMI assembly in the decompilation (ASM_FUNC in src/frontbin/system/timer_tick.c), which
  * no C compiles to. They are the boot program's routines (boot_fastfunc.c) at frontbin's addresses,
  * and this file is that one's C under frontbin's names. Each function was written from what the
  * routine's instructions do, operation for operation and in the same order: loads before the stores

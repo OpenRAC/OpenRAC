@@ -288,13 +288,19 @@ cd ../rac1-decomp && python3 tools/fcheck.py func_001F98C0 build-sn/fcheck/asmc/
 
 ## Preparing the sources
 
-For rac3, [rac3_source.py](rac3_source.py) asks the decompilation's `tools/rename.py`
-for its `--address-view` when available. The exporter restores the PAL keys of
-multiplayer functions and globals, including assembler references and caller
-suffixes, before the release and override passes. A file missing from this
-temporary directory comes from the checkout, as do all files on older pins.
-The original paths still determine the program and unit. Keep `func_XXXXXXXX`
-in the port tables and `mp_func_XXXXXXXX` in the host C on both discs.
+rac3-decomp gives its functions, data and files readable names, and keeps each one's
+address as its key. The port goes by the keys, so a better name there changes nothing here:
+hostgen reads the copy [rac3_source.py](rac3_source.py) makes, with every name
+(the decompilation's own `tools/rename.py --address-view`) and every path
+(its `config/file_names.tsv`) spelled by its address. Older pins are read as they are.
+
+Write `func_XXXXXXXX` and a file's address path (`src/levels/shared/L01_0041BFE8.c`) in the
+port's tables, and `mp_func_XXXXXXXX` in the host C, on both discs. hostgen's messages say
+the same paths, and comments often just `L01_0041BFE8.c`. To find the file:
+
+```sh
+python3 port/tools/hostgen/rac3_source.py L01_0041BFE8.c
+```
 
 [prep.py](prep.py) copies the files it reads and changes the copies without
 moving a line: `long` becomes `long long` (the EE's long is 64-bit; `long

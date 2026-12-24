@@ -137,16 +137,14 @@ class ProgramNames(unittest.TestCase):
               "func_00390000\tfrontbin\tfunc_003A0000\t003A0000\t16\tC\tmatch\t100\n")
         write("config/levels/functions.tsv", "func_00390000\tfrontbin\t16\t0\t0\t1\t39:00500000\n")
         write("config/us/levels/functions.tsv", "func_003A0000\tfrontbin\t16\t0\t0\t1\t39:00500100\n")
-        unit = "src/mp_core/110000.c"
+        unit, named = "src/mp_core/110000.c", "src/mp_core/boot/start_mp.c"
         table = "config/mp_core/symbol_addrs_resolved.txt"
-        write(unit, "/* localdecomp:start start_mp */\nint start_mp(void) { return poll_mp(); }\n")
+        write(unit, "/* localdecomp:start func_00110000 */\n"
+              "int func_00110000(void) { return func_00110020(); }\n"
+              "/* localdecomp:end func_00110000 */\n")
         write("src/boot_elf/a.c", "/* localdecomp:start func_00110000 */\nvoid func_00110000(void) {}\n")
-        write(table, "count_mp = 0x00123450;\n")
-        files = {unit: write("view/" + unit, "/* localdecomp:start func_00110000 */\n"
-                             "int func_00110000(void) { return func_00110020(); }\n"
-                             "/* localdecomp:end func_00110000 */\n"),
-                 table: write("view/" + table, "D_00123450 = 0x00123450;\n")}
-        self.d = NAMES.Decomp.load(root, files)
+        write(table, "D_00123450 = 0x00123450;\n")
+        self.d = NAMES.Decomp.load(root, {unit: named})
         self.port = NAMES.Port(self.d)
 
     def test_marker_callees_and_ntsc_place_belong_to_multiplayer(self):
@@ -156,6 +154,7 @@ class ProgramNames(unittest.TestCase):
         self.assertEqual((row.decomp_file, row.ntsc), ("mp_core/110000.c", "00110100"))
         self.assertIn("calls poll_mp", NAMES.signature_of(row, self.d))
         self.assertIn("int func_00110000(void)", NAMES.signature_of(row, self.d))
+        self.assertEqual(self.d.named_file(row), "mp_core/boot/start_mp.c")
         for spelling in ("start_mp", "mp_func_00110000", "0x00110000"):
             with contextlib.redirect_stdout(io.StringIO()) as output:
                 self.assertEqual(NAMES.lookup(self.port, {}, self.d, spelling), 0)

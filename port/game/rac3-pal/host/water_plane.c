@@ -4,7 +4,7 @@
 /*
  * Up Your Arsenal's open water: the rivers and pools of Florana, Marcadia, Daxx and the other
  * levels whose water is a plane at one height, and the sea round the multiplayer maps (class 2871
- * on Florana, rac3-decomp src/levels/shared/L02_0030FA80.c). Its update (func_L02_0030FA80) adds the draw callback
+ * on Florana, rac3-decomp src/levels/shared/gameplay/water_surface_update.c). Its update (func_L02_0030FA80) adds the draw callback
  * func_L02_00310838 to DrawFrame's third list. On the console that callback works out a grid on the
  * plane, sends it to a VU1 program of its own (microprogram 10, the boot program's 0x00116070,
  * 470 instructions) with 0x2B quadwords of parameters and a GS packet (0x0026EC60, built by

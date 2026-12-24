@@ -139,7 +139,7 @@ int mp_func_00136ED0(gaddr a0, int a1, gaddr list) {
  * (cdrom0:\NETGUI\NTGUI.ELF), which the port does not have. The page's own message says where the
  * server is set instead; Cross or Triangle goes back to the list.
  *
- * Replaces the game's func_L39_0067CED8 (rac3-decomp, src/levels/39_multiplayer_menu/L39_0067CE08.c). */
+ * Replaces the game's func_L39_0067CED8 (rac3-decomp, src/levels/39_multiplayer_menu/gameplay/ascii_to_charset_inplace_b.c). */
 void mp_func_L39_0067CED8(void) {
     char host[64];
     char text[NETCNF_MESSAGE_SIZE];
@@ -432,7 +432,7 @@ int mp_func_0017E2D0(void) {
 
 /* Stands in for the DNAS library's init: no proxy is used.
  *
- * Replaces the game's func_L39_004B3910 (rac3-decomp, src/levels/39_multiplayer_menu/L39_004B3230.c). */
+ * Replaces the game's func_L39_004B3910 (rac3-decomp, src/levels/39_multiplayer_menu/dnas/dnas_init_workers.c). */
 int mp_func_L39_004B3910(int a0, int a1, int a2, int a3, int a4) {
     (void)a0;
     (void)a1;
@@ -445,7 +445,7 @@ int mp_func_L39_004B3910(int a0, int a1, int a2, int a3, int a4) {
 
 /* Stands in for the DNAS library's start of authentication, which passes at once.
  *
- * Replaces the game's func_L39_004B3950 (rac3-decomp, src/levels/39_multiplayer_menu/L39_004B3230.c). */
+ * Replaces the game's func_L39_004B3950 (rac3-decomp, src/levels/39_multiplayer_menu/dnas/dnas_init_workers.c). */
 int mp_func_L39_004B3950(int params) {
     (void)params;
     return 0;
@@ -462,14 +462,14 @@ static void net_write_addresses(void) {
 
 /* Stands in for the DNAS library's shutdown: the servers' addresses are written then.
  *
- * Replaces the game's func_L39_004B3B18 (rac3-decomp, src/levels/39_multiplayer_menu/L39_004B3230.c). */
+ * Replaces the game's func_L39_004B3B18 (rac3-decomp, src/levels/39_multiplayer_menu/dnas/dnas_init_workers.c). */
 void mp_func_L39_004B3B18(void) {
     net_write_addresses();
 }
 
 /* Stands in for the DNAS library's abort: there is nothing to abort.
  *
- * Replaces the game's func_L39_004B3E10 (rac3-decomp, src/levels/39_multiplayer_menu/L39_004B3230.c). */
+ * Replaces the game's func_L39_004B3E10 (rac3-decomp, src/levels/39_multiplayer_menu/dnas/dnas_init_workers.c). */
 int mp_func_L39_004B3E10(void) {
     return 0;
 }
@@ -483,7 +483,7 @@ int mp_func_L39_004B3F28(gaddr status) {
 
 /* Stands in for the DNAS library's proxy setting: no proxy is used.
  *
- * Replaces the game's func_L39_004B3F88 (rac3-decomp, src/levels/39_multiplayer_menu/L39_004B3230.c). */
+ * Replaces the game's func_L39_004B3F88 (rac3-decomp, src/levels/39_multiplayer_menu/dnas/dnas_init_workers.c). */
 int mp_func_L39_004B3F88(int a0, gaddr a1, unsigned short a2) {
     (void)a0;
     (void)a1;
@@ -493,7 +493,7 @@ int mp_func_L39_004B3F88(int a0, gaddr a1, unsigned short a2) {
 
 /* The DNAS signature the lobby posts after its session begins: none.
  *
- * Replaces the game's func_L39_0067BBE8 (rac3-decomp, src/levels/39_multiplayer_menu/L39_0067BBE8.c). */
+ * Replaces the game's func_L39_0067BBE8 (rac3-decomp, src/levels/39_multiplayer_menu/ui/mp_name_field_init.c). */
 void mp_func_L39_0067BBE8(gaddr message) {
     (void)message;
 }
@@ -501,7 +501,7 @@ void mp_func_L39_0067BBE8(gaddr message) {
 /* The thread resolving the servers' names: the OpenRAC server's, written as the original writes
  * the addresses it resolves (any non-empty string ends the DNAS screen's wait).
  *
- * Replaces the game's func_L39_0067A7E0 (rac3-decomp, src/levels/39_multiplayer_menu/L39_0067A788.c). */
+ * Replaces the game's func_L39_0067A7E0 (rac3-decomp, src/levels/39_multiplayer_menu/gameplay/ascii_to_charset_inplace.c). */
 void mp_func_L39_0067A7E0(void) {
     net_write_addresses();
     GFN(int (*)(void), RAC3_MADDR(0x001260A0u))();
@@ -545,7 +545,7 @@ int mp_func_00192790(gaddr client, int number, int mode, int a3, int a4, int a5)
 /* The lobby screens' clock in milliseconds (level 39's 0x0067CEA0: timer 0's count over 0x24000),
  * which their waits and retries measure: the host's, from the first call.
  *
- * Replaces the game's func_L39_0067CEA0 (rac3-decomp, src/levels/39_multiplayer_menu/L39_0067CE08.c). */
+ * Replaces the game's func_L39_0067CEA0 (rac3-decomp, src/levels/39_multiplayer_menu/gameplay/ascii_to_charset_inplace_b.c). */
 int mp_func_L39_0067CEA0(void) {
     return (int)(mp_func_0012DCB0() / 0x24000ull);
 }
@@ -602,7 +602,7 @@ static void net_profile_from_env(void) {
  * thread it started to write the server's address; the port runs that thread only when the game
  * blocks, which this screen never does, so the addresses are written before it looks.
  *
- * Replaces the game's func_L39_0067ABC8 (rac3-decomp, src/levels/39_multiplayer_menu/L39_0067ABC8.c). */
+ * Replaces the game's func_L39_0067ABC8 (rac3-decomp, src/levels/39_multiplayer_menu/ui/mp_dnas_screen_update.c). */
 void mp_func_L39_0067ABC8(void) {
     /* The addresses are written before the screen's state 10 looks for them, as no resolver thread
      * runs. */
@@ -643,7 +643,7 @@ void mp_func_00195010(void) {
  * substate 3 is the list). A scripted run's card holds no multiplayer save, and the screen then
  * takes no SELECT or LOGIN, so with OPENRAC_RAC3_PROFILE the list logs in on its own, once.
  *
- * Replaces the game's func_L39_0068C0E0 (rac3-decomp, src/levels/39_multiplayer_menu/L39_0068C0E0.c). */
+ * Replaces the game's func_L39_0068C0E0 (rac3-decomp, src/levels/39_multiplayer_menu/ui/mp_profiles_screen_step.c). */
 int mp_func_L39_0068C0E0(gaddr screen, int event) {
     static int done, shown;
     const char* env = openrac_env_string("OPENRAC_RAC3_PROFILE");

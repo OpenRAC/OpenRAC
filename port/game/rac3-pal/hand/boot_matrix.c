@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (c) 2026 the OpenRAC contributors */
 /* Up Your Arsenal's matrix copies of the boot program's game code, in C: hand-written assembly in
- * the decompilation (ASM_FUNC in src/boot_elf/text/38D6B0.c) that moves a matrix's rows as
+ * the decompilation (ASM_FUNC in src/boot_elf/text/system/mat4_scale_uniform.c) that moves a matrix's rows as
  * quadwords (lq, sq, the MMI word interleaves). Each function was written from what the routine's
  * instructions do and in their order (every row loaded before the first store); handdiff.py checks
  * each against hostgen's translation of the retail routine. A matrix is four rows of four floats;

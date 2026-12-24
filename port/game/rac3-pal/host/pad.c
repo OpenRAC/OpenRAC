@@ -55,7 +55,7 @@
 #define PAD_SIZE 0x5C0u
 #define PAD_COUNT 8
 
-/* A pad record's fields (rac3-decomp src/boot_elf/text/3A2FC0.c; IDENTIFIED.tsv). */
+/* A pad record's fields (rac3-decomp src/boot_elf/text/system/pads_init.c; IDENTIFIED.tsv). */
 enum {
     PAD_MOTOR_SMALL = 0x188, /* the game's motors, sent and cleared each frame */
     PAD_MOTOR_LARGE = 0x189,

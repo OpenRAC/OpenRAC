@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (c) 2026 the OpenRAC contributors */
-/* libmpeg's channel 3 (IPU out) interrupt handler (ASM_FUNC in src/boot_elf/core/136B90.c), in C:
+/* libmpeg's channel 3 (IPU out) interrupt handler (ASM_FUNC in src/boot_elf/core/kernel/do_csc2.c), in C:
  * written from what the hand-written routine's instructions do and in their order; handdiff.py
  * checks it against hostgen's translation of the retail routine. It is Going Commando's handler
  * (port/game/rac2-pal/hand/mpeg_csc.c, func_0012E238) with an `ei` before each return, which the

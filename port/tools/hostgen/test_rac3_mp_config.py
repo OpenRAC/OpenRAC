@@ -150,10 +150,9 @@ def definitions_in_c(decomp: Path, folders: list[str]) -> dict[str, tuple[str, s
     """Return type and parameters of definitions, excluding forward declarations."""
     out = {}
     rx = re.compile(r"^([A-Za-z_][^;\n=]*?)\b(func_\w+)\s*\(([^;]*?)\)\s*\{", re.M)
-    with address_view(decomp) as files:
+    with address_view(decomp) as view:
         for folder in folders:
-            for f in (decomp / folder).rglob("*.c"):
-                path = files.get(f.relative_to(decomp).as_posix(), f)
+            for path in (view / folder).rglob("*.c"):
                 for result, name, params in rx.findall(path.read_text(errors="replace")):
                     out[name] = result.strip(), params
     return out

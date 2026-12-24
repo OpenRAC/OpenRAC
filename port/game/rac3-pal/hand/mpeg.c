@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (c) 2026 the OpenRAC contributors */
 /* Up Your Arsenal's libmpeg motion compensation, which the decompilation keeps as hand-written
- * assembly (ASM_FUNC in src/boot_elf/core/132EC8.c), in C: the routines that build a macroblock's
+ * assembly (ASM_FUNC in src/boot_elf/core/mpeg/mpeg_mc_chroma_copy.c), in C: the routines that build a macroblock's
  * prediction with the EE's multimedia instructions. They are the same routines as Going Commando's
  * (port/game/rac2-pal/hand/mpeg.c, from which this is carried: the same sizes and argument record,
  * at 0x00132EC8-0x00133B90 here), each written from what the routine's instructions do and in their

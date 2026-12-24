@@ -25,6 +25,8 @@ import json
 import re
 import sys
 from collections import defaultdict
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -36,7 +38,7 @@ NTSC = PAL.parent / "rac3-ntsc"
 PAIRS = NTSC / "release/mp_pairs.json"
 
 sys.path.insert(0, str(ROOT / "port/tools/hostgen"))
-from rac3_source import address_view  # noqa: E402
+from rac3_source import address_paths, address_view  # noqa: E402
 from release_carry_rac3 import MpNames, Names  # noqa: E402
 
 # The port files that refer to the game by address (each path is under port/game/rac3-pal).
@@ -57,8 +59,8 @@ ADDR8_RE = re.compile(r"\b([0-9A-F]{8})\b")
 class Decomp:
     """What rac3-decomp knows: its names, catalogue, and where each function's C lives."""
 
-    root: Path
-    address_files: dict[str, Path] = field(default_factory=dict)
+    root: Path  # rac3_source's address view of the checkout
+    named: dict[str, str] = field(default_factory=dict)  # a file's path there -> its path in the checkout
     names: dict[str, tuple[str, str, str]] = field(default_factory=dict)  # symbol -> (name, tier, evidence)
     mp_names: set[str] = field(default_factory=set)  # keys explicitly assigned to mp_core
     rows: dict[str, dict[int, str]] = field(default_factory=dict)  # catalogue row -> {level: place}
@@ -74,11 +76,15 @@ class Decomp:
 
     def text(self, rel: str) -> str:
         """Read markers, bodies and linker assignments with the same keys as hostgen."""
-        return self.address_files.get(rel, self.root / rel).read_text(errors="replace")
+        return (self.root / rel).read_text(errors="replace")
+
+    def named_file(self, r: "Row") -> str:
+        """Where the checkout has the C a row's function is in, below src/."""
+        return self.named.get(f"src/{r.decomp_file}", f"src/{r.decomp_file}").removeprefix("src/")
 
     @classmethod
-    def load(cls, root: Path, address_files: dict[str, Path]) -> "Decomp":
-        d = cls(root, address_files)
+    def load(cls, root: Path, named: dict[str, str]) -> "Decomp":
+        d = cls(root, named)
         for line in (root / "config/names.tsv").read_text().splitlines():
             cols = line.split("\t")
             if line.startswith("#") or cols[0] == "symbol" or len(cols) < 5:
@@ -705,7 +711,7 @@ def cells(r: Row, notes, d: Decomp) -> list[str]:
     name = f"`{r.decomp_name}`" if r.decomp_name else ("placeholder" if r.kind == "function" else "(data)")
     if r.decomp_name and r.decomp_tier == "candidate":
         name += " (candidate)"
-    file = r.decomp_file or ("(none)" if r.kind == "function" else "-")
+    file = (r.decomp_file and d.named_file(r)) or ("(none)" if r.kind == "function" else "-")
     if r.kind == "data":
         file = "-"
     purpose = purpose_of(r, notes, d).replace("|", "/").replace("\n", " ")
@@ -799,9 +805,16 @@ def scan(d: Decomp) -> Port:
     return port
 
 
+@contextmanager
+def decomp_of(source: Path) -> Iterator[Decomp]:
+    """What the checkout at SOURCE knows, read by address."""
+    source = source.resolve()
+    with address_view(source) as view:
+        yield Decomp.load(view, {address: path for path, address in address_paths(source).items()})
+
+
 def build(source: Path) -> str:
-    with address_view(source) as files:
-        d = Decomp.load(source, files)
+    with decomp_of(source) as d:
         return render(scan(d), parse_notes(NOTES), d)
 
 
@@ -899,7 +912,7 @@ def lookup(port: Port, notes, d: Decomp, what: str) -> int:
         r = Row(key=key, kind="function", pal=key)
         port.resolve(r)
         if r.decomp_file or r.decomp_name or r.ntsc:
-            print(f"{key}: decomp name {r.decomp_name or 'placeholder'}, file {r.decomp_file or '?'}, "
+            print(f"{key}: decomp name {r.decomp_name or 'placeholder'}, file {r.decomp_file and d.named_file(r) or '?'}, "
                   f"NTSC-U {r.ntsc or '?'}; {purpose_of(r, notes, d) or 'not described'}")
             return 0
     print(f"{what}: not found", file=sys.stderr)
@@ -1057,8 +1070,7 @@ def main() -> int:
     ap.add_argument("--lookup", metavar="SYMBOL", help="print one row and write nothing")
     args = ap.parse_args()
     if args.lookup:
-        with address_view(args.source) as files:
-            d = Decomp.load(args.source, files)
+        with decomp_of(args.source) as d:
             return lookup(scan(d), parse_notes(NOTES), d, args.lookup)
     text = build(args.source)
     if args.check:

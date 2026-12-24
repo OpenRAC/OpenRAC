@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (c) 2026 the OpenRAC contributors */
 /* Up Your Arsenal's frame-time scaling routines of the levels' shared code, in C: hand-written FPU
- * assembly in the decompilation (ASM_FUNC in src/levels/shared/L01_0040D9E8.c, one copy in each
+ * assembly in the decompilation (ASM_FUNC in src/levels/shared/render/sky_build_gif_gouraud.c, one copy in each
  * level), which no C compiles to. They are the boot program's (boot_fastfunc.c) at the levels'
  * addresses. Each function here was written from what the routine's instructions do, operation for
  * operation and in the same order, and is in hostgen.json "ps2_float", so that the EE FPU's

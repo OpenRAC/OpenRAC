@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (c) 2026 the OpenRAC contributors */
-/* moby_set_colour (ASM_FUNC in src/levels/shared/L01_0043B9E8.c, one copy in each level), in C:
+/* moby_set_colour (ASM_FUNC in src/levels/shared/moby/moby_set_colour.c, one copy in each level), in C:
  * written from what the hand-written routine's instructions do; handdiff.py checks it against
  * hostgen's translation of the retail routine. The doubleword at +0x38 keeps its low word and takes
  * the three colour components in its upper bytes (dsll32 by 0, 8 and 16: each argument's low bits

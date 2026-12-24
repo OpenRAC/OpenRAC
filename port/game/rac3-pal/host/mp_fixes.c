@@ -322,7 +322,7 @@ static int fix_player_hit(int map, int player, int source, int (*game)(int, int)
 /* ---- Dead shooting ----
  * Stock bug, also worked around by the Horizon Private Server project; the port's own fix.
  *
- * Game: a player's weapon update (func_L39_006606E0, src/levels/shared/L39_0065D0A0.c,
+ * Game: a player's weapon update (func_L39_006606E0, src/levels/shared/hero/hero_attack_input_mp.c,
  * 39:006606E0) reads the player's pad (func_L39_005C2F50, 39:005C2F50: the newest of the pad's
  * seven samples) against the gadget's button mask. A press starts the gadget (it queues a gadget
  * event of type 1 through func_L39_00672DD8), and a release or no press stops it (type 2). Other
@@ -426,7 +426,7 @@ static void touch_player_update(gaddr p) {
 /* ---- Dead jumping and Metropolis's base ----
  * Stock bugs, also worked around by the Horizon Private Server project; the port's own fixes.
  *
- * Game: the hero's update (func_L39_00656F28, src/levels/shared/L39_00656F28.c, 39:00656F28, 24,952
+ * Game: the hero's update (func_L39_00656F28, src/levels/shared/hero/hero_l39_update_state_mp.c, 39:00656F28, 24,952
  * bytes) is each player's state machine, run every frame. A hero below the map's death height
  * (a global, 0x00248130 on Metropolis) with its base flag (+0x1A15) clear enters the falling
  * death state (0x76). That flag is set for a local player by the base's triggers, and for a
@@ -489,7 +489,7 @@ static int fix_player_update(int map, int player, int (*game)(int)) {
 /* ---- The flux rifle's muzzle light ----
  * Stock bug, also worked around by the Horizon Private Server project; the port's own fix.
  *
- * Game: the flux rifle's shot (func_L39_0054F4E0, src/levels/shared/L39_0054D5F8.c, 39:0054F4E0)
+ * Game: the flux rifle's shot (func_L39_0054F4E0, src/levels/shared/weapons/shot_tracer_spawn_mp.c, 39:0054F4E0)
  * adds a red point light at the muzzle (func_L39_0059EA90) and keeps its id at +0x10 of the gadget
  * moby's variables, with a timer of 25 frames at +0x14; the light's expiry deletes it by that id
  * (light_remove, func_L01_00424D88, 39:0059ECB8). A second shot inside the 25 frames overwrote
@@ -658,7 +658,7 @@ static int fix_net_apply(int map, int player, int (*game)(int), int (*in_session
 
 /* Stalling on a silent host.
  *
- * Game: the local player's update (func_L39_0065F4B8, src/levels/shared/L39_0065D0A0.c,
+ * Game: the local player's update (func_L39_0065F4B8, src/levels/shared/hero/hero_attack_input_mp.c,
  * 39:0065F4B8) also sends the player's state to the others (the DME message at D_L39_002405CC).
  * With two players or more, no `offline` mode, more than 25 s into the match and the host not
  * heard for 3 s (Session.lastStream, NET_HOST_HEARD), it stalls the player: no input
@@ -761,7 +761,7 @@ static void log_unit_drop(int map, gaddr msg, const char* reason) {
 
 /* ---- The Shock Droid's hand-over to its target ----
  *
- * Game: a Shock Droid's update (func_L40_003F4080, src/levels/shared/L40_003F2E88.c) applies its
+ * Game: a Shock Droid's update (func_L40_003F4080, src/levels/shared/vehicles/water_plane_draw.c) applies its
  * owner's type-1 message with sub-state 1 (attack; data word 0 the target's UID) on every console
  * at the message's time. It looks for the target among this console's local players
  * (func_L39_0061BF38(i) for i < 4, the hero structs D_L39_002FB000 that func_L39_0061CC70 updates
@@ -1313,7 +1313,7 @@ static float fix_gadget_event(
 }
 
 /* ---- The end of a match in a room of more than 8 players ----
- * Game: each map's end routine (func_L39_00670D90, src/levels/shared/L39_00670968.c, 39:00670D90)
+ * Game: each map's end routine (func_L39_00670D90, src/levels/shared/network/mp_kill_feed_add.c, 39:00670D90)
  * is given the reason the match ended. It clears the results block (D_001FD7E8, 0x82C bytes) and
  * fills it for the game's eight slots: the names, the teams, each player's scores, the match time
  * and the winner (seen in game code).
@@ -1331,7 +1331,7 @@ static int fix_end_results(int reason, int (*game)(int), int (*profile_reset)(in
 }
 
 /* ---- The camera's first frame: the head point from an empty camera matrix ----
- * Game: the head point's update (func_L39_00646B98, src/levels/shared/L39_00646980.c, 39:00646B98;
+ * Game: the head point's update (func_L39_00646B98, src/levels/shared/hero/hero_eye_height_set_mp.c, 39:00646B98;
  * map 48's copy is 0x0050C348) is called by the spawn (0x005271F0 in map 48) and computes the head
  * point the camera follows, player +0x1180 = position + up * height, with up the third row of the
  * matrix that +0x1288 names (seen in game code).
@@ -1423,7 +1423,7 @@ static int fix_pad_delay(int map, int pad, int delay, int (*game)(int, int)) {
  * PAL), the rest in about 11, the pitch in 20. The body's init (level 1's 0x00412E70) sets these
  * once; around each steer the three steps are three times as large, put back after it.
  *
- * Game: the steer is func_L39_00595C18 (src/levels/shared/L39_00595C18.c, 39:00595C18). The fix
+ * Game: the steer is func_L39_00595C18 (src/levels/shared/camera/fps_cam_update_mp.c, 39:00595C18). The fix
  * is the player's own game fix (fix_mp_camera_ease), for every local camera alike.
  *
  * Clients: this console's own camera. What the player aims at follows from the camera, and the
@@ -1483,7 +1483,7 @@ static int fix_camera_steer(
 
 /* ---- The mouse in third person ----
  * Game: the follow camera of third person reads the right stick in a map's copy of
- * func_L39_0056DF80 (src/levels/shared/L39_0056DF80.c, 39:0056DF80), which puts the two values (the
+ * func_L39_0056DF80 (src/levels/shared/camera/camera_read_look_input_mp.c, 39:0056DF80), which puts the two values (the
  * turn and the tilt) at `x` and `y`, flipped by the player's inverted settings. The camera's steer
  * does not run in that mode (seen in game code).
  *
@@ -1542,11 +1542,11 @@ static void follow_mouse(gaddr camera, gaddr x, gaddr y) {
  * 39's 0x006AE3D8, copies none) keeps the match's own. The profile reaches the memory card the
  * next time the game saves the profiles (the profile editor's save).
  *
- * Game: the functions are func_L39_006B6C48 (src/levels/39_multiplayer_menu/L39_006B6A80.c, the
+ * Game: the functions are func_L39_006B6C48 (src/levels/39_multiplayer_menu/network/mp_private_message_set_title.c, the
  * new profile), func_L39_0059A660 (L39_0059A5F8.c, the profile given to a local player),
  * func_L39_006AE3D8 (L39_006AE3D8.c, the local setup),
- * func_L39_005E9B28 (src/levels/shared/L39_005E9B28.c, the camera page's update) and
- * func_L39_005EAE70 (src/levels/shared/L39_005EAD50.c, its commit) (seen in game code). The fix
+ * func_L39_005E9B28 (src/levels/shared/camera/camera_options_screen_update.c, the camera page's update) and
+ * func_L39_005EAE70 (src/levels/shared/camera/camera_options_handle_input.c, its commit) (seen in game code). The fix
  * is the player's own game fix (fix_mp_camera_profile).
  *
  * Clients: this console's profiles and camera settings only; no rule of the match reads them. */

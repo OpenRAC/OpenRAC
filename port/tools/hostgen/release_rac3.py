@@ -60,6 +60,7 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import rac3_source  # noqa: E402
 import release  # noqa: E402
 
 PROGRAMS = ("boot_elf", "i5bootn", "frontbin")  # the executable's names first; frontbin's per unit
@@ -474,7 +475,8 @@ def main(argv: list[str] | None = None) -> int:
         front_globals = {k: int(v["is"], 16) for k, v in facts.get("front_globals", {}).items()
                          if isinstance(v, dict)}
         twins = {k: v["is"] for k, v in facts.get("twins", {}).items() if isinstance(v, dict)}
-    parts = build(source, cfg, pairs, hand_globals, front_globals, twins)
+    with rac3_source.address_view(source) as view:
+        parts = build(view, cfg, pairs, hand_globals, front_globals, twins)
     try:
         commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=source, capture_output=True, text=True,
                                 timeout=15).stdout.strip() or None

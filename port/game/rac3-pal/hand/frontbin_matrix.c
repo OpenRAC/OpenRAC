@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (c) 2026 the OpenRAC contributors */
 /* Up Your Arsenal's matrix copies of frontbin (the front end's program), in C: hand-written assembly
- * in the decompilation (ASM_FUNC in src/frontbin/38D2D0.c) that moves a matrix's rows as quadwords
+ * in the decompilation (ASM_FUNC in src/frontbin/math/set_scale_matrix.c) that moves a matrix's rows as quadwords
  * (lq, sq, the MMI word interleaves); the boot program's routines (boot_matrix.c) at frontbin's
  * addresses. Each function was written from what the routine's instructions do and in their order
  * (every row loaded before the first store); handdiff.py checks each against hostgen's translation

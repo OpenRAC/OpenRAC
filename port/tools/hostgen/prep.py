@@ -1145,7 +1145,7 @@ def copy_tree(src: Path, dst: Path, patterns=("*.c", "*.h", "*.inc"),
               drafts: tuple[str, set[str]] | None = None, prefix: str = "",
               aliases: dict[str, str] | None = None, long_long_128: set[str] | None = None,
               overrides: dict[str, str] | None = None, overridden: set[str] | None = None,
-              release=None, jobs: int = 1, address_files: dict[str, Path] | None = None) -> int:
+              release=None, jobs: int = 1) -> int:
     """Prepares every C file under src into dst; only rewrites what changed.
     aliases (readable name -> address name) are written as their address names first (unalias).
     candidates (function name -> C) replace their assembly stubs (use_candidates);
@@ -1156,10 +1156,8 @@ def copy_tree(src: Path, dst: Path, patterns=("*.c", "*.h", "*.inc"),
     are) has their own `long long` read as the 128-bit integer it is there (widen_long_long),
     before the candidates and overrides, which are C written for the port, go in. release
     (release.Release) writes another release's names for the address names (release.py).
-    address_files supplies address-spelled inputs by original path, before release rewriting.
     jobs > 1 prepares the files in that many processes: each file is prepared on its own."""
     options = {"src": src, "dst": dst, "prefix": prefix, "candidates": candidates, "drafts": drafts,
-               "address_files": address_files or {},
                "aliases": aliases, "long_long_128": long_long_128, "overrides": overrides, "release": release}
     paths = [path for pattern in patterns for path in src.rglob(pattern)]
     if jobs > 1 and len(paths) > 1:
@@ -1200,7 +1198,7 @@ def _prepare_file(path: Path) -> tuple[set[str], set[str]]:
     overridden: set[str] = set()
     out = dst / path.relative_to(src)
     rel = (Path(o["prefix"]) / path.relative_to(src)).as_posix()
-    text = o["address_files"].get(rel, path).read_text(encoding="utf-8", errors="surrogateescape")
+    text = path.read_text(encoding="utf-8", errors="surrogateescape")
     if release is not None and (release.splices.get(rel) or release.gone) and path.suffix == ".c":
         # The release's own definitions where its code differs (release.py), first: they are
         # the release's C, which every later step reads as it reads the shared C.

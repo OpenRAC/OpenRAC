@@ -859,7 +859,7 @@ int rac3_room_row_slot(int row) {
 
 /* L39_006C4788(screen, n): the staging row of this console's n-th slot (-1 none). The game walks
  * its 8 settings slots and counts the filled ones as rows (seen in game code: func_L39_006C4788,
- * src/levels/39_multiplayer_menu/L39_006C46F0.c); the room does the same over its whole width. */
+ * src/levels/39_multiplayer_menu/save/mp_staging_row_to_slot.c); the room does the same over its whole width. */
 int mp_func_L39_006C4788(int screen, int n) {
     /* Outside a room the game's own search runs. */
     if (!rac3_room_active() || gs() == 0) {
@@ -887,7 +887,7 @@ int mp_func_L39_006C46F0(gaddr screen, int row) {
 
 /* L39_006C45C8(screen, row, &local): whether a staging row is one of this console's slots; `local`
  * gets which of them, counted from 0 (-1 when it is not). The game finds the row's slot by name
- * (seen in game code: func_L39_006C45C8, src/levels/39_multiplayer_menu/L39_006C45C8.c). */
+ * (seen in game code: func_L39_006C45C8, src/levels/39_multiplayer_menu/hero/mp_staging_local_player.c). */
 int mp_func_L39_006C45C8(gaddr screen, int row, gaddr local_out) {
     /* Outside a room the game's own check runs. */
     if (!rac3_room_active() || gs() == 0) {

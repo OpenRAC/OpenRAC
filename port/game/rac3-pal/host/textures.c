@@ -184,7 +184,7 @@ int mp_func_L39_0059D6B0(
 
 /*
  * Texture handles back to images (rac3_texture_image). The getters, per program copy (rac3-decomp
- * src/boot_elf/text/389978.c, 396E18.c; IDENTIFIED.tsv):
+ * src/boot_elf/text/render/get_texture_tex0.c, 396E18.c; IDENTIFIED.tsv):
  *
  * - HudTextureTex0 (0x00396E18, frontbin's 0x00396A38, the levels' func_L01_00420080): HUD texture n
  *   of the HUD bank (rac3_hud_image). Its handle holds the image entry's and the palette entry's

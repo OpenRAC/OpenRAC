@@ -633,9 +633,11 @@ def other_levels_unit(rel: str, cfg: dict) -> bool:
 def units_of(root: Path, cfg: dict) -> list[str]:
     """The decompilation's C files to translate: those under the sources, less the skipped ones."""
     units = []
+    # A checkout whose files have names is listed by their addresses, as the build names its own.
+    moved = rac3_source.address_paths(root) if cfg.get("game") == "rac3" else {}
     for src in cfg["sources"]:
-        for p in sorted((root / src).rglob("*.c")):
-            rel = p.relative_to(root).as_posix()
+        found = (p.relative_to(root).as_posix() for p in (root / src).rglob("*.c"))
+        for rel in sorted((moved.get(rel, rel) for rel in found), key=Path):
             if any(rel == s or rel.startswith(s.rstrip("/") + "/") for s in cfg["skip"]) or other_levels_unit(rel, cfg):
                 continue
             units.append(rel)
@@ -1285,7 +1287,7 @@ def inputs_digest(source: Path, config: Path, cfg: dict, options: list[str], cac
     # Fingerprint the address view's inputs, never its temporary files. An include
     # of "." already covers the entire checkout (including the exporter).
     if cfg.get("game") == "rac3" and source not in paths:
-        paths.append(source / "config/names.tsv")
+        paths += [source / "config/names.tsv", source / "config/file_names.tsv"]
         paths += sorted(source.glob("config/mp_core/*.txt"))
         paths += sorted(source.glob("tests/mp_*.c"))
         paths += [source / "tools" / name for name in
@@ -1634,7 +1636,7 @@ def scoped_candidates(candidates: dict[str, str], scopes: dict[str, str], source
 
 
 def prepare_sources(args: argparse.Namespace, cfg: dict, source: Path, root: Path,
-                    replacements: dict, address_files: dict[str, Path]) -> tuple[set[str], set[str]]:
+                    replacements: dict) -> tuple[set[str], set[str]]:
     """The prepared copy of the decompilation under root (prep.py), with the port's C put in.
     Returns the candidates used and the overrides used."""
     used: set[str] = set()
@@ -1646,7 +1648,7 @@ def prepare_sources(args: argparse.Namespace, cfg: dict, source: Path, root: Pat
             prep.copy_tree(source / d, root / d, candidates=candidates, used=used, drafts=drafts,
                            prefix=d, aliases=replacements["aliases"], long_long_128=replacements["long_long_128"],
                            overrides=replacements["overrides"], overridden=overridden, release=RELEASE,
-                           jobs=args.jobs, address_files=address_files)
+                           jobs=args.jobs)
     return used, overridden
 
 
@@ -1790,11 +1792,12 @@ def override_problems(root: Path, replacements: dict, overridden: set[str]) -> l
     return problems
 
 
-def new_program(cfg: dict, source: Path, address_files: dict[str, Path]) -> Program:
-    """The program's names, groups and symbol tables, read before any unit."""
+def new_program(cfg: dict, source: Path, address_view: bool) -> Program:
+    """The program's names, groups and symbol tables, read before any unit. ADDRESS_VIEW: SOURCE is
+    rac3_source's copy of a decompilation that gives them readable names."""
     program = Program()
     program.release_view = RELEASE is not None
-    program.address_view = bool(address_files)
+    program.address_view = address_view
     program.set_names(cfg["names"].get("code"), cfg["names"].get("data"))
     program.groups = cfg["groups"]
     program.expanded_target_table_addresses = {
@@ -1804,7 +1807,7 @@ def new_program(cfg: dict, source: Path, address_files: dict[str, Path]) -> Prog
         int(str(address), 0) for address in cfg.get("expanded_ram_top_addresses", [])
     }
     for table in cfg["symbols"]:
-        read_symbols(address_files.get(table, source / table), program)
+        read_symbols(source / table, program)
     return program
 
 
@@ -2739,17 +2742,29 @@ def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = Non
     started = time.time()
     if first is not None and prep_state(root) != first["prep"]:
         first = None
-    with rac3_source.address_view(source, cfg.get("game", "")) as address_files:
-        if first is not None:
-            used, overridden, units = first["used"], first["overridden"], first["units"]
-        else:
-            replacements = read_replacements(args, cfg, source)
-            used, overridden = prepare_sources(args, cfg, source, root, replacements, address_files)
-            frontbin_copy_units(cfg, root)
-            units = units_of(root, cfg)
-            if args.only:
-                units = [u for u in units if u in args.only]
-        program = new_program(cfg, source, address_files)
+    with rac3_source.address_view(source, cfg.get("game", "")) as view:
+        refused = translate(args, cfg, view, view != source, out, digest, derived_table, started, vu0_refused, first)
+    if isinstance(refused, int):
+        return refused
+    return main(argv, *refused)
+
+
+def translate(args: argparse.Namespace, cfg: dict, source: Path, address_view: bool, out: Path, digest: str,
+              derived_table: Path | None, started: float, vu0_refused: frozenset[str] | None,
+              first: dict | None) -> int | tuple[frozenset[str], dict]:
+    """main's work once its inputs changed: SOURCE to C under OUT. The exit status, or main's
+    VU0_REFUSED and FIRST for the second translation this one found it needs."""
+    root, stamp = out / "prep", out / "inputs.sha256"
+    if first is not None:
+        used, overridden, units = first["used"], first["overridden"], first["units"]
+    else:
+        replacements = read_replacements(args, cfg, source)
+        used, overridden = prepare_sources(args, cfg, source, root, replacements)
+        frontbin_copy_units(cfg, root)
+        units = units_of(root, cfg)
+        if args.only:
+            units = [u for u in units if u in args.only]
+    program = new_program(cfg, source, address_view)
     # hostgen.json "headers": the port's own copies of headers of the decompilation, found first.
     headers = [(args.game.parent / cfg["headers"]).resolve()] if cfg.get("headers") else []
     flags = clangast.base_flags(headers + [Path(i) for i in cfg["includes"]] + [HERE / "include"], cfg["defines"])
@@ -2859,7 +2874,7 @@ def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = Non
             # assembly. Listed in hostgen.json "from_assembly", they cost no second translation.
             print(f"hostgen: {len(moves)} function(s) whose VU0 inline assembly is not C, translated again "
                   f"from their assembly: {', '.join(sorted(moves))}", file=sys.stderr)
-            return main(argv, refused, keep)
+            return refused, keep
 
     summary = write_outputs(out, args, cfg, program, units, reports, problems, host_rows, used, overridden,
                             inherited, asm_stage, asm_results)

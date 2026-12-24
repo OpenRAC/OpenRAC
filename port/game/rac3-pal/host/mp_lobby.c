@@ -385,7 +385,7 @@ typedef __typeof__(mp_func_L39_00699838__game(0)) create_screen_addr;
 
 /* Builds the CREATE page as the game does, then keeps its players spinner for mp_net_create_page_sync.
  *
- * Replaces the game's func_L39_00699838 (rac3-decomp, src/levels/39_multiplayer_menu/L39_00699838.c). */
+ * Replaces the game's func_L39_00699838 (rac3-decomp, src/levels/39_multiplayer_menu/ui/mp_create_init.c). */
 create_screen_addr mp_func_L39_00699838(create_screen_addr screen) {
     const create_screen_addr r = mp_func_L39_00699838__game(screen);
 

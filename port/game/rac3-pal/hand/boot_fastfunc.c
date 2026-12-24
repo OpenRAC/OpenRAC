@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (c) 2026 the OpenRAC contributors */
 /* Up Your Arsenal's small number and memory routines of the boot program's game code, in C: hand-
- * written FPU and MMI assembly in the decompilation (ASM_FUNC in src/boot_elf/text/38CDE8.c), which
+ * written FPU and MMI assembly in the decompilation (ASM_FUNC in src/boot_elf/text/system/timer_tick.c), which
  * no C compiles to. Each function here was written from what the routine's instructions do,
  * operation for operation and in the same order: loads before the stores that follow them, so that
  * overlapping buffers come out as on the console, and the float routines in hostgen.json

@@ -12,9 +12,9 @@
     "repo": "https://git.openrac.dev/OpenRAC/rac3-decomp",
     "branch": "master",
     "license": "GPL-3.0",
-    "commit": "47fb84943843a1c4fea0b561e1eefd39821703c0",
-    "date": "2026-12-21",
-    "imported": "2026-12-21"
+    "commit": "fa43c1c5f41991dba32fd3c18836adc0dcfb136d",
+    "date": "2026-12-23",
+    "imported": "2026-12-23"
   },
   "versions": {
     "ntsc": {
@@ -54,9 +54,9 @@
         "repo": "https://git.openrac.dev/OpenRAC/rac3-decomp",
         "branch": "master",
         "license": "GPL-3.0",
-        "commit": "47fb84943843a1c4fea0b561e1eefd39821703c0",
-        "date": "2026-12-21",
-        "imported": "2026-12-21"
+        "commit": "fa43c1c5f41991dba32fd3c18836adc0dcfb136d",
+        "date": "2026-12-23",
+        "imported": "2026-12-23"
       },
       "build": {
         "host": "macOS, Linux or Windows through Docker (the same image as PAL); NTSC-U is built from PAL's C, so the PAL disc is needed too",
@@ -136,9 +136,9 @@
         "repo": "https://git.openrac.dev/OpenRAC/rac3-decomp",
         "branch": "master",
         "license": "GPL-3.0",
-        "commit": "47fb84943843a1c4fea0b561e1eefd39821703c0",
-        "date": "2026-12-21",
-        "imported": "2026-12-21"
+        "commit": "fa43c1c5f41991dba32fd3c18836adc0dcfb136d",
+        "date": "2026-12-23",
+        "imported": "2026-12-23"
       },
       "build": {
         "host": "macOS, Linux or Windows through Docker (linux/386 image with the toolchains CI uses, built from public sources); nothing to supply",

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (c) 2026 the OpenRAC contributors */
 /* Up Your Arsenal's two countdowns of the levels' shared code, in C: hand-written assembly in the
- * decompilation (ASM_FUNC in src/levels/shared/L01_0040E020.c, one copy in each level), which no C
+ * decompilation (ASM_FUNC in src/levels/shared/gameplay/fast_subtract_rotations_cf.c, one copy in each level), which no C
  * compiles to. Each function was written from what the routine's instructions do, in their order;
  * the float one is in hostgen.json "ps2_float", so that the EE FPU's compare and subtract agree.
  * handdiff.py checks each against hostgen's translation of the retail routine. */

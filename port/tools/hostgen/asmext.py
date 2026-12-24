@@ -166,8 +166,10 @@ def with_type_names(base: dict, named: dict) -> dict:
             return True
         if isinstance(a, dict) and isinstance(b, dict) and a.keys() == b.keys():
             if a.keys() == {"b", "q"}:
-                return a["q"] == b["q"] and all(t["b"].isidentifier() and t["b"] not in ctype.BUILTIN_WORDS
-                                                for t in (a, b))
+                # A typedef's name, or a tag with its keyword ("struct Hero").
+                (kind_a, _, name_a), (kind_b, _, name_b) = (t["b"].rpartition(" ") for t in (a, b))
+                return (a["q"] == b["q"] and kind_a == kind_b and kind_a in ("", "struct", "union", "enum")
+                        and all(n.isidentifier() and n not in ctype.BUILTIN_WORDS for n in (name_a, name_b)))
             return all(same_shape(v, b[k]) for k, v in a.items())
         if isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
             return all(same_shape(x, y) for x, y in zip(a, b))

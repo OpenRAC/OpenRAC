@@ -42,11 +42,51 @@ class AddressView(unittest.TestCase):
             [sys.executable, hostgen.__file__, "--list", "--game", self.game, "--source", self.source,
              "--out", self.out, "--jobs", "1"], text=True)
         self.assertIn("mp_core/100000.c", listing.splitlines())
-        with rac3_source.address_view(self.source, "rac1") as files:
-            self.assertEqual(files, {})
+        with rac3_source.address_view(self.source, "rac1") as view:
+            self.assertEqual(view, self.source)
         self.exporter.unlink()
-        with rac3_source.address_view(self.source) as files:
-            self.assertEqual(files, {})
+        with rac3_source.address_view(self.source) as view:
+            self.assertEqual(view, self.source)
+
+    def name_files(self):
+        """A checkout whose files have names: one in the table, one added since, one with no level."""
+        self.write("config/file_names.tsv", "key\told_path\tnew_path\n"
+                   "func_L01_0041BFE8\tsrc/levels/shared/L01_0041BFE8.c\tsrc/levels/shared/ui/hud_banks.c\n"
+                   "func_00100020\tsrc/boot_elf/100020.c\tsrc/boot_elf/gone.c\n")
+        self.write("src/levels/shared/ui/hud_banks.c", "/* localdecomp:start hud_banks */\nint hud_banks(void) { return 1; }\n")
+        self.write("src/levels/shared/hero/hero_jump.c", 'INCLUDE_ASM("asm/levels", func_L39_00500000);\n')
+        self.write("src/levels/shared/hero/hero_types.c", "typedef int HeroState;\n")
+
+    def test_a_named_file_goes_by_its_address(self):
+        self.name_files()
+        self.assertEqual(rac3_source.address_paths(self.source), {
+            "src/levels/shared/ui/hud_banks.c": "src/levels/shared/L01_0041BFE8.c",
+            "src/levels/shared/hero/hero_jump.c": "src/levels/shared/L39_00500000.c"})
+        # The build asks for the list before anything is exported, and gets the names it will write.
+        cfg = {"game": "rac3", "sources": ["src/levels"], "skip": [], "place_levels": [39]}
+        self.assertEqual(hostgen.units_of(self.source, cfg),
+                         ["src/levels/shared/L39_00500000.c", "src/levels/shared/hero/hero_types.c"])
+
+    def test_the_view_has_the_exported_names_at_the_addresses_paths(self):
+        self.name_files()
+        self.write("baserom/disc.bin", "disc")
+        self.write(".git/config", "")
+        self.exporter.write_text('''import sys
+from pathlib import Path
+out = Path(sys.argv[2], "src/levels/shared/ui/hud_banks.c")
+out.parent.mkdir(parents=True)
+out.write_text("int func_L01_0041BFE8(void) { return 1; }\\n")
+''')
+        with rac3_source.address_view(self.source) as view:
+            found = {p.relative_to(view).as_posix() for p in (view / "src").rglob("*.c")}
+            self.assertEqual(found, {"src/mp_core/100000.c", "src/levels/shared/L01_0041BFE8.c",
+                                     "src/levels/shared/L39_00500000.c", "src/levels/shared/hero/hero_types.c"})
+            self.assertIn("func_L01_0041BFE8", (view / "src/levels/shared/L01_0041BFE8.c").read_text())
+            self.assertEqual((view / "baserom/disc.bin").read_text(), "disc")
+            self.assertFalse((view / ".git").exists())
+        self.assertFalse(view.exists())
+        self.assertEqual((self.source / "baserom/disc.bin").read_text(), "disc")
+        self.assertIn("int hud_banks", (self.source / "src/levels/shared/ui/hud_banks.c").read_text())
 
     def test_sparse_export_precedes_release_and_overrides_in_workers(self):
         header = "include/structs/mp.h"
@@ -73,9 +113,9 @@ for path, text in {
                         "candidates": {"func_00100010": "void func_00100010(void) {}"},
                         "aliases": {}, "long_long_128": set()}
         us = release.Release({"units": {"src/mp_core/100000.c": {"func_00100000": "func_00100080"}}})
-        with mock.patch.object(hostgen, "RELEASE", us), rac3_source.address_view(self.source) as files:
-            used, overridden = hostgen.prepare_sources(args, cfg, self.source, self.out, replacements, files)
-            program = hostgen.new_program(cfg, self.source, files)
+        with mock.patch.object(hostgen, "RELEASE", us), rac3_source.address_view(self.source) as view:
+            used, overridden = hostgen.prepare_sources(args, cfg, view, self.out, replacements)
+            program = hostgen.new_program(cfg, view, view != self.source)
         self.assertEqual(used, {"func_00100010"})
         self.assertEqual(overridden, {"func_00100080"})
         self.assertTrue(program.address_view)
@@ -84,11 +124,11 @@ for path, text in {
         self.assertIn("return 2;", (self.out / "src/mp_core/100000.c").read_text())
         self.assertIn("int start", (self.out / "src/boot_elf/100000.c").read_text())
         self.assertIn("int start", self.unit.read_text())
-        self.assertFalse(files[header].exists())
+        self.assertFalse(view.exists())
 
     def test_digest_tracks_the_exporter_even_without_the_checkout_as_an_include(self):
         cfg = {"game": "rac3", "sources": ["src"], "includes": ["include"], "symbols": []}
-        for rel in ("config/names.tsv", "config/mp_core/divs_nops.txt", "tools/rename.py", "tools/symbols.py"):
+        for rel in ("config/names.tsv", "config/file_names.tsv", "config/mp_core/divs_nops.txt", "tools/rename.py", "tools/symbols.py"):
             with self.subTest(path=rel):
                 before = hostgen.inputs_digest(self.source, self.game, cfg, [])
                 self.write(rel, "changed")
@@ -119,6 +159,14 @@ class InterfaceNames(unittest.TestCase):
             self.assertFalse(asmext.stale(asmext.read(path, named=True), named_before))
             asmext.write(path, new)
             self.assertEqual(asmext.read(path, named=True), new)
+
+    def test_a_structs_tag_is_a_type_name(self):
+        old, _ = self.interface("int (struct Self_0052AA00 *)")
+        new, _ = self.interface("int (struct SwingshotMoby *)")
+        self.assertIn("named_functions", asmext.with_type_names(old, new))
+        for text in ("int (union SwingshotMoby *)", "int (SwingshotMoby *)"):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                asmext.with_type_names(old, self.interface(text)[0])
 
     def test_only_type_names_can_change(self):
         old, _ = self.interface("int (OldFile *)")
