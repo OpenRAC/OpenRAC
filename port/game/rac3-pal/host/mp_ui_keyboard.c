@@ -142,12 +142,14 @@ static int insert_glyph(gaddr screen, unsigned glyph) {
 
     mp_func_L39_006AB7E0(screen, lo);
 #else
-    /* The NTSC-U program declares this function, and the ones cast below, with no parameters. */
+    /* The NTSC-U program declares this function, and the ones cast below, with no parameters. Their
+     * names are PAL's here too: the NTSC-U build puts its own in their place, and would take an
+     * NTSC-U name that PAL has as well for PAL's function of that name. */
     if (hi & 0x80) {
-        ((int (*)(int, unsigned))mp_func_L39_006A8E90)((int)screen, hi);
+        ((int (*)(int, unsigned))mp_func_L39_006AB7E0)((int)screen, hi);
     }
 
-    ((int (*)(int, unsigned))mp_func_L39_006A8E90)((int)screen, lo);
+    ((int (*)(int, unsigned))mp_func_L39_006AB7E0)((int)screen, lo);
 #endif
 
     /* The game took nothing: the text is as it was. */
@@ -175,8 +177,8 @@ static void type_character(gaddr screen, uint32_t code) {
         insert_glyph(screen, (unsigned)mp_func_L39_006A8FB0((short)code));
     }
 #else
-    if (code == 32 || ((int (*)(int))mp_func_L39_006A67A0)((int)code)) {
-        insert_glyph(screen, (unsigned)((int (*)(int))mp_func_L39_006A6660)((int)code));
+    if (code == 32 || ((int (*)(int))mp_func_L39_006A90F0)((int)code)) {
+        insert_glyph(screen, (unsigned)((int (*)(int))mp_func_L39_006A8FB0)((int)code));
     }
 #endif
 }
@@ -317,7 +319,7 @@ void mp_ui_keyboard_layout(gaddr screen) {
 #ifdef RAC3_PAL
         mp_func_L39_006ABA80(screen);
 #else
-        ((int (*)(int))mp_func_L39_006A9130)((int)screen);
+        ((int (*)(int))mp_func_L39_006ABA80)((int)screen);
 #endif
         GREF(int32_t, screen + EDIT_LENGTH) = n;
         GREF(uint8_t, at) = save;

@@ -11,6 +11,7 @@
 #include "mp/game_protos.h"
 #include "mp_front.h"
 #include "mp_ui_parts.h"
+#include "ui2d.h"
 
 /* The menus' picture group (D_L39_0024CD50), whose page holds every element they draw, and the ids
  * of the elements in the frame they share (D_L39_003D2880). */
@@ -116,15 +117,20 @@ static int place_backdrop(gaddr page, backdrop_strips* strips) {
     strips->width = GREF(float, strips->drawn + ELEMENT_WIDTH);
     strips->spare_flags = GREF(uint32_t, strips->spare + ELEMENT_FLAGS);
 
-    GREF(float, strips->drawn + ELEMENT_X) = 0.5f + spare * sinf(turn);
+    const float middle = 0.5f + spare * sinf(turn);
+
+    GREF(float, strips->drawn + ELEMENT_X) = middle;
     GREF(float, strips->drawn + ELEMENT_WIDTH) = width;
     GREF(uint32_t, strips->spare + ELEMENT_FLAGS) = strips->spare_flags & ~ELEMENT_VISIBLE;
+    /* It moves by less than a pixel a frame. */
+    rac3_ui2d_slide((middle - width * 0.5f) * PICTURE_W, width * PICTURE_W);
 
     return 1;
 }
 
 /* Puts the strips back as the game had them. */
 static void restore_backdrop(const backdrop_strips* strips) {
+    rac3_ui2d_slide(0.0f, 0.0f);
     GREF(float, strips->drawn + ELEMENT_X) = strips->x;
     GREF(float, strips->drawn + ELEMENT_WIDTH) = strips->width;
     GREF(uint32_t, strips->spare + ELEMENT_FLAGS) = strips->spare_flags;

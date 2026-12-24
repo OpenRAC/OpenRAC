@@ -37,6 +37,10 @@ int rac3_ui2d_screen_y(int sixteenths);
 /* Moves what a map prints from here on `x` pixels right (the lines of a match's HUD go out to a wide
  * picture's side); 0 ends it. */
 void rac3_ui2d_text_shift(float x);
+/* A picture that slides slowly, from `left` and `width` wide in the game's 2D pixels: the game cuts
+ * both to whole pixels, so it would move by a pixel at a time and change its width. Until a call
+ * with a width of 0, the turned quad the game puts there is drawn at its own place. */
+void rac3_ui2d_slide(float left, float width);
 /* Draws `quad` through the shared 2D layer, in its place: the split screen's panels go out to the
  * sides of a wider picture (rac3_ui2d_split_panels). Every quad of rac3's 2D host code goes through
  * here. Returns what openrac_ui_draw_quad does. */

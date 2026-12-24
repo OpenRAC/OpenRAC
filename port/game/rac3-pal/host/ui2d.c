@@ -142,6 +142,21 @@ void rac3_ui2d_text_shift(float x) {
     text_shift = x;
 }
 
+/* The picture that slides, in the game's 2D pixels (rac3_ui2d_slide): 0 wide for none. */
+static float slide_left;
+static float slide_width;
+
+void rac3_ui2d_slide(float left, float width) {
+    slide_left = left;
+    slide_width = width;
+}
+
+/* Whether the quad the game puts at `x`, `w` wide, is the sliding picture cut to whole pixels. */
+static int is_slide(int x, int w) {
+    return slide_width > 0.0f && fabsf((float)x - slide_left) <= 1.0f
+           && fabsf((float)w - slide_width) <= 1.0f;
+}
+
 /* The width of the picture the split screen's frame is laid out on, in the game's 2D pixels. */
 #define SPLIT_WIDTH 512.0f
 
@@ -1227,7 +1242,8 @@ void func_L01_00406078(
 }
 
 /* func_0038B8B0 turned by ang (its sine s, cosine c, the program's own) about its centre: the
- * corners centre +- a +- b, a = h/2 (sin, cos), b = w/2 (-cos, sin), as the game sums them. */
+ * corners centre +- a +- b, a = h/2 (sin, cos), b = w/2 (-cos, sin), as the game sums them. The
+ * picture that slides keeps its sides, which the game cuts to whole pixels. */
 static int turned_glyph_quad(
     gaddr cursor,
     int x,
@@ -1251,13 +1267,17 @@ static int turned_glyph_quad(
     const float py[4] = {(cy - ay) + by, (cy - ay) - by, (cy + ay) + by, (cy + ay) - by};
     const int us[4] = {u << 4, (u + du) << 4, u << 4, (u + du) << 4};
     const int vs[4] = {v << 4, v << 4, (v + dv) << 4, (v + dv) << 4};
+    const int slides = is_slide(x, w);
     openrac_game_ui_rect q;
 
     memset(&q, 0, sizeof(q));
 
     /* Each corner goes to the chip's 12.4 with the game's offset, cut to 16 bits. */
     for (int i = 0; i < 4; ++i) {
-        q.x[i] = (uint32_t)to_screen_x((int)px[i] << 4) & 0xFFFFu;
+        const float side = slide_left + ((i & 1) != 0 ? slide_width : 0.0f);
+        const int across = slides ? (int)lrintf(side * 16.0f) : (int)px[i] << 4;
+
+        q.x[i] = (uint32_t)to_screen_x(across) & 0xFFFFu;
         q.y[i] = (uint32_t)to_screen_y((int)py[i] << 4) & 0xFFFFu;
         q.u[i] = (uint32_t)us[i];
         q.v[i] = (uint32_t)vs[i];
