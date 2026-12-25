@@ -277,6 +277,7 @@ void DirectRenderer::release() {
     }
 
     m_pictures.clear();
+    m_snapshot_retry = {};
     m_screen_effects.release();
 }
 
@@ -571,14 +572,15 @@ unsigned DirectRenderer::sampled_texture(const DirectState& s, RenderState& rend
 unsigned DirectRenderer::picture_texture(std::uint32_t id, const RenderState& render_state) const {
     const auto found = m_pictures.find(id);
 
-    // A picture kept by its id.
+    // A picture kept by its id; one there was no memory for has no texture.
     if (found != m_pictures.end()) {
         return found->second.id();
     }
 
     // The world a menu read back as it opened (openrac_frame_snapshot_world) is the frame
     // snapshot, which the window keeps following the world drawn under the menu.
-    if (g_frame_snapshot.picture == id && g_frame_snapshot.texture != 0) {
+    // It has no texture either when there was no memory for it.
+    if (g_frame_snapshot.picture == id) {
         return g_frame_snapshot.texture;
     }
 
@@ -665,7 +667,26 @@ gpu::Rect DirectRenderer::scissor_of(const DirectState& s, const RenderTarget& t
 }
 
 void DirectRenderer::keep_snapshot(std::uint32_t id, const RenderTarget& target) {
-    m_pictures[id].copy_from({readable(target), target.width, target.height});
+    gpu::Texture& picture = m_pictures[id];
+    const bool made_before = picture.id() != 0;
+    const auto now = gpu::AllocationRetry::Clock::now();
+
+    // After a refusal the pictures are left out for a while: each try can hold the frame up.
+    if (!made_before && !m_snapshot_retry.due(now)) {
+        return;
+    }
+
+    // The draws of a picture without a texture are left out (draw_triangles).
+    if (picture.copy_from({readable(target), target.width, target.height})) {
+        // A picture that had its memory already says nothing about how much is left.
+        if (!made_before) {
+            m_snapshot_retry.made();
+        }
+    } else if (m_snapshot_retry.refused(now)) {
+        log::warn(
+            "2d: no memory for a {}x{} copy of the frame, left out", target.width, target.height
+        );
+    }
 }
 
 namespace {
@@ -804,6 +825,12 @@ void DirectRenderer::draw_triangles(const DirectDraw& d, RenderState& render_sta
     const DirectState& s = d.state;
     const RenderTarget target = draw_target(s.target, render_state);
     const Queued prepared = prepare_draw(s, render_state);
+
+    // A picture there was no memory for has no texture, and leaves nothing to draw with.
+    if (s.textured && prepared.textures[0] == 0) {
+        return;
+    }
+
     const bool depth = s.depth_write && !m_background;
 
     // A test after the world, before any draw changed its depth, by a draw nearer than all of it

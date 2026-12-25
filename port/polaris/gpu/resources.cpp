@@ -385,18 +385,18 @@ void Texture::update(const Rect& area, std::span<const std::byte> pixels) {
     backend().update_texture(m_id, area, pixels);
 }
 
-void Texture::copy_from(const RenderTarget& target) {
-    // The first copy makes it.
-    if (m_id == 0) {
-        m_id = backend().make_texture();
-    }
+bool Texture::copy_from(const RenderTarget& target) {
+    const bool sized = m_id != 0 && m_width == target.width && m_height == target.height;
 
-    // A new size needs new storage.
-    if (m_width != target.width || m_height != target.height) {
-        make({.width = target.width, .height = target.height});
+    // A new size needs new storage; a texture without any cannot be read by a draw.
+    if (!sized && !make({.width = target.width, .height = target.height})) {
+        release();
+        return false;
     }
 
     backend().copy_to_texture(target.framebuffer, m_id, m_width, m_height);
+
+    return true;
 }
 
 void Texture::release() {

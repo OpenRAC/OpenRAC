@@ -45,7 +45,8 @@ void refresh_frame_snapshot(const renderer::FrameBuffer& world) {
         return;
     }
 
-    snap.frame.copy_from({world.resolved(), world.width(), world.height()});
+    // A copy of the size it has needs no new memory.
+    (void)snap.frame.copy_from({world.resolved(), world.width(), world.height()});
 }
 
 // Returns the offscreen panel's frame input for `target`: `camera`'s view, its focal lengths as the

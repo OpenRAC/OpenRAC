@@ -85,7 +85,9 @@ public:
     void update(const Rect& area, std::span<const std::byte> pixels);
 
     // Replaces the picture with the colour of `target`, one sample a pixel, bottom row first.
-    void copy_from(const RenderTarget& target);
+    // Returns false when the device has no memory for a picture of that size; the texture is then
+    // freed, and its id() 0.
+    [[nodiscard]] bool copy_from(const RenderTarget& target);
 
     // Frees it.
     void release();

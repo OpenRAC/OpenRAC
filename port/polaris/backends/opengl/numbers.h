@@ -34,6 +34,7 @@ inline constexpr GLboolean GL_FALSE = 0;
 inline constexpr GLboolean GL_TRUE = 1;
 inline constexpr GLint GL_NONE = 0;
 inline constexpr GLenum GL_NO_ERROR = 0;
+inline constexpr GLenum GL_OUT_OF_MEMORY = 0x0505;
 
 // What the context says of itself.
 inline constexpr GLenum GL_RENDERER = 0x1F01;

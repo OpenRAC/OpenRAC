@@ -16,6 +16,7 @@
 
 #include "polaris/core/frame/frame_record.h"
 #include "polaris/core/framebuffer.h"
+#include "polaris/gpu/allocation_retry.h"
 #include "polaris/gpu/program.h"
 #include "polaris/gpu/texture.h"
 
@@ -34,8 +35,14 @@ public:
     ScreenEffects& operator=(const ScreenEffects&) = delete;
 
     // `effect` over `target` (its colour as drawn so far, read through `readable`, the
-    // framebuffer it is resolved into when multisampled).
-    void apply(const ScreenEffect& effect, const RenderTarget& target, unsigned readable);
+    // framebuffer it is resolved into when multisampled). Without memory for its copies the effect
+    // is left out, and they are asked for again once AllocationRetry::kDelay has passed at `now`.
+    void apply(
+        const ScreenEffect& effect,
+        const RenderTarget& target,
+        unsigned readable,
+        gpu::AllocationRetry::Clock::time_point now = gpu::AllocationRetry::Clock::now()
+    );
     // Frees its GPU objects and clears its failure, so the next effect builds them again. The
     // context must be current.
     void release();
@@ -56,12 +63,16 @@ private:
         [[nodiscard]] int height() const { return buffers[0].height(); }
     };
 
-    // Builds the program if needed and sizes the three levels to a `width` x `height` target.
-    // False, with the effects off, when one fails.
-    bool prepare(int width, int height);
-    // Sizes the three levels to a `width` x `height` target; false, with the effects off and the
-    // reason in `error`, when a buffer cannot be made.
+    // Builds the program if needed; false, with the effects off, when it does not build.
+    bool build();
+    // Copies `target` from `readable` and sizes the three levels to it; false, with the reason in
+    // `error`, when there is no memory for one of them.
+    bool copy_target(const RenderTarget& target, unsigned readable, std::string& error);
+    // Sizes the three levels to a `width` x `height` target; false, with the reason in `error`,
+    // when a buffer cannot be made.
     bool size_levels(int width, int height, std::string& error);
+    // Frees the frame's copy and the three levels, and keeps the program.
+    void release_pictures();
     // Draws `effect`'s passes from the frame's copy and puts the result back in `target`.
     void draw_effect(const ScreenEffect& effect, const RenderTarget& target);
     // Draws `mode` from `source` (width x height) into `into`'s other buffer, which then holds it.
@@ -81,7 +92,8 @@ private:
     std::array<Level, 3> m_levels;  // A half, a quarter and an eighth of the target.
     // The effect being applied, kept for the passes it runs.
     ScreenEffect m_effect{};
-    // True once a shader or buffer failed; the effects stay off until release().
+    gpu::AllocationRetry m_retry;  // When the copies are asked for again after a refusal.
+    // True once the shader failed; the effects stay off until release().
     bool m_failed = false;
 };
 

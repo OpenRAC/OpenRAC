@@ -9,19 +9,27 @@
 #include <cstdint>
 #include <cstdio>
 #include <limits>
+#include <memory>
 #include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "common/breadcrumbs.h"
 #include "polaris/backends/vulkan/graph/graph_execution.h"
 #include "polaris/backends/vulkan/graph/temporal_graph.h"
 #include "polaris/backends/vulkan/passes/native_compute.h"
 #include "polaris/backends/vulkan/vk_internal.h"
+#include "polaris/core/frame/frame_record.h"
 #include "polaris/core/framebuffer.h"
+#include "polaris/core/renderer.h"
 #include "polaris/core/settings/render_opt.h"
 #include "polaris/core/shader.h"
+#include "polaris/features/direct/direct.h"
+#include "polaris/features/effects/screen_effect.h"
+#include "polaris/gpu/allocation_retry.h"
+#include "polaris/gpu/draw.h"
 #include "tests/check.h"
 #include "tests/gl_calls/gl_calls.h"
 #include "tests/graph_fixture.h"
@@ -507,6 +515,107 @@ void test_gpu_breadcrumbs() {
     }
 }
 
+// The side of the frame the memory tests draw, in pixels: over kLargestImage, its halves under it.
+constexpr int kFrameSide = 16;
+// The largest image side the device is made to allow, so that a copy of the frame has no storage.
+constexpr std::uint32_t kLargestImage = 15;
+
+// A glow whose copy of the frame has no memory leaves the frame as it was, and a later one glows.
+void test_glow_without_memory_leaves_the_frame() {
+    using namespace openrac::renderer;
+    FrameBuffer frame;
+    std::string error;
+
+    CHECK(frame.create(kFrameSide, kFrameSide, error));
+
+    const RenderTarget target{frame.id(), kFrameSide, kFrameSide};
+
+    // Half red, opaque.
+    gpu::clear(target, {0.5f, 0.0f, 0.0f, 1.0f});
+
+    const auto before = frame.read_rgba();
+    ScreenEffects effects;
+    ScreenEffect effect;
+    const auto start = gpu::AllocationRetry::Clock::now();
+
+    effect.kind = ScreenEffectKind::Glow;
+    effect.tint = 0x80808080u;  // 0x80 is 1.0.
+    effect.strength = 0x80;
+
+    {
+        const FunctionOverride injected(
+            detail::g->properties.limits.maxImageDimension2D, kLargestImage
+        );
+
+        effects.apply(effect, target, frame.id(), start);
+    }
+
+    CHECK(frame.read_rgba() == before);
+    effects.apply(effect, target, frame.id(), start + gpu::AllocationRetry::kDelay);
+    // The whole frame passes the threshold, so its red is added to itself.
+    CHECK(frame.read_rgba()[0] > before[0]);
+    effects.release();
+    frame.release();
+}
+
+// Draws `recording`, with or without memory for copies of the frame, and returns the first pixel's
+// red, green and blue.
+std::array<std::uint8_t, 3> draw_recording(
+    const openrac::renderer::FrameRecording& recording, bool memory
+) {
+    using namespace openrac::renderer;
+    Renderer renderer;
+    FrameBuffer frame;
+    std::string error;
+
+    CHECK(renderer.add(std::make_unique<DirectRenderer>("hud", Bucket::Hud), error) != nullptr);
+    CHECK(renderer.init(error));
+    CHECK(frame.create(kFrameSide, kFrameSide, error));
+
+    std::vector<FrameSplice> splices;
+
+    // Every command, in order.
+    for (std::uint32_t i = 0; i < recording.commands.size(); ++i) {
+        splices.push_back({0, i});
+    }
+
+    FrameInput input;
+
+    input.recording = &recording;
+    input.splices = splices;
+
+    {
+        auto& largest = detail::g->properties.limits.maxImageDimension2D;
+        const FunctionOverride injected(largest, memory ? largest : kLargestImage);
+
+        renderer.render(input, {frame.id(), kFrameSide, kFrameSide});
+    }
+
+    const auto pixels = frame.read_rgba();
+
+    frame.release();
+    renderer.release();
+
+    return {pixels[0], pixels[1], pixels[2]};
+}
+
+// The draw of a kept picture of the frame is left out when there was no memory to keep it.
+void test_picture_without_memory_is_not_drawn() {
+    using namespace openrac::renderer;
+    constexpr std::uint32_t kPicture = 5;          // Any picture id of a game's.
+    constexpr std::uint32_t kGreen = 0x8000FF00u;  // 0xAABBGGRR
+    constexpr std::uint32_t kBlue = 0x80FF0000u;   // 0xAABBGGRR
+    FrameRecording recording;
+
+    recording.commands =
+        {{.op = FrameOp::Fill, .rgba = kGreen},
+         {.op = FrameOp::Snapshot, .index = kPicture},
+         {.op = FrameOp::Fill, .rgba = kBlue},
+         {.op = FrameOp::Picture, .index = kPicture}};
+    CHECK((draw_recording(recording, true) == std::array<std::uint8_t, 3>{0, 0xFF, 0}));
+    CHECK((draw_recording(recording, false) == std::array<std::uint8_t, 3>{0, 0, 0xFF}));
+}
+
 // Runs every check in one tiny context; injected entry points are restored before shutdown.
 int run_tests() {
     vk::Config config;
@@ -529,6 +638,8 @@ int run_tests() {
     test_framebuffer_rejects_unallocated_attachment();
     test_upload_size_overflow_is_rejected();
     test_single_sample_colour_expands_into_msaa();
+    test_glow_without_memory_leaves_the_frame();
+    test_picture_without_memory_is_not_drawn();
     test_native_compute_rejects_conflicting_images();
     test_graph_rejects_unknown_layout();
     test_failed_graph_retains_images();

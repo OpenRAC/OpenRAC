@@ -25,6 +25,7 @@
 #include "polaris/features/direct/direct_draw.h"
 #include "polaris/features/direct/gs.h"
 #include "polaris/features/direct/ui_painter.h"
+#include "polaris/gpu/allocation_retry.h"
 #include "polaris/gpu/draw.h"
 #include "polaris/gpu/texture.h"
 
@@ -274,6 +275,8 @@ private:
     std::unordered_map<std::uint32_t, gpu::Texture> m_pictures;
     // Copies the target as drawn so far into snapshot `id`.
     void keep_snapshot(std::uint32_t id, const RenderTarget& target);
+    // When a snapshot is asked for again after the device had no memory for one.
+    gpu::AllocationRetry m_snapshot_retry;
     // The recorder's screen effects (openrac_frame_screen_effect), drawn where they come.
     ScreenEffects m_screen_effects;
 };

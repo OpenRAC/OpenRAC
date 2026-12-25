@@ -8,6 +8,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <string>
 #include <vector>
 
@@ -112,6 +113,12 @@ ScreenEffects::~ScreenEffects() {
 
 void ScreenEffects::release() {
     m_program.release();
+    release_pictures();
+    m_retry = {};
+    m_failed = false;
+}
+
+void ScreenEffects::release_pictures() {
     m_frame.release();
 
     // Every size gives back both of its buffers and starts again from the first.
@@ -120,8 +127,6 @@ void ScreenEffects::release() {
         level.buffers[1].release();
         level.current = 0;
     }
-
-    m_failed = false;
 }
 
 bool ScreenEffects::size_levels(int width, int height, std::string& error) {
@@ -140,10 +145,8 @@ bool ScreenEffects::size_levels(int width, int height, std::string& error) {
 
         // A size has two buffers, so each pass reads one and writes the other.
         for (FrameBuffer& buffer : level.buffers) {
-            // A buffer that cannot be made turns the effects off.
+            // Without every size the blur has no place to go.
             if (!buffer.create_colour(w, h, error)) {
-                log::error("Screen effects disabled: {}", error);
-                m_failed = true;
                 return false;
             }
         }
@@ -154,7 +157,7 @@ bool ScreenEffects::size_levels(int width, int height, std::string& error) {
     return true;
 }
 
-bool ScreenEffects::prepare(int width, int height) {
+bool ScreenEffects::build() {
     std::string error;
 
     // The program is built once, at the first effect.
@@ -171,7 +174,17 @@ bool ScreenEffects::prepare(int width, int height) {
         return false;
     }
 
-    return size_levels(width, height, error);
+    return true;
+}
+
+bool ScreenEffects::copy_target(const RenderTarget& target, unsigned readable, std::string& error) {
+    // The target as drawn so far: every pass reads this copy, and the last writes the target.
+    if (!m_frame.copy_from({readable, target.width, target.height})) {
+        error = std::format("no memory for a {}x{} copy of the frame", target.width, target.height);
+        return false;
+    }
+
+    return size_levels(target.width, target.height, error);
 }
 
 void ScreenEffects::pass(int mode, unsigned source, int width, int height, Level& into) {
@@ -304,7 +317,10 @@ void ScreenEffects::draw_effect(const ScreenEffect& effect, const RenderTarget& 
 }
 
 void ScreenEffects::apply(
-    const ScreenEffect& effect, const RenderTarget& target, unsigned readable
+    const ScreenEffect& effect,
+    const RenderTarget& target,
+    unsigned readable,
+    gpu::AllocationRetry::Clock::time_point now
 ) {
     // Nothing to put back, or a program that would not build, draws nothing.
     if (m_failed || effect.kind == ScreenEffectKind::None || target.width <= 0
@@ -312,16 +328,36 @@ void ScreenEffects::apply(
         return;
     }
 
-    // prepare() logs creation failures and latches them until release().
-    if (!prepare(target.width, target.height)) {
+    // After a refusal the effect is left out for a while: each try can hold the frame up.
+    if (!m_retry.due(now) || !build()) {
         return;
     }
 
     const stats::Scope timing("Screen effect", stats::kGpu);
 
+    std::string error;
+
+    // Without all of its pictures the effect is left out, and the memory of the others given back.
+    if (!copy_target(target, readable, error)) {
+        release_pictures();
+
+        // One line for the whole stretch without the effects.
+        if (m_retry.refused(now)) {
+            log::warn(
+                "screen effects left out: {}; a lower render scale or anti-aliasing frees memory",
+                error
+            );
+        }
+
+        return;
+    }
+
+    // The effects were left out before and are drawn from now on.
+    if (m_retry.made()) {
+        log::info("screen effects are drawn again");
+    }
+
     m_effect = effect;
-    // The target as drawn so far: every pass reads this copy, and the last writes the target.
-    m_frame.copy_from({readable, target.width, target.height});
     draw_effect(effect, target);
 }
 

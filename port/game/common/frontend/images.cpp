@@ -100,12 +100,17 @@ const renderer::FrameBuffer* world_source() {
 }
 
 // Copies `source` into the frame snapshot (renderer::g_frame_snapshot), at its full resolution, on
-// the graphics thread; `rgba`, when given, its pixels too (rows top first).
+// the graphics thread; `rgba`, when given, its pixels too (rows top first). Without memory for it
+// the snapshot has no texture, and what would draw it is left out.
 void keep_world(const renderer::FrameBuffer& source, std::vector<std::uint8_t>* rgba) {
     run_graphics([&] {
         renderer::FrameSnapshot& snap = renderer::g_frame_snapshot;
 
-        snap.frame.copy_from({source.resolved(), source.width(), source.height()});
+        // The next menu to open asks for the memory again.
+        if (!snap.frame.copy_from({source.resolved(), source.width(), source.height()})) {
+            log::warn("no memory to keep a {}x{} frame", source.width(), source.height());
+        }
+
         snap.texture = snap.frame.id();
 
         // The caller wants the pixels too, for the chip's copy.

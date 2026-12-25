@@ -219,6 +219,12 @@ bool OpenGlBackend::write_texture(
         }
     }
 
+    // A picture the GPU fills is a copy or a target, large and made seldom: the driver says here
+    // whether there was memory for it. Asking at every upload would hold the driver's thread up.
+    if (levels.empty() && m_gl.GetError() == GL_OUT_OF_MEMORY) {
+        return false;
+    }
+
     const Sampler& sampler = desc.sampler;
     const bool chain = sampler.reduced == Filter::Smooth && count == 1 && !blocks;
 

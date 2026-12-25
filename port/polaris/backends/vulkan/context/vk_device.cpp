@@ -952,6 +952,37 @@ bool make_allocator() {
     return check(vmaCreateAllocator(&alloc, &g->allocator), "the memory allocator");
 }
 
+// Logs whether the GPU has memory of its own and what each heap holds: its size, and how much of
+// it the system leaves this program where the driver says (VK_EXT_memory_budget).
+void log_device_memory() {
+    VkPhysicalDeviceMemoryBudgetPropertiesEXT budget{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT
+    };
+    VkPhysicalDeviceMemoryProperties2 memory{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2};
+
+    memory.pNext = &budget;
+    vkGetPhysicalDeviceMemoryProperties2(g->physical, &memory);
+
+    const auto& heaps = memory.memoryProperties;
+    std::string text;
+
+    // One entry a heap, in MiB (20 bits); a budget of 0 is a driver that does not say.
+    for (std::uint32_t i = 0; i < heaps.memoryHeapCount; ++i) {
+        const bool local = (heaps.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0;
+
+        text += std::format(
+            "; {} heap {} MiB, budget {} MiB",
+            local ? "device" : "host",
+            heaps.memoryHeaps[i].size >> 20,
+            budget.heapBudget[i] >> 20
+        );
+    }
+
+    const bool discrete = g->properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
+
+    log::info("vulkan: discrete GPU {}{}", yes_no(discrete), text);
+}
+
 // Whether the device can draw depth and stencil to format `f`.
 bool depth_attachment(VkFormat f) {
     VkFormatProperties p{};
@@ -1038,6 +1069,7 @@ bool make_device(std::string& error) {
         return false;
     }
 
+    log_device_memory();
     setup_gpu_breadcrumbs();
     choose_depth_formats();
 

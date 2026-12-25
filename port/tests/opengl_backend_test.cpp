@@ -25,7 +25,9 @@
 
 #include "check.h"
 #include "common/stats.h"
+#include "polaris/backends/opengl/numbers.h"
 #include "polaris/backends/opengl/opengl.h"
+#include "polaris/core/renderer.h"
 #include "polaris/gpu/backend.h"
 #include "polaris/gpu/draw.h"
 #include "polaris/gpu/draw_state.h"
@@ -149,6 +151,32 @@ struct Scene {
         backend().record_draws(target.id(), kAll, std::span(&draw, 1));
     }
 };
+
+// The driver's glGetError, and whether out_of_memory() stands in for its answer.
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the backend calls it as a plain
+// function of OpenGL's.
+unsigned(OPENRAC_OPENGL_CALL* g_last_error)() = nullptr;
+bool g_out_of_memory = false;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
+
+// Returns the driver's last error, or GL_OUT_OF_MEMORY while a test asks for that.
+unsigned OPENRAC_OPENGL_CALL last_error() {
+    constexpr unsigned kOutOfMemory = 0x0505;
+
+    return g_out_of_memory ? kOutOfMemory : g_last_error();
+}
+
+// Loads OpenGL's function `name` for the backend, with last_error() for glGetError.
+void (*load_function(const char* name))() {
+    // The one function a test answers for.
+    if (std::string_view(name) == "glGetError") {
+        g_last_error = reinterpret_cast<decltype(g_last_error)>(SDL_GL_GetProcAddress(name));
+        return reinterpret_cast<void (*)()>(&last_error);
+    }
+
+    return SDL_GL_GetProcAddress(name);
+}
 
 // Returns how many files `folder` has.
 std::ptrdiff_t count_files(const std::filesystem::path& folder) {
@@ -478,6 +506,24 @@ void test_framebuffers(const Scene& scene) {
     samples.release();
 }
 
+// A copy of the target the driver has no memory for leaves no texture; a later one is whole.
+void test_copy_without_memory(const Scene& scene) {
+    const openrac::renderer::RenderTarget target{scene.target.id(), kSize, kSize};
+    Texture copied;
+
+    scene.clear();
+    scene.draw({}, {.uColour = {1.0f, 0.0f, 0.0f, 1.0f}});
+    g_out_of_memory = true;
+    CHECK(!copied.copy_from(target));
+    CHECK(copied.id() == 0 && copied.width() == 0);
+    g_out_of_memory = false;
+    CHECK(copied.copy_from(target));
+    scene.clear();
+    scene.draw({}, {}, copied.id());
+    CHECK(scene.at(1, 1) == kRedPixel);
+    copied.release();
+}
+
 void test_refusals() {
     std::string log;
     Texture written;
@@ -634,7 +680,7 @@ int main(int count, char** arguments) {
         std::filesystem::temp_directory_path() / (es ? "openrac_gl_es_test" : "openrac_gl_test");
 
     std::filesystem::remove_all(programs);
-    CHECK(opengl::open(SDL_GL_GetProcAddress, programs, error));
+    CHECK(opengl::open(load_function, programs, error));
 
     // The reason is the driver's.
     if (!error.empty()) {
@@ -651,6 +697,7 @@ int main(int count, char** arguments) {
     test_depth(scene);
     test_stencil(scene);
     test_textures(scene);
+    test_copy_without_memory(scene);
     test_meshes(scene);
     test_framebuffers(scene);
     test_refusals();

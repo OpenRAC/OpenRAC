@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
@@ -46,6 +47,9 @@ struct Context {
     // Where a layer's clip depth and share are in the program's constants.
     std::array<std::size_t, 2> places{};
     bool reject_shader = false;  // Injects shader creation failure.
+    int copies_asked = 0;        // Copies of the frame asked for, refused ones too.
+    bool reject_copy = false;    // Injects a device without memory for the frame's copy.
+    bool reject_levels = false;  // The same for the blur targets.
 };
 
 // The fakes borrow the current test's context until that test returns.
@@ -106,6 +110,46 @@ void test_disabled_and_failed_effects_do_not_draw() {
     CHECK(context.builds == 2);  // Explicit release clears the failure latch.
     CHECK(context.copies == 1 && context.passes != 0);
     effects.release();
+}
+
+// Without memory for its pictures the effect draws nothing, holds none of them, asks again only
+// once the delay has passed, and then draws; `reject` is the picture refused.
+void check_comes_back(bool Context::* reject) {
+    using openrac::renderer::gpu::AllocationRetry;
+    Context context;
+
+    g_context = &context;
+    openrac::renderer::ScreenEffects effects;
+    openrac::renderer::ScreenEffect effect;
+
+    effect.kind = openrac::renderer::ScreenEffectKind::Glow;
+    const openrac::renderer::RenderTarget target{10'000, 16, 16};  // Synthetic square target.
+    const AllocationRetry::Clock::time_point start{std::chrono::hours{1}};
+    constexpr auto kDelay = AllocationRetry::kDelay;
+
+    context.*reject = true;
+    effects.apply(effect, target, target.framebuffer, start);
+    effects.apply(effect, target, target.framebuffer, start + kDelay / 2);
+    CHECK(context.copies_asked == 1);
+    effects.apply(effect, target, target.framebuffer, start + kDelay);
+    CHECK(context.copies_asked == 2);
+    CHECK(context.passes == 0);
+    CHECK(context.colours.empty());
+
+    // The delay runs from the last refusal, whenever the memory came back.
+    context.*reject = false;
+    effects.apply(effect, target, target.framebuffer, start + kDelay);
+    CHECK(context.passes == 0);
+    effects.apply(effect, target, target.framebuffer, start + 2 * kDelay);
+    CHECK(context.copies_asked == 3 && context.passes != 0);
+    CHECK(context.builds == 1);
+    effects.release();
+}
+
+// The effect comes back whichever of its pictures had no memory.
+void test_effects_come_back_with_memory() {
+    check_comes_back(&Context::reject_copy);
+    check_comes_back(&Context::reject_levels);
 }
 
 // Two view post passes copy distinct sources and write each view target once, never the composite.
@@ -198,8 +242,15 @@ namespace openrac::renderer {
 FrameBuffer::~FrameBuffer() = default;
 
 // Stands in for a colour target: hands out fake names and records the size it was made at.
-bool FrameBuffer::create_colour(int width, int height, std::string&, bool) {
+bool FrameBuffer::create_colour(int width, int height, std::string& error, bool) {
     release();
+
+    // A refused target holds nothing.
+    if (g_context->reject_levels) {
+        error = "synthetic allocation failure";
+        return false;
+    }
+
     m_colour.make({.width = width, .height = height});
     m_framebuffer.make({.colour_texture = m_colour.id()});
     m_width = width;
@@ -288,7 +339,15 @@ void Framebuffer::release() {
 }
 
 // Counts copies without pretending to validate pixels.
-void Texture::copy_from(const RenderTarget& target) {
+bool Texture::copy_from(const RenderTarget& target) {
+    ++g_context->copies_asked;
+
+    // As the real one: a refused copy leaves no texture.
+    if (g_context->reject_copy) {
+        release();
+        return false;
+    }
+
     // The name stays through every copy.
     if (m_id == 0) {
         m_id = g_context->next++;
@@ -296,6 +355,8 @@ void Texture::copy_from(const RenderTarget& target) {
 
     ++g_context->copies;
     g_context->sources.push_back({target.framebuffer, target.width, target.height});
+
+    return true;
 }
 
 // Forgets the fake texture.
@@ -355,6 +416,7 @@ const char* const screen_effect_frag = "";
 int main() {
     test_consecutive_effects_do_not_sample_the_output();
     test_disabled_and_failed_effects_do_not_draw();
+    test_effects_come_back_with_memory();
     test_independent_view_targets();
     test_distance_layers_follow_the_game();
 
