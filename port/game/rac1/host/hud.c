@@ -19,7 +19,7 @@
  * game sees another HUD.
  *
  * The weapon's panel is the exception: the game draws its dark strip from its place to the place
- * again plus the frame's width (draw_weapon_ammo_hud_panel's `wd = x + width`), so moved left it
+ * again plus the frame's width (draw_weapon_ammo_hud's `wd = x + width`), so moved left it
  * came out shorter by the move and its right end twice as far in. That one is drawn at its own
  * place with the whole screen moved instead (the screen's left, which every 2D draw adds), so it
  * moves as one piece.
@@ -217,7 +217,7 @@ void func_001FFFB8(void) {
 }
 
 /*
- * draw_weapon_ammo_hud_panel(element): put back at its own place, with the screen moved instead.
+ * draw_weapon_ammo_hud(element): put back at its own place, with the screen moved instead.
  * The panel draws at a fixed y, so a mod's offset for it (rac1_ammo_panel_offset) moves the
  * screen for this draw only.
  */
@@ -273,7 +273,7 @@ int func_L00_0023B140(gaddr element) {
 }
 
 /*
- * The menus' panels (draw_pause_menu_pages in a level, render_level_effects_and_screen_sprites
+ * The menus' panels (draw_pause_menu_pages in a level, draw_title_menu_pages
  * between levels):
  * the game parks the panels of the pages not shown past its screen's left side and still draws
  * their dark fill. The television never showed them. With "HUD: Edges" the picture's sides are
@@ -293,7 +293,7 @@ static void picture_band(int on) {
     openrac_frame_picture_band(on);
 }
 
-/* render_level_effects_and_screen_sprites, drawn inside the picture band with "HUD: Edges". */
+/* draw_title_menu_pages, drawn inside the picture band with "HUD: Edges". */
 void func_0021A610(void) {
     const int side = openrac_game_hud_side();
 

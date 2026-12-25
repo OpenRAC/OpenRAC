@@ -31,7 +31,7 @@ namespace openrac::frontend::mod_ui {
 
 namespace {
 
-// Ratchet & Clank's page menu (rac1-decomp pause.c and include/menu.h). A page is {seq[14], back,
+// Ratchet & Clank's page menu (rac1-decomp pause.c and include/structs/menu.h). A page is {seq[14], back,
 // state, focus, screen[14], ...}: screen i is drawn in the frame of frame moby i, which plays the
 // page's seq i. The main menu's three items are one-item text lists in slots 2, 3 and 4 at seqs 16,
 // 17 and 18, the rows of the pause menu's root at 49-pixel steps; 19 and 20 are the two rows below,
@@ -144,7 +144,7 @@ struct GamePage {
 
 // The frames' width. A widget's box is its frame moby's projected frame: the corners its update
 // (settle_attachment_weight_and_update) puts in its pvars from its pose, its scale and its rows
-// (+0xC0, the images of the model's axes), which render_level_effects_and_screen_sprites projects
+// (+0xC0, the images of the model's axes), which draw_title_menu_pages projects
 // (pause.c); the moby is drawn with the same rows. The menu's camera sits at the frames' own
 // place, (256, 256, 64), and looks along x, the game's forward (reset_active_camera_position_and_
 // basis): the frames stand 6 in front of it, and the screen's x is the world's y, its y the
@@ -632,7 +632,7 @@ std::int32_t& page_seq(gaddr page, int slot) {
 }
 
 // A page switch to or from the main menu: the rows below the game's fly as Options does. The game
-// gives every slot its seq when the switch begins (update_menu_system), from the page coming (its
+// gives every slot its seq when the switch begins (update_title_menu), from the page coming (its
 // seqs from the first frame) or, going back, from the page leaving (its own, played backwards from
 // the last): the main menu's own rows morph into that page's frames and back, and the rows below
 // would play the page's seqs for their slots, which park them off the screen to the left. So once

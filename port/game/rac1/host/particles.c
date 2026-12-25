@@ -44,9 +44,9 @@ typedef gaddr (*PartType44SpawnFn)(
     float rot,
     float w
 );
-/* The burst routine, spawn_burst. */
+/* The burst routine, spawn_spark_particle. */
 typedef gaddr (*SpawnBurstFn)(gaddr pos, gaddr dir, int c, int d, int n, int k, float f);
-/* spawn_shrinking_effect_particle_with_gravity_and_secondary_spawns: the flag is the secondary
+/* spawn_falling_spark_particle: the flag is the secondary
  * spawns (0 none); texture and blend -1 take the game's defaults. */
 typedef gaddr (*SpawnShrinkFn)(
     gaddr pos, gaddr vel, int c, int d, int life, int flag, int texture, int blend, float size
@@ -130,7 +130,7 @@ int rac1_particle_spawn_ex(const openrac_game_particle_spawn* spawn) {
             break;
         }
         case PARTICLE_KIND_BURST: {
-            /* spawn_burst(pos, dir, c, d, n, k, f): k is the secondary-spawn flag. */
+            /* spawn_spark_particle(pos, dir, c, d, n, k, f): k is the secondary-spawn flag. */
             const SpawnBurstFn burst = GFN(SpawnBurstFn, PARTICLE_SPAWN_BURST);
             made = burst(
                 at, vel, (int)spawn->color, (int)spawn->color_end, life, children, spawn->size

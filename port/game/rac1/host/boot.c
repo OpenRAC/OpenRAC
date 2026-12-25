@@ -390,7 +390,7 @@ static int hero_position(float xyz[3]) {
 #endif
 }
 
-/* For OPENRAC_TRACE: the hero (D_0013F450, include/hero.h: the motion's position at +0x80 and
+/* For OPENRAC_TRACE: the hero (D_0013F450, include/structs/hero.h: the motion's position at +0x80 and
  * rotation at +0x90, the state id at +0x2084), at this version's address (rac1_version.h). */
 #define HERO RAC1_ADDR(0x0013F450u)
 

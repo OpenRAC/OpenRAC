@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pezza <7693062+pezzadev@users.noreply.github.com>
+Date: Sun, 22 Nov 2026 23:22:37 +0000
+Subject: mark interpolated texture uploads
+
+Mark interpolated texture uploads as generated.
+
+Keep the game's interpolated effect frames out of texture-pack dumps without dropping their draw.
+---
+ src/overlays/l09_gaspar/sky_shells.c                      | 4 ++++
+ src/overlays/shared/trespasser_pad_and_background_ships.c | 4 ++++
+ 2 files changed, 8 insertions(+)
+
+diff --git a/src/overlays/l09_gaspar/sky_shells.c b/src/overlays/l09_gaspar/sky_shells.c
+index 783ad40e0..182e69e2b 100644
+--- a/src/overlays/l09_gaspar/sky_shells.c
++++ b/src/overlays/l09_gaspar/sky_shells.c
+@@ -82,6 +82,10 @@ void queue_level09_strip_texture_packets(int now, int next, float part) {
+         regs[2] = LIQUID_TEX0(g_gs_texture_allocation_cursor);
+         regs[3] = GS_REG_TEX0;
+         regs[4] = (long)(g_gs_texture_allocation_cursor >> 8) << 32 | 0x1000000000000L;
++#ifdef OPENRAC_HOSTGEN
++        /* OpenRAC marks this interpolated image in a reserved BITBLTBUF bit. */
++        regs[4] |= 0x8000000000000000ULL;
++#endif
+         regs[5] = GS_REG_BITBLTBUF;
+         regs[6] = 0;
+         regs[7] = GS_REG_TRXPOS;
+diff --git a/src/overlays/shared/trespasser_pad_and_background_ships.c b/src/overlays/shared/trespasser_pad_and_background_ships.c
+index 12bcbe8cf..b2ee3ee33 100644
+--- a/src/overlays/shared/trespasser_pad_and_background_ships.c
++++ b/src/overlays/shared/trespasser_pad_and_background_ships.c
+@@ -387,6 +387,10 @@ void build_interpolated_dma_packet(TexturedGrid *grid) {
+     c[6] = fog_color;
+     c[7] = GS_REG_FOGCOL;
+     c[8] = (long)(g_gs_texture_allocation_cursor >> 8) << 32 | 0x1000000000000;
++#ifdef OPENRAC_HOSTGEN
++    /* OpenRAC marks this interpolated image in a reserved BITBLTBUF bit. */
++    c[8] |= 0x8000000000000000ULL;
++#endif
+     c[9] = GS_REG_BITBLTBUF;
+     c[10] = 0;
+     c[11] = GS_REG_TRXPOS;

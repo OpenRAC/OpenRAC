@@ -27,7 +27,7 @@
  * keys (polaris/features/scene/moby_pose.cpp: main RAM only, so not the port's statics): one of the game's sixteen
  * blend slots (0x800 bytes from D_001AAF40, the ones MobyBlendAnimation parks a pose in), taken for
  * the glove's moby with find_or_allocate_id_slot (func_0020DA68) and kept as the game keeps a
- * blending moby's (seq 0xFF, frame the slot: prune_moby_references, func_0020DAB0, frees the
+ * blending moby's (seq 0xFF, frame the slot: free_moby_blend_slots, func_0020DAB0, frees the
  * slot of a moby that is neither), and given back when the glove goes. With no slot free, the
  * glove keeps its class's own key that tick.
  *
@@ -107,7 +107,7 @@
 
 /* How far away a piece is drawn (play.c's figure's). */
 #define PIECE_DRAW_DIST 400
-/* The blend slots (anim.c) and the table of the mobys holding them (moby_render_slots). */
+/* The blend slots (anim.c) and the table of the mobys holding them (moby_blend_slots). */
 #define BLEND_SLOTS OPENRAC_DATA(RAC1_ADDR(0x001AAF40u))
 #define BLEND_SLOT_SIZE 0x800u
 #define BLEND_OWNERS OPENRAC_DATA(RAC1_ADDR(0x001B2F40u))
@@ -283,7 +283,7 @@ static int blend_slot(gaddr m) {
     return func_0020DA68((int)m);
 }
 
-/* Moby `m`'s blend slot given back (as prune_moby_references would at the next frame). */
+/* Moby `m`'s blend slot given back (as free_moby_blend_slots would at the next frame). */
 static void release_blend_slot(gaddr m) {
     /* Every blend slot the moby holds is given back. */
     for (uint32_t i = 0; i < BLEND_SLOT_COUNT; ++i) {

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* func_00214B60 (update_visible_resident_objects), the moby update loop. Its matched C
- * (src/game/mobyutil.c) calls each moby's update callback through inline assembly: retail's
+ * (src/game/moby/mobyutil.c) calls each moby's update callback through inline assembly: retail's
  * beq/move/jal with both delay slots empty only comes out of GCC 2.95 next to an asm statement,
  * so the matching C writes the call as one; hostgen skips inline assembly, and the port would
  * never call a moby's update. As the port runs it: the same loop with the

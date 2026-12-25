@@ -360,7 +360,7 @@ class Bundle(unittest.TestCase):
                 self.assertFalse((out / "port/polaris/enhanced/tools/baker" / name).exists())
             self.assertFalse((out / "port/polaris/enhanced/tools/water").exists())
             self.assertFalse((out / "port/polaris/enhanced/tools/baker").exists())
-            self.assertFalse((out / "games/rac1/decomp/include/moby_pvars.h").exists())
+            self.assertFalse((out / "games/rac1/decomp/include/pvars/moby_pvars.h").exists())
             layouts = json.loads((out / "extractor/pvar_layouts.json").read_text())
             self.assertIn(["moveSpeed", 0xB0, "f32", 0], layouts["classes"]["726"])
             # Resolve layouts from the installed copy, in a process that cannot accidentally
@@ -368,7 +368,7 @@ class Bundle(unittest.TestCase):
             script = ("import sys\n"
                       "sys.path.insert(0, sys.argv[1])\n"
                       "import pvar_layouts\n"
-                      "assert not (pvar_layouts.DECOMPILATION / 'include/moby_pvars.h').exists()\n"
+                      "assert not (pvar_layouts.DECOMPILATION / 'include/pvars/moby_pvars.h').exists()\n"
                       "assert ('moveSpeed', 0xb0, 'f32', 0) in pvar_layouts.class_layouts()[726]\n")
             subprocess.run([sys.executable, "-I", "-c", script, str(out / "extractor")], cwd=tmp, check=True)
             json.loads((out / "launcher/actions.json").read_text())

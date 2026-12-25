@@ -102,7 +102,7 @@ globals by offset, and offset-based access is in essentially every file.
 
 **Code that matches but misbehaves on a PC:**
 
-- relies on the stack layout (`overlays/shared/vendor_002D3DF8.c:495-512`
+- relies on the stack layout (`overlays/shared/scoutbot_and_paratrooper.c`
   passes `float v[2]` to a function that reads three floats);
 - reads locals that were never set (`func_L00_00263D68` sums four floats of
   which three were set);
@@ -132,13 +132,13 @@ files, 2,471 functions, and left out:
 - **unset reads**: `func_L00_00263D68`, `func_L00_00265050`;
 - **14 files with conflicting prototypes** (13 "conflicting types", one
   "too few arguments"), the same 14 on x86_64:
-  `l01_novalis/vendor_002FABE8.c`, `l11_pokitaru/vendor_00312BD8.c`,
-  `l13_gemlik/vendor_002EBD00.c`, `l14_oltanis/vendor_002ACCC0.c`,
-  `l17_fleet/vendor_002F1558.c`, `l18_veldin2/vendor_002A8400.c`,
-  `shared/help_0020CDF0.c`, `shared/help_00214D60.c`,
-  `shared/mobyutil_0027C260.c`, `shared/vendor_002A1B58.c`,
-  `shared/vendor_002A5218.c`, `shared/vendor_002C99E0.c`,
-  `shared/vendor_002EB0D8.c`, `shared/vendor_002F7700.c`
+  `l01_novalis/rocks_and_sandmouse.c`, `l11_pokitaru/ship_flight_and_oil_tanker.c`,
+  `l13_gemlik/qwark_starfighter_and_forcefield.c`, `l14_oltanis/heavy_interceptor_and_turrets.c`,
+  `l17_fleet/robot_dog_and_shuttle.c`, `l18_veldin2/rockets_and_platforms.c`,
+  `shared/hero_animation_slots.c`, `shared/hero_steering_and_tilt.c`,
+  `shared/linked_moby_transforms.c`, `shared/elite_commando_and_armed_transport.c`,
+  `shared/trespasser_pad_and_background_ships.c`, `shared/homing_missile_and_water_sheet.c`,
+  `shared/camera_modes_and_scripts.c`, `shared/gold_bolts_and_teleporters.c`
   (all under `src/overlays/`). These are fixes for the decompilation itself.
 
 It also wrote **31 of the VU0 and FPU helpers in C**

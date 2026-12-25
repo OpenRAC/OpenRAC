@@ -85,18 +85,18 @@ and notes:
 
 - `extractor/mobys.py`: the moby instance record and what the level loader does
   with each field, from `crates/rc-formats/src/gameplay.rs` and
-  `docs/plan/moby_render_notes.md`; described in [ASSETS.md](games/rac1/decomp/docs/ASSETS.md) ("Mobys").
+  `docs/plan/moby_render_notes.md`; described in [ASSETS.md](games/rac1/decomp/docs/game/assets.md) ("Mobys").
 - `extractor/moby_class.py`: the moby class header and model format (packets,
   vertex cache, skinning slots, normals, untextured faces), from
   `docs/formats/moby_rac1.md` §1-§2 and `crates/rc-formats/src/moby.rs`;
-  described in [ASSETS.md](games/rac1/decomp/docs/ASSETS.md) ("Moby classes").
+  described in [ASSETS.md](games/rac1/decomp/docs/game/assets.md) ("Moby classes").
 - `extractor/moby_anim.py`: moby skeletons and animation sequences, from
   `docs/formats/moby_rac1.md` §3-§4, `docs/plan/moby_animation.md` and
   `crates/rc-formats/src/moby_anim.rs`.
 - `extractor/collision.py`: the collision block (cell tree, packed vertices,
   faces and surface bytes), from `docs/formats/collision_rac1.md`,
   `docs/plan/collision_queries.md` and `crates/rc-formats/src/collision.rs`;
-  described in [ASSETS.md](games/rac1/decomp/docs/ASSETS.md) ("Collision").
+  described in [ASSETS.md](games/rac1/decomp/docs/game/assets.md) ("Collision").
 - `extractor/lighting.py`: the terrain and tie lighting passes (`LightTfrags`,
   `LightTies`) and the PS2 float arithmetic they run on, from
   `crates/rc-formats/src/tfrag_light.rs` and `tie_light.rs`; their checks from

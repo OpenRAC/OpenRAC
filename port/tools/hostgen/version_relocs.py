@@ -3,7 +3,7 @@
 # Copyright (c) 2026 the OpenRAC contributors
 """The values a rac1-decomp release's check proved, as release.py reads a build's (placed.json).
 
-rac1-decomp builds every release of Ratchet & Clank from one C (games/rac1/decomp/docs/VERSIONS.md): its
+rac1-decomp builds every release of Ratchet & Clank from one C (games/rac1/decomp/docs/build/versions.md): its
 names state PAL v2.00's addresses, and `tools/version_check.py --version K` places each C function
 where release K has its counterpart, resolves every relocation in it (a call, a %hi/%lo pair, a
 $gp offset) to the primary's address, translates that to K's and compares the result with K's
@@ -35,6 +35,23 @@ from pathlib import Path
 # An address name's stated address (its last eight digits).
 ADDRESS = re.compile(r"(?:func|D|jtbl)_(?:[A-Z][A-Z0-9]{0,3}_)?(?:L\d\d_)?([0-9A-F]{8})")
 
+# rac1-decomp's rows of globals the console's code reaches at an offset from another one's address
+# (include/via_base.h), and its readable names (include/names/).
+VIA_BASE = re.compile(r"^#define VIA_BASE_(\w+) \((\w+) \+ (0x[0-9A-Fa-f]+)\)", re.M)
+READABLE = re.compile(r"^#define (\w+)\s+(D_\w+)", re.M)
+
+
+def via_base_rows(source: Path) -> list[tuple[str, str, int]]:
+    """(global, base, offset) of each row of include/via_base.h, in address names."""
+    header = source / "include/via_base.h"
+    if not header.is_file():
+        return []
+    names: dict[str, str] = {}
+    for path in sorted((source / "include/names").glob("*.h")):
+        names.update(READABLE.findall(path.read_text()))
+    return [(names.get(name, name), names.get(base, base), int(offset, 16))
+            for name, base, offset in VIA_BASE.findall(header.read_text())]
+
 
 def main(argv: list[str] | None = None) -> int:
     """Write the placed.json of each program of the release under --out."""
@@ -60,8 +77,8 @@ def main(argv: list[str] | None = None) -> int:
     def program_of(sp) -> str:
         return "boot" if sp == "boot" else f"{int(sp):02d}"
 
-    def check_one(v_, table, name, src, entry, show=False):
-        result = original(v_, table, name, src, entry, show)
+    def check_one(v_, table, name, src, entry, show=False, **more):
+        result = original(v_, table, name, src, entry, show, **more)
         checked[result[0]] += 1
         if result[0] != "match":
             return result
@@ -89,6 +106,7 @@ def main(argv: list[str] | None = None) -> int:
                 fielded[prog][sym][(value - delta) & 0xFFFFFFFF] += 1
         return result
 
+    via_base = via_base_rows(source)
     vc.check_one = check_one
     rows, counts = vc.run(v)
     out.mkdir(parents=True, exist_ok=True)
@@ -107,6 +125,10 @@ def main(argv: list[str] | None = None) -> int:
                 conflicts[sym] = [f"{a:#010x}" for a, _ in rest]
         for name, cnt in sorted(placed[prog].items()):
             values.setdefault(name, f"{cnt.most_common(1)[0][0]:#010x}")
+        for name, base, offset in via_base:
+            # Its functions match with the base and the offset the C has, so the bytes state it too.
+            if base in values and name not in values:
+                values[name] = f"{int(values[base], 16) + offset:#010x}"
         d = out / prog
         d.mkdir(exist_ok=True)
         (d / "placed.json").write_text(json.dumps({

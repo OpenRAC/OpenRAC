@@ -35,7 +35,7 @@ python3 tools/openrac.py setup rac1/pal   # links games/rac1/decomp/toolchain to
 The build runs in a Linux container with Wine on macOS and Linux; it mounts
 all of OpenRAC, so the link resolves inside it. Details:
 [games/rac1/decomp/README.md](../games/rac1/decomp/README.md) and
-[docs/TOOLCHAIN.md](../games/rac1/decomp/docs/TOOLCHAIN.md).
+[docs/TOOLCHAIN.md](../games/rac1/decomp/docs/build/toolchain.md).
 
 ## Ratchet & Clank, NTSC-U (`games/rac1/ntsc-decomp`)
 

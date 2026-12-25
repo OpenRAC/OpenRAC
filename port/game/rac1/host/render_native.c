@@ -608,7 +608,7 @@ int func_L00_002963D8(void) {
     return 0;
 }
 
-/* moby_anim_eval_chain (hand-written VU0, 2640 bytes): the pose matrices of the joints marked in
+/* eval_marked_moby_joints (hand-written VU0, 2640 bytes): the pose matrices of the joints marked in
  * a1 for the moby a0, into the scratchpad (MobyGetBoneMatrix reads them: the menu panels' corners,
  * items in Ratchet's hands). The port's evaluator (scene/moby_pose, after ReRAC's evaluate_chains;
  * post-scale records are not skipped yet as the chain form does). */
@@ -628,7 +628,7 @@ void func_L00_00255B90(gaddr s) {
 /* The level programs' joint pose (hand-written VU0 with scratchpad DMA, 2136 bytes): poses the moby
  * a0's joints 0 to a1 - 1, each joint's matrix in the scratchpad at 0x70000000 + 0x40 * joint; with
  * a2 not below 0 it then packs the joints' positions (each matrix's translation row, model units)
- * to 0x70000000 + 0x10 * joint, where its callers read them (mobyfunc_002649C8.c's rig_probe_setup
+ * to 0x70000000 + 0x10 * joint, where its callers read them (rig_probe_setup.c's get_collision_shape_in_world
  * and func_L00_0025BCF8's points on a class's shapes: a sphere on a joint, a capsule between two),
  * and with a2 above 0 also to the buffer at a2 (the collision kernels' pose cache,
  * host/collision.c). Hitting a crate on Kerwan called it.

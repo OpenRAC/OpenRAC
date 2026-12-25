@@ -33,7 +33,7 @@ OPENRAC_SETTINGS_ROUTINE(
     (int x0, int x1, int y0, int y1),
     (x0, x1, y0, y1)
 )
-/* VU1_gsRegsNormal, vu1_gs_regs_alt and vu1_gs_regs_font: three tables of settings. */
+/* VU1_gsRegsNormal, vu1_gs_regs_alt and VU1_gsRegsDrawEnvironment: three tables of settings. */
 OPENRAC_SETTINGS_ROUTINE(LIST_CURSOR, func_00234EE0, func_00234EE0__game, (void), ())
 OPENRAC_SETTINGS_ROUTINE(LIST_CURSOR, func_00234F40, func_00234F40__game, (void), ())
 OPENRAC_SETTINGS_ROUTINE(LIST_CURSOR, func_00234FA8, func_00234FA8__game, (void), ())

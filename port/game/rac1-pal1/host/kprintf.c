@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (c) 2026 the OpenRAC contributors
  *
- * The kernel library's debug prints (libkernl's kprintf, src/core/00119D88.c), answered by the
+ * The kernel library's debug prints (libkernl's kprintf, src/core/kernel/kprintf.c), answered by the
  * port (hostgen.json, "host_functions"). Both hand their format and a va_list to the print core
  * (func_00119DA0), which walks the console's argument area and writes each character through a
  * hook: the debugger's console, or nothing on a retail console. hostgen

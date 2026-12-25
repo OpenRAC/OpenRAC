@@ -72,7 +72,7 @@ static void packet_call(uint32_t count, gaddr data) {
     GREF(gaddr, OPENRAC_DATA(RAC1_ADDR(0x00161000u))) = at + 16;
 }
 
-/* The level copy of append_palette_transfer_packet. */
+/* The level copy of make_small_picture. */
 void func_L00_00201300(void) {
     func_001FB8A8();
 }

@@ -1,0 +1,78 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lynder063 <krystofmalinda@protonmail.com>
+Date: Thu, 24 Dec 2026 14:40:28 +0100
+Subject: pass the corners of a box by address
+
+Pass the corners of a box by address in project_graphics_bounds and project_graphics_bounds_float.
+
+Both take two Vec4 by value. hostgen writes no such function, so its callers
+(three functions that draw the vendor's screens) fell back to their assembly.
+The EE passes an address and the function makes its own copy. Under
+OPENRAC_HOSTGEN the C does the same: callers use their corners again.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ include/game/system/update.h | 12 ++++++++++++
+ src/game/system/update.c     | 14 ++++++++++++++
+ 2 files changed, 26 insertions(+)
+
+diff --git a/include/game/system/update.h b/include/game/system/update.h
+index 94704f3b1..d26442fab 100644
+--- a/include/game/system/update.h
++++ b/include/game/system/update.h
+@@ -7,8 +7,20 @@
+ #include "structs/vector.h"
+ 
+ extern void noop_graphics_callback(void);
++#ifdef OPENRAC_HOSTGEN
++/* hostgen writes no function that takes a record by value. The EE passes its address and the function copies it, and
++   so do these. */
++extern void project_graphics_bounds_at(Vec4 *a, Vec4 *b, int *w, int *h, int *x, int *y) __asm__("func_00238D90");
++extern void project_graphics_bounds_float_at(Vec4 *a, Vec4 *b, float *w, float *h, float *x, float *y)
++    __asm__("func_00238F98");
++#undef project_graphics_bounds
++#undef project_graphics_bounds_float
++#define project_graphics_bounds(a, b, w, h, x, y) project_graphics_bounds_at(&(a), &(b), w, h, x, y)
++#define project_graphics_bounds_float(a, b, w, h, x, y) project_graphics_bounds_float_at(&(a), &(b), w, h, x, y)
++#else
+ extern void project_graphics_bounds(Vec4 a, Vec4 b, int *w, int *h, int *x, int *y);
+ extern void project_graphics_bounds_float(Vec4 a, Vec4 b, float *w, float *h, float *x, float *y);
++#endif
+ extern void set_scrolling_status_message(void *);
+ 
+ #endif /* GAME_SYSTEM_UPDATE_H */
+diff --git a/src/game/system/update.c b/src/game/system/update.c
+index 48c324f6d..67c508ced 100644
+--- a/src/game/system/update.c
++++ b/src/game/system/update.c
+@@ -35,8 +35,17 @@ void noop_graphics_callback(void) {
+ extern ViewParams view_context;
+ extern ScreenExtent g_screen_extent;
+ 
++#ifdef OPENRAC_HOSTGEN
++#include "game/system/update.h" /* the corners by address */
++#endif
++
+ /* Turns two corners of a box in the level into a place (x, y) and a size (w, h) on the screen, in whole pixels. */
++#ifdef OPENRAC_HOSTGEN
++void project_graphics_bounds_at(Vec4 *a_at, Vec4 *b_at, int *w, int *h, int *x, int *y) {
++    Vec4 a = *a_at, b = *b_at;
++#else
+ void project_graphics_bounds(Vec4 a, Vec4 b, int *w, int *h, int *x, int *y) {
++#endif
+     float sx;
+     float sy;
+ 
+@@ -65,7 +74,12 @@ void project_graphics_bounds(Vec4 a, Vec4 b, int *w, int *h, int *x, int *y) {
+ }
+ 
+ /* As project_graphics_bounds, in parts of a pixel. */
++#ifdef OPENRAC_HOSTGEN
++void project_graphics_bounds_float_at(Vec4 *a_at, Vec4 *b_at, float *w, float *h, float *x, float *y) {
++    Vec4 a = *a_at, b = *b_at;
++#else
+ void project_graphics_bounds_float(Vec4 a, Vec4 b, float *w, float *h, float *x, float *y) {
++#endif
+     float sx;
+     float sy;
+ 

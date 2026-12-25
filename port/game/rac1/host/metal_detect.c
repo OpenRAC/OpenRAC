@@ -12,7 +12,7 @@
  */
 #include "rac1.h"
 
-/* The hero's detector fields and the pad's held buttons (include/hero.h, pad.h). */
+/* The hero's detector fields and the pad's held buttons (include/structs/hero.h, pad.h). */
 #define HERO RAC1_ADDR(0x0013F450u)
 #define HERO_DETECTOR_READY (HERO + 0x1090u + 0x20u)
 #define HERO_DETECTOR_TARGET (HERO + 0x2040u)

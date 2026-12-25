@@ -2,7 +2,7 @@
 /* Copyright (c) 2026 the OpenRAC contributors */
 
 /*
- * Ratchet & Clank (PAL): hand-written assembly of src/game/collproc.c, in C, written from what
+ * Ratchet & Clank (PAL): hand-written assembly of src/game/render/collproc.c, in C, written from what
  * each retail routine does.
  */
 #include "common.h"

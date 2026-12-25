@@ -959,7 +959,7 @@ inline Context touch_context(
     return Context::Cutscene;
 }
 
-// The boot program's and a level's modes (games/rac1 map_002465F8.c's dispatch).
+// The boot program's and a level's modes (games/rac1 level_runtime_and_menus.c's dispatch).
 inline Context context_of(int loaded_level, int level_mode, int boot_mode) {
     // A level's mode word counts while a level is loaded, else the boot program's.
     const int mode = loaded_level >= 0 ? level_mode : boot_mode;

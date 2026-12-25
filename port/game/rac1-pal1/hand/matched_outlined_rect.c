@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* func_001F5F60, DrawOutlinedRect (the frame of the freeze and message boxes: nine
  * DrawRectOverlay_FiiiiUl calls around a rectangle), as the port runs it: the decompilation's
- * matched C (src/game/draw.c) with its colour a 64-bit value, as retail's register keeps it. Not a
+ * matched C (src/game/render/draw.c) with its colour a 64-bit value, as retail's register keeps it. Not a
  * PS2 match; the matched C stays as it matches (hostgen.json "overrides": this C replaces it in the
  * port only).
  *

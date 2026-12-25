@@ -253,7 +253,7 @@ int func_001FA978(int n) {
 /* x cut to an integer. (cvt.w.s) The EE saturates what is out of range, 2^31 or more to 0x7FFFFFFF and
  * -2^31 or less to 0x80000000 (its floats have no infinity or NaN); C leaves that undefined, and x86
  * gives 0x80000000 for both. A host overflow, FLT_MAX for a divide by zero (openrac_fdiv) times a scale,
- * came out as the most negative number there: is_value_within_interpolated_window (func_00216A00) rounds
+ * came out as the most negative number there: moby_anim_passes_frame (func_00216A00) rounds
  * an animation step's length through here, which for the rate of a blend over 0 ticks is that. */
 int func_001FB9C0(float x) {
     if (x >= 2147483648.0f) {

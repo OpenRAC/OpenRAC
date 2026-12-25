@@ -1,0 +1,152 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lynder063 <krystofmalinda@protonmail.com>
+Date: Thu, 24 Dec 2026 14:37:24 +0100
+Subject: name each global of VIA_BASE by its own address
+
+Name each global of VIA_BASE by its own address.
+
+Retail reaches some globals through a neighbour's address and an offset, and
+the C keeps that form to match (include/via_base.h). hostgen could not read
+it: it writes the address names back before the macro pastes them, so
+VIA_BASE(item_usage) asked for VIA_BASE_D_00141780, which no row had, and
+Clang refused 50 files.
+
+The offsets are PAL v2.00's too. Another release may move a global by another
+distance than its base, as PAL v1.00 did with level_render_state. Under
+OPENRAC_HOSTGEN each row names its global, so hostgen places it on its own.
+The PS2 build does not change.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ include/via_base.h | 113 +++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 113 insertions(+)
+
+diff --git a/include/via_base.h b/include/via_base.h
+index a469ba374..2b682f657 100644
+--- a/include/via_base.h
++++ b/include/via_base.h
+@@ -10,6 +10,117 @@
+  */
+ #define VIA_BASE(name) VIA_BASE_##name
+ 
++#ifdef OPENRAC_HOSTGEN
++
++/* The port names each global itself, so that hostgen puts each at its own address, in every release. hostgen writes the
++   address names back before the C is read, so the rows go by those. The type stays the base's. */
++extern char via_D_00141760[] __asm__("D_00141760"); /* chosen_items */
++extern char via_D_00141780[] __asm__("D_00141780"); /* item_usage */
++extern char via_D_00141948[] __asm__("D_00141948"); /* usage_stats */
++extern char via_D_00141A68[] __asm__("D_00141A68"); /* help_records */
++extern char via_D_00141FA0[] __asm__("D_00141FA0"); /* quick_select_items */
++extern char via_D_0014C150[] __asm__("D_0014C150"); /* saved_mission_state */
++extern char via_D_0014C290[] __asm__("D_0014C290"); /* level_moby_killed */
++extern char via_D_0014EF90[] __asm__("D_0014EF90"); /* mission_death_counts */
++extern char via_D_001517D0[] __asm__("D_001517D0"); /* cd_read_state */
++extern char via_D_0013E650[] __asm__("D_0013E650"); /* voice_pool */
++extern char via_D_0013E6E0[] __asm__("D_0013E6E0"); /* voice_positions */
++extern char via_D_0013F450[] __asm__("D_0013F450"); /* g_hero */
++extern char via_D_0013F4D0[] __asm__("D_0013F4D0"); /* hero_pos */
++extern char via_D_0013F4E0[] __asm__("D_0013F4E0"); /* hero_motion_rotation_for_local_pivot */
++extern char via_D_0013F520[] __asm__("D_0013F520"); /* g_hero_body_center */
++extern char via_D_0013F590[] __asm__("D_0013F590"); /* g_hero_platform_carry */
++extern char via_D_0013F6E0[] __asm__("D_0013F6E0"); /* hero_gravity_dir */
++extern char via_D_0013FF10[] __asm__("D_0013FF10"); /* hero_joint_world_matrices */
++extern char via_D_001404B0[] __asm__("D_001404B0"); /* hero_idle_rotation_timers */
++extern char via_D_001404C0[] __asm__("D_001404C0"); /* wrench_return_position */
++extern char via_D_001414D4[] __asm__("D_001414D4"); /* hero_current_state */
++extern char via_D_001414DC[] __asm__("D_001414DC"); /* hero_control_mode */
++extern char via_D_0013DE78[] __asm__("D_0013DE78"); /* weapon_ammo_bought_totals */
++extern char via_D_0013DF10[] __asm__("D_0013DF10"); /* weapon_ammo_pickup_totals */
++extern char via_D_0013D510[] __asm__("D_0013D510"); /* gSkillPoints */
++extern char via_D_0013D530[] __asm__("D_0013D530"); /* weapon_ammo_counts */
++extern char via_D_0013D5C8[] __asm__("D_0013D5C8"); /* item_available */
++extern char via_D_0013CA40[] __asm__("D_0013CA40"); /* g_controller_state */
++extern char via_D_0013CBE0[] __asm__("D_0013CBE0"); /* pad_held */
++extern char via_D_0013CBE4[] __asm__("D_0013CBE4"); /* pad0_pressed */
++extern char via_D_0013D6B8[] __asm__("D_0013D6B8"); /* global_map_points */
++extern char via_D_0013DE48[] __asm__("D_0013DE48"); /* level_available */
++extern char via_D_0013E620[] __asm__("D_0013E620"); /* gold_weapon_purchased */
++extern char via_D_0013D490[] __asm__("D_0013D490"); /* gSpecialItems */
++
++#define VIA_BASE_D_00141760 ((__typeof__(help_stats_base + 0))via_D_00141760)
++#define VIA_BASE_D_00141780 ((__typeof__(help_stats_base + 0))via_D_00141780)
++#define VIA_BASE_D_00141948 ((__typeof__(help_stats_base + 0))via_D_00141948)
++#define VIA_BASE_D_00141A68 ((__typeof__(help_stats_base + 0))via_D_00141A68)
++#define VIA_BASE_D_00141FA0 ((__typeof__(help_stats_base + 0))via_D_00141FA0)
++#define VIA_BASE_D_0014C150 ((__typeof__(help_stats_base + 0))via_D_0014C150)
++#define VIA_BASE_D_0014C290 ((__typeof__(help_stats_base + 0))via_D_0014C290)
++#define VIA_BASE_D_0014EF90 ((__typeof__(help_stats_base + 0))via_D_0014EF90)
++#define VIA_BASE_D_001517D0 ((__typeof__(help_stats_base + 0))via_D_001517D0)
++#define VIA_BASE_D_0013E650 ((__typeof__(hero_globals_base + 0))via_D_0013E650)
++#define VIA_BASE_D_0013E6E0 ((__typeof__(hero_globals_base + 0))via_D_0013E6E0)
++#define VIA_BASE_D_0013F450 ((__typeof__(hero_globals_base + 0))via_D_0013F450)
++#define VIA_BASE_D_0013F4D0 ((__typeof__(hero_globals_base + 0))via_D_0013F4D0)
++#define VIA_BASE_D_0013F4E0 ((__typeof__(hero_globals_base + 0))via_D_0013F4E0)
++#define VIA_BASE_D_0013F520 ((__typeof__(hero_globals_base + 0))via_D_0013F520)
++#define VIA_BASE_D_0013F590 ((__typeof__(hero_globals_base + 0))via_D_0013F590)
++#define VIA_BASE_D_0013F6E0 ((__typeof__(hero_globals_base + 0))via_D_0013F6E0)
++#define VIA_BASE_D_0013FF10 ((__typeof__(hero_globals_base + 0))via_D_0013FF10)
++#define VIA_BASE_D_001404B0 ((__typeof__(hero_globals_base + 0))via_D_001404B0)
++#define VIA_BASE_D_001404C0 ((__typeof__(hero_globals_base + 0))via_D_001404C0)
++#define VIA_BASE_D_001414D4 ((__typeof__(hero_globals_base + 0))via_D_001414D4)
++#define VIA_BASE_D_001414DC ((__typeof__(hero_globals_base + 0))via_D_001414DC)
++#define VIA_BASE_D_0013DE78 ((__typeof__(level_render_state_base + 0))via_D_0013DE78)
++#define VIA_BASE_D_0013DF10 ((__typeof__(level_render_state_base + 0))via_D_0013DF10)
++#define VIA_BASE_D_0013D510 ((__typeof__(special_item_veldin2_red_lock_down + 0))via_D_0013D510)
++#define VIA_BASE_D_0013D530 ((__typeof__(special_item_veldin2_red_lock_down + 0))via_D_0013D530)
++#define VIA_BASE_D_0013D5C8 ((__typeof__(special_item_veldin2_red_lock_down + 0))via_D_0013D5C8)
++#define VIA_BASE_D_0013CA40 ((__typeof__(pad_globals_base + 0))via_D_0013CA40)
++#define VIA_BASE_D_0013CBE0 ((__typeof__(pad_globals_base + 0))via_D_0013CBE0)
++#define VIA_BASE_D_0013CBE4 ((__typeof__(pad_globals_base + 0))via_D_0013CBE4)
++#define VIA_BASE_D_0013D6B8 ((__typeof__(items_acquired_from_21 + 0))via_D_0013D6B8)
++#define VIA_BASE_D_0013DE48 ((__typeof__(items_acquired_from_21 + 0))via_D_0013DE48)
++#define VIA_BASE_D_0013E620 ((__typeof__(screen_globals_base + 0))via_D_0013E620)
++#define VIA_BASE_D_0013D490 ((__typeof__(special_items_base + 0))via_D_0013D490)
++/* Where hostgen leaves the readable name. */
++#define VIA_BASE_chosen_items VIA_BASE_D_00141760
++#define VIA_BASE_item_usage VIA_BASE_D_00141780
++#define VIA_BASE_usage_stats VIA_BASE_D_00141948
++#define VIA_BASE_help_records VIA_BASE_D_00141A68
++#define VIA_BASE_quick_select_items VIA_BASE_D_00141FA0
++#define VIA_BASE_saved_mission_state VIA_BASE_D_0014C150
++#define VIA_BASE_level_moby_killed VIA_BASE_D_0014C290
++#define VIA_BASE_mission_death_counts VIA_BASE_D_0014EF90
++#define VIA_BASE_cd_read_state VIA_BASE_D_001517D0
++#define VIA_BASE_voice_pool VIA_BASE_D_0013E650
++#define VIA_BASE_voice_positions VIA_BASE_D_0013E6E0
++#define VIA_BASE_g_hero VIA_BASE_D_0013F450
++#define VIA_BASE_hero_pos VIA_BASE_D_0013F4D0
++#define VIA_BASE_hero_motion_rotation_for_local_pivot VIA_BASE_D_0013F4E0
++#define VIA_BASE_g_hero_body_center VIA_BASE_D_0013F520
++#define VIA_BASE_g_hero_platform_carry VIA_BASE_D_0013F590
++#define VIA_BASE_hero_gravity_dir VIA_BASE_D_0013F6E0
++#define VIA_BASE_hero_joint_world_matrices VIA_BASE_D_0013FF10
++#define VIA_BASE_hero_idle_rotation_timers VIA_BASE_D_001404B0
++#define VIA_BASE_wrench_return_position VIA_BASE_D_001404C0
++#define VIA_BASE_hero_current_state VIA_BASE_D_001414D4
++#define VIA_BASE_hero_control_mode VIA_BASE_D_001414DC
++#define VIA_BASE_weapon_ammo_bought_totals VIA_BASE_D_0013DE78
++#define VIA_BASE_weapon_ammo_pickup_totals VIA_BASE_D_0013DF10
++#define VIA_BASE_gSkillPoints VIA_BASE_D_0013D510
++#define VIA_BASE_weapon_ammo_counts VIA_BASE_D_0013D530
++#define VIA_BASE_item_available VIA_BASE_D_0013D5C8
++#define VIA_BASE_g_controller_state VIA_BASE_D_0013CA40
++#define VIA_BASE_pad_held VIA_BASE_D_0013CBE0
++#define VIA_BASE_pad0_pressed VIA_BASE_D_0013CBE4
++#define VIA_BASE_global_map_points VIA_BASE_D_0013D6B8
++#define VIA_BASE_level_available VIA_BASE_D_0013DE48
++#define VIA_BASE_gold_weapon_purchased VIA_BASE_D_0013E620
++#define VIA_BASE_gSpecialItems VIA_BASE_D_0013D490
++
++#else /* OPENRAC_HOSTGEN */
++
+ /* Rows: tools/tidy/via_base.py */
+ #define VIA_BASE_chosen_items (help_stats_base + 0x45)
+ #define VIA_BASE_item_usage (help_stats_base + 0x65)
+@@ -46,4 +157,6 @@
+ #define VIA_BASE_gold_weapon_purchased (screen_globals_base + 0x4C6)
+ #define VIA_BASE_gSpecialItems (special_items_base + 0x13B)
+ 
++#endif /* OPENRAC_HOSTGEN */
++
+ #endif /* VIA_BASE_H */

@@ -11,8 +11,14 @@
 #ifndef OPENRAC_RAC1_VERSION_H
 #define OPENRAC_RAC1_VERSION_H
 
-/* The capsule query's last argument, as this version's C declares it (host/collision.c). */
-#define RAC1_COLL_CAPSULE_IGNORE int
+/* An address some functions take, as this version's C declares the argument: a plain int here. */
+#define RAC1_ADDRESS_ARG int
+
+/* Where this version's C has a function's floats, which the PAL C declares elsewhere: the sphere
+ * queries' radius first (host/collision.c), the Blaster shot's angles last (host/figure_shots.c).
+ * Both reach the console's functions in the same registers. */
+#define RAC1_COLL_RADIUS_FIRST 1
+#define RAC1_BLASTER_ANGLES_LAST 1
 
 /* Level vtbl records carry moby update functions; the executable's vtbl is an empty sentinel. */
 #define RAC1_MOBY_VTBL(level) rac1_moby_vtbl_address(level)

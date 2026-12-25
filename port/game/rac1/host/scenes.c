@@ -60,7 +60,7 @@
 #define SCENE_ACTORS 0x178u
 #define SCENE_ACTORS_MAX 18
 
-/* The hero (include/hero.h): his moby and his health. */
+/* The hero (include/structs/hero.h): his moby and his health. */
 #define HERO RAC1_ADDR(0x0013F450u)
 #define HERO_MOBY (HERO + 0x2080u)
 #define HERO_HEALTH (HERO + 0x22A8u)

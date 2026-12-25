@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lynder063 <krystofmalinda@protonmail.com>
+Date: Thu, 24 Dec 2026 14:40:28 +0100
+Subject: add the Tesla Claw's vectors by address
+
+Write one sum of update_tesla_beam with the vectors' addresses.
+
+The C declares FastVecAdd and FastVecScale a second time, as functions that
+take and return a Vec4, for retail's stack. hostgen writes no such call and
+left the whole beam as an empty stub. The console functions take addresses,
+so under OPENRAC_HOSTGEN the sum is written that way.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/overlays/shared/walloper_and_beam_effects.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/src/overlays/shared/walloper_and_beam_effects.c b/src/overlays/shared/walloper_and_beam_effects.c
+index 43c7ef449..2b41c6729 100644
+--- a/src/overlays/shared/walloper_and_beam_effects.c
++++ b/src/overlays/shared/walloper_and_beam_effects.c
+@@ -434,8 +434,15 @@ void update_tesla_beam(Moby *m) {
+         /* Is something in the way? First from the hero to the claw, then every two points. */
+         if (point == 1) {
+             Hero *near_hero = &g_hero;
++#ifdef OPENRAC_HOSTGEN
++            /* The same sum. hostgen writes no call that passes a record by value. */
++            Vec4 above;
++            FastVecScale(&above, &near_hero->moby->rot_row2, 0.5f);
++            FastVecAdd(&target_delta, &near_hero->motion.pos, &above);
++#else
+             target_delta =
+                 FastVecAdd_value(near_hero->motion.pos, FastVecScale_value(*(Vec4 *)&near_hero->moby->rot_row2, 0.5f));
++#endif
+             hit_result = coll_line((Vec4f *)&target_delta, (Vec4f *)vars, COLL_BOTH_SIDES, near_hero->moby, 0);
+         } else if (point == 19 || !(point & 1)) {
+             hit_result = coll_line((Vec4f *)&TESLA_POINTS[0][point - 2], (Vec4f *)&beam[point], COLL_BOTH_SIDES, m, 0);

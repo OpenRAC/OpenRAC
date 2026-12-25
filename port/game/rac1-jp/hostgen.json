@@ -25,10 +25,12 @@
     "src"
   ],
   "defines": [
-    "OPENRAC_HAS_DISC=1"
+    "OPENRAC_HAS_DISC=1",
+    "VERSION_JP=1"
   ],
   "aliases": [
-    "include/names.h"
+    "include/names.h",
+    "include/versions/jp.h"
   ],
   "places": "config/versions/jp/functions.tsv",
   "split_places": "tables/split_places.tsv",
@@ -200,7 +202,9 @@
   "release": {
     "version": "jp",
     "table": "release/release_names.json",
-    "splice": "src/versions/jp"
+    "splice": [
+      "src/versions/jp"
+    ]
   },
   "names": {
     "code": [

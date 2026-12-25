@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lynder063 <krystofmalinda@protonmail.com>
+Date: Thu, 24 Dec 2026 14:40:29 +0100
+Subject: take the fire's points from the stack with alloca
+
+Take the three variable-length arrays of draw_fire (Batalia) from the stack with alloca.
+
+hostgen writes no variable-length array. The port had its own copy of the
+whole function for each PAL version and Japan because of these three lines
+(hand/matched_flickering_mesh.c); this replaces the three copies. The space
+is the same, kept until the function returns, which is where its block ends.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ .../l08_batalia/commando_deserter_and_effects.c        | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/src/overlays/l08_batalia/commando_deserter_and_effects.c b/src/overlays/l08_batalia/commando_deserter_and_effects.c
+index b9a30263b..8bf0e6b1a 100644
+--- a/src/overlays/l08_batalia/commando_deserter_and_effects.c
++++ b/src/overlays/l08_batalia/commando_deserter_and_effects.c
+@@ -805,11 +805,21 @@ void draw_fire(Moby *moby) {
+         data->texture_now = 0;
+     {
+         int row_bytes = (data->columns + 1) * sizeof(VecA);
++#ifdef OPENRAC_HOSTGEN
++        /* hostgen writes no array of a variable length: the same space from the game's stack, until the return. */
++        unsigned char *points = (unsigned char *)__builtin_alloca((data->rows + 1) * row_bytes);
++#else
+         VecA grid[data->rows + 1][data->columns + 1];
+         unsigned char *points = (unsigned char *)grid;
++#endif
+         float inv_x = 1.0f / IntToFloat(data->columns);
+         float inv_y = 1.0f / IntToFloat(data->rows);
++#ifdef OPENRAC_HOSTGEN
++        float *u = (float *)__builtin_alloca((data->columns + 1) * sizeof(float));
++        float *v = (float *)__builtin_alloca((data->rows + 1) * sizeof(float));
++#else
+         float u[data->columns + 1], v[data->rows + 1];
++#endif
+         float speed, speed_step, sway, sway_step, rise, rise_step;
+         float sway_phase, rise_phase, sway_phase_step, rise_phase_step, time, left_height, right_height, bias;
+         int alpha, frame;

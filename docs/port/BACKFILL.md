@@ -500,4 +500,4 @@ no tier left, or the port needs it now              -> functional C, with its co
 
 The measurements behind this page are in the commit history of 2026-10-12
 (the compiler comparison, the small-function sweep and its joins) and in
-[games/rac1/decomp/docs/NONMATCHING.md](../../games/rac1/decomp/docs/NONMATCHING.md).
+[games/rac1/decomp/docs/contributing/nonmatching.md](../../games/rac1/decomp/docs/contributing/nonmatching.md).

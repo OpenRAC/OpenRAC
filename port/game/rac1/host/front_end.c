@@ -50,7 +50,7 @@ static void menu_cue(int cue, gaddr moby) {
 }
 
 /* The page menu's frame mobys (panel_slots): one cut to a frame of a seq and played on at a speed,
- * as update_menu_system's page switch does (pause.c): MobySetAnimation, then the speed at +0x58.
+ * as update_title_menu's page switch does (pause.c): MobySetAnimation, then the speed at +0x58.
  * A seq's frame count is the class's seq table's (class +0x24, seqs +0x48, count +0x10). */
 #define PANEL_SLOTS RAC1_ADDR(0x001D6120u)
 #define PANEL_SLOT_COUNT 14

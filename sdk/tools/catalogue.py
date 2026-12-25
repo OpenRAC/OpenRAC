@@ -20,9 +20,9 @@ Writes, in sdk/catalogue/rac1/ (shipped with the mod SDK, sdk/tools/package_sdk.
 
 Everything comes from the source tree, never from the disc: the decompilation (games/rac1:
 config/overlays/names.tsv for the UpdateMoby_<class> roles, config/overlays/functions.tsv for
-where each function sits in each level, include/names.h for readable names, src/ for the C,
-nonmatching/functional.tsv for candidate C, include/moby.h for the moby record,
-include/moby_pvars.h for the typed pvars), the port's tables for the PAL and NTSC-U discs
+where each function sits in each level, include/names.h and include/names/ for readable names, src/ for the C,
+nonmatching/functional.tsv for candidate C, include/structs/ and the other headers for the
+struct layouts, include/pvars/moby_pvars.h for the pvars typed by class), the port's tables for the PAL and NTSC-U discs
 (port/game/rac1-pal: libraries.tsv for hook and wrap rows, split_places.tsv, hand/hand.tsv,
 no_c.tsv; port/game/rac1-ntsc/libraries.tsv), the SDK's game header
 (sdk/include/openrac/games/rac1.h), extractor/moby_classes.tsv and extractor/engine_helpers.tsv.
@@ -111,16 +111,18 @@ REPO = paths.repo_root(__file__)
 EDITOR = REPO / "extractor"
 sys.path.insert(1, str(EDITOR))
 
-from cparse import Types, strip  # noqa: E402
-from mobys import CLASS_NAMES, DECOMPILATION, LEVEL_NAMES, c_definitions, names_h_symbols, update_roles  # noqa: E402
+from cparse import Types, conditionals, strip  # noqa: E402
+from mobys import (CLASS_NAMES, DECOMPILATION, LEVEL_NAMES, c_definitions, game_sources, names_h_symbols,  # noqa: E402
+                   update_roles)
 
 PAL = REPO / "port" / "game" / "rac1-pal"
 NTSC = REPO / "port" / "game" / "rac1-ntsc"
 SDK_HEADER = REPO / "sdk" / "include" / "openrac" / "games" / "rac1.h"
 OUT = REPO / "sdk" / "catalogue" / "rac1"
-PVARS_HEADER = "moby_pvars.h"
-# The decompilation's headers the struct layouts are read from (games/rac1/decomp/include).
-TYPE_HEADERS = ("common.h", "vector.h", "moby.h", "hero.h", "pad.h", "records.h", "structs.h")
+PVARS_HEADER = "pvars/moby_pvars.h"
+MOBY_HEADER = "games/rac1/decomp/include/structs/moby.h"
+# The folders of games/rac1/decomp/include with no struct in them: names of functions and data.
+NO_TYPES = ("names", "versions", "overlays", "asm_functions", "blocked")
 CLASSES_FORMAT = 1  # classes.json: raised only when a field changes meaning or goes
 KEYWORDS = {"if", "while", "for", "switch", "return", "sizeof", "do", "else", "case"}
 SYMBOL = re.compile(r"(?:func|FUN)_(?:L\d\d_)?[0-9A-Fa-f]{8}")
@@ -152,6 +154,7 @@ class Inputs:
     libraries_ntsc: str = ""
     split_places: str = ""
     headers: list = field(default_factory=list)        # (path, text) read for struct layouts
+    macros: dict = field(default_factory=dict)         # path of a source -> {other name: name} of its headers
     pvars_header: tuple = ("", "")                     # (path, text) of moby_pvars.h
     class_names: dict = field(default_factory=dict)
     api: dict = field(default_factory=dict)            # engine_helpers.tsv: symbol or name -> meaning
@@ -170,10 +173,58 @@ def _table(text: str) -> list[list[str]]:
     return [line.split("\t") for line in text.splitlines() if line.strip() and not line.startswith("#")]
 
 
+def type_headers(include: Path) -> list[tuple[str, str]]:
+    """(path, text) of each header of INCLUDE that can hold a struct, those a header includes before it."""
+    out: dict[str, str] = {}
+    open_: set[Path] = set()
+
+    def visit(path: Path) -> None:
+        if path in open_ or not path.is_file() or path.relative_to(include).parts[0] in NO_TYPES:
+            return
+        open_.add(path)
+        text = _read(path)
+        for name in re.findall(r'^[ \t]*#[ \t]*include[ \t]*"([^"]+)"', text, re.M):
+            visit(include / name)
+        out[_rel(path)] = conditionals(text)
+
+    for path in sorted(include.rglob("*.h")):
+        visit(path)
+    return list(out.items())
+
+
+_RENAMES = re.compile(r"^#define[ \t]+([A-Za-z_]\w*)[ \t]+([A-Za-z_]\w*)[ \t]*(?:/\*[^\n]*)?$", re.M)
+
+
+def header_macros(include: Path, sources: list[tuple[str, str]]) -> dict[str, dict[str, str]]:
+    """source path -> the names its headers give to other names (`#define scale_frames scale_by_...`)."""
+    includes = re.compile(r'^[ \t]*#[ \t]*include[ \t]*"([^"]+)"', re.M)
+    read: dict[str, tuple[list[str], dict[str, str]]] = {}
+
+    def header(name: str) -> tuple[list[str], dict[str, str]]:
+        if name not in read:
+            text = "" if name.split("/")[0] in ("names.h", "names") else _read(include / name)
+            read[name] = (includes.findall(text), dict(_RENAMES.findall(text)))
+        return read[name]
+
+    out = {}
+    for path, text in sources:
+        macros: dict[str, str] = {}
+        todo, seen = includes.findall(text), set()
+        while todo:
+            name = todo.pop()
+            if name not in seen:
+                seen.add(name)
+                more, defined = header(name)
+                todo += more
+                macros.update(defined)
+        out[path] = macros
+    return out
+
+
 def load() -> Inputs:
     """The inputs from this checkout."""
     inc = DECOMPILATION / "include"
-    sources = [(_rel(p), _read(p)) for p in sorted((DECOMPILATION / "src").rglob("*.c"))
+    sources = [(_rel(p), conditionals(_read(p))) for p in game_sources(DECOMPILATION)
                if "libgcc" not in p.relative_to(DECOMPILATION / "src").parts]  # hostgen.json skips src/libgcc
     candidates = {cols[0]: _rel(DECOMPILATION / cols[1].strip())
                   for cols in _table(_read(DECOMPILATION / "nonmatching" / "functional.tsv")) if len(cols) >= 2}
@@ -186,6 +237,7 @@ def load() -> Inputs:
         if len(cols) >= 3 and cols[0] == "func":
             api[cols[1]] = cols[2]
     names = {int(cols[0]): cols[1] for cols in _table(_read(CLASS_NAMES)) if len(cols) >= 2}
+    headers = [(path, text) for path, text in type_headers(inc) if path != _rel(inc / PVARS_HEADER)]
     return Inputs(
         names_tsv=_read(DECOMPILATION / "config" / "overlays" / "names.tsv"),
         functions_tsv=_read(DECOMPILATION / "config" / "overlays" / "functions.tsv"),
@@ -193,17 +245,24 @@ def load() -> Inputs:
         extra_sources=extra, no_c=no_c,
         libraries_pal=_read(PAL / "libraries.tsv"), libraries_ntsc=_read(NTSC / "libraries.tsv"),
         split_places=_read(PAL / "tables" / "split_places.tsv"),
-        headers=[(_rel(inc / h), _read(inc / h)) for h in TYPE_HEADERS if (inc / h).is_file()],
+        headers=headers, macros=header_macros(inc, sources),
         pvars_header=(_rel(inc / PVARS_HEADER), _read(inc / PVARS_HEADER)),
         class_names=names, api=api, sdk_header=_read(SDK_HEADER))
 
 
 # --- reading the C ------------------------------------------------------------------------------
 
-def file_aliases(text: str) -> dict[str, str]:
-    """A file's own names for game symbols: `f_r(...) __asm__("func_...")` and `#define f_r func_...`."""
+def file_aliases(text: str, macros: dict[str, str] = {}, names_h: dict[str, str] = {}) -> dict[str, str]:
+    """A file's own names for game symbols: `f_r(...) __asm__("func_...")`, `#define f_r func_...`, and a
+    `#define` of its own or of its headers (MACROS) to a readable name of NAMES_H."""
     out = dict(re.findall(r'\b([A-Za-z_]\w*)\s*\([^;{}()]*\)\s*__asm__\s*\(\s*"(func_\w+)"\s*\)', text))
-    out.update(re.findall(r"^#define\s+(\w+)\s+(func_\w+)\s*$", text, re.M))
+    renames = macros | dict(_RENAMES.findall(text))
+    for name, target in renames.items():
+        for _step in range(4):  # a name of a name
+            if target in names_h or SYMBOL.fullmatch(target):
+                out[name] = names_h.get(target, target)
+                break
+            target = renames.get(target, "")
     return out
 
 
@@ -314,19 +373,27 @@ def field_comments(body: str) -> dict[str, tuple[str | None, int | None]]:
 
 
 def ctype_text(t) -> str:
-    return t.base + "*" * t.ptr + "".join(f"[{d}]" for d in t.dims)
+    return ("struct" if t.base.startswith("<") else t.base) + "*" * t.ptr + "".join(f"[{d}]" for d in t.dims)
 
 
-def pvar_type(body: str) -> list[str]:
-    """Type names the C reads `->pvars` as, in order: a cast of it, or the pointer it is stored in."""
-    found = []
-    found += re.findall(r"\(\s*(?:struct\s+)?(\w+)\s*\*\s*\)\s*\(?\s*\w+\s*\)?\s*->\s*pvars\b", body)
-    found += re.findall(r"(?:struct\s+)?(\w+)\s*\*\s*\w+\s*=\s*(?:\(\s*(?:struct\s+)?\w+\s*\*\s*\)\s*)?\(?\s*\w+\s*\)?\s*->\s*pvars\b", body)
-    for var in re.findall(r"\b(\w+)\s*=\s*(?:\([^()]*\)\s*)?\(?\s*\w+\s*\)?\s*->\s*pvars\b", body):
-        found += re.findall(rf"(?:struct\s+)?(\w+)\s*\*\s*{re.escape(var)}\s*[;,=)]", body)
+def _is_vector(s) -> bool:
+    """Whether S is a vector: up to four floats, or a union that reads them in other ways too."""
+    return s.size <= 16 and (all(f.offset == 0 and f.size == s.size for f in s.fields)
+                             or [f.ctype.base for f in s.fields] in (["f32"] * 3, ["f32"] * 4))
+
+
+def pvar_type(body: str, params: str = "") -> list[str]:
+    """Type names the C reads `->pvars` as, in order: a cast of it, or the pointer it is stored in. Those of
+    the moby the function gets (its first parameter, in PARAMS) come before those of other mobys."""
+    owner = r"\(?\s*(\w+)\s*\)?\s*->\s*pvars\b"
+    found = re.findall(rf"\(\s*(?:struct\s+)?(\w+)\s*\*\s*\)\s*{owner}", body)
+    found += re.findall(rf"(?:struct\s+)?(\w+)\s*\*\s*\w+\s*=\s*(?:\(\s*(?:struct\s+)?\w+\s*\*\s*\)\s*)?{owner}", body)
+    for var, moby in re.findall(rf"\b(\w+)\s*=\s*(?:\([^()]*\)\s*)?{owner}", body):
+        found += [(t, moby) for t in re.findall(rf"(?:struct\s+)?(\w+)\s*\*\s*{re.escape(var)}\s*[;,=)]", body)]
+    own = re.search(r"(\w+)\s*$", params.split(",")[0])
     order = []
-    for t in found:
-        if t not in order:
+    for t, moby in sorted(found, key=lambda f: own is None or f[1] != own.group(1)):
+        if t not in order and t != "void":
             order.append(t)
     return order
 
@@ -354,7 +421,10 @@ def build(inp: Inputs) -> dict:
         if len(cols) >= 3:
             split.setdefault(cols[0], {}).setdefault(cols[1], [])
             split[cols[0]][cols[1]] = sorted(set(split[cols[0]][cols[1]]) | set(_levels(cols[2])))
-    pal_rows = {cols[0]: cols for cols in _rows(inp.libraries_pal) if len(cols) >= 4}
+    pal_rows: dict[str, list[str]] = {}
+    for cols in _rows(inp.libraries_pal):  # a function with a hook row and a wrap row: the hook point is what counts
+        if len(cols) >= 4 and (cols[3] == "hook" or pal_rows.get(cols[0], cols)[3] != "hook"):
+            pal_rows[cols[0]] = cols
     ntsc_hooks = {cols[2]: cols[0] for cols in _rows(inp.libraries_ntsc) if len(cols) >= 4 and cols[3] == "hook"}
     sdk_sigs = dict(re.findall(r'#define\s+OPENRAC_RAC1_SIG_(\w+)\s+"([^"]*)"', inp.sdk_header))
 
@@ -375,7 +445,7 @@ def build(inp: Inputs) -> dict:
     def file_defs(path: str) -> dict:
         if path not in bodies:
             bodies[path] = definitions(texts.get(path, ""))
-            aliases_of[path] = file_aliases(texts.get(path, ""))
+            aliases_of[path] = file_aliases(texts.get(path, ""), inp.macros.get(path, {}), inp.names_h)
         return bodies[path]
 
     def source_of(sym: str) -> dict:
@@ -422,6 +492,7 @@ def build(inp: Inputs) -> dict:
     hook_names = {cols[2] for cols in pal_rows.values() if cols[3] == "hook"} | set(ntsc_hooks) | set(sdk_sigs)
     proposed_names: set[str] = set()
     functions, structs, calls_of = {}, {}, {}
+    found_structs: dict[str, dict[str, dict]] = {}  # struct name -> source file -> its entry there
     for sym in sorted(roles):
         classes = sorted(roles[sym])
         src = source_of(sym)
@@ -439,12 +510,12 @@ def build(inp: Inputs) -> dict:
         pv = None
         if body:
             t = types_of(src["file"])
-            for name in pvar_type(body):
+            for name in pvar_type(body, d[1]):
                 s = t.structs.get(name) or (t.structs.get(t.aliases[name].base) if name in t.aliases else None)
                 if s is not None and s.fields:
                     pv = s.name
-                    if pv not in structs:
-                        structs[pv] = struct_entry(s, t, src["file"], texts, inp)
+                    if src["file"] not in found_structs.setdefault(pv, {}):
+                        found_structs[pv][src["file"]] = struct_entry(s, t, src["file"], texts, inp)
                     break
         calls = callees(body, src["file"], sym) if body else []
         calls_of[sym] = calls
@@ -454,6 +525,23 @@ def build(inp: Inputs) -> dict:
             "source": src, "in_port": in_port, "signature": sig,
             "port_row": row[3] if row and row[3] != "hook" else None,
             "hook": hook, "pvar_struct": pv, "calls": calls}
+
+    # Files have structs of one name with other fields (LiftVars of three levels). Those of a source file get
+    # its name behind theirs, LiftVars@electric_gate; one of a header keeps its own.
+    keys: dict[tuple[str, str], str] = {}
+    for name, by_file in found_structs.items():
+        layouts: list[tuple[dict, str]] = []
+        for path, entry in by_file.items():
+            same = next((key for e, key in layouts if (e["size"], _layout(e)) == (entry["size"], _layout(entry))), None)
+            if same is None:
+                several = any(_layout(e) != _layout(entry) or e["size"] != entry["size"] for e in by_file.values())
+                same = f"{name}@{Path(path).stem}" if several and entry["file"].endswith(".c") else name
+                layouts.append((entry, same))
+                structs[same] = entry
+            keys[name, path] = same
+    for f in functions.values():
+        if f["pvar_struct"]:
+            f["pvar_struct"] = keys[f["pvar_struct"], f["source"]["file"]]
 
     # The typed pvars of moby_pvars.h, by class.
     header_pvars: dict[int, list[str]] = {}
@@ -538,29 +626,47 @@ def build(inp: Inputs) -> dict:
 def _copy(t: Types) -> Types:
     out = Types()
     out.structs, out.aliases, out.symbols = dict(t.structs), dict(t.aliases), dict(t.symbols)
+    out.constants, out._unnamed = dict(t.constants), t._unnamed
     return out
 
 
+def _layout(entry: dict) -> list[tuple]:
+    return [(f["name"], f["offset"], f["type"]) for f in entry["fields"]]
+
+
 def struct_entry(s, types: Types, path: str, texts: dict, inp: Inputs) -> dict:
-    """A pvar struct: its layout (cparse's, as the C compiles it) and the comments of its text."""
-    body, where = None, path
-    for p, text in [(path, texts.get(path, ""))] + list(inp.headers) + [inp.pvars_header]:
-        body = struct_text(text, s.name)
-        if body is not None:
-            where = p
-            break
-    notes = field_comments(body or "")
+    """A pvar struct: its layout (cparse's, as the C compiles it) and the comments of its text. The fields
+    of a struct in it follow it with its name in front (`lock.target`), at their offset in the pvars."""
+    def text_of(name: str) -> tuple[str | None, str]:
+        for p, text in [(path, texts.get(path, ""))] + list(inp.headers) + [inp.pvars_header]:
+            if name in text:
+                body = struct_text(text, name)
+                if body is not None:
+                    return body, p
+        return None, path
+
+    body, where = text_of(s.name)
     declared = None
     if where == inp.pvars_header[0]:
         m = re.search(rf"\bstruct\s+{re.escape(s.name)}\s*\{{\s*//\s*(0x[0-9A-Fa-f]+)", inp.pvars_header[1])
         declared = int(m.group(1), 16) if m else None
     fields = []
-    for f in s.fields:
-        if f.name.startswith("pad"):
-            continue
-        comment, lead = notes.get(f.name, (None, None))
-        fields.append({"offset": f.offset, "declared_offset": lead if lead is not None and lead != f.offset else None,
-                       "type": ctype_text(f.ctype), "name": f.name, "comment": comment})
+
+    def add(struct, body: str | None, prefix: str, base: int) -> None:
+        notes = field_comments(body or "")
+        for f in struct.fields:
+            if f.name.startswith("pad"):
+                continue
+            comment, lead = notes.get(f.name, (None, None))
+            fields.append({"offset": base + f.offset,
+                           "declared_offset": lead if not prefix and lead is not None and lead != f.offset else None,
+                           "type": ctype_text(f.ctype), "name": prefix + f.name, "comment": comment})
+            inner = types.structs.get(f.ctype.base)
+            if inner is None or f.ctype.ptr or f.ctype.dims or prefix.count(".") > 3 or _is_vector(inner):
+                continue
+            add(inner, body if inner.name.startswith("<") else text_of(inner.name)[0], f"{prefix}{f.name}.", base + f.offset)
+
+    add(s, body, "", 0)
     return {"size": s.size, "declared_size": declared, "exact": s.exact, "file": where, "classes": [], "fields": fields}
 
 
@@ -707,7 +813,7 @@ def render_md(cat: dict) -> str:
         "one class. A mod that takes a shared function sees every class it serves, so it tells them apart by",
         f"the moby's class number: **`{cls['type']} {cls['name']}` at +{cls['offset']:#x}** of the moby",
         f"(`*(int16_t*)(api->memory + moby + {cls['offset']:#x})`, struct Moby in",
-        "[games/rac1/decomp/include/moby.h](../../../games/rac1/decomp/include/moby.h)).",
+        f"[{MOBY_HEADER}](../../../{MOBY_HEADER})).",
         "",
         "| The update functions | |", "|---|---:|",
         *[f"| {_SRC[k]} | {v} |" for k, v in src.items()],
@@ -719,7 +825,7 @@ def render_md(cat: dict) -> str:
         f"| without C in the port (stubs) | {hs.get('needs_c', 0)} |",
         "",
         f"{n['classes_with_pvar_struct']} classes have a typed pvar struct ({n['pvar_structs']} structs): the",
-        "Wrench-derived ones of [moby_pvars.h](../../../games/rac1/decomp/include/moby_pvars.h), and those the update",
+        "Wrench-derived ones of [moby_pvars.h](../../../games/rac1/decomp/include/pvars/moby_pvars.h), and those the update",
         "function's own C reads its pvars as (a struct of the C gives the part of the pvars that C names,",
         "so its size is a lower bound).",
         "",

@@ -109,7 +109,7 @@ void func_0022EAB0(int a0) {
     (void)a0;
 }
 
-int func_0022ED80(int a0, int a1, int a2) {
+int func_0022ED80(int a0, int a1, gaddr a2) {
     (void)a0;
     (void)a1;
     (void)a2;

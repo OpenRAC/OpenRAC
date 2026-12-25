@@ -2,6 +2,7 @@
 # Copyright (c) 2026 the OpenRAC contributors
 """release.py and release_carry.py: another release's names for the primary's, and the port tables
 carried with them."""
+import ast
 import json
 import re
 import sys
@@ -460,16 +461,35 @@ class Committed(unittest.TestCase):
             with self.subTest(game=game):
                 self.assertEqual(wrong, [])
 
+    def test_rac1_release_reads_every_form_of_a_difference(self):
+        # rac1-decomp writes a release's differences in folders (src/versions/<key>/, or one that two
+        # releases share) and in the shared C (#if defined(VERSION_<KEY>)). A form hostgen.json leaves
+        # out runs PAL v2.00's code in the release, and nothing else would say so.
+        tools = REPO / "games/rac1/decomp/tools"
+        if not (tools / "versions.py").is_file():
+            self.skipTest("no rac1-decomp here")
+        common = re.search(r"^COMMON_FOLDERS = (\{.*?\})", (tools / "versions.py").read_text(), re.M | re.S)
+        shared = ast.literal_eval(common.group(1)) if common else {}
+        for game, version in (("rac1-pal1", "pal_v1"), ("rac1-jp", "jp")):
+            cfg = json.loads((REPO / "port/game" / game / "hostgen.json").read_text())
+            folders = [version, *(folder for folder, keys in shared.items() if version in keys)]
+            with self.subTest(game=game):
+                self.assertEqual(sorted(cfg["release"]["splice"]), sorted(f"src/versions/{f}" for f in folders))
+                self.assertIn(f"VERSION_{version.upper()}=1", cfg["defines"])
+                self.assertIn(f"include/versions/{version}.h", cfg["aliases"])
+
     def test_rac1_scene_audio_tick_where_the_release_reads_it(self):
         # scene_actors.c writes a scene chunk's audio start tick where the disc's own C does. PAL
         # v1.00 keeps it at +0x48, as the US disc does; with v2's +0x46 its scenes froze on Veldin.
-        source = REPO / "games/rac1/decomp/src"
-        loader = "game/system/loaders/func_00204FC0.c"
-        for game, version in (("rac1-pal1", "pal_v1"), ("rac1-jp", "jp")):
-            own = source / "versions" / version / loader
-            if not (source / "game").is_dir():
-                self.skipTest("no rac1-decomp here")
-            wanted = 0x48 if own.is_file() and "+ 0x48) = rec->pad08" in own.read_text() else 0x46
+        # rac1-decomp's struct has the field (sound_start) in both places, by the version.
+        header_c = REPO / "games/rac1/decomp/include/structs/cutscene.h"
+        if not header_c.is_file():
+            self.skipTest("no rac1-decomp here")
+        found = re.search(r"#if ([^\n]*)\n\s*s16 sound_start; /\* 0x46.*?\n#else.*?\n\s*s16 sound_start; /\* 0x48",
+                          header_c.read_text(), re.S)
+        self.assertIsNotNone(found, "cutscene.h has sound_start another way: read it again")
+        for game, version in (("rac1-pal1", "PAL_V1"), ("rac1-jp", "JP")):
+            wanted = 0x48 if f"!defined(VERSION_{version})" in found.group(1) else 0x46
             header = (REPO / "port/game" / game / "host/rac1_version.h").read_text()
             with self.subTest(game=game):
                 self.assertIn(f"#define RAC1_TRANSFER_PAD08 0x{wanted:X}\n", header)

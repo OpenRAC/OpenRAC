@@ -31,7 +31,7 @@ struct update20 { // 0x8
 typedef struct update20 PVar_Moby20_Thing; /* A thing (class 20) */
 """
 
-SHARED = """#include "moby.h"
+SHARED = """#include "structs/moby.h"
 extern void func_00100200(Moby *m, int n);
 extern void helper_r(Moby *m) __asm__("func_L00_00100300");
 typedef struct {
@@ -104,7 +104,7 @@ def inputs(**changes) -> Inputs:
         candidates={"func_L00_00100500": "games/rac1/decomp/nonmatching/functional/b.c"},
         extra_sources=[("games/rac1/decomp/nonmatching/functional/b.c", CANDIDATE)],
         libraries_pal=LIBRARIES_PAL, libraries_ntsc=LIBRARIES_NTSC, split_places=SPLIT,
-        headers=[("games/rac1/decomp/include/moby.h", HEADER)], pvars_header=("games/rac1/decomp/include/moby_pvars.h", PVARS),
+        headers=[("games/rac1/decomp/include/structs/moby.h", HEADER)], pvars_header=("games/rac1/decomp/include/pvars/moby_pvars.h", PVARS),
         class_names={10: "bolt", 11: "big_bolt", 20: "thing"}, api={"FastVecAdd": "out = a + b"}, sdk_header=SDK)
     values.update(changes)
     return Inputs(**values)
@@ -132,6 +132,7 @@ class ReadingTests(unittest.TestCase):
         self.assertEqual(pvar_type(definitions(SHARED)["TestUpdate"][2]), ["TestVars"])
         self.assertEqual(pvar_type("struct Foo *f; f = (struct Foo *)m->pvars;"), ["Foo"])
         self.assertEqual(pvar_type("((Bar *)m->pvars)->x = 1;"), ["Bar"])
+        self.assertEqual(pvar_type("((Bar *)shot->pvars)->x = 1; Own *v = (void *)m->pvars;", "Moby *m")[0], "Own")
         notes = field_comments("\t/* 0x04 */ float speed; // how fast\n\ts32 timer;  /* left */\n")
         self.assertEqual(notes["speed"], ("how fast", 4))
         self.assertEqual(notes["timer"], ("left", None))
@@ -208,6 +209,45 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(ours["fields"][0]["comment"], "frames left")
         thing = next(c for c in self.cat["classes"] if c["id"] == 20)
         self.assertEqual(thing["pvars"], ["update20"])  # the header's, and the candidate C reads the same
+
+    def test_structs_of_one_name_in_two_files(self):
+        """Each file's TestVars is its own: neither class gets the fields of the other."""
+        other = """typedef struct { u8 state; } TestVars;
+void func_L00_00100600(Moby *m) {
+    TestVars *v = (TestVars *)m->pvars;
+}
+"""
+        cat = build(inputs(sources=[("games/rac1/decomp/src/a.c", SHARED), ("games/rac1/decomp/src/c.c", other)]))
+        self.assertNotIn("TestVars", cat["pvar_structs"])
+        self.assertEqual(cat["functions"]["func_L00_00100000"]["pvar_struct"], "TestVars@a")
+        self.assertEqual(cat["functions"]["func_L00_00100600"]["pvar_struct"], "TestVars@c")
+        self.assertEqual([f["name"] for f in cat["pvar_structs"]["TestVars@c"]["fields"]], ["state"])
+        self.assertEqual(cat["pvar_structs"]["TestVars@c"]["classes"], [21])
+
+    def test_fields_of_a_struct_in_the_pvars(self):
+        source = """typedef struct {
+    u8 pad0[4];
+    Moby *target; /* who */
+} Lock;
+typedef struct { s32 timer; Lock lock; } NestedVars;
+void func_L00_00100600(Moby *m) {
+    NestedVars *v = (void *)m->pvars;
+    ((OtherVars *)v->lock.target->pvars)->x = 0;
+}
+"""
+        cat = build(inputs(sources=[("games/rac1/decomp/src/a.c", SHARED), ("games/rac1/decomp/src/c.c", source)]))
+        fields = cat["pvar_structs"]["NestedVars"]["fields"]
+        self.assertEqual([(f["name"], f["offset"], f["type"], f["comment"]) for f in fields],
+                         [("timer", 0, "s32", None), ("lock", 4, "Lock", None), ("lock.target", 8, "Moby*", "who")])
+
+    def test_calls_through_a_name_of_a_header(self):
+        cat = build(inputs(macros={"games/rac1/decomp/src/a.c": {"FastVecAdd": "vec_plus"}},
+                           names_h={"TestUpdate": "func_L00_00100000", "vec_plus": "func_001F9BD8"}))
+        self.assertIn("func_001F9BD8", cat["functions"]["func_L00_00100000"]["calls"])
+
+    def test_a_hook_row_counts_before_a_wrap_row(self):
+        wrap = "func_L00_00100400\tmoby\tquiet\twrap\tthe port's change\n"
+        self.assertIn("QuietUpdate", build(inputs(libraries_pal=LIBRARIES_PAL + wrap))["hook_points"])
 
     def test_counts(self):
         n = self.cat["counts"]

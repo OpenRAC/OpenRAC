@@ -6,7 +6,7 @@
 // decision is tested without the game (tests/pause_options_test.cpp).
 //
 // The pause menu is level data: MenuPage (0x88 bytes: seq[14]; +0x38 back, the parent page; +0x3C
-// state, which update_menu_system makes menu_system.state while the page is current; +0x40 focus,
+// state, which update_title_menu makes menu_system.state while the page is current; +0x40 focus,
 // the screen with the input; +0x44 screens[14]) and its MenuScreen widgets (+0x00 update, +0x04
 // draw, +0x08 enter, +0x0C leave; from +0x30 each kind's own data). Only a text list (the game's
 // update_menu_entry_actions and draw_menu_text_list) has its items at +0x34: an item grid keeps its

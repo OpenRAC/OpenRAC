@@ -74,7 +74,7 @@
 /* The flag that starts the loaded new game (boot.c). */
 #define START_GAME RAC1_ADDR(0x0013E15Au)
 
-/* The hero (include/hero.h): his moby, his velocity a tick, his state, his health, his first item
+/* The hero (include/structs/hero.h): his moby, his velocity a tick, his state, his health, his first item
  * slot (its moby, its item's id), his animation's speed. */
 #define HERO RAC1_ADDR(0x0013F450u)
 #define HERO_MOBY (HERO + 0x2080u)
@@ -97,7 +97,7 @@
 #define HERO_ITEM_ID (HERO + 0x10B8u)
 #define HERO_ANIM_SPEED (HERO + 0xA90u)
 
-/* A moby (include/moby.h). */
+/* A moby (include/structs/moby.h). */
 enum {
     MOBY_POS = 0x10,
     MOBY_STATE = 0x20, /* 0x80 and over: dead or free */
@@ -320,7 +320,7 @@ static int hero_pose(openrac_game_pose* out) {
 /* ---- The hero moved by a mod (interface 1.12) ----
  *
  * A mod that has taken the hero's whole update (the hook point Hero_Update: the level loop's
- * coordinate_hero_frame_update, or its copy in the level, update_hero_frame or HeroL03_FrameUpdate)
+ * coordinate_hero_frame_update, or its copy in the level, l01_coordinate_hero_frame_update or l03_coordinate_hero_frame_update)
  * and does not run it puts him in its pose here, in place of what the update did with the stick:
  * his animation first, as the update starts with advance_hero_animation; then where he is, his
  * rotation and his velocity (Hero.motion), his matrices from the rotation as hero_update makes

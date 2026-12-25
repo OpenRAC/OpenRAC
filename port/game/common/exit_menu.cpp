@@ -23,7 +23,7 @@ namespace {
 constexpr int kTextFirst = 0x7D80;
 constexpr gaddr kTextBytes = 64;  // a text's room, its end byte included
 
-// The page menu (rac1-decomp pause.c, include/menu.h; mod_ui.cpp describes it): its state (1 while
+// The page menu (rac1-decomp pause.c, include/structs/menu.h; mod_ui.cpp describes it): its state (1 while
 // a page switch runs), the page shown and the page asked for.
 constexpr gaddr kState = 0x00;
 constexpr gaddr kCurrent = 0x04;

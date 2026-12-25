@@ -15,7 +15,7 @@
  * award is the byte, a sound and a banner; the byte alone is what counts (count_skill_points).
  *
  * The levels' flags: saved_mission_state (tag 0xBBC), 16 bytes for each of 20 levels, 0 or 0xFF:
- * the only writer is SetMissionDone (jet_clear_persistent), which sets 0xFF, and a moby's `mission`
+ * the only writer is SetMissionDone (mission_set_done), which sets 0xFF, and a moby's `mission`
  * names the byte. At a level's load the game copies its row to mission_state, which nothing writes
  * after that: mission_state[m] != 0xFF && saved[m] == 0xFF means "done since this level loaded".
  * That copy is left alone here (it is also at a different address in some levels' programs). Mobys

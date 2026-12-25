@@ -19,7 +19,7 @@ level 6's own map.
  1 file changed, 4 insertions(+), 4 deletions(-)
 
 diff --git a/nonmatching/functional/func_L06_00216B38.c b/nonmatching/functional/func_L06_00216B38.c
-index b0b5986..6433418 100644
+index b0b59867e..643341873 100644
 --- a/nonmatching/functional/func_L06_00216B38.c
 +++ b/nonmatching/functional/func_L06_00216B38.c
 @@ -1,5 +1,5 @@

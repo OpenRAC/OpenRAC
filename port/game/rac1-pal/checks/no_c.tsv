@@ -47,7 +47,7 @@ func_0011DD64	a	padding	none	nothing: no call, jump, branch or address of it	its
 func_0011DDC8	a	linker remnant	none	nothing: no call, jump, branch or address of it	the decompilation's linker remnants list (what the linker left of a stripped function)
 func_0011DF0C	a	padding	none	nothing: no call, jump, branch or address of it	its first word is the linker's 0xCDCDCDCD fill (the executable)
 func_001206B0	b	behind host	translated	called by func_00120778 [host] (the executable)	only functions the port replaces reach it: func_00120778
-func_001208E4	a	padding	none	C calls it: func_00120910	by hand: its one word is the linker's 0xCDCDCDCD fill; func_00120910 (the CD library's delay) forms func_001208E4 + 4 for SetAlarm, which is func_001208E8, the alarm handler, with C (src/core/001208E8.c), not this word
+func_001208E4	a	padding	none	C calls it: func_00120910	by hand: its one word is the linker's 0xCDCDCDCD fill; func_00120910 (the CD library's delay) forms func_001208E4 + 4 for SetAlarm, which is func_001208E8, the alarm handler, with C (src/core/cdvd/callbacks.c), not this word
 func_00120A78	a	linker remnant	translated	nothing: no call, jump, branch or address of it	the decompilation's linker remnants list (what the linker left of a stripped function)
 func_00120C58	c	needs C	translated	C calls it: func_00120CA0	translated from its assembly
 func_00120D18	a	linker remnant	translated	nothing: no call, jump, branch or address of it	the decompilation's linker remnants list (what the linker left of a stripped function)

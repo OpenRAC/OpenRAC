@@ -6,7 +6,7 @@
  *
  * - The help messages. The help window takes its text from the table of help messages in use
  *   (help_msgs: 16-byte entries, +0 the text's address, +4 its id) at the entry it shows
- *   (g_help_state +0x20, of +0x2C entries): link_localized_display_text measures it as the window
+ *   (g_help_state +0x20, of +0x2C entries): open_help_window measures it as the window
  *   opens, Help_Update prints it each frame. Before each, the entry shown is pointed at the mods'
  *   text of its id. The table is the game's copy of the disc's, read again at each level load and
  *   by the pause menu's help, so pointing at the shown entry when it is read needs no watch of
@@ -65,7 +65,7 @@ static void point_help_shown(void) {
     }
 }
 
-/* link_localized_display_text (func_001FE588): opens the help window, measured to its text. */
+/* open_help_window (func_001FE588): opens the help window, measured to its text. */
 void func_001FE588(void) {
     point_help_shown();
     func_001FE588__game();

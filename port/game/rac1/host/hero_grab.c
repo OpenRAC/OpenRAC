@@ -48,7 +48,7 @@
 #define LEVEL_MODE OPENRAC_LDATA(0, RAC1_LADDR(00, 0x0015F6A8u))
 #define MODE_PLAY 0
 
-/* The hero (include/hero.h; the same fields on both discs). */
+/* The hero (include/structs/hero.h; the same fields on both discs). */
 #define HERO RAC1_ADDR(0x0013F450u)
 #define HERO_POSITION (HERO + 0x80u)
 #define HERO_ROTATION (HERO + 0x90u)
@@ -226,7 +226,7 @@ void func_L00_002110C0(int mode, int state, gaddr moby) {
     }
 }
 
-void func_L01_00231960(int mode, int state, int moby) {
+void func_L01_00231960(int mode, int state, RAC1_ADDRESS_ARG moby) {
     /* Under a stand-in the ride does not start; otherwise the game's C runs. */
     if (!guard.on) {
         func_L01_00231960__game(mode, state, moby);

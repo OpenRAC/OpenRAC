@@ -44,17 +44,17 @@ repository, written into [CONTRIBUTING.md](../../CONTRIBUTING.md).
 Some committed names and layouts come from demo, preview or prototype discs
 rather than retail ([SOURCING.md](SOURCING.md#prerelease-builds)):
 
-- rac1/pal [include/structs.h](../../games/rac1/decomp/include/structs.h): the
+- rac1/pal [include/structs/misc.h](../../games/rac1/decomp/include/structs/misc.h): the
   IOP stash structures are attributed to debug symbols in a June 2002
-  prototype, and are used by `src/game/stash.c` and
-  `src/overlays/shared/stash_00295010.c`. The `BSphere`, `vec4` and
-  `MobyInstance` blocks are attributed to STABS debug information without
-  naming the build; no C file uses them. The `MobyInstance` field list is
+  prototype, and are used by `src/game/system/stash.c` and
+  `src/overlays/shared/stash_slots.c`. The `BSphere`, `vec4` and
+  `MobyInstance` blocks it had until the source was tidied were attributed to
+  STABS debug information without naming the build; no C file used them. The `MobyInstance` field list is
   the same as the one left out of rac2 ([SOURCES.md](../SOURCES.md)),
-  whose copy said it came from a leaked build. It also disagrees with
+  whose copy said it came from a leaked build. It also disagreed with
   matched retail code: `InitMobyInstance` (`func_0020D440`,
-  [src/game/mobyfunc.c](../../games/rac1/decomp/src/game/mobyfunc.c)) stores a
-  float at +0x2C and a short at +0xA6, where the header has bytes, so it may
+  [src/game/moby/mobyfunc.c](../../games/rac1/decomp/src/game/moby/mobyfunc.c)) stores a
+  float at +0x2C and a short at +0xA6, where the header had bytes, so it may
   describe another build of the engine.
 - rac1/ntsc [docs/engine-source-layout.md](../../games/rac1/ntsc-decomp/docs/game/engine-source-layout.md):
   original source file names and structures from 2002 development and demo builds.
@@ -75,7 +75,7 @@ answer already in the repository.
 ## 4. One Ratchet & Clank tree for both regions
 
 rac1/pal and rac1/ntsc decompile the same game, and have long shared and
-ported functions ([games/rac1/decomp/docs/SIBLING_DECOMPS.md](../../games/rac1/decomp/docs/SIBLING_DECOMPS.md),
+ported functions ([games/rac1/decomp/docs/agents/sibling-decomps.md](../../games/rac1/decomp/docs/agents/sibling-decomps.md),
 [config/overlays/us_map.tsv](../../games/rac1/decomp/config/overlays/us_map.tsv)
 maps 99.7% of the US code to PAL). Merging them into one tree that builds
 both regions needs one answer first: which compiler built the game code. The

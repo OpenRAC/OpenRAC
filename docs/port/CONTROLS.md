@@ -281,7 +281,7 @@ to the defaults removes their lines.
 ## 9. What the games ask of a controller
 
 - **Pressure.** Ratchet & Clank reads the DualShock 2's button pressure in one place only: the
-  swimming turn rate, from Cross and Square (`games/rac1/decomp/src/game/pad.c`). The port's pad
+  swimming turn rate, from Cross and Square (`games/rac1/decomp/src/game/system/pad.c`). The port's pad
   says it has pressure and sends 0 or 1. With a digital pad the game uses a time ramp instead.
   A DualSense has no pressure on its face buttons, and the game never reads trigger travel.
 - **Rumble.** Ratchet & Clank has none, on the console too (the motor call is not linked).

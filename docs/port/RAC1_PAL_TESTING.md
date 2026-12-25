@@ -154,7 +154,7 @@ in ReRAC's `docs/plan/class_census.md` and the planet pages.
   executable name), as the generated code does: look at how
   `build/release/games/rac1-pal/gen/...` addresses the symbol.
 - PAL addresses: the hero `0x13F450` (`+0x80` position, `+0x90` rotation with z the yaw,
-  `+0x2080` its moby, `+0x2084` state id; the decompilation's `include/hero.h` names it by its US
+  `+0x2080` its moby, `+0x2084` state id; the decompilation's `include/structs/hero.h` names it by its US
   address, PAL is 0x100 higher), the bolt count `0x15EE98`, free mobys left `0x16007C` (level 0).
 - Moby fields: `+0x10` position, `+0x20` state, `+0x23` alpha, `+0x30` update
   distance, `+0x32` draw distance, `+0x34` mode bits, `+0x50..0x54` animation,

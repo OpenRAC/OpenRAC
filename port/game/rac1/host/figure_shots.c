@@ -10,13 +10,13 @@
  * figure's (OWNED below): while its update runs (rac1_figure_owned of the moby being updated), the
  * collision queries post no hit records (collision.c), its blast sends no radial message
  * (SendRadialMessageToMobys, func_L00_0025BA50, wrapped) and the hits posted are dropped (world.c).
- *   Blaster       spawn_homing_shot, func_L00_002CC3C0 (class 305)
+ *   Blaster       spawn_blaster_shot, func_L00_002CC3C0 (class 305)
  *   Bomb Glove    launch_bomb, func_L00_002AE278, of spawn_bomb's (121)
  *   Devastator    spawn_devastator_missile, func_L00_002B0F58 (153)
  *   R.Y.N.O.      spawn_ryno_rocket, func_L00_002CE390 (457): it flies to its target by itself; the
  *                 player does not steer it
  * The three gloves hold what they throw from the moment they are drawn, so the throw is the
- * release, not the spawn: release_glove_of_doom_held_moby (func_L00_002C96D0, class 230, which
+ * release, not the spawn: throw_doom_ball (func_L00_002C96D0, class 230, which
  * makes its bots itself where it lands), the Mine Glove's release (func_L00_002AB2A8, class 74) and
  * the Decoy Glove's (func_L00_002C4B90, classes 203 and 1900). The hero's are noted there. A
  * figure's is the glove's spawn, then what the release sets, past the held state: not the release
@@ -229,10 +229,16 @@ static gaddr target_of_key(int32_t key) {
 
 /* --- The hero's shots --- */
 
-/* spawn_homing_shot (the Blaster's): the hero's noted. */
+/* spawn_blaster_shot (the Blaster's): the hero's noted. */
+#ifdef RAC1_BLASTER_ANGLES_LAST
 gaddr func_L00_002CC3C0(
     gaddr owner, gaddr start, gaddr target, float yaw, float pitch, float yaw0, float pitch0
 ) {
+#else
+gaddr func_L00_002CC3C0(
+    gaddr owner, float yaw, float pitch, float yaw0, float pitch0, gaddr start, gaddr target
+) {
+#endif
     /* Only the hero's own shots are noted; a figure's, made here, are not. */
     if (!firing_for_figure && owner != 0 && owner == GREF(gaddr, HERO_MOBY)) {
         openrac_game_shot2 s;
@@ -247,7 +253,11 @@ gaddr func_L00_002CC3C0(
         note_shot(&s);
     }
 
+#ifdef RAC1_BLASTER_ANGLES_LAST
     return func_L00_002CC3C0__game(owner, start, target, yaw, pitch, yaw0, pitch0);
+#else
+    return func_L00_002CC3C0__game(owner, yaw, pitch, yaw0, pitch0, start, target);
+#endif
 }
 
 /* launch_bomb: a bomb the hero's glove throws noted, with its velocity as launched. */
@@ -307,7 +317,7 @@ gaddr func_L00_002B0F58(
 
 /* spawn_ryno_rocket: the hero's noted, with his target. */
 gaddr func_L00_002CE390(
-    int owner, gaddr start, gaddr target, float height, float yaw, float pitch
+    RAC1_ADDRESS_ARG owner, gaddr start, gaddr target, float height, float yaw, float pitch
 ) {
     /* Only the hero's own rockets are noted; the owner is his hand moby. */
     if (!firing_for_figure && owner != 0 && (gaddr)owner == hand_moby()) {
@@ -348,7 +358,7 @@ static void note_thrown(int32_t item, gaddr moby, unsigned velocity) {
     note_shot(&s);
 }
 
-/* release_glove_of_doom_held_moby. */
+/* throw_doom_ball. */
 void func_L00_002C96D0(gaddr pos, gaddr moby, gaddr velocity) {
     func_L00_002C96D0__game(pos, moby, velocity);
     note_thrown(ITEM_GLOVE_OF_DOOM, moby, 0);
@@ -360,7 +370,7 @@ void func_L00_002AB2A8(gaddr pos, gaddr moby, gaddr velocity) {
     note_thrown(ITEM_MINE_GLOVE, moby, 0);
 }
 
-/* The Decoy Glove's release (release_moby_with_collision_check). */
+/* The Decoy Glove's release (throw_decoy). */
 void func_L00_002C4B90(gaddr pos, gaddr moby, gaddr velocity) {
     func_L00_002C4B90__game(pos, moby, velocity);
     note_thrown(ITEM_DECOY_GLOVE, moby, DECOY_VELOCITY);
@@ -768,9 +778,15 @@ static gaddr spawn_shot(gaddr figure, const openrac_game_shot2* shot, gaddr v) {
     switch (shot->item) {
         /* The Blaster's shot, with its aim and target. */
         case ITEM_BLASTER:
+#ifdef RAC1_BLASTER_ANGLES_LAST
             return func_L00_002CC3C0(
                 figure, v, target, shot->aim[0], shot->aim[1], shot->aim[2], shot->aim[3]
             );
+#else
+            return func_L00_002CC3C0(
+                figure, shot->aim[0], shot->aim[1], shot->aim[2], shot->aim[3], v, target
+            );
+#endif
         /* The Bomb Glove's bomb, then launched with the shooter's velocity. */
         case ITEM_BOMB_GLOVE:
             moby = func_L00_002AE110((int)figure, v);

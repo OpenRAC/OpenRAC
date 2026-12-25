@@ -125,7 +125,7 @@ void func_L06_00216B38(gaddr settings, gaddr matrix) {
         openrac_ui_state_followed(GREF(gaddr, LIST_CURSOR));                                       \
     } while (0)
 
-/* font_queue_vu_state: the strip program and its view, before a group of strips. The group's settings
+/* queue_strip_vu_state: the strip program and its view, before a group of strips. The group's settings
  * may come after it. */
 void func_001F7868(void) {
     FOLLOWED(func_001F7868__game());

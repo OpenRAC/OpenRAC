@@ -15,7 +15,7 @@
  * AA_BlurPass (func_001FB848) blurs the frame into the console's small buffer. The window draws at
  * its own resolution and keeps no such buffer: only what the pass sets is taken.
  *
- * append_gif_transfer_packet (func_001FB530) clears the draw buffer to the background colour: it is
+ * clear_large_picture (func_001FB530) clears the draw buffer to the background colour: it is
  * recorded as a clear of the whole target.
  *
  * append_scrolling_textured_quad (func_00232A00) draws the caption's backdrop of the story flight to
@@ -116,7 +116,7 @@ OPENRAC_SETTINGS_ROUTINE(OPENRAC_DATA(LIST_CURSOR), func_001FB848, func_001FB848
 #endif
 
 #if !RAC1_OMIT(func_001FB530)
-/* append_gif_transfer_packet (func_001FB530): the DMA call of fs_aa_clear_packet, which clears the
+/* clear_large_picture (func_001FB530): the DMA call of fs_aa_clear_packet, which clears the
  * draw buffer to the background's colour (SetBackgroundColor writes the packet's RGBAQ word). With
  * a window the clear is recorded where the call was. */
 void func_001FB530(void) {
@@ -138,7 +138,7 @@ void func_001FB530(void) {
 /* second_clear_packet: TEST and PRIM, then 16 sprites. */
 #define SLIDES_CLEAR_QUADWORDS 0x14u
 
-/* The clear play_level_loading_slides appends itself, right before a frame's first backdrop quad:
+/* The clear show_story_slides appends itself, right before a frame's first backdrop quad:
  * the DMA call of second_clear_packet, 16 sprites over the whole buffer at depth 0, black with the
  * alpha 0x80 the loop set, which is opaque. `end` is the list cursor after it; at any other
  * packet nothing happens. */

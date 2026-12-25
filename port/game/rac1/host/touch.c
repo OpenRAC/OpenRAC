@@ -37,7 +37,7 @@
 #define ITEM_AVAILABLE RAC1_ADDR(0x0013D5C8u)
 #define HYDRO_PACK 4u
 
-/* The hero's block, his moby, state and vehicle mode (include/hero.h). */
+/* The hero's block, his moby, state and vehicle mode (include/structs/hero.h). */
 #define HERO RAC1_ADDR(0x0013F450u)
 #define HERO_MOBY (HERO + 0x2080u)
 #define HERO_STATE (HERO + 0x2084u)

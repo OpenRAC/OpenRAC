@@ -9,8 +9,8 @@
 #ifndef OPENRAC_RAC1_VERSION_H
 #define OPENRAC_RAC1_VERSION_H
 
-/* The capsule query's last argument, as this version's C declares it (host/collision.c). */
-#define RAC1_COLL_CAPSULE_IGNORE gaddr
+/* An address some functions take, as this version's C declares the argument. */
+#define RAC1_ADDRESS_ARG gaddr
 
 /* Level vtbl records carry moby update functions; the executable's vtbl is an empty sentinel. */
 #define RAC1_MOBY_VTBL(level) rac1_moby_vtbl_address(level)
@@ -113,7 +113,7 @@ static inline unsigned rac1_moby_vtbl_address(int level) {
 #define RAC1_ADDR_0x001B3C80u 0x001B3A80u
 
 /* Imported moby classes' tables (rac1/host/foreign_class.c): the level's camera, rail, volume and
- * path globals in level 0's program (release_names.json: only toad_paths moves). */
+ * path globals in level 0's program (release_names.json: only level_paths moves). */
 #define RAC1_ADDR_L00_0x0015F050u 0x0015F050u
 #define RAC1_ADDR_L00_0x0015F054u 0x0015F054u
 #define RAC1_ADDR_L00_0x0015F7ECu 0x0015F7ECu

@@ -120,7 +120,7 @@ void func_L00_002110C0__game(int mode, int state, gaddr moby) {
 }
 
 /* Level 1's ride function: counts the call. */
-void func_L01_00231960__game(int mode, int state, int moby) {
+void func_L01_00231960__game(int mode, int state, gaddr moby) {
     (void)mode;
     (void)state;
     (void)moby;

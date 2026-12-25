@@ -26,7 +26,7 @@ them, with which ones the project has matched in C, so "matched there, open
 here" can be answered whatever the two projects call a function.
 
 The rules are the ones that built rac1/pal's US to PAL map
-([OVERLAYS.md](../../games/rac1/decomp/docs/OVERLAYS.md)). The strict figure is a
+([OVERLAYS.md](../../games/rac1/decomp/docs/build/overlays.md)). The strict figure is a
 floor: that map pairs 84% of the US code by identical fingerprint and most of
 the rest by similarity between those anchors.
 

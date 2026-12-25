@@ -52,8 +52,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import decomp_view  # noqa: E402
 import derived as derived_mod  # noqa: E402
 
-# An address name: func_, FUN_ or D_, a release tag, a level, eight digits; a suffix after it stays.
-NAME = re.compile(r"(?<![\w])(func|FUN|D)_(?:(?!L\d\d_)([A-Z][A-Z0-9]{0,3})_)?(?:L(\d\d)_)?([0-9A-Fa-f]{8})(?![0-9A-Za-z])")
+# An address name: func_, FUN_ or D_, a release tag, a level, eight digits; a suffix after it stays. Also behind the
+# prefixes of rac1-decomp's VIA_BASE macro (include/via_base.h, OpenRAC's patch): VIA_BASE_D_0013F450.
+NAME = re.compile(r"(?:(?<![\w])|(?<=\bVIA_BASE_)|(?<=\bvia_))(func|FUN|D)_(?:(?!L\d\d_)([A-Z][A-Z0-9]{0,3})_)?(?:L(\d\d)_)?([0-9A-Fa-f]{8})(?![0-9A-Za-z])")
 # A level's file: its level's number (src/levels/01_oozla/..., src/pal/levels/shared/L00_...), as
 # hostgen's program.py reads it.
 UNIT_LEVEL = re.compile(r"(?:^|/)(?:L|levels/)(\d\d)_")
@@ -329,19 +330,29 @@ class Release:
     def load(cls, path: Path) -> "Release":
         return cls(json.loads(Path(path).read_text()))
 
-    # The release's own definitions (rac1-decomp's src/versions/<key>/<shared file>/<function>.c):
+    # The release's own definitions (rac1-decomp's src/versions/<key>/<shared file>/<function>.c, and
+    # the folders two releases share, src/versions/us_pal_v1/):
     # shared file (its path under the decompilation) -> [(function, the definition's text)].
     splices: dict[str, list[tuple[str, str]]] = {}
     tag: str | None = None
 
-    def read_splices(self, source: Path, directory: str, tag: str | None) -> None:
-        """The release's definitions under DIRECTORY (src/versions/<key>), each standing in for the
+    def read_splices(self, source: Path, directories: list[str], tag: str | None) -> None:
+        """The release's definitions under DIRECTORIES (src/versions/<key>), each standing in for the
         shared file's definition of its function, as the release's build compiles it."""
-        root = source / directory
         out: dict[str, list[tuple[str, str]]] = {}
-        for path in sorted(root.rglob("*.c")) if root.is_dir() else []:
-            shared = (Path("src") / path.relative_to(root).parent).as_posix() + ".c"
-            out.setdefault(shared, []).append((path.stem, path.read_text(encoding="utf-8", errors="surrogateescape")))
+        seen: dict[str, Path] = {}
+        for directory in directories:
+            root = source / directory
+            if not root.is_dir():
+                # Without it the primary's C would run in the release, and nothing would say so.
+                raise FileNotFoundError(f"no folder {root} of the release's own definitions (hostgen.json \"release\" \"splice\")")
+            for path in sorted(root.rglob("*.c")):
+                if path.stem in seen:
+                    raise ValueError(f"the release has {path.stem} twice: {seen[path.stem]} and {path}")
+                seen[path.stem] = path
+                shared = (Path("src") / path.relative_to(root).parent).as_posix() + ".c"
+                body = path.read_text(encoding="utf-8", errors="surrogateescape")
+                out.setdefault(shared, []).append((path.stem, body))
         self.splices, self.tag = out, tag
 
     def splice(self, text: str, unit: str, readable: dict[str, list[str]] | None = None) -> str:
@@ -762,7 +773,7 @@ def build_rac2(source: Path, version: str, versionmap: Path | None, uses: Counte
 
 # ---------------------------------------------------------------- Ratchet & Clank's releases
 
-# rac1-decomp (games/rac1/decomp/docs/VERSIONS.md) builds PAL v1.00 and NTSC-J from PAL v2.00's C. Each
+# rac1-decomp (games/rac1/decomp/docs/build/versions.md) builds PAL v1.00 and NTSC-J from PAL v2.00's C. Each
 # release's catalogue (config/versions/<key>/functions.tsv) names every function by its PAL v2.00
 # counterpart, or func_<tag>_... for code only it has, with its places; its own definitions
 # (src/versions/<key>/) stand in for the shared ones where its code differs; and its check
@@ -1349,7 +1360,7 @@ def write_table(args: argparse.Namespace, cfg: dict, table_path: Path, source: P
     uses = used_tokens(source, roots, cfg.get("skip", []), readable=None if version in RAC1_RELEASES else readable)
     if version in RAC1_RELEASES:
         # The release's own definitions are its C too (hostgen splices them in: "release" "splice").
-        uses.update(used_tokens(source, [f"src/versions/{version}"]))
+        uses.update(used_tokens(source, cfg["release"]["splice"]))
         parts = build_rac1(source, version, args.relocs.resolve(), args.map, uses)
         release = Release({"names": parts["names"]})
         unit_names, unit_evidence, gone_in = {}, Counter(), {}

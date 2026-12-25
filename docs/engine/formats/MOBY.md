@@ -9,7 +9,7 @@ program 104691, the animation evaluator), checked on every class of the
 NTSC-U disc (2,968 class blobs; 22,227 high-detail, 3,435 low-detail and
 1,123 metal packets). OpenRAC's editor reads the high-detail mesh, skeleton
 and animations on PAL and passes every check on all 19 levels
-([ASSETS.md](../../../games/rac1/decomp/docs/ASSETS.md#moby-classes)). How the
+([ASSETS.md](../../../games/rac1/decomp/docs/game/assets.md#moby-classes)). How the
 game draws and animates them: [MOBY_RENDERING.md](../systems/MOBY_RENDERING.md),
 [MOBY_ANIMATION.md](../systems/MOBY_ANIMATION.md).
 

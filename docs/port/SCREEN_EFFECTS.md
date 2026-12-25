@@ -155,7 +155,7 @@ A fade to black darkens over its steps instead of jumping to black.
   a table with another ALPHA word keeps its packets. **Not exercised:** no C writes the table, and a
   table forced through `OPENRAC_WRITE` did not reach the routine in a hidden run, so this path has no
   runtime check.
-- **The frame copy** (`transfer_draw_buffer_chunks` `func_L00_002A21A8`, `append_draw_buffer_upload_packets`
+- **The frame copy** (`save_screen_picture` `func_L00_002A21A8`, `append_restore_screen_picture`
   `func_L00_002A2258`; `capture_draw_buffer` `func_L00_001F9D40` calls the first). The pause menu and the
   vendor read the frame back when they open and write it back under the menu every frame, and read none
   of it. With a window the read is `openrac_frame_snapshot_world` and the write a whole-target opaque
@@ -179,13 +179,13 @@ colour 0 and depth 0 where the panel opens, each `func_001FB908` sprite (depth 0
 it is: the monitors' background, in the panel and again over the screen after the close) as a depth-only
 fill. Checked in hidden runs: the vendor's monitors and the pause menu look as with the packets.
 
-The clear of the draw buffer (`append_gif_transfer_packet` `func_001FB530`, all four releases) is recorded
+The clear of the draw buffer (`clear_large_picture` `func_001FB530`, all four releases) is recorded
 as `openrac_frame_clear` with the colour `SetBackgroundColor` put in its packet. The window clears the frame itself before the world, so the clear is drawn only over a
 kept last picture (the loading slides between planets). The longer story flight (levels 0, 4, 13, 16) clears
 with a call of its own; `append_scrolling_textured_quad` (`func_00232A00`), which draws the scrolling
 backdrop of its caption right after, records that clear and its quad.
 
-The copies into the console's small buffer (`append_palette_transfer_packet` `func_001FB8A8`,
+The copies into the console's small buffer (`make_small_picture` `func_001FB8A8`,
 `AA_BlurPass` `func_001FB848`) draw nothing: the window shows the picture it drew.
 
 Going Commando (NTSC-U, hidden runs on box1, gdb call counts and `OPENRAC_UI_LOG`): the rac2 panel

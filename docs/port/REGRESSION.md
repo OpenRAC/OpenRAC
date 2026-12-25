@@ -287,7 +287,7 @@ counted from control, at the version's own addresses (`routes.json`
 | `teleport` | the hero to `[x, y, z]` (10 frames, `hold_place` to change it), and to the yaw when a fourth number is there (50 frames); or a point's name |
 | `yaw` | the hero's yaw |
 | `give` | a list of `items` (`all`): owned and acquired, the ammo full |
-| `equip` | an item id into the hero's pending item (include/hero.h `pending_item[0]`): the game's own switch puts it in his hand |
+| `equip` | an item id into the hero's pending item (include/structs/hero.h `pending_item[0]`): the game's own switch puts it in his hand |
 | `health` | the hero's hit points (0 kills him) |
 | `write` | `{"address": "hero+0x22A8" or "0x...", "value": ..., "frames": N}` |
 | `each` | `{"at", "each": LIST, "every": N, "do": [steps]}`: the block once for every entry, `$` the entry |

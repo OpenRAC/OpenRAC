@@ -64,7 +64,7 @@
 /* The camera's position (the renderer's, render_native.c). */
 #define CAMERA_POSITION RAC1_ADDR(0x00187180u)
 
-/* A moby's fields (include/moby.h), its class's type, and a hit record's fields (above). */
+/* A moby's fields (include/structs/moby.h), its class's type, and a hit record's fields (above). */
 enum {
     MOBY_POS = 0x10,
     MOBY_PVARS = 0x78,
@@ -464,7 +464,7 @@ void rac1_world_moby_kill(gaddr moby) {
 }
 
 /* The pieces in the hero's item slots a mod hid, by slot and part (0: none), and the load they are
- * of. update_hero_item_moby_flags shows every piece of his each tick, before the draw, and hides
+ * of. show_hero_and_items shows every piece of his each tick, before the draw, and hides
  * the hand's only for the game's own reasons; the wrap below hides these again after it. */
 static gaddr held_hidden[HERO_PIECE_SLOTS * 2];
 static int16_t held_hidden_class[HERO_PIECE_SLOTS * 2]; /* its class then */
@@ -529,7 +529,7 @@ void rac1_world_moby_hide(gaddr moby, int hidden) {
     }
 }
 
-/* update_hero_item_moby_flags (libraries.tsv, wrap): the game's, then the pieces a mod hid
+/* show_hero_and_items (libraries.tsv, wrap): the game's, then the pieces a mod hid
  * hidden again, while each is still in the slot it was hidden in. One that left its slot (put
  * away, gone, or another item's piece made at its address) is forgotten: the game makes the next
  * item's pieces at the same addresses, which stayed hidden (the wrench, then every weapon,
@@ -1075,7 +1075,9 @@ void func_L00_0025AC00(gaddr victim, int attacker, int mask, gaddr pos, gaddr ve
     hit_written(victim, before, old);
 }
 #else
-void func_L00_0025AC00(gaddr victim, float damage, int attacker, int mask, gaddr pos, gaddr vel) {
+void func_L00_0025AC00(
+    gaddr victim, float damage, RAC1_ADDRESS_ARG attacker, int mask, gaddr pos, gaddr vel
+) {
     uint8_t old[HIT_SIZE];
     const uint8_t before = hit_before(victim, old);
 
@@ -1117,7 +1119,7 @@ void rac1_world_post_hit(
 #ifdef RAC1_POST_HIT_DAMAGE_LAST
     func_L00_0025AC00__game(victim, (int)attacker, (int)mask, vectors, vectors + 0x10u, damage);
 #else
-    func_L00_0025AC00__game(victim, damage, (int)attacker, (int)mask, vectors, vectors + 0x10u);
+    func_L00_0025AC00__game(victim, damage, attacker, (int)mask, vectors, vectors + 0x10u);
 #endif
 }
 
@@ -1132,7 +1134,7 @@ void rac1_world_post_hit(
  * the run list (moby_pool.c) and the mobys' own updates measured their distances from it, so the
  * mobys around the player stopped as out of reach, and those that leave when the camera is far went
  * away, in the game that runs them and so in the others'. The menu also draws over a picture of the
- * frame it opened on (transfer_draw_buffer_chunks, which the window answers with its last world)
+ * frame it opened on (save_screen_picture, which the window answers with its last world)
  * and runs no world renderer, so the paused player saw the world stand still. Each of its ticks,
  * before its own update and drawing, the world renderers run here with the level's camera:
  * TfragProc puts the world's marker in the display list (the menu's 2D goes over it) and has the

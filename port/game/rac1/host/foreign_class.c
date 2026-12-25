@@ -36,7 +36,7 @@
 #define FOREIGN_BLOBS GUEST_PORT_LOW
 #define FOREIGN_BLOBS_SIZE GUEST_PORT_LOW_SIZE
 /* The engine's 224 class slots less two: once the level's classes and the imports are in, the
- * texture bank registers the hero's two armor classes (load_level_texture_bank), unchecked. */
+ * texture bank registers the hero's two armor classes (load_hero_ship), unchecked. */
 #define MOBY_CLASS_SLOTS (224u - 2u)
 
 /* An imported class: its class, its level's program, its update there, and whether its first run
@@ -87,7 +87,7 @@ static const gaddr k_world_globals[WORLD_GLOBALS] = {
     RAC1_LADDR(00, 0x001601C0u), /* level_cylinder_count */
     RAC1_LADDR(00, 0x001601C4u), /* level_path_count */
     RAC1_LADDR(00, 0x001601C8u), /* level_path_data */
-    RAC1_LADDR(00, 0x001B0830u), /* toad_paths[] */
+    RAC1_LADDR(00, 0x001B0830u), /* level_paths[] */
 };
 
 /* One word a world writes over this level's: the global's number, the index of the word in it,

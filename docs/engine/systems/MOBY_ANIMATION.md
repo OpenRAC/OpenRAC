@@ -6,7 +6,7 @@ evaluation, the joint chain, and the attachment of one moby to another's
 joint. ReRAC read it from the NTSC-U code (`SCUS_971.99`) and checked it on
 every sequence of the 19 levels; OpenRAC's editor decodes the same data on
 PAL and poses classes with it
-([ASSETS.md](../../../games/rac1/decomp/docs/ASSETS.md#moby-skeletons-and-animations)).
+([ASSETS.md](../../../games/rac1/decomp/docs/game/assets.md#moby-skeletons-and-animations)).
 The data layout is in [MOBY.md](../formats/MOBY.md#6-sequences-and-frames).
 
 **Games.** RAC1. Wrench reads RAC2 and RAC3 frames with the same header and
@@ -26,7 +26,7 @@ in the sequels.
 | Re-encode the current pose as a frame | 0x20EDE8 | `func_0020FC38` |
 | Animated bounding sphere | 0x20E098 | `moby_anim_sphere_lerp` `func_0020EEE8` |
 | Attach to a joint | 0x20CCA8 | `MobyAttachToJoint` `func_0020DAF8` |
-| Mark a joint chain / evaluate it | 0x210850 / 0x2109B8 | `moby_mark_joint_chain` `func_002116A0` / `moby_anim_eval_chain` `func_00211808` |
+| Mark a joint chain / evaluate it | 0x210850 / 0x2109B8 | `moby_mark_joint_chain` `func_002116A0` / `eval_marked_moby_joints` `func_00211808` |
 | Attach / detach a joint modifier | 0x20CB10 (level 01: 0x264370 / 0x2643E8) | `AttachManipulator` `func_0020D960` / `DetachManipulator` `func_0020D9D8` |
 
 No VU0 microprogram is involved: the code uses VU0 macro instructions inline.

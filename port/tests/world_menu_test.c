@@ -162,7 +162,7 @@ void func_L00_00277A88__game(void) {
 /* The freeze dialog's update under the mods' hook (update_mode_freeze): nothing here. */
 void func_001FD3E8__hooked(void) {}
 
-/* The hero's held pieces shown again each tick (update_hero_item_moby_flags, wrapped by world.c):
+/* The hero's held pieces shown again each tick (show_hero_and_items, wrapped by world.c):
  * no hero here. */
 void func_L00_00233950__game(void) {}
 
@@ -199,7 +199,7 @@ void func_L00_0025AAC0__game(gaddr a0, gaddr a1) {
 }
 
 /* The game's PostHitMessage: no hit is posted here. */
-void func_L00_0025AC00__game(gaddr a0, float a1, int a2, int a3, gaddr a4, gaddr a5) {
+void func_L00_0025AC00__game(gaddr a0, float a1, gaddr a2, int a3, gaddr a4, gaddr a5) {
     (void)a0;
     (void)a1;
     (void)a2;

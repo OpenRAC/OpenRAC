@@ -12,9 +12,9 @@
     "repo": "https://git.openrac.dev/OpenRAC/rac1-decomp",
     "branch": "main",
     "license": "GPL-3.0 (third-party parts keep theirs)",
-    "commit": "f911d6e4b9711071f0daaad95b4a04c2c8aa3c61",
-    "date": "2026-11-08",
-    "imported": "2026-11-08"
+    "commit": "6ef91404e546c63e8086dcc1055529719a7b5f51",
+    "date": "2026-12-24",
+    "imported": "2026-12-24"
   },
   "versions": {
     "pal": {
@@ -49,9 +49,9 @@
         "repo": "https://git.openrac.dev/OpenRAC/rac1-decomp",
         "branch": "main",
         "license": "GPL-3.0 (third-party parts keep theirs)",
-        "commit": "f911d6e4b9711071f0daaad95b4a04c2c8aa3c61",
-        "date": "2026-11-08",
-        "imported": "2026-11-08"
+        "commit": "6ef91404e546c63e8086dcc1055529719a7b5f51",
+        "date": "2026-12-24",
+        "imported": "2026-12-24"
       },
       "build": {
         "host": "macOS or Linux through Docker (linux/386 image with Wine); SN ProDG toolchain you supply",
@@ -330,9 +330,9 @@
         "repo": "https://git.openrac.dev/OpenRAC/rac1-decomp",
         "branch": "main",
         "license": "GPL-3.0 (third-party parts keep theirs)",
-        "commit": "f911d6e4b9711071f0daaad95b4a04c2c8aa3c61",
-        "date": "2026-11-08",
-        "imported": "2026-11-08"
+        "commit": "6ef91404e546c63e8086dcc1055529719a7b5f51",
+        "date": "2026-12-24",
+        "imported": "2026-12-24"
       },
       "build": {
         "host": "macOS and Linux through Docker (linux/386 image with Wine); SN ProDG toolchain you supply",
@@ -402,9 +402,9 @@
         "repo": "https://git.openrac.dev/OpenRAC/rac1-decomp",
         "branch": "main",
         "license": "GPL-3.0 (third-party parts keep theirs)",
-        "commit": "f911d6e4b9711071f0daaad95b4a04c2c8aa3c61",
-        "date": "2026-11-08",
-        "imported": "2026-11-08"
+        "commit": "6ef91404e546c63e8086dcc1055529719a7b5f51",
+        "date": "2026-12-24",
+        "imported": "2026-12-24"
       },
       "build": {
         "host": "macOS and Linux through Docker (linux/386 image with Wine); SN ProDG toolchain you supply",

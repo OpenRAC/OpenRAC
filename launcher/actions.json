@@ -126,7 +126,7 @@
         "requires": [
           "python"
         ],
-        "docs": "games/rac1/decomp/docs/WORKFLOW.md"
+        "docs": "games/rac1/decomp/docs/contributing/workflow.md"
       },
       {
         "id": "disc-files",

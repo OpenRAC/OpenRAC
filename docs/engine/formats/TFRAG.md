@@ -8,7 +8,7 @@ with them (texture setup, level-of-detail choice, morph, lighting) is
 ReRAC's reading of the NTSC-U code (`SCUS_971.99`) and of VU1 program 55907,
 checked on all 20,016 tfrags of the 19 NTSC-U levels. OpenRAC's editor reads
 LOD 0 and 2 on PAL; PAL's `TfragProc` `func_002352C8` confirms the streams
-and DMA sizes ([ASSETS.md](../../../games/rac1/decomp/docs/ASSETS.md#terrain-tfrags)).
+and DMA sizes ([ASSETS.md](../../../games/rac1/decomp/docs/game/assets.md#terrain-tfrags)).
 
 **Games.** RAC1, measured. Wrench uses one reader for all four games and
 branches on the game in two places only: Deadlocked's header slot 0x32 and

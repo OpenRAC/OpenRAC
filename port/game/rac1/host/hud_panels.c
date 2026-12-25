@@ -43,7 +43,7 @@ static void panel_slice(
  * game draws two partly overlapping strips; switching the setting off keeps that code intact.
  * Reuse its textures, horizontal opening animation and opacity, and leave every
  * orb, glow and health animation to the game. */
-/* draw_health_hud_panel. */
+/* draw_health_hud. */
 int func_L00_0023A1A0(unsigned int element) {
     /* The fix off: the game's two strips. */
     if (!*openrac_game_fix("fix_nanotech_hud_panel")) {

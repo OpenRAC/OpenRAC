@@ -6,8 +6,8 @@
  * not. The space is the same, kept until the function returns rather than until its block ends,
  * which here is the same point. Otherwise the matching C, line for line; it goes at the end of
  * flickering_mesh_effect.c, whose declarations give the name its address. Not a PS2 match; the
- * decomp's C stays as it is (hostgen.json "overrides": this C replaces it in the port only). PAL's
- * func_L08_002F7318 has the same override (port/game/rac1-pal/hand/matched_flickering_mesh.c). */
+ * decomp's C stays as it is (hostgen.json "overrides": this C replaces it in the port only). The
+ * PAL C of the same function gets this from a patch (games/rac1/decomp-patches/0009). */
 void draw_flickering_mesh_effect(struct Moby *moby) {
     Vec4              corner[4], step, left_step, right_step, left, right, point, edge, normal;
     float             matrix[16];

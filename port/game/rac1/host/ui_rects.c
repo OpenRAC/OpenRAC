@@ -257,7 +257,7 @@ void func_001F5E60(
     }
 }
 
-/* append_billboard_batch: the bolts' glints, small sprites turned about a point of the world. */
+/* draw_glow_billboards: the bolts' glints, small sprites turned about a point of the world. */
 void func_001F9478(void) {
     const gaddr before = GREF(gaddr, LIST_CURSOR);
 
@@ -265,7 +265,7 @@ void func_001F9478(void) {
     openrac_ui_glints_record(before, LIST_CURSOR);
 }
 
-/* draw_hud_rect: a line in colour `rgba`, in pixels, or in 16ths with `sixteenths` (the help's
+/* draw_hud_line: a line in colour `rgba`, in pixels, or in 16ths with `sixteenths` (the help's
  * pointers). */
 void func_002014B8(
     int x0, int y0, int x1, int y1, RAC1_TYPE_func_002014B8_rgba rgba, int sixteenths
@@ -311,7 +311,7 @@ void func_L11_00311F98(
     record_strip(before, count);
 }
 
-/* emit_transformed_2d_vertex_packet: the same, turned by `angle` too (the ship HUDs' arrows). */
+/* draw_turned_shape_2d: the same, turned by `angle` too (the ship HUDs' arrows). */
 void func_L13_002B8FC0(
     gaddr corners,
     int count,

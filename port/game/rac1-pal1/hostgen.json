@@ -25,10 +25,12 @@
     "src"
   ],
   "defines": [
-    "OPENRAC_HAS_DISC=1"
+    "OPENRAC_HAS_DISC=1",
+    "VERSION_PAL_V1=1"
   ],
   "aliases": [
-    "include/names.h"
+    "include/names.h",
+    "include/versions/pal_v1.h"
   ],
   "places": "config/versions/pal_v1/functions.tsv",
   "split_places": "tables/split_places.tsv",
@@ -201,7 +203,10 @@
   "release": {
     "version": "pal_v1",
     "table": "release/release_names.json",
-    "splice": "src/versions/pal_v1"
+    "splice": [
+      "src/versions/pal_v1",
+      "src/versions/us_pal_v1"
+    ]
   },
   "names": {
     "code": [

@@ -26,7 +26,7 @@
  * routine does anyway. One warning in the log says it happened, so a report shows it. The proper
  * fix, a bigger pool, is tracked in docs/port/KNOWN_ISSUES.md.
  *
- * The rest is the decompilation's C as it is (games/rac1 src/game/loaders.c, matched; the NTSC
+ * The rest is the decompilation's C as it is (games/rac1 src/game/system/loaders.c, matched; the NTSC
  * decomp's src/world/animation/update_world_object_animation.c, the same routine), compared line
  * by line with what hostgen makes of each for its disc; the decompilation's own copy stays as
  * func_00204FC0__game, unused (libraries.tsv, wrap). The discs differ in two places: where the

@@ -11,7 +11,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from cparse import CType, Field, Types, lex, strip  # noqa: E402
+from cparse import CType, Field, Types, conditionals, lex, strip  # noqa: E402
 
 SOURCE = r"""
 #include "common.h"
@@ -124,6 +124,42 @@ class LayoutTests(unittest.TestCase):
         bits = self.types.structs["Bits"]
         self.assertEqual((bits.fields, bits.size, bits.exact), ([], 0, False))   # not modelled: inexact
 
+    def test_alignment_attributes_move_fields(self):
+        types = read("""typedef u32 Quad __attribute__((mode(TI), aligned(16)));
+            typedef struct { f32 x[4]; } __attribute__((aligned(16))) Row;
+            struct S { u8 a; Quad q; u8 b; Row r; u8 c; f32 v[2] __attribute__((aligned(16))); };""")
+        s = types.structs["S"]
+        self.assertEqual([(f.name, f.offset, f.size) for f in s.fields],
+                         [("a", 0, 1), ("q", 16, 16), ("b", 32, 1), ("r", 48, 16), ("c", 64, 1), ("v", 80, 8)])
+        self.assertEqual((s.size, s.align), (96, 16))
+
+    def test_members_without_a_name_are_read_as_the_structs_own(self):
+        types = read("struct S { u32 a; union { f32 damage; f32 at[3]; }; u32 b; struct { u8 c; } two[2]; };")
+        self.assertEqual([(f.name, f.offset, f.size) for f in types.structs["S"].fields],
+                         [("a", 0, 4), ("damage", 4, 4), ("at", 4, 12), ("b", 16, 4), ("two", 20, 2)])
+
+    def test_dimensions_that_are_named_constants(self):
+        types = read("""#define ITEMS 0x24 /* how many */
+            #define ROWS (ITEMS / 2)
+            enum Kind { ONE = 1, TWO, NINE = 9, KINDS };
+            struct S { u8 items[ITEMS]; u8 rows[ROWS]; u8 kinds[KINDS]; u8 two[TWO + 1]; };""")
+        self.assertEqual([f.size for f in types.structs["S"].fields], [36, 18, 10, 3])
+
+    def test_conditionals_keep_what_the_primary_release_compiles(self):
+        text = conditionals("""#ifndef A_H
+            #if defined(VERSION_US) || defined(VERSION_JP)
+            one
+            #elif !defined(VERSION_US) && !defined(VERSION_JP)
+            two
+            #else
+            three
+            #endif /* a comment
+            that goes on */
+            four
+            #endif""")
+        self.assertEqual(strip(text).split(), ["two", "four"])
+        self.assertEqual(text.count("\n"), 10)  # the lines stay where they were
+
     def test_lookups(self):
         moby = self.types.structs["Moby"]
         self.assertEqual(moby.at(12), Field("flag", CType("u8"), 12, 1))
@@ -160,7 +196,7 @@ class TypedefAndSymbolTests(unittest.TestCase):
             "unsigned long long x": (CType("u64"), 3),
             "long x": (CType("s64"), 1),
             "unsigned x": (CType("u32"), 1),
-            "short int x": (CType("s16"), 1),     # `int` after a base is the declarator's name here
+            "short int x": (CType("s16"), 2),
             "enum Kind x": (CType("s32"), 2),
             "const struct Moby *p": (CType("Moby"), 3),
             "unsigned uchar x": (CType("u8"), 2),

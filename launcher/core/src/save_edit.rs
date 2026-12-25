@@ -16,7 +16,7 @@
 //! serial ([`edits_serial`]).
 //!
 //! `saveN.bin` is the game's `memcard_MakeWholeSave` (US `src/storage/memory_card/
-//! memcard_make_whole_save.c`; PAL `src/game/memcard.c`):
+//! memcard_make_whole_save.c`; PAL `src/game/system/memcard.c`):
 //!
 //! ```text
 //! +0  u32 global section size (0x1530)    +4  u32 level section size (0xaa4)

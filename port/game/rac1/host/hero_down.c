@@ -27,7 +27,7 @@
 #define LEVEL_MODE OPENRAC_LDATA(0, RAC1_LADDR(00, 0x0015F6A8u))
 #define MODE_PLAY 0
 
-/* The hero (include/hero.h; the same fields on both discs). */
+/* The hero (include/structs/hero.h; the same fields on both discs). */
 #define HERO RAC1_ADDR(0x0013F450u)
 #define HERO_POSITION (HERO + 0x80u)
 #define HERO_ROTATION (HERO + 0x90u)

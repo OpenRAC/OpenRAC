@@ -45,7 +45,7 @@
 #include "rac1.h"
 #include "sim_digest.h"
 
-/* The level load's state (Load244110 in loaders_00240398.c): +4 the gameplay file's header. */
+/* The level load's state (Load244110 in level_gameplay_loading.c): +4 the gameplay file's header. */
 #define LOAD RAC1_LADDR(00, 0x00173F00u)
 
 enum {
@@ -67,7 +67,7 @@ static int heap_full(int level) {
 /* Where the running loader decompresses its header; 0 while no loader runs. */
 static gaddr g_header;
 
-/* The class-0 placement is the hero's start (initialize_hero in help_00203E98.c). Change its
+/* The class-0 placement is the hero's start (initialize_hero in hero_idle_and_animation.c). Change its
  * unpacked record before the game's loader creates it, so collision, the camera and the hero's
  * motion state are initialized together. This buffer belongs to this load; the disc is
  * untouched. */

@@ -110,6 +110,12 @@ def update_roles(table: str) -> dict[str, dict[int, list[int]]]:
     return out
 
 
+def game_sources(decompilation: Path) -> list[Path]:
+    """The C of the primary release (PAL v2.00): src/versions/ holds what other releases have in another form."""
+    root = decompilation / "src"
+    return [p for p in sorted(root.rglob("*.c")) if p.relative_to(root).parts[0] != "versions"]
+
+
 def names_h_symbols(path: Path) -> dict[str, str]:
     """include/names.h and its parts (include/names/): readable name -> func_ symbol."""
     if not path.is_file():
@@ -154,7 +160,7 @@ def moby_logic(level: int) -> dict[int, dict]:
             # A function the decompilation has renamed is defined under its readable name
             # (include/names.h maps each one to its func_ symbol).
             symbol_of = names_h_symbols(DECOMPILATION / "include" / "names.h")
-            sources = ((p, p.read_text(errors="replace", encoding="utf-8")) for p in sorted((DECOMPILATION / "src").rglob("*.c")))
+            sources = ((p, p.read_text(errors="replace", encoding="utf-8")) for p in game_sources(DECOMPILATION))
             where, defined_as = c_definitions(sources, symbol_of)
             for function, classes in update_roles(table.read_text(encoding="utf-8")).items():
                 path, is_c = where.get(function, (None, False))

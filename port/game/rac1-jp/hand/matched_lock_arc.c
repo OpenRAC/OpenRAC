@@ -2,7 +2,7 @@
 /* func_L02_002DC3C0 (DrawEllipticalArc), the Trespasser lock's arc (class 615, the same code on
  * levels 2, 4, 6, 8, 11, 13 and 18): an elliptical arc from angle a to b (radii rx, ry, around the
  * screen centre) as five sprite segments in colour col, each a packet of func_L02_0020C310. As the
- * port runs it: the decompilation's matched C (src/overlays/shared/vendor_002A5218.c) with its
+ * port runs it: the decompilation's matched C (src/overlays/shared/trespasser_pad_and_background_ships.c) with its
  * texture a 64-bit value and its cosine terms in u32. Not a PS2 match; the matched C stays as it
  * matches (hostgen.json "overrides": this C replaces it in the port only).
  *
@@ -20,7 +20,7 @@
  * of INT_MIN overflow: undefined, and a modern GCC takes the result for non-negative and leaves the
  * zero extension out, so a sum of 0x80000000 or more borrows from the upper word (0x00FFFFEF.. for
  * retail's 0x00FFFFF0..). Here they are u32 arithmetic, the same bits without the overflow.
- * Otherwise the matched C, line for line; it goes at the end of vendor_002A5218.c. */
+ * Otherwise the matched C, line for line; it goes at the end of that file. */
 extern short D_L02_00161B8C, D_L02_00161B90, D_L02_00161B94, D_L02_00161B98;
 extern int func_001FB9C0_r(float) __asm__("func_001FB9C0");
 extern void func_L02_0020C310(void *, void *, void *, long, s32);

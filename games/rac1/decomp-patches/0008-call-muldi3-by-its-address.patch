@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lynder063 <krystofmalinda@protonmail.com>
+Date: Thu, 24 Dec 2026 14:40:28 +0100
+Subject: call __muldi3 by its address
+
+Call the compiler's __muldi3 by its address in _getPtsDtsFlags.
+
+The C calls it by name, which no table of the port has, so hostgen left the
+function, which gives a movie's pictures their time, as an empty stub.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/core/mpeg/motion_comp.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/src/core/mpeg/motion_comp.c b/src/core/mpeg/motion_comp.c
+index a8fabef7e..99e4bdc97 100644
+--- a/src/core/mpeg/motion_comp.c
++++ b/src/core/mpeg/motion_comp.c
+@@ -1793,6 +1793,11 @@ int mpeg_mark_picture_output(void *decoder_arg) {
+     return r;
+ }
+ 
++#ifdef OPENRAC_HOSTGEN
++/* The program knows this helper of the compiler by its address. */
++#define __muldi3 func_0011EEC8
++#endif
++
+ /* Writes the PTS, the DTS and the packed picture flags of REF_IMAGE. With guess_pts set, a picture without a PTS gets
+    one made up from last_pts. */
+ long _getPtsDtsFlags(void *decoder_arg, void *ref_image, void *pts_out, void *dts_out, void *flags) {

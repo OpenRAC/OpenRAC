@@ -8,4 +8,3 @@ func_001F6970	matched_outlined_rect.c
 func_L02_002DC3C0	matched_lock_arc.c
 func_00214B60	matched_moby_update_loop.c
 func_L00_00266718	matched_moby_link_loop.c
-func_L08_002F7EC8	matched_flickering_mesh.c

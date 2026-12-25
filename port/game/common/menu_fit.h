@@ -6,7 +6,7 @@
 // the game (tests/menu_fit_test.cpp).
 //
 // In Ratchet & Clank a widget's box is the frame moby's projected frame (pause.c,
-// render_level_effects_and_screen_sprites): the frame its seq poses, as wide as the Options and
+// draw_title_menu_pages): the frame its seq poses, as wide as the Options and
 // Language pages' short labels need. A page of a mod stretches its frames sideways by one factor,
 // each about its own centre, so that its widest title, item and footer line fit as the game lays
 // them out, and no frame leaves the screen's safe area.

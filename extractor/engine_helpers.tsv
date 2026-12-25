@@ -13,7 +13,7 @@ func	FastVecSub	out = a - b
 func	FastVecScale	out = v * s
 func	FastVecDot	xyz dot product
 func	FastVecLength	length of the xyz part
-func	FastVecDist	distance between two points
+func	fast_vec_dist	distance between two points
 func	func_001F9D48	distance between two points (second variant, takes pointers)
 func	func_L00_001FF4B0	out = v scaled to length a (zero stays zero)
 func	FastAddRots	a + b as an angle, wrapped to -pi..pi
@@ -24,13 +24,13 @@ func	FastDecTimer	count a timer down by one: returns 1 if it was already 0, 2 wh
 func	func_L00_001FEF78	0 stays 0 (returns 1); 1 clears (returns 2); n counts down (returns 0)
 func	FastSin	sine, radians
 func	FastCos	cosine, radians
-func	FastAbsF	absolute value of a float
+func	absolute_float	absolute value of a float
 func	func_L00_001FF860	angle of the vector (x, y), arguments x then y
 func	random_float_between	uniform float in [lo, hi]
 func	random_integer_below	integer in [0, n)
-func	rand_range	integer in [lo, hi]
+func	random_int_between	integer in [lo, hi]
 func	random_angle_radians	random angle in radians
-func	clear_u64_value	zero a 64-bit value or a small struct
+func	clear_vector	zero a 64-bit value or a small struct
 func	truncate_float_to_s32	float to int, toward zero
 func	func_001F9878	x times the region's squared speed factor (a per-frame to per-second conversion)
 func	func_001FA888	int to float
@@ -46,7 +46,7 @@ func	coll_sphere_mobys	sphere against mobys, delivering a hit message to each
 func	func_L00_001EFFF0	segment against the level collision
 func	func_L00_0025A208	first moby of a group (iterator start)
 func	func_L00_0025A2F0	next moby of the group
-func	is_point_inside_clip_volume	point inside a camera/clip volume
+func	is_point_in_cuboid	point inside a camera/clip volume
 func	func_L00_00265050	debris and sparks when something breaks
 func	func_L00_0028EB98	a playing sound handle is still playing
 func	func_L00_0028EBF0	let go of a sound handle

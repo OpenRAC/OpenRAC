@@ -415,7 +415,7 @@ the table with its id, as the six are; the generator adds it to the lock.
 **One hook point over a function's level copies.** Some jobs are a function
 of their own in each family of levels: the hero's whole update is
 `coordinate_hero_frame_update` in levels 0, 4, 7, 9, 10, 13 and 17,
-`update_hero_frame` in 1, 2, 5, 11, 12 and 15 and `HeroL03_FrameUpdate` in 3, 6,
+`l01_coordinate_hero_frame_update` in 1, 2, 5, 11, 12 and 15 and `l03_coordinate_hero_frame_update` in 3, 6,
 8, 14, 16 and 18 (the same steps, each family's own calls). Each copy has a
 `hook` row of the same name (`Hero_Update`), and the table's entry lists the
 others under `"copies"` (per disc; their symbols are aliases, the anchor the

@@ -75,7 +75,7 @@ int func_L00_002EDB68(void) {
 #endif
 
 #if !RAC1_OMIT(func_L00_0025C710)
-/* func_L00_0025C710 (mobyutil_00258BC8.c): out[i] = func_L00_0025C700(a[i], b[i], t) for four
+/* func_L00_0025C710 (moby_ground_collision.c): out[i] = func_L00_0025C700(a[i], b[i], t) for four
  * floats. The matched C declares a and b as 16-byte records passed by value; the PS2's calling
  * convention hands those over by address, so every caller passes two pointers, and on a host the
  * definition and its callers would not agree. The port's version takes the pointers. Both vectors

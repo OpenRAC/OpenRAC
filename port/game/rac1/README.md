@@ -53,9 +53,10 @@ changes.
 ## Carried releases
 
 PAL v1.00 (`rac1-pal1`) and NTSC-J (`rac1-jp`) are built from PAL v2.00's C, with rac1-decomp's
-own C where their code differs (`src/versions/<v>/`). Their tables are generated: only
-`release.json` and the README are written by hand. Never edit the rest; CI checks them with
-`release_rac1.py --tables --check` (no disc needed).
+own C where their code differs (`src/versions/<v>/`, a folder two versions share such as
+`us_pal_v1/`, and `#if defined(VERSION_...)` in the shared C; `hostgen.json` names the folders and
+the macro). Their tables are generated: only `release.json` and the README are written by hand.
+Never edit the rest; CI checks them with `release_rac1.py --tables --check` (no disc needed).
 
 From a built rac1-decomp (`tools/build_sn.sh`, `tools/gen_progress_report.py --no-build`,
 `tools/version_src.py build --version <v>`), with `<disc>` `pal1` or `jp` and `<v>` its rac1-decomp

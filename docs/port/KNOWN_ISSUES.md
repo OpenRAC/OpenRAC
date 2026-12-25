@@ -49,7 +49,7 @@ discs. The pool size is data, not a fixed array:
 - **How the pool is set up.**
   - Each level's gameplay file gives its spare count at the moby section
     (header +0x44, second word, `n2`). The level loader `LoadLevelGameplay`
-    (PAL `func_L00_002422D8`, src/overlays/shared/loaders_00240398.c; US
+    (PAL `func_L00_002422D8`, src/overlays/shared/level_gameplay_loading.c; US
     load_level_gameplay.c) sizes everything from it.
   - The array is `(placed + n2) << 8`. Its pvars are `n2 << 7`, 0x80 per
     spare slot. The pool end is `base + (placed + n2 - 1) * 0x100`.

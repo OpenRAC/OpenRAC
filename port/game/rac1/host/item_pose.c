@@ -4,7 +4,7 @@
 /*
  * Ratchet & Clank: the three updates that pose an item from Ratchet's pose, as the levels' copies
  * of them run (hostgen.json, "host_functions"; the decompilation's C is games/rac1's
- * src/game/pause.c, the NTSC decomp's src/ui/menus/update_menu_preview_*.c). Shared by both discs:
+ * src/game/ui/pause.c, the NTSC decomp's src/ui/menus/update_menu_preview_*.c). Shared by both discs:
  * the names and addresses below are games/rac1's, each version's through its rac1_version.h.
  *
  * HandItemUpdate (func_00225E00), func_00225FB8 and func_002260A8 (the pause menu's previews) call

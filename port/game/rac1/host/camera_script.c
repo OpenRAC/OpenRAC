@@ -48,7 +48,7 @@
 #define MOBY_STATE 0x20u
 #define MOBY_OCLASS 0xA6u
 
-/* The hero's block, his position, his moby and his health (include/hero.h). */
+/* The hero's block, his position, his moby and his health (include/structs/hero.h). */
 #define HERO RAC1_ADDR(0x0013F450u)
 #define HERO_POSITION 0x80u
 #define HERO_MOBY (HERO + 0x2080u)

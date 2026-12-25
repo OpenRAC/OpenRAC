@@ -168,8 +168,8 @@ static gaddr spawned(int32_t oclass, gaddr owner, unsigned at) {
     return m;
 }
 
-/* The Blaster's spawn (spawn_homing_shot): counts the call and notes the target. */
-gaddr func_L00_002CC3C0__game(gaddr o, gaddr p, gaddr t, float a, float b, float c, float d) {
+/* The Blaster's spawn (spawn_blaster_shot): counts the call and notes the target. */
+gaddr func_L00_002CC3C0__game(gaddr o, float a, float b, float c, float d, gaddr p, gaddr t) {
     (void)p, (void)a, (void)b, (void)c, (void)d;
     ++game_calls;
     last_target = t;
@@ -209,7 +209,7 @@ gaddr func_L00_002B0F58__game(
 }
 
 /* The R.Y.N.O.'s spawn (spawn_ryno_rocket): notes the target and the angles. */
-gaddr func_L00_002CE390__game(int o, gaddr p, gaddr t, float h, float a, float b) {
+gaddr func_L00_002CE390__game(gaddr o, gaddr p, gaddr t, float h, float a, float b) {
     (void)p;
     ++game_calls;
     last_target = t;
@@ -237,21 +237,21 @@ void func_L00_002C4B90__game(gaddr pos, gaddr moby, gaddr velocity) {
 }
 
 /* The Glove of Doom's spawn: counts the call. */
-gaddr func_L00_002C9578(int o, gaddr p, gaddr v) {
+gaddr func_L00_002C9578(gaddr o, gaddr p, gaddr v) {
     (void)p, (void)v;
     ++game_calls;
     return spawned(CLASS_DOOM_THROWN, (gaddr)o, 0x30u);
 }
 
 /* The Mine Glove's spawn: counts the call. */
-gaddr func_L00_002AB170(int o, gaddr p) {
+gaddr func_L00_002AB170(gaddr o, gaddr p) {
     (void)p;
     ++game_calls;
     return spawned(CLASS_MINE, (gaddr)o, 0x30u);
 }
 
 /* The Decoy Glove's spawn: counts the call. */
-gaddr func_L00_002C48C8(int o, gaddr p, gaddr v) {
+gaddr func_L00_002C48C8(gaddr o, gaddr p, gaddr v) {
     (void)p, (void)v;
     ++game_calls;
     return spawned(CLASS_DECOY, (gaddr)o, 0x40u);
@@ -387,7 +387,7 @@ static void test_a_target_gone_flies_on_its_heading(void) {
 static void test_the_blaster_homes_as_the_shooter_s(void) {
     reset();
     GFRAME(v, 16);
-    func_L00_002CC3C0(HERO_M, v, TARGET, 0, 0, 0, 0);
+    func_L00_002CC3C0(HERO_M, 0, 0, 0, 0, v, TARGET);
     const openrac_game_shot2 s = take_one();
 
     CHECK(s.item == ITEM_BLASTER && s.target_key == TARGET_KEY);
@@ -736,7 +736,7 @@ static void test_the_old_interface_takes_what_it_can_show(void) {
     reset();
     GFRAME(v, 16);
     func_L00_002B0F58(HAND, v, 0, 0, 0, 0, 0, 0);
-    func_L00_002CC3C0(HERO_M, v, 0, 0.5f, 0, 0, 0);
+    func_L00_002CC3C0(HERO_M, 0.5f, 0, 0, 0, v, 0);
     openrac_game_shot out[4];
 
     CHECK(rac1_hero_shots(out, 4) == 1 && out[0].item == ITEM_BLASTER && out[0].aim[0] == 0.5f);

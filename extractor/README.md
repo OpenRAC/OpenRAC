@@ -41,13 +41,13 @@ Python 3 standard library only. Tests: `python3 -m unittest discover -s extracto
 - **[Wrench](https://github.com/chaoticgd/wrench)** by chaoticgd and contributors
   (GPL-3.0-or-later). Most of what the extractor knows about terrain, ties, shrubs, the sky,
   textures and placements comes from reading its source
-  ([ASSETS.md](../games/rac1/decomp/docs/ASSETS.md#sources-and-credits) lists which files each
+  ([ASSETS.md](../games/rac1/decomp/docs/game/assets.md#sources-and-credits) lists which files each
   format came from), and so does what the later games change
   ([LATER_GAMES.md](../docs/engine/formats/LATER_GAMES.md)).
 - **[Replanetizer](https://github.com/RatchetModding/Replanetizer)** by RatchetModding
   contributors, consulted for what fields mean.
 - **[ReRAC](https://github.com/re-rac/rerac)** (ISC): the moby instance record, the moby class
-  format and the collision block ([ASSETS.md](../games/rac1/decomp/docs/ASSETS.md#collision)).
+  format and the collision block ([ASSETS.md](../games/rac1/decomp/docs/game/assets.md#collision)).
 - **[Lombyte](https://github.com/lombyte-project/Lombyte)** (GPL-3.0): the moby class names
   (`moby_classes.tsv`, see its header).
 - **[OpenGOAL's jak-project](https://github.com/open-goal/jak-project)**, whose extractor was the

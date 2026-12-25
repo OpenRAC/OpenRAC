@@ -3537,7 +3537,7 @@ int func_001EFE10(gaddr a0, gaddr a1, int a2, int a3, int a4) {
 
 /* CollLine_Fix(a, b, flags, ignore, hit template): the hit nearest a on the segment a -> b, world
  * mesh then mobys; 1 with CollOutput filled, else 0. */
-int func_L00_001EFFF0(gaddr a0, gaddr a1, int a2, int a3, int a4) {
+int func_L00_001EFFF0(gaddr a0, gaddr a1, int a2, RAC1_ADDRESS_ARG a3, RAC1_ADDRESS_ARG a4) {
     /* A figure's shot posts no hit records (figure_items.c). */
     if (a4 != 0 && rac1_figure_owned(rac1_updating_moby())) {
         a4 = 0;
@@ -3551,14 +3551,18 @@ int func_L00_001EFFF0(gaddr a0, gaddr a1, int a2, int a3, int a4) {
 
 /* The sphere query (radius, centre, flags, ignore): the closest face within the radius, the centre
  * pushed out to touch it (+0x30). */
-int func_L00_001F10E0(float a0, gaddr a1, int a2, gaddr a3) {
-    const RacCollArgs a = {{a0, 0.0f}, {a1, (uint32_t)a2, a3, 0, 0}};
+#ifdef RAC1_COLL_RADIUS_FIRST
+int func_L00_001F10E0(float radius, gaddr centre, int flags, gaddr ignore) {
+#else
+int func_L00_001F10E0(gaddr centre, float radius, int flags, gaddr ignore) {
+#endif
+    const RacCollArgs a = {{radius, 0.0f}, {centre, (uint32_t)flags, ignore, 0, 0}};
 
     return coll_run(RAC_COLL_SPHERE, &a);
 }
 
 /* The vertical capsule query (radius, height, base, flags, ignore): the hero's body. */
-int func_L00_001F1D20(float a0, float a1, gaddr a2, int a3, RAC1_COLL_CAPSULE_IGNORE a4) {
+int func_L00_001F1D20(float a0, float a1, gaddr a2, int a3, RAC1_ADDRESS_ARG a4) {
     const RacCollArgs a = {{a0, a1}, {a2, (uint32_t)a3, (uint32_t)a4, 0, 0}};
 
     return coll_run(RAC_COLL_CAPSULE, &a);
@@ -3568,14 +3572,18 @@ int func_L00_001F1D20(float a0, float a1, gaddr a2, int a3, RAC1_COLL_CAPSULE_IG
  * grid order, listed (0-terminated) at the list address; returns how many. CollOutput gets +0x18 =
  * the first, +0x1C = 0x3F, +0x20 = (0, 0, 0, 1); with a template each listed moby with mode bit
  * 0x4000 gets a hit record. */
-int func_L00_001F2BE8(float a0, gaddr a1, int a2, gaddr a3, gaddr a4) {
+#ifdef RAC1_COLL_RADIUS_FIRST
+int func_L00_001F2BE8(float radius, gaddr centre, int flags, gaddr ignore, gaddr hit) {
+#else
+int func_L00_001F2BE8(gaddr centre, float radius, int flags, gaddr ignore, gaddr hit) {
+#endif
     /* A figure's shot posts no hit records (figure_items.c). */
-    if (a4 != 0 && rac1_figure_owned(rac1_updating_moby())) {
-        a4 = 0;
+    if (hit != 0 && rac1_figure_owned(rac1_updating_moby())) {
+        hit = 0;
         rac1_figure_hit_dropped("sphere hit template");
     }
 
-    const RacCollArgs a = {{a0, 0.0f}, {a1, (uint32_t)a2, a3, a4, 0}};
+    const RacCollArgs a = {{radius, 0.0f}, {centre, (uint32_t)flags, ignore, hit, 0}};
 
     return coll_run(RAC_COLL_SPHERE_MOBYS, &a);
 }

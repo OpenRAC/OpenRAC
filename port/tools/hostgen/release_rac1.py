@@ -3,7 +3,7 @@
 # Copyright (c) 2026 the OpenRAC contributors
 """A Ratchet & Clank release's port, carried from PAL v2.00's (port/game/rac1-pal).
 
-rac1-decomp builds PAL v1.00 and NTSC-J from PAL v2.00's C (games/rac1/decomp/docs/VERSIONS.md), so a
+rac1-decomp builds PAL v1.00 and NTSC-J from PAL v2.00's C (games/rac1/decomp/docs/build/versions.md), so a
 release's port is rac1-pal's read through the release view (release.py, its "release" table):
 every address name of the decompilation renamed to the release's address, the release's own
 definitions spliced into their shared files. What the port itself knows by PAL v2.00's names and
@@ -55,6 +55,9 @@ LITERAL = re.compile(r"\b0x(00[0-9A-Fa-f]{6})([uU]?)\b")
 ADDR = re.compile(r"\bRAC1_ADDR\(\s*0x([0-9A-F]{8})u\s*\)")
 LADDR = re.compile(r"\bRAC1_LADDR\(\s*(\d\d)\s*,\s*0x([0-9A-F]{8})u\s*\)")
 OMIT = re.compile(r"\bRAC1_OMIT\(\s*(\w+)\s*\)")
+# The folders of each release's own definitions (rac1-decomp's tools/versions.py, source_folders()):
+# US and PAL v1.00 share one.
+SPLICES = {"pal_v1": ["src/versions/pal_v1", "src/versions/us_pal_v1"], "jp": ["src/versions/jp"]}
 MAIN = 0x15F000          # where PAL v2.00's main segment (the part a level replaces) starts
 
 
@@ -249,7 +252,11 @@ def carry_config(c: Carry, cfg: dict, version: str, out_id: str, title: str, ser
     new.update({"id": out_id, "title": title, "serial": serial, "frame_rate": rate})
     new["entry"] = c.function(cfg["entry"], "entry")
     new["places"] = f"config/versions/{version}/functions.tsv"
-    new["release"] = {"version": version, "table": "release/release_names.json", "splice": f"src/versions/{version}"}
+    new["release"] = {"version": version, "table": "release/release_names.json", "splice": SPLICES[version]}
+    # The shared C asks for the version where the releases differ by a few lines, and the header
+    # names what only this release has.
+    new["defines"] = [*cfg.get("defines", []), f"VERSION_{version.upper()}=1"]
+    new["aliases"] = [*cfg.get("aliases", []), f"include/versions/{version}.h"]
     # Names by address, and the FUN_ spelling the release table gives a PAL v2.00 function the
     # release has not, whose callers reach another (release.py).
     new["names"] = {"code": [r"^func_(?:L(?P<overlay>\d\d)_)?(?P<addr>[0-9A-Fa-f]{6,8})(?:_\w*)?$",

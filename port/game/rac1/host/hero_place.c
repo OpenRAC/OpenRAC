@@ -46,7 +46,7 @@
 #define SURFACE_WATER_DEEP 8
 #define SURFACE_SINK 0xD
 
-/* The hero (include/hero.h; the same fields on both discs): his moby, state, health, ride, and the
+/* The hero (include/structs/hero.h; the same fields on both discs): his moby, state, health, ride, and the
  * counts his ground and water checks keep. */
 #define HERO RAC1_ADDR(0x0013F450u)
 #define HERO_MOBY (HERO + 0x2080u)

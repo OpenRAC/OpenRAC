@@ -66,7 +66,7 @@
     "18": {"name": "Veldin (final)"}
   },
   "addresses": {
-    "comment": "Each version's addresses (hex) for the set steps' actions, paired by the version map (build/versionmap): the hero D_0013F450 (include/hero.h: position +0x80, rotation +0x90, pending item +0x20B8, health +0x22A8), owned and acquired u8[37] and ammo s32[37] by item id (launcher/core/src/save_edit.rs), gBolts, the planets unlocked u8[20], the quick select s32[8].",
+    "comment": "Each version's addresses (hex) for the set steps' actions, paired by the version map (build/versionmap): the hero D_0013F450 (include/structs/hero.h: position +0x80, rotation +0x90, pending item +0x20B8, health +0x22A8), owned and acquired u8[37] and ammo s32[37] by item id (launcher/core/src/save_edit.rs), gBolts, the planets unlocked u8[20], the quick select s32[8].",
     "rac1-pal": {
       "hero": "0x13F450",
       "owned": "0x13D5C8",

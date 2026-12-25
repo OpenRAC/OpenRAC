@@ -4,7 +4,7 @@
 /*
  * Ratchet & Clank: the draw callback lists' "register" routines that only the levels'
  * programs carry. The engine keeps four lists of (function, argument) pairs, each with its own
- * count (src/game/draw.c); the executable has the routines that register into lists 1 and 2
+ * count (src/game/render/draw.c); the executable has the routines that register into lists 1 and 2
  * (func_001F49B0, func_001F4B68) and run each list, and a level's copy of the engine also has the
  * ones for lists 3 and 4. All of them are the same code with other addresses, so the catalogue
  * folds every place into func_001F49B0 (and the runners into func_001F4A00); split_places.tsv
