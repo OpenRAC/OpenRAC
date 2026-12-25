@@ -71,6 +71,23 @@ static int room_add(int32_t id, const char* name) {
     return 1;
 }
 
+/* The server's label of the player with session `id`, from its latest roster. An account can get its
+ * name while its player is online. */
+void mp_net_player_label(int32_t id, const char* label) {
+    member* m = mp_net_room_member(id);
+    char name[33];
+    if (m && label[0]) {
+        snprintf(m->name, sizeof m->name, "%s", label);
+    }
+    mp_text_account(name, sizeof name, label);
+    /* This player logged in without a name and has one now. */
+    if (id == srv.session && !strncmp(net_login.name, "Player #", 8)
+        && strncmp(name, "Player #", 8)) {
+        snprintf(net_login.name, sizeof net_login.name, "%s", name);
+        snprintf(lobby.name, sizeof lobby.name, "%s", name);
+    }
+}
+
 /* Returns the DME client index of the member with session id `id`, or -1 when it is not in the
  * room. */
 int mp_net_room_index_of(int32_t id) {

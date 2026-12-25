@@ -241,6 +241,10 @@ impl Session {
                     pairs.push((key.to_owned(), name));
                 }
                 for (key, name) in pairs {
+                    // A server that lost the name directory must not hide a name already known.
+                    if self.names.contains_key(&key) && super::history::real_name(&name, &key).is_none() {
+                        continue;
+                    }
                     if self.names.len() >= 128 && !self.names.contains_key(&key) {
                         self.names.pop_first();
                     }

@@ -99,6 +99,16 @@ void mp_text_label(char* out, size_t size, const char* label) {
     }
 }
 
+void mp_text_account(char* out, size_t size, const char* label) {
+    mp_text_label(out, size, label);
+    char* tag = size ? strrchr(out, '#') : NULL;
+    /* Four letters after " #" are the tag. The name before it must not be the placeholder. */
+    if (tag && tag > out + 1 && tag[-1] == ' ' && strlen(tag) == 5
+        && strspn(tag + 1, "0123456789ABCDEFabcdef") == 4 && strncmp(out, "Player #", 8)) {
+        tag[-1] = 0;
+    }
+}
+
 void mp_text_name(char* out, size_t size, const char* name, const char* fallback) {
     if (!name_drawable(name)) {
         name = fallback && name_drawable(fallback) ? fallback : "Player";

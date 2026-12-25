@@ -167,6 +167,8 @@ struct Session {
     view: Option<View>,
     activity: Option<(Instant, String)>,
     names: std::collections::BTreeMap<String, String>,
+    /// Players without a name the hub was already asked about ([`history::find_names`]).
+    asked: std::collections::BTreeSet<String>,
     file: std::path::PathBuf,
     pages: Vec<String>,
     generation: u32,
@@ -206,6 +208,7 @@ impl Session {
             view: self.view.clone(),
             activity: self.activity.clone(),
             names: self.names.clone(),
+            asked: self.asked.clone(),
             file: self.file.clone(),
             roster: self.roster.clone(),
             address: self.address.clone(),
@@ -217,6 +220,7 @@ impl Session {
     /// Takes what a renewed copy got from the hub. What the game has said meanwhile stays.
     fn adopt(&mut self, renewed: Self) {
         self.batch = renewed.batch;
+        self.asked = renewed.asked;
         self.view = renewed.view;
         self.roster = renewed.roster;
         self.last = renewed.last;
@@ -369,6 +373,7 @@ impl Session {
         if !locked {
             if action != "clear" {
                 pending = history::merge(file, d, &mut local.lists, &roster, info.now, &self.names)?;
+                history::find_names(hub, &mut local.lists, &mut self.asked);
             }
             local.lists.sync(&roster);
             // Save the random key first. A lost acknowledgement can then be

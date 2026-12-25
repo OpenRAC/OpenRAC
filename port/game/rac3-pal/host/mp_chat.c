@@ -543,6 +543,7 @@ static void publish_roster(struct chat_roster* next) {
     }
     for (int i = 0; i < next->count; ++i) {
         hide_history(&next->members[i]);
+        mp_net_player_label(next->members[i].session, next->members[i].name);
     }
     roster = *next;
     openrac_online.host = next->host;

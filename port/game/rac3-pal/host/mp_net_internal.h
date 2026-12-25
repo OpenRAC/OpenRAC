@@ -905,6 +905,7 @@ void mp_net_notice(reader* r); /* mp_packets.c: UI NOTICE, text and any structur
 
 /* Return the room's member with a session id or a DME client index, or NULL. */
 member* mp_net_room_member(int32_t id);
+void mp_net_player_label(int32_t id, const char* label);
 member* mp_net_room_member_at(int index);
 
 /* Returns the DME client index of the member with session id `id`, or -1. */

@@ -1976,6 +1976,65 @@ static void pending_edits(void) {
     mp_net_party_gone();
 }
 
+/* The game sends its memory card profile, "Player". Every screen reads the account's name. */
+static void account_names(void) {
+    setup();
+    GREF(gaddr, SETTINGS) = 0x50000;
+    memset(G(gs()), 0, 0x200);
+    memset(G(gs() + GS_CLIENT), -1, 16);
+    for (int i = 0; i < 3; i++) {
+        GREF(int16_t, at(GS_CLIENT, i)) = i != 0;
+        GREF(int16_t, at(GS_STATE, i)) = STATE_JOINED;
+        put_name(at(GS_NAME, i), "Player", RAC3_ROOM_NAME);
+    }
+    snprintf(room.m[0].name, sizeof room.m[0].name, "Skrunch #7F3A");
+    snprintf(room.m[1].name, sizeof room.m[1].name, "Player #0B0B");
+    rac3_room_frame();
+    assert(!strcmp((const char*)G(at(GS_NAME, 0)), "Skrunch"));
+    assert(!strcmp((const char*)G(at(GS_NAME, 1)), "Player #0B0B"));
+    assert(!strcmp((const char*)G(at(GS_NAME, 2)), "Player #0B0B 2"));
+    /* An older client asks for the profile's name. That changes nothing and keeps READY. */
+    rac3_room_player edit = {.name = "Player", .ready = 1};
+    assert(apply_slot(1, 0, &edit, EDIT_IDENTITY | EDIT_READY, 1));
+    assert(stage.players[1][0].p.ready && !strcmp(stage.players[1][0].p.name, "Player #0B0B"));
+    /* The account gets a name while the player is here, and an older host writes its own copy. */
+    snprintf(net_login.name, sizeof net_login.name, "Player #7F3A");
+    mp_net_player_label(20, "SixteenCharsName #0B0B");
+    assert(!strcmp(net_login.name, "Player #7F3A"));
+    mp_net_player_label(10, "Skrunch #7F3A");
+    assert(!strcmp(net_login.name, "Skrunch"));
+    put_name(at(GS_NAME, 0), "Player", RAC3_ROOM_NAME);
+    room.host = 20;
+    rac3_room_frame();
+    assert(!strcmp((const char*)G(at(GS_NAME, 0)), "Skrunch"));
+    assert(!strcmp((const char*)G(at(GS_NAME, 1)), "SixteenCharsNam"));
+    assert(!strcmp((const char*)G(at(GS_NAME, 2)), "SixteenCharsN 2"));
+    GREF(gaddr, SETTINGS) = 0;
+    mp_net_party_gone();
+}
+
+/* The join request and a slot update leave with the account's name, for hosts that show them. */
+static void sent_names(void) {
+    const gaddr data = 0x52000;
+    snprintf(net_login.name, sizeof net_login.name, "Skrunch");
+    memset(G(data), 0, 0x80);
+    GREF(uint8_t, data) = 2;
+    GREF(uint8_t, data + 1) = CHANNEL_ROOM_JOIN_REQUEST;
+    put32(G(data + 2), 2);
+    put_name(data + 2 + 0x30, "Player", 16);
+    put_name(data + 2 + 0x40, "Player 2", 16);
+    repair_names(data, 2 + 0x58);
+    assert(!strcmp((const char*)G(data + 2 + 0x30), "Skrunch"));
+    assert(!strcmp((const char*)G(data + 2 + 0x40), "Skrunch 2"));
+    memset(G(data), 0, 0x80);
+    GREF(uint8_t, data) = 2;
+    GREF(uint8_t, data + 1) = CHANNEL_SLOT_UPDATE;
+    put_name(data + 2 + 7, "Player", 16);
+    repair_names(data, 2 + 0x20);
+    assert(!strcmp((const char*)G(data + 2 + 7), "Skrunch"));
+    net_login.name[0] = 0;
+}
+
 static void join_errors(void) {
     const uint8_t detail[] = {0, 8, 'w', 'i', 'd', 't', 'h', ' ', '1', '6'};
     reader r = {detail, sizeof detail};
@@ -4571,6 +4630,8 @@ int main(int argc, char** argv) {
     initial_roster();
     admission_fields();
     pending_edits();
+    account_names();
+    sent_names();
     join_errors();
     load_controls();
     timing();

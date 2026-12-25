@@ -15,6 +15,9 @@ int mp_text_name_allowed(const char* name, const char* taken);
 /* Copies a server's label for the screen. "Key #ABCD", an account without a name, reads
  * "Player #ABCD". `out` may be `label`. */
 void mp_text_label(char* out, size_t size, const char* label);
+/* Copies a server's label as the name a match shows: "Nick #7F3A" reads "Nick". An account without a
+ * name keeps its tag ("Player #7F3A"). `out` may be `label`. */
+void mp_text_account(char* out, size_t size, const char* label);
 /* Copies a player's name in the game's bytes. A code below 32 draws a button icon or worse, so
  * `fallback` replaces a name that has one. Half a two-byte letter at the end is left out. `out` may
  * be `name`. */

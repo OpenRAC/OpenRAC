@@ -160,6 +160,26 @@ static void put_name(gaddr to, const char* text, size_t size) {
     snprintf((char*)G(to), size, "%s", text);
 }
 
+/* The game sends its memory card profile's name, which the player never chose when the launcher made
+ * the profile. The server's name for the account wins, and the second seat follows it as the game's
+ * own join request does. `sent` is used only for a member the server gave no name. */
+static void take_name(player* p, int local, const char* sent) {
+    const member* m = mp_net_room_member(p->p.session);
+    char account[33] = "", name[33];
+    if (m) {
+        mp_text_account(account, sizeof account, m->name);
+    }
+    /* No account name: the game's own stays, unless it says nothing. */
+    if (!*account) {
+        if (*sent && strncmp(sent, "(null)", 6)) {
+            mp_text_name(p->p.name, sizeof p->p.name, sent, p->p.name);
+        }
+        return;
+    }
+    snprintf(name, sizeof name, local ? "%.13s 2" : "%.15s", account);
+    mp_text_name(p->p.name, sizeof p->p.name, name, NULL);
+}
+
 /* Session identity survives a hole in the settings, while a replacement in
  * the same stable client slot starts with empty votes and no pending edits. */
 static void read_members(void) {
@@ -173,9 +193,12 @@ static void read_members(void) {
                 for (int local = 0; local < 2; local++) {
                     pair[local].p.present = 1;
                     pair[local].p.session = m->id;
-                    snprintf(pair[local].p.name, RAC3_ROOM_NAME, "%.15s", m->name);
                 }
             }
+        }
+        /* The server may name a player after they came in. */
+        for (int local = 0; local < 2 && pair[local].p.present; local++) {
+            take_name(&pair[local], local, "");
         }
     }
 }
@@ -264,9 +287,7 @@ static void take_clan(player* p, const char* tag) {
 static void admit(int slot, player* p, int balance) {
     char name[RAC3_ROOM_NAME] = {0};
     memcpy(name, G(at(GS_NAME, slot)), sizeof name - 1);
-    if (*name && strncmp(name, "(null)", 6)) {
-        mp_text_name(p->p.name, sizeof p->p.name, name, p->p.name);
-    }
+    take_name(p, stage.local[slot], name);
     take_clan(p, G(at(GS_CLAN, slot)));
     p->p.skin = GREF(int16_t, at(GS_SKIN, slot));
     if (p->p.skin < 0 || p->p.skin >= 22) {
@@ -445,7 +466,7 @@ static void unpack(const uint8_t* in, int length) {
         take_clan(p, (const char*)in + n + RECORD_CLAN);
         char name[RAC3_ROOM_NAME] = {0};
         memcpy(name, in + n + RECORD_NAME, sizeof name - 1);
-        mp_text_name(p->p.name, sizeof p->p.name, name, p->p.name);
+        take_name(p, tag >> 7, name);
     }
 }
 
@@ -471,21 +492,20 @@ void rac3_room_members_changed(void) {
     stage.members_changed = 1;
 }
 
-/* A host from before the names were checked sends the settings with any bytes in them. The scores
- * and the line about a leaver print these fields. An empty one gets its player's name. */
+/* The match reads its names from the settings: the HUD, the kill messages, the scores and the line
+ * about a leaver. The host's copy can hold memory card names or any bytes, so each slot gets the
+ * room's name for its player. */
 static void repair_slot_names(void) {
     for (int s = 0; gs() && s < stage.width; s++) {
         const player* p = player_at(s);
         const gaddr field = at(GS_NAME, s);
         char name[RAC3_ROOM_NAME + 1] = {0}, clean[RAC3_ROOM_NAME];
         memcpy(name, G(field), RAC3_ROOM_NAME);
-        const member* m = p ? mp_net_room_member(p->p.session) : NULL;
-        const char* known = !p ? "" : *p->p.name ? p->p.name : m ? m->name : "";
-        /* An empty name takes the player's, once there is one. */
-        if (!p || (!*name && !*known)) {
+        /* Nobody plays here, or there is no name to write yet. */
+        if (!p || (!*name && !*p->p.name)) {
             continue;
         }
-        mp_text_name(clean, sizeof clean, name, known);
+        mp_text_name(clean, sizeof clean, *p->p.name ? p->p.name : name, NULL);
         if (strcmp(name, clean) != 0) {
             put_name(field, clean, RAC3_ROOM_NAME);
         }
@@ -548,9 +568,7 @@ static int apply_slot(int client, int local, const rac3_room_player* edit, int m
         p->p.skin = edit->skin;
     }
     if (mask & EDIT_IDENTITY) {
-        if (edit->name[0] && strncmp(edit->name, "(null)", 6)) {
-            mp_text_name(p->p.name, sizeof p->p.name, edit->name, p->p.name);
-        }
+        take_name(p, local, edit->name);
         take_clan(p, edit->clan);
     }
     /* A legacy request carries the entire tuple. A simultaneous change
@@ -1000,9 +1018,6 @@ int mp_func_L39_006D4ED8(
     edit.team = (int16_t)team;
     edit.skin = (int16_t)skin;
     edit.ready = state == STATE_READY;
-    if (name) {
-        snprintf(edit.name, sizeof edit.name, "%.15s", (const char*)G((gaddr)name));
-    }
     snprintf(edit.clan, sizeof edit.clan, "%.4s", clan ? (const char*)G((gaddr)clan) : "");
     int mask = EDIT_READY;
     if (edit.team != choice->team) {
@@ -1011,7 +1026,8 @@ int mp_func_L39_006D4ED8(
     if (edit.skin != choice->skin) {
         mask |= EDIT_SKIN;
     }
-    if (strcmp(edit.name, choice->name) || strcmp(edit.clan, choice->clan)) {
+    /* `name` is the memory card profile's. The room already has the account's (take_name). */
+    if (strcmp(edit.clan, choice->clan)) {
         mask |= EDIT_IDENTITY;
     }
     return request_slot(local, edit, mask);

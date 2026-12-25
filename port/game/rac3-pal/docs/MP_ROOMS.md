@@ -146,7 +146,7 @@ callbacks use at most eight complete rows, with both local players retained.
 |---|---|---|
 | Who is in the room, their session and account name | the Server's room protocol: PARTY_INFO, PARTY_JOINED, PARTY_LEFT, PARTY_SLOTS, PARTY_HOST_CHANGED, PARTY_END (`mp_net.c` calls `rac3_room_members_changed`) | `room.players[client]`, keyed by DME client index (the Server's stable slot) |
 | The settings slot each client plays in | the host's join handler (func_0019A6F8, channel 16; see 2.1). The room reads the settings' client words each frame | `room.slot_client[slot]` |
-| Name, clan, team, skin, READY | the room: a new player starts with its account name and the admission's clan, team and skin; then its own choices | `room.players[client]` |
+| Name, clan, team, skin, READY | the room: the name is always the server's (its account's, without the tag; a second seat adds " 2"), never the memory card profile's. A new player starts with the admission's clan, team and skin; then its own choices | `room.players[client]` |
 | READY, team, skin changes | the online menus' READY and their team and skin picker (`mp_front_drive.c`), and the game's own slot update (L39_006D4ED8, now answered by the room): the host's room applies them; a joiner sends `RELAY_ROOM_REQUEST` to the host | the host's room |
 | The room every console shows | `RELAY_ROOM_STATE` from the host: on a change, on any membership change, and every 150 DME updates (3 s at 50 Hz; a late or lossy console catches up) | each console's `room.players` |
 | START | the host's START in the online menus; refused unless every joiner is ready (the host counts as ready, as the game's own count does) | `rac3_room_start` |

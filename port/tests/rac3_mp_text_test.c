@@ -71,6 +71,25 @@ static void test_shown_names(void) {
     assert(!strcmp(name, "Keym"));
 }
 
+/* A match shows the account's name without the tag, and an account without a name keeps its tag. */
+static void test_account_names(void) {
+    static const char* const labels[][2] =
+        {{"Nick #7F3A", "Nick"},
+         {"SixteenCharsName #7F3A", "SixteenCharsName"},
+         {"Player #7F3A", "Player #7F3A"},
+         {"Key #7F3A", "Player #7F3A"},
+         {"Guest Nick", "Guest Nick"},
+         {"Nick", "Nick"},
+         {"Nick #7F3", "Nick #7F3"},
+         {"Nick #team", "Nick #team"},
+         {"", ""}};
+    for (size_t i = 0; i < sizeof labels / sizeof labels[0]; ++i) {
+        char name[33];
+        mp_text_account(name, sizeof name, labels[i][0]);
+        assert(!strcmp(name, labels[i][1]));
+    }
+}
+
 /* A name in the game's bytes as UTF-8 for the menus, and in plain letters for the server. */
 static void test_converted_names(void) {
     static const uint16_t glyphs[256] = {[0xE9] = 0x8011, [0xD1] = 0x8015, [0xBF] = 0x8020};
@@ -97,6 +116,7 @@ static void test_converted_names(void) {
 int main(void) {
     test_name_cleaning();
     test_shown_names();
+    test_account_names();
     test_converted_names();
     char text[129], game[64];
     const uint8_t invalid[][4] =

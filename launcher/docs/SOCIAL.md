@@ -45,8 +45,9 @@ blocks and other entry conditions apply.
 **Players** shows the latest 32 people from your signed multiplayer results.
 Each entry shows games played together, wins shared, last map and last date.
 A win counts when both players won. The game supplies names when available.
-An unknown player appears under their key tag. Forgetting history removes
-that player's counters. A later match starts fresh.
+An unknown player appears under their key tag. The launcher asks the hub once
+per run whether they have a name now. Forgetting history removes that player's
+counters. A later match starts fresh.
 
 Use the voice slider or **Mute** beside a player. The range is 0 to 200%.
 Unmuting keeps the volume. Returning to 100% unmuted frees one of 64 saved

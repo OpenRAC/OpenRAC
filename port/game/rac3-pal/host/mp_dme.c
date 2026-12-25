@@ -1272,9 +1272,10 @@ static void repair_names(gaddr data, int len) {
     for (int i = 0; i < count; i++) {
         const int local = join ? i : value;
         char* name = (char*)G(payload + (join ? 0x30 + 16 * i : 7));
-        if (!strncmp(name, "(null)", 6) && net_login.name[0]) {
+        /* An older host shows this name as it is. The game has its memory card profile's here. */
+        if (net_login.name[0]) {
             memset(name, 0, 16);
-            snprintf(name, 16, "%.12s%s", net_login.name, local ? " 2" : "");
+            snprintf(name, 16, local ? "%.13s 2" : "%.15s", net_login.name);
         }
         name[15] = 0;
         mp_text_name(name, 16, name, net_login.name);

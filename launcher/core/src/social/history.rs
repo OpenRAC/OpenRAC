@@ -1,6 +1,6 @@
 //! Keep personal counters separate from ranked totals. Consume only a signed
 //! result containing this account. A repeated delivery cannot add another game.
-use super::{homes::Lists, Device, Result, Roster, INVALID};
+use super::{homes::Lists, Device, Hub, Result, Roster, INVALID};
 use crate::player::key_bytes;
 use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
@@ -73,6 +73,41 @@ impl Lists {
             self.voices.push(Voice { root: root.to_owned(), volume, muted: flag == "1" });
         }
         Ok(())
+    }
+}
+
+/// The name in a server's label: "Nick #7F3A" is "Nick". `None` for an account without a name,
+/// which a server calls "Player #7F3A" and an older one "Key #7F3A".
+pub(super) fn real_name<'a>(label: &'a str, root: &str) -> Option<&'a str> {
+    let tag = format!(" #{}", root.get(..4)?.to_ascii_uppercase());
+    match label.strip_suffix(&tag) {
+        Some("Player" | "Key") => None,
+        Some(name) => Some(name),
+        // The game sends "?" for a name its word filter hides.
+        None => Some(label).filter(|name| !name.is_empty() && *name != "?"),
+    }
+}
+
+/// Every name the hub gave this launcher for a player.
+fn hub_name<'a>(roster: &'a Roster, root: &str) -> Option<&'a str> {
+    let clan = roster.clan.iter().flat_map(|c| c.members.iter().chain(&c.invited));
+    let people = roster.friends.iter().chain(&roster.blocks).chain(clan);
+    people.filter(|p| p.root == root).find_map(|p| real_name(&p.name, root))
+}
+
+/// Asks the hub for the names of a few players who had none when the match ended. Each is asked for
+/// once while the launcher runs, because most of them still have no name.
+pub(super) fn find_names(hub: &Hub<'_>, lists: &mut Lists, asked: &mut std::collections::BTreeSet<String>) {
+    let unnamed = lists.players.iter_mut().filter(|p| real_name(&p.name, &p.root).is_none());
+    for player in unnamed.filter(|p| !asked.contains(&p.root)).take(4).collect::<Vec<_>>() {
+        asked.insert(player.root.clone());
+        // Another hub's player is unknown here, which is no error.
+        let Ok(info) = super::lookup(hub, &player.root) else {
+            continue;
+        };
+        if let Some(name) = real_name(&info.name, &player.root) {
+            player.name = name.to_owned();
+        }
     }
 }
 
@@ -154,13 +189,8 @@ impl Match {
         lists.matches.insert(0, self.id);
         lists.matches.truncate(64);
         for (root, win) in self.peers {
-            let name = roster
-                .friends
-                .iter()
-                .chain(roster.clan.iter().flat_map(|c| &c.members))
-                .find(|p| p.root == root)
-                .map(|p| p.name.clone())
-                .unwrap_or_else(|| format!("Player #{}", root[..4].to_ascii_uppercase()));
+            let name = hub_name(roster, &root)
+                .map_or_else(|| format!("Player #{}", root[..4].to_ascii_uppercase()), str::to_owned);
             let mut entry = lists
                 .players
                 .iter()
@@ -268,8 +298,11 @@ pub(super) fn merge(
         game.record(lists, roster);
     }
     for player in &mut lists.players {
-        if let Some(name) = names.get(&player.root) {
-            player.name.clone_from(name);
+        let met = names.get(&player.root).and_then(|label| real_name(label, &player.root));
+        // The hub knows a name best, then the last match. A label without a name replaces nothing.
+        let known = hub_name(roster, &player.root).or(met).or_else(|| real_name(&player.name, &player.root));
+        if let Some(name) = known.map(str::to_owned) {
+            player.name = name;
         }
     }
     Ok(pending)
@@ -329,6 +362,46 @@ mod tests {
             assert_eq!(history.players[0].name, "Sam");
             assert_eq!(history.players[0].games, 1);
         });
+    }
+
+    #[test]
+    fn a_player_keeps_a_real_name_and_an_unnamed_one_gets_it_later() {
+        let dir = tempfile::tempdir().unwrap();
+        let device = Device::new("01".repeat(32)).unwrap();
+        let root = |n: u8| format!("{n:02x}").repeat(32);
+        let played = |n: u8, name: &str| Played { root: root(n), name: name.into(), ..Default::default() };
+        let mut lists = Lists::default();
+        lists.players = vec![
+            played(2, "Sam"),
+            played(3, "Player #0303"),
+            played(4, "Key #0404"),
+            played(5, "Nick #0505"),
+            played(6, "Player #0606"),
+        ];
+        let friend = serde_json::json!({"root": root(4), "name": "Bob", "id": 4, "since": 1, "online": false});
+        let roster = Roster { friends: vec![serde_json::from_value(friend).unwrap()], ..Default::default() };
+        let names = [(2, "Player #0202"), (3, "Tom #0303"), (4, "Old #0404")];
+        let names = names.into_iter().map(|(n, name)| (root(n), name.to_owned())).collect();
+        crate::saves::with_data_home(dir.path(), || {
+            merge(&dir.path().join("key"), &device, &mut lists, &roster, 100, &names).unwrap();
+        });
+        let listed = |lists: &Lists| lists.players.iter().map(|p| p.name.clone()).collect::<Vec<_>>().join(" ");
+        assert_eq!(listed(&lists), "Sam Tom Bob Nick Player #0606");
+
+        // The hub is asked once, and only about the one without a name.
+        let peer = move |request: &str| {
+            assert_eq!(request, format!("home:lookup:{}", root(6)));
+            Ok(serde_json::json!({"root":root(6),"name":"Eve","id":6,"version":1,"revision":1,"policy":0,
+                "candidate":"","ready":0,"blocked":0,"recovered":0,"backup":"","hub":"04".repeat(32),"now":100,
+                "profile":"","features":2})
+            .to_string())
+        };
+        let mut asked = Default::default();
+        crate::player::hub::with_peer(Box::new(peer), || {
+            find_names(&Hub { host: "hub", port: 1 }, &mut lists, &mut asked);
+        });
+        assert_eq!(listed(&lists), "Sam Tom Bob Nick Eve");
+        assert_eq!(asked.len(), 1);
     }
 
     #[test]
